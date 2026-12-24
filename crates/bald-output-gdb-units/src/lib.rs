@@ -368,10 +368,8 @@ fn traced_ranges(
             base = if tombstone.is_some_and(|v| end == (v & all_ones)) { all_ones } else { end };
             continue;
         }
-        if end > start && !dead_address(base, addr_size) && !dead_address(start, addr_size) {
-            let low = base.checked_add(start).context("DWARF range start overflows u64")?;
-            let high = base.checked_add(end).context("DWARF range end overflows u64")?;
-            out.push((low, high));
+        if !dead_address(base, addr_size) && !dead_address(start, addr_size) {
+            out.extend(based_range(base, start, end, addr_size)?);
         }
     }
     trace(1, offset, r.bytes.position() - offset, true);
@@ -386,6 +384,19 @@ fn traced_ranges(
 fn dead_address(address: u64, width: u8) -> bool {
     let max = if width == 8 { u64::MAX } else { u64::from(u32::MAX) };
     address == max || address == max - 1
+}
+
+/// A range given by offsets from a base, or `None` if it is empty or runs
+/// backwards. Go writes code placed before the base as negative offsets, so
+/// the start wraps at the address width; the range itself must not.
+fn based_range(base: u64, start: u64, end: u64, width: u8) -> Result<Option<(u64, u64)>> {
+    let mask = if width == 8 { u64::MAX } else { u64::from(u32::MAX) };
+    let length = end.wrapping_sub(start) & mask;
+    if length == 0 || length > mask / 2 {
+        return Ok(None);
+    }
+    let low = base.wrapping_add(start) & mask;
+    Ok(Some((low, low.checked_add(length).context("DWARF range end overflows u64")?)))
 }
 
 const DW_RLE_END_OF_LIST: u8 = 0x00;
@@ -447,11 +458,8 @@ fn read_rnglists(
             }
             DW_RLE_OFFSET_PAIR => {
                 let (s, e) = (r.uleb()?, r.uleb()?);
-                if e > s && base != 0 && !dead_address(base, addr_size) {
-                    out.push((
-                        base.checked_add(s).context("DWARF range-list start overflows u64")?,
-                        base.checked_add(e).context("DWARF range-list end overflows u64")?,
-                    ));
+                if base != 0 && !dead_address(base, addr_size) {
+                    out.extend(based_range(base, s, e, addr_size)?);
                 }
             }
             DW_RLE_BASE_ADDRESS => base = addr(&mut r)?,

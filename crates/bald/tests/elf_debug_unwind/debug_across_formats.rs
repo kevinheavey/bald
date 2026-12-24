@@ -116,6 +116,64 @@ fn lld_gdb_index_skips_custom_tombstone_low_pc_ranges() {
     assert_eq!(ours.len(), reference.len(), "{ours:x?} vs LLD {reference:x?}");
 }
 
+/// Go describes a unit's functions as offsets from the unit's low_pc, also
+/// those the compiler placed before it, whose offsets are then negative
+/// 64-bit numbers. The address is the sum modulo 2^64.
+#[test]
+fn gdb_index_ranges_may_start_before_the_unit_base() {
+    skip_unless!(cfg!(target_arch = "x86_64") && tools_available(&["gcc", "readelf"]));
+    let t = TestDir::new();
+    // DWARF 5 offset pairs in ULEB128 for unit a, DWARF 4 `.debug_ranges` for b.
+    let source = r#"
+        .text
+        .zero 32
+        .globl _start
+        _start: .zero 16
+        .section .debug_abbrev,"",@progbits
+        .byte 1,0x11,0,0x11,1,0x55,0x17,0,0,0
+        .section .debug_info,"",@progbits
+        .long 2f-1f
+        1: .short 5
+        .byte 1,8
+        .long .debug_abbrev
+        .byte 1
+        .quad _start
+        .long .debug_rnglists+12
+        2: .long 4f-3f
+        3: .short 4
+        .long .debug_abbrev
+        .byte 8,1
+        .quad _start
+        .long .debug_ranges
+        4:
+        .section .debug_rnglists,"",@progbits
+        .long 2f-1f
+        1: .short 5
+        .byte 8,0
+        .long 0
+        .byte 4
+        .uleb128 -32
+        .uleb128 -24
+        .byte 4,0,16,0
+        2:
+        .section .debug_ranges,"",@progbits
+        .quad -16,-8,-8,0,0,0
+    "#;
+    let object = compile(&t, "gcc", &write(&t, "go.s", source), "go.o", &[]);
+    let dir = driver_dir(&t, "bald", "ld.lld", &bald_bfd_executable());
+    let image = t.path("out");
+    uncached(dir.join("ld.lld"))
+        .args(["--gdb-index", "-Ttext=0x401000"])
+        .arg(object)
+        .output_file(&image)
+        .checked_as("bald");
+    let mut rows = gdb_index_addresses(&image);
+    rows.sort_unstable();
+    // Unit b's two ranges touch, so they are one row.
+    let expected = [(0x401000, 0x401008, 0), (0x401010, 0x401020, 1), (0x401020, 0x401030, 0)];
+    assert_eq!(rows, expected, "{rows:x?}");
+}
+
 /// Number of compilation units llvm-dwarfdump finds in `image`.
 fn compile_units(image: &Path) -> usize {
     stdout(Command::new("llvm-dwarfdump").arg("--debug-info").arg(image), "llvm-dwarfdump")
