@@ -282,9 +282,9 @@ structure Framed (s : Sections) (a : Addresses) (p : bald_layout_placement.Segme
 that a loader accepts, and symbols get the values of their definitions. -/
 structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Sections) (a : Addresses)
     (t : Target) (g : Plan) : Prop where
-  /-- Bald pads `.bss` to a whole word. -/
+  /-- Bald pads `.bss` to a whole word, and the first thread-local section gets the alignment of its whole block. -/
   same : a.outputs.length = s.outputs.length ∧ ∀ (k : Nat) o o', s.outputs[k]? = some o → a.outputs[k]? = some o' →
-    o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ o'.align = o.align
+    o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ max 1 o.align.val ∣ max 1 o'.align.val
   aligned : ∀ p ∈ (g.cut t).parts, ∀ o, a.outputs[(g.place p.block.id).1]? = some o →
     o.addr.val % max 1 o.align.val = 0 ∧ o.addr.val + o.size.val < 2^47
   carried : ∀ p ∈ (g.cut t).parts, 0 < p.size → ∀ o, a.outputs[(g.place p.block.id).1]? = some o →
