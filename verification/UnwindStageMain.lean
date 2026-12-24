@@ -8,7 +8,8 @@ the search table, which has to be noticed. The arguments are files, `--` and tho
 namespace SystemLink.Stages
 open Std Relr LinkReference LinkReference.Command Meaning
 
-/-- The records as the search table has them, or else all in the output section. -/
+/-- The records as the search table has them, or else all in the output section. GNU ld can leave out the zero word at its end if
+no code walks it. Then nothing leads to them. -/
 def Listing.ofFile (c : Case) (ds : List Described) : Listing :=
   let rows := match c.view.unwind c.bytes with
     | some (_,rows) => rows
@@ -39,7 +40,9 @@ private def judge (x : SystemLink.Image) (p : Selection) (b : ByteArray) : Syste
   let f ← File.open b w.startup
   let c : Case := ⟨p,w,f⟩
   let ds ← described p w.base.contains
+  if !separate ds then .error "two records for the same code"
   let l := Listing.ofFile c ds
+  if !ds.isEmpty && !c.options.frameHeader && l.all (· == 0) then .error "no list of the records"
   match failed c l ds with
   | [] =>
     let bad := if c.options.frameHeader || c.options.static then damages c l ds else []

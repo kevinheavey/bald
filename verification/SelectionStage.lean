@@ -8,8 +8,8 @@ what the loader, the command and other modules use, and all that they refer to t
 namespace SystemLink.Stages
 open Std Meaning
 
-/-- A file by its name and the number of files before it that have the same name. The order can differ: in a group of archives, Bald and
-GNU ld put a member that is loaded later beside the others of its archive. -/
+/-- A file by its name and the number of files before it that have the same name. The order can differ: in a group of archives, Bald
+puts a member that is loaded later beside the others of its archive. GNU ld and the Lean linker put it last. -/
 abbrev Unit := String × Nat
 
 /-- Where the definition of a name is. -/
@@ -110,8 +110,9 @@ def uses : List (Nat × Reloc) :=
   if Frames.named a.data then (frames p (c.keepsIn p us) a).flatMap fun rs => rs.toList.map (a.file,·)
   else if c.keepsIn p us (a.file,a.data.index) then (original p a).relocs.toList.map (a.file,·) else []
 
-/-- Names that count although no relocation has to use them: the entry point, those of `-u`, and what other modules can find. -/
-def roots : List Key := ((p.options.entry.getD "_start" :: p.options.undefined).filterMap (p.link.source.index[·]?)) ++ exported p.options p.link
+/-- Names that count although no relocation has to use them: the entry point, the first and the last
+routine, those of `-u`, and what other modules can find. -/
+def roots : List Key := ((p.options.entry.getD "_start" :: p.options.init :: p.options.fini :: p.options.undefined).filterMap (p.link.source.index[·]?)) ++ exported p.options p.link
 
 /-- The names whose definitions the later stages rely on. -/
 def used : List Key := (roots p ++ (c.uses p).map fun (x : Nat × Reloc) => p.link.key x.1 x.2.symbol).filter p.link.isGlobal
@@ -150,12 +151,24 @@ def misexported : List Export :=
   let own := HashSet.ofList ((exported p.options p.link).map (exportOf p))
   own.toList.filter (!c.exports.contains ·) ++ c.exports.toList.filter fun x => !own.contains x && !incidental p x
 
+/-- The sections between `__start_x` and `__stop_x`. A program that uses one of these names walks over all of them. -/
+def between (k : Key) : List Section := match p.link.place k with
+  | .layout _ => match Live.Graph.bounds (p.link.name k) with
+    | some x => (p.atoms.filter fun a => a.data.name == x && a.data.size != 0).toList.map fun a => (a.file,a.data.index)
+    | none => []
+  | _ => []
+
+/-- GCC's startup code walks this table between two symbols of its own, so all parts stay or none. -/
+def clones : List Section :=
+  let all := (p.atoms.filter fun a => a.data.name == ".tm_clone_table" && a.data.size != 0).toList.map fun a => (a.file,a.data.index)
+  if all.any (c.keeps p) then all else []
+
 /-- Sections that are gone but needed: without being named, for a root, or for something else that is there. -/
 def lost : List Section :=
   let us := units p
   let all := known p
   let implicit := (p.atoms.filter fun a => a.data.size != 0 && !Frames.named a.data && Live.implicit a.data).toList.map fun a => (a.file,a.data.index)
-  (implicit ++ (roots p ++ (c.uses p).map fun (x : Nat × Reloc) => p.link.key x.1 x.2.symbol).flatMap (target p all)).filter (!c.keepsIn p us ·)
+  (implicit ++ c.clones p ++ (roots p ++ (c.uses p).map fun (x : Nat × Reloc) => p.link.key x.1 x.2.symbol).flatMap fun k => target p all k ++ between p k).filter (!c.keepsIn p us ·)
 
 def conditions : List (String × Bool) := [
   ("files",c.sameFiles p),("libraries",c.sameLibraries p),("definitions",(c.moved p).isEmpty),("visibility",(c.shown p).isEmpty),
@@ -182,7 +195,7 @@ theorem Fits.closed {p : Selection} {c : Chosen} (h : c.Fits p) {f : Nat} {r : R
   have mem : s ∈ (([] : List Section)) := by
     rw [← empty]
     simp only [List.mem_filter,List.mem_append,List.mem_flatMap,List.mem_map]
-    exact ⟨.inr ⟨_,.inr ⟨(f,r),used,rfl⟩,to⟩,by simpa [keeps] using gone⟩
+    exact ⟨.inr ⟨_,.inr ⟨(f,r),used,rfl⟩,.inl to⟩,by simpa [keeps] using gone⟩
   cases mem
 
 /-- The Lean linker's choice for inputs that are already open. Streams 121 and 128 say that Bald opens the same ones. -/

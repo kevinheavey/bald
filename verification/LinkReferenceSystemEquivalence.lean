@@ -1,3 +1,4 @@
+import UnwindRecords
 import LinkReferenceEquivalence
 import LinkReferenceCommandProofs
 import LinkReferenceSystemOrigin
@@ -59,6 +60,9 @@ inductive Excused (p : Selection) : Prop
   | outside {a r b off} : a ∈ p.atoms → r ∈ a.data.relocs → b ∈ p.atoms → Case.mergeable b.data = true →
       p.link.place (p.link.key a.file r.symbol) = .inside b.file b.data.index off →
       (off + r.addend + 4 < 0 ∨ b.data.size < off + r.addend) → Excused p
+
+  /-- Two unwind records for the same code. A search table can only lead to one. GNU ld refuses that too, and LLD keeps one of them. -/
+  | twice {ds} : p.options.frameHeader = true → Stages.described p (fun _ => true) = .ok ds → Stages.separate ds = false → Excused p
 
 /-- Bald is equivalent to the reference on x86-64 links with the system stages, if they meet the condition `on`. -/
 structure SystemEquivalentIf (on : Files → List String → Prop) (bald : Linker) : Prop where
