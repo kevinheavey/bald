@@ -465,7 +465,8 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
           LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Padded rules order ss ss' ∧ Near rules T order ss ss' v.val.length c.address.val c'.address.val ∧
           ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
             Laid (ss.map staged) (ss'.map staged) a c.offset.val ∧ Ends rules T ss ss' a ∧
-              (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish)) := by
+              (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧
+              ∀ h ∈ a.loads, base.val ≤ h.segment.vaddr ∧ h.segment.vaddr + h.segment.memsz ≤ c'.address.val) := by
   obtain ⟨v,run₁,loads⟩ := LoadGroups.grouped r (over grouped outsecs) order (ss.map grouped) (ordered o) ins
   have list : (over opened (alloc.vec.Vec.deref v)).val = v.val.map opened := by
     simp [over,alloc.vec.Vec.deref]
@@ -481,7 +482,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       exact inside g₀ mem₀) (by
       rw [list]; exact List.pairwise_map.mpr (loads.order.imp fun h => h)) base c (fun _ => heads)
   refine ⟨v,res,outs',segs',c',run₁,run₂,fun fine low w lead leads is => ?_⟩
-  obtain ⟨ss',o',others,L⟩ := spec fine
+  obtain ⟨ss',o',others,L,first_at⟩ := spec fine
   rw [list] at L
   have spread := L.spread
   have len : ss'.length = ss.length := spread.length
@@ -714,7 +715,38 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       (ss'.map staged).Pairwise R := by
     rw [List.pairwise_map,List.pairwise_iff_getElem]
     exact fun i j a b lt => h i j _ _ lt (List.getElem?_eq_getElem a) (List.getElem?_eq_getElem b)
-  refine ⟨⟨⟨by simp [len],?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩,fun h mem big => ?_,fun sep h mem => ?_⟩
+  refine ⟨⟨⟨by simp [len],?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩,fun h mem big => ?_,fun sep h mem => ?_,fun h mem => ?_⟩
+  rotate_right
+  · obtain ⟨h,seg,rfl⟩ := List.mem_map.mp mem
+    replace seg : h ∈ v₂.val.map final := segs ▸ seg
+    obtain ⟨x,here,rfl⟩ := List.mem_map.mp seg
+    show base.val ≤ x.vaddr.val ∧ x.vaddr.val + x.memsz.val ≤ c'.address.val
+    have line := heads.line
+    rcases kept here with lead_|⟨n,g',f,rfl⟩
+    · have := L.later.1
+      rw [(front lead_).2.2]
+      exact ⟨le_rfl,by show base.val + c.offset.val ≤ _; omega⟩
+    obtain ⟨g,at_,-,-,high,-⟩ := origin f
+    refine ⟨?_,high⟩
+    show base.val ≤ g'.vaddr.val
+    have in_ := (List.getElem?_eq_some_iff.mp f).1
+    have number : segs'.val.length = (v.val.map opened).length := L.length
+    have page := fun x => (aligned x _ wide).1
+    by_cases own : rules.apart = true
+    · have := (L.heads own n g' (by omega) f).1
+      have := page c.address.val
+      omega
+    have own : rules.apart = false := by simpa using own
+    obtain ⟨g₀,f₀⟩ : ∃ g₀, segs'.val[0]? = some g₀ := ⟨_,List.getElem?_eq_getElem (by omega)⟩
+    have first_ := first_at own g₀ (by simpa using f₀) (by rw [list]; omega)
+    by_cases z : n = 0
+    · subst z
+      obtain rfl := Option.some.inj (f.symm.trans f₀)
+      rw [first_]
+    · have := (L.order 0 n g₀ g' (by omega) (by omega) f₀ f).1
+      have := page (g₀.vaddr.val + g₀.memsz.val)
+      rw [first_] at *
+      omega
   rotate_right 2
   · obtain ⟨h,seg,rfl⟩ := List.mem_map.mp mem
     replace seg : h ∈ v₂.val.map final := segs ▸ seg

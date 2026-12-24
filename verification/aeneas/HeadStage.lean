@@ -38,7 +38,8 @@ theorem headed (now : Bool) (outsecs : Slice Step.Section) (order : Slice LoadBo
             LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Padded rules order ss ss' ∧ Near rules T order ss ss' v.val.length c.address.val c'.address.val ∧
             ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
               Laid (ss.map staged) (ss'.map staged) a size.val ∧ Ends rules T ss ss' a ∧
-                (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish)) := by
+                (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧
+                ∀ h ∈ a.loads, base'.val ≤ h.segment.vaddr ∧ h.segment.vaddr + h.segment.memsz ≤ c'.address.val) := by
   obtain ⟨T',tests,is'⟩ := RelroTests.tests now
   obtain rfl : T = T' := funext fun s => by
     have a := (is_T s).1.symm.trans (is' s).1
@@ -82,7 +83,7 @@ theorem headed (now : Bool) (outsecs : Slice Step.Section) (order : Slice LoadBo
     simp only [Result.ok.injEq,Prod.mk.injEq] at e
     obtain ⟨rfl,rfl,rfl,rfl⟩ := e
     intro fine
-    obtain ⟨_,_,_,L⟩ := more fine
+    obtain ⟨_,_,_,L,-⟩ := more fine
     rw [L.length,list,List.length_map]
   have down : (base'.val ≤ base.val ∧ base'.val % rules.pages.load.val = 0) ∧ size.val + base'.val = c.offset.val + base.val :=
     ⟨⟨by omega,page⟩,by omega⟩

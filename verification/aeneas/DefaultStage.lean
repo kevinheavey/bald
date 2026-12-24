@@ -122,7 +122,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
         Sited (outs.val.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
-          (RelroPlace.Ahead (ruled o bss) T ss ss' → Fenced A.relro a) := by
+          (RelroPlace.Ahead (ruled o bss) T ss ss' → Fenced A.relro a) ∧ ∃ low ≤ o.base.val, Held low A.memory.val a := by
   unfold assign at run
   simp only [lift,bind_ok] at run
   have add := U64.checked_add_bv_spec o.base o.headers
@@ -242,7 +242,25 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   have L₀ := (laid a₀ segments ends ⟨paged.small,paged.divides,paged.valid⟩).1
   have down : base'.val ≤ o.base.val := down.1
   have sizes : size.val + base'.val = o.headers.val + o.base.val := sizes
-  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,(laid a segments ends paged).2.1,fun ahead some_ => ?_⟩
+  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,(laid a segments ends paged).2.1,fun ahead some_ => ?_,base'.val,down,?_⟩
+  rotate_left
+  · refine ⟨fun h mem => (laid a segments ends paged).2.2.2 h mem,fun x mem takes => ?_⟩
+    obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
+    obtain ⟨t,g⟩ : ∃ t, outs'.val[k]? = some t := by
+      have lt := (List.getElem?_eq_some_iff.mp f).1
+      rw [same.1,List.length_map] at lt
+      exact ⟨_,List.getElem?_eq_getElem lt⟩
+    have e := (same.2 k (staged t) x (by simp [g]) f).1
+    rw [e] at takes ⊢
+    have listed : t ∈ ss' := by
+      by_cases here : k ∈ order.val.map LoadBody.number
+      · obtain ⟨i,-,-,q⟩ := N.at here
+        exact List.mem_of_getElem? (q.trans g)
+      · exact absurd (N.whole k t (by rw [← N.others.2 k here]; exact g) takes.1) here
+    obtain ⟨lo,hi⟩ := near.below t listed ((allocated_bit t).mpr takes.1) ((overlay_bits t).mpr takes.2)
+    have lo : address.val ≤ t.addr.val := lo
+    have hi : t.addr.val + t.size.val ≤ c'.address.val := hi
+    exact ⟨by show base'.val ≤ t.addr.val; omega,by show t.addr.val + t.size.val ≤ c'.address.val; omega⟩
   have some_ : length.val ≠ 0 := some_
   -- A range with bytes starts where the layout said.
   have from_ : c'.relro_start = some start := by
