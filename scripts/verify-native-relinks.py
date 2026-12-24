@@ -82,7 +82,7 @@ def identity(path):
     try:
         stat = path.stat()
         digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-        return {"size": stat.st_size, "file": stat.st_ino, "device": stat.st_dev, "modified": stat.st_mtime_ns, "bytes": digest}
+        return {"size": stat.st_size, "file": stat.st_ino, "device": stat.st_dev, "bytes": digest}
     except OSError as error:
         return {"error": str(error), "holders": holders(path)}
 
@@ -285,7 +285,8 @@ class Msvc(Toolchain):
         return ["--stats"] if arm.bald else []
 
     def rust_linker(self, arm):
-        incremental = ["-Clink-arg=/incremental"] if arm.cached else []
+        # rustc passes /OPT:REF, which turns /INCREMENTAL off.
+        incremental = ["-Clink-arg=/incremental", "-Clink-arg=/opt:noref"] if arm.cached else []
         return [f"-Clinker={self.tools / 'lld-link.exe'}", *incremental] if arm.bald else []
 
     def compile(self, source, output, program):

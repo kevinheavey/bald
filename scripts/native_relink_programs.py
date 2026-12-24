@@ -60,7 +60,7 @@ static void report(void) {{
     fflush(stdout);
 }}
 int main(int argc, char **argv) {{
-    char line[64];
+    char line[64] = {{0}};
     if (argc < 2) {{ report(); return constant & 63; }}
     /* Stay up while the linker writes the next version. */
     while (fgets(line, sizeof line, stdin)) {{ report(); puts("."); fflush(stdout); }}
@@ -357,7 +357,7 @@ static void report(void) {{
     fflush(stdout);
 }}
 int main(int argc, char **argv) {{
-    char line[64];
+    char line[64] = {{0}};
     @autoreleasepool {{
         if (argc < 2) {{ report(); return {k["constant"]}; }}
         while (fgets(line, sizeof line, stdin)) {{ report(); puts("."); fflush(stdout); }}

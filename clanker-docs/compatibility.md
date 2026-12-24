@@ -1439,7 +1439,10 @@ prefix and takes three bytes when replaced by a NOP.
     commons by flat lookup, as it does its strong definitions'. A common
     that a hidden definition or hidden copy makes local stays unbound.
   - A `-static` executable gets no chained fixups, so its initializers stay
-    in `__mod_init_func` rather than becoming `__init_offsets`.
+    in `__mod_init_func` rather than becoming `__init_offsets`. So do an
+    `--incremental` image's without `-init_offsets`: a patch places pointers,
+    and not offsets, so a C++ program with a static initializer would link in
+    full after each edit that moves a function.
   - An x86_64h object is refused in a plain x86_64 image; plain x86_64
     objects may go into an x86_64h image. armv7s and armv7 are alike.
     arm64 and arm64e objects do not mix, nor armv7k with other 32-bit ARM

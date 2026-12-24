@@ -44,7 +44,7 @@ jobs:
           python3 scripts/verify-native-relinks.py --bald target/debug/bald-macho --debug "${options[@]}"
 
   macos-26:
-    # Its LLDB is the first that steps through a patch's jumps.
+    # The LLDB of macOS 26 is the first that steps through a patch's jumps.
     if: contains(format(' {0} ', inputs.systems), ' macos-26 ')
     runs-on: macos-26
     timeout-minutes: 45
@@ -56,11 +56,10 @@ jobs:
 
   macos-intel:
     if: contains(format(' {0} ', inputs.systems), ' macos-intel ')
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/pinned-macos
       - *mac_build
       - *mac_relinks
 

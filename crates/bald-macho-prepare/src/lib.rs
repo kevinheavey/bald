@@ -163,8 +163,11 @@ pub fn prepare<'link>(
         &object_names,
     );
     phase("macho-icf");
-    // Only dyld runs __init_offsets, even when -init_offsets is explicit.
-    let use_init_offsets = mode.dyld().filter(|_| opts.header.init_offsets || opts.chained_fixups);
+    // Only dyld runs __init_offsets, even when -init_offsets is explicit. An
+    // incremental image keeps `__mod_init_func`, which dyld runs too: patches
+    // place its pointers as any others.
+    let by_default = opts.chained_fixups && !opts.header.incremental;
+    let use_init_offsets = mode.dyld().filter(|_| opts.header.init_offsets || by_default);
     let init_offsets = if let Some(dyld) = use_init_offsets {
         bald_macho_init_offsets::convert(dyld, par, &mut objects, live.as_ref(), arch)?
     } else {

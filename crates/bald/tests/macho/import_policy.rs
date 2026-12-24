@@ -220,12 +220,12 @@ fn changed_section_type_updates_contents_and_initializer_metadata() {
             } else {
                 for image in [&cached, &fresh] {
                     let (flags, contents) = custom_section(image);
-                    assert_eq!(flags & 0xff, if chained { 22 } else { 9 });
-                    let address = if chained {
-                        u64::from(u32::from_le_bytes(contents.try_into().unwrap()))
-                    } else {
-                        u64::from_le_bytes(contents.try_into().unwrap())
-                    };
+                    // An incremental image has no `__init_offsets`.
+                    assert_eq!(flags & 0xff, 9);
+                    let pointer = u64::from_le_bytes(contents.try_into().unwrap());
+                    // A chained rebase holds the offset from the image's start.
+                    let header = sym_addr(image, "__mh_dylib_header");
+                    let address = if chained { header + (pointer & ((1 << 36) - 1)) } else { pointer };
                     assert_eq!(address, sym_addr(image, "_other"), "initializer targets the edited function");
                 }
             }
