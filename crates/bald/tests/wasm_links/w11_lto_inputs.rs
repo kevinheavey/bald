@@ -72,7 +72,9 @@ fn bitcode_of_another_llvm_keeps_weak_assembly_symbols() {
     let weak = "extern int dd; int ra(void) { return dd; }\n\
         __asm__(\".weak dd\\n.type dd,@object\\n.section .data.dd,\\\"\\\",@\\ndd:\\n.int32 5\\n.size dd,4\\n.text\\n\");";
     let weak = foreign_bitcode(&t, "asm_weak", weak);
-    let strong = foreign_bitcode(&t, "asm_strong", "int dd = 9;");
+    // A native one: LLVM 23 cannot compile a module that defines a name in
+    // both its assembly and its IR, for wasm-ld either.
+    let strong = t.obj("asm_strong", "int dd = 9;", &[]);
     t.compare(&[&weak, &strong], &["--export=ra"], "e.ra()", json!(9));
     let missing = "extern int ee, pp; int ra(void) { return pp; }\n\
         __asm__(\".weak ee\\n.section .data.pp,\\\"\\\",@\\n.globl pp\\n.type pp,@object\\npp:\\n.int32 ee\\n.size pp,4\\n.text\\n\");";
