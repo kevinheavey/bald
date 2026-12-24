@@ -94,7 +94,7 @@ fn selection_consumes_live_objects_without_cloning_shared_inputs() {
 
 /// Extraction's finished name table, with its names' hashes by ID.
 struct Finished<'a> {
-    names: bald_pe_extract_types::names::ArchiveNames<'a>,
+    names: bald_pe_archive_names::ArchiveNames<'a>,
 }
 impl bald_coff::SymbolNames for Finished<'_> {
     fn table(&self) -> u64 {

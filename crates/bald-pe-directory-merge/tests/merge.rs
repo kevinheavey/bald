@@ -46,7 +46,8 @@ fn native_merge_preserves_traditional_directory_coordinates_and_reserved_null() 
         p.outsecs[2].align = 8;
         p.out_index.insert(b".idata", source);
         p.deferred_merges = vec![(b".idata", b".rdata")];
-        p.placements = vec![[0, 64, 96, 112].map(|off| Placement { out: source, off, ..Default::default() }).to_vec()];
+        p.placements =
+            vec![([0, 64, 96, 112].map(|off| Placement { out: source, off, ..Default::default() }).to_vec()).into()];
         p.traditional_import = reserved.then_some(bald_pe_write_plan::TraditionalImportPlan {
             out: source,
             dir_off: 0,
@@ -187,7 +188,7 @@ fn zero_storage_writes_only_over_trap_fill() {
     p.outsecs[data.index()].file_off = 512;
     p.outsecs[code.index()].file_off = 1024;
     p.outsecs[code.index()].chars = 0x60000020;
-    p.placements = vec![[data, code].map(|out| Placement { out, ..Default::default() }).to_vec()];
+    p.placements = vec![([data, code].map(|out| Placement { out, ..Default::default() }).to_vec()).into()];
     let mut image = vec![0xcc; 1536];
     bald_test_support_par::par(|par| bald_pe_directory_merge::zero_storage(par, &mut image, &objects, &p)).unwrap();
     assert!(image[..1024].iter().all(|&byte| byte == 0xcc), "data sections are left alone");

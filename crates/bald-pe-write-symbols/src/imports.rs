@@ -5,8 +5,9 @@ use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::{IMAGE_FILE_MACHINE_ARM64, IMAGE_SYM_UNDEFINED};
 use bald_pe_import as import;
+use bald_pe_placements::Placements;
 use bald_pe_section_plan::SectionPlan;
-use bald_pe_write_plan::{ImportSelection, Placement, collect_forced_symbols, select_import};
+use bald_pe_write_plan::{ImportSelection, collect_forced_symbols, select_import};
 use bald_pe_write_types::OutputSectionId;
 use bstr::BString;
 use rayon::prelude::*;
@@ -218,7 +219,7 @@ fn select(name: &[u8], selection: &mut ImportSelection<'_>, ec: bool) -> bool {
 fn select_relocation_imports(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     (gc, ec): (bool, bool),
     selection: &mut ImportSelection<'_>,
 ) -> Result<()> {
@@ -256,10 +257,7 @@ fn select_relocation_imports(
             // Relocations repeat a symbol (debug fields name a few section
             // symbols thousands of times): look at each symbol once.
             let mut visited = vec![false; object.symbols.len()];
-            for (section_index, _) in object.sections.iter().enumerate() {
-                if placements[object_index][section_index].dropped() {
-                    continue;
-                }
+            for (section_index, _) in placements[object_index].kept() {
                 for relocation in object.relocs(section_index) {
                     if visited.get(relocation.symbol.index()).is_some_and(|&seen| seen) {
                         continue;
@@ -339,7 +337,7 @@ fn merge_traditional_imports<'a>(
     Ok(Some(traditional.out))
 }
 
-fn shift_placements(placements: &mut [Vec<Placement>], output: OutputSectionId, start: u64, amount: u64) -> Result<()> {
+fn shift_placements(placements: &mut [Placements], output: OutputSectionId, start: u64, amount: u64) -> Result<()> {
     for object_placements in placements {
         for placement in object_placements {
             if !placement.dropped() && placement.out == output && placement.off >= start {

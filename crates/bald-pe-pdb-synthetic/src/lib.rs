@@ -171,10 +171,8 @@ fn groups(par: &bald_par::Par, inputs: &Inputs<'_>, image: &Image<'_>, chunks: &
         .zip(&prepared.placements)
         .map(|(object, placements)| {
             let mut spans = Spans::default();
-            for (si, (header, placement)) in object.sections.iter().zip(placements).enumerate() {
-                if placement.dropped() || placement.folded {
-                    continue;
-                }
+            for (si, placement) in placements.kept().filter(|(_, placement)| !placement.folded) {
+                let header = &object.sections[si];
                 let section = prepared.outsecs[placement.out.index()].number();
                 let name = object.section_name_at(si);
                 // Debug and directive sections are no image contributions.

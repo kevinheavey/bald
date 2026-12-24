@@ -1,4 +1,4 @@
-use bald_pe_extract_types::names::ArchiveNames;
+use bald_pe_archive_names::ArchiveNames;
 use std::borrow::Cow;
 
 /// One worker interns a batch in a single pass; several route it through

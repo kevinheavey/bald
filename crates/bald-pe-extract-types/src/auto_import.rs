@@ -1,4 +1,4 @@
-use crate::names::ArchiveNames;
+use bald_pe_archive_names::ArchiveNames;
 
 /// Each `__imp_` name's bare spelling and slot, as `(public, slot)` pairs.
 pub fn aliases(par: &bald_par::Par, names: &mut ArchiveNames<'_>) -> Vec<(usize, usize)> {

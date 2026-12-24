@@ -272,7 +272,7 @@ pub fn update(
         let mut input = bald_pe_write_debug::collect_pdb_modules_with_metadata(
             par,
             std::slice::from_ref(object),
-            &[placements],
+            &[placements.into()],
             &defs,
             std::slice::from_ref(&layout.actual),
             &outsecs,

@@ -9,7 +9,7 @@ pub type Chunk<'a> = (&'a [u8], u64, u64, bool);
 pub fn collect<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    placements: &[Vec<bald_pe_write_plan::Placement>],
+    placements: &[bald_pe_placements::Placements],
     alignment: CommonAlignment,
     strict_absolutes: bool,
 ) -> anyhow::Result<Vec<Chunk<'a>>> {

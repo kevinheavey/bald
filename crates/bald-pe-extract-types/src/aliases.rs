@@ -1,7 +1,8 @@
 //! The `/ALTERNATENAME`s and COFF weak names of an extraction's objects.
-use crate::{ArchiveSymbols, ParsedCoff, names::ArchiveNames};
+use crate::{ArchiveSymbols, ParsedCoff};
 use anyhow::{Result, bail};
 use bald_coff_directive_option::DirectiveOption;
+use bald_pe_archive_names::ArchiveNames;
 use std::sync::Arc;
 
 type Name = Box<[u8]>;

@@ -45,7 +45,7 @@ fn resolved_import_is_written_at_its_first_input_name_once() {
     slots.insert(bstr::BString::from("foo"), 0x2000);
     let inputs = Inputs {
         objects: &objects,
-        placements: &[vec![Placement { out: text, ..Default::default() }]],
+        placements: &[vec![Placement { out: text, ..Default::default() }].into()],
         outsecs: &sections,
         order: &[text, data],
         local_rvas: &[vec![0x1000, u64::MAX]],

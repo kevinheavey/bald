@@ -1,7 +1,8 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_UNDEFINED};
 use bald_pe_names::names::NameMap;
-use bald_pe_write_plan::Placement;
+use bald_pe_placements::Placements;
+
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
@@ -24,7 +25,7 @@ pub struct Definitions<'a> {
 pub fn collect<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     replaced: impl Fn(usize, usize, &[u8]) -> bool + Sync,
     weak_lists: bool,
     mingw_driver: bool,

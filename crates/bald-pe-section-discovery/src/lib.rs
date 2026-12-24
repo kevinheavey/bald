@@ -3,6 +3,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::{
     IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_LNK_COMDAT,
 };
+use bald_pe_placements::Placements;
 use bald_pe_section_plan::{Discovered, attributes::standard_characteristics};
 use bald_pe_write_plan::{OutSec, Placement, canonical};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
@@ -103,12 +104,17 @@ pub fn discover<'a>(
             let mut variants: FxHashMap<(&'a [u8], u32), OutputSectionId> = FxHashMap::default();
             let mut names = Vec::new();
             let mut contributions = Vec::new();
-            let mut pl = vec![Placement::default(); o.sections.len()];
+            // Most sections of a C++ object are copies that lost: visit only the rest.
+            let lost = Placement { disposition: bald_pe_write_plan::Disposition::Discarded, ..Placement::default() };
+            let mut pl = vec![lost; o.sections.len()];
             let mut delay_descriptor = false;
             let import_member = !demanded.is_empty()
                 && o.sections.iter().enumerate().any(|(si, _)| o.section_name_at(si) == b".idata$5")
                 && o.origin.source(&o.name).with_native_parts(|_, member| member.is_some());
             for (si, sh) in o.sections.iter().enumerate() {
+                if !comdat_kept[oi][si] && selected.is_none() {
+                    continue;
+                }
                 let import_stub = import_member
                     && o.section_name_at(si) == b".text"
                     && o.symbols.iter().any(|s| {
@@ -256,7 +262,7 @@ pub fn discover<'a>(
             } else {
                 Vec::new()
             };
-            (outsecs, names, pl, contributions, delay)
+            (outsecs, names, Placements::from(pl), contributions, delay)
         })
         .collect();
     // Old dlltool delay slots must stay writable. Discover their symbol
@@ -334,11 +340,7 @@ pub fn discover<'a>(
         .into_iter(discovered)
         .zip(remaps)
         .map(|((_, _, mut pl, mut contributions, _), remap)| {
-            for placement in &mut pl {
-                if !placement.dropped() {
-                    placement.out = remap[placement.out.index()];
-                }
-            }
+            pl.for_each_kept(|_, placement| placement.out = remap[placement.out.index()]);
             for (_, out, _) in &mut contributions {
                 *out = remap[out.index()];
             }

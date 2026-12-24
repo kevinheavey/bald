@@ -1,4 +1,4 @@
-//! Windows: map an output file in pieces as a lower bound on its size rises,
+//! Map an output file early (`linux` says how Linux does it). Windows: map an output file in pieces as a lower bound on its size rises,
 //! and fault each piece in on helper threads, so the writer that fills the
 //! whole file at the end finds most of its pages resident.
 //!
@@ -15,6 +15,8 @@
 //! Helpers write zeros, which a fresh file holds anyway, and are stopped and
 //! joined before the writer starts: they never write over its bytes.
 
+#[cfg(target_os = "linux")]
+pub mod linux;
 #[cfg(windows)]
 pub mod map;
 pub mod pdb;

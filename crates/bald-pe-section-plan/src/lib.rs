@@ -2,7 +2,8 @@ pub mod attributes;
 pub mod zeros;
 use bald_call_graph_types::NamedCallGraphEdge;
 use bald_coff_index::SectionFamilies;
-use bald_pe_write_plan::{OutSec, Placement, TraditionalImportPlan};
+use bald_pe_placements::Placements;
+use bald_pe_write_plan::{OutSec, TraditionalImportPlan};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 use rustc_hash::FxHashMap;
 pub type Contribution = (InputSectionRef, OutputSectionId, u64);
@@ -19,7 +20,7 @@ pub struct SectionPlan<'a> {
     pub comdats: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
     pub outsecs: Vec<OutSec>,
     pub out_index: FxHashMap<&'a [u8], OutputSectionId>,
-    pub placements: Vec<Vec<Placement>>,
+    pub placements: Vec<Placements>,
     pub traditional_import: Option<TraditionalImportPlan>,
     /// What planning reports and continues past (`/FORCE:MULTIPLE`).
     pub warnings: Vec<bald_pe_warning::Warning>,
@@ -70,7 +71,7 @@ pub struct CallGraphOptions<'a> {
 pub struct Discovered<'a> {
     pub outsecs: Vec<OutSec>,
     pub out_index: FxHashMap<&'a [u8], OutputSectionId>,
-    pub placements: Vec<Vec<Placement>>,
+    pub placements: Vec<Placements>,
     pub contributions: Vec<Contribution>,
 }
 

@@ -163,7 +163,8 @@ fn build(
     let placements = [
         vec![Placement { out: first, ..Placement::default() }],
         vec![Placement { out: first, ..Placement::default() }],
-    ];
+    ]
+    .map(bald_pe_placements::Placements::from);
     let local_rvas =
         [0, 1].map(|_| (0..count).map(|i| if i % 7 == 0 { u64::MAX } else { 0x1000 + i as u64 }).collect());
     let mut outputs = Vec::new();

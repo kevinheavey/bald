@@ -2,8 +2,9 @@ mod common;
 
 use bald_archive_extract::IdState;
 use bald_archive_providers::Symbols;
+use bald_pe_archive_names::ArchiveNames;
 use bald_pe_extract_scan::{events::Reads, providers::Providers, walk};
-use bald_pe_extract_types::{ArchiveSymbols, names::ArchiveNames};
+use bald_pe_extract_types::ArchiveSymbols;
 use std::{path::PathBuf, sync::Arc};
 
 fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {

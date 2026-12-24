@@ -1,7 +1,7 @@
 use bald_coff as coff;
 use bald_llvm_lto_types::ModuleMetadata;
+use bald_pe_archive_names::ArchiveNames;
 use bald_pe_driver_lto::lto::{summary, summary_for_linker};
-use bald_pe_extract_types::names::ArchiveNames;
 use bald_pe_extract_types::{ArchiveSymbols, SymbolCache, cached_archive_symbols};
 
 fn coff_archive_symbols<'a>(o: &coff::CoffObject<'a>, names: &mut ArchiveNames<'a>) -> ArchiveSymbols {

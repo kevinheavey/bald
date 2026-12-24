@@ -1,7 +1,7 @@
 //! Adapt COFF symbol-index profiles to the same clustering used for ELF.
 
 use super::{
-    CoffObject, Context, Contribution, FxHashMap, IMAGE_SYM_CLASS_EXTERNAL, InputSectionRef, Placement, Result,
+    CoffObject, Context, Contribution, FxHashMap, IMAGE_SYM_CLASS_EXTERNAL, InputSectionRef, Placements, Result,
 };
 use anyhow::ensure;
 use bald_binary_read::endian::{ByteOrder, Le};
@@ -14,7 +14,7 @@ use rayon::prelude::*;
 pub(super) fn order(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
-    placements: &[Vec<Placement>],
+    placements: &[Placements],
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     contributions: &mut [Contribution],
     (named, named_file, print): (&[NamedCallGraphEdge], bool, Option<&std::path::Path>),
@@ -195,7 +195,7 @@ mod tests {
     fn edges_between_output_sections_order_nothing() {
         let bytes = object();
         let objects = [CoffObject::parse("t.obj", &bytes).unwrap()];
-        let placements = vec![vec![Placement::default(); 3]];
+        let placements = vec![vec![bald_pe_write_plan::Placement::default(); 3].into()];
         let input = |si| InputSectionRef::from_indices_unchecked(0, si);
         let output = bald_pe_write_types::OutputSectionId::from_usize_unchecked;
         let mut contributions = vec![(input(0), output(0), 0), (input(1), output(0), 0)];

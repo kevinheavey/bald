@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_archive_extract::{IdState, SymbolIds as _};
-use bald_pe_extract_types::{ArchiveSymbols, ExportRoots, ParsedCoff, names::ArchiveNames};
+use bald_pe_archive_names::ArchiveNames;
+use bald_pe_extract_types::{ArchiveSymbols, ExportRoots, ParsedCoff};
 use bald_pe_names::prefixes::Prefixes;
 use bald_pe_write_types::{find_mangle_by as find_mangle, lld_decorated};
 use rustc_hash::{FxHashMap, FxHashSet};

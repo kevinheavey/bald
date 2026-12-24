@@ -150,10 +150,8 @@ fn object_jobs(
         .placements
         .get(object_index)
         .with_context(|| format!("{}: PE placement state is missing object {object_index}", object.name))?;
-    for section_index in 0..object.sections.len() {
-        let placement = *placements
-            .get(section_index)
-            .with_context(|| format!("{}: PE placement state is missing section {section_index}", object.name))?;
+    anyhow::ensure!(placements.len() == object.sections.len(), "{}: PE placement state is out of step", object.name);
+    for (section_index, &placement) in placements.kept() {
         if let Some(job) = section_job(object_index, section_index, object, placement, prepared, file_len)? {
             each(job)?;
         }

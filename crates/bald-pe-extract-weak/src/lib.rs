@@ -1,6 +1,6 @@
 //! Which names lld-link's archive extraction treats as given by the input
 //! objects' COFF weak externals.
-use bald_pe_extract_types::names::ArchiveNames;
+use bald_pe_archive_names::ArchiveNames;
 use bald_pe_extract_types::{ArchiveSymbols, DefinitionSlots, ParsedCoff};
 use std::sync::Arc;
 

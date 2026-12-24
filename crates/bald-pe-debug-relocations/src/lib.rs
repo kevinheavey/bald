@@ -3,6 +3,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::Reloc;
 use bald_pe_names::names::NameMap;
 use bald_pe_output_field::Failure;
+use bald_pe_placements::Placements;
 use bald_pe_reloc_field::{RelocInput, debug};
 use bald_pe_write_plan::{Def, NO_RVA, OutSec, Placement, RelocTarget};
 use bald_pe_write_types::OutputSectionId;
@@ -23,7 +24,7 @@ fn refused(failure: Failure, kind: debug::Kind, object: &str) -> anyhow::Error {
 }
 
 pub struct Context<'a, 'data> {
-    pub placements: &'a [Vec<Placement>],
+    pub placements: &'a [Placements],
     pub definitions: &'a NameMap<'data, Def>,
     pub local_rvas: &'a [Vec<u64>],
     pub output_sections: &'a [OutSec],

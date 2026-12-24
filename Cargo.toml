@@ -175,6 +175,8 @@ bald-coff = { path = "crates/bald-coff", version = "8.2.0" }
 bald-coff-archive = { path = "crates/bald-coff-archive", version = "5.0.0" }
 bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "2.1.0" }
 bald-zeroed = { path = "crates/bald-zeroed", version = "1.0.0" }
+bald-pe-placements = { path = "crates/bald-pe-placements", version = "1.0.0" }
+bald-pe-archive-names = { path = "crates/bald-pe-archive-names", version = "1.0.0" }
 bald-coff-index = { path = "crates/bald-coff-index", version = "1.0.0" }
 bald-coff-directive-sources = { path = "crates/bald-coff-directive-sources", version = "1.0.0" }
 bald-coff-directives = { path = "crates/bald-coff-directives", version = "1.0.0", features = ["simd"] }

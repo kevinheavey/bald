@@ -22,7 +22,8 @@
 use anyhow::Result;
 use bald_archive_extract::{Frontier, IdState};
 use bald_coff_directive_option::DirectiveOption;
-use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff, names::ArchiveNames};
+use bald_pe_archive_names::ArchiveNames;
+use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff};
 use bald_pe_library_index::LibraryIndex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::VecDeque;

@@ -475,7 +475,7 @@ pub fn check_duplicate_weak(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     symbols: &SymbolPlan<'_>,
-    placements: &[Vec<bald_pe_write_plan::Placement>],
+    placements: &[bald_pe_placements::Placements],
     warn: bool,
     msvc_weak: bool,
 ) -> Result<Vec<bald_pe_warning::Warning>> {

@@ -1,4 +1,5 @@
-use bald_pe_extract_types::{auto_import, names::ArchiveNames};
+use bald_pe_archive_names::ArchiveNames;
+use bald_pe_extract_types::auto_import;
 
 /// Known pairs give the same aliases as name lookups, including a bare
 /// spelling only another member defines and one nothing defines.

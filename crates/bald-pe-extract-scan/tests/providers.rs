@@ -1,7 +1,7 @@
 mod common;
 
+use bald_pe_archive_names::ArchiveNames;
 use bald_pe_extract_scan::providers::Providers;
-use bald_pe_extract_types::names::ArchiveNames;
 use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
 use rustc_hash::FxHashMap;
 use std::{path::PathBuf, sync::Arc};

@@ -11,8 +11,7 @@ use std::sync::Arc;
 
 pub mod aliases;
 pub mod auto_import;
-pub mod names;
-use names::ArchiveNames;
+use bald_pe_archive_names::ArchiveNames;
 
 pub type ParsedCoff<'a> = Arc<coff::CoffObject<'a>>;
 
@@ -389,12 +388,18 @@ pub fn cached_archive_symbols<'a>(
         // Names the plan already found keep their IDs; intern the rest in
         // order, exactly as planning at selection time would.
         Some(planned) => {
-            let ids: Vec<usize> = (planned.plan.names.iter().zip(planned.hashes))
-                .zip(planned.known)
-                .map(|((name, hash), known)| known.unwrap_or_else(|| names.intern_hashed(name.clone(), hash)))
-                .collect();
-            record_name_ids(object, &planned.plan.symbols, &ids, names.table());
-            let symbols = plan_symbols(planned.plan, ids);
+            let PlannedSymbols { mut symbols, mut by_symbol, unknown, .. } = planned;
+            for Unknown { name, hash, defined, at, symbol } in unknown {
+                let id = names.intern_hashed(name, hash);
+                let list = if defined { &mut symbols.defined } else { &mut symbols.undefined };
+                list[at] = id;
+                if let Some(slot) = by_symbol.get_mut(symbol as usize) {
+                    *slot = u32::try_from(id).unwrap_or(u32::MAX);
+                }
+            }
+            if !by_symbol.is_empty() && object.name_ids(names.table()).is_none() {
+                object.set_name_ids(names.table(), by_symbol);
+            }
             // A replayed member's weak aliases, as its load would intern them.
             if !planned.weak.is_empty() {
                 let weak = planned.weak.iter().map(|&(name, id)| id.unwrap_or_else(|| names.intern(name)));
@@ -475,18 +480,30 @@ impl SymbolCache<'_> {
     }
 }
 
-/// A member's plan with the IDs its names already had when it was made.
-/// Names cannot lose IDs, so these stay valid when the member is selected.
+/// A member's symbols with the IDs its names already had when it was
+/// planned, all made by the thread that parsed it; `usize::MAX` stands for
+/// the names in `unknown`, which selection interns. Names cannot lose IDs, so
+/// the others stay valid until then.
 pub struct PlannedSymbols<'a> {
-    plan: SymbolPlan<'a>,
-    hashes: Vec<u64>,
-    known: Vec<Option<usize>>,
+    symbols: ArchiveSymbols,
+    /// Each symbol's name ID, for `CoffObject::set_name_ids`.
+    by_symbol: Box<[u32]>,
+    unknown: Vec<Unknown<'a>>,
     /// A replayed member's weak aliases' names (its plan has no indices), with the IDs its record gave.
     weak: Vec<(&'a [u8], Option<usize>)>,
 }
+/// A name without an ID: entry `at` of the defined or undefined names, and
+/// its symbol (`u32::MAX` if none).
+struct Unknown<'a> {
+    name: std::borrow::Cow<'a, [u8]>,
+    hash: u64,
+    defined: bool,
+    at: usize,
+    symbol: u32,
+}
 impl<'a> PlannedSymbols<'a> {
     pub fn new(object: &coff::CoffObject<'a>, names: &ArchiveNames<'a>, gnu: bool) -> Self {
-        Self::from_plan(SymbolPlan::new(object, gnu), Vec::new(), Vec::new(), names)
+        Self::from_plan(SymbolPlan::new(object, gnu), Vec::new(), Vec::new(), names, object.symbols.len())
     }
     /// A plan made elsewhere, as for a replayed member with its `weak`
     /// aliases, given the `ids` a record gave its names (or none): only the
@@ -496,19 +513,38 @@ impl<'a> PlannedSymbols<'a> {
         weak: Vec<(&'a [u8], Option<usize>)>,
         ids: Vec<Option<usize>>,
         names: &ArchiveNames<'a>,
+        symbol_count: usize,
     ) -> Self {
-        let id = |index: usize| ids.get(index).copied().flatten();
-        let hashes: Vec<u64> = (plan.names.iter().enumerate())
-            .map(|(index, name)| if id(index).is_some() { 0 } else { ArchiveNames::hash(name) })
-            .collect();
-        let known = (plan.names.iter().zip(&hashes).enumerate())
-            .map(|(index, (name, &hash))| id(index).or_else(|| names.lookup_hashed(name, hash)))
-            .collect();
-        Self { plan, hashes, known, weak }
+        let mut by_symbol = vec![u32::MAX; if plan.symbols.is_empty() { 0 } else { symbol_count }].into_boxed_slice();
+        let mut symbols = ArchiveSymbols {
+            weak_indices: plan.weak_indices,
+            alternate_names: plan.alternate_names,
+            exports: plan.exports,
+            ..Default::default()
+        };
+        let mut unknown = Vec::new();
+        for (index, (name, defined)) in plan.names.into_iter().zip(plan.defined).enumerate() {
+            let symbol = plan.symbols.get(index).copied().unwrap_or(u32::MAX);
+            let list = if defined { &mut symbols.defined } else { &mut symbols.undefined };
+            let known = ids.get(index).copied().flatten().ok_or_else(|| ArchiveNames::hash(&name));
+            match known.or_else(|hash| names.lookup_hashed(&name, hash).ok_or(hash)) {
+                Ok(id) => {
+                    list.push(id);
+                    if let Some(slot) = by_symbol.get_mut(symbol as usize) {
+                        *slot = u32::try_from(id).unwrap_or(u32::MAX);
+                    }
+                }
+                Err(hash) => {
+                    unknown.push(Unknown { name, hash, defined, at: list.len(), symbol });
+                    list.push(usize::MAX);
+                }
+            }
+        }
+        Self { symbols, by_symbol, unknown, weak }
     }
     /// Referenced names that already have IDs; only those can have definers.
     pub fn known_references(&self) -> impl Iterator<Item = usize> + '_ {
-        (self.known.iter().zip(&self.plan.defined)).filter_map(|(&known, &defined)| known.filter(|_| !defined))
+        self.symbols.undefined.iter().copied().filter(|&id| id != usize::MAX)
     }
 }
 
@@ -528,26 +564,4 @@ pub fn plan_symbols(plan: SymbolPlan<'_>, ids: Vec<usize>) -> ArchiveSymbols {
         }
     }
     symbols
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn archive_names_preserve_borrows_and_owned_names_across_growth() {
-        let mut names = ArchiveNames::default();
-        let borrowed = b"borrowed";
-        let id = names.intern_cow(std::borrow::Cow::Borrowed(borrowed));
-        assert_eq!(names.intern(borrowed), id);
-        assert_eq!(names.intern_owned(borrowed.to_vec()), id);
-        for i in 0..1024 {
-            let name = format!("symbol_{i}").into_bytes();
-            let id = names.intern_owned(name.clone());
-            assert_eq!(names.lookup(&name), Some(id));
-            assert_eq!(names.intern(&name), id);
-        }
-        assert!(matches!(names.names[id], std::borrow::Cow::Borrowed(_)));
-        assert_eq!(names.names[id].as_ptr(), borrowed.as_ptr());
-        assert_eq!(names.symbol_count(), 1025);
-    }
 }

@@ -76,9 +76,7 @@ pub fn debug_tail(
     let dwarf: Vec<bool> =
         prepared.outsecs.iter().map(|out| bald_coff_types::section_family::is_dwarf(&out.name)).collect();
     let loaded = par.iter(objects).zip(&prepared.placements).any(|(object, places)| {
-        places.iter().enumerate().any(|(si, place)| {
-            !place.dropped() && !place.folded && dwarf[place.out.index()] && !object.is_kept_dwarf(si)
-        })
+        places.kept().any(|(si, place)| !place.folded && dwarf[place.out.index()] && !object.is_kept_dwarf(si))
     });
     (!loaded).then_some(first)
 }

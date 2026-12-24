@@ -3,7 +3,8 @@
 use anyhow::{Context, Result, bail};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
-use bald_pe_write_plan::{OutSec, Placement, TraditionalImportPlan};
+use bald_pe_placements::Placements;
+use bald_pe_write_plan::{OutSec, TraditionalImportPlan};
 use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -19,7 +20,7 @@ pub fn plan(
     objects: &[CoffObject<'_>],
     out_index: &FxHashMap<&[u8], OutputSectionId>,
     outsecs: &mut [OutSec],
-    placements: &mut [Vec<Placement>],
+    placements: &mut [Placements],
     gnu_word: Option<u64>,
 ) -> Result<Option<TraditionalImportPlan>> {
     let Some(&idata_out) = out_index.get(b".idata".as_slice()) else {
@@ -27,7 +28,7 @@ pub fn plan(
     };
     // The few objects with a section there; the passes below read only these.
     let importers: Vec<usize> = (par.iter(&*placements).enumerate())
-        .filter(|(_, places)| places.iter().any(|place| place.out == idata_out && !place.dropped()))
+        .filter(|(_, places)| places.kept().any(|(_, place)| place.out == idata_out))
         .map(|(oi, _)| oi)
         .collect();
     let mut dir_start: Option<u64> = None;

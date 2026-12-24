@@ -207,7 +207,7 @@ pub fn extract<'a>(
     let read = bald_pe_extract_queue::ReadLibraries::new(archives.keys().map(|&slot| paths[slot].as_path()));
     let parsed = |object: &ParsedCoff<'a>,
                   symbols: &Arc<ArchiveSymbols>,
-                  names: &mut bald_pe_extract_types::names::ArchiveNames<'a>| {
+                  names: &mut bald_pe_archive_names::ArchiveNames<'a>| {
         let own = queued_by(&object.name);
         let (libraries, suppresses) = match speller.filter(|_| object.name != "<command line>") {
             Some(spell) => {

@@ -445,11 +445,11 @@ pub fn pdb<'a>(
         .map(|(module, &object_index)| {
             let object = &objects[object_index];
             let mut contributions = Vec::new();
-            for (index, section) in object.sections.iter().enumerate() {
+            for (index, placement) in prepared.placements[object_index].kept() {
                 if !contributes(object_index, index) {
                     continue;
                 }
-                let placement = &prepared.placements[object_index][index];
+                let section = &object.sections[index];
                 let size = section.contribution_size();
                 let number = prepared.outsecs[placement.out.index()].number();
                 // The relocation pass took the CRC of each section it
@@ -585,7 +585,7 @@ pub fn pdb<'a>(
             .zip(&starts)
             .map(|(&object, &start)| {
                 let mut at = start;
-                let sections = 0..objects[object].sections.len();
+                let sections = prepared.placements[object].kept().map(|(index, _)| index);
                 (sections.filter(|&index| contributes(object, index)))
                     .map(|index| {
                         at += 1;

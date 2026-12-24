@@ -22,7 +22,8 @@ pub fn zero_code_storage(
         .filter(|(object, _)| object.has_sections(SectionFamilies::ZERO_BACKED))
         .map(|(object, placements)| {
             let mut ranges = Vec::new();
-            for (header, placement) in object.sections.iter().zip(placements) {
+            for (si, placement) in placements.kept() {
+                let header = &object.sections[si];
                 if !placement.dropped()
                     && header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0
                     && let Some((start, raw)) = code(placement.out)

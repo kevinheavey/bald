@@ -1,7 +1,7 @@
 //! lld-link mode's per-library symbol tables, built before its queue walk:
 //! each library's names with their members, as `bald-pe-extract-scan`'s
 //! walk reads them.
-use bald_pe_extract_types::names::ArchiveNames;
+use bald_pe_archive_names::ArchiveNames;
 use rayon::prelude::*;
 type Member = (usize, u64);
 
