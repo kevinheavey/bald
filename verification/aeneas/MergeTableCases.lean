@@ -156,6 +156,15 @@ def filled : Result (ScanSec 3#usize) := do
 def PartsFilled : Option (List Nat) := got (do let s ← filled; ok (s.frags.val.map (·.in_off.val)))
 def PartsOffsets : Option (List Nat) := got (do let s ← filled; ok (s.offsets.val.map (·.val)))
 
+/-- Two tables of four fragments each. -/
+def ResultStarts : Option (List Nat) := got (do
+  let s ← filled
+  let l ← ids [0#usize,0#usize]
+  if h : l.length ≤ Std.Usize.max then do
+    let r ← result_starts (Slice.from l h) (slice [s])
+    ok (r.val.map (·.val))
+  else fail .panic)
+
 def nothing : core.ops.function.Fn Unit Std.U64 Unit := ⟨⟨⟨fun _ _ => ok ()⟩,fun f _ => ok ((),f)⟩,fun _ _ => ok ()⟩
 
 /-- The hashes and lengths of two strings. -/

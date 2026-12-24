@@ -42,6 +42,15 @@ theorem below_mono (g : FragStage → Nat) (st : List FragStage) (k : Nat) {s t 
     · exact le_refl _
     · exact (ih le).trans (Nat.le_add_right _ _)
 
+/-- Offsets that count the fragments below each shard cut the records into runs. -/
+theorem runs_of_below {g : FragStage → Nat} {st : List FragStage} {shards : Nat} {off : List Std.U32} {size : Nat} (len : size = st.length)
+    (sums : ∀ s : Nat, s ≤ shards → ∃ o, off[s]? = some o ∧ o.val = below g st st.length s) :
+    ∀ s : Nat, s + 1 < shards + 1 → ∃ a b : Std.U32, off[s]? = some a ∧ off[s+1]? = some b ∧ b.val = a.val + before g st s st.length ∧ b.val ≤ size := by
+  intro s lt
+  obtain ⟨a,ha,va⟩ := sums s (by omega)
+  obtain ⟨b,hb,vb⟩ := sums (s+1) (by omega)
+  exact ⟨a,b,ha,hb,by rw [va,vb]; rfl,by rw [vb,len]; exact below_all _ _ _ _ (le_refl _)⟩
+
 theorem longs_few (st : List FragStage) : ∀ k, (longs st k).length ≤ k
   | 0 => le_refl _
   | k+1 => by
@@ -385,7 +394,7 @@ theorem bucket_sound {shards : Std.Usize} (n : Std.Usize) (storage : bald_input_
     (by simp) (by simp)) fun r ⟨⟨cursor,in_off,filled⟩,len,entries⟩ => Ends.ret ?_
   obtain ⟨frags1,long,back⟩ := r
   dsimp only at filled len entries ⊢
-  refine ⟨len,filled.size,small,total,fun f _ => (shard_small shards.val f some_).trans_le most,entries,?_,fun k f at_ => ?_,fun f _ => ?_⟩
+  refine ⟨len,filled.size,small,total,fun f _ => (shard_small shards.val f some_).trans_le most,entries,?_,fun k f at_ => ?_,fun f _ => ?_,by rw [wide]; exact runs_of_below filled.size sums⟩
   · dsimp only
     have : (alloc.vec.Vec.deref long).val = long.val := by simp [alloc.vec.Vec.deref]
     rw [this]

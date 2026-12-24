@@ -2513,6 +2513,9 @@ functions of nine crates together, since one table passes through all of them.
   two loops, the lengths, the grouped route, the tables for lookups and a whole shard. The model of a result word says what it ends up as, so the loops return for some words, not for all.
   [MergeShardRuns](../verification/aeneas/MergeShardRuns.lean) finds one array of words for which all shards return, if each table
   has a window of its own in it (`shards_end`), and [MergeShardWindows](../verification/aeneas/MergeShardWindows.lean) gets these windows from the scans.
+  [MergeResultStarts](../verification/aeneas/MergeResultStarts.lean) covers `result_starts`, which lays them out, and
+  [MergeReady](../verification/aeneas/MergeReady.lean) puts this together: all shards return if each table has a good scan and
+  each new table takes all fragments (`every_shard_ends`).
   They need limits on the number of fragments and on the end of a shard. Bald checks these once per link: `countable` refuses merged sections whose
   shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`

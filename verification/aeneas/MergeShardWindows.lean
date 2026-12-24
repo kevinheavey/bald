@@ -16,6 +16,11 @@ variable {σ : Type} [Foreign σ]
 def Ordered {n : Std.Usize} (sec : ScanSec n) (shards : Nat) : Prop :=
   ∀ sh < shards, ∃ a b : Std.U32, sec.offsets.val[sh]? = some a ∧ sec.offsets.val[sh+1]? = some b ∧ a.val ≤ b.val ∧ b.val ≤ sec.frags.val.length
 
+theorem ordered_of_scan {n : Std.Usize} {sec : ScanSec n} {st : List FragStage} {g : FragStage → Nat} (good : GoodScan sec st g) {shards : Nat}
+    (wide : n.val = shards + 1) : Ordered sec shards := fun s lt => by
+  obtain ⟨a,b,ha,hb,sum,inside⟩ := good.runs s (by omega)
+  exact ⟨a,b,ha,hb,by omega,inside⟩
+
 theorem Ordered.le {n : Std.Usize} {sec : ScanSec n} {shards : Nat} (h : Ordered sec shards) {a b : Nat} (le : a ≤ b) (inside : b ≤ shards) :
     ∀ x y : Std.U32, sec.offsets.val[a]? = some x → sec.offsets.val[b]? = some y → x.val ≤ y.val := by
   induction b, le using Nat.le_induction with

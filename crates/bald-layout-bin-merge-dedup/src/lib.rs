@@ -3,7 +3,7 @@
 use anyhow::Result;
 use bald_cardinality::Cardinality;
 use bald_layout_bin_merge_core::long_table::Table as LongTable;
-use bald_layout_bin_merge_shard::{ExactMerge, HashedMerge, ShardInputs, merge_shard};
+use bald_layout_bin_merge_shard::{ExactMerge, HashedMerge, ShardInputs, merge_shard, result_starts};
 use bald_merge_starts::FragStarts;
 use hashbrown::HashTable;
 use rayon::prelude::*;
@@ -709,11 +709,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     // Each shard emits a contiguous run in scan order. The join below
     // precedes expansion, so relaxed stores suffice. Only one worker ever
     // scatters into a given table, even for a bad fragment index.
-    let mut result_start = Vec::with_capacity(frag_table_sections.len() + 1);
-    result_start.push(0usize);
-    for &si in &frag_table_sections {
-        result_start.push(result_start.last().unwrap() + scanned[si.index()].frags.len());
-    }
+    let mut result_start = result_starts(&frag_table_sections, &scanned);
     let total = *result_start.last().unwrap();
     let results = initialized_results::<AtomicU32>(par, if long_compare { total } else { 0 });
     let exact = initialized_results::<ExactResult>(par, if long_compare { 0 } else { total });

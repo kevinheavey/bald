@@ -1099,8 +1099,9 @@ These are proved about the functions. Bald never removes single fragments.
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.
   `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid` (84b).
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array
-  of results (`shards_end`, with `exact_fills` or `hashed_fills`). What is left is that `dedup_frags` gives the shards what these
-  theorems ask for: scans whose shards lie in order (`Tabled`), and tables with room for all fragments (`Unspent`).
+  of results (`every_shard_ends`, with `exact_fills` or `hashed_fills`). What is left is that `dedup_frags` gives the shards what
+  this asks for (`Within`): the good scans of its sections, and `countable` for all of them. For tables that hash, `new_open` shows
+  that a new one takes all fragments. For `hashbrown` tables this is assumed.
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and open the same

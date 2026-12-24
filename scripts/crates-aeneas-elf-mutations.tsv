@@ -448,6 +448,7 @@ MergeStays	layout-bin-merge-dedup	layout-bin-merge-names:src/kept.rs	keep.push(a
 MergePicked	layout-bin-merge-dedup	layout-bin-merge-names:src/kept.rs	picked.push(items[at]);	picked.push(items[at - at]);	some [6, 7]	some [5, 5]	MergeKept	pick_sound
 GroupSorted	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	next[shard] += 1;	next[shard] += 0;	some [7, 0, 5]	some [7, 5, 9]	MergeGroups	place_records_sound
 GroupNumbered	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	at += count as usize;	at = count as usize;	some [0, 2, 5]	some [0, 2, 3]	MergeGroups	frag_starts_sound
+ResultStarts	layout-bin-merge-dedup	layout-bin-merge-shard:src/lib.rs	at += scans[table.index()].frags.len();	at = scans[table.index()].frags.len();	some [0, 4, 8]	some [0, 4, 4]	MergeResultStarts	result_starts_sound
 GroupPlaced	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	let slot = frag_start[record.input as usize] + record.fragment as usize;	let slot = frag_start[record.input as usize] + record.fragment as usize / 2;	some [2]	none	MergeShelf	place_run_sound
 GroupRecorded	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	self.fragment += 1;	self.fragment += 0;	some [(4, 0, 0), (4, 1, 5), (5, 0, 0)]	some [(4, 0, 0), (4, 0, 5), (5, 0, 0)]	MergeRecorded	section_recorded
 MergeRoomy	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	occupied: vec![0; buckets.div_ceil(64)], used: 0	occupied: vec![0; 1], used: 0	some (256, 4)	some (256, 1)	MergeProbe	capacity_ends
