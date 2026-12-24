@@ -29,6 +29,7 @@ private def mixed (gc : Bool) (cs : List Contribution) : List String :=
   let isInit := fun (x : Contribution) => [".init",".fini"].any fun n => x.name == LinkReserved.ascii n
   (if pairs fun x y => x.access &&& 1 != 0 && y.access &&& 4 != 0 then ["access"] else []) ++
   (if pairs fun x y => x.header.flags &&& 0x400 != y.header.flags &&& 0x400 then ["threads"] else []) ++
+  (if cs.any fun x => x.header.flags &&& 0x400 != 0 && [".bss",".lbss"].any fun n => x.output == LinkReserved.ascii n then ["commons"] else []) ++
   (if pairs fun x y => (x.header.size == 0 || gc) && y.header.size != 0 && x.access &&& y.access != x.access then ["spare"] else []) ++
   (if cs.any fun x => isInit x && x.header.size != 0 && !(startup x.name x.header.flags && x.header.kind != 8) then ["routines"] else []) ++
   (if cs.any fun x => x.name == LinkReserved.ascii ".sframe" || (LinkReserved.ascii ".eh_frame.").isPrefixOf x.name then ["traces"] else []) ++

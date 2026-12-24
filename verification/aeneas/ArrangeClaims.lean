@@ -3,7 +3,6 @@ import CommonRows
 import NumberedRows
 import CommandOrder
 import TlsParts
-import ThreadSections
 import LeftOut
 
 /-! Stage 83 for GNU mode. `Supplied` lists what is still assumed about Bald's `arrange`: it runs the proved binners,
@@ -41,12 +40,6 @@ structure Ran (d : BaldStage.Demand) (raw : List ByteArray) (sizes : List Nat) (
   After one, `StoredOffsets.store_exact` stored the offset that `OffsetAssign.assign_exact` gave. -/
   rows : ∀ k, ((∀ a ∈ mine k, mine k = all.filter (·.2.1 == a.2.1)) ∧ ∀ a ∈ mine k, TableRows.Row s m (meant a) k a.2.2) ∨
     ∀ e ∈ (mine k).zip (TableRows.slots meant (mine k)), TableRows.Row s m (meant e.1) k e.2
-  /-- An output section has thread-local inputs only, or none
-  (`ThreadSections.alike` for the serial binner, `RunKinds.gnu_alike` for the parallel one). -/
-  kinds : ∀ a ∈ all, ∀ c ∈ all, c.2.1 = a.2.1 → ThreadSections.tls c.1.flags = ThreadSections.tls a.1.flags
-  /-- Merged sections and COMMON symbols do not go to one with thread-local data. -/
-  others : ∀ a ∈ all, Loaded a → meant a ∈ t.tls → ∀ p ∈ t.job.parts, (∀ c ∈ all, Loaded c → meant c ≠ p) →
-    out p.block.id ≠ out (meant a).block.id
   /-- Output sections have small numbers. -/
   small : ∀ p, Copied s m t p → out p.block.id < 2^32 - 3
   /-- What a step appends to a section: pieces, a block of COMMON symbols, and pieces. The table of COMMON symbols has the
@@ -96,23 +89,6 @@ theorem Ran.rest (R : Ran d raw sizes s m b t) (k : Nat) (q : BinDelivers.Part) 
     · cases e; exact absurd h common
     · exact .inr h
 
-/-- Thread-local data has output sections of its own. -/
-theorem Ran.alone (R : Ran d raw sizes s m b t) (chosen : Selects d t) : ∀ a ∈ R.all, Loaded a → R.meant a ∈ t.tls →
-    ∀ p ∈ t.job.parts, R.out p.block.id ≠ R.out (R.meant a).block.id := by
-  intro a ma la mt p mp near
-  by_cases stored : ∃ c ∈ R.all, Loaded c ∧ R.meant c = p
-  · obtain ⟨c,mc,lc,rfl⟩ := stored
-    have same := R.kinds a ma c mc ((R.kept.numbers c mc a ma lc la).mp near)
-    have bits (x : Place) (mx : x ∈ R.all) (lx : Loaded x) : LinkObjects.isTls (R.meant x).flags = decide (ThreadSections.tls x.1.flags ≠ 0#64) := by
-      rw [← (R.kept.means x mx lx).flags,LinkObjects.isTls,Bool.eq_iff_iff,bne_iff_ne,decide_eq_true_eq,not_iff_not,← BitVec.toNat_inj]
-      rfl
-    have yes := chosen.kinds.1 _ mt
-    have no := chosen.kinds.2 (List.ne_nil_of_mem mt) _ mp
-    rw [bits a ma la] at yes
-    rw [bits c mc lc,same,yes] at no
-    cases no
-  · exact R.others a ma la mt p mp (fun c mc lc eq => stored ⟨c,mc,lc,eq⟩) near
-
 theorem Ran.once (R : Ran d raw sizes s m b t) (k : Nat) : ((R.mine k).map R.meant).Nodup := by
   cases shape : R.mine k with
   | nil => simp
@@ -151,7 +127,7 @@ theorem Ran.delivered {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)}
   toKept := R.kept
   spare a ma la gone p mp near live := R.kept.spare separate (R.shown files contents) (R.known knows contents) ma la ((left a ma la gone).imp id (·.imp id (·.1))) mp near live
   usual a ma la o at_ := R.kept.usual separate (R.shown files contents) (R.known knows contents) ma la at_
-  alone := R.alone knows.selects
+  alone a ma la mt := R.kept.alone separate (R.shown files contents) (R.known knows contents) knows.selects.kinds ma la mt
   threads := knows.selects.kinds.1
   tables := TableRows.tables R.small (fun k => (R.rows k).elim (fun h => TableRows.rows_binned R.kept h.1 h.2) id) fun p _ q n mq me es => R.rest _ q n mq me es
   arrays := fun numbers p mp some_ q mq same first => by

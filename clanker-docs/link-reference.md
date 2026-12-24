@@ -194,7 +194,8 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   the sections that GNU ld's script lists, such as `.data`, take inputs of any type. Zeros can be stored
   in the file only there (`Mixes`), which stage 83 has to prove for its choice.
 * `Asks` leaves out inputs of one output section that do not agree (`Separate`): writable with
-  executable, thread-local with other data, and data in `.init`. It also leaves out two inputs that the
+  executable, thread-local with other data, and data in `.init`. Thread-local data in `.bss` is left out too: COMMON symbols
+  go there, and only GNU ld accepts both together. It also leaves out two inputs that the
   reference links in another way. An empty section can add a flag, so an empty writable `.foo`
   makes other data in `.foo` writable. With `--gc-sections` GNU ld and Bald also keep some sections that the reference
   drops, for example what `.jcr` refers to. A writable `.foo` among them does the same. So with that option, inputs of one output
