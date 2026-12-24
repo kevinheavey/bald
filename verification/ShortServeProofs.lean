@@ -135,4 +135,69 @@ theorem serves_data (ok : c.edges = true) {origin : Nat → (Nat × Nat) ⊕ Nam
   · obtain ⟨i,mem,_,s⟩ := p.common n mn
     exact (bound mem (by rw [s.size]; exact some_) s.whole).2 (by rw [s.writes,s.zero,s.tls,s.output]; rfl)
 
+/-- Without a dynamic section, `_DYNAMIC` is zero. -/
+theorem serves_dynamic (h : Fixed c first last) (ok : c.edges = true) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {a : Nat}
+    (at_ : c.places.edge["_DYNAMIC"]? = some a) : Serves x (image c) l (l.names (ascii "_DYNAMIC")) .dynamic := by
+  have mine := List.all_eq_true.mp (by unfold Case.edges at ok; exact ok) _ (edge_of at_)
+  dsimp only at mine
+  rw [h.started.tags] at mine
+  have zero : a = 0 := by simpa using mine
+  have none_ : (headers c.bytes).find? (·.kind == 2) = none := by
+    rw [← List.head?_filter]
+    have := h.started.static
+    rw [h.reads.segments,List.filter_map,List.map_eq_nil_iff] at this
+    change (headers c.bytes).filter (·.kind == 2) = [] at this
+    rw [this]
+    rfl
+  change (l.names (ascii "_DYNAMIC")).getD 0 = (((headers c.bytes).find? (·.kind == 2)).map (·.address)).getD 0
+  rw [none_,ad.address at_,zero]
+  rfl
+
+/-- The startup code finds the list of resolvers between two names. -/
+theorem serves_choices (h : Fixed c first last) (ok : c.edges = true) {common : Nat × Nat → Option Name} (ad : Addressed x l c common)
+    (start : c.places.startup = some (first,last)) (choices : l.choices = choicesOf c.view) {a : Nat} {end_ : Bool}
+    (at_ : c.places.edge[if end_ then "__rela_iplt_end" else "__rela_iplt_start"]? = some a) :
+    Serves x (image c) l (l.names (ascii (if end_ then "__rela_iplt_end" else "__rela_iplt_start"))) (.choices end_) := by
+  -- Both names have an address, since each asks for the other.
+  have both : ∃ p q, c.places.edge["__rela_iplt_start"]? = some p ∧ c.places.edge["__rela_iplt_end"]? = some q ∧
+      (first = p ∧ last = q ∨ p = q ∧ c.view.entries = []) := by
+    have go : ∀ {name : String} {a : Nat}, c.places.edge[name]? = some a → _ := fun at_ => List.all_eq_true.mp (by unfold Case.edges at ok; exact ok) _ (edge_of at_)
+    have left : ∀ {p}, c.places.edge["__rela_iplt_start"]? = some p → ∃ q, c.places.edge["__rela_iplt_end"]? = some q ∧ (first = p ∨ p = q ∧ c.view.entries = []) := by
+      intro p at_
+      obtain ⟨q,there,yes⟩ := any_some (go at_)
+      rw [start] at yes
+      exact ⟨q,there,by simpa using yes⟩
+    have right : ∀ {q}, c.places.edge["__rela_iplt_end"]? = some q → ∃ p, c.places.edge["__rela_iplt_start"]? = some p ∧ (last = q ∨ q = p ∧ c.view.entries = []) := by
+      intro q at_
+      obtain ⟨p,there,yes⟩ := any_some (go at_)
+      rw [start] at yes
+      exact ⟨p,there,by simpa using yes⟩
+    have pair : ∀ {p q}, c.places.edge["__rela_iplt_start"]? = some p → c.places.edge["__rela_iplt_end"]? = some q → first = p ∧ last = q ∨ p = q ∧ c.view.entries = [] := by
+      intro p q hp hq
+      obtain ⟨q',hq',one⟩ := left hp
+      obtain ⟨p',hp',two⟩ := right hq
+      cases hq.symm.trans hq'
+      cases hp.symm.trans hp'
+      rcases one with one | one
+      · rcases two with two | two
+        · exact .inl ⟨one,two⟩
+        · exact .inr ⟨two.1.symm,two.2⟩
+      · exact .inr one
+    cases end_ with
+    | false => obtain ⟨q,hq,_⟩ := left at_; exact ⟨a,q,at_,hq,pair at_ hq⟩
+    | true => obtain ⟨p,hp,_⟩ := right at_; exact ⟨p,a,hp,at_,pair hp at_⟩
+  obtain ⟨p,q,hp,hq,which⟩ := both
+  have np : l.names (ascii "__rela_iplt_start") = some p := by rw [ad.names,hp]; rfl
+  have nq : l.names (ascii "__rela_iplt_end") = some q := by rw [ad.names,hq]; rfl
+  unfold Serves
+  dsimp only
+  rw [np,nq]
+  refine ⟨?_,by cases end_ <;> simp [np,nq]⟩
+  rw [choices]
+  rcases which with ⟨rfl,rfl⟩ | ⟨rfl,none_⟩
+  · exact started_choices h.reads h.loads h.started h.resolves
+  · unfold choicesOf
+    rw [none_]
+    exact ⟨rfl,nofun⟩
+
 end Short

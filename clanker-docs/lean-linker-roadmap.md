@@ -1977,15 +1977,15 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 884 lines.
-It is proved that it reads objects and selects files as the reference does ([details](short-program.md#what-is-proved)).
-The proof that the detailed description implies it has reached the relocated fields and single sections of programs at a fixed address.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 914 lines.
+It is proved that it reads objects and selects files as the Lean linker does ([details](short-program.md#what-is-proved)).
+The proof that the detailed description implies it has reached all but unwind records and reading the inputs for programs at a fixed address.
 It found gaps in the detailed description, such as two copies of one string or segments that share a page. The
 [conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
 **Next**, in this order:
-- **The command.** Prove that the words of a command give the same archives and groups for the reference as for the short rules, and
+- **The command.** Prove that the words of a command give the same archives and groups for the Lean linker as for the short rules, and
   that relocations are read alike.
 - **Static programs.** Add LLD's rule for searching archives as a second mode, chosen as Bald chooses its LLD mode. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
