@@ -2453,6 +2453,8 @@ functions of nine crates together, since one table passes through all of them.
   output section, or before those if it would pass 4 GiB, and `rebase` adds the base of a row's shard.
   [MergeRegions](../verification/aeneas/MergeRegions.lean) and [ShardBases](../verification/aeneas/ShardBases.lean): the lengths come from the shards, and a
   table gets the bases of its own name, if no two names share an output section.
+  [NamesApart](../verification/aeneas/NamesApart.lean) proves that they don't, as long as no section is SHF_GNU_MBIND.
+- [SectionKept](../verification/aeneas/SectionKept.lean): Bald reads a loaded section without SHF_COMPRESSED as the file has it, never from `decompressed`.
   [MergeStageGrouped](../verification/aeneas/MergeStageGrouped.lean) makes the `Pool` of a name from the shards of the grouped route.
 - [MergeSections](../verification/aeneas/MergeSections.lean) goes back from the shards to one section on the ordinary route: each
   row of its table has the place that `merge_shard` gave the fragment, for tables that compare bytes or hashes, and for those

@@ -70,6 +70,11 @@ impl<'link> Overrides<'link> {
     }
 }
 
+/// Whether a section always stays as the file has it: the program reads a loaded one, whatever its name.
+fn kept(flags: u64) -> bool {
+    flags & (SHF_ALLOC | SHF_COMPRESSED) == SHF_ALLOC
+}
+
 pub struct Inputs<'link> {
     pub data: &'link [u8],
     pub headers: &'link [Shdr],
@@ -110,25 +115,20 @@ pub fn parse_for_link<'link>(
     };
     let rewrite = |par: &bald_par::Par, index: usize| -> Result<Option<_>> {
         let header = &inputs.headers[index];
+        if kept(header.sh_flags) {
+            return Ok(None);
+        }
         let tail = inputs.names.get(header.sh_name as usize..).unwrap_or_default();
         // As in bfd, a legacy .zdebug section is compressed only when it
         // starts with its "ZLIB" header; an empty or raw one stays as it is.
-        // The program reads the bytes of a loaded one, whatever its name.
         let legacy = header.sh_flags & SHF_ALLOC == 0
             && tail.starts_with(b".zdebug_")
-            && crate::section_data(inputs.data, inputs.headers, index, name)?
-                .get(..4)
-                .is_some_and(|magic| magic == b"ZLIB");
+            && crate::section_data(inputs.data, inputs.headers, index, name)?.starts_with(b"ZLIB");
         let compressed = header.sh_flags & SHF_COMPRESSED != 0 || legacy;
         // HdrSym counts records and bytes in each object's string table.
         // Preserve those bases by concatenating records without alignment gaps.
-        let stabs_alignment = if tail.starts_with(b".stabstr\0") {
-            Some(1)
-        } else if tail.starts_with(b".stab\0") {
-            Some(4)
-        } else {
-            None
-        };
+        let stabs_alignment =
+            (tail.starts_with(b".stabstr\0").then_some(1)).or_else(|| tail.starts_with(b".stab\0").then_some(4));
         if !compressed && stabs_alignment.is_none() {
             return Ok(None);
         }

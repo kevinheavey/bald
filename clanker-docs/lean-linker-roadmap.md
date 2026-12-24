@@ -1053,7 +1053,8 @@ These are proved about the functions. Bald never removes single fragments.
 - What is left of `cut`: `moved_bytes` in [BaldStageBytes](../verification/aeneas/BaldStageBytes.lean) covers a section that
   `stored` in `bald-input-types` reads. The reference's edits keep its sections
   ([prepared_moved](../verification/LinkReferenceMoved.lean)). Bald decompresses no loaded section unless
-  it has SHF_COMPRESSED, so merged ones have no entry in `decompressed`. That the parser keeps to this is not proved.
+  it has SHF_COMPRESSED, so merged ones have no entry in `decompressed`. `kept_exact` in
+  [SectionKept](../verification/aeneas/SectionKept.lean) proves the test for this. That `parse_for_link` makes no entry after it is read from the code.
 - Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed` (84b). `grouped_computed` says what `Computed` asks
   of a row, for any number of batches. What is left is that the callers of the proved functions pass the results on as it expects. Aeneas still rejects them:
 
@@ -1062,7 +1063,7 @@ These are proved about the functions. Bald never removes single fragments.
   | `scan_reusing`, `for_each_fragment` | `files[file].sections[section]` in a loop: "Cannot destructure a projected shared borrow" |
   | `scan_group` | `note` in a closure passed as `&mut impl FnMut`: the Lean does not type-check. The scratch vector is a `thread_local!` |
   | `place_all` | `split_at_mut` in the closure of a `map` that collects the tables: "nested mutable borrows" |
-  | `finish_merge_dedup` | Many internal errors in one long function. What `Computed` needs is in functions with proofs: `name_regions`, `place_name`, `names_of_outputs`, `bases_in` and `rebase`. That it joins them so is read from the code |
+  | `finish_merge_dedup` | Many internal errors in one long function. What `Computed` needs is in functions with proofs: `name_regions`, `place_name`, `names_of_outputs`, `bases_in` and `rebase`. That it joins them so is read from the code. `names_apart` shows that no two names share an output section |
 
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.
   `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid` (84b).
