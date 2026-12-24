@@ -667,17 +667,19 @@ shows. It has a copy of the conditions, so change both together:
   binner for an uncompressed section (`PackedInput`). Its name, compressed sections and `Place { .. }` in the
   closure `classify` of the serial binner are assumed.
   Names in `OutputNames.Odd` and SHF_GNU_MBIND are left out.
-- Merged sections, COMMON symbols and the note for a build ID go to the output section where GNU ld puts them (`others`, `added`).
+- Merged sections, COMMON symbols and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`).
 - The binners go through the files in order, and through the sections of each file (`visited`). [CommandOrder](../verification/aeneas/CommandOrder.lean)
   derives from it that constructors and the pieces of `.init` and `.fini` keep the order of the command line. For the serial binner these are
   the loops in `run` and `classify`, for the parallel one `ChunkPlaces.in_order` and the loop over `file_bins`.
-- The inputs agree as `Separate` says. The pieces of `.init` meet in one section, only they have bytes there, and nothing sorts
-  them, as `place` in [lib.rs](../crates/bald-layout-bin-order/src/lib.rs) skips these names (`routine`). The same holds for `.fini`. No constructor is merged (`whole`).
+- Nothing sorts `.init` and `.fini`, as `place` in [lib.rs](../crates/bald-layout-bin-order/src/lib.rs) skips these names (`unsorted`). No
+  constructor and no piece of `.init` or `.fini` is merged (`held`, `whole`).
 - Merged sections and COMMON symbols do not go to an output section with thread-local data (`Ran.others`).
   [ThreadSections](../verification/aeneas/ThreadSections.lean) proves for the serial binner that no output section has inputs of both
   kinds, and [RunKinds](../verification/aeneas/RunKinds.lean) for the parallel one, since `store`, `fill` and `store_run` refuse them.
-- An input that the reference leaves out, such as an empty section, adds no permission that the other inputs or the name of
-  the section would not give (`spare`).
+- The reference leaves out an input only if it is empty, is an unwind record, or is one that only GNU ld keeps with `--gc-sections` (`left`).
+  [SharedSections](../verification/aeneas/SharedSections.lean) derives from this and from `Separate`, a condition of the claim, that these inputs
+  add no permission, that a section has its usual permissions, and that the pieces of `.init` meet with nothing else beside them.
+  It takes as given that `meant` has the name, flags and size that the reference reads (`described`).
 
 **Assumptions about the binner's table of recent names.** `Honest` in [RunLookup](../verification/aeneas/RunLookup.lean) says that
 two names at one address with one length have the same bytes, and that no name is at address 0. The names are slices of input files,
