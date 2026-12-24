@@ -1640,7 +1640,7 @@ bald-wasm-replace-state = { path = "crates/bald-wasm-replace-state", version = "
 bald-wasm-report-files = { path = "crates/bald-wasm-report-files", version = "5.0.0" }
 bald-wasm-reports = { path = "crates/bald-wasm-reports", version = "7.0.0" }
 bald-wasm-resolution = { path = "crates/bald-wasm-resolution", version = "7.0.0" }
-bald-wasm-room = { path = "crates/bald-wasm-room", version = "3.0.0" }
+bald-wasm-room = { path = "crates/bald-wasm-room", version = "3.1.0" }
 bald-wasm-runtime = { path = "crates/bald-wasm-runtime", version = "6.0.0" }
 bald-wasm-section-rank = { path = "crates/bald-wasm-section-rank", version = "1.1.0" }
 bald-wasm-sections = { path = "crates/bald-wasm-sections", version = "2.0.0" }
