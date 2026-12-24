@@ -327,6 +327,9 @@ versions were wrong, and the same cases can come up in the proofs:
   reference checks this on its own result, so [prepared_moved](../verification/LinkReferenceMoved.lean) proves it for all of them. A test there runs the check on a
   GCC object, and it passed for 2,240 objects of glibc and of C++ programs. A link takes 1% longer.
   With `--wrap` the reference checks only the sections, because symbols are added behind the others and joined. `prepared_moved` leaves those links out, and so does `Asks`.
+* `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
+  8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald
+  refuses it, but only when it applies relocations. These links are now a case of their own (`Strays`, `ArrangeClaim.strays`).
 * The reference padded the note for an ID such as `0xabcd` to a multiple of four bytes, so 83 could not give it
   room in Bald's section. Bald, GNU ld and LLD do not pad it, and now the reference does not either. A static
   link with such an ID uses the stages of `SystemLink`, so the claims are not about it.
