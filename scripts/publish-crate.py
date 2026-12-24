@@ -246,7 +246,8 @@ def release_package(package, versions, args, root, cargo, upload, targets=None):
     upload(command, root)
 
 
-RATE_LIMITED = re.compile(r"429|too many (new )?(crates|requests)", re.IGNORECASE)
+# Only crates.io's own answer counts: a compiler error can quote a line 429.
+RATE_LIMITED = re.compile(r"status 429\b|429 Too Many Requests", re.IGNORECASE)
 RETRY_AFTER = re.compile(r"try again after ([^.]+?(?:GMT|UTC|[+-]\d{4}))", re.IGNORECASE)
 
 
