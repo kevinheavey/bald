@@ -57,6 +57,15 @@ have all passed on a recent `main`, fetch and see what changed since:
   proof reads what it reads on `main`, so your push can't break it. Do both lists on the rebased tree. If `main` moves
   again before you push, run the script with the commit of that proof run, and rerun only those of your list that
   it names again. If a proof fails without your commits too, tell stream 107 and push.
+- If `main` keeps moving under slow suites, don't run them in circles. Once your whole list has passed on a recent
+  base, push after a rebase if all of this holds, although the script names suites again:
+  - Since that base, `main` has edited nothing that you changed, and no code or proof that your change relies on.
+    New version numbers don't count.
+  - `scripts/check-before-commit.sh --quick` passes on the rebased tree, and so do the tests of the crates that you changed.
+  - If `check-aeneas.sh --control` is on your list, the control programs of the rebased tree match `control.sha256`.
+
+  Right after the push, run the suites that the script named once more, on `main` with your commits. If one fails, fix it at once,
+  or revert your commits if that takes more than about an hour. Tell stream 107 either way.
 
 Push finished work to your session's own branch before you start, so that it is not lost
 with the container. After three failed tries, leave it there and tell stream 107,
