@@ -45,6 +45,43 @@ impl Records<'_> {
     }
 }
 
+/// With no more tables than this each file has a cursor for every one, found
+/// without a search.
+const NARROW: usize = 32;
+
+/// One file's cursors, by table. It may lack those that would be empty.
+pub struct Row<'a> {
+    used: Vec<(usize, Records<'a>)>,
+    unused: Records<'a>,
+}
+
+impl Row<'_> {
+    #[inline]
+    fn at(&self, table: usize) -> Option<usize> {
+        if self.used.get(table).is_some_and(|used| used.0 == table) {
+            return Some(table);
+        }
+        self.used.binary_search_by_key(&table, |used| used.0).ok()
+    }
+}
+
+impl<'a> std::ops::Index<usize> for Row<'a> {
+    type Output = Records<'a>;
+
+    fn index(&self, table: usize) -> &Records<'a> {
+        self.at(table).map_or(&self.unused, |at| &self.used[at].1)
+    }
+}
+
+impl std::ops::IndexMut<usize> for Row<'_> {
+    fn index_mut(&mut self, table: usize) -> &mut Self::Output {
+        match self.at(table) {
+            Some(at) => &mut self.used[at].1,
+            None => &mut self.unused,
+        }
+    }
+}
+
 /// Each file fills slices of the final output tables in input order.
 /// `count` sets the exact number of records per table for that file.
 /// `emit` must fill every slice. Short writes return an error and writing
@@ -54,39 +91,52 @@ pub fn tables(
     plans: &[OutputRelocationPlan],
     files: usize,
     count: impl Fn(usize, &mut [usize]) -> Result<()> + Sync,
-    emit: impl Fn(&Par, usize, &mut [Records<'_>]) -> Result<()> + Sync,
+    emit: impl Fn(&Par, usize, &mut Row<'_>) -> Result<()> + Sync,
 ) -> Result<Vec<OutputRelocationSection>> {
     let width = plans.len();
     if width == 0 {
         return Ok(Vec::new());
     }
-    let slots = files.checked_mul(width).context("too many file and relocation table pairs")?;
-    let mut counts = vec![0; slots];
-    par.chunks_mut(&mut counts, width).enumerate().try_for_each(|(i, row)| count(i, row))?;
+    files.checked_mul(width).context("too many file and relocation table pairs")?;
+    // Each file's tables with their counts. One file rarely adds to many of
+    // thousands of tables, so those it leaves alone are not kept.
+    let counts: Vec<Vec<(usize, usize)>> = (par.into_iter(0..files))
+        .map_init(
+            || vec![0; width],
+            |row, file| {
+                count(file, row)?;
+                let used = row.iter().copied().enumerate().filter(|&(_, n)| n != 0 || width <= NARROW).collect();
+                row.fill(0);
+                Ok::<_, anyhow::Error>(used)
+            },
+        )
+        .collect::<Result<_>>()?;
+    let mut sizes = vec![(0usize, 0usize); width];
+    for &(table, n) in counts.iter().flatten() {
+        let (total, largest) = &mut sizes[table];
+        *total = total.checked_add(n).context("too many retained relocation records")?;
+        *largest = n.max(*largest);
+    }
     let mut tables = Vec::with_capacity(width);
-    for slot in 0..width {
-        let (total, largest) = counts
-            .iter()
-            .skip(slot)
-            .step_by(width)
-            .try_fold((0usize, 0usize), |(sum, largest), &n| Some((sum.checked_add(n)?, largest.max(n))))
-            .context("too many retained relocation records")?;
+    for (total, largest) in sizes {
         tables.push(zeroed_table(par, total, largest).context("cannot allocate retained relocation table")?);
     }
-    let mut rows: Vec<_> = (0..counts.len()).map(|_| Records(&mut [])).collect();
-    for (i, table) in tables.iter_mut().enumerate() {
-        let mut tail = table.as_mut_slice();
-        for (cursor, &n) in rows.iter_mut().zip(&counts).skip(i).step_by(width) {
-            *cursor = Records(tail.split_off_mut(..n).expect("contributions fit the relocation table"));
-        }
-        assert!(tail.is_empty());
-    }
-    drop(counts);
-    par.chunks_mut(&mut rows, width).enumerate().try_for_each_par(|par, (i, row)| {
+    let mut tails: Vec<_> = tables.iter_mut().map(|table| table.as_mut_slice()).collect();
+    let mut rows: Vec<_> = (counts.into_iter())
+        .map(|used| {
+            let used = used.into_iter().map(|(table, n)| {
+                (table, Records(tails[table].split_off_mut(..n).expect("contributions fit the relocation table")))
+            });
+            Row { used: used.collect(), unused: Records(&mut []) }
+        })
+        .collect();
+    assert!(tails.iter().all(|tail| tail.is_empty()));
+    par.iter_mut(&mut rows).enumerate().try_for_each_par(|par, (i, row)| {
         emit(par, i, row)?;
-        anyhow::ensure!(row.iter().all(|cursor| cursor.0.is_empty()), "short relocation table");
+        anyhow::ensure!(row.used.iter().all(|(_, cursor)| cursor.0.is_empty()), "short relocation table");
         Ok::<_, anyhow::Error>(())
     })?;
+    drop(rows);
     Ok(plans
         .iter()
         .zip(tables)
@@ -166,6 +216,41 @@ mod tests {
         let offsets = |i: usize| result[i].entries.iter().map(|r| r.r_offset).collect::<Vec<_>>();
         assert_eq!(offsets(0), (0..8).flat_map(|fi| (0..fi).map(move |i| fi * 100 + i)).collect::<Vec<_>>());
         assert_eq!(offsets(1), (0..8).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_file_may_add_to_few_of_many_tables() {
+        const N: usize = 3000;
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        // File `i` adds a record to table `i` and one to table `7 * i`.
+        let used = |fi: usize| [fi, 7 * fi % N];
+        #[expect(clippy::disallowed_methods, reason = "root of the test pool")]
+        let result = Par::install(&pool, |par| {
+            let plans: Vec<_> = (0..N).map(|i| plan(i, 2)).collect();
+            tables(
+                par,
+                &plans,
+                N,
+                |fi, row| {
+                    used(fi).into_iter().for_each(|table| row[table] += 1);
+                    Ok(())
+                },
+                |_, fi, row| {
+                    used(fi).into_iter().for_each(|table| row[table].push(record(fi as u64)));
+                    // A section without records may ask for a table it does not add to.
+                    assert!(row[(fi + 1) % N].0.is_empty() || used(fi)[1] == (fi + 1) % N);
+                    Ok(())
+                },
+            )
+        })
+        .unwrap();
+        let mut expected = vec![Vec::new(); N];
+        for fi in 0..N {
+            used(fi).into_iter().for_each(|table| expected[table].push(fi as u64));
+        }
+        for (table, expected) in result.iter().zip(expected) {
+            assert!(table.entries.iter().map(|r| r.r_offset).eq(expected));
+        }
     }
 
     #[test]
