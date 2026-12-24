@@ -224,6 +224,12 @@ pub fn unlinked_patchable_entries(name: &[u8], shdr: &Shdr) -> bool {
     shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER == 0 && name == b"__patchable_function_entries"
 }
 
+/// Whether nothing but the section that it follows, or a reference, keeps a link-order section.
+#[inline]
+pub fn follows_owner(shdr: &Shdr) -> bool {
+    shdr.sh_flags & (bald_elf_types::SHF_LINK_ORDER | SHF_GNU_RETAIN) == bald_elf_types::SHF_LINK_ORDER
+}
+
 /// A relocated terminator adds a pin for its frame table. GNU's default
 /// script retains the table. A replacement script supplies its own KEEP
 /// roots. Explicit flags and notes remain intrinsic in either case.
