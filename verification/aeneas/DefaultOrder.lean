@@ -242,6 +242,11 @@ structure Inputs (now : Bool) (outs : Slice Step.Section) : Prop where
   notes : ∀ s ∈ outs.val, loaded s → s.sh_type = 7#u32 → s.flags &&& 1#u64 = 0#u64
   /-- In a shared library Bald puts notes after `.rodata`, also if that is writable. -/
   rodata : ∀ s ∈ outs.val, loaded s → bytes s.name = str ".rodata" → s.flags &&& 1#u64 = 0#u64
+  /-- Notes are not code. -/
+  data : ∀ s ∈ outs.val, loaded s → s.sh_type = 7#u32 → s.flags &&& 4#u64 = 0#u64
+  /-- What has the name of an unwind table is no code, and no large data. -/
+  tables : ∀ s ∈ outs.val, loaded s → s.flags &&& 1#u64 = 0#u64 → bald_layout_builtin_order.unwind_place false s.name ≠ ok none →
+    s.flags &&& 4#u64 = 0#u64 ∧ 27 ≤ RankFits.ranking now s
 
 /-- What the order leaves of a section: everything but its rank, and the alignment of the first thread-local one. -/
 structure Kept (now : Bool) (s s' : Step.Section) : Prop where
@@ -319,6 +324,7 @@ theorem arranged (total : SectionKeys.Total σ)
         Relr.Dynamic.Place.valid s.align.val) ∧
       SectionOrder.Final (over OrderStage.sorted outs') order.val ∧ RankFits.Placed (over OrderStage.sorted outs') order.val ∧
       OrderNotes.Behind (over OrderStage.sorted outs') order.val ∧
+      Phases.Phased (SortLevels.Live (over OrderStage.sorted outs')) (SortLevels.Fits (over OrderStage.sorted outs')) 20 order.val ∧
       (∀ s ∈ outs.val, s.flags &&& 1024#u64 ≠ 0#u64 → s.align.val ≤ align.val) ∧
       (∀ (i : Nat) id s, order.val[i]? = some id → outs'.val[number id]? = some s → s.flags &&& 1024#u64 ≠ 0#u64 →
         (∀ (j : Nat) id' t, j < i → order.val[j]? = some id' → outs'.val[number id']? = some t → t.flags &&& 1024#u64 = 0#u64) →
@@ -339,7 +345,8 @@ theorem arranged (total : SectionKeys.Total σ)
   have good {k : Nat} {t : Given.Section} (f : secs.val[k]? = some t) : RankFits.Ordinary now (taken t) ∧
       SectionKeys.Ranked (OrderStage.sorted (taken t)) ∧ SectionKeys.Sound (OrderStage.sorted (taken t)) ∧
       Relr.Dynamic.Place.valid t.align.val ∧ (loaded (taken t) → t.sh_type = 7#u32 → t.flags &&& 1#u64 = 0#u64) ∧
-      (loaded (taken t) → bytes t.name = str ".rodata" → t.flags &&& 1#u64 = 0#u64) := by
+      (loaded (taken t) → bytes t.name = str ".rodata" → t.flags &&& 1#u64 = 0#u64) ∧
+      (loaded (taken t) → t.sh_type = 7#u32 → t.flags &&& 4#u64 = 0#u64) ∧ SortLevels.Fair (OrderStage.sorted (taken t)) := by
     obtain ⟨s,g,e,r⟩ := back f
     have m := List.mem_of_getElem? g
     have is : taken t = { s with rank := t.rank } := by rw [e]; rfl
@@ -348,7 +355,13 @@ theorem arranged (total : SectionKeys.Total σ)
       show t.rank.val = _; rw [r,is]; rfl
     have so : SectionKeys.Sound (OrderStage.sorted (taken t)) := by rw [is]; exact ⟨(I.sound s m).writable,(I.sound s m).split⟩
     rw [← is] at pl
-    exact ⟨⟨pl,rk⟩,banded so pl rk,so,by rw [e]; exact I.aligns s m,by rw [e]; exact I.notes s m,by rw [e]; exact I.rodata s m⟩
+    refine ⟨⟨pl,rk⟩,banded so pl rk,so,by rw [e]; exact I.aligns s m,by rw [e]; exact I.notes s m,by rw [e]; exact I.rodata s m,
+      by rw [e]; exact I.data s m,fun a b c => ?_,RankFits.no_parts _ pl.parts⟩
+    have a : loaded (taken t) := (OrderStage.memory _).mp a
+    have here := I.tables s m (by rw [is] at a; exact a) (by rw [is] at b; exact b) (by rw [is] at c; exact c)
+    refine ⟨by rw [is]; exact here.1,?_⟩
+    show 27 ≤ t.rank.val
+    rw [r]; exact here.2
   let sorted_ := over (fun s => OrderStage.sorted (taken s)) secs
   have at_ {k : Nat} {s} (f : sorted_.val[k]? = some s) : ∃ t, secs.val[k]? = some t ∧ OrderStage.sorted (taken t) = s := by
     rw [val] at f; simpa using f
@@ -358,7 +371,7 @@ theorem arranged (total : SectionKeys.Total σ)
     have : number id ∈ first.val.map number := List.mem_map_of_mem m
     rw [p.ids,List.mem_range] at this
     exact ⟨_,List.getElem?_eq_getElem (by rw [p.length,len]; exact this)⟩
-  obtain ⟨mid,order,runS,runN,perm,final_,pairs,behind⟩ := OrderNotes.arranged total known on tests sorted_
+  obtain ⟨mid,order,runS,runN,perm,final_,pairs,behind,phased⟩ := OrderNotes.arranged total known on tests sorted_
     (over (fun s => OrderNotes.moved (OrderStage.sorted (taken s))) secs) (by simp [sorted_,over]) first.slice
     (fun id m => by
       obtain ⟨t,f⟩ := each id m
@@ -376,7 +389,17 @@ theorem arranged (total : SectionKeys.Total σ)
       exact (good g).2.2.2.2.1 ((OrderStage.memory _).mp mem) ty)
     (fun id m s f mem name_ => by
       obtain ⟨t,g,rfl⟩ := at_ f
-      exact (good g).2.2.2.2.2 ((OrderStage.memory _).mp mem) name_)
+      exact (good g).2.2.2.2.2.1 ((OrderStage.memory _).mp mem) name_)
+    (fun id m s f => by
+      obtain ⟨t,g,rfl⟩ := at_ f
+      exact (good g).2.2.2.2.2.2.2)
+    (fun id m mv s f => by
+      obtain ⟨t,g,rfl⟩ := at_ f
+      obtain ⟨u,h,mem,ty⟩ := NotePlaces.moves_noted mv
+      rw [val] at h
+      obtain ⟨t',g',rfl⟩ : ∃ t', secs.val[id.val]? = some t' ∧ OrderNotes.moved (OrderStage.sorted (taken t')) = u := by simpa using h
+      obtain rfl := Option.some.inj (g.symm.trans g')
+      exact (good g).2.2.2.2.2.2.1 ((OrderStage.memory _).mp mem) ty)
     inst inputs ranks shared
   obtain ⟨outs₂,runA,q⟩ := aligned secs order.slice align fun id m => by
     obtain ⟨t,f⟩ := each id (perm.subset m)
@@ -396,7 +419,7 @@ theorem arranged (total : SectionKeys.Total σ)
     rw [val] at m
     obtain ⟨u,mu,rfl⟩ := List.mem_map.mp m
     rw [e]; exact I.aligns u mu
-  refine ⟨order,over taken outs₂,align,?_,?_,by rw [val,List.length_map,q.length,p.length,len],fun k s f => ?_,fun s m => ?_,?_,?_,?_,fun s m t => ?_,
+  refine ⟨order,over taken outs₂,align,?_,?_,by rw [val,List.length_map,q.length,p.length,len],fun k s f => ?_,fun s m => ?_,?_,?_,?_,?_,fun s m t => ?_,
     fun i id s h f t before => ?_⟩
   · unfold arrange
     rw [runR]
@@ -435,7 +458,7 @@ theorem arranged (total : SectionKeys.Total σ)
     obtain ⟨u,mu,rfl⟩ := List.mem_map.mp m
     obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mu
     obtain ⟨t,g,e,c⟩ := fine f
-    obtain ⟨o,r,so,al,-,-⟩ := good g
+    obtain ⟨o,r,so,al,-⟩ := good g
     have is : taken u = { taken t with align := u.align } := by rw [e]; rfl
     refine ⟨by rw [is]; exact ⟨plain_align o.toPlain,o.ranked⟩,by rw [is]; exact ⟨r.last,r.low,r.zeros,r.threads⟩,
       by rw [is]; exact ⟨so.writable,so.split⟩,?_⟩
@@ -489,6 +512,20 @@ theorem arranged (total : SectionKeys.Total σ)
     unfold SectionKeys.memory at m n
     rw [a] at m w; rw [b] at n ⊢
     exact h s' t' f' g' m n w
+  · have move {k : Nat} {s} (f : (over OrderStage.sorted (over taken outs₂)).val[k]? = some s) :
+        ∃ t, sorted_.val[k]? = some t ∧ s.flags = t.flags ∧ s.sh_type = t.sh_type := by
+      rw [twice,val] at f
+      obtain ⟨u,g,rfl⟩ : ∃ u, outs₂.val[k]? = some u ∧ OrderStage.sorted (taken u) = s := by simpa using f
+      obtain ⟨t,h,e,-⟩ := fine g
+      exact ⟨OrderStage.sorted (taken t),by rw [val]; simp [h],by rw [e]; rfl,by rw [e]; rfl⟩
+    refine phased.imp (fun i ⟨s,f,m⟩ => ?_) fun i j _ _ h s t f g => ?_
+    · obtain ⟨s',f',a,-⟩ := move f
+      exact ⟨s',f',by unfold SectionKeys.memory at m ⊢; rw [← a]; exact m⟩
+    · obtain ⟨s',f',a,a'⟩ := move f
+      obtain ⟨t',g',b,b'⟩ := move g
+      have := h s' t' f' g'
+      unfold SortLevels.Tail at this ⊢
+      rw [a,a',b,b']; exact this
   · obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
     exact p.most k (given s) (List.getElem?_eq_some_iff.mp f).1 (by rw [val]; simp [f]) t
   · have move {k : Nat} {s : Step.Section} (f : (over taken outs₂).val[k]? = some s) :
