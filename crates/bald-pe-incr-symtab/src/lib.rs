@@ -254,7 +254,7 @@ fn capture(
                     let own = covering.filter(|&at| {
                         let mut lacks =
                             |o| !starting.entry(at).or_insert_with(|| starting_locals(o)).contains(&name[..]);
-                        !(starts(&owners, at, rva) && objects.iter().any(|(i, object)| *i == at && lacks(object)))
+                        !objects.iter().any(|(i, o)| *i == at && starts(&owners, at, rva) && lacks(o))
                     });
                     own.or_else(|| labels.take_empty(key)).or(covering)
                 })
