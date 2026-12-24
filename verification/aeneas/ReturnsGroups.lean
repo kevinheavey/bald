@@ -19,11 +19,6 @@ theorem quarter_returns {a : Std.U64} : Returns (a / 4#u64) := by
   exact ⟨r,run⟩
 
 omit [Foreign σ] [Calls σ] in
-theorem iter_returns {T : Type} {it : core.slice.iter.Iter T} : Returns (core.slice.iter.IteratorSliceIter.next it) := by
-  unfold core.slice.iter.IteratorSliceIter.next
-  split <;> exact value
-
-omit [Foreign σ] [Calls σ] in
 theorem bytes_returns {d : Slice Std.U8} {off n} : Returns (group_bytes d off n) := by
   unfold group_bytes
   over a _a

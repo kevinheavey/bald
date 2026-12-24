@@ -35,7 +35,7 @@ theorem agree_of {d : Slice Std.U8} {hs f} {l : List Shdr} (headers : HeadersOf 
 /-- A string table that the file holds is refused only if it has contents that do not start and end with a zero byte. -/
 theorem names_refuse {nm : Str} {hs : Headers} {i e} {f : FileInfo} {s : Section} (agree : Agree hs.sections.val f)
     (get : f.sections[i.val]? = some s) (kind : s.kind = 3) (fits : s.start + s.size ≤ hs.data.val.length)
-    (h : symbol_names (σ := σ) nm hs i = ok (.Err e)) : s.size ≠ 0 ∧ ¬Enclosed (bytes hs.data.val) s := by
+    (h : symbol_names nm hs i = ok (.Err e)) : s.size ≠ 0 ∧ ¬Enclosed (bytes hs.data.val) s := by
   have lt : i.val < hs.sections.val.length := by rw [agree.count]; exact (Array.getElem?_eq_some_iff.mp get).1
   have here := List.getElem?_eq_getElem lt
   obtain ⟨s',get',_,kind',start,size,_⟩ := agree.rows _ _ here
@@ -507,7 +507,7 @@ theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Head
       rw [data,a,b] at inside which
       exact ⟨s,gets',which.imp (fun h => ⟨h.1,inside⟩) And.left⟩
     -- The names themselves.
-    have named {i : Std.Usize} {e} (i_ : i.val = x.sh_link.val) (h : symbol_names (σ := σ) nm hs i = ok (.Err e)) : Malformed (bytes d.val) f := by
+    have named {i : Std.Usize} {e} (i_ : i.val = x.sh_link.val) (h : symbol_names nm hs i = ok (.Err e)) : Malformed (bytes d.val) f := by
       have gets' : f.sections[i.val]? = some strings := by rw [i_,link_]; exact gets
       obtain ⟨some_,open_⟩ := names_refuse agree gets' strkind (by rw [data]; exact fits') h
       rw [data] at open_

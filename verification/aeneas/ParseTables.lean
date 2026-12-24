@@ -143,6 +143,30 @@ theorem pair_number (l : List Std.U8) (p : Nat) (h : p+2 ≤ l.length) :
   rw [cons]
   simp only [List.take_succ_cons,List.take_zero,unsigned,Nat.mul_zero,Nat.add_zero]
 
+theorem not_power {d : Slice Std.U8} {p} (plain : Plain (bytes d.val)) (power : bald_input_elf32.names_ppc64 d = ok p) :
+    p = false := by
+  unfold bald_input_elf32.names_ppc64 at power
+  rcases tested power with ⟨_,power⟩ | ⟨_,power⟩
+  case inr => exact (same power).symm
+  peel power with x hx
+  peel power with y hy
+  peel power with z hz
+  rw [← same power,← same hz]
+  obtain ⟨x_,_⟩ := entry hx
+  obtain ⟨y_,room⟩ := entry hy
+  have pair := pair_number d.val 18 (by simp at room; omega)
+  rw [plain.machine] at pair
+  simp at x_ y_
+  rw [← x_,← y_] at pair
+  rw [decide_eq_false_iff_not]
+  intro eq
+  have : (core.num.U16.from_le_bytes (Array.make 2#usize [x,y])).val = 21 := by
+    rw [eq]
+    simp [bald_elf_types.EM_PPC64]
+  rw [Stub.word16] at this
+  simp [unsigned,Array.make] at this
+  omega
+
 /-- An x86-64 object does not need another form. -/
 theorem native_needs {d : Slice Std.U8} {b} (plain : Plain (bytes d.val))
     (needs : bald_input_elf32.needs_transcoding (σ := σ) d = ok b) : b = false := by
@@ -166,30 +190,8 @@ theorem native_needs {d : Slice Std.U8} {b} (plain : Plain (bytes d.val))
   · rw [yes] at order
     simp [bald_elf_types.ELFDATA2MSB] at order
   peel needs with p power
-  suffices p = false by
-    subst this
-    exact (same needs).symm
-  unfold bald_input_elf32.names_ppc64 at power
-  rcases tested power with ⟨_,power⟩ | ⟨_,power⟩
-  case inr => exact (same power).symm
-  peel power with x hx
-  peel power with y hy
-  peel power with z hz
-  rw [← same power,← same hz]
-  obtain ⟨x_,_⟩ := entry hx
-  obtain ⟨y_,room⟩ := entry hy
-  have pair := pair_number d.val 18 (by simp at room; omega)
-  rw [plain.machine] at pair
-  simp at x_ y_
-  rw [← x_,← y_] at pair
-  rw [decide_eq_false_iff_not]
-  intro eq
-  have : (core.num.U16.from_le_bytes (Array.make 2#usize [x,y])).val = 21 := by
-    rw [eq]
-    simp [bald_elf_types.EM_PPC64]
-  rw [Stub.word16] at this
-  simp [unsigned,Array.make] at this
-  omega
+  cases not_power plain power
+  exact (same needs).symm
 
 /-- An x86-64 object is read as it is. -/
 theorem native_ok {par storage what} {d e : Slice Std.U8} (plain : Plain (bytes d.val))

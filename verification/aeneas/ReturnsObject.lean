@@ -137,33 +137,7 @@ theorem any_returns {T P : Type} {pred : core.ops.function.FnMut P T Bool} {l : 
     (keeps : ∀ x r q, pred.call_mut p x = ok (r,q) → q = p) (h : ∀ x ∈ l.val, Returns (pred.call_mut p x)) :
     Returns (core.slice.iter.IteratorSliceIter.any pred ⟨l,0⟩ p) := by
   unfold core.slice.iter.IteratorSliceIter.any core.iter.traits.iterator.Iterator.any.default
-  refine step ?_ fun _ _ => value
-  unfold core.iter.traits.iterator.Iterator.find.default
-  refine looped (fun a => a.1.slice = l ∧ a.2 = p) (fun a => a.1.slice.val.length - a.1.i) ?_ ?_ _ ⟨rfl,rfl⟩
-  · rintro ⟨it,q⟩ ⟨whole,rfl⟩
-    dsimp only at whole ⊢
-    refine step iter_returns fun r run => ?_
-    obtain ⟨o,it'⟩ := r
-    obtain ⟨rfl,_⟩ | ⟨x,rfl,here,_⟩ := take_ok run
-    · exact value
-    · refine step (h x (whole ▸ List.mem_of_getElem? here)) fun r _ => ?_
-      obtain ⟨b,q⟩ := r
-      show Returns (if b = true then _ else _)
-      split <;> exact value
-  · rintro ⟨it,q⟩ y ⟨whole,rfl⟩ run
-    dsimp only at whole run
-    peel run with r step
-    obtain ⟨o,it'⟩ := r
-    obtain ⟨rfl,_⟩ | ⟨x,rfl,here,rfl⟩ := take_ok step
-    · cases same run
-    peel run with r call
-    obtain ⟨b,q'⟩ := r
-    cases keeps _ _ _ call
-    obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run
-    · cases same run
-    · cases same run
-      have := (List.getElem?_eq_some_iff.mp here).1
-      exact ⟨⟨whole,rfl⟩,by dsimp only at *; omega⟩
+  exact step (find_returns keeps h) fun _ _ => value
 
 theorem slim_returns {storage} {nm : Str} {t : SymbolTables} {a b} (inside : Inside t.strtab t.symbols.val) :
     Returns (reject_slim_lto (σ := σ) storage nm t a b) := by
@@ -182,7 +156,7 @@ theorem slim_returns {storage} {nm : Str} {t : SymbolTables} {a b} (inside : Ins
   · intro x mem
     unfold reject_slim_lto.closure.Insts.CoreOpsFunctionFnMutTupleShared3SymBool
       reject_slim_lto.closure.Insts.CoreOpsFunctionFnMutTupleShared3SymBool.call_mut
-    exact step (Quiet.bald_input_name_c_str _ _) fun _ _ => step equal_returns fun _ _ => value
+    exact step (c_str_returns) fun _ _ => step equal_returns fun _ _ => value
   · obtain ⟨b,_⟩ := r
     refine either (fun _ => ?_) (fun _ => value)
     through
@@ -247,13 +221,13 @@ theorem object_returns (layouts : Layouts σ) (texts : Texts σ) (ids_ : Ids σ)
   have plain : Plain (bytes d.val) := ⟨head.elf64,head.little,head.machine,by omega,by omega⟩
   have room := d.property
   unfold object_file
-  go thin_ thin by exact Quiet.bald_input_storage_is_missing_thin_member _
+  go thin_ thin by exact thin_returns
   with_reducible_and_instances refine either (fun _ => ?_) (fun _ => ?_)
   · through
   go so so_ by called
   go nhc nhc_ by called
   go keys keys_ by called
-  go r parse by exact headers_returns layouts
+  go r parse by exact headers_returns layouts plain short
   go cf go_ by called
   obtain ⟨hs,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
   case inr => dsimp only; called

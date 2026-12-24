@@ -79,19 +79,19 @@ theorem slice64_returns {d : Slice Std.U8} {a b} : Returns (bald_binary_read.sli
 
 attribute [returns ↓] slice64_returns
 
-theorem symbol_names_returns {nm : Str} {hs : Headers} {i} : Returns (symbol_names (σ := σ) nm hs i) := by
+theorem symbol_names_returns {nm : Str} {hs : Headers} {i} : Returns (symbol_names nm hs i) := by
   unfold symbol_names bald_input_decompress.section_data bald_elf_string_table.validate_elf_string_table
   through
   rename_i out
   exact slot_there (Nat.lt_of_not_le out)
 
 theorem indices_context_returns {nm : Str} {e} :
-    Returns (extended_indices.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once (σ := σ) nm e) := by
+    Returns (extended_indices.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once nm e) := by
   unfold extended_indices.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once
   through
 
 theorem symbols_context_returns {lld} {nm : Str} {e} :
-    Returns (parse_symbol_tables.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once (σ := σ) lld nm e) := by
+    Returns (parse_symbol_tables.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once lld nm e) := by
   unfold parse_symbol_tables.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once
   through
 

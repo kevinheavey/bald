@@ -71,7 +71,7 @@ theorem at_ok {T : Type} {l : Slice T} {i : Std.Usize} {x} (h : Slice.index_usiz
   simp only [Slice.index_usize,Slice.getElem?_Usize_eq,List.getElem?_eq_getElem lt] at h
   rw [List.getElem?_eq_getElem lt,same h]
 
-theorem strings_ok {nm : Str} {hs i s} (h : symbol_names (σ := σ) nm hs i = ok (.Ok s)) :
+theorem strings_ok {nm : Str} {hs i s} (h : symbol_names nm hs i = ok (.Ok s)) :
     StringsAt hs.data hs.sections.val i.val s := by
   unfold symbol_names at h
   peel h with o get
@@ -180,7 +180,6 @@ theorem noted {rules : SymbolRules} {i x} {f g : SymbolFacts} (machine : rules.m
       (x.st_shndx.val = 0xff02 → f1.large_common = true) := by
     rcases tested first with ⟨_,first⟩ | ⟨low,first⟩
     · peel first with b big
-      peel first with i1 _i
       peel first with b1 other
       cases same first
       have : b1 = false := by
@@ -319,9 +318,8 @@ theorem replaced {storage} {l m : Slice Sym} {f : SymbolFacts} {sf} (seen : Mark
         let sf1 ← observe_common f.features symbols2
         ok (symbols2,sf1)
       else do
-        let s ← if f.lds = true then do
-            let i ← bald_elf_amdgpu.SHN_AMDGPU_LDS (σ := σ)
-            bald_input_scan.normalize_index storage l i bald_elf_types.SHN_ABS
+        let s ← if f.lds = true then
+            bald_input_scan.normalize_index storage l bald_elf_amdgpu.SHN_AMDGPU_LDS bald_elf_types.SHN_ABS
           else ok l
         ok (s,f.features)) = ok (m,sf)) : m.val = l.val.map common := by
   rcases tested h with ⟨_,h⟩ | ⟨no,h⟩

@@ -9,10 +9,37 @@ open bald_input_parse_tables
 open bald_input_section_classify (NameScan)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-/-- `c_str` returns the name up to its zero byte. -/
+/-- `nul_len` finds the first zero byte. It stays outside the translation, because it picks its code by the CPU's features. -/
 structure Texts (σ : Type) [Foreign σ] [Calls σ] : Prop where
-  c_str : ∀ {names : Slice Std.U8} {off n}, bald_input_name.c_str (σ := σ) names off = ok n →
-    n.val.map (·.val) = BaldStage.text names off.val
+  nul_len : ∀ {s : Slice Std.U8} {n}, bald_input_name.nul_len (σ := σ) s = ok n →
+    n.val = ((s.val.map (·.val)).takeWhile (· != 0)).length
+
+/-- `c_str` returns the name up to its zero byte. -/
+theorem Texts.c_str (texts : Texts σ) {names : Slice Std.U8} {off n} (h : bald_input_name.c_str (σ := σ) names off = ok n) :
+    n.val.map (·.val) = BaldStage.text names off.val := by
+  unfold bald_input_name.c_str at h
+  peel h with start low
+  cases same low
+  unfold BaldStage.text
+  obtain ⟨past,h⟩ | ⟨inside,h⟩ := tested h
+  · cases same h
+    have past : names.val.length ≤ off.val := by scalar_tac
+    simp [List.drop_eq_nil_of_le past,Array.to_slice,Std.Array.empty]
+  · peel h with rest cut
+    peel h with len scan
+    have rest_ : rest.val = names.val.drop off.val := by
+      have spec := core.slice.index.SliceIndexRangeFromUsizeSlice.index.step_spec ⟨UScalar.cast .Usize off⟩ names (by scalar_tac)
+      rw [show core.slice.index.SliceIndexRangeFromUsizeSlice.index _ names = ok rest from cut] at spec
+      simpa using ((Std.WP.spec_ok _).mp spec).1
+    have len_ := texts.nul_len scan
+    have n_ : n.val = rest.val.take len.val := by
+      have fits : len.val ≤ rest.val.length := by
+        rw [len_]; exact (List.takeWhile_prefix _).length_le.trans (by simp)
+      have spec := core.slice.index.SliceIndexRangeToUsizeSlice.index.step_spec ⟨len⟩ rest fits
+      rw [show core.slice.index.SliceIndexRangeToUsizeSlice.index _ rest = ok n from h] at spec
+      simpa using ((Std.WP.spec_ok _).mp spec).1
+    rw [n_,len_,rest_,List.map_take]
+    exact (List.prefix_iff_eq_take.mp (List.takeWhile_prefix _)).symm
 
 /-- The scan of the names has measured the first `k` sections. -/
 def Measured (l : Slice Shdr) (names : Slice Std.U8) (k : Nat) (s : NameScan) : Prop :=
@@ -58,8 +85,7 @@ theorem measured_next (texts : Texts σ) {l : Slice Shdr} {names : Slice Std.U8}
   dsimp only at h
   peel h with lazy_ _z
   obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
-  · peel h with v _v
-    peel h with n total
+  · peel h with n total
     cases same h
     have : n.val = s.next.val + 1 := by sum total under s.sections.len
     exact ⟨_,rfl,rfl,rfl,by dsimp only; omega,lt,keeps _⟩

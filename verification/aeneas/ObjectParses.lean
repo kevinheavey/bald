@@ -11,7 +11,6 @@ variable {σ : Type} [Foreign σ] [Calls σ] [Quiet σ]
 /-- In GNU mode the parser gives a result for every file that the reference reads, unless it is malformed. -/
 theorem object_accepts (layouts : Layouts σ) (texts : Texts σ) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
-    (present : bald_input_storage.is_missing_thin_member (σ := σ) d = ok false)
     (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
@@ -25,7 +24,7 @@ theorem object_accepts (layouts : Layouts σ) (texts : Texts σ) (ids_ : Ids σ)
   obtain ⟨r,run⟩ := object_returns layouts texts ids_ gnu gnu_ short roomy full others ok_
   cases r with
   | Ok o => exact ⟨o,run⟩
-  | Err e => exact (sound (object_refuses layouts texts gnu gnu_ present roomy rest ok_ run)).elim
+  | Err e => exact (sound (object_refuses layouts texts gnu gnu_ roomy rest ok_ run)).elim
 
 #print axioms object_accepts
 end bald_input_parse
