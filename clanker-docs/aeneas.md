@@ -2636,15 +2636,16 @@ do for a covered line.
   use it to show that the whole commands that Clang 18 and GCC 13 run on Ubuntu for a static program and a PIE, and Clang for
   `rustc main.rs` with and without `-O`, are covered.
 - [CommandFiles](../verification/aeneas/CommandFiles.lean): `expand_input` says which files one input stands for. That is
-  one file, or the files that a library script such as glibc's `libm.a` names, with a number for each GROUP. Bald finds a
+  one file, or the files that a library script such as glibc's `libm.a` names, with a number for each GROUP. A name can stand
+  for another script. Bald finds a
   file for every name that the reference reads, and never another one (`Opened.unique`). `Search` says what the theorems need
-  to know about the caller of `find`: its directories, and that its lookup reports exactly the files that exist and suit
-  the machine. Like GNU ld, the reference passes over files for another machine
+  to know about the caller of `find` and `find_script_input`: its directories, and that its lookups report exactly the files that exist and suit
+  the machine. Inside `--whole-archive` a GROUP is no bracket: every member is loaded at once, so a second pass finds nothing. Like GNU ld, the reference passes over files for another machine
   ([LinkReferenceSuits](../verification/LinkReferenceSuits.lean)): an object, an archive by its first member, a script by its
   `OUTPUT_FORMAT`. The driver test compares 100 searches with GNU ld.
 - [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines.
   `tree` makes the groups from the numbers in Bald's list. A script must be `Readable`: `bald_library_script::read` accepts
-  it, it names only libraries and absolute paths, none of its files is a script, and it is not inside `--whole-archive`.
+  it and every script that it leads to.
   A script with a GROUP inside `--start-group` is left out (`Flat`).
 - [CommandClaim](../verification/aeneas/CommandClaim.lean): `arguments` is stage 90 of Bald as one function, and `claim` is
   `ArgumentsClaim` for the commands that `Handled` allows: covered words and inputs that are `Readable`, for x86-64 and without
@@ -2663,6 +2664,11 @@ do for a covered line.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.
+- [ScriptPlaces](../verification/aeneas/ScriptPlaces.lean) in the same entry: `find_script_input` looks for a relative name in a
+  library script next to the script, then for the name as it is, then in each directory (`places_in_order`).
+  `script_directory` gives the directory that the reference names (`directory_exact`). As in GNU ld 2.44, it ends before all
+  slashes in front of the script's name, and for a script in `/` it is the working directory. The driver test compares
+  the paths of 128 files, with their spelling, with both GNU ld and Bald.
 - [LibraryDirs](../verification/aeneas/LibraryDirs.lean) in the same entry: `x86_64_dirs` has the usual places of libraries in the
   order of the reference (`system_dirs`). The reference had left out three of GNU ld's until these were compared, so
   `CommandClaim` had assumed a search that Bald does not make. Now `Driver` gives Bald's search `x86_64_dirs` itself.

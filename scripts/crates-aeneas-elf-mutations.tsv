@@ -89,6 +89,8 @@ ScopeWord	input-selection	src/wasm.rs	"-b" | "--format" | "-format" => rest.next
 OperandMissing	input-selection	src/wasm.rs	ok_or(OperandError::Missing)	ok_or(OperandError::JoinedOnly)	[some (200, 0), some (2, 0), some (100, 1), some (0, 1)]	[some (100, 0), some (2, 0), some (100, 1), some (0, 1)]	BinaryScope	operand_exact
 SearchDefault	input-selection	src/wasm.rs	Self::OutputDefault => !pic,	Self::OutputDefault => pic,	(some false, some true)	(some true, some false)	BinaryScope	static_exact
 MarkerOpens	input-selection	src/wasm.rs	!std::mem::replace(&mut self.lazy, true)	std::mem::replace(&mut self.lazy, true)	some true	some false	BinaryScope	markers_exact
+PlaceHere	input-selection	src/lib.rs	if let Some(found) = lookup(ScriptPlace::Here(here)) {	if let (Some(found), true) = (lookup(ScriptPlace::Here(here)), false) {	some [(0, 7), (1, 8)]	some [(0, 7), (1, 8), (2, 0)]	ScriptPlaces	places_in_order
+PlaceRoot	input-selection	src/lib.rs	while end > 0 && script[end - 1] == b'/' {	while end > 1 && script[end - 1] == b'/' {	some 0	some 1	ScriptPlaces	directory_exact
 ScriptNeeded	library-script	src/lib.rs	            as_needed = true;	            as_needed = false;	some (some (true, [("/lib/c.so.6", false, 1), ("/lib/ld.so", true, 1), ("c.a", false, 1)]))	some none	ScriptLists	read_run
 ScriptGroup	library-script	src/lib.rs	if group { groups } else { 0 }	groups	some (some (false, [("a.o", false, 1), ("b.o", false, 0), ("-lm", false, 2)]))	some (some (false, [("a.o", false, 1), ("b.o", false, 1), ("-lm", false, 2)]))	ScriptLists	read_run
 ScriptComment	library-script	src/lib.rs	return Some(at + 2);	return Some(at + 1);	some (some (false, [("b.o", false, 0)]))	some none	ScriptWords	words_run
