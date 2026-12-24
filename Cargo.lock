@@ -19073,6 +19073,7 @@ dependencies = [
  "bald-error",
  "bald-error-core",
  "bald-input-format",
+ "bald-jobserver",
  "bald-native-runtime",
  "bald-native-types",
  "bald-par",
