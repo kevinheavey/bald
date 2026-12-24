@@ -39,8 +39,9 @@ int chosen(void) __attribute__((ifunc("pick")));
 int (*known)(void) = chosen;
 __attribute__((noinline)) int (*look(void))(void) { return chosen; }
 __attribute__((noinline, naked)) int missing(void) { __asm__("cmpq $0, target@GOTPCREL(%rip)\\nsete %al\\nmovzbl %al, %eax\\nret"); }
+__attribute__((noinline, naked)) int remote(void) { __asm__("leaq _GLOBAL_OFFSET_TABLE_(%rip), %rcx\\nmovabsq $target@GOT, %rax\\ncmpq $0, (%rcx,%rax)\\nsete %al\\nmovzbl %al, %eax\\nret"); }
 extern const char zeros[]; __asm__(".pushsection .rozero,\\"a\\",@nobits\\n.globl zeros\\nzeros: .zero 64\\n.popsection");
-int main(void) { cell = 0; if (zeros[5] || mine() != 3) return 2; return first() == second() && known == look() && known() == 1 && !missing() && strlen(other) == 13 ? 0 : 1; }
+int main(void) { cell = 0; if (zeros[5] || mine() != 3) return 2; return first() == second() && known == look() && known() == 1 && !missing() && !remote() && strlen(other) == 13 ? 0 : 1; }
 """
 
 # Two names for one indirect function, and startup code that calls the resolvers like that of the C library.
@@ -225,6 +226,12 @@ def aimed(data):
 
     turn("another copy of a string", "second", b"\x48\x8d\x05", 7, at["other"][0])
     turn("a variable as a word of the GOT", "missing", b"\x48\x83\x3d", 8, at["cell"][0])
+    # Code of the large model counts from the start of the table.
+    value, size = at["remote"]
+    place = near(value)
+    assert data[place:place+3] == b"\x48\x8d\x0d" and data[place+7:place+9] == b"\x48\xb8"
+    table = value+7+u("<i", data, place+3)[0]
+    out["a variable as a far word of the GOT"] = data[:place+9]+struct.pack("<q", at["cell"][0]-table)+data[place+17:]
     return out
 
 
