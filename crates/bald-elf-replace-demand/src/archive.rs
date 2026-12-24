@@ -250,9 +250,13 @@ pub fn transitions<'s>(
     // LLD takes it), a reference from an object ahead of both has a full link
     // take that member.
     let names: FxHashSet<&[u8]> = names.iter().map(Vec::as_slice).filter(|name| !weak.contains(name)).collect();
-    let loaded = loaded_definitions(par, shelf, changed, &names);
-    let held: FxHashSet<&[u8]> =
-        names.into_iter().filter(|&name| loaded.contains_key(name) || globals.contains_key(name)).collect();
+    let lld = shelf.context.lld();
+    let mut held: FxHashSet<&[u8]> = names.iter().copied().filter(|&name| globals.contains_key(name)).collect();
+    if !lld {
+        // Telling this costs a look through every object's record.
+        let absent = names.iter().copied().filter(|name| !held.contains(name)).collect();
+        held.extend(loaded_definitions(par, shelf, changed, &absent).into_keys());
+    }
     // LLD takes every name from the first archive that has it, whoever
     // asks and when, so only that member counts, unless the image has the
     // name from an object's common, which keeps no member out. (A Rust
@@ -263,9 +267,9 @@ pub fn transitions<'s>(
         let of = globals.get(*name).copied().flatten().and_then(section);
         of.is_some_and(|section| section.kind == bald_elf_types::SHT_NOBITS)
     };
-    let anywhere: FxHashSet<&[u8]> = held.iter().copied().filter(|name| !shelf.context.lld() || zeroed(name)).collect();
+    let anywhere: FxHashSet<&[u8]> = held.iter().copied().filter(|name| !lld || zeroed(name)).collect();
     let unselected = !anywhere.is_empty() && unselected_defines(par, shelf, changed, &anywhere)?
-        || shelf.context.lld() && first_unselected(par, shelf, changed, (held, &loaded))?;
+        || lld && first_unselected(par, shelf, changed, (&names, &held))?;
     if unselected {
         return Err(
             "a new reference to a name an unselected archive member defines too needs command-line resolution".into()
@@ -392,44 +396,51 @@ fn loaded_definitions<'n>(
 }
 
 /// Whether the first archive member that defines one of `names`, which an
-/// object of the link defines, is one that the link did not select. LLD
-/// loads it as soon as anything asks for the name, unless something loaded
-/// before defines it. The link can have the name from a later member, which
-/// it loaded for another name.
+/// object of the link defines (surely those `held`), is one that the link did
+/// not select. LLD loads it as soon as anything asks for the name, unless
+/// something loaded before defines it. The link can have the name from a later
+/// member, which it loaded for another name.
 fn first_unselected(
     par: &bald_par::Par,
     shelf: &Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
-    (mut names, loaded): (FxHashSet<&[u8]>, &FxHashMap<&[u8], Option<usize>>),
+    (names, held): (&FxHashSet<&[u8]>, &FxHashSet<&[u8]>),
 ) -> Result<bool, String> {
-    // Whether an object that the command line names from `at` on, or none, is the first to define it.
-    let open = |name: &&[u8], at: usize| loaded.get(name).copied().flatten().is_none_or(|direct| direct >= at);
-    let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
-    names.retain(|name| open(name, first));
     if names.is_empty() {
         return Ok(false);
     }
+    // Asked of only where a member that is not selected comes first.
+    let loaded = std::cell::LazyCell::new(|| loaded_definitions(par, shelf, changed, names));
+    // Whether an object that the command line names from `at` on, or none, is the first to define it.
+    let open = |name: &[u8], at: usize| match loaded.get(name) {
+        Some(first) => first.is_none_or(|direct| direct >= at),
+        None => held.contains(name),
+    };
     let (selected, archives) = selected(par, shelf, changed);
     // One whose place is not told may come first.
     let mut archives: Vec<(usize, &str)> =
         archives.into_iter().map(|path| (shelf.place(path).unwrap_or(0), path)).collect();
     archives.sort_unstable();
+    let mut pending = names.clone();
+    // An archive can have a million symbols: a bit for the length and last byte rules most of them out.
+    let bit = |name: &[u8]| 1u64 << ((name.len() + 7 * usize::from(name.last().copied().unwrap_or(0))) % 64);
+    let bits = names.iter().fold(0, |bits, name| bits | bit(name));
     for (at, path) in archives {
-        names.retain(|name| open(name, at));
-        if names.is_empty() {
+        if pending.is_empty() {
             break;
         }
         let (_, data) = shelf.others.mapped(shelf.others.now(path));
         let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
         let Some(symbols) = bald_ar::gnu_symbols(data) else {
-            if unselected_member(par, shelf, (path, &selected), &names)? {
+            pending.retain(|name| open(name, at));
+            if unselected_member(par, shelf, (path, &selected), &pending)? {
                 return Ok(true);
             }
             continue;
         };
         let members = std::cell::LazyCell::new(|| bald_elf_archive_patch::regular_members(data));
         for (name, header) in symbols {
-            if !names.remove(name) {
+            if bits & bit(name) == 0 || !pending.remove(name) {
                 continue;
             }
             // (A member's bytes follow its header.)
@@ -439,7 +450,7 @@ fn first_unselected(
             let taken = |(member, _): &(&str, _)| {
                 selected.contains(&bald_elf_replace_old::stable(&format!("{path}({member})")))
             };
-            if !member.is_some_and(taken) {
+            if !member.is_some_and(taken) && open(name, at) {
                 return Ok(true);
             }
         }

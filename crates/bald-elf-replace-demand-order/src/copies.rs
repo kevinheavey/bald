@@ -17,6 +17,11 @@ pub(super) fn contested(
 ) -> bool {
     let key = |m: &GsymMeta| -> Key { (m.len, m.h, m.c) };
     let loose = |m: &&GsymMeta| m.flags & (WEAK | DEFINED | GsymMeta::GROUPED_DEFINITION) == WEAK | DEFINED;
+    // Most links have no such input, which a look at the flags tells.
+    let weak = |entry: &EntryView<'_>| entry.meta().iter().any(|m| m.flags & (WEAK | DEFINED) == WEAK | DEFINED);
+    if !par.iter(recorded).any(|(path, entry)| weak(entry) && !named(path)) {
+        return false;
+    }
     let loose: FxHashSet<Key> =
         par.iter(recorded).flat_map_iter(|(_, entry)| entry.meta().iter().filter(loose).map(key)).collect();
     if loose.is_empty() {

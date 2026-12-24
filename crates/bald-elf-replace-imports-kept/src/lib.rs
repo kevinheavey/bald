@@ -163,8 +163,8 @@ mod rescue;
 fn export_names<'a>(image: &Image<'a>) -> FxHashSet<&'a [u8]> {
     let Some(table) = image.dynsym else { return FxHashSet::default() };
     let strings = image.elf.bytes(image.elf.sections[table].link as usize).unwrap_or_default();
-    let symbols = image.elf.bytes(table).unwrap_or_default().chunks_exact(bald_elf_replace_elf::SYMBOL_SIZE);
-    let symbols = symbols.filter_map(|entry| bald_elf_replace_elf::Symbol::read(entry, 0));
+    let symbols = image.elf.bytes(table).unwrap_or_default().as_chunks::<{ bald_elf_replace_elf::SYMBOL_SIZE }>().0;
+    let symbols = symbols.iter().filter_map(|entry| bald_elf_replace_elf::Symbol::read(entry, 0));
     let defined = symbols.filter(|symbol| symbol.shndx != u32::from(SHN_UNDEF));
     defined.filter_map(|symbol| bald_elf_replace_elf::string(strings, symbol.name)).collect()
 }

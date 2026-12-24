@@ -199,8 +199,8 @@ On 2026-12-24 it found these faults, now fixed:
   version script names nothing.
 - Two objects define `f`, and the second one calls it: that reaches the first copy. When the reference on record for that copy went, the search
   for another one overlooked the second object, since it defines `f` itself. The patch dropped an import that `f` still used, and the
-  call then went through another slot. Reading `settle` for the next proof showed this. The random edits could not: they had no
-  `--hash-style=gnu`, and with the older table a patch cannot drop an import.
+  call then went through another slot. Reading `settle` for the next proof showed this. The random edits had no `--hash-style=gnu`, and with
+  the older table a patch cannot drop an import. They have it now, but this case is still too rare for them: only the regression test covers it.
 
 ## The deleted Kani checks
 

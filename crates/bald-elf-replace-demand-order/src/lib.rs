@@ -212,8 +212,9 @@ pub fn unchanged(
     // One the command line names outright loads where it is named, whatever
     // asks for what it defines.
     let named = |path: &[u8]| std::str::from_utf8(path).is_ok_and(|path| eager.contains_key(stable(path).as_str()));
-    let asks = par.iter(&recorded).any(|&(path, entry)| defines(entry) && !named(path));
-    if asks && copies::contested(par, &recorded, named) {
+    if copies::contested(par, &recorded, named)
+        && par.iter(&recorded).any(|&(path, entry)| !named(path) && defines(entry))
+    {
         return Err("the edit may change which of several weak definitions the link loads first".into());
     }
     if ordered.is_empty() {
@@ -247,7 +248,7 @@ pub fn unchanged(
     // objects' first requests of each. A name asked for after another the
     // same input defines changes nothing; one that comes first, or the
     // first that goes, may.
-    if asks && par.iter(&recorded).any(|&(path, entry)| !named(path) && defines(entry) && placed_in_order(entry)) {
+    if par.iter(&recorded).any(|&(path, entry)| !named(path) && defines(entry) && placed_in_order(entry)) {
         let asked: FxHashSet<Key> = requests.iter().flat_map(|(was, now)| was.iter().chain(now)).copied().collect();
         let defined = |entry: &bald_input_cache_format::EntryView<'_>| -> FxHashSet<Key> {
             let keys = entry.meta().iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c));

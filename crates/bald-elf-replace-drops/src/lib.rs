@@ -67,6 +67,8 @@ mod checked {
 use checked::{PrevailingWeak, UnreferencedSection};
 
 type Names = Vec<Vec<u8>>;
+/// Something the caller knows of a name.
+type Told<'a> = dyn Fn(&[u8]) -> bool + 'a;
 
 /// The objects followed before the link runs in full instead.
 const MOST: usize = 8;
@@ -99,7 +101,7 @@ pub fn harmless(
     names: Vec<Vec<u8>>,
     (bound, laid_out_uses): (&FxHashSet<&[u8]>, &FxHashSet<&[u8]>),
     (skip, keys, known): (&FxHashSet<usize>, &FxHashSet<&str>, &bald_elf_replace_inputs_tables::Kept<'_>),
-    (removable, rooted): (&dyn Fn(&[u8]) -> bool, &dyn Fn(&[u8]) -> bool),
+    (removable, rooted): (&Told<'_>, &Told<'_>),
 ) -> Result<(Vec<String>, Names, Names), String> {
     // The sections that go with what is followed, by their objects' keys:
     // the objects' other sections still use what they did (`core`'s
