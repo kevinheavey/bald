@@ -1161,8 +1161,9 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
 - A reference to a value that holds borrows cannot stay alive in a loop yet.
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
 - `program_section` and `library_section` say what a section of an executable and of a shared library
-  [notes](aeneas.md#small-crates-from-one-catalog), and `file_notes` what a whole file does. Next: position-independent executables
-  with absolute symbols. Then weak names, and copies and dynamic relocations of symbols that the image defines itself.
+  [notes](aeneas.md#small-crates-from-one-catalog), and `file_notes` what a whole file does. Next: join
+  the notes to what [`Means`](link-claim.md) asks for, IFUNCs, `-z nocopyreloc`, and distances to weak names in position-independent executables. What the layout makes of the
+  notes (which slots relocations share, copies, dynamic relocations) belongs to stream 123.
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
   the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
   is proved, and so is [when one name is an error](aeneas.md#small-crates-from-one-catalog). Two steps are not translated: `join` in
@@ -1832,7 +1833,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 | 83 Order | Names of output sections, places of inputs, order of constructors | `Arranged`, without `Plan`. Conditions `overlaps`, `constructors`, `startup routines`, `section ranges` | Room for `.got`, `.plt`, `.dynamic`, `.dynsym` and the other tables |
 | 84 Merging | Everything about pools and entries | `Merged` as "the entry's bytes are at its address". `Means` asks for no more, so it needs no `Plan` | Nothing |
 | 85 Addresses | LOADs, values of symbols, the thread-local block | Any base address, more segment types, thread-local offsets in shared objects | RELRO with bound and lazy slots, `_DYNAMIC`, values of dynamic symbols |
-| 86 Scan | The class of each relocation, and the walk over a section | The result: which GOT word, PLT entry, copy or dynamic relocation each relocation asks for, where now it is "no GOT slot" | Copies, PLT, thread-local models, slots shared between relocations |
+| 86 Scan | The class of each relocation, the walk over a section, and [which GOT word, PLT entry, copy or word for the loader](aeneas.md#small-crates-from-one-catalog) each relocation asks for | IFUNCs, `-z nocopyreloc` | Slots shared between relocations |
 | 87 Contents | The formula and its range for a given target address | The address is that of a slot or PLT entry. Changed GOT and thread-local code | Dynamic relocations, RELR, words of the GOT, PLT code |
 | 88 Unwinding | Search table, choice of records, contents | Personality and exception table through a GOT word or relative to the code. Absolute encodings that a PIC output changes | The list that a static program without `--eh-frame-hdr` registers |
 | 89 Headers | ELF header, section headers, build ID | The type of the file and the list of segments | Dynamic section, strings, symbols, hash tables, version tables |

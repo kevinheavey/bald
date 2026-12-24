@@ -145,7 +145,7 @@ theorem got_site {z : bald_reloc_scan_loop.Site} (read : Read z.cx z.rela s t) (
     {x : bald_elf_abi.Sym} (at_ : s.cx.obj.symbols.val[s.si.val]? = some x) (text : X86Section) (type_ : s.rtype.val ∈ kept ++ relaxed) {f : GotUse}
     (use : bald_x86_got_relax.classify_gotpcrel_for s.rtype text.bytes s.rela.r_offset s.rela.r_addend text.executable s.cx.common.lld = ok f)
     (small : z.shndx.val < 2^32 ∧ z.index.val < 2^32) (a : Demands) (honest : Imports.Honest a) (room : a.got.val.length < Std.Usize.max) :
-    ∃ b, X86.site m c z text a = ok (.Ok 0#usize,b) ∧ Scan.Loop.Notes [] (gotSlots pic s x f t s.rtype.val) a b := by
+    ∃ b, X86.site m c z text a = ok (.Ok 0#usize,b) ∧ Scan.Loop.Notes [] (gotSlots pic s x f t s.rtype.val) [] a b := by
   have wide : s.rtype.val ∈ (kept ++ relaxed) ++ offsets ++ 19 :: 20 :: descriptors := List.mem_append_left _ (List.mem_append_left _ type_)
   have away : s.rtype.val ∉ [19,20] := by
     have : ∀ n ∈ kept ++ relaxed, n ∉ [19,20] := by decide
@@ -154,11 +154,11 @@ theorem got_site {z : bald_reloc_scan_loop.Site} (read : Read z.cx z.rela s t) (
   rw [run (.inr away),own_full free text a id wide]
   by_cases k : s.rtype.val ∈ kept
   · obtain ⟨v,is,slot⟩ := own_address (m := m) read.target text a room k
-    refine ⟨_,slot,honest,by simp,?_,by simp,by simp,⟨rfl,rfl⟩,Nat.le_succ _⟩
+    refine ⟨_,slot,honest,by simp,?_,by simp,by simp,rfl,Nat.le_succ _,Nat.le_succ _⟩
     rw [is]
     simp only [gotSlots,ownSlot,k,ite_true]
   · obtain ⟨v,is,slot⟩ := own_load (m := m) (pic := pic) read.target (by rw [read.file]; exact is_pic) (by rw [read.file]; exact ifuncs) keep at_ text a room ((List.mem_append.mp type_).resolve_left k) use
-    refine ⟨_,slot,honest,by simp,?_,by simp,by simp,⟨rfl,rfl⟩,Nat.le_succ _⟩
+    refine ⟨_,slot,honest,by simp,?_,by simp,by simp,rfl,Nat.le_succ _,Nat.le_succ _⟩
     rw [is]
     simp only [gotSlots,k,ite_false]
 
