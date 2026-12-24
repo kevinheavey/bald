@@ -22,10 +22,10 @@ rayon.workspace = true
 bald-chroot.workspace = true
 bald-output-io.workspace = true
 bald-output-prepopulate.workspace = true
-bald-response.workspace = true
 bald-response-bytes.workspace = true
 
 [dev-dependencies]
+bald-response.workspace = true
 bald-test-support-par.workspace = true
 
 [lints]

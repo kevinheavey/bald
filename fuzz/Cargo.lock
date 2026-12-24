@@ -5204,7 +5204,6 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-reproduce-archive",
- "bald-response",
  "bald-response-bytes",
  "rustc-hash",
 ]
