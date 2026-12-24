@@ -72,7 +72,7 @@ private def caller (t : Table) := writes t [
   (14,"_55",.use (.move "_21" .other)),
   (14,"_54",.call "bald_resolve_walk::region::{bald_resolve_walk::region::Region<'a, 'link, EXCLUDE>}::finish"
     [.move "_55" .other]),
-  (24,"_76",.use (.move "_29.errors" .other))]
+  (20,"_70",.use (.move "_29.errors" .other))]
 
 open Control_bald_resolve_walk Control_bald_resolve_shards in
 def checkFlow : IO Unit := do

@@ -78,10 +78,10 @@ def order : IO Unit := do
     [(3," < ",true),(5,"const 0u32",false)] {entry := 2} [2]
 
 def selects (t : Table) := writes t [
-  (36,"_69",.use (.copy "(_32 as variant core::option::Option::Some)._0" .usize)),
-  (36,"_70",.not (.constant "const LLD")), (36,"_71",.use (.copy "_70" .bool)),
-  (37,"_77",.use (.copy "_69" .usize)),
-  (41,"_78",.use (.copy "_69" .usize)), (41,"(*_8)[copy _78]",.use (.bool true))]
+  (36,"_71",.use (.copy "(_33 as variant core::option::Option::Some)._0" .usize)),
+  (36,"_72",.not (.constant "const LLD")), (36,"_73",.use (.copy "_72" .bool)),
+  (37,"_79",.use (.copy "_71" .usize)),
+  (41,"_80",.use (.copy "_71" .usize)), (41,"(*_8)[copy _80]",.use (.bool true))]
 
 /-- A queue entry offers its member, and an upgrade keeps only a member that is not extracted. -/
 def offers (t : Table) := writes t [
@@ -95,7 +95,7 @@ def keeps (t : Table) := writes t [
   (0,"_5",.use (.copy "(*_1._0)[copy _6]" .bool)), (0,"_0",.not (.move "_5" .bool))]
 
 theorem selectedMember : selects data_fn_serial ∧ offers data_fn_wanted ∧
-    keeps data_fn_serial1Once := by decide +kernel
+    keeps data_fn_serial2Once := by decide +kernel
 
 def serial : IO Unit := do
   require Control_bald_resolve_extract_drain.fn_common [(0,"::Common")]
@@ -108,16 +108,16 @@ def serial : IO Unit := do
       (35,arm ((b 0 || !b 4) && b 5 && !b 6) "Some" "*"),(36,bit (!b 7)),(38,bit (b 8))])
     (fun b => if Mir.commit (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6) (b 7) (b 8)
       then [true] else [])
-    [(41,"const true",true)] {entry := 7,stop := [32,40,41,139]} [8,11,17,21,35,36,38]
+    [(41,"const true",true)] {entry := 7,stop := [32,40,41,135]} [8,11,17,21,35,36,38]
   require fn_wanted [(0,"::settled"),(5,"::index")]
   decisions "wanted member" fn_wanted 3
     (fun b => [(1,bit (b 0)),(4,arm (b 1) "Continue" "Break"),(6,bit (b 2))])
     (fun b => !b 0 && b 1 && !b 2)
     [(2,"::None",false),(7,"::None",false),(8,"::Some",true),(10,"::from_residual",false)] {} [1,4,6]
   rejectChanges data_fn_serial selects [
-    (41,"(*_8)[copy _78]",.use (.bool false)),(41,"_78",.use (.copy "_70" .usize))]
+    (41,"(*_8)[copy _80]",.use (.bool false)),(41,"_80",.use (.copy "_72" .usize))]
   rejectChanges data_fn_wanted offers [(6,"_14",.use (.bool false))]
-  rejectChanges data_fn_serial1Once keeps [(0,"_0",.use (.move "_5" .bool))]
+  rejectChanges data_fn_serial2Once keeps [(0,"_0",.use (.move "_5" .bool))]
 
 end ArchivePaths
 

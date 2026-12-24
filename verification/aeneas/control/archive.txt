@@ -18,10 +18,9 @@ resolve-lazy-table +shared EntryRef<*>}::raise_definition_shared
 resolve-lazy-table +localRaise EntryRef<*>}::raise_definition
 resolve-lazy-table +raiseState bald_resolve_lazy_table::raise_definition_state
 resolve-extract-drain +serial bald_resolve_extract_drain::serial_step
-resolve-extract-drain constClaim serial_step::{closure#4}::{promoted_const}
 resolve-extract-drain serial0Once serial_step::{impl * for *::{closure}<*>}::call_once
-resolve-extract-drain +serial1Once serial_step::{impl * for *::{closure#1}<*>}::call_once
-resolve-extract-drain serial2Once serial_step::{impl * for *::{closure#2}<*>}::call_once
+resolve-extract-drain serial1Once serial_step::{impl * for *::{closure#1}<*>}::call_once
+resolve-extract-drain +serial2Once serial_step::{impl * for *::{closure#2}<*>}::call_once
 resolve-extract-drain serial3Once serial_step::{impl * for *::{closure#3}<*>}::call_once
 resolve-extract-drain serial4Once serial_step::{impl * for *::{closure#4}<*>}::call_once
 resolve-extract-drain common serial_step::{promoted_const}
@@ -110,8 +109,6 @@ resolve-extract-speculate speculate1Once speculate::{impl * for *::{closure#1}<*
 resolve-extract-symbols +raise bald_resolve_extract_symbols::raise_with
 resolve-extract-symbols raise0Once raise_with::{impl * for *::{closure}<*>}::call_once
 resolve-extract-symbols +shared bald_resolve_extract_symbols::raise_shared_definitions
-resolve-extract-symbols shared0Mut raise_shared_definitions::{impl * for *::{closure}<*>}::call_mut
-resolve-extract-symbols shared0Once raise_shared_definitions::{impl * for *::{closure}<*>}::call_once
 resolve-extract-seed-inputs +seed DefinitionSeed<*>}::apply
 resolve-lazy-table +load Definition}::load
 resolve-lazy-table +decode Definition}::decode
