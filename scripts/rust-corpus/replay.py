@@ -357,7 +357,9 @@ def judge(unit, linker, against, pool, work, keep):
         if against.path is None and unit["links"][int(number)]["name"] != "ld.lld":
             kinds -= compare.LOOSE_IN_GNU
         lines, right = row.get("lines", {}), other.get("lines", {})
-        some = [name for name in lines.keys() & right.keys() if lines[name] != right[name]]
+        # Functions that were folded into one have one address, for which addr2line chooses any of them.
+        folded = any(arg.startswith("--icf") for arg in against.extra)
+        some = [name for name in lines.keys() & right.keys() if lines[name] != right[name] and not folded]
         if some:
             problems.append((out, "source lines", f"{len(some)} of {len(lines)}: "+"; ".join(f"{name}: {lines[name]!r}, not {right[name]!r}" for name in sorted(some)[:4])))
         before = len(problems)-bool(some)
@@ -412,10 +414,31 @@ def recheck(unit, linker, against, work, state, rows, files, tests, theirs):
     return result
 
 
+def changes(count):
+    """An order of the states in which each follows each other one, and the last comes last."""
+    order, left = [0], {(a, b) for a in range(count) for b in range(count) if a != b}
+
+    def walk():
+        if not left:
+            return True
+        here = order[-1]
+        for there in sorted(range(count), key=lambda state: (state-here-1) % count):
+            if (here, there) in left:
+                left.remove((here, there))
+                order.append(there)
+                if walk():
+                    return True
+                order.pop()
+                left.add((here, there))
+        return False
+    walk()
+    return [*order, count-1] if order[-1] != count-1 else order
+
+
 def relink(unit, linker, work):
-    """Link a unit's edits one after another through Bald's cache, and compare each file with a full link of its inputs."""
-    place, problems, routes = fresh(work/"history"), [], Counter()
-    order = [*range(len(unit["states"])), 0, len(unit["states"])-1]
+    """Link a unit's states one after another through Bald's cache, and compare each file with a full link of its inputs."""
+    place, problems, routes, full = fresh(work/"history"), [], Counter(), {}
+    order = changes(len(unit["states"]))
     groups_, present = list(groups(unit)), {}
     # Only a program that every edit links again has a history.
     again = set.intersection(*({unit["links"][n]["out"] for n in group} for group in groups_))
@@ -433,17 +456,18 @@ def relink(unit, linker, work):
         jobs = link_jobs(unit, linker, numbers, "/out/{out}", ["--incremental", "--stats"], settings)
         live = run_jobs(place, binds, jobs, max(1, CORES//2), settle=True) if numbers else {}
         clean = link_jobs(unit, linker, numbers, "/out/clean{number}", ["--incremental"], {**settings, "BALD_CACHE": "0"})
-        full = run_jobs(place, binds, clean, max(1, CORES//2)) if numbers else {}
+        if numbers and str(numbers[0]) not in full:
+            full |= run_jobs(place, binds, clean, max(1, CORES//2))
         for job, other in zip(jobs, clean):
             ours, theirs = live[job["id"]], full[job["id"]]
             paths = [place/path.lstrip("/") for path in (job["out"], other["out"])]
             said = [line for line in ours["text"].splitlines() if re.search("re-place|(null|patch|replace)-link: |declined|strategy", line)]
-            routes["full link: "+compare.history.route(said) if not re.search("(null|patch|replace)-link", " ".join(said)) else compare.history.route(said)] += 1
+            taken = re.sub(r":\s+N\.N ms.*", "", compare.history.route(said))
+            routes[taken if re.search("(null|patch|replace)-link", " ".join(said)) else f"full link: {taken}"] += 1
             if ours["code"] != theirs["code"]:
                 problems.append((short(unit["links"][int(job["id"])]["out"]), "relink", f"step {step}: exit {ours['code']}, not {theirs['code']}: {ours['text'][-600:]}"))
             elif ours["code"] == 0 and sha256(paths[0]) != sha256(paths[1]):
                 problems += [(short(unit["links"][int(job["id"])]["out"]), f"relink: {kind}", f"step {step}: {text[:1000]}")
                              for kind, text in compare.history.compare(paths[0], paths[1], [], None, [])]
             latest[job["out"]] = (job["id"], paths[0])
-            shutil.rmtree(paths[1].parent, ignore_errors=True)
     return dict(routes), dict(latest.values()), problems
