@@ -756,9 +756,9 @@ The suite replaced 379 Kani harnesses:
   (`Ahead`). The driver that passes the start on is not translated.
 - [RelroOrder](../verification/aeneas/RelroOrder.lean): the key of GNU ld's order puts writable sections in the order of their
   ranks, with zero-filled orphans after `.bss` (`sorted`). So protected sections come before other writable ones (`before`),
-  if each rank fits the protection (`Fits`) and at most one section has the rank of `.got.plt`. The later moves of notes are not covered.
+  if each rank fits the protection (`Fits`) and at most one section has the rank of `.got.plt`.
 - [RankFits](../verification/aeneas/RankFits.lean): the shipped ranks fit in x86-64 links in GNU mode without a script (`fits`),
-  so protected sections come before other writable ones in what the sort returns (`protected_first`). `linked_rank` makes the last
+  so protected sections come before other writable ones (`placed`, `protected_first`). `linked_rank` makes the last
   changes to a rank, such as those of `.toc`, `.got2` and `.igot`; [RankLink](../verification/aeneas/RankLink.lean) says which.
   [RelroNames](../verification/aeneas/RelroNames.lean) says exactly which sections `in_relro_for` protects in GNU mode. `Ordinary` lists
   what the proof excludes, because Bald's order really breaks there: protected sections with the flag for large data,
@@ -766,6 +766,11 @@ The suite replaced 379 Kani harnesses:
   `.iplt` (except as data with eager binding), and `.plt.got` and `.plt.sec`. A protected section with the large flag
   loses its protection in Bald, but not in GNU ld. The proof assumes that GNU ld's script names
   `.data.rel.ro` and `.bss.rel.ro`, and that `order_sections`, which is not translated, stores the rank that it computes.
+- [OrderNotes](../verification/aeneas/OrderNotes.lean): GNU mode moves notes after the sort. `arranged` composes both calls: the
+  final order still has what the layout needs (`SectionOrder.Final`), and writable sections in the order of their ranks.
+  `ahead` derives `RelroPlace.Ahead` from that. It assumes that the notes that move are read-only. Bald and GNU ld also move a
+  writable note, for which the GNU assembler warns. Without a build ID, Bald then puts it into the LOAD of the RELRO
+  data, and RELRO protects nothing, while GNU ld still protects its data.
 - [LayoutRows](../verification/aeneas/LayoutRows.lean): `rowed` gives `HeaderImage.Rowed`, which the header proof assumes, and
   `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
   unwind index and SFrame data are loaded and have bytes, only loaded sections ask for a NUMA node, and the

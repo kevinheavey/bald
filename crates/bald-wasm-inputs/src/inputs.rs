@@ -25,13 +25,18 @@ impl ArchivePool {
     ) -> Result<Self> {
         let automatic = bald_pool::allows_automatic_route(environment, opts.threads);
         // The first batch may be a small archive before hundreds of MB.
-        let bytes = if automatic && bytes < LARGE_LINK && large_link(opts) { LARGE_LINK } else { bytes };
+        let large = automatic && bytes < LARGE_LINK && large_link(opts);
+        let bytes = if large { LARGE_LINK } else { bytes };
         let builder =
             bald_pool::sized_builder(environment, opts.threads, opts.inputs.len(), Some(bytes as u64), false, false);
         let builder = if automatic && opts.inputs.len() <= 128 && (4 * 1024 * 1024..8 * 1024 * 1024).contains(&bytes) {
             // The shared builder has already applied affinity. Query capacity
             // inside that mask, and never override explicit CLI/environment widths.
             builder.num_threads(bald_pool::threads(environment, None).clamp(1, 8))
+        } else if large {
+            // 24 workers were 0-6% slower than 12, for twice the CPU time.
+            let workers = builder.get_num_threads().min(12);
+            builder.num_threads(workers)
         } else {
             builder
         };
@@ -88,7 +93,7 @@ fn worthwhile_workers(bytes: u64) -> usize {
 /// The workers an explicit count may have whatever the input and the machine.
 const ANY_BATCH: usize = 8;
 
-/// Whether the archives are large enough to want every worker, whatever the
+/// Whether the archives are large enough to want a wide pool, whatever the
 /// batch that starts the pool. (Objects are in one batch, so its size counts
 /// them.) Not so for a small Rust program, which reads little of the 25 MB of
 /// standard library that it links: more workers made one take 7.5 ms, not 5.1.

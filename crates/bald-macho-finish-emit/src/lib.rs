@@ -436,22 +436,25 @@ fn emit_parts(
         );
         let BuiltSymtab { nlists, strtab, import_index, nlocal, ndef } = symtab?;
         let map = options.map.then(|| {
-            render_map(&MapInputs {
-                output,
-                arch,
-                objects,
-                dylibs,
-                out_secs: &sections,
-                sec_order: &section_order,
-                placements,
-                names,
-                common_syms: &common_symbols,
-                dead_strip: options.dead_strip,
-                stub_names,
-                got_names,
-                local_got_names,
-                tlvp_names,
-            })
+            render_map(
+                par,
+                &MapInputs {
+                    output,
+                    arch,
+                    objects,
+                    dylibs,
+                    out_secs: &sections,
+                    sec_order: &section_order,
+                    placements,
+                    names,
+                    common_syms: &common_symbols,
+                    dead_strip: options.dead_strip,
+                    stub_names,
+                    got_names,
+                    local_got_names,
+                    tlvp_names,
+                },
+            )
         });
         phase("macho-symtab");
         // An incremental image's stub and GOT tables keep free slots past

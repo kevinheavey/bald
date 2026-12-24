@@ -14,6 +14,7 @@ use bald_msvc_demangle::Demangler;
 use bald_pe_image_layout::symbols::Symbols;
 use bald_pe_write_plan::NO_RVA;
 use bald_pe_write_prepare::Prepared;
+use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::fmt::Write as _;
@@ -101,6 +102,9 @@ pub fn maps(
     });
     (lld, msvc)
 }
+
+/// Contributions whose lines one thread renders at once.
+const ROWS_PER_PART: usize = 2048;
 
 /// One input section's contribution.
 struct Row {
@@ -228,34 +232,49 @@ fn write<'a>(
         Vec::new()
     };
 
-    let mut text = String::with_capacity(64 * (rows.len() + lines.len() + 1));
-    text.push_str("Address  Size     Align Out     In      Symbol\n");
-    let mut row_at = 0;
-    let mut line_at = 0;
+    // Each part of the text: a section's line, if it starts one, and rows.
+    let mut parts = Vec::new();
+    let mut start = 0;
     for (at, out) in prepared.order.iter().enumerate() {
+        let end = start + rows[start..].partition_point(|row| row.position == at);
+        let mut section = Some(out);
+        while section.is_some() || start < end {
+            let next = end.min(start + ROWS_PER_PART);
+            parts.push((*out, section.take().is_some(), start..next));
+            start = next;
+        }
+    }
+    let render = |(out, first, part): (OutputSectionId, bool, std::ops::Range<usize>)| {
+        let from = lines.partition_point(|line| line.row < part.start);
+        let mut own = (from..).zip(&lines[from..]).peekable();
         let section = &prepared.outsecs[out.index()];
-        header(&mut text, section.rva, section.size, PAGE_SIZE);
-        text.push_str(&String::from_utf8_lossy(&section.name));
-        text.push('\n');
-        while let Some(row) = rows.get(row_at).filter(|row| row.position == at) {
+        let mut text = String::new();
+        if first {
+            header(&mut text, section.rva, section.size, PAGE_SIZE);
+            text.push_str(&String::from_utf8_lossy(&section.name));
+            text.push('\n');
+        }
+        for row_at in part {
+            let row = &rows[row_at];
             let object = &objects[row.object];
             header(&mut text, section.rva + row.off, row.size, row.align);
             let name = names.get(row.object).unwrap_or(&object.name);
             let _ = writeln!(text, "        {name}:({})", String::from_utf8_lossy(object.section_name_at(row.section)));
-            while let Some(line) = lines.get(line_at).filter(|line| line.row == row_at) {
+            while let Some((at, line)) = own.next_if(|(_, line)| line.row == row_at) {
                 header(&mut text, line.rva, 0, 0);
                 text.push_str("                ");
-                match demangled.get(line_at) {
+                match demangled.get(at) {
                     Some(Some(name)) => text.push_str(name),
                     _ => text.push_str(&String::from_utf8_lossy(line.name)),
                 }
                 text.push('\n');
-                line_at += 1;
             }
-            row_at += 1;
         }
-    }
-    bald_input_file_name::restore(text.as_bytes()).into_owned()
+        bald_input_file_name::restore(text.as_bytes()).into_owned()
+    };
+    let mut text = vec![b"Address  Size     Align Out     In      Symbol\n".to_vec()];
+    text.extend(par.into_iter(parts).map(render).collect::<Vec<_>>());
+    bald_parallel_write::par_flatten(par, text)
 }
 
 /// lld's `%08llx %08llx %5lld ` line prefix.

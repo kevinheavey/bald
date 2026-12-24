@@ -9140,6 +9140,34 @@ showed work that small ones hide. Medians of 7 interleaved runs, ms:
   took 30-70 ms on one thread, mostly in cache misses. They now find the few
   objects in parallel and handle those in input order as before.
 
+### PDBs, maps and Control Flow Guard
+
+Medians of 5-9 interleaved runs, ms, over the changes above:
+
+| Link | Before | After |
+|---|---:|---:|
+| Clang `--pdb=` (2.3 GB PDB) | 5,203 | 4,286 |
+| LLD `--pdb=` (0.8 GB PDB) | 2,031 | 1,710 |
+| LLD `--guard-cf` | 1,690 | 1,400 |
+| LLD `-Map=` (727 MB map) | 2,945 | 2,005 |
+| ruff debug `-Map=` | 238 | 222 |
+| Mach-O rust-analyzer debug `-map` (108 MB) | 780 | 502 |
+| Mach-O rust-analyzer release `-map` | 212 | 144 |
+| `ty_wasm` `-Map=` (95 MB) | 556 | 514 |
+
+- **PDBs** were built on the heap and written by one `write`. They are now
+  built in a mapping of the file (`bald-output-mapped`), as images and large
+  maps are. Eight threads fill it: `pe-pdb-msf` took 382 ms with 8, 535 with
+  4 and 652 with 24, against 1,318 before.
+- **The image's buffer** came from memory that earlier phases had freed, so
+  the allocator zeroed it on one thread, with the room for a symbol table
+  after it: 80 ms, or 340 with more freed memory (`--guard-cf`,
+  `--export-all-symbols`). A large image is now zeroed in parallel, and its
+  room not at all. Links whose buffer was fresh are unchanged.
+- **Map text** is rendered in parts of 2,048 contributions (PE) or 4,096
+  symbols (Mach-O) and joined. A Mach-O map also looked for each stub's and
+  GOT slot's dylib through every export of every dylib.
+
 ## Large WebAssembly links (Ryzen 9 7950X3D, 2026-12-24)
 
 ruff's `ruff_wasm` and `ty_wasm` crates, built for `wasm32-unknown-unknown`,

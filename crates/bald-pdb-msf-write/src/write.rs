@@ -230,8 +230,9 @@ pub fn write_msf(
             let write = |(stream, blocks, out): &mut (&[u8], &[u32], &mut [u8])| {
                 copy_stream(out, stream, blocks, blocks[0], block_size);
             };
-            if cfg!(windows) {
-                // Bound mapped-page fault concurrency on Windows. More writers
+            // On Linux a smaller PDB is copied to the heap (`write_pdb_into`).
+            if cfg!(windows) || cfg!(target_os = "linux") && output_size >= 16 << 20 {
+                // Bound mapped-page fault concurrency. On Windows, more writers
                 // can spend substantially more CPU time contending in the
                 // kernel; a 9950X (32 threads) copies Debug clang's 1.1 GB PDB
                 // fastest with 8, and a 7700X (16) O3DE's 1.2 GB one with 8,
@@ -240,7 +241,9 @@ pub fn write_msf(
                 // whose pages fault slowly (in Chromium's 6.8 GB PDB) left two
                 // writers copying alone for half the write. Grains, not single
                 // jobs, keep each writer's faults in its own page tables:
-                // interleaved 1 MiB jobs slowed Clang's write by half.
+                // interleaved 1 MiB jobs slowed Clang's write by half. On Linux 6.8
+                // (ext4), a 2.3 GB PDB took 382 ms with 8 writers, 535 with 4 and
+                // 652 with 24.
                 let writers = (rayon::current_num_threads() / 2).clamp(4, 8);
                 let grains = balanced_batches(jobs.iter().map(|(stream, _, _)| stream.len()), writers * 8);
                 write_batches(par, &mut jobs, grains, writers, write);
