@@ -118,9 +118,9 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     gc := j.gc
     erratum := l.erratum843419
     exportDynamic := l.exportDynamic
-    symbolic := match l.binding with
-      -- A dynamic list binds all other names.
-      | .ordinary => if listed then .all else .none
+    -- A dynamic list binds all names that it leaves out, with any of the -Bsymbolic options.
+    symbolic := if listed then .all else match l.binding with
+      | .ordinary => .none
       | .functions => if l.strongOnly then .nonWeakFunctions else .functions
       | .all => if l.strongOnly then .nonWeak else .all
     -- A shared library can leave names to other modules, without making them weak.

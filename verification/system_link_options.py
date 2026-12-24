@@ -239,6 +239,15 @@ def binding(bench):
         "-Bsymbolic,--export-dynamic-symbol=t?o": (1634, ("lld", "bald")),
         "--dynamic-list=list": (5238, ()),
         "--dynamic-list-data": (1238, ("lld",)),
+        # The last -Bsymbolic option counts, but a dynamic list alone says what stays open.
+        "-Bsymbolic,-Bsymbolic-functions": (1238, ()),
+        "-Bsymbolic-functions,-Bsymbolic": (1234, ()),
+        "-Bsymbolic,-Bno-symbolic": (5678, ()),
+        "-Bsymbolic,-Bsymbolic-non-weak": (1274, ("gnu",)),
+        "-Bsymbolic-functions,--dynamic-list=list": (5238, ()),
+        "--dynamic-list=list,-Bsymbolic-functions": (5238, ()),
+        "--dynamic-list=list,-Bno-symbolic": (5238, ()),
+        "--dynamic-list=list,-Bsymbolic-non-weak-functions": (5238, ("gnu",)),
     }
     for option, (expect, skip) in cases.items():
         for who in bench.linkers:
