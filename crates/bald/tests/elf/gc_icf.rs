@@ -85,6 +85,35 @@ fn gc_sections_follows_defsym_aliases_from_final_resolution() {
     assert_eq!(run(&exe).status.code(), Some(42));
 }
 
+/// A script assignment replaces the definition of an input, so a use of the
+/// name does not keep the section that held it. A PROVIDE does not replace it.
+#[test]
+fn gc_sections_drops_a_section_whose_symbol_a_script_defines() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".section .text._start,\"ax\"\n.globl _start\n_start: mov $foo, %ebx\n\
+         .section .data.mine,\"aw\"\n.globl foo\nfoo: .ascii \"held by foo\"\n",
+    );
+    let sections = "SECTIONS { . = 0x401000; .text : { *(.text*) }";
+    let scripts = [
+        ("foo = 0x1234;".to_owned(), false, false),
+        (format!("{sections} foo = .; .data : {{ *(.data*) }} }}"), true, false),
+        (format!("{sections} .data : {{ foo = .; *(.data*) }} }}"), true, false),
+        ("PROVIDE(foo = 0x1234);".to_owned(), false, true),
+    ];
+    for (text, replaces, keeps) in &scripts {
+        let script = t.write("s.ld", text);
+        let script = script.to_str().unwrap();
+        let place: &[&str] = if *replaces { &["-T", script] } else { &[script] };
+        let arguments = [&["--gc-sections", "--entry=_start"], place].concat();
+        for exe in [t.link_ok(&arguments), link_lld_ok(&t, &arguments)] {
+            let bytes = std::fs::read(exe).unwrap();
+            assert_eq!(bytes.windows(11).any(|window| window == b"held by foo"), *keeps, "{text}");
+        }
+    }
+}
+
 #[test]
 fn gc_precompute_cache_warm_link_is_identical() {
     skip_unless!(x86_64_host());
