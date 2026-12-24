@@ -30,16 +30,14 @@ pub(super) fn remember(output: &Path, previous: &Path) -> Option<u64> {
         .as_ref()
         .map(|u| (u.stamp.st_ctime as u64).wrapping_mul(1_000_000_000).wrapping_add(u.stamp.st_ctime_nsec as u64));
     let new = undo.map_or(std::ptr::null_mut(), |undo| Box::into_raw(Box::new(undo)));
-    let old = UNDO.swap(new, Ordering::AcqRel);
-    if !old.is_null() {
-        // SAFETY: the guard excludes the only reader, and swap takes ownership.
-        unsafe { drop(Box::from_raw(old)) };
-    }
+    // The last link's snapshot, if any, is not freed: a handler that gave up
+    // waiting for this guard can still be reading it.
+    UNDO.store(new, Ordering::Release);
     changed
 }
 
 fn restore(staged: Option<&std::ffi::CStr>) {
-    // SAFETY: cleanup has drained every guard and prevents new changes.
+    // SAFETY: a published snapshot is never changed or freed.
     let Some(undo) = (unsafe { UNDO.load(Ordering::Acquire).as_ref() }) else { return };
     let path = staged.unwrap_or(&undo.output);
     let Some(now) = stamp(path) else { return };

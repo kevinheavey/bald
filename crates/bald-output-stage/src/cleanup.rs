@@ -172,8 +172,8 @@ pub fn forget(working: &Path) {
 }
 
 /// Optional rollback for a moved output. Register it after the rename succeeds
-/// and before dropping the [`WorkingFileGuard`]. The signal handler waits for
-/// all guards to finish. The callback must be async-signal-safe.
+/// and before dropping the [`WorkingFileGuard`]. The signal handler waits only
+/// briefly for that. The callback must be async-signal-safe.
 #[cfg(unix)]
 pub static ROLLBACK: bald_par::Once<fn(Option<&std::ffi::CStr>)> = bald_par::Once::new();
 
@@ -185,9 +185,9 @@ extern "C" fn on_interrupt(signal: libc::c_int, info: *mut libc::siginfo_t, _: *
     if signal == libc::SIGBUS && before & INTERRUPTING != 0 {
         wait_for_termination();
     }
-    while CHANGES.load(Ordering::Acquire) & !INTERRUPTING != 0 {
-        std::hint::spin_loop();
-    }
+    // Without one that stalls: it leaves at most a file for a later link's sweep.
+    let finished = || CHANGES.load(Ordering::Acquire) & !INTERRUPTING == 0;
+    bald_process_lifetime::unix::wait_briefly(finished);
     let full = if signal == libc::SIGBUS { slots::exhausted() } else { None };
     if let Some(rollback) = ROLLBACK.get() {
         rollback(None);
