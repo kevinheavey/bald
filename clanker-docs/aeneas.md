@@ -672,6 +672,9 @@ The suite replaced 379 Kani harnesses:
 - [BindGroups](../verification/aeneas/BindGroups.lean): Bald's masks mark the sections that the reference drops with COMDAT
   groups that lost (`masks_exact`), for groups that are parsed as stage 79 proves (`same_groups`).
   [LinkReferenceGroupRows](../verification/LinkReferenceGroupRows.lean) says which groups the reference reads (`group_rows`).
+  [BindEdits](../verification/aeneas/BindEdits.lean): its edits keep these groups, except for the numbers of relocation tables.
+  [BindDiscards](../verification/aeneas/BindDiscards.lean) joins this for all objects of a link (`discards_exact`), with the
+  [order of loading](link-comdat.md#from-rust-to-lean).
 - [BindDefinition](../verification/aeneas/BindDefinition.lean): the definition that the walk gives a name is the
   `SameDefinition` that stage 81 has to deliver, with its value, section and size, or the storage of a COMMON symbol
   (`Together.definition`). The steps after the walk are the subject of OrderedNames.
@@ -707,6 +710,10 @@ The suite replaced 379 Kani harnesses:
 - [ScatteredNames](../verification/aeneas/ScatteredNames.lean): the first pass sorts the global names of a file by shard. Each
   shard gets the names that belong to it, in the order of the file (`scattered`, `listed`). Bald uses the same loops with
   --wrap, where the names of some symbols change first.
+- [FirstPass](../verification/aeneas/FirstPass.lean): the readers in `bald-resolve-shards` that these loops use, without
+  --wrap. After the first pass, a shard has the global symbols whose names belong to it, in the order of the file
+  (`shard_lists`), and each occurrence tells the hash and length of its name (`identity_reads`). The model of atomics
+  forgets what is stored, so the numbers that occurrences keep later are not covered.
 - [ShardLists](../verification/aeneas/ShardLists.lean): Bald resolves names in shards. The joined lists of undefined names, TLS
   candidates and positional history have the entries of every shard, in shard order. `candidates_exact`: if the numbers of
   each shard follow those of the shard before it, the joined undefined names are exactly the globals of rank 0, ascending.

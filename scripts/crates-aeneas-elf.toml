@@ -1068,7 +1068,7 @@ include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_elf_types::
 opaque = ["crate::Signatures", "crate::_::repeats", "crate::Ahead", "crate::_::step"]
 types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 cases = "ComdatWalkCases"
-modules = { Straight = [], ComdatWalk = ["walk_exact", "mask_exact"], ComdatOwners = ["discarded_exact"], BindGroups = ["masks_exact", "same_groups"] }
+modules = { Straight = [], ComdatWalk = ["walk_exact", "mask_exact"], ComdatOwners = ["discarded_exact"], BindGroups = ["masks_exact", "same_groups"], BindEdits = ["losers_alike", "edited_groups"], TurnGroups = ["competing_turns"], BindDiscards = ["discards_exact"] }
 
 [resolve-walk]
 uses = ["output-apply-types"]
@@ -1382,11 +1382,15 @@ modules = { Straight = [], ShardRegions = ["lay_shards_sound", "place_name_ends"
 "bald_output_section_bits.HostedInputs" = "Unit"
 
 [resolve-load-order]
-roots = ["crate::ranks"]
-include = ["bald_resolve_scan_order::Visit", "bald_resolve_scan_order::_::sweep_key"]
+uses = ["output-apply-types"]
+roots = ["crate::ranks", "crate::group_files"]
+include = ["bald_resolve_scan_order::Visit", "bald_resolve_scan_order::_::sweep_key", "bald_input_types::_", "bald_input_origin::Origin", "bald_input_origin::_::load_order", "bald_input_origin::_::extraction_order", "bald_elf_types::_", "bald_elf_abi::_"]
+types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
+functions = ["bald_section_class.features.SectionFeatures.has_linkonce"]
 opaque = ["crate::lld_order"]
+parallel = true
 cases = "LoadRanksCases"
-modules = { Straight = [], LoopRounds = [], LoadRanks = ["ranks_exact"] }
+modules = { Straight = [], LoopRounds = [], LoadRanks = ["ranks_exact"], GroupOrder = ["read_ordered"], GroupTurns = ["group_files_ordered", "group_turns"] }
 
 [output-apply-merge]
 roots = ["crate::Cache::resolve", "crate::Cache::cached_symbol", "crate::Cache::new"]
@@ -1493,3 +1497,19 @@ modules = { Straight = [], LoopRounds = [], UndefinedCandidates = ["needed", "un
 roots = ["crate::number::number_names", "crate::scatter::count_shards", "crate::scatter::scatter"]
 cases = "NumberedNamesCases"
 modules = { Straight = [], LoopRounds = [], NumberedNames = ["numbered", "Counted.same_number", "Counted.split", "one_global"], ScatteredNames = ["counted", "scattered", "listed"] }
+
+# The first pass and the numbering store the numbers of names in atomics. A theorem reads an occurrence before that.
+[resolve-shards]
+uses = ["resolve-names"]
+roots = ["{impl bald_resolve_names::scatter::Rows for crate::FileRows<_>}", "{impl bald_resolve_names::number::Symbols for crate::ShardSymbols}"]
+include = ["bald_resolve_occ::_", "bald_resolve_types::shard_of_hash", "bald_resolve_types::NSHARDS", "bald_input_types::NAME_SHARDS", "bald_input_facts::member::NAME_SHARDS"]
+types = ["bald_cardinality.AtomicSketches"]
+functions = ["bald_cardinality.AtomicSketches.insert"]
+opaque = ["crate::_::prefetch"]
+cases = "FirstPassCases"
+modules = { Straight = [], FirstPass = ["identity_reads", "enter_reads", "original_reads", "file_rows", "shard_lists"] }
+
+[resolve-shards.models]
+"core.sync.atomic.AtomicU64Align8U64.new" = "fun v => ok (v, id)"
+"core.sync.atomic.AtomicU64Align8U64.store" = "fun _ _ _ => ok ()"
+"ShardSymbols.prefetch" = "fun _ _ => ok ()"

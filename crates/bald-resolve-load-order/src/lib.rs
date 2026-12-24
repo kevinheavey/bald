@@ -4,6 +4,7 @@ use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_scan_order::{ScanOrder, Visit};
 
 pub mod eligibility;
+pub mod groups;
 
 /// Standard object-then-library links retain speculative extraction. A lazy
 /// input preceding an eager weak/common/COMDAT/linkonce definition can change
@@ -111,28 +112,27 @@ fn lld_order(live: &[bool], extracted: &[usize], frontiers: &[usize], ordinal: &
 /// eager ownership-sensitive input after them would have requested frontiers.
 pub fn group_files(files: &[FileRef<'_>]) -> Option<Vec<usize>> {
     let exact = files.iter().any(|file| file.origin.extraction_order() == 0 && file.origin.load_order() != 0);
-    let sensitive = |file: usize| !files[file].comdat_groups.is_empty() || files[file].section_features.has_linkonce();
-    let key = |file: usize| {
-        if exact { files[file].origin.load_order() } else { files[file].origin.extraction_order() }
-    };
-    let selected = |file: usize| sensitive(file) && (exact || files[file].origin.extraction_order() != 0);
-    let mut previous = 0;
-    if (0..files.len()).filter(|&file| selected(file)).all(|file| {
-        let rank = key(file);
-        let forward = rank > previous;
-        previous = rank;
-        forward
-    }) {
-        return None;
+    groups::read_order(&Groups { files, exact }, files.len())
+}
+
+struct Groups<'a, 'link> {
+    files: &'a [FileRef<'link>],
+    /// Every input has a rank, not only the extracted members.
+    exact: bool,
+}
+
+impl groups::Ranks for Groups<'_, '_> {
+    #[inline]
+    fn rank(&self, file: usize) -> Option<u32> {
+        let file = self.files[file];
+        if file.comdat_groups.is_empty() && !file.section_features.has_linkonce() {
+            None
+        } else if self.exact {
+            Some(file.origin.load_order())
+        } else {
+            Some(file.origin.extraction_order()).filter(|&rank| rank != 0)
+        }
     }
-    let slots: Vec<usize> = (0..files.len()).filter(|&file| selected(file)).collect();
-    let mut members = slots.clone();
-    members.sort_unstable_by_key(|&file| key(file));
-    let mut order: Vec<usize> = (0..files.len()).collect();
-    for (slot, member) in slots.into_iter().zip(members) {
-        order[slot] = member;
-    }
-    Some(order)
 }
 
 /// Dynamic dependency selection needs the same native load moments as binding.

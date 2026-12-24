@@ -31,6 +31,30 @@ the groups of each shard in file order (`Indexed` in
 order of what its walk returned. The groups are ordinary COMDAT groups. Legacy
 `.gnu.linkonce` sections are not included.
 
+The order of the walk comes from `group_files` in
+[bald-resolve-load-order](../crates/bald-resolve-load-order/src/lib.rs). It gives a rank to
+each file with section groups, either from the load order of all files or only from that of
+extracted archive members. The files with a rank share their places, the first going to the
+lowest rank, and the others stay. Files with one rank keep the order of the command
+([group_files_ordered](../verification/aeneas/GroupTurns.lean)).
+
+* `group_turns`: files with COMDAT groups come in the order in which the reference loads
+  them, if the ranks are right where they can decide a winner (`InOrder` in
+  [BaldStage](../verification/aeneas/BaldStage.lean)).
+* [competing_turns](../verification/aeneas/TurnGroups.lean): so the groups that compete in
+  the reference are those of Bald's files, one file after the other.
+
+[discards_exact](../verification/aeneas/BindDiscards.lean) joins the walk, this order, the
+[parser](../verification/aeneas/ParseReads.lean) and the edits of the reference for a whole
+link: Bald's mask marks a section with contents exactly if the reference drops it. It assumes
+that a COMDAT group lists only sections with contents and their relocation tables, that no
+signature has a symbol version, and that signatures with one hash and length are equal.
+
+`InOrder` says that no file with groups that the command names follows an extracted member,
+unless all files have ranks. This is for any member. One with an ordinary group takes part in
+the exchange of places too, so it could move the copy of a later member ahead of that file.
+`needed` in the same crate looks for such a file before the link starts.
+
 If the parser's tables are in range, neither loop panics. The hash table is
 modelled as the list of signatures it holds, and the prefetch cursor does
 nothing. [Control checks](../verification/aeneas/control/Selection.lean) compare the
