@@ -19,6 +19,7 @@ bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bald-gc-edges.workspace = true
 bald-gc-pre.workspace = true
+bald-gc-state.workspace = true
 bald-input-types.workspace = true
 bald-parallel-write.workspace = true
 bald-resolve-types.workspace = true

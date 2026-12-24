@@ -270,13 +270,21 @@ def items : List Item := [
       "push(with_capacity#5, next?.1.collectable)"]] },
   -- `policy.0` is LLD mode.
   { called := "prepare_gc", program := fn_prepare, params := names ["par","storage","files","pre","keys","policy","lookups","discarded"]
-    sets := ["_0"], tests := ["policy.0"], watch := ["gnu_frame_roots(","mark_roots(","recording("]
+    sets := ["_0"], tests := ["policy.0"], watch := ["gnu_frame_roots(","mark_roots(","recording(","record_targets("]
     words := each [[["recording(files, policy.3)"]],
-      [["policy.0 = false","gnu_frame_roots(par, pre, files, recording, new#1, closure{collect#1})"],["policy.0 = true"]],
+      [["policy.0 = false","record_targets(files, pre, collect#1)","gnu_frame_roots(par, pre, files, record_targets)","mark_roots(gnu_frame_roots, new#1, FrameRoots{recording})"],["policy.0 = true"]],
       [["mark_roots(pre.pinned, new#1, Pins{files: files, discarded: discarded, live: recording, lld: policy.0, " ++
           "replacing: policy.1, relocatable: policy.2})",
         "_0 := GcEarly{storage: storage, pre: pre, live: recording, worklist: new#1, targets: collect#1, rings: collect#2, fdes: default, " ++
           "cache: new#2, def_sections: new#3}"]]] },
+  { called := "gnu_frame_roots", program := fn_frames, params := names ["par","pre","files","section_of"], sets := ["_0"]
+    watch := ["iter(","enumerate(","flat_map_iter(","collect("]
+    words := [[],["iter(par, pre.fdes)","enumerate(iter)","flat_map_iter(enumerate, closure{files, section_of})","collect(flat_map_iter)"]] },
+  { called := "gnu_frame_roots, a file", program := fn_framesOf, params := closure, watch := ["new(","undefined_functions("]
+    words := [["new(args.0.1)","undefined_functions(self._0[args.0.0], new, closure{self._1, from_usize_unchecked})"]] },
+  { called := "record_targets", program := fn_leads, params := closure, watch := ["record_target("]
+    words := [["record_target(self._0[index(args.0)], args.0, {index(self._1.referenced, index(args.0)), index(self._1.rank, index(args.0))}, " ++
+      "self._2[index(args.0)], args.1)"]] },
   { called := "prepare_gc, the targets of a file", program := fn_targets, params := closure, sets := ["_0"], watch := ["file_targets("]
     words := [["file_targets(self._3, from_usize_unchecked, index(self._0, args.0.0), self._4, self._5, self._6, with_arena)","_0 := with_arena"]] },
   { called := "gc_early", program := fn_early, params := names ["par","storage","files","mid","pre","entry","policy","discarded"]
@@ -291,8 +299,8 @@ def items : List Item := [
   { called := "gc_drain, the drain", program := fn_drainBeside, params := closure, watch := ["drain_pre("]
     words := [["drain_pre(args.0, self._0, self._1, self._2)"]] },
   { called := "arm", program := fn_arm, params := names ["par","pre","targets","files"], sets := ["_0"]
-    watch := ["arm_fdes(","append_link_order_edges("]
-    words := [["arm_fdes(par, pre, files, closure{files, pre, targets})","append_link_order_edges(par, files, arm_fdes.groups)","_0 := arm_fdes"]] },
+    watch := ["record_targets(","arm_fdes(","append_link_order_edges("]
+    words := [["record_targets(files, pre, targets)","arm_fdes(par, pre, files, record_targets)","append_link_order_edges(par, files, arm_fdes.groups)","_0 := arm_fdes"]] },
   { called := "arm_fdes", program := fn_groups, params := names ["par","pre","files","target_of"], sets := ["_0"], watch := ["iter(","map(","collect("]
     words := [["iter(par, pre.fde_groups)","map(iter, closure{closure{files, target_of}, pre})","collect(map)",
       "_0 := ArmedFdes{groups: collect, start_stop: const false}"]] },
@@ -362,10 +370,12 @@ open GcCalls in
 def main : IO Unit := do
   unless unseen.isEmpty do throw (IO.userError s!"calls that no view shows: {unseen}")
   let mut paths := 0
+  let mut wrong : List String := []
   for i in items do
     match i.check with
     | .ok _ => paths := paths + i.words.length
-    | .error e => throw (IO.userError e)
+    | .error e => wrong := wrong ++ [e]
+  unless wrong.isEmpty do throw (IO.userError ("\n".intercalate wrong))
   for (called,what) in faults do
     let some i := items.find? (·.called == called) | throw (IO.userError s!"no function {called}")
     if let .ok _ := (← i.swapped what).check then throw (IO.userError s!"{called}: exchanging the outcomes of {what} was not seen")
