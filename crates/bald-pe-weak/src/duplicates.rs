@@ -23,7 +23,10 @@ pub fn definitions(
     // strong names serially is expensive.
     let weak_by_object: Vec<Vec<usize>> = par
         .iter(objects)
-        .map(|object| (object.symbols.iter().enumerate()).filter(|(_, s)| is_weak(s)).map(|(i, _)| i).collect())
+        .map(|object| {
+            let symbols = if object.symbol_index().weak { &object.symbols[..] } else { &[] };
+            (symbols.iter().enumerate()).filter(|(_, s)| is_weak(s)).map(|(i, _)| i).collect()
+        })
         .collect();
     let weak: FxHashSet<&[u8]> = (objects.iter().zip(&weak_by_object))
         .flat_map(|(object, indices)| indices.iter().map(|&i| object.symbol_name(&object.symbols[i])))
@@ -35,14 +38,13 @@ pub fn definitions(
         .iter(objects)
         .enumerate()
         .map(|(oi, object)| {
-            (object.symbols.iter())
-                .filter(|symbol| {
-                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                        && (symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
-                            || symbol.common_size().is_some()
-                            || symbol.section_number > 0 && live(oi, symbol.section_number as usize - 1))
+            (object.externals())
+                .filter(|(_, symbol)| {
+                    symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
+                        || symbol.common_size().is_some()
+                        || symbol.section_number > 0 && live(oi, symbol.section_number as usize - 1)
                 })
-                .map(|symbol| object.symbol_name(symbol))
+                .map(|(_, symbol)| object.symbol_name(symbol))
                 .filter(|name| weak.contains(name))
                 .collect()
         })

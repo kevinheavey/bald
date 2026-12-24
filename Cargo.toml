@@ -174,6 +174,7 @@ bald-hash-slots = { path = "crates/bald-hash-slots", version = "1.1.0" }
 bald-coff = { path = "crates/bald-coff", version = "8.1.0" }
 bald-coff-archive = { path = "crates/bald-coff-archive", version = "5.0.0" }
 bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "2.0.0" }
+bald-coff-index = { path = "crates/bald-coff-index", version = "1.0.0" }
 bald-coff-directive-sources = { path = "crates/bald-coff-directive-sources", version = "1.0.0" }
 bald-coff-directives = { path = "crates/bald-coff-directives", version = "1.0.0", features = ["simd"] }
 bald-coff-tail-merge = { path = "crates/bald-coff-tail-merge", version = "3.0.0" }
@@ -199,6 +200,10 @@ bald-dso-definitions = { path = "crates/bald-dso-definitions", version = "13.1.0
 bald-dso-first-definition = { path = "crates/bald-dso-first-definition", version = "1.0.0" }
 bald-dso-gnu-hash = { path = "crates/bald-dso-gnu-hash", version = "3.2.0" }
 bald-dso-group-rescan = { path = "crates/bald-dso-group-rescan", version = "25.0.0" }
+bald-dso-interface = { path = "crates/bald-dso-interface", version = "1.0.0" }
+bald-dso-interface-reads = { path = "crates/bald-dso-interface-reads", version = "1.0.0" }
+bald-dso-interface-record = { path = "crates/bald-dso-interface-record", version = "1.0.0" }
+bald-dso-interface-relink = { path = "crates/bald-dso-interface-relink", version = "1.0.0" }
 bald-dso-selection-policy = { path = "crates/bald-dso-selection-policy", version = "28.0.0" }
 bald-dwarf-read = { path = "crates/bald-dwarf-read", version = "3.0.0" }
 bald-dynamic = { path = "crates/bald-dynamic", version = "10.1.0" }

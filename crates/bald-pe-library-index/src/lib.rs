@@ -121,8 +121,9 @@ pub fn imported_dll_main(
     offset: u64,
     i386: bool,
 ) -> bool {
-    // Nearly every name ends otherwise; skip its prefixes unread.
-    if !name.ends_with(b"DllMain") {
+    // Nearly every name has another length, or ends otherwise: neither its
+    // bytes nor its prefixes are read.
+    if !(b"DllMain".len()..=b"__imp__DllMain".len()).contains(&name.len()) || !name.ends_with(b"DllMain") {
         return false;
     }
     let name = name.strip_prefix(b"__imp_").unwrap_or(name);

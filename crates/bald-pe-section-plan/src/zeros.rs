@@ -3,6 +3,7 @@ use crate::SectionPlan;
 use bald_arithmetic::align_up_pow2;
 use bald_coff::CoffObject;
 use bald_pe_write_types::OutputSectionId;
+use rayon::prelude::*;
 
 /// Zero storage from `start` on in an output section went up by `shift`.
 struct Moved {
@@ -39,7 +40,14 @@ impl<'a> Moves<'a> {
     }
 
     /// Append data to an output section, before the zero storage that ends it, if any.
-    pub fn append(&mut self, sections: &mut SectionPlan<'_>, out: OutputSectionId, align: u64, size: u64) -> u64 {
+    pub fn append(
+        &mut self,
+        par: &bald_par::Par,
+        sections: &mut SectionPlan<'_>,
+        out: OutputSectionId,
+        align: u64,
+        size: u64,
+    ) -> u64 {
         let section = &mut sections.outsecs[out.index()];
         let start = section.raw_size();
         let zeros = start != section.size;
@@ -54,13 +62,13 @@ impl<'a> Moves<'a> {
         let shift = align_up_pow2(offset + size - start, section.align);
         section.size += shift;
         section.initialized_size = Some(offset + size);
-        for (object, placements) in self.objects.iter().zip(&mut sections.placements) {
+        par.iter_mut(&mut sections.placements).zip(self.objects).for_each(|(placements, object)| {
             for (index, placement) in placements.iter_mut().enumerate() {
                 if !placement.dropped() && placement.out == out && placement.off >= start && !stays(object, index) {
                     placement.off += shift;
                 }
             }
-        }
+        });
         self.moves.push(Moved { out, start, shift });
         offset
     }

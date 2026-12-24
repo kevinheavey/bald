@@ -10266,3 +10266,40 @@ the two compare on Windows, where the published PE results were measured.
   faults and no disk reads. The link caused 35,425 direct compaction stalls,
   and 23% of all samples were in a kernel spin lock. Memory was fragmented
   (46 days up). Without that phase Bald still takes about 17 s.
+
+## Closing the PE gap to Mold on Linux, first round (2026-12-24)
+
+Times are against `f306a19d86`, whose outputs are byte-identical on Godot, Debug Clang (each also
+with `/DEBUG:NONE` and with `/OPT:REF,ICF /MAP`) and Chromium.
+
+| Link | Before | Now | Mold 3.1.0 |
+| --- | ---: | ---: | ---: |
+| Godot, i9-14900K | 1,052 ms | 810 ms | 593 ms |
+| Debug Clang, i9 | 2,366 ms | 1,975 ms | 1,248 ms |
+| Chromium, i9 | 29-39 s | 22-24 s | 5.5-7.6 s |
+| Godot, EPYC 9454P (6.8, loaded host) | 3,107 ms | 1,458 ms | 1,194 ms |
+| Debug Clang, EPYC (loaded host) | 2,377 ms | 2,027 ms | 1,941 ms |
+
+- **PDB in its own mapping** (4da382ebf0, by another session at the same time;
+  here with large-folio advice, 2-5%): `pe-pdb-msf` 472 -> 110 ms on Debug
+  Clang and 14 -> 4 s on Chromium, whose second 6.8 GB copy made the kernel
+  compact memory. The free-page maps are marked after the copies: before them
+  one thread faulted a 2 MiB folio per 16 MiB of file, 70 ms.
+- **Workers.** Linux links past 64 MiB of inputs took the ELF-tuned sizing from
+  an estimate that samples a long input list: Godot's 700 MB counted as 32,
+  which gave it about four workers of the EPYC's 96 CPUs. They now price every
+  input and run on 16 workers; 24 and 48 were slower on both hosts.
+- **The type merge** has a pool of its own where CPUs are idle. In the shared
+  one it held 11 of 12 workers for 600 ms while COMDAT planning ran on four.
+- **Rare kinds noted once** (`bald-coff-index`). Debug Clang selects 12.7
+  million sections and 30 million symbol records. A dozen passes read them all
+  to find import headers, `.edata`, weak externals or COMMONs, 10-30 ms each.
+- **Serial stretches**, about 200 ms of Debug Clang: code padding filled on one
+  thread (which first touched the image), the GC's setup, zero storage moved
+  after each reservation, and GNU ld's section accounting in lld-link links.
+
+What is left, by phase, is planning: 2.9 of Debug Clang's 12.7 million sections
+survive COMDAT selection. Mold keeps only those from there on and reads
+headers, symbols and relocations from the mapped file; Bald decodes about 130
+bytes a section and 24 a symbol, and most passes walk every section. More
+workers do not help: the passes are bound by memory traffic.

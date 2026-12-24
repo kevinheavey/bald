@@ -1751,6 +1751,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-directive-option",
  "bald-coff-directive-sources",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-error",
  "bald-error-core",
@@ -1802,6 +1803,13 @@ version = "1.0.0"
 dependencies = [
  "fearless_simd",
  "memchr",
+]
+
+[[package]]
+name = "bald-coff-index"
+version = "1.0.0"
+dependencies = [
+ "bald-coff-types",
 ]
 
 [[package]]
@@ -2092,6 +2100,57 @@ dependencies = [
  "bald-dynamic",
  "bald-input-types",
  "bald-resolve-types",
+]
+
+[[package]]
+name = "bald-dso-interface"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "rustc-hash",
+ "twox-hash",
+]
+
+[[package]]
+name = "bald-dso-interface-reads"
+version = "1.0.0"
+dependencies = [
+ "bald-dso-interface",
+ "bald-dso-interface-record",
+ "bald-elf-types",
+ "bald-input-cache-state",
+ "bald-input-types",
+ "bald-layout-types",
+ "bald-resolve-types",
+]
+
+[[package]]
+name = "bald-dso-interface-record"
+version = "1.0.0"
+dependencies = [
+ "bald-dso-interface",
+ "bald-input-cache-notes",
+]
+
+[[package]]
+name = "bald-dso-interface-relink"
+version = "1.0.0"
+dependencies = [
+ "bald-args-types",
+ "bald-chroot",
+ "bald-driver-reports",
+ "bald-dso-interface",
+ "bald-dso-interface-record",
+ "bald-env",
+ "bald-input-cache-format",
+ "bald-input-cache-io",
+ "bald-input-cache-notes",
+ "bald-input-cache-state",
+ "bald-input-fingerprint",
+ "bald-input-generation-note",
+ "bald-input-name",
+ "bald-input-storage",
+ "memchr",
 ]
 
 [[package]]
@@ -6667,6 +6726,8 @@ dependencies = [
  "bald-cache-output-identity",
  "bald-cache-session-config",
  "bald-chroot",
+ "bald-dso-interface",
+ "bald-dso-interface-record",
  "bald-elf-archive-patch",
  "bald-env",
  "bald-execution",
@@ -6830,6 +6891,7 @@ dependencies = [
  "anyhow",
  "bald-ar",
  "bald-binary-read",
+ "bald-dso-interface-reads",
  "bald-elf-types",
  "bald-error",
  "bald-input-archive",
@@ -14739,6 +14801,7 @@ dependencies = [
  "bald-default-cache",
  "bald-driver-options",
  "bald-driver-reports",
+ "bald-dso-interface-relink",
  "bald-elf-estimate",
  "bald-elf-replace-spaced",
  "bald-elf-types",
@@ -14843,6 +14906,7 @@ dependencies = [
  "bald-android-relocs",
  "bald-args-diagnostics",
  "bald-arithmetic",
+ "bald-dso-interface-reads",
  "bald-elf-replace-admit",
  "bald-elf-replace-folds",
  "bald-elf-replace-state",
@@ -16279,6 +16343,7 @@ dependencies = [
 name = "bald-output-mapped"
 version = "1.0.0"
 dependencies = [
+ "bald-large-folio-output",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
@@ -17904,6 +17969,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
+ "bald-name-table",
  "bald-par",
  "bald-pe-write-plan",
  "bald-pe-write-types",
@@ -20920,6 +20986,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-coff",
+ "bald-coff-index",
  "bald-pe-resource-values",
 ]
 
@@ -21070,6 +21137,7 @@ dependencies = [
  "bald-call-graph-sort",
  "bald-call-graph-types",
  "bald-coff",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-name-table",
  "bald-par",
@@ -21119,12 +21187,14 @@ dependencies = [
  "bald-call-graph-types",
  "bald-coff",
  "bald-coff-directive-option",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-par",
  "bald-pe-comdat",
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-types",
+ "bald-rayon",
  "bstr",
  "rustc-hash",
 ]

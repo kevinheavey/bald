@@ -108,7 +108,7 @@ def decode(notes):
 
 
 def validate(work, argv, data, script):
-    require(data[:8] == b"BALDHCF\0" and struct.unpack_from("<Q", data, 24)[0] == len(data),
+    require(data[:8] == b"BALDHCG\0" and struct.unpack_from("<Q", data, 24)[0] == len(data),
             "invalid dependency cache header")
     start, length = struct.unpack_from("<QQ", data, 72)
     require(start >= 248 and length >= 16 and start + length <= len(data), "bad notes region")

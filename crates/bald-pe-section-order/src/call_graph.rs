@@ -7,9 +7,12 @@ use anyhow::ensure;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_call_graph_sort::{Edge, NodeId};
 use bald_call_graph_types::NamedCallGraphEdge;
+use bald_coff_index::SectionFamilies;
 use bald_coff_types::{IMAGE_SCN_MEM_EXECUTE, Symbol};
+use rayon::prelude::*;
 
 pub(super) fn order(
+    par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     placements: &[Vec<Placement>],
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
@@ -19,10 +22,10 @@ pub(super) fn order(
     let profiles: Vec<_> = if named_file {
         Vec::new()
     } else {
-        objects
-            .iter()
+        par.iter(objects)
             .enumerate()
-            .flat_map(|(oi, o)| {
+            .filter(|(_, o)| o.has_sections(SectionFamilies::CALL_GRAPH_PROFILE))
+            .flat_map_iter(|(oi, o)| {
                 o.sections.iter().enumerate().filter_map(move |(si, s)| {
                     (o.section_name_at(si) == b".llvm.call-graph-profile").then_some((oi, o.section_data(s)))
                 })
@@ -199,7 +202,9 @@ mod tests {
         contributions.push((input(2), output(1), 0));
         let named = [NamedCallGraphEdge { caller: "c".into(), callee: "b".into(), weight: 100 }];
         let folds = FxHashMap::default();
-        order(&objects, &placements, &folds, &mut contributions, (&named, true, None)).unwrap();
+        bald_test_support_par::par(|par| {
+            order(par, &objects, &placements, &folds, &mut contributions, (&named, true, None)).unwrap();
+        });
         let order: Vec<_> = contributions.iter().map(|c| c.0.section().index()).collect();
         assert_eq!(order, [0, 1, 2]);
     }

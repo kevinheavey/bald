@@ -39,7 +39,7 @@ private def Grown (a b : Uses) : Prop := a.1.val <+: b.1.val
 
 private theorem loop_exact {inputs : Inputs (σ := σ)} {of : ObjectFile (σ := σ)} {relocations} {file sec : Std.Usize} {dead : Bool}
     {it rs} (reads : Yields it rs) : ∀ {live dead_ live' dead'}, relocated_references_loop inputs of it inputs.script inputs.ld_lld inputs.need_dead
-      inputs.debug relocations file sec live dead_ dead false none = ok (live',dead') →
+      inputs.debug relocations file sec live dead_ dead false false none = ok (live',dead') →
     live.val <+: live'.val ∧ (dead = false → ∀ r ∈ rs, ∀ g, candidate_of inputs file of r = ok (some g) → (g,sec,r.r_offset) ∈ live'.val) := by
   induction reads with
   | nil done_ =>
@@ -51,6 +51,7 @@ private theorem loop_exact {inputs : Inputs (σ := σ)} {of : ObjectFile (σ := 
     rw [relocated_references_loop,loop.eq_1] at ran
     simp only [relocated_references_loop.body,next,bind_ok] at ran
     obtain ⟨round,body,ran⟩ := bound ran
+    simp only [Bool.false_eq_true,ite_false] at body
     obtain ⟨o,names,body⟩ := bound body
     have named : candidate_of inputs file of r = ok o := names
     cases o with
@@ -62,7 +63,7 @@ private theorem loop_exact {inputs : Inputs (σ := σ)} {of : ObjectFile (σ := 
       · rw [named] at is; cases same is
       · exact found alive x mem g is
     | some g =>
-      simp only [Bool.false_eq_true,ite_false,bind_ok] at body
+      simp only [bind_ok] at body
       cases dead with
       | true =>
         simp only [ite_true] at body
@@ -113,7 +114,7 @@ private theorem step {inputs : Inputs (σ := σ)} {has noload} {file sec : Std.U
     obtain ⟨dead,decides,ran⟩ := bound ran
     obtain ⟨it,starts,ran⟩ := bound ran
     have ran : relocated_references_loop inputs of it inputs.script inputs.ld_lld inputs.need_dead inputs.debug table file sec live dead_ dead
-        false none = ok (live',dead') := by rw [gnu]; exact ran
+        false false none = ok (live',dead') := by rw [gnu]; exact ran
     have single : ∀ rs, Reads of sec rs → Yields it rs := by
       rintro rs ⟨table',it',t,i,yields⟩
       cases same (table_.symm.trans t)

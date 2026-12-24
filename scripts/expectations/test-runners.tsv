@@ -95,6 +95,7 @@ fuzzer	fuzz-script-replace	scripts/test-all.sh
 fuzzer	fuzz-script-sections	scripts/test-all.sh
 fuzzer	fuzz-script-synthetic	manual: scripts/nightly.sh, which no workflow runs
 fuzzer	fuzz-semantic	scripts/test-all.sh
+fuzzer	fuzz-shared-library-relinks	scripts/test-all.sh
 fuzzer	fuzz-symbol-options	scripts/test-all.sh
 fuzzer	fuzz-symbolized-elf	scripts/test-all.sh
 fuzzer	fuzz-symbolized-macho	scripts/test-all.sh

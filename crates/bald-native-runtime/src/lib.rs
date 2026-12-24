@@ -403,9 +403,9 @@ fn run(
     let lld_hint = elf_input && !parsed.elf.linking.ld_lld && parsed.elf.linking.lld_options;
     let rollback = failure_cleanup.rollback();
     let linked = (move || -> Result<Completion, CliFailure> {
-        let pe_route = (cfg!(windows) && input_format == InputFormat::Coff)
-            .then(|| pool::pe_route(worker_environment, parsed.common.threads, count))
-            .flatten();
+        let pe = input_format == InputFormat::Coff && (cfg!(windows) || cfg!(target_os = "linux") && !defer_pool);
+        let pe_route =
+            pe.then(|| pool::pe_route(worker_environment, parsed.common.threads, &parsed.common.inputs)).flatten();
         let defer_pool = defer_pool && pe_route.is_none();
         let layout_tuning = if elf_input {
             let environment = bald_env::layout();
@@ -625,14 +625,12 @@ fn run(
         }
         .with_layout(layout);
         let mut cache_session = if input_format != InputFormat::Coff || parsed.elf.linking.incremental {
-            bald_input_cache_state::open_for_output(
+            bald_dso_interface_relink::open_for_output(
                 link_storage,
                 &cache_mode,
-                &parsed.common.output,
-                keys.strict.0,
-                keys.rename.0,
-                keys.churn.0,
-                input_format == InputFormat::Elf && parsed.elf.linking.incremental && !parsed.common.relocatable,
+                &parsed,
+                (keys.strict.0, keys.rename.0, keys.churn.0),
+                input_format == InputFormat::Elf,
             )
         } else {
             None

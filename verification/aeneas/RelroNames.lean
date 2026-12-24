@@ -179,6 +179,28 @@ theorem header_exact (s : Section) (plain : s.script_command = none) :
     simp only [global_simps]
     rw [Bool.eq_iff_iff]; simp [UScalar.eq_equiv]
 
+/-- RELRO never protects `.bss`. -/
+theorem bss_free (s : Section) (now : Bool) (name_ : bytes s.name = str ".bss") (own : s.flags.val.testBit 10 = false) :
+    relro.in_relro_for s now false = ok false := by
+  obtain ⟨lazy,-,k,run,is⟩ := kept_exact s now
+  have calm : s.flags.val &&& 1024 = 0 := by
+    apply Nat.eq_of_testBit_eq; intro i
+    rw [Nat.testBit_and,show 1024 = 2^10 by rfl,Nat.testBit_two_pow]
+    by_cases e : 10 = i
+    · subst e; simp [own]
+    · simp [e]
+  have a : always.contains (str ".bss") = false := by decide
+  have b : got.contains (str ".bss") = false := by decide
+  have c : plts.contains (str ".bss") = false := by decide
+  have d : ifuncs.contains (str ".bss") = false := by decide
+  have e : others.contains (str ".bss") = false := by decide
+  rw [run,is]
+  unfold kept named
+  rw [name_]
+  simp only [calm,a,b,c,d,e]
+  cases now <;> simp
+
+#print axioms bss_free
 #print axioms kept_exact
 #print axioms header_exact
 end RelroNames

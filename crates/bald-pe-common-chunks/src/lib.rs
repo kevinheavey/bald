@@ -1,5 +1,4 @@
 use bald_coff::CoffObject;
-use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_pe_write_types::CommonAlignment;
 use rayon::iter::ParallelIterator as _;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -18,20 +17,21 @@ pub fn collect<'a>(
     // serially is expensive. Each object's relevant symbols, in order.
     let common: FxHashSet<&[u8]> = par
         .iter(objects)
+        .filter(|object| object.symbol_index().common)
         .flat_map_iter(|object| {
-            (object.symbols.iter())
-                .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.common_size().is_some())
-                .map(|s| object.symbol_name(s))
+            (object.externals()).filter(|(_, s)| s.common_size().is_some()).map(|(_, s)| object.symbol_name(s))
         })
         .collect();
     if common.is_empty() {
         return Ok(Vec::new());
     }
+    let lengths = bald_name_table::Lengths::of(common.iter().copied());
     let relevant: Vec<Vec<&bald_coff_types::Symbol>> = par
         .iter(objects)
         .map(|object| {
-            (object.symbols.iter())
-                .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && common.contains(object.symbol_name(s)))
+            (object.externals())
+                .map(|(_, s)| s)
+                .filter(|s| lengths.admits(object.symbol_name(s)) && common.contains(object.symbol_name(s)))
                 .collect()
         })
         .collect();

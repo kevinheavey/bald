@@ -15,6 +15,7 @@ anyhow.workspace = true
 bald-error.workspace = true
 rayon.workspace = true
 bald-coff.workspace = true
+bald-name-table.workspace = true
 bald-coff-types.workspace = true
 bald-pe-write-plan.workspace = true
 rustc-hash.workspace = true

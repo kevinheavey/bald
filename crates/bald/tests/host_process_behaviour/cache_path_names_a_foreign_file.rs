@@ -57,7 +57,7 @@ fn a_cache_path_naming_another_file_is_refused() {
     for cache in ["--cache=cache", "--cache=cache", "--cache=empty"] {
         succeeds(dir, "ld.lld", &[cache, "main.o", "-o", "out"]);
     }
-    assert!(std::fs::read(dir.join("cache")).unwrap().starts_with(b"BALDHCF\0"));
+    assert!(std::fs::read(dir.join("cache")).unwrap().starts_with(b"BALDHCG\0"));
 
     let coff = "int foo(void) { return 0; }\nint mainCRTStartup(void) { return foo(); }\n";
     if compile(dir, "x86_64-pc-windows-msvc", coff, "main.obj") {

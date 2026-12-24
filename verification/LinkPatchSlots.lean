@@ -16,7 +16,7 @@ def entries (cache : ByteArray) (size : Nat) : Except String (List Entry) := do
   let start := 248+1026*8
   let n := number cache 16 8
   let stop := start+n*152
-  need ((cache.extract 0 8).data == "BALDHCF\x00".toUTF8.data && number cache 8 4 == 152 &&
+  need ((cache.extract 0 8).data == "BALDHCG\x00".toUTF8.data && number cache 8 4 == 152 &&
     stop ≤ cache.size && number cache 24 8 == cache.size && number cache 120 8 == size &&
     number cache 216 16 + number cache 232 16 == 2^128-1) "invalid placement cache"
   let mut es := []

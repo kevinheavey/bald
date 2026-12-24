@@ -23,6 +23,7 @@ use bald_input_name::NoteTime;
 use bald_input_types::{CacheRecordId, GsymMeta, SectionNameLength};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+mod interfaces;
 mod parallel;
 mod refresh;
 use parallel::parallel_map;
@@ -399,6 +400,7 @@ fn try_persist(
     notes.dedup_by(|a, b| a.path == b.path);
     bald_elf_archive_patch::tell_apart(&notes, &mut records);
     records.extend(bald_elf_archive_patch::archive_records(&notes));
+    let library_detail = bald_dso_interface_record::take_word(&mut misses);
     misses.sort_unstable();
     misses.dedup();
     if records.is_empty() && eff_args == 0 {
@@ -540,6 +542,13 @@ fn try_persist(
             })
         },
     )?;
+    if eff_args != 0
+        && let Some(detail) = library_detail
+    {
+        let detail = if size_relocations.load(Ordering::Relaxed) { bald_dso_interface::Detail::All } else { detail };
+        misses.extend(interfaces::records(threads, read, detail, &notes, &note_hashes)?);
+        misses.sort_unstable();
+    }
     // Two traversals of the same borrowed pairs. Cloning the iterator
     // copies the cursors only, without duplicating notes or rehashing.
     let hashed_notes = notes.iter().zip(note_hashes.iter().copied());

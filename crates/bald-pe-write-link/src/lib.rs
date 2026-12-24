@@ -65,10 +65,18 @@ fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::
     let servers: rustc_hash::FxHashSet<[u8; 16]> =
         sources.iter().filter_map(|source| bald_pe_pdb::type_server_guid(source.types)).collect();
     let bytes = bytes.saturating_add(servers.len().saturating_mul(TYPE_SERVER_BYTES));
-    if !cfg!(windows) || bytes < 128 << 20 {
+    let workers = rayon::current_num_threads();
+    let width = if cfg!(windows) {
+        if bytes < 128 << 20 { 0 } else { (workers * 2 / 3).max(1) }
+    } else {
+        // Nothing lowers its threads' priority here, so they take only CPUs
+        // the link's pool and the GUID's (`identity_pool`) leave idle.
+        let idle = bald_execution::allowed_cpus().saturating_sub(workers + (workers / 4).clamp(1, 8));
+        if bytes < 16 << 20 || idle < workers / 2 { 0 } else { idle.min(workers) }
+    };
+    if width == 0 {
         return None;
     }
-    let width = (rayon::current_num_threads() * 2 / 3).max(1);
     bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(width).start_handler(|_| {
         bald_execution::lower_thread_priority();
     }))
@@ -612,7 +620,7 @@ where
             dos_stub: opts.dos_stub.as_deref(),
             output_sections: &prepared.outsecs,
             section_order: &prepared.order,
-            statement_only: &prepared.statement_only(),
+            statement_only: &if prepared.gnu_ld { prepared.statement_only() } else { Vec::new() },
             text_section: prepared.header_text_section(),
             entry_rva,
             image_end: reloc_layout.image_end,

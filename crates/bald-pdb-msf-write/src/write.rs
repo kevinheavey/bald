@@ -209,7 +209,6 @@ pub fn write_msf(
     ensure!(output_size as u64 <= maximum, "PDB exceeds the requested page size's maximum file size");
     writer(output_size, &mut |out: &mut [u8]| {
         ensure!(out.len() == output_size, "PDB writer returned an incorrectly sized buffer");
-        write_front(out, width.get(), next_block, encoded_directory_size, &directory_blocks);
         if output_size >= 4 * 1024 * 1024 && rayon::current_num_threads() > 1 {
             // The block allocator advances across streams. Split each job's
             // whole span from the unused output tail, including any reserved
@@ -256,6 +255,10 @@ pub fn write_msf(
 
         let directory = encode_directory(&stream_sizes, &stream_blocks, directory_size);
         copy_stream(out, &directory, &directory_blocks, 0, block_size);
+        // Last: the free-page maps lie among the streams' pages, which the
+        // parallel copies have faulted in by now. Before them, one thread took
+        // 70 ms to fault the maps of Debug Clang's 1.1 GB PDB in 2 MiB folios.
+        write_front(out, width.get(), next_block, encoded_directory_size, &directory_blocks);
         Ok(())
     })
 }

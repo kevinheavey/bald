@@ -107,8 +107,8 @@ structure Holds (d : Bytes) (h : Header) : Prop where
   recent : flag d 102 = h.recent
   sizes : flag d 103 = h.sizes
 
-/-- The magic number, `BALDHCF` and a zero. -/
-def magic : Bytes := [0x42#u8,0x41#u8,0x4c#u8,0x44#u8,0x48#u8,0x43#u8,0x46#u8,0x00#u8]
+/-- The magic number, `BALDHCG` and a zero. -/
+def magic : Bytes := [0x42#u8,0x41#u8,0x4c#u8,0x44#u8,0x48#u8,0x43#u8,0x47#u8,0x00#u8]
 
 /-- This program can read the format: a cache of another version or another program is not one. `exe` identifies the
 running program, and `symbol` is the size of the record that it keeps for a global symbol. -/

@@ -1,6 +1,7 @@
 pub mod attributes;
 pub mod zeros;
 use bald_call_graph_types::NamedCallGraphEdge;
+use bald_coff_index::SectionFamilies;
 use bald_pe_write_plan::{OutSec, Placement, TraditionalImportPlan};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 use rustc_hash::FxHashMap;
@@ -27,6 +28,19 @@ pub struct SectionPlan<'a> {
 }
 
 impl SectionPlan<'_> {
+    /// Whether an input's `.edata` with contents is in the image.
+    pub fn has_input_exports(&self, objects: &[bald_coff::CoffObject<'_>]) -> bool {
+        let mut with_exports =
+            (objects.iter().zip(&self.placements)).filter(|(o, _)| o.has_sections(SectionFamilies::EDATA));
+        with_exports.any(|(o, placements)| {
+            (o.sections.iter().zip(placements).enumerate()).any(|(si, (header, placement))| {
+                o.section_name_at(si) == b".edata"
+                    && !placement.dropped()
+                    && header.size_of_raw_data.max(header.virtual_size) > 0
+            })
+        })
+    }
+
     /// GNU ld: an image that imports nothing has as its import table a
     /// script's own `.idata`, holding only the null descriptor it writes.
     pub fn adopt_script_null_import(&mut self) {

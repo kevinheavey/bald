@@ -54,7 +54,7 @@ counted. Every image behaved as the clean link's did.
 | No thread-local segment to lay out again; the last thread-local data goes | The image gains or loses a segment. |
 | The address of an image indirect function | The function must have one address in the whole program. Calls are patched. |
 | `.init_array` changes size, which the loader does not read | The startup code of a static program has the array's end in its instructions. See [initializers](elf-relink-initializers.md). |
-| A shared library of the link changed ("a changed object is not one the cache recorded") | Its symbols, versions and dependencies decide what the program imports. The cache keeps no record of them to compare, so even a library with the same interface makes its users link in full. |
+| A shared library of the link changed ("a changed object is not one the cache recorded") | Its symbols, versions and dependencies decide what the program imports. This holds only if they changed: [a new library with the same interface](shared-library-interface.md) counts as unchanged. |
 | A symbol no longer demands its archive member | A full link would not load the member, with its initializers and data. |
 | Selected archive properties | The new member's notes or thread-local data change what the image declares. |
 | The image exports a symbol, which goes | A shared library of the link may refer to it. |
@@ -153,8 +153,9 @@ otherwise link in full.
 
 Full links that may surprise:
 
-- Every user of a changed shared library links in full (see the table above).
-  This was the most common refusal in yaml-cpp, spdlog, fmt and LevelDB.
+- Every user of a changed shared library linked in full then (see the table above).
+  This was the most common refusal in yaml-cpp, spdlog, fmt and LevelDB, and is
+  now limited to [changes of the interface](#shared-libraries-with-the-same-interface).
 - zstd passes its compiler flags to the link, and `-O3` there turns the
   incremental layout off, as documented. Only edits that keep each object's
   size are then patched. The message is "an input could not be proven unchanged
@@ -162,6 +163,25 @@ Full links that may surprise:
 - Most C++ edits, above all of headers, change more than the size limits allow.
 - A MinGW link through LLD's driver never patches an edit
   (see [PE histories](pe-relink-histories.md)).
+
+### Shared libraries with the same interface
+
+Four of the histories were replayed again on 2026-12-24, each once before and once after a relink could tell that a
+library's [interface](shared-library-interface.md) did not change. Debug builds with GCC, Ninja,
+`BUILD_SHARED_LIBS=ON` and `--incremental`, the last 60 commits (40 of spdlog and fmt), with the jumps
+back. Other commits and targets than in the table above, so the counts differ.
+
+| History | Links | Full before | Full after | Programs' full links before | After |
+| --- | --- | --- | --- | --- | --- |
+| LevelDB | 92 | 54 | 18 | 41 | 5 |
+| yaml-cpp | 325 | 264 | 168 | 236 | 140 |
+| spdlog | 53 | 48 | 43 | 27 | 22 |
+| fmt | 281 | 235 | 140 | 212 | 117 |
+| **All** | 751 | 601 | 369 | 516 | 284 |
+
+No link differed from a clean link in either run. The relinks that
+are still full, but for first links, were refused for the size of the
+changed inputs.
 
 Two differences from a clean link are harmless. After patches of a Rust
 program, the `STT_FILE` symbols can name old codegen units. And when one edit

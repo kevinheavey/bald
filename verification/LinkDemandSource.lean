@@ -16,7 +16,7 @@ theorem spelling_eq {xs ys : List Nat}
 /-- Only the incremental mode and SIZE bit of an admitted cache header
 are used here. The cache's freshness and ownership have separate proofs. -/
 def cacheFlag (b : ByteArray) : Option Bool := do
-  guard (b.size ≥ 248 && (b.extract 0 8).data == "BALDHCF\x00".toUTF8.data &&
+  guard (b.size ≥ 248 && (b.extract 0 8).data == "BALDHCG\x00".toUTF8.data &&
     number b 8 4 == 152 && bytes b 101 != 0)
   return Mir.readFlag (bytes b Mir.sizeByte)
 

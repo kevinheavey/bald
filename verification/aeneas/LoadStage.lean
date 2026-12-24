@@ -104,6 +104,10 @@ def Starts (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section → 
   c.relro_start = none → ∀ x, c'.relro_start = some x → ∃ (k : Nat) (s s' : Step.Section), ss[k]? = some s ∧ ss'[k]? = some s' ∧ Lives (staged s') ∧
     x = s'.addr ∧ LoadPlace.Guarded rules (T s) ∧ ∀ (j : Nat) (t : Step.Section), j < k → ss[j]? = some t → loaded t → ¬LoadBody.shielded rules T t
 
+/-- Only the section that GNU ld pads changes its size. -/
+def Padded (rules : bald_layout_builtin_step.plain.Rules) (order : Slice LoadBody.Id) (ss ss' : List Step.Section) : Prop :=
+  ∀ (i : Nat) (s s' : Step.Section), ss[i]? = some s → ss'[i]? = some s' → ¬LoadBody.grows rules order i → s'.size = s.size
+
 /-- A segment with the file offset that the layout gave it. -/
 def direct (s : Out.Segment) : LinkReference.Program :=
   ⟨⟨1,s.offset.val,s.vaddr.val,s.filesz.val,s.memsz.val⟩,s.flags.val,s.align.val,s.paddr.val⟩
@@ -437,7 +441,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       (res = .Ok () → c'.address.val < 2^47 → ∀ (w : alloc.vec.Vec Seg.Segment) lead,
         Lead rules base c.offset lead → w.val = lead ++ segs'.val.map closed →
         ∃ v₂ finish ss', bald_layout_segments.omit_empty_loads w (over grouped outs') order c'.offset headers = ok (v₂,finish) ∧
-          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧
+          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Padded rules order ss ss' ∧
           ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
             Laid (ss.map staged) (ss'.map staged) a c.offset.val ∧ (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish)) := by
   obtain ⟨v,run₁,loads⟩ := LoadGroups.grouped r (over grouped outsecs) order (ss.map grouped) (ordered o) ins
@@ -555,7 +559,14 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       obtain rfl := Option.some.inj (q.symm.trans f₀)
       exact live
     · exact u.front k _ s z (by omega) f₀ q live
-  refine ⟨v₂,finish,ss',run₃,o',others,starts_,fun a segs top paged => ?_⟩
+  have padded : Padded rules order ss ss' := fun k s s' f f' no => by
+    by_cases h : LoadLayout.Covered (v.val.map opened) (v.val.map opened).length k
+    · obtain ⟨s₀,f₀,m,-⟩ := spread.back h f'
+      obtain rfl := Option.some.inj (f.symm.trans f₀)
+      exact m.size.2 no
+    · rw [spread.rest k h,f] at f'
+      rw [Option.some.inj f']
+  refine ⟨v₂,finish,ss',run₃,o',others,starts_,padded,fun a segs top paged => ?_⟩
   have wide := valid_pos fit.load
   have kept {x : Seg.Segment} (mem : x ∈ v₂.val) : x ∈ lead ∨ ∃ (n : Nat) (g' : Step.Segment), segs'.val[n]? = some g' ∧ x = closed g' := by
     rw [left_,is] at mem

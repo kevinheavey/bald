@@ -73,11 +73,9 @@ fn local_imports<'a>(
     let undefined: Vec<Vec<&[u8]>> = par
         .iter(objects)
         .map(|object| {
-            (object.symbols.iter())
-                .filter(|symbol| {
-                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0 && symbol.value == 0
-                })
-                .map(|symbol| object.symbol_name(symbol))
+            (object.externals())
+                .filter(|(_, symbol)| symbol.section_number == 0 && symbol.value == 0)
+                .map(|(_, symbol)| object.symbol_name(symbol))
                 .filter(|&name| local(name))
                 .collect()
         })
@@ -111,10 +109,7 @@ fn local_imports<'a>(
         .enumerate()
         .map(|(oi, object)| {
             let (mut referenced, mut defined) = (Vec::new(), Vec::new());
-            for symbol in &object.symbols {
-                if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
-                    continue;
-                }
+            for (_, symbol) in object.externals() {
                 let name = object.symbol_name(symbol);
                 if !lengths.admits(name) || !wanted.contains(name) {
                     continue;

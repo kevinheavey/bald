@@ -106,8 +106,11 @@ pub(super) fn plan<'a>(
         );
         let (writable, writable_off) = reserve::<
             { IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE },
-        >(sections, &mut moved_zeros, b".data", 8, imports.delay.writable_size);
+        >(
+            par, sections, &mut moved_zeros, b".data", 8, imports.delay.writable_size
+        );
         let (text, text_off) = reserve::<{ IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE }>(
+            par,
             sections,
             &mut moved_zeros,
             b".text",
@@ -126,6 +129,7 @@ pub(super) fn plan<'a>(
         } else {
             (
                 reserve::<{ IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ }>(
+                    par,
                     sections,
                     &mut moved_zeros,
                     b".pdata",
@@ -134,6 +138,7 @@ pub(super) fn plan<'a>(
                         * if imports.delay.machine == bald_pe_delay_import::Machine::Arm64 { 8 } else { 12 },
                 ),
                 reserve::<{ IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ }>(
+                    par,
                     sections,
                     &mut moved_zeros,
                     b".xdata",
@@ -381,6 +386,7 @@ pub fn output_order_with_text(outsecs: &[OutSec], text: Option<OutputSectionId>)
 }
 
 fn reserve<const CHARS: u32>(
+    par: &bald_par::Par,
     sections: &mut SectionPlan<'_>,
     zeros: &mut zeros::Moves<'_>,
     name: &'static [u8],
@@ -393,7 +399,7 @@ fn reserve<const CHARS: u32>(
         .get(name)
         .copied()
         .unwrap_or_else(|| add_output_section::<true>(sections, name, chars, align, 0));
-    let offset = zeros.append(sections, index, align, size);
+    let offset = zeros.append(par, sections, index, align, size);
     let section = &mut sections.outsecs[index.index()];
     // An ordinary /MERGE can already have redirected this name. Reserving
     // synthetic storage must keep the destination's explicit permissions,
