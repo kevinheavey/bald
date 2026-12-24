@@ -200,6 +200,44 @@ fn an_elf_library_member_is_not_taken_for_an_unknown_machine() {
     has(&fails(lld_link(&t, &["use.obj", "elf.lib"])), &["elf.lib(elf.obj): not a COFF object, but ELF\n"]);
 }
 
+/// Every input and library that is missing is named, not only the first.
+#[test]
+fn every_missing_input_and_library_is_named() {
+    if !clang_tools(&[]) {
+        return;
+    }
+    let t = P::new();
+    cc_for(&t, X64, "ok.c", "int start(void) { return 0; }\n", &[]);
+    for args in [&["n1.obj", "n2.lib"][..], &["ok.obj", "n1.obj", "n2.lib"]] {
+        has(&fails(lld_link(&t, args)), &["error: cannot open n1.obj: ", "error: cannot open n2.lib: "]);
+    }
+    let mut defaults = bald_command(&t, "lld-link");
+    defaults.current_dir(t.path("")).args(["/subsystem:console", "/entry:start", "/out:o.exe", "ok.obj"]);
+    defaults.args(["/defaultlib:n1", "/defaultlib:n2"]);
+    let error = fails(defaults);
+    has(&error, &["cannot find default library `n1`", "cannot find default library `n2`"]);
+    cc_for(&t, MINGW, "gnu.c", "int start(void) { return 0; }\n", &[]);
+    for name in ["ld", "ld.lld"] {
+        has(&fails(mingw(&t, name, &["gnu.obj", "n1.o", "n2.o"])), &["cannot open n1.o: ", "cannot open n2.o: "]);
+        has(&fails(mingw(&t, name, &["gnu.obj", "-ln1", "-ln2"])), &["cannot find -ln1", "cannot find -ln2"]);
+    }
+}
+
+/// A strong reference to a name another object references weakly is placed
+/// as any undefined reference is, and each such name is reported.
+#[test]
+fn strong_references_beside_weak_ones_are_named_with_their_places() {
+    if !clang_tools(&[]) {
+        return;
+    }
+    let t = P::new();
+    let weak = "__attribute__((weak)) void a(void), b(void);\nvoid start(void) { if (a) a(); if (b) b(); }\n";
+    cc_for(&t, MINGW, "weak.c", weak, &[]);
+    cc_for(&t, MINGW, "strong.c", "void a(void), b(void);\nvoid use(void) {\n a();\n b(); }\n", &["-g", "-O0"]);
+    let error = fails(mingw(&t, "ld", &["weak.obj", "strong.obj"]));
+    has(&error, &["undefined symbol `a`", "undefined symbol `b`", "strong.c:3\n", "strong.c:4\n", "strong.obj:(use)"]);
+}
+
 /// A statement after `LIBRARY name` is not one of its attributes.
 #[test]
 fn an_unknown_definition_statement_is_reported_on_its_own_line() {

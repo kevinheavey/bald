@@ -179,9 +179,9 @@ pub struct DefaultLibraryCache {
     /// The file names of the libraries the command line gives, which lld-link
     /// takes a bare `/DEFAULTLIB` to name; a default library's are not.
     supplied_names: FxHashSet<Vec<u8>>,
-    /// The last scan's first request for a library that is not found: an
-    /// error unless a library its round adds drops the object that made it.
-    pub missing: Option<String>,
+    /// The last scan's requests for libraries that are not found: errors
+    /// unless a library its round adds drops the objects that made them.
+    pub missing: Vec<String>,
     asan_archives: bald_pe_asan_libs::Archives,
     resolved: FxHashMap<Vec<u8>, ResolvedLibrary>,
     /// Whether a command-line `/DEFAULTLIB` has been loaded.
@@ -313,7 +313,7 @@ pub fn next_pe_default_library(
     if !lld_link {
         return Ok(None);
     }
-    cache.missing = None;
+    cache.missing.clear();
     let mut visited_names: FxHashSet<Vec<u8>> = Default::default();
     let mut suppressed: FxHashSet<Vec<u8>> = Default::default();
     // lld-link reads the command line's `/DEFAULTLIB`s only after the inputs
@@ -458,8 +458,8 @@ impl Request<'_> {
         // Resolution already tested the selected file. Retain that result
         // instead of issuing a duplicate stat after every cache lookup.
         if !library.found {
-            let error = || format!("{}: cannot find default library `{}`", self.source, String::from_utf8_lossy(name));
-            cache.missing.get_or_insert_with(error);
+            let name = String::from_utf8_lossy(name);
+            cache.missing.push(format!("{}: cannot find default library `{name}`", self.source));
             return Ok(None);
         }
         Ok(Some((library.path, self.source.to_owned())))

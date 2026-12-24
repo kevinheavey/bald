@@ -112,7 +112,7 @@ not only a fix.
 - Under `--error-limit`, ELF and wasm undefined symbols are sorted by name
   (u1, u10, u11) where LLD keeps reference order (u1, u2, u3); warnings
   promoted by `--fatal-warnings` do not count toward the limit.
-- Only the first missing input is reported (GNU, wasm-ld, lld-link). A code
+- Only the first missing input is reported (GNU). A code
   comment says this is deliberate.
 - `-y` misses trace lines with `--wrap` or an unused `--as-needed` library.
 - GNU mode lacks the notes that `--retain-symbols-file` overrides `-s`/`-S`

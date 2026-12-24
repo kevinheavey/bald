@@ -167,13 +167,19 @@ impl<'a> Locations<'a> {
 
 /// One failure from a link's messages of one kind, at most `limit` of them (0
 /// for no limit) and then a note naming the option, as lld-link stops.
-pub fn failure(mut messages: Vec<String>, (limit, mingw_spelling): (usize, bool)) -> anyhow::Error {
+pub fn failure(messages: Vec<String>, limit: (usize, bool)) -> anyhow::Error {
+    bald_error::resolution(limited(messages, limit))
+}
+
+/// The text of [`failure`].
+#[cold]
+pub fn limited(mut messages: Vec<String>, (limit, mingw_spelling): (usize, bool)) -> String {
     if limit != 0 && messages.len() > limit {
         messages.truncate(limit);
         let option = if mingw_spelling { "--error-limit=0" } else { "/errorlimit:0" };
         messages.push(format!("too many errors emitted, stopping now (use {option} to see all errors)"));
     }
-    bald_error::resolution(messages.join("\n\n"))
+    messages.join("\n\n")
 }
 
 /// The object's DWARF line table, its relocations applied.
