@@ -317,6 +317,9 @@ class Session:
         options = [w for o in dict.fromkeys(r.choice(OPTIONS) for _ in range(r.choice([1, 2, 2, 3, 4]))) for w in o.split()]
         if self.mode == "ld.lld" and "-Bsymbolic" not in options and r.random() < .1:
             options.append("-Bsymbolic-functions")
+        if self.dynamic and r.random() < .85:
+            # As compilers ask. With the older table, a patch cannot drop an import or an export.
+            options.append("--hash-style=gnu")
         flags, self.pic = KINDS[self.kind]
         body = HEADER + RUNTIME + ("" if self.kind == "shared" else START)
         self.compile("main.o", body, "-O1")

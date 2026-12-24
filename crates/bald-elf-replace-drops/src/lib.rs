@@ -449,8 +449,9 @@ fn unused_of(
 /// record does not hold: the names each section defines (including weak
 /// definitions at their prevailing address, of names `wanted` takes:
 /// telling one costs a look through the image's symbols), the loaded sections that
-/// refer to each, and those that refer to each global name the object
-/// leaves to others (unwind records aside, which go with their code).
+/// refer to each, and those that refer to each global name: also to one
+/// that the object defines, since another object's copy may have won
+/// (unwind records aside, which go with their code).
 pub struct Facts {
     pub defines: rustc_hash::FxHashMap<usize, Vec<Vec<u8>>>,
     pub referred: rustc_hash::FxHashMap<usize, Vec<usize>>,
@@ -474,18 +475,23 @@ impl Facts {
         }
         let weak: Vec<_> = symbols
             .iter()
-            .filter(|s| s.binding() == bald_elf_types::STB_WEAK && s.in_section())
+            .filter(|s| {
+                matches!(s.binding(), bald_elf_types::STB_WEAK | bald_elf_types::STB_GNU_UNIQUE) && s.in_section()
+            })
             .filter_map(|s| Some((s, elf.symbol_name(table, *s)?)))
             .filter(|(_, name)| wanted(name))
             .collect();
         if !weak.is_empty() {
+            // Without the names in the image, no one can tell which copy won.
+            image.symtab?;
             let winners = image.globals(par, &weak.iter().map(|&(_, name)| name).collect());
             let entry = bald_elf_replace_old::recorded(par, shelf.loaded, key)?;
             let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
             for (s, name) in weak {
                 let section = s.shndx as usize;
-                if let Some(Some(winner)) = winners.get(name)
-                    && let Some((_, &(offset, _))) = blob.jobs.iter().find(|(job, _)| job.index() == section)
+                let Some(winner) = winners.get(name) else { continue };
+                let winner = winner.as_ref()?;
+                if let Some((_, &(offset, _))) = blob.jobs.iter().find(|(job, _)| job.index() == section)
                     && let Some(definition) = PrevailingWeak::check(image, offset, s, name, winner)
                 {
                     definition.register(&mut defines);
@@ -516,10 +522,12 @@ impl Facts {
                 let Some(symbol) = symbols.get(rela.sym as usize) else { continue };
                 if symbol.in_section() {
                     let to = symbol.shndx as usize;
-                    if to != from {
-                        referred.entry(to).or_default().push(from);
+                    if to == from {
+                        continue;
                     }
-                } else if symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() != STB_LOCAL {
+                    referred.entry(to).or_default().push(from);
+                }
+                if symbol.binding() != STB_LOCAL {
                     let users = naming.entry(elf.symbol_name(table, *symbol)?.to_vec()).or_default();
                     if !users.contains(&from) {
                         users.push(from);

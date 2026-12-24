@@ -238,3 +238,44 @@ fn a_weak_import_comes_with_the_function_that_uses_it() {
     let stats = session.step("value.c", &value("plain(x) + used(x) + hopes(x)"), "20\n");
     assert_eq!(asked(&dir.join("out")), asked(&dir.join("fresh")), "{stats}");
 }
+
+/// Two objects define a name, and the second one refers to it: that leads to the first copy, which alone uses the
+/// import. The edit takes away the use that kept the copy so far, and the last other one of the import.
+#[test]
+fn an_import_stays_for_a_copy_that_only_an_object_with_a_copy_of_its_own_uses() {
+    skip_unless!(available("gcc") && available("readelf"), "skipping: gcc or readelf not available");
+    let weak = |body: &str| format!("__attribute__((weak, noinline)) int asks(void) {{ return {body}; }}\n");
+    let unique = |word: &str| {
+        format!(
+            "__asm__(\".section .data.rel.table,\\\"awG\\\",@progbits,table,comdat\\n.globl table\\n\"\n\
+            \".type table,@gnu_unique_object\\n.size table,8\\n.balign 8\\ntable: .quad {word}\\n.text\");\n\
+            extern int (*table)(void);\n"
+        )
+    };
+    let copies = [
+        ("int asks(void);", weak("getpid() > 0"), weak("5"), "asks()"),
+        ("extern int (*table)(void);", unique("getpid"), unique("0"), "(table() > 0)"),
+    ];
+    for (says, first, second, call) in copies {
+        let temp = gnu_dir();
+        let dir = temp.path();
+        let write = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), format!("#include <unistd.h>\n{text}")).unwrap();
+            let args = ["-O1", "-c", "-fPIE", "-ffunction-sections", name];
+            assert!(Command::new("gcc").current_dir(dir).args(args).status().unwrap().success());
+        };
+        write("main.c", MAIN);
+        write("first.c", &first);
+        write("second.c", &format!("{second}int other(void) {{ return {call}; }}\n"));
+        let flags = ["-fPIE", "-pie", "-ffunction-sections", "-Wl,--gc-sections"];
+        let session =
+            Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "value.o", "first.o", "second.o"] };
+        let value = |uses: &str| {
+            format!("#include <unistd.h>\n{says}\nint other(void);\nint value(int x) {{ return {uses}; }}\n")
+        };
+        session.step("value.c", &value(&format!("x + other() + {call} + (getpid() > 0)")), "6\n");
+        let stats = session.step("value.c", &value("x + other()"), "4\n");
+        patched(&stats);
+        assert_eq!(asked(&dir.join("out")), asked(&dir.join("fresh")), "{stats}");
+    }
+}

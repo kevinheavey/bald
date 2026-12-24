@@ -328,7 +328,8 @@ pub fn settle(
         std::cell::RefCell::new(rustc_hash::FxHashMap::<String, Option<bald_elf_replace_drops::Facts>>::default());
     // Owners back to keys, for a chain that comes to a changed object.
     let keyed = std::cell::OnceCell::new();
-    // The unchanged objects that name each global name, by its key.
+    // The unchanged objects that name each global name, by its key. One that defines it counts too:
+    // its references lead to another object's copy if that won.
     let naming = std::cell::OnceCell::new();
     let name_key = key;
     // Reach memoizes negative answers along the chain. An incomplete
@@ -361,7 +362,7 @@ pub fn settle(
                     if keys.contains(bald_elf_replace_old::stable(path).as_str()) {
                         continue;
                     }
-                    for meta in entry.meta().iter().filter(|meta| meta.flags & 1 << 20 == 0) {
+                    for meta in entry.meta() {
                         naming.entry((meta.len, meta.h, meta.c)).or_default().push(path);
                     }
                 }
@@ -369,12 +370,16 @@ pub fn settle(
             })
         };
         // A weak definition counts where the walk can follow its name: to a use, or to another object.
-        let wanted = |name: &[u8]| uses.wanted(name, || naming().contains_key(&name_key(name)));
+        let wanted = |key: &str, name: &[u8]| {
+            uses.wanted(name, || {
+                naming().get(&name_key(name)).is_some_and(|users| users.iter().any(|&user| user != key))
+            })
+        };
         let changed = |other: u32| moved.contains(&other);
         let mut seen = FxHashSet::default();
         let mut inputs = rescue::Inputs {
             facts: &mut facts,
-            load: |key: &str| bald_elf_replace_drops::Facts::of(par, shelf, key, image, &wanted),
+            load: |key: &str| bald_elf_replace_drops::Facts::of(par, shelf, key, image, &|name| wanted(key, name)),
         };
         rescue::walk(
             (key.as_str(), owner, section),
