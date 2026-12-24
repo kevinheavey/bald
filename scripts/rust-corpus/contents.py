@@ -129,7 +129,7 @@ class Pair:
             return first["type"] == second["type"] and first["name"] == second["name"] and not self.a.names(a) and not self.b.names(b)
         # The length of a constant without a symbol is not known, and another one follows it. So its first byte has to do, or
         # for the end of a constant the bytes before it.
-        if not (first["flags"] | second["flags"]) & 5 and (x[:1] == y[:1] or self.a.read(a-6, 6) == self.b.read(b-6, 6) != b""):
+        if not (first["flags"] | second["flags"]) & 5 and (x[:1] == y[:1] or (before := self.a.read(a-4, 4)) == self.b.read(b-4, 4) or before[-1:] == self.b.read(b-1, 1) != b"\0"):
             return True
         if len(x) >= 8 and len(y) >= 8:
             p, q = struct.unpack_from("<Q", x)[0], struct.unpack_from("<Q", y)[0]
