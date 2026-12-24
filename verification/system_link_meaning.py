@@ -15,13 +15,24 @@ import tempfile
 
 import system_link
 import system_link_languages
-from link_reference_tools import driver_arguments, require
+from link_reference_tools import driver_arguments, require, run
 
 MODES = {"dynamic": ["-no-pie"], "pie": ["-pie"], "static": ["-static"], "static-pie": ["-static-pie"], "shared": ["-shared"]}
 REFUSED = "all refuse"
 # GNU ld 2.42 gives an indirect function one address in the data of a PIE and another in its code, so the program sees a difference.
 FAULTS = {("aimed-pie", "gnu"): "differs: sections"}
 CONSTANTS = "static const int table[] = {1, 2, 3, 4};\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(*(const int *volatile *)&(const int *){table+2})); __builtin_unreachable(); }\n"
+COPIED = """
+#include <unistd.h>
+extern char **environ;
+void _start(void) { char **volatile *place = &environ; *place = *place; _exit(!*place); }
+"""
+JOINED = ["""
+extern const long known; __asm__(".section .mixed,\\"a\\"\\n.balign 8\\n.globl known\\nknown: .quad 0x1122334455667788\\n.previous");
+void _start(void) { __asm__ volatile("syscall" :: "a"(60), "D"((int)*(const volatile long *)&known & 127)); __builtin_unreachable(); }
+""", """
+__asm__(".section .mixed,\\"aw\\"\\n.balign 8\\nother: .quad 5\\n.section .jcr,\\"aw\\"\\n.balign 8\\n.quad other\\n.previous");
+"""]
 FREE = "static int work(int n) { return n+4; }\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(work(3))); __builtin_unreachable(); }\n"
 
 
@@ -90,6 +101,12 @@ def cases():
     # In the large model, code counts from the GOT, and Clang's unwind records have distances of 8 bytes.
     for mode in ("dynamic", "pie"):
         yield f"large-{mode}", {"main.c": system_link.SORT, "work.c": system_link.WORK}, ["-mcmodel=large"], [*MODES[mode], "-lm", "-pthread"]
+    # The program has no variable besides its copy of one of the C library.
+    yield "copied-dynamic", {"copied.c": COPIED}, ["-O1", "-fno-pie", "-fcf-protection=none"], ["-no-pie", "-nostartfiles", "-Wl,-z,now"]
+    yield "fixed-shared", {"fixed.c": "__thread int near = 5; int read_near(void) { return near; }\n"}, ["-O1", "-fPIC", "-ftls-model=initial-exec"], ["-shared"]
+    # Two inputs have the same section, and only one of them writes there. Linkers make one section that is writable.
+    for mode in ("static", "pie"):
+        yield f"joined-{mode}", {"reads.c": JOINED[0], "writes.c": JOINED[1]}, ["-O1"], [*MODES[mode], "-nostdlib", "-Wl,--gc-sections"]
     yield "twins-static", {"twins.c": TWINS}, ["-O1", "-fno-pie", "-fcf-protection=none", "-fno-asynchronous-unwind-tables"], ["-static", "-nostdlib"]
     yield "provider", {"provider.c": system_link.PROVIDER}, ["-fPIC"], ["-shared", "-Wl,-soname,libprovider.so"]
 
@@ -148,6 +165,7 @@ def damages(data, program):
         if b[4] % 4096 and a[4]+a[7] <= b[4]//4096*4096:
             change("two segments in a page", "<Q", a[0]+40, b[4]-a[4])
             break
+    change("alignment of a segment", "<Q", loads[0][0]+48, 8)
     tags = {}
     for h in heads:
         if h[1] == 2:
@@ -164,6 +182,12 @@ def damages(data, program):
                 change(name, "<q", row[0]+16, row[4]+1)
             if row:
                 change(name+" place", "<Q", row[0], row[1]+8)
+        if not program and any(r[2] == 18 for r in rows) and 30 in tags:
+            change("flag for fixed thread offsets", "<Q", tags[30][0]+8, tags[30][1] & ~0x10)
+        relro = next((h for h in heads if h[1] == 0x6474e552), None)
+        copy = next((r[1] for r in rows if r[2] == 5), None)
+        if relro and copy:
+            change("RELRO over a copy", "<Q", relro[0]+40, copy//4096*4096+4096-relro[4])
     for at, size in ((7, 8), (23, 2)):
         if at in tags and size in tags:
             for row in range(near(tags[at][1]), near(tags[at][1])+tags[size][1], 24):
@@ -173,6 +197,8 @@ def damages(data, program):
     if 23 in tags and 1 in tags:
         at = near(tags[23][1])
         change("jump slot", "<I", at+12, u("<I", data, at+12)[0]+1)
+        if u("<I", data, at+8)[0] == 7:
+            change("addend of a jump slot", "<q", at+16, 1)
     if 25 in tags and tags[27][1]:
         change("constructor count", "<Q", tags[27][0]+8, tags[27][1]-8)
     if 6 in tags and 0x6ffffef5 in tags:
@@ -375,6 +401,21 @@ def link(job):
     return out
 
 
+def misplaced(checker, folder):
+    """A copied variable has the alignment that it has in its library. The library changes after the link, so the copy no longer fits."""
+    folder.mkdir()
+    for align in (8, 4096):
+        words = "".join(f".globl {n}\n.type {n},@object\n.size {n},8\n" for n in "vw")
+        note = '.section .note.GNU-stack,"",@progbits\n'
+        run("as", "-o", folder/f"{align}.o", source=f"{words}.data\n.balign {align}\n.zero 64\nv: .quad 7\nw: .quad 8\n{note}")
+        run("ld.bfd", "-shared", "-soname", "l.so", folder/f"{align}.o", "-o", folder/"l.so")
+        run("as", "-o", folder/"m.o", source=f".globl _start\n_start: movl $w,%eax\nmovl $v,%eax\nret\n{note}")
+        args = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"m.o", folder/"l.so"]
+        run("ld.bfd", *args, "-o", folder/f"from{align}")
+    p = subprocess.run([checker, folder/"from8", folder/"from4096", "--", *args], text=True, capture_output=True)
+    return [row.split(" ")[0] for row in p.stdout.splitlines()] == ["differs", "means"]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("checker", type=Path, help="the compiled SystemLinkMeaningMain")
@@ -395,6 +436,7 @@ def main():
                     known = FAULTS.get((name, label))
                     print(f"{name:18} {compiler:6} {label:9} {problem or 'means'}{' as known' if known else ''}", flush=True)
                     bad += problem != known if known else bool(problem) and problem != REFUSED
+        require(misplaced(checker, Path(root)/"misplaced"), "a copy with too little alignment is accepted")
     require(not bad, f"{bad} problems")
 
 
