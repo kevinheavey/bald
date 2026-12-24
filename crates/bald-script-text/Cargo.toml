@@ -13,3 +13,4 @@ workspace = true
 
 [dependencies]
 bald-chroot.workspace = true
+bald-input-selection.workspace = true

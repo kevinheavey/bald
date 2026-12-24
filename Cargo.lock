@@ -24667,6 +24667,7 @@ name = "bald-script-text"
 version = "3.0.0"
 dependencies = [
  "bald-chroot",
+ "bald-input-selection",
 ]
 
 [[package]]
