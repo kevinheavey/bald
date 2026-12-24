@@ -11,12 +11,14 @@ about plain records and not about translated Rust, and is computed. A test runs 
 | Dynamic tables (124) | Written by stream 124 | | |
 | Layout (125) | Written by stream 125 | | |
 | Contents (126) | `ContentsClaim` in [ContentsStage](../verification/ContentsStage.lean) | [contents_stage.py](../verification/contents_stage.py) | Ready to prove |
-| Selection (122), unwinding (127), arguments (128) | | | Next, in this order |
+| Selection (122) | `Chosen.Claim` in [SelectionStage](../verification/SelectionStage.lean) | [selection_stage.py](../verification/selection_stage.py) | Ready to prove |
+| Unwinding (127) | `UnwindClaim` in [UnwindStage](../verification/UnwindStage.lean) | [unwind_stage.py](../verification/unwind_stage.py) | Ready to prove |
+| Arguments (128) | | | Next |
 
 ## The join
 
 [ClaimStages](../verification/ClaimStages.lean) proves `SystemEquivalentIf` for every `Pipeline` whose stages meet their claims (`join`). A pipeline has
-five functions: `select`, `scan`, `place`, `write` and `finish`. The claims compare what they return with the reference's `Selection`, `Slots` and `Places` through
+five functions: `select`, `scan`, `place`, `write` and `finish`. The claims compare what they return with the Lean linker's `Selection`, `Slots` and `Places` through
 `Meanings`, which the streams fill in. Still to be shown for Bald is that its [driver](aeneas.md#the-elf-driver) is such a pipeline.
 
 - A claim starts from `Ready`: what the earlier stages have established. No stage needs to know how another one is proved.
@@ -45,7 +47,7 @@ so it needs facts from the others:
 | `written words` | 126 | 125: slots and data that the loader fills are writable |
 | `GOT words` | 126 | 125: the GOT shares no word with a variable |
 | `unwinding` | 127 | 125: addresses of functions and of the records. 123: slots for personality routines |
-| `dynamic section`, `loader flags` | 124 | 128: the options. 121, 122: the libraries that are kept |
+| `dynamic section`, `loader flags` | 124 | 128: the options. 121, 122: the libraries that are kept. 125: the type of the file and the header for `.interp` |
 | `dynamic names`, `hash tables` | 124 | 125: the places of the tables |
 | `processor features` | 126 | 79, 122: the properties of the inputs. 125: the two headers for the note |
 | `exports` | 124 | 125: symbol values. 122: which names are exported |
@@ -55,21 +57,21 @@ so it needs facts from the others:
 | `protection` | 126 | 125: the segment and what lies in it. 126 decides which words are bound late |
 | `program headers`, `pages` | 125 | |
 
-Two more facts have no condition of their own. `File.open` has to succeed (`Completes.opens`): 124 owes tags and version tables in the right form, 125 segments that do not overlap,
+Two more facts have no condition of their own. `File.open` has to succeed (`Completes.opens`): 124 owes tags and version tables in the right form, 125 segments that do not overlap and the lemma that puts the parts together,
 and 126 readable relocation tables. And the `Extends` of the last step belongs to [89](aeneas.md#headers-of-an-ordinary-elf-file), whose proof should hold for every kind of output.
 
 ## Shared libraries as inputs
 
 `Library` is what Bald knows about a library after reading it: its own name, the needed libraries and where to look for them, a definition for each name
 that a reference can have (`x` for the default version, `x@V` for each), and the names that it needs. `Library.Reads` compares this with
-`SharedFile.read` of the reference. A definition carries what later stages use: version, binding, visibility, kind, address, size, alignment, whether it
+`SharedFile.read` of the Lean linker. A definition carries what later stages use: version, binding, visibility, kind, address, size, alignment, whether it
 is read-only once loaded, and how it meets a tentative definition of the program.
 
 `LibraryClaim` says, for a function that reads a library:
 
-- `sound`: what Bald reads agrees with the reference, if the library is `intact` and its hash table finds its definitions. Bald looks names up through
+- `sound`: what Bald reads agrees with the Lean linker, if the library is `intact` and its hash table finds its definitions. Bald looks names up through
   `.gnu.hash`, as the loader does. Two of 686 system libraries have version names that were changed later, so that their tables miss them.
-- `complete`: Bald reads what the reference reads, if the tables have the form of the ELF specification (`tidy`).
+- `complete`: Bald reads what the Lean linker reads, if the tables have the form of the ELF specification (`tidy`).
 
 Two differences are no faults. Bald keeps the definition of a version (`LibrarySymbol.marker`), which is no symbol of the program. And it checks more of the tables.
 
@@ -86,12 +88,12 @@ that both read and that are `intact` agree, and Bald refuses none that is `tidy`
 
 `Slots` is what the scan of the relocations asks for: words of the GOT, functions with a PLT entry, names of libraries that get a fixed address in this file (a copy or
 a PLT entry that all modules use), and words of input sections that the loader fills. `Enough` says that every relocation of a kept section then has a way
-to its target. It does not mention the reference's plan, because a linker can choose other slots.
+to its target. It does not mention the Lean linker's plan, because a linker can choose other slots.
 
 A linker can also change an instruction so that it needs no slot. `changes` says for which relocations Bald does that. The others need theirs. The later stage that
 writes the instructions uses the same function, so scan and writer cannot disagree. The code before a relocation limits what may change (`changeable`, `simpler`).
 
-`Slots.Claim` says that the slots are enough whenever the scan succeeds, and that it succeeds if the reference accepts all relocations. Stream 86's
+`Slots.Claim` says that the slots are enough whenever the scan succeeds, and that it succeeds if the Lean linker accepts all relocations. Stream 86's
 `program_section` and `library_section` already say which uses and slots each relocation adds. What is left is to show that these give `serves` for each case,
 and that one slot serves all relocations of the same kind and name.
 
@@ -100,11 +102,36 @@ sections of the PLT, and the loader's relocations. It does not follow the code t
 enough: small C and C++ programs in most kinds of output, and random links. Then it leaves out one slot at a time. That breaks a relocation for 2,690 of 4,953 slots of Bald, for
 example. The rest have another way or are not used by the kept code. For one file of Bald and 12 of GNU ld, the search for the places of sections fails, so the test says nothing about them.
 
+## Selection
+
+`Chosen` is what Bald knows once names are bound and unused sections are gone: the objects and libraries of the link, the definition of each name, the
+exported names with version and visibility, and the sections that stay. `Fits` compares it with the `Selection` of the Lean linker, for inputs that are
+already open. That Bald opens the same files with the same options belongs to 121 and 128.
+
+- The same objects and the same libraries. The order of the objects can differ: in a group of archives, Bald and GNU ld put a member that is loaded later beside the others of
+  its archive. So the statement identifies a file by its name, and by a number if several files have the same.
+- The same definition for each name that a kept relocation, an unwind record of kept code, the entry point, `-u` or an export uses. Other names can differ.
+- The same exports. Some more are allowed, such as `_end` (`incidental`).
+- Which sections stay is Bald's choice. They only have to include what the loader runs, the definitions of the names above, and all that the kept
+  sections and their unwind records refer to. `Fits.home` and `Fits.closed` say this in the form that the later stages need.
+
+`Chosen.Claim` leaves out the links that `System.beyond` names, and those whose relocations the Lean linker refuses.
+
+The proofs of 80 to 82 cover the search in archives, the competition of ordinary definitions and the collection of sections. Missing are definitions in libraries, tentative
+storage that meets one, versions, visibility and exports.
+
+[The test](../verification/selection_stage.py) takes the choice from Bald's own reports: the files from `--trace`, the removed sections from
+`--print-gc-sections`, and the definition of a name from its address in the symbol table and the section that `-Map` has there. `--cref` is no help, because it ranks the definitions again
+instead of asking the resolver. On 2026-12-24, 386 links of Bald fitted: C and C++ programs in every kind of output, also with `libc.a`, and random links. They use 37,399 names. For 1,571 of
+them the file does not show the definition, mostly because nothing defines them. For these the test takes the Lean linker's choice, so it says nothing about them. It noticed each of 5,408 changes of one definition, export, file or section.
+The reports name a section only by its name, so if a file has several of the same name and not all are gone, the test counts them as kept.
+
 ## Contents
 
 `ContentsClaim` is about a function that writes section contents, words of the GOT, PLT code and the loader's relocations. It gets the program, the kept sections,
 the places from the layout and the slots with their keys, and changes only its own `zone` of the file.
 
+- `named`: a relocation of the loader names no other dynamic symbols than those in `Spots.rows`, which 124 makes.
 - `filled`: each slot does what its key asks for (`Spots.Filled`), also a slot that no kept code uses. `holds` has one case for each kind of slot, in the
   words of `Means`: `points`, `initial`, `general`, `self`, and `calls` for a PLT entry.
 - `delivers`: the conditions that [126 owes](#who-owes-which-condition), about each later file with the same bytes in the zone.
@@ -112,19 +139,35 @@ the places from the layout and the slots with their keys, and changes only its o
 The way there: `Slots.Enough` gives each relocation its slot, `filled` says what is in it, and the proofs of 87 say which number a field gets for a given address. Then each
 relocation meets `Case.field` or `Case.access`. `Before` stands for what the layout has established. It is a parameter until 125 has its statement.
 
-[The test](../verification/contents_stage.py) looks at every word of the GOT and every PLT entry of a file and asks for a name of the program that explains it. On 2026-12-24 it
+[The test](../verification/contents_stage.py) looks at every word of the GOT and every PLT entry of a file and asks for a name of the program that explains it, and it does the same for the symbols that relocations name. On 2026-12-24 it
 explained all of them in 583 files of Bald. It also noticed each of 73 changed words. GNU ld leaves unused jump slots, so its files are not part of the test.
+
+## Unwinding
+
+`described` lists the unwind records of the inputs that describe kept code. `UnwindClaim` is about two functions: `measure` gives the sizes of
+`.eh_frame` and `.eh_frame_hdr` before anything has an address, and `write` fills them. Then `Lists` has to hold:
+
+- Each record and its header say the same as in the input. Padding can differ.
+- With `--eh-frame-hdr`, a search of the table finds the record of each function, and no other record starts in it. Rows for the PLT can come in between.
+- In a static program, the same holds for the records that GCC's startup file registers.
+
+`delivers` is the condition `unwinding` of `Means`. It should follow from `Lists`, which asks for the same in smaller parts. That is not proved.
+
+GNU ld and Bald rewrite absolute addresses in the records of an output that moves. The Lean linker refuses such inputs, as LLD does, so the claim does not cover them and 127 has nothing to prove about that.
+Nothing here says that the PLT has records of its own. Neither does `Means`.
+
+[The test](../verification/unwind_stage.py) finds the records of finished files and checks `Lists`. On 2026-12-24 it held for 101 files of Bald and 101 of GNU ld, with 32,184 records each:
+C and C++ programs in every kind of output, also with `libc.a`, and random links. It noticed each of 1,363 changed bytes in Bald's files, in the address or header of a record, its instructions, or a row of the table. It does not test
+`measure`.
 
 ## Differences that the tests of this stream found
 
 These are open. A file that shows one is not a gap in the statement.
 
 - **Distances in data, in Bald and GNU ld 2.42.** A program with `.data; .long v-.` or `.quad v-.`, where a library has `v`, gets a dynamic R_X86_64_PC32 or PC64 in GNU
-  mode. glibc 2.39 doesn't start it ("causes overflow", "unexpected reloc type 0x18"). LLD and the reference make a copy of `v`, which works.
-- **A thread-local word that stays zero, in Bald and GNU ld 2.42.** A program at a fixed address reaches `n3` by general-dynamic code through a weak name. A library after
-  `--as-needed` defines `n3` first, a later object defines it too, and nothing else needs the library. With `--export-dynamic`, the code reads the distance from a word of the
-  GOT that holds 0, has no relocation, and should hold the distance of `n3`. So it finds the wrong address. LLD and the reference are right. Seeds: 30589 of
-  `system_link_meaning_random.py`, where GNU ld is right.
-- **`--dynamic-list` with `-Bsymbolic-functions`, in the reference.** GNU ld and Bald bind data that the list does not name to the library itself. The reference leaves it open (seed 30484).
-- **`--exclude-libs ALL`, in the reference.** A weak definition of an object wins, and an archive has others of the same name. GNU ld and Bald export the
-  winner because a library knows the name. The reference does not (seed 30692).
+  mode. glibc 2.39 doesn't start it ("causes overflow", "unexpected reloc type 0x18"). LLD and the Lean linker make a copy of `v`, which works.
+  Stream 86 changes this in Bald. Seeds from 1000000 on of `system_link_meaning_random.py` have such distances.
+- **A call of a missing weak function, in the comparison.** GNU ld and Bald write `call 0` for `if (m) m();` in code that is not position-independent. The search for the places of a file
+  takes 0 for a PLT entry and gives up. `Means` allows the call, and 129 has the search.
+- **`--exclude-libs ALL`, in the Lean linker.** A weak definition of an object wins, and an archive has others of the same name. GNU ld and Bald export the
+  winner because a library knows the name. The Lean linker does not (seed 30692).
