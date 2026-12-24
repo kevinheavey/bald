@@ -614,8 +614,8 @@ The suite replaced 379 Kani harnesses:
 - [UndefinedNames](../verification/aeneas/UndefinedNames.lean): what Bald binds a name to if no object defines it, for a
   static x86-64 link without libraries. `pending` lists exactly the candidates that nothing has defined. For each of them
   `bind_all` takes one step and changes no other global. The name then stays undefined, is left to TLS relaxation, or is
-  defined by Bald, which happens only for names that the reference lets a linker define. The theorems assume distinct
-  numbers and a trait that answers questions about the script, sections and libraries of the link.
+  defined by Bald, which happens only for names that are not `LinkReserved.ordinary`. The theorems assume distinct numbers,
+  no `--physical-image-base`, and a trait that answers questions about the script, sections and libraries of the link.
 - [AssignedNames](../verification/aeneas/AssignedNames.lean): Bald finds the global of a name or adds one behind all others.
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
@@ -624,6 +624,13 @@ The suite replaced 379 Kani harnesses:
   candidates and positional history have the entries of every shard, in shard order. `candidates_exact`: if the numbers of
   each shard follow those of the shard before it, the joined undefined names are exactly the globals of rank 0, ascending.
   So no number is in the list twice.
+- [UndefinedCandidates](../verification/aeneas/UndefinedCandidates.lean): the undefined names that can make Bald refuse a link,
+  except with `-r`. `candidates_exact`: they are the listed names that need a definition, in order. `strong_found`: a name of
+  the list that nothing defines and that has a strong reference is always one of them. In LLD mode a weak definition that was
+  lost with its COMDAT copy is an exception.
+- [FoundReferences](../verification/aeneas/FoundReferences.lean): in GNU mode, Bald finds every use of such a name by a relocation
+  of a section that the output keeps (`uses_found`). It assumes that the iterator over the relocations of a section ends. Which
+  sections are kept, which symbol a relocation names and which unwind tables are dead come from functions that are not translated.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the

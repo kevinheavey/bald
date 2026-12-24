@@ -1222,3 +1222,11 @@ models = { "bald_script_sections.Sections" = "Unit", script_note_contiguous = "f
 cases = "NoteGroupCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step"]
 modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["inside"] }
+
+[undefined-collect]
+roots = ["crate::candidates::undefined_candidates", "crate::file_references"]
+include = ["bald_resolve_types::_", "bald_input_types::_"]
+opaque = ["bald_input_types::_::section_name", "bald_input_types::_::relas_for", "bald_input_types::_::section_bytes", "bald_resolve_types::NameIndex"]
+cases = "UndefinedCandidatesCases"
+arbitrary = true
+modules = { Straight = [], LoopRounds = [], UndefinedCandidates = ["needed", "undefined_only", "candidates_exact", "strong_found"], FoundReferences = ["uses_found"] }

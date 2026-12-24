@@ -558,3 +558,5 @@ MarkedName	resolve-assign	src/lib.rs	Some(StrongReference::Forced)	Some(StrongRe
 GatheredLists	resolve-shard-state	src/lib.rs	self.undefined.extend_from_slice(&shard.undefined);	self.undefined.extend_from_slice(&shard.tls_candidates);	some [1, 2, 3]	some [4]	ShardLists	gathered
 SeenCommon	resolve-shard-state	src/lib.rs	self.has_common |= shard.saw_common;	self.has_common = shard.saw_common;	some true	some false	ShardLists	gathered
 OpenGlobals	resolve-shard-state	src/lib.rs	if global.rank == RANK_UNDEF {	if global.rank != RANK_UNDEF {	some [7, 9]	some [8]	ShardLists	undefined_exact
+StrongOnly	undefined-collect	src/candidates.rs	let strong = global.strong_ref().is_some();	let strong = global.strong_ref().is_none();	some [1]	some [2]	UndefinedCandidates	needed
+FoundUses	undefined-collect	src/lib.rs	if dead || in_dead_record(&records, relocation.r_offset) {	if !dead || in_dead_record(&records, relocation.r_offset) {	some [(1, 0, 24)]	some []	FoundReferences	uses_found

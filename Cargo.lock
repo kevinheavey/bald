@@ -25341,14 +25341,17 @@ dependencies = [
 name = "bald-undefined-collect"
 version = "1.0.0"
 dependencies = [
+ "bald-byte-search",
  "bald-eh-frame-live",
  "bald-eh-frame-policy",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-layout-script-flags",
  "bald-par",
  "bald-rayon",
+ "bald-reloc-records",
  "bald-resolve-types",
  "bald-script-sections",
  "bald-undefined-references",
