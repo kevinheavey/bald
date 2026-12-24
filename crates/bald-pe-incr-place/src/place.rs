@@ -170,15 +170,6 @@ pub fn place(
     }
     let keys = state.section_keys.get(oi, object.data, || bald_pe_incr_model::keys::section_keys(par, object, &roles));
     let detail = state.objects[oi].detail.as_ref().ok_or_else(|| format!("{} has no patch record yet", object.name))?;
-    // A patch leaves kept DWARF out (`CoffObject::keep_dwarf` is the full
-    // link's): it would clear the object's units, leaving holes in `.debug_*`.
-    let dwarf = |name: &[u8]| bald_coff_types::section_family::is_dwarf(name);
-    if detail.sections.iter().any(|s| dwarf(&state.outputs[s.out as usize].name))
-        || (state.keeps_dwarf || state.outputs.iter().any(|o| dwarf(&o.name)))
-            && (0..object.sections.len()).any(|si| dwarf(object.section_name_at(si)))
-    {
-        return Err(format!("{} has DWARF sections a patch would not rewrite", object.name).into());
-    }
     // The C runtime's control-flow guard pointers (`.00cfg`, merged into
     // `.rdata`), which the load config names and the loader writes, change
     // only in a full link. No object an edit loop changes contributes any;
@@ -228,7 +219,7 @@ pub fn place(
     // Each external definition's name key, hashed once and in parallel: a
     // Debug object defines tens of thousands (0 for other symbols).
     let symbol_keys: Vec<u128> = par
-        .iter(&object.symbols)
+        .iter(&object.symbols[..])
         .map(|s| if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL { key(object.symbol_name(s)) } else { 0 })
         .collect();
     // Keeping a usable public entry avoids dirtying loader-table pages for

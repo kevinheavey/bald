@@ -151,7 +151,7 @@ pub fn detail(
     let section_ordered: Vec<Option<_>> = keys.iter().map(|key| rows.get(key.as_slice()).copied()).collect();
     use rayon::prelude::*;
     let claims: Vec<_> = par
-        .iter(&object.symbols)
+        .iter(&object.symbols[..])
         .filter_map(|symbol| {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                 return None;

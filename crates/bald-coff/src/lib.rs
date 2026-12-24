@@ -34,18 +34,19 @@ pub struct CoffObject<'a> {
     pub lto_generated: bool,
     /// A directive-only view of a selected LLVM IR input: the names it defines.
     pub lto_summary: Option<Box<[&'a [u8]]>>,
-    pub symbols: Vec<Symbol>,
+    pub symbols: Symbols,
     symbol_records: &'a [u8],
     symbol_format: SymbolFormat,
     defined_external_count: usize,
     string_table_off: usize,
-    long_section_names: Vec<(u32, SectionName)>, // by section: those whose header's name starts with `/`
+    long_section_names: LongNames, // of the sections whose header's name starts with `/`
     droppable_sections: Vec<u8>,
     gnu_lto_sections: bool,
     addrsig_sections: Vec<u32>,
     zero_backed: Vec<u32>,
     info_sections: Vec<u32>,
     codeview_sections: Vec<u32>,
+    guard_sections: Vec<u32>,
     directives: Vec<Directive<'a>>,
     directive_start: usize,
     directive_options: u32, // DirectiveOption::mask_of the directives from directive_start
@@ -55,7 +56,6 @@ pub struct CoffObject<'a> {
     name_ids: bald_par::Once<(u64, Box<[u32]>)>,
     /// `marker_references`, once asked.
     markers: bald_par::Once<bool>,
-    symbol_index: bald_par::Once<SymbolIndex>, // once asked (from section planning on), symbols must not change
     section_families: SectionFamilies,
     /// Directives `retain_gnu_directives` set aside, kept for GNU's warnings.
     non_gnu_directives: Vec<Directive<'a>>,
@@ -63,14 +63,10 @@ pub struct CoffObject<'a> {
     non_gnu: bald_par::Once<bool>,
 }
 use bald_coff_directive_sources::SourceDirective as Directive;
+use bald_coff_index::long_names::{LongNames, SectionName};
 use bald_coff_index::raw_sections::RawSectionsCache;
 use bald_coff_index::section_headers::SectionHeaders;
-use bald_coff_index::{SectionFamilies, SymbolIndex, inline_name};
-#[derive(Clone, Copy)]
-struct SectionName {
-    start: usize,
-    end: usize,
-}
+use bald_coff_index::{Indexer, SectionFamilies, SymbolIndex, inline_name, symbols::Symbols};
 use bald_coff_types::sections::long_name_offset;
 impl<'a> CoffObject<'a> {
     pub fn parse(name: impl Into<String>, data: &'a [u8]) -> bald_error_core::Result<CoffObject<'a>> {
@@ -87,7 +83,7 @@ impl<'a> CoffObject<'a> {
     /// symbol of a Debug object is most of parsing it.
     pub fn parse_light(name: impl Into<String>, data: &'a [u8]) -> bald_error_core::Result<CoffObject<'a>> {
         ParsedHeaders::read(name.into(), data)
-            .and_then(|headers| headers.finish((Vec::new(), 0)))
+            .and_then(|headers| headers.finish(Default::default()))
             .with_kind(ErrorKind::InvalidInput)
     }
     /// [`Self::parse_light`] of an archive member whose selection facts were
@@ -121,7 +117,7 @@ impl<'a> CoffObject<'a> {
                 data,
                 header,
                 sections: SectionHeaders::default(),
-                symbols: Vec::new(),
+                symbols: Symbols::default(),
                 selected_comdats: Vec::new(),
                 hotpatch_padding: 0,
                 lto_generated: false,
@@ -130,20 +126,20 @@ impl<'a> CoffObject<'a> {
                 symbol_format,
                 defined_external_count: 0,
                 string_table_off: 0,
-                long_section_names: Vec::new(),
+                long_section_names: LongNames::default(),
                 droppable_sections: Vec::new(),
                 gnu_lto_sections: false,
                 addrsig_sections: Vec::new(),
                 zero_backed: Vec::new(),
                 info_sections: Vec::new(),
                 codeview_sections: Vec::new(),
+                guard_sections: Vec::new(),
                 directive_options: DirectiveOption::mask_of(directives.iter().map(|d| d.name())),
                 directives,
                 directive_start: 0,
                 raw_directives,
                 name_ids: Default::default(),
                 markers: Default::default(),
-                symbol_index: Default::default(),
                 section_families: Default::default(),
                 non_gnu_directives: Vec::new(),
                 non_gnu: Default::default(),
@@ -261,13 +257,14 @@ impl<'a> ParsedHeaders<'a> {
         let strings = StringTable::new(string_table_off, &data[string_table_off..string_table_end]);
         Ok(Self { name, data, header, sections, symbol_records, symbol_format, strings })
     }
-    fn decode_symbols(&mut self) -> Result<(Vec<Symbol>, usize)> {
+    fn decode_symbols(&mut self) -> Result<(Symbols, usize)> {
         let Self { ref name, ref header, symbol_records, symbol_format, strings, .. } = *self;
         let nsec = self.sections.len();
         let nsym = header.number_of_symbols as usize;
         let bigobj = symbol_format == SymbolFormat::BigObj;
         let mut symbols = vec![Symbol::placeholder(); nsym];
         let mut defined_external_count = 0usize;
+        let mut index = Indexer::default();
         let mut i = 0;
         while i < nsym {
             let mut sym = if bigobj {
@@ -314,22 +311,24 @@ impl<'a> ParsedHeaders<'a> {
             if sym.storage_class == IMAGE_SYM_CLASS_SECTION && sym.section_number == 0 {
                 declare_section(&mut self.sections, &mut sym, strings.bytes)?;
             }
+            index.note(i as u32, &sym);
             symbols[i] = sym;
             // The array was initialized with empty placeholders, so auxiliary
             // slots already line up with their raw symbol-table indices.
             i = next;
         }
-        Ok((symbols, defined_external_count))
+        Ok((Symbols::indexed(symbols, index.finish()), defined_external_count))
     }
-    fn finish(self, (symbols, defined_external_count): (Vec<Symbol>, usize)) -> Result<CoffObject<'a>> {
+    fn finish(self, (symbols, defined_external_count): (Symbols, usize)) -> Result<CoffObject<'a>> {
         let Self { name, data, header, sections, symbol_records, symbol_format, strings } = self;
-        let mut long_section_names = Vec::new();
+        let mut long_section_names = LongNames::default();
         let mut droppable_sections = Vec::with_capacity(sections.len());
         let mut gnu_lto_sections = false;
         let mut addrsig_sections = Vec::new();
         let mut zero_backed = Vec::new();
         let mut info_sections = Vec::new();
         let mut codeview_sections = Vec::new();
+        let mut guard_sections = Vec::new();
         let mut section_families = SectionFamilies::default();
         let mut directives = Vec::new();
         let mut directive_start = 0;
@@ -346,7 +345,7 @@ impl<'a> ParsedHeaders<'a> {
                     .with_context(|| format!("{name}: section {i} has invalid long-name offset `{text}`"))?;
                 let string = strings.name(&name, offset, "section", i)?;
                 let start = strings.start + offset;
-                long_section_names.push((i as u32, SectionName { start, end: start + string.len() }));
+                long_section_names.set(i, SectionName { start, end: start + string.len() });
                 string
             };
             if section_name == b".drectve" {
@@ -377,6 +376,8 @@ impl<'a> ParsedHeaders<'a> {
             gnu_lto_sections |= section_name.starts_with(b".gnu.lto_");
             if section_name.starts_with(b".debug$") {
                 codeview_sections.push(i as u32);
+            } else if is_guard_table(section_name) {
+                guard_sections.push(i as u32);
             }
             if section_name == b".llvm_addrsig" {
                 addrsig_sections.push(i as u32);
@@ -404,18 +405,21 @@ impl<'a> ParsedHeaders<'a> {
             zero_backed,
             info_sections,
             codeview_sections,
+            guard_sections,
             directive_options: DirectiveOption::mask_of(directives[directive_start..].iter().map(|d| d.name())),
             directives,
             directive_start,
             raw_directives,
             name_ids: Default::default(),
             markers: Default::default(),
-            symbol_index: Default::default(),
             section_families,
             non_gnu_directives: Vec::new(),
             non_gnu: Default::default(),
         })
     }
+}
+fn is_guard_table(name: &[u8]) -> bool {
+    matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y" | b".gehcont$y" | b".sxdata")
 }
 #[cold]
 fn declare_section(sections: &mut SectionHeaders<'_>, symbol: &mut Symbol, strings: &[u8]) -> Result<()> {
@@ -521,9 +525,7 @@ impl<'a> CoffObject<'a> {
         (target.section_number > 0 && (suffix == b".default" || suffix.starts_with(b".default."))).then_some(target)
     }
     pub fn symbol_index(&self) -> &SymbolIndex {
-        let index = self.symbol_index.get_or_init(|| SymbolIndex::of(&self.symbols));
-        debug_assert_eq!(index, &SymbolIndex::of(&self.symbols));
-        index
+        self.symbols.index()
     }
     /// The external symbols and their indices, in order; `named_symbols` has the weak externals too.
     pub fn externals(&self) -> impl Iterator<Item = (usize, &Symbol)> + Clone {
@@ -572,11 +574,7 @@ impl<'a> CoffObject<'a> {
         if name[0] != b'/' { inline_name(name) } else { self.long_section_name(index) }
     }
     fn long_section_name(&self, index: usize) -> &[u8] {
-        // Only short names can put a long one before its section's index.
-        let names = &self.long_section_names[..self.long_section_names.len().min(index + 1)];
-        let near = &names[index.saturating_sub(self.sections.len() - self.long_section_names.len())..];
-        let at = near.binary_search_by_key(&(index as u32), |&(section, _)| section);
-        let name = near[at.expect("parsing noted every long name")].1;
+        let name = self.long_section_names.get(index).expect("parsing noted every long name");
         &self.data[name.start..name.end]
     }
     #[inline]
@@ -600,11 +598,7 @@ impl<'a> CoffObject<'a> {
         self.symbol_records = &data[records..records + self.symbol_records.len()];
         self.data = data;
         for (index, name, contents) in sections {
-            let name = (index as u32, SectionName { start: name.start, end: name.end });
-            match self.long_section_names.binary_search_by_key(&name.0, |&(section, _)| section) {
-                Ok(at) => self.long_section_names[at] = name,
-                Err(at) => self.long_section_names.insert(at, name),
-            }
+            self.long_section_names.set(index, SectionName { start: name.start, end: name.end });
             self.sections[index].name[0] = b'/';
             self.sections[index].pointer_to_raw_data = contents.start;
             self.sections[index].size_of_raw_data = contents.end - contents.start;
@@ -683,6 +677,10 @@ impl<'a> CoffObject<'a> {
         Ok(types.selected())
     }
     /// The `.debug$` sections and their indices, in order.
+    /// The `.gfids$y` tables and their kind, and `.sxdata`, in order.
+    pub fn guard_sections(&self) -> impl Iterator<Item = usize> + '_ {
+        self.guard_sections.iter().map(|&at| at as usize)
+    }
     pub fn codeview_sections(&self) -> impl Iterator<Item = (usize, &SectionHeader)> {
         self.codeview_sections.iter().map(|&at| (at as usize, &self.sections[at as usize]))
     }
@@ -803,7 +801,8 @@ fn object_header(name: &str, data: &[u8]) -> Result<(ObjectHeader, SymbolFormat)
 fn section_is_droppable(section: &SectionHeader, name: &[u8]) -> bool {
     section.characteristics & IMAGE_SCN_LNK_REMOVE != 0
         // `.voltbl` is MSVC's volatile metadata, which link.exe consumes (LLD #44456).
-        || matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y" | b".gehcont$y" | b".sxdata" | b".voltbl")
+        || is_guard_table(name)
+        || name == b".voltbl"
         || name == b".llvm_addrsig"
         || name == b".llvm.call-graph-profile"
         || name == b".debug"

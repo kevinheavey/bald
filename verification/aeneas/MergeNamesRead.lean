@@ -101,6 +101,116 @@ theorem Reads.more {self : NameInputs} {first : Nat} {hs : List Header} (old : R
     subst here
     exact ⟨s,at_,ran⟩
 
+/-- The state of the loop over a chunk after its headers `hs`. -/
+def ChunkState (self : NameInputs) (first : Nat) (aligns : List Std.U64) (data : List (Slice Std.U8))
+    (x : (Slice Std.U64) × (Slice (Slice Std.U8)) × (Slice Std.U32) × ChunkNames × (core.ops.range.Range Std.Usize)) (hs : List Header) : Prop :=
+  hs.length ≤ aligns.length ∧ x.2.2.2.2.start.val = hs.length ∧ x.2.2.2.2.end.val = aligns.length ∧
+    x.1.val = hs.map (·.align) ++ aligns.drop hs.length ∧ x.2.1.val = hs.map (·.data) ++ data.drop hs.length ∧ x.2.2.1.val.length = aligns.length ∧
+    Read self first hs x.2.2.2.1 (x.2.2.1.val.map (·.val))
+
+/-- What the loop over a chunk gives. -/
+def ChunkEnd (self : NameInputs) (first n : Nat) (r : (core.result.Result Unit anyhow.Error) × (Slice Std.U64) × (Slice (Slice Std.U8)) × (Slice Std.U32) × (alloc.vec.Vec NameStats) ×
+    (std.collections.hash.map.HashMap (Std.U32 × (Slice Std.U8)) Std.Usize)) : Prop :=
+  r.2.2.1.val.length = n ∧ r.2.1.val.length = n ∧ r.2.2.2.1.val.length = n ∧ ∀ u, r.1 = .Ok u → ∃ hs : List Header, hs.length = n ∧ r.2.2.1.val = hs.map (·.data) ∧
+    r.2.1.val = hs.map (·.align) ∧ Read self first hs ⟨r.2.2.2.2.1,r.2.2.2.2.2⟩ (r.2.2.2.1.val.map (·.val))
+
+theorem chunk_step (self : NameInputs) (first : Std.Usize) (aligns : Slice Std.U64) (data : Slice (Slice Std.U8))
+    (one : data.val.length = aligns.val.length) (small : first.val + aligns.val.length < 2^32) (room : Room self first.val aligns.val.length) :
+    ∀ x, (∃ hs, ChunkState self first.val aligns.val data.val x hs) →
+      Gives (NameInputs.read_chunk_loop.body self.storage self.files self.merge_inputs self.naming self.representatives self.fragments first x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2) fun r =>
+        match r with | cont y => ∃ hs, ChunkState self first.val aligns.val data.val y hs | done r => ChunkEnd self first.val aligns.val.length r := by
+  have wide : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
+  rintro ⟨aligns1,data1,locals1,found,range⟩ ⟨hs,within,at_,stop,h1,h2,h3,known⟩
+  dsimp only at at_ stop h1 h2 h3 known ⊢
+  unfold NameInputs.read_chunk_loop.body
+  dsimp only
+  have long1 : aligns1.val.length = aligns.val.length := by rw [h1]; simp; omega
+  have long2 : data1.val.length = aligns.val.length := by rw [h2]; simp; omega
+  refine Gives.step fun x next => ?_
+  obtain ⟨over,go⟩ := next_range x next
+  obtain ⟨o,range1⟩ := x
+  dsimp only at over go
+  cases o with
+  | none =>
+    have all : hs.length = aligns.val.length := by have := over rfl; omega
+    refine Gives.ret (show ChunkEnd .. from ⟨long2,long1,h3,fun u _ => ⟨hs,all,?_,?_,known⟩⟩)
+    · dsimp only; rw [h2,List.drop_eq_nil_of_le (by omega)]; simp
+    · dsimp only; rw [h1,List.drop_eq_nil_of_le (by omega)]; simp
+  | some k =>
+    obtain ⟨rfl,lt,next_,same⟩ := go _ rfl
+    obtain ⟨si',run,wraps,sum⟩ := Straight.plusSize first range.start (by omega)
+    refine Gives.step fun si si_ => ?_
+    obtain rfl : si = si' := by
+      first
+        | exact same_value (si_.symm.trans run)
+        | exact (same_value si_).symm.trans wraps
+    refine Gives.step fun s s_ => Gives.step fun res res_ => ?_
+    have s_ := at_slice s s_
+    cases res with
+    | Err e =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+      refine Gives.step fun r1 r1_ => Gives.ret (show ChunkEnd .. from ⟨long2,long1,h3,fun u no => ?_⟩)
+      obtain ⟨v,_,r1_⟩ := bound r1_
+      have := same_value r1_
+      dsimp only at no
+      rw [← this] at no; cases no
+    | Ok h =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+      refine Gives.step fun id id_ => Gives.step fun i i_ => Gives.step fun own own_ => Gives.step fun aligns2 set1 => Gives.step fun data2 set2 =>
+        Gives.step fun added add => Gives.step fun num num_ => Gives.step fun locals2 set3 => Gives.ret ?_
+      have id_ := at_slice id id_
+      have i_ := index_placeOf id i i_
+      have here : si.val = first.val + hs.length := by omega
+      have own_ : own = ownOf self si.val := by
+        unfold ownOf
+        rw [id_]
+        split at own_
+        · rename_i eq
+          obtain ⟨f,f_,own_⟩ := bound own_
+          have f_ := at_slice f f_
+          rw [f_]
+          dsimp only
+          rw [ite_eq_left (by rw [← i_,eq])]
+          exact (same_value own_).symm
+        · rename_i ne
+          have none_ := (same_value own_).symm
+          have ne : placeOf id ≠ si.val := fun e => ne (UScalar.eq_of_val_eq (i_.trans e))
+          rw [none_]
+          split
+          · rename_i r f one _
+            cases one
+            rw [ite_eq_right ne]
+          · rfl
+      have reads := known.reads.more (h := h) (by rw [← here]; exact s_) res_
+      obtain ⟨roomF,roomB⟩ := room (hs ++ [h]) (by simp; omega) reads
+      rw [tally_append] at roomF roomB
+      have f1 : tally (fragsOf self) (first.val + hs.length) [h] = (own.map (·.val)).getD 0 := by simp [tally,fragsOf,own_,here]
+      have b1 : tally (bytesOf self) (first.val + hs.length) [h] = (own.map fun _ => h.size.val).getD 0 := by simp [tally,bytesOf,own_,here]
+      have made := chunk_add found h own known.index (by rw [known.frags,← f1]; exact roomF) (by rw [known.bytes,← b1]; exact roomB) added add
+      obtain ⟨slot,found1⟩ := added
+      obtain ⟨index,addF,addB⟩ := made
+      dsimp only at index addF addB set3 ⊢
+      have few := known.few
+      have long := addF.long
+      simp only [List.length_map] at long
+      obtain ⟨al,m,row,le⟩ := addF.here
+      have slot_ := (List.getElem?_eq_some_iff.mp row).1
+      rw [List.length_map] at slot_
+      have cast : num.val = slot.val := by rw [← same_value num_,UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (show slot.val < 2^32 by omega)
+      have set1 := (set_slice _ set1).2
+      have set2 := (set_slice data2 (by unfold store at set2; exact set2)).2
+      have set3 := (set_slice _ set3).2
+      rw [at_] at set1 set2 set3
+      refine ⟨hs ++ [h],by simp; omega,by simp; omega,by rw [same]; exact stop,?_,?_,by rw [set3]; simpa using h3,⟨reads,index,?_,?_,?_,?_⟩⟩
+      · rw [set1,h1,put_next (f := (·.align)) rfl (by omega) h]; simp
+      · rw [set2,h2,put_next (f := (·.data)) rfl (by omega) h]; simp
+      · rw [set3,List.map_set,cast]
+        refine Located.more (l := slot.val) (a := al) (m := m) (known.located.grows (fun j lt => List.getElem?_set_ne (by omega)) addF.keeps) ?_ row le
+        exact List.getElem?_set_self (by rw [List.length_map]; omega)
+      · rw [tally_append,f1,← known.frags]; exact addF.total
+      · rw [tally_append,b1,← known.bytes]; exact addB.total
+      · simp; omega
+
 theorem read_chunk_sound (self : NameInputs) (first : Std.Usize) (aligns : Slice Std.U64) (data : Slice (Slice Std.U8)) (locals : Slice Std.U32)
     (one : data.val.length = aligns.val.length) (two : locals.val.length = aligns.val.length) (small : first.val + aligns.val.length < 2^32) (room : Room self first.val aligns.val.length) :
     Gives (self.read_chunk first aligns data locals ⟨alloc.vec.Vec.new _,⟨[]⟩⟩) fun r => r.2.1.val.length = aligns.val.length ∧ r.2.2.2.1.val.length = aligns.val.length ∧
@@ -109,104 +219,12 @@ theorem read_chunk_sound (self : NameInputs) (first : Std.Usize) (aligns : Slice
   unfold NameInputs.read_chunk
   refine Gives.step fun r loop => ?_
   unfold NameInputs.read_chunk_loop at loop
-  have wide : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
-  refine (Gives.loops (post := fun r : (core.result.Result Unit anyhow.Error) × (Slice Std.U64) × (Slice (Slice Std.U8)) × (Slice Std.U32) × (alloc.vec.Vec NameStats) ×
-      (std.collections.hash.map.HashMap (Std.U32 × (Slice Std.U8)) Std.Usize) => Gives (ok (r.1,r.2.2.1,(⟨r.2.2.2.2.1,r.2.2.2.2.2⟩ : ChunkNames),r.2.1,r.2.2.2.1)) _)
-    (fun x => ∃ hs : List Header, hs.length ≤ aligns.val.length ∧ x.2.2.2.2.start.val = hs.length ∧ x.2.2.2.2.end.val = aligns.val.length ∧
-      x.1.val = hs.map (·.align) ++ aligns.val.drop hs.length ∧ x.2.1.val = hs.map (·.data) ++ data.val.drop hs.length ∧ x.2.2.1.val.length = aligns.val.length ∧
-      Read self first.val hs x.2.2.2.1 (x.2.2.1.val.map (·.val))) ?_
-    ⟨[],Nat.zero_le _,rfl,by simp,by simp,by simp,two,⟨fun j h at_ => by simp at at_,by simpa [alloc.vec.Vec.new] using indexed_empty,fun j h at_ => by simp at at_,
-      by simp [total,tally,alloc.vec.Vec.new],by simp [total,tally,alloc.vec.Vec.new],by simp [alloc.vec.Vec.new]⟩⟩ r loop)
-  · rintro ⟨aligns1,data1,locals1,found,range⟩ ⟨hs,within,at_,stop,h1,h2,h3,known⟩
-    dsimp only at at_ stop h1 h2 h3 known
-    unfold NameInputs.read_chunk_loop.body
-    dsimp only
-    have long1 : aligns1.val.length = aligns.val.length := by rw [h1]; simp; omega
-    have long2 : data1.val.length = aligns.val.length := by rw [h2]; simp; omega
-    refine Gives.step fun x next => ?_
-    obtain ⟨over,go⟩ := next_range x next
-    obtain ⟨o,range1⟩ := x
-    dsimp only at over go
-    cases o with
-    | none =>
-      have all : hs.length = aligns.val.length := by have := over rfl; omega
-      refine Gives.ret (Gives.ret ⟨long2,long1,h3,fun u _ => ⟨hs,all,?_,?_,known⟩⟩)
-      · dsimp only; rw [h2,List.drop_eq_nil_of_le (by omega)]; simp
-      · dsimp only; rw [h1,List.drop_eq_nil_of_le (by omega)]; simp
-    | some k =>
-      obtain ⟨rfl,lt,next_,same⟩ := go _ rfl
-      obtain ⟨si',run,wraps,sum⟩ := Straight.plusSize first range.start (by omega)
-      refine Gives.step fun si si_ => ?_
-      obtain rfl : si = si' := by
-        first
-          | exact same_value (si_.symm.trans run)
-          | exact (same_value si_).symm.trans wraps
-      refine Gives.step fun s s_ => Gives.step fun res res_ => ?_
-      have s_ := at_slice s s_
-      cases res with
-      | Err e =>
-        simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
-        refine Gives.step fun r1 r1_ => Gives.ret (Gives.ret ⟨long2,long1,h3,fun u no => ?_⟩)
-        obtain ⟨v,_,r1_⟩ := bound r1_
-        have := same_value r1_
-        dsimp only at no
-        rw [← this] at no; cases no
-      | Ok h =>
-        simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
-        refine Gives.step fun id id_ => Gives.step fun i i_ => Gives.step fun own own_ => Gives.step fun aligns2 set1 => Gives.step fun data2 set2 =>
-          Gives.step fun added add => Gives.step fun num num_ => Gives.step fun locals2 set3 => Gives.ret ?_
-        have id_ := at_slice id id_
-        have i_ := index_placeOf id i i_
-        have here : si.val = first.val + hs.length := by omega
-        have own_ : own = ownOf self si.val := by
-          unfold ownOf
-          rw [id_]
-          split at own_
-          · rename_i eq
-            obtain ⟨f,f_,own_⟩ := bound own_
-            have f_ := at_slice f f_
-            rw [f_]
-            dsimp only
-            rw [ite_eq_left (by rw [← i_,eq])]
-            exact (same_value own_).symm
-          · rename_i ne
-            have none_ := (same_value own_).symm
-            have ne : placeOf id ≠ si.val := fun e => ne (UScalar.eq_of_val_eq (i_.trans e))
-            rw [none_]
-            split
-            · rename_i r f one _
-              cases one
-              rw [ite_eq_right ne]
-            · rfl
-        have reads := known.reads.more (h := h) (by rw [← here]; exact s_) res_
-        obtain ⟨roomF,roomB⟩ := room (hs ++ [h]) (by simp; omega) reads
-        rw [tally_append] at roomF roomB
-        have f1 : tally (fragsOf self) (first.val + hs.length) [h] = (own.map (·.val)).getD 0 := by simp [tally,fragsOf,own_,here]
-        have b1 : tally (bytesOf self) (first.val + hs.length) [h] = (own.map fun _ => h.size.val).getD 0 := by simp [tally,bytesOf,own_,here]
-        have made := chunk_add found h own known.index (by rw [known.frags,← f1]; exact roomF) (by rw [known.bytes,← b1]; exact roomB) added add
-        obtain ⟨slot,found1⟩ := added
-        obtain ⟨index,addF,addB⟩ := made
-        dsimp only at index addF addB set3 ⊢
-        have few := known.few
-        have long := addF.long
-        simp only [List.length_map] at long
-        obtain ⟨al,m,row,le⟩ := addF.here
-        have slot_ := (List.getElem?_eq_some_iff.mp row).1
-        rw [List.length_map] at slot_
-        have cast : num.val = slot.val := by rw [← same_value num_,UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (show slot.val < 2^32 by omega)
-        have set1 := (set_slice _ set1).2
-        have set2 := (set_slice data2 (by unfold store at set2; exact set2)).2
-        have set3 := (set_slice _ set3).2
-        rw [at_] at set1 set2 set3
-        refine ⟨hs ++ [h],by simp; omega,by simp; omega,by rw [same]; exact stop,?_,?_,by rw [set3]; simpa using h3,⟨reads,index,?_,?_,?_,?_⟩⟩
-        · rw [set1,h1,put_next (f := (·.align)) rfl (by omega) h]; simp
-        · rw [set2,h2,put_next (f := (·.data)) rfl (by omega) h]; simp
-        · rw [set3,List.map_set,cast]
-          refine Located.more (l := slot.val) (a := al) (m := m) (known.located.grows (fun j lt => List.getElem?_set_ne (by omega)) addF.keeps) ?_ row le
-          exact List.getElem?_set_self (by rw [List.length_map]; omega)
-        · rw [tally_append,f1,← known.frags]; exact addF.total
-        · rw [tally_append,b1,← known.bytes]; exact addB.total
-        · simp; omega
+  refine Gives.loops (post := ChunkEnd self first.val aligns.val.length) (fun x => ∃ hs, ChunkState self first.val aligns.val data.val x hs)
+    (by 
+      rintro ⟨a,b,c,d,e⟩ h r ran
+      have := chunk_step self first aligns data one small room ⟨a,b,c,d,e⟩ h r ran
+      cases r <;> exact this) ⟨[],Nat.zero_le _,rfl,by simp,by simp,by simp,two,⟨fun j h at_ => by simp at at_,by simpa [alloc.vec.Vec.new] using indexed_empty,fun j h at_ => by simp at at_,
+      by simp [total,tally,alloc.vec.Vec.new],by simp [total,tally,alloc.vec.Vec.new],by simp [alloc.vec.Vec.new]⟩⟩ r loop |> fun h => Gives.ret h
 
 /-! ## All chunks -/
 

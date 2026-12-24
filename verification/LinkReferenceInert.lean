@@ -12,7 +12,7 @@ def inert : List String := [
    "no-ld-generated-unwind-info", "ld-generated-unwind-info", "disable-linker-version", "no-gdb-index",
    "no-debug-names", "no-android-memtag-note", "no-apply-dynamic-relocs", "no-execute-only", "incremental",
    "no-incremental", "sort_common", "sort-common", "traditional-format", "force-exe-suffix", "Qy",
-   "gc-keep-exported", "no-dependent-libraries", "ignore-function-address-equality",
+   "no-dependent-libraries", "ignore-function-address-equality",
    "ignore-data-address-equality", "gdb-index",
    "debug-names",
    -- Checks and messages. Problems in the input are errors here in any case.

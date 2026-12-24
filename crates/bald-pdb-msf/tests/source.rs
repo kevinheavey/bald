@@ -2,7 +2,7 @@
 //! and compares written pages by the hashes of those reads: both must give
 //! what reading and comparing through the bytes gives.
 use bald_pdb_msf::msf::Reader;
-use bald_pdb_msf_write::write::build_msf_with_block_size;
+use bald_pdb_msf_file::write::build_msf_with_block_size;
 
 #[test]
 fn file_reads_and_hashed_pages_match_the_map() {

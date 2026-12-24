@@ -43,7 +43,15 @@ fn header_references_without_idata7_group_members_before_tail() {
         }
     }
     let sorted = bald_test_support_par::par(|par| {
-        order(par, &objects, &placements, &Default::default(), contributions, CallGraphOptions::default(), &mut |_| {})
+        order(
+            par,
+            &objects,
+            &placements,
+            &Default::default(),
+            (contributions, &[]),
+            CallGraphOptions::default(),
+            &mut |_| {},
+        )
     })
     .unwrap();
     let owners: Vec<_> = sorted.iter().map(|c| c.0.object().index()).collect();

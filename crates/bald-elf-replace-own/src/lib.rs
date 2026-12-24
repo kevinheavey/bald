@@ -7,10 +7,11 @@
 //! dozens of objects filled a segment in two patches. Nothing outside the
 //! object knows where those were, so what the object has now goes where
 //! its sections of the same kind were, while it fits.
-use bald_elf_replace_elf::Elf;
+use bald_elf_replace_copies::entry::Pinned;
+use bald_elf_replace_elf::{Elf, Section, Segment};
 use bald_elf_replace_object::Object;
-use bald_elf_replace_spans::Own;
-use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
+use bald_elf_replace_spans::{Own, Taken};
+use bald_elf_types::{PF_W, PF_X, PT_LOAD, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 
 const CODE: usize = 0;
 const CONSTANTS: usize = 1;
@@ -81,6 +82,37 @@ pub fn places(image: &Elf<'_>, ranges: &[(u64, u64, bool)], pinned: impl Iterato
         }
     }
     own
+}
+
+/// Where a section stays so that each of its names (`pins`, by offset) keeps
+/// its address and room: `held` tells whether one old range has the whole of a
+/// range, and nothing `taken` before may meet it.
+pub fn stays(
+    pins: &[(u64, Pinned)],
+    section: &Section,
+    segments: &[Segment],
+    held: impl Fn(u64, u64) -> bool,
+    taken: &Taken,
+) -> Option<u64> {
+    let &(value, pinned) = pins.first()?;
+    let base = pinned.address.wrapping_sub(value);
+    let end = base.checked_add(section.size)?;
+    let permits = |segment: &Segment| {
+        segment.kind == PT_LOAD
+            && segment.vaddr <= base
+            && end <= segment.vaddr.saturating_add(segment.memsz)
+            && (section.flags & SHF_WRITE == 0 || segment.flags & PF_W != 0)
+            && (section.flags & SHF_EXECINSTR == 0 || segment.flags & PF_X != 0)
+    };
+    let keeps = |&(value, pin): &(u64, Pinned)| {
+        pin.address == base.wrapping_add(value) && value <= section.size && section.size - value <= pin.room
+    };
+    let fits = base % section.align.max(1) == 0
+        && pins.iter().all(keeps)
+        && segments.iter().any(permits)
+        && held(base, section.size)
+        && !taken.meets(base, section.size);
+    fits.then_some(base)
 }
 
 /// The kinds of place section `i` may go to: a zero-filled one only to

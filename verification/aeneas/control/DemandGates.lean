@@ -75,7 +75,7 @@ def scan : Option Expr := do
     (295,"_515",.use (.copy "(*_5).size_relocations" .bool)),
     (295,"_500",.call "bald_elf_replace::apply::apply"
       [.move "_501" .other,.move "_502" .other,.move "_503" .other,.move "_505" .other,
-       .move "_509" .other,.move "_511" .other,.move "_513" .other,.move "_515" .bool,.move "_516" .other])])
+       .move "_509" .other,.move "_511" .other,.move "_513" .other,.move "_515" .bool,.move "_516" .bool,.move "_517" .other])])
   project bool_fn_planPatch checkFlag
 
 theorem scan_eq (flag x86 : Bool) :
@@ -88,17 +88,17 @@ theorem scan_eq (flag x86 : Bool) :
 def refusal : Option Expr := do
   let g := bool_fn_applyFields
   guard (Observe.writes data_fn_applyFields [
-    (489,"_287",.use (.copy "_8" .bool)),
-    (493,"_291",.use (.bool true)),(494,"_291",.use (.bool false))])
-  guard (g.edge? 493 == some (.jump 495) && g.edge? 494 == some (.jump 495) &&
-    g.edge? 495 == some (.branch (.move "_291" .bool) 496 500))
+    (492,"_288",.use (.copy "_8" .bool)),
+    (496,"_292",.use (.bool true)),(497,"_292",.use (.bool false))])
+  guard (g.edge? 496 == some (.jump 498) && g.edge? 497 == some (.jump 498) &&
+    g.edge? 498 == some (.branch (.move "_292" .bool) 499 503))
   -- The scalar arms of bb485 are checked separately in DemandPaths.
-  guard (g.edge? 492 == some .other)
+  guard (g.edge? 495 == some .other)
   let tree ← project g {
-    entry := 489
+    entry := 492
     inputs := [("_8",.input "flag")]
-    stop pc := if pc == 492 then some (.value true) else if pc == 500 then some (.value false) else none
-    external pc w := if pc == 490 && w.place == "_288" then some (.input "x86") else none }
+    stop pc := if pc == 495 then some (.value true) else if pc == 503 then some (.value false) else none
+    external pc w := if pc == 493 && w.place == "_289" then some (.input "x86") else none }
   return .conj tree (.disj (.input "32") (.input "33"))
 
 theorem first_eq (flag x86 : Bool) (kind : Nat) :

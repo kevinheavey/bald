@@ -306,15 +306,16 @@ These results start at the command line and hold for every image that `prepare` 
   a group, nothing in it is wanted any more.
 - **Archives.** Candidates are [the ELF members of the archive](../verification/SystemLinkArchiveProofs.lean), in its order.
   Their bytes are those of the member, also in thin and nested archives.
-- **Libraries.** DT_NEEDED lists the chosen libraries in the order of the search, without repetition (`needed_chosen`).
-  Without groups this is [the order of the command line](../verification/SystemLinkLibraryProofs.lean). Bald's loop over the libraries
+- **Libraries.** DT_NEEDED lists the chosen libraries in [the order of the command line](../verification/SystemLinkSelectProofs.lean), without
+  repetition (`needed_chosen`, `arrange_sorted`), even if only a later pass over a group needs one. Bald's loop over the libraries
   [keeps the same ones](../verification/SystemLinkRetentionProofs.lean) if it gets the same use bits.
   In LLD's order, collecting sections also drops a library that the command names only with --as-needed, unless
   [a section that stays needs one of its names](../verification/SystemLinkPrepareProofs.lean) (`Remains`).
 - **Definitions.** [The best definition owns a name](../verification/SystemLinkWinnerProofs.lean): first a script's, then a strong one, then
-  tentative storage, a weak one and a library's. Among equals the first file wins.
+  tentative storage, a weak one and a library's. Among equals the first file wins. The exception is a library's strong variable with an
+  initial value, which takes the place of tentative storage unless that is hidden.
 - **Tentative definitions.** Their storage has the greatest size and alignment that any object asks for, and holds zeros at the
-  start (`common_loaded`).
+  start (`common_loaded`). It also grows to the size of a library's variable that has only zeros, and for LLD of any definition in a library.
 - **Sections.** Collection keeps [exactly the sections that are needed](../verification/SystemLinkLiveProofs.lean) (`Kept`), unchanged and in
   input order. The unwind records of a function stay exactly if its code does, and
   [keep their bytes and order](../verification/SystemLinkFrameProofs.lean).
@@ -972,7 +973,17 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
 - An archive member that initializes a tentative definition is loaded, as in GNU ld.
   With `--flavor ld.lld` the tentative definition stays.
 - `--as-needed` keeps a library when it defines a name that is strongly
-  referenced at that point, as in GNU ld.
+  referenced at that point, or initializes a tentative definition, as in GNU ld.
+- If nothing defines `__tls_get_addr`, a program does without it. Its accesses to thread-local variables take the forms for
+  its own variables or read an offset from the GOT, as the other linkers do in every program (`Lower.shed`).
+- GNU ld gives a program at a fixed address no loader if it needs no library, also if `--as-needed` drops all of them.
+- After `--allow-multiple-definition`, a strong definition that loses to an earlier one doesn't restrict the visibility, as in GNU ld.
+  With `--flavor ld.lld` it does.
+- `_end`, `_edata` and `__bss_start` are the ends of the image even if an object or `--defsym` defines them, as in GNU ld.
+  With `--flavor ld.lld` the definition stays.
+- A definition in a section that is not loaded counts, but no code can refer to it. One in a section with SHF_EXCLUDE does not count.
+- For GNU ld, `--dynamic-list-data` and `-Bsymbolic-functions` only look at the symbols that have a type for data, and thread-local
+  names stay open to other modules if a dynamic list names others.
 - `--flavor ld.lld` searches [in LLD's order](../verification/SystemLinkLazy.lean).
   An archive offers its members when it is read, and a strong reference before
   or after it takes one at once. A library stays if any object needs it. A test

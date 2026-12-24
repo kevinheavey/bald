@@ -3,7 +3,7 @@ use bald_coff::CoffObject;
 use bald_coff_directive_option::DirectiveOption;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
 use bald_pe_section_plan::{
-    DefaultMerges, SectionPlan,
+    Contribution, DefaultMerges, SectionPlan,
     attributes::{Overrides, standard_characteristics},
 };
 use bald_pe_write_plan::OutSec;
@@ -11,13 +11,16 @@ use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
+/// Merge sections as the rules say. Where each section went, by the one it
+/// was in, if any moved: the contributions and their placements follow in
+/// `regroup` and as they get their offsets.
 pub(super) fn apply<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     plan: &mut SectionPlan<'a>,
     (defaults, arm64ec): (DefaultMerges, bool),
     attributes: &Overrides<'a>,
-) -> Result<bool> {
+) -> Result<Option<Vec<OutputSectionId>>> {
     let mut rules = BTreeMap::<&'a [u8], &'a [u8]>::new();
     // COFF processes CLI options, then defaults, then input .drectve records.
     for command_line in [true, false] {
@@ -174,7 +177,7 @@ pub(super) fn apply<'a>(
     if defaults == DefaultMerges::None && !plan.deferred_merges.is_empty() {
         plan.deferred_merges.extend(resolved);
         plan.deferred_merges.sort_by_key(|(from, _)| *from);
-        return Ok(false);
+        return Ok(None);
     }
     // Place uninitialized storage last so it cannot separate initialized data,
     // also from the data that later merges bring (/merge:.rdata=.data).
@@ -186,6 +189,7 @@ pub(super) fn apply<'a>(
     }
     resolved.sort_by_key(|(from, _)| *from == b".bss");
     let mut moves = vec![None; plan.outsecs.len()];
+    let placed = plan.outsecs.iter().any(|section| section.size != 0);
     for (from, to) in resolved {
         let Some((source, _)) = plan.out_index.get(from).map(|&id| follow(&moves, id)) else {
             if defaults != DefaultMerges::None
@@ -229,27 +233,77 @@ pub(super) fn apply<'a>(
         (plan.outsecs[source.index()].size, plan.outsecs[source.index()].has_raw) = (0, false);
     }
     if moves.iter().all(Option::is_none) {
-        return Ok(false);
+        return Ok(None);
     }
     for id in plan.out_index.values_mut() {
         *id = follow(&moves, *id).0;
     }
-    // Every placement, once for all rules: millions for a large link, in parallel.
-    par.iter_mut(&mut plan.placements)
-        .map(|placements| -> Result<bool> {
-            let mut moved = Some(false);
-            placements.for_each_kept(|_, placement| {
-                let (destination, offset) = follow(&moves, placement.out);
-                if destination != placement.out {
+    let moved: Vec<_> = (0..moves.len()).map(|id| follow(&moves, OutputSectionId::from_usize_unchecked(id))).collect();
+    // Placements get their sections with their offsets, unless something
+    // reads them before or had given them offsets.
+    if arm64ec || placed {
+        par.iter_mut(&mut plan.placements)
+            .map(|placements| {
+                let mut fits = true;
+                placements.for_each_kept(|_, placement| {
+                    let (destination, offset) = moved[placement.out.index()];
                     placement.out = destination;
                     let sum = placement.off.checked_add(offset);
-                    moved = moved.and(sum.map(|_| true));
+                    fits &= sum.is_some();
                     placement.off = sum.unwrap_or_default();
-                }
+                });
+                fits
+            })
+            .all(|fits| fits)
+            .then_some(())
+            .context("merged contribution offset overflow")?;
+    }
+    Ok(Some(moved.into_iter().map(|(destination, _)| destination).collect()))
+}
+
+/// `contributions` in their merged sections, which `moved` has by the ones
+/// they were in: what a section had itself comes first, then what merged into
+/// it, a section after another by `ranks`.
+pub(super) fn regroup(
+    par: &bald_par::Par,
+    contributions: &[Contribution],
+    moved: &[OutputSectionId],
+    ranks: &[u32],
+) -> Vec<Contribution> {
+    /// Contributions to a job.
+    const PIECE: usize = 16 * 1024;
+    let key = |out: OutputSectionId| {
+        let to = moved[out.index()];
+        (to, if to == out { 0 } else { 1 + ranks[out.index()] })
+    };
+    if !super::is_by_output(par, contributions) {
+        let keyed = |&(_, out, _): &Contribution| key(out);
+        let mut sorted =
+            bald_parallel_write::groups::sort_by_few(par, contributions, keyed, |_| true).unwrap_or_else(|| {
+                let mut sorted = contributions.to_vec();
+                par.sort_by_key(&mut sorted, keyed);
+                sorted
             });
-            moved.context("merged contribution offset overflow")
-        })
-        .try_reduce(|| false, |a, b| Ok(a || b))
+        par.iter_mut(&mut sorted).for_each(|contribution| contribution.1 = moved[contribution.1.index()]);
+        return sorted;
+    }
+    // The contributions of a section are together: they move as one.
+    let mut rest = contributions;
+    let mut blocks = Vec::new();
+    while let Some(&(_, out, _)) = rest.first() {
+        let count = rest.partition_point(|contribution| contribution.1 == out);
+        blocks.push((key(out), rest.split_off(..count).expect("the count is within the rest")));
+    }
+    blocks.sort_by_key(|&(key, _)| key);
+    let pieces: Vec<(OutputSectionId, &[Contribution])> =
+        blocks.iter().flat_map(|&((out, _), block)| block.chunks(PIECE).map(move |piece| (out, piece))).collect();
+    let mut starts = vec![0];
+    starts.extend(pieces.iter().scan(0, |end, (_, piece)| {
+        *end += piece.len();
+        Some(*end)
+    }));
+    let runs = par.iter(&pieces).map(|&(out, piece)| piece.iter().map(move |&(input, _, key)| (input, out, key)));
+    bald_parallel_write::runs::collect(runs, |at| starts[at])
 }
 
 /// The section that now holds what was in `id`, which cannot move again, and the offset there.

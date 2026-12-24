@@ -1,5 +1,6 @@
 import MemoryAdvice
 import Straight
+import YieldLoop
 
 /-! Splitting one page range gives consecutive pieces of 32 MiB and a shorter last one. -/
 open Aeneas Aeneas.Std Result bald_memory_advice core.iter.adapters core.iter.traits.iterator
@@ -153,31 +154,6 @@ theorem split (r : Span) (fits : r.1.val + r.2.val ≤ Std.Usize.max) :
       Iterator.step_by.default,nz,↓reduceIte,Iterator.map.default]
     rfl
   · exact tiled start len c cv piece (fun x h => (is x h).2) 0 (by omega) xs o
-
-section flat
-variable {I J A B U F : Type} {it : Iterator I A} {into : core.iter.traits.collect.IntoIterator U B J}
-  {fn : core.ops.function.FnMut F A U}
-
-theorem inner {o : Option I} {f : F} {j : J} {ys zs : List B} (h : into.iteratorInst.Yields j ys)
-    (rest : (IteratorFlatMap it into fn).Yields ⟨o,f,none⟩ zs) :
-    (IteratorFlatMap it into fn).Yields ⟨o,f,some j⟩ (ys ++ zs) := by
-  induction h with
-  | nil stop => exact rest.same (flatten.FlatMap.skipEmpty it into fn _ _ _ _ stop)
-  | cons step _ ih => exact .cons (flatten.FlatMap.yieldItem it into fn _ _ _ _ _ step) ih
-
-/-- `flat_map` concatenates what each item's iterator yields. -/
-theorem flatMap (R : A → List B → Prop) (f : F) {i : I} {xs : List A} (h : it.Yields i xs)
-    (each : ∀ x ∈ xs, ∃ u j ys, fn.call_mut f x = ok (u,f) ∧ into.into_iter u = ok j ∧
-      into.iteratorInst.Yields j ys ∧ R x ys) :
-    ∃ yss, List.Forall₂ R xs yss ∧ (IteratorFlatMap it into fn).Yields ⟨some i,f,none⟩ yss.flatten := by
-  induction h with
-  | nil stop => exact ⟨[],.nil,.nil (flatten.FlatMap.finish it into fn _ _ _ stop)⟩
-  | cons step _ ih =>
-    obtain ⟨u,j,ys,call,start,yields,r⟩ := each _ List.mem_cons_self
-    obtain ⟨yss,all,rest⟩ := ih fun x m => each x (List.mem_cons_of_mem _ m)
-    exact ⟨ys :: yss,.cons r all,
-      (inner yields rest).same (flatten.FlatMap.mapNext it into fn _ _ _ _ _ _ _ step call start)⟩
-end flat
 
 #print axioms split
 

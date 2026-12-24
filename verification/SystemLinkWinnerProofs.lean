@@ -3,44 +3,53 @@ import SystemLinkOfferProofs
 
 /-! Which definition of a name wins. A script comes first, then a strong
 definition, tentative storage, a weak definition and a library. Among equals the
-first file wins. Tentative storage has the greatest size and the greatest
+first file wins. Only a library's variable with an initial value can replace tentative storage. Tentative storage has the greatest size and the greatest
 alignment that any object asks for. -/
 namespace SystemLink
 open Std
 open CoreLink (Offer Demand Summary Choice winner contest offersOf bind_ok)
 
-/-- Claims by strength. Only two that are tentative can be equal without
+/-- Claims by strength. Only two that are tentative or two of libraries can be equal without
 being the same. -/
 def Claim.rank : Claim → Nat
   | .assigned => 4
   | .regular false => 3
   | .common .. => 2
   | .regular true => 1
-  | .shared => 0
+  | .shared _ => 0
+
+/-- A claim that changes no tentative storage unless it is tentative itself. -/
+def Claim.quiet : Claim → Bool
+  | .shared m => m == .yields
+  | _ => true
 
 private theorem join_exact {m : Bool} {name : String} {old new claim : Claim} {r : Bool}
     (ok : Claim.join m name old new = .ok (r,claim)) :
-    (r = true ↔ old.rank < new.rank) ∧
-      (∀ n a k b, old = .common n a → new = .common k b → claim = .common (max n k) (max a b)) ∧
-      (old.rank ≠ 2 ∨ new.rank ≠ 2 → claim = if r then new else old) ∧
-      (m = false → ¬(old = .regular false ∧ new = .regular false)) := by
+    -- Rules by strength, for all but tentative storage that a library changes.
+    (old.quiet = true ∧ new.quiet = true ∨ 2 < old.rank ∨ 2 < new.rank → (r = true ↔ old.rank < new.rank)) ∧
+      (∀ n a h k b i, old = .common n a h → new = .common k b i → claim = .common (max n k) (max a b) (h || i)) ∧
+      (old.quiet = true ∧ new.quiet = true ∨ 2 < old.rank ∨ 2 < new.rank → old.rank ≠ 2 ∨ new.rank ≠ 2 → claim = if r then new else old) ∧
+      (m = false → ¬(old = .regular false ∧ new = .regular false)) ∧ claim.rank = (if r then new else old).rank ∧
+      (old.quiet = true → new.quiet = true → claim.quiet = true) := by
   cases old with
   | regular w =>
     cases new with
-    | regular u => cases w <;> cases u <;> cases m <;> cases ok <;> simp [Claim.rank]
-    | common | shared | assigned => cases w <;> cases ok <;> simp [Claim.rank]
-  | common =>
+    | regular u => cases w <;> cases u <;> cases m <;> cases ok <;> simp [Claim.rank,Claim.quiet]
+    | common | shared | assigned => cases w <;> cases ok <;> simp [Claim.rank,Claim.quiet]
+  | common n a h =>
     cases new with
-    | regular u => cases u <;> cases ok <;> simp [Claim.rank]
-    | common | shared | assigned => cases ok; simp +contextual [Claim.rank]
-  | shared =>
+    | regular u => cases u <;> cases ok <;> simp [Claim.rank,Claim.quiet]
+    | shared s => cases h <;> cases s <;> cases ok <;> simp [Claim.rank,Claim.quiet]
+    | common | assigned => cases ok; simp +contextual [Claim.rank,Claim.quiet]
+  | shared s =>
     cases new with
-    | regular u => cases u <;> cases ok <;> simp [Claim.rank]
-    | common | shared | assigned => cases ok; simp +contextual [Claim.rank]
+    | regular u => cases u <;> cases s <;> cases ok <;> simp [Claim.rank,Claim.quiet]
+    | common n a h => cases h <;> cases s <;> cases ok <;> simp [Claim.rank,Claim.quiet]
+    | shared | assigned => cases s <;> cases ok <;> simp [Claim.rank,Claim.quiet]
   | assigned =>
     cases new with
-    | regular u => cases u <;> cases ok <;> simp [Claim.rank]
-    | common | shared | assigned => cases ok; simp +contextual [Claim.rank]
+    | regular u => cases u <;> cases ok <;> simp [Claim.rank,Claim.quiet]
+    | common | shared | assigned => cases ok; simp +contextual [Claim.rank,Claim.quiet]
 
 /-- `n` is one of the numbers in the list and no other is greater. -/
 def Greatest (ns : List Nat) (n : Nat) : Prop := n ∈ ns ∧ ∀ k ∈ ns, k ≤ n
@@ -56,26 +65,32 @@ private theorem Greatest.snoc {ns : List Nat} {n : Nat} (h : Greatest ns n) (k :
     · cases List.mem_singleton.mp hj; omega
 
 /-- The sizes of the tentative definitions. -/
-def sizes (es : List (Nat × Offer Claim)) : List Nat := es.filterMap fun e => match e.2.claim with | .common n _ => some n | _ => none
+def sizes (es : List (Nat × Offer Claim)) : List Nat := es.filterMap fun e => match e.2.claim with | .common n _ _ => some n | _ => none
 /-- Their alignments. -/
-def aligns (es : List (Nat × Offer Claim)) : List Nat := es.filterMap fun e => match e.2.claim with | .common _ a => some a | _ => none
+def aligns (es : List (Nat × Offer Claim)) : List Nat := es.filterMap fun e => match e.2.claim with | .common _ a _ => some a | _ => none
+
+/-- No library defines the name in a way that changes tentative storage. -/
+def Quiet (es : List (Nat × Offer Claim)) : Prop := ∀ e ∈ es, e.2.claim.quiet = true
 
 /-- The choice `c` is the best of the definitions `es`. -/
 structure Wins (multiple : Bool) (es : List (Nat × Offer Claim)) (c : Choice Claim) : Prop where
-  /-- It is the first of the strongest. -/
+  /-- It is one of them. A strong definition or an assignment is the first of the strongest, and so is any other
+  if no library changes tentative storage. -/
   first : ∃ before e after, es = before++e::after ∧ c.file = e.1 ∧ c.symbol = e.2.symbol ∧ c.claim.rank = e.2.claim.rank ∧
-    (∀ x ∈ before, x.2.claim.rank < e.2.claim.rank) ∧ ∀ x ∈ after, x.2.claim.rank ≤ e.2.claim.rank
-  storage : ∀ n a, c.claim = .common n a → Greatest (sizes es) n ∧ Greatest (aligns es) a
+    (Quiet es ∨ 2 < c.claim.rank → (∀ x ∈ before, x.2.claim.rank < e.2.claim.rank) ∧ ∀ x ∈ after, x.2.claim.rank ≤ e.2.claim.rank)
+  top : ∀ x ∈ es, 2 < x.2.claim.rank → x.2.claim.rank ≤ c.claim.rank
+  quiet : Quiet es → c.claim.quiet = true
+  storage : Quiet es → ∀ n a h, c.claim = .common n a h → Greatest (sizes es) n ∧ Greatest (aligns es) a
   /-- A second strong definition is an error, unless an option allows it. -/
   single : multiple = false → c.claim = .regular false → (es.filter (·.2.claim == .regular false)).length = 1
 
 private theorem wins_one (m : Bool) (e : Nat × Offer Claim) : Wins m [e] ⟨e.1,e.2.symbol,e.2.claim⟩ :=
-  ⟨⟨[],e,[],rfl,rfl,rfl,rfl,by simp,by simp⟩,fun n a h => by simp only at h; simp [sizes,aligns,h,Greatest],
+  ⟨⟨[],e,[],rfl,rfl,rfl,rfl,fun _ => ⟨by simp,by simp⟩⟩,by simp,fun h => h e (by simp),fun _ n a h i => by simp only at i; simp [sizes,aligns,i,Greatest],
     fun _ h => by simp only at h; simp [h]⟩
 
-private theorem common_of_rank {x : Claim} (h : x.rank = 2) : ∃ n a, x = .common n a := by
+private theorem common_of_rank {x : Claim} (h : x.rank = 2) : ∃ n a i, x = .common n a i := by
   cases x with
-  | common n a => exact ⟨n,a,rfl⟩
+  | common n a i => exact ⟨n,a,i,rfl⟩
   | regular w => cases w <;> simp [Claim.rank] at h
   | shared | assigned => simp [Claim.rank] at h
 
@@ -84,9 +99,10 @@ private theorem strong_of_rank {x : Claim} (h : x.rank = 3) : x = .regular false
   | regular w => cases w <;> simp_all [Claim.rank]
   | common | shared | assigned => simp [Claim.rank] at h
 
-private theorem Wins.below {m : Bool} {es : List (Nat × Offer Claim)} {c : Choice Claim} (h : Wins m es c) :
+private theorem Wins.below {m : Bool} {es : List (Nat × Offer Claim)} {c : Choice Claim} (h : Wins m es c) (plain : Quiet es ∨ 2 < c.claim.rank) :
     ∀ x ∈ es, x.2.claim.rank ≤ c.claim.rank := by
-  obtain ⟨before,e,after,rfl,_,_,rank,lt,le⟩ := h.first
+  obtain ⟨before,e,after,rfl,_,_,rank,order⟩ := h.first
+  obtain ⟨lt,le⟩ := order plain
   intro x hx
   rcases List.mem_append.mp hx with hx | hx
   · have := lt x hx; omega
@@ -105,74 +121,96 @@ private theorem wins_step {m : Bool} {name : String} {es : List (Nat × Offer Cl
   split at ok
   · cases ok
   rename_i r claim joined
-  obtain ⟨better,both,value,apart⟩ := join_exact joined
+  obtain ⟨better,both,value,apart,kept,calm⟩ := join_exact joined
   cases ok
-  have below := h.below
+  have old : Quiet (es++[e]) → Quiet es := fun q x hx => q x (List.mem_append_left _ hx)
+  have new : Quiet (es++[e]) → e.2.claim.quiet = true := fun q => q e (by simp)
+  have quiet : Quiet (es++[e]) → claim.quiet = true := fun q => calm (h.quiet (old q)) (new q)
   by_cases rise : r = true
   · -- The new definition is stronger than all before it.
-    have lt := better.mp rise
-    have claim_ : claim = e.2.claim := by simpa [rise] using value (by omega)
-    simp only [rise,ite_true]
-    subst claim_
-    refine ⟨⟨es,e,[],rfl,rfl,rfl,rfl,fun x hx => by have := below x hx; omega,by simp⟩,fun n a eq => ?_,fun _ eq => ?_⟩
+    subst rise
+    simp only [ite_true] at kept value ⊢
+    have less : Quiet (es++[e]) ∨ 2 < claim.rank → ∀ x ∈ es, x.2.claim.rank < e.2.claim.rank := by
+      rintro (q | high) x hx
+      · have := better (.inl ⟨h.quiet (old q),new q⟩)
+        have := h.below (.inl (old q)) x hx
+        simp only [true_iff] at *; omega
+      · have := better (.inr (.inr (by omega)))
+        have := h.top x hx
+        simp only [true_iff] at *; omega
+    refine ⟨⟨es,e,[],rfl,rfl,rfl,kept,fun plain => ⟨less plain,by simp⟩⟩,fun x hx high => ?_,quiet,fun q n a i eq => ?_,fun _ eq => ?_⟩
+    · rcases List.mem_append.mp hx with hx | hx
+      · have := h.top x hx high
+        have := better (.inr (.inl (by omega)))
+        simp only [true_iff] at *; omega
+      · cases List.mem_singleton.mp hx; exact Nat.le_of_eq kept.symm
     · simp only at eq
-      rw [eq] at lt
-      have : ∀ x ∈ es, x.2.claim.rank < 2 := fun x hx => by
-        have := below x hx
-        have : (Claim.common n a).rank = 2 := rfl
-        omega
-      obtain ⟨a1,a2⟩ := no_commons this
+      have two : e.2.claim.rank = 2 := by rw [← kept,eq]; rfl
+      have lt := better (.inl ⟨h.quiet (old q),new q⟩)
+      simp only [true_iff] at lt
+      have same := value (.inl ⟨h.quiet (old q),new q⟩) (by omega)
+      obtain ⟨a1,a2⟩ := no_commons fun x hx => by have := less (.inl q) x hx; omega
       unfold sizes at a1 ⊢
       unfold aligns at a2 ⊢
       rw [List.filterMap_append,List.filterMap_append,a1,a2]
-      simp [eq,Greatest]
+      simp [← same,eq,Greatest]
     · simp only at eq
-      rw [eq] at lt
+      have three : e.2.claim = .regular false := strong_of_rank (by rw [← kept,eq]; rfl)
       have none_ : es.filter (·.2.claim == .regular false) = [] := List.filter_eq_nil_iff.mpr fun x hx s => by
-        have := below x hx
+        have := less (.inr (by rw [eq]; decide)) x hx
         simp only [beq_iff_eq] at s
-        rw [s] at this
-        simp only [Claim.rank] at lt this
+        rw [s,three] at this
         omega
-      simp [List.filter_append,none_,eq]
-  · have fall : e.2.claim.rank ≤ c.claim.rank := by have := mt better.mpr rise; omega
-    have rank : claim.rank = c.claim.rank := by
-      by_cases two : c.claim.rank = 2 ∧ e.2.claim.rank = 2
-      · obtain ⟨n,a,h1⟩ := common_of_rank two.1
-        obtain ⟨k,b,h2⟩ := common_of_rank two.2
-        rw [both n a k b h1 h2,two.1]; rfl
-      · rw [value (by omega),ite_eq_right rise]
-    simp only [show r = false by simpa using rise,Bool.false_eq_true,ite_false]
-    refine ⟨?_,fun n a eq => ?_,fun one eq => ?_⟩
-    · obtain ⟨before,f,after,rfl,file,row,same,lt,le⟩ := h.first
-      refine ⟨before,f,after++[e],by simp,file,row,rank.trans same,lt,fun x hx => ?_⟩
+      simp [List.filter_append,none_,three]
+  · have fall : r = false := by simpa using rise
+    subst fall
+    simp only [Bool.false_eq_true,ite_false] at kept value ⊢
+    have least : Quiet (es++[e]) ∨ 2 < claim.rank ∨ 2 < e.2.claim.rank → e.2.claim.rank ≤ c.claim.rank := by
+      rintro (q | high | high)
+      · have := better (.inl ⟨h.quiet (old q),new q⟩); simp only [Bool.false_eq_true,false_iff] at this; omega
+      · have := better (.inr (.inl (by omega))); simp only [Bool.false_eq_true,false_iff] at this; omega
+      · have := better (.inr (.inr high)); simp only [Bool.false_eq_true,false_iff] at this; omega
+    refine ⟨?_,fun x hx high => ?_,quiet,fun q n a i eq => ?_,fun one eq => ?_⟩
+    · obtain ⟨before,f,after,rfl,file,row,same,order⟩ := h.first
+      refine ⟨before,f,after++[e],by simp,file,row,kept.trans same,fun plain => ?_⟩
+      simp only at plain
+      obtain ⟨lt,le⟩ := order (plain.imp old fun high => by omega)
+      refine ⟨lt,fun x hx => ?_⟩
       rcases List.mem_append.mp hx with hx | hx
       · exact le x hx
-      · cases List.mem_singleton.mp hx; omega
+      · cases List.mem_singleton.mp hx
+        have := least (plain.imp id .inl)
+        omega
+    · simp only
+      rcases List.mem_append.mp hx with hx | hx
+      · have := h.top x hx high; omega
+      · cases List.mem_singleton.mp hx
+        have := least (.inr (.inr high)); omega
     · simp only at eq
+      have plain := h.quiet (old q)
       by_cases two : c.claim.rank = 2 ∧ e.2.claim.rank = 2
-      · obtain ⟨n1,a1,h1⟩ := common_of_rank two.1
-        obtain ⟨n2,a2,h2⟩ := common_of_rank two.2
-        rw [both n1 a1 n2 a2 h1 h2] at eq
+      · obtain ⟨n1,a1,i1,h1⟩ := common_of_rank two.1
+        obtain ⟨n2,a2,i2,h2⟩ := common_of_rank two.2
+        rw [both n1 a1 i1 n2 a2 i2 h1 h2] at eq
         cases eq
-        obtain ⟨g1,g2⟩ := h.storage n1 a1 h1
+        obtain ⟨g1,g2⟩ := h.storage (old q) n1 a1 i1 h1
         have s1 := g1.snoc n2
         have s2 := g2.snoc a2
         unfold sizes at s1 ⊢
         unfold aligns at s2 ⊢
         rw [List.filterMap_append,List.filterMap_append]
         exact ⟨by simpa [h2] using s1,by simpa [h2] using s2⟩
-      · rw [value (by omega),ite_eq_right rise] at eq
-        obtain ⟨g1,g2⟩ := h.storage n a eq
-        have : ∀ k b, e.2.claim ≠ .common k b := fun k b x => two ⟨by rw [eq]; rfl,by rw [x]; rfl⟩
+      · rw [value (.inl ⟨plain,new q⟩) (by omega)] at eq
+        obtain ⟨g1,g2⟩ := h.storage (old q) n a i eq
+        have : ∀ k b j, e.2.claim ≠ .common k b j := fun k b j x => two ⟨by rw [eq]; rfl,by rw [x]; rfl⟩
         unfold sizes at g1 ⊢
         unfold aligns at g2 ⊢
         rw [List.filterMap_append,List.filterMap_append]
         cases he : e.2.claim with
-        | common k b => exact absurd he (this k b)
+        | common k b j => exact absurd he (this k b j)
         | regular | shared | assigned => simpa [he] using ⟨g1,g2⟩
     · simp only at eq
-      have old : c.claim = .regular false := strong_of_rank (by rw [← rank,eq]; rfl)
+      have old : c.claim = .regular false := strong_of_rank (by rw [← kept,eq]; rfl)
       have new : e.2.claim ≠ .regular false := fun x => apart one ⟨old,x⟩
       rw [List.filter_append,List.length_append,h.single one old]
       simp [new]
@@ -214,16 +252,16 @@ def definitions (base : Summary Claim) (es : List Entered) (n : String) : List (
 def Choosing.Owns (c : Choosing) (es : List Entered) (n : String) (x : Choice Claim) : Prop :=
   match x.claim with
   | .assigned => x.file = 0 ∧ c.owner n = (.layout true,false)
-  | .common size align => c.owner n = (.common size align,false)
+  | .common size align _ => c.owner n = (.common size align,false)
   | .regular weak => ∃ p a b lost f, x.file = p+1 ∧ es[p]? = some (Entered.object a b lost) ∧ c.files[f]? = some b ∧
       c.dropped[f]? = some lost ∧ c.owner n = (.regular f x.symbol,weak)
-  | .shared => ∃ p l s k, x.file = p+1 ∧ es[p]? = some (Entered.shared l s) ∧ c.libraries[k]? = some l ∧
+  | .shared _ => ∃ p l s k, x.file = p+1 ∧ es[p]? = some (Entered.shared l s) ∧ c.libraries[k]? = some l ∧
       c.owner n = (.shared k x.symbol,false)
 
 /-- Scripts assign names, objects define them, and libraries share theirs. -/
 structure Sorted (base : Summary Claim) (es : List Entered) : Prop where
   script : ∀ o ∈ base.offers, o.claim = .assigned
-  library : ∀ l s, Entered.shared l s ∈ es → ∀ o ∈ s.offers, o.claim = .shared
+  library : ∀ l s, Entered.shared l s ∈ es → ∀ o ∈ s.offers, ∃ m, o.claim = .shared m
 
 private theorem object_claim {file : ObjectFile} {lost : HashSet Nat} {o : Offer Claim} (h : o ∈ (file.summary lost).offers) :
     0 < o.claim.rank ∧ o.claim.rank < 4 := by
@@ -286,7 +324,7 @@ theorem Choosing.History.owner_wins {base : Summary Claim} {needs : List Demand}
         rw [← rank] at bound
         cases hc : x.claim with
         | assigned | shared => simp [hc,Claim.rank] at bound
-        | common size align => simp [Choosing.owner,hx,hc]
+        | common => simp [Choosing.owner,hx,hc]
         | regular w =>
           refine ⟨p',a,b,lost,f,file,at_,files,dropped,?_⟩
           simp only [Choosing.owner,hx,file,order,hc]
@@ -294,11 +332,11 @@ theorem Choosing.History.owner_wins {base : Summary Claim} {needs : List Demand}
       | shared l s =>
         obtain ⟨k,order,libs⟩ := place
         have order : c.order[p'+1]! = .shared k := by simp [Array.getElem!_eq_getD,Array.getD_eq_getD_getElem?,order]
-        have := sorted.library l s (List.mem_of_getElem? at_) _ ho
+        obtain ⟨_,this⟩ := sorted.library l s (List.mem_of_getElem? at_) _ ho
         rw [this] at rank
-        have claim : x.claim = .shared := by
+        obtain ⟨meets,claim⟩ : ∃ meets, x.claim = .shared meets := by
           cases hc : x.claim with
-          | shared => rfl
+          | shared m => exact ⟨m,rfl⟩
           | regular w => cases w <;> simp [hc,Claim.rank] at rank
           | common | assigned => simp [hc,Claim.rank] at rank
         simp only [claim]
@@ -318,26 +356,27 @@ theorem Request.Chooses.sorted {q : Request} {inputs : List Input} {c : Choosing
       have : t = k.summary q.supplied := has.honest
       rw [this] at ho
       obtain ⟨_,_,_,_,claim,_⟩ := ((k.summary_exact q.supplied).1 o).mp ho
-      exact claim
+      exact ⟨_,claim⟩
 
 /-- Storage is made for a name that no object defines, neither strongly nor in
-a way that comes before it, and has the greatest size and alignment asked for. -/
+a way that comes before it, and has the greatest size and alignment asked for, unless a library
+asks for more. -/
 theorem Choosing.History.common_exact {base : Summary Claim} {needs : List Demand} {c : Choosing} {es : List Entered}
     (h : c.History base needs es) (sorted : Sorted base es) {n : String} {size align : Nat} {weak : Bool}
     (own : c.owner n = (.common size align,weak)) :
     (∀ e ∈ definitions base es n, e.2.claim ≠ .regular false ∧ e.2.claim ≠ .assigned) ∧
-      Greatest (sizes (definitions base es n)) size ∧ Greatest (aligns (definitions base es n)) align := by
+      (Quiet (definitions base es n) → Greatest (sizes (definitions base es n)) size ∧ Greatest (aligns (definitions base es n)) align) := by
   rcases h.owner_wins sorted n with ⟨_,none_⟩ | ⟨x,wins,owns⟩
   · rw [own] at none_; cases none_
-  have claim : x.claim = .common size align := by
+  obtain ⟨hidden,claim⟩ : ∃ hidden, x.claim = .common size align hidden := by
     unfold Choosing.Owns at owns
     split at owns
     · rw [own] at owns; cases owns.2
-    · rename_i e; rw [own] at owns; cases owns; exact e
+    · rename_i e; rw [own] at owns; cases owns; exact ⟨_,e⟩
     · obtain ⟨_,_,_,_,_,_,_,_,_,owns⟩ := owns; rw [own] at owns; cases owns
     · obtain ⟨_,_,_,_,_,_,_,owns⟩ := owns; rw [own] at owns; cases owns
-  refine ⟨fun e he => ?_,wins.storage _ _ claim⟩
-  have := wins.below e he
+  refine ⟨fun e he => ?_,fun quiet => wins.storage quiet _ _ _ claim⟩
+  have := wins.top e he
   rw [claim] at this
   constructor <;> intro eq <;> rw [eq] at this <;> simp [Claim.rank] at this
 
@@ -350,7 +389,7 @@ theorem Choosing.History.strong_exact {base : Summary Claim} {needs : List Deman
   rcases h.owner_wins sorted n with ⟨none_,_⟩ | ⟨x,wins,owns⟩
   · rw [none_] at mem; cases mem
   refine ⟨x,wins,?_,owns⟩
-  have low := wins.below e mem
+  have low := wins.top e mem (by rw [strong]; decide)
   rw [strong] at low
   cases hc : x.claim with
   | regular w => cases w <;> simp_all [Claim.rank]

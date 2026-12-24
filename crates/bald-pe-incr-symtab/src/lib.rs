@@ -30,6 +30,13 @@ struct Row {
     /// A local at the end of its owner's section, not inside it.
     label: bool,
 }
+
+impl Row {
+    /// An external name that no object the patch read defines.
+    fn linker(name: Vec<u8>, value: u32, section: i16, kind: u16) -> Self {
+        Self { name, value, section, kind, class: IMAGE_SYM_CLASS_EXTERNAL, owner: None, source: false, label: false }
+    }
+}
 pub struct Overlay {
     rows: Vec<Row>,
     strings: Vec<u8>,
@@ -262,7 +269,8 @@ fn capture(
         } else {
             None
         };
-        if row[16] == IMAGE_SYM_CLASS_STATIC && owner.is_none() {
+        // A jump is in the place its function had, which is no contribution now.
+        if row[16] == IMAGE_SYM_CLASS_STATIC && owner.is_none() && !bald_pe_incr_dwarf::names_jump(&name) {
             return Err(format!("COFF local symbol `{}` has no contribution owner", String::from_utf8_lossy(&name)));
         }
         rows.push(Row { label, source, name, value, section, kind: Le::get_at::<u16>(row, 14), class: row[16], owner });
@@ -339,15 +347,11 @@ fn retire_bounds_present(
     layouts: &[Layout],
     synthetic: &[u32],
 ) -> Result<(), String> {
-    if state.symtab_policy.first().copied().unwrap_or(0) & 8 == 0 {
-        return Ok(());
-    }
     let metadata = bald_pe_incr_symbol_policy::decode(&state.symtab_policy)?;
     let flags = metadata.flags;
     let identities = &metadata.linker;
     let mut live: FxHashSet<_> = synthetic.iter().copied().collect();
-    for (index, object) in state.objects.iter().enumerate().filter(|(i, _)| !state.in_patch.contains(i)) {
-        let _ = index;
+    for (_, object) in state.objects.iter().enumerate().filter(|(i, _)| !state.in_patch.contains(i)) {
         if let Some(detail) = &object.detail {
             live.extend(detail.sections.iter().map(|s| s.out & !bald_pe_incr_model::FIXED_RUN));
         } else {
@@ -443,13 +447,18 @@ fn rewrite(
         if row.source && anew(name_key(&row.name)) {
             return false;
         }
+        let rva = headers.sections.get((row.section as usize).wrapping_sub(1));
+        let rva = rva.map(|s| u64::from(s.rva) + u64::from(row.value));
+        // Its jumps get their names again below.
+        if !external && bald_pe_incr_dwarf::names_jump(&row.name) {
+            return !changed.values().any(|layout| layout.detail.pinned.iter().any(|pin| Some(pin.rva) == rva));
+        }
         let Some(layout) = row.owner.and_then(|i| changed.get(&i)) else {
             return true;
         };
         if row.label {
             return false;
         }
-        let rva = headers.sections.get(row.section as usize - 1).map(|s| u64::from(s.rva) + u64::from(row.value));
         // Shared COMDAT storage retained for untouched users remains live.
         rva.is_some_and(|rva| !layout.held(rva, || external.then(|| state.resolve(&row.name))))
     });
@@ -533,19 +542,18 @@ fn rewrite(
             }) {
                 continue;
             }
-            overlay.rows.push(Row {
-                name: name.to_vec(),
-                value,
-                section,
-                kind: s.sym_type,
-                class,
-                owner: Some(*owner),
-                source: true,
-                label: false,
-            });
+            let row = Row::linker(name.to_vec(), value, section, s.sym_type);
+            overlay.rows.push(Row { class, owner: Some(*owner), source: true, ..row });
             if class == IMAGE_SYM_CLASS_EXTERNAL {
                 listed.insert(name.to_vec());
             }
+        }
+    }
+    for ((owner, object), layout) in objects.iter().zip(layouts).filter(|_| policy & 1 != 0) {
+        for (name, rva) in bald_pe_incr_dwarf::named_jumps(state, object, layout) {
+            let Some((value, section)) = locate(headers, state, rva) else { continue };
+            let (class, owner) = (bald_coff_types::IMAGE_SYM_CLASS_STATIC, Some(*owner));
+            overlay.rows.push(Row { class, owner, source: true, ..Row::linker(name, value, section, 0x20) });
         }
     }
     // A direct-import/IAT alias transition can expose an already bound name;
@@ -597,16 +605,7 @@ fn rewrite(
                 } else {
                     0
                 };
-                overlay.rows.push(Row {
-                    name: name.to_vec(),
-                    value,
-                    section,
-                    kind,
-                    class: IMAGE_SYM_CLASS_EXTERNAL,
-                    owner: None,
-                    source: false,
-                    label: false,
-                });
+                overlay.rows.push(Row::linker(name.to_vec(), value, section, kind));
                 listed.insert(name.to_vec());
             }
         }
@@ -616,26 +615,10 @@ fn rewrite(
             continue;
         }
         if let Some((value, section)) = locate(headers, state, *rva) {
-            overlay.rows.push(Row {
-                name: name.clone(),
-                value,
-                section,
-                kind: if state
-                    .importable
-                    .names
-                    .binary_search_by_key(&name_key(name), |entry| entry.0)
-                    .is_ok_and(|at| state.importable.entry(at).is_thunk())
-                    && matches!(state.resolve(name), Some(Resolved::Address(_)))
-                {
-                    0x20
-                } else {
-                    0
-                },
-                class: IMAGE_SYM_CLASS_EXTERNAL,
-                owner: None,
-                source: false,
-                label: false,
-            });
+            let thunk = (state.importable.names.binary_search_by_key(&name_key(name), |entry| entry.0))
+                .is_ok_and(|at| state.importable.entry(at).is_thunk())
+                && matches!(state.resolve(name), Some(Resolved::Address(_)));
+            overlay.rows.push(Row::linker(name.clone(), value, section, if thunk { 0x20 } else { 0 }));
             listed.insert(name.clone());
         }
     }
@@ -648,16 +631,7 @@ fn rewrite(
                 if let Some(Resolved::Defined { rva, out }) = state.resolve(name)
                     && let Some((value, section)) = locate_definition(headers, state, rva, out)
                 {
-                    overlay.rows.push(Row {
-                        name: name.to_vec(),
-                        value,
-                        section,
-                        kind: 0,
-                        class: IMAGE_SYM_CLASS_EXTERNAL,
-                        owner: None,
-                        source: false,
-                        label: false,
-                    });
+                    overlay.rows.push(Row::linker(name.to_vec(), value, section, 0));
                     listed.insert(name.to_vec());
                 }
             }

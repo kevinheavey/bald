@@ -107,14 +107,14 @@ def SharedSymbol.Answers (old : Bool) (s : SharedSymbol) (n : String) : Prop :=
   s.defined = true ∧ (n = s.wanted ∨ (s.hidden = false ∨ old = true) ∧ n = s.name)
 
 /-- In a finished link, a library with all its dependencies at hand has every name that it cannot do without: from
-another library, or from the objects or the layout. This also holds for the libraries beside the link. -/
-theorem Resolved.complete_exact {r : Resolved} {lld : Bool} {inputs : List Input} {ignored : List String}
-    (ok : r.complete lld inputs ignored = .ok ()) {lib : SharedFile} (mem : lib ∈ r.libraries ∨ r.Beside lld inputs lib)
+another library, or from the objects or the layout, unless an object needs it too. This also holds for the libraries beside the link. -/
+theorem Resolved.complete_exact {r : Resolved} {lld checked : Bool} {inputs : List Input} {ignored : List String}
+    (ok : r.complete lld checked inputs ignored = .ok ()) {lib : SharedFile} (mem : lib ∈ r.libraries ∨ r.Beside lld inputs lib)
     (deps : ∀ n ∈ lib.needed, ∃ l, (l ∈ r.libraries ∨ r.Beside lld inputs l) ∧ l.soname = n)
     {s : SharedSymbol} (hs : s ∈ lib.symbols) (open_ : s.defined = false) (strong : s.binding ≠ 2) (counts : s.name ∉ ignored) :
     (∃ l ∈ r.libraries, ∃ d ∈ l.symbols, d.Answers false s.wanted) ∨
     (∃ l, r.Beside lld inputs l ∧ ∃ d ∈ l.symbols, d.Answers (!lld) s.wanted) ∨
-    (∃ k, r.index[s.wanted]? = some k ∧ (r.globals[k]!).own = true) ∨ s.name ∈ layoutNames := by
+    (∃ k, r.index[s.wanted]? = some k ∧ ((r.globals[k]!).own = true ∨ checked = true ∧ (r.globals[k]!).firm = true)) ∨ s.name ∈ layoutNames := by
   unfold complete at ok
   dsimp only at ok
   split at ok
@@ -138,7 +138,7 @@ theorem Resolved.complete_exact {r : Resolved} {lld : Bool} {inputs : List Input
   · refine absurd (.inr ⟨l,around_iff.mp hl,d,hd,defined,?_⟩) found
     cases lld <;> cases h : d.hidden <;> simp [h] at name ⊢ <;> grind
   · obtain ⟨k,at_,own⟩ := (Option.any_eq_true _ _).mp own
-    exact .inl ⟨k,at_,own⟩
+    exact .inl ⟨k,at_,by simpa using own⟩
   · exact .inr layout
 
 end SystemLink

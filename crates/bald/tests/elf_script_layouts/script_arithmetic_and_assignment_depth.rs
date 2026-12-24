@@ -65,15 +65,16 @@ impl Graph {
         t.write("script.ld", &(text + &self.rest));
     }
 
-    /// Whether the reference `linker` makes a PIE of `objects` with a RELATIVE
-    /// relocation, then the script as written again. The reference solvers
+    /// Whether LLD makes a PIE of `objects` with a RELATIVE relocation, then the
+    /// script as written again. GNU ld doesn't relocate a word that names an
+    /// address with an offset. Bald does in both modes. The reference solvers
     /// have bounded forward-assignment passes; these graphs are acyclic, so
     /// each dependency goes before its user.
-    fn reference_relative(&self, t: &AsmLinks, linker: &Path, objects: &[&str]) -> bool {
+    fn reference_relative(&self, t: &AsmLinks, objects: &[&str]) -> bool {
         let mut ordered = self.assignments.clone();
         ordered.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
         self.write(t, &ordered);
-        link_ok(t, linker, &[&["-pie"], objects].concat());
+        link_ok(t, &reference_lld_path(Flavor::LdLld), &[&["-pie"], objects].concat());
         let relative = relative(t);
         self.write(t, &self.assignments);
         relative
@@ -195,8 +196,8 @@ fn long_forward_assignment_chains_settle_like_the_references() {
         [("0", "", false, 0), ("_start", "", true, 0), ("7", " + 1", false, count), ("_start", " + 1", false, count)]
     {
         let graph = chain(seed, plus, reversed);
-        for (reference, candidate) in pairs(&t) {
-            let expected_relative = graph.reference_relative(&t, &reference, &["ptr.o"]);
+        for (_, candidate) in pairs(&t) {
+            let expected_relative = graph.reference_relative(&t, &["ptr.o"]);
             link_ok(&t, &candidate, &["-pie", "ptr.o"]);
             let base = match seed {
                 "_start" => t.symbol_value("_start"),
@@ -227,8 +228,8 @@ fn shared_assignment_operands_stay_linear_and_keep_movability() {
             assignments.push((count, seed.to_owned()));
             let rest = format!("PROVIDE(unused = missing / 0); chosen = 1 ? a0 : missing;{SECTIONS}");
             let graph = Graph { assignments, rest };
-            for (reference, candidate) in pairs(&t) {
-                let expected_relative = graph.reference_relative(&t, &reference, &["ptr.o"]);
+            for (_, candidate) in pairs(&t) {
+                let expected_relative = graph.reference_relative(&t, &["ptr.o"]);
                 succeeded(&link(&t, &candidate, &["-pie", "ptr.o"], 15), candidate.display());
                 let case = format!("{count} {seed} {}", candidate.display());
                 assert_eq!(t.symbol_value("a0"), 0x10000, "{case}");
@@ -257,14 +258,14 @@ fn partial_link_seed_changes_provenance_without_changing_value() {
     let rest =
         " SECTIONS { .seedtext 0x10000 : { *(.seedtext) } .text 0x20000 : { *(.text) } .data 0x21000 : { *(.data) } }";
     let graph = Graph { assignments, rest: rest.to_owned() };
-    for (reference, candidate) in pairs(&t) {
+    for (_, candidate) in pairs(&t) {
         let cache = t.path(&format!("{}-graph-cache", candidate.file_name().unwrap().display()));
         let cache = cache.to_str().unwrap();
         for movable in [false, true, false] {
             let seed = if movable { ".section .seedtext,\"ax\",@progbits\nseed: ret\n" } else { ".set seed,0x10000\n" };
             t.obj("seed", &format!(".globl seed\n{seed}"));
             succeeded(&run(&t, &candidate, &["-r", "seed.o", "-o", "partial.o"], "0", 30), "-r");
-            let expected_relative = graph.reference_relative(&t, &reference, &["partial.o", "ptr.o"]);
+            let expected_relative = graph.reference_relative(&t, &["partial.o", "ptr.o"]);
             let args = ["-T", "script.ld", "entry.o", "-o", "out", "-pie", "--incremental", "partial.o", "ptr.o"];
             let case = format!("movable={movable} {}", candidate.display());
             succeeded(&run(&t, &candidate, &args, cache, 30), &case);

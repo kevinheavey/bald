@@ -21,4 +21,16 @@ def RoomFileAlias := kept (load 8192#u64 8192#u64) (sec 1#u32 0#u64 0#u64 4120#u
 /-- The file part of the LOAD ends inside the room. -/
 def RoomFilePart := kept (load 4120#u64 8192#u64) (sec 0#u32 0#u64 0#u64 0#u64 0#u64)
 
+/-- The first free place after a segment from 0x1000 to 0x1500. -/
+def FirstAbove : Option Nat :=
+  match (At.past (.from [⟨1#u32,4#u32,0#u64,4096#u64,1280#u64,1280#u64,4096#u64⟩] (by simp; scalar_tac)) 100#u64).match with
+  | .ok (some (at_,_)) => some at_.1.val
+  | _ => none
+
+/-- Where in the file the next area starts after one of 16 bytes. -/
+def FirstNext : Option Nat :=
+  match (At.take (4096#u64,4096#u64) 16#u64 16#u64).match with
+  | .ok (_,next) => some next.2.val
+  | _ => none
+
 end ReservedRoomCases

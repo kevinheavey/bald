@@ -1,0 +1,33 @@
+[package]
+name = "bald-codeview-type-stream"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-error.workspace = true
+bald-graph-components.workspace = true
+bald-pdb-model.workspace = true
+bald-binary-read.workspace = true
+bald-hash-slots.workspace = true
+bald-shared-prefix.workspace = true
+memchr.workspace = true
+anyhow.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+bald-par.workspace = true
+bald-codeview-types.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
+[[bench]]
+name = "record_crc"
+harness = false
+
+[lints]
+workspace = true

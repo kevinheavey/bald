@@ -1,8 +1,9 @@
 import ParseSlim
 import ReaderRefuses
+import ClassRefuses
+import ContentsRefuse
 
-/-! `object_file` returns an error only for a malformed object, apart from
-two functions that it calls. `Rest` names what is assumed about these, and `Blames` what is
+/-! `object_file` returns an error only for a malformed object. `Restores` names what is assumed of the decompressors, and `Blames` what is
 assumed of the relocation reader's decoders and checks. -/
 open Aeneas Aeneas.Std Result ParseRun LinkBytes
 namespace bald_input_parse
@@ -11,31 +12,6 @@ open Relr.Elf.Objects (readInfoAs FileInfo)
 open LinkReference.Equivalence (Malformed)
 open bald_input_parse_tables
 variable {σ : Type} [Foreign σ] [Calls σ]
-
-/-- What the parser knows about the object when it calls one of the two. -/
-structure Reached (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : FileInfo) (hs : Headers)
-    (scan : SectionScan) (t : SymbolTables) : Prop where
-  read : readInfoAs 8 1 (bytes d.val) = .ok f
-  data : hs.data = d
-  sections : Agree hs.sections.val f
-  names : NamesAt d (number (bytes d.val) 40 8) (Relr.Elf.Objects.sectionCount (bytes d.val))
-    (Relr.Elf.Objects.sectionNames (bytes d.val)) hs.shstrtab
-  seen : Seen hs.sections.val hs.sections.val.length scan
-  symbols : SymbolsOf d hs.sections.val scan t
-  walked : ∃ before policy, scan_sections (σ := σ) storage nm before policy = ok (.Ok (.Object scan),hs)
-
-/-- Each of the two returns an error only for a malformed object. This is assumed. -/
-structure Rest (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : FileInfo) : Prop where
-  contents : ∀ {par hs scan t elf32 probe e}, Reached storage nm d f hs scan t →
-    bald_input_decompress.sections.parse_for_link (σ := σ) par storage nm
-      { data := hs.data, headers := hs.sections, names := hs.shstrtab, elf32, lld := false, has_rewrites := scan.has_rewrites }
-      probe = ok (.Err e) → Malformed (bytes d.val) f
-  classes : ∀ {par hs scan t e} {p : bald_input_relocations.Parsed (σ := σ)}, Reached storage nm d f hs scan t →
-    bald_input_relocations.parse_with_mode (σ := σ) par storage nm hs.data hs.sections (t.symbols.len,scan.symtab)
-      scan.relocation_tables false = ok (.Ok p) →
-    bald_input_section_classify.classify_object (σ := σ) par storage
-      { «name» := nm, names := scan.names, e_machine := hs.ehdr.e_machine, lld := false, has_rewrites := scan.has_rewrites,
-        relas := p.relas, lazy_relas := p.lazy } = ok (.Err e) → Malformed (bytes d.val) f
 
 /-- The mark of a missing thin member starts with a zero byte, so no ELF file has it. -/
 theorem file_present {d : Slice Std.U8} {f b} (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
@@ -68,7 +44,7 @@ set_option maxHeartbeats 1000000 in
 panics or does not end. -/
 theorem object_refuses (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
-    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (rest : Rest storage nm d f) (blames : Blames σ d)
+    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (restores : Restores σ) (blames : Blames σ d) (chunked : Chunked σ)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
     (h : object_file (σ := σ) par storage nm d options = ok (.Err e)) : Malformed (bytes d.val) f := by
   -- A file of 4 GiB is in the list.
@@ -160,8 +136,6 @@ theorem object_refuses (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Re
       have := syms
       dsimp only at this
       rwa [headers.data] at this
-    have reached : Reached storage nm d f {hs with sections := l} scan t :=
-      ⟨ok_,headers.data,agree,headers.names,seen,syms,_,_,scan_⟩
     peel h with slim _s
     peel h with r slim_
     peel h with cf go
@@ -182,7 +156,22 @@ theorem object_refuses (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Re
     rw [gnu] at contents
     peel h with cf go
     obtain ⟨dec,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
-    case inr => exact rest.contents reached contents
+    case inr =>
+      by_cases narrow : i1 = bald_elf_types.ELFCLASS32
+      · refine .marked (.inr ?_)
+        have fifteen : bald_elf_types.EI_WIDENED_ELF32.val = 15 := by simp [bald_elf_types.EI_WIDENED_ELF32]
+        obtain ⟨b,at_,is⟩ := Stub.at_byte hs.ehdr.e_ident bald_elf_types.EI_WIDENED_ELF32 (by rw [fifteen]; decide)
+        cases same (at_.symm.trans _i)
+        rw [headers.ehdr.ident,field_field _ _ _ _ _ (by omega),field_field _ _ _ _ _ (by omega),fifteen] at is
+        have := LinkFields.number_unsigned d.val 15 1 (by have := headers.sections.fits; omega)
+        rw [is] at this
+        simpa [Relr.Elf.number,Relr.Store.read,Relr.value,Stub.unsigned,narrow,bald_elf_types.ELFCLASS32] using this
+      rw [decide_eq_false narrow] at contents
+      exact contents_refuse restores (fun _ _ => ⟨headers.data,rfl,rfl,agree,headers.names,tables,fun s mem => by
+          have := (inside s (Array.mem_toList_iff.mpr mem)).2
+          rwa [bytes_size] at this,
+        fun _ _ _ at_ there => (headers_at headers tables repaired at_ there).1,
+        fun _ _ _ at_ there => (headers_at headers tables repaired at_ there).2⟩) contents
     peel h with key _k
     peel h with cr _c
     peel h with lookup _found
@@ -202,7 +191,10 @@ theorem object_refuses (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Re
     rw [gnu] at classes
     peel h with cf go
     obtain ⟨c,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
-    case inr => exact rest.classes reached relocs classes
+    case inr =>
+      have reason := (classify_tells chunked _ classes).1 e rfl
+      rw [(scan_named texts (by exact gnu) short scan_).1] at reason
+      exact unordered_malformed agree reason
     exfalso
     repeat (replace h := bind_ok.mp h; obtain ⟨_,_,h⟩ := h)
     cases same h

@@ -26,27 +26,17 @@ including hidden bits, and recovers the supplied version indices in order.
 
 ## Connection to Rust
 
-[Writer.lean](../verification/aeneas/control/Writer.lean) reads the typed
-operands from Aeneas. For arbitrary input records it proves that the five
-Rust constructors, interpreted in field order as little-endian PODs,
-produce the bytes in [the store contract](../verification/DynWriterMir.lean).
-It separately checks field projections, count and size calculations,
-last-element branches, bounds checks and copy strides. The graph digest
-guards the rest of the selected bodies. This is a proof of the constructors
-with checks on the enclosing loops. It assumes that the Rust iterators
-and conversions supply the stated field values.
+[VersionTables.lean](../verification/aeneas/VersionTables.lean) proves about the translated Rust that `write_symbol_versions`,
+`write_needs` and `write_definitions` leave exactly the bytes of `Writer.symbols`, `Writer.needs` and `Writer.defs` in a table of the right
+size, whatever it held before. `write_needs` fails exactly if a library has 65,536 or more versions, and `write_definitions` exactly if a
+version has 65,535 or more parents. The proofs hold for every input, with and without overflow checks. `needs_sized` and
+`definitions_sized` prove that the first pass returns this size if it succeeds. [SectionStart.lean](../verification/aeneas/SectionStart.lean)
+proves that `section_start` returns the start of the section in the file, and that the table fits the section and the file.
 
-The proof trusts the translation, the compiler, slice traversal, the
-integer-offset getters, the section lookup contract and little-endian
-POD copies. Enumeration starting at zero and incrementing by one makes
-the last-element test equivalent to checking that the tail is empty.
-The theorem models normal successful emission of each supplied section.
-The caller must supply disjoint reservations and representable counts,
-sizes and fields for an ABI interpretation. The mathematical octet
-encoder retains only the low bits for out-of-range arguments. There is
-no claim of transactional rollback when a later section fails. This
-proof starts from the supplied layout records. It does not establish
-that arbitrary version scripts yield the intended records.
+`write_version_tables` only joins these functions. It works on the shared image, which Aeneas doesn't translate, so the tests below cover
+that it passes each table its own section. The proofs trust the translation, the compiler and the models of the standard library. They start
+from the layout records and do not establish that a version script yields the intended ones. If a later section fails, the earlier ones
+stay written.
 
 ## Tests
 
@@ -69,7 +59,7 @@ that arbitrary version scripts yield the intended records.
   different bytes. Edits include swapping flags and indices, changing
   the parent stride and reversing the terminal Verdef branch.
 
-Run [the Aeneas checks](aeneas.md) for the constructors and control flow.
+Run [the Aeneas checks](aeneas.md) for the proofs about the Rust (`output-dyn-meta`).
 With `RelrCodec` and `RelrStore` built on `LEAN_PATH`, reproduce with
 
 ```sh

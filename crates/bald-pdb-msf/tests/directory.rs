@@ -1,5 +1,5 @@
 use bald_pdb_msf::msf::Reader;
-use bald_pdb_msf_write::write::write_msf;
+use bald_pdb_msf_file::write::write_msf;
 
 const PAGE: usize = 512;
 

@@ -33,7 +33,7 @@ enum FinishedTable<'link> {
 
 /// Put the regions of one name's shards one after another from `size` on.
 /// Each has a length and an alignment. An empty one gets no place.
-fn lay_shards<const SHARDS: usize>(mut size: u64, regions: [(u64, u64); SHARDS]) -> ([u64; SHARDS], u64) {
+pub fn lay_shards<const SHARDS: usize>(mut size: u64, regions: [(u64, u64); SHARDS]) -> ([u64; SHARDS], u64) {
     let mut bases = [0; SHARDS];
     for shard in 0..SHARDS {
         let (length, alignment) = regions[shard];
@@ -116,7 +116,7 @@ fn bases_in<const SHARDS: usize>(
 
 /// Move a shard's fragment to the place of the shard.
 #[inline(always)]
-fn rebase<const SHARDS: usize>(row: &mut MergeFrag, bases: &[u32; SHARDS]) {
+pub fn rebase<const SHARDS: usize>(row: &mut MergeFrag, bases: &[u32; SHARDS]) {
     row.out_off += bases[usize::from(row.shard)];
 }
 

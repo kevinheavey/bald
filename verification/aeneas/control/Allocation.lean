@@ -48,28 +48,23 @@ private def reservation : IO Unit := do
       (12, "::find_map", "search"), (14, "::remove", "remove"), (16, ".last_miss = move _49", "clear"),
       (17, "::insert", "tail"), (20, "Option::Some", "success"), (21, ".last_miss = move _34", "miss"),
       (22, "::from_residual", "empty")] {} [1,5,7,13,16]
-  require fn_reserve [(0, "::new"), (1, "::unwrap_or"), (1, "::MIN"), (2, "::iter"), (3, "::find_map")]
-  require fn_kind [(1, "::get_mut")]
-  decisions "kind" fn_kind 1 (fun b => [(3, residual (!b 0))]) (fun b => b 0)
-    [(4, "FreeRooms}::take", true), (6, "::from_residual", false)] {} [3]
 
 open Control_bald_elf_replace_plan in
 private def handoff : IO Unit := do
-  require fn_layout [(415, "::kinds"), (417, "!= read bald_elf_types::SHT_NOBITS"),
-    (420, "== const 0u64"), (422, "Option::None"), (424, "copy _167.size"),
-    (424, "copy _167.align"), (427, "copy _167.size"), (427, "copy _167.align"), (466, "::is_some")]
+  require fn_layout [(375, "::kinds"), (377, "!= read bald_elf_types::SHT_NOBITS"),
+    (380, "== const 0u64"), (400, "copy _167.size"), (400, "copy _167.align"),
+    (382, "copy _167.size"), (382, "copy _167.align")]
   let skip := fun (b : Bits) => bypass (b 0) (if b 1 then 0 else 1)
-  sequences "room or cursor" fn_layout 4
-    (fun b => [(419, bit (b 0)), (420, bit (b 1)), (426, arm (!skip b && b 2) "Some" "None"),
-      (429, residual (b 3))])
-    (fun b => if !skip b && b 2 then ["room","reuse"] else
-      (if skip b then [] else ["room"]) ++ ["cursor", if b 3 then "error" else "append"])
-    [(424, "Own}::take", "room"), (465, "Option::Some", "reuse"), (427, "Cursor}::take", "cursor"),
-      (430, "ControlFlow::Continue", "append"), (432, "::from_residual", "error")]
-    { entry := 419, stop := [430,432,465] } [419,420,426,429]
+  sequences "settle or cursor" fn_layout 3
+    (fun b => [(379, bit (b 0)), (380, bit (b 1)), (384, residual (b 2)), (402, residual (b 2))])
+    (fun b => [if skip b then "cursor" else "settle", if b 2 then "error" else "append"])
+    [(400, "Own}::settle", "settle"), (382, "Cursor}::take", "cursor"),
+      (385, "ControlFlow::Continue", "append"), (387, "::from_residual", "error"),
+      (403, "ControlFlow::Continue", "append"), (462, "::from_residual", "error")]
+    { entry := 379, stop := [385,387,403,462] } [379,380,384,402]
 
 def main : IO Unit := do
   insertion
   reservation
   handoff
-  IO.println "Checked room order, cached misses, bounded search and cursor fallback."
+  IO.println "Checked room order, cached misses, bounded search and when a section may use an old place."

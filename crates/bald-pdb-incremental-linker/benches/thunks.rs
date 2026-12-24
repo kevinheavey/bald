@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_pdb_incremental_linker::{LinkerEdits, NewThunk, modules::existing_thunks};
 use bald_pdb_model::ImportThunk;
 use bald_pdb_msf::msf::Reader;
-use bald_pdb_msf_write::write::build_msf;
+use bald_pdb_msf_file::write::build_msf;
 use std::{collections::BTreeMap, hint::black_box, time::Instant};
 
 fn module(dbi: &mut Vec<u8>, name: &str, stream: u16) {

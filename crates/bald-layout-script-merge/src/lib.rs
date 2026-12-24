@@ -12,6 +12,7 @@ use bald_error::InternalErrorExt as _;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::LARGE_MERGE_SHARDS;
+use bald_layout_bin_merge_finish::lay_shards;
 use bald_layout_merge_types::{MergeFrag, MergeMapId, MergeWrite, MergeWritePlan, OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
 use bald_layout_script_types::{ScriptItem, ScriptMergeBlock, ScriptSecPlan};
@@ -444,18 +445,15 @@ fn merge_grouped<'link>(
     else {
         return Ok(None);
     };
-    let mut size = 0u64;
-    let mut bases = Vec::with_capacity(shards.len());
-    for shard in &shards {
-        bases.push(size);
-        size += shard.sizes[0];
-    }
+    let regions: [_; LARGE_MERGE_SHARDS] = std::array::from_fn(|sh| (shards[sh].sizes[0], shards[sh].aligns[0]));
+    let (bases, size) = lay_shards(0, regions);
     if size > u64::from(u32::MAX) {
         return Err(bald_error::unsupported("a script section's merged block is larger than 4 GiB"));
     }
+    let starts = bases.map(|base| base as u32);
     par.iter_mut(&mut tables).for_each(|table| {
         for fragment in &mut **table {
-            fragment.out_off += bases[usize::from(fragment.shard)] as u32;
+            bald_layout_bin_merge_finish::rebase(fragment, &starts);
         }
     });
     let mut writes = Vec::new();

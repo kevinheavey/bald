@@ -5,15 +5,16 @@ use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_hash_slots::bytes::{Slots, prefetch_ahead};
 use bald_par::ParIteratorExt;
-use bald_parallel_write::SharedMut;
+use bald_parallel_write::{SharedMut, runs};
 use bald_pdb_model::scope::{ScopeEdge, scope_edge};
-use bald_pdb_model::{Module, PublicSymbol, hash_string_v1, push32};
+use bald_pdb_model::{Module, PublicSymbol, Scan, ScannedRecord, hash_string_v1, push32};
 #[cfg(test)]
 use bald_pdb_model::{begin_symbol_record, finish_symbol_record};
 use rayon::prelude::*;
 use rustc_hash::FxHasher;
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
+use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 pub struct Entry<'a> {
@@ -24,24 +25,36 @@ pub struct Records {
     bytes: Vec<u8>,
     public_end: usize,
 }
-pub struct InstalledRecords {
-    slot: usize,
-    public_end: usize,
-}
 impl Records {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
-    pub fn install(self, streams: &mut Vec<Vec<u8>>) -> InstalledRecords {
+    /// Add the records' stream to `streams`, without its first `placed` bytes,
+    /// which the file has a place for already.
+    pub fn install(self, placed: usize, streams: &mut Vec<Vec<u8>>) -> InstalledRecords {
         let slot = streams.len();
-        streams.push(self.bytes);
-        InstalledRecords { slot, public_end: self.public_end }
+        let (stream, whole) = match placed {
+            0 => (self.bytes, None),
+            _ => (self.bytes[placed..].to_vec(), Some(self.bytes)),
+        };
+        streams.push(stream);
+        InstalledRecords { slot, whole, public_end: self.public_end }
     }
 }
 impl InstalledRecords {
-    pub fn publics<'a>(&self, streams: &'a [Vec<u8>]) -> &'a [u8] {
-        &streams[self.slot][..self.public_end]
+    pub fn bytes<'a>(&'a self, streams: &'a [Vec<u8>]) -> &'a [u8] {
+        self.whole.as_ref().unwrap_or(&streams[self.slot])
     }
+    /// The publics' records, which come first.
+    pub fn publics<'a>(&'a self, streams: &'a [Vec<u8>]) -> &'a [u8] {
+        &self.bytes(streams)[..self.public_end]
+    }
+}
+pub struct InstalledRecords {
+    slot: usize,
+    /// All of them, where their stream is only the rest.
+    whole: Option<Vec<u8>>,
+    public_end: usize,
 }
 pub struct Streams {
     pub records: Records,
@@ -287,6 +300,51 @@ pub fn scope_free_records(records: &[u8]) -> Result<Vec<GlobalRecord<'_>>> {
     Ok(selected)
 }
 
+/// [`global_records`] and [`scope_free_records`] of a module, kept without
+/// its stream.
+pub fn scan(stream: &[u8], size: u32, globals: &[u8]) -> Result<Scan> {
+    let mut scan = Scan::default();
+    for row in global_records(stream, size)? {
+        let mut keep = |bytes: &[u8]| -> Result<std::ops::Range<u32>> {
+            let start = u32::try_from(scan.bytes.len())?;
+            scan.bytes.extend_from_slice(bytes);
+            Ok(start..u32::try_from(scan.bytes.len())?)
+        };
+        // A procedure is named by an S_PROCREF; others are copied.
+        let (record, name) = if matches!(row.kind, 0x110f | 0x1110) {
+            (0..0, keep(row.name)?)
+        } else {
+            let record = keep(row.record)?;
+            let at = record.start + (row.name.as_ptr() as usize - row.record.as_ptr() as usize) as u32;
+            (record, at..at + row.name.len() as u32)
+        };
+        scan.selected.push(ScannedRecord { hash: row.hash, record, name, offset: row.offset, kind: row.kind });
+    }
+    let place = |bytes: &[u8]| -> Result<std::ops::Range<u32>> {
+        let start = u32::try_from(bytes.as_ptr() as usize - globals.as_ptr() as usize)?;
+        Ok(start..start + u32::try_from(bytes.len())?)
+    };
+    for row in scope_free_records(globals)? {
+        let (record, name) = (place(row.record)?, place(row.name)?);
+        scan.scope_free.push(ScannedRecord { hash: row.hash, record, name, offset: 0, kind: row.kind });
+    }
+    Ok(scan)
+}
+
+/// The records of a scan, whose ranges are of `bytes`.
+fn scanned<'a>(rows: &[ScannedRecord], bytes: &'a [u8]) -> Vec<GlobalRecord<'a>> {
+    let part = |range: &std::ops::Range<u32>| &bytes[range.start as usize..range.end as usize];
+    (rows.iter())
+        .map(|row| GlobalRecord {
+            hash: row.hash,
+            record: part(&row.record),
+            name: part(&row.name),
+            kind: row.kind,
+            offset: row.offset,
+        })
+        .collect()
+}
+
 /// A shard's candidates in input order.
 fn shard_order(buckets: &[Vec<Vec<u32>>], index: usize) -> Vec<u32> {
     buckets.iter().flat_map(|part| part[index].iter().copied()).collect()
@@ -326,41 +384,145 @@ pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Ve
     first.into_iter().map(AtomicU32::into_inner).collect()
 }
 
+/// Write an S_PUB32 or S_PROCREF record: its fixed bytes, its name, and zeros
+/// to the end of `out`.
+fn write_named(out: &mut [MaybeUninit<u8>], kind: u16, [flags, offset]: [u32; 2], section: u16, name: &[u8]) {
+    let mut head = [0; 14];
+    Le::put_at(&mut head, 0, (out.len() - 2) as u16);
+    Le::put_at::<u16>(&mut head, 2, kind);
+    Le::put_at::<u32>(&mut head, 4, flags);
+    Le::put_at::<u32>(&mut head, 8, offset);
+    Le::put_at::<u16>(&mut head, 12, section);
+    let name = record_name(name);
+    let (start, rest) = out.split_at_mut(head.len());
+    let (text, padding) = rest.split_at_mut(name.len());
+    start.write_copy_of_slice(&head);
+    text.write_copy_of_slice(name);
+    padding.fill(MaybeUninit::new(0));
+}
+
+/// The publics stream: the hash index of the public symbols in `lists`, whose
+/// records start at `bases`, and their order by address.
+fn public_index(
+    par: &bald_par::Par,
+    lists: &[&[PublicSymbol<'_>]],
+    bases: &[u32],
+    counts: &[usize],
+) -> Result<(Vec<u8>, bool)> {
+    let laid = || {
+        par.iter(lists).zip(bases).map(|(list, &base)| {
+            let mut next = base;
+            list.iter().map(move |p| {
+                let offset = next;
+                next += named_record_size(p.name) as u32;
+                (p, offset)
+            })
+        })
+    };
+    let start = |list: usize| counts[list];
+    let entries = runs::collect(laid().map(|run| run.map(|(p, offset)| Entry { name: p.name, offset })), start);
+    let (hash, ascii) = hash_stream_ascii(par, &entries)?;
+    drop(entries);
+    let mut addresses =
+        runs::collect(laid().map(|run| run.map(|(p, offset)| (p.section, p.offset, p.name, offset))), start);
+    let mut psi = vec![0; 28];
+    Le::put_at::<u32>(&mut psi, 0, u32::try_from(hash.len())?);
+    let size = addresses.len().checked_mul(4).context("PDB address map overflow")?;
+    Le::put_at::<u32>(&mut psi, 4, u32::try_from(size)?);
+    psi.extend(hash);
+    par.sort_unstable(&mut addresses);
+    let at = psi.len();
+    psi.resize(at + size, 0);
+    (par.chunks_mut(&mut psi[at..], 4).zip(&addresses))
+        .for_each(|(slot, &(_, _, _, offset))| slot.copy_from_slice(&offset.to_le_bytes()));
+    Ok((psi, ascii))
+}
+
+/// The stream indexes over `modules`' symbols. `records_ready` is given the
+/// symbol records as soon as they are final, beside the rest of the work.
+#[expect(clippy::too_many_arguments)]
 pub fn build(
     par: &bald_par::Par,
     modules: &[Module<'_>],
     linker_publics: &[PublicSymbol<'_>],
     streams: &[Vec<u8>],
     sizes: &[u32],
-    module_globals: &[Vec<u8>],
+    (module_globals, scans): (&[Vec<u8>], &[Option<Scan>]),
+    records_ready: &(dyn Fn(&bald_par::Par, &[u8]) + Sync),
     phase: &mut dyn FnMut(&str),
 ) -> Result<Streams> {
     ensure!(sizes.len() == streams.len(), "symbol sizes do not match the module streams");
     ensure!(module_globals.len() == streams.len(), "global-only record lists do not match the module streams");
-    // Sized once: regrowing these large vectors costs more than filling them.
-    let count = modules.iter().map(|m| m.symbols.len()).sum::<usize>() + linker_publics.len();
-    let mut public_entries = Vec::with_capacity(count);
-    let mut address_map = Vec::with_capacity(count);
-    let mut public_plan = Vec::with_capacity(count);
-    let mut public_size = 0usize;
     // The record stream has no sorting requirement. Its PSI hash and address
-    // indexes below supply their own required order; retain module order here.
-    for p in modules.iter().flat_map(|m| &m.symbols).chain(linker_publics) {
-        let size = named_record_size(p.name);
-        let offset = u32::try_from(public_size)?;
-        public_entries.push(Entry { name: p.name, offset });
-        address_map.push((p.section, p.offset, p.name, offset));
-        public_plan.push((p, public_size, size));
+    // indexes supply their own required order; the publics keep module order.
+    let lists: Vec<&[PublicSymbol<'_>]> =
+        modules.iter().map(|module| &module.symbols[..]).chain([linker_publics]).collect();
+    let bytes_of = |list: &&[PublicSymbol<'_>]| list.iter().map(|p| named_record_size(p.name)).sum::<usize>();
+    let sizes_of: Vec<usize> = par.iter(&lists).map(bytes_of).collect();
+    // How many publics, and their records' bytes, come before each list's.
+    let (mut counts, mut public_bases) = (vec![0], Vec::with_capacity(lists.len()));
+    let mut public_size = 0usize;
+    for (list, size) in lists.iter().zip(sizes_of) {
+        counts.push(counts[counts.len() - 1] + list.len());
+        public_bases.push(u32::try_from(public_size)?);
         public_size = public_size.checked_add(size).context("PDB public stream overflow")?;
     }
+    // Every public's offset fits as the last one's does.
+    u32::try_from(public_size)?;
     phase("pe-pdb-public-plan");
+    // The publics' index needs nothing of the globals: it takes the workers
+    // that the narrow parts of laying those out leave idle.
+    let mut publics = None;
+    let globals = par.in_place_scope(|par, scope| {
+        scope.spawn(|par, _| publics = Some(public_index(par, &lists, &public_bases, &counts)));
+        global_index(
+            par,
+            (&lists, &public_bases, public_size),
+            streams,
+            sizes,
+            (module_globals, scans),
+            records_ready,
+            phase,
+        )
+    });
+    let (publics, publics_ascii) = publics.expect("the scope waits for the publics' index")?;
+    let (records, globals, module_refs, globals_ascii) = globals?;
+    phase("pe-pdb-public-index");
+    Ok(Streams {
+        records: Records { bytes: records, public_end: public_size },
+        globals,
+        publics,
+        module_refs,
+        names_ascii: publics_ascii && globals_ascii,
+    })
+}
+
+/// Every record, the globals' hash index, each module's references to them
+/// and whether their names are ASCII.
+type Globals = (Vec<u8>, Vec<u8>, Vec<Vec<u32>>, bool);
+
+fn global_index(
+    par: &bald_par::Par,
+    (publics, public_bases, public_size): (&[&[PublicSymbol<'_>]], &[u32], usize),
+    streams: &[Vec<u8>],
+    sizes: &[u32],
+    (module_globals, scans): (&[Vec<u8>], &[Option<Scan>]),
+    records_ready: &(dyn Fn(&bald_par::Par, &[u8]) + Sync),
+    phase: &mut dyn FnMut(&str),
+) -> Result<Globals> {
     // Parse module scopes in parallel. Global type/constant deduplication and
     // final offsets are assigned in module order below.
     let selected: Vec<Result<_>> = par
         .iter(streams)
         .zip(par.iter(sizes))
         .zip(par.iter(module_globals))
-        .map(|((stream, &size), globals)| Ok((global_records(stream, size)?, scope_free_records(globals)?)))
+        .enumerate()
+        .map(|(module, ((stream, &size), globals))| {
+            Ok(match scans.get(module) {
+                Some(Some(scan)) => (scanned(&scan.selected, &scan.bytes), scanned(&scan.scope_free, globals)),
+                _ => (global_records(stream, size)?, scope_free_records(globals)?),
+            })
+        })
         .collect();
     phase("pe-pdb-global-scan");
     let selected = selected.into_iter().collect::<Result<Vec<_>>>()?;
@@ -483,65 +645,44 @@ pub fn build(
         .collect();
     phase("pe-pdb-global-layout");
     // Offsets are final, so populate one allocation in parallel rather than
-    // growing (and faulting in) the large globals stream on one thread.
-    let mut records = bald_zeroed::bytes(par, total_size, total_size);
-    let shared = SharedMut::new(&mut records);
-    par.iter(&public_plan).for_each(|(p, at, size)| {
-        // SAFETY: the checked prefix sum above gives each record an exclusive
-        // range, including its NUL and alignment padding in the zeroed output.
-        let out = unsafe { shared.range(*at..*at + *size) };
-        Le::put_at(out, 0, (*size - 2) as u16);
-        Le::put_at::<u16>(out, 2, 0x110eu16);
-        Le::put_at::<u32>(out, 4, if p.function { 2 } else { 0 });
-        Le::put_at::<u32>(out, 8, p.offset);
-        Le::put_at::<u16>(out, 12, p.section);
-        let name = record_name(p.name);
-        out[14..14 + name.len()].copy_from_slice(name);
-    });
-    par.iter(&plans).enumerate().for_each(|(module, plan)| {
-        for (entry, offset, size) in plan {
-            // SAFETY: the checked prefix sum assigns every record one disjoint
-            // range within the allocation, after the public-record prefix.
-            let out = unsafe { shared.range(*offset..*offset + *size) };
-            if matches!(entry.kind, 0x110f | 0x1110) {
-                Le::put_at(out, 0, (*size - 2) as u16);
-                let kind: u16 = if entry.kind == 0x110f { 0x1127 } else { 0x1125 };
-                Le::put_at::<u16>(out, 2, kind);
-                Le::put_at::<u32>(out, 8, entry.offset);
-                Le::put_at(out, 12, (module + 1) as u16);
-                let name = record_name(entry.name);
-                out[14..14 + name.len()].copy_from_slice(name);
-            } else {
-                out.copy_from_slice(entry.record);
+    // growing (and faulting in) the large globals stream on one thread. Each
+    // byte is written once: zeroed first, the stream took 17 ms more.
+    let mut records = Vec::with_capacity(total_size);
+    {
+        let shared = SharedMut::new(&mut records.spare_capacity_mut()[..total_size]);
+        par.iter(publics).zip(public_bases).for_each(|(list, &base)| {
+            let mut at = base as usize;
+            for p in *list {
+                let size = named_record_size(p.name);
+                // SAFETY: the checked prefix sum of the lists' sizes gives each
+                // record an exclusive range.
+                let out = unsafe { shared.range(at..at + size) };
+                write_named(out, 0x110e, [if p.function { 2 } else { 0 }, p.offset], p.section, p.name);
+                at += size;
             }
-        }
-    });
+        });
+        par.iter(&plans).enumerate().for_each(|(module, plan)| {
+            for (entry, offset, size) in plan {
+                // SAFETY: the checked prefix sum assigns every record one disjoint
+                // range within the allocation, after the public-record prefix.
+                let out = unsafe { shared.range(*offset..*offset + *size) };
+                if matches!(entry.kind, 0x110f | 0x1110) {
+                    let kind = if entry.kind == 0x110f { 0x1127 } else { 0x1125 };
+                    write_named(out, kind, [0, entry.offset], (module + 1) as u16, entry.name);
+                } else {
+                    out.write_copy_of_slice(entry.record);
+                }
+            }
+        });
+    }
+    // SAFETY: the ranges above are consecutive from zero to `total_size`, by
+    // the prefix sums that made them, and each was written whole.
+    unsafe { records.set_len(total_size) };
     phase("pe-pdb-global-records");
-    let (hash, publics_ascii) = hash_stream_ascii(par, &public_entries)?;
-    phase("pe-pdb-public-index");
-    let mut psi = vec![0; 28];
-    Le::put_at::<u32>(&mut psi, 0, u32::try_from(hash.len())?);
-    Le::put_at::<u32>(
-        &mut psi,
-        4,
-        u32::try_from(address_map.len().checked_mul(4).context("PDB address map overflow")?)?,
-    );
-    psi.extend(hash);
-    par.sort_unstable(&mut address_map);
-    let start = psi.len();
-    psi.resize(start + address_map.len() * 4, 0);
-    (par.chunks_mut(&mut psi[start..], 4).zip(&address_map))
-        .for_each(|(slot, &(_, _, _, offset))| slot.copy_from_slice(&offset.to_le_bytes()));
-    phase("pe-pdb-address-index");
-    let (globals, globals_ascii) = hash_stream_ascii(par, &globals)?;
+    let (hashed, ()) = par.join(|par| hash_stream_ascii(par, &globals), |par| records_ready(par, &records));
+    let (globals, globals_ascii) = hashed?;
     phase("pe-pdb-global-index");
-    Ok(Streams {
-        records: Records { bytes: records, public_end: public_size },
-        globals,
-        publics: psi,
-        module_refs,
-        names_ascii: publics_ascii && globals_ascii,
-    })
+    Ok((records, globals, module_refs, globals_ascii))
 }
 
 /// The global-reference list for a rebuilt module, proving that its file-scope
@@ -649,7 +790,7 @@ mod tests {
         stream.extend_from_slice(&udt);
         let size = stream.len() as u32;
         let indexes = bald_test_support_par::par(|par| {
-            build(par, &[module], &[], &[stream], &[size], &[Vec::new()], &mut |_| {})
+            build(par, &[module], &[], &[stream], &[size], (&[Vec::new()], &[]), &|_, _| {}, &mut |_| {})
         })
         .unwrap();
         let output = records(indexes.records.bytes()).unwrap();
@@ -693,8 +834,10 @@ mod tests {
         let streams = vec![stream.clone(), stream];
         let sizes: Vec<_> = streams.iter().map(|s| s.len() as u32).collect();
         let globals = vec![[udt.clone(), constant].concat(), [other, udt.clone()].concat()];
-        let indexes =
-            bald_test_support_par::par(|par| build(par, &[], &[], &streams, &sizes, &globals, &mut |_| {})).unwrap();
+        let indexes = bald_test_support_par::par(|par| {
+            build(par, &[], &[], &streams, &sizes, (&globals, &[]), &|_, _| {}, &mut |_| {})
+        })
+        .unwrap();
         let output = records(indexes.records.bytes()).unwrap();
         // Each distinct record appears once; procedures still get references.
         assert_eq!(
@@ -750,7 +893,7 @@ mod tests {
         let streams = vec![first, second];
         let sizes = streams.iter().map(|stream| stream.len() as u32).collect::<Vec<_>>();
         let indexes = bald_test_support_par::par(|par| {
-            build(par, &[], &[], &streams, &sizes, &[Vec::new(), Vec::new()], &mut |_| {})
+            build(par, &[], &[], &streams, &sizes, (&[Vec::new(), Vec::new()], &[]), &|_, _| {}, &mut |_| {})
         })
         .unwrap();
         let output = records(indexes.records.bytes()).unwrap();
@@ -800,7 +943,8 @@ fn module_symbol_ranges_must_exist() {
                 &[],
                 std::slice::from_ref(&stream),
                 sizes,
-                &[Vec::new()],
+                (&[Vec::new()], &[]),
+                &|_, _| {},
                 &mut |_| {}
             ))
             .is_err()

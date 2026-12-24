@@ -509,8 +509,8 @@ fn finish(
         .filter(|&key| state.resolve_key(key).is_some() && !tables.absolute.value_is_unchanged(key))
         .collect();
     replay::bindings(&state, &prior_auto_bindings)?;
-    // Lay every changed object out first, so each may refer to the others'
-    // new definitions.
+    let old_dwarf = bald_pe_incr_dwarf::detach(&mut state, &objects);
+    // Lay every changed object out first, so each may refer to the others' new definitions.
     let mut private = bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects)?;
     let mut layouts = Vec::with_capacity(objects.len());
     let shadowed = state.shadowed.clone();
@@ -762,6 +762,7 @@ fn finish(
     bald_pe_incr_metadata::guard::rewrite(&state, headers, &mut image)?;
     bald_pe_incr_directories::pdata::rewrite(&mut state, headers, &mut image, &removed, &pdata)?;
     bald_pe_incr_directories::relocs::rewrite(par, headers, &mut image, &removed, &bases)?;
+    bald_pe_incr_dwarf::rewrite(par, &mut state, old_dwarf, &objects, &mut layouts, headers, any_moved, &mut image)?;
     let mut debug_bindings = tables.absolute.debug_bindings(&imported);
     // Names added below are the PDB's alone.
     use bald_pe_incr_symtab::Plan;

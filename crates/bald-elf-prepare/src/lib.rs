@@ -726,7 +726,7 @@ fn copy_needed<'link>(
     if !libraries.is_empty() {
         let mut roots = args.elf.dynamic.undefined.clone();
         roots.extend(extraction_roots(args).0);
-        let live = bald_resolve_extract::select_live_raw(
+        let live = bald_resolve_extract::select_raw(
             par,
             input_context.storage(),
             &raw,
@@ -739,7 +739,7 @@ fn copy_needed<'link>(
                 ..Default::default()
             },
         )?
-        .unwrap_or_else(|| vec![true; raw.len()]);
+        .map_or_else(|| vec![true; raw.len()], |selection| selection.live);
         let demanded = bald_resolve_extract_demand::as_needed_libraries_demanded(
             par,
             input_context.storage().name_hash().keys(),

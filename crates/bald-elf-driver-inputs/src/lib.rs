@@ -469,11 +469,11 @@ impl DependentLibraries {
             &(args.common.lib_dirs.iter().cloned()).chain(input_context.search_dirs()).collect::<Vec<_>>();
         loop {
             let scan = source.take().unwrap_or(raw);
-            let live = bald_resolve_extract::select_live_raw(par, input_context.storage(), scan, roots)?;
+            let live = bald_resolve_extract::select_raw(par, input_context.storage(), scan, roots)?;
             let mut extra = dependent_library_inputs(
                 par,
                 input_context.storage(),
-                live.as_deref(),
+                live.as_ref().map(|selection| &selection.live[..]),
                 command_inputs,
                 link_static,
                 args.elf.linking.ld_lld && args.elf.linking.late_as_needed,

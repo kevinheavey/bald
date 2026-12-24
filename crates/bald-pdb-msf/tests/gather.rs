@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 mod support;
 
 use bald_pdb_msf::msf::Reader;
-use bald_pdb_msf_write::write::build_msf_with_block_size;
+use bald_pdb_msf_file::write::build_msf_with_block_size;
 use support::word;
 
 fn page_fields(bytes: &[u8], block: std::num::NonZeroUsize, size: usize) -> Vec<usize> {

@@ -13,7 +13,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// defines, so none was for these; a changed object's new definition of
 /// one, as rustc's moving a generic instance between codegen units makes,
 /// extracts or drops no member.
-fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
+pub(crate) fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
     let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
     let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
@@ -282,7 +282,7 @@ pub fn transitions<'s>(
 }
 
 /// The members the link selected or a patch has placed since, by their stable keys, and its regular archives.
-fn selected<'s>(
+pub(crate) fn selected<'s>(
     par: &bald_par::Par,
     shelf: &'s Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
@@ -425,13 +425,19 @@ fn first_unselected(
     // An archive can have a million symbols: a bit for the length and last byte rules most of them out.
     let bit = |name: &[u8]| 1u64 << ((name.len() + 7 * usize::from(name.last().copied().unwrap_or(0))) % 64);
     let bits = names.iter().fold(0, |bits, name| bits | bit(name));
-    for (at, path) in archives {
+    // What each archive's table says of them, in its order, read on every core: Zed links 1,095 archives.
+    let mapped: Vec<_> =
+        archives.into_iter().map(|(at, path)| (at, path, shelf.others.mapped(shelf.others.now(path)).1)).collect();
+    let named = |&(name, _): &(&[u8], usize)| bits & bit(name) != 0 && names.contains(name);
+    let listed: Vec<_> = (par.iter(&mapped))
+        .map(|&(.., data)| Some(bald_ar::gnu_symbols(data?)?.filter(named).collect::<Vec<_>>()))
+        .collect();
+    for ((at, path, data), symbols) in mapped.into_iter().zip(listed) {
         if pending.is_empty() {
             break;
         }
-        let (_, data) = shelf.others.mapped(shelf.others.now(path));
         let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
-        let Some(symbols) = bald_ar::gnu_symbols(data) else {
+        let Some(symbols) = symbols else {
             pending.retain(|name| open(name, at));
             if unselected_member(par, shelf, (path, &selected), &pending)? {
                 return Ok(true);
@@ -440,7 +446,7 @@ fn first_unselected(
         };
         let members = std::cell::LazyCell::new(|| bald_elf_archive_patch::regular_members(data));
         for (name, header) in symbols {
-            if bits & bit(name) == 0 || !pending.remove(name) {
+            if !pending.remove(name) {
                 continue;
             }
             // (A member's bytes follow its header.)
@@ -458,7 +464,7 @@ fn first_unselected(
     Ok(false)
 }
 
-fn strong_reference(meta: &bald_input_types::GsymMeta) -> bool {
+pub(crate) fn strong_reference(meta: &bald_input_types::GsymMeta) -> bool {
     use bald_input_types::GsymMeta;
     meta.flags
         & (GsymMeta::GROUPED_DEFINITION

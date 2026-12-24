@@ -73,11 +73,11 @@ theorem hashed_shards_end (hashable : Hashable (σ := σ)) {n : Std.Usize} {i : 
     (starts : SlotStarts (i.tables.val.map (slotsOf i.scans.val)) i.starts.val) (ends aligns : Slice Std.U64)
     (ends_ : ends.val = List.replicate names 0#u64) (aligns_ : aligns.val.length = names) (m : Nat → HashedMerge)
     (tables : ∀ sh < shards, (m sh).tables.val.length = names ∧ (∀ t ∈ (m sh).tables.val, Open t fragments) ∧ ∀ v, (m sh).writes = some v → v.val.length = names) :
-    ∃ results : Slice Cell, results.val.length = (i.tables.val.map (slotsOf i.scans.val)).sum ∧ ∀ sh : Std.Usize, sh.val < shards →
-      Returns (merge_shard HashedMerge.Insts.Bald_layout_bin_merge_shardSectionMerge sh i ends aligns { m sh.val with data := data, results := results, hashed2 := hashed2 }) := by
+    ∃ words : Slice Std.U32, words.val.length = (i.tables.val.map (slotsOf i.scans.val)).sum ∧ ∀ sh : Std.Usize, sh.val < shards →
+      Returns (merge_shard HashedMerge.Insts.Bald_layout_bin_merge_shardSectionMerge sh i ends aligns { m sh.val with data := data, results := cells words, hashed2 := hashed2 }) := by
   classical
   let simple (sh : Nat) : Tables long_table.Table Unit := ⟨fun v => (m sh).tables.val.getD v default,fun _ => ()⟩
-  obtain ⟨results,size,all⟩ := every_shard_ends (α := Cell) default (make := hashedMerge (⟨fun s _ _ _ => ok s⟩ : Sink Unit) hashed2 (bytesIn data)) (able := Open) (open_ := fun _ _ => True)
+  obtain ⟨words,size,all⟩ := every_shard_ends 0#u32 (make := fun words => hashedMerge (⟨fun s _ _ _ => ok s⟩ : Sink Unit) hashed2 (bytesIn data) (cells words)) (able := Open) (open_ := fun _ _ => True)
     (fun t n o => ⟨o.sound,o.least,o.few,o.room,by have := o.limit; omega⟩) (fun _ _ _ => trivial) (names := names)
     (fun count share cost a b => hashed_fills _ quiet_accepts hashable hashed2 (bytesIn data) a b) w wide named starts ends aligns ends_ aligns_ simple
     (fun sh lt v small => ⟨by
@@ -85,12 +85,12 @@ theorem hashed_shards_end (hashable : Hashable (σ := σ)) {n : Std.Usize} {i : 
       have at_ : v < (m sh).tables.val.length := by omega
       simp only [simple,List.getD_eq_getElem?_getD,List.getElem?_eq_getElem at_,Option.getD_some]
       exact open_ _ (List.getElem_mem at_),trivial⟩)
-  refine ⟨results,size,fun sh lt => ?_⟩
+  refine ⟨words,size,fun sh lt => ?_⟩
   obtain ⟨r,ran⟩ := all sh lt
   obtain ⟨len,_,writes⟩ := tables sh.val lt
-  obtain ⟨x,run,_⟩ := merge_shard_follows (two := HashedMerge.Insts.Bald_layout_bin_merge_shardSectionMerge) i sh names (SameHashed data results hashed2 names)
+  obtain ⟨x,run,_⟩ := merge_shard_follows (two := HashedMerge.Insts.Bald_layout_bin_merge_shardSectionMerge) i sh names (SameHashed data (cells words) hashed2 names)
     (fun m1 m2 slot own long off sec start align top r part mem small rel ran => hashed_follows (by obtain ⟨id,mem,eq⟩ := mem; rw [eq]; exact known id mem) small rel ran)
-    ends aligns (by rw [ends_]; simp) (m2 := { m sh.val with data := data, results := results, hashed2 := hashed2 })
+    ends aligns (by rw [ends_]; simp) (m2 := { m sh.val with data := data, results := cells words, hashed2 := hashed2 })
     ⟨rfl,rfl,rfl,len,writes,fun v t at_ => by simp only [simple,List.getD_eq_getElem?_getD]; rw [show (m sh.val).tables.val[v]? = some t from at_]; rfl⟩ ran
   exact ⟨_,run⟩
 
@@ -101,20 +101,20 @@ theorem exact_shards_end {n : Std.Usize} {i : ShardInputs n} {g : FragStage → 
     (starts : SlotStarts (i.tables.val.map (slotsOf i.scans.val)) i.starts.val) (ends aligns : Slice Std.U64)
     (ends_ : ends.val = List.replicate names 0#u64) (aligns_ : aligns.val.length = names) (m : Nat → ExactMerge)
     (tables : ∀ sh < shards, (m sh).tables.val.length = names ∧ ∀ v, (m sh).writes = some v → v.val.length = names) :
-    ∃ results : Slice ExactResult, results.val.length = (i.tables.val.map (slotsOf i.scans.val)).sum ∧ ∀ sh : Std.Usize, sh.val < shards →
-      Returns (merge_shard ExactMerge.Insts.Bald_layout_bin_merge_shardSectionMerge sh i ends aligns { m sh.val with data := data, results := results }) := by
+    ∃ words : Slice Std.U64, words.val.length = (i.tables.val.map (slotsOf i.scans.val)).sum ∧ ∀ sh : Std.Usize, sh.val < shards →
+      Returns (merge_shard ExactMerge.Insts.Bald_layout_bin_merge_shardSectionMerge sh i ends aligns { m sh.val with data := data, results := cells words }) := by
   classical
   let simple (sh : Nat) : Tables FirstFitTable Unit := ⟨fun v => (m sh).tables.val.getD v default,fun _ => ()⟩
-  obtain ⟨results,size,all⟩ := every_shard_ends (α := ExactResult) default (make := exactMerge firstFit (⟨fun s _ _ _ => ok s⟩ : Sink Unit) (bytesIn data)) (able := fun _ _ => True) (open_ := fun _ _ => True)
+  obtain ⟨words,size,all⟩ := every_shard_ends 0#u64 (make := fun words => exactMerge firstFit (⟨fun s _ _ _ => ok s⟩ : Sink Unit) (bytesIn data) (cells words)) (able := fun _ _ => True) (open_ := fun _ _ => True)
     (fun _ _ _ => trivial) (fun _ _ _ => trivial) (names := names)
     (fun count share cost a b => exact_fills _ _ quiet_accepts (bytesIn data) (fun sec => first_finds _) a b) w wide named starts ends aligns ends_ aligns_ simple
     (fun sh lt v small => ⟨trivial,trivial⟩)
-  refine ⟨results,size,fun sh lt => ?_⟩
+  refine ⟨words,size,fun sh lt => ?_⟩
   obtain ⟨r,ran⟩ := all sh lt
   obtain ⟨len,writes⟩ := tables sh.val lt
-  obtain ⟨x,run,_⟩ := merge_shard_follows (two := ExactMerge.Insts.Bald_layout_bin_merge_shardSectionMerge) i sh names (SameExact data results names)
+  obtain ⟨x,run,_⟩ := merge_shard_follows (two := ExactMerge.Insts.Bald_layout_bin_merge_shardSectionMerge) i sh names (SameExact data (cells words) names)
     (fun m1 m2 slot own long off sec start align top r part mem small rel ran => exact_follows (share_distinct w (by omega) part mem) (by obtain ⟨id,mem,eq⟩ := mem; rw [eq]; exact known id mem) small rel ran)
-    ends aligns (by rw [ends_]; simp) (m2 := { m sh.val with data := data, results := results })
+    ends aligns (by rw [ends_]; simp) (m2 := { m sh.val with data := data, results := cells words })
     ⟨rfl,rfl,len,writes,fun v t at_ => by simp only [simple,List.getD_eq_getElem?_getD]; rw [show (m sh.val).tables.val[v]? = some t from at_]; rfl⟩ ran
   exact ⟨_,run⟩
 

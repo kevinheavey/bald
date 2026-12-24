@@ -6,8 +6,10 @@
 //! workers, and planning made a dozen to find a few import headers, weak
 //! externals or COMMON symbols, most often none.
 
+pub mod long_names;
 pub mod raw_sections;
 pub mod section_headers;
+pub mod symbols;
 
 use bald_coff_types::{
     IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, IMAGE_SYM_UNDEFINED, SectionHeader, Symbol,
@@ -31,36 +33,57 @@ pub struct SymbolIndex {
     pub features: Box<[u32]>,
 }
 
+/// A [`SymbolIndex`] as an object's symbols are decoded, in order.
+#[derive(Default)]
+pub struct Indexer {
+    externals: Vec<u32>,
+    weaks: Vec<u32>,
+    undefined: Vec<u32>,
+    features: Vec<u32>,
+    common: bool,
+    undefined_locals: bool,
+}
+
+impl Indexer {
+    #[inline]
+    pub fn note(&mut self, at: u32, symbol: &Symbol) {
+        if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
+            self.externals.push(at);
+            if symbol.section_number == IMAGE_SYM_UNDEFINED {
+                if symbol.value == 0 {
+                    self.undefined.push(at);
+                } else {
+                    self.common = true;
+                }
+            }
+        } else if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+            self.weaks.push(at);
+        } else {
+            // An auxiliary record's place holds a symbol of class zero.
+            self.undefined_locals |= symbol.section_number == IMAGE_SYM_UNDEFINED && symbol.storage_class != 0;
+        }
+        if symbol.name_raw == *b"@feat.00" || symbol.name_len == 8 && symbol.long_name_offset().is_some() {
+            self.features.push(at);
+        }
+    }
+
+    pub fn finish(self) -> SymbolIndex {
+        SymbolIndex {
+            externals: self.externals.into(),
+            weaks: self.weaks.into(),
+            undefined: self.undefined.into(),
+            features: self.features.into(),
+            common: self.common,
+            undefined_locals: self.undefined_locals,
+        }
+    }
+}
+
 impl SymbolIndex {
     pub fn of(symbols: &[Symbol]) -> Self {
-        let mut index = Self::default();
-        let (mut externals, mut weaks) = (Vec::new(), Vec::new());
-        let (mut undefined, mut features) = (Vec::new(), Vec::new());
-        for (at, symbol) in (0u32..).zip(symbols) {
-            if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
-                externals.push(at);
-                if symbol.section_number == IMAGE_SYM_UNDEFINED {
-                    if symbol.value == 0 {
-                        undefined.push(at);
-                    } else {
-                        index.common = true;
-                    }
-                }
-            } else if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
-                weaks.push(at);
-            } else {
-                // An auxiliary record's place holds a symbol of class zero.
-                index.undefined_locals |= symbol.section_number == IMAGE_SYM_UNDEFINED && symbol.storage_class != 0;
-            }
-            if symbol.name_raw == *b"@feat.00" || symbol.name_len == 8 && symbol.long_name_offset().is_some() {
-                features.push(at);
-            }
-        }
-        index.undefined = undefined.into_boxed_slice();
-        index.features = features.into_boxed_slice();
-        index.externals = externals.into_boxed_slice();
-        index.weaks = weaks.into_boxed_slice();
-        index
+        let mut index = Indexer::default();
+        (0u32..).zip(symbols).for_each(|(at, symbol)| index.note(at, symbol));
+        index.finish()
     }
 
     /// The indices of the external and weak external symbols, ascending.

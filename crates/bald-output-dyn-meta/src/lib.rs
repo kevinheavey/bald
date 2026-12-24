@@ -1,13 +1,12 @@
 use anyhow::{Context, Result, bail};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_abi::Sym;
-use bald_elf_abi::{Verdaux, Verdef, Vernaux, Verneed};
 use bald_elf_hash::{GNU_HASH_SHIFT2, GnuHashShape, elf_hash, gnu_hash_cstr};
 use bald_elf_types::Arch;
 use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
 use bald_input_types::DynamicSymbolId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_types::{DynamicSymbolHash, VerDef, VerNeed};
+use bald_layout_types::{DynStringOffset, DynamicSymbolHash, VerDef, VerNeed, VersionRequirement};
 use bald_parallel_write::image::ImageMut;
 
 #[derive(Clone, Copy)]
@@ -218,105 +217,144 @@ pub fn write_version_tables(out: &mut ImageMut<'_>, layout: VersionLayout<'_>) -
     if let Some(vs) = layout.gnu_version_sec {
         let required = layout.versym.len().checked_mul(2).context(".gnu.version size overflows usize")?;
         let off = section_start(out.len(), layout.outsecs, vs, required, ".gnu.version")?;
-        for (i, &v) in layout.versym.iter().enumerate() {
-            Le::put_at::<u16>(out, off + i * 2, v);
-        }
+        write_symbol_versions(&mut out[off..off + required], layout.versym);
     }
     // .gnu.version_r: Verneed + Vernaux chains, one Verneed per DSO.
     if let Some(vr) = layout.gnu_version_r_sec {
-        let required = layout.verneeds.iter().try_fold(0usize, |total, need| {
-            u16::try_from(need.auxes.len()).map_err(|e| int_context(e, "ELF version-need aux count exceeds u16"))?;
-            let record = need
-                .auxes
-                .len()
-                .checked_mul(16)
-                .and_then(|size| size.checked_add(16))
-                .context("ELF version-need record size overflows usize")?;
-            u32::try_from(record).map_err(|e| int_context(e, "ELF version-need record size exceeds u32"))?;
-            total.checked_add(record).context("ELF version-need table size overflows usize")
-        })?;
+        let required = needs_size(layout.verneeds)?;
         let base = section_start(out.len(), layout.outsecs, vr, required, ".gnu.version_r")?;
-        let mut off = base;
-        for (vi, vn) in layout.verneeds.iter().enumerate() {
-            let last = vi + 1 == layout.verneeds.len();
-            let vn_rec = Verneed {
-                vn_version: 1,
-                vn_cnt: u16::try_from(vn.auxes.len())
-                    .map_err(|error| int_context(error, "ELF version-need aux count exceeds u16"))?,
-                vn_file: vn.soname_off.get(),
-                vn_aux: 16, // Vernaux immediately follows this Verneed
-                vn_next: if last {
-                    0
-                } else {
-                    u32::try_from(16 + vn.auxes.len() * 16)
-                        .map_err(|error| int_context(error, "ELF version-need record size exceeds u32"))?
-                },
-            };
-            out[off..off + 16].copy_from_slice(bytemuck::bytes_of(&vn_rec));
-            let mut ao = off + 16;
-            for (ai, requirement) in vn.auxes.iter().enumerate() {
-                let alast = ai + 1 == vn.auxes.len();
-                let aux = Vernaux {
-                    vna_hash: requirement.hash,
-                    vna_flags: requirement.flags,
-                    vna_other: requirement.index,
-                    vna_name: requirement.name.get(),
-                    vna_next: if alast { 0 } else { 16 },
-                };
-                out[ao..ao + 16].copy_from_slice(bytemuck::bytes_of(&aux));
-                ao += 16;
-            }
-            off = ao;
-        }
+        write_needs(&mut out[base..base + required], layout.verneeds)?;
     }
-
     // .gnu.version_d: Verdef + Verdaux chains, one Verdef per defined version.
     if let Some(vd) = layout.gnu_version_d_sec {
-        let required = layout.verdefs.iter().try_fold(0usize, |total, ver| {
-            total
-                .checked_add(28 + ver.parent_name_offsets.len() * 8)
-                .context("ELF version-definition table size overflows usize")
-        })?;
+        let required = definitions_size(layout.verdefs)?;
         let base = section_start(out.len(), layout.outsecs, vd, required, ".gnu.version_d")?;
-        let mut off = base;
-        for (vi, ver) in layout.verdefs.iter().enumerate() {
-            let last = vi + 1 == layout.verdefs.len();
-            let n_aux = u16::try_from(ver.parent_name_offsets.len() + 1)
-                .map_err(|error| int_context(error, "ELF version-definition auxiliary count exceeds u16"))?;
-            let rec_len = 20 + usize::from(n_aux) * 8;
-            let vd_rec = Verdef {
-                vd_version: 1,
-                vd_flags: ver.flags,
-                vd_ndx: ver.ndx,
-                vd_cnt: n_aux,
-                vd_hash: ver.hash,
-                vd_aux: 20, // first Verdaux immediately follows the Verdef
-                vd_next: if last {
-                    0
-                } else {
-                    u32::try_from(rec_len)
-                        .map_err(|error| int_context(error, "ELF version-definition record size exceeds u32"))?
-                },
-            };
-            out[off..off + 20].copy_from_slice(bytemuck::bytes_of(&vd_rec));
-            // Aux 0: this version's own name. Aux 1: the parent version, if any.
-            let own_name = Verdaux {
-                vda_name: ver.name_off.get(),
-                vda_next: if !ver.parent_name_offsets.is_empty() { 8 } else { 0 },
-            };
-            out[off + 20..off + 28].copy_from_slice(bytemuck::bytes_of(&own_name));
-            for (index, parent_name) in ver.parent_name_offsets.iter().enumerate() {
-                let parent = Verdaux {
-                    vda_name: parent_name.get(),
-                    vda_next: if index + 1 == ver.parent_name_offsets.len() { 0 } else { 8 },
-                };
-                let at = off + 28 + index * 8;
-                out[at..at + 8].copy_from_slice(bytemuck::bytes_of(&parent));
-            }
-            off += rec_len;
-        }
+        write_definitions(&mut out[base..base + required], layout.verdefs)?;
     }
     Ok(())
+}
+
+fn write_symbol_versions(table: &mut [u8], versions: &[u16]) {
+    for (i, &version) in versions.iter().enumerate() {
+        Le::put_at::<u16>(table, i * 2, version);
+    }
+}
+
+/// The bytes of a table with these records. Each has counts and distances that its fields can hold.
+fn needs_size(needs: &[VerNeed]) -> Result<usize> {
+    let mut total = 0usize;
+    for need in needs {
+        let count = need.auxes.len();
+        u16::try_from(count).map_err(|e| int_context(e, "ELF version-need aux count exceeds u16"))?;
+        let record = count
+            .checked_mul(16)
+            .and_then(|size| size.checked_add(16))
+            .context("ELF version-need record size overflows usize")?;
+        u32::try_from(record).map_err(|e| int_context(e, "ELF version-need record size exceeds u32"))?;
+        total = total.checked_add(record).context("ELF version-need table size overflows usize")?;
+    }
+    Ok(total)
+}
+
+/// Fill the `.gnu.version_r` section `table`, which has the size of [`needs_size`].
+fn write_needs(table: &mut [u8], needs: &[VerNeed]) -> Result<()> {
+    let mut off = 0;
+    for (vi, need) in needs.iter().enumerate() {
+        let size = 16 + need.auxes.len() * 16;
+        let count = u16::try_from(need.auxes.len())
+            .map_err(|error| int_context(error, "ELF version-need aux count exceeds u16"))?;
+        let next = u32::try_from(if vi + 1 == needs.len() { 0 } else { size })
+            .map_err(|error| int_context(error, "ELF version-need record size exceeds u32"))?;
+        write_need(&mut table[off..off + 16], count, need.soname_off.get(), next);
+        write_requirements(&mut table[off + 16..off + size], &need.auxes);
+        off += size;
+    }
+    Ok(())
+}
+
+/// One `Verneed`. Its first `Vernaux` follows at once.
+#[inline(always)]
+fn write_need(record: &mut [u8], count: u16, file: u32, next: u32) {
+    Le::put_at::<u16>(record, 0, 1);
+    Le::put_at::<u16>(record, 2, count);
+    Le::put_at::<u32>(record, 4, file);
+    Le::put_at::<u32>(record, 8, 16);
+    Le::put_at::<u32>(record, 12, next);
+}
+
+#[inline(always)]
+fn write_requirements(table: &mut [u8], requirements: &[VersionRequirement]) {
+    for (ai, requirement) in requirements.iter().enumerate() {
+        let next = if ai + 1 == requirements.len() { 0 } else { 16 };
+        write_requirement(&mut table[ai * 16..ai * 16 + 16], requirement, next);
+    }
+}
+
+/// One `Vernaux`.
+#[inline(always)]
+fn write_requirement(record: &mut [u8], requirement: &VersionRequirement, next: u32) {
+    Le::put_at::<u32>(record, 0, requirement.hash);
+    Le::put_at::<u16>(record, 4, requirement.flags);
+    Le::put_at::<u16>(record, 6, requirement.index);
+    Le::put_at::<u32>(record, 8, requirement.name.get());
+    Le::put_at::<u32>(record, 12, next);
+}
+
+fn definitions_size(definitions: &[VerDef]) -> Result<usize> {
+    let mut total = 0usize;
+    for definition in definitions {
+        total = total
+            .checked_add(28 + definition.parent_name_offsets.len() * 8)
+            .context("ELF version-definition table size overflows usize")?;
+    }
+    Ok(total)
+}
+
+/// Fill the `.gnu.version_d` section `table`, which has the size of [`definitions_size`].
+fn write_definitions(table: &mut [u8], definitions: &[VerDef]) -> Result<()> {
+    let mut off = 0;
+    for (vi, definition) in definitions.iter().enumerate() {
+        let parents = &definition.parent_name_offsets;
+        let size = 28 + parents.len() * 8;
+        let count = u16::try_from(parents.len() + 1)
+            .map_err(|error| int_context(error, "ELF version-definition auxiliary count exceeds u16"))?;
+        let next = u32::try_from(if vi + 1 == definitions.len() { 0 } else { size })
+            .map_err(|error| int_context(error, "ELF version-definition record size exceeds u32"))?;
+        write_definition(&mut table[off..off + 20], definition, count, next);
+        // The first name is that of the version itself. Those of its parents follow.
+        let more = if parents.is_empty() { 0 } else { 8 };
+        write_name(&mut table[off + 20..off + 28], definition.name_off.get(), more);
+        write_parents(&mut table[off + 28..off + size], parents);
+        off += size;
+    }
+    Ok(())
+}
+
+/// One `Verdef`. Its first `Verdaux` follows at once.
+#[inline(always)]
+fn write_definition(record: &mut [u8], definition: &VerDef, count: u16, next: u32) {
+    Le::put_at::<u16>(record, 0, 1);
+    Le::put_at::<u16>(record, 2, definition.flags);
+    Le::put_at::<u16>(record, 4, definition.ndx);
+    Le::put_at::<u16>(record, 6, count);
+    Le::put_at::<u32>(record, 8, definition.hash);
+    Le::put_at::<u32>(record, 12, 20);
+    Le::put_at::<u32>(record, 16, next);
+}
+
+#[inline(always)]
+fn write_parents(table: &mut [u8], parents: &[DynStringOffset]) {
+    for (index, name) in parents.iter().enumerate() {
+        let next = if index + 1 == parents.len() { 0 } else { 8 };
+        write_name(&mut table[index * 8..index * 8 + 8], name.get(), next);
+    }
+}
+
+/// One `Verdaux`.
+#[inline(always)]
+fn write_name(record: &mut [u8], name: u32, next: u32) {
+    Le::put_at::<u32>(record, 0, name);
+    Le::put_at::<u32>(record, 4, next);
 }
 
 #[cfg(test)]

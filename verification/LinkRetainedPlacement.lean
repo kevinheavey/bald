@@ -25,6 +25,24 @@ private theorem apart {l : Layout} (m : Memo) (ps : List Part) (p q : Part)
   · exact .inl (Nat.le_trans (Nat.add_le_add_left (capacity m ps p).1 _) h)
   · exact .inr (Nat.le_trans (Nat.add_le_add_left (capacity m ps q).1 _) h)
 
+/-- A reservation keeps the alignment of an input, and an empty input stays empty in it. -/
+private theorem owned {m : Memo} {j : Job} {l : Layout} {h : Program} {aligned : Nat → Prop}
+    (ok : ∃ p ∈ (propose m j).parts, aligned p.alignment ∧ BssInput l h p) :
+    ∃ p ∈ j.parts, aligned p.alignment ∧ BssInput l h p := by
+  obtain ⟨p,mem,align,zero,pos,inside⟩ := ok
+  obtain ⟨q,live,rfl⟩ := List.mem_map.mp mem
+  have original : 0 < q.size := by
+    by_cases absent : q.size = 0
+    · rwa [empty_size m _ absent] at pos
+    exact Nat.pos_of_ne_zero absent
+  exact ⟨q,(permutation m j).mem_iff.mp live,align,zero,original,
+    smaller original (capacity m (order m j) q).1 inside⟩
+
+private theorem unscripted {m : Memo} {j : Job} {l : Layout} {h : Program} {table : Nat}
+    (plain : j.options.script = none) : ¬ ScriptBss (propose m j) l table h := by
+  rintro ⟨src,script,_⟩
+  simp [propose,plain] at script
+
 /-- A load past EOF still needs a real, nonempty BSS owner after
 removing the reservation. Padding cannot create one from an empty input.
 There is no script on the retained path. -/
@@ -35,18 +53,12 @@ private theorem unpad_static {m : Memo} {j : Job} {l : Layout} {h : Program} {si
   obtain ⟨extent,rest⟩ := ok.2.2.2 load
   refine ⟨extent.imp_right ?_,rest⟩
   rintro ⟨empty,tail,bound⟩
-  refine ⟨empty,tail.imp_right ?_,bound⟩
-  rintro ⟨wide,offset,positive,owner⟩
-  refine ⟨wide,offset,positive,.inl ?_⟩
-  rcases owner with ⟨p,mem,align,zero,pos,inside⟩ | ⟨src,script,_⟩
-  · obtain ⟨q,live,rfl⟩ := List.mem_map.mp mem
-    have original : 0 < q.size := by
-      by_cases absent : q.size = 0
-      · rwa [empty_size m _ absent] at pos
-      exact Nat.pos_of_ne_zero absent
-    exact ⟨q,(permutation m j).mem_iff.mp live,align,zero,original,
-      smaller original (capacity m (order m j) q).1 inside⟩
-  · simp [propose,plain] at script
+  refine ⟨empty,tail.imp_right (Or.imp ?_ ?_),bound⟩
+  · rintro ⟨wide,offset,positive,owner⟩
+    exact ⟨wide,offset,positive,.inl (owned (aligned := (· = h.align)) (owner.resolve_right (unscripted plain)))⟩
+  · rintro ⟨offset,positive,owner⟩
+    exact ⟨offset,positive,.inl
+      (owned (aligned := fun a => h.align ≤ page ∨ a = h.align) (owner.resolve_right (unscripted plain)))⟩
 
 theorem unpad {m : Memo} {j : Job} {l : Layout} {b : ByteArray}
     (plain : j.options.script = none) (ok : Implements (propose m j) l b) :

@@ -235,7 +235,7 @@ theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {sta
     refine .inl (inputs_opened opened f ?_)
     rw [go_objects]
     rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
-    · exact hf
+    · rwa [SystemLink.Input.placeAll_objects] at hf
     · obtain ⟨_,mem,hf⟩ := List.mem_flatMap.mp hf
       obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
       cases hf
@@ -264,12 +264,12 @@ structure Relocation (disk : Files) (r : Reader) (q : SystemLink.Reloc) where
 link only moved it, together with its unwind record or its entry in an old table of constructors. -/
 theorem uses_disk {j : Command.Job} {disk : Files} {x : SystemLink.Image} {stage : LinkFinish.Stage} {notes : Command.Notes}
     (ok : (plan j : Snapshot _).run disk = .ok (x,stage,notes)) (whole : j.finish.icf = none)
-    (machine : x.plan.options.machine = .x86) (dynamic : x.plan.options.alone = false) :
+    (machine : x.plan.options.machine = .x86) (dynamic : x.plan.options.alone = false) (keeps : x.plan.link.sheds x.plan.options = false) :
     x.plan.Traced x.plan ∧ ∃ o, ∀ {i r rule k}, x.plan.Uses i r rule k → ∃ q : SystemLink.Reloc, q.Moved r ∧ Nonempty (Relocation disk ⟨j.finish,o⟩ q) := by
   obtain ⟨o,_,inputs,made,opened⟩ := plan_inputs ok whole
   refine ⟨SystemLink.prepare_traced made,o,fun {i r rule k} uses => ?_⟩
   obtain ⟨a,at_,mem,_⟩ := uses.listed
-  obtain ⟨h⟩ := SystemLink.prepare_rooted made machine dynamic a (Array.mem_of_getElem? at_)
+  obtain ⟨h⟩ := SystemLink.prepare_rooted made machine dynamic keeps a (Array.mem_of_getElem? at_)
   obtain ⟨from_⟩ := h.from_ mem
   obtain ⟨g,hg,_,sections,_⟩ := h.comes.same h.listed from_.mem
   refine ⟨from_.before,from_.moved,?_⟩

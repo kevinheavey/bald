@@ -95,10 +95,10 @@ fn repeated_section_proofs_keep_rejections_and_missing_slots() {
             old.sections.pop();
             assert!(geometry_fixed(par, Some(&old), &object, &new));
             // An out-of-range selected section remains a failed proof.
-            object.symbols.last_mut().unwrap().section_number = 5;
+            object.symbols.change().last_mut().unwrap().section_number = 5;
             assert!(!geometry_fixed(par, Some(&old), &object, &new));
             for prefix in *b".$" {
-                object.symbols.last_mut().unwrap().name_raw[0] = prefix;
+                object.symbols.change().last_mut().unwrap().name_raw[0] = prefix;
                 assert!(!geometry_fixed(par, Some(&old), &object, &new));
             }
         }
@@ -120,10 +120,10 @@ fn only_auxiliary_section_definitions_skip_geometry_proofs() {
         new.detail.sections[0].off += 1;
         assert!(object.first_aux_record(0).is_some());
         assert!(geometry_fixed(par, Some(&old), &object, &new));
-        object.symbols[0].aux_count = 0;
+        object.symbols.change()[0].aux_count = 0;
         assert!(!geometry_fixed(par, Some(&old), &object, &new));
-        object.symbols[0].aux_count = 1;
-        object.symbols[0].sym_type = 0x20;
+        object.symbols.change()[0].aux_count = 1;
+        object.symbols.change()[0].sym_type = 0x20;
         assert!(!geometry_fixed(par, Some(&old), &object, &new));
     })
 }

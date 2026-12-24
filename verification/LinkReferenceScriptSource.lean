@@ -1,6 +1,6 @@
 import LinkReferenceScriptCombine
+import LinkReferenceLibraryScript
 import LinkReferenceSearch
-import LinkReferenceSuits
 
 /-! Resolve the input-producing part of a script in argument order.
 Expand INCLUDE at its lexical position, including inside a SECTIONS body.
@@ -137,11 +137,16 @@ def besides (script : String) : String :=
 
 /-- The path of a name in a library script. A script in the sysroot
 names files of that system. A relative name can lie next to the script, and is
-looked for there before the working directory and the search directories. -/
-def scriptPath [Disk m] (s : State) (script name : String) (static : Bool) : m String := do
-  if name.startsWith "-l" && name.length > 2 then
+looked for there before the working directory and the search directories.
+A name in quotes is a file, also if it starts with -l. -/
+def scriptPath [Disk m] (s : State) (script name : String) (quoted static : Bool) : m String := do
+  if !quoted && name.startsWith "-l" then
     return ← library s.suits s.dirs (rooted s.sysroot (name.drop 2).toString) static
-  if name.startsWith "=" then return rooted s.sysroot name
+  if name.startsWith "=" || name.startsWith "$SYSROOT" then
+    let path := rooted s.sysroot name
+    -- GNU ld looks for a relative one next to itself.
+    if path.startsWith "/" then return path
+    Disk.fail s!"relative path {path} below the sysroot"
   if name.startsWith "/" then
     if s.sysroot == "" then return name
     let root ← Disk.canonical s.sysroot
@@ -152,14 +157,18 @@ def scriptPath [Disk m] (s : State) (script name : String) (static : Bool) : m S
   if ← usable s.suits name then return name
   locate s.suits s.dirs name true
 
+def libraryWords (text : String) : Option (List LibraryScript.Token) :=
+  LibraryScript.tokens text.utf8ByteSize 0 text.toUTF8.data.toList
+
 /-- Put the words of a file in place of each INCLUDE in a library script, and list the files. -/
-def spliced [Disk m] (dirs : List String) : Nat → Script.Words → m (Script.Words × List String)
+def spliced [Disk m] (dirs : List String) : Nat → List LibraryScript.Token → m (List LibraryScript.Token × List String)
   | 0,_ => Disk.fail "script include depth exceeded"
   | fuel+1,ts => do
-    let some i := ts.idxOf? "INCLUDE" | return (ts,[])
+    let some i := ts.idxOf? (LibraryScript.word "INCLUDE") | return (ts,[])
     let file::rest := ts.drop (i+1) | Disk.fail "missing INCLUDE filename"
-    let path ← locate (fun _ => pure true) dirs (Script.unquote file) false
-    let some more := words (← Disk.text path) | Disk.fail s!"unsupported syntax in script {path}"
+    let some name := LibraryScript.value file | Disk.fail "invalid INCLUDE filename"
+    let path ← locate (fun _ => pure true) dirs name false
+    let some more := libraryWords (← Disk.text path) | Disk.fail s!"unsupported syntax in script {path}"
     let (ts,paths) ← spliced dirs fuel (ts.take i ++ more ++ rest)
     return (ts,path::paths)
 
@@ -170,39 +179,31 @@ def resolve [Disk m] : Nat → State → Flags → String → m (State × List A
   | fuel+1,init,flags,path => do
     let some text ← libraryScript path | return (init,[.file path flags])
     let bad := fun {α : Type} (what : String) => (Disk.fail s!"{what} in library script {path}" : m α)
-    let some tokens := words text | bad "unsupported syntax"
+    let some tokens := libraryWords text | bad "unsupported syntax"
     let near := (System.FilePath.mk path).parent.toList.map (·.toString)
     let (tokens,more) ← spliced (init.dirs ++ near) 64 tokens
-    let mut ts := tokens
+    let some commands := LibraryScript.commands tokens.length tokens | bad "unsupported command"
     let mut s := {init with scripts := init.scripts.push path ++ more.toArray}
     let mut out := #[]
-    for _ in tokens do
-      match ts with
-      | [] => break
-      | ";" :: rest => ts := rest
-      | t :: "(" :: rest =>
-        let some args := Script.argument rest | bad s!"invalid {t} arguments"
-        ts := args.right
-        if t == "ASSERT" then
-          -- An input can only state a constant here. Names have no value yet.
-          let [value,",",message] := args.left | bad "unsupported ASSERT"
-          let some n := value.toNat? | bad "unsupported ASSERT"
-          if n == 0 then Disk.fail (Script.unquote message)
-          continue
-        let names ← arguments t args.left
-        match t,names with
-        | "SEARCH_DIR",[(d,_)] => s := {s with dirs := s.dirs ++ [rooted s.sysroot d]}
-        | "INPUT",_ | "GROUP",_ =>
-          let mut inner := #[]
-          for (name,needed) in names do
-            let flags := {flags with searched := true, asNeeded := flags.asNeeded || needed}
-            let (next,xs) ← resolve fuel s flags (← scriptPath s path name flags.static)
-            s := next
-            inner := inner ++ xs.toArray
-          out := if t == "GROUP" && !flags.whole then out.push (.group inner.toList) else out ++ inner
-        | "OUTPUT_FORMAT",_ | "OUTPUT_ARCH",_ | "TARGET",_ => s ← constraint s t (names.map Prod.fst)
-        | _,_ => bad s!"unsupported command {t}"
-      | t :: _ => bad s!"unsupported command {t}"
+    for command in commands do
+      match command with
+      | .files group names =>
+        let mut inner := #[]
+        for name in names do
+          let flags := {flags with searched := true, asNeeded := flags.asNeeded || name.needed}
+          let (next,xs) ← resolve fuel s flags (← scriptPath s path name.text name.quoted flags.static)
+          s := next
+          inner := inner ++ xs.toArray
+        out := if group && !flags.whole then out.push (.group inner.toList) else out ++ inner
+      | .format names =>
+        -- GNU ld ignores the format of a script for another machine.
+        if !names.head?.any (fitsName s.wanted) then bad "another machine's OUTPUT_FORMAT"
+        s ← constraint s "OUTPUT_FORMAT" names
+      | .arch name => s ← constraint s "OUTPUT_ARCH" [name]
+      | .target name => s ← constraint s "TARGET" [name]
+      | .dir path => s := {s with dirs := s.dirs ++ [rooted s.sysroot path]}
+      -- An input can only state a constant here. Names have no value yet.
+      | .assert value message => if value == 0 then Disk.fail message
     return (s,out.toList)
 
 def scriptDepth : Nat := 64

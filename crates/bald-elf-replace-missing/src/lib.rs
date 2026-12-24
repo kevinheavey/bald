@@ -45,13 +45,21 @@ pub fn missing<'a>(
         .collect();
     let globals = image.globals(par, &names);
     let imports = image.imports(par, &names);
+    // LLD also lists a name that only a dropped copy refers to, which no library may define: nothing binds it.
+    let relocated = std::cell::LazyCell::new(|| {
+        image.dynamic_relocations(par).iter().map(|rela| rela.sym).collect::<FxHashSet<u32>>()
+    });
+    let unbound = |import: &bald_elf_replace_image::Import| {
+        let slots = [import.plt, import.got, import.plt_got, import.thread_got];
+        import.address == 0 && slots.iter().all(Option::is_none) && !relocated.contains(&import.index)
+    };
     let mut needed: Vec<_> = names
         .into_iter()
         .filter_map(|name| {
             let live = reach.references.get(name);
             let weak = *live.or_else(|| reach.dead.get(name))?;
             ((dropped.binary_search_by(|old| old.as_slice().cmp(name)).is_ok() || !globals.contains_key(name))
-                && imports.get(name).is_none_or(|import| import.weak && !weak))
+                && imports.get(name).is_none_or(|import| (import.weak || unbound(import)) && !weak))
             .then(|| (name.to_vec(), weak, live.is_some()))
         })
         .collect();

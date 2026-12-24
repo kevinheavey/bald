@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 mod support;
 
 use bald_pdb_msf::msf::Reader;
-use bald_pdb_msf_write::write::build_msf_with_block_size;
+use bald_pdb_msf_file::write::build_msf_with_block_size;
 use std::collections::BTreeMap;
 use support::word;
 

@@ -886,30 +886,13 @@ fn lay_out(
                 continue;
             }
         }
-        if let Some(&(value, pinned)) = pinned_in[i].first().filter(|_| !shared) {
-            let base = pinned.address.wrapping_sub(value);
-            let consistent = pinned_in[i].iter().all(|&(v, p)| p.address == base.wrapping_add(v));
-            let permits = image.elf.segments.iter().any(|segment| {
-                segment.kind == bald_elf_types::PT_LOAD
-                    && segment.vaddr <= base
-                    && base.saturating_add(section.size) <= segment.vaddr.saturating_add(segment.memsz)
-                    && (section.flags & SHF_WRITE == 0 || segment.flags & bald_elf_types::PF_W != 0)
-                    && (!executable || segment.flags & bald_elf_types::PF_X != 0)
-            });
-            let owned =
-                base.checked_add(section.size).is_some() && (owns(base, section.size) || released(base, section.size));
-            let fits = bald_elf_replace_object::identity::protection(object, i, base, &image.elf)
-                && consistent
-                && owned
-                && base % section.align.max(1) == 0
-                && permits
-                && pinned_in[i].iter().all(|&(v, p)| v <= section.size && section.size - v <= p.room);
-            let free = !reused.meets(base, section.size);
-            if fits && free {
-                address[i] = Some(base);
-                reused.push((base, section.size));
-                continue;
-            }
+        let old_range = |start: u64, size: u64| owns(start, size) || released(start, size);
+        let stays = || bald_elf_replace_own::stays(&pinned_in[i], &section, &image.elf.segments, old_range, reused);
+        let protected = |&base: &u64| bald_elf_replace_object::identity::protection(object, i, base, &image.elf);
+        if !shared && let Some(base) = stays().filter(protected) {
+            address[i] = Some(base);
+            reused.push((base, section.size));
+            continue;
         }
         // What the loader protects once relocated goes where it does so.
         let area = if executable {
@@ -924,14 +907,11 @@ fn lay_out(
         // Where the object had such a section that no name pins, or new room.
         let kinds = bald_elf_replace_own::kinds(object, i);
         let bytes = zeroed && section.kind != SHT_NOBITS;
-        let again = if bytes || section.size == 0 { None } else { own.take(kinds, section.size, section.align) };
-        let at = match again {
-            Some(at) => at,
-            None => area.take(section.size, section.align)?,
+        let at = if bytes || section.size == 0 {
+            area.take(section.size, section.align)?
+        } else {
+            own.settle(kinds, (section.size, section.align), area, reused)?
         };
-        if again.is_some() {
-            reused.push((at, section.size));
-        }
         address[i] = Some(at);
         // A function leaves a jump where it was. One that cannot (no room, or
         // its address is known otherwise than by its name) moves as data does

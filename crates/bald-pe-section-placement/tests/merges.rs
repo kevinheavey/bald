@@ -28,6 +28,7 @@ fn place_sections<'a>(
 /// One object contributing only merge directives.
 fn no_sections() -> Discovered<'static> {
     Discovered {
+        long_names: Vec::new(),
         outsecs: Vec::new(),
         out_index: Default::default(),
         placements: vec![Vec::new().into()],
@@ -63,6 +64,7 @@ fn gnu_import_tables_observe_target_words_without_changing_msvc_alignment() {
                 let out = OutputSectionId::from_usize_unchecked(0);
                 for defaults in [DefaultMerges::None, DefaultMerges::Msvc] {
                     let discovered = Discovered {
+                        long_names: Vec::new(),
                         outsecs: vec![OutSec {
                             number: None,
                             name: b".idata".to_vec(),
@@ -96,6 +98,7 @@ fn gnu_import_tables_observe_target_words_without_changing_msvc_alignment() {
         }
     }
     let empty = Discovered {
+        long_names: Vec::new(),
         outsecs: Vec::new(),
         out_index: Default::default(),
         placements: Vec::new(),
@@ -223,6 +226,7 @@ fn default_ordinary_aliases_wait_for_directory_reservations() {
     let plan = place_sections(
         &objects,
         Discovered {
+            long_names: Vec::new(),
             outsecs,
             out_index,
             placements: vec![
@@ -292,7 +296,13 @@ fn early_bss_merges_keep_initialized_input_extent_and_virtual_tail() {
         }
         let plan = place_sections(
             &objects,
-            Discovered { outsecs, out_index, placements: vec![placements.into()], contributions },
+            Discovered {
+                long_names: Vec::new(),
+                outsecs,
+                out_index,
+                placements: vec![placements.into()],
+                contributions,
+            },
             DefaultMerges::Msvc,
         )
         .unwrap();

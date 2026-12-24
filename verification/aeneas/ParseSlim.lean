@@ -59,13 +59,15 @@ theorem any_ok {T P : Type} {pred : core.ops.function.FnMut P T Bool} {l : Slice
 
 omit [Foreign σ] [Calls σ] in
 /-- The label of a section starts with the bytes that the parser found. -/
-theorem gcc_label {d : Slice Std.U8} {hs : Headers} {f : FileInfo} {s : Section} {off : Nat}
-    (names : NamesAt d (number (bytes d.val) 40 8) (Relr.Elf.Objects.sectionCount (bytes d.val)) (sectionNames (bytes d.val)) hs.shstrtab)
+theorem label_prefix {d : Slice Std.U8} {strs : Slice Std.U8} {f : FileInfo} {s : Section} {off : Nat}
+    {pre : List Std.U8} {text : String} (shape : text.toUTF8 = bytes pre) (two : 2 ≤ pre.length)
+    (names : NamesAt d (number (bytes d.val) 40 8) (Relr.Elf.Objects.sectionCount (bytes d.val)) (sectionNames (bytes d.val)) strs)
     (tables : LinkObjects.Tables (bytes d.val) f) (offset : off = headerField (bytes d.val) s 0 4)
-    (found : gccPrefix <+: hs.shstrtab.val.drop off) : LinkFinish.hasPrefix (label (bytes d.val) f s) ".gnu.lto_" = true := by
-  have long : 9 ≤ hs.shstrtab.val.length - off := by
+    (found : pre <+: strs.val.drop off) : LinkFinish.hasPrefix (label (bytes d.val) f s) text = true := by
+  have long : 2 ≤ strs.val.length - off := by
     have := found.length_le
-    rwa [List.length_drop,show gccPrefix.length = 9 from rfl] at this
+    rw [List.length_drop] at this
+    omega
   unfold NamesAt at names
   by_cases zero : sectionNames (bytes d.val) = 0
   · rw [ite_eq_left zero] at names
@@ -81,12 +83,12 @@ theorem gcc_label {d : Slice Std.U8} {hs : Headers} {f : FileInfo} {s : Section}
   generalize f.sections[sectionNames (bytes d.val)] = t at get row
   obtain ⟨_,_,_,_,start,size,_⟩ := row
   rw [← start,← size] at whole fits
-  have text : label (bytes d.val) f s = bytes (hs.shstrtab.val.drop off) := by
+  have text : label (bytes d.val) f s = bytes (strs.val.drop off) := by
     unfold label
     rw [ite_eq_right zero,get]
     dsimp only
     rw [← offset]
-    have len : hs.shstrtab.val.length = t.size := by rw [whole]; simp [field]; omega
+    have len : strs.val.length = t.size := by rw [whole]; simp [field]; omega
     have le : off ≤ t.size := by omega
     rw [show t.start + t.size = t.start + off + (t.size - off) by omega,LinkFields.bytes_extract]
     refine congrArg bytes ?_
@@ -97,13 +99,11 @@ theorem gcc_label {d : Slice Std.U8} {hs : Headers} {f : FileInfo} {s : Section}
   unfold LinkFinish.hasPrefix
   obtain ⟨rest,eq⟩ := found
   rw [← eq,bytes_append]
-  have shape : (".gnu.lto_" : String).toUTF8 = bytes gccPrefix := by decide
   dsimp only
   rw [shape]
-  have nine : (bytes gccPrefix).size = 9 := by simp [gccPrefix]
   rw [Bool.and_eq_true]
   constructor
-  · simp [gccPrefix]
+  · simp
   · rw [beq_iff_eq,ByteArray.extract_append_eq_left rfl]
 
 /-- Repairing an alignment keeps the offset of the name. -/
@@ -176,7 +176,7 @@ theorem slim_refuses (texts : Texts σ) {storage} {nm : Str} {d : Slice Std.U8} 
       obtain ⟨s,member,offset⟩ := labels y there
       obtain ⟨j,at_⟩ := List.mem_iff_getElem?.mp mem
       obtain ⟨_,z,inside,spelled⟩ := (names_inside ok_ agree seen syms).2 j x at_
-      refine .slim inside ?_ member (gcc_label names tables offset gcc)
+      refine .slim inside ?_ member (label_prefix (pre := gccPrefix) (by decide) (by decide) names tables offset gcc)
       rw [← spelled]
       unfold reject_slim_lto.closure.Insts.CoreOpsFunctionFnMutTupleShared3SymBool
         reject_slim_lto.closure.Insts.CoreOpsFunctionFnMutTupleShared3SymBool.call_mut at call

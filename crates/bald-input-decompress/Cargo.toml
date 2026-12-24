@@ -9,7 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-native-zstd = ["dep:zstd-safe"]
+native-zstd = ["dep:zstd-safe", "bald-input-decompress-shards/native-zstd"]
 native-zlib = ["dep:libdeflater"]
 
 [dependencies]
@@ -17,7 +17,7 @@ bald-error.workspace = true
 rustc-hash.workspace = true
 anyhow.workspace = true
 bald-binary-read.workspace = true
-memchr.workspace = true
+bald-input-decompress-shards.workspace = true
 miniz_oxide = { workspace = true, features = ["block-boundary"] }
 zlib-rs.workspace = true
 libdeflater = { version = "1.27.1", optional = true }

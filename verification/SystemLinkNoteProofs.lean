@@ -9,7 +9,7 @@ open Std
 def Loaded.notes (c : Choosing) : Loaded → List Note
   | .script => []
   | .shared l => c.libraries[l]!.notes
-  | .object f => (List.range' 1 (c.files[f]!.symbols.size-1)).flatMap fun i => c.files[f]!.symbols[i]!.notes c.machine c.files[f]! c.dropped[f]!
+  | .object f => (List.range' 1 (c.files[f]!.symbols.size-1)).flatMap fun i => c.mentions f i
 
 def Loaded.isObject : Loaded → Bool
   | .object _ => true
@@ -200,9 +200,21 @@ private theorem numbered_step {t : Resolved} {file : ObjectFile} {i : Nat} {ks :
       obtain ⟨j,a,b⟩ := this
       exact ⟨j,a,keep _ _ b⟩
 
+private theorem mentions_none {f i : Nat} (z : ((c.files[f]!).symbols[i]!).binding = 0) : c.mentions f i = [] := by
+  simp [Choosing.mentions,InputSymbol.notes,z]
+
+private theorem mentions_some {f i : Nat} (z : ¬((c.files[f]!).symbols[i]!).binding = 0) : ∃ n ns, c.mentions f i = n::ns ∧
+    n.name = (if ((c.files[f]!).symbols[i]!).location = .undefined then [referenceName ((c.files[f]!).symbols[i]!).name]
+      else definedNames ((c.files[f]!).symbols[i]!).name).headD ((c.files[f]!).symbols[i]!).name := by
+  unfold Choosing.mentions
+  simp only [InputSymbol.notes,beq_iff_eq,z,ite_false]
+  split
+  · exact ⟨_,_,rfl,rfl⟩
+  · exact ⟨_,_,rfl,rfl⟩
+
 private theorem file_step (h : Noted c r log) (f : Nat) :
     let p := (forIn (m := Id) (List.range' 1 ((c.files[f]!).symbols.size-1)) (r,#[none]) fun i (p : Resolved × Array (Option Nat)) =>
-      match (c.files[f]!).symbols[i]!.notes c.machine c.files[f]! c.dropped[f]! with
+      match c.mentions f i with
       | [] => pure (ForInStep.yield (p.1,p.2.push none))
       | n::ns => do
         let t ← forIn ns (p.1.note c n).1 fun n r => pure (ForInStep.yield (r.note c n).1)
@@ -210,11 +222,11 @@ private theorem file_step (h : Noted c r log) (f : Nat) :
     Noted c p.1 (log ++ (Loaded.object f).notes c) ∧ (∀ k m, Has r k m → Has p.1 k m) ∧ p.1.names = r.names ∧
       Numbered p.1 c.files[f]! (max 1 (c.files[f]!).symbols.size) p.2 := by
   have done := CoreLink.loop_run (P := fun is (p : Resolved × Array (Option Nat)) =>
-      Noted c p.1 (log ++ is.flatMap fun i => (c.files[f]!).symbols[i]!.notes c.machine c.files[f]! c.dropped[f]!) ∧
+      Noted c p.1 (log ++ is.flatMap fun i => c.mentions f i) ∧
         (∀ k m, Has r k m → Has p.1 k m) ∧ p.1.names = r.names ∧ Numbered p.1 c.files[f]! (is.length+1) p.2)
     (xs := List.range' 1 ((c.files[f]!).symbols.size-1)) (b := (r,#[none]))
     (f := fun i (p : Resolved × Array (Option Nat)) =>
-      match (c.files[f]!).symbols[i]!.notes c.machine c.files[f]! c.dropped[f]! with
+      match c.mentions f i with
       | [] => pure (ForInStep.yield (p.1,p.2.push none))
       | n::ns => do
         let t ← forIn ns (p.1.note c n).1 fun n r => pure (ForInStep.yield (r.note c n).1)
@@ -231,15 +243,11 @@ private theorem file_step (h : Noted c r log) (f : Nat) :
         simp only [Option.some.injEq] at at_
         omega
       by_cases z : ((c.files[f]!).symbols[i]!).binding = 0
-      · have none_ : (c.files[f]!).symbols[i]!.notes c.machine c.files[f]! c.dropped[f]! = [] := by simp [InputSymbol.notes,z]
+      · have none_ : c.mentions f i = [] := mentions_none z
         refine ⟨(p.1,p.2.push none),by rw [none_]; rfl,by simpa [none_] using a,keep,names,?_⟩
         have := numbered_step (t := p.1) num (by omega) (fun _ _ a => a) none (by rw [← here,ite_eq_left z])
         simpa using this
-      · obtain ⟨n,ns,some_,name⟩ : ∃ n ns, (c.files[f]!).symbols[i]!.notes c.machine c.files[f]! c.dropped[f]! = n::ns ∧
-            n.name = (if ((c.files[f]!).symbols[i]!).location = .undefined then [referenceName ((c.files[f]!).symbols[i]!).name]
-              else definedNames ((c.files[f]!).symbols[i]!).name).headD ((c.files[f]!).symbols[i]!).name := by
-          simp only [InputSymbol.notes,beq_iff_eq,z,ite_false]
-          exact ⟨_,_,rfl,rfl⟩
+      · obtain ⟨n,ns,some_,name⟩ := mentions_some z
         obtain ⟨a1,b1,k1,m1⟩ := intern_noted a n
         obtain ⟨a2,k2,m2⟩ := more_notes ns a1
         refine ⟨((forIn (m := Id) ns (p.1.note c n).1 fun n r => pure (ForInStep.yield (r.note c n).1)).run,p.2.push (some (p.1.note c n).2)),
@@ -301,7 +309,7 @@ theorem collect_noted (c : Choosing) (roots : List String) :
   | object f =>
     obtain ⟨a,b,d,num⟩ := file_step noted f
     generalize hp : (forIn (m := Id) (List.range' 1 ((c.files[f]!).symbols.size-1)) (t,#[none]) fun i (p : Resolved × Array (Option Nat)) =>
-      match (c.files[f]!).symbols[i]!.notes c.machine c.files[f]! c.dropped[f]! with
+      match c.mentions f i with
       | [] => pure (ForInStep.yield (p.1,p.2.push none))
       | n::ns => do
         let t ← forIn ns (p.1.note c n).1 fun n r => pure (ForInStep.yield (r.note c n).1)

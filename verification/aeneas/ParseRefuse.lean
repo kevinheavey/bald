@@ -134,7 +134,7 @@ theorem scan_refuses (texts : Texts σ) {storage} {nm : Str} {headers headers' p
 theorem scan_named (texts : Texts σ) {storage} {nm : Str} {headers headers' policy scan} (gnu : policy.lld = false)
     (small : headers.shstrtab.val.length < 4294967295)
     (h : scan_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object scan),headers')) :
-    scan.names.lengths.val.length = headers'.sections.val.length := by
+    scan.names.sections = headers'.sections ∧ scan.names.lengths.val.length = headers'.sections.val.length := by
   unfold scan_sections at h
   peel h with r walk
   peel h with cf go

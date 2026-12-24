@@ -321,11 +321,9 @@ impl<'link> SharedObject<'link> {
             bald_input_policy::versions::check(&name, data, sections)?;
         }
         let library = Library { name: &name, data, ehdr, phdrs, sections, storage, versym, versions, lld };
-        let (symbols, dynamic) = read_tables(
-            sections,
-            |shdr, symbols, refs| library.read_symbols(par, shdr, symbols, refs),
-            |shdr, dynamic| library.read_dynamic(shdr, dynamic),
-        )?;
+        let mut symbols = Symbols::default();
+        let mut dynamic = DynamicEntries::default();
+        read_tables(sections, &FileTables { par, library }, &mut symbols, &mut dynamic)?;
         let Symbols {
             dynsym_base,
             tls_definition,
@@ -359,7 +357,7 @@ impl<'link> SharedObject<'link> {
             elf32: ehdr.e_ident[bald_elf_types::EI_WIDENED_ELF32] == bald_elf_types::ELFCLASS32,
             big_endian: ehdr.e_ident[bald_elf_types::EI_TRANSCODED_MSB] == bald_elf_types::ELFDATA2MSB,
             e_flags: ehdr.e_flags,
-            aarch64_features: aarch64_features(data, sections, ehdr),
+            aarch64_features: property_features(data, sections, ehdr),
             sections: warnings::sections(storage, data, sections, ehdr, lld, common_definition)?,
             defs,
             extraction_resolved: Default::default(),
@@ -381,7 +379,7 @@ impl<'link> SharedObject<'link> {
 /// The GNU_PROPERTY_AARCH64_FEATURE_1_AND bits of an AArch64 library's
 /// property notes (any SHT_NOTE section, whatever its name); zero for other
 /// machines or a library without them.
-fn aarch64_features(data: &[u8], sections: &[Shdr], ehdr: &Ehdr) -> u32 {
+fn property_features(data: &[u8], sections: &[Shdr], ehdr: &Ehdr) -> u32 {
     if ehdr.e_machine != EM_AARCH64 {
         return 0;
     }
@@ -415,23 +413,50 @@ struct Symbols<'link> {
     strong_undefs: Vec<(&'link [u8], Option<NeededVersion<'link>>)>,
 }
 
-/// Read each symbol table with `read_symbols` and each dynamic section with `read_dynamic`, in the
-/// order of the file.
+/// How to read a table of the file. A trait, because closures with `&mut` parameters do not translate to Lean.
+trait ReadTables<'link> {
+    fn symbols(&self, shdr: &Shdr, symbols: &mut Symbols<'link>, refs: &mut Vec<DsoRef<'link>>) -> Result<()>;
+    fn dynamic(&self, shdr: &Shdr, dynamic: &mut DynamicEntries<'link>) -> Result<()>;
+}
+
+/// Read each symbol table and each dynamic section, in the order of the file.
 fn read_tables<'link>(
     sections: &[Shdr],
-    read_symbols: impl Fn(&Shdr, &mut Symbols<'link>, &mut Vec<DsoRef<'link>>) -> Result<()>,
-    read_dynamic: impl Fn(&Shdr, &mut DynamicEntries<'link>) -> Result<()>,
-) -> Result<(Symbols<'link>, DynamicEntries<'link>)> {
-    let mut symbols = Symbols::default();
-    let mut dynamic = DynamicEntries::default();
+    read: &impl ReadTables<'link>,
+    symbols: &mut Symbols<'link>,
+    dynamic: &mut DynamicEntries<'link>,
+) -> Result<()> {
     for shdr in sections {
-        match shdr.sh_type {
-            SHT_DYNSYM => read_symbols(shdr, &mut symbols, &mut dynamic.refs)?,
-            SHT_DYNAMIC => read_dynamic(shdr, &mut dynamic)?,
-            _ => {}
-        }
+        read_table(shdr, read, symbols, dynamic)?;
     }
-    Ok((symbols, dynamic))
+    Ok(())
+}
+
+fn read_table<'link>(
+    shdr: &Shdr,
+    read: &impl ReadTables<'link>,
+    symbols: &mut Symbols<'link>,
+    dynamic: &mut DynamicEntries<'link>,
+) -> Result<()> {
+    match shdr.sh_type {
+        SHT_DYNSYM => read.symbols(shdr, symbols, &mut dynamic.refs),
+        SHT_DYNAMIC => read.dynamic(shdr, dynamic),
+        _ => Ok(()),
+    }
+}
+
+struct FileTables<'a, 'link> {
+    par: &'a Par,
+    library: Library<'a, 'link>,
+}
+
+impl<'link> ReadTables<'link> for FileTables<'_, 'link> {
+    fn symbols(&self, shdr: &Shdr, symbols: &mut Symbols<'link>, refs: &mut Vec<DsoRef<'link>>) -> Result<()> {
+        self.library.read_symbols(self.par, shdr, symbols, refs)
+    }
+    fn dynamic(&self, shdr: &Shdr, dynamic: &mut DynamicEntries<'link>) -> Result<()> {
+        self.library.read_dynamic(shdr, dynamic)
+    }
 }
 
 /// A library while it is read: its headers and the tables of its versions.
@@ -465,7 +490,7 @@ impl<'link> Library<'_, 'link> {
         // bald_dso_definitions); this pass only validates the table
         // and reads its references and flags.
         let dynsyms = Dynsyms { library: self, syms, strtab, first };
-        let whole = joined(in_runs(par, syms.len(), |range| dynsyms.scan(range)))?;
+        let whole = joined(in_runs(par, syms.len(), |range| scan(range, &dynsyms)))?;
         let relro = storage.copy_slice(&relro(phdrs));
         let hashed = lookup.hashed();
         symbols.ifunc_definition |= whole.ifunc;
@@ -508,6 +533,17 @@ fn folders<'link>(name: &str, strtab: &'link [u8], string_offset: u64) -> Result
     c_str(strtab, string_offset).ok_or_else(|| {
         missing_message(format!("{name}: dynamic path string offset {string_offset} is outside .dynstr"))
     })
+}
+/// Add the parts of `text` between its colons, of which there is at least one.
+fn put_folders<'link>(list: &mut Vec<&'link [u8]>, text: &'link [u8]) {
+    let mut start = 0;
+    for at in 0..text.len() {
+        if text[at] == b':' {
+            list.push(&text[start..at]);
+            start = at + 1;
+        }
+    }
+    list.push(&text[start..]);
 }
 /// As for the loader, a DT_RUNPATH makes GNU ld ignore DT_RPATH.
 fn searched<'link>(runpath: Vec<&'link [u8]>, rpath: Vec<&'link [u8]>) -> Vec<&'link [u8]> {
@@ -564,8 +600,8 @@ impl<'link> DynamicEntries<'link> {
                     });
                 }
             }
-            DT_RUNPATH => self.runpath.extend(folders(name, strtab, d.d_val)?.split(|&b| b == b':')),
-            DT_RPATH => self.rpath.extend(folders(name, strtab, d.d_val)?.split(|&b| b == b':')),
+            DT_RUNPATH => put_folders(&mut self.runpath, folders(name, strtab, d.d_val)?),
+            DT_RPATH => put_folders(&mut self.rpath, folders(name, strtab, d.d_val)?),
             _ => {}
         }
         Ok(())
@@ -590,11 +626,15 @@ fn any_variant_cc(defs: &Definitions<'_>) -> bool {
     defs.map().values().any(|symbol| symbol.variant_cc())
 }
 
+fn several_workers() -> bool {
+    rayon::current_num_threads() > 1
+}
+
 /// What `scan` gives for the symbols behind the first of `count`. The symbols of a large
 /// library scan in ordered runs on the pool.
 fn in_runs<T: Send>(par: &Par, count: usize, scan: impl Fn(std::ops::Range<usize>) -> T + Sync + Send) -> Vec<T> {
     const RUN: usize = 4096;
-    if count >= 2 * RUN && rayon::current_num_threads() > 1 {
+    if count >= 2 * RUN && several_workers() {
         use rayon::prelude::*;
         let runs: Vec<std::ops::Range<usize>> =
             (1..count).step_by(RUN).map(|start| start..(start + RUN).min(count)).collect();
@@ -614,24 +654,37 @@ fn joined<'link>(parts: Vec<Result<DynsymPart<'link>>>) -> Result<DynsymPart<'li
     Ok(whole)
 }
 
-/// What the symbols in `range` contribute. `read` adds one of them.
-fn scan<'link>(
-    range: std::ops::Range<usize>,
-    read: impl Fn(usize, &mut DynsymPart<'link>) -> Result<()>,
-) -> Result<DynsymPart<'link>> {
-    let mut part = DynsymPart::new(range.len());
-    for i in range {
-        read(i, &mut part)?;
+/// How to read symbol `i`.
+trait ReadSymbol<'link> {
+    fn read(&self, i: usize, part: &mut DynsymPart<'link>) -> Result<()>;
+}
+
+impl<'link> ReadSymbol<'link> for Dynsyms<'_, 'link> {
+    #[inline(always)]
+    fn read(&self, i: usize, part: &mut DynsymPart<'link>) -> Result<()> {
+        self.symbol(i, &self.syms[i], part)
     }
+}
+
+/// What the symbols in `range` contribute.
+fn scan<'link>(range: std::ops::Range<usize>, symbols: &impl ReadSymbol<'link>) -> Result<DynsymPart<'link>> {
+    let mut part = DynsymPart::new(range.len());
+    scan_into(range, symbols, &mut part)?;
     Ok(part)
 }
 
-impl<'link> Dynsyms<'_, 'link> {
-    /// `range` ends inside the table.
-    fn scan(&self, range: std::ops::Range<usize>) -> Result<DynsymPart<'link>> {
-        scan(range, |i, part| self.symbol(i, &self.syms[i], part))
+fn scan_into<'link>(
+    range: std::ops::Range<usize>,
+    symbols: &impl ReadSymbol<'link>,
+    part: &mut DynsymPart<'link>,
+) -> Result<()> {
+    for i in range {
+        symbols.read(i, part)?;
     }
+    Ok(())
+}
 
+impl<'link> Dynsyms<'_, 'link> {
     #[inline(always)]
     fn symbol(&self, i: usize, sym: &Sym, part: &mut DynsymPart<'link>) -> Result<()> {
         let Library { name, data, ehdr, sections, storage, versym, versions, lld, .. } = self.library;
@@ -763,5 +816,15 @@ impl DynsymPart<'_> {
             common: false,
             tls: false,
         }
+    }
+}
+
+#[test]
+fn colons_separate_folders() {
+    for text in ["", ":", "/a", "/a:/b", ":/a::/b:"] {
+        let mut list = vec![b"kept".as_slice()];
+        put_folders(&mut list, text.as_bytes());
+        let parts: Vec<&[u8]> = text.as_bytes().split(|&byte| byte == b':').collect();
+        assert_eq!(list[1..], parts);
     }
 }

@@ -27,8 +27,8 @@ structure Filled (inst : core.ops.function.FnMut F Std.Usize (core.result.Result
     (back e).iter.slice.val = xs.map some ++ e.iter.slice.val.drop xs.length
 
 /-- One step of the iterator that hands out the slots. -/
-theorem slot_step {it it' : Enumerate (IterMut (Option T))} {o restore}
-    (h : IteratorEnumerate.next_mut (core.iter.traits.iterator.IteratorSliceIterMut (Option T)) it = ok (o,it',restore)) :
+theorem slot_step {S : Type} {it it' : Enumerate (IterMut S)} {o restore}
+    (h : IteratorEnumerate.next_mut (core.iter.traits.iterator.IteratorSliceIterMut S) it = ok (o,it',restore)) :
     (o = none ∧ it.iter.slice.val.length ≤ it.iter.i ∧ it'.iter = it.iter ∧ ∀ e, restore e none = e) ∨
       ∃ x, o = some (it.count,x) ∧ it.iter.i < it.iter.slice.val.length ∧ it'.iter.slice = it.iter.slice ∧
         it'.iter.i = it.iter.i + 1 ∧ it'.count.val = it.count.val + 1 ∧

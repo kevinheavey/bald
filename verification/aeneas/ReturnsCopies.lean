@@ -226,9 +226,9 @@ theorem copies_returns {storage} {hd : Headers} {lld ids} {ps : Slice Place} {wo
       exact ⟨⟨k+1,mid',rfl,len'.trans len,len ▸ rest,inv⟩,by dsimp only; omega⟩
 
 omit [Foreign σ] [Calls σ] [Quiet σ] in
-theorem slot_returns {T : Type} {it : core.iter.adapters.enumerate.Enumerate (core.slice.iter.IterMut (Option T))}
+theorem slot_returns {S : Type} {it : core.iter.adapters.enumerate.Enumerate (core.slice.iter.IterMut S)}
     (room : it.iter.i < it.iter.slice.val.length → it.count.val < Std.Usize.max) : Returns
-    (core.iter.adapters.enumerate.IteratorEnumerate.next_mut (core.iter.traits.iterator.IteratorSliceIterMut (Option T)) it) := by
+    (core.iter.adapters.enumerate.IteratorEnumerate.next_mut (core.iter.traits.iterator.IteratorSliceIterMut S) it) := by
   simp only [core.iter.adapters.enumerate.IteratorEnumerate.next_mut,core.slice.iter.IteratorIterMut.next]
   by_cases lt : it.iter.i < it.iter.slice.val.length
   · simp only [show it.iter.i < it.iter.slice.len.val from lt,_root_.dite_true]

@@ -91,11 +91,15 @@ SearchDefault	input-selection	src/wasm.rs	Self::OutputDefault => !pic,	Self::Out
 MarkerOpens	input-selection	src/wasm.rs	!std::mem::replace(&mut self.lazy, true)	std::mem::replace(&mut self.lazy, true)	some true	some false	BinaryScope	markers_exact
 PlaceHere	input-selection	src/lib.rs	if let Some(found) = lookup(ScriptPlace::Here(here)) {	if let (Some(found), true) = (lookup(ScriptPlace::Here(here)), false) {	some [(0, 7), (1, 8)]	some [(0, 7), (1, 8), (2, 0)]	ScriptPlaces	places_in_order
 PlaceRoot	input-selection	src/lib.rs	while end > 0 && script[end - 1] == b'/' {	while end > 1 && script[end - 1] == b'/' {	some 0	some 1	ScriptPlaces	directory_exact
-ScriptNeeded	library-script	src/lib.rs	            as_needed = true;	            as_needed = false;	some (some (true, [("/lib/c.so.6", false, 1), ("/lib/ld.so", true, 1), ("c.a", false, 1)]))	some none	ScriptLists	read_run
-ScriptGroup	library-script	src/lib.rs	if group { groups } else { 0 }	groups	some (some (false, [("a.o", false, 1), ("b.o", false, 0), ("-lm", false, 2)]))	some (some (false, [("a.o", false, 1), ("b.o", false, 1), ("-lm", false, 2)]))	ScriptLists	read_run
-ScriptComment	library-script	src/lib.rs	return Some(at + 2);	return Some(at + 1);	some (some (false, [("b.o", false, 0)]))	some none	ScriptWords	words_run
-ScriptEmpty	library-script	src/lib.rs	            if empty {	            if !empty && at == 0 {	some none	some (some (false, [("b.o", false, 0)]))	ScriptLists	read_run
-ScriptName	library-script	src/lib.rs	first == b'_' || is_lower(first)	first == b'_' || in_name(first)	some none	some (some (false, [("A", false, 0)]))	ScriptLists	read_run
+ScriptNeeded	library-script	src/lib.rs	            as_needed = true;	            as_needed = false;	some (some ([0], [("/lib/c.so.6", false, false, 1), ("/lib/ld.so", false, true, 1), ("c.a", false, false, 1)]))	some none	ScriptLists	list_run
+ScriptGroup	library-script	src/lib.rs	            groups += 1;	            groups = groups / 2 + 1;	some (some ([], [("a.o", false, false, 1), ("b.o", false, false, 0), ("-lm", false, false, 2)]))	some (some ([], [("a.o", false, false, 1), ("b.o", false, false, 0), ("-lm", false, false, 1)]))	ScriptLists	read_run
+ScriptComment	library-script	src/lib.rs	return Some(at + 2);	return Some(at + 1);	some (some ([], [("b.o", false, false, 0)]))	some none	ScriptWords	words_run
+ScriptEmpty	library-script	src/lib.rs	let mut want = true;	let mut want = false;	some none	some (some ([], [("b.o", false, false, 0)]))	ScriptLists	list_run
+ScriptName	library-script	src/lib.rs	is_letter(first)	in_name(first)	some none	some (some ([], [("1", false, false, 0)]))	ScriptLists	file_run
+ScriptQuote	library-script	src/lib.rs	start: word.start + 1, end: word.end - 1	start: word.start, end: word.end	some (some ([], [("-l b", true, false, 0)]))	some (some ([], [("\"-l b\"", true, false, 0)]))	ScriptLists	list_run
+ScriptComma	library-script	src/lib.rs	} else if is(text, words, at, b",") {	} else if want && is(text, words, at, b",") {	some (some ([], [("a.o", false, false, 0), ("b.o", false, false, 0)]))	some none	ScriptLists	list_run
+ScriptGlued	library-script	src/lib.rs	text[end] == b','	text[end] == b';'	some none	some (some ([], [("a.o", false, false, 0), ("b.o", false, false, 0)]))	ScriptWords	words_run
+ScriptFormat	library-script	src/lib.rs	before: script.entries.len()	before: script.formats.len()	some (some ([1], [("a.o", false, false, 0)]))	some (some ([0], [("a.o", false, false, 0)]))	ScriptLists	read_run
 TargetPad	library-target	src/lib.rs	.checked_add(size % 2)	.checked_add(0)	some false	some true	LibraryMember	member_run
 TargetQuote	library-target	src/lib.rs	if said == 2 && !fits(&text[at + 1..end], format, alias) {	if said == 1 && !fits(&text[at + 1..end], format, alias) {	some false	some true	LibraryFormats	formats_exact
 TargetSecond	library-target	src/lib.rs	if said == 2 && !fits(word, format, alias) {	if said == 1 && !fits(word, format, alias) {	some false	some true	LibraryFormats	formats_exact
@@ -173,6 +177,9 @@ MemberBits	input-parse	input-groups:src/lib.rs	sections.len().div_ceil(64)]	sect
 TableOf	input-parse	input-relocations:src/lib.rs	&self.tables[slot as usize - 1]	&self.tables[0]	[some 0, some 3, some 1]	[some 0, some 1, some 1]	ReaderSlots	reader_ok
 SecondTable	input-parse	input-relocations:src/lib.rs	slots[target] = *stored as u32;	slots[target] = 1;	some (2, [0, 1, 2])	some (2, [0, 1, 1])	ReaderSlots	reader_ok
 MissingThin	input-parse	input-storage:src/lib.rs	data.len() == MISSING_THIN_MEMBER.len() && data == MISSING_THIN_MEMBER	data.len() == MISSING_THIN_MEMBER.len()	[some true, some false]	[some true, some true]	ObjectErrors	object_refuses
+NullSection	input-parse	input-decompress:src/sections.rs	header.sh_type == SHT_NULL || kept(header.sh_flags)	header.sh_type == SHT_NULL && kept(header.sh_flags)	some true	some false	ContentsRefuse	contents_refuse
+PackedSize	input-parse	input-decompress:src/lib.rs	header.u64_le::<8>(), header.u64_le::<16>()	header.u64_le::<16>(), header.u64_le::<16>()	some (some 5)	some (some 1)	ContentsHeader	flagged_ok
+LinkOrder	input-parse	input-section-classify:src/lib.rs	shdr.sh_link as usize >= sections.len()	shdr.sh_link as usize > sections.len()	[some true, some false]	[some true, some true]	ClassRefuses	classify_tells
 FirstTarget	input-parse	input-relocations:src/lib.rs	filter(|header| target != 0 &&	filter(|header| target > 1 &&	[some false, some true]	[some false, some false]	ReaderErrors	headers_tell
 Rows	elf-crel	src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
 Longest	elf-crel	src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
@@ -671,3 +678,9 @@ Linked	dso-tables	src/lib.rs	if header.sh_type != SHT_STRTAB {	if header.sh_type
 Bytes	dso-tables	src/lib.rs	let start = off as usize;	let start = off as usize + 1;	[some (some 0), some none]	[some none, some none]	DsoStrings	cast_ok
 Defined	dso-tables	src/lib.rs	.get(vd_hdr.sh_link as usize)	.get(vd_hdr.sh_info as usize)	[some (some 0), some none]	[some none, some (some 0)]	DsoVerdef	parse_verdef_ok
 Entries	dso-tables	src/lib.rs	hdr.sh_size.is_multiple_of(2)	hdr.sh_size.is_multiple_of(1)	[some (some 1), some none]	[some (some 1), some (some 1)]	DsoVersym	parse_versym_ok
+VersionSymbols	output-dyn-meta	src/lib.rs	Le::put_at::<u16>(table, i * 2, version);	Le::put_at::<u16>(table, i * 2, version & 0x7fff);	some [2, 0, 3, 128]	some [2, 0, 3, 0]	VersionTables	symbols_written
+VersionNeedsSize	output-dyn-meta	src/lib.rs	            .checked_mul(16)	            .checked_mul(8)	some 80	some 56	VersionTables	needs_sized
+VersionNeeds	output-dyn-meta	src/lib.rs	let next = if ai + 1 == requirements.len() { 0 } else { 16 };	let next = if ai + 1 == requirements.len() { 0 } else { 32 };	some [48, 16, 0, 0, 0]	some [48, 32, 0, 0, 0]	VersionTables	needs_written
+VersionDefinitionsSize	output-dyn-meta	src/lib.rs	.checked_add(28 +	.checked_add(20 +	some 64	some 48	VersionTables	definitions_sized
+VersionDefinitions	output-dyn-meta	src/lib.rs	let more = if parents.is_empty() { 0 } else { 8 };	let more = if parents.is_empty() { 8 } else { 0 };	some [28, 0, 0, 8, 0]	some [28, 8, 0, 0, 0]	VersionTables	definitions_written
+TablePlace	output-dyn-meta	src/lib.rs	if end > image_len {	if end > image_len + 1 {	[some 20, none, none]	[some 20, none, some 21]	SectionStart	placed

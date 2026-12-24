@@ -288,7 +288,8 @@ pub fn replay<'link>(
     // The final materializer still owns `files`, not these temporary views.
     let views: Vec<_> =
         files.iter().zip(&summaries).map(|(&file, summary)| summary.as_ref().map_or(file, InputRef::Summary)).collect();
-    bald_resolve_extract::select_live_pipelined_globs(par, storage, &views, roots, None, None, why, globs).map(Some)
+    bald_resolve_extract::select_live_refs(par, storage, views, Vec::new(), roots, None, None, why, None, globs)
+        .map(Some)
 }
 
 #[cfg(test)]

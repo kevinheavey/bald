@@ -1,7 +1,7 @@
 //! Optional content/geometry overrides. Ordinary inputs allocate no map.
 use anyhow::{Context, Result};
 use bald_elf_abi::Shdr;
-use bald_elf_types::{SHF_ALLOC, SHF_COMPRESSED, SHT_PROGBITS};
+use bald_elf_types::{SHF_ALLOC, SHF_COMPRESSED, SHT_NULL, SHT_PROGBITS};
 use bald_input_storage::LinkStorage;
 use bald_par::ParIteratorExt as _;
 use rayon::prelude::*;
@@ -22,6 +22,12 @@ enum Contents<'a> {
     Deferred(Arc<Deferred<'a>>),
 }
 
+impl<'a> Contents<'a> {
+    fn deferred(stream: crate::Stream<'a>) -> Self {
+        Self::Deferred(Arc::new(Deferred { stream, decoded: bald_par::Once::new() }))
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Overrides<'link>(FxHashMap<u32, (Contents<'link>, u64)>);
 
@@ -33,6 +39,14 @@ impl<'link> Overrides<'link> {
 
     pub fn insert(&mut self, index: u32, (bytes, align): (&'link [u8], u64)) {
         self.0.insert(index, (Contents::Ready(bytes), align));
+    }
+
+    fn set(&mut self, (index, value): Rewritten<'link>) {
+        self.0.insert(index, value);
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     pub fn contains_key(&self, index: &u32) -> bool {
@@ -75,10 +89,11 @@ fn kept(flags: u64) -> bool {
     flags & (SHF_ALLOC | SHF_COMPRESSED) == SHF_ALLOC
 }
 
-pub struct Inputs<'link> {
+#[derive(Clone, Copy)]
+pub struct Inputs<'a, 'link> {
     pub data: &'link [u8],
-    pub headers: &'link [Shdr],
-    pub names: &'link [u8],
+    pub headers: &'a [Shdr],
+    pub names: &'a [u8],
     pub elf32: bool,
     pub lld: bool,
     pub has_rewrites: bool,
@@ -88,7 +103,7 @@ pub fn parse<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &str,
-    inputs: Inputs<'link>,
+    inputs: Inputs<'_, 'link>,
 ) -> Result<Option<&'link Overrides<'link>>> {
     parse_for_link(par, storage, name, inputs, false)
 }
@@ -99,101 +114,164 @@ pub fn parse_for_link<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
     name: &str,
-    inputs: Inputs<'link>,
+    inputs: Inputs<'_, 'link>,
     expansion: bool,
 ) -> Result<Option<&'link Overrides<'link>>> {
     if !inputs.has_rewrites {
         return Ok(None);
     }
-    let defer_debug = storage.defer_debug();
-    let overlap =
-        expansion && inputs.data.len() >= 128 << 20 && storage.overlap_debug() && rayon::current_num_threads() >= 4;
-    let context = |index: usize| {
-        let tail = inputs.names.get(inputs.headers[index].sh_name as usize..).unwrap_or_default();
+    let overlap = expansion && inputs.data.len() >= 128 << 20 && storage.overlap_debug() && workers() >= 4;
+    let rewriter = Rewriter { storage, name, defer_debug: storage.defer_debug(), overlap, inputs };
+    let mut sections = Overrides::default();
+    rewriter.rewrite_all(par, &mut sections)?;
+    if sections.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(sections.retain(storage)))
+}
+
+fn workers() -> usize {
+    rayon::current_num_threads()
+}
+
+/// The index of a section, its new contents and their alignment.
+type Rewritten<'link> = (u32, (Contents<'link>, u64));
+
+/// What the sections of an object have in common.
+#[derive(Clone, Copy)]
+struct Rewriter<'a, 'link> {
+    storage: &'link LinkStorage,
+    name: &'a str,
+    inputs: Inputs<'a, 'link>,
+    defer_debug: bool,
+    overlap: bool,
+}
+
+impl<'link> Rewriter<'_, 'link> {
+    fn undecoded(self, index: usize) -> String {
+        let tail = self.inputs.names.get(self.inputs.headers[index].sh_name as usize..).unwrap_or_default();
         let section = tail.split(|byte| *byte == 0).next().unwrap_or_default();
-        format!("{name}: cannot decompress section {}", String::from_utf8_lossy(section))
-    };
-    let rewrite = |par: &bald_par::Par, index: usize| -> Result<Option<_>> {
-        let header = &inputs.headers[index];
-        if kept(header.sh_flags) {
+        format!("{}: cannot decompress section {}", self.name, String::from_utf8_lossy(section))
+    }
+
+    fn rewrite_all(self, par: &bald_par::Par, sections: &mut Overrides<'link>) -> Result<()> {
+        let headers = self.inputs.headers;
+        let groups = if self.inputs.data.len() >= 2 * 1024 * 1024 && workers() > 1 {
+            stream_groups(headers)
+        } else {
+            Vec::new()
+        };
+        if !groups.is_empty() {
+            return self.rewrite_groups(par, groups, sections);
+        }
+        for index in 0..headers.len() {
+            self.accept(sections, self.rewrite(par, index))?;
+        }
+        Ok(())
+    }
+
+    /// The section if it is compressed or has stabs. The others stay as the file has them.
+    #[inline(always)]
+    fn rewrite(self, par: &bald_par::Par, index: usize) -> Result<Option<Rewritten<'link>>> {
+        let Inputs { data, headers, names, .. } = self.inputs;
+        let header = &headers[index];
+        // A null section has no contents, and its offset and size need not lie in the file.
+        if header.sh_type == SHT_NULL || kept(header.sh_flags) {
             return Ok(None);
         }
-        let tail = inputs.names.get(header.sh_name as usize..).unwrap_or_default();
+        let tail = names.get(header.sh_name as usize..).unwrap_or_default();
         // As in bfd, a legacy .zdebug section is compressed only when it
         // starts with its "ZLIB" header; an empty or raw one stays as it is.
         let legacy = header.sh_flags & SHF_ALLOC == 0
             && tail.starts_with(b".zdebug_")
-            && crate::section_data(inputs.data, inputs.headers, index, name)?.starts_with(b"ZLIB");
-        let compressed = header.sh_flags & SHF_COMPRESSED != 0 || legacy;
+            && crate::section_data(data, headers, index, self.name)?.starts_with(b"ZLIB");
+        if header.sh_flags & SHF_COMPRESSED != 0 || legacy {
+            let raw = crate::section_data(data, headers, index, self.name)?;
+            let restored = self.restore(par, raw, header, tail, legacy).with_context(|| self.undecoded(index))?;
+            return Ok(Some((index as u32, restored)));
+        }
         // HdrSym counts records and bytes in each object's string table.
         // Preserve those bases by concatenating records without alignment gaps.
-        let stabs_alignment =
-            (tail.starts_with(b".stabstr\0").then_some(1)).or_else(|| tail.starts_with(b".stab\0").then_some(4));
-        if !compressed && stabs_alignment.is_none() {
-            return Ok(None);
-        }
-        let raw = crate::section_data(inputs.data, inputs.headers, index, name)?;
-        let (contents, alignment) = if compressed {
-            let decode = || -> Result<_> {
-                let (stream, align) = crate::compressed_stream(raw, header, legacy, inputs.elf32, inputs.lld)?;
-                // Stripped data is needed only for diagnostics. Large single
-                // streams in retained debug can run beside layout, which must
-                // validate them even when a script discards their sections.
-                let pending = overlap
-                    && stream.can_overlap_layout()
-                    && (8 << 20..=512 << 20).contains(&stream.size)
-                    && header.sh_flags & SHF_COMPRESSED != 0
-                    && tail.starts_with(b".debug_");
-                let contents = if (defer_debug || pending)
-                    && header.sh_type == SHT_PROGBITS
-                    && header.sh_flags & SHF_ALLOC == 0
-                    && (tail.starts_with(b".debug") || tail.starts_with(b".zdebug_"))
-                {
-                    stream.check_size()?;
-                    Contents::Deferred(Arc::new(Deferred { stream, decoded: bald_par::Once::new() }))
-                } else {
-                    Contents::Ready(storage.retain(stream.decode_eager(par)?))
-                };
-                Ok((contents, align))
-            };
-            decode().with_context(|| context(index))?
+        let alignment = if tail.starts_with(b".stabstr\0") {
+            1
+        } else if tail.starts_with(b".stab\0") {
+            4
         } else {
-            (Contents::Ready(raw), stabs_alignment.unwrap_or(1))
+            return Ok(None);
         };
-        Ok(Some((index as u32, (contents, alignment))))
-    };
-    let groups = if inputs.data.len() >= 2 * 1024 * 1024 && rayon::current_num_threads() > 1 {
-        stream_groups(inputs.headers)
-    } else {
-        Vec::new()
-    };
-    let mut sections = Overrides::default();
-    let accept = |result: Result<_>| -> Result<()> {
-        // A later eager failure must not mask a malformed earlier stream.
-        if overlap && result.is_err() {
-            for index in sections.deferred_sections() {
-                if let Some(bytes) = sections.bytes(index) {
-                    bytes.with_context(|| context(index as usize))?;
-                }
-            }
+        let raw = crate::section_data(data, headers, index, self.name)?;
+        Ok(Some((index as u32, (Contents::Ready(raw), alignment))))
+    }
+
+    /// Decompress a section, or keep its stream for later.
+    fn restore(
+        self,
+        par: &bald_par::Par,
+        raw: &'link [u8],
+        header: &Shdr,
+        tail: &[u8],
+        legacy: bool,
+    ) -> Result<(Contents<'link>, u64)> {
+        let (stream, align) = crate::compressed_stream(raw, header, legacy, self.inputs.elf32, self.inputs.lld)?;
+        // Stripped data is needed only for diagnostics. Large single
+        // streams in retained debug can run beside layout, which must
+        // validate them even when a script discards their sections.
+        let pending = self.overlap
+            && stream.can_overlap_layout()
+            && (8 << 20..=512 << 20).contains(&stream.size)
+            && header.sh_flags & SHF_COMPRESSED != 0
+            && tail.starts_with(b".debug_");
+        if (self.defer_debug || pending)
+            && header.sh_type == SHT_PROGBITS
+            && header.sh_flags & SHF_ALLOC == 0
+            && (tail.starts_with(b".debug") || tail.starts_with(b".zdebug_"))
+        {
+            stream.check_size()?;
+            return Ok((Contents::deferred(stream), align));
         }
-        let (index, value) = result?;
-        sections.0.insert(index, value);
-        Ok(())
-    };
-    if groups.is_empty() {
-        (0..inputs.headers.len()).filter_map(|index| rewrite(par, index).transpose()).try_for_each(accept)?;
-    } else {
+        Ok((Contents::Ready(self.storage.retain(stream.decode_eager(par)?)), align))
+    }
+
+    /// Rewrite the groups in parallel.
+    fn rewrite_groups(
+        self,
+        par: &bald_par::Par,
+        groups: Vec<std::ops::Range<usize>>,
+        sections: &mut Overrides<'link>,
+    ) -> Result<()> {
         // Keep the first error in section order, as in the serial path.
         let results: Vec<_> = par
             .into_iter(groups)
             .with_max_len(1)
             .flat_map_iter(std::convert::identity)
-            .filter_map_par(|par, index| rewrite(par, index).transpose())
+            .filter_map_par(|par, index| match self.rewrite(par, index) {
+                Ok(None) => None,
+                result => Some(result),
+            })
             .collect();
-        results.into_iter().try_for_each(accept)?;
+        results.into_iter().try_for_each(|result| self.accept(sections, result))
     }
-    Ok((!sections.0.is_empty()).then(|| sections.retain(storage)))
+
+    #[inline(always)]
+    fn accept(self, sections: &mut Overrides<'link>, result: Result<Option<Rewritten<'link>>>) -> Result<()> {
+        if self.overlap && result.is_err() {
+            self.check_deferred(sections)?;
+        }
+        if let Some(section) = result? {
+            sections.set(section);
+        }
+        Ok(())
+    }
+
+    /// A later eager failure must not mask a malformed earlier stream.
+    fn check_deferred(self, sections: &Overrides<'link>) -> Result<()> {
+        for index in sections.deferred_sections() {
+            if let Some(bytes) = sections.bytes(index) {
+                bytes.with_context(|| self.undecoded(index as usize))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 // A partial link can put all the large compressed sections next to one
@@ -217,7 +295,7 @@ fn stream_groups(headers: &[Shdr]) -> Vec<std::ops::Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Contents, Inputs, LinkStorage, SHF_COMPRESSED, Shdr, parse};
+    use super::{Contents, Inputs, LinkStorage, SHF_COMPRESSED, SHT_NULL, Shdr, parse};
     use bald_elf_types::{ELFCOMPRESS_ZLIB, SHF_ALLOC, SHT_PROGBITS};
 
     #[test]
@@ -239,7 +317,9 @@ mod tests {
             sh_info: 0,
             sh_entsize: 0,
         };
-        let headers = [header, Shdr { sh_flags: SHF_COMPRESSED | SHF_ALLOC, ..header }, Shdr { sh_name: 12, ..header }];
+        let null = Shdr { sh_name: 19, sh_type: SHT_NULL, sh_flags: 0, sh_offset: u64::MAX, ..header };
+        let headers =
+            [header, Shdr { sh_flags: SHF_COMPRESSED | SHF_ALLOC, ..header }, Shdr { sh_name: 12, ..header }, null];
         let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
         bald_test_support_par::install(&pool, |par| {
             let storage = LinkStorage::new();
@@ -247,13 +327,14 @@ mod tests {
             let inputs = Inputs {
                 data: &bytes,
                 headers: &headers,
-                names: b".debug_info\0.other\0",
+                names: b".debug_info\0.other\0.stab\0",
                 elf32: false,
                 lld: false,
                 has_rewrites: true,
             };
             let sections = parse(par, &storage, "lazy.o", inputs).unwrap().unwrap();
             assert_eq!(sections.geometry(0), Some((256, 16)));
+            assert_eq!(sections.geometry(3), None);
             let Contents::Deferred(data) = &sections.0[&0].0 else { panic!("unexpected eager decode") };
             assert!(data.decoded.get().is_none());
             for index in [1, 2] {

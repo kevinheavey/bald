@@ -246,7 +246,7 @@ fn empty_sysroot_keeps_equals_paths_absolute() {
 
 /// Without a sysroot both references only drop the `=` of a relative script
 /// INPUT (GNU ld also with `--sysroot=/`, which it trims to none), and GNU ld
-/// also drops it from `-l=foo` (it prefixes the sysroot to every input name).
+/// also drops it from `-l=foo`, on the command line and in a script (it prefixes the sysroot to every input name).
 #[test]
 fn equals_without_sysroot_keeps_relative_names() {
     let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], true) else { return };
@@ -256,7 +256,9 @@ fn equals_without_sysroot_keeps_relative_names() {
     let script: &[&str] = &[main.as_str(), "relative.ld"];
     let root: &[&str] = &[main.as_str(), "--sysroot=/", "relative.ld"];
     let library: &[&str] = &[main.as_str(), "-Llibraries", "-l=foo"];
-    for (mode, args) in [("bald", script), ("ld.lld", script), ("bald", root), ("bald", library)] {
+    t.write("library.ld", "INPUT(-l=foo)\n");
+    let named: &[&str] = &[main.as_str(), "-Llibraries", "library.ld"];
+    for (mode, args) in [("bald", script), ("ld.lld", script), ("bald", root), ("bald", library), ("bald", named)] {
         reference(&t, mode, args, true);
         compare(&t, mode, args, true);
         assert_eq!((t.exit_code("reference"), t.exit_code("out")), (Some(42), Some(42)), "{mode} {args:?}");
@@ -284,6 +286,37 @@ fn relative_sysroot_hides_the_files_of_the_host() {
         reference(&t, mode, args, false);
         compare(&t, mode, args, false);
         std::fs::rename(t.path("away.a"), t.path(&below)).unwrap();
+    }
+}
+
+/// GNU ld searches the directory of a script after its own ones, for every
+/// later name, also in the script that names this one, and for INCLUDE.
+#[test]
+fn script_search_dirs_come_last_and_stay() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], true) else { return };
+    let main = start(&t, true);
+    archive(&t, "sdk/usr/lib/libfoo.a", 42);
+    archive(&t, "libraries/libfoo.a", 43);
+    archive(&t, "libraries/libbar.a", 42);
+    std::fs::create_dir(t.path("sdk/more")).unwrap();
+    t.write("sdk/more/names.ld", "INPUT(-lbar)\n");
+    t.write("dirs.ld", "SEARCH_DIR(libraries)\n");
+    let sysroot = gnu_searches_the_sysroot();
+    for script in [
+        "SEARCH_DIR(libraries) INPUT(-lfoo)",
+        "INPUT(-lbar) SEARCH_DIR(libraries)",
+        "INPUT(dirs.ld -lbar)",
+        "GROUP(AS_NEEDED(dirs.ld) -lfoo)",
+        "SEARCH_DIR(libraries) SEARCH_DIR(\"=/more\") INCLUDE names.ld",
+    ] {
+        t.write("search.ld", &format!("{script}\n"));
+        let args = [main.as_str(), "--sysroot=sdk", "search.ld"];
+        compare(&t, "bald", &args, true);
+        assert_eq!(t.exit_code("out"), Some(42), "{script}");
+        if sysroot {
+            reference(&t, "bald", &args, true);
+            assert_eq!(t.exit_code("reference"), Some(42), "{script}");
+        }
     }
 }
 

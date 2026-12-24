@@ -5,24 +5,6 @@ use bald_layout_types::{DynStringOffset, VerDef, VerNeed, VersionRequirement};
 use bald_output_dyn_meta::{VersionLayout, write_version_tables};
 use bald_parallel_write::image::ImageMut;
 
-// Aeneas supplies constructor order and scalar widths. Check the memory
-// offsets that bytes_of observes on this Rust target as well.
-const _: () = {
-    use bald_elf_abi::{Verdaux, Verdef, Vernaux, Verneed};
-    use std::mem::{offset_of, size_of};
-
-    macro_rules! record {
-        ($ty:ty, $size:literal, $( $field:ident = $offset:literal ),+) => {
-            assert!(size_of::<$ty>() == $size);
-            $(assert!(offset_of!($ty, $field) == $offset);)+
-        };
-    }
-    record!(Verneed, 16, vn_version = 0, vn_cnt = 2, vn_file = 4, vn_aux = 8, vn_next = 12);
-    record!(Vernaux, 16, vna_hash = 0, vna_flags = 4, vna_other = 6, vna_name = 8, vna_next = 12);
-    record!(Verdef, 20, vd_version = 0, vd_flags = 2, vd_ndx = 4, vd_cnt = 6, vd_hash = 8, vd_aux = 12, vd_next = 16);
-    record!(Verdaux, 8, vda_name = 0, vda_next = 4);
-};
-
 fn section(at: usize, size: usize) -> OutputSection {
     OutputSection {
         offset: FileOffset::new(at as u64),

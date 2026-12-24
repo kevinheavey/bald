@@ -139,4 +139,31 @@ def FirstTarget := [0#usize,1#usize].map fun i =>
 def MissingThin := [value (bald_input_storage.is_missing_thin_member bald_input_storage.MISSING_THIN_MEMBER.to_slice),
   value (bald_input_storage.is_missing_thin_member (Std.Array.repeat 32#usize 127#u8).to_slice)]
 
+/-- With two sections, a link order may name the second but not a third. -/
+def LinkOrder := [1#u32,2#u32].map fun link =>
+  let ordered : bald_elf_abi.Shdr := ⟨0#u32,1#u32,0x80#u64,0#u64,0#u64,0#u64,link,0#u32,0#u64,0#u64⟩
+  let classes := (Array.make 1#usize [bald_section_class.SectionClass.COPIED]).to_slice
+  (value (bald_input_section_classify.classify_range (σ := Unit)
+    { «name» := toStr "a.o", e_machine := 62#u16, lld := false, gc_names := false, hinter := none, lazy_relas := .from [] (by simp),
+      names := { sections := (Array.make 2#usize [ordered,section_ 0#u64]).to_slice, shstrtab := (Array.make 1#usize [0#u8]).to_slice,
+                 lengths := (Array.make 2#usize [1#u32,1#u32]).to_slice },
+      relas := { slots := .from [] (by simp), tables := .from [] (by simp), deferred := false } } 0#usize classes (.from [] (by simp)))).map
+    fun | (.Ok _,_) => true | (.Err _,_) => false
+
+open bald_input_decompress in
+/-- A null section stays as it is, even if it lies outside the file. -/
+def NullSection : Option Bool :=
+  let outside : bald_elf_abi.Shdr := ⟨0#u32,0#u32,0#u64,0#u64,64#u64,8#u64,0#u32,0#u32,0#u64,0#u64⟩
+  let stab := (Array.make 6#usize [46#u8,115#u8,116#u8,97#u8,98#u8,0#u8]).to_slice
+  (value (sections.Rewriter.rewrite (σ := Unit)
+    { storage := (), «name» := toStr "a.o", defer_debug := false, overlap := false,
+      inputs := { data := (Array.make 1#usize [0#u8]).to_slice, headers := (Array.make 1#usize [outside]).to_slice, names := stab,
+                  elf32 := false, lld := false, has_rewrites := true } } .alone 0#usize)).map fun | .Ok o => o.isNone | .Err _ => false
+
+/-- The size of the contents is in the third word of the header, before their alignment. -/
+def PackedSize : Option (Option Nat) :=
+  let header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,0x800#u64,0#u64,0#u64,24#u64,0#u32,0#u32,0#u64,0#u64⟩
+  let stream : Slice Std.U8 := .from ((List.range 24).map fun i => if i = 0 ∨ i = 16 then 1#u8 else if i = 8 then 5#u8 else 0#u8) (by simp; scalar_tac)
+  (value (bald_input_decompress.compressed_stream stream header false false false)).map fun | .Ok (s,_) => some s.size.val | .Err _ => none
+
 end ObjectTableCases

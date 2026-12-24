@@ -90,9 +90,31 @@ cases = "FdeTableCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], RelativeWord = [], FdeTable = ["merged_exact", "retirement_exact", "retired_exact", "kept_live"] }
 
 [elf-replace-spans]
-roots = ["crate::ranges_overlap", "crate::Taken::push", "crate::Taken::meets"]
+roots = ["crate::ranges_overlap", "crate::Taken::push", "crate::Taken::meets", "crate::FreeRooms::give", "crate::FreeRooms::take", "crate::Own::settle", "crate::Room::new", "crate::cursor::Cursor::new", "crate::cursor::Cursor::next", "crate::cursor::Cursor::end", "crate::cursor::Cursor::take", "crate::cursor::Cursor::take_tail"]
+include = ["bald_arithmetic::_"]
 cases = "TakenSpansCases"
-modules = { Straight = [], TakenSpans = ["overlap_exact", "fresh_good", "push_good", "meets_exact"] }
+modules = { Straight = [], OverflowMode = [], SpanShape = [], LinkAllocationRefines = [], SpanRooms = [], SpanFront = [], IteratorStream = [], TakenSpans = ["overlap_exact", "fresh_good", "push_good", "meets_exact"], PartialLoop = [], OwnRooms = ["given", "taken", "again_claims", "fresh_claims"], Settled = ["settled"] }
+
+# In Rust too, a set is a map without values.
+[elf-replace-spans.models]
+"alloc.collections.btree.set.BTreeSet" = "alloc.collections.btree.map.BTreeMap T Unit A"
+"alloc.collections.btree.set.Range" = "alloc.collections.btree.map.Range T Unit"
+"alloc.collections.btree.set.BTreeSetTGlobal.Insts.CoreDefaultDefault.default" = "alloc.collections.btree.map.BTreeMap.default T Unit"
+"alloc.collections.btree.set.BTreeSet.first" = "fun s => ok (s.entries.head?.map Prod.fst)"
+"alloc.collections.btree.set.BTreeSet.pop_first" = "fun s => ok (s.entries.head?.map Prod.fst, { s with entries := s.entries.tail })"
+"alloc.collections.btree.set.BTreeSet.insert" = "fun s x => do let (old, s) ← alloc.collections.btree.map.BTreeMap.insert coreallocAllocatorCloneInst corecmpOrdInst s x (); ok (old.isNone, s)"
+"alloc.collections.btree.set.BTreeSet.remove" = "fun s x => do let (old, s) ← alloc.collections.btree.map.BTreeMap.remove coreallocAllocatorCloneInst coreborrowBorrowInst corecmpOrdInst corecmpOrdInst1 s x; ok (old.isSome, s)"
+"alloc.collections.btree.set.BTreeSet.range" = "fun s r => alloc.collections.btree.map.BTreeMap.range coreallocAllocatorCloneInst corecmpOrdInst coreborrowBorrowInst corecmpOrdInst1 coreopsrangeRangeBoundsInst s r"
+"alloc.collections.btree.set.Range.Insts.CoreIterTraitsIteratorIteratorSharedAT.next" = "fun r => do let (x, r) ← alloc.collections.btree.map.Range.next r; ok (x.map Prod.fst, r)"
+"core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
+
+# A section stays where its names are, or goes to a place that the object had or to unused room.
+[elf-replace-own]
+roots = ["crate::stays", "crate::places"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_copies::entry::Pinned"]
+arbitrary = true
+cases = "StaysPutCases"
+modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], PartialLoop = [], StaysPut = ["stays_known"], PlainPlaces = ["places_known"] }
 
 [elf-replace-copies]
 roots = ["crate::select_owner", "crate::entry::Pinned::publish"]
@@ -105,16 +127,47 @@ cases = "CopyPlanCases"
 modules = { Straight = [], CopyPlan = ["within_exact", "needs_exact", "copied", "queued"] }
 
 [elf-replace-first]
-roots = ["crate::checked_room"]
+roots = ["crate::checked_room", "crate::_::past", "crate::_::take"]
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_spans::cursor::_"]
 cases = "ReservedRoomCases"
-modules = { Straight = [], IteratorStream = [], IteratorIndex = [], ReservedRoom = ["room_exact"] }
+modules = { Straight = [], IteratorStream = [], IteratorIndex = [], PartialLoop = [], YieldLoop = [], ReservedRoom = ["room_exact"], AboveImage = ["past_above", "taken"] }
 
 [elf-replace-symtab]
-roots = ["crate::definition::locate", "crate::definition::Definition::rows"]
+roots = ["crate::definition::locate", "crate::definition::Definition::rows", "crate::retained::retained"]
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_"]
+parallel = true
+arbitrary = true
 cases = "DefinitionRowsCases"
-modules = { Straight = [], DefinitionRows = ["located", "rows_exact"] }
+modules = { Straight = [], PartialLoop = [], DefinitionRows = ["located", "rows_exact"], KeptRows = ["kept_rows"] }
+
+# Room to grow does not change what a vector holds. The runs are appended in order.
+[elf-replace-symtab.models]
+"core.result.ResultOptionE.transpose" = "fun x => match x with | .Ok none => ok none | .Ok (some x) => ok (some (.Ok x)) | .Err e => ok (some (.Err e))"
+"core.result.Result.Insts.CoreIterTraitsCollectFromIteratorResult.from_iter" = "fun x => do let i ← itertraitscollectIntoIteratorIResultClause1_IntoIterInst.into_iter x; let r : List T × Option E ← loop (fun ((i, xs) : Clause1_IntoIter × List T) => do let (x, i) ← itertraitscollectIntoIteratorIResultClause1_IntoIterInst.iteratorInst.next i; match x with | none => ok (.done (xs, none)) | some (.Ok x) => ok (.cont (i, xs ++ [x])) | some (.Err e) => ok (.done (xs, some e))) (i, []); match r.2 with | some e => ok (.Err e) | none => do let v ← itertraitscollectFromIteratorInst.from_iter ⟨{ next := fun xs => ok (xs.head?, xs.tail) }, fun xs => ok xs⟩ r.1; ok (.Ok v)"
+"alloc.vec.Vec.reserve_exact" = "fun v _ => ok v"
+"alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"
+"P.Insts.CoreOpsFunctionFnMutTupleShared0VecShared0Slice.call_mut" = "fun f v => do let s ← f v; ok (s, f)"
+"P.Insts.CoreOpsFunctionFnMutTupleShared0VecUsize.call_mut" = "fun f v => do let n ← f v; ok (n, f)"
+"bald_parallel_write.append_runs" = "fun _ _ out runs => loop (fun ((runs, out) : T2 × alloc.vec.Vec T) => do let (run, runs) ← coreitertraitsiteratorIteratorT2SharedRSliceInst.next runs; match run with | none => ok (.done out) | some run => do let out ← alloc.vec.Vec.extend_from_slice coremarkerCopyInst.cloneInst out run; ok (.cont (runs, out))) (runs, out)"
+
+# The section that a row of the symbol table names.
+[elf-replace-headers]
+roots = ["crate::holder"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_spans::cursor::_"]
+labels = true
+cases = "HolderCases"
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Holder = ["holder_exact"] }
+
+# The dynamic symbol table that a patch makes again: where a relocation finds its symbol, and the hash table.
+[elf-replace-dynsym]
+roots = ["crate::symbol_indices", "crate::hash::_::build"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_unbind::GONE"]
+labels = true
+cases = "RenumberedCases"
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Renumbered = ["numbers_exact"], HashTable = ["built", "finds"] }
+
+[elf-replace-dynsym.models]
+"Shared0U32.Insts.CoreOpsArithRemU32U32.rem" = "fun a b => a % b"
 
 [elf-replace-arch]
 roots = ["crate::Machine::stub", "crate::Machine::thunk", "crate::Machine::entry_slot", "crate::Machine::thunk_size", "crate::Machine::stub_size"]

@@ -343,3 +343,68 @@ fn an_edit_with_the_address_of_a_thread_local_holds_what_a_full_link_gives() {
     assert_eq!(run("6"), "9\n");
     assert!(run("mine").trim().parse::<u32>().unwrap() < 64);
 }
+
+/// Links `objects` as `linker` after each version of `value.c`, which fits in the image each time. The last link has to
+/// report `expected`, as a full link does.
+fn refused_after(linker: &str, objects: &[&str], versions: &[&str], expected: &str, dir: &Path) {
+    let bin = format!("-B{}", dir.display());
+    let name = format!("-fuse-ld={}", linker.trim_start_matches("ld."));
+    let link = |more: &[&str], out: &str| {
+        gcc(dir, &[&["-pie", &bin, &name, "-Wl,--hash-style=gnu"], objects, more, &["-o", out]].concat())
+    };
+    for (i, version) in versions.iter().enumerate() {
+        compile(dir, "value.c", version);
+        let output = link(&["-Wl,--incremental"], "out");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if i + 1 < versions.len() {
+            assert!(output.status.success(), "{version}\n{stderr}");
+        } else {
+            let fresh = link(&[], "fresh");
+            assert!(String::from_utf8_lossy(&fresh.stderr).contains(expected));
+            assert!(!output.status.success() && stderr.contains(expected), "{version}\n{stderr}");
+        }
+    }
+}
+
+/// ld.lld lists a name that only a dropped copy of a function refers to with the names that the loader looks up. The
+/// edit takes the first copy away, and nothing defines what the other one calls.
+#[test]
+fn a_name_that_only_a_dropped_copy_uses_is_no_import() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.lld");
+    let copy = |body: &str| {
+        format!(
+            "__asm__(\".section .text.same,\\\"axG\\\",@progbits,same,comdat\\n.weak same\\n\"\n\
+             \".type same,@function\\nsame: {body}ret\\n.size same,.-same\\n.text\");\nvoid same(void);\n"
+        )
+    };
+    compile(dir, "main.c", MAIN);
+    compile(dir, "other.c", &format!("{}int other(void) {{ return 1; }}\n", copy("call gone@PLT\\n")));
+    let with = |what: &str| format!("{what}int value(void) {{ same(); return 4; }}\n");
+    let versions = [with(&copy("")), with(&copy("nop\\n")), with("void same(void);\n")];
+    let versions: Vec<&str> = versions.iter().map(String::as_str).collect();
+    refused_after("ld.lld", &["main.o", "value.o", "other.o"], &versions, "undefined symbol: gone", dir);
+}
+
+/// GNU ld takes a library given under `--as-needed` only if an object ahead of it asks for one of its names. An object
+/// behind the library still does after the edit, which does not count.
+#[test]
+fn a_library_goes_with_the_last_reference_ahead_of_it() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    std::fs::write(dir.join("shared.c"), "int offered(void) { return 2; }\n").unwrap();
+    assert!(gcc(dir, &["-shared", "-fPIC", "shared.c", "-o", "libshared.so"]).status.success());
+    compile(dir, "main.c", MAIN);
+    compile(dir, "other.c", "int offered(void);\nint other(void) { return offered(); }\n");
+    let versions = [
+        "int offered(void);\nint value(void) { return offered(); }\n",
+        "int offered(void);\nint value(void) { return offered() + 1; }\n",
+        "int value(void) { return 3; }\n",
+    ];
+    let objects = ["main.o", "value.o", "-Wl,--as-needed", "./libshared.so", "-Wl,--no-as-needed", "other.o"];
+    refused_after("ld.bfd", &objects, &versions, "offered", dir);
+}

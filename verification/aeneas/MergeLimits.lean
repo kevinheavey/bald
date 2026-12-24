@@ -128,7 +128,7 @@ theorem hashed_ends_counted {S : Type} (sinks : Sink S) {open_ : S → Nat → P
   have next {top' : Nat} := used_more used (own := own.val) (size := size) (top' := top') le (by omega) inside
   have few := all.few
   have top : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
-  obtain ⟨output,same,ran⟩ := dedup_hashed_ends sinks takes hashable (decide (align.val ≠ 1)) scanned own long data t align start sink size cuts pow
+  obtain ⟨output,same,_,ran⟩ := dedup_hashed_ends sinks takes hashable (decide (align.val ≠ 1)) scanned own long data t align start sink size cuts pow
     (by simp) (by simp; omega) (by omega) later tab (used_fits all (next (Nat.le_refl _))) more
   exact ⟨output,same,ran.imp fun r ⟨tab,most,more⟩ => ⟨tab,next most,more⟩⟩
 
@@ -144,7 +144,7 @@ theorem exact_ends_counted {T S : Type} (inst : ExactTable T) (sinks : Sink S) {
         able r.1 later ∧ Used fragments bytes most (before + own.val.length) (spent + (own.val.map size).sum) r.2.1.val ∧ open_ r.2.2 later := by
   have some_' : 0 < align.val := by obtain ⟨k,eq⟩ := pow; rw [eq]; exact Nat.two_pow_pos k
   have next {top' : Nat} := used_more used (own := own.val) (size := size) (top' := top') le (by omega) inside
-  obtain ⟨output,same,ran⟩ := dedup_exact_ends inst sinks takes (decide (align.val ≠ 1)) own long data finds t align start sink size cuts pow
+  obtain ⟨output,same,_,ran⟩ := dedup_exact_ends inst sinks takes (decide (align.val ≠ 1)) own long data finds t align start sink size cuts pow
     (by simp) (by simp; omega) later tab (used_fits all (next (Nat.le_refl _))) more
   exact ⟨output,same,ran.imp fun r ⟨tab,most,more⟩ => ⟨tab,next most,more⟩⟩
 

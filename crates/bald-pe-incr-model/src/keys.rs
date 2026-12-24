@@ -213,9 +213,10 @@ pub fn section_key(
     }
     let ordinal_of = |index: usize| {
         let role = comdats.get(index).copied().flatten();
+        let name = object.section_name_at(index);
         (0..index)
             .filter(|&previous| {
-                if object.section_name_at(previous) != object.section_name_at(index) {
+                if object.section_name_at(previous) != name {
                     return false;
                 }
                 let other = comdats.get(previous).copied().flatten();

@@ -291,9 +291,10 @@ versions were wrong, and the same cases can come up in the proofs:
   of two with its lowest set bit, and turns large COMMON symbols into ordinary ones. It also reads CREL
   tables, which the reference first expands into RELA records, so `Reads` compares the rows after that.
 * GNU ld's default script assigns `_end`, `_edata` and `__bss_start` even if an input defines them, and so does Bald
-  in GNU mode. LLD keeps the input's definition, and so far the reference does too. Both linkers and Bald use the last
-  of several `--defsym` for one name, which the reference refuses. These are gaps in the reference, and `Asks` leaves
-  such links out (`Unassigned`) until it follows the linkers.
+  in GNU mode. LLD keeps the input's definition. The system stages follow the linkers, and take the freestanding
+  links in which an input defines one of them. Both linkers and Bald use the last
+  of several `--defsym` for one name, which the reference refuses. `Asks` leaves
+  such links out (`Unassigned`).
 * Bald defines `.startof.X` and `.sizeof.X` itself, as GNU ld does. `Broken.Reserved` did not allow these names.
 * Equal weak definitions and COMDAT groups go to the file that was loaded first. The set of
   loaded files does not decide that, so extraction also has to give their order.
@@ -448,12 +449,16 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
 * `complete` allows a file to be malformed. [object_accepts](../verification/aeneas/ObjectParses.lean): in GNU mode, `object_file`
   returns a result, not an error, for every file that the reference reads and that is not in the list. It joins two theorems.
   [object_refuses](../verification/aeneas/ObjectErrors.lean): an error means that the object is in the list. This covers the
-  header, the walk over the sections, the symbols, the relocations, the groups and slim LTO objects.
+  header, the walk over the sections, the symbols, the relocations, the compressed sections, the groups, slim LTO objects and `classify_object`.
   [ReaderErrors](../verification/aeneas/ReaderErrors.lean) collects the reasons of the relocation reader, and
   [ReaderRefuses](../verification/aeneas/ReaderRefuses.lean) finds each in the list. Of the functions behind it, `Blames` assumes: a check
   of the rows fails only for a row behind the section or with a symbol that does not exist, and a CREL decoder only for a table that the
-  reference refuses too. `Rest` assumes the claim of compressed sections and `classify_object`, and `Texts` that `nul_len` finds
-  the first zero byte.
+  reference refuses too. `Texts` assumes that `nul_len` finds the first zero byte.
+  [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves it for `parse_for_link`, which decompresses sections. `Restores` has what it
+  assumes: the zlib decoder fails only for a stream that the reference cannot expand to at most 4 GiB either, the check of streams that are kept
+  for later finds one of these, and the parallel path for large files fails for a reason of the serial one. Bald also refuses a size
+  that a stream cannot reach. That the reference reaches no such size [is proved](../verification/LinkZlibBound.lean). [ClassRefuses](../verification/aeneas/ClassRefuses.lean): `classify_object` fails only for a link order past the
+  table. `Chunked` assumes the same of `classify_chunks`, which does it in parallel for objects with many sections.
   [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB the parser does not panic and its loops end.
   Functions that are not translated are assumed to return too. `Quiet` lists 22 facts about them, for all arguments or for a name
   inside the table; this was checked by reading them. They are about reading flags and caches of the link, name hashes, the `@`
@@ -462,9 +467,12 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
   [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
   it needs: the CREL decoders return, with at most a row for each byte of a table that `CrelTable::parse` accepts, and so do
-  the checks of the offsets and symbols in a table. `Others` has the two functions that index with what the parser found,
-  `parse_for_link` and `classify_object`. It speaks only of the arguments that they get here, and says that `classify_object` returns
-  a class for each section. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the size
+  the checks of the offsets and symbols in a table.
+  [ClassReturns](../verification/aeneas/ClassReturns.lean) proves it for `classify_object`. `QuietClasses` assumes it of `classify_chunks`,
+  of the choice of the size of a chunk, of the search for string tables of stabs and of the function that guesses the output section.
+  [ContentsReturns](../verification/aeneas/ContentsReturns.lean) proves it for `parse_for_link`. `QuietContents` assumes it of the decoder, the
+  parallel path, the table of new contents and the settings of the link. In the translation `with_context` keeps no message, so the code that
+  writes messages is not covered. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the size
   estimate of section groups and the test for an object with a single function.
   The last assumption is that a relink cache has a row for each global.
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
@@ -477,6 +485,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   streams with incomplete Huffman codes or a window above 32 KiB, which no other decoder takes, and now refuses them.
 * The comparison also found two faults in Bald. It expanded a loaded section named `.zdebug_*`, which both linkers
   leave alone. In GNU mode it accepted `SHF_LINK_ORDER` with a section number past the table, which both linkers refuse.
+  The proof about contents found a third: beside a compressed section, a null section named `.stab` had to lie in the file.
 * `Unmarked`: Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of
   `e_ident`. It would misread the tables of a native file with these bytes set, but no reader requires them
   to be zero. `Stages.Clear` excludes such files.
@@ -772,8 +781,10 @@ Like LLD, the reference refuses `--start-lib` inside a group. It ignores a list 
 A text file among the inputs is a library script, such as glibc's
 `libm.a`. [The reader](../verification/LinkReferenceScriptSource.lean)
 replaces it by the inputs that it names with `INPUT`, `GROUP` and
-`AS_NEEDED`. It follows `SEARCH_DIR` and checks the output format and
-architecture. Its `GROUP` becomes a nested group if the script is in one.
+`AS_NEEDED`. It follows `SEARCH_DIR` and refuses a script for another
+machine. GNU ld reads the words of these scripts with rules of their own, so
+[the grammar](../verification/LinkReferenceLibraryScript.lean) takes only
+those that mean the same everywhere. Its `GROUP` becomes a nested group if the script is in one.
 Any other command is an error.
 
 [The proofs](../verification/LinkReferenceMixedProofs.lean) show that

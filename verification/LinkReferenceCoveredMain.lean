@@ -77,11 +77,11 @@ def survey (args : List String) : IO (String × List String) := do
   if system then
     let strange := words.any fun w => (w.startsWith "-plugin-opt" || w.startsWith "--plugin-opt") &&
       !(w.startsWith "-plugin-opt=-" || w.startsWith "-plugin-opt=/")
-    let (src,_,inputs) ← System.opened j
+    let (_,_,inputs) ← System.opened j
     let chosen ← System.program j
     return (route j p,known ++ (if strange then ["--plugin-opt"] else []) ++ (if j.options.flavor == some .lld then ["LLD mode"] else []) ++
       (if SystemLink.Meaning.Covers chosen.options then [] else ["another machine or a script"]) ++
-      (System.beyond src inputs chosen).toList)
+      (System.beyond inputs chosen).toList)
   let known := known ++
     (if j.finish.wrap.isEmpty then [] else ["--wrap"]) ++ if flat src.files then [] else ["nested groups"]
   let rest ← match p.image with

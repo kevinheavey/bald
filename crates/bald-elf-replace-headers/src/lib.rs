@@ -1,7 +1,11 @@
 use bald_elf_replace_elf::{SECTION_SIZE, Section, Writes};
 use bald_elf_replace_image::Image;
+use bald_elf_replace_spans::cursor::Area;
 use bald_elf_replace_state::State;
-use bald_elf_types::{PT_LOAD, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHN_LORESERVE, SHT_PROGBITS};
+use bald_elf_types::{
+    PT_LOAD, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS, SHN_LORESERVE, SHT_FINI_ARRAY, SHT_INIT_ARRAY,
+    SHT_NOBITS, SHT_PROGBITS,
+};
 
 const AREA_NAMES: [&[u8]; 3] = [b".bald.text", b".bald.rodata", b".bald.data"];
 
@@ -39,7 +43,7 @@ pub struct LoadedTable<K> {
     kind: std::marker::PhantomData<K>,
 }
 impl<K> LoadedTable<K> {
-    pub fn from_area(area: bald_elf_replace_spans::cursor::Area, size: u64) -> Self {
+    pub fn from_area(area: Area, size: u64) -> Self {
         Self::new(Address(area.vaddr()), FileOffset(area.offset()), ByteLen(size))
     }
     pub fn new(address: Address, offset: FileOffset, len: ByteLen) -> Self {
@@ -90,47 +94,50 @@ pub fn section_of<'a>(image: &'a Image<'_>, state: &'a State) -> impl Fn(u64) ->
         (image.elf.find(b".eh_frame"))
             .map(|i| (if moved(i) { image.elf.sections.len() as u32 + 3 } else { i as u32 }, image.elf.sections[i]))
     });
-    move |address| {
-        if let Some((index, section)) = original
-            && section.addr <= address
-            && address < section.addr + section.size
-        {
+    let patched = |area: Area, index: u32| (area.vaddr(), area.capacity(), index);
+    let first = [
+        original.map_or((0, 0, 0), |(index, section)| (section.addr, section.size, index)),
+        patched(state.code, areas[0]),
+        patched(state.rodata, areas[1]),
+        patched(state.data, areas[2]),
+    ];
+    let arrays = [state.arrays[0].area, state.arrays[1].area];
+    move |address| holder(&image.elf.sections, first, arrays, address)
+}
+
+/// The index of the section that has `address`: that of the `first` range (its
+/// address, size and section) with it, an array of initializers, which may have
+/// grown into the room after it, or another of the image's `sections`.
+fn holder(sections: &[Section], first: [(u64, u64, u32); 4], arrays: [Area; 2], address: u64) -> u32 {
+    let within = |start: u64, size: u64| start <= address && address - start < size;
+    for (start, size, index) in first {
+        if within(start, size) {
             return index;
         }
-        for (n, area) in [state.code, state.rodata, state.data].iter().enumerate() {
-            if area.vaddr() <= address && address < area.end() {
-                return areas[n];
-            }
-        }
-        // An array of initializers may have grown into the room after it.
-        for area in state.arrays.iter().map(|array| &array.area) {
-            if area.vaddr() <= address
-                && address - area.vaddr() < area.capacity()
-                && let Some(index) = image.elf.sections.iter().position(|s| {
-                    s.addr == area.vaddr()
-                        && matches!(s.kind, bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY)
-                })
-            {
-                return index as u32;
-            }
-        }
-        (image.elf.sections.iter().enumerate())
-            .find(|(_, s)| {
-                s.flags & SHF_ALLOC != 0
-                    && !(s.kind == bald_elf_types::SHT_NOBITS && s.flags & bald_elf_types::SHF_TLS != 0)
-                    && s.addr <= address
-                    && address < s.addr + s.size
-            })
-            .or_else(|| {
-                image.elf.sections.iter().enumerate().rev().find(|(_, s)| {
-                    s.flags & SHF_ALLOC != 0
-                        && s.size != 0
-                        && !(s.kind == bald_elf_types::SHT_NOBITS && s.flags & bald_elf_types::SHF_TLS != 0)
-                        && address == s.addr.saturating_add(s.size)
-                })
-            })
-            .map_or(bald_elf_types::SHN_ABS.into(), |(i, _)| i as u32)
     }
+    for area in arrays {
+        if within(area.vaddr(), area.capacity()) {
+            for (i, section) in sections.iter().enumerate() {
+                if section.addr == area.vaddr() && matches!(section.kind, SHT_INIT_ARRAY | SHT_FINI_ARRAY) {
+                    return i as u32;
+                }
+            }
+        }
+    }
+    // An address between sections belongs to the last one that ends there.
+    let mut ended = u32::from(SHN_ABS);
+    for (i, section) in sections.iter().enumerate() {
+        if section.flags & SHF_ALLOC == 0 || section.kind == SHT_NOBITS && section.flags & SHF_TLS != 0 {
+            continue;
+        }
+        if within(section.addr, section.size) {
+            return i as u32;
+        }
+        if section.addr < address && address - section.addr == section.size {
+            ended = i as u32;
+        }
+    }
+    ended
 }
 
 /// Put `bytes` in region `name`. Returns its file offset.
@@ -204,9 +211,7 @@ pub fn rewrite(
     sections[strings].size = strtab_size;
     // The patch segments' own sections.
     // Its constants follow the tables a first patch moved there, if any.
-    let within = |area: &&bald_elf_replace_spans::cursor::Area| {
-        state.rodata.vaddr() <= area.vaddr() && area.vaddr() < state.rodata.end()
-    };
+    let within = |area: &&Area| state.rodata.vaddr() <= area.vaddr() && area.vaddr() < state.rodata.end();
     let areas_moved = [state.eh_frame, state.eh_frame_hdr, state.rela_dyn, state.relr];
     let constants = areas_moved.iter().filter(within).map(|area| area.end()).max().unwrap_or(state.rodata.vaddr());
     // The code starts its segment, so it is aligned as that is. The section

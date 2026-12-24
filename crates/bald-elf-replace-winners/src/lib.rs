@@ -449,14 +449,22 @@ fn definers<'n, 's>(
         })
         .collect();
     found.sort_unstable_by_key(|&(name, key, _)| (name, key));
-    let mut ranks: FxHashMap<&[u8], Option<u64>> = FxHashMap::default();
+    let command = |key: &[u8]| shelf.order.get(&stable(&String::from_utf8_lossy(key))).map(|&at| at as u64);
+    let direct = |of_name: &[(_, &[u8], _)]| of_name.iter().all(|(_, key, _)| command(key).is_some());
+    // Each record a place is read from, decoded on every core: one took 127 ms on Zed.
+    let recorded: FxHashMap<&[u8], &EntryView<'_>> = (found.chunk_by(|a, b| a.0 == b.0))
+        .filter(|of_name| !direct(of_name))
+        .flatten()
+        .map(|&(_, key, entry)| (key, entry))
+        .collect();
+    let recorded: Vec<_> = recorded.into_iter().collect();
+    let ranks: FxHashMap<&[u8], Option<u64>> =
+        par.iter(&recorded).map(|&(key, entry)| (key, bald_elf_replace_old::order_of(entry))).collect();
     let mut ordered = Vec::new();
     for of_name in found.chunk_by(|a, b| a.0 == b.0) {
-        let command = |key: &[u8]| shelf.order.get(&stable(&String::from_utf8_lossy(key))).map(|&at| at as u64);
-        let direct = of_name.iter().all(|(_, key, _)| command(key).is_some());
+        let direct = direct(of_name);
         let place = |&(_, key, entry): &(_, &'s [u8], &'s EntryView<'s>)| {
-            let mut recorded = || *ranks.entry(key).or_insert_with(|| bald_elf_replace_old::order_of(entry));
-            Some((if direct { command(key) } else { recorded() }?, key, entry))
+            Some((if direct { command(key) } else { ranks.get(key).copied().flatten() }?, key, entry))
         };
         let Some(mut order) = of_name.iter().map(place).collect::<Option<Vec<_>>>() else { continue };
         order.sort_unstable_by_key(|&(rank, ..)| rank);

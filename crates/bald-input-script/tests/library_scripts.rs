@@ -18,6 +18,9 @@ fn glibc_scripts_are_read_without_the_general_parser() {
         b"/* GNU ld script\n   Use the shared library, but some functions are only in\n   the static library, so try that secondarily.  */\nOUTPUT_FORMAT(elf64-x86-64)\nGROUP ( /lib/x86_64-linux-gnu/libc.so.6 /usr/lib/x86_64-linux-gnu/libc_nonshared.a  AS_NEEDED ( /lib64/ld-linux-x86-64.so.2 ) )\n",
         b"/* GNU ld script\n   Use the shared library, but some functions are only in\n   the static library.  */\nGROUP ( libgcc_s.so.1 -lgcc )\n",
         b"INPUT(-ltinfo)",
+        b"\n",
+        b"# Copyright \xc3\xa9\nINPUT(-la , \"-lb\" AS_NEEDED(\"\xc3\xa9 .so\")); GROUP(=/x.a $SYSROOT/y.a -l:z.a);",
+        b"OUTPUT_FORMAT(\"elf64-x86-64\", \"elf64-x86-64\", \"elf64-x86-64\") INPUT(Foo.a) OUTPUT_FORMAT(elf64-x86-64)",
     ] {
         assert!(compare(text), "{}", String::from_utf8_lossy(text));
     }
@@ -25,7 +28,7 @@ fn glibc_scripts_are_read_without_the_general_parser() {
 
 #[test]
 fn both_parsers_read_the_same_scripts() {
-    const PIECES: [&[u8]; 38] = [
+    const PIECES: [&[u8]; 54] = [
         b" ",
         b" ",
         b"\n",
@@ -64,6 +67,22 @@ fn both_parsers_read_the_same_scripts() {
         b"\"q\"",
         b"=/x",
         b"-L",
+        b"\"a b\"",
+        b"\"-lq\"",
+        b"\"\"",
+        b"\"",
+        b"# note\n",
+        b"#",
+        b"\"elf64-x86-64\"",
+        b"OUTPUT_FORMAT(\"elf64-x86-64\" , elf32-i386 , \"elf64-big\")",
+        b"-l=x",
+        b"$SYSROOT/x",
+        b"a:b~c",
+        b"Q.o",
+        b"1.o",
+        b"12",
+        b"\xc3\xa9",
+        b"\\",
     ];
     let mut state = 0x9e37_79b9_7f4a_7c15u64;
     let mut below = |n: usize| {
@@ -87,5 +106,5 @@ fn both_parsers_read_the_same_scripts() {
         }
         read += usize::from(compare(&text));
     }
-    assert!(read > 5_000, "only {read} of the texts are library scripts");
+    assert!(read > 20_000, "only {read} of the texts are library scripts");
 }

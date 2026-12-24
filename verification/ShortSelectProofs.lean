@@ -10,7 +10,7 @@ open Std
 
 /-- An object of the short description and one of the reference are the same in all that decides about the selection.
 The last two conditions leave out what the short rules don't describe: symbol versions, and definitions in sections that
-aren't loaded, which the reference ignores and GNU ld doesn't. -/
+no linker puts in its output (SHF_EXCLUDE). -/
 structure SameObject (o : Object) (f : ObjectFile) : Prop where
   count : f.symbols.size = o.symbols.size
   /-- The first row of a symbol table is empty. -/
@@ -24,7 +24,7 @@ structure SameObject (o : Object) (f : ObjectFile) : Prop where
        y.location = .inside s.place ∧ s.place ≠ 0 ∧ s.common = false ∧ s.absolute = false)
   groups : o.groups = f.comdats.map fun g => (letters g.signature,g.members)
   plain : ∀ (i : Nat), i < f.symbols.size → f.symbols[i]!.name.splitOn "@" = [f.symbols[i]!.name]
-  loaded : ∀ (i : Nat), i < f.symbols.size → f.symbols[i]!.binding ≠ 0 → ∀ n, f.symbols[i]!.location = .inside n → f.sections[n]!.alloc = true
+  stays : ∀ (i : Nat), i < f.symbols.size → f.symbols[i]!.binding ≠ 0 → ∀ n, f.symbols[i]!.location = .inside n → f.sections[n]!.flags &&& 0x80000000 = 0
 
 theorem letters_eq {s t : String} : letters s = letters t ↔ s = t := ⟨SystemLink.letters_injective,fun h => h ▸ rfl⟩
 
@@ -44,7 +44,7 @@ theorem SameObject.row (h : SameObject o f) {lost : HashSet Nat} {gone : Nat →
       (strong gone s ≠ 0 → y.claim.rank = strong gone s) := by
   have lt : i < f.symbols.size := by have := h.count; have := (Array.getElem?_eq_some_iff.mp at_).1; omega
   obtain ⟨_,bind,_,same_,place⟩ := h.symbols i s at_ ne
-  have alloc := h.loaded i lt
+  have alloc := h.stays i lt
   generalize f.symbols[i]! = y at *
   dsimp only
   unfold strong ObjectFile.loses InputSymbol.claim
@@ -252,7 +252,7 @@ theorem offered_rank (h : Like x es) (q : Asked asked base needs) {n : String} {
 
 theorem tentative_iff (h : Like x es) (q : Asked asked base needs) {m : Bool} {n : String} {r : Option (CoreLink.Choice Claim)}
     (ok : CoreLink.winner (Claim.join m) n (CoreLink.offersOf (base :: es.map Entered.summary) n) = .ok r) :
-    tentative x (letters n) = true ↔ ∃ s a, Choosing.Leads m base es n (.common s a) := by
+    tentative x (letters n) = true ↔ ∃ s a h, Choosing.Leads m base es n (.common s a h) := by
   have has : ∀ k, k ≠ 0 → (((List.range x.size).any fun o => x[o]!.symbols.any fun s => s.name == letters n && strength x o s == k) = true ↔
       ∃ e ∈ CoreLink.offersOf (base :: es.map Entered.summary) n, e.2.claim.rank = k) := fun k some_ => by
     rw [offered h q n k some_]
@@ -262,6 +262,10 @@ theorem tentative_iff (h : Like x es) (q : Asked asked base needs) {m : Bool} {n
     rw [← has 2 (by decide),← has 3 (by decide)]
     simp only [tentative,Bool.and_eq_true,Bool.not_eq_true',Bool.not_eq_true]
   rw [shape]
+  -- Only libraries change tentative storage.
+  have quiet : SystemLink.Quiet (CoreLink.offersOf (base :: es.map Entered.summary) n) := fun e he => by
+    have := offered_rank h q he
+    cases claim : e.2.claim <;> simp [claim,Claim.rank] at this <;> rfl
   constructor
   · rintro ⟨⟨e,he,two⟩,none_⟩
     cases r with
@@ -270,7 +274,8 @@ theorem tentative_iff (h : Like x es) (q : Asked asked base needs) {m : Bool} {n
       simp at this
       rw [this] at he; cases he
     | some c =>
-      obtain ⟨before,b,after,split,_,_,rank,lt,le⟩ := (SystemLink.wins_exact ok).first
+      obtain ⟨before,b,after,split,_,_,rank,order⟩ := (SystemLink.wins_exact ok).first
+      obtain ⟨lt,le⟩ := order (.inl quiet)
       have most : e.2.claim.rank ≤ b.2.claim.rank := by
         rw [split] at he
         rcases List.mem_append.mp he with he | he
@@ -285,11 +290,12 @@ theorem tentative_iff (h : Like x es) (q : Asked asked base needs) {m : Bool} {n
         · omega
         · exact absurd ⟨b,hb,r⟩ none_
       cases hc : c.claim with
-      | common s a => exact ⟨s,a,c,ok,hc⟩
+      | common s a h => exact ⟨s,a,h,c,ok,hc⟩
       | regular w => cases w <;> simp [hc,Claim.rank] at two
       | shared | assigned => simp [hc,Claim.rank] at two
-  · rintro ⟨s,a,c,won,claim⟩
-    obtain ⟨before,b,after,split,_,_,rank,lt,le⟩ := (SystemLink.wins_exact won).first
+  · rintro ⟨s,a,_,c,won,claim⟩
+    obtain ⟨before,b,after,split,_,_,rank,order⟩ := (SystemLink.wins_exact won).first
+    obtain ⟨lt,le⟩ := order (.inl quiet)
     have hb : b ∈ CoreLink.offersOf (base :: es.map Entered.summary) n := by rw [split]; simp
     have two : b.2.claim.rank = 2 := by rw [← rank,claim]; rfl
     refine ⟨⟨b,hb,two⟩,?_⟩
@@ -348,7 +354,7 @@ theorem wanted_iff {c : Choosing} (h : Like x es) (q : Asked asked base needs) (
   obtain ⟨ds,table,_⟩ := past.table
   have open_ := (same.offer_each fun a => Choosing.Open base needs es a.name)
   have first := (same.offer_each fun a => a.claim = .regular false ∧ f.symbols[a.symbol]!.kind ≠ 2 ∧
-    ∃ n b, Choosing.Leads c.multiple base es a.name (.common n b))
+    ∃ n b h, Choosing.Leads c.multiple base es a.name (.common n b h))
   show _ ↔ (∃ a ∈ (f.summary {}).offers, _) ∨ (m.2 = true ∨ ∃ a ∈ (f.summary {}).offers, _)
   rw [open_,first]
   have each : ∀ (P : Symbol → Prop), (∃ s ∈ m.1.symbols, s.bind ≠ 0 ∧ s.place ≠ 0 ∧ P s) ↔
@@ -362,7 +368,7 @@ theorem wanted_iff {c : Choosing} (h : Like x es) (q : Asked asked base needs) (
   have row : ∀ {i : Nat} {s : Symbol}, m.1.symbols[i]? = some s → i ≠ 0 → s.bind ≠ 0 → s.place ≠ 0 →
       ((missing asked x s.name = true ↔ Choosing.Open base needs es f.symbols[i]!.name) ∧
         ((s.bind ≠ 2 ∧ s.common = false ∧ s.kind ≠ 2 ∧ tentative x s.name = true) ↔ f.symbols[i]!.claim = .regular false ∧ f.symbols[i]!.kind ≠ 2 ∧
-          ∃ n b, Choosing.Leads c.multiple base es f.symbols[i]!.name (.common n b))) := fun {i s} hi ne bound placed => by
+          ∃ n b h, Choosing.Leads c.multiple base es f.symbols[i]!.name (.common n b h))) := fun {i s} hi ne bound placed => by
     obtain ⟨name,bind,kind,_,place⟩ := same.symbols i s hi ne
     rw [← name,missing_iff h q,tentative_iff h q (table.chosen _),kind]
     refine ⟨Iff.rfl,?_⟩
@@ -686,7 +692,7 @@ theorem pairs_append {r : α → β → Prop} {as cs : List α} {bs ds : List β
   | cons a _ ih => exact .cons a ih
 
 /-- The reference looks at the same files in the same pools. -/
-theorem SameInput.pools {supplied : HashSet String} {g : Group} {i : SystemLink.Input} (h : SameInput g i) : Groups g (i.pools supplied) := by
+theorem SameInput.pools {supplied : SystemLink.Outlook} {g : Group} {i : SystemLink.Input} (h : SameInput g i) : Groups g (i.pools supplied) := by
   induction h using SameInput.rec (motive_2 := fun g items _ => Groups g (SystemLink.Input.pools.go supplied items)) with
   | object same => simp only [SystemLink.Input.pools]; exact .cons (.cons ⟨_,rfl,same⟩ .nil) .nil
   | @archive p ms whole all =>
@@ -709,7 +715,7 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
     ∃ c es, c.History r.base r.needs es ∧ out = r.finish (r.collect c) ∧ Like x es ∧
       c.files.size = x.size ∧ ∀ i < x.size, SameObject x[i]! c.files[i]! := by
   simp only [SystemLink.Resolved.run,SystemLink.Request.choose,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
-  obtain ⟨c,⟨b,start,t,needed,ran⟩,rfl⟩ := ok
+  obtain ⟨_,⟨b,start,t,needed,c,ran,rfl⟩,rfl⟩ := ok
   obtain ⟨past,_,_⟩ := SystemLink.Request.begin_history start
   have past : Choosing.History r.base r.needs _ [] := past.need needed
   have q : Asked asked r.base r.needs := ⟨by simp [SystemLink.Request.base,plain],fun n => by
@@ -757,6 +763,6 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
     have here : c.files[i]! = f := by rw [getElem!_def,at_]
     rw [here]
     exact same
-  exact ⟨c,es,done,rfl,like,files⟩
+  exact ⟨c.arrange,es,Choosing.arrange_history done,rfl,like,by rw [c.arrange_same.2.1]; exact files⟩
 
 end Short

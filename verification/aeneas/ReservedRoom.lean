@@ -35,7 +35,8 @@ structure Exclusive (segments : List Seg) (sections : List Sec) (index : Nat) (t
 
 private theorem flag : bald_elf_types.SHF_ALLOC = ok 2#u64 := by rw [bald_elf_types.SHF_ALLOC]; rfl
 
-private theorem area_new (v o u c : Std.U64) : ∃ r, bald_elf_replace_spans.cursor.Area.new v o u c = ok r ∧
+/-- An area is refused exactly if it is too small or passes the end of the address space or the file. -/
+theorem area_new (v o u c : Std.U64) : ∃ r, bald_elf_replace_spans.cursor.Area.new v o u c = ok r ∧
     ((r = none ∧ ¬ (u.val ≤ c.val ∧ v.val + c.val < 2^64 ∧ o.val + c.val < 2^64)) ∨
       (r = some ⟨v,o,u,c⟩ ∧ u.val ≤ c.val ∧ v.val + c.val < 2^64 ∧ o.val + c.val < 2^64)) := by
   have top : Std.U64.max = 2^64 - 1 := by rw [Std.U64.max]; norm_num [U64.numBits,UScalarTy.numBits]

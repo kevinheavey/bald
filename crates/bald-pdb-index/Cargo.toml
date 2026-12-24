@@ -4,12 +4,11 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "8.0.0"
+version = "9.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-zeroed.workspace = true
 bald-bucket-sort.workspace = true
 bald-binary-read.workspace = true
 bald-codeview-types.workspace = true

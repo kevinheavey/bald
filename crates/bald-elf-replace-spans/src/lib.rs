@@ -309,6 +309,22 @@ impl Own {
         self.0[kind].give(room);
     }
 
+    /// Where a section that does not stay goes: a place among the kinds, the
+    /// first asked first, which `taken` then has, or the unused end of a segment.
+    pub fn settle(
+        &mut self,
+        kinds: &[usize],
+        (size, align): (u64, u64),
+        end: &mut cursor::Cursor,
+        taken: &mut Taken,
+    ) -> Result<u64, String> {
+        if let Some(at) = self.take(kinds, size, align) {
+            taken.push((at, size));
+            return Ok(at);
+        }
+        end.take(size, align)
+    }
+
     /// A place for `size` bytes at `align` among the kinds, the first asked
     /// first: the smallest that has room, which is one of just that size
     /// while there is one. (An object of Rust's has hundreds of exception
@@ -317,7 +333,14 @@ impl Own {
     /// every patch until a segment was full.)
     pub fn take(&mut self, kinds: &[usize], size: u64, align: u64) -> Option<u64> {
         let align = NonZeroU64::new(align).unwrap_or(NonZeroU64::MIN);
-        kinds.iter().find_map(|&kind| self.0.get_mut(kind)?.take(size, align))
+        for &kind in kinds {
+            if let Some(rooms) = self.0.get_mut(kind)
+                && let Some(at) = rooms.take(size, align)
+            {
+                return Some(at);
+            }
+        }
+        None
     }
 }
 

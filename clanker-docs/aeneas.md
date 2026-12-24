@@ -455,12 +455,14 @@ The suite replaced 379 Kani harnesses:
   the slot with that index. A new slot of the arena is an empty `Option`, and reading one that was not written fails.
   [GroupTables](../verification/aeneas/GroupTables.lean) states the result for `comdat_tables` and for `object_file`.
 - [ObjectErrors](../verification/aeneas/ObjectErrors.lean): each error of `object_file` has a reason in the
-  [list of malformed objects](../verification/LinkReferenceMalformed.lean), if the two functions in `Rest` keep to the list.
+  [list of malformed objects](../verification/LinkReferenceMalformed.lean).
   The parts are the header ([ParseHeadErrors](../verification/aeneas/ParseHeadErrors.lean)), the walk over the sections
   ([ParseWalkErrors](../verification/aeneas/ParseWalkErrors.lean), [ParseRefuse](../verification/aeneas/ParseRefuse.lean)),
   the symbols ([ParseSymbolErrors](../verification/aeneas/ParseSymbolErrors.lean)), objects with only GCC's intermediate code
   ([ParseLto](../verification/aeneas/ParseLto.lean), [ParseSlim](../verification/aeneas/ParseSlim.lean)) and the groups
-  ([GroupErrors](../verification/aeneas/GroupErrors.lean)) and the relocations
+  ([GroupErrors](../verification/aeneas/GroupErrors.lean)), the classes of the sections
+  ([ClassRefuses](../verification/aeneas/ClassRefuses.lean)), the contents of compressed sections
+  ([ContentsHeader](../verification/aeneas/ContentsHeader.lean), [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean)) and the relocations
   ([ReaderErrors](../verification/aeneas/ReaderErrors.lean), [ReaderRefuses](../verification/aeneas/ReaderRefuses.lean)). These proofs start from a run that returned an error, so they need
   no bound on the length of a loop.
 - [ReturnsObject](../verification/aeneas/ReturnsObject.lean): `object_file` does not panic and its loops end, for a file that the
@@ -951,6 +953,18 @@ The suite replaced 379 Kani harnesses:
 - [TakenSpans](../verification/aeneas/TakenSpans.lean): the tree of taken ranges says that a range
   meets one of them exactly if a look through all of them does, for any number of ranges in any order,
   also empty ones and those that reach the last address (Kani checked one range).
+- [OwnRooms](../verification/aeneas/OwnRooms.lean): a section that a patch lays out again takes aligned room inside of one old
+  place of its object, and what is left stays apart from it, for any number of places and sections. The model of a `BTreeSet` is
+  a `BTreeMap` without values, as in Rust. `Own::take`, which asks each kind of place in turn, has no proof: the library's
+  `find_map` does not return what its closure borrows.
+- [Settled](../verification/aeneas/Settled.lean): the one function that places a section which does not stay. The kinds of old place are
+  asked in turn, then the unused end of a segment. The answer is one of the claims `again` and `fresh`, at the section's alignment, and
+  an old place that it uses is then in `taken`. `own_takes` is about places of several kinds, which are apart from each other.
+- [StaysPut](../verification/aeneas/StaysPut.lean): where a section stays, every global name in it keeps its address and room, and the
+  place is aligned, in a segment with the right permissions and in one old range.
+  [PlainPlaces](../verification/aeneas/PlainPlaces.lean): `places` offers an old range again only if no address of a global name
+  is in it or at its end. [All three serve](link-cache.md#what-a-patch-leaves-that-moves-or-adds-sections)
+  the proof that no two sections share a byte.
 - [CopyOwners](../verification/aeneas/CopyOwners.lean): a patch finds the same strong owner of a name
   as the full link, or the same collision, for any definitions in any order. It compares with the rule
   that [LinkBindingRefines](../verification/aeneas/LinkBindingRefines.lean) proves of the full link's
@@ -976,9 +990,23 @@ The suite replaced 379 Kani harnesses:
 - [DefinitionRows](../verification/aeneas/DefinitionRows.lean): exactly a live definition with a name
   and an address gets rows in a relinked symbol table. The ordinary row describes the body, and the
   exported one keeps the address other objects use, with the size of the jump there if a function moved.
+- [KeptRows](../verification/aeneas/KeptRows.lean): a patch filters the old `.symtab` on every thread. For any number of threads and any
+  division, the result is the rows that `keep` keeps, in table order, or its first refusal. `keep` is a parameter.
+- [Holder](../verification/aeneas/Holder.lean): the section that a row of `.symtab` names has its address, or ends there if none has it.
+  If none ends there either, the symbol is absolute. The ranges of the patch's own sections and arrays are parameters.
+- [Renumbered](../verification/aeneas/Renumbered.lean): after a patch makes `.dynsym` again, each number that relocations use for a symbol
+  leads to the row that now comes from it, or says that the symbol went. New imports and new exports have the numbers that relocations
+  already gave them. It assumes fewer than 2³² symbols.
+- [HashTable](../verification/aeneas/HashTable.lean): the bytes of the `.gnu.hash` that a patch makes (`built`), and that the loader's
+  walk gets to each export (`finds`): its bits are in the filter, its bucket starts at or before it, no word before it ends the
+  walk, and its own word has its hash. It assumes that the exports are in the order of their buckets, which `sort_by_key` in
+  `rewrite` gives, a filter of a power of two words, and a shift below 32, which Bald's own tables have.
 - [ReservedRoom](../verification/aeneas/ReservedRoom.lean): the first patch keeps a table and the room
   after it exactly if one LOAD maps all of it from the file and no other section has a byte there, for
   any segments and sections (Kani checked one segment and two sections).
+- [AboveImage](../verification/aeneas/AboveImage.lean): the segments of a first patch start above every segment of the image, by at least
+  a page, and past the file, at whole pages of the largest size that a segment asks for (`past_above`). Each area starts where the last
+  one ended, in memory and in the file (`taken`). How `first` asks for the areas in turn is read.
 - [PatchJumps](../verification/aeneas/PatchJumps.lean): x86-64 import stubs and the jumps of moved
   functions reach their target, and are refused exactly if no 32-bit displacement does. An existing
   PLT entry names the slot which it loads.
@@ -1124,6 +1152,12 @@ The suite replaced 379 Kani harnesses:
   succeeds, the section holds a right table for the hashes that it asked for, whatever was there before: the header, the first
   symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes the size and shape that
   `GnuHashShape` gives, and is for 64-bit files. That `hash_of` gives the hash of the symbol's name is not proved.
+- [VersionTables](../verification/aeneas/VersionTables.lean): the three version tables of a full link. `write_symbol_versions`,
+  `write_needs` and `write_definitions` fill a section of the right size with exactly the bytes that
+  [DynWriter](dyn-writer.md) lists for the records, or `write_needs` and `write_definitions` fail because a count does not fit its 16 bits.
+  `needs_size` and `definitions_size` return the right size if they succeed.
+- [SectionStart](../verification/aeneas/SectionStart.lean): the place that `section_start` returns for such a table is the start of its
+  section in the file, and the table fits both the section and the file.
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.
   Together with `HashedNames` they replace the Kani proofs of a whole
@@ -2670,7 +2704,8 @@ functions of nine crates together, since one table passes through all of them.
 - [MergeNamesJoin](../verification/aeneas/MergeNamesJoin.lean): `merge_names` gives every merge input the number of its output name, whose alignment
   is at least as large, and no two numbers have the same name (`names_read`). It counts the fragments and bytes of all inputs that represent others.
   [MergeNameIndex](../verification/aeneas/MergeNameIndex.lean) has the lookup, which compares the first 16 names one by one and keeps the others in a map.
-  [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives `NamesFit` from this. The headers are arbitrary: what `read_header` returns is not
+  [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives `NamesFit` from this.
+  [MergeNamesEnds](../verification/aeneas/MergeNamesEnds.lean) proves that `merge_names` returns if `read_header` does and the counts fit (`merge_names_returns`). The headers are arbitrary: what `read_header` returns is not
   proved, and `read_all`, which cuts the chunks and starts the workers, has a model.
 - These functions also return, on what the stage gives them. For the scan, the sort and the class tables the theorems above say so.
   [MergeProbe](../verification/aeneas/MergeProbe.lean) proves that a probe of the hash table ends, since a free slot is always left,
@@ -2686,6 +2721,8 @@ functions of nine crates together, since one table passes through all of them.
   [MergeRealEnds](../verification/aeneas/MergeRealEnds.lean) proves this for the merges that `dedup_named` runs, which also keep a list of
   writes (`hashed_shards_end` and `exact_shards_end`). The table of `merge_exact` needs that no two fragments of a shard start at the same place
   (`share_distinct`).
+  [MergeNamedEnds](../verification/aeneas/MergeNamedEnds.lean) then proves that `dedup_named` returns for some result words, however the shards
+  are scheduled (`named_returns`). It assumes at least two shards, fewer than 2^64 / 96 fragments, and a scan that estimates every shard or none.
   They need limits on the number of fragments and on the end of a shard. Bald checks these once per link: `countable` refuses merged sections whose
   shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
 - [MergeStageNames](../verification/aeneas/MergeStageNames.lean) puts the output names of a link together. `rests_of_names` gives the field `rests` of `Computed`
@@ -2798,8 +2835,8 @@ do for a covered line.
   file has to do, and `Beside` which file it opens for a member. `Lookup` in `CommandLookup` adds what `bald-input-libsearch`
   does around it: a file with fewer than 20 bytes is taken.
 - [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines.
-  `tree` makes the groups from the numbers in Bald's list. A script must be `Readable`: `bald_library_script::read` accepts
-  it and every script that it leads to.
+  `tree` makes the groups from the numbers in Bald's list. An input must be `Readable`: every library script that it
+  leads to has no commands other than `INPUT`, `GROUP` and `OUTPUT_FORMAT`, is smaller than 4 GiB, and has names that fit into memory (`Covered`).
   A script with a GROUP inside `--start-group` is left out (`Flat`).
 - [CommandClaim](../verification/aeneas/CommandClaim.lean): `arguments` is stage 90 of Bald as one function, and `claim` is
   `ArgumentsClaim` for the commands that `Handled` allows: covered words and inputs that are `Readable`. That the machine is x86-64 follows from the link of the
@@ -2807,10 +2844,13 @@ do for a covered line.
   the objects between `--start-lib` and `--end-lib` into an archive before it edits them (`StaticLink.gathered`), so a command that
   it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
 - `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld,
-  and `parse_with_memory_and_dirs` sends all others to the general parser. For every text that it accepts,
-  [ScriptLists](../verification/aeneas/ScriptLists.lean) gives the commands, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) shows that
-  `ScriptSource.resolve` reads the same names with the same `AS_NEEDED` and groups. The Rust test `library_scripts` compares it
-  with the general parser on 200,000 texts.
+  and `parse_with_memory_and_dirs` sends all others to the general parser. The reference reads a library script
+  with a small grammar of its own ([LinkReferenceLibraryScript](../verification/LinkReferenceLibraryScript.lean)) and refuses what GNU ld reads in
+  odd ways, such as `a.o,b.o` (one name) or a name that starts with a digit (GNU ld drops the digit). `ScriptLists.read_run` shows that Bald reads
+  each script of `INPUT`, `GROUP` and `OUTPUT_FORMAT` that the reference reads, with the same names, quotes, `AS_NEEDED`, groups and formats.
+  [ScriptWords](../verification/aeneas/ScriptWords.lean) has the words, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) says which files
+  `ScriptSource.resolve` opens for them. The Rust test `library_scripts` compares `read`
+  with the general parser on 200,000 texts, and the driver test compares random scripts with GNU ld and Bald.
 - [ScriptRanks](../verification/aeneas/ScriptRanks.lean) in the shared entry `input-rank`: `EntryRanks::next` gives the names in a script their
   ranks. Neighbours share a rank exactly if they are in one GROUP (`ranks_alike`), and a script inside a group passes
   its own rank on (`next_outer`). For the inputs of the command, `scan_ranks_count` in
@@ -2971,9 +3011,7 @@ exactly the listed calls, in this order and with these arguments. `scripts/check
   checks the types, operators, constants and argument positions that the
   standalone index and strength rules rely on.
 * The [version layout](dyn-layout.md) checks cover assignment, strength
-  and provider selection. [Writer.lean](../verification/aeneas/control/Writer.lean)
-  proves byte equality for all five record constructors given their
-  field values and checks the branches and strides in the Rust loops.
+  and provider selection. The [writers](dyn-writer.md) of the version tables have functional proofs.
 * Both [GNU hash](dyn-index.md) entry points, the bucket and bloom
   dimensions, the total table size and the writer of the table have functional proofs.
 * The [x86-64 relocation](dyn-emit.md) checks prove field equations

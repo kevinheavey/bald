@@ -267,9 +267,7 @@ fn open_groups<'arg: 'link, 'link>(
             }
             continue;
         }
-        let earlier = script_dirs[..limit].iter().map(|(_, dir)| dir.clone());
-        let dirs: Vec<_> = libraries.dirs().iter().cloned().chain(earlier).collect();
-        let search = LibrarySearch::new(&dirs).with_target(libraries.target());
+        let search = libraries.extended(script_dirs[..limit].iter().map(|(_, dir)| dir.clone()));
         let searched = ExpansionContext {
             libraries: &search,
             memory: memory.as_ref(),
@@ -300,7 +298,7 @@ fn open_groups<'arg: 'link, 'link>(
                 positions.len()
             };
             let dirs = &all_dirs[..base_dirs + limit];
-            let libraries = LibrarySearch::new(dirs).with_target(context.libraries.target());
+            let libraries = context.libraries.extended(dirs[base_dirs..].iter().cloned());
             let searched = ExpansionContext {
                 libraries: &libraries,
                 dependency_group: (context.dependency_group.0, index),
@@ -551,7 +549,7 @@ fn expand_input_script<'link>(
     let load = |name: &Path| -> bald_error_core::Result<Vec<u8>> {
         let found = std::iter::once(name.to_path_buf())
             .chain(context.libraries.all_dirs(context.input).map(|dir| dir.join(name)))
-            .chain(parsed_dirs.borrow().iter().map(|dir| dir.join(name)))
+            .chain(parsed_dirs.borrow().iter().map(|dir| context.input.expand_search_dir(dir).join(name)))
             .find_map(|candidate| probe(context.input, candidate).ok())
             .unwrap_or_else(|| PathBuf::from(name));
         let text = mmap_input(par, context.input, &found)
@@ -660,17 +658,15 @@ fn expand_input_script<'link>(
     let mut units = Vec::new();
     let mut object_bytes = 0u64;
     let mut nested_scripts = false;
-    let (dirs, libraries, searched);
+    let (libraries, searched);
     if !context.input.lld() {
         context.input.note_search_dirs(rank, context.dependency_group.1, &script.search_dirs);
     }
     let context = match script.search_dirs.is_empty() || context.input.lld() {
         true => context,
         false => {
-            dirs = (context.libraries.dirs().iter().cloned())
-                .chain(script.search_dirs.iter().map(|dir| context.input.expand_search_dir(dir)))
-                .collect::<Vec<_>>();
-            libraries = LibrarySearch::new(&dirs).with_target(context.libraries.target());
+            let dirs = script.search_dirs.iter().map(|dir| context.input.expand_search_dir(dir));
+            libraries = context.libraries.extended(dirs);
             searched = ExpansionContext { libraries: &libraries, ..*context };
             &searched
         }
@@ -706,14 +702,17 @@ fn expand_input_script<'link>(
         if dirs.is_empty() {
             return;
         }
-        let search = search.get_or_insert_with(|| {
-            LibrarySearch::owned(base_context.libraries.dirs().to_vec()).with_target(base_context.libraries.target())
-        });
+        let search = search.get_or_insert_with(|| base_context.libraries.extended([]));
         for dir in dirs {
             search.push_dir(base_context.input.expand_search_dir(dir));
             effects.push(dir.clone());
         }
     };
+    let position = context.dependency_group.1;
+    let mut known_dirs = 0;
+    if !context.input.lld() {
+        context.libraries.with_noted(context.input, position, &mut known_dirs);
+    }
     let included = included.into_inner();
     let main_script = ScriptResolver::new(context.input, path.as_path());
     let mut ranks = bald_input_rank::EntryRanks::new(grouped.then_some(rank));
@@ -757,6 +756,10 @@ fn expand_input_script<'link>(
             let lib = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(lib);
             #[cfg(not(unix))]
             let lib = std::ffi::OsStr::new(std::str::from_utf8(lib).ok().context("a library's name is not Unicode")?);
+            // GNU ld takes `=` for the sysroot in these names too.
+            let rooted = (!context.input.lld() && matches!(lib.as_encoded_bytes().first(), Some(b'=' | b'$')))
+                .then(|| context.input.expand_search_dir(Path::new(lib)));
+            let lib = rooted.as_ref().map_or(lib, |path| path.as_os_str());
             let mapped = if context.input.lld() {
                 Cow::Borrowed(Path::new(lib))
             } else {
@@ -838,6 +841,11 @@ fn expand_input_script<'link>(
             && let Some(dirs) = child_scripts.first().and_then(|script| script.replay_search_dirs.as_deref())
         {
             append_dirs(&mut local_search, &mut search_effects, dirs);
+        }
+        if !base_context.input.lld() && matches!(group, RawGroup::Script(..)) {
+            // GNU ld also searches the directories of a nested script for every later name.
+            let search = local_search.as_ref().unwrap_or(base_context.libraries);
+            local_search = search.with_noted(base_context.input, position, &mut known_dirs).or(local_search);
         }
         group.observe_memory(&mut memory);
         if let Some(plan) = &mut registrations {

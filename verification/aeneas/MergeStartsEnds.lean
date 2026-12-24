@@ -120,7 +120,7 @@ theorem walk_ends {n : Std.Usize} {sec : ScanSec n} {st : List FragStage} {g : F
 theorem expand_ends {T T2 : Type} {n : Std.Usize} (inst : core.ops.function.Fn T2 (OrderedFrag × T) MergeFrag)
     (storage : bald_input_storage.LinkStorage) (sec : ScanSec n) (st : List FragStage) (g : FragStage → Nat) (good : GoodScan sec st g)
     (results : Slice T) (expand : T2) (all : results.val.length = st.length)
-    (rows : ∀ (o : OrderedFrag) (t : T), results.val[o.record.val]? = some t → o.shard.val < 32 → Returns (inst.call expand (o,t))) :
+    (rows : ∀ (o : OrderedFrag) (t : T), results.val[o.record.val]? = some t → (∃ f ∈ st, o.shard.val = g f) → Returns (inst.call expand (o,t))) :
     Ends (expand_table inst storage sec results expand) fun r => r.val.length = st.length ∧
       ∀ (k : Nat) (f : FragStage), st[k]? = some f → ∃ row, r.val[k]? = some row ∧
         RowOf sec st g results.val (fun o t => inst.call expand (o,t)) k f row := by
@@ -167,7 +167,7 @@ theorem expand_ends {T T2 : Type} {n : Std.Usize} (inst : core.ops.function.Fn T
     cases off'_
     have inside := (List.getElem?_eq_some_iff.mp here_r).1
     have := good.records
-    refine (read_slice (by omega)).step fun t got_ => (rows o t (at_slice t got_) (by rw [shard]; exact good.shards _ (List.mem_of_getElem? at_))).step fun row made => Ends.ret ?_
+    refine (read_slice (by omega)).step fun t got_ => (rows o t (at_slice t got_) ⟨_,List.mem_of_getElem? at_,shard⟩).step fun row made => Ends.ret ?_
     exact ⟨⟨k+1,lt,by dsimp only; rw [same]; exact len,by dsimp only; omega,walk1⟩,by dsimp only; omega⟩
 
 /-- An iterator that gives the fragments and does not fail. -/

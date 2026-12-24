@@ -4,12 +4,11 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "7.0.0"
+version = "8.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-twox-hash = { workspace = true, features = ["std"] }
 bald-binary-read.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
@@ -20,9 +19,6 @@ bald-par.workspace = true
 [dev-dependencies]
 bald-test-support-par.workspace = true
 
-[[bench]]
-name = "pages"
-harness = false
 
 [lints]
 workspace = true

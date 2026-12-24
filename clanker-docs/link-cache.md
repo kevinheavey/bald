@@ -173,8 +173,9 @@ an unwind record, if the loader relocates a place in it, or if it is the last us
 | [ReachRows](../verification/aeneas/ReachRows.lean), [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean) | `edge`, `select`, `Definition::with` | The references of a section, the archive members to load, and the winner of two definitions, for static programs with ordinary sections |
 | [ArchiveEdits](../verification/aeneas/ArchiveEdits.lean), [SelectedMembers](../verification/aeneas/SelectedMembers.lean) | `Change::between`, `weak_change`, `SelectedOwner` | Which members come and go, and which weak references they change |
 | [CopyOwners](../verification/aeneas/CopyOwners.lean) | `select_owner`, `Pinned::publish` | The owner of a name among changed objects, and when a function gives up its old address |
+| [LinkTarget](../verification/aeneas/LinkTarget.lean), [LinkTargetImports](../verification/aeneas/LinkTargetImports.lean) | `Bindings::target` | Where a reference in a changed object leads, given what the edit and the image define: the edit's definition first, then the image's, then an import |
 
-**Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists. For `dropped`, the closures in
+**Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists (of `resolve`, only the choice of the target is proved). For `dropped`, the closures in
 `bald-elf-replace-imports-kept` have to supply its three premises (`Covers`): every root is known (`roots`), and so are all uses by changed
 objects (`used`) and all references of the others (`callers`). For `holds`, the words of the record are assumed to be in order (`Sorted`) and to say what the link marked, each
 section after the one that refers to it (`Answers.older`).
@@ -200,7 +201,65 @@ On 2026-12-24 it found these faults, now fixed:
 - Two objects define `f`, and the second one calls it: that reaches the first copy. When the reference on record for that copy went, the search
   for another one overlooked the second object, since it defines `f` itself. The patch dropped an import that `f` still used, and the
   call then went through another slot. Reading `settle` for the next proof showed this. The random edits had no `--hash-style=gnu`, and with
-  the older table a patch cannot drop an import. They have it now, but this case is still too rare for them: only the regression test covers it.
+  the older table a patch cannot drop an import. They have it now, and in half of the programs few references keep a definition. This case is
+  still rare for them, so the regression test is what covers it.
+- GNU ld takes a library given under `--as-needed` only if an object *ahead* of it asks for one of its names. When the last such reference went or
+  moved behind the library, the patch kept the library: it only compared which names are asked for.
+- ld.lld without `--gc-sections` lists a name for the loader that only a dropped copy of a group uses. When that copy came into use, the
+  patch took the name for an import, although nothing defines it. A full link reports it.
+- An edit made the link load an archive member sooner, by a new reference or because the member got a function that something already asked for.
+  All that the unchanged member asks for was then asked for sooner too, and a member that the link had not loaded came first. The patch now links in
+  full if a member asks for a name that such a member defines. glibc defines no name that its members ask for twice, libstdc++ 13.
+
+## What a patch leaves that moves or adds sections
+
+An edit that does not fit its old place is laid out again: the changed objects get other places in the image, or in segments that the
+patch adds. A link from scratch would choose a different layout, so the comparison is with the file that a full link writes at the layout
+that Bald chose, with its extra segments and the jumps that moved functions leave.
+[ReplacedLink](../verification/ReplacedLink.lean) says this for every kind of output, both modes and all targets. Each piece of the file
+comes from a `Source`: a section, an unwind record, a jump, a slot, or a row of a table. It has the bytes of its input and the names that
+it reads. What the link stores in it depends only on the addresses of those names and its own.
+
+**`replaced`**: if the old file is the one of a full link and these three hold, no two pieces of the new layout share a byte, each has its
+alignment and a segment with the right permissions, and the patched file is the one of a full link there, with its build ID.
+
+| Part | Says | Proved about the shipped Rust |
+| --- | --- | --- |
+| `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([Settled](../verification/aeneas/Settled.lean)). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)). The patch's segments are above the image, and their areas follow each other ([AboveImage](../verification/aeneas/AboveImage.lean)). An old place is only used again if no global name is in it or at its end ([PlainPlaces](../verification/aeneas/PlainPlaces.lean)) |
+| `Follows` | What stays reads no name that moved, so every row of a table that names a moved place is written again | In `.symtab`, the rows of a definition ([DefinitionRows](../verification/aeneas/DefinitionRows.lean)), the section that a row names ([Holder](../verification/aeneas/Holder.lean)), and that the other rows stay in order on any number of threads ([KeptRows](../verification/aeneas/KeptRows.lean)). When `.dynsym` is made again, each number that relocations use leads to the row that now has that symbol ([Renumbered](../verification/aeneas/Renumbered.lean)), and the new `.gnu.hash` finds every export by its hash ([HashTable](../verification/aeneas/HashTable.lean)). [The rows of `.rela.dyn`](relr-sparse.md) that a small edit changes in place. The unwind records and their search table ([EhMove, EhRows and FdeTable](aeneas.md)). For sections this is stream 95 |
+| `Did` | The patch wrote the new pieces, cleared what they left, and wrote nothing else | Copies within the file ([CopyPlan](../verification/aeneas/CopyPlan.lean)) |
+
+**Assumed:**
+
+- *A full link* writes each source at its place, with the addresses of the names that it reads, whatever the layout (`Layout.written`).
+  Between the pieces it writes what it wrote before, except where a piece went away (`Moves.rest`).
+  An unwind record that a patch retires is such a piece: a full link has none, and `rest` has the record with its range emptied.
+- *The records of the cache and of the last patch* (`Land`): an old range without a global name in it is apart from every other old range, and
+  the unused ends of the patch's segments are apart from all of them. Ranges with names can overlap: functions that moved together each
+  record the rest of their old section as their room. A throwaway build that checked this found no exception in 397 re-placing links.
+
+**Not proved yet:**
+
+- That `lay_out` makes only the claims of `ReplacedRooms`, in order: Aeneas cannot join the borrows of its loop. It calls `stays` or
+  `settle` for each section, then claims room for jumps. These calls are read. So are the sections that go back to a place
+  in an ordered section, such as an array of initializers.
+- `Follows` for the choice of the old rows of `.symtab` that go, for `.rela.dyn` when all of it is written again, for the rebuilt
+  versions and for the headers. Then `Did` for the writes as a whole.
+
+**Tested** by [replaced_link.py](../verification/replaced_link.py), in CI with fixed seeds. It edits C and C++ programs: functions and data grow,
+shrink, come, go and move to another file. For each re-placed file it finds where the sections of the current objects are, from the symbol
+table and from what relocations store. It checks their room, their bytes, every relocation, the unwind records, the tables and headers,
+and that nothing else changed. Names and dynamic relocations are compared with a link from scratch, and the programs run. On 2026-12-24
+more than 2,000 x86-64 files were checked, as static, static-PIE, PIE, fixed-address and shared outputs in both modes. Found:
+
+- Where the loader writes a symbol's address, a full x86-64 link in GNU mode leaves 0, as GNU ld does. A patch wrote the addend. The same
+  held for RISC-V, and for one kind of word in AArch64 links in GNU mode. The loader ignores these words, except in Syslinux's EFI programs.
+- With `--gc-sections`, a patch leaves a section that nothing uses any more in an object that did not change, unless the loader could see
+  it ([bald-elf-replace-drops](../crates/bald-elf-replace-drops/src/lib.rs)). This is intended, and the test allows it.
+
+Not every edit is re-placed. Of 208 edits of 26 programs, 116 were, 7 needed no change to the file, and 85 linked in full. 48 of those have
+`--emit-relocs`, which a patch does not support. Most of the rest changed absolute symbols, the exports of an image with a SysV hash table,
+a TLS model or section, or brought the first debug information. `--stats` gives the reason for each.
 
 ## The deleted Kani checks
 

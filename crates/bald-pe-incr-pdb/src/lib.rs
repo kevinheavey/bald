@@ -277,6 +277,8 @@ pub fn update(
             &bald_pe_local_rvas::LocalRvas::listed(vec![layout.actual.clone()]),
             &outsecs,
             bald_pe_write_debug::ModuleMetadata {
+                collected: None,
+                source_names: None,
                 record_patches: false,
                 relocation_target: &|_, reloc| bald_pe_incr_emit::debug_target(state, object, layout, reloc.symbol),
                 image_base: state.image_base,

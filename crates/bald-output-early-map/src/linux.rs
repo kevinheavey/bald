@@ -17,6 +17,9 @@ pub struct EarlyMap {
     map: Arc<memmap2::MmapRaw>,
     file: std::fs::File,
     mapped: usize,
+    /// The file's length, which only `finish` may cut: what was lent of it
+    /// can hold data past what the helpers were told of.
+    len: usize,
     stop: Arc<AtomicBool>,
     helpers: Vec<std::thread::JoinHandle<()>>,
     faulted: Arc<AtomicUsize>,
@@ -36,6 +39,7 @@ impl EarlyMap {
             map: Arc::new(map),
             file,
             mapped: 0,
+            len: 0,
             stop: Arc::default(),
             helpers: Vec::new(),
             faulted: Arc::default(),
@@ -49,7 +53,7 @@ impl EarlyMap {
         if end <= self.mapped {
             return Ok(());
         }
-        self.file.set_len(end as u64)?;
+        self.lengthen(end)?;
         let next = Arc::new(AtomicUsize::new(self.mapped));
         self.mapped = end;
         for _ in 0..helpers {
@@ -68,6 +72,32 @@ impl EarlyMap {
             self.helpers.extend(helper);
         }
         Ok(())
+    }
+
+    fn lengthen(&mut self, len: usize) -> std::io::Result<()> {
+        if len > self.len {
+            self.file.set_len(len as u64)?;
+            self.len = len;
+        }
+        Ok(())
+    }
+
+    /// The file's first `len` bytes, for the caller to write while the
+    /// helpers go on; `None` if they pass the mapping's end or may not be.
+    pub fn start(&mut self, len: usize) -> std::io::Result<Option<&mut [u8]>> {
+        if len > SPAN {
+            return Ok(None);
+        }
+        // Past the process's limit, lengthening the file would end it.
+        let limit = rustix::process::getrlimit(rustix::process::Resource::Fsize).current;
+        if limit.is_some_and(|limit| limit < len as u64) {
+            return Ok(None);
+        }
+        self.lengthen(len)?;
+        // SAFETY: the file backs the mapping's first `len` bytes. The helpers
+        // only ask the kernel for its pages, which leaves their bytes alone,
+        // and this borrow of self is the only access to those.
+        Ok(Some(unsafe { std::slice::from_raw_parts_mut(self.map.as_mut_ptr(), len) }))
     }
 
     /// The whole file, sized `size`, once the helpers have stopped; `None`
@@ -111,6 +141,19 @@ impl Drop for EarlyMap {
 #[cfg(test)]
 mod tests {
     use super::{CHUNK, EarlyMap};
+
+    #[test]
+    fn what_was_lent_survives_a_smaller_hint() {
+        let output = tempfile::NamedTempFile::new().unwrap();
+        let mut early = EarlyMap::new(output.reopen().unwrap()).unwrap();
+        let size = 2 * CHUNK + 100;
+        early.start(3 * CHUNK).unwrap().unwrap()[size - 1] = 7;
+        early.grow(size, 1).unwrap();
+        assert_eq!(early.start(size).unwrap().unwrap()[size - 1], 7);
+        assert_eq!(early.finish(size).unwrap().unwrap()[size - 1], 7);
+        drop(early);
+        assert_eq!(std::fs::read(output.path()).unwrap()[size - 1], 7);
+    }
 
     #[test]
     fn a_grown_file_ends_with_the_writers_bytes_at_any_final_size() {

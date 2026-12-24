@@ -155,6 +155,18 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
             _ => self.get(name),
         }
     }
+    /// Looks up the names of `object`'s symbols, given each symbol's index and
+    /// name: by the name's ID where the link recorded one.
+    pub fn of_object<'s>(
+        &'s self,
+        object: &'s bald_coff::CoffObject<'_>,
+    ) -> impl Fn(usize, &[u8]) -> Option<&'s V> + use<'s, 'a, V> {
+        let ids = self.id_table().and_then(|table| object.name_ids(table));
+        move |at, name| {
+            let id = ids.and_then(|ids| ids.get(at)).filter(|&&id| id != NONE);
+            self.get_at(id.map(|&id| id as usize), name)
+        }
+    }
     fn build(
         par: &bald_par::Par,
         groups: &[Vec<(&'a [u8], V)>],

@@ -228,6 +228,8 @@ impl Target {
 /// The `-L` directories of one link, each listed lazily and at most once.
 pub struct LibrarySearch<'a> {
     dirs: Cow<'a, [PathBuf]>,
+    /// How many of them come before the default directories.
+    first: usize,
     defaults: Once<Option<Box<LibrarySearch<'static>>>>,
     target: Option<Target>,
     listings: Vec<Once<Option<FxHashSet<OsString>>>>,
@@ -238,8 +240,23 @@ impl<'a> LibrarySearch<'a> {
     pub fn new(dirs: &'a [PathBuf]) -> Self {
         Self::from_dirs(Cow::Borrowed(dirs))
     }
-    pub fn owned(dirs: Vec<PathBuf>) -> LibrarySearch<'static> {
-        LibrarySearch::from_dirs(Cow::Owned(dirs))
+    /// The same search, and then the directories of scripts. GNU ld searches them last.
+    pub fn extended(&self, dirs: impl IntoIterator<Item = PathBuf>) -> LibrarySearch<'static> {
+        let all = self.dirs.iter().cloned().chain(dirs).collect();
+        LibrarySearch { first: self.first, ..LibrarySearch::from_dirs(Cow::Owned(all)).with_target(self.target) }
+    }
+    /// Whether the scripts of the input at this position added directories that this search
+    /// does not have yet. Then return it with them.
+    pub fn with_noted(
+        &self,
+        context: &InputContext<'_>,
+        position: usize,
+        known: &mut usize,
+    ) -> Option<LibrarySearch<'static>> {
+        let noted = context.script_search_dirs().into_iter().filter(|&(at, _)| at == position);
+        let new: Vec<_> = noted.skip(*known).map(|(_, dir)| dir).collect();
+        *known += new.len();
+        (!new.is_empty()).then(|| self.extended(new))
     }
     /// Append a parser-discovered directory without invalidating earlier caches.
     pub fn push_dir(&mut self, dir: PathBuf) {
@@ -251,6 +268,7 @@ impl<'a> LibrarySearch<'a> {
         Self {
             listings: dirs.iter().map(|_| Once::new()).collect(),
             probes: dirs.iter().map(|_| AtomicUsize::new(0)).collect(),
+            first: dirs.len(),
             dirs,
             target: None,
             defaults: Once::new(),
@@ -419,12 +437,13 @@ impl<'a> LibrarySearch<'a> {
 
     /// Every directory to search in order: the given ones, then the default ones.
     fn places<'s>(&'s self, context: &'s InputContext<'_>) -> impl Iterator<Item = (&'s LibrarySearch<'s>, usize)> {
-        let own = (0..self.dirs.len()).map(move |index| (self, index));
+        let own = (0..self.first).map(move |index| (self, index));
         own.chain(
             std::iter::once_with(move || self.defaults(context))
                 .flatten()
                 .flat_map(|search| (0..search.dirs.len()).map(move |index| (search, index))),
         )
+        .chain((self.first..self.dirs.len()).map(move |index| (self, index)))
     }
 
     /// Resolve `-l<name>` in GNU order: per directory, `lib<name>.so` then
@@ -527,11 +546,12 @@ impl bald_library_target::Library for Probe<'_, '_> {
 }
 
 impl LibrarySearch<'_> {
-    /// Explicit paths precede lazy GNU defaults, including for script INPUTs.
+    /// Explicit paths precede lazy GNU defaults, including for script INPUTs. Those of scripts come after them.
     pub fn all_dirs(&self, context: &InputContext<'_>) -> impl Iterator<Item = &PathBuf> {
-        self.dirs
+        self.dirs[..self.first]
             .iter()
             .chain(std::iter::once_with(move || self.defaults(context)).flatten().flat_map(|search| search.dirs.iter()))
+            .chain(&self.dirs[self.first..])
     }
 
     /// Probe a candidate for a script's `INPUT`/`GROUP` name: GNU ld skips

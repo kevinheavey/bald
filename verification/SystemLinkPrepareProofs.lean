@@ -219,7 +219,7 @@ theorem prepare_sections {o : Options} {inputs : List Input} {x : Image} (ok : p
   obtain ⟨out,pairs,sound⟩ := gather_sections two
   refine ⟨fate.kept index,fate.keeps,out,by rw [c]; exact pairs,by rw [a,b]; exact sound,fun k hk => ?_⟩
   rw [a,b] at hk
-  exact List.mem_append_right _ hk
+  exact List.mem_append_left _ (List.mem_append_right _ hk)
 
 /-! ## Names -/
 
@@ -318,6 +318,12 @@ theorem reserve_changed (names : List String) (sections : HashSet String) (g : G
   · exact ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl⟩
   · exact .refl g
 
+theorem overwrite_changed (o : Options) (g : Global) : Changed defs spare g (overwrite o g) := by
+  unfold overwrite
+  split
+  · exact ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl⟩
+  · exact .refl g
+
 theorem finish_revised (q : Request) (r : Resolved) : Revised defs spare r (q.finish r).1 := by
   unfold Request.finish
   dsimp only
@@ -349,11 +355,11 @@ theorem assign_revised {d : Definition} (listed : d.name ∈ defs) (exact_ : r.I
   obtain ⟨⟨file,row⟩,_,ok⟩ := bind_ok.mp ok
   dsimp only at ok
   generalize r.numbered d.name = p at first eg ok
-  have change : ∀ (n : Nat) (u : Resolved), u.libraries = p.1.libraries → u.index = p.1.index →
-      u.globals = p.1.globals.modify p.2 (fun g => {g with owner := .regular file n, weak := false, regular := true}) → Revised defs spare p.1 u := by
-    intro n u a b c
+  have change : ∀ (n v : Nat) (u : Resolved), u.libraries = p.1.libraries → u.index = p.1.index →
+      u.globals = p.1.globals.modify p.2 (fun g => {g with owner := .regular file n, weak := false, regular := true, visibility := strict g.visibility v}) → Revised defs spare p.1 u := by
+    intro n v u a b c
     have one := modify_revised (r := p.1) (defs := defs) (spare := spare) p.2
-      (fun g => {g with owner := .regular file n, weak := false, regular := true}) fun h eh => by
+      (fun g => {g with owner := .regular file n, weak := false, regular := true, visibility := strict g.visibility v}) fun h eh => by
         rw [eg] at eh; cases eh; exact ⟨rfl,.inr (.inr (name ▸ listed)),id,.inl⟩
     refine ⟨a,fun e n k => ?_,fun k h e => ?_⟩
     · rw [b,c]; exact one.index e n k
@@ -361,7 +367,7 @@ theorem assign_revised {d : Definition} (listed : d.name ∈ defs) (exact_ : r.I
   cases ok
   have same : (p.1.housed file).libraries = p.1.libraries ∧ (p.1.housed file).index = p.1.index ∧ (p.1.housed file).globals = p.1.globals := by
     unfold housed; split <;> exact ⟨rfl,rfl,rfl⟩
-  exact first.trans (change ((p.1.housed file).files[file]!).symbols.size _ same.1 same.2.1 (by rw [← same.2.2]; rfl))
+  exact first.trans (change ((p.1.housed file).files[file]!).symbols.size row.visibility _ same.1 same.2.1 (by rw [← same.2.2]; rfl))
 
 theorem adjust_revised {o : Options} (listed : ∀ d ∈ o.definitions, d.name ∈ defs)
     (spares : ∀ n, o.tolerant = true ∨ n ∈ o.ignored → spare n) (exact_ : r.Indexed) (ok : r.adjust o = .ok t) : Revised defs spare r t := by
@@ -384,7 +390,7 @@ theorem adjust_revised {o : Options} (listed : ∀ d ∈ o.definitions, d.name �
   · rename_i c
     simp only [Bool.and_eq_true,Bool.or_eq_true,List.contains_iff_mem] at c
     exact ⟨rfl,.inl ⟨rfl,rfl⟩,(by simp),fun _ => .inr (spares _ c.2)⟩
-  · exact .refl g
+  · exact overwrite_changed o g
 
 theorem localize_revised {o : Options} (ok : r.localize o = .ok t) : Revised defs spare r t := by
   unfold localize at ok
@@ -708,7 +714,7 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
     have := Resolved.finish_revised (defs := defs) (spare := o.spares) (request o) ((request o).collect c)
     rwa [← eq] at this
   have exact_ : ((request o).collect c).Indexed := fun n k hk => (noted.index n k).mp hk
-  have a1 : Revised defs o.spares r r1 := Resolved.adjust_revised (o := {o with script}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
+  have a1 : Revised defs o.spares r r1 := Resolved.adjust_revised (o := {o with script, interp := o.loader r}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
   have a2 : Revised defs o.spares r1 r2 := by
     have := Resolved.localize_revised (defs := defs) (spare := o.spares) two
     exact ⟨this.libraries,this.index,this.globals⟩
@@ -724,7 +730,7 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
       rw [hk] at x; cases x; cases eq
     · have := store.same k _ hr fun n a e => com ⟨n,a,e⟩
       rw [hk] at this; cases this; exact com ⟨n,a,eq⟩
-  have carried := (Thunk.add_carried {o with script} (Linkage.make r2) free).trans (Fate.make_carried {o with script} _)
+  have carried := (Thunk.add_carried {o with script, interp := o.loader r} (Linkage.make r2) free).trans (Fate.make_carried {o with script, interp := o.loader r} _)
   refine ⟨files,c,es,log,searched,h,?_,marks,fun k g hg => ?_⟩
   · exact ⟨by rw [carried.libraries,Linkage.make_source,store.libraries,all.libraries,noted.same.2.2.1],r1,
       by rw [(r0.trans a1).libraries,noted.same.2.2.1],
@@ -736,8 +742,8 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
   -- What the row says before it gets storage.
   have before : p.name = g.name ∧ p.strong = g.strong ∧ (((g.owner = p.owner ∧ g.weak = p.weak) ∧ ∀ n a, p.owner ≠ .common n a) ∨
       ∃ n a f i, p.owner = .common n a ∧ g.owner = .regular f i ∧
-        (((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[f]!).symbols[i]!) = ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
-        ∃ first, (((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[f]!).sections[i]?) =
+        (((Fate.make {o with script, interp := o.loader r} (Thunk.add {o with script, interp := o.loader r} (Linkage.make r2))).link.source.files[f]!).symbols[i]!) = ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
+        ∃ first, (((Fate.make {o with script, interp := o.loader r} (Thunk.add {o with script, interp := o.loader r} (Linkage.make r2))).link.source.files[f]!).sections[i]?) =
           some ⟨i,".bss",8,3,a,n,0,first,.empty,#[]⟩) := by
     by_cases com : ∃ n a, p.owner = .common n a
     · obtain ⟨n,a,e⟩ := com
@@ -753,7 +759,7 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
       obtain ⟨x,hx⟩ := some_
       rw [show (Linkage.allocate r2).files[r2.files.size]! = x by simp [getElem!_def,hx]] at y z
       obtain ⟨w,hw,s1,s2⟩ := carried.files _ x hx (store.data x hx)
-      rw [show ((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[r2.files.size]!) = w by
+      rw [show ((Fate.make {o with script, interp := o.loader r} (Thunk.add {o with script, interp := o.loader r} (Linkage.make r2))).link.source.files[r2.files.size]!) = w by
         simp [getElem!_def,hw],s1,s2]
       exact ⟨y,first,z⟩
     · have := store.same k p hr fun n a e => com ⟨n,a,e⟩

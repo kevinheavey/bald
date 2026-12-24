@@ -4,17 +4,19 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "7.0.0"
+version = "8.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-parallel-write.workspace = true
 bald-binary-read.workspace = true
 bald-error.workspace = true
 bald-input-file-name.workspace = true
 bald-pdb-index.workspace = true
 bald-pdb-linker.workspace = true
 bald-pdb-model.workspace = true
+bald-pdb-source-names.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
 rayon.workspace = true

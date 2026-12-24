@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "9.0.0"
+version = "10.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -15,6 +15,7 @@ bald-error.workspace = true
 bald-input-file-name.workspace = true
 bald-codeview-types.workspace = true
 bald-pdb-model.workspace = true
+bald-pdb-source-names.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 rayon.workspace = true

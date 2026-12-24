@@ -400,9 +400,10 @@ def bind_zeroed(path, types):
 
 def bind_parallel(path):
     """Use ParModel's bald-par and Rayon in place of the generated declarations,
-    whose traits Lean rejects. One that ParModel lacks is an error in Lean."""
+    whose traits Lean rejects. One that ParModel lacks is an error in Lean.
+    The number of threads stays foreign, for an entry to model or to leave arbitrary."""
     text = path.read_text()
-    foreign = r"\[(?:bald_par|rayon|rayon_core)::"
+    foreign = r"\[(?:bald_par|rayon|rayon_core)::(?!current_num_threads\])"
     text = re.sub(rf"^/-- (?:Trait \w+: )?{foreign}(?:.+\n)+\n", "", text, flags=re.M)
 
     # A call on `&mut` items returns what it leaves in them, which the

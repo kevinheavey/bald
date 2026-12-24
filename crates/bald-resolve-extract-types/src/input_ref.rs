@@ -6,7 +6,8 @@ use std::sync::atomic::Ordering;
 /// Any linker input, for the rare paths that need not be specialized per
 /// input type: the GC backward-reference replay reads its inputs through
 /// this one type, so the engine copy it uses is compiled once rather than
-/// once per input type. Like `RawInput` and `LoadedFile`, it is one pointer
+/// once per input type, and so does selecting again without the libraries
+/// that a first selection turned out not to need. Like `RawInput` and `LoadedFile`, it is one pointer
 /// and a tag, and every accessor is one match.
 #[derive(Clone, Copy)]
 pub enum InputRef<'a, 'link> {
@@ -17,6 +18,9 @@ pub enum InputRef<'a, 'link> {
     /// An archive member with its symbol summary.
     Member(&'link MemberUnit<'link>),
     Dso(&'a SharedObject<'link>),
+    /// A shared library to select without. It keeps its place among the
+    /// inputs, and is read as an input without symbols.
+    Absent(&'a SharedObject<'link>),
     /// A temporary summary standing in for another input's symbols.
     Summary(&'a InputSummary<'link>),
 }
@@ -62,6 +66,13 @@ impl<'link> InputSummary<'link> {
     }
 }
 
+impl<'a, 'link> From<&'a InputRef<'_, 'link>> for InputRef<'a, 'link> {
+    #[inline(always)]
+    fn from(input: &'a InputRef<'_, 'link>) -> Self {
+        *input
+    }
+}
+
 impl<'a, 'link> From<&'a RawInput<'link>> for InputRef<'a, 'link> {
     #[inline(always)]
     fn from(input: &'a RawInput<'link>) -> Self {
@@ -102,6 +113,9 @@ impl<'a, 'link> InputRef<'a, 'link> {
             InputRef::Lto(unit) => ExtractionView::lto(unit),
             InputRef::Member(unit) => ExtractionView::member(unit),
             InputRef::Dso(dso) => ExtractionView::Dso(dso),
+            InputRef::Absent(_) => {
+                ExtractionView::Summary { name: "", data: &[], syms: LazyRows::EMPTY, meta: &[], lazy: false }
+            }
             InputRef::Summary(summary) => ExtractionView::Summary {
                 name: summary.name,
                 data: summary.data,
@@ -123,7 +137,7 @@ impl<'link> ExtractionInput<'link> for InputRef<'_, 'link> {
         match self {
             InputRef::Lto(unit) => unit.grouped.load(Ordering::Relaxed),
             InputRef::Member(unit) => unit.grouped.load(Ordering::Relaxed),
-            InputRef::Dso(dso) => dso.grouped,
+            InputRef::Dso(dso) | InputRef::Absent(dso) => dso.grouped,
             InputRef::Object(_) => false,
             InputRef::Summary(summary) => summary.grouped,
         }
@@ -142,7 +156,7 @@ impl<'link> ExtractionInput<'link> for InputRef<'_, 'link> {
             InputRef::Object(object) => object.origin.archive_name_len(),
             InputRef::Lto(unit) => unit.archive_name_len,
             InputRef::Member(unit) => unit.archive_name_len,
-            InputRef::Dso(_) => 0,
+            InputRef::Dso(_) | InputRef::Absent(_) => 0,
             InputRef::Summary(summary) => summary.archive_name_len,
         }
     }
@@ -152,7 +166,7 @@ impl<'link> ExtractionInput<'link> for InputRef<'_, 'link> {
             InputRef::Object(object) => object.origin.rank(),
             InputRef::Lto(unit) => unit.rank,
             InputRef::Member(unit) => unit.rank,
-            InputRef::Dso(dso) => dso.rank,
+            InputRef::Dso(dso) | InputRef::Absent(dso) => dso.rank,
             InputRef::Summary(summary) => summary.rank,
         }
     }
@@ -161,7 +175,7 @@ impl<'link> ExtractionInput<'link> for InputRef<'_, 'link> {
         match self {
             InputRef::Member(unit) => unit.read_until.load(Ordering::Relaxed),
             InputRef::Lto(unit) => unit.read_until.max(unit.rank),
-            InputRef::Object(_) | InputRef::Dso(_) => self.rank(),
+            InputRef::Object(_) | InputRef::Dso(_) | InputRef::Absent(_) => self.rank(),
             InputRef::Summary(summary) => summary.read_until,
         }
     }

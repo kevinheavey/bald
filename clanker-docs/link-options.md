@@ -68,8 +68,8 @@ Details that differ from GNU ld or LLD:
   `-z execstack` or `-z noexecstack` the objects have no say. LLD has neither option, so with `--flavor ld.lld` both are errors. The
   warnings themselves are not printed, so `--fatal-warnings` does not refuse these files.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
-- With `--unresolved-symbols=ignore-all` and similar options, missing names count as
-  weak ones. Their address is zero, unless the loader finds a definition.
+- With `--unresolved-symbols=ignore-all` and similar options, the address of a missing name is zero,
+  unless the loader is asked for it. The loader then has to find it.
 - `--flavor ld.lld` searches archives [in LLD's order](system-link.md).
 - `--package-metadata` reads its text [as GNU ld 2.44 or LLD 22 does](link-output.md#package-metadata).
 

@@ -1,0 +1,29 @@
+[package]
+name = "bald-pdb-msf-file"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-error.workspace = true
+rayon.workspace = true
+bald-par.workspace = true
+bald-pdb-model.workspace = true
+bald-pdb-msf-copy.workspace = true
+bald-pdb-msf-write.workspace = true
+
+[dev-dependencies]
+bald-binary-read.workspace = true
+bald-test-support-par.workspace = true
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "pages"
+harness = false

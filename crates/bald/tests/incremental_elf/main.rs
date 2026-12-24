@@ -19,6 +19,7 @@ mod gc_tables;
 mod gnu_copy_slot_overwrite;
 mod icf_unwind_coordinates;
 mod large_symbol_indices;
+mod loaded_words;
 mod lto_null_relinks;
 mod metadata_after_edits;
 mod nobits_sections;

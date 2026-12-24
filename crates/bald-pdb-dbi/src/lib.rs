@@ -1,11 +1,12 @@
 //! The DBI stream: module records, section contributions and map, source
 //! files, the EC name table and the optional debug streams.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
 use bald_par::Par;
 use bald_pdb_model::{pad4, push16};
+use bald_pdb_source_names::{Names, SourceId};
 use rayon::prelude::*;
 
 /// lld-link's first contribution of a module that has none of its own (the
@@ -81,25 +82,82 @@ pub struct DbiExtra<'a> {
 }
 
 pub fn dbi_stream(par: &Par, machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Result<Vec<u8>> {
-    write_dbi(machine, modules, extra, Full(par))
+    write_dbi(machine, modules, extra, Full(par), |out, bytes| {
+        bald_parallel_write::append_bytes(par, out, bytes);
+    })
+}
+
+/// [`dbi_stream`] of modules whose source files are those of `names` that
+/// `lists` have for each, not `DbiModule::sources`.
+pub fn dbi_stream_of_ids(
+    par: &Par,
+    machine: u16,
+    modules: &[DbiModule<'_>],
+    extra: &DbiExtra<'_>,
+    (names, lists): (&Names, &[&[SourceId]]),
+) -> Result<Vec<u8>> {
+    write_dbi(machine, modules, extra, ByIds(par, names, lists), |out, bytes| {
+        bald_parallel_write::append_bytes(par, out, bytes);
+    })
 }
 
 /// Keep module names and contributions while omitting their private streams.
 pub fn stripped_dbi_stream(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Result<Vec<u8>> {
-    write_dbi(machine, modules, extra, Stripped)
+    write_dbi(machine, modules, extra, Stripped, |out, bytes| out.extend_from_slice(bytes))
 }
 
 trait Recipe {
     const STRIPPED: bool;
+    /// How many source files module `index` has.
+    fn sources(&self, _index: usize, module: &DbiModule<'_>) -> usize {
+        module.sources.len()
+    }
     fn file_info(self, modules: &[DbiModule<'_>]) -> Result<Vec<u8>>;
 }
 struct Full<'a>(&'a Par);
+/// The modules' source files by their IDs.
+struct ByIds<'a>(&'a Par, &'a Names, &'a [&'a [SourceId]]);
 struct Stripped;
 
 impl Recipe for Full<'_> {
     const STRIPPED: bool = false;
     fn file_info(self, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
         build_file_info(self.0, modules)
+    }
+}
+
+impl Recipe for ByIds<'_> {
+    const STRIPPED: bool = false;
+    fn sources(&self, index: usize, _module: &DbiModule<'_>) -> usize {
+        self.2[index].len()
+    }
+    fn file_info(self, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
+        let Self(par, names, lists) = self;
+        ensure!(modules.len() == lists.len(), "PDB source files do not match the modules");
+        let (mut out, offsets_at) = file_info_offsets(lists.iter().map(|list| list.len()))?;
+        let names_at = out.len();
+        let uses = names.first_uses(par, lists);
+        let mut offsets = Vec::with_capacity(uses.len());
+        for &(_, _, id) in &uses {
+            let offset =
+                u32::try_from(out.len() - names_at).map_err(|e| int_context(e, "PDB source names exceed 4 GiB"))?;
+            offsets.push((id, offset));
+            out.extend_from_slice(&bald_input_file_name::restore(names.get(id).as_bytes()));
+            out.push(0);
+        }
+        let unique = offsets.len();
+        let offsets = names.table(0, offsets);
+        let mut rest = &mut out[offsets_at..names_at];
+        let slots: Vec<&mut [u8]> =
+            lists.iter().map(|list| rest.split_off_mut(..4 * list.len()).expect("the table has every file")).collect();
+        par.into_iter(slots).zip(lists).for_each(|(slots, list)| {
+            for (slot, &id) in slots.as_chunks_mut::<4>().0.iter_mut().zip(*list) {
+                *slot = offsets.get(id).to_le_bytes();
+            }
+        });
+        Le::put_at::<u16>(&mut out, 2, unique.min(u16::MAX as usize) as u16);
+        pad4(&mut out);
+        Ok(out)
     }
 }
 
@@ -140,13 +198,19 @@ fn module_header(
     Ok(record)
 }
 
-fn write_dbi<R: Recipe>(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>, recipe: R) -> Result<Vec<u8>> {
+fn write_dbi<R: Recipe>(
+    machine: u16,
+    modules: &[DbiModule<'_>],
+    extra: &DbiExtra<'_>,
+    recipe: R,
+    append: impl Fn(&mut Vec<u8>, &[u8]),
+) -> Result<Vec<u8>> {
     let mut out = vec![0u8; 64];
-    for module in modules {
+    for (index, module) in modules.iter().enumerate() {
         let header = module_header(
             module.first.as_ref(),
             module.stream.as_ref(),
-            module.sources.len(),
+            recipe.sources(index, module),
             module.ec_name,
             R::STRIPPED,
         )
@@ -201,9 +265,9 @@ fn write_dbi<R: Recipe>(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtr
     }
     Le::put_at::<u16>(&mut out, 58, machine);
     out.reserve(extra.section_contributions.len() + extra.section_map.len() + file_info.len() + ec_names.len() + 22);
-    out.extend_from_slice(extra.section_contributions);
+    append(&mut out, extra.section_contributions);
     out.extend_from_slice(extra.section_map);
-    out.extend_from_slice(&file_info);
+    append(&mut out, &file_info);
     out.extend_from_slice(&ec_names);
     for i in 0..11 {
         push16(
@@ -284,23 +348,26 @@ fn file_info_header(module_count: usize) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-#[inline(never)]
-fn build_file_info(par: &Par, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
-    let total = modules.iter().try_fold(0usize, |total, module| {
-        total.checked_add(module.sources.len()).context("PDB source-file count overflows usize")
-    })?;
-    let mut out = file_info_header(modules.len())?;
-    for module in modules {
-        push16(
-            &mut out,
-            u16::try_from(module.sources.len())
-                .map_err(|e| int_context(e, "PDB module source-file count exceeds u16"))?,
-        );
+/// The file info up to its table of name offsets, zeros so far, for modules
+/// with `counts` source files; and where that table starts.
+fn file_info_offsets(counts: impl ExactSizeIterator<Item = usize> + Clone) -> Result<(Vec<u8>, usize)> {
+    let total = counts
+        .clone()
+        .try_fold(0usize, |total, count| total.checked_add(count).context("PDB source-file count overflows usize"))?;
+    let mut out = file_info_header(counts.len())?;
+    for count in counts {
+        push16(&mut out, u16::try_from(count).map_err(|e| int_context(e, "PDB module source-file count exceeds u16"))?);
     }
     let offsets_at = out.len();
     let offsets_size = total.checked_mul(4).context("PDB source-file offset table overflows usize")?;
     let offsets_end = offsets_at.checked_add(offsets_size).context("PDB source-file offset table overflows usize")?;
     out.resize(offsets_end, 0);
+    Ok((out, offsets_at))
+}
+
+#[inline(never)]
+fn build_file_info(par: &Par, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
+    let (mut out, offsets_at) = file_info_offsets(modules.iter().map(|module| module.sources.len()))?;
     // Every module's sources in order, hashed in parallel, their first
     // occurrences found in parallel too (serially, 135 ms of Chromium's).
     fn hashed(source: &String) -> (u64, &[u8]) {
@@ -327,19 +394,17 @@ fn append_names(
     // in the output table. Append unique strings directly after that table.
     let names_at = out.len();
     let mut unique = 0usize;
-    for (index, &(_, source)) in candidates.iter().enumerate() {
-        let owner = first[index] as usize;
-        let offset = if owner == index {
-            unique += 1;
-            let offset = u32::try_from(out.len() - names_at)?;
-            out.extend_from_slice(&bald_input_file_name::restore(source));
-            out.push(0);
-            offset
-        } else {
-            Le::get_at::<u32>(out, offsets_at + owner * 4)
-        };
-        Le::put_at::<u32>(out, offsets_at + index * 4, offset);
+    let mut offsets = vec![0u32; candidates.len()];
+    for (index, &(_, source)) in candidates.iter().enumerate().filter(|&(index, _)| first[index] as usize == index) {
+        unique += 1;
+        offsets[index] = u32::try_from(out.len() - names_at)?;
+        out.extend_from_slice(&bald_input_file_name::restore(source));
+        out.push(0);
     }
+    // Most sources are another module's too: a large link names millions.
+    (par.chunks_mut(&mut out[offsets_at..names_at], 4).zip(&first)).with_min_len(4096).for_each(|(slot, &owner)| {
+        slot.copy_from_slice(&offsets[owner as usize].to_le_bytes());
+    });
     Le::put_at::<u16>(out, 2, unique.min(u16::MAX as usize) as u16);
     pad4(out);
     Ok(())

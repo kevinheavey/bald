@@ -350,3 +350,68 @@ fn a_member_goes_with_the_losing_definition_that_loaded_it() {
         assert_eq!(stdout_of(&dir.join("prog")), expected, "{stats}");
     }
 }
+
+/// The edit asks for a function of a member that the link loads anyway, and so loads it sooner. What this unchanged
+/// member asks for is asked for sooner then, too: LLD loads the first member that defines it, which it did not before.
+#[test]
+fn a_member_that_loads_sooner_asks_for_its_names_sooner() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let first = "#include <stdio.h>\nint extra(int x) { return x + 100; }\n\
+        __attribute__((constructor)) static void init(void) { puts(\"init first\"); }\n";
+    let second = "int base(int);\nint other(int x) { return base(x) + 1; }\n\
+        __attribute__((weak)) int extra(int x) { return x + 200; }\n";
+    let third = "int extra(int);\nint base(int x) { return extra(x) * 2; }\n";
+    let main = |sum: &str| format!("int main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}");
+    let bodies = [main("other(1)"), main("other(2)"), main("base(0); n += other(3)")];
+    let edits = [(bodies[0].as_str(), "403\n"), (&bodies[1], "405\n"), (&bodies[2], "init first\n407\n")];
+    follow("-O1", "int unrelated;\n", &[("a.c", first), ("b.c", third), ("c.c", second)], &edits);
+}
+
+/// A function moves to a member that the link loads anyway, but later. As something asks for the function, GNU ld loads
+/// the member sooner now, and then another one for what it asks for.
+#[test]
+fn a_member_that_gets_a_wanted_function_loads_sooner() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = scratch(&["ld.bfd"]);
+    let dir = temp.path();
+    let write = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-c", name]);
+    };
+    write(
+        "main.c",
+        "#include <stdio.h>\nint more(int), other(int), kept(int);\n\
+         int main(void) { int n = more(1); n += other(1) + kept(1); printf(\"%d\\n\", n); }\n",
+    );
+    let base = "int extra(int);\nint base(int x) { return extra(x) * 2; }\n";
+    write(
+        "n.c",
+        "#include <stdio.h>\nint extra(int x) { return x + 300; }\n\
+         __attribute__((constructor)) static void init(void) { puts(\"init n\"); }\n",
+    );
+    write(
+        "q.c",
+        "int base(int);\nint other(int x) { return base(x) + 1; }\n\
+         __attribute__((weak)) int extra(int x) { return x + 200; }\n",
+    );
+    let path = format!("-B{}", dir.display());
+    let link = |out: &str, cache: &str, extra: &str| {
+        checked(dir, "gcc", cache, &[&path, "-fuse-ld=bfd", "-pie", "main.o", "libreg.a", "-o", out, extra])
+    };
+    let cache = dir.join("cache");
+    let kept = "int kept(int x) { return x; }\n";
+    let more = |factor: u32| format!("int more(int x) {{ return x * {factor}; }}\n");
+    for (m, o, expected) in [
+        (base.to_owned(), more(100) + kept, "504\n"),
+        (base.to_owned(), more(1000) + kept, "1404\n"),
+        (base.to_owned() + &more(10), kept.to_owned(), "init n\n614\n"),
+    ] {
+        write("m.c", &m);
+        write("o.c", &o);
+        checked(dir, "ar", "0", &["rcs", "libreg.a", "m.o", "n.o", "o.o", "q.o"]);
+        let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+        link("fresh", "0", "-Wl,--no-fork");
+        assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link");
+        assert_eq!(stdout_of(&dir.join("prog")), expected, "{stats}");
+    }
+}

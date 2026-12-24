@@ -19,7 +19,7 @@ def Candidate.library? : Candidate → Option SharedFile
   | _ => none
 
 namespace Choosing
-variable {base : Summary Claim} {needs : List Demand} {c d : Choosing} {es : List Entered} {supplied : HashSet String}
+variable {base : Summary Claim} {needs : List Demand} {c d : Choosing} {es : List Entered} {supplied : Outlook}
 
 /-- The SONAMEs of the libraries in the link. -/
 def sonames (c : Choosing) : List String := c.libraries.toList.map (·.soname)
@@ -52,22 +52,26 @@ theorem libraries_unique {es : List Entered} (fresh : ∀ before l s after, es =
       cases List.mem_singleton.mp hb
       exact new k hk
 
+/-- A library without --as-needed or that supplies a missing name, or one that initializes a tentative definition. -/
+def Serves (multiple : Bool) (base : Summary Claim) (needs : List Demand) (es : List Entered) (x : Candidate) : Prop :=
+  Initializes multiple base es x ∨ Reason base needs es x
+
 /-- Reading one more library keeps it exactly if there is a reason for it. The
 others stay as they are. -/
 theorem admitted {lib : SharedFile} {always : Bool} (h : History base needs c es)
     (ok : search.run c [[[.shared lib always (lib.summary supplied)]]] = .ok d) :
-    (d.libraries = c.libraries.push lib ↔ Reason base needs es (.shared lib always (lib.summary supplied))) ∧
-      (¬Reason base needs es (.shared lib always (lib.summary supplied)) → d = c) := by
+    (d.libraries = c.libraries.push lib ↔ Serves c.multiple base needs es (.shared lib always (lib.summary supplied))) ∧
+      (¬Serves c.multiple base needs es (.shared lib always (lib.summary supplied)) → d = c) := by
   rw [CoreLink.Search.run_single] at ok
   by_cases w : search.wants c (.shared lib always (lib.summary supplied)) = true
   · rw [ite_eq_left w] at ok
-    have why := (h.wants_iff (.shared lib always (lib.summary supplied))).mp w
+    have why := (h.search_iff (.shared lib always (lib.summary supplied))).mp w
     refine ⟨iff_of_true ?_ why,fun no => absurd why no⟩
     simp only [search,load,split_exact,bind_ok,CoreLink.require_ok,pure,Except.pure,Except.ok.injEq] at ok
     obtain ⟨_,_,_,_,rfl⟩ := ok
     rfl
   · rw [ite_eq_right w] at ok
-    have why := mt (h.wants_iff (.shared lib always (lib.summary supplied))).mpr w
+    have why := mt (h.search_iff (.shared lib always (lib.summary supplied))).mpr w
     cases ok
     refine ⟨iff_of_false (fun e => ?_) why,fun _ => rfl⟩
     have := congrArg Array.size e
@@ -97,7 +101,7 @@ theorem first {before after : List (List (List Candidate))} {lib : SharedFile} {
     (last : ∀ g ∈ after, ∀ l a s, .shared l a s ∈ g.flatten → l.soname ≠ lib.soname)
     (ok : search.run c (before ++ [[[.shared lib always (lib.summary supplied)]]] ++ after) = .ok d) :
     ∃ mid es, search.run c before = .ok mid ∧ History base needs mid es ∧ (lib.soname ∉ mid.sonames →
-      (lib.soname ∈ d.sonames ↔ Reason base needs es (.shared lib always (lib.summary supplied)))) := by
+      (lib.soname ∈ d.sonames ↔ Serves mid.multiple base needs es (.shared lib always (lib.summary supplied)))) := by
   rw [CoreLink.Search.run_append,CoreLink.Search.run_append] at ok
   obtain ⟨next,ok,rest⟩ := bind_ok.mp ok
   obtain ⟨mid,first,one⟩ := bind_ok.mp ok
@@ -124,12 +128,12 @@ theorem first {before after : List (List (List Candidate))} {lib : SharedFile} {
       exact last g hg l a s mem eq
   unfold sonames at fresh ⊢
   rw [tail,List.map_append,List.mem_append,or_iff_left none_]
-  by_cases why : Reason base needs es (.shared lib always (lib.summary supplied))
+  by_cases why : Serves mid.multiple base needs es (.shared lib always (lib.summary supplied))
   · rw [there.mpr why]; simp [why]
   · rw [same why]; exact iff_of_false fresh why
 
 /-- If neither an object nor the command needs a name of an --as-needed
-library, only an earlier library can keep it, by a strong reference to a name
+library, and it initializes no tentative definition, only an earlier library can keep it, by a strong reference to a name
 that nothing else defines, and only while no library names it itself. -/
 theorem indirect {lib : SharedFile} (h : History base needs c es)
     (unused : ∀ o ∈ (lib.summary supplied).offers, Open base needs es o.name →
@@ -154,20 +158,20 @@ variable {q : Request} {inputs : List Input} {c : Choosing} {es : List Entered}
 theorem reason_shared (h : q.Chooses inputs c es) {before after : List Entered} {l : SharedFile} {s : Summary Claim}
     (at_ : es = before ++ Entered.shared l s::after) :
     ∃ i ∈ inputs, ∃ asNeeded, i.Has q.supplied (.shared l (!asNeeded) s) ∧ s = l.summary q.supplied ∧
-      Choosing.Reason q.base q.needs before (.shared l (!asNeeded) s) := by
+      Choosing.Serves q.multiple q.base q.needs before (.shared l (!asNeeded) s) := by
   obtain ⟨i,hi,x,has,enters,why⟩ := h.why before _ after at_
   cases x with
   | object => cases enters
   | shared k always t =>
     obtain ⟨rfl,rfl⟩ := enters
-    exact ⟨i,hi,!always,by simpa using has,has.honest,by simpa using why.resolve_left id⟩
+    exact ⟨i,hi,!always,by simpa using has,has.honest,by simpa [Choosing.Serves] using why⟩
 
 /-- No two libraries of the link have the same SONAME. -/
 theorem unique (h : q.Chooses inputs c es) : c.sonames.Nodup := by
   unfold Choosing.sonames
-  rw [h.history.libraries]
-  exact Choosing.libraries_unique fun before l s after eq k hk =>
-    (h.reason_shared eq).choose_spec.2.choose_spec.2.2.1 k hk
+  refine (h.history.libraries.map _).nodup_iff.mpr (Choosing.libraries_unique fun before l s after eq k hk => ?_)
+  obtain ⟨_,_,_,_,_,why⟩ := h.reason_shared eq
+  exact why.elim (·.1 k hk) (·.1 k hk)
 
 end Request.Chooses
 
@@ -184,7 +188,7 @@ private theorem library_only (xs : List Candidate) : (xs.filter shared).filterMa
     | object => rw [List.filter_cons_of_neg (by simp [shared]),List.filterMap_cons_none rfl,ih]
     | shared => rw [List.filter_cons_of_pos rfl,List.filterMap_cons,List.filterMap_cons,ih]
 
-private theorem pool_libraries (supplied : HashSet String) (i : Input) (single : ∀ items, i ≠ .group items) :
+private theorem pool_libraries (supplied : Outlook) (i : Input) (single : ∀ items, i ≠ .group items) :
     ((i.pools supplied).flatten.filter shared).length ≤ 1 ∧ (i.pools supplied).flatten.filterMap Candidate.library? = i.library?.toList := by
   cases i with
   | object => simp [Input.pools,shared,Candidate.library?,Input.library?]
@@ -199,7 +203,7 @@ private theorem pool_libraries (supplied : HashSet String) (i : Input) (single :
 
 /-- Libraries stay in the order of the command line, unless a group makes the
 linker look at some of them again. -/
-theorem Choosing.libraries_ordered {supplied : HashSet String} {inputs : List Input} {c d : Choosing}
+theorem Choosing.libraries_ordered {supplied : Outlook} {inputs : List Input} {c d : Choosing}
     (single : ∀ i ∈ inputs, ∀ items, i ≠ .group items) (ok : search.run c (inputs.map (Input.pools supplied)) = .ok d) :
     ∃ more, d.libraries.toList = c.libraries.toList ++ more ∧ more.Sublist (inputs.filterMap Input.library?) := by
   obtain ⟨parts,visits,all⟩ := CoreLink.Search.run_visits ok

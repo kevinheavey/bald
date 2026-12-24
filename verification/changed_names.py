@@ -161,14 +161,16 @@ class Program:
     def __init__(self, r, dynamic):
         self.r = r
         self.files = {}
+        # In half of the programs few references keep a definition, and more of them have copies, so that an edit often takes the last one.
+        self.sparse = r.random() < .5
         places = ["a.o", "b.o", "c.o", "d.o", "x/m.o", "x/n.o", "x/o.o", "y/p.o", "y/q.o"] + (["1/l.o", "2/l.o"] if dynamic else [])
         for p in places:
             self.files[p] = File(p, optimize=r.choice(["-O0", "-O1", "-O2"]))
-        self.files["a.o"].definitions["root"] = Definition("root", uses=tuple(self.reference() for _ in range(5)))
+        self.files["a.o"].definitions["root"] = Definition("root", uses=tuple(self.reference() for _ in range(4 if self.sparse else 5)))
         for n in self.names:
             if r.random() < .85:
                 self.define(r.choice(places), n, "strong" if r.random() < .75 else None)
-        for _ in range(4):
+        for _ in range(10 if self.sparse else 4):
             self.define(r.choice(places), r.choice(self.names), r.choice(["weak", "group", "static"]))
         for p in ("x/n.o", "b.o"):
             if r.random() < .15:
@@ -182,7 +184,7 @@ class Program:
         r = self.r
         if place[0] in "12" and binding in ("static", None):
             binding = "strong"
-        uses = tuple(self.reference() for _ in range(r.choice([0, 1, 1, 2, 3])))
+        uses = tuple(self.reference() for _ in range(r.choice([0, 1, 1, 1, 2] if self.sparse else [0, 1, 1, 2, 3])))
         if place[0] in "12":
             uses = tuple(replace(u, weak=True) for u in uses)
         self.files[place].definitions[name] = Definition(

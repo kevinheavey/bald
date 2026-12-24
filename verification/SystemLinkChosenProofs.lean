@@ -15,7 +15,7 @@ variable {o : Options} {inputs : List Input} {x : Image} {b : ByteArray} {v : Vi
 
 /-! ## Libraries -/
 
-/-- The names in DT_NEEDED are those of the libraries that the search kept, in its order, without
+/-- The names in DT_NEEDED are those of the libraries that the search kept, in the order of the command, without
 the ones that go away after section collection. Only LLD's order drops any: those that the command names
 only with --as-needed, and whose names no section that stays needs. No two names are the same, and each
 library had a reason when it was read. -/
@@ -28,7 +28,7 @@ theorem needed_chosen (ok : prepare o inputs = .ok x) (h : Facts x b v) :
       ((v.tags.filter (·.1 == 1)).map fun t => v.string b t.2).Nodup ∧
       ∀ before lib s after, es = before ++ Entered.shared lib s::after → ∃ i ∈ files, ∃ asNeeded,
         i.Has (request o).supplied (.shared lib (!asNeeded) s) ∧
-        Choosing.Reason (request o).base (request o).needs before (.shared lib (!asNeeded) s) := by
+        Choosing.Serves (request o).multiple (request o).base (request o).needs before (.shared lib (!asNeeded) s) := by
   obtain ⟨fate,index,last,_,stays,one,trimmed,_,options,link,_⟩ := prepare_steps ok
   obtain ⟨files,c,es,_,searched,chosen,⟨libs,_⟩,_⟩ := settleNames_exact one
   obtain ⟨first,two,rule⟩ := trimmed.exact_
@@ -105,7 +105,7 @@ private theorem _root_.SystemLink.Choosing.Pairs.at_ {α β : Type} {r : α → 
     · obtain ⟨i,b,x,y⟩ := ih mem; exact ⟨i+1,b,by simpa using x,y⟩
 
 /-- A name with only tentative definitions has storage of the greatest size and
-alignment that they ask for, unless the layout or an option gives it a value. It
+alignment that they ask for, if no library changes it, unless the layout or an option gives it a value. It
 is in the file exactly if collection keeps it. Its bytes are zero when the
 program starts, at any load address and whichever functions are bound. -/
 theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.Read b) (usual : v.Usual) :
@@ -113,7 +113,8 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
       ∀ (k : Nat) (g : Global) (n a : Nat), x.plan.link.source.globals[k]? = some g → (c.owner g.name).1 = .common n a →
         (∀ moves, g.owner ≠ .layout moves) → g.name ∉ o.definitions.map (·.name) →
         ((∀ e ∈ definitions (request o).base es g.name, e.2.claim ≠ .regular false ∧ e.2.claim ≠ .assigned) ∧
-          Greatest (sizes (definitions (request o).base es g.name)) n ∧ Greatest (aligns (definitions (request o).base es g.name)) a) ∧
+          (Quiet (definitions (request o).base es g.name) →
+            Greatest (sizes (definitions (request o).base es g.name)) n ∧ Greatest (aligns (definitions (request o).base es g.name)) a)) ∧
         ∃ f i, x.plan.place k = .inside f i 0 ∧ (0 < n → x.plan.link.source.dropped[f]!.contains i = false →
           (x.plan.options.gc = true → Live.Kept x.plan.link x.plan.options.lazy kept pinned f i) →
             ∃ p, x.defined k = p % x.machine.space ∧ p % a = 0 ∧ ∀ j < n, ∀ history, v.memory b l history (l.bias+p+j) = 0) := by
@@ -179,9 +180,9 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
 /-! ## Weak references -/
 
 /-- An import is weak in the file exactly if no object needs the name, whatever
-the binding of the definition in the library. It has default visibility. -/
+the binding of the definition in the library, or whether an option lets the link do without one (`Global.firm`). It has default visibility. -/
 theorem import_binding (h : Facts x b v) {k : Key} {row : Nat} (at_ : x.tables.rowOf[k]? = some row) (out : (x.wantedSymbol k).defined = false) :
-    ∃ kind size, v.attributes b row = some (16*(if x.plan.link.source.globals[k]!.strong then 1 else 2)+kind,0,size) := by
+    ∃ kind size, v.attributes b row = some (16*(if x.plan.link.source.globals[k]!.firm then 1 else 2)+kind,0,size) := by
   have mem : (k,row) ∈ x.tables.rowOf.toList := by simpa using at_
   obtain ⟨bind,vis⟩ := h.imports _ mem out
   have := h.attributes _ mem
@@ -203,7 +204,7 @@ theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic
     (loader : o.static = false) {link : Linkage} {k : Key} :
     let g := link.source.globals[k]!
     k ∈ exported o link ↔ k < link.source.globals.size ∧ (g.visibility = 0 ∨ g.visibility = 3) ∧
-      ((∃ f n v, link.place k = .inside f n v) ∨ (∃ v, link.place k = .absolute v) ∨ ∃ moves, link.place k = .layout moves) ∧
+      ((∃ f n v, link.place k = .inside f n v ∧ (link.source.files[f]!.sections[n]!).alloc = true) ∨ (∃ v, link.place k = .absolute v) ∨ ∃ moves, link.place k = .layout moves) ∧
       (g.name.contains '@' = true → ∀ d, link.definition k = some d → d.2.name = g.name) ∧
       ((∃ n, (n = g.name ∨ o.lazy = false ∧ ∃ d, link.definition k = some d ∧ n ∈ definedNames d.2.name) ∧
           link.source.Known o.lazy n) ∨
@@ -215,7 +216,9 @@ theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic
   simp only [kind,quiet,functions,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,Bool.false_or,Bool.false_and,Bool.or_false,
     HashSet.contains_iff_mem,mentioned_iff,and_assoc]
   refine and_congr_right fun _ => and_congr_right fun _ => and_congr ?_ (and_congr ?_ (or_congr_left ?_))
-  · cases link.place k <;> simp
+  · cases link.place k with
+    | inside f n v => simp only [Place.inside.injEq]; grind
+    | _ => simp
   · change ((!g.name.contains '@') = true ∨ _) ↔ _
     cases g.name.contains '@' <;> cases link.definition k <;> simp <;> rfl
   · cases link.definition k with

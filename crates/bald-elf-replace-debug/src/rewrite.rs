@@ -1,5 +1,5 @@
-use crate::{EMPTY_ABBREVIATIONS, Resolved, empty_frames, empty_names, empty_ranges, empty_units, jumps, types};
-use crate::{relocate, supported};
+use crate::{Resolved, jumps, relocate, types};
+use bald_dwarf_retire::{EMPTIED as RECORDED, EMPTY_ABBREVIATIONS, Width, supported};
 use bald_elf_replace_elf::{Writes, span};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
@@ -7,8 +7,6 @@ use bald_elf_replace_plan::{Old, Plan};
 use bald_elf_replace_state::{Region, State};
 use bald_elf_types::{PT_TLS, SHF_ALLOC, SHF_COMPRESSED, SHF_TLS, SHT_NOBITS, SHT_PROGBITS, STB_LOCAL};
 use rustc_hash::{FxHashMap, FxHashSet};
-
-use bald_elf_replace_state::EMPTIED as RECORDED;
 
 /// An object's contributions to debug sections: section, offset in it, size.
 pub type Contributions = Vec<(Vec<u8>, u64, u64)>;
@@ -304,8 +302,8 @@ pub fn rewrite(
             let abbreviations = u32::try_from(abbreviations.unwrap_or(0)).map_err(|_| OUT_OF_RANGE)?;
             for &at in jumps {
                 let lines = u32::try_from(tables.1 + tables.2.len() as u64).map_err(|_| OUT_OF_RANGE)?;
-                units.2.extend_from_slice(&jumps::unit(at, jump_size, abbreviations, lines));
-                tables.2.append(&mut jumps::lines(at, jump_size));
+                units.2.append(&mut bald_dwarf_retire::jumps::unit(at, jump_size, abbreviations, lines, Width::Eight));
+                tables.2.append(&mut bald_dwarf_retire::jumps::lines(at, jump_size, Width::Eight));
             }
             outputs[u].size += units.2.len() as u64;
             outputs[t].size += tables.2.len() as u64;
@@ -359,15 +357,7 @@ pub fn rewrite(
             }
             let mut bytes =
                 span(image.elf.data, from + at, *size).ok_or("an old debug contribution is outside the file")?.to_vec();
-            if name.as_slice() == b".debug_info" {
-                empty_units(&mut bytes, abbreviations)?;
-            } else if name.as_slice() == b".debug_aranges" {
-                empty_ranges(&mut bytes)?;
-            } else if name.as_slice() == b".debug_frame" {
-                empty_frames(&mut bytes)?;
-            } else {
-                empty_names(&mut bytes)?;
-            }
+            bald_dwarf_retire::empty(name, &mut bytes, abbreviations, Width::Eight)?;
             writes.put(outputs[o].offset + at, bytes);
         }
     }

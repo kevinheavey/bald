@@ -298,12 +298,9 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 contents_comdats: bald_pe_incr_refs::policy::contents_comdats_digest(par, object, &p.comdats[oi]),
                 has_directives: (0..object.sections.len()).any(|si| object.section_name_at(si) == b".drectve"),
                 section_flags: bald_pe_incr_refs::policy::section_flags(
-                    object
-                        .sections
-                        .iter()
-                        .zip(&p.placements[oi])
-                        .filter(|(_, place)| !place.dropped())
-                        .map(|(s, place)| (place.out.index() as u32, s.characteristics)),
+                    (object.sections.iter().zip(&p.placements[oi]).enumerate())
+                        .filter(|&(si, (_, place))| !place.dropped() && !object.is_kept_dwarf(si))
+                        .map(|(_, (s, place))| (place.out.index() as u32, s.characteristics)),
                 ),
                 detail: hot[oi].then(|| detail(par, inputs, oi, object)),
                 ranges: if hot[oi] { Vec::new() } else { std::mem::take(ranges) },
@@ -813,13 +810,14 @@ fn detail(par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, object: &Coff
     // the end of the section's slot. Data has none.
     let locals = inputs.local_rvas.object(oi, object, &inputs.prepared.placements[oi]);
     let local = |index: usize| locals.and_then(|locals| locals.get(index)).unwrap_or(NO_RVA);
+    let definition = inputs.definitions.of_object(object);
     let mut externals: Vec<(usize, u64, usize)> = Vec::new();
     for (i, symbol) in object.symbols.iter().enumerate() {
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
             continue;
         }
         let name = object.symbol_name(symbol);
-        if !inputs.definitions.get(name).is_some_and(|d| d.is_source(oi, i)) || local(i) == NO_RVA {
+        if !definition(i, name).is_some_and(|d| d.is_source(oi, i)) || local(i) == NO_RVA {
             continue;
         }
         externals.push((symbol.section_number as usize - 1, local(i), i));

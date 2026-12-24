@@ -81,6 +81,28 @@ fn exported_thread_locals_of_a_static_program_bind_locally() {
     }
 }
 
+/// A library that `--as-needed` drops defines the variable first, and a later
+/// object defines the one that counts. The program only names it weakly.
+#[test]
+fn thread_locals_that_a_dropped_library_defines_too_bind_locally() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let library = link(&t, "first.so", &["-shared"], &[&compile(&t, "first", "_Thread_local int mine = 6;", &[])]);
+    let user =
+        THREAD.replace("BINDING _Thread_local int mine = 5;", "extern __attribute__((weak)) _Thread_local int mine;");
+    for model in ["-ftls-model=global-dynamic", "-mtls-dialect=gnu2", "-ftls-model=initial-exec"] {
+        let object = compile(&t, "user", &user, &[model]);
+        for visibility in ["default", "protected", "hidden"] {
+            let source = format!("__attribute__((visibility(\"{visibility}\"))) _Thread_local int mine = 5;");
+            let definition = compile(&t, "definition", &source, &[]);
+            for args in [["--export-dynamic", "--as-needed"], ["--no-export-dynamic", "--as-needed"]] {
+                let program = link(&t, "program", &args, &[&object, &library, &definition]);
+                let status = Command::new(&program).status().unwrap();
+                assert_eq!(status.code(), Some(5), "{model} {visibility} {args:?}");
+            }
+        }
+    }
+}
+
 /// GNU ld 2.42 gives `moved` the section index SHN_ABS, so glibc doesn't
 /// relocate it, and writes no relocation for a data word that names it. Bald
 /// differs on purpose. A number and `ABSOLUTE()` stay absolute.
