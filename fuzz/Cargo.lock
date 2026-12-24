@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-values"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -2991,7 +2991,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-patch-spans"
-version = "22.0.0"
+version = "22.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-ppc64",
@@ -4675,7 +4675,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4693,7 +4693,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
