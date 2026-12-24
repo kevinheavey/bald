@@ -213,6 +213,7 @@ bald-dynamic = { path = "crates/bald-dynamic", version = "10.2.0" }
 bald-dynamic-library = { path = "crates/bald-dynamic-library", version = "4.0.0" }
 bald-eh-dynamic = { path = "crates/bald-eh-dynamic", version = "2.0.0" }
 bald-eh-frame = { path = "crates/bald-eh-frame", version = "19.0.0" }
+bald-eh-frame-collect = { path = "crates/bald-eh-frame-collect", version = "1.0.0" }
 bald-eh-frame-convert = { path = "crates/bald-eh-frame-convert", version = "22.0.0" }
 bald-eh-frame-hdr = { path = "crates/bald-eh-frame-hdr", version = "1.0.0" }
 bald-eh-frame-live = { path = "crates/bald-eh-frame-live", version = "22.0.0" }

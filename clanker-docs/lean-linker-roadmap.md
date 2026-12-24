@@ -549,13 +549,9 @@ has to prove. If the collector lost a record, the theorem would not show it:
 
 These say more about single steps:
 
-- `parse_records` and `retain_live_cies` in `bald-eh-frame` pass on the live FDEs, and with each one the
-  number of its CIE in the section. Proved parts of them are [EhFrameWalk](../verification/aeneas/EhFrameWalk.lean)
-  (the reader gives the reference's records, without gaps), [FrameRelocs](../verification/aeneas/FrameRelocs.lean),
-  [FrameCies](../verification/aeneas/FrameCies.lean) and [FrameLive](../verification/aeneas/FrameLive.lean) (which FDEs
-  stay, given whether the link drops the section of a symbol). GNU mode also
-  drops FDEs with an empty range. The reference accepts none, and `covers` in
-  [FramePc](../verification/aeneas/FramePc.lean) proves the reading of the range.
+- `parse_section` in `bald-eh-frame` calls `walk::records` for each input section, with a `Source` that gives the right
+  relocations and symbols. [FrameParsed](../verification/aeneas/FrameParsed.lean) proves that the walk then returns
+  exactly the live FDEs and their CIE.
 - `collect_serial` calls the proved steps in the order of the records. Its hash map returns
   the number of the CIE that has the same bytes and relocations. `collect_parallel`, for large links, gives the same
   result, which a test compares.
@@ -1275,8 +1271,9 @@ What Aeneas says about the functions behind these assumptions, with the pin `3f1
 - `retain_live_cies` translates, and `FrameRetained.retained` proves it.
 - `collect_serial` translates since its key is a type parameter, and `FrameGather.collected` proves it. Links with many
   records use `collect_parallel`, which has no proof.
-- `parse_records`: "Cannot join a value borrowed from inside another shared borrow" at `found.cfi |= ...` at its start.
-  "Unreachable" in the `Display` of an error in `augmentation.rs` doesn't matter if that function is left out.
+- `walk::records` translates, and `FrameParsed.records_exact` proves it. It asks for symbols and relocations through the
+  trait `walk::Input`. `step` returns plain numbers, because a record that borrows from the reader made every join in the
+  loop fail. `parse_records` still builds the `Source` and the header rows around it.
 - `write_run`: joins of borrows in `Renderer::new`, `Fields::store` and `Renderer::render`, and "Mutable borrows inside shared
   borrows are not supported yet" in `Fields::imported`. `write_eh_frame` has these and one of its own.
 - `sort_by_position`: mixed groups of types and traits.

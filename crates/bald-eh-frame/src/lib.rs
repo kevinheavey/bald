@@ -1,9 +1,7 @@
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
-use bald_binary_read::endian::Endian;
-use bald_eh_frame_pc_begin::{empty_range, range_extent};
-use bald_eh_frame_read::augmentation::{AugmentationScan, fde_encoding};
-use bald_eh_frame_runs::{cies, live, relocs};
+use bald_eh_frame_collect::{CieIndex, Found, Rec, RecKind, cie_fragment, collect_serial, walk};
+use bald_eh_frame_runs::{live, relocs};
 use bald_error::implementation::anyhow_context_message as context_error;
 use bald_error::implementation::{integer_context as integer, literal, message, missing, missing_message};
 use bald_got_key::GotTarget;
@@ -22,58 +20,6 @@ struct CieKey<'link> {
     bytes: &'link [u8],
     opaque: Option<InputSectionId>,
     relocs: Vec<(u64, GotTarget, i64)>,
-}
-fn cie_fragment(rec: &Rec) -> FragKind {
-    let relative_at = if rec.kind == RecKind::RelativeCie { u32::MAX } else { 0 };
-    FragKind::Cie { relative_at }
-}
-#[derive(Clone, Copy)]
-struct CieIndex(u32);
-#[derive(Clone, Copy)]
-struct RecordIndex(u32);
-#[derive(Clone, Copy)]
-struct CachedCie {
-    key: CieIndex,
-    encoding: u8,
-    relative: bool,
-}
-/// One 16-byte input record. Keep CIE keys separate until cross-section deduplication.
-struct Rec {
-    in_off: u32,
-    len: u32,
-    /// Index into the sparse CIE-key array: this CIE, or an FDE's owner.
-    payload: CieIndex,
-    /// FDE pointer encoding, parsed once at its CIE.
-    pc_enc: u8,
-    kind: RecKind,
-}
-const _: [(); 16] = [(); std::mem::size_of::<Rec>()];
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RecKind {
-    Fde,
-    Cie,
-    /// A CIE whose FDEs' absolute pointers are converted to PC-relative.
-    RelativeCie,
-}
-impl Rec {
-    #[inline(always)]
-    fn is_cie(&self) -> bool {
-        self.kind != RecKind::Fde
-    }
-}
-/// What parsing one section found, folded over every section.
-#[derive(Clone, Copy, Default)]
-struct Found {
-    /// Its relocations were out of order and had to be sorted.
-    unsorted: bool,
-    /// Input CFI, counted before pruning.
-    cfi: bool,
-    /// A CIE whose FDE pointers are converted to PC-relative.
-    relative: bool,
-    /// Unparsable, kept whole as GNU ld does.
-    opaque: bool,
-    /// A kept FDE describes an empty section (see `aliased_fdes`).
-    empty_target: bool,
 }
 /// Records parse per section in parallel; CIE dedup, fragment order and
 /// output offsets fold serially in input order, so the result matches a
@@ -399,71 +345,6 @@ fn collect_parallel<'link>(
         Ok(eh)
     })
 }
-/// Small links deduplicate CIEs in record order and use parsed owner ordinals directly.
-fn collect_serial<K: Eq + std::hash::Hash>(
-    sections: &[InputSectionId],
-    parsed: Vec<(Vec<Rec>, Vec<K>)>,
-) -> Result<EhFrames> {
-    let mut cie_dedup: FxHashMap<K, EhFrameFragmentId> = FxHashMap::default();
-    let mut placed = Placed { frags: Vec::new(), size: 0, fde_count: 0, local_cies: Vec::new() };
-    for (&section, (recs, keys)) in sections.iter().zip(parsed) {
-        // Each CIE record has the next key.
-        let mut keys = keys.into_iter();
-        placed.local_cies.clear();
-        for record in recs {
-            if record.is_cie() {
-                let key = keys.next().ok_or_else(|| missing("CIE record has no deduplication key"))?;
-                if let Some(&idx) = cie_dedup.get(&key) {
-                    placed.local_cies.push(idx);
-                } else {
-                    let idx =
-                        placed.cie(section, &record).ok_or_else(|| missing("too many rebuilt .eh_frame records"))?;
-                    cie_dedup.insert(key, idx);
-                }
-            } else if !placed.fde(section, &record) {
-                return Err(missing_message(format!("FDE at {}: CIE not found", record.in_off)));
-            }
-        }
-    }
-    let Placed { frags, mut size, fde_count, .. } = placed;
-    if !frags.is_empty() {
-        size += 4; // null terminator record
-    }
-    Ok(EhFrames { frags: std::sync::Arc::new(frags), size, fde_count, ..EhFrames::default() })
-}
-/// The records that [`collect_serial`] has kept, one after another.
-struct Placed {
-    frags: Vec<Frag>,
-    size: u64,
-    fde_count: usize,
-    /// Canonical fragments in this section's parsed CIE ordinal order.
-    local_cies: Vec<EhFrameFragmentId>,
-}
-impl Placed {
-    #[inline(always)]
-    fn push(&mut self, section: InputSectionId, rec: &Rec, kind: FragKind) {
-        self.frags.push(Frag { section, in_off: rec.in_off, len: rec.len, out_off: self.size, kind });
-        self.size += u64::from(rec.len);
-    }
-    /// Keep a CIE that no earlier one equals. `None`: there are too many records.
-    #[inline(always)]
-    fn cie(&mut self, section: InputSectionId, rec: &Rec) -> Option<EhFrameFragmentId> {
-        let idx = EhFrameFragmentId::try_from_usize(self.frags.len())?;
-        self.local_cies.push(idx);
-        self.push(section, rec, cie_fragment(rec));
-        Some(idx)
-    }
-    /// Keep an FDE, unless its section has no such CIE before it.
-    #[inline(always)]
-    fn fde(&mut self, section: InputSectionId, rec: &Rec) -> bool {
-        let Some(&cie) = self.local_cies.get(rec.payload.0 as usize) else {
-            return false;
-        };
-        self.fde_count += 1;
-        self.push(section, rec, FragKind::Fde { cie, pc_enc: rec.pc_enc });
-        true
-    }
-}
 /// Parse one .eh_frame section into records, in input order. Pure: touches
 /// only this section, so sections can be parsed in parallel.
 fn parse_section<'link, const HEADER: bool>(
@@ -492,19 +373,6 @@ type ParsedRecords<'link> = (Vec<Rec>, Vec<CieKey<'link>>, Option<Box<bald_eh_fr
 type Parsed<'link> = (Vec<Rec>, Vec<CieKey<'link>>, Found, Option<Box<bald_eh_frame_plan::Tracker>>);
 const _: () = assert!(std::mem::size_of::<ParsedRecords<'static>>() <= 56);
 const _: () = assert!(std::mem::size_of::<Parsed<'static>>() <= 64);
-struct LocalCies<'a> {
-    records: &'a [Rec],
-    at: &'a FxHashMap<u32, RecordIndex>,
-}
-impl cies::Table<CachedCie> for LocalCies<'_> {
-    #[inline]
-    fn find(&self, offset: u32) -> Option<CachedCie> {
-        let &record = self.at.get(&offset)?;
-        let cie = &self.records[record.0 as usize];
-        Some(CachedCie { key: cie.payload, encoding: cie.pc_enc, relative: cie.kind == RecKind::RelativeCie })
-    }
-}
-
 /// A relocation table for [`relocs`].
 pub struct RelocOffsets<'a>(pub Relocations<'a>);
 impl relocs::Offsets for RelocOffsets<'_> {
@@ -518,16 +386,19 @@ impl relocs::Offsets for RelocOffsets<'_> {
     }
 }
 
-struct CodeTargets<'a, 'link> {
+/// What the record walk reads of an input section, its relocations and their symbols.
+struct Source<'a, 'link> {
     files: &'a [FileRef<'link>],
     resolution: &'a Resolution<'link>,
     placements: &'a [&'link mut [Placement]],
     file: FileId,
     obj: &'a ObjectFile<'link>,
     file_placements: &'a [Placement],
+    data: &'link [u8],
+    relas: Relocations<'a>,
 }
-impl live::Targets for CodeTargets<'_, '_> {
-    // Part of the loop in `parse_records`, its only caller.
+impl live::Targets for Source<'_, '_> {
+    // Part of the loop in `walk::records`, its only caller.
     #[inline(always)]
     fn own(&self, symbol: u32) -> Option<bool> {
         let target = self.obj.sym_real_section(symbol as usize)?;
@@ -544,6 +415,84 @@ impl live::Targets for CodeTargets<'_, '_> {
     }
 }
 
+impl relocs::Offsets for Source<'_, '_> {
+    #[inline]
+    fn count(&self) -> usize {
+        self.relas.len()
+    }
+    #[inline]
+    fn offset(&self, row: usize) -> u64 {
+        self.relas.at(row).r_offset
+    }
+}
+impl<'link> walk::Input for Source<'_, 'link> {
+    type Key = CieKey<'link>;
+    #[inline]
+    fn data(&self) -> &[u8] {
+        self.data
+    }
+    #[inline]
+    fn rela(&self, row: usize) -> bald_elf_abi::Rela {
+        self.relas.at(row)
+    }
+    #[inline]
+    fn undefined(&self, symbol: u32) -> bool {
+        self.obj.symbols.get(symbol as usize).is_some_and(|s| s.is_undef())
+    }
+    #[inline]
+    fn empty(&self, symbol: u32) -> bool {
+        (self.obj.sym_real_section(symbol as usize))
+            .is_some_and(|target| self.obj.sections[target.index()].sh_size == 0)
+    }
+    #[inline(always)]
+    fn prefetch(&self, row: usize) {
+        let target = |ahead: usize| self.obj.symbols.get(self.relas.get(row + ahead)?.sym() as usize);
+        if let Some(sym) = target(16) {
+            prefetch_read(sym);
+        }
+        if let Some(sym) = target(8)
+            && let Some(placement) = self.file_placements.get(usize::from(sym.st_shndx))
+        {
+            prefetch_read(placement);
+        }
+    }
+    fn key(&self, start: usize, end: usize, first: usize, last: usize) -> Result<CieKey<'link>> {
+        let mut relocs = Vec::new();
+        for r in &self.relas.slice(first..last) {
+            let target = resolve_target(self.file, self.obj, self.resolution, r.sym())?;
+            let record_offset = r
+                .r_offset
+                .checked_sub(u64::try_from(start).map_err(|e| integer(e, ".eh_frame offset exceeds u64"))?)
+                .and_then(|offset| u32::try_from(offset).ok())
+                .ok_or_else(|| missing(".eh_frame relocation offset exceeds u32"))?;
+            let location = (u64::from(record_offset) << 32) | u64::from(r.rtype());
+            relocs.push((location, target, r.r_addend));
+        }
+        Ok(CieKey { bytes: &self.data[start..end], relocs, opaque: None })
+    }
+}
+/// The plan of `.eh_frame_hdr` watches every FDE that stays.
+struct HeaderRows<'a, 'link> {
+    context: bald_eh_frame_plan::Context<'a, 'link>,
+    relas: &'a Relocations<'a>,
+    tracker: Box<bald_eh_frame_plan::Tracker>,
+}
+impl walk::Observer for HeaderRows<'_, '_> {
+    #[inline(always)]
+    fn fde(&mut self, fde: walk::Fde) {
+        self.tracker.observe(
+            &self.context,
+            fde.pc_start as u64,
+            fde.pc_enc,
+            fde.converted,
+            fde.pc_rela,
+            self.relas,
+            fde.first..fde.last,
+            fde.extent,
+        );
+    }
+}
+
 /// `parse_section` over relocations in offset order, which the record walk
 /// relies on: `None` if they turn out not to be.
 fn parse_records<'link, const HEADER: bool>(
@@ -557,210 +506,32 @@ fn parse_records<'link, const HEADER: bool>(
 ) -> Result<Option<ParsedRecords<'link>>> {
     let obj = files[section.file().index()];
     let data = obj.section_bytes(section.section().index())?;
-    found.cfi |= !policy.lld && data.len() > 8;
-    let unsorted = found.unsorted;
-    let context = HEADER
-        .then(|| bald_eh_frame_plan::Context::new(files, resolution, placements, section, data, policy, unsorted));
-    // The end of the records walked so far. In offset order, every
-    // relocation below it has been consumed.
-    let mut proof = HEADER.then(Box::<bald_eh_frame_plan::Tracker>::default);
-    let mut walked_end = 0usize;
-    // Records average ~32 bytes; one allocation covers most sections.
-    let mut out: Vec<Rec> = Vec::with_capacity(data.len() / 32 + 1);
-    let mut keys: Vec<CieKey<'link>> = Vec::new();
-    // Validate every CIE once, including those no live FDE references.
-    // A record index reuses both the encoding and CIE ordinal already stored
-    // in `out`. The (u32, u32) hash entry is no larger than (u32, u8).
-    let mut local_cies: FxHashMap<u32, RecordIndex> = FxHashMap::default();
-    let mut near = cies::Near { first: None, last: None };
-    // Both streams are ordered by section offset. Consume the relocation
-    // stream once instead of binary-searching the whole table for every CIE
-    // and FDE; a large Rust object can have thousands of each.
-    let mut next_rela = 0;
-    let mut live_target = live::Last::default();
-    let mut dropped_fde = false;
     let file_placements: &[Placement] = &placements[section.file().index()][..];
-    let targets = CodeTargets { files, resolution, placements, file: section.file(), obj, file_placements };
-    for entry in bald_eh_frame_read::records(data, if obj.big_endian { Endian::Big } else { Endian::Little }) {
-        let record = match entry? {
-            // crtend-style terminator; we emit our own at the end. ld
-            // ignores what follows one too.
-            bald_eh_frame_read::Entry::Terminator { .. } => break,
-            bald_eh_frame_read::Entry::Record(record) => record,
-        };
-        if record.format() != bald_eh_frame_read::Format::Dwarf32 {
-            return Err(bald_error::unsupported("64-bit DWARF .eh_frame records are not supported"));
-        }
-        let pos = record.offset();
-        let end = record.end();
-        let total = record.total_len();
-        let in_off = u32::try_from(pos).map_err(|e| integer(e, ".eh_frame record offset does not fit u32"))?;
-        let record_len = u32::try_from(total).map_err(|e| integer(e, ".eh_frame record length does not fit u32"))?;
-        let bytes = record.bytes();
-        let cie_ptr = u32::try_from(record.id()).map_err(|e| integer(e, ".eh_frame record id exceeds u32"))?;
-        // Checked records are contiguous, and the previous iteration consumed
-        // every relocation below its end (which is this record's start).
-        let record_rela_start = next_rela;
-        next_rela = relocs::inside(&RelocOffsets(*relas), next_rela, pos, end);
-        walked_end = end;
-        let record_relas = &relas.slice(record_rela_start..next_rela);
-        // An FDE's pc_begin target symbol, and then its section's placement,
-        // are scattered reads: fetch them for the records ahead.
-        let target = |ahead: usize| obj.symbols.get(relas.get(next_rela + ahead)?.sym() as usize);
-        if let Some(sym) = target(16) {
-            prefetch_read(sym);
-        }
-        if let Some(sym) = target(8)
-            && let Some(placement) = file_placements.get(usize::from(sym.st_shndx))
-        {
-            prefetch_read(placement);
-        }
-        if cie_ptr == 0 {
-            let absptr = if obj.elf32 { 4 } else { 8 };
-            let scan = if policy.lld { AugmentationScan::UntilFirstR } else { AugmentationScan::All };
-            let raw = match fde_encoding(bytes, absptr, scan) {
-                Ok(encoding) => encoding,
-                // Without a header ld.lld accepts unknown augmentations (g++ 2.95's "eh").
-                // Leave the range unknown and keep checking record boundaries and relocations.
-                Err(_) if policy.lld && (!policy.header || policy.implied) => {
-                    // No table can index the records of such a CIE.
-                    found.opaque |= policy.header;
-                    bald_eh_frame_pc_begin::DW_EH_PE_OMIT
-                }
-                Err(e) => return Err(cie_error(e)),
-            };
-            let native = matches!(raw & 15, 0 | 8)
-                || if obj.elf32 { matches!(raw & 15, 3 | 11) } else { matches!(raw & 15, 4 | 12) };
-            let relative = policy.pic && !policy.lld && raw & 0x70 == 0 && native;
-            found.relative |= relative;
-            let pc_enc = if !relative {
-                raw
-            } else if raw & 0x7f == 0 {
-                (raw & 0x80) | if obj.elf32 { 0x1b } else { 0x1c }
-            } else {
-                raw | 0x10
-            };
-            // CIE: dedup by content + resolved relocation targets.
-            let mut relocs = Vec::new();
-            for r in record_relas {
-                let target = resolve_target(section.file(), obj, resolution, r.sym())?;
-                let record_offset = r
-                    .r_offset
-                    .checked_sub(u64::try_from(pos).map_err(|e| integer(e, ".eh_frame offset exceeds u64"))?)
-                    .and_then(|offset| u32::try_from(offset).ok())
-                    .ok_or_else(|| missing(".eh_frame relocation offset exceeds u32"))?;
-                let location = (u64::from(record_offset) << 32) | u64::from(r.rtype());
-                relocs.push((location, target, r.r_addend));
-            }
-            let key_index = CieIndex(u32::try_from(keys.len()).map_err(|e| integer(e, "too many CIE records"))?);
-            let key = CieKey { bytes, relocs, opaque: None };
-            keys.push(key);
-            let record_index = u32::try_from(out.len()).map_err(|e| integer(e, "too many .eh_frame records"))?;
-            out.push(Rec {
-                in_off,
-                len: record_len,
-                payload: key_index,
-                pc_enc,
-                kind: if relative { RecKind::RelativeCie } else { RecKind::Cie },
-            });
-            local_cies.insert(in_off, RecordIndex(record_index));
-            near.add(in_off, CachedCie { key: key_index, encoding: pc_enc, relative });
-        } else {
-            // FDE: find its CIE (cie_ptr counts back from the field at pos+4).
-            let cie_off = cies::owner(in_off, cie_ptr)
-                .ok_or_else(|| missing_message(format!("FDE at {pos}: bad CIE pointer")))?;
-            let cie_off_u32 = u32::try_from(cie_off).map_err(|e| integer(e, ".eh_frame CIE offset exceeds u32"))?;
-            let CachedCie { key: cie_index, encoding: pc_enc, relative: converted } = near
-                .find(&LocalCies { records: &out, at: &local_cies }, cie_off_u32)
-                .ok_or_else(|| missing_message(format!("FDE at {pos}: CIE not found at offset {cie_off}")))?;
-            // Drop empty FDEs as GNU ld does, and under LLD with a header, whose row may name one (gold
-            // PR 19735). A zero in a relocated range is a placeholder: keep RISC-V ADD/SUB differences.
-            let extent = (!policy.lld || policy.header)
-                .then(|| range_extent(data, pos, pc_enc, obj.elf32, obj.big_endian))
-                .flatten();
-            if extent == Some(0) {
-                let width = match pc_enc & 15 {
-                    0 | 8 if obj.elf32 => 4,
-                    2 | 10 => 2,
-                    3 | 11 => 4,
-                    _ => 8,
-                };
-                let range = pos + 8 + width;
-                if !record_relas
-                    .iter()
-                    .any(|r| r.rtype() != 0 && r.r_offset >= range as u64 && r.r_offset < (range + width) as u64)
-                {
-                    dropped_fde = true;
-                    continue;
-                }
-            }
-            // Drop FDEs whose function landed in a discarded section.
-            let pc_start = pos.checked_add(8).ok_or_else(|| missing("FDE pc_begin offset overflows usize"))?;
-            let pc_rela = record_relas.iter().find(|rela| rela.r_offset as usize == pc_start);
-            if let Some(r) = pc_rela {
-                if r.rtype() == 0 && obj.symbols.get(r.sym() as usize).is_some_and(|s| s.is_undef()) {
-                    dropped_fde = true;
-                    continue;
-                }
-                if !live_target.keeps(&targets, r.sym(), obj.first_global, policy.lld) {
-                    dropped_fde = true;
-                    continue;
-                }
-                // Cheap, from this record and the usual local section symbol:
-                // flags the link for `aliased_fdes`.
-                let symbol = r.sym() as usize;
-                // With a header, LLD already reserves its estimated table.
-                if policy.lld
-                    && !policy.header
-                    && !found.empty_target
-                    && (empty_range(data, pos, pc_enc, obj.elf32)
-                        || symbol < obj.first_global
-                            && obj
-                                .sym_real_section(symbol)
-                                .is_some_and(|target| obj.sections[target.index()].sh_size == 0))
-                {
-                    found.empty_target = true;
-                }
-            } else if policy.lld {
-                continue;
-            }
-            if let Some(proof) = &mut proof {
-                proof.observe(
-                    context.as_ref().unwrap(),
-                    pc_start as u64,
-                    pc_enc,
-                    converted,
-                    pc_rela,
-                    *record_relas,
-                    extent,
-                );
-            }
-            out.push(Rec { in_off, len: record_len, payload: cie_index, pc_enc, kind: RecKind::Fde });
-        }
-    }
-    // Anything left must lie past the records (after a terminator), in
-    // order; else the table was out of order.
-    if !relocs::ordered_after(&RelocOffsets(*relas), next_rela, walked_end) {
+    let source =
+        Source { files, resolution, placements, file: section.file(), obj, file_placements, data, relas: *relas };
+    let format = walk::Format { elf32: obj.elf32, big_endian: obj.big_endian, first_global: obj.first_global };
+    let unsorted = found.unsorted;
+    let (walked, proof) = if HEADER {
+        let context = bald_eh_frame_plan::Context::new(files, resolution, placements, section, data, policy, unsorted);
+        let mut rows = HeaderRows { context, relas, tracker: Box::default() };
+        (walk::records(&source, &mut rows, format, policy, found)?, Some(rows.tracker))
+    } else {
+        (walk::records(&source, &mut (), format, policy, found)?, None)
+    };
+    let Some(walk::Walked { records, keys, rows }) = walked else {
         return Ok(None);
-    }
+    };
     // LLD splits `.eh_frame` into CIEs and FDEs up to a zero terminator and
     // rejects any relocation outside them: the terminator, or what follows
     // it, carries no record a relocation could belong to (GCC's
     // EH-garbage-collection probe writes `.long .L0` as the whole section).
     // GNU ld also refuses to parse such a section; see
     // clanker-docs/compatibility.md.
-    let rest = &relas.slice(next_rela..);
+    let rest = &relas.slice(rows..);
     if !rest.is_empty() && policy.lld {
         relocations_outside_records(obj.e_machine, rest)?;
     }
-    found.cfi |= !out.is_empty();
-    if dropped_fde && out.iter().all(Rec::is_cie) {
-        out.clear();
-        keys.clear();
-    } else if dropped_fde && !policy.lld && keys.len() > 1 {
-        retain_live_cies(&mut out, &mut keys);
-    }
-    Ok(Some((out, keys, proof)))
+    Ok(Some((records, keys, proof)))
 }
 
 /// The LLD-mode refusal above, kept out of `parse_records`' code.
@@ -775,32 +546,6 @@ fn relocations_outside_records(machine: u16, rest: &Relocations<'_>) -> Result<(
         );
     }
     Ok(())
-}
-struct Owners<'a>(&'a [Rec]);
-impl cies::Owned for Owners<'_> {
-    fn count(&self) -> usize {
-        self.0.len()
-    }
-    fn cie(&self, record: usize) -> Option<u32> {
-        let record = &self.0[record];
-        (!record.is_cie()).then_some(record.payload.0)
-    }
-}
-
-/// Compact both CIE ordinals and key storage after GNU drops dead FDE owners.
-fn retain_live_cies(records: &mut Vec<Rec>, keys: &mut Vec<CieKey<'_>>) {
-    let mut ordinals = vec![cies::DEAD; keys.len()];
-    cies::renumber(&Owners(records), &mut ordinals);
-    records.retain(|record| ordinals[record.payload.0 as usize] != cies::DEAD);
-    for record in records {
-        record.payload = CieIndex(ordinals[record.payload.0 as usize]);
-    }
-    let mut index = 0;
-    keys.retain(|_| {
-        let keep = ordinals[index] != cies::DEAD;
-        index += 1;
-        keep
-    });
 }
 /// Stable offset order for record walks on rewritten (unsorted) input.
 pub fn sorted_relas(obj: &ObjectFile<'_>, shndx: usize) -> Result<Vec<bald_elf_abi::Rela>> {
@@ -832,40 +577,15 @@ fn resolve_target<'link>(
         Ok(GotTarget::local(file, SymbolId::from_u32(sym_idx)))
     }
 }
-/// Keep an unsupported CIE's category at the next typed boundary.
-#[cold]
-fn cie_error(error: bald_eh_frame_read::augmentation::CieError) -> anyhow::Error {
-    if error.kind().is_unsupported() { bald_error::unsupported(error.to_string()) } else { anyhow::Error::new(error) }
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bald_eh_frame_pc_begin::DW_EH_PE_PCREL;
-    #[test]
-    fn unsupported_cies_keep_their_category() {
-        let category = |body: &[u8]| {
-            let error = fde_encoding(&[&[0; 8][..], body].concat(), 8, AugmentationScan::All).unwrap_err();
-            bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, cie_error(error)).kind()
-        };
-        assert_eq!(category(&[2, 0]), bald_error_core::ErrorKind::UnsupportedFeature);
-        assert_eq!(category(&[1, b'z']), bald_error_core::ErrorKind::InvalidInput);
-    }
-    #[test]
-    fn cie_augmentation_cannot_consume_instructions() {
-        let mut cie = vec![0; 8];
-        cie.extend_from_slice(&[1, b'z', b'R', 0, 1, 0x7f, 16, 0, DW_EH_PE_PCREL]);
-        let error = fde_encoding(&cie, 8, AugmentationScan::All).unwrap_err();
-        assert!(error.to_string().contains("truncated"), "{error}");
-    }
-}
 #[cfg(test)]
 mod fragment_tests {
     use super::*;
+    use bald_eh_frame_collect::retain_live_cies;
     fn cie(in_off: u32, len: u32, key: u32) -> Rec {
-        Rec { in_off, len, payload: super::CieIndex(key), pc_enc: 0, kind: RecKind::Cie }
+        Rec { in_off, len, payload: CieIndex(key), pc_enc: 0, kind: RecKind::Cie }
     }
     fn fde(in_off: u32, len: u32, cie_index: u32, pc_enc: u8) -> Rec {
-        Rec { in_off, len, payload: super::CieIndex(cie_index), pc_enc, kind: RecKind::Fde }
+        Rec { in_off, len, payload: CieIndex(cie_index), pc_enc, kind: RecKind::Fde }
     }
     fn key(bytes: &'static [u8]) -> CieKey<'static> {
         CieKey { bytes, opaque: None, relocs: Vec::new() }

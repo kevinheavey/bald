@@ -359,6 +359,11 @@ CieAlign	eh-frame-read	binary-read:src/leb128.rs	payload != 0 && payload != 0x7f
 CieRegister	eh-frame-read	src/augmentation.rs	if version == 1 {	if version != 4 {	some 27	some 1	CieRead	parse_exact
 CiePersonality	eh-frame-read	src/augmentation.rs	DW_EH_PE_UDATA4 | DW_EH_PE_SDATA4 => self.skip(4)	DW_EH_PE_UDATA4 | DW_EH_PE_SDATA4 => self.skip(2)	some 27	some 0	CieRead	parse_exact
 CieFirst	eh-frame-read	src/augmentation.rs	&& scan == AugmentationScan::UntilFirstR {	&& scan == AugmentationScan::All {	some 27	none	CieRead	parse_exact
+DRV5	eh-frame-read	src/lib.rs	self.offset = end;	self.offset = total;	some (13, some 513)	some (9, some 513)	EhFrameRecords	step
+EhFrameWide	eh-frame-read	src/lib.rs	(Format::Dwarf64, length, length_offset + 8)	(Format::Dwarf64, length, length_offset + 4)	some (20, some 258)	some (16, some 34359738368)	EhFrameRecords	step
+EhFrameShort	eh-frame-read	src/lib.rs	if length < id_size as u64 {	if length + 1 < id_size as u64 {	none	some (7, some 513)	EhFrameRecords	step
+EhFrameZero	eh-frame-read	src/lib.rs	self.offset += 4;	self.offset += 3;	some (4, none)	some (3, none)	EhFrameRecords	step
+EhFrameBody	eh-frame-read	src/lib.rs	self.id_offset - self.offset + self.format.id_size()	self.format.id_size()	[9]	[1, 2, 0, 0, 9]	EhFrameRecords	contents
 HeaderTable	output-program-headers	src/lib.rs	at = other.offset + (seg.vaddr - other.vaddr);	at = other.offset;	some [(1, 6, 8192, 4096), (1, 6, 8208, 4096), (1, 6, 32, 4096), (7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	some [(1, 6, 8192, 4096), (1, 6, 8192, 4096), (1, 6, 32, 4096), (7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	HeaderRows	segments
 HeaderPage	output-program-headers	src/lib.rs	let fixed = !layout.lld && !layout.pie	let fixed = layout.lld && !layout.pie	some [(1, 6, 12288, 4096), (1, 6, 0, 4096), (7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	some [(1, 6, 12288, 4096), (1, 6, 32768, 65536), (7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	HeaderRows	segments
 HeaderRelro	output-program-headers	src/lib.rs	relro.size.min((seg.vaddr + seg.filesz).saturating_sub(relro.addr));	relro.size.max((seg.vaddr + seg.filesz).saturating_sub(relro.addr));	some (12288, 16, 4096)	some (12288, 4096, 4096)	HeaderRows	segments
@@ -553,13 +558,16 @@ FrameSpanApart	eh-frame-runs	src/spans.rs	ranges[at].0 <= ranges[at - 1].1	range
 FrameLiveDropped	eh-frame-runs	src/live.rs	match targets.own(symbol) {	match targets.global(symbol) {	some false	some true	FrameLive	keeps_exact
 FrameLiveLast	eh-frame-runs	src/live.rs	last == symbol	last >= symbol	some false	some true	FrameLive	answers_exact
 FrameLiveZero	eh-frame-runs	src/live.rs	!lld && symbol != 0	!lld && symbol < 9	some false	some true	FrameLive	keeps_exact
-FrameCollectOffset	eh-frame	src/lib.rs	out_off: self.size, kind	out_off: self.frags.len() as u64, kind	some [0, 24, 52, 72]	some [0, 1, 2, 3]	FrameCollect	cie_kept
-FrameCollectNumber	eh-frame	src/lib.rs	try_from_usize(self.frags.len())?	try_from_usize(self.local_cies.len())?	some 2	some 1	FrameCollect	cie_kept
-FrameCollectOwner	eh-frame	src/lib.rs	self.local_cies.get(rec.payload.0 as usize)	self.local_cies.get(rec.payload.0 as usize / 2)	some 2	some 0	FrameCollect	fde_kept
-FrameRetainKeys	eh-frame	src/lib.rs	let keep = ordinals[index] != cies::DEAD;	let keep = ordinals[index] == cies::DEAD;	some [2, 4]	some [1, 3]	FrameRetain	retain_exact
-FrameRetainNumbers	eh-frame	src/lib.rs	record.payload = CieIndex(ordinals[record.payload.0 as usize]);	record.payload = CieIndex(record.payload.0);	some [0, 1, 0, 1]	some [1, 3, 1, 3]	FrameRetain	retain_exact
-FrameGatherOnce	eh-frame	src/lib.rs	cie_dedup.insert(key, idx);	drop((key, idx));	some [0, 0]	some [0, 2]	FrameGather	collected
-FrameGatherEnd	eh-frame	src/lib.rs	if !frags.is_empty() {	if frags.is_empty() {	some 80	some 76	FrameGather	collected
+FrameCollectOffset	eh-frame-collect	src/lib.rs	out_off: self.size, kind	out_off: self.frags.len() as u64, kind	some [0, 24, 52, 72]	some [0, 1, 2, 3]	FrameCollect	cie_kept
+FrameCollectNumber	eh-frame-collect	src/lib.rs	try_from_usize(self.frags.len())?	try_from_usize(self.local_cies.len())?	some 2	some 1	FrameCollect	cie_kept
+FrameCollectOwner	eh-frame-collect	src/lib.rs	self.local_cies.get(rec.payload.0 as usize)	self.local_cies.get(rec.payload.0 as usize / 2)	some 2	some 0	FrameCollect	fde_kept
+FrameRetainKeys	eh-frame-collect	src/lib.rs	let keep = ordinals[index] != cies::DEAD;	let keep = ordinals[index] == cies::DEAD;	some [2, 4]	some [1, 3]	FrameRetain	retain_exact
+FrameRetainNumbers	eh-frame-collect	src/lib.rs	record.payload = CieIndex(ordinals[record.payload.0 as usize]);	record.payload = CieIndex(record.payload.0);	some [0, 1, 0, 1]	some [1, 3, 1, 3]	FrameRetain	retain_exact
+FrameGatherOnce	eh-frame-collect	src/lib.rs	cie_dedup.insert(key, idx);	if placed.fde_count > 5 { cie_dedup.insert(key, idx); }	some [0, 0]	some [0, 2]	FrameGather	collected
+FrameGatherEnd	eh-frame-collect	src/lib.rs	if !frags.is_empty() {	if frags.is_empty() {	some 80	some 76	FrameGather	collected
+FrameParseStays	eh-frame-collect	src/walk.rs	if !stays(input, &mut live_target, r, format, policy) {	if stays(input, &mut live_target, r, format, policy) {	some [0, 20]	some [0, 44]	FrameParse	parsed
+FrameParseAlone	eh-frame-collect	src/walk.rs	if records.iter().all(Rec::is_cie) {	if !records.iter().all(Rec::is_cie) {	some [0, 20]	some []	FrameParse	parsed
+FrameParsePlace	eh-frame-collect	src/walk.rs	let pc_start = pos.checked_add(8)	let pc_start = pos.checked_add(4)	some [0, 20]	some [0, 20, 44]	FrameParse	parsed
 FrameFieldRelative	output-eh-reloc	src/lib.rs	absolute.wrapping_sub(place)	absolute.wrapping_add(place)	some 4294963196	some 12284	FrameField	agrees
 FrameFieldHalf	output-eh-reloc	src/lib.rs	Some(value as u64 & 0xffff)	Some(value as u64 & 0xff)	some 65520	some 240	FrameField	agrees
 FrameFieldCarry	output-eh-reloc	src/lib.rs	EhReloc::Abs64 => symbol.checked_add_signed(addend)	EhReloc::Abs64 => Some(absolute)	none	some 18446744073709551615	FrameField	agrees

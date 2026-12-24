@@ -8,7 +8,7 @@ reference writes for the same live FDEs. `Wrote` and `Sorted` say what is assume
 the proved functions. -/
 open Aeneas Aeneas.Std Result
 open LinkObjects LinkObjects.Unwind LinkReference LinkReference.Frames FrameCells
-open bald_eh_frame.bald_layout_script_types (Frag)
+open bald_eh_frame_collect.bald_layout_script_types (Frag)
 namespace FrameImage
 
 /-- The bytes `out`, which begin at file position `file`, hold these cells. -/
@@ -546,7 +546,7 @@ theorem spots_tight (piece : Frag → Piece) : ∀ (fs : List Frag) (at_ stop : 
       spots_tight piece fs _ stop h.2 fun g hg => sizes g (List.mem_cons_of_mem _ hg)]
 
 /-- The collector's records are at the offsets and have the CIEs that `image_in_any_order` asks for. -/
-theorem collected (p : bald_eh_frame.Placed) (kept : FrameCollect.Kept p) (bytes : Frag → List Nat) (live : Frag → Live)
+theorem collected (p : bald_eh_frame_collect.Placed) (kept : FrameCollect.Kept p) (bytes : Frag → List Nat) (live : Frag → Live)
     (sizes : ∀ f ∈ p.frags.val, match f.kind with
       | .Cie _ => (bytes f).length = f.len.val
       | .Fde _ _ => 16+(live f).instructions.length = f.len.val)

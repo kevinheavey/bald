@@ -138,6 +138,15 @@ struct Run {
     unordered: bool,
     exact: bool,
 }
+
+/// Whether relocations other than the one at `own` apply to the addresses from `at` to `end`, or two apply at `at`.
+/// Most FDEs have one relocation, so this stays out of the loop over them.
+#[inline(never)]
+fn crowded(relas: &Relocations<'_>, at: u64, end: u64, own: u64) -> bool {
+    relas.iter().any(|row| row.r_offset >= at && row.r_offset < end && row.r_offset != own)
+        || relas.iter().filter(|row| row.r_offset == at).take(2).count() > 1
+}
+
 impl Tracker {
     #[inline]
     #[expect(clippy::too_many_arguments)]
@@ -148,7 +157,8 @@ impl Tracker {
         pc_enc: u8,
         converted: bool,
         relocation: Option<bald_elf_abi::Rela>,
-        relas: Relocations<'_>,
+        table: &Relocations<'_>,
+        rows: std::ops::Range<usize>,
         extent: Option<u64>,
     ) {
         if self.decision == Decision::Omit || (self.decision == Decision::NeedsReplay && context.policy.lld) {
@@ -219,10 +229,7 @@ impl Tracker {
             extent
         };
         run.exact = !run.starts.extent(extent)
-            || (relas.len() > 1
-                && (relas.iter().any(|row| {
-                    row.r_offset >= at && row.r_offset < range + width as u64 && row.r_offset != relocation.r_offset
-                }) || relas.iter().filter(|row| row.r_offset == at).take(2).count() > 1));
+            || (rows.len() > 1 && crowded(&table.slice(rows), at, range + width as u64, relocation.r_offset));
         if run.exact {
             self.flush();
         }

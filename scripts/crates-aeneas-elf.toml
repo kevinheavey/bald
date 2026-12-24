@@ -768,10 +768,10 @@ modules = { Straight = [], IteratorStream = [], ScanOn = [], WindowGaps = [], Pr
 
 [eh-frame-read]
 uses = ["binary-read"]
-roots = ["crate::augmentation::fde_encoding", "crate::augmentation::replacement_cie"]
-include = ["bald_binary_read::_"]
+roots = ["crate::augmentation::fde_encoding", "crate::augmentation::replacement_cie", "crate::records", "{impl core::iter::traits::iterator::Iterator for crate::Records}::next", "crate::Record::body", "crate::Record::end", "crate::Record::offset", "crate::Record::id", "crate::Record::format"]
+include = ["bald_binary_read::_", "core::convert::num::{impl core::convert::From<_> for _}::{impl core::ops::function::FnOnce<_> for _}::call_once"]
 cases = "CieReadCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], CieNumber = ["unsigned_exact", "signed_exact"], CieReader = ["alignment_exact"], CieRead = ["parse_exact", "encoding_exact", "replacement_agrees", "version_four"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], CieNumber = ["unsigned_exact", "signed_exact"], CieReader = ["alignment_exact"], CieRead = ["parse_exact", "encoding_exact", "replacement_agrees", "version_four"], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], EhFrameWords = [], EhFrameRecords = ["step", "contents", "final", "start"], EhFrameWalk = ["walks", "ordered"] }
 
 [eh-frame-rewrite]
 uses = ["binary-read"]
@@ -1242,7 +1242,7 @@ modules = { Straight = [], PartialLoop = [], MergePlaces = ["offset_placed"], Me
 "core.slice.Slice.split_last" = "fun s => ok (s.val.getLast?.map fun x => (x, Slice.from s.val.dropLast (by have := s.property; simp only [List.length_dropLast]; omega)))"
 
 [eh-frame-pc-begin]
-roots = ["crate::decode_pc_begin_in", "crate::range_extent"]
+roots = ["crate::decode_pc_begin_in", "crate::range_extent", "crate::empty_range"]
 include = ["bald_binary_read::_"]
 cases = "FramePcCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], FramePc = ["decodes", "covers"] }
@@ -1254,31 +1254,38 @@ parallel = true
 cases = "FrameHeaderCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["written", "refers"] }
 
-[eh-frame]
-roots = ["crate::_::cie", "crate::_::fde", "crate::retain_live_cies", "crate::collect_serial"]
-include = ["bald_eh_frame_runs::cies::renumber", "bald_eh_frame_runs::cies::Owned", "bald_eh_frame_runs::cies::DEAD", "bald_input_types::_", "bald_layout_script_types::Frag", "bald_layout_script_types::FragKind", "bald_layout_script_types::EhFrameFragmentId", "bald_layout_script_types::_::try_from_usize", "bald_layout_script_types::EhFrames", "bald_layout_script_types::_::default", "bald_eh_frame_policy::Table", "bald_eh_frame_policy::Input", "bald_eh_frame_policy::_::default"]
-types = ["bald_layout_merge_types.OutputSectionId", "bald_eh_frame_rewrite.Record", "anyhow.Error"]
-functions = ["bald_error.implementation.missing", "bald_error.implementation.missing_message"]
+[eh-frame-collect]
+roots = ["crate::_::cie", "crate::_::fde", "crate::retain_live_cies", "crate::collect_serial", "crate::walk::records"]
+include = ["bald_eh_frame_read::Entry", "bald_eh_frame_read::Format", "bald_eh_frame_read::_::eq", "bald_eh_frame_read::augmentation::AugmentationScan", "bald_eh_frame_policy::Policy", "bald_elf_abi::Rela", "bald_elf_abi::_::sym", "bald_elf_abi::_::rtype", "bald_binary_read::endian::Endian", "bald_eh_frame_runs::_", "bald_input_types::_", "bald_layout_script_types::Frag", "bald_layout_script_types::FragKind", "bald_layout_script_types::EhFrameFragmentId", "bald_layout_script_types::_::try_from_usize", "bald_layout_script_types::EhFrames", "bald_layout_script_types::_::default", "bald_eh_frame_policy::Table", "bald_eh_frame_policy::Input", "bald_eh_frame_policy::_::default"]
+types = ["bald_layout_merge_types.OutputSectionId", "bald_eh_frame_rewrite.Record", "anyhow.Error", "bald_eh_frame_read.Records", "bald_eh_frame_read.Record", "bald_eh_frame_read.Error", "bald_eh_frame_read.augmentation.CieError"]
+functions = ["bald_error.implementation.missing", "bald_error.implementation.missing_message", "bald_error.implementation.integer_context", "bald_eh_frame_read.Record.offset", "bald_eh_frame_read.Record.end", "bald_eh_frame_read.Record.id", "bald_eh_frame_read.Record.format", "bald_eh_frame_read.Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next", "bald_eh_frame_read.records", "bald_eh_frame_read.augmentation.fde_encoding", "bald_eh_frame_pc_begin.range_extent", "bald_eh_frame_pc_begin.empty_range", "cie_error"]
+opaque = ["crate::cie_error"]
 cases = "FrameCollectCases"
-modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"], LoopRounds = [], FrameRetain = ["retain_exact"], FrameGather = ["collected"] }
+modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"], LoopRounds = [], FrameRetain = ["retain_exact"], FrameGather = ["collected"], FrameParse = ["parsed"], FrameSerial = ["serial", "shared"] }
 
-[eh-frame.models]
+[eh-frame-collect.models]
+# The type of its argument varies, and the proof has no 64-bit records.
+"bald_error.unsupported" = "fail"
+"bald_eh_frame_pc_begin.DW_EH_PE_OMIT" = "ok 255#u8"
+"bald_eh_frame_read.Error.Insts.CoreFmtDebug.fmt" = "fail"
+"bald_eh_frame_read.Error.Insts.CoreFmtDisplay.fmt" = "fail"
+"anyhow.Error.Insts.CoreConvertFrom.from" = "fail"
 "alloc.rcs.arc.Arc.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
 
 [eh-frame-runs]
-uses = ["eh-frame"]
+uses = ["eh-frame-collect", "eh-frame-read", "eh-frame-pc-begin"]
 roots = ["crate::in_order", "crate::run", "crate::fill", "crate::relocs", "crate::cies", "crate::stores", "crate::spans", "crate::live"]
 cases = "FrameRunsCases"
-modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], StubBytes = [], LeFields = [], FrameStores = ["relocate_exact", "fde_exact"], FrameSpans = ["counts", "place_exact", "covers", "grows", "pushed", "apart_exact", "distinct"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameRetain = [], FrameRetained = ["retained"], FrameShared = ["accepted"], FrameLive = ["in_section", "keeps_exact", "answers_exact"] }
+modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], StubBytes = [], LeFields = [], FrameStores = ["relocate_exact", "fde_exact"], FrameSpans = ["counts", "place_exact", "covers", "grows", "pushed", "apart_exact", "distinct"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameRetain = [], FrameRetained = ["retained"], FrameShared = ["accepted"], FrameLive = ["in_section", "keeps_exact", "answers_exact"], FrameParsed = ["records_exact"], FrameReads = ["reads", "link_live"] }
 
 [output-eh-reloc]
 seconds = 50
-uses = ["eh-frame-hdr", "eh-frame", "eh-frame-runs", "output-apply-types"]
+uses = ["eh-frame-hdr", "eh-frame-collect", "eh-frame-runs", "output-apply-types"]
 roots = ["crate::_::value", "crate::_::store", "crate::position", "crate::cie_pointer"]
 include = ["bald_binary_write::signed32", "bald_binary_write::unsigned32", "bald_eh_frame_runs::stores::Store"]
 cases = "FrameFieldCases"
-modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameFieldStore = ["position_exact", "store_exact", "wrote"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameLoaded = ["mapped", "reaches"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"], FrameClaims = ["index_holds", "claim"] }
+modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameFieldStore = ["position_exact", "store_exact", "wrote"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameLoaded = ["mapped", "reaches"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"], FrameClaims = ["index_holds", "claim"], FrameRecords = ["records", "comes", "gathered"] }
 
 [layout-note-groups]
 roots = ["crate::note_groups", "crate::note_segment"]

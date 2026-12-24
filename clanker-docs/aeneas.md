@@ -1472,10 +1472,25 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   without loops.
 - [FrameCollect](../verification/aeneas/FrameCollect.lean): the steps of the collector for small links
   keep records without gaps, number the CIEs, and give each FDE an earlier CIE.
-- [FrameGather](../verification/aeneas/FrameGather.lean) checks all of `collect_serial`, which small links use. By
-  `collected`, the output has every FDE of the inputs in order and each CIE once. Each FDE names an equal CIE before it.
+- [FrameGather](../verification/aeneas/FrameGather.lean) checks all of `collect_serial` in
+  `bald-eh-frame-collect`, which small links use. By `collected`, the output has every FDE of the inputs in order and each CIE once. Each FDE names an equal CIE before it.
   The records lie one after another, then follow 4 zero bytes. A hash map is a list of its entries. `collect_serial`
   takes any type of key, so Aeneas does not see that the keys borrow from the inputs.
+- [FrameParse](../verification/aeneas/FrameParse.lean) and [FrameParsed](../verification/aeneas/FrameParsed.lean) check
+  `walk::records`, which finds the records of one input section. By `records_exact`, if the reference accepts the section,
+  the walk returns its CIE and in order exactly the FDEs whose functions the link keeps, or nothing if it keeps none. The
+  reader and the CIE parser are their own translations, and this holds for every policy of GNU ld and ld.lld. Assumed:
+  the answers of `Source` in `bald-eh-frame` (`Asks`), that the section is below 4 GiB, and that the observer returns.
+  [FrameSerial](../verification/aeneas/FrameSerial.lean) joins it to `collect_serial`: by `serial`, a small link keeps
+  every live FDE of these sections and no other.
+- [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
+  (`Frames.read`). By `reads`, they match one for one in each accepted section. By `link_live`, the FDEs that stay in all
+  sections together are the reference's records whose code the link keeps, in the same order and with the same bytes.
+- [FrameRecords](../verification/aeneas/FrameRecords.lean) joins these for small links. By `gathered`, `collect_serial`
+  returns one CIE and then those records, in order and without gaps, or nothing if there are none. By `records`, they meet
+  most of what `FrameClaims.Records` asks for. What is left there is about the layout: both sections are loaded, `.eh_frame`
+  has room and is below 4 GiB, the index has one row for each record, and no two functions overlap. Assumed: what the
+  parser gave for each section (`Parsed`, from `records_exact`), and equal keys for all CIEs.
 - [FrameRuns](../verification/aeneas/FrameRuns.lean) checks how threads share `.eh_frame` (`bald-eh-frame-runs`).
   By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last
   within the section. By `run_exact`, a run then has room for exactly the bytes of its records, and all later records
@@ -1498,23 +1513,23 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   not be right. By `distinct`, if `apart` accepts the sorted ranges of all spans, all addresses differ. It is not proved
   that `Tracker` in `bald-eh-frame-plan` starts a run when the symbol changes, that `classify` gives the right input
   section, or that `needed` in `bald-layout-settle` passes the range of each span.
-- [FrameRelocs](../verification/aeneas/FrameRelocs.lean) checks which relocations `parse_records` gives to a record of
+- [FrameRelocs](../verification/aeneas/FrameRelocs.lean) checks which relocations `walk::records` gives to a record of
   an input `.eh_frame` (`relocs::inside`), and the check after its walk (`relocs::ordered_after`). By `shares_exact`,
   if the check passes, each record has all relocations inside it and no other, also if the table is out of order. By
   `in_order_passes`, a table in order passes. It assumes that the walk visits adjacent records from offset 0
-  (`Walk`), not derived from `parse_records`, and that `RelocOffsets` gives the offsets of the table.
+  (`Walk`) and that `Source` gives the offsets of the table.
 - [FrameCursor](../verification/aeneas/FrameCursor.lean) proves the same of `Cursor::take`, by which `Renderer` in
   `bald-output-apply-eh` chooses the relocations that it applies to a record, whatever records it wrote before. The
-  table must be in order; `Renderer` sorts those that `parse_records` found out of order.
-- [FrameCies](../verification/aeneas/FrameCies.lean) checks how `parse_records` finds the CIE of an FDE. By
+  table must be in order; `Renderer` sorts those that the walk found out of order.
+- [FrameCies](../verification/aeneas/FrameCies.lean) checks how `walk::records` finds the CIE of an FDE. By
   `owner_exact` and `find_exact`, it is the one at the offset that the FDE's pointer means, also through the shortcut
   for the first and last CIE. This takes the hash map to have each CIE at its own offset. By `keeps_owner`, an FDE
   still names its CIE after `retain_live_cies` drops unused ones, if `Vec::retain` keeps the order (`survivors`).
-- [FrameRetained](../verification/aeneas/FrameRetained.lean) checks all of `retain_live_cies` (`bald-eh-frame`), which GNU
+- [FrameRetained](../verification/aeneas/FrameRetained.lean) checks all of `retain_live_cies` (`bald-eh-frame-collect`), which GNU
   mode calls once it has dropped an FDE. By `retained`, the records that go are exactly the CIEs that no FDE names. The
   others keep their order and their fields, and the key of the CIE that each one names.
 - [FrameLive](../verification/aeneas/FrameLive.lean): an FDE stays exactly if the section of its code's symbol is not
-  dropped. The answer remembered for the last symbol changes nothing. It assumes the lookups of `CodeTargets`.
+  dropped. The answer remembered for the last symbol changes nothing. It assumes the lookups of `Source`.
 - [FrameTouches](../verification/aeneas/FrameTouches.lean) derives the field `touches` of `Unwound`, if the writer
   changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;

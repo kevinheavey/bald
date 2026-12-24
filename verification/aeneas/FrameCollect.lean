@@ -1,9 +1,9 @@
-import EhFrame
+import EhFrameCollect
 import Straight
 
 /-! How a small link's collector places the unwind records that it keeps: one after another, each FDE after its CIE. -/
 open Aeneas Aeneas.Std Result
-open bald_eh_frame bald_eh_frame.bald_layout_script_types
+open bald_eh_frame_collect bald_eh_frame_collect.bald_layout_script_types
 namespace FrameCollect
 
 /-- The records lie without gaps from `at_` to `stop`. -/

@@ -2248,12 +2248,10 @@ version = "19.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
- "bald-binary-read",
+ "bald-eh-frame-collect",
  "bald-eh-frame-convert",
- "bald-eh-frame-pc-begin",
  "bald-eh-frame-plan",
  "bald-eh-frame-policy",
- "bald-eh-frame-read",
  "bald-eh-frame-runs",
  "bald-elf-abi",
  "bald-elf-sh4",
@@ -2272,6 +2270,24 @@ dependencies = [
  "bald-resolve-types",
  "bald-test-support-eh-frame",
  "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-eh-frame-collect"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-eh-frame-pc-begin",
+ "bald-eh-frame-policy",
+ "bald-eh-frame-read",
+ "bald-eh-frame-runs",
+ "bald-elf-abi",
+ "bald-error",
+ "bald-error-core",
+ "bald-input-types",
+ "bald-layout-script-types",
  "rustc-hash",
 ]
 

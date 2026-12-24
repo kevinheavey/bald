@@ -244,7 +244,7 @@ def reads_code(module, generated, known):
 def late_calls(text, types, functions):
     """Give foreign functions a class of their own, before their first use, if
     their signatures name translated types. Those follow the class for foreign types."""
-    axioms = {name: re.search(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)", text) for name in functions}
+    axioms = {name: re.search(rf"\naxiom\s+{re.escape(name)}\s*:(\s*(?:.+\n)+)", text) for name in functions}
     declared = set(re.findall(r"^(?:structure|inductive|def) ([\w.]+)", text, re.M))
     if not all(axioms.values()) or not any(
             word in declared for match in axioms.values() for word in re.findall(r"[\w.]+", match[1])):
@@ -292,7 +292,7 @@ def bind_foreign(path, types, functions):
         text, functions = calls, []
     for i, name in enumerate(functions):
         # A signature ends at the blank line before the next declaration.
-        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)",
+        text, count = re.subn(rf"\naxiom\s+{re.escape(name)}\s*:(\s*(?:.+\n)+)",
                               lambda match: fields.append(f"  function{i} :{own(match[1])}")
                               or f"\ndef {name} :{match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
         if count != 1:

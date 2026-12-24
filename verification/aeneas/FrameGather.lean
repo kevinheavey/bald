@@ -3,7 +3,7 @@ import LoopRounds
 
 /-! The records that the collector of a small link keeps: every FDE of its input, and each CIE once. -/
 open Aeneas Aeneas.Std Result
-open bald_eh_frame bald_eh_frame.bald_layout_script_types bald_eh_frame.bald_input_types
+open bald_eh_frame_collect bald_eh_frame_collect.bald_layout_script_types bald_eh_frame_collect.bald_input_types
 namespace FrameGather
 open FrameCollect
 
@@ -15,7 +15,7 @@ structure Item (K : Type) where
 
 def isFde (r : Rec) : Bool := r.kind matches .Fde
 
-variable {σ : Type} [Foreign σ] {K : Type}
+variable {σ : Type} [Foreign σ] [ForeignCalls σ] {K : Type}
 
 /-- The records of an input section with their CIEs. The section has had the CIEs `met` before `rs`, and `ks` are the later ones.
 An FDE names its CIE by number, and needs an earlier one. -/
