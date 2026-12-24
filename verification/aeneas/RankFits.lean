@@ -23,6 +23,14 @@ theorem rank_linked {now : Bool} {rules : bald_layout_builtin_step.relro.RankRul
 
 def tails : List Name := [str ".data.rel.ro",str ".bss.rel.ro"]
 
+/-- GNU ld's default script has these names. -/
+theorem known (n : Slice Std.U8) (h : bytes n ∈ tails) : bald_layout_builtin_order.bald_layout_default_names.named_by_default_script n = ok true := by
+  have inj : Function.Injective (List.map (UScalar.val : Std.U8 → Nat)) := List.map_injective_iff.mpr fun _ _ => UScalar.eq_of_val_eq
+  simp only [tails,List.mem_cons,List.not_mem_nil,or_false] at h
+  refine ScriptNames.named (rest := [114#u8,101#u8,108#u8,46#u8,114#u8,111#u8]) (h.imp (fun h => inj ?_) fun h => inj ?_)
+  · exact h.trans (by decide)
+  · exact h.trans (by decide)
+
 /-- All that the tests and the rank ask about a name of writable data. -/
 structure Kind where
   always : Bool
@@ -188,7 +196,7 @@ theorem no_parts (n : Slice Std.U8) (h : bytes n ∉ [str ".plt.got",str ".plt.s
 
 open LoadStage OrderStage bald_layout_builtin_order in
 /-- The rank of an ordinary section fits, and no other rule of GNU ld's order moves it. -/
-theorem fits (known : ∀ n, bytes n ∈ tails → bald_layout_default_names.named_by_default_script n = ok true)
+theorem fits
     {now : Bool} {rules : plain.Rules} {T : Step.Section → plain.Traits} (on : rules.relro = true)
     (tests : ∀ s, relro.in_relro_for s now false = ok (T s).relro ∧ relro.has_lazy_header s = ok (T s).lazy)
     (s : Step.Section) (o : Ordinary now s) : RelroOrder.Fits rules T s ∧ (s.flags &&& 1#u64 ≠ 0#u64 → RelroOrder.Named (OrderStage.sorted s)) := by
@@ -304,7 +312,6 @@ open LoadStage OrderStage bald_layout_builtin_order in
 open bald_layout_merge_types (OutputSection OutputSectionId) in
 /-- The sort puts ordinary sections in this order. -/
 theorem placed (total : SectionKeys.Total σ)
-    (known : ∀ n, bytes n ∈ tails → bald_layout_default_names.named_by_default_script n = ok true)
     {now : Bool} {rules : plain.Rules} {T : Step.Section → plain.Traits} (on : rules.relro = true)
     (tests : ∀ s, relro.in_relro_for s now false = ok (T s).relro ∧ relro.has_lazy_header s = ok (T s).lazy)
     (secs : Slice OutputSection) (order out : Slice OutputSectionId)
@@ -313,13 +320,13 @@ theorem placed (total : SectionKeys.Total σ)
     (run : sort false secs order none 62#u16 = ok out) : Placed secs out.val :=
   RelroOrder.sorted total secs order out ready (fun i _ s hs w => by
     obtain ⟨t,rfl⟩ := sorted_onto s
-    exact (fits known on tests t (all i.val t hs)).2 w) run
+    exact (fits on tests t (all i.val t hs)).2 w) run
 
 open LoadStage OrderStage bald_layout_builtin_order in
 open bald_layout_merge_types (OutputSection OutputSectionId) in
 /-- The clause `before` of `RelroPlace.Ahead`: no writable section that RELRO does not protect comes before one that it protects. At
 most one section has the rank of `.got.plt`. -/
-theorem protected_first (known : ∀ n, bytes n ∈ tails → bald_layout_default_names.named_by_default_script n = ok true)
+theorem protected_first
     {now : Bool} {rules : plain.Rules} {T : Step.Section → plain.Traits} (on : rules.relro = true)
     (tests : ∀ s, relro.in_relro_for s now false = ok (T s).relro ∧ relro.has_lazy_header s = ok (T s).lazy)
     (secs : Slice OutputSection) (order : List OutputSectionId)
@@ -334,7 +341,7 @@ theorem protected_first (known : ∀ n, bytes n ∈ tails → bald_layout_defaul
     obtain ⟨i,-,is⟩ := List.mem_map.mp this
     exact all i.val s is
   intro i j s t lt hs ht lives own w guard
-  refine RelroOrder.before row pairs (fun s m => (fits known on tests s (each s m)).1) one (fun s m _ g => ?_) lt hs ht lives own w guard
+  refine RelroOrder.before row pairs (fun s m => (fits on tests s (each s m)).1) one (fun s m _ g => ?_) lt hs ht lives own w guard
   have g' : relro.in_relro_for s now false = ok true ∨ relro.has_lazy_header s = ok true := by
     rcases g with g|g
     · left; rw [(tests s).1]; simp [on] at g; rw [g]

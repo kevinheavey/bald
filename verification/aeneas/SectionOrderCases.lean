@@ -6,7 +6,7 @@ open bald_layout_builtin_order
 open bald_layout_merge_types (OutputSection OutputSectionId)
 namespace SectionOrderCases
 
-private instance : Foreign Unit := ⟨fun _ => fail .undef,fun _ => fail .undef⟩
+private instance : Foreign Unit := ⟨fun _ => fail .undef⟩
 
 private def part (word : Slice Std.U8) (flags : Std.U64) (rank : Std.U16) : OutputSection :=
   ⟨word,flags,1#u32,none,1#u64,0#u64,0#u64,0#u64,0#u64,0#u64,rank,0#u16,0#u8,true,0#u8,0#u8⟩

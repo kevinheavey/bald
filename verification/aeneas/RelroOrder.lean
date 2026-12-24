@@ -56,7 +56,7 @@ theorem key_place (total : Total σ) (s : OutputSection) (n : Named s) (writes :
   have other : ¬ (62#u16 = bald_elf_types.EM_AARCH64) := by simp only [global_simps]; decide
   have cast_ : (core.convert.num.FromU32U16.from s.rank).val = s.rank.val := by simp
   obtain ⟨t,tie⟩ := gnu_tie_total total s (core.convert.num.FromU32U16.from s.rank)
-  obtain ⟨b,named⟩ := total.named s.name
+  obtain ⟨b,named⟩ := ScriptNames.total s.name
   have orph : ∃ o, gnu_nobits_orphan s = ok o := by
     unfold gnu_nobits_orphan
     simp only [alloc_flag,tls_flag,lift,bind_ok,mask',named]
