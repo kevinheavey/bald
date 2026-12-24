@@ -60,6 +60,8 @@ CopyInPlace	elf-replace-elf	src/lib.rs	(from.0 != to.0 || !self.copies.is_empty(
 RoomTouching	elf-replace-first	src/lib.rs	start.saturating_sub(other) < size	start.saturating_sub(other) <= size	some true	some false	ReservedRoom	room_exact
 RoomFileAlias	elf-replace-first	src/lib.rs	s.kind != SHT_NOBITS && overlaps(	s.kind == SHT_NOBITS && overlaps(	some false	some true	ReservedRoom	room_exact
 RoomFilePart	elf-replace-first	src/lib.rs	s.filesz.min(s.memsz)	s.filesz.max(s.memsz)	some false	some true	ReservedRoom	room_exact
+FirstAbove	elf-replace-first	src/lib.rs	loaded = loaded.max(	loaded = loaded.min(	some 12288	some 4096	AboveImage	past_above
+FirstNext	elf-replace-first	src/lib.rs	self.1 += capacity;	self.1 += capacity / 2;	some 4112	some 4104	AboveImage	taken
 RowLoser	elf-replace-symtab	src/definition.rs	let Some(value) = pin(name) else { return Ok(None) };	let value = pin(name).unwrap_or(base);	[]	[258, 5, 256, 9]	DefinitionRows	located
 RowMoved	elf-replace-symtab	src/definition.rs	            if value != body {	            if value == body {	[258, 5, 128, 9]	[128, 5, 128, 5]	DefinitionRows	rows_exact
 RowKept	elf-replace-symtab	src/retained.rs	filter_map(|symbol| keep(symbol, global)	filter_map(|symbol| keep(symbol, !global)	some true	some false	KeptRows	kept_rows

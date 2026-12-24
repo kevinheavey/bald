@@ -1001,6 +1001,9 @@ The suite replaced 379 Kani harnesses:
 - [ReservedRoom](../verification/aeneas/ReservedRoom.lean): the first patch keeps a table and the room
   after it exactly if one LOAD maps all of it from the file and no other section has a byte there, for
   any segments and sections (Kani checked one segment and two sections).
+- [AboveImage](../verification/aeneas/AboveImage.lean): the segments of a first patch start above every segment of the image, by at least
+  a page, and past the file, at whole pages of the largest size that a segment asks for (`past_above`). Each area starts where the last
+  one ended, in memory and in the file (`taken`). How `first` asks for the areas in turn is read.
 - [PatchJumps](../verification/aeneas/PatchJumps.lean): x86-64 import stubs and the jumps of moved
   functions reach their target, and are refused exactly if no 32-bit displacement does. An existing
   PLT entry names the slot which it loads.

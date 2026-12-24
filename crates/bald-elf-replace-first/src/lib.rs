@@ -1,3 +1,4 @@
+use bald_elf_replace_elf::Segment;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_room::Room;
 use bald_elf_replace_spans::cursor::Area;
@@ -19,6 +20,18 @@ fn section_size(image: &Image<'_>, name: &[u8]) -> u64 {
 struct At(u64, u64);
 
 impl At {
+    /// Above every segment and past the first `file_len` bytes of the file, with
+    /// a page between, and the page size.
+    fn past(segments: &[Segment], file_len: u64) -> Option<(Self, u64)> {
+        let mut page = 0x1000;
+        let mut loaded = 0;
+        for segment in segments.iter().filter(|s| s.kind == PT_LOAD) {
+            page = page.max(segment.align);
+            loaded = loaded.max(segment.vaddr.checked_add(segment.memsz)?);
+        }
+        Some((Self(align(loaded, page)?.checked_add(page)?, align(file_len, page)?), page))
+    }
+
     fn take(&mut self, capacity: u64, align_to: u64) -> Option<Area> {
         let capacity = align(capacity, align_to)?;
         let area = Area::new(self.0, self.1, 0, capacity)?;
@@ -45,16 +58,10 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
         Area::default()
     };
     let unwind = room.unwind.and_then(|capacities| unwind(image, capacities));
-    let mut page = 0x1000;
-    let mut loaded = 0;
-    for segment in image.elf.segments.iter().filter(|s| s.kind == PT_LOAD) {
-        page = page.max(segment.align);
-        loaded = loaded.max(segment.vaddr.checked_add(segment.memsz)?);
-    }
     // The names grow where they are when nothing a patch keeps follows them.
     let names = names(image);
     let reserved = names.as_ref().map_or(Some(0), |region| region.offset.checked_add(region.capacity))?;
-    let mut at = At(align(loaded, page)?.checked_add(page)?, align(file_len.max(reserved), page)?);
+    let (mut at, page) = At::past(&image.elf.segments, file_len.max(reserved))?;
     let text = section_size(image, b".text");
     // An object without function sections moves its whole text.
     let code = at.take((text / 2).max(2 * MIB), page)?;
@@ -139,7 +146,7 @@ fn in_room(image: &Image<'_>, name: &[u8], capacity: u64) -> Option<Area> {
 }
 
 fn checked_room(
-    segments: &[bald_elf_replace_elf::Segment],
+    segments: &[Segment],
     sections: &[bald_elf_replace_elf::Section],
     index: usize,
     capacity: u64,

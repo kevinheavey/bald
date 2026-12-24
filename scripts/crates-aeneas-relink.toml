@@ -127,10 +127,10 @@ cases = "CopyPlanCases"
 modules = { Straight = [], CopyPlan = ["within_exact", "needs_exact", "copied", "queued"] }
 
 [elf-replace-first]
-roots = ["crate::checked_room"]
+roots = ["crate::checked_room", "crate::_::past", "crate::_::take"]
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_spans::cursor::_"]
 cases = "ReservedRoomCases"
-modules = { Straight = [], IteratorStream = [], IteratorIndex = [], ReservedRoom = ["room_exact"] }
+modules = { Straight = [], IteratorStream = [], IteratorIndex = [], PartialLoop = [], YieldLoop = [], ReservedRoom = ["room_exact"], AboveImage = ["past_above", "taken"] }
 
 [elf-replace-symtab]
 roots = ["crate::definition::locate", "crate::definition::Definition::rows", "crate::retained::retained"]
