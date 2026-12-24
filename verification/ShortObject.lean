@@ -150,11 +150,11 @@ def readRelocs (b : ByteArray) (sections : Array Section) (s : Nat) : List Reloc
       readCompact b (head / 4 % 2 == 1) (head % 4) (head/8) p 0 0 0 0
     else []
 
-/-- A group is named after its symbol. The symbol of a section stands for the section's name. -/
+/-- A group is named after its symbol. A symbol without a name stands for that of its section. -/
 def readGroups (b : ByteArray) (sections : Array Section) (symbols : Array Symbol) : List (List Nat × List Nat) :=
   (sections.toList.filter fun t => t.kind == 17 && num b t.offset 4 % 2 == 1).map fun t =>
     let s := symbols[t.info]!
-    (if s.kind = 3 then sections[s.place]!.name else s.name,
+    (if s.name = [] then sections[s.place]!.name else s.name,
       (List.range (t.size/4-1)).map fun i => num b (t.offset+4+4*i) 4)
 
 def readObject (b : ByteArray) (member : Bool) : Object :=
@@ -185,9 +185,10 @@ def Section.records (o : Object) (s : Section) : List Frame :=
 
 abbrev Inputs := Array Object
 
-/-- An earlier file has a COMDAT group of the same name, so this section is left out. -/
+/-- An earlier COMDAT group has the same name as one with this section, so the section is left out. -/
 def dropped (x : Inputs) (o s : Nat) : Bool :=
-  x[o]!.groups.any fun g => g.2.contains s && (List.range o).any fun p => x[p]!.groups.any (·.1 == g.1)
+  x[o]!.groups.zipIdx.any fun (g,i) => g.2.contains s &&
+    ((x[o]!.groups.take i).any (·.1 == g.1) || (List.range o).any fun p => x[p]!.groups.any (·.1 == g.1))
 
 /-- How strong a definition is: 4 for one of the command, 3 for an ordinary one, 2 for COMMON storage, 1 for a weak one, and zero for none. -/
 def strength (x : Inputs) (o : Nat) (s : Symbol) : Nat :=

@@ -6,7 +6,8 @@ loaded. It is meant to be read. Another stream describes the file in detail, wit
 implies this one ([stream 119](lean-linker-roadmap.md#stream-119-a-short-description-of-a-correct-program)).
 
 So far it covers static x86-64 programs at a fixed address, with or without a C library. **It is
-tested. [Proofs](#what-is-proved) have only begun**, and none is about an output file yet.
+tested. [Proofs](#what-is-proved) cover how it reads objects and selects files, but
+not the output file yet.**
 
 ## In plain words
 
@@ -68,7 +69,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `started`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 793 lines of code and 227 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 794 lines of code and 227 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## What was tested
@@ -98,9 +99,18 @@ file can still be right.
 
 ## What is proved
 
-[ShortObjectProofs](../verification/ShortObjectProofs.lean): if the reference accepts an object file for x86-64, then `readObject` finds the
-same sections (`section_same`) and symbols (`ours_symbols`) in its bytes. Relocations and groups are not proved yet. This says that
-both read alike, so a mistake that both make would stay unnoticed.
+- **Objects** ([decoded_same](../verification/ShortDecodeProofs.lean)): if the reference accepts an object file for x86-64, then
+  `readObject` finds the same symbols and COMDAT groups in its bytes. The [sections](../verification/ShortObjectProofs.lean) are the same too (`section_same`).
+  Relocations are not proved yet.
+- **Files of a command** ([reference_selects](../verification/ShortSelectProofs.lean)): if the reference's search in GNU ld's order succeeds, `select` loads the same
+  files in the same order, for all archives, groups, weak and COMMON definitions and COMDAT groups. How the words of a command become these archives and groups is only tested.
+
+Both leave out symbol versions in objects, as in `name@VERSION`, placement scripts, and symbol tables whose first row isn't empty. They also leave out definitions in
+sections that aren't loaded. There the stages of the reference for hosted programs differ from the short rules: they act as if such a name had no definition
+and load an archive member for it. GNU ld 2.42, LLD 18 and Bald take the definition, and so do the short rules.
+
+These theorems say that the reference and the description agree. A mistake that both make would stay unnoticed, so the tests against GNU ld still matter.
+No theorem is about an output file yet.
 
 ## What it leaves open
 

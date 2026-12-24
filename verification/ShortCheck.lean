@@ -21,7 +21,7 @@ def bind (x : Inputs) : Bound := Id.run do
     let mut row := Array.replicate x[o]!.sections.size false
     for (n,ss) in x[o]!.groups do
       match seen[n]? with
-      | some p => if p < o then for s in ss do row := row.set! s true
+      | some _ => for s in ss do row := row.setIfInBounds s true
       | none => seen := seen.insert n o
     drops := drops.push row
   let mut globals : HashMap (List Nat) (Nat × Nat × Nat) := {}
@@ -50,7 +50,7 @@ def Picked.add (p : Picked) (o : Object) : Picked := Id.run do
   let mut lost : HashMap Nat Unit := {}
   let mut groups := p.groups
   for (n,ss) in o.groups do
-    if p.groups.contains n then for s in ss do lost := lost.insert s ()
+    if groups.contains n then for s in ss do lost := lost.insert s ()
     groups := groups.insert n ()
   let mut needs := p.needs
   let mut has := p.has
