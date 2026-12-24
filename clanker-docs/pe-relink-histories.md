@@ -100,6 +100,7 @@ Each patch below was wrong, and its test failed before the fix.
 | The symbol table and the PDB kept the old end of a resized pseudo-relocation table | Followed | `pseudo_labels` |
 | An object before the one whose COMDAT copy the image keeps changed its own copy, and the image kept the old value | Full link | `shadowed_comdats` |
 | The symbol table kept or lost a global at the very end of a section when its object changed | Followed | `empty_section_symbols` |
+| The last thread-local went, and `.tls` stayed with a virtual size of zero, at the address of the next section | Full link | `ordered_tables` |
 
 These always link in full, so no patch of them can be wrong: `/opt:ref`, `/opt:icf`, `/order`,
 `/brepro`, `/release`, ARM64EC, ARM64X and images with DWARF.
