@@ -738,6 +738,7 @@ pub fn patch(
             state: &state,
             exported: request.symbols.exported,
             unexported: request.symbols.unexported,
+            every_name: request.split.keep_all_globals,
             aliases: request.symbols.aliases,
             base: image.base(),
             weak_defines: header_flags & 0x8000 != 0,

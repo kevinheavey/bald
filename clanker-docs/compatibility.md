@@ -963,11 +963,10 @@ neighbours, and toolchains do not pass `-no_uuid`. `-why_live` without
 incremental; with `-dead_strip` its report needs a full link.
 `-export_dynamic` (clang's `-rdynamic` on Darwin) makes an executable's
 globals dead-strip and LTO roots, which a dylib's and a bundle's already
-are, so it is dropped for those and their edits patch. An executable
-linked with it still relinks in full: its patch would have to export
-every global it adds. So does an edit of an object that `-r` wrote and
-that forwards debug maps, once its symbols change: the old debug-map groups
-name the objects it was made from, not it.
+are, so it is dropped for those. An executable linked with it exports
+Rust's mangled names too, as a patch of it does. An edit of an object that
+`-r` wrote and that forwards debug maps relinks in full once its symbols
+change: the old debug-map groups name the objects it was made from, not it.
 
 rustc writes a `cdylib`'s export list to its per-link `rustcXXXXXX`
 directory: `--version-script=` for ELF, `-exported_symbols_list` for

@@ -164,3 +164,55 @@ fn an_unlisted_or_weak_function_that_lost_its_last_use_links_in_full() {
     let (patched, log) = build.relink("a weak definition");
     assert!(!patched && log.contains("is no longer reached"), "{log}");
 }
+
+/// Under `-export_dynamic` they are exported as any other global: a patch
+/// adds one's export with it, and none dies while its object defines it.
+#[test]
+fn an_executable_that_exports_every_name_is_patched() {
+    let build = Build::new(&["-export_dynamic"]);
+    build.far("");
+    build.history(&[
+        ("the first link", &[NEAR, FAR], Some(false)),
+        ("only the body changes", &[NEAR, FAR], Some(true)),
+        ("both lose their last use", &[], Some(true)),
+        ("and get it back", &[FAR, NEAR], Some(true)),
+    ]);
+    assert!(build.seen("out").1.iter().any(|name| name == FAR), "{:?}", build.seen("out").1);
+    const NEW: &str = "__RNvCs1_4unit5added";
+    for (what, more) in [
+        (
+            "a Rust and a C function are added",
+            format!(".globl {NEW}\n.p2align 2\n{NEW}: ret\n.globl _added\n_added: ret\n"),
+        ),
+        ("one of them goes", ".globl _added\n.p2align 2\n_added: ret\n".into()),
+    ] {
+        build.compile(
+            "edit",
+            &format!(
+                ".globl _main\n.p2align 2\n_main: bl _keep\nmov w0, #9\nret\n\
+                 .globl {NEAR}\n.p2align 2\n{NEAR}: nop\nret\n{more}"
+            ),
+        );
+        let (patched, log) = build.relink(what);
+        assert!(patched, "{what}: {log}");
+        let exports = build.seen("out").1;
+        assert_eq!(exports.iter().any(|name| name == NEW), more.contains(NEW), "{what}: {exports:?}");
+    }
+}
+
+/// The option alone changes what is exported, so a link that gains or loses
+/// it is no edit of the last one.
+#[test]
+fn a_change_of_what_is_exported_links_in_full() {
+    let mut build = Build::new(&[]);
+    build.far("");
+    build.edit(&[NEAR, FAR], 1);
+    build.relink("the first link");
+    for flags in [&["-export_dynamic"][..], &[]] {
+        build.flags = flags.to_vec();
+        let (patched, log) = build.relink("another option");
+        assert!(!patched, "{log}");
+        build.edit(&[NEAR, FAR], 2 + flags.len() as u32);
+        assert!(build.relink("an edit").0);
+    }
+}

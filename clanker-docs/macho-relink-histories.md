@@ -25,7 +25,7 @@ arm64 instructions, initial values, fixups, exports and unwind entries, and by
 what the program prints. Other links must match byte for byte.
 
 About a quarter of the links are patches. The runs left out `--no-incremental`,
-`-export_dynamic`, order files and changes of the compiler's flags, which make
+`-export_dynamic` (which has since become patchable), order files and changes of the compiler's flags, which make
 every link full.
 
 ## Dylibs that change

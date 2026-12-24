@@ -68,6 +68,14 @@ where the limit is 1 MiB. One such edit was timed without the limit: the patch
 took 71 ms and the full link 22 ms. That is too little to choose another limit,
 so it stays.
 
+For Rust the limit is 5 MiB. The debug builds of fd, ripgrep and hexyl were
+linked through the same 21 edits with and without it, once each, timed until
+the linker returned. A clean link took about 100, 75 and 45 ms. Without the
+limit, two more edits of fd were patched, in 95 and 121 ms, where the full
+links had taken 134 and 102 ms. In ripgrep and hexyl most edits over a limit
+took longer to patch than to link in full, up to 242 ms against 124 ms. So
+this limit stays too.
+
 These reasons came up in the same histories and were not studied: a dropped
 undefined visibility, a full moved `.eh_frame`, code that runs on into the next
 section, no `.debug_rnglists` to add to, an unknown order of competing COMDAT

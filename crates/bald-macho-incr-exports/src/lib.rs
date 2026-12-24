@@ -21,6 +21,8 @@ pub struct Request<'a> {
     pub state: &'a StateView<'a>,
     pub exported: Option<&'a [BytePattern]>,
     pub unexported: Option<&'a [BytePattern]>,
+    /// Other images see every global, as in a dylib and under `-export_dynamic`.
+    pub every_name: bool,
     /// `-alias` pairs, (real name, alias).
     pub aliases: &'a [(String, String)],
     pub base: u64,
@@ -126,15 +128,18 @@ pub fn rewrite(
             // Only the changed objects' names are taken: the header symbol an
             // executable exports is not one of them.
             mode: OutputMode::Dylib,
-            export_dynamic: false,
+            export_dynamic: request.every_name,
             base: request.base,
         },
     );
     // An executable without an export list leaves out strong definitions with
-    // Rust's mangled names (`collect`; `-export_dynamic` links are never
-    // patched), but for those that override a dylib's weak definition: one
-    // the trie has did, and a new one is looked up where a dylib has any.
-    if request.exported.is_none() && lookup(request.trie, b"__mh_execute_header").flatten().is_some() {
+    // Rust's mangled names (`collect`) unless `-export_dynamic` asks for them,
+    // but for those that override a dylib's weak definition: one the trie has
+    // did, and a new one is looked up where a dylib has any.
+    if !request.every_name
+        && request.exported.is_none()
+        && lookup(request.trie, b"__mh_execute_header").flatten().is_some()
+    {
         let kept = |export: &Export<'_>| {
             export.weak
                 || !bald_macho_exports::is_rust_name(export.name)
