@@ -93,13 +93,16 @@ structure Laid (before after : List Out.Section) (a : BaldStage.Addresses) (star
   /-- The header writer chooses the file offset of a LOAD without file bytes. -/
   extent : ∀ h ∈ a.loads, h.segment.filesz ≠ 0 → h.segment.offset + h.segment.filesz ≤ a.finish
   order : a.loads.Pairwise LinkReference.NextLoad
+  pages : a.loads.Pairwise fun h k => Mir.up (h.segment.vaddr + h.segment.memsz) a.page ≤ k.segment.vaddr
 
 /-- The section takes memory in the image. `.tbss` does not. -/
 def Lives (o : Out.Section) : Prop := o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) ∧ 0 < o.size.val
 
-/-- If the RELRO range has a start, it is the address of a section. -/
-def Starts (after : List Out.Section) (c c' : bald_layout_builtin_step.plain.Cursor) : Prop :=
-  c.relro_start = none → ∀ x, c'.relro_start = some x → ∃ o ∈ after, Lives o ∧ x = o.addr
+/-- If the RELRO range has a start, it is the address of the first section that RELRO protects. -/
+def Starts (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section → bald_layout_builtin_step.plain.Traits)
+    (ss ss' : List Step.Section) (c c' : bald_layout_builtin_step.plain.Cursor) : Prop :=
+  c.relro_start = none → ∀ x, c'.relro_start = some x → ∃ (k : Nat) (s s' : Step.Section), ss[k]? = some s ∧ ss'[k]? = some s' ∧ Lives (staged s') ∧
+    x = s'.addr ∧ LoadPlace.Guarded rules (T s) ∧ ∀ (j : Nat) (t : Step.Section), j < k → ss[j]? = some t → loaded t → ¬LoadBody.shielded rules T t
 
 /-- A segment with the file offset that the layout gave it. -/
 def direct (s : Out.Segment) : LinkReference.Program :=
@@ -434,7 +437,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       (res = .Ok () → c'.address.val < 2^47 → ∀ (w : alloc.vec.Vec Seg.Segment) lead,
         Lead rules base c.offset lead → w.val = lead ++ segs'.val.map closed →
         ∃ v₂ finish ss', bald_layout_segments.omit_empty_loads w (over grouped outs') order c'.offset headers = ok (v₂,finish) ∧
-          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts (ss'.map staged) c c' ∧
+          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧
           ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
             Laid (ss.map staged) (ss'.map staged) a c.offset.val ∧ (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish)) := by
   obtain ⟨v,run₁,loads⟩ := LoadGroups.grouped r (over grouped outsecs) order (ss.map grouped) (ordered o) ins
@@ -530,11 +533,16 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       rw [Std.U64.max_eq]
       have : c'.offset.val < 2^64 := by simpa using this
       omega)
-  have starts_ : Starts (ss'.map staged) c c' := by
+  have starts_ : Starts rules T ss ss' c c' := by
     intro none_ x is
     obtain ⟨_,began⟩ := L.starts
-    obtain ⟨t,⟨k,⟨n,g,lt,at_,lo,hi⟩,f⟩,⟨own,size⟩,e⟩ := began.fresh none_ x is
-    refine ⟨staged t,List.mem_map_of_mem (List.mem_of_getElem? f),⟨(allocated_bit t).mp ?_,(overlay_bits t).mp own,size⟩,e⟩
+    obtain ⟨t,⟨k,s₀,⟨n,g,lt,at_,lo,hi⟩,q₀,f,guard,none_⟩,⟨own,size⟩,e⟩ := began.fresh none_ x is
+    refine ⟨k,s₀,t,q₀,f,⟨(allocated_bit t).mp ?_,(overlay_bits t).mp own,size⟩,e,guard,fun j u lt h l => ?_⟩
+    rotate_left
+    · refine none_ j u ?_ lt h
+      obtain ⟨u',h'⟩ : ∃ u', ss'[j]? = some u' :=
+        ⟨_,List.getElem?_eq_getElem (by rw [len]; exact (List.getElem?_eq_some_iff.mp h).1)⟩
+      exact covered h' ((alive h h').mpr l)
     -- The last section of the LOAD has memory, so those before it have too.
     obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? at_)
     obtain ⟨x,-,-,there,live⟩ := (loads.each g₀ mem).1.ends
@@ -662,7 +670,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       (ss'.map staged).Pairwise R := by
     rw [List.pairwise_map,List.pairwise_iff_getElem]
     exact fun i j a b lt => h i j _ _ lt (List.getElem?_eq_getElem a) (List.getElem?_eq_getElem b)
-  refine ⟨⟨⟨by simp [len],?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩,fun sep h mem => ?_⟩
+  refine ⟨⟨⟨by simp [len],?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩,fun sep h mem => ?_⟩
   rotate_right
   · obtain ⟨h,seg,rfl⟩ := List.mem_map.mp mem
     replace seg : h ∈ v₂.val.map final := segs ▸ seg
@@ -815,6 +823,12 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
     show a.start (final x) + (final x).filesz.val ≤ a.start (final y)
     rw [kept_start ex,kept_start ey]
     exact h.2
+  · unfold BaldStage.Addresses.loads
+    rw [segs,List.map_map]
+    refine List.pairwise_map.mpr (clear.imp fun {x y} h => ?_)
+    have up := aligned (x.vaddr.val + x.memsz.val) rules.pages.load.val wide
+    exact le_trans ((aligned _ a.page (valid_pos paged.valid)).2.2 _ up.1
+      (Nat.mod_eq_zero_of_dvd (Nat.dvd_trans paged.divides (Nat.dvd_of_mod_eq_zero up.2.1)))) h.1
 
 #print axioms layout
 

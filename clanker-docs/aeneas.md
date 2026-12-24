@@ -737,9 +737,13 @@ The suite replaced 379 Kani harnesses:
   not say that they protect the sections that GNU ld protects. One difference is known: GNU ld puts a writable
   `.gcc_except_table` before `.tdata` and protects it, and Bald puts it after `.data`.
 - [RelroPlace](../verification/aeneas/RelroPlace.lean): `relro::file_offset`. The RELRO range of a default layout
-  starts at the address of a section that takes memory (`Starts` in LoadStage), so it starts in a LOAD. If that LOAD
-  has bytes in the file for this address, `file_offset` returns their place. The driver that passes the start on is
-  not translated. Whether writable data shares the first page of the range is not covered.
+  starts at the address of the first section that RELRO protects, at least in part (`Starts` in LoadStage), so it starts
+  in a LOAD. If that LOAD has bytes in the file for this address, `file_offset` returns their place (`placed`). Nothing
+  else lies before the start on its page (`alone`), if the order puts protected sections before other writable ones
+  (`Ahead`). The driver that passes the start on is not translated.
+- [LayoutStage](../verification/aeneas/LayoutStage.lean): `sited` turns the result of `LoadStage`, which follows the
+  order of the file, into the fields of `BaldStage.Addressed` about numbered output sections and LOADs. `framed` derives
+  its field about `.eh_frame` and `.eh_frame_hdr`. Both assume that the order leaves out only sections without memory.
 - [SymbolValues](../verification/aeneas/SymbolValues.lean): `section_sym_value` for 64-bit
   files. An absolute symbol keeps its value. A symbol in a section that is copied whole moves
   with that section, if no symbol of the link moves with deleted `.eh_frame` bytes. A symbol in a

@@ -123,10 +123,11 @@ theorem header (s : Section) : Gives (fun b => b = true → zero s = false) (rel
     | split
 
 /-- The tests of the default layout, as `LoadBody` needs them. -/
-theorem tests (now : Bool) : ∃ T, Tests plain.layout_with_headers.closure.Insts.CoreOpsFunctionFnTupleShared7OutputSectionTraits now T := by
+theorem tests (now : Bool) : ∃ T, Tests plain.layout_with_headers.closure.Insts.CoreOpsFunctionFnTupleShared7OutputSectionTraits now T ∧
+    ∀ s, relro.in_relro_for s now false = ok (T s).relro ∧ relro.has_lazy_header s = ok (T s).lazy := by
   choose r hr using fun s => in_relro s now false
   choose l hl using header
-  refine ⟨fun s => ⟨r s,l s⟩,fun s => ⟨?_,(hl s).2⟩⟩
+  refine ⟨fun s => ⟨r s,l s⟩,fun s => ⟨?_,(hl s).2⟩,fun s => ⟨(hr s).1,(hl s).1⟩⟩
   show plain.layout_with_headers.closure.Insts.CoreOpsFunctionFnTupleShared7OutputSectionTraits.call now s = _
   unfold plain.layout_with_headers.closure.Insts.CoreOpsFunctionFnTupleShared7OutputSectionTraits.call
   exact (Straight.pass (hr s).1 _).trans ((Straight.pass (hl s).1 _).trans rfl)

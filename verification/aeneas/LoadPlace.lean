@@ -124,6 +124,9 @@ structure Fit (rules : plain.Rules) : Prop where
 /-- A section takes memory in the image. -/
 def lives (s : Section) : Prop := overlay s = false ∧ 0 < s.size.val
 
+/-- RELRO protects the section, or the header at its start. -/
+def Guarded (rules : plain.Rules) (traits : plain.Traits) : Prop := (rules.relro && traits.relro) = true ∨ traits.lazy = true
+
 /-- The RELRO range starts at the first section that it protects, and stays there. -/
 structure Began (P : Section → Prop) (w' : plain.Within) (c c' : plain.Cursor) : Prop where
   kept : ∀ a, c.relro_start = some a → c'.relro_start = some a
@@ -132,12 +135,13 @@ structure Began (P : Section → Prop) (w' : plain.Within) (c c' : plain.Cursor)
 
 /-- What places sections one after the other. -/
 theorem Began.join {P Q R : Section → Prop} {w w' : plain.Within} {c c' c'' : plain.Cursor} (x : Began P w c c')
-    (y : Began Q w' c' c'') (left : ∀ s, P s → lives s → R s) (right : ∀ s, Q s → R s) : Began R w' c c'' := by
+    (y : Began Q w' c' c'') (left : ∀ s, P s → lives s → R s)
+    (right : c.relro_start = none → c'.relro_start = none → ∀ s, Q s → R s) : Began R w' c c'' := by
   refine ⟨fun a h => y.kept a (x.kept a h),fun h a k => ?_,y.runs⟩
   cases m : c'.relro_start with
   | none =>
     obtain ⟨s,p,l⟩ := y.fresh m a k
-    exact ⟨s,right s p,l⟩
+    exact ⟨s,right h m s p,l⟩
   | some b =>
     obtain ⟨s,p,l,e⟩ := x.fresh h b m
     exact ⟨s,left s p l,l,by rw [← e]; exact Option.some.inj (k.symm.trans (y.kept b m))⟩
@@ -163,14 +167,14 @@ structure Put (rules : plain.Rules) (bss : Bool) (traits : plain.Traits) (s s' :
       Mir.up c.address.val rules.pages.relro.val ≤ s'.addr.val + n
   runs : overlay s = false → 0 < s.size.val → (rules.relro && traits.relro) = true → w'.relro = true
   keeps : w.relro = true → w'.relro = true ∨ Mir.up c.address.val rules.pages.relro.val ≤ c'.address.val
-  starts : (w.relro = true → c.relro_start ≠ none) → Began (· = s') w' c c'
+  starts : (w.relro = true → c.relro_start ≠ none) → Began (fun x => x = s' ∧ Guarded rules traits) w' c c'
 
 theorem began (over relro prev near : Bool) (from_ next : Option Std.U64) (size addr : Std.U64) (run : prev = true → from_ ≠ none)
     (is : next.map UScalar.val = if over = true then from_.map UScalar.val else
       if Mir.extend (Mir.nextRun relro (size.val != 0) prev) from_.isNone near = true then some ((from_.map UScalar.val).getD addr.val)
       else from_.map UScalar.val) :
     (∀ a, from_ = some a → next = some a) ∧
-      (from_ = none → ∀ a, next = some a → over = false ∧ 0 < size.val ∧ a = addr) ∧
+      (from_ = none → ∀ a, next = some a → over = false ∧ 0 < size.val ∧ a = addr ∧ relro = true) ∧
       ((if over = true then prev else Mir.nextRun relro (size.val != 0) prev) = true → next ≠ none) := by
   have one (a b : Std.U64) (h : a.val = b.val) : a = b := UScalar.eq_of_val_eq h
   cases from_ with
@@ -290,7 +294,8 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
     subst step
     simp [cursors,run,input,Place.Input.live]
   have start_ : (w.relro = true → c.relro_start ≠ none) → (∀ a, c.relro_start = some a → t.relro_start = some a) ∧
-      (c.relro_start = none → ∀ a, t.relro_start = some a → overlay s = false ∧ 0 < k.val ∧ a = t.section.addr) ∧
+      (c.relro_start = none → ∀ a, t.relro_start = some a → overlay s = false ∧ 0 < k.val ∧ a = t.section.addr ∧
+        (rules.relro && traits.relro) = true) ∧
       (t.previous_relro = true → t.relro_start ≠ none) := by
     intro before
     have same₁ : c₁.relro_start = c.relro_start := by rw [on.same.2]
@@ -332,7 +337,8 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
   simp only [guarded,bind_ok,add,wrap,lift]
   have result (start : Option Std.U64) (stop : Std.U64) (ranges : (w.relro = true → c.relro_start ≠ none) →
       (∀ a, c.relro_start = some a → start = some a) ∧
-        (c.relro_start = none → ∀ a, start = some a → overlay s = false ∧ 0 < k.val ∧ a = t.section.addr) ∧
+        (c.relro_start = none → ∀ a, start = some a → overlay s = false ∧ 0 < k.val ∧ a = t.section.addr ∧
+          Guarded rules traits) ∧
         (t.previous_relro = true → start ≠ none)) :
       Put rules bss traits s t.section w
         { address := w.address, offset := w.offset, relro := t.previous_relro, wrote := t.wrote_writable, tbss := t.tbss_cursor }
@@ -406,24 +412,26 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
         exact .inr (by omega)
     · intro before
       obtain ⟨a,b,d⟩ := ranges before
-      exact ⟨a,fun x y z => ⟨_,rfl,by
+      exact ⟨a,fun x y z => ⟨_,⟨rfl,(b x y z).2.2.2⟩,by
         obtain ⟨u,v,-⟩ := b x y z
-        exact ⟨by rw [flat]; exact u,by rw [size]; exact v⟩,(b x y z).2.2⟩,d⟩
+        exact ⟨by rw [flat]; exact u,by rw [size]; exact v⟩,(b x y z).2.2.1⟩,d⟩
   cases e
-  · exact ⟨_,_,_,_,rfl,fun _ => result _ _ start_⟩
+  · exact ⟨_,_,_,_,rfl,fun _ => result _ _ fun before =>
+      ⟨(start_ before).1,fun x y z => by obtain ⟨a,b,d,e⟩ := (start_ before).2.1 x y z; exact ⟨a,b,d,.inl e⟩,(start_ before).2.2⟩⟩
   · refine ⟨_,_,_,_,rfl,fun _ => result _ _ fun before => ?_⟩
     obtain ⟨a,b,-⟩ := start_ before
     have some_ := extends_ rfl
-    have own : overlay s = false := by
+    have eager : traits.lazy = true := by
       rcases nv with z|⟨z,-⟩
       · exact absurd z some_
-      · simp [overlay,real z]
-    refine ⟨fun x h => by rw [a x h]; rfl,fun h x y => ⟨own,by omega,?_⟩,by simp⟩
+      · exact z
+    have own : overlay s = false := by simp [overlay,real eager]
+    refine ⟨fun x h => by rw [a x h]; rfl,fun h x y => ⟨own,by omega,?_,.inr eager⟩,by simp⟩
     cases f : t.relro_start with
     | none => rw [f] at y; simpa [core.option.Option.unwrap_or] using y.symm
     | some z =>
       rw [f] at y
-      have := (b h z f).2.2
+      have := (b h z f).2.2.1
       subst this
       simpa [core.option.Option.unwrap_or] using y.symm
 

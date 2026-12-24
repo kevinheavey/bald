@@ -133,7 +133,8 @@ structure Loaded (rules : plain.Rules) (T : Section → plain.Traits) (order : S
   shield : Shielded rules T ss ss' (Within g) c'.address.val false
   later : c.address.val ≤ c'.address.val ∧ c.offset.val ≤ c'.offset.val
   mapped : Mapped rules ss' g g'
-  starts : ∃ w, Began (At ss' (Within g)) w c c'
+  starts : ∃ w, Began (At rules T ss ss' (Within g)) w c c'
+  quiet : Quiet rules T ss (Within g) c c'
   ends : g'.vaddr.val + g'.memsz.val = c'.address.val ∧ g'.offset.val + g'.filesz.val = c'.offset.val
   /-- Only the LOAD of the headers starts before the cursors. -/
   fresh : lead = false → Mir.up c.address.val rules.pages.load.val ≤ g'.vaddr.val ∧ c.offset.val ≤ g'.offset.val
@@ -218,7 +219,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
   have co₃ : c₃.offset.val = c₂.offset.val := congrArg _ file.1
   have onPage : p.val % rules.pages.load.val = v.val % rules.pages.load.val := mod_.symm
   have back {i t} (h : Within g i) (k : ss'[i]? = some t) := state.spread.back h k
-  refine ⟨state.spread.widen ⟨ca,grown⟩ ⟨co,by omega⟩,⟨?_,state.shield.pages⟩,⟨by omega,by omega⟩,?_,⟨w₂,?_⟩,?_,?_⟩
+  refine ⟨state.spread.widen ⟨ca,grown⟩ ⟨co,by omega⟩,⟨?_,state.shield.pages⟩,⟨by omega,by omega⟩,?_,⟨w₂,?_⟩,fun h k => state.quiet (by simp) (start.relro.1.trans h) (x.relro.symm.trans k),?_,?_⟩
   · intro _ i a b h q r z
     cases on : w₂.relro with
     | false => exact le_trans (state.shield.shut on i a b h q r z) grown
@@ -280,7 +281,8 @@ structure Laid (rules : plain.Rules) (T : Section → plain.Traits) (order : Sli
   spread : Spread (grows rules order) ss ss' (Covered gs n) c.address.val c.offset.val c'.address.val c'.offset.val
   shield : Shielded rules T ss ss' (Covered gs n) c'.address.val false
   later : c.address.val ≤ c'.address.val ∧ c.offset.val ≤ c'.offset.val
-  starts : ∃ w, Began (At ss' (Covered gs n)) w c c'
+  starts : ∃ w, Began (At rules T ss ss' (Covered gs n)) w c c'
+  quiet : Quiet rules T ss (Covered gs n) c c'
   length : gs'.length = gs.length
   rest : ∀ k, n ≤ k → gs'[k]? = gs[k]?
   mapped : ∀ k g g', k < n → gs[k]? = some g → gs'[k]? = some g' → Mapped rules ss' g g' ∧
@@ -325,7 +327,7 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
   have a₁ := x.later
   have a₂ := y.later
   refine ⟨(x.spread.join y.spread early ⟨a₁.1,le_rfl,a₂.1⟩ ⟨a₁.2,le_rfl,a₂.2⟩).cast split,⟨?_,?_⟩,
-    ⟨by omega,by omega⟩,?_,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_⟩
+    ⟨by omega,by omega⟩,?_,?_,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_⟩
   · intro _ i s s' h f f' z
     rcases (split i).mp h with h|h
     · rw [kept i h] at f'
@@ -347,11 +349,11 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
     · exact y.shield.pages i j s s' t t' h k lt ((fresh i h).trans f) f' ((fresh j k).trans q) q' z z'
   · obtain ⟨_,a⟩ := x.starts
     obtain ⟨w,b⟩ := y.starts
-    refine ⟨w,a.join b ?_ ?_⟩
-    · rintro s ⟨i,h,f⟩ -
-      exact ⟨i,(split i).mpr (.inl h),by rw [kept i h]; exact f⟩
-    · rintro s ⟨i,h,f⟩
-      exact ⟨i,(split i).mpr (.inr h),f⟩
+    refine ⟨w,a.join b (fun s h _ => h.left split early kept) fun h m s z => At.right ?_ split (x.quiet h m)⟩
+    obtain ⟨i,s₀,p,f,f',g,all_⟩ := z
+    exact ⟨i,s₀,p,(fresh i p).symm.trans f,f',g,fun j t q lt k => all_ j t q lt ((fresh j q).trans k)⟩
+  · obtain ⟨_,b⟩ := y.starts
+    exact x.quiet.join (fun h m j t q f => y.quiet h m j t q ((fresh j q).trans f)) b fun i => (split i).mp
   · intro k h h' lt f f'
     by_cases e : k = n
     · subst e
@@ -408,7 +410,7 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
       Spread.none _ _ _ (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) _ _ _ _,
       ⟨fun _ i _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun i _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega⟩,
       ⟨le_rfl,le_rfl⟩,⟨⟨0#u64,0#u64,false,false,none⟩,fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),by simp⟩,
-      rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ k _ _ _ lt => absurd lt (by omega),
+      fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ k _ _ _ lt => absurd lt (by omega),
         fun _ k _ lt => absurd lt (by omega)⟩
   · obtain ⟨⟨r,x,y,z⟩,run,q⟩ := goal
     exact ⟨r,x,y,z,run,q⟩

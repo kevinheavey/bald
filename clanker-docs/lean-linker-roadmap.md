@@ -1167,7 +1167,8 @@ Two sessions share what is left:
 
 - **85a, layout:** glue, order, other layouts, the other fields, and the
   layout facts that [the header proof assumes](#stream-10-rust-equivalence). `RelroPlace` proves those about the start of
-  PT_GNU_RELRO, apart from `Alone`, which depends on the order of the writable sections.
+  PT_GNU_RELRO, but it assumes `Ahead`: protected sections come before other writable ones. That should follow from the
+  ranks of the sections, except for odd inputs such as a zero-filled `.init_array`, which is ranked with `.bss`.
 - **85b, symbol values:** definitions and the thread-local block, so `resolve_general` first.
 
 These parts have no proof about Rust yet:
@@ -1188,7 +1189,8 @@ These parts have no proof about Rust yet:
   (`Stream.readonly`) also asks for flags of exactly 4.
   Until the reference does it too, `unshared` keeps `-z noseparate-code` out of the claim. When it does, remove that
   exclusion. `--no-rosegment` changes nothing in GNU mode without `-z noseparate-code`, so the claim keeps it.
-- **Unwind sections.** `Addressed.framed`: `.eh_frame` and `.eh_frame_hdr` lie in read-only LOADs, apart from each other.
+- **Unwind sections.** `LayoutStage.framed` derives `Addressed.framed`, but assumes that `.eh_frame` and `.eh_frame_hdr` are
+  read-only sections with bytes in the file and memory, and that PT_GNU_EH_FRAME names the whole index.
 - **Definitions.** `GlobalValues` proves which value `resolve_general` gives each kind of definition:
   COMMON symbols keep the address of their block, a weak name without a definition is zero, and a
   linker-defined name gets the result of `linker_value`. The functions that it calls stay arbitrary.

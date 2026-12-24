@@ -188,4 +188,96 @@ theorem placed (outs : Slice Step.Section) (ss : List Step.Section) (listed : Li
 
 #print axioms placed
 
+/-- The order puts what RELRO protects before other writable sections. -/
+structure Ahead (rules : plain.Rules) (T : Step.Section → plain.Traits) (ss ss' : List Step.Section) : Prop where
+  writes : ∀ s ∈ ss, loaded s → LoadPlace.Guarded rules (T s) → s.flags.val.testBit 0
+  before : ∀ (i j : Nat) s t, i < j → ss[i]? = some s → ss[j]? = some t → loaded s → LoadPlace.overlay s = false → s.flags.val.testBit 0 →
+    LoadPlace.Guarded rules (T t) → (rules.relro && (T s).relro) = true
+  /-- GNU ld pads only `.bss`, which RELRO does not protect. -/
+  still : ∀ (i : Nat) (s s' : Step.Section), ss[i]? = some s → ss'[i]? = some s' → (rules.relro && (T s).relro) = true → s'.size = s.size
+
+/-- Nothing else lies before the RELRO range on its first page. -/
+theorem alone {rules : plain.Rules} {T : Step.Section → plain.Traits} {ss ss' : List Step.Section} {c c' : plain.Cursor}
+    (ahead : Ahead rules T ss ss') (starts : Starts rules T ss ss' c c') (none_ : c.relro_start = none) {x : Std.U64}
+    (is : c'.relro_start = some x) {a : BaldStage.Addresses} {start : Nat} (L : Laid (ss.map staged) (ss'.map staged) a start)
+    (page : 0 < a.page) (o : Out.Section) (mem : o ∈ ss'.map staged) (lives : Lives o)
+    (below : o.addr.val < x.val) :
+    o.addr.val + o.size.val ≤ x.val / a.page * a.page := by
+  obtain ⟨k,s,s',at_,at',live,rfl,guard,first⟩ := starts none_ x is
+  obtain ⟨t',mt,rfl⟩ := List.mem_map.mp mem
+  obtain ⟨i,f'⟩ := List.mem_iff_getElem?.mp mt
+  have same (i : Nat) (u' : Step.Section) (h : ss'[i]? = some u') : ∃ u, ss[i]? = some u ∧ u'.flags = u.flags ∧ u'.sh_type = u.sh_type := by
+    have lt : i < ss.length := by
+      have := L.same.1
+      simp only [List.length_map] at this
+      rw [← this]; exact (List.getElem?_eq_some_iff.mp h).1
+    have g := List.getElem?_eq_getElem lt
+    have := L.same.2 i (staged ss[i]) (staged u') (by simp [g]) (by simp [h])
+    exact ⟨ss[i],g,this.1,this.2.1⟩
+  obtain ⟨t,f,flags,kind⟩ := same i t' f'
+  obtain ⟨s₀,at₀,flags₀,-⟩ := same k s' at'
+  obtain rfl := Option.some.inj (at_.symm.trans at₀)
+  have pair {i j : Nat} {u v : Step.Section} (lt : i < j) (hu : ss'[i]? = some u) (hv : ss'[j]? = some v) (lu : Lives (staged u))
+      (lv : Lives (staged v)) : u.addr.val + u.size.val ≤ v.addr.val := by
+    obtain ⟨a₁,rfl⟩ := List.getElem?_eq_some_iff.mp hu
+    obtain ⟨a₂,rfl⟩ := List.getElem?_eq_some_iff.mp hv
+    have := List.pairwise_iff_getElem.mp L.apart i j (by simpa using a₁) (by simpa using a₂) lt
+    simp only [List.getElem_map] at this
+    exact this lv.1 lu.2.1 lv.2.1
+  have below : t'.addr.val < s'.addr.val := below
+  have before : i < k := by
+    rcases Nat.lt_trichotomy i k with h|rfl|h
+    · exact h
+    · obtain rfl := Option.some.inj (f'.symm.trans at'); omega
+    · have := pair h at' f' live lives
+      omega
+  have size : 0 < t'.size.val := lives.2.2
+  have load₀ : loaded t := (allocated_bit t).mpr (by rw [← flags]; exact lives.1)
+  have own : LoadPlace.overlay t = false := (overlay_bits t).mpr (by rw [← flags,← kind]; exact lives.2.1)
+  have reads : ¬t'.flags.val.testBit 0 := by
+    intro w
+    have p := ahead.before i k t s before f at_ load₀ own (by rw [← flags]; exact w) guard
+    exact first i t before f load₀ ⟨own,by rw [← ahead.still i t t' f f' p]; exact size,p⟩
+  have writes : s'.flags.val.testBit 0 := by
+    rw [flags₀]
+    exact ahead.writes s (List.mem_of_getElem? at_) ((allocated_bit s).mpr (by rw [← flags₀]; exact live.1)) guard
+  obtain ⟨h,mh,ch⟩ := L.carried _ mem lives.1 lives.2.1 lives.2.2
+  obtain ⟨g,mg,cg⟩ := L.carried (staged s') (List.mem_map_of_mem (List.mem_of_getElem? at')) live.1 live.2.1 live.2.2
+  have ends {o : Out.Section} {h : LinkReference.Program} (m : h ∈ a.loads) (c : BaldStage.Carries o h) :
+      o.addr.val + o.size.val ≤ h.segment.vaddr + h.segment.memsz := by
+    by_cases z : o.sh_type.val = 8
+    · exact (c.zero z).2.1
+    · have := (c.stored z).1; have := (L.sound h m).room; omega
+  have hl : h.segment.vaddr ≤ t'.addr.val := ch.start
+  have he : t'.addr.val + t'.size.val ≤ h.segment.vaddr + h.segment.memsz := ends mh ch
+  have gl : g.segment.vaddr ≤ s'.addr.val := cg.start
+  have ge : s'.addr.val + s'.size.val ≤ g.segment.vaddr + g.segment.memsz := ends mg cg
+  have live₀ : 0 < s'.size.val := live.2.2
+  have up_ (e : Nat) := aligned e a.page page
+  obtain ⟨i,hi,rfl⟩ := List.mem_iff_getElem.mp mh
+  obtain ⟨j,hj,rfl⟩ := List.mem_iff_getElem.mp mg
+  have lt : i < j := by
+    rcases Nat.lt_trichotomy i j with u|rfl|u
+    · exact u
+    · have e : BaldStage.access t'.flags.val = BaldStage.access s'.flags.val := ch.flags.symm.trans cg.flags
+      exfalso
+      have r : t'.flags.val % 2 = 0 := by rw [Nat.testBit_zero] at reads; simp only [decide_eq_true_eq] at reads; omega
+      have w : s'.flags.val % 2 = 1 := by rw [Nat.testBit_zero] at writes; simpa using writes
+      unfold BaldStage.access at e
+      rw [Nat.and_one_is_mod,Nat.and_one_is_mod,r,w] at e
+      simp only [Nat.zero_ne_one,beq_iff_eq,ite_false,ite_true,Nat.add_zero] at e
+      split at e <;> split at e <;> omega
+    · have := List.pairwise_iff_getElem.mp L.pages j i hj hi u
+      have := (up_ (a.loads[j].segment.vaddr + a.loads[j].segment.memsz)).1
+      omega
+  have le := Nat.le_trans (List.pairwise_iff_getElem.mp L.pages i j hi hj lt) gl
+  have m := up_ (a.loads[i].segment.vaddr + a.loads[i].segment.memsz)
+  have := Nat.div_le_div_right (c := a.page) le
+  have := Nat.mul_le_mul_right a.page this
+  rw [Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero m.2.1)] at this
+  show t'.addr.val + t'.size.val ≤ _
+  omega
+
+#print axioms alone
+
 end RelroPlace

@@ -26,7 +26,8 @@ theorem headed (now : Bool) (outsecs : Slice Step.Section) (order : Slice LoadBo
     (o : LoadBody.Ordered outsecs order ss) (u : Usual ss) (r : bald_layout_segments.Grouping) (ins : r.inserted = false)
     (ro : r.rosegment = true) (rules : plain.Rules) (fit : LoadPlace.Fit rules) (small : 4096 ∣ rules.pages.load.val)
     (base headers : Std.U64) (c : plain.Cursor) (line : c.offset.val + base.val ≤ c.address.val)
-    (some_ : ss ≠ []) (room : ss.length < Std.Usize.max) :
+    (some_ : ss ≠ []) (room : ss.length < Std.Usize.max) (T : Step.Section → plain.Traits)
+    (is_T : ∀ s, relro.in_relro_for s now false = ok (T s).relro ∧ relro.has_lazy_header s = ok (T s).lazy) :
     ∃ v, bald_layout_segments.default_segments (over grouped outsecs) order r = ok v ∧
       ∀ g : alloc.vec.Vec Step.Segment, g.val = v.val.map opened →
       ∃ (res : core.result.Result Unit plain.Overflow) (outs' : Slice Step.Section) (segs' : alloc.vec.Vec Step.Segment) (base' : Std.U64)
@@ -34,11 +35,16 @@ theorem headed (now : Bool) (outsecs : Slice Step.Section) (order : Slice LoadBo
         (base'.val ≤ base.val ∧ base'.val % rules.pages.load.val = 0) ∧ size.val + base'.val = c.offset.val + base.val ∧
         (res = .Ok () → c'.address.val < 2^47 → ∀ w : alloc.vec.Vec Seg.Segment, w.val = segs'.val.map closed →
           ∃ v₂ finish ss', bald_layout_segments.omit_empty_loads w (over grouped outs') order c'.offset headers = ok (v₂,finish) ∧
-            LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts (ss'.map staged) c c' ∧
+            LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧
             ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
               Laid (ss.map staged) (ss'.map staged) a size.val ∧
                 (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish)) := by
-  obtain ⟨T,tests⟩ := RelroTests.tests now
+  obtain ⟨T',tests,is'⟩ := RelroTests.tests now
+  obtain rfl : T = T' := funext fun s => by
+    have a := (is_T s).1.symm.trans (is' s).1
+    have b := (is_T s).2.symm.trans (is' s).2
+    simp only [Result.ok.injEq] at a b
+    cases h : T s; cases h' : T' s; simp_all
   obtain ⟨skew,is,sv⟩ := SectionStep.within rules.pages.load base fit.load
   have low : skew.val ≤ base.val := by rw [sv]; exact Nat.mod_le _ _
   obtain ⟨base',sub₁,sub₂,bv⟩ := Straight.minus64 base skew low

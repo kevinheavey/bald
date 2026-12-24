@@ -1,0 +1,133 @@
+import LoadStage
+
+/-! Stage 85 numbers the output sections. `LoadStage` speaks of them in their order in the file, so this file turns its result
+into the fields of `Addressed` that concern sections and segments. -/
+open Aeneas Aeneas.Std Result
+namespace LayoutStage
+open LoadStage
+
+/-- The section has a place in the image. `.tbss` has none of its own. -/
+def Takes (o : Out.Section) : Prop := o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8)
+
+/-- The layout of the numbered sections. -/
+structure Numbered (outs outs' : Slice Step.Section) (order : Slice LoadBody.Id) (ss ss' : List Step.Section) : Prop where
+  before : LoadBody.Ordered outs order ss
+  after : LoadBody.Ordered outs' order ss'
+  others : LoadBody.Others order outs outs'
+  /-- The order leaves out only sections without memory. -/
+  whole : ∀ (k : Nat) s, outs.val[k]? = some s → s.flags.val.testBit 1 → k ∈ order.val.map LoadBody.number
+
+variable {outs outs' : Slice Step.Section} {order : Slice LoadBody.Id} {ss ss' : List Step.Section}
+
+theorem position {outs : Slice Step.Section} {ss : List Step.Section} (o : LoadBody.Ordered outs order ss) {k : Nat}
+    (mem : k ∈ order.val.map LoadBody.number) : ∃ i : Nat, (order.val.map LoadBody.number)[i]? = some k ∧ ss[i]? = outs.val[k]? := by
+  obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp mem
+  refine ⟨i,at_,?_⟩
+  obtain ⟨id,there,rfl⟩ : ∃ id, order.val[i]? = some id ∧ LoadBody.number id = k := by simpa using at_
+  have e := congrArg (·[i]?) o.row
+  simp only [List.getElem?_map,there,Option.map_some] at e
+  cases h : ss[i]? with
+  | none => rw [h] at e; cases e
+  | some x => rw [h] at e; exact (Option.some.inj e).symm
+
+theorem Numbered.at (n : Numbered outs outs' order ss ss') {k : Nat} (mem : k ∈ order.val.map LoadBody.number) :
+    ∃ i : Nat, (order.val.map LoadBody.number)[i]? = some k ∧ ss[i]? = outs.val[k]? ∧ ss'[i]? = outs'.val[k]? := by
+  obtain ⟨i,a,b⟩ := position n.before mem
+  obtain ⟨j,c,d⟩ := position n.after mem
+  obtain rfl : i = j := by
+    obtain ⟨x,p⟩ := List.getElem?_eq_some_iff.mp a
+    obtain ⟨y,q⟩ := List.getElem?_eq_some_iff.mp c
+    exact (List.Nodup.getElem_inj_iff n.before.once).mp (p.trans q.symm)
+  exact ⟨i,a,b,d⟩
+
+variable {a : BaldStage.Addresses} {start : Nat}
+
+/-- What stage 85 says about the output sections and the segments that load them. -/
+structure Sited (before : List Out.Section) (a : BaldStage.Addresses) : Prop where
+  same : a.outputs.length = before.length ∧ ∀ (k : Nat) o o', before[k]? = some o → a.outputs[k]? = some o' →
+    o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ o'.align = o.align
+  aligned : ∀ o ∈ a.outputs, Takes o → o.addr.val % max 1 o.align.val = 0 ∧ o.addr.val + o.size.val < 2^47
+  carried : ∀ o ∈ a.outputs, Takes o → 0 < o.size.val → ∃ h ∈ a.loads, BaldStage.Carries o h
+  apart : ∀ (i j : Nat) o o', i ≠ j → a.outputs[i]? = some o → a.outputs[j]? = some o' → Takes o → Takes o' →
+    o.addr.val + o.size.val ≤ o'.addr.val ∨ o'.addr.val + o'.size.val ≤ o.addr.val
+  files : ∀ k i, BaldStage.Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ n, n ≠ k → ¬BaldStage.Zone a n i
+  segments : ∀ h ∈ a.loads, BaldStage.Sound h
+  order : a.loads.Pairwise LinkReference.NextLoad
+
+theorem sited (n : Numbered outs outs' order ss ss') (L : Laid (ss.map staged) (ss'.map staged) a start)
+    (is : a.outputs = outs'.val.map staged) (heads : a.headers ≤ start) : Sited (outs.val.map staged) a := by
+  have kept (k : Nat) (o o' : Step.Section) (f : outs.val[k]? = some o) (f' : outs'.val[k]? = some o') :
+      o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ o'.align = o.align := by
+    by_cases mem : k ∈ order.val.map LoadBody.number
+    · obtain ⟨i,-,p,q⟩ := n.at mem
+      exact L.same.2 i (staged o) (staged o') (by simp [p,f]) (by simp [q,f'])
+    · have := (n.others.2 k mem).symm.trans f'
+      obtain rfl := Option.some.inj (f.symm.trans this)
+      exact ⟨rfl,rfl,Nat.le_refl _,rfl⟩
+  -- A section with memory has a place in the order.
+  have find {k : Nat} {o : Out.Section} (f : a.outputs[k]? = some o) (l : o.flags.val.testBit 1) :
+      ∃ i : Nat, (order.val.map LoadBody.number)[i]? = some k ∧ (ss'.map staged)[i]? = some o := by
+    rw [is] at f
+    obtain ⟨t,g,rfl⟩ : ∃ t, outs'.val[k]? = some t ∧ staged t = o := by simpa using f
+    obtain ⟨s,g₀⟩ : ∃ s, outs.val[k]? = some s :=
+      ⟨_,List.getElem?_eq_getElem (by rw [← n.others.1]; exact (List.getElem?_eq_some_iff.mp g).1)⟩
+    obtain ⟨i,p,-,q⟩ := n.at (n.whole k s g₀ (by rw [← (kept k s t g₀ g).1]; exact l))
+    exact ⟨i,p,by simp [q,g]⟩
+  have pairs {R : Out.Section → Out.Section → Prop} (all_ : (ss'.map staged).Pairwise R) {i j : Nat} {o o' : Out.Section} (ne : i ≠ j)
+      (f : a.outputs[i]? = some o) (f' : a.outputs[j]? = some o') (l : o.flags.val.testBit 1) (l' : o'.flags.val.testBit 1) :
+      R o o' ∨ R o' o := by
+    obtain ⟨p,pi,po⟩ := find f l
+    obtain ⟨q,qi,qo⟩ := find f' l'
+    obtain ⟨x,rfl⟩ := List.getElem?_eq_some_iff.mp po
+    obtain ⟨y,rfl⟩ := List.getElem?_eq_some_iff.mp qo
+    rcases Nat.lt_trichotomy p q with u|rfl|u
+    · exact .inl (List.pairwise_iff_getElem.mp all_ p q x y u)
+    · exact absurd (Option.some.inj (pi.symm.trans qi)) ne
+    · exact .inr (List.pairwise_iff_getElem.mp all_ q p y x u)
+  have among {o : Out.Section} (mem : o ∈ a.outputs) (l : o.flags.val.testBit 1) : o ∈ ss'.map staged := by
+    obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
+    obtain ⟨i,-,g⟩ := find f l
+    exact List.mem_of_getElem? g
+  have bit {x : Nat} (h : x &&& 2 ≠ 0) : x.testBit 1 := by
+    have e := Nat.and_two_pow x 1
+    cases b : x.testBit 1
+    · rw [b] at e; exact absurd e h
+    · rfl
+  refine ⟨⟨by simp [is,n.others.1],fun k o o' f f' => ?_⟩,fun o mem t => L.aligned o (among mem t.1) t.1 t.2,
+    fun o mem t live => L.carried o (among mem t.1) t.1 t.2 live,fun i j o o' ne f f' t t' => ?_,?_,L.sound,L.order⟩
+  · rw [is] at f'
+    obtain ⟨s,g,rfl⟩ : ∃ s, outs.val[k]? = some s ∧ staged s = o := by simpa using f
+    obtain ⟨s',g',rfl⟩ : ∃ s, outs'.val[k]? = some s ∧ staged s = o' := by simpa using f'
+    exact kept k s s' g g'
+  · rcases pairs L.apart ne f f' t.1 t'.1 with h|h
+    · exact .inl (h t'.1 t.2 t'.2)
+    · exact .inr (h t.1 t'.2 t.2)
+  · rintro k i ⟨o,f,bits,l,lo,hi⟩
+    have l := bit l
+    have at_ := L.files o (among (List.mem_of_getElem? f) l) l bits (by omega)
+    refine ⟨by omega,by omega,?_⟩
+    rintro m ne ⟨o',f',bits',l',lo',hi'⟩
+    have l' := bit l'
+    rcases pairs L.separate ne f' f l' l with h|h
+    · have := h l bits' bits; omega
+    · have := h l' bits bits'; omega
+
+#print axioms sited
+
+/-- The field `framed`: `.eh_frame` and `.eh_frame_hdr` are read-only data with bytes in the file. -/
+theorem framed {before : List Out.Section} (S : Sited before a) {s : BaldStage.Sections} {p : bald_output_apply_types.bald_layout_placement.Segment}
+    {i j : Nat} {o e : Out.Section} (ne : i ≠ j) (frames : s.frames = [i,j]) (at_ : a.outputs[i]? = some o) (at' : a.outputs[j]? = some e)
+    (kinds : ∀ q ∈ [o,e], q.sh_type.val ≠ 8 ∧ q.flags.val.testBit 1 ∧ BaldStage.access q.flags.val = 4 ∧ 0 < q.size.val)
+    (header : p.vaddr = e.addr ∧ p.offset = e.offset ∧ p.filesz = e.size ∧ p.memsz = e.size) : BaldStage.Framed s a p o e := by
+  have takes {q : Out.Section} (mem : q ∈ [o,e]) : Takes q := ⟨(kinds q mem).2.1,fun t => (kinds q mem).1 t.2⟩
+  have there {q : Out.Section} (mem : q ∈ [o,e]) : q ∈ a.outputs := by
+    rcases List.mem_cons.mp mem with rfl|mem
+    · exact List.mem_of_getElem? at_
+    · obtain rfl := List.mem_singleton.mp mem
+      exact List.mem_of_getElem? at'
+  refine ⟨⟨i,j,frames,at_,at'⟩,fun q mem => ⟨(kinds q mem).1,(kinds q mem).2.2.1,S.carried q (there mem) (takes mem) (kinds q mem).2.2.2⟩,header,?_⟩
+  exact S.apart i j o e ne at_ at' (takes (by simp)) (takes (by simp))
+
+#print axioms framed
+
+end LayoutStage
