@@ -19,10 +19,10 @@ CORES = os.cpu_count() or 1
 
 
 class Linker:
-    """A linker as the sandbox sees it. `path` is None for the one that the build itself used."""
+    """A linker as the sandbox sees it. `path` is None for the one that the build itself used. `extra` is added to each command."""
 
-    def __init__(self, path=None, name=None, label=None):
-        self.path, self.name, self.label = path, name, label
+    def __init__(self, path=None, name=None, label=None, extra=()):
+        self.path, self.name, self.label, self.extra = path, name, label, extra
         self.binds, self.env, self.reference = [], {}, path is None
         if path is None:
             self.id = "default"
@@ -31,7 +31,7 @@ class Linker:
         else:
             self.id = f"bald-{sha256(path)[:12]}"
             self.binds, self.env = [(stage(Path(path), self.id), "/L", False)], {"LD_LIBRARY_PATH": "/L"}
-        self.id += f"-as-{name}" if name else ""
+        self.id += (f"-as-{name}" if name else "")+"".join("-with-"+re.sub(r"[^\w=.]+", "-", arg).strip("-") for arg in extra)
 
     def command(self, link):
         # As plain `ld` Bald acts like LLD, but here GNU ld is the reference.
@@ -91,7 +91,7 @@ def link_jobs(unit, linker, numbers, place="/out/{number}", extra=(), env=()):
         folder = place.format(number=number, out=key_of(link["out"])[:16])
         exe, name = linker.command(link)
         output = f"{folder}/{os.path.basename(link['out'])}"
-        jobs.append(dict(id=str(number), exe=exe, argv=[name, *compare.history.elsewhere(link["argv"], output), *extra], cwd="/", mkdir=folder,
+        jobs.append(dict(id=str(number), exe=exe, argv=[name, *compare.history.elsewhere(link["argv"], output), *linker.extra, *extra], cwd="/", mkdir=folder,
                          env={**RUN_ENV, **linker.env, **dict(env)}, timeout=LINK_SECONDS, out=output))
     return jobs
 

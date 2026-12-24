@@ -1,5 +1,5 @@
 # Written by `corpus.py pin`. `modes`, `args` and `env` can be edited; README.md says what they mean.
-abi_stable = { version = "0.11.3", sha256 = "69d6512d3eb05ffe5004c59c206de7f99c34951504056ce23fc953842f12c445", modes = ["debug", "release"] }
+abi_stable = { version = "0.11.3", sha256 = "69d6512d3eb05ffe5004c59c206de7f99c34951504056ce23fc953842f12c445", modes = ["debug", "release"], args = ["--features", "testing"] }
 actix-web = { version = "4.24.2", sha256 = "94b14233b4059049320d50468233bcfdb548feeaa8bb70d1f5feb9552b3a2684", modes = ["debug", "release", "edit"] }
 addr2line = { version = "0.27.1", sha256 = "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4", modes = ["debug", "release"] }
 aes = { version = "0.9.4", sha256 = "fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1", modes = ["debug", "release"] }
@@ -15,7 +15,7 @@ async-lock = { version = "3.5.0", sha256 = "0876700b0d007ad25d5508865a4259c3af9a
 async-std = { version = "1.13.2", sha256 = "2c8e079a4ab67ae52b7403632e4618815d6db36d2a010cfe41b02c1b1578f93b", modes = ["debug", "release", "edit"] }
 async-trait = { version = "0.1.92", sha256 = "82f6aeea286b8eb4dd3431a1be1b59d290ace00f5bfd8e2a159bc2a05e2c1667", modes = ["debug", "release"] }
 atuin = { version = "18.29.0", sha256 = "1dfc129f5d1d95db6f8457274a0f6d1ec64e7ec755ec3cecb39c56f51c5ee2c7", modes = ["debug", "release"] }
-aws-lc-rs = { version = "1.20.0", sha256 = "2dbbdc8722ddc7f6da71858a981715a41419aec33c97fee383567cece1b67ba8", modes = ["debug", "release", "musl", "nopie", "bfd"] }
+aws-lc-rs = { version = "1.20.0", sha256 = "2dbbdc8722ddc7f6da71858a981715a41419aec33c97fee383567cece1b67ba8", modes = ["debug", "release", "musl", "nopie", "bfd"], args = ["--examples"] }
 axum = { version = "0.8.9", sha256 = "31b698c5f9a010f6573133b09e0de5408834d0c82f8d7475a89fc1867a71cd90", modes = ["debug", "release", "split"] }
 backtrace = { version = "0.3.77", sha256 = "42f4220217f3288537b83684130f42fad43320b1c3b805f1910d683d52ded24f", modes = ["debug", "release", "split", "static", "nopie", "dylib", "bfd"] }
 bandwhich = { version = "0.23.1", sha256 = "3b85de09875273af753083195f08b5b5d553e92afeea2666070627e8fcafce22", modes = ["debug", "release"] }
@@ -31,7 +31,7 @@ bore-cli = { version = "0.6.0", sha256 = "4af1367da96d5aa80e51e18aa9dd463df927fb
 bottom = { version = "0.15.0", sha256 = "f9bbec11a8e1f1780e16594bf1fe074008de5b25e32cae7de4bd5a40d304b923", modes = ["debug", "release", "lto", "abort"] }
 broot = { version = "1.63.0", sha256 = "db5e1e1567b5734dc35455478fcd4c6e87e6e65d7f6b509161c08c223e7405b2", modes = ["debug", "release", "lto", "abort"] }
 brotli = { version = "9.1.6", sha256 = "3f0a0059e8bade81e72d4f7f1c4a13f23b8463f325e2c847b0eb144fd795d8d2", modes = ["debug", "release"] }
-bstr = { version = "1.14.0", sha256 = "a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214", modes = ["debug", "release"] }
+bstr = { version = "1.14.0", sha256 = "a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214", modes = ["debug", "release"], args = ["--examples"] }
 bumpalo = { version = "3.20.4", sha256 = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db", modes = ["debug", "release"] }
 bytemuck = { version = "1.25.2", sha256 = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797", modes = ["debug", "release"] }
 bytes = { version = "1.12.2", sha256 = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c", modes = ["debug", "release"] }
@@ -71,7 +71,7 @@ curve25519-dalek = { version = "5.1.0", sha256 = "94c1aa5a9b7626ed65ac0cf5ea9d4f
 cxx = { version = "1.0.206", sha256 = "e19ec635c6449d7e7eb7cd21c5ffe4d500a5197e7c3458914313375e298712e7", modes = ["debug", "release"] }
 darling = { version = "0.24.1", sha256 = "ed17f5901b6630b993ca003def43f2f8ef4014fc13b047b57aad617ff32bc2ec", modes = ["debug", "release"] }
 dashmap = { version = "6.2.1", sha256 = "e6361d5c062261c78a176addb82d4c821ae42bed6089de0e12603cd25de2059c", modes = ["debug", "release"] }
-derive_more = { version = "2.1.1", sha256 = "d751e9e49156b02b44f9c1815bcb94b984cdcc4396ecc32521c739452808b134", modes = ["debug", "release"] }
+derive_more = { version = "2.1.1", sha256 = "d751e9e49156b02b44f9c1815bcb94b984cdcc4396ecc32521c739452808b134", modes = ["debug", "release"], args = ["--features", "full"] }
 diesel = { version = "2.4.1", sha256 = "1ac315e5813dd853251e69c1606af087992f6018c73a9e9d19d3b75ff676d35e", modes = ["debug", "release"] }
 difftastic = { version = "0.72.0", sha256 = "ae78b09b57d6b44e813c02e0a97a2ce04478892a001868be21e4166d2990905a", modes = ["debug", "release"] }
 displaydoc = { version = "0.2.7", sha256 = "c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8", modes = ["debug", "release"] }
@@ -121,7 +121,6 @@ humantime = { version = "2.4.0", sha256 = "15cdd26707701c53297e2fa6afb323d55fbc1
 hyper = { version = "1.13.1", sha256 = "0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c", modes = ["debug", "release", "split"] }
 hyper-util = { version = "0.1.22", sha256 = "94af64f0498600fb68aac31ebe9a148489f3f12b989fc22072be2b82368e268a", modes = ["debug", "release"] }
 hyperfine = { version = "2.0.0", sha256 = "aca5e6f74c882defe4f5faa41fd8be7ff4fb9ebaaf050b62a517490f8632b3c4", modes = ["debug", "release", "edit"] }
-iced-x86 = { version = "1.22.0", sha256 = "c23ad4d19dca41180e835ef6fbd2c1ee655777eca086ad80dd517e0513322879", modes = ["debug", "release"] }
 idna = { version = "1.1.0", sha256 = "3b0875f23caa03898994f6ddc501886a45c7d3d62d04d2d90788d47be1b1e4de", modes = ["debug", "release"] }
 image = { version = "0.25.10", sha256 = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104", modes = ["debug", "release", "dylib"] }
 indexmap = { version = "2.15.0", sha256 = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78", modes = ["debug", "release"] }
@@ -166,11 +165,11 @@ mio = { version = "1.2.6", sha256 = "2cdc282e00476816b4c0672d24e3cbf09caf9fef491
 mlua = { version = "0.12.3", sha256 = "b9d9ed6deb2d17dbd89b71140f7fb8c6a3e5d897cd1bbc82ffaec1658bed6983", modes = ["debug", "release"] }
 monolith = { version = "2.12.0", sha256 = "5ff4ddaa02a3548c9b22ecb0fede93109eb9b6e4003858f9d131db4b32b8c354", modes = ["debug", "release", "musl", "static"] }
 mozjpeg-sys = { version = "2.2.3", sha256 = "7f0dc668bf9bf888c88e2fb1ab16a406d2c380f1d082b20d51dd540ab2aa70c1", modes = ["debug", "release"] }
-naga = { version = "31.0.1", sha256 = "17ba9a16a6cd50901d4f029de1ad351bd014bcc23d883c66f1911b0f27b7f508", modes = ["debug", "release"] }
+naga = { version = "31.0.1", sha256 = "17ba9a16a6cd50901d4f029de1ad351bd014bcc23d883c66f1911b0f27b7f508", modes = ["debug", "release"], args = ["--all-features"] }
 nalgebra = { version = "0.35.0", sha256 = "adc43a60c217b0c6ff46e47f26911015ad8d2e5a8be1af668c67e370d99a4346", modes = ["debug", "release", "dylib"] }
 navi = { version = "2.24.0", sha256 = "f34c1bb044007957e74ab225c01efa9de45a73329968626efa0c48b5395a1da9", modes = ["debug", "release", "musl", "static"] }
 ndarray = { version = "0.17.2", sha256 = "520080814a7a6b4a6e9070823bb24b4531daac8c4627e08ba5de8c5ef2f2752d", modes = ["debug", "release", "dylib"] }
-nix = { version = "0.32.0", sha256 = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc", modes = ["debug", "release"] }
+nix = { version = "0.32.0", sha256 = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc", modes = ["debug", "release"], args = ["--all-features"] }
 nom = { version = "8.0.0", sha256 = "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405", modes = ["debug", "release"] }
 num-bigint = { version = "0.5.1", sha256 = "93e7820bc0a80a0238e650327316f929ba18d5be054b647490a3a6a339f3e7c0", modes = ["debug", "release"] }
 num-traits = { version = "0.2.19", sha256 = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841", modes = ["debug", "release"] }
