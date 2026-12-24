@@ -464,7 +464,7 @@ impl<'proof> State<'proof> {
         fixed.extend_from_slice(&[0; 8]);
         fixed.extend_from_slice(&self.generation.0);
         blob(&mut fixed, &self.overflow_users);
-        blob(&mut fixed, &self.symtab_policy);
+        blob(&mut fixed, bald_pe_incr_symbol_policy::split_labels(&self.symtab_policy).0);
         self.names.encode(&mut fixed);
         put(&mut fixed, usize::from(self.roots.is_some()));
         if let Some(roots) = &self.roots {
@@ -677,7 +677,7 @@ impl<'proof> State<'proof> {
         let mut fixed = Cursor::new(body.get(8..8usize.checked_add(len)?)?);
         let generation = Generation(fixed.array::<16>()?);
         let overflow_users = fixed.blob()?.to_vec();
-        let symtab_policy = fixed.blob()?.to_vec();
+        let mut symtab_policy = fixed.blob()?.to_vec();
         let names = bald_pe_incr_names::Names::parse(&mut fixed)?;
         let mut roots = if fixed.flag()? {
             Some(Box::new(if bald_pe_incr_container::has_order(bytes) {
@@ -906,7 +906,7 @@ impl<'proof> State<'proof> {
             stand_ins.push((u128::from_le_bytes(c.array::<16>()?), u32::from_le_bytes(c.array::<4>()?)));
         }
         let code = bald_pe_incr_refs::CodeReferences::decode(c.blob()?)?;
-        let symbol_shapes = bald_pe_incr_symbol_policy::read_shapes(&mut c, &symtab_policy, objects.len())?;
+        let symbol_shapes = bald_pe_incr_symbol_policy::read_shapes(&mut c, &mut symtab_policy, objects.len())?;
         let ordered = bald_pe_incr_ordered_state::Groups::decode_option(ordered_seed, &mut c, objects.len())?;
         if let Some(roots) = &mut roots {
             if !roots.valid_owners(objects.len()) {
