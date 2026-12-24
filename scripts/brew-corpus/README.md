@@ -52,6 +52,7 @@ Needs Apple silicon and about 100 GB. Everything is kept in `$BREW_CORPUS`
    shaders, run `provision.sh` with `METAL=1` and the proxy, with
    `gdmf.apple.com`, `mesu.apple.com`, `devimages-cdn.apple.com` and
    `updates.cdn-apple.com` allowed and the system proxy set as in `build.sh`.
+   Restart the guest afterwards, and check that `xcrun metal --version` works.
 4. Download `https://formulae.brew.sh/api/formula.json`.
 
 ## Running
