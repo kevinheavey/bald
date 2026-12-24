@@ -1,13 +1,13 @@
 #!/bin/bash
-# build.sh FORMULA capture|bald [xcode]: dependencies from bottles, the formula from source, then its test.
+# build.sh FORMULA capture|bald [xcode|clt]: dependencies from bottles, the formula from source, then its test.
 set -u
 . /opt/corpus/env.sh
 formula=$1 mode=$2 xcode=${3:-}
 work=/private/tmp/corpus
 rm -rf $work; mkdir -p $work/logs; rm -f /opt/corpus/mode
 cp "/Volumes/My Shared Files/input/bald" /opt/corpus/ld64.lld; chmod 755 /opt/corpus/ld64.lld
-if [ "$xcode" = xcode ]; then
-    sudo xcode-select -s /Applications/Xcode.app
+[ "$xcode" = xcode ] && sudo xcode-select -s /Applications/Xcode.app
+if [ -n "$xcode" ]; then
     # Swift's package manager reads the system's proxy, and needs an address to
     # believe that it is online. The card still leads nowhere (vm.py).
     networksetup -listallnetworkservices | sed 1d | while read -r service; do
@@ -15,6 +15,8 @@ if [ "$xcode" = xcode ]; then
         sudo networksetup -setwebproxy "$service" 127.0.0.1 3128
         sudo networksetup -setsecurewebproxy "$service" 127.0.0.1 3128
     done >/dev/null 2>&1
+    # The settings can take a minute to apply.
+    for _ in $(seq 120); do scutil --proxy | grep -q HTTPSProxy && break; sleep 1; done
 fi
 step() {
     local name=$1 start=$SECONDS; shift
