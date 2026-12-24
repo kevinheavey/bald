@@ -225,7 +225,7 @@ alignment and a segment with the right permissions, and the patched file is the 
 
 | Part | Says | Proved about the shipped Rust |
 | --- | --- | --- |
-| `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([OwnRooms](../verification/aeneas/OwnRooms.lean): `again_claims`, `fresh_claims`). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)) |
+| `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([OwnRooms](../verification/aeneas/OwnRooms.lean): `again_claims`, `fresh_claims`). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)). An old place is only used again if no global name is in it or at its end ([PlainPlaces](../verification/aeneas/PlainPlaces.lean)) |
 | `Follows` | What stays reads no name that moved, so every row of a table that names a moved place is written again | The rows of a definition ([DefinitionRows](../verification/aeneas/DefinitionRows.lean)), the unwind records and their search table ([EhMove, EhRows and FdeTable](aeneas.md)). For sections this is stream 95 |
 | `Did` | The patch wrote the new pieces, cleared what they left, and wrote nothing else | Copies within the file ([CopyPlan](../verification/aeneas/CopyPlan.lean)) |
 
@@ -241,7 +241,7 @@ alignment and a segment with the right permissions, and the patched file is the 
 
 - That `lay_out` makes only the claims of `ReplacedRooms`, in order: Aeneas cannot join the borrows of its loop. The calls between
   `stays`, `Own::take`, `Cursor::take` and `Taken::push` are read. So is `Own::take`, which asks each kind of place in turn.
-- That `bald_elf_replace_own::places` leaves out the ranges with names, and that `first` puts the segments above the image.
+- That `first` puts the patch's segments above the image.
 - `Follows` for the rows of `.symtab` that stay, dynamic relocations, dynamic tables and headers, and `Did` for the writes as a whole.
 
 **Tested** by [replaced_link.py](../verification/replaced_link.py), in CI with fixed seeds. It edits C and C++ programs: functions and data grow,

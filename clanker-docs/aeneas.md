@@ -958,7 +958,9 @@ The suite replaced 379 Kani harnesses:
   a `BTreeMap` without values, as in Rust. `Own::take`, which asks each kind of place in turn, has no proof: the library's
   `find_map` does not return what its closure borrows.
 - [StaysPut](../verification/aeneas/StaysPut.lean): where a section stays, every global name in it keeps its address and room, and the
-  place is aligned, in a segment with the right permissions and in one old range. [Both serve](link-cache.md#what-a-patch-leaves-that-moves-or-adds-sections)
+  place is aligned, in a segment with the right permissions and in one old range.
+  [PlainPlaces](../verification/aeneas/PlainPlaces.lean): `places` offers an old range again only if no address of a global name
+  is in it or at its end. [All three serve](link-cache.md#what-a-patch-leaves-that-moves-or-adds-sections)
   the proof that no two sections share a byte.
 - [CopyOwners](../verification/aeneas/CopyOwners.lean): a patch finds the same strong owner of a name
   as the full link, or the same collision, for any definitions in any order. It compares with the rule

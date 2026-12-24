@@ -69,6 +69,10 @@ of the production source. Each must produce the recorded wrong result
 before the corresponding proof fails. [Rust tests](../crates/bald-elf-replace-spans/tests/cursor.rs)
 also check exact fit, refusal, retry, and a zero-only image.
 
+[OwnRooms](../verification/aeneas/OwnRooms.lean) follows the shipped set of free rooms itself. A section gets aligned bytes
+inside of one room, and all that is left stays apart from them. [The places of a patch](link-cache.md#what-a-patch-leaves-that-moves-or-adds-sections)
+shows how this and the proofs about pinned sections give every section bytes of its own.
+
 [Control checks](../verification/aeneas/control/Allocation.lean) cover
 the room comparison, the miss cache, the bounded candidate search and
 the handoff from `lay_out`. Swapping the checked branches must affect the
