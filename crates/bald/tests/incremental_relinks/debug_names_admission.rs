@@ -81,3 +81,35 @@ fn debug_name_refusals_rebuild_current_names_and_keep_timestamp_nulls() {
         }
     }
 }
+
+/// Clang labels each `.debug_names` with a `$d` symbol on AArch64 and RISC-V,
+/// which goes when the link merges the sections.
+#[test]
+fn edits_beside_merged_debug_names_list_each_symbol_once() {
+    for triple in ["aarch64-linux-gnu", "riscv64-linux-gnu"] {
+        let dir = &bald_test_support_drivers::scratch_dir();
+        let compile = |name: &str, source: &str, debug: &[&str]| {
+            let target = format!("--target={triple}");
+            let flags = [&target, "-O1", "-ffreestanding", "-funwind-tables", "-ffunction-sections", "-fdata-sections"];
+            bald_test_support_incremental::clang_object(dir, name, "c", source, &[&flags, debug].concat());
+        };
+        compile("entry", "int later(int); int entry(void) { return later(1); }", &["-gdwarf-5", "-gpubnames"]);
+        for factor in [70000, 70001, 70002] {
+            let edit = format!(
+                "#define W __attribute__((weak))\nextern int absent W; W int kept = 5;\n\
+                 W __attribute__((noinline)) int helper(int x) {{ volatile int a = {factor}; return a * x; }}\n\
+                 W int later(int x) {{ return helper(x) + kept + (&absent != 0); }}\n"
+            );
+            compile("edit", &edit, &[]);
+            let mut command = crate::support::relink_mode(dir, false, true);
+            command.args(["--no-fork", "--stats", "--debug-names", "-e", "entry", "-o", "out", "entry.o", "edit.o"]);
+            checked(&mut command);
+            let table = command_in("llvm-readelf", dir).args(["-sW", "out"]).checked_output();
+            let table = String::from_utf8(table.stdout).unwrap();
+            for name in ["entry", "later", "helper", "kept", "absent", "edit.c"] {
+                let rows = table.lines().filter(|row| row.split_whitespace().last() == Some(name)).count();
+                assert_eq!(rows, 1, "{triple} {factor} {name}: {table}");
+            }
+        }
+    }
+}
