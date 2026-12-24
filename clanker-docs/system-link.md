@@ -625,7 +625,8 @@ inputs for this, not the earlier links:
 - Everything that takes the address of a function must get the same one, old or new. Calls
   may go to either.
 - The jump may not overlap a compared section or another jump. If a frame record covers it, that must
-  describe a function entry.
+  describe a function entry, or be the function's old one, which starts at the old address and changes
+  nothing before the end of the jump. Bald leaves that where an unchanged file's copy of an inline function gives way.
 - With indirect branch tracking, an old address that is taken needs ENDBR64. A PLT
   entry needs it only if its address is taken, since Bald adds entries without it for direct calls.
 
@@ -643,7 +644,7 @@ function differently, which is not compared.
 
 [The test](../verification/system_link_compare_moved.py) edits static and dynamic programs and libraries through Bald, and
 compares each file with the current and neighboring versions of the inputs. It also damages the
-jumps, changes one of two equal pointers, and compares files from all four linkers with inputs that have lost an
+jumps and an old frame record, changes one of two equal pointers, and compares files from all four linkers with inputs that have lost an
 export, a library function, a resolver or a table entry.
 
 ### Random histories

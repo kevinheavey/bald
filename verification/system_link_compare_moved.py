@@ -241,6 +241,59 @@ def history(bench, check, where, name, compile_flags, driver, shared):
     return moves, damaged
 
 
+# Inline functions that the last file always has a copy of, and the first one in turn.
+INLINE = ["inline int %s(int x) { int y = seen(x+%d); return y*3+seen(x); }\n" % copy for copy in [("one", 1), ("two", 2)]]
+USER = "int seen(int); "+"".join(INLINE)+"int seen(int x) { return x+1; } int user(int x) { return one(x)+two(x); }"
+
+
+def outlived(bench, check, where, name, protection):
+    """An earlier file gets a copy of an inline function, so an unchanged file's copy gives way. Its old
+    unwind record can stay with the jump there."""
+    where = where/f"outlived{name}"
+    where.mkdir()
+    linker = where/"ld.bfd"
+    linker.symlink_to(bench.linkers["bald"])
+    env = {**os.environ, "BALD_INTERNAL_REPLACE_SPACING": "0", "BALD_CACHE": str(where/"cache")}
+    first, last, out = str(where/"first.o"), str(where/"last.o"), where/"out"
+    args = [a for a in bench.argv("g++", "-pie", first, last, "-Wl,--incremental", "-o", str(out))]
+
+    def compile_(source, path):
+        run("g++", "-O0", "-fPIE", protection, "-xc++", "-c", "-", "-o", path, source=source)
+    compile_(USER, last)
+    left = 0
+    for i in [0, 0, 1, 0, 1]:
+        call = ["one(3) != 19", "two(3) != 22"][i]
+        compile_(f"int seen(int); int user(int); {INLINE[i]} int main(void) {{ return {call} || user(3) != 41; }}", first)
+        p = subprocess.run([linker, "--stats", "--no-fork", *args], env=env, text=True, capture_output=True)
+        require(p.returncode == 0, (name, p.stderr))
+        check(out, args)
+        run(out)
+        good = out.read_bytes()
+        for spot in old_records(good, out):
+            left += 1
+            # The caller's frame may not change before the jump.
+            data = bytearray(good)
+            data[spot] = 0x40
+            (where/"bad").write_bytes(data)
+            check(where/"bad", args, failure="incorrect unwind information")
+    require(left, (name, "no old unwind record at a jump"))
+
+
+def old_records(data, path):
+    """Where the unwind records of a file that cover a jump to a moved inline function first change the address."""
+    row = next(row.split() for row in run("readelf", "-SW", str(path)).replace("[ ", "[").splitlines() if ".eh_frame_hdr" in row)
+    base = int(row[3], 16)
+    table = at(data, base)
+    count, = struct.unpack_from("<I", data, table+8)
+    rows = dict(struct.unpack_from("<ii", data, table+12+8*i) for i in range(count))
+    names = symbols(str(path))
+    for name in ("_Z3onei", "_Z3twoi"):
+        for jump in jumps_to(data, names[name][0]):
+            for start in (jump, jump-4):
+                if start-base in rows and data[(spot := at(data, base+rows[start-base])+17)] >> 6 == 1:
+                    yield spot
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -259,8 +312,11 @@ def main():
              for tag, more in [("", []), ("-ibt", protect)]]
     with tempfile.TemporaryDirectory(prefix="link-moved-") as root, ThreadPoolExecutor(4) as pool:
         left = pool.submit(leftovers, bench, check, Path(root))
+        kept = [pool.submit(outlived, bench, check, Path(root), tag, more) for tag, more in [("", "-fcf-protection=none"), ("-ibt", *protect)]]
         jobs = [pool.submit(history, bench, check, Path(root), *case) for case in cases]
         results = [job.result() for job in jobs]
+        for job in kept:
+            job.result()
     print(f"compared {len(EDITS)*len(cases)} files after {sum(m for m, _ in results)} moves, "
           f"and rejected stale files and {sum(d for _, d in results)} with damaged jumps "
           f"and {left.result()} with something left over")
