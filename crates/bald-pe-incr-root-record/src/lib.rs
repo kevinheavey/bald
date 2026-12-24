@@ -124,6 +124,7 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
     let mut sources: std::collections::BTreeSet<_> =
         p.alternate_by_source.keys().chain(p.coff_weak_by_source.keys()).copied().collect();
     let mut candidates = Vec::new();
+    let mut keys = private::Keys::default();
     let direct = p.weak_aliases.is_empty() && p.directive_aliases.is_empty();
     for &(name, def) in observed {
         if !direct
@@ -133,7 +134,7 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
         {
             sources.insert(name);
         }
-        if let Some(candidate) = private::candidate(par, inputs, name, def) {
+        if let Some(candidate) = private::candidate(par, inputs, &mut keys, name, def) {
             candidates.push(candidate);
         }
         if def.source().is_none()
@@ -158,5 +159,5 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
             }
         }
     }
-    private::finish(par, inputs, candidates, roots)
+    private::finish(par, inputs, &mut keys, candidates, roots)
 }
