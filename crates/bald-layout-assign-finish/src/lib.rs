@@ -1,3 +1,6 @@
+//! The last step of the ELF layout.
+pub mod entry;
+
 use anyhow::{Context, Result};
 use bald_got_key::GotTarget;
 use rustc_hash::FxHashMap;
@@ -172,29 +175,13 @@ pub fn finish<'link>(par: &bald_par::Par, inputs: FinishInputs<'_, 'link>) -> Re
 
     let defined = resolution.lookup_idx(entry).and_then(|id| {
         let global = &resolution.globals[id.index()];
-        match global.def {
-            // GNU ld treats a dependency's section-defined entry as missing:
-            // its runtime address belongs to the dependency. SHN_ABS is usable.
-            Definition::Dynamic { source, .. } if !opts.lld => {
-                let symbol = dsos[source.dso()?.index()].defs.get(global.name())?;
-                symbol.is_absolute().then_some(symbol.value)
-            }
-            Definition::Dynamic { source, .. } if source.dso().is_none() => None,
-            // A symbol named only by the entry root is still undefined.
-            Definition::WeakUndef if global.strong_ref() == Some(bald_resolve_types::StrongReference::Forced) => None,
-            Definition::Section(_)
-            | Definition::Common { .. }
-            | Definition::LinkerDefined
-            | Definition::Absolute { .. }
-            | Definition::WeakUndef
-            | Definition::DeferredUndef
-            | Definition::Dynamic { .. }
-            | Definition::DiscardedCommon { .. } => global.value(resolution.values.get(id)),
-        }
+        entry::defined(global, resolution.values.get(id), opts.lld, |source| {
+            let symbol = dsos[source.dso()?.index()].defs.get(global.name())?;
+            symbol.is_absolute().then_some(symbol.value)
+        })
     });
     let entry_addr = match defined {
-        Some(addr) if thumb_entry => addr | 1,
-        Some(addr) => addr,
+        Some(addr) => entry::address(addr, thumb_entry),
         // ld.lld never falls back to `.text`.
         None => missing_entry(entry, shared || opts.lld, opts.lld, arch, &sections.outsecs, |what| {
             if entry_warning {
