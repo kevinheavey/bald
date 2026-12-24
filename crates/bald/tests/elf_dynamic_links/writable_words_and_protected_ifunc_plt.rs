@@ -186,6 +186,21 @@ fn x86_64_gnu_writable_pc_relative_word_to_copy_relocated_object_binds_to_the_co
     );
 }
 
+/// A symbol from an assembly file can have a size and no type. GNU ld
+/// copies it into the executable, as it does an object.
+#[test]
+fn x86_64_gnu_sized_library_data_without_a_type_is_copied() {
+    let Some(t) = TestDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
+    let lib_obj = mc(&t, "x86_64-linux-gnu", "bare", ".globl bare\n.data\n.size bare,8\nbare: .quad 7\n");
+    let lib = link(&t, None, "libbare.so", &["-shared"], &[&lib_obj]);
+    let main = mc(&t, "x86_64-linux-gnu", "main", ".globl _start\n.text\n_start: mov bare(%rip), %rax\n ret\n");
+    for mode in ["-no-pie", "-pie"] {
+        let args = [mode, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"];
+        let image = link(&t, None, "bare.out", &args, &[&main, &lib]);
+        assert_eq!(dyn_relocs(&image), [("R_X86_64_COPY".to_owned(), "bare".to_owned())], "{mode}");
+    }
+}
+
 #[test]
 fn riscv_gnu_protected_ifunc_plt_slot_is_irelative() {
     let Some(t) = TestDir::with_tools(&["llvm-mc", "llvm-readelf"]) else { return };
