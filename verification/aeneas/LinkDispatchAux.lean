@@ -25,9 +25,10 @@ theorem symbol (n : Std.U32) :
 
 theorem noSymbolic (i : ApplyInput) (n : Std.U32)
     (ix : i.sym_idx = UScalar.cast .Usize n) (pie : i.layout.pie = false) :
-    bald_output_apply_types.RelocationLayout.impl.symbolic_rela_word
+    bald_output_apply_types.RelocationLayout.impl.symbolic_rela_word32
       i.layout i.obj i.resolution i.job i.sym_idx = ok false := by
-  simp [bald_output_apply_types.RelocationLayout.impl.symbolic_rela_word,
+  simp [bald_output_apply_types.RelocationLayout.impl.symbolic_rela_word32,
+    bald_output_apply_types.RelocationLayout.impl.symbolic_rela_word,
     InputSectionId.impl.section,SectionId.impl.index,InputSectionId.impl.file,ix,
     symbol,InputSymbolId.impl.new,pie]
 

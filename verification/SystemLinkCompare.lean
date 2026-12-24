@@ -1350,12 +1350,17 @@ private def promised (v : View) (b : ByteArray) : Result Nat := do
       walk fuel next
   walk (s.filesz+1) 16
 
-/-- The loader finds the definitions of this file in each hash table. -/
+/-- The loader finds the definitions of this file in each hash table. Without section headers, only
+the hash table says how many symbols there are: a patched file can have its tables far apart. -/
 private def Context.found (c : Context) : Bool :=
   let symbols := (List.range (count c.v c.b)).map (c.v.symbol c.b)
   let exports := symbols.zipIdx.filterMap fun (s,i) => if s.any View.Symbol.defined then some i else none
+  let names := symbols.map fun s => (s.map View.Symbol.name).getD []
   -- GNU ld leaves out most of a table that would have no entries.
-  exports.isEmpty || Dynamic.checkHashes c.b c.v.segments c.v.tags (symbols.map fun s => (s.map View.Symbol.name).getD []) exports
+  exports.isEmpty || if number c.b 40 8 != 0 then Dynamic.checkHashes c.b c.v.segments c.v.tags names exports else
+    match Dynamic.HashIndex.decodeCounted c.b c.v.segments c.v.tags names.length with
+    | .ok tables => tables.all (·.valid names exports)
+    | .error _ => false
 
 /-- What the loader is asked to do with the file as a whole. -/
 private def Context.whole (c : Context) : Result Unit := do

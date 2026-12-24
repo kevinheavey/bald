@@ -59,6 +59,9 @@ def bald_reloc.symbolic_word_gidx (_ : ObjectFile) (_ : Resolution)
     (_ : bald_layout_types.GlobalSet × Slice Std.U8) (_ : Std.Usize) (_ : InputSymbolId)
     (_ : Bool) : Result (Option GlobalId) := fail .panic
 
+def bald_reloc.base_relative_target_cached (_ : ObjectFile) (_ : Resolution)
+    (_ : Slice Std.U8) (_ : InputSymbolId) : Result Bool := fail .panic
+
 namespace bald_output_apply_types.RelocationLayout.applied_symbolic_word
 def closure.Insts.CoreOpsFunctionFnOnceTupleUnappliedPlacesBool.call_once
     (_ : closure) (_ : UnappliedPlaces) : Result Bool := fail .panic
