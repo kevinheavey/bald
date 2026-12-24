@@ -20320,6 +20320,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-par",
+ "bald-pe-comdat",
  "bald-pe-incr-model",
  "bald-pe-incr-ordered-state",
  "bald-pe-incr-refs",

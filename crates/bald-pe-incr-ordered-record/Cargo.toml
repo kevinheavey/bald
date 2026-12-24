@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-par.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
+bald-pe-comdat.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-incr-ordered-state.workspace = true
 bald-pe-incr-refs.workspace = true
