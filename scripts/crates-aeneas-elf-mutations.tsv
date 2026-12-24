@@ -198,6 +198,7 @@ CrelPacked	input-parse	reloc-records:src/lib.rs	symbol >> (32 - KIND_BITS) != 0 
 CrelTight	input-parse	elf-crel:src/lib.rs	table.count() > bytes.len() - table.pos	table.count() >= bytes.len() - table.pos	some [(0, 0, 0)]	none	CrelReturns	parse_yields
 FieldEnd	input-parse	input-relocations:src/decoded.rs	width + skip <= size - row.r_offset	width + skip < size - row.r_offset	some [-2]	none	CrelWords	addends_yields
 RowAtEnd	input-parse	reloc-records:src/bounds.rs	r.sym() >= nsyms) || r.r_offset > size)	r.sym() >= nsyms) || r.r_offset >= size)	some true	some false	RowCheck	check_allocated_yields
+RowBehind	input-parse	reloc-records:src/bounds.rs	offset.max(row.r_offset)	offset.min(row.r_offset)	some false	some true	RowCheck	checked_rows
 ScannedName	input-parse	input-scan:src/rows.rs	[record[0], record[1], record[2], record[3]]	[record[1], record[0], record[2], record[3]]	some [2]	none	ArchiveRows	fill_hashed
 LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
 LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped
