@@ -24,6 +24,7 @@ fn execution_observations_exclude_separately_charged_inspection() {
         previous_fast: false,
         opened: Default::default(),
         first: false,
+        uncached: false,
         first_records: false,
     };
     strategy.linked(cache);

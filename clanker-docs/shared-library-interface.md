@@ -16,7 +16,7 @@ section, costs a full link and never gives a stale program.
 | Places: `e_entry`, `e_phoff`, `e_shoff`, offsets, addresses and sizes in section and program headers | The parser only follows them. A definition's place in RELRO is hashed with the definition |
 | Loaded `PROGBITS`, `NOBITS`, initializer arrays, relocations, and `.eh_frame` as `X86_64_UNWIND`: contents, names, number and places among the sections | Nothing reads the contents or the names. A definition brings its section's type, flags and alignment, and whether any section is thread-local is hashed. The room that Bald leaves for patches in a library comes and goes with these. `.gnu.warning.*` is hashed whatever its type, and so is a section with an unknown flag |
 | `PT_LOAD` and `PT_NULL` | Nothing reads them |
-| `.symtab` with its strings and the number of its local symbols, `.shstrtab`, `.debug_*`, `.zdebug_*`, `.comment`, `.gnu_debuglink`, `.gnu_debugdata`, `.gdb_index` | Nothing reads them |
+| `.symtab` with its strings and the number of its local symbols, `.shstrtab`, `.debug_*`, `.zdebug_*`, `.comment`, `.gnu_debuglink`, `.gnu_debugdata`, `.gdb_index`, the debug sections also when `-gz` compressed them | Nothing reads them |
 | The bytes of a GNU build ID, not its length | Nothing reads a library's build ID |
 | Values of the dynamic tags that hold addresses, sizes or counts of the library's own tables (`DT_STRTAB`, `DT_RELASZ`, `DT_INIT`, ...) | The parser finds tables by section headers. The tags count, in order |
 | Value and size of local dynamic symbols | The parser starts at `sh_info` |

@@ -121,7 +121,9 @@ impl std::fmt::Display for FastRelinkMiss {
             Self::CacheDisabled => "the cache is disabled for this link",
             Self::CacheUnavailable => "no compatible cache is available",
             Self::CommandChanged => "the command line changed",
-            Self::NullVetoed => "the previous link wrote side outputs or ran LTO, so it cannot be reused",
+            Self::NullVetoed => {
+                "the previous link prepared no cache, ran LTO or wrote side outputs, so nothing of it can be reused"
+            }
             Self::NullOnly => "the previous link ran LTO, so only an unchanged relink can reuse it",
             Self::ManifestMissing => "the cache has no input manifest",
             Self::OutputChanged => "the existing output changed outside the linker",

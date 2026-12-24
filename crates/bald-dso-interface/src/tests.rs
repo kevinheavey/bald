@@ -297,6 +297,28 @@ fn symbols_outside_of_sections_count_by_their_whole_value() {
     }
 }
 
+/// `-gz` compresses the debug information of a library. No link reads that either.
+#[test]
+fn compressed_debug_information_is_not_the_interface() {
+    let with = |name, kind, flags, body: &[u8]| {
+        let mut library = library();
+        library.sections.push(section(name, kind, flags, 1, body));
+        library.hashes()
+    };
+    const COMPRESSED: u64 = 0x800;
+    let plain = library().hashes();
+    assert!(plain.iter().all(Option::is_some));
+    assert_eq!(with(".debug_info", 1, COMPRESSED, b"a"), plain);
+    assert_eq!(with(".debug_str", 1, COMPRESSED | 0x30, b"another"), plain);
+    // Loaded sections cannot be compressed, and tables that a link may read are not expected to be.
+    for (name, kind, flags) in [(".debug_info", 1, COMPRESSED | 2), (".odd", 1, COMPRESSED), (".strtab", 3, COMPRESSED)]
+    {
+        let (a, b) = (with(name, kind, flags, b"a"), with(name, kind, flags, b"b"));
+        assert!(a.iter().chain(&b).all(Option::is_some), "{name}");
+        assert!(a[0] != b[0] && a[1] != b[1], "{name} {flags:x}");
+    }
+}
+
 #[test]
 fn an_unusual_library_has_no_interface() {
     let refused: &[Edit] = &[
