@@ -415,7 +415,8 @@ impl LazyTable {
     /// The first member of each archive to define a name really, where more
     /// than one member provides it.
     pub fn strong_providers(&self, entry: EntryRef<'_>) -> impl Iterator<Item = MemberIndex> + '_ {
-        self.providers.get(&entry.key()).into_iter().flatten().filter_map(|provider| provider.strong)
+        let providers: &[Provider] = self.providers.get(&entry.key()).map_or(&[], |providers| providers);
+        providers.iter().filter_map(|provider| provider.strong)
     }
 
     /// Visit the member identifying every possible provider archive.

@@ -2,17 +2,17 @@
 //! Speculation preserves the serial live set, extraction order and causes;
 //! competing providers trigger an ordered replay through `Chosen`.
 use anyhow::Result;
-use bald_resolve_extract_chosen::{Chosen, MemberSymbols, later_provider};
+use bald_resolve_extract_chosen::{Chosen, MemberSymbols, OrderedClaim, later_provider};
 use bald_resolve_extract_queue::{Cause, QueueEntry, ReadDefinition};
 use bald_resolve_extract_speculate::{drain_pool, speculate};
-use bald_resolve_extract_symbols::{raise_and_record_definitions, raise_and_record_listed, raise_definitions};
+use bald_resolve_extract_symbols::{Record, raise_and_record_definitions, raise_and_record_listed, raise_definitions};
 use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_extract_waiting::scan::Waiting;
 use bald_resolve_extract_walks::lists::MemberLists;
 use bald_resolve_lazy_buffers::seen::DefinitionSet;
 use bald_resolve_lazy_providers::MemberIndex;
 use bald_resolve_lazy_table::{Definition, EntryRef, LazyTable};
-use bald_resolve_scan_order::Visit;
+use bald_resolve_scan_order::{ScanOrder, Visit};
 use rustc_hash::FxHashMap;
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -383,6 +383,29 @@ fn pass_over(lazy: &LazyTable, chosen: &mut Chosen<'_>, passed: &mut BTreeSet<u1
         chosen.group_passes.allows(visit);
     }
 }
+/// Claims and records what `member` defines, in the ordered GNU walk.
+struct OrderedRecord<'s, 'link> {
+    chosen: &'s mut Chosen<'link>,
+    recorded: &'s mut DefinitionSet,
+    order: &'s ScanOrder,
+    member: usize,
+    archive: usize,
+    claim: OrderedClaim,
+}
+impl Record<'_> for OrderedRecord<'_, '_> {
+    #[inline]
+    fn record(&mut self, definition: EntryRef<'_>, state: Definition) {
+        let key = definition.key();
+        let duplicate = definition.dup();
+        if definition.multi() || (duplicate && state == Definition::Weak) {
+            self.chosen.claim_ordered_name(self.order, self.member, key, self.claim);
+        }
+        self.recorded.insert(key);
+        if duplicate {
+            self.chosen.walked.insert((key, self.archive));
+        }
+    }
+}
 /// Where the ordered GNU walk records a member's definitions, and their list.
 type Recorded<'s, 'table> = Option<(&'s mut DefinitionSet, Option<&'s MemberLists<'table>>)>;
 /// Decide the reference at `position`, and return the member it extracts.
@@ -460,7 +483,7 @@ where
         if claims {
             chosen.note_lld_definitions(member, symbols);
             if record_definitions.is_none() {
-                chosen.claim_names(lazy, &entry, member, Chosen::multi_names(lazy, symbols));
+                chosen.claim_multi_names(lazy, &entry, member, symbols);
             }
         }
         if !LLD {
@@ -468,20 +491,10 @@ where
                 let order = lazy.order();
                 let archive = order.archive_start(member);
                 let claim = chosen.ordered_claim(lazy, &entry, member);
-                let record = |definition: EntryRef<'_>, state| {
-                    let key = definition.key();
-                    let duplicate = definition.dup();
-                    if definition.multi() || (duplicate && state == Definition::Weak) {
-                        chosen.claim_ordered_name(order, member, key, claim);
-                    }
-                    recorded.insert(key);
-                    if duplicate {
-                        chosen.walked.insert((key, archive));
-                    }
-                };
+                let mut record = OrderedRecord { chosen, recorded, order, member, archive, claim };
                 match listed {
-                    Some((definitions, _)) => raise_and_record_listed(lazy, definitions, record),
-                    None => raise_and_record_definitions(lazy, symbols, record)?,
+                    Some((definitions, _)) => raise_and_record_listed(lazy, definitions, &mut record),
+                    None => raise_and_record_definitions(lazy, symbols, &mut record)?,
                 }
             } else {
                 raise_definitions(lazy, symbols)?;

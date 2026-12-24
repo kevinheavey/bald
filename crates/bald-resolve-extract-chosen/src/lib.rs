@@ -674,21 +674,45 @@ impl<'tracking> Chosen<'tracking> {
         let order = lazy.order();
         let claim = if Self::scan_pick(lazy, entry, member) { Claim::Scan } else { Claim::Lld };
         for (key, weak) in names {
-            if weak != 0 && !self.in_order() {
-                if let Some(&first) = self.weak_definers.get(&key) {
-                    if first != member {
-                        self.weak_pairs.push((first, member));
-                        if self.lld_watch() {
-                            *self.lld_conflict.get_mut() = true;
-                        }
-                    }
-                } else if weak == 2 {
-                    self.weak_definers.insert(key, member);
-                }
-            }
-
-            self.claim_name(order, member, claim, key);
+            self.claim_multi_name(order, member, claim, (key, weak));
         }
+    }
+    /// [`Self::claim_names`] of the names [`Self::multi_names`] finds.
+    pub fn claim_multi_names(
+        &mut self,
+        lazy: &LazyTable,
+        entry: &QueueEntry<'_>,
+        member: usize,
+        symbols: MemberSymbols<'_, '_, '_>,
+    ) {
+        let order = lazy.order();
+        let claim = if Self::scan_pick(lazy, entry, member) { Claim::Scan } else { Claim::Lld };
+        for index in 0..symbols.0.len().min(symbols.2.len()) {
+            let [name, plain] = Self::multi_names_at(lazy, symbols, index);
+            if let Some(name) = name {
+                self.claim_multi_name(order, member, claim, name);
+            }
+            if let Some(plain) = plain {
+                self.claim_multi_name(order, member, claim, plain);
+            }
+        }
+    }
+    #[inline]
+    fn claim_multi_name(&mut self, order: &ScanOrder, member: usize, claim: Claim, (key, weak): (usize, u8)) {
+        if weak != 0 && !self.in_order() {
+            if let Some(&first) = self.weak_definers.get(&key) {
+                if first != member {
+                    self.weak_pairs.push((first, member));
+                    if self.lld_watch() {
+                        *self.lld_conflict.get_mut() = true;
+                    }
+                }
+            } else if weak == 2 {
+                self.weak_definers.insert(key, member);
+            }
+        }
+
+        self.claim_name(order, member, claim, key);
     }
     /// The claim depends on immutable metadata, not definition states.
     #[inline]
@@ -713,34 +737,36 @@ impl<'tracking> Chosen<'tracking> {
     /// defined, so only a common upgrade extracts another provider.
     pub fn multi_names<'a, 'link: 'a, 'table: 'a>(
         lazy: &'a LazyTable,
-        (symbols, metadata, resolved): MemberSymbols<'a, 'link, 'table>,
+        symbols: MemberSymbols<'a, 'link, 'table>,
     ) -> impl Iterator<Item = (usize, u8)> + 'a {
-        symbols
-            .iter()
-            .zip(resolved)
-            .enumerate()
-            .flat_map(move |(index, (symbol, entry))| {
-                [*entry, entry.and_then(|entry| entry.default_plain(lazy))]
-                    .into_iter()
-                    .map(move |entry| (index, (symbol, entry)))
+        (0..symbols.0.len().min(symbols.2.len()))
+            .flat_map(move |index| Self::multi_names_at(lazy, symbols, index).into_iter().flatten())
+    }
+    /// Those of the symbol at `index`: its name, and for a default version
+    /// the plain one.
+    #[inline]
+    fn multi_names_at(
+        lazy: &LazyTable,
+        (symbols, metadata, resolved): MemberSymbols<'_, '_, '_>,
+        index: usize,
+    ) -> [Option<(usize, u8)>; 2] {
+        let symbol = &symbols[index];
+        let weak = matches!(symbol, LazySym::Def(_));
+        if !weak && !matches!(symbol, LazySym::StrongDef(_) | LazySym::Common(_)) {
+            return [None, None];
+        }
+        let Some(entry) = resolved[index] else {
+            return [None, None];
+        };
+        let name = |entry: EntryRef<'_>| {
+            (entry.multi() || (weak && entry.dup())).then(|| {
+                let grouped = metadata.get(index).is_some_and(|m| m.flags & GsymMeta::GROUPED_DEFINITION != 0);
+                let kind =
+                    if weak && !grouped { 1 + u8::from(entry.regular_state(lazy) == Definition::None) } else { 0 };
+                (entry.key(), kind)
             })
-            .filter_map(move |(index, (symbol, entry))| match (symbol, entry) {
-                (LazySym::Def(_) | LazySym::StrongDef(_) | LazySym::Common(_), Some(entry))
-                    if entry.multi() || (entry.dup() && matches!(symbol, LazySym::Def(_))) =>
-                {
-                    Some((
-                        entry.key(),
-                        if matches!(symbol, LazySym::Def(_))
-                            && !metadata.get(index).is_some_and(|m| m.flags & GsymMeta::GROUPED_DEFINITION != 0)
-                        {
-                            1 + u8::from(entry.regular_state(lazy) == Definition::None)
-                        } else {
-                            0
-                        },
-                    ))
-                }
-                _ => None,
-            })
+        };
+        [name(entry), entry.default_plain(lazy).and_then(name)]
     }
 }
 
