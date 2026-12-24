@@ -5,7 +5,9 @@ use bald_pe_write_plan::{DebugPlan, OutSec, PeOptions};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
 use bald_script_sections::{Command, SecCommand};
+use bald_symbol_pattern::Pattern;
 use rustc_hash::FxHashMap;
+use std::cell::OnceCell;
 pub fn debug_table(p: &Prepared<'_>, opts: &PeOptions) -> Option<(&'static [u8], OutputSectionId, u64, u64)> {
     let plan = p.debug_plan.as_ref()?;
     let name = if opts.separate_debug_directory {
@@ -31,6 +33,55 @@ pub fn reserve_reloc(p: &mut Prepared<'_>, size: u64) {
     p.outsecs.push(OutSec::unplaced(b".reloc", 0x42000040, 4, size, true));
     p.order.push(id);
     p.script_reloc = Some((id, 0, size));
+}
+/// An output's input sections that nothing has claimed yet, as (offset,
+/// object, section), ordered by offset and then input order.
+struct Members<'a> {
+    names: Vec<&'a [u8]>,
+    inputs: Vec<(u64, usize, usize)>,
+    /// Whether so many patterns look for a name that an index pays.
+    many: bool,
+    by_name: OnceCell<FxHashMap<&'a [u8], Vec<usize>>>,
+}
+impl<'a> Members<'a> {
+    fn new(
+        p: &Prepared<'_>,
+        objects: &'a [CoffObject<'_>],
+        claimed: &[Vec<bool>],
+        id: OutputSectionId,
+        body: &[SecCommand],
+    ) -> Self {
+        let patterns = |item: &SecCommand| if let SecCommand::Input(spec) = item { spec.sections().len() } else { 0 };
+        let mut inputs = Vec::new();
+        for (oi, object) in objects.iter().enumerate() {
+            for si in 0..object.sections.len() {
+                let pl = p.placements[oi][si];
+                if pl.out == id && !pl.dropped() && !claimed[oi][si] {
+                    inputs.push((pl.off, oi, si));
+                }
+            }
+        }
+        inputs.sort_by_key(|input| input.0);
+        let names = inputs.iter().map(|&(_, oi, si)| objects[oi].section_name_at(si)).collect();
+        Self { names, inputs, many: body.iter().map(patterns).sum::<usize>() > 16, by_name: OnceCell::new() }
+    }
+    /// The members whose names `pattern` matches, in order.
+    fn named(&self, pattern: &Pattern) -> Vec<(u64, usize, usize)> {
+        if self.many
+            && let Some(name) = pattern.exact_name()
+        {
+            let by_name = self.by_name.get_or_init(|| {
+                let mut by_name = FxHashMap::<_, Vec<_>>::default();
+                for (at, &name) in self.names.iter().enumerate() {
+                    by_name.entry(name).or_default().push(at);
+                }
+                by_name
+            });
+            return by_name.get(name).into_iter().flatten().map(|&at| self.inputs[at]).collect();
+        }
+        let matched = self.names.iter().zip(&self.inputs).filter(|(name, _)| pattern.matches(name));
+        matched.map(|(_, &input)| input).collect()
+    }
 }
 pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions) -> Result<()> {
     let Some(script) = &opts.script_sections else {
@@ -87,6 +138,7 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
             continue;
         }
         let Some(id) = id else { continue };
+        let members = Members::new(p, objects, &claimed, id, &output.body);
         let mut old_values = values.clone();
         let old_size = p.outsecs[id.index()].size;
         let mut old_cursor = 0;
@@ -96,22 +148,14 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
             match body {
                 SecCommand::Input(spec) => {
                     for pattern in spec.sections() {
-                        let mut inputs = Vec::new();
-                        for (oi, object) in objects.iter().enumerate() {
-                            for (si, h) in object.sections.iter().enumerate() {
-                                let pl = p.placements[oi][si];
-                                if !claimed[oi][si]
-                                    && !pl.dropped()
-                                    && pl.out == id
-                                    && pattern.matches(object.section_name_at(si))
-                                    && spec.matches(object.origin.source(&object.name), object.section_name_at(si), 0)
-                                {
-                                    inputs.push((pl.off, oi, si, h));
-                                }
-                            }
-                        }
-                        inputs.sort_by_key(|x| x.0);
-                        for (off, oi, si, h) in inputs {
+                        let mut inputs = members.named(pattern);
+                        inputs.retain(|&(_, oi, si)| {
+                            let object = &objects[oi];
+                            !claimed[oi][si]
+                                && spec.matches(object.origin.source(&object.name), object.section_name_at(si), 0)
+                        });
+                        for (off, oi, si) in inputs {
+                            let h = &objects[oi].sections[si];
                             writable_input |= h.characteristics & 0x80000000 != 0;
                             if writable_input {
                                 p.outsecs[id.index()].chars |= 0x80000000;

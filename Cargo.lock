@@ -21138,6 +21138,7 @@ dependencies = [
  "bald-pe-write-types",
  "bald-script-expr",
  "bald-script-sections",
+ "bald-symbol-pattern",
  "rustc-hash",
 ]
 
