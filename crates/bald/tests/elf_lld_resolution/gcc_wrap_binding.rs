@@ -229,3 +229,51 @@ fn extracted_weak_reference_does_not_extract_a_provider() {
     let args = [library.as_str(), &main, &strong, "libx.a", "libp.a", "-Wl,--allow-shlib-undefined"];
     assert_eq!(defines_marker(&t, &args), [true; 2]);
 }
+
+/// Which names are missing when one option wraps what another one makes: `--wrap=foo --wrap=__wrap_foo`,
+/// also in the other order, and each option alone. The names are referred to weakly, strongly or not
+/// at all, and `foo` can have a definition.
+#[test]
+fn missing_names_of_nested_wraps_are_those_of_lld() {
+    let Some(t) = setup() else { return };
+    const PREFIXES: [&str; 4] = ["", "__wrap_", "__real_", "__real___wrap_"];
+    let mut assembly = String::from(".globl _start\n_start:\n");
+    let mut wraps = Vec::new();
+    // Each case has a name of its own, so that one link covers them all.
+    for definition in ["", ".globl", ".weak"] {
+        for case in 0..81 {
+            for (order, options) in
+                [&["", "__wrap_"][..], &["__wrap_", ""], &[""], &["__wrap_"]].into_iter().enumerate()
+            {
+                let name = format!("f{}{case}_{order}", definition.trim_start_matches('.'));
+                if !definition.is_empty() {
+                    assembly += &format!("{definition} {name}\n{name}: mov ${name}, %eax\n");
+                }
+                for (place, prefix) in PREFIXES.iter().enumerate().skip(usize::from(!definition.is_empty())) {
+                    let binding = match case / 3usize.pow(place as u32) % 3 {
+                        0 => continue,
+                        1 => ".globl",
+                        _ => ".weak",
+                    };
+                    assembly += &format!("{binding} {prefix}{name}\n mov ${prefix}{name}, %eax\n");
+                }
+                wraps.extend(options.iter().map(|prefix| format!("--wrap={prefix}{name}")));
+            }
+        }
+    }
+    t.write("cases.s", &assembly);
+    t.run("gcc", &["-c", "cases.s", "-o", "cases.o"]);
+    let [reference, bald] = modes(&t).map(|(_, folder)| {
+        let out = uncached_in(folder.join("ld.lld"), t.path(""))
+            .args(["-static", "--error-limit=0", "cases.o", "-o", "cases.out"])
+            .args(&wraps)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let missing = stderr.lines().filter_map(|line| line.split_once("undefined symbol: "));
+        missing.map(|(_, name)| name.trim().to_owned()).collect::<std::collections::BTreeSet<_>>()
+    });
+    assert!(reference.contains("__wrap_f1_0"), "a strong reference to foo needs __wrap_foo");
+    assert_eq!(bald, reference);
+}
