@@ -1302,7 +1302,11 @@ These parts have no proof about Rust yet:
   of the thread-local parts, under [assumptions about the layout](#stream-10-rust-equivalence). `template` asks for `Tls.Audit.Serves`, not for the smallest block (`Valid`):
   GNU ld and Bald keep a thread-local section that only a note refers to, and the reference does not.
   `link_reference_tls.py` tests both cases with real links.
-- **Fields of `Addressed` without a theorem.** `linked`, `entry` (`bald-layout-assign-finish`),
+- **Records in the order of what they describe.** `LinkedOrder` derives `linked` from `Packed`. Open: that `apply_link_order` in
+  `bald-layout-bin-ordering` gives `Packed`, which needs its parallel sort and the loops around `assign` and `store`, and `Climbs` for records
+  that describe several output sections. For those, `bald-layout-assign-link-order` repeats the layout and sorts by the addresses of the last one
+  until no record moves, so `Climbs` should follow from where that loop stops.
+- **Fields of `Addressed` without a theorem.** `entry` (`bald-layout-assign-finish`),
   `placed` and `compact`.
 
 **Stream 88 so far.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from `Supplied`, the
