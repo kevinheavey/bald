@@ -26,6 +26,31 @@ fn assert_stderr_has(out: &Output, needle: &str) {
     assert!(stderr.contains(needle), "{stderr}");
 }
 
+/// A relocatable output keeps the package notes of its inputs beside the one of the command, as with GNU ld.
+#[test]
+fn relocatable_output_keeps_the_package_notes_of_inputs() {
+    skip_unless!(x86_64_host());
+    let mut t = TestDir::new();
+    let note = |json: &str| {
+        format!(
+            "__asm__(\".section .note.package,\\\"a\\\",@note\\n.balign 4\\n.long 4,1f-0f,0xcafe1a7e\\n\"
+             \".asciz \\\"FDO\\\"\\n0: .asciz \\\"{json}\\\"\\n1: .balign 4\\n.previous\");\n"
+        )
+    };
+    t.add_source("a.c", "int a;\n");
+    t.add_source("b.c", &note("[2]"));
+    t.add_source("c.c", &note("[33,44]"));
+    for (name, linker) in [("bald", Some(bald_ld())), ("gnu", system_ld().map(Command::new))] {
+        let Some(mut linker) = linker else { continue };
+        let out = t.path(&format!("{name}.o"));
+        linker.args(["-r", "--package-metadata=[1]", "-o"]).arg(&out).args(&t.objects).checked_output();
+        let notes = readelf_stdout(&["-nW"], &out);
+        for json in ["[1]", "[2]", "[33,44]"] {
+            assert!(notes.lines().any(|line| line.ends_with(&format!("Metadata: {json}"))), "{name}: {notes}");
+        }
+    }
+}
+
 /// `--package-metadata` writes the note a distribution's crash handler reads,
 /// byte for byte as ld writes it, and warns/ignores malformed GNU payloads.
 #[test]

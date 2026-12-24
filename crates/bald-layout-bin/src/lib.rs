@@ -649,7 +649,9 @@ pub fn bin_finish<'link>(
             };
             let osec = &mut outsecs.secs[s];
             osec.set_metadata_alignment(4);
-            osec.size = 16 + align_up(json.len() as u64 + 1, 4);
+            // A relocatable output already counts the notes of the inputs, and this one follows them.
+            let inputs = if relocatable { align_up(osec.size, 4) } else { 0 };
+            osec.size = inputs + 16 + align_up(json.len() as u64 + 1, 4);
             Ok(MetadataSection::new(s, json))
         })
         .transpose()?;
