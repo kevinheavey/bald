@@ -25,3 +25,12 @@ and rustc has checked that already.
   stayed was always an internal error.
 
 Not done: the fork's own tests, and the full comparison of the translations of Bald's catalog crates.
+
+`proof/AppendRows.lean` proves that `append_rows` adds to the queue what `Appended` in DrainRun says. It needs one
+translation with the roots of `resolve-extract-worklist` and `append_rows`, made through bald-resolve-extract-pipeline.
+`proof/translate.py` shows the settings (its paths are those of one session). The ten proof modules up to DrainRun
+compile against that translation if the namespace is renamed. It assumes that:
+
+- the rows are the strong references of the file, in order, and none is a COMMON symbol (`Reads`);
+- `group_shadow` never says yes, so no file of a group defines a name after its first provider;
+- `note_defined` reports no contested name (`Quiet`). It reports through an atomic, which the translation does not show.
