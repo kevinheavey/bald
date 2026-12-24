@@ -475,18 +475,17 @@ impl<'link> walk::Input for Source<'_, 'link> {
 struct HeaderRows<'a, 'link> {
     context: bald_eh_frame_plan::Context<'a, 'link>,
     relas: &'a Relocations<'a>,
-    tracker: Box<bald_eh_frame_plan::Tracker>,
 }
-impl walk::Observer for HeaderRows<'_, '_> {
+impl walk::Observer<HeaderRows<'_, '_>> for bald_eh_frame_plan::Tracker {
     #[inline(always)]
-    fn fde(&mut self, fde: walk::Fde) {
-        self.tracker.observe(
-            &self.context,
+    fn fde(&mut self, rows: &HeaderRows<'_, '_>, fde: walk::Fde) {
+        self.observe(
+            &rows.context,
             fde.pc_start as u64,
             fde.pc_enc,
             fde.converted,
             fde.pc_rela,
-            self.relas,
+            rows.relas,
             fde.first..fde.last,
             fde.extent,
         );
@@ -513,10 +512,10 @@ fn parse_records<'link, const HEADER: bool>(
     let unsorted = found.unsorted;
     let (walked, proof) = if HEADER {
         let context = bald_eh_frame_plan::Context::new(files, resolution, placements, section, data, policy, unsorted);
-        let mut rows = HeaderRows { context, relas, tracker: Box::default() };
-        (walk::records(&source, &mut rows, format, policy, found)?, Some(rows.tracker))
+        let mut tracker = Box::<bald_eh_frame_plan::Tracker>::default();
+        (walk::records(&source, &HeaderRows { context, relas }, &mut *tracker, format, policy, found)?, Some(tracker))
     } else {
-        (walk::records(&source, &mut (), format, policy, found)?, None)
+        (walk::records(&source, &(), &mut (), format, policy, found)?, None)
     };
     let Some(walk::Walked { records, keys, rows }) = walked else {
         return Ok(None);

@@ -1602,9 +1602,16 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `walk::records`, which finds the records of one input section. By `records_exact`, if the reference accepts the section,
   the walk returns its CIE and in order exactly the FDEs whose functions the link keeps, or nothing if it keeps none. The
   reader and the CIE parser are their own translations, and this holds for every policy of GNU ld and ld.lld. Assumed:
-  the answers of `Source` in `bald-eh-frame` (`Asks`), that the section is below 4 GiB, and that the observer returns.
+  the answers of the input (`Asks`), that the section is below 4 GiB, and that the observer returns.
   [FrameSerial](../verification/aeneas/FrameSerial.lean) joins it to `collect_serial`: by `serial`, a small link keeps
   every live FDE of these sections and no other.
+- [FrameSource](../verification/aeneas/FrameSource.lean) and [FrameSection](../verification/aeneas/FrameSection.lean) check
+  `parse_section` in `bald-eh-frame`, which calls that walk. By `asks`, `Source` gives the walk the relocations of the
+  table and the sections of the symbols that they name. By `parse_exact`, `parse_section` returns
+  what `records_exact` says, for GNU ld and ld.lld, with and without a header. Assumed: the bytes and the relocation table that
+  `ObjectFile` returns for the section, that each relocation names a symbol with a section (`Sound`), and that the plan of the
+  header (`Tracker::observe`) returns. Two functions stay foreign because such a section never reaches them:
+  `sorted_relas` and `relocations_outside_records`.
 - [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
   (`Frames.read`). By `reads`, they match one for one in each accepted section. By `link_live`, the FDEs that stay in all
   sections together are the reference's records whose code the link keeps, in the same order and with the same bytes.
@@ -1651,7 +1658,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   mode calls once it has dropped an FDE. By `retained`, the records that go are exactly the CIEs that no FDE names. The
   others keep their order and their fields, and the key of the CIE that each one names.
 - [FrameLive](../verification/aeneas/FrameLive.lean): an FDE stays exactly if the section of its code's symbol is not
-  dropped. The answer remembered for the last symbol changes nothing. It assumes the lookups of `Source`.
+  dropped. The answer remembered for the last symbol changes nothing. It assumes the lookups of the input, which `FrameSource.asks` proves.
 - [FrameTouches](../verification/aeneas/FrameTouches.lean) derives the field `touches` of `Unwound`, if the writer
   changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;

@@ -96,7 +96,7 @@ def section_ : walk.Input Unit Std.U32 where
 
 /-- Where the records start that the collector gets. -/
 def walked : Option (List Nat) :=
-  match (walk.records section_ (⟨fun _ _ => ok ()⟩ : walk.Observer Unit) () () ⟨false,false,3#usize⟩ ⟨false,false,true,false⟩
+  match (walk.records section_ (⟨fun _ _ _ => ok ()⟩ : walk.Observer Unit Unit) () () () ⟨false,false,3#usize⟩ ⟨false,false,true,false⟩
       ⟨false,false,false,false,false⟩).match with
   | .ok (.Ok (some w),_) => some (w.records.val.map (·.in_off.val))
   | _ => none

@@ -648,9 +648,9 @@ has to prove. If the collector lost a record, the theorem would not show it:
 
 These say more about single steps:
 
-- `parse_section` in `bald-eh-frame` calls `walk::records` for each input section, with a `Source` that gives the right
-  relocations and symbols. [FrameParsed](../verification/aeneas/FrameParsed.lean) proves that the walk then returns
-  exactly the live FDEs and their CIE.
+- The collector calls `parse_section` for each input section, and `ObjectFile` gives it the section's bytes and relocations.
+  [FrameSection](../verification/aeneas/FrameSection.lean) proves that it then returns exactly the live FDEs and their CIE,
+  if `Tracker::observe` returns.
 - `collect_serial` calls the proved steps in the order of the records. Its hash map returns
   the number of the CIE that has the same bytes and relocations. `collect_parallel`, for large links, gives the same
   result, which a test compares.
@@ -1374,7 +1374,11 @@ What Aeneas says about the functions behind these assumptions, with the pin `3f1
   records use `collect_parallel`, which has no proof.
 - `walk::records` translates, and `FrameParsed.records_exact` proves it. It asks for symbols and relocations through the
   trait `walk::Input`. `step` returns plain numbers, because a record that borrows from the reader made every join in the
-  loop fail. `parse_records` still builds the `Source` and the header rows around it.
+  loop fail.
+- `parse_section` translates with the `Source` that it gives the walk, and `FrameSection.parse_exact` proves it. The
+  observer of the walk holds only what it changes and gets the rest through a shared borrow: Aeneas cannot give back a
+  `&mut` of a struct that also holds the placements. `ObjectFile::section_name` uses a raw pointer, so `section_bytes` and
+  `relas_for` stay foreign.
 - `write_run`: joins of borrows in `Renderer::new`, `Fields::store` and `Renderer::render`, and "Mutable borrows inside shared
   borrows are not supported yet" in `Fields::imported`. `write_eh_frame` has these and one of its own.
 - `sort_by_position`: mixed groups of types and traits.
