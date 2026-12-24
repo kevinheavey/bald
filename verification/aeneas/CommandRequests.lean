@@ -1,0 +1,527 @@
+import CommandNamed
+import CommandNumbers
+
+/-! Options about warnings and exports, which Bald's `request` notes for the parser. -/
+open Aeneas Aeneas.Std Result
+open LinkReference.Command bald_args CommandWords CommandTables CommandInputs CommandOptions CommandRead CommandNamed
+open bald_args_tables.request (Request)
+namespace CommandRequests
+variable {σ : Type} [Foreign σ]
+
+/-- What the reference does for the options in `requests`. -/
+def answered : Request → State → State
+  | .Quiet, s => s.missing ({· with quiet := true})
+  | .FatalWarnings on, s => s.missing ({· with fatal := on})
+  | .ListData, s => (s.listed []).loading ({· with exportData := true})
+  | .ListCppNew, s => s.listed ["_Znw*","_Zna*","_Zdl*","_Zda*"]
+  | .ListCppTypeinfo, s => s.listed ["_ZTI*","_ZTS*"]
+
+local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_switch (n := $n) _ (by decide +kernel)
+  (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
+
+theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
+    ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (answered o (noted s n)) rest := by
+  simp only [requests,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  · exact ⟨_,fun _ _ => read_short_switch (w := "-w") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
+  · long "no-warnings"
+  · long "fatal-warnings"
+  · long "no-fatal-warnings"
+  · long "dynamic-list-data"
+  · long "dynamic-list-cpp-new"
+  · long "dynamic-list-cpp-typeinfo"
+
+/-- A byte that a name after `--defsym` can have. -/
+def letter (b : Nat) : Bool := (97 ≤ b && b ≤ 122) || (65 ≤ b && b ≤ 90) || (48 ≤ b && b ≤ 57) || b == 95 || b == 46 || b == 36
+
+/-- An ordinary name for `--defsym`. -/
+def ordinary (key : String) : Bool :=
+  let bytes := key.toByteArray.data.toList.map UInt8.toNat
+  !bytes.isEmpty && bytes.all letter && !(48 ≤ bytes.headD 0 && bytes.headD 0 ≤ 57)
+
+/-- `NAME=NUMBER`. Bald sends other definitions to other handlers. -/
+def defines (x : String) : Bool := match cut x with
+  | (key,some value) => ordinary key && (numeral value).toOption.isSome
+  | _ => false
+
+/-- The value names one thing. Bald sends a list of archives, or an empty one, to other handlers. -/
+def fine (w x : String) : Prop :=
+  (w = "--exclude-libs" → x ≠ "" ∧ 44 ∉ x.toByteArray.data.toList ∧ 58 ∉ x.toByteArray.data.toList) ∧
+  (w = "--defsym" → defines x = true) ∧ (w = "--format" ∨ w = "--oformat" → x = "elf64-x86-64" ∨ x = "default")
+
+instance (w x : String) : Decidable (fine w x) := inferInstanceAs (Decidable (_ ∧ _))
+
+/-- What the reference does for the options in `askers`. -/
+def asked (w : String) (s : State) (x : String) : LinkObjects.ResultOf State :=
+  if w = "--version-script" then do
+    if s.job.loading.versionScript.isSome then invalid "only one version script is supported"
+    return s.loading ({· with versionScript := some x})
+  else if w = "--dynamic-list" then pure (s.loading fun l => {l with lists := l.lists ++ [(x,true)]})
+  else if w = "--export-dynamic-symbol-list" then pure (s.loading fun l => {l with lists := l.lists ++ [(x,false)]})
+  else if w = "--exclude-libs" then pure (s.finishing fun o => {o with excludeLibs := o.excludeLibs ++ [x]})
+  else if w = "--format" then do
+    unless ["elf64-x86-64","i386:x86-64","elf","default"].contains x do invalid s!"unsupported --format={x}"
+    return s
+  else if w = "--oformat" then do
+    unless ["elf64-x86-64","i386:x86-64","elf","default"].contains x do invalid s!"unsupported --oformat={x}"
+    return s
+  else if w = "--defsym" then do
+    let d ← definition x
+    let s := s.loading fun l => {l with definitions := l.definitions ++ [d]}
+    if d.target.isSome then return s
+    let a : LinkObjects.Assignment := ⟨← symbol d.name,d.value.toNat,none⟩
+    return s.options fun o => {o with definitions := o.definitions ++ [a]}
+  else pure (s.loading fun l => {l with exports := l.exports ++ [x]})
+
+theorem absent {c : Char} {b : UInt8} {x : String} (one : (String.singleton c).toByteArray.data.toList = [b])
+    (h : b ∉ x.toByteArray.data.toList) : c ∉ x.toList := by
+  intro m
+  obtain ⟨l,r,e⟩ := List.append_of_mem m
+  have e : x = String.ofList l ++ String.singleton c ++ String.ofList r := String.toList_inj.mp (by simp [e])
+  apply h
+  rw [e,String.toByteArray_append,String.toByteArray_append,ByteArray.data_append,ByteArray.data_append,Array.toList_append,
+    Array.toList_append,one]
+  exact List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton.mpr rfl))
+
+theorem unsplit {p : Char → Bool} {xs : List Char} (h : ∀ c ∈ xs, p c = false) : xs.splitOnP p = [xs] := by
+  induction xs with
+  | nil => rfl
+  | cons c xs ih =>
+    rw [List.splitOnP_cons_eq_ite_modifyHead,h c List.mem_cons_self,ih fun c m => h c (List.mem_cons_of_mem _ m)]
+    rfl
+
+local macro "whole " n:term : tactic => `(tactic| (refine ⟨$n,fun s x rest _ => ?_⟩
+                                                   refine (fun one => ⟨one,(read_long (n := $n) _ _ rfl (by decide +kernel)
+                                                     (by decide +kernel) (by decide +kernel) rfl (by decide +kernel)
+                                                     (by decide +kernel)).trans one⟩) ?_
+                                                   exact (read_valued (n := $n) _ _ (by decide +kernel) (by decide +kernel)
+                                                     (by decide +kernel) (by decide +kernel) rfl).trans rfl))
+
+theorem read_asked {w : String} (h : w ∈ askers) : ∃ n, ∀ (s : State) (x : String) (rest : List String), fine w x →
+    parse s (w::x::rest) = asked w (noted s n) x >>= (parse · rest) ∧
+    parse s ((w ++ "=" ++ x)::rest) = asked w (noted s n) x >>= (parse · rest) := by
+  simp only [askers,List.mem_cons,List.not_mem_nil,or_false] at h
+  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := h
+  rotate_right 3
+  · whole "format"
+  · whole "oformat"
+  · whole "defsym"
+  · whole "version-script"
+  · whole "dynamic-list"
+  · whole "export-dynamic-symbol-list"
+  · whole "export-dynamic-symbol"
+  · refine ⟨"exclude-libs",fun s x rest one => ?_⟩
+    obtain ⟨some_,comma,colon⟩ := one.1 rfl
+    have names : ((x.toList.splitOnP fun c => c == ',' || c == ':').filter (!·.isEmpty)).map String.ofList = [x] := by
+      rw [unsplit]
+      · have : x.toList.isEmpty = false := by simpa using some_
+        simp [this]
+      · intro c m
+        have a := absent (c := ',') (by decide +kernel) comma
+        have b := absent (c := ':') (by decide +kernel) colon
+        simp only [Bool.or_eq_false_iff,beq_eq_false_iff_ne]
+        exact ⟨fun e => a (e ▸ m),fun e => b (e ▸ m)⟩
+    have one : parse s ("--exclude-libs"::x::rest) = asked "--exclude-libs" (noted s "exclude-libs") x >>= (parse · rest) := by
+      refine (read_valued (n := "exclude-libs") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
+        (by decide +kernel) rfl).trans ?_
+      simp only [apply]
+      have none_ : ∀ w ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list"], "--exclude-libs" ≠ w := by decide +kernel
+      simp only [List.forall_mem_cons] at none_
+      rw [asked,ite_eq_right none_.1,ite_eq_right none_.2.1,ite_eq_right none_.2.2.1,ite_eq_left rfl,← names]
+      rfl
+    exact ⟨one,(read_long (n := "exclude-libs") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+      (by decide +kernel) (by decide +kernel)).trans one⟩
+
+set_option maxHeartbeats 1000000 in
+/-- Bald's `Request::set` keeps the two alike. -/
+theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carries s b) (r : Spare b (k+1)) :
+    ∃ common link dynamic, Request.set o b.common b.link b.dynamic = ok (common,link,dynamic) ∧
+      Carries (answered o s) {b with common, link, dynamic} ∧ Spare {b with common, link, dynamic} k := by
+  have old := h.more
+  have less := r.less (Nat.le_succ k)
+  have fits : b.dynamic.exports.val.length < U32.max := by
+    have := r.names b.dynamic.exports.val.length (by simp [lengths])
+    omega
+  cases o with
+  | Quiet =>
+    refine ⟨_,_,_,go (m := bald_args_unresolved.DiagnosticPolicy.retain_output _) rfl rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+    more old
+    · rfl
+    · intro no; cases no
+  | FatalWarnings on =>
+    refine ⟨_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+    more old
+    exact fun _ => rfl
+  | ListData =>
+    obtain ⟨v,pushed,val⟩ := push_ok b.dynamic.exports .Data fits
+    refine ⟨_,_,_,go pushed rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · more old
+      · simp only [val,List.flatMap_append,← old.shown]; simp [exported,answered,State.listed,State.loading,State.link]
+      · rfl
+      · simp only [val,List.flatMap_append,← old.lists]; simp [listing,answered,State.listed,State.loading,State.link]
+      · simp only [val,List.flatMap_append,← old.versions]; simp [versioning,answered,State.listed,State.loading,State.link]
+      · exact old.definitions.trans (by simp [val,defining])
+      · exact old.assigned.trans (by simp [numbers,val,defining])
+      · rfl
+    · grown r val
+  | ListCppNew =>
+    obtain ⟨v,pushed,val⟩ := push_ok b.dynamic.exports .CppNew fits
+    refine ⟨_,_,_,go pushed rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · more old
+      · simp only [val,List.flatMap_append,← old.shown]; simp [exported,answered,State.listed,State.loading,State.link]
+      · rfl
+      · simp only [val,List.flatMap_append,← old.lists]; simp [listing,answered,State.listed,State.loading,State.link]
+      · simp only [val,List.flatMap_append,← old.versions]; simp [versioning,answered,State.listed,State.loading,State.link]
+      · exact old.definitions.trans (by simp [val,defining])
+      · exact old.assigned.trans (by simp [numbers,val,defining])
+    · grown r val
+  | ListCppTypeinfo =>
+    obtain ⟨v,pushed,val⟩ := push_ok b.dynamic.exports .CppTypeinfo fits
+    refine ⟨_,_,_,go pushed rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · more old
+      · simp only [val,List.flatMap_append,← old.shown]; simp [exported,answered,State.listed,State.loading,State.link]
+      · rfl
+      · simp only [val,List.flatMap_append,← old.lists]; simp [listing,answered,State.listed,State.loading,State.link]
+      · simp only [val,List.flatMap_append,← old.versions]; simp [versioning,answered,State.listed,State.loading,State.link]
+      · exact old.definitions.trans (by simp [val,defining])
+      · exact old.assigned.trans (by simp [numbers,val,defining])
+    · grown r val
+
+theorem one_part {v : Str} {x : String} (t : Text v x) (c : Char) (b : Std.U8) (byte : core.str.pattern.character c = [b])
+    (h : b.val.toUInt8 ∉ x.toByteArray.data.toList) :
+    core.str.Str.split_once core.str.pattern.PatternChar v c = ok none := by
+  obtain ⟨r,made,parts⟩ := CliText.split v c b byte
+  have : b ∉ v.val := fun m => h (t.bytes ▸ List.mem_map_of_mem m)
+  have : CliText.partition b (CliText.bytes v) = none := by simp [CliText.partition,CliText.bytes,this]
+  rw [this,Option.map_eq_none_iff] at parts
+  rw [made,parts]
+
+local macro "differ" : tactic => `(tactic| (rw [str_lit (by decide +kernel),str_lit (by decide +kernel)]; decide +kernel))
+
+/-- One byte of a name. -/
+theorem plain_eq (b : Std.U8) : bald_args_tables.request.plain b = ok (letter b.val) := by
+  unfold bald_args_tables.request.plain letter
+  have lt (x y : Std.U8) : (x ≤ y) = (x.val ≤ y.val) := rfl
+  simp only [lt]
+  repeat' split
+  all_goals simp_all
+  all_goals first | omega | decide | (rename_i x y z; exact ⟨x,y,z⟩)
+
+/-- `define` splits such a text, and reads the number. -/
+theorem define_parts {x : String} {v : Str} (t : Text v x) (f : defines x = true) :
+    ∃ key value p q, ∃ n : Std.U64, cut x = (key,some value) ∧ numeral value = .ok n.val ∧ Text p key ∧
+      core.str.Str.split_once core.str.pattern.PatternChar v '=' = ok (some (p,q)) ∧
+      bald_args_tables.number.number q = ok (some n) ∧ p.val.all (letter ·.val) = true ∧
+      ∃ c l, p.val = c::l ∧ ¬(48 ≤ c.val ∧ c.val ≤ 57) := by
+  unfold defines at f
+  split at f
+  swap
+  · cases f
+  rename_i key value parts
+  obtain ⟨plain,number⟩ := Bool.and_eq_true_iff.mp f
+  obtain ⟨n,read⟩ : ∃ n, numeral value = .ok n := by
+    cases e : numeral value with
+    | ok n => exact ⟨n,rfl⟩
+    | error _ => rw [e] at number; cases number
+  have whole := t.bytes
+  rw [of_cut parts,String.toByteArray_append,String.toByteArray_append,ByteArray.data_append,ByteArray.data_append,
+    Array.toList_append,Array.toList_append,show "=".toByteArray.data.toList = [61] by decide +kernel,List.append_assoc] at whole
+  obtain ⟨l,r,e,el,er⟩ := List.map_eq_append_iff.mp whole.symm
+  obtain ⟨m,r',rfl,em,er'⟩ := List.map_eq_append_iff.mp er
+  obtain ⟨d,rfl,ed⟩ : ∃ d : Std.U8, m = [d] ∧ d.val.toUInt8 = 61 := by
+    obtain ⟨d,m,rfl,ed,em⟩ := List.map_eq_cons_iff.mp em
+    obtain rfl := List.map_eq_nil_iff.mp em
+    exact ⟨d,rfl,ed⟩
+  obtain rfl : d = 61#u8 := byte (ed.trans (by decide))
+  have back : ∀ x : Std.U8, x.val.toUInt8.toNat = x.val := fun x => Nat.mod_eq_of_lt (by scalar_tac)
+  have nats : key.toByteArray.data.toList.map UInt8.toNat = l.map (·.val) := by
+    rw [← el,List.map_map]
+    exact List.map_congr_left fun x _ => back x
+  unfold ordinary at plain
+  simp only [nats,Bool.and_eq_true,List.all_map] at plain
+  obtain ⟨⟨some_,letters⟩,first⟩ := plain
+  have letters : l.all (letter ·.val) = true := letters
+  have clear : (61#u8 : Std.U8) ∉ l := fun m => by
+    have := List.all_eq_true.mp letters _ m
+    revert this
+    decide
+  obtain ⟨o,made,cutting⟩ := CliText.split v '=' 61#u8 (by decide +kernel)
+  have cutting : o.map (fun p => (p.1.val,p.2.val)) = CliText.partition 61#u8 v.val := cutting
+  have before : ∀ c ∈ l, (c != 61#u8) = true := fun c m => by
+    simp only [bne_iff_ne,ne_eq]
+    rintro rfl
+    exact clear m
+  rw [e,CliText.partition,ite_eq_left (by simp),List.takeWhile_append_of_pos before,List.dropWhile_append_of_pos before] at cutting
+  simp only [List.cons_append,List.nil_append,bne_self_eq_false,Bool.false_eq_true,not_false_eq_true,List.takeWhile_cons_of_neg,
+    List.append_nil,List.dropWhile_cons_of_neg,List.drop_succ_cons,List.drop_zero] at cutting
+  obtain ⟨⟨p,q⟩,rfl,same⟩ := Option.map_eq_some_iff.mp cutting
+  obtain ⟨ep,eq⟩ := Prod.mk.inj same
+  have ep : p.val = l := ep
+  have eq : q.val = r' := eq
+  have tp : Text p key := text_of_bytes (by rw [ep]; exact el)
+  have tq : Text q value := text_of_bytes (by rw [eq]; exact er')
+  obtain ⟨n',number,is⟩ := CommandNumbers.number_ok tq read
+  refine ⟨key,value,p,q,n',parts,by rw [is]; exact read,tp,made,number,by rw [ep]; exact letters,?_⟩
+  cases l with
+  | nil => simp at some_
+  | cons c l =>
+    have : c.val < 48 ∨ 57 < c.val := by simpa using first
+    exact ⟨c,l,ep,by omega⟩
+
+theorem symbol_same {x : String} {n : LinkObjects.SymbolName} (h : symbol x = .ok n) :
+    x.toByteArray.data.toList.map UInt8.toNat = n.bytes := by
+  unfold symbol at h
+  simp only at h
+  split at h
+  · cases h; rfl
+  · cases h
+
+/-- Bald's `request::define` keeps the two alike. -/
+theorem set_defined {x : String} {v : Str} (t : Text v x) (f : defines x = true) {s u : State} {b : Bald σ} {k : Nat}
+    (h : Carries s b) (r : Spare b (k+1)) (e : asked "--defsym" s x = .ok u) :
+    ∃ dynamic, bald_args_tables.request.valued (str "--defsym") v b.input b.dynamic = ok (true,dynamic) ∧
+      Carries u {b with dynamic} ∧ Spare {b with dynamic} k := by
+  have old := h.more
+  have less := r.less (Nat.le_succ k)
+  have fits : b.dynamic.exports.val.length < U32.max := by
+    have := r.names b.dynamic.exports.val.length (by simp [lengths])
+    omega
+  obtain ⟨key,value,p,q,n,parts,read,tp,made,number,letters,c,l,ep,first⟩ := define_parts t f
+  obtain ⟨g,group⟩ : ∃ g, bald_args_state.InputState.group b.input = ok g := by
+    obtain ⟨d,gnu,_⟩ := h.inputs.depth
+    simp only [bald_args_state.InputState.group,bald_args_brackets.InputGroups.group,bald_args_brackets.InputGroups.grouped,gnu,
+      bald_args_brackets.scan.Ordinal.get,bind_ok]
+    split <;> exact ⟨_,rfl⟩
+  have copied : core.convert.IntoFrom.into alloc.string.String.Insts.CoreConvertFromShared0Str p = ok key := tp
+  obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.Definition ⟨key,n,alloc.vec.Vec.len b.input.inputs,g⟩) fits
+  have defined : bald_args_tables.request.define v b.input b.dynamic = ok (true,{b.dynamic with exports := v'}) := by
+    have full : core.str.Str.is_empty p = ok false := by simp [core.str.Str.is_empty,ep]
+    have all : core.str.iter.IteratorBytes.all P.Insts.CoreOpsFunctionFnMutTupleU8Bool ⟨p.val⟩ bald_args_tables.request.plain =
+        ok (true,⟨core.str.iter.Bytes.afterAll (letter ·.val) p.val⟩) := by
+      rw [core.str.iter.IteratorBytes.all_eq _ _ _ (letter ·.val)]
+      · simp only [letters]
+      · intro x
+        simp only [P.Insts.CoreOpsFunctionFnMutTupleU8Bool.call_mut,plain_eq,bind_ok]
+    have at_ : Slice.index_usize p 0#usize = ok c := by
+      obtain ⟨c',at_,is⟩ := Straight.result (Slice.index_usize_spec p 0#usize (by simp [ep]))
+      rw [at_,is]
+      simp [ep]
+    have digit : core.num.U8.is_ascii_digit c = ok false := by simp [core.num.U8.is_ascii_digit,first]
+    exact go made (go number (go full (go (m := core.str.Str.bytes p) rfl (go all (go (m := core.str.Str.as_bytes p) rfl
+      (go at_ (go digit (go group (go copied (go pushed rfl))))))))))
+  have mine : definition x = .ok ⟨key,none,n.val⟩ ∧ ∃ sym, symbol key = .ok sym := by
+    have e := e
+    unfold asked at e
+    simp only [show "--defsym" ≠ "--version-script" by decide +kernel,show "--defsym" ≠ "--dynamic-list" by decide +kernel,
+      show "--defsym" ≠ "--export-dynamic-symbol-list" by decide +kernel,show "--defsym" ≠ "--exclude-libs" by decide +kernel,
+      show "--defsym" ≠ "--format" by decide +kernel,show "--defsym" ≠ "--oformat" by decide +kernel,
+      ↓reduceIte] at e
+    obtain ⟨d,made,_⟩ := then_ok e
+    unfold definition at made ⊢
+    simp only [parts] at made ⊢
+    obtain ⟨sym,named,_⟩ := then_ok made
+    refine ⟨?_,sym,named⟩
+    simp only [named,read]
+    rfl
+  obtain ⟨mine,sym,named⟩ := mine
+  have reads : u = (s.loading fun l => {l with definitions := l.definitions ++ [⟨key,none,n.val⟩]}).options fun o =>
+      {o with definitions := o.definitions ++ [⟨sym,n.val,none⟩]} := by
+    unfold asked at e
+    simp only [show "--defsym" ≠ "--version-script" by decide +kernel,show "--defsym" ≠ "--dynamic-list" by decide +kernel,
+      show "--defsym" ≠ "--export-dynamic-symbol-list" by decide +kernel,show "--defsym" ≠ "--exclude-libs" by decide +kernel,
+      show "--defsym" ≠ "--format" by decide +kernel,show "--defsym" ≠ "--oformat" by decide +kernel,
+      ↓reduceIte,mine] at e
+    obtain ⟨d,same,e⟩ := then_ok e
+    cases same
+    simp only [Option.isSome_none,Bool.false_eq_true,↓reduceIte,named] at e
+    cases e
+    rfl
+  subst reads
+  refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+  · have other : ∀ w ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
+        "--exclude-libs","--format","--oformat"], str "--defsym" ≠ str w := by
+      have small : ∀ w ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
+        "--exclude-libs","--format","--oformat"], w.toByteArray.size ≤ 64 ∧ lit "--defsym" ≠ lit w := by decide +kernel
+      intro w m
+      rw [str_lit (small w m).1,str_lit (by decide +kernel)]
+      exact (small w m).2
+    simp only [List.forall_mem_cons] at other
+    simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,other,
+      decide_false,Bool.false_eq_true,↓reduceIte,defined]
+  · more old
+    · simp only [val,List.flatMap_append,← old.shown]; simp [exported,State.loading,State.options,State.link]
+    · simp only [val,List.flatMap_append,← old.lists]; simp [listing,State.loading,State.options,State.link]
+    · simp only [val,List.flatMap_append,← old.versions]; simp [versioning,State.loading,State.options,State.link]
+    · simp only [State.loading,State.options,State.link,old.definitions]; simp [val,defining]
+    · have named : key.toByteArray.data.toList.map UInt8.toNat = sym.bytes := symbol_same named
+      simp only [State.loading,State.options,State.link,List.map_append,old.assigned]
+      simp [numbers,val,defining,named]
+  · grown r val
+
+/-- `ordinary` knows both names of the format. -/
+theorem ordinary_eq {v : Str} {x : String} (t : Text v x) (h : x = "elf64-x86-64" ∨ x = "default") :
+    bald_args_tables.request.ordinary v = ok true := by
+  have small : ∀ x ∈ ["elf64-x86-64","default"], x.toByteArray.size ≤ 64 := by decide +kernel
+  have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
+  have other : str "default" ≠ str "elf64-x86-64" := by differ
+  rcases h with rfl | rfl
+  · obtain rfl := t.unique (text_str ((small _ (by simp)).trans max))
+    simp only [bald_args_tables.request.ordinary,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,↓reduceIte]
+  · obtain rfl := t.unique (text_str ((small _ (by simp)).trans max))
+    simp only [bald_args_tables.request.ordinary,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,other,decide_false,
+      Bool.false_eq_true,decide_true,↓reduceIte]
+
+theorem kept_format {w x : String} {s u : State} (e : asked w s x = .ok u) (h : w = "--format" ∨ w = "--oformat") : u = s := by
+  rcases h with rfl | rfl
+  all_goals
+    simp only [asked,String.reduceEq,↓reduceIte] at e
+    split at e
+    · cases e; rfl
+    · exact (invalid_not e).elim
+
+/-- A request that names nothing. -/
+theorem unnamed {s : State} {b : Bald σ} {v' : alloc.vec.Vec bald_args_exports.Export} {x : bald_args_exports.Export}
+    (old : More s b) (val : v'.val = b.dynamic.exports.val ++ [x])
+    (none_ : (exported x,listing x,versioning x,defining x) = ([],[],[],[])) :
+    More s {b with dynamic := {b.dynamic with exports := v'}} := by
+  simp only [Prod.mk.injEq] at none_
+  obtain ⟨n1,n2,n3,n4⟩ := none_
+  more old
+  · exact old.shown.trans (by simp [val,n1])
+  · exact old.lists.trans (by simp [val,n2])
+  · exact old.versions.trans (by simp [val,n3])
+  · exact old.definitions.trans (by simp [val,n4])
+  · exact old.assigned.trans (by simp [numbers,val,n4])
+
+/-- Bald's `request::valued` keeps the two alike. -/
+theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f : fine w x) {s u : State} {b : Bald σ} {k : Nat}
+    (h : Carries s b) (r : Spare b (k+1)) (e : asked w s x = .ok u) :
+    ∃ dynamic, bald_args_tables.request.valued (str w) v b.input b.dynamic = ok (true,dynamic) ∧
+      Carries u {b with dynamic} ∧ Spare {b with dynamic} k := by
+  have old := h.more
+  have finish := h.finish
+  have less := r.less (Nat.le_succ k)
+  have made : core.convert.IntoFrom.into alloc.string.String.Insts.CoreConvertFromShared0Str v = ok x := t
+  have fits : b.dynamic.exports.val.length < U32.max ∧ b.dynamic.args.exclude_libs.val.length < U32.max := by
+    have one := r.names b.dynamic.exports.val.length (by simp [lengths])
+    have two := r.names b.dynamic.args.exclude_libs.val.length (by simp [lengths])
+    omega
+  simp only [askers,List.mem_cons,List.not_mem_nil,or_false] at m
+  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := m
+  rotate_right 3
+  · obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.InputFormat (alloc.vec.Vec.len b.input.inputs)) fits.1
+    obtain rfl := kept_format e (.inl rfl)
+    refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches (unnamed old val rfl),
+      ⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,
+        (by differ : str "--format" ≠ str "--version-script"),(by differ : str "--format" ≠ str "--dynamic-list"),
+        (by differ : str "--format" ≠ str "--export-dynamic-symbol-list"),
+        (by differ : str "--format" ≠ str "--export-dynamic-symbol"),(by differ : str "--format" ≠ str "--exclude-libs"),
+        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2 (.inl rfl)),pushed]
+    · grown r val
+  · obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.OutputFormat x) fits.1
+    obtain rfl := kept_format e (.inr rfl)
+    refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches (unnamed old val rfl),
+      ⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,
+        (by differ : str "--oformat" ≠ str "--version-script"),(by differ : str "--oformat" ≠ str "--dynamic-list"),
+        (by differ : str "--oformat" ≠ str "--export-dynamic-symbol-list"),
+        (by differ : str "--oformat" ≠ str "--export-dynamic-symbol"),(by differ : str "--oformat" ≠ str "--exclude-libs"),
+        (by differ : str "--oformat" ≠ str "--format"),
+        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2 (.inr rfl)),made,pushed]
+    · grown r val
+  · exact set_defined t (f.2.1 rfl) h r e
+  · simp only [asked,↓reduceIte] at e
+    split at e
+    · exact (invalid_not e).elim
+    rename_i first
+    cases e
+    have first : s.job.loading.versionScript = none := by simpa using first
+    have none_ := old.versions
+    rw [first] at none_
+    obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.Versions ⟨x,alloc.vec.Vec.len b.input.lib_dirs⟩) fits.1
+    refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,
+        ↓reduceIte,made,pushed]
+    · more old
+      · simp only [val,List.flatMap_append,← old.shown]; simp [exported,State.loading,State.link]
+      · simp only [val,List.flatMap_append,← old.lists]; simp [listing,State.loading,State.link]
+      · simp only [val,List.flatMap_append,← none_]; simp [versioning,State.loading,State.link]
+      · exact old.definitions.trans (by simp [val,defining])
+      · exact old.assigned.trans (by simp [numbers,val,defining])
+    · grown r val
+  · cases e
+    obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.List ⟨x,alloc.vec.Vec.len b.input.lib_dirs⟩) fits.1
+    refine ⟨{b.dynamic with args := {b.dynamic.args with dynamic_list_symbolic := true}, exports := v'},?_,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,
+        (by differ : str "--dynamic-list" ≠ str "--version-script"),
+        decide_false,Bool.false_eq_true,↓reduceIte,made,pushed]
+    · more old
+      · simp only [val,List.flatMap_append,← old.shown]; simp [exported,State.loading,State.link]
+      · simp [State.loading,State.link]
+      · simp only [val,List.flatMap_append,← old.lists]; simp [listing,State.loading,State.link]
+      · simp only [val,List.flatMap_append,← old.versions]; simp [versioning,State.loading,State.link]
+      · exact old.definitions.trans (by simp [val,defining])
+      · exact old.assigned.trans (by simp [numbers,val,defining])
+    · grown r val
+  · cases e
+    obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.List ⟨x,alloc.vec.Vec.len b.input.lib_dirs⟩) fits.1
+    refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,
+        (by differ : str "--export-dynamic-symbol-list" ≠ str "--version-script"),
+        (by differ : str "--export-dynamic-symbol-list" ≠ str "--dynamic-list"),
+        decide_false,Bool.false_eq_true,↓reduceIte,made,pushed]
+    · more old
+      · simp only [val,List.flatMap_append,← old.shown]; simp [exported,State.loading,State.link]
+      · simp only [← old.listed]; simp [State.loading,State.link]
+      · simp only [val,List.flatMap_append,← old.lists]; simp [listing,State.loading,State.link]
+      · simp only [val,List.flatMap_append,← old.versions]; simp [versioning,State.loading,State.link]
+      · exact old.definitions.trans (by simp [val,defining])
+      · exact old.assigned.trans (by simp [numbers,val,defining])
+    · grown r val
+  · cases e
+    obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.Pattern x) fits.1
+    refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,
+        (by differ : str "--export-dynamic-symbol" ≠ str "--version-script"),
+        (by differ : str "--export-dynamic-symbol" ≠ str "--dynamic-list"),
+        (by differ : str "--export-dynamic-symbol" ≠ str "--export-dynamic-symbol-list"),
+        decide_false,Bool.false_eq_true,↓reduceIte,made,pushed]
+    · more old
+      · simp only [val,List.flatMap_append,← old.shown]; rfl
+      · simp only [val,List.flatMap_append,← old.lists]; simp [listing,State.loading,State.link]
+      · simp only [val,List.flatMap_append,← old.versions]; simp [versioning,State.loading,State.link]
+      · exact old.definitions.trans (by simp [val,defining])
+      · exact old.assigned.trans (by simp [numbers,val,defining])
+    · grown r val
+  · obtain ⟨some_,comma,colon⟩ := f.1 rfl
+    cases e
+    obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.args.exclude_libs x fits.2
+    have full : core.str.Str.is_empty v = ok false := by
+      have : v.val ≠ [] := fun no => some_ (by
+        have b := t.bytes
+        rw [no] at b
+        exact String.toByteArray_inj.mp (ByteArray.ext (Array.toList_inj.mp (by simpa using b))))
+      simp [core.str.Str.is_empty,this]
+    have single : bald_args_tables.request.single v = ok true := by
+      simp only [bald_args_tables.request.single,full,bind_ok,Bool.false_eq_true,↓reduceIte,
+        one_part t ',' 44#u8 (by decide +kernel) comma,one_part t ':' 58#u8 (by decide +kernel) colon,
+        core.option.Option.is_none,Option.isNone_none]
+    refine ⟨{b.dynamic with args := {b.dynamic.args with exclude_libs := v'}},?_,Carries.mk ⟨h.inputs.argv,h.inputs.settings,h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
+        h.inputs.matched,h.inputs.depth,h.inputs.items⟩ ⟨h.elf.1,h.elf.2.1,h.elf.2.2⟩ h.kind h.output h.entry h.dirs h.forced
+        h.gc h.header ?_ h.switches h.loader (kept% old),⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,
+        (by differ : str "--exclude-libs" ≠ str "--version-script"),
+        (by differ : str "--exclude-libs" ≠ str "--dynamic-list"),
+        (by differ : str "--exclude-libs" ≠ str "--export-dynamic-symbol-list"),
+        (by differ : str "--exclude-libs" ≠ str "--export-dynamic-symbol"),
+        decide_false,Bool.false_eq_true,↓reduceIte,single,made,pushed]
+    · simp only [State.finishing,State.link,finish,finishing,val]
+    · grown r val
+
+#print axioms read_request
+#print axioms read_asked
+#print axioms set_request
+#print axioms set_defined
+#print axioms set_asked
+end CommandRequests

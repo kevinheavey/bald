@@ -1,7 +1,6 @@
 use super::{
-    Bsymbolic, CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, Result,
-    apply_section_start, load_dynamic_list, load_version_script, parse_orphan_handling, parse_section_address,
-    parse_u64, parse_unresolved,
+    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, Result, apply_section_start,
+    load_dynamic_list, load_version_script, parse_orphan_handling, parse_section_address, parse_u64, parse_unresolved,
 };
 use bald_args_elf::ElfOnlyOption;
 use bald_layout_control::ShortSection;
@@ -37,10 +36,6 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
     let reports = &mut state.diagnostics.args;
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
-        "-soname" | "-h" | "--soname" => state.common.args.soname = Some(next(arg)?.to_string()),
-        "-E" | "--export-dynamic" | "-export-dynamic" => linking.export_dynamic = true,
-        "--no-export-dynamic" => linking.export_dynamic = false,
-        "-rpath" | "--rpath" => state.common.args.rpath.push(next(arg)?.to_string()),
         "--image-base" => state.common.args.image_base = Some(image_base(next(arg)?, &state)?),
         s if s.starts_with("--image-base=") => {
             state.common.args.image_base = Some(image_base(&s["--image-base=".len()..], &state)?)
@@ -100,23 +95,6 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
         s if s.starts_with("--unresolved-symbols=") => {
             state.elf_link.z.unresolved.set_mode(parse_unresolved(&s["--unresolved-symbols=".len()..])?)
         }
-        "--no-undefined-version" => dynamic.no_undefined_version = true,
-        "--undefined-version" => dynamic.no_undefined_version = false,
-        "--wrap" => dynamic.wrap.push(next(arg)?.to_string()),
-        "-rpath-link" | "--rpath-link" => dynamic.rpath_link.push(next(arg)?.to_string()),
-        "--enable-new-dtags" => dynamic.legacy_rpath = false,
-        "--disable-new-dtags" => dynamic.legacy_rpath = true,
-        "--no-dynamic-linker" => layout.dynamic_linker.clear(),
-        // The last of these wins, as in lld: -Bno-symbolic cancels an
-        // earlier one.
-        "-Bno-symbolic" => dynamic.bsymbolic = Bsymbolic::Off,
-        "-Bsymbolic" => dynamic.bsymbolic = Bsymbolic::All,
-        "-Bsymbolic-functions" => dynamic.bsymbolic = Bsymbolic::Functions,
-        "--Bsymbolic-non-weak" | "-Bsymbolic-non-weak" => dynamic.bsymbolic = Bsymbolic::NonWeak,
-        "--Bsymbolic-non-weak-functions" | "-Bsymbolic-non-weak-functions" => {
-            dynamic.bsymbolic = Bsymbolic::NonWeakFunctions
-        }
-        "--no-undefined" | "-no-undefined" => state.elf_link.z.unresolved.set_defs(),
         s if s.starts_with("--section-start=") => {
             apply_section_start(state.elf_layout, &s["--section-start=".len()..], state.common.mode.lld())?
         }
@@ -134,34 +112,12 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
             let value = &s["--spare-dynamic-tags=".len()..];
             linking.spare_dynamic_tags = Some(spare_tags(value));
         }
-        "--allow-shlib-undefined" => state.elf_link.z.unresolved.set_allow_shlib_undefined(true),
-        "--no-allow-shlib-undefined" => state.elf_link.z.unresolved.set_allow_shlib_undefined(false),
         s if s.starts_with("--orphan-handling=") => {
             linking.orphan_handling = parse_orphan_handling(&s["--orphan-handling=".len()..], state.common.mode.lld())?
         }
         "--orphan-handling" => linking.orphan_handling = parse_orphan_handling(next(arg)?, state.common.mode.lld())?,
-        s if s.starts_with("--dependency-file=") => {
-            state.common.args.dependency_file = bald_driver_options::report_path(&s["--dependency-file=".len()..])
-        }
-        "--dependency-file" => state.common.args.dependency_file = bald_driver_options::report_path(next(arg)?),
-        // Audit and filter libraries: names the loader acts on, carried
-        // into .dynamic and nothing more.
-        "--audit" => dynamic.audit.push(next(arg)?.to_string()),
-        s if s.starts_with("--audit=") => dynamic.audit.push(s["--audit=".len()..].to_string()),
-        // GNU ld's `-P` is `--depaudit`'s short form, not `--audit`'s.
-        "--depaudit" | "-P" => dynamic.depaudit.push(next(arg)?.to_string()),
-        s if s.starts_with("--depaudit=") => dynamic.depaudit.push(s["--depaudit=".len()..].to_string()),
-        // As a short option it also takes its argument joined: `-Paudit.so`.
+        // `-P` also takes its argument joined: `-Paudit.so`.
         s if s.len() > 2 && s.starts_with("-P") => dynamic.depaudit.push(s[2..].to_string()),
-        // `--filter` only: `-F` is ld's short form for it, but it is also
-        // ld64's framework search path, which the Mach-O side of this
-        // linker takes and drivers pass far more often.
-        "--filter" => state.elf_dynamic.push_filter(next(arg)?, state.common.mode.lld()),
-        s if s.starts_with("--filter=") => {
-            state.elf_dynamic.push_filter(&s["--filter=".len()..], state.common.mode.lld())
-        }
-        "--auxiliary" | "-f" => dynamic.auxiliary.push(next(arg)?.to_string()),
-        s if s.starts_with("--auxiliary=") => dynamic.auxiliary.push(s["--auxiliary=".len()..].to_string()),
         // Executable stacks and RWX segments: ld warns about both by
         // default, and so does bald. The error forms make them fatal.
         // LLD accepts `--warn-execstack` and `--warn-shared-textrel` and ignores them.
@@ -206,10 +162,6 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
         "--error-rwx-segments" => reports.error_rwx_segments = true,
         "--no-error-rwx-segments" => reports.error_rwx_segments = false,
         // lld/mold spellings a build may reach for. Implemented:
-        "--print-icf-sections" => layout.print_icf_sections = true,
-        "--no-print-icf-sections" => layout.print_icf_sections = false,
-        "--keep-unique" => layout.keep_unique.push(next(arg)?.to_string()),
-        s if s.starts_with("--keep-unique=") => layout.keep_unique.push(s["--keep-unique=".len()..].to_string()),
         s if s.starts_with("--spare-program-headers=") => {
             layout.spare_program_headers =
                 Some(parse_u64(&s["--spare-program-headers=".len()..]).map_err(|_| anyhow::anyhow!("{s}: bad count"))?);

@@ -24,7 +24,7 @@ Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-e
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
 `error-unresolved-symbols` `ignore-unresolved-symbol` `allow-shlib-undefined` `no-allow-shlib-undefined`
-`fatal-warnings` `no-fatal-warnings` `gnu-unique` `no-gnu-unique` `version-script` `undefined-version`
+`fatal-warnings` `no-fatal-warnings` `w` `no-warnings` `gnu-unique` `no-gnu-unique` `version-script` `undefined-version`
 `no-undefined-version`
 
 Exports and binding: `E` `export-dynamic` `no-export-dynamic` `export-dynamic-symbol`
@@ -51,8 +51,9 @@ Details that differ from GNU ld or LLD:
   static executables, `--orphan-handling` needs a script.
 - `--image-base` and `-Ttext-segment` only apply to an executable that cannot move
   and has no script.
-- `--fatal-warnings` turns `--warn-unresolved-symbols` back into an error. No
-  other warning exists.
+- `--fatal-warnings` turns `--warn-unresolved-symbols` back into an error, unless `-w` hides
+  the warning. No other warning exists. In GNU ld `-w` also writes a file in spite of undefined names.
+- `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, missing names count as
   weak ones. Their address is zero, unless the loader finds a definition.
 - `--flavor ld.lld` searches archives [in LLD's order](system-link.md).
@@ -75,7 +76,7 @@ Indexes for a faster debugger: `gdb-index` `no-gdb-index` `debug-names` `no-debu
 Less folding than the option allows: `ignore-data-address-equality` `ignore-function-address-equality`
 `icf-iterations`
 
-Checks and messages of other linkers: `w` `no-warnings` `no-warn-mismatch` `warn-search-mismatch`
+Checks and messages of other linkers: `no-warn-mismatch` `warn-search-mismatch`
 `no-warn-search-mismatch` `warn-execstack` `no-warn-execstack` `warn-execstack-objects`
 `no-error-execstack` `warn-rwx-segments` `no-warn-rwx-segments` `no-error-rwx-segments` `warn-common`
 `no-warn-common` `warn-once` `warn-constructors` `no-warn-constructors` `warn-multiple-gp`
@@ -197,7 +198,7 @@ Accepted without effect, because the output already behaves that way or only its
 `noextern-protected-data` `nostart-stop-gc` `nomemory-seal` `cet-report` `lam-report`
 `lam-u48-report` `lam-u57-report`
 
-A text relocation is an error with either setting.
+A text relocation is an error with either setting. Outside of `--flavor ld.lld`, `force-ibt` has no effect, as in GNU ld.
 
 Out of scope: `rel` `retpolineplt` `mark-plt` `call-nop` `noreloc-overflow` `nosectionheader` `nognustack`
 `execstack-if-needed` `start-stop-gc`

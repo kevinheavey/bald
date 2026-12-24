@@ -31,6 +31,7 @@ structure Parser where
   link : bald_args_state.ElfLinkState
   dynamic : bald_args_state.ElfDynamicState (σ := Unit)
   macho : bald_args_macho.MachoArgs
+  optimization : bald_args_state.OptimizationState
 
 def start : Result Parser := do
   let input ← bald_args_state.InputState.Insts.CoreDefaultDefault.default
@@ -39,16 +40,17 @@ def start : Result Parser := do
   let link ← bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default
   let dynamic ← bald_args_state.ElfDynamicState.Insts.CoreDefaultDefault.default
   let macho ← bald_args_macho.MachoArgs.Insts.CoreDefaultDefault.default
-  ok ⟨input,alloc.vec.Vec.new _,common,layout,link,dynamic,macho⟩
+  let optimization ← bald_args_state.OptimizationState.Insts.CoreDefaultDefault.default
+  ok ⟨input,alloc.vec.Vec.new _,common,layout,link,dynamic,macho,optimization⟩
 
 def list : core.iter.traits.iterator.Iterator (List Std.Str) Std.Str where
   next xs := ok (xs.head?,xs.tail)
 
 def step (a : Std.Str) (rest : List Std.Str) (p : Parser) : Result (List Std.Str × Parser) := do
-  let r ← bald_args_plain.step list ⟨false,false⟩ a rest p.input p.stack p.common p.layout p.link p.dynamic p.macho
+  let r ← bald_args_plain.step list ⟨false,false⟩ a rest p.input p.stack p.common p.layout p.link p.dynamic p.macho p.optimization
   match r with
-  | (.Ok .Handled,input,common,rest,stack,layout,link,dynamic,macho) =>
-    ok (rest,⟨input,stack,common,layout,link,dynamic,macho⟩)
+  | (.Ok .Handled,input,common,rest,stack,layout,link,dynamic,macho,optimization) =>
+    ok (rest,⟨input,stack,common,layout,link,dynamic,macho,optimization⟩)
   | _ => fail .panic
 
 def steps : Nat → List Std.Str → Parser → Result Parser
@@ -138,10 +140,10 @@ def line {α : Type} (words : List Std.Str) (view : Parser → α) : Option (Nat
   if h : words.length ≤ Usize.max then
     match (do
       let p ← start
-      let (n,input,common,stack,layout,link,dynamic,macho,machine) ← bald_args_plain.words.read (Slice.from words h)
-        p.input p.stack p.common p.layout p.link p.dynamic p.macho none
-      ok (n,machine,(⟨input,stack,common,layout,link,dynamic,macho⟩ : Parser))).match with
-    | .ok (n,machine,p) => some (n.val,machine matches some .X86_64,view p)
+      let (n,input,common,stack,layout,link,dynamic,macho,optimization) ← bald_args_plain.words.read (Slice.from words h)
+        p.input p.stack p.common p.layout p.link p.dynamic p.macho p.optimization
+      ok (n,(⟨input,stack,common,layout,link,dynamic,macho,optimization⟩ : Parser))).match with
+    | .ok (n,p) => some (n.val,p.optimization.args.emulation matches some .X86_64,view p)
     | _ => none
   else none
 
@@ -155,5 +157,32 @@ def JoinedLevel := line [word,toStr "-lto-O2"] inputs
 def LineLevel := line [toStr "-O1",word] fun p => (p.macho.optimize.val,inputs p)
 def LinePlugin := line [toStr "-plugin",word,word] inputs
 def LineHint := line [toStr "-plugin-opt=c",word] inputs
+
+def SettingRow := seen [toStr "--no-gnu-unique"] (·.link.args.gnu_unique)
+def SettingSet := seen [toStr "--enable-new-dtags"] (·.dynamic.args.legacy_rpath)
+def audits (p : Parser) := (p.dynamic.args.audit.val.length,p.dynamic.args.depaudit.val.length)
+def NamedRow := seen [toStr "-P",word] audits
+def NamedSet := NamedRow
+def TargetSet := LineMachine
+def KeywordUndefined := line [toStr "-z",toStr "undefs"] (·.link.z.unresolved.objects matches .Ignore)
+def LoaderMark := line [toStr "-z",toStr "nodump"] (·.link.z.flags.dt_flags_1.val)
+def ChoiceRow := line [toStr "--build-id=md5"] (·.layout.build_id matches .Selected (.Hash .Md5))
+def ChoiceSet := line [toStr "--pack-dyn-relocs",toStr "relr"] (·.link.z.packing_format matches .Relr)
+def ChooseNext := line [toStr "--icf",toStr "all"] (·.common.icf matches .Mode .All)
+def MapLast := seen [toStr "--print-map",toStr "-Map",word] (·.common.print_map)
+def GroupMark := line [toStr "-z",toStr "nodump",toStr "-Bgroup"] (·.link.z.flags.dt_flags_1.val)
+def FeatureRow := line [toStr "-z",toStr "shstk"] (·.link.z.flags.cet.shstk)
+def FeatureSet := FeatureRow
+def HexNumber := line [toStr "-z",toStr "stack-size=0x10"] (·.link.z.flags.stack_size.map (·.val))
+def StackSize := line [toStr "-z",toStr "stack-size=16"] (·.link.z.flags.stack_size.map (·.val))
+def BaseAddress := line [toStr "--image-base=10"] (·.common.args.image_base.map (·.val))
+def RequestRow := line [toStr "--fatal-warnings"] (·.common.args.fatal_warnings)
+def RequestSet := line [toStr "-w"] (·.common.args.no_warnings)
+def ArchiveKept := line [toStr "--exclude-libs",toStr "ALL"] fun p =>
+  (p.dynamic.args.exclude_libs.val.length,p.dynamic.exports.val.length)
+def VersionsKept := line [toStr "--version-script",word] fun p =>
+  p.dynamic.exports.val.map fun | .Versions x => text x.path | _ => []
+def NumberDefined := line [toStr "--defsym=c=6"] fun p =>
+  p.dynamic.exports.val.map fun | .Definition d => (text d.name,d.value.val) | _ => ([],0)
 
 end CommandCases

@@ -1,4 +1,4 @@
-import CommandOptions
+import CommandState
 
 /-! How the reference reads each spelling of the options in the tables. -/
 open Aeneas Aeneas.Std Result
@@ -8,14 +8,15 @@ namespace CommandRead
 /-- The record of options that the reference keeps for its warnings. -/
 def noted (s : State) (n : String) : State := s.link fun j => {j with given := j.given ++ ["--" ++ n]}
 
-/-- The options of `modes` that both sides have, without `-r` and `--dll`. -/
+/-- The options of `modes` that both sides have, without `-Ur` and `--dll`. -/
 def kinds : List (String × bald_args_spelling.link_mode.LinkMode) :=
   [("-static",.Static),("--static",.Static),
    ("-Bstatic",.Archive),("-dn",.Archive),("-non_shared",.Archive),
    ("-Bdynamic",.Dynamic),("-dy",.Dynamic),("-call_shared",.Dynamic),
    ("-pie",.Pie),("--pic-executable",.Pie),
    ("-no-pie",.Executable),("--no-pie",.Executable),("-nopie",.Executable),("--nopie",.Executable),
-   ("-shared",.Shared false),("--shared",.Shared false),("-Bshareable",.Shared false)]
+   ("-shared",.Shared false),("--shared",.Shared false),("-Bshareable",.Shared false),
+   ("-r",.Relocatable false),("--relocatable",.Relocatable false),("-i",.Relocatable false)]
 
 theorem text_str {w : String} (h : w.toByteArray.size ≤ U32.max) : Text (str w) w := by
   unfold Text str
@@ -104,27 +105,17 @@ def kept (s : State) : _root_.CommandOptions.Section → State
   | .collect on => s.link ({· with gc := on})
   | .index on => s.link ({· with frameHeader := on})
   | .identity on => s.finishing ({· with buildId := if on then some .sha1 else none})
-  | .hash .Sysv => s.output' ({· with hashStyle := .sysv})
-  | .hash .Gnu => s.output' ({· with hashStyle := .gnu})
-  | .hash .Both => s.output' ({· with hashStyle := .both})
-
-/-- The option of the goal, with its value after `=`. -/
-local macro "equal " raw:term ", " n:term ", " x:term : tactic => `(tactic| exact ⟨$n,fun _ _ =>
-  read_joined (raw := $raw) (n := $n) (x := $x) _ (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
 
 theorem read_section {w : String} {o} (h : (w,o) ∈ sections) :
     ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (kept (noted s n) o) rest := by
   simp only [sections,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · long "gc-sections"
   · long "no-gc-sections"
   · long "eh-frame-hdr"
   · long "no-eh-frame-hdr"
   · long "build-id"
   · long "no-build-id"
-  · equal "hash-style=sysv", "hash-style", "sysv"
-  · equal "hash-style=gnu", "hash-style", "gnu"
-  · equal "hash-style=both", "hash-style", "both"
 
 /-- What the reference does for the options in `removals`. -/
 def gone (s : State) : Removal → State
@@ -156,10 +147,10 @@ theorem read_removal {w : String} {o} (h : (w,o) ∈ removals) :
   · long "discard-all"
 
 theorem read_kind {w : String} {m} (h : (w,m) ∈ kinds) :
-    ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (chosen m (noted s n)) rest := by
+    ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = chosen m (noted s n) >>= (parse · rest) := by
   simp only [kinds,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
   obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · long "static"
   · long "static"
   · long "Bstatic"
@@ -177,6 +168,9 @@ theorem read_kind {w : String} {m} (h : (w,m) ∈ kinds) :
   · long "shared"
   · long "shared"
   · long "Bshareable"
+  · short "-r"
+  · long "relocatable"
+  · short "-i"
 
 theorem read_value {w : String} {o} (h : (w,o) ∈ operands) :
     ∃ n, ∀ (s : State) (x : String) (rest : List String), parse s (w::x::rest) = wanted o (noted s n) x >>= (parse · rest) := by
@@ -196,64 +190,166 @@ theorem read_value {w : String} {o} (h : (w,o) ∈ operands) :
   · joined "library"
   · apart "library"
 
-/-- No `=` from position `i` on, within `n` letters. -/
-private def whole (w : String) : Nat → String.Pos.Raw → Bool
-  | 0, _ => false
-  | n+1, i => if i.atEnd w then String.Pos.Raw.extract w 0 i == w
-    else !(i.get w == String.Pos.Raw.get "=" 0) && whole w n ((i.unoffsetBy 0).next w)
-
-private theorem unsplit {w : String} : ∀ {n i}, whole w n i = true → String.splitOnAux w "=" 0 i 0 [] = [w]
-  | 0, _, h => nomatch h
-  | n+1, i, h => by
-    unfold whole at h
-    rw [String.splitOnAux]
-    split at h
-    · rename_i last
-      have all : String.Pos.Raw.extract w 0 i = w := by simpa using h
-      rw [ite_eq_left last]
-      simp [all]
-    · rename_i more
-      obtain ⟨other,rest⟩ := Bool.and_eq_true_iff.mp h
-      rw [ite_eq_right more,ite_eq_right (by simpa using other)]
-      exact unsplit rest
-
 /-- What the reference does for a covered keyword. -/
-def keyed (s : State) (w : String) (k : bald_args_z_switches.Switch × Bool) : State :=
-  (s.link fun j => {j with given := j.given ++ ["-z " ++ w]}).loading (told k)
+def keyed (s : State) (w : String) (k : Word) : State :=
+  told k (s.link fun j => {j with given := j.given ++ ["-z " ++ (cut w).1]})
 
-theorem read_keyword {w k} (known : (w,k) ∈ keywords) (s : State) (rest : List String) :
+theorem cut_joined {n : String} (x : String) (plain : '=' ∉ n.toList) : cut (n ++ "=" ++ x) = (n,some x) := by
+  have before : ∀ c ∈ n.toList, (c != '=') = true := fun c m => by
+    simp only [bne_iff_ne,ne_eq]
+    rintro rfl
+    exact plain m
+  unfold cut
+  simp only [String.toList_append,show "=".toList = ['='] from rfl,List.append_assoc,
+    List.takeWhile_append_of_pos before,List.dropWhile_append_of_pos before]
+  simp
+
+/-- A long option with its value after `=`. -/
+theorem read_long {s : State} {w n : String} {f} (x : String) (rest : List String) (dash : w = "--" ++ n)
+    (plain : '=' ∉ n.toList) (long : ¬ n.length < 2) (v : optionalValue.contains n = false) (k : valued n = some f)
+    (h : longName w = some n) (c : cut n = (n,none)) :
+    parse s ((w ++ "=" ++ x)::rest) = parse s (w::x::rest) := by
+  subst dash
+  have spelt : longName ("--" ++ n ++ "=" ++ x) = some (n ++ "=" ++ x) := by
+    unfold longName
+    rw [ite_eq_left (by simp [String.append_assoc])]
+    simp only [String.append_assoc,Option.some.injEq]
+    exact String.toList_inj.mp (by simp)
+  rw [read_valued x rest h c long v k,parse]
+  · simp only [spelt,cut_joined x plain,long,k]
+    simp
+  · intro e
+    have := congrArg List.length (congrArg String.toList e)
+    simp only [String.toList_append,List.length_append,show "=".toList = ['='] from rfl,List.length_cons] at this
+    omega
+
+/-- The same for a long option with one dash. -/
+theorem read_dash {s : State} {w n : String} {f} (x : String) (rest : List String) (dash : w = "-" ++ n)
+    (plain : '=' ∉ n.toList) (long : ¬ n.length < 2) (v : optionalValue.contains n = false) (k : valued n = some f)
+    (h : longName w = some n) (c : cut n = (n,none)) (first : n.startsWith "-" = false)
+    (free : (n.length < 2 || ["o","l"].any (n.startsWith ·)) = false) :
+    parse s ((w ++ "=" ++ x)::rest) = parse s (w::x::rest) := by
+  subst dash
+  have spelt : longName ("-" ++ n ++ "=" ++ x) = some (n ++ "=" ++ x) := by
+    have text : (("-" ++ n ++ "=" ++ x).drop 1).toString = n ++ "=" ++ x := String.toList_inj.mp (by simp)
+    have two : ("-" ++ n ++ "=" ++ x).startsWith "--" = false := by
+      cases l : n.toList with
+      | nil => simp [← String.length_toList,l] at long
+      | cons d ds =>
+        have : d ≠ '-' := by
+          rintro rfl
+          simp only [String.startsWith_string_eq_false_iff,show "-".toList = ['-'] from rfl,l] at first
+          exact first ⟨ds,rfl⟩
+        simp only [String.startsWith_string_eq_false_iff,String.toList_append,l,show "-".toList = ['-'] from rfl,
+          show "--".toList = ['-','-'] from rfl]
+        rintro ⟨r,e⟩
+        simp only [List.cons_append,List.nil_append,List.cons.injEq,true_and] at e
+        exact this e.1.symm
+    have one : ("-" ++ n ++ "=" ++ x).startsWith "-" = true := by simp [String.append_assoc]
+    have size : ¬ ("-" ++ n ++ "=" ++ x).length < 3 := by
+      simp only [String.length_append,show "-".length = 1 from rfl,show "=".length = 1 from rfl]; omega
+    unfold longName
+    simp only [text,two,one,size,cut_joined x plain,free]
+    simp [k]
+  rw [read_valued x rest h c long v k,parse]
+  · simp only [spelt,cut_joined x plain,long,k]
+    simp
+  · intro e
+    have := congrArg List.length (congrArg String.toList e)
+    simp only [String.toList_append,List.length_append,show "=".toList = ['='] from rfl,show "-".toList = ['-'] from rfl,
+      show "--".toList = ['-','-'] from rfl,List.length_cons,List.length_nil,String.length_toList] at this
+    omega
+
+/-- A short option with its value in the same word. -/
+theorem read_attached {s : State} {w n : String} {d : Char} {f} (x : String) (rest : List String) (some_ : x ≠ "")
+    (letters : w.toList = ['-',d]) (h : longName (w ++ x) = none) (dash : d ≠ '-') (o : d ≠ 'O')
+    (c : shortNullary.lookup (w ++ x) = none) (b : short.lookup d = some n) (k : valued n = some f)
+    (h' : longName w = none) (c' : shortNullary.lookup w = none) :
+    parse s ((w ++ x)::rest) = parse s (w::x::rest) := by
+  have one : "-".toList = ['-'] := rfl
+  have two : "-O".toList = ['-','O'] := rfl
+  have l : w.startsWith "-" = true := by simp [letters,one]
+  have l' : (w ++ x).startsWith "-" = true := by simp [letters,one]
+  have z : w.startsWith "-O" = false := by simp [letters,two,o.symm]
+  have y : (w ++ x).startsWith "-O" = false := by simp [letters,two,o.symm]
+  have size : w.length = 2 := by rw [← String.length_toList,letters]; rfl
+  have more : 0 < x.length := by simpa [Nat.pos_iff_ne_zero] using some_
+  have ne : w ≠ "-" := by rintro rfl; simp [one] at letters
+  have ne' : w ++ x ≠ "-" := by
+    intro e
+    have := congrArg List.length (congrArg String.toList e)
+    simp [letters,one] at this
+  have rest_ : ((w ++ x).drop 2).toString = x := String.toList_inj.mp (by simp [letters])
+  rw [read_short_valued x rest h' (by simp only [l,beq_eq_false_iff_ne.mpr ne]; rfl) z (by omega) c'
+    (by simpa [letters] using b) k,parse]
+  · simp only [h,l',c,y,beq_eq_false_iff_ne.mpr ne',String.toList_append,letters,List.cons_append,
+      List.getElem?_cons_succ,List.getElem?_cons_zero,Option.bind_some,b,k,rest_,String.length_append,size,
+      show 2 + x.length > 2 by omega]
+    simp
+  · intro e
+    have := congrArg String.toList e
+    simp only [String.toList_append,letters,List.cons_append,List.nil_append,show "--".toList = ['-','-'] from rfl,
+      List.cons.injEq] at this
+    exact dash this.2.1
+
+/-- `cut` takes a word apart. -/
+theorem of_cut {w n x : String} (h : cut w = (n,some x)) : w = n ++ "=" ++ x := by
+  have whole := List.takeWhile_append_dropWhile (p := (· != '=')) (l := w.toList)
+  unfold cut at h
+  cases rest : w.toList.dropWhile (· != '=') with
+  | nil => rw [rest] at h; cases h
+  | cons c v =>
+    rw [rest] at h whole
+    cases h
+    have : c = '=' := by
+      have := List.head_dropWhile_not (p := (· != '=')) (l := w.toList) (by rw [rest]; simp)
+      simpa [rest] using this
+    subst this
+    exact String.toList_inj.mp (by simpa using whole.symm)
+
+theorem cut_page (x : String) : cut ("max-page-size=" ++ x) = ("max-page-size",some x) :=
+  cut_joined (n := "max-page-size") x (by decide +kernel)
+
+theorem cut_stack (x : String) : cut ("stack-size=" ++ x) = ("stack-size",some x) :=
+  cut_joined (n := "stack-size") x (by decide +kernel)
+
+theorem read_keyword {w k} (known : Keyword w k) (s : State) (rest : List String) :
     parse s ("-z"::w::rest) = parse (keyed (noted s "z") w k) rest := by
-  have split_ : w.splitOn "=" = [w] := by
-    refine (ite_eq_right (by decide)).trans (unsplit (n := 16) ?_)
-    have all : ∀ r ∈ keywords, whole r.1 16 0 = true := by
-      simp only [keywords,List.forall_mem_cons]
-      decide +kernel
-    exact all _ known
   refine (read_short_valued (n := "z") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     rfl (by decide +kernel) rfl).trans ?_
+  have go {α β : Type} (x : α) (f : α → LinkObjects.ResultOf β) : (Except.ok x >>= f) = f x := rfl
+  cases known with
+  | @page _ n size low top even =>
+    have good : (decide (4096 ≤ n) && decide (n ≤ 2^30) && 2^n.log2 == n) = true := by simp only [low,top,even]; simp
+    simp only [apply,keyword,cut_page,keyed,size,go,good,↓reduceIte,pure_bind,told]
+    rfl
+  | @stack _ n size top =>
+    have few {b : Bool} : (decide (n < 2^63) || b) = true := by simp only [top]; simp
+    simp only [apply,keyword,cut_stack,keyed,size,go,few,↓reduceIte,pure_bind,told]
+    rfl
+  | listed known =>
+  have split_ : cut w = (w,none) := by
+    have all : keywords.all (fun r => cut r.1 = (r.1,none)) = true := by decide +kernel
+    simpa using List.all_eq_true.mp all _ known
+  simp only [keyed,split_]
   simp only [apply,keyword,split_]
   simp only [keywords,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at known
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known <;> rfl
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+    | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known
+  all_goals rfl
 
-/-- `Switch::parse` finds each covered keyword. -/
-theorem keyword_found {a : Str} {w k} (h : Text a w) (known : (w,k) ∈ keywords) :
-    bald_args_z_switches.Switch.parse a false = ok (some k) := by
-  have short : ∀ r ∈ switches, r.1.toByteArray.size ≤ U32.max := by
-    have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
-    have : ∀ r ∈ switches, r.1.toByteArray.size ≤ 64 := by
-      simp only [switches,List.forall_mem_cons]
-      decide +kernel
-    exact fun r m => (this r m).trans max
-  rw [parse_switch,pick_text short h]
-  simp only [keywords,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at known
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known <;> rfl
-
-theorem read_machine (s : State) (rest : List String) : parse s ("-m"::"elf_x86_64"::rest) =
-    parse ((noted s "m").link ({· with machine := some 62})) rest := by
+theorem read_machine {w : String} {arch bare} (known : (w,arch,bare) ∈ CommandTables.targets) (s : State)
+    (rest : List String) : parse s ("-m"::w::rest) =
+    parse ((noted s "m").link ({· with machine := some (code arch)})) rest := by
   refine (read_short_valued (n := "m") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     rfl (by decide +kernel) rfl).trans ?_
-  have known : emulations.lookup "elf_x86_64" = some 62 := by decide +kernel
-  simp only [apply,known]
+  have all : ∀ r ∈ CommandTables.targets, emulations.lookup r.1 = some (code r.2.1) := by
+    simp only [CommandTables.targets,List.forall_mem_cons]
+    refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,nofun⟩ <;> decide +kernel
+  simp only [apply,all _ known]
   rfl
 
 /-- The levels of `-O` that keep Bald's default. The reference ignores them all. -/
@@ -276,16 +372,7 @@ theorem read_plugin (s : State) (x : String) (rest : List String) :
 
 theorem read_hint (s : State) (x : String) (rest : List String) :
     parse s (("-plugin-opt=" ++ x)::rest) = parse (noted s "plugin-opt") rest := by
-  have named : cut ("plugin-opt=" ++ x) = ("plugin-opt",some x) := by
-    unfold cut
-    simp only [String.toList_append,show "plugin-opt=".toList = "plugin-opt".toList ++ ['='] from rfl,List.append_assoc]
-    have before : ∀ c ∈ "plugin-opt".toList, (c != '=') = true := fun c m => by
-      have plain : '=' ∉ "plugin-opt".toList := by decide +kernel
-      simp only [bne_iff_ne,ne_eq]
-      rintro rfl
-      exact plain m
-    rw [List.takeWhile_append_of_pos before,List.dropWhile_append_of_pos before]
-    simp
+  have named : cut ("plugin-opt=" ++ x) = ("plugin-opt",some x) := cut_joined (n := "plugin-opt") x (by decide +kernel)
   have long : longName ("-plugin-opt=" ++ x) = some ("plugin-opt=" ++ x) := by
     have text : (("-plugin-opt=" ++ x).drop 1).toString = "plugin-opt=" ++ x := String.toList_inj.mp (by simp)
     have two : ("-plugin-opt=" ++ x).startsWith "--" = false := by simp

@@ -23,7 +23,10 @@ theorem input : ∃ i, bald_args_state.InputState.Insts.CoreDefaultDefault.defau
 theorem common : ∃ c, bald_args_state.CommonState.Insts.CoreDefaultDefault.default = ok c ∧
     c.mode = .Gnu (.Executable false) ∧ c.args.output = (toStr "a.out").val ∧ c.args.entry = .DriverDefault ∧
     c.args.strip_all = false ∧ c.args.strip_debug = false ∧ c.args.discard_locals = false ∧
-    c.args.temporaries = .OutsideMerge := by
+    c.args.temporaries = .OutsideMerge ∧ c.icf = .Mode .None ∧ c.args.rpath.val = [] ∧ c.args.init = none ∧
+    c.args.soname = none ∧ c.args.dependency_file = none ∧ c.args.map_file = none ∧ c.print_map = false ∧
+    c.information.no_standard_libraries = false ∧ c.args.image_base = none ∧ c.args.no_warnings = false ∧
+    c.args.fatal_warnings = false := by
   simp [bald_args_state.CommonState.Insts.CoreDefaultDefault.default,std.path.PathBuf.Insts.CoreConvertFromShared0T.from,
     bald_args_common.CommonArgs.Insts.CoreDefaultDefault.default,
     bald_args_threads.Threads.Insts.CoreDefaultDefault.default,
@@ -44,7 +47,9 @@ theorem layout {l : bald_symbol_list.SymbolList}
     (names : bald_symbol_list.SymbolList.Insts.CoreDefaultDefault.default = ok l) :
     ∃ x, bald_args_state.ElfLayoutState.Insts.CoreDefaultDefault.default = ok x ∧
     x.args.gc_sections = false ∧ x.args.eh_frame_hdr = false ∧ x.static_mode = false ∧
-    x.eh_frame_hdr_explicit = false ∧ x.build_id = .Disabled ∧ x.args.dynamic_linker_given = false := by
+    x.eh_frame_hdr_explicit = false ∧ x.build_id = .Disabled ∧ x.args.dynamic_linker_given = false ∧
+    x.args.print_icf_sections = false ∧ x.args.keep_unique.val = [] ∧ x.args.hash_style = .Both ∧
+    x.args.compress_debug = .None := by
   have text : alloc.string.String.Insts.CoreConvertFromShared0Str.from (toStr "/lib64/ld-linux-x86-64.so.2") =
       ok "/lib64/ld-linux-x86-64.so.2" := by
     rw [toStr_str]
@@ -64,7 +69,13 @@ theorem layout {l : bald_symbol_list.SymbolList}
 theorem link : ∃ x, bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default = ok x ∧
     x.z.packing_format = .None ∧ x.args.incremental = false ∧
     x.z.now = false ∧ x.z.relro = true ∧ x.z.flags.no_copy_reloc = false ∧ x.z.execstack = none ∧
-    x.args.plugins.val = [] ∧ x.args.plugin_opts.val = [] := by
+    x.args.plugins.val = [] ∧ x.args.plugin_opts.val = [] ∧ x.args.export_dynamic = false ∧ x.args.gnu_unique = true ∧
+    x.z.unresolved = ⟨.Inherit,.Inherit⟩ ∧ x.z.multiple_definitions = .Reject ∧ x.args.fortran_common = none ∧
+    x.z.pack_relative_relocs = false ∧ x.z.flags.dt_flags_1.val = 0 ∧ x.z.flags.dt_flags.val = 0 ∧
+    x.args.sysroot = none ∧ x.args.fini = none ∧ x.args.ignore_unresolved.val = [] ∧ x.args.orphan_handling = .Place ∧
+    x.unresolved_diagnostics.severity = .Error ∧ x.z.flags.cet.ibt = false ∧ x.z.flags.cet.shstk = false ∧
+    x.z.flags.cet.retpoline_plt = false ∧ x.z.max_page_size = none ∧ x.z.flags.stack_size = none ∧
+    x.args.target_options.val = [] := by
   simp [bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default,
     bald_args_elf.LinkingArgs.Insts.CoreDefaultDefault.default,
     bald_args_unresolved.DiagnosticPolicy.Insts.CoreDefaultDefault.default,
@@ -85,12 +96,29 @@ theorem link : ∃ x, bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.defa
     bald_args_unresolved.Preference.Insts.CoreDefaultDefault.default,
     bald_args_elf.CetReport.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
     core.option.Option.Insts.CoreDefaultDefault.default,alloc.vec.Vec.Insts.CoreDefaultDefault.default]
+  rfl
 
 theorem dynamic : ∃ x, bald_args_state.ElfDynamicState.Insts.CoreDefaultDefault.default = ok x ∧
-    x.args.undefined.val = [] := by
+    x.args.undefined.val = [] ∧ x.args.legacy_rpath = false ∧ x.args.bsymbolic = .Off ∧
+    x.args.no_undefined_version = false ∧ x.args.rpath_link.val = [] ∧ x.args.audit.val = [] ∧ x.args.depaudit.val = [] ∧
+    x.args.filter.val = [] ∧ x.args.auxiliary.val = [] ∧ x.args.require_defined.val = [] ∧ x.args.wrap.val = [] ∧
+    x.exports.val = [] ∧ x.args.exclude_libs.val = [] ∧ x.args.dynamic_list_symbolic = false ∧ x.args.dynamic_data = false := by
   simp [bald_args_state.ElfDynamicState.Insts.CoreDefaultDefault.default,
     bald_args_elf.DynamicArgs.Insts.CoreDefaultDefault.default,
     bald_args_elf.Bsymbolic.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
+    core.option.Option.Insts.CoreDefaultDefault.default,alloc.vec.Vec.Insts.CoreDefaultDefault.default]
+
+theorem optimization : ∃ x, bald_args_state.OptimizationState.Insts.CoreDefaultDefault.default = ok x ∧
+    x.args.emit_relocs = false ∧ x.args.relax = true ∧ x.args.emulation = none := by
+  simp [bald_args_state.OptimizationState.Insts.CoreDefaultDefault.default,
+    bald_args_elf.OptimizationArgs.Insts.CoreDefaultDefault.default,
+    bald_args_elf.ArmOptions.Insts.CoreDefaultDefault.default,
+    bald_args_elf_formats.Memtag.Insts.CoreDefaultDefault.default,bald_args_elf.FixV4bx.Insts.CoreDefaultDefault.default,
+    bald_aarch64_errata_types.Vfp11Fix.Insts.CoreDefaultDefault.default,
+    bald_aarch64_errata_types.Stm32l4xxFix.Insts.CoreDefaultDefault.default,
+    bald_balanced_order_types.Compression.Insts.CoreDefaultDefault.default,
+    bald_balanced_order_types.BalancedOrder.Insts.CoreDefaultDefault.default,
+    bald_call_graph_types.CallGraphProfileSort.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
     core.option.Option.Insts.CoreDefaultDefault.default,alloc.vec.Vec.Insts.CoreDefaultDefault.default]
 
 theorem macho : ∃ x, bald_args_macho.MachoArgs.Insts.CoreDefaultDefault.default = ok x ∧
@@ -117,5 +145,6 @@ theorem macho : ∃ x, bald_args_macho.MachoArgs.Insts.CoreDefaultDefault.defaul
 #print axioms layout
 #print axioms link
 #print axioms dynamic
+#print axioms optimization
 #print axioms macho
 end CommandStart

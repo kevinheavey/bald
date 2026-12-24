@@ -1,6 +1,9 @@
 use bald_args_diagnostics::Diagnostics;
-use bald_args_state::{CommonState, ElfLinkState};
-use bald_args_unresolved::{DiagnosticPolicy, Severity};
+use bald_args_exports::{Definition, Export};
+use bald_args_script::{load_dynamic_list, load_version_script};
+use bald_args_state::{CommonState, ElfLinkState, ParseState};
+use bald_args_unresolved::DiagnosticPolicy;
+use bald_args_values::push_number;
 
 /// What an option changes in the link's shared diagnostics.
 #[derive(Default)]
@@ -28,8 +31,6 @@ fn settle(
 ) -> Option<Effects> {
     let mut effects = Effects::default();
     match flag {
-        "--warn-unresolved-symbols" => policy.severity = Severity::Warning,
-        "--error-unresolved-symbols" => policy.severity = Severity::Error,
         "--noinhibit-exec" | "--noinhibit_exec" if !context.lld || flag == "--noinhibit-exec" => {
             policy.retain_output();
             effects.retain_output = true;
@@ -54,7 +55,7 @@ fn settle(
     Some(effects)
 }
 
-/// Apply canonical diagnostic options. GNU tracks severity separately from forced output.
+/// Apply canonical diagnostic options. GNU tracks forced output separately from the severity that `bald_args_plain` sets.
 pub fn apply(
     common: &mut CommonState<'_>,
     link: &mut ElfLinkState,
@@ -88,6 +89,53 @@ pub fn apply(
     true
 }
 
+/// Pass on what the words that `front` read ask of the diagnostics and of the list of exports.
+pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> anyhow::Result<()> {
+    if state.common.args.no_warnings {
+        diagnostics.silence();
+        diagnostics.allow_recovered_errors();
+    }
+    if state.common.args.fatal_warnings {
+        diagnostics.begin_fatal_warnings();
+    }
+    let (args, hash) = (&mut state.common.args, &mut state.common.aux_hash);
+    let (root, dynamic) = (args.chroot.as_deref(), &mut state.elf_dynamic);
+    for export in std::mem::take(&mut dynamic.exports) {
+        let export = match export {
+            Export::Definition(Definition { name, value, position, group }) => {
+                push_number(dynamic, name, value, position, group);
+                continue;
+            }
+            Export::Versions(source) => {
+                let places = (root, &state.input.lib_dirs[..source.dirs]);
+                let text = (&mut dynamic.version_text, false);
+                load_version_script(&mut args.aux_files, places, &source.path, text, hash)?;
+                continue;
+            }
+            Export::InputFormat(position) => {
+                state.script.input_format_events.push((position, false));
+                continue;
+            }
+            Export::OutputFormat(name) => {
+                state.optimization.args.oformat = None;
+                state.optimization.args.oformat_explicit = true;
+                state.common.information.output_format = Some(name);
+                continue;
+            }
+            Export::Pattern(_) | Export::Data | Export::CppNew | Export::CppTypeinfo | Export::List(_) => export,
+        };
+        dynamic.dynamic_list_explicit |= !matches!(export, Export::Data);
+        let list = &mut dynamic.args.dynamic_list;
+        if let Export::List(source) = export {
+            let places = (root, &state.input.lib_dirs[..source.dirs]);
+            load_dynamic_list(&mut args.aux_files, places, &source.path, list, hash, false)?;
+        } else {
+            bald_args_exports::add(export, list.get_or_insert_with(Default::default))?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::apply;
@@ -114,7 +162,7 @@ mod tests {
         assert!(state.common.args.fatal_warnings && state.common.args.no_warnings);
         assert!(diagnostics.silenced() && !state.elf_link.unresolved_diagnostics.retains_output());
 
-        let (state, diagnostics) = run(true, false, &["--noinhibit-exec", "--error-unresolved-symbols"]);
+        let (state, diagnostics) = run(true, false, &["--noinhibit-exec"]);
         assert!(!diagnostics.silenced() && state.elf_link.unresolved_diagnostics.retains_output());
         assert!(!apply(&mut { state }.common, &mut Default::default(), &diagnostics, false, "--noinhibit_exec"));
     }

@@ -18,55 +18,43 @@ theorem effects_exact (policy policy' : DiagnosticPolicy) (fatal fatal' quiet' :
       effects.begin_fatal = (!context.lld && !fatal && fatal') := by
   obtain ⟨lld,ld64,silenced,errors⟩ := context
   obtain ⟨severity,keep⟩ := policy
-  by_cases w0 : flag = toStr "--warn-unresolved-symbols"
+  by_cases w0 : flag = toStr "--noinhibit-exec"
   · subst w0
     cases lld <;> cases ld64 <;> cases errors <;> cases silenced <;>
       simp [settle,CliNumeric.identical,Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
         DiagnosticPolicy.retain_output] at run <;>
       obtain ⟨rfl,rfl,rfl,rfl⟩ := run <;> simp
-  by_cases w1 : flag = toStr "--error-unresolved-symbols"
+  by_cases w1 : flag = toStr "--noinhibit_exec"
   · subst w1
     cases lld <;> cases ld64 <;> cases errors <;> cases silenced <;>
       simp [settle,CliNumeric.identical,Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
         DiagnosticPolicy.retain_output] at run <;>
       obtain ⟨rfl,rfl,rfl,rfl⟩ := run <;> simp
-  by_cases w2 : flag = toStr "--noinhibit-exec"
+  by_cases w2 : flag = toStr "-w"
   · subst w2
     cases lld <;> cases ld64 <;> cases errors <;> cases silenced <;>
       simp [settle,CliNumeric.identical,Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
         DiagnosticPolicy.retain_output] at run <;>
       obtain ⟨rfl,rfl,rfl,rfl⟩ := run <;> simp
-  by_cases w3 : flag = toStr "--noinhibit_exec"
+  by_cases w3 : flag = toStr "--no-warnings"
   · subst w3
     cases lld <;> cases ld64 <;> cases errors <;> cases silenced <;>
       simp [settle,CliNumeric.identical,Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
         DiagnosticPolicy.retain_output] at run <;>
       obtain ⟨rfl,rfl,rfl,rfl⟩ := run <;> simp
-  by_cases w4 : flag = toStr "-w"
+  by_cases w4 : flag = toStr "--fatal-warnings"
   · subst w4
     cases lld <;> cases ld64 <;> cases errors <;> cases silenced <;>
       simp [settle,CliNumeric.identical,Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
         DiagnosticPolicy.retain_output] at run <;>
       obtain ⟨rfl,rfl,rfl,rfl⟩ := run <;> simp
-  by_cases w5 : flag = toStr "--no-warnings"
+  by_cases w5 : flag = toStr "--no-fatal-warnings"
   · subst w5
     cases lld <;> cases ld64 <;> cases errors <;> cases silenced <;>
       simp [settle,CliNumeric.identical,Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
         DiagnosticPolicy.retain_output] at run <;>
       obtain ⟨rfl,rfl,rfl,rfl⟩ := run <;> simp
-  by_cases w6 : flag = toStr "--fatal-warnings"
-  · subst w6
-    cases lld <;> cases ld64 <;> cases errors <;> cases silenced <;>
-      simp [settle,CliNumeric.identical,Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
-        DiagnosticPolicy.retain_output] at run <;>
-      obtain ⟨rfl,rfl,rfl,rfl⟩ := run <;> simp
-  by_cases w7 : flag = toStr "--no-fatal-warnings"
-  · subst w7
-    cases lld <;> cases ld64 <;> cases errors <;> cases silenced <;>
-      simp [settle,CliNumeric.identical,Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
-        DiagnosticPolicy.retain_output] at run <;>
-      obtain ⟨rfl,rfl,rfl,rfl⟩ := run <;> simp
-  simp [settle,w0,w1,w2,w3,w4,w5,w6,w7,Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default] at run
+  simp [settle,w0,w1,w2,w3,w4,w5,Effects.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default] at run
 
 theorem spellings (policy : DiagnosticPolicy) (fatal quiet : Bool) (context : Context) :
     settle policy fatal quiet context (toStr "--no-warnings") = settle policy fatal quiet context (toStr "-w") ∧

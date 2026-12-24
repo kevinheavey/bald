@@ -1,14 +1,20 @@
-import CommandRead
+import CommandRequests
 
 /-! The covered command lines, and what one word of them keeps alike in the two programs. -/
 open Aeneas Aeneas.Std Result
-open LinkReference.Command bald_args CommandWords CommandInputs CommandOptions CommandRead
+open LinkReference.Command bald_args CommandWords CommandTables CommandInputs CommandOptions CommandRead
 namespace CommandLine
 variable {σ : Type} [Foreign σ]
 
 theorem noted_carries {s : State} {b : Bald σ} (h : Carries s b) (n : String) : Carries (noted s n) b :=
-  ⟨⟨h.inputs.argv,h.inputs.settings,h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,h.inputs.matched,
-    h.inputs.depth,h.inputs.items⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,h.header,h.finish,h.switches,h.loader⟩
+  have old := h.more
+  carried% h h.switches (kept% old)
+
+def full (o : bald_args_tables.named.Named) (x : String) : Bool := !(o matches .SharedName) || x ≠ ""
+
+theorem full_name {o x} (h : full o x = true) : o = .SharedName → x ≠ "" := by
+  rintro rfl
+  simpa [full] using h
 
 /-- Lines of files, options from the tables, and the words that those take. -/
 inductive Covered : List String → Prop
@@ -19,94 +25,122 @@ inductive Covered : List String → Prop
   | removal {w o ws} : removals.lookup w = some o → Covered ws → Covered (w::ws)
   | kind {w m ws} : kinds.lookup w = some m → Covered ws → Covered (w::ws)
   | value {w o x ws} : operands.lookup w = some o → Covered ws → Covered (w::x::ws)
-  | keyword {w k ws} : (w,k) ∈ keywords → Covered ws → Covered ("-z"::w::ws)
-  /-- The default for x86-64 on Linux, which a compiler still names. -/
-  | machine {ws} : Covered ws → Covered ("-m"::"elf_x86_64"::ws)
+  | keyword {w k ws} : Keyword w k → Covered ws → Covered ("-z"::w::ws)
+  | machine {w target ws} : targets.lookup w = some target → Covered ws → Covered ("-m"::w::ws)
+  | setting {w o ws} : settings.lookup w = some o → Covered ws → Covered (w::ws)
+  /-- An empty -soname takes the other handlers, which warn about it. -/
+  | named {w o x ws} : names.lookup w = some o → full o x = true → Covered ws → Covered (w::x::ws)
+  /-- `Spelled` also covers the value in a word of its own. -/
+  | choice {w x c ws} : choice w x = some c → Covered ws → Covered ((w ++ "=" ++ x)::ws)
+  /-- The address in a word of its own is in `Spelled` too. -/
+  | base {w x n ws} : w ∈ bases → hexadecimal x = .ok n → Covered ws → Covered ((w ++ "=" ++ x)::ws)
+  | request {w o ws} : requests.lookup w = some o → Covered ws → Covered (w::ws)
+  /-- The other handlers split a list of archives. -/
+  | asked {w x ws} : w ∈ askers → CommandRequests.fine w x → Covered ws → Covered (w::x::ws)
   | level {w ws} : w ∈ levels → Covered ws → Covered (w::ws)
   /-- GCC names its plugin in every link. -/
   | plugin {x ws} : Covered ws → Covered ("-plugin"::x::ws)
   | hint {x ws} : Covered ws → Covered (("-plugin-opt=" ++ x)::ws)
 
-theorem _root_.CommandOptions.Spare.less {b : Bald σ} {k n : Nat} (h : Spare b k) (le : n ≤ k) : Spare b n := by
-  refine ⟨⟨?_,?_,?_,fun d gnu => ?_⟩,?_,?_,?_⟩
-  · have := h.inputs.inputs; omega
-  · have := h.inputs.stack; omega
-  · have := h.inputs.ordinal; omega
-  · have := h.inputs.depth d gnu; omega
-  · have := h.dirs; omega
-  · have := h.forced; omega
-  · have := h.plugins; omega
-
 /-- `change` keeps all but the inputs. -/
 theorem changed_rest {o} {s t : State} (e : changed o s = .ok t) :
-    t.job.kind = s.job.kind ∧ t.job.output = s.job.output ∧ t.job.options = s.job.options ∧
-    t.job.explicitEntry = s.job.explicitEntry ∧ t.job.dirs = s.job.dirs ∧ t.job.gc = s.job.gc ∧
-    t.job.frameHeader = s.job.frameHeader ∧ t.job.finish = s.job.finish ∧ t.job.loading = s.job.loading := by
-  have add (s : State) (a) : (s.addInput a).job = {s.job with inputs := (added s.job.inputs s.groups a).1} := by
-    rw [addInput_eq]
+    ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker := by
+  have add (s : State) (a) : (s.addInput a).job = {s.job with inputs := (added s.job.inputs s.groups a).1} ∧
+      (s.addInput a).dynamicLinker = s.dynamicLinker := by
+    rw [addInput_eq]; exact ⟨rfl,rfl⟩
   obtain _ | _ | b | b | _ | _ | _ | _ := o
   all_goals
     simp only [changed] at e
     repeat' split at e
-    all_goals first | exact (invalid_not e).elim | (cases e; simp [add])
+    all_goals first
+      | exact (invalid_not e).elim
+      | (cases e; exact ⟨_,rfl,rfl⟩)
+      | (cases e; exact ⟨_,add _ _⟩)
 
-theorem changed_carries {s t : State} {b : Bald σ} (h : Carries s b) {o} (e : changed o s = .ok t) {i stack}
+/-- An option that only changes the inputs keeps the rest alike. -/
+theorem moved_carries {s t : State} {b : Bald σ} (h : Carries s b)
+    (moved : ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker) {i stack}
     (inputs : Inputs t i stack) (dirs : i.lib_dirs = b.input.lib_dirs) :
     Carries t {b with input := i, stack := stack} := by
-  obtain ⟨e1,e2,e3,e4,e5,e6,e7,e8,e9⟩ := changed_rest e
-  refine ⟨inputs,h.elf,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
-  · rw [e1]; exact h.kind
-  · rw [e2]; exact h.output
-  · have := h.entry
-    unfold Start at this ⊢
-    rw [e4,e3]; exact this
-  · rw [e5]; simp only [dirs]; exact h.dirs
-  · rw [e3]; exact h.forced
-  · rw [e6]; exact h.gc
-  · rw [e7]; exact h.header
-  · rw [e8]; exact h.finish
-  · rw [e9]; exact h.switches
-  · rw [e9]; exact h.loader
+  obtain ⟨xs,job,linker⟩ := moved
+  have old := h.more
+  refine ⟨inputs,h.elf,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  · rw [job]; exact h.kind
+  · rw [job]; exact h.output
+  · rw [job]; exact h.entry
+  · rw [job]; simp only [dirs]; exact h.dirs
+  · rw [job]; exact h.forced
+  · rw [job]; exact h.gc
+  · rw [job]; exact h.header
+  · rw [job]; exact h.finish
+  · rw [job]; exact h.switches
+  · rw [job,linker]; exact h.loader
+  · constructor <;> try rw [job]
+    exacts [old.flavor,old.exports,old.tags,old.binds,old.unique,old.strict,old.undefined,old.multiple,old.commons,old.packs,old.marks,old.origin,old.relax,old.machine,old.root,old.paths,old.init,old.fini,old.audit,old.depaudit,old.filter,old.auxiliary,old.overlooked,old.required,
+      old.hash,old.packed,old.orphans,old.soname,old.dependencies,old.standard,old.nearby,old.report,
+      old.properties,old.retpoline,old.page,old.stack,old.base,old.quiet,old.fatal,old.shown,old.listed,old.lists,old.versions,old.definitions,old.assigned,old.data]
 
-theorem kind_only {w : String} {m} (h : (w,m) ∈ kinds) : scopes.lookup w = none ∧ sections.lookup w = none ∧
-    operands.lookup w = none ∧ removals.lookup w = none ∧ modes.lookup w = some m ∧ m ≠ .Shared true ∧ ∀ c, m ≠ .Relocatable c := by
-  simp only [kinds,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
-  all_goals exact ⟨rfl,rfl,rfl,rfl,rfl,nofun,nofun⟩
-
-theorem value_only {w : String} {o} (h : (w,o) ∈ operands) : scopes.lookup w = none ∧ sections.lookup w = none ∧
-    modes.lookup w = none ∧ removals.lookup w = none := by
-  simp only [operands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
-  all_goals exact ⟨rfl,rfl,rfl,rfl⟩
-
-theorem section_only {w : String} {o} (h : (w,o) ∈ sections) : scopes.lookup w = none := by
+theorem section_only {w : String} {o} (h : (w,o) ∈ sections) :
+    scopes.lookup w = none := by
   simp only [sections,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
-  all_goals rfl
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  all_goals exact rfl
 
 theorem removal_only {w : String} {o} (h : (w,o) ∈ removals) :
     scopes.lookup w = none ∧ sections.lookup w = none := by
   simp only [removals,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+    | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   all_goals exact ⟨rfl,rfl⟩
+
+theorem kind_only {w : String} {o} (h : (w,o) ∈ kinds) :
+    scopes.lookup w = none ∧ sections.lookup w = none ∧ removals.lookup w = none
+      ∧ operands.lookup w = none ∧ settings.lookup w = none ∧ names.lookup w = none ∧ modes.lookup w = some o ∧
+      o ≠ .Shared true ∧ o ≠ .Relocatable true := by
+  simp only [kinds,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+    | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  all_goals exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,nofun,nofun⟩
+
+theorem value_only {w : String} {o} (h : (w,o) ∈ operands) :
+    scopes.lookup w = none ∧ sections.lookup w = none ∧ removals.lookup w = none ∧
+      modes.lookup w = none ∧ settings.lookup w = none ∧ names.lookup w = none := by
+  simp only [operands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+    | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  all_goals exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+theorem setting_only {w : String} {o} (h : (w,o) ∈ settings) :
+    scopes.lookup w = none ∧ sections.lookup w = none ∧ removals.lookup w = none ∧
+      operands.lookup w = none := by
+  simp only [settings,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+    | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  all_goals exact ⟨rfl,rfl,rfl,rfl⟩
+
+theorem named_only {w : String} {o} (h : (w,o) ∈ names) :
+    scopes.lookup w = none ∧ sections.lookup w = none ∧ removals.lookup w = none ∧
+      operands.lookup w = none ∧ settings.lookup w = none := by
+  simp only [names,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+    | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  all_goals exact ⟨rfl,rfl,rfl,rfl,rfl⟩
 
 /-- Both programs leave out the same after one more option. -/
 theorem removed_carries {s : State} {b : Bald σ} (h : Carries s b) (o : Removal) :
     Carries (gone s o) {b with common := removed b.common o, link := kept_names b.link o} := by
   have f := h.finish
+  have old := h.more
   cases o <;>
-    exact ⟨⟨h.inputs.argv,h.inputs.settings,h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
-      h.inputs.matched,h.inputs.depth,h.inputs.items⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,h.header,
-      by simp only [gone,State.finishing,State.link,f]; rfl,h.switches,h.loader⟩
-
-theorem then_ok {α β : Type} {x : LinkObjects.ResultOf α} {f : α → LinkObjects.ResultOf β} {t : β}
-    (h : x >>= f = .ok t) : ∃ y, x = .ok y ∧ f y = .ok t := by
-  cases x with
-  | error m => cases h
-  | ok y => exact ⟨y,rfl,h⟩
+    exact Carries.mk ⟨h.inputs.argv,h.inputs.settings,h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
+      h.inputs.matched,h.inputs.depth,h.inputs.items⟩ h.elf h.kind h.output h.entry h.dirs h.forced h.gc h.header
+      (by simp only [gone,State.finishing,State.link,f]; rfl) h.switches h.loader (kept% old)
 
 end CommandLine

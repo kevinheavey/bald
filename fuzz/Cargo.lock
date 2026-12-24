@@ -297,6 +297,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-exports"
+version = "1.0.0"
+dependencies = [
+ "bald-error-core",
+ "bald-version-script",
+]
+
+[[package]]
 name = "bald-args-gnu-clusters"
 version = "3.0.0"
 dependencies = [
@@ -435,6 +443,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-args-exports",
  "bald-args-macho",
  "bald-args-parse-macho",
  "bald-args-pe-values",
@@ -472,6 +481,7 @@ dependencies = [
  "bald-args-script-files",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-tables",
  "bald-args-targets",
  "bald-args-values",
  "bald-driver-options",
@@ -500,6 +510,7 @@ dependencies = [
  "bald-args-script-files",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-tables",
  "bald-args-threads",
  "bald-args-values",
  "bald-balanced-order-types",
@@ -717,10 +728,9 @@ dependencies = [
  "bald-args-output-mode",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-tables",
  "bald-args-threads",
  "bald-args-values",
- "bald-args-z-switches",
- "bald-elf-types",
 ]
 
 [[package]]
@@ -844,6 +854,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-elf",
  "bald-args-elf-formats",
+ "bald-args-exports",
  "bald-args-gnu-defaults",
  "bald-args-last-wins",
  "bald-args-macho",
@@ -862,6 +873,25 @@ dependencies = [
  "bald-script-text",
  "bald-script-types",
  "bald-version-script",
+]
+
+[[package]]
+name = "bald-args-tables"
+version = "1.0.0"
+dependencies = [
+ "bald-args-build-id",
+ "bald-args-common",
+ "bald-args-elf",
+ "bald-args-elf-formats",
+ "bald-args-exports",
+ "bald-args-state",
+ "bald-args-targets",
+ "bald-args-unresolved",
+ "bald-args-values",
+ "bald-args-z-loader",
+ "bald-args-z-switches",
+ "bald-elf-types",
+ "bald-layout-control",
 ]
 
 [[package]]
@@ -919,6 +949,7 @@ dependencies = [
 name = "bald-args-z-loader"
 version = "3.0.0"
 dependencies = [
+ "bald-args-elf",
  "bald-args-spelling",
  "bald-args-state",
  "bald-elf-types",

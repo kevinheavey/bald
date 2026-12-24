@@ -1,0 +1,113 @@
+//! Options whose value is one of a few words, or an address.
+use crate::number::address;
+use bald_args_build_id::Selection;
+use bald_args_common::IcfArg;
+use bald_args_elf::{BuildId, DebugCompress, HashStyle, OrphanHandling, Unresolved};
+use bald_args_elf_formats::{BuildIdHash, relocation_packing::PackingFormat};
+use bald_args_state::{CommonState, ElfLayoutState, ElfLinkState, IcfRequest, InputState};
+
+pub enum Choice {
+    Folding(IcfArg),
+    Hash(HashStyle),
+    Orphans(OrphanHandling),
+    Undefined(Unresolved),
+    Identity(Option<BuildIdHash>),
+    Compression(DebugCompress),
+    /// The address of an executable that cannot move.
+    Base(u64),
+    /// Whether to pack relative relocations.
+    Packing(bool),
+}
+
+/// The styles that both GNU ld and LLD know, except those that depend on more than the name.
+fn identity(style: &str) -> Option<Option<BuildIdHash>> {
+    Some(match style {
+        "none" => None,
+        "sha1" | "tree" => Some(BuildIdHash::Sha1),
+        "md5" => Some(BuildIdHash::Md5),
+        "fast" => Some(BuildIdHash::Fast),
+        _ => return None,
+    })
+}
+
+fn packing(format: &str) -> Option<bool> {
+    match format {
+        "none" => Some(false),
+        "relr" => Some(true),
+        _ => None,
+    }
+}
+
+pub fn folding(mode: &str) -> Option<IcfArg> {
+    Some(match mode {
+        "none" => IcfArg::None,
+        "safe" => IcfArg::Safe,
+        "all" => IcfArg::All,
+        _ => return None,
+    })
+}
+
+pub fn compression(style: &str) -> Option<DebugCompress> {
+    Some(match style {
+        "none" => DebugCompress::None,
+        "zlib" | "zlib-gabi" => DebugCompress::Zlib,
+        "zstd" => DebugCompress::Zstd,
+        _ => return None,
+    })
+}
+
+impl Choice {
+    /// `value` in the spelling that every linker takes. Other handlers see the rest.
+    fn parse(option: &str, value: &str) -> Option<Self> {
+        Some(match option {
+            // GNU ld reads both the same way.
+            "--image-base" | "-Ttext-segment" => Self::Base(address(value)?),
+            "--icf" => Self::Folding(folding(value)?),
+            "--hash-style" => Self::Hash(bald_args_values::hash_style(value)?),
+            "--orphan-handling" => Self::Orphans(bald_args_values::orphans(value)?),
+            "--unresolved-symbols" => Self::Undefined(bald_args_values::unresolved(value)?),
+            "--build-id" => Self::Identity(identity(value)?),
+            "--compress-debug-sections" => Self::Compression(compression(value)?),
+            "--pack-dyn-relocs" => Self::Packing(packing(value)?),
+            _ => return None,
+        })
+    }
+
+    fn set(
+        self,
+        input: &mut InputState<'_>,
+        common: &mut CommonState<'_>,
+        layout: &mut ElfLayoutState,
+        link: &mut ElfLinkState,
+    ) {
+        match self {
+            Self::Folding(mode) => common.icf = IcfRequest::Mode(mode),
+            Self::Hash(style) => layout.args.hash_style = style,
+            Self::Orphans(policy) => link.args.orphan_handling = policy,
+            Self::Undefined(mode) => link.z.unresolved.set_mode(mode),
+            Self::Identity(None) => layout.build_id = Selection::Disabled,
+            Self::Identity(Some(hash)) => layout.build_id = Selection::Selected(BuildId::Hash(hash)),
+            Self::Base(address) => common.args.image_base = Some(address),
+            Self::Compression(style) => layout.args.compress_debug = style,
+            // Only LLD has this one.
+            Self::Packing(on) => {
+                input.lld_options = true;
+                link.z.packing_format = if on { PackingFormat::Relr } else { PackingFormat::None };
+            }
+        }
+    }
+}
+
+/// Apply an option with its value. The result says whether both are known here.
+pub fn set(
+    option: &str,
+    value: &str,
+    input: &mut InputState<'_>,
+    common: &mut CommonState<'_>,
+    layout: &mut ElfLayoutState,
+    link: &mut ElfLinkState,
+) -> bool {
+    let Some(choice) = Choice::parse(option, value) else { return false };
+    choice.set(input, common, layout, link);
+    true
+}
