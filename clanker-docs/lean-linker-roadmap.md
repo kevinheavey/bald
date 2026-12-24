@@ -680,10 +680,14 @@ shows. It has a copy of the conditions, so change both together:
 - Merged sections and COMMON symbols do not go to an output section with thread-local data (`Ran.others`).
   [ThreadSections](../verification/aeneas/ThreadSections.lean) proves for the serial binner that no output section has inputs of both
   kinds, and [RunKinds](../verification/aeneas/RunKinds.lean) for the parallel one, since `store`, `fill` and `store_run` refuse them.
-- The reference leaves out an input only if it is empty, is an unwind record, or is one that only GNU ld keeps with `--gc-sections` (`left`).
-  [SharedSections](../verification/aeneas/SharedSections.lean) derives from this and from `Separate`, a condition of the claim, that these inputs
-  add no permission, that a section has its usual permissions, and that the pieces of `.init` meet with nothing else beside them.
-  It takes as given that `meant` has the name, flags and size that the reference reads (`described`).
+- Bald drops a section whose group lost, a section with SHF_EXCLUDE and unwind records before it bins the others (`wanted`). In
+  `classify` in [lib.rs](../crates/bald-layout-bin-serial/src/lib.rs) these are `comdat_dropped`, `section_disposition_in` and `Item::EhFrame`.
+  [LeftOut](../verification/aeneas/LeftOut.lean) derives from it that the reference leaves out only empty inputs, inputs that are neither
+  writable nor executable, and those that only GNU ld keeps with `--gc-sections`. [SharedSections](../verification/aeneas/SharedSections.lean) derives from this
+  and from `Separate`, a condition of the claim, that these inputs add no permission, that a section has its usual permissions,
+  and that the pieces of `.init` meet with nothing else beside them.
+- `meant` has the name, flags and size that the reference reads (`described`), and is the part of the program if there is one (`own`).
+  This only says which part an input stands for.
 
 **Assumptions about the binner's table of recent names.** `Honest` in [RunLookup](../verification/aeneas/RunLookup.lean) says that
 two names at one address with one length have the same bytes, and that no name is at address 0. The names are slices of input files,
