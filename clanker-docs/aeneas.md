@@ -3194,7 +3194,7 @@ The callbacks in `link_inner` and `write_inner` now take a borrowed
 programs on both revisions. After accounting for the scope parameter
 types, their outlives bounds and the compiler's numbered lifetimes, the
 programs matched byte for byte. [Dispatch](../verification/aeneas/control/Dispatch.lean)
-checked all 12 tables and [Headers](../verification/aeneas/control/Headers.lean)
+checked all 12 tables and `Headers`
 checked the same reservation, emission, visibility and allocation rules.
 Only the two program digests changed.
 
@@ -3215,7 +3215,7 @@ The [device ABI checks](dyn-wire.md) cover the new target and its
 relocations. Two later changes affect the output and runtime programs.
 In `write_inner`, the small-image test changes whether the mapping is
 discarded in the background. The allocation blocks and typed writes
-checked by [Headers](../verification/aeneas/control/Headers.lean) are
+checked by `Headers` are
 unchanged. In `run`, the device test after commit rejoins before
 `start_sweep`. It moves subsequent event labels by eight blocks in
 the Aeneas program and six in rustc MIR. Both readers still recover
@@ -3273,8 +3273,8 @@ Two problems caused the control check to fail on main from 2026-12-18.
   inserted three blocks and one local before the segment-floor update, so
   `PlacementScript.lean`'s pinned writes from block 426 on pointed at the
   wrong rows (`decide` refuted `tests data_fn_assign`). The pins moved to
-  blocks 429–437 and locals `_622` on. [HeaderFloor](../verification/aeneas/control/HeaderFloor.lean)
-  now checks the new branch and the assignment it guards.
+  blocks 429–437 and locals `_622` on. A theorem about the shipped
+  function replaced both checks later (HeaderRounds).
 
 `backend` imports the `DynWireMir` that `wire` compiles, but both ran in the
 same parallel wave. `backend` could start first and fail with "unknown module

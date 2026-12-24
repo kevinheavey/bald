@@ -8,19 +8,6 @@ layout-placement +shdr bald_layout_placement::shdr_size
 layout-placement +sym bald_layout_placement::sym_size
 layout-placement +phdrBytes bald_layout_placement::PHDR_SIZE
 layout-placement +shdrBytes bald_layout_placement::SHDR_SIZE
-layout-placement +maps header_segment::{impl * for *::{closure}<*>}::call_mut
-layout-segments +advertise bald_layout_segments::has_phdr_header
-layout-segments +validate bald_layout_segments::validate_elf_program_header_count
-layout-assign-sections +prepare bald_layout_assign_sections::prepare
-layout-unloaded +room bald_layout_unloaded::room
-output-program-headers +headers bald_output_program_headers::elf_header
-output-program-headers +rows bald_output_program_headers::segment_rows
-output-program-headers +pgste bald_output_program_headers::PT_S390_PGSTE
-output-section-headers +names SectionNames}::headers
-output-section-headers +shndx after::{impl * for *::{closure}<*>}::call_once
-output-section-headers +count SectionHeaderPlan*}::count
-output-section-headers +extent SectionHeaderPlan*}::file_size
-output +write bald_output::write_inner
 elf-abi @Ehdr bald_elf_abi::Ehdr
 elf-abi @Ehdr32 bald_elf_abi::Ehdr32
 elf-abi @Phdr bald_elf_abi::Phdr
@@ -34,7 +21,3 @@ elf-abi @Rela32 bald_elf_abi::Rela32
 elf-abi @Rel32 bald_elf_abi::Rel32
 elf-abi @Dyn bald_elf_abi::Dyn
 elf-abi @Dyn32 bald_elf_abi::Dyn32
-layout-assign-sections ?filterInterp prepare::{impl * for *::{closure*}<*>}::call_once @Magic::NMagic
-layout-assign-sections +nmagic prepare::{closure*}::{promoted_const} @Magic::NMagic
-layout-segments nonNormal has_phdr_header::{promoted_const#1}
-layout-segments normal has_phdr_header::{promoted_const}
