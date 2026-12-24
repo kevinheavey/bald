@@ -9330,7 +9330,9 @@ Wasm `-r` still costs about twice its cold link; only the growth is gone.
 - Mach-O `-r` kept a record for each relocation and Wasm `-r` one for each
   chunk. As ELF `-r` already did, they now do so only for links with fewer
   than 1,024 relocations (`bald_relink_reuse::few_records`): looking a record
-  up costs more than the addition it saves.
+  up costs more than the addition it saves. Wasm `-r` has since stopped
+  keeping any: at 90 chunks, making or looking up the records cost over twice
+  the relocation itself, even with half of them reused.
 
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 

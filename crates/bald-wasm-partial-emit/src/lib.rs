@@ -136,13 +136,12 @@ pub fn emit(
     if let Some(index) = tables.indirect {
         tables.imports[index as usize].1.minimum = slots.extent().minimum();
     }
-    let relocations = inputs.objects().iter().map(|object| object.relocations.len());
-    let replan = opts.replan.as_deref().filter(|_| bald_relink_reuse::few_records(relocations));
     let patcher = Patcher {
         table_slots: &slots,
         code_starts: &code_starts,
         section_offsets: &section_offsets,
-        replan,
+        // Hashing a chunk's inputs costs more than relocating the chunk.
+        replan: None,
         inputs,
         resolution: &resolution,
         symbol_ids: &symbol_ids,

@@ -10,12 +10,12 @@ use std::borrow::Cow;
 
 /// A snapshot addresses bodies by CODE ordinal, excluding imported functions.
 /// Only the constructor can turn a finalized function index into an ordinal.
-struct BodyOrdinals(std::collections::HashMap<Ref, u32>);
+struct BodyOrdinals(hashbrown::HashMap<Ref, u32>);
 impl BodyOrdinals {
     fn new(functions: &[Ref], imported: usize, index: impl Fn(Ref) -> Option<u32>) -> Result<Self> {
         let imported = u32::try_from(imported)?;
         // Synthetic bodies can be interleaved with native ones.
-        let mut bodies = std::collections::HashMap::with_capacity(functions.len());
+        let mut bodies = hashbrown::HashMap::with_capacity(functions.len());
         for &chunk in functions {
             let id = index(chunk).context("retained function has no output index")?;
             let ordinal = id.checked_sub(imported).context("native function precedes imports")?;
@@ -838,14 +838,20 @@ pub fn image(
                     let ids = if element { &element_ids } else { &passive_ids };
                     ids.get(&(oi, index)).copied()
                 },
-                bald_wasm_incr_state::offsets::binder(objects, oi, &bodies, |r, custom| {
-                    patcher.offset_target(r, custom)
-                }),
+                bald_wasm_incr_state::offsets::binder(
+                    objects,
+                    oi,
+                    |key| bodies.get(&key).copied(),
+                    |r, custom| patcher.offset_target(r, custom),
+                ),
                 |custom| custom_offsets.get(&(oi, custom.section)).copied(),
             )
         };
         // What keeps each import live, for a re-placing patch to check.
         let witnesses = || {
+            if !opts.reserves_room() {
+                return Default::default();
+            }
             let live = |oi: usize, di: usize| data_addrs[oi].get(di).is_some_and(Option::is_some);
             let mut names = imports.iter().map(|(import, _)| (import.module, import.name));
             let roots = (&witness_exports, &constructors[..]);

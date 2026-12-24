@@ -21,6 +21,7 @@ bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-partial-emit.workspace = true
 bald-wasm-partial-plan.workspace = true
+bald-wasm-values.workspace = true
 anyhow.workspace = true
 
 [lints]

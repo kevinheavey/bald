@@ -27216,6 +27216,7 @@ dependencies = [
  "bald-wasm-output",
  "bald-wasm-partial-emit",
  "bald-wasm-partial-plan",
+ "bald-wasm-values",
 ]
 
 [[package]]
@@ -27225,7 +27226,6 @@ dependencies = [
  "anyhow",
  "bald-binary-write",
  "bald-par",
- "bald-relink-reuse",
  "bald-wasm-binary",
  "bald-wasm-index-sections",
  "bald-wasm-metadata",

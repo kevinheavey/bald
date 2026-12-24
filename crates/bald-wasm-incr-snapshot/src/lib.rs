@@ -203,11 +203,8 @@ impl Snapshot {
         let output = OutputStamp::from_words(words);
         let code_offsets = input.flag()?;
         let offsets = input.list::<40, _>(|input| {
-            let mut words = [0; 5];
-            for word in &mut words {
-                *word = input.word()?;
-            }
-            bald_wasm_incr_state::offsets::Reference::from_words(words)
+            let row = input.take(40)?;
+            bald_wasm_incr_state::offsets::Reference::from_words(std::array::from_fn(|i| Le::get_at::<u64>(row, 8 * i)))
         })?;
         if !offsets.windows(2).all(|w| w[0].body <= w[1].body) {
             return None;
