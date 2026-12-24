@@ -696,3 +696,4 @@ FrameRenderField	output-eh-record	src/lib.rs	let p = self.frag_addr.wrapping_add
 FrameRenderRow	output-eh-record	src/lib.rs	written.fdes.push((pc, self.addr));	written.fdes.push((pc, cie_addr));	some (18, [(1049, 1034)])	some (18, [(1049, 1002)])	FrameFinish	finish_exact
 FrameRenderPlace	output-eh-record	src/lib.rs	context.osec.addr + layout.eh.base + frag.out_off;	context.osec.addr + frag.out_off;	some (18, [(1049, 1034)])	some (16, [(1047, 1032)])	FrameWriter	render_exact
 FrameRenderSpan	output-eh-record	src/lib.rs	else { u64::from(frag.len) })	else { u64::from(frag.len / 2) })	some (32, 24)	some (32, 12)	FrameWriteRun	run_exact
+HeaderSized	layout-bin-merge-dedup	layout-bin-merge-names:src/lib.rs	let (size, align) = obj.section_geometry(index);	let (size, align) = (shdr.sh_size, obj.section_geometry(index).1);	some (3, 3)	some (1, 3)	MergeHeader	read_header_ends

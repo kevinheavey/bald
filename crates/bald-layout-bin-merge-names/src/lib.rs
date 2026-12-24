@@ -100,14 +100,15 @@ struct Header<'link> {
     data: &'link [u8],
 }
 
-fn read_header<'link>(
+/// The output name of a merge input. `mbind` says that it is a GNU MBIND section.
+#[inline(always)]
+fn name_of<'link>(
     storage: &'link LinkStorage,
-    files: &[FileRef<'link>],
-    section: InputSectionId,
+    obj: FileRef<'link>,
+    index: usize,
     naming: OrphanNaming,
-) -> Result<Header<'link>> {
-    let obj = &files[section.file().index()];
-    let index = section.section().index();
+    mbind: bool,
+) -> &'link [u8] {
     let shdr = &obj.sections[index];
     // output_name yields canonical constants for almost every
     // merge section, so the pointer fast path resolves repeats;
@@ -117,14 +118,7 @@ fn read_header<'link>(
     // A legacy `.zdebug_*` section was decompressed at parse
     // and is named `.debug_*`, as the placement pass names it.
     let raw_name = obj.section_name(shdr);
-    let mbind = !naming.lld && shdr.sh_flags & bald_layout_mbind::FLAG != 0;
-    let identity = if mbind {
-        anyhow::ensure!(shdr.sh_flags & SHF_ALLOC != 0 && shdr.sh_info <= 4096, "invalid GNU MBIND merge section");
-        (shdr.sh_info + 1) | ((shdr.sh_flags as u32 & 0x405) << 16)
-    } else {
-        0
-    };
-    let name = if naming.relocatable {
+    if naming.relocatable {
         decompressed_debug_name(storage, obj, index, raw_name).unwrap_or(raw_name)
     } else if mbind {
         bald_layout_mbind::output_name(shdr.sh_flags, shdr.sh_type)
@@ -136,7 +130,26 @@ fn read_header<'link>(
             }
             None => output_name(raw_name),
         }
+    }
+}
+
+fn read_header<'link>(
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    section: InputSectionId,
+    naming: OrphanNaming,
+) -> Result<Header<'link>> {
+    let obj = files[section.file().index()];
+    let index = section.section().index();
+    let shdr = &obj.sections[index];
+    let mbind = !naming.lld && shdr.sh_flags & bald_layout_mbind::FLAG != 0;
+    let identity = if mbind {
+        anyhow::ensure!(shdr.sh_flags & SHF_ALLOC != 0 && shdr.sh_info <= 4096, "invalid GNU MBIND merge section");
+        (shdr.sh_info + 1) | ((shdr.sh_flags as u32 & 0x405) << 16)
+    } else {
+        0
     };
+    let name = name_of(storage, obj, index, naming, mbind);
     let meta = MergeMetadata { flags: shdr.sh_flags, kind: shdr.sh_type, mbind: identity };
     // A compressed section counts with the bytes that are merged, not with those in the file.
     let (size, align) = obj.section_geometry(index);
