@@ -549,7 +549,7 @@ seconds = 310
 roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only", "crate::tls_layout_in", "crate::has_tls_sections_in"]
 include = ["bald_elf_ppc64::TP_OFFSET", "bald_elf_m68k::TP_OFFSET", "bald_layout_placement::TCB_SIZE_AARCH64", "bald_layout_types::TlsInfo", "bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]
 cases = "SectionLoadCases"
-modules = { Straight = [], LoopRun = [], SectionLoads = [], LoadGroups = ["grouped"], LoadCounts = ["payload", "counted", "pruned"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }
+modules = { Straight = [], LoopRun = [], SectionLoads = [], LoadGroups = ["grouped", "Loads.few"], LoadCounts = ["payload", "counted", "pruned"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }
 
 [layout-builtin-step]
 seconds = 440
@@ -916,7 +916,7 @@ labels = true
 parallel = true
 cases = "SectionOrderCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-script-order"]
-modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"], OrderStage = ["usual"], RelroOrder = ["sorted", "before"], NameTests = [], RankFits = ["fits", "placed", "protected_first"], WritableLast = ["sorted", "sides"] }
+modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"], OrderStage = ["usual"], RelroOrder = ["sorted", "before"], NameTests = [], RankFits = ["fits", "placed", "protected_first"], WritableLast = ["sorted", "sides"], Phases = [], SortLevels = ["sorted", "ranges"] }
 
 [layout-gnu-notes]
 roots = ["crate::place", "crate::move_property_after_text"]
@@ -964,7 +964,7 @@ labels = true
 arbitrary = true
 cases = "DefaultAddressCases"
 uses = ["layout-segments", "output-apply-types", "layout-unloaded", "layout-builtin-step", "layout-script-order", "layout-builtin-order", "layout-gnu-notes", "layout-default-order", "layout-symbol-range", "layout-linker-names"]
-modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], ClosingStage = ["closing", "sections"], OrdinaryStage = ["placed"] }
+modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], ClosingStage = ["closing", "sections"], LoadCosts = ["total"], OrdinaryStage = ["placed"] }
 
 [layout-common-storage]
 roots = ["crate::pack_checked"]

@@ -28,4 +28,12 @@ def ThreadsLast : Option (List Nat) :=
   | .ok a => some (a.val.map (·.val))
   | _ => none
 
+/-- GNU ld's order of zero-filled memory and data in the file that have the same rank. -/
+def TailsLast : Option (List Nat) :=
+  let word := (Array.make 2#usize [46#u8,97#u8]).to_slice
+  let parts := (Array.make 2#usize [part word 1027#u64 34#u16,{ part word 1027#u64 34#u16 with sh_type := 8#u32 }]).to_slice
+  match (sort false parts (Array.make 2#usize [1#u32,0#u32]).to_slice none 62#u16).match with
+  | .ok a => some (a.val.map (·.val))
+  | _ => none
+
 end SectionOrderCases
