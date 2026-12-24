@@ -603,5 +603,35 @@ theorem delivers (says : w.Says r c.tables) (given : Given c w r) : Delivers Sta
     | exact aliases_of says given.count given.moved
     | exact hashed_of says given.count
 
+/-- If the claim can read the file, the stage reads the same tables from it. -/
+theorem read_of_open {b : ByteArray} {f : File} (opened : File.open b none = .ok f) : ∃ s t, f.view.segments.filter (·.kind == 2) = [s] ∧
+    LoadedTables.read b f.view.segments s = .ok t ∧ ∀ p places (w : Wanted) (r : Rows), w.parts r t = w.parts r (tables ⟨p,places,f⟩) := by
+  unfold File.open at opened
+  split at opened
+  case h_2 => cases opened
+  rename_i v read
+  cases opened
+  obtain ⟨s,found,tags,versions,machine⟩ := View.read_dynamic read
+  obtain ⟨m,_,_,ss,_,_,ts,_,_,_,vs,os,ow⟩ := v
+  cases machine
+  refine ⟨s,⟨b,{machine := .x86, kind := 0, start := 0, segments := ss, access := [], physical := [], tags := ts, interp := none, entries := [], sites := {}, versions := vs, optional := os, own := ow}⟩,
+    found,?_,fun p places w r => ?_⟩
+  · exact CoreLink.bind_ok.mpr ⟨_,tags,CoreLink.bind_ok.mpr ⟨_,versions,rfl⟩⟩
+  · rfl
+
+/-- Tables that say what was asked for in the stage's reading also say it in the claim's. -/
+theorem says_of_open {b : ByteArray} {f : File} {p : Selection} {places : Places} (opened : File.open b none = .ok f) {s : Relr.Mapping.Segment} {t : LoadedTables}
+    (one : f.view.segments.filter (·.kind == 2) = [s]) (read : LoadedTables.read b f.view.segments s = .ok t) (says : w.Says r t) :
+    w.Says r (tables ⟨p,places,f⟩) := by
+  obtain ⟨s',t',one',read',same⟩ := read_of_open opened
+  rw [one] at one'
+  cases one'
+  rw [read] at read'
+  cases read'
+  unfold Wanted.Says
+  rw [← same]
+  exact says
+
+#print axioms says_of_open
 #print axioms delivers
 end SystemLink.Meaning.Case
