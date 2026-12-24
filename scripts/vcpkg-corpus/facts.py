@@ -124,6 +124,8 @@ def manifest(data):
     import xml.etree.ElementTree as tree
     if re.search(rb"<!(DOCTYPE|ENTITY)", data):
         return "not read: it has a document type"
+    if not data:
+        return "empty"
     try:
         root = tree.fromstring(data.rstrip(b"\0").lstrip(b"\xef\xbb\xbf"))
     except tree.ParseError as error:
@@ -293,9 +295,37 @@ def debugger(path, pdb):
 LAYOUT = {"bytes", "sections", "debug", "unwind rows", "checksum"}
 
 
+def settle(reference, other):
+    """The reference without differences that are understood and harmless: see clanker-docs/vcpkg-corpus.md."""
+    reference = dict(reference)
+    incremental = ".textbss" in reference.get("sections", {})
+    if incremental and "thread-local" in reference and "thread-local" in other:
+        # An incremental link leaves room between thread-locals.
+        size, callbacks = reference["thread-local"]
+        if size > other["thread-local"][0]:
+            reference["thread-local"] = [other["thread-local"][0], callbacks]
+    if "import library" in reference:
+        # link.exe's library imports by number what a .def file numbers. By name is as good.
+        named = {" ".join(row.split()[:-1]): row for row in other.get("import library") or []}
+        reference["import library"] = sorted(
+            named.get(" ".join(row.split()[:-1]), row) if row.rsplit(" ", 1)[-1].startswith("#") else row
+            for row in reference["import library"] or [])
+    if "debugger's publics" in reference:
+        reference["debugger's publics"] = [n for n in reference["debugger's publics"]
+                                           if "IMPORT_DESCRIPTOR" not in n and "NULL_THUNK_DATA" not in n]
+    if "debugger's backtrace" in reference:
+        # Exports of an incremental image are jumps, which have no lines.
+        theirs = other.get("debugger's backtrace") or {}
+        reference["debugger's backtrace"] = {k: theirs.get(k, v) if v == "?" else v for k, v in reference["debugger's backtrace"].items()}
+    if "resources" in reference:
+        # CMake gives an incremental link an empty manifest and then links again. link.exe leaves the empty one out.
+        reference["resources"] = {**{k: v for k, v in other["resources"].items() if v == "empty"}, **reference["resources"]}
+    return reference
+
+
 def difference(reference, other, limit=8):
     """Each fact that differs, as `name: ...` lines."""
-    found = []
+    found, reference = [], settle(reference, other)
     for name in reference:
         a, b = reference[name], other.get(name)
         if a == b or a is None and b is None:

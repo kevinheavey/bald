@@ -4,18 +4,19 @@
 options = ["ZLIB_BUILD_TESTING=ON", "ZLIB_BUILD_EXAMPLES=ON"]
 [zstd]
 folder = "build/cmake"
-options = ["ZSTD_BUILD_TESTS=ON", "ZSTD_BUILD_STATIC=ON"]
+options = ["ZSTD_BUILD_TESTS=ON", "ZSTD_BUILD_STATIC=ON", "ZSTD_BUILD_SHARED=OFF"]
 skip = "fuzzer|zstreamtest|fullbench"
 [fmt]
 options = ["FMT_TEST=ON"]
 [pugixml]
 options = ["PUGIXML_BUILD_TESTS=ON"]
 [expat]
+folder = "expat"
 options = ["EXPAT_BUILD_TESTS=ON", "EXPAT_BUILD_EXAMPLES=OFF"]
 [pcre2]
-options = ["PCRE2_BUILD_TESTS=ON", "PCRE2_SUPPORT_JIT=ON", "PCRE2_BUILD_PCRE2_16=ON"]
+options = ["PCRE2_BUILD_TESTS=ON", "BUILD_STATIC_LIBS=OFF", "PCRE2_SUPPORT_JIT=ON", "PCRE2_BUILD_PCRE2_16=ON"]
 [libpng]
-options = ["PNG_TESTS=ON"]
+options = ["PNG_TESTS=ON", "PNG_STATIC=OFF"]
 [libjpeg-turbo]
 options = ["WITH_TESTS=ON"]
 [tiff]
