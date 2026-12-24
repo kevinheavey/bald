@@ -1077,11 +1077,13 @@ A Mach-O patch adds an `N_GSYM` debug-map entry `_f.island` for the jump to
 as through a linker's branch islands; LLDB 18 has no such rule and steps
 over the call. An ordinary symbol does not do: LLDB prefers the exported
 `_f` to a local one, and `dladdr` answers with the first global at an
-address. (Checked with both LLDBs on patched arm64 and x86-64 programs run
-in an emulator, not on a Mac.) A PE patch gives each jump the
+address. Xcode 26's LLDB steps through them on arm64 and x86-64 Macs, and
+Xcode 16.4's does not. A breakpoint on the name `f` also gets a place in the
+jump, where the program stops once without a line: LLDB takes any code symbol
+of the name, and `dladdr` needs that one. A PE patch gives each jump the
 `S_TRAMPOLINE` record in the PDB that link.exe gives those of its
-incremental links, and a contribution of the linker module. (No Visual
-Studio or WinDbg has been tried on one. LLDB does not read the record.)
+incremental links, and a contribution of the linker module. CDB steps through
+them on ARM64 Windows. LLDB does not read the record.
 
 Of the copies objects have of an inline function (a COMDAT group), an ELF
 patch keeps the one a full link would, the first input's. The image does not

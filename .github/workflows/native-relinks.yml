@@ -115,7 +115,7 @@ jobs:
       - *windows_build
       - *windows_msvc
       - name: Edit, relink and run ARM64EC programs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !contains(inputs.options, '--lto') }}
         shell: bash
         run: |
           read -ra options <<< "$OPTIONS"

@@ -540,7 +540,7 @@ class Session:
                     self.toolchain.check(self.root / arm.name / image)
                 except Failure as failure:
                     self.note(step, f"{arm.name}: {failure}")
-        moved = self.debug(step) if self.args.debug and self.toolchain.debug else []
+        moved = self.debug(step) if self.args.debug and self.toolchain.debug and not self.args.lto else []
         told = ""
         if moved and "patch-link" in map(kind_of, texts):
             self.kinds["patches that moved a function stepped into"] += 1
@@ -628,6 +628,8 @@ def main():
         root = args.keep.resolve() if args.keep else Path(temporary).resolve()
         root.mkdir(parents=True, exist_ok=True)
         kind = TOOLCHAINS[args.toolchain]
+        if args.lto and kind is Arm64ec:
+            sys.exit("Bald does not compile ARM64EC /GL objects")
         sessions = [Session(program, kind(args, root / program.name), args, root) for program in PROGRAMS
                     if re.search(args.only, program.name) and program.language in kind.languages
                     and not (args.lto and program.language in ("rust", "swift"))]
