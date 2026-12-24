@@ -523,18 +523,25 @@ shows. It has a copy of the conditions, so change both together:
 - Each input has a row with its section and its slot (`rows`). [TableRows](../verification/aeneas/TableRows.lean) derives from it that
   later stages find the place that the proof means. The rows come from these places:
   - Parallel binner: [PlacedClasses](../verification/aeneas/PlacedClasses.lean) proves that `place_class` turns the slot of a section
-    into its row. Assumed: the loop calls it once for each placed section, and the 12 bytes of a class are read as
-    those of a placement. Aeneas translates the loop as a `for` over the sections, but that costs three instructions per file.
-  - Serial binner: it stores the row of each input in one line of a large closure. Aeneas does not translate it, so this is assumed.
+    into its row. Assumed: `active.iter().for_each(..)` in [parallel.rs](../crates/bald-layout-bin-core/src/parallel.rs) calls it once for
+    each placed section, and the 12 bytes of a class are read as those of a placement. A `for` loop, which Aeneas translates, costs
+    three instructions per file.
+  - Serial binner, for fewer than 8,192 sections, `-r`, `--unique` and SHF_GNU_MBIND: `file_placements[shndx] = Placement { out_sec:
+    idx.into(), offset }` in the closure `assign` of [lib.rs](../crates/bald-layout-bin-serial/src/lib.rs) is assumed. `idx` and `offset`
+    are the results of the proved lookup and of `store`. Aeneas does not translate the closure. Moving the store and
+    the row, or the fields of `Stored`, to functions costs one to five instructions per section with `--unique`, so do not split it like that.
   - Sorts: [StoredOffsets](../verification/aeneas/StoredOffsets.lean) proves that `store` gives each input the offset that it is paired
-    with and changes no other row. The callers pair the inputs with the result of `assign`. For now it assumes that the one
-    write in `Rows` does what it says, since Aeneas rejects a write through a slice of mutable slices.
-  - `bald-layout-bin-ordering` stores 4,096 or more offsets file by file in parallel. That loop is assumed as a whole.
+    with and changes no other row. The callers pair the inputs with the result of `assign`. Assumed is the write in `Rows` in
+    [lib.rs](../crates/bald-layout-bin-order/src/lib.rs), `self[input.file().index()][input.section().index()].offset = offset`. Aeneas
+    rejects a write through a slice of mutable slices, and stream 79 does not plan to change that.
+  - 4,096 or more offsets of SHF_LINK_ORDER sections: the parallel loop with `rows[section.section().index()].offset = offset` in
+    [lib.rs](../crates/bald-layout-bin-ordering/src/lib.rs) is assumed as a whole.
 - The tables also have the slots of COMMON symbols and of the note for a build ID (`rest`).
 - The tables have rows for sections with contents and for COMMON symbols only (`Tidy`). `ArrangeClaims.numbered` derives from it that
   no two rows are about one section, which stage 85 needs (`Numbered`).
 - `Means`: the binners get the name, flags, type, size and alignment of each loaded section. `pack_section` does this in the parallel
-  binner for an uncompressed section (`PackedInput`). Its name, compressed sections and the serial binner's closure are assumed.
+  binner for an uncompressed section (`PackedInput`). Its name, compressed sections and `Place { .. }` in the
+  closure `classify` of the serial binner are assumed.
   Names in `OutputNames.Odd` and SHF_GNU_MBIND are left out.
 - Merged sections, COMMON symbols and the note for a build ID go to the output section where GNU ld puts them (`others`, `added`).
 - The inputs agree as `Separate` says. Only pieces of the routine
