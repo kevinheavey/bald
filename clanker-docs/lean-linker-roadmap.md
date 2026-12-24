@@ -2262,7 +2262,6 @@ which now use 25 more options, every file of the reference and of Bald is right.
 - **Loaded `.sframe` sections**, until the reference joins these tables as GNU ld and Bald do. An assembler only writes them if asked (`--gsframe`).
 
 **Next**
-- Take `--gc-keep-exported` out of `unshared`, once stream 90b's commit that adds it is on `main`.
 - `--defsym` for the name of a tentative definition, which the reference refuses.
 - More random links with options that change the layout, and more kinds of real programs.
 
