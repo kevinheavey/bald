@@ -220,7 +220,7 @@ bald-elf-arch-dynamic = { path = "crates/bald-elf-arch-dynamic", version = "3.0.
 bald-elf-archive-patch = { path = "crates/bald-elf-archive-patch", version = "11.0.0" }
 bald-elf-archive-prepare = { path = "crates/bald-elf-archive-prepare", version = "1.0.0" }
 bald-elf-archive-reuse = { path = "crates/bald-elf-archive-reuse", version = "9.0.0" }
-bald-elf-archive-units = { path = "crates/bald-elf-archive-units", version = "22.0.0" }
+bald-elf-archive-units = { path = "crates/bald-elf-archive-units", version = "23.0.0" }
 bald-elf-arm = { path = "crates/bald-elf-arm", version = "1.1.0" }
 bald-elf-arm-pc = { path = "crates/bald-elf-arm-pc", version = "1.0.0" }
 bald-elf-byteorder = { path = "crates/bald-elf-byteorder", version = "5.0.0" }
@@ -290,7 +290,7 @@ bald-elf-replace-budget = { path = "crates/bald-elf-replace-budget", version = "
 bald-elf-replace-churn = { path = "crates/bald-elf-replace-churn", version = "1.0.0" }
 bald-elf-replace-complete = { path = "crates/bald-elf-replace-complete", version = "1.0.0" }
 bald-elf-replace-demand-order = { path = "crates/bald-elf-replace-demand-order", version = "1.0.0" }
-bald-elf-replace-image-dynamic = { path = "crates/bald-elf-replace-image-dynamic", version = "15.0.0" }
+bald-elf-replace-image-dynamic = { path = "crates/bald-elf-replace-image-dynamic", version = "16.0.0" }
 bald-elf-replace-imports-kept = { path = "crates/bald-elf-replace-imports-kept", version = "1.0.0" }
 bald-elf-replace-inputs-tables = { path = "crates/bald-elf-replace-inputs-tables", version = "2.0.0" }
 bald-elf-replace-moves = { path = "crates/bald-elf-replace-moves", version = "2.0.0" }
@@ -302,8 +302,8 @@ bald-elf-replace-demand = { path = "crates/bald-elf-replace-demand", version = "
 bald-elf-replace-drops = { path = "crates/bald-elf-replace-drops", version = "2.0.0" }
 bald-elf-replace-dso = { path = "crates/bald-elf-replace-dso", version = "3.0.0" }
 bald-elf-replace-dynsym = { path = "crates/bald-elf-replace-dynsym", version = "15.0.0" }
-bald-elf-replace-eh = { path = "crates/bald-elf-replace-eh", version = "20.0.0" }
-bald-elf-replace-elf = { path = "crates/bald-elf-replace-elf", version = "23.0.0" }
+bald-elf-replace-eh = { path = "crates/bald-elf-replace-eh", version = "21.0.0" }
+bald-elf-replace-elf = { path = "crates/bald-elf-replace-elf", version = "24.0.0" }
 bald-elf-replace-first = { path = "crates/bald-elf-replace-first", version = "10.0.0" }
 bald-elf-replace-folds = { path = "crates/bald-elf-replace-folds", version = "3.0.0" }
 bald-elf-replace-headers = { path = "crates/bald-elf-replace-headers", version = "15.0.0" }
@@ -327,7 +327,7 @@ bald-elf-replace-loads = { path = "crates/bald-elf-replace-loads", version = "2.
 bald-elf-replace-localized = { path = "crates/bald-elf-replace-localized", version = "5.0.0" }
 bald-elf-replace-needed = { path = "crates/bald-elf-replace-needed", version = "2.0.0" }
 bald-elf-replace-notes = { path = "crates/bald-elf-replace-notes", version = "20.0.0" }
-bald-elf-replace-object = { path = "crates/bald-elf-replace-object", version = "22.0.0" }
+bald-elf-replace-object = { path = "crates/bald-elf-replace-object", version = "23.0.0" }
 bald-elf-replace-old = { path = "crates/bald-elf-replace-old", version = "7.0.0" }
 bald-elf-replace-others = { path = "crates/bald-elf-replace-others", version = "15.0.0" }
 bald-elf-replace-own = { path = "crates/bald-elf-replace-own", version = "20.0.0" }
@@ -393,7 +393,7 @@ bald-elf-symbol-trace = { path = "crates/bald-elf-symbol-trace", version = "2.0.
 bald-elf-types = { path = "crates/bald-elf-types", version = "3.1.0" }
 bald-elf-x86-64 = { path = "crates/bald-elf-x86-64", version = "1.0.0" }
 bald-elf64-uncopied = { path = "crates/bald-elf64-uncopied", version = "1.0.0" }
-bald-elf64-view = { path = "crates/bald-elf64-view", version = "4.2.0" }
+bald-elf64-view = { path = "crates/bald-elf64-view", version = "5.0.0" }
 bald-default-cache = { path = "crates/bald-default-cache", version = "3.0.0" }
 bald-env = { path = "crates/bald-env", version = "2.13.0" }
 bald-error = { path = "crates/bald-error", version = "1.1.0" }
@@ -478,10 +478,10 @@ bald-input-cache-check = { path = "crates/bald-input-cache-check", version = "2.
 bald-input-cache-fingerprint = { path = "crates/bald-input-cache-fingerprint", version = "18.0.0" }
 bald-input-cache-format = { path = "crates/bald-input-cache-format", version = "25.0.0" }
 bald-input-cache-index = { path = "crates/bald-input-cache-index", version = "2.1.0" }
-bald-input-cache-io = { path = "crates/bald-input-cache-io", version = "23.0.0" }
-bald-input-cache-lookup = { path = "crates/bald-input-cache-lookup", version = "1.0.0" }
+bald-input-cache-io = { path = "crates/bald-input-cache-io", version = "24.0.0" }
+bald-input-cache-lookup = { path = "crates/bald-input-cache-lookup", version = "2.0.0" }
 bald-input-cache-manifest = { path = "crates/bald-input-cache-manifest", version = "12.0.0" }
-bald-input-cache-merge-scan = { path = "crates/bald-input-cache-merge-scan", version = "16.0.0" }
+bald-input-cache-merge-scan = { path = "crates/bald-input-cache-merge-scan", version = "17.0.0" }
 bald-input-cache-notes = { path = "crates/bald-input-cache-notes", version = "8.0.0" }
 bald-input-cache-patch = { path = "crates/bald-input-cache-patch", version = "12.0.0" }
 bald-input-cache-prepare = { path = "crates/bald-input-cache-prepare", version = "14.0.0" }
@@ -499,7 +499,7 @@ bald-input-expansion-units = { path = "crates/bald-input-expansion-units", versi
 bald-input-facts = { path = "crates/bald-input-facts", version = "9.0.0" }
 bald-input-file-name = { path = "crates/bald-input-file-name", version = "2.1.0" }
 bald-input-fingerprint = { path = "crates/bald-input-fingerprint", version = "20.0.0" }
-bald-input-fingerprint-branches = { path = "crates/bald-input-fingerprint-branches", version = "5.0.0" }
+bald-input-fingerprint-branches = { path = "crates/bald-input-fingerprint-branches", version = "6.0.0" }
 bald-input-format = { path = "crates/bald-input-format", version = "4.0.0" }
 bald-input-groups = { path = "crates/bald-input-groups", version = "20.0.0" }
 bald-input-io = { path = "crates/bald-input-io", version = "3.1.0" }
@@ -1045,11 +1045,11 @@ bald-pauth-data = { path = "crates/bald-pauth-data", version = "12.0.0" }
 bald-pauth-relr = { path = "crates/bald-pauth-relr", version = "10.0.0" }
 bald-pdb-dbi = { path = "crates/bald-pdb-dbi", version = "7.0.0" }
 bald-pdb-globals = { path = "crates/bald-pdb-globals", version = "9.0.0" }
-bald-pdb-incremental = { path = "crates/bald-pdb-incremental", version = "10.0.0" }
+bald-pdb-incremental = { path = "crates/bald-pdb-incremental", version = "11.0.0" }
 bald-pdb-incremental-edits = { path = "crates/bald-pdb-incremental-edits", version = "7.0.0" }
 bald-pdb-incremental-frames = { path = "crates/bald-pdb-incremental-frames", version = "1.0.0" }
 bald-pdb-incremental-jumps = { path = "crates/bald-pdb-incremental-jumps", version = "1.0.0" }
-bald-pdb-incremental-linker = { path = "crates/bald-pdb-incremental-linker", version = "7.0.0" }
+bald-pdb-incremental-linker = { path = "crates/bald-pdb-incremental-linker", version = "8.0.0" }
 bald-pdb-incremental-state = { path = "crates/bald-pdb-incremental-state", version = "8.0.0" }
 bald-pdb-incremental-fresh = { path = "crates/bald-pdb-incremental-fresh", version = "4.0.0" }
 bald-pdb-incremental-servers = { path = "crates/bald-pdb-incremental-servers", version = "6.0.0" }
@@ -1240,7 +1240,7 @@ bald-pe-names = { path = "crates/bald-pe-names", version = "7.1.0" }
 bald-pe-option-files = { path = "crates/bald-pe-option-files", version = "16.0.0" }
 bald-pe-option-warnings = { path = "crates/bald-pe-option-warnings", version = "4.0.0" }
 bald-pe-pdb = { path = "crates/bald-pe-pdb", version = "12.0.0" }
-bald-pe-pdb-chunks = { path = "crates/bald-pe-pdb-chunks", version = "6.0.0" }
+bald-pe-pdb-chunks = { path = "crates/bald-pe-pdb-chunks", version = "6.1.0" }
 bald-pe-pdb-synthetic = { path = "crates/bald-pe-pdb-synthetic", version = "3.0.0" }
 bald-pe-range-thunks = { path = "crates/bald-pe-range-thunks", version = "6.0.0" }
 bald-pe-relink-artifact = { path = "crates/bald-pe-relink-artifact", version = "1.0.0" }

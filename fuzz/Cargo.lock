@@ -1539,7 +1539,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-archive-units"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-par",
@@ -1744,7 +1744,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-replace-elf"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -1829,7 +1829,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf64-view"
-version = "4.2.0"
+version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -2263,7 +2263,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-io"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-cache-output-identity",
@@ -2282,7 +2282,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-lookup"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-input-types",
@@ -2304,7 +2304,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-merge-scan"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-input-cache-format",
 ]
@@ -2569,7 +2569,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-fingerprint-branches"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
