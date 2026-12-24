@@ -142,14 +142,28 @@ pub fn archive_blob(path: &str, data: &[u8], recorded: impl Fn(&str) -> bool) ->
         return thin::blob(data);
     }
     let members = members(data)?;
-    let mut order = Vec::new();
-    for member in members {
+    let selected: Vec<bool> = members.iter().map(|member| recorded(&format!("{path}({})", member.name))).collect();
+    // GNU ld selects by the symbol index and refuses an archive without one
+    // (`ar rcS`). The names an index gives to a member the link selected may
+    // change with it, but not those of other members, or of none, as a stale
+    // index has. (No member's header is at the end of the archive or past it.)
+    let mut order = vec![u8::from(bald_ar::has_index(data))];
+    for (name, header) in bald_ar::gnu_symbols(data).into_iter().flatten() {
+        let body = header.min(data.len()) + 60;
+        // (An archive's members are in the order of their bytes.)
+        let at = members.binary_search_by_key(&body, |member| member.offset).ok();
+        if at.is_none_or(|at| !selected[at]) {
+            order.extend_from_slice(&at.map_or(u64::MAX, |at| at as u64).to_le_bytes());
+            order.extend_from_slice(name);
+            order.push(0);
+        }
+    }
+    for (member, selected) in members.into_iter().zip(selected) {
         // rustc renames every codegen unit of a rebuilt rlib: membership is
         // the units', not their names in this build.
         let unit = bald_rustc_unit_name::unit_name(member.name);
         order.extend_from_slice(&(unit.len() as u64).to_le_bytes());
         order.extend_from_slice(unit.as_bytes());
-        let key = format!("{path}({})", member.name);
         // ELF ignores foreign members (including Rust metadata). Record that
         // classification so changing metadata into ELF/bitcode cannot silently
         // introduce a provider. Unselected native/IR members remain immutable.
@@ -157,7 +171,7 @@ pub fn archive_blob(path: &str, data: &[u8], recorded: impl Fn(&str) -> bool) ->
             || member.data.starts_with(b"BC\xc0\xde")
             || member.data.starts_with(b"\xde\xc0\x17\x0b");
         order.push(u8::from(linkable));
-        let hash = if !recorded(&key) && linkable {
+        let hash = if !selected && linkable {
             selection_hash(member.data).unwrap_or_else(|| probe_hash(member.data))
         } else {
             0

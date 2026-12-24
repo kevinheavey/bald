@@ -237,6 +237,18 @@ pub fn gnu_index(archive: &[u8]) -> Option<(usize, impl Iterator<Item = (&[u8], 
     Some((count, symbols))
 }
 
+/// Whether an archive, thin or not, starts with a symbol index: GNU's or BSD's.
+pub fn has_index(archive: &[u8]) -> bool {
+    let Ok(header) = Header::at(archive, ARCHIVE_MAGIC.len()) else {
+        return false;
+    };
+    let (field, bsd) = (header.name_field(), b"__.SYMDEF");
+    field.starts_with(b"/ ")
+        || field.starts_with(b"/SYM64/")
+        || field.starts_with(bsd)
+        || field.starts_with(b"#1/") && archive.get(header.body_start()..).is_some_and(|body| body.starts_with(bsd))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
