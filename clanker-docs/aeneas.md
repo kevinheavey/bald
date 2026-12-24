@@ -611,6 +611,10 @@ The suite replaced 379 Kani harnesses:
   archive members that were loaded out of order.
   [ShardWinner](../verification/aeneas/ShardWinner.lean): every global then has the definition that
   the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)).
+- [BindRows](../verification/aeneas/BindRows.lean): Bald takes its files in the order of the command, the reference in the
+  order of loading. If both have the same definitions of a name in each file, then `shard_exact` applies
+  (`FileByFile.lists`). [LinkReferenceNameRows](../verification/LinkReferenceNameRows.lean) says what the reference reads:
+  the command's own definitions, then one for each global symbol with a section of each selected file (`name_rows`).
 - [UndefinedNames](../verification/aeneas/UndefinedNames.lean): what Bald binds a name to if no object defines it, for a
   static x86-64 link without libraries. `pending` lists exactly the candidates that nothing has defined. For each of them
   `bind_all` takes one step and changes no other global. The name then stays undefined, is left to TLS relaxation, or is
@@ -625,6 +629,12 @@ The suite replaced 379 Kani harnesses:
   last `--defsym` counts, then the definition of an object. Any other name stays undefined, is left to TLS relaxation, or is
   one that the linker makes itself. The [steps for scripts, libraries, versions and aliases](lean-linker-roadmap.md) are
   assumed to change nothing.
+- [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
+  first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
+  names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols
+  anywhere in the link have one global exactly if their names agree (`one_global`). That the hash table finds what was added, and that the
+  numbers fit in 32 bits, are assumptions. The numbers of names with a key are only proved for
+  [a model](../verification/aeneas/LinkKeyIntern.lean).
 - [ShardLists](../verification/aeneas/ShardLists.lean): Bald resolves names in shards. The joined lists of undefined names, TLS
   candidates and positional history have the entries of every shard, in shard order. `candidates_exact`: if the numbers of
   each shard follow those of the shard before it, the joined undefined names are exactly the globals of rank 0, ascending.

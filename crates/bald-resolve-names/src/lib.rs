@@ -3,6 +3,8 @@
 //! its global. Every other name, and each one the linker adds later, sits
 //! in a hash map of its shard.
 
+pub mod number;
+
 #[repr(C)]
 pub struct ShardEntry {
     confirm: u64,

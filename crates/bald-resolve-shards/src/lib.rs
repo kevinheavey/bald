@@ -7,6 +7,7 @@ use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileRef, GlobalId};
 use bald_parallel_write::{atomic_u32s, prefetch_ahead};
+use bald_resolve_names::number::{Numbers, Symbols, number_names};
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardOut, UnrebasedPositionalHistory, undefined_globals};
 use bald_resolve_types::{
@@ -410,16 +411,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     }
     let seen: &[u8] = keyed.as_ref().map_or(&[], |keyed| &keyed.seen);
     let seen = bald_resolve_names::key_words(seen);
-    // A name's identity without reading its symbol: confirm hash and length.
-    let identity_of = |file_idx: usize, occ: &Occ| -> (u64, u32) {
-        match occ.name() {
-            OccName::Wrapped { index } => {
-                let wrapped = &wrapped[file_idx][index];
-                (wrapped.confirm, wrapped.name.len() as u32)
-            }
-            OccName::Original { len, confirm } => (confirm, len as u32),
-        }
-    };
     // Number the shard's keyed names, then its unkeyed ones in the order
     // they first occur (file, symbol), after them.
     let number_shard = |(s, owned): (usize, KeyWords<'_>)| -> (u32, u32, Shard) {
@@ -429,37 +420,16 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         }
         let reserve = distinct.map_or(0, |distinct| distinct[s]);
         let mut extra: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
-        let mut unkeyed_count = 0u32;
-        let ahead = prefetch_ahead();
-        for file_idx in 0..files.len() {
-            // Each file's offsets row and first occurrence are scattered.
-            if ahead {
-                if let Some((_, far)) = per_file.get(file_idx + 16) {
-                    bald_parallel_write::prefetch_read(&far[s]);
-                }
-                if let Some((occs, near)) = per_file.get(file_idx + 8)
-                    && let Some(first) = occs.get(near[s] as usize)
-                {
-                    bald_parallel_write::prefetch_read(first);
-                }
-            }
-            if unkeyed[file_idx] & (1 << s) == 0 {
-                continue;
-            }
-            let (occs, offsets) = &per_file[file_idx];
-            for occ in &occs[offsets[s] as usize..offsets[s + 1] as usize] {
-                if occ.keyed() {
-                    continue;
-                }
-                let (confirm, len) = identity_of(file_idx, occ);
-                let local = extra
-                    .entry(confirm, |entry| entry.matches(confirm, len as usize), |entry| entry.table_hash())
-                    .or_insert_with(|| fresh_entry(keyed_count, &mut unkeyed_count, confirm, len))
-                    .get()
-                    .global_index();
-                occ.set_local(local);
-            }
-        }
+        let mut symbols = ShardSymbols {
+            shard: s,
+            per_file: &per_file,
+            wrapped: &wrapped,
+            unkeyed: &unkeyed,
+            file: 0,
+            occurrences: &[],
+            ahead: prefetch_ahead(),
+        };
+        let unkeyed_count = number_names(&mut symbols, &mut ShardNames(&mut extra), files.len(), keyed_count);
         assert!(
             keyed_count as usize + unkeyed_count as usize <= LOCAL_MASK as usize + 1,
             "too many global symbols in one resolution shard"
@@ -604,6 +574,77 @@ fn occurrence_key<'a, T>(
 #[inline(always)]
 fn encode_key(key: u32) -> u32 {
     key | KEYED
+}
+
+/// The symbols of one shard, while its names get their numbers.
+struct ShardSymbols<'a, 'link> {
+    shard: usize,
+    per_file: &'a [FileOccurrences<'link>],
+    wrapped: &'a [Vec<WrappedOccurrence<'link>>],
+    /// For each file, the shards with a name that has no key.
+    unkeyed: &'a [u16],
+    file: usize,
+    occurrences: &'link [Occ],
+    ahead: bool,
+}
+
+impl Symbols for ShardSymbols<'_, '_> {
+    #[inline(always)]
+    fn enter(&mut self, file: usize) -> (usize, usize) {
+        let shard = self.shard;
+        // Each file's offsets row and first occurrence are scattered.
+        if self.ahead {
+            if let Some((_, far)) = self.per_file.get(file + 16) {
+                bald_parallel_write::prefetch_read(&far[shard]);
+            }
+            if let Some((occs, near)) = self.per_file.get(file + 8)
+                && let Some(first) = occs.get(near[shard] as usize)
+            {
+                bald_parallel_write::prefetch_read(first);
+            }
+        }
+        if self.unkeyed[file] & (1 << shard) == 0 {
+            return (0, 0);
+        }
+        let (occurrences, offsets) = self.per_file[file];
+        // A slice of its own, so that no access needs a bounds check.
+        (self.file, self.occurrences) = (file, &occurrences[offsets[shard] as usize..offsets[shard + 1] as usize]);
+        (0, self.occurrences.len())
+    }
+
+    /// A name's identity without reading its symbol.
+    #[inline(always)]
+    fn identity(&self, at: usize) -> Option<(u64, u32)> {
+        let occ = &self.occurrences[at];
+        if occ.keyed() {
+            return None;
+        }
+        Some(match occ.name() {
+            OccName::Wrapped { index } => {
+                let wrapped = &self.wrapped[self.file][index];
+                (wrapped.confirm, wrapped.name.len() as u32)
+            }
+            OccName::Original { len, confirm } => (confirm, len as u32),
+        })
+    }
+
+    #[inline(always)]
+    fn number(&mut self, at: usize, local: u32) {
+        self.occurrences[at].set_local(local);
+    }
+}
+
+struct ShardNames<'a>(&'a mut Shard);
+
+impl Numbers for ShardNames<'_> {
+    #[inline(always)]
+    fn find_or_add(&mut self, confirm: u64, len: u32, keyed: u32, added: &mut u32) -> u32 {
+        self.0
+            .entry(confirm, |entry| entry.matches(confirm, len as usize), |entry| entry.table_hash())
+            .or_insert_with(|| fresh_entry(keyed, added, confirm, len))
+            .get()
+            .global_index()
+    }
 }
 
 /// A vacant hash entry follows all keys and the earlier distinct names.
