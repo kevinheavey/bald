@@ -17,14 +17,14 @@ fn eh_frame_reference_past_a_merge_section_is_malformed_input() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("eh.s"), SOURCE).unwrap();
     assert!(Command::new("as").current_dir(&dir).args(["eh.s", "-o", "eh.o"]).status().unwrap().success());
-    for personality in ["ld.bfd", "ld.lld"] {
+    for (personality, head) in [("ld.bfd", "error[invalid-input]"), ("ld.lld", "error")] {
         let out = uncached_in(bald_executable(), &dir)
             .args(["-flavor", personality, "-static", "eh.o", "-o", "out"])
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
-            stderr.contains("error[invalid-input]: eh.o:(.rodata.str1.1): offset 0x1e is outside the section"),
+            stderr.contains(&format!("{head}: eh.o:(.rodata.str1.1): offset 0x1e is outside the section")),
             "{stderr}"
         );
     }

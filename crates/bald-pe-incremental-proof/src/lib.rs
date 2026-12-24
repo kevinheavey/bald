@@ -2,7 +2,7 @@ use bald_cache_codec::{write_blob as blob, write_usize as put};
 use bald_coff::CoffObject;
 use bald_pe_incremental_debug as advanced;
 fn hash(bytes: &[u8]) -> u128 {
-    twox_hash::XxHash3_128::oneshot_with_seed(0, bytes)
+    twox_hash::XxHash3_128::oneshot(bytes)
 }
 #[derive(Clone)]
 pub struct Slot {

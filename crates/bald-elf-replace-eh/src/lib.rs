@@ -1,4 +1,6 @@
+pub mod ranges;
 pub mod users;
+
 use bald_eh_frame_read::{
     Entry, Format, Record,
     augmentation::{Cie, replacement_cie},
@@ -125,6 +127,11 @@ pub fn parse(data: &[u8]) -> Result<Frames<'_>, String> {
         }
         let end = record.end();
         if record.is_cie() {
+            // `replacement_cie` takes any version. A full link refuses those that it does not
+            // know, and as ld.lld version 4 as well, which assemblers do not write here.
+            if !matches!(record.bytes().get(8), Some(1 | 3)) {
+                return Err("a CIE version needs a full link".into());
+            }
             let cie = replacement_cie(record.bytes()).map_err(|_| "an unsupported CIE")?;
             cies.insert(at, (end, cie));
             last_cie = Some((at, cie));
@@ -286,6 +293,10 @@ pub fn select(
     // gives a range as one label added and another subtracted.
     let mut sorted: Vec<Rela> = relocations.iter().filter(|r| r.kind != 0).copied().collect();
     sorted.sort_by_key(|r| r.offset);
+    // LLD refuses a relocation that no record holds.
+    if sorted.last().is_some_and(|last| last.offset >= frames.end as u64) {
+        return Err("a relocation of .eh_frame is past its records".into());
+    }
     let mut placed_cies = FxHashMap::default();
     let place_cie = |cie, next| match placed_cies.entry(cie) {
         Entry::Occupied(entry) => CiePlacement::Placed(*entry.get()),

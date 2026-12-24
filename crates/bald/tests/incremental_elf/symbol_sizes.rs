@@ -84,3 +84,25 @@ fn relaxed_symbol_size_repairs_use_output_coordinates() {
         |size| vec![("foo", size - 4), ("bar", size - 28)],
     );
 }
+
+#[test]
+fn an_indirect_function_named_by_its_stub_keeps_size_zero() {
+    // Taking the address of `pick` makes its symbol a function of size zero at the stub.
+    let temp = fixture();
+    let dir = temp.path();
+    let shared = ["-shared", "-Bsymbolic"];
+    for output in [&["-static"][..], &["-pie"], &shared] {
+        let mut args = vec!["--no-fork", "--threads=1", "--stats", "--incremental", "-e", "foo", "entry.o"];
+        args.extend(output);
+        for (step, size) in [8, 12, 8].into_iter().enumerate() {
+            let source = format!(
+                ".text\n.globl foo\nfoo: lea pick(%rip),%rax; ret\n.globl pick\n.type pick,@gnu_indirect_function\n\
+                 pick: lea foo(%rip),%rax; ret\n.fill {size}-(.-pick),1,0x90\n.size pick,{size}\n"
+            );
+            compile(dir, "x86_64-linux-gnu", "entry", &source, false);
+            let log = link(dir, &args, false);
+            assert!(step == 0 || log.contains("patch-link:"), "{log}");
+            fresh_equal(dir, &args);
+        }
+    }
+}

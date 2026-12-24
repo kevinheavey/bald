@@ -77,7 +77,7 @@ fn links_without_new_threads_finish_or_report_it() {
                 assert_eq!(runs(dir), Some(2), "{case}");
             } else {
                 refused += 1;
-                assert!(errors.contains("error[environment]") && !errors.contains("panicked"), "{case}");
+                assert!(errors.contains(": error: ") && !errors.contains("panicked"), "{case}");
             }
             // Whatever that link left in the cache serves the next.
             use_value(3);

@@ -7,7 +7,7 @@ use bald_elf_types::Arch;
 use bald_output_digest::{
     DIGEST_CHUNK, DIGEST_LEN, DigestPartial, build_id_digest, digest_chunk_partial, digest_finish,
 };
-use bald_output_patch_validate::{ValidatedPatchOperation, ValidatedWrite, patched_exec_ranges, validate_patch_plan};
+use bald_output_patch_validate::{ValidatedPatchOperation, patched_exec_ranges, validate_patch_plan};
 
 /// Incremental stage 2: apply a shape-preserving patch to the existing
 /// output (see bald_input_cache's fingerprint section). For each drifted
@@ -106,16 +106,7 @@ impl<'a> PatchImage<'a> {
                 | ValidatedPatchOperation::Resize(_) => None,
             }),
         );
-        let refill = |map: &mut [u8], from: usize, to: usize| {
-            if to <= from {
-                return;
-            }
-            if exec_ranges.iter().any(|&(a, b)| from >= a && to <= b) {
-                bald_elf_code_fill::code_fill_for(arch, lld, &mut map[from..to], from as u64);
-            } else {
-                map[from..to].fill(0);
-            }
-        };
+        let slack = bald_output_patch_windows::Slack { arch, lld, exec_ranges: &exec_ranges };
         let parallel = bald_output_patch_windows::parallel_windows(par, &mut map, &operations);
         let mut dirty = Vec::with_capacity(operations.len() * 2 + 1);
         for operation in &operations {
@@ -123,37 +114,16 @@ impl<'a> PatchImage<'a> {
                 ValidatedPatchOperation::CodeRewrites(rewrite) => {
                     rewrite.observe(&map).context("code transformation was already observed or exceeded the output")?;
                 }
-                ValidatedPatchOperation::Window(patch) => {
-                    if parallel {
-                        dirty.extend([patch.output().as_range(), patch.slot().as_range()]);
-                        continue;
-                    }
-                    bald_output_patch_windows::copy_window(&mut map[patch.output().as_range()], patch);
-                    refill(&mut map, patch.output().end(), patch.slot().end());
-                    dirty.extend([patch.output().as_range(), patch.slot().as_range()]);
-                }
-                ValidatedPatchOperation::Gaps(patch) => {
-                    for copy in patch.copies() {
-                        bald_output_bytes::copy_streaming(&mut map[copy.output().as_range()], copy.input());
-                        dirty.push(copy.output().as_range());
-                    }
-                    refill(&mut map, patch.output().end(), patch.slot().end());
-                    dirty.extend([patch.output().as_range(), patch.slot().as_range()]);
-                }
-                ValidatedPatchOperation::FieldWrite(write) => {
-                    apply_validated_write(&mut map, write);
-                    dirty.push(write.output().as_range());
-                }
-                ValidatedPatchOperation::Resize(patch) => {
-                    bald_output_bytes::copy_streaming(&mut map[patch.output().as_range()], patch.input());
-                    refill(&mut map, patch.output().end(), patch.slot().end());
-                    dirty.extend([patch.output().as_range(), patch.slot().as_range()]);
-                    for write in patch.writes() {
-                        apply_validated_write(&mut map, write);
-                        dirty.push(write.output().as_range());
-                    }
+                // Already copied, and such a program fills no slack.
+                ValidatedPatchOperation::Window(_) if parallel => {}
+                ValidatedPatchOperation::Window(_)
+                | ValidatedPatchOperation::Gaps(_)
+                | ValidatedPatchOperation::FieldWrite(_)
+                | ValidatedPatchOperation::Resize(_) => {
+                    bald_output_patch_windows::write_operation(&mut map, operation, &slack);
                 }
             }
+            note_written(&mut dirty, operation);
         }
         for operation in &operations {
             if let ValidatedPatchOperation::CodeRewrites(rewrite) = operation {
@@ -185,9 +155,24 @@ impl<'a> PatchImage<'a> {
     }
 }
 
-#[inline]
-fn apply_validated_write(map: &mut [u8], write: &ValidatedWrite) {
-    map[write.output().as_range()].copy_from_slice(write.bytes());
+/// Add the ranges that an operation may have written.
+#[inline(always)]
+fn note_written(dirty: &mut Vec<std::ops::Range<usize>>, operation: &ValidatedPatchOperation<'_>) {
+    match operation {
+        ValidatedPatchOperation::CodeRewrites(_) => {}
+        ValidatedPatchOperation::Window(patch) => {
+            dirty.extend([patch.output().as_range(), patch.slot().as_range()]);
+        }
+        ValidatedPatchOperation::Gaps(patch) => {
+            dirty.extend(patch.copies().iter().map(|copy| copy.output().as_range()));
+            dirty.extend([patch.output().as_range(), patch.slot().as_range()]);
+        }
+        ValidatedPatchOperation::FieldWrite(write) => dirty.push(write.output().as_range()),
+        ValidatedPatchOperation::Resize(patch) => {
+            dirty.extend([patch.output().as_range(), patch.slot().as_range()]);
+            dirty.extend(patch.writes().iter().map(|write| write.output().as_range()));
+        }
+    }
 }
 
 const _: () = core::assert!(DIGEST_LEN == bald_layout_types::BUILD_ID_LEN);

@@ -122,7 +122,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Finished |
 | [115](#stream-115-differences-in-balds-dynamic-names) | Fix Bald's dynamic symbols where streams 74 and 114 found differences | Finished |
 | [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Finished |
-| [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference still refuses | Now |
+| [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference refused | Finished |
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. It proposes streams 120 to 129 |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
@@ -444,14 +444,20 @@ given. Stream 85 should prove the first three:
   Left is that `resolve_general` gets these tables, with the fields that the theorems compare. Stream 85.
 - `Located.chosen`: the reference can give its own names, such as `_end`, the values that Bald gives them. This needs
   that those values serve their purpose (`Named.Serves`), which `ImageNames.serves` proves for right edges. Stream 85.
+- For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged, and `finish` in
+  `bald-layout-assign-finish` looks up the global of that name with its final value (`taken`). [FinishEntry](../verification/aeneas/FinishEntry.lean)
+  proves, for every kind of output, that a defined entry then has this value. Stream 85.
 
 [EdgeStage](../verification/aeneas/EdgeStage.lean) takes these as given for `_end`, `_edata`, `etext` and `__bss_start`:
 
-- `Tight`: no LOAD ends later than its sections. `LoadStage.Laid` should say so. Stream 85.
-- `Usual` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
-  one run, and there are ordinary data and no large data. Streams 83 and 85.
-- `Taken`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value` and keeps the
-  results. `.bss` is the first zero-filled section, and no option gives a section an address.
+- `Closing`: after `.tbss`, or an empty section, come stored data with the same permissions. RELRO protects no code, and
+  other memory follows what it protects. `EdgeStage.tight` then proves that no LOAD ends later than its sections (`Tight`), as
+  `LoadStage.layout` says where each LOAD ends (`Ends`). These are facts about the sections of the link. Stream 85.
+- `Usual`, `Stocked` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
+  one run, and there is no large data. Streams 83 and 85.
+- `Split`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value`, and an image without data to
+  `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)), and keeps the results. `.bss` is the first zero-filled section, and
+  no option gives a section an address.
 - `Sits`: writable data lies in its output section (stage 83's `Arranged.fits`), and a zero-filled part goes only to a zero-filled section.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
 
@@ -562,8 +568,11 @@ shows. It has a copy of the conditions, so change both together:
   closure `classify` of the serial binner are assumed.
   Names in `OutputNames.Odd` and SHF_GNU_MBIND are left out.
 - Merged sections, COMMON symbols and the note for a build ID go to the output section where GNU ld puts them (`others`, `added`).
-- The inputs agree as `Separate` says. Only pieces of the routine
-  have bytes in `.init` and `.fini`, and no constructor is merged (`whole`).
+- The binners go through the files in order, and through the sections of each file (`visited`). [CommandOrder](../verification/aeneas/CommandOrder.lean)
+  derives from it that constructors and the pieces of `.init` and `.fini` keep the order of the command line. For the serial binner these are
+  the loops in `run` and `classify`, for the parallel one `ChunkPlaces.in_order` and the loop over `file_bins`.
+- The inputs agree as `Separate` says. The pieces of `.init` meet in one section, only they have bytes there, and nothing sorts
+  them, as `place` in [lib.rs](../crates/bald-layout-bin-order/src/lib.rs) skips these names (`routine`). The same holds for `.fini`. No constructor is merged (`whole`).
 - Merged sections and COMMON symbols do not go to an output section with thread-local data (`Ran.others`).
   [ThreadSections](../verification/aeneas/ThreadSections.lean) proves for the serial binner that no output section has inputs of both
   kinds, and [RunKinds](../verification/aeneas/RunKinds.lean) for the parallel one, since `store`, `fill` and `store_run` refuse them.
@@ -1216,9 +1225,9 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   move its choice of files into pure functions.
 - Library scripts that `bald_library_script::read` leaves to the general parser are not covered, such as those with quoted names, commas or
   `INCLUDE`.
-- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 223 are proved. For 142 the
-  reference gives an error, so the claim says nothing, and 44 are outside the claim: `-T`, and those in `unshared`, which
-  GNU ld for x86-64 refuses or whose values the reference ignores. The other 46 are not proved. (Counted on 2026-12-24
+- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 223 are proved. For 124 the
+  reference gives an error, so the claim says nothing, and 62 are outside the claim: `-T`, and those in `unshared`, which
+  GNU ld for x86-64 refuses, whose values the reference ignores, or which stream 117 added. The other 46 are not proved. (Counted on 2026-12-24
   with a link for each of the 553 names in Bald's catalogs. 98 names failed with every value that was tried, so they
   are not counted.) LLD mode is not covered. Left are:
   - names that Bald and the reference both take: `-R`, `--just-symbols`, `-b`, `-G`, `-v`, `--version`, `--no-fork`,
@@ -1244,9 +1253,9 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 
 ### Options that the reference refuses
 
-Bald accepts 142 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
+Bald accepts 124 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
 reference should support, the most useful first. [Stream 117](#stream-117-common-options-that-the-reference-refuses)
-adds the first five rows. The others are not decided or started. A search for the
+has added the most common ones. These are not decided or started. A search for the
 long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,
 `debug`, `dll`, `export`, `fuse-ld`, `help`, `help-all`, `help-hidden`, `out-implib`, `pic-veneer`, `print-sysroot`,
 `reproduce`, `target-help` and `trace`, some of them certainly for other programs. The order and the users below are
@@ -1254,11 +1263,6 @@ therefore a judgement about projects' own flags and distributions, not a count.
 
 | Options | Who uses them | Stage it touches |
 | --- | --- | --- |
-| `--package-metadata` | Default flags of Fedora, and optional in Debian and Ubuntu | 89, one more note |
-| `-Ttext`, `-Tdata`, `-Tbss`, `--section-start` | Kernels, boot code, firmware | 85. The comparison with other linkers' files already reads them |
-| `-n`, `-N`, `--nmagic`, `--omagic` | Boot loaders, vDSOs and firmware | 85, with the exact permissions of a LOAD |
-| `--print-memory-usage`, `--cref`, `--print-gc-sections`, `-t`, `-y`, `--trace`, `--trace-symbol` | Firmware projects, and people looking for a problem | Reports only, like `-Map` |
-| `--error-rwx-segments`, `--error-execstack` | Hardened builds | 85, a check of the finished layout |
 | `-d`, `--dc`, `--dp`, `--define-common`, `--force-group-allocation`, `--unique`, `-Ur` | `-r` links of kernel modules and old build systems | 84 and 85, for object files |
 | `--copy-dt-needed-entries`, `--add-needed` | Old packages that rely on libraries of libraries | 90, the search for libraries, and symbol resolution |
 | `--retain-symbols-file`, `--default-symver`, `--version-exports-section`, `--undefined-glob` | Few libraries | 90 and the tables of symbols |
@@ -1306,18 +1310,21 @@ These parts have no proof about Rust yet:
   [GlobalStage](../verification/aeneas/GlobalStage.lean) derives `missing` from it, and the field `values` for
   names, under [assumptions about symbol values](#stream-10-rust-equivalence). [ImageNames](../verification/aeneas/ImageNames.lean) proves which edge
   of the image names such as `_end` stand for, and that the reference accepts these values if the edges are right (`Edges`).
-  [EdgeStage](../verification/aeneas/EdgeStage.lean) derives `Edges` for an ordinary GNU mode image with data, under
+  [EdgeStage](../verification/aeneas/EdgeStage.lean) derives `Edges` for an ordinary GNU mode image, with or without data, under
   [assumptions about symbol values](#stream-10-rust-equivalence).
   `LocalStage` does so for local symbols, one at a time. [NamedBounds](../verification/aeneas/NamedBounds.lean)
   proves which ends of a section names such as `__start_x` and `__init_array_start` stand for, and that these serve the reference
-  (`Named.Spans`) if the section holds its inputs in a row and nothing else (`Follows`). Left: those assumptions,
-  `Edges` for images without data and in LLD mode, and `Follows` from the tables of stage 83.
+  (`Named.Spans`) if the section holds its inputs in a row and nothing else (`Follows`, from `RowFollows` of stage 83). GNU ld splits inputs
+  of one name by type, and the names then bound the output section of the first input (`Named.leading`). LLD has one section, so
+  the reference accepts both. Left: those assumptions, `Edges` in LLD mode, and that the
+  inputs in the row are those that `Named.Spans` asks for.
 - **The thread-local block.** `TlsStage.template` derives `template` from `tls_layout_in` and the places
   of the thread-local parts, under [assumptions about the layout](#stream-10-rust-equivalence). `template` asks for `Tls.Audit.Serves`, not for the smallest block (`Valid`):
   GNU ld and Bald keep a thread-local section that only a note refers to, and the reference does not.
   `link_reference_tls.py` tests both cases with real links.
-- **Fields of `Addressed` without a theorem.** `linked`, `entry` (`bald-layout-assign-finish`),
-  `placed` and `compact`.
+- **The entry.** `GlobalStage.entry` derives the field `entry` from the value of the entry's global, under
+  [assumptions about symbol values](#stream-10-rust-equivalence).
+- **Fields of `Addressed` without a theorem.** `linked`, `placed` and `compact`.
 
 **Stream 88 so far.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from `Supplied`, the
 [assumptions about unwind records](#stream-10-rust-equivalence). `sound` joins [FrameIndexed](../verification/aeneas/FrameIndexed.lean)
@@ -1359,7 +1366,7 @@ any ELF output where the code is shared, not only for freestanding static progra
 | --- | --- | --- |
 | 91 | A patch is only tried when the old file, cache, command and inputs allow it | `RelinkAllowed` [states it](link-cache.md#when-a-patch-may-be-tried). **Finished.** Proved about the shipped Rust: if `prove_inputs` succeeds, `Allowed` holds, for an unchanged command, for new names of inputs and for codegen units that come and go. An object is only laid out again if the options and the names allow it (`prepare`). [What this assumes and what is left out](link-cache.md#when-a-patch-may-be-tried) is the calls between these functions, the order of `.rlib`s and the parallel loops |
 | 92 | The cache reads back as it was written, and a damaged or stale one is refused | **Finished.** [What a link gets from a cache](cache-wire.md#what-a-link-gets-from-a-cache): the store makes an `Image` (`store_fills`, `sealed_image`), which opens whole (`written_opens`). Any other bytes are refused or give the same values, unless a checksum of 32 bits fits by chance (`opened`, `damaged`). Assumed are the parallel copy, the memory map and `bytemuck` |
-| 93 | Edits that keep the layout give the bytes of a full link at that layout | `bald-input-patch-relocs`, `bald-output-patch` |
+| 93 | Edits that keep the layout give the bytes of a full link at that layout | [Stated for every kind of output, and proved for the operations that a patch runs](link-cache.md#what-a-patch-in-place-leaves). `patched`, `operations_exact` and `inspect_sound` hold for every kind of output, both modes and all targets, if `Fills` holds for the filler. That is proved for x86-64 in GNU mode only. Next: `Serves`, that `validate_patch_plan` and `build_patch_file` only accept plans with the right operation for each piece. Aeneas rejects both functions as they are |
 | 94 | Moved and added sections get free room, and every table that names them follows | `bald-elf-replace-room`, `bald-elf-replace-symtab` |
 | 95 | Changed definitions and live sections reach every object that needs repair | `bald-elf-replace-reach`, `bald-elf-replace-resolve` |
 
@@ -1768,30 +1775,25 @@ Most options that Lean had stopped supporting work again, and [the document](tra
 
 ## Stream 117: common options that the reference refuses
 
-Add the first five rows of [the list](#options-that-the-reference-refuses) to the reference, in GNU and LLD mode, so that it
-takes the default flags of distributions and the usual flags of kernels, boot code and firmware. Own these options
-in the parser and the code for them in the stages of the reference.
+**Finished.** In GNU ld's and in LLD's mode, the reference takes
 
-For each option, compare with GNU ld and LLD first: real links that check the file, the exit status and, for reports,
-the text that programs may read. Follow the linker that `--flavor` names. If Bald differs from it, add a test and
-fix Bald in a separate commit, or record why the difference is right.
+- [`--package-metadata`](link-output.md#package-metadata), with the escapes of each linker,
+- [`-Ttext`, `-Tdata`, `-Tbss` and `--section-start`](system-link.md#addresses-on-the-command-line), with and without a script,
+- [`-n` and `-N`](system-link.md#without-pages),
+- [`--error-rwx-segments` and `--error-execstack`](link-options.md#supported), which only GNU ld has, and
+- [the reports](link-output.md#reports) `-t`, `-y`, `--cref`, `--print-gc-sections` and `--print-memory-usage`.
 
-**Next**
-- `--package-metadata`: the note `.note.package`, with the escapes that GNU ld and LLD accept in its text.
-- `-Ttext`, `-Tdata`, `-Tbss` and `--section-start`: the addresses, the segments they give and where the headers go. Include
-  sections that no input has, addresses that are not aligned to a page, and overlaps.
-- `-n`, `-N`, `--nmagic` and `--omagic`: alignment and permissions of the segments, whether headers are loaded, and what
-  they change about the search for shared libraries.
-- `--error-rwx-segments` and `--error-execstack`, with the order of the positive and negative forms.
-- The reports: `--print-memory-usage`, `--cref`, `--print-gc-sections`, `-t`, `--trace`, `-y` and `--trace-symbol`.
+`unshared` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean) leaves all of them out of the claims. The tests are
+`system_link_options.py`, `system_link_placed.py` and `system_link_reports.py`. They compare the files and texts with those of GNU ld, LLD and Bald.
 
-**Limits.** The [claims about an ordinary link](#streams-75-to-95-prove-an-elf-link) must stay true. The refusal of an option
-keeps it out of the claims, so when the reference starts to take it, exclude it in `unshared` in the same commit, unless the
-claim is proved with it. Streams 85, 89 and 90 own the proofs and `unshared`: tell them what you add. Don't make the stages
-harder to prove for ordinary links. Where an option changes the layout, prefer a separate case to a condition in the common one.
+Bald lost the `.note.package` sections of the inputs with `-r --package-metadata`, and warned about an empty text. Both are fixed. No other
+difference was found.
 
-**Done when** the reference takes all these options in both modes, tests in CI compare it with GNU ld and LLD, a small
-freestanding program with each layout option starts, and [the list of options](link-options.md) is up to date.
+**Left open**
+- We print no warning about a writable and executable segment or an executable stack, so `--fatal-warnings` does not refuse them, unlike in GNU ld.
+- A freestanding static program whose object asks for an executable stack is an error, unless the command has an option such as `-z execstack`. GNU ld links it.
+- LLD 22 refuses an object that asks for an executable stack without `-z execstack`. In its mode we give the program an ordinary stack.
+- With `OVERLAY` in a script, or with options such as `--relax-gp`, these options are errors, except `-t`, `-y` and `--cref`.
 
 ## Stream 118: the claim for every ELF output
 

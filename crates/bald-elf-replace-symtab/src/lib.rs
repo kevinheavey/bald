@@ -9,6 +9,7 @@ mod locals;
 mod retained;
 
 use bald_elf_replace_elf::{STV_DEFAULT, Symbol, string};
+use bald_elf_replace_filter::Filter;
 use bald_elf_replace_headers::{self as headers, Symbols};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
@@ -121,8 +122,13 @@ fn retire_outside(strings: &[u8], locals: &mut Vec<Symbol>, objects: &[(&Object<
     if outside.is_empty() {
         return;
     }
+    // Every local of the image is asked about, and few are at such a place.
+    let addresses = Filter::new(outside.keys().copied());
     locals.retain(|symbol| {
-        if !symbol.in_section() || matches!(symbol.kind(), STT_FILE | STT_SECTION | STT_TLS) {
+        if !addresses.may_hold(symbol.value)
+            || !symbol.in_section()
+            || matches!(symbol.kind(), STT_FILE | STT_SECTION | STT_TLS)
+        {
             return true;
         }
         let Some(names) = outside.get_mut(&symbol.value) else { return true };

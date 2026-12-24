@@ -138,9 +138,10 @@ fn run<const PE_FRONTEND: bool>(
             )
         })?;
         wasm(par, &argv).map_err(|error| {
-            CliFailure::categorized(ErrorKind::InvalidInvocation, error).with_color(
+            CliFailure::categorized(ErrorKind::InvalidInvocation, error).with_frontend(
                 bald_args_diagnostics::color_mode_with_operands(&argv, bald_args_spelling::wasm::separate_value)
                     .enabled(),
+                bald_args_spelling::program::names_lld(arguments.program()),
             )
         })?;
         return Ok(Completion::default());

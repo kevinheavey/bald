@@ -606,7 +606,11 @@ pub fn valid_alignments(alignments: &[(u32, u16)], objects: usize) -> bool {
 
 /// The shared stable PE incremental symbol identity.
 pub fn symbol_key(name: &[u8]) -> u128 {
-    twox_hash::XxHash3_128::oneshot_with_seed(0x5045_494e, name)
+    const SEED: u64 = 0x5045_494e;
+    // Names of up to 240 bytes need no secret; longer ones fail without one,
+    // and take the call that copies the default secret for any name.
+    twox_hash::XxHash3_128::oneshot_with_seed_and_secret(SEED, &[], name)
+        .unwrap_or_else(|_| twox_hash::XxHash3_128::oneshot_with_seed(SEED, name))
 }
 
 /// A definition no name has: `owner` itself refers to the row by a symbol of

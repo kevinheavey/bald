@@ -77,14 +77,14 @@ impl PatchField<'_> {
 pub fn binder<'ctx, 'data>(
     objects: &'ctx [bald_wasm_object::object::Object<'data>],
     oi: usize,
-    bodies: &'ctx std::collections::HashMap<(usize, usize), u32>,
+    body: impl Fn((usize, usize)) -> Option<u32> + 'ctx,
     resolve: impl Fn((usize, usize), bool) -> Option<(usize, usize)> + 'ctx,
 ) -> impl Fn(&bald_wasm_object::object::Reloc, bool) -> Option<Binding> + 'ctx {
     move |r, custom| {
         let (target, si) = resolve((oi, r.index()), custom)?;
         let object = &objects[target];
         let ci = object.symbols[si].index.checked_sub(object.imports.len() as u32)?;
-        bodies.get(&(target, ci as usize)).map(|&body| Binding { body, addend: r.addend, delta: None })
+        body((target, ci as usize)).map(|body| Binding { body, addend: r.addend, delta: None })
     }
 }
 
@@ -106,20 +106,28 @@ impl Binding {
 pub fn binder_partial<'ctx, 'data>(
     objects: &'ctx [bald_wasm_object::object::Object<'data>],
     oi: usize,
-    bodies: &'ctx std::collections::HashMap<(usize, usize), u32>,
+    body: impl Fn((usize, usize)) -> Option<u32> + 'ctx,
     locations: &'ctx hashbrown::HashMap<(usize, usize), bald_wasm_compress::compress::Location>,
     resolve: impl Fn((usize, usize)) -> (usize, usize) + 'ctx,
 ) -> impl Fn(&bald_wasm_object::object::Reloc, bool) -> Option<Binding> + 'ctx {
-    move |r, _| {
-        let (oi, si) = resolve((oi, r.index()));
+    let find = move |symbol| {
+        let (oi, si) = resolve((oi, symbol));
         let object = &objects[oi];
         let ci = object.symbols[si].index.checked_sub(object.imports.len() as u32)? as usize;
-        let delta = if r.addend < 0 {
-            r.addend
-        } else {
-            i64::try_from(locations.get(&(oi, ci))?.address(r.addend).ok()?).ok()?
-        };
-        Some(Binding { body: *bodies.get(&(oi, ci))?, addend: r.addend, delta: Some(delta) })
+        Some((body((oi, ci))?, locations.get(&(oi, ci))))
+    };
+    // Debug sections name each function several times. Kept by symbol, once
+    // the object has a reference at all.
+    let known = std::cell::RefCell::new(Vec::new());
+    move |r, _| {
+        let mut known = known.borrow_mut();
+        if known.is_empty() {
+            known.resize(objects[oi].symbols.len(), None);
+        }
+        let found = *known[r.index()].get_or_insert_with(|| find(r.index()));
+        let (body, location) = found?;
+        let delta = if r.addend < 0 { r.addend } else { i64::try_from(location?.address(r.addend).ok()?).ok()? };
+        Some(Binding { body, addend: r.addend, delta: Some(delta) })
     }
 }
 

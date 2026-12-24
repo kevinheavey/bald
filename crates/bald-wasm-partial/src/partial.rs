@@ -31,8 +31,10 @@ pub fn link<'a>(
     let placed = if opts.record_patch {
         use bald_wasm_incr_snapshot::record::{Spot, place_mapped};
         let (_, addresses, _) = plan.data_layout.addresses(objects)?;
-        let positions: std::collections::HashMap<_, _> =
-            plan.functions.iter().enumerate().map(|(i, &key)| (key, i as u32)).collect();
+        let positions = bald_wasm_values::values::IndexedValues::from_entries(
+            objects.iter().map(|object| object.code.len()),
+            plan.functions.iter().enumerate().map(|(i, &key)| (key, i as u32)),
+        );
         Some(
             objects
                 .iter()
@@ -54,7 +56,7 @@ pub fn link<'a>(
                         bald_wasm_incr_state::offsets::binder_partial(
                             objects,
                             oi,
-                            &positions,
+                            |key| positions.get(&key).copied(),
                             &plan.code_locations,
                             |r| plan.resolution.resolve(objects, r),
                         ),

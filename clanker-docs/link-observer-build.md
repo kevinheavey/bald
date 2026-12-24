@@ -525,7 +525,7 @@ to test recovery and reuse of the last successful file.
 ## Validated field writes
 
 The same Aeneas job translates
-[`apply_validated_write`](../crates/bald-output-patch/src/lib.rs) and its
+[`apply_validated_write`](../crates/bald-output-patch-windows/src/lib.rs) and its
 range and payload getters as functions. [The field theorem](../verification/aeneas/LinkFieldWrite.lean)
 covers the range subtraction, mutable slice selection, access to the
 eight-byte source array, copy and write-back. [The byte theorem](../verification/aeneas/LinkFieldBytes.lean)
@@ -651,18 +651,17 @@ checks the empty return, optional spare release, staging failure and
 successful submission of the same mapping and operations.
 [Both loops](../verification/aeneas/LinkMutationIteration.lean)
 distinguish an already handled window from one that still needs its
-serial copy. The refill closure returns immediately at equal endpoints.
-Both branches append the output and slot ranges to the dirty list.
+serial copy, which `write_operation` makes. `Slack::refill` returns
+immediately at equal endpoints. After both branches `note_written`
+appends the output and slot ranges to the dirty list.
 The second loop skips windows. Closing the mapping precedes the
 timestamp attempt, whose failure returns an error.
 
 [The inner loop for selective copies](../verification/aeneas/LinkMutationGaps.lean)
 checks that each call to `copy_streaming` reads the validated slice
-and writes the corresponding subrange of the same map. The dirty
-vector receives that destination before the next copy. Exhaustion
-returns to the section loop after refill and both enclosing ranges.
-Twelve additional controls cover the iterator, calls, ranges and
-back edges. The byte copy itself, including the large x86 streaming
+and writes the corresponding subrange of the same map, and that
+exhaustion invokes refill. `note_written` lists the destination of each
+copy, in the same order, and then both enclosing ranges. The byte copy itself, including the large x86 streaming
 implementation, is a primitive of the model.
 
 [For a successful mutation](../verification/aeneas/LinkMutationWrites.lean)
@@ -672,7 +671,7 @@ capacity for twice the number of operations plus one, using a bound of
 twice the file size plus one on host arithmetic. The proof interprets
 the extracted calls and branches, with ordinary drops, successful
 allocation, stage, mapping, prefetch, vectors, iterators and time
-services supplied by their contracts. [Fourteen controls](../verification/aeneas/LinkMutationChecks.lean)
+services supplied by their contracts. [38 controls](../verification/aeneas/LinkMutationChecks.lean)
 perturb the actual operands and edges. The completion replay below connects
 these writes to the [transaction protocol](link-transaction.md).
 

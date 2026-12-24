@@ -199,7 +199,8 @@ pub fn archive_records<'a>(notes: &'a [Note<'_>]) -> Vec<Record<'a>> {
         .filter(|note| !nested.contains(file_name(&note.path)))
         .filter(|note| {
             note.data.starts_with(bald_ar::THIN_MAGIC)
-                || members(note.data).is_some_and(|members| members.iter().any(|m| m.data.starts_with(b"\x7fELF")))
+                || bald_ar::may_hold_elf(note.data)
+                    && members(note.data).is_some_and(|members| members.iter().any(|m| m.data.starts_with(b"\x7fELF")))
         })
         .map(|note| Record {
             path: &note.path,

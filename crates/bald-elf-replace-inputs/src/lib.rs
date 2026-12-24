@@ -4,6 +4,7 @@ pub mod live;
 pub mod within;
 use bald_elf_archive_units::AllRecordedKeys;
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, string};
+use bald_elf_replace_filter::Wanted;
 use bald_elf_replace_index::name_hash;
 use bald_elf_replace_inputs_tables::{Member, Table, Tables};
 use bald_elf_replace_others::{Mapped, Others};
@@ -118,11 +119,9 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     /// than to define it in a section (bit 20 of a record), by the cache's
     /// hashes: a yes can be a collision. Objects patches placed are unknown.
     pub fn may_use(&self, par: &bald_par::Par, names: &FxHashSet<Vec<u8>>) -> bool {
-        let wanted: FxHashSet<(u32, u64, u64)> = (names.iter())
-            .map(|n| (n.len() as u32, bald_input_name::name_bytes_hash(n), bald_input_name::name_confirm(self.keys, n)))
-            .collect();
+        let wanted = Wanted::new(names.iter().map(|n| (bald_input_name::name_key(self.keys, n), ())));
         let entries: Vec<_> = self.loaded.index.values().collect();
-        let used = |m: &bald_input_types::GsymMeta| m.flags & 1 << 20 == 0 && wanted.contains(&(m.len, m.h, m.c));
+        let used = |m: &bald_input_types::GsymMeta| m.flags & 1 << 20 == 0 && wanted.get(m).is_some();
         par.into_iter(entries).any(|entry| entry.meta().iter().any(used))
     }
     /// [`Self::may_use`], or whether one may define one of `strong`
@@ -133,15 +132,12 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         names: &FxHashSet<Vec<u8>>,
         strong: &FxHashSet<Vec<u8>>,
     ) -> bool {
-        let key = |n: &Vec<u8>| {
-            (n.len() as u32, bald_input_name::name_bytes_hash(n), bald_input_name::name_confirm(self.keys, n))
-        };
-        let wanted: FxHashMap<(u32, u64, u64), bool> =
-            names.iter().chain(strong).map(|name| (key(name), strong.contains(name))).collect();
+        let key = |n: &Vec<u8>| bald_input_name::name_key(self.keys, n);
+        let wanted = Wanted::new(names.iter().chain(strong).map(|name| (key(name), strong.contains(name))));
         let entries: Vec<_> = self.loaded.index.values().collect();
         let meets = |m: &bald_input_types::GsymMeta| {
             m.flags & (1 << 19 | 1 << 20) != (1 << 19 | 1 << 20)
-                && (wanted.get(&(m.len, m.h, m.c))).is_some_and(|&strong| m.flags & 1 << 20 == 0 || strong)
+                && wanted.get(m).is_some_and(|&strong| m.flags & 1 << 20 == 0 || strong)
         };
         par.into_iter(entries).any(|entry| entry.meta().iter().any(meets))
     }
@@ -161,10 +157,8 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         if found.is_some() {
             return found;
         }
-        let key = |n: &Vec<u8>| {
-            (n.len() as u32, bald_input_name::name_bytes_hash(n), bald_input_name::name_confirm(self.keys, n))
-        };
-        let wanted: FxHashMap<(u32, u64, u64), &'n Vec<u8>> = names.iter().map(|name| (key(name), name)).collect();
+        let key = |n: &Vec<u8>| bald_input_name::name_key(self.keys, n);
+        let wanted = Wanted::new(names.iter().map(|name| (key(name), name)));
         // What a patch placed again is as its state says, and an input the
         // link has no more (a codegen unit rustc merged away) defines nothing.
         let mut placed: FxHashSet<&str> = placed.map(|object| object.key.as_str()).collect();
@@ -181,7 +175,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         let entries: Vec<_> = self.loaded.index.iter().collect();
         par.into_iter(entries).find_map_any(|(input, entry)| {
             let strong = |m: &&bald_input_types::GsymMeta| m.flags & (1 << 19 | 1 << 20) == 1 << 20;
-            let name = entry.meta().iter().filter(strong).find_map(|m| wanted.get(&(m.len, m.h, m.c)).copied())?;
+            let name = entry.meta().iter().filter(strong).find_map(|m| wanted.get(m).copied())?;
             other(input).then_some(name)
         })
     }
@@ -227,18 +221,14 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         names: &FxHashSet<Vec<u8>>,
         keys: &FxHashSet<String>,
     ) -> FxHashSet<Vec<u8>> {
-        let key = |n: &Vec<u8>| {
-            (n.len() as u32, bald_input_name::name_bytes_hash(n), bald_input_name::name_confirm(self.keys, n))
-        };
-        let wanted: FxHashMap<(u32, u64, u64), &Vec<u8>> = names.iter().map(|name| (key(name), name)).collect();
+        let key = |n: &Vec<u8>| bald_input_name::name_key(self.keys, n);
+        let wanted = Wanted::new(names.iter().map(|name| (key(name), name)));
         let other =
             |key: &[u8]| std::str::from_utf8(key).is_ok_and(|key| !keys.contains(&bald_elf_replace_old::stable(key)));
         let entries: Vec<_> = self.loaded.index.iter().collect();
         let mut named: FxHashSet<Vec<u8>> = (par.into_iter(entries))
             .filter(|(key, _)| other(key))
-            .flat_map_iter(|(_, entry)| {
-                entry.meta().iter().filter_map(|m| wanted.get(&(m.len, m.h, m.c)).copied().cloned())
-            })
+            .flat_map_iter(|(_, entry)| entry.meta().iter().filter_map(|m| wanted.get(m).copied().cloned()))
             .collect();
         for object in self.state.iter().flat_map(|state| &state.objects).filter(|object| !keys.contains(&object.key)) {
             // A copy it holds spare, the image's being another object's,
@@ -373,15 +363,13 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     /// those that hold others (an archive): what they say of `names` is all
     /// that any says, and a large link's other objects are not read.
     fn tables_for(&self, par: &Par, names: &FxHashSet<Vec<u8>>) -> Tables<'_> {
-        let key = |n: &Vec<u8>| {
-            (n.len() as u32, bald_input_name::name_bytes_hash(n), bald_input_name::name_confirm(self.keys, n))
-        };
-        let wanted: FxHashSet<(u32, u64, u64)> = names.iter().map(key).collect();
+        let key = |n: &Vec<u8>| bald_input_name::name_key(self.keys, n);
+        let wanted = Wanted::new(names.iter().map(|name| (key(name), ())));
         // The record of an object a patch has placed is of what it was.
         let placed: FxHashSet<&str> = (self.state.iter().flat_map(|s| &s.objects)).map(|o| o.key.as_str()).collect();
         let names = |key: &str, entry: &bald_input_cache_format::EntryView<'_>| {
             entry.meta().is_empty()
-                || entry.meta().iter().any(|m| wanted.contains(&(m.len, m.h, m.c)))
+                || entry.meta().iter().any(|m| wanted.get(m).is_some())
                 || placed.contains(bald_elf_replace_old::stable(key).as_str())
         };
         self.tables_of(par, &self.mapped(par, &names))

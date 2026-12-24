@@ -1,7 +1,7 @@
 import LinkReferenceScriptSource
 import LinkReferenceDynamicSymbolic
 import LinkFinishOptions
-import SystemLinkMachine
+import SystemLinkOptions
 
 /-! One link, as the command line describes it. Every output kind and
 machine starts from this job and passes through the same stages:
@@ -116,6 +116,7 @@ structure Loading where
   base : Option Nat := none
   /-- Addresses of output sections, from -Ttext and --section-start. The last one for a name counts. -/
   starts : List (String × Nat) := []
+  magic : SystemLink.Magic := .demand
   copies : Bool := true
   /-- A weak name that nothing defines is null, instead of left to the loader. -/
   weakNull : Bool := false
@@ -134,6 +135,8 @@ structure Notes where
   warnings : List String := []
   /-- Text for standard output. -/
   report : String := ""
+  /-- Lines for standard error that are no warnings. -/
+  remarks : List String := []
   /-- Every file that was read, in link order. -/
   files : List String := []
   /-- Of the objects that a link selects, the positions of those that the command names itself instead of an
@@ -161,6 +164,8 @@ structure Job where
   relaxation : Relaxation := {}
   loading : Loading := {}
   finish : LinkFinish.Options := {}
+  /-- Names from -y. -/
+  traced : List String := []
   /-- Rules for make with every file that the link read. -/
   dependencies : Option String := none
   /-- Every option that was present, under its full name. A producer
@@ -196,11 +201,23 @@ def Job.wanted (j : Job) : SystemLink.Machine := (j.machine.bind SystemLink.Mach
 def Job.searchDirs (j : Job) : List String :=
   (j.dirs ++ if j.systemDirs then standardDirs j.wanted else []).map (ScriptSource.rooted j.sysroot)
 
+/-- The last of these options that was present. -/
+def Job.last (j : Job) (names : List String) : Option String := j.given.reverse.find? names.contains
+
+/-- GNU ld refuses what `--error-NAME` is about if that comes after every `--no-error-NAME`, and the last word about
+the warning is not `--no-warn-NAME`. The two pairs can stand in any order. -/
+def Job.strict (j : Job) (name : String) : Bool :=
+  j.last ["--error-"++name,"--no-error-"++name] == some ("--error-"++name) &&
+    j.last ["--warn-"++name,"--no-warn-"++name,s!"--warn-{name}-objects"] != some ("--no-warn-"++name)
+
+/-- The command itself decides about the stack, whatever the objects ask for. -/
+def Job.stacked (j : Job) : Bool := j.given.any ["-z execstack","-z noexecstack"].contains
+
 /-- How a job notes `--strip-all` with `--emit-relocs`. -/
 def namelessRecords := "--strip-all with --emit-relocs"
 
 /-- Settings that no stage here can follow. A comparison with the file of another linker can. -/
-def foreignSettings := ["--Ttext","--Tdata","--Tbss","--section-start","--compress-debug-sections=zstd","-z retpolineplt",namelessRecords]
+def foreignSettings := ["--compress-debug-sections=zstd","-z retpolineplt",namelessRecords]
 
 /-- Settings of a dynamic image that only the SystemLink stages apply. -/
 def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data","--dynamic-list-cpp-new",
@@ -209,7 +226,9 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "--allow-multiple-definition","--image-base","--Ttext-segment","--no-gnu-unique","--filter","--auxiliary","--audit",
   "--depaudit","--Bgroup","--Bsymbolic-non-weak","--Bsymbolic-non-weak-functions","-z execstack","-z max-page-size",
   "-z undefs","-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
-  "-z muldefs","-z dynamic-undefined-weak","-z nodynamic-undefined-weak","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419"] ++ foreignSettings
+  "-z muldefs","-z dynamic-undefined-weak","-z nodynamic-undefined-weak","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419","--package-metadata",
+  "--Ttext","--Tdata","--Tbss","--section-start","--nmagic","--omagic",
+  "--error-execstack","--error-rwx-segments","--print-gc-sections","--print-memory-usage"] ++ foreignSettings
 
 /-- Settings of the finishing stage that the older dynamic command, which
 writes no symbol table, would have to ignore. -/

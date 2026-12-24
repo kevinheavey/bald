@@ -100,11 +100,10 @@ compare finished links, and a change of the Aeneas pin concerns all proofs.
 
 The control proofs and `verification/Link*Sites.lean` copy the compiled code of some functions, so
 nearly any edit of these breaks `check-aeneas.sh --control` or `check-relr-proof.sh --static`.
-`scripts/changed-proofs.py --copied REV` names the edited ones in a second. The commit checks print
-the same as a note, which does not fail them. In December 2026 it named every control program that
-the last eight updates of the digests without a new pin had to follow. It can miss a change of a type
-or of a derived function. Without a built Aeneas, push the change and tell stream 107, which brings
-the proofs up to date.
+`scripts/changed-proofs.py --copied REV` names the edited ones in a second. In December 2026 it
+named every control program that the last eight updates of the digests without a new pin had to
+follow. It can miss a change of a type or of a derived function. Without a built Aeneas, push the
+change and tell stream 107, which brings the proofs up to date.
 
 ### Small crates from one catalog
 
@@ -627,6 +626,8 @@ The suite replaced 379 Kani harnesses:
   words decode to the row in its slot, in either byte order, with no other byte changed. An error
   names the first row that is out of reach. That the caller cuts the table out of the image
   and passes the ranges of the section is not proved.
+- [WriteOperation](../verification/aeneas/WriteOperation.lean) and [PatchedFile](../verification/aeneas/PatchedFile.lean): the
+  operations of a patch leave [the file of a full link](link-cache.md#what-a-patch-in-place-leaves).
 - [PreviewBytes](../verification/aeneas/PreviewBytes.lean) and
   [PreviewRead](../verification/aeneas/PreviewRead.lean): a read of an image before its patch is
   written gives the bytes that the patch will leave, for any list of checked operations and any

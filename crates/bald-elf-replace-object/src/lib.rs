@@ -183,6 +183,12 @@ impl<'a> Object<'a> {
         self.elf.section_name(index).unwrap_or_default()
     }
 
+    /// The string table of the object's symbols; empty if it is unreadable.
+    pub fn symbol_names(&self) -> &'a [u8] {
+        let link = self.elf.sections.get(self.symtab).and_then(|table| usize::try_from(table.link).ok());
+        link.and_then(|link| self.elf.bytes(link)).unwrap_or_default()
+    }
+
     pub fn symbol_name(&self, index: usize) -> &'a [u8] {
         self.symbols.get(index).and_then(|&symbol| self.elf.symbol_name(self.symtab, symbol)).unwrap_or_default()
     }

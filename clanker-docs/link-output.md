@@ -72,6 +72,25 @@ and `none`. The value is a hash of the whole finished file with zeros in place
 of the ID, so it also changes with the debug information. The hash differs from other linkers' for the
 same input, as they differ from one another. `--check` accepts any value for `uuid`.
 
+## Package metadata
+
+`--package-metadata=JSON` adds a loaded note `.note.package`, from which crash handlers learn the package of a
+program. The two linkers read the text differently, so `--flavor` decides:
+
+* GNU ld replaces `%` and two hexadecimal digits by a byte, and `%[comma]`, `%[lbrace]`, `%[rbrace]`, `%[quot]` and
+  `%[space]` by that character. Any other `%` stays. The text ends at a zero byte. If it is not a JSON object or
+  array, GNU ld warns and leaves out the note, and so do we.
+* LLD only knows `%` and two digits. It refuses any other `%`, and does not look at the text.
+
+These are the rules of GNU ld 2.44 and LLD 22. GNU ld before 2.44 and LLD before 20 replace nothing, and a GNU ld built
+without its JSON library, such as the one of our tests, accepts any text. We take two kinds of text that this
+library refuses: numbers that do not fit into 64 bits, and escapes of zero or of half a character.
+
+An empty text means no note. With `-r`, GNU ld writes the note into the object, and LLD leaves it to the final link.
+In a [system link](system-link.md) the note is one more input section, so `/DISCARD/` in a script can drop it.
+Static programs without a C library are linked by the same stages if they ask for the note. It cannot be combined
+with the options that only the freestanding stages know, such as `--relax-gp`.
+
 ## Symbol options
 
 * `--wrap=NAME` binds undefined references to `NAME` to `__wrap_NAME`, and
@@ -88,6 +107,26 @@ relocations they had before `--wrap`. In a system link, names that a version
 script hides also become local in `.symtab`, as in GNU ld and LLD.
 
 The [option list](link-options.md) covers all other options.
+
+## Reports
+
+These print what GNU ld or LLD would, by `--flavor`. GNU ld writes `-y` and `--print-gc-sections` to standard error.
+[The test](../verification/system_link_reports.py) compares the text with that of GNU ld, LLD and Bald.
+
+| Option | Report |
+|---|---|
+| `-t`, `--trace` | Each input file. In GNU ld's mode an archive is one line, and a second `-t` adds the members that it supplies |
+| `-y NAME`, `--trace-symbol` | Each input that refers to the name or defines it |
+| `--cref` | A table of the names and their files, the defining one first. With `-Map` it goes behind the map |
+| `--print-gc-sections` | The sections that `--gc-sections` removed |
+| `--print-memory-usage` | How much of each `MEMORY` region is used |
+
+[The first three](../verification/LinkReferenceReport.lean) read the inputs on their own before the link, so they cannot change it. They also help
+when it fails, except if two files define a name. [The other two](../verification/SystemLinkReport.lean) describe the finished layout, so
+freestanding static programs are laid out by the stages of a [system link](system-link.md) then.
+
+Left out are the names that only the linker supplies, such as `_DYNAMIC`, the mention by `-u` and the index of an archive in LLD's `-y`, and the effect of
+`--gc-sections` on LLD's `--cref`. An unused region has `0 B` in both modes, where LLD writes `0 GB`. LLD's `--print-gc-sections=FILE` is an error.
 
 ## Relocations in the output
 

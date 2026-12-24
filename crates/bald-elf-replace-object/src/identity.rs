@@ -134,12 +134,12 @@ fn scan(par: &bald_par::Par, object: &Object<'_>, tls_calls: TlsCalls) -> Result
             let sites = || bald_code_addresses::relocation_sites(source_relocations.iter().map(|r| r.offset as usize));
             // Assembly keeps the stricter rule: any call or `lea` the
             // assembler bound may be how it learns where it runs.
-            let captures = match machine {
+            let captures = || match machine {
                 EM_AARCH64 => bald_code_addresses::arm64(bytes, sites()),
                 EM_RISCV => bald_code_addresses::riscv(bytes, sites()),
                 _ => bald_code_addresses::x86(bytes, true, sites()),
             };
-            if !compiled && captures {
+            if !compiled && captures() {
                 return Err("a moved entry has an implicit code address".into());
             }
             let named = match machine {

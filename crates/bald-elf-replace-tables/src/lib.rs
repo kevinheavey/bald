@@ -25,10 +25,10 @@ pub fn rewrite(
     plan: &Plan,
     (dynamic_relas, repointed): (&[Rela], &Old),
     exports: Option<&bald_elf_replace_dynsym::Rebuilt>,
-    packs_relative: bool,
+    (packs_relative, lld): (bool, bool),
     writes: &mut Writes,
 ) -> Result<Tables, String> {
-    let (eh_size, hdr_size) = bald_elf_replace_unwind::rewrite(par, image, state, first, objects, plan, writes)?;
+    let (eh_size, hdr_size) = bald_elf_replace_unwind::rewrite(par, image, state, first, objects, plan, lld, writes)?;
     let index = image.eh_frame_header().ok_or("the image has no PT_GNU_EH_FRAME")?;
     let hdr = Segment {
         kind: PT_GNU_EH_FRAME,

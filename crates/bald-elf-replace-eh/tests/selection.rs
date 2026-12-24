@@ -21,3 +21,27 @@ fn a_field_keeps_each_of_its_relocations_in_the_tables_order() {
     let dead = select(&data, &relocations, &|_| Some(7), &|_| false, true).unwrap();
     assert!(dead.bytes.is_empty() && dead.relocations.is_empty());
 }
+
+/// LLD refuses such an object, and so must the full link that this leads to.
+#[test]
+fn a_relocation_behind_the_records_needs_a_full_link() {
+    let mut data = vec![16, 0, 0, 0, 0, 0, 0, 0, 1, b'z', b'R', 0, 1, 0x78, 1, 1, 0x1b, 0, 0, 0];
+    data.extend_from_slice(&[16, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let relocations = [Rela { offset: 28, sym: 1, kind: 2, addend: 0 }];
+    let end = data.len() as u64;
+    let terminated = [&data[..], &[0; 4]].concat();
+    for offset in [end - 1, end, end + 4] {
+        let extra = Rela { offset, ..relocations[0] };
+        let rows = [&relocations[..], &[extra]].concat();
+        let selected = select(&terminated, &rows, &|_| Some(7), &|section| section == 7, true);
+        assert_eq!(selected.is_err(), offset >= end, "{offset}");
+        let unused = select(
+            &terminated,
+            &[&relocations[..], &[Rela { kind: 0, ..extra }]].concat(),
+            &|_| Some(7),
+            &|_| true,
+            true,
+        );
+        assert!(unused.is_ok());
+    }
+}

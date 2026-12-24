@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-rustc-unit-name.workspace = true
 bytemuck.workspace = true
+memchr.workspace = true
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 getrandom = "0.4.3"

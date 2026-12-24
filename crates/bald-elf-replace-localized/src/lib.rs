@@ -7,6 +7,7 @@
 //! name and the symbol table entry each of its definitions got.
 
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, span, string};
+use bald_elf_replace_filter::Wanted;
 use bald_elf_replace_image::{Image, Localized};
 use bald_elf_replace_old::stable;
 use bald_elf_replace_state::State;
@@ -14,7 +15,7 @@ use bald_input_cache_format::Loaded;
 use bald_input_name::NameHashKeys;
 use bald_input_types::SymbolId;
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 /// The answer for `image`'s link: for some names, where each one's
 /// definition is, if an object of the link defines it as a global. The
@@ -47,11 +48,7 @@ pub fn resolver<'a>(
             .filter(|name| wanted.contains(name.name.as_slice()))
             .map(|name| (name.name.clone(), name.body.0))
             .collect();
-        let hashes: FxHashMap<(u32, u64, u64), &[u8]> = (names.iter())
-            .map(|n| {
-                ((n.len() as u32, bald_input_name::name_bytes_hash(n), bald_input_name::name_confirm(keys, n)), *n)
-            })
-            .collect();
+        let hashes = Wanted::new(names.iter().map(|n| (bald_input_name::name_key(keys, n), *n)));
         let entries: Vec<_> = loaded.index.iter().collect();
         let recorded: Vec<(Vec<u8>, u64)> = par
             .into_iter(entries)
@@ -60,7 +57,7 @@ pub fn resolver<'a>(
                 // every object uses is asked of the few that define it.
                 let hits: Vec<(usize, &[u8])> = (entry.meta().iter().enumerate())
                     .filter(|(_, m)| m.flags & (1 << 20) != 0)
-                    .filter_map(|(j, m)| Some((j, *hashes.get(&(m.len, m.h, m.c))?)))
+                    .filter_map(|(j, m)| Some((j, *hashes.get(m)?)))
                     .collect();
                 let key = String::from_utf8_lossy(key);
                 // Only the object whose definition won has an entry for it.

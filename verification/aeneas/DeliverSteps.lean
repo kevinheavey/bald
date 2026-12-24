@@ -99,7 +99,8 @@ theorem arrays_delivered {named : List Nat} {ps : List Part} {out : Nat → Nat}
     (held : ∀ p ∈ ps, (LinkArrays.family p.name).isSome → ∃ a ∈ mine (out p.block.id), meant a = p)
     (sorted : ∀ p ∈ ps, (LinkArrays.family p.name).isSome →
       ((mine (out p.block.id)).map fun a => ArrayRows.entry spot (meant a)).Pairwise fun x y => ¬ConstructorOrder.Below y x)
-    (spots : ∀ p ∈ ps, ∀ q ∈ ps, Order.before named p q → ConstructorOrder.earlier (spot p) (spot q)) :
+    (spots : ∀ p ∈ ps, ∀ q ∈ ps, (LinkArrays.family p.name).isSome → (LinkArrays.family q.name).isSome → Order.before named p q →
+      ConstructorOrder.earlier (spot p) (spot q)) :
     ∀ p ∈ ps, (LinkArrays.family p.name).isSome → ∀ q ∈ ps, LinkArrays.family q.name = LinkArrays.family p.name →
       Order.first named p q → out p.block.id = out q.block.id ∧
         ∃ i j : Nat, i < j ∧ (pieces meant (mine (out p.block.id)) (tail (out p.block.id)))[i]? = some (cargo p) ∧
@@ -113,7 +114,7 @@ theorem arrays_delivered {named : List Nat} {ps : List Part} {out : Nat → Nat}
   have order := sorted p mp some_
   rw [show (fun a => ArrayRows.entry spot (meant a)) = ArrayRows.entry spot ∘ meant from rfl,← List.map_map] at order
   obtain ⟨i,j,lt,hi,hj⟩ := ArrayRows.sorted_index order (List.mem_map.mpr ⟨a,ma,ha⟩) (List.mem_map.mpr ⟨c,mc,hc⟩) some_ same
-    (spots p mp q mq) first
+    (spots p mp q mq some_ (same ▸ some_)) first
   have at_ {i : Nat} {r : Part} (h : ((mine (out p.block.id)).map meant)[i]? = some r) :
       (pieces meant (mine (out p.block.id)) (tail (out p.block.id)))[i]? = some (cargo r) := by
     have low := (List.getElem?_eq_some_iff.mp h).1

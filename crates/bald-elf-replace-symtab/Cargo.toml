@@ -16,6 +16,7 @@ bald-elf-replace-headers.workspace = true
 bald-elf-types.workspace = true
 bald-elf-reserved-symbols.workspace = true
 bald-elf-replace-elf.workspace = true
+bald-elf-replace-filter.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-plan.workspace = true

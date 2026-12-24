@@ -112,31 +112,6 @@ theorem bytes_exact (w : ValidatedWrite) (short : Short w) :
   · rw [sv,whole,stored,← isn]; simp [List.slice]
   · rw [← isn]; exact sl
 
-/-- The write itself, on the image. -/
-theorem write_exact (map : Slice Std.U8) (w : ValidatedWrite) (short : Short w) (inside : w.output.end.val ≤ map.val.length) :
-    ∃ out, apply_validated_write map w = ok out ∧ out.val.length = map.val.length ∧
-      ∀ j, out.val[j]? = copied w.output.start.val w.output.end.val (stored w) (map.val[·]?) j := by
-  obtain ⟨s,run,sv,sl⟩ := bytes_exact w short
-  obtain ⟨⟨part,back⟩,cut,_,lp,put⟩ := Straight.result (core.slice.index.SliceIndexRangeUsizeSlice.index_mut.step_spec
-    ⟨w.output.start,w.output.end⟩ map short.1 inside)
-  have cut : core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) map ⟨w.output.start,w.output.end⟩ =
-    ok (part,back) := cut
-  have lp : part.val.length = w.output.end.val - w.output.start.val := lp
-  obtain ⟨u,copy,same⟩ := Straight.result (core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 part s
-    (by change part.val.length = s.val.length; omega))
-  subst same
-  refine ⟨back u,?_,by rw [put u]; simp,fun j => ?_⟩
-  · unfold apply_validated_write ValidatedWrite.impl.output ValidatedRange.as_range
-    simp only [bind_ok,cut,run,copy,uncurry]
-  · rw [put u,Slice.setSlice!_val]
-    change (map.val.setSlice! w.output.start.val u.val)[_]? = _
-    have := short.1
-    rw [set_at _ _ _ (by omega),copied,sv]
-    have : (stored w).length = w.output.end.val - w.output.start.val := by rw [← sv]; exact sl
-    by_cases h : w.output.start.val ≤ j ∧ j < w.output.end.val
-    · rw [ite_eq_left (by omega),ite_eq_left h]
-    · rw [ite_eq_right (by omega),ite_eq_right h]
-
 /-- Writes, one after the other. -/
 def written (ws : List ValidatedWrite) (m : Image) : Image :=
   ws.foldl (fun m w => copied w.output.start.val w.output.end.val (stored w) m) m
@@ -273,6 +248,5 @@ theorem fill_exact (self : preview.Preview) (r whole : Range) (bytes : Slice Std
       exact at_ j x y
 
 #print axioms overlay_exact
-#print axioms write_exact
 #print axioms fill_exact
 end PreviewBytes

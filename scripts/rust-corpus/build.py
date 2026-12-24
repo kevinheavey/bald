@@ -162,6 +162,9 @@ def compile_locked(name, mode):
                     states.append(len(links()))
                     break
                 path.write_text(old)
+                # What it did link does not belong to the next candidate.
+                for link in links()[states[-1]:]:
+                    link.unlink()
     save(name, mode, work, target, source, states, dict(
         complete=code == 0 and plain == 0, seconds=round(time.time()-started, 1), log="\n".join(log)[-60_000:]))
     fresh(work).rmdir()

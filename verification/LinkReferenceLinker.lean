@@ -10,6 +10,9 @@ def run (args : List String) : IO Unit := do
     IO.println "Lean reference linker (compatible with GNU ld)"
     if args.contains "--version" || args.length == 1 then return ()
   let s ← interpret (args.filter (· != "-v"))
+  let m := s.job.loading.missing
+  if m.fatal && !m.quiet then
+    if let some w := s.warnings.head? then throw (IO.userError w)
   warn s.warnings
   let b ← s.job.build s.repair
   replaceImage s.job.output b (s.job.kind != .shared && !s.job.finish.relocatable)

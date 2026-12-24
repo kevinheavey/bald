@@ -9,9 +9,10 @@ fn fixture(name: &str) -> PathBuf {
 fn assert_rejected(out: &Output, expected: &str) {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "bald did not fail cleanly: status={:?}\nstderr={stderr}", out.status);
+    // Under an LLD name the error has no category.
     assert!(
-        stderr.contains("error[invalid-input]") && stderr.contains(expected),
-        "expected a invalid-input error mentioning {expected:?}:\n{stderr}"
+        ["error[invalid-input]: ", ": error: "].iter().any(|head| stderr.contains(head)) && stderr.contains(expected),
+        "expected an invalid-input error mentioning {expected:?}:\n{stderr}"
     );
 }
 

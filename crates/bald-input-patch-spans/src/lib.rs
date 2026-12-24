@@ -91,5 +91,20 @@ pub struct ProtectedTail {
     pub capacity: u64,
 }
 
+/// The size in the relaxed output of a symbol that starts at `start` in its input, as `Deletions::remap_size` has it.
+pub fn relaxed_size(deletions: &[(u32, u32)], start: u64, size: u64) -> u64 {
+    let Some(end) = start.checked_add(size).filter(|_| !deletions.is_empty()) else {
+        return size;
+    };
+    // Skip unrelated predecessors without scanning them per symbol.
+    let first = deletions.partition_point(|&(offset, count)| u64::from(offset) + u64::from(count) <= start);
+    let removed = deletions[first..]
+        .iter()
+        .take_while(|&&(offset, count)| u64::from(offset) + u64::from(count) <= end)
+        .map(|&(_, count)| u64::from(count))
+        .sum::<u64>();
+    size.saturating_sub(removed)
+}
+
 #[cfg(test)]
 mod tests;

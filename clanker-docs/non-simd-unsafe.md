@@ -361,7 +361,7 @@ without the fix.
   `bald_output_rename::is_mapped_input` refuses it.
 
 **Covered by the second run.** Unsafe code, atomics, mappings and FFI changed
-between 816f7b38c0 and 1cee9472ee were read. The end-to-end suites ran under both
+between 816f7b38c0 and 4cd1383618 were read. The end-to-end suites ran under both
 sanitizers at 83097f7791, with all of `incremental_pe`. Cold and incremental links
 of generated and Rust inputs, in every format and with 2 to 16 threads, ran under
 both at 83097f7791 and 86f4b50b80, as did the unit tests of 26 crates that write,
@@ -381,7 +381,6 @@ other memory errors or data races in Bald.
   timed out on some single-threaded tests with large inputs (version scripts, Wasm
   snapshots, SHA-256, the PDB global symbol index).
 - Changes after 86f4b50b80 were read but not run.
-- 867 of the 23,000 end-to-end tests have not finished under ThreadSanitizer yet.
 
 **How to repeat it.** Three things hide bugs or break the runtime, so change them
 in a scratch worktree, never here:

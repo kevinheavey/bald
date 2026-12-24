@@ -82,11 +82,13 @@ pub fn record(
         }
     }
     let take = |p: &mut bald_wasm_incr_snapshot::record::Placed| {
+        let object = p.replace.take()?;
         let content = bytes.get(p.name.as_str()).map_or(0, |b| bald_wasm_replace_state::member_content(b));
-        (p.name.clone(), bald_wasm_replace_state::Object { content, ..std::mem::take(&mut p.replace) })
+        Some((p.name.clone(), bald_wasm_replace_state::Object { content, ..object }))
     };
-    let replace = placed.as_mut().map(|placed| {
-        let mut objects: Vec<_> = placed.iter_mut().map(take).collect();
+    // Absent where the image keeps no room: no re-placing patch would read it.
+    let replace = placed.as_mut().and_then(|placed| {
+        let mut objects = placed.iter_mut().map(take).collect::<Option<Vec<_>>>()?;
         // Only the members' left-out definitions that another input uses.
         let keep: Vec<Vec<bool>> = {
             let uses = objects.iter().flat_map(|(_, o)| o.uses.iter().map(String::as_str));
@@ -97,7 +99,7 @@ pub fn record(
             let mut keep = keep.into_iter();
             o.bound.retain(|_| keep.next().unwrap_or(false));
         }
-        objects
+        Some(objects)
     });
     let saved = placed.and_then(|placed| {
         bald_wasm_incr_snapshot::record::record_output(&opts.module.output, files, placed)?.save(&path)

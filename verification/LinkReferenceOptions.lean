@@ -1,5 +1,6 @@
 import LinkReferenceJob
 import LinkReferenceInert
+import LinkFinishPackage
 
 /-! The command line shared by every output kind. Names and settings
 follow GNU ld. An option is either applied here, recorded for a
@@ -103,6 +104,7 @@ def State.finishing (s : State) (f : LinkFinish.Options → LinkFinish.Options) 
   s.link fun j => {j with finish := f j.finish}
 /-- Set bits of DT_FLAGS_1. -/
 def State.mark (s : State) (bits : Nat) := s.loading fun l => {l with flags := l.flags ||| bits}
+def State.packed (s : State) (magic : SystemLink.Magic) := s.loading ({· with magic})
 def State.missing (s : State) (f : Missing → Missing) := s.loading fun l => {l with missing := f l.missing}
 /-- Whether undefined names in objects are errors in every kind of output, or in none. The last option wins. -/
 def State.undefined (s : State) (refuse : Bool) :=
@@ -214,6 +216,17 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "static" | "Bstatic" | "dn" | "non_shared" =>
     flag fun s => {s with flags.static := true, leading := s.leading || s.fresh}
   | "Bdynamic" | "dy" | "call_shared" => flag ({· with flags.static := false})
+  -- LinkReferenceReport finds these among the given options, and the layout stage the next.
+  | "trace" | "cref" | "print-gc-sections" | "print-memory-usage" => flag id
+  -- Only GNU ld has these. The layout stage reads them from the list of given options.
+  | "error-execstack" | "error-rwx-segments" => some fun s =>
+    if s.job.options.flavor == some .lld then invalid s!"LLD has no option --{name}" else pure s
+  -- Both also search only for archives. In LLD, -N wins over -n in any order.
+  | "nmagic" => flag fun s => {s.packed (if s.job.loading.magic == .omagic && s.job.options.flavor == some .lld then .omagic else .nmagic) with
+      flags.static := true}
+  | "omagic" => flag fun s => {s.packed .omagic with flags.static := true}
+  | "no-nmagic" => flag fun s => if s.job.loading.magic == .nmagic then s.packed .demand else s
+  | "no-omagic" => flag fun s => if s.job.loading.magic == .omagic || s.job.options.flavor != some .lld then s.packed .demand else s
   | "no-dynamic-linker" => flag ({· with dynamicLinker := false})
   | "as-needed" => flag ({· with flags.asNeeded := true})
   | "no-as-needed" => flag ({· with flags.asNeeded := false})
@@ -295,6 +308,9 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "discard-none" => flag (·.finishing ({· with discard := .nothing}))
   | "build-id" => flag (·.finishing ({· with buildId := some .sha1}))
   | "no-build-id" => flag (·.finishing ({· with buildId := none}))
+  | "package-metadata" => some fun s => do
+    if s.job.options.flavor == some .lld then invalid "--package-metadata needs =JSON in the same word"
+    return s.finishing ({· with package := none})
   | "emit-relocs" => flag (·.finishing ({· with emitRelocs := true}))
   | "print-map" => flag (·.finishing ({· with map := some "-"}))
   | "icf" => some fun _ => invalid "--icf needs =MODE in the same word"
@@ -304,12 +320,12 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | _ => if inert.contains name then flag id else none
 
 /-- Options whose argument is present only after "=". -/
-def optionalValue := ["build-id","icf","threads","color-diagnostics","sort-common","demangle","save-temps",
+def optionalValue := ["build-id","icf","package-metadata","threads","color-diagnostics","sort-common","demangle","save-temps",
   "call-graph-profile-sort"]
 
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
-  if inertValue.contains name || optionalValue.contains name && !["build-id","icf"].contains name then some fun s _ => pure s else
+  if inertValue.contains name || optionalValue.contains name && !["build-id","icf","package-metadata"].contains name then some fun s _ => pure s else
   match name with
   | "output" => some fun s x => pure (s.link ({· with output := x}))
   | "repair" => some fun s x => pure {s with repair := some x}
@@ -353,7 +369,9 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "section-start" => some fun s x => do
     let [section_,start] := x.splitOn "=" | invalid "expected --section-start=NAME=ADDRESS"
     let start ← hexadecimal start
-    return s.loading fun l => {l with starts := (section_,start)::l.starts}
+    -- In LLD, -Ttext and its relatives win.
+    let own := s.job.options.flavor == some .lld && s.job.given.contains ("--T" ++ (section_.drop 1).toString)
+    return if own then s else s.loading fun l => {l with starts := (section_,start)::l.starts}
   -- The scripts after -T would otherwise take these.
   | "Tldata-segment" | "Trodata-segment" => some fun _ _ => invalid s!"-{name} is not supported"
   | "architecture" | "format" | "oformat" => some fun s x => do
@@ -425,6 +443,12 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "build-id" => some fun s x => do
     let id ← LinkFinish.readBuildId x
     return s.finishing ({· with buildId := id})
+  | "package-metadata" => some fun s x => do
+    let s := s.finishing ({· with package := none})
+    if x.isEmpty then return s
+    match ← LinkFinish.readPackage (s.job.options.flavor == some .lld) x with
+    | none => return {s with warnings := s.warnings ++ [s!"--package-metadata={x} is no JSON object, ignoring it"]}
+    | package => return s.finishing ({· with package})
   | "compress-debug-sections" => some fun s x => do
     if x == "zstd" then return s.link fun j => {j with given := j.given ++ ["--compress-debug-sections=zstd"]}
     let compress ← LinkFinish.compression x
@@ -445,18 +469,19 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     | "all" => return s.finishing ({· with icf := some true})
     | _ => invalid "expected none, safe or all for --icf"
   | "keep-unique" => some fun s x => pure (s.finishing fun o => {o with keepUnique := o.keepUnique ++ [LinkEdit.ascii x]})
+  | "trace-symbol" => some fun s x => pure (s.link fun j => {j with traced := j.traced ++ [x]})
   | "dependency-file" => some fun s x => pure (s.link ({· with dependencies := some x}))
   | _ => none
 
 def short : List (Char × String) :=
   [('o',"output"),('e',"entry"),('u',"undefined"),('T',"script"),('L',"library-path"),
    ('l',"library"),('z',"z"),('m',"m"),('h',"soname"),('I',"dynamic-linker"),('R',"just-symbols"),
-   ('f',"auxiliary"),('F',"filter"),('P',"depaudit"),('A',"architecture"),('b',"format"),('G',"gpsize")]
+   ('f',"auxiliary"),('F',"filter"),('P',"depaudit"),('A',"architecture"),('b',"format"),('G',"gpsize"),('y',"trace-symbol")]
 
 def shortNullary : List (String × String) :=
   [("-E","export-dynamic"),("-(","start-group"),("-)","end-group"),("-s","strip-all"),
    ("-S","strip-debug"),("-x","discard-all"),("-X","discard-locals"),
-   ("-r","relocatable"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
+   ("-r","relocatable"),("-t","trace"),("-n","nmagic"),("-N","omagic"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
    ("-w","w"),("-V","V"),("-g","g")]
 
 /-- Names that need two dashes. With one, GNU ld reads -f ormat, -A rchitecture and -m ap-whole-files. -/

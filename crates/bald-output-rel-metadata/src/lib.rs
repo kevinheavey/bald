@@ -139,9 +139,9 @@ fn note<const KIND: u32>(out: &mut [u8], at: usize, owner: &[u8], descriptor: u3
     copy(out, at + 12, owner)
 }
 
-/// A script positions a hosted note directly. A standalone build ID is
-/// the final note of its output, possibly after other input bytes.
-fn build_id_descriptor(
+/// Where the linker's own note of `len` bytes starts. A script positions a hosted
+/// note directly. A standalone one ends its output, possibly after input bytes.
+fn final_note(
     bin: &Bin<'_>,
     offsets: &[u64],
     own: &[(OutputSectionId, u64, u64)],
@@ -149,7 +149,7 @@ fn build_id_descriptor(
     len: usize,
 ) -> Result<usize> {
     let base = offset(bin, offsets, own, section)?;
-    let relative = if host(bin, section).is_some() { 16 } else { bin.outsecs.secs[section].size as usize - len };
+    let relative = if host(bin, section).is_some() { 0 } else { bin.outsecs.secs[section].size as usize - len };
     Ok(base + relative)
 }
 
@@ -165,18 +165,18 @@ pub fn write(
     if let Some(metadata) = &bin.metadata.build_id
         && !suppressed(bin, metadata.section)
     {
-        let at = build_id_descriptor(bin, offsets, own, metadata.section, metadata.value.len())?;
-        note::<NT_GNU_BUILD_ID>(out, at - 16, b"GNU\0", metadata.value.len() as u32, big)?;
+        let at = final_note(bin, offsets, own, metadata.section, 16 + metadata.value.len())?;
+        note::<NT_GNU_BUILD_ID>(out, at, b"GNU\0", metadata.value.len() as u32, big)?;
         if let Some(bytes) = metadata.value.verbatim() {
-            copy(out, at, bytes)?;
+            copy(out, at + 16, bytes)?;
         }
     }
     if let Some(metadata) = &bin.metadata.package
         && !suppressed(bin, metadata.section)
     {
-        let at = offset(bin, offsets, own, metadata.section)?;
-        let length = metadata.value.len() + 1;
-        let length = if lld { length } else { length.next_multiple_of(4) };
+        let padded = (metadata.value.len() + 1).next_multiple_of(4);
+        let at = final_note(bin, offsets, own, metadata.section, 16 + padded)?;
+        let length = if lld { metadata.value.len() + 1 } else { padded };
         note::<NT_FDO_PACKAGING_METADATA>(
             out,
             at,
@@ -253,7 +253,7 @@ pub fn finish_build_id_with_tables(
         && metadata.value.verbatim().is_none()
         && !suppressed(bin, metadata.section)
     {
-        let at = build_id_descriptor(bin, offsets, own, metadata.section, metadata.value.len())?;
+        let at = 16 + final_note(bin, offsets, own, metadata.section, 16 + metadata.value.len())?;
         let digest = bald_output_patch::build_id_replacing(par, out, metadata.value.len(), tables)?;
         copy(out, at, &digest)?;
     }
@@ -270,7 +270,7 @@ pub fn record_build_id(
     if let Some(metadata) = &bin.metadata.build_id
         && !suppressed(bin, metadata.section)
     {
-        let at = build_id_descriptor(bin, offsets, own, metadata.section, metadata.value.len())?;
+        let at = 16 + final_note(bin, offsets, own, metadata.section, 16 + metadata.value.len())?;
         let kind = if metadata.value.verbatim().is_none() {
             bald_cache_metadata_types::BuildIdKind::Hash
         } else {

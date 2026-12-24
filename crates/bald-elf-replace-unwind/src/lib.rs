@@ -7,7 +7,9 @@
 //! replaces, which the search table finds, appends those of the code it
 //! lays out, and merges both into the table. The records it leaves are
 //! not read, unless a first patch has to move them all.
-use bald_elf_replace_eh::{Selected, append_header_entries, empty, fde_at, header, initial_location, moved, parse};
+use bald_elf_replace_eh::{
+    Selected, append_header_entries, empty, fde_at, header, initial_location, moved, parse, ranges,
+};
 use bald_elf_replace_elf::{Rela, Writes, span};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
@@ -48,7 +50,8 @@ fn relocated(
 }
 
 /// Rewrite the records and the table for the patch `plan` makes of
-/// `objects`. Returns their sizes.
+/// `objects`. Returns their sizes. Ranges may overlap as `lld` alone.
+#[allow(clippy::too_many_arguments)]
 pub fn rewrite(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -56,6 +59,7 @@ pub fn rewrite(
     first: bool,
     objects: &[(&Object<'_>, &Old)],
     plan: &Plan,
+    lld: bool,
     writes: &mut Writes,
 ) -> Result<(u64, u64), String> {
     // The full link's own records and table, where it left room after
@@ -63,15 +67,15 @@ pub fn rewrite(
     let here = image.elf.find(b".eh_frame").is_some_and(|i| image.elf.sections[i].addr == state.eh_frame.vaddr());
     let table = span(image.elf.data, state.eh_frame_hdr.offset(), state.eh_frame_hdr.used());
     let Some(table) = table.filter(|table| (!first || here) && table.starts_with(&TABLE)) else {
-        return rebuild(par, image, state, first, objects, plan, writes);
+        return rebuild(par, image, state, first, objects, plan, lld, writes);
     };
     // A debug build makes both and compares them.
     let whole = cfg!(debug_assertions).then(|| {
         let (mut state, mut writes) = (state.clone(), Writes::default());
-        rebuild(par, image, &mut state, first, objects, plan, &mut writes).map(|sizes| (sizes, state, writes))
+        rebuild(par, image, &mut state, first, objects, plan, lld, &mut writes).map(|sizes| (sizes, state, writes))
     });
     let made = writes.bytes.len();
-    let sizes = update(image, state, objects, plan, table, writes)?;
+    let sizes = update(image, state, objects, plan, lld, table, writes)?;
     if let Some(whole) = whole {
         let (all, rebuilt, other) = whole?;
         let regions = [(state.eh_frame.offset(), sizes.0), (state.eh_frame_hdr.offset(), sizes.1)];
@@ -109,6 +113,7 @@ fn original(image: &Image<'_>) -> Option<bald_elf_replace_elf::Section> {
 }
 
 /// Every record read, emptied or kept, and the table built of them all.
+#[allow(clippy::too_many_arguments)]
 fn rebuild(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -116,6 +121,7 @@ fn rebuild(
     first: bool,
     objects: &[(&Object<'_>, &Old)],
     plan: &Plan,
+    lld: bool,
     writes: &mut Writes,
 ) -> Result<(u64, u64), String> {
     let code = replaced::<true>(objects);
@@ -173,6 +179,7 @@ fn rebuild(
             empty(&mut records, fde).ok_or("an FDE is malformed")?;
         }
     }
+    let kept = records.len();
     for laid in &plan.objects {
         if let Some(selected) = laid.selected_frames() {
             let base = state.eh_frame.vaddr().checked_add(records.len() as u64).ok_or("the FDE address overflows")?;
@@ -187,6 +194,10 @@ fn rebuild(
     let frames = parse(&records)?;
     let header = header(par, &frames, state.eh_frame.vaddr(), state.eh_frame_hdr.vaddr())
         .ok_or("the .eh_frame_hdr table cannot be built")?;
+    if !lld {
+        let new = ranges::functions(&frames, kept, state.eh_frame.vaddr()).ok_or("an FDE is malformed")?;
+        apart(&header, state.eh_frame_hdr.vaddr(), new)?;
+    }
     state.eh_frame_hdr = state.eh_frame_hdr.with_used(header.len() as u64).ok_or("the moved .eh_frame_hdr is full")?;
     state.eh_frame = moved;
     let sizes = (records.len() as u64, header.len() as u64);
@@ -202,6 +213,7 @@ fn update(
     state: &mut State,
     objects: &[(&Object<'_>, &Old)],
     plan: &Plan,
+    lld: bool,
     table: &[u8],
     writes: &mut Writes,
 ) -> Result<(u64, u64), String> {
@@ -241,12 +253,16 @@ fn update(
     }
     let remaining = Remaining::after_retirement(entries, &mut gone);
     // The records of what the patch lays out follow the others.
-    let (mut tail, mut added) = (Vec::new(), Vec::new());
+    let (mut tail, mut added, mut new) = (Vec::new(), Vec::new(), Vec::new());
     for laid in &plan.objects {
         if let Some(selected) = laid.selected_frames() {
             let base = (frame.vaddr() + frame.used()).checked_add(tail.len() as u64).ok_or_else(malformed)?;
             let bytes = relocated(image, laid, selected, base)?;
-            append_header_entries(&parse(&bytes)?, base, &mut added).ok_or("an FDE is malformed")?;
+            let frames = parse(&bytes)?;
+            append_header_entries(&frames, base, &mut added).ok_or("an FDE is malformed")?;
+            if !lld {
+                new.extend(ranges::functions(&frames, 0, base).ok_or("an FDE is malformed")?);
+            }
             tail.extend_from_slice(&bytes);
         }
     }
@@ -255,6 +271,7 @@ fn update(
     let count = remaining.len() + added.len();
     let mut built = Vec::with_capacity(12 + count * 8);
     merge_table(&table[..8], remaining, &added, at, &mut built).ok_or_else(malformed)?;
+    apart(&built, at, new)?;
     state.eh_frame_hdr = state.eh_frame_hdr.with_used(built.len() as u64).ok_or("the moved .eh_frame_hdr is full")?;
     let sizes = (frame.used() + tail.len() as u64, built.len() as u64);
     writes.put(frame.offset() + frame.used(), tail);
@@ -264,6 +281,12 @@ fn update(
     writes.put(state.eh_frame_hdr.offset(), built[..12].to_vec());
     writes.put(state.eh_frame_hdr.offset() + 12 + same as u64, built[12 + same..].to_vec());
     Ok(sizes)
+}
+
+/// GNU ld refuses a function that reaches into the next one.
+fn apart(table: &[u8], at: u64, new: Vec<(u64, u64)>) -> Result<(), String> {
+    let fit = ranges::apart(table, at, new.into_iter());
+    fit.then_some(()).ok_or_else(|| "the ranges of unwind records overlap".into())
 }
 
 fn entry_address<const FIELD: usize>(entry: &[u8; 8], base: u64) -> u64 {

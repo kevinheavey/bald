@@ -434,7 +434,7 @@ pub fn patch(
         &plan,
         (&applied.dynamic, &repointed),
         exported.as_ref(),
-        options.packs_relative,
+        (options.packs_relative, options.lld),
         &mut writes,
     )?;
     let debug = bald_elf_replace_debug::rewrite::rewrite(

@@ -20,7 +20,14 @@ pub fn read_indexes(c: &mut Cursor<'_>) -> Option<Vec<bald_pe_write_plan::Archiv
     c.list::<32, _>(|c| {
         let path = c.string()?;
         let rest = c.array::<16>()?;
-        let index = c.list::<16, _>(|c| Some((c.word()?, c.word()?)))?;
+        // Import libraries have thousands of rows: check their extent once.
+        let count = c.count::<16>()?;
+        let rows = c.take(count * 16)?.as_chunks::<16>().0;
+        let row = |row: &[u8; 16]| {
+            let words = u128::from_le_bytes(*row);
+            (words as u64, (words >> 64) as u64)
+        };
+        let index = rows.iter().map(row).collect();
         Some((path, rest, index))
     })
 }

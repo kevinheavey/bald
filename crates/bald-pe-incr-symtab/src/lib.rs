@@ -234,29 +234,29 @@ fn capture(
         };
         let value = u32_at(row, 8).unwrap();
         let section = Le::get_at::<i16>(row, 12);
+        let key = name_key(&name);
         let source = row[16] == IMAGE_SYM_CLASS_STATIC
-            || matches!(state.resolve(&name), Some(Resolved::Defined { .. }))
-                && !linker_keys.contains(&name_key(&name))
-            || pins.contains_key(&name_key(&name));
+            || matches!(state.resolve_key(key), Some(Resolved::Defined { .. })) && !linker_keys.contains(&key)
+            || pins.contains_key(&key);
         let mut label = false;
         let owner = if section > 0 && source {
             let header = headers.sections.get(section as usize - 1).ok_or("bad COFF symbol section")?;
             if row[16] == IMAGE_SYM_CLASS_EXTERNAL {
                 // External ownership is a definition/name relation. Boundary
                 // labels can share the next object's first byte.
-                pins.get(&name_key(&name)).copied()
+                pins.get(&key).copied()
             } else {
                 let rva = u64::from(header.rva) + u64::from(value);
-                let edge = labels.take(name_key(&name), rva);
+                let edge = labels.take(key, rva);
                 label = edge.is_some();
                 edge.or_else(|| {
                     let covering = old_owner(&owners, rva);
                     let own = covering.filter(|&at| {
                         let mut lacks =
                             |o| !starting.entry(at).or_insert_with(|| starting_locals(o)).contains(&name[..]);
-                        !(starts(&owners, at, rva) && objects.iter().any(|(i, object)| *i == at && lacks(object)))
+                        !objects.iter().any(|(i, o)| *i == at && starts(&owners, at, rva) && lacks(o))
                     });
-                    own.or_else(|| labels.take_empty(name_key(&name))).or(covering)
+                    own.or_else(|| labels.take_empty(key)).or(covering)
                 })
             }
         } else {

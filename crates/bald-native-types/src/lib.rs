@@ -45,10 +45,11 @@ impl CliFailure {
     }
 
     /// Keep a detected frontend's policy when the caller supplied a fallback.
-    /// A command line for link.exe reports a plain `error:`, since MSBuild
-    /// takes no line that has `error[` for an error.
-    pub fn with_frontend(self, color: bool, link_exe: bool) -> Self {
-        Self { color: self.color.or(Some(color)), tagged: !link_exe, ..self }
+    /// A command line for one of LLD's drivers reports a plain `error:`, as
+    /// LLD does: build tools and tests search for it (MSBuild takes no line
+    /// that has `error[` for an error).
+    pub fn with_frontend(self, color: bool, lld: bool) -> Self {
+        Self { color: self.color.or(Some(color)), tagged: !lld, ..self }
     }
 
     pub fn with_note(self, note: &'static str) -> Self {

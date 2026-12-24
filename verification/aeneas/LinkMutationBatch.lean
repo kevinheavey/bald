@@ -28,7 +28,7 @@ def one (handled : Bool) (op : Mixed.Operation) : Option (List Write × Ranges) 
     return (gs,gs.map (fun w => (w.offset,stop w)) ++ [full,full])
 
 def serial (handled : Bool) (ops : List Mixed.Operation) : Option (List Write × Ranges) := do
-  Commit.ready Commit.commit Commit.fill
+  Commit.ready Commit.programs
   let batches ← ops.mapM (one handled)
   return (batches.flatMap Prod.fst,batches.flatMap Prod.snd)
 

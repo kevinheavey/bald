@@ -7,6 +7,7 @@ use bald_input_fingerprint::probe_hash;
 use bald_wasm_incr_fingerprint::{
     code_relocations, content, definitions, direct_call_relocations, offsets, plain_code, structure_for,
 };
+use bald_wasm_incr_state::offsets::Reference;
 use bald_wasm_object::object::{Object, Reloc};
 use std::collections::HashMap;
 
@@ -55,7 +56,8 @@ pub struct Placed {
     pub data: Vec<(u64, Spot)>,
     /// Where its symbols and debug contributions went, for a re-placing
     /// patch (`bald_wasm_replace_state`); named by its input name here.
-    pub replace: bald_wasm_replace_state::Object,
+    /// `None` where the image keeps no room for such a patch.
+    pub replace: Option<bald_wasm_replace_state::Object>,
 }
 
 pub struct PlacedCode {
@@ -89,7 +91,7 @@ pub fn place_mapped(
     target: impl Fn(&Reloc, bool) -> Option<bald_wasm_incr_state::offsets::Binding>,
     custom_at: impl Fn(&bald_wasm_object::object::Custom<'_>) -> Option<u32>,
 ) -> Placed {
-    let replace = replace_symbols(object, &body, &data, &custom_at);
+    let replace = opts.reserves_room().then(|| replace_symbols(object, &body, &data, &custom_at));
     let segments = bald_wasm_incr_state::segments::Plan::record(object, |ci| body(ci).is_some(), index);
     let structure = structure_for(object, opts);
     // Only a fixed chunk's bytes are compared later, and only a placed
@@ -274,22 +276,7 @@ pub fn record(
     customs.sort_unstable();
     customs.dedup();
     let code_offsets = placed.iter().any(|placed| placed.code_offsets);
-    let mut offsets = placed
-        .iter()
-        .flat_map(|p| &p.offsets)
-        .map(|&(spot, relative, binding, width)| {
-            let at = match layout.place(spot) {
-                Place::At(at) => at.checked_add(relative),
-                Place::Dead | Place::Fixed => None,
-            };
-            let &(body, _) = layout.bodies.get(binding.body as usize)?;
-            binding.capture(image, layout.code_base, at, body, width)
-        })
-        .collect::<Option<Vec<_>>>()?;
-    offsets.sort_unstable_by_key(|r| (r.body, r.addend, r.address().unwrap_or(u64::MAX)));
-    offsets.dedup_by(|b, a| {
-        a.address().is_none() && b.address().is_none() && a.body == b.body && a.addend == b.addend && a.delta == b.delta
-    });
+    let offsets = capture_offsets(image, &layout, &placed)?;
     // Placements match inputs by name. An input given twice, or a name two
     // objects share, cannot say which placement is whose: such inputs are
     // left opaque, so a change to one relinks in full.
@@ -368,6 +355,53 @@ pub fn record(
         })
         .collect();
     Some(Snapshot { output: identity, code_offsets, offsets, customs, files })
+}
+
+/// Every function-offset reference, in order of the body it names, its
+/// addend and its place; those with no field to patch once each.
+fn capture_offsets(image: &[u8], layout: &Layout, placed: &[Placed]) -> Option<Vec<Reference>> {
+    let references = || placed.iter().flat_map(|p| &p.offsets);
+    let Some(first) = references().next() else {
+        return Some(Vec::new());
+    };
+    // Bodies are in file order, so grouping by ordinal does most of the sort.
+    let mut starts = vec![0usize; layout.bodies.len() + 1];
+    for (_, _, binding, _) in references() {
+        *starts.get_mut(binding.body as usize + 1)? += 1;
+    }
+    let mut total = 0;
+    for start in &mut starts {
+        total += *start;
+        *start = total;
+    }
+    let mut grouped = vec![first; total];
+    for reference in references() {
+        let next = &mut starts[reference.2.body as usize];
+        grouped[*next] = reference;
+        *next += 1;
+    }
+    let mut offsets = Vec::new();
+    let mut group: Vec<Reference> = Vec::new();
+    for same_body in grouped.chunk_by(|a, b| a.2.body == b.2.body) {
+        for &&(spot, relative, binding, width) in same_body {
+            let at = match binding.delta {
+                // A partial link's reference has no field: its place is unused.
+                Some(_) => None,
+                None => match layout.place(spot) {
+                    Place::At(at) => at.checked_add(relative),
+                    Place::Dead | Place::Fixed => None,
+                },
+            };
+            let (body, _) = layout.bodies[binding.body as usize];
+            group.push(binding.capture(image, layout.code_base, at, body, width)?);
+        }
+        group.sort_by_key(|r| (r.addend, r.address().unwrap_or(u64::MAX)));
+        group.dedup_by(|b, a| {
+            a.address().is_none() && b.address().is_none() && a.addend == b.addend && a.delta == b.delta
+        });
+        offsets.append(&mut group);
+    }
+    Some(offsets)
 }
 
 /// Where a module's function bodies and active data segments are.

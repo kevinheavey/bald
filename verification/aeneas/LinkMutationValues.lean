@@ -1,6 +1,7 @@
 import LinkMutationMachine
 
-/-! Values for the equal-slot window and selective branches of PatchImage::commit.
+/-! Values for the window and selective branches of PatchImage::commit and of
+the two functions it calls for each operation, write_operation and note_written.
 Distinguish the validated output from the entire reserved slot even
 though they are the same length in this branch. -/
 namespace LinkPatch.Mutation.Commit
@@ -12,11 +13,12 @@ inductive V where
   | empty | noId | unchanged | clean
   | proved | proofArgs | proven | changed | refused | shown | shownArgs | desc | text | format
   | stage | staged | stageOk | stageFailed | failStage
-  | slice | windows | filterFn | filtered | populate | fillFn
+  | slice | windows | filterFn | filtered | populate | slack
   | mutable | handled | count | twice | capacity | dirty | iter | next | op
   | patch | output | slot | interval | reserved | indexed | copied | stop | limit
-  | gaps | copies | cursor | item | segment | target | bounds | source | chunk | streamed | noted
-  | fillArgs | refill | noSlack | skip | pairOfRanges | extend
+  | gaps | copies | cursor | item | segment | target | bounds | source | chunk | streamed
+  | copyRange | copyArgs | targets | noted | wrote | recorded
+  | refill | noSlack | skip | pairOfRanges | extend
   | closed | times | now | modified | timestamp | message | contextual
   | stamped | stampOk | stampFailed | failStamp | success
   deriving DecidableEq, Repr
@@ -36,16 +38,14 @@ def place (e : Env V) : String → Option V
     takeAs (e.lookup "_27") .staged .stageOk
   | "(_27 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
     takeAs (e.lookup "_27") .staged .stageFailed
-  | "(_92 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_92") .next .op
-  | "(_157 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_157") .item .segment
-  | "(_271 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_271") .next .op
-  | "(_364 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
-    takeAs (e.lookup "_364") .stamped .stampOk
-  | "(_364 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
-    takeAs (e.lookup "_364") .stamped .stampFailed
-  | "_2.0" => takeAs (e.lookup "_2") .fillArgs .mutable
-  | "_2.1" => takeAs (e.lookup "_2") .fillArgs .stop
-  | "_2.2" => takeAs (e.lookup "_2") .fillArgs .limit
+  | "(_95 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_95") .next .op
+  | "(_28 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_28") .item .segment
+  | "(_129 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_129") .next .op
+  | "(_222 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
+    takeAs (e.lookup "_222") .stamped .stampOk
+  | "(_222 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
+    takeAs (e.lookup "_222") .stamped .stampFailed
+  | "_2.0" => takeAs (e.lookup "_2") .copyArgs .segment
   | s => e.lookup s
 
 def arg (e : Env V) : Arg → Option V
@@ -59,12 +59,13 @@ def pack (ty : String) (id : Option Nat) (xs : List V) : Option V :=
   | some 1,[.changed] => some .refused
   | none,[.file] => some .proofArgs
   | none,[.shown] => some .shownArgs
-  | none,[.mutable,.stop,.limit] => some .fillArgs
-  | none,[.ranges,.arch,.lld] => do
-    guard (ty.startsWith "bald_output_patch::{bald_output_patch::PatchImage<'a>}::commit::{closure#1}<")
-    some .fillFn
+  | none,[.arch,.lld,.ranges] => do
+    guard (ty.startsWith "bald_output_patch_windows::Slack<")
+    some .slack
   | none,[.path] => some .message
-  | none,[] => if ty == "()" then some .skip else some .filterFn
+  | none,[] => if ty == "()" then some .skip
+    else if ty.startsWith "bald_output_patch::note_written::{closure}<" then some .copyRange
+    else some .filterFn
   | _,_ => none
 
 end LinkPatch.Mutation.Commit

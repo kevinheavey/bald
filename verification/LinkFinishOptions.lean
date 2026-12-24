@@ -25,6 +25,8 @@ structure Options where
   discard : Discard := .merged
   compress : Bool := false
   buildId : Option BuildId := none
+  /-- The contents of the note about the package. -/
+  package : Option ByteArray := none
   wrap : List Name := []
   /-- Also wrap references in the file that defines the name, as LLD does. -/
   wrapOwn : Bool := false

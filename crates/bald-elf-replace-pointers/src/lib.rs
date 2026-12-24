@@ -21,6 +21,7 @@ mod x86;
 use bald_elf_replace::Changed;
 use bald_elf_replace_arch::Machine;
 use bald_elf_replace_elf::{Rela, u64_at};
+use bald_elf_replace_filter::{NameFilter, Wanted};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::{Moved, MovedFunction, Namer, Shelf};
 use bald_elf_replace_object::Object;
@@ -34,8 +35,6 @@ use bald_elf_types::{PT_LOAD, SHF_ALLOC, SHF_EXECINSTR, SHT_NOBITS, SHT_RELA, ST
 use bald_input_cache_format::EntryView;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-
-type Hashed = (u32, u64, u64);
 
 /// A name of a function whose pointers change.
 struct Move<'n> {
@@ -163,7 +162,10 @@ struct Search<'s, 'i, 'n> {
     image: &'s Image<'i>,
     machine: Machine,
     moves: &'s [Move<'n>],
-    named: FxHashMap<Hashed, usize>,
+    named: Wanted<usize>,
+    names: FxHashMap<&'n [u8], usize>,
+    /// What refuses most names before `names` is asked.
+    likely: NameFilter,
     /// The memory the patch lays out: nothing left alone is there.
     replaced: Spans,
     /// The image's loaded sections in order, and whether each is code.
@@ -275,9 +277,12 @@ impl Search<'_, '_, '_> {
         place: &dyn Fn(usize) -> Result<Option<Place>, Miss>,
         found: &mut Found,
     ) -> Result<(), Miss> {
-        let names: FxHashMap<&[u8], usize> = self.moves.iter().enumerate().map(|(i, m)| (m.name, i)).collect();
+        let strings = object.symbol_names();
         let symbols: Vec<Option<usize>> = (object.symbols.iter().enumerate())
-            .map(|(i, symbol)| names.get(object.symbol_name(i)).copied().filter(|_| symbol.binding() != STB_LOCAL))
+            .map(|(i, symbol)| {
+                let likely = symbol.binding() != STB_LOCAL && self.likely.may_hold(strings, symbol.name);
+                likely.then(|| self.names.get(object.symbol_name(i)).copied()).flatten()
+            })
             .collect();
         let moved = |symbol: u32| symbols.get(symbol as usize).copied().flatten();
         for (i, section) in object.elf.sections.iter().enumerate() {
@@ -335,7 +340,7 @@ impl Search<'_, '_, '_> {
         let (namers, said): (Vec<_>, Vec<Said<'_, '_>>) = (par.into_iter(entries))
             .filter_map(|(&key, entry)| {
                 let wanted: Vec<(u32, usize)> = (entry.meta().iter().zip(0..))
-                    .filter_map(|(meta, at)| Some((at, *self.named.get(&(meta.len, meta.h, meta.c))?)))
+                    .filter_map(|(meta, at)| Some((at, *self.named.get(meta)?)))
                     .collect();
                 // A record of some of its names may leave out one that moves.
                 let whole = entry.nsyms.saturating_sub(entry.first_global) as usize == entry.meta().len();
@@ -381,10 +386,9 @@ impl Search<'_, '_, '_> {
                 }
             }
         }
-        let names: FxHashSet<&[u8]> = self.moves.iter().map(|m| m.name).collect();
         for (key, object) in state {
             let uses = object.undefined.iter().chain(object.names.iter().map(|name| &name.name)).chain(&object.spare);
-            if !keys.contains(key) && uses.into_iter().any(|name| names.contains(name.as_slice())) {
+            if !keys.contains(key) && uses.into_iter().any(|name| self.names.contains_key(name.as_slice())) {
                 read.insert(key.to_owned(), None);
             }
         }
@@ -567,7 +571,9 @@ pub fn pointers(
         image,
         machine,
         moves: &moves,
-        named: moves.iter().enumerate().map(|(i, m)| (bald_input_name::name_key(shelf.keys, m.name), i)).collect(),
+        named: Wanted::new(moves.iter().enumerate().map(|(i, m)| (bald_input_name::name_key(shelf.keys, m.name), i))),
+        likely: NameFilter::new(moves.iter().map(|m| m.name)),
+        names: moves.iter().enumerate().map(|(i, m)| (m.name, i)).collect(),
         replaced: bald_elf_replace_plan::replaced::<false>(&objects),
     };
     let found = search.everywhere(par, shelf, changed);

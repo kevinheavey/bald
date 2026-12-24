@@ -6,6 +6,7 @@ import LinkStaticLower
 import CoreLinkArchive
 import CoreLinkTasks
 import LinkReferenceSystemScript
+import SystemLinkReport
 
 /-! Links with a dynamic loader, and static PIEs. Read a job's settings
 and inputs for the SystemLink stages, which know no file names, options
@@ -55,14 +56,21 @@ def auditors (tags : List (Nat × String)) : List (Nat × String) :=
 /-- `text` holds the placement scripts. -/
 def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option String) : m Options := do
   let movable := j.kind != .executable && j.kind != .dynamic
-  let script ← match text with
-    | none => pure none
-    | some t => some <$> Disk.lift (readScript t movable)
   let l := j.loading
+  let base := if movable then 0 else l.base.getD (if j.options.flavor == some .lld then 0x200000 else 0x400000)
+  -- An address for one section moves those behind it, and -n moves them together, which only a script can say. A comparison looks at the sections of
+  -- the other file instead.
+  let text' := text.or (if l.starts.isEmpty && l.magic == .demand || j.finish.loadedOnly then none else some (standard base l.magic))
+  let script ← match text' with
+    | none => pure none
+    | some t => some <$> Disk.lift (readScript t base)
   if l.erratum843419 && machine != .aarch64 then Disk.fail "--fix-cortex-a53-843419 requires AArch64"
   if text.isNone && j.options.orphanPolicy.any (· != .place) then
     Disk.fail s!"--orphan-handling is not supported for {j.kind.describe}"
   let shared := j.kind == .shared
+  -- LLD writes such a program, but the loader cannot find its headers.
+  if l.magic != .demand && !shared && l.interpreter.isSome && j.options.flavor != some .lld then
+    Disk.fail "-n and -N do not load the program headers, which a dynamic program needs"
   if !shared && l.tags.any (·.1 ≥ 0x70000000) then Disk.fail "-f and -F need -shared"
   if l.base.isSome && ![.executable,.dynamic].contains j.kind then
     Disk.fail s!"--image-base is not supported for {j.kind.describe}"
@@ -99,7 +107,8 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
       else if l.rpaths.isEmpty then [] else [together l.rpaths]).map SystemLink.named
     newTags := out.newDtags
     now := l.now
-    relro := out.relro
+    relro := out.relro && l.magic == .demand
+    magic := l.magic
     protect := j.given.contains "-z relro"
     relr := out.packRelative || j.packRelative == some true
     gnuHash := out.hashStyle != .sysv
@@ -248,21 +257,51 @@ private partial def listed : Input → List (String × Bool)
   | .group xs => xs.flatMap listed
   | .shared .. | .behind _ => []
 
-/-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last. -/
+/-- The name of the object that the linker itself adds. -/
+private def packagePath : String := "<package metadata>"
+
+/-- An object with the note about the package. It has no say in the features that all objects share. -/
+def package (m : SystemLink.Machine) (text : ByteArray) : Input :=
+  let data := LinkFinish.packageNote m.format text
+  .object {
+    path := packagePath, machine := m, flags := 0
+    sections := #[default,⟨1,".note.package",7,2,4,data.size,0,0,data,#[]⟩], symbols := #[default]
+    comdats := [], groups := [], features := 3, markers := [], execStack := false, bytes := .empty, cuts := #[]}
+
+/-- What --error-execstack and --error-rwx-segments forbid. `asks` says that an input needs an executable stack, and
+that the command leaves it to them. -/
+def strictly (j : Job) (asks : Bool) (x : SystemLink.Image) : CoreLink.Result Unit := do
+  CoreLink.require (!(asks && j.strict "execstack")) "an input requires an executable stack, which --error-execstack forbids"
+  CoreLink.require (!(j.strict "rwx-segments" && x.layout.segments.any fun s => s.kind == 1 && s.flags &&& 3 == 3))
+    "a LOAD segment is writable and executable, which --error-rwx-segments forbids"
+
+/-- Add the reports about the layout. LLD writes all of them to standard output. -/
+def described (j : Job) (x : SystemLink.Image) (n : Command.Notes) : Command.Notes :=
+  let lld := x.plan.options.lazy
+  let gone := if j.gc && j.last ["--print-gc-sections","--no-print-gc-sections"] == some "--print-gc-sections" then
+    SystemLink.removed lld x else []
+  {n with
+    remarks := if lld then [] else gone
+    report := n.report ++ (if lld then String.join (gone.map (· ++ "\n")) else "") ++
+      if j.given.contains "--print-memory-usage" then SystemLink.memoryUsage x else ""}
+
+/-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last,
+and then the note about the package. -/
 def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) := do
   let (src,text) ← j.read
   let o ← settings j (← target src) text
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
   let more ← behind j src o inputs
-  return (src,o,inputs ++ more.map .behind)
+  return (src,o,inputs ++ more.map .behind ++ (j.finish.package.map (package o.machine)).toList)
 
 /-- The options that depend on the inputs. GNU ld makes the stack executable for an object that asks. -/
 def informed (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Options := do
-  let decided := o.lazy || j.given.any fun a => ["-z execstack","-z noexecstack"].contains a
+  let decided := o.lazy || j.stacked
   let asks := !decided && inputs.any asksForStack
   let asks ← if asks then (·.files.any (·.execStack)) <$> SystemLink.select o inputs else pure false
-  return {o with execStack := o.execStack || asks, inputs := if o.lazy && j.finish.loadedOnly then inputs.flatMap listed else []}
+  return {o with execStack := o.execStack || asks,
+                 inputs := if o.lazy && j.finish.loadedOnly then (inputs.flatMap listed).filter (·.1 != packagePath) else []}
 
 /-- The objects that the command names itself. -/
 private partial def direct : Input → List String
@@ -292,11 +331,13 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let (inputs,report) ← match j.finish.icf with
       | some all => SystemLink.Finish.fold j.finish all o inputs
       | none => pure (inputs,"")
-    let x ← SystemLink.prepare (← informed j o inputs) inputs
+    let own ← informed j o inputs
+    let x ← SystemLink.prepare own inputs
+    let _ ← strictly j (own.execStack && !o.execStack) x
     let missing ← if o.report then (·.overlooked) <$> SystemLink.select o inputs else pure []
     let warnings := missing.map fun name => s!"undefined reference to `{name}'"
     let warnings := warnings ++ if o.orphans == .warn then x.orphans else []
-    return (x,SystemLink.Finish.stage j.finish x,{
+    return (x,SystemLink.Finish.stage j.finish x,described j x {
       warnings, report, named := named inputs x.plan.link
       files := src.scripts.toList ++ ScriptSource.pathsOf src.files ++ inputs.filterMap fun | .behind l => some l.path | _ => none})
 

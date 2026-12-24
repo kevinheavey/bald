@@ -77,7 +77,7 @@ pub struct Context {
     proof: [u8; 16],
 }
 fn hash(bytes: &[u8]) -> u128 {
-    twox_hash::XxHash3_128::oneshot_with_seed(0, bytes)
+    twox_hash::XxHash3_128::oneshot(bytes)
 }
 fn is(name: &[u8], prefix: &[u8]) -> bool {
     name == prefix || name.strip_prefix(prefix).is_some_and(|v| v.starts_with(b"$"))

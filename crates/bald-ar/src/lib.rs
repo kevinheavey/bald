@@ -102,6 +102,24 @@ pub fn next_member(body_start: usize, stored_size: usize) -> Option<usize> {
     align2(body_start.checked_add(stored_size)?)
 }
 
+/// Whether a member of a regular archive may be an ELF object, told from the
+/// members' headers and first bytes alone: a PE link's archives, import
+/// libraries of thousands of members among them, hold none.
+pub fn may_hold_elf(archive: &[u8]) -> bool {
+    let mut at = ARCHIVE_MAGIC.len();
+    while let Ok(header) = Header::at(archive, at) {
+        let start = header.body_start;
+        // (A BSD member's name comes before its contents.)
+        if header.name_field().starts_with(b"#1/") || archive.get(start..).is_some_and(|b| b.starts_with(b"\x7fELF")) {
+            return true;
+        }
+        let next = decimal_field(header.size_field()).and_then(|size| next_member(start, size));
+        let Some(next) = next else { return false };
+        at = next;
+    }
+    false
+}
+
 /// Prefer the GNU /newline terminator, then the caller's dialect fallback.
 #[inline]
 pub fn long_name_end<const FALLBACK: u8>(entry: &[u8]) -> Option<usize> {

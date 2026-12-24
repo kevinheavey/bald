@@ -295,3 +295,102 @@ fn large_symbol_sizes_are_not_lost_to_cache_saturation() {
     );
     assert_verdict(&output, Verdict::Full);
 }
+
+/// A patch that lays an object out again reads its unwind records itself. As
+/// ld.lld, a full link refuses CIE versions other than 1 and 3 and a
+/// relocation behind the last record, so the patch has to leave them to it.
+#[test]
+fn unwind_records_that_a_full_link_refuses_are_not_re_placed() {
+    use bald_test_support_incremental::{cache, compile_asm, fixture};
+    let stack = ".section .note.GNU-stack,\"\",@progbits\n";
+    let part = |padding: u32, version: u32, behind: &str| {
+        // Version 4 has an address size and a segment size behind the augmentation.
+        let (length, sizes, end) = if version == 4 { (20, "8,0,", ",0,0") } else { (16, "", "") };
+        format!(
+            ".section .text.part,\"ax\",@progbits\n.globl part\n.type part,@function\npart: xor %eax,%eax\n\
+             .fill {padding},1,0x90\nret\n.Lend:\n.size part,.-part\n.section .eh_frame,\"a\",@progbits\n\
+             .Lcie: .long {length}\n.long 0\n.byte {version}\n.string \"zR\"\n.byte {sizes}1,0x78,16,1,0x1b,0x0c,7,8{end}\n\
+             .long 16\n.long .-.Lcie\n.long .text.part-.\n.long .Lend-part\n.long 0\n{behind}{stack}"
+        )
+    };
+    for (version, behind, error) in [
+        (1, "", None),
+        (2, "", Some("unsupported CIE version 2")),
+        (4, "", Some("unsupported CIE version 4")),
+        (1, ".long 0\n.long part-.\n", Some("relocation is not in any piece")),
+    ] {
+        let temp = fixture();
+        let dir = temp.path();
+        let main = ".text\n.globl _start\n_start: .cfi_startproc\ncall part\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.cfi_endproc\n";
+        compile_asm(dir, "x86_64-linux-gnu", "main", &format!("{main}{stack}"));
+        let link = || {
+            std::process::Command::new(bald_test_support_base::bald_executable())
+                .current_dir(dir)
+                .args(["-flavor", "ld.lld", "--no-fork", "--threads=1", "--stats", "--incremental", "--eh-frame-hdr"])
+                .args(["main.o", "part.o", "-o", "out"])
+                .env("BALD_CACHE", cache(dir, false))
+                .output()
+                .unwrap()
+        };
+        compile_asm(dir, "x86_64-linux-gnu", "part", &part(4, 1, ""));
+        assert!(link().status.success());
+        compile_asm(dir, "x86_64-linux-gnu", "part", &part(400, version, behind));
+        let output = link();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), error.is_none(), "{log}");
+        assert!(log.contains(error.unwrap_or("replace-link:")), "{log}");
+    }
+}
+
+/// As GNU ld, a full link refuses unwind records whose ranges overlap. A
+/// patch can make one longer, but only up to the next function: in place, and
+/// where it lays the object out again, as for Clang's type of the section.
+#[test]
+fn an_edited_unwind_range_ends_before_the_next_function() {
+    use bald_test_support_incremental::{cache, compile_asm, fixture};
+    const PROGBITS: [u8; 4] = 1u32.to_le_bytes();
+    const X86_64_UNWIND: [u8; 4] = 0x7000_0001u32.to_le_bytes();
+    let bald = bald_test_support_base::bald_executable();
+    for (flavor, in_place) in [("ld.bfd", true), ("ld.bfd", false), ("ld.lld", true), ("ld.lld", false)] {
+        let temp = fixture();
+        let dir = temp.path();
+        let link = |fresh: bool| {
+            std::process::Command::new(&bald)
+                .current_dir(dir)
+                .args(["-flavor", flavor, "--no-fork", "--threads=1", "--stats", "--incremental", "--eh-frame-hdr"])
+                .args(["main.o", "-o", if fresh { "scratch/out" } else { "out" }])
+                .env("BALD_CACHE", cache(dir, fresh))
+                .output()
+                .unwrap()
+        };
+        // `_start` has eight bytes, and `next` follows it.
+        for (step, range) in [6, 8, 7, 9].into_iter().enumerate() {
+            let source = format!(
+                ".text\n.globl _start\n_start: xor %edi,%edi\nmov $60,%al\nsyscall\nnop\nnop\nnext: ret\n\
+                 .section .eh_frame,\"a\",@progbits\n.Lcie: .long 16\n.long 0\n.byte 1\n.string \"zR\"\n\
+                 .byte 1,0x78,16,1,0x1b,0x0c,7,8\n.long 16\n.long .-.Lcie\n.long _start-.\n.long {range}\n.long 0\n\
+                 .long 16\n.long .-.Lcie\n.long next-.\n.long 1\n.long 0\n.section .note.GNU-stack,\"\",@progbits\n"
+            );
+            compile_asm(dir, "x86_64-linux-gnu", "main", &source);
+            if in_place {
+                let mut object = std::fs::read(dir.join("main.o")).unwrap();
+                let at = object.windows(4).rposition(|bytes| *bytes == X86_64_UNWIND).unwrap();
+                object[at..at + 4].copy_from_slice(&PROGBITS);
+                std::fs::write(dir.join("main.o"), object).unwrap();
+            }
+            let (warm, cold) = (link(false), link(true));
+            let log = String::from_utf8_lossy(&warm.stderr);
+            let name = format!("{flavor} {in_place} {range}: {log}");
+            assert_eq!(cold.status.success(), range < 9 || flavor == "ld.lld", "{name}");
+            assert_eq!(warm.status.success(), cold.status.success(), "{name}");
+            assert_eq!(log.contains("patch-link:"), in_place && step != 0 && range < 9, "{name}");
+            if !cold.status.success() {
+                assert!(log.contains("overlapping FDEs"), "{name}");
+            } else if !in_place {
+                assert_eq!(log.contains("replace-link:"), step != 0, "{name}");
+            } else if range < 9 {
+                assert!(std::fs::read(dir.join("out")).unwrap() == std::fs::read(dir.join("scratch/out")).unwrap());
+            }
+        }
+    }
+}

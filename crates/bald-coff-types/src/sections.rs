@@ -65,6 +65,9 @@ pub(crate) fn fat_lto_bitcode(data: &[u8]) -> Option<&[u8]> {
     let headers = data.get(start..start.checked_add(count.checked_mul(40)?)?)?;
     let strings = symbols.checked_add(symbol_count.checked_mul(symbol_size)?)?;
     for header in headers.as_chunks::<40>().0 {
+        if header[0] != b'/' {
+            continue;
+        }
         let end = header[..8].iter().position(|&byte| byte == 0).unwrap_or(8);
         let raw = &header[..end];
         let Some(offset) =

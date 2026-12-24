@@ -157,15 +157,10 @@ fn relocatable_shared_and_import_dynamic_match_wasm_ld() {
     }
 }
 
-/// Does `stderr` start with a tool prefix, an optional `error[kind]`, and a
+/// Does `stderr` start with a tool prefix, `error:` as wasm-ld writes it, and a
 /// diagnostic about `-r` or `--relocatable`?
 fn relocatable_diagnostic(stderr: &str) -> bool {
-    let Some((head, rest)) = stderr.split_once(' ') else { return false };
-    let message = match rest.strip_prefix("error[").and_then(|r| r.split_once("]: ")) {
-        Some((kind, message)) if kind.chars().all(|c| c.is_ascii_lowercase() || c == '-') => message,
-        _ if head.ends_with(':') => rest,
-        _ => return false,
-    };
+    let Some((_, message)) = stderr.split_once(": error: ") else { return false };
     message.starts_with("-r ") || message.starts_with("--relocatable ")
 }
 

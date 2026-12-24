@@ -1,10 +1,11 @@
 //! A newly defined name can only rebind unchanged code the image retained.
 use crate::Shelf;
+use bald_elf_replace_filter::Wanted;
 use bald_elf_replace_inputs_tables::Kept;
 use bald_elf_replace_old::stable;
-use bald_input_name::{name_bytes_hash, name_confirm};
+use bald_input_name::name_key;
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 impl Shelf<'_, '_, '_> {
     /// Those of `names` that a kept section of an unchanged object refers
@@ -17,8 +18,7 @@ impl Shelf<'_, '_, '_> {
         names: &FxHashSet<Vec<u8>>,
         (skip, keys, kept): (&FxHashSet<usize>, &FxHashSet<&str>, &Kept<'_>),
     ) -> Option<FxHashSet<Vec<u8>>> {
-        let key = |n: &Vec<u8>| (n.len() as u32, name_bytes_hash(n), name_confirm(self.keys, n));
-        let wanted: FxHashMap<(u32, u64, u64), &Vec<u8>> = names.iter().map(|name| (key(name), name)).collect();
+        let wanted = Wanted::new(names.iter().map(|name| (name_key(self.keys, name), name)));
         let replaced = |object: &&bald_elf_replace_state::Object| object.present.is_none();
         let records = || self.state.iter().flat_map(|state| &state.objects).filter(replaced);
         let stale: FxHashSet<&str> = records().map(|object| object.key.as_str()).collect();
@@ -28,13 +28,7 @@ impl Shelf<'_, '_, '_> {
             .filter_map(|&(key, entry)| {
                 let key = std::str::from_utf8(key).ok().filter(|key| !stale.contains(stable(key).as_str()))?;
                 let file = key.rsplit_once('(').filter(|_| key.ends_with(')')).map_or(key, |(archive, _)| archive);
-                Some(
-                    entry
-                        .meta()
-                        .iter()
-                        .filter_map(|m| Some((*wanted.get(&(m.len, m.h, m.c))?, file)))
-                        .collect::<Vec<_>>(),
-                )
+                Some(entry.meta().iter().filter_map(|m| Some((*wanted.get(m)?, file))).collect::<Vec<_>>())
             })
             .flatten_iter()
             .collect();

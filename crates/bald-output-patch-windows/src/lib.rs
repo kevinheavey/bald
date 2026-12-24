@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
-use bald_output_patch_validate::{ValidatedPatchOperation, ValidatedWindowPatch};
+use bald_elf_types::Arch;
+use bald_output_patch_validate::{ValidatedPatchOperation, ValidatedWindowPatch, ValidatedWrite};
 use rayon::prelude::*;
 
 #[inline]
@@ -26,6 +27,60 @@ pub fn copy_window(output: &mut [u8], patch: &ValidatedWindowPatch<'_>) {
     }
     if at < output.len() {
         copy_gap(&mut output[at..], &patch.input()[at..]);
+    }
+}
+
+#[inline]
+pub fn apply_validated_write(map: &mut [u8], write: &ValidatedWrite) {
+    map[write.output().as_range()].copy_from_slice(write.bytes());
+}
+
+/// How the output fills the room behind a section that shrank.
+pub struct Slack<'a> {
+    pub arch: Arch,
+    pub lld: bool,
+    /// The executable sections' ranges in the output.
+    pub exec_ranges: &'a [(usize, usize)],
+}
+
+impl Slack<'_> {
+    /// No-ops inside an executable section, zeros elsewhere.
+    #[inline]
+    fn refill(&self, map: &mut [u8], from: usize, to: usize) {
+        if to <= from {
+            return;
+        }
+        if self.exec_ranges.iter().any(|&(a, b)| from >= a && to <= b) {
+            bald_elf_code_fill::code_fill_for(self.arch, self.lld, &mut map[from..to], from as u64);
+        } else {
+            map[from..to].fill(0);
+        }
+    }
+}
+
+/// Write what one checked operation changes. Code rewrites come after all others.
+#[inline(always)]
+pub fn write_operation(map: &mut [u8], operation: &ValidatedPatchOperation<'_>, slack: &Slack<'_>) {
+    match operation {
+        ValidatedPatchOperation::CodeRewrites(_) => {}
+        ValidatedPatchOperation::Window(patch) => {
+            copy_window(&mut map[patch.output().as_range()], patch);
+            slack.refill(map, patch.output().end(), patch.slot().end());
+        }
+        ValidatedPatchOperation::Gaps(patch) => {
+            for copy in patch.copies() {
+                bald_output_bytes::copy_streaming(&mut map[copy.output().as_range()], copy.input());
+            }
+            slack.refill(map, patch.output().end(), patch.slot().end());
+        }
+        ValidatedPatchOperation::FieldWrite(write) => apply_validated_write(map, write),
+        ValidatedPatchOperation::Resize(patch) => {
+            bald_output_bytes::copy_streaming(&mut map[patch.output().as_range()], patch.input());
+            slack.refill(map, patch.output().end(), patch.slot().end());
+            for write in patch.writes() {
+                apply_validated_write(map, write);
+            }
+        }
     }
 }
 

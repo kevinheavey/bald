@@ -19,7 +19,7 @@ Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-n
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
-`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `T` `script` `orphan-handling` `version` `z`
+`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
 
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
@@ -35,12 +35,16 @@ Exports and binding: `E` `export-dynamic` `no-export-dynamic` `export-dynamic-sy
 Dynamic section: `h` `soname` `rpath` `R` `just-symbols` `enable-new-dtags` `disable-new-dtags` `init` `fini` `F` `filter` `f`
 `auxiliary` `audit` `depaudit` `P` `hash-style` `pack-dyn-relocs`
 
+Checks of GNU ld: `error-execstack` `error-rwx-segments`
+
+[Reports](link-output.md#reports): `t` `trace` `y` `trace-symbol` `cref` `print-gc-sections` `print-memory-usage`
+
 As in GNU ld, `-R` and `--just-symbols` with a directory, or with a name that does not exist, are like `-rpath`. With a file
 they are an error here, because reading only the symbols of a file is not supported.
 
 [Metadata](link-output.md): `s` `strip-all` `S` `strip-debug` `x` `discard-all` `X` `discard-locals`
 `discard-none` `build-id` `no-build-id` `compress-debug-sections` `M` `print-map` `Map` `q` `emit-relocs` `icf`
-`no-icf` `keep-unique` `print-icf-sections` `no-print-icf-sections` `dependency-file`
+`no-icf` `keep-unique` `print-icf-sections` `no-print-icf-sections` `dependency-file` `package-metadata`
 
 For AArch64, and an error elsewhere: `fix-cortex-a53-843419` `no-fix-cortex-a53-843419`
 
@@ -52,21 +56,29 @@ Details that differ from GNU ld or LLD:
   and glob patterns. Files with `extern "C++"` are an error.
 - `-T` works for [every kind of output](system-link.md#placement-scripts). Outside of freestanding
   static executables, `--orphan-handling` needs a script.
+- `-Ttext`, `-Tdata`, `-Tbss` and `--section-start` [put a section at an address](system-link.md#addresses-on-the-command-line),
+  with or without a script.
+- `-n` and `-N` [leave out pages and headers](system-link.md#without-pages). `-n` keeps code and data in separate segments, unlike GNU ld.
 - `--image-base` and `-Ttext-segment` only apply to an executable that cannot move
   and has no script.
-- `--fatal-warnings` turns `--warn-unresolved-symbols` back into an error, unless `-w` hides
-  the warning. No other warning exists. In GNU ld `-w` also writes a file in spite of undefined names.
+- `--fatal-warnings` turns `--warn-unresolved-symbols` and the warning about `--package-metadata` into errors, unless `-w`
+  hides the warning. No other warning exists. In GNU ld `-w` also writes a file in spite of undefined names.
+- `--error-execstack` and `--error-rwx-segments` refuse an object that asks for an executable stack, and a segment that is writable and
+  executable. As in GNU ld, `--no-error-…` after it takes it back, and so does `--no-warn-…` in any place, unless `--warn-…` follows that. With
+  `-z execstack` or `-z noexecstack` the objects have no say. LLD has neither option, so with `--flavor ld.lld` both are errors. The
+  warnings themselves are not printed, so `--fatal-warnings` does not refuse these files.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, missing names count as
   weak ones. Their address is zero, unless the loader finds a definition.
 - `--flavor ld.lld` searches archives [in LLD's order](system-link.md).
+- `--package-metadata` reads its text [as GNU ld 2.44 or LLD 22 does](link-output.md#package-metadata).
 
 ## Accepted without effect
 
 These cannot change what a program does. A few would only change its speed.
 
 The output already has this form, or the option asks for a default: `EL` `Qy` `check-sections` `secure-plt`
-`no-check-sections` `no-omagic` `no-nmagic` `rosegment` `no-rosegment` `xosegment` `no-xosegment`
+`no-check-sections` `rosegment` `no-rosegment` `xosegment` `no-xosegment`
 `relax` `no-relax` `strip-discarded` `no-strip-discarded` `ctors-in-init-array`
 `no-copy-dt-needed-entries` `no-add-needed` `ld-generated-unwind-info` `no-ld-generated-unwind-info`
 `disable-linker-version` `no-android-memtag-note`
@@ -134,27 +146,26 @@ other output they are an error.
 ## Out of scope
 
 Each of these gives an error that names the option. [The comparison](system-link.md#comparing-other-linkers) with another
-linker's file does accept `Tbss` `Tdata` `Ttext` `section-start`, `--compress-debug-sections=zstd`, `-z retpolineplt`, and
+linker's file does accept `--compress-debug-sections=zstd`, `-z retpolineplt`, and
 `--strip-all` with `--emit-relocs`.
 
-Placement, which a linker script can control: `Tbss` `Tdata` `Ttext` `Tldata-segment` `Trodata-segment` `section-start`
-`dT` `default-script` `N` `omagic` `n` `nmagic` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
+Placement, which a linker script can control: `Tldata-segment` `Trodata-segment`
+`dT` `default-script` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
 `physical-image-base` `filler` `rosegment-gap` `spare-program-headers` `unique` `split-by-file`
 `split-by-reloc` `split-stack-adjust-size` `enable-non-contiguous-regions` `discard-section`
 `no-discard-section` `shuffle-sections` `reverse-sections` `randomize-section-padding` `mri-script`
 `compress-sections` `zero-to-bss` `no-ctors-in-init-array`
 
-Reports about the link: `t` `trace` `y` `trace-symbol` `cref` `print-gc-sections` `print-map-discarded`
-`print-map-locals` `print-memory-usage` `print-output-format` `print-sysroot` `print-symbol-order`
+Reports about the link: `print-map-discarded` `print-map-locals` `print-output-format` `print-sysroot` `print-symbol-order`
 `print-symbol-counts` `print-archive-stats` `print-dependencies` `why-extract` `why-live` `time-trace`
 `time-trace-file` `time-trace-granularity` `help` `help-all` `help-hidden` `target-help`
 
-Errors on request: `error-execstack` `error-rwx-segments` `error-handling-script` `assert`
+Errors on request: `error-handling-script` `assert`
 
 Output in spite of errors: `noinhibit-exec` `noinhibit_exec`
 
 Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap-inputs` `remap-inputs-file`
-`separate-debug-file` `package-metadata` `enable-linker-version` `out-implib` `in-implib` `cmse-implib`
+`separate-debug-file` `enable-linker-version` `out-implib` `in-implib` `cmse-implib`
 `thinlto-emit-imports-files` `thinlto-emit-index-files` `thinlto-index-only` `thinlto-object-suffix-replace`
 `thinlto-prefix-replace` `lto-emit-asm` `lto-emit-llvm`
 
