@@ -1083,7 +1083,7 @@ jump, where the program stops once without a line: LLDB takes any code symbol
 of the name, and `dladdr` needs that one. A PE patch gives each jump the
 `S_TRAMPOLINE` record in the PDB that link.exe gives those of its
 incremental links, and a contribution of the linker module. CDB steps through
-them on ARM64 Windows. LLDB does not read the record.
+them on x64 and ARM64 Windows. LLDB does not read the record.
 
 Of the copies objects have of an inline function (a COMDAT group), an ELF
 patch keeps the one a full link would, the first input's. The image does not

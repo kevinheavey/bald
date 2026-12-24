@@ -57,16 +57,33 @@ try {
         Ask { $dte.Debugger.Breakpoints.Add('', $stop[0], $stop[1]) } | Out-Null
     }
     $seen = @()
-    function Look([string]$At) {
-        for ($i = 0; $i -lt 240 -and (Ask { $dte.Debugger.CurrentMode }) -ne 2; $i++) { Start-Sleep -Milliseconds 250 }
+    function Read-Stop([string]$At) {
         $frames = @(); $locals = @()
-        if ((Ask { $dte.Debugger.CurrentMode }) -eq 2) {
-            foreach ($frame in (Ask { $dte.Debugger.CurrentThread.StackFrames })) {
-                if ([IO.Path]::GetFileName($frame.Module) -in 'out.exe', 'shapes.dll') { $frames += $frame.FunctionName }
-            }
+        foreach ($frame in (Ask { $dte.Debugger.CurrentThread.StackFrames })) {
+            if ([IO.Path]::GetFileName($frame.Module) -in 'out.exe', 'shapes.dll') { $frames += $frame.FunctionName }
+        }
+        if ($At -eq 'next') {
             foreach ($local in (Ask { $dte.Debugger.CurrentStackFrame.Locals })) { $locals += "$($local.Name) = $($local.Value)" }
         }
-        $script:seen += @{ at = $At; frames = @($frames | Where-Object { $_ -notmatch 'crt|CRT' }); locals = $locals }
+        @{ at = $At; frames = @($frames | Where-Object { $_ -notmatch 'crt|CRT|invoke_main' }); locals = $locals }
+    }
+    # Visual Studio fills in the stack and the variables after it says that the
+    # program stopped: look until it has said the same three times.
+    function Look([string]$At) {
+        for ($i = 0; $i -lt 240 -and (Ask { $dte.Debugger.CurrentMode }) -ne 2; $i++) { Start-Sleep -Milliseconds 250 }
+        $stop = @{ at = $At; frames = @(); locals = @() }
+        if ((Ask { $dte.Debugger.CurrentMode }) -eq 2) {
+            $last = ''; $same = 0
+            for ($i = 0; $i -lt 40 -and $same -lt 2; $i++) {
+                Start-Sleep -Milliseconds 300
+                $stop = Read-Stop $At
+                $now = ConvertTo-Json -Compress -InputObject @($stop.frames, $stop.locals)
+                $full = $stop.frames.Count -gt 0 -and ($At -ne 'next' -or $stop.locals.Count -gt 0)
+                $same = if ($full -and $now -eq $last) { $same + 1 } else { 0 }
+                $last = $now
+            }
+        }
+        $script:seen += $stop
     }
     Ask { $dte.Debugger.Go($false) }
     foreach ($stop in ($Stops | ConvertFrom-Json)) {

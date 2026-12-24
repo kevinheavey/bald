@@ -37,7 +37,6 @@ finds what depends on the system: signatures, locks on running files, compilers,
   reserve that `.tls` never has.
 - A null link on Windows failed if the program was running: it opened it for writing to
   set its time.
-
 - A PE patch could not move a function compiled without `/Gy`, as the exception funclets
   (`.text$x`) of MSVC's CRT come after it.
 
