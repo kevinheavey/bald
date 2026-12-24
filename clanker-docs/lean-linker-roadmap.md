@@ -1453,6 +1453,7 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
      last passed. Repair what an outside change broke on `proofs`. Send a stream's own fault back to it, and revert its commits if it
      can't fix them within about an hour.
 
+  `scripts/roll-up.py` does steps 1 to 3. Name a test that already fails on `main` with `--allow`.
   If a stream's commit fails step 2, revert it on `proofs`, tell the stream, and roll up the rest.
 - Merge on local results, and never hold up a merge for CI.
 - Get every proof job passing on `main` and keep it so. Pushes to `main` don't start the
