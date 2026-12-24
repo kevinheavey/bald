@@ -28,7 +28,8 @@ that is a fault in Bald. Tests that fail do so with the reference linker too: th
 the network, Cargo or files that crates.io's archives leave out.
 
 The comparison itself was tested by corrupting the address field of 120 calls and
-`lea`s in one of Bald's files, one at a time: `contents.py` reported 104.
+`lea`s in one of Bald's files, one at a time: `contents.py` reported 104, and 36
+of 40 corrupted exception tables.
 
 ## Time
 
@@ -53,6 +54,8 @@ The scripts accept these:
   for `GOTPCRELX` (see [compatibility.md](compatibility.md)).
 - LLD keeps `rust_eh_personality`, and all that it calls, in Rust libraries in which no
   kept function needs it. Bald drops it, which saves most of a small library.
+- LLD also keeps the exception tables of functions that it drops. A program can then need
+  `libstdc++` for the type of a `catch` that it no longer has (seen in the `zmq` crate).
 - In static glibc programs, Bald keeps `__nptl_version` and a few unused pthread functions.
 - GNU ld keeps more unused functions and imports, and in musl programs its
   `__do_init` misses the start of `.eh_frame` after it has merged records. That code
