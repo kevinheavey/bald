@@ -433,13 +433,13 @@ pub fn from_cache(
         // `GsymMeta::replace_flags` marks a weak section definition.
         let meta = (input.index().checked_sub(entry.first_global as usize)).and_then(|at| entry.meta().get(at));
         let Some((start, size)) = own.or(held).or(shared.then_some((symbol.value, 0))) else {
-            // A strong one is the object's own, in data merged with other
-            // objects' (or at its section's end): no range tells that the
-            // object, changed, defines it elsewhere or no longer.
-            let kinds = 1 << 19 | 1 << 20 | bald_input_types::GsymMeta::GROUPED_DEFINITION;
-            // (Nor is a unique symbol, an inline variable's: one of several copies.)
-            let unique = symbol.binding() == bald_elf_types::STB_GNU_UNIQUE;
-            if unchanged.is_none() && !unique && meta.is_some_and(|meta| meta.flags & kinds == 1 << 20) {
+            // No range tells whether the object, changed, still defines what it has in
+            // merged data or at a section's end. (Some names tell another's copy.)
+            let (grouped, bound) = (bald_input_types::GsymMeta::GROUPED_DEFINITION, symbol.binding());
+            let copied = if symbol.size != 0 || symbol.kind() == STT_FUNC { grouped } else { 0 }
+                | if bound == bald_elf_types::STB_GLOBAL { 1 << 19 } else { 0 };
+            let own = |flags| bound != bald_elf_types::STB_GNU_UNIQUE && flags & (1 << 20 | copied) == 1 << 20;
+            if unchanged.is_none() && meta.is_some_and(|meta| own(meta.flags)) {
                 let name = String::from_utf8_lossy(name);
                 return Err(format!("{name}, which a changed object defined, is in none of its sections"));
             }

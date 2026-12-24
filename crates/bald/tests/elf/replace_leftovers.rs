@@ -418,3 +418,26 @@ fn a_member_a_library_ahead_stands_in_for_goes() {
         compare((&["-O1"], &link), &files, &[("g.c", alone), ("g.c", asks), ("g.c", alone)], |image, _| printed(image));
     }
 }
+
+/// A weak definition that shares no byte with anything else: at an empty
+/// section, in a group or not, and in strings merged with other objects'.
+/// Once it is gone, an unchanged object's weak reference to it is null.
+#[test]
+fn a_deleted_weak_definition_without_bytes_of_its_own_is_gone() {
+    let main = "#include <stdio.h>\nextern char mark[] __attribute__((weak));\nchar *volatile seen = mark;\n\
+                int f(int);\nint main(void) { printf(\"%d %d\\n\", seen != 0, f(1)); return 0; }";
+    let code = "int f(int x) { return x + 3; }\n";
+    for section in [
+        ".rodata.mark,\\\"a\\\"\\n.weak mark\\nmark:",
+        ".rodata.mark,\\\"aG\\\",@progbits,mark,comdat\\n.weak mark\\nmark:",
+        ".rodata.str1.1,\\\"aMS\\\",@progbits,1\\n.weak mark\\nmark: .string \\\"only here\\\"",
+    ] {
+        let marked = format!("{code}__asm__(\".pushsection {section}\\n.popsection\");\n");
+        compare(
+            (&["-O1", "-ffunction-sections"], &[]),
+            &[("main.c", main), ("f.c", &marked)],
+            &[("f.c", code)],
+            |image, _| printed(image).expect("the program runs"),
+        );
+    }
+}
