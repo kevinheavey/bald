@@ -32,7 +32,8 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `OrderKey`, `OrderSort` | Dynamic relocations are sorted as the loader needs them | 4 | Rewrite |
 | `Emit`, `Flow`, `FlowSlots`, `GotFlow`, `Plt`, `RelaFields`, `ElfExpr` | The x86-64 GOT, PLT and dynamic relocations hold the right fields | 4 | Rewrite |
 | `ArchivePaths`, `ArchiveQueue`, `ArchivePublication` | Archive members are chosen and announced to other threads correctly | 3 | Mostly covered by the `resolve-extract-pipeline` entry. The atomic stores need calls by name |
-| `Provider`, `Layout`, `Imports`, `Writer`, `Hash` | Versions, providers and hash tables of shared libraries | 2 | Rewrite |
+| `Hash` | The GNU hash table finds every exported name | 2 | Gone: `GnuTable`, and tests in `bald-output-dyn-meta` for the header, 32-bit files and wrong lists (stream 124) |
+| `Provider`, `Layout`, `Imports`, `Writer` | Versions and providers of shared libraries | 2 | Rewrite. Stream 124 is replacing `Writer` |
 | `PltI386`, `PltRisc`, `PltWords`, `PltFields` | PLT entries of the other machines | 2 | Rewrite |
 | `BackendRoutes`, `ScratchPaths`, `AuthPaths` | The kind of each dynamic relocation, and PLT code without room in the file | 2 | Rewrite |
 | `Publication`, `Tables`, `Retention` | Files are replaced atomically, and packed relocations are patched | 2 | Rewrite, partly by the names of the calls |
