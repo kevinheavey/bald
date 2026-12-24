@@ -37,5 +37,7 @@ code.dlang.org
 gitlab.com
 # Toolchains and models that tests download
 dl.google.com
+static.rust-lang.org
+deps.files.ghostty.org
 mise-versions.jdx.dev
 us.aws.cdn.hf.co
