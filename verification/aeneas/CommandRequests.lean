@@ -187,7 +187,7 @@ theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f 
     obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.Versions ⟨x,dirs⟩) fits.1
     refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
     · simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_true,
-        decide_false,Bool.false_eq_true,↓reduceIte,made,pushed]
+        ↓reduceIte,made,pushed]
     · more old
       · simp only [val,List.flatMap_append,← old.shown]; simp [exported,State.loading,State.link]
       · simp only [val,List.flatMap_append,← old.lists]; simp [listing,State.loading,State.link]
