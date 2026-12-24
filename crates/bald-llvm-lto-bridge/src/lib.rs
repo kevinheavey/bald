@@ -143,7 +143,7 @@ impl Compiler {
             ))
             .into());
         }
-        runtime.check_helper(&library)?;
+        runtime.connect_helper(&library)?;
         bald_llvm_lto_core::runtime::keep_loaded(path)?;
         Ok(Self {
             runtime_image: runtime.image().to_owned(),
