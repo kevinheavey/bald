@@ -10232,7 +10232,6 @@ dependencies = [
  "bald-merge-eligibility",
  "bald-par",
  "bald-rayon",
- "bald-script-expr",
  "bald-script-parse",
  "bald-script-sections",
  "bald-test-support-par",

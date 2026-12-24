@@ -181,6 +181,7 @@ pub struct ScriptMergeBlock {
     pub out_sec: OutputSectionId,
     /// Its offset in the section when its fragment maps were built.
     pub base: u64,
+    pub size: u64,
     /// Its members' fragment maps, by index in the link's merge maps.
     pub maps: std::ops::Range<usize>,
     /// Its group in the merge write plan, when the plan writes merges, and
