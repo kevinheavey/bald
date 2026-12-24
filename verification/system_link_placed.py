@@ -49,8 +49,8 @@ CASES = [
     ("-Tdata=0x700000", {".data": 0x700000}),
     ("-Tdata=0x700128", {".data": 0x700140}),
     ("-Tbss=0x900000", {".bss": 0x900000}),
-    ("-Tbss=0x10000 -Ttext=0x700000", {".bss": 0x10000, ".text": 0x700000}),
-    ("--image-base=0x8000 -Ttext=0x10000 -Tdata=0x20000 -Tbss=0x30000", {".text": 0x10000, ".data": 0x20000, ".bss": 0x30000}),
+    ("-Tbss=0x20000 -Ttext=0x700000", {".bss": 0x20000, ".text": 0x700000}),
+    ("--image-base=0x18000 -Ttext=0x20000 -Tdata=0x30000 -Tbss=0x40000", {".text": 0x20000, ".data": 0x30000, ".bss": 0x40000}),
     ("-Ttext=0x300000 -Tdata=0x280000", {".text": 0x300000, ".data": 0x280000}),
     ("--section-start=.foo=0x500000", {".foo": 0x500000}),
     ("--section-start .rodata=500000", {".rodata": 0x500000}),
@@ -98,7 +98,7 @@ def commands(bench):
 def place(who, command, number, options, expect):
     if who[0] == "gnu" and "--image-base" in options:
         return  # It is new in version 2.44.
-    if who[0] == "lld" and "-Tbss=0x10000" in options:
+    if who[0] == "lld" and "-Tbss=0x20000" in options:
         return  # Since version 22, an address below the image base is an error.
     out = Path(f"{who[0]}{int(who[1])}.{number}")
     p = subprocess.run([*command, "start.o", "-o", out, *options.split()], text=True, capture_output=True, timeout=30)
