@@ -135,12 +135,12 @@ fn link_output<'a>(
 
 /// The merged types of a link's PDB, merging still or merged.
 enum PendingTypes<'scope, 'a> {
-    Merged(Result<bald_pe_pdb::PreparedTypes<'a>>),
-    Merging(bald_execution::threads::Join<'scope, Result<bald_pe_pdb::PreparedTypes<'a>>>),
+    Merged(Result<bald_pe_pdb_prepared::PreparedTypes<'a>>),
+    Merging(bald_execution::threads::Join<'scope, Result<bald_pe_pdb_prepared::PreparedTypes<'a>>>),
 }
 
 impl<'a> PendingTypes<'_, 'a> {
-    fn wait(self) -> Result<bald_pe_pdb::PreparedTypes<'a>> {
+    fn wait(self) -> Result<bald_pe_pdb_prepared::PreparedTypes<'a>> {
         match self {
             Self::Merged(types) => types,
             Self::Merging(merging) => {
@@ -232,12 +232,12 @@ where
             });
         }
         Ok(if parallel_types {
-            // The merged records bound the PDB's size from below as soon as
-            // they exist, which is usually well before planning is done: the
-            // PDB's pages can be faulted in during planning's narrow phases.
+            // The PDB's size can be told roughly as soon as the merged records
+            // exist, which is usually well before planning is done: its pages
+            // can be faulted in during planning's narrow phases.
             let size_hint = pdb_writer.as_ref().map(|writers| writers.size_hint);
             let merge = move |par: &bald_par::Par, sources: &[bald_pdb_model::TypeSource<'a>]| {
-                let types = bald_pe_pdb::prepare_types_with_servers(
+                let types = bald_pe_pdb_prepared::prepare_types_with_servers(
                     par,
                     sources,
                     opts.type_server_dir.as_deref(),
@@ -246,7 +246,7 @@ where
                     &opts.type_facts,
                 );
                 if let (Some(hint), Ok(types)) = (size_hint, &types) {
-                    hint(par, types.stream_bytes());
+                    hint(par, types.bytes_ahead(input_bytes));
                 }
                 types
             };
@@ -709,7 +709,7 @@ where
         });
         let build_pdb = || {
             let prepared_types = prepared_types.map(PendingTypes::wait).transpose()?;
-            let pdb = metadata::pdb(
+            let pdb = bald_pe_image_pdb::pdb(
                 par,
                 objects,
                 opts,

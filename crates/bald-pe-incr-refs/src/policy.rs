@@ -234,7 +234,7 @@ pub fn discarded_comdats_digest<'o, 'r>(
         .then(|| object.symbol_name(symbol))
     };
     let mut names: Vec<_> = if large {
-        par.iter(&object.symbols).filter_map(named).collect()
+        par.iter(&object.symbols[..]).filter_map(named).collect()
     } else {
         object.symbols.iter().filter_map(named).collect()
     };

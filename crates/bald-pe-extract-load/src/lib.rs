@@ -7,6 +7,7 @@ use bald_par::ParIteratorExt as _;
 use bald_pe_extract_types::direct_object_key;
 use rayon::prelude::*;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use bald_pe_driver_lto::lto;
 use bald_pe_extract_types::{CachedArchive, ExtractionCache, MemberRewrite, ParsedCoff};
@@ -145,13 +146,29 @@ pub fn prepare<'a>(
         .iter(&first_indexes)
         .flat_map_iter(|index| index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)))
         .collect();
-    let mut ids = names.intern_all(par, batch).into_iter();
+    let ids = names.intern_all(par, batch);
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(first_indexes.iter().scan(0, |end, index| {
+            *end += index.len();
+            Some(*end)
+        }))
+        .collect();
+    let split: Vec<Arc<Vec<usize>>> = par.windows(&starts, 2).map(|at| Arc::new(ids[at[0]..at[1]].to_vec())).collect();
+    let mut split = split.into_iter();
+    // In a first round that keeps only first providers, each is the first
+    // place its name has in the archives: found in parallel.
+    let fresh = ar_index.is_empty() && !*arm64ec && !lto.gnu_ld();
     let mut providers = FirstProviders::new(ar_index, definer_ranks, names.symbol_count())?;
+    if fresh {
+        let slots: Vec<usize> =
+            (parsed.iter().zip(&repeat_of)).filter(|(_, repeat)| repeat.is_none()).map(|((i, ..), _)| *i).collect();
+        providers.fill(par, &ids, &starts, &|archive, rank| (slots[archive], first_indexes[archive][rank].1));
+    }
     let mut ids_of: Vec<Arc<Vec<usize>>> = Vec::with_capacity(parsed.len());
-    for ((_, (index, ..), _), repeat) in parsed.iter().zip(&repeat_of) {
+    for repeat in &repeat_of {
         let index_ids = match repeat {
             Some(at) => ids_of[*at].clone(),
-            None => Arc::new(ids.by_ref().take(index.len()).collect()),
+            None => split.next().expect("each index that is no repeat has its IDs"),
         };
         ids_of.push(index_ids);
     }
@@ -163,7 +180,7 @@ pub fn prepare<'a>(
         // `--whole-archive` has loaded every member. GNU ld goes on to look
         // for what a weak definition of one leaves open, but in later files.
         let loaded = lto.gnu_ld() && archive_origins.contains_key(&paths[i]);
-        let offered = if loaded { 0 } else { index.len() };
+        let offered = if loaded || fresh { 0 } else { index.len() };
         // A repeat provides what its first occurrence does: GNU candidates
         // derive its entries, so record only that it repeats.
         if let Some(at) = repeat
@@ -333,6 +350,30 @@ impl<'a> FirstProviders<'a> {
         ranks.resize(members.len(), 0);
         Ok(Self { members, ranks })
     }
+    /// The first place of each ID in `ids`, the concatenated indexes of
+    /// archives that start at `starts`, where nothing has a provider yet.
+    fn fill(
+        &mut self,
+        par: &bald_par::Par,
+        ids: &[usize],
+        starts: &[usize],
+        member: &(dyn Fn(usize, usize) -> (usize, u64) + Sync),
+    ) {
+        let first: Vec<AtomicUsize> =
+            par.into_iter(0..self.members.len()).map(|_| AtomicUsize::new(usize::MAX)).collect();
+        par.iter(ids).enumerate().for_each(|(at, &id)| _ = first[id].fetch_min(at, Relaxed));
+        (par.iter_mut(&mut *self.members).zip(&mut *self.ranks).zip(first)).for_each(
+            |((slot, provider_rank), first)| {
+                let at = first.into_inner();
+                if at != usize::MAX {
+                    let archive = starts.partition_point(|&start| start <= at) - 1;
+                    let rank = at - starts[archive];
+                    *slot = Some(member(archive, rank));
+                    *provider_rank = u32::try_from(rank).unwrap_or(u32::MAX);
+                }
+            },
+        );
+    }
     fn insert(&mut self, id: usize, member: (usize, u64), rank: usize) -> bool {
         if self.members[id].is_some() {
             return false;
@@ -355,4 +396,25 @@ fn first_provider_keeps_its_rank_across_restarts() {
     assert_eq!(ranks, [0, 0, u32::MAX]);
     ranks.pop();
     assert!(FirstProviders::new(&mut members, &mut ranks, 3).is_err());
+}
+
+#[test]
+fn parallel_providers_are_those_of_serial_insertion() {
+    bald_test_support_par::par(|par| {
+        // Empty archives, names within one twice and names in several.
+        let indexes: [&[usize]; 5] = [&[], &[3, 1, 3], &[], &[1, 4, 0], &[5, 4, 3]];
+        let member = |archive: usize, rank: usize| (archive * 10, (archive * 100 + rank) as u64);
+        let (mut members, mut ranks) = (Vec::new(), Vec::new());
+        let mut serial = FirstProviders::new(&mut members, &mut ranks, 7).unwrap();
+        for (archive, ids) in indexes.iter().enumerate() {
+            for (rank, &id) in ids.iter().enumerate() {
+                serial.insert(id, member(archive, rank), rank);
+            }
+        }
+        let ids = indexes.concat();
+        let (mut filled, mut filled_ranks) = (Vec::new(), Vec::new());
+        let mut parallel = FirstProviders::new(&mut filled, &mut filled_ranks, 7).unwrap();
+        parallel.fill(par, &ids, &[0, 0, 3, 3, 6, 9], &member);
+        assert_eq!((filled, filled_ranks), (members, ranks));
+    });
 }

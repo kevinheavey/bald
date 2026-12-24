@@ -352,8 +352,8 @@ pub fn refptr_aliases(par: &bald_par::Par, objects: &mut [coff::CoffObject<'_>],
             drop(relocs);
             object.discard_section(section);
             for index in matching {
-                object.symbols[index].section_number = 0;
-                object.symbols[index].value = 0;
+                object.symbols.change()[index].section_number = 0;
+                object.symbols.change()[index].value = 0;
             }
             aliases.push((alias, indirect));
         }

@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_pdb_msf_write::write::{allocate_blocks, block_width, build_msf_with_block_size};
+use bald_pdb_msf_file::write::build_msf_with_block_size;
+use bald_pdb_msf_write::write::{allocate_blocks, block_width};
 
 #[test]
 fn small_allocations_skip_the_two_free_page_map_slots_per_interval() {

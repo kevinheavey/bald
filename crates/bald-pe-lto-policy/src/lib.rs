@@ -16,7 +16,7 @@ impl Selection {
         if let Some(losers) = self.losers.get(&(object.data.as_ptr() as usize)) {
             let mut discarded = vec![false; object.sections.len()];
             for &index in losers {
-                let symbol = &mut object.symbols[index];
+                let symbol = &mut object.symbols.change()[index];
                 let section = symbol.section_number.wrapping_sub(1) as usize;
                 if object.sections.get(section).is_some_and(|s| s.characteristics & IMAGE_SCN_LNK_COMDAT != 0) {
                     // Keep the valid leader and its key. Discard its entire

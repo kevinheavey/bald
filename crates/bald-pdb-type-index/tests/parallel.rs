@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_codeview_types::{FIRST, Records, stream, u32_at};
+use bald_codeview_type_stream::stream;
+use bald_codeview_types::{FIRST, Records, u32_at};
 use bald_pdb_type_index::records;
 use rayon::ThreadPoolBuilder;
 

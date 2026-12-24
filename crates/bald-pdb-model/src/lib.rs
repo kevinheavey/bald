@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
+use bald_pdb_source_names::SourceId;
 pub mod injected;
 pub mod names;
 pub mod scope;
@@ -138,21 +139,41 @@ pub struct Module<'a> {
     /// table, so the four-byte ID at each offset is rewritten by the writer.
     pub checksum_names: Vec<(usize, String)>,
     pub sources: Vec<String>,
+    /// The sources and the paths of `checksum_names`, where the collector
+    /// interned them instead of naming each in every module.
+    pub source_ids: Vec<SourceId>,
+    pub checksum_ids: Vec<(usize, SourceId)>,
     /// What reading its CodeView skipped, to report as warnings.
     pub warnings: Vec<String>,
+    /// Its stream, where its collector built that already.
+    pub draft: Option<Result<Draft>>,
 }
 
 impl Module<'_> {
-    /// Free what only its module stream reads, once that is built: symbols,
-    /// their name patches, inlinee indices and checksum names, and lines
-    /// unless an incremental link's patches still measure them.
+    /// Free what only its module stream reads, once that is built: what its
+    /// draft reads, its symbols' name patches and its checksum names.
     pub fn release_stream_inputs(&mut self) {
-        self.codeview_symbols = Vec::new();
+        self.release_draft_inputs();
         self.symbol_names = Vec::new();
-        self.inlinee_indices = Vec::new();
         self.checksum_names = Vec::new();
+        self.checksum_ids = Vec::new();
+    }
+
+    /// Free what only the draft of its stream reads: symbols, inlinee indices,
+    /// and lines unless an incremental link's patches still measure them.
+    pub fn release_draft_inputs(&mut self) {
+        self.codeview_symbols = Vec::new();
+        self.inlinee_indices = Vec::new();
         if self.c13_patches.is_empty() {
             self.c13 = Vec::new();
+        }
+    }
+
+    /// Whether it has neither symbols nor lines.
+    pub fn is_debugless(&self) -> bool {
+        match &self.draft {
+            Some(draft) => draft.as_ref().is_ok_and(|draft| draft.debugless),
+            None => self.codeview_symbols.is_empty() && self.c13.is_empty(),
         }
     }
 
@@ -160,6 +181,7 @@ impl Module<'_> {
     /// its symbols, lines, frame data or source files. Its `types` stay, as
     /// the type merge's input.
     pub fn drop_debug_info(&mut self) {
+        self.draft = None;
         self.codeview_symbols.clear();
         self.symbol_names.clear();
         self.inlinee_indices.clear();
@@ -169,6 +191,8 @@ impl Module<'_> {
         self.c13_patches.clear();
         self.checksum_names.clear();
         self.sources.clear();
+        self.source_ids.clear();
+        self.checksum_ids.clear();
     }
 }
 
@@ -194,18 +218,62 @@ pub struct ModuleStream {
     /// File-scope S_UDT/S_CONSTANT records, carried by the global symbol
     /// stream and referenced from the module's global-reference list.
     pub globals: Vec<u8>,
+    /// What the global symbols' index takes from the stream, where that was
+    /// read as it was built.
+    pub scan: Option<Scan>,
+}
+
+/// A module's records for the global symbols: those that its stream has, and
+/// those that `ModuleStream::globals` has instead.
+#[derive(Default)]
+pub struct Scan {
+    /// The names, and the records that are copied whole, of `selected`.
+    pub bytes: Vec<u8>,
+    pub selected: Vec<ScannedRecord>,
+    /// By ranges of `globals`.
+    pub scope_free: Vec<ScannedRecord>,
+}
+
+pub struct ScannedRecord {
+    pub hash: u64,
+    /// Empty for a procedure, which is only referred to.
+    pub record: std::ops::Range<u32>,
+    pub name: std::ops::Range<u32>,
+    pub offset: u32,
+    pub kind: u16,
+}
+
+/// A module's stream before the PDB's /names table is known: its references
+/// to that are still to be filled in.
+pub struct Draft {
+    pub stream: ModuleStream,
+    /// How many bytes of the stream are in the file already: `stream.bytes`
+    /// are those after them.
+    pub head: usize,
+    /// Where each reference by a symbol lies in the stream, and which of the
+    /// module's `symbol_names` it is to.
+    pub symbol_names: Vec<(usize, usize)>,
+    /// Where the lines, which `checksum_names` counts from, start.
+    pub c13_start: usize,
+    pub debugless: bool,
 }
 
 /// Allocate an exactly sized, zero-initialized output, run its population
 /// callback synchronously, and release/commit any mapping before returning.
 pub type OutputWriter<'a> = dyn FnMut(usize, &mut dyn FnMut(&mut [u8]) -> Result<()>) -> Result<()> + 'a;
 
-/// Told, as the PDB is built, that its file will be at least so many bytes:
+/// Told, as the PDB is built, about how many bytes of its file there will be:
 /// an output can prepare that much before the writer runs.
 pub type SizeHint<'a> = dyn Fn(&bald_par::Par, usize) + Sync + 'a;
 
+/// Given how long the output is at least, and how much of it to lend, runs
+/// its callback once with that much of the output's start, whose bytes the
+/// later writer finds there; or with nothing where the output has none yet.
+pub type EarlyOutput<'a> = dyn Fn(&bald_par::Par, usize, usize, &mut dyn FnMut(Option<&mut [u8]>)) + Sync + 'a;
+
 pub struct OutputWriters<'a, 'writer> {
     pub size_hint: &'a SizeHint<'writer>,
+    pub early: &'a EarlyOutput<'writer>,
     pub full: &'a mut OutputWriter<'writer>,
     pub stripped: Option<&'a mut OutputWriter<'writer>>,
 }

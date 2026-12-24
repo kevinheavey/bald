@@ -149,7 +149,7 @@ mod tests {
             (IMAGE_SYM_CLASS_STATIC, -1, 5),
             (IMAGE_SYM_CLASS_SECTION, 2, 0x6000_0020),
         ] {
-            object.symbols.push(Symbol { storage_class, section_number, value, ..Symbol::placeholder() });
+            object.symbols.change().push(Symbol { storage_class, section_number, value, ..Symbol::placeholder() });
         }
         let placement = |out, off| Placement { out: OutputSectionId::from_u32(out), off, ..Placement::default() };
         let dropped = Placement { disposition: Disposition::Discarded, ..placement(0, 0) };

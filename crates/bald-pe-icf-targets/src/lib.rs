@@ -168,6 +168,8 @@ pub fn resolve<'a>(
     }
     // Parallel first touch avoids a serial pass over the relocation table.
     let nodes_per_job = 64;
+    // The targets that weak aliases may lead further, in order.
+    let named: Vec<usize>;
     let mut targets: Vec<_> = par.into_iter(0..target_count).with_min_len(8192).map(|_| Target::Absolute(0)).collect();
     {
         // Prefix sums make every consecutive group of nodes own one range.
@@ -184,88 +186,96 @@ pub fn resolve<'a>(
             })
             .collect();
         assert!(rest.is_empty());
-        par.into_iter(jobs).for_each(|(group, first, chunk)| {
-            // Remember only the previous binding, never its symbol's offset.
-            // Resolve command overrides before using it and exclude local-only
-            // COMDATs whose bindings depend on the symbol's name and class.
-            let mut local = None::<(InputSectionRef, Option<u32>)>;
-            for node in group.iter().filter(|node| !node.targets.is_empty()) {
-                let oi = node.input.object().index();
-                let object = &objects[oi];
-                let names = definitions.id_table().and_then(|table| object.name_ids(table));
-                let mut resolve = |symbol_id: SymbolId| {
-                    // Malformed indices, which relocation resolution reports,
-                    // name nothing.
-                    let Some(symbol) = object.symbols.get(symbol_id.index()) else {
-                        return Target::Name(b"");
-                    };
-                    if symbol.section_number > 0 {
-                        if overrides_inputs
-                            && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                            && let Some(target @ Target::Absolute(_)) = definitions.get(object.symbol_name(symbol))
-                        {
-                            return *target;
-                        }
-                        let si = symbol.section_number as usize - 1;
-                        let input = InputSectionRef::from_indices_unchecked(oi, si);
-                        if let Some((previous, id)) = local
-                            && input == previous
-                        {
-                            return id.map_or(Target::Section(input, symbol.value), |id| {
-                                Target::Candidate(id, symbol.value)
-                            });
-                        }
-                        // The candidate builder already checked liveness and
-                        // discardability for every section it gave an id.
-                        if let Some(id) = ids[oi].get(si).map(|entry| entry.get())
-                            && (id.is_some() || (kept[oi][si] && !object.is_droppable_section(si)))
-                        {
-                            if let Some(role @ (Comdat::LocalOnly { .. } | Comdat::LocalOnlyAssociative { .. })) =
-                                roles[oi][si]
+        named = par
+            .into_iter(jobs)
+            .flat_map_iter(|(group, first, chunk)| {
+                let mut named = Vec::new();
+                // Remember only the previous binding, never its symbol's offset.
+                // Resolve command overrides before using it and exclude local-only
+                // COMDATs whose bindings depend on the symbol's name and class.
+                let mut local = None::<(InputSectionRef, Option<u32>)>;
+                for node in group.iter().filter(|node| !node.targets.is_empty()) {
+                    let oi = node.input.object().index();
+                    let object = &objects[oi];
+                    let names = definitions.id_table().and_then(|table| object.name_ids(table));
+                    let mut resolve = |symbol_id: SymbolId| {
+                        // Malformed indices, which relocation resolution reports,
+                        // name nothing.
+                        let Some(symbol) = object.symbols.get(symbol_id.index()) else {
+                            return Target::Name(b"");
+                        };
+                        if symbol.section_number > 0 {
+                            if overrides_inputs
+                                && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                                && let Some(target @ Target::Absolute(_)) = definitions.get(object.symbol_name(symbol))
                             {
-                                if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL
-                                    || !role.replaces_name_with(|| object.symbol_name(symbol))
-                                {
-                                    return section_target(input, symbol.value);
-                                }
-                            } else {
-                                local = Some((input, id));
+                                return *target;
+                            }
+                            let si = symbol.section_number as usize - 1;
+                            let input = InputSectionRef::from_indices_unchecked(oi, si);
+                            if let Some((previous, id)) = local
+                                && input == previous
+                            {
                                 return id.map_or(Target::Section(input, symbol.value), |id| {
                                     Target::Candidate(id, symbol.value)
                                 });
                             }
+                            // The candidate builder already checked liveness and
+                            // discardability for every section it gave an id.
+                            if let Some(id) = ids[oi].get(si).map(|entry| entry.get())
+                                && (id.is_some() || (kept[oi][si] && !object.is_droppable_section(si)))
+                            {
+                                if let Some(role @ (Comdat::LocalOnly { .. } | Comdat::LocalOnlyAssociative { .. })) =
+                                    roles[oi][si]
+                                {
+                                    if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL
+                                        || !role.replaces_name_with(|| object.symbol_name(symbol))
+                                    {
+                                        return section_target(input, symbol.value);
+                                    }
+                                } else {
+                                    local = Some((input, id));
+                                    return id.map_or(Target::Section(input, symbol.value), |id| {
+                                        Target::Candidate(id, symbol.value)
+                                    });
+                                }
+                            }
+                        } else if symbol.section_number == IMAGE_SYM_ABSOLUTE
+                            && symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL
+                        {
+                            return Target::Absolute(u64::from(symbol.value));
                         }
-                    } else if symbol.section_number == IMAGE_SYM_ABSOLUTE
-                        && symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL
-                    {
-                        return Target::Absolute(u64::from(symbol.value));
+                        let name = object.symbol_name(symbol);
+                        let id = names.and_then(|ids| ids.get(symbol_id.index())).filter(|&&id| id != NONE);
+                        if let Some(&target) = definitions.get_at(id.map(|&id| id as usize), name) {
+                            return target;
+                        }
+                        // A weak name may have a different absolute fallback in each
+                        // object, even when its external spelling is identical.
+                        if let Some(fallback) =
+                            object.weak_fallback_index(symbol_id).and_then(|id| object.symbols.get(id.index()))
+                            && fallback.section_number == IMAGE_SYM_ABSOLUTE
+                        {
+                            return Target::Absolute(u64::from(fallback.value));
+                        }
+                        Target::Name(name)
+                    };
+                    let relocs = object.relocs(node.input.section().index());
+                    assert_eq!(relocs.len(), node.targets.len());
+                    let base = node.targets.start - first;
+                    let resolved = relocs.map(|reloc| resolve(reloc.symbol));
+                    for (at, value) in (base..).zip(resolved) {
+                        chunk[at] = value;
+                        if matches!(value, Target::Name(name) if weak::followed(name)) {
+                            named.push(first + at);
+                        }
                     }
-                    let name = object.symbol_name(symbol);
-                    let id = names.and_then(|ids| ids.get(symbol_id.index())).filter(|&&id| id != NONE);
-                    if let Some(&target) = definitions.get_at(id.map(|&id| id as usize), name) {
-                        return target;
-                    }
-                    // A weak name may have a different absolute fallback in each
-                    // object, even when its external spelling is identical.
-                    if let Some(fallback) =
-                        object.weak_fallback_index(symbol_id).and_then(|id| object.symbols.get(id.index()))
-                        && fallback.section_number == IMAGE_SYM_ABSOLUTE
-                    {
-                        return Target::Absolute(u64::from(fallback.value));
-                    }
-                    Target::Name(name)
-                };
-                let relocs = object.relocs(node.input.section().index());
-                assert_eq!(relocs.len(), node.targets.len());
-                let base = node.targets.start - first;
-                let resolved = relocs.map(|reloc| resolve(reloc.symbol));
-                for (slot, value) in chunk[base..][..resolved.len()].iter_mut().zip(resolved) {
-                    *slot = value;
                 }
-            }
-        });
+                named
+            })
+            .collect();
     };
-    weak::follow(par, objects, &definitions, imports, &mut targets);
+    weak::follow(par, objects, &definitions, imports, (&named, &mut targets));
     drop(definitions);
     phase("pe-icf-relocations");
 
@@ -278,8 +288,10 @@ pub fn resolve<'a>(
         .iter(roles)
         .enumerate()
         .map(|(oi, object_roles)| {
-            let (foldable, kept, ids, section_target) = (&foldable, &kept, &*ids, &section_target);
-            let found = object_roles.iter().enumerate().flat_map(move |(si, role)| {
+            let (foldable, ids, section_target) = (&foldable, &*ids, &section_target);
+            // Most sections of a C++ object are copies that lost.
+            let live = kept[oi].iter().zip(object_roles).enumerate().filter(|(_, (kept, _))| **kept);
+            let found = live.flat_map(move |(si, (_, role))| {
                 let object = &objects[oi];
                 let owners = match role {
                     Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => {
@@ -293,7 +305,7 @@ pub fn resolve<'a>(
                 };
                 owners.into_iter().flatten().filter_map(move |owner| {
                     let owner = ids[oi][owner].get()?;
-                    if !foldable(owner as usize) || !kept[oi][si] || object.is_droppable_section(si) {
+                    if !foldable(owner as usize) || object.is_droppable_section(si) {
                         return None;
                     }
                     Some((owner, section_target(InputSectionRef::from_indices_unchecked(oi, si), 0)))

@@ -62,5 +62,5 @@ pub fn fixture(count: usize, sources: usize) -> Discovered<'static> {
                 .collect()
         })
         .collect();
-    Discovered { outsecs, out_index, placements, contributions: Vec::new() }
+    Discovered { outsecs, out_index, placements, contributions: Vec::new(), long_names: Vec::new() }
 }

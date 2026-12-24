@@ -24,7 +24,7 @@ pub fn refer(
     let refs: Vec<_> = par
         .iter(objects)
         .map_par(|par, (owner, object)| {
-            par.iter(&object.symbols)
+            par.iter(&object.symbols[..])
                 .filter(|symbol| {
                     (symbol.section_number == 0 && symbol.storage_class != IMAGE_SYM_CLASS_STATIC)
                         || bald_pe_incr_refs::policy::refers(object, symbol)

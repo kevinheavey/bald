@@ -169,22 +169,56 @@ pub fn append_keyed<'a, K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     map: impl Into<ModuleTypes<'a>>,
     ids: &types::Records,
 ) -> Result<()> {
-    // Each name's string ID, looked up here so the conversion below needs
-    // no access to `names`; a missing one fails only where it is used.
-    let mut patches: Vec<Patch> = module
-        .symbol_names
-        .iter()
-        .map(|(chunk, at, name)| {
-            let id = if name.is_empty() { Some(0) } else { names.get(name.as_str()).copied().map(Into::into) };
-            (*chunk, *at, id)
-        })
-        .collect();
+    let start = out.len();
+    let drafts = append_drafts(par, out, globals, module, map, ids)?;
+    debug_assert!(drafts.iter().all(|&(at, _)| at >= start));
+    fill_names(out, module, &drafts, names)
+}
+
+/// Fill in the string IDs that `append_drafts` left out.
+pub fn fill_names<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
+    out: &mut [u8],
+    module: &Module<'_>,
+    drafts: &[(usize, usize)],
+    names: &FxHashMap<K, impl Copy + Into<u32>>,
+) -> Result<()> {
+    for &(at, index) in drafts {
+        Le::put_at::<u32>(out, at, string_id(module, index, names)?);
+    }
+    Ok(())
+}
+
+/// The ID of the module's symbol name `index`.
+pub(crate) fn string_id<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
+    module: &Module<'_>,
+    index: usize,
+    names: &FxHashMap<K, impl Copy + Into<u32>>,
+) -> Result<u32> {
+    let (_, _, name) = module.symbol_names.get(index).context("a drafted PDB symbol lost its string")?;
+    let id = if name.is_empty() { Some(0) } else { names.get(name.as_str()).copied().map(Into::into) };
+    id.context("missing PDB symbol string")
+}
+
+/// [`append`], but for the string IDs of the module's `symbol_names`: where
+/// each lies in `out`, and which of those it is.
+pub fn append_drafts<'a>(
+    par: &bald_par::Par,
+    out: &mut Vec<u8>,
+    globals: &mut Vec<u8>,
+    module: &Module<'_>,
+    map: impl Into<ModuleTypes<'a>>,
+    ids: &types::Records,
+) -> Result<Vec<(usize, usize)>> {
+    let mut patches: Vec<Patch> =
+        module.symbol_names.iter().enumerate().map(|(i, (chunk, at, _))| (*chunk, *at, i)).collect();
     patches.sort_by_key(|&(chunk, at, _)| (chunk, at));
     let context = Converter { map: map.into(), ids, own_name: has_object_name(module) };
     let chunks = &module.codeview_symbols;
+    let mut drafts = Vec::with_capacity(patches.len());
     let bytes = chunks.iter().map(Vec::len).fold(0usize, usize::saturating_add);
     if bytes < PARALLEL_BYTES || rayon::current_num_threads() < 2 {
-        return context.append(out, globals, None, 0, chunks, &patches);
+        context.append(out, globals, (None, &mut drafts), 0, chunks, &patches)?;
+        return Ok(drafts);
     }
     // One large object's symbols (SQLite's amalgamation: 2 MB in 1,547
     // subsections) were a single worker's job while the others had finished.
@@ -212,7 +246,7 @@ pub fn append_keyed<'a, K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
             context.append(
                 &mut piece.out,
                 &mut piece.globals,
-                Some(&mut piece.openers),
+                (Some(&mut piece.openers), &mut piece.drafts),
                 first,
                 &chunks[first..last],
                 &patches[from..to],
@@ -238,9 +272,10 @@ pub fn append_keyed<'a, K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
                 Le::put_at::<u32>(out, at, value);
             }
         }
+        drafts.extend(piece.drafts.into_iter().map(|(at, name)| (base + at, name)));
         globals.extend_from_slice(&piece.globals);
     }
-    Ok(())
+    Ok(drafts)
 }
 
 /// Below this many symbol bytes a module converts on one worker.
@@ -255,10 +290,15 @@ struct Piece {
     out: Vec<u8>,
     globals: Vec<u8>,
     openers: Vec<(usize, bool)>,
+    drafts: Vec<(usize, usize)>,
 }
 
-/// A name patch: subsection, offset in it, and the name's string ID.
-type Patch = (usize, usize, Option<u32>);
+/// A name patch: subsection, offset in it, and the name's place among the
+/// module's.
+type Patch = (usize, usize, usize);
+
+/// Where each name is to be filled in, and its place among the module's.
+type Drafts = Vec<(usize, usize)>;
 
 struct Converter<'a> {
     map: ModuleTypes<'a>,
@@ -273,7 +313,7 @@ impl Converter<'_> {
         &self,
         out: &mut Vec<u8>,
         globals: &mut Vec<u8>,
-        mut openers: Option<&mut Vec<(usize, bool)>>,
+        (mut openers, drafts): (Option<&mut Vec<(usize, bool)>>, &mut Drafts),
         first: usize,
         chunks: &[Vec<u8>],
         patches: &[Patch],
@@ -304,11 +344,12 @@ impl Converter<'_> {
                     .peek()
                     .is_some_and(|&&(chunk, at, _)| chunk == chunk_index && at < input_at + record.len())
                 {
-                    let &(_, offset, id) = patches.next().unwrap();
+                    let &(_, offset, name) = patches.next().unwrap();
                     let field = offset - input_at;
                     u32_at(&bytes, field)?;
-                    let value = id.context("missing PDB symbol string")?;
-                    Le::put_at::<u32>(&mut bytes, field, value);
+                    Le::put_at::<u32>(&mut bytes, field, 0);
+                    // No kind with such a field goes to the globals.
+                    drafts.push((out.len() + field, name));
                 }
                 let kind = u16_at(&bytes, 2)?;
                 let global_only =
@@ -396,16 +437,13 @@ mod tests {
         let map = Map::default();
         let ids = types::Records::default();
         let mut serial = (vec![4, 0, 0, 0], Vec::new());
-        let patches: Vec<Patch> = module
-            .symbol_names
-            .iter()
-            .map(|(chunk, at, name)| {
-                (*chunk, *at, if name.is_empty() { Some(0) } else { names.get(name.as_str()).copied() })
-            })
-            .collect();
+        let patches: Vec<Patch> =
+            module.symbol_names.iter().enumerate().map(|(i, (chunk, at, _))| (*chunk, *at, i)).collect();
+        let mut drafts = Vec::new();
         Converter { map: (&map).into(), ids: &ids, own_name: false }
-            .append(&mut serial.0, &mut serial.1, None, 0, &module.codeview_symbols, &patches)
+            .append(&mut serial.0, &mut serial.1, (None, &mut drafts), 0, &module.codeview_symbols, &patches)
             .unwrap();
+        fill_names(&mut serial.0, &module, &drafts, &names).unwrap();
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
         let mut parallel = (vec![4, 0, 0, 0], Vec::new());
         bald_test_support_par::install(&pool, |par| {

@@ -15,6 +15,7 @@ bald-error.workspace = true
 bald-input-file-name.workspace = true
 bald-codeview-types.workspace = true
 bald-pdb-model.workspace = true
+bald-pdb-source-names.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 rayon.workspace = true

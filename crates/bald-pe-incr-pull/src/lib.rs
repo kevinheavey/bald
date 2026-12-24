@@ -228,7 +228,7 @@ pub(crate) fn defined_keys(par: &bald_par::Par, object: &CoffObject<'_>) -> FxHa
     if object.symbols.len() < 4096 {
         object.symbols.iter().filter(defined).map(key).collect()
     } else {
-        par.iter(&object.symbols).filter(defined).map(key).collect()
+        par.iter(&object.symbols[..]).filter(defined).map(key).collect()
     }
 }
 

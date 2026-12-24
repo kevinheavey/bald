@@ -73,6 +73,9 @@ pub struct Discovered<'a> {
     pub out_index: FxHashMap<&'a [u8], OutputSectionId>,
     pub placements: Vec<Placements>,
     pub contributions: Vec<Contribution>,
+    /// The keys, ascending, of the contributions whose sections have names
+    /// of more than eight bytes: a key has only the start of such a name.
+    pub long_names: Vec<u64>,
 }
 
 /// Complete final-image statement order from GNU binutils 2.42's PE templates.

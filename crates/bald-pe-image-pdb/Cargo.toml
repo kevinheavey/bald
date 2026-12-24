@@ -1,0 +1,52 @@
+[package]
+name = "bald-pe-image-pdb"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-pdb-msf-file.workspace = true
+bald-pe-pdb-prepared.workspace = true
+bald-pe-data-crcs.workspace = true
+bald-pe-locations.workspace = true
+bstr.workspace = true
+bald-par.workspace = true
+bald-pdb-uses.workspace = true
+bald-binary-read.workspace = true
+bald-pe-warning.workspace = true
+bald-pe-resolve-target.workspace = true
+bald-error.workspace = true
+bald-input-file-name.workspace = true
+bald-pe-delay-import.workspace = true
+bald-pe-arm64ec-names.workspace = true
+bald-relink-reuse.workspace = true
+bald-pdb-model.workspace = true
+bald-pdb-msf-write.workspace = true
+bald-pdb-source-names.workspace = true
+bald-coff-types.workspace = true
+bald-pe-image-layout.workspace = true
+anyhow.workspace = true
+rustc-hash.workspace = true
+bald-coff.workspace = true
+bald-coff-index.workspace = true
+bald-coff-archive.workspace = true
+bald-pe-pdb-synthetic.workspace = true
+bald-pe-export.workspace = true
+bald-pdb-linker.workspace = true
+bald-pe-pdb.workspace = true
+bald-pe-msvc-ltcg.workspace = true
+bald-pe-write-debug.workspace = true
+bald-pe-write-plan.workspace = true
+bald-pe-write-types.workspace = true
+rayon.workspace = true
+bald-pe-write-prepare.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
+[lints]
+workspace = true

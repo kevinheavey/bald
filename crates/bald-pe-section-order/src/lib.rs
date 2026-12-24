@@ -40,59 +40,6 @@ pub fn name_key(name: &[u8]) -> u64 {
     u64::from_be_bytes(bytes)
 }
 
-fn stable_radix_sort(par: &bald_par::Par, contributions: &mut Vec<Contribution>) {
-    if contributions.len() < 2 {
-        return;
-    }
-    let mut scratch = vec![contributions[0]; contributions.len()];
-    stable_radix_sort_reusing(par, contributions, &mut scratch);
-}
-
-fn stable_radix_sort_reusing(
-    par: &bald_par::Par,
-    contributions: &mut Vec<Contribution>,
-    scratch: &mut Vec<Contribution>,
-) {
-    sort_bytes(contributions, scratch, |src, dst, output, shift| {
-        if output {
-            radix_pass(par, src, dst, |contribution| (contribution.1.get() >> shift) as u8);
-        } else {
-            radix_pass(par, src, dst, |contribution| (contribution.2 >> shift) as u8);
-        }
-    });
-}
-
-#[inline(always)]
-fn sort_bytes(
-    contributions: &mut Vec<Contribution>,
-    scratch: &mut Vec<Contribution>,
-    mut pass: impl FnMut(&[Contribution], &mut [Contribution], bool, u32),
-) {
-    // One variability pass is cheaper than counting every invariant high byte
-    // in the section-name and output-section keys.
-    let first = contributions[0];
-    let mut output_diff = 0u32;
-    let mut key_diff = 0u64;
-    for &(_, output, key) in &contributions[1..] {
-        output_diff |= output.get() ^ first.1.get();
-        key_diff |= key ^ first.2;
-    }
-    for shift in (0..64).step_by(8) {
-        if (key_diff >> shift) as u8 == 0 {
-            continue;
-        }
-        pass(contributions, scratch, false, shift);
-        std::mem::swap(contributions, scratch);
-    }
-    for shift in (0..32).step_by(8) {
-        if (output_diff >> shift) as u8 == 0 {
-            continue;
-        }
-        pass(contributions, scratch, true, shift);
-        std::mem::swap(contributions, scratch);
-    }
-}
-
 fn radix_pass(
     par: &bald_par::Par,
     source: &[Contribution],
@@ -176,7 +123,7 @@ pub fn order(
     objects: &[CoffObject<'_>],
     placements: &[Placements],
     folds: &Folds,
-    mut contributions: Vec<Contribution>,
+    (mut contributions, long_names): (Vec<Contribution>, &[u64]),
     call_graph: CallGraphOptions<'_>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Vec<Contribution>> {
@@ -382,17 +329,25 @@ pub fn order(
             .cmp(&import_group[b_object])
             .then_with(|| import_role[a_object].cmp(&import_role[b_object]))
     };
-    let fixed_width_order = contributions.len() >= LARGE_SORT_MIN_CONTRIBUTIONS
-        && par.iter(&contributions).all(|&(input, _, key)| {
-            !grouped_import_key(key)
-                && objects[input.object().index()].section_name_at(input.section().index()).len() <= 8
-        });
-    if fixed_width_order {
-        // Numeric order of the big-endian name key is bytewise COFF name
-        // order. A stable LSD radix sort retains input order for equal names
-        // and avoids repeatedly invoking the comparison closure on the large
-        // fixed-width contribution sets emitted by C++ and debug builds.
-        stable_radix_sort(par, &mut contributions);
+    // There are few keys, and most are whole names.
+    let mut groups = Vec::new();
+    let grouped = (contributions.len() >= LARGE_SORT_MIN_CONTRIBUTIONS)
+        .then(|| {
+            let key = |&(_, out, key): &Contribution| (out, key);
+            bald_parallel_write::groups::sort_by_few(par, &contributions, key, |keys| {
+                groups.extend_from_slice(keys);
+                !keys.iter().any(|&(_, key)| grouped_import_key(key))
+            })
+        })
+        .flatten();
+    if let Some(grouped) = grouped {
+        contributions = grouped;
+        // Names that share a key they are longer than compare whole.
+        for group in groups.into_iter().filter(|(_, key)| long_names.binary_search(key).is_ok()) {
+            let start = contributions.partition_point(|&(_, out, key)| (out, key) < group);
+            let len = contributions[start..].partition_point(|&(_, out, key)| (out, key) == group);
+            par.sort_by(&mut contributions[start..start + len], compare);
+        }
     } else if short_names::sort(par, &mut contributions, objects, &import_group, &import_role) {
         // All names fit their numeric keys; the cached key also includes the
         // exact GNU import-group/role order and keeps equal inputs stable.
@@ -429,41 +384,5 @@ mod tests {
         assert_eq!(sorted, [&b".CRT$XCA"[..], b".CRT$XCAA", b".CRT$XCAB", b".CRT$XCU", b".CRT$XCZ"]);
         // GNU placement keys keep input order among themselves.
         assert_eq!(key_order(1, 1, || (&b".eh_frame$b"[..], &b".eh_frame$a"[..])), std::cmp::Ordering::Equal);
-    }
-
-    #[test]
-    fn radix_order_matches_stable_comparison_sort() {
-        let keys = [
-            0,
-            1,
-            0x100,
-            0x1_0000,
-            0x1_0000_0000,
-            u64::from_be_bytes(*b".debug$S"),
-            u64::from_be_bytes(*b".text\0\0\0"),
-            u64::MAX,
-        ];
-        let outputs = [0, 1, 255, 256, 65_535];
-        let mut actual = Vec::new();
-        for original in (0..1000).rev() {
-            for &key in keys.iter().rev() {
-                for &output in outputs.iter().rev() {
-                    actual.push((
-                        InputSectionRef::from_indices_unchecked(original, actual.len()),
-                        OutputSectionId::from_u32(output),
-                        key,
-                    ));
-                }
-            }
-        }
-        let mut expected = actual.clone();
-        expected.sort_by_key(|&(_, output, key)| (output, key));
-
-        for threads in [1, 4] {
-            let mut sorted = actual.clone();
-            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-            bald_test_support_par::install(&pool, |par| stable_radix_sort(par, &mut sorted));
-            assert_eq!(sorted, expected);
-        }
     }
 }

@@ -10,11 +10,11 @@ type Alias<'a> = (&'a [u8], Option<&'a [u8]>);
 
 /// Whether ICF looks behind a weak `name`. Only C++ names, which no linker,
 /// script or `__imp_` pointer defines.
-fn followed(name: &[u8]) -> bool {
+pub(crate) fn followed(name: &[u8]) -> bool {
     name.starts_with(b"?")
 }
 
-/// Replace undefined C++ names with what they lead to as weak aliases.
+/// Replace undefined C++ names, which `named` finds in `targets`, with what they lead to as weak aliases.
 ///
 /// MSVC's vtables name the destructor `??_E`, a weak alias of `??_G`. Without
 /// this no such vtable equals another, nor does any code that names it.
@@ -26,17 +26,15 @@ pub(crate) fn follow<'a>(
     objects: &'a [CoffObject<'a>],
     definitions: &NameMap<'a, Target<'a>>,
     imports: &[bald_coff_archive::ShortImport],
-    targets: &mut [Target<'a>],
+    (named, targets): (&[usize], &mut [Target<'a>]),
 ) {
-    if !par.iter(&*targets).any(|target| matches!(target, Target::Name(name) if followed(name)))
-        || objects.iter().any(|object| bald_coff_types::is_arm64ec(object.header.machine))
-    {
+    if named.is_empty() || objects.iter().any(|object| bald_coff_types::is_arm64ec(object.header.machine)) {
         return;
     }
     let found: Vec<Vec<Alias<'_>>> = par
         .iter(objects)
         .map(|object| {
-            let aliases = object.symbols.iter().enumerate().filter_map(|(index, symbol)| {
+            let aliases = object.named_symbols().filter_map(|(index, symbol)| {
                 let weak = object.weak_external(SymbolId::from_usize_unchecked(index));
                 if weak.is_none() && symbol.common_size().is_none() {
                     return None;
@@ -67,15 +65,22 @@ pub(crate) fn follow<'a>(
             *fallback = None;
         }
     }
-    par.iter_mut(targets).for_each(|target| {
-        let Target::Name(mut name) = *target else { return };
-        for _ in 0..=fallbacks.len() {
-            if let Some(&definition) = definitions.get(name) {
-                *target = definition;
-                return;
+    let found: Vec<Option<Target<'a>>> = par
+        .iter(named)
+        .map(|&at| {
+            let Target::Name(mut name) = targets[at] else { return None };
+            for _ in 0..=fallbacks.len() {
+                if let Some(&definition) = definitions.get(name) {
+                    return Some(definition);
+                }
+                name = (*fallbacks.get(name)?)?;
             }
-            let Some(&Some(next)) = fallbacks.get(name) else { return };
-            name = next;
+            None
+        })
+        .collect();
+    for (&at, target) in named.iter().zip(found) {
+        if let Some(target) = target {
+            targets[at] = target;
         }
-    });
+    }
 }

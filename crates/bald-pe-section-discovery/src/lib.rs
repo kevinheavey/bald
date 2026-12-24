@@ -109,6 +109,7 @@ pub fn discover<'a>(
             let lost = Placement { disposition: bald_pe_write_plan::Disposition::Discarded, ..Placement::default() };
             let mut pl = vec![lost; o.sections.len()];
             let mut delay_descriptor = false;
+            let mut long_names = Vec::new();
             let import_member = !demanded.is_empty()
                 && o.sections.iter().enumerate().any(|(si, _)| o.section_name_at(si) == b".idata$5")
                 && o.origin.source(&o.name).with_native_parts(|_, member| member.is_some());
@@ -246,6 +247,9 @@ pub fn discover<'a>(
                     folded.split_off_first();
                 }
                 if folded.first().is_none_or(|&(removed, _)| removed != input) {
+                    if name.len() > 8 && !long_names.contains(&key) {
+                        long_names.push(key);
+                    }
                     contributions.push((input, idx, key));
                 }
             }
@@ -267,7 +271,7 @@ pub fn discover<'a>(
             } else {
                 Vec::new()
             };
-            (outsecs, names, Placements::from(pl), contributions, delay)
+            (outsecs, names, Placements::from(pl), (contributions, long_names), delay)
         })
         .collect();
     // Old dlltool delay slots must stay writable. Discover their symbol
@@ -341,10 +345,14 @@ pub fn discover<'a>(
     if split {
         characteristics::merge_destinations(objects, &mut outsecs, &mut out_index);
     }
+    let mut long_names: Vec<u64> =
+        discovered.iter_mut().flat_map(|(_, _, _, (_, long_names), _)| long_names.drain(..)).collect();
+    long_names.sort_unstable();
+    long_names.dedup();
     let remapped: Vec<_> = par
         .into_iter(discovered)
         .zip(remaps)
-        .map(|((_, _, mut pl, mut contributions, _), remap)| {
+        .map(|((_, _, mut pl, (mut contributions, _), _), remap)| {
             pl.for_each_kept(|_, placement| placement.out = remap[placement.out.index()]);
             for (_, out, _) in &mut contributions {
                 *out = remap[out.index()];
@@ -352,14 +360,10 @@ pub fn discover<'a>(
             (pl, contributions)
         })
         .collect();
-    let mut placements = Vec::with_capacity(objects.len());
-    let mut contributions = Vec::with_capacity(remapped.iter().map(|(_, c)| c.len()).sum());
-    for (pl, local) in remapped {
-        placements.push(pl);
-        contributions.extend(local);
-    }
+    let (placements, contributions): (Vec<_>, Vec<_>) = remapped.into_iter().unzip();
+    let contributions = bald_parallel_write::par_flatten(par, contributions);
 
-    Discovered { outsecs, out_index, placements, contributions }
+    Discovered { outsecs, out_index, placements, contributions, long_names }
 }
 
 fn crtend(path: &str) -> bool {

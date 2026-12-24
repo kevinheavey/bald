@@ -1,5 +1,5 @@
 use bald_pdb_msf::msf::{Kept, Reader, Rewrite};
-use bald_pdb_msf_write::write::build_msf_with_block_size;
+use bald_pdb_msf_file::write::build_msf_with_block_size;
 use std::{collections::BTreeMap, hint::black_box, time::Instant};
 
 fn main() {

@@ -8,8 +8,8 @@ use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_FILE_MACHINE_AMD64;
 use bald_coff_types::{CodeViewTypeSections, IMAGE_SCN_CNT_CODE, IMAGE_SYM_CLASS_EXTERNAL};
 use bald_error::implementation::integer_context as int_context;
-use bald_par::ParIteratorExt as _;
 use bald_pdb_model::{C13Patch, Module, PublicSymbol};
+use bald_pdb_source_names::{Interner, SourceId};
 use bald_pe_comdat::{Comdat, comdat_info};
 use bald_pe_debug_relocations::{Context as DebugRelocationContext, relocate as relocate_debug_section};
 use bald_pe_names::names::NameMap;
@@ -34,7 +34,13 @@ pub struct ModuleMetadata<'a, 'data> {
     pub code_publics: bool,
     pub relocation_target: &'a bald_pe_debug_relocations::Fallback<'a>,
     pub image_base: u64,
+    /// Given each object's module as it is collected, by the same worker.
+    pub collected: Option<&'a Collected<'a, 'data>>,
+    /// Where modules' source files are interned, if not named in each.
+    pub source_names: Option<&'a Interner<'data, 'a>>,
 }
+
+pub type Collected<'a, 'data> = dyn Fn(&bald_par::Par, usize, &mut Module<'data>) + Sync + 'a;
 
 pub fn collect_pdb_modules_with_metadata<'a>(
     par: &bald_par::Par,
@@ -68,27 +74,29 @@ pub fn collect_pdb_modules_and_scopes<'a>(
         fallback: metadata.relocation_target,
         image_base: metadata.image_base,
     };
-    // Indexed collection retains object order for stable PDB stream numbers
-    // and deterministic error selection while each module is independent.
-    let modules: Vec<Result<Module<'a>>> = par
-        .iter(objects)
-        .enumerate()
-        .map_par(|par, (object_index, object)| {
-            let source = ltcg.source(object)?;
-            let owner = source.as_ref().map_or(object_index, |(i, _)| *i);
-            collect_pdb_module(
-                par,
-                (&objects[owner], owner, source.as_ref().map(|(_, map)| map.as_slice())),
-                object,
-                object_index,
-                &relocation_context,
-                metadata.record_patches && metadata.patch_inputs.is_none_or(|inputs| inputs.contains(&object.name)),
-                metadata.comdats.map(|rows| rows[owner].as_slice()),
-                metadata.public_sources.map(|rows| rows[object_index].as_slice()),
-                metadata.code_publics,
-            )
-        })
-        .collect();
+    // Modules are taken in order, so that their streams get their places in
+    // the PDB soon after they are built; errors are the first by order.
+    let modules = bald_par_in_order::in_order(par, objects.len(), |par, object_index| -> Result<Module<'a>> {
+        let object = &objects[object_index];
+        let source = ltcg.source(object)?;
+        let owner = source.as_ref().map_or(object_index, |(i, _)| *i);
+        let mut module = collect_pdb_module(
+            par,
+            (&objects[owner], owner, source.as_ref().map(|(_, map)| map.as_slice())),
+            object,
+            object_index,
+            &relocation_context,
+            metadata.record_patches && metadata.patch_inputs.is_none_or(|inputs| inputs.contains(&object.name)),
+            metadata.comdats.map(|rows| rows[owner].as_slice()),
+            metadata.public_sources.map(|rows| rows[object_index].as_slice()),
+            metadata.code_publics,
+            metadata.source_names,
+        )?;
+        if let Some(collected) = metadata.collected {
+            collected(par, object_index, &mut module);
+        }
+        Ok(module)
+    });
     Ok((modules.into_iter().collect::<Result<_>>()?, ltcg))
 }
 
@@ -103,6 +111,7 @@ fn collect_pdb_module<'a>(
     comdats: Option<&[Option<Comdat<'a>>]>,
     public_sources: Option<&[usize]>,
     code_publics: bool,
+    source_names: Option<&Interner<'a, '_>>,
 ) -> Result<Module<'a>> {
     let (object_rvas, object_placements) = context.object(object, object_index, "PDB")?;
     let public_capacity = public_sources.map_or_else(|| object.defined_external_count(), <[_]>::len);
@@ -189,7 +198,7 @@ fn collect_pdb_module<'a>(
     }
     let mut types = CodeViewTypeSections::default();
     let mut debug = Vec::new();
-    let mut sources = rustc_hash::FxHashSet::default();
+    let mut sources = Seen { interner: source_names, ..Seen::default() };
     for (section_index, section) in object.codeview_sections() {
         let name = object.section_name_at(section_index);
         let fpo = name == b".debug$F";
@@ -323,13 +332,22 @@ fn direct_c13_ranges(kind: u32, data: &[u8]) -> Option<Vec<Range<usize>>> {
 /// `sources`: the source names `module.sources` holds; a linear search of
 /// that list took CPython's /Gy objects time quadratic in
 /// their checksum entries.
+/// The source files a module has named so far: a linear search of its list
+/// would be quadratic.
+#[derive(Default)]
+struct Seen<'s, 'i> {
+    interner: Option<&'i Interner<'s, 'i>>,
+    names: rustc_hash::FxHashSet<std::borrow::Cow<'s, str>>,
+    ids: rustc_hash::FxHashSet<SourceId>,
+}
+
 fn append_c13_records<'s>(
     par: &bald_par::Par,
     debug: &[u8],
     strings: &'s [u8],
     module: &mut Module<'_>,
     section: Option<usize>,
-    sources: &mut rustc_hash::FxHashSet<std::borrow::Cow<'s, str>>,
+    sources: &mut Seen<'s, '_>,
 ) -> Result<()> {
     if debug.get(..4) != Some(&4u32.to_le_bytes()) {
         if let Some(&signature) = debug.first_chunk::<4>() {
@@ -370,11 +388,12 @@ fn append_c13_records<'s>(
         }
     }
     bounds.push(end);
+    let interner = sources.interner;
     let parts = par
         .windows(&bounds, 2)
         .map(|run| {
             let mut part = Module::default();
-            let mut sources = rustc_hash::FxHashSet::default();
+            let mut sources = Seen { interner, ..Seen::default() };
             append_c13_range(debug, run[0]..run[1], strings, &mut part, section, &mut sources)?;
             Ok(part)
         })
@@ -388,10 +407,12 @@ fn append_c13_records<'s>(
         module.c13_patches.extend(part.c13_patches.into_iter().map(|patch| C13Patch { c13: patch.c13 + c13, ..patch }));
         module.inlinee_indices.extend(part.inlinee_indices.into_iter().map(|at| at + c13));
         module.checksum_names.extend(part.checksum_names.into_iter().map(|(at, name)| (at + c13, name)));
+        module.checksum_ids.extend(part.checksum_ids.into_iter().map(|(at, id)| (at + c13, id)));
+        module.source_ids.extend(part.source_ids.into_iter().filter(|&id| sources.ids.insert(id)));
         module.frame_data.extend(part.frame_data);
         module.warnings.extend(part.warnings);
         for source in part.sources {
-            if sources.insert(std::borrow::Cow::Owned(source.clone())) {
+            if sources.names.insert(std::borrow::Cow::Owned(source.clone())) {
                 module.sources.push(source);
             }
         }
@@ -411,7 +432,7 @@ fn append_c13_range<'s>(
     strings: &'s [u8],
     module: &mut Module<'_>,
     section: Option<usize>,
-    sources: &mut rustc_hash::FxHashSet<std::borrow::Cow<'s, str>>,
+    sources: &mut Seen<'s, '_>,
 ) -> Result<()> {
     let mut at = range.start;
     while at < range.end {
@@ -512,12 +533,18 @@ fn append_c13_range<'s>(
                 .and_then(|offset| offset.checked_add(entry))
                 .context("CodeView checksum patch offset overflows usize")?;
             let source = c13_string(strings, name_offset);
-            if !source.is_empty() {
+            if let Some(interner) = sources.interner.filter(|_| !source.is_empty()) {
+                let id = interner.intern(source);
+                module.checksum_ids.push((patch, id));
+                if sources.ids.insert(id) {
+                    module.source_ids.push(id);
+                }
+            } else if !source.is_empty() {
                 let source = bald_input_file_name::encode(source);
                 module.checksum_names.push((patch, source.clone().into_owned()));
-                if !sources.contains(&source) {
+                if !sources.names.contains(&source) {
                     module.sources.push(source.clone().into_owned());
-                    sources.insert(source);
+                    sources.names.insert(source);
                 }
             } else {
                 module
@@ -653,6 +680,8 @@ mod tests {
                     &bald_pe_local_rvas::LocalRvas::listed(rvas.clone()),
                     &outputs,
                     ModuleMetadata {
+                        collected: None,
+                        source_names: None,
                         record_patches: false,
                         patch_inputs: None,
                         comdats: None,

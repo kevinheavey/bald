@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_codeview_types::{Records, stream, stream_after};
+use bald_codeview_type_stream::{stream, stream_after};
+use bald_codeview_types::Records;
 
 /// `count` LF_POINTER records, enough to cross several 8 KiB blocks.
 fn records(count: u32) -> Records {

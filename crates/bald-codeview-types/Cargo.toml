@@ -11,7 +11,6 @@ rust-version.workspace = true
 [dependencies]
 bald-error.workspace = true
 bald-graph-components.workspace = true
-bald-pdb-model.workspace = true
 bald-binary-read.workspace = true
 bald-hash-slots.workspace = true
 bald-shared-prefix.workspace = true
@@ -26,7 +25,3 @@ bald-test-support-par.workspace = true
 
 [lints]
 workspace = true
-
-[[bench]]
-name = "record_crc"
-harness = false

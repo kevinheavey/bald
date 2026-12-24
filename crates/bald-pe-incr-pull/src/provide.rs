@@ -341,7 +341,7 @@ fn definitions(par: &bald_par::Par, object: &CoffObject<'_>, wanted: &FxHashSet<
     if object.symbols.len() < 4096 {
         object.symbols.iter().enumerate().filter_map(wanted).collect()
     } else {
-        par.iter(&object.symbols).enumerate().filter_map(wanted).collect()
+        par.iter(&object.symbols[..]).enumerate().filter_map(wanted).collect()
     }
 }
 

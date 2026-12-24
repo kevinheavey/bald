@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_codeview_types::{hash_value, record_crc};
+use bald_codeview_type_stream::{hash_value, record_crc};
 use std::{hint::black_box, time::Instant};
 
 fn main() {

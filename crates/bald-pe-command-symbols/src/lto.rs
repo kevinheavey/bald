@@ -64,7 +64,7 @@ impl StrongAliases {
             if target.section_number <= 0 {
                 continue;
             }
-            let symbol = &mut object.symbols[index];
+            let symbol = &mut object.symbols.change()[index];
             symbol.storage_class = IMAGE_SYM_CLASS_EXTERNAL;
             symbol.section_number = target.section_number;
             symbol.value = target.value;

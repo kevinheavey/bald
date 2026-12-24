@@ -1728,6 +1728,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-codeview-type-stream"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-codeview-types",
+ "bald-error",
+ "bald-graph-components",
+ "bald-hash-slots",
+ "bald-par",
+ "bald-pdb-model",
+ "bald-rayon",
+ "bald-shared-prefix",
+ "bald-test-support-par",
+ "memchr",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-codeview-types"
 version = "6.0.0"
 dependencies = [
@@ -1737,7 +1756,6 @@ dependencies = [
  "bald-graph-components",
  "bald-hash-slots",
  "bald-par",
- "bald-pdb-model",
  "bald-rayon",
  "bald-shared-prefix",
  "bald-test-support-par",
@@ -1815,6 +1833,7 @@ version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff-types",
+ "bald-par",
  "bytemuck",
 ]
 
@@ -16137,6 +16156,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "memmap2",
+ "rustix",
  "tempfile",
  "windows-sys",
 ]
@@ -17317,6 +17337,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-par-in-order"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
+]
+
+[[package]]
 name = "bald-parallel-reads"
 version = "3.0.0"
 dependencies = [
@@ -17404,9 +17433,11 @@ dependencies = [
  "bald-error",
  "bald-input-file-name",
  "bald-par",
+ "bald-parallel-write",
  "bald-pdb-index",
  "bald-pdb-linker",
  "bald-pdb-model",
+ "bald-pdb-source-names",
  "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",
@@ -17438,6 +17469,7 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-incremental",
  "bald-codeview-reindex",
+ "bald-codeview-type-stream",
  "bald-codeview-types",
  "bald-error",
  "bald-par",
@@ -17466,6 +17498,7 @@ version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-codeview-type-stream",
  "bald-codeview-types",
  "bald-error",
  "bald-par",
@@ -17534,6 +17567,7 @@ dependencies = [
  "bald-pdb-linker",
  "bald-pdb-model",
  "bald-pdb-msf",
+ "bald-pdb-msf-file",
  "bald-pdb-msf-write",
  "bald-pdb-sections",
  "bald-test-support-par",
@@ -17587,7 +17621,6 @@ dependencies = [
  "bald-pdb-model",
  "bald-rayon",
  "bald-test-support-par",
- "bald-zeroed",
  "bytemuck",
  "rustc-hash",
 ]
@@ -17611,6 +17644,7 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-par",
+ "bald-pdb-source-names",
  "bald-test-support-alloc",
  "crc32fast",
  "rustc-hash",
@@ -17629,10 +17663,37 @@ dependencies = [
  "bald-par",
  "bald-parallel-reads",
  "bald-pdb-model",
+ "bald-pdb-msf-file",
  "bald-pdb-msf-write",
  "bald-rayon",
  "bald-test-support-par",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-pdb-msf-copy"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-pdb-msf-write",
+ "bald-rayon",
+ "bald-test-support-par",
+ "twox-hash",
+]
+
+[[package]]
+name = "bald-pdb-msf-file"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-error",
+ "bald-par",
+ "bald-pdb-model",
+ "bald-pdb-msf-copy",
+ "bald-pdb-msf-write",
+ "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -17646,7 +17707,21 @@ dependencies = [
  "bald-pdb-model",
  "bald-rayon",
  "bald-test-support-par",
- "twox-hash",
+]
+
+[[package]]
+name = "bald-pdb-name-table"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-error",
+ "bald-input-file-name",
+ "bald-par",
+ "bald-pdb-index",
+ "bald-pdb-model",
+ "bald-pdb-source-names",
+ "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -17664,6 +17739,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pdb-source-names"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pdb-symbols"
 version = "9.0.0"
 dependencies = [
@@ -17674,6 +17759,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-par",
  "bald-pdb-model",
+ "bald-pdb-source-names",
  "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",
@@ -17713,6 +17799,7 @@ version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-codeview-type-stream",
  "bald-codeview-types",
  "bald-par",
  "bald-rayon",
@@ -17725,10 +17812,12 @@ version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-codeview-type-stream",
  "bald-codeview-types",
  "bald-par",
  "bald-pdb-incremental-state",
  "bald-pdb-model",
+ "bald-pdb-msf-file",
  "bald-pdb-msf-write",
  "bald-pdb-type-facts",
  "bald-pdb-type-parallel",
@@ -17813,6 +17902,7 @@ dependencies = [
  "bald-coff",
  "bald-name-table",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "hashbrown 0.15.5",
 ]
@@ -18806,6 +18896,7 @@ dependencies = [
  "bald-pe-driver-lto",
  "bald-pe-extract-types",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -19210,6 +19301,44 @@ dependencies = [
  "bald-par",
  "bald-pdb-linker",
  "bald-pdb-model",
+ "bald-pdb-msf-write",
+ "bald-pdb-source-names",
+ "bald-pdb-uses",
+ "bald-pe-arm64ec-names",
+ "bald-pe-delay-import",
+ "bald-pe-export",
+ "bald-pe-image-layout",
+ "bald-pe-locations",
+ "bald-pe-resolve-target",
+ "bald-pe-warning",
+ "bald-pe-write-plan",
+ "bald-pe-write-prepare",
+ "bald-pe-write-types",
+ "bald-rayon",
+ "bald-relink-reuse",
+ "bald-test-support-par",
+ "bstr",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-image-pdb"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-coff",
+ "bald-coff-archive",
+ "bald-coff-index",
+ "bald-coff-types",
+ "bald-error",
+ "bald-input-file-name",
+ "bald-par",
+ "bald-pdb-linker",
+ "bald-pdb-model",
+ "bald-pdb-msf-file",
+ "bald-pdb-msf-write",
+ "bald-pdb-source-names",
  "bald-pdb-uses",
  "bald-pe-arm64ec-names",
  "bald-pe-data-crcs",
@@ -19217,7 +19346,9 @@ dependencies = [
  "bald-pe-export",
  "bald-pe-image-layout",
  "bald-pe-locations",
+ "bald-pe-msvc-ltcg",
  "bald-pe-pdb",
+ "bald-pe-pdb-prepared",
  "bald-pe-pdb-synthetic",
  "bald-pe-resolve-target",
  "bald-pe-warning",
@@ -20925,6 +21056,7 @@ version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-codeview-type-stream",
  "bald-codeview-types",
  "bald-error",
  "bald-execution",
@@ -20936,13 +21068,18 @@ dependencies = [
  "bald-pdb-linker",
  "bald-pdb-model",
  "bald-pdb-msf",
+ "bald-pdb-msf-file",
  "bald-pdb-msf-write",
+ "bald-pdb-name-table",
  "bald-pdb-sections",
+ "bald-pdb-source-names",
  "bald-pdb-symbols",
  "bald-pdb-type-facts",
  "bald-pdb-type-merge",
  "bald-pdb-type-server",
  "bald-pdb-uses",
+ "bald-pe-pdb-prepared",
+ "bald-pe-pdb-rows",
  "bald-pe-warning",
  "bald-rayon",
  "bald-test-support-par",
@@ -20955,6 +21092,52 @@ version = "6.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-pdb-model",
+]
+
+[[package]]
+name = "bald-pe-pdb-prepared"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-codeview-types",
+ "bald-error",
+ "bald-execution",
+ "bald-input-file-name",
+ "bald-par",
+ "bald-pdb-index",
+ "bald-pdb-model",
+ "bald-pdb-msf",
+ "bald-pdb-msf-file",
+ "bald-pdb-msf-write",
+ "bald-pdb-source-names",
+ "bald-pdb-symbols",
+ "bald-pdb-type-facts",
+ "bald-pdb-type-merge",
+ "bald-pdb-type-server",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-pdb-rows"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-codeview-types",
+ "bald-error",
+ "bald-input-file-name",
+ "bald-par",
+ "bald-pdb-dbi",
+ "bald-pdb-index",
+ "bald-pdb-linker",
+ "bald-pdb-model",
+ "bald-pdb-sections",
+ "bald-pdb-source-names",
+ "bald-rayon",
+ "bald-test-support-par",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -21260,6 +21443,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-pe-icf-types",
  "bald-pe-placements",
  "bald-pe-section-order",
@@ -21595,7 +21779,9 @@ dependencies = [
  "bald-error",
  "bald-input-file-name",
  "bald-par",
+ "bald-par-in-order",
  "bald-pdb-model",
+ "bald-pdb-source-names",
  "bald-pe-comdat",
  "bald-pe-debug-relocations",
  "bald-pe-local-rvas",
@@ -21709,6 +21895,7 @@ dependencies = [
  "bald-pe-image-entry",
  "bald-pe-image-layout",
  "bald-pe-image-metadata",
+ "bald-pe-image-pdb",
  "bald-pe-image-relocations",
  "bald-pe-image-section-layout",
  "bald-pe-incr-ordered-merges",
@@ -21717,6 +21904,7 @@ dependencies = [
  "bald-pe-local-imports",
  "bald-pe-map",
  "bald-pe-pdb",
+ "bald-pe-pdb-prepared",
  "bald-pe-pseudo-reloc",
  "bald-pe-script-placement",
  "bald-pe-script-synthetic",

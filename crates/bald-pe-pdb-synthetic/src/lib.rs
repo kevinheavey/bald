@@ -10,6 +10,7 @@ use bald_pe_write_prepare::Prepared;
 use bstr::BString;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 pub struct Synthetic {
     pub imports: Vec<ImportModule>,
@@ -33,7 +34,7 @@ pub struct Inputs<'a> {
     /// linker's.
     pub inputs: &'a [Contribution],
     /// An import library's path as the PDB names it.
-    pub library: &'a dyn Fn(&str) -> String,
+    pub library: &'a (dyn Fn(&str) -> String + Sync),
     /// lld-link writes no `S_COFFGROUP`s for MinGW.
     pub groups: bool,
 }
@@ -130,20 +131,7 @@ pub fn synthetic(par: &bald_par::Par, inputs: &Inputs<'_>) -> Synthetic {
     {
         chunks.push(Chunk::new(rva(out) + offset, len));
     }
-    // A table an input provides (a MinGW import library's `.idata$N`) is
-    // that input's. A few sections hold hundreds of thousands of ranges.
-    let mut taken: Vec<(u16, u32, u32)> =
-        par.iter(inputs.inputs).map(|c| (c.section, c.offset, c.offset.saturating_add(c.size))).collect();
-    par.sort_unstable(&mut taken);
-    let free = |chunk: &Chunk| {
-        let Some((section, offset, _)) = image.place(chunk.rva) else {
-            return false;
-        };
-        let end = offset.saturating_add(chunk.size as u32);
-        let before = taken.partition_point(|&(other, start, _)| (other, start) < (section, end));
-        before == 0 || taken[before - 1].0 != section || taken[before - 1].2 <= offset
-    };
-    chunks.extend(image.chunks().into_iter().filter(free));
+    chunks.extend(unprovided(par, image.chunks(), &image, inputs.inputs));
     chunks.sort_unstable();
     chunks.dedup();
     out.contributions = bald_pe_pdb_chunks::contributions::<0>(&image, &chunks);
@@ -151,6 +139,48 @@ pub fn synthetic(par: &bald_par::Par, inputs: &Inputs<'_>) -> Synthetic {
         out.groups = groups(par, inputs, &image, &chunks);
     }
     out
+}
+
+/// The pieces of the image's tables that no input provides: one that does (a
+/// MinGW import library's `.idata$N`) has that piece for its own.
+fn unprovided(par: &bald_par::Par, pieces: Vec<Chunk>, image: &Image<'_>, inputs: &[Contribution]) -> Vec<Chunk> {
+    struct Piece {
+        chunk: Chunk,
+        section: u16,
+        start: u32,
+        end: u32,
+        /// The furthest end of this piece and those of its section before it.
+        reach: u32,
+        provided: AtomicBool,
+    }
+    let mut placed: Vec<Piece> = (pieces.into_iter())
+        .filter_map(|chunk| {
+            let (section, start, _) = image.place(chunk.rva)?;
+            let end = start.saturating_add(chunk.size as u32);
+            Some(Piece { chunk, section, start, end, reach: end, provided: AtomicBool::new(false) })
+        })
+        .collect();
+    placed.sort_by_key(|piece| (piece.section, piece.start));
+    for at in 1..placed.len() {
+        if placed[at].section == placed[at - 1].section {
+            placed[at].reach = placed[at].end.max(placed[at - 1].reach);
+        }
+    }
+    // Inputs are millions in a large link and pieces few: look each input up
+    // among the pieces rather than sort the inputs.
+    par.iter(inputs).with_min_len(1 << 12).for_each(|input| {
+        let end = input.offset.saturating_add(input.size);
+        let after = placed.partition_point(|piece| (piece.section, piece.start) < (input.section, end));
+        for piece in placed[..after].iter().rev() {
+            if piece.section != input.section || piece.reach <= input.offset {
+                break;
+            }
+            if piece.end > input.offset {
+                piece.provided.store(true, Relaxed);
+            }
+        }
+    });
+    (placed.into_iter()).filter(|piece| !piece.provided.load(Relaxed)).map(|piece| piece.chunk).collect()
 }
 
 /// Spans by (section, name, characteristics).

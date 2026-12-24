@@ -162,6 +162,7 @@ bald-code-addresses = { path = "crates/bald-code-addresses", version = "1.0.0" }
 bald-code-rewrite = { path = "crates/bald-code-rewrite", version = "4.0.0" }
 bald-codeview-incremental = { path = "crates/bald-codeview-incremental", version = "8.0.0" }
 bald-codeview-reindex = { path = "crates/bald-codeview-reindex", version = "6.0.0" }
+bald-codeview-type-stream = { path = "crates/bald-codeview-type-stream", version = "1.0.0" }
 bald-codeview-types = { path = "crates/bald-codeview-types", version = "6.0.0" }
 bald-eh-frame-pc-begin = { path = "crates/bald-eh-frame-pc-begin", version = "1.0.0" }
 bald-elf-amdgpu = { path = "crates/bald-elf-amdgpu", version = "1.0.0" }
@@ -174,6 +175,12 @@ bald-hash-slots = { path = "crates/bald-hash-slots", version = "1.1.0" }
 bald-coff = { path = "crates/bald-coff", version = "10.1.0" }
 bald-coff-archive = { path = "crates/bald-coff-archive", version = "5.0.0" }
 bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "3.0.0" }
+bald-par-in-order = { path = "crates/bald-par-in-order", version = "1.0.0" }
+bald-pdb-msf-copy = { path = "crates/bald-pdb-msf-copy", version = "1.0.0" }
+bald-pdb-msf-file = { path = "crates/bald-pdb-msf-file", version = "1.0.0" }
+bald-pe-image-pdb = { path = "crates/bald-pe-image-pdb", version = "1.0.0" }
+bald-pe-pdb-prepared = { path = "crates/bald-pe-pdb-prepared", version = "1.0.0" }
+bald-pe-pdb-rows = { path = "crates/bald-pe-pdb-rows", version = "1.0.0" }
 bald-zeroed = { path = "crates/bald-zeroed", version = "1.0.0" }
 bald-pe-placements = { path = "crates/bald-pe-placements", version = "1.0.0" }
 bald-pe-archive-names = { path = "crates/bald-pe-archive-names", version = "2.0.0" }
@@ -1091,6 +1098,8 @@ bald-pdb-model = { path = "crates/bald-pdb-model", version = "7.0.0" }
 bald-pdb-msf = { path = "crates/bald-pdb-msf", version = "3.1.0" }
 bald-pdb-msf-write = { path = "crates/bald-pdb-msf-write", version = "7.0.0" }
 bald-pdb-sections = { path = "crates/bald-pdb-sections", version = "6.0.0" }
+bald-pdb-name-table = { path = "crates/bald-pdb-name-table", version = "1.0.0" }
+bald-pdb-source-names = { path = "crates/bald-pdb-source-names", version = "1.0.0" }
 bald-pdb-symbols = { path = "crates/bald-pdb-symbols", version = "9.0.0" }
 bald-pdb-type-facts = { path = "crates/bald-pdb-type-facts", version = "1.0.0" }
 bald-pdb-type-giant = { path = "crates/bald-pdb-type-giant", version = "4.0.0" }
