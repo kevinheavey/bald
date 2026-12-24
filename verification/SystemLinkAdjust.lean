@@ -25,7 +25,7 @@ def meaning (r : Resolved) (d : Definition) : Result (Nat × InputSymbol) :=
 /-- With a place for the symbol of a constant, which belongs to no object. -/
 def housed (r : Resolved) (file : Nat) : Resolved :=
   if file < r.files.size then r else
-    {r with files := r.files.push ⟨"--defsym",r.machine,0,#[default],#[default],[],[],3,[],false,.empty,#[]⟩
+    {r with files := r.files.push ⟨"--defsym",r.machine,0,#[default],#[default],[],[],3,[],false,.empty,#[],false⟩
             names := r.names.push #[none], dropped := r.dropped.push {}}
 
 /-- Make a new symbol of a file the definition of a name. -/

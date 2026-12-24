@@ -363,18 +363,26 @@ def InputSymbol.notes (m : Machine) (file : ObjectFile) (dropped : HashSet Nat) 
     ⟨answers.headD s.name,undefined && s.binding != 2 || s.location == .common,true,false,m.variant s.other,s.visibility⟩ ::
       if file.loses dropped s then [] else (answers.drop 1).map fun name => {name, visibility := s.visibility}
 
-/-- GNU ld ignores the visibility of a strong definition that loses to an earlier one. -/
+/-- GNU ld ignores the visibility of a strong definition that loses to an earlier one, but not that of a copy whose group
+is dropped. -/
 def Choosing.overruled (c : Choosing) (f i : Nat) : Bool :=
   let s := c.files[f]!.symbols[i]!
   c.multiple && !c.strictest && s.binding == 1 && (s.location matches .inside _ | .absolute) &&
+    !c.files[f]!.loses c.dropped[f]! s &&
     match c.owner ((definedNames s.name).headD s.name) with
     | (.regular g j,false) => g != f || j != i
     | _ => false
 
-/-- What a symbol of a chosen object says. -/
+/-- What a symbol of a chosen object says. A definition that stays is hidden if --exclude-libs names its archive, for LLD only
+if it wins. -/
 def Choosing.mentions (c : Choosing) (f i : Nat) : List Note :=
-  let notes := c.files[f]!.symbols[i]!.notes c.machine c.files[f]! c.dropped[f]!
-  if c.overruled f i then notes.map fun n => {n with visibility := 0} else notes
+  let file := c.files[f]!
+  let s := file.symbols[i]!
+  let hidden := file.withheld && s.location != .undefined && !file.loses c.dropped[f]! s &&
+    (!c.strictest || ((c.owner ((definedNames s.name).headD s.name)).1 matches .common ..) ||
+      (c.owner ((definedNames s.name).headD s.name)).1 == .regular f i)
+  let seen := fun v => if c.overruled f i then 0 else if hidden then strict v 2 else v
+  (s.notes c.machine file c.dropped[f]!).map fun n => {n with visibility := seen n.visibility}
 
 /-- The names that a library cannot do without. -/
 def SharedFile.notes (l : SharedFile) : List Note :=
