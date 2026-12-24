@@ -426,6 +426,7 @@ bald-pe-incr-unwinds = { path = "crates/bald-pe-incr-unwinds", version = "1.0.0"
 bald-pe-selection-facts = { path = "crates/bald-pe-selection-facts", version = "5.0.0" }
 bald-parallel-reads = { path = "crates/bald-parallel-reads", version = "3.0.0" }
 bald-pe-symbol-plan = { path = "crates/bald-pe-symbol-plan", version = "7.0.0" }
+bald-pe-traditional-import = { path = "crates/bald-pe-traditional-import", version = "1.0.0" }
 bald-reloc-scan-amdgpu = { path = "crates/bald-reloc-scan-amdgpu", version = "3.0.0" }
 bald-relr-collect = { path = "crates/bald-relr-collect", version = "2.0.0" }
 bald-riscv-pcrel-pairs = { path = "crates/bald-riscv-pcrel-pairs", version = "7.0.0" }
@@ -1088,6 +1089,7 @@ bald-pe-auto-export = { path = "crates/bald-pe-auto-export", version = "10.0.0" 
 bald-pe-auto-import-loader = { path = "crates/bald-pe-auto-import-loader", version = "2.0.0" }
 bald-pe-binary-input = { path = "crates/bald-pe-binary-input", version = "1.0.0" }
 bald-pe-coff-symtab = { path = "crates/bald-pe-coff-symtab", version = "7.0.0" }
+bald-pe-coff-symtab-table = { path = "crates/bald-pe-coff-symtab-table", version = "1.0.0" }
 bald-pe-comdat = { path = "crates/bald-pe-comdat", version = "19.0.0" }
 bald-pe-command-symbols = { path = "crates/bald-pe-command-symbols", version = "21.0.0" }
 bald-pe-common-chunks = { path = "crates/bald-pe-common-chunks", version = "7.0.0" }
@@ -1495,6 +1497,7 @@ bald-sha256 = { path = "crates/bald-sha256", version = "1.0.0" }
 bald-shared-prefix = { path = "crates/bald-shared-prefix", version = "1.0.0" }
 bald-special-output = { path = "crates/bald-special-output", version = "5.0.0" }
 bald-stack-work = { path = "crates/bald-stack-work", version = "2.0.0" }
+bald-string-tail = { path = "crates/bald-string-tail", version = "1.0.0" }
 bald-subprocess = { path = "crates/bald-subprocess", version = "3.0.0" }
 bald-symbol-insertion = { path = "crates/bald-symbol-insertion", version = "19.0.0" }
 bald-symbol-insertion-names = { path = "crates/bald-symbol-insertion-names", version = "19.0.0" }
@@ -1553,9 +1556,7 @@ bald-resolve-extract-onepass = { path = "crates/bald-resolve-extract-onepass", v
 bald-resolve-extract-pipeline = { path = "crates/bald-resolve-extract-pipeline", version = "3.0.0" }
 bald-elf-gc-report = { path = "crates/bald-elf-gc-report", version = "28.0.0" }
 bald-library-script = { path = "crates/bald-library-script", version = "1.0.0" }
-bald-pe-coff-symtab-table = { path = "crates/bald-pe-coff-symtab-table", version = "1.0.0" }
 bald-pe-locations = { path = "crates/bald-pe-locations", version = "2.0.0" }
-bald-pe-traditional-import = { path = "crates/bald-pe-traditional-import", version = "1.0.0" }
 bald-version-codes = { path = "crates/bald-version-codes", version = "21.0.0" }
 bald-version-script-quoted = { path = "crates/bald-version-script-quoted", version = "2.0.0" }
 bald-version-script-scope = { path = "crates/bald-version-script-scope", version = "1.0.0" }
@@ -1569,10 +1570,11 @@ bald-wasm-archive-lto = { path = "crates/bald-wasm-archive-lto", version = "3.0.
 bald-wasm-archive-prefetch = { path = "crates/bald-wasm-archive-prefetch", version = "5.0.0" }
 bald-wasm-archive-resolve = { path = "crates/bald-wasm-archive-resolve", version = "3.0.0" }
 bald-wasm-args = { path = "crates/bald-wasm-args", version = "8.0.0" }
-bald-wasm-binary = { path = "crates/bald-wasm-binary", version = "8.1.0" }
+bald-wasm-binary = { path = "crates/bald-wasm-binary", version = "8.2.0" }
 bald-wasm-code-relocs = { path = "crates/bald-wasm-code-relocs", version = "13.0.0" }
 bald-wasm-compress = { path = "crates/bald-wasm-compress", version = "15.0.0" }
 bald-wasm-const-expr = { path = "crates/bald-wasm-const-expr", version = "9.0.0" }
+bald-wasm-customs = { path = "crates/bald-wasm-customs", version = "1.0.0" }
 bald-wasm-data-order = { path = "crates/bald-wasm-data-order", version = "7.0.0" }
 bald-wasm-definitions = { path = "crates/bald-wasm-definitions", version = "8.0.0" }
 bald-wasm-dso = { path = "crates/bald-wasm-dso", version = "11.0.0" }
@@ -1653,6 +1655,7 @@ bald-wasm-select = { path = "crates/bald-wasm-select", version = "3.0.0" }
 bald-wasm-shared = { path = "crates/bald-wasm-shared", version = "5.0.0" }
 bald-wasm-strings = { path = "crates/bald-wasm-strings", version = "6.0.0" }
 bald-wasm-stubs = { path = "crates/bald-wasm-stubs", version = "15.0.0" }
+bald-wasm-symbol-ranks = { path = "crates/bald-wasm-symbol-ranks", version = "1.0.0" }
 bald-wasm-tables = { path = "crates/bald-wasm-tables", version = "4.0.0" }
 bald-wasm-type-check = { path = "crates/bald-wasm-type-check", version = "8.0.0" }
 bald-wasm-types = { path = "crates/bald-wasm-types", version = "10.0.0" }

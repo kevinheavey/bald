@@ -114,11 +114,20 @@ pub struct Linked {
     pub data_end: u64,
     /// Where room after the data must stop (`Options::room_limit`).
     pub room_limit: u64,
+    /// The link's pool, to write a large module with.
+    pub workers: Option<bald_wasm_inputs::inputs::ArchivePool>,
 }
 
 impl Linked {
     pub fn new(bytes: Vec<u8>) -> Self {
-        Self { image: Image::Full(bytes), placed: None, facts: Default::default(), data_end: 0, room_limit: 0 }
+        Self {
+            image: Image::Full(bytes),
+            placed: None,
+            facts: Default::default(),
+            data_end: 0,
+            room_limit: 0,
+            workers: None,
+        }
     }
 }
 

@@ -537,6 +537,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     || !opts.trace_symbols.is_empty()
                     || lazy_constraints())
                     && let Some((order, rebound)) = wasm_ld_order(Reorder {
+                        pool: (par, archive_pool.as_deref()),
                         sources,
                         report_order: &mut report_order,
                         extraction_rows: &mut extraction_rows,
@@ -671,6 +672,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     }))
 }
 struct Reorder<'x, 'a> {
+    pool: (&'x bald_par::Par, Option<&'x rayon::ThreadPool>),
     sources: Sources<'x, 'a>,
     extraction_rows: &'x mut Vec<bald_wasm_why_replay::Row>,
     report_order: &'x mut Vec<(usize, Option<usize>)>,
@@ -844,6 +846,7 @@ fn first_met(
 /// and whether COMDAT selection changed.
 fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     let Reorder {
+        pool: (par, pool),
         sources,
         extraction_rows,
         report_order,
@@ -865,57 +868,8 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
         *unselected = order.unselected;
         return None;
     }
-    let offers = bald_wasm_load_order_types::Offers::new(&order, definitions);
-    // Symbol insertion order differs from object layout order: lazy offers
-    // and bitcode metadata have already inserted names before their bodies.
-    // Scanning recorded most symbols' name IDs; reuse them rather than hashing
-    // every name again, and look up only the rest (generated objects). No
-    // ordering reads a defined local's rank: emit and exports skip locals, and
-    // import ordering ranks only symbols whose index is an import's.
-    let mut recorded = Vec::new();
-    for (oi, object) in objects.iter_mut().enumerate() {
-        object.symbol_end_rank = order.object_end_rank(oi);
-        recorded.clear();
-        recorded.resize(object.symbols.len(), usize::MAX);
-        for symbol in symbols.get(oi) {
-            if let Some(slot) = recorded.get_mut(symbol.index as usize) {
-                *slot = symbol.id as usize;
-            }
-        }
-        object.symbol_ranks = (object.symbols.iter().zip(&recorded))
-            .map(|(symbol, &id)| {
-                let same = |name: &str| std::ptr::eq(name, symbol.name) || name == symbol.name;
-                let id = if id != usize::MAX && same(names.get(id)) {
-                    Some(id)
-                } else if symbol.local() && !symbol.undefined() {
-                    None
-                } else {
-                    names.find(symbol.name)
-                };
-                id.and_then(|id| order.symbol_ranks.get(id).copied()).unwrap_or(usize::MAX)
-            })
-            .collect();
-        object.lazy_offers.clear();
-        for &si in &object.import_constraints {
-            let id = (recorded.get(si).copied().filter(|&id| id != usize::MAX))
-                .or_else(|| names.find(object.symbols[si].name));
-            if let Some(member) = id.and_then(|id| providers.first_provider(id))
-                && let Some(&listed) = order.offered.get(member).filter(|&&listed| listed != usize::MAX)
-            {
-                object.lazy_offers.push((si, listed));
-            }
-        }
-        object.weak_offers.clear();
-        for (si, symbol) in object.symbols.iter().enumerate() {
-            if symbol.kind != 0 || !symbol.undefined() || !symbol.weak() || symbol.local() {
-                continue;
-            }
-            let id = (recorded.get(si).copied().filter(|&id| id != usize::MAX)).or_else(|| names.find(symbol.name));
-            if let Some(listed) = id.and_then(|id| offers.listed(providers.first_provider(id)?, id)) {
-                object.weak_offers.push((si, listed));
-            }
-        }
-    }
+    let known = bald_wasm_symbol_ranks::Names { names, symbols, definitions, providers };
+    bald_wasm_symbol_ranks::assign(par, pool, objects, &order, &known);
     for object in objects.iter_mut() {
         object.shared_weak.clear();
     }

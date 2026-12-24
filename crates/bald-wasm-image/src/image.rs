@@ -51,7 +51,7 @@ pub fn image(
             custom_offsets,
             custom_sizes: _,
         },
-    ) = bald_wasm_image_layout::layout::prepare(input, provisional)?;
+    ) = bald_wasm_image_layout::layout::prepare(par, input, provisional)?;
     let init_memory_id = function_layout.init_memory_id();
     let Image {
         memory,
@@ -768,10 +768,7 @@ pub fn image(
         custom_output[at].replace(&pool.bytes);
     }
     drop(custom_index);
-    Custom::reserve(&mut output, custom_output.iter());
-    for custom in custom_output {
-        custom.write(&mut output);
-    }
+    bald_wasm_customs::append(par, archive_pool.as_deref(), &mut output, custom_output);
     if opts.emit_relocs {
         bald_wasm_emit::emit::Final {
             opts,

@@ -367,7 +367,7 @@ fn link_impl<'a>(
             }
         }
     }
-    normalize_import_signatures(&mut objects, &active, &defs, |name| {
+    normalize_import_signatures(par, archive_pool.as_deref(), &mut objects, &active, &defs, |name| {
         let name = wrap::output_name(opts, name);
         let library = &libraries[*shared_definitions.get(name)?];
         match library.exports[name].kind {

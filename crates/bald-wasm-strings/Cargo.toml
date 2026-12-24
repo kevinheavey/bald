@@ -18,7 +18,13 @@ bald-input-name.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
 bald-name-table.workspace = true
+bald-par.workspace = true
+bald-string-tail.workspace = true
+rayon.workspace = true
 bald-binary-read.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

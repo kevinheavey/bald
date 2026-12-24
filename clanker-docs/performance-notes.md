@@ -9133,6 +9133,39 @@ showed work that small ones hide. Medians of 7 interleaved runs, ms:
   took 30-70 ms on one thread, mostly in cache misses. They now find the few
   objects in parallel and handle those in input order as before.
 
+## Large WebAssembly links (Ryzen 9 7950X3D, 2026-12-24)
+
+ruff's `ruff_wasm` and `ty_wasm` crates, built for `wasm32-unknown-unknown`,
+are the first real Wasm links measured here with more than 100 MB of input.
+They used one or two CPUs in every phase. Medians of 7 interleaved runs, ms:
+
+| Link | Before | After | rust-lld 1.100 |
+|---|---:|---:|---:|
+| `ty_wasm`, debug info (195 MB) | 594 | 357 | 923 |
+| `ruff_wasm`, debug info (93 MB) | 320 | 222 | 535 |
+| `ty_wasm`, release (37 MB) | 165 | 121 | 291 |
+
+- **The pool was sized by the first archive read.** A small one gave a link
+  of 490 MB three or four workers. Archives of 96 MB or more in all now ask
+  for every worker. A lower limit is wrong for small Rust programs, which
+  read little of the 25 MB of standard library they link: 24 MB made
+  `core-rust-collections` take 7.5 ms, not 5.1. Reading the size of every
+  object as well cost 256 small ones 0.6 ms.
+- **Debug strings** were merged on one thread (80 ms of `ty_wasm`). They are
+  now split into batches, made unique in 64 tables by hash, and laid out by
+  `bald-string-tail`: sorted by their reversed bytes, a string that ends any
+  earlier one ends the one before it, so each chunk is laid out on its own.
+- **Joining custom sections, and writing the module.** The sections are
+  copied in parallel, with room for the metadata that follows (without it,
+  appending the names copied the whole module again: 80 ms). A module of
+  16 MB or more is written through a mapping, by 4 threads: 49 ms, against
+  87 ms for `write`; 22 threads took 53.
+- **Export order** hashed every symbol name to rank a few exports. It now
+  keeps only the exported names.
+
+What is left is spread thin: about 180 ms of `ty_wasm` runs on one thread,
+in 20 passes of 2-10 ms each.
+
 ### Reusing a link with a large map
 
 A link whose map was over 64 MB was never reused, nor one whose cache left

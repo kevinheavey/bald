@@ -4,9 +4,8 @@ use crate::{Options, object::Object};
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::nul_strings::NulStrings;
 use bald_input_archive::display_name as member;
-use bald_name_table::NameEntry;
+use bald_par::Par;
 use hashbrown::HashMap;
-use hashbrown::HashTable;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
@@ -49,25 +48,6 @@ impl PieceIndex {
             Self::Dense(values) => values.get(&key).map(|index| index.get() - 1),
             Self::Sparse(values) => values.get(&key).copied(),
         }
-    }
-}
-
-// Borrow input bytes for deduplication; shared interning checks byte equality
-// even on hash collisions and preserves the hash when growing the table.
-struct Entry {
-    id: usize,
-    hash: u64,
-}
-impl NameEntry<Vec<&[u8]>> for Entry {
-    type Id = usize;
-    fn name<'a>(&'a self, storage: &'a Vec<&[u8]>) -> &'a [u8] {
-        storage[self.id]
-    }
-    fn hash(&self, _: &Vec<&[u8]>) -> u64 {
-        self.hash
-    }
-    fn id(&self) -> usize {
-        self.id
     }
 }
 
@@ -129,7 +109,7 @@ impl Strings {
     pub fn new(opts: &Options, objects: &[Object], data: &[(usize, usize)]) -> Result<Self> {
         let mut groups = Groups::new();
         if opts.module.optimize == 0 {
-            return Self::merge(groups);
+            return Self::merge(None, groups);
         }
         for &(oi, di) in data {
             let d = &objects[oi].data[di];
@@ -139,9 +119,16 @@ impl Strings {
                 groups.entry(name).or_default().push(((oi, di), d.bytes));
             }
         }
-        Self::merge(groups)
+        Self::merge(None, groups)
     }
-    pub fn custom(opts: &Options, objects: &[Object], active: &[bool]) -> Result<CustomStrings> {
+    /// The merged debug strings, on `pool` if the link has one.
+    pub fn custom(
+        par: &Par,
+        pool: Option<&rayon::ThreadPool>,
+        opts: &Options,
+        objects: &[Object],
+        active: &[bool],
+    ) -> Result<CustomStrings> {
         let mut groups = Groups::new();
         if opts.module.optimize != 0 {
             for (oi, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
@@ -169,81 +156,27 @@ impl Strings {
                 }
             }
         }
-        let mut result = Self::merge(groups)?;
+        let mut result = match pool {
+            Some(pool) => par.install_in(pool, |par| Self::merge(Some(par), groups)),
+            None => Self::merge(None, groups),
+        }?;
         for pool in &mut result.pools {
             pool.base = Some(0);
         }
         Ok(CustomStrings(result))
     }
-    fn merge(groups: Groups<'_>) -> Result<Self> {
+    fn merge(par: Option<&Par>, groups: Groups<'_>) -> Result<Self> {
         let mut result = Self { pools: vec![], index: PieceIndex::new(&groups), pieces: Vec::new() };
         for (name, inputs) in groups {
-            let inputs = inputs
-                .into_iter()
-                .map(|(key, bytes)| Ok((key, NulStrings::new(bytes).context("invalid mergeable string range")?)))
-                .collect::<Result<Vec<_>>>()?;
-            let mut table = HashTable::new();
-            let mut unique = Vec::new();
-            let mut mapped = Vec::new();
-            for (key, input) in inputs {
-                let mut start = 0;
-                let mut pieces = Vec::new();
-                for string in input.strings_with(bald_input_name::find_nul) {
-                    let hash = bald_name_table::hash_bytes(string);
-                    let id = bald_name_table::intern(&mut table, &mut unique, hash, string, |values, bytes, id| {
-                        values.push(bytes);
-                        Some(Entry { id, hash })
-                    })
-                    .expect("string IDs fit the allocated table");
-                    pieces.push((start, id));
-                    start += string.len() as u64;
-                }
-                mapped.push((key, input.bytes().len() as u64, pieces));
+            let mut contents = Vec::with_capacity(inputs.len());
+            for &(_, bytes) in &inputs {
+                contents.push(NulStrings::new(bytes).context("invalid mergeable string range")?.bytes());
             }
-            // Store reverse keys together: one allocation per pool rather
-            // than per distinct string. Sorting borrows slices from the arena.
-            let mut reversed = Vec::<u8>::with_capacity(unique.iter().map(|bytes| bytes.len()).sum());
-            for bytes in &unique {
-                reversed.extend(bytes.iter().rev());
-            }
-            let mut remaining = reversed.as_slice();
-            let mut order: Vec<_> = unique
-                .iter()
-                .enumerate()
-                .map(|(id, bytes)| {
-                    let (key, rest) = remaining.split_at(bytes.len());
-                    remaining = rest;
-                    (key, id)
-                })
-                .collect();
-            order.sort_unstable_by(|a, b| b.0.cmp(a.0));
-            let order: Vec<_> = order.into_iter().map(|(_, id)| id).collect();
-            drop(reversed);
-            let mut bytes = Vec::new();
-            let mut offsets = vec![0; unique.len()];
-            let mut previous: Option<(usize, u64)> = None;
-            for id in order {
-                let string = unique[id];
-                let offset = if let Some((owner, base)) = previous
-                    && unique[owner].ends_with(string)
-                {
-                    base + (unique[owner].len() - string.len()) as u64
-                } else {
-                    let offset = bytes.len() as u64;
-                    bytes.extend_from_slice(string);
-                    previous = Some((id, offset));
-                    offset
-                };
-                offsets[id] = offset;
-            }
+            let (bytes, offsets) = crate::merge::merge(par, &contents);
             let pool = result.pools.len();
-            for (key, size, pieces) in mapped {
+            for ((key, bytes), offsets) in inputs.into_iter().zip(offsets) {
                 result.index.insert(key, result.pieces.len());
-                result.pieces.push(Pieces {
-                    pool,
-                    offsets: pieces.into_iter().map(|(start, id)| (start, offsets[id])).collect(),
-                    size,
-                });
+                result.pieces.push(Pieces { pool, offsets, size: bytes.len() as u64 });
             }
             result.pools.push(Pool { name: name.into(), bytes, base: None });
         }
@@ -310,7 +243,7 @@ mod tests {
                     .or_default()
                     .push(((key.0 + row_shift, key.1 + column_shift), bytes));
             }
-            Strings::merge(groups).unwrap()
+            Strings::merge(None, groups).unwrap()
         };
         let mut dense = make(0, 0);
         assert!(matches!(dense.index, PieceIndex::Dense(_)));
@@ -350,7 +283,7 @@ mod tests {
                 assert_eq!(other.address((row + rows, column + columns), 0), None);
             }
         }
-        let empty = Strings::merge(Groups::new()).unwrap();
+        let empty = Strings::merge(None, Groups::new()).unwrap();
         assert_eq!(empty.pool((0, 0)), None);
         assert_eq!(empty.address((0, 0), 0), None);
     }
@@ -399,7 +332,7 @@ mod tests {
                 offsets.insert(key, offset);
             }
             let group = inputs.iter().enumerate().map(|(i, input)| ((0, i), input.as_slice())).collect();
-            let mut pool = Strings::merge(BTreeMap::from([("data", group)])).unwrap();
+            let mut pool = Strings::merge(None, BTreeMap::from([("data", group)])).unwrap();
             assert_eq!(pool.pools[0].bytes, expected, "seed {seed}");
             pool.pools[0].base = Some(4096);
             for (i, input) in inputs.iter().enumerate() {

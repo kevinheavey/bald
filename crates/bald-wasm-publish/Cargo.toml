@@ -17,6 +17,10 @@ bald-input-cache-io.workspace = true
 bald-special-output.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-output.workspace = true
+rayon.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+memmap2.workspace = true
 
 [lints]
 workspace = true
