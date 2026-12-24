@@ -353,6 +353,56 @@ theorem read_sound {m : Machine} {startup : Option (Nat × Nat)} (ok : read b m 
       exact ⟨⟨yes.1.1,rfl,yes.2⟩,yes.1.2⟩
     next => contradiction
 
+variable {v b} in
+/-- The dynamic section leads to the tags and versions of the view. -/
+theorem read_dynamic {m : Machine} (ok : read b m none = .ok v) :
+    ∃ s, v.segments.filter (·.kind == 2) = [s] ∧ directory m b s = .ok v.tags ∧
+      names m.read b v.segments v.tags = .ok (v.versions,v.optional,v.own) ∧ v.machine = m := by
+  unfold read at ok
+  obtain ⟨w,parsed,ok⟩ := CoreLink.bind_ok.mp ok
+  split at ok
+  case isFalse => cases ok
+  cases ok
+  dsimp only
+  unfold parse at parsed
+  dsimp only at parsed
+  obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+  split at parsed
+  case h_2 no => simp at no
+  case h_3 =>
+    obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+    obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+    cases parsed
+  rename_i s found _
+  obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+  obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+  obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+  obtain ⟨ts,led,parsed⟩ := CoreLink.bind_ok.mp parsed
+  obtain ⟨x,same,parsed⟩ := CoreLink.bind_ok.mp parsed
+  cases same
+  obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+  split at parsed
+  case h_2 => cases parsed
+  obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+  obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+  split at parsed
+  case h_4 => obtain ⟨_,no,_⟩ := CoreLink.bind_ok.mp parsed; cases no
+  case h_3 =>
+    obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+    split at parsed
+    case h_2 => obtain ⟨_,no,_⟩ := CoreLink.bind_ok.mp parsed; cases no
+    obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+    obtain ⟨⟨_,_,_⟩,found_,parsed⟩ := CoreLink.bind_ok.mp parsed
+    obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+    cases parsed
+    exact ⟨s,found,led,found_,rfl⟩
+  all_goals
+    obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+    obtain ⟨⟨_,_,_⟩,found_,parsed⟩ := CoreLink.bind_ok.mp parsed
+    obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+    cases parsed
+    exact ⟨s,found,led,found_,rfl⟩
+
 /-- The loader clears this span, or the file stores zeros there. -/
 def zeros (a n : Nat) : Bool :=
   (v.access.any fun (s,_,_) => s.kind == 1 && s.vaddr+s.filesz ≤ a && a+n ≤ s.vaddr+s.memsz) ||
