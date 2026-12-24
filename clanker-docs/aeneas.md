@@ -745,6 +745,11 @@ The suite replaced 379 Kani harnesses:
   ranks, with zero-filled orphans after `.bss` (`sorted`). So protected sections come before other writable ones (`before`),
   if each rank fits the protection (`Fits`). That holds because `order_sections` changes the ranks of `.toc`, `.got2`
   and `.igot`; it is not translated. The later moves of notes are not covered.
+  A test of 423,818 pairs of sections through the shipped sort found these exceptions to `Fits`, which a proof has to exclude:
+  protected names with the flag for large data (ranks 41 and 42), zero-filled tables such as `.ctors` (rank 40),
+  `SHF_TLS` on names that are not thread-local, and writable sections called `.plt`, `.iplt`, `.plt.got` or `.plt.sec`. In 408 links of
+  dynamic programs with 102 such sections, by Bald and GNU ld, RELRO never covered `.data` or `.bss`. A protected section with
+  the large flag loses its protection in Bald, but not in GNU ld.
 - [LayoutRows](../verification/aeneas/LayoutRows.lean): `rowed` gives `HeaderImage.Rowed`, which the header proof assumes, and
   `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
   unwind index and SFrame data are loaded and have bytes, only loaded sections ask for a NUMA node, and the
