@@ -242,6 +242,12 @@ fn drop_unreferenced_hidden_versions(
     });
 }
 
+/// Without a dynamic section no loader fills in a slot, so what `-E` or a
+/// dynamic list exports binds locally too.
+pub fn localize_static(globals: usize, bindings: (&mut GlobalSet, &mut [u8], &mut Vec<GlobalId>)) {
+    localize_dropped_tls(&[], globals, false, bindings);
+}
+
 /// DSO selection can remove an executable TLS export's only nominator.
 fn localize_dropped_tls(
     exports: &[GlobalId],

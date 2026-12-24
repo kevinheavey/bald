@@ -267,7 +267,13 @@ pub fn build_dynamic_shape(
         metadata.ppc64_multi_toc = notoc_plt || opts.scan.ppc64_tocs.is_some();
         metadata.gnu_hidden_calls = gnu_hidden_calls.map(Into::into);
         if metadata.needed_off.is_empty() && !lld && !requires_metadata {
-            DynamicMetadataState::Disabled(metadata.preemptible)
+            // `--as-needed` left no library, so this program is static after all.
+            let mut preemptible = metadata.preemptible;
+            bald_layout_dyn_scan::localize_static(
+                access.get().globals.len(),
+                (&mut preemptible, &mut global_flags, &mut import_order),
+            );
+            DynamicMetadataState::Disabled(preemptible)
         } else {
             DynamicMetadataState::Enabled(metadata)
         }

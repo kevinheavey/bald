@@ -618,6 +618,13 @@ pub fn run<'link>(
             resolve.symbols.ld_lld,
         );
         resolution.moving_absolute_assigned = kinds.moving_absolute(resolve.symbols.ld_lld);
+        let rebased = bald_elf_absolute_assignments::rebased(
+            &resolution.moving_absolute_assigned,
+            script,
+            files,
+            &resolution,
+            dsos,
+        );
         // Linker definitions that are numbers (`.sizeof.X`) stay absolute.
         for (kept, assigned) in
             [(&mut resolution.absolute_assigned, kinds.absolute), (&mut resolution.fixed_assigned, kinds.fixed)]
@@ -628,6 +635,14 @@ pub fn run<'link>(
         }
         resolution.script_symbols =
             bald_script_symbol_types::script_symbols(script, files, &mut resolution, resolve.symbols.ld_lld);
+        // Data words and `.dynsym` move these with the image. For a thread-local
+        // name, the loader takes only the offset.
+        resolution.absolute_assigned = (resolution.absolute_assigned.iter().copied())
+            .filter(|id| {
+                rebased.binary_search(id).is_err()
+                    || resolution.script_symbol(*id).is_some_and(|symbol| symbol.sym_type == bald_elf_types::STT_TLS)
+            })
+            .collect();
     }
     bald_elf_absolute_assignments::numeric_assignments(resolve.defsyms, &mut resolution, resolve.symbols.ld_lld);
     bald_elf_common_policy::warnings::warn_common(

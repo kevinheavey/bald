@@ -742,7 +742,7 @@ fn defsym_expressions_are_script_assignments() {
 /// that does not is left alone, as is an explicit `ABSOLUTE(dv)` (as in ld
 /// and lld). The symbol table says what GNU ld's does:
 /// `dv + 8` is absolute there. (ld then leaves the pointer unrelocated,
-/// which breaks it at run time; lld relocates it. Bald follows the selected frontend.) A
+/// which breaks it at run time; Bald relocates it in both modes, as lld does.) A
 /// PC-relative reference to any of them is accepted, as ld accepts one.
 #[test]
 fn defsym_expressions_in_pie_relocate_what_moves_with_the_image() {
@@ -756,7 +756,7 @@ fn defsym_expressions_in_pie_relocate_what_moves_with_the_image() {
     for (defsym, absolute, relocated) in [
         ("x=dv", false, true),
         ("x=dv+SIZEOF(.data)", false, true),
-        ("x=dv+8", true, false),
+        ("x=dv+8", true, true),
         ("x=ABSOLUTE(dv)", true, false),
         ("x=dv-dv", true, false),
         ("x=SIZEOF(.data)+1", true, false),
@@ -8554,18 +8554,20 @@ fn lld_region_grows_by_a_section_placed_below_it() {
     assert_eq!(addr(".text2"), 0x800009, "{table:?}");
 }
 
-/// GNU reads a symbol set from `.` outside output sections as a number
-/// while it evaluates: `y = x` is absolute, as Bald's symbol table said,
-/// yet its relocation planning gave `y` a RELATIVE in a PIE, so a pointer
-/// to it moved with the image.
+/// GNU reads a symbol set from `.` outside output sections as a number, so
+/// `y = x` is absolute in the symbol table. It is still an address in the
+/// image: Bald relocates a pointer to it, as lld does and ld doesn't.
 #[test]
-fn gnu_copy_of_a_top_level_dot_symbol_is_not_relocated() {
+fn copy_of_a_top_level_dot_symbol_moves_with_the_image() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad y\n");
-    let exe = link_ok(&t, "copy", "SECTIONS { x = .; y = x; } INSERT AFTER .text;\n", &["-flavor", "ld.bfd", "-pie"]);
-    let relocations = readelf_ok(&["-rW"], &exe);
-    assert!(!relocations.contains("R_X86_64_RELATIVE"), "{relocations}");
-    assert_eq!(contents(&exe, ".data"), sym(&exe, "y").to_le_bytes());
+    let script = "SECTIONS { x = .; y = x; } INSERT AFTER .text;\n";
+    for flavor in ["ld.bfd", "ld.lld"] {
+        let exe = link_ok(&t, "copy", script, &["-flavor", flavor, "-pie"]);
+        let relocations = readelf_ok(&["-rW"], &exe);
+        assert!(relocations.contains("R_X86_64_RELATIVE"), "{flavor}: {relocations}");
+        assert_eq!(contents(&exe, ".data"), sym(&exe, "y").to_le_bytes(), "{flavor}");
+    }
 }
 
 /// An LLD header table sized for the LOADs the layout settled on holds

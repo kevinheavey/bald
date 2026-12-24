@@ -422,6 +422,13 @@ pub fn write_symbols<'link>(
                             .map_or(SHN_ABS, |(i, _)| sec_shndx[i])
                     }
                     None if resolution.undefined_assigned.binary_search(&gidx).is_ok() => SHN_UNDEF,
+                    // `--defsym g=v+8` moves with the image. GNU ld writes
+                    // SHN_ABS, to which glibc doesn't add the load address.
+                    None if resolution.moving_absolute_assigned.binary_search(&gidx).is_ok()
+                        && resolution.absolute_assigned.binary_search(&gidx).is_err() =>
+                    {
+                        section_of_value(assigned.resolved_value()).unwrap_or(SHN_ABS)
+                    }
                     // Layout has evaluated import aliases against COPY/PLT storage.
                     // Its owner supersedes the pre-layout expression classification.
                     None if let Some(&index) =

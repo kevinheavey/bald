@@ -130,6 +130,10 @@ theorem name_group_returns {s} : Returns (bald_section_class.features.name_group
   unfold bald_section_class.features.name_group
   through
 
+@[returns ↓] theorem split_dwarf_returns {s} : Returns (bald_section_class.features.split_dwarf s) := by
+  unfold bald_section_class.features.split_dwarf
+  through
+
 theorem excluded_modes_returns {x s} : Returns (bald_section_class.features.excluded_modes x s) := by
   unfold bald_section_class.features.excluded_modes
   through
