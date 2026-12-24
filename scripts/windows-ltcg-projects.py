@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from statistics import median
-from time import perf_counter
+from time import perf_counter, sleep
 
 from msvc_ltcg_bench import fetch, fetch_zlib
 
@@ -20,6 +20,18 @@ def _unlink_if_exists(path):
         path.unlink()
     except FileNotFoundError:
         pass
+
+
+def _unlink_linker(path):
+    """Bald's worker still runs from `path` for a moment after its link is done."""
+    end = perf_counter() + 60
+    while True:
+        try:
+            return _unlink_if_exists(path)
+        except PermissionError:
+            if perf_counter() > end:
+                raise
+            sleep(0.2)
 
 
 def _clean_outputs(directory, stem):
@@ -284,7 +296,7 @@ def main():
         linker = root / "link.exe"
         shutil.copyfile(args.bald, linker)
         if args.work_dir is not None:
-            stack.callback(_unlink_if_exists, linker)
+            stack.callback(_unlink_linker, linker)
         if args.project == "sqlite":
             sqlite(root, linker, args.rounds)
         elif args.project == "llvm":

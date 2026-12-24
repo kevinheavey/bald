@@ -49,6 +49,8 @@ def session(debugger):
         process.Kill()
     for _, _, name in stops:
         point = target.BreakpointCreateByName(name)
+        for location in point:
+            print(f"@@ place {name} {location.GetAddress().GetFunction().GetStartAddress().GetFileAddress():x}")
         places = [p.GetAddress().GetLineEntry() for p in point]
         seen.append({"at": f"name {name}", "frames": sorted(f"{p.GetFileSpec().GetFilename()}:{p.GetLine()}" for p in places),
                      "locals": {}})

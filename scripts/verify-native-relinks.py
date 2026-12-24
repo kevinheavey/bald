@@ -322,6 +322,7 @@ class Msvc(Toolchain):
             script += ["g", ".echo @@ stop", "k", "t", f".echo @@ step {name}", "k", "p", "p", ".echo @@ next", "k", "dv", "gu",
                        ".echo @@ out", "k"]
         module = "shapes" if program.library else "out"
+        script += [f'.printf "@@ place {name} %x\\n", {module}!{name} - {module}' for _, _, name in stops]
         script += [".echo @@ names", *(f"x {module}!{name}" for _, _, name in stops), "q", ""]
         (where / "debug.txt").write_text("\n".join(script))
         text = run([self.cdb(), "-y", where, "-srcpath", where.parent / "src", "-cf", where / "debug.txt", where / self.exe], where,
@@ -382,7 +383,7 @@ class Session:
         self.knobs = {name: 0 for name in program.knobs}
         self.kinds, self.refused = Counter(), Counter()
         self.problems = []
-        self.left = {}
+        self.left, self.places = {}, {}
 
     def values(self):
         return {name: values[self.knobs[name]] for name, values in self.program.knobs.items()}
@@ -510,9 +511,11 @@ class Session:
                     self.toolchain.check(self.root / arm.name / image)
                 except Failure as failure:
                     self.note(step, f"{arm.name}: {failure}")
-        if self.args.debug and self.toolchain.debug:
-            self.debug(step)
-        print(f"{self.program.name} {step}: {[kind_of(t) for t in texts]}", flush=True)
+        moved = self.debug(step) if self.args.debug and self.toolchain.debug else []
+        if moved and "patch-link" in map(kind_of, texts):
+            self.kinds["patches that moved a function stepped into"] += 1
+            moved = f", moved {' '.join(moved)}"
+        print(f"{self.program.name} {step}: {[kind_of(t) for t in texts]}{moved or ''}", flush=True)
 
     def debug(self, step):
         stops = stops_of(self.program, self.sources)
@@ -532,6 +535,8 @@ class Session:
         if seen["cached"] != seen["clean"]:
             different = [(a, b) for a, b in zip(seen["cached"], seen["clean"]) if a != b]
             self.note(step, f"the debugger saw other things: {json.dumps(different, indent=1)}")
+        before, self.places = self.places, dict(re.findall(r"^@@ place (\w+) ([0-9a-f]+)\s*$", texts["cached"], re.M))
+        return [name for name, place in self.places.items() if before.get(name, place) != place]
 
     def edits(self):
         rng = random.Random(f"{self.args.seed} {self.program.name}")
