@@ -30,4 +30,4 @@ bald-process-lifetime.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
 libc.workspace = true
-rustix = { workspace = true, features = ["process"] }
+rustix = { workspace = true, features = ["process", "stdio"] }

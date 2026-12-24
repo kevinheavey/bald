@@ -11,7 +11,7 @@ const MEMBER: &str = "an archive.a(member.o)";
 const OUTPUT: &str = "generated object.o";
 
 fn load<'a>(path: &str, mode: u8, isolated: bool) -> Result<Host<'a>> {
-    let opts = [format!("mode={mode}"), OUTPUT.into()];
+    let opts = [format!("mode={mode}"), format!("until={}", std::process::id()), OUTPUT.into()];
     if isolated {
         static SESSION: bald_par::Turnstile = bald_par::Turnstile::new();
         Host::isolated(path, &opts, "out", OutputKind::Executable, &[], Rc::new(SESSION.enter()))
@@ -79,7 +79,10 @@ fn check(path: &str, isolated: bool) -> Result<()> {
         assert_eq!(failure.status, 3);
     }
     let tail = vec![0u8; 2 << 20];
-    for mode in [2, 3, 9, 10] {
+    // The process mode 13 leaves behind lives as long as this test. The link
+    // must not wait for it to learn that its host ended.
+    let modes: &[u8] = if isolated { &[2, 3, 9, 10, 13] } else { &[2, 3, 9, 10] };
+    for &mode in modes {
         let mut host = load(path, mode, isolated)?;
         let error = match mode {
             2 => host.claim_many(&[(MEMBER, DATA), ("tail.o", &tail)]).unwrap_err(),
@@ -91,7 +94,7 @@ fn check(path: &str, isolated: bool) -> Result<()> {
         };
         let expected = match mode {
             2 => "LTO plugin claim_file failed (3)",
-            3 => "LTO plugin compilation failed (3)",
+            3 | 13 => "LTO plugin compilation failed (3)",
             9 => "produced no object files",
             _ => "failed during claim",
         };

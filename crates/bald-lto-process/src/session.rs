@@ -1,15 +1,31 @@
-//! Tie a worker to its link: it ends when the link does.
+//! Tie a worker to its link: it ends when the link does, and no process its
+//! plugin forks can keep the link's socket open.
 use std::fs::File;
 use std::io;
+use std::os::fd::{AsFd as _, AsRawFd as _};
 #[cfg(target_os = "linux")]
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+
+/// The socket an executed worker is given as its standard input.
+pub fn from_stdin() -> io::Result<File> {
+    let socket = std::io::stdin().as_fd().try_clone_to_owned()?;
+    // A program the plugin starts must neither read the session nor, by
+    // outliving this process, keep it open.
+    if let Ok(null) = File::open("/dev/null") {
+        rustix::stdio::dup2_stdin(null)?;
+    }
+    Ok(File::from(socket))
+}
 
 /// Start to serve the link at the other end of `socket`, before a plugin is
 /// loaded. Returns a second descriptor of the socket.
 pub fn begin(socket: &File) -> io::Result<File> {
     #[cfg(target_os = "linux")]
     end_with_link();
-    socket.try_clone()
+    let second = socket.try_clone()?;
+    close_in_forks([socket, &second]);
+    Ok(second)
 }
 
 /// The link process this worker serves.
@@ -51,4 +67,24 @@ pub fn end_with_link() {
     }
     // The link may have ended before the kernel was asked.
     link_thread_ended(signal);
+}
+
+static SOCKET: [AtomicI32; 2] = [const { AtomicI32::new(-1) }; 2];
+
+/// Have processes the plugin forks close the worker's two descriptors of its
+/// socket: the link learns that the worker ended from the end of the stream,
+/// which such a process would hold back for as long as it lives.
+fn close_in_forks(socket: [&File; 2]) {
+    extern "C" fn close() {
+        for fd in &SOCKET {
+            // SAFETY: closes this forked process's own copy, which the
+            // plugin that runs in it knows nothing of.
+            unsafe { libc::close(fd.load(Relaxed)) };
+        }
+    }
+    for (slot, file) in SOCKET.iter().zip(socket) {
+        slot.store(file.as_raw_fd(), Relaxed);
+    }
+    // SAFETY: the handler only calls close, which is async-signal-safe.
+    unsafe { libc::pthread_atfork(None, None, Some(close)) };
 }

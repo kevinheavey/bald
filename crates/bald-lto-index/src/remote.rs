@@ -9,7 +9,6 @@ use std::{
     ffi::c_int,
     fs::File,
     io::{BufRead, BufReader, BufWriter, Write},
-    os::fd::AsFd,
     rc::Rc,
 };
 
@@ -200,7 +199,7 @@ impl Drop for Remote {
 }
 
 pub fn serve() -> Result<()> {
-    serve_file(File::from(std::io::stdin().as_fd().try_clone_to_owned()?))
+    serve_file(bald_lto_process::session::from_stdin()?)
 }
 
 pub fn serve_file(channel: File) -> Result<()> {
