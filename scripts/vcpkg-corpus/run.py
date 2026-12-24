@@ -197,6 +197,16 @@ class Build:
                           self.root, 5400, env, log)
         return code, round(time.monotonic()-started), text
 
+    def probe(self, name):
+        """Run a script of probes/, which says itself what it found."""
+        where = self.results / f"probe-{name}"
+        where.mkdir()
+        real = Path(shutil.which("cl")).with_name("link-real.exe")
+        env = dict(environment(), REAL_LINK=str(real), BALD=str(self.shim.tools / "bald/lld-link.exe"),
+                   LLD=str(self.shim.tools / "lld/lld-link.exe"))
+        code, out = run([sys.executable, "-u", HERE / f"probes/{name}.py"], where, env=env)
+        return {"port": f"probe:{name}", "status": "failed" if code else "ok", "problems": [], "notes": out.splitlines()}
+
     def port(self, port):
         name = re.split(r"[\[:]", port)[0]
         result = {"port": port, "key": self.key, "problems": [], "notes": []}
@@ -653,7 +663,7 @@ def main():
             continue
         path = build.results / f"{re.sub(r'\W+', '-', port).strip('-')}.json"
         try:
-            result = build.port(port)
+            result = build.probe(port[6:]) if port.startswith("probe:") else build.port(port)
         except Exception:
             # A fault of this script's: say so, and go on with the other ports.
             result = {"port": port, "status": "script failed", "problems": [], "notes": traceback.format_exc().splitlines()}

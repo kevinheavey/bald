@@ -29,7 +29,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A new run replaces one that waits in the same group: only the same ports queue.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.ports }}
   cancel-in-progress: false
 
 env:
