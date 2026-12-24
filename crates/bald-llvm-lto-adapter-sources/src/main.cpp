@@ -137,8 +137,9 @@ public:
   LinkedStream(std::function<void(StringRef)> write)
       : raw_fd_ostream(-1, false, true), write(std::move(write)) {}
 };
-// Turns on `-wasm-enable-eh`, which only LLVM's option parser can, for one run
-// (Rust admits one at a time) unless the user's options decide it.
+// Turns on WebAssembly exceptions for one run (Rust admits one at a time) unless
+// the user's `-wasm-enable-eh` decides it. LLVM wants both that option, which only
+// its option parser can set, and the matching exception model.
 class WasmExceptions {
   cl::Option *option = nullptr;
 public:
