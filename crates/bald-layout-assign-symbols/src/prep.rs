@@ -438,8 +438,13 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     } else {
         edges::last_code(&image).map(|index| &image[index])
     };
-    let exec_end =
+    let mut exec_end =
         exec.map_or_else(|| empty_text_cursor.map_or(base, |cursor| empty_data_cursor.text_end(cursor)), end_of);
+    // The proofs cover this route (verification/aeneas/EdgeStage.lean).
+    if !lld && script.is_none() && arch == Arch::X86_64 && !bss_placed && ldata_segment.is_none() {
+        let general = (exec_end, file_backed_end, bss_start, image_end);
+        (exec_end, file_backed_end, bss_start, image_end) = edges::proved(general, &image, bss, relro_range);
+    }
     let owner = |section: Option<&&OutputSection>| {
         section.and_then(|section| {
             outsecs
