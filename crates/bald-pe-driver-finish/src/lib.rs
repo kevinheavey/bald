@@ -542,10 +542,10 @@ pub fn finish<'link>(
         icf,
         verbose: lld && input_context.verbose(),
         map_names: (request.print_map || !lld_map_files.is_empty() || !msvc_map_files.is_empty())
-            .then(|| bald_pe_map::display_names(&objects, &paths)),
+            .then(|| bald_pe_map::display_names(&objects, &paths, &datas)),
         pdb_names: pe_args.pdb.is_some().then(|| {
             let base = pe_args.pdb_source_path.as_ref().map(|path| native_name(path));
-            bald_pe_map::pdb_names(par, &objects, &paths, base.as_deref())
+            bald_pe_map::pdb_names(par, &objects, (&paths, &datas), base.as_deref())
         }),
         no_map_demangle: pe_args.no_demangle || !diagnostics.demangles(),
         lld_map: request.print_map || !lld_map_files.is_empty(),
