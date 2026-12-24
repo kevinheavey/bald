@@ -973,7 +973,7 @@ cost 150 ms against a 58 ms link in full), so `<name>` is missing while the
 link runs; a link that fails moves it back to `<name>` unless the patch had
 begun to write it, and then make relinks the missing target. A `<name>` with
 another hard link is never moved, and is linked in full. An output that its build deletes before each link, as libtool and Automake
-do, is patched from a copy in the cache's directory once a link has found it
+do, is patched, if it is at least 1 MiB, from a copy in the cache's directory once a link has found it
 deleted: see [deleted outputs](deleted-outputs.md). A copy of a rustc-driven output is kept beside its cache only once a
 link has found that output deleted (rustc deletes a binary Cargo also names
 under `target/<profile>/` before each link); that link links in full. Test

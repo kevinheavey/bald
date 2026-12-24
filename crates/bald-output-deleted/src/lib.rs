@@ -9,6 +9,12 @@ use bald_input_format::InputFormat;
 use copies::Copies;
 use std::path::{Path, PathBuf};
 
+/// The least output, as its last cold link left it, that is worth a copy.
+/// Up to about here a patch of the copy takes longer than a full link, and
+/// links with nothing changed gain 1-3 ms, for a copy of 5 MB or more: that
+/// is what the room for patches takes even in a small output.
+const LEAST: u64 = 1 << 20;
+
 /// The note beside a cache that a link found its output deleted, as rustc
 /// deletes a binary Cargo also names under `target/<profile>/` before each
 /// link. Only such an output needs a copy kept beside its cache
@@ -22,7 +28,7 @@ fn deleted_note(cache: &Path) -> PathBuf {
 /// first-link mark beside it. From then on a copy of the output is kept.
 ///
 /// An ELF link that no rustc drives keeps one as `bald_output_retain::apart`
-/// does, while that is of use ([`copies`]). For it a deletion counts once some
+/// does, of an output of some size ([`LEAST`]) and while that is of use ([`copies`]). For it a deletion counts once some
 /// of the build's own objects are older than the last link: Libtool and Automake delete the output before every link, but after `make clean` all objects are new, and the next link may be the last.
 ///
 /// `first_mark` names the mark that an output's first link leaves beside a cache.
@@ -48,6 +54,13 @@ pub fn note(
     if !rustc && !apart {
         return None;
     }
+    // While a copy is kept the mark is old, and the output has its room.
+    if apart
+        && !bald_output_retain::path_beside(path).exists()
+        && left(&first_mark(path)).is_some_and(|size| size < LEAST)
+    {
+        return None;
+    }
     let note = deleted_note(path);
     if !note.exists() {
         let written = |path: &Path| std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok();
@@ -67,6 +80,13 @@ pub fn note(
     digests.require();
     rollback.keep_apart(true);
     Some(copies)
+}
+
+/// The size of the output that the last cold link left, which its mark begins
+/// with. `None` if the build had moved the output before the mark was made.
+fn left(first_mark: &Path) -> Option<u64> {
+    let mark = bald_input_cache_io::read_regular(first_mark).ok()?;
+    Some(u64::from_le_bytes(*mark.first_chunk()?))
 }
 
 /// Whether the build of `output` likely made `input`, rather than the
