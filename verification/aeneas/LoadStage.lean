@@ -438,6 +438,14 @@ theorem header (base size : Std.U64) : bald_layout_builtin_step.plain.header_loa
 
 /-! ## The whole layout -/
 
+/-- What a layout says about RELRO and about how far the sections go. `n` is the number of LOADs, and the addresses go
+from `low` to `top`. -/
+structure Near (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (order : Slice LoadBody.Id)
+    (ss ss' : List Step.Section) (n low top : Nat) : Prop where
+  shield : LoadBody.Shielded rules T ss ss' (fun k => ∃ s, ss'[k]? = some s ∧ loaded s) top false
+  reach : top ≤ low + n * (rules.pages.load.val + rules.pages.relro.val) + LoadBody.spent rules T order ss 0 ss.length
+  below : ∀ s ∈ ss', loaded s → LoadPlace.overlay s = false → low ≤ s.addr.val ∧ LoadBody.fin s ≤ top
+
 /-- A default layout: group the sections into LOADs, give them addresses and
 leave out empty LOADs. The headers can have a LOAD of their own. If this succeeds below 2^47, stage 85 holds for its
 output sections and program headers. -/
@@ -454,7 +462,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       (res = .Ok () → c'.address.val < 2^47 → ∀ (w : alloc.vec.Vec Seg.Segment) lead,
         Lead rules base c.offset lead → w.val = lead ++ segs'.val.map closed →
         ∃ v₂ finish ss', bald_layout_segments.omit_empty_loads w (over grouped outs') order c'.offset headers = ok (v₂,finish) ∧
-          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Padded rules order ss ss' ∧
+          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Padded rules order ss ss' ∧ Near rules T order ss ss' v.val.length c.address.val c'.address.val ∧
           ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
             Laid (ss.map staged) (ss'.map staged) a c.offset.val ∧ Ends rules T ss ss' a ∧
               (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish)) := by
@@ -580,7 +588,18 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       exact m.size.2 no
     · rw [spread.rest k h,f] at f'
       rw [Option.some.inj f']
-  refine ⟨v₂,finish,ss',run₃,o',others,starts_,padded,fun a segs top paged => ?_⟩
+  have near : Near rules T order ss ss' v.val.length c.address.val c'.address.val := by
+    have in_ {k : Nat} (h : ∃ s, ss'[k]? = some s ∧ loaded s) : LoadLayout.Covered (v.val.map opened) (v.val.map opened).length k :=
+      h.elim fun _ h => covered h.1 h.2
+    refine ⟨⟨fun e i s s' p => L.shield.shut e i s s' (in_ p),fun i j s s' t t' p q => L.shield.pages i j s s' t t' (in_ p) (in_ q)⟩,?_,fun s mem l own => ?_⟩
+    · have := L.reach ss.length fun k g _ f => by
+        obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? f)
+        exact (inside g₀ mem).2
+      rwa [List.length_map] at this
+    · obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
+      obtain ⟨-,-,-,at_,-⟩ := spread.back (covered f l) f
+      exact at_ own
+  refine ⟨v₂,finish,ss',run₃,o',others,starts_,padded,near,fun a segs top paged => ?_⟩
   have wide := valid_pos fit.load
   have kept {x : Seg.Segment} (mem : x ∈ v₂.val) : x ∈ lead ∨ ∃ (n : Nat) (g' : Step.Segment), segs'.val[n]? = some g' ∧ x = closed g' := by
     rw [left_,is] at mem
