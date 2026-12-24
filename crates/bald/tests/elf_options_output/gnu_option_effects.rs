@@ -293,6 +293,42 @@ fn a34_gnuopts_15_pie_nocopyreloc_keeps_pc32_as_text_relocation() {
     assert!(relocs.contains("R_X86_64_PC32"), "{relocs}");
 }
 
+/// GNU ld 2.42 refuses the same field in the read-only sections of a shared library ("can not be used
+/// when making a shared object"), with or without `-z nocopyreloc` and `-z notext`. In writable data
+/// it stays a dynamic relocation. LLD refuses both.
+#[test]
+fn shared_nocopyreloc_refuses_pc32_in_read_only_sections() {
+    let dir = scratch_dir();
+    assemble(
+        &dir,
+        "l",
+        ".globl v, f\n.type v,@object\n.size v,4\n.type f,@function\n.data\nv: .long 1\n.text\nf: ret\n",
+    );
+    linked(&dir, &["-shared", "l.o", "-soname", "libl.so", "-o", "libl.so"]);
+    assemble(&dir, "code", "movl v(%rip), %eax\n");
+    assemble(&dir, "function", "leaq f(%rip), %rax\n");
+    assemble(&dir, "constant", ".section .rodata\n.long v - .\n");
+    assemble(&dir, "data", ".data\n.long v - .\n");
+    for options in [&[][..], &["-z", "nocopyreloc"], &["-z", "nocopyreloc", "-z", "notext"]] {
+        for object in ["code.o", "function.o", "constant.o"] {
+            let out = link(&dir, &[&["-shared", object, "libl.so", "-o", "out"], options].concat());
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && stderr.contains("R_X86_64_PC32"), "{object} {options:?}: {stderr}");
+        }
+        linked(&dir, &[&["-shared", "data.o", "libl.so", "-o", "out"], options].concat());
+        let relocs = tool("llvm-readelf", &["-r", "-W"], &dir.join("out"));
+        assert!(relocs.contains("R_X86_64_PC32"), "{options:?}: {relocs}");
+        let out = Command::new(bald_as(&dir, "ld.lld"))
+            .current_dir(&dir)
+            .env("BALD_CACHE", "0")
+            .args(["-shared", "code.o", "libl.so", "-o", "out"])
+            .args(options)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "LLD mode {options:?}");
+    }
+}
+
 /// GNU ld's x86 default script lays out `.plt`, `.plt.got`,
 /// `.plt.sec`, then `.text`; with `-z ibtplt` (or IBT-marked inputs, as
 /// every Ubuntu `gcc -fcf-protection` object is) GNU ld 2.42 puts the

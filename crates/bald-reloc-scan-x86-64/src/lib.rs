@@ -443,6 +443,7 @@ impl X86<'_> {
             RK_DIRECT if local_relative(s.flags(), s.rtype()) => {}
             RK_DIRECT
                 if self.options.pie
+                    && !s.shared()
                     && s.rtype() == R_X86_64_PC32
                     && s.flags() & GF_DYNAMIC != 0
                     && nocopy_object_word(s.cx.common, global) =>
