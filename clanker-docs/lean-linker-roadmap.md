@@ -1078,10 +1078,12 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
   the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
   is proved. The loop in `diagnose_undefined`, which refuses the link, is not translated. The proof
-  also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet, and that a
-  surviving reference to an undefined `__tls_get_addr` (`DeferredUndef`) is refused.
-- The scan accepts such a reference to `__tls_get_addr`, and Bald refuses the link only when it applies the relocation
-  (`bald-output-apply-merge`). `ScanClaim.refuses` therefore is about the whole link. That part of its proof belongs with stream 87's.
+  also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet.
+- The scan accepts such a reference to `__tls_get_addr`, and Bald refuses the link only when it applies the relocation, so
+  `ScanClaim.refuses` is about the whole link. It is proved that the loop over a loaded section returns an error at a
+  symbol with the flag `DEFERRED` (`section_deferred` in [ApplyDeferred](../verification/aeneas/ApplyDeferred.lean)), and that `global_slot`
+  gives a `DeferredUndef` name of value zero this flag (`deferred` in [LinkSlotDeferred](../verification/aeneas/LinkSlotDeferred.lean), without
+  the `MIXED_TLS` variant).
 
 **Stream 84, now:** `Merged` holds for every target (`merged_of_computed` in [MergeStage](../verification/aeneas/MergeStage.lean)),
 if Bald uses its merge functions as `Computed` says. About [the functions themselves](aeneas.md#merged-strings-and-constants) it is

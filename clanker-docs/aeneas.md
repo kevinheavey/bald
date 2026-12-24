@@ -548,6 +548,8 @@ The suite replaced 379 Kani harnesses:
   - [ApplyRun](../verification/aeneas/ApplyRun.lean): the loop, given what each turn stores.
   - [ApplyRefuse](../verification/aeneas/ApplyRefuse.lean) and [ApplyDecide](../verification/aeneas/ApplyDecide.lean): for the types of a
     static executable, the loop returns an error exactly when some value does not fit its field.
+  - [ApplyDeferred](../verification/aeneas/ApplyDeferred.lean): the loop over a loaded section returns an error at a use of
+    `__tls_get_addr` that TLS relaxation did not remove, if no input defines the name.
   - [ApplyClaims](../verification/aeneas/ApplyClaims.lean): [stage 87](link-reference.md#relocated-contents) of a static link.
 
   The tables are arbitrary foreign functions, so theorems about slots assume what a lookup returns.
@@ -776,6 +778,8 @@ The suite replaced 379 Kani harnesses:
 - [SymbolStage](../verification/aeneas/SymbolStage.lean): those values are the addresses that
   `Plan.address` gives the same definitions, for sections that are copied whole and for merged ones.
   `whole_of_spots` and `entry_of_tables` get the places of the sections and entries from the tables of stages 83 and 84.
+- [LinkSlotDeferred](../verification/aeneas/LinkSlotDeferred.lean) (in the reference suite): `global_slot` in `bald-layout-assign-locals` gives the
+  flag `DEFERRED` to every use of a `DeferredUndef` name that is not swept, whatever the type of the use is. The `MIXED_TLS` variant is not covered.
 - [LocalValues](../verification/aeneas/LocalValues.lean): the value that `visit` in `bald-layout-local-value` stores for a
   local symbol of a file without IFUNCs. An undefined symbol is zero, and one in a section that is copied whole moves with it.
   In a merged section it gets the result of `section_sym_value`. Labels in `.eh_frame` and absolute symbols are not covered.

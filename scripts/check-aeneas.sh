@@ -667,7 +667,7 @@ target_extract() (
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
         Contribution OutputIndex LegacyOffset SourceId CommonPack ComdatMask LinkComdatMask
         LinkLocalLookup LinkLocalAbsolute LinkLocalCases LinkGlobalMetadata LinkGlobalFast
-        LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotWrites LinkSlotIter LinkSlotLoop
+        LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotDeferred LinkSlotWrites LinkSlotIter LinkSlotLoop
         MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept
         KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange
         KeyPrefix LinkKeyPrefix LinkKeyBases
