@@ -28,7 +28,8 @@ structure Ran (d : BaldStage.Demand) (sizes : List Nat) (s : Sections) (m : Bald
   After one, `StoredOffsets.store_exact` stored the offset that `OffsetAssign.assign_exact` gave. -/
   rows : ∀ k, ((∀ a ∈ mine k, mine k = all.filter (·.2.1 == a.2.1)) ∧ ∀ a ∈ mine k, TableRows.Row s m (meant a) k a.2.2) ∨
     ∀ e ∈ (mine k).zip (TableRows.slots meant (mine k)), TableRows.Row s m (meant e.1) k e.2
-  /-- An output section has thread-local inputs only, or none (`ThreadSections.alike`). -/
+  /-- An output section has thread-local inputs only, or none
+  (`ThreadSections.alike` for the serial binner, `RunKinds.gnu_alike` for the parallel one). -/
   kinds : ∀ a ∈ all, ∀ c ∈ all, c.2.1 = a.2.1 → ThreadSections.tls c.1.flags = ThreadSections.tls a.1.flags
   /-- Merged sections and COMMON symbols do not go to one with thread-local data. -/
   others : ∀ a ∈ all, Loaded a → meant a ∈ t.tls → ∀ p ∈ t.job.parts, (∀ c ∈ all, Loaded c → meant c ≠ p) →

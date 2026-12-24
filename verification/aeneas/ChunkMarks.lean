@@ -36,6 +36,9 @@ theorem joined {look : lookup.ChunkLookup} {c : Chunk} {q r : Ask} (a : Joins lo
 /-- `a` has the bits of `b`. -/
 def Covers (a b : Std.U64) : Prop := ∀ i, b.bv.getLsbD i = true → a.bv.getLsbD i = true
 
+/-- SHF_TLS. -/
+def tls (f : Std.U64) : BitVec 64 := f.bv &&& 1024#64
+
 structure Marks (look : lookup.ChunkLookup) (cs : List Chunk) (log : List Entry) : Prop where
   /-- A run has the flags that its sections ask for, and stores bytes if one of them does. -/
   given : ∀ e ∈ log, ∀ c, cs[e.run]? = some c → Covers c.wx e.wx ∧ (c.sh_type = nobits → e.ask.kind = nobits)
@@ -47,6 +50,10 @@ structure Marks (look : lookup.ChunkLookup) (cs : List Chunk) (log : List Entry)
   /-- The runs bring their keys in the order in which the sections do. -/
   seen : ∀ (K : Type) (_ : DecidableEq K) (key : Ask → K), (∀ q r, Together look q r → key q = key r) →
     (cs.map fun c => key (ChunkTable.ask c)).eraseDups = (log.map (key ·.ask)).eraseDups
+  /-- The sections of a run are all thread-local, or none is. -/
+  alike : ∀ e ∈ log, ∀ c, cs[e.run]? = some c → tls e.ask.flags = tls c.first_flags
+  /-- The flags that a run collects say the same, if those of its sections do. -/
+  clean : (∀ e ∈ log, tls e.wx = tls e.ask.flags) → ∀ (i : Nat) (c : Chunk), cs[i]? = some c → tls c.wx = tls c.first_flags
 
 theorem dups_snoc {K : Type} [DecidableEq K] (l : List K) (x : K) :
     (l ++ [x]).eraseDups = if x ∈ l then l.eraseDups else l.eraseDups ++ [x] := by
@@ -60,7 +67,7 @@ private theorem set_same {α : Type} {l : List α} {i : Nat} {x : α} (h : l[i]?
 
 theorem marks_keep {look new : lookup.ChunkLookup} {cs : List Chunk} {log : List Entry} (m : Marks look cs log) (k : Kept look new) :
     Marks new cs log := by
-  refine ⟨m.given,m.first,fun i c h b hb => ?_,fun i c h s => ?_,fun K d key ok_ => m.seen K d key fun q r t => ok_ q r ?_⟩
+  refine ⟨m.given,m.first,fun i c h b hb => ?_,fun i c h s => ?_,fun K d key ok_ => m.seen K d key fun q r t => ok_ q r ?_,m.alike,m.clean⟩
   · obtain ⟨e,me,j,x⟩ := m.asked i c h b hb; exact ⟨e,me,(k.joins _ _).mpr j,x⟩
   · obtain ⟨e,me,j,x⟩ := m.stored i c h s; exact ⟨e,me,(k.joins _ _).mpr j,x⟩
   · unfold Together Plain at t ⊢
@@ -74,7 +81,7 @@ theorem marks_open {look : lookup.ChunkLookup} {cs : List Chunk} {log : List Ent
   have kind : c.sh_type = e.ask.kind := by rw [← asks]; rfl
   have self : Joins look c e.ask := asks ▸ joins_self look c
   have last_ : e ∈ log ++ [e] := by simp
-  refine ⟨?_,?_,?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_,?_,?_,?_⟩
   · intro x mx d hd
     rcases List.mem_append.mp mx with mx | mx
     · rcases snoc hd with hd | ⟨e',_⟩
@@ -101,6 +108,19 @@ theorem marks_open {look : lookup.ChunkLookup} {cs : List Chunk} {log : List Ent
     have same : ∀ x, x ∈ cs.map (fun c => key (ChunkTable.ask c)) ↔ x ∈ log.map (key ·.ask) := fun x => by
       rw [← List.mem_eraseDups,old,List.mem_eraseDups]
     simp only [List.map_append,List.map_cons,List.map_nil,dups_snoc,old,asks,same]
+  · intro x mx d hd
+    rcases List.mem_append.mp mx with mx | mx
+    · rcases snoc hd with hd | ⟨e',_⟩
+      · exact m.alike x mx d hd
+      · exact absurd (inside x mx) (by omega)
+    · obtain rfl := List.mem_singleton.mp mx
+      rcases snoc hd with hd | ⟨_,rfl⟩
+      · obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp hd; omega
+      · rw [flags]
+  · intro all i d hd
+    rcases snoc hd with hd | ⟨_,rfl⟩
+    · exact m.clean (fun x mx => all x (by simp [mx])) i d hd
+    · rw [wx,flags]; exact all e last_
 
 /-- Another run of a name copies the flags and the type of the one before it. -/
 theorem marks_extend {look : lookup.ChunkLookup} {cs : List Chunk} {log : List Entry} (m : Marks look cs log)
@@ -126,7 +146,7 @@ theorem marks_extend {look : lookup.ChunkLookup} {cs : List Chunk} {log : List E
     obtain ⟨n,k,f,t⟩ := (Ask.mk.injEq ..).mp e
     unfold Joins at j ⊢
     rw [n,k,f,t]; exact j
-  refine ⟨?_,?_,?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_,?_,?_,?_⟩
   · intro e me d hd
     obtain ⟨j,b,hb,a,w,is⟩ := old hd
     obtain rfl := is (inside e me)
@@ -153,11 +173,21 @@ theorem marks_extend {look : lookup.ChunkLookup} {cs : List Chunk} {log : List E
       simp [List.getElem?_append_left (show h < (cs.map (fun c => key (ChunkTable.ask c))).length by
         simpa using (List.getElem?_eq_some_iff.mp here).1),here]
     rw [maps,dups_snoc,ite_eq_left (List.mem_map.mpr ⟨r,List.mem_of_getElem? there,rfl⟩)]
+  · intro e me d hd
+    obtain ⟨j,b,hb,a,_,is⟩ := old hd
+    obtain rfl := is (inside e me)
+    rw [show d.first_flags = b.first_flags from congrArg Ask.flags a]
+    exact m.alike e me b hb
+  · intro all i d hd
+    obtain ⟨j,b,hb,a,w,_⟩ := old hd
+    rw [w,show d.first_flags = b.first_flags from congrArg Ask.flags a]
+    exact m.clean all j b hb
 
 /-- A section joins a run. -/
 theorem marks_settle {look : lookup.ChunkLookup} {cs : List Chunk} {log : List Entry} (m : Marks look cs log) (e : Entry) {r t : Chunk}
     (here : cs[e.run]? = some r) (like : Like look r t) (own : Joins look r e.ask) (flags : t.first_flags = r.first_flags)
-    (kind : t.sh_type = merged look.lld r.sh_type e.ask.kind) (wx : t.wx.bv = r.wx.bv ||| e.wx.bv) :
+    (kind : t.sh_type = merged look.lld r.sh_type e.ask.kind) (wx : t.wx.bv = r.wx.bv ||| e.wx.bv)
+    (one : tls e.ask.flags = tls r.first_flags) :
     Marks look (cs.set e.run t) (log ++ [e]) := by
   have last_ : e ∈ log ++ [e] := by simp
   have at_ : ∀ {i d}, (cs.set e.run t)[i]? = some d → (i = e.run ∧ d = t) ∨ i ≠ e.run ∧ cs[i]? = some d := by
@@ -178,7 +208,7 @@ theorem marks_settle {look : lookup.ChunkLookup} {cs : List Chunk} {log : List E
         · intro h; exact ⟨by assumption,h⟩
         · intro h; contradiction
   have self : Joins look t e.ask := (like.joins _).mpr own
-  refine ⟨?_,?_,?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_,?_,?_,?_⟩
   · intro x mx d hd
     rcases at_ hd with ⟨eq,rfl⟩ | ⟨ne,hd⟩
     · rcases List.mem_append.mp mx with mx | mx
@@ -223,5 +253,22 @@ theorem marks_settle {look : lookup.ChunkLookup} {cs : List Chunk} {log : List E
       rw [← List.mem_eraseDups,← old,List.mem_eraseDups,two]
       exact List.mem_map.mpr ⟨r,List.mem_of_getElem? here,rfl⟩
     rw [maps,old,List.map_append,List.map_singleton,dups_snoc,ite_eq_left among]
+  · intro x mx d hd
+    rcases at_ hd with ⟨eq,rfl⟩ | ⟨ne,hd⟩
+    · rw [flags]
+      rcases List.mem_append.mp mx with mx | mx
+      · exact m.alike x mx r (eq ▸ here)
+      · obtain rfl := List.mem_singleton.mp mx; exact one
+    · rcases List.mem_append.mp mx with mx | mx
+      · exact m.alike x mx d hd
+      · obtain rfl := List.mem_singleton.mp mx; exact absurd rfl ne
+  · intro all i d hd
+    have old := m.clean fun x mx => all x (by simp [mx])
+    rcases at_ hd with ⟨_,rfl⟩ | ⟨_,hd⟩
+    · have mine := (all e last_).trans one
+      have before_ := old _ r here
+      unfold tls at mine before_ ⊢
+      rw [flags,wx,BitVec.and_comm,BitVec.and_or_distrib_left,BitVec.and_comm _ r.wx.bv,BitVec.and_comm _ e.wx.bv,mine,before_,BitVec.or_self]
+    · exact old i d hd
 
 end ChunkPlaces

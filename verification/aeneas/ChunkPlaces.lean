@@ -75,11 +75,11 @@ theorem settle {look : lookup.ChunkLookup} {cs : List Chunk} {log : List Entry} 
     (holds : Holds t ((inside log e.run).map (·.item) ++ [e.item]))
     (offset : (pack 0 ((inside log e.run).map (·.item) ++ [e.item])).1 = (inside log e.run).map (·.offset) ++ [e.offset])
     (joins : Joins look r e.ask) (flags : t.first_flags = r.first_flags) (kind : t.sh_type = merged look.lld r.sh_type e.ask.kind)
-    (wx : t.wx.bv = r.wx.bv ||| e.wx.bv) :
+    (wx : t.wx.bv = r.wx.bv ||| e.wx.bv) (one : tls e.ask.flags = tls r.first_flags) :
     Placed look (cs.set e.run t) (log ++ [e]) head fun _ => False := by
   have a := alike_set here like
   obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp here
-  refine ⟨ready_alike p.ready a,?_,?_,?_,?_,?_,?_,marks_settle p.marks e here like joins flags kind wx⟩
+  refine ⟨ready_alike p.ready a,?_,?_,?_,?_,?_,?_,marks_settle p.marks e here like joins flags kind wx one⟩
   · intro i c h
     rcases set_get lt h with ⟨rfl,rfl⟩ | ⟨_,h⟩
     · rw [align]
@@ -364,7 +364,7 @@ private theorem tail {look : lookup.ChunkLookup} {ds : Slice Chunk} {log : List 
     (own : Owner look ds.val q (head i.val)) (most : ∀ j < ds.val.length, head j = head i.val → j ≤ i.val)
     (sole : ∀ j, fresh j → j = i.val) {r : Chunk} (there : ds.val[i.val]? = some r) (le : a.val ≤ r.align.val)
     (exact_ : fresh i.val → r.align = a) (put : Chunk → Slice Chunk) (puts : ∀ d, (put d).val = ds.val.set i.val d)
-    (w wx : Std.U64) (wide : w.bv = r.wx.bv ||| wx.bv) :
+    (w wx : Std.U64) (wide : w.bv = r.wx.bv ||| wx.bv) (one : tls q.flags = tls r.first_flags) :
     ∃ res t, look.merge_type {r with wx := w} ⟨q.name,q.kind⟩ = ok t ∧ ∃ t', t.reserve a advance = ok (res,t') ∧
       ∀ o, res = .Ok o → Placed look (put t').val (log ++ [⟨q,⟨a.val,advance.val⟩,i.val,o.val,wx⟩]) head fun _ => False := by
   let t : Chunk := {r with wx := w, sh_type := ChunkTypes.merged look.lld r.sh_type q.kind}
@@ -405,7 +405,7 @@ private theorem tail {look : lookup.ChunkLookup} {ds : Slice Chunk} {log : List 
       rw [al] at this
       exact ⟨this,by simp [pack,up_zero power.pos,oz]⟩
   exact settle p ⟨q,⟨a.val,advance.val⟩,i.val,o.val,wx⟩ there own most sole like (by rw [shape]) (by rw [shape]) both.1 both.2
-    joins (by rw [shape]) (by rw [shape]) (by rw [shape]; exact wide)
+    joins (by rw [shape]) (by rw [shape]) (by rw [shape]; exact wide) one
 
 /-- `place` succeeds or refuses the section, and keeps the order. -/
 theorem place_exact {look : lookup.ChunkLookup} {cs : Slice Chunk} {log : List Entry} {head : Nat → Nat}
@@ -485,7 +485,7 @@ theorem place_exact {look : lookup.ChunkLookup} {cs : Slice Chunk} {log : List E
     have mask : bald_elf_types.SHF_TLS = ok 1024#u64 := by
       simp only [bald_elf_types.SHF_TLS]
       rfl
-    have finish (w : Std.U64) (wide : w.bv = r.wx.bv ||| wx.bv) : ∃ r' new ds', (do
+    have finish (w : Std.U64) (wide : w.bv = r.wx.bv ||| wx.bv) (one : tls q.flags = tls r.first_flags) : ∃ r' new ds', (do
         let (res,c1) ← (do
           let chunk ← lookup.ChunkLookup.merge_type mid {r with wx := w} ⟨q.name,q.kind⟩
           let (res,c1) ← Chunk.reserve chunk a advance
@@ -494,7 +494,7 @@ theorem place_exact {look : lookup.ChunkLookup} {cs : Slice Chunk} {log : List E
           | .Err reason => ok (.Err (lookup.Refused.Overflow reason),c1))
         ok (res,mid,put c1)) = ok (r',new,ds') ∧ Kept look new ∧
           ∀ i o, r' = .Ok (i,o) → ∃ head', Placed new ds'.val (log ++ [⟨q,⟨a.val,advance.val⟩,i.val,o.val,wx⟩]) head' fun _ => False := by
-      obtain ⟨res,t,merge,t',reserve,done_⟩ := ending w wx wide
+      obtain ⟨res,t,merge,t',reserve,done_⟩ := ending w wx wide one
       simp only [merge,bind_ok,reserve,uncurry]
       cases res with
       | Ok start =>
@@ -506,9 +506,22 @@ theorem place_exact {look : lookup.ChunkLookup} {cs : Slice Chunk} {log : List E
     · simp only [lift,bind_ok,mask]
       split
       · exact ⟨.Err (.Tls i),mid,put r,by simp only [bind_ok,uncurry],k,fun _ _ e => by cases e⟩
-      · exact finish _ rfl
+      · rename_i alike_
+        refine finish _ rfl ?_
+        have zero : (r.first_flags.bv ^^^ q.flags.bv) &&& 1024#64 = 0#64 := by
+          simpa [UScalar.eq_equiv_bv_eq] using alike_
+        unfold tls
+        ext i h
+        have := congrArg (·[i]) zero
+        simp only [BitVec.getElem_and,BitVec.getElem_xor,BitVec.getElem_zero] at this ⊢
+        revert this
+        generalize r.first_flags.bv[i] = a
+        generalize q.flags.bv[i] = b
+        generalize (1024#64)[i] = c
+        revert a b c
+        decide
     · rename_i same
-      refine finish r.wx ?_
+      refine finish r.wx ?_ (by rw [show r.first_flags = q.flags from UScalar.eq_of_val_eq (by simpa using same)])
       -- The section with these flags that the run took first gave it these bits.
       obtain ⟨e,me,f,c⟩ := q'.marks.first _ r there
       rw [wide e me (f.trans (UScalar.eq_of_val_eq (by simpa using same)))] at c
@@ -627,7 +640,7 @@ theorem one_pass {look : lookup.ChunkLookup} {cs : List Chunk} {log : List Entry
 theorem placed_empty (lld default_ : Bool) (mode : default_ = true → lld = false) :
     Placed ⟨lld,default_,none⟩ [] [] id fun _ => False :=
   ⟨⟨mode,by simp,by simp,by simp,by simp⟩,by simp,by simp,by simp,by simp,by simp,.nil,
-    ⟨by simp,by simp,by simp,by simp,by simp⟩⟩
+    ⟨by simp,by simp,by simp,by simp,by simp,by simp,by simp⟩⟩
 
 #print axioms in_order
 #print axioms one_pass

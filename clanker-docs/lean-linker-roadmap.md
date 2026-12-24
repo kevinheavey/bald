@@ -561,8 +561,8 @@ shows. It has a copy of the conditions, so change both together:
 - The inputs agree as `Separate` says. Only pieces of the routine
   have bytes in `.init` and `.fini`, and no constructor is merged (`whole`).
 - Merged sections and COMMON symbols do not go to an output section with thread-local data (`Ran.others`).
-  [ThreadSections](../verification/aeneas/ThreadSections.lean) proves for the serial binner and for the runs of the parallel one that no
-  output section has inputs of both kinds, since `store` and `store_run` refuse them. That a run has one kind is assumed (`kinds`).
+  [ThreadSections](../verification/aeneas/ThreadSections.lean) proves for the serial binner that no output section has inputs of both
+  kinds, and [RunKinds](../verification/aeneas/RunKinds.lean) for the parallel one, since `store`, `fill` and `store_run` refuse them.
 - An input that the reference leaves out, such as an empty section, adds no permission that the other inputs or the name of
   the section would not give (`spare`).
 
