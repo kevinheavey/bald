@@ -16792,6 +16792,7 @@ dependencies = [
 name = "bald-output-rename"
 version = "1.1.0"
 dependencies = [
+ "bald-output-lease",
  "tempfile",
  "windows-sys",
 ]

@@ -822,6 +822,7 @@ fn open_in_place(
             && let Ok(file) = OpenOptions::new().read(true).write(true).open(path)
             && bald_output_stage::reusable_handle(&file)
             && transaction.staging.may_overwrite(&file)
+            && !bald_output_rename::is_mapped_input(&file)
         {
             transaction.track_opened(path, &file)?;
             return Ok((file, true));

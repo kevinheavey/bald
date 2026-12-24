@@ -16,3 +16,6 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bald-output-lease.workspace = true

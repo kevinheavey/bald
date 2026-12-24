@@ -36,6 +36,28 @@ pub fn check_exclusive(file: &File) -> io::Result<()> {
     if refused { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
+/// Whether this process has `file` mapped, or that cannot be told. Unlike a
+/// lease, this works for a file of another user's.
+pub fn mapped_here(file: &File) -> bool {
+    if file.metadata().is_ok_and(|metadata| metadata.len() == 0) {
+        return false;
+    }
+    // The device in a mapping's row need not be the one `stat` reports (Btrfs
+    // and OverlayFS), so find the file's own row by mapping it once more.
+    let Ok(probe) = memmap2::MmapOptions::new().len(1).map_raw_read_only(file) else { return true };
+    let Ok(maps) = std::fs::read("/proc/self/maps") else { return true };
+    // `start-end permissions offset device inode path`
+    let rows = maps.split(|&byte| byte == b'\n').filter_map(|row| {
+        let mut fields = row.split(|&byte| byte == b' ');
+        let start = fields.next()?.split(|&byte| byte == b'-').next()?;
+        let start = usize::from_str_radix(std::str::from_utf8(start).ok()?, 16).ok()?;
+        Some((start, (fields.nth(2)?, fields.next()?)))
+    });
+    let rows: Vec<_> = rows.collect();
+    let Some(&(start, inode)) = rows.iter().find(|(start, _)| *start == probe.as_ptr().addr()) else { return true };
+    rows.iter().any(|row| row.0 != start && row.1 == inode)
+}
+
 pub struct ReadLease {
     stop: UnixStream,
     watcher: JoinHandle<bool>,

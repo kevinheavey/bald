@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 
 /// When the directory forbids renames, only overwrite a writable regular
-/// file at the original inode. Never truncate a symlink target or a peer.
+/// file at the original inode. Never truncate a symlink target, a peer or
+/// an input of this link.
 #[cfg(unix)]
 pub fn writable_file(path: &Path, original: &std::fs::Metadata) -> Option<std::fs::File> {
     use std::os::unix::fs::MetadataExt;
@@ -13,7 +14,22 @@ pub fn writable_file(path: &Path, original: &std::fs::Metadata) -> Option<std::f
     }
     let file = std::fs::OpenOptions::new().read(true).write(true).open(path).ok()?;
     let current = file.metadata().ok()?;
-    (current.dev() == original.dev() && current.ino() == original.ino() && current.nlink() == 1).then_some(file)
+    (current.dev() == original.dev() && current.ino() == original.ino() && current.nlink() == 1)
+        .then_some(file)
+        .filter(|file| !is_mapped_input(file))
+}
+
+/// Whether the existing output `file` is also an input this link has mapped,
+/// which overwriting would destroy before it is copied. LLD's names allow
+/// an output to be an input. Only Linux can tell.
+pub fn is_mapped_input(file: &std::fs::File) -> bool {
+    #[cfg(target_os = "linux")]
+    return bald_output_lease::mapped_here(file);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = file;
+        false
+    }
 }
 
 /// OverlayFS cannot prove an image is unused. Only permit the GNU
