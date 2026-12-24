@@ -60,7 +60,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkGuardDynamicReplay --exe LinkHistoryClientsReplay
         --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkUnwindMain --exe SystemLinkCompareDebugMain --exe SystemLinkThreadMain --exe LinkReferenceCaptureMain --exe ShortMain
-        --exe LinkReferenceSystemGraphMain
+        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LinkReferenceCoveredMain
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
@@ -123,7 +123,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkHistoryPlannedGuard \
-        LinkReferenceCommandProofs SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll
+        LinkReferenceCommandProofs LinkReferenceSystemEquivalence SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -200,7 +200,9 @@ check_dynamic_programs() {
     python3 verification/system_link_compare.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_contract.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_debug.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_meaning.py "$out/SystemLinkMeaningMain" --bald "$linker" --only start free provider
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_threads.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"

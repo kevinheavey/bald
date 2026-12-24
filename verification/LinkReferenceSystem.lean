@@ -1,6 +1,7 @@
 import LinkReferenceReader
 import LinkReferenceNeeded
 import SystemLinkFinish
+import SystemLinkMeaningOwn
 import LinkStaticLower
 import CoreLinkArchive
 import CoreLinkTasks
@@ -247,31 +248,56 @@ private partial def listed : Input → List (String × Bool)
   | .group xs => xs.flatMap listed
   | .shared .. | .behind _ => []
 
-/-- Stages 1 to 4: everything up to the finished layout. -/
-def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
-  -- A comparison writes nothing.
-  Disk.lift (j.refuse (if j.finish.loadedOnly then unsupported else Command.foreignSettings ++ unsupported))
+/-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last. -/
+def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) := do
   let (src,text) ← j.read
   let o ← settings j (← target src) text
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
   let more ← behind j src o inputs
-  let inputs := inputs ++ more.map .behind
+  return (src,o,inputs ++ more.map .behind)
+
+/-- The options that depend on the inputs. GNU ld makes the stack executable for an object that asks. -/
+def informed (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Options := do
+  let decided := o.lazy || j.given.any fun a => ["-z execstack","-z noexecstack"].contains a
+  let asks := !decided && inputs.any asksForStack
+  let asks ← if asks then (·.files.any (·.execStack)) <$> SystemLink.select o inputs else pure false
+  return {o with execStack := o.execStack || asks, inputs := if o.lazy && j.finish.loadedOnly then inputs.flatMap listed else []}
+
+/-- The objects that the command names itself. -/
+private partial def direct : Input → List String
+  | .object f => [f.path]
+  | .group xs => xs.flatMap direct
+  | .archive .. | .shared .. | .behind _ => []
+
+/-- Their places among the files of a link. -/
+def named (inputs : List Input) (l : SystemLink.Linkage) : List Nat :=
+  let own := Std.HashSet.ofList (inputs.flatMap direct)
+  (List.range l.source.files.size).filter fun f => own.contains l.source.files[f]!.path
+
+/-- Stages 2 and 3, without a layout: what the command asks for. -/
+def program [Disk m] (j : Job) : m SystemLink.Meaning.Selection := do
+  let (_,o,inputs) ← opened j
+  Disk.lift do
+    let (fate,index) ← SystemLink.settleNames (← informed j o inputs) inputs
+    let (fate,atoms) ← SystemLink.trim inputs fate index
+    return ⟨fate.options,fate.link,atoms.toArray,.ofList (named inputs fate.link)⟩
+
+/-- Stages 1 to 4: everything up to the finished layout. -/
+def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
+  -- A comparison writes nothing.
+  Disk.lift (j.refuse (if j.finish.loadedOnly then unsupported else Command.foreignSettings ++ unsupported))
+  let (src,o,inputs) ← opened j
   Disk.lift do
     let (inputs,report) ← match j.finish.icf with
       | some all => SystemLink.Finish.fold j.finish all o inputs
       | none => pure (inputs,"")
-    -- GNU ld makes the stack executable for an object that asks.
-    let decided := o.lazy || j.given.any fun a => ["-z execstack","-z noexecstack"].contains a
-    let asks := !decided && inputs.any asksForStack
-    let asks ← if asks then (·.files.any (·.execStack)) <$> SystemLink.select o inputs else pure false
-    let o := {o with execStack := o.execStack || asks,
-                     inputs := if o.lazy && j.finish.loadedOnly then inputs.flatMap listed else []}
-    let x ← SystemLink.prepare o inputs
+    let x ← SystemLink.prepare (← informed j o inputs) inputs
     let missing ← if o.report then (·.overlooked) <$> SystemLink.select o inputs else pure []
     let warnings := missing.map fun name => s!"undefined reference to `{name}'"
     let warnings := warnings ++ if o.orphans == .warn then x.orphans else []
     return (x,SystemLink.Finish.stage j.finish x,{
-      warnings, report, files := src.scripts.toList ++ ScriptSource.pathsOf src.files ++ more.map (·.path)})
+      warnings, report, named := named inputs x.plan.link
+      files := src.scripts.toList ++ ScriptSource.pathsOf src.files ++ inputs.filterMap fun | .behind l => some l.path | _ => none})
 
 end LinkReference.System

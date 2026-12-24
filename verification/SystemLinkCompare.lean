@@ -691,7 +691,7 @@ private def moduleBase := "_TLS_MODULE_BASE_"
 /-- The symbol plus addend has this address in the block. -/
 private def Context.own (c : Context) (k : Key) (a addend : Int) : Result (Step c) := do
   -- An optional variable that is missing has no address, and linkers choose any.
-  if c.x.plan.place k matches .missing && !c.x.plan.dynamic k then return .settled
+  if c.x.plan.place k matches .missing then return .settled
   let .inside .. := c.x.plan.place k | throw s!"thread-local reference to {describe c k} differs"
   c.direct k ((a-addend) % 2^64).toNat addend
 
@@ -1201,10 +1201,11 @@ private def Context.tables (c : Context) (r : Report c.x c.v c.b c.table) : Resu
     out := found ++ out
   return out
 
-/-- The loader calls each resolver that a relocation names, so it must be one of the inputs. -/
-private def Context.resolvers (c : Context) (r : Report c.x c.v c.b c.table) : Result Unit := do
+/-- The loader calls each resolver that a relocation names, so it must be one of the inputs. Perhaps nothing else leads to
+its section, so follow that too. -/
+private def Context.resolvers (c : Context) (fuel : Nat) (r : Report c.x c.v c.b c.table) : Result (Report c.x c.v c.b c.table) := do
   let called := (c.v.entries.filter fun e => c.v.machine.request e.code == some .indirect).map (·.addend)
-  if called.isEmpty then return
+  if called.isEmpty then return r
   let link := c.x.plan.link
   let own := (List.range link.source.files.size).flatMap fun f =>
     (List.range link.source.files[f]!.symbols.size).filterMap fun j =>
@@ -1212,12 +1213,12 @@ private def Context.resolvers (c : Context) (r : Report c.x c.v c.b c.table) : R
       match c.x.plan.place k with
       | .inside f n off => if c.x.plan.kind k == 10 then (c.atoms[(f,n)]?).map (·,off) else none
       | _ => none
-  for a in called do
-    require (own.any fun (i,off) =>
-      match r.sections[i]? with
-      | some base => base+off == a || (r.moved[(a,i)]?).any (·.off == off)
-      -- Nothing else led to it.
-      | none => off ≤ a && (c.atom i (a-off)).toOption.isSome) "the loader calls an unknown resolver"
+  called.foldlM (init := r) fun r a => do
+    let known := own.any fun (i,off) => (r.sections[i]?).any fun base => base+off == a || (r.moved[(a,i)]?).any (·.off == off)
+    if known then return r
+    let some r := own.findSome? fun (i,off) =>
+      if r.sections.contains i || a < off then none else (follow c fuel [(i,a-off)] r).toOption | throw "the loader calls an unknown resolver"
+    return r
 
 /-- Every module has to see the one copy of a library's variable, whichever of its names it uses. -/
 private def Context.copies (c : Context) : Result Unit := do
@@ -1333,7 +1334,7 @@ private def ends (p : Nat → Bool) : Nat → Nat → Option Nat
 
 /-- The number of dynamic symbols that the loader can find, from the hash
 table that it searches. Section headers may be gone. A file has no room for more than `b.size` of anything. -/
-private def count (v : View) (b : ByteArray) : Nat := (Option.filter (· ≤ b.size) do
+def count (v : View) (b : ByteArray) : Nat := (Option.filter (· ≤ b.size) do
   let word := fun a => (v.offset b a 4).map fun p => number b p 4
   if let some table := v.tags.lookup 4 then return ← word (table+4)
   let table ← v.tags.lookup 0x6ffffef5
@@ -1608,6 +1609,7 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
       grown ← follow c fuel (ranges x grown.edges.toArray) grown
       if grown.edges.size == before then break
     let r ← follow c fuel (walked x grown.sections) grown
+    let r ← c.resolvers fuel r
     require (!r.sections.isEmpty) "nothing to start from"
     let left := (required x).filter fun i => !r.sections.contains i
     let taken := if left.isEmpty then #[] else (r.spans.map fun (a,n,_) => (a,n)).toArray
@@ -1625,7 +1627,6 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
       require (records.any fun s => s.contains base) "the program registers other unwind records"
       require (records.any fun s => s.toList.any fun a => (v.offset b a 4).any (number b · 4 == 0)) "unterminated unwind records"
       require (r.frames.all fun f => x.plan.atoms[f.atom]!.file ≤ file || base ≤ f.at_) "the program does not register all unwind records"
-    c.resolvers r
     c.copies
     let spots := r.contents.map fun s => (s.base,origin x s.atom)
     edges x r.edges (startup.getD (0,0)) spots
@@ -1652,6 +1653,15 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
     let dynamic ← need (hardened x v = true → ∀ s ∈ v.segments, s.kind = 2 → shields v s.vaddr s.memsz = true)
       "the dynamic section is not protected"
     return ⟨v,startup,seen,_,r,⟨sections.down,words.down,dynamic.down,absent.down⟩,apart.down,threads.down,kept.down,landed.down,(known.getD · 0),single.down⟩
+
+/-- If a command names a loader and no library, GNU ld and Bald make a program at a fixed address that has no loader.
+Then our plan has none either, and nothing can supply a missing name. -/
+def unloaded (x : Image) (b : ByteArray) : Image :=
+  let o := x.plan.options
+  let headers := (List.range (number b 56 2)).map fun i => number b (number b 32 8+56*i) 4
+  if o.kind == .exec && x.plan.link.source.libraries.isEmpty && !headers.contains 3 && !headers.contains 2 then
+    -- Nobody else can use its names.
+    {x with plan := {x.plan with options := {o with interp := none}}, tables := {x.tables with rows := #[default], rowOf := {}}} else x
 
 /-- Two loaders find the same definition for each name, library and version. -/
 def Agree (w v : View) (own b : ByteArray) (c d : View.Choice) : Prop :=

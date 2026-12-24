@@ -1,7 +1,8 @@
 import Lean
 
 /-! How much a reader has to understand to know what a definition says: every definition of this repository that it
-reaches, without proofs. `lean --run ClaimSize.lean MODULE NAME [--list]` prints the lines with code and with comments, by module. -/
+reaches, without proofs. `lean --run ClaimSize.lean MODULE NAME... [--list]` prints the lines with code and with comments, by module.
+Several definitions count together, each line once. -/
 open Lean
 
 /-- The declaration whose source has this one. Structures and matches make others, which have no place of their own. -/
@@ -18,9 +19,9 @@ def uses (c : ConstantInfo) : Array Name :=
     | .inductInfo d => d.ctors.toArray
     | _ => #[]
 
-def reach (env : Environment) (start : Name) : IO (Std.HashSet Name) := do
+def reach (env : Environment) (start : List Name) : IO (Std.HashSet Name) := do
   let mut seen : Std.HashSet Name := {}
-  let mut todo := [start]
+  let mut todo := start
   while true do
     let n :: rest := todo | break
     todo := rest
@@ -35,14 +36,15 @@ def reach (env : Environment) (start : Name) : IO (Std.HashSet Name) := do
   return seen
 
 unsafe def main (args : List String) : IO UInt32 := do
-  let module :: name :: options := args | IO.eprintln "usage: ClaimSize MODULE NAME [--list]"; return 2
+  let (options,wanted) := args.partition (·.startsWith "--")
+  let module :: starts@(_::_) := wanted | IO.eprintln "usage: ClaimSize MODULE NAME... [--list]"; return 2
   enableInitializersExecution
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := module.toName}] {} (loadExts := true)
-  unless env.contains name.toName do IO.eprintln s!"no definition {name}"; return 2
+  for name in starts do unless env.contains name.toName do IO.eprintln s!"no definition {name}"; return 2
   let mut lines : Std.HashMap Name (Std.HashSet Nat) := {}
   let mut names : Std.HashSet Name := {}
-  for n in ← reach env name.toName do
+  for n in ← reach env (starts.map (·.toName)) do
     let some i := env.getModuleIdxFor? n | continue
     let some (owner,r) := written env n | continue
     names := names.insert owner
@@ -65,5 +67,5 @@ unsafe def main (args : List String) : IO UInt32 := do
     total := (total.1+code,total.2+comments)
   if options.contains "--list" then
     for n in names.toArray.qsort (·.toString < ·.toString) do IO.println s!"  {n}"
-  IO.println s!"{name} reaches {total.1} lines of code and {total.2} of comments in {names.size} definitions"
+  IO.println s!"{", ".intercalate starts} reaches {total.1} lines of code and {total.2} of comments in {names.size} definitions"
   return 0

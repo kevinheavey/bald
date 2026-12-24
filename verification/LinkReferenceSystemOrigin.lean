@@ -186,40 +186,40 @@ theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {sta
     ∃ o own inputs, SystemLink.prepare own inputs = .ok x ∧ ∀ f ∈ inputs.flatMap Input.objects, Opened disk ⟨j.finish,o⟩ f := by
   unfold plan at ok
   obtain ⟨_,_,ok⟩ := snap_ok.mp ok
-  obtain ⟨⟨src,text⟩,_,ok⟩ := snap_ok.mp ok
-  obtain ⟨m,_,ok⟩ := snap_ok.mp ok
-  obtain ⟨o,_,ok⟩ := snap_ok.mp ok
-  obtain ⟨inputs,opened,ok⟩ := snap_ok.mp ok
+  obtain ⟨⟨_,chosen,_⟩,first,ok⟩ := snap_ok.mp ok
+  unfold System.opened at first
+  obtain ⟨⟨src,text⟩,_,first⟩ := snap_ok.mp first
+  obtain ⟨m,_,first⟩ := snap_ok.mp first
+  obtain ⟨o,_,first⟩ := snap_ok.mp first
+  obtain ⟨inputs,opened,first⟩ := snap_ok.mp first
   by_cases none_ : inputs.isEmpty = true
-  · simp only [none_,ite_true] at ok
-    obtain ⟨_,failed,_⟩ := snap_ok.mp ok
+  · simp only [none_,ite_true] at first
+    obtain ⟨_,failed,_⟩ := snap_ok.mp first
     cases (show (Except.error _ : CoreLink.Result _) = Except.ok _ from failed)
-  · simp only [none_,Bool.false_eq_true,ite_false] at ok
-    obtain ⟨more,_,ok⟩ := snap_ok.mp ok
+  · simp only [none_,Bool.false_eq_true,ite_false] at first
+    obtain ⟨more,_,first⟩ := snap_ok.mp first
+    cases Except.ok.inj first
     have ok := lift_ok.mp ok
     simp only [whole] at ok
     obtain ⟨⟨_,_⟩,same,ok⟩ := CoreLink.bind_ok.mp ok
     cases same
-    -- Whether an object asks for an executable stack changes only an option.
-    split at ok
-    all_goals
-      obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
-      obtain ⟨y,made,ok⟩ := CoreLink.bind_ok.mp ok
-      have : y = x := by
-        dsimp only at ok
-        split at ok
-        all_goals
-          obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
-          cases ok; rfl
-      subst this
-      -- The libraries behind others have no objects.
-      refine ⟨o,_,_,made,fun f hf => inputs_opened opened f ?_⟩
-      rw [go_objects]
-      rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
-      · exact hf
-      · obtain ⟨_,mem,hf⟩ := List.mem_flatMap.mp hf
-        obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
-        cases hf
+    obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+    obtain ⟨y,made,ok⟩ := CoreLink.bind_ok.mp ok
+    have : y = x := by
+      dsimp only at ok
+      split at ok
+      all_goals
+        obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+        cases ok; rfl
+    subst this
+    -- The libraries behind others have no objects.
+    refine ⟨chosen,_,_,made,fun f hf => inputs_opened opened f ?_⟩
+    rw [go_objects]
+    rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
+    · exact hf
+    · obtain ⟨_,mem,hf⟩ := List.mem_flatMap.mp hf
+      obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
+      cases hf
 
 /-- A relocation of a section as the disk has it: a row of a relocation table in an object. -/
 structure Relocation (disk : Files) (r : Reader) (q : SystemLink.Reloc) where

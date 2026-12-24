@@ -136,8 +136,8 @@ structure Notes where
   report : String := ""
   /-- Every file that was read, in link order. -/
   files : List String := []
-  /-- Of the x86-64 objects that a static link selects, the positions of
-  those that the command names itself instead of an archive's members. -/
+  /-- Of the objects that a link selects, the positions of those that the command names itself instead of an
+  archive's members. Only the static stages for x86-64 and the system stages say this. -/
   named : List Nat := []
 
 structure Job where
