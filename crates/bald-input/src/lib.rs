@@ -757,6 +757,10 @@ fn expand_input_script<'link>(
             let lib = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(lib);
             #[cfg(not(unix))]
             let lib = std::ffi::OsStr::new(std::str::from_utf8(lib).ok().context("a library's name is not Unicode")?);
+            // GNU ld takes `=` for the sysroot in these names too.
+            let rooted = (!context.input.lld() && matches!(lib.as_encoded_bytes().first(), Some(b'=' | b'$')))
+                .then(|| context.input.expand_search_dir(Path::new(lib)));
+            let lib = rooted.as_ref().map_or(lib, |path| path.as_os_str());
             let mapped = if context.input.lld() {
                 Cow::Borrowed(Path::new(lib))
             } else {

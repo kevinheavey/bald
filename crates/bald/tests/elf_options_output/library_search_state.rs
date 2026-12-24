@@ -246,7 +246,7 @@ fn empty_sysroot_keeps_equals_paths_absolute() {
 
 /// Without a sysroot both references only drop the `=` of a relative script
 /// INPUT (GNU ld also with `--sysroot=/`, which it trims to none), and GNU ld
-/// also drops it from `-l=foo` (it prefixes the sysroot to every input name).
+/// also drops it from `-l=foo`, on the command line and in a script (it prefixes the sysroot to every input name).
 #[test]
 fn equals_without_sysroot_keeps_relative_names() {
     let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], true) else { return };
@@ -256,7 +256,9 @@ fn equals_without_sysroot_keeps_relative_names() {
     let script: &[&str] = &[main.as_str(), "relative.ld"];
     let root: &[&str] = &[main.as_str(), "--sysroot=/", "relative.ld"];
     let library: &[&str] = &[main.as_str(), "-Llibraries", "-l=foo"];
-    for (mode, args) in [("bald", script), ("ld.lld", script), ("bald", root), ("bald", library)] {
+    t.write("library.ld", "INPUT(-l=foo)\n");
+    let named: &[&str] = &[main.as_str(), "-Llibraries", "library.ld"];
+    for (mode, args) in [("bald", script), ("ld.lld", script), ("bald", root), ("bald", library), ("bald", named)] {
         reference(&t, mode, args, true);
         compare(&t, mode, args, true);
         assert_eq!((t.exit_code("reference"), t.exit_code("out")), (Some(42), Some(42)), "{mode} {args:?}");
