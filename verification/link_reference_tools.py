@@ -300,3 +300,14 @@ def static_producers(bald):
                     bald, "--flavor", flavor, "--no-incremental", "--no-fork", f"--threads={workers}",
                 ]
     return producers
+
+
+def check_static(reference, path, *args):
+    """Check a file that `static_link` made.
+
+    LinkReferenceMain plans every link with the freestanding stages. The linker uses
+    the system stages for some, such as those with a GOT, and only the comparison has those.
+    """
+    p = subprocess.run([reference, "--check", path, *args], text=True, capture_output=True)
+    if p.returncode:
+        compare_file(reference, path, *args)

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from link_output import debug, relocation_values, table, warnings
-from link_reference_tools import require, run, static_link, static_producers
+from link_reference_tools import check_static, require, run, static_link, static_producers
 
 
 # Each comparison of function addresses adds a power of two to the exit status
@@ -79,7 +79,7 @@ def write(sources):
 def link(ref, out, *args):
     Path(out).unlink(missing_ok=True)
     text = run(*static_link(ref), "-o", out, *args)
-    run(ref, "--check", out, *args)
+    check_static(ref, out, *args)
     return text
 
 
@@ -132,8 +132,12 @@ def static(ref, bald):
     link(ref, "wrapped", "--icf=all", "--defsym=unusual=5", *inputs)
     require(status("wrapped") == 0, "absolute symbol")
     run(*static_link(ref), "-o", "bad", "-r", "--icf=all", *inputs, failure="may not be used together")
-    Path("x.ld").write_text("SECTIONS { .text : { *(.text*) } }\n")
-    run(*static_link(ref), "-o", "bad", "-T", "x.ld", "--icf=all", *inputs, failure="unsupported with --icf")
+    Path("x.ld").write_text("SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .rodata : { *(.rodata*) } .eh_frame : { *(.eh_frame) } . = ALIGN(4096);\n"
+                            ".text : { *(.text*) } . = ALIGN(4096); .data : { *(.data*) } .bss : { *(.bss*) } }\n")
+    link(ref, "scripted", "-T", "x.ld", "--icf=all", *inputs)
+    require(status("scripted") == 0, "script with --icf")
+    where = addresses("scripted")
+    require(all(where[a] == where[b] for a, b in ALWAYS), where)
 
 
 # Assembler programs that a careless fold would break.

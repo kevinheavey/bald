@@ -9,7 +9,7 @@ import tempfile
 
 from link_reference_frame_audit import audit, without_sections
 from link_reference import assemble, at, execute, named_sections, require, run, symbol_table
-from link_reference_tools import check_failure, static_link
+from link_reference_tools import check_failure, check_static, static_link
 
 
 # Walk the kernel's auxiliary vector. Copy only p_filesz to each fresh
@@ -175,7 +175,7 @@ def trial(ref, bald, name, args, expected, result, *, reorder=False):
     out = Path(name)
     args = ["--eh-frame-hdr", *args]
     run(*static_link(ref), "-o", out, *args)
-    run(ref, "--check", out, *args)
+    check_static(ref, out, *args)
     execute(out, result)
     data = out.read_bytes()
     repeat = out.with_suffix(".repeat")
