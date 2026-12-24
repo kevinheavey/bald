@@ -1,22 +1,14 @@
 //! Names for the jumps that moved functions leave. Without one, tools take a
 //! jump for part of the function before it.
+use bald_dwarf_retire::jumps::{STUB, THUNK};
 use bald_elf_replace_elf::{Symbol, string};
 use bald_elf_types::{STB_LOCAL, STT_FUNC};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
-/// The jump to `f` is named as a compiler names a thunk to a function
-/// (`_ZThn0_1f`, "non-virtual thunk to f"), though of an offset, 0, that no
-/// compiler gives one. GDB steps through a thunk into the function it finds
-/// by the rest of the name.
-const THUNK: &[u8] = b"_ZThn0_";
 /// If GDB might find another function by that name, the function's body has
 /// this second name, and the jump is a thunk to that.
 const MOVED: &[u8] = b".moved";
-/// The jump to a function whose name starts with a digit, which would be
-/// taken for its length, is `1@plt`, as tools name other stubs.
-const STUB: &[u8] = b"@plt";
-
 /// Whether `name`, of a local symbol in code a patch replaces, is one that
 /// `append` gave.
 pub(super) fn names(name: &[u8]) -> bool {
@@ -88,16 +80,12 @@ pub(super) fn append(
         Ok::<(), &str>(())
     };
     for jump in jumps {
-        if jump.name.first().is_some_and(u8::is_ascii_digit) {
-            row(locals, jump.entry, &[jump.name, STUB])?;
-            continue;
-        }
-        let suffix = if jump.local && taken.contains(&jump.name) { MOVED } else { b"" };
+        let digit = jump.name.first().is_some_and(u8::is_ascii_digit);
+        let suffix = if !digit && jump.local && taken.contains(&jump.name) { MOVED } else { b"" };
         if !suffix.is_empty() {
             row(locals, jump.body, &[jump.name, suffix])?;
         }
-        let length = (jump.name.len() + suffix.len()).to_string();
-        row(locals, jump.entry, &[THUNK, length.as_bytes(), jump.name, suffix])?;
+        row(locals, jump.entry, &[&bald_dwarf_retire::jumps::name(&[jump.name, suffix].concat())])?;
     }
     Ok(())
 }

@@ -220,7 +220,7 @@ pub fn from_cache(
     let folds = image.folds.as_deref();
     let folded = |slot: usize| folds.is_some_and(|folds| u32::try_from(slot).is_ok_and(|slot| folds.folded(slot)));
     // The full link's debug sections, where it put them.
-    let debug: Vec<(&[u8], u64, u64)> = bald_elf_replace_state::EMPTIED
+    let debug: Vec<(&[u8], u64, u64)> = bald_dwarf_retire::EMPTIED
         .into_iter()
         .filter_map(|name| {
             let moved = state.and_then(|s| s.regions.iter().find(|r| r.name == name));

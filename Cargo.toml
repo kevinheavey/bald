@@ -217,6 +217,7 @@ bald-dso-interface-relink = { path = "crates/bald-dso-interface-relink", version
 bald-dso-selection-policy = { path = "crates/bald-dso-selection-policy", version = "30.0.0" }
 bald-dso-tables = { path = "crates/bald-dso-tables", version = "1.0.0" }
 bald-dwarf-read = { path = "crates/bald-dwarf-read", version = "3.0.0" }
+bald-dwarf-retire = { path = "crates/bald-dwarf-retire", version = "1.0.0" }
 bald-dynamic = { path = "crates/bald-dynamic", version = "10.2.0" }
 bald-dynamic-library = { path = "crates/bald-dynamic-library", version = "4.0.0" }
 bald-eh-dynamic = { path = "crates/bald-eh-dynamic", version = "2.0.0" }

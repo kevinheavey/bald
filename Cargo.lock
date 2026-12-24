@@ -2226,6 +2226,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-dwarf-retire"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+]
+
+[[package]]
 name = "bald-dynamic"
 version = "10.2.0"
 dependencies = [
@@ -4168,6 +4175,7 @@ version = "10.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-dwarf-read",
+ "bald-dwarf-retire",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-object",
@@ -4681,6 +4689,7 @@ dependencies = [
 name = "bald-elf-replace-old"
 version = "7.0.0"
 dependencies = [
+ "bald-dwarf-retire",
  "bald-elf-archive-patch",
  "bald-elf-archive-units",
  "bald-elf-replace-budget",
@@ -5209,6 +5218,7 @@ dependencies = [
 name = "bald-elf-replace-symtab"
 version = "9.0.0"
 dependencies = [
+ "bald-dwarf-retire",
  "bald-elf-replace-dynsym",
  "bald-elf-replace-elf",
  "bald-elf-replace-filter",

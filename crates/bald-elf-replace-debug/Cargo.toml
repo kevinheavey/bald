@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-symbol-pattern.workspace = true
 bald-dwarf-read.workspace = true
+bald-dwarf-retire.workspace = true
 bald-elf-types.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-object.workspace = true

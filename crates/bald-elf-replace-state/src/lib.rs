@@ -4,18 +4,6 @@ pub mod calls;
 use bald_elf_replace_spans::cursor::Area;
 use bald_elf_replace_state_words::{Array, Reader, Writer};
 
-/// The debug sections whose old contributions a patch empties: the state
-/// records where each object's are.
-pub const EMPTIED: [&[u8]; 7] = [
-    b".debug_info",
-    b".debug_aranges",
-    b".debug_frame",
-    b".debug_gnu_pubnames",
-    b".debug_gnu_pubtypes",
-    b".debug_pubnames",
-    b".debug_pubtypes",
-];
-
 /// A table a patch moved to the end of the file, with room to grow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Region {
