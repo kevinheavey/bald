@@ -1,0 +1,19 @@
+name: Workspace tests (macOS)
+
+# Apart from the Linux jobs of ci-workspace.yml: GitHub cancels a macOS job
+# that gets no Mac within 15 minutes, which says nothing about Bald.
+on:
+  schedule:
+    - cron: '17 23 * * *' # 03:17 in Asia/Dubai
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  macos:
+    name: macOS
+    uses: ./.github/workflows/ci-workspace.yml
+    with:
+      macos: true
