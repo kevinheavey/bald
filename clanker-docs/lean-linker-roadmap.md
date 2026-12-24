@@ -115,6 +115,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Finished |
 | [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference still refuses | Now |
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Now |
+| [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -1749,6 +1750,40 @@ the owners agree.
 
 **Done when** the general claim is stated, proved for the reference, tested on files of all three linkers for each kind of output,
 and the streams that prove it for Bald are listed.
+
+## Stream 119: a short description of a correct program
+
+An auditor should have to read as little as possible. [Stream 118](#stream-118-the-claim-for-every-elf-output) describes a correct
+output in detail: headers, tables and fields. This stream writes a much shorter description of what the output means once it is loaded,
+and proves that the detailed one implies it. Then an auditor reads only the short one, the top theorem and the assumptions:
+
+1. Bald's Rust meets the detailed description (streams 79 to 90, and those that 118 proposes).
+2. The detailed description implies the short one (this stream).
+
+**Next**
+- **The short description.** Say what is in memory after loading, and nothing about the file. Every section that the
+  program needs is there with its bytes and permissions. Every reference in it leads to the definition that the linker's rules choose,
+  or for an imported name to what the loader finds. Constructors run in order, each thread gets its copy of the thread-local block,
+  and unwinding finds the right record. Start with static programs, then PIEs, dynamic programs and shared libraries.
+- **The loader.** The description needs a small model of what the kernel and the dynamic loader do. Keep it short enough to compare with the ABI
+  by eye, and test it against real loaded processes.
+- **The command.** State which files, archive members and definitions a command selects as short rules, such as "an archive member is
+  loaded only if something needs it", and prove that the reference's code follows them.
+- **Formats.** Where the description needs a table's contents, say which bytes encode the table instead of how to parse them, and
+  prove that the parser reads them back.
+- **Strict enough.** Prove that two outputs which meet it for one command load as equivalent programs, up to the addresses. Say exactly
+  which freedom is left.
+- **Test it before proving much.** It has to accept files from Bald, GNU ld and LLD, and refuse damaged ones: change a relocated field, a
+  permission, a definition or the order of constructors, and see that each change is noticed.
+- **What it leaves out.** List in plain words what it does not cover, such as debug information, symbol tables that nothing loads, and the
+  text of errors. What it doesn't mention isn't guaranteed.
+- **Size.** Count the lines that it reaches, without proofs, with a script in the repository. Aim for fewer than 4,000.
+
+118 owns the detailed description. Agree on the names that both use, and tell 118 when a proof here needs a fact that is missing there.
+Prove nothing about Bald's Rust here, and don't change `BaldStages` or `BaldJoin`.
+
+**Done when** the detailed claim implies the short one for every kind of output that 118 covers, the tests pass on files of all three linkers, and the
+guide for auditors starts from the short one.
 
 ## Not planned
 
