@@ -318,7 +318,7 @@ theorem set_effect (f : Feature) (link : bald_args_state.ElfLinkState) (plain : 
     intro is
     refine ⟨link.args.target_options,?_,Nat.le_succ _⟩
     cases f <;> simp only [Feature.set,is,bind_ok,plain,Bool.false_eq_true,↓reduceIte,effect]
-  cases f <;> first | exact named _ rfl | exact bare rfl | (rename_i kind; cases kind <;> first | exact named _ rfl | exact bare rfl)
+  cases f <;> first | exact named _ rfl | exact bare rfl
 
 /-- The bits for `-z ibt` and `-z shstk`. -/
 theorem property_bits : ∀ x y : Bool,
@@ -455,7 +455,7 @@ theorem set_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State}
       have all := less.names
       simp only [lengths,List.forall_mem_cons] at all
       rcases is with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
-      all_goals first | omega | simp_all
+      all_goals omega
 
 #print axioms flag_eq
 #print axioms set_keyword
