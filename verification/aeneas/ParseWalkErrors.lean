@@ -111,7 +111,7 @@ theorem measured_next (texts : Texts σ) {l : Slice Shdr} {names : Slice Std.U8}
       exact ⟨_,rfl,rfl,rfl,by dsimp only; omega,lt,keeps _⟩
 
 theorem measured_finish {l : Slice Shdr} {names : Slice Std.U8} {k} {s : NameScan} {r b}
-    (at_ : Measured l names k s) (done_ : l.val.length ≤ k) (h : NameScan.finish s = ok (r,b)) : ∃ m, r = .Ok m ∧ m.lengths.val.length = l.val.length := by
+    (at_ : Measured l names k s) (done_ : l.val.length ≤ k) (h : NameScan.finish s = ok (r,b)) : ∃ m, r = .Ok m ∧ m.sections = l ∧ m.lengths.val.length = l.val.length := by
   obtain ⟨rfl,_,at_,le,wide⟩ := at_
   unfold NameScan.finish at h
   dsimp only at h
@@ -124,7 +124,7 @@ theorem measured_finish {l : Slice Shdr} {names : Slice Std.U8} {k} {s : NameSca
     cases same test
     simp at yes
   · cases same h
-    exact ⟨_,rfl,wide⟩
+    exact ⟨_,rfl,rfl,wide⟩
 
 /-- The upper half of a 64-bit number that a lowest set bit in the lower half leaves. -/
 private theorem upper (x y : Nat) (h : (x &&& y) / 2^32 = 0) : x / 2^32 &&& y / 2^32 = 0 := by
@@ -161,7 +161,7 @@ theorem step_refuses (texts : Texts σ) {nm : Str} {d : Slice Std.U8} {e l names
     (gnu : policy.lld = false) (small : names.val.length < 4294967295) (at_ : Before l k it) (measured_ : Measured l names k ns)
     (h : walk_sections_loop.body (σ := σ) nm d e l names policy it back s ns = ok y) :
     (∃ it' back' s' ns', y = .cont (it',back',s',ns') ∧ k < l.val.length ∧ Before l (k+1) it' ∧ Measured l names (k+1) ns') ∨
-      ∃ z, y = .done z ∧ (∀ scan, z = .Ok (.Object scan) → scan.names.lengths.val.length = l.val.length) ∧ ∀ err, z = .Err err → ∃ x ∈ l.val, Refused d names x := by
+      ∃ z, y = .done z ∧ (∀ scan, z = .Ok (.Object scan) → scan.names.sections = l ∧ scan.names.lengths.val.length = l.val.length) ∧ ∀ err, z = .Err err → ∃ x ∈ l.val, Refused d names x := by
   unfold walk_sections_loop.body at h
   peel h with r step
   obtain ⟨o,it'⟩ := r
@@ -233,7 +233,7 @@ theorem step_refuses (texts : Texts σ) {nm : Str} {d : Slice Std.U8} {e l names
 
 /-- What the walk returns: the measured names of all sections, or an error only for a refused header. -/
 def Ends (d : Slice Std.U8) (l : Slice Shdr) (names : Slice Std.U8) (r : core.result.Result (Walk) anyhow.Error) : Prop :=
-  (∀ scan, r = .Ok (.Object scan) → scan.names.lengths.val.length = l.val.length) ∧ ∀ err, r = .Err err → ∃ x ∈ l.val, Refused d names x
+  (∀ scan, r = .Ok (.Object scan) → scan.names.sections = l ∧ scan.names.lengths.val.length = l.val.length) ∧ ∀ err, r = .Err err → ∃ x ∈ l.val, Refused d names x
 
 theorem loop_ends (texts : Texts σ) {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns r}
     (gnu : policy.lld = false) (small : names.val.length < 4294967295) (at_ : Before l 0 it) (measured_ : Measured l names 0 ns)

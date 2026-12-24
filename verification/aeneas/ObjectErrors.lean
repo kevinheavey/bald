@@ -1,8 +1,9 @@
 import ParseSlim
 import ReaderRefuses
+import ClassRefuses
 
 /-! `object_file` returns an error only for a malformed object, apart from
-two functions that it calls. `Rest` names what is assumed about these, and `Blames` what is
+one function that it calls. `Rest` names what is assumed about it, and `Blames` what is
 assumed of the relocation reader's decoders and checks. -/
 open Aeneas Aeneas.Std Result ParseRun LinkBytes
 namespace bald_input_parse
@@ -12,7 +13,7 @@ open LinkReference.Equivalence (Malformed)
 open bald_input_parse_tables
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-/-- What the parser knows about the object when it calls one of the two. -/
+/-- What the parser knows about the object when it calls `parse_for_link`. -/
 structure Reached (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : FileInfo) (hs : Headers)
     (scan : SectionScan) (t : SymbolTables) : Prop where
   read : readInfoAs 8 1 (bytes d.val) = .ok f
@@ -24,18 +25,12 @@ structure Reached (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : St
   symbols : SymbolsOf d hs.sections.val scan t
   walked : ∃ before policy, scan_sections (σ := σ) storage nm before policy = ok (.Ok (.Object scan),hs)
 
-/-- Each of the two returns an error only for a malformed object. This is assumed. -/
+/-- `parse_for_link` returns an error only for a malformed object. This is assumed. -/
 structure Rest (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : FileInfo) : Prop where
   contents : ∀ {par hs scan t elf32 probe e}, Reached storage nm d f hs scan t →
     bald_input_decompress.sections.parse_for_link (σ := σ) par storage nm
       { data := hs.data, headers := hs.sections, names := hs.shstrtab, elf32, lld := false, has_rewrites := scan.has_rewrites }
       probe = ok (.Err e) → Malformed (bytes d.val) f
-  classes : ∀ {par hs scan t e} {p : bald_input_relocations.Parsed (σ := σ)}, Reached storage nm d f hs scan t →
-    bald_input_relocations.parse_with_mode (σ := σ) par storage nm hs.data hs.sections (t.symbols.len,scan.symtab)
-      scan.relocation_tables false = ok (.Ok p) →
-    bald_input_section_classify.classify_object (σ := σ) par storage
-      { «name» := nm, names := scan.names, e_machine := hs.ehdr.e_machine, lld := false, has_rewrites := scan.has_rewrites,
-        relas := p.relas, lazy_relas := p.lazy } = ok (.Err e) → Malformed (bytes d.val) f
 
 /-- The mark of a missing thin member starts with a zero byte, so no ELF file has it. -/
 theorem file_present {d : Slice Std.U8} {f b} (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
@@ -68,7 +63,7 @@ set_option maxHeartbeats 1000000 in
 panics or does not end. -/
 theorem object_refuses (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
-    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (rest : Rest storage nm d f) (blames : Blames σ d)
+    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (rest : Rest storage nm d f) (blames : Blames σ d) (chunked : Chunked σ)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
     (h : object_file (σ := σ) par storage nm d options = ok (.Err e)) : Malformed (bytes d.val) f := by
   -- A file of 4 GiB is in the list.
@@ -202,7 +197,10 @@ theorem object_refuses (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Re
     rw [gnu] at classes
     peel h with cf go
     obtain ⟨c,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
-    case inr => exact rest.classes reached relocs classes
+    case inr =>
+      have reason := (classify_tells chunked _ classes).1 e rfl
+      rw [(scan_named texts (by exact gnu) short scan_).1] at reason
+      exact unordered_malformed agree reason
     exfalso
     repeat (replace h := bind_ok.mp h; obtain ⟨_,_,h⟩ := h)
     cases same h

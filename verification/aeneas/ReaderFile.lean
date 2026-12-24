@@ -143,7 +143,7 @@ theorem object_file_relocations (layouts : Layouts σ) (relas_ : Casts σ bald_e
   have len : a.sections.val.length = f.sections.size := by
     rw [← o.repaired.length_eq]; exact (rows_agree o.headers tables).1
   have few : a.sections.val.length < 2^32 := by rw [len]; exact tables.2.1
-  obtain ⟨q,data,sections_,machine,all,later⟩ := reader_ok gnu_ few (fun none_ j x here is => by
+  obtain ⟨q,data,sections_,machine,all,later,_⟩ := reader_ok gnu_ few (fun none_ j x here is => by
     have := o.seen.rows none_ j x (List.getElem?_eq_some_iff.mp here).1 here
     unfold IsTable at is
     omega) relocs

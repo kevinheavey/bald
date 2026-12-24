@@ -66,11 +66,6 @@ structure Waits (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) (z : 
   size : z.2.2 = t.target_header.sh_size
   fault : Astray q.symbols.val z.2.1 z.2.2.val z.1 → Fault q t
 
-theorem _root_.Every.next {α β : Type} {m : Result β} {k : β → Result α} {P : β → Prop} {R : α → Prop} (h : Every m P)
-    (rest : ∀ x, P x → Every (k x) R) : Every (Bind.bind m k) R := fun r run => by
-  obtain ⟨x,first,run⟩ := bind_ok.mp run
-  exact rest x (h x first) r run
-
 /-- What a step says about its error and about the tables that wait. -/
 structure Tells (l : Later (σ := σ)) (f : Found) (Why : Prop) (Wait : Relocations × Bool × Std.U64 → Prop)
     {α : Type} (r : core.result.Result α anyhow.Error × Later (σ := σ) × Found) : Prop where
@@ -93,14 +88,6 @@ theorem loaded_yes {x : Shdr} {i m : Std.U64} (flag : bald_elf_types.SHF_ALLOC =
   cases same (loads_flag.symm.trans flag)
   cases same masked
   simpa [Loaded] using yes
-
-omit [Foreign σ] [Calls σ] in
-theorem push_is {T : Type} {v w : alloc.vec.Vec T} {x} (put : alloc.vec.Vec.push v x = ok w) : w.val = v.val ++ [x] := by
-  unfold alloc.vec.Vec.push at put
-  dsimp only at put
-  split at put
-  · cases same put; simp
-  · simp at put
 
 omit [Calls σ] in
 theorem Tells.fine {l : Later (σ := σ)} {f f' : Found} {Why Wait} {α : Type} {x : α} {a b} (other : f'.allocated_ordered = false) :
@@ -232,7 +219,7 @@ structure Drawn (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) (b : 
 
 /-- Go over the rest of `crel_table` after a decoder. -/
 macro "after_decoder " drawn:term : tactic => `(tactic|
-  (refine Every.next (P := $drawn) ?_ ?_
+  (refine Every.next (Q := $drawn) ?_ ?_
    rotate_left
    · intro r made
      cases r with
@@ -455,7 +442,7 @@ theorem headers_tell {q : Inputs (σ := σ)} (blames : Blames σ q.data) {f : Fo
       (∀ e, r.1 = .Err e → Spoiled q) ∧ ∀ z ∈ r.2.2.1.deferred.val, Pending q z := by
   unfold read_headers
   refine Every.step fun it first => ?_
-  refine Every.next (P := fun z => (∀ e, z.1 = .Err e → Spoiled q) ∧ ∀ w ∈ z.2.2.2.2.deferred.val, Pending q w) ?_ fun r is => ?_
+  refine Every.next (Q := fun z => (∀ e, z.1 = .Err e → Spoiled q) ∧ ∀ w ∈ z.2.2.2.2.deferred.val, Pending q w) ?_ fun r is => ?_
   case refine_2 => obtain ⟨_,_,_,_,_⟩ := r; exact .value is
   intro z run
   unfold read_headers_loop at run

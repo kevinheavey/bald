@@ -1,5 +1,6 @@
 import ReturnsMembers
 import ReturnsRelocations
+import ClassReturns
 import ObjectErrors
 
 /-! The object parser returns. -/
@@ -186,32 +187,22 @@ structure Known (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str)
     (scan : SectionScan) (t : SymbolTables) : Prop extends Reached storage nm d f hs scan t where
   inside : Inside t.strtab t.symbols.val
 
-/-- The two functions outside the translation that index with what the parser found return for the objects that reach them, and
-`classify_object` returns a class for each section. This is assumed. The others return for every argument, or for every offset
-inside the table: see `Quiet`. -/
+/-- `parse_for_link`, which reads the contents of the sections, returns for the objects that reach it. This is assumed. The other functions
+outside the translation return for every argument that the parser gives them: see `Quiet`, `QuietTables` and `QuietClasses`. -/
 structure Others (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : Relr.Elf.Objects.FileInfo) : Prop where
   contents : ∀ {par hs scan t elf32 probe}, Known storage nm d f hs scan t →
     Returns (bald_input_decompress.sections.parse_for_link (σ := σ) par storage nm
       { data := hs.data, headers := hs.sections, names := hs.shstrtab, elf32, lld := false, has_rewrites := scan.has_rewrites } probe)
-  classes : ∀ {par hs scan t} {p : bald_input_relocations.Parsed (σ := σ)}, Known storage nm d f hs scan t →
-    bald_input_relocations.parse_with_mode (σ := σ) par storage nm hs.data hs.sections (t.symbols.len,scan.symtab)
-      scan.relocation_tables false = ok (.Ok p) →
-    Returns (bald_input_section_classify.classify_object (σ := σ) par storage
-      { «name» := nm, names := scan.names, e_machine := hs.ehdr.e_machine, lld := false, has_rewrites := scan.has_rewrites,
-        relas := p.relas, lazy_relas := p.lazy })
-  sized : ∀ {par hs scan t} {q : bald_input_section_classify.Object (σ := σ)} {c : bald_input_section_classify.Classified},
-    Known storage nm d f hs scan t → q.names = scan.names →
-    bald_input_section_classify.classify_object (σ := σ) par storage q = ok (.Ok c) → c.classes.val.length = hs.sections.val.length
 
 set_option maxHeartbeats 1000000 in
-/-- In GNU mode the parser returns for every file that the reference reads: it does not panic and it ends. `Quiet`, `QuietTables` and
-`others` assume the same of the functions outside the translation. -/
-theorem object_returns [QuietTables σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
+/-- In GNU mode the parser returns for every file that the reference reads: it does not panic and it ends. `Quiet`, `QuietTables`, `QuietClasses`
+and `others` assume the same of the functions outside the translation. -/
+theorem object_returns [QuietTables σ] [QuietClasses σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
-    (others : Others storage nm d f) (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) : Returns (object_file (σ := σ) par storage nm d options) := by
+    (others : Others storage nm d f) (chunked : Chunked σ) (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) : Returns (object_file (σ := σ) par storage nm d options) := by
   obtain ⟨head,chosen,inside⟩ := header_of ok_
   have tables := LinkObjects.tables ok_
   have start := head.start
@@ -305,7 +296,7 @@ theorem object_returns [QuietTables σ] (layouts : Layouts σ) (relas_ : Casts �
       intro x mem
       obtain ⟨k,get⟩ := List.mem_iff_getElem?.mp mem
       exact ((names_inside ok_ agree seen syms).2 k x get).1
-    have measured_ : scan.names.lengths.val.length = l.val.length := scan_named texts gnu short_ scan_
+    have measured_ : scan.names.lengths.val.length = l.val.length := (scan_named texts gnu short_ scan_).2
     have known : Known storage nm d f {hs with sections := l} scan t :=
       ⟨⟨ok_,headers.data,agree,headers.names,seen,syms,_,_,scan_⟩,names⟩
     have found : scan.groups.val.map (·.val) = (List.range l.val.length).filter fun i => (l.val[i]?).any (·.sh_type.val == 17) :=
@@ -383,14 +374,24 @@ theorem object_returns [QuietTables σ] (layouts : Layouts σ) (relas_ : Casts �
     go cf go_ by called
     obtain ⟨ct,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
-    go r classes by exact others.classes (hs := {hs with sections := l}) known relocs
+    go r classes by
+      obtain ⟨is,long⟩ := scan_named texts gnu short_ scan_
+      refine classify_returns (fun i inside => ?_) (by rw [is,long])
+      obtain ⟨_,_,_,_,_,_,there⟩ := reader_ok gnu_ (by omega) (fun none_ j x here kind => by
+        have := known.seen.rows none_ j x (List.getElem?_eq_some_iff.mp here).1 here
+        unfold IsTable at kind
+        omega) relocs
+      unfold Returns
+      exact there i (by rwa [is] at inside)
     go cf go_ by called
     obtain ⟨c,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
     go i2 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_OSABI])
     iterate 5 go _x _y by called
     go _x _y by
-      exact specified (group_bytes_ok (others.sized known rfl classes) (comdats_inside ids_ (by dsimp only; omega) gnu_ listed))
+      exact specified (group_bytes_ok (by
+        have := (classify_sized chunked classes)
+        rwa [(scan_named texts gnu short_ scan_).1] at this) (comdats_inside ids_ (by dsimp only; omega) gnu_ listed))
     go _x _y by called
     go i3 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_TRANSCODED_MSB])
     through
