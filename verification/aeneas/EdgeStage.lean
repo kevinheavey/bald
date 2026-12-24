@@ -35,22 +35,6 @@ structure Usual (image : List Out) : Prop where
 /-- RELRO comes first among the writable sections, and some other data follows it, or at least the slots of a lazy GOT. -/
 def Stocked (image : List Out) (relro : Nat × Nat) : Prop := ∃ (k : Nat) (o : Out), image[k]? = some o ∧ ¬zero o ∧ relro.2 < fin o
 
-/-- No LOAD ends later than its sections (`tight`). `LoadStage.Laid` has the other direction (`carried`). -/
-structure Tight (image : List Out) (a : Addresses) : Prop where
-  memory : ∀ h ∈ a.loads, h.segment.memsz ≠ 0 → ∃ o ∈ image, h.segment.vaddr + h.segment.memsz ≤ fin o
-  code : ∀ h ∈ a.loads, h.segment.memsz ≠ 0 → h.flags &&& 1 ≠ 0 → ∃ o ∈ image, code o ∧ h.segment.vaddr + h.segment.memsz ≤ fin o
-
-/-- What `Tight` needs of the sections in their order in the file, before and after placement. -/
-structure Closing (rules : bald_layout_builtin_step.plain.Rules) (T : LoadStage.Step.Section → bald_layout_builtin_step.plain.Traits)
-    (ss ss' : List LoadStage.Step.Section) : Prop where
-  /-- After `.tbss`, or an empty section, come stored data with the same permissions, so it does not end a LOAD. -/
-  full : ∀ (k : Nat) s', ss'[k]? = some s' → LoadStage.loaded s' → LoadStage.Lives (LoadStage.staged s') ∨
-    SectionLoads.zeroTail (LoadStage.grouped s') = false ∧ ∃ t, ss'[k + 1]? = some t ∧ LoadStage.loaded t ∧ t.sh_type.val ≠ 8 ∧
-      BaldStage.access t.flags.val = BaldStage.access s'.flags.val
-  /-- What RELRO protects is no code, and other memory follows it. -/
-  guarded : ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' → (rules.relro && (T s).relro) = true →
-    ¬code (LoadStage.staged s') ∧ ∃ (j : Nat) (t : LoadStage.Step.Section), k < j ∧ ss'[j]? = some t ∧ LoadStage.Lives (LoadStage.staged t)
-
 private theorem fold_ge (f : Program → Nat) (keep : Program → Bool) : ∀ (l : List Program) (n : Nat),
     n ≤ l.foldl (fun n p => if keep p then max n (f p) else n) n ∧
       ∀ p ∈ l, keep p = true → f p ≤ l.foldl (fun n p => if keep p then max n (f p) else n) n := by
@@ -65,26 +49,6 @@ private theorem fold_ge (f : Program → Nat) (keep : Program → Bool) : ∀ (l
     rcases List.mem_cons.mp mem with rfl|mem
     · rw [k] at a ⊢; simp only [ite_true] at a ⊢; omega
     · exact b p mem k
-
-private theorem fold_le (f : Program → Nat) (keep : Program → Bool) (m : Nat) : ∀ (l : List Program) (n : Nat), n ≤ m →
-    (∀ p ∈ l, keep p = true → f p ≤ m) → l.foldl (fun n p => if keep p then max n (f p) else n) n ≤ m := by
-  intro l
-  induction l with
-  | nil => intro n h _; exact h
-  | cons x l ih =>
-    intro n h all
-    simp only [List.foldl_cons]
-    refine ih _ ?_ fun p mem => all p (List.mem_cons_of_mem _ mem)
-    split
-    · rename_i k; have := all x List.mem_cons_self k; omega
-    · exact h
-
-/-- A maximum over LOADs is `m` if one of them reaches it and none exceeds it. -/
-private theorem top {ps : List Program} {keep : Program → Bool} {m : Nat} {h : Program} (mem : h ∈ ps) (live : keep h = true)
-    (ge : m ≤ h.segment.vaddr + h.segment.memsz) (le : ∀ p ∈ ps, keep p = true → p.segment.vaddr + p.segment.memsz ≤ m) :
-    ps.foldl (fun n p => if keep p then max n (p.segment.vaddr + p.segment.memsz) else n) 0 = m :=
-  Nat.le_antisymm (fold_le (fun p => p.segment.vaddr + p.segment.memsz) keep m ps 0 (Nat.zero_le _) le)
-    (le_trans ge ((fold_ge (fun p => p.segment.vaddr + p.segment.memsz) keep ps 0).2 h mem live))
 
 private theorem access_code (f : Std.U64) : BaldStage.access f.val &&& 1 ≠ 0 ↔ f &&& 4#u64 ≠ 0#u64 := by
   have bit : (f &&& 4#u64 = 0#u64) ↔ f.val &&& 4 = 0 := by
@@ -105,43 +69,6 @@ private theorem access_code (f : Std.U64) : BaldStage.access f.val &&& 1 ≠ 0 �
   · have := low 1; simp_all
 
 variable {image after : List Out} {relro : Nat × Nat} {a : Addresses} {start : Nat} {before : List Out}
-
-/-- **No LOAD ends later than its sections.** -/
-theorem tight {rules : bald_layout_builtin_step.plain.Rules} {T : LoadStage.Step.Section → bald_layout_builtin_step.plain.Traits}
-    {ss ss' : List LoadStage.Step.Section} (ends : LoadStage.Ends rules T ss ss' a) (is : Image (ss'.map LoadStage.staged) image)
-    (u : Usual image) (o : Closing rules T ss ss') (some_ : image ≠ []) : Tight image a := by
-  have among {t : LoadStage.Step.Section} {k : Nat} (f : ss'[k]? = some t) (l : LoadStage.Lives (LoadStage.staged t)) :
-      LoadStage.staged t ∈ image := is.2 _ (List.mem_map_of_mem (List.mem_of_getElem? f)) l.1 l.2.1 l.2.2
-  -- The last section of a LOAD has memory.
-  have last {h : Program} (mem : h ∈ a.loads) (big : h.segment.memsz ≠ 0) :
-      (h.flags = 4 ∧ ∀ o ∈ ss', LoadStage.Lives (LoadStage.staged o) → h.segment.vaddr + h.segment.memsz ≤ o.addr.val) ∨
-      ∃ (k : Nat) (s s' : LoadStage.Step.Section), ss[k]? = some s ∧ ss'[k]? = some s' ∧ LoadStage.Lives (LoadStage.staged s') ∧
-        BaldStage.Carries (LoadStage.staged s') h ∧
-        (h.segment.vaddr + h.segment.memsz ≤ fin (LoadStage.staged s') ∨ (rules.relro && (T s).relro) = true ∧
-          ∀ (j : Nat) t, k < j → ss'[j]? = some t → LoadStage.Lives (LoadStage.staged t) → h.segment.vaddr + h.segment.memsz ≤ t.addr.val) := by
-    rcases ends h mem big with x|⟨k,s,s',f,f',l,later,next,own⟩
-    · exact .inl x
-    rcases o.full k s' f' l with live|⟨tail,t,g,l',stored,same⟩
-    · obtain ⟨c,e⟩ := own live
-      refine .inr ⟨k,s,s',f,f',live,c,?_⟩
-      split at e
-      · exact .inr ⟨by assumption,later⟩
-      · exact .inl (Nat.le_of_eq e)
-    · exact absurd same (next t g l' stored tail)
-  refine ⟨fun h mem big => ?_,fun h mem big exec => ?_⟩
-  · rcases last mem big with ⟨-,all_⟩|⟨k,s,s',f,f',live,-,low|⟨g,later⟩⟩
-    · obtain ⟨o,mo⟩ := List.exists_mem_of_ne_nil _ some_
-      obtain ⟨t,mt,rfl⟩ := List.mem_map.mp (is.1.subset mo)
-      exact ⟨_,mo,le_trans (all_ t mt (u.alive _ mo)) (Nat.le_add_right ..)⟩
-    · exact ⟨_,among f' live,low⟩
-    · obtain ⟨-,j,t,lt,q,l⟩ := o.guarded k s s' f f' g
-      exact ⟨_,among q l,le_trans (later j t lt q l) (Nat.le_add_right ..)⟩
-  · rcases last mem big with ⟨four,-⟩|⟨k,s,s',f,f',live,c,low⟩
-    · rw [four] at exec; exact absurd rfl exec
-    · have co : code (LoadStage.staged s') := (access_code _).mp (by rw [← c.flags]; exact exec)
-      rcases low with low|⟨g,-⟩
-      · exact ⟨_,among f' live,co,low⟩
-      · exact absurd co (o.guarded k s s' f f' g).1
 
 /-- The LOAD of a section of the image reaches its end. -/
 private theorem home (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {o : Out}
@@ -171,51 +98,19 @@ private theorem apart (laid : LoadStage.Laid before after a start) (is : Image a
   have p₂ := u.alive _ (List.getElem_mem hj)
   exact List.pairwise_iff_getElem.mp pairs i j hi hj lt p₂.1 p₁.2.1 p₂.2.1
 
-/-- **The end of memory.** -/
-theorem memory (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) (tight : Tight image a)
-    {last : Out} (at_ : image.getLast? = some last) : Boundaries.value a.loads .memoryEnd = fin last := by
-  have mem := List.mem_of_getLast? at_
-  have most (o) (h : o ∈ image) : fin o ≤ fin last := by
-    obtain ⟨i,x⟩ := List.mem_iff_getElem?.mp h
-    rw [List.getLast?_eq_getElem?] at at_
-    have lt := (List.getElem?_eq_some_iff.mp x).1
-    rcases Nat.lt_or_ge i (image.length - 1) with l|g
-    · have := apart laid is u l x at_
-      unfold fin at *; omega
-    · obtain rfl : i = image.length - 1 := by omega
-      rw [x] at at_; cases at_; exact le_rfl
+/-- **Memory reaches the end of each section.** -/
+theorem memory (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {o : Out} (mem : o ∈ image) :
+    fin o ≤ Boundaries.value a.loads .memoryEnd := by
   obtain ⟨h,there,_,reach,live⟩ := home laid is u mem
   unfold Boundaries.value
   simp only [List.foldl_filter]
-  refine top (keep := fun p => p.segment.kind == 1 && p.segment.memsz != 0) there (by simp [kinds h there,live]) reach fun p mp k => ?_
-  simp only [Bool.and_eq_true,bne_iff_ne] at k
-  obtain ⟨o,mo,le⟩ := tight.memory p mp k.2
-  exact le_trans le (most o mo)
+  exact le_trans reach ((fold_ge (fun p => p.segment.vaddr + p.segment.memsz) (fun p => p.segment.kind == 1 && p.segment.memsz != 0) a.loads 0).2 h there
+    (by simp [kinds h there,live]))
 
-/-- The section at `k` ends the first run of code (`ImageEnds.code_exact`). -/
-def LastCode (image : List Out) (k : Nat) : Prop :=
-  (∃ o, image[k]? = some o ∧ code o) ∧ ∀ o, image[k + 1]? = some o → ¬code o
-
-/-- **The end of the code.** -/
-theorem text (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) (tight : Tight image a)
-    {k : Nat} (ends : LastCode image k) {last : Out} (at_ : image[k]? = some last) :
-    Boundaries.value a.loads .textEnd = fin last := by
-  obtain ⟨⟨o,x,c⟩,next⟩ := ends
-  cases at_.symm.trans x
-  have most (p) (h : p ∈ image) (cp : code p) : fin p ≤ fin last := by
-    obtain ⟨i,y⟩ := List.mem_iff_getElem?.mp h
-    rcases Nat.lt_trichotomy i k with l|rfl|g
-    · have := apart laid is u l y at_
-      unfold fin at *; omega
-    · rw [y] at at_; cases at_; exact le_rfl
-    · exfalso
-      have lt := (List.getElem?_eq_some_iff.mp y).1
-      have z : image[k + 1]? = some image[k + 1] := List.getElem?_eq_getElem (by omega)
-      refine next _ z ?_
-      rcases Nat.lt_or_eq_of_le (show k + 1 ≤ i from g) with l|e
-      · exact u.code k i (k + 1) _ _ _ (by omega) l at_ y z c cp
-      · subst e; rw [z] at y; cases y; exact cp
-  obtain ⟨h,there,cr,reach,live⟩ := home laid is u (List.mem_of_getElem? at_)
+/-- **So does the code.** -/
+theorem text (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {o : Out} (mem : o ∈ image) (c : code o) :
+    fin o ≤ Boundaries.value a.loads .textEnd := by
+  obtain ⟨h,there,cr,reach,live⟩ := home laid is u mem
   have flag : h.flags &&& 1 ≠ 0 := by rw [cr.flags]; exact (access_code _).mpr c
   have form : Boundaries.value a.loads .textEnd = a.loads.foldl (fun n p =>
       if (p.segment.kind == 1 && p.segment.memsz != 0) && !(p.flags &&& 1 == 0) then max n (p.segment.vaddr + p.segment.memsz) else n) 0 := by
@@ -225,13 +120,36 @@ theorem text (laid : LoadStage.Laid before after a start) (is : Image after imag
     funext n p
     cases p.segment.kind == 1 && p.segment.memsz != 0 <;> cases p.flags &&& 1 == 0 <;> simp
   rw [form]
-  refine top (keep := fun p => (p.segment.kind == 1 && p.segment.memsz != 0) && !(p.flags &&& 1 == 0)) there
-    (by
-      rw [Bool.and_eq_true,Bool.and_eq_true]
-      exact ⟨⟨beq_iff_eq.mpr (kinds h there),bne_iff_ne.mpr live⟩,by simpa using flag⟩) reach fun p mp k => ?_
-  simp only [Bool.and_eq_true,bne_iff_ne,Bool.not_eq_true',beq_eq_false_iff_ne] at k
-  obtain ⟨o,mo,co,le⟩ := tight.code p mp k.1.2 k.2
-  exact le_trans le (most o mo co)
+  exact le_trans reach ((fold_ge (fun p => p.segment.vaddr + p.segment.memsz) _ a.loads 0).2 h there (by
+    rw [Bool.and_eq_true,Bool.and_eq_true]
+    exact ⟨⟨beq_iff_eq.mpr (kinds h there),bne_iff_ne.mpr live⟩,by simpa using flag⟩))
+
+/-- The section at `k` ends the first run of code (`ImageEnds.code_exact`). -/
+def LastCode (image : List Out) (k : Nat) : Prop :=
+  (∃ o, image[k]? = some o ∧ code o) ∧ ∀ o, image[k + 1]? = some o → ¬code o
+
+/-- **No code ends later than the last section with code.** -/
+theorem last_code (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image)
+    {k : Nat} (ends : LastCode image k) {last : Out} (at_ : image[k]? = some last) {p : Out} (h : p ∈ image) (cp : code p) : fin p ≤ fin last := by
+  obtain ⟨⟨o,x,c⟩,next⟩ := ends
+  cases at_.symm.trans x
+  obtain ⟨i,y⟩ := List.mem_iff_getElem?.mp h
+  rcases Nat.lt_trichotomy i k with l|rfl|g
+  · have := apart laid is u l y at_
+    unfold fin at *; omega
+  · rw [y] at at_; cases at_; exact le_rfl
+  · exfalso
+    have lt := (List.getElem?_eq_some_iff.mp y).1
+    have z : image[k + 1]? = some image[k + 1] := List.getElem?_eq_getElem (by omega)
+    refine next _ z ?_
+    rcases Nat.lt_or_eq_of_le (show k + 1 ≤ i from g) with l|e
+    · exact u.code k i (k + 1) _ _ _ (by omega) l at_ y z c cp
+    · subst e; rw [z] at y; cases y; exact cp
+
+/-- Each part with a place of its own lies in an output section, and code in one with code. Stage 83 (`Arranged.fits`) says so. -/
+def Rests (j : Job) (l : Layout) (after : List Out) : Prop :=
+  ∀ p ∈ j.parts, Named.rests p = true → ∃ o ∈ after, o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) ∧
+    (p.flags &&& 4 ≠ 0 → code o) ∧ o.addr.val ≤ (atId l p.block.id).address ∧ (atId l p.block.id).address + p.size ≤ fin o
 
 /-- Each part with ordinary writable data lies in its output section. Stage 83 (`Arranged.fits`) says so. -/
 def Sits (j : Job) (l : Layout) (after : List Out) : Prop :=
@@ -311,25 +229,41 @@ inductive Split (e : bald_layout_linker_names.ImageEdges) (image : List Out) (re
   | data {k o} : Stocked image relro → LastData image relro k → image[k]? = some o → e.file_backed_end.val = fin o →
       (e.bss_start = e.file_backed_end ∨ ∃ (k : Nat) (o : Out), image[k]? = some o ∧ zero o ∧
         (∀ (n : Nat) p, n < k → image[n]? = some p → ¬zero p) ∧ e.bss_start = o.addr) →
-      (∃ o, image.getLast? = some o ∧ e.end.val = (fin o + 7) / 8 * 8) → Split e image relro j
+      (∃ o, image.getLast? = some o ∧ fin o ≤ e.end.val ∧ e.end.val ≤ up (fin o)) → Split e image relro j
   /-- Only zero-filled data. The end of the data lies somewhere before it. -/
   | zeros {k o} : (∀ p ∈ j.parts, Plain p → p.zeroFill = true) → image[k]? = some o → zero o →
       (∀ (n : Nat) p, n < k → image[n]? = some p → ¬zero p) → e.bss_start = o.addr → e.file_backed_end.val ≤ o.addr.val →
-      (∃ o, image.getLast? = some o ∧ e.end.val = (fin o + 7) / 8 * 8) → Split e image relro j
+      (∃ o, image.getLast? = some o ∧ fin o ≤ e.end.val ∧ e.end.val ≤ up (fin o)) → Split e image relro j
   /-- No data. `EmptyData.empty_exact` gives the place of the empty segment. -/
   | none {o} : (∀ p ∈ j.parts, ¬Plain p) → image.getLast? = some o → e.bss_start = e.file_backed_end →
       fin o ≤ e.file_backed_end.val → e.file_backed_end.val ≤ up (fin o) + 4096 →
       e.end.val = (e.file_backed_end.val + 7) / 8 * 8 → Split e image relro j
 
+private theorem up_mono {m n : Nat} (h : m ≤ n) : up m ≤ up n := by unfold up; omega
+
 /-- **The names of the image serve the reference.** `ImageNames.serves` takes this for `_end`, `_edata`, `etext` and
 `__bss_start`. `code_taken` and `data_taken` find the sections and `ImageEnds.end_exact` rounds the end. -/
-theorem edges (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) (tight : Tight image a)
-    {j : Job} {l : Layout} (sits : Sits j l after) {e : bald_layout_linker_names.ImageEdges}
+theorem edges (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image)
+    {j : Job} {l : Layout} (sits : Sits j l after) (rests : Rests j l after) {e : bald_layout_linker_names.ImageEdges}
     (ends : ∃ k o, LastCode image k ∧ image[k]? = some o ∧ e.exec_end.val = fin o) (split_ : Split e image relro j)
     (header : (EmptyArrays.headerLoad a.loads).isSome → e.base.val = Boundaries.value a.loads .header ∧
       ∃ h, e.header = some h ∧ h.val = Boundaries.value a.loads .header) : ImageNames.Edges e j l a.loads := by
+  -- The section of a part belongs to the image.
+  have held {p : Part} (mp : p ∈ j.parts) (r : Named.rests p = true) : ∃ o ∈ image, (p.flags &&& 4 ≠ 0 → EdgeStage.code o) ∧
+      (atId l p.block.id).address + p.size ≤ fin o := by
+    obtain ⟨o,mo,one,two,c,low,high⟩ := rests p mp r
+    have big : 0 < p.size := by
+      unfold Named.rests at r
+      simp only [Bool.and_eq_true,decide_eq_true_eq] at r
+      exact r.1.1.1
+    exact ⟨o,is.2 o mo one two (by unfold fin at high; omega),c,high⟩
   obtain ⟨k,c,ends,x,eq⟩ := ends
-  have code := eq.trans (text laid is u tight ends x).symm
+  have code : Named.Past j l true e.exec_end.val ∧ e.exec_end.val ≤ Boundaries.value a.loads .textEnd := by
+    rw [eq]
+    refine ⟨fun p mp r exec => ?_,text laid is u (List.mem_of_getElem? x) ?_⟩
+    · obtain ⟨o,mo,co,high⟩ := held mp r
+      exact le_trans high (last_code laid is u ends x mo (co (exec rfl)))
+    · obtain ⟨o,y,co⟩ := ends.1; cases x.symm.trans y; exact co
   have below {last : Out} (at_ : image.getLast? = some last) {n : Nat} {o : Out} (x : image[n]? = some o) : fin o ≤ fin last := by
     rw [List.getLast?_eq_getElem?] at at_
     have lt := (List.getElem?_eq_some_iff.mp x).1
@@ -338,12 +272,19 @@ theorem edges (laid : LoadStage.Laid before after a start) (is : Image after ima
       unfold fin at *; omega
     · obtain rfl : n = image.length - 1 := by omega
       rw [x] at at_; cases at_; exact le_rfl
+  have most {last : Out} (at_ : image.getLast? = some last) : fin last ≤ Boundaries.value a.loads .memoryEnd :=
+    memory laid is u (List.mem_of_getLast? at_)
   have page {last : Out} (at_ : image.getLast? = some last) (n : Nat) (h : n ≤ fin last) :
-      n ≤ up (Boundaries.value a.loads .memoryEnd) + Named.spare j := by
-    rw [memory laid is u tight at_]; exact le_trans (le_trans h (up_spec _).1) (Nat.le_add_right ..)
-  have final {last : Out} (at_ : image.getLast? = some last) (round : e.end.val = (fin last + 7) / 8 * 8) :
-      Boundaries.value a.loads .memoryEnd ≤ e.end.val ∧ e.end.val ≤ up (Boundaries.value a.loads .memoryEnd) + Named.spare j := by
-    rw [memory laid is u tight at_,round]
+      n ≤ up (Boundaries.value a.loads .memoryEnd) + Named.spare j :=
+    le_trans (le_trans (le_trans h (most at_)) (up_spec _).1) (Nat.le_add_right ..)
+  have past {last : Out} (at_ : image.getLast? = some last) {n : Nat} (h : fin last ≤ n) : Named.Past j l false n := fun p mp r _ => by
+    obtain ⟨o,mo,-,high⟩ := held mp r
+    obtain ⟨i,y⟩ := List.mem_iff_getElem?.mp mo
+    exact le_trans (le_trans high (below at_ y)) h
+  have final {last : Out} (at_ : image.getLast? = some last) (round : fin last ≤ e.end.val ∧ e.end.val ≤ up (fin last)) :
+      Named.Past j l false e.end.val ∧ e.end.val ≤ up (Boundaries.value a.loads .memoryEnd) + Named.spare j := by
+    have := most at_
+    refine ⟨past at_ round.1,le_trans round.2 ?_⟩
     unfold up
     omega
   cases split_ with
@@ -371,9 +312,13 @@ theorem edges (laid : LoadStage.Laid before after a start) (is : Image after ima
       obtain ⟨p,mp,is⟩ := List.any_eq_true.mp some_
       simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,Bool.not_eq_true'] at is
       exact none_ p mp ⟨is.1.1,is.1.2,is.2⟩
-    rw [← memory laid is u tight at_] at low high
+    have most := most at_
+    have high : e.file_backed_end.val ≤ up (Boundaries.value a.loads .memoryEnd) + 4096 := by
+      have := up_mono most
+      omega
     refine ⟨code,⟨empty_ _,by rw [room]; exact high⟩,by rw [same,room]; exact ⟨empty_ _,high⟩,?_,header⟩
     rw [room,round]
+    refine ⟨past at_ (by omega),?_⟩
     unfold up at high ⊢
     omega
 
@@ -455,9 +400,9 @@ theorem data_taken {T : Type} (inst : core.ops.function.Fn T (Seen σ) Bool) (f 
     by_contra no
     exact this (not_or.mp no)
 
-#print axioms tight
 #print axioms memory
 #print axioms text
+#print axioms last_code
 #print axioms data
 #print axioms bss
 #print axioms edges

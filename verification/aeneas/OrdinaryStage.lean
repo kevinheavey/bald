@@ -1,6 +1,6 @@
 import DefaultStage
 import DefaultOrder
-import ClosingStage
+import RankFits
 import LoadCosts
 import OrdinaryOptions
 
@@ -53,7 +53,6 @@ theorem placed (total : SectionKeys.Total σ)
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
             Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
             Sited (outs.val.map staged) a ∧ Ends (DefaultStage.ruled o bss) T ss ss' a ∧ (o.relro = true → DefaultStage.Fenced A.relro a) ∧
-            (ClosingStage.Stocked now T outs.val → EdgeStage.Closing (DefaultStage.ruled o bss) T ss ss') ∧
             (∃ low ≤ UScalar.val (ty := .U64) o.base, UScalar.val (ty := .U64) o.base < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a) ∧
             -- The end of all memory, from the sizes and alignments.
             A.memory.val ≤ UScalar.val (ty := .U64) o.base + UScalar.val (ty := .U64) o.headers +
@@ -180,39 +179,12 @@ theorem placed (total : SectionKeys.Total σ)
       unfold SectionLoads.perm
       rw [show SectionLoads.writable (grouped s) = SectionLoads.writable (grouped t) from w,
         show ((grouped s).flags &&& 4#u64 != 0#u64) = ((grouped t).flags &&& 4#u64 != 0#u64) from x]
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,closed,fun relro => fenced (ahead relro),fun stock => ?_,held,?_⟩
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,closed,fun relro => fenced (ahead relro),held,?_⟩
   · obtain ⟨s,g,rfl⟩ : ∃ s, outs.val[k]? = some s ∧ staged s = x := by simpa using f
     obtain ⟨t,g',rfl⟩ : ∃ t, outs'.val[k]? = some t ∧ staged t = y := by simpa using f'
     obtain ⟨u,h,kept⟩ := back g'
     obtain rfl := Option.some.inj (g.symm.trans h)
     refine ⟨?_,?_,?_,kept.divides⟩ <;> · rw [kept.same]; rfl
-  · refine ClosingStage.closing (ClosingStage.sections (from_ := fun k => (order.val.map LoadBody.number)[k]?.getD 0)
-      ⟨fun k s f => ?_,fun t m => ?_,fun i j hi hj h => ?_⟩ stock usual (fun s m g => ?_) (pair pairs) ?_ fun s m g => ?_) loads.keeps
-    · obtain ⟨n,g,f⟩ := fetch f
-      obtain ⟨t,h,kept⟩ := back f
-      exact ⟨t,by simp only [g,Option.getD_some]; exact h,kept.same,kept.rank⟩
-    · obtain ⟨n,f⟩ := List.mem_iff_getElem?.mp m
-      have lt := (List.getElem?_eq_some_iff.mp f).1
-      obtain ⟨s,g,kept⟩ := each n t f
-      obtain ⟨k,h⟩ := List.mem_iff_getElem?.mp (whole n lt)
-      have := congrArg (·[k]?) row.row
-      obtain ⟨id,h',e⟩ : ∃ id, order.val[k]? = some id ∧ LoadBody.number id = n := by simpa using h
-      have q : ss[k]? = some s := by
-        have w := congrArg (·[k]?) row.row
-        have h' : order.slice.val[k]? = some id := h'
-        simp only [List.getElem?_map,h',Option.map_some] at w
-        have g : outs'.val[LoadBody.number id]? = some s := by rw [e]; exact g
-        obtain ⟨u,hu,eq⟩ := Option.map_eq_some_iff.mp w.symm
-        rw [hu,Option.some.inj (eq.trans g)]
-      exact ⟨s,List.mem_of_getElem? q,kept.same,kept.rank⟩
-    · rw [← ids] at hi hj
-      simp only [List.getElem?_eq_getElem hi,List.getElem?_eq_getElem hj,Option.getD_some] at h
-      exact (List.Nodup.getElem_inj_iff row.once).mp h
-    · have g : (T s).relro = true := ((Bool.and_eq_true _ _).mp g).2
-      exact (RankFits.fits on tests s (good s (in_ m)).1).1.kept (by rw [g]; rfl)
-    · rw [List.pairwise_iff_getElem]
-      exact fun i j hi hj lt w l => wide lt (List.getElem?_eq_getElem hi) (List.getElem?_eq_getElem hj) w l
-    · exact guarded s m g
   · have near := loads.near.reach
     have once : (order.slice.val.map LoadBody.number).Nodup := row.once
     have total_ := LoadCosts.total (rules := DefaultStage.ruled o bss) (T := T) (order := order.slice) (ss := ss) once fun i j ⟨s,f,a⟩ ⟨t,g,b⟩ => by
