@@ -1780,7 +1780,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-sh4"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-elf-sparc64"
@@ -1821,7 +1821,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf64-uncopied"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-elf64-view",
@@ -1846,7 +1846,7 @@ dependencies = [
 
 [[package]]
 name = "bald-error"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-env",
@@ -3501,7 +3501,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto"
-version = "13.0.0"
+version = "13.1.0"
 dependencies = [
  "anyhow",
  "bald-llvm-irsymtab",
@@ -3541,7 +3541,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-llvm-lto-bridge"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -3586,7 +3586,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-output"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "bald-llvm-lto-types",
@@ -3839,7 +3839,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-read"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4543,7 +4543,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-pdb"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4571,7 +4571,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-warning"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-cache-codec",
 ]
@@ -5720,7 +5720,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-script-parse"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -5912,7 +5912,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-code-relocs"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-instructions",
@@ -5922,7 +5922,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-compress"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -6185,7 +6185,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-global-order"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-graph-components",
@@ -6488,7 +6488,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-input-relocs"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -6685,7 +6685,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "14.1.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-par",
@@ -7258,7 +7258,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-stubs"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",
