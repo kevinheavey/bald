@@ -965,7 +965,9 @@ def listing (start : Nat) : Option (Array Unwind.Row) := do
   let room ← c.view.segments.findSome? fun s =>
     if s.kind == 1 && s.vaddr ≤ start && start < s.vaddr+s.filesz then some (s.vaddr+s.filesz-start) else none
   let p ← c.near start room
-  let _ ← Unwind.walk .x86 c.bytes room p
+  -- The end is in memory, too.
+  let stop ← Unwind.walk .x86 c.bytes room p
+  guard (stop+4 ≤ p+room)
   let rows := (((← (Frames.index c.bytes p start room).toOption).filter (·.size != 0)).toList.mergeSort fun s t => s.code ≤ t.code).toArray
   guard ((List.range (rows.size-1)).all fun i => rows[i]!.code+rows[i]!.size ≤ rows[i+1]!.code)
   return rows.map fun r => (r.code,r.record)
