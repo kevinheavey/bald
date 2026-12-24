@@ -83,12 +83,13 @@ fn main() {
             say(word, &[&number.to_string()]);
         }
     }
+    // A dynamic list alone says which names stay open to other modules.
     let binding = match (dynamic.bsymbolic, dynamic.dynamic_list_symbolic) {
+        (_, true) | (Bsymbolic::All, false) => "all",
         (Bsymbolic::Off, false) => "none",
-        (Bsymbolic::Functions, _) => "functions",
-        (Bsymbolic::Off, true) | (Bsymbolic::All, _) => "all",
-        (Bsymbolic::NonWeak, _) => "non-weak",
-        (Bsymbolic::NonWeakFunctions, _) => "non-weak-functions",
+        (Bsymbolic::Functions, false) => "functions",
+        (Bsymbolic::NonWeak, false) => "non-weak",
+        (Bsymbolic::NonWeakFunctions, false) => "non-weak-functions",
     };
     say("binding", &[binding]);
     let functions_only = matches!(dynamic.bsymbolic, Bsymbolic::Functions | Bsymbolic::NonWeakFunctions);
@@ -139,6 +140,12 @@ fn main() {
     }
     for name in &linking.ignore_unresolved {
         say("ignored", &[name]);
+    }
+    for name in &dynamic.wrap {
+        say("wraps", &[name]);
+    }
+    for name in &dynamic.exclude_libs {
+        say("excludes", &[name]);
     }
     for name in names.split(',') {
         if let Some(script) = &dynamic.version_script {

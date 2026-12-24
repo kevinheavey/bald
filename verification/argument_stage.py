@@ -41,7 +41,7 @@ OPTIONS = [["-z", word] for word in Z] + [[word] for word in """
     --image-base=0x600000 -init=run -fini=other -soname=own.so -rpath=/a -rpath=/b:/a -rpath-link=/c -h=own.so --audit=/audit.so --depaudit=/dep.so
     -f/aux.so -F/filter.so --no-ld-generated-unwind-info --no-keep-memory --warn-common --discard-none --no-demangle --nostdlib""".split()] + [
     ["-u", "run"], ["-u", "x"], ["--undefined=other"], ["-e", "run"], ["--entry=run"], ["-e", "0x1000"], ["-soname", "a.so"], ["-h", "b.so"], ["-rpath", "/x:/y"],
-    ["-rpath", "$ORIGIN"], ["--wrap", "run"], ["-Map", "map"], ["--exclude-libs", "ALL"], ["-I", "/loader"], ["--dynamic-linker=/other"], ["-Ttext=0x700000"],
+    ["-rpath", "$ORIGIN"], ["--wrap", "run"], ["-Map", "map"], ["--exclude-libs", "ALL"], ["--exclude-libs", "liba.a"], ["--exclude-libs", "liba.a:libb.a"], ["--wrap", "x"], ["-I", "/loader"], ["--dynamic-linker=/other"], ["-Ttext=0x700000"],
     ["-m", "elf_x86_64"], ["-Bstatic"], ["-Bdynamic"], ["-P", "/dep.so"], ["-init", "other"], ["-fini", "run"], ["--dynamic-list", "list"]]
 
 
