@@ -279,13 +279,18 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
 GNU ld and Bald rewrite absolute addresses in the records of an output that moves. The Lean linker refuses such inputs, as LLD does, so the claim does not cover them and 127 has nothing to prove about that.
 Nothing here says that the PLT has records of its own. Neither does `Means`.
 
-[The test](../verification/unwind_stage.py) finds the records of finished files and checks `Lists`. On 2026-12-24 it held for 48 files of Bald: C and C++ programs in every kind of
-output, also with `libc.a`. Each of 1,162 changed bytes in Bald's files was noticed, in the address or header of a record, its instructions, or a row of the table.
-Both sizes were exactly what the inputs and the PLT need. What `indexed_of_tabled` and `registered_of_follows` assume of a file held at all 52 places. What the test does not show:
+[The test](../verification/unwind_stage.py) finds the records of finished files and checks `Lists`. The search for places, which the other tests use too, stops at
+what the program can reach. So this test adds the places of other functions from the order of their records, follows references from there, and checks that each section
+really is at its place. On 2026-12-24 `Lists` held for these files of Bald:
 
-- The search for places finds only sections that the program can reach, so `Lists` is not tested for the records of other functions. The sizes count them all.
-- The random links have no unwind records.
-- GNU ld writes no end marker if no input has one. Without a search table the test can't find the records of such a file (`gcc-free-static`). `Means` holds for it.
+- 48 C and C++ programs in every kind of output, also with `libc.a` and `libstdc++.a`, with 37,073 records.
+- 590 random links. From seed 2000000 on, their functions have records, some with a personality routine and an exception table.
+
+It noticed each of 3,092 changed bytes in the address or header of a record, its instructions, or a row of the table. Both sizes were exactly what the inputs and the PLT need,
+and what `indexed_of_tabled` and `registered_of_follows` assume of a file held at every place where they apply. Two more random links stay unknown because the search for places
+fails ([a call of a missing weak function](#differences-that-the-tests-of-this-stream-found), and a definition of another size with `--allow-multiple-definition`). With `--gc-sections`, Bald can keep
+other sections than the Lean linker, and the test then does not compare the sizes. GNU ld writes no end marker if no input has one. Without a search
+table the test can't list the records of such a file, but `Means` holds for it.
 
 ## Arguments
 

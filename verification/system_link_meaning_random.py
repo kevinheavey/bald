@@ -95,12 +95,52 @@ def module(rng, unit, names):
 FAR = 1000000
 
 
+# From this seed on, functions have unwind records instead.
+UNWOUND = 2000000
+
+
+def unwinding(seed, unit, text):
+    """Give functions unwind records. Some name a personality routine, through a word that several files have, and an exception table."""
+    rng = random.Random(f"{seed} {unit} unwinding")
+    if seed < UNWOUND:
+        return text
+    extra = []
+
+    def begin(match):
+        if rng.random() < 0.2:
+            return match[0]
+        name = match[1]
+        out = [f"{name}:", ".cfi_startproc"+rng.choice(["", "", " simple\n.cfi_def_cfa 7,8\n.cfi_offset 16,-8"])]
+        if rng.random() < 0.4:
+            which = rng.randint(0, 1)
+            out.append(f".cfi_personality 0x9b,DW.ref.routine{which}")
+            extra.append(f".hidden DW.ref.routine{which}\n.weak DW.ref.routine{which}\n.section .data.rel.local.DW.ref.routine{which},\"awG\",@progbits,"
+                         f"DW.ref.routine{which},comdat\n.balign 8\n.type DW.ref.routine{which},@object\n.size DW.ref.routine{which},8\n"
+                         f"DW.ref.routine{which}: .quad routine{which}\n.weak routine{which}\n.hidden routine{which}\n"
+                         f".section .text.routine{which},\"axG\",@progbits,routine{which},comdat\n.type routine{which},@function\nroutine{which}: ret")
+            if rng.random() < 0.7:
+                out.append(f".cfi_lsda 0x1b,.Ltable{len(extra)}")
+                extra.append(f".section .gcc_except_table,\"a\",@progbits\n.balign 4\n.Ltable{len(extra)}: .long {rng.getrandbits(31)}")
+        if rng.random() < 0.2:
+            out.append(".cfi_signal_frame")
+        out.append("endbr64")
+        if rng.random() < 0.5:
+            out.append(f".cfi_def_cfa_offset {rng.choice([16, 24, 4096])}")
+        ends.add(name)
+        return "\n".join(out)
+
+    ends = set()
+    text = re.sub(r"^(\w+): endbr64$", begin, text, flags=re.M)
+    text = re.sub(r"^\.size (\w+),\.-\1$", lambda m: ".cfi_endproc\n"*(m[1] in ends)+m[0], text, flags=re.M)
+    return text+"\n".join(dict.fromkeys(extra))+"\n"
+
+
 def distances(seed, unit, names):
     """Words with the distance from themselves to a variable or function, perhaps of a library or replaceable. The section has to
     be kept, so that the check looks at it, and the number at the start tells where it is."""
     rng = random.Random(f"{seed} {unit}")
     near = [name for name in sorted(names) if names[name] != "thread"]
-    if seed < FAR or not near or rng.random() < 0.4:
+    if not FAR <= seed < UNWOUND or not near or rng.random() < 0.4:
         return ""
     words = "".join(f"{rng.choice(['.long', '.quad'])} {rng.choice(near)}-.\n" for _ in range(rng.randint(1, 2)))
     return f".section .data.far,\"awR\"\n.balign 8\n.quad {rng.getrandbits(62)}\n{words}"
@@ -121,7 +161,7 @@ def scenario(seed, folder):
         return f"u{unit}.o"
 
     def made():
-        return compile_(module(rng, len(units), names)+distances(seed, len(units), names))
+        return compile_(unwinding(seed, len(units), module(rng, len(units), names))+distances(seed, len(units), names))
 
     inputs = [made() for _ in range(rng.randint(1, 2))]
     for i in range(rng.randint(0, 2)):
