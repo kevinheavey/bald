@@ -43,7 +43,7 @@ theorem byte_wraps (v i : Nat) (lt : i < 8) : v % 2^64 / 256^i % 256 = v / 256^i
   rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> omega
 
 /-- A file in which the loader only moves words and calls resolvers has the memory of a static program that does this itself. -/
-theorem moves_memory {m : Module} {find : Need → Name → Option Version → Option Found}
+theorem moves_memory {m : Module} {find : Need → Name → Option Version → Option Definition}
     (only : ∀ e ∈ entries m.file, e.kind = 8 ∨ e.kind = 37 ∧ m.bias+e.addend < 2^64) (now : eager m.file = true) :
     m.memory find = (Image.moved m.file m.bias).memory := by
   funext a

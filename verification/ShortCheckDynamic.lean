@@ -189,13 +189,13 @@ structure World where
   extra : Bool
 
 /-- A file that has the name with this version at an address of its own. -/
-def elsewhere (n : Name) (v : Option Version) (kind : Nat) : Found :=
+def elsewhere (n : Name) (v : Option Version) (kind : Nat) : Definition :=
   let key := (hash (n,v)).toNat
   ({file := .empty, bias := 0x7e0000000000, number := 2+key % 2^20, below := 0x100000+key / 2^20 % 2^20 * 64},
     {name := n, bind := 1, kind, visibility := 0, place := 1, value := if kind == 6 then key % 4093 * 4 else 64*(1+key % 2^30), size := 8+key % 1021,
      number := 0, hidden := false, version := v})
 
-def World.find (w : World) (r : Reading) (m : Module) (need : Need) (n : Name) (v : Option Version) : Option Found :=
+def World.find (w : World) (r : Reading) (m : Module) (need : Need) (n : Name) (v : Option Version) : Option Definition :=
   let own := if need == .copy then none else (r.offers n v need).map (m,·)
   let full := match v with
     | some v => versioned n v.2

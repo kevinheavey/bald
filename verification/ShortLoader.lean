@@ -141,18 +141,18 @@ structure Module where
 abbrev Process := List Module
 
 /-- A definition, with its file. -/
-abbrev Found := Module × NameRow
+abbrev Definition := Module × NameRow
 
-def Found.address (f : Found) : Nat := if f.2.place = 0xfff1 then f.2.value else (f.1.bias+f.2.value) % 2^64
+def Definition.address (f : Definition) : Nat := if f.2.place = 0xfff1 then f.2.value else (f.1.bias+f.2.value) % 2^64
 
 /-- What the loader puts into a word that is for this definition. It calls the resolver of an indirect function. -/
-def Found.word (f : Found) : Word := if f.2.kind = 10 ∧ f.2.place ≠ 0 then .chosen f.address else .number f.address
+def Definition.word (f : Definition) : Word := if f.2.kind = 10 ∧ f.2.place ≠ 0 then .chosen f.address else .number f.address
 
 /-- The library looks for its names in itself first: DT_SYMBOLIC, or DF_SYMBOLIC in DT_FLAGS. -/
 def itselfFirst (b : ByteArray) : Bool := (tag b 16).isSome || (tag b 30).getD 0 &&& 2 != 0
 
 /-- What file `k` of the process gets for a name: the first definition. -/
-def Process.find (p : Process) (k : Nat) (need : Need) (n : Name) (version : Option Version) : Option Found :=
+def Process.find (p : Process) (k : Nat) (need : Need) (n : Name) (version : Option Version) : Option Definition :=
   let others := if need = .copy then p.eraseIdx k else p
   (if itselfFirst p[k]!.file then p[k]! :: others else others).findSome? fun m => (offering m.file n version need).map (m,·)
 
@@ -160,11 +160,11 @@ def Process.find (p : Process) (k : Nat) (need : Need) (n : Name) (version : Opt
 
 The rest is about one file `m` of a process. `find` gives the definitions that it gets, and `numbered` the file with a number. -/
 
-variable (m : Module) (find : Need → Name → Option Version → Option Found) (numbered : Nat → Option Module)
+variable (m : Module) (find : Need → Name → Option Version → Option Definition) (numbered : Nat → Option Module)
 
 /-- The definition for an entry. An entry without a symbol means the file itself, and so does one that no other file can define. glibc makes one
 exception, which the ABI leaves open: a protected function gets the address that the program gives it, if there is one. -/
-def Module.target (e : Fixup) : Option Found :=
+def Module.target (e : Fixup) : Option Definition :=
   let r := nameRow m.file e.symbol
   if r.bind = 0 ∨ r.visibility ≠ 0 then some (m,r)
   else find (if [1,6,33].contains e.kind then .address else if e.kind = 5 then .copy else .call) r.name r.version
