@@ -466,7 +466,8 @@ def compare_link(place, record, capture, work):
         return found
     if record["probe"]:
         return found
-    if warned := said("bald"):
+    plain = lambda who: [re.sub(r"^(bald|lld-link): ", "", row) for row in said(who)]
+    if warned := [row for row in plain("bald") if row not in plain("lld")]:
         found.append(("note: Bald says", about, warned))
     name = Path(record["output"]).name
     linkers = ["link", "bald", *([] if refused else ["lld"])]
@@ -486,11 +487,12 @@ def compare_link(place, record, capture, work):
 def judge(about, seen):
     """What differs between link.exe's facts and Bald's, and whether LLD agrees with Bald."""
     found, lld = [], seen.get("lld")
+    apart = {row["what"] for row in facts.difference(lld, seen["bald"])} if lld else set()
     for row in facts.difference(seen["link"], seen["bald"]):
         what = row["what"]
         if what in facts.LAYOUT:
             continue
-        same = lld is not None and lld.get(what) == seen["bald"].get(what)
+        same = lld is not None and what not in apart
         third = ("LLD refused" if lld is None else "LLD's is as Bald's" if same else
                  "LLD's is as link.exe's" if lld.get(what) == seen["link"].get(what) else "LLD's differs from both")
         found.append((f"{'note: as LLD: ' if same else ''}{what}", about, [f"{row['count']} differ; {third}", *row["rows"]]))

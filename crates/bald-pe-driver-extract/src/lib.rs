@@ -36,13 +36,16 @@ impl<'a> Fallbacks<'a> {
 
 /// Consume both sources of cached object handles before handing the live
 /// selection to the writer. No handle can escape from the returned selection.
+/// A link without archives numbers no names, so it has no table: looking there
+/// first would only be wasted.
 pub fn finish<'a>(
     cache: ExtractionCache<'a>,
     _: Fallbacks<'a>,
     objects: Vec<ParsedCoff<'a>>,
-) -> (Arc<dyn bald_coff::SymbolNames + 'a>, Selection<'a>) {
+) -> (Option<Arc<dyn bald_coff::SymbolNames + 'a>>, Selection<'a>) {
     let ExtractionCache { names, .. } = cache;
-    (Arc::new(Finished { names }), Selection(objects))
+    let names = (names.symbol_count() != 0).then(|| Arc::new(Finished { names }) as Arc<dyn bald_coff::SymbolNames>);
+    (names, Selection(objects))
 }
 
 pub struct Selection<'a>(Vec<ParsedCoff<'a>>);

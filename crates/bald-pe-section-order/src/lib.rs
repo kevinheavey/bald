@@ -6,7 +6,7 @@ use bald_pe_icf_types::folds::Folds;
 use bald_pe_placements::Placements;
 use bald_pe_section_plan::{CallGraphOptions, Contribution};
 
-use bald_pe_write_types::{InputSectionRef, OutputSectionId};
+use bald_pe_write_types::InputSectionRef;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 mod call_graph;
@@ -307,20 +307,15 @@ pub fn order(
     // A `$` suffix controls contribution order whatever the command-line order.
     // The stable sort keeps input order within each block of identical names,
     // except for the GNU import groups above.
-    let compare = |&(a_input, a_out, a_key): &(InputSectionRef, OutputSectionId, u64),
-                   &(b_input, b_out, b_key): &(InputSectionRef, OutputSectionId, u64)| {
+    let compare = |&((a_input, a_out, a_key), a_name): &(Contribution, &[u8]),
+                   &((b_input, b_out, b_key), b_name): &(Contribution, &[u8])| {
         let a_object = a_input.object().index();
         let b_object = b_input.object().index();
         let out_order = a_out.cmp(&b_out);
         if out_order != std::cmp::Ordering::Equal {
             return out_order;
         }
-        let name_order = key_order(a_key, b_key, || {
-            (
-                objects[a_object].section_name_at(a_input.section().index()),
-                objects[b_object].section_name_at(b_input.section().index()),
-            )
-        });
+        let name_order = key_order(a_key, b_key, || (a_name, b_name));
         let grouped_import = name_order == std::cmp::Ordering::Equal && grouped_import_key(a_key);
         if name_order != std::cmp::Ordering::Equal || !grouped_import {
             return name_order;
@@ -328,6 +323,22 @@ pub fn order(
         import_group[a_object]
             .cmp(&import_group[b_object])
             .then_with(|| import_role[a_object].cmp(&import_role[b_object]))
+    };
+    // MinGW's names share their first eight bytes (`.text$_Z`), so most
+    // comparisons read both names: find each name once, not every time.
+    let sort_whole = |contributions: &mut [Contribution]| {
+        let named = |&contribution: &Contribution| {
+            (contribution, objects[contribution.0.object().index()].section_name_at(contribution.0.section().index()))
+        };
+        if contributions.len() >= LARGE_SORT_MIN_CONTRIBUTIONS {
+            let mut sorted: Vec<_> = par.iter(&*contributions).map(named).collect();
+            par.sort_by(&mut sorted, compare);
+            par.iter_mut(contributions).zip(&sorted).for_each(|(to, &(from, _))| *to = from);
+        } else {
+            let mut sorted: Vec<_> = contributions.iter().map(named).collect();
+            sorted.sort_by(compare);
+            contributions.iter_mut().zip(&sorted).for_each(|(to, &(from, _))| *to = from);
+        }
     };
     // There are few keys, and most are whole names.
     let mut groups = Vec::new();
@@ -346,15 +357,13 @@ pub fn order(
         for group in groups.into_iter().filter(|(_, key)| long_names.binary_search(key).is_ok()) {
             let start = contributions.partition_point(|&(_, out, key)| (out, key) < group);
             let len = contributions[start..].partition_point(|&(_, out, key)| (out, key) == group);
-            par.sort_by(&mut contributions[start..start + len], compare);
+            sort_whole(&mut contributions[start..start + len]);
         }
     } else if short_names::sort(par, &mut contributions, objects, &import_group, &import_role) {
         // All names fit their numeric keys; the cached key also includes the
         // exact GNU import-group/role order and keeps equal inputs stable.
-    } else if contributions.len() >= LARGE_SORT_MIN_CONTRIBUTIONS {
-        par.sort_by(&mut contributions, compare);
     } else {
-        contributions.sort_by(compare);
+        sort_whole(&mut contributions);
     }
     if !call_graph.order.is_empty() {
         order_file::apply(objects, &mut contributions, call_graph.order);

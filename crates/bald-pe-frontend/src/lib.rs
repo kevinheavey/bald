@@ -159,13 +159,25 @@ impl NativeBackend for Backend {
                 args.common.inputs.len(),
                 estimate.bytes,
             )
-            .or_else(|| pool::pe_route(execution.runtime.workers, args.common.threads, &args.common.inputs));
+            .or_else(|| {
+                // Do not price them again when they are known to be few.
+                let short = estimate.bytes.is_some_and(|bytes| bytes < bald_jobserver::SHORT_LINK_BYTES);
+                (!short)
+                    .then(|| pool::pe_route(execution.runtime.workers, args.common.threads, &args.common.inputs))
+                    .flatten()
+            });
         }
         let workers = request.worker_route.map(|route| route.bootstrap_workers);
         // What the full link took, for patches to be measured against.
         let incremental = request.incremental;
         let started = std::time::Instant::now();
+        let one_shot = input_context.storage().is_one_shot();
+        let input_bytes = estimate.as_ref().and_then(|estimate| estimate.bytes);
         let mut run = |par: &bald_par::Par| {
+            // Not before the relink above: a null link needs no pool to price on.
+            if execution.defer_pool && one_shot {
+                bald_elf_estimate::bound_pe_huge_pages(par, &args.common.inputs, input_bytes);
+            }
             let linked = bald_pe_driver::link(par, input_context, cache_commit, &request, timer);
             if incremental && linked.is_ok() {
                 let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
@@ -174,7 +186,6 @@ impl NativeBackend for Backend {
             linked
         };
         if execution.defer_pool {
-            let one_shot = input_context.storage().is_one_shot();
             let requested = workers.or(args.common.threads);
             let initial = if one_shot && pool::threads(execution.runtime.workers, requested) == 1 {
                 pool::build_for_link(rayon::ThreadPoolBuilder::new().num_threads(1), true, None)

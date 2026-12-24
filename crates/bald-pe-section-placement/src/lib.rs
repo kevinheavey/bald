@@ -30,7 +30,7 @@ pub fn place<'a>(
         discovered,
         comdat_info,
         folds,
-        (guard_cf, &[], false),
+        (guard_cf, &[], None, false),
         (default_merges, &attributes),
         slotted,
     )
@@ -88,12 +88,12 @@ pub fn place_with_roots<'a>(
     discovered: Discovered<'a>,
     comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
     folds: Folds,
-    (guard_cf, roots, arm64ec): (bool, &[&[u8]], bool),
+    (guard_cf, roots, names, arm64ec): (bool, &[&[u8]], bald_coff::Names<'_>, bool),
     (default_merges, attributes): (DefaultMerges, &Overrides<'a>),
     slotted: Option<&rustc_hash::FxHashSet<String>>,
 ) -> Result<SectionPlan<'a>> {
     let aligned = if guard_cf {
-        guard::placement(par, objects, &discovered.placements, &comdat_info, &folds, roots)
+        guard::aligned(par, objects, &discovered.placements, &comdat_info, &folds, (roots, names)).0
     } else {
         Default::default()
     };

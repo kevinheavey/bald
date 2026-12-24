@@ -107,32 +107,34 @@ pub fn reserve(
             };
             if opts.safe_seh {
                 ensure!(features & 1 != 0, "/safeseh: {} is not compatible with SEH", object.name);
-                for (si, section) in object.sections.iter().enumerate() {
-                    if object.section_name_at(si) == b".sxdata" {
-                        read_indices(SAFE_SEH, b".sxdata", object.section_data(section), &mut entries);
-                    }
+                for si in object.guard_sections().filter(|&si| object.section_name_at(si) == b".sxdata") {
+                    read_indices(SAFE_SEH, b".sxdata", object.section_data(&object.sections[si]), &mut entries);
                 }
             }
             if !opts.guard_cf {
                 return Ok((cf, entries, warnings));
             }
-            for (si, section) in object.sections.iter().enumerate() {
+            for si in object.guard_sections() {
                 let name = object.section_name_at(si);
                 let kind = match name {
-                    b".gfids$y" if cf => Some(0),
-                    b".giats$y" if cf => Some(1),
-                    b".gljmp$y" if cf && opts.guard_longjmp => Some(2),
-                    b".gehcont$y" if ehcont && opts.guard_ehcont => Some(3),
-                    _ => None,
+                    b".gfids$y" if cf => 0,
+                    b".giats$y" if cf => 1,
+                    b".gljmp$y" if cf && opts.guard_longjmp => 2,
+                    b".gehcont$y" if ehcont && opts.guard_ehcont => 3,
+                    _ => continue,
                 };
-                if let Some(kind) = kind {
-                    let owner = bald_pe_comdat::association_owner(&prepared.comdats[oi], si)
-                        .context("cyclic CFG COMDAT association")?;
-                    if owner != si && prepared.placements[oi][owner].dropped() {
-                        continue;
-                    }
-                    read_indices(kind, name, object.section_data(section), &mut entries);
-                } else if !cf && !prepared.placements[oi][si].dropped() && !prepared.placements[oi][si].folded {
+                let owner = bald_pe_comdat::association_owner(&prepared.comdats[oi], si)
+                    .context("cyclic CFG COMDAT association")?;
+                if owner == si || !prepared.placements[oi][owner].dropped() {
+                    read_indices(kind, name, object.section_data(&object.sections[si]), &mut entries);
+                }
+            }
+            if !cf {
+                // What patches record has every reference; otherwise one to
+                // each symbol is enough.
+                let every = opts.incremental && opts.incremental_record;
+                let mut seen = vec![false; object.symbols.len()];
+                for (si, _) in prepared.placements[oi].kept().filter(|(_, placement)| !placement.folded) {
                     for reloc in object.relocs(si) {
                         // As lld-link: an x86 REL32 is a direct call or
                         // jump, not an address taken (on AMD64 it also
@@ -140,12 +142,12 @@ pub fn reserve(
                         if prepared.i386 && reloc.rtype == IMAGE_REL_I386_REL32 {
                             continue;
                         }
-                        ensure!(
-                            reloc.symbol.index() < object.symbols.len(),
-                            "{}: COFF relocation symbol is outside the symbol table",
-                            object.name
-                        );
-                        entries[0].push(Target::Input(oi, reloc.symbol, false));
+                        let seen = seen.get_mut(reloc.symbol.index()).with_context(|| {
+                            format!("{}: COFF relocation symbol is outside the symbol table", object.name)
+                        })?;
+                        if every || !std::mem::replace(seen, true) {
+                            entries[0].push(Target::Input(oi, reloc.symbol, false));
+                        }
                     }
                 }
             }
@@ -178,8 +180,7 @@ pub fn reserve(
         }
     }
     if thunks != 0 || tables.iter().any(|table| !table.entries.is_empty()) {
-        // Distinct provisional ranges let resolution deduplicate target identity
-        // before the actual output addresses and generated tables are assigned.
+        // Distinct provisional ranges tell targets apart before the layout.
         let mut address = 0x10000u64;
         for section in &mut prepared.outsecs {
             section.rva = address;

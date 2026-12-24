@@ -27,6 +27,7 @@ bald-pe-write-plan.workspace = true
 bald-args-common.workspace = true
 bald-args-elf.workspace = true
 bald-elf-estimate.workspace = true
+bald-jobserver.workspace = true
 bald-pool.workspace = true
 
 [dev-dependencies]

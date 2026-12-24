@@ -6,6 +6,7 @@
 //! workers, and planning made a dozen to find a few import headers, weak
 //! externals or COMMON symbols, most often none.
 
+pub mod long_names;
 pub mod raw_sections;
 pub mod section_headers;
 pub mod symbols;

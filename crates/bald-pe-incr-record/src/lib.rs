@@ -810,13 +810,14 @@ fn detail(par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, object: &Coff
     // the end of the section's slot. Data has none.
     let locals = inputs.local_rvas.object(oi, object, &inputs.prepared.placements[oi]);
     let local = |index: usize| locals.and_then(|locals| locals.get(index)).unwrap_or(NO_RVA);
+    let definition = inputs.definitions.of_object(object);
     let mut externals: Vec<(usize, u64, usize)> = Vec::new();
     for (i, symbol) in object.symbols.iter().enumerate() {
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
             continue;
         }
         let name = object.symbol_name(symbol);
-        if !inputs.definitions.get(name).is_some_and(|d| d.is_source(oi, i)) || local(i) == NO_RVA {
+        if !definition(i, name).is_some_and(|d| d.is_source(oi, i)) || local(i) == NO_RVA {
             continue;
         }
         externals.push((symbol.section_number as usize - 1, local(i), i));
