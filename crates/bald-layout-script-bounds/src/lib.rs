@@ -76,8 +76,14 @@ impl Bound {
 
     /// `value`, from the finished image's `ends` if they are known.
     fn value_with(self, outsecs: &[OutputSection], ends: Option<(u64, u64, u64)>) -> u64 {
-        // The finished image drops an empty `.bss`.
-        let kept = |id: &OutputSectionId| ends.is_none() || outsecs[*id].size != 0;
+        // An empty `.bss` has its place only beside other zero-filled sections.
+        let writable_zeros = |output: &OutputSection| {
+            output.is_nobits()
+                && output.size != 0
+                && output.flags & (SHF_ALLOC | SHF_WRITE | SHF_TLS) == SHF_ALLOC | SHF_WRITE
+        };
+        let kept =
+            |id: &OutputSectionId| ends.is_none() || outsecs[*id].size != 0 || outsecs.iter().any(writable_zeros);
         match self {
             Self::FileBackedEnd | Self::DataEnd if let Some((data, ..)) = ends => data,
             Self::ImageEnd(align) if let Some((_, end, _)) = ends => end.next_multiple_of(align.max(1)),

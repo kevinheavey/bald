@@ -4,6 +4,7 @@ mod aarch64_pie_script_input_order;
 mod alignment_only_memory_section;
 mod backwards_load_pages;
 mod bare_metal_region_layouts;
+mod bounds_of_small_bss_alone;
 mod bss_alias_and_ordered_provide;
 mod bss_end_before_orphans;
 mod bytes_a_script_adds;

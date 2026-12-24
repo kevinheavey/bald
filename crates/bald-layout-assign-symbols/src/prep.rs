@@ -1,5 +1,5 @@
 use bald_elf_abi::Sym;
-use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS};
+use bald_elf_types::{Arch, PF_R, PF_X, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS};
 use bald_input_types::{GlobalId, SectionId};
 use bald_iplt_table::IpltSlotId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
@@ -298,11 +298,13 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     let bss = by_name.get(b".bss".as_slice()).map(|section| &outsecs[*section]).filter(|section| {
         section.size != 0 || section.addr != 0 || bss_placed || !lld && script.is_none_or(|s| s.insert().is_some())
     });
+    let zeros = image.iter().find(|s| s.is_nobits() && s.flags & SHF_WRITE != 0);
     let missing_data_cursor = if !lld
         && script.is_none_or(|s| s.insert().is_some())
-        && !image.iter().any(|s| s.flags & bald_elf_types::SHF_WRITE != 0)
+        && !image.iter().any(|s| !s.is_nobits() && s.flags & SHF_WRITE != 0)
     {
-        empty_data_cursor.at(file_backed_end, file.map_or(0, |s| s.perm_for(false)))
+        let cursor = empty_data_cursor.bounds(file_backed_end, file.map_or(0, |s| s.perm_for(false)), 1).0;
+        zeros.map_or(cursor, |zeros| zeros.addr.min(cursor))
     } else {
         file_backed_end
     };
@@ -329,30 +331,27 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     };
     // Empty data descriptions still establish the cursor. An INSERT inside
     // the data statements, including BEFORE .data1, precedes edata too.
-    let empty_data = file.is_none_or(|section| section.flags & bald_elf_types::SHF_WRITE == 0)
+    let empty_data = file.is_none_or(|section| section.flags & SHF_WRITE == 0)
         && !image.iter().any(|section| {
             initialized(&section)
-                && (section.flags & bald_elf_types::SHF_WRITE != 0
+                && (section.flags & SHF_WRITE != 0
                     || inserted_at(section).is_some_and(|(position, after)| {
                         data_statement <= position
                             && (position < data1_statement || position == data1_statement && !after)
                     }))
         });
-    let real_bss = image.iter().any(|section| section.is_nobits() && section.flags & bald_elf_types::SHF_WRITE != 0);
+    let real_bss = zeros.is_some();
     let virtual_empty_data = empty_data && !lld && script.is_none() && (!real_bss || data_cursor_placed || bss_placed);
     // An empty `.data` the default script keeps at its -Tdata address moves _edata there (GNU ld PR 3223).
     let rodata_bounds = placed_data.map(|at| (at, if real_bss { bss_start } else { at })).or(empty_rodata_cursor
         .filter(|_| empty_data && file.is_none_or(|s| s.flags & SHF_EXECINSTR != 0))
-        .map(|address| empty_data_cursor.bounds(address, bald_elf_types::PF_R, bss.map_or(1, |s| s.align))));
+        .map(|address| empty_data_cursor.bounds(address, PF_R, bss.map_or(1, |s| s.align))));
     if virtual_empty_data {
         // Empty -Tdata descriptions move their successor, not the preceding
         // _edata assignment. A zero-size output may still have address zero.
         (file_backed_end, bss_start) = rodata_bounds.unwrap_or_else(|| {
             let address = file_backed_end.max(relro_range.1);
-            let flags = file.map_or(
-                if empty_text_cursor.is_some() { bald_elf_types::PF_R | bald_elf_types::PF_X } else { 0 },
-                |s| s.perm_for(false),
-            );
+            let flags = file.map_or(if empty_text_cursor.is_some() { PF_R | PF_X } else { 0 }, |s| s.perm_for(false));
             if !real_bss && !data_cursor_placed && !bss_placed {
                 // RELRO sections already begin the data segment.
                 let begun = relro_range.1 > file_backed_end;
@@ -363,15 +362,10 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
             }
         });
     } else if empty_data {
-        file_backed_end = if !lld && script.is_none() && file.is_some() {
-            empty_data_cursor
-                .bounds(
-                    file_backed_end.max(relro_range.1),
-                    file.map_or(0, |s| s.perm_for(false)),
-                    bss.map_or(1, |s| s.align),
-                )
-                .0
-                .min(bss_start)
+        file_backed_end = if let (Some(file), false, None) = (file, lld, script) {
+            let align = bss.map_or(1, |s| s.align);
+            let end = file_backed_end.max(relro_range.1);
+            empty_data_cursor.bounds(end, file.perm_for(false), align).0.min(bss_start)
         } else if !lld && script.is_none() {
             bss_start
         } else {
@@ -400,7 +394,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
                 && bss.map_or_else(|| statement(section) < bss_statement, |bss| section.rank < bss.rank)
         }
     };
-    let empty_bss = bss.is_some_and(|bss| bss.size == 0) || bss.is_none() && empty_data && !lld;
+    let empty_bss = bss.is_some_and(|bss| bss.size == 0) || bss.is_none() && empty_data && !real_bss && !lld;
     // LLD ends the image after its last section wherever an empty `.bss` is.
     let end_at_bss = empty_bss && !(lld && bss_placed) && image.last().is_none_or(|section| before_bss(&section));
     if end_at_bss {
