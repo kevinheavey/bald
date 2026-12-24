@@ -1472,8 +1472,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   without loops.
 - [FrameCollect](../verification/aeneas/FrameCollect.lean): the steps of the collector for small links
   keep records without gaps, number the CIEs, and give each FDE an earlier CIE.
-- [FrameOnce](../verification/aeneas/FrameOnce.lean): if all inputs have the same CIE, these steps keep it once,
-  before all of the FDEs.
+- [FrameGather](../verification/aeneas/FrameGather.lean) checks all of `collect_serial`, which small links use. By
+  `collected`, the output has every FDE of the inputs in order and each CIE once. Each FDE names an equal CIE before it.
+  The records lie one after another, then follow 4 zero bytes. A hash map is a list of its entries. `collect_serial`
+  takes any type of key, so Aeneas does not see that the keys borrow from the inputs.
 - [FrameRuns](../verification/aeneas/FrameRuns.lean) checks how threads share `.eh_frame` (`bald-eh-frame-runs`).
   By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last
   within the section. By `run_exact`, a run then has room for exactly the bytes of its records, and all later records

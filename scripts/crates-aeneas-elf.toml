@@ -1255,10 +1255,16 @@ cases = "FrameHeaderCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["written", "refers"] }
 
 [eh-frame]
-roots = ["crate::_::cie", "crate::_::fde", "crate::retain_live_cies"]
-include = ["bald_eh_frame_runs::cies::renumber", "bald_eh_frame_runs::cies::Owned", "bald_eh_frame_runs::cies::DEAD", "bald_input_types::_", "bald_layout_script_types::Frag", "bald_layout_script_types::FragKind", "bald_layout_script_types::EhFrameFragmentId", "bald_layout_script_types::_::try_from_usize"]
+roots = ["crate::_::cie", "crate::_::fde", "crate::retain_live_cies", "crate::collect_serial"]
+include = ["bald_eh_frame_runs::cies::renumber", "bald_eh_frame_runs::cies::Owned", "bald_eh_frame_runs::cies::DEAD", "bald_input_types::_", "bald_layout_script_types::Frag", "bald_layout_script_types::FragKind", "bald_layout_script_types::EhFrameFragmentId", "bald_layout_script_types::_::try_from_usize", "bald_layout_script_types::EhFrames", "bald_layout_script_types::_::default", "bald_eh_frame_policy::Table", "bald_eh_frame_policy::Input", "bald_eh_frame_policy::_::default"]
+types = ["bald_layout_merge_types.OutputSectionId", "bald_eh_frame_rewrite.Record", "anyhow.Error"]
+functions = ["bald_error.implementation.missing", "bald_error.implementation.missing_message"]
 cases = "FrameCollectCases"
-modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"], FrameOnce = ["once"], LoopRounds = [], FrameRetain = ["retain_exact"] }
+modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"], LoopRounds = [], FrameRetain = ["retain_exact"], FrameGather = ["collected"] }
+
+[eh-frame.models]
+"alloc.rcs.arc.Arc.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
 
 [eh-frame-runs]
 uses = ["eh-frame"]

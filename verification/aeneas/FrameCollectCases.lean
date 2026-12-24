@@ -45,4 +45,21 @@ def pruned : Option (List Rec × List CieKey) :=
 def FrameRetainKeys := pruned.map fun p => p.2.filterMap fun k => k.opaque.map (·.2.val)
 def FrameRetainNumbers := pruned.map fun p => p.1.map (·.payload.val)
 
+instance : Foreign Unit := ⟨Unit,Unit,Unit,fun _ => ok (),fun _ => ok ()⟩
+
+def number : core.cmp.Eq Std.U32 := ⟨⟨fun a b => ok (decide (a = b)),fun a b => ok (decide (a ≠ b))⟩,fun _ => ok ()⟩
+
+/-- Two files with the same CIE, each with an FDE: the CIE of each FDE, and the size. -/
+def gathered : Option (List Nat × Nat) :=
+  let one : alloc.vec.Vec Rec × alloc.vec.Vec Std.U32 :=
+    (⟨Array.to_slice (Array.make 2#usize [record 0#u32 20#u32 0#u32 .Cie,record 20#u32 28#u32 0#u32 .Fde])⟩,
+      ⟨Array.to_slice (Array.make 1#usize [7#u32])⟩)
+  match (collect_serial number ⟨fun _ _ s => ok s⟩ (Array.to_slice (Array.make 2#usize [⟨0#u32,1#u32⟩,⟨1#u32,1#u32⟩]))
+      ⟨Array.to_slice (Array.make 2#usize [one,one])⟩).match with
+  | .ok (.Ok eh) => some (eh.frags.val.filterMap fun f => match f.kind with | .Fde c _ => some c.val | _ => none,eh.size.val)
+  | _ => none
+
+def FrameGatherOnce := gathered.map (·.1)
+def FrameGatherEnd := gathered.map (·.2)
+
 end FrameCollectCases

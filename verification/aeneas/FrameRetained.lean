@@ -1,10 +1,12 @@
 import EhFrameRuns
 import FrameCies
+import FrameGather
 import FrameRetain
 
 /-! What `retain_live_cies` leaves of the records of a link. -/
 open Aeneas Aeneas.Std Result bald_eh_frame
 namespace FrameRetained
+open FrameGather (isFde)
 
 private abbrev Inst := Owners.Insts.Bald_eh_frame_runsCiesOwned
 
@@ -12,8 +14,6 @@ private abbrev Inst := Owners.Insts.Bald_eh_frame_runsCiesOwned
 private theorem same (records : Slice Rec) (numbers : Slice Std.U32) :
     bald_eh_frame.bald_eh_frame_runs.cies.renumber Inst records numbers =
       _root_.bald_eh_frame_runs.cies.renumber ⟨Inst.count,Inst.cie⟩ records numbers := rfl
-
-def isFde (r : Rec) : Bool := r.kind matches .Fde
 
 /-- The CIE that each FDE names. -/
 def owners (rs : List Rec) : List (Option Std.U32) := rs.map fun r => if isFde r then some r.payload else none
@@ -32,9 +32,8 @@ private theorem lists (rs : Slice Rec) : FrameCies.Lists (R := Slice Rec) ⟨Ins
     obtain ⟨a,b,c,d,k⟩ := r
     change Owners.Insts.Bald_eh_frame_runsCiesOwned.cie rs i = _
     simp only [Owners.Insts.Bald_eh_frame_runsCiesOwned.cie,at_,bind_ok]
-    cases k <;> simp [Rec.is_cie,isFde,core.bool.Bool.then_some,core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,
-      RecKind.Insts.CoreCmpPartialEqRecKind.eq,Discriminant.read_discriminant,
-      RecKind.read_discriminant]
+    simp only [FrameGather.is_cie_exact,bind_ok]
+    cases k <;> rfl
 
 private theorem agree {α : Type} (live : Nat → Bool) (new : List Std.U32) : ∀ (xs : List α) (a : Nat),
     (∀ n, n < xs.length → (new[a+n]? = some bald_eh_frame.bald_eh_frame_runs.cies.DEAD ↔ live (a+n) = false)) →

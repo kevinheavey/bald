@@ -558,6 +558,8 @@ FrameCollectNumber	eh-frame	src/lib.rs	try_from_usize(self.frags.len())?	try_fro
 FrameCollectOwner	eh-frame	src/lib.rs	self.local_cies.get(rec.payload.0 as usize)	self.local_cies.get(rec.payload.0 as usize / 2)	some 2	some 0	FrameCollect	fde_kept
 FrameRetainKeys	eh-frame	src/lib.rs	let keep = ordinals[index] != cies::DEAD;	let keep = ordinals[index] == cies::DEAD;	some [2, 4]	some [1, 3]	FrameRetain	retain_exact
 FrameRetainNumbers	eh-frame	src/lib.rs	record.payload = CieIndex(ordinals[record.payload.0 as usize]);	record.payload = CieIndex(record.payload.0);	some [0, 1, 0, 1]	some [1, 3, 1, 3]	FrameRetain	retain_exact
+FrameGatherOnce	eh-frame	src/lib.rs	cie_dedup.insert(key, idx);	drop((key, idx));	some [0, 0]	some [0, 2]	FrameGather	collected
+FrameGatherEnd	eh-frame	src/lib.rs	if !frags.is_empty() {	if frags.is_empty() {	some 80	some 76	FrameGather	collected
 FrameFieldRelative	output-eh-reloc	src/lib.rs	absolute.wrapping_sub(place)	absolute.wrapping_add(place)	some 4294963196	some 12284	FrameField	agrees
 FrameFieldHalf	output-eh-reloc	src/lib.rs	Some(value as u64 & 0xffff)	Some(value as u64 & 0xff)	some 65520	some 240	FrameField	agrees
 FrameFieldCarry	output-eh-reloc	src/lib.rs	EhReloc::Abs64 => symbol.checked_add_signed(addend)	EhReloc::Abs64 => Some(absolute)	none	some 18446744073709551615	FrameField	agrees

@@ -15,7 +15,6 @@ use bald_reloc_records::Relocations;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
-use std::collections::hash_map::Entry;
 /// Key identifying a CIE up to relocation: raw bytes plus resolved
 /// relocation targets (e.g. the personality routine reference).
 #[derive(PartialEq, Eq, Hash)]
@@ -401,28 +400,28 @@ fn collect_parallel<'link>(
     })
 }
 /// Small links deduplicate CIEs in record order and use parsed owner ordinals directly.
-fn collect_serial<'link>(sections: &[InputSectionId], parsed: Vec<(Vec<Rec>, Vec<CieKey<'link>>)>) -> Result<EhFrames> {
-    let mut cie_dedup: FxHashMap<CieKey<'link>, EhFrameFragmentId> = FxHashMap::default();
+fn collect_serial<K: Eq + std::hash::Hash>(
+    sections: &[InputSectionId],
+    parsed: Vec<(Vec<Rec>, Vec<K>)>,
+) -> Result<EhFrames> {
+    let mut cie_dedup: FxHashMap<K, EhFrameFragmentId> = FxHashMap::default();
     let mut placed = Placed { frags: Vec::new(), size: 0, fde_count: 0, local_cies: Vec::new() };
     for (&section, (recs, keys)) in sections.iter().zip(parsed) {
-        let mut keys: Vec<Option<CieKey<'link>>> = keys.into_iter().map(Some).collect();
+        // Each CIE record has the next key.
+        let mut keys = keys.into_iter();
         placed.local_cies.clear();
-        for rec in recs {
-            if rec.is_cie() {
-                let key = keys
-                    .get_mut(rec.payload.0 as usize)
-                    .and_then(Option::take)
-                    .ok_or_else(|| missing("CIE record has no deduplication key"))?;
-                match cie_dedup.entry(key) {
-                    Entry::Occupied(e) => placed.local_cies.push(*e.get()),
-                    Entry::Vacant(e) => {
-                        let idx =
-                            placed.cie(section, &rec).ok_or_else(|| missing("too many rebuilt .eh_frame records"))?;
-                        e.insert(idx);
-                    }
+        for record in recs {
+            if record.is_cie() {
+                let key = keys.next().ok_or_else(|| missing("CIE record has no deduplication key"))?;
+                if let Some(&idx) = cie_dedup.get(&key) {
+                    placed.local_cies.push(idx);
+                } else {
+                    let idx =
+                        placed.cie(section, &record).ok_or_else(|| missing("too many rebuilt .eh_frame records"))?;
+                    cie_dedup.insert(key, idx);
                 }
-            } else if !placed.fde(section, &rec) {
-                return Err(missing_message(format!("FDE at {}: CIE not found", rec.in_off)));
+            } else if !placed.fde(section, &record) {
+                return Err(missing_message(format!("FDE at {}: CIE not found", record.in_off)));
             }
         }
     }

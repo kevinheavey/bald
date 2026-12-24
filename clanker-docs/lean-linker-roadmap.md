@@ -1273,8 +1273,8 @@ What Aeneas says about the functions behind these assumptions, with the pin `3f1
 `--include` for `bald_eh_frame_runs::_`, `bald_eh_frame_read::_` and `bald_eh_frame_rewrite::Record`:
 
 - `retain_live_cies` translates, and `FrameRetained.retained` proves it.
-- `collect_serial`: an internal error in `Option` of the standard library, and none in Bald's code. The map of CIEs
-  needs a model of `HashMap::entry`.
+- `collect_serial` translates since its key is a type parameter, and `FrameGather.collected` proves it. Links with many
+  records use `collect_parallel`, which has no proof.
 - `parse_records`: "Cannot join a value borrowed from inside another shared borrow" at `found.cfi |= ...` at its start.
   "Unreachable" in the `Display` of an error in `augmentation.rs` doesn't matter if that function is left out.
 - `write_run`: joins of borrows in `Renderer::new`, `Fields::store` and `Renderer::render`, and "Mutable borrows inside shared
