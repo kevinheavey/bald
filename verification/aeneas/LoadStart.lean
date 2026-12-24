@@ -35,7 +35,7 @@ theorem skewed (p : Std.U64) (h : valid p.val) :
 theorem following (mode : bald_layout_control.SeparateCode) (before flags : Std.U32) (v f p : Std.U64) (h : valid p.val) :
     ∃ r, bald_layout_user_placement.next_segment_start mode before flags v f p = ok r ∧
       ∀ a b, r = some (a,b) → Mir.up v.val p.val ≤ a.val ∧ f.val ≤ b.val ∧ a.val % p.val = b.val % p.val ∧
-        (mode = .Loadable → a.val % p.val = 0) := by
+        (mode = .Loadable → a.val % p.val = 0) ∧ a.val ≤ v.val + p.val := by
   have code : bald_elf_types.PF_X = ok 1#u32 := by
     rw [bald_elf_types.PF_X]
     exact Straight.shl _ _ (by decide)
@@ -57,13 +57,13 @@ theorem following (mode : bald_layout_control.SeparateCode) (before flags : Std.
           | core.ops.control_flow.ControlFlow.Break residual =>
             core.option.FromResidual.from_residual (Std.U64 × Std.U64) residual) = ok r ∧
         ∀ a b, r = some (a,b) → Mir.up v.val p.val ≤ a.val ∧ f.val ≤ b.val ∧ a.val % p.val = b.val % p.val ∧
-          (mode = .Loadable → a.val % p.val = 0) := by
+          (mode = .Loadable → a.val % p.val = 0) ∧ a.val ≤ v.val + p.val := by
       rcases sum f (core.num.U64.wrapping_sub x f &&& m) with ⟨g,add,gv,_⟩|⟨add,_⟩
       · refine ⟨some (x,g),by simp only [sub,bind_ok,add,goes],?_⟩
         rintro _ _ ⟨⟩
         rw [step f x,is] at gv
         rw [gv,is]
-        exact ⟨start.2.2.2.1,start.2.1,start.2.2.1,fun h => absurd (when_ h) Bool.false_ne_true⟩
+        exact ⟨start.2.2.2.1,start.2.1,start.2.2.1,fun h => absurd (when_ h) Bool.false_ne_true,by split <;> omega⟩
       · exact ⟨none,by simp only [sub,bind_ok,add,halts,quits],by simp⟩
     simp only [sub,wrap,bind_ok] at land ⊢
     by_cases on : (v.val % p.val == 0) = true
@@ -80,7 +80,7 @@ theorem following (mode : bald_layout_control.SeparateCode) (before flags : Std.
       rintro _ _ ⟨⟩
       simp only [Mir.segment,ite_true] at start
       rw [av,bv]
-      exact ⟨le_rfl,start.2.1,start.2.2.1,fun _ => (aligned _ _ (valid_pos h)).2.1⟩
+      exact ⟨le_rfl,start.2.1,start.2.2.1,fun _ => (aligned _ _ (valid_pos h)).2.1,(skew_min v.val 0 p.val (valid_pos h)).2.2.1.le⟩
     all_goals exact ⟨_,rfl,by simp⟩
 
 /-- The first section is aligned. Whatever its LOAD needs, address and offset
@@ -89,7 +89,8 @@ theorem settled (a o first widest page : Std.U64) (hf : valid first.val) (hw : v
     (among : first.val ≤ widest.val) (line : a.val % page.val = o.val % page.val) :
     ∃ r, plain.settle (a,o) (first,widest) page = ok r ∧
       ∀ v f, r = some (v,f) → a.val ≤ v.val ∧ o.val ≤ f.val ∧ v.val % first.val = 0 ∧ v.val % page.val = f.val % page.val ∧
-        (page.val < widest.val → v.val % widest.val = f.val % widest.val) ∧ (a.val % page.val = 0 → v.val % page.val = 0) := by
+        (page.val < widest.val → v.val % widest.val = f.val % widest.val) ∧ (a.val % page.val = 0 → v.val % page.val = 0) ∧
+        v.val = Mir.up a.val first.val := by
   simp only [plain.settle,uncurry_apply_pair]
   rcases raised a first hf with ⟨v,up₁,vv⟩|up₁
   swap
@@ -136,10 +137,10 @@ theorem settled (a o first widest page : Std.U64) (hf : valid first.val) (hw : v
   by_cases lt : page.val < widest.val
   · rw [ite_eq_left lt] at fv
     have eq : v.val % widest.val = f.val % widest.val := by rw [fv]; exact sk.2.1.symm
-    exact ⟨al.1,by rw [fv]; exact le_trans (by omega) sk.1,al.2.1,coarser (nests hp hw (by omega)) eq,fun _ => eq,rests⟩
+    exact ⟨al.1,by rw [fv]; exact le_trans (by omega) sk.1,al.2.1,coarser (nests hp hw (by omega)) eq,fun _ => eq,rests,vv⟩
   · rw [ite_eq_right lt] at fv
     rw [ite_eq_left (by omega)] at sv
-    refine ⟨al.1,by omega,al.2.1,?_,fun h => absurd h lt,rests⟩
+    refine ⟨al.1,by omega,al.2.1,?_,fun h => absurd h lt,rests,vv⟩
     rw [fv,gv,sv,dv,show v.val = a.val + (v.val - a.val) by omega,Nat.add_mod,line,← Nat.add_mod]
     congr 2; omega
 
@@ -148,7 +149,8 @@ theorem followed («at» : plain.Cursor) (previous : Option Std.U32) (flags : St
     (h : valid rules.pages.load.val) :
     ∃ r, plain.follow «at» previous flags rules = ok r ∧
       ∀ a b, r = some (a,b) → Mir.up «at».address.val rules.pages.load.val ≤ a.val ∧ «at».offset.val ≤ b.val ∧
-        a.val % rules.pages.load.val = b.val % rules.pages.load.val ∧ (rules.separate = .Loadable → a.val % rules.pages.load.val = 0) := by
+        a.val % rules.pages.load.val = b.val % rules.pages.load.val ∧ (rules.separate = .Loadable → a.val % rules.pages.load.val = 0) ∧
+        a.val ≤ «at».address.val + rules.pages.load.val := by
   unfold plain.follow
   cases previous with
   | some p =>
@@ -164,7 +166,7 @@ theorem followed («at» : plain.Cursor) (previous : Option Std.U32) (flags : St
     · refine ⟨_,rfl,?_⟩
       rintro _ _ ⟨⟩
       rw [av,bv]
-      exact ⟨le_rfl,ao.1,al.2.1.trans ao.2.1.symm,fun _ => al.2.1⟩
+      exact ⟨le_rfl,ao.1,al.2.1.trans ao.2.1.symm,fun _ => al.2.1,(skew_min _ 0 _ (valid_pos h)).2.2.1.le⟩
     all_goals exact ⟨_,rfl,by simp⟩
 
 /-- The start of a LOAD. The one that maps the headers starts at the image
@@ -178,6 +180,8 @@ structure Opened (rules : plain.Rules) (base : Std.U64) (first widest : Nat) (pr
     v.val % rules.pages.load.val = f.val % rules.pages.load.val ∧
     (rules.pages.load.val < widest → v.val % widest = f.val % widest) ∧
     (rules.separate = .Loadable → v.val % rules.pages.load.val = 0)
+  /-- It starts no later than the next page, aligned for its first section. -/
+  near : ¬(previous = none ∧ rules.apart = false) → ∃ x ≤ from_.address.val + rules.pages.load.val, v.val = Mir.up x first
 
 theorem opened («at» : plain.Cursor) (base : Std.U64) (previous : Option Std.U32) (flags : Std.U32) (first widest : Std.U64)
     (rules : plain.Rules) (hf : valid first.val) (hw : valid widest.val) (hp : valid rules.pages.load.val)
@@ -190,7 +194,7 @@ theorem opened («at» : plain.Cursor) (base : Std.U64) (previous : Option Std.U
     simp only [core.option.Option.is_none,Option.isNone,apart,ite_true,Bool.false_eq_true,ite_false]
     refine ⟨_,_,rfl,?_⟩
     rintro _ _ ⟨⟩
-    exact ⟨⟨rfl,rfl⟩,fun _ _ => ⟨rfl,rfl,rfl⟩,fun no => absurd ⟨rfl,apart⟩ no⟩
+    exact ⟨⟨rfl,rfl⟩,fun _ _ => ⟨rfl,rfl,rfl⟩,fun no => absurd ⟨rfl,apart⟩ no,fun no => absurd ⟨rfl,apart⟩ no⟩
   obtain ⟨r,run,spec⟩ := followed «at» previous flags rules hp
   have found : ∃ r to_, plain.open «at» (base,previous) flags (first,widest) rules = ok (r,to_) ∧
       ∀ v f, r = some (v,f) → Opened rules base first.val widest.val previous «at» to_ v f := by
@@ -201,7 +205,7 @@ theorem opened («at» : plain.Cursor) (base : Std.U64) (previous : Option Std.U
         simp_all [plain.open,core.option.Option.is_none,goes,halts,quits]
     | some s =>
       obtain ⟨a,b⟩ := s
-      obtain ⟨high,later,line,whole⟩ := spec a b rfl
+      obtain ⟨high,later,line,whole,most⟩ := spec a b rfl
       obtain ⟨r,moved,spec⟩ := settled a b first widest rules.pages.load hf hw hp among line
       cases r with
       | none =>
@@ -210,12 +214,12 @@ theorem opened («at» : plain.Cursor) (base : Std.U64) (previous : Option Std.U
           simp_all [plain.open,core.option.Option.is_none,goes,halts,quits,bald_arithmetic.Pow2Alignment.get]
       | some s =>
         obtain ⟨v,f⟩ := s
-        obtain ⟨p,q,x,y,z,w⟩ := spec v f rfl
+        obtain ⟨p,q,x,y,z,w,up_⟩ := spec v f rfl
         refine ⟨some (v,f),{ «at» with address := v, offset := f },?_,?_⟩
         · cases previous <;> cases apart : rules.apart <;>
             simp_all [plain.open,core.option.Option.is_none,goes,halts,quits,bald_arithmetic.Pow2Alignment.get]
         · rintro _ _ ⟨⟩
-          exact ⟨⟨rfl,rfl⟩,fun a b => absurd ⟨a,b⟩ lead,fun _ => ⟨rfl,rfl,by omega,by omega,x,y,z,fun h => w (whole h)⟩⟩
+          exact ⟨⟨rfl,rfl⟩,fun a b => absurd ⟨a,b⟩ lead,fun _ => ⟨rfl,rfl,by omega,by omega,x,y,z,fun h => w (whole h)⟩,fun _ => ⟨a.val,most,up_⟩⟩
   simpa only [plain.open,uncurry_apply_pair] using found
 
 #print axioms opened
