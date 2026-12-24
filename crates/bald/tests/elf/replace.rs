@@ -1509,6 +1509,91 @@ fn a_renamed_units_function_loses_its_last_use() {
     relink_without(&t, &inputs, "replace", "is not told");
 }
 
+/// A codegen unit comes while a library in rustc's temporary directory moves with it. Without a
+/// soname, the library's path is its name in `DT_NEEDED`, so a patch cannot keep the old one.
+#[test]
+fn a_moved_library_without_a_soname_is_linked_in_full_beside_new_units() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let main = ("main", "int g(int);\nint f(int);\nint main(int c, char **v) { return f(c) + g(c) - 13; }\n");
+    let a = ("unita", "int lib(void);\nint f(int x) { return x * 5 + lib(); }\nint g(int x) { return x + 4; }\n");
+    let edited = ("unita", "int lib(void);\nint f(int x) { return x * 5 + lib(); }\n");
+    let b = ("unitb", "int g(int x) { return x + 4; }\n");
+    let source = t.path("lib.c");
+    std::fs::write(&source, "int lib(void) { return 3; }\n").unwrap();
+    let library = |t: &TestDir, session: &str| {
+        std::fs::create_dir(t.path(session)).unwrap();
+        let library = t.path(session).join("libx.so");
+        output_ok(Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(&library).arg(&source), "gcc");
+        library
+    };
+    let mut inputs = rcgu_build(&mut t, "aaaaaaa", &[main, a]);
+    inputs.push(library(&t, "rustcAAAAAA"));
+    expect_route(link(&t, &inputs, false).1, "full");
+    let mut inputs = rcgu_build(&mut t, "bbbbbbb", &[main, edited, b]);
+    std::fs::remove_dir_all(t.path("rustcAAAAAA")).unwrap();
+    inputs.push(library(&t, "rustcBBBBBB"));
+    let log = expect_route(link(&t, &inputs, false).1, "full");
+    assert!(log.contains("the name of a renamed input can reach the output"), "{log}");
+    assert_eq!(stdout(&t.path("out"), &[]), "");
+}
+
+/// The same library where no unit comes or goes: every input keeps its place, and an edit that
+/// grows another object is one a patch would lay out again.
+#[test]
+fn a_renamed_library_without_a_soname_is_linked_in_full_with_an_edit() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let source = t.path("named.c");
+    std::fs::write(&source, "int named(void) { return 3; }\n").unwrap();
+    let library = |t: &TestDir, name: &str| {
+        let library = t.path(name);
+        output_ok(Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(&library).arg(&source), "gcc");
+        library
+    };
+    let object = t.pie("lib.c", &growing_library("", 0, "hi"));
+    let inputs = [main.clone(), object.clone(), library(&t, "libx1.so")];
+    expect_route(link(&t, &inputs, false).1, "full");
+    std::fs::remove_file(t.path("libx1.so")).unwrap();
+    t.pie("lib.c", &growing_library("", 2, "hello"));
+    let inputs = [main, object, library(&t, "libx2.so")];
+    let log = expect_route(link(&t, &inputs, false).1, "full");
+    assert!(log.contains("the name of a renamed input can reach the output"), "{log}");
+    assert!(stdout(&t.path("out"), &[]).starts_with("hello"));
+}
+
+/// An object can ask for a library by name (`.deplibs`, clang's `#pragma comment(lib, ...)`).
+/// The library is an input of the link, so an edit of the request needs a full link.
+#[test]
+fn an_edited_request_for_a_library_is_linked_in_full() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    for name in ["one", "two"] {
+        let source = t.path(&format!("{name}.c"));
+        let text = format!(
+            "#include <unistd.h>\n__attribute__((constructor)) static void c(void) {{ write(1, \"{name} \", 4); }}\n"
+        );
+        std::fs::write(&source, text).unwrap();
+        let library = t.path(&format!("lib{name}.so"));
+        output_ok(Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(&library).arg(&source), "gcc");
+    }
+    let asks = |name: &str, value: i32| {
+        let request =
+            format!("__asm__(\".section .deplibs,\\\"MS\\\",@0x6fff4c04,1\\n.asciz \\\"{name}\\\"\\n.text\");\n");
+        let request = if name.is_empty() { String::new() } else { request };
+        growing_library(&request, value, "hi")
+    };
+    let search = format!("-L{0} -Wl,-rpath,{0} -Wl,--no-as-needed", t.path("").display());
+    let search: Vec<&str> = search.split(' ').collect();
+    let mut previous = None;
+    // The last edit grows the code alone, but the image has what the object asked for.
+    for (name, value) in [("", 0), ("one", 1), ("two", 1), ("two", 2), ("", 3)] {
+        let object = t.pie("lib.c", &asks(name, value));
+        let (output, log) = personality_link(&t, "lld", &search, &[main.clone(), object], false);
+        assert_eq!(route(&log), "full", "{previous:?} to {name:?}: {log}");
+        let expected = if name.is_empty() { "hi".to_owned() } else { format!("{name} hi") };
+        assert!(output.starts_with(&expected), "{previous:?} to {name:?}");
+        previous = Some(name);
+    }
+}
+
 /// A provider reached in one pass can call back into another dropped section
 /// of a partially retained provider, whose new dependency must also be found.
 #[test]
@@ -2096,6 +2181,34 @@ fn an_edit_of_an_archive_a_thin_one_nests_reaches_the_image() {
             assert_ne!(route(&log), "full", "{log}");
         }
     }
+}
+
+/// The link records the members of an archive that a thin one nests under
+/// the thin archive, where a patch did not look for them: an edit that moved
+/// a weak definition out of one object found no other copy of it, and the
+/// member that still called it jumped to a trap, or to what took its place.
+#[test]
+fn a_weak_definition_moves_to_a_member_of_a_nested_archive() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    let main = t.pie(
+        "main.c",
+        "#include <stdio.h>\nint one(int), two(int);\n\
+         int main(int argc, char **argv) { printf(\"%d\\n\", one(argc) + two(argc)); return 0; }\n",
+    );
+    let unit = |name: &str, shared: &str, add: i32| {
+        format!(
+            "__attribute__((weak, noinline)) int {shared}(int x) {{ return x + {add}; }}\n\
+             int {name}(int x) {{ return {shared}(x) * 3; }}\n"
+        )
+    };
+    let one = t.pie("one.c", &unit("one", "shared", 7));
+    let two = t.pie("two.c", &unit("two", "shared", 7));
+    let nested = pack_archive(&t, "libinner.a", &[two], "pack the nested archive");
+    let outer = t.path("libouter.a");
+    output_ok(Command::new("ar").arg("rcsT").arg(&outer).arg(&nested), "pack the thin archive");
+    let inputs = initial_link([main, one, outer], &t);
+    relink_edit(&mut t, &inputs, "one.c", &unit("one", "other", 700), "full");
 }
 
 /// `--shuffle-sections` orders a table's members by the seed, the table's
@@ -3330,7 +3443,8 @@ fn grown_data_moves_with_the_objects_that_read_it() {
     let inputs = [main, other, t.path("data.o"), t.path("libplugin.so")];
     let relink = |t: &TestDir, image: &str, more: &[&str]| {
         let mut command = driver(t, "cc");
-        command.args(["-pie", "-rdynamic", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork", "-Wl,-rpath,$ORIGIN"]);
+        // (`-rdynamic` would export `_end` too, and a patch cannot move it.)
+        command.args(["-pie", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork", "-Wl,-rpath,$ORIGIN"]);
         let cache = if image == "out" { t.path("cache") } else { "0".into() };
         let out = command.args(more).arg("-o").arg(t.path(image)).args(&inputs).env("BALD_CACHE", cache).output();
         let out = out.unwrap();

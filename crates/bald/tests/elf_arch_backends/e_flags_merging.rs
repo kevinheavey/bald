@@ -168,3 +168,26 @@ fn a34_attrs_22_sparc64_unknown_header_flags_link() {
         assert_eq!(flags, Some(want), "{flavor}");
     }
 }
+
+/// Objects compiled for different ColdFire CPUs link, as with GNU ld, when
+/// one CPU could run them all: the output takes the larger instruction set
+/// and every unit used.
+#[test]
+fn m68k_coldfire_variants_merge_like_gnu() {
+    skip_unless!(available("llvm-mc"));
+    let dir = tempfile::tempdir().unwrap();
+    let object = |name, flags| object(dir.path(), "m68k-linux-gnu", name, "rts", flags);
+    let (isa_a, isa_a_plus) = (object("a", 0x01), object("aplus", 0x23));
+    let (isa_b_mac, cpu32, fido) = (object("b", 0x14), object("cpu32", 0x0081_0000), object("fido", 0x0200_0000));
+    for (objects, merged) in [
+        ([&isa_a, &isa_a_plus], Some(0x23)),
+        ([&isa_b_mac, &isa_a], Some(0x14)),
+        ([&cpu32, &fido], Some(0x0200_0000)),
+        ([&isa_a_plus, &isa_b_mac], None),
+        ([&cpu32, &isa_a], None),
+    ] {
+        let (out, flags) = link(dir.path(), "ld.bfd", &objects.map(|object| object.as_path()));
+        assert_eq!(flags, merged, "{objects:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.success(), merged.is_some());
+    }
+}

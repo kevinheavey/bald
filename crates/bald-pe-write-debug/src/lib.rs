@@ -180,7 +180,8 @@ fn collect_pdb_module<'a>(
     let mut strings = &[][..];
     for (index, section) in object.sections.iter().enumerate() {
         if object.section_name_at(index) == b".debug$S"
-            && let Some(table) = c13_strings(object.section_data(section))?
+            && let Some(table) = c13_strings(object.section_data(section))
+                .with_context(|| format!("{}: reading its .debug$S", object.name))?
         {
             strings = table;
             break;
@@ -225,7 +226,7 @@ fn collect_pdb_module<'a>(
             continue;
         }
         if !dead.is_empty() {
-            debug = gc::prune(&debug, &dead)?;
+            debug = gc::prune(&debug, &dead).with_context(|| format!("{}: reading its .debug$S", object.name))?;
         }
         let before = module.c13_patches.len();
         append_c13_records(

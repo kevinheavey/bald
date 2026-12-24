@@ -110,7 +110,7 @@ theorem merge_shard_sound {M K : Type} {n : Std.Usize} {inst : SectionMerge M} {
     refine Gives.step fun id id_ => Gives.step fun «section» section_ => Gives.step fun part part_ => ?_
     have id_ := at_slice id id_
     rw [at_] at id_
-    have section_ := index_place id «section» section_
+    have section_ := (index_place id).gives' «section» section_
     obtain ⟨own,long,offset⟩ := part
     refine Gives.step fun b b_ => ?_
     have b_ := empty_iff own b b_

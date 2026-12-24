@@ -37,6 +37,9 @@ inductive Orphans where
 structure Options where
   /-- Search archives and optional libraries in LLD's order, and collect sections by its rules. -/
   lazy : Bool := false
+  /-- The path of each object of the command and its archives, in their order, and whether only a reference
+  loads it. For a comparison in LLD's mode. -/
+  inputs : List (String × Bool) := []
   machine : Machine := .x86
   output : String := "a.out"
   kind : Output := .exec
@@ -90,6 +93,9 @@ structure Options where
   forced : Nat := 0
   /-- The address of an executable that cannot move. -/
   base : Option Nat := none
+  /-- Addresses that the command gives to output sections, the last one first. Layouts do not follow
+  them, so only a comparison with another file can have any, and checks them there. -/
+  starts : List (String × Nat) := []
   copies : Bool := true
   /-- Keep the first of several definitions. -/
   multiple : Bool := false

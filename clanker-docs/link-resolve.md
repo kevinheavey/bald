@@ -57,12 +57,28 @@ assume the site's role as a call or pointer and the supplied placement.
 * [Agrees.exact](../verification/LinkResolveArchives.lean) covers these
   repeated searches (`Links`). They load the members that another linker
   loaded in any order, if those agree with the order of the visits
-  (`Agrees`): one loaded member has each name that the named files leave
-  open, it is not in front of the file that wants the name, and the visits
-  reach a loaded provider before any member that was not loaded.
+  (`Agrees`): each member was loaded for a name that no other loaded file has
+  up to the end of its unit, and the visits reach a loaded provider before any
+  member that was not loaded. A unit is a group, or one file outside of a group.
+* [Uncontested.agrees](../verification/LinkResolveContest.lean) gets this from
+  Bald's rule for the first provider of a name (`ScanOrder::key`).
+  [Claims.exact](../verification/LinkResolveClaims.lean) gets it from a queue in
+  which each name of several archives has an owner, as in
+  `bald-resolve-extract-chosen`, if Bald reports no contested name. If it does,
+  Bald starts again and takes the references in the order in which GNU ld visits
+  their providers (`settle_in_scan_order`).
+  [Replay.exact](../verification/LinkResolveReplay.lean) proves that such a run
+  loads the reference's members, in the same order. All three leave
+  out tentative (COMMON) definitions, and archives with a name in two members.
   [finish_passes](../verification/LinkReferenceArchives.lean) says that
-  `finish` makes these searches, if the group has no group in it. The step
-  from the reference's list of stages to `Links` is not proved yet.
+  `finish` makes these searches, if the group has no group in it. The
+  reference reads the files again for each stage and numbers them anew.
+  [catalogue_same](../verification/LinkReferenceReading.lean) says that this does
+  not change which members are loaded.
+  [command_links](../verification/LinkReferenceStages.lean) joins the stages:
+  the files that the reference selects for a command in GNU ld's order are
+  those that `Links` loads, if no group is in another. This holds for both
+  readings of a static link, `.reference` and `.runtime`.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before

@@ -96,6 +96,10 @@ def Between (p : Object) (k j : Nat) : Prop :=
 /-- A loaded file: from before the group, named in it, or a member. -/
 def Loaded (p : Object) : Prop := p ∈ start ∨ ∃ (i : Nat) (c : Shelf), bs[i]? = some c ∧ p ∈ c.rows ∧ (c.required = true ∨ p ∈ xs)
 
+/-- A file that the group names on the shelf of `p` or before it has the name. -/
+def Before (p : Object) (d : Demand) : Prop :=
+  ∃ (i : Nat) (e : Shelf) (k : Nat) (c : Shelf), bs[i]? = some e ∧ p ∈ e.rows ∧ bs[k]? = some c ∧ k ≤ i ∧ c.required = true ∧ ∃ o ∈ c.rows, ∃ x ∈ o.defs, Answers d x
+
 /-- The members `xs` agree with the visits. Whenever a member that was not
 loaded has a name that a loaded file wants, the visits reach another
 provider first. And each member was loaded for a name that no other loaded
@@ -105,11 +109,11 @@ structure Fits : Prop where
   source : ∀ x ∈ xs, ∃ b ∈ bs, b.required = false ∧ x ∈ b.rows
   /-- For a name of a member of the same archive, the search goes on behind it. -/
   own : ∀ b ∈ bs, b.required = false → ∀ p ∈ xs, p ∈ b.rows → ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served start d →
-    ∀ y ∈ b.rows, y ∉ xs → Offers .gnu d y → ∃ o ∈ xs, Offers .gnu d o ∧ [o,y].Sublist (remainder .gnu b.rows p)
+    ∀ y ∈ b.rows, y ∉ xs → Offers .gnu d y → Before bs p d ∨ ∃ o ∈ xs, Offers .gnu d o ∧ [o,y].Sublist (remainder .gnu b.rows p)
   /-- Otherwise the provider is on a shelf that is visited before, or in front in the same archive. -/
   other : ∀ p, Loaded start bs xs p → ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served start d →
     ∀ j b, bs[j]? = some b → b.required = false → p ∉ b.rows → ∀ y ∈ b.rows, y ∉ xs → Offers .gnu d y →
-      (∃ k c, bs[k]? = some c ∧ Between start bs p k j ∧ ∃ o ∈ c.rows, Offers .gnu d o ∧ (c.required = true ∨ o ∈ xs)) ∨
+      Before bs p d ∨ (∃ k c, bs[k]? = some c ∧ Between start bs p k j ∧ ∃ o ∈ c.rows, Offers .gnu d o ∧ (c.required = true ∨ o ∈ xs)) ∨
         ∃ o ∈ xs, Offers .gnu d o ∧ [o,y].Sublist b.rows
   asked : ∀ a x b, xs = a ++ x :: b → ∃ p, (p ∈ start ∨ (∃ c : Shelf, c ∈ bs ∧ c.required = true ∧ p ∈ c.rows) ∨ p ∈ a) ∧
     ∃ d ∈ demands .gnu [p], d.ref.weak = false ∧ ¬Served start d ∧ Offers .gnu d x ∧
@@ -128,7 +132,7 @@ end
 section
 variable {start : List Object} {bs : List Shelf} {xs : List Object}
 
-private theorem same_shelf (once : (bs.flatMap Shelf.rows).Nodup ∧ ∀ o ∈ start, o ∉ bs.flatMap Shelf.rows) {i k : Nat} {b c : Shelf} {o : Object}
+theorem same_shelf (once : (bs.flatMap Shelf.rows).Nodup ∧ ∀ o ∈ start, o ∉ bs.flatMap Shelf.rows) {i k : Nat} {b c : Shelf} {o : Object}
     (hb : bs[i]? = some b) (hc : bs[k]? = some c) (ob : o ∈ b.rows) (oc : o ∈ c.rows) : i = k := by
   have flat := once.1
   have apart := (List.pairwise_flatMap.mp flat).2
@@ -193,7 +197,21 @@ private theorem Visit.step (fits : Fits start bs xs) {j : Nat} {live : List Obje
     obtain ⟨grow,source⟩ := trace.run.keeps
     have settled := trace.run.settled
     have nodup : b.rows.Nodup := (List.pairwise_flatMap.mp fits.distinct.1).1 b inB
-    have only := within nodup (fits.own b inB kind) trace v.starts ⟨[],b.rows,rfl,by simp⟩
+    have known {p d} (mp : p ∈ live ∨ p ∈ b.rows) (early : Before bs p d) : Served live d := by
+      obtain ⟨i,e,k,c,he,pe,hc,le,rc,o,ho,x,row,hit⟩ := early
+      refine ⟨o,v.named k c hc rc ?_ o ho,x,row,hit⟩
+      rcases Nat.lt_or_ge k j with h | h
+      · exact .inl h
+      · rcases mp with mp | mp
+        · exact .inr ⟨i,e,p,he,pe,mp,by omega⟩
+        · have := same_shelf fits.distinct at_ he mp pe
+          subst this
+          have : k = j := by omega
+          subst this
+          rw [at_] at hc; cases hc; rw [kind] at rc; cases rc
+    have only := within nodup (start := live) (fun p mp row d ask hard open_ y my out offer =>
+        (fits.own b inB kind p mp row d ask hard (fun h => open_ (h.mono v.starts)) y my out offer).resolve_left
+          fun early => open_ (known (.inr row) early)) trace (fun _ h => h) ⟨[],b.rows,rfl,by simp⟩
       (fun d ask hard open_ y my out offer => by
         obtain ⟨p,owner,one⟩ := demands_of.mp ask
         obtain ⟨my,yout⟩ := List.mem_filter.mp my
@@ -204,7 +222,8 @@ private theorem Visit.step (fits : Fits start bs xs) {j : Nat} {live : List Obje
           obtain ⟨x,row,hit⟩ := offer.answers
           exact open_ ⟨o,m,x,row,hit⟩
         rcases fits.other p (v.inside p owner) d one hard (fun h => open_ (h.mono v.starts)) j b at_ kind mine y my out offer with
-          ⟨k,c,hc,bet,o,ho,offo,which⟩ | ⟨o,mo,offo,place⟩
+          early | ⟨k,c,hc,bet,o,ho,offo,which⟩ | ⟨o,mo,offo,place⟩
+        · exact (open_ (known (.inl owner) early)).elim
         · cases rc : c.required with
           | true =>
             refine (unserved offo (v.named k c hc rc ?_ o ho)).elim
@@ -367,6 +386,14 @@ theorem round_prefix (first : Bool) (bs : List Shelf) : ∀ live, ∃ more, roun
 theorem select_settled {live pool : List Object} (done : Settled .gnu live pool) : select ⟨live,pool,.gnu⟩ = live :=
   (select_exact ⟨live,pool,.gnu⟩ live).mpr (.stop done)
 
+theorem Passes.prefix_ {first live result} (t : Passes bs first live result) : ∃ more, result = live ++ more := by
+  induction t with
+  | stop => exact ⟨[],by simp⟩
+  | @more first live _ _ ih =>
+    obtain ⟨xs,one⟩ := round_prefix first bs live
+    obtain ⟨ys,two⟩ := ih
+    exact ⟨xs ++ ys,by rw [two,one,List.append_assoc]⟩
+
 /-- When the passes end, no member of the group serves an open demand. -/
 theorem Passes.settled {first live result} (t : Passes bs first live result) :
     ∀ b ∈ bs, b.required = false → ∀ d ∈ demands .gnu result, d.ref.weak = false → ∀ y ∈ b.rows, Offers .gnu d y →
@@ -414,7 +441,7 @@ theorem Fits.same {other : List Object} (fits : Fits start bs xs) (same : ∀ o,
   · intro b m kind p mp row d ask hard open_
     exact fits.own b m kind p mp row d ask hard (fun h => open_ (served.mpr h))
   · intro p hp d ask hard open_ j b hb kind out y my notIn offer
-    refine (fits.other p (loaded.mp hp) d ask hard (fun h => open_ (served.mpr h)) j b hb kind out y my notIn offer).imp ?_ id
+    refine (fits.other p (loaded.mp hp) d ask hard (fun h => open_ (served.mpr h)) j b hb kind out y my notIn offer).imp id (Or.imp ?_ id)
     exact fun ⟨k,c,hc,bet,rest⟩ => ⟨k,c,hc,between.mpr bet,rest⟩
   · intro a x b eq
     obtain ⟨p,owner,d,ask,hard,open_,offer,sole⟩ := fits.asked a x b eq
@@ -433,36 +460,32 @@ inductive Links : List Object → List (List Shelf) → List Object → Prop
 def Kept (xs : List Object) (us : List (List Shelf)) (o : Object) : Prop :=
   ∃ u ∈ us, ∃ b ∈ u, o ∈ b.rows ∧ (b.required = true ∨ o ∈ xs)
 
-/-- One loaded member has each name that the named files leave open. -/
-def Sole (reg xs : List Object) : Prop :=
-  ∀ p ∈ reg ++ xs, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served reg d →
-    ∀ o ∈ xs, (∃ x ∈ o.defs, Answers d x) → ∀ q ∈ xs, (∃ x ∈ q.defs, Answers d x) → q = o
-
 /-- The members `xs` of a command agree with the order of GNU ld's visits.
 `reg` has all named files. -/
 structure Agrees (start : List Object) (us : List (List Shelf)) (reg xs : List Object) : Prop where
   distinct : (us.flatten.flatMap Shelf.rows).Nodup ∧ ∀ o ∈ start, o ∉ us.flatten.flatMap Shelf.rows
   named : ∀ o, o ∈ reg ↔ o ∈ start ∨ ∃ u ∈ us, ∃ b ∈ u, b.required = true ∧ o ∈ b.rows
   source : ∀ x ∈ xs, ∃ u ∈ us, ∃ b ∈ u, b.required = false ∧ x ∈ b.rows
-  once : Sole reg xs
-  /-- That member is not in a unit before that of the file that wants the name. -/
-  onward : ∀ done u todo, us = done ++ u :: todo → ∀ x ∈ xs, (∃ b ∈ u, x ∈ b.rows) → ∀ p ∈ reg ++ xs, ∀ d ∈ demands .gnu [p],
-    d.ref.weak = false → ¬Served reg d → Offers .gnu d x → p ∈ start ∨ Kept xs (done ++ [u]) p
+  /-- Each member was loaded for a name that the named files leave open. The
+  file that wants it is not in a later unit. No other loaded member has the
+  name, except in a later unit. -/
+  asked : ∀ a x b, xs = a ++ x :: b → ∃ p, (p ∈ reg ∨ p ∈ a) ∧ ∃ d ∈ demands .gnu [p], d.ref.weak = false ∧
+    ¬Served reg d ∧ Offers .gnu d x ∧ ∀ done u todo, us = done ++ u :: todo → (∃ c ∈ u, x ∈ c.rows) →
+      (p ∈ start ∨ Kept xs (done ++ [u]) p) ∧ ∀ q ∈ xs, Kept xs (done ++ [u]) q → (∃ r ∈ q.defs, Answers d r) → q = x
   /-- `Fits.own` and `Fits.other` for each unit, after the units before it. -/
   visits : ∀ done u todo, us = done ++ u :: todo → ∀ live, (∀ o, o ∈ live ↔ o ∈ start ∨ Kept xs done o) →
     (∀ b ∈ u, b.required = false → ∀ p ∈ xs, p ∈ b.rows → ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served live d →
-      ∀ y ∈ b.rows, y ∉ xs → Offers .gnu d y → ∃ o ∈ xs, o ∈ b.rows ∧ Offers .gnu d o ∧ [o,y].Sublist (remainder .gnu b.rows p)) ∧
+      ∀ y ∈ b.rows, y ∉ xs → Offers .gnu d y →
+        Before u p d ∨ ∃ o ∈ xs, o ∈ b.rows ∧ Offers .gnu d o ∧ [o,y].Sublist (remainder .gnu b.rows p)) ∧
     ∀ p, Loaded live u xs p → ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served live d →
       ∀ j b, u[j]? = some b → b.required = false → p ∉ b.rows → ∀ y ∈ b.rows, y ∉ xs → Offers .gnu d y →
-        (∃ k c, u[k]? = some c ∧ Between live u p k j ∧ ∃ o ∈ c.rows, Offers .gnu d o ∧ (c.required = true ∨ o ∈ xs)) ∨
+        Before u p d ∨ (∃ k c, u[k]? = some c ∧ Between live u p k j ∧ ∃ o ∈ c.rows, Offers .gnu d o ∧ (c.required = true ∨ o ∈ xs)) ∨
           ∃ o ∈ xs, Offers .gnu d o ∧ [o,y].Sublist b.rows
 
 open Classical in
-/-- If a linker loaded `xs` in any order, each for an open name, and they
-agree with the visits, then GNU ld loads the same. -/
-theorem Agrees.exact {us : List (List Shelf)} {reg : List Object} (agrees : Agrees start us reg xs)
-    (asked : ∀ a x b, xs = a ++ x :: b → ∃ p, (p ∈ reg ∨ p ∈ a) ∧ ∃ d ∈ demands .gnu [p],
-      d.ref.weak = false ∧ ¬Served reg d ∧ Offers .gnu d x) {result} (t : Links start us result) (o : Object) :
+/-- If a linker loaded `xs` in any order, and they agree with the visits,
+then GNU ld loads the same. -/
+theorem Agrees.exact {us : List (List Shelf)} {reg : List Object} (agrees : Agrees start us reg xs) {result} (t : Links start us result) (o : Object) :
     o ∈ result ↔ o ∈ reg ++ xs := by
   have all : o ∈ reg ++ xs ↔ o ∈ start ∨ Kept xs us o := by
     rw [List.mem_append,agrees.named]
@@ -535,32 +558,36 @@ theorem Agrees.exact {us : List (List Shelf)} {reg : List Object} (agrees : Agre
         obtain ⟨v,mv,c,mc,kind,rc⟩ := agrees.source x mx
         exact one mb row mv mc rc ▸ kind
       · intro b mb kind p mp row d ask hard open_ y my out offer
-        obtain ⟨o,mo,ro,offo,place⟩ := own b mb kind p (ys_mem.mp mp).1 row d ask hard open_ y my
-          (fun h => out (ys_mem.mpr ⟨h,rowIn mb my⟩)) offer
-        exact ⟨o,ys_mem.mpr ⟨mo,rowIn mb ro⟩,offo,place⟩
+        rcases own b mb kind p (ys_mem.mp mp).1 row d ask hard open_ y my
+          (fun h => out (ys_mem.mpr ⟨h,rowIn mb my⟩)) offer with early | ⟨o,mo,ro,offo,place⟩
+        · exact .inl early
+        exact .inr ⟨o,ys_mem.mpr ⟨mo,rowIn mb ro⟩,offo,place⟩
       · intro p hp d ask hard open_ j b hb kind out y my notIn offer
         rcases other p (loaded.mp hp) d ask hard open_ j b hb kind out y my
-          (fun h => notIn (ys_mem.mpr ⟨h,rowIn (List.mem_of_getElem? hb) my⟩)) offer with ⟨k,c,hc,bet,o,ro,offo,w⟩ | ⟨o,mo,offo,place⟩
-        · exact .inl ⟨k,c,hc,bet,o,ro,offo,w.imp id fun h => ys_mem.mpr ⟨h,rowIn (List.mem_of_getElem? hc) ro⟩⟩
-        · exact .inr ⟨o,ys_mem.mpr ⟨mo,rowIn (List.mem_of_getElem? hb) (place.subset (by simp))⟩,offo,place⟩
+          (fun h => notIn (ys_mem.mpr ⟨h,rowIn (List.mem_of_getElem? hb) my⟩)) offer with early | ⟨k,c,hc,bet,o,ro,offo,w⟩ | ⟨o,mo,offo,place⟩
+        · exact .inl early
+        · exact .inr (.inl ⟨k,c,hc,bet,o,ro,offo,w.imp id fun h => ys_mem.mpr ⟨h,rowIn (List.mem_of_getElem? hc) ro⟩⟩)
+        · exact .inr (.inr ⟨o,ys_mem.mpr ⟨mo,rowIn (List.mem_of_getElem? hb) (place.subset (by simp))⟩,offo,place⟩)
       · intro a x b split
         obtain ⟨l,r,e,fl,fr⟩ := List.filter_eq_append_iff.mp split
         obtain ⟨skip,rest_,rfl,idle,keep,fr⟩ := List.filter_eq_cons_iff.mp fr
         have mx : x ∈ xs := by rw [e]; simp
         have row : x ∈ u.flatMap Shelf.rows := by simpa using keep
         obtain ⟨c,mc,rx⟩ := List.mem_flatMap.mp row
-        obtain ⟨p,owner,d,ask,hard,open_,offer⟩ := asked (l ++ skip) x rest_ (by rw [e]; simp)
-        have mp : p ∈ reg ++ xs := by
-          rcases owner with h | h
-          · simp [h]
-          · rw [e]; simp only [List.mem_append] at h ⊢; rcases h with h | h <;> simp [h]
-        have sole {q} (mq : q ∈ reg ++ xs) (hit : ∃ r ∈ q.defs, Answers d r) : q = x := by
-          rcases List.mem_append.mp mq with h | h
+        obtain ⟨p,owner,d,ask,hard,open_,offer,rest'⟩ := agrees.asked (l ++ skip) x rest_ (by rw [e]; simp)
+        obtain ⟨onward,alone⟩ := rest' done u todo eq ⟨c,mc,rx⟩
+        have sole {q} (mq : Loaded live u xs q) (hit : ∃ r ∈ q.defs, Answers d r) : q = x := by
+          rcases List.mem_append.mp (whole mq) with h | h
           · exact (open_ ⟨q,h,hit⟩).elim
-          · exact agrees.once p mp d ask hard open_ x mx offer.answers q h hit
-        refine ⟨p,?_,d,ask,hard,fun ⟨q,mq,hit⟩ => ?_,offer,fun q hq hit => sole (whole (loaded.mp hq)) hit⟩
+          · refine alone q h ?_ hit
+            rcases mq with m | ⟨i,b,hb,row,w⟩
+            · rcases (so q).mp m with m | ⟨v,mv,r⟩
+              · exact (open_ ⟨q,(agrees.named q).mpr (.inl m),hit⟩).elim
+              · exact ⟨v,by simp [mv],r⟩
+            · exact ⟨u,by simp,b,List.mem_of_getElem? hb,row,w⟩
+        refine ⟨p,?_,d,ask,hard,fun ⟨q,mq,hit⟩ => ?_,offer,fun q hq hit => sole (loaded.mp hq) hit⟩
         · have place : p ∈ live ∨ ∃ b ∈ u, p ∈ b.rows ∧ (b.required = true ∨ p ∈ xs) := by
-            rcases agrees.onward done u todo eq x mx ⟨c,mc,rx⟩ p mp d ask hard open_ offer with h | ⟨v,mv,b,mb,rp,w⟩
+            rcases onward with h | ⟨v,mv,b,mb,rp,w⟩
             · exact .inl ((so p).mpr (.inl h))
             · rcases List.mem_append.mp mv with mv | mv
               · exact .inl ((so p).mpr (.inr ⟨v,mv,b,mb,rp,w⟩))
@@ -581,7 +608,7 @@ theorem Agrees.exact {us : List (List Shelf)} {reg : List Object} (agrees : Agre
             · rcases List.mem_append.mp h with h | h
               · rw [← fl]; exact List.mem_filter.mpr ⟨h,by simpa using inU⟩
               · exact (idle p h (by simpa using inU)).elim
-        · have := sole (whole (.inl mq)) hit
+        · have := sole (.inl mq) hit
           subst this
           exact before ((so q).mp mq) row
     have next := passes.exact fits
@@ -628,7 +655,7 @@ private theorem loaded {o : Object} (h : Loaded [main] group [wants,early] o) : 
 theorem group_fits : Fits [main] group [wants,early] where
   distinct := by decide
   source := by decide
-  own := by decide
+  own := fun b m kind p mp row d ask hard open_ y my out offer => .inr (by revert b p d y; decide)
   other := fun p hp d ask hard open_ j b hb kind out y my notIn offer => by
     have := loaded hp
     match j,hb with
@@ -638,7 +665,7 @@ theorem group_fits : Fits [main] group [wants,early] where
       cases List.mem_singleton.mp my
       have asks : ∀ p ∈ [main,wants,early], ∀ d ∈ demands .gnu [p], Offers .gnu d far → p = wants ∧ Offers .gnu d early := by decide
       obtain ⟨rfl,serves⟩ := asks p this d ask offer
-      exact .inl ⟨0,_,rfl,.inr ⟨0,_,rfl,by simp,by simp⟩,early,by simp,serves,.inr (by simp)⟩
+      exact .inr (.inl ⟨0,_,rfl,.inr ⟨0,_,rfl,by simp,by simp⟩,early,by simp,serves,.inr (by simp)⟩)
     | j+2,hb => simp [group] at hb
   asked := fun a x b eq => by
     match a,eq with
@@ -659,20 +686,31 @@ theorem command_agrees : Agrees [] [[⟨true,[main]⟩],group] [main] [wants,ear
   distinct := by decide
   named := fun o => by simp [group]
   source := by decide
-  once := by unfold Sole; decide
-  onward := fun done u todo eq x mx row p mp d ask hard open_ offer => by
-    have known : p ∈ [main,wants,early] := by simpa using mp
-    match done,eq with
-    | [],eq =>
-      cases eq
-      exact (show ∀ x ∈ [wants,early], ¬∃ b ∈ [(⟨true,[main]⟩ : Shelf)], x ∈ b.rows by decide) x mx row |>.elim
-    | [_],eq =>
-      cases eq
-      right
-      rcases List.mem_cons.mp known with rfl | m
-      · exact ⟨_,by simp; exact .inl rfl,_,List.mem_singleton.mpr rfl,by simp,.inl rfl⟩
-      · exact ⟨group,by simp,⟨false,[early,wants]⟩,by simp [group],by simpa [or_comm] using m,.inr m⟩
-    | _ :: _ :: a,eq => simp at eq
+  asked := fun a x b eq => by
+    obtain ⟨p,owner,d,ask,hard,open_,offer,sole⟩ := group_fits.asked a x b eq
+    refine ⟨p,?_,d,ask,hard,open_,offer,fun done u todo eq' row => ?_⟩
+    · rcases owner with h | ⟨c,m,k,_⟩ | h
+      · exact .inl h
+      · simp [group] at m; rcases m with rfl | rfl <;> cases k
+      · exact .inr h
+    · have mx : x ∈ [wants,early] := by rw [eq]; simp
+      have shelf {q} (m : q ∈ [wants,early]) : ∃ b ∈ group, q ∈ b.rows :=
+        ⟨⟨false,[early,wants]⟩,by simp [group],by simpa [or_comm] using m⟩
+      match done,eq' with
+      | [],eq' =>
+        cases eq'
+        exact (show ∀ x ∈ [wants,early], ¬∃ b ∈ [(⟨true,[main]⟩ : Shelf)], x ∈ b.rows by decide) x mx row |>.elim
+      | [_],eq' =>
+        cases eq'
+        refine ⟨.inr ?_,fun q m _ hit => sole q (.inr ⟨0,_,rfl,by simpa [or_comm] using m,.inr m⟩) hit⟩
+        have inXs {q} (m : q ∈ [wants,early]) : Kept [wants,early] ([[⟨true,[main]⟩]] ++ [group]) q := by
+          obtain ⟨b,mb,rb⟩ := shelf m
+          exact ⟨group,by simp,b,mb,rb,.inr m⟩
+        rcases owner with h | ⟨c,m,k,_⟩ | h
+        · exact ⟨_,by simp; exact .inl rfl,_,List.mem_singleton.mpr rfl,h,.inl rfl⟩
+        · simp [group] at m; rcases m with rfl | rfl <;> cases k
+        · exact inXs (by rw [eq]; simp [h])
+      | _ :: _ :: a,eq' => simp at eq'
   visits := fun done u todo eq live so => by
     match done,eq with
     | [],eq =>
@@ -685,7 +723,7 @@ theorem command_agrees : Agrees [] [[⟨true,[main]⟩],group] [main] [wants,ear
       cases eq
       have fits := group_fits.same (other := live) fun o => by rw [so]; simp [Kept]
       refine ⟨fun b m kind p mp row d ask hard open_ y my out offer => ?_,fits.other⟩
-      obtain ⟨o,mo,offo,place⟩ := fits.own b m kind p mp row d ask hard open_ y my out offer
+      refine (fits.own b m kind p mp row d ask hard open_ y my out offer).imp id fun ⟨o,mo,offo,place⟩ => ?_
       exact ⟨o,mo,List.mem_of_mem_erase ((remainder_perm .gnu b.rows p).subset (place.subset (by simp))),offo,place⟩
     | _ :: _ :: a,eq => simp at eq
 

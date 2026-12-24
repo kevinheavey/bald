@@ -132,6 +132,9 @@ remains available where a faster order needs it, with the same members.
 
 ## Verification
 
+- The [Lean comparison](system-link.md#comparing-other-linkers) accepts LLD's order of archive members or the one under
+  [Current choices](#current-choices), and rejects any other order of constructors. A change to that rule has to change
+  [its copy](../verification/SystemLinkCompareOrder.lean) too.
 - Determinism tests link the same inputs at several thread counts and compare
   bytes (`output_order_policy.rs`).
 - `bald-elf-equiv` compares outputs with LLD's without regard to the orders of

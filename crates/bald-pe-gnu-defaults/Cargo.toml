@@ -4,14 +4,18 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "23.0.0"
+version = "23.1.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anyhow.workspace = true
 bald-args-pe.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
+bald-elf-types.workspace = true
+bald-input-decompress.workspace = true
+bald-input-storage.workspace = true
 
 [lints]
 workspace = true

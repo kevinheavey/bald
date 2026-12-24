@@ -22,6 +22,7 @@ bytemuck.workspace = true
 bald-elf-crel.workspace = true
 bald-binary-read.workspace = true
 bald-macho-sans-debug.workspace = true
+bald-elf64-uncopied.workspace = true
 bald-elf64-view.workspace = true
 bald-eh-frame-read.workspace = true
 bald-input-types.workspace = true

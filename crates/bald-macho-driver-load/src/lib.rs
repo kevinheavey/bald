@@ -10,7 +10,8 @@ use bald_macho_driver_paths::{Search, find_framework, find_lib, macho_target_cpu
 use bald_macho_fat::is_fat;
 use bald_macho_input as macho_input;
 use bald_macho_load_types::{
-    ArchiveMember, DylibKind, LoadRequest, LoadedInput, LoadedInputs, LoadedState, print_forced_loads,
+    ArchiveMember, DylibKind, LoadRequest, LoadedInput, LoadedInputs, LoadedState, drop_foreign_objects,
+    print_forced_loads,
 };
 use bald_macho_types as macho;
 use bald_par::ParIteratorExt;
@@ -35,11 +36,19 @@ pub fn load<'link>(
     // Preserve every argument position until dylib planning merges repeated install names and
     // their options: removing a repeated framework here shifts later needed/reexport/upward indices.
     let mut paths = Vec::with_capacity(request.common.inputs.len());
+    let mut missing = Vec::new();
     for input in &request.common.inputs {
-        let path = resolve_input_path(input_context, &request, &input.kind)?;
+        let path = match resolve_input_path(input_context, &request, &input.kind) {
+            Ok(path) => path,
+            Err(error) => {
+                missing.push(error);
+                continue;
+            }
+        };
         let whole = input.whole_archive || request.options.all_load;
         paths.push((path, whole, input.weak, input.lazy));
     }
+    fail_on_all(missing, diagnostics)?;
     let target = macho_target_cputype(request.options.arch, &paths);
     let target_cputype = target.0;
     let loader = request
@@ -127,6 +136,7 @@ pub fn load<'link>(
             input_context,
             &mut state,
             &request,
+            diagnostics,
             &roots,
             phase,
             &mut |state, extra_roots| {
@@ -442,40 +452,6 @@ fn first_exporters(parsed: &bald_macho_driver_dylibs::ParsedDylibs, inputs: usiz
     first
 }
 
-/// Leave out objects built for another architecture than an explicit
-/// `-arch`, as ld64 and ld64.lld skip them, warning; `dropped` collects the
-/// warnings. Their definitions are missing, so references to them are
-/// reported undefined.
-fn drop_foreign_objects(
-    objects: &mut Vec<macho_input::MachoObject<'_>>,
-    arch: Option<bald_args_macho::TargetArch>,
-    target_cputype: i32,
-    dropped: &mut Vec<String>,
-) {
-    let Some(arch) = arch.filter(|_| Arch::from_cputype(target_cputype).is_some()) else {
-        return;
-    };
-    objects.retain(|object| {
-        if object.cputype == target_cputype {
-            return true;
-        }
-        let found = match Arch::from_cputype(object.cputype) {
-            Some(Arch::Arm64) => "arm64".to_string(),
-            Some(Arch::X86_64) => "x86_64".to_string(),
-            Some(Arch::Arm) => bald_args_macho::TargetArch::from_macho(object.cputype, object.cpusubtype)
-                .expect("ARM target")
-                .name()
-                .to_string(),
-            None => format!("cputype {}", object.cputype),
-        };
-        dropped.push(format!(
-            "{} has architecture {found} which is incompatible with target architecture {arch}",
-            object.name
-        ));
-        false
-    });
-}
-
 fn search<'a>(request: &'a LoadRequest<'_, '_>) -> Search<'a> {
     Search {
         missing: request.options.dependency_info.as_ref().map(|_| &request.options.dependency_misses),
@@ -503,6 +479,19 @@ pub fn hidden_archives(context: &InputContext<'_>, request: &LoadRequest<'_, '_>
         }
     }
     Ok(paths)
+}
+
+/// Fail if anything did, reporting every input's failure as ld64.lld does.
+fn fail_on_all(errors: Vec<anyhow::Error>, diagnostics: &bald_args_diagnostics::Diagnostics) -> Result<()> {
+    use bald_args_diagnostics::input_errors::{self, Terminal};
+    let errors = errors.into_iter().map(Err::<(), _>);
+    match input_errors::finish(errors, diagnostics.error_limit(), |error| {
+        diagnostics.input_error(format_args!("{error:#}"));
+    }) {
+        None => Ok(()),
+        Some(Terminal::Error(error)) => Err(error),
+        Some(Terminal::LimitAfter(_)) => anyhow::bail!(input_errors::LIMIT_REACHED),
+    }
 }
 
 fn resolve_input_path(
@@ -548,9 +537,12 @@ fn load_resolved_inputs<'link>(
     } else {
         Vec::new()
     };
-    par_collect_ok(
+    // Warnings wait for the inputs before them, to come in command-line order.
+    let warned = bald_par::Mutex::new(Vec::new());
+    let loaded = par_collect_ok(
         par,
         par.iter(paths).enumerate().map_par(|par, (index, (path, whole, weak, lazy))| {
+            let held = diagnostics.held();
             let archive = if repeats.get(index) == Some(&true) {
                 ArchiveLoad::Repeated
             } else {
@@ -563,17 +555,28 @@ fn load_resolved_inputs<'link>(
                 (archive, *weak),
                 target,
                 (objc_load, arch_errors_fatal),
-                diagnostics,
-            )?;
-            Ok(if *lazy && !*whole { lazy_input(input) } else { input })
+                &held,
+            );
+            let messages = held.take_retained_diagnostics();
+            if !messages.is_empty() {
+                warned.with(|warned| warned.push((index, messages)));
+            }
+            input.map(|input| if *lazy && !*whole { lazy_input(input, objc_load) } else { input })
         }),
-    )
+    );
+    let mut warned = warned.into_inner();
+    warned.sort_unstable_by_key(|&(index, _)| index);
+    warned.into_iter().for_each(|(_, messages)| diagnostics.report(messages));
+    loaded
 }
 
 // --start-lib contributes lazy providers. Consume the input while it is
 // still paired with its own path options, before ordered collection.
-fn lazy_input(input: LoadedInput<'_>) -> LoadedInput<'_> {
+fn lazy_input(input: LoadedInput<'_>, objc_load: bool) -> LoadedInput<'_> {
     match input {
+        LoadedInput::Object(object) if objc_load && bald_macho_driver_archive::has_objc_definitions(&object) => {
+            LoadedInput::Object(object)
+        }
         LoadedInput::Object(object) => LoadedInput::Archive(vec![ArchiveMember::Parsed(object)]),
         LoadedInput::Bitcode(name, data) => LoadedInput::ArchiveBitcode {
             source_order: vec![data.as_ptr() as usize],
@@ -596,7 +599,7 @@ fn load_resolved_input<'link>(
     path: &Path,
     (archive, weak): (ArchiveLoad, bool),
     (target_cputype, target_subtype): (i32, Option<i32>),
-    (objc_load, arch_errors_fatal): (bool, bool),
+    flags @ (_, arch_errors_fatal): (bool, bool),
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> Result<LoadedInput<'link>> {
     let data = mmap_input_meta(par, input_context, path)?.0;
@@ -663,7 +666,6 @@ fn load_resolved_input<'link>(
             bald_input_cache_state::veto_rename(input_context.cache_recorder());
             return Ok(LoadedInput::Archive(Vec::new()));
         };
-        let flags = (objc_load, arch_errors_fatal);
         return load_archive(par, input_context, path, data, whole, flags, Some(target_cputype), diagnostics);
     }
 
@@ -983,10 +985,10 @@ mod tests {
     #[test]
     fn lazy_conversion_preserves_empty_archives_and_source_order() {
         let empty = LoadedInput::Archive(Vec::new());
-        assert!(matches!(lazy_input(empty), LoadedInput::Archive(members) if members.is_empty()));
+        assert!(matches!(lazy_input(empty, false), LoadedInput::Archive(members) if members.is_empty()));
         let data = b"bitcode";
         let input = LoadedInput::Bitcode("a.bc".into(), data);
-        let LoadedInput::ArchiveBitcode { source_order, bitcode, whole, .. } = lazy_input(input) else {
+        let LoadedInput::ArchiveBitcode { source_order, bitcode, whole, .. } = lazy_input(input, false) else {
             panic!("expected a lazy bitcode archive")
         };
         assert!(!whole);

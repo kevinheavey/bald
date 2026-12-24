@@ -1,5 +1,4 @@
 //! Directly probed merge table with bounded occupancy and bucket prefetch.
-use std::marker::PhantomData;
 
 /// One distinct fragment. Equal 128-bit hashes and lengths identify equal
 /// bytes, so a probe never reads either fragment's bytes. Occupancy lives in
@@ -23,20 +22,19 @@ fn empty_slots(buckets: usize) -> Vec<std::mem::MaybeUninit<Slot>> {
 
 const _: [(); 24] = [(); std::mem::size_of::<Slot>()];
 
-pub struct Table<'link> {
+pub struct Table {
     /// Uninitialized until occupied: only slots `occupied` marks are read,
     /// so a new table writes none of its slots (ruff's 32 merge shards
     /// spent their first round storing empty slots).
     slots: Vec<std::mem::MaybeUninit<Slot>>,
     occupied: Vec<u64>,
     used: usize,
-    lifetime: PhantomData<&'link [u8]>,
 }
 
-impl<'link> Table<'link> {
+impl Table {
     pub fn with_capacity(entries: usize) -> Self {
         let buckets = entries.saturating_mul(2).max(16).next_power_of_two();
-        Self { slots: empty_slots(buckets), occupied: vec![0; buckets.div_ceil(64)], used: 0, lifetime: PhantomData }
+        Self { slots: empty_slots(buckets), occupied: vec![0; buckets.div_ceil(64)], used: 0 }
     }
 
     #[inline]
@@ -173,10 +171,10 @@ mod tests {
 }
 
 #[cfg(kani)]
-impl Table<'_> {
+impl Table {
     /// Four buckets fit both possible entries below the growth threshold.
     /// Keep the real collision, occupancy and insert logic.
     pub fn empty_for_two_entries() -> Self {
-        Self { slots: empty_slots(4), occupied: vec![0], used: 0, lifetime: PhantomData }
+        Self { slots: empty_slots(4), occupied: vec![0], used: 0 }
     }
 }

@@ -4,13 +4,14 @@ import DynArchiveMir
 import Control_bald_resolve_group_growing
 import Control_bald_resolve_scan_order
 import Control_bald_resolve_extract_drain
+import Control_bald_resolve_extract_queue
 
 /-! GNU group growth, archive visits and the serial selection store. These
 path checks complement the functional proofs of the byte updates, key,
 visit and sweep. Reversing any tested switch must change an observation. -/
 open Observe Aeneas.Control.Data Relr.Dynamic.Archive
 open Control_bald_resolve_group_growing Control_bald_resolve_scan_order
-open Control_bald_resolve_extract_drain
+open Control_bald_resolve_extract_drain Control_bald_resolve_extract_queue
 
 namespace ArchivePaths
 set_option maxHeartbeats 2500000
@@ -77,25 +78,46 @@ def order : IO Unit := do
     [(3," < ",true),(5,"const 0u32",false)] {entry := 2} [2]
 
 def selects (t : Table) := writes t [
-  (37,"_68",.not (.constant "const LLD")), (39,"_71",.use (.copy "_68" .bool)),
-  (37,"_70",.use (.copy "_66" .usize)), (37,"_69",.use (.copy "(*_8)[copy _70]" .bool)),
-  (45,"_78",.use (.copy "_66" .usize)), (45,"(*_8)[copy _78]",.use (.bool true))]
+  (36,"_69",.use (.copy "(_32 as variant core::option::Option::Some)._0" .usize)),
+  (36,"_70",.not (.constant "const LLD")), (36,"_71",.use (.copy "_70" .bool)),
+  (37,"_77",.use (.copy "_69" .usize)),
+  (41,"_78",.use (.copy "_69" .usize)), (41,"(*_8)[copy _78]",.use (.bool true))]
 
-theorem selectedMember : selects data_fn_serial := by decide +kernel
+/-- A queue entry offers its member, and an upgrade keeps only a member that is not extracted. -/
+def offers (t : Table) := writes t [
+  (3,"_10",.use (.copy "(*_1).member" .other)),
+  (6,"_15",.use (.copy "_7" .usize)), (6,"_14",.use (.copy "(*_3)[copy _15]" .bool)),
+  (8,"_16",.use (.copy "_7" .usize)),
+  (8,"_0",.construct "core::option::Option<usize>" (some 1) [.move "_16" .usize])]
+
+def keeps (t : Table) := writes t [
+  (0,"_4",.use (.copy "(*_3)" .usize)), (0,"_6",.use (.copy "_4" .usize)),
+  (0,"_5",.use (.copy "(*_1._0)[copy _6]" .bool)), (0,"_0",.not (.move "_5" .bool))]
+
+theorem selectedMember : selects data_fn_serial ∧ offers data_fn_wanted ∧
+    keeps data_fn_serial1Once := by decide +kernel
 
 def serial : IO Unit := do
   require Control_bald_resolve_extract_drain.fn_common [(0,"::Common")]
   require fn_serial [(8,".upgrade_common"),(10,"::upgrades_commons"),(16,"::strong_before"),
     (19,"::definition_state"),(20,"::ne"),(22,".member"),(28,".member"),
-    (30,"::settled"),(34,".member"),(36,"::index"),(40,"::admits")]
+    (28,"::map<"),(29,"::filter<"),(33,"::wanted"),(37,"::admits")]
+  -- An upgrade filters its member, a plain reference asks `wanted`.
   sequences "commit archive member" fn_serial 9
     (fun b => [(8,bit (b 0)),(11,bit (b 1)),(17,bit (b 2)),(21,bit (!b 3)),
-      (31,bit (b 4)),(35,arm (b 5) "Some" "*"),(37,bit (b 6)),(39,bit (!b 7)),(41,bit (b 8))])
+      (35,arm ((b 0 || !b 4) && b 5 && !b 6) "Some" "*"),(36,bit (!b 7)),(38,bit (b 8))])
     (fun b => if Mir.commit (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6) (b 7) (b 8)
       then [true] else [])
-    [(45,"const true",true)] {entry := 7,stop := [33,44,45,143]} [8,11,17,21,31,35,37,39,41]
+    [(41,"const true",true)] {entry := 7,stop := [32,40,41,139]} [8,11,17,21,35,36,38]
+  require fn_wanted [(0,"::settled"),(5,"::index")]
+  decisions "wanted member" fn_wanted 3
+    (fun b => [(1,bit (b 0)),(4,arm (b 1) "Continue" "Break"),(6,bit (b 2))])
+    (fun b => !b 0 && b 1 && !b 2)
+    [(2,"::None",false),(7,"::None",false),(8,"::Some",true),(10,"::from_residual",false)] {} [1,4,6]
   rejectChanges data_fn_serial selects [
-    (45,"(*_8)[copy _78]",.use (.bool false)),(45,"_78",.use (.copy "_70" .usize))]
+    (41,"(*_8)[copy _78]",.use (.bool false)),(41,"_78",.use (.copy "_70" .usize))]
+  rejectChanges data_fn_wanted offers [(6,"_14",.use (.bool false))]
+  rejectChanges data_fn_serial1Once keeps [(0,"_0",.use (.move "_5" .bool))]
 
 end ArchivePaths
 

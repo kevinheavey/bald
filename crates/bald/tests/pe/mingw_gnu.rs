@@ -322,6 +322,48 @@ fn weak_externals_do_not_keep_archive_members_out() {
     }
 }
 
+/// An optional reference does not make another object's strong one optional:
+/// GNU ld reports the name that nothing defines, in either input order.
+#[test]
+fn optional_references_do_not_satisfy_strong_ones() {
+    for triple in ["x86_64-w64-mingw32", "i686-w64-mingw32"] {
+        let gcc = &format!("{triple}-gcc");
+        if !have(gcc) {
+            eprintln!("skipping: {gcc} not installed");
+            continue;
+        }
+        let t = P::new();
+        let main = "__attribute__((weak)) int gone(int); int other(void);\n\
+                    int main(void) { return (gone ? gone(1) : 40) + other(); }\n";
+        compile(&t, gcc, "main.c", main, &[]);
+        compile(&t, gcc, "call.c", "int gone(int); int other(void) { return gone(1); }\n", &[]);
+        let table = "int gone(int); int (*table[])(int) = { gone }; int other(void) { return table[0](1); }\n";
+        compile(&t, gcc, "table.c", table, &[]);
+        compile(&t, gcc, "none.c", "int other(void) { return 2; }\n", &[]);
+        for strong in ["call.o", "table.o"] {
+            for objects in [["main.o", strong], [strong, "main.o"]] {
+                let args = [objects[0], objects[1], "-o", "missing.exe"];
+                let gnu = command_in(gcc, t.dir.path()).args(args).output().unwrap();
+                assert!(!gnu.status.success() && stderr(&gnu).contains("undefined reference to `gone'"), "{gnu:?}");
+                let bald = gcc_bald(gcc, t.dir.path(), &args).output().unwrap();
+                assert!(!bald.status.success(), "{triple} {objects:?}: bald calls a null `gone`");
+                let error = stderr(&bald);
+                assert!(error.contains("undefined symbol `") && error.contains("gone`"), "{objects:?}: {error}");
+            }
+        }
+        run(&mut gcc_bald(gcc, t.dir.path(), &["main.o", "none.o", "-o", "optional.exe"]));
+        // Nor does a relink after an edit that adds the first strong one.
+        for strong in ["call.o", "table.o"] {
+            for (object, links) in [("none.o", true), (strong, false), ("none.o", true)] {
+                std::fs::copy(t.path(object), t.path("edited.o")).unwrap();
+                let args = ["main.o", "edited.o", "-Wl,--no-fork,--incremental", "-o", "edited.exe"];
+                let bald = gcc_bald(gcc, t.dir.path(), &args).output().unwrap();
+                assert_eq!(bald.status.success(), links, "{triple} {object}: {}", stderr(&bald));
+            }
+        }
+    }
+}
+
 /// A member that defines a name weakly does not end GNU ld's search either:
 /// a later member's strong definition is loaded too, and wins.
 #[test]

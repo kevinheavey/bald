@@ -291,6 +291,29 @@ fn patches_do_not_hide_warnings_a_changed_object_brings() {
     assert!(log.contains("newer than target minimum"), "{log}");
 }
 
+/// Nor does it repeat one that it finds in the command line for itself.
+#[test]
+fn relinks_report_each_warning_that_still_holds_once() {
+    let warnings =
+        |log: &str| log.lines().filter(|line| line.contains("warning: ")).map(str::to_owned).collect::<Vec<_>>();
+    let without = ".text\n.globl _f\n_f: mov w0,#1\nret\n.subsections_via_symbols\n";
+    let with = ".text\n.globl _f\n_f: mov w0,#2\nret\n.globl _base\n_base: mov w0,#3\nret\n.subsections_via_symbols\n";
+    for (options, before, after) in [(["-rpath", "/a", "-rpath", "/a"].as_slice(), "duplicate -rpath", 1)] {
+        let p = Project::new();
+        let flags = [DYLIB, options].concat();
+        p.compile("edit", without);
+        for _ in 0..2 {
+            let log = p.ok(&flags, false);
+            assert!(matches!(&warnings(&log)[..], [only] if only.contains(before)), "{log}");
+        }
+        p.compile("edit", with);
+        let log = p.ok(&flags, false);
+        assert_eq!(warnings(&log).len(), after, "{log}");
+        assert_eq!(warnings(&log), warnings(&p.ok(&flags, true)));
+        assert_eq!(p.value(false, "_alias").is_some(), p.value(true, "_alias").is_some());
+    }
+}
+
 /// The same holds for an archive member. One whose oldest system changes
 /// but is no newer than the target brings no warning, and is patched.
 #[test]

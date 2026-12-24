@@ -16,7 +16,7 @@ set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- The notes are given if they are inside the file and fit their checksum. -/
-theorem notes_exact {hash : Hash} (is : Checks σ hash) (d : Slice Std.U8) (a n : Std.Usize) (long : 44 ≤ d.val.length) :
+theorem notes_exact {hash : Checksum} (is : Checks σ hash) (d : Slice Std.U8) (a n : Std.Usize) (long : 44 ≤ d.val.length) :
     ∃ r, sealed_notes (σ := σ) d a n = ok r ∧
       r.val = if a.val + n.val ≤ d.val.length ∧ (hash (part d.val a.val n.val)).toNat = num d.val 40 4 then part d.val a.val n.val else [] := by
   obtain ⟨o,run,spec⟩ := region_exact d a n
@@ -38,7 +38,7 @@ theorem notes_exact {hash : Hash} (is : Checks σ hash) (d : Slice Std.U8) (a n 
     rw [empty,ite_eq_right fun h => inside h.1]
 
 /-- The checksum that every change of the notes stores: at 40, over all of them. -/
-theorem notes_patch {hash : Hash} (is : Checks σ hash) (notes : Slice Std.U8) :
+theorem notes_patch {hash : Checksum} (is : Checks σ hash) (notes : Slice Std.U8) :
     ∃ p, CacheHeader.notes_check_patch (σ := σ) notes = ok p ∧ p.offset.val = 40 ∧ Stub.unsigned p.bytes.val = (hash notes.val).toNat := by
   refine ⟨_,by simp only [CacheHeader.notes_check_patch,is notes,CacheHeaderPatch.new,lift,bind_ok,bind_tc_ok]; rfl,rfl,?_⟩
   exact LeFields.value32 _
@@ -65,7 +65,7 @@ structure Knows (σ : Type) [Foreign σ] [Calls σ] (keys : Std.U32) (x : CacheR
   view : ∃ v : EntryView (σ := σ), Cast σ v x ∧ (∃ n, EntryView.names v = ok n ∧ k.names = decide (n = v.names_check)) ∧
     EntryView.tables_intact v keys = ok k.tables ∧ EntryView.patch_intact v = ok k.patch
 
-private theorem view_exact {hash : Hash} (is : Checks σ hash) {v : EntryView (σ := σ)} {x : CacheRow} (c : Cast σ v x) (key : Bytes) :
+private theorem view_exact {hash : Checksum} (is : Checks σ hash) {v : EntryView (σ := σ)} {x : CacheRow} (c : Cast σ v x) (key : Bytes) :
     EntryView.names v = ok ⟨namesCheck hash [x.regions.meta.val,x.regions.sig.val,x.regions.seclens.val]⟩ ∧
       EntryView.tables_intact v ⟨hash key⟩ = ok (decide (x.checks.tables = ⟨tableCheck hash key [x.regions.meta.val,x.regions.sig.val,x.regions.seclens.val]
         [x.regions.gcpre.val,x.regions.mergescan.val]⟩)) ∧
@@ -81,7 +81,7 @@ private theorem same_number (a : Std.U32) (b : BitVec 32) : a = ⟨b⟩ ↔ b.to
   ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h.symm⟩
 
 /-- **What a link knows of an input is what the claim says.** -/
-theorem knows_exact {hash : Hash} (is : Checks σ hash) {symbol align : Nat} {d : Slice Std.U8} {i : Nat} {x : CacheRow} {k : Known}
+theorem knows_exact {hash : Checksum} (is : Checks σ hash) {symbol align : Nat} {d : Slice Std.U8} {i : Nat} {x : CacheRow} {k : Known}
     (found : Found symbol align d i x) (knows : Knows σ ⟨hash (keys d.val)⟩ x k) : k.input = input symbol d.val (entryOf x.record) ∧
       (k.names ↔ (namesCheck hash k.input.names).toNat = num (slot d.val i) 100 4) ∧
       (k.tables ↔ (tableCheck hash (keys d.val) k.input.names k.input.rest).toNat = num (slot d.val i) 68 4) ∧
@@ -134,7 +134,7 @@ theorem holds_unique {d : Bytes} {h k : Header} (x : Holds d h) (y : Holds d k) 
   subst_vars; rfl
 
 /-- What `load` does with the bytes of a cache. -/
-structure Opens (σ : Type) [Foreign σ] [Calls σ] (hash : Hash) (d : Slice Std.U8) (l : Loaded) : Prop where
+structure Opens (σ : Type) [Foreign σ] [Calls σ] (hash : Checksum) (d : Slice Std.U8) (l : Loaded) : Prop where
   header : ∃ h, CacheHeader.decode_prefix (σ := σ) d d.len = ok (some h) ∧ l.header = headOf h ∧
     ∃ n, sealed_notes (σ := σ) d h.notes_offset h.notes_len = ok n ∧ l.notes = n.val
   keys : l.keys = keys d.val
@@ -144,12 +144,12 @@ structure Opens (σ : Type) [Foreign σ] [Calls σ] (hash : Hash) (d : Slice Std
 
 /-- What stays outside of the translation: the hash returns, the running program has an identity, and rustc's layout of
 the records. -/
-structure Given (σ : Type) [Foreign σ] [Calls σ] (hash : Hash) (exe symbol align : Nat) : Prop where
+structure Given (σ : Type) [Foreign σ] [Calls σ] (hash : Checksum) (exe symbol align : Nat) : Prop where
   checks : Checks σ hash
   self : ∃ e : Std.U64, bald_running_build_id.exe_identity (σ := σ) = ok e ∧ e.val = exe
   layout : Layout σ symbol align
 
-variable {hash : Hash} {exe symbol align : Nat}
+variable {hash : Checksum} {exe symbol align : Nat}
 
 /-- **A link that opens any bytes gets what the claim says.** -/
 theorem opened (given : Given σ hash exe symbol align) {d : Slice Std.U8} {l : Loaded} (opens : Opens σ hash d l) : Read hash exe symbol align d.val l := by

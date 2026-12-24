@@ -83,6 +83,25 @@ def DigestKind := got do
   ok (o.map (·.isSome))
 
 
+/-! ### Notes -/
+
+/-- A file note whose path is the byte 65, in 40 bytes after the counts. -/
+def note : Result (Slice Std.U8) := do
+  let (_,d) ← bald_input_cache_notes.encode_note (edit (bytes 56) 0 1#u8) 16#usize ⟨.from [65#u8] (by simp; scalar_tac),4#u64,⟨5#u64,3#u32⟩,6#u64⟩
+  ok d
+def stamp := got do
+  let d ← note
+  let (v,_) ← bald_input_cache_notes.CacheNotesCursor.next_note ⟨d,100#usize,16#usize⟩
+  ok (v.map fun v => (v.stamp.val,v.size.val,v.path_field_offset.val))
+def NoteRead := stamp
+def NoteWritten := stamp
+/-- One note is as long as the notes have to be, two are too long. -/
+def NotesShort := got do
+  let d ← note
+  let o ← bald_input_cache_notes.DecodedCacheNotes.decode (edit (bytes 48) 0 1#u8) 0#usize
+  let t ← bald_input_cache_notes.DecodedCacheNotes.decode (edit d 0 2#u8) 0#usize
+  ok (o.isSome,t.isSome)
+
 /-- Certify a command with the hashes of a link. -/
 def certified (full churn command : Std.U64) (h : command.val ≠ 0) : Option Nat :=
   let run := do

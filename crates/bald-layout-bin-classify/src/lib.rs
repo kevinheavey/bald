@@ -30,12 +30,22 @@ pub fn dropped_final_metadata(obj: &ObjectFile<'_>, index: usize, lld: bool) -> 
     Ok(bald_elf_section_contracts::empty_arm_exidx(obj, index) || excluded_final_metadata(obj, index, lld)?)
 }
 
-/// Final links consume AArch64 tag membership and cannot retain metadata
-/// whose SHF_EXCLUDE anchor is removed. Partial links keep both inputs.
+/// AArch64 `.memtag.globals.static`, whose records name the globals its object
+/// reaches by tagged addresses. Final links consume it. Partial links drop it,
+/// as LLD does: merged records would claim that inputs which reach a global
+/// untagged agreed to tag it, and their accesses would fault. Every object can
+/// access an untagged global.
+#[inline(always)]
+pub fn memtag_membership(obj: &ObjectFile<'_>, index: usize) -> bool {
+    obj.sections[index].sh_type == 0x7000_0007 && obj.e_machine == bald_elf_types::EM_AARCH64
+}
+
+/// Final links also cannot retain metadata whose SHF_EXCLUDE anchor is
+/// removed; partial links keep both inputs.
 #[inline(always)]
 fn excluded_final_metadata(obj: &ObjectFile<'_>, index: usize, lld: bool) -> Result<bool> {
     let section = &obj.sections[index];
-    if section.sh_type == 0x7000_0007 && obj.e_machine == bald_elf_types::EM_AARCH64 {
+    if memtag_membership(obj, index) {
         return Ok(true);
     }
     if section.sh_flags & SHF_LINK_ORDER == 0 {

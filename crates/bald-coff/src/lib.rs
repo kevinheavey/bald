@@ -11,6 +11,7 @@ use bald_coff_types::{
 use bald_error::{ResultExt as _, implementation::integer_context as int_context};
 use bald_error_core::ErrorKind;
 use std::collections::HashMap;
+use std::ops::Range;
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
 enum SymbolFormat {
@@ -539,6 +540,19 @@ impl<'a> CoffObject<'a> {
             }
         }
     }
+    /// Read DWARF sections from `data`, this object's bytes with their names and
+    /// contents appended: each one's index, then where those are.
+    pub fn replace_dwarf(&mut self, data: &'a [u8], sections: Vec<(usize, Range<usize>, Range<u32>)>) {
+        let records = self.symbol_records.as_ptr().addr() - self.data.as_ptr().addr();
+        self.symbol_records = &data[records..records + self.symbol_records.len()];
+        self.data = data;
+        for (index, name, contents) in sections {
+            self.section_names[index] = SectionName { start: name.start, end: name.end };
+            self.sections[index].pointer_to_raw_data = contents.start;
+            self.sections[index].size_of_raw_data = contents.end - contents.start;
+            self.droppable_sections[index] = 2;
+        }
+    }
     pub fn is_kept_dwarf(&self, index: usize) -> bool {
         self.droppable_sections[index] == 3
     }
@@ -701,6 +715,16 @@ fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, Sym
         (ObjectHeader::from(h), off, SymbolFormat::Regular)
     };
     if header.machine != IMAGE_FILE_MACHINE_UNKNOWN && !bald_coff_types::is_object_machine(header.machine) {
+        // Another format's archive member: its first bytes are no machine.
+        let format = match data[..4] {
+            [0x7f, b'E', b'L', b'F'] => Some("ELF"),
+            [0xcf, 0xfa, 0xed, 0xfe] => Some("Mach-O"),
+            [0, b'a', b's', b'm'] => Some("WebAssembly"),
+            [..] => None,
+        };
+        if let Some(format) = format {
+            bail!("{name}: not a COFF object, but {format}");
+        }
         return Err(bald_error::unsupported(format!("{name}: unsupported COFF machine {:#06x}", header.machine)));
     }
     Ok((header, sec_off, symbol_format))

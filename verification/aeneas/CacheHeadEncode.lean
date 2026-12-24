@@ -15,7 +15,7 @@ private theorem field (d e x : Bytes) (a n : Nat) (is : e = put d a x) (len : x.
 
 /-- **What `encode_prefix` stores**: a header that is good, and that holds the values it was given. The checksum of the
 notes and everything after the keys keep their bytes. -/
-theorem header_written {hash : Hash} (is : Checks σ hash) {exe : Std.U64} (self : bald_running_build_id.exe_identity (σ := σ) = ok exe) {symbol : Std.Usize}
+theorem header_written {hash : Checksum} (is : Checks σ hash) {exe : Std.U64} (self : bald_running_build_id.exe_identity (σ := σ) = ok exe) {symbol : Std.Usize}
     (size : core.mem.size_of (σ := σ) bald_input_facts.member.GsymMeta = ok symbol) (small : symbol.val ≤ Std.U32.max)
     (h : CacheHeader) (words : bald_input_name.NameHashKeys) (d : Slice Std.U8) (len : Std.Usize) (long : 8456 ≤ d.val.length) :
     ∃ e, CacheHeader.encode_prefix (σ := σ) h words d len = ok e ∧ Holds e.val (headOf h) ∧ (headerCheck hash e.val).toNat = num e.val 60 4 ∧

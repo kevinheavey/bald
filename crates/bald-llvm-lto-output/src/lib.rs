@@ -8,6 +8,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod messages;
+
 pub fn finish(
     request: &Request<'_>,
     indexed: &BTreeSet<Vec<u8>>,

@@ -129,11 +129,19 @@ enum Pc32 {
     /// Neither needs a copy, so a protected variable works too.
     Loader,
     /// The function's PLT entry, not made canonical: GNU ld's choice for
-    /// position-dependent code (no pointer equality is asked of code), so
-    /// a protected function works too.
+    /// position-dependent code, so a protected function works too. Data
+    /// words name the same entry if the code takes its address.
     Plt,
     /// The import's process-wide address: a copy or a canonical PLT entry.
     Address,
+}
+
+/// Whether the PC-relative field at `offset` is the target of a `call`, `jmp`
+/// or `jcc`: its opcode precedes it and it counts from the next instruction.
+fn is_branch(section: &[u8], offset: u64) -> bool {
+    let Ok(offset) = usize::try_from(offset) else { return false };
+    let Some((before, field)) = section.split_at_checked(offset) else { return false };
+    field.starts_with(&(-4_i32).to_le_bytes()) && matches!(before, [.., 0xe8 | 0xe9] | [.., 0x0f, 0x80..=0x8f])
 }
 
 #[inline(never)]
@@ -299,7 +307,11 @@ impl RelocScan for I386<'_, '_> {
                         }
                         Pc32::Plt => {
                             out.call(s);
-                            out.import(g, ImportKind::PltAddress);
+                            // A branch asks for no address: pointers in
+                            // data then keep the library's own.
+                            if !is_branch(s.section_bytes()?, s.rela.r_offset) {
+                                out.import(g, ImportKind::PltAddress);
+                            }
                         }
                         Pc32::Address => out.address_import(g),
                     }

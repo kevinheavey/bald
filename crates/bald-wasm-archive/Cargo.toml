@@ -18,7 +18,6 @@ hashbrown.workspace = true
 bald-wasm-sections.workspace = true
 bald-wasm-types.workspace = true
 bald-wasm-value-types.workspace = true
-bald-input-archive.workspace = true
 
 [lints]
 workspace = true

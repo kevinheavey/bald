@@ -280,6 +280,13 @@ pub struct ScriptCommon<'a> {
     pub align: u64,
     /// The object whose `COMMON` section holds it: the first with the largest size.
     pub object: usize,
+    /// Its section and offset there, if a script gave it another than `common_out`.
+    pub elsewhere: Option<(OutputSectionId, u64)>,
+}
+impl ScriptCommon<'_> {
+    pub fn section(&self, common_out: Option<OutputSectionId>) -> Option<OutputSectionId> {
+        self.elsewhere.map(|(out, _)| out).or(common_out)
+    }
 }
 
 /// Each common symbol's largest copy, and the first object that has it.
@@ -317,15 +324,17 @@ fn allocate_commons<'a>(
         bald_pe_common_chunks::gnu(objects, defined, alignment)
     };
     let owners = script.map(|_| common_owners(objects)).unwrap_or_default();
-    let common_place = match script {
-        Some(script) => scripted_place(objects, script, &commons, &owners)?,
-        None => None,
-    };
-    let common_name = match common_place {
-        Some(Place::Discard) => return Ok(CommonLayout::default()),
-        Some(Place::Into { name, .. }) => name,
-        None => b".bss",
-    };
+    // Where the script puts each: with the file that has its largest copy.
+    let homes = script.map(|script| {
+        let home = |&(name, ..): &bald_pe_common_chunks::Chunk<'_>| {
+            let object = &objects[owners.get(name)?.1];
+            bald_script_claim::Claim::common_home(script, object.origin.source(&object.name))
+        };
+        let homes: Vec<_> = commons.iter().map(home).collect();
+        let mut kept = homes.iter().map(|home| !matches!(home, Some(Place::Discard)));
+        commons.retain(|_| kept.next().unwrap());
+        homes.into_iter().filter(|home| !matches!(home, Some(Place::Discard))).collect::<Vec<_>>()
+    });
     if commons.is_empty() {
         return Ok(CommonLayout::default());
     }
@@ -338,66 +347,51 @@ fn allocate_commons<'a>(
         }
     }
 
-    let index = output_section::<false>(sections, common_name, 1);
-    let output = &mut sections.outsecs[index.index()];
-    output.chars |= IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
-    // Commons take no room in the file after initialized data either, unless a
-    // script gives them a place among it.
-    if output.has_raw && common_place.is_none() {
-        output.initialized_size = Some(output.raw_size());
-    }
-    if output.chars & (IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_CNT_CODE) == 0 {
-        output.chars |= IMAGE_SCN_CNT_UNINITIALIZED_DATA;
-    }
+    let mut open = |scripted: Option<&'a [u8]>| {
+        let index = output_section::<false>(sections, scripted.unwrap_or(b".bss"), 1);
+        let output = &mut sections.outsecs[index.index()];
+        output.chars |= IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
+        // Commons take no room in the file after initialized data either, unless a
+        // script gives them a place among it.
+        if output.has_raw && scripted.is_none() {
+            output.initialized_size = Some(output.raw_size());
+        }
+        if output.chars & (IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_CNT_CODE) == 0 {
+            output.chars |= IMAGE_SCN_CNT_UNINITIALIZED_DATA;
+        }
+        index
+    };
+    let place = |at: usize| match homes.as_ref().and_then(|homes| homes[at]) {
+        Some(Place::Into { name, .. }) => Some(name),
+        Some(Place::Discard) | None => None,
+    };
+    let main = open(place(0));
+    let outs: Option<Vec<_>> = homes.as_ref().map(|homes| (0..homes.len()).map(|at| open(place(at))).collect());
     let mut placements = FxHashMap::default();
     let mut spans = Vec::with_capacity(commons.len());
-    for &(name, size, align, active) in &commons {
+    let mut script_commons = Vec::new();
+    for (at, &(name, size, align, active)) in commons.iter().enumerate() {
+        let out = outs.as_ref().map_or(main, |outs| outs[at]);
+        let output = &mut sections.outsecs[out.index()];
         let offset = align_up(output.size, align);
-        if active {
-            placements.insert(name, offset);
-            defined.insert(name, ());
-        }
-        spans.push((offset, size));
         output.size = offset + size;
         output.align = output.align.max(align);
-    }
-    // Without a script there are no owners, and so nothing to place.
-    let script_commons = (commons.iter().filter(|common| common.3))
-        .filter_map(|&(name, size, align, _)| Some(ScriptCommon { name, size, align, object: owners.get(name)?.1 }))
-        .collect();
-    Ok((placements, Some(index), spans, script_commons))
-}
-
-/// Where a script puts the common symbols, each of which goes with the file
-/// that has the largest copy of it. An image keeps them all in one section.
-fn scripted_place<'a>(
-    objects: &'a [CoffObject<'a>],
-    script: &'a bald_script_sections::Sections,
-    commons: &[bald_pe_common_chunks::Chunk<'a>],
-    owners: &FxHashMap<&[u8], (usize, usize)>,
-) -> Result<Option<Place<'a>>> {
-    use bald_script_claim::Claim as _;
-    let mut found: Option<(&[u8], Option<Place<'_>>)> = None;
-    for &(name, ..) in commons {
-        let Some(object) = owners.get(name).map(|owner| &objects[owner.1]) else { continue };
-        let place = script.common_place_for(Some(object.origin.source(&object.name)));
-        let output = |place: Option<Place<'a>>| match place {
-            Some(Place::Into { name, .. }) => Some(name),
-            Some(Place::Discard) => None,
-            None => Some(b".bss".as_slice()),
-        };
-        match found {
-            Some((first, other)) if output(other) != output(place) => bail!(
-                "the linker script puts the common symbols `{}` and `{}` in different output sections, \
-                 which is not supported for PE; compile with -fno-common",
-                String::from_utf8_lossy(first),
-                String::from_utf8_lossy(name)
-            ),
-            Some(_) => {}
-            None => found = Some((name, place)),
+        if active {
+            defined.insert(name, ());
+            // Without a script there are no owners, and so nothing to place.
+            if let Some(&(_, object)) = owners.get(name) {
+                let elsewhere = (out != main).then_some((out, offset));
+                script_commons.push(ScriptCommon { name, size, align, object, elsewhere });
+            }
+        }
+        if out == main {
+            if active {
+                placements.insert(name, offset);
+            }
+            spans.push((offset, size));
         }
     }
-    Ok(found.and_then(|(_, place)| place))
+    Ok((placements, Some(main), spans, script_commons))
 }
 
 /// GNU tools record a common symbol's alignment as `-aligncomm:"name",log2`.

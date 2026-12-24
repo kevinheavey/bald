@@ -238,21 +238,79 @@ pub fn write_all_at(file: &std::fs::File, mut bytes: &[u8], mut offset: u64) -> 
     Ok(())
 }
 
+/// When the latest link of this process began, in nanoseconds of the wall
+/// clock and of the clock of file times; zero before any did.
+#[cfg(target_os = "linux")]
+static LINK_BEGAN: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+/// Note that a link begins: every input its command names was written by now.
+pub fn link_begins() {
+    #[cfg(target_os = "linux")]
+    for (began, clock) in LINK_BEGAN.iter().zip([rustix::time::ClockId::Realtime, FILE_CLOCK]) {
+        began.store(clock_now(clock), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The clock Linux stamps files with. It moves once a tick (1 to 10 ms), and
+/// is up to two ticks behind the wall clock. Since 6.13 the kernel gives a
+/// file whose times were read since its last write the wall clock's time.
+#[cfg(target_os = "linux")]
+const FILE_CLOCK: rustix::time::ClockId = rustix::time::ClockId::RealtimeCoarse;
+
+#[cfg(target_os = "linux")]
+fn clock_now(clock: rustix::time::ClockId) -> u64 {
+    let now = rustix::time::clock_gettime(clock);
+    let seconds = u64::try_from(now.tv_sec).unwrap_or_default();
+    seconds.saturating_mul(1_000_000_000).saturating_add(now.tv_nsec as u64)
+}
+
+/// Give a finished output its modification time.
+///
+/// The time must not be one the kernel gives a later write: an immediate
+/// same-length write would then pass the cached output proof. It must also
+/// not be ahead of the clock files are stamped with: a build's next step
+/// would make files older than this input of theirs, and run again. On
+/// Linux it is just before the current tick, if the link began before that,
+/// which keeps it after the inputs' times. A shorter link takes the kernel's
+/// time where that tells writes within a tick apart. Before Linux 6.13 it
+/// takes the wall clock's, unless its inputs' times are of an earlier tick.
 #[cfg(unix)]
 pub fn touch_modified(path: &std::path::Path) -> std::io::Result<()> {
-    use nix::fcntl::AT_FDCWD;
-    use nix::sys::stat::{UtimensatFlags, utimensat};
-    use nix::sys::time::TimeSpec;
     if path.as_os_str().as_encoded_bytes().contains(&0) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "output path contains an interior NUL"));
     }
-    // UTIME_NOW uses the kernel's coarse filesystem clock on some systems.
-    // An immediate same-length write can then retain exactly that timestamp
-    // and pass the cached output proof. Explicit wall time preserves the
-    // filesystem's nanosecond precision instead of its clock-tick precision.
+    #[cfg(target_os = "linux")]
+    {
+        let tick = clock_now(FILE_CLOCK);
+        let [began, began_tick] = LINK_BEGAN.each_ref().map(|began| began.load(std::sync::atomic::Ordering::Relaxed));
+        if began != 0 && began < tick {
+            return set_modified(path, tick - 1);
+        }
+        std::fs::metadata(path)?;
+        set_time(path, &nix::sys::time::TimeSpec::UTIME_NOW)?;
+        let given = bald_input_name::change_time_ns(&std::fs::metadata(path)?);
+        if given > tick && given != clock_now(FILE_CLOCK) {
+            return Ok(());
+        }
+        if began_tick != 0 && began_tick < tick {
+            return set_modified(path, tick - 1);
+        }
+    }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(std::io::Error::other)?;
-    let modified = TimeSpec::new(now.as_secs().try_into().map_err(std::io::Error::other)?, now.subsec_nanos().into());
-    utimensat(AT_FDCWD, path, &TimeSpec::UTIME_OMIT, &modified, UtimensatFlags::FollowSymlink)
+    set_modified(path, now.as_nanos().try_into().map_err(std::io::Error::other)?)
+}
+
+#[cfg(unix)]
+fn set_modified(path: &std::path::Path, nanoseconds: u64) -> std::io::Result<()> {
+    use nix::sys::time::{TimeSpec, TimeValLike as _};
+    set_time(path, &TimeSpec::nanoseconds(nanoseconds.try_into().map_err(std::io::Error::other)?))
+}
+
+#[cfg(unix)]
+fn set_time(path: &std::path::Path, modified: &nix::sys::time::TimeSpec) -> std::io::Result<()> {
+    use nix::fcntl::AT_FDCWD;
+    use nix::sys::stat::{UtimensatFlags, utimensat};
+    utimensat(AT_FDCWD, path, &nix::sys::time::TimeSpec::UTIME_OMIT, modified, UtimensatFlags::FollowSymlink)
         .map_err(std::io::Error::from)
 }
 

@@ -200,7 +200,7 @@ private theorem need_ok {α : Type} {b : Bool} {m : String} {f : Unit → Result
   obtain ⟨u,h,rest⟩ := CoreLink.bind_ok.mp ok
   exact ⟨CoreLink.require_ok.mp h,rest⟩
 
-private theorem direct_ok {p : Plan} {i : Nat} {a : Atom} {r : Reloc} {rule : Rule} {what : String} {k : Key} {ns : List Need}
+private theorem direct_ok {p : Plan} {i : Nat} {a : Atom} {r : Reloc} {rule : Rule} {what : Unit → String} {k : Key} {ns : List Need}
     (ok : p.direct i a r rule what k = .ok ns) :
     (rule.value = .branch → p.dynamic k = true → Need.call k ∈ ns) ∧
       (rule.value = .templateOffset ∨ rule.value = .threadOffset → p.dynamic k = false) ∧

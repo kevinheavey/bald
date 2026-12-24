@@ -50,11 +50,11 @@ theorem slice_of (b : ByteArray) (h : b.size ≤ Std.Usize.max) : ∃ x : Slice 
   exact UInt8.ofNat_toNat
 
 theorem extended {w : Work} {s a n} {old new : Slice Std.U8} {last : ByteArray} (set : Settled w s a n) (size : old.val.length = n)
-    (left : Left w s a old.val new.val) (ends : Ends w n) (wired : Wired w n) (within : Within w n) (label : Labelled w a)
+    (left : Left w s a old.val new.val) (ends : Ends w n) (wired : Wired w n) (within : Within w n) (label : Labelled w a) (blank : Blank s a (bytesOf old))
     (fill : Filled w a (bytesOf new) last) : LinkFinish.Extends (bytesOf new) last := by
   rcases fill with ⟨_,rfl⟩ | ⟨v,o,some_,out,same⟩
   · exact .inl rfl
-  · obtain ⟨x,o',read,out',id⟩ := identified set size left ends wired within label v some_
+  · obtain ⟨x,o',read,out',id⟩ := identified set size left ends wired within label blank v some_
     rw [out] at out'; cases out'
     exact .stamped read id same
 
@@ -79,7 +79,7 @@ theorem claim {s : Stages μ} {par} {work} (h : Supplied σ τ s par work) : Hea
     rw [size_of] at size
     obtain ⟨new',last',fill⟩ := h.identify _ _ _ _ _ _ _ _ _ _ _ _ (bytesOf y) placed
     obtain rfl := Option.some.inj (last.symm.trans last')
-    exact extended r.settled size ((leaves par h.grows r.settled (HeaderPlan.gives r.shaped).1 r.returns x size).2 y made) (HeaderPlan.gives r.shaped).1 (HeaderPlan.gives r.shaped).2 (within r.settled r.fits placed.addressed.extent) r.labelled fill
+    exact extended r.settled size ((leaves par h.grows r.settled (HeaderPlan.gives r.shaped).1 r.returns x size).2 y made) (HeaderPlan.gives r.shaped).1 (HeaderPlan.gives r.shaped).2 (within r.settled r.fits placed.addressed.extent) r.labelled blank fill
   complete := by
     intro files args d xs raw m p sizes o a t g n old placed extent size blank
     obtain ⟨n',extent',r⟩ := h.ready _ _ _ _ _ _ _ _ _ _ _ _ placed

@@ -3,7 +3,7 @@
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 
-/// LLD searches an empty `-L` as the current directory; GNU ld ignores it.
+/// LLD searches an empty `-L` as the current directory, GNU ld as the root directory.
 #[test]
 fn library_directories_y_paths_and_sysroot_choose_the_reference_archive() {
     let Some(t) = AsmLinks::ready(&["clang", "ar"], true) else { return };
@@ -39,6 +39,22 @@ fn library_directories_y_paths_and_sysroot_choose_the_reference_archive() {
             t.link_to_ok(&linker, "choice", &[flags, &[&start, "-lchoice"][..]].concat(), false);
             let expected = if is_lld && *flags == ["-L", "", "-Lb"] { 33 } else { *value };
             assert_eq!(t.exit_code("choice"), Some(expected), "{} {flags:?}", linker.display());
+        }
+    }
+}
+
+#[test]
+fn gnu_mode_searches_the_root_directory_for_an_empty_library_path() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let start = t.obj("start", ".globl _start\n_start: ret\n");
+    let [gnu, _, bald, _] = t.gnu_lld_and_bald();
+    for linker in [gnu, bald] {
+        let output = t.link(&linker, &["-L", "", "--verbose", &start, "-lbald-absent"]);
+        assert!(!output.status.success());
+        let text = [output.stdout, output.stderr].concat();
+        let text = String::from_utf8_lossy(&text);
+        for name in ["/libbald-absent.so", "/libbald-absent.a"] {
+            assert!(text.contains(&format!("attempt to open {name} failed")), "{} {text}", linker.display());
         }
     }
 }

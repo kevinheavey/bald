@@ -12,7 +12,7 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 def Returns (σ : Type) [Foreign σ] [Calls σ] : Prop := ∀ s, ∃ w, twox_hash.xxhash3_128.Hasher.oneshot (σ := σ) s = ok w
 
 /-- `hash` is the 32-bit checksum that Bald makes of the 128 bits. -/
-def Checks (σ : Type) [Foreign σ] [Calls σ] (hash : Hash) : Prop :=
+def Checks (σ : Type) [Foreign σ] [Calls σ] (hash : Checksum) : Prop :=
   ∀ s : Slice Std.U8, bald_input_cache_check.blob_check (σ := σ) s = ok ⟨hash s.val⟩
 
 private theorem fold_returns (w : Std.U128) : ∃ v, bald_input_cache_check.fold w = ok v := by
@@ -34,7 +34,7 @@ theorem checks (returns : Returns σ) : ∃ hash, Checks σ hash := by
   have : (if h : s.val.length ≤ Std.Usize.max then (f (.from s.val h)).bv else 0) = (f s).bv := by rw [dite_eq_left fits,same]
   exact congrArg ok ((UScalar.eq_equiv_bv_eq _ _).mpr this.symm)
 
-private theorem chain_loop {n : Std.Usize} {hash : Hash} (is : Checks σ hash) (l : List (Slice Std.U8)) : ∀ c : Std.U32,
+private theorem chain_loop {n : Std.Usize} {hash : Checksum} (is : Checks σ hash) (l : List (Slice Std.U8)) : ∀ c : Std.U32,
     bald_input_cache_check.chain_loop (σ := σ) (⟨l⟩ : core.array.iter.IntoIter _ n) c = ok ⟨chain hash c.bv (l.map (·.val))⟩ := by
   induction l with
   | nil =>
@@ -50,22 +50,22 @@ private theorem chain_loop {n : Std.Usize} {hash : Hash} (is : Checks σ hash) (
     simp only [step,bind_ok,bind_tc_ok]
     exact ih _
 
-theorem chain_exact {n : Std.Usize} {hash : Hash} (is : Checks σ hash) (c : Std.U32) (a : Array (Slice Std.U8) n) :
+theorem chain_exact {n : Std.Usize} {hash : Checksum} (is : Checks σ hash) (c : Std.U32) (a : Array (Slice Std.U8) n) :
     bald_input_cache_check.chain (σ := σ) c a = ok ⟨chain hash c.bv (a.val.map (·.val))⟩ := by
   simp only [bald_input_cache_check.chain,core.array.iter.IntoIter.into_iter,bind_ok,bind_tc_ok]
   exact chain_loop is _ c
 
-theorem names_exact {hash : Hash} (is : Checks σ hash) (a b c : Slice Std.U8) :
+theorem names_exact {hash : Checksum} (is : Checks σ hash) (a b c : Slice Std.U8) :
     bald_input_cache_check.names_check (σ := σ) (Array.make 3#usize [a,b,c]) = ok ⟨namesCheck hash [a.val,b.val,c.val]⟩ :=
   chain_exact is _ _
 
-theorem tables_exact {hash : Hash} (is : Checks σ hash) (names : List Bytes) (keys : Bytes) (a b : Slice Std.U8) :
+theorem tables_exact {hash : Checksum} (is : Checks σ hash) (names : List Bytes) (keys : Bytes) (a b : Slice Std.U8) :
     bald_input_cache_check.table_check (σ := σ) ⟨namesCheck hash names⟩ ⟨hash keys⟩ (Array.make 2#usize [a,b]) =
       ok ⟨tableCheck hash keys names [a.val,b.val]⟩ := by
   simp only [bald_input_cache_check.table_check,lift,bind_ok,bind_tc_ok]
   exact chain_exact is _ _
 
-private theorem fields_loop {n : Std.Usize} {hash : Hash} (is : Checks σ hash) (l : List (Slice Std.U8)) : ∀ c : Std.U32,
+private theorem fields_loop {n : Std.Usize} {hash : Checksum} (is : Checks σ hash) (l : List (Slice Std.U8)) : ∀ c : Std.U32,
     bald_input_cache_check.fields_check_loop (σ := σ) (⟨l⟩ : core.array.iter.IntoIter _ n) c =
       ok ⟨(l.map (·.val)).foldl (fun (c : BitVec 32) p => c.rotateLeft 7 ^^^ hash p) c.bv⟩ := by
   induction l with
@@ -83,7 +83,7 @@ private theorem fields_loop {n : Std.Usize} {hash : Hash} (is : Checks σ hash) 
     exact ih _
 
 /-- The checksum of the header is the one of the fields that no link rewrites. -/
-theorem header_exact {hash : Hash} (is : Checks σ hash) (d : Slice Std.U8) (room : 8456 ≤ d.val.length) :
+theorem header_exact {hash : Checksum} (is : Checks σ hash) (d : Slice Std.U8) (room : 8456 ≤ d.val.length) :
     CacheHeader.static_check (σ := σ) d = ok ⟨headerCheck hash d.val⟩ := by
   obtain ⟨a,ra,av⟩ := Stub.head d 32#usize (by scalar_tac)
   obtain ⟨b,rb,bv⟩ := Stub.middle d 64#usize 102#usize (by decide) (by scalar_tac)

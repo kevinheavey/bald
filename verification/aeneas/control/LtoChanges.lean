@@ -53,6 +53,6 @@ def main : IO Unit := do
       unless (base.zip trees).any (fun (a,b) => distinguishes a b) do
         throw (IO.userError s!"insensitive to switch bb{pc}")
       branches := branches + 1
-  unless blocks == 153 && branches == 51 do
+  unless blocks == 156 && branches == 52 do
     throw (IO.userError s!"unexpected LTO graph size {blocks}, {branches}")
   IO.println s!"LTO resolution covers {blocks} blocks and distinguishes {branches} reversed switches"

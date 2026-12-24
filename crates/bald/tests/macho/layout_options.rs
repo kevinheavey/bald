@@ -732,7 +732,8 @@ fn headerpad_max_install_names_leaves_room_to_rewrite_an_install_name() {
     assert!(id.contains(LONG), "the install name did not change:\n{id}");
 }
 
-/// `-headerpad <size>` is hexadecimal, as in ld64, and the default is 32.
+/// `-headerpad <size>` is hexadecimal, as in ld64. The default is 32 and 8 for
+/// each dependent dylib, and room for a signature that is yet to come.
 #[test]
 fn headerpad_size_is_hexadecimal() {
     let Some((t, sdk)) = Md::with_native_sdk() else { return };
@@ -754,7 +755,9 @@ fn headerpad_size_is_hexadecimal() {
     }
 
     let deflt = t.link_to_ok("hx_default.out", &[&o], &sdk.libs());
-    assert_eq!(pad_of(&deflt), 32, "the default headerpad does not match ld64's");
+    assert_eq!(pad_of(&deflt), 32 + 8, "the default headerpad");
+    let unsigned = t.link_to_ok("hx_unsigned.out", &[&o], &sdk.with(&["-no_adhoc_codesign"]));
+    assert_eq!(pad_of(&unsigned), 32 + 8 + 16, "the default headerpad of an unsigned image");
 
     let (_, out) = t.link_to("hx_bad.out", &[&o], &sdk.with(&["-headerpad", "zz"]));
     assert!(!out.status.success(), "-headerpad zz was accepted");

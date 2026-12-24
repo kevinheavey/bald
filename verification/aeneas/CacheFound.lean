@@ -48,7 +48,7 @@ private theorem masks (e : Array Std.U8 152#usize) : ∃ e' : Array Std.U8 152#u
   rw [loop.eq_def]; simp only [r4,bind_ok,bind_tc_ok]
   rw [loop.eq_def]; simp only [stop,bind_ok,bind_tc_ok]
 
-theorem key_exact {hash : Hash} (is : Checks σ hash) (d : Slice Std.U8) (i : Nat) (a : Std.Usize) (av : a.val = entryAt i) (path : Slice Std.U8)
+theorem key_exact {hash : Checksum} (is : Checks σ hash) (d : Slice Std.U8) (i : Nat) (a : Std.Usize) (av : a.val = entryAt i) (path : Slice Std.U8)
     (room : entryAt i + 152 ≤ d.val.length) :
     entry_key_check (σ := σ) d a path = ok (some ⟨keyCheck hash (slot d.val i) path.val⟩) := by
   obtain ⟨o,run,spec⟩ := region_exact d a 152#usize
@@ -118,7 +118,7 @@ def pathFits (d : Slice Std.U8) (r : Entry) : Prop := r.path.at_ + r.path.count 
 
 /-- **What `row_at` returns, for any bytes.** An entry that reaches outside of the file fails the whole cache. One whose
 checksum does not fit is skipped. Any other is given with its regions. -/
-theorem row_exact {hash : Hash} (is : Checks σ hash) {symbol align : Nat} (layout : Layout σ symbol align) (d : Slice Std.U8) (i : Std.Usize) :
+theorem row_exact {hash : Checksum} (is : Checks σ hash) {symbol align : Nat} (layout : Layout σ symbol align) (d : Slice Std.U8) (i : Std.Usize) :
     ∃ o, row_at (σ := σ) d i = ok o ∧
       ((∃ x, o = some (some x) ∧ entryAt i.val + 152 ≤ d.val.length ∧ Found symbol align d i.val x ∧
           (keyCheck hash (slot d.val i.val) x.regions.path.val).toNat = num (slot d.val i.val) 44 4) ∨

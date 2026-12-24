@@ -72,10 +72,10 @@ def scan : Option Expr := do
       [.move "_345" .other,.move "_346" .other,.move "_347" .other]),
     (194,"_372",.other "&_349"),
     (194,"_371",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_372" .other]),
-    (290,"_486",.use (.copy "(*_5).size_relocations" .bool)),
-    (290,"_471",.call "bald_elf_replace::apply::apply"
-      [.move "_472" .other,.move "_473" .other,.move "_474" .other,.move "_476" .other,
-       .move "_480" .other,.move "_482" .other,.move "_484" .other,.move "_486" .bool,.move "_487" .other])])
+    (295,"_498",.use (.copy "(*_5).size_relocations" .bool)),
+    (295,"_483",.call "bald_elf_replace::apply::apply"
+      [.move "_484" .other,.move "_485" .other,.move "_486" .other,.move "_488" .other,
+       .move "_492" .other,.move "_494" .other,.move "_496" .other,.move "_498" .bool,.move "_499" .other])])
   project bool_fn_planPatch checkFlag
 
 theorem scan_eq (flag x86 : Bool) :
@@ -88,17 +88,17 @@ theorem scan_eq (flag x86 : Bool) :
 def refusal : Option Expr := do
   let g := bool_fn_applyFields
   guard (Observe.writes data_fn_applyFields [
-    (489,"_275",.use (.copy "_8" .bool)),
-    (493,"_279",.use (.bool true)),(494,"_279",.use (.bool false))])
+    (489,"_287",.use (.copy "_8" .bool)),
+    (493,"_291",.use (.bool true)),(494,"_291",.use (.bool false))])
   guard (g.edge? 493 == some (.jump 495) && g.edge? 494 == some (.jump 495) &&
-    g.edge? 495 == some (.branch (.move "_279" .bool) 496 500))
+    g.edge? 495 == some (.branch (.move "_291" .bool) 496 500))
   -- The scalar arms of bb485 are checked separately in DemandPaths.
   guard (g.edge? 492 == some .other)
   let tree ← project g {
     entry := 489
     inputs := [("_8",.input "flag")]
     stop pc := if pc == 492 then some (.value true) else if pc == 500 then some (.value false) else none
-    external pc w := if pc == 490 && w.place == "_276" then some (.input "x86") else none }
+    external pc w := if pc == 490 && w.place == "_288" then some (.input "x86") else none }
   return .conj tree (.disj (.input "32") (.input "33"))
 
 theorem first_eq (flag x86 : Bool) (kind : Nat) :

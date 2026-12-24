@@ -15,6 +15,7 @@ bald-wasm-value-types.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-types.workspace = true
 bald-wasm-object.workspace = true
+bald-wasm-resolution.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
 

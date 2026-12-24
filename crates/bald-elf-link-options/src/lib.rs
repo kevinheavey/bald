@@ -54,13 +54,6 @@ pub fn output_final_at_write(args: &LinkArgs<'_, '_>) -> bool {
         && !args.elf.diagnostics.debug_names
         && args.elf.diagnostics.separate_debug_file.is_none()
 }
-pub fn apply_dynamic_relocs(args: &LinkArgs<'_, '_>, arch: Arch) -> bool {
-    args.elf
-        .layout
-        .content
-        .apply_dynamic_relocs
-        .unwrap_or(!matches!(arch, Arch::Riscv64 | Arch::Riscv64Be | Arch::Sparc64 | Arch::Amdgpu))
-}
 
 pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<Options<'a>> {
     let LinkOptionsInputs {
@@ -277,8 +270,11 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
     {
         report_mismatch(machine_mismatch("shared object", &bad.name, bad.e_machine, bad.elf32, bad.big_endian, arch))?;
     }
-    let object_flags = files.iter().filter(|file| file.e_machine == arch.e_machine()).map(|file| file.e_flags);
+    let objects = files.iter().filter(|file| file.e_machine == arch.e_machine());
+    let object_flags = objects.clone().map(|file| file.e_flags);
     let dso_flags = dsos.iter().map(|dso| dso.e_flags);
+    let named_objects = objects.map(|file| (file.name, file.e_flags));
+    let named_dsos = dsos.iter().map(|dso| (&*dso.name, dso.e_flags));
     if relocatable
         && args.elf.layout.gc_sections
         && !args.elf.linking.ld_lld
@@ -308,19 +304,33 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
     } else if arch.is_riscv() {
         // GNU's only_data_sections exemption applies to regular objects, not
         // DSOs. Even an empty executable section still selects the object's ABI.
-        let code_flags = files
+        let code = files
             .iter()
             .filter(|file| file.e_machine == arch.e_machine())
-            .filter(|file| file.sections.iter().any(|s| s.sh_flags & bald_elf_types::SHF_EXECINSTR != 0))
-            .map(|file| file.e_flags);
+            .filter(|file| file.sections.iter().any(|s| s.sh_flags & bald_elf_types::SHF_EXECINSTR != 0));
         let no_warn_mismatch = args.elf.linking.z_flags.no_warn_mismatch;
-        bald_riscv_eflags::merge_link_eflags(arch, code_flags, dso_flags, no_warn_mismatch, args.elf.linking.ld_lld)?
+        let ld_lld = args.elf.linking.ld_lld;
+        let code_flags = code.clone().map(|file| file.e_flags);
+        let merged = bald_riscv_eflags::merge_link_eflags(arch, code_flags, dso_flags, no_warn_mismatch, ld_lld);
+        bald_elf_eflags::name_incompatible(
+            merged,
+            code.clone().map(|file| (file.name, file.e_flags)).chain(named_dsos),
+            |flags| {
+                let (code, dsos) = flags.split_at(code.clone().count().min(flags.len()));
+                let (code, dsos) = (code.iter().copied(), dsos.iter().copied());
+                bald_riscv_eflags::merge_link_eflags(arch, code, dsos, no_warn_mismatch, ld_lld).is_err()
+            },
+        )?
     } else if arch.is_sh4() {
         // GNU ld merges regular objects only; libc.so says sh4 while crt1.o
         // says sh1, and the output claims what the linked code needs.
-        bald_elf_sh4::merge_eflags(object_flags).map_err(anyhow::Error::msg)?
+        bald_elf_eflags::name_incompatible(bald_elf_sh4::merge_eflags(object_flags), named_objects, |flags| {
+            bald_elf_sh4::merge_eflags(flags.iter().copied()).is_err()
+        })?
     } else if arch == Arch::M68k {
-        bald_elf_m68k::merge_eflags(object_flags).map_err(anyhow::Error::msg)?
+        bald_elf_eflags::name_incompatible(bald_elf_m68k::merge_eflags(object_flags), named_objects, |flags| {
+            bald_elf_m68k::merge_eflags(flags.iter().copied()).is_err()
+        })?
     } else if arch.is_arm() {
         if args.elf.linking.ld_lld
             && arch.big_endian()
@@ -364,30 +374,33 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         flags | if be8 { bald_elf_arm::EF_ARM_BE8 } else { 0 }
     } else if arch == Arch::Sparc64 && !args.elf.linking.ld_lld {
         // Regular objects only, as GNU ld merges them.
-        bald_elf_sparc64::merge_eflags(object_flags).map_err(anyhow::Error::msg)?
+        bald_elf_eflags::name_incompatible(bald_elf_sparc64::merge_eflags(object_flags), named_objects, |flags| {
+            bald_elf_sparc64::merge_eflags(flags.iter().copied()).is_err()
+        })?
     } else if arch.is_loongarch() {
+        let refused = |flags: &[u32]| bald_elf_loongarch::merge_eflags(flags.iter().copied()).is_err();
         if args.elf.linking.ld_lld {
             // LLD checks ABI flags only on relocatable inputs containing code.
             // Binary assets and DSOs do not constrain the output ABI.
-            let flags = files
-                .iter()
-                .filter(|file| {
-                    file.e_machine == arch.e_machine()
-                        && file.sections.iter().any(|s| s.sh_flags & bald_elf_types::SHF_EXECINSTR != 0)
-                })
-                .map(|file| file.e_flags);
-            if flags.clone().any(|flags| {
-                flags & bald_elf_loongarch::EF_LOONGARCH_OBJABI_MASK != bald_elf_loongarch::EF_LOONGARCH_OBJABI_V1
+            let code = files.iter().filter(|file| {
+                file.e_machine == arch.e_machine()
+                    && file.sections.iter().any(|s| s.sh_flags & bald_elf_types::SHF_EXECINSTR != 0)
+            });
+            if let Some(file) = code.clone().find(|file| {
+                file.e_flags & bald_elf_loongarch::EF_LOONGARCH_OBJABI_MASK
+                    != bald_elf_loongarch::EF_LOONGARCH_OBJABI_V1
             }) {
-                anyhow::bail!("unsupported object file ABI version");
+                anyhow::bail!("{}: unsupported object file ABI version", file.name);
             }
-            bald_elf_loongarch::merge_eflags(flags).map_err(anyhow::Error::msg)?
+            let merged = bald_elf_loongarch::merge_eflags(code.clone().map(|file| file.e_flags));
+            bald_elf_eflags::name_incompatible(merged, code.map(|file| (file.name, file.e_flags)), refused)?
         } else {
-            bald_elf_loongarch::merge_eflags(object_flags.chain(dso_flags)).map_err(anyhow::Error::msg)?
+            let merged = bald_elf_loongarch::merge_eflags(object_flags.chain(dso_flags));
+            bald_elf_eflags::name_incompatible(merged, named_objects.chain(named_dsos), refused)?
         }
     } else if arch.is_ppc64() {
         let abi_dsos = if args.elf.linking.ld_lld { &[][..] } else { dsos }; // LLD ignores DSO ABI flags.
-        flags::ppc64(
+        bald_elf_eflags::ppc64(
             files
                 .iter()
                 .filter(|f| f.e_machine == arch.e_machine())
@@ -398,7 +411,9 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             arch.big_endian(),
         )?
     } else if arch == Arch::Ppc32 && !args.elf.linking.ld_lld {
-        flags::ppc32(object_flags)?
+        bald_elf_eflags::name_incompatible(bald_elf_eflags::ppc32(object_flags), named_objects, |flags| {
+            bald_elf_eflags::ppc32(flags.iter().copied()).is_err()
+        })?
     } else if !args.elf.linking.ld_lld && arch.is_aarch64() {
         object_flags.chain(dso_flags).next().unwrap_or(0)
     } else {

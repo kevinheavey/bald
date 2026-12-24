@@ -124,7 +124,7 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
 - The size of memory, as long as everything fits, and its limit. `Starts` in `WasmLinkFinish` states both
   for the Lean linker.
 - Zeros at the end of data. They may be in the module or left out, as memory starts as zero.
-- `nop`s before the final `end` of a body. Bald leaves them as room for edits, and `bald.room` sections
+- `i32.const 0`, `drop` and `nop`s before the final `end` of a body. Bald leaves them as room for edits, and `bald.room` sections
   too. The same Bald test checks how much.
 - Whether a function's number has its body or a call that passes its arguments on to the body, which
   Bald leaves behind when an edit outgrows a function's place (`Runs`).

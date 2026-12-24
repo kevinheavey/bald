@@ -11,6 +11,14 @@ structure Shaped (p : Part) : Prop where
   owners : ∀ a ∈ p.block.sites, a.owner = p.block.id
   bytes : p.zeroFill = false → (∀ a ∈ p.block.sites, a.kind = .literal) → p.block.sites.map Site.offset = List.range p.size
 
+/-- The part is this section of this file. If it has no relocations, its fields hold the
+bytes of the section, in order. -/
+structure Sourced (idx : Nat) (b : ByteArray) (p : Part) : Prop where
+  source : ∃ f s, readInfoAs 8 1 b = .ok f ∧ s ∈ f.sections.toList ∧ p.block.id = s.index + LinkIndex.stride * idx ∧
+    p.flags = s.flags ∧ p.stride = s.stride ∧ p.size = s.size ∧ p.zeroFill = (s.kind == 8) ∧ s.kind ≠ 0 ∧
+    (p.zeroFill = false → (∀ a ∈ p.block.sites, a.kind = .literal) →
+      p.block.sites.map Site.addend = (List.range s.size).map fun i => (literal b s 0 i).addend)
+
 private theorem kind_moves {code k} (ok : kindOf code = .ok k) : k ≠ .literal := by
   unfold kindOf at ok
   split at ok <;> first | (cases ok; simp) | (simp [throw,throwThe,MonadExceptOf.throw] at ok)
@@ -107,7 +115,8 @@ theorem site_codes {mode idx b f s id r} (known : mode = .reference ∨ mode = .
 theorem sites_shape {mode idx b f s id sites} (known : mode = .reference ∨ mode = .runtime)
     (ok : sitesOf mode idx b f s id = .ok (sites,[])) :
     (∀ a ∈ sites, a.owner = id) ∧
-      (s.kind ≠ 8 → (∀ a ∈ sites, a.kind = .literal) → sites.map Site.offset = List.range s.size) := by
+      (s.kind ≠ 8 → (∀ a ∈ sites, a.kind = .literal) → sites.map Site.offset = List.range s.size ∧
+        sites.map Site.addend = (List.range s.size).map fun i => (literal b s 0 i).addend) := by
   unfold sitesOf readSites at ok
   split at ok
   · rename_i zero
@@ -143,9 +152,11 @@ theorem sites_shape {mode idx b f s id sites} (known : mode = .reference ∨ mod
       | cons a rs => exact absurd (plain a (by simp [completeSites])) (moves a (by simp)).2
     subst this
     simp [completeSites,literal,Function.comp_def]
+    rw [List.filter_eq_self.mpr (by simp)]
 
 theorem part_shape {mode idx b f md s p} (known : mode = .reference ∨ mode = .runtime)
-    (ok : readPart idx b mode f md s = .ok (some (p,[]))) : Shaped p := by
+    (whole : readInfoAs 8 1 b = .ok f) (here : s ∈ f.sections.toList)
+    (ok : readPart idx b mode f md s = .ok (some (p,[]))) : Shaped p ∧ Sourced idx b p := by
   unfold readPart partFrom at ok
   split at ok
   · simp [pure,Except.pure] at ok
@@ -153,21 +164,26 @@ theorem part_shape {mode idx b f md s p} (known : mode = .reference ∨ mode = .
   split at next
   · obtain ⟨_,_,bad⟩ := bind_read next
     simp [pure,Except.pure] at bad
-  obtain ⟨_,_,more⟩ := bind_read next
+  obtain ⟨_,fine,more⟩ := bind_read next
+  have known_ : s.kind ≠ 0 := by
+    intro zero
+    have := checked fine
+    simp [zero,LinkArrays.valid,LinkArrays.isArray,Cfi.x86Unwind] at this
   obtain ⟨⟨sites,sizes⟩,read,rest⟩ := bind_read more
   obtain ⟨_,_,h⟩ := bind_read rest
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   obtain ⟨owners,bytes⟩ := sites_shape known read
-  exact ⟨owners,fun full => bytes (by simpa using full)⟩
+  exact ⟨⟨owners,fun full plain => (bytes (by simpa using full) plain).1⟩,
+    ⟨f,s,whole,here,rfl,rfl,rfl,rfl,rfl,known_,fun full plain => (bytes (by simpa using full) plain).2⟩⟩
 
 theorem unit_shape {mode idx b u} (known : mode = .reference ∨ mode = .runtime) (ok : unitFile idx b mode = .ok u) :
-    ∀ p ∈ u.parts, Shaped p := by
+    ∀ p ∈ u.parts, Shaped p ∧ Sourced idx b p := by
   obtain ⟨⟨unit,sizes⟩,read,rest⟩ := bind_read ok
   obtain ⟨_,only,h⟩ := bind_read rest
   change Except.ok (ε := String) unit = _ at h
   cases h
-  obtain ⟨f,_,rest⟩ := bind_read read
+  obtain ⟨f,whole,rest⟩ := bind_read read
   obtain ⟨md,_,rest⟩ := bind_read rest
   obtain ⟨rows,mapped,h⟩ := bind_read rest
   have same : (mode == .picRuntime) = false := by rcases known with rfl | rfl <;> rfl
@@ -179,12 +195,14 @@ theorem unit_shape {mode idx b u} (known : mode = .reference ∨ mode = .runtime
   obtain ⟨⟨p,extra⟩,m,rfl⟩ := List.mem_map.mp mem
   have no : extra = [] := empty p extra (by simpa using m)
   subst extra
-  obtain ⟨s,_,read⟩ := (read_map mapped _).mp (by simpa using m : some (p,[]) ∈ rows)
-  exact part_shape known read
+  obtain ⟨s,here,read⟩ := (read_map mapped _).mp (by simpa using m : some (p,[]) ∈ rows)
+  exact part_shape known whole here read
 
-/-- Every part of a program is one that it selected, and has such fields. -/
-theorem parse_shape {reg arc gc opt mode j} (known : mode = .reference ∨ mode = .runtime)
-    (ok : parseWith reg arc gc opt mode = .ok j) : ∀ p ∈ j.parts, belongs j.source p.block = true ∧ Shaped p := by
+/-- Every part of a program is one that it selected, and has such fields. It is COMMON data
+or a section of an input. -/
+theorem parse_source {reg arc gc opt mode j} (known : mode = .reference ∨ mode = .runtime)
+    (ok : parseWith reg arc gc opt mode = .ok j) : ∀ p ∈ j.parts, belongs j.source p.block = true ∧ Shaped p ∧
+      (p.zeroFill = true ∨ ∃ idx b, (idx,b) ∈ (reg ++ arc).indexed ∧ Sourced idx b p) := by
   obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
   obtain ⟨units,loaded,more⟩ := bind_read read
   obtain ⟨live,mapped,_⟩ := loaded_units loaded
@@ -205,16 +223,22 @@ theorem parse_shape {reg arc gc opt mode j} (known : mode = .reference ∨ mode 
   rcases List.mem_append.mp inner.1 with orig | common
   · obtain ⟨q,origin,rfl⟩ := List.mem_map.mp orig
     obtain ⟨u,um,present⟩ := List.mem_flatMap.mp origin
-    obtain ⟨⟨idx,b⟩,_,parsed⟩ := (read_map mapped _).mp um
+    obtain ⟨⟨idx,b⟩,file,parsed⟩ := (read_map mapped _).mp um
     obtain ⟨_,_,_,_,_,_,full,empty⟩ := input_facts parsed
     have take : live idx = true := by
       cases h : live idx with
       | false => rw [empty h] at present; contradiction
       | true => rfl
-    have shaped := unit_shape known (full take) q present
-    exact ⟨shaped.owners,shaped.bytes⟩
+    obtain ⟨shaped,sourced⟩ := unit_shape known (full take) q present
+    exact ⟨⟨shaped.owners,shaped.bytes⟩,.inr ⟨idx,b,file,⟨sourced.source⟩⟩⟩
   · obtain ⟨c,_,rfl⟩ := List.mem_map.mp common
-    exact ⟨by simp [commonPart],fun no => by simp [commonPart] at no⟩
+    exact ⟨⟨by simp [commonPart],fun no => by simp [commonPart] at no⟩,.inl rfl⟩
 
+theorem parse_shape {reg arc gc opt mode j} (known : mode = .reference ∨ mode = .runtime)
+    (ok : parseWith reg arc gc opt mode = .ok j) : ∀ p ∈ j.parts, belongs j.source p.block = true ∧ Shaped p := fun p m =>
+  let h := parse_source known ok p m
+  ⟨h.1,h.2.1⟩
+
+#print axioms parse_source
 #print axioms parse_shape
 end LinkObjects

@@ -16,9 +16,9 @@ def rows {T : Type} (n : Std.Usize) (l : List T) (h : l.length = n.val := by rfl
 
 def row (i : Item) := written fun out => imports (it Import) out 1#u32 (rows 1#usize [⟨toStr "a",toStr "b",i⟩])
 
-def table : bald_wasm_types.table_type.TableType := ⟨112#u32,false,1#u64,none⟩
+def table : bald_wasm_index_sections.bald_wasm_types.table_type.TableType := ⟨112#u32,false,1#u64,none⟩
 
-def limits : bald_wasm_memory_policy.MemoryType := ⟨1#u64,.Unbounded,.Standard,false⟩
+def limits : bald_wasm_index_sections.bald_wasm_memory_policy.MemoryType := ⟨1#u64,.Unbounded,.Standard,false⟩
 
 def indexes := rows 2#usize [3#u32,200#u32]
 

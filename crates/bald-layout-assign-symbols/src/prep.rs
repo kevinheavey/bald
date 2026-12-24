@@ -129,7 +129,7 @@ impl GlobalPrep {
     }
     /// GNU x86-64 executables place the module anchor at the static TLS block end.
     pub fn module_base(&self, shared: bool, tls: Option<&bald_layout_types::TlsInfo>) -> u64 {
-        if !self.lld && !shared && self.arch == Arch::X86_64 {
+        if !self.lld && !shared && self.arch.is_x86_64() {
             tls.map_or(self.tls_vaddr, |tls| tls.vaddr + tls.memsz.next_multiple_of(tls.align.max(1)))
         } else {
             self.tls_vaddr

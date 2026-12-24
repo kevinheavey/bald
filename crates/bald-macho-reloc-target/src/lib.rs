@@ -217,8 +217,10 @@ pub fn reloc_target(context: &RelocTargetContext<'_>, oi: ObjectId, r: Relocatio
         let name = object_names.get(InputSymbolId::new(oi, symbol_id));
         match globals.get(&name) {
             Some(&def) => Ok(final_addr(out_secs, placements, objects, def)),
+            // Undefined names are reported before layout: this one is a
+            // dylib's, or left for dyld to look up.
             None => Err(bald_error::resolution(format!(
-                "{}: undefined symbol {}",
+                "{}: direct reference to {}, which this image does not define: it must go through the GOT or a stub",
                 obj.name,
                 diagnostic_symbol(obj.sym_name(sym), *demangle)
             ))),

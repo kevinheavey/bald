@@ -551,6 +551,26 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
         }
     }
 
+    /// Whether this allocated 32-bit word holds zero for a symbolic record. A
+    /// word naming a copy, a canonical PLT entry or a protected export is
+    /// base-relative: RELR takes its addend from the word.
+    #[inline]
+    pub fn symbolic_rela_word32(
+        &self,
+        obj: &ObjectFile<'_>,
+        resolution: &Resolution<'_>,
+        job: &Job,
+        index: usize,
+    ) -> bool {
+        self.symbolic_rela_word(obj, resolution, job, index)
+            && !bald_reloc::base_relative_target_cached(
+                obj,
+                resolution,
+                self.global_flags,
+                InputSymbolId::new(job.section.file(), bald_input_types::SymbolId::from_usize_unchecked(index)),
+            )
+    }
+
     /// Whether this allocated word is filled by a symbolic dynamic relocation.
     #[inline]
     pub fn symbolic_rela_word(

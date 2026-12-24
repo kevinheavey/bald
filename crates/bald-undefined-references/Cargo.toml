@@ -10,7 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-gimli.workspace = true
+bald-source-lines.workspace = true
 bald-output-debug-relocs.workspace = true
 bald-eh-frame-policy.workspace = true
 bald-resolve-types.workspace = true

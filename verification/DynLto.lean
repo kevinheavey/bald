@@ -166,8 +166,8 @@ def tag : Option Winner → Nat
   | some (.ir _) => 2
   | none => 0
 
-def refResult (f : Facts) (w : Option Winner) :=
-  Mir.routeRef w.isSome.toNat (tag w) (Mir.noRef f.changed f.native f.dynamic) (Mir.irRef f.foreign)
+def refResult (f : Facts) (w : Option Winner) (k : Nat) :=
+  Mir.routeRef w.isSome.toNat (tag w) (Mir.noRef (k == 2) f.changed f.native f.dynamic) (Mir.irRef f.foreign)
 
 def defResult (f : Facts) (w : Option Winner) (id k : Nat) :=
   let ir := Mir.irDef (prevail f (visible f k))
@@ -178,7 +178,7 @@ def answer (f : Facts) (w : Option Winner) (id k : Nat) :=
   let loss := Mir.lost (Mir.defined k) f.lost
   let script := Mir.script (Mir.overrideRef (Mir.reference k) f.rawChanged f.absolute) f.lld
   if loss != 0 then loss else if script != 0 then script else
-    Mir.route k (defResult f w id k) (refResult f w)
+    Mir.route k (defResult f w id k) (refResult f w k)
 
 def regularRoot (f : Facts) (v : Bool) :=
   (f.preserve && f.lld) || f.nativeRef || (!f.lld && v && f.sharedLater) || f.native ||
@@ -203,14 +203,14 @@ theorem preservation (f : Facts) (v : Bool) :
   rw [prevail,regularEq,exportEq]
   rfl
 
-theorem reference (f : Facts) (w : Option Winner) :
-    refResult f w = match w with
+theorem reference (f : Facts) (w : Option Winner) (k : Nat) :
+    refResult f w k = match w with
       | some .regular => 7
       | some .shared => 8
       | some (.ir _) => if f.foreign then 7 else 6
-      | none => if f.changed || f.native then 7 else if f.dynamic then 8 else 1 := by
+      | none => if (k == 2 && f.changed) || f.native then 7 else if f.dynamic then 8 else 1 := by
   cases w with
-  | none => cases h : f.changed <;> cases i : f.native <;> simp [refResult,Mir.noRef,h,i] <;> rfl
+  | none => cases s : k == 2 <;> cases h : f.changed <;> cases i : f.native <;> simp [refResult,Mir.noRef,s,h,i] <;> rfl
   | some w => cases w <;> rfl
 
 theorem definition (f : Facts) (w : Option Winner) (id k : Nat) :
@@ -249,7 +249,7 @@ theorem dispatch (f : Facts) (w : Option Winner) (id k : Nat) :
     if k == 0 || k == 1 || k == 4 then
       if f.lost then 4 else defResult f w id k
     else if k == 2 || k == 3 then
-      if f.lld && (f.rawChanged || f.absolute) then 1 else refResult f w
+      if f.lld && (f.rawChanged || f.absolute) then 1 else refResult f w k
     else 1 := by
   unfold answer Mir.defined Mir.reference Mir.route Mir.lost Mir.overrideRef Mir.script
   by_cases h : k = 0

@@ -155,12 +155,13 @@ def op? : Bytes → Option (Op × Bytes)
   | 0xfe :: 0x48 :: 2 :: 0 :: b => some (.exchange, b)
   | _ => none
 
-/-- The instructions before the final `end`. -/
+/-- The instructions before the final `end`, without those that do nothing: `nop`, and the
+`i32.const 0` and `drop` with which Bald starts the room after a function's code. -/
 def instructions? (code : Bytes) : Option (List Op) := go code.length code []
 where
   go : Nat → Bytes → List Op → Option (List Op)
     | _, [0x0b], done => some done.reverse
-    | n+1, 0x01 :: rest, done => go n rest done
+    | n+1, 0x01 :: rest, done | n+1, 0x41 :: 0x80 :: 0x00 :: 0x1a :: rest, done => go n rest done
     | n+1, b, done => (op? b).bind fun (op, rest) => go n rest (op :: done)
     | _, _, _ => none
 

@@ -1,7 +1,6 @@
 use bald_macho_driver_archive::{order, visibility};
 use std::io::Write as _;
 mod archive;
-pub mod settings;
 #[cfg(test)]
 mod tests;
 use bald_macho_driver_archive::lto::Symbols as LtoModuleSymbols;
@@ -25,6 +24,7 @@ pub fn run_lto<'link>(
     input_context: &InputContext<'link>,
     state: &mut LoadedState<'link>,
     request: &LoadRequest<'_, '_>,
+    diagnostics: &bald_args_diagnostics::Diagnostics,
     roots: &[&[u8]],
     phase: &mut dyn FnMut(&str),
     dylib_exports: &mut DylibExports<'link, '_>,
@@ -37,7 +37,7 @@ pub fn run_lto<'link>(
         anyhow::bail!("{option} is not supported for Mach-O LTO by bald: PGO is not driven by the linker");
     }
     Session::require_support()?;
-    let mut settings = settings::settings(request.options)?;
+    let mut settings = bald_macho_lto_settings::settings(request.options)?;
     let index_only = settings.adapter.index_only.enabled();
     settings.adapter.regular_object = index_only && request.options.object_path_lto.is_some();
     // An incremental link naming no ThinLTO cache keeps one beside its relink cache.
@@ -289,14 +289,32 @@ pub fn run_lto<'link>(
                         visible: &visible,
                         interposable: &interposable,
                     },
-                )?,
+                ),
                 // Keep native definitions external for final arbitration.
                 None => {
                     let keep = visible.iter().chain(&native);
-                    compilation.compile_liblto(&keep.map(|name| name.as_bytes()).collect::<Vec<_>>())?
+                    compilation.compile_liblto(&keep.map(|name| name.as_bytes()).collect::<Vec<_>>())
                 }
             }
+            .map_err(|error| {
+                let duplicate = format!("{error:#}").contains("duplicate LLVM symbol: ");
+                // LLVM's own error names the first of the two inputs alone.
+                let named = duplicate.then(|| {
+                    let inputs = state.bitcode.iter().filter_map(|input| {
+                        Some((input.name().unwrap_or("<bitcode>"), &input.metadata(&lto).ok()?.symbols))
+                    });
+                    bald_macho_symbol_errors::bitcode_duplicates(
+                        inputs,
+                        request.options.demangle,
+                        diagnostics.error_limit(),
+                    )
+                });
+                named.flatten().unwrap_or(error)
+            })?
         };
+        for warning in lto.take_warnings() {
+            diagnostics.warn(format_args!("{warning}"));
+        }
         // An index-only link may still emit a regular native object.
         if index_only {
             if let Some(path) = &request.options.object_path_lto {

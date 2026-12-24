@@ -13,7 +13,8 @@ use bald_pe_write_types::{CommonAlignment, OutputSectionId};
 use bald_test_support_pe_prepared::empty_prepared;
 
 fn fixture() -> Prepared<'static> {
-    let mut p = Prepared { demangle: true, ..empty_prepared() };
+    let mut p = empty_prepared();
+    p.spelling.demangle = true;
     let source = OutputSectionId::from_usize_unchecked(0);
     let target = OutputSectionId::from_usize_unchecked(1);
     for (name, align, size) in [(b".data".as_slice(), 64, 76), (b".rdata".as_slice(), 8, 24)] {
@@ -106,6 +107,7 @@ fn runtime_table_and_snapshot_follow_individually_repacked_native_contributions(
         let symbols = Symbols {
             absolutes: Default::default(),
             unresolved: Default::default(),
+            null_weak: Default::default(),
             definitions: bald_test_support_par::par(|par| NameMap::from_groups(par, &[], |_, _| {})),
             local_rvas: vec![],
             public_sources: None,

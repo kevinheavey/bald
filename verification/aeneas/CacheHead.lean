@@ -31,7 +31,7 @@ def headOf (h : CacheHeader) : Header where
   sizes := h.size_relocations
 
 /-- Everything that `decode_prefix` asks for. `length` is the size of the whole file. -/
-structure Good (hash : Hash) (exe symbol : Nat) (d : Bytes) (length : Nat) : Prop where
+structure Good (hash : Checksum) (exe symbol : Nat) (d : Bytes) (length : Nat) : Prop where
   prefix_ : 8456 ≤ d.length
   sealed_ : (headerCheck hash d).toNat = num d 60 4
   ours : Ours exe symbol d length
@@ -63,7 +63,7 @@ private theorem churn_exact (v : Std.U64) : ∃ c : recorded.StrictChurn, record
   · exact ⟨none,by simp [recorded.StrictChurn.decode,core.num.nonzero.NonZero.new,z],z.symm⟩
   · exact ⟨some ⟨⟨v,z⟩⟩,by simp [recorded.StrictChurn.decode,core.num.nonzero.NonZero.new,z],rfl⟩
 
-theorem header_read {hash : Hash} (is : Checks σ hash) {exe : Std.U64} (self : bald_running_build_id.exe_identity (σ := σ) = ok exe) {symbol : Std.Usize}
+theorem header_read {hash : Checksum} (is : Checks σ hash) {exe : Std.U64} (self : bald_running_build_id.exe_identity (σ := σ) = ok exe) {symbol : Std.Usize}
     (size : core.mem.size_of (σ := σ) bald_input_facts.member.GsymMeta = ok symbol) (d : Slice Std.U8) (len : Std.Usize) :
     ∃ o, CacheHeader.decode_prefix (σ := σ) d len = ok o ∧
       ((∃ h, o = some h ∧ Good hash exe.val symbol.val d.val len.val ∧ Holds d.val (headOf h)) ∨ o = none ∧ ¬ Good hash exe.val symbol.val d.val len.val) := by

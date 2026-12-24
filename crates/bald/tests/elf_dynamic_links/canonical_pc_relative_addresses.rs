@@ -363,6 +363,38 @@ fn runtime(target: &'static str, client: &str, qemu: &str, loader: &str, default
     }
 }
 
+/// A direct call gives an i386 executable a PLT entry for a library's
+/// function, but publishes no address for it. A pointer in writable data has
+/// to come from the loader then: GNU mode stored the PLT entry's address, so
+/// it differed from the library's own pointer to the function. Code that
+/// takes the address relative to the PC gets the PLT entry, and so does the
+/// pointer.
+#[test]
+fn i386_data_pointers_beside_direct_calls_come_from_the_loader() {
+    let Some(t) = Fixture::new("i386") else {
+        return;
+    };
+    let library = t.library(&t.object("provider", &provider("i386", false)));
+    for (code, symbolic) in [
+        ("call func", true),
+        ("jmp func", true),
+        ("jne func", true),
+        ("lea func-_start(%ecx), %ecx", false),
+        ("call func\nlea func-_start(%ecx), %ecx", false),
+    ] {
+        let object = t.object(
+            "client",
+            &format!(".text\n.globl _start\n_start:\n{code}\n.data\n.globl pointer\npointer: .long func\n"),
+        );
+        let out = t.link("exe", &object, &library, &["--no-pie", "--no-dynamic-linker"]);
+        assert!(out.status.success(), "{code}: {out:?}");
+        assert_eq!(t.published_address("exe"), 0, "{code}");
+        let relocations = readelf_stdout(&["-rW"], &t.path("exe"));
+        let named = relocations.lines().any(|row| row.contains("R_386_32 ") && row.trim_end().ends_with("func"));
+        assert_eq!(named, symbolic, "{code}: {relocations}");
+    }
+}
+
 #[test]
 fn i386_function_pointer_identity() {
     runtime(

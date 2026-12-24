@@ -53,4 +53,12 @@ def GroupOrder : Option (List Nat × List Nat) :=
 def GlobalRow : Option Nat :=
   (value (global_row (σ := Unit) () (Std.Array.empty Std.U8).to_slice ⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩)).map (·.len.val)
 
+/-- An object with three sections has members 1 and 2. -/
+def MissingMember := [value (missing_member (Array.make 2#usize [1#u32,2#u32]).to_slice 3#usize),
+  value (missing_member (Array.make 1#usize [3#u32]).to_slice 3#usize)]
+
+def CopiedWords : Option (List Nat) :=
+  (value (copy_words (Array.make 8#usize [1#u8,0#u8,0#u8,0#u8,2#u8,1#u8,0#u8,0#u8]).to_slice
+    (Array.make 3#usize [7#u32,8#u32,9#u32]).to_slice)).map fun s => s.val.map (·.val)
+
 end ObjectTableCases

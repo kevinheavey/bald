@@ -1,3 +1,5 @@
+use bald_binary_read::endian::{ByteOrder, Le};
+use bald_binary_read::{read_u16_le as rd_u16, read_u32_le as rd_u32, read_u64_le as rd_u64};
 use bald_elf_types::Arch;
 use bald_input_types::SectionId;
 /// Patch blob: header, section flags, sizes and hashes, incremental relocation
@@ -35,6 +37,18 @@ impl PatchArch {
             Arch::X86 => Self::X86,
             Arch::Ppc64 => Self::Ppc64,
             Arch::S390x => Self::S390x,
+            _ => return None,
+        })
+    }
+
+    fn from_tag(tag: u8) -> Option<Self> {
+        Some(match tag {
+            1 => Self::X86_64,
+            2 => Self::Aarch64,
+            3 => Self::Riscv64,
+            4 => Self::X86,
+            5 => Self::Ppc64,
+            6 => Self::S390x,
             _ => return None,
         })
     }
@@ -103,104 +117,69 @@ pub struct PatchBlobHeader {
 
 impl PatchBlobHeader {
     pub fn decode(blob: &[u8]) -> Option<Self> {
-        let mut cursor = bald_binary_read::Cursor::new(blob.get(..PATCH_BLOB_HEADER_LEN)?);
-        let section_count = cursor.read_u32_le()? as usize;
-        let job_count = cursor.read_u32_le()? as usize;
-        let shdr_hash = cursor.read_u64_le()?;
-        let strtab_hash = cursor.read_u64_le()?;
-        let mode = cursor.read_u8()?;
+        let header = blob.get(..PATCH_BLOB_HEADER_LEN)?;
+        let mode = header[PATCH_MODE_OFFSET];
         if mode & !(1 | PATCH_OPAQUE | PATCH_WINDOW_PROOFS) != 0 {
             return None;
         }
-        let incremental = mode & 1 != 0;
-        let has_window_proofs = mode & PATCH_WINDOW_PROOFS != 0;
-        let flags = cursor.read_u8()?;
-        let arch = match flags >> 1 {
-            1 => PatchArch::X86_64,
-            2 => PatchArch::Aarch64,
-            3 => PatchArch::Riscv64,
-            4 => PatchArch::X86,
-            5 => PatchArch::Ppc64,
-            6 => PatchArch::S390x,
-            _ => return None,
-        };
-        let symtab_idx = PatchSymtab(cursor.read_u16_le()?);
-        let symbol_size_count = cursor.read_u32_le()? as usize;
-        let symtab_slot_count = cursor.read_u32_le()? as usize;
-        let out_symtab_off = cursor.read_u64_le()?;
-        let dynsym_slot_count = cursor.read_u32_le()? as usize;
-        let masked_symtab_hash = cursor.read_u64_le()?;
-        let eh_struct_hash = cursor.read_u64_le()?;
-        let eh_shndx = match cursor.read_u32_le()? {
-            u32::MAX => None,
-            index => Some(SectionId::from_u32(index)),
-        };
-        let fde_count = cursor.read_u32_le()? as usize;
-        let out_dynsym_off = cursor.read_u64_le()?;
-        let aggregate_hash = cursor.read_u64_le()?;
-        let branch_hash = cursor.read_u64_le()?;
-        let tls_shape = cursor.read_u64_le()?;
-        let notes = cursor.read_u64_le()?;
-        cursor.is_done().then_some(Self {
-            tls_shape,
-            notes,
-            section_count,
-            job_count,
-            shdr_hash,
-            strtab_hash,
-            incremental,
-            has_window_proofs,
+        let flags = header[25];
+        Some(Self {
+            section_count: rd_u32(header, 0)? as usize,
+            job_count: rd_u32(header, 4)? as usize,
+            shdr_hash: rd_u64(header, 8)?,
+            strtab_hash: rd_u64(header, 16)?,
+            incremental: mode & 1 != 0,
+            has_window_proofs: mode & PATCH_WINDOW_PROOFS != 0,
             has_dynsym: flags & 1 != 0,
-            arch,
-            symtab_idx,
-            symbol_size_count,
-            symtab_slot_count,
-            out_symtab_off,
-            dynsym_slot_count,
-            masked_symtab_hash,
-            eh_struct_hash,
-            eh_shndx,
-            fde_count,
-            out_dynsym_off,
-            aggregate_hash,
-            branch_hash,
+            arch: PatchArch::from_tag(flags >> 1)?,
+            symtab_idx: PatchSymtab(rd_u16(header, 26)?),
+            symbol_size_count: rd_u32(header, 28)? as usize,
+            symtab_slot_count: rd_u32(header, 32)? as usize,
+            out_symtab_off: rd_u64(header, 36)?,
+            dynsym_slot_count: rd_u32(header, 44)? as usize,
+            masked_symtab_hash: rd_u64(header, 48)?,
+            eh_struct_hash: rd_u64(header, 56)?,
+            eh_shndx: match rd_u32(header, 64)? {
+                u32::MAX => None,
+                index => Some(SectionId::from_u32(index)),
+            },
+            fde_count: rd_u32(header, 68)? as usize,
+            out_dynsym_off: rd_u64(header, 72)?,
+            aggregate_hash: rd_u64(header, 80)?,
+            branch_hash: rd_u64(header, 88)?,
+            tls_shape: rd_u64(header, 96)?,
+            notes: rd_u64(header, 104)?,
         })
     }
 
     pub fn encode(self) -> [u8; PATCH_BLOB_HEADER_LEN] {
         let mut bytes = [0u8; PATCH_BLOB_HEADER_LEN];
-        let mut offset = 0usize;
-        macro_rules! put {
-            ($value:expr) => {{
-                let encoded = $value.to_le_bytes();
-                let end = offset + encoded.len();
-                bytes[offset..end].copy_from_slice(&encoded);
-                offset = end;
-            }};
-        }
-        put!(self.section_count as u32);
-        put!(self.job_count as u32);
-        put!(self.shdr_hash);
-        put!(self.strtab_hash);
-        bytes[offset] = self.incremental as u8 | if self.has_window_proofs { PATCH_WINDOW_PROOFS } else { 0 };
-        offset += 1;
-        bytes[offset] = self.has_dynsym as u8 | (self.arch as u8) << 1;
-        offset += 1;
-        put!(self.symtab_idx.0);
-        put!(self.symbol_size_count as u32);
-        put!(self.symtab_slot_count as u32);
-        put!(self.out_symtab_off);
-        put!(self.dynsym_slot_count as u32);
-        put!(self.masked_symtab_hash);
-        put!(self.eh_struct_hash);
-        put!(self.eh_shndx.map_or(u32::MAX, SectionId::get));
-        put!(self.fde_count as u32);
-        put!(self.out_dynsym_off);
-        put!(self.aggregate_hash);
-        put!(self.branch_hash);
-        put!(self.tls_shape);
-        put!(self.notes);
-        debug_assert_eq!(offset, PATCH_BLOB_HEADER_LEN);
+        bytes[PATCH_MODE_OFFSET] =
+            self.incremental as u8 | if self.has_window_proofs { PATCH_WINDOW_PROOFS } else { 0 };
+        bytes[25] = self.has_dynsym as u8 | (self.arch as u8) << 1;
+        let eh_shndx = match self.eh_shndx {
+            Some(section) => section.get(),
+            None => u32::MAX,
+        };
+        let header = bytes.as_mut_slice();
+        Le::put_at::<u32>(header, 0, self.section_count as u32);
+        Le::put_at::<u32>(header, 4, self.job_count as u32);
+        Le::put_at::<u64>(header, 8, self.shdr_hash);
+        Le::put_at::<u64>(header, 16, self.strtab_hash);
+        Le::put_at::<u16>(header, 26, self.symtab_idx.0);
+        Le::put_at::<u32>(header, 28, self.symbol_size_count as u32);
+        Le::put_at::<u32>(header, 32, self.symtab_slot_count as u32);
+        Le::put_at::<u64>(header, 36, self.out_symtab_off);
+        Le::put_at::<u32>(header, 44, self.dynsym_slot_count as u32);
+        Le::put_at::<u64>(header, 48, self.masked_symtab_hash);
+        Le::put_at::<u64>(header, 56, self.eh_struct_hash);
+        Le::put_at::<u32>(header, 64, eh_shndx);
+        Le::put_at::<u32>(header, 68, self.fde_count as u32);
+        Le::put_at::<u64>(header, 72, self.out_dynsym_off);
+        Le::put_at::<u64>(header, 80, self.aggregate_hash);
+        Le::put_at::<u64>(header, 88, self.branch_hash);
+        Le::put_at::<u64>(header, 96, self.tls_shape);
+        Le::put_at::<u64>(header, 104, self.notes);
         bytes
     }
 }

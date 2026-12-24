@@ -385,6 +385,12 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
                 continue;
             }
         }
+        // GNU ld also takes the name in the header itself; LLD sees a member.
+        if !context.lld() && (name_field.starts_with(b"__.SYMDEF ") || name_field.starts_with(b"__.SYMDEF/")) {
+            has_index = true;
+            pos = next_inline_member(data, body_start, size, archive_name)?;
+            continue;
+        }
         if name_field.starts_with(b"// ") {
             long_names = member_body(data, body_start, size, archive_name)?;
             pos = next_inline_member(data, body_start, size, archive_name)?;

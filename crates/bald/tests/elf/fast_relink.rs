@@ -14,6 +14,7 @@ use bald_test_support_elf::elf_harness::{assert_success, bald_ld, driver, link_i
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_incremental::crel::append_compact_crel;
+use bald_test_support_incremental::{read_output, wait_until_closed, write_output};
 use bald_test_support_verdict::Verdict;
 use std::process::Command;
 
@@ -36,7 +37,7 @@ fn check_patch(t: &TestDir, env: &[(&str, &str)]) {
     let exe = expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Patch);
     assert_eq!(run(&exe).status.code(), Some(0x3b));
     assert_eq!(
-        std::fs::read(&exe).unwrap(),
+        read_output(&exe).unwrap(),
         link_image(t, "scratch", &["--no-fork"], env),
         "patched output differs from a scratch full link"
     );
@@ -64,10 +65,10 @@ fn full_relink_overwrites_poisoned_tail_padding() {
         let link = || link_image(&t, "out", &["--no-fork", "--build-id=sha1"], &[("BALD_CACHE", "0")]);
         let fresh = link();
         let inode = std::fs::metadata(&exe).unwrap().ino();
-        std::fs::write(&exe, vec![0xa5; fresh.len()]).unwrap();
+        write_output(&exe, vec![0xa5; fresh.len()]).unwrap();
         link();
         assert_eq!(std::fs::metadata(&exe).unwrap().ino(), inode);
-        assert_eq!(std::fs::read(&exe).unwrap(), fresh, "padding {padding}");
+        assert_eq!(read_output(&exe).unwrap(), fresh, "padding {padding}");
         assert_eq!(run(&exe).status.code(), Some(0));
     }
 }
@@ -201,6 +202,8 @@ fn a_loaded_shared_library_is_relinked_not_patched_in_place() {
     // SAFETY: a read-only view of a file this test owns.
     let loaded = unsafe { memmap2::Mmap::map(&file) }.unwrap();
     drop(file);
+    // The mapping alone is to refuse the patch, not a child's copy of `file`.
+    wait_until_closed(&library);
     let before = loaded.to_vec();
     set_value(0x2b);
     assert_verdict(&link(), Verdict::Full);
@@ -255,18 +258,18 @@ fn gdb_index_relinks_patch_only_when_its_sources_hold() {
     let args = ["--no-fork", "--stats", "--gdb-index", "-no-pie"];
     let scratch = |t: &TestDir| link_image(t, "scratch", &["--no-fork", "--gdb-index", "-no-pie"], UNCACHED);
     let exe = expect_link(t.link(&args), Verdict::Full);
-    let first = std::fs::read(&exe).unwrap();
+    let first = read_output(&exe).unwrap();
     assert!(readelf_stdout(&["-S"], &exe).contains(" .gdb_index "), "no .gdb_index");
 
     // The index lives inside the output, so an unchanged relink reuses it.
     let exe = expect_link(t.link(&args), Verdict::Null);
-    assert_eq!(std::fs::read(&exe).unwrap(), first);
+    assert_eq!(read_output(&exe).unwrap(), first);
 
     // A code-only edit leaves every section the index reads alone.
     t.obj("a.c", &GDB_VALUE_C.replace("0x2a", "0x3b"), &flags);
     let exe = expect_link(t.link(&args), Verdict::Patch);
     assert_eq!(run(&exe).status.code(), Some(0x3b));
-    assert_eq!(std::fs::read(&exe).unwrap(), scratch(&t), "code-only patch");
+    assert_eq!(read_output(&exe).unwrap(), scratch(&t), "code-only patch");
 
     // A hashed build ID covers .gdb_index in a full link as in a patch.
     let hashed = [&args[..], &["--build-id=fast"]].concat();
@@ -274,7 +277,7 @@ fn gdb_index_relinks_patch_only_when_its_sources_hold() {
     t.obj("a.c", &GDB_VALUE_C.replace("0x2a", "0x4c"), &flags);
     let exe = expect_link(t.link(&hashed), Verdict::Patch);
     let scratch_args = ["--no-fork", "--gdb-index", "-no-pie", "--build-id=fast"];
-    assert_eq!(std::fs::read(&exe).unwrap(), link_image(&t, "scratch", &scratch_args, UNCACHED), "hashed build ID");
+    assert_eq!(read_output(&exe).unwrap(), link_image(&t, "scratch", &scratch_args, UNCACHED), "hashed build ID");
     t.link_ok(&args);
 
     // An index source the patch path can rewrite on its own: no unit refers
@@ -284,7 +287,7 @@ fn gdb_index_relinks_patch_only_when_its_sources_hold() {
     assert_verdict(&out, Verdict::Full);
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("rebuilt .gdb_index"), "{err}");
-    assert_eq!(std::fs::read(&exe).unwrap(), scratch(&t), "debug-source edit");
+    assert_eq!(read_output(&exe).unwrap(), scratch(&t), "debug-source edit");
 }
 
 /// On a REL target the in-place `.gdb_index` step must still rehash the
@@ -303,7 +306,7 @@ fn rel_target_gdb_index_build_ids_match_between_patch_and_full_link() {
     t.obj("a.c", &GDB_VALUE_C.replace("0x2a", "0x3b"), &flags);
     let exe = expect_link(t.link(&args), Verdict::Patch);
     assert_eq!(
-        std::fs::read(&exe).unwrap(),
+        read_output(&exe).unwrap(),
         link_image(&t, "scratch", &scratch_args, UNCACHED),
         "patched build ID differs from a full link's"
     );
@@ -334,7 +337,7 @@ fn debug_edits_never_patch_compressed_debug_output() {
             assert!(err.contains("changed inputs are not safely patchable"), "{err}");
         }
         assert_eq!(
-            std::fs::read(&exe).unwrap(),
+            read_output(&exe).unwrap(),
             link_image(&t, "scratch", &["--no-fork", flag.as_str()], UNCACHED),
             "{compress}"
         );
@@ -356,7 +359,7 @@ fn debug_bytes_beside_a_relocated_field_patch() {
     t.object("dbg.s", &DEBUG_FIELD_ASM.replace("0x11", "0x22"));
     let exe = expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Patch);
     assert_eq!(
-        std::fs::read(&exe).unwrap(),
+        read_output(&exe).unwrap(),
         link_image(&t, "scratch", &["--no-fork"], UNCACHED),
         "patched output differs from a scratch full link"
     );
@@ -409,10 +412,7 @@ fn rewrite_endbr_relinks_preserve_the_landing_pad_transformation() {
     t.object("f.s", &function("0x2b"));
     let exe = expect_link(t.link(&args), Verdict::Patch);
     assert_eq!(run(&exe).status.code(), Some(0x2b));
-    assert_eq!(
-        std::fs::read(&exe).unwrap(),
-        link_image(&t, "scratch", &["--no-fork", "-z", "rewrite-endbr"], UNCACHED),
-    );
+    assert_eq!(read_output(&exe).unwrap(), link_image(&t, "scratch", &["--no-fork", "-z", "rewrite-endbr"], UNCACHED),);
 }
 
 #[test]
@@ -445,21 +445,21 @@ fn comdat_and_relocation_edits_patch_or_fall_back_like_scratch_links() {
     // The discarded copy changes: the output must not.
     t.object("b.s", &user("second", "0x3b", "nop"));
     let (exe, out) = t.link(&args);
-    assert_eq!(std::fs::read(&exe).unwrap(), scratch(&t), "{out:?}");
+    assert_eq!(read_output(&exe).unwrap(), scratch(&t), "{out:?}");
     assert_eq!(run(&exe).status.code(), Some(0x2a));
 
     // The kept copy changes in place: a patch compared with the output.
     t.object("a.s", &user("first", "0x4c", "call shared"));
     let exe = expect_link(t.link(&args), Verdict::Patch);
     assert_eq!(run(&exe).status.code(), Some(0x4c));
-    assert_eq!(std::fs::read(&exe).unwrap(), scratch(&t));
+    assert_eq!(read_output(&exe).unwrap(), scratch(&t));
 
     // Retargeting the call changes only a.o's relocation table: the code
     // bytes and symbols stay the same, so only the aggregate sees it.
     t.object("a.s", &user("first", "0x4c", "call first_other"));
     let exe = expect_link(t.link(&args), Verdict::Full);
     assert_eq!(run(&exe).status.code(), Some(0x5d));
-    assert_eq!(std::fs::read(&exe).unwrap(), scratch(&t));
+    assert_eq!(read_output(&exe).unwrap(), scratch(&t));
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn crel_objects_patch_like_rela_ones() {
     append_compact_crel(&a);
     append_compact_crel(&start);
     let exe = expect_link(t.link(&["--no-fork", "--stats"]), Verdict::Full);
-    assert_eq!(std::fs::read(&exe).unwrap(), rela, "CREL inputs link like RELA");
+    assert_eq!(read_output(&exe).unwrap(), rela, "CREL inputs link like RELA");
 
     // Same-size edit outside the relocation windows: a window patch.
     let a = t.object("a.s", &FAST_A_ASM.replace("$0x2a", "$0x3b"));
@@ -550,15 +550,15 @@ fn rustc_shaped_relinks_restore_the_deleted_output() {
     let exe = link(&mut t, "rustcAAAAAB", Verdict::Full);
     let peer = t.path("cargo-uplift");
     std::fs::hard_link(&exe, &peer).unwrap();
-    let original = std::fs::read(&peer).unwrap();
+    let original = read_output(&peer).unwrap();
     let exe = link(&mut t, "rustcBBBBBB", Verdict::Null);
     assert_eq!(run(&exe).status.code(), Some(0x2a));
 
     t.object("a.s", &assembly.replace("$0x2a", "$0x4d"));
     let exe = link(&mut t, "rustcCCCCCC", Verdict::Patch);
     assert_eq!(run(&exe).status.code(), Some(0x4d));
-    assert_eq!(std::fs::read(&peer).unwrap(), original);
-    let image = std::fs::read(&exe).unwrap();
+    assert_eq!(read_output(&peer).unwrap(), original);
+    let image = read_output(&exe).unwrap();
     t.objects.retain(|o| !o.ends_with("symbols.o"));
     t.objects.push(symbols);
     let args = ["--no-fork", "--incremental"];
@@ -599,7 +599,7 @@ fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
     }
     // An output no link found deleted keeps no copy beside its cache.
     assert!(t.cache_dir("out").is_dir() && !t.cache_dir("out").join("out.bald-cache.output").exists());
-    let image = std::fs::read(t.path("out")).unwrap();
+    let image = read_output(t.path("out")).unwrap();
     t.objects.retain(|o| !o.ends_with("symbols.o"));
     t.objects.push(symbols);
     assert_eq!(image, link_image(&t, "scratch", &["--no-fork", "--incremental"], UNCACHED));
@@ -700,10 +700,7 @@ fn fast_relink_follows_positional_input_renames() {
     let exe = expect_link(t.link(&args), Verdict::Full);
     assert_eq!(run(&exe).status.code(), Some(0x5e));
 
-    assert_eq!(
-        std::fs::read(exe).unwrap(),
-        link_image(&t, "rename-scratch", &["--no-fork", "--incremental"], UNCACHED)
-    );
+    assert_eq!(read_output(exe).unwrap(), link_image(&t, "rename-scratch", &["--no-fork", "--incremental"], UNCACHED));
 }
 
 #[test]
@@ -733,7 +730,7 @@ fn fast_relink_patches_more_than_eight_files() {
     assert_eq!(run(&exe).status.code(), Some(32));
 
     assert_eq!(
-        std::fs::read(&exe).unwrap(),
+        read_output(&exe).unwrap(),
         link_image(&t, "scratch", &["--no-fork"], &[]),
         "multi-file patch differs from a scratch full link"
     );
@@ -747,7 +744,7 @@ fn fast_relink_patches_more_than_eight_files() {
     let exe = expect_link(t.link(&args), Verdict::Patch);
     assert_eq!(run(&exe).status.code(), Some(33));
 
-    assert_eq!(std::fs::read(&exe).unwrap(), link_image(&t, "scratch-mixed", &["--no-fork"], UNCACHED));
+    assert_eq!(read_output(&exe).unwrap(), link_image(&t, "scratch-mixed", &["--no-fork"], UNCACHED));
 
     expect_link(t.link(&args), Verdict::Null);
 
@@ -759,7 +756,7 @@ fn fast_relink_patches_more_than_eight_files() {
     let exe = expect_link(t.link(&args), Verdict::Full);
     assert_eq!(run(&exe).status.code(), Some(33));
 
-    assert_eq!(std::fs::read(exe).unwrap(), link_image(&t, "scratch-reject", &["--no-fork"], UNCACHED));
+    assert_eq!(read_output(exe).unwrap(), link_image(&t, "scratch-reject", &["--no-fork"], UNCACHED));
 }
 
 #[test]
@@ -783,7 +780,7 @@ fn incremental_mode_layout_is_deterministic_and_runs() {
     let Some(mut t) = fast_program() else { return };
     let exe = t.link_ok(&["--no-fork", "--incremental"]);
     assert_eq!(run(&exe).status.code(), Some(0x2a));
-    let first = std::fs::read(&exe).unwrap();
+    let first = read_output(&exe).unwrap();
 
     // Deterministic: a scratch incremental link reproduces the bytes.
     assert_eq!(first, link_image(&t, "scratch", &["--no-fork", "--incremental"], &[]));
@@ -986,11 +983,7 @@ fn incremental_shared_lib_exported_edit_patches() {
 
         t.obj("lib.s", &body(17), FLAGS);
         let so = expect_link(t.link(&args), Verdict::Patch);
-        assert_eq!(
-            std::fs::read(&so).unwrap(),
-            link_image(&t, "scratch.so", &args, &[]),
-            "strip={strip}, large={large}"
-        );
+        assert_eq!(read_output(&so).unwrap(), link_image(&t, "scratch.so", &args, &[]), "strip={strip}, large={large}");
     }
 }
 
@@ -1035,7 +1028,7 @@ fn corrupted_cache_never_changes_output() {
     t.compile("main.c", DRIFT_MAIN, DRIFT_FLAGS);
     let args = ["--no-fork", "--incremental"];
     let exe = t.link_ok(&args);
-    let reference = std::fs::read(&exe).unwrap();
+    let reference = read_output(&exe).unwrap();
     assert_eq!(run(&exe).status.code(), Some(46));
     let cache_path = t.cache_dir("out").join("out.bald-cache");
     // The cache is written by a detached teardown pass; force it into
@@ -1077,7 +1070,7 @@ fn corrupted_cache_never_changes_output() {
                 "variant {k} churn {rewrite} failed:\n{}",
                 String::from_utf8_lossy(&out.stderr)
             );
-            assert_eq!(std::fs::read(&exe).unwrap(), reference, "variant {k} churn {rewrite} changed the output");
+            assert_eq!(read_output(&exe).unwrap(), reference, "variant {k} churn {rewrite} changed the output");
         }
     }
 }
@@ -1097,7 +1090,7 @@ fn more_than_64k_sections_links_and_runs() {
     t.add_source("big.s", &src);
     let (exe, out) = t.link(&["--no-fork"]);
     assert_success(&out);
-    let bytes = std::fs::read(&exe).unwrap();
+    let bytes = read_output(&exe).unwrap();
     let shoff = usize::try_from(u64::from_le_bytes(bytes[0x28..0x30].try_into().unwrap())).unwrap();
     assert_eq!(
         u16::from_le_bytes(bytes[0x3c..0x3e].try_into().unwrap()),
@@ -1154,25 +1147,25 @@ fn tampered_output_recovers_byte_identical() {
     t.compile("main.c", DRIFT_MAIN, DRIFT_FLAGS);
     let args = ["--no-fork", "--incremental"];
     let exe = t.link_ok(&args);
-    let reference = std::fs::read(&exe).unwrap();
+    let reference = read_output(&exe).unwrap();
 
     // Truncation (partial write / crash).
     let half = reference.len() / 2;
-    std::fs::write(&exe, &reference[..half]).unwrap();
+    write_output(&exe, &reference[..half]).unwrap();
     let exe = t.link_ok(&args);
-    assert_eq!(std::fs::read(&exe).unwrap(), reference, "after truncation");
+    assert_eq!(read_output(&exe).unwrap(), reference, "after truncation");
 
     // Same-length corruption (bytes flipped, size unchanged).
     let mut bad = reference.clone();
     bad[reference.len() / 3] ^= 0xff;
-    std::fs::write(&exe, &bad).unwrap();
+    write_output(&exe, &bad).unwrap();
     let exe = t.link_ok(&args);
-    assert_eq!(std::fs::read(&exe).unwrap(), reference, "after corruption");
+    assert_eq!(read_output(&exe).unwrap(), reference, "after corruption");
 
     // Deletion.
     std::fs::remove_file(&exe).unwrap();
     let exe = t.link_ok(&args);
-    assert_eq!(std::fs::read(&exe).unwrap(), reference, "after deletion");
+    assert_eq!(read_output(&exe).unwrap(), reference, "after deletion");
 }
 
 #[test]
@@ -1184,7 +1177,7 @@ fn concurrent_identical_links_stay_correct() {
     t.compile("main.c", DRIFT_MAIN, DRIFT_FLAGS);
     let args = ["--no-fork", "--incremental"];
     let exe = t.link_ok(&args);
-    let reference = std::fs::read(&exe).unwrap();
+    let reference = read_output(&exe).unwrap();
 
     for round in 0..3 {
         let children: Vec<_> = (0..4)
@@ -1212,10 +1205,10 @@ fn concurrent_identical_links_stay_correct() {
                 String::from_utf8_lossy(&result.stderr)
             );
         }
-        assert_eq!(std::fs::read(&exe).unwrap(), reference, "racers corrupted the output");
+        assert_eq!(read_output(&exe).unwrap(), reference, "racers corrupted the output");
     }
     let exe = t.link_ok(&args);
-    assert_eq!(std::fs::read(&exe).unwrap(), reference, "post-race relink");
+    assert_eq!(read_output(&exe).unwrap(), reference, "post-race relink");
     assert_eq!(run(&exe).status.code(), Some(50));
 }
 
@@ -1383,7 +1376,7 @@ fn arm_erratum_sites_relink_in_full() {
         let exe = expect_link(t.link(&args), Verdict::Full);
         // Not equal outright: a failure would print both images.
         let fresh = link_image(&t, "scratch", &["--no-fork"], UNCACHED);
-        assert!(std::fs::read(&exe).unwrap() == fresh, "{base} to {edit}");
+        assert!(read_output(&exe).unwrap() == fresh, "{base} to {edit}");
     }
 }
 
@@ -1592,7 +1585,7 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
             let (output, result) = link(false);
             assert_verdict(&result, Verdict::Patch);
             let (scratch, _) = link(true);
-            assert_eq!(std::fs::read(&output).unwrap(), std::fs::read(scratch).unwrap());
+            assert_eq!(read_output(&output).unwrap(), read_output(scratch).unwrap());
             assert_eq!(run(&output).status.code(), Some(value + 2));
             assert_verdict(&link(false).1, Verdict::Null);
         }
@@ -1634,7 +1627,7 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
         repack();
         let (out, result) = repeated(false);
         assert_verdict(&result, Verdict::Full);
-        assert_eq!(std::fs::read(&out).unwrap(), std::fs::read(repeated(true).0).unwrap());
+        assert_eq!(read_output(&out).unwrap(), read_output(repeated(true).0).unwrap());
         assert_eq!(run(&out).status.code(), Some(44));
         // Reordering the same members can change layout: do not patch it.
         pack(true);
@@ -1655,7 +1648,7 @@ fn rebuilt_archives_patch_members_and_reject_selection_changes() {
             pack(true);
             let (output, result) = link(false);
             assert_verdict(&result, verdict);
-            assert_eq!(std::fs::read(&output).unwrap(), std::fs::read(link(true).0).unwrap());
+            assert_eq!(read_output(&output).unwrap(), read_output(link(true).0).unwrap());
         }
     }
 }
@@ -1689,13 +1682,13 @@ fn structural_replans_apply_x86_64_relocations_directly_and_match_scratch() {
         assert_eq!(relocated, 0, "{diagnostic}");
         assert_eq!(run(&image).status.code(), Some(42));
         let scratch = link_image(&t, "scratch", &args, UNCACHED);
-        assert!(std::fs::read(&image).unwrap() == scratch, "replan differs from scratch");
+        assert!(read_output(&image).unwrap() == scratch, "replan differs from scratch");
         assert_verdict(&t.link(&args).1, Verdict::Null);
     }
 }
 
 fn assert_fresh_image(t: &TestDir, image: &std::path::Path, flags: &[&str]) {
-    assert_eq!(std::fs::read(image).unwrap(), link_image(t, "scratch", flags, &[]));
+    assert_eq!(read_output(image).unwrap(), link_image(t, "scratch", flags, &[]));
 }
 
 /// Each rebuild of an rlib renames its codegen units with a fresh session
@@ -1758,7 +1751,7 @@ fn rebuilt_rlibs_patch_renamed_units() {
         let (output, result) = link(&t, false);
         assert_verdict(&result, Verdict::Patch);
         let (scratch, _) = link(&t, true);
-        assert_eq!(std::fs::read(&output).unwrap(), std::fs::read(scratch).unwrap());
+        assert_eq!(read_output(&output).unwrap(), read_output(scratch).unwrap());
         assert_eq!(run(&output).status.code(), Some(value));
     }
 }

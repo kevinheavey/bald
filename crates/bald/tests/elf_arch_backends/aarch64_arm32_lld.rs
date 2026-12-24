@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_base::elf_tools::{read_at_va, tools_available};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
@@ -174,4 +174,91 @@ fn lld_aarch64_memtag_globals_need_every_object_to_agree() {
             assert_eq!(tagged, memtag_globals(&dir.join("reference.so")), "{inputs:?} {flags:?}");
         }
     }
+}
+
+/// `-r` cannot say which of its inputs reach a global untagged, so it keeps no
+/// tagging records. bald merged them: the final link then tagged `g`, which
+/// `use-plain.o` reads untagged, and that read faults.
+#[test]
+fn partial_links_do_not_claim_memtag_agreement() {
+    skip_unless!(tools_available(&["clang", "readelf", "llvm-readelf"]));
+    let dir = tempfile::tempdir().expect("temp dir");
+    let dir = dir.path();
+    let clang = |name: &str, text: &str, flags: &[&str]| {
+        let source = write(dir, &format!("{name}.c"), text);
+        Command::new("clang")
+            .args(["--target=aarch64-linux-android34", "-march=armv8.5a+memtag", "-fPIC", "-O2", "-c"])
+            .args(flags)
+            .input_output(&source, dir.join(format!("{name}.o")))
+            .output()
+            .expect("run clang")
+            .status
+            .success()
+    };
+    let tagged = clang("def-tagged", "int g[4] = {1}; int *p = &g[2];\n", &["-fsanitize=memtag-globals"]);
+    skip_unless!(tagged, "skipping: clang cannot build memtag-globals objects");
+    let plain = "extern int g[4] __attribute__((visibility(\"hidden\"))); int use(int i) { return g[i]; }\n";
+    assert!(clang("use-plain", plain, &[]));
+    for driver in ["ld.lld", "ld.bfd"] {
+        bald_ok(dir, driver, &["-r", "def-tagged.o", "use-plain.o", "-o", "partial.o"]);
+        let sections = readelf(&["-SW"], &dir.join("partial.o"));
+        assert!(!sections.contains(".memtag.globals.static"), "{driver}:\n{sections}");
+        bald_ok(dir, "ld.lld", &["-shared", "-z", "memtag-mode=sync", "partial.o", "-o", "partial.so"]);
+        assert_eq!(memtag_globals(&dir.join("partial.so")), [], "{driver}");
+    }
+}
+
+/// With tagged globals bionic reads the word at every R_AARCH64_RELATIVE place
+/// as the offset to derive the pointer's tag from. bald left the addresses of
+/// functions and untagged data there, so the loader read tags from unmapped
+/// memory and crashed. Only an out-of-bounds pointer to a tagged global has an
+/// offset to store; `--apply-dynamic-relocs` asks for what cannot work.
+#[test]
+fn memtag_images_keep_addresses_out_of_relative_places() {
+    skip_unless!(tools_available(&["clang", "readelf", "llvm-readelf"]));
+    let dir = tempfile::tempdir().expect("temp dir");
+    let dir = dir.path();
+    let source = write(
+        dir,
+        "g.c",
+        "__attribute__((visibility(\"hidden\"))) int g[4] = {1};\n\
+         __attribute__((visibility(\"hidden\"), no_sanitize(\"memtag\"))) int plain[4] = {2};\n\
+         __attribute__((visibility(\"hidden\"))) int hidden(void) { return 7; }\n\
+         int (*function)(void) = hidden; int *data = &plain[1]; int *inside = &g[1]; int *end = &g[4];\n\
+         __attribute__((constructor)) static void start(void) { ++*data; }\n\
+         int *address(int i) { return i ? plain : g; } void *code(void) { return (void *)hidden; }\n",
+    );
+    let compiled = Command::new("clang")
+        .args(["--target=aarch64-linux-android34", "-march=armv8.5a+memtag", "-fPIC", "-O2", "-c"])
+        .arg("-fsanitize=memtag-globals")
+        .input_output(&source, dir.join("g.o"))
+        .output()
+        .expect("run clang");
+    skip_unless!(compiled.status.success(), "skipping: clang cannot build memtag-globals objects");
+    let image = dir.join("g.so");
+    for flags in [&[][..], &["--no-relax"], &["--no-apply-dynamic-relocs"], &["--pack-dyn-relocs=relr"]] {
+        let link = [&["-shared", "-z", "memtag-mode=sync", "g.o", "-o", "g.so"][..], flags].concat();
+        bald_ok(dir, "ld.lld", &link);
+        let relocations = readelf(&["-rW"], &image);
+        let places: Vec<u64> = relocations
+            .lines()
+            .filter(|line| line.contains("R_AARCH64_RELATIVE"))
+            .map(|line| u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap())
+            .collect();
+        assert!(!places.is_empty(), "{flags:?}:\n{relocations}");
+        let offsets: Vec<i64> = places
+            .iter()
+            .map(|&place| i64::from_le_bytes(read_at_va(&image, place, 8).try_into().unwrap()))
+            .filter(|&offset| offset != 0)
+            .collect();
+        assert_eq!(offsets, [-16], "{flags:?}: only `end` lies outside its global\n{relocations}");
+    }
+    let refused = Command::new(bald_test_support_base::bald_as(dir, "ld.lld"))
+        .current_dir(dir)
+        .args(["--no-fork", "-shared", "-z", "memtag-mode=sync", "--apply-dynamic-relocs", "g.o", "-o", "no.so"])
+        .output()
+        .expect("run bald");
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("--apply-dynamic-relocs cannot be used with MTE globals"), "{stderr}");
 }

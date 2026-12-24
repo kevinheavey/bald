@@ -255,7 +255,8 @@ pub(crate) fn pdb_summary(pdb: &Path) -> Result<PdbSummary, String> {
 /// image: publics of definitions nothing uses, import
 /// thunks no code calls any more (and their DLLs' modules), the modules of
 /// objects that are gone (defining nothing, their contributions empty), and
-/// `S_COFFGROUP`s a patch's sections no longer need. The linker module's
+/// `S_COFFGROUP`s a patch's sections no longer need. Only a patched image has
+/// the jumps `S_TRAMPOLINE`s describe. The linker module's
 /// contributions describe each image's own layout: the live ones must name
 /// every output section the scratch ones do.
 pub(crate) fn same_records(live: &PdbSummary, scratch: &PdbSummary) -> Result<(), String> {
@@ -280,7 +281,9 @@ pub(crate) fn same_records(live: &PdbSummary, scratch: &PdbSummary) -> Result<()
             let kept = |m: &ModuleRecords| -> Vec<String> {
                 m.symbols
                     .iter()
-                    .filter(|s| !["S_ENVBLOCK", "S_COFFGROUP", "S_SECTION"].iter().any(|k| s.starts_with(k)))
+                    .filter(|s| {
+                        !["S_ENVBLOCK", "S_COFFGROUP", "S_SECTION", "S_TRAMPOLINE"].iter().any(|k| s.starts_with(k))
+                    })
                     .cloned()
                     .collect()
             };

@@ -9,7 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-error.workspace = true
+bald-pe-locations.workspace = true
+bald-pe-names.workspace = true
 bald-pe-warning.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true

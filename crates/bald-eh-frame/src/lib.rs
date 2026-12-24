@@ -3,6 +3,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_binary_read::endian::Endian;
 use bald_eh_frame_pc_begin::{empty_range, range_extent};
 use bald_eh_frame_read::augmentation::{AugmentationScan, fde_encoding};
+use bald_eh_frame_runs::{cies, relocs};
 use bald_error::implementation::anyhow_context_message as context_error;
 use bald_error::implementation::{integer_context as integer, literal, message, missing, missing_message};
 use bald_got_key::GotTarget;
@@ -33,7 +34,6 @@ struct CieIndex(u32);
 struct RecordIndex(u32);
 #[derive(Clone, Copy)]
 struct CachedCie {
-    offset: u32,
     key: CieIndex,
     encoding: u8,
     relative: bool,
@@ -493,6 +493,31 @@ type ParsedRecords<'link> = (Vec<Rec>, Vec<CieKey<'link>>, Option<Box<bald_eh_fr
 type Parsed<'link> = (Vec<Rec>, Vec<CieKey<'link>>, Found, Option<Box<bald_eh_frame_plan::Tracker>>);
 const _: () = assert!(std::mem::size_of::<ParsedRecords<'static>>() <= 56);
 const _: () = assert!(std::mem::size_of::<Parsed<'static>>() <= 64);
+struct LocalCies<'a> {
+    records: &'a [Rec],
+    at: &'a FxHashMap<u32, RecordIndex>,
+}
+impl cies::Table<CachedCie> for LocalCies<'_> {
+    #[inline]
+    fn find(&self, offset: u32) -> Option<CachedCie> {
+        let &record = self.at.get(&offset)?;
+        let cie = &self.records[record.0 as usize];
+        Some(CachedCie { key: cie.payload, encoding: cie.pc_enc, relative: cie.kind == RecKind::RelativeCie })
+    }
+}
+
+struct RelocOffsets<'a>(Relocations<'a>);
+impl relocs::Offsets for RelocOffsets<'_> {
+    #[inline]
+    fn count(&self) -> usize {
+        self.0.len()
+    }
+    #[inline]
+    fn offset(&self, row: usize) -> u64 {
+        self.0.at(row).r_offset
+    }
+}
+
 /// `parse_section` over relocations in offset order, which the record walk
 /// relies on: `None` if they turn out not to be.
 fn parse_records<'link, const HEADER: bool>(
@@ -521,7 +546,7 @@ fn parse_records<'link, const HEADER: bool>(
     // A record index reuses both the encoding and CIE ordinal already stored
     // in `out`. The (u32, u32) hash entry is no larger than (u32, u8).
     let mut local_cies: FxHashMap<u32, RecordIndex> = FxHashMap::default();
-    let (mut first_cie, mut last_cie) = (None, None);
+    let mut near = cies::Near { first: None, last: None };
     // Both streams are ordered by section offset. Consume the relocation
     // stream once instead of binary-searching the whole table for every CIE
     // and FDE; a large Rust object can have thousands of each.
@@ -549,12 +574,7 @@ fn parse_records<'link, const HEADER: bool>(
         // Checked records are contiguous, and the previous iteration consumed
         // every relocation below its end (which is this record's start).
         let record_rela_start = next_rela;
-        // Inside the record, in one compare: out of order, a relocation
-        // below the record stops the walk, and the check after it finds
-        // the relocation left behind.
-        while next_rela < relas.len() && (relas.at(next_rela).r_offset as usize).wrapping_sub(pos) < end - pos {
-            next_rela += 1;
-        }
+        next_rela = relocs::inside(&RelocOffsets(*relas), next_rela, pos, end);
         walked_end = end;
         let record_relas = &relas.slice(record_rela_start..next_rela);
         // An FDE's pc_begin target symbol, and then its section's placement,
@@ -617,29 +637,15 @@ fn parse_records<'link, const HEADER: bool>(
                 kind: if relative { RecKind::RelativeCie } else { RecKind::Cie },
             });
             local_cies.insert(in_off, RecordIndex(record_index));
-            let info = CachedCie { offset: in_off, key: key_index, encoding: pc_enc, relative };
-            first_cie.get_or_insert(info);
-            last_cie = Some(info);
+            near.add(in_off, CachedCie { key: key_index, encoding: pc_enc, relative });
         } else {
             // FDE: find its CIE (cie_ptr counts back from the field at pos+4).
-            let cie_off = u64::try_from(pos)
-                .map_err(|e| integer(e, "FDE offset exceeds u64"))?
-                .checked_add(4)
-                .ok_or_else(|| missing("FDE CIE-pointer field offset overflows u64"))?
-                .checked_sub(cie_ptr as u64)
+            let cie_off = cies::owner(in_off, cie_ptr)
                 .ok_or_else(|| missing_message(format!("FDE at {pos}: bad CIE pointer")))?;
             let cie_off_u32 = u32::try_from(cie_off).map_err(|e| integer(e, ".eh_frame CIE offset exceeds u32"))?;
-            let cached =
-                first_cie.filter(|c| c.offset == cie_off_u32).or_else(|| last_cie.filter(|c| c.offset == cie_off_u32));
-            let (cie_index, pc_enc, converted) = if let Some(c) = cached {
-                (c.key, c.encoding, c.relative)
-            } else {
-                let &record = local_cies
-                    .get(&cie_off_u32)
-                    .ok_or_else(|| missing_message(format!("FDE at {pos}: CIE not found at offset {cie_off}")))?;
-                let cie = &out[record.0 as usize];
-                (cie.payload, cie.pc_enc, cie.kind == RecKind::RelativeCie)
-            };
+            let CachedCie { key: cie_index, encoding: pc_enc, relative: converted } = near
+                .find(&LocalCies { records: &out, at: &local_cies }, cie_off_u32)
+                .ok_or_else(|| missing_message(format!("FDE at {pos}: CIE not found at offset {cie_off}")))?;
             // Drop empty FDEs as GNU ld does, and under LLD with a header, whose row may name one (gold
             // PR 19735). A zero in a relocated range is a placeholder: keep RISC-V ADD/SUB differences.
             let extent = (!policy.lld || policy.header)
@@ -743,8 +749,7 @@ fn parse_records<'link, const HEADER: bool>(
     }
     // Anything left must lie past the records (after a terminator), in
     // order; else the table was out of order.
-    let rest = &relas.slice(next_rela..);
-    if rest.first().is_some_and(|r| (r.r_offset as usize) < walked_end) || !rest.is_sorted_by_key(|r| r.r_offset) {
+    if !relocs::ordered_after(&RelocOffsets(*relas), next_rela, walked_end) {
         return Ok(None);
     }
     // LLD splits `.eh_frame` into CIEs and FDEs up to a zero terminator and
@@ -753,6 +758,7 @@ fn parse_records<'link, const HEADER: bool>(
     // EH-garbage-collection probe writes `.long .L0` as the whole section).
     // GNU ld also refuses to parse such a section; see
     // clanker-docs/compatibility.md.
+    let rest = &relas.slice(next_rela..);
     if !rest.is_empty() && policy.lld {
         relocations_outside_records(rest)?;
     }
@@ -777,26 +783,28 @@ fn relocations_outside_records(rest: &Relocations<'_>) -> Result<()> {
     }
     Ok(())
 }
+struct Owners<'a>(&'a [Rec]);
+impl cies::Owned for Owners<'_> {
+    fn count(&self) -> usize {
+        self.0.len()
+    }
+    fn cie(&self, record: usize) -> Option<u32> {
+        let record = &self.0[record];
+        (!record.is_cie()).then_some(record.payload.0)
+    }
+}
+
 /// Compact both CIE ordinals and key storage after GNU drops dead FDE owners.
 fn retain_live_cies(records: &mut Vec<Rec>, keys: &mut Vec<CieKey<'_>>) {
-    let mut ordinals = vec![u32::MAX; keys.len()];
-    for record in records.iter().filter(|record| !record.is_cie()) {
-        ordinals[record.payload.0 as usize] = 0;
-    }
-    let mut next = 0;
-    for ordinal in &mut ordinals {
-        if *ordinal == 0 {
-            *ordinal = next;
-            next += 1;
-        }
-    }
-    records.retain(|record| ordinals[record.payload.0 as usize] != u32::MAX);
+    let mut ordinals = vec![cies::DEAD; keys.len()];
+    cies::renumber(&Owners(records), &mut ordinals);
+    records.retain(|record| ordinals[record.payload.0 as usize] != cies::DEAD);
     for record in records {
         record.payload = CieIndex(ordinals[record.payload.0 as usize]);
     }
     let mut index = 0;
     keys.retain(|_| {
-        let keep = ordinals[index] != u32::MAX;
+        let keep = ordinals[index] != cies::DEAD;
         index += 1;
         keep
     });

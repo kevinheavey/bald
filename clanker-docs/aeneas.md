@@ -320,6 +320,11 @@ The suite replaced 377 Kani harnesses:
   [CacheStage](../verification/aeneas/CacheStage.lean): what was written to a cache reads
   back, and damage that a checksum covers is noticed. [What this
   assumes](cache-wire.md#what-a-link-gets-from-a-cache).
+  [NotesRead](../verification/aeneas/NotesRead.lean) and
+  [NotesWrite](../verification/aeneas/NotesWrite.lean): so do the files that a link read.
+  [CacheLookup](../verification/aeneas/CacheLookup.lean): an entry about another object is refused.
+  [CacheGc](../verification/aeneas/CacheGc.lean) and [PatchHead](../verification/aeneas/PatchHead.lean):
+  the GC table and the header of a patch are read only as their bytes say.
 - [ExactRead](../verification/aeneas/ExactRead.lean): a cache candidate is used only if
   exactly the expected bytes were read, for any number of short reads and interruptions
   (Kani checked three). It takes from rustix that a read appends the bytes it counts.
@@ -403,6 +408,11 @@ The suite replaced 377 Kani harnesses:
   without a relink cache or an archive scan before it.
 - [GroupShards](../verification/aeneas/GroupShards.lean): `by_shard` lists the section groups of each
   shard in the order of the file.
+- [GroupRead](../verification/aeneas/GroupRead.lean): `read_group` keeps the members, the COMDAT flag and the hash of the
+  signature that the reference reads. The signature can be the name of a symbol or, for an unnamed section symbol, of its section.
+  [GroupCopies](../verification/aeneas/GroupCopies.lean): `places` gives each unaligned group its own part of one buffer, and
+  `copies` fills it with the words of that group. [GroupList](../verification/aeneas/GroupList.lean) joins them for all groups of a
+  file under 4 GiB without a relink cache. `is_aligned` is arbitrary, so the theorems hold wherever the file lies in memory.
 - [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the
   reference decodes it to the same rows, for any table, and no symbol is above the maximum that
   it returns. The model of `MaybeUninit` fails on a slot that was not written.
@@ -452,11 +462,12 @@ The suite replaced 377 Kani harnesses:
   [TableWrites](../verification/aeneas/TableWrites.lean): after a member's definitions have been
   written, the byte of a name again records the strongest loaded one, if each write stores what
   `Definition::promotion` returns.
-  [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions loads
-  the members that the reference loads as it goes through the archives and groups, in any queue
-  order, if they [agree with GNU ld's visits](link-resolve.md#proof-structure). Its steps are
-  written by hand after `serial_step` and `append_rows`, which do not translate, and it takes
-  the contents of the table and of the live flags as given.
+  [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions and
+  reports no contested name loads the members that the reference loads as it goes through the
+  archives and groups, in any queue order. Its steps are written by hand after `serial_step`,
+  `append_rows` and the claims of `Chosen`, which do not translate, and it takes the contents of
+  the table and of the live flags as given. It leaves out tentative definitions, and archives
+  with a name in two members.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
   files that `keeps_seed` keeps.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
@@ -593,6 +604,15 @@ The suite replaced 377 Kani harnesses:
   end. The class does not matter in the sections that GNU ld's own script writes. So a link has one section for each key, in the
   order in which its inputs bring the keys (`order_exact`). [HintedNames](../verification/aeneas/HintedNames.lean) has the same
   lookup for LLD mode, where only the name counts.
+  [StoreInput](../verification/aeneas/StoreInput.lean): `store` adds an input to the section that it joins.
+  [StoreLink](../verification/aeneas/StoreLink.lean) puts lookup and store together for all inputs of an x86-64 link without a
+  linker script, for each lookup that keeps to `Rule`. [StoreGnu](../verification/aeneas/StoreGnu.lean) and
+  [StoreLld](../verification/aeneas/StoreLld.lean) prove `Rule` for the two modes (`gnu_laid`, `lld_laid`). There is one section
+  for each key, in the order in which the inputs bring the keys. Each section holds exactly the inputs with its key, in the
+  order of the link and packed as if no other section existed. So each input is aligned, lies inside its section and ends before
+  the next one starts. The section has the strictest alignment and all permissions that its inputs ask for, and is zero-filled
+  only if each input is. The Lean relation `Filled` stands for the serial loop. The closures around the two calls in `bin_impl`,
+  which read the headers and handle scripts, groups and `-r`, are not translated.
   [RankBands](../verification/aeneas/RankBands.lean) and [RankNames](../verification/aeneas/RankNames.lean): the rank of every
   output section, which is also the rank of the dynamic merge proofs.
   [SectionKeys](../verification/aeneas/SectionKeys.lean) and [SectionOrder](../verification/aeneas/SectionOrder.lean): the final
@@ -684,6 +704,8 @@ The suite replaced 377 Kani harnesses:
   saved in a replacement record read back in order, for any number and length (Kani
   checked two short ones). The reader accepts nothing but the empty trailer and what
   the writer makes.
+- [RelinkRecord, RelinkJoin and RelinkOptions](link-cache.md#when-a-patch-may-be-tried): what Bald has checked of the
+  command, output, inputs and options when it patches an earlier ELF output.
 - [ImageSame](../verification/aeneas/ImageSame.lean): the incremental PE route's `same` says
   whether two images have equal bytes, for any division among [threads](#parallel-code).
 - [RiscvPatchCode](../verification/aeneas/RiscvPatchCode.lean) and
@@ -1094,7 +1116,8 @@ Rust test for each fix. Bald's scripts use those fixes once the pin includes tha
 
 **Rewrites.** Aeneas translates each of these and Lean accepts the result, on a small program with
 the same shape. The first two were also tried on a copy of the function itself.
-None is applied to Bald, so check behavior and speed when you do.
+They are for code where they cost nothing. Otherwise [fix the fork](lean-linker-roadmap.md#streams-75-to-95-prove-an-elf-link)
+and leave Bald's faster code as it is.
 
 | Rust that fails | Functions | Write instead |
 | --- | --- | --- |
@@ -1275,6 +1298,15 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   becomes zero. The renderer gets a slice of one record, so Rust's borrow checker keeps it from the others.
   This proof and FrameRuns take the offset and length of each record from a list. It is not proved that `Written`
   in `bald-output-apply-eh` gives those of the plan, nor what its `Renderer` writes in a record.
+- [FrameRelocs](../verification/aeneas/FrameRelocs.lean) checks which relocations `parse_records` gives to a record of
+  an input `.eh_frame` (`relocs::inside`), and the check after its walk (`relocs::ordered_after`). By `shares_exact`,
+  if the check passes, each record has all relocations inside it and no other, also if the table is out of order. By
+  `in_order_passes`, a table in order passes. It assumes that the walk visits adjacent records from offset 0
+  (`Walk`), not derived from `parse_records`, and that `RelocOffsets` gives the offsets of the table.
+- [FrameCies](../verification/aeneas/FrameCies.lean) checks how `parse_records` finds the CIE of an FDE. By
+  `owner_exact` and `find_exact`, it is the one at the offset that the FDE's pointer means, also through the shortcut
+  for the first and last CIE. This takes the hash map to have each CIE at its own offset. By `keeps_owner`, an FDE
+  still names its CIE after `retain_live_cies` drops unused ones, if `Vec::retain` keeps the order (`survivors`).
 - [FrameTouches](../verification/aeneas/FrameTouches.lean) derives the field `touches` of `Unwound`, if the writer
   changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;
@@ -2252,16 +2284,19 @@ both overflow modes.
 
 ### Merged strings and constants
 
-These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-equal`, `layout-bin-merge-dedup`, `layout-bin-merge-parts` and `layout-bin-merge-finish`. The second translates
-functions of six crates together, since one table passes through all of them.
+These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup`, `layout-bin-merge-equal` and `layout-bin-merge-finish`. The second translates
+functions of nine crates together, since one table passes through all of them.
 
 - [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
 - [MergeSplit](../verification/aeneas/MergeSplit.lean) and [MergeWide](../verification/aeneas/MergeWide.lean): `split`
   reports the strings or constants of a section in order, with their hashes. They cover the section, and
   each string ends at its first zero unit, for units of any size.
 - [MergeParts](../verification/aeneas/MergeParts.lean): a section of 2 MiB or more is cut only between strings, and the scans
-  of its parts together are a scan of the whole. Sorting the parts into shards (`bucket`) is not covered: it
-  keeps mutable borrows in a vector.
+  of its parts together are a scan of the whole.
+- [MergeFill](../verification/aeneas/MergeFill.lean), [MergeDeal](../verification/aeneas/MergeDeal.lean) and
+  [MergeParallel](../verification/aeneas/MergeParallel.lean): several workers scan those parts and sort them into shards (`bucket`).
+  On every schedule this gives a good scan of the section, as one worker does, and of the same fragments,
+  since a section can be cut in only one way.
 - [MergeBucket](../verification/aeneas/MergeBucket.lean) and [MergeOrder](../verification/aeneas/MergeOrder.lean): the
   counting sort by shard gives every fragment its own record, and `in_order` finds them in input order again.
   [MergeLength](../verification/aeneas/MergeLength.lean): a record has its fragment's length, also above 2,046 bytes.
@@ -2272,24 +2307,43 @@ functions of six crates together, since one table passes through all of them.
 - [MergeExpand](../verification/aeneas/MergeExpand.lean): a section's table has the result of each fragment in input order.
 - [MergeStarts](../verification/aeneas/MergeStarts.lean): the compact table for lookups has the same results. If a
   lookup answers, the answer is right, whatever the radix index says. That it answers for each offset is not proved.
+  [MergeRadix](../verification/aeneas/MergeRadix.lean): the compact index never needs more than 16 bits for an entry.
 - [MergeClasses](../verification/aeneas/MergeClasses.lean): sections share a table exactly if they have one representative.
   After the garbage collector has dropped some of them, that is the first one left of the same class. That the
   sections of a class have equal bytes is in [MergeEqual](../verification/aeneas/MergeEqual.lean), for a hash table
   that calls `WholeKey::same` before it reports an earlier section.
+  [MergeKept](../verification/aeneas/MergeKept.lean): Bald finds the scans
+  of the sections that are left, exactly if only others were dropped. It always drops whole sections and never single fragments.
+- [MergeGroups](../verification/aeneas/MergeGroups.lean), [MergeShelf](../verification/aeneas/MergeShelf.lean) and
+  [MergeGrouped](../verification/aeneas/MergeGrouped.lean): the route for giant links, which sorts and places the records of many
+  sections at once (`bald-layout-bin-merge-grouped`). Each fragment has a row of its own, and it
+  rests in its shard as on the other route. The table compares whole second hashes here, so its keys differ (`PairOf`).
+  [MergeRecorded](../verification/aeneas/MergeRecorded.lean): the scan gives each fragment one record, with its section, number and start.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
 - [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each
-  aligned. An empty shard gets no place, so `Laid` says nothing about it.
+  aligned. An empty shard gets no place, so `Laid` says nothing about it. `rebase` then adds the base of a row's shard.
+  [MergeStageGrouped](../verification/aeneas/MergeStageGrouped.lean) makes the `Pool` of a name from the shards of the grouped route.
+- [MergeSections](../verification/aeneas/MergeSections.lean) goes back from the shards to one section on the ordinary route: each
+  row of its table has the place that `merge_shard` gave the fragment, for tables that compare bytes or hashes, and for those
+  that are only made when a relocation needs them. [MergeStageSections](../verification/aeneas/MergeStageSections.lean) makes the `Pool` of a name from this.
 - [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
   table of each output name has every fragment where its result says. This holds for any table whose steps are
   `Honest`. The two that Bald uses hold `hashbrown`'s table and lists of borrowed bytes, so they are modeled in Lean
   (`exactMerge`, `hashedMerge`).
+- These functions also return, on what the stage gives them. For the scan, the sort and the class tables the theorems above say so.
+  [MergeProbe](../verification/aeneas/MergeProbe.lean) proves that a probe of the hash table ends, since a free slot is always left,
+  and [MergeDedupEnds](../verification/aeneas/MergeDedupEnds.lean), [MergeExactEnds](../verification/aeneas/MergeExactEnds.lean),
+  [MergeLengthEnds](../verification/aeneas/MergeLengthEnds.lean), [MergeShelfEnds](../verification/aeneas/MergeShelfEnds.lean),
+  [MergeStartsEnds](../verification/aeneas/MergeStartsEnds.lean) and [MergeShardEnds](../verification/aeneas/MergeShardEnds.lean) cover the
+  two loops, the lengths, the grouped route, the tables for lookups and a whole shard. The model of a result word says what it ends up as, so the loops return for some words, not for all.
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
   lists what the callers of these functions still have to do right.
 
 [What they assume](lean-linker-roadmap.md#stream-10-rust-equivalence) is in the roadmap. They use
 [PartialLoop](../verification/aeneas/PartialLoop.lean), whose `Gives m p` says that whatever `m` returns has the property `p`. A loop then
 needs an invariant but no measure. It says nothing about a function that fails or runs forever.
+[LoopEnds](../verification/aeneas/LoopEnds.lean) has `Ends m p`, which says that `m` returns such a value. Its loops need a measure too.
 
 The Rust was changed for this. On a million strings the times of the loops stayed within the noise, and the exact loop
 runs 2 to 4% more instructions:
@@ -2297,6 +2351,11 @@ runs 2 to 4% more instructions:
 - The two loops take their hash table and list of writes as private traits, because Aeneas rejects `entry` and
   a loop that pushes borrows. Give each constant parameter its own table type: with one type for both values of `CHECK_ALIGN`, rustc no longer
   inlined the probe, and the loop took 65% longer.
+- `bucket` gave each worker a vector of `&mut` slices, which Aeneas rejects. The loop of one worker now writes through a private
+  trait, and only `fill_all`, which cuts the slices and starts the workers, has a [model](../scripts/crates-aeneas-elf.toml) instead of a translation.
+  The sort runs 12% more instructions, in the same time.
+- The closure of `scan_group` is a method of a small struct (`Recorder`). The scan runs 3% fewer instructions.
+- The table for giant links has no lifetime any more. It never held a borrow, and Aeneas rejects a slice of tables that have one.
 - `LinkStorage` has methods for what `with_arena` closures did, and `in_order` returns a struct instead of a closure.
 
 `seconds` in a catalog entry is the time that a crate added to its CI job in a measured run. Only crates with much slower
@@ -2356,6 +2415,10 @@ calls it before its own loop, which then has nothing left to do for a covered li
   [ScriptLists](../verification/aeneas/ScriptLists.lean) gives the commands, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) shows that
   `ScriptSource.resolve` reads the same names with the same `AS_NEEDED` and groups. The Rust test `library_scripts` compares it
   with the general parser on 200,000 texts.
+- [ScriptRanks](../verification/aeneas/ScriptRanks.lean) in the shared entry `input-rank`: `EntryRanks::next` gives the names in a script their
+  ranks. Neighbours share a rank exactly if they are in one GROUP (`ranks_alike`), and a script inside a group passes
+  its own rank on (`next_outer`). For the inputs of the command, `scan_ranks_count` in
+  [InputRanks](../verification/aeneas/InputRanks.lean) says the same.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.

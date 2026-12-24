@@ -84,6 +84,9 @@ pub fn emit(
             llvm_args: &[],
         },
     )?;
+    for warning in compiler.take_warnings() {
+        eprintln!("bald: warning: {warning}");
+    }
     let output = Path::new(output);
     let mut files = Vec::new();
     if options.emit_llvm {

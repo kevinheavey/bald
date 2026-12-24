@@ -1,14 +1,13 @@
-import LayoutBinHinted
-import HintedNames
+import LayoutBinSerial
+import Straight
 
 /-! GNU mode's choice of an output section. An input goes into the first section with its name and its class, or adds one
 at the end. The class says if the section is allocated, if it is excluded, and if it is a note or has no bytes in the file.
 In the sections that GNU ld's own script writes, the class does not matter. -/
 open Aeneas Aeneas.Std Result
-open bald_layout_bin_hinted
+open bald_layout_bin_serial
 open bald_layout_script_types (OutSecs)
 open bald_layout_merge_types (OutputSection OutputSectionId)
-open HintedNames (bound)
 namespace OutputLookup
 -- The two builds of the crates do not need the same steps.
 set_option linter.unusedSimpArgs false
@@ -16,6 +15,30 @@ set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 
 private theorem same_ok {α : Type} {a b : α} (h : (ok a : Result α) = ok b) : a = b := by simpa using h
+
+/-- The section that a name is bound to. -/
+def bound (out : OutSecs) (n : Slice Std.U8) : Option OutputSectionId := (out.by_name.find? (·.1 = n)).map (·.2)
+
+theorem script_total (s : OutputSection) : ∃ o, OutputSection.script_index s = ok o := by
+  have host : ∃ h, bald_layout_merge_types.SectionOrigin.HOST = ok h := by
+    unfold bald_layout_merge_types.SectionOrigin.HOST
+    exact ⟨_,Straight.shl _ _ (by decide)⟩
+  obtain ⟨h,isH⟩ := host
+  unfold OutputSection.script_index OutputSection.script_id
+  cases s.script_command with
+  | none => exact ⟨none,by simp [core.option.Option.filter,core.option.Option.map]⟩
+  | some c =>
+    have pos : c.inner.val.val ≠ 0 := c.inner.property
+    obtain ⟨d,sub1,sub2,_⟩ := Straight.minus32 c.inner.val 1#u32 (by simp; omega)
+    simp only [core.option.Option.filter,
+      bald_layout_merge_types.OutputSection.script_id.closure.Insts.CoreOpsFunctionFnOnceTupleShared1SectionOriginBool.call_once,
+      core.num.nonzero.NonZero.get,core.num.nonzero.ZeroablePrimitiveU32,isH,lift,bind_ok]
+    by_cases b : c.inner.val &&& h = 0#u32
+    · simp [b,core.option.Option.map,
+        bald_layout_merge_types.OutputSection.script_id.closure_1.Insts.CoreOpsFunctionFnOnceTupleSectionOriginScriptCommandId.call_once,
+        bald_layout_merge_types.OutputSection.script_index.closure.Insts.CoreOpsFunctionFnOnceTupleScriptCommandIdUsize.call_once,
+        core.num.nonzero.NonZero.get,sub1,sub2,lift]
+    · simp [b,core.option.Option.map]
 
 /-! # The class of a section -/
 
@@ -233,7 +256,7 @@ private theorem empty_exact (n : Slice Std.U8) (f : Std.U64) (t : Std.U32) : ∃
     bald_address_domains.FileOffset.new,bind_ok]
   exact ⟨_,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-private theorem next_id (v : alloc.vec.Vec OutputSection) (h : v.val.length < 2^32) :
+theorem next_id (v : alloc.vec.Vec OutputSection) (h : v.val.length < 2^32) :
     ∃ i, OutputSectionId.from_usize_unchecked (alloc.vec.Vec.len v) = ok i ∧ i.val = v.val.length := by
   have len : (alloc.vec.Vec.len v).val = v.val.length := by simp
   have val : (UScalar.cast .U32 (alloc.vec.Vec.len v) : Std.U32).val = v.val.length := by
@@ -254,7 +277,7 @@ private theorem id_of (k : Std.Usize) (h : k.val < 2^32) : ∃ i, OutputSectionI
   simp only [lift,bind_ok]
   try exact Straight.pass (Straight.holds _ (by rw [UScalar.le_equiv,top]; omega)) _
 
-private theorem at_index (v : alloc.vec.Vec OutputSection) (i : OutputSectionId) (h : i.val < v.val.length) :
+theorem at_index (v : alloc.vec.Vec OutputSection) (i : OutputSectionId) (h : i.val < v.val.length) :
     ∃ j : Std.Usize, OutputSectionId.index i = ok j ∧
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice OutputSection) v j = ok v.val[i.val] := by
   have val : (UScalar.cast .Usize i : Std.Usize).val = i.val := by simp
@@ -285,14 +308,14 @@ private theorem extended {out out' : OutSecs} (t : Table out) (s : OutputSection
     · exact t.plain x h
     · exact p
 
-private theorem bound_low {out : OutSecs} (t : Table out) {n : Slice Std.U8} {j : OutputSectionId} (h : bound out n = some j) :
+theorem bound_low {out : OutSecs} (t : Table out) {n : Slice Std.U8} {j : OutputSectionId} (h : bound out n = some j) :
     ∃ low : j.val < out.secs.val.length, named n out.secs.val[j.val] = true ∧ ∀ k (l : k < j.val), named n out.secs.val[k] = false := by
   have f := t.first n
   rw [h,Option.map_some,eq_comm,List.findIdx?_eq_some_iff_getElem] at f
   obtain ⟨low,a,b⟩ := f
   exact ⟨low,a,fun k l => by simpa using b k l⟩
 
-private theorem bound_new (out : OutSecs) (n : Slice Std.U8) (flags : Std.U64) (ty : Std.U32) (t : Table out)
+theorem bound_new (out : OutSecs) (n : Slice Std.U8) (flags : Std.U64) (ty : Std.U32) (t : Table out)
     (room : out.secs.val.length + 1 < 2^32) (free : bound out n = none) :
     ∃ i out', out.bound_or_added n flags ty = ok ((i,true),out') ∧ Added out out' n flags ty i := by
   obtain ⟨a,isA,av⟩ := next_id out.secs (by omega)
@@ -308,7 +331,7 @@ private theorem bound_new (out : OutSecs) (n : Slice Std.U8) (flags : Std.U64) (
     · subst h; simp [bound,sn,av,f]
     · simp [bound,sn,h]
 
-private theorem bound_old (out : OutSecs) (n : Slice Std.U8) (flags : Std.U64) (ty : Std.U32) (t : Table out)
+theorem bound_old (out : OutSecs) (n : Slice Std.U8) (flags : Std.U64) (ty : Std.U32) (t : Table out)
     (room : out.secs.val.length + 1 < 2^32) (j : OutputSectionId) (h : bound out n = some j) :
     out.bound_or_added n flags ty = ok ((j,false),out) := by
   obtain ⟨a,isA,av⟩ := next_id out.secs (by omega)
@@ -348,7 +371,7 @@ def Picks (own : Bool) (out : OutSecs) (n : Slice Std.U8) (flags : Std.U64) (ty 
   | some k => ∃ i, r = ok (i,out) ∧ i.val = k
   | none => ∃ i out', r = ok (i,out') ∧ Added out out' n flags ty i
 
-private noncomputable def free (s : OutputSection) : Bool := (HintedNames.script_total s).choose.isNone
+private noncomputable def free (s : OutputSection) : Bool := (script_total s).choose.isNone
 
 private noncomputable def sought (n : Slice Std.U8) (c : Class) (s : OutputSection) : Bool :=
   named n s && (decide (cls s.flags s.sh_type = c) && free s)
@@ -356,8 +379,8 @@ private noncomputable def sought (n : Slice Std.U8) (c : Class) (s : OutputSecti
 private theorem sought_run (n : Slice Std.U8) (flags : Std.U64) (ty : Std.U32) (s : OutputSection) :
     OutSecs.orphan_class.closure.Insts.CoreOpsFunctionFnMutTupleShared2OutputSectionBool.call_mut (n,flags,ty) s =
       ok (sought n (cls flags ty) s,(n,flags,ty)) := by
-  obtain ⟨o,run⟩ : ∃ o, o = (HintedNames.script_total s).choose := ⟨_,rfl⟩
-  have call := (HintedNames.script_total s).choose_spec
+  obtain ⟨o,run⟩ : ∃ o, o = (script_total s).choose := ⟨_,rfl⟩
+  have call := (script_total s).choose_spec
   change (do
     let word ← alloc.boxed.AsRefBox.as_ref s.name
     let b ← core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 word n
@@ -385,7 +408,7 @@ private theorem orphan_exact (own : Bool) (out : OutSecs) (n : Slice Std.U8) (fl
     apply findIdx?_same
     intro s h
     have f : free s = true := by
-      have call := same_ok ((plain_index (t.plain s h)).symm.trans (HintedNames.script_total s).choose_spec)
+      have call := same_ok ((plain_index (t.plain s h)).symm.trans (script_total s).choose_spec)
       unfold free; rw [← call]; rfl
     simp only [takes,sought,other,f,Bool.false_or,Bool.and_true]
   have find := core.slice.iter.IteratorSliceIter.position_eq
@@ -523,7 +546,7 @@ inductive Binned (own : Bool) : OutSecs → List Input → List OutputSectionId 
 private theorem named_map (n : Slice Std.U8) (xs : List OutputSection) : xs.findIdx? (named n) = (xs.map (·.name)).findIdx? (fun m => decide (m = n)) := by
   rw [List.findIdx?_map]; rfl
 
-private theorem Keeps.table {own : Bool} {out out' : OutSecs} (h : Keeps own out out') (t : Table out) : Table out' := by
+theorem Keeps.table {own : Bool} {out out' : OutSecs} (h : Keeps own out out') (t : Table out) : Table out' := by
   refine ⟨fun n => ?_,h.plain⟩
   rw [named_map,h.called,← named_map,← t.first]
   simp only [bound,h.names]
@@ -531,7 +554,7 @@ private theorem Keeps.table {own : Bool} {out out' : OutSecs} (h : Keeps own out
 /-- The keys with one more, unless it is there already. -/
 def insert' {α : Type} [DecidableEq α] (ks : List α) (k : α) : List α := if k ∈ ks then ks else ks ++ [k]
 
-private theorem step (own : Bool) (out : OutSecs) (x : Input) (t : Table out) (room : out.secs.val.length + 1 < 2^32) :
+theorem step (own : Bool) (out : OutSecs) (x : Input) (t : Table out) (room : out.secs.val.length + 1 < 2^32) :
     ∃ i out', out.get_or_add own x.called x.flags x.kind = ok (i,out') ∧ Table out' ∧ keys own out' = insert' (keys own out) (x.key own) ∧
       (keys own out')[i.val]? = some (x.key own) ∧ out'.secs.val.length ≤ out.secs.val.length + 1 := by
   have pick := get_exact own out x.called x.flags x.kind t room
@@ -588,7 +611,7 @@ theorem binned_exact (own : Bool) {out last : OutSecs} {xs : List Input} {is : L
     rw [b,← is_]
     rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp here).1]; exact here
 
-private theorem inserts_dups {α : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (xs : List α) : xs.foldl insert' [] = xs.eraseDups := by
+theorem inserts_dups {α : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (xs : List α) : xs.foldl insert' [] = xs.eraseDups := by
   induction xs using List.reverseRecOn with
   | nil => rfl
   | append_singleton xs x ih =>

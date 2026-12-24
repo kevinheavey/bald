@@ -12,7 +12,8 @@ use anyhow::Result;
 use bald_elf_ppc64::toc_switch::{ADDRESS_LIMIT, MAX_TOCS};
 use bald_elf_ppc64::{
     R_PPC64_GOT_DTPREL16_DS, R_PPC64_GOT_TLSGD16, R_PPC64_GOT_TLSLD16, R_PPC64_GOT_TPREL16_DS, R_PPC64_GOT16,
-    R_PPC64_GOT16_DS, R_PPC64_REL24, V1_DESCRIPTOR, rtype_name, toc_relative16,
+    R_PPC64_GOT16_DS, R_PPC64_REL14, R_PPC64_REL14_BRNTAKEN, R_PPC64_REL14_BRTAKEN, R_PPC64_REL24, V1_DESCRIPTOR,
+    rtype_name, toc_relative16,
 };
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR};
 use bald_got_key::GotEntry;
@@ -49,7 +50,9 @@ fn toc_output(layout: &Layout<'_>) -> Option<OutputSectionId> {
         let end = own.addr + own.size;
         let host = |id: &OutputSectionId| {
             let section = &outsecs[*id];
+            // `.tbss` takes no addresses: what follows it lies "in" it.
             Some(*id) != got
+                && !section.is_nobits()
                 && section.size > own.size
                 && section.addr <= own.addr
                 && end <= section.addr + section.size
@@ -130,7 +133,14 @@ pub fn plan<'link>(
     }
     share_sections(&mut plan, files, layout, folds);
     plan.users = toc_users(par, files, layout, calls)?;
-    Ok(Some(plan))
+    // `bald_ppc64_tocs::folds` keeps nearly all of these apart: a file calls
+    // its own functions without a `nop`, and an ELFv1 descriptor holds its
+    // file's TOC pointer.
+    let shared = folds.iter().any(|fold| {
+        let own = usize::from(plan.files[fold.removed().file().index()]);
+        own != plan.group(fold.representative()) && plan.users.contains(&fold.representative())
+    });
+    Ok((!shared).then_some(plan))
 }
 
 /// The pieces of `.init` and `.fini` run on into each other with one r2, and
@@ -183,10 +193,12 @@ fn group(
         index.map(|index| (file, index))
     })?;
     let align = files[file].sections[index].sh_addralign;
-    (align >= 8 || bytes == 0).then(|| Group {
+    // Slots before a section that need not be aligned get room to be.
+    let slack = if align < 8 && bytes != 0 { 8 } else { 0 };
+    Some(Group {
         start: Start::Input(InputSectionId::from_usize_unchecked(file, index)),
         entries,
-        bytes: bytes.next_multiple_of(align.max(1)),
+        bytes: (bytes + slack).next_multiple_of(align.max(1)),
     })
 }
 
@@ -275,7 +287,11 @@ fn toc_users<'link>(
                     if uses {
                         break;
                     }
-                    if rela.rtype() != R_PPC64_REL24 || rela.sym() as usize >= object.symbols.len() {
+                    let branch = matches!(
+                        rela.rtype(),
+                        R_PPC64_REL24 | R_PPC64_REL14 | R_PPC64_REL14_BRTAKEN | R_PPC64_REL14_BRNTAKEN
+                    );
+                    if !branch || rela.sym() as usize >= object.symbols.len() {
                         continue;
                     }
                     let symbol = SymbolId::from_u32(rela.sym());
@@ -360,7 +376,10 @@ pub fn resolve<'link>(
         let lost = || bald_error::internal("a ppc64 TOC lost its place");
         let output = output.ok_or_else(lost)?;
         let offset = end.checked_sub(group.bytes).ok_or_else(lost)?;
-        let start = outsecs[output].addr + offset;
+        let address = outsecs[output].addr;
+        let start = address + offset;
+        let start = if group.entries.is_empty() { start } else { start.next_multiple_of(8) };
+        let offset = start - address;
         owned.push((output, offset, end));
         starts.push(start);
         pointers.push((start & !0xff) + 0x8000);

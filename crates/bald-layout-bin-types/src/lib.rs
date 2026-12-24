@@ -323,8 +323,8 @@ impl<'link> Bin<'link> {
 /// classification pre-pass (gc rewrites the masks after resolve, so
 /// packing must see the final ones), plus — computed concurrently with
 /// the gc mark itself — the content-only merge-fragment prescan. The sweep
-/// retains SHF_MERGE containers; the serial tail later filters their
-/// fragments using the completed ordinary-section liveness graph.
+/// drops SHF_MERGE sections whole, and `Prescanned::reconcile` then takes
+/// them out of that prescan.
 pub enum PreLayout<'link> {
     /// Completed binning for links whose discard masks are already final.
     Core(Box<BinCore<'link>>),

@@ -41,11 +41,11 @@ pub fn notes(object: &Elf<'_>) -> u64 {
 }
 
 /// The first section of `object` that no patch writes
-/// (`bald_elf64_view::uncopied`).
+/// (`bald_elf64_uncopied`).
 pub fn uncopied<'a>(object: &Elf<'a>) -> Option<&'a [u8]> {
     object.sections.iter().enumerate().find_map(|(i, section)| {
         let name = object.section_name(i).unwrap_or_default();
-        bald_elf64_view::uncopied::uncopied(section.kind, section.flags, section.size, name).then_some(name)
+        bald_elf64_uncopied::uncopied(section.kind, section.flags, section.size, name).then_some(name)
     })
 }
 

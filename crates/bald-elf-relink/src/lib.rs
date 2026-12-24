@@ -1,10 +1,11 @@
 use anyhow::{Context as _, Result};
 use bald_args_common::IcfArg;
-use bald_args_elf::{DebugCompress, LinkArgs};
-use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict};
+use bald_args_elf::{DebugCompress, ElfArgs, LinkArgs};
+use bald_fast_relink_plan::{FastPatchPlan, FastRelinkMiss, FastVerdict};
 use bald_fast_relink_probe::{
     cached_fast_relink_with_routes, cached_fast_relink_within, cached_null_relink, renames_are_name_free,
 };
+use bald_input_cache_patch::PatchPlan;
 use bald_input_cache_state as input_cache;
 use bald_input_load::InputContext;
 use bald_output_io::OutputTransaction;
@@ -34,7 +35,8 @@ pub fn cached<'cmd>(par: &bald_par::Par, context: &InputContext<'_>, args: &Link
     let replaced = unmoved::Replaced::new(cache);
     let (mut verdict, lazy) = match bald_relink_lazy_patch::prepare(par, cache, args) {
         None => (prove(par, cache, args, &mut retry, &replaced), None),
-        Some(Ok(bald_relink_lazy_patch::Proved::Null(plan))) => (FastVerdict::Null(plan), None),
+        // (`prove` checks the renames of the others, and a lazy patch has none.)
+        Some(Ok(bald_relink_lazy_patch::Proved::Null(plan))) => (name_free(cache, FastVerdict::Null(plan)), None),
         Some(Ok(bald_relink_lazy_patch::Proved::Patch(patch))) => (FastVerdict::Null(Default::default()), Some(patch)),
         Some(Err(reason)) => (FastVerdict::Full(reason), None),
     };
@@ -195,6 +197,15 @@ pub fn cached<'cmd>(par: &bald_par::Par, context: &InputContext<'_>, args: &Link
     }
 }
 
+/// `verdict`, unless the output can depend on the name of an input that it renames.
+fn name_free(cache: input_cache::CacheRead<'_>, verdict: FastVerdict) -> FastVerdict {
+    if renames_are_name_free(&verdict, cache.chroot()) {
+        verdict
+    } else {
+        FastVerdict::Full(FastRelinkMiss::InputProofFailed)
+    }
+}
+
 #[expect(clippy::wildcard_enum_match_arm)]
 fn prove<'arg: 'r, 'link: 'r, 'r>(
     par: &bald_par::Par,
@@ -233,67 +244,85 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
             args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable(),
         )
     };
-    if !renames_are_name_free(&verdict, cache.chroot()) {
-        return FastVerdict::Full(FastRelinkMiss::InputProofFailed);
+    match name_free(cache, verdict) {
+        FastVerdict::Patch(plan) => match declined(args, &plan) {
+            Some(miss) => FastVerdict::Full(miss),
+            None => FastVerdict::Patch(plan),
+        },
+        verdict => verdict,
+    }
+}
+
+/// Why a link with these options does not take `plan`, though its inputs allow it, if it does not.
+fn declined(args: &LinkArgs<'_, '_>, plan: &FastPatchPlan) -> Option<FastRelinkMiss> {
+    let (elf, output) = (args.elf, &plan.output);
+    if unpatched_tables(elf, output) {
+        return Some(FastRelinkMiss::PatchProofFailed);
     }
     // Content and section sizes are inputs to balanced ordering. A patch
     // preserves yesterday's layout, whereas unchanged inputs can still reuse it.
-    // Erratum sites depend on instruction bytes, so a code edit that keeps
-    // the layout can still need new stubs (or leave stale ones).
-    match verdict {
-        FastVerdict::Patch(_) if args.elf.layout.android_packed_relocs => {
-            FastVerdict::Full(FastRelinkMiss::PatchProofFailed)
-        }
-        FastVerdict::Patch(_) if args.elf.diagnostics.debug_names => {
-            FastVerdict::Full(FastRelinkMiss::PatchProofFailed)
-        }
+    if elf.optimization.balanced_order.enabled() {
+        return Some(FastRelinkMiss::OrderingInputsChanged);
+    }
+    if rethreads(elf, output) {
+        return Some(FastRelinkMiss::PatchProofFailed);
+    }
+    if refolds(args, plan) {
+        return Some(FastRelinkMiss::FoldingInputsChanged);
+    }
+    if recompresses(elf, output) {
+        return Some(FastRelinkMiss::CompressedOutputChanged);
+    }
+    if reindexes(args, plan) {
+        return Some(FastRelinkMiss::GdbIndexChanged);
+    }
+    if stale_fields(elf, output) {
+        return Some(FastRelinkMiss::PatchProofFailed);
+    }
+    None
+}
+
+fn unpatched_tables(elf: &ElfArgs, output: &PatchPlan) -> bool {
+    elf.layout.android_packed_relocs
+        || elf.diagnostics.debug_names
         // Partial links copy unresolved relocation fields. Size drift also
         // changes emitted symbols and relocation offsets, so it needs
         // partial-output metadata repair rather than final-image transplants.
-        FastVerdict::Patch(plan) if args.elf.output_kind.is_relocatable() && plan.output.resizes() => {
-            FastVerdict::Full(FastRelinkMiss::PatchProofFailed)
-        }
-        FastVerdict::Patch(_) if args.elf.optimization.balanced_order.enabled() => {
-            FastVerdict::Full(FastRelinkMiss::OrderingInputsChanged)
-        }
-        // A changed jump edge can leave unchanged callers threaded through
-        // yesterday's destination. Ordinary body edits preserve this proof.
-        FastVerdict::Patch(plan)
-            if args.elf.optimization.branch_to_branch && plan.output.files.iter().any(|file| file.branches_changed) =>
-        {
-            FastVerdict::Full(FastRelinkMiss::PatchProofFailed)
-        }
-        // Identical code folding is decided by section contents.
-        FastVerdict::Patch(plan) if args.common.icf != IcfArg::None && !icf::unchanged(&plan) => {
-            FastVerdict::Full(FastRelinkMiss::FoldingInputsChanged)
-        }
-        // Allocated input bodies cannot enter compressed output sections.
-        // Use member-composed facts rather than an option-wide prohibition.
-        FastVerdict::Patch(plan)
-            if (!args.elf.layout.compress_rules.is_empty()
-                && plan.output.files.iter().any(|file| file.facts().non_alloc_content()))
-                || (args.elf.layout.compress_debug != DebugCompress::None
-                    && (args.elf.output_kind.is_relocatable() || plan.output.changes_debug_sections())) =>
-        {
-            FastVerdict::Full(FastRelinkMiss::CompressedOutputChanged)
-        }
-        // A patch rewrites changed sections but not the index built from them.
-        FastVerdict::Patch(plan) if args.elf.diagnostics.gdb_index && gdb::changed(&plan, args) => {
-            FastVerdict::Full(FastRelinkMiss::GdbIndexChanged)
-        }
-        // A patch re-relocates changed sections, writing addends back into
-        // dynamic-relocation places, cannot move a section that stopped being
-        // all zeros out of BSS, nor the emitted relocations past a resize.
-        // (riscv64's default is safe: it relocates no riscv64 section.)
-        FastVerdict::Patch(plan)
-            if args.elf.layout.content.zero_to_bss
-                || args.elf.layout.content.apply_dynamic_relocs == Some(false)
-                || (args.elf.optimization.emit_relocs && plan.output.resizes()) =>
-        {
-            FastVerdict::Full(FastRelinkMiss::PatchProofFailed)
-        }
-        verdict => verdict,
-    }
+        || (elf.output_kind.is_relocatable() && output.resizes())
+}
+
+/// A changed jump edge can leave unchanged callers threaded through
+/// yesterday's destination. Ordinary body edits preserve this proof.
+fn rethreads(elf: &ElfArgs, output: &PatchPlan) -> bool {
+    elf.optimization.branch_to_branch && output.files.iter().any(|file| file.branches_changed)
+}
+
+/// Identical code folding is decided by section contents.
+fn refolds(args: &LinkArgs<'_, '_>, plan: &FastPatchPlan) -> bool {
+    args.common.icf != IcfArg::None && !icf::unchanged(plan)
+}
+
+/// Allocated input bodies cannot enter compressed output sections.
+/// Use member-composed facts rather than an option-wide prohibition.
+fn recompresses(elf: &ElfArgs, output: &PatchPlan) -> bool {
+    (!elf.layout.compress_rules.is_empty() && output.files.iter().any(|file| file.facts().non_alloc_content()))
+        || (elf.layout.compress_debug != DebugCompress::None
+            && (elf.output_kind.is_relocatable() || output.changes_debug_sections()))
+}
+
+/// A patch rewrites changed sections but not the index built from them.
+fn reindexes(args: &LinkArgs<'_, '_>, plan: &FastPatchPlan) -> bool {
+    args.elf.diagnostics.gdb_index && gdb::changed(plan, args)
+}
+
+/// A patch re-relocates changed sections, writing addends back into
+/// dynamic-relocation places, cannot move a section that stopped being
+/// all zeros out of BSS, nor the emitted relocations past a resize.
+/// (riscv64's default is safe: it relocates no riscv64 section.)
+fn stale_fields(elf: &ElfArgs, output: &PatchPlan) -> bool {
+    elf.layout.content.zero_to_bss
+        || elf.layout.content.apply_dynamic_relocs == Some(false)
+        || (elf.optimization.emit_relocs && output.resizes())
 }
 
 #[expect(clippy::too_many_arguments, reason = "Completes the fast-relink inputs with optional map output")]

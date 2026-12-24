@@ -39,6 +39,7 @@ fn replacing_an_input_definition_invalidates_cached_pdb_publics() {
     let out = bald_pe_write_plan::Placement::default().out;
     let mut symbols = Symbols {
         unresolved: FxHashSet::default(),
+        null_weak: Default::default(),
         local_import_publics: Vec::new(),
         alias_publics: Vec::new(),
         absolutes: FxHashMap::default(),

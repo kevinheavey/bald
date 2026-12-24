@@ -11,15 +11,15 @@ pub struct LtoSettings {
     /// Code generation and ThinLTO index controls for the helper.
     pub adapter: Options,
     /// `--thinlto-jobs`: ThinLTO's backend threads.
-    pub(crate) threads: Option<usize>,
+    pub threads: Option<usize>,
     /// LLVM options the plugin spelling passes on (`-basic-block-sections=`).
-    pub(crate) backend: Vec<String>,
+    pub backend: Vec<String>,
 }
 
 impl LtoSettings {
     /// Whether these need the resolution helper, which libLTO's C API (all
     /// Xcode's libLTO offers) cannot stand in for.
-    pub(crate) fn need_helper(&self) -> bool {
+    pub fn need_helper(&self) -> bool {
         let options = &self.adapter;
         options.codegen_level.is_some()
             || options.partitions.is_some()

@@ -197,7 +197,10 @@ fn compute_icf(
         keep_text_prefix: options.keep_text_prefix,
         prescan: options.prescan,
     };
-    let folds = bald_icf::compute(par, files, discarded, resolution, mode, arch, &policy)?;
+    let mut folds = bald_icf::compute(par, files, discarded, resolution, mode, arch, &policy)?;
+    if arch.is_ppc64() && !options.binding.lld {
+        bald_ppc64_tocs::folds::keep_apart(par, files, discarded, &mut folds);
+    }
     if options.print_sections {
         let mut stdout = std::io::stdout().lock();
         report_icf(files, &folds, options.binding.lld, &mut stdout)

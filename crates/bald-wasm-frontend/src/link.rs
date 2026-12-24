@@ -211,12 +211,11 @@ fn link_impl<'a>(
         objects,
         shared_definitions,
         stubs,
+        stub_requirements,
         files: input_files,
         skipped_members,
     } = bald_wasm_load::load::run(par, inputs)?;
-    for member in skipped_members {
-        diagnostics.warn(format_args!("archive member '{member}' is neither Wasm object file nor LLVM bitcode"));
-    }
+    bald_wasm_load::load::warn_skipped(diagnostics, &skipped_members);
     *files = input_files;
     if let Some(outputs) = &opts.thin_outputs {
         let dependencies = context.dependencies();
@@ -420,6 +419,7 @@ fn link_impl<'a>(
             suppressed_exports,
             timer,
             ir_references: &ir_references,
+            stub_requirements: &stub_requirements,
         },
     )?;
     let bald_wasm_gc_types::Live {

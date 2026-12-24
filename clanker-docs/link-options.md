@@ -129,7 +129,8 @@ other output they are an error.
 
 ## Out of scope
 
-Each of these gives an error that names the option.
+Each of these gives an error that names the option. [The comparison](system-link.md#comparing-other-linkers) with another
+linker's file does accept `Tbss` `Tdata` `Ttext` `section-start` and `--compress-debug-sections=zstd`.
 
 Placement, which a linker script can control: `Tbss` `Tdata` `Ttext` `Tldata-segment` `Trodata-segment` `section-start`
 `dT` `default-script` `N` `omagic` `n` `nmagic` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`

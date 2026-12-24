@@ -98,11 +98,19 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         // Validate shared descriptors once, before any parallel relocation
         // work. Slotless operands validate their own definition.
         for name in imports.tlv.keys() {
-            if let Some(&definition) = globals.get(name) {
-                anyhow::ensure!(
-                    context.is_tlv_definition(definition),
-                    "TLV relocation requires a thread-local definition"
-                );
+            if let Some(&definition) = globals.get(name)
+                && !context.is_tlv_definition(definition)
+            {
+                // The first object naming the symbol names both in the error.
+                for (oi, object) in objects.iter().enumerate() {
+                    for symbol in 0..object.symbols.len() {
+                        let symbol = bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, symbol);
+                        if object_names.get(symbol) == *name {
+                            context.validate_tlv(symbol.object(), symbol.symbol())?;
+                        }
+                    }
+                }
+                anyhow::bail!("TLV relocation requires a thread-local definition");
             }
         }
         for symbol in imports.tlv_symbol.keys() {

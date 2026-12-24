@@ -144,7 +144,7 @@ theorem started {groups : Slice ComdatGroup} {counts offsets out} (few : base (s
     simp only [by_shard_loop1.body] at step
     peel step with r next
     obtain ⟨o,it'⟩ := r
-    obtain ⟨rfl,_⟩ | ⟨rfl,lt,same_,one⟩ := range_ok next
+    obtain ⟨rfl,_⟩ | ⟨rfl,lt,same_,one⟩ := ParseRun.range_ok next
     · simp at step
     peel step with a got
     peel step with b more
@@ -173,7 +173,7 @@ theorem started {groups : Slice ComdatGroup} {counts offsets out} (few : base (s
     simp only [by_shard_loop1.body] at step
     peel step with r next
     obtain ⟨o,it'⟩ := r
-    obtain ⟨rfl,done⟩ | ⟨rfl,_⟩ := range_ok next
+    obtain ⟨rfl,done⟩ | ⟨rfl,_⟩ := ParseRun.range_ok next
     · cases same step
       dsimp only at *
       rw [show it.start.val = 16 by omega] at inv

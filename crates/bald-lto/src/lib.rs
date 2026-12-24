@@ -3,7 +3,7 @@
 
 #![cfg_attr(windows, allow(dead_code))]
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 #[cfg(unix)]
 mod plugin_copy;
@@ -154,6 +154,8 @@ struct HostState {
     wrap_symbols: Vec<*const c_char>,
     /// LDPL_ERROR messages, which fail the link once the plugin returns.
     errors: Vec<String>,
+    /// The input the plugin is reading: its messages do not name it.
+    claiming: Option<String>,
 }
 
 struct CallbackContext<'a, 'link> {
@@ -470,17 +472,10 @@ unsafe extern "C" fn cb_message(level: c_int, format: *const c_char) -> c_int {
 /// process at once, since a plugin that reports one does not expect to
 /// continue (GCC's aborts, and LLVMgold carries on with an empty result).
 fn report_message(level: c_int, text: String) -> c_int {
-    let Some(text) = bald_lto_plugin_messages::explain(text) else { return LDPS_OK };
+    let claiming = with_host_state(|host| host.claiming.clone()).flatten();
+    let Some(text) = bald_lto_plugin_messages::explain(text, claiming) else { return LDPS_OK };
     match level {
-        LDPL_FATAL => {
-            bald_lto_plugin_messages::flush_warnings();
-            eprintln!("bald: error: {text}");
-            // The message may come from one of several plugin threads.
-            #[cfg(unix)]
-            bald_process_lifetime::unix::abandon(1);
-            #[cfg(not(unix))]
-            std::process::exit(1);
-        }
+        LDPL_FATAL => bald_lto_plugin_messages::fatal(&text),
         LDPL_ERROR => {
             if with_host_state(|host| host.errors.push(text.clone())).is_none() {
                 eprintln!("bald: error: {text}");
@@ -710,7 +705,7 @@ impl<'link> LtoPlugin<'link> {
     ) -> Result<Option<usize>> {
         let data = module.bytes();
         if let Some(policy) = &mut self.section_policy {
-            policy.prepare(data)?;
+            policy.prepare(data).with_context(|| name.to_owned())?;
         }
         let claim = self.hooks.claim_file.ok_or_else(|| anyhow::anyhow!("LTO plugin registered no claim-file hook"))?;
         let retain = matches!(self.input_fd_policy, InputFdPolicy::RetainThroughFinish);
@@ -720,11 +715,13 @@ impl<'link> LtoPlugin<'link> {
         let idx = file.handle as usize;
         let v2 = self.hooks.claim_file_v2;
         let mut claimed: c_int = 0;
+        self.host.claiming = Some(name.to_owned());
         let rc = self.invoke(|| {
             // SAFETY: the typed hook was registered by this live plugin; both
             // ABI records remain writable/live for the synchronous callback.
             unsafe { invoke_claim(claim, v2, &file, &mut claimed, known_used) }
         });
+        self.host.claiming = None;
         // Drop the claim descriptor as soon as the synchronous hook returns.
         self.claims.phase = ClaimPhase::Ready;
         self.check_errors()?;
@@ -744,7 +741,7 @@ impl<'link> LtoPlugin<'link> {
             && self.claims.zero_sized_common
             && let Some(policy) = &mut self.section_policy
         {
-            policy.complete_common_sizes(data, &mut self.claims.syms[idx])?;
+            policy.complete_common_sizes(data, &mut self.claims.syms[idx]).with_context(|| name.to_owned())?;
         }
         if is_claimed && retain {
             self.claims.reopen.retain(idx, source);

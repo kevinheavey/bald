@@ -14,7 +14,7 @@ set_option maxHeartbeats 4000000
 
 def exportTarget (t : Target) : _root_.bald_elf_replace_reloc.Target :=
   ⟨t.address,t.size,t.absolute,t.got,t.import,t.canonical,t.weak_undefined,t.function,t.relaxable,
-    t.gnu_hidden,t.gnu_localized,t.body⟩
+    t.gnu_hidden,t.gnu_localized,t.body,t.pointer⟩
 
 def IsOrdinaryName (key : Bytes) : Prop :=
   bald_elf_reserved_symbols.is_linker_defined key = ok false ∧

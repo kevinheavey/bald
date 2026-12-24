@@ -7,6 +7,7 @@ use bald_input_cache_io::time_now;
 use bald_input_cache_io::{
     mtime_moves_at_writeback, mtime_moves_at_writeback_at, open_loaded_cache, touch_modified, write_all_at,
 };
+use bald_input_cache_lookup::{Object, belongs, names_in_bounds};
 use bald_input_cache_merge_scan::MergeScanEncodePlan;
 use bald_input_cache_notes::{CacheNoteRecord, cache_notes_encoded_len, encode_cache_notes};
 use bald_input_cache_prepare::{OutputGeometry, Prepared, fresh};
@@ -138,7 +139,7 @@ fn build_id_at(cache: CacheCommit<'_>) -> Option<u64> {
 /// (~30 s) after the link, which would silently expire the recorded stat;
 /// there the dirty pages are synced first. Local filesystems stamp mtime at
 /// the write fault, and syncing a multi-GB output there cost seconds per
-/// link for nothing. Then give it a precise timestamp: the kernel's coarse
+/// link for nothing. Then set its mtime (`touch_modified`): the kernel's coarse
 /// write timestamp can otherwise survive a subsequent write within the same
 /// tick. Errors are ignored: a moved mtime just means the fast path re-arms
 /// on the next link.
@@ -173,33 +174,15 @@ pub fn lookup<'link, T>(
     }
     let loaded = cache.loaded()?;
     let e = loaded.index.get(key.path.as_bytes())?;
-    (e.size == size
-        && e.mtime_ns == key.mtime_ns
-        // Size and mtime survive `cp -p`, `rsync -a` and `tar x` over an
-        // edited file; the stamp (inode and ctime) does not. The tables are
-        // derived from bytes the probe below does not cover (string table,
-        // relocations, merge sections), so a moved stamp is a miss.
-        && e.stamp == key.stamp
-        && e.nsyms as usize == symbols.len()
-        && e.first_global as usize == first_global
-        && e.strtab_len == strtab_len
-        && e.symtab_hash == symtab_hash
-        && names_in_bounds(e.unchecked_tables().globals, symbols.get(first_global..)?, st_name, strtab_len as usize)
+    let globals = symbols.get(first_global..)?;
+    let object = Object { size, count: symbols.len(), first_global, strtab_len, symtab_hash };
+    (belongs(e, &key, &object) && names_in_bounds(e.unchecked_tables().globals, globals, st_name, strtab_len as usize)
         // Last: hashing the tables is the one validator that costs.
         && e.tables_intact(loaded.key_check))
     .then(|| {
         e.validated.store(true, Ordering::Release);
         e.unchecked_tables()
     })
-}
-
-/// Whether every cached name length stays inside the string table, as the
-/// symbol-table walks that slice names by them without a check assume.
-fn names_in_bounds<T>(globals: &[GsymMeta], symbols: &[T], name: impl Fn(&T) -> u32, strtab_len: usize) -> bool {
-    globals.len() == symbols.len()
-        && globals.iter().zip(symbols).all(|(meta, symbol)| {
-            meta.len == 0 || (name(symbol) as usize).saturating_add(meta.len as usize) < strtab_len
-        })
 }
 
 /// The gc-precompute blob for a file that passed every validator during

@@ -1,3 +1,7 @@
+pub mod chase;
+pub mod late;
+pub mod roots;
+
 use bald_elf_abi::Shdr;
 use bald_elf_types::SHF_LINK_ORDER;
 use bald_gc_pre::GcPre;
@@ -142,19 +146,6 @@ impl ArmedFdeGroup {
 fn dependents<'a>(group: &'a ArmedFdeGroup, fde: &Fde) -> &'a [InputSectionId] {
     let start = fde.lsda_start as usize;
     &group.lsdas[start..start + fde.lsda_len as usize]
-}
-
-/// Conditional dependents of live functions; dead sources need no LSDA walk.
-/// Each with the live section it depends on.
-pub fn live_dependents<'a>(
-    group: &'a ArmedFdeGroup,
-    live: impl Fn(InputSectionId) -> bool + 'a,
-) -> impl Iterator<Item = (InputSectionId, InputSectionId)> + 'a {
-    group
-        .fdes
-        .iter()
-        .filter(move |fde| live(fde.func))
-        .flat_map(move |fde| dependents(group, fde).iter().map(move |&dependent| (fde.func, dependent)))
 }
 
 /// The live sections of a link, as [`expand_live_dependents`] reads and extends them.

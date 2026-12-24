@@ -144,3 +144,41 @@ fn replace_declines_an_implicit_script() {
     assert!(fresh.ends_with(" sum=110\n"), "{fresh}");
     assert_eq!(patched, fresh, "the re-placed table kept the implicit script's old bounds\n{stats}");
 }
+
+/// GHC puts a function's info table, and `-fsanitize=kcfi` its type hash,
+/// right before the entry, and both are read through the function's address.
+/// The jump a patch left at that address had `int3` before it: Haskell
+/// programs crashed after an edit.
+#[test]
+fn replace_keeps_data_before_a_function_readable_through_its_address() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    // The addresses are in the object that is not edited, and in the one that is.
+    let main = "#include <stdio.h>\nextern int f1(int), f2(int), (*table[2])(int);\nint (*kept[2])(int) = { f1, f2 };\n\
+                int main(void) { for (int i = 0; i < 2; i++)\n\
+                printf(\"%lx %lx %d\\n\", ((long *)table[i])[-1], ((long *)kept[i])[-1], kept[i](1)); return 0; }\n";
+    for sized in [true, false] {
+        let functions = |body: usize, tag: u32| {
+            let mut text = String::from(
+                "extern int f1(int), f2(int);\nint (*table[2])(int) = { f1, f2 };\n__asm__(\".text\\n\"\n",
+            );
+            for k in 1..=2 {
+                let size = if sized { format!(".size f{k}, . - f{k}\\n") } else { String::new() };
+                text += &format!(
+                    "\".p2align 3\\n.quad {tag}{k}\\n.globl f{k}\\n.type f{k}, @function\\nf{k}:\\n\
+                     .rept {body}\\nnopl 0(%rax,%rax)\\n.endr\\nleal {k}(%rdi), %eax\\nret\\n{size}\"\n"
+                );
+            }
+            text + ");\n"
+        };
+        let (patched, fresh, stats) = edit_and_relink(
+            "gcc",
+            &["-g", "-O1"],
+            &[("main.c", main), ("f.c", &functions(1, 7))],
+            ("f.c", &functions(200, 8)),
+            &["main.o", "f.o"],
+            &[],
+        );
+        assert_eq!(fresh, "51 51 2\n52 52 3\n");
+        assert_eq!(patched, fresh, "sized {sized}: the data before the functions is lost\n{stats}");
+    }
+}

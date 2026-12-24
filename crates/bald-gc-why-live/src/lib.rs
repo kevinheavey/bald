@@ -90,7 +90,9 @@ pub fn why_live(
                     if record.format() != bald_eh_frame_read::Format::Dwarf32 {
                         break;
                     }
-                    while cursor < relas.len() && relas.at(cursor).r_offset < record.offset() as u64 {
+                    // As the collector does, skip what precedes an FDE's function.
+                    let fields = if record.is_fde() { record.id_offset() + 4 } else { record.offset() };
+                    while cursor < relas.len() && relas.at(cursor).r_offset < fields as u64 {
                         cursor += 1;
                     }
                     let start = cursor;

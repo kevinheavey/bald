@@ -134,8 +134,12 @@ fn attempt(
     let performance =
         matches!(&verdict, FastVerdict::Full(miss) if miss.kind() == bald_relink_reason::Kind::Performance);
     // Stripped companions and IFC type remapping both require a full PDB rebuild.
+    // So does an import library that carries whole objects, which may be changed ones.
     // Exact null links still use the input and side-output proofs.
-    if (request.options.pdb_stripped.is_some() || request.options.ifc_debug_records && request.options.pdb.is_some())
+    let carries = request.options.out_implib.is_some() && !request.options.excluded_modules.is_empty();
+    if (carries
+        || request.options.pdb_stripped.is_some()
+        || request.options.ifc_debug_records && request.options.pdb.is_some())
         && (permission.is_some() || matches!(verdict, FastVerdict::Patch(_)))
     {
         if performance {

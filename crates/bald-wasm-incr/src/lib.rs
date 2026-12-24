@@ -272,8 +272,8 @@ fn patch_object(patch: &mut Patch<'_>, record: &mut ObjectRecord, object: &Objec
     Ok(())
 }
 
-/// Rewrite a function's span in the output: its new bytes, `nop`s up to
-/// its span before the closing `end`, and each relocated field's old output
+/// Rewrite a function's span in the output: its new bytes, filled up
+/// to its span (`fill_slot`), and each relocated field's old output
 /// bytes moved to where the field now is. Wasm code relocations do not
 /// depend on their position, so what the link wrote for one still holds.
 fn patch_code(
@@ -323,13 +323,12 @@ fn patch_code(
         return Err(format!("a function's relocations in {} changed", object.name));
     }
     let span = usize::try_from(span).map_err(|_| String::from("a span is too large"))?;
-    let mut body = vec![0x01; span];
-    let (head, end) = bytes.split_at(bytes.len().saturating_sub(1));
-    if end != [0x0b] {
+    if bytes.last() != Some(&0x0b) {
         return Err(format!("a function in {} does not end", object.name));
     }
-    body[..head.len()].copy_from_slice(head);
-    body[span - 1] = 0x0b;
+    let mut body = vec![0; span];
+    body[..bytes.len()].copy_from_slice(bytes);
+    bald_wasm_incr_fingerprint::fill_slot(&mut body, bytes.len());
     let current_offsets: Vec<u32> = moved
         .iter()
         .map(|r| location.address(r.offset as i64).and_then(|n| u32::try_from(n).map_err(Into::into)))

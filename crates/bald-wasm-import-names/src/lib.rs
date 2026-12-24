@@ -228,7 +228,13 @@ fn collect_names<'a, const ORDERED: bool>(
         let names = if lto_epoch(o, s.name) { &mut lto_names } else { &mut names };
         let (kind, first_tls, module, first_name, first) =
             names.entry(s.name).or_insert((s.kind, tls, import_module, name, (oi, si)));
-        ensure!(*kind == s.kind, "symbol kind mismatch for {}", s.name);
+        ensure!(
+            *kind == s.kind,
+            "symbol kind mismatch for {} in {} and {}",
+            s.name,
+            member(&objects[first.0].name),
+            member(&o.name)
+        );
         if *first_tls != tls {
             let ordinary = if tls { *first } else { (oi, si) };
             ensure!(bald_wasm_resolution::link::may_be_tls(objects, ordinary), "TLS attribute mismatch for {}", s.name);

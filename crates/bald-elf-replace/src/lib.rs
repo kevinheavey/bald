@@ -80,9 +80,9 @@ pub struct Options<'a> {
     pub kept: Option<Kept<'a>>,
     /// Where the image's link sent branches on to (`--branch-to-branch`).
     pub routes: &'a bald_elf_replace_routes::ValidatedBranchRoutes,
-    /// A data bound the image exports that a shared library of the link
-    /// refers to.
-    pub library_bound: Option<&'a [u8]>,
+    /// The ends of the text, data and BSS ranges that the image exports, in
+    /// order.
+    pub exported_bounds: &'a [Vec<u8>],
     /// The link packs relative relocations (`-z pack-relative-relocs`).
     pub packs_relative: bool,
 }
@@ -274,7 +274,7 @@ pub fn patch(
         order: &|k| options.order.get(&changed[k.0].key).copied().map(bald_elf_replace_copies::LinkOrder),
         recorded_order: &|k| recorded_order.get(k.0).copied().flatten(),
         template: options.template.map(|order| changed.iter().map(|c| order.get(&c.key).copied()).collect()),
-        library_bound: options.library_bound,
+        exported_bounds: options.exported_bounds,
         interior: options.size_relocations,
     };
     let keys = || changed.iter().map(|c| c.key.as_str());

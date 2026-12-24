@@ -143,16 +143,16 @@ def sizes : IO Unit := do
 
 def visibility : IO Unit := do
   unless site fn_nmagic 0 "Magic::NMagic" && site fn_nonNormal 0 "Magic::NMagic" &&
-      site fn_normal 0 "Magic::Normal" && site fn_prepare 356 "::interpreter_section" &&
-      site fn_prepare 357 "::filter" && site fn_prepare 359 "::has_phdr_header" &&
-      site fn_prepare 385 "::validate_elf_program_header_count" &&
+      site fn_normal 0 "Magic::Normal" && site fn_prepare 357 "::interpreter_section" &&
+      site fn_prepare 358 "::filter" && site fn_prepare 360 "::has_phdr_header" &&
+      site fn_prepare 386 "::validate_elf_program_header_count" &&
       writes data_fn_filterInterp [(5,"_0",.not (.move "_5" .bool))] &&
       writes data_fn_advertise [(12,"_0",.not (.move "_15" .bool))] do
     throw (IO.userError "unexpected visibility operands")
   rejectChanges data_fn_prepare (fun t => HeaderVisibility.linked t data_fn_filterInterp) [
-    (357,"_595",.other "&(*_7.image).headerless"),
-    (358,"_598",.other "&_578"),
-    (359,"_599",.use (.copy "(*_7.image).headerless" .bool))]
+    (358,"_599",.other "&(*_7.image).headerless"),
+    (359,"_602",.other "&_582"),
+    (360,"_603",.use (.copy "(*_7.image).headerless" .bool))]
   rejectChanges data_fn_filterInterp (HeaderVisibility.linked data_fn_prepare) [
     (3,"_9",.use (.read "other::{promoted_const}" .other))]
   -- The last arm returns the negation of the NMagic comparison.
@@ -195,8 +195,8 @@ def writer : IO Unit := do
     (56,"_127",.use (.copy "_54" .other)),
     (17,"_34",.call "bald_output_program_headers::push_notes" [.move "_35" .other,.move "_36" .other])]
   rejectChanges data_fn_prepare (fun t => (HeaderOrder.sumInputs t).isSome) [
-    (363,"_640",.use (.copy "_596" .bool)),
-    (380,"_694",.binary (.sub .panic) (.copy "_609" .u64) (.copy "_692" .u64))]
+    (364,"_644",.use (.copy "_600" .bool)),
+    (381,"_698",.binary (.sub .panic) (.copy "_613" .u64) (.copy "_696" .u64))]
 
 end HeaderChecks
 

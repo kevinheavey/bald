@@ -98,8 +98,7 @@ fn only_if_constraints_choose_a_section() {
     }
 }
 
-/// An image has one place for common symbols: a script that needs two is
-/// refused, and a pattern for a file without any takes none.
+/// A pattern for a file without any common symbols takes none.
 #[test]
 fn commons_go_where_their_own_file_does() {
     let Some(t) = P::with_tools() else { return };
@@ -121,8 +120,9 @@ fn commons_go_where_their_own_file_does() {
         run(&mut link(pattern, &[&first]));
         assert!(names(&exe).iter().any(|name| name == expected), "{pattern}: {:?}", names(&exe));
     }
-    let error = run_err(&mut link("*first.obj", &[&first, &second]));
-    assert!(error.contains("different output sections"), "{error}");
+    run(&mut link("*first.obj", &[&first, &second]));
+    let both = names(&exe);
+    assert!([".fast", ".bss"].iter().all(|wanted| both.iter().any(|name| name == wanted)), "{both:?}");
 }
 
 #[test]

@@ -100,7 +100,9 @@ impl<'a> Tables<'a> {
                 // limits differ between inputs; wasm-ld takes the first ones.
                 let first = &out.imports[index as usize].1;
                 let same = first.element == ty.element && first.wide == ty.wide;
-                ensure!(same, "table import type mismatch for {}", s.name);
+                if !same {
+                    return Err(bald_wasm_resolution::link::import_mismatch(objects, "table import type", refs, r));
+                }
                 index
             } else if let Some(&index) = imports.get(&key) {
                 index

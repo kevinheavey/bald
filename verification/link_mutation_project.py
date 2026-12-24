@@ -73,7 +73,7 @@ def controls(p, tool, replay, data, leaf, wrapper, app):
     [offset] = [base+24*i+8 for i in range(size//24) if symbol_name(raw, sec, i, True) == b"tail"]
     old = struct.unpack_from("<Q", raw, offset)[0]
     struct.pack_into("<Q", raw, offset, old-8)
-    change(files, raw, f"{data}: main.o:(.data): changed contents")
+    change(files, raw, f"{data}: two addresses for main.o:(.data)")
 
     # A real unaliased write and a call with no write both satisfy
     # the scalar read role. Neither satisfies the stronger role.

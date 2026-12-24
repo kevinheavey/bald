@@ -409,17 +409,9 @@ pub fn record(
         c.publics = indices[oi].clone();
     }
     let targets = RelocTargetContext {
-        objects: &[],
-        absolutes: &symbols.absolutes,
-        unresolved: &symbols.unresolved,
-        definitions: &symbols.definitions,
-        alternate_names: &p.alternate_by_source,
-        coff_weak: &p.coff_weak_by_source,
         local_rvas: &symbols.local_rvas[oi],
         placements: &p.placements[oi],
-        import_slot_rvas: &imports.slots,
-        thunk_rvas: &imports.thunks,
-        x64_import_slots: imports.x64_slots(),
+        ..symbols.name_context(p, imports)
     };
     if has_pdb {
         bald_pe_debug_relocations::record_missing(o, &targets, &p.outsecs, &mut c.defs)?;

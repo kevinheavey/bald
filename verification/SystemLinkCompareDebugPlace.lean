@@ -10,6 +10,11 @@ open LinkObjects Relr.Elf LinkEdit LinkFinish
 def solid (s : LinkEdit.Section) : Bool :=
   s.allocated && s.kind != 7 && s.name != ascii ".eh_frame" && s.flags &&& 0x10 == 0
 
+/-- Whether `--icf` can give the section the address of an equal one: nothing writes to it after the loader. -/
+def foldable (s : LinkEdit.Section) : Bool :=
+  solid s && s.size > 0 && s.kind != 8 && s.flags &&& 0x400 == 0 &&
+    (s.flags &&& 1 == 0 || s.name == ascii ".data.rel.ro" || hasPrefix s.name ".data.rel.ro.")
+
 /-- Bytes near a relocation that a linker may change, as offsets. It can replace
 the instruction of a GOT or thread-local access. `SystemLinkCompare` says by what. -/
 def slack (r : Reloc) : Nat × Nat :=
@@ -79,12 +84,14 @@ structure Context where
   /-- Defined rows of the symbol table by name. -/
   rows : Std.HashMap Name (Array Symbol)
   linker : Linker
+  /-- `--icf` lets equal sections share an address. -/
+  folds : Bool
 
-def Context.make (file : File) (units : Array Input) (symbols : Array Symbol) (linker : Linker) : Context :=
+def Context.make (file : File) (units : Array Input) (symbols : Array Symbol) (linker : Linker) (folds : Bool) : Context :=
   let dead := duplicates units
   let rows := symbols.foldl (init := {}) fun m s =>
     if s.sect == 0 || s.kind == 3 || s.kind == 4 then m else m.insert s.name ((m.getD s.name #[]).push s)
-  ⟨file,units,dead,Debug.owners units dead,symbols,rows,linker⟩
+  ⟨file,units,dead,Debug.owners units dead,symbols,rows,linker,folds⟩
 
 def Context.section? (c : Context) (k : Key) : Option LinkEdit.Section := (c.units[k.1]?).bind (·.object.sections[k.2]?)
 
@@ -196,14 +203,16 @@ def reach (r : Reloc) (p : Nat) : Option (Nat × Nat) :=
   else if r.kind == 24 then some (8,p) else if r.kind == 1 then some (8,0) else none
 
 /-- Local names can repeat. Take the places with the right contents that no other
-section has. -/
+section has. With `--icf` an equal section can be at the same place. -/
 def Context.settle (c : Context) (e : Evidence) : Check (Std.HashMap Key Nat) := do
   let mut at_ : Std.HashMap Key Nat := {}
-  let mut taken : Std.HashSet Nat := {}
+  let mut taken : Std.HashMap Nat LinkEdit.Section := {}
+  let free := fun (taken : Std.HashMap Nat LinkEdit.Section) a (d : LinkEdit.Section) =>
+    (taken[a]?).all fun t => c.folds && foldable d && foldable t && t.size == d.size
   for (k,found) in e.toList do
     let a ← c.judge k found
     at_ := at_.insert k a
-    if (c.section? k).any (·.size > 0) then taken := taken.insert a
+    if let some s := c.section? k then if s.size > 0 then taken := taken.insert a s
   -- What the sections with a place refer to tells apart local functions with equal code.
   let mut work := at_.toList
   while !work.isEmpty do
@@ -223,9 +232,9 @@ def Context.settle (c : Context) (e : Evidence) : Check (Std.HashMap Key Nat) :=
         let some p := c.file.offset (a+r.offset) width 4 | continue
         let b := (CoreLink.signed width (number c.file.bytes p width)+from_-r.addend-t.value) % 2^64
         let b := b.toNat
-        if taken.contains b || !decide (c.file.Has d b) then continue
+        if !free taken b d || !decide (c.file.Has d b) then continue
         at_ := at_.insert k b
-        taken := taken.insert b
+        taken := taken.insert b d
         next := (k,b)::next
     work := next
   for h : i in [:c.units.size] do
@@ -234,22 +243,35 @@ def Context.settle (c : Context) (e : Evidence) : Check (Std.HashMap Key Nat) :=
       let k := (i,s.sect-1)
       let some d := c.section? k | continue
       if !solid d || at_.contains k || c.dead.contains k || d.size == 0 then continue
-      let free := (c.rows.getD s.name #[]).toList.filterMap fun t =>
+      let places := (c.rows.getD s.name #[]).toList.filterMap fun t =>
         if !t.isLocal || !alike s t then none else
-          (c.origin k t.value s.value).filter fun a => !taken.contains a && decide (c.file.Has d a)
+          (c.origin k t.value s.value).filter fun a => free taken a d && decide (c.file.Has d a)
       -- If all of the contents are relocated, the inside of another section can look right too.
-      let free := if free.length < 2 then free else free.filter fun a => at_.toList.all fun (k',a') =>
-        (c.section? k').all fun d' => (d'.kind == 8 && d'.flags &&& 0x400 != 0) || a+d.size ≤ a' || a'+d'.size ≤ a
-      if let some a := free.head? then
+      let places := if places.length < 2 then places else places.filter fun a => at_.toList.all fun (k',a') =>
+        (c.section? k').all fun d' => (d'.kind == 8 && d'.flags &&& 0x400 != 0) || a+d.size ≤ a' || a'+d'.size ≤ a || a == a'
+      -- A place of its own comes before a shared one.
+      if let some a := (places.find? (!taken.contains ·)).or places.head? then
         at_ := at_.insert k a
-        taken := taken.insert a
+        taken := taken.insert a d
   return at_
 
-/-- The addresses of all sections in order, without empty ones. Thread-local
+/-- Leave out repeated rows with a mark, but not the last. -/
+def once : List (Nat × Nat × Bool) → List (Nat × Nat)
+  | [] => []
+  | x::xs => if x.2.2 && xs.head? == some x then once xs else (x.1,x.2.1)::once xs
+
+/-- The addresses of all sections in order, without empty ones. Folded sections count as one. Thread-local
 storage without contents takes no room in the program. -/
 def Context.spans (c : Context) (at_ : Std.HashMap Key Nat) : List (Nat × Nat) :=
-  (at_.toList.filterMap fun (k,a) => (c.section? k).bind fun s =>
-    if s.size == 0 || (s.kind == 8 && s.flags &&& 0x400 != 0) then none else some (a,s.size)).mergeSort fun s t => s.1 ≤ t.1
+  once <| (at_.toList.filterMap fun (k,a) => (c.section? k).bind fun s =>
+    if s.size == 0 || (s.kind == 8 && s.flags &&& 0x400 != 0) then none else some (a,s.size,c.folds && foldable s)).mergeSort fun s t => s.1 ≤ t.1
+
+/-- The sections of each address that several of them share. -/
+def Context.crowds (c : Context) (at_ : Std.HashMap Key Nat) : Std.HashMap Nat (List Key) :=
+  if !c.folds then {} else
+    let all := at_.toList.foldl (init := ({} : Std.HashMap Nat (List Key))) fun m (k,a) =>
+      if (c.section? k).any foldable then m.insert a (k::m.getD a []) else m
+    all.filter fun _ ks => ks.length > 1
 
 /-- What a plain relocation of the program refers to: the address of its target
 if the file has to use exactly this one. -/
@@ -294,7 +316,7 @@ def Context.place (c : Context) (e : Evidence) : Check (Placed c) := do
   let apart ← mustHold (CoreLink.Layout.separate 0 (c.spans at_) = true) "symbol table" "two sections at one address"
   return ⟨at_,present.down,apart.down,← c.linked at_⟩
 
-/-- Sections of the inputs do not share memory. -/
+/-- Sections of the inputs do not share memory, except for folded ones that `spans` counts once. -/
 theorem Placed.disjoint {c : Context} (p : Placed c) : (c.spans p.at_).Pairwise fun s t => s.1+s.2 ≤ t.1 :=
   (CoreLink.Layout.separate_apart p.apart).2
 

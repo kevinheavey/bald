@@ -3,6 +3,7 @@
 mod capi_without_helper;
 mod coff_comdats;
 mod liblto_c_api;
+mod llvm_diagnostics;
 mod msys2_sdk;
 mod offline_bundle;
 mod optimization_and_retention;

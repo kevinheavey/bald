@@ -18,8 +18,8 @@ theorem half (d : Std.Usize) : ∃ e, d / 2#usize = ok e ∧ e.val = d.val / 2 :
   obtain ⟨e,run,is⟩ := UScalar.div_spec d (y := 2#usize) (by simp)
   exact ⟨e,run,by simpa using is⟩
 
-/-- Binary search in a list of rising keys, for any loop whose rounds compare the middle one. -/
-theorem bisect (keys : List Nat) (rising : keys.Pairwise (· < ·)) (key : Nat) (limit : keys.length ≤ Std.Usize.max)
+/-- Binary search in a list of sorted keys, for any loop whose rounds compare the middle one. -/
+theorem bisect (keys : List Nat) (rising : keys.Pairwise (· ≤ ·)) (key : Nat) (limit : keys.length ≤ Std.Usize.max)
     (body : Std.Usize × Std.Usize → Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize))
     (stop : ∀ low high, ¬low.val < high.val → body (low,high) = ok (.done low))
     (go : ∀ (low high mid up : Std.Usize) (h : mid.val < keys.length), low.val < high.val → mid.val = low.val + (high.val - low.val) / 2 →
@@ -29,7 +29,7 @@ theorem bisect (keys : List Nat) (rising : keys.Pairwise (· < ·)) (key : Nat) 
       loop body (low,high) = ok i →
       i.val ≤ keys.length ∧ (∀ j (hj : j < keys.length), j < i.val → keys[j] < key) ∧ ∀ j (hj : j < keys.length), i.val ≤ j → key ≤ keys[j]
   | n,low,high,i,left,le,top,below,above,run => by
-    have order {a b : Nat} (less : a < b) (hb : b < keys.length) : keys[a]'(by omega) < keys[b] :=
+    have order {a b : Nat} (less : a < b) (hb : b < keys.length) : keys[a]'(by omega) ≤ keys[b] :=
       List.pairwise_iff_getElem.mp rising a b (by omega) hb less
     by_cases more : low.val < high.val
     · obtain ⟨mid,mv⟩ : ∃ mid : Std.Usize, mid.val = low.val + (high.val - low.val) / 2 :=
@@ -41,12 +41,12 @@ theorem bisect (keys : List Nat) (rising : keys.Pairwise (· < ·)) (key : Nat) 
       · simp only [less,ite_true] at run
         exact bisect keys rising key limit body stop go (high.val - up.val) up high i rfl (by omega) top (fun j hj lt => by
           rcases Nat.lt_or_eq_of_le (show j ≤ mid.val by omega) with lt | rfl
-          · exact (order lt inside).trans less
+          · exact (order lt inside).trans_lt less
           · exact less) above run
       · simp only [less,ite_false] at run
         exact bisect keys rising key limit body stop go (mid.val - low.val) low mid i rfl (by omega) (by omega) below (fun j hj le => by
           rcases Nat.lt_or_eq_of_le le with lt | rfl
-          · exact (Nat.le_of_not_lt less).trans (order lt hj).le
+          · exact (Nat.le_of_not_lt less).trans (order lt hj)
           · exact Nat.le_of_not_lt less) run
     · rw [LoopRounds.last (stop low high more)] at run
       obtain rfl := ok_injective run
@@ -140,7 +140,7 @@ theorem name_exact (m : Markers) (good : Good m) (global : bald_input_types.Glob
     simp only [nonzero,ite_false] at run
     obtain ⟨i,search,run⟩ := split run
     have at_ {j : Std.Usize} (hj : j.val < m.rows.val.length) : Slice.index_usize m.rows j = ok m.rows.val[j.val] := SymbolEdge.read _ _ hj
-    obtain ⟨le,low,high⟩ := bisect ((rowsOf m).map (·.1)) good.rising global.val (by rw [List.length_map,length]; exact m.rows.property) _ (by
+    obtain ⟨le,low,high⟩ := bisect ((rowsOf m).map (·.1)) (good.rising.imp Nat.le_of_lt) global.val (by rw [List.length_map,length]; exact m.rows.property) _ (by
         intro low high no
         simp only [Markers.name_loop.body,UScalar.lt_equiv,no,ite_false]) (by
         intro low high mid up inside more mv uv
@@ -187,7 +187,7 @@ theorem dense_name_exact (dense : Slice (Std.Usize × Std.U32 × Std.U32)) (risi
   have size : (Slice.len dense).val = dense.val.length := by simp
   obtain ⟨i,search,run⟩ := split run
   have at_ {j : Std.Usize} (hj : j.val < dense.val.length) : Slice.index_usize dense j = ok dense.val[j.val] := SymbolEdge.read _ _ hj
-  obtain ⟨le,low,high⟩ := bisect ((denseOf dense.val).map (·.1)) rising index.val (by rw [List.length_map,length]; exact dense.property) _ (by
+  obtain ⟨le,low,high⟩ := bisect ((denseOf dense.val).map (·.1)) (rising.imp Nat.le_of_lt) index.val (by rw [List.length_map,length]; exact dense.property) _ (by
       intro low high no
       simp only [dense_name_loop.body,UScalar.lt_equiv,no,ite_false]) (by
       intro low high mid up inside more mv uv
