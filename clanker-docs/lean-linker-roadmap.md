@@ -515,12 +515,12 @@ the first two, since Aeneas does not translate this Rust yet:
 - `Objects` and `OneObject` in [BindObjects](../verification/aeneas/BindObjects.lean) assume about each file: the command has
   no --wrap, and no global name has a symbol version. Both linkers dropped the same sections, no definition lies in a section
   with SHF_EXCLUDE or in a table, and no long section number is zero.
-- `Occurs` in [BindVisits](../verification/aeneas/BindVisits.lean) assumes that the occurrences of a shard list the global
-  symbols of each file with a name of the shard, in the order of the file, and that numbers agree exactly for equal names. The
-  first pass (`shard_lists` in [FirstPass](../verification/aeneas/FirstPass.lean)) and the numbering
-  ([NumberedNames](../verification/aeneas/NumberedNames.lean)) are proved for links without `--wrap`. Still assumed: the
-  occurrences keep the numbers, which are atomics, and `Region` in [region.rs](../crates/bald-resolve-walk/src/region.rs)
-  reads them again. `resolve_phase1` itself, which calls the loops for each file, is not translated.
+- [NamesOccur](../verification/aeneas/NamesOccur.lean) proves that the occurrences of a shard list its names in the order of each
+  file and that numbers agree exactly for equal names (`Occurs`), for links without `--wrap`. It assumes that
+  [region.rs](../crates/bald-resolve-walk/src/region.rs) reads back what the first pass wrote (`Reads` there), since the numbers are
+  atomics, and that the numbers of names with a key are right (`Split`), which only
+  [a model](../verification/aeneas/LinkKeyIntern.lean) proves. `resolve_phase1` itself, which calls the loops for each file, is
+  not translated.
 - `discards_exact` in [BindDiscards](../verification/aeneas/BindDiscards.lean) proves that both linkers drop the same sections with
   COMDAT groups. `GroupFiles` there lists what it assumes about the objects: no two signatures share a hash and length, no signature
   has a symbol version, and a group lists only sections with contents and their relocation tables. The load ranks must be right

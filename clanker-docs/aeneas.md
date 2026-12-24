@@ -695,7 +695,8 @@ The suite replaced 379 Kani harnesses:
   shard, in GNU and LLD mode, including lost and excluded sections, tentative definitions and
   archive members that were loaded out of order.
   [ShardWinner](../verification/aeneas/ShardWinner.lean): every global then has the definition that
-  the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)).
+  the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)), and the name of its
+  symbols (`walk_named`).
 - [BindGroups](../verification/aeneas/BindGroups.lean): Bald's masks mark the sections that the reference drops with COMDAT
   groups that lost (`masks_exact`), for groups that are parsed as stage 79 proves (`same_groups`).
   [LinkReferenceGroupRows](../verification/LinkReferenceGroupRows.lean) says which groups the reference reads (`group_rows`).
@@ -728,6 +729,8 @@ The suite replaced 379 Kani harnesses:
   last `--defsym` counts, then the definition of an object. Any other name stays undefined, is left to TLS relaxation, or is
   one that the linker makes itself. The [steps for scripts, libraries, versions and aliases](lean-linker-roadmap.md) are
   assumed to change nothing.
+- [NamesOccur](../verification/aeneas/NamesOccur.lean): the lists of the first pass and the numbers of names are what the walk
+  over a shard assumes (`Occurs`), if the walk reads them back as they were written (`Reads`).
 - [BindFinish](../verification/aeneas/BindFinish.lean) joins the walk, these steps and `bind_all` (`finished`). The names that
   the linker defines itself are then reserved ones, since the walk leaves a name undefined, COMMON or defined by one of
   its symbols ([WalkKinds](../verification/aeneas/WalkKinds.lean)). The three crates are separate translations, so it assumes that
