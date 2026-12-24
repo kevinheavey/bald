@@ -106,7 +106,13 @@ impl DynamicList {
             || self.exact.contains(default.map_or(name, |at| &name[..at]))
             || (default.is_some() && !self.lld && self.exact.contains(name))
             || ((default.is_none() || !self.lld) && self.globs.matches(name))
-            || (!self.cpp.is_empty() && bald_version_script_quoted::matches_cpp(&self.cpp, name, self.lld))
+            || (self.has_cpp && self.matches_cpp(name))
+    }
+    #[cold]
+    #[inline(never)]
+    fn matches_cpp(&self, name: &[u8]) -> bool {
+        let demangled = bald_version_script_quoted::demangle(name, self.lld);
+        self.exact_cpp.contains(&demangled) || self.cpp.matches(&demangled)
     }
 }
 /// One version node: `NAME { global: ...; local: ...; } PARENT;`
@@ -119,6 +125,7 @@ pub struct VersionNode {
     cpp_globals: Vec<Pattern>,
     cpp_locals: Vec<Pattern>,
     filters: [Wildcards; 4],
+    listed: exact::NodeNames,
 }
 impl VersionNode {
     pub fn name(&self) -> Option<&BStr> {
@@ -399,7 +406,8 @@ impl VersionScript {
                 Wildcards::new(&cpp_globals),
                 Wildcards::new(&cpp_locals),
             ];
-            nodes.push(VersionNode { name, parents, globals, locals, cpp_globals, cpp_locals, filters });
+            let listed = Default::default();
+            nodes.push(VersionNode { name, parents, globals, locals, cpp_globals, cpp_locals, filters, listed });
             if dynamic_list && lld && p.peek().is_some() {
                 let error = ParseError::from("expected EOF after dynamic list");
                 return Err(error.at_line(token_line(text, lld, p.position())));
@@ -645,42 +653,60 @@ impl VersionScript {
         let index = self.node_named(version)?;
         let node = &self.nodes[index];
         let demangled = self.demangle(base);
-        let hits = |plain: &[Pattern], cpp: &[Pattern], pick: &dyn Fn(&Pattern) -> bool| {
-            plain.iter().any(|p| pick(p) && p.matches(base))
-                || (demangled.as_deref()).is_some_and(|name| cpp.iter().any(|p| pick(p) && p.matches(name)))
+        let demangled = demangled.as_deref();
+        let named = |local| {
+            self.node_lists(index, List { cpp: false, local }, base)
+                || demangled.is_some_and(|name| self.node_lists(index, List { cpp: true, local }, name))
         };
         let node_version = Some(ExportVersion::Node(index));
         if self.lld && default {
             // LLD files `base@@version` under `base`, which only an exact
             // `local:` of any node takes; versions in names beat `global:`.
-            let local = |n: &VersionNode| hits(&[], &n.cpp_locals, &|p| !p.is_wildcard());
-            let hidden = self.exact_local_node(base).is_some() || self.has_cpp && self.nodes.iter().any(local);
+            let hidden = self.exact_local_node(base).is_some()
+                || demangled.is_some_and(|name| {
+                    self.exact_cpp_local.get(&self.nodes, List { cpp: true, local: true }, name).is_some()
+                });
             return Some(node_version.filter(|_| !hidden));
-        }
-        if self.lld {
-            let steps: [&dyn Fn(&Pattern) -> bool; 3] =
-                [&|p| !p.is_wildcard(), &|p| p.is_wildcard() && !matches!(p, Pattern::Any), &|p| {
-                    matches!(p, Pattern::Any)
-                }];
-            for pick in steps {
-                if hits(&node.globals, &node.cpp_globals, pick) {
-                    return Some(node_version);
-                }
-                if hits(&node.locals, &node.cpp_locals, pick) {
-                    return Some(None);
-                }
-            }
-            return Some(node_version);
         }
         // An exact name outranks a wildcard (GNU ld PR 34268): `global: *;
         // local: foo;` hides foo@V.
-        let exact = |p: &Pattern| !p.is_wildcard();
-        if !hits(&node.globals, &node.cpp_globals, &exact) && hits(&node.locals, &node.cpp_locals, &exact) {
+        if named(false) {
+            return Some(node_version);
+        }
+        if named(true) {
             return Some(None);
         }
-        let hidden =
-            !hits(&node.globals, &node.cpp_globals, &|_| true) && hits(&node.locals, &node.cpp_locals, &|_| true);
+        // Whether a wildcard matches, and whether a bare `*` is there.
+        let wildcard = |local| {
+            let list = |cpp, name| {
+                let patterns = node.patterns(cpp, local);
+                node.filters[2 * usize::from(cpp) + usize::from(local)].matches(patterns, name, false)
+            };
+            let (plain, cpp) = (list(false, base), demangled.map_or((false, false), |name| list(true, name)));
+            (plain.0 || cpp.0, plain.1 || cpp.1)
+        };
+        let (global, star_global) = wildcard(false);
+        if global || (star_global && !self.lld) {
+            return Some(node_version);
+        }
+        let (local, star_local) = wildcard(true);
+        // LLD tries a bare `*` last, in either scope.
+        let hidden = local || (star_local && !star_global);
         Some(node_version.filter(|_| !hidden))
+    }
+    /// Whether node `index` itself lists `name` as an exact pattern of `list`.
+    fn node_lists(&self, index: usize, list: List, name: &[u8]) -> bool {
+        let names = match (list.cpp, list.local) {
+            (false, false) => &self.exact_global,
+            (false, true) => &self.exact_local,
+            (true, false) => &self.exact_cpp_global,
+            (true, true) => &self.exact_cpp_local,
+        };
+        // Usually one node lists a name; past an earlier owner, ask this node.
+        names.get(&self.nodes, list, name).is_some_and(|owner| {
+            let node = &self.nodes[index];
+            owner == index || node.listed.contains(list, node.patterns(list.cpp, list.local), name)
+        })
     }
     /// The first node whose `local:` list names `name` literally.
     pub fn exact_local_node(&self, name: &[u8]) -> Option<usize> {
