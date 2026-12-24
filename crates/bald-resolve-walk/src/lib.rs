@@ -197,6 +197,13 @@ fn resolve_symbol(
         }
         return None;
     }
+    // Defined symbols can carry references too: overriding
+    // a weak definition must not change its addressing model.
+    // GNU ld and LLD compare a losing copy's TLS type with the winner's too.
+    // Ordinary definitions keep TLS bookkeeping off this path.
+    if sym.sym_type() == STT_TLS || g.tls & TLS_REFERENCE != 0 {
+        bald_resolve_shard_state::tls::record_definition(files, obj, sym_idx, g, gidx, &mut notes.tls_touched);
+    }
     if discarded_copy {
         // If the winning group does not define it too (an ODR
         // violation), this file's own references are left
@@ -226,12 +233,6 @@ fn resolve_symbol(
         return None;
     }
 
-    // Defined symbols can carry references too: overriding
-    // a weak definition must not change its addressing model.
-    // Ordinary definitions keep TLS bookkeeping off this path.
-    if sym.sym_type() == STT_TLS || g.tls & TLS_REFERENCE != 0 {
-        bald_resolve_shard_state::tls::record_definition(files, obj, sym_idx, g, gidx, &mut notes.tls_touched);
-    }
     // What this definition displaces if it wins.
     let previous = Displaced::previous(g);
     if sym.is_common() {

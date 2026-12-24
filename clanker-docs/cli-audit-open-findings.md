@@ -56,11 +56,6 @@ not only a fix.
 - GNU `-N` layouts place `.data` slightly differently from GNU ld (0x4002c0
   against 0x4002a8 in one fixture).
 - GNU `-q` drops an empty `.note.GNU-stack`.
-- ELF, both modes: COMDAT copies of one name, one thread-local and one not,
-  link without a word; LLD and GNU ld report a TLS mismatch. The fix is to
-  call `record_definition` before the `discarded_copy` return of
-  `resolve_symbol` (`bald-resolve-walk`), which
-  `verification/aeneas/SymbolStep.lean` follows step by step.
 - ld.lld mode accepts `ASSERT(. != 0, ...)` before `SECTIONS`, `AT(nosuch)` and
   `AT(1/0)` under `-r`, `/DISCARD/ : { *(*) }`, and a third part in
   `--thinlto-prefix-replace=` with `--thinlto-index-only`; LLD refuses each.
