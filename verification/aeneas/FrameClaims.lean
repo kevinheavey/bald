@@ -1,4 +1,5 @@
 import BaldStages
+import FrameApart
 import FrameCovers
 import FrameIndexed
 import FrameLoaded
@@ -31,8 +32,6 @@ structure Records (x : Audit.Input) (l : LinkPlan.Layout) (o e : bald_layout_mer
   starts : ∃ c rest, ps = .cie c :: rest
   cies : ∀ off c origin r, (off,Piece.fde c origin r) ∈ spots 0 ps → (origin,Piece.cie c) ∈ spots 0 ps ∧ origin ≤ off
   same : (x.records.map (Audit.placed l)).Perm ((owned ps).map (·.2))
-  /-- No two functions overlap. -/
-  sorted : (LinkReference.Frames.index (pieceRows o.addr.val (spots 0 ps))).Pairwise LinkObjects.Unwind.Before
   loaded : o.flags.val &&& 2 ≠ 0 ∧ e.flags.val &&& 2 ≠ 0
   room : (ps.map Piece.size).sum+4 ≤ o.size.val
   short : (ps.map Piece.size).sum+4 < 2^32
@@ -55,6 +54,8 @@ structure Writer (s : Stages σ) (d : Demand) (p : BaldStage.Program σ) (o : Se
     FrameTouches.Writes o a old new ∧ ∀ r ∈ distances, r.Fits
   /-- Nothing but a distance that is too large stops the writer. -/
   complete : ∀ old, a.finish ≤ old.size → (∀ r ∈ distances, r.Fits) → (s.rewrite p o a old).isSome
+  /-- No function with an unwind record is in a section that Bald divides to merge its contents. -/
+  solid : ∀ x, t.runtime = some x → d.index = true → ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code
   records : ∀ x, t.runtime = some x → d.index = true → x.records ≠ [] →
     ∃ q, a.index = some q ∧ ∀ fr hd, Framed o a q fr hd → ∃ ps, Records x (g.layout a t) fr hd ps ∧
       (∀ r ∈ needed fr.addr.val hd.addr.val ps, r ∈ distances) ∧
@@ -90,7 +91,8 @@ set_option maxHeartbeats 2000000 in
 theorem index_holds {d : Demand} {raw : List ByteArray} {m : Match} {o : Sections} {a : Addresses} {t : Target} {g : Plan}
     (addressed : Addressed d raw m o a t g) {x : Audit.Input} {q : bald_layout_placement.Segment}
     {fr hd : bald_layout_merge_types.OutputSection} {ps : List Piece} (named : a.index = some q) (framed : Framed o a q fr hd)
-    (recs : Records x (g.layout a t) fr hd ps) (fits : ∀ r ∈ needed fr.addr.val hd.addr.val ps, r.Fits) {new b : ByteArray}
+    (recs : Records x (g.layout a t) fr hd ps)
+    (apart : (LinkReference.Frames.index (pieceRows fr.addr.val (spots 0 ps))).Pairwise LinkObjects.Unwind.Before) (fits : ∀ r ∈ needed fr.addr.val hd.addr.val ps, r.Fits) {new b : ByteArray}
     (stored : Stored fr hd ps new) (keeps : Keeps (frameZone o a) new b) (table : Table a b) (bounded : Stripped.bounded b = true)
     (room : a.finish ≤ b.size) (small : b.size ≤ Relr.Mapping.limit) : Nonempty (Audit.Indexed x (g.layout a t) b) := by
   obtain ⟨i,j,frames,ati,atj⟩ := framed.sections
@@ -121,12 +123,12 @@ theorem index_holds {d : Demand} {raw : List ByteArray} {m : Match} {o : Section
     obtain ⟨c,rest,rfl⟩ := recs.starts
     have := recs.regular.2.1
     subst this
-    simp only [List.map_cons,List.sum_cons,Piece.size,LinkObjects.Cfi.cie,List.length_cons,List.length_nil] at roomy
+    simp only [List.map_cons,List.sum_cons,FrameImage.Piece.size,LinkObjects.Cfi.cie,List.length_cons,List.length_nil] at roomy
     omega
   obtain ⟨h,rest,va,off,after,loaded⟩ := FrameLoaded.mapped addressed table room small bounded named framed (stop := body.length) exact_
     (by omega) some_
   obtain ⟨r',run',all⟩ := written par x (g.layout a t) fr.addr hd.addr fr.offset.val body ps wrote recs.regular recs.starts joined recs.same
-    recs.sorted (by omega) (by omega) (by omega) (fits _ List.mem_cons_self) (fun r hr => (near r hr).2) tab count sorted counted out size
+    apart (by omega) (by omega) (by omega) (fits _ List.mem_cons_self) (fun r hr => (near r hr).2) tab count sorted counted out size
   obtain rfl : r = r' := by
     have := run.symm.trans run'
     simpa using this
@@ -148,7 +150,11 @@ theorem claim {s : Stages σ} (h : Supplied s) : UnwindClaim s where
     · obtain ⟨q,named,each⟩ := w.records x runtime asked none_
       obtain ⟨fr,hd,framed⟩ := placed.addressed.framed q named
       obtain ⟨ps,recs,all,stored⟩ := each fr hd framed
-      exact index_holds placed.addressed named framed recs (fun r hr => fits r (all r hr)) (stored old new room ran) keeps table bounded
+      obtain ⟨job,code,one⟩ := FrameApart.linked placed.understood.asks placed.linked runtime placed.planned.knows.selects
+      have clear := FrameApart.functions_apart placed.planned.arranged placed.planned.merged placed.addressed job code
+        (w.solid x runtime asked) one
+      have apart := FrameApart.sorted fr.addr.val (fun r hr => by obtain ⟨_,_,_,_,_,some_,_⟩ := code r hr; exact some_) clear recs.same
+      exact index_holds placed.addressed named framed recs apart (fun r hr => fits r (all r hr)) (stored old new room ran) keeps table bounded
         (by rw [keeps.1,touches.1]; exact room) small
   covers := fun _ _ ok _ _ _ _ _ => FrameCovers.covers ok
   sizes := h.sizes

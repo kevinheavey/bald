@@ -639,9 +639,11 @@ has to prove. If the collector lost a record, the theorem would not show it:
 
 - `sizes`: the collector succeeds for inputs that the reference links.
 - `Records`: with an index, it passes on one FDE for each live function, each after its CIE, in a form that
-  the reference accepts, and no two functions overlap. The reference refuses overlaps, but no theorem carries that over
-  to Bald's addresses. The layout reserves exactly the room for the records and their index, below 4 GiB.
+  the reference accepts. The layout reserves exactly the room for the records and their index, below 4 GiB.
 - `Stored`: the image gets what the translated functions return, the records and then the header for the sorted table.
+- `solid`: no function with an unwind record is in a mergeable section that Bald divides. Compilers make no such sections.
+  With this, [FrameApart](../verification/aeneas/FrameApart.lean) proves that no two functions overlap at Bald's addresses,
+  because the reference refuses overlaps within an input section.
 - `Writer`: the writer changes the image only through slices of its two sections. It succeeds exactly if all distances
   of 32 bits fit, and both ends of each lie in the program.
 - `none`: if no function is live, the index is empty or missing, as the reference allows.

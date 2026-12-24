@@ -1625,7 +1625,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [FrameRecords](../verification/aeneas/FrameRecords.lean) joins these for small links. By `gathered`, `collect_serial`
   returns one CIE and then those records, in order and without gaps, or nothing if there are none. By `records`, they meet
   most of what `FrameClaims.Records` asks for. What is left there is about the layout: both sections are loaded, `.eh_frame`
-  has room and is below 4 GiB, the index has one row for each record, and no two functions overlap.
+  has room and is below 4 GiB, and the index has one row for each record.
 - [FrameCollected](../verification/aeneas/FrameCollected.lean): by `reference_records`, `collect_with_policy` returns the reference's
   records whose code the link keeps, if there are fewer than 65,536 with their CIEs. `Read` says what this takes from the
   parser of objects: the bytes, relocations and symbols of each section, and that the reference's list of sections is Bald's.
