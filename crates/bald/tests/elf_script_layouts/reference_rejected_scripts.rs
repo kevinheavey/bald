@@ -97,17 +97,31 @@ fn lld_warns_about_script_statements_without_effect() {
 }
 
 #[test]
-fn lld_asserts_before_the_first_section_see_a_zero_dot() {
-    // LLD places orphans after a leading ASSERT, as after an assignment to `.`.
+fn gnu_needs_placed_sections_in_addresses() {
     let case = BinCase::assembled("a.o", SOURCE);
-    for (condition, accepted) in [(". == 0", true), (". != 0", false)] {
-        case.write(
-            "s.ld",
-            &format!("ASSERT({condition}, \"dot\"); SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} }}\n"),
-        );
-        let (linked, stderr) = link(&case, "ld.lld", &["-T", "s.ld"]);
-        assert_eq!(linked, accepted, "{condition}: {stderr}");
+    let data = ".own 0x2000 : { *(.own) }";
+    for (header, name, message) in [
+        ("ADDR(.text) :", ".text", "forward reference address expression for section .text"),
+        ("ADDR(.own) :", ".text", "forward reference address expression for section .text"),
+        ("ADDR(.own) :", ".none", "forward reference address expression for section .none"),
+        (": SUBALIGN(LOADADDR(.own))", ".text", "nonconstant expression for subsection alignment"),
+        ("SIZEOF(.own) :", ".text", ""),
+        (": SUBALIGN(0 ? ADDR(.own) : 8)", ".text", ""),
+        (": SUBALIGN(ADDR(.own))", ".none", ""),
+    ] {
+        case.write("s.ld", &format!("SECTIONS {{ {name} {header} {{ *({name}) }} {data} }}\n"));
+        for kind in ["-r", "-static"] {
+            let (linked, stderr) = link(&case, "ld", &[kind, "-T", "s.ld"]);
+            assert_eq!(linked, message.is_empty(), "{name} {header} {kind}: {stderr}");
+            assert!(stderr.contains(message), "{name} {header} {kind}: {stderr}");
+        }
     }
+    case.write(
+        "s.ld",
+        &format!("SECTIONS {{ {data} .text ADDR(.own) + 0x1000 : SUBALIGN(ADDR(.own)) {{ *(.text) }} }}\n"),
+    );
+    let (linked, stderr) = link(&case, "ld", &["-T", "s.ld"]);
+    assert!(linked, "{stderr}");
 }
 
 #[test]
@@ -118,5 +132,19 @@ fn lld_evaluates_a_partial_links_load_addresses() {
         let (linked, stderr) = link(&case, "ld.lld", &["-r", "-T", "s.ld"]);
         assert_eq!(linked, message.is_empty(), "{at}: {stderr}");
         assert!(stderr.contains(message), "{at}: {stderr}");
+    }
+}
+
+#[test]
+fn lld_asserts_before_the_first_section_see_a_zero_dot() {
+    // LLD places orphans after a leading ASSERT, as after an assignment to `.`.
+    let case = BinCase::assembled("a.o", SOURCE);
+    for (condition, accepted) in [(". == 0", true), (". != 0", false)] {
+        case.write(
+            "s.ld",
+            &format!("ASSERT({condition}, \"dot\"); SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} }}\n"),
+        );
+        let (linked, stderr) = link(&case, "ld.lld", &["-T", "s.ld"]);
+        assert_eq!(linked, accepted, "{condition}: {stderr}");
     }
 }

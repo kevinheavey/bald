@@ -148,6 +148,57 @@ pub fn pending_dot(expression: &bald_script_expr::Expr, env: &bald_layout_script
     !env.sc.lld && env.previous.is_none() && pending(expression, env)
 }
 
+/// GNU places sections in order, so an address or `SUBALIGN` cannot use the
+/// address of its own or of a later description.
+#[expect(clippy::wildcard_enum_match_arm)]
+fn check_section_addresses(
+    inputs: &PassInputs<'_>,
+    outputs: &[bald_layout_merge_types::OutputSection],
+) -> bald_error_core::Result<()> {
+    use bald_script_expr::Expr;
+    use bald_script_operators::BinOp;
+    use bald_script_sections::Command;
+    let script = inputs.layout.sections;
+    if inputs.lld || inputs.previous_symbols.is_some() || script.insert().is_some() {
+        return Ok(());
+    }
+    // An operand that may stay unevaluated proves nothing.
+    let conditional = |node: &Expr| match node {
+        Expr::Cond(..) | Expr::SegmentStart(..) => true,
+        Expr::Bin(op, ..) => matches!(op, BinOp::AndAnd | BinOp::OrOr),
+        Expr::Chain(_, tail) => tail.iter().any(|(op, _)| matches!(op, BinOp::AndAnd | BinOp::OrOr)),
+        _ => false,
+    };
+    let commands = script.commands();
+    let describes =
+        |command: &Command, name: &[u8]| command.output().is_some_and(|output| output.name.as_bytes() == name);
+    for (index, output) in commands.iter().enumerate().filter_map(|(i, c)| Some((i, c.output()?))) {
+        if output.overlay.is_some() || output.only_if_write.is_some() || script.dropped(index) {
+            continue;
+        }
+        let unplaced = |expression: &Expr| {
+            expression.any(&|node| match node {
+                Expr::Addr(name) | Expr::LoadAddr(name) => {
+                    !commands[..index].iter().any(|command| describes(command, name.as_bytes()))
+                        && commands[index..].iter().any(|command| describes(command, name.as_bytes()))
+                }
+                _ => false,
+            }) && !expression.any(&conditional)
+        };
+        let message = if output.addr.as_ref().is_some_and(unplaced) {
+            format!("non constant or forward reference address expression for section {}", output.name)
+        } else if output.subalign.as_ref().is_some_and(unplaced)
+            && outputs.iter().any(|section| section.script_index() == Some(index) && section.inputs.any())
+        {
+            "nonconstant expression for subsection alignment".to_owned()
+        } else {
+            continue;
+        };
+        return Err(bald_error::message(bald_error_core::ErrorKind::InvalidInvocation, message));
+    }
+    Ok(())
+}
+
 /// Check pre-placement arithmetic and definite GNU header unavailability.
 pub fn check_pass(
     inputs: &PassInputs<'_>,
@@ -155,6 +206,7 @@ pub fn check_pass(
     arch: bald_elf_types::Arch,
 ) -> bald_error_core::Result<()> {
     check(inputs)?;
+    check_section_addresses(inputs, outputs)?;
     if arch.is_x86_64() {
         readiness::check(inputs, outputs)?;
     }
