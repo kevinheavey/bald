@@ -198,6 +198,7 @@ pub struct Cie {
 }
 
 /// Decode the fields an ELF64 replacement needs to move unwind records.
+/// It does not check the version, which is left to the caller.
 pub fn replacement_cie(cie: &[u8]) -> Result<Cie> {
     parse_cie::<true>(cie, 8, AugmentationScan::All)
 }

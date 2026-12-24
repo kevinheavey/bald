@@ -295,3 +295,49 @@ fn large_symbol_sizes_are_not_lost_to_cache_saturation() {
     );
     assert_verdict(&output, Verdict::Full);
 }
+
+/// A patch that lays an object out again reads its unwind records itself. As
+/// ld.lld, a full link refuses CIE versions other than 1 and 3 and a
+/// relocation behind the last record, so the patch has to leave them to it.
+#[test]
+fn unwind_records_that_a_full_link_refuses_are_not_re_placed() {
+    use bald_test_support_incremental::{cache, compile_asm, fixture};
+    let stack = ".section .note.GNU-stack,\"\",@progbits\n";
+    let part = |padding: u32, version: u32, behind: &str| {
+        // Version 4 has an address size and a segment size behind the augmentation.
+        let (length, sizes, end) = if version == 4 { (20, "8,0,", ",0,0") } else { (16, "", "") };
+        format!(
+            ".section .text.part,\"ax\",@progbits\n.globl part\n.type part,@function\npart: xor %eax,%eax\n\
+             .fill {padding},1,0x90\nret\n.Lend:\n.size part,.-part\n.section .eh_frame,\"a\",@progbits\n\
+             .Lcie: .long {length}\n.long 0\n.byte {version}\n.string \"zR\"\n.byte {sizes}1,0x78,16,1,0x1b,0x0c,7,8{end}\n\
+             .long 16\n.long .-.Lcie\n.long .text.part-.\n.long .Lend-part\n.long 0\n{behind}{stack}"
+        )
+    };
+    for (version, behind, error) in [
+        (1, "", None),
+        (2, "", Some("unsupported CIE version 2")),
+        (4, "", Some("unsupported CIE version 4")),
+        (1, ".long 0\n.long part-.\n", Some("relocation is not in any piece")),
+    ] {
+        let temp = fixture();
+        let dir = temp.path();
+        let main = ".text\n.globl _start\n_start: .cfi_startproc\ncall part\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.cfi_endproc\n";
+        compile_asm(dir, "x86_64-linux-gnu", "main", &format!("{main}{stack}"));
+        let link = || {
+            std::process::Command::new(bald_test_support_base::bald_executable())
+                .current_dir(dir)
+                .args(["-flavor", "ld.lld", "--no-fork", "--threads=1", "--stats", "--incremental", "--eh-frame-hdr"])
+                .args(["main.o", "part.o", "-o", "out"])
+                .env("BALD_CACHE", cache(dir, false))
+                .output()
+                .unwrap()
+        };
+        compile_asm(dir, "x86_64-linux-gnu", "part", &part(4, 1, ""));
+        assert!(link().status.success());
+        compile_asm(dir, "x86_64-linux-gnu", "part", &part(400, version, behind));
+        let output = link();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), error.is_none(), "{log}");
+        assert!(log.contains(error.unwrap_or("replace-link:")), "{log}");
+    }
+}
