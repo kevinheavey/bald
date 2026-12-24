@@ -318,6 +318,9 @@ def aimed(data):
             stop += 4+u("<I", data, stop)[0]
         if text and stop+4 <= text[4]+text[5]:
             out["no end of the unwind records"] = data[:stop]+b"\xf0\xff\xff\x0f"+data[stop+4:]
+            # The symbol table starts with zeros, but it isn't in memory.
+            far = next(s[4] for s in table if s[1] == 2)
+            out["an end of the unwind records outside of memory"] = data[:stop]+struct.pack("<I", far-stop-4)+data[stop+4:]
 
     # A resolver can also fill a pointer of the program. No other code should jump through it.
     pointer = at["known"][0]
