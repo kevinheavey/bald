@@ -11,10 +11,10 @@ private theorem snapshot_bind {α β : Type} {x : Snapshot α} {f : α → Snaps
     (ok : (x >>= f).run files = .ok v) : ∃ a, x.run files = .ok a ∧ (f a).run files = .ok v :=
   LinkEdit.bind_read ok
 
-/-- What the check says about a static request. -/
-private theorem prepared_note {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare : Snapshot Planned).run files = .ok p)
+/-- What the checks say about a static request. -/
+private theorem prepared_checks {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare : Snapshot Planned).run files = .ok p)
     {r : Request} {mode} (image : p.image = .static (.image (.regular r mode))) :
-    StaticLink.Target.noted j.finish (.image (.regular r mode)) = .ok () := by
+    StaticLink.Target.noted j.finish (.image (.regular r mode)) = .ok () ∧ j.machine.all (· == 62) = true := by
   have direct : ∀ {q : Planned}, (System.plan j >>= fun (x,stage,notes) => pure ⟨.system x,stage,notes⟩ : Snapshot Planned).run files = .ok q →
       q.image ≠ .static (.image (.regular r mode)) := fun h e => by
     obtain ⟨_,_,h⟩ := snapshot_bind h
@@ -42,7 +42,17 @@ private theorem prepared_note {files : Files} {j : Command.Job} {p : Planned} (r
       cases e
       unfold Disk.lift at checked
       split at checked
-      · rename_i same; exact same
+      · rename_i same
+        cases first : StaticLink.Target.noted j.finish (.image (.regular r mode)) with
+        | error e => rw [first] at same; cases same
+        | ok u =>
+          refine ⟨rfl,?_⟩
+          rw [first] at same
+          change Relr.Elf.need (j.machine.all (· == 62)) _ = _ at same
+          unfold Relr.Elf.need at same
+          split at same
+          · assumption
+          · cases same
       · cases checked
   all_goals exact (direct run image).elim
 
@@ -51,7 +61,7 @@ theorem noted {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare 
     {r : Request} {mode} (image : p.image = .static (.image (.regular r mode))) (plain : r.options.script = none)
     {id : LinkFinish.BuildId} (asked : j.finish.buildId = some id) :
     r.archives = [] ∧ ∃ front b, r.regular = front ++ [b] ∧ LinkFinish.noteReads b id.size = true := by
-  have ok := prepared_note run image
+  have ok := (prepared_checks run image).1
   simp only [StaticLink.Target.noted,asked,plain] at ok
   unfold Relr.Elf.need at ok
   split at ok
@@ -64,6 +74,18 @@ theorem noted {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare 
       obtain ⟨front,e⟩ := List.getLast?_eq_some_iff.mp last
       exact ⟨front,b,e,by simpa [last] using h.2⟩
   · cases ok
+
+/-- The claims are about x86-64. -/
+theorem native {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare : Snapshot Planned).run files = .ok p)
+    {r : Request} {mode} (image : p.image = .static (.image (.regular r mode))) : j.wanted = .x86 := by
+  have only := (prepared_checks run image).2
+  unfold Job.wanted
+  cases m : j.machine with
+  | none => rfl
+  | some n =>
+    rw [m] at only
+    obtain rfl : n = 62 := by simpa using only
+    decide +kernel
 
 instance (d : Demand) : Sequence.Plain d.reading := by
   unfold Demand.reading

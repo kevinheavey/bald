@@ -8,7 +8,7 @@ namespace CoreLink
 class Disk (m : Type → Type) extends Monad m where
   present : String → m Bool
   read : String → m ByteArray
-  /-- One name for each file, so that an INCLUDE cycle is noticed. -/
+  /-- One name for each file, so that an INCLUDE cycle is noticed. A missing one keeps its name. -/
   canonical : String → m String
   fail : String → m α
 
@@ -25,7 +25,7 @@ def text [Disk m] (path : String) : m String := do
 instance : Disk IO where
   present path := return (← System.FilePath.pathExists path) && !(← System.FilePath.isDir path)
   read path := IO.FS.readBinFile path
-  canonical path := toString <$> IO.FS.realPath path
+  canonical path := try toString <$> IO.FS.realPath path catch _ => return path
   fail e := throw (IO.userError e)
 
 end Disk

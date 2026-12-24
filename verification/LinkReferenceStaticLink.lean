@@ -424,6 +424,11 @@ def Target.noted (o : LinkFinish.Options) : Target → ResultOf Unit
     | none => .ok ()
   | _ => .ok ()
 
+/-- This image is for x86-64, so `-m` cannot name another machine. Other machines have their own kind. -/
+def Target.native (machine : Option Nat) : Target → ResultOf Unit
+  | .image (.regular ..) => Relr.Elf.need (machine.all (· == 62)) "-m names another machine than the inputs"
+  | _ => .ok ()
+
 /-- Stages 1 to 4 and the plan of the last one. -/
 def prepare [Disk m] (job : Command.Job) : m (Target × LinkFinish.Stage × Notes) := do
   if job.finish.relocatable then
@@ -431,7 +436,7 @@ def prepare [Disk m] (job : Command.Job) : m (Target × LinkFinish.Stage × Note
     return (t,{},notes)
   let p ← plan job
   let t ← Disk.lift p.target
-  Disk.lift (t.noted job.finish)
+  Disk.lift (do t.noted job.finish; t.native job.machine)
   return (t,p.stage,p.notes)
 
 /-- The complete output, written from nothing. -/

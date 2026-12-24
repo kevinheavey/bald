@@ -2759,7 +2759,9 @@ do for a covered line.
   to know about the caller of `find` and `find_script_input`: its directories, and that its lookups take what
   [CommandLookup](../verification/aeneas/CommandLookup.lean) says. Inside `--whole-archive` a GROUP is no bracket: every member is loaded at once, so a second pass finds nothing. Like GNU ld, the reference passes over files for another machine
   ([LinkReferenceSuits](../verification/LinkReferenceSuits.lean)): an object, an archive by its first member, a script by its
-  `OUTPUT_FORMAT`. The driver test compares 284 searches with GNU ld and Bald.
+  `OUTPUT_FORMAT`. The driver test compares 284 searches with GNU ld and Bald, and 195 with
+  `--sysroot` or an unusual name after `-l`. `--sysroot` is any directory: marked names, the usual directories and absolute names in
+  scripts below it get its spelling in front, byte for byte.
 - [LibraryJudge](../verification/aeneas/LibraryJudge.lean) in the entry `library-target`: `bald_library_target::suits` gives every
   file the verdict of the reference (`judged`), whatever its bytes are. The first member of a thin archive is another file, or a
   member of one ([LibraryThin](../verification/aeneas/LibraryThin.lean)). `Reads` says what the reader of the
@@ -2770,8 +2772,8 @@ do for a covered line.
   it and every script that it leads to.
   A script with a GROUP inside `--start-group` is left out (`Flat`).
 - [CommandClaim](../verification/aeneas/CommandClaim.lean): `arguments` is stage 90 of Bald as one function, and `claim` is
-  `ArgumentsClaim` for the commands that `Handled` allows: covered words and inputs that are `Readable`, for x86-64 and without
-  another root directory from `--sysroot`. The reference puts
+  `ArgumentsClaim` for the commands that `Handled` allows: covered words and inputs that are `Readable`. That the machine is x86-64 follows from the link of the
+  reference (`Equivalence.native`). The reference puts
   the objects between `--start-lib` and `--end-lib` into an archive before it edits them (`StaticLink.gathered`), so a command that
   it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
 - `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld,

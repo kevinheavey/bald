@@ -1,4 +1,5 @@
 import CommandGathered
+import LinkReferenceNoted
 import BaldStages
 import LibraryDirs
 
@@ -19,33 +20,55 @@ structure Driver (σ : Type) [bald_args.Foreign σ] where
   before : bald_args_plain.words.Before (σ := σ)
   start : BaldStageCommand.First first before
   /-- After the directories `own` of the command, Bald searches its usual ones, whose names are `system`, or none
-  after `-nostdlib`. -/
-  search : ∀ files (own system : List String),
+  after `-nostdlib`. They are below `base`, the directory of `--sysroot`. -/
+  search : ∀ files (base : String) (own system : List String),
     (system = [] ∨ ∃ a, bald_input_selection.x86_64_dirs = ok a ∧ List.Forall₂ LibraryReference.Bytes a.val system) →
-    Search files (own.map (rooted "") ++ system)
-
-/-- The command is for x86-64 and has no other root directory. The usual directories depend on both. -/
-def Ordinary (b : CommandOptions.Bald σ) : Prop :=
-  root b = "" ∧ wanted b = .x86
+    {S : Search files (own.map (rooted base) ++ system.map (base ++ ·)) // S.base = base}
 
 /-- The usual directories, unless the command has `-nostdlib`. -/
 def usual (b : CommandOptions.Bald σ) : List String :=
   if b.common.information.no_standard_libraries then [] else (Command.standardDirs .x86).map (rooted "")
 
-theorem searches {b : CommandOptions.Bald σ} {own : List String} (h : Ordinary b) :
-    searched b own = own.map (rooted "") ++ usual b := by
+theorem rooted_mark (base p : String) : rooted base ("=" ++ p) = base ++ p := by
+  have cut : ("=" ++ p).dropPrefix? "=" ≠ none := by
+    rw [← String.dropPrefix?_toSlice,ne_eq,String.Slice.dropPrefix?_eq_none_iff,String.startsWith_toSlice,Bool.not_eq_false]
+    exact String.startsWith_string_iff.mpr ⟨p.toList,by simp⟩
+  unfold rooted
+  cases h : ("=" ++ p).dropPrefix? "=" with
+  | none => exact (cut h).elim
+  | some r =>
+    have whole := String.eq_append_of_dropPrefix?_string_eq_some h
+    have : r.copy = p := by
+      have := congrArg String.toList whole
+      apply String.toList_inj.mp
+      simpa using this.symm
+    simp only
+    exact congrArg (base ++ ·) this
+
+theorem searches {b : CommandOptions.Bald σ} {own : List String} (x86 : wanted b = .x86) :
+    searched b own = own.map (rooted (root b)) ++ (usual b).map (root b ++ ·) := by
   unfold BaldStageCommand.searched usual
-  rw [h.1,h.2,List.map_append]
-  split <;> rfl
+  rw [x86,List.map_append]
+  split
+  · rfl
+  · congr 1
+    unfold Command.standardDirs
+    simp only [List.map_map]
+    refine List.map_congr_left fun x _ => ?_
+    simp only [Function.comp_apply,rooted_mark]
+    simp
 
 /-- Bald's search, in the directories of the reference. -/
 def Driver.look (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (own : List String) :
-    Search files (own.map (rooted "") ++ usual b) :=
-  d.search files own _ (by
+    Search files (own.map (rooted (root b)) ++ (usual b).map (root b ++ ·)) :=
+  (d.search files (root b) own _ (by
     unfold usual
     split
     · exact .inl rfl
-    · exact .inr LibraryDirs.system_dirs)
+    · exact .inr LibraryDirs.system_dirs)).1
+
+theorem Driver.look_base (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (own : List String) :
+    (d.look files b own).base = root b := (d.search files (root b) own _ _).2
 
 /-- `words::start` takes this command from the first state to `b`. The search directories are `dirs`. -/
 structure Took (d : Driver σ) (files : Files) (args : List String) (b : CommandOptions.Bald σ) (dirs : List String) : Prop where
@@ -72,9 +95,8 @@ structure Handled (d : Driver σ) (files : Files) (args : List String) : Prop wh
   /-- Every word is covered, and the command fits into memory. -/
   words : ∀ raw, (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw →
     (∃ words, CommandSpelled.Spelled raw words ∧ words.length ≤ U32.max) ∧ ∃ rust : Slice Str, List.Forall₂ Text rust.val raw
-  ordinary : ∀ b dirs, Took d files args b dirs → Ordinary b
-  /-- Names of libraries are usual, and Bald's small reader accepts each library script. -/
-  inputs : ∀ b dirs, Took d files args b dirs → ∀ i ∈ b.input.inputs.val, Usual i ∧ Readable (d.look files b dirs) i
+  /-- Names of libraries fit into memory, and Bald's small reader accepts each library script. -/
+  inputs : ∀ b dirs, Took d files args b dirs → ∀ i ∈ b.input.inputs.val, Usual (root b) i ∧ Readable (d.look files b dirs) i
 
 /-! ## The driver has no choice -/
 
@@ -121,7 +143,7 @@ theorem Runs.unique {d : Driver σ} {files : Files} {args : List String} {p q : 
   obtain ⟨b,dirs,gs,took,found,made,same⟩ := h
   obtain ⟨b',dirs',gs',took',found',made',same'⟩ := k
   obtain ⟨rfl,rfl⟩ := took.unique took'
-  cases all_unique found found' fun i m => (handled.inputs _ _ took i m).1
+  cases all_unique found found' fun i m => (d.look_base files b dirs).symm ▸ (handled.inputs _ _ took i m).1
   exact Prod.ext (same.trans same'.symm) (Except.ok.inj (made.symm.trans made'))
 
 /-! ## The claim -/
@@ -132,13 +154,13 @@ theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkRefer
   cases asks with
   | @intro raw s src script p r mode expanded _ accepted _ _ read flat prepared static _ _ =>
   obtain ⟨⟨words,spelled,short⟩,rust,texts⟩ := handled.words raw expanded
-  obtain ⟨b,run,dirs,places,opened⟩ := opened_arguments expanded spelled texts accepted short d.start read flat
+  obtain ⟨b,x86,run,dirs,places,opened⟩ := opened_arguments expanded spelled texts accepted short d.start read flat
+    (LinkReference.Equivalence.native prepared static)
   rw [places] at opened
   have took : Took d files args b s.job.dirs := ⟨⟨raw,rust,expanded,texts,run⟩,dirs⟩
-  have ordinary := handled.ordinary b _ took
-  rw [searches ordinary] at opened
+  rw [searches x86] at opened
   have all := handled.inputs b _ took
-  obtain ⟨⟨gs,found,exists_⟩,same⟩ := opened (d.look files b s.job.dirs) ordinary.1 ordinary.2 (fun i m => (all i m).1) (fun i m => (all i m).2)
+  obtain ⟨⟨gs,found,exists_⟩,same⟩ := opened (d.look files b s.job.dirs) (d.look_base files b _) (fun i m => (d.look_base files b _).symm ▸ (all i m).1) (fun i m => (all i m).2)
   obtain ⟨ts,made⟩ := exists_ (CommandGathered.prepared read prepared static)
   exact ⟨(settings b args,ts),⟨b,_,gs,took,found,made,rfl⟩,same gs ts found made⟩
 
