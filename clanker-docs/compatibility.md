@@ -586,6 +586,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - In GNU mode an assignment ahead of every input (`f = g;` or `--defsym=f=g`)
   keeps archive members from being extracted for `f`, unless `-u`, `EXTERN`,
   the entry or an earlier expression asked for it, as in GNU ld.
+- Deliberate difference from GNU ld: `PROVIDE(foo = 1)` never replaces an
+  object's `foo`. GNU ld 2.44 does that if `--defsym=x=foo` comes before the `-T`
+  script. `--defsym=x=end` equals `end`; GNU ld reads `end` before the data
+  segment gets its final address, so that `x` is up to a page away from it.
 - Under `-r` in LLD mode a script may merge a COMDAT group's member with other
   sections, as in lld. Bald then writes no such group and makes its symbols
   weak; lld (22) leaves the merged section in the group, so the next link can
@@ -603,6 +607,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   section's before it) and so its place may differ from LLD's. LLD also makes
   an empty `.gnu.sgstubs` of every ARM link, so orphans can land after that
   description there and before it here.
+- In GNU mode an `INSERT` script that describes `.data`, `.bss` or `.text` again
+  (such as `.data (NOLOAD) : { ... } INSERT AFTER .bss;`) leaves the other
+  sections of that kind where the default script has them. GNU ld moves them
+  along with the new description. That stores the zeros of `.bss` in the file if
+  loaded data follows it, or puts writable data in the page of the code.
 - Where an `ONLY_IF_RO` or `ONLY_IF_RW` fails, LLD puts an orphan with the
   description's name in its place and sorts every description after it as if it
   were an orphan. Bald keeps the script's order, with the orphan by its kind.
@@ -2410,6 +2419,11 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   local-dynamic offsets to another module's TLS are diagnosed.
 - A non-PIE SPARC executable uses a canonical PLT for an imported IFUNC even
   from writable data, so an addend applies to the function, not its resolver.
+- For words that need the load address in an unusual form, PowerPC and SPARC
+  shared libraries name `.bald.load_bias`, a symbol of value 0, in `.dynsym`,
+  where GNU ld names its sections' local symbols. It is hidden, so no other
+  module binds to it and `dlsym` does not find it. It is no local symbol, as
+  those come first in the table and would renumber the others.
 
 ## s390x ELF (big-endian)
 
@@ -2429,6 +2443,9 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   LGFI or LLILF); GNU ld writes zero regardless of addend. `larl f@PLT` and
   `brasl f@PLT` are rewritten too when `f` has no PLT entry: the distance to
   zero wraps in an image above 4 GiB, and a static PIE moves.
+- **`-msmall-exec`.** Its calls reach 64 KiB. Bald reports one that is too far
+  (`R_390_PLT16DBL ... out of range`) in both modes. GNU ld 2.44 links it and the
+  program jumps to a wrong address; a static glibc program is too large already.
 - **PLT/GOT.** mold's 48-byte PLT0 and 16-byte entries. `.got` has three
   reserved words with `_DYNAMIC` first; a PIE's `.got[0]` gets a RELATIVE
   record as in GNU ld (lld leaves it link-time).
