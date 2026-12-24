@@ -326,9 +326,14 @@ fn allocate_commons<'a>(
     let owners = script.map(|_| common_owners(objects)).unwrap_or_default();
     // Where the script puts each: with the file that has its largest copy.
     let homes = script.map(|script| {
+        // An output whose ONLY_IF_RO or ONLY_IF_RW failed takes none.
+        let gone = |command: usize| {
+            script.commands()[command].output().is_some()
+                && sections.script_outputs.get(command).is_some_and(Option::is_none)
+        };
         let home = |&(name, ..): &bald_pe_common_chunks::Chunk<'_>| {
             let object = &objects[owners.get(name)?.1];
-            bald_script_claim::Claim::common_home(script, object.origin.source(&object.name))
+            bald_script_claim::Claim::common_home_without(script, object.origin.source(&object.name), &gone)
         };
         let homes: Vec<_> = commons.iter().map(home).collect();
         let mut kept = homes.iter().map(|home| !matches!(home, Some(Place::Discard)));

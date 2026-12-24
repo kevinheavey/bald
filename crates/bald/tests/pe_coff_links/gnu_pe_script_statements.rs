@@ -414,3 +414,39 @@ fn references_to_discarded_commons_are_cleared() {
         }
     }
 }
+
+/// Common symbols went to an output whose `ONLY_IF_RO` or `ONLY_IF_RW` had
+/// failed, and did not count as the writable inputs they are.
+#[test]
+fn commons_avoid_outputs_whose_constraint_fails() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    for target in TARGETS {
+        let start = "\t.text\n\t.globl start\nstart:\n\tret\n\t.comm ca, 16, 4\n";
+        let constant = "\t.section .ro,\"dr\"\n\t.long 3\n";
+        let first = t.assemble("first", target, start);
+        let plain = t.assemble("plain", target, constant);
+        let common = t.assemble("common", target, &format!("{constant}\t.comm cx, 8, 3\n"));
+        // Whether the constrained output takes the commons.
+        for (constraint, input, taken) in [
+            ("ONLY_IF_RW", &plain, false),
+            ("ONLY_IF_RW", &common, true),
+            ("ONLY_IF_RO", &plain, true),
+            ("ONLY_IF_RO", &common, false),
+        ] {
+            let pattern = input.file_stem().unwrap().to_str().unwrap();
+            let script = format!(
+                "SECTIONS {{ .text __image_base__ + 0x1000 : {{ *(.text) }}
+                 .fast BLOCK(0x1000) : {constraint} {{ *{pattern}*(.ro COMMON) }}
+                 .last BLOCK(0x1000) : {{ LONG(1) }} }}"
+            );
+            let image = link(&t, target, &script, &[], &[&first, input]);
+            let sections = sections(&image);
+            let home = |name| sections[symbol(&image, name).0 as usize - 1].0.as_str();
+            let expected = if taken { ".fast" } else { ".bss" };
+            assert_eq!(home("ca"), expected, "{target} {constraint} {pattern}");
+            if pattern == "common" {
+                assert_eq!(home("cx"), expected, "{target} {constraint}");
+            }
+        }
+    }
+}
