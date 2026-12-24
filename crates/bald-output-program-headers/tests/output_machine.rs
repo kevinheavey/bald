@@ -85,3 +85,23 @@ fn fixed_pie_uses_all_load_segments_in_the_header_table() {
         }
     }
 }
+
+#[test]
+fn the_abi_version_and_the_pgste_request_reach_the_header() {
+    for lld in [false, true] {
+        let arch = Arch::S390x;
+        let header = ElfHeaderLayout {
+            lld,
+            abi_version: 7,
+            phnum: 1,
+            script_phdrs: None,
+            s390_pgste: true,
+            ..layout(arch, arch.e_machine())
+        };
+        let mut bytes = [0; 120];
+        bald_test_support_par::par(|par| write_elf_headers(par, &mut bytes, header, 0, 0)).unwrap();
+        assert_eq!(bytes[7..9], [0, 7]);
+        // PT_S390_PGSTE, without flags.
+        assert_eq!(bytes[64..72], [0x70, 0, 0, 0, 0, 0, 0, 0]);
+    }
+}
