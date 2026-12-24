@@ -57,22 +57,22 @@ private def provided (t : Aeneas.Control.Data.Table) : Bool :=
   let ty := "()<usize, u64, (bool, bool, u8), u64>"
   let put := fun pc dst borrow name bytes pair value flags size slot =>
     writes t [
-      (pc,borrow,.other "&two-phase-mut _18"),
-      (pc,bytes,.other "&(*_49) with_metadata(read _49.metadata)"),
+      (pc,borrow,.other "&two-phase-mut _21"),
+      (pc,bytes,.other "&(*_52) with_metadata(read _52.metadata)"),
       (pc,name,.call "alloc::slice::{[T]}::to_vec" [.move bytes .other]),
-      (pc+1,slot,.use (.copy "_42" .usize)),(pc+1,value,.use (.copy "(*_30).value" .u64)),
-      (pc+4,size,.use (.copy "(*_30).size" .u64)),
+      (pc+1,slot,.use (.copy "_45" .usize)),(pc+1,value,.use (.copy "(*_33).value" .u64)),
+      (pc+4,size,.use (.copy "(*_33).size" .u64)),
       (pc+4,pair,.construct ty none [.move slot .usize,.move value .u64,.move flags .other,.move size .u64]),
       (pc+4,dst,.call (map ++ "::insert") [.move borrow .other,.move name .other,.move pair .other])]
   writes t [
-    (49,"_29",.use (.copy "(_26 as variant core::option::Option::Some)._0.0" .usize)),
-    (49,"_30",.use (.copy "(_26 as variant core::option::Option::Some)._0.1" .other)),
-    (59,"_43",.use (.copy "(*_30).shndx" .u32)),(59,"_42",.cast .usize (.move "_43" .u32)),
-    (64,"_50",.other "&(*_9)"),(64,"_51",.use (.copy "_29" .usize)),
-    (64,"_49",.call "bald_elf_replace_object::{bald_elf_replace_object::Object<'a>}::symbol_name"
-      [.move "_50" .other,.move "_51" .usize])] &&
-  put 73 "_69" "_70" "_71" "_72" "_73" "_75" "_76" "_85" "_74" &&
-  put 250 "_291" "_292" "_293" "_294" "_295" "_297" "_298" "_307" "_296"
+    (49,"_32",.use (.copy "(_29 as variant core::option::Option::Some)._0.0" .usize)),
+    (49,"_33",.use (.copy "(_29 as variant core::option::Option::Some)._0.1" .other)),
+    (59,"_46",.use (.copy "(*_33).shndx" .u32)),(59,"_45",.cast .usize (.move "_46" .u32)),
+    (64,"_53",.other "&(*_9)"),(64,"_54",.use (.copy "_32" .usize)),
+    (64,"_52",.call "bald_elf_replace_object::{bald_elf_replace_object::Object<'a>}::symbol_name"
+      [.move "_53" .other,.move "_54" .usize])] &&
+  put 73 "_72" "_73" "_74" "_75" "_76" "_78" "_79" "_88" "_77" &&
+  put 250 "_299" "_300" "_301" "_302" "_303" "_305" "_306" "_315" "_304"
 
 private def definition (t : Aeneas.Control.Data.Table) : Bool :=
   writes t [
@@ -93,8 +93,8 @@ private def definition (t : Aeneas.Control.Data.Table) : Bool :=
 open Control_bald_elf_replace_plan in
 private def publish : IO Unit := do
   rejectChanges Control_bald_elf_replace_plan_definitions.data_fn_provided provided [
-    (77,"_85",.use (.copy "(*_30).value" .u64)),(254,"_307",.use (.copy "(*_30).value" .u64)),
-    (64,"_51",.use (.copy "_42" .usize))]
+    (77,"_88",.use (.copy "(*_33).value" .u64)),(254,"_315",.use (.copy "(*_33).value" .u64)),
+    (64,"_54",.use (.copy "_45" .usize))]
   require fn_layout [(46,"::default"),(47,"::into_iter"),(49,"::next"),(54,"::push"),
     (128,"::get"),(129,"::copied"),(130,"::flatten"),(145,"::publish"),(153,"::insert")]
   sequences "placed definition" fn_layout 2
