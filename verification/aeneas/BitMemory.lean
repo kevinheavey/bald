@@ -14,6 +14,13 @@ theorem shifted (i : Std.Usize) (h : i.val < 64) : (1#u64 : Std.U64) <<< i = ok 
   change (1#64 : BitVec 64) <<< i.val = _
   exact (BitVec.twoPow_eq 64 i.val).symm
 
+/-- The same without overflow checks. -/
+theorem wrapped (i : Std.Usize) (h : i.val < 64) : Std.U64.wrapping_shl 1#u64 (UScalar.cast .U32 i) = ⟨BitVec.twoPow 64 i.val⟩ := by
+  refine (UScalar.eq_equiv_bv_eq _ _).2 ?_
+  change (1#64 : BitVec 64).shiftLeft ((UScalar.cast .U32 i : Std.U32).val % 64) = _
+  rw [UScalar.cast_val_eq,Nat.mod_eq_of_lt (Nat.lt_trans h (by decide)),Nat.mod_eq_of_lt h]
+  exact (BitVec.twoPow_eq 64 i.val).symm
+
 theorem tested (w : Std.U64) (k : Nat) (h : k < 64) : (w &&& (⟨BitVec.twoPow 64 k⟩ : Std.U64) = 0#u64) ↔ w.bv.getLsbD k = false := by
   rw [UScalar.eq_equiv_bv_eq]
   change w.bv &&& BitVec.twoPow 64 k = 0#64 ↔ _

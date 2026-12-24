@@ -3,6 +3,7 @@ import BitMemory
 import LoopRun
 /-! The first pass over the slots of a file. It drops repeats among neighbours, and then all others with one bit for each symbol if the symbols are close together. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_reloc_scan
+set_option linter.unusedSimpArgs false
 namespace ScanRepeats
 open FirstUses KeepFirst BitMemory
 open bald_got_key (GotEntry GotTarget)
@@ -34,7 +35,7 @@ theorem marked {number : GotEntry → Option Std.Usize} (h : Numbers inst f numb
     obtain ⟨rfl,rfl,size,holds⟩ := now
     obtain ⟨s,is,low,high⟩ := known
     simp only at size holds low high
-    obtain ⟨d,sub,_,vd⟩ := Straight.minusSize s i low
+    obtain ⟨d,sub,sub',vd⟩ := Straight.minusSize s i low
     have at_ : d.val/64 < v.val.length := by omega
     obtain ⟨q,div,vq⟩ := UScalar.div_spec d (y := 64#usize) (by decide)
     obtain ⟨r,rem,vr⟩ := Straight.result (UScalar.rem_spec d (y := 64#usize) (by decide))
@@ -49,7 +50,7 @@ theorem marked {number : GotEntry → Option Std.Usize} (h : Numbers inst f numb
       simp only [w,vq]
     refine ⟨(t,i,v.set q (w ||| ⟨BitVec.twoPow 64 r.val⟩)),?_,rfl,rfl,by simpa using size,?_⟩
     · simp only [core.ops.function.FnMut.dropBack,got_demands.classified.closure_1.Insts.CoreOpsFunctionFnMutTupleShared4GotEntryBool.call_mut,
-        h.call,is,core.option.Option.expect,Result.ofOption,sub,div,rem,get,shifted r small,lift,bind_ok,uncurry]
+        h.call,is,core.option.Option.expect,Result.ofOption,sub,sub',div,rem,get,shifted r small,wrapped r small,lift,bind_ok,uncurry]
       have : (w &&& (⟨BitVec.twoPow 64 r.val⟩ : Std.U64) = 0#u64) ↔ e ∉ seen := by
         rw [tested w r.val small,← holds e s is low,← vd]
         unfold bit
@@ -176,13 +177,13 @@ theorem classified_same {number : GotEntry → Option Std.Usize} (h : Numbers in
         unfold List.setSlice!
         rw [← size,List.take_append_of_le_length (by simp; omega),List.take_append,List.length_take,Nat.min_eq_left (by omega),List.take_take]
         simp [size,part,whole]
-      obtain ⟨a,plus,_,va⟩ := Straight.plusSize w v.len (by change w.val + v.val.length ≤ _; omega)
+      obtain ⟨a,plus,plus',va⟩ := Straight.plusSize w v.len (by change w.val + v.val.length ≤ _; omega)
       have va : a.val = w.val+v.val.length := va
-      obtain ⟨b,minus,_,vb⟩ := Straight.minusSize a i (by omega)
+      obtain ⟨b,minus,minus',vb⟩ := Straight.minusSize a i (by omega)
       obtain ⟨u,copied,vu⟩ := moves bald_got_key.GotEntry.Insts.CoreMarkerCopy items i w (by omega) (by omega)
       obtain ⟨z,cut,vz⟩ := Straight.result (alloc.vec.Vec.truncate_spec (⟨u⟩ : alloc.vec.Vec GotEntry) b)
       refine ⟨(false,z),?_,?_⟩
-      · simp only [got_demands.classified_loop.body,next,read,h.call,num,bind_ok,uncurry,lift,alloc.vec.Vec.deref_mut,copied,plus,minus,cut]
+      · simp only [got_demands.classified_loop.body,next,read,h.call,num,bind_ok,uncurry,lift,alloc.vec.Vec.deref_mut,copied,plus,plus',minus,minus',cut]
       · show Same z.val v.val
         have : (⟨u⟩ : alloc.vec.Vec GotEntry).val = moved := vu
         rw [vz,this,show b.val = w.val+(v.val.length-k) by omega,kept]
@@ -212,17 +213,17 @@ theorem classified_same {number : GotEntry → Option Std.Usize} (h : Numbers in
           · intro a mem
             obtain ⟨n,x,y,z⟩ := between a mem
             exact ⟨n,x,by simp only; omega,by simp only; omega⟩
-      · obtain ⟨w',plus,_,vw⟩ := Straight.plusSize w 1#usize (by change w.val + 1 ≤ _; omega)
+      · obtain ⟨w',plus,plus',vw⟩ := Straight.plusSize w 1#usize (by change w.val + 1 ≤ _; omega)
         obtain ⟨x,slot⟩ := put items w (by omega)
         refine ⟨(⟨j,stop⟩,items.set w v.val[k],core.cmp.impls.OrdUsize.min first s,core.cmp.impls.OrdUsize.max last s,s,w',m && decide (s ≥ last)),?_,more,
           now.write more rfl num (by omega) vw sl sh⟩
         by_cases zero : w = 0#usize
         · simp only [got_demands.classified_loop.body,next,read,h.call,num,bind_ok,uncurry,lift,zero,ite_true]
-          rw [zero] at slot plus
-          simp only [slot,plus,bind_ok]
+          rw [zero] at slot plus plus'
+          simp only [slot,plus,plus',lift,bind_ok]
           rfl
         · have ne : (s != previous) = true := by simpa using fun e => old ⟨zero,e⟩
-          simp only [got_demands.classified_loop.body,next,read,h.call,num,bind_ok,uncurry,lift,zero,ite_false,ne,ite_true,slot,plus]
+          simp only [got_demands.classified_loop.body,next,read,h.call,num,bind_ok,uncurry,lift,zero,ite_false,ne,ite_true,slot,plus,plus']
   · right
     have over : ¬i.val < stop.val := by omega
     have done_ : k = v.val.length := by omega
