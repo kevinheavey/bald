@@ -601,7 +601,7 @@ bald-layout-bin-ordering = { path = "crates/bald-layout-bin-ordering", version =
 bald-stable-buckets = { path = "crates/bald-stable-buckets", version = "1.0.0" }
 bald-layout-bin-script = { path = "crates/bald-layout-bin-script", version = "4.0.0" }
 bald-layout-bin-section-order = { path = "crates/bald-layout-bin-section-order", version = "8.0.0" }
-bald-layout-bin-serial = { path = "crates/bald-layout-bin-serial", version = "1.1.0" }
+bald-layout-bin-serial = { path = "crates/bald-layout-bin-serial", version = "1.0.0" }
 bald-layout-bin-sframe = { path = "crates/bald-layout-bin-sframe", version = "19.0.0" }
 bald-layout-bin-types = { path = "crates/bald-layout-bin-types", version = "2.0.0" }
 bald-layout-build-options = { path = "crates/bald-layout-build-options", version = "1.0.0" }
@@ -1370,7 +1370,7 @@ bald-reloc-scan-x86-64 = { path = "crates/bald-reloc-scan-x86-64", version = "12
 bald-reloc-scan-x86-64-classes = { path = "crates/bald-reloc-scan-x86-64-classes", version = "2.1.0" }
 bald-reproduce = { path = "crates/bald-reproduce", version = "6.0.0" }
 bald-reproduce-archive = { path = "crates/bald-reproduce-archive", version = "1.0.0" }
-bald-resolve-assign = { path = "crates/bald-resolve-assign", version = "2.0.0" }
+bald-resolve-assign = { path = "crates/bald-resolve-assign", version = "3.0.0" }
 bald-resolve-bind-undefined = { path = "crates/bald-resolve-bind-undefined", version = "10.0.0" }
 bald-resolve-comdat = { path = "crates/bald-resolve-comdat", version = "17.0.0" }
 bald-resolve-defsym = { path = "crates/bald-resolve-defsym", version = "18.0.0" }
