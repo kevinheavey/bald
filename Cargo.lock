@@ -4242,6 +4242,7 @@ dependencies = [
  "bald-elf-replace",
  "bald-elf-replace-demand",
  "bald-elf-replace-elf",
+ "bald-elf-replace-filter",
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
  "bald-elf-replace-kept-loaded",
