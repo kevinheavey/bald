@@ -8,14 +8,46 @@ use bald_test_support_pe::pe::pdb_streams_without_invocation;
 use bald_test_support_relink::exec::checked;
 use bald_test_support_relink::session::bytes_equal;
 
+/// The GUID by which the image beside `path` names its PDB.
+fn guid(path: &Path) -> Option<[u8; 16]> {
+    let image = std::fs::read(path.with_extension("exe")).ok()?;
+    let at = image.windows(4).position(|bytes| bytes == b"RSDS")? + 4;
+    image.get(at..at + 16)?.try_into().ok()
+}
+
+/// A file of a link, without the GUID of the link's image. A link that keeps
+/// state for patches takes it from its inputs, and others from the PDB. A PDB
+/// with another GUID than its image keeps it, and so differs.
+fn without_guid(path: &Path) -> Result<Vec<u8>, String> {
+    let mut bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if let Some(guid) = guid(path) {
+        while let Some(at) = bytes.windows(16).position(|bytes| bytes == guid) {
+            bytes[at..at + 16].fill(0);
+            if guid == [0; 16] {
+                break;
+            }
+        }
+    }
+    Ok(bytes)
+}
+
+/// Images must agree in every byte but the GUID.
+pub(crate) fn image_equal(live: &Path, scratch: &Path) -> Result<(), String> {
+    let bytes = bytes_equal(live, scratch);
+    if bytes.is_err() && without_guid(live)? == without_guid(scratch)? {
+        return Ok(());
+    }
+    bytes
+}
+
 /// A PDB records the invocation that wrote it (lld-link's `* Linker *`
 /// module), and the live and scratch links write to different directories:
-/// their PDBs must agree in every stream but that record.
+/// their PDBs must agree in every stream but that record, and the GUID.
 pub(crate) fn pdb_equal(live: &Path, scratch: &Path) -> Result<(), String> {
     let bytes = bytes_equal(live, scratch);
     if bytes.is_err() {
-        let read = |path: &Path| std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()));
-        if pdb_streams_without_invocation(&read(live)?) == pdb_streams_without_invocation(&read(scratch)?) {
+        let streams = |path: &Path| without_guid(path).map(|bytes| pdb_streams_without_invocation(&bytes));
+        if streams(live)? == streams(scratch)? {
             return Ok(());
         }
     }
