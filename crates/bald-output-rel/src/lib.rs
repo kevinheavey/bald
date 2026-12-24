@@ -833,8 +833,9 @@ pub fn write<'link>(
     if stats && cached {
         output.report();
     }
-    if compress.is_none() && !bald_execution::embedded() {
-        // The process exits next, which unmaps the view faster.
+    if compress.is_none() && !bald_execution::embedded() && !cfg!(target_os = "macos") {
+        // The process exits next, which unmaps the view faster. On macOS the
+        // unmap moves the output's times, so it must precede their record.
         std::mem::forget((output, plan));
     } else if let Some(image) = compress
         .map(|scheme| {

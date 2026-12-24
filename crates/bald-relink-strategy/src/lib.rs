@@ -108,10 +108,6 @@ impl<'link> Strategy<'link> {
             first_records: false,
         };
         note_deletion(cache, args);
-        // Mach-O images are written, not mapped: their links need no sync.
-        if format != InputFormat::Macho {
-            bald_input_cache_io::note_mapped_output();
-        }
         if let Some(continuation) = continuation
             && bald_input_cache_store::disown_output(cache).is_ok()
         {
