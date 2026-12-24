@@ -82,49 +82,8 @@ struct Riscv<'a, const RV32: bool, const PIC: bool, const IMPORTS: bool> {
     direct_import: Cell<bool>,
 }
 
-/// The names of the relocations the scan can refuse.
 fn rtype_name(rtype: u32) -> String {
-    let name = match rtype {
-        R_RISCV_64 => "R_RISCV_64",
-        R_RISCV_32 => "R_RISCV_32",
-        R_RISCV_32_PCREL => "R_RISCV_32_PCREL",
-        R_RISCV_BRANCH => "R_RISCV_BRANCH",
-        R_RISCV_JAL => "R_RISCV_JAL",
-        R_RISCV_RVC_BRANCH => "R_RISCV_RVC_BRANCH",
-        R_RISCV_RVC_JUMP => "R_RISCV_RVC_JUMP",
-        R_RISCV_HI20 => "R_RISCV_HI20",
-        R_RISCV_RVC_LUI => "R_RISCV_RVC_LUI",
-        R_RISCV_LO12_I => "R_RISCV_LO12_I",
-        R_RISCV_LO12_S => "R_RISCV_LO12_S",
-        R_RISCV_PCREL_HI20 => "R_RISCV_PCREL_HI20",
-        R_RISCV_PCREL_LO12_I => "R_RISCV_PCREL_LO12_I",
-        R_RISCV_PCREL_LO12_S => "R_RISCV_PCREL_LO12_S",
-        R_RISCV_GOT_HI20 => "R_RISCV_GOT_HI20",
-        R_RISCV_TLS_GOT_HI20 => "R_RISCV_TLS_GOT_HI20",
-        R_RISCV_TLS_GD_HI20 => "R_RISCV_TLS_GD_HI20",
-        R_RISCV_TPREL_HI20 => "R_RISCV_TPREL_HI20",
-        R_RISCV_TPREL_LO12_I => "R_RISCV_TPREL_LO12_I",
-        R_RISCV_TPREL_LO12_S => "R_RISCV_TPREL_LO12_S",
-        R_RISCV_TLS_DTPREL32 => "R_RISCV_TLS_DTPREL32",
-        R_RISCV_TLS_DTPREL64 => "R_RISCV_TLS_DTPREL64",
-        R_RISCV_ADD8 => "R_RISCV_ADD8",
-        R_RISCV_ADD16 => "R_RISCV_ADD16",
-        R_RISCV_ADD32 => "R_RISCV_ADD32",
-        R_RISCV_ADD64 => "R_RISCV_ADD64",
-        R_RISCV_SUB8 => "R_RISCV_SUB8",
-        R_RISCV_SUB16 => "R_RISCV_SUB16",
-        R_RISCV_SUB32 => "R_RISCV_SUB32",
-        R_RISCV_SUB64 => "R_RISCV_SUB64",
-        R_RISCV_SET6 => "R_RISCV_SET6",
-        R_RISCV_SUB6 => "R_RISCV_SUB6",
-        R_RISCV_SET8 => "R_RISCV_SET8",
-        R_RISCV_SET16 => "R_RISCV_SET16",
-        R_RISCV_SET32 => "R_RISCV_SET32",
-        R_RISCV_SET_ULEB128 => "R_RISCV_SET_ULEB128",
-        R_RISCV_SUB_ULEB128 => "R_RISCV_SUB_ULEB128",
-        _ => return format!("R_RISCV_<{rtype}>"),
-    };
-    name.to_owned()
+    bald_elf_reloc_names::rtype_name(bald_elf_types::Arch::Riscv64, rtype)
 }
 
 /// Only malformed or explicitly offset pairs enter this policy path.

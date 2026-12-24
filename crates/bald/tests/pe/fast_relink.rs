@@ -197,7 +197,8 @@ fn unchanged_relinks_renew_every_output_but_the_import_library() {
     };
     for round in 0..3 {
         std::thread::sleep(std::time::Duration::from_millis(20));
-        set_mtime(&o, SystemTime::now());
+        // Newer than the outputs, but not than the coarse clock of files.
+        set_mtime(&o, SystemTime::now() - std::time::Duration::from_millis(10));
         let result = link(&t, &o, &[&map]);
         assert!(null(&result), "round {round}: {}", stderr(&result));
         for output in ["app.exe", "app.pdb", "app.map"] {

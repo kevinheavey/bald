@@ -20,7 +20,7 @@ private def reverseAt (g : Graph) (recover : Graph → Option Expr)
 
 def branches : IO Unit := do
   let g := bool_fn_assign
-  reverseAt bool_fn_prepare (prep · "_545") ["strip","relocs","incremental"] [263,264]
+  reverseAt bool_fn_prepare (prep · "_551") ["strip","relocs","incremental"] [265,266]
   reverseAt g relaxing ["riscv","loongarch"] [282]
   reverseAt g plain ["shared","pie","noScript","noVersionScript","noDynamic"] [286,287,289,291]
   reverseAt g fast ["emit","origins","relax","plain","large","moving"] [297,298,299,301,304]
@@ -33,7 +33,7 @@ def operands : IO Unit := do
     (160,"_301",.use (.copy "_8.sections.emit_relocs" .bool)),
     (160,"_302",.use (.bool false)),(165,"_325",.use (.bool true))]
   rejectChanges data_fn_prepare (request g.writes) [
-    (305,"_635",.use (.copy "_545" .bool)),(305,"_636",.use (.copy "_543" .bool))]
+    (307,"_642",.use (.copy "_551" .bool)),(307,"_643",.use (.copy "_549" .bool))]
   rejectChanges g.writes tests [
     (281,"_542",.use (.copy "_265.arch" .other)),
     (288,"_548",.other "&_8.version_script"),(290,"_550",.other "&_8.sections.script"),

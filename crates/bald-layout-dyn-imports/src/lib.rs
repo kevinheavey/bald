@@ -291,7 +291,7 @@ pub fn classify(
         .count();
     imports.plt_syms.reserve(plt_count);
     for (&global_index, outcome) in import_order.iter().zip(outcomes) {
-        let outcome = outcome?;
+        let outcome = outcome.map_err(|error| referenced(files, resolution, global_index, error))?;
         if matches!(outcome, Outcome::Untyped { .. })
             && let Some(diagnostics) = policy.diagnostics
         {
@@ -610,6 +610,29 @@ fn recover_direct(policy: ImportPolicy<'_>, flags: RefFlags, message: String) ->
         Ok(Slot::RecoveredDirect { plt_call: flags.plt_call() })
     } else {
         Err(bald_error::implementation::message(message))
+    }
+}
+
+/// `error` about the import `global`, saying where the inputs refer to it.
+#[cold]
+fn referenced(
+    files: &[FileRef<'_>],
+    resolution: &Resolution<'_>,
+    global: GlobalId,
+    error: anyhow::Error,
+) -> anyhow::Error {
+    let debug = |file: usize, section: usize| files[file].sections[section].sh_flags & bald_elf_types::SHF_ALLOC == 0;
+    let wanted = std::iter::once(global).collect();
+    let Ok(sites) = bald_undefined_references::references(files, &resolution.file_globals, &wanted, debug, 3) else {
+        return error;
+    };
+    let Some(sites) = sites.get(&global) else { return error };
+    let lines = bald_undefined_references::lines::LineCache::default();
+    let symbol = |name: &[u8]| String::from_utf8_lossy(name).into_owned();
+    let text = format!("{error:#}{}", bald_undefined_references::lld_references(files, (sites, &lines), symbol));
+    match bald_error::category_in(&error) {
+        Some(kind) => bald_error::message(kind, text).into(),
+        None => anyhow::Error::msg(text),
     }
 }
 

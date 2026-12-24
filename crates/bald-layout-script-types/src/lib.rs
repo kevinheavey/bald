@@ -812,22 +812,25 @@ pub fn update_output_size(
     }
     // GNU's empty backend descriptions retain their name-derived contract
     // when a dot marker explicitly keeps the header, even without a payload.
+    let writable = if description.readonly { !SHF_WRITE } else { u64::MAX };
     if size == 0
         && !relocatable
         && !description.nonalloc
-        && matches!(output.name.as_ref(), b".hash" | b".data.rel.ro" | b".tbss" | b".dynbss")
+        && let Some((flags, kind)) = bald_gnu_section_policy::empty_backend(&output.name)
     {
-        output.flags = SHF_ALLOC
-            | if description.readonly { 0 } else { SHF_WRITE }
-            | if output.name.as_ref() == b".tbss" { SHF_TLS } else { 0 };
-        output.sh_type = description.sh_type.unwrap_or(match output.name.as_ref() {
-            b".hash" => bald_elf_types::SHT_HASH,
-            b".tbss" | b".dynbss" => bald_elf_types::SHT_NOBITS,
-            _ => bald_elf_types::SHT_PROGBITS,
-        });
-        if description.noload {
-            output.sh_type = bald_elf_types::SHT_NOBITS;
-        }
+        output.flags = flags & writable;
+        output.sh_type =
+            if description.noload { bald_elf_types::SHT_NOBITS } else { description.sh_type.unwrap_or(kind) };
+        return;
+    }
+    let space = || bald_gnu_section_policy::partial_space(&output.name, output.flags);
+    if relocatable
+        && !script.lld
+        && !description.nonalloc
+        && !description.noload
+        && let Some((flags, kind)) = space()
+    {
+        (output.flags, output.sh_type) = (flags & writable, description.sh_type.unwrap_or(kind));
         return;
     }
     // LLD keeps the write permission it inherited from the section before:
@@ -836,13 +839,11 @@ pub fn update_output_size(
         | if !script.lld && output.name.as_ref() == b".tbss" { SHF_TLS } else { 0 }
         | if size == 0 || description.nonalloc { 0 } else { bald_elf_types::SHF_ALLOC };
     // The declared READONLY type still applies (GNU ld PR 30875).
-    if description.readonly {
-        output.flags &= !SHF_WRITE;
-    }
+    output.flags &= writable;
     if size == 0 && !description.nonalloc {
         let named = bald_gnu_section_policy::name_flags(&output.name, script.lld, false);
         if named != 0 {
-            output.flags = named & if description.readonly { !SHF_WRITE } else { u64::MAX };
+            output.flags = named & writable;
         }
     }
     output.sh_type = if (relocatable || size == 0) && output.name.starts_with(b".note") {

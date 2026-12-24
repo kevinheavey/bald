@@ -4,6 +4,7 @@ use bald_macho_core::Arch;
 use bald_macho_dylib::MachoDylib;
 use bald_macho_input::MachoObject;
 use bald_macho_load_types::DylibKind;
+use bald_macho_stub_prepare::prepare;
 use bald_par::{Par, ParIteratorExt};
 use bald_symbol_pattern::bytes::BytePattern;
 use rayon::prelude::*;
@@ -333,9 +334,8 @@ fn parse_inner<const EARLY: bool>(
         };
         let mut dylib = par.join(|_| parse_bytes(path, data, false), guess).0?;
         let directive_target = directives::Target::of(platform, min_os, data);
-        // As ld64 does, a library the stub inlines is taken from its own
-        // document unless `-dylib_file` or a `-L`/`-F` directory supplies it:
-        // a copy in the SDK does not replace it (LLD #193646).
+        // As ld64 does, a library the stub inlines is taken from its own document unless
+        // `-dylib_file` or a `-L`/`-F` directory supplies it, not from the SDK (LLD #193646).
         let external_inline = |name: &str| {
             // Inline resolution now observes live search paths; such a row
             // cannot use the self-contained-stub resolved cache.
@@ -361,7 +361,7 @@ fn parse_inner<const EARLY: bool>(
                 reexports.external(&memo_context, &inlined.install_name, || external_search(&inlined.install_name));
             });
         let (libraries, hidden, redirected) =
-            bald_macho_stub_prepare::prepare(&mut dylib, directive_target, &public, &external_inline);
+            prepare(&mut dylib, directive_target, app_extension_safe, &public, &external_inline);
         // A re-export's search after `-dylib_file`: `-L`/`-F`, the SDK, then relative to its source.
         let locate = |install_name: &str, (from, from_data): (&Path, &[u8]), exists: &dyn Fn(&Path) -> bool| {
             find_reexport_search(install_name, library_paths, framework_paths, &search, exists)
@@ -483,7 +483,7 @@ fn parse_inner<const EARLY: bool>(
             }
             let is_public = public(&nested.install_name);
             let (libraries, mut hidden, _) =
-                bald_macho_stub_prepare::prepare(&mut nested, directive_target, &public, &external_inline);
+                prepare(&mut nested, directive_target, app_extension_safe, &public, &external_inline);
             implicit.extend(libraries.into_iter().map(|library| (library, true)));
             if !is_public {
                 let inherited = &froms[from].3;

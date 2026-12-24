@@ -21,8 +21,8 @@ abbrev Rows := core.slice.iter.IterMut MergeFrag → core.slice.iter.IterMut Mer
 theorem expand_sound {T T2 : Type} {n : Std.Usize} (inst : core.ops.function.Fn T2 (OrderedFrag × T) MergeFrag)
     (storage : bald_input_storage.LinkStorage) (sec : ScanSec n) (st : List FragStage) (g : FragStage → Nat) (good : GoodScan sec st g)
     (results : Slice T) (expand : T2) :
-    Gives (expand_table inst storage sec results expand) fun r => r.1.val.length = st.length ∧
-      ∀ (k : Nat) (f : FragStage), st[k]? = some f → ∃ row, r.1.val[k]? = some row ∧
+    Gives (expand_table inst storage sec results expand) fun r => r.val.length = st.length ∧
+      ∀ (k : Nat) (f : FragStage), st[k]? = some f → ∃ row, r.val[k]? = some row ∧
         RowOf sec st g results.val (fun o t => inst.call expand (o,t)) k f row := by
   unfold expand_table
   refine Gives.step fun _ equal => ?_
@@ -33,7 +33,6 @@ theorem expand_sound {T T2 : Type} {n : Std.Usize} (inst : core.ops.function.Fn 
   refine Gives.step fun fragments started => ?_
   have started := walk_start sec st g fragments started
   refine Gives.step fun back ran => Gives.ret ?_
-  dsimp only
   generalize zero : (Slice.from (List.replicate (Slice.len results).val (default : MergeFrag)) _ : Slice MergeFrag) = rows at ran
   have zeros : rows.val.length = st.length := by rw [← zero]; simp [equal]
   clear zero

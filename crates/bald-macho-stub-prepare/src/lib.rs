@@ -12,6 +12,7 @@ use rustc_hash::FxHashSet;
 pub fn prepare(
     dylib: &mut MachoDylib,
     target: directives::Target,
+    app_extension_safe: bool,
     public: &impl Fn(&str) -> bool,
     external: &impl Fn(&str) -> bool,
 ) -> (Vec<MachoDylib>, FxHashSet<Vec<u8>>, usize) {
@@ -27,6 +28,7 @@ pub fn prepare(
     }
     let strong =
         if dylib.inlined.is_empty() { FxHashSet::default() } else { strong_own_exports(dylib, &dylib.weak_exports) };
+    let mut unsafe_inlined = Vec::new();
     let plain = own_plain_exports_of_merged_thread_locals(dylib);
     for (inlined, (original, public)) in std::mem::take(&mut dylib.inlined).into_iter().zip(locations).rev() {
         let external = inlined.reexported && external(&original);
@@ -39,11 +41,20 @@ pub fn prepare(
             }
         } else if !inlined.allowable_clients && public {
             implicit.push(split_inlined(dylib, inlined));
-        } else if !inlined.allowable_clients && is_public_location(&original) {
-            let exports = dylib.exports[inlined.exports].iter().cloned();
-            dylib.flat_inherited.extend(exports);
+        } else {
+            if !inlined.allowable_clients && is_public_location(&original) {
+                let exports = dylib.exports[inlined.exports].iter().cloned();
+                dylib.flat_inherited.extend(exports);
+            }
+            if app_extension_safe && inlined.app_extension_unsafe {
+                // Part of the stub's library from here on, so the link would
+                // not learn of it.
+                let name = inlined.install_name;
+                unsafe_inlined.push(format!("using '-application_extension' with unsafe dylib: {name}"));
+            }
         }
     }
+    dylib.warnings.extend(unsafe_inlined.into_iter().rev());
     if !strong.is_empty() {
         dylib.weak_exports.retain(|name| !strong.contains(name.as_slice()));
     }
@@ -90,7 +101,7 @@ pub fn separate_inlined(
 fn split_inlined(stub: &mut MachoDylib, inlined: bald_macho_dylib::Inlined) -> MachoDylib {
     let exports: Vec<Vec<u8>> = stub.exports.drain(inlined.exports).collect();
     MachoDylib {
-        app_extension_unsafe: stub.app_extension_unsafe,
+        app_extension_unsafe: inlined.app_extension_unsafe,
         warnings: Vec::new(),
         dead_strippable: false,
         thread_local_exports: stub.thread_local_exports.drain(inlined.thread_local_exports).collect(),

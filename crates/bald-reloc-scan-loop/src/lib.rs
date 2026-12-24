@@ -507,9 +507,9 @@ pub fn scan_sections<A: RelocScan>(
         // Most links have no IFUNC: they get a copy of the loop without the
         // check, and the copy with it stays out of their way.
         if cx.has_ifuncs {
-            scan_rows_with_ifuncs(&mut Scanner::<A, true> { arch, section }, cx, shndx, *relas, alloc, out)?;
+            scan_rows_with_ifuncs(&mut Scanner::<A, true> { arch, section, shndx }, cx, shndx, *relas, alloc, out)?;
         } else {
-            scan_rows(&mut Scanner::<A, false> { arch, section }, cx, shndx, *relas, alloc, out)?;
+            scan_rows(&mut Scanner::<A, false> { arch, section, shndx }, cx, shndx, *relas, alloc, out)?;
         }
         // An empty section has no copy, whose bounds check would refuse its words.
         let copied = cx.obj.sections[shndx].sh_size != 0 || out.absolute.len() == words;
@@ -543,12 +543,14 @@ trait Rows {
 struct Scanner<'x, 'a, A: RelocScan, const IFUNCS: bool> {
     arch: &'x mut A,
     section: &'x mut A::Section<'a>,
+    shndx: usize,
 }
 impl<A: RelocScan, const IFUNCS: bool> Rows for Scanner<'_, '_, A, IFUNCS> {
     type Class = A::Class;
     #[inline(always)]
     fn classify(&self, cx: &FileCx<'_>, rela: &Rela, alloc: bool) -> Result<Option<A::Class>> {
-        self.arch.classify::<IFUNCS>(cx, rela, alloc)
+        let refused = |error| bald_undefined_references::failed_relocation(cx.obj, self.shndx, rela.r_offset, error);
+        self.arch.classify::<IFUNCS>(cx, rela, alloc).map_err(refused)
     }
     #[inline(always)]
     fn absolute(&self, class: A::Class, alloc: bool) -> bool {
@@ -560,10 +562,12 @@ impl<A: RelocScan, const IFUNCS: bool> Rows for Scanner<'_, '_, A, IFUNCS> {
     }
     #[inline(always)]
     fn scan(&mut self, class: A::Class, site: &Site<'_>, out: &mut Demands) -> Result<usize> {
+        let refused =
+            |error| bald_undefined_references::failed_relocation(site.cx.obj, site.shndx, site.rela.r_offset, error);
         if IFUNCS {
-            scan_ifunc(self.arch, class, site, out)?;
+            scan_ifunc(self.arch, class, site, out).map_err(refused)?;
         }
-        self.arch.scan(class, site, self.section, out)
+        self.arch.scan(class, site, self.section, out).map_err(refused)
     }
 }
 

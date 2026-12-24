@@ -522,6 +522,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             shard: s,
             real_bindings: &real_bindings,
             demangle,
+            lines: bald_undefined_references::lines::LineCache::new(lld_duplicates),
             unique_sources: None,
             errors: Vec::new(),
         };

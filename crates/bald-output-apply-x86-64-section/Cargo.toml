@@ -28,6 +28,7 @@ bald-par.workspace = true
 bald-reloc-records.workspace = true
 bald-reloc-recovery.workspace = true
 bald-resolve-types.workspace = true
+bald-undefined-references.workspace = true
 bald-veneer-routes.workspace = true
 rayon.workspace = true
 

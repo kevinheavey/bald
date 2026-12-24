@@ -121,8 +121,8 @@ theorem expand_ends {T T2 : Type} {n : Std.Usize} (inst : core.ops.function.Fn T
     (storage : bald_input_storage.LinkStorage) (sec : ScanSec n) (st : List FragStage) (g : FragStage → Nat) (good : GoodScan sec st g)
     (results : Slice T) (expand : T2) (all : results.val.length = st.length)
     (rows : ∀ (o : OrderedFrag) (t : T), results.val[o.record.val]? = some t → o.shard.val < 32 → Returns (inst.call expand (o,t))) :
-    Ends (expand_table inst storage sec results expand) fun r => r.1.val.length = st.length ∧
-      ∀ (k : Nat) (f : FragStage), st[k]? = some f → ∃ row, r.1.val[k]? = some row ∧
+    Ends (expand_table inst storage sec results expand) fun r => r.val.length = st.length ∧
+      ∀ (k : Nat) (f : FragStage), st[k]? = some f → ∃ row, r.val[k]? = some row ∧
         RowOf sec st g results.val (fun o t => inst.call expand (o,t)) k f row := by
   refine Returns.ends ?_ (expand_sound inst storage sec st g good results expand)
   refine Returns.of (p := fun _ => True) ?_

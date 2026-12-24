@@ -321,9 +321,8 @@ pub fn apply_section<'link>(
         let p = job.addr.wrapping_add(mapped.0);
         let esym = &obj.symbols[sym];
         let weak_undef = || layout.undefined_weak(obj, resolution, InputSymbolId::new(file, symbol));
-        let err = |what: &str| {
-            anyhow::anyhow!("{}: {} against `{}` {what}", obj.name, rtype_name(rtype), obj.sym_display_name(sym))
-        };
+        let err =
+            |what: &str| bald_output_apply_errors::located_reloc_err(obj, (shndx, rela.r_offset), rtype, sym, what);
         // Only locally bound weak TLS has no block. Loader-bound accesses
         // still need both halves patched to their allocated GOT slot.
         if esym.sym_type() == STT_TLS

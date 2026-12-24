@@ -53,16 +53,16 @@ private def limits : IO Unit := do
 private def adoption : IO Unit := do
   require fn_limit [(0, "const 2048usize")]
   require fn_adopt [(4, "::is_some_and"), (8, "ET_REL"), (9, "::ne"),
-    (21, "::index_mut"), (53, "::parse_in"), (68, "::push"), (69, "::len"),
-    (70, "move _100 > read bald_elf_replace_moves::MOST_OBJECTS")]
+    (21, "::index_mut"), (53, "::parse_in"), (67, "::push"), (68, "::len"),
+    (69, "move _99 > read bald_elf_replace_moves::MOST_OBJECTS")]
   decisions "adopt" fn_adopt 6
     (fun b => [(5, bit (b 0)), (10, bit (!b 1)), (12, arm (b 2) "Some" "*"),
-      (18, residual (b 3)), (60, residual (b 3)), (55, residual (b 4)), (70, bit (b 5))])
+      (18, residual (b 3)), (60, residual (b 3)), (55, residual (b 4)), (69, bit (b 5))])
     (fun b => action (b 0) (b 1) (b 2) (b 3) (b 4) (2048 + (b 5).toNat))
     [(6, "Result::Ok", .skip), (11, "Result::Ok", .skip), (32, "::from_residual", .error),
-     (26, "Result::Ok", .replace), (108, "::from_residual", .error), (93, "::from_residual", .error),
-     (75, "Result::Err", .error), (79, "Result::Ok", .append)]
-    {} [5, 10, 12, 18, 55, 60, 70]
+     (26, "Result::Ok", .replace), (105, "::from_residual", .error), (90, "::from_residual", .error),
+     (74, "Result::Err", .error), (78, "Result::Ok", .append)]
+    {} [5, 10, 12, 18, 55, 60, 69]
 
 def main : IO Unit := do
   requests

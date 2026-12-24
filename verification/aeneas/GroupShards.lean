@@ -321,8 +321,7 @@ theorem sharded {storage} {groups : Slice ComdatGroup} {order offsets} (small : 
   peel h with it into
   peel h with counts first
   peel h with starts second
-  peel h with r fresh
-  obtain ⟨blank,_⟩ := r
+  peel h with blank fresh
   peel h with i1 iter
   peel h with it2 enum
   peel h with ids third

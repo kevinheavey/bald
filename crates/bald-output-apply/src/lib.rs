@@ -4,7 +4,7 @@ use anyhow::Result;
 use bald_elf_types::{Arch, R_X86_64_NONE};
 use bald_input_types::ObjectFile;
 use bald_output_apply_aarch64 as aarch64;
-use bald_output_apply_errors::reloc_err;
+use bald_output_apply_errors::located_reloc_err;
 use bald_output_apply_merge::{self as merge, MergeSlot};
 use bald_output_apply_riscv64 as riscv64;
 use bald_output_apply_routing::{discarded, tls};
@@ -258,7 +258,7 @@ fn apply_relocations_loop<'link, T: Target, const MERGE_FIRST: bool, const BE: b
         };
         let mut a = rela.r_addend;
         let mut s;
-        let err = |what: &str| reloc_err(obj, rtype, sym_idx, what);
+        let err = |what: &str| located_reloc_err(obj, (shndx, rela.r_offset), rtype, sym_idx, what);
         // A section symbol's merge fragment depends on S+A, not S alone.
         if is_merge {
             let merged = merge_state.resolve(sym_idx, a)?;

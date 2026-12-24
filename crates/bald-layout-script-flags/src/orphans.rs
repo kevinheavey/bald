@@ -8,10 +8,24 @@ use bald_script_claim::Claim;
 use bald_script_sections::{Place, SecCommand, Sections};
 use rustc_hash::FxHashMap;
 
+/// Whether a section is allocated and loaded, and its type.
+type InputClass = (bool, bool, u32);
+
+/// What an orphan of its name finds in a description, once GNU ld has run its
+/// body.
+#[derive(Clone, Copy, PartialEq)]
+enum Class {
+    /// Nothing: no section was made.
+    Unused,
+    /// A section without flags, which only assignments made. It takes any.
+    Open,
+    Of(InputClass),
+}
+
 struct Description<'a> {
     command: usize,
     output: &'a bald_script_sections::OutputSection,
-    class: Once<Option<(bool, bool, u32)>>,
+    class: Once<Class>,
 }
 
 /// Where the script's descriptions of an orphan's name leave it.
@@ -38,14 +52,15 @@ impl<'a, 'link> Classes<'a, 'link> {
     // BFD compares allocation, load and the ELF type before final emission.
     // A retyped initialized description can still have SHT_NULL at that point.
     // Resolve actual input classes only for a colliding orphan.
-    fn class(&self, description: &Description<'_>) -> Option<(bool, bool, u32)> {
+    fn class(&self, description: &Description<'_>) -> Class {
         *description.class.get_or_init(|| {
             let output = description.output;
             let data = output.body.iter().any(|item| matches!(item, SecCommand::Data(_)));
             let assigned = output.body.iter().any(|item| matches!(item, SecCommand::Assign(_)));
             if output.noload && (data || assigned) {
-                return Some((data, false, 0));
+                return Class::Of((data, false, 0));
             }
+            let empty = if assigned { Class::Open } else { Class::Unused };
             let specs: Vec<_> = output
                 .body
                 .iter()
@@ -75,26 +90,30 @@ impl<'a, 'link> Classes<'a, 'link> {
                 }
             }
             if output.noload {
-                return first_type.map(|_| (allocated, false, 0));
+                return first_type.map_or(empty, |_| Class::Of((allocated, false, 0)));
             }
             if !output.nonalloc {
                 // ld types `.init_array` and its kin by name, whatever fills them.
                 let typed = |kind| bald_gnu_section_policy::array_type(output.name.as_bytes(), kind);
                 return first_type
                     .map(|kind| (allocated, loaded, typed(kind)))
-                    .or_else(|| data.then_some((true, true, typed(bald_elf_types::SHT_PROGBITS))));
+                    .or_else(|| data.then_some((true, true, typed(bald_elf_types::SHT_PROGBITS))))
+                    .map_or(empty, Class::Of);
             }
             if let Some(kind) = first_type {
-                Some((false, loaded, if allocated { 0 } else { kind }))
+                Class::Of((false, loaded, if allocated { 0 } else { kind }))
+            } else if data {
+                Class::Of((false, false, 0))
             } else {
-                data.then_some((false, false, 0))
+                empty
             }
         })
     }
     /// LLD gives an orphan to the first description of its name. GNU ld gives
-    /// it to the first that holds inputs of its class, else to the last that
-    /// holds none. Input order must not decide between them.
-    fn host(&self, name: &[u8], class: (bool, bool, u32), lld: bool) -> Host {
+    /// it to the first that holds inputs of its class or only assigns symbols,
+    /// else to the last that is unused. Input order must not decide between
+    /// them.
+    fn host(&self, name: &[u8], class: InputClass, lld: bool) -> Host {
         let names = self.names.get_or_init(|| {
             let mut names: FxHashMap<_, Vec<_>> = FxHashMap::default();
             for (command, item) in self.script.commands().iter().enumerate() {
@@ -113,15 +132,29 @@ impl<'a, 'link> Classes<'a, 'link> {
         let host = if lld {
             descriptions.first()
         } else {
-            let unused = |description: &&Description<'_>| self.class(description).is_none();
-            (descriptions.iter().find(|description| self.class(description) == Some(class)))
-                .or_else(|| descriptions.iter().rfind(unused))
+            let takes = |description: &&Description<'_>| match self.class(description) {
+                Class::Unused => false,
+                Class::Open => true,
+                Class::Of(held) => held == class,
+            };
+            let unused = |description: &&Description<'_>| self.class(description) == Class::Unused;
+            descriptions.iter().find(takes).or_else(|| descriptions.iter().rfind(unused))
         };
         match host {
             None => Host::Separate,
             Some(_) if descriptions.len() == 1 => Host::Named,
             Some(description) => Host::Command(description.command),
         }
+    }
+    /// The one of several descriptions that takes an orphan of a partial link
+    /// in GNU mode.
+    pub fn partial(&self, outputs: &mut OutSecs, name: &[u8], flags: u64, kind: u32) -> Option<OutputSectionId> {
+        // `-r` keeps differing SHF_MASKOS and SHF_MASKPROC flags apart.
+        if outputs.append_descriptions || flags & 0xfff0_0000 != 0 {
+            return None;
+        }
+        let Host::Command(command) = self.host(name, input_class(flags, kind), false) else { return None };
+        Some(outputs.get_script_sec(name, flags, kind, command))
     }
     pub fn section(&self, outputs: &mut OutSecs, name: &[u8], flags: u64, kind: u32, lld: bool) -> OutputSectionId {
         // GNU ld's default script, which an INSERT script only adds to, claims
@@ -131,8 +164,7 @@ impl<'a, 'link> Classes<'a, 'link> {
         if (self.script.default_precedes || claimed) && !lld {
             return outputs.get_default_sec(name, flags, kind);
         }
-        let class = (flags & SHF_ALLOC != 0, flags & SHF_ALLOC != 0 && kind != SHT_NOBITS, kind);
-        match self.host(name, class, lld) {
+        match self.host(name, input_class(flags, kind), lld) {
             Host::Named => return outputs.get_sec_for(name, flags, kind, lld),
             Host::Command(command) => return outputs.get_script_sec(name, flags, kind, command),
             Host::Separate => {}
@@ -150,6 +182,10 @@ impl<'a, 'link> Classes<'a, 'link> {
         outputs.secs[index].script_name_primary = false;
         index
     }
+}
+
+fn input_class(flags: u64, kind: u32) -> InputClass {
+    (flags & SHF_ALLOC != 0, flags & SHF_ALLOC != 0 && kind != SHT_NOBITS, kind)
 }
 
 /// GNU's x86 backends create empty tables before orphan placement. They

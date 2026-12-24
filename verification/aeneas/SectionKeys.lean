@@ -279,18 +279,17 @@ private theorem unwind_major (s : OutputSection) (ok_ : Sound s) (ro : s.flags &
 /-- What `key_for` does with the key of the rank. -/
 private abbrev after (lld : Bool) (s : OutputSection) (first : Result Key) : Result Key := do
   let (rank, nobits, tie) ← first
-  let (section1, tie1) ←
+  let tie1 ←
     if 62#u16 = bald_elf_types.EM_AARCH64
     then
       if rank = 34#u32
       then
         do
         let b ← ifunc_slots s.name
-        let i ← if b then ok 2#u8 else ok tie
-        ok (s, i)
-      else ok (s, tie)
-    else ok (s, tie)
-  let i ← bald_layout_default_names.small_rank section1.name 62#u16 lld rank
+        if b then ok 2#u8 else ok tie
+      else ok tie
+    else ok tie
+  let i ← bald_layout_default_names.small_rank s.name 62#u16 lld rank
   ok (i, nobits, tie1)
 
 private theorem finish (lld : Bool) (s : OutputSection) (v w : Std.U32) (t : Std.U8)

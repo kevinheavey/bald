@@ -30,8 +30,7 @@ theorem fresh_ok {par storage keys t heads m} (h : fresh_metadata (σ := σ) par
     List.Forall₂ (fun x m => Hashed keys t.strtab (Sym.st_name x) m) (t.symbols.val.drop t.first_global.val) m.val := by
   unfold fresh_metadata at h
   peel h with globals part
-  peel h with r zeros
-  obtain ⟨blank,_⟩ := r
+  peel h with blank zeros
   peel h with rows hash
   have size : blank.val.length = globals.val.length := by
     cases same zeros

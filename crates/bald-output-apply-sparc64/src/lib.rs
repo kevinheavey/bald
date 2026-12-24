@@ -30,7 +30,7 @@ use bald_elf_sparc64::{
     R_SPARC_TLS_IE_LD, R_SPARC_TLS_IE_LDX, R_SPARC_TLS_IE_LO10, R_SPARC_TLS_LDM_ADD, R_SPARC_TLS_LDM_CALL,
     R_SPARC_TLS_LDM_HI22, R_SPARC_TLS_LDM_LO10, R_SPARC_TLS_LDO_ADD, R_SPARC_TLS_LDO_HIX22, R_SPARC_TLS_LDO_LOX10,
     R_SPARC_TLS_LE_HIX22, R_SPARC_TLS_LE_LOX10, R_SPARC_UA16, R_SPARC_UA32, R_SPARC_UA64, R_SPARC_WDISP10,
-    R_SPARC_WDISP16, R_SPARC_WDISP19, R_SPARC_WDISP22, R_SPARC_WDISP30, R_SPARC_WPLT30, r_type, rtype_name, type_data,
+    R_SPARC_WDISP16, R_SPARC_WDISP19, R_SPARC_WDISP22, R_SPARC_WDISP30, R_SPARC_WPLT30, r_type, type_data,
 };
 use bald_elf_types::STT_TLS;
 use bald_got_key::{GotEntry, GotTarget};
@@ -245,14 +245,8 @@ pub fn apply_section<'link>(
             continue;
         }
         let esym = &obj.symbols[sym];
-        let err = |what: &str| {
-            anyhow::anyhow!(
-                "{}: relocation {} against `{}` {what}",
-                obj.name,
-                rtype_name(word),
-                obj.sym_display_name(sym)
-            )
-        };
+        let err =
+            |what: &str| bald_output_apply_errors::located_reloc_err(obj, (shndx, rela.r_offset), word, sym, what);
         let off = rela.r_offset as usize;
         if off.checked_add(width(rtype)).is_none_or(|end| end > dst.len()) {
             return Err(err("has out-of-bounds offset"));

@@ -22,6 +22,7 @@ bald-resolve-wrap-metadata.workspace = true
 bald-resolve-wrappers.workspace = true
 bald-script-name.workspace = true
 bald-resolve-section-names.workspace = true
+bald-undefined-collect.workspace = true
 bald-undefined-references.workspace = true
 bald-resolve-shard-state.workspace = true
 bald-byte-search.workspace = true

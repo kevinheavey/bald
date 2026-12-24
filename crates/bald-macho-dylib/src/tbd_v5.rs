@@ -51,10 +51,12 @@ pub(crate) fn parse_value<const EXPORTS: bool, const JSON: bool>(
     let client_live = |entry: &Value| entry.get("targets").and_then(Value::as_array).is_none_or(|a| !a.is_empty());
     let mut child_edges = Vec::<String>::new();
     let mut child_ranges = Vec::<std::ops::Range<usize>>::new();
+    let app_extension_unsafe = |library: &Value| {
+        (entries(library, "flags").next())
+            .is_some_and(|entry| strings(entry, "attributes").any(|flag| flag == "not_app_extension_safe"))
+    };
     let mut dylib = MachoDylib {
-        app_extension_unsafe: entries(main, "flags")
-            .next()
-            .is_some_and(|entry| strings(entry, "attributes").any(|flag| flag == "not_app_extension_safe")),
+        app_extension_unsafe: app_extension_unsafe(main),
         install_name: bald_macho_tbd_json_schema::install_name(main)
             .context("invalid install_names/name section")?
             .to_owned(),
@@ -107,6 +109,7 @@ pub(crate) fn parse_value<const EXPORTS: bool, const JSON: bool>(
                 current_version,
                 reexported: false,
                 allowable_clients: entries(library, "allowable_clients").any(client_live),
+                app_extension_unsafe: app_extension_unsafe(library),
             });
         }
         if index == 0 && live {

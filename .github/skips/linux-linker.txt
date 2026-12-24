@@ -35,6 +35,8 @@ skipping: needs clang (19|[2-9]\d) or newer
 skipping: mixed wasm64 table32/table64 fixtures need Clang \d+ or newer
 skipping: set BALD_TEST_NEWER_LLVM to a newer LLVM's prefix .*
 skipping: this assembler (refuses|leaves|does not|has no) .*
+skipping: clang-2[23] missing
+skipping: needs have\(&\[clang\]\)
 skipping: needs glibc 2\.\d+'s loader behaviour .*
 skipping: needs .*glibc_at_least\(2, 4\d\)
 skipping: needs t\.llvm_at_least\((19|[2-9]\d)\)
@@ -54,6 +56,7 @@ skipping: elf/x86_64/.*
 
 # The runner's kernel and CPUs.
 skipping: no FUSE device
+skipping: AMX TLS descriptor check: kernel tile permission unavailable
 skipping: guard check: AF_ALG HMAC unavailable
 skipping: this host is too narrow for the two-stage route
 skipping: cannot link bald beside no helper: Invalid cross-device link .*
@@ -65,3 +68,5 @@ skipping: .*/reloc-grid/binutils-.* missing \(scripts/reloc-grid/fetch-binutils\
 # The deep validation image has no CMake; the test checks the README before it
 # skips.
 skipping: needs cmake and clang
+# A big-endian ELFv2 musl, which nobody packages.
+skipping: set BALD_PPC64BE_MUSL_ROOT to an ELFv2 musl sysroot

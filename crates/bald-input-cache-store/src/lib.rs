@@ -137,12 +137,13 @@ fn build_id_at(cache: CacheCommit<'_>) -> Option<u64> {
 /// server stamps mtime when data arrives (network and FUSE filesystems),
 /// mmap-dirtied pages move it again at WRITEBACK, up to dirty_expire
 /// (~30 s) after the link, which would silently expire the recorded stat;
-/// there the dirty pages are synced first. Local filesystems stamp mtime at
-/// the write fault, and syncing a multi-GB output there cost seconds per
-/// link for nothing. Then set its mtime (`touch_modified`): the kernel's coarse
-/// write timestamp can otherwise survive a subsequent write within the same
-/// tick. Errors are ignored: a moved mtime just means the fast path re-arms
-/// on the next link.
+/// there, and for mapped outputs on macOS, the dirty pages are synced
+/// first. Linux's local filesystems stamp mtime at the write fault, and
+/// syncing a multi-GB output there cost seconds per link for nothing. Then
+/// set its mtime (`touch_modified`): the kernel's coarse write timestamp
+/// can otherwise survive a subsequent write within the same tick. Errors
+/// are ignored: a moved mtime just means the fast path re-arms on the next
+/// link.
 pub fn settle_output_best_effort(cache: CacheCommit<'_>) {
     if settled_output(cache.read()).is_some() {
         return;
@@ -151,7 +152,7 @@ pub fn settle_output_best_effort(cache: CacheCommit<'_>) {
         && let Ok(file) = std::fs::File::open(out)
     {
         if mtime_moves_at_writeback(&file) {
-            let _ = file.sync_data();
+            let _ = bald_input_cache_io::write_back(&file);
         }
         let _ = touch_modified(out);
     }

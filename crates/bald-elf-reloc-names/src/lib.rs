@@ -25,12 +25,83 @@ pub fn rtype_name(arch: Arch, rtype: u32) -> String {
         Arch::Aarch64 | Arch::Aarch64Be => {
             aarch64_name(rtype).map_or_else(|| format!("R_AARCH64_<{rtype}>"), str::to_owned)
         }
-        Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be => match rtype {
-            bald_elf_types::R_RISCV_32 => "R_RISCV_32".to_owned(),
-            bald_elf_types::R_RISCV_64 => "R_RISCV_64".to_owned(),
-            _ => format!("R_RISCV_<{rtype}>"),
-        },
+        Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be => {
+            riscv_name(rtype).map_or_else(|| format!("R_RISCV_<{rtype}>"), str::to_owned)
+        }
     }
+}
+
+/// The RISC-V relocations bald knows by name.
+fn riscv_name(rtype: u32) -> Option<&'static str> {
+    macro_rules! names {
+        ($($name:ident),* $(,)?) => {
+            match rtype {
+                $(bald_elf_types::$name => Some(stringify!($name)),)*
+                // c.lui's 6-bit high part; not in bald-elf-types.
+                46 => Some("R_RISCV_RVC_LUI"),
+                _ => None,
+            }
+        };
+    }
+    names!(
+        R_RISCV_NONE,
+        R_RISCV_32,
+        R_RISCV_64,
+        R_RISCV_RELATIVE,
+        R_RISCV_COPY,
+        R_RISCV_JUMP_SLOT,
+        R_RISCV_TLS_DTPMOD32,
+        R_RISCV_TLS_DTPMOD64,
+        R_RISCV_TLS_DTPREL32,
+        R_RISCV_TLS_DTPREL64,
+        R_RISCV_TLS_TPREL32,
+        R_RISCV_TLS_TPREL64,
+        R_RISCV_TLSDESC,
+        R_RISCV_BRANCH,
+        R_RISCV_JAL,
+        R_RISCV_CALL,
+        R_RISCV_CALL_PLT,
+        R_RISCV_GOT_HI20,
+        R_RISCV_TLS_GOT_HI20,
+        R_RISCV_TLS_GD_HI20,
+        R_RISCV_PCREL_HI20,
+        R_RISCV_PCREL_LO12_I,
+        R_RISCV_PCREL_LO12_S,
+        R_RISCV_HI20,
+        R_RISCV_LO12_I,
+        R_RISCV_LO12_S,
+        R_RISCV_TPREL_HI20,
+        R_RISCV_TPREL_LO12_I,
+        R_RISCV_TPREL_LO12_S,
+        R_RISCV_TPREL_ADD,
+        R_RISCV_ADD8,
+        R_RISCV_ADD16,
+        R_RISCV_ADD32,
+        R_RISCV_ADD64,
+        R_RISCV_SUB8,
+        R_RISCV_SUB16,
+        R_RISCV_SUB32,
+        R_RISCV_SUB64,
+        R_RISCV_ALIGN,
+        R_RISCV_RVC_BRANCH,
+        R_RISCV_RVC_JUMP,
+        R_RISCV_RELAX,
+        R_RISCV_SUB6,
+        R_RISCV_SET6,
+        R_RISCV_TLSDESC_HI20,
+        R_RISCV_TLSDESC_LOAD_LO12,
+        R_RISCV_TLSDESC_ADD_LO12,
+        R_RISCV_TLSDESC_CALL,
+        R_RISCV_SET8,
+        R_RISCV_SET16,
+        R_RISCV_SET32,
+        R_RISCV_GOT32_PCREL,
+        R_RISCV_32_PCREL,
+        R_RISCV_IRELATIVE,
+        R_RISCV_PLT32,
+        R_RISCV_SET_ULEB128,
+        R_RISCV_SUB_ULEB128,
+    )
 }
 
 /// The AArch64 relocations bald knows by name.
@@ -171,6 +242,8 @@ mod tests {
         assert_eq!(rtype_name(Arch::Aarch64, 1), "R_AARCH64_<1>");
         assert_eq!(rtype_name(Arch::Aarch64, 257), "R_AARCH64_ABS64");
         assert_eq!(rtype_name(Arch::Riscv64, 2), "R_RISCV_64");
+        assert_eq!(rtype_name(Arch::Riscv32, 19), "R_RISCV_CALL_PLT");
+        assert_eq!(rtype_name(Arch::Riscv64, 9999), "R_RISCV_<9999>");
         assert_eq!(rtype_name(Arch::LoongArch64, 2), "R_LARCH_64");
         assert_eq!(rtype_name(Arch::LoongArch64, 9999), "R_LARCH_<9999>");
         assert_eq!(rtype_name(Arch::Ppc32, 9999), "R_PPC_<9999>");

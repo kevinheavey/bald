@@ -90,6 +90,11 @@ structure Next (rs : List bald_elf_abi.Rela) (start stop limit : Nat) : Prop whe
 def owner (record : bald_eh_frame_read.Record) : Option Nat :=
   if record.id.val ≤ record.id_offset.val then some (record.id_offset.val - record.id.val) else none
 
+/-- Where the scan starts to look for the relocations of a record. In an FDE that is the address of its function, since
+SH's assembler can put a marker in front of it. -/
+def fields (record : bald_eh_frame_read.Record) : Nat :=
+  if record.id.val = 0 then record.offset.val else record.id_offset.val + 4
+
 /-- What an FDE adds to the words. -/
 def words_ (rs : List bald_elf_abi.Rela) (start stop : Nat) (personality : List Nat) : List Nat :=
   match rs[start]? with
@@ -131,29 +136,46 @@ private theorem of_exact {p : Personalities} {g : Groups} (holds : Holds p g) (r
 
 theorem record_exact (row : Row R) {sink : Sink S} {words : S → List Nat} (stream : Stream sink words) (obj : bald_input_types.ObjectFile)
     (rows : Slice R) (rs : List bald_elf_abi.Rela) (all : Rows row rows.val rs) (few : rows.val.length < 2^31)
-    (record : bald_eh_frame_read.Record) (fits : record.offset.val + record.bytes.val.length ≤ Std.Usize.max)
+    (record : bald_eh_frame_read.Record) (fits : record.offset.val + record.bytes.val.length ≤ Std.Usize.max ∧ record.id_offset.val + 4 ≤ Std.Usize.max)
     {cursor cursor' : Std.Usize} {p p' : Personalities} {g : Groups} {s s' : S} (holds : Holds p g)
     (later : ∀ c ∈ g, c.1 ≤ record.offset.val) (room : p.symbols.val.length ≤ cursor.val) (inside : cursor.val ≤ rows.val.length)
     (run : scan_record row sink obj record rows cursor p s = ok (cursor',p',s')) :
-    ∃ start g', Next rs cursor.val start record.offset.val ∧ Next rs start cursor'.val (record.offset.val + record.bytes.val.length) ∧
+    ∃ start g', Next rs cursor.val start (fields record) ∧ Next rs start cursor'.val (record.offset.val + record.bytes.val.length) ∧
       Holds p' g' ∧ (∀ c ∈ g', c.1 ≤ record.offset.val) ∧ p'.symbols.val.length ≤ cursor'.val ∧
       if record.id.val = 0 then words s' = words s ∧ ∀ m, find g' m =
         if m = record.offset.val then find g m ++ own obj.symbols.val.length rs start cursor'.val else find g m
       else g' = g ∧ words s' = words s ++ words_ rs start cursor'.val (((owner record).map (find g)).getD []) := by
   have length : rs.length = rows.val.length := all.length_eq.symm
   unfold scan_record at run
-  simp only [bald_eh_frame_read.Record.impl.offset,bind_ok] at run
+  obtain ⟨b,isFde,run⟩ := ScanFrames.split run
+  obtain ⟨f,from_,run⟩ := ScanFrames.split run
+  simp only [bald_eh_frame_read.Record.impl.offset,bind_ok] at run from_
+  have at_f : f.val = fields record := by
+    obtain ⟨z,add,wadd,is⟩ := Straight.plusSize record.id_offset 4#usize (by simpa using fits.2)
+    simp only [bald_eh_frame_read.Record.is_fde,ok.injEq] at isFde
+    unfold fields
+    by_cases cie : record.id.val = 0
+    · have zero : record.id = 0#u64 := UScalar.eq_of_val_eq cie
+      rw [← isFde,zero] at from_
+      simp only [bne_self_eq_false,Bool.false_eq_true,ite_false,ok.injEq] at from_
+      rw [ite_eq_left cie,from_]
+    · have other : ¬record.id = 0#u64 := fun h => cie (by rw [h]; rfl)
+      rw [← isFde] at from_
+      simp only [bne_iff_ne,ne_eq,other,not_false_eq_true,ite_true,bald_eh_frame_read.Record.impl.id_offset,bind_ok,add,wadd,lift,
+        ok.injEq] at from_
+      rw [ite_eq_right cie,← from_,is]
+      simp
   obtain ⟨start,low,run⟩ := ScanFrames.split run
   obtain ⟨e,stop_,run⟩ := ScanFrames.split run
   obtain ⟨to_,high,run⟩ := ScanFrames.split run
   have ends : e.val = record.offset.val + record.bytes.val.length := by
     have size : (Slice.len record.bytes).val = record.bytes.val.length := by simp
-    obtain ⟨z,add,wadd,is⟩ := Straight.plusSize record.offset (Slice.len record.bytes) (by omega)
+    obtain ⟨z,add,wadd,is⟩ := Straight.plusSize record.offset (Slice.len record.bytes) (by have := fits.1; omega)
     simp only [bald_eh_frame_read.Record.end,add,wadd,lift,ok.injEq] at stop_
     rw [← stop_]; omega
-  obtain ⟨a1,b1,c1,d1⟩ := first_exact row rows rs all record.offset _ cursor start rfl inside low
+  obtain ⟨a1,b1,c1,d1⟩ := first_exact row rows rs all f _ cursor start rfl inside low
   obtain ⟨a2,b2,c2,d2⟩ := first_exact row rows rs all e _ start to_ rfl b1 high
-  have firsts : Next rs cursor.val start.val record.offset.val := ⟨a1,by omega,c1,d1⟩
+  have firsts : Next rs cursor.val start.val (fields record) := at_f ▸ ⟨a1,by omega,c1,d1⟩
   have seconds : Next rs start.val to_.val (record.offset.val + record.bytes.val.length) := ⟨a2,by omega,ends ▸ c2,ends ▸ d2⟩
   simp only [bald_eh_frame_read.Record.is_cie,bind_ok] at run
   by_cases cie : record.id.val = 0
@@ -212,17 +234,17 @@ inductive Listed : bald_eh_frame_read.Records → List bald_eh_frame_read.Record
 /-- From relocation `c` on, with these symbols of earlier CIEs, the records give these words and leave the relocations from the last number on. -/
 inductive Walk (count : Nat) (rs : List bald_elf_abi.Rela) : Nat → Groups → List bald_eh_frame_read.Record → List Nat → Nat → Prop
   | nil {c g} : Walk count rs c g [] [] c
-  | cie {c start c' last g g' r records ws} : r.id.val = 0 → Next rs c start r.offset.val →
+  | cie {c start c' last g g' r records ws} : r.id.val = 0 → Next rs c start (fields r) →
       Next rs start c' (r.offset.val + r.bytes.val.length) →
       (∀ m, find g' m = if m = r.offset.val then find g m ++ own count rs start c' else find g m) →
       Walk count rs c' g' records ws last → Walk count rs c g (r::records) ws last
-  | fde {c start c' last g r records ws} : r.id.val ≠ 0 → Next rs c start r.offset.val →
+  | fde {c start c' last g r records ws} : r.id.val ≠ 0 → Next rs c start (fields r) →
       Next rs start c' (r.offset.val + r.bytes.val.length) → Walk count rs c' g records ws last →
       Walk count rs c g (r::records) (words_ rs start c' (((owner r).map (find g)).getD []) ++ ws) last
 
 /-- The reader goes forward and stays inside the section. -/
 def Forward (records : List bald_eh_frame_read.Record) : Prop :=
-  records.Pairwise (fun a b => a.offset.val ≤ b.offset.val) ∧ ∀ r ∈ records, r.offset.val + r.bytes.val.length ≤ Std.Usize.max
+  records.Pairwise (fun a b => a.offset.val ≤ b.offset.val) ∧ ∀ r ∈ records, r.offset.val + r.bytes.val.length ≤ Std.Usize.max ∧ r.id_offset.val + 4 ≤ Std.Usize.max
 
 private theorem walk (row : Row R) {sink : Sink S} {words : S → List Nat} (stream : Stream sink words) (obj : bald_input_types.ObjectFile)
     (si : Std.Usize) (rows : Slice R) (rs : List bald_elf_abi.Rela) (all : Rows row rows.val rs) (few : rows.val.length < 2^31)

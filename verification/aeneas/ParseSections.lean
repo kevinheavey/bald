@@ -628,7 +628,6 @@ theorem walk_ok {storage} {nm : Str} {headers policy z} (one : OneExtra headers.
   peel h with b _b
   peel h with c _c
   peel h with d _d
-  obtain ⟨d,_⟩ := d
   peel h with r _r
   obtain ⟨r,_⟩ := r
   peel h with cf go

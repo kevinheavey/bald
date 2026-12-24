@@ -7,10 +7,12 @@ use bald_input_types::ObjectFile;
 type Start = (usize, u64, usize);
 
 /// Whether an untyped symbol only marks where code (`$x.0`) or data (`$d`)
-/// starts. Clang lists these after the function at the same address.
+/// starts, or is a local label, which RISC-V objects keep (`.Lpcrel_hi0`).
+/// Clang lists these after the function at the same address.
 fn mapping(machine: u16, name: &[u8]) -> bool {
-    matches!(machine, EM_AARCH64 | EM_ARM | EM_RISCV)
-        && matches!(name, [b'$', b'x' | b'd' | b'a' | b't'] | [b'$', b'x' | b'd' | b'a' | b't', b'.', ..])
+    name.starts_with(b".L")
+        || matches!(machine, EM_AARCH64 | EM_ARM | EM_RISCV)
+            && matches!(name, [b'$', b'x' | b'd' | b'a' | b't'] | [b'$', b'x' | b'd' | b'a' | b't', b'.', ..])
         || machine == EM_RISCV && name.starts_with(b"$x")
 }
 
