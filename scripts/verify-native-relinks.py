@@ -105,13 +105,26 @@ class Toolchain:
     def __init__(self, args, root):
         self.args, self.root = args, root
         self.tools = root / "tools"
-        self.tools.mkdir()
+        self.tools.mkdir(parents=True)
+        self.linker = self.tools / f"bald{SUFFIX}"
+        shutil.copy2(args.bald, self.linker)
         for name in ("ld", "ld.bfd", "ld64.lld", "lld-link"):
-            shutil.copy2(args.bald, self.tools / f"{name}{SUFFIX}")
+            os.link(self.linker, self.tools / f"{name}{SUFFIX}")
         channel = re.search(r'channel = "(.+)"', (HERE.parent / "rust-toolchain.toml").read_text())[1]
         self.rustc = ["rustc", f"+{channel}"]
         if self.rust_target:
             run(["rustup", "target", "add", "--toolchain", channel, self.rust_target], root)
+
+    def finish(self):
+        """Wait for Bald to end on Windows, where the process that links outlives the one called."""
+        start = time.perf_counter()
+        while WINDOWS and time.perf_counter() < start + 60:
+            try:
+                self.linker.open("r+b").close()
+                break
+            except PermissionError:
+                time.sleep(0.002)
+        return time.perf_counter() - start
 
     def env(self, arm, where, output):
         return {**os.environ, "BALD_CACHE": str(where / f"{output}.cache") if arm.cached else "0",
@@ -247,6 +260,7 @@ class Mingw(Toolchain):
         if not WINDOWS:
             # Where Wine finds the DLLs of GCC.
             library = Path(run([f"{self.prefix}g++", "-print-file-name=libstdc++-6.dll"], root).stdout.strip())
+            os.environ.setdefault("WINEDEBUG", "-all")
             os.environ["WINEPATH"] = f"{library.parent};/usr/x86_64-w64-mingw32/lib"
 
     def command(self, program):
@@ -270,7 +284,8 @@ class Msvc(Toolchain):
         return ["--stats"] if arm.bald else []
 
     def rust_linker(self, arm):
-        return [f"-Clinker={self.tools / 'lld-link.exe'}"] if arm.bald else []
+        incremental = ["-Clink-arg=/incremental"] if arm.cached else []
+        return [f"-Clinker={self.tools / 'lld-link.exe'}", *incremental] if arm.bald else []
 
     def compile(self, source, output, program):
         define = [f"/D{'LIBRARY' if source.name in program.library else 'APP'}"] if program.library else []
@@ -384,6 +399,7 @@ class Session:
         self.kinds, self.refused = Counter(), Counter()
         self.problems = []
         self.left, self.places = {}, {}
+        self.outlived = []
 
     def values(self):
         return {name: values[self.knobs[name]] for name, values in self.program.knobs.items()}
@@ -495,7 +511,9 @@ class Session:
         for text in texts:
             self.kinds[kind_of(text)] += 1
             if kind_of(text) == "full":
-                self.refused[next((line for line in text.splitlines() if "declined" in line), "no reason given")] += 1
+                self.refused[next((line for line in text.splitlines() if "declined" in line), f"no reason given: {text[-300:]!r}")] += 1
+        if self.args.wait:
+            self.outlived.append(self.toolchain.finish())
         self.left = self.outputs()
         for arm in self.arms[1:]:
             self.link(arm)
@@ -557,6 +575,9 @@ class Session:
         if not self.kinds["patch-link"] and not self.args.lto:
             self.note("end", "no link was a patch")
         lines = [f"  {count} {reason[:400]}" for reason, count in self.refused.most_common(8)]
+        if WINDOWS and self.outlived:
+            times = sorted(1000 * t for t in self.outlived)
+            lines.append(f"  Bald ran on for {times[len(times) // 2]:.0f} ms after a relink, at most {times[-1]:.0f} ms")
         print("\n".join([f"{self.program.name}: {dict(self.kinds)}", *lines]), flush=True)
 
 
@@ -573,6 +594,8 @@ def main():
     parser.add_argument("--visual-studio", action="store_true", help="debug with Visual Studio, not CDB (use --jobs 1)")
     parser.add_argument("--jobs", type=int, default=os.cpu_count(), help="programs to work on at once")
     parser.add_argument("--no-running", dest="running", action="store_false", help="do not relink running programs")
+    parser.add_argument("--no-wait", dest="wait", action="store_false",
+                        help="on Windows, go on while Bald still writes its caches")
     parser.add_argument("--lto", action="store_true", help="compile for LTO, or LTCG with MSVC")
     parser.add_argument("--verbose", action="store_true", help="print what the debugger prints")
     parser.add_argument("--keep", type=Path, help="work in this new directory and leave the files there")
@@ -580,9 +603,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="relinks-", ignore_cleanup_errors=True) as temporary:
         root = args.keep.resolve() if args.keep else Path(temporary).resolve()
         root.mkdir(parents=True, exist_ok=True)
-        toolchain = TOOLCHAINS[args.toolchain](args, root)
-        sessions = [Session(program, toolchain, args, root) for program in PROGRAMS
-                    if re.search(args.only, program.name) and program.language in toolchain.languages
+        kind = TOOLCHAINS[args.toolchain]
+        sessions = [Session(program, kind(args, root / program.name), args, root) for program in PROGRAMS
+                    if re.search(args.only, program.name) and program.language in kind.languages
                     and not (args.lto and program.language in ("rust", "swift"))]
         if not sessions:
             sys.exit("no matching program")

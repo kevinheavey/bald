@@ -274,7 +274,8 @@ impl Drop for Loud {{ fn drop(&mut self) {{ println!("drop {{}}", self.0); }} }}
 #[inline(never)]
 fn report() {{
     let mut total = {k["constant"]};
-    total += grow::grow(3); // STEP grow
+    let grown = grow::grow(3); // STEP grow
+    total += grown;
     println!("total {{total}}");
     for kind in kinds::all() {{ println!("{{}}", kind.noise()); }}
     let caught = std::panic::catch_unwind(|| {{ let _loud = Loud("inner"); grow::fails({k["constant"]}) }});
