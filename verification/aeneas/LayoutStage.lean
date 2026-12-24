@@ -50,6 +50,11 @@ def Fence (a : BaldStage.Addresses) (start offset : Nat) : Prop :=
   ∀ h ∈ a.loads, h.segment.vaddr ≤ start → start < h.segment.vaddr + h.segment.filesz →
     offset + h.segment.vaddr = h.segment.offset + start
 
+/-- What is loaded lies between `low` and `top`, apart from `.tbss`, which has no memory of its own. -/
+structure Held (low top : Nat) (a : BaldStage.Addresses) : Prop where
+  loads : ∀ h ∈ a.loads, low ≤ h.segment.vaddr ∧ h.segment.vaddr + h.segment.memsz ≤ top
+  sections : ∀ o ∈ a.outputs, Takes o → low ≤ o.addr.val ∧ o.addr.val + o.size.val ≤ top
+
 /-- What stage 85 says about the output sections and the segments that load them. -/
 structure Sited (before : List Out.Section) (a : BaldStage.Addresses) : Prop where
   same : a.outputs.length = before.length ∧ ∀ (k : Nat) o o', before[k]? = some o → a.outputs[k]? = some o' →
