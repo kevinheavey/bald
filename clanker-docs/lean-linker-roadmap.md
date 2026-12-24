@@ -1907,7 +1907,7 @@ need a new session, which Kevin Heavey has to approve. "After" says what has to 
 | 125 Layout | Sections, tables, RELRO and the thread-local block in the segments of every kind | `bald-layout-builtin-segments`, then the proofs of 83 to 85 | 120, 83 to 85 |
 | 126 Contents | Fields, GOT words, PLT code and dynamic relocations | `bald-output-apply-x86-64`, `bald-x86-got-relax`, `bald-output-plt`, `bald-output-dyn-relocs`, `bald-elf-relr` | 123, 87 |
 | 127 Unwinding and startup | Records in position-independent output, and what `libc.a` runs before `main`. [Statement](claim-stages.md#unwinding) for the records | `bald-eh-frame-rewrite`, `bald-plt-unwind`, `bald-iplt-table` | 120, 88 |
-| 128 Arguments | The options of `gcc`, `clang` and `rustc` for all kinds | The proofs of 90 | 120, 90 |
+| 128 Arguments | The options of `gcc`, `clang` and `rustc` for all kinds. [Statement](claim-stages.md#arguments) | The proofs of 90 | 120, 90 |
 
 Order: 120 first, beside [129](#stream-129-the-limits-of-the-reference), which has started. Then 121, 123, 124 and 125 at once, as soon as their stage has a statement. 122, 126, 127 and
 128 follow the present streams that they build on. The work that is really new is in 121, 123, 124 and the PLT and dynamic relocations of 126.
