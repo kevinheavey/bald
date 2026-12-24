@@ -1081,7 +1081,7 @@ These are proved about the functions. Bald never removes single fragments.
 - For `tables`, `tables_of_accepted` needs only that a row names a table of the list, and that the section has the flags of an accepted one. For
   `cut`, `cut_of_scan` in [MergeStageCut](../verification/aeneas/MergeStageCut.lean) leads from the scan of a section in Bald's file to
   the reference's part in its edited copy, if `is_mergeable` accepts the section and `stored` in `bald-input-types` reads it.
-  Still assumed is that a section without relocations gives a part of plain bytes. Bald decompresses no loaded section unless
+  Bald decompresses no loaded section unless
   it has SHF_COMPRESSED, so merged ones have no entry in `decompressed`. `kept_exact` in
   [SectionKept](../verification/aeneas/SectionKept.lean) proves the test for this. That `parse_for_link` makes no entry after it is read from the code.
 - Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed` (84b). `grouped_computed` says what `Computed` asks

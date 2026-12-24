@@ -63,13 +63,13 @@ theorem cut_of_scan {idx : Nat} {place symbol : Nat → Nat} {p : Part} {data go
     (alone : ∀ r ∈ f.sections.toList, r.relocations = true → r.info ≠ s.index)
     (inside : h.sh_offset.val + h.sh_size.val ≤ data.val.length) (ran : bald_output_apply_types.bald_input_types.stored data h = .ok got)
     (loaded : p.flags &&& 2 ≠ 0) (full : p.zeroFill = false) (frame : p.block.unwind = false)
-    (bare : ∀ a ∈ p.block.sites, a.kind = .literal ∧ a.key = none)
     (accepted : Accepted h.sh_flags.val h.sh_entsize.val (got.val.map (·.val)))
     {fr : Fragments} {st : List FragStage} {hash2 : Bool}
     (cut : bald_layout_bin_merge_dedup.Cut got.val (h.sh_flags.val &&& 32 != 0) h.sh_entsize.val hash2 st got.val.length)
     (count : fr.entries.length = st.length)
     (rows : ∀ (k : Nat) (f : FragStage), st[k]? = some f → ∃ row, fr.entries[k]? = some row ∧ row.in_off.val = startOf st k ∧ row.len.val = f.len.val) :
     CutUp (τ := τ) p fr got st hash2 := by
+  have bare := moved_bare moved read from_ here last id alone
   obtain ⟨bytes,size,flags,stride⟩ := moved_bytes moved read from_ here last id same named group alone inside full (fun a ma => (bare a ma).1) ran
   rw [flags,stride] at cut accepted
   refine ⟨eligible_of_accepted accepted ?_ (by simpa using size) loaded full frame bare,bytes,size,cut,count,rows⟩

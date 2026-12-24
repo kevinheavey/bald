@@ -42,7 +42,9 @@ structure Sourced (idx : Nat) (b : ByteArray) (p : Part) : Prop where
   source : ∃ f s, readInfoAs 8 1 b = .ok f ∧ s ∈ f.sections.toList ∧ p.block.id = s.index + LinkIndex.stride * idx ∧
     p.flags = s.flags ∧ p.stride = s.stride ∧ p.size = s.size ∧ p.zeroFill = (s.kind == 8) ∧ s.kind ≠ 0 ∧
     (p.zeroFill = false → (∀ a ∈ p.block.sites, a.kind = .literal) →
-      p.block.sites.map Site.addend = (List.range s.size).map fun i => (literal b s 0 i).addend)
+      p.block.sites.map Site.addend = (List.range s.size).map fun i => (literal b s 0 i).addend) ∧
+    -- Without a table of relocations it only has such fields.
+    (tablesFor f s = [] → ∀ a ∈ p.block.sites, a.kind = .literal ∧ a.key = none)
 
 private theorem kind_moves {code k} (ok : kindOf code = .ok k) : k ≠ .literal := by
   unfold kindOf at ok
@@ -137,6 +139,27 @@ theorem site_codes {mode idx b f s id r} (known : mode = .reference ∨ mode = .
   · obtain ⟨r,_,row⟩ := read_all read p mp
     exact runtime_code row
 
+/-- A section without relocations only has plain bytes. -/
+theorem sites_bare {mode idx b f s id r} (ok : sitesOf mode idx b f s id = .ok r) (alone : tablesFor f s = []) :
+    ∀ a ∈ r.1, a.kind = .literal ∧ a.key = none := by
+  have rows : rowOffsets f s = [] := by simp [rowOffsets,alone,offsetsOf]
+  unfold sitesOf readSites at ok
+  rw [rows] at ok
+  split at ok
+  · obtain ⟨_,_,rest⟩ := bind_read ok
+    cases rest
+    exact fun _ no => nomatch no
+  obtain ⟨_,_,rest⟩ := bind_read ok
+  have same : r = (completeSites b s id [] [],[]) := by
+    cases mode <;>
+    · simp only [activeRows,List.filter_nil,List.mapM_nil] at rest
+      exact (Except.ok.inj rest).symm
+  subst same
+  intro a ma
+  simp only [completeSites,List.nil_append,List.mem_map] at ma
+  obtain ⟨_,_,rfl⟩ := ma
+  exact ⟨rfl,rfl⟩
+
 /-- How a section becomes a list of fields. -/
 theorem sites_shape {mode idx b f s id sites} (small : Spelled f) (known : mode = .reference ∨ mode = .runtime)
     (ok : sitesOf mode idx b f s id = .ok (sites,[])) :
@@ -201,7 +224,7 @@ theorem part_shape {mode idx b f md s p} (known : mode = .reference ∨ mode = .
   obtain ⟨rfl,rfl⟩ := h
   obtain ⟨owners,bytes⟩ := sites_shape (spelled whole) known read
   exact ⟨⟨fun a ma => (owners a ma).1,fun a ma => (owners a ma).2,fun full plain => (bytes (by simpa using full) plain).1⟩,
-    ⟨f,s,whole,here,rfl,rfl,rfl,rfl,rfl,known_,fun full plain => (bytes (by simpa using full) plain).2⟩⟩
+    ⟨f,s,whole,here,rfl,rfl,rfl,rfl,rfl,known_,fun full plain => (bytes (by simpa using full) plain).2,sites_bare read⟩⟩
 
 theorem unit_shape {mode idx b u} (known : mode = .reference ∨ mode = .runtime) (ok : unitFile idx b mode = .ok u) :
     ∀ p ∈ u.parts, Shaped p ∧ Sourced idx b p := by
