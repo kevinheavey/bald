@@ -44,7 +44,8 @@ ENTRY = ".global _start\n.text\n_start: ret\n"
 FIELDS = {"name": (0, "<I"), "type": (4, "<I"), "flags": (8, "<Q"), "offset": (24, "<Q"), "size": (32, "<Q"),
           "link": (40, "<I"), "info": (44, "<I"), "align": (48, "<Q"), "entsize": (56, "<Q")}
 VALUES = [0, 1, 2, 3, 4, 8, 17, 23, 25, 0x800, 0xffffffff, 1 << 32, 1 << 63, (1 << 64)-1]
-PARSER = "failed to parse", "cannot decompress"
+# A Bald without the `lto` feature refuses slim LTO objects with the last message.
+PARSER = "failed to parse", "cannot decompress", "built without LTO support"
 
 
 def build(name, source):

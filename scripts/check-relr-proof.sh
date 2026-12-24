@@ -42,12 +42,14 @@ export LEAN_PATH="$out"
 
 # Some probes run outside the checkout, beyond the reach of elan's project pin.
 # Lean's own Clang stays out: it knows only x86 and has no headers, and leanc
-# finds it without PATH.
+# finds it without PATH. Its LLD stays out too, because it cannot write zstd: the
+# probes get the reference LLD.
 lean_bin=$(lean --print-prefix)/bin
 mkdir "$out/commands"
 for command in "$lean_bin"/*; do
-    [[ ${command##*/} == clang ]] || ln -s "$command" "$out/commands/"
+    [[ ${command##*/} == @(clang|ld.lld) ]] || ln -s "$command" "$out/commands/"
 done
+ln -s "$(cd scripts && python3 -c 'from reference_lld import reference_lld_dir; print(reference_lld_dir() / "ld.lld")')" "$out/commands/"
 path=:$PATH:
 path=${path//":$lean_bin:"/:}
 path=${path#:}
