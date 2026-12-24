@@ -105,9 +105,9 @@ theorem rows_exact (r : HeaderRoom) (table : Std.U64) (small : r.loads.val + r.e
 /-- A round counts as settled exactly if the model's does, given that nothing else moved. -/
 theorem settled_exact (r : HeaderRoom) (table : Std.U64) (m : Made) (small : r.loads.val + r.extras.val < 2 ^ 64)
     (made : m.loads.val + m.extras.val < 2 ^ 64) :
-    ∃ b, r.settled table m = ok b ∧ ∀ (final : Bool) (prior relro relro' result),
-      Relr.Dynamic.Place.Script.finalPass r.lld final (control r prior relro) (measured table m relro' result) =
-        (b && relro == relro' && prior.any fun a => Relr.Dynamic.Place.Script.same final a { result with count := m.loads.val }) := by
+    ∃ b, r.settled table m = ok b ∧ ∀ (prior relro relro' result),
+      Relr.Dynamic.Place.Script.finalPass r.lld (control r prior relro) (measured table m relro' result) =
+        (b && relro == relro' && prior.any fun a => Relr.Dynamic.Place.Script.same a { result with count := m.loads.val }) := by
   have drop : decide (m.dropped = r.dropped) = (r.dropped.val == m.dropped.val) := by
     by_cases h : m.dropped = r.dropped
     · simp [h]
@@ -124,7 +124,7 @@ theorem settled_exact (r : HeaderRoom) (table : Std.U64) (m : Made) (small : r.l
     simp only [short_exact r table m small made,same,covers,turn,is_some,bind_ok,← drop]
     repeat' split
     all_goals simp_all
-  refine ⟨_,run,fun final prior relro relro' result => ?_⟩
+  refine ⟨_,run,fun prior relro relro' result => ?_⟩
   have all : ∀ a b c d e f g h : Bool, Relr.Dynamic.Place.Script.Mir.done a b c d e f g h =
       (!a && b && c && d && e && f && (g || h)) := by decide
   simp only [Relr.Dynamic.Place.Script.finalPass,Relr.Dynamic.Place.Script.settled,all,

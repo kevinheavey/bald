@@ -1,5 +1,6 @@
 pub mod backend;
 pub mod cursor;
+pub mod rounds;
 pub mod validation;
 use anyhow::Result;
 use bald_layout_placement::Placement;
