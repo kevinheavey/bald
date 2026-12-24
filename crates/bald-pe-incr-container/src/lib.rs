@@ -4,10 +4,10 @@
 use std::borrow::Cow;
 
 /// Raw state version shared by the encoder and its optional PE32 container.
-pub const STATE_MAGIC: &[u8; 8] = b"BPEINCSV";
-pub const PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCPU";
-pub const ORDERED_STATE_MAGIC: &[u8; 8] = b"BPEINCOU";
-pub const ORDERED_PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCOR";
+pub const STATE_MAGIC: &[u8; 8] = b"BPEINCSW";
+pub const PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCPV";
+pub const ORDERED_STATE_MAGIC: &[u8; 8] = b"BPEINCOV";
+pub const ORDERED_PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCOS";
 pub fn has_order(bytes: &[u8]) -> bool {
     matches!(bytes.get(..8), Some(magic) if magic == ORDERED_STATE_MAGIC || magic == ORDERED_PSEUDO_STATE_MAGIC)
 }

@@ -19487,6 +19487,7 @@ dependencies = [
  "bald-pe-incr-cold",
  "bald-pe-incr-directories",
  "bald-pe-incr-drop",
+ "bald-pe-incr-dwarf",
  "bald-pe-incr-emit",
  "bald-pe-incr-expand",
  "bald-pe-incr-export-patch",
@@ -19700,6 +19701,27 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-incr-state",
  "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-incr-dwarf"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-coff",
+ "bald-coff-types",
+ "bald-dwarf-retire",
+ "bald-par",
+ "bald-pe-comdat",
+ "bald-pe-incr-emit",
+ "bald-pe-incr-image",
+ "bald-pe-incr-model",
+ "bald-pe-incr-place",
+ "bald-pe-incr-state",
+ "bald-pe-incr-tables",
+ "bald-pe-output-field",
+ "bald-pe-write-plan",
  "rustc-hash",
 ]
 
@@ -20577,8 +20599,10 @@ dependencies = [
  "bald-binary-read",
  "bald-coff",
  "bald-coff-types",
+ "bald-dwarf-retire",
  "bald-par",
  "bald-pe-comdat",
+ "bald-pe-incr-dwarf",
  "bald-pe-incr-image",
  "bald-pe-incr-model",
  "bald-pe-incr-place",

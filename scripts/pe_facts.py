@@ -32,9 +32,11 @@ class Facts:
             i += 1+more
 
     def named(self):
-        """The symbols without places, sections and labels that the compiler numbers."""
+        """The symbols without places, sections and labels that the compiler numbers.
+
+        Nor those that a patch gives the jumps to the functions it moved (`bald_dwarf_retire::jumps`)."""
         return Counter((name, place is None, kind, storage) for name, place, kind, storage in self.symbols()
-                       if name and not name.startswith(".") and not re.match(r"L\w*\d+$", name))
+                       if name and not name.startswith(".") and not re.match(r"L\w*\d+$|_?_ZThn0_\d", name))
 
     def functions(self):
         names = {}
