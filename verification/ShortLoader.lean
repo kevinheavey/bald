@@ -157,7 +157,8 @@ The rest is about one file `m` of a process. `find` gives the definitions that i
 
 variable (m : Module) (find : Need → Name → Option Version → Option Found) (numbered : Nat → Option Module)
 
-/-- The definition for an entry. An entry without a symbol means the file itself, and so does one that no other file can define. -/
+/-- The definition for an entry. An entry without a symbol means the file itself, and so does one that no other file can define. glibc makes one
+exception, which the ABI leaves open: a protected function gets the address that the program gives it, if there is one. -/
 def Module.target (e : Fixup) : Option Found :=
   let r := nameRow m.file e.symbol
   if r.bind = 0 ∨ r.visibility ≠ 0 then some (m,r)

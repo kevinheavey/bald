@@ -141,17 +141,19 @@ def shown (n : Name) : Option (Option Version × Bool) :=
   if (visibility x n = 0 ∨ visibility x n = 3) ∧ (c.shared ∨ c.exports ∨ listed c n ∨ mentioned x (splitName n).1) then
     (ownDefinition x n).bind fun d => tagged c d.2 else none
 
-/-- A library uses its own definition, whatever others define. -/
-def bindsOwn (n : Name) : Bool := c.symbolic || c.listed.isSome && !listed c n ||
-  c.symbolicFunctions && (ownDefinition x n).any fun d => d.1 == 2 || d.1 == 10
+/-- A library uses its own definition, whatever others define. For an indirect function, the options leave this to the linker, since GNU ld and
+LLD don't follow them there. `unasked` has its choice. -/
+def bindsOwn (unasked : List Name) (n : Name) : Bool :=
+  let kind := (ownDefinition x n).elim 0 (·.1)
+  (c.symbolic || c.listed.isSome && !listed c n || c.symbolicFunctions && (kind == 2 || kind == 10)) && (kind != 10 || unasked.contains n)
 
-/-- The name and version for which the loader has to look, if a reference to `n` leads to whatever the loader finds. A name in `zero` is an optional one that nothing in
-the link defines. A program can take zero for it without asking the loader. -/
-def asked (zero : List Name) (n : Name) : Option (Name × Option Version) :=
+/-- The name and version for which the loader has to look, if a reference to `n` leads to whatever the loader finds. A program can
+take zero for an optional name that nothing in the link defines, without asking the loader. It is in `unasked` then. -/
+def asked (unasked : List Name) (n : Name) : Option (Name × Option Version) :=
   let (base,version) := splitName n
   if visibility x n ≠ 0 then none
-  else if (ownDefinition x n).isSome then if c.shared && !bindsOwn x c n then (shown x c n).map (base,·.1) else none
-  else if (purpose (objects x) n).isSome || zero.contains n then none
+  else if (ownDefinition x n).isSome then if c.shared && !bindsOwn x c unasked n then (shown x c n).map (base,·.1) else none
+  else if (purpose (objects x) n).isSome || unasked.contains n then none
   else some (base,match supplied x n with
     | some (_,r) => r.version
     | none => version.map fun v => (sysvHash v.1,v.1))
@@ -293,7 +295,7 @@ def settings : List String := ["now","lazy","defs","undefs","relro","norelro","t
   "pack-relative-relocs","nopack-relative-relocs"] ++ loaderFlags.map (·.1)
 
 /-- The file asks for the libraries of the command, and for nothing that the command doesn't give it a reason for. -/
-structure Requests (zero : List Name) : Prop where
+structure Requests (unasked : List Name) : Prop where
   /-- A program names the loader that the command names. -/
   loader : c.shared = true ∨ ∃ h ∈ headers b, h.kind = 3 ∧ some (text b h.offset) = c.loader
   /-- The libraries in the order of the command. With `--as-needed`, one can be missing from which the file needs nothing. -/
@@ -306,10 +308,12 @@ structure Requests (zero : List Name) : Prop where
   /-- The loader looks for no other names and versions than the inputs do. It only insists on one if an input does. If no library of the command has it,
   the program that loads this library has to. -/
   names : ∀ e ∈ entries b, let r := nameRow b e.symbol
-    e.symbol = 0 ∨ r.bind = 0 ∨ e.kind = 5 ∨ r.visibility = 0 ∧ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧ asked x c zero s.name = some (r.name,r.version) ∧
+    e.symbol = 0 ∨ r.bind = 0 ∨ e.kind = 5 ∨ (r.visibility = 0 ∨ r.place ≠ 0) ∧ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧
+      -- It can also ask for a name that others find in it.
+      (asked x c [] s.name = some (r.name,r.version) ∨ (shown x c s.name).map ((splitName s.name).1,·.1) = some (r.name,r.version)) ∧
       (r.bind = 2 ∨ s.bind ≠ 2 ∧ ((supplied x s.name).isSome = true ∨ (ownDefinition x s.name).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings))
   versions : ∀ v ∈ versions b, ∀ lib ∈ v.library, v.flags &&& 2 = 2 ∨ ∃ o ∈ libraries x, o.needed = lib ∧ ∃ w ∈ versions o.bytes, w.library = none ∧ w.version = v.version
-  zeros : ∀ n ∈ zero, c.shared = false ∧ supplied x n = none ∧ ∀ o ∈ objects x, ∀ s ∈ o.symbols, s.name = n → s.bind = 0 ∨ s.bind = 2
+  optional : ∀ n ∈ unasked, (ownDefinition x n).isSome = true ∨ c.shared = false ∧ supplied x n = none ∧ ∀ o ∈ objects x, ∀ s ∈ o.symbols, s.name = n → s.bind = 0 ∨ s.bind = 2
   /-- How the loader treats the file as a whole. -/
   flags : (∀ s ∈ c.settings, s ∈ settings ∨ s.startsWith "max-page-size=" = true ∨ s.startsWith "common-page-size=" = true) ∧
     (itselfFirst b = true → c.symbolic = true) ∧
@@ -333,9 +337,9 @@ structure Starts : Prop where
 /-! ## All together -/
 
 /-- `b` is right for these inputs, with its parts at the places in `l`. -/
-structure Dynamic (zero : List Name) : Prop where
+structure Dynamic (unasked : List Name) : Prop where
   orders : Orders b
-  requests : Requests x c b zero
+  requests : Requests x c b unasked
   starts : Starts x c b l
   exports : Exports x c b l
   copied : ∀ e ∈ entries b, e.kind = 5 → Copied x c b e
@@ -343,14 +347,14 @@ structure Dynamic (zero : List Name) : Prop where
   /-- In every process with this file, each reference leads to what the loader finds, and the program is as in `Program`. -/
   runs : ∀ (p : Process) k, p.Holds c k b → let m := p[k]!
     let g := m.image (p.find k) fun n => p.find? (·.number = n)
-    Program (bound (asked x c zero) (p.answer k) (objects x)) g (l.shift m.bias) c ∧
+    Program (bound (asked x c unasked) (p.answer k) (objects x)) g (l.shift m.bias) c ∧
     -- A function of a library that has an address in the program runs when that is called.
     ∀ t ∈ tables b, ∀ n, ∀ j ∈ t n, let r := nameRow b j
       r.place = 0 → r.value ≠ 0 → c.shared = false ∧ ∀ f ∈ p.find k .call r.name r.version, Jumps g.memory (m.bias+r.value) f.word
 
 /-- The file is a correct program or library for these inputs and this request. -/
 def DynamicLinks : Prop :=
-  Fits (c.moves || c.shared) b ∧ (c.shared = false → Visible b) ∧ Single (objects x) ∧ ∃ l zero, Dynamic x c b l zero
+  Fits (c.moves || c.shared) b ∧ (c.shared = false → Visible b) ∧ Single (objects x) ∧ ∃ l unasked, Dynamic x c b l unasked
 
 /-- The file is a correct output for the words of a linker's command, given what each path holds. A program without libraries needs no loader. -/
 def Right (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=

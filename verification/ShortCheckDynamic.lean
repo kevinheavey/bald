@@ -85,14 +85,14 @@ def Names.shown (n : Name) : Option (Option Version × Bool) := do
   let (_,o,i) ← t.own.globals[n]?
   t.published t.raw[o]!.symbols[i]!.name
 
-def Names.asked (zero : List Name) (n : Name) : Option (Name × Option Version) :=
+def Names.asked (unasked : List Name) (n : Name) : Option (Name × Option Version) :=
   let (base,version) := splitName n
   if t.visibilities.getD n 0 != 0 then none
   else if let some (_,o,i) := t.own.globals[n]? then
     let kind := t.own.x[o]!.symbols[i]!.kind
     let mine := t.c.symbolic || t.c.listed.isSome && (ruleFor t.listed n).isNone || t.c.symbolicFunctions && (kind == 2 || kind == 10)
-    if t.c.shared && !mine then (t.shown n).map (base,·.1) else none
-  else if zero.contains n || (purpose t.own.x n).isSome then none
+    if t.c.shared && !(mine && (kind != 10 || unasked.contains n)) then (t.shown n).map (base,·.1) else none
+  else if unasked.contains n || (purpose t.own.x n).isSome then none
   else some (base,match t.supplied[n]? with
     | some (_,r) => r.version
     | none => version.map fun v => (sysvHash v.1,v.1))
@@ -178,8 +178,8 @@ def World.load (w : World) (r : Reading) : Ready × Module :=
     behind := (m.below : Int)-own, lookup := fun n offset => others[n]?.map (m.threadPlace · offset), described := (threads[·]?)},m)
 
 /-- The objects as the program sees them in this process. -/
-def World.objects (w : World) (r : Reading) (m : Module) (zero : List Name) : Inputs :=
-  let ask := HashMap.ofList <| (t.strong.toList.map (·.1)).filterMap fun n => (t.asked zero n).map (n,·)
+def World.objects (w : World) (r : Reading) (m : Module) (unasked : List Name) : Inputs :=
+  let ask := HashMap.ofList <| (t.strong.toList.map (·.1)).filterMap fun n => (t.asked unasked n).map (n,·)
   let answer := fun thread n v => (w.find t r m (if thread then .call else .address) n v).map fun f =>
     (if thread then m.threadPlace f.1 f.2.value else f.address,if f.2.place == 0 then 2 else f.2.kind,f.2.size)
   bound (ask[·]?) answer t.own.x
@@ -202,7 +202,7 @@ def orders (r : Reading) : Except String Unit := do
 /-- The name that a library of the command has for a request. -/
 def Names.source (r : NameRow) : Option (Nat × NameRow) := t.supplied[r.version.elim r.name fun v => versioned r.name v.2]?
 
-def requests (r : Reading) (zero : List Name) : Except String Unit := do
+def requests (r : Reading) (unasked : List Name) : Except String Unit := do
   let b := r.b
   let c := t.c
   test (c.shared || (headers b).any fun h => h.kind == 3 && some (text b h.offset) == c.loader) "the loader of the program"
@@ -216,18 +216,18 @@ def requests (r : Reading) (zero : List Name) : Except String Unit := do
     (tag b 15).map (string b) == if c.oldPaths then paths else none) "names in the dynamic section"
   let mut reasons : HashMap (Name × Option Version) Bool := {}
   for (n,strong) in t.strong do
-    if let some q := t.asked zero n then
+    for q in (t.asked [] n).toList ++ ((t.shown n).map ((splitName n).1,·.1)).toList do
       let firm := strong && (t.supplied.contains n || t.own.globals.contains n || c.shared && !c.settings.contains "defs")
       reasons := reasons.insert q (reasons.getD q false || firm)
   for e in r.entries do
     let y := r.row e.symbol
     if e.symbol == 0 || y.bind == 0 || e.kind == 5 then continue
-    test (y.visibility == 0 && (reasons[(y.name,y.version)]?).any (y.bind == 2 || ·)) s!"no reason to ask for {show_ y.name}"
+    test ((y.visibility == 0 || y.place != 0) && (reasons[(y.name,y.version)]?).any (y.bind == 2 || ·)) s!"no reason to ask for {show_ y.name}"
   for v in versions b do
     if let some lib := v.library then
       test (v.flags &&& 2 == 2 || t.libraries.any fun (o,_) => o.needed == lib && (versions o.bytes).any fun w => w.library.isNone && w.version == v.version)
         s!"no version {show_ v.version.2} in {show_ lib}"
-  for n in zero do test (!c.shared && !t.supplied.contains n && !t.strong.getD n false) s!"{show_ n} is not optional"
+  for n in unasked do test (t.own.globals.contains n || !c.shared && !t.supplied.contains n && !t.strong.getD n false) s!"{show_ n} is not optional"
   test (c.settings.all fun s => settings.contains s || s.startsWith "max-page-size=" || s.startsWith "common-page-size=") "a setting without a meaning here"
   test (!itselfFirst b || c.symbolic) "DT_SYMBOLIC"
   test (eager b == ((c.settings.filter fun s => s == "now" || s == "lazy").getLast? == some "now")) "when functions are bound"
@@ -343,11 +343,11 @@ def late (r : Reading) (i : Nat) (e : Fixup) : Bool := (do
 
 /-! ## The search -/
 
-/-- Optional names for which the file doesn't ask the loader. -/
-def Names.zeros (r : Reading) : List Name :=
-  let rows : HashMap Name Unit := HashMap.ofList ((r.entries.filter (·.symbol != 0)).map fun e => ((r.row e.symbol).name,()))
-  if t.c.shared then [] else (t.strong.toList.filter fun (n,strong) =>
-    !strong && !t.supplied.contains n && !t.own.globals.contains n && !rows.contains n).map (·.1)
+/-- Optional names for which the file doesn't ask the loader, except for a call that then never runs. -/
+def Names.unasked (r : Reading) : List Name :=
+  let rows : HashMap Name Unit := HashMap.ofList ((r.entries.filter fun e => e.symbol != 0 && e.kind != 7).map fun e => ((r.row e.symbol).name,()))
+  (t.strong.toList.filter fun (n,strong) => !rows.contains n && if t.c.shared then t.own.globals.contains n else
+    !strong && !t.supplied.contains n && !t.own.globals.contains n).map (·.1)
 
 /-- Place what others find in the file, and what the loader calls. -/
 def Names.seeds (g : Bound) (b : Ready) (r : Reading) : Solve Unit := do
@@ -371,7 +371,7 @@ def Names.seeds (g : Bound) (b : Ready) (r : Reading) : Solve Unit := do
 def Names.solve (r : Reading) : Except String Layout := do
   let w : World := ⟨if num r.b 16 2 == 2 then 0 else trial,false,true⟩
   let (b,m) := w.load t r
-  let g := bind (w.objects t r m (t.zeros r))
+  let g := bind (w.objects t r m (t.unasked r))
   solveAt g b t.c [] (t.seeds g b r)
 
 /-- All of `DynamicLinks`, with the processes that this tries. -/
@@ -380,8 +380,8 @@ def Names.check (r : Reading) (l : Layout) : Except String Unit := do
   mappable (t.c.moves || t.c.shared) b
   test (t.c.shared || visible b) "program headers in memory"
   orders r
-  let zero := t.zeros r
-  requests t r zero
+  let unasked := t.unasked r
+  requests t r unasked
   let fixed : Ready := {file := b, bias := 0, heads := headers b, loads := (loads b).toArray, sites := {}}
   let kept : HashMap (Nat × Nat) Unit := HashMap.ofList (l.kept.map (·,()))
   starts t l b fixed kept
@@ -396,7 +396,7 @@ def Names.check (r : Reading) (l : Layout) : Except String Unit := do
     let (g,m) := w.load t r
     for e in r.entries do
       test (e.kind == 36 || e.kind == 5 || (m.filled (w.find t r m) e).isSome) s!"nothing for an entry of kind {e.kind}"
-    checkAt (bind (w.objects t r m zero)) g (l.shift bias) t.c
+    checkAt (bind (w.objects t r m unasked)) g (l.shift bias) t.c
     for u in r.tables do for (_,js) in u do for j in js do
       let q := r.row j
       if q.place == 0 && q.value != 0 then
