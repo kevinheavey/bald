@@ -66,6 +66,9 @@ theorem ThreadAgrees.initial (h : Fixed c first last) (s : ThreadAgrees x l c ba
             rw [s.pointer] at same
             omega
 
+/-- The block of a program ends at the thread pointer. -/
+theorem program_behind : (image c).behind = 0 := rfl
+
 /-- The field is right as it is. -/
 abbrev Kept (x : Inputs) (l : Layout) (c : Case) (base : Nat) (r : SystemLink.Reloc) (t : Target) (kind size gap : Nat) : Prop :=
   Means x (image c) l gap t kind size r.code r.addend (base+r.offset)
@@ -85,7 +88,7 @@ theorem pointer_access (h : Fixed c first last) (s : ThreadAgrees x l c base fil
   simp only [code,formula]
   rcases means with gone | same
   · exact .inl gone
-  · exact .inr (holds_wrap (number_small image_small here) here (by omega))
+  · exact .inr (holds_wrap (number_small image_small here) here (by rw [program_behind]; omega))
 
 theorem direct_access (h : Fixed c first last) (s : ThreadAgrees x l c base file d r t kind) (code : r.code = 23)
     (ok : c.access base file d r next from_ = some acc) (good : acc.ok = true) :
@@ -105,6 +108,7 @@ theorem direct_access (h : Fixed c first last) (s : ThreadAgrees x l c base file
   · exact .inl gone
   · refine .inr (holds_signed (number_small image_small here) here (.inr (.inr rfl)) ?_)
     rw [s.pointer] at same
+    rw [program_behind]
     omega
 
 /-- An offset in the block of the thread. It counts from where the code of the section found the block. -/
@@ -279,6 +283,7 @@ theorem swapped_offset (h : Fixed c first last) (s : ThreadAgrees x l c base fil
     · exact .inl gone
     · refine .inr (holds_signed (number_small image_small read) read (.inr (.inr rfl)) ?_)
       rw [s.pointer] at same
+      rw [program_behind]
       omega
 
 theorem slotAt_load (code : r.code = 22 ∨ r.code = 44 ∨ r.code = 50) (add : r.addend = -4) {site : Nat} (leads : c.leads (base+r.offset) = some site)
@@ -317,6 +322,7 @@ theorem load_access (h : Fixed c first last) (s : ThreadAgrees x l c base file d
       rw [word]
       congr 2
       have := number_eight read
+      rw [program_behind]
       omega
   · obtain ⟨f,form,ok⟩ := Option.bind_eq_some_iff.mp ok
     obtain ⟨n,value,ok⟩ := Option.bind_eq_some_iff.mp ok
@@ -475,7 +481,7 @@ theorem general_access (h : Fixed c first last) (s : ThreadAgrees x l c base fil
     exact gdForm_more found
   have listed : (changes gap r.code (Elf.bytes d.data) r.offset)[0]? = some (.ofForm f true) := by
     rw [code]
-    change (((gdForm (if 4 ≤ r.offset then _ else []) _).or (gdForm (if 3 ≤ r.offset then _ else []) _)).map fun f => Change.ofForm f.1 true).toList[0]? = _
+    change (((gdForm (if 4 ≤ r.offset then _ else []) _).or (gdForm (if 3 ≤ r.offset then _ else []) _)).toList.flatMap fun f => [Change.ofForm f.1 true,Change.added f.1])[0]? = _
     rcases Option.or_eq_some_iff.mp form with one | ⟨none_,two⟩
     · rw [use one]; rfl
     · have near : ¬4 ≤ r.offset := by
@@ -784,14 +790,14 @@ theorem descriptor_access (h : Fixed c first last) (s : ThreadAgrees x l c base 
       obtain ⟨len,i,imm,fits⟩ := descForm_shape form
       obtain ⟨le,same⟩ := before_same len (by decide)
       refine ⟨i,imm,fits,?_⟩
-      change ((descForm (if 3 ≤ r.offset then _ else [])).map (Change.ofForm · false)).toList[0]? = _
+      change ((descForm (if 3 ≤ r.offset then _ else [])).toList.flatMap fun f => [Change.ofForm f false,_])[0]? = _
       rw [ite_eq_left le,← same,form]
       rfl
     · replace form : apxForm 0x8d (beforeOf d r 4) = some f := form
       obtain ⟨len,i,imm,fits⟩ := apxForm_shape form
       obtain ⟨le,same⟩ := before_same len (by decide)
       refine ⟨i,imm,fits,?_⟩
-      change ((apxForm 0x8d (if 4 ≤ r.offset then _ else [])).map (Change.ofForm · false)).toList[0]? = _
+      change ((apxForm 0x8d (if 4 ≤ r.offset then _ else [])).toList.flatMap fun f => [Change.ofForm f false,_])[0]? = _
       rw [ite_eq_left le,← same,form]
       rfl
   obtain ⟨i,imm,fits,listed⟩ := shape
@@ -813,6 +819,7 @@ theorem descriptor_access (h : Fixed c first last) (s : ThreadAgrees x l c base 
       refine .inr (holds_signed (number_small image_small read) read (.inr (.inr rfl)) ?_)
       have := only _ rfl
       rw [s.pointer] at this
+      rw [program_behind]
       omega
   · exact ⟨rfl,swapped_offset h s add value imm fits listed good⟩
 
