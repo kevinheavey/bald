@@ -18,8 +18,9 @@ fn elf_plugin_aliases_read_as_the_lld_options() {
         ("--plugin-opt=O02", "--lto-O02"),
         ("-plugin-opt=lto-partitions=-1", "--lto-partitions=-1"),
     ] {
-        let aliased = parsed("ld.lld", &[alias, "input.o"]);
-        let direct = parsed("ld.lld", &[lld, "input.o"]);
+        // LLD takes a native prefix only with an index list.
+        let options = |option| parsed("ld.lld", &[option, "--thinlto-index-only=list", "input.o"]);
+        let (aliased, direct) = (options(alias), options(lld));
         assert_eq!(aliased.elf.linking.plugin_opts, direct.elf.linking.plugin_opts, "{alias}");
     }
 }
