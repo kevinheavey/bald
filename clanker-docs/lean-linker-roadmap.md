@@ -303,7 +303,10 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   stores what `Definition::promotion` returns. The write goes through an atomic, which the translation does not show.
 - The table lists the members that define each name (`Built`), which `build_table` should ensure.
 - `bald-resolve-extract-seed-inputs` lists every strong reference and tentative definition of the named files (`Seed`).
-- The speculative drain (`speculate`) loads what the serial one does, with the same claims and the same queue (`Same`).
+- The speculative drain (`speculate`) loads what the serial one does, with the same claims and the same queue (`Same`). This is
+  false of the queue: `speculate` marks every member of a segment as loaded before it reads their references, so it leaves out
+  those to members that come later in the segment. The serial drain queues them and then skips them. The loaded members are the
+  same, but `members_exact` says nothing about a link that speculates until a true statement replaces `Same`.
 - Which code chooses the members depends on the link, and only the first of these has a proof about its Rust. `engine::select`
   calls them for a GNU ld command unless noted:
   - `drain_with_threshold`, which speculates, where the archives are small or have fewer members than the link has other files.

@@ -192,7 +192,8 @@ theorem inner_exact {t : Table} {stop : Std.Usize} {s : State (σ := σ)} {e : E
       cases same
       exact ⟨here,over⟩
 
-/-- What is assumed of `speculate`: the serial steps reach the state that it returns, but for what is kept for messages. -/
+/-- What is assumed of `speculate`: the serial steps reach the state that it returns, but for what is kept for messages. This is false of
+Rust where a member needs one that the same call loads after it: only the serial steps queue that reference. -/
 def Same (par : bald_par.Par) (t : Table) : Prop := ∀ pool (s : State (σ := σ)) segment (e : E) h c cs q f e',
   bald_resolve_extract_speculate.speculate members names extract par pool t s.chosen m rename why s.queue s.causes s.flags segment e = ok (.Ok h,c,cs,q,f,e') →
     Steps members names m rename why (fun a _ b => a = b) t s t ⟨h,c,q,cs,f⟩
