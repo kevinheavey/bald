@@ -9,7 +9,7 @@ open Relr
 
 variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
 
-/-- Section `s` of an object is this contribution of the reference. The relocations are the same, one by one. -/
+/-- Section `s` of an object is this contribution of the Lean linker. The relocations are the same, one by one. -/
 structure Contents (o : Object) (s : Nat) (d : SystemLink.Contribution) : Prop where
   name : o.sections[s]!.name = ascii d.name
   kind : d.kind = o.sections[s]!.kind
@@ -18,6 +18,8 @@ structure Contents (o : Object) (s : Nat) (d : SystemLink.Contribution) : Prop w
   align : d.align = max 1 o.sections[s]!.align
   data : o.sections[s]!.zeros = false → ∀ i, Elf.bytes d.data i = o.byteAt s i
   relocs : o.relocs[s]! = d.relocs.toList.map fun r => ⟨r.offset,r.code,r.symbol,r.addend⟩
+  stride : d.stride = o.sections[s]!.entry
+  length : o.sections[s]!.zeros = false → d.data.size = d.size
 
 namespace Contents
 variable {o : Object} {s : Nat} {d : SystemLink.Contribution}
@@ -225,7 +227,10 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
       (∀ n r, x[o]!.relocs[s]![n]? = some r → LinkedAt x l c base o s gap (pick n) r ∨
         n ≠ 0 ∧ pick n = none ∧ ∃ q e, x[o]!.relocs[s]![n-1]? = some q ∧ swapAt x[o]! s gap (pick (n-1)) q = some e ∧ e.call = true ∧ q.offset < r.offset ∧
           r.offset+e.back < q.offset+e.code.length) ∧
-      ∀ ch ∈ cs, ∃ n r, x[o]!.relocs[s]![n]? = some r ∧ LinkedAt x l c base o s gap (pick n) r ∧ ∀ j, ch.1 ≤ j ∧ j < ch.1+ch.2 → coversAt x[o]! s gap (pick n) r j := by
+      (∀ ch ∈ cs, ∃ n r, x[o]!.relocs[s]![n]? = some r ∧ LinkedAt x l c base o s gap (pick n) r ∧ ∀ j, ch.1 ≤ j ∧ j < ch.1+ch.2 → coversAt x[o]! s gap (pick n) r j) ∧
+      -- All code for descriptors is replaced, unless it is the call of another access, which it never is.
+      ∀ n r, x[o]!.relocs[s]![n]? = some r → r.kind ∈ [34,35,45] → (pick n).isSome = true ∨
+        n ≠ 0 ∧ ∃ q, x[o]!.relocs[s]![n-1]? = some q ∧ (q.kind = 19 ∨ q.kind = 20) := by
   have changed := st.changes
   rw [file] at changed
   obtain ⟨from_,anchors,skipped,zero,all,made⟩ := changes_each changed
@@ -243,7 +248,9 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
   have settled : ∀ n, ∃ p : Option Nat, n < d.relocs.size → skipped n = false → ∃ ch ∈ cs, Found c base o d from_ n (skipped (n+1)) ch ∧
       ∃ t kind size, Refers x o d.relocs[n]!.symbol t kind ∧ Sized x o d.relocs[n]!.symbol size ∧
         Settled x l c base d d.relocs[n]! t kind size gap (skipped (n+1)) p ch ∧
-        (skipped (n+1) = true → ∃ y, d.relocs[n+1]? = some y ∧ d.relocs[n]!.offset < y.offset ∧ y.offset < ch.1+ch.2) := by
+        (skipped (n+1) = true → (d.relocs[n]!.code = 19 ∨ d.relocs[n]!.code = 20) ∧
+          ∃ y, d.relocs[n+1]? = some y ∧ d.relocs[n]!.offset < y.offset ∧ y.offset < ch.1+ch.2) ∧
+        (d.relocs[n]!.code ∈ [34,35,45] → p.isSome = true) := by
     intro n
     by_cases both : n < d.relocs.size ∧ skipped n = false
     · obtain ⟨lt,no⟩ := both
@@ -274,7 +281,15 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
       rw [eq] at good
       obtain ⟨e,at_,back,_,_,bytes,field⟩ := good
       exact ⟨e,(swap rfl).symm.trans at_,back,bytes,field⟩
-  refine ⟨pick,fun n r at_ => ?_,fun ch mem => ?_⟩
+  have before_ : ∀ {m}, m+1 < d.relocs.size → skipped (m+1) = true → skipped m = false := by
+    intro m lt no
+    cases yes : skipped m with
+    | false => rfl
+    | true =>
+      have := all m (by omega)
+      rw [ite_eq_left yes] at this
+      rw [this] at no; cases no
+  refine ⟨pick,fun n r at_ => ?_,fun ch mem => ?_,fun n r at_ which => ?_⟩
   · obtain ⟨lt,rfl⟩ := listed.mp at_
     cases no : skipped n with
     | false => exact .inl (linked n lt no)
@@ -282,16 +297,10 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
       right
       have pos : n ≠ 0 := fun e => by rw [e,zero] at no; cases no
       obtain ⟨m,rfl⟩ := Nat.exists_eq_succ_of_ne_zero pos
-      have before : skipped m = false := by
-        cases yes : skipped m with
-        | false => rfl
-        | true =>
-          have := all m (by omega)
-          rw [ite_eq_left yes] at this
-          rw [this] at no; cases no
+      have before := before_ lt no
       refine ⟨pos,by simp [pick,no],?_⟩
       obtain ⟨ch,_,_,t,kind,size,_,_,good,next⟩ := settled m (by omega) before
-      obtain ⟨y,at_,low,high⟩ := next no
+      obtain ⟨_,y,at_,low,high⟩ := next.1 no
       have y_ : d.relocs[m+1]! = y := by rw [getElem!_def,at_]
       rw [Nat.succ_sub_one,picked (by omega) before]
       cases eq : choice m with
@@ -319,6 +328,18 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
       rw [← swap (n := n) rfl,swapped]
       dsimp only at low high ⊢
       omega
+  · obtain ⟨lt,rfl⟩ := listed.mp at_
+    cases no : skipped n with
+    | false =>
+      obtain ⟨_,_,_,_,_,_,_,_,_,_,some_⟩ := settled n lt no
+      rw [picked lt no]
+      exact .inl (some_ which)
+    | true =>
+      right
+      have pos : n ≠ 0 := fun e => by rw [e,zero] at no; cases no
+      obtain ⟨m,rfl⟩ := Nat.exists_eq_succ_of_ne_zero pos
+      obtain ⟨_,_,_,_,_,_,_,_,_,next,_⟩ := settled m (by omega) (before_ lt no)
+      exact ⟨pos,_,listed.mpr ⟨by omega,rfl⟩,(next no).1⟩
 
 /-! ## The clauses of `Program` for one section -/
 

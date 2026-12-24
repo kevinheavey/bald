@@ -165,12 +165,20 @@ theorem bound_home (h : Fixed c first last) {site : Nat} {k : Key} (ok : c.bound
 theorem calls_home (h : Fixed c first last) {a : Nat} {k : Key} {seen : Bool} (ok : c.calls a k seen = true) {g n off : Nat} (place : c.place k = .inside g n off) :
     ∃ f, c.home (g,n) off = some f := by
   obtain ⟨site,_,ok⟩ := any_some ok
+  have ok := (Bool.and_eq_true_iff.mp ok).1
   exact h.bound_home ok place
 
 /-- What `Case.calls` accepts is code that jumps to the choice of the function's resolver. -/
-theorem jumps (h : Fixed c first last) {a f : Nat} {k : Key} {seen : Bool} (ok : c.calls a k seen = true) {g n off : Nat}
-    (place : c.place k = .inside g n off) (home : c.home (g,n) off = some f) : Jumps (image c).memory a (.chosen f) := by
+theorem jumps {x : Inputs} {l : Layout} (h : Fixed c first last) {a f : Nat} {k : Key} {seen : Bool} (ok : c.calls a k seen = true) {g n off : Nat}
+    (place : c.place k = .inside g n off) (home : c.home (g,n) off = some f) (ten : c.plan.kind k = 10)
+    (alone : ∀ s, c.foreign s = true → l.Quiet x s) : l.Jumps x (image c).memory a (.chosen f) := by
   obtain ⟨site,entry,bound⟩ := any_some ok
+  obtain ⟨bound,free⟩ := Bool.and_eq_true_iff.mp bound
+  have quiet : l.Quiet x site := by
+    refine alone site ?_
+    unfold Case.indirect at free
+    rw [ten,h.free] at free
+    simpa using free
   have chosen := h.bound_word bound place home
   unfold Case.entry at entry
   simp only [Option.bind_eq_bind,Option.bind_eq_some_iff,guard_some,Option.pure_def,Option.some.injEq] at entry
@@ -181,15 +189,19 @@ theorem jumps (h : Fixed c first last) {a f : Nat} {k : Key} {seen : Bool} (ok :
       obtain ⟨_,near,_⟩ := any_some has
       exact h.has_there has (h.constant_still solid near low high) lt
   have go : ∀ {p : Nat}, a ≤ p → p+6 = a+jumpSize c a → c.has p [0xff,0x25] = true → c.leads (p+2) = some s → (image c).memory.number p 2 = some 0x25ff ∧
-      ∃ d ∈ (image c).memory.number (p+2) 4, (image c).memory.word ((p+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64) = some (.chosen f) := by
+      ∃ d ∈ (image c).memory.number (p+2) 4, let q := (p+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64
+        (image c).memory.word q = some (.chosen f) ∧ l.Quiet x q := by
     intro p low high code to
     refine ⟨number_two (there code low (by omega) 0 (by decide)) (there code low (by omega) 1 (by decide)),?_⟩
     obtain ⟨_,dist,to⟩ := Option.map_eq_some_iff.mp to
     obtain ⟨d,read,rfl⟩ := Option.map_eq_some_iff.mp dist
     obtain ⟨q,near,_⟩ := Option.map_eq_some_iff.mp read
     refine ⟨d,h.number read (h.constant_still solid near (by omega) (by omega)),?_⟩
-    rw [← chosen,← to]
-    congr 1
+    suffices (p+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64 = s by
+      dsimp only
+      rw [this]
+      exact ⟨chosen,quiet⟩
+    rw [← to]
     unfold Case.signed
     by_cases small : d < 2^31
     · rw [ite_eq_left small,ite_eq_left (show d < 2^(8*4-1) from small)]; omega
@@ -197,7 +209,7 @@ theorem jumps (h : Fixed c first last) {a f : Nat} {k : Key} {seen : Bool} (ok :
   unfold Case.jump at jump
   unfold jumpSize at go there
   unfold Case.skip at go there jump
-  unfold Jumps
+  unfold Layout.Jumps
   by_cases e : c.has a Case.endbr = true <;> simp only [e,ite_true,ite_false,Bool.false_eq_true] at go there jump
   · have front := there e (Nat.le_refl a) (by omega)
     by_cases b : c.has (a+4) [0xf2] = true <;> simp only [b,ite_true,ite_false,Bool.false_eq_true] at go there jump
@@ -340,8 +352,8 @@ def extentOf (c : Case) (k : Key) : Int :=
 variable (x : Inputs) (l : Layout)
 
 /-- The second address of an indirect function is that of the detailed description, if there is code that jumps to the function. -/
-def StubAt (l : Layout) (c : Case) (f : Nat) (spot : Option Nat) : Prop :=
-  (∀ a, spot = some a → Jumps (image c).memory a (.chosen f) → l.stub f = some a) ∧ (spot = none → l.stub f = none)
+def StubAt (x : Inputs) (l : Layout) (c : Case) (f : Nat) (spot : Option Nat) : Prop :=
+  (∀ a, spot = some a → l.Jumps x (image c).memory a (.chosen f) → l.stub f = some a) ∧ (spot = none → l.stub f = none)
 
 /-- What the two descriptions know about one relocation. The short one says that it is to `t`, a thing of this `kind` and `size`. -/
 structure Agrees (c : Case) (base file : Nat) (d : SystemLink.Contribution) (r : SystemLink.Reloc) (width : Nat) (t : Target) (kind size : Nat) : Prop where
@@ -353,9 +365,10 @@ structure Agrees (c : Case) (base file : Nat) (d : SystemLink.Contribution) (r :
     l.address x (spot x t kind r.addend).1 < 2^64 ∧ ((l.address x (spot x t kind r.addend).1 : Int)+(spot x t kind r.addend).2-r.addend-q.1) % 2^64 = 0
   /-- An indirect function has one address for all who can see it: that of one PLT entry or that which its resolver returns. -/
   indirect : kind = 10 → ∃ g n off, c.place (c.link.key file r.symbol) = .inside g n off ∧
-    (∀ f, c.home (g,n) off = some f → l.address x t = f ∧ StubAt l c f c.places.spot[((g,n),off)]?) ∧ (r.code ∈ [2,13,15,24] → calling d r = false)
+    (∀ f, c.home (g,n) off = some f → l.address x t = f ∧ StubAt x l c f c.places.spot[((g,n),off)]?) ∧ (r.code ∈ [2,13,15,24] → calling d r = false)
   /-- The program doesn't write the words from which its code takes addresses. -/
   quiet : ∀ s, slotAt c base file d r = some s → l.Quiet x s
+  foreign : ∀ s, c.foreign s = true → l.Quiet x s
   table : ∀ a, c.places.edge["_GLOBAL_OFFSET_TABLE_"]? = some a → (l.names (ascii "_GLOBAL_OFFSET_TABLE_")).getD 0 = a
   same : ∀ a, c.table = some a → (l.names (ascii "_GLOBAL_OFFSET_TABLE_")).getD 0 = a
   /-- The size that the detailed description finds, which the field can hold. -/
@@ -397,7 +410,7 @@ theorem Agrees.seen (h : Fixed c first last) (s : Agrees x l c base file d r wid
     obtain ⟨at_,stub⟩ := is f home
     have same := beq_iff_eq.mp ((Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2).resolve_left (by decide))
     refine ⟨q.1,?_,lt,?_⟩
-    · simp only [spot_function,at_,stub.1 _ same (h.jumps (Bool.and_eq_true_iff.mp ok).1 place home),ite_true,Option.map_some,Option.getD_some]
+    · simp only [spot_function,at_,stub.1 _ same (h.jumps (Bool.and_eq_true_iff.mp ok).1 place home s.sort_ s.foreign),ite_true,Option.map_some,Option.getD_some]
     · simp only [spot_function]
       omega
   · have := s.plain ten q mem way true ok
@@ -644,7 +657,7 @@ theorem reaches_plain (h : Fixed c first last) {k : Key} {a : Nat} {n : Int} (ok
 /-- Code that goes to a place runs the function there, or the one that its resolver chooses. -/
 theorem Agrees.goes (h : Fixed c first last) (s : Agrees x l c base file d r width t kind size) {q : Nat × Int} (mem : q ∈ leadsTo c base r width)
     (way : q.2 = r.addend ∨ ∀ n, spot x t kind n = (t,n)) (ok : c.reaches (c.link.key file r.symbol) q.1 q.2 = true) : absent x t = true ∨
-      kind = 10 ∧ Jumps (image c).memory q.1 (.chosen (l.address x t)) ∨
+      kind = 10 ∧ l.Jumps x (image c).memory q.1 (.chosen (l.address x t)) ∨
       kind ≠ 10 ∧ ((l.address x (spot x t kind r.addend).1 : Int)+(spot x t kind r.addend).2-r.addend-q.1) % 2^64 = 0 := by
   by_cases gone : c.place (c.link.key file r.symbol) = .missing
   · exact .inl (s.missing gone).1
@@ -654,7 +667,7 @@ theorem Agrees.goes (h : Fixed c first last) (s : Agrees x l c base file d r wid
     rw [stands_function h (s.sort_.trans ten) place] at ok
     obtain ⟨f,home⟩ := h.calls_home (Bool.and_eq_true_iff.mp ok).1 place
     obtain ⟨at_,_⟩ := is f home
-    exact .inr (.inl ⟨ten,at_ ▸ h.jumps (Bool.and_eq_true_iff.mp ok).1 place home⟩)
+    exact .inr (.inl ⟨ten,at_ ▸ h.jumps (Bool.and_eq_true_iff.mp ok).1 place home (s.sort_.trans ten) s.foreign⟩)
   · exact .inr (.inr ⟨ten,(s.plain ten q mem way false ok).2⟩)
 
 theorem relative_right (h : Fixed c first last) (s : Agrees x l c base file d r width t kind size) {fit : CoreLink.Patch.Fit} {range : Range} {ch : Case.Change} {gap : Nat}

@@ -304,13 +304,6 @@ def Memory.holds (m : Memory) (a n : Nat) (r : Range) (v : Int) : Prop :=
     | .either => u < 256^n ∨ -(256^n/2) ≤ signed u ∧ signed u < 0
     | .wrap => True
 
-/-- Code at `a` that jumps to the address in a word, which is this one: `jmp *slot(%rip)`,
-perhaps behind `endbr64` and with the prefix `bnd`. -/
-def Jumps (m : Memory) (a : Nat) (to : Word) : Prop :=
-  ∃ front ∈ [[],[0xf3,0x0f,0x1e,0xfa],[0xf2],[0xf3,0x0f,0x1e,0xfa,0xf2]], let p := a+front.length
-    (∀ i < front.length, m (a+i) = some (.byte front[i]!)) ∧ m.number p 2 = some 0x25ff ∧
-    ∃ d ∈ m.number (p+2) 4, m.word ((p+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64) = some to
-
 /-- What a relocation puts into its field. In the comments, S is the address of the definition, A the addend and P the place of the field. -/
 inductive Formula where
   /-- S + A -/
@@ -451,6 +444,14 @@ def Layout.data : List (Nat × Nat × Bool) :=
 /-- The program doesn't write the 8 bytes at `a`, which hold an address for its code. -/
 def Layout.Quiet (a : Nat) : Prop := ∀ d ∈ l.data x, d.2.2 = true → a+8 ≤ d.1 ∨ d.1+d.2.1 ≤ a
 
+/-- Code at `a` that jumps to the address in a word, which is this one: `jmp *slot(%rip)`,
+perhaps behind `endbr64` and with the prefix `bnd`. The program doesn't write the word. -/
+def Layout.Jumps (m : Memory) (a : Nat) (to : Word) : Prop :=
+  ∃ front ∈ [[],[0xf3,0x0f,0x1e,0xfa],[0xf2],[0xf3,0x0f,0x1e,0xfa,0xf2]], let p := a+front.length
+    (∀ i < front.length, m (a+i) = some (.byte front[i]!)) ∧ m.number p 2 = some 0x25ff ∧
+    ∃ d ∈ m.number (p+2) 4, let q := (p+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64
+      m.word q = some to ∧ l.Quiet x q
+
 /-- The address by which data and code know a symbol. -/
 def Layout.word (t : Target) (symbolKind : Nat) : Word :=
   let a := l.address x t
@@ -488,16 +489,16 @@ def Means (gap : Nat) (t : Target) (symbolKind size kind : Nat) (addend : Int) (
       | .number v => m.holds p n range (v+addend-p)
       | .chosen _ => False
     -- A weak function that nothing defines is never called, since the code tests its address.
-    | .call => absent x t = true ∨ if symbolKind = 10 then ∃ q ∈ m.names p n addend, Jumps m q (.chosen a)
-        else m.holds p n range (a+addend-p) ∨ ∃ q ∈ m.names p n addend, Jumps m q (.number a)
+    | .call => absent x t = true ∨ if symbolKind = 10 then ∃ q ∈ m.names p n addend, l.Jumps x m q (.chosen a)
+        else m.holds p n range (a+addend-p) ∨ ∃ q ∈ m.names p n addend, l.Jumps x m q (.number a)
     | .slot => ∃ q ∈ m.names p n addend, m.word q = some (l.word x t symbolKind) ∧ l.Quiet x q
     | .tableSlot => ∃ v ∈ m.number p n, let q := (((if v < 256^n/2 then (v : Int) else v - 256^n) + table - addend) % 2^64).toNat
         m.word q = some (l.word x t symbolKind) ∧ l.Quiet x q
     | .fromTable => match l.word x t symbolKind with
       | .number v => m.holds p n range (v+addend-table)
       | .chosen _ => False
-    | .tableCall => absent x t = true ∨ if symbolKind = 10 then ∃ v ∈ m.number p n, Jumps m (((v : Int)+table-addend) % 2^64).toNat (.chosen a)
-        else m.holds p n range (a+addend-table) ∨ ∃ v ∈ m.number p n, Jumps m (((v : Int)+table-addend) % 2^64).toNat (.number a)
+    | .tableCall => absent x t = true ∨ if symbolKind = 10 then ∃ v ∈ m.number p n, l.Jumps x m (((v : Int)+table-addend) % 2^64).toNat (.chosen a)
+        else m.holds p n range (a+addend-table) ∨ ∃ v ∈ m.number p n, l.Jumps x m (((v : Int)+table-addend) % 2^64).toNat (.number a)
     | .table => m.holds p n range (table+addend-p)
     | .thread => absent x t = true ∨ m.holds p n range (offset-g.behind+addend)
     | .block => absent x t = true ∨ m.holds p n range (offset+gap+addend)
@@ -745,7 +746,7 @@ structure Program (c : Request) : Prop where
   /-- Two resolvers never fill one place, and none fills the program's own data except for the pointers there. -/
   filled : l.choices.Pairwise fun c d => c.site+8 ≤ d.site ∨ d.site+8 ≤ c.site
   /-- A second address of an indirect function works like the function. -/
-  stubs : ∀ f, ∀ a ∈ l.stub f, Jumps g.memory a (.chosen f)
+  stubs : ∀ f, ∀ a ∈ l.stub f, l.Jumps x g.memory a (.chosen f)
   /-- Nothing is missing, except for what a command with `--gc-sections` leaves out. -/
   present : ∀ o < x.size, ∀ s < x[o]!.sections.size, let t := x.at_ (o,s)
     t.loaded = true → t.size ≠ 0 → dropped x o s = false → t.replaced = false → t.frames = false →
