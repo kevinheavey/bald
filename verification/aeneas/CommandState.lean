@@ -90,6 +90,7 @@ def finishing (b : Bald σ) : LinkFinish.Options where
   compress := match b.layout.args.compress_debug with
     | .None => false
     | .Zlib | .Zstd => true
+  excludeLibs := b.dynamic.args.exclude_libs.val
   map := if b.common.print_map then some "-" else b.common.args.map_file.map named
 
 /-- What a keyword of `-z` asks for: a setting on or off, or something of the loader. -/
@@ -264,6 +265,13 @@ def warned : bald_args_unresolved.Severity → Bool
   | .Warning => true
   | .Error => false
 
+/-- The patterns that the reference exports for a request. -/
+def exported : bald_args_exports.Export → List String
+  | .Pattern x => [x]
+  | .Data => []
+  | .CppNew => ["_Znw*","_Zna*","_Zdl*","_Zda*"]
+  | .CppTypeinfo => ["_ZTI*","_ZTS*"]
+
 /-- The settings that need no more than a value on each side. -/
 structure More (s : State) (b : Bald σ) : Prop where
   flavor : s.job.options.flavor = some .gnu
@@ -305,9 +313,15 @@ structure More (s : State) (b : Bald σ) : Prop where
   page : s.job.loading.pageSize = (b.link.z.max_page_size.map UScalar.val).getD 4096
   stack : s.job.loading.stack = (b.link.z.flags.stack_size.map UScalar.val).getD 0
   base : s.job.loading.base = b.common.args.image_base.map UScalar.val
+  quiet : s.job.loading.missing.quiet = b.common.args.no_warnings
+  /-- Without warnings, it does not matter whether they are fatal. -/
+  fatal : s.job.loading.missing.quiet = false → s.job.loading.missing.fatal = b.common.args.fatal_warnings
+  shown : s.job.loading.exports = b.dynamic.exports.val.flatMap exported
+  listed : s.job.loading.listed = b.dynamic.args.dynamic_list_symbolic
+  data : s.job.loading.exportData = b.dynamic.args.dynamic_data
 
 /-- The same facts about other states with equal settings. -/
-macro "kept% " h:ident : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base)
+macro "kept% " h:ident : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).data)
 
 /-- Bald and the reference agree after the same words, for the driver that
 follows GNU ld. -/
@@ -338,14 +352,15 @@ macro "more " m:ident : tactic => `(tactic| (constructor <;> try first
   | exact ($m).flavor | exact ($m).exports | exact ($m).tags | exact ($m).binds | exact ($m).unique | exact ($m).strict
   | exact ($m).undefined | exact ($m).multiple | exact ($m).commons | exact ($m).packs | exact ($m).marks | exact ($m).origin
   | exact ($m).relax | exact ($m).machine | exact ($m).root | exact ($m).paths | exact ($m).init | exact ($m).fini | exact ($m).audit | exact ($m).depaudit
-  | exact ($m).filter | exact ($m).auxiliary | exact ($m).overlooked | exact ($m).required | exact ($m).hash | exact ($m).packed | exact ($m).orphans | exact ($m).soname | exact ($m).dependencies | exact ($m).standard | exact ($m).nearby | exact ($m).report | exact ($m).properties | exact ($m).retpoline | exact ($m).page | exact ($m).stack | exact ($m).base))
+  | exact ($m).filter | exact ($m).auxiliary | exact ($m).overlooked | exact ($m).required | exact ($m).hash | exact ($m).packed | exact ($m).orphans | exact ($m).soname | exact ($m).dependencies | exact ($m).standard | exact ($m).nearby | exact ($m).report | exact ($m).properties | exact ($m).retpoline | exact ($m).page | exact ($m).stack | exact ($m).base | exact ($m).quiet | exact ($m).fatal | exact ($m).shown | exact ($m).listed | exact ($m).data))
 
 /-- The lengths of Bald's lists of names, and of its options for some targets. -/
 def lengths (b : Bald σ) : List Nat :=
   [b.common.args.rpath.val.length,b.dynamic.args.rpath_link.val.length,b.dynamic.args.audit.val.length,
    b.dynamic.args.depaudit.val.length,b.dynamic.args.filter.val.length,b.dynamic.args.auxiliary.val.length,
    b.link.args.ignore_unresolved.val.length,b.dynamic.args.require_defined.val.length,
-   b.layout.args.keep_unique.val.length,b.dynamic.args.wrap.val.length,b.link.args.target_options.val.length]
+   b.layout.args.keep_unique.val.length,b.dynamic.args.wrap.val.length,b.link.args.target_options.val.length,
+   b.dynamic.exports.val.length,b.dynamic.args.exclude_libs.val.length]
 
 /-- Room for `k` more words. -/
 structure Spare (b : Bald σ) (k : Nat) : Prop where

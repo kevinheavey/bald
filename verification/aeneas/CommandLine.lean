@@ -1,5 +1,4 @@
-import CommandSettings
-import CommandOptions
+import CommandRequests
 
 /-! The covered command lines, and what one word of them keeps alike in the two programs. -/
 open Aeneas Aeneas.Std Result
@@ -35,6 +34,9 @@ inductive Covered : List String → Prop
   | choice {w x c ws} : choice w x = some c → Covered ws → Covered ((w ++ "=" ++ x)::ws)
   /-- The address in a word of its own is in `Spelled` too. -/
   | base {w x n ws} : w ∈ bases → hexadecimal x = .ok n → Covered ws → Covered ((w ++ "=" ++ x)::ws)
+  | request {w o ws} : requests.lookup w = some o → Covered ws → Covered (w::ws)
+  /-- The other handlers split a list of archives. -/
+  | asked {w x ws} : w ∈ askers → CommandRequests.fine w x → Covered ws → Covered (w::x::ws)
   | level {w ws} : w ∈ levels → Covered ws → Covered (w::ws)
   /-- GCC names its plugin in every link. -/
   | plugin {x ws} : Covered ws → Covered ("-plugin"::x::ws)
@@ -76,7 +78,7 @@ theorem moved_carries {s t : State} {b : Bald σ} (h : Carries s b)
   · constructor <;> try rw [job]
     exacts [old.flavor,old.exports,old.tags,old.binds,old.unique,old.strict,old.undefined,old.multiple,old.commons,old.packs,old.marks,old.origin,old.relax,old.machine,old.root,old.paths,old.init,old.fini,old.audit,old.depaudit,old.filter,old.auxiliary,old.overlooked,old.required,
       old.hash,old.packed,old.orphans,old.soname,old.dependencies,old.standard,old.nearby,old.report,
-      old.properties,old.retpoline,old.page,old.stack,old.base]
+      old.properties,old.retpoline,old.page,old.stack,old.base,old.quiet,old.fatal,old.shown,old.listed,old.data]
 
 theorem section_only {w : String} {o} (h : (w,o) ∈ sections) :
     scopes.lookup w = none := by

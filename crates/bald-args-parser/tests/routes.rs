@@ -10,7 +10,7 @@ use bald_args_state::ParseState;
 use std::{collections::BTreeSet, ops::ControlFlow};
 
 /// What the words of `bald-args-plain` can change, and what the handlers before it could.
-fn seen(state: &ParseState<'_>) -> String {
+fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
     let (common, layout, link, dynamic) = (&state.common, &state.elf_layout, &state.elf_link, &state.elf_dynamic);
     let inputs: Vec<_> = state
         .input
@@ -95,6 +95,14 @@ fn seen(state: &ParseState<'_>) -> String {
         (&common.args.dependency_file, common.information.no_standard_libraries, state.pe.no_default_libraries),
         (link.unresolved_diagnostics.action(false), link.unresolved_diagnostics.action(true)),
     );
+    let names_ = ["listed", "other", "_Znwm", "_ZTI1a", "_ZTS1a"].map(str::as_bytes);
+    let list = dynamic.args.dynamic_list.as_ref();
+    let exports = (
+        list.map(|list| names_.map(|name| (list.matches(name, false), list.matches(name, true)))),
+        (dynamic.dynamic_list_explicit, dynamic.args.dynamic_list_symbolic, dynamic.args.dynamic_data),
+        (&dynamic.args.exclude_libs, dynamic.exports.len()),
+        (common.args.no_warnings, diagnostics.recovering_errors(), diagnostics.silenced()),
+    );
     let macho = &state.macho;
     let macho = (macho.static_executable, macho.bundle, macho.no_pie, macho.pie, macho.demangle, macho.optimize);
     let emulation = (
@@ -108,14 +116,13 @@ fn seen(state: &ParseState<'_>) -> String {
     );
     format!(
         "{inputs:?}\n{scope:?} {rest:?}\n{mode:?} {shared:?}\n{kept:?}\n{sections:?} {:?} {:?}\n{z:?}\n{targets:?} {plugins:?} \
-         {ignored:?} {undefined:?}\n{names:?}\n{settings:?}\n{choices:?}\n{macho:?}\n{emulation:?}",
+         {ignored:?} {undefined:?}\n{names:?}\n{settings:?}\n{choices:?}\n{exports:?}\n{macho:?}\n{emulation:?}",
         layout.build_id, common.args.entry
     )
 }
 
 fn outcome(words: &[&str]) -> String {
     let diagnostics = Diagnostics::default();
-    diagnostics.silence();
     let selected = bald_args_pe_gnu::ParserDriver::select(Some("ld.bfd".as_ref()), &[], false, None);
     let target = bald_args_parse_macho::dylib_versions::Target::Options;
     match parse_options(
@@ -127,7 +134,7 @@ fn outcome(words: &[&str]) -> String {
         None,
         (words, target, None),
     ) {
-        Ok(ControlFlow::Continue(state)) => format!("{}\nwarnings: {}", seen(&state), diagnostics.warnings()),
+        Ok(ControlFlow::Continue(state)) => format!("{}\nwarnings: {}", seen(&state, &diagnostics), diagnostics.warnings()),
         Ok(ControlFlow::Break(_)) => "information".into(),
         Err(error) => format!("{error:#}"),
     }
@@ -224,6 +231,31 @@ fn both_routes_read_every_choice_alike() {
                 let general = [&["-g"], &line[..]].concat();
                 assert_eq!(outcome(&line), outcome(&general), "{line:?}");
             }
+        }
+    }
+}
+
+#[test]
+fn both_routes_read_warnings_and_exports_alike() {
+    let mut words = Vec::new();
+    for option in ["w", "no-warnings", "fatal-warnings", "no-fatal-warnings", "warn-unresolved-symbols"] {
+        words.extend([format!("-{option}"), format!("--{option}")]);
+    }
+    for option in ["dynamic-list-data", "dynamic-list-cpp-new", "dynamic-list-cpp-typeinfo"] {
+        words.push(format!("--{option}"));
+    }
+    for option in ["export-dynamic-symbol", "exclude-libs"] {
+        for value in ["listed", "list*", "[[:alpha:]]isted", "[a", "a,b", "a:b", "", "ALL", "a=b"] {
+            words.push(format!("--{option}={value}"));
+        }
+    }
+    words.push("--export-dynamic-symbol".into());
+    words.push("--exclude-libs".into());
+    for first in &words {
+        for second in &words {
+            let line = [first, second.as_str(), "listed", "a.o"];
+            let general = [&["-g"], &line[..]].concat();
+            assert_eq!(outcome(&line), outcome(&general), "{line:?}");
         }
     }
 }

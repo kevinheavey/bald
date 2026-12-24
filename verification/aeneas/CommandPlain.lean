@@ -161,6 +161,19 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     rw [read] at e
     obtain ⟨u,made,e⟩ := then_ok e
     exact ih e (plain_choice (note h n) made)
+  | @request w o _ look _ ih =>
+    intro s t e h
+    obtain ⟨n,read⟩ := CommandRequests.read_request (lookup_mem look)
+    rw [read] at e
+    refine ih e ?_
+    cases o <;> exact h
+  | asked named fine _ ih =>
+    intro s t e h
+    obtain ⟨n,read⟩ := CommandRequests.read_asked named
+    rw [(read _ _ _ fine).1] at e
+    refine ih e ?_
+    unfold CommandRequests.asked
+    split <;> exact h
   | base named _ _ ih =>
     intro s t e h
     obtain ⟨n,read⟩ := read_base named

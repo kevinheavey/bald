@@ -25,7 +25,8 @@ theorem common : ∃ c, bald_args_state.CommonState.Insts.CoreDefaultDefault.def
     c.args.strip_all = false ∧ c.args.strip_debug = false ∧ c.args.discard_locals = false ∧
     c.args.temporaries = .OutsideMerge ∧ c.icf = .Mode .None ∧ c.args.rpath.val = [] ∧ c.args.init = none ∧
     c.args.soname = none ∧ c.args.dependency_file = none ∧ c.args.map_file = none ∧ c.print_map = false ∧
-    c.information.no_standard_libraries = false ∧ c.args.image_base = none := by
+    c.information.no_standard_libraries = false ∧ c.args.image_base = none ∧ c.args.no_warnings = false ∧
+    c.args.fatal_warnings = false := by
   simp [bald_args_state.CommonState.Insts.CoreDefaultDefault.default,std.path.PathBuf.Insts.CoreConvertFromShared0T.from,
     bald_args_common.CommonArgs.Insts.CoreDefaultDefault.default,
     bald_args_threads.Threads.Insts.CoreDefaultDefault.default,
@@ -100,7 +101,8 @@ theorem link : ∃ x, bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.defa
 theorem dynamic : ∃ x, bald_args_state.ElfDynamicState.Insts.CoreDefaultDefault.default = ok x ∧
     x.args.undefined.val = [] ∧ x.args.legacy_rpath = false ∧ x.args.bsymbolic = .Off ∧
     x.args.no_undefined_version = false ∧ x.args.rpath_link.val = [] ∧ x.args.audit.val = [] ∧ x.args.depaudit.val = [] ∧
-    x.args.filter.val = [] ∧ x.args.auxiliary.val = [] ∧ x.args.require_defined.val = [] ∧ x.args.wrap.val = [] := by
+    x.args.filter.val = [] ∧ x.args.auxiliary.val = [] ∧ x.args.require_defined.val = [] ∧ x.args.wrap.val = [] ∧
+    x.exports.val = [] ∧ x.args.exclude_libs.val = [] ∧ x.args.dynamic_list_symbolic = false ∧ x.args.dynamic_data = false := by
   simp [bald_args_state.ElfDynamicState.Insts.CoreDefaultDefault.default,
     bald_args_elf.DynamicArgs.Insts.CoreDefaultDefault.default,
     bald_args_elf.Bsymbolic.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,

@@ -176,5 +176,9 @@ def FeatureSet := FeatureRow
 def PageSize := line [toStr "-z",toStr "max-page-size=0x1000"] (·.link.z.max_page_size.map (·.val))
 def StackSize := line [toStr "-z",toStr "stack-size=16"] (·.link.z.flags.stack_size.map (·.val))
 def BaseAddress := line [toStr "--image-base=10"] (·.common.args.image_base.map (·.val))
+def RequestRow := line [toStr "--fatal-warnings"] (·.common.args.fatal_warnings)
+def RequestSet := line [toStr "-w"] (·.common.args.no_warnings)
+def ArchiveKept := line [toStr "--exclude-libs",toStr "ALL"] fun p =>
+  (p.dynamic.args.exclude_libs.val.length,p.dynamic.exports.val.length)
 
 end CommandCases

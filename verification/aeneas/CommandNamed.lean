@@ -13,11 +13,11 @@ namespace CommandNamed
 variable {σ : Type} [Foreign σ]
 
 /-- Go past a call with a known result. -/
-private theorem go {α β : Type} {m : Result α} {x : α} {f : α → Result β} {r : Result β} (e : m = ok x) (k : f x = r) :
+theorem go {α β : Type} {m : Result α} {x : α} {f : α → Result β} {r : Result β} (e : m = ok x) (k : f x = r) :
     m >>= f = r := by subst e; exact (bind_ok _ _).trans k
 
 /-- An option without an effect on the lists leaves room for as many words. -/
-private theorem room {b : Bald σ} {k : Nat} (r : Spare b k) {b' : Bald σ} (inputs : Room b'.input b'.stack k)
+theorem room {b : Bald σ} {k : Nat} (r : Spare b k) {b' : Bald σ} (inputs : Room b'.input b'.stack k)
     (dirs : b'.input.lib_dirs = b.input.lib_dirs) (forced : b'.dynamic.args.undefined = b.dynamic.args.undefined)
     (plugins : b'.link.args.plugins = b.link.args.plugins ∧ b'.link.args.plugin_opts = b.link.args.plugin_opts)
     (names : lengths b' = lengths b) : Spare b' k :=
@@ -88,7 +88,7 @@ theorem undefined_carries {s : State} {b : Bald σ} (h : Carries s b) {refuse al
     old.packs old.marks old.origin old.relax old.machine old.root old.paths old.init old.fini old.audit
     old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed old.orphans
     old.soname old.dependencies old.standard old.nearby old.report
-    old.properties old.retpoline old.page old.stack old.base)
+    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.data)
 
 /-- The flag of a group. -/
 theorem group_carries {s : State} {b : Bald σ} (h : Carries s b) :
@@ -101,7 +101,7 @@ theorem group_carries {s : State} {b : Bald σ} (h : Carries s b) :
     old.commons old.packs marks old.origin old.relax old.machine old.root old.paths old.init old.fini
     old.audit old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed
     old.orphans old.soname old.dependencies old.standard old.nearby old.report
-    old.properties old.retpoline old.page old.stack old.base)
+    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.data)
 
 set_option maxHeartbeats 1000000 in
 /-- Bald's `Setting::set` keeps the two alike. -/
@@ -213,7 +213,7 @@ theorem lld_none {b : Bald σ} {s : State} (h : Carries s b) : bald_args_output_
   simp [mode,bald_args_output_mode.OutputMode.lld]
 
 /-- Room for the other lists after one of them has grown. -/
-local macro "grown " r:ident v:term:max : tactic => `(tactic| (
+macro "grown " r:ident v:term:max : tactic => `(tactic| (
   have all := ($r).names
   simp only [lengths,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at all ⊢
   try simp only [$v:term,List.length_append,List.length_singleton]

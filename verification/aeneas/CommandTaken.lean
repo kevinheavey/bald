@@ -87,6 +87,43 @@ def quiet (a : Str) : Bool := match once a with
   | some p => !choices.any (p.1 = lit ·.1) && !bases.any (p.1 = lit ·)
   | none => !separate.any (a = lit ·) && !bases.any (a = lit ·)
 
+/-- `ask` does not know the word, nor what comes before its first `=`. -/
+def calm (a : Str) : Bool := !requests.any (a = lit ·.1) && match once a with
+  | some p => !askers.any (p.1 = lit ·)
+  | none => !askers.any (a = lit ·)
+
+theorem short_requests : ∀ r ∈ requests, r.1.toByteArray.size ≤ 64 := by decide +kernel
+
+theorem no_asker {n v : Str} (h : (!askers.any (n = lit ·)) = true) (d : bald_args_state.ElfDynamicState) :
+    bald_args_tables.request.valued n v d = ok (false,d) := by
+  simp only [askers,List.any_cons,List.any_nil,Bool.or_false,Bool.not_eq_true',Bool.or_eq_false_iff,decide_eq_false_iff_not] at h
+  simp only [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,
+    str_lit (w := "--export-dynamic-symbol") (by decide +kernel),str_lit (w := "--exclude-libs") (by decide +kernel),
+    h.1,h.2,decide_false,Bool.false_eq_true,↓reduceIte]
+
+theorem ask_none {a : Str} (q : calm a = true) (next : Option Str) (b : Bald σ) :
+    ask a next b.common b.link b.dynamic = ok (0#usize,b.common,b.link,b.dynamic) := by
+  obtain ⟨l,lld⟩ : ∃ l, bald_args_output_mode.OutputMode.lld b.common.mode = ok l := by
+    cases b.common.mode <;> exact ⟨_,rfl⟩
+  obtain ⟨plain,q⟩ := Bool.and_eq_true_iff.mp q
+  have none_ : pick requests a = none := by
+    rw [← Option.not_isSome_iff_eq_none,pick_lit short_requests]
+    simpa using plain
+  unfold ask
+  simp only [lld,bind_ok,parse_request,none_,(once_eq a).1]
+  cases l
+  case true => rfl
+  cases o : once a with
+  | some p =>
+    obtain ⟨n,v⟩ := p
+    rw [o] at q
+    simp [no_asker q]
+  | none =>
+    rw [o] at q
+    cases next with
+    | none => simp
+    | some v => simp [no_asker q]
+
 theorem short_choices : ∀ r ∈ choices, r.1.toByteArray.size ≤ 64 ∧ ∀ v ∈ r.2, v.1.toByteArray.size ≤ 64 := by decide +kernel
 
 theorem based_lit (a : Str) : (a = str "--image-base" ∨ a = str "-Ttext-segment") ↔ bases.any (a = lit ·) = true := by
@@ -198,9 +235,9 @@ theorem early_facts {a : Str} (r : early a = true) : a ≠ lit "-" ∧ ([45#u8] 
   exact ⟨r1,r2,r3,r4,by simp [graded,o1,o2,o3],r5,r6,r7⟩
 
 /-- `word` gives such a word to `joined`. -/
-def reaches (a : Str) : Bool := early a && quiet a
+def reaches (a : Str) : Bool := early a && (quiet a && calm a)
 
-theorem reaches_facts {a : Str} (r : reaches a = true) : early a = true ∧ quiet a = true := by
+theorem reaches_facts {a : Str} (r : reaches a = true) : early a = true ∧ quiet a = true ∧ calm a = true := by
   simpa [reaches] using r
 
 theorem dash (a : Str) : core.str.Str.starts_with core.str.pattern.PatternChar a '-' =
@@ -215,28 +252,28 @@ theorem after_ok {α β : Type} {m : Result α} {x : α} {f : α → Result β} 
 
 theorem word_split {a : Str} {next : Option Str} {b : Bald σ} (r : reaches a = true) {o v b'}
     (j : joined a = ok (some (o,v))) (loud : empty_soname o (some v) = ok false) (h : Took o [v] b [] b') : reading a next b = ok (packed 1#usize b') := by
-  obtain ⟨r,q⟩ := reaches_facts r
+  obtain ⟨r,q,q'⟩ := reaches_facts r
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
   simp [reading,packed,word,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
     lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,
-    choose_none q,j,loud,plain_took (o := some v) (o' := none) h]
+    choose_none q,ask_none q',j,loud,plain_took (o := some v) (o' := none) h]
 
 theorem word_alone {a : Str} {next : Option Str} {b : Bald σ} (r : reaches a = true) {b'}
     (j : joined a = ok none) (loud : empty_soname a next = ok false) (h : Took a next.toList b next.toList b') : reading a next b = ok (packed 1#usize b') := by
-  obtain ⟨r,q⟩ := reaches_facts r
+  obtain ⟨r,q,q'⟩ := reaches_facts r
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
   simp [reading,packed,word,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
     lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,
-    choose_none q,j,loud,plain_took h]
+    choose_none q,ask_none q',j,loud,plain_took h]
   cases next <;> simp
 
 theorem word_value {a x : Str} {b : Bald σ} (r : reaches a = true) {b'}
     (j : joined a = ok none) (loud : empty_soname a (some x) = ok false) (h : Took a [x] b [] b') : reading a (some x) b = ok (packed 2#usize b') := by
-  obtain ⟨r,q⟩ := reaches_facts r
+  obtain ⟨r,q,q'⟩ := reaches_facts r
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
   simp [reading,packed,word,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
     lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,
-    choose_none q,j,loud,plain_took (o := some x) (o' := none) h]
+    choose_none q,ask_none q',j,loud,plain_took (o := some x) (o' := none) h]
 
 theorem starts_text (n : String) (a : Str) :
     core.str.Str.starts_with core.str.pattern.PatternStr a (lit n) = ok ((lit n).val.isPrefixOf a.val) := by
@@ -291,6 +328,7 @@ theorem joined_eq (a : Str) : joined a = ok (parted a) := by
 /-- No option in the tables has its value in the same word. -/
 def whole (a : Str) : Bool := reaches a && (parted a).isNone
 
+set_option maxHeartbeats 1000000 in
 theorem whole_words : (∀ r ∈ scopes, whole (lit r.1) = true) ∧ (∀ r ∈ sections, whole (lit r.1) = true) ∧
     (∀ r ∈ removals, whole (lit r.1) = true) ∧ (∀ r ∈ kinds, whole (lit r.1) = true) ∧
     (∀ r ∈ operands, whole (lit r.1) = true) ∧ (∀ r ∈ settings, whole (lit r.1) = true) ∧
@@ -364,6 +402,15 @@ theorem word_choice {a : Str} {next : Option Str} {b : Bald σ} (r : early a = t
   simp [reading,packed,word,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
     lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,made,some_]
 
+/-- The same for what `ask` does. -/
+theorem word_ask {a : Str} {next : Option Str} {b : Bald σ} (r : early a = true) (q : quiet a = true) {n : Std.Usize} {common link dynamic}
+    (made : ask a next b.common b.link b.dynamic = ok (n,common,link,dynamic)) (pos : n > 0#usize) :
+    reading a next b = ok (packed n {b with common, link, dynamic}) := by
+  obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
+  have some_ : ¬n.val = 0 := by scalar_tac
+  simp [reading,packed,word,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
+    lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,choose_none q,made,some_]
+
 /-- The link options differ only in the plugins, and each list has at most one more. -/
 def Plugged (l l' : bald_args_state.ElfLinkState) : Prop :=
   l' = {l with args := {l.args with
@@ -436,31 +483,47 @@ theorem not_after {n m : String} {a : Str} {r} (h : apart n m = true) (e : a.val
   simp only [apart,Bool.and_eq_true,Bool.not_eq_true',Bool.eq_false_iff,ne_eq,List.isPrefixOf_iff_prefix] at h k
   exact (List.prefix_or_prefix_of_prefix k ⟨r,e.symm⟩).elim h.1 h.2
 
-theorem quiet_of {w : String} {a : Str} {r} (all : (choices.all (apart ·.1 w) && bases.all (apart · w)) = true)
-    (e : a.val = (lit w).val ++ r) :
-    quiet a = true := by
-  obtain ⟨far,away⟩ := Bool.and_eq_true_iff.mp all
-  have no {n : Str} {m : String} (row : (∃ v, (m,v) ∈ choices) ∨ m ∈ bases) (front : n.val <+: a.val) : n ≠ lit m := by
+theorem no_request {a : Str} {w : String} {r} (far : (requests.map (·.1)).all (apart · w) = true)
+    (e : a.val = (lit w).val ++ r) : pick requests a = none := by
+  rw [← Option.not_isSome_iff_eq_none,pick_lit short_requests,Bool.not_eq_true,List.any_eq_false]
+  intro m k
+  simp only [decide_eq_true_eq]
+  rintro rfl
+  have := not_after (List.all_eq_true.mp far m.1 (List.mem_map_of_mem k)) e
+  rw [after,ite_eq_left (List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _))] at this
+  cases this
+
+/-- The words that `choose` and `ask` know. -/
+def strangers : List String := choices.map (·.1) ++ bases ++ askers ++ requests.map (·.1)
+
+theorem quiet_of {w : String} {a : Str} {r} (all : strangers.all (apart · w) = true) (e : a.val = (lit w).val ++ r) :
+    quiet a = true ∧ calm a = true := by
+  have no {n : Str} {m : String} (row : m ∈ strangers) (front : n.val <+: a.val) : n ≠ lit m := by
     rintro rfl
-    have clear : apart m w = true := row.elim (fun ⟨v,row⟩ => List.all_eq_true.mp far (m,v) row) (List.all_eq_true.mp away m)
-    have := not_after clear e
+    have := not_after (List.all_eq_true.mp all m row) e
     rw [after,ite_eq_left (List.isPrefixOf_iff_prefix.mpr front)] at this
     cases this
-  unfold quiet
+  have one {m} (h : m ∈ choices) : m.1 ∈ strangers := by simp only [strangers,List.mem_append,List.mem_map]; exact .inl (.inl (.inl ⟨m,h,rfl⟩))
+  have two {m} (h : m ∈ bases) : m ∈ strangers := by simp only [strangers,List.mem_append]; exact .inl (.inl (.inr h))
+  have three {m} (h : m ∈ askers) : m ∈ strangers := by simp only [strangers,List.mem_append]; exact .inl (.inr h)
+  have four {m} (h : m ∈ requests) : m.1 ∈ strangers := by simp only [strangers,List.mem_append,List.mem_map]; exact .inr ⟨m,h,rfl⟩
+  have rows : ∀ m ∈ separate, (choices.lookup m).isSome = true := by decide +kernel
+  have five {m} (h : m ∈ separate) : m ∈ strangers := by
+    obtain ⟨v,look⟩ := Option.isSome_iff_exists.mp (rows m h)
+    exact one (lookup_mem look)
+  have whole := List.prefix_refl a.val
+  unfold quiet calm
   cases o : once a with
   | none =>
     simp only [Bool.and_eq_true,Bool.not_eq_true',List.any_eq_false,decide_eq_true_eq]
-    have rows : ∀ m ∈ separate, (choices.lookup m).isSome = true := by decide +kernel
-    refine ⟨fun m k => ?_,fun m k => no (.inr k) (List.prefix_refl _)⟩
-    obtain ⟨v,look⟩ := Option.isSome_iff_exists.mp (rows m k)
-    exact no (.inl ⟨v,lookup_mem look⟩) (List.prefix_refl _)
+    exact ⟨⟨fun m k => no (five k) whole,fun m k => no (two k) whole⟩,fun m k => no (four k) whole,fun m k => no (three k) whole⟩
   | some p =>
     simp only [Bool.and_eq_true,Bool.not_eq_true',List.any_eq_false,decide_eq_true_eq]
     have cut := (once_eq a).2
     rw [o,CliText.partition] at cut
     split at cut
     · have front : p.1.val <+: a.val := (Prod.mk.inj (Option.some.inj cut)).1 ▸ List.takeWhile_prefix _
-      exact ⟨fun m k => no (.inl ⟨m.2,k⟩) front,fun m k => no (.inr k) front⟩
+      exact ⟨⟨fun m k => no (one k) front,fun m k => no (two k) front⟩,fun m k => no (four k) whole,fun m k => no (three k) front⟩
     · cases cut
 
 theorem word_hint {a : Str} {w : String} (t : Text a ("-plugin-opt=" ++ w)) {next : Option Str} {b : Bald σ}
@@ -589,7 +652,7 @@ theorem long_word {a : Str} {w x : String} (fit : fits w = true) (t : Text a (w 
 theorem parted_long {a : Str} {w x : String} (m : w ∈ CommandTables.attached)
     (t : Text a (w ++ "=" ++ x)) : ∃ v, reaches a = true ∧ parted a = some (lit w,v) ∧ Text v x := by
   have facts : ∀ w ∈ CommandTables.attached, fits w = true ∧
-      (choices.all (apart ·.1 (w ++ "=")) && bases.all (apart · (w ++ "="))) = true ∧
+      strangers.all (apart · (w ++ "=")) = true ∧
       apart "-L" (w ++ "=") = true ∧ apart "-l" (w ++ "=") = true := by
     decide +kernel
   obtain ⟨fit,far,a1,a2⟩ := facts w m
@@ -628,7 +691,7 @@ theorem parted_short {a : Str} {w x : String} (m : w ∈ ["-L","-l"]) (some_ : x
     have front : ([45#u8] : List Std.U8).isPrefixOf a.val = true := by rw [e,s]; rfl
     simp only [own_words,List.cons_append,List.nil_append,List.all_cons,List.all_nil,Bool.and_eq_true,Bool.and_true] at far
     obtain ⟨a1,a2,a3,a4,a5,a6,a7,a8⟩ := far
-    have others : ∀ w ∈ ["-L","-l"], (choices.all (apart ·.1 w) && bases.all (apart · w)) = true := by decide +kernel
+    have others : ∀ w ∈ ["-L","-l"], strangers.all (apart · w) = true := by decide +kernel
     simp [reaches,quiet_of (others w m) e,early,own_words,one,no a1,no a2,no a3,no a4,no a5,no a6,no a7,not_after a8 e,front]
   · simp only [List.mem_cons,List.not_mem_nil,or_false] at m
     unfold parted
@@ -990,6 +1053,51 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     unfold choose
     rw [(once_eq _).1,cut]
     simp [chosen_value look value made]
+  | request look _ ih =>
+    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    obtain ⟨n,read⟩ := CommandRequests.read_request (lookup_mem look)
+    rw [read] at e
+    obtain ⟨common,link,dynamic,made,same,room⟩ := CommandRequests.set_request _ (noted_carries h n) (r.less (Nat.le_add_right _ 0))
+    obtain ⟨b',run,rest⟩ := ih texts e same room
+    have facts : ∀ r ∈ requests, early (lit r.1) = true ∧ quiet (lit r.1) = true := by decide +kernel
+    have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
+    have picked := (pick_text (fun r m => (short_requests r m).trans max) text).trans look
+    obtain rfl := known (short_requests _ (lookup_mem look)) text
+    obtain ⟨first,q⟩ := facts _ (lookup_mem look)
+    refine ⟨b',reads_one (word_ask first q ?_ (by simp)) run,rest⟩
+    simp [ask,lld_none h,parse_request,picked,made]
+  | @asked w x _ _ named fine _ ih =>
+    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    obtain ⟨n,read⟩ := CommandRequests.read_asked named
+    rw [(read _ _ _ fine).1] at e
+    obtain ⟨dynamic,made,same,room⟩ := CommandRequests.set_asked named value fine (noted_carries h n) (r.less (Nat.le_succ _))
+    obtain ⟨b',run,rest⟩ := ih texts e same room
+    have facts : ∀ w ∈ askers, early (lit w) = true ∧ quiet (lit w) = true ∧ once (lit w) = none ∧ w.toByteArray.size ≤ 64 ∧
+        (!requests.any (lit w = lit ·.1)) = true := by decide +kernel
+    obtain ⟨first,q,cut,small,plain⟩ := facts w named
+    have none_ : pick requests (lit w) = none := by
+      rw [← Option.not_isSome_iff_eq_none,pick_lit short_requests]
+      simpa using plain
+    rw [str_lit small] at made
+    rw [known small text]
+    refine ⟨b',reads_two (word_ask first q ?_ (by simp)) run,rest⟩
+    unfold ask
+    simp [lld_none h,parse_request,none_,(once_eq _).1,cut,made]
+  | @equal w x _ _ named fine _ ih =>
+    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    obtain ⟨n,read⟩ := CommandRequests.read_asked named
+    rw [(read _ _ _ fine).1] at e
+    have facts : ∀ w ∈ askers, fits w = true ∧ w.toByteArray.size ≤ 64 ∧ (requests.map (·.1)).all (apart · (w ++ "=")) = true ∧
+        (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true := by decide +kernel
+    obtain ⟨fit,small,far,q⟩ := facts w named
+    obtain ⟨v,first,cut,value,front⟩ := long_word fit text
+    obtain ⟨dynamic,made,same,room⟩ := CommandRequests.set_asked named value fine (noted_carries h n) (r.less (Nat.le_refl _))
+    obtain ⟨b',run,rest⟩ := ih texts e same (room.less (Nat.le_succ _))
+    rw [str_lit small] at made
+    have none_ := no_request far front
+    refine ⟨b',reads_one (word_ask first (by rw [quiet,cut]; exact q) ?_ (by simp)) run,rest⟩
+    unfold ask
+    simp [lld_none h,parse_request,none_,(once_eq _).1,cut,made]
   | @base w x n' _ _ named read' _ ih =>
     rintro _ s t b (_ | ⟨text,texts⟩) e h r
     obtain ⟨n,read⟩ := read_base named

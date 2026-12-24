@@ -2394,6 +2394,9 @@ calls it before its own loop, which then has nothing left to do for a covered li
   [CommandKeywords](../verification/aeneas/CommandKeywords.lean) shows it for the words after `-z`.
   [CommandNumbers](../verification/aeneas/CommandNumbers.lean): Bald reads each number that the reference accepts, decimal or
   hexadecimal, and gets the same value.
+- [CommandRequests](../verification/aeneas/CommandRequests.lean): `request` notes the options about warnings and about names to
+  export. `settle_front` in `bald-args-parser` passes them on to the diagnostics and to `DynamicList` after the covered words,
+  and the theorems do not cover that step. `--exclude-libs` with a list of archives still goes to the other handlers.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
   [CommandLine](../verification/aeneas/CommandLine.lean) defines the covered lines.
@@ -2406,7 +2409,7 @@ calls it before its own loop, which then has nothing left to do for a covered li
   names a dynamic linker, or has `--no-dynamic-linker`, does not get one.
 - [CommandPlain](../verification/aeneas/CommandPlain.lean): no covered word defines a name, so `options` uses a
   constant for definitions and does not say what Bald's code does with them. `finish_job` says what the reference
-  settles after the last word. `--exclude-libs` is not covered, and `finishing` leaves it at the reference's default.
+  settles after the last word.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
   like two words. For short options the theorems cover this for `-L` and `-l`. Bald takes a few words
   that start with `-l`, such as `-library` and `-lto-O2`, for long names, which `clash` leaves out. `spell` decides
@@ -2437,7 +2440,8 @@ calls it before its own loop, which then has nothing left to do for a covered li
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.
 
-The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds`, `operands`, `settings`, `names` and `choices`. `keywords`
+The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds`, `operands`, `settings`, `names`, `choices`,
+`requests` and `askers`. `keywords`
 lists those of `-z` without a value (`Keyword` adds `max-page-size=` and `stack-size=`), `targets` those of `-m`, and `bases`
 the two options for the address of the output. To cover another option without a value, or with a value that Bald keeps as it is,
 add a row to `Setting` or `Named` in Rust and to its table, and a case to the four theorems about it. `Choice` is for options

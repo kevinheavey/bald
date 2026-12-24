@@ -216,6 +216,9 @@ FeatureSet	args	args-tables:src/feature.rs	z.flags.cet.shstk = true	z.flags.cet.
 PageSize	args	args-tables:src/number.rs	digits(hex, 16)	digits(hex, 10)	some (2, false, some 4096)	some (2, false, some 1000)	CommandNumbers	number_ok
 StackSize	args	args-tables:src/keyword.rs	z.flags.stack_size = Some(size);	z.max_page_size = Some(size);	some (2, false, some 16)	some (2, false, none)	CommandKeywords	set_keyword
 BaseAddress	args	args-tables:src/number.rs	unwrap_or(text), 16)	unwrap_or(text), 10)	some (1, false, some 16)	some (1, false, some 10)	CommandNumbers	address_ok
+RequestRow	args	args-tables:src/request.rs	"--fatal-warnings" => Self::FatalWarnings(true)	"--fatal-warnings" => Self::FatalWarnings(false)	some (1, false, true)	some (1, false, false)	CommandTables	parse_request
+RequestSet	args	args-tables:src/request.rs	common.args.no_warnings = true;	common.args.no_warnings = false;	some (1, false, true)	some (1, false, false)	CommandRequests	set_request
+ArchiveKept	args	args-tables:src/request.rs	dynamic.args.exclude_libs.push(value.into())	dynamic.exports.push(Export::Pattern(value.into()))	some (2, false, 1, 0)	some (2, false, 0, 1)	CommandRequests	set_asked
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact

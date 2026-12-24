@@ -9,6 +9,7 @@ open bald_args_tables.named (Named)
 open bald_args_tables (choice.folding choice.identity choice.packing choice.compression)
 open bald_args_tables.choice (Choice)
 open bald_args_tables.feature (Feature)
+open bald_args_tables.request (Request)
 namespace CommandTables
 
 /-- The options of `Setting::parse`. -/
@@ -35,6 +36,19 @@ theorem parse_setting (a : Str) : Setting.parse a = ok (pick settings a) := by
   simp only [Setting.parse,core.str.traits.PartialEqStr.eq,bind_ok,
     settings,pick,decide_eq_true_eq,toStr_str]
   simp only [apply_ite ok]
+
+/-- The options of `Request::parse`. -/
+def requests : List (String × Request) :=
+  [("-w",.Quiet),("--no-warnings",.Quiet),("--fatal-warnings",.FatalWarnings true),("--no-fatal-warnings",.FatalWarnings false),
+   ("--dynamic-list-data",.ListData),("--dynamic-list-cpp-new",.ListCppNew),("--dynamic-list-cpp-typeinfo",.ListCppTypeinfo)]
+
+theorem parse_request (a : Str) : Request.parse a = ok (pick requests a) := by
+  simp only [Request.parse,core.str.traits.PartialEqStr.eq,bind_ok,
+    requests,pick,decide_eq_true_eq,toStr_str]
+  simp only [apply_ite ok]
+
+/-- The options of `request::valued`. -/
+def askers : List String := ["--export-dynamic-symbol","--exclude-libs"]
 
 /-- The options of `Named::parse`. -/
 def names : List (String × Named) :=
@@ -151,6 +165,7 @@ theorem parse_choice (a x : Str) : Choice.parse a x = if a = str "--image-base" 
 #print axioms attached_eq
 #print axioms parse_feature
 #print axioms parse_choice
+#print axioms parse_request
 #print axioms parse_target
 #print axioms parse_setting
 #print axioms parse_named

@@ -459,6 +459,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-exports"
+version = "1.0.0"
+dependencies = [
+ "bald-error-core",
+ "bald-version-script",
+]
+
+[[package]]
 name = "bald-args-gnu-clusters"
 version = "3.0.0"
 dependencies = [
@@ -715,6 +723,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-args-exports",
  "bald-args-gnu-clusters",
  "bald-args-gnu-defaults",
  "bald-args-last-wins",
@@ -1011,6 +1020,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-elf",
  "bald-args-elf-formats",
+ "bald-args-exports",
  "bald-args-gnu-defaults",
  "bald-args-last-wins",
  "bald-args-macho",
@@ -1040,6 +1050,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-elf",
  "bald-args-elf-formats",
+ "bald-args-exports",
  "bald-args-state",
  "bald-args-targets",
  "bald-args-unresolved",

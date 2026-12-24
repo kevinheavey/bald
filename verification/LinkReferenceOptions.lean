@@ -415,8 +415,8 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     if x.isEmpty then invalid "empty name for --wrap"
     return s.finishing fun o => {o with wrap := o.wrap ++ [LinkEdit.ascii x]}
   | "exclude-libs" => some fun s x => do
-    let names := (x.splitOn ",").flatMap (·.splitOn ":")
-    return s.finishing fun o => {o with excludeLibs := o.excludeLibs ++ names.filter (!·.isEmpty)}
+    let names := (x.toList.splitOnP fun c => c == ',' || c == ':').filter (!·.isEmpty)
+    return s.finishing fun o => {o with excludeLibs := o.excludeLibs ++ names.map String.ofList}
   | "Map" => some fun s x => do
     if x.isEmpty then invalid "missing file name for -Map"
     return s.finishing ({· with map := some x})

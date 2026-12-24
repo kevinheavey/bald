@@ -7,6 +7,7 @@ use bald_args_state::{
     CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, OptimizationState, ParseState,
     SavedInputState,
 };
+use bald_args_tables::request::{Request, valued};
 use bald_args_tables::{choice, keyword, machine};
 
 /// Split an option from a value in the same word.
@@ -137,6 +138,10 @@ fn word<'arg>(
     if chosen > 0 {
         return chosen;
     }
+    let asked = ask(arg, next, common, link, dynamic);
+    if asked > 0 {
+        return asked;
+    }
     if let Some((option, value)) = joined(arg) {
         if empty_soname(option, Some(value)) {
             return 0;
@@ -181,6 +186,40 @@ fn choose(
             if choice::set(arg, value, input, common, layout, link) { 2 } else { 0 }
         }
         (None, _) => 0,
+    }
+}
+
+/// How many words an option about warnings or exports takes, if this is one.
+fn ask(
+    arg: &str,
+    next: Option<&str>,
+    common: &mut CommonState<'_>,
+    link: &mut ElfLinkState,
+    dynamic: &mut ElfDynamicState,
+) -> usize {
+    if common.mode.lld() {
+        return 0;
+    }
+    if let Some(request) = Request::parse(arg) {
+        request.set(common, link, dynamic);
+        return 1;
+    }
+    match (arg.split_once('='), next) {
+        (Some((option, value)), _) => {
+            if valued(option, value, dynamic) {
+                1
+            } else {
+                0
+            }
+        }
+        (None, Some(value)) => {
+            if valued(arg, value, dynamic) {
+                2
+            } else {
+                0
+            }
+        }
+        (None, None) => 0,
     }
 }
 

@@ -13,6 +13,7 @@ bald-args-build-id.workspace = true
 bald-args-common.workspace = true
 bald-args-elf.workspace = true
 bald-args-elf-formats.workspace = true
+bald-args-exports.workspace = true
 bald-args-state.workspace = true
 bald-args-targets.workspace = true
 bald-args-unresolved.workspace = true

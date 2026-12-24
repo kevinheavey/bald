@@ -454,7 +454,7 @@ theorem set_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State}
       simp only [lengths,List.mem_cons,List.not_mem_nil,or_false] at is
       have all := less.names
       simp only [lengths,List.forall_mem_cons] at all
-      rcases is with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+      rcases is with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
       all_goals first | omega | simp_all
 
 #print axioms flag_eq

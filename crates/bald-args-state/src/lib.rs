@@ -435,6 +435,8 @@ pub struct ElfDynamicState {
     pub args: bald_args_elf::DynamicArgs,
     pub version_text: Vec<bald_version_script::CheckedText>,
     pub dynamic_list_explicit: bool,
+    /// What the first words ask to export, until the parser adds it to the list.
+    pub exports: Vec<bald_args_exports::Export>,
     /// `--defsym name=expr` with any other expression: (name, expr text),
     /// assignments the link's script evaluates.
     pub defsym_exprs: Vec<(String, String)>,
