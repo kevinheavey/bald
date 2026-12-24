@@ -4,7 +4,6 @@ use bald_output_io_files as files;
 use bald_output_stage::staging::Staging;
 use bald_par::Par;
 #[cfg(any(windows, target_os = "linux"))]
-use memmap2::MmapMut;
 use std::fs::OpenOptions;
 use std::io::Write;
 #[cfg(unix)]
@@ -507,8 +506,6 @@ fn write_file_mode<const REUSE: bool>(
         return file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())));
     }
     let (mut file, _) = open_output_mode(path, transaction, mode, REUSE)?;
-    #[cfg(not(any(windows, target_os = "linux")))]
-    let _ = par;
     // Not an executable: Windows will not run one (ERROR_SHARING_VIOLATION)
     // until a writable view's pages are written back, seconds after the link
     // exits, where a build runs a code generator it just linked (Chromium's
@@ -523,7 +520,7 @@ fn write_file_mode<const REUSE: bool>(
         file.set_len(bytes.len() as u64)?;
         // SAFETY: a transaction-owned output file, sized before mapping, with
         // no concurrent writers. Rayon splits the mapping into disjoint ranges.
-        let mut map = unsafe { MmapMut::map_mut(&file) }?;
+        let mut map = unsafe { memmap2::MmapMut::map_mut(&file) }?;
         par.chunks_mut(&mut map, 1024 * 1024)
             .zip(par.chunks(bytes, 1024 * 1024))
             .for_each(|(output, input)| output.copy_from_slice(input));
@@ -533,19 +530,10 @@ fn write_file_mode<const REUSE: bool>(
     }
     // Not for an image written beside PDB or record work: the copy would
     // take the workers that work needs.
-    #[cfg(target_os = "linux")]
-    if REUSE && bytes.len() >= 16 * 1024 * 1024 && rayon::current_num_threads() > 1 {
-        use rayon::prelude::*;
-        file.set_len(bytes.len() as u64)
-            .map_err(|error| io_msg(error, format!("cannot size output file {}", path.display())))?;
-        // SAFETY: a transaction-owned output file, sized before mapping, with
-        // no concurrent writers. Rayon splits the mapping into disjoint ranges.
-        let mut map = unsafe { MmapMut::map_mut(&file) }
-            .map_err(|error| io_msg(error, format!("cannot mmap output file {}", path.display())))?;
-        par.chunks_mut(&mut map, 1024 * 1024)
-            .zip(par.chunks(bytes, 1024 * 1024))
-            .for_each(|(output, input)| output.copy_from_slice(input));
-        transaction.state.with(|state| state.mappings.push(Box::new(map)));
+    if REUSE && let Some(mut map) = bald_output_mapped::map(&file, path, bytes.len())? {
+        bald_output_mapped::copy(par, &mut map, bytes);
+        transaction.hold_mapping(Box::new(map));
+        #[cfg(unix)]
         return finish_mode(&file, mode, path);
     }
     // Write, then cut any older tail: on ext4 (auto_da_alloc), a file
@@ -614,6 +602,14 @@ pub fn write_failure_report(
 /// until the whole link commits.
 pub fn write_artifact(par: &Par, path: &Path, bytes: &[u8], transaction: &OutputTransaction) -> Result<()> {
     let mut file = create_artifact(par, path, transaction)?;
+    if path.as_os_str() != "-"
+        && !bald_special_output::is_special(path)
+        && let Some(mut map) = bald_output_mapped::map(&file, path, bytes.len())?
+    {
+        bald_output_mapped::copy(par, &mut map, bytes);
+        transaction.hold_mapping(Box::new(map));
+        return Ok(());
+    }
     write_in_pieces(&mut file, bytes).map_err(|e| io_msg(e, format!("cannot write output artifact {}", path.display())))
 }
 
@@ -749,17 +745,20 @@ pub fn write_pdb_into(
     transaction: &OutputTransaction,
     populate: &mut dyn FnMut(&mut [u8]) -> Result<()>,
 ) -> Result<()> {
-    #[cfg(not(windows))]
-    let _ = transaction;
     #[cfg(windows)]
     if size >= 4 * 1024 * 1024 && bald_output_windows_map::local_mapping(&transaction.resolve(path), &file) {
         file.set_len(size as u64)?;
         // SAFETY: a fresh, zero-filled transaction-owned file, with its exact
         // length fixed before mapping and no concurrent file writers.
-        let mut map = unsafe { MmapMut::map_mut(&file) }?;
+        let mut map = unsafe { memmap2::MmapMut::map_mut(&file) }?;
         populate(&mut map)?;
         bald_output_unmap::flush_after_release(&map);
         transaction.state.with(|state| state.mappings.push(Box::new(map)));
+        return Ok(());
+    }
+    if let Some(mut map) = bald_output_mapped::map(&file, path, size)? {
+        populate(&mut map)?;
+        transaction.hold_mapping(Box::new(map));
         return Ok(());
     }
     let mut bytes = vec![0; size];

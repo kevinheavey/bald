@@ -13735,6 +13735,10 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -16213,6 +16217,7 @@ dependencies = [
  "bald-execution",
  "bald-output-clone",
  "bald-output-io-files",
+ "bald-output-mapped",
  "bald-output-rename",
  "bald-output-stage",
  "bald-output-unmap",
@@ -16267,6 +16272,17 @@ dependencies = [
  "linux-raw-sys",
  "memmap2",
  "nix",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-output-mapped"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
+ "memmap2",
  "tempfile",
 ]
 
@@ -20557,6 +20573,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-msvc-demangle",
  "bald-par",
+ "bald-parallel-write",
  "bald-pe-arm64ec-imports",
  "bald-pe-image-layout",
  "bald-pe-write-plan",
@@ -21373,6 +21390,7 @@ dependencies = [
  "bald-pe-write-headers",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
+ "bald-rayon",
 ]
 
 [[package]]
@@ -27025,12 +27043,13 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-error",
  "bald-input-cache-io",
+ "bald-output-mapped",
  "bald-par",
  "bald-rayon",
  "bald-special-output",
  "bald-wasm-options",
  "bald-wasm-output",
- "memmap2",
+ "tempfile",
 ]
 
 [[package]]

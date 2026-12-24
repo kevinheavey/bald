@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-mapped.workspace = true
 bald-par.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true
@@ -18,9 +19,7 @@ bald-special-output.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-output.workspace = true
 rayon.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-memmap2.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

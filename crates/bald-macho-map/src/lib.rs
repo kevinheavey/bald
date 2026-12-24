@@ -4,7 +4,12 @@ use bald_macho_ids::{AtomId, OutputSectionId};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
 use bald_macho_names::{NameId, NameTable};
+use rayon::prelude::*;
+use std::collections::HashMap;
 use std::path::Path;
+
+/// A symbol's address, size, file and name.
+type Row = (u64, u64, usize, String);
 
 pub struct MapInputs<'a> {
     pub output: &'a Path,
@@ -30,7 +35,7 @@ pub struct MapInputs<'a> {
 /// Sizes come from the gap to the next symbol in the same output section,
 /// which is what an atom occupies — there is no size field in a Mach-O symbol
 /// table to read one from.
-pub fn render_map(inputs: &MapInputs<'_>) -> String {
+pub fn render_map(par: &bald_par::Par, inputs: &MapInputs<'_>) -> String {
     let &MapInputs {
         output,
         arch,
@@ -81,9 +86,9 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
 
     // Map records carry explicit extents: a linker-created slot and a literal
     // have boundaries even though neither has an nlist symbol.
-    let mut syms: Vec<(u64, u64, usize, String)> = Vec::new();
-    let mut dead: Vec<(u64, usize, String)> = Vec::new();
-    for (oi, obj) in objects.iter().enumerate() {
+    let rows = |(oi, obj): (usize, &MachoObject<'_>)| {
+        let mut syms: Vec<Row> = Vec::new();
+        let mut dead: Vec<(u64, usize, String)> = Vec::new();
         let mut bounds = vec![Vec::new(); obj.sections.len()];
         for (index, symbol) in obj.symbols.iter().enumerate() {
             if symbol.is_defined_sect() {
@@ -169,26 +174,38 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
                 at += size;
             }
         }
-    }
+        (syms, dead)
+    };
+    let (mut syms, dead): (Vec<_>, Vec<_>) =
+        par.iter(objects).enumerate().map(rows).collect::<Vec<_>>().into_iter().unzip();
+    let mut others: Vec<Row> = Vec::new();
     let common_end = out_secs.iter().find(|s| s.sectname == "__common").map_or(0, |s| s.addr + s.extent.visible());
     let mut common_order: Vec<_> = common_syms.iter().collect();
     common_order.sort_unstable_by_key(|symbol| symbol.address);
     for (index, symbol) in common_order.iter().enumerate() {
         let end = common_order.get(index + 1).map_or(common_end, |next| next.address);
         // File indices start at 1 for objects; 0 is the linker itself.
-        syms.push((
+        others.push((
             symbol.address,
             end.saturating_sub(symbol.address),
             symbol.object + 1,
             String::from_utf8_lossy(&names[symbol.name]).into_owned(),
         ));
     }
-    let owner = |name: NameId| {
-        dylibs
-            .iter()
-            .position(|d| d.exports.iter().any(|symbol| symbol.as_slice() == &names[name]))
-            .map_or(0, |index| objects.len() + index + 1)
-    };
+    // The first dylib that exports each imported name.
+    let mut owners: HashMap<&[u8], Option<usize>> = [stub_names, got_names, local_got_names, tlvp_names]
+        .into_iter()
+        .flatten()
+        .map(|&name| (&names[name], None))
+        .collect();
+    for (index, dylib) in dylibs.iter().enumerate() {
+        for symbol in &dylib.exports {
+            if let Some(owner) = owners.get_mut(symbol.as_slice()) {
+                owner.get_or_insert(objects.len() + index + 1);
+            }
+        }
+    }
+    let owner = |name: NameId| owners.get(&names[name]).copied().flatten().unwrap_or(0);
     for section in out_secs {
         let (slots, prefix, width): (Vec<NameId>, &str, u64) =
             match bald_macho_types::SectionKind::of(&section.sectname) {
@@ -198,11 +215,11 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
                 }
                 bald_macho_types::SectionKind::ThreadPtrs => (tlvp_names.to_vec(), "thread-local-pointer: ", 8),
                 bald_macho_types::SectionKind::UnwindInfo if section.extent.visible() != 0 => {
-                    syms.push((section.addr, section.extent.visible(), 0, "compact unwind info".into()));
+                    others.push((section.addr, section.extent.visible(), 0, "compact unwind info".into()));
                     continue;
                 }
                 bald_macho_types::SectionKind::StubHelper if section.extent.visible() != 0 => {
-                    syms.push((section.addr, section.extent.visible(), 0, "stub helper".into()));
+                    others.push((section.addr, section.extent.visible(), 0, "stub helper".into()));
                     continue;
                 }
                 bald_macho_types::SectionKind::CompactUnwind
@@ -218,7 +235,7 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
                 | bald_macho_types::SectionKind::Other => continue,
             };
         for (index, name) in slots.into_iter().enumerate() {
-            syms.push((
+            others.push((
                 section.addr + index as u64 * width,
                 width,
                 owner(name),
@@ -226,26 +243,39 @@ pub fn render_map(inputs: &MapInputs<'_>) -> String {
             ));
         }
     }
-    syms.sort_unstable();
+    syms.push(others);
+    let mut syms = bald_parallel_write::par_flatten(par, syms);
+    par.sort_unstable(&mut syms);
     syms.dedup();
     let _ = writeln!(m, "# Symbols:\n# Address\tSize    \tFile  Name");
-    for (address, size, file, name) in syms {
-        let _ = writeln!(m, "0x{address:08X}\t0x{size:08X}\t[{file:3}] {name}");
-    }
+    let text = |rows: &[Row]| {
+        let mut text = String::new();
+        for (address, size, file, name) in rows {
+            let _ = writeln!(text, "0x{address:08X}\t0x{size:08X}\t[{file:3}] {name}");
+        }
+        text.into_bytes()
+    };
+    let mut parts: Vec<Vec<u8>> = par.chunks(&syms, 4096).map(text).collect();
+    // Freeing a name for each of millions of rows takes as long as a phase.
+    par.into_iter(syms).with_min_len(4096).for_each(drop);
+    parts.insert(0, m.into_bytes());
     if dead_strip {
-        let _ = writeln!(m, "# Dead Stripped Symbols:\n#         Size    \tFile  Name");
-        for (size, file, name) in dead {
+        let mut m = String::from("# Dead Stripped Symbols:\n#         Size    \tFile  Name\n");
+        for (size, file, name) in dead.into_iter().flatten() {
             let _ = writeln!(m, "<<dead>> \t0x{size:08X}\t[{file:3}] {name}");
         }
+        parts.push(m.into_bytes());
     }
-    m
+    String::from_utf8(bald_parallel_write::par_flatten(par, parts)).expect("parts of a map in UTF-8")
 }
 
 /// Restore explicitly named dylib inputs in the map's object-file table.
 /// Install names describe load commands, while map ownership names input files.
 pub fn input_library_names(map: &mut String, libraries: &[(String, String)]) {
-    let mut result = String::with_capacity(map.len());
-    for line in map.lines() {
+    // The table is at the start, before sections and symbols.
+    let end = map.find("\n# Sections:\n").map_or(map.len(), |at| at + 1);
+    let mut result = String::with_capacity(end);
+    for line in map[..end].lines() {
         if line.starts_with('[')
             && let Some((number, name)) = line.split_once("] ")
             && let Some((_, path)) = libraries.iter().find(|(install, _)| install == name)
@@ -258,5 +288,5 @@ pub fn input_library_names(map: &mut String, libraries: &[(String, String)]) {
         }
         result.push('\n');
     }
-    *map = result;
+    map.replace_range(..end, &result);
 }

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-mapped.workspace = true
 bald-par.workspace = true
 bald-error-core.workspace = true
 bald-execution.workspace = true
@@ -16,23 +17,21 @@ bald-output-clone.workspace = true
 bald-output-rename.workspace = true
 bald-output-stage.workspace = true
 anyhow.workspace = true
-memmap2.workspace = true
 bald-error.workspace = true
 bald-output-io-files.workspace = true
 bald-special-output.workspace = true
 
 [dev-dependencies]
+memmap2.workspace = true
 bald-test-support-par.workspace = true
 tempfile.workspace = true
 rayon.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+memmap2.workspace = true
 rayon.workspace = true
 bald-output-windows-map.workspace = true
 bald-output-unmap.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-rayon.workspace = true
 
 [lints]
 workspace = true

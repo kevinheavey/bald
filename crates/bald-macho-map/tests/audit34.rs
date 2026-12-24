@@ -43,7 +43,7 @@ fn commons_are_attributed_to_their_object() {
     }];
     let placements = MachoPlacements::new(objects.iter().map(|object| object.sections.len()));
     let common = [Symbol { object: 0, name, address: 0x4000, section: 1, private: false }];
-    let map = render_map(&MapInputs {
+    let inputs = MapInputs {
         output: Path::new("mc.dylib"),
         arch: Arch::Arm64,
         objects: &objects,
@@ -58,7 +58,8 @@ fn commons_are_attributed_to_their_object() {
         local_got_names: &[],
         tlvp_names: &[],
         common_syms: &common,
-    });
+    };
+    let map = bald_test_support_par::par(|par| render_map(par, &inputs));
     let row = map.lines().find(|line| line.ends_with(" _cv")).unwrap_or_else(|| panic!("_cv missing:\n{map}"));
     assert!(row.contains("[  1] _cv"), "{row:?}\n{map}");
     // ld64 and LLD print `0x%08llX`: eight upper-case digits below 4 GiB.
