@@ -35,8 +35,6 @@ not only a fix.
 
 ## Behaviour that differs silently
 
-- GNU `INPUT(=lib/x.a)` with `--sysroot=$S` joins as a path (`$S/lib/x.a`);
-  GNU ld joins the bytes (`$Slib/x.a`).
 - wasm-ld accepts unknown `-mllvm` options without bitcode, `-mllvm -O2`,
   and separate-value forms such as `--lto-O 2`; rejects `-0` for
   `--global-base`, `--table-base` and `--lto-O`; refuses `--threads` above

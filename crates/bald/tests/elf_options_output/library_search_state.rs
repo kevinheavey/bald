@@ -321,8 +321,8 @@ fn script_search_dirs_come_last_and_stay() {
 }
 
 /// LLD appends a script `SEARCH_DIR("=x")` to the sysroot as a path
-/// component, as it does `-L=x`; GNU ld concatenates the bytes, so its
-/// `<sysroot>x` directory wins there.
+/// component, as it does `-L=x` and `INPUT(=x/lib.a)`; GNU ld concatenates
+/// the bytes, so its `<sysroot>x` directory wins there.
 #[test]
 fn script_search_dir_without_slash_after_equals() {
     let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], true) else { return };
@@ -330,12 +330,21 @@ fn script_search_dir_without_slash_after_equals() {
     archive(&t, "sdk/x/libfoo.a", 42);
     archive(&t, "sdkx/libfoo.a", 43);
     t.write("search.ld", "SEARCH_DIR(\"=x\")\nINPUT(-lfoo)\n");
+    t.write("input.ld", "INPUT(\"=x/libfoo.a\")\n");
+    t.write("variable.ld", "INPUT(\"$SYSROOTx/libfoo.a\")\n");
     let sysroot = format!("--sysroot={}", t.path("sdk").display());
-    let args = [main.as_str(), sysroot.as_str(), "search.ld"];
-    for (mode, expected) in [("bald", 43), ("ld.lld", 42)] {
+    for (mode, script, expected) in [
+        ("bald", "search.ld", 43),
+        ("bald", "input.ld", 43),
+        ("bald", "variable.ld", 43),
+        ("ld.lld", "search.ld", 42),
+        ("ld.lld", "input.ld", 42),
+    ] {
+        let args = [main.as_str(), sysroot.as_str(), script];
         reference(&t, mode, &args, true);
         compare(&t, mode, &args, true);
-        assert_eq!((t.exit_code("reference"), t.exit_code("out")), (Some(expected), Some(expected)), "{mode}");
+        let codes = (t.exit_code("reference"), t.exit_code("out"));
+        assert_eq!(codes, (Some(expected), Some(expected)), "{mode} {script}");
     }
 }
 
