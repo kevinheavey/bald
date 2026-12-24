@@ -1933,8 +1933,13 @@ archive, it can load a member with a second strong definition of a name (seed 10
 
 ## Stream 121: shared libraries as inputs
 
-Prove `LibraryClaim` of stream 120 about `SharedObject::parse_with_policy` in `bald-dynamic`. All of the parser translates with the present pin,
-with `definition`, `copy_alignment`, `enlarges_common` and `displaces_common`. `Definitions::keys` does not yet.
+Prove `LibraryClaim` of stream 120 about `SharedObject::parse_with_policy` in `bald-dynamic`. Aeneas translates the parser as it ships, with
+`definition`, `copy_alignment`, `enlarges_common` and `displaces_common`, and Lean accepts the result. These parts stay outside:
+- `records.rs` and `cell.rs` in `bald-dso-definitions`, which need a model.
+- `join_runs` there, which writes the lists of keys in parallel. Aeneas makes ill-typed Lean of its closure.
+- `tables_trusted` and `several_workers`, which read the state of the process. A proof has to hold for both answers.
+- `property_features` and `any_variant_cc`, which matter only for other processors.
+- `Definitions::keys`, which Aeneas rejects. The parser does not call it, but the claim uses it.
 
 **Proved** for `bald-dso-tables`, with both settings of overflow checks. Each theorem is about what a reader returns without an error:
 
@@ -1957,7 +1962,8 @@ with `definition`, `copy_alignment`, `enlarges_common` and `displaces_common`. `
 1. `parse_verneed`. It stops at damage without an error, so its theorem has to start from what the reference reads.
 2. The headers, the symbol table, `Dynsyms::symbol` and `DynamicEntries::read`, then the joins `read_symbols`, `read_tables` and `parse_with_policy`.
 3. `build_map` and `KeyListBuilder::finish` in `bald-dso-definitions`. The model is for two private modules only: `records.rs` returns the record that its
-   closure makes for an index, and `cell.rs` holds the map that was stored first. A theorem about `finish` also needs a model of `bald_fill_regions::append_pair`.
+   closure makes for an index, and `cell.rs` holds the map that was stored first. `finish` also needs one of `join_runs` or of `bald_fill_regions::append_pair`.
+   [ParModel](../verification/aeneas/ParModel.lean) has no `Once` and `RaceOnce` of `bald-par` yet.
 4. The comparison with `SharedFile.read`. `LibraryClaim` is false for files with one odd field, such as an empty DT_SONAME, two DT_RUNPATH, or an
    `e_phentsize` that is not 56. Stream 120 has the list of 14 and decides how the statement changes. Bald is not clearly wrong in any of them.
 
