@@ -112,10 +112,16 @@ OLD = """
 extern int alias, number_symbol, order[4], count;
 extern __thread int far_thread;
 int order[4], count, target = 3;
+/* An offset in data counts from the start of the block, whatever the code does. LLD counts from the end. */
+__asm__(".pushsection .rodata\\n.globl offsets\\noffsets: .quad far_thread@dtpoff, far_thread@tpoff\\n.popsection");
 static void one(void) { order[count++] = 1; }
 static void two(void) { order[count++] = 2; }
 __attribute__((section(".ctors"), used)) static void (*first)(void) = one;
 __attribute__((section(".ctors.65000"), used)) static void (*second)(void) = two;
+/* A section with several constructors runs from its last to its first. */
+__attribute__((used)) static void three(void) { order[count++] = 3; }
+__attribute__((used)) static void four(void) { order[count++] = 4; }
+__asm__(".pushsection .ctors.60000,\\"aw\\"\\n.quad three, four\\n.popsection");
 void *__real_malloc(size_t);
 static int wrapped;
 void *__wrap_malloc(size_t n) { wrapped++; return __real_malloc(n); }
@@ -124,7 +130,7 @@ int main(void) {
   free(malloc(7));
   int *volatile a = &alias, *volatile b = &target, *volatile c = &number_symbol;
   if (a != b || (long)c != 0x1234) return 1;
-  if (count != 2 || order[0] != 2 || order[1] != 1) return 2;
+  if (count != 4 || order[0] != 2 || order[1] != 4 || order[2] != 3 || order[3] != 1) return 2;
   if (!wrapped) return 3;
   return get_thread() == 11 ? 7 : 4;
 }

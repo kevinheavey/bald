@@ -26,7 +26,8 @@ files, the kernel accepts the program, no name has two ordinary definitions, and
    stays writable. The stack holds no code, unless an input asks for that or doesn't say.
 5. **Identity.** Different data has different addresses. Only equal strings, constants and unwind records can share theirs.
 6. **Startup.** Execution starts at the entry symbol. Constructors are in one row without gaps, by priority and then in the order of the command. The
-   pieces of `.init` form one function, and so do those of `.fini`.
+   pieces of `.init` form one function, and so do those of `.fini`. Between them there can only be instructions without an effect. The words of an old
+   `.ctors` section are turned around, since such a list runs from its end.
 7. **Threads.** The template for thread-local storage holds each thread-local section, initialized ones in its stored part.
 8. **Indirect functions.** The startup code fills one word for each with what the resolver returns, and calls go through that word.
 9. **Unwinding.** From the records that the program registers, and from the search table if there is one, an unwinder that stops in
@@ -72,7 +73,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 853 lines of code and 246 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 869 lines of code and 252 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## What was tested
@@ -128,7 +129,8 @@ These are free on purpose. Two correct programs can differ in them:
 - the offset of a weak thread-local variable that nothing defines. glibc refers to some, tests another name first, and the linkers store different values
 - what a call to a weak function does that nothing defines. The code tests its address first
 - whether `__rela_iplt_start` and `__rela_iplt_end` have one address or none in a program without such a list
-- whether offsets in a block of thread-local variables count from its start or from the thread pointer
+- whether offsets in a block of thread-local variables count from its start or from the thread pointer, where code uses them. In data they
+  count from the start, as `__tls_get_addr` needs them
 
 It says nothing about these, so nothing is guaranteed for them:
 
@@ -138,5 +140,8 @@ It says nothing about these, so nothing is guaranteed for them:
 - what is cut from the end of an unwind record, beyond that it is zeros
 
 Files that need these don't meet the description yet, even if they are right: linker scripts with more than `GROUP` and `INPUT`, `--icf`,
-LLD's order of searching archives, and dynamic programs and shared libraries. LLD leaves `.ctors` where they are, so
-nothing runs them, and the description refuses that.
+LLD's order of searching archives, and dynamic programs and shared libraries.
+
+LLD 18 differs from GNU ld and Bald in two ways that the description refuses. It leaves `.ctors` where they are, so nothing runs them. And in
+the data of a program it stores `x@dtpoff` as a distance from the thread pointer, where the other linkers count from the start of the block. Compilers only
+use that in debug information.

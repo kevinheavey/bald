@@ -206,6 +206,12 @@ def put (o s i a : Nat) : Solve Unit := do
       todo := (o,s,e) :: z.todo
       used := if t.merges || t.frames || t.threads && t.zeros then z.used else (List.range t.size).foldl (fun u i => u.insert (base+i) ()) z.used }
 
+/-- The C library does not protect this. -/
+def free_ (relro : List Header) (a n : Nat) : Bool := relro.all fun h =>
+  let first := h.address/page*page
+  let last := (h.address+h.size)/page*page
+  last ≤ first || a+n ≤ first || last ≤ a
+
 /-- For each byte of a section, whether a linker can change it. -/
 def open_ (o s : Nat) : Array Bool := Id.run do
   let t := g.x.at_ (o,s)
@@ -219,7 +225,7 @@ def matches_ (o s a : Nat) : Bool :=
   let t := g.x.at_ (o,s)
   let free := open_ g o s
   (List.range t.size).all fun i => free[i]! ||
-    m (a+i) == some (.byte (if t.zeros then 0 else byte g.x[o]!.bytes (t.offset+i)))
+    m (a+i) == some (.byte (if t.zeros then 0 else byte g.x[o]!.bytes (t.offset+t.source i)))
 
 /-- The addresses of names in the symbol table of a file, as a hint. Local names have to be unique. -/
 def hints : HashMap (List Nat) Nat :=
@@ -337,7 +343,7 @@ def meet (t : Target) (kind : Nat) (w : Word) (call : Bool) : Solve Unit := do
 def distance (p : Nat) (v : Int) : Nat := ((v+p) % 2^64).toNat
 
 /-- Read the field at `p` backwards. -/
-def infer (t : Target) (kind r : Nat) (addend : Int) (p : Nat) : Solve Unit := do
+def infer (gap : Nat) (t : Target) (kind r : Nat) (addend : Int) (p : Nat) : Solve Unit := do
   if absent g.x t && [4,17,18,21,22,23,44,47,50].contains r then return
   let some (f,n,range) := formula r | throw s!"unsupported relocation {r}"
   let raw := m.number p n
@@ -364,7 +370,7 @@ def infer (t : Target) (kind r : Nat) (addend : Int) (p : Nat) : Solve Unit := d
   | .tableCall => if let some a := table then meet g m t kind (word (value-addend+a)) true
   | .fromTable => if let some a := table then meet g m t kind (word (value-addend+a)) false
   | .table => modify fun z => {z with names := z.names.insert (ascii "_GLOBAL_OFFSET_TABLE_") (distance p (value-addend))}
-  | .block => meet g m t kind (word (value-addend+threadPointer b.heads-(← get).gap)) false
+  | .block => meet g m t kind (word (value-addend+threadPointer b.heads-gap)) false
   | .thread => meet g m t kind (word (value-addend+threadPointer b.heads)) false
   | .threadSlot => match m.word (distance p (value-addend)) with
     | some (.number v) => meet g m t kind (word (v+threadPointer b.heads)) false
@@ -386,12 +392,13 @@ def visit (o s e : Nat) : Solve Unit := do
     if r.kind == 0 then continue
     let some (t,kind) := g.refers o r.symbol | throw s!"undefined local symbol in {describe g (o,s)}"
     let p := base+(r.offset-e)
-    let cs := changes (← get).gap r.kind old r.offset
+    let gap ← if (g.x.at_ (o,s)).code then pure (← get).gap else pure (threadSize b.heads)
+    let cs := changes gap r.kind old r.offset
     let fits := fun (c : Change) => c.back ≤ r.offset && (List.range c.code.length).all fun i =>
       c.field.any (fun f => f.1 ≤ i && i < f.1+4) || m (p-c.back+i) == some (.byte c.code[i]!)
     let tell := fun (k : Nat) (p : Nat) (addend : Int) => do
       let u := spot g.x t kind addend
-      try infer g b m u.1 kind k u.2 p
+      try infer g b m gap u.1 kind k u.2 p
       catch e => throw s!"{describe g (o,s)}, relocation {n} at {p}: {e}"
     match cs.findIdx? fits with
     | some i =>
@@ -527,7 +534,7 @@ def rest (c : Request) (guess tables : Bool) : Solve Unit := do
   let mut left := []
   for o in [:g.x.size] do for s in [:g.x[o]!.sections.size] do
     let t := g.x.at_ (o,s)
-    if !t.loaded || t.size == 0 || g.drops[o]![s]! || t.property || t.frames || c.collect && !t.stays || (← get).kept.contains (o,s) then continue
+    if !t.loaded || t.size == 0 || g.drops[o]![s]! || t.replaced || t.frames || c.collect && !t.stays || (← get).kept.contains (o,s) then continue
     let named := (← get).expected[(o,s)]?
     if let some a := named then put g o s 0 a
     else if t.merges then keep g o s
@@ -546,7 +553,7 @@ def rest (c : Request) (guess tables : Bool) : Solve Unit := do
     let free := open_ g o s
     let bytes := g.x[o]!.bytes
     let fits := fun a => a % max 1 t.align == 0 && (access a &&& 2 == 2) == t.writes && (!t.code || access a &&& 1 == 1) &&
-      (!t.writes || settled t.name || relro.all fun h => a+t.size ≤ h.address/page*page || (h.address+h.size)/page*page ≤ a) &&
+      (!t.writes || t.settled || free_ relro a t.size) &&
       (List.range t.size).all (fun i => !z.used.contains (a+i)) && matches_ g m o s a && agrees g m z 1 o s a
     let key := if t.zeros then none else (List.range (t.size-3)).find? fun i =>
       (List.range 4).all (fun k => !free[i+k]!) && num bytes (t.offset+i) 4 != 0
@@ -569,7 +576,8 @@ def State.entry (z : State) (o s i : Nat) : Nat :=
   | some es => es[i]?.getD 0
   | none => 0
 
-def State.layout (z : State) (choices : List Choice) : Layout where
+/-- `size` is that of the thread-local block. -/
+def State.layout (z : State) (x : Inputs) (size : Nat) (choices : List Choice) : Layout where
   kept := z.order.toList
   place o s i :=
     let e := z.entry o s i
@@ -582,7 +590,7 @@ def State.layout (z : State) (choices : List Choice) : Layout where
   names n := z.names[n]?
   row n := z.rows[n]?.getD []
   first n := z.firsts[n]?.getD 0
-  gap := z.gap
+  gap o s := if (x.at_ (o,s)).code then z.gap else size
   choices
   stub f := z.stubs[f]?
   changed o s n := z.changed[(o,s,n)]?
@@ -619,8 +627,8 @@ def solve (g : Bound) (file : ByteArray) (c : Request) : Except String Layout :=
   let b := ready c.moves file trial choices
   let z ← match once g b 0 c with
     | .ok z => pure z
-    | .error e => (once g b ((template b.heads).elim 0 fun h => threadPointer b.heads-h.address) c).mapError fun f => s!"{e}; or {f}"
-  let l := z.layout choices
+    | .error e => (once g b (threadSize b.heads) c).mapError fun f => s!"{e}; or {f}"
+  let l := z.layout g.x (threadSize b.heads) choices
   -- Back to the addresses in the file. A weak name that nothing defines has the address zero at any place.
   return { l with
     place := fun o s i => l.place o s i-b.bias
@@ -656,7 +664,7 @@ def quiet (data : Array (Nat × Nat)) (a : Nat) : Bool := Id.run do
     if data[mid]!.1 < a+8 then lo := mid+1 else hi := mid
   return lo == 0 || data[lo-1]!.1+data[lo-1]!.2 ≤ a
 
-def means (data : Array (Nat × Nat)) (tp : Nat) (t : Target) (symbolKind size kind : Nat) (addend : Int) (p : Nat) : Bool :=
+def means (data : Array (Nat × Nat)) (tp gap : Nat) (t : Target) (symbolKind size kind : Nat) (addend : Int) (p : Nat) : Bool :=
   let a := l.address g.x t
   let table := (l.names (ascii "_GLOBAL_OFFSET_TABLE_")).getD 0
   let offset : Int := (a : Int) - tp
@@ -680,16 +688,18 @@ def means (data : Array (Nat × Nat)) (tp : Nat) (t : Target) (symbolKind size k
         else holds m p n range (a+addend-table)
     | .table => holds m p n range (table+addend-p)
     | .thread => absent g.x t || holds m p n range (offset+addend)
-    | .block => absent g.x t || holds m p n range (offset+l.gap+addend)
+    | .block => absent g.x t || holds m p n range (offset+gap+addend)
     | .threadSlot => absent g.x t || (m.names p n addend).any fun q => m.word q == some (.number (offset % 2^64).toNat) && quiet data q
     | .size => holds m p n range (size+addend)
 
-def packed (fill : Option Nat) : Nat → List (Nat × Nat) → Option Nat
+def packed (runs : Bool) : Nat → List (Nat × Nat) → Option Nat
   | a, [] => some a
   | a, q :: qs =>
     let p := l.start q
-    if p == up (max 1 (g.x.at_ q).align) a && (List.range (p-a)).all (fun i => fill.all fun f => m (a+i) == some (.byte f))
-    then packed fill (p+(g.x.at_ q).size) qs else none
+    if (if runs then a ≤ p && p < a+4096 && ((List.range (p-a)).mapM fun i => match m (a+i) with
+        | some (.byte c) => some c
+        | _ => none).any (idle (p-a)) else p == up (max 1 (g.x.at_ q).align) a)
+    then packed runs (p+(g.x.at_ q).size) qs else none
 
 def before (name : List Nat) (p q : Nat × Nat) : Bool :=
   let i := priority name (g.x.at_ p).name
@@ -697,14 +707,14 @@ def before (name : List Nat) (p q : Nat × Nat) : Bool :=
   i < j || i == j && (p.1 < q.1 && !g.x[p.1]!.member && !g.x[q.1]!.member || p.1 == q.1 && p.2 < q.2)
 
 /-- The end of a correct row. -/
-def row (kept : HashMap (Nat × Nat) Unit) (name : List Nat) (fill : Option Nat) : Option Nat := do
+def row (kept : HashMap (Nat × Nat) Unit) (name : List Nat) (runs : Bool) : Option Nat := do
   let row := l.row name
   let all := members g name
   guard (row.eraseDups.length == row.length && row.length == all.length && all.all row.contains && row.all kept.contains)
   let rs := row.toArray
   guard (!(families ++ [".init",".fini"].map ascii).contains name ||
     (List.range rs.size).all fun j => (List.range j).all fun i => !before g name rs[j]! rs[i]!)
-  packed g m l fill (l.first name) row
+  packed g m l runs (l.first name) row
 
 def serves (kept : HashMap (Nat × Nat) Unit) (a : Option Nat) : Purpose → Bool
   | .header => a.any fun p => (List.range (64+56*num b.file 56 2)).all fun i => m (p+i) == some (.byte (byte b.file i))
@@ -723,7 +733,7 @@ def serves (kept : HashMap (Nat × Nat) Unit) (a : Option Nat) : Purpose → Boo
         word a == c.site && word (a+8) == 37 && word (a+16) == c.resolver && (List.range 8).all fun i => access b.file (c.site+i) &&& 2 == 2
     | none, none => l.choices.isEmpty && a.isNone
     | _, _ => false
-  | .row name last => (row g m l kept name none).any fun stop => a == some (if last then stop else l.first name)
+  | .row name last => (row g m l kept name false).any fun stop => a == some (if last then stop else l.first name)
 
 /-- Both directions of `Unwinds`, with the records sorted by their code. -/
 def unwinds (kept : HashMap (Nat × Nat) Unit) (first : Nat) (records : List Nat) : Bool := Id.run do
@@ -777,7 +787,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
   let writable := ((data.filter (·.2.2)).map fun d => (d.1,d.2.1)).mergeSort (fun a b => decide (a.1 ≤ b.1)) |>.toArray
   let tp := threadPointer b.heads
   let relro := b.heads.filter (·.kind == 0x6474e552)
-  let free := fun a n => relro.all fun h => a+n ≤ h.address/page*page || (h.address+h.size)/page*page ≤ a
+  let free := fun a n => free_ relro a n
   test (kept.size == l.kept.length && l.kept.all fun q => q.1 < x.size && q.2 < x[q.1]!.sections.size &&
     (x.at_ q).loaded && !g.drops[q.1]![q.2]!) "sections"
   for q in l.kept do
@@ -831,7 +841,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
         | .open_ n weak => served[n]?.getD false && (weak || (l.names n).isSome)) s!"{where_}: missing target"
       let good := fun k p addend =>
         let u := spot x t kind addend
-        means g m l writable tp u.1 kind x[o]!.symbols[r.symbol]!.size k u.2 p
+        means g m l writable tp (l.gap o s) u.1 kind x[o]!.symbols[r.symbol]!.size k u.2 p
       test (match l.changed o s n, c with
         | none, _ => good r.kind (l.place o s r.offset) r.addend
         | some _, none => false
@@ -851,14 +861,14 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
       unless new || last == p+1 && (!t.merges || l.omits o s (i+1) == lost) do throw s!"{name}: not in one piece"
       if new && !t.frames && i+1 < t.size && !l.omits o s (i+1) && (i+1) % align == 0 && last % align != 0 then throw s!"{name}: alignment of an entry"
       if lost || t.threads && t.zeros then continue
-      unless relocated[i]! || m p == some (.byte (if t.zeros then 0 else byte x[o]!.bytes (t.offset+i))) do
+      unless relocated[i]! || m p == some (.byte (if t.zeros then 0 else byte x[o]!.bytes (t.offset+t.source i))) do
         throw s!"{name}: contents at byte {i}"
       let f := access p
       unless f &&& 4 == 4 && (f &&& 2 == 2) == t.writes && (!t.code || f &&& 1 == 1) && (!t.writes || f &&& 1 == 0) do
         throw s!"{name}: permissions {f}"
     test (t.merges || t.frames || !(List.range (t.size+1)).any (l.omits o s)) s!"{name}: missing part"
     let start := l.start q
-    test (!t.writes || settled t.name || free start t.size) s!"{name}: protected"
+    test (!t.writes || t.settled || free start t.size) s!"{name}: protected"
     if t.threads && t.size != 0 then
       test ((template b.heads).any fun h => h.address % max 1 h.align == 0 && h.align % align == 0 &&
         h.address+(if t.zeros then h.stored else 0) ≤ start && start+t.size ≤ h.address+(if t.zeros then h.size else h.stored))
@@ -871,10 +881,10 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
   test (distinct ((l.kept.filter fun q => (x.at_ q).threads && (x.at_ q).size != 0).map fun q => (l.start q,(x.at_ q).size)))
     "overlapping thread-local sections"
   for name in [".init",".fini"].map ascii do
-    if l.kept.any fun q => (x.at_ q).name == name then test (row g m l kept name (some 0x90)).isSome s!"routine {show_ name}"
+    if l.kept.any fun q => (x.at_ q).name == name then test (row g m l kept name true).isSome s!"routine {show_ name}"
   test ((b.heads.any fun h => h.kind == 0x6474e551 && h.flags % 2 == 0) ||
     x.any fun o => o.sections.all fun t => t.name != ascii ".note.GNU-stack" || t.code) "stack"
-  test (l.gap == 0 || (template b.heads).any fun h => h.address+l.gap == tp) "start of the block"
+  test (l.kept.all fun q => l.gap q.1 q.2 == threadSize b.heads || (x.at_ q).code && l.gap q.1 q.2 == 0) "start of the block"
   test (l.choices.isEmpty || l.kept.any fun q => x[q.1]!.relocs[q.2]!.any fun r =>
     match g.refers q.1 r.symbol with
     | some (.open_ n _,_) => n == ascii "__rela_iplt_start"
@@ -882,7 +892,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
   test (distinct (l.choices.map fun c => (c.site,8))) "places for resolvers"
   for o in [:x.size] do for s in [:x[o]!.sections.size] do
     let t := x.at_ (o,s)
-    test (!t.loaded || t.size == 0 || g.drops[o]![s]! || t.property || t.frames || c.collect && !t.stays || kept.contains (o,s))
+    test (!t.loaded || t.size == 0 || g.drops[o]![s]! || t.replaced || t.frames || c.collect && !t.stays || kept.contains (o,s))
       s!"missing {describe g (o,s)}"
   for q in l.kept do
     if (x.at_ q).frames && ((x.at_ q).records x[q.1]!).isEmpty then

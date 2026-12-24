@@ -45,6 +45,13 @@ def Section.zeros (s : Section) : Bool := s.kind == 8
 /-- It has the records that lead an unwinder out of each function. -/
 def Section.frames (s : Section) : Bool := s.name == ".eh_frame".toList.map Char.toNat
 
+/-- An old list of constructors or destructors, which runs from its last word to its first. In the program the words are turned around. -/
+def Section.backwards (s : Section) : Bool := [".ctors",".dtors"].any fun n =>
+  s.name == n.toList.map Char.toNat || ((n ++ ".").toList.map Char.toNat).isPrefixOf s.name
+
+/-- Where byte `i` of the section in the program is in the file. -/
+def Section.source (s : Section) (i : Nat) : Nat := if s.backwards then s.size-8-i/8*8+i%8 else i
+
 structure Symbol where
   name : List Nat
   bind : Nat
@@ -140,7 +147,7 @@ def readCompact (b : ByteArray) (addends : Bool) (shift : Nat) : (count p offset
     ⟨offset*2^shift % 2^64,kind,symbol,addend⟩ :: readCompact b addends shift count q offset symbol kind addend
 
 def readRelocs (b : ByteArray) (sections : Array Section) (s : Nat) : List Reloc :=
-  (sections.toList.filter fun t => t.info == s).flatMap fun t =>
+  List.map (fun r => { r with offset := sections[s]!.source r.offset }) <| (sections.toList.filter fun t => t.info == s).flatMap fun t =>
     if t.kind == 4 then
       (List.range (t.size/24)).map fun i =>
         let p := t.offset+24*i
