@@ -12552,14 +12552,11 @@ dependencies = [
  "bald-macho-tbd-cache",
  "bald-macho-tbd-syntax",
  "bald-macho-types",
- "bald-name-table",
  "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-sha256",
  "bald-symbol-pattern",
- "bald-test-support-par",
- "hashbrown 0.15.5",
  "rustc-hash",
 ]
 
@@ -12759,6 +12756,13 @@ name = "bald-macho-dylib-retain"
 version = "7.0.0"
 dependencies = [
  "bald-macho-dylib",
+ "bald-macho-input",
+ "bald-name-table",
+ "bald-par",
+ "bald-rayon",
+ "bald-symbol-pattern",
+ "bald-test-support-par",
+ "hashbrown 0.15.5",
  "rustc-hash",
 ]
 
