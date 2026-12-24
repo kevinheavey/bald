@@ -224,6 +224,14 @@ inductive Mends (fill : Nat → Nat → Nat → β) (before after : Image β) (p
   | restored (window) (steady : Steady p q window) (done : Restored window q before after)
   | resized (done : Resized fill q after)
 
+/-- A mended piece has the bytes that the new link writes there, if it had those of the old one. -/
+theorem Mends.exact {w v : Written β} {p q : Piece β} {before after : Image β} (fills : v.fill = w.fill) (stop : q.stop = p.stop)
+    (old : ∀ j, p.Has j → before j = w.byte p j) (mends : Mends v.fill before after p q) : ∀ j, q.Has j → after j = v.byte q j := by
+  cases mends with
+  | untouched w steady done => exact done.restored.exact fills steady stop old
+  | restored w steady done => exact done.exact fills steady stop old
+  | resized done => exact done.exact
+
 /-- **The claim.** The old file is the one of a full link, and the patch mended every piece and wrote nothing
 else. Then the patched file, with its build ID, is the one that a full link of the new inputs writes. -/
 theorem patched {old new : Written β} {pairs : List (Piece β × Piece β)} (keeps : Keeps old new pairs) (apart : Apart old)
@@ -237,10 +245,7 @@ theorem patched {old new : Written β} {pairs : List (Piece β × Piece β)} (ke
   obtain ⟨x,mem,rfl⟩ := List.mem_map.mp (pieces ▸ listed)
   have was : ∀ j, x.1.Has j → before j = old.byte x.1 j := fun j has => by
     rw [full]; exact found apart (keeps.before ▸ List.mem_map_of_mem mem) has
-  cases mends x mem with
-  | untouched w steady done => exact done.restored.exact fills steady (keeps.rooms x mem).2 was
-  | restored w steady done => exact done.exact fills steady (keeps.rooms x mem).2 was
-  | resized done => exact done.exact
+  exact (mends x mem).exact fills (keeps.rooms x mem).2 was
 
 end PatchedLink
 
