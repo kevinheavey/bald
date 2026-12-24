@@ -325,7 +325,7 @@ fn executable_slot(
     let ebx_plt = inputs.policy.pie && inputs.policy.arch == Arch::X86 && flags.direct();
     let warns = inputs.policy.lld && inputs.policy.noinhibit_exec && !inputs.policy.ignore_data_address_equality;
     let name = resolution.globals[global.index()].name();
-    match classify_executable(ImportCandidate { name, symbol_type, size, flags, is_import }, inputs.policy)? {
+    match classify_executable(ImportCandidate { name, symbol_type, size, flags, is_import }, &inputs.policy)? {
         // An i386 PIE's PLT entries require %ebx. The scanner
         // leaves PC32 imports to the loader; remaining direct
         // demands (PC16/PC8/GOTOFF) cannot use that path or PLT.
@@ -680,11 +680,11 @@ fn classify_shared(name: &[u8], symbol_type: u8, is_import: bool, flags: RefFlag
     }
 }
 
-fn classify_executable(candidate: ImportCandidate<'_>, policy: ImportPolicy<'_>) -> Result<Slot> {
+fn classify_executable(candidate: ImportCandidate<'_>, policy: &ImportPolicy<'_>) -> Result<Slot> {
     let arch = policy.arch;
     let thread_local = candidate.is_import && candidate.symbol_type == STT_TLS && candidate.flags.direct();
     if thread_local {
-        return recover_direct(policy, candidate.flags, direct_thread_local(candidate.name));
+        return recover_direct(*policy, candidate.flags, direct_thread_local(candidate.name));
     }
     // ppc64 code reaches data through `.toc` pointers, and ppc32 `-fPIC`
     // code through `.got2` ones, which take symbolic relocations as a GOT
@@ -738,7 +738,7 @@ fn classify_executable(candidate: ImportCandidate<'_>, policy: ImportPolicy<'_>)
             // its stub's bytes for the data. lld refuses it too (GNU ld
             // copies zero bytes). m68k and SH-4 non-PIC code calls through
             // absolute addresses, which GNU ld (and so bald) accepts.
-            return recover_direct(policy, candidate.flags, direct_untyped(candidate.name));
+            return recover_direct(*policy, candidate.flags, direct_untyped(candidate.name));
         }
         // Address-taking references need a process-wide canonical stub. GNU's
         // RISC-V, LoongArch, s390x, m68k and SH-4 backends publish one for
@@ -851,14 +851,14 @@ mod tests {
             flags: RefFlags(flags),
             is_import: true,
         };
-        assert!(classify_executable(candidate(STT_TLS, RefFlags::DIRECT), policy).is_err());
+        assert!(classify_executable(candidate(STT_TLS, RefFlags::DIRECT), &policy).is_err());
         for kind in [STT_FUNC, STT_TLS] {
             assert!(matches!(
-                classify_executable(candidate(kind, RefFlags::PLT_CALL), policy),
+                classify_executable(candidate(kind, RefFlags::PLT_CALL), &policy),
                 Ok(Slot::Plt { canonical: false })
             ));
         }
-        assert!(matches!(classify_executable(candidate(STT_OBJECT, RefFlags::DIRECT), policy), Ok(Slot::Copy)));
+        assert!(matches!(classify_executable(candidate(STT_OBJECT, RefFlags::DIRECT), &policy), Ok(Slot::Copy)));
     }
 
     #[test]
@@ -881,12 +881,12 @@ mod tests {
             flags: RefFlags(flags),
             is_import: true,
         };
-        assert!(matches!(classify_executable(candidate(8, RefFlags::DIRECT), policy(false)), Ok(Slot::Copy)));
-        assert!(classify_executable(candidate(8, RefFlags::DIRECT), policy(true)).is_err());
-        assert!(classify_executable(candidate(0, RefFlags::DIRECT), policy(false)).is_err());
+        assert!(matches!(classify_executable(candidate(8, RefFlags::DIRECT), &policy(false)), Ok(Slot::Copy)));
+        assert!(classify_executable(candidate(8, RefFlags::DIRECT), &policy(true)).is_err());
+        assert!(classify_executable(candidate(0, RefFlags::DIRECT), &policy(false)).is_err());
         // A call says that it is a function.
         assert!(matches!(
-            classify_executable(candidate(8, RefFlags::DIRECT | RefFlags::PLT_CALL), policy(false)),
+            classify_executable(candidate(8, RefFlags::DIRECT | RefFlags::PLT_CALL), &policy(false)),
             Ok(Slot::Plt { canonical: true })
         ));
     }
