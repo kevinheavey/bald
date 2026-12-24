@@ -23,19 +23,22 @@ variable {M R E : Type} (members : core.ops.function.Fn M Std.Usize (Option Memb
   (extract : core.ops.function.FnMut E (Std.Usize × Option (Slice Std.U8 × bald_resolve_extract_types.WhyReferrer)) Unit)
 
 /-- What the step does with member `i` once it takes it. The queue grows only by what `append_rows`
-adds, and `append_rows` sees the flag of the member set. -/
-structure Takes (t : Table) (m : M) (rename : R) (why : Bool) (q : Entry) (i : Std.Usize) (queue : alloc.vec.Vec Entry) (causes : Causes)
-    (flags : Slice Bool) (admitted : Claimed (σ := σ)) (res : core.result.Result (Option Std.Usize) anyhow.Error) (after : Claimed (σ := σ)) (causes' : Causes)
+adds, and `append_rows` sees the flag of the member set. In Rust it also sees the table `later`, with the names of the member
+raised. The translation does not show that, because `raise_definitions` writes through atomics. -/
+structure Takes (t later : Table) (m : M) (rename : R) (why : Bool) (q : Entry) (i : Std.Usize) (queue : alloc.vec.Vec Entry) (causes : Causes)
+    (position : Std.Usize) (flags : Slice Bool) (admitted : Claimed (σ := σ)) (res : core.result.Result (Option Std.Usize) anyhow.Error) (after : Claimed (σ := σ)) (causes' : Causes)
     (queue' : alloc.vec.Vec Entry) (flags' : Slice Bool) : Prop where
   inside : i.val < flags.val.length
   flag : flags'.val = flags.val.set i.val true
   what : (members.call m i = ok none ∧ res = .Ok (some i) ∧ queue' = queue) ∨
-    ∃ s : Member, members.call m i = ok (some s) ∧ ∃ before claimed raised,
+    ∃ s : Member, members.call m i = ok (some s) ∧ ∃ marks noted cause before claimed raised,
+      bald_resolve_extract_chosen.Chosen.note_lld_pick { admitted with triggers := marks } t q i = ok noted ∧
+      bald_resolve_extract_chosen.reasons.Chosen.extraction_cause members noted t i m (queue.deref,causes.deref) position = ok (cause,before) ∧
       bald_resolve_extract_chosen.Chosen.claim_multi_names before t q i s = ok claimed ∧
       bald_resolve_extract_symbols.raise_definitions t s = ok raised ∧ match raised with
         | .Err _ => ∃ e, res = .Err e
         | .Ok _ => ∃ commons n r, n = core.cmp.impls.OrdUsize.min s.1.len s.2.2.len ∧ after = { claimed with shared_commons := commons } ∧
-          bald_resolve_extract_symbols.append_rows false names range t after s { start := 0#usize, «end» := n } rename why i flags' queue causes =
+          bald_resolve_extract_symbols.append_rows false names range later after s { start := 0#usize, «end» := n } rename why i flags' queue causes =
             ok (r,causes',queue') ∧ match r with | .Ok _ => res = .Ok (some i) | .Err _ => ∃ e, res = .Err e
 
 theorem set_flag {flags : Slice Bool} {i : Std.Usize} {old back} (h : Slice.index_mut_usize flags i = ok (old,back)) :
@@ -86,7 +89,7 @@ theorem step_exact {t : Table} {chosen : Claimed (σ := σ)} {m : M} {rename : R
       | none => y = (.Ok none,chosen,causes,queue,flags,e,none)
       | some i => ∃ b admitted, bald_resolve_extract_chosen.Chosen.admits chosen t q i = ok (b,admitted) ∧
           if b then ∃ res after causes' queue' flags' e', y = (res,after,causes',queue',flags',e',none) ∧
-            Takes members names t m rename why q i queue causes flags admitted res after causes' queue' flags'
+            Takes members names t t m rename why q i queue causes position flags admitted res after causes' queue' flags'
           else y = (.Ok none,admitted,causes,queue,flags,e,none) := by
   unfold bald_resolve_extract_drain.serial_step at run
   simp only [Bool.false_eq_true,ite_false,not_false_eq_true,ite_true] at run
@@ -124,11 +127,14 @@ theorem step_exact {t : Table} {chosen : Claimed (σ := σ)} {m : M} {rename : R
       obtain ⟨⟨old,back⟩,hf,run⟩ := run
       obtain ⟨inside,flag⟩ := set_flag hf
       replace run := bound run
-      obtain ⟨_,_,run⟩ := run
+      obtain ⟨marks,_,run⟩ := run
       replace run := bound run
-      obtain ⟨_,_,run⟩ := run
+      obtain ⟨_,hp,run⟩ := run
+      replace hp := bound hp
+      obtain ⟨noted,note,hp⟩ := hp
+      cases ok_inj hp
       replace run := bound run
-      obtain ⟨⟨cause,before⟩,_,run⟩ := run
+      obtain ⟨⟨cause,before⟩,why_,run⟩ := run
       replace run := bound run
       obtain ⟨⟨_,e'⟩,_,run⟩ := run
       replace run := bound run
@@ -166,7 +172,7 @@ theorem step_exact {t : Table} {chosen : Claimed (σ := σ)} {m : M} {rename : R
           replace hr1 := bound hr1
           obtain ⟨x',_,hr1⟩ := hr1
           cases ok_inj hr1
-          exact ⟨_,_,_,_,_,_,(ok_inj run).symm,inside,flag,.inr ⟨s,symbols,_,_,_,claim,raise,_,rfl⟩⟩
+          exact ⟨_,_,_,_,_,_,(ok_inj run).symm,inside,flag,.inr ⟨s,symbols,marks,noted,cause,_,_,_,note,why_,claim,raise,_,rfl⟩⟩
         | Ok _ =>
           replace run := bound run
           obtain ⟨cf,hc,run⟩ := run
@@ -181,7 +187,7 @@ theorem step_exact {t : Table} {chosen : Claimed (σ := σ)} {m : M} {rename : R
           cases r with
           | Ok u =>
             cases ok_inj hc1
-            exact ⟨_,_,_,_,_,_,(ok_inj run).symm,inside,flag,.inr ⟨s,symbols,_,_,_,claim,raise,commons,n,_,hn,rfl,rows,rfl⟩⟩
+            exact ⟨_,_,_,_,_,_,(ok_inj run).symm,inside,flag,.inr ⟨s,symbols,marks,noted,cause,_,_,_,note,why_,claim,raise,commons,n,_,hn,rfl,rows,rfl⟩⟩
           | Err x =>
             cases ok_inj hc1
             replace run := bound run
@@ -189,7 +195,7 @@ theorem step_exact {t : Table} {chosen : Claimed (σ := σ)} {m : M} {rename : R
             replace hr2 := bound hr2
             obtain ⟨x',_,hr2⟩ := hr2
             cases ok_inj hr2
-            exact ⟨_,_,_,_,_,_,(ok_inj run).symm,inside,flag,.inr ⟨s,symbols,_,_,_,claim,raise,commons,n,_,hn,rfl,rows,_,rfl⟩⟩
+            exact ⟨_,_,_,_,_,_,(ok_inj run).symm,inside,flag,.inr ⟨s,symbols,marks,noted,cause,_,_,_,note,why_,claim,raise,commons,n,_,hn,rfl,rows,_,rfl⟩⟩
 end
 #print axioms step_exact
 end ServeStep

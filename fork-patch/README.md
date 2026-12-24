@@ -69,11 +69,23 @@ compile against that translation if the namespace is renamed. It assumes that:
 the ordered walks (`step_exact`): it drops the entry if `wanted` gives no member. If `admits` refuses the member, only the claims
 change. Otherwise it sets the flag of the member, claims and raises its names, and adds to the queue what
 `append_rows` adds. The translation has one table for the whole step, but `raise_definitions`
-changes the table through atomics. So a use of this theorem in the drain must read the calls after it as calls on
-the later table.
+changes the table through atomics. `Takes` therefore has a second table, `later`, for the calls after it. `step_exact` gives it with the
+same table twice, and DrainStep uses it with the later one.
 
 `proof/ClaimStep.lean` proves what `admits` answers and records (`admits_exact`), and what claiming one name does (`claim_exact`).
 It covers the reports of contested names that go through `&mut`, not those of `contest`, which
-go through an atomic. The loop of `claim_multi_names` over the rows of a member is not proved yet.
+go through an atomic. `proof/ClaimRows.lean` proves what `claim_multi_names` records for all rows of a member (`claims_exact`).
 
-None of the three proofs uses axioms other than propext, Classical.choice and Quot.sound.
+`proof/DrainStep.lean` joins these with the model `Drain` in DrainRun. An entry that `admits` refuses is the case `refuse`
+(`refuse_exact`), and a member that `serial_step` loads is the case `load` (`load_exact`). It assumes, besides the assumptions above:
+
+- the table and the flags are right before the step and after it (`At`);
+- the member has the rows of the file (`Names`, `Reads`);
+- the member that the table itself has for a name is the first one in the command (`Leads`);
+- `note_lld_pick` and `extraction_cause` change no provider and report nothing (`Neutral`);
+- two names never share an entry (`Distinct`), and the link needs no archive that GNU ld has passed for good.
+
+Not proved yet: the loop around the steps (`settle`, `drain_with_threshold`), `speculate`, which takes many entries at once in
+parallel, and the late references.
+
+None of these proofs uses axioms other than propext, Classical.choice and Quot.sound.
