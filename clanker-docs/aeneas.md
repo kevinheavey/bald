@@ -1322,8 +1322,8 @@ job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.ym
 `--shard` weighs the edits and proofs of each crate, and the modules of
 `verification/` that these proofs import. Lean compiles about 480 of them for some
 ELF crates, which takes 8 processor-minutes, so those crates share a shard.
-A crate whose edits would take more than 1000 seconds, now only `args`, is proved in several shards, which
-share its edits.
+Several shards share the edits of a crate if these would take more than 1000 seconds, now only `args`.
+One of them proves the whole crate as shipped. The others prove only the modules that their edits rest on.
 
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.
