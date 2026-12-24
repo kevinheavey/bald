@@ -181,7 +181,7 @@ pub fn write_i386_iplt_stub(out: &mut [u8], endbr: bool, pic: bool, [stub, slot,
     put32(out, at + 5, thunk.wrapping_sub(stub + at as u64 + 9));
 }
 
-/// Where the tail of [`write_i386_any_caller_stub`] learns its own address.
+/// The address the tail of [`write_i386_any_caller_stub`] learns: the spin loop's.
 const ANY_CALLER_PC: u64 = 6;
 
 /// An i386 `.iplt` stub at `stub` for a PIC image whose stubs are the
@@ -199,20 +199,19 @@ pub fn write_i386_any_caller_stub(out: &mut [u8], endbr: bool, [stub, slot, tail
 
 /// The end of those stubs, [`IPLT_THUNK_SIZE`] bytes: it replaces the pushed
 /// distance with the function's address and returns to it. All registers keep
-/// their values, since a function can have its arguments in them.
+/// their values, since a function can have its arguments in them. It is a
+/// retpoline too: a mispredicted `ret` spins.
 pub fn write_i386_any_caller_tail(out: &mut [u8]) {
-    const CODE: [u8; 19] = [
-        0x50, // push %eax
-        0xe8, 0, 0, 0, 0,    // call next
-        0x58, // next: pop %eax
+    const NEXT: [u8; 13] = [
+        0x58, // pop %eax
         0x03, 0x44, 0x24, 0x04, // add 4(%esp), %eax
         0x8b, 0x00, // mov (%eax), %eax
         0x89, 0x44, 0x24, 0x04, // mov %eax, 4(%esp)
         0x58, // pop %eax
         0xc3, // ret
     ];
-    out[..IPLT_THUNK_SIZE as usize].fill(0xcc);
-    out[..CODE.len()].copy_from_slice(&CODE);
+    thunk::<1>(out, &NEXT);
+    out[0] = 0x50; // push %eax
 }
 
 #[cfg(test)]
@@ -293,7 +292,10 @@ mod tests {
     fn any_caller_stubs_find_their_slot_from_the_tail() {
         let mut tail = [0; 32];
         write_i386_any_caller_tail(&mut tail);
-        assert_eq!(tail[ANY_CALLER_PC as usize], 0x58);
+        // The call returns to the spin loop, whose address it pushes.
+        assert_eq!(tail[..ANY_CALLER_PC as usize], [0x50, 0xe8, 10, 0, 0, 0]);
+        assert_eq!(tail[ANY_CALLER_PC as usize..][..SPIN.len()], SPIN);
+        assert_eq!((tail[16], tail[28], tail[29]), (0x58, 0xc3, 0xcc));
         for endbr in [false, true] {
             let mut out = [0; 16];
             write_i386_any_caller_stub(&mut out, endbr, [0x1000, 0x3000, 0x1020]);

@@ -99,8 +99,9 @@ pub enum IpltTail {
     /// The thunk of `-z retpolineplt`.
     Retpoline,
     /// The code that finds an i386 stub's slot without the GOT base in %ebx,
-    /// which no caller from another module has.
-    AnyCaller,
+    /// which no caller from another module has. Every stub goes through it if
+    /// true (`-z retpolineplt`), else only those whose address is taken.
+    AnyCaller(bool),
 }
 
 /// IFUNC code/slots and the optional standalone relocation section.
