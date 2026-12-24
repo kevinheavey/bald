@@ -239,6 +239,39 @@ fn a_weak_import_comes_with_the_function_that_uses_it() {
     assert_eq!(asked(&dir.join("out")), asked(&dir.join("fresh")), "{stats}");
 }
 
+/// A function that nothing calls refers strongly to a name that a library defines. An edit adds the first reference
+/// that stays, a weak one. A full link's import is strong, and a patch's was weak: without the name the loader then
+/// starts a program that it should refuse.
+#[test]
+fn a_new_weak_import_is_strong_where_unused_code_refers_to_it_so() {
+    skip_unless!(available("gcc") && available("readelf"), "skipping: gcc or readelf not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    let write = |name: &str, text: &str, args: &[&str]| {
+        std::fs::write(dir.join(name), text).unwrap();
+        assert!(Command::new("gcc").current_dir(dir).args(args).arg(name).status().unwrap().success());
+    };
+    let offers = "int offered(int x) { return x + 10; }\nint used(int x) { return x + 1; }\n";
+    write("offers.c", offers, &["-O1", "-shared", "-fPIC", "-o", "liboffers.so"]);
+    write("main.c", MAIN, &["-O1", "-c", "-fPIE", "-ffunction-sections"]);
+    let spare = "int offered(int);\nint spare(int x) { return offered(x); }\n";
+    write("spare.c", spare, &["-O1", "-c", "-fPIE", "-ffunction-sections"]);
+    let flags = ["-fPIE", "-pie", "-ffunction-sections", "-Wl,--gc-sections", "liboffers.so", "-Wl,-rpath,$ORIGIN"];
+    let session = Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "value.o", "spare.o"] };
+    let value = |uses: &str| {
+        format!(
+            "int used(int);\nextern int offered(int) __attribute__((weak));\nint value(int x) {{ return {uses}; }}\n"
+        )
+    };
+    session.step("value.c", &value("used(x)"), "4\n");
+    patched(&session.step("value.c", &value("used(x) + 1"), "5\n"));
+    let stats = session.step("value.c", &value("used(x) + (offered ? offered(x) : 0)"), "17\n");
+    let bound = |image: &str| tool("nm", &["-D", "--undefined-only", dir.join(image).to_str().unwrap()]);
+    let offered = |image: &str| bound(image).lines().find(|line| line.ends_with(" offered")).map(str::to_owned);
+    assert_eq!(offered("out"), offered("fresh"), "{stats}");
+    assert!(offered("out").unwrap().contains(" U "), "{stats}");
+}
+
 /// Two objects define a name, and the second one refers to it: that leads to the first copy, which alone uses the
 /// import. The edit takes away the use that kept the copy so far, and the last other one of the import.
 #[test]
