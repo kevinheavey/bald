@@ -43,12 +43,14 @@ theorem placed (total : SectionKeys.Total σ)
         bald_layout_segments.default_segments (over grouped outs') order.slice r = ok v → g.val = v.val.map DefaultCalls.back →
         bald_layout_default_addresses.assign (σ := Unit) (over DefaultCalls.given outs') order.slice g o = ok (.Ok A,outs₂) →
         A.memory.val < 2^47 →
-        ∃ (loaded_ final_ : Slice Step.Section) (finish : Std.U64), outs₂ = over DefaultCalls.given final_ ∧
+        ∃ (loaded_ final_ : Slice Step.Section) (finish : Std.U64) (bss : Option Std.Usize) (ss ss' : List Step.Section),
+          outs₂ = over DefaultCalls.given final_ ∧ LoadBody.Ordered outs' order.slice ss ∧
+          DefaultStage.Loads outs' loaded_ order.slice o bss ss ss' ∧
           FilePlaces.Placed (over DefaultCalls.filed loaded_) (over DefaultCalls.filed final_) order.slice finish.val A.file.val ∧
           ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
             Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-            Sited (outs.val.map staged) a ∧ (o.relro = true → DefaultStage.Fenced A.relro a) := by
+            Sited (outs.val.map staged) a ∧ Ends (DefaultStage.ruled o bss) T ss ss' a ∧ (o.relro = true → DefaultStage.Fenced A.relro a) := by
   have on : (DefaultStage.ruled { o with relro := true } none).relro = true := rfl
   obtain ⟨order,outs',align,run,perm,len,each,good,final_,pairs,-,-⟩ :=
     DefaultOrder.arranged total known native on tests R.sections inst inputs ranks shared
@@ -59,16 +61,16 @@ theorem placed (total : SectionKeys.Total σ)
     { row, usual, grouping := R.grouping, pages := R.pages, small := R.small, room := by omega
       whole := fun k s f _ => whole k (by rw [← len]; exact (List.getElem?_eq_some_iff.mp f).1)
       some_ := fun e => R.some_ (List.eq_nil_of_length_eq_zero (by rw [← count,e]; rfl)) }
-  obtain ⟨loaded_,last,finish,out,filed,all_⟩ := DefaultStage.assigned ready T (fun s => by rw [R.now_]; exact tests s) groups is go low
-  refine ⟨loaded_,last,finish,out,filed,fun a outputs segments ends paged heads => ?_⟩
-  obtain ⟨sited,fenced⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨loaded_,last,finish,bss,ss',out,loads,filed,all_⟩ := DefaultStage.assigned ready T (fun s => by rw [R.now_]; exact tests s) groups is go low
+  refine ⟨loaded_,last,finish,bss,ss,ss',out,row,loads,filed,fun a outputs segments ends paged heads => ?_⟩
+  obtain ⟨sited,closed,fenced⟩ := all_ a outputs segments ends paged heads
   -- The section before the order that a section after it comes from.
   have back {k : Nat} {s' : Step.Section} (f : outs'.val[k]? = some s') : ∃ s, outs.val[k]? = some s ∧ DefaultOrder.Kept now s s' := by
     have lt : k < outs.val.length := by rw [← len]; exact (List.getElem?_eq_some_iff.mp f).1
     obtain ⟨t,g,h⟩ := each k _ (List.getElem?_eq_getElem lt)
     obtain rfl := Option.some.inj (f.symm.trans g)
     exact ⟨_,List.getElem?_eq_getElem lt,h⟩
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,fun relro => fenced fun bss ss' chosen padded => ?_⟩
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,closed,fun relro => fenced ?_⟩
   · obtain ⟨s,g,rfl⟩ : ∃ s, outs.val[k]? = some s ∧ staged s = x := by simpa using f
     obtain ⟨t,g',rfl⟩ : ∃ t, outs'.val[k]? = some t ∧ staged t = y := by simpa using f'
     obtain ⟨u,h,kept⟩ := back g'
@@ -88,8 +90,8 @@ theorem placed (total : SectionKeys.Total σ)
     simp only [List.getElem?_map,f,Option.map_some] at this
     obtain ⟨id,h,e⟩ := Option.map_eq_some_iff.mp this
     exact ⟨_,by rw [List.getElem?_map]; exact congrArg _ h,e⟩
-  refine OrderNotes.ahead known (now := now) relro tests (over OrderStage.sorted outs') order.val (fun i s f => (good s (at_ f)).1) pairs row' ?_ padded row
-    chosen fun s m name_ => ?_
+  refine OrderNotes.ahead known (now := now) relro tests (over OrderStage.sorted outs') order.val (fun i s f => (good s (at_ f)).1) pairs row' ?_ loads.padded row
+    loads.chosen fun s m name_ => ?_
   · rw [List.pairwise_iff_getElem]
     intro i j hi hj lt a b
     obtain ⟨m,g,f⟩ := fetch (List.getElem?_eq_getElem hi)
