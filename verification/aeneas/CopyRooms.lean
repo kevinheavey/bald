@@ -1,0 +1,393 @@
+import LayoutDynCopies
+import MapLooks
+import AllPaths
+import ParseLoops
+import Straight
+/-! Copies of library variables: all names of one address in a library share one copy, which has room for the largest object there. -/
+open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn_copies MapLooks AllPaths
+open core.iter.adapters.enumerate core.slice.iter ParseRun
+set_option linter.unusedSimpArgs false
+namespace CopyRooms
+variable {σ : Type} [Foreign σ] [ForeignCalls σ]
+
+/-- What decides the room of a copy: the address in the library, unless the copy shares its room with no name. -/
+abbrev Address := bald_input_types.DsoId × Std.U64 × Option Std.Usize
+
+def address (i : Std.Usize) (o : Source) : Address := (o.dso,o.value,if o.alone then some i else none)
+
+theorem address_eq (a b : Address) : (TupleVUT.Insts.CoreCmpEq bald_input_types.DsoId.Insts.CoreCmpEq core.cmp.EqU64 (core.option.Option.Insts.CoreCmpEq core.cmp.EqUsize)).partialEqInst.eq a b =
+    ok (decide (a = b)) := by
+  obtain ⟨a,s,x⟩ := a
+  obtain ⟨b,r,y⟩ := b
+  show core.tuple.PartialEqTriple.eq .. = _
+  by_cases f : a = b <;> by_cases g : s = r <;> cases x <;> cases y <;>
+    simp [core.tuple.PartialEqTriple.eq,core.tuple.PartialEqPair.eq,core.option.PartialEqOption.eq,bald_input_types.DsoId.Insts.CoreCmpPartialEqDsoId.eq,f,g]
+
+/-- The rooms after some copies, whose objects in the libraries are `l`. -/
+structure Rooms (l : List Source) (slots : List Slot) (of : List Std.Usize) : Prop where
+  size : of.length = l.length
+  /-- Each copy has a room that is large enough. -/
+  fits : ∀ (i : Nat) (o : Source), l[i]? = some o → ∃ (s : Std.Usize) (r : Slot), of[i]? = some s ∧ slots[s.val]? = some r ∧ o.size.val ≤ r.size.val
+  /-- Copies share a room exactly if they are at one address. -/
+  one : ∀ (i j : Std.Usize) (a b : Source), l[i.val]? = some a → l[j.val]? = some b → (of[i.val]? = of[j.val]? ↔ address i a = address j b)
+  /-- A room belongs to its first copy, and the object that the loader copies fills it. -/
+  led : ∀ (s : Nat) (r : Slot), slots[s]? = some r → ∃ t : Std.Usize, t.val = s ∧ of[r.lead.val]? = some t ∧ (∀ i : Nat, of[i]? = some t → r.lead.val ≤ i) ∧
+    (∃ o : Source, l[r.lead.val]? = some o ∧ r.alignment = o.alignment ∧ r.readonly = o.readonly ∧ r.zero_initialized = o.zero_initialized) ∧
+    ∃ (k : Std.Usize) (o : Source), r.largest = .Copy k ∧ l[k.val]? = some o ∧ of[k.val]? = some t ∧ o.size = r.size
+
+/-- The table of the addresses. -/
+def Filed (l : List Source) (of : List Std.Usize) (m : std.collections.hash.map.HashMap Address Std.Usize) : Prop :=
+  ∀ k s, look m k = some s ↔ ∃ (i : Std.Usize) (o : Source), l[i.val]? = some o ∧ address i o = k ∧ of[i.val]? = some s
+
+theorem Rooms.nothing : Rooms [] [] [] := ⟨rfl,by simp,by simp,by simp⟩
+
+private theorem at_end {T : Type} (l : List T) (x y : T) (i : Nat) : (l++[x])[i]? = some y ↔ l[i]? = some y ∨ i = l.length ∧ y = x := by
+  rcases Nat.lt_trichotomy i l.length with c | c | c
+  · rw [List.getElem?_append_left c]; simp [Nat.ne_of_lt c]
+  · subst c; simp [eq_comm]
+  · rw [List.getElem?_eq_none (by simp; omega),List.getElem?_eq_none (by omega)]; simp [Nat.ne_of_gt c]
+
+private theorem at_set {T : Type} (l : List T) (x y : T) (i j : Nat) (inside : i < l.length) : (l.set i x)[j]? = some y ↔ i = j ∧ y = x ∨ i ≠ j ∧ l[j]? = some y := by
+  rw [List.getElem?_set]
+  by_cases c : i = j <;> simp [c,eq_comm]
+  intro _; exact c ▸ inside
+
+/-- Two copies of `l` have one room exactly if they are at one address, also if one of them is new. -/
+private theorem Rooms.at_one {l slots of m} (h : Rooms l slots of) (f : Filed l of m) {j : Std.Usize} {b : Source} (there : l[j.val]? = some b) (k : Address) (s : Std.Usize) (known : look m k = some s) :
+    of[j.val]? = some s ↔ address j b = k := by
+  constructor
+  · intro x
+    obtain ⟨i,a,y,z,w⟩ := (f k s).1 known
+    rw [← z]
+    exact (h.one j i b a there y).1 (x.trans w.symm)
+  · intro x
+    obtain ⟨s',_,y,_⟩ := h.fits j.val b there
+    have := (f k s').2 ⟨j,b,there,x,y⟩
+    rw [known] at this
+    rw [y,Option.some.inj this]
+
+/-- A copy at an address that has a room already. -/
+theorem Rooms.join {l slots of m} (h : Rooms l slots of) (f : Filed l of m) (n : Std.Usize) (last : n.val = l.length) (o : Source) {s : Std.Usize} (known : look m (address n o) = some s) :
+    ∃ r, slots[s.val]? = some r ∧ Rooms (l++[o]) (slots.set s.val (if r.size.val < o.size.val then {r with largest := .Copy n,size := o.size} else r)) (of++[s]) ∧ Filed (l++[o]) (of++[s]) m := by
+  obtain ⟨i0,a0,x0,y0,z0⟩ := (f _ _).1 known
+  obtain ⟨s',r,z1,here,_⟩ := h.fits i0.val a0 x0
+  obtain rfl : s = s' := Option.some.inj (z0.symm.trans z1)
+  have room := (List.getElem?_eq_some_iff.1 here).1
+  let r' : Slot := if r.size.val < o.size.val then {r with largest := .Copy n,size := o.size} else r
+  have grows : r.size.val ≤ r'.size.val ∧ o.size.val ≤ r'.size.val := by dsimp only [r']; split <;> simp <;> omega
+  have size : of.length = l.length := h.size
+  refine ⟨r,here,⟨by simp [size],?_,?_,?_⟩,?_⟩
+  · intro i a x
+    rcases (at_end _ _ _ _).1 x with x | ⟨e,rfl⟩
+    · obtain ⟨t,q,y,z,w⟩ := h.fits i a x
+      by_cases c : s = t
+      · subst c
+        obtain rfl : r = q := Option.some.inj (here.symm.trans z)
+        exact ⟨s,r',(at_end _ _ _ _).2 (.inl y),(at_set _ _ _ _ _ room).2 (.inl ⟨rfl,rfl⟩),w.trans grows.1⟩
+      · exact ⟨t,q,(at_end _ _ _ _).2 (.inl y),(at_set _ _ _ _ _ room).2 (.inr ⟨fun e => c (UScalar.eq_of_val_eq e),z⟩),w⟩
+    · exact ⟨s,r',(at_end _ _ _ _).2 (.inr ⟨e.trans size.symm,rfl⟩),(at_set _ _ _ _ _ room).2 (.inl ⟨rfl,rfl⟩),grows.2⟩
+  · have final : (of++[s])[n.val]? = some s := (at_end _ _ _ _).2 (.inr ⟨last.trans size.symm,rfl⟩)
+    have old {j : Nat} {b} (x : l[j]? = some b) : (of++[s])[j]? = of[j]? := List.getElem?_append_left (by have := (List.getElem?_eq_some_iff.1 x).1; omega)
+    intro i j a b x y
+    rcases (at_end _ _ _ _).1 x with x' | ⟨e,rfl⟩ <;> rcases (at_end _ _ _ _).1 y with y' | ⟨e',rfl⟩
+    · rw [old x',old y']; exact h.one i j a b x' y'
+    · obtain rfl : j = n := UScalar.eq_of_val_eq (e'.trans last.symm)
+      rw [old x',final]; exact h.at_one f x' _ s known
+    · obtain rfl : i = n := UScalar.eq_of_val_eq (e.trans last.symm)
+      rw [old y',final,eq_comm,h.at_one f y' _ s known,eq_comm]
+    · obtain rfl : i = j := UScalar.eq_of_val_eq (e.trans e'.symm)
+      simp
+  · intro t q x
+    have more {i : Nat} {u : Std.Usize} (y : (of++[s])[i]? = some u) (least : ∀ i, of[i]? = some u → q.lead.val ≤ i) (inside : q.lead.val < l.length) : q.lead.val ≤ i := by
+      rcases (at_end _ _ _ _).1 y with y | ⟨y,_⟩
+      · exact least i y
+      · omega
+    rcases (at_set _ _ _ _ _ room).1 x with ⟨rfl,rfl⟩ | ⟨ne,x⟩
+    · obtain ⟨u,e,a,b,⟨o',c,d⟩,k,o2,p1,p2,p3,p4⟩ := h.led s.val r here
+      obtain rfl : u = s := UScalar.eq_of_val_eq e
+      have lead : r'.lead = r.lead ∧ r'.alignment = r.alignment ∧ r'.readonly = r.readonly ∧ r'.zero_initialized = r.zero_initialized := by dsimp only [r']; split <;> simp
+      have inside := (List.getElem?_eq_some_iff.1 c).1
+      refine ⟨u,rfl,by rw [lead.1]; exact (at_end _ _ _ _).2 (.inl a),fun i y => more y (fun i z => (congrArg UScalar.val lead.1).le.trans (b i z)) ((congrArg UScalar.val lead.1).trans_lt inside),
+        ⟨o',by rw [lead.1]; exact (at_end _ _ _ _).2 (.inl c),lead.2.1.trans d.1,lead.2.2.1.trans d.2.1,lead.2.2.2.trans d.2.2⟩,?_⟩
+      by_cases bigger : r.size.val < o.size.val
+      · refine ⟨n,o,by simp [r',bigger],(at_end _ _ _ _).2 (.inr ⟨last,rfl⟩),(at_end _ _ _ _).2 (.inr ⟨last.trans size.symm,rfl⟩),by simp [r',bigger]⟩
+      · exact ⟨k,o2,by simpa [r',bigger] using p1,(at_end _ _ _ _).2 (.inl p2),(at_end _ _ _ _).2 (.inl p3),by simpa [r',bigger] using p4⟩
+    · obtain ⟨u,e,a,b,⟨o',c,d⟩,k,o2,p1,p2,p3,p4⟩ := h.led t q x
+      exact ⟨u,e,(at_end _ _ _ _).2 (.inl a),fun i y => more y b (List.getElem?_eq_some_iff.1 c).1,⟨o',(at_end _ _ _ _).2 (.inl c),d⟩,
+        k,o2,p1,(at_end _ _ _ _).2 (.inl p2),(at_end _ _ _ _).2 (.inl p3),p4⟩
+  · intro k t
+    constructor
+    · intro x
+      obtain ⟨i,a,y,z,w⟩ := (f k t).1 x
+      exact ⟨i,a,(at_end _ _ _ _).2 (.inl y),z,(at_end _ _ _ _).2 (.inl w)⟩
+    · rintro ⟨i,a,y,z,w⟩
+      rcases (at_end _ _ _ _).1 y with y | ⟨e,rfl⟩ <;> rcases (at_end _ _ _ _).1 w with w | ⟨e',rfl⟩
+      · exact (f k t).2 ⟨i,a,y,z,w⟩
+      · have := (List.getElem?_eq_some_iff.1 y).1; omega
+      · have := (List.getElem?_eq_some_iff.1 w).1; omega
+      · obtain rfl : i = n := UScalar.eq_of_val_eq (e.trans last.symm)
+        rw [← z]; exact known
+
+/-- A copy at a new address. -/
+theorem Rooms.open_ {l slots of m} (h : Rooms l slots of) (f : Filed l of m) (n : Std.Usize) (last : n.val = l.length) (o : Source) (new : look m (address n o) = none)
+    {s : Std.Usize} (is : s.val = slots.length) :
+    Rooms (l++[o]) (slots++[⟨n,.Copy n,o.size,o.alignment,o.readonly,o.zero_initialized⟩]) (of++[s]) ∧ Filed (l++[o]) (of++[s]) ⟨(address n o,s) :: m.entries⟩ := by
+  have size : of.length = l.length := h.size
+  have fresh {j : Std.Usize} {b} (x : l[j.val]? = some b) : address j b ≠ address n o := by
+    intro e
+    obtain ⟨t,_,y,_⟩ := h.fits j.val b x
+    have := (f _ t).2 ⟨j,b,x,e,y⟩
+    rw [new] at this; cases this
+  have small {i : Nat} {t : Std.Usize} (x : of[i]? = some t) : t.val < slots.length := by
+    have := (List.getElem?_eq_some_iff.1 x).1
+    obtain ⟨t',r,y,z,_⟩ := h.fits i _ (List.getElem?_eq_getElem (by omega))
+    obtain rfl : t = t' := Option.some.inj (x.symm.trans y)
+    exact (List.getElem?_eq_some_iff.1 z).1
+  have final : (of++[s])[n.val]? = some s := (at_end _ _ _ _).2 (.inr ⟨last.trans size.symm,rfl⟩)
+  have old {j : Nat} {b} (x : l[j]? = some b) : (of++[s])[j]? = of[j]? := List.getElem?_append_left (by have := (List.getElem?_eq_some_iff.1 x).1; omega)
+  have other {j : Std.Usize} {b} (x : l[j.val]? = some b) : of[j.val]? ≠ some s := fun y => by have := small y; omega
+  refine ⟨⟨by simp [size],?_,?_,?_⟩,?_⟩
+  · intro i a x
+    rcases (at_end _ _ _ _).1 x with x | ⟨e,rfl⟩
+    · obtain ⟨t,q,y,z,w⟩ := h.fits i a x
+      exact ⟨t,q,(at_end _ _ _ _).2 (.inl y),(at_end _ _ _ _).2 (.inl z),w⟩
+    · exact ⟨s,_,(at_end _ _ _ _).2 (.inr ⟨e.trans size.symm,rfl⟩),(at_end _ _ _ _).2 (.inr ⟨is,rfl⟩),Nat.le_refl _⟩
+  · intro i j a b x y
+    rcases (at_end _ _ _ _).1 x with x' | ⟨e,rfl⟩ <;> rcases (at_end _ _ _ _).1 y with y' | ⟨e',rfl⟩
+    · rw [old x',old y']; exact h.one i j a b x' y'
+    · obtain rfl : j = n := UScalar.eq_of_val_eq (e'.trans last.symm)
+      rw [old x',final]; exact iff_of_false (other x') (fresh x')
+    · obtain rfl : i = n := UScalar.eq_of_val_eq (e.trans last.symm)
+      rw [old y',final]; exact iff_of_false (fun z => other y' z.symm) (fun z => fresh y' z.symm)
+    · obtain rfl : i = j := UScalar.eq_of_val_eq (e.trans e'.symm)
+      simp
+  · intro t q x
+    rcases (at_end _ _ _ _).1 x with x | ⟨e,rfl⟩
+    · obtain ⟨u,e,a,b,⟨o',c,d⟩,k,o2,p1,p2,p3,p4⟩ := h.led t q x
+      refine ⟨u,e,(at_end _ _ _ _).2 (.inl a),fun i y => ?_,⟨o',(at_end _ _ _ _).2 (.inl c),d⟩,k,o2,p1,(at_end _ _ _ _).2 (.inl p2),(at_end _ _ _ _).2 (.inl p3),p4⟩
+      rcases (at_end _ _ _ _).1 y with y | ⟨y,_⟩
+      · exact b i y
+      · have := (List.getElem?_eq_some_iff.1 c).1; omega
+    · refine ⟨s,is.trans e.symm,final,fun i y => ?_,⟨o,(at_end _ _ _ _).2 (.inr ⟨last,rfl⟩),rfl,rfl,rfl⟩,n,o,rfl,(at_end _ _ _ _).2 (.inr ⟨last,rfl⟩),final,rfl⟩
+      rcases (at_end _ _ _ _).1 y with y | ⟨y,_⟩
+      · have := small y; omega
+      · show n.val ≤ i; omega
+  · intro k t
+    rw [look_push]
+    by_cases e : k = address n o
+    · subst e
+      rw [ite_eq_left rfl]
+      constructor
+      · rintro ⟨⟩
+        exact ⟨n,o,(at_end _ _ _ _).2 (.inr ⟨last,rfl⟩),rfl,final⟩
+      · rintro ⟨i,a,y,z,w⟩
+        rcases (at_end _ _ _ _).1 y with y | ⟨e,rfl⟩
+        · exact absurd z (fresh y)
+        · rcases (at_end _ _ _ _).1 w with w | ⟨_,rfl⟩
+          · have := (List.getElem?_eq_some_iff.1 w).1; omega
+          · rfl
+    · rw [ite_eq_right e]
+      constructor
+      · intro x
+        obtain ⟨i,a,y,z,w⟩ := (f k t).1 x
+        exact ⟨i,a,(at_end _ _ _ _).2 (.inl y),z,(at_end _ _ _ _).2 (.inl w)⟩
+      · rintro ⟨i,a,y,z,w⟩
+        rcases (at_end _ _ _ _).1 y with y | ⟨e',rfl⟩
+        · rw [old y] at w
+          exact (f k t).2 ⟨i,a,y,z,w⟩
+        · obtain rfl : i = n := UScalar.eq_of_val_eq (e'.trans last.symm)
+          exact absurd z.symm e
+
+/-- There are no more rooms than copies. -/
+theorem Rooms.few {l slots of} (h : Rooms l slots of) : slots.length ≤ of.length := by
+  have sub : List.range slots.length ⊆ of.map (·.val) := by
+    intro s mem
+    obtain ⟨t,e,a,_⟩ := h.led s _ (List.getElem?_eq_getElem (List.mem_range.1 mem))
+    exact List.mem_map.2 ⟨t,List.mem_of_getElem? a,e⟩
+  simpa using (List.nodup_range.subperm sub).length_le
+
+/-- What the copies stand for in their libraries. -/
+def Objects (sources : Sources) (copies : List bald_layout_types.CopyRelocation) (l : List Source) : Prop :=
+  ∀ (i : Nat) o, l[i]? = some o → ∃ c, copies[i]? = some c ∧ copied_object c.global sources = ok (.Ok o)
+
+/-- What the loop writes into a copy. -/
+def noted (c : bald_layout_types.CopyRelocation) (o : Source) : bald_layout_types.CopyRelocation := {c with readonly := o.readonly,weak := o.weak}
+
+private theorem next_copy {T : Type} {it it' : Enumerate (IterMut T)} {o restore}
+    (h : IteratorEnumerate.next_mut (core.iter.traits.iterator.IteratorSliceIterMut T) it = ok (o,it',restore)) :
+    (o = none ∧ it.iter.slice.val.length ≤ it.iter.i ∧ it'.iter = it.iter ∧ ∀ e, restore e none = e) ∨
+      ∃ x, o = some (it.count,x) ∧ it.iter.slice.val[it.iter.i]? = some x ∧ it'.iter.slice = it.iter.slice ∧
+        it'.iter.i = it.iter.i + 1 ∧ it'.count.val = it.count.val + 1 ∧
+        ∀ e m y, (restore e (some (m,y))).iter.slice.val = e.iter.slice.val.set it.iter.i y := by
+  simp only [IteratorEnumerate.next_mut,IteratorIterMut.next] at h
+  by_cases lt : it.iter.i < it.iter.slice.val.length
+  · simp only [show it.iter.i < it.iter.slice.len.val from lt,↓reduceDIte] at h
+    peel h with r first
+    cases ParseRun.same first
+    peel h with n total
+    cases ParseRun.same h
+    exact .inr ⟨_,rfl,List.getElem?_eq_getElem lt,rfl,rfl,by dsimp only; rw [ParseRun.plus total]; rfl,fun e m y => by simp [Slice.setAtNat]⟩
+  · simp only [show ¬it.iter.i < it.iter.slice.len.val from lt,↓reduceDIte] at h
+    peel h with r first
+    cases ParseRun.same first
+    cases ParseRun.same h
+    exact .inl ⟨rfl,by omega,rfl,fun e => by simp⟩
+
+private theorem fit_exact (r : Slot) (n : Std.U64) (w : Largest) : Slot.fit r n w = ok (if r.size.val < n.val then {r with largest := w,size := n} else r) := by
+  unfold Slot.fit
+  by_cases h : r.size.val < n.val <;> simp [h]
+
+private theorem slot_written (v : alloc.vec.Vec Slot) (i : Std.Usize) (r : Slot) (there : v.val[i.val]? = some r) :
+    ∃ put, alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Slot) v i = ok (r,put) ∧ ∀ k, (put k).val = v.val.set i.val k := by
+  obtain ⟨inside,is⟩ := List.getElem?_eq_some_iff.1 there
+  obtain ⟨⟨x,put⟩,write,at_,rfl⟩ := Straight.result (Slice.index_mut_usize_spec v.slice i inside)
+  obtain rfl : x = r := at_.trans is
+  refine ⟨fun k => ⟨v.slice.set i k⟩,?_,fun k => ?_⟩
+  · simp only [alloc.vec.Vec.index_mut,core.slice.index.SliceIndexUsizeSlice,core.slice.index.Usize.index_mut,write]
+    erw [bind_tc_ok]
+    rfl
+  · exact Slice.set_val_eq ..
+
+private structure Inv (sources : Sources) (copies : List bald_layout_types.CopyRelocation) (x : Enumerate (IterMut bald_layout_types.CopyRelocation) ×
+    (Enumerate (IterMut bald_layout_types.CopyRelocation) → Enumerate (IterMut bald_layout_types.CopyRelocation)) × std.collections.hash.map.HashMap Address Std.Usize ×
+    alloc.vec.Vec Std.Usize × alloc.vec.Vec Slot) (l : List Source) : Prop where
+  over : x.1.iter.slice.val = copies
+  at_ : x.1.iter.i = l.length
+  count : x.1.count.val = l.length
+  inside : l.length ≤ copies.length
+  objects : Objects sources copies l
+  rooms : Rooms l x.2.2.2.2.val x.2.2.2.1.val
+  filed : Filed l x.2.2.2.1.val x.2.2.1
+  writes : ∀ e : Enumerate (IterMut bald_layout_types.CopyRelocation), e.iter.slice.val.length = copies.length →
+    (x.2.1 e).iter.slice.val = List.zipWith noted copies l ++ e.iter.slice.val.drop l.length
+
+private theorem round (sources : Sources) (copies : List bald_layout_types.CopyRelocation) (x) (l : List Source) (h : Inv sources copies x l) :
+    Every (assign_loop.body sources sources.lld x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2) fun r => match r with
+      | .cont y => ∃ o, Inv sources copies y (l++[o])
+      | .done (.Ok (slots,of),e) => l.length = copies.length ∧ Rooms l slots.val of.val ∧ Objects sources copies l ∧ e.iter.slice.val = List.zipWith noted copies l
+      | .done (.Err _,_) => True := by
+  obtain ⟨it,back,map,of,slots⟩ := x
+  obtain ⟨over,at_,count,inside,objects,rooms,filed,writes⟩ := h
+  dsimp only at over at_ count inside objects rooms filed writes ⊢
+  unfold assign_loop.body
+  refine Every.step fun p hp => ?_
+  obtain ⟨o,it',restore⟩ := p
+  dsimp only [uncurry]
+  rcases next_copy hp with ⟨rfl,past,same,none_⟩ | ⟨c,rfl,here,slice_,next,count',put⟩
+  · refine Every.value ?_
+    have full : l.length = copies.length := by rw [over] at past; omega
+    refine ⟨full,rooms,objects,?_⟩
+    rw [none_,writes _ (by rw [same,over]),same,over,full,List.drop_length,List.append_nil]
+  · rw [over,at_] at here
+    have inside' : l.length < copies.length := (List.getElem?_eq_some_iff.1 here).1
+    refine Every.step fun r hr => ?_
+    cases r with
+    | Err e =>
+      refine Every.known (x := .Break (.Err e)) (by simp [core.result.Result.Insts.CoreOpsTry.branch]) ?_
+      dsimp only
+      refine Every.step fun r' hr' => Every.value ?_
+      have : r' = .Err e := by
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame] using hr'.symm
+      subst this; trivial
+    | Ok o =>
+      refine Every.known (x := .Continue o) (by simp [core.result.Result.Insts.CoreOpsTry.branch]) ?_
+      dsimp only
+      have alone_ : (if o.alone = true then ok (some it.count,fun cr e => restore e (some (it.count,cr))) else ok (none,fun cr e => restore e (some (it.count,cr)))) =
+          ok (if o.alone = true then some it.count else none,fun (cr : bald_layout_types.CopyRelocation) (e : Enumerate (IterMut bald_layout_types.CopyRelocation)) => restore e (some (it.count,cr))) := by
+        split <;> rfl
+      refine Every.known alone_ ?_
+      have objects' : Objects sources copies (l++[o]) := by
+        intro i a x
+        rcases (at_end _ _ _ _).1 x with x | ⟨rfl,rfl⟩
+        · exact objects i a x
+        · exact ⟨c,here,hr⟩
+      have writes' (e : Enumerate (IterMut bald_layout_types.CopyRelocation)) (size : e.iter.slice.val.length = copies.length) :
+          (back (restore e (some (it.count,noted c o)))).iter.slice.val = List.zipWith noted copies (l++[o]) ++ e.iter.slice.val.drop (l++[o]).length := by
+        have more : List.zipWith noted copies (l++[o]) = List.zipWith noted copies l ++ [noted c o] := by
+          apply List.ext_getElem?
+          intro i
+          have short : (List.zipWith noted copies l).length = l.length := by simp; omega
+          rcases Nat.lt_trichotomy i l.length with x | rfl | x
+          · rw [List.getElem?_append_left (by omega),List.getElem?_zipWith,List.getElem?_zipWith,List.getElem?_append_left x]
+          · rw [List.getElem?_append_right (by omega),List.getElem?_zipWith,here,List.getElem?_append_right (by omega)]
+            simp [short]
+          · rw [List.getElem?_eq_none (by simp; omega),List.getElem?_eq_none (by simp; omega)]
+        rw [writes _ (by rw [put]; simpa using size),put,at_,more,List.append_assoc]
+        congr 1
+        rw [List.drop_eq_getElem_cons (by simp; omega),List.drop_set_of_lt (by omega)]
+        simp
+      have go (map' : std.collections.hash.map.HashMap Address Std.Usize) (of' : alloc.vec.Vec Std.Usize) (slots' : alloc.vec.Vec Slot) (rooms' : Rooms (l++[o]) slots'.val of'.val)
+          (filed' : Filed (l++[o]) of'.val map') : Inv sources copies (it',fun e => back (restore e (some (it.count,noted c o))),map',of',slots') (l++[o]) :=
+        ⟨by dsimp only; rw [slice_]; exact over,by dsimp only; rw [next,at_]; simp,by dsimp only; rw [count',count]; simp,by simp; omega,objects',rooms',filed',writes'⟩
+      simp only [uncurry]
+      have length : of.val.length = l.length := rooms.size
+      have last : it.count.val = l.length := count
+      have wide : l.length < Std.Usize.max := by have := it'.count.hmax; scalar_tac
+      rcases entered _ map (address it.count o) (address_eq _) with ⟨n,j,s,known,entry,run⟩ | ⟨new,run⟩
+      · obtain ⟨r,there,rooms',filed'⟩ := rooms.join filed it.count last o known
+        obtain ⟨of',push,is⟩ := Straight.result (alloc.vec.Vec.push_spec of s (by omega))
+        obtain ⟨put',write,wrote⟩ := slot_written slots s r there
+        refine Every.known run ?_
+        simp only [uncurry,std.collections.hash.map.OccupiedEntry.get,entry,Std.bind_ok,bind_tc_ok,push,write,fit_exact,std.collections.hash.map.Entry.entries]
+        refine Every.value (show ∃ o, Inv sources copies _ (l++[o]) from ⟨o,go _ of' (put' _) ?_ ?_⟩)
+        · rw [is,wrote]; exact rooms'
+        · rw [is]; exact filed'
+      · have few : slots.val.length ≤ of.val.length := rooms.few
+        obtain ⟨slots',added,are⟩ := Straight.result (alloc.vec.Vec.push_spec slots ⟨it.count,.Copy it.count,o.size,o.alignment,o.readonly,o.zero_initialized⟩ (by omega))
+        have is_ : (alloc.vec.Vec.len slots).val = slots.val.length := by simp
+        obtain ⟨rooms',filed'⟩ := rooms.open_ filed it.count last o new is_
+        obtain ⟨of',push,is⟩ := Straight.result (alloc.vec.Vec.push_spec of (alloc.vec.Vec.len slots) (by omega))
+        obtain ⟨put',write,wrote⟩ := slot_written slots' (alloc.vec.Vec.len slots) ⟨it.count,.Copy it.count,o.size,o.alignment,o.readonly,o.zero_initialized⟩ (by rw [are,is_]; simp)
+        refine Every.known run ?_
+        simp only [uncurry,std.collections.hash.map.VacantEntry.insert,added,Std.bind_ok,bind_tc_ok,push,write,fit_exact,std.collections.hash.map.Entry.entries,Nat.lt_irrefl,ite_false]
+        refine Every.value (show ∃ o, Inv sources copies _ (l++[o]) from ⟨o,go _ of' (put' _) ?_ ?_⟩)
+        · rw [is,wrote,are,is_]; simpa using rooms'
+        · rw [is]; exact filed'
+
+/-- `assign` gives the copies their rooms, and notes whether the object of each is weak and read-only. -/
+theorem assigned (copies : Slice bald_layout_types.CopyRelocation) (sources : Sources) :
+    Every (assign copies sources) fun r => match r with
+      | (.Ok (slots,of),after) => ∃ l, l.length = copies.val.length ∧ Objects sources copies.val l ∧ Rooms l slots.val of.val ∧ after.val = List.zipWith noted copies.val l
+      | (.Err _,_) => True := by
+  unfold assign
+  refine Every.step fun map hm => Every.step fun p hp => ?_
+  obtain ⟨im,iter_back⟩ := p
+  refine Every.step fun p hq => ?_
+  obtain ⟨it,default_back⟩ := p
+  refine Every.step fun p run => ?_
+  obtain ⟨r,e⟩ := p
+  refine Every.value ?_
+  cases ParseRun.same hm
+  cases ParseRun.same hp
+  cases ParseRun.same hq
+  unfold assign_loop at run
+  have done_ := loop_ok (fun x => ∃ l, Inv sources copies.val x l) (fun x => copies.val.length - x.1.iter.i)
+    (fun r => match r with
+      | (.Ok (slots,of),e) => ∃ l, l.length = copies.val.length ∧ Rooms l slots.val of.val ∧ Objects sources copies.val l ∧ e.iter.slice.val = List.zipWith noted copies.val l
+      | (.Err _,_) => True)
+    (by
+      rintro ⟨it,back,map,of,slots⟩ ⟨it',back',map',of',slots'⟩ ⟨l,inv⟩ go
+      obtain ⟨o,next⟩ := round sources copies.val _ l inv _ go
+      refine ⟨⟨_,next⟩,?_⟩
+      have a := inv.at_
+      have b := next.at_
+      have c := next.inside
+      simp only [List.length_append,List.length_singleton] at b c
+      dsimp only at a b ⊢
+      omega)
+    (by
+      rintro ⟨it,back,map,of,slots⟩ ⟨z,e⟩ ⟨l,inv⟩ go
+      have := round sources copies.val _ l inv _ go
+      cases z with
+      | Err => trivial
+      | Ok z => exact ⟨l,this⟩)
+    (⟨⟨copies,0⟩,0#usize⟩,fun e => e,⟨[]⟩,alloc.vec.Vec.with_capacity Std.Usize copies.len,alloc.vec.Vec.new Slot) _
+    ⟨[],⟨rfl,rfl,rfl,Nat.zero_le _,fun i o x => by simp at x,by simpa [alloc.vec.Vec.with_capacity] using Rooms.nothing,fun k s => by simp [look],fun e _ => by simp⟩⟩ run
+  cases r with
+  | Err => trivial
+  | Ok z =>
+    obtain ⟨l,a,b,c,d⟩ := done_
+    exact ⟨l,a,c,b,d⟩
+
+#print axioms assigned
+end CopyRooms

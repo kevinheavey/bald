@@ -3,6 +3,7 @@ import IfuncSlots
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_ifunc_aliases
 set_option linter.unusedSimpArgs false
 namespace IfuncSlots
+open MapLooks
 open bald_got_key (GotTarget)
 open bald_iplt_table (IpltTable IpltSlotId)
 variable {σ : Type} [Foreign σ] [ForeignCalls σ]
