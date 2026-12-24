@@ -109,4 +109,19 @@ def KeySpelled := seen (do
 def NameDoubled := seen (SharedObject.default_version.closure.Insts.CoreOpsFunctionFnMutTupleShared3UsizeBool.call_mut
   (Array.make 2#usize [64#u8,65#u8]).to_slice 0#usize) (·.1)
 
+/-- What symbol 0 asks for in a library without needed versions: the length of the name, and whether it is weak. -/
+def ask (info : Std.U8) (index : Std.U16) : Option (Option (Nat × Bool)) := seen (do
+  let part ← DynsymPart.new 1#usize
+  let library : Library (σ := Unit) :=
+    ⟨toStr "a",text,⟨Array.repeat 16#usize 0#u8,0#u16,0#u16,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩,
+      .from [] (by simp),.from [] (by simp),(),some (Array.make 1#usize [index]).to_slice,.from [] (by simp),false⟩
+  let read : Dynsyms (σ := Unit) := ⟨library,lookup.syms,lookup.strtab,0#usize⟩
+  read.symbol 0#usize (sym 1#u32 info 0#u16) part) (·.2.refs.val.head?.map fun r => (r.«name».val.length,match r.kind with | .Weak => true | _ => false))
+
+/-- A weak and a strong request. -/
+def AskWeak := [ask 32#u8 0#u16,ask 16#u8 0#u16]
+
+/-- A request whose index has the hidden bit and no version. -/
+def AskHidden := ask 16#u8 32769#u16
+
 end DynamicCases

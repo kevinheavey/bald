@@ -107,10 +107,11 @@ theorem lengths {T : Type} {v : Option (Slice T)} {o}
     cases same one
     exact (same h).symm
 
-theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (layout : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf) {content}
+theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) (layout : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf) {content}
     (allocates : Allocates σ content) {l : Library (σ := σ)} (small : l.data.val.length < 24 * 2^32) {par h symbols refs symbols' refs'}
     (run : l.read_symbols (σ := σ) par h symbols refs = ok (.Ok (),symbols',refs')) :
-    ∃ t s, Read content l h t symbols'.defs s := by
+    ∃ t s, Read content l h t symbols'.defs s ∧ (l.lld = false → ∃ asks, named_refs refs' = named_refs refs ++ asks ∧
+      Asked s.lookup (needsOf l).val (List.range' 1 (t.syms.val.length - 1)) asks) := by
   unfold Library.read_symbols at run
   peel run with o lens
   peel run with r tables
@@ -137,7 +138,7 @@ theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (layout : Casts σ b
   have few : t.syms.val.length < 2^32 := by
     have := found.rows.fits; omega
   obtain ⟨rs,each_,ends,cover⟩ := in_runs_ok (by have := l.data.property; have := found.rows.fits; have := host.wide; scalar_tac) runs
-  have collected : Collected lookup (List.range' 1 (lookup.syms.val.length - 1)) part.keys.runs := by
+  have collected : Collected ⟨l,t.syms,t.strtab,first⟩ lookup (List.range' 1 (lookup.syms.val.length - 1)) part := by
     rw [a1,← count,← cover,List.flatMap_def]
     refine joined_ok (ranges := rs.map spanned) ?_ join
     have all := List.forall₂_iff_get.mp (each_all each_)
@@ -147,7 +148,7 @@ theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (layout : Casts σ b
     intro part is
     rw [is] at one
     have mem : rs.get ⟨j,h2⟩ ∈ rs := List.get_mem _ _
-    have := scan_ok host (l := lookup) ⟨a2,a3,a4,a5,a6⟩ a1 few (by rw [← count]; exact ends _ mem) one
+    have := scan_ok host joins concats (l := lookup) ⟨a2,a3,a4,a5,a6⟩ a1 few (by rw [← count]; exact ends _ mem) one
     simpa using this
   peel run with v1 ranges
   peel run with relro1 copy
@@ -166,15 +167,18 @@ theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (layout : Casts σ b
       rw [b6]
       obtain ⟨_,_,_,_,_,last⟩ := found.names
       rw [again] at finished
-      exact listed_ok joins ⟨by rw [a2]; exact last,by rw [a1]; exact zero⟩ finished collected
+      exact listed_ok joins ⟨by rw [a2]; exact last,by rw [a1]; exact zero⟩ finished collected.sound collected.names collected.written
   refine ⟨t,s,?_⟩
+  have asks_ : l.lld = false → ∃ asks, named_refs refs1 = named_refs refs ++ asks ∧
+      Asked s.lookup (needsOf l).val (List.range' 1 (t.syms.val.length - 1)) asks := fun gnu =>
+    ⟨_,by rw [named_refs,extend_ok more2,List.map_append]; rfl,by rw [b3,← a1]; exact collected.asks gnu⟩
   rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
   · rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
     · peel run with w any_
-      cases same run; exact done_
-    · cases same run; exact done_
+      cases same run; exact ⟨done_,asks_⟩
+    · cases same run; exact ⟨done_,asks_⟩
   · peel run with w any_
-    cases same run; exact done_
+    cases same run; exact ⟨done_,asks_⟩
 
 #print axioms read_symbols_ok
 

@@ -1948,9 +1948,14 @@ All proofs are about one translation, the catalog entry `dynamic`, with both set
 
 **Proved** for the parser in GNU mode. [parse_ok](../verification/aeneas/DsoParse.lean): if it accepts a file with one symbol table and one dynamic section, `Comes`
 says where each part of the result is from: the headers, the version tables, the symbols with the definitions that a lookup uses, the last DT_SONAME
-that is not empty or else the given name, the needed libraries, and the folders of DT_RUNPATH or else those of DT_RPATH.
+that is not empty or else the given name, the needed libraries, the folders of DT_RUNPATH or else those of DT_RPATH, and the names that the
+library asks others for.
 The parts are proved on their own: [headers_ok](../verification/aeneas/DsoHeaders.lean), [read_symbols_ok](../verification/aeneas/DsoLibrary.lean),
-[read_dynamic_ok](../verification/aeneas/DsoDynamic.lean) and [tables_ok](../verification/aeneas/DsoTableLoop.lean). The names that the library asks others for are not covered yet.
+[read_dynamic_ok](../verification/aeneas/DsoDynamic.lean) and [tables_ok](../verification/aeneas/DsoTableLoop.lean).
+
+**Proved** for the names that a library asks others for. [refs_ok](../verification/aeneas/DsoRefs.lean): a symbol without a definition adds its name, with
+`@` and the needed version if it has one, and whether the library can do without it. The parser refuses a library in which such an index has no version. Which version
+an index means is what `parse_verneed` returns. The theorem says nothing about that function.
 
 **Proved** for a name. [definition_ok](../verification/aeneas/DsoLookup.lean): `SharedObject::definition` returns the record of the symbol that `answer`
 names, for any name without a zero byte, and never panics. It takes the first strong definition with a default version, or else the first weak one. For `a@V` it takes
@@ -1987,18 +1992,20 @@ hashes of the old names. The loader does not find these names either.
   the option that reports each built map is off.
 - `Allocates` and `held`: a new cell is empty, and copies in the arena of the link have the same values.
 - `Joins`: `retain` keeps the bytes that it gets, and `join_runs` puts the keys and symbols of all runs behind each other.
+- `Concats`: `concat` puts slices of bytes behind each other.
 - `Host`: Bald runs on a 64-bit computer, and `nul_len` finds the first zero byte.
 - `Casts` and `DefinedLayouts`: rustc gives the version records the layout of the C structures, and `bytemuck` casts bytes to them only
   if they hold whole records. The host is little-endian.
 - The file of the library is smaller than 96 GiB, so that the number of a symbol fits 32 bits.
 
 **Next**
-1. `parse_verneed`, which has a proof on the branch `claude/stream-121`. It stops at damage without an error, so its theorem starts from what the
-   reference reads. The proof needs a small change to the reference, which waits for stream 120.
-2. The names that a library asks others for, which `Dynsyms::symbol` collects.
-3. The comparison with `SharedFile.read`: the symbol that `answer` names is the one in `firsts`, or the definition of a version. The proof on the branch still assumes
-   that both read the same tables.
-4. `complete`: the parser accepts what the reference reads. Nothing is proved for it yet.
+1. The comparison with `SharedFile.read`. The branch `claude/stream-121` has proofs that both read the same section headers, symbols, version names (also those of
+   `parse_verneed`), requests, own name, needed libraries and folders, if the library is as linkers write it. A name leads to the symbol in `firsts`, or to the
+   definition of a version. This needs small changes to the reference and the statement of stream 120.
+2. The fields of a definition, such as its alignment and whether it is read-only. The parser's program headers are not covered yet.
+3. The rest of `Parsed`: that `GnuHash::parse` returns a table that leads to each definition.
+4. `Definitions::keys`, which the claim uses.
+5. `complete`: the parser accepts what the reference reads. Nothing is proved for it yet.
 
 ## Stream 119: a short description of a correct program
 

@@ -726,3 +726,5 @@ LibraryWeak	dynamic	dso-definitions:src/lib.rs	weak: sym.binding() == STB_WEAK	w
 MapSettled	dynamic	dso-definitions:src/lib.rs	if !versioned && current.weak && !entry.weak {	if versioned && current.weak && !entry.weak {	some (some 1)	some (some 2)	DsoRecords	bind_all_ok
 NameDoubled	dynamic	src/lib.rs	name.get(at + 1) == Some(&b'@')	name.get(at) == Some(&b'@')	some false	some true	DsoLookup	definition_ok
 KeySpelled	dynamic	dso-definitions:src/lib.rs	self.bytes.push(b'@');	self.bytes.push(b'#');	some [65, 64, 65]	some [65, 35, 65]	DsoKeys	push_ok
+AskWeak	dynamic	src/lib.rs	kind: if sym.binding() == STB_WEAK {	kind: if sym.binding() != STB_WEAK {	[some (some (1, true)), some (some (1, false))]	[some (some (1, false)), some (some (1, true))]	DsoRefs	refs_ok
+AskHidden	dynamic	src/lib.rs	.map_or(0, |raw| raw & !VERSYM_HIDDEN);	.map_or(0, |raw| raw & VERSYM_HIDDEN);	some (some (1, false))	some none	DsoRefs	refs_ok
