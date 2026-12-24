@@ -60,7 +60,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkGuardDynamicReplay --exe LinkHistoryClientsReplay
         --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkUnwindMain --exe SystemLinkCompareDebugMain --exe SystemLinkThreadMain --exe LinkReferenceCaptureMain --exe ShortMain
-        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe LinkReferenceCoveredMain
+        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe SlotStageMain --exe LinkReferenceCoveredMain
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
@@ -203,6 +203,7 @@ check_dynamic_programs() {
     python3 verification/system_link_meaning.py "$out/SystemLinkMeaningMain" --bald "$linker" --only start free provider
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     cargo build --locked -p bald-dynamic --example show_library && python3 verification/library_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_library" "$out/LibraryStageMain"
+    python3 verification/slot_stage.py "$out/SlotStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_threads.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"
