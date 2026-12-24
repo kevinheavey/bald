@@ -274,6 +274,7 @@ fn mark_debug_candidates(
     live: &Live,
     discarded: &mut [Option<Vec<bool>>],
     debug_candidates: &mut Vec<InputSectionId>,
+    dropped: &mut Vec<InputSectionId>,
 ) {
     // GNU keeps ungrouped special sections only for objects with live code/data.
     let has_live_alloc = object.sections.iter().enumerate().any(|(section, header)| {
@@ -295,15 +296,19 @@ fn mark_debug_candidates(
                         debug_candidates.push(InputSectionId::from_usize_unchecked(file, section));
                     }
                 } else {
-                    discarded[file].get_or_insert_with(|| vec![false; object.sections.len()])[section] = true;
+                    let mask = discarded[file].get_or_insert_with(|| vec![false; object.sections.len()]);
+                    if !std::mem::replace(&mut mask[section], true) {
+                        dropped.push(InputSectionId::from_usize_unchecked(file, section));
+                    }
                 }
             }
         }
     }
 }
 
-/// GNU drops ordinary metadata that refers into collected code. A COMDAT
-/// loss predating GC still diagnoses, and debug/unwind holders keep tombstones.
+/// GNU drops ordinary metadata that refers into collected code, and then the
+/// metadata that refers to what it dropped. A COMDAT loss predating GC still
+/// diagnoses, and debug/unwind holders keep tombstones.
 fn sweep_metadata(
     par: &bald_par::Par,
     pre: &GcPre,
@@ -312,10 +317,12 @@ fn sweep_metadata(
     resolution: &bald_resolve_types::Resolution<'_>,
     discarded: &mut [Option<Vec<bool>>],
 ) {
-    let mut dropped = Vec::new();
+    let mut dropped: Vec<InputSectionId> = Vec::new();
     let mut debug_candidates = Vec::new();
+    // References between unallocated sections, as (target, source).
+    let mut references: Vec<(InputSectionId, InputSectionId)> = Vec::new();
     for source @ (file, object) in files.iter().enumerate() {
-        mark_debug_candidates(object, file, pre, live, discarded, &mut debug_candidates);
+        mark_debug_candidates(object, file, pre, live, discarded, &mut debug_candidates, &mut dropped);
         if !object.name_flags.gc_metadata() {
             continue;
         }
@@ -324,23 +331,49 @@ fn sweep_metadata(
             let Ok(relocations) = object.relas_for(section) else {
                 continue;
             };
+            let id = InputSectionId::from_usize_unchecked(file, section);
             for relocation in relocations {
-                if let Some(target) = relocation_target(files, resolution, source, relocation.sym() as usize)
-                    && files[target.file().index()].sec_class[target.section().index()].alloc()
-                    && !live.get(target)
+                let Some(target) = relocation_target(files, resolution, source, relocation.sym() as usize) else {
+                    continue;
+                };
+                if !files[target.file().index()].sec_class[target.section().index()].alloc() {
+                    if target != id && references.last() != Some(&(target, id)) {
+                        references.push((target, id));
+                    }
+                } else if !live.get(target)
                     && !discarded[target.file().index()].as_ref().is_some_and(|mask| mask[target.section().index()])
                 {
-                    dropped.push((file, section));
+                    dropped.push(id);
                     break;
                 }
             }
         }
     }
-    for (file, section) in dropped {
-        discarded[file].get_or_insert_with(|| vec![false; files[file].sections.len()])[section] = true;
+    for id in &dropped {
+        let file = id.file().index();
+        discarded[file].get_or_insert_with(|| vec![false; files[file].sections.len()])[id.section().index()] = true;
     }
     if !debug_candidates.is_empty() {
-        debug::sweep(par, pre, live, files, resolution, discarded, debug_candidates);
+        debug::sweep(par, pre, live, files, resolution, discarded, &debug_candidates);
+    }
+    if references.is_empty() {
+        return;
+    }
+    dropped.extend(
+        debug_candidates
+            .into_iter()
+            .filter(|id| discarded[id.file().index()].as_ref().is_some_and(|mask| mask[id.section().index()])),
+    );
+    references.sort_unstable();
+    while let Some(target) = dropped.pop() {
+        let first = references.partition_point(|&(to, _)| to < target);
+        for &(_, source) in references[first..].iter().take_while(|&&(to, _)| to == target) {
+            let file = source.file().index();
+            let mask = discarded[file].get_or_insert_with(|| vec![false; files[file].sections.len()]);
+            if !std::mem::replace(&mut mask[source.section().index()], true) {
+                dropped.push(source);
+            }
+        }
     }
 }
 
