@@ -126,6 +126,7 @@ theorem prepared {files : Files} {j : Job} {p : Planned} {src : ScriptSource.Sta
       unfold StaticLink.join at joined
       obtain ⟨⟨_,_,_⟩,_,joined⟩ := run_bind joined
       obtain ⟨_,_,joined⟩ := run_bind joined
+      obtain ⟨_,_,joined⟩ := run_bind joined
       cases joined
       cases static
     obtain ⟨q,planned,_⟩ := run_bind made

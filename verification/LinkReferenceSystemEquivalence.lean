@@ -149,6 +149,7 @@ theorem plan_selects {j : Command.Job} {files : Files} {p : Selection} {x : Syst
   obtain ⟨⟨last,atoms⟩,trimmed,selected⟩ := CoreLink.bind_ok.mp selected
   cases selected
   obtain ⟨y,made,planned⟩ := CoreLink.bind_ok.mp planned
+  obtain ⟨_,_,planned⟩ := CoreLink.bind_ok.mp planned
   obtain ⟨a,b,c⟩ := prepare_selects settled trimmed made
   have : y = x ∧ notes.named = System.named inputs y.plan.link := by
     dsimp only at planned
@@ -227,6 +228,7 @@ private theorem prepared {j : Job} {files : Files} {x : SystemLink.Image} {stage
   cases same
   obtain ⟨own,informed,planned⟩ := CoreLink.bind_ok.mp planned
   obtain ⟨y,made,planned⟩ := CoreLink.bind_ok.mp planned
+  obtain ⟨_,_,planned⟩ := CoreLink.bind_ok.mp planned
   have : y = x := by
     dsimp only at planned
     split at planned

@@ -406,6 +406,41 @@ def metadata(bench):
         check((who, lld), command, ["--package-metadata=[1]", "-T", "discard.ld"], [])
 
 
+# Options of GNU ld, and whether they refuse an object that asks for an executable stack, and then a writable and executable segment.
+STRICT = [("", False), ("--error-{}", True), ("--error-{} --no-error-{}", False), ("--no-error-{} --error-{}", True),
+          ("--error-{} --no-warn-{}", False), ("--no-warn-{} --error-{}", False), ("--no-warn-{} --warn-{} --error-{}", True)]
+
+
+def strict(bench):
+    where = Path("strict")
+    where.mkdir()
+    for name, flags in (("plain", ""), ("stack", "x")):
+        (where/f"{name}.s").write_text(f'.globl _start\n_start: ret\n.data\n.quad 1\n.section .note.GNU-stack,"{flags}",@progbits\n')
+        run("as", str(where/f"{name}.s"), "-o", str(where/f"{name}.o"))
+    kinds = {"execstack": ["-pie --no-dynamic-linker", "-shared", "-r"], "rwx-segments": ["-N", "-N -shared"]}
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+
+    def link(command, *args):
+        return subprocess.run([*command, *args, "-o", where/"out"], text=True, capture_output=True, timeout=30)
+    for who, linker in (("reference", bench.linkers["reference"]), ("gnu", bench.linkers["gnu"]), ("bald", renamed)):
+        for subject, name in (("execstack", "stack"), ("rwx-segments", "plain")):
+            for options, refused in STRICT:
+                for kind in kinds[subject]:
+                    p = link([linker], *options.replace("{}", subject).split(), *kind.split(), where/f"{name}.o")
+                    require((p.returncode != 0) == refused, (who, options, subject, kind, p.stderr))
+            for kind in ("", "-shared"):
+                p = link([linker], f"--error-{subject}", *kind.split(), where/"plain.o")
+                require(p.returncode == 0, (who, subject, kind, p.stderr))
+        for word in ("execstack", "noexecstack"):
+            p = link([linker], "--error-execstack", "-z", word, where/"stack.o")
+            require(p.returncode == 0, (who, word, p.stderr))
+    for linker in ([bench.linkers["reference"], "--flavor", "ld.lld"], [bench.linkers["lld"]]):
+        for subject in kinds:
+            p = link(linker, f"--error-{subject}", where/"plain.o")
+            require(p.returncode != 0 and "--error-" in p.stderr, (linker, subject, p.stderr))
+
+
 # Options, and whether an undefined name is then allowed. The last word about it counts.
 UNDEFINED = [
     ("", False), ("-z undefs", True), ("-z undefs -z defs", False), ("--unresolved-symbols=ignore-all", True),
@@ -501,7 +536,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, undefined, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

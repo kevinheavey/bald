@@ -267,6 +267,13 @@ def package (m : SystemLink.Machine) (text : ByteArray) : Input :=
     sections := #[default,⟨1,".note.package",7,2,4,data.size,0,0,data,#[]⟩], symbols := #[default]
     comdats := [], groups := [], features := 3, markers := [], execStack := false, bytes := .empty, cuts := #[]}
 
+/-- What --error-execstack and --error-rwx-segments forbid. `asks` says that an input needs an executable stack, and
+that the command leaves it to them. -/
+def strictly (j : Job) (asks : Bool) (x : SystemLink.Image) : CoreLink.Result Unit := do
+  CoreLink.require (!(asks && j.strict "execstack")) "an input requires an executable stack, which --error-execstack forbids"
+  CoreLink.require (!(j.strict "rwx-segments" && x.layout.segments.any fun s => s.kind == 1 && s.flags &&& 3 == 3))
+    "a LOAD segment is writable and executable, which --error-rwx-segments forbids"
+
 /-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last,
 and then the note about the package. -/
 def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) := do
@@ -279,7 +286,7 @@ def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) 
 
 /-- The options that depend on the inputs. GNU ld makes the stack executable for an object that asks. -/
 def informed (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Options := do
-  let decided := o.lazy || j.given.any fun a => ["-z execstack","-z noexecstack"].contains a
+  let decided := o.lazy || j.stacked
   let asks := !decided && inputs.any asksForStack
   let asks ← if asks then (·.files.any (·.execStack)) <$> SystemLink.select o inputs else pure false
   return {o with execStack := o.execStack || asks,
@@ -313,7 +320,9 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let (inputs,report) ← match j.finish.icf with
       | some all => SystemLink.Finish.fold j.finish all o inputs
       | none => pure (inputs,"")
-    let x ← SystemLink.prepare (← informed j o inputs) inputs
+    let own ← informed j o inputs
+    let x ← SystemLink.prepare own inputs
+    let _ ← strictly j (own.execStack && !o.execStack) x
     let missing ← if o.report then (·.overlooked) <$> SystemLink.select o inputs else pure []
     let warnings := missing.map fun name => s!"undefined reference to `{name}'"
     let warnings := warnings ++ if o.orphans == .warn then x.orphans else []

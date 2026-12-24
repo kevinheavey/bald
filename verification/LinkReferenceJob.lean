@@ -197,6 +197,16 @@ def Job.wanted (j : Job) : SystemLink.Machine := (j.machine.bind SystemLink.Mach
 def Job.searchDirs (j : Job) : List String :=
   (j.dirs ++ if j.systemDirs then standardDirs j.wanted else []).map (ScriptSource.rooted j.sysroot)
 
+/-- GNU ld refuses what `--error-NAME` is about if that comes after every `--no-error-NAME`, and the last word about
+the warning is not `--no-warn-NAME`. The two pairs can stand in any order. -/
+def Job.strict (j : Job) (name : String) : Bool :=
+  let last := fun (names : List String) => j.given.reverse.find? names.contains
+  last ["--error-"++name,"--no-error-"++name] == some ("--error-"++name) &&
+    last ["--warn-"++name,"--no-warn-"++name,s!"--warn-{name}-objects"] != some ("--no-warn-"++name)
+
+/-- The command itself decides about the stack, whatever the objects ask for. -/
+def Job.stacked (j : Job) : Bool := j.given.any ["-z execstack","-z noexecstack"].contains
+
 /-- How a job notes `--strip-all` with `--emit-relocs`. -/
 def namelessRecords := "--strip-all with --emit-relocs"
 
@@ -211,7 +221,8 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "--depaudit","--Bgroup","--Bsymbolic-non-weak","--Bsymbolic-non-weak-functions","-z execstack","-z max-page-size",
   "-z undefs","-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
   "-z muldefs","-z dynamic-undefined-weak","-z nodynamic-undefined-weak","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419","--package-metadata",
-  "--Ttext","--Tdata","--Tbss","--section-start","--nmagic","--omagic"] ++ foreignSettings
+  "--Ttext","--Tdata","--Tbss","--section-start","--nmagic","--omagic",
+  "--error-execstack","--error-rwx-segments"] ++ foreignSettings
 
 /-- Settings of the finishing stage that the older dynamic command, which
 writes no symbol table, would have to ignore. -/
