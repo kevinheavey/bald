@@ -591,8 +591,16 @@ shows. It has a copy of the conditions, so change both together:
   closure `classify` of the serial binner are assumed. [OrphanNames](../verification/aeneas/OrphanNames.lean) proves that
   `default_orphan_name` gives every name the output section of the reference. Assumed is that both binners pass on its result (`Titled`),
   that no `.ctors` comes from a `crtbegin.o` or `crtend.o`, and that the command has no `-z keep-text-section-prefix`. With that
-  option Bald puts `.text.hot` apart. SHF_GNU_MBIND is left out.
-- Merged sections, COMMON symbols and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`).
+  option Bald puts `.text.hot` apart. The startup files of GCC 13 have no `.ctors`, and gcc and clang don't pass the option for a plain
+  C program, but nobody has counted this for the survey's links one by one. SHF_GNU_MBIND is left out.
+- `Separate.spare`, a condition of the claim, asks for equal permissions in an output section with `--gc-sections`. No survey link fails it, but
+  only 36 freestanding ones reach it. Still open: ask it only of sections that only GNU ld keeps (`Spared.Keeps`), and measure it on links with a C library.
+- LLD mode is open for the whole stage: `ArrangeClaims` is about GNU mode.
+- Merged sections and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`).
+- COMMON symbols go to the output section called `.bss` (`commons`). This is `common_output` in
+  [lib.rs](../crates/bald-layout-bin/src/lib.rs), which calls the proved `get_or_add`. [SharedSections](../verification/aeneas/SharedSections.lean) derives from it that
+  they meet the inputs that GNU ld puts there. That this section is writable and has room for them is assumed (`added`).
+  LARGE_COMMON symbols of the large code model are left out (`small`): Bald makes an input of its own for them.
 - The binners go through the files in order, and through the sections of each file (`visited`). [CommandOrder](../verification/aeneas/CommandOrder.lean)
   derives from it that constructors and the pieces of `.init` and `.fini` keep the order of the command line. For the serial binner these are
   the loops in `run` and `classify`, for the parallel one `ChunkPlaces.in_order` and the loop over `file_bins`.

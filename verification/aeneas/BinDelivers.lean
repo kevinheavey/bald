@@ -69,6 +69,9 @@ def pieces (meant : Place → Part) (mine : List Place) (tail : List Tail) : Lis
 /-- The program loads the input. The binners also store debug sections and others that no address leads to. -/
 def Loaded (a : Place) : Prop := a.1.flags.val &&& 2 = 2
 
+/-- A COMMON symbol. The reference gives it a part that belongs to no file. -/
+def Common (p : Part) : Prop := p.block.object.fileSlot = none
+
 /-- Section `k` of the binners as the finished layout has it. -/
 structure Made (last : OutSecs) (all : List Place) (meant : Place → Part) (t : Target) (out : Nat → Nat) (k : Nat)
     (o : Out) (mine : List Place) : Prop where
@@ -101,11 +104,16 @@ structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : B
   added : ∀ p, Copied s m t p → (∀ a ∈ all, Loaded a → meant a ≠ p) → ∃ o, s.outputs[out p.block.id]? = some o ∧
     Granted t (fun q => out q.block.id = out p.block.id) o.flags.val ∧ (o.sh_type.val = 8 → p.zeroFill = true) ∧
       (p.zeroFill = true → o.sh_type.val ≠ 8 → Named.mixed p.name = true)
-  /-- Merged parts and COMMON symbols meet the others as in GNU ld. -/
+  /-- Nothing is said about symbols of the large code model. -/
+  small : ∀ p ∈ t.job.parts, Common p → p.name ≠ LinkReserved.ascii ".lbss"
+  /-- COMMON symbols go to the output section called `.bss`, which `get_or_add` finds or adds after the binners. -/
+  commons : ∀ p ∈ t.job.parts, Common p → ∀ a ∈ all, Loaded a → (out p.block.id = out (meant a).block.id ↔ a.1.called.val = OutputLookup.word ".bss")
+  /-- Merged parts meet the others as in GNU ld. COMMON symbols also meet each other. -/
   others : ∀ p ∈ t.job.parts, ∀ q ∈ t.job.parts, ((∀ a ∈ all, Loaded a → meant a ≠ p) ∨ ∀ a ∈ all, Loaded a → meant a ≠ q) →
+    (Common p → ∀ a ∈ all, Loaded a → meant a ≠ q) → (Common q → ∀ a ∈ all, Loaded a → meant a ≠ p) →
     (out q.block.id = out p.block.id ↔ Named.together p q = true)
   /-- They also meet inputs that the reference leaves out. -/
-  near : ∀ p ∈ t.job.parts, (∀ a ∈ all, Loaded a → meant a ≠ p) → ∀ a ∈ all, Loaded a → out p.block.id = out (meant a).block.id →
+  near : ∀ p ∈ t.job.parts, ¬Common p → (∀ a ∈ all, Loaded a → meant a ≠ p) → ∀ a ∈ all, Loaded a → out p.block.id = out (meant a).block.id →
     Named.together p (meant a) = true
   lanes : ∀ p ∈ t.tls, Copied s m t p → 0 < p.size → ∀ o, s.outputs[out p.block.id]? = some o →
     Shown t.job.parts p o.flags.val ∧ LinkObjects.isTls o.flags.val = true
@@ -131,6 +139,7 @@ structure Delivered (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (
       ∀ i, i = 0 ∨ i = 2 → (Named.usual q.name).testBit i = true → o.flags.val.testBit i = true) ∨
     ∀ q ∈ t.job.parts, out q.block.id = out (meant a).block.id → 0 < q.size → partPermissions q = BaldStage.access o.flags.val
   /-- Thread-local data has output sections of its own. -/
+  meets : ∀ p ∈ t.job.parts, ∀ q ∈ t.job.parts, out q.block.id = out p.block.id ↔ Named.together p q = true
   alone : ∀ a ∈ all, Loaded a → meant a ∈ t.tls → ∀ p ∈ t.job.parts, out p.block.id ≠ out (meant a).block.id
   threads : ∀ p ∈ t.tls, LinkObjects.isTls p.flags = true
   tables : ∀ p, Copied s m t p → ∀ n, (BaldStage.cargo p,n) ∈ slotted (pieces meant (mine (out p.block.id)) (tail (out p.block.id))) → ∀ es,
@@ -148,19 +157,6 @@ structure Delivered (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (
 
 variable {d : Demand} {sizes : List Nat} {s : Sections} {m : Match} {b : Binding σ} {t : Target} {out : Nat → Nat}
   {last : OutSecs} {all : List Place} {meant : Place → Part} {mine : Nat → List Place} {tail : Nat → List Tail}
-
-/-- Parts meet in an output section as in GNU ld. -/
-theorem Kept.meets (D : Kept d sizes s m b t out last all meant mine tail) : ∀ p ∈ t.job.parts, ∀ q ∈ t.job.parts,
-    out q.block.id = out p.block.id ↔ Named.together p q = true := by
-  intro p mp q mq
-  by_cases both : (∃ a ∈ all, Loaded a ∧ meant a = p) ∧ ∃ a ∈ all, Loaded a ∧ meant a = q
-  · obtain ⟨⟨a,ma,la,rfl⟩,c,mc,lc,rfl⟩ := both
-    rw [D.numbers c mc a ma lc la,eq_comm]
-    exact BinRows.meets D.laid ma mc (D.means a ma la) (D.means c mc lc)
-  · refine D.others p mp q mq ?_
-    rcases Classical.not_and_iff_not_or_not.mp both with h | h
-    · exact .inl fun a ma la eq => h ⟨a,ma,la,eq⟩
-    · exact .inr fun a ma la eq => h ⟨a,ma,la,eq⟩
 
 /-- **What the steps after binning keep is enough for stage 83.** -/
 theorem rows_of_delivered (D : Delivered d sizes s m b t out last all meant mine tail) :
@@ -220,7 +216,7 @@ theorem rows_of_delivered (D : Delivered d sizes s m b t out last all meant mine
       · exact .inr same
     · obtain ⟨o,at_,granted,zero,mixed⟩ := D.added p c fun a ma la eq => stored ⟨a,ma,la,eq⟩
       exact ⟨o,at_,(D.room _ o at_).1,aligned at_,granted,fun mt live => D.lanes _ mt c live o at_,fun h _ => zero h,mixed⟩
-  meets := D.toKept.meets
+  meets := D.meets
   tables := D.tables
   generated := D.generated
   merging := D.merging
