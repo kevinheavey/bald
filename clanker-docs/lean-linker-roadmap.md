@@ -652,15 +652,13 @@ shows. It has a copy of the conditions, so change both together:
   the loops in `run` and `classify`, for the parallel one `ChunkPlaces.in_order` and the loop over `file_bins`.
 - Nothing sorts `.init` and `.fini`, as `place` in [lib.rs](../crates/bald-layout-bin-order/src/lib.rs) skips these names (`unsorted`). No
   constructor and no piece of `.init` or `.fini` is merged (`held`, `whole`).
-- Merged sections and COMMON symbols do not go to an output section with thread-local data (`Ran.others`).
-  [ThreadSections](../verification/aeneas/ThreadSections.lean) proves for the serial binner that no output section has inputs of both
-  kinds, and [RunKinds](../verification/aeneas/RunKinds.lean) for the parallel one, since `store`, `fill` and `store_run` refuse them.
 - Bald drops a section whose group lost, a section with SHF_EXCLUDE and unwind records before it bins the others (`wanted`). In
   `classify` in [lib.rs](../crates/bald-layout-bin-serial/src/lib.rs) these are `comdat_dropped`, `section_disposition_in` and `Item::EhFrame`.
   [LeftOut](../verification/aeneas/LeftOut.lean) derives from it that the reference leaves out only empty inputs, inputs that are neither
   writable nor executable, and those that only GNU ld keeps with `--gc-sections`. [SharedSections](../verification/aeneas/SharedSections.lean) derives from this
   and from `Separate`, a condition of the claim, that these inputs add no permission, that a section has its usual permissions,
-  and that the pieces of `.init` meet with nothing else beside them.
+  that the pieces of `.init` meet with nothing else beside them, and that thread-local data has output sections of its own. The binners
+  also check the last one ([ThreadSections](../verification/aeneas/ThreadSections.lean), [RunKinds](../verification/aeneas/RunKinds.lean)).
 - `meant` has the name, flags and size that the reference reads (`described`), and is the part of the program if there is one (`own`).
   This only says which part an input stands for.
 
