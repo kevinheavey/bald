@@ -31,12 +31,9 @@ theorem bit {f : Std.U64} {m : Std.U64} (k : Nat) (is : m.val = 2^k) : f &&& m �
 
 variable {l : bald_output_program_headers.ElfHeaderLayout} {a : BaldStage.Addresses} {n : Nat}
 
-/-- What RELRO asks of the layout. `LayoutRows.relro` gives it for the shipped code. -/
+/-- What RELRO asks of the layout. `HeaderHandover.fenced` gives it for a finished layout. -/
 def Protected (l : bald_output_program_headers.ElfHeaderLayout) (a : BaldStage.Addresses) : Prop := ∀ r, l.relro = some r →
-  (∀ o ∈ a.outputs, Lives o → o.addr.val < r.addr.val → o.addr.val + o.size.val ≤ r.addr.val / a.page * a.page) ∧
-  (∃ h ∈ a.loads, h.segment.vaddr ≤ r.addr.val ∧ r.addr.val < h.segment.vaddr + h.segment.memsz) ∧
-  ∀ h ∈ a.loads, h.segment.vaddr ≤ r.addr.val → r.addr.val < h.segment.vaddr + h.segment.filesz →
-    r.offset.val + h.segment.vaddr = h.segment.offset + r.addr.val
+  Fence a r.addr.val r.offset.val
 
 /-- `RelroPlace` proves this for the start that the layout gives and the place that `file_offset` finds. -/
 theorem relro {rules : bald_layout_builtin_step.plain.Rules} {T : Step.Section → bald_layout_builtin_step.plain.Traits}

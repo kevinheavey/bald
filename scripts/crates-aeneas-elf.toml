@@ -579,6 +579,15 @@ cases = "NoteCases"
 seconds = 100
 modules = { Straight = [], FileParts = [], NoteBytes = ["written"], HeaderRead = ["read_table", "read_header", "magic"], HeaderStage = ["table", "leaves", "headed"], HeaderImage = ["readable", "identified"], HeaderPlan = ["gives"], HeaderNote = ["noted"], HeaderClaims = ["claim"], LayoutRows = ["relro", "rowed"] }
 
+[output-header-layout]
+roots = ["crate::of"]
+include = ["bald_layout_types::_", "bald_layout_merge_types::_", "bald_output_program_headers::_", "bald_elf_types::_", "bald_elf_abi::Phdr", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_", "bald_layout_placement::Segment", "bald_layout_records::NoteSegment"]
+# The rest of `Layout`, which `of` does not read.
+arbitrary = true
+cases = "HeaderHandoverCases"
+uses = ["output-notes"]
+modules = { Straight = [], LoopRun = [], NameBytes = [], RelrOctets = [], HeaderHandover = ["handed", "fenced", "merged"] }
+
 [layout-assign-symbols]
 seconds = 120
 roots = ["crate::section_sym_value", "crate::last_fragment", "crate::symbol_starts", "crate::_::count", "crate::_::take", "crate::_::of"]

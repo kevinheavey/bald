@@ -161,6 +161,8 @@ FileAlign	layout-unloaded	src/lib.rs	start.checked_add(section.size)?	end.checke
 FileBack	layout-unloaded	src/lib.rs	align = align.max(section.align);	align = align.min(section.align);	some ([4099, 4096, 4096], 4104)	some ([4099, 4099, 4099], 4104)	FilePlaces	placed
 ThreadAlign	layout-default-order	src/lib.rs	if section.align < align {	if section.align > align {	some ([2, 1, 0], [64, 64, 1])	some ([2, 1, 0], [64, 8, 1])	DefaultOrder	arranged
 ThreadOnly	layout-default-order	src/lib.rs	if section.flags & SHF_TLS != 0 && section.align > align {	if section.align > align {	some ([2, 1, 0], [8, 16, 4096])	some ([2, 1, 0], [8, 4096, 4096])	DefaultOrder	arranged
+HandedRelro	output-header-layout	src/lib.rs	offset: state.relro_offset, addr: state.relro_addr,	offset: state.relro_addr, addr: state.relro_offset,	some (20, 10, 30)	some (10, 20, 30)	HeaderHandover	handed
+HandedProperty	output-header-layout	src/lib.rs	if output.flags & bald_elf_types::SHF_ALLOC != 0 &&	if output.flags & bald_elf_types::SHF_ALLOC == 0 &&	some 1	some 0	HeaderHandover	handed
 RelroAsked	layout-default-addresses	src/lib.rs	Some(start) if options.relro =>	Some(start) if !options.relro =>	some [0, 0, 0, 12288]	some [8192, 8192, 4096, 12288]	DefaultStage	assigned
 LoadedEnd	layout-default-addresses	src/lib.rs	let mut file = at.offset;	let mut file = options.headers;	some [8192, 8192, 4096, 12288]	some [8192, 8192, 4096, 176]	DefaultStage	assigned
 ValueStart	layout-assign-symbols	src/lib.rs	if start <= value {	if start < value {	some (7, 0)	some (40, 5)	SymbolValues	last_exact
