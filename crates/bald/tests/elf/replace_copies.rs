@@ -304,3 +304,42 @@ fn many_inline_functions_each_go_to_their_first_object() {
         assert_eq!(route(&log), "replace", "{log}");
     }
 }
+
+/// An edited object that names a library's variables through the GOT alone
+/// leaves each copied while another object reads it directly.
+#[test]
+fn many_library_variables_stay_copied_for_the_objects_that_read_them() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let names = ["environ", "stdin", "optarg", "stdout", "optind", "opterr", "stderr", "optopt"];
+    let direct = |names: &[&str]| -> (String, String) {
+        let declared = names.iter().map(|name| format!("extern \"C\" char {name};\n")).collect();
+        (declared, names.iter().map(|name| format!(" + ((long)&{name} == 5)")).collect())
+    };
+    let reads = |i: usize, names: &[&str]| {
+        let (declared, read) = direct(names);
+        compile_cxx(&t, &format!("f{i}.cc"), &unit(&declared, i, &format!("return x{read};")))
+    };
+    let through_got = |body: &str| {
+        let loads: String = names
+            .iter()
+            .map(|name| format!("asm volatile(\"movq {name}@GOTPCREL(%%rip), %%rax\" ::: \"rax\"); "))
+            .collect();
+        compile_cxx(&t, "f0.cc", &unit("", 0, &format!("{loads}{body}")))
+    };
+    let inputs = [
+        compile_cxx(&t, "main.cc", &main_of(3)),
+        through_got("return x;"),
+        reads(1, &names[..5]),
+        reads(2, &names[3..]),
+    ];
+    link(&t, &inputs, false);
+    through_got("return x * 3 + 1;");
+    relink_and_compare(&t, &inputs, "replace");
+    // The other still reads these two, and none the third.
+    reads(1, &names[..3]);
+    relink_and_compare(&t, &inputs, "replace");
+    reads(1, &names[..2]);
+    let (_, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "full", "{log}");
+    assert!(log.contains("the last direct read of optarg may have gone"), "{log}");
+}
