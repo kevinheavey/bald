@@ -8687,6 +8687,7 @@ version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
+ "bald-input-parse",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-bin-merge-core",
@@ -8694,7 +8695,9 @@ dependencies = [
  "bald-layout-mbind",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
