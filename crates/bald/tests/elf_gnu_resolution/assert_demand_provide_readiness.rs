@@ -240,3 +240,40 @@ fn gnu_static_empty_insert_section_with_an_align_after_rodata_settles() {
     assert_eq!(reference, "main\n", "GNU ld 2.44");
     assert_eq!(bald, reference, "an empty .hooks with a trailing ALIGN after .rodata links statically");
 }
+
+/// GNU ld 2.44 opens the inputs of an implicit script with `SECTIONS` after
+/// all others. An `ASSERT` alone does not have that effect: the libraries
+/// that such a script names keep its place in `DT_NEEDED`, which is the
+/// loader's search order.
+#[test]
+fn an_assert_in_a_library_script_leaves_its_inputs_in_place() {
+    skip_unless!(tools_available(&["gcc", "readelf"]));
+    let dir = &scratch_dir();
+    let files = [
+        ("real.c", "int real(void) { return 5; }\n"),
+        ("main.c", "int real(void);\nint main(void) { return real() - 5; }\n"),
+        ("libbefore.so", "ASSERT(1, \"never\")\nINPUT(-lreal)\n"),
+        ("libafter.so", "INPUT(-lreal)\nASSERT(1, \"never\")\n"),
+    ];
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).expect("write input");
+    }
+    let gcc = |args: &[&str]| run_ok(command_in("gcc", dir).args(args), "gcc");
+    gcc(&["-O1", "-fPIC", "-shared", "real.c", "-o", "libreal.so"]);
+    gcc(&["-O1", "-fPIE", "-c", "main.c"]);
+    let linkers = reference_gnu_ld().map(|ld| ("ref", ld)).into_iter().chain([("bald", bald_bfd_executable())]);
+    for (side, ld) in linkers {
+        let ld_dir = linker_dir(dir, side, &ld);
+        for library in ["-lbefore", "-lafter"] {
+            let out = dir.join(format!("{side}{library}"));
+            run_ok(
+                command_in("gcc", dir)
+                    .arg(format!("-B{}/", ld_dir.display()))
+                    .args(["-pie", "main.o", "-L.", library, "-o"])
+                    .arg(&out),
+                "gcc -pie",
+            );
+            assert_eq!(needed(&out), ["libreal.so", "libc.so.6"], "{side} {library}");
+        }
+    }
+}
