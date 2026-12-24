@@ -181,7 +181,7 @@ pub fn undeclared(
     if let Some(diagnostics) = diagnostics.filter(|_| lld) {
         reports = diagnostics.apply_error_limit(reports);
     }
-    let text = reports.join("\n");
+    let text = reports.join(if lld { "\n\n" } else { "\n" });
     Err(bald_error::message(bald_error_core::ErrorKind::InvalidInput, text).into_anyhow())
 }
 
@@ -605,7 +605,8 @@ pub fn check(
             diagnostics.set_error_dependencies(false);
             unreported = diagnostics.apply_error_limit(unreported);
         }
-        return Err(bald_error::invalid_invocation(unreported.join("\n")));
+        let text = unreported.join(if script.lld() { "\n\n" } else { "\n" });
+        return Err(bald_error::invalid_invocation(text));
     }
     Ok(())
 }

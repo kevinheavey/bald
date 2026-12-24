@@ -585,7 +585,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     if !(unresolved_errors.is_empty()) {
         return Err(bald_error::resolution(format!(
             "{}{}",
-            diagnostics.apply_error_limit(unresolved_errors.into_iter().map(|(_, m)| m).collect()).join("\n"),
+            diagnostics.apply_error_limit(unresolved_errors.into_iter().map(|(_, m)| m).collect()).join("\n\n"),
             if dynamic_errors {
                 "\nnote: --shared and --pie links import undefined symbols only with \
              --unresolved-symbols=import-dynamic"
@@ -640,7 +640,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 }
             }
         }
-        ensure!(errors.is_empty(), "{}", diagnostics.apply_error_limit(errors).join("\n"));
+        ensure!(errors.is_empty(), "{}", diagnostics.apply_error_limit(errors).join("\n\n"));
     }
     if opts.pic() {
         // Compilers do not put these in code; wasm-ld would write them
