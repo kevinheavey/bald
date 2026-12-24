@@ -178,14 +178,20 @@ pub fn configure_dynamic_sections(
             },
         );
     }
+    // PowerPC's loaders want their glink tags beside DT_PLTGOT, and SPARC's rewrites `.plt`.
+    let irelative_alone = plan.ifunc.in_jmprel
+        && plt.relocations.is_some()
+        && plt.sections.is_none()
+        && !(opts.arch.is_ppc64() || matches!(opts.arch, Arch::Ppc32 | Arch::Sparc64));
     let reserved_got_plt = if plt.sections.is_none()
-        && (!lld
-            && (opts.arch.is_aarch64()
-                || opts.arch.is_riscv()
-                || (opts.arch == Arch::X86_64 || plan.script.is_some()) && !got.entries.is_empty())
+        && (irelative_alone
+            || !lld
+                && (opts.arch.is_aarch64()
+                    || opts.arch.is_riscv()
+                    || (opts.arch == Arch::X86_64 || plan.script.is_some()) && !got.entries.is_empty())
             || resolution.lookup(b"_GLOBAL_OFFSET_TABLE_").is_some())
     {
-        bald_layout_dyn_plt::configure_reserved_got_plt(outsecs, opts.arch, !lld, plan.script)
+        bald_layout_dyn_plt::configure_reserved_got_plt(outsecs, opts.arch, !lld, irelative_alone, plan.script)
     } else {
         None
     };
@@ -193,7 +199,8 @@ pub fn configure_dynamic_sections(
     let (dt_flags, dt_flags_1) = configure_dynamic_flags(
         got,
         (opts.shared, opts.pie, lld, opts.arch),
-        policy.now,
+        // No slot is left to bind lazily, and a lazy loader may refuse IRELATIVE here (LoongArch).
+        policy.now || irelative_alone,
         opts.symbolic,
         policy.dt_flags | (u64::from(plan.counts.first_textrel.is_some() || lld && !policy.text) * DF_TEXTREL),
         policy.dt_flags_1,

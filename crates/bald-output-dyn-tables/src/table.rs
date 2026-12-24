@@ -190,6 +190,8 @@ pub fn write(
             } else {
                 push(&mut entries, DT_PLTGOT, got);
             }
+        } else if let Some(got) = sections.plt.reserved() {
+            push(&mut entries, DT_PLTGOT, section(got).addr);
         }
         if let Some(lazy) = sections.tlsdesc.as_deref().and_then(|plan| plan.lazy) {
             push(&mut entries, bald_tlsdesc_types::DT_TLSDESC_PLT, section(lazy.code).addr + lazy.code_offset);

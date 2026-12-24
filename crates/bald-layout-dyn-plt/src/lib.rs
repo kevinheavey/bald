@@ -220,16 +220,18 @@ pub fn configure_plt_relocations(
     }
 }
 
-/// Reserve the loader's GOT/PLT words without call entries. No PLT code or
-/// relocation tags exist.
+/// Reserve the loader's GOT/PLT words without call entries. `loader_fills`:
+/// DT_JMPREL exists for IRELATIVE records alone, and glibc then reads
+/// DT_PLTGOT, and on LoongArch and RISC-V writes the words it names.
 #[cold]
 pub fn configure_reserved_got_plt(
     outsecs: &mut OutSecs,
     arch: Arch,
     gnu: bool,
+    loader_fills: bool,
     script: Option<&bald_script_sections::Sections>,
 ) -> Option<OutputSectionId> {
-    if !(arch.is_x86_family() || gnu && arch.is_aarch64())
+    if !(arch.is_x86_family() || gnu && arch.is_aarch64() || loader_fills)
         || script.is_some_and(|script| {
             matches!(
                 script.place(script.linker_file(), b".got.plt", SHF_ALLOC | SHF_WRITE),

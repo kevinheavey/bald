@@ -521,7 +521,7 @@ pub fn build_dynamic_shape(
             || !lld && script.is_some()
             || access.get().lookup(b"_GLOBAL_OFFSET_TABLE_").is_some())
     {
-        configure_reserved_got_plt(outsecs, output.arch, !lld, script);
+        configure_reserved_got_plt(outsecs, output.arch, !lld, false, script);
     }
     if script.is_some()
         && !lld

@@ -478,6 +478,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   references), where they are 0. `-z nodynamic-undefined-weak` resolves them
   to zero; `-z dynamic-undefined-weak` requests loader binding. In LLD mode, a
   PIE with no DSO inputs resolves them to zero, as LLD 23 does.
+- `--pack-dyn-relocs=android` puts IRELATIVE records in `.rel[a].plt`, as LLD
+  does. Without PLT entries, `.got.plt` then holds only the loader's words
+  (LLD reserves too few on some targets), DT_PLTGOT names it, and
+  DF_BIND_NOW is set, which LLD leaves out: glibc writes those words when it
+  binds lazily (always on LoongArch and RISC-V), and its lazy LoongArch loader
+  refuses the records. PowerPC and SPARC get neither, as their loaders want
+  more than these words.
+- LLD's `--unique` keeps `.preinit_array`, `.init_array`, `.fini_array` and
+  `.ARM.exidx` whole. LLD 23 splits the arrays, and its programs crash.
 - IBT outputs get landing pads in the PLT with mold's layout.
 - `-z retpolineplt` (x86-64, i386) writes lld's retpoline PLT and retpoline
   IFUNC stubs; it outranks the IBT PLT, and `-z force-ibt`, `-z ibt` and
