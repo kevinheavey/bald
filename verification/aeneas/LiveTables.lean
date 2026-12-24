@@ -62,7 +62,7 @@ structure Swept (these dead : Place → Prop) (us : List (Parsed σ)) (live : Na
   beyond : ∀ n, ¬Real us n → live n.1 n.2 = true
 
 /-- Unwind records take no part in groups, have no followers, use no name like `__start_x`, and all their relocations are fields. -/
-structure Lone (es : List SectionBounds.Edge) (ps : List Part) : Prop where
+structure Sole (es : List SectionBounds.Edge) (ps : List Part) : Prop where
   bounds : ∀ p ∈ ps, p.block.unwind = true → ∀ e ∈ es, e.use p.block = false
   markers : ∀ p ∈ ps, p.block.unwind = true → p.block.markers = []
   groups : ∀ p ∈ ps, p.block.unwind = true → ∀ g ∈ p.block.object.sectionGroups, p.block.id ∉ g.sections
@@ -113,7 +113,7 @@ theorem owned_of_select {mode : ReadMode} {xs : List Absolute} {j : Job} (ok : s
 
 /-- Every step of the marking to a section that is no unwind record comes from another kept one. -/
 private theorem source_kept (ids : (ps.map (·.block.id)).Nodup) (owned : ∀ p ∈ ps, ∀ a ∈ p.block.sites, a.owner = p.block.id)
-    {es : List SectionBounds.Edge} (lone : Lone es ps) (owners : Owned gc opt i ps start) {x y : Nat} (reached : Reach (Broken.rooted gc opt i ps start).roots
+    {es : List SectionBounds.Edge} (lone : Sole es ps) (owners : Owned gc opt i ps start) {x y : Nat} (reached : Reach (Broken.rooted gc opt i ps start).roots
       (LinkPlan.edges (Broken.rooted gc opt i ps start) (winners i).find) x)
     (edge : (x,y) ∈ LinkPlan.edges (Broken.rooted gc opt i ps start) (winners i).find) {p : Part} (mem : p ∈ alive gc opt i ps start)
     (code : p.block.unwind = false) (is : p.block.id = y) : ∃ q ∈ alive gc opt i ps start, q.block.unwind = false ∧ q.block.id = x := by
@@ -183,7 +183,7 @@ theorem live_of_tables {d : Demand} {us : List (Parsed σ)} {m : Match}
     (described : ∀ p ∈ ps, ∀ n o, owner n o → Real us n → p.block.id = m.section n.1 n.2 → Real us o ∧ p.block.linkOrder = some (m.section o.1 o.2))
     (groups : ∀ n, Real us n → (∃ p ∈ ps, p.block.id = m.section n.1 n.2) → dropped n → Lost i ps (m.section n.1 n.2))
     (loaded : ∀ p ∈ ps, p.block.unwind = false → ∀ n, Real us n → p.block.id = m.section n.1 n.2 → collectable n)
-    (ids : (ps.map (·.block.id)).Nodup) (owned : ∀ p ∈ ps, ∀ a ∈ p.block.sites, a.owner = p.block.id) (lone : Lone es ps) :
+    (ids : (ps.map (·.block.id)).Nodup) (owned : ∀ p ∈ ps, ∀ a ∈ p.block.sites, a.owner = p.block.id) (lone : Sole es ps) :
     Live d us opt m live i ps := by
   constructor
   · intro start found owners p mem code file sec _ same

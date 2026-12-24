@@ -47,7 +47,7 @@ theorem Linking.kept_group (h : Linking x d raw us m b opt i ps) {p : Part} (mem
   intro gone
   exact whole (here ▸ (h.bound.groups n.1 n.2 (List.getElem?_eq_some_iff.mp parsed).choose ⟨p,mem,here⟩).2 gone)
 
-theorem Seat.keeps {n p idx old new f g} {u : Parsed σ} {s t} (seat : Seat x d raw us m n p idx old new f g u s t) :
+theorem PartHome.keeps {n p idx old new f g} {u : Parsed σ} {s t} (seat : PartHome x d raw us m n p idx old new f g u s t) :
     g.sections[m.place n.1 s.index]? = some t ∧ Edited.keeps old new f g s t = true := by
   obtain ⟨t₂,at₂,_,keep⟩ := seat.copy.moved.kept s seat.old seat.kept
   have := (numbered seat.copy.read seat.from_.here).2.1
@@ -55,7 +55,7 @@ theorem Seat.keeps {n p idx old new f g} {u : Parsed σ} {s t} (seat : Seat x d 
   cases this
   exact ⟨at₂,keep⟩
 
-theorem Seat.shows {n p idx old new f g} {u : Parsed σ} {s t} (seat : Seat x d raw us m n p idx old new f g u s t) :
+theorem PartHome.shows {n p idx old new f g} {u : Parsed σ} {s t} (seat : PartHome x d raw us m n p idx old new f g u s t) :
     Shows raw n old f s p.name ∧ s.flags = t.flags ∧ s.kind = t.kind := by
   obtain ⟨at_,keep⟩ := seat.keeps
   unfold Edited.keeps at keep
@@ -69,7 +69,7 @@ theorem Seat.shows {n p idx old new f g} {u : Parsed σ} {s t} (seat : Seat x d 
   rw [Sources.names_of (reading_plain d) made,Option.bind_some,show 64*t.index = t.index*64 from Nat.mul_comm ..,called]
   rfl
 
-theorem Seat.unread {n p idx old new f g} {u : Parsed σ} {s t} (seat : Seat x d raw us m n p idx old new f g u s t)
+theorem PartHome.unread {n p idx old new f g} {u : Parsed σ} {s t} (seat : PartHome x d raw us m n p idx old new f g u s t)
     (plain : p.block.unwind = false) : Edited.unwinds old f s = false := by
   obtain ⟨_,keep⟩ := seat.keeps
   unfold Edited.keeps at keep
