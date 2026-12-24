@@ -448,7 +448,8 @@ These functions of Bald have a theorem, for any input:
 * The step from the theorems in this table to `Marking`. [Graphed.rooted](../verification/aeneas/GcRoots.lean) gives it from the least set that
   `marking_exact` describes and these facts. Each has a theorem above about the function that fills the table, but nothing yet
   joins them, since the parsed files are different types in the proofs about Bald's functions and in the claims:
-  * `Graphed`: the graph has the rows that the scan left for each file, the parsed files say what the bytes say (`Agrees`), and a symbol leads
+  * `Graphed`: the graph has the rows that the scan left for each file, the parsed files say what the bytes say (`Agrees`; for the
+    relocations of loaded sections [Reads.uses](../verification/aeneas/GcRows.lean) has it from stage 79), and a symbol leads
     where [the binding of names](link-resolve.md#connection-to-bald-and-limits) says. For the last one, [Twins.found and
     Twins.leads](../verification/aeneas/GcObject.lean) show it if both translations hold the same parsed files (`Twin`) and if the table of targets
     has the section of each global's definition (`Goes`, from `targets_exact`). The rings are done, if each file has the one that `group_ring`
