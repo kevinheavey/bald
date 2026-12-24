@@ -29,4 +29,13 @@ def OverlapEnd : Option Bool :=
   | .ok b => some b
   | _ => none
 
+private def takes : Nat → Result FreeRooms → List (Option Nat)
+  | 0, _ => []
+  | k+1, f => match (do FreeRooms.take (← f) 32#u64 ⟨⟨16#u64,by decide⟩⟩).match with
+    | .ok (o,f) => o.map (·.val) :: takes k (ok f)
+    | _ => []
+
+/-- Two sections of 32 bytes share a place of 64. -/
+def OwnTail := takes 2 (FreeRooms.give ⟨⟨[],false⟩,none⟩ ⟨64#u64,0#u64⟩)
+
 end TakenSpansCases

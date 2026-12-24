@@ -90,9 +90,23 @@ cases = "FdeTableCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], RelativeWord = [], FdeTable = ["merged_exact", "retirement_exact", "retired_exact", "kept_live"] }
 
 [elf-replace-spans]
-roots = ["crate::ranges_overlap", "crate::Taken::push", "crate::Taken::meets"]
+roots = ["crate::ranges_overlap", "crate::Taken::push", "crate::Taken::meets", "crate::FreeRooms::give", "crate::FreeRooms::take", "crate::Room::new", "crate::cursor::Cursor::new", "crate::cursor::Cursor::next", "crate::cursor::Cursor::end", "crate::cursor::Cursor::take", "crate::cursor::Cursor::take_tail"]
+include = ["bald_arithmetic::_"]
 cases = "TakenSpansCases"
-modules = { Straight = [], TakenSpans = ["overlap_exact", "fresh_good", "push_good", "meets_exact"] }
+modules = { Straight = [], OverflowMode = [], SpanShape = [], LinkAllocationRefines = [], SpanRooms = [], SpanFront = [], IteratorStream = [], TakenSpans = ["overlap_exact", "fresh_good", "push_good", "meets_exact"], OwnRooms = ["given", "taken"] }
+
+# In Rust too, a set is a map without values.
+[elf-replace-spans.models]
+"alloc.collections.btree.set.BTreeSet" = "alloc.collections.btree.map.BTreeMap T Unit A"
+"alloc.collections.btree.set.Range" = "alloc.collections.btree.map.Range T Unit"
+"alloc.collections.btree.set.BTreeSetTGlobal.Insts.CoreDefaultDefault.default" = "alloc.collections.btree.map.BTreeMap.default T Unit"
+"alloc.collections.btree.set.BTreeSet.first" = "fun s => ok (s.entries.head?.map Prod.fst)"
+"alloc.collections.btree.set.BTreeSet.pop_first" = "fun s => ok (s.entries.head?.map Prod.fst, { s with entries := s.entries.tail })"
+"alloc.collections.btree.set.BTreeSet.insert" = "fun s x => do let (old, s) ← alloc.collections.btree.map.BTreeMap.insert coreallocAllocatorCloneInst corecmpOrdInst s x (); ok (old.isNone, s)"
+"alloc.collections.btree.set.BTreeSet.remove" = "fun s x => do let (old, s) ← alloc.collections.btree.map.BTreeMap.remove coreallocAllocatorCloneInst coreborrowBorrowInst corecmpOrdInst corecmpOrdInst1 s x; ok (old.isSome, s)"
+"alloc.collections.btree.set.BTreeSet.range" = "fun s r => alloc.collections.btree.map.BTreeMap.range coreallocAllocatorCloneInst corecmpOrdInst coreborrowBorrowInst corecmpOrdInst1 coreopsrangeRangeBoundsInst s r"
+"alloc.collections.btree.set.Range.Insts.CoreIterTraitsIteratorIteratorSharedAT.next" = "fun r => do let (x, r) ← alloc.collections.btree.map.Range.next r; ok (x.map Prod.fst, r)"
+"core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
 
 [elf-replace-copies]
 roots = ["crate::select_owner", "crate::entry::Pinned::publish"]
