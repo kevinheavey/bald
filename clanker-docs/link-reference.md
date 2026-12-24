@@ -353,6 +353,7 @@ functions of Bald have a theorem, for any input:
 | `mark_roots` | [mark_roots_exact](../verification/aeneas/RootMarks.lean) | The pinned sections that `Pins::is_root` accepts and the late roots are marked, no others, and each new one is on the worklist |
 | `Threads::follow_groups`, `drain_pre` | [groups_went, drain_went](../verification/aeneas/GroupThreads.lean) | A model of the threads, not the shipped code: in any interleaving they give what `Together` assumes, also if a load misses new marks |
 | `Activation` | [answers_live, answers_mark, answers_expand](../verification/aeneas/SharedMarks.lean) | The atomic marks answer as the fixpoint's theorems assume, in a memory that holds exactly the marks so far |
+| `gc_early`, `gc_drain` and `gc_finish` | [marking_exact](../verification/aeneas/MarkOrder.lean) | Their parts in order, written out by hand in `marking`: the marks at the end are the least set that holds the early and the late roots, is closed under the edges, and holds what kept metadata names |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
@@ -363,7 +364,8 @@ functions of Bald have a theorem, for any input:
   mark that it sets, and that the parallel sort of the waiting records sorts them. Aeneas does not show them.
 * That `LateMarks::mark_named` marks what kept metadata names, and that `Pins::is_root` asks what its theorem assumes.
 * Which globals are markers: `defined_markers` in `StartStop`.
-* That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
+* That `gc_early`, `gc_drain` and `gc_finish` do what `marking` says, and with the groups that arming makes (`arm_fdes`). [A harness](dyn-gc.md) compares
+  their marks with the reference on 20 links.
 * The driver can start marking before all names are bound (`Faithful.overlap` in
   [LinkRoutes](../verification/LinkRoutes.lean)). [tables_agree](../verification/aeneas/SameTargets.lean) shows that both
   markings see the same edges if later steps change neither the global of a symbol nor the section of a global, and
