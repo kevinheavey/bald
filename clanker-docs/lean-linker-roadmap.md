@@ -2148,8 +2148,9 @@ that use it come with stream 120.
 | `clear_header_tail`, `write` in `bald-plt-unwind` | "Unreachable", because they write through `ImageMut` |
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
-The Lean linker refuses a record after a zero word in an input `.eh_frame`. No linker makes that code unwindable: GNU ld warns and copies
-the section as it is, without a search table, and LLD and [Bald](compatibility.md) drop the record.
+A zero word in the middle of an input `.eh_frame` hides the records after it from the unwinder. `ld.lld -r` writes such a file if `crtend.o` is not the last input. No
+linker makes that code unwindable. The Lean linker, LLD 18 and Bald in GNU mode drop the records without a word. GNU ld warns, copies the section as it is and writes no
+search table. Bald in LLD mode [refuses the file](compatibility.md), as LLD 23 does.
 
 **Next**
 1. Join `FrameFile.collects` with what `Source` answers (`FrameSource`) and with `collect_with_policy`, as 88 did for sections with one header (`FrameSection`, `FrameSmallLink`).

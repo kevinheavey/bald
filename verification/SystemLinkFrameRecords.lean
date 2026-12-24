@@ -1,8 +1,8 @@
 import CoreLinkLoop
 import SystemLinkFrames
 
-/-! What the reader of `.eh_frame` finds: records one after another, with the relocations inside each, up to the end or to
-the zero words there. -/
+/-! What the reader of `.eh_frame` finds: records one after another, with the relocations inside each, up to the end or a
+zero word. -/
 namespace SystemLink.Frames
 open Relr.Elf CoreLink
 
@@ -13,13 +13,13 @@ structure Rows (c : Contribution) (first stop next after : Nat) (rs : Array Relo
   inside : ∀ i, next ≤ i → i < after → first ≤ c.relocs[i]!.offset ∧ c.relocs[i]!.offset < stop
   ends : after < c.relocs.size → stop ≤ c.relocs[after]!.offset
 
-/-- The words from `p` to the end are zero. -/
-def Zeros (c : Contribution) (m : Machine) (p : Nat) : Prop := ∀ k, p+4*k < c.data.size → p+4*k+4 ≤ c.data.size ∧ m.read c.data (p+4*k) 4 = 0
+/-- The records end at `p`: with the section, or at a zero word. -/
+def Ends (c : Contribution) (m : Machine) (p next : Nat) : Prop :=
+  c.data.size ≤ p ∧ next = c.relocs.size ∨ p+4 ≤ c.data.size ∧ m.read c.data p 4 = 0 ∧ ordered c p next = true
 
 /-- The records from `p` on, whose relocations start at number `next`. -/
 inductive Split (c : Contribution) (m : Machine) : Nat → Nat → List Record → Prop
-  /-- Only zero words are left, and no relocation. -/
-  | done {p} : Zeros c m p → Split c m p c.relocs.size []
+  | done {p next} : next ≤ c.relocs.size → Ends c m p next → Split c m p next []
   | more {p next after relocs rs} (len id : Nat) : m.read c.data p 4 = len → m.read c.data (p+4) 4 = id → 4 ≤ len → len < 0xfffffff0 →
       p+4+len ≤ c.data.size → id ≤ p+4 → Rows c (p+8) (p+4+len) next after relocs → Split c m (p+4+len) after rs →
       Split c m p next (⟨p,4+len,if id == 0 then none else some (p+4-id),relocs⟩ :: rs)
@@ -66,37 +66,8 @@ theorem rows (c : Contribution) (first stop : Nat) : ∀ (next : Nat) (out all :
       have := not_and.mp no lt
       omega
 
-/-- After a zero word, only others follow. -/
-private theorem zeros (c : Contribution) (m : Machine) : ∀ (n p next : Nat) (out all : Array Record), c.data.size-p = n →
-    recordsFrom c m p next true out = .ok all → all = out ∧ next = c.relocs.size ∧ Zeros c m p := by
-  intro n
-  induction n using Nat.strongRecOn with
-  | ind n ih =>
-  intro p next out all left run
-  rw [recordsFrom] at run
-  split at run
-  · rename_i inside
-    cases fit : require (p+4 ≤ c.data.size) "truncated .eh_frame record" with
-    | error e => simp [fit,bind,Except.bind] at run
-    | ok u =>
-    have fits : p+4 ≤ c.data.size := by simpa using require_ok.mp fit
-    simp only [fit,bind,Except.bind] at run
-    by_cases zero : m.read c.data p 4 = 0
-    · simp only [zero,beq_self_eq_true,ite_true] at run
-      obtain ⟨a,b,rest⟩ := ih (c.data.size-(p+4)) (by omega) (p+4) next out all rfl run
-      refine ⟨a,b,fun k low => ?_⟩
-      cases k with
-      | zero => exact ⟨by simpa using fits,by simpa using zero⟩
-      | succ k => have := rest k (by omega); rwa [show p+4+4*k = p+4*(k+1) by omega] at this
-    · simp [zero,require] at run
-  · cases ok_ : require (next == c.relocs.size) "unsorted .eh_frame relocations" with
-    | error e => simp [ok_,bind,Except.bind] at run
-    | ok u =>
-      simp only [ok_,bind,Except.bind,pure,Except.pure,Except.ok.injEq] at run
-      exact ⟨run.symm,by simpa using require_ok.mp ok_,fun k low => by omega⟩
-
 private theorem from_ (c : Contribution) (m : Machine) : ∀ (n p next : Nat) (out all : Array Record), c.data.size-p = n → next ≤ c.relocs.size →
-    recordsFrom c m p next false out = .ok all → ∃ rs : List Record, all = out ++ rs.toArray ∧ Split c m p next rs := by
+    recordsFrom c m p next out = .ok all → ∃ rs : List Record, all = out ++ rs.toArray ∧ Split c m p next rs := by
   intro n
   induction n using Nat.strongRecOn with
   | ind n ih =>
@@ -111,12 +82,12 @@ private theorem from_ (c : Contribution) (m : Machine) : ∀ (n p next : Nat) (o
     simp only [fit,bind,Except.bind] at run
     by_cases zero : m.read c.data p 4 = 0
     · simp only [zero,beq_self_eq_true,ite_true] at run
-      obtain ⟨rfl,rfl,rest⟩ := zeros c m _ (p+4) next out all rfl run
-      refine ⟨[],by simp,.done fun k low => ?_⟩
-      cases k with
-      | zero => exact ⟨by simpa using fits,by simpa using zero⟩
-      | succ k => have := rest k (by omega); rwa [show p+4+4*k = p+4*(k+1) by omega] at this
-    · simp only [beq_iff_eq,zero,ite_false,Bool.not_false,require,ite_true] at run
+      cases ok_ : require (ordered c p next) "unsorted .eh_frame relocations" with
+      | error e => simp [ok_] at run
+      | ok u =>
+        simp only [ok_,pure,Except.pure,Except.ok.injEq] at run
+        exact ⟨[],by simp [run],.done le (.inr ⟨fits,zero,by simpa using require_ok.mp ok_⟩)⟩
+    · simp only [beq_iff_eq,zero,ite_false,require] at run
       generalize len : m.read c.data p 4 = l at run zero
       generalize ident : m.read c.data (p+4) 4 = id at run
       split at run
@@ -148,13 +119,13 @@ private theorem from_ (c : Contribution) (m : Machine) : ∀ (n p next : Nat) (o
       simp only [ok_,bind,Except.bind,pure,Except.pure,Except.ok.injEq] at run
       have : next = c.relocs.size := by simpa using require_ok.mp ok_
       subst this
-      exact ⟨[],by simp [run],.done fun k low => by omega⟩
+      exact ⟨[],by simp [run],.done le (.inl ⟨by omega,rfl⟩)⟩
 
 /-- **The reader splits a section into records without gaps**, and each frame description names a header among them. -/
 theorem split {c : Contribution} {m : Machine} {rs : Array Record} (run : records c m = .ok rs) :
     Split c m 0 0 rs.toList ∧ ∀ r ∈ rs, ∀ at_, r.cie = some at_ → ∃ x ∈ rs, x.start = at_ ∧ x.cie = none := by
   unfold records at run
-  cases all : recordsFrom c m 0 0 false #[] with
+  cases all : recordsFrom c m 0 0 #[] with
   | error e => simp [all,bind,Except.bind] at run
   | ok out =>
   simp only [all,bind,Except.bind] at run
