@@ -138,8 +138,8 @@ with a full link byte by byte. `ld` starts Bald in LLD mode, like `ld.lld`; only
   removes this is patched where the code is, while a full link would now give room. Both files are correct.
 - As ld.lld, a full link refuses a relocation behind the last unwind record and a CIE version other than 1 and 3. A patch that
   lays the object out again accepted both. It now leaves them to a full link.
-- **Open:** in GNU mode a full link refuses unwind records whose ranges overlap. A patch in place does not notice that an edit
-  makes a range too long, and succeeds.
+- In GNU mode a full link refuses unwind records whose ranges overlap. Neither patch noticed an edit that makes a range too long.
+  Both now compare each longer or new range with the next row of the search table, and leave an overlap to a full link.
 
 ## The deleted Kani checks
 

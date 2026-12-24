@@ -57,7 +57,7 @@ def reference (e : Env V) : String → Option V
   | "&_16.secs" => takeAs (e.lookup "_16") .fp .sections
   | "&_9.sechash" => takeAs (e.lookup "_9") .blob .hashes
   | "&two-phase-mut _16.patch_windows" => takeAs (e.lookup "_16") .fp .maybeWindows
-  | "unsize_cast<&'1301 (dyn core::ops::function::Fn<(usize,), bool> + '1302), &bald_input_cache_patch::build_patch_file::{impl core::ops::function::Fn<(usize,), bool> for bald_input_cache_patch::build_patch_file::{closure}<'_0, '_1, '_2, '_3, '_4, '_5>}::{vtable}<'1333, '1334, '1335, '1336, '1337, '1338>>(move _24)" =>
+  | "unsize_cast<&'1362 (dyn core::ops::function::Fn<(usize,), bool> + '1363), &bald_input_cache_patch::build_patch_file::{impl core::ops::function::Fn<(usize,), bool> for bald_input_cache_patch::build_patch_file::{closure}<'_0, '_1, '_2, '_3, '_4, '_5>}::{vtable}<'1394, '1395, '1396, '1397, '1398, '1399>>(move _24)" =>
     takeAs (e.lookup "_24") .policy .predicate
   | s => do e.lookup (← borrowed s)
 

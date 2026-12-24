@@ -1833,6 +1833,18 @@ name = "bald-elf-replace-counters"
 version = "1.0.0"
 
 [[package]]
+name = "bald-elf-replace-eh"
+version = "24.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-eh-frame-read",
+ "bald-elf-replace-elf",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-elf-replace-elf"
 version = "27.0.0"
 dependencies = [
@@ -2461,6 +2473,7 @@ dependencies = [
  "bald-elf-code-fill",
  "bald-elf-drift",
  "bald-elf-incr-route",
+ "bald-elf-replace-eh",
  "bald-elf-types",
  "bald-elf64-view",
  "bald-incremental-slots",

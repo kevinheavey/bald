@@ -6663,6 +6663,7 @@ dependencies = [
  "bald-elf-code-fill",
  "bald-elf-drift",
  "bald-elf-incr-route",
+ "bald-elf-replace-eh",
  "bald-elf-types",
  "bald-elf64-view",
  "bald-incremental-slots",

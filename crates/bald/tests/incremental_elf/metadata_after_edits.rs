@@ -341,3 +341,56 @@ fn unwind_records_that_a_full_link_refuses_are_not_re_placed() {
         assert!(log.contains(error.unwrap_or("replace-link:")), "{log}");
     }
 }
+
+/// As GNU ld, a full link refuses unwind records whose ranges overlap. A
+/// patch can make one longer, but only up to the next function: in place, and
+/// where it lays the object out again, as for Clang's type of the section.
+#[test]
+fn an_edited_unwind_range_ends_before_the_next_function() {
+    use bald_test_support_incremental::{cache, compile_asm, fixture};
+    const PROGBITS: [u8; 4] = 1u32.to_le_bytes();
+    const X86_64_UNWIND: [u8; 4] = 0x7000_0001u32.to_le_bytes();
+    let bald = bald_test_support_base::bald_executable();
+    for (flavor, in_place) in [("ld.bfd", true), ("ld.bfd", false), ("ld.lld", true), ("ld.lld", false)] {
+        let temp = fixture();
+        let dir = temp.path();
+        let link = |fresh: bool| {
+            std::process::Command::new(&bald)
+                .current_dir(dir)
+                .args(["-flavor", flavor, "--no-fork", "--threads=1", "--stats", "--incremental", "--eh-frame-hdr"])
+                .args(["main.o", "-o", if fresh { "scratch/out" } else { "out" }])
+                .env("BALD_CACHE", cache(dir, fresh))
+                .output()
+                .unwrap()
+        };
+        // `_start` has eight bytes, and `next` follows it.
+        for (step, range) in [6, 8, 7, 9].into_iter().enumerate() {
+            let source = format!(
+                ".text\n.globl _start\n_start: xor %edi,%edi\nmov $60,%al\nsyscall\nnop\nnop\nnext: ret\n\
+                 .section .eh_frame,\"a\",@progbits\n.Lcie: .long 16\n.long 0\n.byte 1\n.string \"zR\"\n\
+                 .byte 1,0x78,16,1,0x1b,0x0c,7,8\n.long 16\n.long .-.Lcie\n.long _start-.\n.long {range}\n.long 0\n\
+                 .long 16\n.long .-.Lcie\n.long next-.\n.long 1\n.long 0\n.section .note.GNU-stack,\"\",@progbits\n"
+            );
+            compile_asm(dir, "x86_64-linux-gnu", "main", &source);
+            if in_place {
+                let mut object = std::fs::read(dir.join("main.o")).unwrap();
+                let at = object.windows(4).rposition(|bytes| *bytes == X86_64_UNWIND).unwrap();
+                object[at..at + 4].copy_from_slice(&PROGBITS);
+                std::fs::write(dir.join("main.o"), object).unwrap();
+            }
+            let (warm, cold) = (link(false), link(true));
+            let log = String::from_utf8_lossy(&warm.stderr);
+            let name = format!("{flavor} {in_place} {range}: {log}");
+            assert_eq!(cold.status.success(), range < 9 || flavor == "ld.lld", "{name}");
+            assert_eq!(warm.status.success(), cold.status.success(), "{name}");
+            assert_eq!(log.contains("patch-link:"), in_place && step != 0 && range < 9, "{name}");
+            if !cold.status.success() {
+                assert!(log.contains("overlapping FDEs"), "{name}");
+            } else if !in_place {
+                assert_eq!(log.contains("replace-link:"), step != 0, "{name}");
+            } else if range < 9 {
+                assert!(std::fs::read(dir.join("out")).unwrap() == std::fs::read(dir.join("scratch/out")).unwrap());
+            }
+        }
+    }
+}

@@ -886,6 +886,11 @@ pub fn build_patch_file(
                 relas.push((rd_u64(r, 0)?, width));
             }
         }
+        let records = eh.fdes.iter().zip(&pb.fdes).filter_map(|(new, old)| {
+            let at = sec.body.offset + new.in_off as usize;
+            Some((old.out_off?, data.get(at..at + new.len as usize)?))
+        });
+        bald_elf_replace_eh::ranges::fit(output, records).then_some(())?;
         for (nf, of) in eh.fdes.iter().zip(&pb.fdes) {
             if nf.in_off != of.in_off || nf.len != of.len {
                 return None;
