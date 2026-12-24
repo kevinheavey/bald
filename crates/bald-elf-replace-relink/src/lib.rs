@@ -364,11 +364,12 @@ fn place(
     let remembered: Vec<(String, u64)> = remembered.into_iter().chain(noted).collect();
     let file =
         std::fs::OpenOptions::new().read(true).write(true).open(output).map_err(|_| "the output cannot be opened")?;
+    // Read-only on macOS: see `bald_wasm_replace_relink`. A second open would refuse Linux's lease.
+    let view = if cfg!(target_os = "macos") { std::fs::File::open(output) } else { file.try_clone() };
     // SAFETY: the output, whose identity is checked once it is staged; the patch reads it before it writes anything.
-    let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| "the output cannot be mapped")?;
+    let map = view.and_then(|view| unsafe { memmap2::Mmap::map(&view) }).map_err(|_| "the output cannot be mapped")?;
     let image: &[u8] = &map;
-    // Null archive edits recover no old owner, so they never load this proof.
-    // Every real cache owner shares one generation-checked lazy result.
+    // Null archive edits never load this proof. Real cache owners share one generation-checked lazy result.
     let hidden_call_proof = bald_par::Once::new();
     let load_hidden_calls = || {
         hidden_call_proof
