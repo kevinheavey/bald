@@ -291,7 +291,7 @@ def reject(ref, start, first, init):
         x: .skip 2147483649
     """)
     for inputs, error in [
-        ([first, plain], "inconsistent TLS"),
+        ([first, plain], "disagrees about whether x is thread-local"),
         ([wrong, init], "inconsistent TLS"),
         ([first, huge], "unrepresentable"),
     ]:
