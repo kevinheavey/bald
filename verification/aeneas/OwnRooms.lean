@@ -1,6 +1,8 @@
 import SpanRooms
 import Straight
 import IteratorStream
+import SpanFront
+import ReplacedRooms
 
 /-! The places that an object leaves, which its new sections take again. Each section gets aligned room inside of one place,
 and no two get the same byte. -/
@@ -392,7 +394,53 @@ theorem taken {f : FreeRooms} (tidy : Tidy f) (n : Std.U64) (a : Alignment) (few
             exact Straight.pass (set_remove run) _
           · have := good.next; have := good.stop; omega
 
+/-! ## The claims that the join of the places reads (`ReplacedRooms`) -/
+
+def span (r : Room) : ReplacedRooms.Span := ⟨r.start.val,r.start.val + r.size.val⟩
+
+theorem Tidy.spans {f : FreeRooms} (tidy : Tidy f) : ((rooms f).map span).Pairwise ReplacedRooms.Apart := by
+  have distinct : (rooms f).Pairwise (· ≠ ·) := by
+    unfold rooms
+    rw [List.pairwise_map]
+    exact tidy.sorted.imp fun lt eq => by rw [eq] at lt; omega
+  rw [List.pairwise_map]
+  exact List.Pairwise.imp_of_mem (fun a b ne => tidy.apart _ a _ b ne) distinct
+
+/-- A section that takes an old place of its object makes the claim `again`. -/
+theorem again_claims {f : FreeRooms} (tidy : Tidy f) (n : Std.U64) (a : Alignment) (few : (rooms f).length ≤ Std.Usize.max)
+    {p : Std.U64} {f' : FreeRooms} (ran : f.take n a = ok (some p,f')) (l : ReplacedRooms.Land) (s : ReplacedRooms.State)
+    (is : s.free = (rooms f).map span) :
+    ReplacedRooms.Claims l s ⟨p.val,p.val + n.val⟩
+      { s with claimed := ⟨p.val,p.val + n.val⟩ :: s.claimed, free := (rooms f').map span } := by
+  obtain ⟨o,g,run,tidy',_,post⟩ := taken tidy n a few
+  obtain ⟨rfl,rfl⟩ : o = some p ∧ g = f' := by rw [run] at ran; simpa using ran
+  obtain ⟨r,mem,low,high,_,cut⟩ := post
+  refine .again s _ (span r) _ (by rw [is]; exact List.mem_map_of_mem mem) ⟨low,high⟩ ?_ tidy'.spans
+  intro x hx
+  obtain ⟨y,hy,rfl⟩ := List.mem_map.mp hx
+  rcases cut y hy with ⟨old,ne⟩ | ⟨after,stop⟩
+  · exact .inl ⟨by rw [is]; exact List.mem_map_of_mem old,tidy.apart y old r mem ne⟩
+  · exact .inr ⟨⟨by simp only [span]; omega,by simp only [span]; omega⟩,after⟩
+
+/-- A section that goes to the unused end of a segment makes the claim `fresh`, at its alignment. -/
+theorem fresh_claims (c : cursor.Cursor) (n a : Std.U64) (valid : c.next ≤ c.end) {p : Std.U64} {c' : cursor.Cursor}
+    (ran : c.take n a = ok (.Ok p,c')) (l : ReplacedRooms.Land) (s : ReplacedRooms.State) (before after : List ReplacedRooms.Span)
+    (is : s.unused = before ++ ⟨c.next.val,c.end.val⟩ :: after) :
+    max a.val 1 ∣ p.val ∧ ReplacedRooms.Claims l s ⟨p.val,p.val + n.val⟩
+      { s with claimed := ⟨p.val,p.val + n.val⟩ :: s.claimed, unused := before ++ ⟨c'.next.val,c'.end.val⟩ :: after } := by
+  obtain ⟨⟨o,d⟩,run,post⟩ := returns (appendExact c n a valid)
+  obtain ⟨rfl,rfl⟩ : o = .Ok p ∧ d = c' := by rw [run] at ran; simpa using ran
+  obtain ⟨⟨low,dvd,_⟩,next,within,stop⟩ := post
+  have within : d.next.val ≤ d.end.val := within
+  have stop : d.end.val = c.end.val := congrArg UScalar.val stop
+  simp only at next low dvd
+  refine ⟨Nat.dvd_of_mod_eq_zero (by simpa [Mir.Request.a,Nat.max_comm] using dvd),?_⟩
+  rw [next,stop]
+  exact .fresh s _ before after ⟨c.next.val,c.end.val⟩ is ⟨low,by simp only; omega⟩ (Nat.le_add_right _ _)
+
 #print axioms given
 #print axioms taken
+#print axioms again_claims
+#print axioms fresh_claims
 
 end OwnRooms
