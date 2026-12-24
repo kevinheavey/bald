@@ -142,7 +142,12 @@ theorem unknown {n v : Str} (h : (!choices.any (n = lit ·.1) && !bases.any (n =
   have none_ : pick choices n = none := by
     rw [← Option.not_isSome_iff_eq_none,pick_lit fun r m => (short_choices r m).1]
     simpa using h
-  simp only [bald_args_tables.choice.set,parse_choice,far,↓reduceIte,none_,Option.bind_none,bind_ok]
+  have build : n ≠ str "--build-id" := by
+    rw [str_lit (by decide +kernel)]
+    simp only [choices,List.any_cons,List.any_nil,Bool.or_eq_false_iff,decide_eq_false_iff_not] at h
+    exact h.2.2.2.2.1
+  simp only [bald_args_tables.choice.set,core.str.traits.PartialEqStr.eq,toStr_str,build,decide_false,Bool.false_eq_true,
+    parse_choice,far,↓reduceIte,none_,Option.bind_none,bind_ok]
 
 theorem choose_none {a : Str} (q : quiet a = true) (next : Option Str) (b : Bald σ) :
     choose a next b.input b.common b.layout b.link = ok (0#usize,b.input,b.common,b.layout,b.link) := by
@@ -729,7 +734,19 @@ theorem chosen_value {w x : String} {c : Choice} (h : choice w x = some c) {v : 
     have all : ∀ r ∈ choices, bases.any (lit r.1 = lit ·) = false := by decide +kernel
     rw [based_lit,all _ (lookup_mem option)]
     exact Bool.false_ne_true
-  simp only [bald_args_tables.choice.set,parse_choice,far,↓reduceIte,found,bind_ok,made]
+  have plain : ∀ r ∈ choices, r.1 = "--build-id" → ∀ x ∈ r.2, x.1.toByteArray.data.toList.head? ≠ some 48 := by decide +kernel
+  by_cases build : w = "--build-id"
+  · have none_ := CommandIdentity.no_bytes t (plain _ (lookup_mem option) build _ (lookup_mem value))
+    subst build
+    simp only [bald_args_tables.choice.set,core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),
+      decide_true,none_,parse_choice,far,↓reduceIte,found,bind_ok,made]
+    rfl
+  have other : lit w ≠ str "--build-id" := by
+    have all : ∀ r ∈ choices, r.1 ≠ "--build-id" → lit r.1 ≠ lit "--build-id" := by decide +kernel
+    rw [str_lit (by decide +kernel)]
+    exact all _ (lookup_mem option) build
+  simp only [bald_args_tables.choice.set,core.str.traits.PartialEqStr.eq,toStr_str,other,decide_false,Bool.false_eq_true,
+    parse_choice,far,↓reduceIte,found,bind_ok,made]
   rfl
 
 /-- `choice::set` for an address. -/
@@ -742,7 +759,12 @@ theorem based_value {w x : String} {n : Nat} (h : w ∈ bases) (read : hexadecim
   have near : lit w = str "--image-base" ∨ lit w = str "-Ttext-segment" := by
     rw [based_lit,List.any_eq_true]
     exact ⟨w,h,by simp⟩
-  simp only [bald_args_tables.choice.set,parse_choice,near,↓reduceIte,made,bind_ok,Option.map_some,set]
+  have other : lit w ≠ str "--build-id" := by
+    have all : ∀ w ∈ bases, lit w ≠ lit "--build-id" := by decide +kernel
+    rw [str_lit (by decide +kernel)]
+    exact all w h
+  simp only [bald_args_tables.choice.set,core.str.traits.PartialEqStr.eq,toStr_str,other,decide_false,Bool.false_eq_true,
+    parse_choice,near,↓reduceIte,made,bind_ok,Option.map_some,set]
   rfl
 
 /-! The loop. -/
@@ -1104,6 +1126,17 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     refine ⟨b',reads_one (word_ask first (by rw [quiet,cut]; exact q) ?_ (by simp)) run,rest⟩
     unfold ask
     simp [lld_none h,parse_request,none_,(once_eq _).1,cut,made]
+  | @identity x id _ _ read' _ ih =>
+    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rw [CommandIdentity.read_identity _ _ _ read'] at e
+    obtain ⟨v,first,cut,value,_⟩ := long_word (by decide +kernel) text
+    obtain ⟨layout,made,same,room⟩ := CommandIdentity.set_identity value read' (noted_carries h "build-id")
+    obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
+    rw [str_lit (by decide +kernel)] at made
+    refine ⟨b',reads_one (word_choice first ?_ (by simp)) run,rest⟩
+    unfold choose
+    rw [(once_eq _).1,cut]
+    simp [made]
   | @base w x n' _ _ named read' _ ih =>
     rintro _ s t b (_ | ⟨text,texts⟩) e h r
     obtain ⟨n,read⟩ := read_base named

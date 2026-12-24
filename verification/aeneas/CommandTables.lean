@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 open bald_args CommandWords
 open bald_args_tables.settings (Setting)
 open bald_args_tables.named (Named)
-open bald_args_tables (choice.folding choice.identity choice.packing choice.compression)
+open bald_args_tables (choice.folding choice.hash choice.packing choice.compression)
 open bald_args_tables.choice (Choice)
 open bald_args_tables.feature (Feature)
 open bald_args_tables.request (Request)
@@ -158,7 +158,7 @@ theorem parse_choice (a x : Str) : Choice.parse a x = if a = str "--image-base" 
       cases v <;> simp [core.option.Try.branch]
   rw [ite_eq_right base]
   obtain ⟨n1,n2⟩ := not_or.mp base
-  simp only [n1,n2,↓reduceIte,Choice.parse,choice.folding,choice.identity,choice.packing,choice.compression,
+  simp only [n1,n2,↓reduceIte,Choice.parse,choice.folding,choice.hash,choice.packing,choice.compression,
     bald_args_values.hash_style,bald_args_values.orphans,bald_args_values.unresolved,
     core.str.traits.PartialEqStr.eq,bind_ok,choices,pick,decide_eq_true_eq,toStr_str]
   repeat' split

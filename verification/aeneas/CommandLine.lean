@@ -1,4 +1,5 @@
 import CommandRequests
+import CommandIdentity
 
 /-! The covered command lines, and what one word of them keeps alike in the two programs. -/
 open Aeneas Aeneas.Std Result
@@ -37,6 +38,7 @@ inductive Covered : List String → Prop
   | request {w o ws} : requests.lookup w = some o → Covered ws → Covered (w::ws)
   /-- The other handlers split a list of archives. -/
   | asked {w x ws} : w ∈ askers → CommandRequests.fine w x → Covered ws → Covered (w::x::ws)
+  | identity {x id ws} : LinkFinish.hexBytes x = .ok id → Covered ws → Covered (("--build-id" ++ "=" ++ ("0x" ++ x))::ws)
   | level {w ws} : w ∈ levels → Covered ws → Covered (w::ws)
   /-- GCC names its plugin in every link. -/
   | plugin {x ws} : Covered ws → Covered ("-plugin"::x::ws)

@@ -66,7 +66,7 @@ theorem mode_set (u : bald_args_unresolved.UnresolvedPolicy) (s : State) {m : ba
       · exact ⟨⟨rfl,rfl⟩,rfl⟩)
 
 /-- `carried%` for an option that changes `finish`, or how the dynamic linker is named. -/
-local macro "settled% " h:ident f:term:max l:term:max m:term:max : term => `(Carries.mk
+macro "settled% " h:ident f:term:max l:term:max m:term:max : term => `(Carries.mk
   ⟨($h).inputs.argv,($h).inputs.settings,($h).inputs.plain,($h).inputs.saved,($h).inputs.coff,($h).inputs.lib,
     ($h).inputs.matched,($h).inputs.depth,($h).inputs.items⟩
   ⟨($h).elf.1,($h).elf.2.1,($h).elf.2.2⟩ ($h).kind ($h).output ($h).entry ($h).dirs ($h).forced ($h).gc ($h).header $f

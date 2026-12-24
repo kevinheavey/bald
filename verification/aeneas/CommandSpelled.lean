@@ -34,6 +34,8 @@ inductive Spelled : List String → List String → Prop
   | request {w o raw ws} : requests.lookup w = some o → Spelled raw ws → Spelled (w::raw) (w::ws)
   | asked {w x raw ws} : w ∈ askers → CommandRequests.fine w x → Spelled raw ws → Spelled (w::x::raw) (w::x::ws)
   | equal {w x raw ws} : w ∈ askers → CommandRequests.fine w x → Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) (w::x::ws)
+  | identity {x id raw ws} : LinkFinish.hexBytes x = .ok id → Spelled raw ws →
+      Spelled (("--build-id" ++ "=" ++ ("0x" ++ x))::raw) (("--build-id" ++ "=" ++ ("0x" ++ x))::ws)
   | level {w raw ws} : w ∈ levels → Spelled raw ws → Spelled (w::raw) (w::ws)
   | plugin {x raw ws} : Spelled raw ws → Spelled ("-plugin"::x::raw) ("-plugin"::x::ws)
   | hint {x raw ws} : Spelled raw ws → Spelled (("-plugin-opt=" ++ x)::raw) (("-plugin-opt=" ++ x)::ws)
@@ -62,6 +64,7 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | request a _ ih => exact .request a ih
   | asked a f _ ih => exact .asked a f ih
   | equal a f _ ih => exact .asked a f ih
+  | identity a _ ih => exact .identity a ih
   | base a n _ ih => exact .base a n ih
   | away a n _ ih => exact .base a n ih
   | apart a f _ _ ih => exact .named a f ih
@@ -103,6 +106,7 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
   | request a _ ih => intro s; obtain ⟨n,read⟩ := CommandRequests.read_request (lookup_mem a); rw [read,read,ih]
   | asked a f _ ih => intro s; obtain ⟨n,read⟩ := CommandRequests.read_asked a; rw [(read _ _ _ f).1,(read _ _ _ f).1,funext ih]
   | equal a f _ ih => intro s; obtain ⟨n,read⟩ := CommandRequests.read_asked a; rw [(read _ _ _ f).2,(read _ _ _ f).1,funext ih]
+  | identity a _ ih => intro s; rw [CommandIdentity.read_identity _ _ _ a,CommandIdentity.read_identity _ _ _ a,ih]
   | base a _ _ ih => intro s; obtain ⟨n,read⟩ := read_base a; rw [(read _ _ _).2,(read _ _ _).2,funext ih]
   | away a _ _ ih => intro s; obtain ⟨n,read⟩ := read_base a; rw [(read _ _ _).1,(read _ _ _).2,funext ih]
   | divided o a _ ih =>
@@ -245,6 +249,29 @@ theorem of_equals {w p} (h : equals w = some p) : w = p.1 ++ "=" ++ p.2 ∧ p.1 
     · cases h
   · cases h
 
+/-- The digits of a build ID, if the word has one. -/
+def digits? (w : String) : Option String := match cut w with
+  | ("--build-id",some v) =>
+    let x := String.ofList (v.toList.drop 2)
+    if "0x" ++ x = v ∧ (LinkFinish.hexBytes x).toOption.isSome then some x else none
+  | _ => none
+
+theorem of_digits {w x : String} (h : digits? w = some x) :
+    w = "--build-id" ++ "=" ++ ("0x" ++ x) ∧ ∃ id, LinkFinish.hexBytes x = .ok id := by
+  unfold digits? at h
+  split at h
+  · rename_i v e
+    simp only at h
+    split at h
+    · rename_i f
+      cases h
+      refine ⟨by rw [f.1]; exact of_cut e,?_⟩
+      cases made : LinkFinish.hexBytes (String.ofList (v.toList.drop 2)) with
+      | ok id => exact ⟨id,rfl⟩
+      | error _ => rw [made] at f; cases f.2
+    · cases h
+  · cases h
+
 /-- The option in `choices` and its value, if the word is one of them. -/
 def paired (w : String) : Option (String × String) :=
   ((choices.flatMap fun r => r.2.map (r.1,·.1)).filter (·.2 ≠ "zstd")).find? fun p => decide (p.1 ++ "=" ++ p.2 = w)
@@ -272,7 +299,7 @@ def spell : List String → Option (List String)
     if let some (n,v) := equals w then (spell raw).map (n::v::·)
     else if isFile w || (scopes.lookup w).isSome || (sections.lookup w).isSome || (removals.lookup w).isSome ||
         (kinds.lookup w).isSome || (settings.lookup w).isSome || w ∈ levels || "-plugin-opt=".toList.isPrefixOf w.toList ||
-        (paired w).isSome || (based? w).isSome || (requests.lookup w).isSome then (spell raw).map (w::·)
+        (paired w).isSome || (based? w).isSome || (requests.lookup w).isSome || (digits? w).isSome then (spell raw).map (w::·)
     else match raw with
       | x::rest =>
         if (operands.lookup w).isSome || (names.lookup w).any (full · x) || w = "-plugin" || w = "-m" ∧ (targets.lookup x).isSome ||
@@ -349,7 +376,7 @@ theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled r
       obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
       have rest := of_spell rest
       simp only [Bool.or_eq_true,decide_eq_true_eq] at one
-      obtain (((((((((one | one) | one) | one) | one) | one) | one) | one) | one) | one) | one := one
+      obtain ((((((((((one | one) | one) | one) | one) | one) | one) | one) | one) | one) | one) | one := one
       · exact .file one rest
       · obtain ⟨_,e⟩ := get one; exact .scope e rest
       · obtain ⟨_,e⟩ := get one; exact .kept e rest
@@ -366,6 +393,7 @@ theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled r
         obtain ⟨rfl,named,_,read⟩ := of_based e
         exact .base named read rest
       · obtain ⟨_,e⟩ := get one; exact .request e rest
+      · obtain ⟨_,e⟩ := get one; obtain ⟨rfl,_,made⟩ := of_digits e; exact .identity made rest
     · split at h
       · rename_i x rest
         split at h

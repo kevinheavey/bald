@@ -184,5 +184,8 @@ def VersionsKept := line [toStr "--version-script",word] fun p =>
   p.dynamic.exports.val.map fun | .Versions x => text x.path | _ => []
 def NumberDefined := line [toStr "--defsym=c=6"] fun p =>
   p.dynamic.exports.val.map fun | .Definition d => (text d.name,d.value.val) | _ => ([],0)
+def IdentityBytes := line [toStr "--build-id=0x1c"] fun p => match p.layout.build_id with
+  | .Selected (.Hex x) => number x.val
+  | _ => []
 
 end CommandCases
