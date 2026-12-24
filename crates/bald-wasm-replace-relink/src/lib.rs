@@ -176,9 +176,13 @@ fn relink(
     rebuilt.check(opts, &state, &replaced)?;
     let mut inputs: Vec<(String, &[u8])> = files.iter().map(|f| (f.path.clone(), f.data)).collect();
     inputs.append(&mut rebuilt.inputs);
+    // Through a descriptor that cannot write: macOS gives a file new times
+    // when a shared view made through one that can is unmapped, and the next
+    // link would not know the output of a re-place declined below.
+    let view = std::fs::File::open(&opts.module.output).map_err(|_| String::from("the output cannot be opened"))?;
     // SAFETY: a read-only view of the output this process alone writes,
     // dropped before the patch is written.
-    let image = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| String::from("the output cannot be mapped"))?;
+    let image = unsafe { memmap2::Mmap::map(&view) }.map_err(|_| String::from("the output cannot be mapped"))?;
     // Unchanged inputs, mapped once a patch needs one.
     let link_inputs = inputs::LinkInputs::new(opts);
     let recorded = |unique: &str| match keys.get(&members::key(unique)?)? {
@@ -187,7 +191,7 @@ fn relink(
     };
     let pulls = inputs::Pulls::new(&link_inputs, &recorded);
     let planned = bald_wasm_replace::plan::plan(opts, &image, &state, &replaced, &inputs, &pulls)?;
-    drop((image, pulls));
+    drop((image, view, pulls));
     let (mut file, mut writes) = (file, planned.writes);
     // The ID hashes the image as re-placed, as a fresh link's would.
     if let Some(id) = &opts.build_id {
