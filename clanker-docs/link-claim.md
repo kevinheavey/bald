@@ -42,12 +42,12 @@ lines. On 2026-12-24:
 
 | Statement | Lines |
 | --- | --- |
-| `Equivalent`, the claim before stream 118 | 26,534 |
-| `Equivalence`, the claim for all kinds | 26,625 |
-| The reference linker, which both include | 25,874 |
-| The conditions of the first half, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 22,985 |
-| The same for the second half (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,573 |
-| `Means` alone | 2,271 |
+| `Equivalent`, the claim before stream 118 | 26,780 |
+| `Equivalence`, the claim for all kinds | 26,849 |
+| The reference linker, which both include | 26,120 |
+| The conditions of the first half, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 23,182 |
+| The same for the second half (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,791 |
+| `Means` alone | 2,335 |
 | `Meets` alone | 6,755 |
 
 So the general half says more and takes less than half as much reading. Almost all of the rest of the reference counts for

@@ -337,13 +337,8 @@ there now does what the relocation asks for. -/
 
 abbrev Change := Nat × Nat
 
-/-- Code that counts from the start of the GOT finds it with a relocation of the same section. -/
-def table (base : Nat) (d : Contribution) : Option Nat :=
-  let own := d.relocs.findSome? fun r => do
-    let rule ← X86.rule r.code
-    guard (rule.value == .tableRelative)
-    return ((((base+r.offset : Nat) : Int)+(← c.displacement (base+r.offset) rule.width)-r.addend) % 2^64).toNat
-  own.or (c.view.tags.lookup 3)
+/-- The start of the GOT, from which some code counts. Every field that finds it agrees with this. -/
+def table : Option Nat := (c.places.edge["_GLOBAL_OFFSET_TABLE_"]?).or (c.view.tags.lookup 3)
 
 /-- A field with an address or a distance. -/
 def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Option Change := do
@@ -395,7 +390,7 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
     when (quiet && c.points target k 0) own
   | .tableRelative => when (quiet && c.places.edge["_GLOBAL_OFFSET_TABLE_"]? == some target) own
   | .fromTable | .branchFromTable | .slotOffset .address =>
-    let to := (((← c.table base d : Nat) : Int)+there-r.addend) % 2^64 |>.toNat
+    let to := (((← c.table : Nat) : Int)+there-r.addend) % 2^64 |>.toNat
     when (quiet && match rule.value with
       | .fromTable => c.stands k to r.addend true
       | .branchFromTable => c.reaches k to r.addend
@@ -788,13 +783,20 @@ def fillable : Bool := (c.view.tags.lookup 22).isSome || (c.view.tags.lookup 30)
 
 /-- No word of the GOT that code uses is also a variable of the program, which could change it. -/
 def slots : Bool :=
-  let used := c.present.flatMap fun (i,base) => let d := c.data i
+  let used := c.present.flatMap fun (i,base) =>
+    let d := c.data i
+    let file := c.program.atoms[i]!.file
     d.relocs.toList.filterMap fun r => do
-      let a := base+r.offset
+      let rule ← X86.rule r.code
+      -- From where the distance to the word counts.
+      let from_ ← match rule.value with
+        | .slotRelative .address | .slotRelative .threadOffset => some (base+r.offset)
+        | .slotOffset _ => c.table
+        | _ => none
       -- Another instruction no longer uses the word.
-      guard ([9,22,41,42,43,44,46,47,49,50].contains r.code && r.offset ≥ 2 &&
-        c.has (a-2) ((List.range 2).map fun n => Elf.bytes d.data (r.offset-2+n)))
-      return ((((a : Nat)+(← c.displacement a 4)-r.addend) % 2^64).toNat,8,false)
+      let kept := (r.offset,rule.width)
+      guard (if threadCode r.code then (c.access base file d r none none).any (·.change == kept) else c.field base file d r rule == some kept)
+      return ((((from_ : Nat)+(← c.displacement (base+r.offset) rule.width)-r.addend) % 2^64).toNat,8,false)
   let own := c.present.filterMap fun (i,base) => let d := c.data i
     if d.writes && !(d.zero && d.tls) && d.size != 0 then some (base,d.size,true) else none
   -- By address, with the ends of the variables and of the words so far.
