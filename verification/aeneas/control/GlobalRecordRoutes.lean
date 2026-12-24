@@ -20,43 +20,43 @@ private def reverseAt (g : Graph) (recover : Graph → Option Expr)
 
 def branches : IO Unit := do
   let g := bool_fn_assign
-  reverseAt bool_fn_prepare (prep · "_551") ["strip","relocs","incremental"] [265,266]
-  reverseAt g relaxing ["riscv","loongarch"] [282]
-  reverseAt g plain ["shared","pie","noScript","noVersionScript","noDynamic"] [286,287,289,291]
-  reverseAt g fast ["emit","origins","relax","plain","large","moving"] [297,298,299,301,304]
-  reverseAt g (fun a => (sizes a).map Prod.fst) ["relax","enough"] [312,315]
-  reverseAt g (dispatch · false true false) ["emit","fast"] [340,341]
+  reverseAt bool_fn_prepare (prep · "_561") ["strip","relocs","incremental"] [264,265]
+  reverseAt g relaxing ["riscv","loongarch"] [283]
+  reverseAt g plain ["shared","pie","noScript","noVersionScript","noDynamic"] [287,288,290,292]
+  reverseAt g fast ["emit","origins","relax","plain","large","moving"] [298,299,300,302,305]
+  reverseAt g (fun a => (sizes a).map Prod.fst) ["relax","enough"] [313,316]
+  reverseAt g (dispatch · false true false) ["emit","fast"] [341,342]
 
 def operands : IO Unit := do
   let g := bool_fn_assign
   rejectChanges g.writes (request · data_fn_prepare) [
-    (160,"_301",.use (.copy "_8.sections.emit_relocs" .bool)),
-    (160,"_302",.use (.bool false)),(165,"_325",.use (.bool true))]
+    (161,"_305",.use (.copy "_8.sections.emit_relocs" .bool)),
+    (161,"_306",.use (.bool false)),(166,"_329",.use (.bool true))]
   rejectChanges data_fn_prepare (request g.writes) [
-    (307,"_642",.use (.copy "_551" .bool)),(307,"_643",.use (.copy "_549" .bool))]
+    (306,"_652",.use (.copy "_561" .bool)),(306,"_653",.use (.copy "_559" .bool))]
   rejectChanges g.writes tests [
-    (281,"_542",.use (.copy "_265.arch" .other)),
-    (288,"_548",.other "&_8.version_script"),(290,"_550",.other "&_8.sections.script"),
-    (292,"_551",.other "&_8.sections.script"),(302,"_559",.other "&(*_3).gc_dead_globals"),
-    (306,"_561",.other "&_23")]
+    (282,"_546",.use (.copy "_269.arch" .other)),
+    (289,"_552",.other "&_8.version_script"),(291,"_554",.other "&_8.sections.script"),
+    (293,"_555",.other "&_8.sections.script"),(303,"_563",.other "&(*_3).gc_dead_globals"),
+    (307,"_565",.other "&_23")]
   rejectChanges g.writes (fun t => source {g with writes := t}) [
-    (265,"_491",.other "&_24"),(265,"_495",.other "&_23"),(271,"_527",.other "&_23"),
-    (339,"_599",.other "&(*_3).gc_dead_globals")]
+    (266,"_495",.other "&_24"),(266,"_499",.other "&_23"),(272,"_531",.other "&_23"),
+    (340,"_603",.other "&(*_3).gc_dead_globals")]
   rejectChanges g.writes (fun t => sizes {g with writes := t} == some (batchSize,128,128,1)) [
-    (315,"_564",.binary .gt (.move "_565" .usize) (.int .usize 128)),
-    (315,"_565",.binary (.div .panic) (.move "_568" .usize) (.move "_566" .usize)),
-    (316,"_562",.use (.int .usize 127)),(318,"_562",.use (.int .usize 0))]
+    (316,"_568",.binary .gt (.move "_569" .usize) (.int .usize 128)),
+    (316,"_569",.binary (.div .panic) (.move "_572" .usize) (.move "_570" .usize)),
+    (317,"_566",.use (.int .usize 127)),(319,"_566",.use (.int .usize 0))]
   rejectChanges data_fn_large (fun t => threshold data_fn_limit t == some 262144) [
     (0,"_4",.use (.copy "_1.large_table_min_symbols" .usize)),
     (0,"_0",.binary .gt (.move "_3" .usize) (.move "_4" .usize))]
   rejectChanges g.writes (fun t => directCall {g with writes := t}) [
-    (342,"_611",.other "&mut (*_3).values"),(343,"_615",.use (.copy "_562" .usize)),
-    (344,"_619",.other "&(*_3).globals"),(345,"_622",.other "&_552"),(345,"_623",.other "&_576")]
+    (343,"_615",.other "&mut (*_3).values"),(344,"_619",.use (.copy "_566" .usize)),
+    (345,"_623",.other "&(*_3).globals"),(346,"_626",.other "&_556"),(346,"_627",.other "&_580")]
   rejectChanges g.writes (fun t => generalCall {g with writes := t}) [
-    (365,"_642",.other "&mut (*_3).globals"),(367,"_648",.use (.copy "_598" .usize)),
-    (367,"_650",.other "&_576")]
+    (366,"_646",.other "&mut (*_3).globals"),(368,"_652",.use (.copy "_602" .usize)),
+    (368,"_654",.other "&_580")]
   rejectChanges g.writes (fun t => quietCall {g with writes := t}) [
-    (389,"_669",.use (.int .usize 0)),(391,"_676",.other "&_540")]
+    (390,"_673",.use (.int .usize 0)),(392,"_680",.other "&_544")]
   rejectChanges data_fn_fast (direct fn_fast) [
     (0,"_10",.use (.bool false)),(1,"_14",.other "&mut (*_6)"),
     (3,"_17",.use (.int .usize 0)),(3,"_20",.other "&mut (*_5)")]

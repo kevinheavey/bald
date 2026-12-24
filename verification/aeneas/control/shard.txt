@@ -3,5 +3,5 @@ layout-bin-merge-core +word bald_layout_bin_merge_core::dedup_result
 layout-bin-merge-core ?lookup Table}::get_or_insert
 layout-bin-merge-core grow Table}::grow
 layout-bin-merge-core +shard bald_layout_bin_merge_core::shard_of
-shard-exact ?lookup Table<*>}::get_or_insert
-shard-exact grow Table<*>}::grow
+shard-exact ?lookup Table}::get_or_insert
+shard-exact grow Table}::grow

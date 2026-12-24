@@ -1,5 +1,4 @@
 //! Verification-only byte-exact substitute for the direct table.
-use std::marker::PhantomData;
 
 /// Owns its bytes, since the callers lend a fragment for one lookup only.
 #[derive(Clone, Default)]
@@ -9,22 +8,16 @@ struct Slot {
     out: u32,
 }
 
-pub struct Table<'link> {
+pub struct Table {
     slots: Vec<Slot>,
     occupied: Vec<u64>,
     used: usize,
-    lifetime: PhantomData<&'link [u8]>,
 }
 
-impl Table<'_> {
+impl Table {
     pub fn with_capacity(entries: usize) -> Self {
         let buckets = entries.saturating_mul(2).max(16).next_power_of_two();
-        Self {
-            slots: vec![Slot::default(); buckets],
-            occupied: vec![0; buckets.div_ceil(64)],
-            used: 0,
-            lifetime: PhantomData,
-        }
+        Self { slots: vec![Slot::default(); buckets], occupied: vec![0; buckets.div_ceil(64)], used: 0 }
     }
 
     #[inline]
