@@ -766,10 +766,10 @@ pub fn finish_link_expanded<'link>(
         &layout.sections.merge_writes,
         layout_prepopulate.as_ref().is_some_and(LayoutPrepopulate::streaming_supported),
     );
-    let retained_build_id = bald_par::Once::new();
     let split_request = split_debug.map(bald_output_split_map::Request::new);
-    let raw_image = bald_par::Once::new();
+    let (retained_build_id, raw_image) = (bald_par::Once::new(), bald_par::Once::new());
     let executable = !args.elf.output_kind.is_shared() || layout.synthetic.interp_phdr.is_some();
+    let apply_dynamic_relocs = bald_elf_diagnostics::dynamic_relocs::applied(args.elf, arch, &layout)?;
     let write = |par: &bald_par::Par| {
         bald_elf_replan::write_retaining(
             par,
@@ -781,7 +781,7 @@ pub fn finish_link_expanded<'link>(
                     arm_exidx: arch.is_arm(),
                     arm_be8: arch == bald_elf_types::Arch::ArmBe,
                 },
-                apply_dynamic_relocs: bald_elf_link_options::apply_dynamic_relocs(args, arch),
+                apply_dynamic_relocs,
                 output_transaction,
                 storage,
                 cache: input_context.cache_recorder(),
@@ -844,6 +844,14 @@ pub fn finish_link_expanded<'link>(
             RawFormat::Binary => match bald_output_binary::pack(elf, outsecs)? {
                 Image::Prefix(len) => image.truncate(len),
                 Image::Buffer(bytes) => replace(image, &[&bytes]),
+                Image::Sparse(sparse) => {
+                    use std::io::{Seek, SeekFrom, Write};
+                    let mut file = sparse.explain(image.into_zeros(sparse.len))?;
+                    sparse.runs.iter().try_for_each(|(at, bytes)| {
+                        file.seek(SeekFrom::Start(*at))?;
+                        file.write_all(bytes)
+                    })
+                }
             },
             RawFormat::Ihex | RawFormat::Srec | RawFormat::Symbolsrec => {
                 let prefix = if matches!(format, RawFormat::Symbolsrec) {

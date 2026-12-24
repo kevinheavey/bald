@@ -3,6 +3,7 @@
 mod arm32;
 mod arm32_unwind_tables;
 mod big_endian_variants;
+mod libstdcxx_programs;
 mod loongarch32;
 mod loongarch64;
 mod m68k;

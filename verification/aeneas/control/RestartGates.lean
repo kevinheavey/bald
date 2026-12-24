@@ -39,36 +39,36 @@ private def partitioned (w : Write) :=
   getCall w "bald_resolve_lazy_table::{bald_resolve_lazy_table::LazyTable}::is_partitioned" "split"
 
 def direct : Region where
-  entry := 307
-  stop := output 337 "_759"
-  inputs := [("_89",.input "lld"),("_642",.input "loads"),("_536",.input "providers")]
+  entry := 316
+  stop := output 346 "_761"
+  inputs := [("_91",.input "lld"),("_644",.input "loads"),("_538",.input "providers")]
   external pc w := match pc, w.value with
-    | 309,_ => empty w "groups"
-    | 312,_ => empty w "reads"
-    | 314,.call "core::option::{core::option::Option<T>}::is_none_or" [_,_] => some (.neg (.input "externs"))
-    | 317,_ => unforced w
-    | 320,_ => partitioned w
-    | 327,.call "bald_performance_policy::extraction::{bald_performance_policy::extraction::ExtractionPolicy}::ordered_gnu"
+    | 318,_ => empty w "groups"
+    | 321,_ => empty w "reads"
+    | 323,.call "core::option::{core::option::Option<T>}::is_none_or" [_,_] => some (.neg (.input "externs"))
+    | 326,_ => unforced w
+    | 329,_ => partitioned w
+    | 336,.call "bald_performance_policy::extraction::{bald_performance_policy::extraction::ExtractionPolicy}::ordered_gnu"
         [.read "bald_performance_policy::extraction::PRODUCTION" _,_,_] => some (.input "large")
     | _,_ => none
 
 def compact : Region where
-  entry := 284
-  stop := output 295 "_723"
-  inputs := [("_89",.input "lld")]
+  entry := 293
+  stop := output 304 "_725"
+  inputs := [("_91",.input "lld")]
   external pc w := match pc, w.value with
-    | 284,.call "core::option::{core::option::Option<T>}::is_some" [_] => some (.input "globs")
-    | 287,.call "bald_resolve_extract_worklist::restart_on_conflict" [] => some (.input "host")
-    | 291,.call "core::option::{core::option::Option<T>}::is_some" [_] => some (.input "report")
+    | 293,.call "core::option::{core::option::Option<T>}::is_some" [_] => some (.input "globs")
+    | 296,.call "bald_resolve_extract_worklist::restart_on_conflict" [] => some (.input "host")
+    | 300,.call "core::option::{core::option::Option<T>}::is_some" [_] => some (.input "report")
     | _,_ => none
 
 def small : Region where
-  entry := 340
-  stop := output 351 "_792"
-  inputs := [("_723",.input "compact"),("_729",.input "conditional"),("_642",.input "loads")]
+  entry := 349
+  stop := output 360 "_794"
+  inputs := [("_725",.input "compact"),("_731",.input "conditional"),("_644",.input "loads")]
   external pc w := match pc with
-    | 342 => partitioned w
-    | 345 => unforced w
+    | 351 => partitioned w
+    | 354 => unforced w
     | _ => none
 
 def depth : Region where
@@ -89,19 +89,19 @@ def early : Region where
     | _ => none
 
 def lldReplay : Region where
-  entry := 379
-  inputs := [("_89",.input "lld")]
-  stop := branchTo 382 439
-  external pc w := if pc == 380 then getCall w (chosen "lld_conflict") "conflict" else none
+  entry := 388
+  inputs := [("_91",.input "lld")]
+  stop := branchTo 391 448
+  external pc w := if pc == 389 then getCall w (chosen "lld_conflict") "conflict" else none
 
 def gnuReplay : Region where
-  entry := 439
-  inputs := [("_89",.input "lld")]
-  stop := branchTo 451 468
+  entry := 448
+  inputs := [("_91",.input "lld")]
+  stop := branchTo 460 477
   external pc w := match pc with
-    | 440 => getCall w (chosen "in_order") "scan"
-    | 443 => getCall w (chosen "contested") "contest"
-    | 447 => getCall w "core::slice::{[T]}::is_sorted" "sorted"
+    | 449 => getCall w (chosen "in_order") "scan"
+    | 452 => getCall w (chosen "contested") "contest"
+    | 456 => getCall w "core::slice::{[T]}::is_sorted" "sorted"
     | _ => none
 
 def reverseLoad : Region where
@@ -121,10 +121,10 @@ def provider : Region where
     | _,_ => none
 
 def finish : Region where
-  entry := 247
-  inputs := [("_387",.input "released")]
-  stop := branchTo 252 251
-  external pc w := if pc == 247 then getCall w (chosen "needs_restart") "abort" else none
+  entry := 251
+  inputs := [("_391",.input "released")]
+  stop := branchTo 256 255
+  external pc w := if pc == 251 then getCall w (chosen "needs_restart") "abort" else none
 
 variable (r : String → Bool)
 

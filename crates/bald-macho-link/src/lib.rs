@@ -1,5 +1,4 @@
 mod reexports;
-mod tls;
 
 use anyhow::{Context, Result};
 use bald_process_lifetime::ProcessLifetime;
@@ -17,6 +16,7 @@ use bald_macho_input::MachoObject;
 use bald_macho_layout::{LayoutOptions, LayoutRequest, layout as layout_image};
 use bald_macho_patch_snapshot::record::{IncrementalSource, PatchSource};
 use bald_macho_prepare::{Prepared, prepare};
+use bald_macho_tls_check as tls;
 
 use bald_macho_core::{Arch, MachoOpts};
 
@@ -164,6 +164,7 @@ pub fn link<'link>(
         mut weak_imports,
         resolved_imports,
         hidden_weak,
+        mut undefined_roots,
         symbol_order,
     } = prepare(par, opts, &explicit_alias_roots, (objects, interned), dylibs, dylib_uses, phase)?;
     let (page, stub_size) = (arch.page(), arch.stub_size());
@@ -230,7 +231,8 @@ pub fn link<'link>(
         pers_names,
         pers_idx,
         unwind,
-        undefined_personality,
+        undefined_personalities,
+        undefined,
         tlvp,
     } = discover(
         par,
@@ -260,6 +262,40 @@ pub fn link<'link>(
         && !stub_names.contains(&dispatcher)
     {
         stub_names.push(dispatcher);
+    }
+    let defined =
+        |name| globals.contains_key(&name) || commons.contains_key(&name) || alias_common_targets.contains_key(&name);
+    let provided = |name| defined(name) || mode.has_dyld() && (flat_ok || import_ordinal.contains_key(&name));
+    if !mode.is_dylib_like() {
+        let candidates = bald_macho_core::entry_candidates(opts.entry, args.static_executable);
+        if !candidates.iter().any(|candidate| names.find(candidate.as_bytes()).is_some_and(provided)) {
+            undefined_roots.insert(0, (candidates[0].clone().into_bytes(), "the entry point"));
+        }
+    }
+    // A dropped personality would leave the LSDA without the routine that
+    // runs it, so a throw skips cleanups.
+    if (undefined || !undefined_roots.is_empty() || !undefined_personalities.is_empty())
+        && let Some(error) = bald_macho_symbol_errors::undefined(
+            par,
+            bald_macho_symbol_errors::Undefined {
+                objects: &objects,
+                applied: &|atom| placements.get(atom).is_some(),
+                live: live.as_ref(),
+                names: &names,
+                object_names: &object_names,
+                provided: &|name| {
+                    provided(name)
+                        || names[name].starts_with(b"___dtrace_")
+                        || objc_msg_send.is_some() && names[name].starts_with(b"_objc_msgSend$")
+                },
+                roots: &undefined_roots,
+                personalities: &undefined_personalities,
+                demangle: args.demangle,
+                error_limit: opts.error_limit,
+            },
+        )
+    {
+        return Err(error);
     }
     init_offsets.finish_discovery(&mut objects);
     for name in opts.undefined {
@@ -297,15 +333,6 @@ pub fn link<'link>(
         ordinals: &import_ordinal,
         tlvp: tlvp.names(),
     })?;
-    // A dropped personality would leave the LSDA without the routine that
-    // runs it, so a throw skips cleanups.
-    if let Some((name, object)) = undefined_personality {
-        return Err(bald_error::resolution(format!(
-            "{}: undefined symbol {}, referenced from compact unwind",
-            objects[object.index()].name,
-            bald_macho_names::diagnostic_symbol(&names[name], args.demangle)
-        )));
-    }
     let reexports = reexports::plan(
         reexports::Request {
             opts,
@@ -446,7 +473,8 @@ pub fn link<'link>(
     section_boundaries.complete(&mut out_secs, opts.header)?;
     // Remapped images cannot place new atoms by their original section names.
     // Synthetic reserves would also collide with explicit rename destinations.
-    if opts.header.incremental && opts.header.section_renames.is_empty() && opts.header.segment_renames.is_empty() {
+    let renamed = !(opts.header.section_renames.is_empty() && opts.header.segment_renames.is_empty());
+    if opts.header.incremental && !renamed && bald_macho_incremental_fits::empty_sections_fit(out_secs.len()) {
         bald_macho_core::add_incremental_sections(&mut out_secs);
     }
     // armv7k objects carry compact unwind, which bald cannot yet turn into

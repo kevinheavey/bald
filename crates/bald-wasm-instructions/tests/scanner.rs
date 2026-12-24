@@ -112,3 +112,32 @@ fn fp16_and_bf16_immediates_preserve_following_relocation_operands() {
         assert!(scan(&body, |_| Ok(())).is_err());
     }
 }
+
+/// Clang's `-mrelaxed-atomics` marks acquire and release accesses with flag 32
+/// and an ordering byte before the offset, and gives fences an ordering.
+#[test]
+fn atomic_orderings_preserve_following_relocation_operands() {
+    use bald_wasm_instructions::{Kind, scan};
+    let load = vec![0xfe, 0x10, 0x22, 1, 0xfc, 1]; // acqrel offset=252
+    let relocated = vec![0xfe, 0x17, 0x22, 1, 0x84, 0x80, 0x80, 0x80, 0];
+    let add = vec![0xfe, 0x1f, 0x23, 0x11, 4];
+    let other_memory = vec![0xfe, 0x10, 0x62, 1, 1, 4];
+    let fence = vec![0xfe, 3, 1];
+    for instruction in [load, relocated, add, other_memory, fence] {
+        let mut body = vec![0];
+        body.extend(&instruction);
+        let start = body.len() + 1;
+        body.extend([0xd2, 5, 0x0b]);
+        let mut operands = Vec::new();
+        scan(&body, |operand| {
+            operands.push((operand.kind, operand.index, operand.start));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(operands, [(Kind::Function, 5, start)], "{instruction:x?}");
+        for end in 2..=instruction.len() {
+            assert!(scan(&body[..end], |_| Ok(())).is_err(), "{instruction:x?} at {end}");
+        }
+    }
+    assert!(scan(&[0, 0xfe, 3, 2], |_| Ok(())).is_err());
+}

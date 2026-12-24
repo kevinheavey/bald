@@ -29,6 +29,8 @@ RiscvTso	riscv-eflags	src/lib.rs	merged |= next & union_mask;	merged &= next | !
 RiscvBe32	riscv-eflags	src/lib.rs	Arch::Riscv32 | Arch::Riscv32Be)	Arch::Riscv32)	some none	some (some 32)	RiscvFlags	combine_consensus
 LAY7	input-rank	src/lib.rs	self.next = last.checked_add(2)?;	self.next = last.checked_add(1)?;	some 1026	some 1025	InputRanks	place_least
 OPT6	input-rank	src/lib.rs	input.group == 0 || input.group != group	input.group != group	some [1024, 2048]	some [0, 0]	InputRanks	scan_ranks_count
+EntryGroup	input-rank	src/lib.rs	group == 0 || group != previous	group == 0 || group == previous	some [1026, 1026, 1028, 1030, 1032]	some [1024, 1026, 1028, 1030, 1030]	ScriptRanks	ranks_alike
+EntryOuter	input-rank	src/lib.rs	            return self.outer;	            return Some(*last);	some [7, 7]	some [1024, 1024]	ScriptRanks	next_outer
 SlebSign	binary-write	src/lib.rs	(-64..64).contains(&v)	(-64..128).contains(&v)	some [192, 0]	some [64]	SignedLeb	write_sleb128_shortest
 SlebLoop	binary-write	src/lib.rs	(-8192..8192)	(-8192..16384)	some [128, 192, 0]	some [128, 64]	SignedLeb	write_sleb128_shortest
 UlebPadding	binary-write	src/lib.rs	if i + 1 < len {	if i < len {	some (true, [133, 0])	some (true, [133, 128])	UlebField	write_uleb128_fixed_field

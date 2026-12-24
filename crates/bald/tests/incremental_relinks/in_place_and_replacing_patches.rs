@@ -49,3 +49,35 @@ fn pe_new_initializer_runs_in_its_objects_place_after_a_patch() {
         "patched output runs initializers out of input order",
     );
 }
+
+/// Data right before a function (GHC's info tables) is read through its
+/// address, here by an object the edit leaves alone. The jump a patch left at
+/// that address had `int3` before it.
+#[test]
+fn pe_data_before_a_grown_function_stays_readable_through_its_address() {
+    bald_test_support_host_tools::skip_unless!(
+        available("clang") && available("wine"),
+        "skipping: clang or wine not available"
+    );
+    let temp = bald_test_support_incremental::fixture();
+    let dir = temp.path();
+    std::fs::write(
+        dir.join("main.c"),
+        "int f1(int), f2(int);\nint (*volatile table[2])(int) = { f1, f2 };\n\
+         int mainCRTStartup(void) { return ((int *)table[0])[-2] + ((int *)table[1])[-2] + table[1](1); }\n",
+    )
+    .unwrap();
+    compile_pe(dir, "main.c", "main.o");
+    for (object, body, tag) in [("v1.o", 1, 10), ("v2.o", 200, 20)] {
+        let mut text = String::from("__asm__(\".text\\n\"\n");
+        for k in 1..=2 {
+            text += &format!(
+                "\".p2align 3\\n.quad {tag}\\n.globl f{k}\\n.def f{k}; .scl 2; .type 32; .endef\\nf{k}:\\n\
+                 .rept {body}\\nnopl 0(%rax,%rax)\\n.endr\\nleal {k}(%rcx), %eax\\nret\\n\"\n"
+            );
+        }
+        std::fs::write(dir.join("u1.c"), text + ");\n").unwrap();
+        compile_pe(dir, "u1.c", object);
+    }
+    check_pe_patch(dir, &["main.o", "u1.o"], 23, 43, "a grown function", "the data before a function is lost");
+}

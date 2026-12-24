@@ -108,8 +108,51 @@ pub fn binary_rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>) -> Vec<Ve
         .collect()
 }
 
+/// As TAPI does, take a YAML stub's `...` as the sign that it is whole: one
+/// cut short would link without the exports and libraries it lost.
+pub fn ensure_whole(text: &str, json: bool) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        json || text.trim_ascii_end().ends_with("..."),
+        "text stub does not end with `...`; it may be truncated"
+    );
+    Ok(())
+}
+
+/// The value of an exports `key` is a list, or empty. Block-style lists
+/// arrive in flow style.
+#[inline]
+pub fn ensure_list(version: u32, key: &str, value: &str) -> anyhow::Result<()> {
+    let value = value.trim_ascii();
+    if value.is_empty() || value.starts_with('[') {
+        return Ok(());
+    }
+    anyhow::bail!("`{}` is not a list in TBD v{version} exports", key.trim());
+}
+
 pub fn property_json(text: &str, arch: Option<&str>, implicit: bool) -> anyhow::Result<serde_json::Value> {
     bald_macho_tbd_syntax::properties::as_json_with_policy(text, arch, |index, name, candidate| {
         arch.is_some_and(|arch| target(arch, candidate, name, implicit || index > 0))
     })
+}
+
+/// A list or quoted string nothing closes, which would otherwise take in
+/// the records after it and drop them.
+pub fn unterminated(value: &str) -> Option<&'static str> {
+    let value = value.trim_ascii();
+    let open = |quote| value.starts_with(quote) && (value.len() < 2 || !value.ends_with(quote));
+    if value.starts_with('[') && !value.ends_with(']') {
+        Some("unterminated list")
+    } else if open('\'') || open('"') {
+        Some("unterminated quoted string")
+    } else {
+        None
+    }
+}
+
+/// The line of `text` that a record borrowed from it at `address` starts on;
+/// None for a record put together from several lines, which is not in it.
+#[cold]
+pub fn line_at(text: &str, address: usize) -> Option<usize> {
+    let before = text.as_bytes().get(..address.checked_sub(text.as_ptr().addr())?)?;
+    Some(before.iter().filter(|&&byte| byte == b'\n').count() + 1)
 }

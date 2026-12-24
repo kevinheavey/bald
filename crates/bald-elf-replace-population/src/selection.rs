@@ -444,13 +444,7 @@ impl<'a> Selection<'a> {
                 }
                 MemberEdit::Add => (Old::default(), bald_input_fingerprint::probe_hash(bytes)),
             };
-            changed.push(Changed {
-                key: key.clone(),
-                rekey: None,
-                hash,
-                object: Object::parse_in(par, bytes, &shelf.copies)?,
-                old,
-            });
+            changed.push(Changed { key: key.clone(), hash, object: Object::parse_in(par, bytes, &shelf.copies)?, old });
         }
         self.population.apply(par, image, shelf, changed, &mut unused)?;
         self.transfer = None;

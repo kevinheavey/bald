@@ -11,8 +11,8 @@ set_option linter.unusedSimpArgs false
 /-- The 16-bit word at `p`. -/
 def half (l : List Std.U8) (p : Nat) : Nat := Stub.unsigned (Stub.field l p 2)
 
-theorem none_val : bald_macho_chain_encoding.DYLD_CHAINED_PTR_START_NONE = 65535#u16 := by simp only [bald_macho_chain_encoding.DYLD_CHAINED_PTR_START_NONE]
-theorem multi_val : bald_macho_chain_encoding.DYLD_CHAINED_PTR_START_MULTI = 32768#u16 := by simp only [bald_macho_chain_encoding.DYLD_CHAINED_PTR_START_MULTI]
+theorem none_val : bald_macho_incr_chain_pages.bald_macho_chain_encoding.DYLD_CHAINED_PTR_START_NONE = 65535#u16 := by simp only [bald_macho_incr_chain_pages.bald_macho_chain_encoding.DYLD_CHAINED_PTR_START_NONE]
+theorem multi_val : bald_macho_incr_chain_pages.bald_macho_chain_encoding.DYLD_CHAINED_PTR_START_MULTI = 32768#u16 := by simp only [bald_macho_incr_chain_pages.bald_macho_chain_encoding.DYLD_CHAINED_PTR_START_MULTI]
 
 theorem high (w : Std.U16) : (w &&& 32768#u16 = 0#u16) ↔ w.val < 32768 := by
   have : ∀ b : BitVec 16, b &&& 32768#16 = 0#16 ↔ b.toNat < 32768 := by

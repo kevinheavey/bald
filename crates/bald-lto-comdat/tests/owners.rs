@@ -54,7 +54,7 @@ fn plugin_added_native_group_is_outside_original_ir_selection() {
     let storage = LinkStorage::new();
     let selected = bald_lto_comdat::Selection::new(storage.name_hash().keys(), &[], &[], true).unwrap();
     let added = bald_test_support_par::par(|par| holder(par, &storage, &[b"late-plugin-native-group"])).unwrap();
-    assert!(selected.native_ir_mask(added).is_none());
+    assert!(selected.native_ir_mask(added, &Default::default()).is_none());
 }
 
 #[test]

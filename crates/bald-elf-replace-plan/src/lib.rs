@@ -27,6 +27,9 @@ pub struct Old {
     pub globals: FxHashMap<Vec<u8>, Pinned>,
     /// Local image names owned by the previous placement.
     pub locals: Vec<Vec<u8>>,
+    /// Its local symbols that none of its ranges hold, by name and address:
+    /// those of constants merged with other objects'.
+    pub merged: Vec<(Vec<u8>, u64)>,
     /// Its .debug_info/.debug_aranges contributions: (section, offset, size).
     pub debug: Vec<(Vec<u8>, u64, u64)>,
     /// Unchanged objects' existing sections; patches only add sections to them.
@@ -141,10 +144,9 @@ pub struct Options<'a> {
     /// in the link's order, for those that have thread-local data. Every
     /// object of the link that has or reads such data is among `objects`.
     pub template: Option<Vec<Option<u64>>>,
-    /// A data bound the image exports that a shared library of the link
-    /// refers to: data placed past the original ranges escapes what the
-    /// library reads of them.
-    pub library_bound: Option<&'a [u8]>,
+    /// The ends of the text, data and BSS ranges that the image exports, in
+    /// order: whatever reads them misses code or data placed past them.
+    pub exported_bounds: &'a [Vec<u8>],
     /// Some input refers to a function other than by its entry: a function
     /// that moves leaves no jump, and its users are laid out again.
     pub interior: bool,
@@ -162,6 +164,11 @@ pub const DATA_BOUNDS: [&[u8]; 9] = [
     b"__SDATA_BEGIN__",
     b"__BSS_END__",
 ];
+/// Those of [`DATA_BOUNDS`] that end a range. A patch only adds data past the
+/// image's, so the names of the starts stay right.
+pub const DATA_ENDS: [&[u8]; 6] = [b"_edata", b"edata", b"__bss_start", b"_end", b"end", b"__BSS_END__"];
+/// The names of the end of the text.
+pub const TEXT_ENDS: [&[u8]; 3] = [b"_etext", b"etext", b"__etext"];
 pub struct UnwindSection {
     pub index: usize,
     pub selected: Option<Selected>,
@@ -785,6 +792,8 @@ fn lay_out(
     let mut verify = Vec::new();
     let mut moved = vec![false; sections];
     let mut left: FxHashSet<(usize, u64)> = FxHashSet::default();
+    // Where the names are that move with what they name.
+    let movable: FxHashSet<u64> = options.unfold.iter().filter_map(|name| Some(pinned.get(name)?.address)).collect();
     for i in 0..sections {
         // What an unchanged object has in the image stays as it is.
         if let Some(&at) = old.present.as_ref().and_then(|p| p.get(&i)) {
@@ -931,7 +940,8 @@ fn lay_out(
             let apart = |&(a, v): &(u64, u64)| (a, v) == here || far(a);
             let clear = !reused.meets(pinned.address, thunk_size) && jumps.iter().all(apart);
             jumps.push((pinned.address, value));
-            (pinned.function && !options.interior && executable && pinned.room >= thunk_size && clear)
+            let jumps = pinned.function && !options.interior && !movable.contains(&pinned.address);
+            (jumps && executable && pinned.room >= thunk_size && clear)
                 && pinned.address.wrapping_sub(value) % section.align.max(1) == 0
                 && identity.prove(par, i, value).is_ok()
         };

@@ -143,9 +143,9 @@ fn unresolved_names_do_not_stop_archive_provider_selection() {
         });
         let tables = Tables::new(rows, incomplete);
         assert!(tables.lookup.get().is_none());
-        let selected = super::selection::selected::<true>(par, &tables, &[]).unwrap();
+        let selected = super::selection::selected::<true>(par, &tables, &[], Default::default()).unwrap();
         assert_eq!(selected, [1].into_iter().collect());
         tables.named(par, name_hash(b"wanted")).count();
-        assert_eq!(super::selection::selected::<false>(par, &tables, &[]).unwrap(), selected);
+        assert_eq!(super::selection::selected::<false>(par, &tables, &[], Default::default()).unwrap(), selected);
     });
 }

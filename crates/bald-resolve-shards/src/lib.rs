@@ -5,7 +5,7 @@ use bald_elf_types::STB_WEAK;
 use bald_error::implementation::integer_context_message as int_context_message;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
-use bald_input_types::{FileId, FileRef, GlobalId};
+use bald_input_types::{FileRef, GlobalId};
 use bald_parallel_write::{atomic_u32s, prefetch_ahead};
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardOut, UnrebasedPositionalHistory};
@@ -309,13 +309,6 @@ pub struct ResolveMid<'link> {
     pub def_sections: Vec<u32>,
 }
 impl ResolveMid<'_> {
-    /// The global slot and phase-2 definition of `symbols[first_global + local_idx]` of `file`.
-    #[inline]
-    pub fn peek_def(&self, file: FileId, local_idx: usize) -> (usize, &Definition) {
-        let slot = self.file_globals[file.index()][local_idx].index();
-        (slot, &self.globals[slot].def)
-    }
-
     /// Phase-2 lookup by name. Section definitions are final; anything else
     /// may still be refined by the finish tail.
     pub fn lookup_def(&self, name: &[u8]) -> Option<&Definition> {
@@ -529,7 +522,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             shard: s,
             real_bindings: &real_bindings,
             demangle,
-            warnings: duplicate_warnings,
             unique_sources: None,
             errors: Vec::new(),
         };
@@ -564,11 +556,19 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         }
     };
     let work: Vec<_> = numbered.into_iter().zip(regions).zip(section_regions).enumerate().collect();
-    let shard_out: Vec<ShardOut<'link>> = if serial {
+    let mut shard_out: Vec<ShardOut<'link>> = if serial {
         work.into_iter().map(resolve_shard).collect()
     } else {
         par.into_iter(work).map(resolve_shard).collect()
     };
+    // Reported here, sorted like errors, since shards finish in any order.
+    if let Some(diagnostics) = duplicate_warnings {
+        let mut duplicates: Vec<_> = shard_out.iter_mut().flat_map(|out| std::mem::take(&mut out.errors)).collect();
+        duplicates.sort_unstable();
+        for error in duplicates {
+            let _ = bald_elf_error_policy::report(Some(diagnostics), lld_duplicates, anyhow::Error::msg(error.message));
+        }
+    }
     // SAFETY: the shard regions partition [0, total) and each shard
     // initialized its whole region before its walk.
     unsafe { globals.set_len(total) };

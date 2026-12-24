@@ -118,7 +118,7 @@ LegacyAfter	args-macho	src/lib.rs	if self.source != PlatformSource::Explicit {	i
 LegacySdk	args-macho	src/lib.rs	self.sdk_version.unwrap_or(minos)	minos	some ((2, 60, 9), none)	some ((2, 60, 60), none)	PlatformVersions	history
 SegmentOrder	args-macho	src/obsolete.rs	| "-Y" => 1,	| "-Y" => 2,	some (some 1)	some (some 2)	IgnoredOperands	operands
 SectionOrder	args-macho	src/obsolete.rs	"-seg_page_size" => 2,	"-seg_page_size" => 1,	some (some 2)	some (some 1)	IgnoredOperands	operands
-GnuShort	args-macho	src/obsolete.rs	"-m" | "-Y" | "-X")	"-m" | "-X")	[some (some 1), some none]	[some (some 1), some (some 1)]	IgnoredOperands	operands
+GnuShort	args-macho	src/obsolete.rs	"-M" | "-Y" | "-X")	"-M" | "-X")	[some (some 1), some none]	[some (some 1), some (some 1)]	IgnoredOperands	operands
 SectionObject	args-macho	src/option_policy.rs	"-sectobjectsymbols" => (2,	"-sectobjectsymbols" => (1,	some (some 2)	some (some 1)	IgnoredOperands	operands
 OctalLinker	lld-lto-options	src/wasm.rs	llvm_unsigned(value, 0)	llvm_unsigned(value, 10)	some (some 8)	some (some 10)	WorkerCounts	linker_exact
 LinkerLimit	lld-lto-options	src/wasm.rs	if workers > LIMIT {	if workers >= LIMIT {	[some (some 16), some (some 1000000)]	[some (some 1000000), some (some 1000000)]	WorkerCounts	linker_exact
@@ -132,7 +132,7 @@ ZeroPartitions	lld-lto-options	src/wasm.rs	invalid_jobs: jobs.err() }	invalid_jo
 TreatmentFirst	macho-driver-ld64	src/lib.rs	let treatment = args.undefined_treatment_error();	let treatment: Option<&'static str> = None;	some 55	some 52	Ld64Checks	namespace_exact
 FlatNamespace	macho-driver-ld64	args-macho:src/lib.rs	if self.flat_namespace { None }	if !self.flat_namespace { None }	some 0	some 55	Ld64Checks	namespace_exact
 EmptyList	macho-driver-ld64	src/lib.rs	is_some_and(|list| !list.is_empty())	is_some_and(|list| list.is_empty())	[some 0, some 52]	[some 52, some 0]	Ld64Checks	namespace_exact
-FirstPath	macho-driver-ld64	src/lib.rs	seen.as_slice() == bytes.as_ref()	seen.as_slice() != bytes.as_ref()	some [[98], [97], [99]]	some [[98], [98]]	Ld64Checks	rpaths_exact
+FirstPath	macho-driver-ld64	src/lib.rs	seen.as_slice() == bytes.as_ref()	seen.as_slice() != bytes.as_ref()	some ([[98], [97], [99]], [[98], [97]])	some ([[98], [98]], [[97], [99], [97]])	Ld64Checks	rpaths_exact
 PartialArchives	args-parse-a	args-plain:src/link_mode.rs	if !output.lld() && !context.macho && !context.gnu_pe {	if output.lld() && !context.macho && !context.gnu_pe {	some (false, true, false)	some (false, false, false)	LinkContract	contract
 SharedHistory	args-parse-a	args-output-mode:src/lib.rs	(_, OutputKind::Relocatable) => Self::Relocatable { was_shared },	(_, OutputKind::Relocatable) => Self::Relocatable { was_shared: false },	some (false, true, true)	some (false, true, false)	LinkContract	contract
 LeadingArchive	args-parse-a	args-plain:src/link_mode.rs	settings.static_mode |= !output.lld() && context.first;	settings.static_mode |= context.first;	some (false, true, false)	some (true, true, false)	OutputPlatform	settle_exact

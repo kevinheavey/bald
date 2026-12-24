@@ -152,6 +152,8 @@ pub struct NewNames {
     /// The image exports every eligible external definition (GNU-style
     /// automatic exports or `--export-all-symbols`): a new name is an export.
     pub exports_all: bool,
+    /// `/FORCE` left references undefined, and no record lists their users.
+    pub undefined: bool,
     /// Sorted hashes of names that LTO inputs define but the image lacks.
     /// Generated code may hold their weak definitions inlined, which a new
     /// strong one replaces. A chance match only costs a full link.
@@ -167,7 +169,12 @@ impl NewNames {
         let mut lto: Vec<u32> = gone.map(|key| key as u32).collect();
         lto.sort_unstable();
         lto.dedup();
-        Self { exports_all, lto, gnu_data: None }
+        Self { exports_all, undefined: false, lto, gnu_data: None }
+    }
+
+    /// Whether only a full link can define a new name.
+    pub fn refused(&self) -> bool {
+        self.exports_all || self.undefined
     }
 
     /// Record the names `objects` define without a function type, for an
@@ -206,7 +213,7 @@ impl NewNames {
     }
 
     pub fn encode(&self, out: &mut Vec<u8>) {
-        put(out, usize::from(self.exports_all));
+        put(out, usize::from(self.exports_all) | usize::from(self.undefined) << 1);
         put(out, self.lto.len());
         self.lto.iter().for_each(|hash| out.extend_from_slice(&hash.to_le_bytes()));
         put(out, usize::from(self.gnu()));
@@ -217,14 +224,14 @@ impl NewNames {
     }
 
     pub fn decode(c: &mut Cursor<'_>) -> Option<Self> {
-        let exports_all = c.num()? != 0;
+        let flags = c.num()?;
         let lto = c.list::<4, _>(|c| Some(u32::from_le_bytes(c.array::<4>()?)))?;
         let gnu_data = match c.num()? {
             0 => None,
             _ => Some(c.list::<8, _>(|c| Some(u64::from_le_bytes(c.array::<8>()?)))?),
         };
         let sorted = lto.is_sorted() && gnu_data.iter().all(|data| data.is_sorted());
-        sorted.then_some(Self { exports_all, lto, gnu_data })
+        sorted.then_some(Self { exports_all: flags & 1 != 0, undefined: flags & 2 != 0, lto, gnu_data })
     }
 }
 

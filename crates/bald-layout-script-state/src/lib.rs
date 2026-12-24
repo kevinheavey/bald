@@ -244,12 +244,13 @@ fn defined(env: &LayoutEnv<'_>, name: &[u8]) -> bool {
         // in layout order. GNU DEFINED needs this pass's writes or actual
         // input definitions; a self-default also excludes DSO placeholders.
         let self_default = env.assignment == Some(name);
+        let symbol = env.objsyms.get(name);
+        // `_GLOBAL_OFFSET_TABLE_` and `_DYNAMIC` too are defined before layout.
+        let native =
+            symbol.is_some_and(|symbol| symbol.kept() || !self_default && matches!(symbol, ObjSym::Output(..)));
         if (self_default || !env.sc.lld)
-            && !env.objsyms.get(name).is_some_and(|symbol| {
-                matches!(symbol, ObjSym::Abs(_))
-                    || symbol.kept()
-                    || !self_default && matches!(symbol, ObjSym::Output(..) | ObjSym::DefinedOnly)
-            })
+            && !native
+            && !symbol.is_some_and(|s| matches!(s, ObjSym::Abs(_)) || !self_default && matches!(s, ObjSym::DefinedOnly))
             && !env.syms.contains_key(name)
             && !env.body.contains_key(name)
         {
@@ -257,11 +258,7 @@ fn defined(env: &LayoutEnv<'_>, name: &[u8]) -> bool {
         }
         // Native definitions remain visible after input resolution. Later
         // script/CLI absolute values must still obey the recorded order.
-        return value
-            || !env.sc.lld
-                && (env.syms.contains_key(name)
-                    || env.body.contains_key(name)
-                    || env.objsyms.get(name).is_some_and(ObjSym::kept));
+        return value || !env.sc.lld && (native || env.syms.contains_key(name) || env.body.contains_key(name));
     }
     env.sc.cli_defined.contains(env.sc.lld, name)
         || env.body.contains_key(name)

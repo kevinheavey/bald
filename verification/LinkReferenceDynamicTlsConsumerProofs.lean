@@ -1,4 +1,7 @@
-import LinkReferenceDynamicTlsCallProofs
+import LinkReferenceDynamicTlsBatch
+import LinkReferenceDynamicTlsScope
+import LinkReferenceDynamicCopy
+import LinkReferenceDynamicGotProofs
 import LinkReferenceOrigin
 
 namespace LinkReference.Dynamic.TlsUse
@@ -68,126 +71,6 @@ theorem sharing {us : List Use} {v : Use} (hu : u ∈ us) (hv : v ∈ us) (m : M
       target m us v.slot base + v.slot.width ≤ target m us u.slot base) := by
   refine ⟨fun h => by rw [h],fun ne => ?_⟩
   simpa [target,offsetOf,Nat.add_assoc] using apart (slots us) (member hu) (member hv) ne
-
-theorem linked (ok : link x = .ok b) :
-    x.layout.Present b ∧ ∃ c, audit x b = .ok c ∧ records c.obj = .ok (requests x) := by
-  unfold link at ok
-  split at ok
-  · rename_i image made
-    obtain ⟨c,read,ok⟩ := LinkObjects.bind_read ok
-    cases ok
-    exact ⟨built made,c,read,c.relocated⟩
-  · contradiction
-
-/-- Connect each actual instruction to its writable GOT entry, the
-decoded dynamic relocations and the correct imported or defined symbol. -/
-theorem access (c : Certificate x b) (hu : u ∈ x.sites) (bias : Nat) :
-    let m := x.layout.spots
-    let p := target m x.sites u.slot (first x.job)
-    let i := symbolIndex x.job u.slot.name
-    rip (bias+(field m u+4)) (number b (field m u) 4) = bias+p ∧
-    (∃ d ∈ c.obj.raw[i]?, d.name = u.slot.name ∧ d.info = 0x16 ∧ d.visibility = 0 ∧
-      ((d.shndx = 0 ∧ d.value = 0 ∧ (Relr.Dynamic.Tls.lookup x.modules u.slot.name).isSome = true) ∨
-       d ∈ Public.definitions c.obj)) ∧
-    ∃ rs, records c.obj = .ok rs ∧ HasRows u.slot.model p i rs := by
-  obtain ⟨reach,word,_⟩ := c.accesses u hu
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,imports,_⟩ := c.published
-  have named : u.slot.name ∈ names x.sites := List.mem_eraseDups.mpr (List.mem_map_of_mem hu)
-  refine ⟨by rw [word]; exact displacement reach bias,imports u.slot.name named,
-    requests x,c.relocated,?_⟩
-  have contains (r : Rela) (hr : r ∈ u.slot.relas x.sites x.job (first x.job)) :
-      row x.layout.spots r ∈ requests x :=
-    List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem (List.mem_flatMap.mpr ⟨_,member hu,hr⟩)))
-  cases h : u.slot.model <;> simp only [HasRows,RowsAt]
-  · constructor
-    · exact contains ⟨".got",first x.job + offsetOf x.sites u.slot,16,_,0⟩ (by simp [Slot.relas,h,symbolIndex])
-    · simp only [target,Nat.add_assoc]
-      exact contains ⟨".got",first x.job + offsetOf x.sites u.slot+8,17,_,0⟩ (by simp [Slot.relas,h,symbolIndex])
-  · exact contains ⟨".got",first x.job + offsetOf x.sites u.slot,18,_,0⟩ (by simp [Slot.relas,h,symbolIndex])
-  · exact contains ⟨".got",first x.job + offsetOf x.sites u.slot,36,_,0⟩ (by simp [Slot.relas,h,symbolIndex])
-
-/-- In a mixed GOT, an ordinary relocation cannot overwrite either
-word of a TLS descriptor. This includes lazy jump slots. -/
-theorem isolated (c : Certificate x b) {a d : Record}
-    (ha : a ∈ (relocations x.job x.sites).map (row x.layout.spots))
-    (hd : d ∈ ordinaryRows x.job x.layout.spots ++ jumps x.job x.layout.spots) :
-    a.offset + x.width a ≤ d.offset ∨ d.offset + x.width d ≤ a.offset := by
-  have valid := c.ordinary.2.2.2
-  unfold requests at valid
-  obtain ⟨prior,_,last⟩ := List.pairwise_append.mp valid
-  rcases List.mem_append.mp hd with h | h
-  · exact ((List.pairwise_append.mp prior).2.2 d h a ha).symm
-  · exact last a (List.mem_append_right _ ha) d (List.mem_append_right _ h)
-
-/-- Repacking the code leaves the opcode, descriptor call marker
-and GD call prefix adjacent to the patched displacement. -/
-theorem intact (c : Certificate x b) (hu : u ∈ x.sites) :
-    let p := field x.layout.spots u
-    Relr.Store.read (bytes b) (p-u.before.length) u.before.length = u.before ∧
-    Relr.Store.read (bytes b) (p+4) u.after.length = u.after :=
-  (c.accesses u hu).2.2
-
-/-- The instruction bytes on either side of a packed field come from
-the actual input object, even for two sites sharing one GOT slot. -/
-theorem packedInstruction (c : Certificate x b) {src : ByteArray} {f : FileInfo}
-    {t : Section} {r : Record} {base kind : Nat} (input : decode src f t r kind = .ok u)
-    (site : {u with field := base+u.field} ∈ x.sites) :
-    let p := addr x.layout.spots ".text"+(base+u.field)
-    let n := u.field-u.start
-    let k := if u.slot.model == .gd then 4 else if u.slot.model == .desc then 2 else 0
-    Relr.Store.read (bytes b) (p-n) n = Relr.Store.read (bytes src) (t.start+u.start) n ∧
-    Relr.Store.read (bytes b) (p+4) k = Relr.Store.read (bytes src) (t.start+u.field+4) k := by
-  have h := intact c site
-  unfold decode at input
-  split at input <;> try contradiction
-  obtain ⟨_,_,input⟩ := LinkObjects.bind_read input
-  split at input <;> try contradiction
-  all_goals
-    obtain ⟨_,_,input⟩ := LinkObjects.bind_read input
-    obtain ⟨_,_,input⟩ := LinkObjects.bind_read input
-    cases input
-    simpa only [field,Use.start,Relr.Store.read,List.length_map,List.length_range] using h
-
-/-- Each direct GD sequence calls the shared PLT entry whose JUMP_SLOT
-names the loader's GLIBC_2.3 service. -/
-theorem resolver (c : Certificate x b) (hu : u ∈ x.sites) (gd : u.slot.model = .gd)
-    (direct : viaGot u.callKind = false) (bias : Nat) :
-    let m := x.layout.spots
-    let i := indexOf x.job.imports resolverName
-    let k := x.job.jumps.idxOf i
-    let p := addr m ".text"+(u.field+8)
-    rip (bias+(p+4)) (number b p 4) = bias+entryPC (bases m) k x.job.ibt ∧
-    c.obj.raw[i]? = some ⟨resolverName,0x12,0,0,0⟩ ∧
-    c.obj.ver.entries[i]? = some (some ⟨ascii "GLIBC_2.3",false,some loader⟩) ∧
-    ∃ rs, records c.obj = .ok rs ∧
-      Record.mk (slot (bases m) k) 7 i 0 true ∈ rs := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,resolve,_⟩ := c.published
-  obtain ⟨member,symbol,ver⟩ := resolve u hu gd
-  simp only [direct,Bool.false_eq_true,↓reduceIte] at member
-  obtain ⟨call,row⟩ := pltTarget c member bias
-  exact ⟨call,symbol,ver,requests x,c.relocated,row⟩
-
-/-- With -fno-plt, the resolver call is RIP-relative to a shared
-GLOB_DAT word. Its ordinary GOT slot precedes the TLS tuples and
-uses the same exact ABI version as the PLT form. -/
-theorem indirectResolver (c : Certificate x b) (hu : u ∈ x.sites) (gd : u.slot.model = .gd)
-    (got : viaGot u.callKind) (bias : Nat) :
-    let m := x.layout.spots
-    let i := indexOf x.job.imports resolverName
-    let p := addr m ".text"+(u.field+8)
-    let site := x.job.fixups.target m (u.access i)
-    GotOperand.call.Intact b p ∧
-    rip (bias+(p+4)) (number b p 4) = bias+site ∧
-    site+8 ≤ addr m ".got"+first x.job ∧
-    c.obj.raw[i]? = some ⟨resolverName,0x12,0,0,0⟩ ∧
-    c.obj.ver.entries[i]? = some (some ⟨ascii "GLIBC_2.3",false,some loader⟩) ∧
-    ∃ rs, records c.obj = .ok rs ∧ Record.mk site 6 i 0 false ∈ rs := by
-  intro m i p site
-  obtain ⟨_,_,_,_,_,_,_,_,_,resolve,_⟩ := c.published
-  obtain ⟨member,symbol,ver⟩ := resolve u hu gd
-  simp only [got,↓reduceIte] at member
-  obtain ⟨op,call,bound,row⟩ := gotTarget c member bias
-  exact ⟨op,call,bound,symbol,ver,requests x,c.relocated,row⟩
 
 open Relr.Dynamic.Tls (Block Binding dtpoff dtpmod tpoff gd ie desc runDesc)
 

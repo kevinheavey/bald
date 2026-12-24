@@ -8,11 +8,12 @@ pub fn warn(
     (files, dsos, placements): (&[FileRef<'_>], &[SharedObject<'_>], &[&mut [Placement]]),
     resolution: &Resolution<'_>,
     (name, found, lld): (&[u8], bool, bool),
+    list: &str,
 ) {
     let text = String::from_utf8_lossy(name);
     if !lld {
         if !found {
-            diagnostics.warn(format_args!("symbol ordering file: no section defines `{text}`"));
+            diagnostics.warn(format_args!("{list}: no section defines `{text}`"));
         }
         return;
     }
@@ -52,7 +53,7 @@ pub fn warn(
         }
         None if !found => match dsos.iter().find(|dso| dso.defs.contains_key(name)) {
             Some(dso) => diagnostics.warn(format_args!("{}: unable to order shared symbol: {text}", dso.name)),
-            None => diagnostics.warn(format_args!("symbol ordering file: no such symbol: {text}")),
+            None => diagnostics.warn(format_args!("{list}: no such symbol: {text}")),
         },
         Some(Definition::Common { .. }) | None => {}
     }

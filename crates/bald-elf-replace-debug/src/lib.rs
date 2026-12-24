@@ -4,6 +4,7 @@
 //! each function.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+mod jumps;
 pub mod rewrite;
 
 use bald_elf_replace_elf::{u16_at, u32_at};
@@ -185,8 +186,10 @@ pub(crate) fn relocate(
 /// unit with no children: code 1 has one attribute (`DW_AT_lo_user`) whose
 /// block is the rest of the unit, and code 2 none, for a unit with no byte
 /// to spare. Zeros after the entry would be null entries that end no list
-/// of children, which readelf warns of.
-pub(crate) const EMPTY_ABBREVIATIONS: [u8; 14] = [1, 0x11, 0, 0x80, 0x40, 0x09, 0, 0, 2, 0x11, 0, 0, 0, 0];
+/// of children, which readelf warns of. Code 3 is a jump's unit (`jumps`):
+/// `DW_AT_stmt_list`, `DW_AT_low_pc` and, as a size, `DW_AT_high_pc`.
+pub(crate) const EMPTY_ABBREVIATIONS: [u8; 25] =
+    [1, 0x11, 0, 0x80, 0x40, 0x09, 0, 0, 2, 0x11, 0, 0, 0, 3, 0x11, 0, 0x10, 0x17, 0x11, 0x01, 0x12, 0x06, 0, 0, 0];
 
 /// Fill `rest`, all of a unit past its entry's code, as one block: its
 /// length in LEB128, padded to five bytes where it takes more than one.

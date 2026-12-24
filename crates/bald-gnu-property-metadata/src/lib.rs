@@ -1,6 +1,7 @@
 pub mod elf;
 pub mod notes;
 pub mod pauth;
+use bald_elf_property_read::Reader;
 use bald_layout_records::GnuProperty;
 use pauth::CoreInfo;
 
@@ -38,15 +39,17 @@ pub fn read(
     four_byte: impl Fn(u32) -> bool,
     aarch64: bool,
 ) -> Result<(Vec<(u32, u32)>, Metadata), ReadError> {
-    let records = bald_elf_property_read::read_checked(data, big, elf32, sh_addralign, lld, |kind, size| match kind {
-        1 => size == if elf32 { 4 } else { 8 },
-        2 => size == 0,
-        _ => !four_byte(kind) || size == 4,
-    })
-    .map_err(|error| ReadError {
-        fatal: aarch64 && (lld || error.kind == Some(pauth::PROPERTY)),
-        message: error.message,
-    })?;
+    let reader = if lld { Reader::LldObject } else { Reader::Gnu };
+    let records =
+        bald_elf_property_read::read_checked(data, big, elf32, sh_addralign, reader, |kind, size| match kind {
+            1 => size == if elf32 { 4 } else { 8 },
+            2 => size == 0,
+            _ => !four_byte(kind) || size == 4,
+        })
+        .map_err(|error| ReadError {
+            fatal: lld && (aarch64 || error.truncated) || aarch64 && error.kind == Some(pauth::PROPERTY),
+            message: error.message,
+        })?;
     let mut words = Vec::new();
     let mut metadata = Metadata::default();
     for (kind, bytes) in records {

@@ -109,7 +109,7 @@ def main (args : List String) : IO Unit := do
   -- is_err() and the later discriminant inspect the same patch Result.
   audit fast "complete_fast_relink_mode" modeLabels Mir.mode
     [[(29,"0"), (32,"0")], [(29,"otherwise"), (32,"1")]]
-  audit fast "complete_fast_relink_mode::{closure#1}" publishLabels Mir.publish
+  audit fast "complete_fast_relink_mode::{closure#2}" publishLabels Mir.publish
   audit elf "complete" completeLabels Mir.complete
   audit elf "complete::{closure#0}" postLabels Mir.post
   audit driver "link" outerLabels Mir.outer

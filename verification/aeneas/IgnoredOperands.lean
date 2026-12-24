@@ -50,7 +50,7 @@ def retired : Table :=
    (toStr "-no_kext_objects",0#usize),(toStr "-kexts_use_stubs",0#usize),(toStr "-no_new_main",0#usize),
    (toStr "-pause",0#usize),(toStr "-simulator_support",0#usize),(toStr "-snapshot_dir",0#usize),
    (toStr "-threaded_starts_section",0#usize),(toStr "-verbose_optimization_hints",0#usize),
-   (toStr "-new_linker",0#usize),(toStr "-b",0#usize),(toStr "-m",0#usize),(toStr "-X",0#usize),
+   (toStr "-new_linker",0#usize),(toStr "-b",0#usize),(toStr "-m",0#usize),(toStr "-M",0#usize),(toStr "-X",0#usize),
    (toStr "-dtrace",1#usize),(toStr "-segment_order",1#usize),(toStr "-segalign",1#usize),
    (toStr "-stack_addr",1#usize),(toStr "-read_only_relocs",1#usize),(toStr "-dot",1#usize),
    (toStr "-interposable_list",1#usize),(toStr "-sect_diff_relocs",1#usize),
@@ -59,7 +59,7 @@ def retired : Table :=
    (toStr "-section_order",2#usize),(toStr "-segaddr",2#usize),(toStr "-seg_page_size",2#usize)]
 
 /-- Words that a GNU command line reads as its own short options. -/
-def gnu : List Str := [toStr "-A",toStr "-b",toStr "-m",toStr "-Y",toStr "-X"]
+def gnu : List Str := [toStr "-A",toStr "-b",toStr "-m",toStr "-M",toStr "-Y",toStr "-X"]
 
 /-- The operands that the driver skips after an ignored option. -/
 def counted (word : Str) (ld64 : Bool) : Result (Option Std.Usize) := do
@@ -87,7 +87,7 @@ theorem retired_exact (word : Str) (ld64 : Bool) :
   cases ld64
   · by_cases g : word ∈ gnu
     · simp only [gnu,List.mem_cons,List.not_mem_nil,or_false] at g
-      rcases g with rfl | rfl | rfl | rfl | rfl <;>
+      rcases g with rfl | rfl | rfl | rfl | rfl | rfl <;>
         simp [obsolete.ignored,core.str.traits.PartialEqStr.eq,gnu]
     · have g' := g
       simp only [gnu,List.mem_cons,List.not_mem_nil,or_false,not_or] at g'

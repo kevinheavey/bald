@@ -179,7 +179,7 @@ pub fn prepare_tail<'link>(
     }
     bald_eh_dynamic::trim(&mut shape, &mut bin.outsecs, &eh, files, &bin.placements, diagnostics)?;
     bald_plt_unwind::sframe(options.scan.arch, &mut bin.metadata, &mut bin.outsecs.secs, shape.dyn_info.as_ref());
-    bald_layout_bin_hosted::place_after(par, &mut bin);
+    bald_layout_bin_hosted::place_after(par, &mut bin, options.assign.sections.lld)?;
     shape.eh = eh;
     Ok(Prepared { bin, shape, jump_sites })
 }

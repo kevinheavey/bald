@@ -723,11 +723,12 @@ pub fn place(
                         || pin.thunk_room < jump_len
                         || symbol.value == 0
                             && !pin.rva.is_multiple_of(align_of_characteristics(object.sections[si].characteristics))
-                        || state.code.entry.binary_search(&pin.rva).is_ok()
+                        || bald_pe_incr_place_aliases::keeps_no_jump(state, name_key, pin.rva)
                         || implicit.get_or_insert_with(|| (0..object.sections.len()).map(|_| None).collect::<Vec<_>>())
                             [si]
                             .get_or_insert_with(|| bald_pe_incr_refs::implicit::captures(object, si))
                             .names(symbol.value as usize)
+                        || bald_pe_incr_refs::implicit::data_before(object, si, symbol.value as usize)
                         || blocked
                             .partition_point(|range| range.0 <= pin.rva)
                             .checked_sub(1)
@@ -742,10 +743,10 @@ pub fn place(
                 public[i] = pin.rva;
             }
             None => {
-                // A full link would export it; the patch writes no exports.
-                if state.new_names.exports_all && state.resolve_key(name_key).is_none() {
+                // A full link would export it or bind undefined uses to it.
+                if state.new_names.refused() && state.resolve_key(name_key).is_none() {
                     return Err(format!(
-                        "{} defines `{}`, which a link exporting every symbol would export",
+                        "{} defines `{}`, which a full link may export or bind undefined uses to",
                         object.name,
                         String::from_utf8_lossy(name)
                     )

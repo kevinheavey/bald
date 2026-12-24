@@ -393,3 +393,22 @@ fn a34_symval_13_gnu_missing_array_bounds_after_tls_belong_to_the_tls_section() 
         }
     }
 }
+
+/// GNU ld defines the GOT's and `.dynamic`'s names before it lays anything
+/// out, so an assignment's `DEFINED` sees them.
+#[test]
+fn defined_sees_the_names_of_the_got_and_of_dynamic() {
+    let dir = &scratch_dir();
+    let source = ".globl _start\n_start: mov x@GOTPCREL(%rip), %rax\nlea _GLOBAL_OFFSET_TABLE_(%rip), %rbx\n\
+                  .data\n.globl x\nx: .quad 1\n";
+    gas(dir, "o", source);
+    let script = "SECTIONS { . = 0x10000; .text : { *(.text) } .dynamic : { *(.dynamic) } .data : { *(.data) }\n\
+                  .got : { *(.got) } .got.plt : { *(.got.plt) }\n\
+                  got = DEFINED(_GLOBAL_OFFSET_TABLE_) ? 1 : 2; dynamic = DEFINED(_DYNAMIC) ? 1 : 2; }\n";
+    std::fs::write(dir.join("names.ld"), script).unwrap();
+    for (mode, dynamic) in [("-no-pie", 2), ("-shared", 1)] {
+        linked(dir, "ld.bfd", &[mode, "-T", "names.ld", "o.o", "-o", "image"]);
+        let value = |name| symbol(&dir.join("image"), false, name).unwrap().value;
+        assert_eq!((value("got"), value("dynamic")), (1, dynamic), "{mode}");
+    }
+}

@@ -58,13 +58,14 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
       let made := ((v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24).any fun p =>
         own && bytes b (p+4) % 16 == 0 || v.own.any (·.2 == s.name) && number b (p+6) 2 == 0xfff1
       -- It also exports symbols of sections that are not in memory, such as Rust's metadata.
+      -- This looks through all inputs, so only do it for a name that nothing else explains.
       let unloaded := fun (_ : Unit) => x.plan.link.source.files.any fun f => f.symbols.any fun s =>
         s.name == name && s.binding != 0 && match s.location with
           | .inside j => f.sections[j]!.flags &&& 2 == 0
           | _ => false
       -- A copied variable can have more names in the library.
       let copy := !x.plan.copies.isEmpty && exports.contains s.name && s.tag.isNone
-      require (made || copy || unloaded () || mine.contains (s.name,s.tag)) s!"unexpected export `{show_ s.name}'"
+      require (mine.contains (s.name,s.tag) || made || copy || unloaded ()) s!"unexpected export `{show_ s.name}'"
       continue
     if !asked.contains i || provided x s.name s.version || exports.contains s.name && s.version.isNone then continue
     let some p := (v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24 | throw "missing symbol table"

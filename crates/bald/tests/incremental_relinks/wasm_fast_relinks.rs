@@ -2677,6 +2677,136 @@ fn dwarf_lines(path: &Path, section: &str, keep: impl Fn(&str) -> bool) -> Optio
     Some(text.lines().filter(|line| keep(line)).map(|line| line.trim().to_owned()).collect())
 }
 
+/// Room in a function's body belongs to the function in its debug
+/// information: Binaryen, which rewrites DWARF 4 after its passes, knows a
+/// function's end by its body's, and made every other end 0x100000000.
+#[test]
+fn debug_ranges_of_functions_with_room_end_with_their_bodies() {
+    if skip() {
+        return;
+    }
+    let a = "int f(int);\nint spare(int);\n__attribute__((export_name(\"run\"))) int run(void) { return f(3); }\n";
+    let a2 = a.replace("f(3)", "f(3) + spare(1)");
+    let b1 = "int f(int x) { return x * 5; }\n";
+    let grow: String = (0..60).map(|i| format!("  x = x * {} + (x >> 3);\n", i % 7 + 2)).collect();
+    let b2 = format!(
+        "__attribute__((noinline)) static int h(int x) {{ return x - 1; }}\nint f(int x) {{\n{grow}  return h(x);\n}}\n"
+    );
+    let spare = "int spare(int x) { return x * 9; }\n";
+    let units = [("a.rcgu.c", a, a2.as_str()), ("b.rcgu.c", b1, &b2), ("c.rcgu.c", spare, spare)];
+    for cflags in [&["-O0", "-gdwarf-4", "-gdwarf-aranges"][..], &["-O1", "-gdwarf-4", "-ffunction-sections"]] {
+        let (t, log) = re_placed(&[], cflags, &units);
+        for name in ["out.wasm", "scratch/out.wasm"] {
+            let pc = |line: &str| line.contains("DW_AT_low_pc") || line.contains("DW_AT_high_pc");
+            let Some(lines) = dwarf_lines(&t.path(name), "--debug-info", pc) else {
+                eprintln!("skipping: llvm-dwarfdump unavailable");
+                return;
+            };
+            let value = |line: &str| {
+                let hex = &line[line.find("(0x").unwrap() + 3..];
+                u64::from_str_radix(&hex[..hex.find(|c: char| !c.is_ascii_hexdigit()).unwrap()], 16).unwrap()
+            };
+            let bytes = std::fs::read(t.path(name)).unwrap();
+            let bodies = body_ranges(&bytes);
+            let mut ranges = 0;
+            for pair in lines.windows(2).filter(|p| p[1].contains("high_pc")) {
+                let (low, high) = (value(&pair[0]), value(&pair[1]));
+                if low != 0xffff_ffff && low != 0 {
+                    assert!(bodies.contains(&(low, high)), "{name}: {pair:?} is no body: {bodies:x?}\n{log}");
+                    ranges += 1;
+                }
+            }
+            assert!(ranges >= 4, "{name}: {lines:#?}");
+        }
+    }
+}
+
+/// Where each body starts and ends among CODE's contents, as debug
+/// information counts.
+fn body_ranges(module: &[u8]) -> Vec<(u64, u64)> {
+    let mut code = bald_wasm_binary::binary::Reader::new(wasm_section(module, 10));
+    (0..code.u32().unwrap())
+        .map(|_| {
+            let len = code.blob().unwrap().len();
+            ((code.pos - len) as u64, code.pos as u64)
+        })
+        .collect()
+}
+
+/// Neither the code, the names nor the data an edit removed stay in the
+/// output, nor the bodies outgrown functions had before.
+#[test]
+fn re_places_leave_nothing_of_what_an_edit_removed() {
+    if skip() {
+        return;
+    }
+    let main = "int f(int);\n__attribute__((export_name(\"run\"))) int run(void) { return f(3); }\n";
+    let grown = |marker: u32| -> String {
+        (0..40).map(|i| format!("  x = x * {} + {marker} + (x >> 3);\n", i % 7 + 2)).collect()
+    };
+    // LEB128 makes each marker recognizable in code.
+    let marker = |value: i32| {
+        let mut leb = vec![0x41];
+        bald_wasm_binary::binary::sint(&mut leb, value);
+        leb
+    };
+    let source = |secret: &str, extra: &str, body: &str, result: &str| {
+        format!(
+            "char secret[] = \"{secret}\";\nint kept = 77;\n{extra}\
+             int f(int x) {{\n{body}  return x + secret[1] + kept{result};\n}}\n"
+        )
+    };
+    let removed = "static const int removed_table[4] = {0x53434552, 0x4c424154, 0x44524f57, 1};\n\
+                   int removed_data[2] = {0x41544144, 0x4b41454c};\n\
+                   __attribute__((noinline)) int removed_function(int x) { return removed_table[x & 3] + removed_data[x & 1] + 11223344; }\n";
+    // More calls each time: with the same ones, a patch in place does.
+    let steps = [
+        source("SECRETPASSWORD-0123456789", removed, "", " + removed_function(x)"),
+        source(
+            "SECRETPASSWORD-0123456789",
+            removed,
+            &grown(22334455),
+            " + removed_function(x) * removed_function(x + 1)",
+        ),
+        source(
+            "SECRETPASSWORD-0123456789",
+            removed,
+            &grown(33445566),
+            " + removed_function(x) * removed_function(x + 1) * removed_function(x + 2)",
+        ),
+        source("hi", "", "", ""),
+    ];
+    let stale: [(usize, &[u8]); 6] = [
+        (3, b"PASSWORD"),
+        (3, b"RECS"),
+        (3, b"DATALEAK"),
+        (3, b"removed_function"),
+        (3, &marker(11223344)),
+        (2, &marker(22334455)),
+    ];
+    let mut t = Relink::new(&["--incremental"]);
+    t.add("a.rcgu.c", main, &["-O0"]);
+    t.inputs.push(t.path("b.rcgu.o").to_string_lossy().into_owned());
+    for (step, source) in steps.iter().enumerate() {
+        t.compile("b.rcgu.c", source, &["-O0"]);
+        let relinked = t.link("out.wasm", &[]);
+        let log = String::from_utf8_lossy(&relinked.stderr).into_owned();
+        assert_eq!(verdict(&relinked), if step == 0 { Verdict::Full } else { Verdict::Replace }, "{step}: {log}");
+        assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+        let bytes = std::fs::read(t.path("out.wasm")).unwrap();
+        for (gone, what) in stale {
+            let found = bytes.windows(what.len()).any(|w| w == what);
+            assert!(step < gone || !found, "step {step}: {} stays\n{log}", what.escape_ascii());
+        }
+        if step == 3 {
+            assert!(bytes.windows(marker(33445566).len()).all(|w| w != marker(33445566)), "{log}");
+        }
+        if let (Some(ran), Some(fresh)) = (run(&t.path("out.wasm")), run(&t.path("scratch/out.wasm"))) {
+            assert_eq!(ran, fresh, "step {step}: {log}");
+        }
+    }
+}
+
 /// A replaced unit's address ranges and line programs stop naming the
 /// code now there: symbolizers found its blanked unit for a live function.
 #[test]

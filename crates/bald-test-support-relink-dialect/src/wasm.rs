@@ -22,7 +22,9 @@ fn has_global(wasm: Wasm, id: u32) -> bool {
 
 /// What stands before unit `id`'s definitions: inline functions, and in some
 /// units a global and a custom section that tells how many functions it has.
-pub fn before(wasm: Wasm, id: u32, functions: usize) -> String {
+/// The first unit has data that only the host reads, by its export, and that
+/// is as long as the `first` function's base says.
+pub fn before(wasm: Wasm, id: u32, functions: usize, first: u32) -> String {
     let mut text = String::from("extern \"C\" {\nextern unsigned fuzz_order;\n");
     (0..INLINES).filter(|_| wasm.comdats).for_each(|key| text.push_str(&inline(key)));
     if has_global(wasm, id) {
@@ -31,6 +33,9 @@ pub fn before(wasm: Wasm, id: u32, functions: usize) -> String {
             "unsigned __attribute__((address_space(1))) fuzz_global_{id};\n\
              unsigned fuzz_step_{id}(unsigned x) {{ return fuzz_global_{id} += x; }}\n"
         ));
+    }
+    if id == 1 {
+        text.push_str(&format!("unsigned fuzz_shown[{}] = {{{first}u, 1u}};\n", first % 24 + 2));
     }
     if id % 4 == 2 {
         let section = ".section .custom_section.fuzz,\\\"\\\",@";

@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from link_reference_frame_audit import audit, without_sections
-from link_reference_tools import assemble, at, require, run, symbols
+from link_reference_tools import assemble, at, require, run, static_link, symbols
 
 
 PROBE = r"""
@@ -135,7 +135,7 @@ def corrupt_expression(ref, replay, data, inputs, n, off, branched):
 
 def snapshots(ref, replay, tool, i, inputs, mode):
     out = Path(f"stack-{i}")
-    run(tool, "-o", out, *([] if tool == ref else ["-static"]), *inputs)
+    run(*(static_link(ref) if tool == ref else (tool, "-static")), "-o", out, *inputs)
     audit(ref, out, inputs)
     data = without_sections(out.read_bytes())
     Path("mapped").write_bytes(data)
@@ -191,7 +191,7 @@ def padding(ref):
         """)
         out = Path(f"tail-{i}")
         args = ["--eh-frame-hdr", obj]
-        run(ref, "-o", out, *args)
+        run(*static_link(ref), "-o", out, *args)
         audit(ref, out, args)
         data = bytearray(without_sections(out.read_bytes()))
         off = fde(data)

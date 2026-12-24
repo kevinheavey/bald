@@ -157,15 +157,12 @@ pub fn emit(par: &bald_par::Par, input: Input<'_, '_>) -> Result<()> {
                         {
                             let len = chunk.bytes.len();
                             ensure!(output.len() >= len, "code size changed after layout");
-                            let (body, padding) = output.split_at_mut(len);
+                            let body = &mut output[..len];
                             body.copy_from_slice(chunk.bytes);
                             source.in_place(code_offsets, body)?;
-                            // A padded body's end moves past nops filling its slot.
-                            if !padding.is_empty() {
-                                ensure!(body.last() == Some(&0x0b), "function body does not end");
-                                body[len - 1] = 0x01;
-                                padding.fill(0x01);
-                                padding[padding.len() - 1] = 0x0b;
+                            if output.len() > len {
+                                ensure!(output[..len].last() == Some(&0x0b), "function body does not end");
+                                bald_wasm_incr_fingerprint::fill_slot(output, len);
                             }
                             Ok(())
                         } else {

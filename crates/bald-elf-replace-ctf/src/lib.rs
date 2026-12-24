@@ -29,7 +29,7 @@ pub fn unchanged(image: &Elf<'_>, loaded: &Loaded<'_>, changed: &[Changed<'_>]) 
         let blob = loaded
             .index
             .get(input.key.as_bytes())
-            .and_then(|entry| bald_input_cache_fingerprint::decode_patch_blob(entry.patch))
+            .and_then(|entry| bald_input_cache_fingerprint::decode_patch_blob(entry.patch()))
             .ok_or("raw CTF input has no previous placement proof")?;
         let mut matched = 0;
         for (&index, &(offset, size)) in &blob.jobs {

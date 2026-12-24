@@ -19,13 +19,17 @@ def Filled (w : Work) (a : Addresses) (own new : ByteArray) : Prop :=
 /-- What layout supplies for one link. -/
 structure Ready (τ : Type) [bald_output_section_headers.Foreign τ] (x : Settings) (w : Work) (s : BaldStage.Sections)
     (a : Addresses) (n : Nat) : Prop where
-  settled : Settled w s a n
+  given : Given w s a n
   shaped : HeaderPlan.Shaped w n
-  within : Within w n
+  /-- What the program headers describe lies in the file. -/
+  rowed : Rowed w.layout a n
   labelled : Labelled w a
   returns : SectionRows.Returns τ w.tail
   mapped : n ≤ Std.Usize.max
   known : HeaderNote.Known x s w
+
+theorem Ready.settled {x : Settings} {w s a n d raw m t g} (r : Ready τ x w s a n) (h : Addressed d raw m s a t g) : Settled w s a n :=
+  ⟨r.given,h.files⟩
 
 /-- Bald runs the translated functions with this input. -/
 structure Supplied (σ τ : Type) [bald_output_notes.Foreign σ] [bald_output_section_headers.Foreign τ] (s : Stages μ)
@@ -49,11 +53,11 @@ theorem slice_of (b : ByteArray) (h : b.size ≤ Std.Usize.max) : ∃ x : Slice 
   exact UInt8.ofNat_toNat
 
 theorem extended {w : Work} {s a n} {old new : Slice Std.U8} {last : ByteArray} (set : Settled w s a n) (size : old.val.length = n)
-    (left : Left w s a old.val new.val) (ends : Ends w n) (wired : Wired w n) (within : Within w n) (label : Labelled w a)
+    (left : Left w s a old.val new.val) (ends : Ends w n) (wired : Wired w n) (within : Within w n) (label : Labelled w a) (blank : Blank s a (bytesOf old))
     (fill : Filled w a (bytesOf new) last) : LinkFinish.Extends (bytesOf new) last := by
   rcases fill with ⟨_,rfl⟩ | ⟨v,o,some_,out,same⟩
   · exact .inl rfl
-  · obtain ⟨x,o',read,out',id⟩ := identified set size left ends wired within label v some_
+  · obtain ⟨x,o',read,out',id⟩ := identified set size left ends wired within label blank v some_
     rw [out] at out'; cases out'
     exact .stamped read id same
 
@@ -62,14 +66,14 @@ theorem claim {s : Stages μ} {par} {work} (h : Supplied σ τ s par work) : Hea
   extent := by
     intro files args d xs raw m p sizes o a t g placed
     obtain ⟨n,extent,r⟩ := h.ready _ _ _ _ _ _ _ _ _ _ _ _ placed
-    exact ⟨n,extent,Nat.le_trans r.settled.sorted.2.1 r.settled.sorted.2.2⟩
+    exact ⟨n,extent,Nat.le_trans r.given.sorted.2.1 r.given.sorted.2.2⟩
   sound := by
     intro files args d xs raw m p sizes o a t g n old new placed extent size blank run
     obtain ⟨n',extent',r⟩ := h.ready _ _ _ _ _ _ _ _ _ _ _ _ placed
     obtain rfl := Option.some.inj (extent.symm.trans extent')
     obtain ⟨x,y,rfl,rfl,made⟩ := (h.headers ..).mp run
     rw [size_of] at size
-    exact headed par h.grows r.settled (HeaderPlan.gives r.shaped).1 r.returns size blank made (HeaderNote.noted placed r.known)
+    exact headed par h.grows (r.settled placed.addressed) (HeaderPlan.gives r.shaped).1 r.returns size blank made (HeaderNote.noted placed r.known)
   identified := by
     intro files args d xs raw m p sizes o a t g n old own new placed extent size blank run _ last
     obtain ⟨n',extent',r⟩ := h.ready _ _ _ _ _ _ _ _ _ _ _ _ placed
@@ -78,13 +82,13 @@ theorem claim {s : Stages μ} {par} {work} (h : Supplied σ τ s par work) : Hea
     rw [size_of] at size
     obtain ⟨new',last',fill⟩ := h.identify _ _ _ _ _ _ _ _ _ _ _ _ (bytesOf y) placed
     obtain rfl := Option.some.inj (last.symm.trans last')
-    exact extended r.settled size ((leaves par h.grows r.settled (HeaderPlan.gives r.shaped).1 r.returns x size).2 y made) (HeaderPlan.gives r.shaped).1 (HeaderPlan.gives r.shaped).2 r.within r.labelled fill
+    exact extended (r.settled placed.addressed) size ((leaves par h.grows (r.settled placed.addressed) (HeaderPlan.gives r.shaped).1 r.returns x size).2 y made) (HeaderPlan.gives r.shaped).1 (HeaderPlan.gives r.shaped).2 (within (r.settled placed.addressed) (fits (r.settled placed.addressed) r.rowed placed.addressed.extent) placed.addressed.extent) r.labelled blank fill
   complete := by
     intro files args d xs raw m p sizes o a t g n old placed extent size blank
     obtain ⟨n',extent',r⟩ := h.ready _ _ _ _ _ _ _ _ _ _ _ _ placed
     obtain rfl := Option.some.inj (extent.symm.trans extent')
     obtain ⟨x,rfl,len⟩ := slice_of old (by rw [size]; exact r.mapped)
-    obtain ⟨y,made⟩ := (leaves par h.grows r.settled (HeaderPlan.gives r.shaped).1 r.returns x (len.trans size)).1
+    obtain ⟨y,made⟩ := (leaves par h.grows (r.settled placed.addressed) (HeaderPlan.gives r.shaped).1 r.returns x (len.trans size)).1
     obtain ⟨new,last,_⟩ := h.identify _ _ _ _ _ _ _ _ _ _ _ _ (bytesOf y) placed
     exact ⟨_,new,(h.headers ..).mpr ⟨x,y,rfl,rfl,made⟩,last⟩
 

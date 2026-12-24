@@ -64,8 +64,8 @@ structure Plan where
 def plan (linker : Linker) (args : List String) : IO (Check Plan) := do
   try
     let state ← LinkReference.Command.interpret args
-    -- A map needs the place of every section.
-    let job := {state.job with finish := {state.job.finish with map := some "-", emitRelocs := false}}
+    -- A map needs the place of every section. The other linker can fold other sections than we do.
+    let job := {state.job with finish := {state.job.finish with map := some "-", emitRelocs := false, icf := none}}
     let p ← job.prepare
     let read : ResultOf (Linked × Array Symbol × Nat × Nat) := do
       let own ← p.image.fresh
@@ -113,12 +113,11 @@ def Report.dwarf {c : Context} (r : Report c) : Dwarf :=
 
 def check (linker : Linker) (f : File) (p : Plan) : Check (Σ c : Context, Report c) := do
   let o := p.state.job.finish
-  if o.icf.isSome then unsupported "folded functions"
   must (number f.bytes 18 2 == 62) "file" "expected x86-64"
   let symbols ← f.symbols
-  let c := Context.make f p.units symbols linker
+  let c := Context.make f p.units symbols linker o.icf.isSome
   -- Bald as LLD puts archive members in an order of its own.
-  let c := if linker == .bald && p.state.job.options.flavor == some .lld then Context.make f (c.sorted c.named) symbols linker else c
+  let c := if linker == .bald && p.state.job.options.flavor == some .lld then Context.make f (c.sorted c.named) symbols linker c.folds else c
   let sheet ← Sheet.make c (o.strip != .nothing) (← f.carried)
   let placed ← c.place (← c.described sheet c.named)
   let compared ← c.fields sheet placed.at_

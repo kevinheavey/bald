@@ -25,10 +25,27 @@ pub fn field(machine: u16, kind: u32) -> Result<(u64, u64)> {
         _ => bail!("unsupported implicit addend relocation {kind} for machine {machine}"),
     })
 }
+/// The addend that the bytes of a field hold.
+pub fn addend(machine: u16, kind: u32, field: &[u8], big: bool) -> i64 {
+    let mut value = [0; 8];
+    value[..field.len()].copy_from_slice(field);
+    let instruction = machine == 183 && (263..=299).contains(&kind);
+    let raw = if big && !instruction {
+        value.rotate_right(8 - field.len());
+        u64::from_be_bytes(value)
+    } else {
+        u64::from_le_bytes(value)
+    };
+    if machine == 183 {
+        return aarch64(kind, raw);
+    }
+    let value = signed(raw, field.len() as u32 * 8);
+    if machine == 22 && matches!(kind, 17 | 19) { value << 1 } else { value }
+}
 fn signed(value: u64, bits: u32) -> i64 {
     ((value << (64 - bits)) as i64) >> (64 - bits)
 }
-pub fn aarch64(kind: u32, raw: u64) -> i64 {
+fn aarch64(kind: u32, raw: u64) -> i64 {
     match kind {
         259 | 262 => signed(raw, 16),
         258 | 261 => signed(raw, 32),

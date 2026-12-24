@@ -276,9 +276,9 @@ pub fn emit(
             })
         });
         let emitted = emit_parts(par, input, head, split + tail.len(), early_output, phase);
-        let early = early.map(|writer| writer.join().expect("early output writer panicked"));
+        let early = early.map(|writer| writer.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
         if let Some(digest) = digest {
-            digest.join().expect("input digest worker panicked");
+            digest.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         }
         (emitted, early)
     });
@@ -718,8 +718,8 @@ fn emit_parts(
         );
         let linkedit_hashes = match (first, rest) {
             (Some(first), Some(rest)) => {
-                let mut hashes = first.join().expect("link-edit writer panicked")?;
-                hashes.extend(rest.join().expect("link-edit writer panicked")?);
+                let mut hashes = first.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+                hashes.extend(rest.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))?);
                 Some(hashes)
             }
             _ => None,

@@ -277,6 +277,9 @@ def alloc.vec.Vec.Insts.RayonIterIntoParallelIterator (T : Type) :
   ParallelIteratorInst := rayon.vec.IntoIter.Insts.RayonIterParallelIterator T
   into_par_iter par v := ok ⟨par,v⟩
 
+/-- Aeneas uses this name where it also translates another instance for vectors. -/
+abbrev alloc.vec.Vec.Insts.RayonIterIntoParallelIteratorIntoIterT := alloc.vec.Vec.Insts.RayonIterIntoParallelIterator
+
 namespace bald_par
 
 def Par.iter {T Iter Item : Type} (inst : rayon.iter.IntoParallelRefIterator T Iter Item) (par : Par) (x : T) :
@@ -571,16 +574,8 @@ def _root_.core.result.Result.Insts.RayonIterPrivateTryTResultNeverE (T E : Type
   goes_on | .Ok _ => true | .Err _ => false
   from_output := .Ok
 
-/-- Some failure, if there is one: the schedule decides which. -/
-def try_for_each.default {Self F R Item : Type} (inst : rayon.iter.ParallelIterator Self Item)
-    (fn : core.ops.function.Fn F Item R) (stops : rayon.iter.private.Try R Unit) (i : Self) (f : F) : Result R := do
-  let i ← inst.drive i
-  let all ← each (fn.call f) i.all
-  let failed := all.filter fun r => !stops.goes_on r
-  ok ((failed[i.par.pick failed.length]? <|> failed.head?).getD (stops.from_output ()))
-
 /-- `for_each` gives a closure that writes its items back to the iterator. -/
-class ForEach (Closure Self F Item : Type) (Out : outParam Type) where
+class ForEach (Closure Self : Type) (F : outParam Type) (Item : Type) (Out : outParam Type) where
   run : Closure → rayon.iter.ParallelIterator Self Item → Self → F → Result Out
 
 instance {Self F Item : Type} : ForEach (core.ops.function.Fn F Item Unit) Self F Item Unit where
@@ -598,6 +593,35 @@ instance {Self F Item Back : Type} [lends : Lends Self Back] : ForEach (Writes F
 def for_each.default {Closure Self F Item Out : Type} [each : ForEach Closure Self F Item Out]
     (inst : rayon.iter.ParallelIterator Self Item) (fn : Closure) (i : Self) (f : F) : Result Out :=
   each.run fn inst i f
+
+/-- The state `F` follows from the closure, whose type may be a name for it. -/
+class TryEach (Closure Self : Type) (F : outParam Type) (Item R : Type) (Out : outParam Type) where
+  run : Closure → rayon.iter.ParallelIterator Self Item → rayon.iter.private.Try R Unit → Self → F → Result Out
+
+/-- Some failure, if there is one: the schedule decides which. -/
+instance {Self F Item R : Type} : TryEach (core.ops.function.Fn F Item R) Self F Item R R where
+  run fn inst stops i f := do
+    let i ← inst.drive i
+    let all ← each (fn.call f) i.all
+    let failed := all.filter fun r => !stops.goes_on r
+    ok ((failed[i.par.pick failed.length]? <|> failed.head?).getD (stops.from_output ()))
+
+/-- After a failure, the schedule decides which other items were written. So this fails then,
+and gives a result only if every call goes on. -/
+instance {Self F Item R Back : Type} [lends : Lends Self Back] :
+    TryEach (Writes F Item (R × Back)) Self F Item R (R × Self) where
+  run fn inst stops i f := do
+    let items ← inst.drive i
+    let out ← each (fn.call f) items.all
+    if out.all (stops.goes_on ·.1) then
+      let i ← lends.put i (out.map (·.2))
+      ok (stops.from_output (),i)
+    else fail .undef
+
+def try_for_each.default {Closure Self F Item R Out : Type} [each : TryEach Closure Self F Item R Out]
+    (inst : rayon.iter.ParallelIterator Self Item) (fn : Closure) (stops : rayon.iter.private.Try R Unit) (i : Self) (f : F) :
+    Result Out :=
+  each.run fn inst stops i f
 
 /-- Each half goes to its own collection, in order. -/
 def unzip.default {Self A B FromA FromB : Type} (inst : rayon.iter.ParallelIterator Self (A × B)) {Item : Type}

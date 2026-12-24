@@ -10,6 +10,7 @@ inductive V where
   | image | path | file | map | arch | ranges | validated | lld
   | par | tx | mode | cache | location | release | pair | operations | buildId
   | empty | noId | unchanged | clean
+  | proved | proofArgs | proven | changed | refused | shown | shownArgs | desc | text | format
   | stage | staged | stageOk | stageFailed | failStage
   | slice | windows | filterFn | filtered | populate | fillFn
   | mutable | handled | count | twice | capacity | dirty | iter | next | op
@@ -28,20 +29,20 @@ def place (e : Env V) : String → Option V
   | "_1.exec_ranges" => takeAs (e.lookup "_1") .image .ranges
   | "_1.validated" => takeAs (e.lookup "_1") .image .validated
   | "_1.lld" => takeAs (e.lookup "_1") .image .lld
-  | "_15.0" => takeAs (e.lookup "_15") .pair .operations
-  | "_15.1" => takeAs (e.lookup "_15") .pair .buildId
+  | "_16.0" => takeAs (e.lookup "_16") .pair .operations
+  | "_16.1" => takeAs (e.lookup "_16") .pair .buildId
   | "(_5 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_5") .cache .location
-  | "(_26 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
-    takeAs (e.lookup "_26") .staged .stageOk
-  | "(_26 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
-    takeAs (e.lookup "_26") .staged .stageFailed
-  | "(_70 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_70") .next .op
-  | "(_135 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_135") .item .segment
-  | "(_249 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_249") .next .op
-  | "(_342 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
-    takeAs (e.lookup "_342") .stamped .stampOk
-  | "(_342 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
-    takeAs (e.lookup "_342") .stamped .stampFailed
+  | "(_27 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
+    takeAs (e.lookup "_27") .staged .stageOk
+  | "(_27 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
+    takeAs (e.lookup "_27") .staged .stageFailed
+  | "(_92 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_92") .next .op
+  | "(_157 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_157") .item .segment
+  | "(_271 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_271") .next .op
+  | "(_364 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
+    takeAs (e.lookup "_364") .stamped .stampOk
+  | "(_364 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
+    takeAs (e.lookup "_364") .stamped .stampFailed
   | "_2.0" => takeAs (e.lookup "_2") .fillArgs .mutable
   | "_2.1" => takeAs (e.lookup "_2") .fillArgs .stop
   | "_2.2" => takeAs (e.lookup "_2") .fillArgs .limit
@@ -55,6 +56,9 @@ def pack (ty : String) (id : Option Nat) (xs : List V) : Option V :=
   match id,xs with
   | some 0,[.unchanged] => some .clean
   | some 0,[.dirty] => some .success
+  | some 1,[.changed] => some .refused
+  | none,[.file] => some .proofArgs
+  | none,[.shown] => some .shownArgs
   | none,[.mutable,.stop,.limit] => some .fillArgs
   | none,[.ranges,.arch,.lld] => do
     guard (ty.startsWith "bald_output_patch::{bald_output_patch::PatchImage<'a>}::commit::{closure#1}<")

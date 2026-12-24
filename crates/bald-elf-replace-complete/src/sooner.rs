@@ -35,13 +35,14 @@ impl<'a> TemplateChecked<'a> {
     pub fn apply(
         &mut self,
         par: &bald_par::Par,
-        (image, required): (&Image<'_>, &FxHashSet<Vec<u8>>),
+        (image, required, elf): (&Image<'_>, &FxHashSet<Vec<u8>>, &bald_args_elf::ElfArgs),
         shelf: &'a Shelf<'_, '_, '_>,
         gc: &crate::gc::Collection<'a>,
         unused: &mut FxHashSet<Vec<u8>>,
         hidden: &bald_elf_replace_state::calls::Proof,
     ) -> Result<(), String> {
         self.0.iter().try_for_each(|c| hooks(c, required))?;
+        bald_elf_replace_imports::listed::kept(&self.0, elf)?;
         if let crate::gc::Collection::Direct(population) = gc {
             population.apply(par, image, shelf, &mut self.0, unused)?;
         }

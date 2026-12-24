@@ -67,14 +67,16 @@ impl Artifact {
         Some(Self { index, digest: hash, size, verified: Some(Verified { source, mapping: bytes }) })
     }
 }
+/// Side outputs kept for replay, each with its path.
+pub type Artifacts = Vec<(PathBuf, Artifact)>;
 /// Side outputs other than link maps larger than this are not retained. A
 /// copy of a large PDB costs a full write on every link for the rare relink
 /// that finds it deleted; that relink links in full instead.
 pub const RETAIN_LIMIT: u64 = 64 << 20;
 
-/// Retain each side output for replay: every map, and other outputs up to
-/// [`RETAIN_LIMIT`].
-pub fn capture(paths: &[PathBuf], base: &Path, maps: &[&Path]) -> Option<Vec<(PathBuf, Artifact)>> {
+/// Retain each side output for replay: every map, and others up to [`RETAIN_LIMIT`],
+/// but none of `optional`: the link may not have written the file that is there.
+pub fn capture(paths: &[PathBuf], base: &Path, maps: &[PathBuf], optional: &[PathBuf]) -> Option<Artifacts> {
     let mut captured = Vec::new();
     for (index, path) in paths.iter().enumerate() {
         let index = u32::try_from(index).ok()?;
@@ -84,7 +86,7 @@ pub fn capture(paths: &[PathBuf], base: &Path, maps: &[&Path]) -> Option<Vec<(Pa
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             // Unretained, it keeps its ordinary strict proof; drop the
             // previous generation's copy.
-            Ok(metadata) if metadata.len() > RETAIN_LIMIT && !maps.contains(&path.as_path()) => {
+            Ok(file) if optional.contains(path) || file.len() > RETAIN_LIMIT && !maps.contains(path) => {
                 let _ = std::fs::remove_file(self::path(base, index));
                 continue;
             }
@@ -114,7 +116,7 @@ pub fn decode(
     args_hash: u64,
     base: &Path,
     inspect: impl Fn(&Path) -> bool,
-) -> Option<Vec<(PathBuf, Artifact)>> {
+) -> Option<Artifacts> {
     fn take<'a>(bytes: &mut &'a [u8], len: usize) -> Option<&'a [u8]> {
         let (head, tail) = bytes.split_at_checked(len)?;
         *bytes = tail;
@@ -168,7 +170,7 @@ mod tests {
         let optional = dir.path().join("unused.lib");
         let map = dir.path().join("app.map");
         std::fs::write(&map, b"current map").unwrap();
-        let artifacts = capture(&[optional.clone(), map.clone()], &base, &[]).unwrap();
+        let artifacts = capture(&[optional.clone(), map.clone()], &base, &[], &[]).unwrap();
         assert_eq!(artifacts.len(), 1);
         let payload = encode(&artifacts, 42).unwrap();
         std::fs::remove_file(&map).unwrap();
@@ -186,10 +188,10 @@ mod tests {
         std::fs::write(&map, b"current map").unwrap();
         // A copy kept by an earlier generation, when the PDB was small.
         std::fs::write(&pdb, b"small").unwrap();
-        capture(&[pdb.clone(), map.clone()], &base, &[]).unwrap();
+        capture(&[pdb.clone(), map.clone()], &base, &[], &[]).unwrap();
         assert!(path(&base, 0).exists());
         std::fs::File::create(&pdb).unwrap().set_len(RETAIN_LIMIT + 1).unwrap();
-        let artifacts = capture(&[pdb.clone(), map.clone()], &base, &[&map]).unwrap();
+        let artifacts = capture(&[pdb.clone(), map.clone()], &base, std::slice::from_ref(&map), &[]).unwrap();
         assert_eq!(artifacts.len(), 1);
         assert_eq!(artifacts[0].0, map);
         assert!(!path(&base, 0).exists());
@@ -201,7 +203,7 @@ mod tests {
         let base = dir.path().join("cache");
         let pdb = dir.path().join("app.pdb");
         std::fs::write(&pdb, b"old pdb generation").unwrap();
-        let mut artifacts = capture(std::slice::from_ref(&pdb), &base, &[]).unwrap();
+        let mut artifacts = capture(std::slice::from_ref(&pdb), &base, &[], &[]).unwrap();
         let old = encode(&artifacts, 7).unwrap();
         std::fs::write(&pdb, b"patched pdb generation").unwrap();
         let current = artifacts[0].1.recapture(&pdb, &base).unwrap();
@@ -223,7 +225,7 @@ mod tests {
         std::fs::write(&map, b"current map").unwrap();
         let paths = vec![pdb.clone(), map.clone()];
         // A large map is retained whatever its size; here the PDB stands in for one.
-        let artifacts = capture(&paths, &base, &[&pdb, &map]).unwrap();
+        let artifacts = capture(&paths, &base, &[pdb.clone(), map.clone()], &[]).unwrap();
         let payload = encode(&artifacts, 42).unwrap();
         assert!(payload.len() < 1024);
         let lazy = decode(&payload, &[&pdb, &map], 42, &base, |_| false).unwrap();

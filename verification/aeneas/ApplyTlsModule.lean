@@ -145,6 +145,20 @@ private theorem subtract {n : Std.Usize} (s : Slice Std.U8) (head : Std.Array St
 def Gap (i : ApplyInput (σ := σ)) (gap : Nat) : Prop :=
   i.layout.lld = true ∧ gap ≠ 0 ∧ i.thread_pointer.val - i.dynamic_thread_pointer.val = gap ∨ i.layout.lld = false ∧ gap = 0
 
+omit [ForeignCalls σ] in
+/-- For lld the code counts from the start of the block, unless its size needs more than a `sub`. -/
+theorem counted {i : ApplyInput (σ := σ)} {gap : Nat} (mode : Gap i gap) (low : gap < 2 ^ 31) :
+    tls.counts_from_thread_pointer i = ok (!i.layout.lld) := by
+  unfold tls.counts_from_thread_pointer
+  rcases mode with ⟨lld, _, far⟩ | ⟨gnu, _⟩
+  · obtain ⟨k, _, run_w, k_is⟩ := Straight.minusI64 i.thread_pointer i.dynamic_thread_pointer (by omega) (by omega)
+    have near : ¬ k > core.convert.num.FromI64I32.from core.num.I32.MAX := by
+      have most : (core.convert.num.FromI64I32.from core.num.I32.MAX : Std.I64).val = 2 ^ 31 - 1 := by rfl
+      rw [gt_iff_lt, IScalar.lt_equiv, most]; omega
+    have run_w' : core.num.I64.wrapping_sub i.thread_pointer i.dynamic_thread_pointer = k := run_w
+    simp only [lld, run_w', near, lift, bind_ok, ite_true, decide_false, Bool.not_true]
+  · simp only [gnu, Bool.false_eq_true, ite_false, Bool.not_false]
+
 theorem local_dynamic (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) (static : i.layout.shared = false) (wide : i.obj.elf32 = false)
     {gap : Nat} (mode : Gap i gap) {f : Form} {c : Callee}
     (form : subForm gap (ahead i.src.val i.rela.r_offset.val 3) (next i.src.val (i.rela.r_offset.val + 4) 15) = some (f, c))
@@ -153,6 +167,7 @@ theorem local_dynamic (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) 
     ∃ t, tls.apply I s i .LocalDynamic = ok (.Ok true, t) ∧ t.val = s.val.setSlice! (i.off.val - 3) (codes f.code) := by
   have top : s.val.length ≤ Std.Usize.max := s.property
   obtain ⟨_, low, _⟩ := ld_shape form
+  have direct := counted mode low
   obtain ⟨n, size, n_is⟩ : ∃ n : Std.U32, ((i.layout.lld = true ∧ ∃ k, i.thread_pointer - i.dynamic_thread_pointer = ok k ∧
       Std.I64.wrapping_sub i.thread_pointer i.dynamic_thread_pointer = k ∧ IScalar.hcast .U32 k = n) ∨ i.layout.lld = false ∧ 0#u32 = n) ∧ n.val = gap := by
     rcases mode with ⟨lld, _, far⟩ | ⟨gnu, rfl⟩
@@ -176,10 +191,10 @@ theorem local_dynamic (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) 
       rw [codes, List.map_append, List.map_append, ← codes, ← codes, ← codes, sub_codes]; rfl
     refine ⟨_, ?_, by rw [put', u_is, n_is, a_is, join _ _ _ _ _ (by simp only [List.length_append, eleven, little_length]; omega), parts]⟩
     rcases size with ⟨lld, k, minus, minus_w, k_is⟩ | ⟨gnu, zero⟩
-    · simp only [tls.apply, tls.apply_local_dynamic, static, lld, minus, minus_w, k_is, run, sub3, sub3_w, add8, add8_w, cut, copy, put, add12, add12_w, add19, add19_w, cut', copy', lift, bind_ok, bind_tc_ok, uncurry,
+    · simp only [tls.apply, tls.apply_local_dynamic, static, direct, lld, minus, minus_w, k_is, run, sub3, sub3_w, add8, add8_w, cut, copy, put, add12, add12_w, add19, add19_w, cut', copy', lift, bind_ok, bind_tc_ok, uncurry, Bool.not_true, Bool.not_false,
       Bool.false_eq_true, ite_true, ite_false]
-    · simp only [tls.apply, tls.apply_local_dynamic, static, gnu, zero, run, sub3, sub3_w, add8, add8_w, cut, copy, put, add12, add12_w, add19, add19_w, cut', copy', lift, bind_ok, bind_tc_ok, uncurry,
-      Bool.false_eq_true, ite_false]
+    · simp only [tls.apply, tls.apply_local_dynamic, static, direct, gnu, zero, run, sub3, sub3_w, add8, add8_w, cut, copy, put, add12, add12_w, add19, add19_w, cut', copy', lift, bind_ok, bind_tc_ok, uncurry, Bool.not_true, Bool.not_false,
+      Bool.false_eq_true, ite_true, ite_false]
   · rcases mode with ⟨lld, zero, _⟩ | ⟨gnu, rfl⟩
     · rw [ite_eq_right zero] at form; subst form
       change i.off.val + 12 ≤ s.val.length + 3 at room
@@ -196,7 +211,7 @@ theorem local_dynamic (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) 
         rcases size with ⟨_, h⟩ | ⟨no, _⟩
         · exact h
         · rw [lld] at no; cases no
-      simp only [tls.apply, tls.apply_local_dynamic, static, lld, minus, minus_w, k_is, run, sub3, sub3_w, add5, add5_w, cut, copy, put, lift, bind_ok, bind_tc_ok, uncurry,
+      simp only [tls.apply, tls.apply_local_dynamic, static, direct, lld, minus, minus_w, k_is, run, sub3, sub3_w, add5, add5_w, cut, copy, put, lift, bind_ok, bind_tc_ok, uncurry, Bool.not_true, Bool.not_false,
         Bool.false_eq_true, ite_true, ite_false]
     · rw [ite_eq_left rfl] at form; subst form
       change i.off.val + 12 ≤ s.val.length + 3 at room
@@ -213,7 +228,7 @@ theorem local_dynamic (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) 
           tls.apply_local_dynamic.LE {start := core.convert.num.FromUsizeBool.from true} = ok w := view_
       obtain ⟨old, back, cut, copy, put⟩ := copy s w a b' (by omega) (by rw [parts]; simp [codes, loadTP]; omega) (by omega)
       refine ⟨_, ?_, by rw [put, a_is, parts]⟩
-      simp only [tls.apply, tls.apply_local_dynamic, static, wide, gnu, run, sub3, sub3_w, add10, add10_w, less, less_w, view', cut, copy, lift, bind_ok, bind_tc_ok, uncurry,
+      simp only [tls.apply, tls.apply_local_dynamic, static, direct, wide, gnu, run, sub3, sub3_w, add10, add10_w, less, less_w, view', cut, copy, lift, bind_ok, bind_tc_ok, uncurry, Bool.not_true, Bool.not_false,
         Bool.false_eq_true, ite_true, ite_false]
   · rcases mode with ⟨lld, zero, _⟩ | ⟨gnu, rfl⟩
     · rw [ite_eq_right zero] at form; subst form
@@ -231,7 +246,7 @@ theorem local_dynamic (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) 
         rcases size with ⟨_, h⟩ | ⟨no, _⟩
         · exact h
         · rw [lld] at no; cases no
-      simp only [tls.apply, tls.apply_local_dynamic, static, lld, minus, minus_w, k_is, run, sub3, sub3_w, add6, add6_w, cut, copy, put, lift, bind_ok, bind_tc_ok, uncurry,
+      simp only [tls.apply, tls.apply_local_dynamic, static, direct, lld, minus, minus_w, k_is, run, sub3, sub3_w, add6, add6_w, cut, copy, put, lift, bind_ok, bind_tc_ok, uncurry, Bool.not_true, Bool.not_false,
         Bool.false_eq_true, ite_true, ite_false]
     · rw [ite_eq_left rfl] at form; subst form
       change i.off.val + 13 ≤ s.val.length + 3 at room
@@ -248,7 +263,7 @@ theorem local_dynamic (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) 
           tls.apply_local_dynamic.LE {start := core.convert.num.FromUsizeBool.from false} = ok w := view_
       obtain ⟨old, back, cut, copy, put⟩ := copy s w a b' (by omega) (by rw [parts]; simp [codes, loadTP]; omega) (by omega)
       refine ⟨_, ?_, by rw [put, a_is, parts]⟩
-      simp only [tls.apply, tls.apply_local_dynamic, static, wide, gnu, run, sub3, sub3_w, add10, add10_w, less, less_w, view', cut, copy, lift, bind_ok, bind_tc_ok, uncurry,
+      simp only [tls.apply, tls.apply_local_dynamic, static, direct, wide, gnu, run, sub3, sub3_w, add10, add10_w, less, less_w, view', cut, copy, lift, bind_ok, bind_tc_ok, uncurry, Bool.not_true, Bool.not_false,
         Bool.false_eq_true, ite_true, ite_false]
 
 #print axioms local_dynamic

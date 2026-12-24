@@ -4,7 +4,6 @@ use std::hash::Hasher;
 
 use anyhow::{Result, bail};
 use bald_par::{Par, ParIteratorExt};
-use hashbrown::HashTable;
 use rayon::prelude::*;
 use rustc_hash::FxHasher;
 
@@ -23,6 +22,7 @@ use bald_layout_bin_merge_core::{
 };
 #[cfg(target_pointer_width = "64")]
 use bald_layout_bin_merge_core::{HASH2_SEED1, HASH2_SEED2, fold_mul, hash2_block, hash2_finish, merge_hash_tail};
+use bald_layout_bin_merge_equal::{EqualSections, WholeKey, WholeTable, group_equal};
 use bald_layout_bin_merge_parts as parts;
 use bald_merge_eligibility::is_mergeable;
 
@@ -375,12 +375,7 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
         }
     };
     if let Some(strings) = split_strings(obj, section)? {
-        let parts = parts::scan::<SHARDS>(par, strings.bytes(), |part| {
-            scan_strings(strings, part.range(), hash2, &mut |h, h2, len| {
-                part.push(FragStage { h, h2, len });
-                estimate(h);
-            });
-        });
+        let parts = parts::scan::<SHARDS>(par, strings.bytes(), |part| scan_part(strings, part, hash2, &estimate));
         return Ok((parts::bucket::<SHARDS, OFFSETS>(par, storage, &parts), false, hash2));
     }
     // Sized generously at one slot per 32 bytes: this staging buffer dies
@@ -393,6 +388,25 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
         estimate(h);
     })?;
     Ok((bucket_by_shard::<SHARDS, OFFSETS>(storage, &v, counts), false, hash2))
+}
+
+/// The strings that start in `part`'s range, which holds whole ones.
+#[inline(always)]
+fn scan_part<const SHARDS: usize>(
+    strings: MergeStringData<'_>,
+    mut part: parts::Part<SHARDS>,
+    hash2: bool,
+    estimate: &impl Fn(u64),
+) -> parts::Part<SHARDS> {
+    // `scan_strings`, whose callback Aeneas cannot give the part back.
+    let std::ops::Range { mut start, end } = part.range();
+    while start < end {
+        let (len, h, h2) = first_string(strings.suffix(start), hash2);
+        part.push(FragStage { h, h2, len: len as u32 });
+        estimate(h);
+        start += len;
+    }
+    part
 }
 
 /// The byte strings of a section large enough for several workers to scan.
@@ -503,35 +517,6 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     relocatable: bool,
     hash2: bool,
 ) -> Result<ScannedSections<'link, OFFSETS>> {
-    struct WholeKey<'link> {
-        h: u64,
-        name: &'link [u8],
-        strings: u64,
-        entsize: u64,
-        align: u64,
-        data: &'link [u8],
-    }
-    struct WholeEntry {
-        h: u64,
-        si: MergeInputId,
-        scan: UniqueScanId,
-    }
-    #[repr(transparent)]
-    #[derive(Clone, Copy)]
-    struct UniqueScanId(u32);
-    impl UniqueScanId {
-        #[inline(always)]
-        const fn from_usize_unchecked(index: usize) -> Self {
-            debug_assert!(index <= u32::MAX as usize);
-            Self(index as u32)
-        }
-
-        #[inline(always)]
-        const fn index(self) -> usize {
-            self.0 as usize
-        }
-    }
-
     // Most compiler-generated merge sections are exact whole-section
     // duplicates (`.comment` is the extreme case). When the entire candidate
     // corpus is small, hash it once and retain only the first exact occurrence
@@ -565,7 +550,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
         });
     }
 
-    let (representatives, scan_indices, unique) = {
+    let EqualSections { representatives, scans: scan_indices, unique } = {
         let keys: Vec<WholeKey<'link>> = par_collect_ok(
             par,
             par.iter(merge_inputs).map(|&section| -> Result<WholeKey<'link>> {
@@ -586,47 +571,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
                 })
             }),
         )?;
-        let mut whole: HashTable<WholeEntry> = HashTable::new();
-        let mut representatives = Vec::with_capacity(keys.len());
-        let mut scan_indices = Vec::with_capacity(keys.len());
-        let mut unique = Vec::new();
-        for (si, key) in MergeInputId::range(keys.len()).zip(&keys) {
-            // Serial and in order: fetch a coming section's bytes while this
-            // one is compared, so the cold loads overlap instead of queueing.
-            #[cfg(target_arch = "x86_64")]
-            if let Some(ahead) = keys.get(si.index() + 8) {
-                bald_parallel_write::prefetch_read(ahead.data);
-            }
-            let (rep, scan) = match whole.entry(
-                key.h,
-                |e| {
-                    let old = &keys[e.si.index()];
-                    old.h == key.h
-                        && old.strings == key.strings
-                        && old.entsize == key.entsize
-                        // A whole-section alias bypasses fragment dedup, so
-                        // its representative must carry the same alignment.
-                        // Otherwise a loose first cst16 can under-align a
-                        // stricter identical section before the fragment
-                        // compatibility check gets a chance to split it.
-                        && old.align == key.align
-                        && (std::ptr::eq(old.name, key.name) || old.name == key.name)
-                        && old.data == key.data
-                },
-                |e| e.h,
-            ) {
-                hashbrown::hash_table::Entry::Occupied(e) => (e.get().si, e.get().scan),
-                hashbrown::hash_table::Entry::Vacant(e) => {
-                    let scan = UniqueScanId::from_usize_unchecked(unique.len());
-                    e.insert(WholeEntry { h: key.h, si, scan });
-                    unique.push(si);
-                    (si, scan)
-                }
-            };
-            representatives.push(rep);
-            scan_indices.push(scan);
-        }
-        (representatives, scan_indices, unique)
+        group_equal(keys.len(), &mut WholeTable::new(&keys))
     };
     let unique_scans: Vec<ScanResult<'link, OFFSETS>> = par_collect_ok(
         par,

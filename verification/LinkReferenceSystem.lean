@@ -1,7 +1,9 @@
 import LinkReferenceReader
+import LinkReferenceNeeded
 import SystemLinkFinish
 import LinkStaticLower
 import CoreLinkArchive
+import CoreLinkTasks
 import LinkReferenceSystemScript
 
 /-! Links with a dynamic loader, and static PIEs. Read a job's settings
@@ -12,11 +14,9 @@ open CoreLink (Disk)
 open Command (Job)
 open SystemLink (Input Options)
 
-/-- Options that only fixed-address links or the older dynamic command
-understand. -/
+/-- Options that only fixed-address links understand. -/
 private def unsupported := ["--extend-branches",
-  "--optimize-layout","--relax-gp","--no-relax-gp","--relax-fast","--no-fortran-common","--archive-mode",
-  "--default-version","--host","--glibc","--rust-std","--runtime-library"]
+  "--optimize-layout","--relax-gp","--no-relax-gp","--relax-fast","--no-fortran-common","--archive-mode"]
 
 /-- Read the version script and the patterns of names to export. LLD has its own syntax for sets. -/
 private def scripts [Disk m] (l : Command.Loading) (lld : Bool) :
@@ -102,7 +102,7 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     flags1 := l.flags ||| bit out.loader.origin 0x80 ||| bit out.loader.noDelete 0x8 ||| bit out.loader.noOpen 0x40
     origin := out.loader.origin
     tags := l.tags.map fun (n,s) => (n,SystemLink.named s)
-    stack := l.stack, forced := l.properties, base := l.base
+    stack := l.stack, forced := l.properties, base := l.base, starts := l.starts
     copies := l.copies, multiple := l.multiple, unique := l.unique
     definitions := l.definitions.map fun d => ⟨SystemLink.named d.name,d.target.map SystemLink.named,d.value⟩
     required := l.required.map SystemLink.named
@@ -125,7 +125,8 @@ def Reader.object [Disk m] (r : Reader) (name : String) (hide : Bool) (b : ByteA
 def openArchive [Disk m] (r : Reader) (path : String) (b : ByteArray) (whole : Bool) : m Input := do
   let members ← CoreLink.Archive.load path b
   -- Archives can hold files for other tools, such as Rust metadata.
-  let files ← (members.toList.filter fun x => SystemLink.isElf x.data).mapM fun x => r.object x.path (r.finish.excluded path) x.data
+  let files ← Disk.lift <| CoreLink.separately (fun x => SystemLink.Finish.edit r.finish r.options x.path (r.finish.excluded path) x.data)
+    (members.toList.filter fun x => SystemLink.isElf x.data)
   return .archive files.toArray whole
 
 mutual
@@ -198,20 +199,39 @@ def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
       if let some m := SystemLink.Machine.ofFile b then return m
   return .x86
 
+/-- The libraries that a program loads through others. GNU ld looks for them, unless a library can have undefined names.
+LLD does not. -/
+def behind [Disk m] (j : Job) (src : ScriptSource.State) (o : Options) (inputs : List Input) : m (List SystemLink.SharedFile) := do
+  if o.lazy || o.alone || o.loose.getD (o.kind == .shared) then return []
+  -- A script can add directories after those of the command.
+  Needed.libraries {
+    machine := o.machine, sysroot := j.sysroot, links := j.loading.nearby, runs := j.loading.rpaths
+    dirs := src.dirs.drop j.dirs.length} (SystemLink.Resolved.shareds inputs)
+
 /-- Whether an object asks for an executable stack. -/
 private partial def asksForStack : Input → Bool
   | .object f => f.execStack
   | .archive files _ => files.any (·.execStack)
   | .group xs => xs.any asksForStack
-  | .shared .. => false
+  | .shared .. | .behind _ => false
+
+/-- The objects of the command and of its archives, and whether only a reference loads them. -/
+private partial def listed : Input → List (String × Bool)
+  | .object f => [(f.path,false)]
+  | .archive files whole => files.toList.map (·.path,!whole)
+  | .group xs => xs.flatMap listed
+  | .shared .. | .behind _ => []
 
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
-  Disk.lift (j.refuse unsupported)
+  -- A comparison writes nothing.
+  Disk.lift (j.refuse (if j.finish.loadedOnly then unsupported else Command.foreignSettings ++ unsupported))
   let (src,text) ← j.read
   let o ← settings j (← target src) text
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
+  let more ← behind j src o inputs
+  let inputs := inputs ++ more.map .behind
   Disk.lift do
     let (inputs,report) ← match j.finish.icf with
       | some all => SystemLink.Finish.fold j.finish all o inputs
@@ -220,12 +240,13 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let decided := o.lazy || j.given.any fun a => ["-z execstack","-z noexecstack"].contains a
     let asks := !decided && inputs.any asksForStack
     let asks ← if asks then (·.files.any (·.execStack)) <$> SystemLink.select o inputs else pure false
-    let o := {o with execStack := o.execStack || asks}
+    let o := {o with execStack := o.execStack || asks,
+                     inputs := if o.lazy && j.finish.loadedOnly then inputs.flatMap listed else []}
     let x ← SystemLink.prepare o inputs
     let missing ← if o.report then (·.overlooked o) <$> SystemLink.select o inputs else pure []
     let warnings := missing.map fun name => s!"undefined reference to `{name}'"
     let warnings := warnings ++ if o.orphans == .warn then x.orphans else []
     return (x,SystemLink.Finish.stage j.finish x,{
-      warnings, report, files := src.scripts.toList ++ ScriptSource.pathsOf src.files})
+      warnings, report, files := src.scripts.toList ++ ScriptSource.pathsOf src.files ++ more.map (·.path)})
 
 end LinkReference.System

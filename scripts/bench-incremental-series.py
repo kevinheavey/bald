@@ -9,6 +9,16 @@ per arm, in an order that rotates each step, on the same inputs while the
 build keeps them. Every arm writes its own output, so
 Bald's incremental arm relinks the output its previous link left. Its
 --stats lines say whether it patched, re-placed or linked in full, and why.
+
+An arm's output goes where Cargo puts the binary, under a target directory
+of the arm's own: a new dependency version changes the unit's hash, and so
+the path, and the arm then starts there with no output and no cache. As
+Cargo and rustc do, each step deletes the old output before the link and
+hard-links the new one to `target/<profile>/` after it. `--fixed-output`
+links every step to one path instead, over the previous output, as runs
+before 2026-12-23 did: their times are not comparable with the default's.
+CMake keeps its outputs, so its series always does that.
+
 After each step, every arm's binary runs the series' check command, and the
 arms' outputs must agree.
 
@@ -41,6 +51,7 @@ import platform
 import re
 import shlex
 import shutil
+import stat
 import statistics
 import subprocess
 import sys
@@ -104,6 +115,46 @@ def warm(arguments: list[str], at: int | None):
                 pass
 
 
+def arm_output(state: dict, arm: str, output: Path) -> tuple[Path, Path | None]:
+    """Where `arm` links the build's `output`, and the name Cargo would
+    hard-link it to: the same places in a target directory of its own, or
+    one fixed path (and no link)."""
+    root = Path(state['outputs']) / arm
+    target = state.get('target')
+    output = Path(os.path.abspath(output))
+    if not target or not output.is_relative_to(target):
+        return root / state['binary'], None
+    relative = output.relative_to(target)
+    # target/[<triple>/]<profile>/{deps/<file>,build/<package>/<hash>/out/<file>}
+    depth = next((at for at, part in enumerate(relative.parts) if part in ('deps', 'build')), None)
+    if depth is None:
+        return root / relative, None
+    return root / relative, root.joinpath(*relative.parts[:depth], state['binary'])
+
+
+def as_cargo_leaves_it(path: Path):
+    """Delete an old output as a Cargo build does before it links: the
+    file, with the unit's whole `out/` in the layout that has one."""
+    if path.parent.name == 'out':
+        shutil.rmtree(path.parent, ignore_errors=True)
+    path.unlink(missing_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+
+def allocated(directory: Path) -> int:
+    """The bytes the files under `directory` take on disk, a hard-linked
+    one once."""
+    files = {}
+    for path in directory.rglob('*'):
+        try:
+            entry = path.lstat()
+        except OSError:
+            continue  # A linker's teardown may still be renaming its files.
+        if stat.S_ISREG(entry.st_mode):
+            files[entry.st_dev, entry.st_ino] = entry.st_blocks * 512
+    return sum(files.values())
+
+
 def as_linker(arguments: list[str]) -> int:
     """Clang runs this as its linker during a step."""
     state = json.loads(Path(os.environ[STATE]).read_text())
@@ -126,26 +177,38 @@ def as_linker(arguments: list[str]) -> int:
     links = {}
     for arm in order:
         spec = state['arms'][arm]
-        target = Path(state['outputs']) / arm / binary
+        target, uplifted = arm_output(state, arm, output)
         target.parent.mkdir(parents=True, exist_ok=True)
+        # Seen by whether an arm linked here before, not by its output: that
+        # is deleted.
+        seen = Path(state['outputs']) / arm / 'paths.txt'
+        paths = seen.read_text().splitlines() if seen.exists() else []
+        new_path = str(target) not in paths
+        if new_path:
+            seen.write_text('\n'.join([*paths, str(target)]))
+        if uplifted:
+            as_cargo_leaves_it(target)
         # Through a response file of its own: a long command line may not fit.
-        response = target.parent / 'arguments.rsp'
+        response = Path(state['outputs']) / arm / 'arguments.rsp'
         response.write_text(shlex.join(arguments[:at] + [str(target)] + arguments[at + 1:]))
         command = spec['command'] + [f'@{response}']
         time.sleep(state['gap'])
         started = time.perf_counter()
         process = subprocess.run(command, capture_output=True, text=True, errors='replace')
         seconds = time.perf_counter() - started
-        links[arm] = {'seconds': seconds, 'exit_code': process.returncode,
+        links[arm] = {'seconds': seconds, 'exit_code': process.returncode, 'path': str(target), 'new_path': new_path,
                       'stats': [line for line in process.stderr.splitlines() if line.startswith('bald: ')]}
         if process.returncode:
             links[arm]['stderr'] = process.stderr[-4000:]
             sys.stderr.write(f'{arm} failed ({process.returncode}):\n{process.stderr[-4000:]}\n')
+        elif uplifted:
+            uplifted.unlink(missing_ok=True)
+            os.link(target, uplifted)
     record = {'order': order, 'links': links, 'arguments': arguments, 'output': os.path.abspath(output)}
     Path(state['record']).write_text(json.dumps(record), encoding='utf-8')
     if any(link['exit_code'] for link in links.values()):
         return 1
-    shutil.copyfile(Path(state['outputs']) / 'bald-full' / binary, output)
+    shutil.copyfile(links['bald-full']['path'], output)
     output.chmod(0o755)
     return 0
 
@@ -221,6 +284,19 @@ def summarize(report: dict) -> list[str]:
         reasons = Counter(re.sub(r'\d+', 'N', text) for text, _ in outcomes if kind(text) == 'full')
         for reason, count in reasons.most_common(8):
             lines.append(f'    {count:3} {reason[:220]}')
+        # A link at a path no cache was kept for, and the first after it.
+        moved = [step for step in steps if step['links'].get(arm, {}).get('new_path')]
+        after = [step for step, previous in zip(steps[1:], steps) if previous in moved and step not in moved]
+        for name, group in (('at a new output path', moved), ('next after one', after)):
+            if group:
+                median = statistics.median(step['links'][arm]['seconds'] * 1000 for step in group)
+                kinds = Counter(kind(step['outcomes'][arm]) for step in group)
+                lines.append(f"{arm}: {len(group)} {name} (median {median:.1f} ms: "
+                             f"{', '.join(f'{count} {name}' for name, count in kinds.most_common())})")
+    for arm in report['arms']:
+        disk = [step['links'][arm]['disk'] for step in steps if 'disk' in step['links'].get(arm, {})]
+        if disk:
+            lines.append(f'{arm:22} {disk[-1] / 1e6:7.0f} MB on disk at the end (outputs and caches beside them)')
     lines += series_table.paired(report['steps'])
     disagreed = [step['step'] for step in report['steps'] if step.get('disagree')]
     failed = [step['step'] for step in report['steps'] if step.get('build_exit_code')]
@@ -310,6 +386,8 @@ def main() -> int:
                         help='Add or replace a rival linker; NAME= drops a detected one')
     parser.add_argument('--no-rivals', action='store_true')
     parser.add_argument('--limit', type=int, help='Stop after this many steps past the first')
+    parser.add_argument('--fixed-output', action='store_true',
+                        help='Link every step of a Cargo series to one path, over the previous output')
     parser.add_argument('--gap', type=float, default=1.0, help='Seconds to wait before each arm link')
     parser.add_argument('--json', type=Path, help='Write the report here (default: DIRECTORY/report.json)')
     args = parser.parse_args()
@@ -351,6 +429,12 @@ def main() -> int:
     for directory in (outputs, logs, caches):
         shutil.rmtree(directory, ignore_errors=True)
         directory.mkdir()
+    # Bald keeps an output's relink cache beside it under a directory
+    # marked as a cache, as Cargo marks its target directory.
+    target_directory = str(work / 'target') if series['script'] == 'cargo' and not args.fixed_output else None
+    for arm in arms if target_directory else ():
+        (outputs / arm).mkdir()
+        (outputs / arm / 'CACHEDIR.TAG').write_text('Signature: 8a477f597d28d172789f06886806bc55\n')
     wrapper = work / 'ld-wrapper'
     wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{Path(__file__).resolve()}" "$@"\n')
     wrapper.chmod(0o755)
@@ -359,13 +443,14 @@ def main() -> int:
 
     report = {'series': args.series, 'host': platform.node(), 'system': system, 'machine': platform.machine(),
               'started': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'bald': str(bald),
-              'baseline': str(baseline) if baseline else None,
+              'baseline': str(baseline) if baseline else None, 'fixed_output': target_directory is None,
               'arms': {name: spec['command'] for name, spec in arms.items()}, 'steps': []}
     target = args.json or work / 'report.json'
     for step, commit in enumerate(commits):
         subprocess.run(['git', '-C', str(source), 'checkout', '--quiet', '--detach', commit], check=True)
         record = logs / f'step-{step:04}.json'
         state.write_text(json.dumps({'step': step, 'binary': series['binary'], 'gap': args.gap,
+                                     'target': target_directory,
                                      'outputs': str(outputs), 'record': str(record), 'arms': arms}))
         started = time.perf_counter()
         build, compiled = build_step(step)
@@ -376,6 +461,8 @@ def main() -> int:
         if record.exists():
             linked = json.loads(record.read_text())
             entry['order'], entry['links'] = linked['order'], linked['links']
+            for arm, link in entry['links'].items():
+                link['disk'] = allocated(outputs / arm)
             entry['outcomes'] = {arm: outcome('\n'.join(link['stats']))
                                  for arm, link in linked['links'].items() if arm.startswith(('bald-', 'baseline-'))}
             if build.returncode == 0:
@@ -384,7 +471,7 @@ def main() -> int:
                 real = Path(linked['output'])
                 entry['checks'] = {}
                 for arm in [*arms, 'bald-full']:
-                    shutil.copyfile(outputs / arm / series['binary'], real)
+                    shutil.copyfile(entry['links'][arm]['path'], real)
                     entry['checks'][arm] = checked(real, series['check'], source)
                 entry['disagree'] = len({(str(c['exit_code']), c['digest']) for c in entry['checks'].values()}) > 1
         report['steps'].append(entry)

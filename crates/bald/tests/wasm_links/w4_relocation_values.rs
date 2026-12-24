@@ -428,3 +428,42 @@ fn global_initializer_indices_are_remapped() {
         assert_eq!(execute_with(&out, "[e.left_read(),e.right_read()]", "{env:{left:7,right:42}}"), json!([7, 42]));
     }
 }
+
+/// The distance from a field in PIC data to address zero or to an absolute
+/// address depends on where the loader puts the module, and no relocation
+/// tells it. Bald wrote it as if the module were loaded at 0: a missing weak
+/// symbol read back as the field itself instead of null.
+#[test]
+fn pic_data_has_no_relative_pointers_outside_the_module() {
+    let Some(t) = W::new() else { return };
+    let pointer = |name: &str, target: &str, declare: &str| {
+        t.asm(
+            name,
+            &format!(
+                "{declare}.section .data.rel,\"\",@\n.globl rel\n.hidden rel\n.p2align 2\nrel:\n\
+                 .int32 {target}-rel\n.size rel, 4\n"
+            ),
+        )
+    };
+    let missing = pointer("locrel_missing", "gone", ".weak gone\n.hidden gone\n");
+    let unresolved = pointer("locrel_absolute", "fixed", "");
+    // A defined absolute data symbol at 0x1000, which LLVM cannot assemble.
+    let symbols = cat(&[b"\x01\x01\x80\x04", &name("fixed"), b"\0\x80\x20\0"]);
+    let absolute = write_fixture(
+        t.path("fixed.o"),
+        cat(&[MAGIC, &section(0, &cat(&[&name("linking"), b"\x02", &section(8, &symbols)]))]),
+    );
+    for mode in ["--shared", "--pie"] {
+        let flags = [mode, "--no-entry", "--no-gc-sections"];
+        for inputs in [vec![missing.clone()], vec![absolute.clone(), unresolved.clone()]] {
+            let out = t.try_link(Linker::Bald, &inputs, &flags, &t.path("locrel.wasm"));
+            assert!(!out.ok(), "{mode} {inputs:?}");
+            assert!(out.stderr.contains("which has no address in this module"), "{mode}: {}", out.stderr);
+        }
+        // wasm-ld crashes on the hand-written absolute symbol's object.
+        let out = t.try_link(Linker::Lld, std::slice::from_ref(&missing), &flags, &t.path("locrel.wasm"));
+        assert!(out.stderr.contains("invalid runtime relocation type in data section"), "{mode}: {}", out.stderr);
+    }
+    // Outside PIC output both addresses are known.
+    t.link(&[missing], &["--no-entry", "--no-gc-sections"], Linker::Bald);
+}

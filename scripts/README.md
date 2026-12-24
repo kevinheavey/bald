@@ -92,7 +92,7 @@ Each script's `--help` (or docstring) has its options.
 | RAD Linker's PE/COFF suite | `cargo test --locked -p bald --test pe_rad` | Builds COFF fixtures in Rust and tests Bald directly. The `kernel32` loader check runs on x86-64 Windows and on x86-64 hosts with Wine on `PATH`. [Historical C suite results under Wine](rad-wine.md). |
 | Read Bald debug output with RAD | `cargo test --locked -p bald-test-support-drivers --test rad_reader rad_reads_elf -- --ignored` | Set `BALD_RAD_BINARY`, `BALD_RAD_READER`, and `BALD_RAD_WORK`. Select `rad_reads_pdb` for PE. The [RAD debugger compatibility workflow](../.github/workflows/deep-rad.yml) checks ELF on Linux and PDB on Windows. |
 | LLD's lit suite | `scripts/difftest-lld-lit.py run --suite llvm-project/lld/test --work DIR`, then `report --work DIR` | Needs `llvm-23-tools`. |
-| Check every output a test suite links | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald` | Checks ELF, Mach-O and PE outputs (`elf_verify.py`, `macho_verify.py`, `pe_verify.py`). `BALD_VERIFY_MACHO_LEAN=DIR` adds the proven Mach-O checkers. `BALD_VERIFY_LOG=FILE`, `BALD_VERIFY_SKIP=rule,...`. Only a build with the `test-hooks` feature reads the variable; `cargo test` turns it on. |
+| Check every output a test suite links | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald` | Checks ELF, Mach-O and PE outputs (`elf_verify.py`, `macho_verify.py`, `pe_verify.py`), and ELF outputs against their inputs (`elf_inputs.py`). `BALD_VERIFY_MACHO_LEAN=DIR` adds the proven Mach-O checkers. `BALD_VERIFY_LOG=FILE`, `BALD_VERIFY_SKIP=rule,...`. Only a build with the `test-hooks` feature reads the variable; `cargo test` turns it on. |
 | Build the Rust correctness drivers | `cargo build --locked --profile ci-test -p bald-test-support-fuzz --examples` | The Rust driver names below refer to executables under `target/ci-test/examples/`. Run one with `--help` for its arguments. |
 | Fuzz symbol resolution | `fuzz-symbolized-elf`, `fuzz-symbolized-pe`, `fuzz-symbolized-macho` | Compares outputs by what each relocated word resolves to, so different layouts compare equal. |
 | Fuzz PE semantics | `fuzz-gc-semantic-pe`, `fuzz-icf-semantic-pe`, `fuzz-init-order-pe`, `fuzz-tls-semantic-pe`, `fuzz-unwind-semantic-pe` | Compare bald with the pinned lld-link on x64 and ARM64 and, for initializers and TLS, with GNU ld 2.44 on MinGW x64 (`BALD_REFERENCE_MINGW_LD`). Models of GC, initializer order and TLS are checked against the reference first; images run under `pe-emulate.py`. C++ exception tables are compared symbolically off Windows; `--native` on Windows links the MSVC runtime and runs them. |
@@ -728,6 +728,17 @@ after each links through the relink cache into `live/` and with
 program must run, except for some PE and Mach-O patches that match only in
 behaviour.
 
+A match in behaviour only counts when the program ran, or when something else
+compared what the outputs mean; the summary counts the steps nothing ran as
+`Unrun`. Without a PDB, PE images are compared only by running them, so where
+Wine cannot run them every link writes one: its section contributions name the
+parts of both images, and each relocated field, export, import, exception row,
+symbol address and line must refer to the same part.
+
+A linker that panics, dies of a signal, hangs or fails without an error is a
+finding even when the scratch link fails the same way. So is a refusal by both,
+unless its errors are about a function or variable that the edit defined twice.
+
 The test suite runs a few short seeds per format. The environment turns that
 into a long run:
 
@@ -1132,6 +1143,17 @@ add or replace a rival, or `NAME=` to drop one. Each Bald arm's outcome
 (patch, re-place or full, with Bald's reasons) comes from `--stats`. After
 each step, every arm's binary runs the series' check command, and the run
 fails if their outputs differ.
+
+In a Cargo series each arm's output goes where Cargo puts the binary, under
+a target directory of the arm's own, and has Cargo's life: deleted before
+each link, hard-linked to `target/<profile>/` after it, and at a new path
+when a dependency's version changes the unit's hash. An arm starts there
+with no output and no cache. The summary counts those links and the ones
+that follow them, and gives what each arm's outputs and the caches beside
+them take on disk at the end. `--fixed-output` links every step to one
+path, over the previous output, as every run before 2026-12-23 did: do not
+compare times between the two. CMake keeps its outputs, so its series
+always runs that way.
 
 ```sh
 scripts/bench-incremental-series.py --series ruff-2026-12 --directory "$work/ruff-series" \

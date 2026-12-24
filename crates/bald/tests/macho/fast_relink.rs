@@ -423,6 +423,35 @@ fn incremental_images_keep_room_and_run() {
     check_stdout(&out, "122\n");
 }
 
+/// Room for a 2 GiB zero-filled array to grow took the data after it past
+/// the 4 GiB an ADRP reaches.
+#[test]
+fn huge_zero_filled_data_links_without_incremental_room() {
+    let Some(p) = Project::new() else { return };
+    let source = "static char far[1ul << 31];\n\
+         static int past __attribute__((section(\"__LATE,__bss,zerofill\")));\n\
+         int main(int argc, char **argv) { far[argc] = 1; past += argc; return far[past]; }\n";
+    let (_, stats) = link_incremental(&p, &[&p.object("main.c", source)], true);
+    assert!(stats.contains("too large to keep incremental room"), "{stats}");
+}
+
+/// The empty sections reserved for a patch's first static or constant took
+/// the image past the 255 sections a symbol can number.
+#[test]
+fn incremental_images_of_nearly_255_sections_link() {
+    let Some(p) = Project::new() else { return };
+    // Clang takes no more than 255 sections in one object.
+    let source = |range: std::ops::Range<u32>| {
+        range
+            .map(|i| format!("__attribute__((used, section(\"__DATA,__d{i}\"))) int d{i} = {i};\n"))
+            .collect::<String>()
+    };
+    let first = p.object("first.c", &(source(0..120) + "int main(void) { return d1; }\n"));
+    let second = p.object("second.c", &source(120..250));
+    let (out, _) = link_incremental(&p, &[&first, &second], true);
+    assert!(nm_with(&["-m"], &out).contains("(__DATA,__d249) external _d249"));
+}
+
 #[test]
 fn incremental_links_record_where_every_name_is() {
     let Some(p) = Project::new() else { return };
@@ -3137,6 +3166,77 @@ fn incremental_moved_body_keeps_a_symbol_of_its_name() {
         thunk_code.contains(&format!("{body:x}")),
         "the thunk does not jump to the named body:\n{thunk_code}\n{symbols}"
     );
+}
+
+/// The jump at a moved function's old place also has a debug-map entry whose
+/// name ends in `.island`, since LLDB steps through code so named: one for
+/// each jump however often it is patched, before every object's group, where
+/// dsymutil does not look it up. `nm` and `dladdr` skip such entries.
+#[test]
+fn a_debugger_steps_through_the_jump_to_a_moved_function() {
+    let Some(p) = Project::new() else { return };
+    for target in ["arm64-apple-macos11", "x86_64-apple-macos11"] {
+        let arch = target.split('-').next().unwrap();
+        let compile =
+            |name: &str, source: &str| p.t.compile(&["clang", "-target", target], name, source, &["-g", "-O0"]);
+        let user =
+            |value: u32| compile("user.c", &format!("int grows(int);\nint main(void) {{ return grows({value}); }}\n"));
+        let grows = |n: usize| {
+            let body = "    v += 1; v -= 1;\n".repeat(n);
+            compile("grows.c", &format!("int grows(int x) {{\n    volatile int v = x;\n{body}    return v;\n}}\n"))
+        };
+        let dir = p.t.path(arch);
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("app");
+        let (user_o, grows_o) = (user(3), grows(0));
+        let link = || {
+            let mut command = Command::new(bald_test_support_base::bald_executable());
+            command.args(INCREMENTAL).args(["-arch", arch, "-platform_version", "macos", "14.0", "14.0"]);
+            command.arg("-syslibroot").arg(&p.sdk.path).arg("-lSystem").output_file(&out).arg(&grows_o).arg(&user_o);
+            let stats = link_stats(&mut command, Some(dir.join("cache")), "bald --incremental");
+            p.settle();
+            stats
+        };
+        let symbols = || bald_test_support_macho::image::symbol_table(&std::fs::read(&out).unwrap());
+        link();
+        assert!(symbols().iter().all(|symbol| !symbol.name.contains(".island")));
+        for (edit, moved) in [(60, true), (140, true), (141, true), (0, false)] {
+            if moved {
+                grows(edit)
+            } else {
+                user(4)
+            };
+            let stats = link();
+            assert!(patched(&stats), "{arch} {edit}: {stats}");
+            let symbols = symbols();
+            let at = |n_type: u8| -> Vec<u64> {
+                let named = symbols.iter().filter(|symbol| symbol.n_type == n_type && symbol.name == "_grows");
+                named.map(|symbol| symbol.n_value).collect()
+            };
+            // The exported name is the jump's, and the local one the body's.
+            let ([jump], [body]) = (&at(0xf)[..], &at(0xe)[..]) else { panic!("{arch} {edit}: {symbols:?}") };
+            assert_ne!(jump, body, "{arch} {edit}");
+            let islands = symbols.iter().filter(|symbol| symbol.name.contains(".island")).count();
+            let first = &symbols[0];
+            assert_eq!((islands, &first.name[..], first.n_type, first.n_value), (1, "_grows.island", 0x20, *jump));
+            assert_eq!(symbols[1].n_type, 0x64, "{arch} {edit}: {symbols:?}");
+            assert!(!nm_with(&[], &out).contains(".island"));
+            if let Ok(run) = Command::new("dsymutil").arg("-dump-debug-map").arg(&out).output() {
+                let text = String::from_utf8_lossy(&run.stderr);
+                assert!(!text.contains("island"), "{arch} {edit}: {text}");
+                let map = String::from_utf8_lossy(&run.stdout).into_owned();
+                assert_eq!(map.matches("sym: _grows").count(), 1, "{arch} {edit}: {map}");
+            }
+            // LLDB takes the entry's name for the jump, and steps by it.
+            let lookup = ["-b", "-o", &format!("image lookup --address {jump:#x}")].map(str::to_owned);
+            if let Ok(run) = Command::new("lldb").args(lookup).arg(&out).output()
+                && run.status.success()
+            {
+                let text = String::from_utf8_lossy(&run.stdout);
+                assert!(text.contains("`grows.island"), "{arch} {edit}: {text}");
+            }
+        }
+    }
 }
 
 /// Link `inputs` with `extra` through the cache, and check it against a

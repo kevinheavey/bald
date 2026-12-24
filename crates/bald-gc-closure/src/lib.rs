@@ -2,10 +2,13 @@
 
 //! The GC mark closure: ordinary edges drained by work stealing, then the
 //! conditional FDE edges re-applied until nothing changes.
+pub mod targets;
+
 use bald_gc_edges::{GcEdge, GcEdgeTarget, GcFileEdges};
 use bald_gc_pre::GcPre;
 use bald_gc_state::{GroupRing, Live};
-use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Fde, Marks, expand_live_dependents, live_dependents};
+use bald_gc_unwind::chase::{Rounds, Waiting, chase_waiting, follow_group, follow_shared, settle, waiting_records};
+use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Marks, expand_live_dependents};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_par::Scope;
 use bald_parallel_write::prefetch_read;
@@ -243,34 +246,20 @@ impl Marks for Activation<'_, '_, '_> {
 
 // Multiple groups enqueue the newly marked dependents themselves.
 // This path defers all ordinary expansion until after the join.
-fn activate_groups(par: &bald_par::Par, live: &Live, groups: &[ArmedFdeGroup]) -> Vec<InputSectionId> {
+fn activate_groups(
+    par: &bald_par::Par,
+    graph: GcGraphView<'_, '_>,
+    live: &Live,
+    groups: &[ArmedFdeGroup],
+) -> Vec<InputSectionId> {
     par.iter(groups)
         .flat_map_iter(|group| {
-            let marked = |&(source, target): &(InputSectionId, InputSectionId)| live.mark_from(target, source);
-            live_dependents(group, |func| live.get(func)).filter(marked).map(|(_, target)| target)
+            let mut found = Vec::new();
+            follow_group(group, &mut found, &mut Activation { graph, live });
+            found
         })
         .collect()
 }
-
-/// Mark each live referrer's `__start_`/`__stop_` sections, a marker's only
-/// once: `done` says, by where a range starts, which are marked.
-fn activate_shared(live: &Live, group: &ArmedFdeGroup, done: &mut [bool], out: &mut Vec<InputSectionId>) {
-    for fde in &group.fdes {
-        let start = fde.lsda_start as usize;
-        if fde.lsda_len != 0 && !done[start] && live.get(fde.func) {
-            done[start] = true;
-            out.extend(fde_targets(group, fde).iter().filter(|&&target| live.mark_from(target, fde.func)));
-        }
-    }
-}
-
-fn fde_targets<'a>(group: &'a ArmedFdeGroup, fde: &Fde) -> &'a [InputSectionId] {
-    &group.lsdas[fde.lsda_start as usize..][..fde.lsda_len as usize]
-}
-
-/// Links whose conditional edges form longer chains than this, each edge
-/// waiting for the one before, finish by [`chase_indexed`].
-const SCANS: usize = 8;
 
 /// Apply the conditional FDE edges (live function -> its LSDA chain) and
 /// re-drain until nothing changes.
@@ -281,71 +270,65 @@ pub fn fde_fixpoint(
     fdes: &ArmedFdes,
     worklist: &mut Vec<InputSectionId>,
 ) {
-    let (groups, shared) = fdes.groups.split_at(fdes.groups.len() - usize::from(fdes.start_stop));
-    let mut done = vec![false; shared.iter().map(|group| group.lsdas.len()).sum()];
-    for _ in 0..SCANS {
+    let shared = fdes.groups.len() - usize::from(fdes.start_stop);
+    let done = vec![false; fdes.groups[shared..].iter().map(|group| group.lsdas.len()).sum()];
+    settle(&mut Conditional { par, graph, live, fdes, shared, done, worklist });
+}
+
+/// The conditional edges of a link, with atomic marks.
+struct Conditional<'a, 'g, 'l> {
+    par: &'a bald_par::Par,
+    graph: GcGraphView<'g, 'l>,
+    live: &'a Live,
+    fdes: &'a ArmedFdes,
+    /// How many groups come before the `__start_`/`__stop_` one.
+    shared: usize,
+    /// See [`chase_waiting`].
+    done: Vec<bool>,
+    worklist: &'a mut Vec<InputSectionId>,
+}
+
+impl Rounds for Conditional<'_, '_, '_> {
+    fn pass(&mut self) -> bool {
+        let (groups, shared) = self.fdes.groups.split_at(self.shared);
         // Atomic marking makes the closure independent of scan order.
         let mut activated = false;
         let mut found: Vec<InputSectionId> = if let [group] = groups {
-            let (found, changed) = activate_group(graph, live, group);
+            let (found, changed) = activate_group(self.graph, self.live, group);
             activated = changed;
             found
         } else {
-            activate_groups(par, live, groups)
+            activate_groups(self.par, self.graph, self.live, groups)
         };
         for group in shared {
-            activate_shared(live, group, &mut done, &mut found);
+            follow_shared(group, &mut self.done, &mut found, &mut Activation { graph: self.graph, live: self.live });
         }
-        if found.is_empty() && !activated {
-            return;
-        }
-        worklist.extend(found);
-        drain_pre(par, graph, live, worklist);
+        let changed = activated || !found.is_empty();
+        self.worklist.extend(found);
+        changed
     }
-    chase_indexed(par, graph, live, fdes, &mut done, worklist);
-}
 
-/// [`fde_fixpoint`] from a drained worklist, visiting each FDE once more: the
-/// edges still waiting are looked up as their functions come alive.
-#[cold]
-fn chase_indexed(
-    par: &bald_par::Par,
-    graph: GcGraphView<'_, '_>,
-    live: &Live,
-    fdes: &ArmedFdes,
-    done: &mut [bool],
-    worklist: &mut Vec<InputSectionId>,
-) {
-    let mut waiting: Vec<(InputSectionId, u32, u32)> = par
-        .iter(&fdes.groups)
-        .enumerate()
-        .flat_map_iter(|(at, group)| {
-            let dead = group.fdes.iter().enumerate().filter(|(_, fde)| !live.get(fde.func));
-            dead.map(move |(index, fde)| (fde.func, at as u32, index as u32))
-        })
-        .collect();
-    par.sort_unstable(&mut waiting);
-    let (groups, shared) = fdes.groups.split_at(fdes.groups.len() - usize::from(fdes.start_stop));
-    worklist.extend(activate_groups(par, live, groups));
-    for group in shared {
-        activate_shared(live, group, done, worklist);
+    fn drain(&mut self) {
+        drain_pre(self.par, self.graph, self.live, self.worklist);
     }
-    while let Some(section) = worklist.pop() {
-        expand_pre(graph, live, section, worklist);
-        let from = waiting.partition_point(|&(func, ..)| func < section);
-        for &(func, at, index) in &waiting[from..] {
-            if func != section {
-                break;
-            }
-            let group = &fdes.groups[at as usize];
-            let fde = &group.fdes[index as usize];
-            if at as usize >= groups.len()
-                && fde.lsda_len != 0
-                && std::mem::replace(&mut done[fde.lsda_start as usize], true)
-            {
-                continue;
-            }
-            worklist.extend(fde_targets(group, fde).iter().filter(|&&target| live.mark_from(target, section)));
+
+    /// From a drained worklist, visit each FDE once more: the edges still
+    /// waiting are looked up as their functions come alive.
+    #[cold]
+    fn finish(&mut self) {
+        let marks = &mut Activation { graph: self.graph, live: self.live };
+        let mut waiting: Vec<Waiting> = self
+            .par
+            .iter(&self.fdes.groups)
+            .enumerate()
+            .flat_map_iter(|(at, group)| waiting_records(group, at as u32, marks))
+            .collect();
+        self.par.sort_unstable(&mut waiting);
+        let (groups, shared) = self.fdes.groups.split_at(self.shared);
+        self.worklist.extend(activate_groups(self.par, self.graph, self.live, groups));
+        for group in shared {
+            follow_shared(group, &mut self.done, self.worklist, marks);
         }
+        chase_waiting(&self.fdes.groups, self.shared, &waiting, &mut self.done, self.worklist, marks);
     }
 }

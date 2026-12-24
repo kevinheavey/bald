@@ -67,8 +67,8 @@ private def read (pc : Nat) (w : Write) : Option Answer := do
   | .call "core::option::{core::option::Option<T>}::unwrap_or" [.move "_23" _, .move "_29" .bool] =>
       guard (pc == 14)
       return .input "owner"
-  | .call "core::option::{core::option::Option<T>}::is_none_or" [.move "_92" _, .move "_93" _] =>
-      guard (pc == 86)
+  | .call "core::option::{core::option::Option<T>}::is_none_or" [.move "_94" _, .move "_95" _] =>
+      guard (pc == 89)
       return .input "scripted"
   | _ => none
 
@@ -76,30 +76,31 @@ private def read (pc : Nat) (w : Write) : Option Answer := do
 private def flag : String → Option String
   | "move _11" => some "defined"
   | "move _12" => some "comdat"
-  | "move _20" | "move _41" | "move _96" | "move _100" | "move _112"
-  | "move _122" | "move _129" | "move _146" => some "lld"
-  | "move _21" | "move _147" => some "common"
+  | "move _20" | "move _41" | "move _98" | "move _102" | "move _114"
+  | "move _124" | "move _131" | "move _148" => some "lld"
+  | "move _21" | "move _149" => some "common"
   | "move _42" => some "reference"
   | "move _43" => some "rawChanged"
   | "move _46" => some "absolute"
-  | "move _51" => some "changed"
-  | "move _61" | "move _109" => some "native"
-  | "move _64" | "move _173" | "move _114" => some "dynamic"
-  | "move _56" | "move _137" => some "foreign"
-  | "move _169" => some "probe"
-  | "move _172" | "move _176" | "move _69" => some "gcc"
-  | "move _74" => some "same"
-  | "move _84" => some "excluded"
-  | "move _85" => some "hidden"
-  | "move _95" | "move _123" => some "preserve"
-  | "move _97" => some "nativeRef"
-  | "move _101" | "move _113" | "move _124" => some "visible"
-  | "move _102" => some "sharedLater"
-  | "move _117" | "move _130" => some "listed"
-  | "move _125" => some "rawDynamic"
-  | "move _128" => some "exportAll"
-  | "move _149" => some "different"
-  | "move _158" => some "versioned"
+  | "move _51" => some "strong"
+  | "move _53" => some "changed"
+  | "move _63" | "move _111" => some "native"
+  | "move _66" | "move _175" | "move _116" => some "dynamic"
+  | "move _58" | "move _139" => some "foreign"
+  | "move _171" => some "probe"
+  | "move _174" | "move _178" | "move _71" => some "gcc"
+  | "move _76" => some "same"
+  | "move _86" => some "excluded"
+  | "move _87" => some "hidden"
+  | "move _97" | "move _125" => some "preserve"
+  | "move _99" => some "nativeRef"
+  | "move _103" | "move _115" | "move _126" => some "visible"
+  | "move _104" => some "sharedLater"
+  | "move _119" | "move _132" => some "listed"
+  | "move _127" => some "rawDynamic"
+  | "move _130" => some "exportAll"
+  | "move _151" => some "different"
+  | "move _160" => some "versioned"
   | _ => none
 
 private def byte : String → Option Nat
@@ -113,7 +114,7 @@ private def byte : String → Option Nat
 private def splitOn (_ : Nat) (t : Test) (keys : List String) : Option (Split Query Answer) := do
   match t with
   | .value "copy (*_1).kind" => return .multi ((← keys.mapM byte).map (.test "kind"))
-  | .value "copy _86" => return .multi ((← keys.mapM byte).map (.test "visibility"))
+  | .value "copy _88" => return .multi ((← keys.mapM byte).map (.test "visibility"))
   | .value p => return .binary (.flag (← flag p))
   | .variant "_33" =>
     guard (keys == ["core::option::Option::None","core::option::Option::Some"])
@@ -145,24 +146,24 @@ def exclude := untilJoin 8 18 "_19"
 def script := outcome 18 [(23,.input "refGate"),(36,.code 0)]
 def reference := untilJoin 23 26 "_42"
 def overrideRef := outcome 26 [(36,.code 0)]
-def route := outcome 36 [(37,.input "reference"),(55,.input "definition")]
-def routeRef := outcome 37 [(38,.input "absent"),(51,.input "ir")]
+def route := outcome 36 [(37,.input "reference"),(58,.input "definition")]
+def routeRef := outcome 37 [(38,.input "absent"),(54,.input "ir")]
 def noRef := outcome 38
-def irRef := outcome 51
-def routeDef := outcome 55 [(56,.input "absent"),(70,.input "native"),(74,.input "ir")]
-def noDef := outcome 56
-def nativeDef := outcome 70
-def irDef := outcome 74 [(76,.input "won"),(129,.input "lostIR")]
-def hidden := untilJoin 80 83 "_85"
-def exportStart : Part := { untilJoin 76 88 "_83" with
+def irRef := outcome 54
+def routeDef := outcome 58 [(59,.input "absent"),(73,.input "native"),(77,.input "ir")]
+def noDef := outcome 59
+def nativeDef := outcome 73
+def irDef := outcome 77 [(79,.input "won"),(132,.input "lostIR")]
+def hidden := untilJoin 83 86 "_87"
+def exportStart : Part := { untilJoin 79 91 "_85" with
   stop pc := match pc with
-    | 80 => some (.value (.input "visibilityGate"))
-    | 88 => some .result
+    | 83 => some (.value (.input "visibilityGate"))
+    | 91 => some .result
     | _ => none }
-def exportEnd := untilJoin 83 88 "_83"
-def prevail := outcome 88 [(113,.input "rest")]
-def exports := outcome 113
-def otherIR := outcome 129
+def exportEnd := untilJoin 86 91 "_85"
+def prevail := outcome 91 [(116,.input "rest")]
+def exports := outcome 116
+def otherIR := outcome 132
 
 def recover (p : Program) (part : Part) :=
   project p data_fn_resolve part 48
@@ -212,7 +213,7 @@ theorem routeDef_eq (b : Flags) (n : Tags) :
       some (Mir.routeDef (n "present") (n "tag") (n "absent") (n "ir") (n "native")) := by rfl
 
 theorem noRef_eq (b : Flags) (n : Tags) :
-    decision noRef b n = some (Mir.noRef (b "changed") (b "native") (b "dynamic")) := by rfl
+    decision noRef b n = some (Mir.noRef (b "strong") (b "changed") (b "native") (b "dynamic")) := by rfl
 
 theorem irRef_eq (b : Flags) (n : Tags) :
     decision irRef b n = some (Mir.irRef (b "foreign")) := by rfl

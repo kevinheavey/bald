@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{SHF_ALLOC, SHF_MERGE, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
-use bald_gnu_section_policy::name_flags;
+use bald_gnu_section_policy::{name_flags, partial_shell};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_names::{empty_output_type, linker_made_type};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
@@ -375,7 +375,7 @@ pub fn apply_script_order(
         fed[input.out_sec.index()] = true;
     }
     let empty_sets = bald_layout_script_flags::empty_sets(par, sc, files, lld);
-    // LLD's empty copy-relocation BSS is an input even in static links.
+    // LLD's copy-relocation BSS types the description that takes it, but does not keep it when nothing is copied.
     let lld_bss = (lld && !relocatable).then(|| sc.place(sc.linker_file(), b".bss", SHF_ALLOC | SHF_WRITE)).flatten();
     let mut inherited_flags = SHF_ALLOC;
     for (ci, cmd) in sc.commands().iter().enumerate() {
@@ -409,18 +409,23 @@ pub fn apply_script_order(
         } else {
             script_only_flags(os, name_flags(os.name.as_bytes(), lld, x86_64))
         };
+        let empty_type = empty_output_type(os.name.as_bytes());
+        // Partial links keep a body of assignments: its name gives the storage.
+        let shell =
+            if lld && !relocatable { (flags, empty_type) } else { partial_shell(os.name.as_bytes(), lld, x86_64) };
         let claims = os.body.iter().filter_map(|c| Some(c.input()?.rank));
         let synthetic_bss = matches!(lld_bss, Some(bald_script_sections::Place::Into { rank, .. }) if os.body.iter().any(|c| c.input().is_some_and(|s| s.rank == rank)));
+        let kept_bss =
+            synthetic_bss && (os.body.iter().any(|command| command.input().is_none()) || empty_retention.keeps(sc, ci));
         let claimed: Vec<&(&[u8], u64)> = claims
             .flat_map(|rank| linker_made.iter().filter(move |(_, r)| *r == rank))
             .filter_map(|(name, _)| LINKER_MADE.iter().find(|(n, _)| n == name))
             .collect();
         let idx = match outsecs.by_command.get(&ci).copied().or_else(|| {
-            outsecs
-                .by_name
-                .get(os.name.as_bytes())
-                .copied()
+            (outsecs.by_name.get(os.name.as_bytes()).copied())
                 .filter(|index| !sc.default_precedes && outsecs.secs[*index].script_index().is_none()
+                    // GNU ld's default script has its own description of these.
+                    && !(outsecs.append_descriptions && bald_layout_default_names::named_by_default_script(os.name.as_bytes()))
                     && (!relocatable || lld && !gold || outsecs.secs[*index].flags & bald_elf_types::SHF_GROUP == 0))
         }) {
             Some(i) => i,
@@ -428,7 +433,7 @@ pub fn apply_script_order(
             None if empty_sets.contains(os.name.as_bytes()) => outsecs.get_script_sec(os.name.as_bytes(), SHF_ALLOC, bald_elf_types::SHT_PROGBITS, ci),
             // Data commands create output even without inputs.
             None if lld && (os.overlay_lead || class_header.is_some()) => outsecs.get_script_sec(
-                os.name.as_bytes(), class_header.map_or(flags, |header| header.flags), class_header.map_or_else(|| empty_output_type(os.name.as_bytes()), |header| header.sh_type), ci,
+                os.name.as_bytes(), class_header.map_or(flags, |header| header.flags), class_header.map_or(empty_type, |header| header.sh_type), ci,
             ),
             // Generated inputs type the output before body-only fallbacks, even beside data.
             None if !claimed.is_empty() => {
@@ -440,19 +445,12 @@ pub fn apply_script_order(
                 let kind = os.body.iter().filter_map(|c| c.input().and_then(|s| relocation_slots.get(&s.rank))).next().copied().unwrap();
                 outsecs.get_script_sec(os.name.as_bytes(), SHF_ALLOC, kind, ci)
             }
-            None if writes_bytes => outsecs.get_script_sec(
-                os.name.as_bytes(),
-                flags,
-                empty_output_type(os.name.as_bytes()),
-                ci,
-            ),
+            None if writes_bytes => outsecs.get_script_sec(os.name.as_bytes(), flags, empty_type, ci),
             None if (reserves || !lld && sc.insert().is_some() && (os.addr.is_some() || os.align.is_some()) && os.body.iter().any(|c| matches!(c, SecCommand::Assign(a) if !a.is_dot()))) && own_orphan.is_none() => {
                 let sh_type = if relocatable && os.name.as_bytes().starts_with(b".note") {
                     bald_elf_types::SHT_NOTE
-                } else if lld {
-                    empty_output_type(os.name.as_bytes())
-                } else { SHT_NOBITS };
-                outsecs.get_script_sec(os.name.as_bytes(), if os.overwrite_orphan || lld { flags } else { SHF_ALLOC | SHF_WRITE }, sh_type, ci)
+                } else if lld { empty_type } else { SHT_NOBITS };
+                outsecs.get_script_sec(os.name.as_bytes(), if os.overwrite_orphan || lld { flags } else { SHF_ALLOC | shell.0 & 0x1000_0000 | SHF_WRITE }, sh_type, ci)
             }
             None if common_host == Some(ci) || !relocatable && os
                 .body
@@ -471,9 +469,9 @@ pub fn apply_script_order(
                     .iter()
                     .any(|item| !matches!(item, SecCommand::Input(_))) =>
             {
-                outsecs.get_script_sec(os.name.as_bytes(), if lld && !relocatable { flags } else { SHF_WRITE }, empty_output_type(os.name.as_bytes()), ci)
+                outsecs.get_script_sec(os.name.as_bytes(), shell.0, shell.1, ci)
             }
-            None if (retained || relocatable && addressed.contains(os.name.as_bytes())) && (!sc.default_precedes || !outsecs.by_name.contains_key(os.name.as_bytes())) => outsecs.get_script_sec(os.name.as_bytes(), if lld && !relocatable { flags } else { SHF_WRITE }, empty_output_type(os.name.as_bytes()), ci),
+            None if (retained || relocatable && addressed.contains(os.name.as_bytes())) && (!sc.default_precedes || !outsecs.by_name.contains_key(os.name.as_bytes())) => outsecs.get_script_sec(os.name.as_bytes(), shell.0, shell.1, ci),
             None if relocatable && !os.body.iter().any(|command| matches!(command, SecCommand::Input(spec) if linker_made.iter().any(|(name, rank)| *rank == spec.rank && notes.contains(name)))) => continue,
             // Patterns may claim generated sections without ordinary inputs.
             None => {
@@ -499,10 +497,10 @@ pub fn apply_script_order(
                 section.backend_metadata = bald_output_section_bits::BackendMetadata::metadata(header.align, false);
             }
         }
-        outsecs.secs[idx].inputs.set_boundary(
-            empty_sets.contains(os.name.as_bytes()) || retained || class_header.is_some() || synthetic_bss,
-        );
-        if synthetic_bss {
+        outsecs.secs[idx]
+            .inputs
+            .set_boundary(empty_sets.contains(os.name.as_bytes()) || retained || class_header.is_some() || kept_bss);
+        if kept_bss {
             outsecs.secs[idx].inputs.add_ordinary();
             outsecs.secs[idx].flags |= SHF_ALLOC | SHF_WRITE;
         }
@@ -802,6 +800,7 @@ pub fn apply_backend_inputs(
         } else if let Some(description) = output_description(sc, &outsecs[plan.out_sec]) {
             let flags = bald_layout_script_flags::unused_backend_flags(sc, description, outsecs, plan.out_sec);
             let output = &mut outsecs[plan.out_sec];
+            let large = output.flags & 0x1000_0000 != 0; // Only x86-64 names imply it.
             output.flags = flags;
             if relocatable
                 && output.size == 0
@@ -815,8 +814,7 @@ pub fn apply_backend_inputs(
                     )
                 })
             {
-                output.flags = SHF_WRITE;
-                output.sh_type = empty_output_type(&output.name);
+                (output.flags, output.sh_type) = partial_shell(&output.name, sc.lld, large);
             }
         }
         // A table such as `.dynsym` types the output even behind data commands. GNU lets

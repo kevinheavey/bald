@@ -27,6 +27,7 @@ bald-layout-bin-active-set.workspace = true
 bald-layout-bin-classify.workspace = true
 bald-layout-bin-merge-core.workspace = true
 bald-layout-bin-merge-scan.workspace = true
+bald-layout-bin-merge-shard.workspace = true
 bald-layout-bin-names.workspace = true
 bald-layout-merge-types.workspace = true
 bald-performance-policy.workspace = true

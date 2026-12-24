@@ -722,6 +722,32 @@ fn a_name_something_earlier_supplies_does_not_keep_a_member() {
     }
 }
 
+/// `-undefined dynamic_lookup` lets dead code refer to a name that nothing
+/// defines. A full link loads a member that comes to define it: a patch had
+/// no record of the reference. A patch in between keeps the record.
+#[test]
+fn a_member_that_defines_a_name_only_dead_code_uses_is_loaded() {
+    const ARGS: [&str; 5] = ["user.o", "libunused.a", "-dead_strip", "-undefined", "dynamic_lookup"];
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    let user = |body: &str| format!(".text\n.globl _user\n_user: ret\n_dead: {body}\nret\n.subsections_via_symbols\n");
+    for before in [&["bl _late"][..], &["bl _late", "nop\nbl _late"]] {
+        t.compile("unused", "arm64", ".text\n.globl _other\n_other: ret\n");
+        t.archive();
+        let mut log = Vec::new();
+        for body in before {
+            t.compile("user", "arm64", &user(body));
+            log = success(t.link(&ARGS, true, false)).stderr;
+        }
+        assert_eq!(String::from_utf8_lossy(&log).contains("patch-link:"), before.len() > 1);
+        t.compile("unused", "arm64", ".text\n.globl _other\n_other: ret\n.globl _late\n_late: ret\n");
+        t.archive();
+        let log = success(t.link(&ARGS, true, false)).stderr;
+        let image = std::fs::read(t.path().join("out")).unwrap();
+        let symbols = bald_test_support_macho::image::symbol_table(&image);
+        assert!(symbols.iter().any(|symbol| symbol.name == "_late"), "{before:?}: {}", String::from_utf8_lossy(&log));
+    }
+}
+
 /// `-dead_strip` leaves out an absolute symbol nothing uses. An edit that
 /// uses it was patched to import the name from a library instead, and one
 /// that defines the name again linked where a full link reports a duplicate.

@@ -48,11 +48,11 @@ pub fn dropped(
     imported: impl FnOnce() -> FxHashSet<Key>,
 ) -> Result<(), String> {
     let keys = |entry: &EntryView<'_>, wanted: fn(u32) -> bool| -> Vec<Key> {
-        entry.meta.iter().filter(|m| wanted(m.flags)).map(|m| (m.len, m.h, m.c)).collect()
+        entry.meta().iter().filter(|m| wanted(m.flags)).map(|m| (m.len, m.h, m.c)).collect()
     };
     let drops = |path: &[u8], entry: &EntryView<'_>| {
         let edited = || current.get(stable(std::str::from_utf8(path).ok()?).as_str());
-        entry.meta.iter().any(|m| m.flags & DEFINES != 0 && dropped.contains(&(m.len, m.h, m.c)))
+        entry.meta().iter().any(|m| m.flags & DEFINES != 0 && dropped.contains(&(m.len, m.h, m.c)))
             || edited().is_some_and(|edited| edited.defined.iter().any(|name| dropped.contains(name)))
     };
     if dropped.is_empty() || !par.iter(recorded).any(|&(path, entry)| lazy(path) && drops(path, entry)) {

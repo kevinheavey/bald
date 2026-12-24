@@ -434,9 +434,10 @@ fn set_origin(
 ) -> Result<()> {
     if object.origin.archive_name_len() != length
         || object.origin.rank() != rank
+        || !object.origin.extracted()
         || arrival.is_some_and(|order| object.origin.load_order() != order.get())
     {
-        let mut origin = object.origin.with_archive_name_len(length).with_rank(rank);
+        let mut origin = object.origin.with_archive_name_len(length).with_rank(rank).with_extracted();
         if let Some(arrival) = arrival {
             origin =
                 origin.try_with_load_order(arrival.get() as usize, true).context("PE load order exceeds 31 bits")?;

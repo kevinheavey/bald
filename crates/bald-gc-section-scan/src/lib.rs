@@ -4,12 +4,11 @@
 
 use anyhow::Result;
 use bald_binary_read::endian::Endian;
-use bald_elf_abi::{Rela, Sym};
-use bald_elf_types::STT_SECTION;
-use bald_gc_edges::{GcEdge, MergeOffset};
-use bald_input_relocations::Walked;
+use bald_elf_abi::Rela;
+use bald_gc_edges::GcEdge;
 use bald_input_types::{ObjectFile, SymbolId};
-use bald_reloc_records::Relocations;
+use bald_reloc_records::bounds::Walked;
+use bald_reloc_records::{CompactRela, Relocations};
 use bald_section_class::is_pinned;
 
 /// Per-section edge deduplicator.
@@ -50,14 +49,6 @@ impl EdgeFilter {
         *key = edge;
         true
     }
-}
-
-/// The offset a relocation against a local symbol names in its SHF_MERGE
-/// section, or `None` when S+A is not even an unsigned input offset.
-#[inline]
-fn merge_offset(sym: &Sym, addend: i64) -> Option<MergeOffset> {
-    let off = if sym.sym_type() == STT_SECTION { sym.st_value as i128 + addend as i128 } else { sym.st_value as i128 };
-    MergeOffset::from_relocation(off)
 }
 
 /// The edge of a relocation against `symbol`: the symbol itself if it is
@@ -120,11 +111,10 @@ impl Sink for Chunk {
         self.personalities.push(symbol);
     }
 }
-/// One section's edges, pins, referenced globals and unwind streams, in
-/// section order, into `sink`.
-#[inline(always)]
-/// Scan one section's GC facts into `sink`. With the parse's allocated
+/// Scan one section's GC facts, in section order, into `sink`: its edges,
+/// pins, referenced globals and unwind streams. With the parse's allocated
 /// relocation checks deferred to here, prove this section's table too.
+#[inline(always)]
 pub fn scan_section<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> Result<()> {
     let walked = scan_section_walk(obj, si, sink)?;
     let header = &obj.sections[si];
@@ -144,24 +134,48 @@ pub fn scan_section<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> R
     Ok(())
 }
 
-/// The section's scan proper: the largest symbol index and offset among
-/// its relocations when it walked all of them.
+/// The section's scan proper: its relocations with the largest symbol index
+/// and offset among them, when it walked all of them.
+#[inline]
 fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S) -> Result<Option<Walked<'a>>> {
-    // Compact flags skip unneeded metadata before decoding names.
-    if !obj.sec_class[si].gc_source()
-        && !(obj.may_have_link_order && obj.sections[si].sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
-    {
+    let walk = start_section(obj, si, sink);
+    if let Walk::Nothing = walk {
         return Ok(None);
     }
-    // The parse records these name facts for GC links, so
-    // most sections' headers and names stay unread here.
+    let table = obj.relas_for(si)?;
+    let maxima = match (walk, table) {
+        (Walk::Frames, _) => scan_frames(obj, si, table, sink)?,
+        (_, Relocations::Full([]) | Relocations::Compact([])) => return Ok(None),
+        (Walk::Rows { note }, Relocations::Full(rows)) => scan_rows(obj, rows, note, sink),
+        (Walk::Rows { note }, Relocations::Compact(rows)) => scan_rows(obj, rows, note, sink),
+        (Walk::Nothing, _) => return Ok(None),
+    };
+    Ok(Some(Walked::scanned(table, maxima)))
+}
+
+/// What a section's relocations are to GC.
+#[derive(Clone, Copy)]
+enum Walk {
+    Nothing,
+    /// `.eh_frame`.
+    Frames,
+    /// Each one is an edge. `note` marks an unloaded section.
+    Rows {
+        note: bool,
+    },
+}
+
+/// Notes whether a section is pinned and whether GC can collect it.
+#[inline]
+fn start_section<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> Walk {
     let class = obj.sec_class[si];
-    let (pinned_name, is_eh_frame, is_sframe) = class.gc_name().unwrap_or_else(|| {
-        let shdr = &obj.sections[si];
-        let name = obj.section_name(shdr);
-        let eh = name == b".eh_frame" || name.starts_with(b".eh_frame.");
-        (is_pinned(name, shdr), eh, name == b".sframe")
-    });
+    // Compact flags skip unneeded metadata before decoding names.
+    if !class.gc_source()
+        && !(obj.may_have_link_order && obj.sections[si].sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
+    {
+        return Walk::Nothing;
+    }
+    let (pinned_name, is_eh_frame, is_sframe) = section_facts(obj, si);
     if pinned_name || obj.name_flags.binary_root() && class.alloc() {
         sink.pin(si as u32);
     }
@@ -169,144 +183,262 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
     // keeping them: never swept, and no edges. The merged
     // table (`bald-sframe`) drops the dead functions' FDEs.
     if is_sframe {
-        return Ok(None);
+        return Walk::Nothing;
+    }
+    if is_eh_frame {
+        return Walk::Frames;
     }
     // Merge sections are swept whole, like any section; a
     // live one keeps all its strings (no fragment GC).
-    if class.alloc() && !is_eh_frame {
+    if class.alloc() {
         sink.collectable(si);
-    }
-    if is_eh_frame {
-        // The fixpoint applies FDE edges conditionally. Only
-        // a relocation in a zero terminator adds an ordinary
-        // retaining edge. Local merge-root records below share
-        // this edge slice only so the persistent cache retains
-        // them; their container mark is harmless because merge
-        // sections are never swept as whole sections.
-        let data = obj.section_bytes(si)?;
-        let relas = obj.relas_for(si)?;
-        // Fragment GC's roots from unwind relocations, taken
-        // while the stream is hot. Deliberately conservative
-        // over every input FDE; dead-FDE filtering happens
-        // independently in the unwind rebuilder.
-        let walked = Walked::scan(relas, |rela| {
-            let sym_idx = SymbolId::from_u32(rela.sym()).index();
-            if sym_idx >= obj.first_global {
-                return;
-            }
-            let Some(sym) = obj.symbols.get(sym_idx) else {
-                return;
-            };
-            let Some(target_section) = obj.sym_real_section(sym_idx) else {
-                return;
-            };
-            if !obj.sec_class[target_section.index()].merge() {
-                return;
-            }
-            if merge_offset(sym, rela.r_addend).is_none() {
-                return;
-            }
-            sink.edge(GcEdge::local(target_section));
-        });
-        // A tool may reorder relocations. Sort that rare
-        // stream once: partitioning an unsorted view can
-        // attach another FDE's edges and retain dead code.
-        let mut reordered = Vec::new();
-        let relas = relas.in_offset_order(&mut reordered);
-        let mut cursor = 0usize;
-        let mut cie_personalities: std::collections::BTreeMap<usize, Vec<u32>> = Default::default();
-        for entry in bald_eh_frame_read::records(data, if obj.big_endian { Endian::Big } else { Endian::Little }) {
-            let Ok(bald_eh_frame_read::Entry::Record(record)) = entry else {
-                if let Ok(bald_eh_frame_read::Entry::Terminator { offset }) = entry
-                    && cursor < relas.len()
-                {
-                    terminator_edges(obj, si, offset, &relas.slice(cursor..), sink);
-                }
-                break;
-            };
-            let below = |cursor: &mut usize, bound: usize| {
-                while *cursor < relas.len() && (relas.at(*cursor).r_offset as usize) < bound {
-                    *cursor += 1;
-                }
-                *cursor
-            };
-            let (lo, hi) = (below(&mut cursor, record.offset()), below(&mut cursor, record.end()));
-            if record.is_cie() {
-                // GNU follows personalities only from live FDEs;
-                // LLD additionally roots direct CIE references.
-                for r in &relas.slice(lo..hi) {
-                    let sym = r.sym() as usize;
-                    if sym >= obj.symbols.len() {
-                        continue;
-                    }
-                    if sym >= obj.first_global {
-                        sink.referenced(sym);
-                    }
-                    cie_personalities.entry(record.offset()).or_default().push(r.sym());
-                    sink.personality(r.sym());
-                }
-            }
-            if record.is_fde() {
-                let frelas = &relas.slice(lo..hi);
-                if let Some(first) = frelas.first() {
-                    let personality = if cie_personalities.is_empty() {
-                        &[][..]
-                    } else {
-                        record
-                            .id_offset()
-                            .checked_sub(record.id() as usize)
-                            .and_then(|cie| cie_personalities.get(&cie))
-                            .map_or(&[][..], Vec::as_slice)
-                    };
-                    sink.fde(first.sym());
-                    sink.fde((frelas.len() - 1 + personality.len()) as u32);
-                    for r in &frelas.slice(1..) {
-                        sink.fde(r.sym());
-                    }
-                    sink.fdes(personality);
-                    for r in frelas {
-                        let si = r.sym() as usize;
-                        if si < obj.symbols.len() && si >= obj.first_global {
-                            sink.referenced(si);
-                        }
-                    }
-                }
-            }
-        }
-        return Ok(Some(walked));
     }
     // Debug relocations never fire as roots; ungrouped notes
     // are the intentional non-allocated exception above.
-    let relas = obj.relas_for(si)?;
-    if relas.is_empty() {
-        return Ok(None);
+    Walk::Rows { note: !class.alloc() }
+}
+
+/// As [`name_facts`]. The parse records them for GC links, so most sections'
+/// headers and names stay unread here.
+#[inline]
+fn section_facts(obj: &ObjectFile<'_>, si: usize) -> (bool, bool, bool) {
+    match obj.sec_class[si].gc_name() {
+        Some(facts) => facts,
+        None => name_facts(obj, si),
     }
-    let maxima = scan_rows(obj, relas, !class.alloc(), sink);
-    Ok(Some(Walked::scanned(relas, maxima)))
+}
+
+/// Whether the section's name or flags pin it, and whether it is `.eh_frame`
+/// or `.sframe`, for a file whose parse did not record that.
+fn name_facts(obj: &ObjectFile<'_>, si: usize) -> (bool, bool, bool) {
+    let name = obj.section_name_at(si);
+    (is_pinned(name, &obj.sections[si]), is_frame_name(name), name == b".sframe")
+}
+
+fn is_frame_name(name: &[u8]) -> bool {
+    name == b".eh_frame" || name.starts_with(b".eh_frame.")
+}
+
+/// One `.eh_frame` section: its records, and the edges that do not depend on
+/// a function.
+fn scan_frames<S: Sink>(obj: &ObjectFile<'_>, si: usize, relas: &Relocations<'_>, sink: &mut S) -> Result<(u32, u64)> {
+    // The fixpoint applies FDE edges conditionally. Only a relocation in a
+    // zero terminator adds an ordinary edge: a script can keep `.eh_frame`
+    // itself, which must not keep what the records of dead functions name.
+    let data = obj.section_bytes(si)?;
+    let maxima = match *relas {
+        Relocations::Full(rows) => table_maxima(rows),
+        Relocations::Compact(rows) => table_maxima(rows),
+    };
+    // A tool may reorder relocations. Sort that rare
+    // stream once: partitioning an unsorted view can
+    // attach another FDE's edges and retain dead code.
+    let mut reordered = Vec::new();
+    let relas = relas.in_offset_order(&mut reordered);
+    let endian = if obj.big_endian { Endian::Big } else { Endian::Little };
+    let records = bald_eh_frame_read::records(data, endian);
+    match relas {
+        Relocations::Full(rows) => scan_records(obj, si, records, rows, sink),
+        Relocations::Compact(rows) => scan_records(obj, si, records, rows, sink),
+    }
+    Ok(maxima)
+}
+
+/// Notes what each record refers to, with `rows` in the order of offsets.
+fn scan_records<R: Row, S: Sink>(
+    obj: &ObjectFile<'_>,
+    si: usize,
+    mut records: bald_eh_frame_read::Records<'_>,
+    rows: &[R],
+    sink: &mut S,
+) {
+    let mut cursor = 0;
+    let mut cies = Personalities::default();
+    while let Some(Ok(entry)) = records.next() {
+        match entry {
+            bald_eh_frame_read::Entry::Terminator { offset } => {
+                terminator_edges(obj, si, offset, rows, cursor, sink);
+                return;
+            }
+            bald_eh_frame_read::Entry::Record(record) => {
+                cursor = scan_record(obj, record, rows, cursor, &mut cies, sink);
+            }
+        }
+    }
+}
+
+/// Notes one record, and returns the first relocation after it.
+fn scan_record<R: Row, S: Sink>(
+    obj: &ObjectFile<'_>,
+    record: bald_eh_frame_read::Record<'_>,
+    rows: &[R],
+    cursor: usize,
+    cies: &mut Personalities,
+    sink: &mut S,
+) -> usize {
+    // An FDE's first field to relocate is its function's address. SH's
+    // `as --relax` puts alignment markers in front of it.
+    let fields = if record.is_fde() { record.id_offset() + 4 } else { record.offset() };
+    let from = first_from(rows, cursor, fields);
+    let to = first_from(rows, from, record.end());
+    if record.is_cie() {
+        scan_cie(obj, rows, from, to, record.offset(), cies, sink);
+    } else if from < to {
+        let (start, end) = cies.of(record);
+        scan_fde(obj, rows, from, to, &cies.symbols[start..end], sink);
+    }
+    to
+}
+
+/// The first relocation from `index` on that is not below `offset`.
+#[inline]
+fn first_from<R: Row>(rows: &[R], mut index: usize, offset: usize) -> usize {
+    while index < rows.len() && rows[index].rela().r_offset < offset as u64 {
+        index += 1;
+    }
+    index
+}
+
+/// The symbols that each CIE refers to, in the order of the records.
+#[derive(Default)]
+struct Personalities {
+    /// Each CIE that has any, with the start of its run in `symbols`.
+    cies: Vec<(usize, u32)>,
+    symbols: Vec<u32>,
+}
+
+impl Personalities {
+    fn add(&mut self, cie: usize, symbol: u32) {
+        let known = match self.cies.last() {
+            Some(&(last, _)) => last == cie,
+            None => false,
+        };
+        if !known {
+            self.cies.push((cie, self.symbols.len() as u32));
+        }
+        self.symbols.push(symbol);
+    }
+
+    /// The run of the CIE of this FDE, which names it by the distance back.
+    fn of(&self, record: bald_eh_frame_read::Record<'_>) -> (usize, usize) {
+        match (record.id_offset() as u64).checked_sub(record.id()) {
+            Some(cie) => self.range(cie as usize),
+            None => (0, 0),
+        }
+    }
+
+    /// The run of the CIE at this offset. It is empty if the CIE has none.
+    fn range(&self, cie: usize) -> (usize, usize) {
+        let mut low = 0;
+        let mut high = self.cies.len();
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if self.cies[middle].0 < cie {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        if low == self.cies.len() || self.cies[low].0 != cie {
+            return (0, 0);
+        }
+        let end = if low + 1 < self.cies.len() { self.cies[low + 1].1 as usize } else { self.symbols.len() };
+        (self.cies[low].1 as usize, end)
+    }
+}
+
+/// GNU follows personalities only from live FDEs; LLD additionally roots
+/// direct CIE references.
+fn scan_cie<R: Row, S: Sink>(
+    obj: &ObjectFile<'_>,
+    rows: &[R],
+    from: usize,
+    to: usize,
+    offset: usize,
+    cies: &mut Personalities,
+    sink: &mut S,
+) {
+    let mut index = from;
+    while index < to {
+        let symbol = rows[index].rela().sym();
+        if (symbol as usize) < obj.symbols.len() {
+            if symbol as usize >= obj.first_global {
+                sink.referenced(symbol as usize);
+            }
+            cies.add(offset, symbol);
+            sink.personality(symbol);
+        }
+        index += 1;
+    }
+}
+
+/// One FDE with relocations `from..to`: its function, how many more symbols
+/// follow, its own, then those of its CIE.
+fn scan_fde<R: Row, S: Sink>(
+    obj: &ObjectFile<'_>,
+    rows: &[R],
+    from: usize,
+    to: usize,
+    personality: &[u32],
+    sink: &mut S,
+) {
+    sink.fde(rows[from].rela().sym());
+    sink.fde((to - from - 1 + personality.len()) as u32);
+    let mut index = from + 1;
+    while index < to {
+        sink.fde(rows[index].rela().sym());
+        index += 1;
+    }
+    sink.fdes(personality);
+    index = from;
+    while index < to {
+        let symbol = rows[index].rela().sym() as usize;
+        if symbol < obj.symbols.len() && symbol >= obj.first_global {
+            sink.referenced(symbol);
+        }
+        index += 1;
+    }
+}
+
+/// A relocation in either format.
+trait Row: Copy {
+    fn rela(self) -> Rela;
+}
+impl Row for Rela {
+    #[inline(always)]
+    fn rela(self) -> Rela {
+        self
+    }
+}
+impl Row for CompactRela {
+    #[inline(always)]
+    fn rela(self) -> Rela {
+        self.decode()
+    }
+}
+
+/// The largest symbol index and offset in the table.
+fn table_maxima<R: Row>(rows: &[R]) -> (u32, u64) {
+    let mut maxima = (0, 0);
+    for row in rows {
+        maxima = widen(maxima, row.rela());
+    }
+    maxima
 }
 
 /// The edges of one table, each noted at least once and seldom twice, and
 /// the largest symbol index and offset in it. `note` skips relocations of
 /// type 0, which an unloaded section can have.
-fn scan_rows<S: Sink>(obj: &ObjectFile<'_>, relas: &Relocations<'_>, note: bool, sink: &mut S) -> (u32, u64) {
+#[inline]
+fn scan_rows<R: Row, S: Sink>(obj: &ObjectFile<'_>, rows: &[R], note: bool, sink: &mut S) -> (u32, u64) {
     // Exact comparisons retain colliding edges. Each section
     // needs its own edges, whichever section eventually lives.
-    let mut filter = EdgeFilter::new(relas.len());
+    let mut filter = EdgeFilter::new(rows.len());
     let mut maxima = (0, 0);
-    match *relas {
-        Relocations::Full(rows) => {
-            for rela in rows {
-                scan_row(obj, *rela, note, &mut filter, sink);
-                maxima = widen(maxima, *rela);
-            }
-        }
-        Relocations::Compact(rows) => {
-            for row in rows {
-                let rela = row.decode();
-                scan_row(obj, rela, note, &mut filter, sink);
-                maxima = widen(maxima, rela);
-            }
-        }
+    for row in rows {
+        let rela = row.rela();
+        scan_row(obj, rela, note, &mut filter, sink);
+        maxima = widen(maxima, rela);
     }
     maxima
 }
@@ -337,28 +469,32 @@ fn scan_row<S: Sink>(obj: &ObjectFile<'_>, rela: Rela, note: bool, filter: &mut 
 /// The output still has a zero terminator. Do not follow records after it:
 /// even a live table must not resurrect the code those FDEs describe.
 #[cold]
-fn terminator_edges(obj: &ObjectFile<'_>, section: usize, offset: usize, rest: &Relocations<'_>, sink: &mut impl Sink) {
+fn terminator_edges<R: Row, S: Sink>(
+    obj: &ObjectFile<'_>,
+    section: usize,
+    offset: usize,
+    rows: &[R],
+    from: usize,
+    sink: &mut S,
+) {
     let mut pinned = false;
-    for r in rest {
-        if r.r_offset >= (offset + 4) as u64 {
-            break;
-        }
-        if r.rtype() == 0 {
-            continue;
-        }
-        let Some(edge) = symbol_edge(obj, r.sym()) else {
-            continue;
-        };
-        let symbol = r.sym() as usize;
-        if symbol >= obj.first_global {
-            sink.referenced(symbol);
-        }
-        sink.edge(edge);
-        if !pinned {
-            // Pin the source, not its targets. A replacement script can
-            // discard the whole table, and the cache serves both drivers.
-            sink.pin(section as u32);
-            pinned = true;
+    let mut index = from;
+    while index < rows.len() && rows[index].rela().r_offset < (offset + 4) as u64 {
+        let rela = rows[index].rela();
+        index += 1;
+        if rela.rtype() != 0
+            && let Some(edge) = symbol_edge(obj, rela.sym())
+        {
+            if rela.sym() as usize >= obj.first_global {
+                sink.referenced(rela.sym() as usize);
+            }
+            sink.edge(edge);
+            if !pinned {
+                // Pin the source, not its targets. A replacement script can
+                // discard the whole table, and the cache serves both drivers.
+                sink.pin(section as u32);
+                pinned = true;
+            }
         }
     }
 }

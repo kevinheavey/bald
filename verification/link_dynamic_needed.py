@@ -188,12 +188,6 @@ _start: call wrap@PLT
             dropped = pulled and mode == "ld.lld"
             for j, tool in enumerate(tools):
                 out = Path(f"from-dso-{mode}-{i}-{j}")
-                if dropped and tool[0] == ref:
-                    # LLD emits a program without a provider for a live
-                    # call. The reference requires a closed executable.
-                    run(*tool, "-o", out, *args, failure="wrap.so: undefined reference to `leaf'")
-                    require(not out.exists(), out)
-                    continue
                 run(*tool, "-o", out, *args)
                 if tool[0] == ref:
                     compare_file(ref, out, "--flavor", mode, *args)
@@ -202,6 +196,7 @@ _start: call wrap@PLT
                 if not dropped:
                     execute(out)
                 else:
+                    # In LLD's order, the dropped library counts for the check of names, but nothing loads it.
                     p = subprocess.run([out.resolve()], cwd="/", env={}, capture_output=True, timeout=10)
                     require(p.returncode == 127 and b"leaf" in p.stderr, (tool, cmd, p))
 

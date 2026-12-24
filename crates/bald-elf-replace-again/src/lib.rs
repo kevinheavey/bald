@@ -71,7 +71,7 @@ impl<'a> ProvisionalImage<'a> {
     ) -> Result<Option<bald_elf_replace_state::Saved>, String> {
         let (written, staged) = if parallel {
             std::thread::scope(|scope| {
-                let staging = scope.spawn(|| state.stage_image(cache_path));
+                let staging = bald_execution::threads::spawn_scoped(scope, || state.stage_image(cache_path));
                 (write(), staging.join().unwrap_or(None))
             })
         } else {
@@ -234,6 +234,9 @@ impl Plan<'_> {
         #[cfg(target_os = "linux")]
         bald_output_spare::release(output, cache_path);
         let provisional = ProvisionalImage::stage(output, file, transaction)?;
+        if !bald_input_cache_state::holds_loaded_output(cache.read(), file) {
+            return Err("the output changed since the relink proof".into());
+        }
         let mut dirty = self.dirty;
         let write = || -> std::io::Result<()> {
             // SAFETY: the staged output this process alone writes.

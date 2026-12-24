@@ -114,7 +114,8 @@ mod linux {
             if !self.cold.swap(true, Relaxed) {
                 for _ in 1..WIDTH {
                     let shared = self.clone();
-                    std::thread::spawn(move || shared.run());
+                    // Advice only: a system out of threads goes without.
+                    let _ = std::thread::Builder::new().spawn(move || shared.run());
                 }
             }
             // Only a name says a cold file may be an archive without waiting
@@ -136,7 +137,7 @@ mod linux {
             stop: AtomicBool::new(false),
         });
         let probe = shared.clone();
-        std::thread::spawn(move || probe.run());
+        let _ = std::thread::Builder::new().spawn(move || probe.run());
         shared
     }
 

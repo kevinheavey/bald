@@ -3,6 +3,7 @@
 //! programs' output under Wine must agree. The long mode is in
 //! `scripts/README.md`.
 
+mod image;
 mod pdb;
 mod source;
 
@@ -21,7 +22,8 @@ use bald_test_support_relink_dialect::Dialect;
 use bald_test_support_relink_dialect::Vis;
 use bald_test_support_relink_program::edits::Edit;
 
-use pdb::{pdb_equal, pdb_summary, same_records};
+use image::{Image, Inputs, same_meaning};
+use pdb::{pdb_equal, pdb_summary, places, same_records};
 use source::{DELAYED, LIBRARIES};
 
 const GNU_FLAGS: &[&str] = &["--gc-sections", "--strip-all", "--disable-dynamicbase"];
@@ -125,6 +127,12 @@ impl Pe {
             return None;
         }
         let run = target.run && (cfg!(windows) || available("wine"));
+        let checker = std::env::var_os("BALD_RELINK_FUZZ_LEAN").map(PathBuf::from);
+        // Relinks often match a scratch link in behaviour only.
+        if !run && checker.is_none() && (target.gnu.is_some() || !available("llvm-pdbutil")) {
+            eprintln!("skipping: needs Wine, or llvm-pdbutil for a program with a PDB");
+            return None;
+        }
         if run {
             start_wine();
         }
@@ -148,8 +156,15 @@ impl Pe {
                 cxx: false,
             },
             run,
-            checker: std::env::var_os("BALD_RELINK_FUZZ_LEAN").map(PathBuf::from),
+            checker,
         })
+    }
+
+    /// Whether links write a PDB. Where nothing runs the programs or has the
+    /// checker compare them with their inputs, all do, to compare the images by.
+    fn debug(&self, spec: &Spec) -> bool {
+        let judged = self.run || self.checker.is_some();
+        self.target.gnu.is_none() && (!judged || spec.flags(self.link_flags()).contains(&"/debug:full"))
     }
 
     /// What the linker is given besides how to report.
@@ -172,7 +187,10 @@ impl Pe {
         }
         command.args(["/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"]).args(&flags);
         command.path_arg("/out", &out.join("prog.exe"));
-        if flags.contains(&"/debug:full") {
+        if self.debug(spec) {
+            if !flags.contains(&"/debug:full") {
+                command.arg("/debug:full");
+            }
             command.path_arg("/pdb", &out.join("prog.pdb")).arg("/pdbaltpath:prog.pdb");
         }
         if spec.config.order.is_some() {
@@ -355,7 +373,7 @@ impl Format for Pe {
         let mut run = LinkRun::default();
         run.run(&mut command);
         run.outputs.push("prog.exe".into());
-        if spec.flags(self.link_flags()).contains(&"/debug:full") {
+        if self.debug(spec) {
             run.outputs.push("prog.pdb".into());
         }
         // The import library of an image with exports.
@@ -390,8 +408,10 @@ impl Format for Pe {
         let replaced = diverged || verdicts.contains(&Verdict::Replace);
         // Tail reserves grow for objects patches touched, so a full link
         // with a history lays sections out differently from a scratch one;
-        // within one layout, bytes must agree.
+        // within one layout, bytes must agree. (The session tells of the
+        // links after it: they find the outputs `diverged`.)
         let relaid = bytes.is_err()
+            && verdicts.iter().all(|v| *v == Verdict::Full)
             && section_table(&live.with_extension("exe"))? != section_table(&scratch.with_extension("exe"))?;
         if bytes.is_ok() || !(replaced || relaid) {
             return bytes.map(|()| Same::Bytes);
@@ -410,8 +430,27 @@ impl Format for Pe {
             if a != b {
                 return Err(format!("{} holds the resources {a:#?}, not {b:#?}", live.display()));
             }
+            if self.debug(spec) && available("llvm-pdbutil") {
+                let image = |path: &Path| Image::read(path, places(&path.with_extension("pdb"))?);
+                let mut inputs = Inputs::new(spec.hub.parent().unwrap());
+                same_meaning(&image(live)?, &image(scratch)?, &mut inputs)
+                    .map_err(|e| format!("{}: {e}", live.display()))?;
+            }
         }
         Ok(Same::Behaviour)
+    }
+
+    /// lld-link, and Bald as it, take one weak definition of a name.
+    fn weak_clash(&self) -> bool {
+        self.target.gnu.is_none()
+    }
+
+    fn unrun(&self) -> Option<&'static str> {
+        // `Pe::new` leaves out hosts with neither.
+        Some(match self.checker {
+            Some(_) => "the Lean checker compares the image with its inputs",
+            None => "the parts of the image, which its PDB places, are compared by what they refer to",
+        })
     }
 
     fn run(&self, out: &Path) -> Option<Result<String, String>> {
@@ -474,6 +513,46 @@ fn pe_i386_relinks_match_scratch_links() {
     check(&I386);
 }
 
+/// Exports come and go, then exported functions grow and move without a
+/// change of the exports.
+const EXPORTS: &[Edit] = &[
+    // /debug:full and /dll: only a DLL's patches write exports anew.
+    Edit::LinkFlag(0),
+    Edit::LinkFlag(4),
+    Edit::Visibility(0, 0),
+    Edit::Visibility(1, 0),
+    Edit::Visibility(0, 2),
+    Edit::Visibility(1, 2),
+    Edit::Visibility(0, 0),
+    Edit::Visibility(1, 0),
+    Edit::Wide(0),
+    Edit::Wide(1),
+    Edit::Wide(0),
+    Edit::Wide(1),
+];
+
+/// Functions take their types to other units.
+const TYPES: &[Edit] = &[
+    // /debug:full
+    Edit::LinkFlag(0),
+    Edit::MoveFunc(0, 0),
+    Edit::MoveFunc(1, 0),
+    Edit::MoveFunc(0, 1),
+    Edit::MoveFunc(1, 1),
+    Edit::Wide(0),
+];
+
+#[test]
+fn pe_export_and_type_histories_match_scratch_links() {
+    for (target, seeds, edits) in [(&ARM64, [304, 306], EXPORTS), (&X64, [305, 308], TYPES)] {
+        if let Some(pe) = Pe::new(target) {
+            for seed in seeds {
+                eprintln!("{:?}", scenario(&pe, seed, edits));
+            }
+        }
+    }
+}
+
 #[test]
 fn pe_mingw_relinks_match_scratch_links() {
     check(&GNU_X64);
@@ -487,6 +566,42 @@ fn pe_mingw_i386_relinks_match_scratch_links() {
 #[test]
 fn pe_arm64_relinks_match_scratch_links() {
     check(&ARM64);
+}
+
+/// The comparison by parts is not vacuous: one branch to another function is a
+/// difference, though every byte is where it was.
+#[test]
+fn comparison_by_parts_sees_a_misdirected_call() {
+    let Some(pe) = Pe::new(&ARM64) else { return };
+    // (The Lean checker alone lets it run without.)
+    if !available("llvm-pdbutil") {
+        eprintln!("skipping: needs llvm-pdbutil");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name);
+    std::fs::write(
+        path("a.c"),
+        "__declspec(noinline) int f(int x) { return x + 1; }\n\
+         __declspec(noinline) int g(int x) { return x + 2; }\n\
+         int entry(int x) { return f(x) * 3; }\n",
+    )
+    .unwrap();
+    pe.compile(&path("a.c"), &path("a.obj"), &["-O1"]).unwrap();
+    let mut link = Command::new(bald_executable());
+    link.args(["--no-fork", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:full"]);
+    link.path_arg("/out", &path("a.exe")).path_arg("/pdb", &path("a.pdb")).arg(path("a.obj")).env("BALD_CACHE", "0");
+    checked(&mut link, 60).unwrap();
+    let read = |image: &str| Image::read(&path(image), places(&path("a.pdb")).unwrap()).unwrap();
+    let mut bytes = std::fs::read(path("a.exe")).unwrap();
+    same_meaning(&read("a.exe"), &read("a.exe"), &mut Inputs::new(dir.path())).unwrap();
+    // The one `bl`, to `f`: aim it one instruction on.
+    let call = bytes.as_chunks::<4>().0.iter().position(|word| word[3] >> 2 == 0x25).unwrap() * 4;
+    let word = u32::from_le_bytes(bytes[call..call + 4].try_into().unwrap());
+    let aimed = word & 0xfc00_0000 | (word + 1) & 0x03ff_ffff;
+    bytes[call..call + 4].copy_from_slice(&aimed.to_le_bytes());
+    std::fs::write(path("b.exe"), bytes).unwrap();
+    same_meaning(&read("b.exe"), &read("a.exe"), &mut Inputs::new(dir.path())).unwrap_err();
 }
 
 const SCENARIO: &[Edit] = &[
@@ -517,7 +632,9 @@ const SCENARIO: &[Edit] = &[
 
 #[test]
 fn pe_scenarios_match_scratch_links() {
-    if let Some(pe) = Pe::new(&X64) {
-        eprintln!("{:?}", scenario(&pe, 301, SCENARIO));
+    for target in [&X64, &ARM64] {
+        if let Some(pe) = Pe::new(target) {
+            eprintln!("{:?}", scenario(&pe, 301, SCENARIO));
+        }
     }
 }

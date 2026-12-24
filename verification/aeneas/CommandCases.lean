@@ -133,4 +133,27 @@ def StaticShared := (built [toStr "-static"] false).bind fun (p,a) =>
     | _ => none
   return [← alone false,← alone true]
 
+/-- What `words::read` makes of a whole line: how many words it reads, whether they name x86-64, and the state. -/
+def line {α : Type} (words : List Std.Str) (view : Parser → α) : Option (Nat × Bool × α) :=
+  if h : words.length ≤ Usize.max then
+    match (do
+      let p ← start
+      let (n,input,common,stack,layout,link,dynamic,macho,machine) ← bald_args_plain.words.read (Slice.from words h)
+        p.input p.stack p.common p.layout p.link p.dynamic p.macho none
+      ok (n,machine,(⟨input,stack,common,layout,link,dynamic,macho⟩ : Parser))).match with
+    | .ok (n,machine,p) => some (n.val,machine matches some .X86_64,view p)
+    | _ => none
+  else none
+
+def inputs (p : Parser) : Nat := p.input.inputs.val.length
+
+def LineMachine := line [toStr "-m",toStr "elf_x86_64",word] inputs
+def LineCount := line [toStr "--gc-sections",word] inputs
+def LineNext := line [toStr "-o",word] fun p => number p.common.args.output
+def JoinedLong := line [toStr "--output=c"] fun p => number p.common.args.output
+def JoinedLevel := line [word,toStr "-lto-O2"] inputs
+def LineLevel := line [toStr "-O1",word] fun p => (p.macho.optimize.val,inputs p)
+def LinePlugin := line [toStr "-plugin",word,word] inputs
+def LineHint := line [toStr "-plugin-opt=c",word] inputs
+
 end CommandCases

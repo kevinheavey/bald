@@ -10,9 +10,7 @@ instance : Foreign Unit where
   type0 := Unit
   type1 := Unit
   type2 := Unit
-  type3 := Unit
-  function0 := fun _ _ => ok ()
-  function1 := fun s => ok (.Borrowed s)
+  function0 := fun s => ok (.Borrowed s)
 
 /-- A link without options. -/
 def none_ : bald_args_macho.MachoArgs := by
@@ -41,9 +39,9 @@ def TreatmentFirst := reason (namespace_error { lists (alloc.vec.Vec.from [()] (
 def FlatNamespace := reason (namespace_error { versioned with flat_namespace := true })
 def EmptyList := [reason (namespace_error (lists (.new _))),reason (namespace_error (lists (alloc.vec.Vec.from [()] (by simp; scalar_tac))))]
 
-def paths (names : List String) : Option (List (List Nat)) :=
-  match (rpaths () none_ (if h : names.length ≤ Usize.max then Slice.from names h else Slice.new _)).match with
-  | .ok v => some (v.val.map fun p => p.val.map (·.val))
+def paths (names : List String) : Option (List (List Nat) × List (List Nat)) :=
+  match (rpaths (if h : names.length ≤ Usize.max then Slice.from names h else Slice.new _)).match with
+  | .ok (once,repeated) => some (once.val.map fun p => p.val.map (·.val),repeated.val.map fun p => p.val.map (·.val))
   | _ => none
 
 def FirstPath := paths ["b","a","b","c","a"]

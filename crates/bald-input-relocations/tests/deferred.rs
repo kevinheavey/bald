@@ -1,6 +1,6 @@
 use bald_elf_abi::Rela;
-use bald_input_relocations::Walked;
 use bald_reloc_records::Relocations;
+use bald_reloc_records::bounds::Walked;
 
 #[test]
 fn skipped_edges_still_contribute_to_their_own_table_check() {

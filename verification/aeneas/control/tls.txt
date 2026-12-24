@@ -3,6 +3,7 @@ output-apply-x86-64 +applyTls tls::apply_offset
 output-apply-x86-64 +tpOffset tls::tp_offset
 output-apply-x86-64 +dtpOffset tls::dtp_offset
 output-apply-x86-64 +dtpBase tls::dtp_base
+output-apply-x86-64 +counts tls::counts_from_thread_pointer
 output-apply-x86-64 +localOffset tls::local_offset
 output-apply-x86-64 +bias tls::tls_bias
 layout-segments hasTls bald_layout_segments::has_tls_sections_in

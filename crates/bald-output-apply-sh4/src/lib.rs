@@ -14,9 +14,9 @@ pub mod site;
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Order};
 use bald_elf_sh4::{
-    R_SH_DIR8WPL, R_SH_DIR8WPN, R_SH_DIR8WPZ, R_SH_DIR32, R_SH_GOT32, R_SH_GOTOFF, R_SH_GOTPC, R_SH_IND12W, R_SH_NONE,
-    R_SH_PLT32, R_SH_REL32, R_SH_TLS_GD_32, R_SH_TLS_IE_32, R_SH_TLS_LD_32, R_SH_TLS_LDO_32, R_SH_TLS_LE_32,
-    relaxation_marker,
+    R_SH_DIR8WPL, R_SH_DIR8WPN, R_SH_DIR8WPZ, R_SH_DIR32, R_SH_GOT32, R_SH_GOTOFF, R_SH_GOTPC, R_SH_GOTPLT32,
+    R_SH_IND12W, R_SH_NONE, R_SH_PLT32, R_SH_REL32, R_SH_TLS_GD_32, R_SH_TLS_IE_32, R_SH_TLS_LD_32, R_SH_TLS_LDO_32,
+    R_SH_TLS_LE_32, relaxation_marker,
 };
 use bald_output_apply_types::site::GotSlot;
 
@@ -44,7 +44,7 @@ pub struct ApplyInput {
 /// Whether the type names a GOT entry, and which kind.
 pub(crate) const fn got_slot_kind(rtype: u32) -> Option<GotSlot> {
     match rtype {
-        R_SH_GOT32 => Some(GotSlot::Addr),
+        R_SH_GOT32 | R_SH_GOTPLT32 => Some(GotSlot::Addr),
         R_SH_TLS_IE_32 => Some(GotSlot::TpOff),
         R_SH_TLS_GD_32 => Some(GotSlot::TlsIndex),
         R_SH_TLS_LD_32 => Some(GotSlot::TlsLdIndex),
@@ -92,7 +92,7 @@ pub(crate) fn apply<const BE: bool>(
         R_SH_DIR32 => s + a,
         R_SH_REL32 | R_SH_PLT32 => s + a - p,
         // The slot's offset from the GOT base: mold's G.
-        R_SH_GOT32 => slot("R_SH_GOT32")? - got,
+        R_SH_GOT32 | R_SH_GOTPLT32 => slot("an address")? - got,
         R_SH_GOTPC => got + a - p,
         R_SH_GOTOFF => s + a - got,
         R_SH_TLS_GD_32 | R_SH_TLS_LD_32 | R_SH_TLS_IE_32 => slot("a TLS GOT entry")? + a - got,

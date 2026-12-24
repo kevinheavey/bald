@@ -109,22 +109,6 @@ theorem irelativeSlot (r : Report g fuel sites cache) (ho : o ∈ root::g.libs) 
   rw [atSite,size] at tied
   exact ⟨_,raw,computed r.startup job,tied.trans (stored _)⟩
 
-/-- The PC comes from the writer's IRELATIVE addend. -/
-theorem localSlot {j : LinkReference.Dynamic.Job} {b : ByteArray} (c : Extended.Checked j main b)
-    {a : Extended.Group j main c.root initial ctx} (r : Report a fuel sites cache)
-    {x : ResolverSlot} (mem : x ∈ j.resolvers.slots) :
-    let layout := (plan j).spots
-    let site := x.site layout
-    let pc := x.pc layout
-    ∃ v, PhysicalRecord c.root ⟨site,37,0,pc,false⟩ ∧
-      Computed r.startup ⟨site,pc,0⟩ v ∧ read r.demands.last.mem site 8 = word v := by
-  obtain ⟨exec,row⟩ := c.resolvers.2.2.1 x mem
-  have fit : x.pc (plan j).spots < 2^64 := by
-    simp only [Provider.executable,Bool.and_eq_true,decide_eq_true_eq] at exec
-    omega
-  simpa only [c.resolvers.1,Nat.zero_add,Nat.mod_eq_of_lt fit] using
-    irelativeSlot r (List.mem_cons_self ..) row rfl rfl
-
 private theorem firstCall (p : Nat) (ds : List Demand) :
     first p (ds.map Demand.call) = (ds.find? (fun z => z.site == p)).map Demand.call := by
   induction ds with

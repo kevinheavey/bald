@@ -87,6 +87,24 @@ fn pointer_to_a_local_symbol_does_not_weak_bind_a_same_named_global() {
     }
 }
 
+/// A call to a local function needs no stub where another object exports a
+/// weak definition of the name: the slot of an unused one was bound by name.
+#[test]
+fn a_local_functions_call_does_not_import_a_weak_global() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let (call, ret) = if arch == "arm64" { ("bl", "ret") } else { ("callq", "retq") };
+        let end = ".subsections_via_symbols\n";
+        let local = t.cc(arch, &format!(".text\n.globl _f\n_f:\n{call} _helper\n{ret}\n_helper: {ret}\n{end}"));
+        let weak = t.cc(arch, &format!(".text\n.globl _helper\n.weak_definition _helper\n_helper: {ret}\n{end}"));
+        for reference in [true, false] {
+            let image = t.link(arch, &[&local, &weak], &["-dead_strip"], reference, false);
+            let binds = objdump(&["--macho", "--bind", "--weak-bind", "--lazy-bind"], &image);
+            assert!(!binds.contains("_helper"), "{arch} reference={reference}: {binds}");
+        }
+    }
+}
+
 /// A personality the link allocates as a common is defined in the image:
 /// its slot holds the common's address rather than binding the name, and a
 /// direct call to it does not look for an import stub.

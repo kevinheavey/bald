@@ -1,5 +1,6 @@
 use bstr::BString;
 mod aliases;
+mod described;
 pub mod observations;
 mod private;
 pub struct Inputs<'r, 'a> {
@@ -116,6 +117,9 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
     for (&from, &to) in p.alternate_by_source.iter().chain(&p.coff_weak_by_source) {
         push(from, Action::Selection);
         push(to, Action::Selection);
+    }
+    for name in described::names(par, inputs) {
+        push(name, Action::Described);
     }
     let mut sources: std::collections::BTreeSet<_> =
         p.alternate_by_source.keys().chain(p.coff_weak_by_source.keys()).copied().collect();

@@ -10,6 +10,7 @@ description.workspace = true
 
 [dependencies]
 bald-default-cache.workspace = true
+bald-execution.workspace = true
 bald-par.workspace = true
 bald-input-generation-note.workspace = true
 bald-fast-relink-probe.workspace = true
@@ -31,6 +32,7 @@ bald-input-format.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-cache-store.workspace = true
 bald-input-cache-format.workspace = true
+bald-running-build-id.workspace = true
 bald-input-cache-notes.workspace = true
 bald-input-load.workspace = true
 bald-cache-metadata-types.workspace = true

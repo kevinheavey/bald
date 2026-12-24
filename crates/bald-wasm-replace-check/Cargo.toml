@@ -13,6 +13,7 @@ bald-input-name.workspace = true
 bald-wasm-import-witness.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-object.workspace = true
+bald-wasm-incr-fingerprint.workspace = true
 bald-wasm-replace-selection.workspace = true
 bald-wasm-replace-state.workspace = true
 bald-wasm-types.workspace = true

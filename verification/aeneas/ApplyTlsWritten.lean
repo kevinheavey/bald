@@ -179,7 +179,7 @@ theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x 
     refine ⟨t, ?_, by rw [put_is, t_is]; exact finish _ _ _ _ _ _ start⟩
     have low : ¬ o < 3#usize := by simp [UScalar.lt_equiv]; omega
     have high : ¬ e > Slice.len i.src := by simp [UScalar.lt_equiv]; omega
-    obtain ⟨reg, _, _, rip_, _⟩ := bytes r lt
+    obtain ⟨reg, _, _, rip_, _⟩ := register_bytes r lt
     obtain ⟨g, g_is, first_, last⟩ := names p r rex lt
     have w0 := h0.read a a_is; have w1 := h1.read b b_is; have w2 := h2.read c c_is
     have not4 : (⟨BitVec.ofNat 32 34⟩ : Std.U32) ≠ bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC := by
@@ -228,7 +228,7 @@ theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x 
     obtain ⟨t, put, put_is⟩ := put_i32 I t3 i v_is h.fits (by rw [t_is, edited_length]; omega)
     refine ⟨t, ?_, by rw [put_is, t_is]; exact finish4 _ _ _ _ _ _ _ start there⟩
     have high : ¬ e > Slice.len i.src := by simp [UScalar.lt_equiv]; omega
-    obtain ⟨reg, mov, _, rip_, _⟩ := bytes r lt
+    obtain ⟨reg, mov, _, rip_, _⟩ := register_bytes r lt
     have w0 := h1.read a a_is; have w1 := h2.read b b_is; have w2 := h3.read c c_is; have w3 := h0.read d d_is
     have is4 : (⟨BitVec.ofNat 32 45⟩ : Std.U32) = bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC := by
       unfold bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC; rfl

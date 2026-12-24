@@ -9,6 +9,28 @@ use std::path::Path;
 pub enum Image {
     Prefix(usize),
     Buffer(Vec<u8>),
+    /// Sections whose load addresses are far apart.
+    Sparse(Sparse),
+}
+
+/// Zeros between sections from which holes are cheaper than a buffer. Flash
+/// and RAM addresses alone can be hundreds of megabytes apart.
+const SPARSE_GAPS: u64 = 1 << 20;
+
+/// A raw image as its sections' bytes, in the order they are written, and the
+/// length of the file whose other bytes are zero.
+pub struct Sparse {
+    pub len: u64,
+    pub runs: Vec<(u64, Vec<u8>)>,
+    too_far: String,
+}
+
+impl Sparse {
+    /// Name the sections that stretch the image if no file can be this long
+    /// (GNU ld PR 25151: a far -Ttext with a default-placed note).
+    pub fn explain<T>(&self, resized: std::io::Result<T>) -> Result<T> {
+        resized.with_context(|| self.too_far.clone())
+    }
 }
 
 /// GNU ld writes an INFO, COPY or DSECT section only for allocated inputs:
@@ -47,6 +69,13 @@ pub fn pack(elf: &mut [u8], outsecs: &[OutputSection]) -> Result<Image> {
     let (base, len) = binary_image_span(&parts)?;
     if compact(elf, &parts, base) {
         Ok(Image::Prefix(len))
+    } else if (len as u64).saturating_sub(parts.iter().map(|part| part.2).sum()) >= SPARSE_GAPS {
+        let run = |&(lma, offset, size): &(u64, u64, u64)| Ok((lma - base, source(elf, offset, size)?.to_vec()));
+        Ok(Image::Sparse(Sparse {
+            len: len as u64,
+            runs: parts.iter().map(run).collect::<Result<_>>()?,
+            too_far: too_far(outsecs, &parts, base, len),
+        }))
     } else {
         Ok(Image::Buffer(assemble(elf, outsecs, &parts, base, len)?))
     }
@@ -75,6 +104,28 @@ fn compact(elf: &mut [u8], parts: &[(u64, u64, u64)], base: u64) -> bool {
     true
 }
 
+fn source(elf: &[u8], offset: u64, size: u64) -> Result<&[u8]> {
+    let from = usize::try_from(offset).map_err(|e| int_context(e, "raw image source offset exceeds address space"))?;
+    let to = usize::try_from(offset.checked_add(size).context("raw image source range overflows")?)
+        .map_err(|e| int_context(e, "raw image source end exceeds address space"))?;
+    elf.get(from..to).context("raw image section extends past the ELF file")
+}
+
+/// Name the sections whose load addresses stretch the image.
+fn too_far(outsecs: &[OutputSection], parts: &[(u64, u64, u64)], base: u64, image_len: usize) -> String {
+    let low = outsecs.iter().filter(loaded).min_by_key(|o| o.lma.get()).map(|o| o.name.as_ref());
+    let high =
+        outsecs.iter().filter(loaded).max_by_key(|o| o.lma.get().saturating_add(o.size)).map(|o| o.name.as_ref());
+    let name = |name: Option<&[u8]>| String::from_utf8_lossy(name.unwrap_or_default()).into_owned();
+    let end = parts.iter().map(|&(lma, _, size)| lma.saturating_add(size)).max().unwrap_or(base);
+    format!(
+        "cannot write a raw binary image of {image_len:#x} bytes: section `{}' loads at {base:#x} but section \
+         `{}' ends at {end:#x}",
+        name(low),
+        name(high),
+    )
+}
+
 fn assemble(
     elf: &[u8],
     outsecs: &[OutputSection],
@@ -84,33 +135,16 @@ fn assemble(
 ) -> Result<Vec<u8>> {
     let mut image = Vec::new();
     if image.try_reserve_exact(image_len).is_err() {
-        // Name the sections whose load addresses stretch the image (GNU ld
-        // PR 25151: a far -Ttext with a default-placed note).
-        let low = outsecs.iter().filter(loaded).min_by_key(|o| o.lma.get()).map(|o| o.name.as_ref());
-        let high =
-            outsecs.iter().filter(loaded).max_by_key(|o| o.lma.get().saturating_add(o.size)).map(|o| o.name.as_ref());
-        let name = |name: Option<&[u8]>| String::from_utf8_lossy(name.unwrap_or_default()).into_owned();
-        let end = parts.iter().map(|&(lma, _, size)| lma.saturating_add(size)).max().unwrap_or(base);
-        anyhow::bail!(
-            "cannot write a raw binary image of {image_len:#x} bytes: section `{}' loads at {base:#x} but section \
-             `{}' ends at {end:#x}",
-            name(low),
-            name(high),
-        );
+        anyhow::bail!(too_far(outsecs, parts, base, image_len));
     }
     image.resize(image_len, 0);
     for &(lma, offset, size) in parts {
-        let from =
-            usize::try_from(offset).map_err(|e| int_context(e, "raw image source offset exceeds address space"))?;
-        let to = usize::try_from(offset.checked_add(size).context("raw image source range overflows")?)
-            .map_err(|e| int_context(e, "raw image source end exceeds address space"))?;
         let at = usize::try_from(lma - base).map_err(|e| int_context(e, "raw image LMA exceeds address space"))?;
         let image_end = at
             .checked_add(usize::try_from(size).map_err(|e| int_context(e, "raw image section is too large"))?)
             .context("raw image destination range overflows")?;
-        let source = elf.get(from..to).context("raw image section extends past the ELF file")?;
         let destination = image.get_mut(at..image_end).context("raw image section extends past the image")?;
-        destination.copy_from_slice(source);
+        destination.copy_from_slice(source(elf, offset, size)?);
     }
     Ok(image)
 }

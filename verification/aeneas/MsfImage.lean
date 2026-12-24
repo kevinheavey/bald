@@ -40,6 +40,7 @@ structure Image (file : List Std.U8) (size blocks : Nat) (streams : List (List S
   directory : Holds file size listed ((words streams pages).flatMap num)
   each : List.Forall₂ (fun data ps => Holds file size ps data ∧ ∀ p ∈ ps, p.val < blocks) streams pages
   lengths : ∀ s ∈ streams, s.length < 2^32 - 1
+  claimed : pages.flatten.length ≤ blocks
 
 theorem num_length (n : Nat) : (num n).length = 4 := LeFields.bytes_length _
 

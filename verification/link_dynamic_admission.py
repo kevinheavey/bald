@@ -80,7 +80,10 @@ syscall
     require(status("caller") == status("indirect") == 127, "glibc startup admitted the PIE")
     for tool in [["ld.bfd"]] + ([[bald, "--flavor", "ld.bfd"]] if bald else []):
         run(*tool, "-o", "bad", *direct, failure="executable")
-    # Linkers do not read an indirect dependency, but no loader can open it.
+    # Linkers do not refuse an indirect dependency, but no loader can open it.
+    for tool in ("ld.bfd", ref):
+        run(tool, "-o", "indirect", *transitive)
+        require(status("indirect") == 127, "glibc startup admitted the PIE")
     run(runner, "both", "indirect", *libraries, *transitive, failure="incompatible dependency")
     for args in (direct, [*PIE, "main-bare.o", "--as-needed", name]):
         run(ref, "-o", "bad", *args, failure="found an executable")

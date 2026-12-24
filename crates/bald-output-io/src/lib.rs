@@ -560,8 +560,7 @@ fn write_file_mode<const REUSE: bool>(
 #[cfg(unix)]
 fn finish_mode(file: &std::fs::File, mode: OutputMode, path: &Path) -> Result<()> {
     if mode == OutputMode::Executable {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(std::fs::Permissions::from_mode(bald_output_stage::output_mode(true)))
+        bald_output_stage::make_executable(file)
             .map_err(|error| io_msg(error, format!("cannot set permissions on {}", path.display())))?;
     }
     Ok(())
@@ -816,7 +815,7 @@ fn open_in_place(
 ) -> Result<(std::fs::File, bool)> {
     transaction.ensure_path_untracked(path)?;
     // Preserve reusable pages. Otherwise displace the old output for rollback
-    // unless its directory only allows writing through the original inode.
+    // unless its directory or a mount only allows writing the original inode.
     if let Ok(metadata) = std::fs::symlink_metadata(path) {
         if reuse
             && bald_output_stage::reusable_metadata(&metadata, mode == OutputMode::Executable)
@@ -831,7 +830,7 @@ fn open_in_place(
             let temporary = bald_output_rename::displaced_path(path);
             if let Err(error) = bald_output_rename::rename(path, &temporary) {
                 #[cfg(unix)]
-                if error.kind() == std::io::ErrorKind::PermissionDenied
+                if matches!(error.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ResourceBusy)
                     && let Some(file) = bald_output_rename::writable_file(path, &metadata)
                     && transaction.staging.may_replace(&file)
                 {
@@ -956,6 +955,9 @@ fn open_staged(
     reuse: bool,
 ) -> Result<Option<(std::fs::File, bool)>> {
     transaction.ensure_path_untracked(path)?;
+    if transaction.staging.mounted(path, &working) {
+        return Ok(None);
+    }
     // A reserved fresh file is this link's own, staged at `working`.
     let reserved = transaction.staging.take_reserved(&working);
     if reserved.is_none() {

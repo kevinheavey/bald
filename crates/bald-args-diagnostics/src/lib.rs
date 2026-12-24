@@ -194,6 +194,17 @@ impl Diagnostics {
         self.emit::<true, true>(what, dependency);
     }
 
+    /// A warning of ld.lld's MinGW driver itself. `--fatal-warnings` leaves
+    /// it one: the driver only passes the option on to lld-link.
+    #[cold]
+    pub fn mingw_driver_warning(&self, what: std::fmt::Arguments<'_>) {
+        if !self.silenced() {
+            self.warnings.fetch_add(1, Ordering::Relaxed);
+            self.fatal_warning_baseline.fetch_add(1, Ordering::Relaxed);
+            self.write_message(true, what);
+        }
+    }
+
     /// GNU's retained error is suppressible, but is not a fatal-warning input.
     pub fn recovered_error(&self, what: std::fmt::Arguments<'_>) {
         self.emit::<false, false>(what, WarningDependency::Unknown);
@@ -502,6 +513,14 @@ impl Diagnostics {
 pub fn symbol_name(name: &[u8], demangle: bool, lld: bool) -> std::borrow::Cow<'_, str> {
     if demangle && let Some(text) = if lld { bald_demangle::llvm(name) } else { bald_demangle::gnu(name) } {
         return std::borrow::Cow::Owned(text);
+    }
+    // lld demangles the name before a version and prints the version after.
+    if demangle
+        && lld
+        && let Some(at) = name.iter().position(|&byte| byte == b'@')
+        && let Some(text) = bald_demangle::llvm(&name[..at])
+    {
+        return std::borrow::Cow::Owned(text + &String::from_utf8_lossy(&name[at..]));
     }
     String::from_utf8_lossy(name)
 }

@@ -3,10 +3,11 @@ import LinkAudit
 import LinkLayoutClosure
 
 /-!
-A single retained public entry for the fixture's function "target".
+A single jump that the fixture's function "target" left where it was.
 The direct reconstruction is a logical reference image. To check the
-physical file, redirect each reference to that entry, retain every
-other field and include the five jump bytes in the separation check.
+physical file, redirect each call to that entry, retain every other
+field, pointers to the function among them, and include the five jump
+bytes in the separation check.
 -/
 namespace LinkObjects
 open LinkPlan LinkLayout LinkResolve Relr.Elf Relr.Store Relr.Mapping
@@ -31,16 +32,20 @@ structure Thunk where
 def usesOf (j : Job) := sites j.source (oracle j.source.input)
 def directField (j : Job) (l : Layout) := place l (oracle j.source.input)
 
+/-- Where the file's first call of the function goes. -/
+def callee (j : Job) (l : Layout) (b : ByteArray) : Option Nat := do
+  let call ← (usesOf j).find? (fun a =>
+    a.key == some name && a.kind == .plt32 && a.addend == -4)
+  return (destination ⟨b.size, [], bytes b⟩ (directField j l call)).toNat
+
 def inferThunk (j : Job) (l : Layout) (b : ByteArray) : Option Thunk := do
   let win ← oracle j.source.input name
-  let ptr ← (usesOf j).find? (fun a =>
-    a.key == some name && a.kind == .abs64 && a.addend == 0)
-  let addr := Relr.value (read (bytes b) (directField j l ptr).file 8)
+  let addr ← callee j l b
   return ⟨win, addr, ← executable b addr 5⟩
 
 def field (j : Job) (l : Layout) (w : Thunk) (a : Site) : Field :=
   let f := directField j l a
-  if a.key = some name then { f with target := w.addr } else f
+  if a.key = some name ∧ a.kind = .plt32 then { f with target := w.addr } else f
 
 def physical (j : Job) (l : Layout) (b : ByteArray) (w : Thunk) : Image :=
   ⟨b.size, ⟨.literal, w.off, w.addr, 0, 0xe9⟩ ::
@@ -116,7 +121,7 @@ namespace Forward
 
 variable {j : Job} {l : Layout} {b : ByteArray} {w : Thunk} {a : Site}
 
-/-- A call, pointer or relative word recovers a public address without
+/-- A call, pointer or relative word recovers an address without
 looking at the field's expected target. -/
 def publicAddress (b : ByteArray) (f : Field) : Option Nat :=
   match f.kind with
@@ -157,10 +162,10 @@ private theorem read_public (f : Field) (s : supported b f)
     simp [publicAddress, k, d]
 
 theorem Checked.public (h : Checked j l b w) (mem : a ∈ usesOf j)
-    (useTarget : a.key = some name) :
+    (useTarget : a.key = some name) (call : a.kind = .plt32) :
     publicAddress b (directField j l a) = some w.addr := by
   have m := member l b w mem
-  simp only [field, useTarget, ite_true] at m
+  simp only [field, useTarget, call, and_self, ite_true] at m
   have v := h.1
   have s := h.2.2.2.1 a mem useTarget
   exact read_public _ s v m
@@ -177,23 +182,24 @@ theorem Checked.follow (h : Checked j l b w) :
   rw [← show (w.addr : Int) + 1 + 4 = (w.addr : Int) + 5 by omega]
   exact d
 
-/-- All active references to target agree on one public entry. Following
+/-- All active calls of target agree on one entry. Following
 that entry in the executable reaches the independently chosen body. -/
 theorem Checked.targets (h : Checked j l b w) {os : List Object}
     (t : j.source.input.extraction os)
-    (mem : a ∈ usesOf j) (useTarget : a.key = some name) :
+    (mem : a ∈ usesOf j) (useTarget : a.key = some name) (call : a.kind = .plt32) :
     Chosen (ordered os name) w.winner ∧
     (publicAddress b (directField j l a)).bind (followEntry b) =
       some (target l w.winner : Int) := by
   have win := h.2.1
   rw [← lookup_oracle] at win
-  rw [h.public mem useTarget]
+  rw [h.public mem useTarget call]
   exact ⟨(lookup_ordered t _ _).mp win, h.follow⟩
 
 /-- The physical bytes of every other field, including all literal
-bytes, agree with a direct fresh construction at this placement. -/
+bytes and every pointer to target, agree with a direct fresh construction
+at this placement. -/
 theorem Checked.unchanged {o : Output} (ok : Correct j.source o)
-    (h : Checked j o.layout b w) (mem : a ∈ usesOf j) (other : a.key ≠ some name) :
+    (h : Checked j o.layout b w) (mem : a ∈ usesOf j) (other : ¬(a.key = some name ∧ a.kind = .plt32)) :
     let f := directField j o.layout a
     read (bytes b) f.file f.width = read o.image.bytes f.file f.width := by
   have m := member o.layout b w mem
@@ -201,7 +207,7 @@ theorem Checked.unchanged {o : Output} (ok : Correct j.source o)
   exact (h.1.2 _ m).trans (ok.valid.2 _ (ok.field mem)).symm
 
 /-- The normalized observations come from physical bytes in input order,
-including redirected references but excluding the linker-added jump. -/
+including redirected calls but excluding the linker-added jump. -/
 theorem Checked.observations_eq {o : Output} (ok : Correct j.source o)
     (h : Checked j l b w) :
     (usesOf j).map (fun a => observe (physical j l b w) (field j l w a)) = observations o := by

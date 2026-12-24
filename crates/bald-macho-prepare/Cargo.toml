@@ -33,6 +33,7 @@ rustc-hash.workspace = true
 bald-macho-types.workspace = true
 bald-macho-atoms.workspace = true
 bald-macho-ids.workspace = true
+bald-macho-symbol-errors.workspace = true
 bald-macho-coalesce.workspace = true
 bald-macho-core.workspace = true
 bald-macho-icf.workspace = true

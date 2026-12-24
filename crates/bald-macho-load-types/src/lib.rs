@@ -312,6 +312,42 @@ pub struct LoadedState<'link> {
     pub bitcode_members: Vec<(String, bald_llvm_lto::native::NativeInput<'link>)>,
 }
 
+/// Leave out objects built for another architecture than an explicit
+/// `-arch`, as ld64 and ld64.lld skip them, warning; `dropped` collects the
+/// warnings. Their definitions are missing, so references to them are
+/// reported undefined.
+pub fn drop_foreign_objects(
+    objects: &mut Vec<bald_macho_input::MachoObject<'_>>,
+    arch: Option<bald_args_macho::TargetArch>,
+    target_cputype: i32,
+    dropped: &mut Vec<String>,
+) {
+    let Some(arch) = arch.filter(|_| bald_macho_core::Arch::from_cputype(target_cputype).is_some()) else {
+        return;
+    };
+    objects.retain(|object| {
+        if object.cputype == target_cputype {
+            return true;
+        }
+        let found = match bald_macho_core::Arch::from_cputype(object.cputype) {
+            Some(bald_macho_core::Arch::Arm64) => "arm64".to_string(),
+            Some(bald_macho_core::Arch::X86_64) => "x86_64".to_string(),
+            Some(bald_macho_core::Arch::Arm) => {
+                bald_args_macho::TargetArch::from_macho(object.cputype, object.cpusubtype)
+                    .expect("ARM target")
+                    .name()
+                    .to_string()
+            }
+            None => format!("cputype {}", object.cputype),
+        };
+        dropped.push(format!(
+            "{} has architecture {found} which is incompatible with target architecture {arch}",
+            object.name
+        ));
+        false
+    });
+}
+
 #[cfg(test)]
 mod archive_hash_tests {
     use super::*;

@@ -1,6 +1,9 @@
-import LinkReferenceDynamicLocal
-import Std.Data.HashMap.Lemmas
-import Std.Data.HashSet.Lemmas
+import LinkReferenceDynamicExecTls
+import LinkReferenceDynamicInput
+import LinkReferenceDynamicPatch
+import LinkReferenceDynamicFixups
+import LinkReferenceDynamicTlsStaticInput
+import Std
 
 /-! Large runtime archives can contribute thousands of definitions.
 Preserve the order of names and the order within each bucket. -/
@@ -61,4 +64,5 @@ def indexed (defs : List Objects.Symbol) : Index :=
   rw [List.filter_eq_self.mpr (by simp)]
 
 end Index
+
 end LinkReference.Dynamic.Batch

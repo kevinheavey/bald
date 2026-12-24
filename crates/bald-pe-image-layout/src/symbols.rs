@@ -1,6 +1,7 @@
 use anyhow::{Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_directive_option::DirectiveOption;
+use bald_pe_locations::{Locations, Site, definition};
 use bald_pe_names::names::NameMap;
 use bald_pe_resolve_target::RelocTargetContext;
 use bald_pe_section_symbols as section_symbols;
@@ -16,6 +17,8 @@ use std::collections::BinaryHeap;
 pub struct Symbols<'a> {
     pub absolutes: FxHashMap<&'a [u8], u64>,
     pub unresolved: FxHashSet<&'a [u8]>,
+    /// GNU-style links: names whose only value is a weak reference's null.
+    pub null_weak: FxHashSet<&'a [u8]>,
     pub definitions: NameMap<'a, Def>,
     pub local_rvas: Vec<Vec<u64>>,
     pub public_sources: Option<Vec<Vec<usize>>>,
@@ -47,6 +50,7 @@ impl<'a> Symbols<'a> {
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,
             x64_import_slots: imports.x64_slots(),
+            null_weak: &self.null_weak,
         }
     }
 
@@ -204,15 +208,15 @@ pub fn resolve_with_synthetics<'a>(
                                 .expect("every input definition was indexed")
                         });
                         if (first_object, first_symbol) != (object_index, *symbol_index) {
-                            return Some((index, first_object));
+                            return Some(index);
                         }
                         if collect_publics {
                             publics.push(*symbol_index);
                         }
                     }
                     Definition::Collected(name) => {
-                        if let Some(first) = definitions.get(name) {
-                            return Some((index, first.source_object().unwrap()));
+                        if definitions.contains_key(name) {
+                            return Some(index);
                         }
                     }
                     Definition::Absolute(..) | Definition::Section(_) | Definition::Alias(_) | Definition::Error(_) => {
@@ -223,6 +227,7 @@ pub fn resolve_with_synthetics<'a>(
             (duplicate, publics)
         })
         .collect();
+    let locations = Locations::new(objects, prepared.spelling);
     let mut alias_publics = Vec::new();
     let mut local_rvas = Vec::with_capacity(objects.len());
     let mut absolutes = FxHashMap::default();
@@ -241,12 +246,10 @@ pub fn resolve_with_synthetics<'a>(
                 Definition::Absolute(name, value, symbol_index) => {
                     if let Some(source) = definitions.get(name).and_then(|def| def.source()) {
                         if options.strict_absolutes && !(object_index == 0 && command.is_some()) {
-                            return Err(bald_error::resolution(format!(
-                                "duplicate symbol `{}` defined in {} and {}",
-                                String::from_utf8_lossy(name),
-                                objects[source.0].name,
-                                objects[object_index].name
-                            )));
+                            let first = definition(&objects[source.0].symbols[source.1]);
+                            return Err(bald_error::resolution(
+                                locations.duplicate(name, [(source.0, first), (object_index, None)]),
+                            ));
                         }
                         if source < (object_index, symbol_index) {
                             continue;
@@ -279,8 +282,9 @@ pub fn resolve_with_synthetics<'a>(
                         }
                         ensure!(
                             allow_multiple_definition || old == value,
-                            "conflicting absolute symbol {}",
-                            String::from_utf8_lossy(name)
+                            "conflicting absolute symbol {}{}",
+                            prepared.spelling.name(name),
+                            absolute_definers(objects, name, old, object_index)
                         );
                         if warn_multiple && old != value {
                             warnings.push(
@@ -300,13 +304,15 @@ pub fn resolve_with_synthetics<'a>(
                     {
                         if warn_multiple {
                             warnings.push(
-                                format!(
-                                    "duplicate symbol `{}` defined in {} and {}",
-                                    String::from_utf8_lossy(name),
-                                    objects[first.source_object().unwrap()].name,
-                                    objects[object_index].name
-                                )
-                                .into(),
+                                locations
+                                    .duplicate(
+                                        name,
+                                        [
+                                            source(objects, first),
+                                            (object_index, definition(&objects[object_index].symbols[symbol_index])),
+                                        ],
+                                    )
+                                    .into(),
                             );
                         }
                         // References, even from this object, resolve to the
@@ -317,26 +323,18 @@ pub fn resolve_with_synthetics<'a>(
                 Definition::Collected(name) if allow_multiple_definition => {
                     if warn_multiple && let Some(first) = definitions.get(name) {
                         warnings.push(
-                            format!(
-                                "duplicate symbol `{}` defined in {} and {}",
-                                String::from_utf8_lossy(name),
-                                objects[first.source_object().unwrap()].name,
-                                objects[object_index].name
-                            )
-                            .into(),
+                            locations
+                                .duplicate(
+                                    name,
+                                    [source(objects, first), (object_index, named(&objects[object_index], name))],
+                                )
+                                .into(),
                         );
                     }
                 }
-                Definition::Input(name, _, _) | Definition::Collected(name) => {
-                    if let Some((index, first)) = duplicates[object_index].0
-                        && event_index == index
-                    {
-                        return Err(bald_error::resolution(format!(
-                            "duplicate symbol `{}` defined in {} and {}",
-                            String::from_utf8_lossy(name),
-                            objects[first].name,
-                            objects[object_index].name
-                        )));
+                Definition::Input(..) | Definition::Collected(_) => {
+                    if duplicates[object_index].0 == Some(event_index) {
+                        return Err(every_duplicate(par, objects, prepared, options));
                     }
                 }
             }
@@ -345,6 +343,7 @@ pub fn resolve_with_synthetics<'a>(
     }
     let mut symbols = Symbols {
         unresolved: FxHashSet::default(),
+        null_weak: FxHashSet::default(),
         local_import_publics: Vec::new(),
         alias_publics,
         absolutes,
@@ -381,6 +380,12 @@ pub fn resolve_with_synthetics<'a>(
         }
     }
     before_aliases(&mut symbols)?;
+    if prepared.gnu_ld {
+        let names = prepared.weak_aliases.iter().map(|&(name, _)| name);
+        symbols.null_weak = names
+            .filter(|name| !symbols.absolutes.contains_key(name) && !symbols.definitions.contains_key(name))
+            .collect();
+    }
     resolve_local_weak_aliases(
         objects,
         prepared,
@@ -389,6 +394,8 @@ pub fn resolve_with_synthetics<'a>(
         &mut symbols.absolutes,
     );
     resolve_aliases(&mut symbols.definitions, &mut symbols.absolutes, prepared);
+    let absolutes = &symbols.absolutes;
+    symbols.null_weak.retain(|name| absolutes.get(name) == Some(&0));
     if collect_aliases {
         let roots = std::iter::once(options.image.entry.as_bytes())
             .chain(prepared.forced_symbols.iter().copied())
@@ -408,6 +415,7 @@ pub fn resolve_with_synthetics<'a>(
         symbols.alias_publics.sort_unstable();
         symbols.alias_publics.dedup();
     }
+    let mut missing = Vec::new();
     for &name in &prepared.forced_symbols {
         if !symbols.definitions.contains_key(name)
             && !symbols.absolutes.contains_key(name)
@@ -424,16 +432,119 @@ pub fn resolve_with_synthetics<'a>(
                 .filter(|object| object.directive_values(DirectiveOption::Include).any(|value| value == name))
                 .map(|object| object.name.as_str())
                 .collect();
-            let by = if users.is_empty() { String::new() } else { format!(" in {}", users.join(", ")) };
-            let message = format!("undefined symbol `{}` forced by /INCLUDE{by}", String::from_utf8_lossy(name));
+            let entries = |object: &&CoffObject<'_>| {
+                (object.directive_values(DirectiveOption::Entry))
+                    .any(|value| value == name || prepared.i386 && name.strip_prefix(b"_") == Some(value))
+            };
+            // `mingw_spelling`: GNU-style command lines have no `/INCLUDE`.
+            let by = if options.error_limit.1 && users == [bald_coff_types::SyntheticObject::CommandLine.name()] {
+                "--require-defined".to_owned()
+            } else if name == b"__delayLoadHelper2" || name == b"___delayLoadHelper2@8" {
+                "/DELAYLOAD".to_owned()
+            } else if !users.is_empty() {
+                format!("/INCLUDE in {}", users.join(", "))
+            } else if let Some(object) = objects.iter().find(entries) {
+                format!("/ENTRY in {}", object.name)
+            } else {
+                "/INCLUDE".to_owned()
+            };
+            let message = format!("undefined symbol `{}` forced by {by}", prepared.spelling.name(name));
             if !options.force_unresolved {
-                return Err(bald_error::resolution(message));
+                missing.push(message);
+                continue;
             }
             symbols.warnings.push(message.into());
             symbols.absolutes.insert(name, 0);
         }
     }
+    if !missing.is_empty() {
+        return Err(bald_pe_locations::failure(missing, options.error_limit));
+    }
     Ok(symbols)
+}
+
+/// The object and place of a definition an input made.
+fn source(objects: &[CoffObject<'_>], first: &Def) -> (usize, Option<Site>) {
+    let (object, symbol) = first.source().unwrap();
+    (object, definition(&objects[object].symbols[symbol]))
+}
+
+/// The place where `object` defines `name`.
+fn named(object: &CoffObject<'_>, name: &[u8]) -> Option<Site> {
+    (object.symbols.iter())
+        .filter(|symbol| symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL)
+        .filter(|symbol| object.symbol_name(symbol) == name)
+        .find_map(definition)
+}
+
+/// lld's `>>> defined at` lines for an absolute `name` that is `old` in an
+/// earlier object and another value in `object`.
+#[cold]
+fn absolute_definers(objects: &[CoffObject<'_>], name: &[u8], old: u64, object: usize) -> String {
+    let defines = |candidate: &&CoffObject<'_>| {
+        candidate.symbols.iter().any(|symbol| {
+            symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
+                && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                && u64::from(symbol.value) == old
+                && candidate.symbol_name(symbol) == name
+        })
+    };
+    let first = objects[..object].iter().find(defines);
+    (first.into_iter().chain([&objects[object]])).map(|object| format!("\n>>> defined at {}", object.name)).collect()
+}
+
+/// The error for every name the objects define twice: the merge stops at the
+/// first, so their definitions are read again.
+#[cold]
+fn every_duplicate<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    prepared: &Prepared<'a>,
+    options: &bald_pe_write_plan::PeOptions,
+) -> anyhow::Error {
+    let events: Vec<_> = par
+        .iter(objects)
+        .enumerate()
+        .map(|(index, object)| {
+            bald_pe_symbol_events::events(index, object, prepared, &options.command_absolute_values, false).1
+        })
+        .collect();
+    let mut first: FxHashMap<&[u8], (usize, usize)> = FxHashMap::default();
+    for (object, events) in events.iter().enumerate() {
+        for event in events {
+            if let Definition::Input(name, _, symbol) = event {
+                first.entry(name).or_insert((object, *symbol));
+            }
+        }
+    }
+    let locations = Locations::new(objects, prepared.spelling);
+    let limit = options.error_limit.0;
+    let mut messages = Vec::new();
+    for (index, events) in events.iter().enumerate() {
+        let object = &objects[index];
+        for event in events {
+            let (name, site) = match event {
+                Definition::Input(name, _, symbol) if first[name] != (index, *symbol) => {
+                    (*name, definition(&object.symbols[*symbol]))
+                }
+                Definition::Collected(name) if first.contains_key(name) => (*name, named(object, name)),
+                Definition::Input(..)
+                | Definition::Collected(_)
+                | Definition::Absolute(..)
+                | Definition::Section(_)
+                | Definition::Alias(_)
+                | Definition::Error(_) => continue,
+            };
+            let (earlier, symbol) = first[name];
+            let earlier = (earlier, definition(&objects[earlier].symbols[symbol]));
+            messages.push(locations.duplicate(name, [earlier, (index, site)]));
+            // One past the limit, so that the error still says there are more.
+            if limit != 0 && messages.len() > limit {
+                return bald_pe_locations::failure(messages, options.error_limit);
+            }
+        }
+    }
+    bald_pe_locations::failure(messages, options.error_limit)
 }
 
 // Header addresses have no output section and therefore no Def entry.
@@ -483,6 +594,10 @@ fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<
         for (name, offset) in &prepared.common_place {
             symbols.definitions.insert_if_absent(name, Def::synthetic(base + offset, common));
         }
+    }
+    for (common, (out, offset)) in prepared.script_commons.iter().filter_map(|c| Some((c, c.elsewhere?))) {
+        let rva = prepared.outsecs[out.index()].rva + offset;
+        symbols.definitions.insert_if_absent(common.name, Def::synthetic(rva, out));
     }
     for (name, out) in [
         (b"__CTOR_LIST__".as_slice(), prepared.ctor_list_out),

@@ -137,7 +137,7 @@ private theorem targets (c : Contract marks held calls follows) (R : Id → Id �
         · exact all u hu
 
 set_option linter.unusedSimpArgs false in
-private theorem dependents_exact (group : ArmedFdeGroup) (fde : Fde)
+theorem dependents_exact (group : ArmedFdeGroup) (fde : Fde)
     (fits : fde.lsda_start.val + fde.lsda_len.val ≤ group.lsdas.val.length) :
     ∃ s, dependents group fde = ok s ∧ s.val = of group fde := by
   have v1 : (UScalar.cast .Usize fde.lsda_start).val = fde.lsda_start.val := U32.cast_Usize_val_eq _

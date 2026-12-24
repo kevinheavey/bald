@@ -6,17 +6,17 @@ namespace LinkPatch.Mutation.Open
 open Aeneas.Control.Data
 
 inductive V where
-  | par | path | plan | tx | mode | cache | open | opened | patched
+  | par | path | plan | tx | mode | cache | proved | open | opened | patched
   | options | read | write | yes | descriptor | message | contextual | fileTry | file
   | mapping | mapTry | map | slice | ranges | layoutTry | pair | arch | exec
   | checked | validatedTry | validated | lld | image | success | failure | residual
   deriving DecidableEq, Repr
 
 def place (e : Env V) : String → Option V
-  | "(_8 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
-    takeAs (e.lookup "_8") .opened .image
-  | "(_8 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
-    takeAs (e.lookup "_8") .opened .residual
+  | "(_9 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
+    takeAs (e.lookup "_9") .opened .image
+  | "(_9 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
+    takeAs (e.lookup "_9") .opened .residual
   | "(_4 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
     takeAs (e.lookup "_4") .fileTry .file
   | "(_4 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
@@ -47,7 +47,7 @@ def call (name : String) (xs : List V) : Option V :=
   match name,xs with
   | "bald_output_patch::{bald_output_patch::PatchImage<'a>}::open",[.path,.plan] => some .open
   | "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch",[.open] => some .opened
-  | "bald_output_patch::{bald_output_patch::PatchImage<'a>}::commit",[.image,.par,.tx,.mode,.cache] => some .patched
+  | "bald_output_patch::{bald_output_patch::PatchImage<'a>}::commit",[.image,.par,.tx,.mode,.cache,.proved] => some .patched
   | "std::fs::{std::fs::OpenOptions}::new",[] => some .options
   | "std::fs::{std::fs::OpenOptions}::read",[.options,.yes] => some .read
   | "std::fs::{std::fs::OpenOptions}::write",[.read,.yes] => some .write
@@ -66,7 +66,7 @@ def call (name : String) (xs : List V) : Option V :=
 
 def eval (e : Env V) : Rhs → Option V
   | .use a => arg e a
-  | .other s => do e.lookup (← borrowed s)
+  | .other s => do e.lookup (← borrowed s <|> unsized s)
   | .construct "bald_output_patch::PatchImage<'a>" none xs => do
     guard ((← xs.mapM (arg e)) = [.path,.file,.map,.arch,.exec,.validated,.lld])
     return .image

@@ -1,4 +1,6 @@
-import LinkReferenceDynamicVersionProofs
+import LinkReferenceDynamic
+import DynTlsElf
+import DynSearch
 import LinkReferenceDynamicRustStd
 
 /-! A data address requested by generated Rust code is a real exported

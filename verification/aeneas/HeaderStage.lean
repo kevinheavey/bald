@@ -21,6 +21,8 @@ def threadHeader (t : bald_output_program_headers.bald_layout_types.TlsInfo) : R
 /-- The writer of the headers gets the addresses that layout settled. -/
 structure Described (l : Layout) (a : Addresses) : Prop where
   static : Static l
+  /-- LLD states wider alignments, and makes the file longer for them. -/
+  gnu : l.lld = false
   machine : l.output_machine.val = 62
   segments : a.segments = l.segments.val.map segment
   page : a.page = l.load_align.val
@@ -37,7 +39,7 @@ structure Described (l : Layout) (a : Addresses) : Prop where
 variable {l : Layout} {a : Addresses}
 
 theorem same_step (h : Described l a) (s : Segment) : a.step (segment s) = step l s := by
-  simp only [Addresses.step,step,h.page,segment]
+  simp only [Addresses.step,step,h.page,segment,h.gnu,true_and]
 
 theorem same_start (h : Described l a) (s : Segment) :
     a.start (segment s) = if s.filesz.val ≠ 0 then s.offset.val else hollow l.segments.val s l.load_align.val (step l s) := by
@@ -71,7 +73,7 @@ theorem table (h : Described l a) {rows : List HeaderRows.Phdr} (t : HeaderRows.
     BaldStage.Table a b ∧
       ∀ h ∈ LinkReference.loads b, h.segment.kind ≠ 2 ∧ h.segment.kind ≠ 3 ∧ (h.segment.kind = 0x6474e551 → h.flags = 6) := by
   obtain ⟨w,ls,x,y,index,z,rfl,loads_,quiet,index_⟩ := t.parts
-  have q (r) (m : r ∈ w ++ x ++ y ++ z) := quiet r m
+  have q (r) (m : r ∈ w ++ x ++ y ++ z) := (quiet r m).1
   have qw : ∀ r ∈ w, Quiet r := fun r m => q r (by simp [m])
   have qx : ∀ r ∈ x, Quiet r := fun r m => q r (by simp [m])
   have qy : ∀ r ∈ y, Quiet r := fun r m => q r (by simp [m])
@@ -110,7 +112,7 @@ theorem table (h : Described l a) {rows : List HeaderRows.Phdr} (t : HeaderRows.
   · rw [pick,filtered _ _ w (fun r m => by simpa [program] using (qw r m).2.2.2.2.1),filtered _ _ ls (fun r m => by simp [program,ones r m]),filtered _ _ x (fun r m => by simpa [program] using (qx r m).2.2.2.2.1),
       filtered _ _ _ (by simp [program,threadRow]),filtered _ _ y (fun r m => by simpa [program] using (qy r m).2.2.2.2.1),
       whole _ _ index (fun r m => by simp [program,idx r m]),filtered _ _ z (fun r m => by simpa [program] using (qz r m).2.2.2.2.1)]
-    rcases index_ with ⟨none_,rfl⟩ | ⟨r,rfl,id,s,some_,there,k,o,v,f,m⟩
+    rcases index_ with ⟨none_,rfl⟩ | ⟨r,rfl,id,s,some_,there,k,o,v,f,m,mode⟩
     · rcases h.index with ⟨_,e⟩ | ⟨id,_,_,e,_⟩
       · simp [e]
       · rw [none_] at e; cases e
@@ -118,7 +120,7 @@ theorem table (h : Described l a) {rows : List HeaderRows.Phdr} (t : HeaderRows.
       · rw [some_] at e; cases e
       · rw [some_] at e; cases e
         rw [there] at there'; cases there'
-        simp [is,program,k,o,v,f,m,o',v',f',m']
+        simp [is,program,k,o,v,f,m,mode,o',v',f',m']
   · intro p mem
     rw [read] at mem
     obtain ⟨r,m,rfl⟩ := List.mem_map.mp mem
@@ -132,6 +134,32 @@ theorem table (h : Described l a) {rows : List HeaderRows.Phdr} (t : HeaderRows.
     · exact ⟨(qy r m).2.1,(qy r m).2.2.1,(qy r m).2.2.2.2.2⟩
     · simp [program,idx r m]
     · exact ⟨(qz r m).2.1,(qz r m).2.2.1,(qz r m).2.2.2.2.2⟩
+
+/-- Every row ends in the first `n` bytes of the file. -/
+theorem inside (h : Described l a) {rows : List HeaderRows.Phdr} (t : HeaderRows.Table l rows) {n : Nat} (fits : Fits l n)
+    (extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ n) : ∀ r ∈ rows, r.p_offset.val + r.p_filesz.val ≤ n := by
+  obtain ⟨w,ls,x,y,index,z,rfl,loads_,quiet,index_⟩ := t.parts
+  have held (r) (m : r ∈ w ++ x ++ y ++ z) := (quiet r m).2 n fits
+  intro r m
+  simp only [List.mem_append] at m
+  rcases m with (((((m | m) | m) | m) | m) | m) | m
+  · exact held r (by simp [m])
+  · obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem m
+    have lt' : i < l.segments.val.length := by rw [loads_.length_eq]; exact lt
+    have row := load_row h ((List.forall₂_iff_get.mp loads_).2 i lt' lt)
+    have := extent (a.program (segment l.segments.val[i]))
+      (List.mem_map_of_mem (by rw [h.segments]; exact List.mem_map_of_mem (List.getElem_mem lt')))
+    exact (congrArg (fun h : LinkReference.Program => h.segment.offset + h.segment.filesz) row).trans_le this
+  · exact held r (by simp [m])
+  · obtain ⟨t',mem,rfl⟩ := List.mem_map.mp m
+    exact fits.tls t' (by simpa using mem)
+  · exact held r (by simp [m])
+  · rcases index_ with ⟨_,rfl⟩ | ⟨r',rfl,id,s,some_,there,_,o,_,f,_⟩
+    · simp at m
+    · obtain rfl : r = r' := by simpa using m
+      rw [o,f]
+      exact fits.sections id s (.inr (.inl some_)) there
+  · exact held r (by simp [m])
 
 /-! ## The bytes of the file -/
 
@@ -202,8 +230,8 @@ def Made (σ τ : Type) [bald_output_notes.Foreign σ] [bald_output_section_head
     bald_output_section_headers.write (σ := τ) symbols w.base w.tail w.plan w.tables = ok (.Ok (),last) ∧
     new.val = mid.val.take w.base.val ++ last.val
 
-/-- The writers get what layout settled, for a file of this size. -/
-structure Settled (w : Work) (s : BaldStage.Sections) (a : Addresses) (n : Nat) : Prop where
+/-- What the writers get, for a file of this size. -/
+structure Given (w : Work) (s : BaldStage.Sections) (a : Addresses) (n : Nat) : Prop where
   described : Described w.layout a
   room : NoteBytes.Room w.notes w.own.val
   sections : ∀ (k : Nat) (x : NoteBytes.Section), w.notes.outsecs.val[k]? = some x → ∃ o, a.outputs[k]? = some o ∧
@@ -215,9 +243,12 @@ structure Settled (w : Work) (s : BaldStage.Sections) (a : Addresses) (n : Nat) 
   identity : ∀ v, w.notes.build_id = some v → s.note = some (NoteBytes.number v.section) ∧ NoteBytes.number v.section ∉ s.metadata ∧
     NoteBytes.start w.own.val v.section = 0 ∧ ∀ x, w.notes.outsecs.val[NoteBytes.number v.section]? = some x →
       x.sh_type.val ≠ 8 ∧ x.flags.val &&& 2 ≠ 0 ∧ 16 + v.value.val ≤ x.size.val
-  files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ m, m ≠ k → ¬Zone a m i
   sorted : a.headers ≤ w.base.val ∧ a.finish ≤ w.base.val ∧ w.base.val ≤ n
   shape : 0 < w.shnum.val ∧ w.shnum.val < 2 ^ 32 ∧ 0 < w.shoff.val
+
+/-- The same, for sections that stage 85 placed. -/
+structure Settled (w : Work) (s : BaldStage.Sections) (a : Addresses) (n : Nat) : Prop extends Given w s a n where
+  files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ m, m ≠ k → ¬Zone a m i
 
 theorem stored_zone {w : Work} {s a n} (set : Settled w s a n) {id : NoteBytes.Id} {at_ k : Nat} (st : NoteBytes.Stored w.notes w.own.val id at_)
     (fits : ∀ x, w.notes.outsecs.val[NoteBytes.number id]? = some x → x.flags.val &&& 2 ≠ 0 ∧ NoteBytes.start w.own.val id + k ≤ x.size.val) :

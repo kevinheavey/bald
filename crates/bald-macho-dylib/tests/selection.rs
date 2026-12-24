@@ -3,6 +3,8 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 fn parse(bytes: &[u8], metadata: bool, arch: &str) -> MachoDylib {
+    let ended = [bytes, b"...\n"].concat();
+    let bytes = if bytes.starts_with(b"---") { &ended } else { bytes };
     if metadata {
         parse_tbd_metadata_bytes(Path::new("test.tbd"), bytes, Some(arch))
     } else {

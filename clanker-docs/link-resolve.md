@@ -37,9 +37,48 @@ assume the site's role as a call or pointer and the supplied placement.
   that the reference loads. `order_matters` has two providers of one name,
   and there another order loads fewer members. `Run.ordered` adds that if
   the members then come in the order of the archives, GNU ld also loads
-  them in that order. Bald's extraction code also uses any order until it
-  notices such a name or finds its members out of order. That it does is
-  not proved yet.
+  them in that order. `Queued.same` and `Queued.ordered` say the same for a
+  linker that works through a queue, if the queue starts with every open
+  demand and gets those of each loaded member. Bald's drain has this form
+  until it notices a name with two providers or finds its members out of
+  order. Its [steps](aeneas.md#small-crates-from-one-catalog) are proved one
+  by one. That the loop around them is such a queue is not proved yet.
+* [Agreed.same](../verification/LinkResolveAgreed.lean) also allows names with
+  several providers. Any order loads the reference's members if, for each name
+  that a loaded object still wants, one loaded member has it, and GNU ld's
+  scan reaches that member first. The scan goes from the object that wants the
+  name to the end of the pool and then around from the start.
+
+  All of these are about one search (`select`) of one pool, after every named
+  file. That is the reference's result for one archive. With several it
+  searches one after another in the order of the command and repeats a group
+  until nothing is added (`finish` in
+  [LinkReferenceMixedGroup](../verification/LinkReferenceMixedGroup.lean)).
+* [Agrees.exact](../verification/LinkResolveArchives.lean) covers these
+  repeated searches (`Links`). They load the members that another linker
+  loaded in any order, if those agree with the order of the visits
+  (`Agrees`): each member was loaded for a name that no other loaded file has
+  up to the end of its unit, and the visits reach a loaded provider before any
+  member that was not loaded. A unit is a group, or one file outside of a group.
+* [Uncontested.agrees](../verification/LinkResolveContest.lean) gets this from
+  Bald's rule for the first provider of a name (`ScanOrder::key`).
+  [Claims.exact](../verification/LinkResolveClaims.lean) gets it from a queue in
+  which each name of several archives has an owner, as in
+  `bald-resolve-extract-chosen`, if Bald reports no contested name. If it does,
+  Bald starts again and takes the references in the order in which GNU ld visits
+  their providers (`settle_in_scan_order`).
+  [Replay.exact](../verification/LinkResolveReplay.lean) proves that such a run
+  loads the reference's members, in the same order. All three leave
+  out tentative (COMMON) definitions, and archives with a name in two members.
+  [finish_passes](../verification/LinkReferenceArchives.lean) says that
+  `finish` makes these searches, if the group has no group in it. The
+  reference reads the files again for each stage and numbers them anew.
+  [catalogue_same](../verification/LinkReferenceReading.lean) says that this does
+  not change which members are loaded.
+  [command_links](../verification/LinkReferenceStages.lean) joins the stages:
+  the files that the reference selects for a command in GNU ld's order are
+  those that `Links` loads, if no group is in another. This holds for both
+  readings of a static link, `.reference` and `.runtime`.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before

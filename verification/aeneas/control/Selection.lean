@@ -65,12 +65,12 @@ private def archives : IO Unit := do
   require fn_names [(0, "::as_str")]
   require fn_split [(0, "::rsplit_once")]
   require fn_metadata [(0, ".len"), (0, ".h"), (0, ".c"), (0, "::contains")]
-  require fn_named [(0, "::is_empty"), (4, "::any"), (8, "::stable")]
+  require fn_named [(0, "::meta"), (1, "::is_empty"), (4, "::meta"), (6, "::any"), (10, "::stable")]
   for placed in [false, true] do
-    decisions "named" fn_named 2 (fun b => [(1, bit (b 0)), (5, bit (b 1))])
+    decisions "named" fn_named 2 (fun b => [(2, bit (b 0)), (7, bit (b 1))])
       (fun b => named (b 0) (b 1) placed)
-      [(7, "_0 = const true", true), (10, "::contains", placed)]
-      {} (if placed then [] else [1, 5])
+      [(9, "_0 = const true", true), (12, "::contains", placed)]
+      {} (if placed then [] else [2, 7])
   require fn_holding [(7, "::default"), (13, "::mapped"), (15, "::tables_of"),
     (26, "::strip_suffix"), (29, "::call"), (30, "::entry"), (31, "::or_default"),
     (32, "copy (*_44) | move _39")]
@@ -84,11 +84,11 @@ private def archives : IO Unit := do
 
 open Control_bald_elf_replace Control_bald_elf_replace_plan LinkPrefilter.Mir in
 private def movement : IO Unit := do
-  require fn_layout [(141, "::publish"), (143, ".retired"), (143, "::clone"),
-    (149, ".address"), (149, ".room"), (149, ".shared")]
-  sequences "retirement" fn_layout 1 (fun b => [(142, arm (b 0) "Some" "*")])
+  require fn_layout [(145, "::publish"), (147, ".retired"), (147, "::clone"),
+    (153, ".address"), (153, ".room"), (153, ".shared")]
+  sequences "retirement" fn_layout 1 (fun b => [(146, arm (b 0) "Some" "*")])
     (fun b => record 7 (1, if b 0 then some (2, 3) else none))
-    [(145, "::push", 7)] { entry := 141, stop := [149] } [142]
+    [(149, "::push", 7)] { entry := 145, stop := [153] } [146]
   require fn_project [(0, "&(*_3).0"), (0, "_0 = copy _4")]
   require fn_pending [(0, "::contains"), (1, "_0 = ~(move _4)")]
   require fn_moves [(2, "::map"), (3, "::filter"), (4, "::cloned"), (5, "::collect"),

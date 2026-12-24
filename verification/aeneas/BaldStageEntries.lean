@@ -31,10 +31,15 @@ structure MergeTable (s : Sections) (m : Match) (p : Part) (fr : Fragments) : Pr
   tiles : Entities.Tiles 0 (fr.entries.map rowSpan) p.size
   units : ∀ f ∈ fr.entries, Entities.UnitSpan p (rowSpan f)
 
+/-- The output section has the permissions of this part, or of all that share it:
+strings next to writable data become writable. -/
+def Shown (ps : List Part) (p : Part) (flags : Nat) : Prop :=
+  partPermissions p = access flags ∨ partPermissions (Named.joined ps [p.block.id] p) = access flags
+
 /-- One entry has room in its output section, in a range for merged entries. -/
-structure MergeRoom (s : Sections) (p : Part) (fr : Fragments) (f : Row) : Prop where
+structure MergeRoom (s : Sections) (ps : List Part) (p : Part) (fr : Fragments) (f : Row) : Prop where
   inside : ∃ o, s.outputs[fr.output.val]? = some o ∧ f.out_off.val + f.len.val ≤ o.size.val ∧
-    max 1 p.alignment ∣ max 1 o.align.val ∧ partPermissions p = access o.flags.val ∧ o.sh_type.val ≠ 8
+    max 1 p.alignment ∣ max 1 o.align.val ∧ Shown ps p o.flags.val ∧ o.sh_type.val ≠ 8
   aligned : f.out_off.val % max 1 p.alignment = 0
   pooled : ∃ r ∈ s.pools fr.output.val, r.1 ≤ f.out_off.val ∧ f.out_off.val + f.len.val ≤ r.1 + r.2
 
@@ -43,7 +48,7 @@ structure MergeTables (s : Sections) (m : Match) (t : Target) : Prop where
   /-- Bald does not merge thread-local sections. -/
   known : ∀ p ∈ t.job.parts ++ t.tls, ∀ file sec pl n, file < m.slots.length → p.block.id = m.section file sec →
     s.placements file sec = some pl → pl.checked_merge_map = .ok (some n) → p ∈ t.job.parts ∧ ∃ fr, MergeTable s m p fr
-  rooms : ∀ p ∈ t.job.parts, ∀ fr, MergeTable s m p fr → ∀ f ∈ fr.entries, MergeRoom s p fr f
+  rooms : ∀ p ∈ t.job.parts, ∀ fr, MergeTable s m p fr → ∀ f ∈ fr.entries, MergeRoom s t.job.parts p fr f
   /-- Two entries at one place have the same bytes, and others do not overlap. -/
   apart : ∀ p ∈ t.job.parts, ∀ q ∈ t.job.parts, ∀ fr fr', MergeTable s m p fr → MergeTable s m q fr' →
     fr.output.val = fr'.output.val → ∀ f ∈ fr.entries, ∀ f' ∈ fr'.entries,
@@ -663,15 +668,25 @@ noncomputable def sharing (s : Sections) (m : Match) (t : Target) (es : List Ent
     let p ← t.job.parts.find? (·.block.id == e.owner)
     if x.id = e.id then none else some ⟨e.part p [],x.part p [],0⟩
 
+/-- An entry whose output section has other permissions than its part. -/
+def Mixed (s : Sections) (m : Match) (t : Target) (e : Entities.Entry) : Prop :=
+  ∃ p ∈ t.job.parts, e.owner = p.block.id ∧ ∃ o, s.outputs[(seat s m t e).1]? = some o ∧ partPermissions p ≠ access o.flags.val
+
 noncomputable def planOf (s : Sections) (m : Match) (t : Target) (ids : List Nat) (n : Nat) (joined : List Nat)
     (place : Nat → Nat × Nat) : Plan where
   stored := ids
-  joined := joined.filter fun id => !(entriesOf s m t ids n).any (·.id == id)
+  joined := (joined.filter fun id => !(entriesOf s m t ids n).any (·.id == id)) ++
+    (open Classical in (entriesOf s m t ids n).filter fun e => decide (Mixed s m t e)).map (·.id)
   entries := entriesOf s m t ids n
   aliases := sharing s m t (entriesOf s m t ids n)
   place id := match (entriesOf s m t ids n).find? (·.id == id) with
     | some e => seat s m t e
     | none => place id
+
+theorem mixed_mem {s : Sections} {m : Match} {t : Target} {ids : List Nat} {n : Nat} {joined : List Nat} {place : Nat → Nat × Nat} {id : Nat} :
+    id ∈ (planOf s m t ids n joined place).joined ↔ (id ∈ joined ∧ (entriesOf s m t ids n).any (·.id == id) = false) ∨
+      ∃ e ∈ entriesOf s m t ids n, Mixed s m t e ∧ e.id = id := by
+  simp only [planOf,List.mem_append,List.mem_filter,Bool.not_eq_true',List.mem_map,decide_eq_true_eq,and_assoc]
 
 section Plan
 variable (h : Start s m t ids n) (joined : List Nat) (place : Nat → Nat × Nat)
@@ -759,6 +774,7 @@ structure Piece (s : Sections) (m : Match) (t : Target) (ids : List Nat) (n : Na
   seat : seat s m t e = (fr.output.val,f.out_off.val)
   size : q.size = f.len.val
   flags : q.flags = p.flags
+  called : q.name = p.name
   data : q.zeroFill = false
   able : Sharing.eligible q = true
   alignment : q.alignment = Nat.gcd (max 1 p.alignment) e.span.start
@@ -789,7 +805,7 @@ theorem Start.piece {q : Part} (mq : q ∈ (planOf s m t ids n joined place).par
     unfold cutOf
     rw [dite_eq_left ⟨fr,table⟩]
     exact fun none_ => (Classical.choose_spec (⟨fr,table⟩ : ∃ fr, MergeTable s m p' fr)).some_ (List.map_eq_nil_iff.mp none_)
-  refine ⟨fr,f,me,rfl,own,real,table,row,span,seat_,?_,rfl,?_,able,rfl,shape,?_,?_⟩
+  refine ⟨fr,f,me,rfl,own,real,table,row,span,seat_,?_,rfl,rfl,?_,able,rfl,shape,?_,?_⟩
   · simp only [Entities.Entry.part,Entities.Span.length,← span,rowSpan]
     omega
   · simp only [Sharing.eligible,Bool.and_eq_true,Bool.not_eq_true'] at able
@@ -1204,6 +1220,51 @@ theorem Start.distinct_ids : (((planOf s m t ids n joined place).parts t).map (�
 
 end Plan
 
+theorem fold_bits (qs : List Part) (n i : Nat) : (qs.foldl (fun x q => x ||| (q.flags &&& 5)) n).testBit i =
+    (n.testBit i || qs.any fun q => (q.flags &&& 5).testBit i) := by
+  induction qs generalizing n with
+  | nil => simp
+  | cons q qs ih => rw [List.foldl_cons,ih,Nat.testBit_or,List.any_cons,Bool.or_assoc]
+
+/-- Cutting the parts of an output section does not change its permissions. -/
+theorem joined_same {ps qs : List Part} {is js : List Nat} {p q : Part} (hp : p.block.id ∈ is) (hq : q.block.id ∈ js)
+    (flags : q.flags = p.flags) (called : q.name = p.name) (there : ∀ x ∈ ps, ∃ y ∈ qs, y.flags = x.flags ∧ y.name = x.name)
+    (back : ∀ y ∈ qs, ∃ x ∈ ps, y.flags = x.flags ∧ y.name = x.name) :
+    (Named.joined qs js q).flags = (Named.joined ps is p).flags := by
+  unfold Named.joined
+  rw [ite_eq_left (by simpa using hq),ite_eq_left (by simpa using hp)]
+  dsimp only
+  rw [flags,called]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [fold_bits,fold_bits]
+  congr 1
+  rw [Bool.eq_iff_iff]
+  simp only [List.any_eq_true,List.mem_filter]
+  constructor
+  · rintro ⟨y,⟨my,near⟩,bit⟩
+    obtain ⟨x,mx,f,n⟩ := back y my
+    exact ⟨x,⟨mx,by rwa [n] at near⟩,by rwa [f] at bit⟩
+  · rintro ⟨x,⟨mx,near⟩,bit⟩
+    obtain ⟨y,my,f,n⟩ := there x mx
+    exact ⟨y,⟨my,by rwa [n]⟩,by rwa [f]⟩
+
+theorem stored_shape (ids : List Nat) (p : Part) : (Named.stored ids p).flags = p.flags ∧ (Named.stored ids p).name = p.name := by
+  unfold Named.stored
+  split <;> exact ⟨rfl,rfl⟩
+
+/-- Each part has pieces, with its flags and its name. -/
+theorem pieces_shape (r : Resolve) (es : List Entities.Entry) (p : Part) :
+    Entities.parts r es p ≠ [] ∧ ∀ q ∈ Entities.parts r es p, q.flags = p.flags ∧ q.name = p.name := by
+  unfold Entities.parts
+  dsimp only
+  split
+  · exact ⟨by simp,fun q mq => by rw [List.mem_singleton.mp mq]; exact ⟨rfl,rfl⟩⟩
+  · rename_i some_
+    refine ⟨fun none_ => some_ (by rw [List.map_eq_nil_iff.mp none_]; rfl),fun q mq => ?_⟩
+    obtain ⟨e,_,rfl⟩ := List.mem_map.mp mq
+    exact ⟨rfl,rfl⟩
+
 set_option maxHeartbeats 1000000 in
 /-- Stage 84. The tables of merged sections give a plan for each target. -/
 theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned : Scanned t) (b : Binding σ)
@@ -1235,7 +1296,9 @@ theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned
       intro e me
       simpa using List.any_eq_false.mp none_ e me
     refine ⟨by simp only [planOf,missing],?_⟩
-    simp only [planOf,List.mem_filter,none_,Bool.not_false,and_true]
+    have apart : ∀ e ∈ entriesOf s m t ids n, e.id ≠ id := fun e me => by simpa using List.any_eq_false.mp none_ e me
+    rw [mixed_mem]
+    exact ⟨fun h => (h.resolve_right fun ⟨e,me,_,eq⟩ => apart e me eq).1,fun here => .inl ⟨here,none_⟩⟩
   refine {
     divides := .inr h.divides
     tabled := ?_
@@ -1334,17 +1397,41 @@ theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned
     · rw [h.place_piece joined place x,x.size]; exact inside
     · rw [h.place_piece joined place x]
       exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans div (Nat.dvd_of_mod_eq_zero aligned))
-    · have out : q.block.id ∉ (planOf s m t ids n joined place).joined := by
-        simp only [planOf,List.mem_filter,not_and,Bool.not_eq_true',Bool.not_eq_false]
-        intro _
-        exact List.any_eq_true.mpr ⟨e,x.mem,by simp [x.id]⟩
-      have same : Named.joined ((planOf s m t ids n joined place).cut t).parts (planOf s m t ids n joined place).joined q = q := by
-        unfold Named.joined
-        rw [ite_eq_right (by simpa using out)]
-      rw [same]
-      unfold partPermissions at access_ ⊢
-      rw [x.flags]
-      exact access_
+    · have mine : (seat s m t e).1 = fr.output.val := by rw [x.seat]
+      by_cases plain : partPermissions p = access o.flags.val
+      · have out : q.block.id ∉ (planOf s m t ids n joined place).joined := by
+          intro bad
+          rcases mixed_mem.mp bad with ⟨_,bad⟩ | ⟨e',me',mixed,eq⟩
+          · exact Bool.eq_false_iff.mp bad (List.any_eq_true.mpr ⟨e,x.mem,by simp [x.id]⟩)
+          · obtain rfl := Entities.entry_unique h.whole h.cuts h.fresh me' x.mem (eq.trans x.id)
+            obtain ⟨p',mp',own,o',here',ne⟩ := mixed
+            obtain rfl := h.same_part (List.mem_append_left _ mp') (List.mem_append_left _ x.real) (own.symm.trans x.owner)
+            rw [mine,here] at here'
+            cases here'
+            exact ne plain
+        have same : Named.joined ((planOf s m t ids n joined place).cut t).parts (planOf s m t ids n joined place).joined q = q := by
+          unfold Named.joined
+          rw [ite_eq_right (by simpa using out)]
+        rw [same,← plain]
+        unfold partPermissions
+        rw [x.flags]
+      · have other := access_.resolve_left plain
+        have mem : q.block.id ∈ (planOf s m t ids n joined place).joined := by
+          exact mixed_mem.mpr (.inr ⟨e,x.mem,⟨p,x.real,x.owner,o,by rw [mine]; exact here,plain⟩,x.id.symm⟩)
+        have cuts := h.cut_parts joined place
+        have shape {y : Part} (my : y ∈ ((planOf s m t ids n joined place).cut t).parts) : ∃ z ∈ t.job.parts, y.flags = z.flags ∧ y.name = z.name := by
+          rw [cuts] at my
+          obtain ⟨_,there,my⟩ := List.mem_flatMap.mp my
+          obtain ⟨z,mz,rfl⟩ := List.mem_map.mp there
+          obtain ⟨f1,n1⟩ := (pieces_shape _ _ _).2 y my
+          exact ⟨z,mz,f1.trans (stored_shape ids z).1,n1.trans (stored_shape ids z).2⟩
+        rw [← other]
+        unfold partPermissions
+        rw [joined_same (ps := t.job.parts) (is := [p.block.id]) (p := p) (by simp) mem x.flags x.called (fun z mz => ?_) (fun y my => shape my)]
+        have some_ := (pieces_shape (oracle t.job.source.input) (entriesOf s m t ids n) (Named.stored ids z)).1
+        obtain ⟨y,my⟩ := List.exists_mem_of_ne_nil _ some_
+        obtain ⟨f1,n1⟩ := (pieces_shape _ _ _).2 y my
+        exact ⟨y,by rw [cuts]; exact List.mem_flatMap.mpr ⟨_,List.mem_map_of_mem mz,my⟩,f1.trans (stored_shape ids z).1,n1.trans (stored_shape ids z).2⟩
     · simp [x.data,kind]
   · intro q mq cut
     obtain ⟨_,e,p,fr,f,x⟩ := h.piece joined place (List.mem_append_left _ mq) cut

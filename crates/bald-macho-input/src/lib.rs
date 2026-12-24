@@ -291,7 +291,8 @@ impl<'link> MachoObject<'link> {
         {
             return Ok(());
         }
-        bail!("{}: object platform {found} differs from target platform {expected}", self.name)
+        let name = bald_macho_read::platform_name;
+        bail!("{} has platform {}, which is different from target platform {}", self.name, name(found), name(expected))
     }
 
     /// Ordinary objects use their cached version; zippered objects may name another target.
@@ -314,13 +315,8 @@ impl<'link> MachoObject<'link> {
         if self.platform == 0 {
             return None;
         }
-        let header = bald_macho_read::read_header(self.data).ok()?;
-        let sdk = (command_iter(self.data, &header).ok()?).find_map(|(_, command, bytes)| match command.cmd {
-            bald_macho_types::LC_BUILD_VERSION => read_at::<u32>(bytes, 16, "SDK version").ok(),
-            0x24 | 0x25 | 0x2f | 0x30 => read_at::<u32>(bytes, 12, "SDK version").ok(),
-            _ => None,
-        });
-        Some((u32::from(self.platform), self.minimum_os, sdk.unwrap_or(self.minimum_os)))
+        let sdk = bald_macho_read::sdk_version(self.data).unwrap_or(self.minimum_os);
+        Some((u32::from(self.platform), self.minimum_os, sdk))
     }
 
     /// An explicit target can link only dylibs or synthetic sections.
@@ -507,10 +503,12 @@ impl<'link> MachoObject<'link> {
 // driver; this crate only turns bytes into a MachoObject.
 
 pub fn parse_bytes(name: String, data: &[u8]) -> bald_error_core::Result<MachoObject<'_>> {
-    parse_bytes_impl(name, data).with_kind(ErrorKind::InvalidInput)
+    let object = parse_bytes_impl(&name, data).map_err(|error| bald_macho_read::error_in(&name, error));
+    object.map(|object| MachoObject { name, ..object }).with_kind(ErrorKind::InvalidInput)
 }
 
-fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
+/// The object of file `name`, which the caller stores in it.
+fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
     if !is_macho(data) || data.len() < 28 {
         bail!("{name}: not a Mach-O object");
     }
@@ -570,11 +568,8 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                     for k in 0..nreloc {
                         relocs.push(read_at::<RelocationInfo>(data, ro + k * 8, "relocation")?);
                     }
-                    let reloc_values = if is32 {
-                        bald_macho_read::relocations::normalize_arm(&mut relocs, &name)?
-                    } else {
-                        Vec::new()
-                    };
+                    let reloc_values =
+                        if is32 { bald_macho_read::relocations::normalize_arm(&mut relocs, name)? } else { Vec::new() };
                     // A non-zerofill section's bytes must lie within the file so
                     // section_bytes() can slice them without a bounds check.
                     let zerofill = bald_macho_types::is_zerofill_type(sc.flags);
@@ -708,7 +703,7 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
         array_bounds::<4>(data, indirect.0 as usize, indirect.1 as usize, "indirect symbols")?;
         let ranges: Vec<_> = sections.iter().map(|sec| (sec.addr, sec.size)).collect();
         let object = bald_macho_indirect_slots::Object {
-            name: &name,
+            name,
             data,
             is32,
             indirect,
@@ -742,7 +737,7 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
     let nsects = u32::try_from(sections.len()).map_err(|e| int_context(e, "too many Mach-O sections"))?;
     if has_symtab {
         let strtab_end = strtab_off + strtab_len;
-        validate_string_table(name.as_str(), &data[strtab_off..strtab_end], "string table")?;
+        validate_string_table(name, &data[strtab_off..strtab_end], "string table")?;
     }
     // A symbol defined in a section names it via n_sect (1-based); the layout
     // indexes `sections`/`placements` by n_sect-1, so it must be in range.
@@ -792,7 +787,7 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
             bail!("{name}: zerofill section cannot contain relocations");
         }
         for (index, r) in sec.relocs.iter().enumerate() {
-            validate_relocation_pair(&name, hdr.cputype, &sec.relocs, index)?;
+            validate_relocation_pair(name, hdr.cputype, &sec.relocs, index)?;
             if is_arm32 && r.r_type() == ARM_RELOC_PAIR {
                 let follows_lead = index > 0 && is_arm_pair_lead(sec.relocs[index - 1].r_type());
                 if !follows_lead {
@@ -855,7 +850,7 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
 
     Ok(MachoObject {
         copy_hashes: None,
-        name,
+        name: String::new(),
         data,
         cputype: hdr.cputype,
         cpusubtype: hdr.cpusubtype,

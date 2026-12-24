@@ -254,6 +254,17 @@ pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
     })
 }
 
+/// Whether the native driver, which reads every format's options, takes one
+/// that only another format's linker has: neither ld nor ld.lld does.
+/// A build system asks whether a linker has an option by linking with it.
+pub fn foreign_to_elf(driver: Driver, arg: &str) -> bool {
+    // ld reads `-bind_at_load` as an input format it does not know.
+    let misread = || arg.starts_with("-b") && matched(Driver::Macho, arg).is_some();
+    driver == Driver::Native
+        && validate(Driver::Elf, arg).is_none()
+        && (validate(Driver::Ld, arg).is_none() || misread())
+}
+
 /// Case-insensitive COFF '?' prefixes name the same option as '-' or '/'.
 #[cold]
 pub fn normalize_coff(driver: Driver, arg: &str) -> Option<String> {

@@ -31,6 +31,7 @@ bald-wasm-runtime.workspace = true
 bald-wasm-output.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-emit.workspace = true
+bald-wasm-features.workspace = true
 bald-wasm-compress.workspace = true
 bald-wasm-binary.workspace = true
 anyhow.workspace = true

@@ -107,22 +107,27 @@ def stage (o : LinkFinish.Options) (x : Image) : LinkFinish.Stage where
 
 /-! ## Before the link -/
 
+/-- An object without the parts that nothing loads, but still with its ELF header. The sections and symbols have
+been read. -/
+def slim (f : LinkFinish.Options) (o : ObjectFile) : ObjectFile :=
+  if f.loadedOnly then {o with bytes := o.bytes.extract 0 64} else o
+
 /-- Apply the options that change the names of an input. -/
 def edit (f : LinkFinish.Options) (o : Options) (name : String) (hide : Bool) (b : ByteArray) : Result ObjectFile := do
   let changed ← if f.wrap.isEmpty && !hide then pure none else f.plain name hide b
-  Resolved.plain o <$> ObjectFile.read name (changed.getD b)
+  slim f <$> Resolved.plain o <$> ObjectFile.read name (changed.getD b)
 
 /-- Put the selected files in place of the inputs, in their folded form. The
 libraries that the first pass kept come after them, because definitions in
 objects win. A symbol which another module can see keeps its own address. -/
 def fold (f : LinkFinish.Options) (all : Bool) (o : Options) (inputs : List Input) :
     Result (List Input × String) := do
-  let r ← select o inputs
+  let r := (← select o inputs).surround o.lazy inputs
   let visible := (exported o (Linkage.make r)).map fun k => raw r.globals[k]!.name
   let visible := visible ++ o.definitions.flatMap fun d => (d.name::d.target.toList).map raw
   let names := r.files.foldl (fun m f => m.insert f.bytes f.path) (Std.HashMap.emptyWithCapacity : Std.HashMap ByteArray String)
   let (folded,report) ← LinkIdentical.link f all false visible (names.getD · "input") (r.files.toList.map (·.bytes))
   let objects ← folded.toList.mapM fun (name,b) => (.object ∘ Resolved.plain o) <$> ObjectFile.read name b
-  return (objects ++ r.libraries.toList.map (.shared · false),report)
+  return (objects ++ r.libraries.toList.map (.shared · false) ++ r.outside.map .behind,report)
 
 end SystemLink.Finish

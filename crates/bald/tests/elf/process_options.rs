@@ -655,15 +655,49 @@ fn ld_lld_links_an_input_that_is_the_output() {
     assert_eq!(outputs[0], outputs[1]);
 }
 
+/// A link process that dies to a signal must not look like a silent failure
+/// of the parent waiting for it, nor like success.
 #[test]
 #[cfg(target_os = "linux")]
 fn fork_reports_a_link_process_killed_by_a_signal() {
-    // A 4 MiB output under a 100 KiB file-size limit: the forked link process
-    // dies to SIGXFSZ. The parent once turned that into a silent exit 1 and
-    // left the half-written output where make takes it for an up-to-date one.
+    let t = TestDir::new();
+    // The link process waits for this input until it is killed.
+    let input = t.path("input.o");
+    nix::unistd::mkfifo(&input, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let parent = Command::new(BALD)
+        .env("BALD_CACHE", "0")
+        .args(["--fork", "-o"])
+        .arg(t.path("out"))
+        .arg(&input)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let children = format!("/proc/{0}/task/{0}/children", parent.id());
+    let started = std::time::Instant::now();
+    let child = loop {
+        if let Some(child) = std::fs::read_to_string(&children).unwrap().split_whitespace().next() {
+            break child.parse().unwrap();
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the link did not fork");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
+    nix::sys::signal::kill(nix::unistd::Pid::from_raw(child), nix::sys::signal::Signal::SIGKILL).unwrap();
+    let out = parent.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(128 + libc::SIGKILL), "stderr={stderr}");
+    assert!(stderr.contains("killed by signal 9"), "stderr={stderr}");
+    assert!(!t.path("out").exists());
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_file_size_limit_is_an_error_that_leaves_no_partial_output() {
+    // A 4 MiB output under a 100 KiB file-size limit: the link once died to
+    // SIGXFSZ and, without a fork, left its working file behind.
     let mut t = TestDir::new();
     let obj = t.compile("big.c", "int big[1 << 20] = {1};\n", &["-fPIC"]);
     use nix::sys::resource::{Resource, rlim_t, setrlimit};
+    let directory = t.path("");
     let link = |limit: Option<rlim_t>| {
         let mut command = Command::new(BALD);
         command.env("BALD_CACHE", "0").args(["--fork", "-shared", "-o"]).arg(t.path("big.so")).arg(&obj);
@@ -686,25 +720,51 @@ fn fork_reports_a_link_process_killed_by_a_signal() {
         }
         command.output().unwrap()
     };
-    let killed = |out: &Output| {
+    let refused = |out: &Output| {
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(128 + libc::SIGXFSZ), "stderr={stderr}");
-        assert!(stderr.contains("killed by signal"), "stderr={stderr}");
+        assert_eq!(out.status.code(), Some(1), "stderr={stderr}");
+        assert!(stderr.contains("File too large"), "stderr={stderr}");
+        assert_eq!(working_files(&directory), Vec::<String>::new());
     };
 
-    killed(&link(Some(100 << 10)));
+    refused(&link(Some(100 << 10)));
     assert!(!t.path("big.so").exists(), "partial output left behind");
 
-    // An earlier output a process has loaded is moved aside for a new file,
-    // and the killed link puts it back.
+    // Nor does an earlier output, loaded by a process, survive a failed link
+    // (ld.lld's way), in part or whole.
     assert!(link(None).status.success());
-    let good = std::fs::read(t.path("big.so")).unwrap();
     let file = std::fs::File::open(t.path("big.so")).unwrap();
     // SAFETY: a read-only view of a file this test owns.
     let _loaded = unsafe { memmap2::Mmap::map(&file) }.unwrap();
     drop(file);
-    killed(&link(Some(100 << 10)));
-    assert_eq!(std::fs::read(t.path("big.so")).unwrap(), good);
+    refused(&link(Some(100 << 10)));
+    assert!(!t.path("big.so").exists(), "stale output left behind");
+}
+
+/// Only the cache passes the limit: the link has succeeded by then.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_file_size_limit_below_the_cache_only_costs_the_cache() {
+    use std::fmt::Write as _;
+    let mut t = TestDir::new();
+    // Discarded functions: nothing in the output, records in the cache.
+    let mut source = String::from(".globl _start\n_start: ret\n");
+    for i in 0..4000 {
+        writeln!(source, ".section .text.unused{i},\"ax\"\nunused{i}: call _start\ncall _start").unwrap();
+    }
+    t.add_source("many.s", &source);
+    for fork in ["--fork", "--no-fork"] {
+        let out = Command::new("prlimit")
+            .args(["--fsize=65536", BALD, fork, "--incremental", "--gc-sections", "-s", "-o"])
+            .arg(t.path("out"))
+            .arg(t.path("many.o"))
+            .env("BALD_CACHE", t.path("cache"))
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{fork}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(std::fs::metadata(t.path("out")).unwrap().len() < 65536);
+        assert!(!t.path("cache").exists(), "{fork}: the cache was to be too large");
+    }
 }
 
 #[test]

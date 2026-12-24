@@ -291,6 +291,7 @@ pub struct RelocationLayout<'a, 'link> {
     pub placements: &'a [&'link mut [Placement]],
     /// Discarded debug COMDAT members and their kept twins.
     pub debug_twins: &'a DebugTwins<'link>,
+    pub arm_states: &'a bald_arm_symbol_state::MappedStates,
     pub merge: &'a [FragMap<'link>],
     pub values: &'a [&'link [SymbolValue]],
     pub symbol_flags: &'a [&'link [u8]],
@@ -393,6 +394,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             placements: &layout.sections.placements,
             icf_folded: &layout.sections.icf_folded,
             debug_twins: &layout.sections.debug_twins,
+            arm_states: &layout.sections.arm_states,
             merge: &layout.sections.merge,
             values: &layout.symbols.values,
             symbol_flags: &layout.symbols.symbol_flags,
@@ -547,6 +549,26 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             Some(g) if self.global_flags[g.index()] & bald_reloc_scan::GF_BASE_REL == 0 => 0,
             _ => symbol,
         }
+    }
+
+    /// Whether this allocated 32-bit word holds zero for a symbolic record. A
+    /// word naming a copy, a canonical PLT entry or a protected export is
+    /// base-relative: RELR takes its addend from the word.
+    #[inline]
+    pub fn symbolic_rela_word32(
+        &self,
+        obj: &ObjectFile<'_>,
+        resolution: &Resolution<'_>,
+        job: &Job,
+        index: usize,
+    ) -> bool {
+        self.symbolic_rela_word(obj, resolution, job, index)
+            && !bald_reloc::base_relative_target_cached(
+                obj,
+                resolution,
+                self.global_flags,
+                InputSymbolId::new(job.section.file(), bald_input_types::SymbolId::from_usize_unchecked(index)),
+            )
     }
 
     /// Whether this allocated word is filled by a symbolic dynamic relocation.

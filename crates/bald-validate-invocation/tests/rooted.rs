@@ -102,11 +102,11 @@ fn version_script_uses_the_last_root_and_empty_root_cancels() {
 }
 
 #[test]
-fn gnu_rpath_link_is_unsupported_since_it_names_a_search_directory() {
+fn gnu_rpath_link_names_no_directory_for_inputs() {
     for option in ["--rpath-link=/etc", "-rpath-link dep"] {
         let command = args(&format!("ld.bfd {option} libx.so"));
-        let read = |_: &Path| Ok(b"\x7fELF".to_vec());
-        assert!(matches!(lookups(Path::new("/work"), &command, read), Err(Error::Unsupported(_))));
+        let cmd = lookups(Path::new("/work"), &command, |_| Ok(b"\x7fELF".to_vec())).unwrap();
+        assert_eq!((cmd.directories, cmd.inputs.len()), (Vec::new(), 1));
     }
 }
 

@@ -344,17 +344,19 @@ fn discard_in_table(data: &[u8], table: &Table, mut discarded: Cow<'_, [bool]>) 
 /// Preserve visibility constraints from eliminated IR symbols. Copies bytes
 /// only when a global's visibility actually changes, retaining ABI-specific
 /// bits in st_other and supporting both ELF classes and byte orders.
-pub fn constrain_visibility(data: &[u8], visibility: impl Fn(&[u8], u8) -> u8) -> Option<Vec<u8>> {
+/// `visibility` takes the name, whether it is defined here, and the old value.
+pub fn constrain_visibility(data: &[u8], visibility: impl Fn(&[u8], bool, u8) -> u8) -> Option<Vec<u8>> {
     let table = read_sections(data)?;
     let layout = table.layout;
     let (symtab, strings) = table.symbols(data)?;
-    let (symbol_size, other_at) = if layout.wide { (24, 5) } else { (16, 13) };
+    let (symbol_size, other_at, shndx_at) = if layout.wide { (24, 5, 6) } else { (16, 13, 14) };
     let mut out: Option<Vec<u8>> = None;
     for index in symtab.info..symtab.size / symbol_size {
         let symbol = symtab.offset.checked_add(index * symbol_size)?;
         let other = *data.get(symbol + other_at)?;
         let name = layout.symbol_name(data, symbol, strings)?;
-        let merged = (other & !3) | visibility(name, other & 3);
+        let defined = layout.get(data, symbol + shndx_at, Field::U16)? != 0;
+        let merged = (other & !3) | visibility(name, defined, other & 3);
         if merged != other {
             out.get_or_insert_with(|| data.to_vec())[symbol + other_at] = merged;
         }
@@ -620,8 +622,8 @@ mod tests {
         let mut original = object();
         let (symbols, _) = section(&original, 2);
         original[symbols + 24 + 5] = 0x80;
-        assert!(constrain_visibility(&original, |_, old| old).is_none());
-        let rewritten = constrain_visibility(&original, |name, old| if name == b"f" { 2 } else { old }).unwrap();
+        assert!(constrain_visibility(&original, |_, _, old| old).is_none());
+        let rewritten = constrain_visibility(&original, |name, _, old| if name == b"f" { 2 } else { old }).unwrap();
         assert_eq!(rewritten[symbols + 24 + 5], 0x82);
         original[symbols + 24 + 5] = 0x82;
         assert_eq!(rewritten, original);

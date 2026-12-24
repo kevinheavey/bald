@@ -55,7 +55,7 @@ theorem stride (arm : Bool) (n : Std.U64) :
       simp [Stride.checked,next_max,this,show ¬ n.val < 2048 from h,core.bool.Bool.then_some]
 
 /-- A field of `n` bits at 51, as a mask gives it. -/
-private theorem link (w m : BitVec 64) (n : Nat) (few : 51 + n ≤ 64) (hm : m = BitVec.ofNat 64 (2 ^ n - 1)) :
+private theorem link_word (w m : BitVec 64) (n : Nat) (few : 51 + n ≤ 64) (hm : m = BitVec.ofNat 64 (2 ^ n - 1)) :
     ((w &&& m <<< 51) >>> 51).toNat = w.toNat / 2 ^ 51 % 2 ^ n ∧
     (w &&& m <<< 51).toNat = 2 ^ 51 * (w.toNat / 2 ^ 51 % 2 ^ n) ∧
     ∀ y : BitVec 64, y.toNat < 2 ^ n → y <<< 51 &&& m <<< 51 = y <<< 51 := by
@@ -91,7 +91,7 @@ private theorem parts (arm : Bool) (w next : Std.U64) (n : Nat) (hn : n = if arm
       (⟨w.bv &&& ~~~(m <<< 51) ||| next.bv <<< 51⟩ : Std.U64).val + 2 ^ 51 * (w.val / 2 ^ 51 % 2 ^ n) =
         w.val + 2 ^ 51 * next.val := by
     intro m hm few
-    obtain ⟨a,b,c⟩ := link w.bv m n few hm
+    obtain ⟨a,b,c⟩ := link_word w.bv m n few hm
     refine ⟨a,?_⟩
     change (w.bv &&& ~~~(m <<< 51) ||| next.bv <<< 51).toNat + _ = _
     have cut := OrFields.cut w.bv (m <<< 51)
@@ -149,7 +149,7 @@ theorem linked (arm : Bool) (s : Slot) (w next : Std.U64) (made : encode arm s 0
   have same : ∀ (m : BitVec 64) (n : Nat), m = BitVec.ofNat 64 (2 ^ n - 1) → 51 + n ≤ 64 →
       ((w.bv &&& m <<< 51) >>> 51).toNat = 0 → (⟨w.bv &&& ~~~(m <<< 51)⟩ : Std.U64) = w := by
     intro m n hm few zero
-    obtain ⟨a,b,_⟩ := link w.bv m n few hm
+    obtain ⟨a,b,_⟩ := link_word w.bv m n few hm
     rw [← a,zero] at b
     have cut := OrFields.cut w.bv (m <<< 51)
     apply UScalar.eq_of_val_eq

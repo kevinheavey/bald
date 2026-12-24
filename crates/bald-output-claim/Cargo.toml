@@ -1,0 +1,21 @@
+[package]
+name = "bald-output-claim"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-fast-relink-plan.workspace = true
+bald-input-cache-io.workspace = true
+bald-input-cache-state.workspace = true
+bald-output-stat.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

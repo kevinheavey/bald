@@ -12,6 +12,7 @@ use bald_pe_write_plan::Placement;
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::{InputSectionRef, RelocationSite};
 use rayon::prelude::*;
+use rustc_hash::FxHashSet;
 #[derive(Default)]
 pub struct Applied {
     pub base_relocations: Vec<(u64, u16)>,
@@ -63,6 +64,25 @@ struct RelocationInputs<'a> {
     prepared: &'a Prepared<'a>,
     symbols: &'a Symbols<'a>,
     imports: &'a ImportAddresses,
+    /// What `script_discards` names, listed once a name does not resolve.
+    discarded_names: bald_par::Once<FxHashSet<&'a [u8]>>,
+}
+/// The externals defined in sections a GNU linker script discards. Those of a
+/// section no link keeps (`IMAGE_SCN_LNK_REMOVE`) stay undefined.
+fn script_discards<'a>(objects: &'a [CoffObject<'a>], prepared: &Prepared<'_>) -> FxHashSet<&'a [u8]> {
+    let named = objects.iter().zip(&prepared.placements).flat_map(|(object, placements)| {
+        let dead = move |symbol: &&bald_coff_types::Symbol| {
+            // Every common a script keeps is defined.
+            symbol.common_size().is_some()
+                || symbol.section_number > 0 && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && {
+                    let section = symbol.section_number as usize - 1;
+                    placements.get(section).is_some_and(|placement| placement.discarded())
+                        && (!object.is_droppable_section(section) || object.is_kept_dwarf(section))
+                }
+        };
+        object.symbols.iter().filter(dead).map(|symbol| object.symbol_name(symbol))
+    });
+    named.collect()
 }
 
 #[expect(clippy::too_many_arguments, reason = "runtime-owned fields retain their reserved pseudo-relocation proof")]
@@ -92,7 +112,15 @@ pub fn apply(
     };
     let stage_debug = bald_pe_image_section_layout::debug_tail(prepared, objects).is_some();
     let output = SharedMut::new(file);
-    let inputs = RelocationInputs { objects, opts, pseudo_relocs, prepared, symbols, imports };
+    let inputs = RelocationInputs {
+        objects,
+        opts,
+        pseudo_relocs,
+        prepared,
+        symbols,
+        imports,
+        discarded_names: Default::default(),
+    };
     // Free the results before the job buffer. Reversing that order raised
     // peak memory by 1 MiB on a 160-object PDB link with the magazine allocator.
     let results = if let Some(jobs) = &jobs {
@@ -157,7 +185,8 @@ fn apply_section(
     applied: &mut Applied,
     stage_debug: bool,
 ) -> Result<()> {
-    let RelocationInputs { objects, ref opts, pseudo_relocs, prepared, symbols, imports } = *inputs;
+    let RelocationInputs { objects, ref opts, pseudo_relocs, prepared, symbols, imports, ref discarded_names } =
+        *inputs;
     let oi = job.input.object().index();
     let si = job.input.section().index();
     let object = &objects[oi];
@@ -250,6 +279,15 @@ fn apply_section(
             {
                 return Ok(Step::Skip);
             }
+            // `ld -r` leaves a section symbol without a section for each COMDAT
+            // copy it drops, which GNU ld binds to zero.
+            Err(_) if opts.mingw && bald_pe_resolve_target::dropped_by_partial_link(symbol) => {
+                return Ok(if dwarf || object.section_name_at(si) == b".eh_frame" {
+                    Step::Discarded { unloaded: true }
+                } else {
+                    Step::Skip
+                });
+            }
             // Debug information about code COMDAT selection or GC dropped
             // names address zero, as in GNU ld.
             Err(_) if dwarf && symbol.section_number > 0 => {
@@ -262,13 +300,15 @@ fn apply_section(
             {
                 return Ok(Step::Discarded { unloaded: true });
             }
-            Err(error) if opts.gnu && prepared.demangle && error.to_string().starts_with("undefined symbol `") => {
-                return Err(bald_error::resolution(bald_pe_names::undefined_symbol(
-                    object.symbol_name(symbol),
-                    None,
-                    prepared.i386,
-                    true,
-                )));
+            // A definition a script discards, in any object: GNU ld clears the
+            // field, as for a reference through a section's own symbol.
+            Err(_)
+                if opts.gnu
+                    && discarded_names
+                        .get_or_init(|| script_discards(objects, prepared))
+                        .contains(object.symbol_name(symbol)) =>
+            {
+                return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(si) == b".eh_frame" });
             }
             target => target?,
         };
@@ -518,7 +558,9 @@ fn apply_section(
             if opts.gnu && writer_checks_range {
                 check_range(file)?;
             }
-            return Err(error);
+            let site = bald_pe_locations::Site { section: si, offset: reloc.virtual_address };
+            let locations = bald_pe_locations::Locations::new(objects, prepared.spelling);
+            return Err(error.context(locations.relocation(oi, site, object.symbol_name(symbol))));
         }
     }
     if deferred {
@@ -585,7 +627,15 @@ pub fn finish_deferred(
         return Ok(());
     }
     let output = SharedMut::new(file);
-    let inputs = RelocationInputs { objects, opts, pseudo_relocs, prepared, symbols, imports };
+    let inputs = RelocationInputs {
+        objects,
+        opts,
+        pseudo_relocs,
+        prepared,
+        symbols,
+        imports,
+        discarded_names: Default::default(),
+    };
     let results: Vec<Result<Option<std::ops::Range<usize>>>> = par
         .iter(&deferred)
         .map(|&input| {

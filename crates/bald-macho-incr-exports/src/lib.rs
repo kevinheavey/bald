@@ -25,6 +25,8 @@ pub struct Request<'a> {
     pub aliases: &'a [(String, String)],
     pub base: u64,
     pub weak_defines: bool,
+    /// Dyld binds every reference to an export by flat lookup.
+    pub flat: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,8 +197,13 @@ pub fn rewrite(
             {
                 return Err(format!("alias {} would lose its weak export", String::from_utf8_lossy(name)));
             }
+            // An unchanged object's references go straight to a name the image
+            // does not export, and through a slot bound by name to one it does.
+            if request.flat && old.is_some() != new.is_some() && keeps_binds(request, name) {
+                return Err(format!("{} changes how flat lookup binds it", String::from_utf8_lossy(name)));
+            }
             ExportBinding::of(old)
-                .check(ExportBinding::of(new), name, request.weak_defines, || keeps_weak_binds(request, name))?;
+                .check(ExportBinding::of(new), name, request.weak_defines, || keeps_binds(request, name))?;
             Ok((old != new).then_some((name, old, new)))
         })
         .collect();
@@ -241,10 +248,10 @@ pub fn rewrite(
     Ok(Some(Rewritten { trie: bald_macho_dyld::encode_exports_slotted(par, exports), weak, overrides }))
 }
 
-/// Whether the image binds something to the weak definition `name` that the
+/// Whether the image binds something to the definition `name` that the
 /// patch does not write: a slot, or a pointer in an unchanged object. One
 /// with a weak copy of its own, which lost, is not among the users.
-fn keeps_weak_binds(request: &Request<'_>, name: &[u8]) -> bool {
+fn keeps_binds(request: &Request<'_>, name: &[u8]) -> bool {
     let (state, mini) = (request.state, request.mini);
     if state.local_got().any(|(used, _)| used.as_bytes() == name) {
         return true;
@@ -513,6 +520,30 @@ pub fn hidden_export(
             let name = object.sym_name(symbol);
             (!symbol.is_stab() && symbol.is_ext() && symbol.is_private_ext() && defined && patterns.matches(name))
                 .then(|| String::from_utf8_lossy(name).into_owned())
+        },
+    )
+}
+
+/// An `-alias` name a changed object defines, or refers to with no record of
+/// it: the record drops an alias when its target's object is patched, so a
+/// patch would miss the duplicate, or bind the reference to a library's name.
+pub fn unrecorded_alias<'a>(
+    aliases: &'a [(String, String)],
+    state: &StateView<'_>,
+    objects: &[bald_macho_input::MachoObject<'_>],
+) -> Option<&'a str> {
+    let aliases: FxHashSet<&str> = aliases.iter().map(|(_, alias)| alias.as_str()).collect();
+    if aliases.is_empty() {
+        return None;
+    }
+    objects.iter().flat_map(|object| object.symbols.iter().map(move |symbol| (object, symbol))).find_map(
+        |(object, symbol)| {
+            if symbol.is_stab() || !symbol.is_ext() {
+                return None;
+            }
+            let &alias = aliases.get(std::str::from_utf8(object.sym_name(symbol)).ok()?)?;
+            let defined = symbol.is_defined_sect() || symbol.is_absolute() || symbol.is_common();
+            (defined || state.global(alias).is_none()).then_some(alias)
         },
     )
 }

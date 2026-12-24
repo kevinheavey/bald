@@ -99,6 +99,8 @@ fn a_replaced_plugin_links_in_full() {
                 .checked_as("link fixture"),
         )
     };
+    // The copy must be old enough for the first link to trust its times.
+    std::thread::sleep(std::time::Duration::from_millis(100));
     link();
     let again = link();
     assert!(relinked(&again), "an unchanged GNU-mode LTO relink reuses the output: {again}");

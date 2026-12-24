@@ -365,7 +365,7 @@ impl Imports {
                 Kind::Aux => write_import_thunk(code, true, rva, aux)?,
                 Kind::Check => {
                     let helper = helper.with_context(|| {
-                        bald_error::resolution(bald_pe_names::undefined_symbol(ICALL_HELPER, None, false, false))
+                        bald_error::resolution(bald_pe_names::undefined_symbol(ICALL_HELPER, "", prepared.spelling))
                     })?;
                     let exit = self.exits.get(&thunk.import).and_then(|exit| symbols.definitions.get(exit.as_slice()));
                     write_check(code, rva, iat, exit.map_or(0, |exit| exit.rva), helper)?;

@@ -29,9 +29,6 @@ def family (p : LinkObjects.Part) :=
   if p.zeroFill then ".bss" else
     if p.flags == 6 then ".text" else if p.flags == 3 then dataLabel p.name else ".rodata"
 
-private def named (name : Name) (base : String) :=
-  name == ascii base || (ascii (base ++ ".")).isPrefixOf name
-
 /-- A split startup contribution consists entirely of near calls.
 Each has a distinct complete RELA field. The caller supplies the
 stack adjustment and return once, around all fragments. -/
@@ -48,54 +45,6 @@ def startupCalls (b : ByteArray) (f : FileInfo) (s : Section) :=
             (a.value : Int) == d.value + LinkLayout.signed64 (number b (p+16) 8) + 4)
         else number b (p+16) 8 == 2^64-4))
 
-/-- Read the allocation attributes independently of the dynamic relocation
-kinds. Uniform fixed-width or terminated string pools can be kept whole. -/
-def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata)
-    (s : Section) (name : Name) : Except String LinkObjects.Part := do
-  let off := number b 40 8 + 64*s.index
-  let a := max 1 (number b (off+48) 8)
-  if LinkObjects.isTls s.flags then
-    let zero := s.kind == 8
-    need ((s.flags == 0x403 || s.flags == 0x200403) && page % a == 0 &&
-      ((zero && named name ".tbss") || (s.kind == 1 && named name ".tdata")) &&
-      (LinkObjects.rowOffsets f s).isEmpty) "unsupported TLS contribution"
-    return ⟨⟨md.object,s.index + LinkIndex.stride * idx,[],false,false,[],none⟩,s.size,0x403,zero,name,a,[],s.stride,[],false,none⟩
-  let flags := s.flags &&& 7
-  let routine := LinkObjects.startup name s.flags
-  if routine then
-    need (startupCalls b f s) "invalid startup call fragment"
-  let supported := routine || (flags == 3 && named name ".data") ||
-    (flags == 6 && named name ".text") || (flags == 2 && named name ".rodata")
-  let zero := s.kind == 8 && flags == 3 && named name ".bss"
-  let array := LinkArrays.valid name s.kind s.flags s.size s.stride a
-  need (((s.kind == 1 && supported) || zero || array) && page % a == 0 &&
-    LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss, startup calls or callback array"
-  return ⟨⟨md.object,s.index + LinkIndex.stride * idx,[],false,false,[],none⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride,[],false,none⟩
-
-def validateTable (b : ByteArray) (f : FileInfo) (s : Section) : Except String Unit := do
-  need (s.kind != 9) "unsupported REL table"
-  if s.kind == 4 then
-    let some t := f.sections[s.info]? | throw "missing RELA target"
-    need (s.stride == 24 && s.size%24 == 0 && s.link == f.table &&
-      ((t.kind != 8 && t.size > 0) || s.size == 0)) "expected allocated RELA target"
-    if t.flags &&& 2 == 0 then
-      let some strings := f.sections[sectionNames b]? | throw "missing debug section name"
-      let name ← nameAt b strings (number b (number b 40 8+t.index*64) 4)
-      need (t.flags == 0 && t.kind == 1 && s.flags &&& 2 == 0 &&
-        (ascii ".debug_").isPrefixOf name) "expected allocated RELA target"
-
-/-- The ELF group reader checks the signature and section bounds.
-Check the reciprocal SHF_GROUP flags and keep a grouped relocation
-table with its target. Member ids already contain the input ordinal. -/
-def validGroups (f : FileInfo) (idx : Nat) (groups : List LinkResolve.Group) : Bool :=
-  let id := fun n => n + LinkIndex.stride * idx
-  let members := groups.flatMap LinkResolve.Group.sections
-  decide members.Nodup && f.sections.all fun s =>
-    let group := groups.find? (fun g => g.sections.contains (id s.index))
-    (s.flags.testBit 9 == group.isSome) &&
-    (group.isNone || (s.kind != 17 && (s.flags.testBit 1 || s.kind == 4))) &&
-    (s.kind != 4 || group == groups.find? (fun g => g.sections.contains (id s.info)))
-
 /-- COMDAT selection precedes both GC and layout. Eliminating a code
 contribution removes the FDE for that contribution as well. -/
 def dropGroups (lost : List Nat) (f : ObjectFile) : ObjectFile :=
@@ -108,31 +57,6 @@ def competingGroups (files : List ObjectFile) := files.flatMap (·.owner.groups)
 
 def selectGroups (files : List ObjectFile) :=
   files.map (dropGroups (LinkResolve.losers [] (competingGroups files)))
-
-def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := false)
-    (checkedGroups : Nat := 0) : Except String ObjectFile := do
-  let f ← readInfoAs 8 1 b
-  let md ← LinkObjects.metadata idx b (if tls then .runtime else .reference) f (allowIfunc := true)
-  if tls then
-    need (md.object.sectionGroups.length == checkedGroups) "unsupported relocation or group"
-  else
-    need (validGroups f idx md.object.sectionGroups) "invalid dynamic section group"
-  let mut parts := []
-  let mut frames := []
-  for s in f.sections do
-    validateTable b f s
-    let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
-    if name == ascii ".note.GNU-stack" then
-      need (s.flags == 0 && s.size == 0) "unsupported stack request"
-    if s.size == 0 || s.flags &&& 2 == 0 then continue
-    if LinkProperty.note s name then continue
-    need (tls || !LinkObjects.isTls s.flags) "unexpected TLS in ordinary object"
-    if LinkObjects.isUnwind name then
-      let some (part,_) ← LinkObjects.readPart idx b .runtime f md s | throw "empty unwind section"
-      frames := (← Frames.read files part) :: frames
-    else
-      parts := (← payload idx b f md s name) :: parts
-  return ⟨b,f,md.object,parts.reverse,frames.reverse.flatten,[],[]⟩
 
 structure Group where
   piece : Piece
@@ -195,14 +119,6 @@ def locate (gs : List Group) (id : Nat) : Except String (Piece × Packing.Piece)
   for g in gs do
     if let some x := g.slots.find? (·.part.block.id == id) then return (g.piece,x)
   throw "missing dynamic contribution"
-
-def packGroup (files : List ObjectFile) (parts : List LinkObjects.Part) (start : Nat)
-    (name : String) : Except String Group := do
-  if name == ".bss" || name == ".tbss" then
-    let g ← packZero (parts.filter fun p => family p == name)
-    let flags := if name == ".tbss" then 0x403 else 3
-    return {g with piece := {g.piece with label := name, sec := {g.piece.sec with flags}}}
-  pack files parts name (if name == ".text" then start else 0)
 
 /-- Retain the output section identity and add the aligned input offset.
 One record per definition is handed to the hash and version writers. -/

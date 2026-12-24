@@ -8,7 +8,7 @@ use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_state::state::{State, name_key};
-use bald_pe_incr_symtab_owners::{Labels, old_owner, old_owners};
+use bald_pe_incr_symtab_owners::{Labels, old_owner, old_owners, starting_locals, starts};
 use bald_pe_incr_tables::headers::Headers;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -79,7 +79,7 @@ pub fn prepare<'a>(
         }
         return Ok(Plan::Fixed { at, bytes });
     }
-    Ok(Plan::Rebuild(capture(state, headers, image)?))
+    Ok(Plan::Rebuild(capture(state, headers, objects, image)?))
 }
 
 fn geometry_fixed(
@@ -183,13 +183,18 @@ pub fn apply(
             }
             return Ok(());
         }
-        Plan::Fixed { .. } => capture(state, headers, image.base())?,
+        Plan::Fixed { .. } => capture(state, headers, objects, image.base())?,
     };
     rewrite(overlay, state, headers, objects, layouts, imported, image)
 }
 
 /// A zero-count overlay still owns the long section-name strings.
-fn capture(state: &State, headers: &Headers, image: &[u8]) -> Result<Option<Overlay>, String> {
+fn capture(
+    state: &State,
+    headers: &Headers,
+    objects: &[(usize, CoffObject<'_>)],
+    image: &[u8],
+) -> Result<Option<Overlay>, String> {
     let at = u32_at(image, headers.optional - 12).ok_or("unreadable COFF symbol pointer")? as usize;
     if at == 0 {
         return Ok((!state.symtab_policy.is_empty()).then(|| Overlay {
@@ -209,6 +214,7 @@ fn capture(state: &State, headers: &Headers, image: &[u8]) -> Result<Option<Over
     let linker_keys = &metadata.linker;
     let owners = old_owners(state);
     let mut labels = Labels::new(state, &metadata.labels);
+    let mut starting = FxHashMap::default();
     let pins: FxHashMap<_, _> = state
         .objects
         .iter()
@@ -243,7 +249,15 @@ fn capture(state: &State, headers: &Headers, image: &[u8]) -> Result<Option<Over
                 let rva = u64::from(header.rva) + u64::from(value);
                 let edge = labels.take(name_key(&name), rva);
                 label = edge.is_some();
-                edge.or_else(|| old_owner(&owners, rva))
+                edge.or_else(|| {
+                    let covering = old_owner(&owners, rva)?;
+                    let own = !starts(&owners, covering, rva)
+                        || objects.iter().find(|(i, _)| *i == covering).is_none_or(|(_, object)| {
+                            let names = starting.entry(covering).or_insert_with(|| starting_locals(object));
+                            names.contains(&name[..])
+                        });
+                    own.then_some(covering).or_else(|| labels.take_empty(name_key(&name))).or(Some(covering))
+                })
             }
         } else {
             None

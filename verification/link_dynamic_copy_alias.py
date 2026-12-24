@@ -124,21 +124,18 @@ def aliases(ref, bald):
     entry("got", store + "    mov twin@GOTPCREL(%rip),%rax\n    mov (%rax),%eax")
     entry("weak", "    movq $42,weak_name(%rip)\n    call read_count@PLT")
     entry("shadow-entry", "    movq $29,count(%rip)\n    call read_twin@PLT")
-    tools = [ref, "ld.lld"] + ([bald] if bald else [])
+    tools = [ref, "ld.bfd", "ld.lld"] + ([bald] if bald else [])
     for version in [False, True]:
         extra = ["--version-script=names.map"] if version else []
         Path("names.so").unlink(missing_ok=True)
         link(ref, "names.so", ["-shared", "-soname", "names.so", *extra, "names.o"])
         for tool in tools:
-            for mode in (["ld.lld"] if tool == "ld.lld" else ["ld.bfd", "ld.lld"]):
-                flags = [] if tool == "ld.lld" else ["--flavor", mode]
+            for mode in ([tool] if tool in ("ld.bfd", "ld.lld") else ["ld.bfd", "ld.lld"]):
+                flags = [] if tool == mode else ["--flavor", mode]
                 for case in ["through", "both", "got", "weak", "regular", "earlier"]:
                     shadow = case in ["regular", "earlier"]
-                    # LLD versions differ on a shadowed same-address name.
-                    if shadow and (version or tool == "ld.lld"):
-                        continue
-                    # The reference still exports the name that an earlier library defines, like LLD.
-                    if tool == ref and case == "earlier":
+                    # GNU ld only joins the aliases of a strong name that the program uses, so the library reads its own data.
+                    if shadow and version or tool == "ld.bfd" and not shadow:
                         continue
                     obj = "shadow-entry.o" if shadow else case+".o"
                     overrides = {"regular": ["shadow.o"], "earlier": ["shadow.so"]}
@@ -148,14 +145,16 @@ def aliases(ref, bald):
                     run(tool, *flags, "-o", app, *args)
                     if tool == ref:
                         compare_file(ref, app, *flags, *args)
-                    execute(app)
+                    # LLD also publishes the copy by a name that an earlier library defines. Bald does not.
+                    taken = case == "earlier" and mode == "ld.lld" and tool != bald
+                    execute(app, 29 if taken else 42)
                     rows = inspect(app)
                     addr = rows[b"count"][0]
                     require(rows[b"weak_name"][:2] == (addr, 8), (tool, case, rows))
                     if case != "weak" or tool == ref:
                         require(rows[b"weak_name"][2] == 2, (tool, case, rows))
                     if shadow:
-                        require(rows.get(b"twin", (None,))[0] != addr, (tool, case, rows))
+                        require((rows.get(b"twin", (None,))[0] == addr) == taken, (tool, case, rows))
                         continue
                     require(rows[b"twin"][:3] == (addr, 8, 1), (tool, case, rows))
                     if version:

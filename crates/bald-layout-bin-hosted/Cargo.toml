@@ -9,8 +9,11 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anyhow.workspace = true
 bald-par.workspace = true
 bald-arithmetic.workspace = true
+bald-elf-types.workspace = true
+bald-layout-bin-names.workspace = true
 bald-layout-bin-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-script-types.workspace = true

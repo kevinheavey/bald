@@ -263,7 +263,8 @@ fn bitcode_archive_metadata_order_and_fallback() {
             for threads in [1, 4] {
                 let protected = write_fixture(t.path("protected.wasm"), b"preserve");
                 let threads = format!("--threads={threads}");
-                let result = t.run(BALD, &["--no-entry", p(&main), p(&bad_archive), &threads, "-o", p(&protected)]);
+                let args = ["--no-entry", p(&main), p(&bad_archive), &threads, "-o", p(&protected)];
+                let result = t.run(BALD, &[&args, link_flags].concat());
                 assert!(!result.ok());
                 assert_eq!(std::fs::read(&protected).unwrap(), b"preserve");
                 errors.push(result.stderr);

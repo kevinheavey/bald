@@ -33,6 +33,13 @@ impl ArchivePool {
         } else {
             builder
         };
+        // An explicit count is not sized to the work above.
+        let requested = builder.get_num_threads();
+        let builder = if !automatic && requested > worthwhile_workers(bytes as u64) {
+            builder.num_threads(requested.min(worthwhile_workers(input_bytes(opts).max(bytes as u64))))
+        } else {
+            builder
+        };
         let workers = builder.get_num_threads();
         // A small all-direct batch with at most one input per four workers
         // leaves most lanes idle between phases. Reuse the shared short search
@@ -63,6 +70,27 @@ impl ArchivePool {
     }
 }
 
+/// Each worker faults in a 2 MiB allocator chunk of its own, however little
+/// it does: 1,000 of them took 2 GB to read a 400 KB archive. Give each
+/// 64 KiB of input at least, but keep the eight that any batch may use.
+fn worthwhile_workers(bytes: u64) -> usize {
+    usize::try_from(bytes >> 16).unwrap_or(usize::MAX).max(8)
+}
+
+/// The size of every input. A pool starts at the first batch that repays it,
+/// and later inputs may be larger. Of a thin archive nothing is known here.
+fn input_bytes(opts: &Options) -> u64 {
+    let size = |path: &std::path::Path| {
+        use std::io::Read as _;
+        let mut file = std::fs::File::open(path).ok()?;
+        let size = file.metadata().ok()?.len();
+        let mut magic = [0; bald_ar::THIN_MAGIC.len()];
+        let thin = file.read_exact(&mut magic).is_ok() && magic == bald_ar::THIN_MAGIC;
+        Some(if thin { u64::MAX } else { size })
+    };
+    opts.inputs.iter().filter_map(|(path, _)| size(path)).fold(0, u64::saturating_add)
+}
+
 impl std::ops::Deref for ArchivePool {
     type Target = rayon::ThreadPool;
 
@@ -78,6 +106,35 @@ pub const PARSE_MIN_BYTES: usize = 256 * 1024;
 
 #[cfg(test)]
 mod archive_pool_tests {
+    #[test]
+    fn explicit_workers_are_bounded_by_the_input() {
+        let dir = std::env::temp_dir().join(format!("bald-wasm-pool-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let input = |name: &str, contents: &[u8], len: u64| {
+            let path = dir.join(name);
+            std::fs::write(&path, contents).unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().set_len(len).unwrap();
+            (path, false)
+        };
+        let small = input("small.a", b"!<arch>\n", 300 << 10);
+        let large = input("large.a", b"!<arch>\n", 1 << 20);
+        let thin = input("thin.a", bald_ar::THIN_MAGIC, 300 << 10);
+        let workers = |inputs: &[&(std::path::PathBuf, bool)], threads| {
+            let opts = crate::Options {
+                threads: Some(threads),
+                inputs: inputs.iter().map(|&input| input.clone()).collect(),
+                ..Default::default()
+            };
+            let pool = super::ArchivePool::new(&opts, bald_env::WorkerConfig::default(), 300 << 10).unwrap();
+            pool.current_num_threads()
+        };
+        assert_eq!(workers(&[&small], 4), 4);
+        assert_eq!(workers(&[&small], 40), 8);
+        assert_eq!(workers(&[&small, &large], 40), 20);
+        assert_eq!(workers(&[&small, &thin], 40), 40);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn serial_archive_expansion_keeps_parallel_identities_and_first_error() {
         let mut bytes = bald_ar::ARCHIVE_MAGIC.to_vec();

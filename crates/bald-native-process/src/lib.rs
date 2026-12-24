@@ -119,6 +119,9 @@ fn run<const PE_FRONTEND: bool>(
         std::process::exit(0);
     }
 
+    // Before the link forks, and for WebAssembly too.
+    #[cfg(unix)]
+    bald_process_lifetime::unix::report_file_size_limit();
     use bald_env::isolated::Target;
     if isolated.map_or_else(
         || bald_driver_options::scan::is_wasm_invocation(&argv, arguments.program()),

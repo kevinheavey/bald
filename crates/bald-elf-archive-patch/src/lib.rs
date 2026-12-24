@@ -232,9 +232,10 @@ fn object(
     } else {
         data
     };
-    let entry = loaded.index.get(key.as_bytes()).filter(|e| e.patch_intact())?;
+    // An input named twice has no patch, whose place in the file is asked for below.
+    let entry = loaded.index.get(key.as_bytes()).filter(|e| e.patch_intact() && !e.patch().is_empty())?;
     if transcoded || data.get(18..20) == Some(&21u16.to_le_bytes()) {
-        let old = bald_input_cache_fingerprint::decode_patch_blob(entry.patch)?;
+        let old = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
         let new = bald_input_fingerprint::fingerprint(&data)?;
         // Other transcoded targets retain the existing in-place proof.
         // AArch64 BE uses raw ABS/PREL fields and explicit BE size repairs.
@@ -257,10 +258,10 @@ fn object(
             return None;
         }
     }
-    let offset = entry.patch.as_ptr() as usize - loaded.base;
+    let offset = entry.patch().as_ptr() as usize - loaded.base;
     let mut file = bald_input_cache_patch::build_patch_file(
         CachedPatch {
-            patch: entry.patch,
+            patch: entry.patch(),
             patch_file_off: offset,
             entry_mtime_off: CacheEntryRecord::mtime_field_offset(entry.entry_off)?,
             incremental: loaded.incremental,
@@ -308,7 +309,7 @@ fn object(
         // patch_intact above already verified every unchanged proof byte.
         entry.patch_check
     } else {
-        rewritten_blob_check(entry.patch, offset, writes.iter().map(|(at, bytes)| (*at, bytes.as_slice())))?
+        rewritten_blob_check(entry.patch(), offset, writes.iter().map(|(at, bytes)| (*at, bytes.as_slice())))?
     };
     Some(file)
 }
@@ -339,7 +340,7 @@ pub fn build(
     let archive = loaded.index.get(c.cache_path.as_bytes()).filter(|e| e.patch_intact())?;
     let keys = bald_elf_archive_units::RecordedKeys::new(loaded, c.cache_path);
     let recorded_key = |key: &str| keys.get(key);
-    if archive.patch != archive_blob(c.cache_path, &data, |key| recorded_key(key).is_some())? {
+    if archive.patch() != archive_blob(c.cache_path, &data, |key| recorded_key(key).is_some())? {
         return None;
     }
     // Large native members can retain the original mapping. Small archives
@@ -428,7 +429,7 @@ pub fn build(
     combined.member_drifts = (!member_drifts.is_empty()).then(|| member_drifts.into_boxed_slice());
     // Drift facts retain every member's option-sensitive effects.
     combined.entry_mtime_off = CacheEntryRecord::mtime_field_offset(archive.entry_off)?;
-    combined.new_patch_check = blob_check(archive.patch);
+    combined.new_patch_check = blob_check(archive.patch());
     combined.input_size = data.len() as u64;
     combined.data = match source {
         Some(bytes) => bytes.into(),

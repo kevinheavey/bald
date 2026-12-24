@@ -54,14 +54,17 @@ impl<'a> Stage<'a> {
     }
     /// Reuse changed parses on default-library and LTO restarts. Return the
     /// original identities used to commit native archive selection before LTO.
+    /// `ir` gives the renamed view of an LTO summary, and `None` for native data.
     pub fn rewrite(
         &mut self,
         objects: &mut [ParsedCoff<'a>],
-        is_ir: impl Fn(&[u8]) -> bool,
+        is_generated: impl Fn(&[u8]) -> bool,
+        ir: impl Fn(&[u8]) -> Option<&'a [u8]>,
     ) -> Result<Vec<ParsedCoff<'a>>> {
         let originals = objects.to_vec();
         for object in objects {
-            if is_ir(object.data) {
+            let summary = ir(object.data);
+            if is_generated(object.data) || summary.is_some_and(|data| std::ptr::eq(data, object.data)) {
                 continue;
             }
             let key = (object.data.as_ptr() as usize, object.origin.rank(), object.origin.load_order());
@@ -69,7 +72,7 @@ impl<'a> Stage<'a> {
                 *object = rewritten.clone();
                 continue;
             }
-            let replacement = if let Some(data) = (self.rewrite)(object.data) {
+            let replacement = if let Some(data) = summary.or_else(|| (self.rewrite)(object.data)) {
                 let mut parsed =
                     CoffObject::parse(object.name.clone(), data).map_err(bald_error_core::Error::into_anyhow)?;
                 parsed.origin = object.origin;

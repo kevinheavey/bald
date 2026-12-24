@@ -34,11 +34,12 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
     // A shared library whose own references bind through the loader, as
     // they do by default: `-Bsymbolic` and a dynamic list bind some of
     // them directly, which the image does not show.
-    let shared = elf.output_kind == OutputKind::Shared;
+    let kind = elf.output_kind;
+    let shared = kind == OutputKind::Shared;
     if shared && (elf.dynamic.bsymbolic != Bsymbolic::Off || elf.dynamic.dynamic_list.is_some()) {
         return Some("a shared library that binds symbolically is not re-placed");
     }
-    if !matches!(elf.output_kind, OutputKind::Executable | OutputKind::Pie | OutputKind::Shared)
+    if !matches!(kind, OutputKind::Executable | OutputKind::Pie | OutputKind::Shared)
         || elf.script.script_sections.is_some()
         || !elf.dynamic.wrap.is_empty()
         || elf.optimization.emit_relocs
@@ -53,6 +54,10 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
     }
     if elf.linking.retain_symbols.is_some() {
         return Some("re-placement requires an unfiltered global symbol table");
+    }
+    // The numbers count over all the objects' locals.
+    if elf.linking.z_flags.unique_locals {
+        return Some("-z unique-symbol is not re-placed");
     }
     // The report reads every placed code section's flags, new ones included.
     if elf.linking.z_flags.cet.execute_only_report != bald_args_elf::CetReport::None {

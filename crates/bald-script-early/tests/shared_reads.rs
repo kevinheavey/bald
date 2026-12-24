@@ -88,8 +88,14 @@ fn shared_results_match_fresh_evaluations() {
     assert!(failures.iter().all(|&count| count > 1000 && count < 19_000));
 }
 
+/// An unoptimized build needs more than a test thread's 2 MiB for the levels
+/// that are read within each other.
 #[test]
 fn long_chains_that_read_each_symbol_twice() {
+    std::thread::Builder::new().stack_size(16 << 20).spawn(check_long_chains).unwrap().join().unwrap();
+}
+
+fn check_long_chains() {
     const LAST: usize = 20_000;
     let twice = |index| Expr::Bin(BinOp::Sub, Box::new(symbol(index)), Box::new(symbol(index)));
     let last = || (String::from("q"), Expr::Bin(BinOp::Div, Box::new(Expr::Num(1)), Box::new(symbol(LAST))));

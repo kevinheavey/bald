@@ -184,29 +184,4 @@ theorem Twin.exits {n fuel} (a : Twin left right n fuel) :
 
 end Twin
 
-variable {j : Job} {b : ByteArray}
-
-theorem certifyComplete {libs es n} (a : Scope.Agreement j b libs)
-    (called : es.any Event.called) (left : Exits a.left es n) (right : Exits a.right es n) :
-    ∃ limit, ∀ fuel ≥ limit, ∃ cert, certify a n fuel = .ok cert ∧ cert.trace = es := by
-  obtain ⟨limit,all⟩ := Twin.found called left right
-  refine ⟨limit,fun fuel ok => ?_⟩
-  obtain ⟨cert,run,eq⟩ := all fuel ok
-  exact ⟨⟨a,cert⟩,by simp only [certify,run]; rfl,eq⟩
-
-theorem searchComplete {libs es n} (a : Scope.Agreement j b libs)
-    (called : es.any Event.called) (left : Exits a.left es n) (right : Exits a.right es n) :
-    ∃ i, (∀ k < i, certify a n (budget k) = .error exhausted) ∧
-      ∃ cert, certify a n (budget i) = .ok cert ∧ cert.trace = es := by
-  obtain ⟨i,short,cert,run,eq⟩ := Twin.search called left right
-  exact ⟨i,fun k lt => by simp only [certify,short k lt]; rfl,⟨a,cert⟩,by simp only [certify,run]; rfl,eq⟩
-
-theorem sameExitAt {libs n fuel} (a : AgreementAt j b libs n fuel) :
-    a.trace.any Event.called ∧ Exits a.left a.trace n ∧ Exits a.right a.trace n :=
-  a.toTwin.exits
-
-theorem sameExit {libs n} (a : Agreement j b libs n) :
-    a.trace.any Event.called ∧ Exits a.left a.trace n ∧ Exits a.right a.trace n :=
-  sameExitAt a
-
 end LinkReference.Dynamic.Compare.Chain

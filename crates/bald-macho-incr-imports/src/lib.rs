@@ -21,6 +21,8 @@ struct Exports {
     reexported: FxHashSet<Vec<u8>>,
     weak: FxHashSet<Vec<u8>>,
     tlv: FxHashSet<Vec<u8>>,
+    /// Those `reexported` from public libraries, for `-flat_namespace`.
+    inherited: FxHashSet<Vec<u8>>,
 }
 
 /// New bytes by file offset, and fixups by address.
@@ -44,6 +46,8 @@ impl RecordedPaths {
 pub struct DylibSearch<'a> {
     syslibroot: &'a [PathBuf],
     implicit_dylibs: bool,
+    /// `-dead_strip_dylibs`: a library nothing uses is not loaded.
+    drops_unused: bool,
     pub platform: u32,
     overrides: &'a [(String, PathBuf)],
     min_os: Option<u32>,
@@ -62,6 +66,7 @@ impl<'a> DylibSearch<'a> {
             syslibroot,
             overrides,
             implicit_dylibs,
+            drops_unused: false,
             platform,
             min_os: None,
             loader: None,
@@ -74,6 +79,11 @@ impl<'a> DylibSearch<'a> {
         self
     }
     /// Match SDK export directives to the full link's deployment target.
+    pub fn dropping_unused(mut self, drops: bool) -> Self {
+        self.drops_unused = drops;
+        self
+    }
+
     pub fn with_min_os(mut self, min_os: u32) -> Self {
         self.min_os = Some(min_os);
         self
@@ -220,29 +230,11 @@ fn exports(
     let dylib = parse(par, (arch, subtype), context, search, install, Some(needed))?;
     let mut tlv: FxHashSet<Vec<u8>> = dylib.thread_local_exports.iter().cloned().collect();
     let strong_own = bald_macho_stub_prepare::strong_own_exports(&dylib, &dylib.exports);
-    let mut excluded_weak = Vec::new();
     let own_count =
         dylib.inlined.first().map_or(dylib.own_exports, |library| library.exports.start).min(dylib.exports.len());
-    let mut public = FxHashSet::default();
-    // An inlined public library the stub re-exports is its own dylib.
-    let mut inlined = vec![false; dylib.exports.len()];
-    for library in &dylib.inlined {
-        if !library.reexported {
-            excluded_weak.push(library.weak_exports.clone());
-            for index in library.exports.clone() {
-                inlined[index] = true;
-            }
-        } else if search.implicit_dylibs
-            && !library.allowable_clients
-            && bald_macho_dylib_search::is_public_location(&library.install_name)
-        {
-            excluded_weak.push(library.weak_exports.clone());
-            for index in library.exports.clone() {
-                inlined[index] = true;
-                public.insert(dylib.exports[index].clone());
-            }
-        }
-    }
+    let mut inherited = bald_macho_stub_prepare::inlined_public_exports(&dylib);
+    let (inlined, mut public, excluded_weak) =
+        bald_macho_stub_prepare::separate_inlined(&dylib, search.implicit_dylibs);
     // Splitting an inlined public library also splits its weak identities.
     // A weak public copy must not weaken the parent's own strong export.
     let mut weak: FxHashSet<Vec<u8>> = dylib
@@ -269,19 +261,32 @@ fn exports(
             continue;
         }
         if let Some(nested) = parse(par, (arch, subtype), context, search, &name, Some(needed)) {
-            let public_here = search.implicit_dylibs
-                && (under_public
-                    || (bald_macho_dylib_search::is_public_location(&name) && nested.install_name == name));
+            let public_location = bald_macho_dylib_search::is_public_location(&name) && nested.install_name == name;
+            let public_here = search.implicit_dylibs && (under_public || public_location);
+            inherited.extend(bald_macho_stub_prepare::inlined_public_exports(&nested));
+            if public_location && nested.allowable_clients.is_empty() {
+                inherited.extend(nested.exports.iter().cloned());
+            }
+            let (inlined, inlined_public, excluded_weak) =
+                bald_macho_stub_prepare::separate_inlined(&nested, search.implicit_dylibs);
+            public.extend(inlined_public);
             let into = if public_here { &mut public } else { &mut reexported };
             tlv.extend(nested.thread_local_exports);
-            into.extend(nested.exports);
+            into.extend(nested.exports.into_iter().zip(inlined).filter(|(_, inlined)| !inlined).map(|(name, _)| name));
             if !public_here {
-                weak.extend(nested.weak_exports.into_iter().filter(|name| !strong_own.contains(name.as_slice())));
+                weak.extend(
+                    (nested.weak_exports.into_iter().enumerate())
+                        .filter(|(index, name)| {
+                            !strong_own.contains(name.as_slice())
+                                && !excluded_weak.iter().any(|range| range.contains(index))
+                        })
+                        .map(|(_, name)| name),
+                );
             }
             queue.extend(nested.reexported.into_iter().map(|name| (name, public_here)));
         }
     }
-    Some(Exports { own, public, reexported, weak, tlv })
+    Some(Exports { own, public, reexported, weak, tlv, inherited })
 }
 
 fn loader_weak_exports(
@@ -462,12 +467,20 @@ fn find_providers(
         .chain(optional)
         .map(|name| if name.starts_with("_objc_msgSend$") { b"_objc_msgSend".as_slice() } else { name.as_bytes() })
         .collect();
-    let libraries: Vec<Exports> = (image.dylibs.iter())
+    let mut libraries: Vec<Exports> = (image.dylibs.iter())
         .map(|install| {
             exports(par, image.head.target(), context, search, install, &needed)
                 .ok_or_else(|| format!("{install} cannot be read"))
         })
         .collect::<Result<_, String>>()?;
+    let two_level = u32::from_le_bytes(image.head[24..28].try_into().unwrap_or_default()) & 0x80 != 0;
+    if !two_level && libraries.iter().any(|library| !library.inherited.is_empty()) {
+        // As a full link does: a library linked in its own right keeps its exports.
+        let own: FxHashSet<_> = libraries.iter().flat_map(|library| &library.own).cloned().collect();
+        for Exports { reexported, inherited, .. } in &mut libraries {
+            reexported.retain(|name| !(inherited.contains(name) && own.contains(name)));
+        }
+    }
     let mut found = FxHashMap::default();
     'names: for (index, name) in names.iter().chain(optional).enumerate() {
         let required = index < names.len();
@@ -713,6 +726,7 @@ mod tests {
             public: names(public),
             weak: names(weak),
             tlv: names(false),
+            inherited: FxHashSet::default(),
         }
     }
 

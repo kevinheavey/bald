@@ -9,7 +9,6 @@ import subprocess
 import tempfile
 
 from link_dynamic import sections
-from link_libc import INTERP
 from link_libc_mixed import scan
 from link_libc_throw import changed_input, unread_table
 from link_libc_unwind_compare import directory
@@ -44,8 +43,8 @@ def relocations(data, label):
 
 
 def linked(runtime, *inputs):
-    # The runtime is a dynamic library with thread-local variables, and frames that libgcc_s unwinds.
-    return hosted("-rpath", runtime.parent, *inputs, runtime, "-lgcc_s", INTERP)
+    # The runtime has thread-local variables, and frames that libgcc_s unwinds. GNU ld finds both libraries behind it.
+    return hosted("-rpath", runtime.parent, *inputs, runtime)
 
 
 def got_fields(source, path, sites, standard):
@@ -170,7 +169,7 @@ def replay(ref, bald, rustc, libdir, runtime, report, standard):
     inspect(ref, args, obj, path, runtime, standard)
     for linker, extra in [("gnu", ["-fuse-ld=bfd"])] + ([("bald", ["-B./bin/"])] if bald else []):
         other = path.with_suffix("."+linker)
-        run("gcc", *extra, "-pie", "-Wl,-rpath,"+str(libdir), "-o", other, obj, runtime, "-lgcc_s")
+        run("gcc", *extra, "-pie", "-Wl,-rpath,"+str(libdir), "-o", other, obj, runtime)
         execute(other, report)
         compare_linked(ref, other)
     if not report and not standard:

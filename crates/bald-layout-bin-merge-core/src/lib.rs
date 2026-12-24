@@ -337,9 +337,10 @@ impl ExactResult {
     }
 }
 
+/// The result word of a fragment. A shard above 2 GiB gives wrong words here:
+/// `dedup_frags` refuses it once all its fragments are placed.
 #[inline(always)]
 pub fn dedup_result(out: u64, owned: bool) -> u32 {
-    debug_assert!(out < u64::from(DEDUP_OWNED));
     out as u32 | if owned { DEDUP_OWNED } else { 0 }
 }
 
@@ -486,7 +487,7 @@ fn dedup_exact<T: ExactTable, S: Sink, const CHECK_ALIGN: bool>(
 pub fn dedup_fragment_slice_long<'link, const CHECK_ALIGN: bool, const SCAN_H2: bool>(
     own: (&[FragScan], &[LongFrag]),
     data: &'link [u8],
-    table: &mut long_table::Table<'link>,
+    table: &mut long_table::Table,
     output: &[AtomicU32],
     align: u64,
     local: &mut u64,
@@ -500,7 +501,7 @@ pub fn dedup_fragment_slice_long<'link, const CHECK_ALIGN: bool, const SCAN_H2: 
 fn dedup_hashed<S: Sink, const CHECK_ALIGN: bool, const SCAN_H2: bool>(
     (own, long): (&[FragScan], &[LongFrag]),
     data: &[u8],
-    table: &mut long_table::Table<'_>,
+    table: &mut long_table::Table,
     output: &[AtomicU32],
     align: u64,
     local: &mut u64,
@@ -530,7 +531,7 @@ fn publish(slot: &AtomicU32, result: u32) {
 }
 
 #[inline(always)]
-fn prefetch_fragment<const SCAN_H2: bool>(table: &long_table::Table<'_>, next: &FragScan, data: &[u8]) {
+fn prefetch_fragment<const SCAN_H2: bool>(table: &long_table::Table, next: &FragScan, data: &[u8]) {
     table.prefetch(next.h);
     #[cfg(target_arch = "x86_64")]
     if !SCAN_H2 {

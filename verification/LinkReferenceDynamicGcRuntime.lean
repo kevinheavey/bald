@@ -1,5 +1,8 @@
 import LinkReferenceDynamicGcData
-import LinkReferenceDynamicSharedLanguage
+import LinkReferenceDynamicLibcObjects
+import LinkReferenceDynamicTlsBatch
+import LinkReferenceDynamicTlsScope
+import LinkReferenceDynamicCopy
 
 /-! Collection after COMDAT selection and before packing. The source of
 an exception edge is its function. Neither an ordinary FDE nor another
@@ -8,15 +11,6 @@ namespace LinkReference.Dynamic.GcRuntime
 open Relr.Elf Relr.Elf.Objects
 open LinkObjects
 open Relr.Dynamic.Gc (Graph mark)
-
-def requested (inputs : List (Bool × InputFile)) : Except String Bool := do
-  for (_,f) in inputs do
-    let b := f.bytes
-    if number b 16 2 != 1 then continue
-    let f ← readInfoAs 8 1 b
-    if f.sections.any (fun s => s.size > 0 && s.flags &&& 2 != 0 &&
-        (s.flags &&& 0x404 != 0 || LinkArrays.isArray s.kind)) then return true
-  return false
 
 def definitions (p : Libc.Program) :=
   Batch.Common.regular p.files
@@ -109,40 +103,5 @@ def collect (p : Libc.Program) (g : Graph) : Except String Libc.Program := do
   let boot := {p.startup with live := some live, handle := live.contains Batch.Handle.name}
   let helpers := if es.any (·.language == .staticRust) then GcHelpers.omitted p.files marked else []
   return ⟨files,es,classes,boot,table,helpers⟩
-
-/-- A direct DSO can require an executable definition even when none
-of the regular inputs references it. Discarded as-needed files supply
-no roots. LLD uses the live undefined names when retaining libraries. -/
-def demands (files : Selection.Inputs) : Except String (List Name) := do
-  let ds ← (files.direct ++ files.runtime).mapM fun lib => Relr.Dynamic.Mixed.image lib.source
-  let mut live := (ds.take files.direct.length).map (·.dir.soname)
-  for _ in [:ds.length] do
-    let more := (ds.filter (fun d => live.contains d.dir.soname)).flatMap (·.dir.needed)
-    if more.all live.contains then break
-    live := (live ++ more).eraseDups
-  let active := ds.filter (fun d => live.contains d.dir.soname)
-  return ((active.flatMap (·.raw)).filter
-    (fun s => s.shndx == 0 && s.info/16 != 0)).map (·.name) |>.eraseDups
-
-def keys (p : Libc.Program) : Except String (List Selection.Key) :=
-  (p.startup.live.getD []).mapM fun raw => do
-    let (n,v) ← spelling raw
-    return (n,v.map (·.name))
-
-def prepare (flavor : Selection.Order) (inputs : List (Bool × InputFile))
-    (runtime : List InputFile) (abi : List Import) (pie exports : Bool)
-    (rust : Option ByteArray) : Except String (Selection.Inputs × Libc.Program) := do
-  let objects := (inputs.filter fun (_,b) => number b.bytes 16 2 == 1).map (·.2.bytes)
-  let p ← Libc.program objects (← rust.mapM RustStd.read)
-  let initial ← collect p (← graph p pie exports [])
-  let mut current := initial
-  let mut required := []
-  for _ in [:inputs.length+1] do
-    let files ← Selection.prepare flavor inputs runtime none abi {} (some (← keys current))
-    let more ← demands files
-    if more == required then return (files,current)
-    required := more
-    current ← collect p (← graph p pie exports required)
-  throw "unstable application roots"
 
 end LinkReference.Dynamic.GcRuntime

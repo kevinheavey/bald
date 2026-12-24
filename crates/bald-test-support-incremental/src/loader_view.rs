@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 
+use crate::loader_memory::{Memory, counted};
+
 fn readelf(image: &Path, arguments: &[&str]) -> String {
     let out = Command::new("readelf").arg("-W").args(arguments).arg(image).output().unwrap();
     assert!(out.status.success(), "readelf {arguments:?} {}", image.display());
@@ -54,11 +56,12 @@ fn function_bodies(table: &str) -> HashMap<&str, (u64, &str)> {
 
 /// What the loader, and a tool that reads what an image depends on, see of
 /// it: its dynamic symbols with their versions, the versions it requires of
-/// each library, its dynamic section's facts, its segments' kinds and
-/// permissions, its notes, and the names its dynamic relocations bind.
-/// Addresses, table sizes and the order of entries are layout, and not
-/// here; nor is how an import is bound (a slot the loader fills at once or
-/// on the first call).
+/// each library, its dynamic section's facts, its segments' kinds, what
+/// the memory of each section allows, its notes, the names its dynamic
+/// relocations bind, and which word of what each fills. Addresses, table
+/// sizes and the order of entries are layout, and not here; nor is how an
+/// import is bound (a slot the loader fills at once or on the first call),
+/// or how many slots it has.
 pub fn loader_view(image: &Path) -> Vec<String> {
     view_with_symbols(image, &readelf(image, &["-s"]))
 }
@@ -136,7 +139,11 @@ fn view_with_symbols(image: &Path, listing: &str) -> Vec<String> {
             view.push(format!("dynamic {tag}"));
         }
     }
-    for line in readelf(image, &["-l"]).lines() {
+    let listed = readelf(image, &["-S"]);
+    let memory = Memory::new(&listed, symbol_table(listing, ".symtab"));
+    let segments = readelf(image, &["-l"]);
+    view.extend(memory.permissions(&segments));
+    for line in segments.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
         match fields[..] {
             ["TLS", _, _, _, _, size, _, align] => view.push(format!("segment TLS {size} {align}")),
@@ -167,13 +174,23 @@ fn view_with_symbols(image: &Path, listing: &str) -> Vec<String> {
     }
     let relocation =
         |kind: &str| ["R_X86_64_", "R_AARCH64_", "R_RISCV_"].iter().any(|machine| kind.starts_with(machine));
+    let mut words = Vec::new();
     for line in readelf(image, &["-r"]).lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
-        if let [_, _, kind, _, name, ..] = fields[..]
+        if let [word, _, kind, _, name, ref addend @ ..] = fields[..]
             && relocation(kind)
         {
             let copies = if kind.ends_with("_COPY") { " by copy" } else { "" };
             view.push(format!("relocation binds {name}{copies}"));
+            let place = memory.place(u64::from_str_radix(word, 16).unwrap());
+            let addend = addend.concat();
+            // RISC-V has no other relocation for a slot of `.got`.
+            let slot = kind.contains("JUMP_SLO")
+                || kind.contains("GLOB_DAT")
+                || kind == "R_RISCV_64" && addend == "+0" && place == ".got";
+            if !slot {
+                words.push(format!("relocation {kind} fills {place} with {name}{addend}"));
+            }
         } else if let [_, _, "R_X86_64_IRELATIVE" | "R_AARCH64_IRELATIVE" | "R_RISCV_IRELATIVE", ..] = fields[..] {
             view.push("relocation resolves an indirect function".to_owned());
         } else if let [slot, _, kind, addend] = fields[..]
@@ -195,6 +212,7 @@ fn view_with_symbols(image: &Path, listing: &str) -> Vec<String> {
             view.push(format!("{told} ({again})"));
         }
     }
+    view.extend(counted(words));
     view.sort();
     view.dedup();
     view

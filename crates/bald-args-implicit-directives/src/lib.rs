@@ -68,7 +68,7 @@ pub fn apply(
                 elf.linking.ld_lld,
             )
         } else {
-            let text = text.join(&b'\n');
+            let text = bald_script_types::join_versions(&text);
             match &mut elf.dynamic.version_script {
                 Some(version) => version.append_bytes(&text),
                 None => bald_version_script::VersionScript::parse_bytes_with(&text, elf.linking.ld_lld)

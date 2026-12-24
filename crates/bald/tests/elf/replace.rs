@@ -3,9 +3,11 @@
 mod replace_copies;
 mod replace_imports;
 mod replace_leftovers;
+mod replace_pointers;
 mod replace_tls;
 mod replace_tools;
 
+use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
@@ -971,6 +973,58 @@ fn a_link_that_discards_locals_lists_none_of_a_replaced_object() {
     assert_eq!(stdout(&t.path("out"), &[]), stdout(&t.path("fresh"), &[]));
 }
 
+/// `-z unique-symbol` numbers the locals of a name over all the objects,
+/// which an edit of one may number again.
+#[test]
+fn numbered_local_symbols_keep_their_numbers_after_an_edit() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let helper = "static int __attribute__((noinline)) helper(int x)";
+    let b = |body: &str| {
+        format!(
+            "int other(int); {helper} {{ {body} return x * 7 + 2; }}\n\
+             int value(int x) {{ return helper(x) + other(x); }} const char *greet(void) {{ return \"hi\"; }}\n"
+        )
+    };
+    let other = t.pie("c.c", &format!("{helper} {{ return x + 9; }}\nint other(int x) {{ return helper(x); }}\n"));
+    let inputs = [main, t.pie("b.c", &b("")), other];
+    let helpers = |t: &TestDir, image: &str| {
+        let mut command = pie_command(t, image, &["-Wl,-z,unique-symbol"], &inputs);
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0"));
+        let symbols = bald_test_support_base::elf_tools::readelf_stdout(&["-sW"], &t.path(image));
+        let names = symbols.lines().filter_map(|line| line.split_whitespace().nth(7));
+        let mut names: Vec<_> = names.filter(|name| name.starts_with("helper")).map(str::to_owned).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(helpers(&t, "out"), ["helper.0", "helper.1"]);
+    t.pie("b.c", &b("for (int i = 0; i < x; i++) __asm__ volatile(\"nop\");"));
+    assert_eq!(helpers(&t, "out"), helpers(&t, "fresh"));
+}
+
+/// A static image exports nothing, so `--export-dynamic` keeps no unused
+/// function of an edited object either.
+#[test]
+fn a_static_link_that_exports_drops_unused_functions_after_an_edit() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let b = |body: &str| {
+        format!(
+            "int unused_one(int x) {{ return x * 3; }}\n\
+             int value(int x) {{ {body} return x * 5; }} const char *greet(void) {{ return \"hi\"; }}\n"
+        )
+    };
+    let inputs = [main, t.pie("b.c", &b(""))];
+    let kept = |t: &TestDir, image: &str| {
+        let mut command = incremental_driver(t, "cc", &["-static", "-no-pie"], "out", image);
+        command.args(["-Wl,--gc-sections", "-Wl,--export-dynamic"]).args(&inputs);
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0"));
+        bald_test_support_base::elf_tools::readelf_stdout(&["-sW"], &t.path(image)).contains(" unused_one")
+    };
+    assert!(!kept(&t, "out"));
+    t.pie("b.c", &b("for (int i = 0; i < x; i++) __asm__ volatile(\"nop\");"));
+    assert!(!kept(&t, "out") && !kept(&t, "fresh"));
+    assert_eq!(stdout(&t.path("out"), &[]), stdout(&t.path("fresh"), &[]));
+}
+
 #[test]
 fn repeated_hidden_global_replacements_keep_one_current_definition() {
     let Some(mut t) = TestDir::x86_64() else { return };
@@ -1506,6 +1560,91 @@ fn a_renamed_units_function_loses_its_last_use() {
         &[("main", main), ("unita", helper), ("unitb", "int f(int x) { return x + 2; }\n")],
     );
     relink_without(&t, &inputs, "replace", "is not told");
+}
+
+/// A codegen unit comes while a library in rustc's temporary directory moves with it. Without a
+/// soname, the library's path is its name in `DT_NEEDED`, so a patch cannot keep the old one.
+#[test]
+fn a_moved_library_without_a_soname_is_linked_in_full_beside_new_units() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let main = ("main", "int g(int);\nint f(int);\nint main(int c, char **v) { return f(c) + g(c) - 13; }\n");
+    let a = ("unita", "int lib(void);\nint f(int x) { return x * 5 + lib(); }\nint g(int x) { return x + 4; }\n");
+    let edited = ("unita", "int lib(void);\nint f(int x) { return x * 5 + lib(); }\n");
+    let b = ("unitb", "int g(int x) { return x + 4; }\n");
+    let source = t.path("lib.c");
+    std::fs::write(&source, "int lib(void) { return 3; }\n").unwrap();
+    let library = |t: &TestDir, session: &str| {
+        std::fs::create_dir(t.path(session)).unwrap();
+        let library = t.path(session).join("libx.so");
+        output_ok(Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(&library).arg(&source), "gcc");
+        library
+    };
+    let mut inputs = rcgu_build(&mut t, "aaaaaaa", &[main, a]);
+    inputs.push(library(&t, "rustcAAAAAA"));
+    expect_route(link(&t, &inputs, false).1, "full");
+    let mut inputs = rcgu_build(&mut t, "bbbbbbb", &[main, edited, b]);
+    std::fs::remove_dir_all(t.path("rustcAAAAAA")).unwrap();
+    inputs.push(library(&t, "rustcBBBBBB"));
+    let log = expect_route(link(&t, &inputs, false).1, "full");
+    assert!(log.contains("the name of a renamed input can reach the output"), "{log}");
+    assert_eq!(stdout(&t.path("out"), &[]), "");
+}
+
+/// The same library where no unit comes or goes: every input keeps its place, and an edit that
+/// grows another object is one a patch would lay out again.
+#[test]
+fn a_renamed_library_without_a_soname_is_linked_in_full_with_an_edit() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let source = t.path("named.c");
+    std::fs::write(&source, "int named(void) { return 3; }\n").unwrap();
+    let library = |t: &TestDir, name: &str| {
+        let library = t.path(name);
+        output_ok(Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(&library).arg(&source), "gcc");
+        library
+    };
+    let object = t.pie("lib.c", &growing_library("", 0, "hi"));
+    let inputs = [main.clone(), object.clone(), library(&t, "libx1.so")];
+    expect_route(link(&t, &inputs, false).1, "full");
+    std::fs::remove_file(t.path("libx1.so")).unwrap();
+    t.pie("lib.c", &growing_library("", 2, "hello"));
+    let inputs = [main, object, library(&t, "libx2.so")];
+    let log = expect_route(link(&t, &inputs, false).1, "full");
+    assert!(log.contains("the name of a renamed input can reach the output"), "{log}");
+    assert!(stdout(&t.path("out"), &[]).starts_with("hello"));
+}
+
+/// An object can ask for a library by name (`.deplibs`, clang's `#pragma comment(lib, ...)`).
+/// The library is an input of the link, so an edit of the request needs a full link.
+#[test]
+fn an_edited_request_for_a_library_is_linked_in_full() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    for name in ["one", "two"] {
+        let source = t.path(&format!("{name}.c"));
+        let text = format!(
+            "#include <unistd.h>\n__attribute__((constructor)) static void c(void) {{ write(1, \"{name} \", 4); }}\n"
+        );
+        std::fs::write(&source, text).unwrap();
+        let library = t.path(&format!("lib{name}.so"));
+        output_ok(Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(&library).arg(&source), "gcc");
+    }
+    let asks = |name: &str, value: i32| {
+        let request =
+            format!("__asm__(\".section .deplibs,\\\"MS\\\",@0x6fff4c04,1\\n.asciz \\\"{name}\\\"\\n.text\");\n");
+        let request = if name.is_empty() { String::new() } else { request };
+        growing_library(&request, value, "hi")
+    };
+    let search = format!("-L{0} -Wl,-rpath,{0} -Wl,--no-as-needed", t.path("").display());
+    let search: Vec<&str> = search.split(' ').collect();
+    let mut previous = None;
+    // The last edit grows the code alone, but the image has what the object asked for.
+    for (name, value) in [("", 0), ("one", 1), ("two", 1), ("two", 2), ("", 3)] {
+        let object = t.pie("lib.c", &asks(name, value));
+        let (output, log) = personality_link(&t, "lld", &search, &[main.clone(), object], false);
+        assert_eq!(route(&log), "full", "{previous:?} to {name:?}: {log}");
+        let expected = if name.is_empty() { "hi".to_owned() } else { format!("{name} hi") };
+        assert!(output.starts_with(&expected), "{previous:?} to {name:?}");
+        previous = Some(name);
+    }
 }
 
 /// A provider reached in one pass can call back into another dropped section
@@ -2095,6 +2234,34 @@ fn an_edit_of_an_archive_a_thin_one_nests_reaches_the_image() {
             assert_ne!(route(&log), "full", "{log}");
         }
     }
+}
+
+/// The link records the members of an archive that a thin one nests under
+/// the thin archive, where a patch did not look for them: an edit that moved
+/// a weak definition out of one object found no other copy of it, and the
+/// member that still called it jumped to a trap, or to what took its place.
+#[test]
+fn a_weak_definition_moves_to_a_member_of_a_nested_archive() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    let main = t.pie(
+        "main.c",
+        "#include <stdio.h>\nint one(int), two(int);\n\
+         int main(int argc, char **argv) { printf(\"%d\\n\", one(argc) + two(argc)); return 0; }\n",
+    );
+    let unit = |name: &str, shared: &str, add: i32| {
+        format!(
+            "__attribute__((weak, noinline)) int {shared}(int x) {{ return x + {add}; }}\n\
+             int {name}(int x) {{ return {shared}(x) * 3; }}\n"
+        )
+    };
+    let one = t.pie("one.c", &unit("one", "shared", 7));
+    let two = t.pie("two.c", &unit("two", "shared", 7));
+    let nested = pack_archive(&t, "libinner.a", &[two], "pack the nested archive");
+    let outer = t.path("libouter.a");
+    output_ok(Command::new("ar").arg("rcsT").arg(&outer).arg(&nested), "pack the thin archive");
+    let inputs = initial_link([main, one, outer], &t);
+    relink_edit(&mut t, &inputs, "one.c", &unit("one", "other", 700), "full");
 }
 
 /// `--shuffle-sections` orders a table's members by the seed, the table's
@@ -3102,6 +3269,43 @@ fn the_loader_view_tells_images_apart() {
     ] {
         assert!(more.iter().any(|line| *line == expected), "no {expected:?} in {more:#?}");
     }
+
+    // What the program would only show by a fault it does not have: which
+    // memory it may write, and the word a relocation fills.
+    let lib = t.pie("lib.c", "int datum = 1;\nint *const table[2] = {0, &datum};\n");
+    output_ok(driver(&t, "cc").arg("-shared").arg(&lib).arg("-o").arg(t.path("lib.so")), "link");
+    let whole = std::fs::read(t.path("lib.so")).unwrap();
+    let plain = loader_view(&t.path("lib.so"));
+    let changed = |edit: &dyn Fn(&mut [u8])| {
+        let mut bytes = whole.clone();
+        edit(&mut bytes);
+        std::fs::write(t.path("changed.so"), bytes).unwrap();
+        let view = loader_view(&t.path("changed.so"));
+        let only = |a: &[String], b: &[String]| a.iter().filter(|line| !b.contains(line)).cloned().collect::<Vec<_>>();
+        (only(&view, &plain), only(&plain, &view))
+    };
+    let headers = Le::get_at::<u64>(&whole, 32) as usize;
+    let header = |kind: u32, flags: u32| {
+        (0..usize::from(Le::get_at::<u16>(&whole, 56)))
+            .map(|index| headers + 56 * index)
+            .find(|&at| Le::get_at::<u32>(&whole, at) == kind && Le::get_at::<u32>(&whole, at + 4) == flags)
+            .unwrap()
+    };
+    let (more, _) = changed(&|bytes| Le::put_at(bytes, header(1, 5) + 4, 7u32));
+    assert!(more.contains(&"segment LOAD lets .text be written".to_owned()), "{more:#?}");
+    let (more, _) = changed(&|bytes| Le::put_at(bytes, header(1, 6) + 4, 7u32));
+    assert!(more.contains(&"segment LOAD lets .data be run".to_owned()), "{more:#?}");
+    let (more, fewer) = changed(&|bytes| Le::put_at(bytes, header(0x6474_e552, 4) + 40, 0u64));
+    assert!(more.contains(&"segment GNU_RELRO leaves out .dynamic".to_owned()), "{more:#?}");
+    assert!(fewer.contains(&"segment GNU_RELRO protects table".to_owned()), "{fewer:#?}");
+    let view = Elf64View::parse(&whole).unwrap();
+    let records = view.sections().find(|section| view.section_name_eq(*section, b".rela.dyn")).unwrap();
+    let named = (records.file_range(whole.len()).unwrap().step_by(24))
+        .find(|&at| Le::get_at::<u32>(&whole, at + 8) == 1)
+        .unwrap();
+    let (more, fewer) = changed(&|bytes| Le::put_at(bytes, named + 16, 8u64));
+    assert_eq!(more, ["relocation R_X86_64_64 fills table+0x8 with datum+8 (1)"]);
+    assert_eq!(fewer, ["relocation R_X86_64_64 fills table+0x8 with datum+0 (1)"]);
 }
 
 #[test]
@@ -3329,7 +3533,8 @@ fn grown_data_moves_with_the_objects_that_read_it() {
     let inputs = [main, other, t.path("data.o"), t.path("libplugin.so")];
     let relink = |t: &TestDir, image: &str, more: &[&str]| {
         let mut command = driver(t, "cc");
-        command.args(["-pie", "-rdynamic", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork", "-Wl,-rpath,$ORIGIN"]);
+        // (`-rdynamic` would export `_end` too, and a patch cannot move it.)
+        command.args(["-pie", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork", "-Wl,-rpath,$ORIGIN"]);
         let cache = if image == "out" { t.path("cache") } else { "0".into() };
         let out = command.args(more).arg("-o").arg(t.path(image)).args(&inputs).env("BALD_CACHE", cache).output();
         let out = out.unwrap();
@@ -4988,6 +5193,34 @@ fn check_shared_replacement(t: &TestDir, inputs: &[PathBuf]) {
     compare_shared(t, inputs);
 }
 
+/// A library without a global offset table has no room for a patch at the
+/// end of one. A constant table, a slot and a thread-local block's first
+/// contents then came to be writable for good, where a full link has the
+/// loader protect them.
+#[test]
+fn what_the_loader_protects_stays_so_without_a_global_offset_table() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    let pic = [FLAGS, &["-fPIC", "-ftls-model=local-dynamic"]].concat();
+    let table = "static int one;\nint *const table[] = { &one, &one, &one };\n";
+    let block = "static __thread int block[4] = { 1, 2, 3, 4 };\nint *where(int x) { return &block[x]; }\n";
+    let slot = "extern int other(int);\nint (*pick(void))(int) { return other; }\n";
+    for added in [table, block, slot] {
+        let mut t = TestDir::new();
+        let source = |more: &str| {
+            format!("static int zero;\nint *const first[] = {{ &zero }};\nint kept(int x) {{ return x + 1; }}\n{more}")
+        };
+        let lib = t.obj("lib.c", &source(""), &pic);
+        let flags = ["-shared", "-nostdlib"];
+        let inputs = [lib];
+        expect_route(driver_relink(&t, &flags, "libuse.so", "libuse.so", &inputs), "full");
+        assert!(!readelf("-S", &t.path("libuse.so")).contains(" .got "), "a global offset table");
+        t.obj("lib.c", &source(added), &pic);
+        driver_relink(&t, &flags, "libuse.so", "libuse.so", &inputs);
+        driver_relink(&t, &flags, "libuse.so", "fresh.so", &inputs);
+        assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
+    }
+}
+
 /// A GNU link of a shared library binds a protected export locally (GNU ld
 /// PR 33260), its address included: an edit to an object that takes one is
 /// re-placed, as one that only calls it is, and loads as a full link does.
@@ -5396,6 +5629,57 @@ fn an_input_that_moves_between_directories_relinks_as_a_fresh_link_would() {
     link("a", "out");
     let (output, log) = link("b", "out");
     assert_eq!(output, link("b", "fresh").0, "{log}");
+}
+
+/// GCC compiles into `/tmp/ccXXXXXX.o`: every link names every input anew.
+/// The patch's record of an object follows it through links that change
+/// another object, or none. One left under the old name, the object's next
+/// edit was written over what the full link put there, which nothing runs
+/// any more: the program kept the edit that was undone.
+#[test]
+fn inputs_named_anew_by_every_link_relink_as_a_fresh_link_would() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let compile = |source: &str, path: &str| {
+        t.write("src.c", source);
+        Command::new("cc").args(["-c", "-o"]).arg(t.path(path)).arg(t.path("src.c")).checked_output();
+    };
+    let f = |name: &str, body: &str| compile(&format!("int {name}(int x) {{ {body} return x; }}\n"), name);
+    let main = "#include <stdio.h>\nint f(int); int g(int); int h(int);\n\
+        int main(void) { printf(\"%d %d %d\\n\", f(1), g(2), h(3)); return 0; }\n";
+    compile(main, "main");
+    let count = std::cell::Cell::new(0);
+    // `f` and `g` are objects, `h` the member of an archive.
+    let link = |image: &str| {
+        count.set(count.get() + 1);
+        let at = |name: &str| t.path(&format!("cc{:03}{name}", count.get()));
+        for name in ["main", "f", "g"] {
+            std::fs::copy(t.path(name), at(&format!("{name}.o"))).unwrap();
+        }
+        std::fs::copy(t.path("h"), t.path("h.o")).unwrap();
+        Command::new("ar").arg("rcsD").arg(at("h.a")).arg(t.path("h.o")).checked_output();
+        let mut command = incremental_driver(&t, "cc", &[], "out", image);
+        run_linked(command.args(["main.o", "f.o", "g.o", "h.a"].map(at)), &t.path(image))
+    };
+    const GROWN: &str = "x = x * 2 + 1; x = x * 3; x = x * 5 + 2;";
+    for edited in ["f", "h"] {
+        for unrelated in [None, Some("g")] {
+            for name in ["f", "g", "h"] {
+                f(name, "");
+            }
+            let _ = std::fs::remove_file(t.path("out"));
+            link("out");
+            f(edited, GROWN);
+            let grown = expect_route(link("out").1, "replace");
+            if let Some(name) = unrelated {
+                f(name, "x = x + 7;");
+            }
+            let (between, second) = link("out");
+            assert_eq!(between, link("fresh").0, "{edited} {unrelated:?}\n{grown}{second}");
+            f(edited, "");
+            let (output, log) = link("out");
+            assert_eq!(output, link("fresh").0, "{edited} {unrelated:?}\n{second}{log}");
+        }
+    }
 }
 
 /// A function identical code folding put at its twin's address keeps that
@@ -6239,7 +6523,10 @@ thing: .fill {n},8,5
                 ),
                 &[],
             );
-            let (output, result) = t.link(&["--no-fork", "--no-relax", mode, "--incremental", "--stats"]);
+            // Without a table, only what the loader need not protect may move.
+            let relro = if mode == "-pie" { "relro" } else { "norelro" };
+            let options = ["--no-fork", "--no-relax", mode, "-z", relro, "--incremental", "--stats"];
+            let (output, result) = t.link(&options);
             let log = String::from_utf8_lossy(&result.stderr);
             assert!(result.status.success(), "{log}");
             assert_eq!(route(&log), if i == 0 { "full" } else { "replace" }, "{log}");
@@ -6298,7 +6585,7 @@ syscall
             let output = t.path("out");
             let log = checked_log(
                 Command::new(&linker)
-                    .args(["--no-fork", "-static", "--incremental", "--stats", "-o"])
+                    .args(["--no-fork", "-static", "-z", "norelro", "--incremental", "--stats", "-o"])
                     .arg(&output)
                     .arg(input),
             );

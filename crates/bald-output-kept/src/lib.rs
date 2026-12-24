@@ -175,6 +175,12 @@ fn available_room(layout: &Layout<'_>) -> bald_elf_replace_room::Room {
         let slots = table.size.checked_sub(size).filter(|&slots| slots >= layout.synthetic.got.size)?;
         (slots - layout.synthetic.got.size < 4096).then_some(Protected { address: table.addr + slots, capacity: size })
     });
+    // Nor may they fall back where there is no table to end in room, and the
+    // loader protects other sections.
+    let dynamic = &layout.dynamic;
+    let room = room.or_else(|| {
+        (table.is_none() && dynamic.relro_size != 0).then_some(Protected { address: dynamic.relro_addr, capacity: 0 })
+    });
     let loaded = |section: &&bald_layout_merge_types::OutputSection| {
         section.flags & bald_elf_types::SHF_ALLOC != 0 && section.size != 0
     };

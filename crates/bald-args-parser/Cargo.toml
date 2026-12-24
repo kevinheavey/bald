@@ -41,6 +41,7 @@ bald-args-pe-gnu.workspace = true
 bald-args-parse-a.workspace = true
 bald-args-parse-b.workspace = true
 bald-args-parse-c.workspace = true
+bald-args-plain.workspace = true
 bald-args-pe-lld.workspace = true
 
 [lints]

@@ -2,7 +2,7 @@
 use bald_cache_codec::{Cursor, write_blob, write_u64, write_usize};
 use bald_macho_dylib::{Inlined, MachoDylib};
 
-const MAGIC: &[u8; 8] = b"BTBDWIR3";
+const MAGIC: &[u8; 8] = b"BTBDWIR4";
 
 pub(crate) fn encode(row: &MachoDylib, identity: u64, key: &[u8; 32]) -> Vec<u8> {
     let mut payload = Vec::new();
@@ -43,6 +43,7 @@ pub(crate) fn encode(row: &MachoDylib, identity: u64, key: &[u8; 32]) -> Vec<u8>
         write_u64(&mut payload, u64::from(library.current_version));
         write_u64(&mut payload, u64::from(library.reexported));
         write_u64(&mut payload, u64::from(library.allowable_clients));
+        write_u64(&mut payload, u64::from(library.app_extension_unsafe));
     }
     let mut bytes = Vec::with_capacity(80 + payload.len());
     bytes.extend_from_slice(MAGIC);
@@ -83,7 +84,7 @@ pub(crate) fn decode(bytes: &[u8], identity: u64, key: &[u8; 32]) -> Option<Mach
     if parent_umbrella.len() > 1 {
         return None;
     }
-    let inlined = input.list::<88, _>(|input| {
+    let inlined = input.list::<96, _>(|input| {
         let install_name = input.string()?;
         let exports = input.num()?..input.num()?;
         let weak_exports = input.num()?..input.num()?;
@@ -97,6 +98,7 @@ pub(crate) fn decode(bytes: &[u8], identity: u64, key: &[u8; 32]) -> Option<Mach
             current_version: u32::try_from(input.word()?).ok()?,
             reexported: input.flag()?,
             allowable_clients: input.flag()?,
+            app_extension_unsafe: input.flag()?,
         })
     })?;
     let mut last = [0; 3];

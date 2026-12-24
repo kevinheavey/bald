@@ -866,9 +866,9 @@ pub fn start_stop_spells(section: &[u8], suffix: &[u8]) -> bool {
 /// undefined, so a weak reference to it reads 0.
 pub fn is_other_iplt_bound(name: &[u8], rela: bool) -> bool {
     if rela {
-        matches!(name, b"__rel_iplt_start" | b"__rel_iplt_end")
+        name == b"__rel_iplt_start" || name == b"__rel_iplt_end"
     } else {
-        matches!(name, b"__rela_iplt_start" | b"__rela_iplt_end")
+        name == b"__rela_iplt_start" || name == b"__rela_iplt_end"
     }
 }
 

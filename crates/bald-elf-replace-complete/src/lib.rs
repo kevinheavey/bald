@@ -252,13 +252,7 @@ pub fn complete<'a>(
                 None => Old::default(),
             };
             old.takes = takes;
-            changed.push(Changed {
-                key,
-                rekey: None,
-                hash: bald_input_fingerprint::probe_hash(held.data),
-                object,
-                old,
-            });
+            changed.push(Changed { key, hash: bald_input_fingerprint::probe_hash(held.data), object, old });
         }
     }
 }
@@ -270,9 +264,9 @@ pub struct Bindings {
     pub imports: Vec<NewImport>,
     /// The imports an earlier patch added that the patch takes out.
     pub unimported: Vec<Vec<u8>>,
-    /// A data bound the image exports that a shared library of the link
-    /// refers to.
-    pub library_bound: Option<Vec<u8>>,
+    /// The ends of the text, data and BSS ranges that the image exports, in
+    /// order.
+    pub exported_bounds: Vec<Vec<u8>>,
 }
 /// Changes to bindings outside the rewritten objects require a full link.
 /// Returns whether no object the image holds uses one of its bound symbols,
@@ -452,16 +446,19 @@ pub fn transitions<'s>(
     let copied = image.copied_imports(par, &undefined.iter().map(Vec::as_slice).collect())?;
     undefined.retain(|name| !defined.contains_key(name) || copied.contains_key(name) || wanted.contains(name));
     let imports = image.imports(par, &undefined.iter().map(Vec::as_slice).collect());
-    // A shared library's reference to a data bound binds to the image's
-    // export, which a patch that moves data past the bounds leaves
-    // describing less. The libraries are read only where the image exports
-    // one.
-    let exported = image.exports(par, &bald_elf_replace_plan::DATA_BOUNDS.into_iter().collect());
-    let library_bound = if exported.is_empty() { None } else { shelf.others.bound_by_libraries(par, &exported)? };
+    // What a program exports, a library can read that the link never saw, such
+    // as a plugin. An object's own `end` has a type, the linker's none.
+    let ends = bald_elf_replace_plan::DATA_ENDS.into_iter().chain(bald_elf_replace_plan::TEXT_ENDS).collect();
+    let mut exported_bounds: Vec<_> = image.exports(par, &ends).into_iter().collect();
+    exported_bounds.retain(|name| {
+        let symbol = bounds.get(name).copied().flatten();
+        symbol.is_none_or(|symbol| symbol.kind() == bald_elf_types::STT_NOTYPE)
+    });
+    exported_bounds.sort_unstable();
     let mut queried = undefined;
     queried.extend(visible.iter().cloned());
     if queried.is_empty() {
-        return Ok(Bindings { bounds_unused: unused, imports: Vec::new(), unimported, library_bound });
+        return Ok(Bindings { bounds_unused: unused, imports: Vec::new(), unimported, exported_bounds });
     }
     let dsos = shelf.others.dsos(par, &queried)?;
     let strong = |name: &[u8]| {
@@ -561,7 +558,7 @@ pub fn transitions<'s>(
         }
     }
     imported.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Bindings { bounds_unused: unused, imports: imported, unimported, library_bound })
+    Ok(Bindings { bounds_unused: unused, imports: imported, unimported, exported_bounds })
 }
 
 /// Whether the object `key` named `name` in the cached link or as a patch
@@ -584,6 +581,6 @@ fn previously_named(
     let confirm = bald_input_name::name_confirm(shelf.keys, name);
     // `key` is the stable form, a codegen unit's session dropped.
     bald_elf_replace_old::recorded(par, shelf.loaded, key).is_some_and(|entry| {
-        entry.meta.iter().any(|meta| meta.len as usize == name.len() && meta.h == hash && meta.c == confirm)
+        entry.meta().iter().any(|meta| meta.len as usize == name.len() && meta.h == hash && meta.c == confirm)
     })
 }

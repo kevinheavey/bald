@@ -289,6 +289,10 @@ pub fn update(
         .map_err(|e| format!("{}: {e:#}", object.name))?
         .pop()
         .ok_or("no PDB module was built")?;
+        // Only a full link prints what it warns about.
+        if let Some(warning) = input.warnings.first() {
+            return Err(format!("{}: {warning}", object.name));
+        }
         if !input.frame_data.is_empty() || !input.old_fpo.is_empty() {
             return Err(format!("{}: a patch does not add x86 frame data to the PDB", object.name));
         }
@@ -399,10 +403,18 @@ pub fn update(
     };
     let mut linker = linker::edits(state, &numbers, objects, layouts, image, imported, &library, pdb_input.coff_groups);
     linker::common(state, &numbers, bindings.common, &mut linker, pdb_input.coff_groups)?;
+    let patched = linker::Patched(image);
+    let patched = bald_pe_pdb_chunks::Image::parse(&patched);
+    let kept = |jump: &_| patched.as_ref().is_some_and(|image| linker::has_jump(state, image, jump));
+    let jumps = bald_pdb_incremental_jumps::Jumps {
+        new: patched.as_ref().map_or_else(Vec::new, |image| linker::jumps(state, layouts, image)),
+        kept: Some(&kept),
+    };
     phase("pe-replace-pdb-linker");
     let replacing = bald_pdb_incremental::incremental::Replacing {
         uses: pdb_input.uses,
         linker,
+        jumps,
         moved: pdata::moved_all(par, state, headers, image, &numbers),
         servers: pdb_input.servers.to_vec(),
     };

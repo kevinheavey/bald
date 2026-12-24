@@ -375,7 +375,7 @@ pub struct Fingerprint {
 
 /// A hash of an object's loaded note sections' bytes, in their order: its
 /// GNU properties, which a link merges into the image's, among them. Its
-/// lowest bit says whether it has a section `bald_elf64_view::uncopied` by a
+/// lowest bit says whether it has a section `bald_elf64_uncopied::uncopied` by a
 /// patch, or one of its `bald_elf64_view::own_tables`.
 pub fn notes<'a>(sections: impl Iterator<Item = &'a [u8]>, unpatched: bool) -> u64 {
     let hash = sections.fold(FNV_OFFSET, |hash, bytes| mix_bytes(hash ^ bytes.len() as u64, bytes));
@@ -811,7 +811,7 @@ fn fingerprint_keeping(data: &[u8], mode: Mode<'_>) -> Option<Fingerprint> {
                 data.get(usize::try_from(rd_u64(&e[..], 24)?).ok()?..)?
                     .get(..usize::try_from(rd_u64(&e[..], 32)?).ok()?)
             });
-        let unpatched = bald_elf64_view::uncopied::any(view) || bald_elf64_view::own_tables::any(view, data);
+        let unpatched = bald_elf64_uncopied::any(view) || bald_elf64_view::own_tables::any(view, data);
         let notes = notes(loaded_notes, unpatched);
         Some(Fingerprint {
             tls_shape,

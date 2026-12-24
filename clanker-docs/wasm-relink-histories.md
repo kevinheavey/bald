@@ -15,7 +15,8 @@ and links each version through the cache and from scratch.
 
 The programs have COMDATs, merged strings, constructors with priorities, exceptions, indirect calls, jump
 tables, thread-locals, WebAssembly globals, custom sections, sections with `__start_` and `__stop_`, weak
-and hidden symbols, imports, and archives of which two may define the same names. Edits also
+and hidden symbols, imports, data that only the host reads, by its export, and archives of which two may
+define the same names. Edits also
 toggle link flags. The generator makes no `-r` files, bitcode or mutable-globals imports.
 
 ## What it found

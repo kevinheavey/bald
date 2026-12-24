@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 mod reexports;
 mod tbd_v5;
 mod yaml;
-use bald_macho_fat::{fat_slice_for, is_fat};
-use bald_macho_read::{array_bounds, command_iter, filetype, read_at, validate_string_table};
+use bald_macho_fat::dylib_slice;
+use bald_macho_read::{array_bounds, command_iter, read_at, validate_string_table};
+use bald_macho_tbd_json_schema::values::is_json_tbd;
 use bald_macho_types::{
     DyldInfoCommand, DylibCommand, LC_DYLD_EXPORTS_TRIE, LC_DYLD_INFO, LC_DYLD_INFO_ONLY, LC_ID_DYLIB,
-    LC_REEXPORT_DYLIB, LC_SUB_CLIENT, LC_SUB_FRAMEWORK, LC_SYMTAB, LinkeditDataCommand, MH_BUNDLE, MH_DYLIB,
-    MH_DYLIB_STUB, MH_EXECUTE, MachHeader64, SymtabCommand,
+    LC_REEXPORT_DYLIB, LC_SUB_CLIENT, LC_SUB_FRAMEWORK, LC_SYMTAB, LinkeditDataCommand, MH_BUNDLE, MH_EXECUTE,
+    MachHeader64, SymtabCommand,
 };
 /// A shared library on the link line: its install name (recorded as an
 /// `LC_LOAD_DYLIB` dependency) and the set of symbols it exports.
@@ -78,6 +79,8 @@ pub struct Inlined {
     pub reexported: bool,
     /// It names allowable clients, which ld64 never links implicitly.
     pub allowable_clients: bool,
+    /// Its own document says that application extensions may not use it.
+    pub app_extension_unsafe: bool,
 }
 pub fn parse_dylib_bytes(
     name: &str,
@@ -103,26 +106,16 @@ pub fn parse_loader_bytes(
 /// Binary LC_RPATH or target-filtered v5 stub paths, unexpanded. Only a re-export that is not found otherwise
 /// needs them, so they are read on that miss rather than with the exports.
 pub fn rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>, arch: Option<&str>) -> Vec<Vec<u8>> {
-    if tbd_v5::is_json_tbd(whole) {
+    if is_json_tbd(whole) {
         return bald_macho_tbd_json_schema::rpaths(whole, arch).into_iter().map(String::into_bytes).collect();
     }
     bald_macho_tbd_policy::binary_rpaths(whole, cputype, subtype)
 }
-fn dylib_slice<'a, const EXECUTABLE: bool>(
-    name: &str,
-    whole: &'a [u8],
-    cputype: i32,
-    subtype: Option<i32>,
-) -> Result<&'a [u8]> {
-    let data = if is_fat(whole) { fat_slice_for(name, whole, cputype, subtype)? } else { whole };
-    let kind = filetype(data);
-    if !matches!(kind, MH_DYLIB | MH_DYLIB_STUB) && !(EXECUTABLE && matches!(kind, MH_EXECUTE | MH_BUNDLE)) {
-        bail!("{name}: not a Mach-O {}", if EXECUTABLE { "executable" } else { "dylib" });
-    }
-    Ok(data)
+fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
+    read_dylib(name, data, cputype).map_err(|error| bald_macho_read::error_in(name, error))
 }
 
-fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
+fn read_dylib(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
     let hdr: MachHeader64 = bald_macho_read::read_header(data)?;
     let arm = hdr.magic == bald_macho_types::MH_MAGIC;
     if hdr.cputype != cputype {
@@ -180,26 +173,19 @@ fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<Macho
                     reexported.push(dylib_name);
                 }
             }
-            LC_DYLD_INFO_ONLY | LC_DYLD_INFO => {
-                let di: DyldInfoCommand = read_at(command, 0, "LC_DYLD_INFO")?;
+            LC_DYLD_INFO_ONLY | LC_DYLD_INFO | LC_DYLD_EXPORTS_TRIE => {
+                let (start, size) = if lc.cmd == LC_DYLD_EXPORTS_TRIE {
+                    let trie: LinkeditDataCommand = read_at(command, 0, "LC_DYLD_EXPORTS_TRIE")?;
+                    (trie.dataoff as usize, trie.datasize as usize)
+                } else {
+                    let info: DyldInfoCommand = read_at(command, 0, "LC_DYLD_INFO")?;
+                    (info.export_off as usize, info.export_size as usize)
+                };
                 has_export_trie = true;
-                if di.export_size > 0 {
-                    let s = di.export_off as usize;
-                    let e = array_bounds::<1>(data, s, di.export_size as usize, "export trie")?;
-                    let names = bald_macho_export_trie::decode(&data[s..e])
+                if size > 0 {
+                    let end = array_bounds::<1>(data, start, size, "export trie")?;
+                    let names = bald_macho_export_trie::decode(&data[start..end])
                         .with_context(|| format!("{name}: malformed export trie"))?;
-                    exports.extend(names.all);
-                    weak_exports.extend(names.weak);
-                    thread_local_exports.extend(names.tlv);
-                }
-            }
-            LC_DYLD_EXPORTS_TRIE => {
-                let trie: LinkeditDataCommand = read_at(command, 0, "LC_DYLD_EXPORTS_TRIE")?;
-                has_export_trie = true;
-                if trie.datasize > 0 {
-                    let start = trie.dataoff as usize;
-                    let end = array_bounds::<1>(data, start, trie.datasize as usize, "export trie")?;
-                    let names = bald_macho_export_trie::decode(&data[start..end])?;
                     exports.extend(names.all);
                     weak_exports.extend(names.weak);
                     thread_local_exports.extend(names.tlv);
@@ -214,7 +200,7 @@ fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<Macho
     }
     let install_name = match install_name {
         Some(install_name) => install_name,
-        None if matches!(filetype(data), MH_EXECUTE | MH_BUNDLE) => name.to_owned(),
+        None if matches!(bald_macho_read::filetype(data), MH_EXECUTE | MH_BUNDLE) => name.to_owned(),
         None => bail!("{name}: dylib missing LC_ID_DYLIB load command"),
     };
     // An export command is authoritative even when it exports nothing.
@@ -281,7 +267,7 @@ pub fn is_tbd(data: &[u8]) -> bool {
     let head = data[..data.len().min(64)].trim_ascii_start();
     head.starts_with(b"--- !tapi-tbd")
         || (head.starts_with(b"---") && memchr::memmem::find(head, b"\narchs:").is_some())
-        || tbd_v5::is_json_tbd(data)
+        || is_json_tbd(data)
 }
 pub fn parse_tbd_bytes(
     path: &Path,
@@ -298,7 +284,8 @@ fn parse_tbd_bytes_impl<const EXPORTS: bool, const IMPLICIT: bool>(
     keep: &dyn Fn(&[u8]) -> bool,
 ) -> Result<MachoDylib> {
     let text = std::str::from_utf8(data).with_context(|| format!("reading {}", path.display()))?;
-    parse_tbd_text_impl::<EXPORTS>(text, arch, keep, IMPLICIT)
+    (bald_macho_tbd_policy::ensure_whole(text, is_json_tbd(data)))
+        .and_then(|()| parse_tbd_text_impl::<EXPORTS>(text, arch, keep, IMPLICIT))
         .with_context(|| format!("{}: cannot parse text stub", path.display()))
 }
 pub fn parse_tbd_implicit(
@@ -331,7 +318,7 @@ fn parse_tbd_text_impl<const EXPORTS: bool>(
     keep: &dyn Fn(&[u8]) -> bool,
     implicit: bool,
 ) -> Result<MachoDylib> {
-    if tbd_v5::is_json_tbd(text.as_bytes()) {
+    if is_json_tbd(text.as_bytes()) {
         return tbd_v5::parse::<EXPORTS>(text, arch, keep, implicit);
     }
     if !bald_macho_tbd_syntax::properties::has_properties(text)

@@ -96,6 +96,7 @@ def Context.table (c : Context) (at_ : Std.HashMap Key Nat) (own : Array Symbol)
       if s.kind == 10 && s.isLocal then
         if let some v := c.moved at_ i s then resolvers := resolvers.insert s.name ((v,s)::resolvers.getD s.name [])
   let mut count := 0
+  let mut present : Std.HashSet Row' := {}
   for (s,n) in c.symbols.toList.zipIdx do
     if n == 0 || s.kind == 3 then continue
     if s.kind == 4 then
@@ -138,6 +139,7 @@ def Context.table (c : Context) (at_ : Std.HashMap Key Nat) (own : Array Symbol)
       let some t := ts.find? named | wrong part s!"`{text s.name}' has another binding"
       must (c.contains s) part s!"`{text s.name}' is not in its section"
       expected := expected.insert key (ts.erase t)
+      present := present.insert key
       count := count+1
     | none =>
       -- A variable of a shared library with a copy in the program.
@@ -168,8 +170,16 @@ def Context.table (c : Context) (at_ : Std.HashMap Key Nat) (own : Array Symbol)
   for s in shared do
     if let some t := variables.find? fun t => s.kind != 6 && t.name != s.name && s.value < t.value+t.size && t.value < s.value+s.size then
       wrong part s!"`{text s.name}' and `{text t.name}' overlap"
-  for (_,ts) in expected.toList do
+  -- Bald as GNU ld leaves out the local names of folded functions, except for those of one.
+  let mut spared : Std.HashSet Row' := {}
+  if c.linker != .lld then
+    for (_,ks) in (c.crowds at_).toList do
+      let rows := ks.map fun (i,j) => (((c.units[i]?).map (·.object.symbols)).getD #[]).toList.filterMap fun s =>
+        if !s.isLocal || s.sect != j+1 || s.name.isEmpty || s.kind == 3 then none else (c.moved at_ i s).map (rowOf s)
+      if rows.any fun r => r.all present.contains then spared := spared.insertMany rows.flatten
+  for (row,ts) in expected.toList do
     for s in ts do
+      if s.isLocal && spared.contains row then continue
       let optional := s.isLocal && (!want.locals || temporary s.name && !want.temporaries) || temporary s.name
       must (optional || s.sect == absolute) part s!"missing `{text s.name}'"
   for (_,ts) in loose.toList do

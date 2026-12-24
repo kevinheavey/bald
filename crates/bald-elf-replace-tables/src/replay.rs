@@ -215,7 +215,7 @@ fn empty_plan(par: &Par, image: &Image<'_>) -> Plan {
         recorded_order: &|_| None,
         promotions: &[],
         template: None,
-        library_bound: None,
+        exported_bounds: &[],
     };
     let none = Cursor::new(0, 0, 0).unwrap();
     let mut areas = Areas { code: none, rodata: none, data: none, relro: none, room: 0 };

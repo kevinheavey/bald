@@ -8,6 +8,7 @@
 "Slice.Insts.CoreCmpPartialOrdSlice.lt" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Option Bool) (p : T × T) => if known.isSome then ok known else do let less ← cmpPartialOrdInst.lt p.1 p.2; if less then ok (some true) else do let more ← cmpPartialOrdInst.lt p.2 p.1; if more then ok (some false) else ok none) none; ok (first.getD (decide (a.val.length < b.val.length)))"
 "Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = "fail"
 "U64.Insts.CoreOpsArithDivNonZeroU64NonZeroU64InnerU64.div" = "fun x y => do let d ← core.num.nonzero.NonZero.get core.num.nonzero.ZeroablePrimitiveU64 y; x / d"
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
 # A byte that starts a UTF-8 character, or either end of the string.
 "core.str.Str.is_char_boundary" = "fun s i => ok (match s.val[i.val]? with | some b => i.val == 0 || b.val < 128 || 192 ≤ b.val | none => i.val == s.val.length)"
 
@@ -31,6 +32,39 @@ modules = { Straight = [], StubBytes = [], LeFields = [], MachoBranch = ["retarg
 roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen", "crate::table::write_table", "crate::imports::read_import", "crate::imports::set_weak", "crate::relink::link_page", "crate::table::replace_imports", "crate::decode_auth"]
 cases = "MachoChainCases"
 modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked", "linked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"], MachoChainRecord = ["put_segment"], MachoChainTable = ["segments_table"], MachoChainWhole = ["write_table"], MachoChainRead = ["laid_reads"], MachoChainPatchRows = ["read", "strength"], MachoChainRelink = ["link_page"], MachoChainReplace = ["replace_imports"], MachoChainAuth = ["decoded"] }
+
+[macho-read]
+roots = ["crate::pairs::paired_relocations", "{impl core::iter::traits::iterator::Iterator for crate::pairs::PairedRelocations<_>}::next"]
+include = ["bald_macho_types::_"]
+cases = "MachoPairCases"
+modules = { Straight = [], IteratorStream = [], LoopRounds = [], MachoRelocRows = [], MachoRelocPairs = ["pairs_exact"] }
+
+[macho-reloc-field]
+roots = ["crate::arm64::apply", "crate::x86_64::apply", "crate::difference::store"]
+include = ["bald_aarch64_encoding::_", "bald_macho_chain_encoding::decode_auth", "bald_macho_chain_encoding::Auth", "bald_macho_types::_"]
+cases = "MachoRelocCases"
+
+[macho-reloc-field.modules]
+Straight = []
+StubBytes = []
+LeFields = []
+LinkBytes = []
+LinkFields = []
+MachoBytes = []
+MachoWords = []
+WideInts = []
+MachoRelocBytes = []
+MachoRelocWords = ["branch_is", "page_is", "low_is", "signed32_is"]
+MachoRelocAims = []
+MachoRelocNames = ["applyVia_id"]
+MachoRelocPointer = ["value_symbol", "value_section", "narrow", "wide"]
+MachoRelocData = []
+MachoRelocSelector = ["arm64_selector", "x64_selector"]
+MachoRelocArm64 = ["aim_is", "instruction_symbol"]
+MachoRelocSigned = ["written", "pointer_symbol", "pointer_section"]
+MachoRelocX64 = ["behind_is", "relaxes"]
+MachoRelocX64Aim = ["section_exact", "relative_symbol", "relative_section", "absolute_symbol", "absolute_section"]
+MachoRelocDifference = ["ends_symbol", "value_retargeted", "difference_symbol", "difference_section"]
 
 [macho-unwind-table]
 roots = ["crate::regular", "crate::compressed", "crate::regular_size", "crate::UnwindEntry::with_end"]
@@ -149,9 +183,9 @@ Straight = []
 StubBytes = []
 LeFields = []
 MachoSlotRuns = []
+MachoSelectorRuns = ["from_values_exact", "parse_exact", "values_exact"]
 MachoLocalSlots = ["push_exact", "push_owned", "retain_exact"]
 MachoSelectorSlots = ["table_exact", "get_exact", "count_exact", "packed_back"]
-MachoSelectorRuns = ["from_values_exact", "parse_exact", "values_exact"]
 
 [macho-incr-next]
 uses = ["macho-incr-slots-state"]
@@ -201,3 +235,23 @@ include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_"]
 roots = ["crate::put_segment_with_sects"]
 cases = "MachoSegmentCases"
 modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"] }
+
+# The text of an error is not observed.
+[macho-reloc-target]
+roots = ["crate::section_in_addr", "crate::check_literal_target", "crate::difference_ends", "crate::liveness::within_own_atom"]
+include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_macho_input::_::is_section", "bald_ragged_table::_", "bald_macho_names::NameId", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::_", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_", "bald_macho_reloc_field::difference::Ends"]
+cases = "MachoTargetCases"
+modules = { Straight = [], WideInts = [], MachoTargets = ["finals", "symbol_is", "own_is", "section_is", "start_is", "literal_is", "within_is", "ends_symbols"] }
+
+[macho-reloc-target.models]
+"anyhow.Error" = "Unit"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"bald_error.resolution" = "fun _ => ok ()"
+"bald_macho_names.diagnostic_symbol" = "fun s _ => alloc.string.String.from_utf8_lossy s"
+"bald_macho_input.MachoObject.sym_name" = "fun o _ => ok o.data"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
+"bald_input_copy_hash.Plans" = "Unit"
+"bald_macho_section_name.SectionName" = "Str"
+"bald_macho_section_name.SectionName.Insts.CoreCmpPartialEqShared0Str.eq" = "fun a b => ok (decide (a = b))"
+"bald_macho_section_name.SectionName.Insts.CoreOpsDerefDerefStr.deref" = "ok"
+"bald_macho_section_name.SectionName.Insts.CoreFmtDisplay.fmt" = "fail"

@@ -86,8 +86,9 @@ jobs:
             g++-s390x-linux-gnu gcc-sparc64-linux-gnu libc6-dev-sparc64-cross libstdc++6-sparc64-cross
             g++-sh4-linux-gnu gcc-m68k-linux-gnu libc6-dev-m68k-cross g++-14-loongarch64-linux-gnu
             g++-mingw-w64-x86-64-win32 g++-mingw-w64-i686-win32 wine wine32:i386 wine64
-            gcc-i686-linux-gnu libc6-dev-i386-cross musl-tools nasm fuse3 gdb valgrind mold locales' || 'rsync' }}
-      - name: Name the QEMU emulators as the tests do
+            gcc-i686-linux-gnu libc6-dev-i386-cross musl-tools nasm fuse3 gdb valgrind mold locales
+            elfutils wasi-libc libclang-rt-18-dev-wasm32' || 'rsync' }}
+      - name: Name the QEMU emulators and the LoongArch GCC as the tests do
         if: runner.os == 'Linux'
         run: |
           # Ubuntu's static builds are qemu-ARCH-static; many tests run qemu-ARCH.
@@ -95,6 +96,11 @@ jobs:
             name=${emulator##*/}
             ln -s "$emulator" "/usr/local/bin/${name%-static}"
           done
+          if [[ "$TEST_SUITE" == linker ]]; then
+            for tool in gcc g++ gcc-ar gcc-nm gcc-ranlib; do
+              ln -s "/usr/bin/loongarch64-linux-gnu-$tool-14" "/usr/local/bin/loongarch64-linux-gnu-$tool"
+            done
+          fi
       - name: Windows targets and a locale for the linker tests
         if: runner.os == 'Linux' && matrix.suite == 'linker'
         run: |

@@ -581,3 +581,36 @@ fn a_losing_first_variant_keeps_its_name_unexported() {
         assert_eq!(bald, lld, "{mode:?}");
     }
 }
+
+/// An archive member's names are offered one by one: one that a call already
+/// needs extracts the member before it offers the names after it. A weak call
+/// of such a later name so keeps its signature, and a strong definition with
+/// that signature wins over the member's weak one of another
+/// (`fuzz-resolution-wasm` seed 51421651564000096).
+#[test]
+fn members_extracted_while_listed_offer_no_later_names() {
+    let Some(t) = W::new() else { return };
+    let caller = t.cc(
+        "listed_caller",
+        "int want(void); __attribute__((weak)) int f(void);\n\
+         int strong(void){return want();} int weak(void){return f ? f() : 0;}",
+    );
+    let winner = t.cc("listed_winner", "int f(void){return 4;}");
+    let want = "__attribute__((noinline)) int want(void){return 1;}\n";
+    let f = "__attribute__((weak,noinline)) int f(int x){return x;}\n";
+    let member = |name: &str, first: &str, second: &str| {
+        let object = t.cc(name, &format!("{first}{second}int own(void){{return f(3);}}"));
+        t.archive(&format!("{name}.a"), &[&object])
+    };
+    let later = member("listed_later", want, f);
+    let earlier = member("listed_earlier", f, want);
+    let run = |archive: &PathBuf, linker| {
+        let out = t.link(&[&caller, archive, &winner], &["--export=strong", "--export=weak", "--export=own"], linker);
+        execute(&out, "[e.strong,e.weak,e.own].map(f=>{try{return f()}catch(x){return 'trap'}})")
+    };
+    assert_eq!(run(&later, BALD), json!([1, 4, "trap"]));
+    assert_eq!(run(&later, LLD), json!([1, 4, "trap"]));
+    // Here the weak call loses its signature. LLD 18 then calls the member's
+    // `f` without its argument, so its module does not validate.
+    assert_eq!(run(&earlier, BALD), json!([1, 0, 3]));
+}

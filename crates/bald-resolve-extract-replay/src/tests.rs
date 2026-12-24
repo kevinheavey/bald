@@ -71,6 +71,7 @@ fn only_an_identical_start_resumes_the_last_end() {
             causes: vec![(b"cause".as_slice(), WhyReferrer::File(FileId::from_usize_unchecked(0)))],
             live: vec![false; 2],
             order: Vec::new(),
+            drawing: Vec::new(),
         };
         let chosen = || Chosen::in_scan_order(&table, files.len());
         struct Next<'a> {

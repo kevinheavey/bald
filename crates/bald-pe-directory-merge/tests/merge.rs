@@ -89,7 +89,9 @@ fn native_merge_preserves_traditional_directory_coordinates_and_reserved_null() 
 }
 
 fn fixture(count: usize, shape: MergeShape) -> Prepared<'static> {
-    Prepared { demangle: true, ..merge_fixture(count, shape) }
+    let mut prepared = merge_fixture(count, shape);
+    prepared.spelling.demangle = true;
+    prepared
 }
 
 type Merged = (Vec<(usize, u64, bool)>, Vec<usize>, Vec<u64>, Vec<Option<(usize, u64)>>);
@@ -161,4 +163,34 @@ fn missing_sources_leave_placements_and_a_self_merge_is_cyclic() {
     p.deferred_merges = vec![(b".pdata", b".pdata")];
     let error = bald_test_support_par::par(|par| bald_pe_directory_merge::apply(par, &mut p, &[])).unwrap_err();
     assert_eq!(error.to_string(), "cyclic PE directory merge");
+}
+
+/// Data sections are zero from the start. Writing their zeros again made a
+/// link hold all of a huge zero section in memory, where the output file can
+/// have a hole.
+#[test]
+fn zero_storage_writes_only_over_trap_fill() {
+    // Two sections of 64 zero bytes with no contents in the file.
+    let mut bytes = vec![0; 20 + 2 * 40];
+    Le::put_at::<u16>(&mut bytes, 0, 0x8664u16);
+    Le::put_at(&mut bytes, 2, 2u16);
+    for at in [20, 60] {
+        bytes[at..at + 5].copy_from_slice(b".zero");
+        Le::put_at::<u32>(&mut bytes, at + 16, 64u32);
+        Le::put_at::<u32>(&mut bytes, at + 36, 0xc0000040u32);
+    }
+    let objects = [bald_coff::CoffObject::parse("zeros", &bytes).unwrap()];
+    let [data, code] = [2, 3].map(OutputSectionId::from_usize_unchecked);
+    let mut p = fixture(0, MergeShape::None);
+    p.file_align = 512;
+    p.merged = vec![None; p.outsecs.len()];
+    p.outsecs[data.index()].file_off = 512;
+    p.outsecs[code.index()].file_off = 1024;
+    p.outsecs[code.index()].chars = 0x60000020;
+    p.placements = vec![[data, code].map(|out| Placement { out, ..Default::default() }).to_vec()];
+    let mut image = vec![0xcc; 1536];
+    bald_test_support_par::par(|par| bald_pe_directory_merge::zero_storage(par, &mut image, &objects, &p)).unwrap();
+    assert!(image[..1024].iter().all(|&byte| byte == 0xcc), "data sections are left alone");
+    assert_eq!(image[1024..1088], [0; 64]);
+    assert!(image[1088..].iter().all(|&byte| byte == 0xcc));
 }

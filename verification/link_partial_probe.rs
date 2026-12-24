@@ -4,7 +4,7 @@ use bald_env::CacheMode;
 use bald_fast_relink_commit::{commit_null, patched_identity, transaction::Transaction};
 use bald_fast_relink_plan::NullUpdatePlan;
 use bald_input_cache_format::CacheHeader;
-use bald_input_cache_state::{CacheHandles, open_for_output};
+use bald_input_cache_state::{CacheHandles, mark_output_restored, open_for_output};
 use bald_input_storage::LinkStorage;
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -42,6 +42,9 @@ fn main() {
             }
             "times" | "restored" => bald_par::Par::enter(|par| {
                 let restored = action == "restored";
+                if restored {
+                    mark_output_restored(cache.read());
+                }
                 let plan = NullUpdatePlan::new(vec![], None, restored, vec![]);
                 commit_null(par, cache, &plan).unwrap();
                 let stamp = patched_identity(par, cache, out, None).unwrap();

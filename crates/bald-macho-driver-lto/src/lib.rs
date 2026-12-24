@@ -1,7 +1,6 @@
-use bald_macho_driver_archive::order;
+use bald_macho_driver_archive::{order, visibility};
 use std::io::Write as _;
 mod archive;
-pub mod settings;
 #[cfg(test)]
 mod tests;
 use bald_macho_driver_archive::lto::Symbols as LtoModuleSymbols;
@@ -25,6 +24,7 @@ pub fn run_lto<'link>(
     input_context: &InputContext<'link>,
     state: &mut LoadedState<'link>,
     request: &LoadRequest<'_, '_>,
+    diagnostics: &bald_args_diagnostics::Diagnostics,
     roots: &[&[u8]],
     phase: &mut dyn FnMut(&str),
     dylib_exports: &mut DylibExports<'link, '_>,
@@ -33,8 +33,11 @@ pub fn run_lto<'link>(
     if state.bitcode.is_empty() && state.bitcode_members.is_empty() {
         return Ok(());
     }
+    if let Some(option) = request.options.cs_profile {
+        anyhow::bail!("{option} is not supported for Mach-O LTO by bald: PGO is not driven by the linker");
+    }
     Session::require_support()?;
-    let mut settings = settings::settings(request.options)?;
+    let mut settings = bald_macho_lto_settings::settings(request.options)?;
     let index_only = settings.adapter.index_only.enabled();
     settings.adapter.regular_object = index_only && request.options.object_path_lto.is_some();
     // An incremental link naming no ThinLTO cache keeps one beside its relink cache.
@@ -99,11 +102,22 @@ pub fn run_lto<'link>(
     // Cache category metadata only for ObjC in this immutable arena/libLTO session.
     let mut objc_members: Option<Box<FxHashMap<(usize, usize), u8>>> = request.options.objc_load.then(Default::default);
     let mut native_visible = FxHashSet::default();
-    // libLTO's C API does not know codegen's libcalls: keep what an earlier
-    // round's generated code referenced, which can name a bitcode member.
+    // LLVM does not name every libcall its code generation adds (`___bzero`;
+    // libLTO's C API names none): keep what an earlier round's generated code
+    // referenced and only bitcode defines.
     let mut generated_references = std::collections::BTreeSet::new();
+    let mut selected_before = false;
     loop {
-        select_bitcode_archive_members(par, state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
+        select_bitcode_archive_members(
+            par,
+            state,
+            std::mem::replace(&mut selected_before, true),
+            roots,
+            &lto,
+            objc_members.as_deref_mut(),
+            request,
+            dylib_exports,
+        )?;
         if bald_macho_lto_tentative::load_overrides(state, &lto)? {
             continue;
         }
@@ -159,7 +173,7 @@ pub fn run_lto<'link>(
             request.incremental,
         )?;
         native_visible.extend(visible_weak);
-        let hidden = bald_macho_driver_archive::visibility::hidden_definitions(state, &lto)?;
+        let hidden = visibility::hidden_definitions(state, &lto)?;
         let bitcode_count = state.bitcode.len();
         let tuning = settings.adapter.save_temps.then(|| bald_llvm_lto_types::Tuning {
             save_macho_objects: true,
@@ -233,6 +247,7 @@ pub fn run_lto<'link>(
             let mut visible =
                 preserve.iter().map(|name| Ok(std::str::from_utf8(name)?.to_owned())).collect::<Result<Vec<_>>>()?;
             visible.extend(commons);
+            visible.extend(generated_references.iter().cloned());
             let visible_names: FxHashSet<_> = visible.iter().map(String::as_bytes).collect();
             let mut interposable = Vec::new();
             for module in &state.bitcode {
@@ -255,6 +270,14 @@ pub fn run_lto<'link>(
                         interposable.push(std::str::from_utf8(name)?.to_owned());
                     }
                 }
+                // Module assembly can give a name an absolute address, out of
+                // reach of the PC-relative code a local definition allows.
+                if worker.is_some() {
+                    let assembly = bald_llvm_assembly_symbols::assembly_symbols(module.bytes());
+                    for (name, _) in assembly.into_iter().filter(|&(_, defined)| defined) {
+                        interposable.push(std::str::from_utf8(name)?.to_owned());
+                    }
+                }
             }
             match &worker {
                 Some(worker) => compilation.compile_adapter::<true>(
@@ -266,14 +289,32 @@ pub fn run_lto<'link>(
                         visible: &visible,
                         interposable: &interposable,
                     },
-                )?,
+                ),
                 // Keep native definitions external for final arbitration.
                 None => {
-                    let keep = visible.iter().chain(&native).chain(&generated_references);
-                    compilation.compile_liblto(&keep.map(|name| name.as_bytes()).collect::<Vec<_>>())?
+                    let keep = visible.iter().chain(&native);
+                    compilation.compile_liblto(&keep.map(|name| name.as_bytes()).collect::<Vec<_>>())
                 }
             }
+            .map_err(|error| {
+                let duplicate = format!("{error:#}").contains("duplicate LLVM symbol: ");
+                // LLVM's own error names the first of the two inputs alone.
+                let named = duplicate.then(|| {
+                    let inputs = state.bitcode.iter().filter_map(|input| {
+                        Some((input.name().unwrap_or("<bitcode>"), &input.metadata(&lto).ok()?.symbols))
+                    });
+                    bald_macho_symbol_errors::bitcode_duplicates(
+                        inputs,
+                        request.options.demangle,
+                        diagnostics.error_limit(),
+                    )
+                });
+                named.flatten().unwrap_or(error)
+            })?
         };
+        for warning in lto.take_warnings() {
+            diagnostics.warn(format_args!("{warning}"));
+        }
         // An index-only link may still emit a regular native object.
         if index_only {
             if let Some(path) = &request.options.object_path_lto {
@@ -290,6 +331,13 @@ pub fn run_lto<'link>(
             return Ok(());
         }
         let multiple = objects.len() > 1;
+        // Bitcode does not say that module assembly made a name
+        // `.private_extern`; the generated object does. Read on first need.
+        let assembly = std::cell::OnceCell::new();
+        let assembly_only = |name: &[u8]| {
+            let modules = &state.bitcode;
+            assembly.get_or_init(|| visibility::assembly_definitions(modules, &lto)).contains(name)
+        };
         for (i, object) in objects.into_iter().enumerate() {
             let generated = input_context.storage().retain(object).as_slice();
             let path = request
@@ -321,7 +369,7 @@ pub fn run_lto<'link>(
                 {
                     if may_hide {
                         object.symbols[index].n_desc |= bald_macho_types::N_WEAK_REF;
-                    } else {
+                    } else if !(symbol.is_private_ext() && assembly_only(object.sym_name(symbol))) {
                         object.symbols[index].n_desc &= !bald_macho_types::N_WEAK_REF;
                         object.symbols[index].n_type &= !bald_macho_types::N_PEXT;
                     }
@@ -332,6 +380,7 @@ pub fn run_lto<'link>(
                     && !symbol.is_weak_def()
                     && symbol.is_defined_sect()
                     && strong_default.contains(object.sym_name(symbol))
+                    && !assembly_only(object.sym_name(symbol))
                 {
                     object.symbols[index].n_type &= !bald_macho_types::N_PEXT;
                 }
@@ -347,26 +396,73 @@ pub fn run_lto<'link>(
         }
         let generated_end = state.objects.len();
         // Include internalized IR providers so generated references retain archive precedence.
-        select_bitcode_archive_members(par, state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
-        if state.objects.len() == generated_end && state.bitcode.len() == bitcode_count {
+        select_bitcode_archive_members(
+            par,
+            state,
+            true,
+            roots,
+            &lto,
+            objc_members.as_deref_mut(),
+            request,
+            dylib_exports,
+        )?;
+        let selected = state.objects.len() != generated_end || state.bitcode.len() != bitcode_count;
+        let mut dropped = dropped_definitions(state, native_count..generated_end, &lto)?;
+        // Kept already and still not emitted: another round would not help.
+        dropped.retain(|name| !generated_references.contains(name));
+        if !selected && dropped.is_empty() {
             break;
         }
-        // Reoptimize with newly selected native inputs; replace only generated objects.
-        for object in state.objects.drain(native_count..generated_end) {
-            for symbol in
-                object.symbols.iter().filter(|symbol| !symbol.is_stab() && symbol.is_ext() && symbol.is_undef())
-            {
-                generated_references.insert(std::str::from_utf8(object.sym_name(symbol))?.to_owned());
-            }
-        }
+        // Reoptimize with newly selected inputs, or with the definitions the
+        // generated code needs; replace only generated objects.
+        generated_references.extend(dropped);
+        state.objects.drain(native_count..generated_end);
         state.lto_objects.clear();
     }
+    bald_macho_lto_weak::hide_archives(state, &native_visible);
     phase("lto");
     Ok(())
 }
+
+/// The names `generated` objects refer to that no object defines, though
+/// bitcode does: LTO dropped the definition before code generation called it.
+fn dropped_definitions(
+    state: &LoadedState<'_>,
+    generated: std::ops::Range<usize>,
+    lto: &Session,
+) -> Result<Vec<String>> {
+    let undefined: FxHashSet<&[u8]> =
+        state.objects[generated].iter().flat_map(|object| external_names(object, true)).collect();
+    let mut dropped = FxHashSet::<&[u8]>::default();
+    for module in &state.bitcode {
+        for (name, flags) in &module.metadata(lto)?.symbols {
+            if !matches!(flags & 0x700, 0x400 | 0x500) && flags & 0x3800 != 0x800 {
+                dropped.extend(undefined.get(name.as_slice()));
+            }
+        }
+    }
+    if !dropped.is_empty() {
+        for name in state.objects.iter().flat_map(|object| external_names(object, false)) {
+            dropped.remove(name);
+        }
+    }
+    dropped.into_iter().map(|name| Ok(std::str::from_utf8(name)?.to_owned())).collect()
+}
+
+/// The external names `object` refers to, or those it defines.
+fn external_names<'a>(object: &'a macho_input::MachoObject<'_>, undefined: bool) -> impl Iterator<Item = &'a [u8]> {
+    let symbols = object
+        .symbols
+        .iter()
+        .filter(move |symbol| !symbol.is_stab() && symbol.is_ext() && symbol.is_undef() == undefined);
+    symbols.map(|symbol| object.sym_name(symbol))
+}
+
+#[expect(clippy::too_many_arguments, reason = "the selection reads the whole link's inputs and options")]
 fn select_bitcode_archive_members<'link>(
     par: &bald_par::Par,
     state: &mut LoadedState<'link>,
+    selected_before: bool,
     roots: &[&[u8]],
     lto: &Session,
     objc: Option<&mut FxHashMap<(usize, usize), u8>>,
@@ -378,6 +474,9 @@ fn select_bitcode_archive_members<'link>(
     }
     let mut names = NameTable::default();
     let mut eager = archive::eager(state, &mut names, lto)?;
+    if selected_before {
+        archive::read_already(&mut eager);
+    }
     for root in roots {
         intern_lto_name(&mut names, root)?;
     }

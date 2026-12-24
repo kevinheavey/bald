@@ -10,10 +10,10 @@ namespace Scan.Static
 open Scan.Forms bald_reloc_scan_loop
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-theorem shift : bald_reloc_scan_x86_64_classes.RC_FULL = ok 8#u8 ∧ bald_reloc_scan_x86_64_classes.RC_PIE_ABS = ok 4#u8 := by
+theorem shift : bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_FULL = ok 8#u8 ∧ bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_PIE_ABS = ok 4#u8 := by
   constructor
-  · simp only [bald_reloc_scan_x86_64_classes.RC_FULL]; rw [Straight.shl _ _ (by decide)]; rfl
-  · simp only [bald_reloc_scan_x86_64_classes.RC_PIE_ABS]; rw [Straight.shl _ _ (by decide)]; rfl
+  · simp only [bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_FULL]; rw [Straight.shl _ _ (by decide)]; rfl
+  · simp only [bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_PIE_ABS]; rw [Straight.shl _ _ (by decide)]; rfl
 
 theorem no_flag (cx : FileCx) (closed : Closed cx) (g : Option bald_input_types.GlobalId)
     (own : ∀ x, g = some x → x ∈ cx.globals.val) : FileCx.with_flag 1#u8 cx g = ok none := by
@@ -37,14 +37,14 @@ theorem no_flag (cx : FileCx) (closed : Closed cx) (g : Option bald_input_types.
 /-- The kind of need, which the class holds above four flags. -/
 def kind (c : Std.U8) : Std.U8 := ⟨c.bv >>> 4⟩
 
-theorem kind_exact (c : Std.U8) : c >>> bald_reloc_scan_x86_64_classes.RK_SHIFT = ok (kind c) ∧
-    Std.U8.wrapping_shr c (UScalar.cast .U32 bald_reloc_scan_x86_64_classes.RK_SHIFT) = kind c := by
-  simp only [bald_reloc_scan_x86_64_classes.RK_SHIFT]
+theorem kind_exact (c : Std.U8) : c >>> bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_SHIFT = ok (kind c) ∧
+    Std.U8.wrapping_shr c (UScalar.cast .U32 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_SHIFT) = kind c := by
+  simp only [bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_SHIFT]
   exact ⟨rfl,(UScalar.eq_equiv_bv_eq _ _).mpr rfl⟩
 
 /-- The demands after the step that all types share, which notes a call to a hidden symbol. -/
 def Noted (c : Std.U8) (s : Site) (a b : demands.Demands) : Prop :=
-  (if kind c &&& bald_reloc_scan_x86_64_classes.RK_MASK = bald_reloc_scan_x86_64_classes.RK_PLTCALL
+  (if kind c &&& bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_MASK = bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_PLTCALL
     then demands.Demands.local_call a s else ok a) = ok b
 
 /-- A type without a slot or a TLS access needs nothing. -/

@@ -2,7 +2,7 @@
 use bald_elf_types::STT_TLS;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{FileRef, GlobalId, SymbolValue, split_default_version};
+use bald_input_types::{FileRef, GlobalId, split_default_version};
 use bald_resolve_types::{
     Definition, Global, NameIndex, ProvideActivation, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, tls_mismatch,
 };
@@ -239,17 +239,7 @@ pub fn inject<'link>(
         for (name, _) in inputs.aliases {
             intern_extra(shards, globals, name_hash_keys, arena.aligned_copy(name.as_bytes()));
         }
-        for (name, value) in inputs.defsyms {
-            if name == "." {
-                continue;
-            }
-            let name = arena.aligned_copy(name.as_bytes());
-            let index = intern_extra(shards, globals, name_hash_keys, name);
-            let global = &mut globals[index.index()];
-            global.def = Definition::Absolute { value: *value, size: 0, sym_type: 0, version_name: false };
-            values.set(index, SymbolValue::resolved(*value));
-            global.rank = RANK_STRONG;
-        }
+        bald_resolve_assign::define_numbers(arena, shards, globals, values, name_hash_keys, inputs.defsyms);
         let (just_symbols, gnu) = inputs.just_symbols;
         for symbol in just_symbols {
             let name = arena.aligned_copy(&symbol.name);
@@ -274,7 +264,7 @@ pub fn inject<'link>(
             (inputs.files, inputs.duplicate_warnings),
             errors,
         );
-        crate::force_names(arena, shards, globals, name_hash_keys, inputs.undefined);
+        bald_resolve_assign::force_names(arena, shards, globals, name_hash_keys, inputs.undefined);
 
         let mut taken = FxHashSet::default();
         for &(name, provide, _hidden) in inputs.script_symbols {

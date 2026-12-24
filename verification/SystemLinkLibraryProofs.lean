@@ -189,6 +189,7 @@ private theorem pool_libraries (supplied : HashSet String) (i : Input) (single :
   cases i with
   | object => simp [Input.pools,shared,Candidate.library?,Input.library?]
   | shared => exact ⟨List.length_filter_le _ _,by simp [Input.pools,Candidate.library?,Input.library?]⟩
+  | behind => simp [Input.pools,Input.library?]
   | archive ms w =>
     have none_ : ∀ fs : List ObjectFile, (fs.map fun f => Candidate.object f w (f.summary {})).filter shared = [] := by
       intro fs; induction fs <;> simp_all [shared]

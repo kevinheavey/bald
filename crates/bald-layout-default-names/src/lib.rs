@@ -27,93 +27,159 @@ static OUTPUT: OutputNames = OutputNames {
 fn section_prefix(name: &[u8], prefix: &[u8]) -> bool {
     name == prefix || name.starts_with(prefix) && name.get(prefix.len()) == Some(&b'.')
 }
+/// The output sections that collect others. Aeneas translates a choice of
+/// one of these, but not of a borrowed name.
+#[derive(Clone, Copy)]
+enum Collected {
+    Text,
+    Rodata,
+    Data,
+    Bss,
+    Tdata,
+    Tbss,
+    DataRelRo,
+    GccExceptTable,
+    Srodata,
+    InitArray,
+    FiniArray,
+    PreinitArray,
+    ArmExidx,
+    ArmExtab,
+    Ldata,
+    Lrodata,
+    Lbss,
+    DebugInfo,
+    DebugLine,
+    GnuExtab,
+}
+
+impl Collected {
+    #[inline(always)]
+    fn name(self) -> &'static [u8] {
+        COLLECTED[self as usize]
+    }
+}
+
+/// The name of each `Collected`, in its order.
+static COLLECTED: [&[u8]; 20] = [
+    &OUTPUT.text,
+    &OUTPUT.rodata,
+    &OUTPUT.data,
+    &OUTPUT.bss,
+    &OUTPUT.tdata,
+    &OUTPUT.tbss,
+    &OUTPUT.data_rel_ro,
+    &OUTPUT.gcc_except_table,
+    b".srodata",
+    b".init_array",
+    b".fini_array",
+    b".preinit_array",
+    b".ARM.exidx",
+    b".ARM.extab",
+    b".ldata",
+    b".lrodata",
+    b".lbss",
+    b".debug_info",
+    b".debug_line",
+    b".gnu_extab",
+];
+
 #[inline(always)]
-pub fn output_name<'link>(name: &'link [u8]) -> &'link [u8] {
+pub fn output_name(name: &[u8]) -> &[u8] {
+    match collector(name) {
+        Some(output) => output.name(),
+        None => name,
+    }
+}
+
+#[inline(always)]
+fn collector(name: &[u8]) -> Option<Collected> {
     if name == b"LARGE_COMMON" {
-        return b".lbss";
+        return Some(Collected::Lbss);
     }
     // Dispatch on the first byte after '.'. Within a bucket order matters: `.data.rel.ro` must precede `.data` because both match `.data.rel.ro.*`.
-    let canonical: Option<&'link [u8]> = match name.get(1) {
+    match name.get(1) {
         Some(b't') => {
             if section_prefix(name, &OUTPUT.text) {
-                Some(&OUTPUT.text)
+                Some(Collected::Text)
             } else if section_prefix(name, &OUTPUT.tbss) || name == b".tcommon" {
-                Some(&OUTPUT.tbss)
+                Some(Collected::Tbss)
             } else if section_prefix(name, &OUTPUT.tdata) {
-                Some(&OUTPUT.tdata)
+                Some(Collected::Tdata)
             } else {
                 None
             }
         }
         Some(b'd') => {
             if section_prefix(name, &OUTPUT.data_rel_ro) {
-                Some(&OUTPUT.data_rel_ro)
+                Some(Collected::DataRelRo)
             } else if section_prefix(name, &OUTPUT.data) {
-                Some(&OUTPUT.data)
+                Some(Collected::Data)
             } else {
                 None
             }
         }
-        Some(b'r') if section_prefix(name, &OUTPUT.rodata) => Some(&OUTPUT.rodata),
-        Some(b's') if section_prefix(name, b".srodata") => Some(b".srodata"),
-        Some(b'b') if section_prefix(name, &OUTPUT.bss) => Some(&OUTPUT.bss),
-        Some(b'i') if section_prefix(name, b".init_array") => Some(b".init_array"),
-        Some(b'f') if section_prefix(name, b".fini_array") => Some(b".fini_array"),
-        Some(b'g') if section_prefix(name, &OUTPUT.gcc_except_table) => Some(&OUTPUT.gcc_except_table),
-        Some(b'p') if name == b".preinit_array" => Some(b".preinit_array"),
+        Some(b'r') if section_prefix(name, &OUTPUT.rodata) => Some(Collected::Rodata),
+        Some(b's') if section_prefix(name, b".srodata") => Some(Collected::Srodata),
+        Some(b'b') if section_prefix(name, &OUTPUT.bss) => Some(Collected::Bss),
+        Some(b'i') if section_prefix(name, b".init_array") => Some(Collected::InitArray),
+        Some(b'f') if section_prefix(name, b".fini_array") => Some(Collected::FiniArray),
+        Some(b'g') if section_prefix(name, &OUTPUT.gcc_except_table) => Some(Collected::GccExceptTable),
+        Some(b'g') => linkonce(name),
+        Some(b'p') if name == b".preinit_array" => Some(Collected::PreinitArray),
         // 32-bit ARM's unwind tables, one index and one table per function, even with no dot after the prefix: clang names a function's in
         // `section("farcode")` `.ARM.exidxfarcode`, and the unwinder only searches the one table (GNU ld's `*(.ARM.exidx*)`, lld's type).
         Some(b'A') => {
             if name.starts_with(b".ARM.exidx") {
-                Some(b".ARM.exidx")
+                Some(Collected::ArmExidx)
             } else if name.starts_with(b".ARM.extab") {
-                Some(b".ARM.extab")
+                Some(Collected::ArmExtab)
             } else {
                 None
             }
         }
         Some(b'l') => {
             if section_prefix(name, b".ldata") {
-                Some(b".ldata")
+                Some(Collected::Ldata)
             } else if section_prefix(name, b".lrodata") {
-                Some(b".lrodata")
+                Some(Collected::Lrodata)
             } else if section_prefix(name, b".lbss") {
-                Some(b".lbss")
+                Some(Collected::Lbss)
             } else {
                 None
             }
         }
         _ => None,
-    };
-    if let Some(name) = canonical {
-        return name;
     }
-    // `.gnu.linkonce.t.foo` is a vague-linkage definition from before section groups, and the letter after the prefix says what kind it is. ld's
-    // default script collects each into the ordinary section for its kind, and a `.gnu.linkonce.t.*` left standing on its own would be a separate
-    // one-function output section per definition.
+}
+
+/// `.gnu.linkonce.t.foo` is a vague-linkage definition from before section groups, and the letter after the prefix says what kind it is. ld's
+/// default script collects each into the ordinary section for its kind, and a `.gnu.linkonce.t.*` left standing on its own would be a separate
+/// one-function output section per definition.
+fn linkonce(name: &[u8]) -> Option<Collected> {
     if section_prefix(name, b".gnu.linkonce.d.rel.ro") {
-        return &OUTPUT.data_rel_ro;
+        return Some(Collected::DataRelRo);
     }
-    if let Some(rest) = name.strip_prefix(b".gnu.linkonce.".as_slice())
-        && let Some(kind) = rest.split(|&b| b == b'.').next()
-    {
-        return match kind {
-            b"t" => &OUTPUT.text,
-            b"td" => &OUTPUT.tdata,
-            b"tb" => &OUTPUT.tbss,
-            b"r" => &OUTPUT.rodata,
-            b"d" | b"s" => &OUTPUT.data,
-            b"b" | b"sb" => &OUTPUT.bss,
-            b"l" => b".ldata",
-            b"lr" => b".lrodata",
-            b"lb" => b".lbss",
-            b"wi" => b".debug_info",
-            b"armexidx" => b".ARM.exidx",
-            b"armextab" => b".ARM.extab",
-            _ => name,
-        };
+    let rest = name.strip_prefix(b".gnu.linkonce.")?;
+    let kind = match rest.iter().position(|&byte| byte == b'.') {
+        Some(end) => end,
+        None => rest.len(),
+    };
+    match &rest[..kind] {
+        b"t" => Some(Collected::Text),
+        b"td" => Some(Collected::Tdata),
+        b"tb" => Some(Collected::Tbss),
+        b"r" => Some(Collected::Rodata),
+        b"d" | b"s" => Some(Collected::Data),
+        b"b" | b"sb" => Some(Collected::Bss),
+        b"l" => Some(Collected::Ldata),
+        b"lr" => Some(Collected::Lrodata),
+        b"lb" => Some(Collected::Lbss),
+        b"wi" => Some(Collected::DebugInfo),
+        b"armexidx" => Some(Collected::ArmExidx),
+        b"armextab" => Some(Collected::ArmExtab),
+        _ => None,
     }
-    name
 }
 
 fn small_target(machine: u16) -> bool {
@@ -162,43 +228,67 @@ pub fn small_name(name: &[u8], machine: u16, shared: bool, lld: bool) -> Option<
 pub fn discarded(name: &[u8], machine: u16) -> bool {
     name == b".gnu_debuglink" || machine == bald_elf_types::EM_PPC && name == b".fixup"
 }
+/// A section's rank in quarters, which leave room for the small data and
+/// PLT sections that a target puts between two ranks.
 #[inline(always)]
 pub fn small_rank(name: &[u8], machine: u16, lld: bool, rank: u32) -> u32 {
-    if !lld && matches!(machine, bald_elf_types::EM_386 | bald_elf_types::EM_X86_64) {
-        match name {
-            b".plt.got" => return 21 * 4 + 1,
-            b".plt.sec" => return 21 * 4 + 2,
-            _ => {}
-        }
+    let own = match machine {
+        bald_elf_types::EM_RISCV if lld => lld_small_data(name),
+        _ if lld => None,
+        bald_elf_types::EM_386 | bald_elf_types::EM_X86_64 => plt_parts(name),
+        bald_elf_types::EM_PPC64 => ppc64_small_data(name),
+        _ if small_target(machine) => small_data(name),
+        _ => None,
+    };
+    match own {
+        Some(own) => own,
+        None if !lld && rank == 34 && foreign_table(name, machine) => 37 * 4,
+        None => rank * 4,
     }
-    if !lld
-        && rank == 34
-        && ((name == b".toc" && machine != bald_elf_types::EM_PPC64)
-            || (name == b".got2" && machine != bald_elf_types::EM_PPC))
-    {
-        return 37 * 4;
-    }
-    if !lld && machine == bald_elf_types::EM_PPC64 && name == b".tocbss" {
-        return 35 * 4 + 2;
-    }
-    if lld && machine == bald_elf_types::EM_RISCV {
-        match name {
-            b".sdata" => return 39 * 4,
-            b".sbss" => return 39 * 4 + 1,
-            _ => {}
-        }
-    }
-    if !lld && small_target(machine) {
-        match name {
-            b".sdata" if machine == bald_elf_types::EM_PPC64 => return 35 * 4 + 1,
-            b".sdata" => return 37 * 4 + 1,
-            b".sbss" if machine == bald_elf_types::EM_PPC64 => return 35 * 4 + 3,
-            b".sbss" => return 39 * 4,
-            _ => {}
-        }
-    }
-    rank * 4
 }
+
+fn plt_parts(name: &[u8]) -> Option<u32> {
+    match name {
+        b".plt.got" => Some(21 * 4 + 1),
+        b".plt.sec" => Some(21 * 4 + 2),
+        _ => None,
+    }
+}
+
+fn lld_small_data(name: &[u8]) -> Option<u32> {
+    match name {
+        b".sdata" => Some(39 * 4),
+        b".sbss" => Some(39 * 4 + 1),
+        _ => None,
+    }
+}
+
+fn small_data(name: &[u8]) -> Option<u32> {
+    match name {
+        b".sdata" => Some(37 * 4 + 1),
+        b".sbss" => Some(39 * 4),
+        _ => None,
+    }
+}
+
+fn ppc64_small_data(name: &[u8]) -> Option<u32> {
+    match name {
+        b".sdata" => Some(35 * 4 + 1),
+        b".tocbss" => Some(35 * 4 + 2),
+        b".sbss" => Some(35 * 4 + 3),
+        _ => None,
+    }
+}
+
+/// A table that only another PowerPC target keeps beside its GOT.
+fn foreign_table(name: &[u8], machine: u16) -> bool {
+    match name {
+        b".toc" => machine != bald_elf_types::EM_PPC64,
+        b".got2" => machine != bald_elf_types::EM_PPC,
+        _ => false,
+    }
+}
+
 /// Output kind and driver occupy one byte in core options.
 #[repr(u8)]
 #[derive(Clone, Copy)]
@@ -483,14 +573,21 @@ pub fn named_by_relocatable_script(name: &[u8], machine: u16) -> bool {
 
 /// Additional GNU default-script wildcards that do not use dot-prefix naming.
 pub fn gnu_extra_output_name(name: &[u8]) -> &[u8] {
+    match gnu_extra_collector(name) {
+        Some(output) => output.name(),
+        None => name,
+    }
+}
+
+fn gnu_extra_collector(name: &[u8]) -> Option<Collected> {
     if name == b".stub" {
-        &OUTPUT.text
+        Some(Collected::Text)
     } else if name.starts_with(b".debug_line.") || name == b".debug_line_end" {
-        b".debug_line"
+        Some(Collected::DebugLine)
     } else if name.starts_with(b".gnu_extab") {
-        b".gnu_extab"
+        Some(Collected::GnuExtab)
     } else {
-        name
+        None
     }
 }
 

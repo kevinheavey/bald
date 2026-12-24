@@ -55,12 +55,12 @@ def bytes : alloc.borrow.Cow (Slice Std.U8) (alloc.vec.Vec Std.U8) → List Std.
   | .Owned v => v.val
 
 theorem same_exact (path : rpaths.closure) (seen : alloc.vec.Vec Std.U8) :
-    rpaths.closure.Insts.CoreOpsFunctionFnMutTupleShared3VecU8Bool.call_mut path seen =
+    rpaths.closure.Insts.CoreOpsFunctionFnMutTupleShared1VecU8Bool.call_mut path seen =
       ok (decide (seen.val = bytes path),path) := by
   have inj (a b : List Std.U8) : (a.map UScalar.val == b.map UScalar.val) = decide (a = b) := by
     apply Bool.eq_iff_iff.mpr
     simp [(List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h)).eq_iff]
-  unfold rpaths.closure.Insts.CoreOpsFunctionFnMutTupleShared3VecU8Bool.call_mut
+  unfold rpaths.closure.Insts.CoreOpsFunctionFnMutTupleShared1VecU8Bool.call_mut
   cases path <;>
     simp [alloc.vec.Vec.as_slice,alloc.borrow.Cow.Insts.CoreConvertAsRef.as_ref,core.slice.cmp.PartialEqSlice.eq_u8,inj,bytes,
       Slice.Insts.AllocBorrowToOwnedVec,alloc.vec.Vec.Insts.CoreBorrowBorrowSlice,
@@ -75,33 +75,24 @@ theorem owned_exact (path : alloc.borrow.Cow (Slice Std.U8) (alloc.vec.Vec Std.U
     refine ⟨v,?_,by rw [is]; rfl⟩
     simpa [alloc.borrow.Cow.into_owned,Slice.Insts.AllocBorrowToOwnedVec,Slice.Insts.AllocBorrowToOwnedVec.to_owned] using run
 
-def argument : core.fmt.rt.Argument := by unfold core.fmt.rt.Argument; exact ()
-
-def arguments : core.fmt.Arguments := by unfold core.fmt.Arguments; exact ()
-
-theorem displayed {T : Type} (show_ : core.fmt.Display T) (x : T) : core.fmt.rt.Argument.new_display show_ x = ok argument := rfl
-
-theorem formatted {N M : Std.Usize} (pieces : Std.Array Std.U8 N) (args : Std.Array core.fmt.rt.Argument M) :
-    core.fmt.Arguments.new pieces args = ok arguments := rfl
-
-/-- Each path keeps its native bytes, and only the first of several equal ones stays, in order. This holds for any decoder
-that reads each name and any reporter of the repeats. -/
-theorem rpaths_exact (diagnostics : bald_args_diagnostics.Diagnostics) (args : bald_args_macho.MachoArgs) (names : Slice String)
-    (native : String → List Std.U8)
+/-- Each path keeps its native bytes, and only the first of several equal ones stays, in order. The other list has the
+repeats: the two lists together are the paths of the command. This holds for any decoder that reads each name. -/
+theorem rpaths_exact (names : Slice String) (native : String → List Std.U8)
     (decodes : ∀ word ∈ names.val, ∃ text path, alloc.string.String.Insts.CoreOpsDerefDerefStr.deref word = ok text ∧
-      bald_input_file_name.decode text = ok path ∧ bytes path = native word)
-    (warns : ∀ message, bald_args_diagnostics.Diagnostics.warn diagnostics message = ok ()) :
-    ∃ paths, rpaths diagnostics args names = ok paths ∧ paths.val.map (·.val) = (names.val.map native).eraseDups := by
+      bald_input_file_name.decode text = ok path ∧ bytes path = native word) :
+    ∃ paths, rpaths names = ok paths ∧ paths.1.val.map (·.val) = (names.val.map native).eraseDups ∧
+      (paths.1.val.map (·.val) ++ paths.2.val.map (·.val)).Perm (names.val.map native) := by
   refine Straight.result ?_
   unfold rpaths rpaths_loop
   simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,bind_ok,bind_tc_ok]
   refine loop.spec_decr_nat (measure := fun x => names.val.length-x.1.i)
-    (inv := fun x => x.1.slice = names ∧ x.1.i ≤ names.val.length ∧ x.2.val.length ≤ x.1.i ∧
-      x.2.val.map (·.val) ++ (((names.val.drop x.1.i).map native).filter (· ∉ x.2.val.map (·.val))).eraseDups =
-        (names.val.map native).eraseDups)
+    (inv := fun x => x.1.slice = names ∧ x.1.i ≤ names.val.length ∧ x.2.1.val.length ≤ x.1.i ∧ x.2.2.val.length ≤ x.1.i ∧
+      x.2.1.val.map (·.val) ++ (((names.val.drop x.1.i).map native).filter (· ∉ x.2.1.val.map (·.val))).eraseDups =
+        (names.val.map native).eraseDups ∧
+      (x.2.1.val.map (·.val) ++ x.2.2.val.map (·.val)).Perm ((names.val.take x.1.i).map native))
     _ _ _ ?_ (by simp [alloc.vec.Vec.with_capacity])
-  rintro ⟨⟨s,i⟩,seen⟩ ⟨same,high,few,are⟩
-  simp only at same high few are
+  rintro ⟨⟨s,i⟩,seen,twice⟩ ⟨same,high,few,few',are,all⟩
+  simp only at same high few few' are all
   subst same
   dsimp only
   unfold rpaths_loop.body
@@ -110,9 +101,13 @@ theorem rpaths_exact (diagnostics : bald_args_diagnostics.Diagnostics) (args : b
       simp [core.slice.iter.IteratorSliceIter.next,more]
       rfl
     obtain ⟨text,path,text_,read,is⟩ := decodes s.val[i] (List.getElem_mem more)
-    have any := core.slice.iter.IteratorSliceIter.any_eq rpaths.closure.Insts.CoreOpsFunctionFnMutTupleShared3VecU8Bool path
+    have any := core.slice.iter.IteratorSliceIter.any_eq rpaths.closure.Insts.CoreOpsFunctionFnMutTupleShared1VecU8Bool path
       (fun v => decide (v.val = bytes path)) (same_exact path) seen.deref 0
+    obtain ⟨own,owned,same⟩ := owned_exact path
+    have room := s.property
     simp only [next,bind_ok,bind_tc_ok,uncurry_apply_pair,text_,read,core.slice.Slice.iter,any,List.drop_zero]
+    have taken : (s.val.take (i+1)).map native = (s.val.take i).map native ++ [bytes path] := by
+      rw [List.take_succ_eq_append_getElem more,List.map_append,List.map_singleton,is]
     rw [List.drop_eq_getElem_cons more,List.map_cons,← is] at are
     have mem : (seen.deref.val.any fun v => decide (v.val = bytes path)) = decide (bytes path ∈ seen.val.map (·.val)) := by
       rw [show seen.deref.val = seen.val by simp [alloc.vec.Vec.deref]]
@@ -121,41 +116,30 @@ theorem rpaths_exact (diagnostics : bald_args_diagnostics.Diagnostics) (args : b
       | cons v vs ih => simp only [List.any_cons,ih,List.map_cons,List.mem_cons,Bool.decide_or,eq_comm (a := bytes path)]
     rw [mem]
     by_cases repeated : bytes path ∈ seen.val.map (·.val)
-    · have goal : s.val.length-(i+1) < s.val.length-i := by omega
-      have quiet : (List.filter (· ∉ seen.val.map (·.val)) ((s.val.drop (i+1)).map native)) =
+    · have quiet : (List.filter (· ∉ seen.val.map (·.val)) ((s.val.drop (i+1)).map native)) =
           List.filter (· ∉ seen.val.map (·.val)) (bytes path :: (s.val.drop (i+1)).map native) := by
         rw [List.filter_cons_of_neg (by simpa using repeated)]
       rw [← quiet] at are
-      simp only [repeated,decide_true,ite_true]
-      split
-      · simp only [WP.spec_ok]
-        exact ⟨⟨trivial,by omega,by omega,are⟩,goal⟩
-      · have shown : ∃ slice, alloc.borrow.Cow.deref (Slice.Insts.AllocBorrowToOwnedVec core.clone.CloneU8) path = ok slice := by
-          cases path <;> simp [alloc.borrow.Cow.deref,Slice.Insts.AllocBorrowToOwnedVec,
-            alloc.vec.Vec.Insts.CoreBorrowBorrowSlice,alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow]
-        obtain ⟨slice,shown⟩ := shown
-        have lossy : ∃ message, alloc.string.String.from_utf8_lossy slice = ok message := by
-          unfold alloc.string.String.from_utf8_lossy
-          split <;> exact ⟨_,rfl⟩
-        obtain ⟨message,lossy⟩ := lossy
-        have told (message) (next : ControlFlow (core.slice.iter.Iter String × alloc.vec.Vec (alloc.vec.Vec Std.U8))
-            (alloc.vec.Vec (alloc.vec.Vec Std.U8))) :
-            (do bald_args_diagnostics.Diagnostics.warn diagnostics message; ok next) = ok next := by rw [warns]; simp
-        simp only [shown,lossy,bind_ok,bind_tc_ok,displayed,formatted,told,WP.spec_ok]
-        exact ⟨⟨trivial,by omega,by omega,are⟩,goal⟩
-    · obtain ⟨own,owned,same⟩ := owned_exact path
-      have room := s.property
-      obtain ⟨seen',push,isPush⟩ := Straight.result (alloc.vec.Vec.push_spec seen own (by omega))
-      simp only [repeated,decide_false,Bool.false_eq_true,ite_false,owned,push,bind_ok,bind_tc_ok,WP.spec_ok]
-      refine ⟨⟨trivial,by omega,by rw [isPush]; simp; omega,?_⟩,by omega⟩
-      rw [← are,List.filter_cons_of_pos (by simpa using repeated),List.eraseDups_cons,isPush,List.filter_filter]
-      simp only [List.map_append,List.map_cons,List.map_nil,same,List.append_assoc,List.singleton_append]
-      congr 4
-      funext x
-      by_cases a : x = bytes path <;> by_cases b : x ∈ seen.val.map (·.val) <;> simp [a,b]
+      obtain ⟨twice',push,isPush⟩ := Straight.result (alloc.vec.Vec.push_spec twice own (by omega))
+      simp only [repeated,decide_true,ite_true,owned,uncurry_apply_pair,push,bind_ok,bind_tc_ok,WP.spec_ok]
+      refine ⟨⟨trivial,by omega,by omega,by rw [isPush]; simp; omega,are,?_⟩,by omega⟩
+      rw [taken,isPush,List.map_append,List.map_singleton,same,← List.append_assoc]
+      exact all.append_right _
+    · obtain ⟨seen',push,isPush⟩ := Straight.result (alloc.vec.Vec.push_spec seen own (by omega))
+      simp only [repeated,decide_false,Bool.false_eq_true,ite_false,owned,uncurry_apply_pair,push,bind_ok,bind_tc_ok,WP.spec_ok]
+      refine ⟨⟨trivial,by omega,by rw [isPush]; simp; omega,by omega,?_,?_⟩,by omega⟩
+      · rw [← are,List.filter_cons_of_pos (by simpa using repeated),List.eraseDups_cons,isPush,List.filter_filter]
+        simp only [List.map_append,List.map_cons,List.map_nil,same,List.append_assoc,List.singleton_append]
+        congr 4
+        funext x
+        by_cases a : x = bytes path <;> by_cases b : x ∈ seen.val.map (·.val) <;> simp [a,b]
+      · rw [taken,isPush,List.map_append,List.map_singleton,same,List.append_assoc]
+        exact (List.perm_append_comm.append_left _).trans (by rw [← List.append_assoc]; exact all.append_right _)
   · have next : core.slice.iter.IteratorSliceIter.next ⟨s,i⟩ = ok (none,⟨s,i⟩) := by
       simp [core.slice.iter.IteratorSliceIter.next,more]
     simp only [next,bind_ok,bind_tc_ok,uncurry_apply_pair,WP.spec_ok]
+    rw [List.take_of_length_le (by omega)] at all
+    refine ⟨?_,all⟩
     rw [← are,List.drop_of_length_le (by omega)]
     simp
 

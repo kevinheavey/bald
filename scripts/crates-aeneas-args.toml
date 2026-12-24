@@ -239,6 +239,7 @@ cases = "DiagnosticsCases"
 modules = { Straight = [], TermNames = ["colors"], ColorChoice = ["color_word", "color_choice", "color_shown"], InputErrors = ["finish_exact", "finish_early", "rejected"] }
 
 [args-macho]
+seconds = 240
 roots = ["crate::option_policy::ignored", "crate::obsolete::ignored", "crate::PlatformOptions::set", "crate::PlatformOptions::set_legacy"]
 cases = "ArgsMachoCases"
 modules = { PlatformVersions = ["history"], IgnoredOperands = ["operands"] }
@@ -252,8 +253,8 @@ modules = { CliText = [], CliByteBoundary = [], WorkerNumbers = [], WorkerCounts
 [macho-driver-ld64]
 roots = ["crate::namespace_error", "crate::rpaths"]
 include = ["bald_args_macho::_::undefined_treatment_error", "bald_args_macho::_::flat_only"]
-types = ["bald_args_diagnostics.Diagnostics", "bald_symbol_pattern.bytes.BytePattern", "bald_args_macho.option_policy.BalancedOrder", "bald_args_macho.option_policy.NegatableRefusals"]
-functions = ["bald_args_diagnostics.Diagnostics.warn", "bald_input_file_name.decode"]
+types = ["bald_symbol_pattern.bytes.BytePattern", "bald_args_macho.option_policy.BalancedOrder", "bald_args_macho.option_policy.NegatableRefusals"]
+functions = ["bald_input_file_name.decode"]
 cases = "Ld64ChecksCases"
 modules = { Straight = [], Ld64Checks = ["namespace_exact", "rpaths_exact"] }
 

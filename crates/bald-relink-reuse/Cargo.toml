@@ -21,5 +21,7 @@ rayon.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-env.workspace = true
+bald-input-storage.workspace = true
 bald-test-support-par.workspace = true
 tempfile.workspace = true

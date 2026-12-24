@@ -1,5 +1,6 @@
-// Run a module the relink fuzzer linked and print what `run` returns and
-// what the module exports and holds in its custom section `fuzz`:
+// Run a module the relink fuzzer linked and print what `run` returns, what
+// the module exports, what the exported data `fuzz_shown` starts with, and
+// what its custom section `fuzz` holds:
 //
 //   node run.mjs MODULE [threads] [wasm64]
 //
@@ -66,5 +67,9 @@ if (pic) exports.__wasm_apply_data_relocs?.();
 // Exported commands call it themselves unless it is exported too.
 exports.__wasm_call_ctors?.();
 const names = WebAssembly.Module.exports(module).map(({name, kind}) => `${kind} ${name}`).sort();
+// What the host reads through an exported address, which is itself layout.
+const {fuzz_shown: shown, memory = env.memory} = exports;
+const at = shown && Number(shown.value) + (pic ? base.memory : 0);
+const held = shown ? [new DataView(memory.buffer).getUint32(at, true)] : [];
 const custom = WebAssembly.Module.customSections(module, 'fuzz').map(b => Buffer.from(b).toString());
-console.log([(exports.run() >>> 0).toString(16), ...names, ...custom].join('\n'));
+console.log([(exports.run() >>> 0).toString(16), ...names, ...held, ...custom].join('\n'));

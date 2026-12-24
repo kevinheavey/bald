@@ -109,3 +109,39 @@ fn macho_patch_declines_a_strong_definition_overriding_a_bitcode_weak_copy() {
         );
     }
 }
+
+/// Data under an `.alt_entry`, or before a function in an object without
+/// subsections, is read through the function's address, here by an object the
+/// edit leaves alone. The jump a patch left at that address had none.
+#[test]
+fn macho_data_before_a_grown_function_stays_readable_through_its_address() {
+    const MARK: u64 = 0x1122_3344_5566_7788;
+    let fixed = format!(
+        "int f1(int), f2(int);\nstruct {{ long mark; int (*functions[2])(int); }} table = {{ {MARK}, {{ f1, f2 }} }};\n\
+         int main(void) {{ return table.functions[0](1); }}\n"
+    );
+    let functions = |body: usize, tag: u32| {
+        let mut text = String::from("__asm__(\".text\\n\"\n");
+        for k in 1..=2 {
+            text += &format!(
+                "\".p2align 3\\n_i{k}: .quad {tag}{k}\\n.globl _f{k}\\n.alt_entry _f{k}\\n_f{k}:\\n\
+                 .rept {body}\\nnopl 0(%rax,%rax)\\n.endr\\nleal {k}(%rdi), %eax\\nretq\\n\"\n"
+            );
+        }
+        text + ");\n"
+    };
+    let Some((_t, out)) =
+        macho_edit(SYSTEM, "x86_64", "10.15", (&fixed, &[]), &functions(1, 7), &functions(200, 8), &[])
+    else {
+        return;
+    };
+    let tags = |image: &Path| {
+        let bytes = std::fs::read(image).unwrap();
+        let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+        let table = bytes.windows(8).position(|word| word == MARK.to_le_bytes()).unwrap();
+        // `__TEXT` starts the file and the image.
+        [8, 16].map(|entry| word((word(table + entry) - 0x1_0000_0000) as usize - 8))
+    };
+    assert_eq!(tags(&out.fresh), [81, 82]);
+    assert_eq!(tags(&out.cached), [81, 82], "{}", out.stats);
+}

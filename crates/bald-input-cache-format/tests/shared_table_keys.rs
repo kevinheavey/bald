@@ -79,6 +79,14 @@ fn seal_all(data: &mut [u8], count: usize) {
 }
 
 fn inspect(data: &[u8], check: impl FnOnce(&bald_input_cache_format::Loaded<'_>)) {
+    open(data, |loaded| {
+        let loaded = loaded.unwrap();
+        assert_eq!(loaded.index.len(), 3);
+        check(loaded);
+    });
+}
+
+fn open(data: &[u8], check: impl FnOnce(Option<&bald_input_cache_format::Loaded<'_>>)) {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let path = std::env::temp_dir().join(format!(
         "bald-table-keys-{}-{}",
@@ -88,9 +96,7 @@ fn inspect(data: &[u8], check: impl FnOnce(&bald_input_cache_format::Loaded<'_>)
     std::fs::write(&path, data).unwrap();
     {
         let storage = LinkStorage::new();
-        let loaded = load(&storage, &path).unwrap();
-        assert_eq!(loaded.index.len(), 3);
-        check(&loaded);
+        check(load(&storage, &path).as_ref());
     }
     std::fs::remove_file(path).unwrap();
 }
@@ -128,11 +134,12 @@ fn sharing_the_key_checksum_still_rejects_each_damaged_table_and_key_block() {
             assert!(!loaded.index[b"a.o".as_slice()].tables_intact(loaded.key_check));
         });
     }
-    // The installed keys still have to match the seal of every derived table.
+    // The header's checksum covers the keys, and no table fits other keys.
     let mut damaged = data.clone();
     damaged[CacheHeader::PREFIX_LEN + 4097] ^= 1;
-    inspect(&damaged, |loaded| {
-        assert!(loaded.index.values().all(|entry| !entry.tables_intact(loaded.key_check)));
+    open(&damaged, |loaded| assert!(loaded.is_none()));
+    inspect(&data, |loaded| {
+        assert!(loaded.index.values().all(|entry| !entry.tables_intact(loaded.key_check ^ 1)));
     });
     let mut damaged = data;
     damaged[base + 120] ^= 1;
@@ -156,18 +163,37 @@ fn old_writer_tables_are_rejected_even_with_valid_checksums_and_old_ir_flags() {
         inspect(&data, |loaded| {
             let entry = &loaded.index[b"a.o".as_slice()];
             assert!(entry.tables_intact(loaded.key_check));
-            assert_eq!(entry.meta[0].flags, old_flags);
+            assert_eq!(entry.meta()[0].flags, old_flags);
         });
         let current = data.clone();
         // Change only writer identity, then independently reseal the static
         // header so rejection cannot be attributed to a checksum mismatch.
         let writer = Le::get_at::<u64>(&data, 104);
         Le::put_at::<u64>(&mut data, 104, writer ^ 2);
-        let check = fields_check([&data[..32], &data[64..102], &data[103..112]]);
+        let check = fields_check([
+            &data[..32],
+            &data[64..102],
+            &data[103..112],
+            &data[CacheHeader::PREFIX_LEN..CacheHeader::DATA_START],
+        ]);
         Le::put_at::<u32>(&mut data, 60, check);
         assert_eq!(Le::get_at::<u32>(&data, 60), check);
         assert!(CacheHeader::decode(&data).is_none(), "another writer cannot serve stale derived flags");
         // Same-writer native records keep their existing admission path.
         assert!(CacheHeader::decode(&current).is_some());
     }
+}
+
+#[test]
+fn an_input_named_twice_has_no_patch_and_no_damage() {
+    let (mut data, base) = image();
+    data[base + 256] = b'a';
+    seal_all(&mut data, 3);
+    open(&data, |loaded| {
+        let loaded = loaded.unwrap();
+        assert_eq!(loaded.index.len(), 2);
+        assert!(loaded.index[b"a.o".as_slice()].patch().is_empty());
+        assert_eq!(loaded.index[b"c.o".as_slice()].patch().len(), 8);
+        assert!(loaded.reads_intact());
+    });
 }

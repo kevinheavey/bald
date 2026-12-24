@@ -10,7 +10,7 @@ use bald_elf_types::{
 use bald_input_policy::{is_linker_ir_section, warnings::Sections as WarningSections};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_bin_classify::{dropped_final_metadata, uses_default_init_priority};
+use bald_layout_bin_classify::{dropped_final_metadata, memtag_membership, uses_default_init_priority};
 use bald_layout_bin_names::{
     SectionDisposition, decompressed_debug_name, discarded_note, incremental_pad_eligible, incremental_slot,
     is_eh_frame_section, is_gnu_property_section, is_riscv_attributes_section, merge_class_name,
@@ -130,6 +130,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
     // on the sections before: large links read them in parallel.
     let classify = |file_idx: usize, sink: &mut Sink<'_, 'o, 'link>| -> Result<()> {
         let obj = files[file_idx];
+        let mut claims = bald_layout_input_placement::claims(script, obj);
         let warnings = WarningSections::for_input(obj.name_flags.gnu_warnings(), opts.mode.lld());
         let comdat_mask = discarded[file_idx].as_deref();
         let mut group_member = vec![false; obj.sections.len()];
@@ -154,6 +155,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             if !(obj.sec_class[shndx].named() || relocatable && shdr.sh_type == SHT_LLVM_ADDRSIG)
                 || comdat_dropped
                 || relocatable && opts.mode.lld() && shdr.sh_type == 0x6fff_4c0c
+                || relocatable && memtag_membership(obj, shndx)
                 || !relocatable && dropped_final_metadata(obj, shndx, opts.mode.lld())?
             {
                 continue;
@@ -188,7 +190,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
                     }
                 }
             }
-            let script_place = bald_layout_bin_classify::script_placement::<COMMON>(script, obj, shndx, in_name)?;
+            let script_place = bald_layout_bin_classify::script_placement::<COMMON>(&mut claims, obj, shndx, in_name)?;
             if script_place == Some(bald_script_sections::Place::Discard) {
                 // What a property note says of its object's code stays true.
                 if is_gnu_property_section(in_name) {
@@ -387,7 +389,9 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
         } else {
             match rank.spec().and_then(|spec| bindings.command(spec, name)) {
                 Some(command) => outsecs.get_script_sec(name, flags, sh_type, command),
-                None if relocatable && !opts.mode.lld() => partial_secs.section(&mut outsecs, name, flags, sh_type),
+                None if relocatable && !opts.mode.lld() => (orphan_classes.as_ref())
+                    .and_then(|classes| classes.partial(&mut outsecs, name, flags, sh_type))
+                    .unwrap_or_else(|| partial_secs.section(&mut outsecs, name, flags, sh_type)),
                 None => match &orphan_classes {
                     Some(classes) => {
                         let (name, sh_type) =
@@ -405,16 +409,17 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             }
         };
         let osec = &mut outsecs.secs[idx];
-        if (osec.flags ^ flags) & bald_elf_types::SHF_TLS != 0 && osec.inputs.any() {
-            return Err(bald_elf_section_contracts::tls_mismatch(&osec.name));
-        }
-        bald_layout_bin_types::flags::add(osec, flags, entsize, obj.e_machine, relocatable, opts.mode.lld());
         let advance = if opts.incremental && incremental_pad_eligible(sh_type, flags, &osec.name) {
             incremental_slot(sec_size)
         } else {
             sec_size
         };
-        let offset = append(osec, sh_type, align, advance).map_err(anyhow::Error::msg)?;
+        let input = Stored { flags, sh_type, entsize, align, advance };
+        let offset = match store(osec, input, obj.e_machine, relocatable, opts.mode.lld()) {
+            Ok(offset) => offset,
+            Err(Misfit::Threads) => return Err(bald_elf_section_contracts::tls_mismatch(&osec.name)),
+            Err(Misfit::Size(error)) => return Err(anyhow::Error::msg(error)),
+        };
         file_placements[shndx] = Placement { out_sec: idx.into(), offset };
         if script.is_some() {
             contribs.push(Contrib {
@@ -485,6 +490,41 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
         gnu_text_groups,
         prescanned: None,
     })
+}
+
+/// What an output section takes from an input stored in it.
+#[derive(Clone, Copy)]
+pub struct Stored {
+    pub flags: u64,
+    pub sh_type: u32,
+    pub entsize: u64,
+    pub align: Pow2Alignment,
+    /// The room that the input takes.
+    pub advance: u64,
+}
+
+/// Why an input cannot go in its output section.
+#[derive(Clone, Copy, Debug)]
+pub enum Misfit {
+    /// It mixes thread-local and other data.
+    Threads,
+    Size(&'static str),
+}
+
+/// Store an input at the end of its output section and return its offset.
+#[inline(always)]
+pub fn store(
+    output: &mut OutputSection,
+    input: Stored,
+    machine: u16,
+    relocatable: bool,
+    lld: bool,
+) -> Result<u64, Misfit> {
+    if (output.flags ^ input.flags) & bald_elf_types::SHF_TLS != 0 && output.inputs.any() {
+        return Err(Misfit::Threads);
+    }
+    bald_layout_bin_types::flags::add(output, input.flags, input.entsize, machine, relocatable, lld);
+    append(output, input.sh_type, input.align, input.advance).map_err(Misfit::Size)
 }
 
 /// Put an input (or a packed chunk) at the end of its output section and

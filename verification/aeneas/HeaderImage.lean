@@ -276,6 +276,61 @@ theorem row_eq {w : Work} {b rows} (R : Rows w b rows) {i : Nat} {r} (e : rows[i
 def Within (w : Work) (n : Nat) : Prop := ∀ v, bald_output_program_headers.program_headers w.layout = ok (.Ok v) →
   ∀ r ∈ v.val, r.p_offset.val + r.p_filesz.val ≤ n
 
+/-- What the rows describe, as far as stage 85 does not say it: the segments and sections in its statement are not repeated here. -/
+structure Rowed (l : Layout) (a : Addresses) (n : Nat) : Prop where
+  outputs : ∀ (k : Nat) (x : HeaderRows.Section), l.outsecs.val[k]? = some x → ∃ o, a.outputs[k]? = some o ∧
+    o.offset.val = x.offset.val ∧ o.size.val = x.size.val ∧ o.sh_type.val = x.sh_type.val ∧ o.flags.val = x.flags.val
+  stored : ∀ (id : Std.U32) x, l.gnu_property_sec = some id ∨ l.eh_hdr_sec = some id ∨ l.sframe_sec = some id →
+    l.outsecs.val[id.val]? = some x → x.sh_type.val ≠ 8 ∧ x.flags.val &&& 2 ≠ 0 ∧ 0 < x.size.val
+  /-- Only loaded sections can ask for the memory of a node. -/
+  nodes : ∀ x ∈ l.outsecs.val, bound l.paged x → x.flags.val &&& 2 ≠ 0
+  notes : ∀ x ∈ l.note_segments.val, x.offset.val + x.size.val ≤ n
+  tls : ∀ t, l.tls = some t → t.offset.val + t.filesz.val ≤ n
+  relro : ∀ r, l.relro = some r → Alone l r ∧
+    (∃ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val ∧ r.addr.val < s.vaddr.val + s.memsz.val) ∧
+    ∀ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val → r.addr.val < s.vaddr.val + s.memsz.val →
+      s.filesz.val ≠ 0 ∧ r.offset.val + s.vaddr.val = s.offset.val + r.addr.val ∧ r.addr.val ≤ s.vaddr.val + s.filesz.val
+
+/-- The last byte of a loaded section lies before the end of the loaded part. -/
+theorem Rowed.ends {l : Layout} {a n} (r : Rowed l a n) (files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ m, m ≠ k → ¬Zone a m i)
+    {k : Nat} {x : HeaderRows.Section} (there : l.outsecs.val[k]? = some x) (bits : x.sh_type.val ≠ 8) (loaded : x.flags.val &&& 2 ≠ 0)
+    (some_ : 0 < x.size.val) : x.offset.val + x.size.val ≤ a.finish := by
+  obtain ⟨o,out,eo,es,et,ef⟩ := r.outputs k x there
+  have := (files k (x.offset.val + x.size.val - 1) ⟨o,out,by rw [et]; exact bits,by rw [ef]; exact loaded,by omega,by omega⟩).2.1
+  omega
+
+theorem fits {w : Work} {s a n} (set : Settled w s a n) (r : Rowed w.layout a n)
+    (extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) : Fits w.layout n where
+  table := Nat.le_trans set.described.headers (Nat.le_trans set.sorted.1 set.sorted.2.2)
+  sections := fun id x named there => by
+    obtain ⟨bits,loaded,some_⟩ := r.stored id x named there
+    exact Nat.le_trans (r.ends set.files there bits loaded some_) (Nat.le_trans set.sorted.2.1 set.sorted.2.2)
+  nodes := fun x mem asks bits => by
+    have loaded := r.nodes x mem asks
+    obtain ⟨k,lt,rfl⟩ := List.getElem_of_mem mem
+    have size : 0 < (w.layout.outsecs.val[k]).size.val := by
+      simp only [bound,Bool.and_eq_true,bne_iff_ne] at asks
+      exact Nat.pos_of_ne_zero fun z => asks.2 (UScalar.eq_of_val_eq z)
+    exact Nat.le_trans (r.ends set.files (List.getElem?_eq_getElem lt) bits loaded size) (Nat.le_trans set.sorted.2.1 set.sorted.2.2)
+  notes := r.notes
+  tls := r.tls
+  relro := fun q some_ => by
+    obtain ⟨alone,held,all⟩ := r.relro q some_
+    refine ⟨alone,held,fun s mem low high => ?_⟩
+    obtain ⟨bytes,place,stored⟩ := all s mem low high
+    have := extent (a.program (segment s)) (List.mem_map_of_mem (by rw [set.described.segments]; exact List.mem_map_of_mem mem))
+    have start : a.start (segment s) = s.offset.val := by rw [same_start set.described,ite_eq_left bytes]
+    change a.start (segment s) + s.filesz.val ≤ a.finish at this
+    rw [start] at this
+    exact ⟨place,stored,Nat.le_trans this (Nat.le_trans set.sorted.2.1 set.sorted.2.2)⟩
+
+theorem within {w : Work} {s a n} (set : Settled w s a n) (fits : Fits w.layout n) (extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) :
+    Within w n := by
+  intro v made
+  obtain ⟨rows,run,table_,_⟩ := HeaderRows.headers set.described.static (by have := set.described.few; omega) set.described.planned
+  obtain rfl : v = rows := by simpa using made.symm.trans run
+  exact inside set.described table_ fits fun h mem => Nat.le_trans (extent h mem) (Nat.le_trans set.sorted.2.1 set.sorted.2.2)
+
 theorem readable {w : Work} {s a n} {old new : Slice Std.U8} (set : Settled w s a n) (size : old.val.length = n) (left : Left w s a old.val new.val)
     (ends : Ends w n) (wired : Wired w n) (within : Within w n) {rows} (R : Rows w (bytesOf new) rows) : LinkFinish.Readable (bytesOf new) := by
   obtain ⟨h,hs,rest,vn,good,table_,many,made,run,is⟩ := left.front
@@ -358,16 +413,16 @@ structure Labelled (w : Work) (a : Addresses) : Prop where
     x.offset.val = o.offset.val ∧ x.size.val = o.size.val ∧ x.sh_type.val = 7 ∧ x.flags.val &&& 2 ≠ 0 ∧
     x.«name».val.map (·.val.toUInt8) = ".note.gnu.build-id".toUTF8.data.toList ∧
     ∀ y ∈ w.tail.emit_relocs.val, SectionRows.number y.section ≠ SectionRows.number id
-  /-- No other section that is loaded has a name that ends in the same way. -/
+  /-- No other section that is loaded has this name. Bald drops the build IDs of inputs. -/
   alone : ∀ v, w.notes.build_id = some v → ∀ id ∈ w.tail.order.val, ∀ x, w.tail.outsecs.val[SectionRows.number id]? = some x →
     x.flags.val &&& 2 ≠ 0 → ∀ m, (∀ i < m, ∃ y, x.«name».val[i]? = some y ∧ y.val ≠ 0) →
-      ((x.«name».val.take m).map (·.val.toUInt8) = ".note.gnu.build-id".toUTF8.data.toList ∨
-        (x.«name».val.take m).map (·.val.toUInt8) = ".note.bald.build-id".toUTF8.data.toList) →
+      (x.«name».val.take m).map (·.val.toUInt8) = ".note.gnu.build-id".toUTF8.data.toList →
       SectionRows.number id = NoteBytes.number v.section
 
 /-- The reference finds the build ID behind the header of the note. -/
 theorem identified {w : Work} {s a n} {old new : Slice Std.U8} (set : Settled w s a n) (size : old.val.length = n) (left : Left w s a old.val new.val)
-    (ends : Ends w n) (wired : Wired w n) (within : Within w n) (label : Labelled w a) (v) (some_ : w.notes.build_id = some v) :
+    (ends : Ends w n) (wired : Wired w n) (within : Within w n) (label : Labelled w a)
+    (blank : Blank s a (bytesOf old)) (v) (some_ : w.notes.build_id = some v) :
     ∃ x o, LinkFinish.Image.read (bytesOf new) = .ok x ∧ a.outputs[NoteBytes.number v.section]? = some o ∧
       x.identity = some (o.offset.val + 16,v.value.val) := by
   have low : 64 ≤ w.plan.shoff.val := by
@@ -432,7 +487,7 @@ theorem identified {w : Work} {s a n} {old new : Slice Std.U8} (set : Settled w 
   refine ⟨x,o,read,out,?_⟩
   have start_ : (LinkFinish.rowOf (bytesOf new) (j+1) nm).start = o.offset.val := by rw [facts.2.2.1,ro]; exact eo
   rw [← start_]
-  refine LinkFinish.identified (k := j+1) file at_ ?_ ?_ ?_ ?_ ?_ ?_
+  refine LinkFinish.identified (k := j+1) file at_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · unfold LinkFinish.Row.allocated
     rw [facts.2.1,rf]
     simpa using ef
@@ -461,9 +516,7 @@ theorem identified {w : Work} {s a n} {old new : Slice Std.U8} (set : Settled w 
       rw [there2] at there3; cases there3
       have hit := label.alone v some_ _ (List.getElem_mem lt') _ there2 (rf2 ▸ flag) m2 letters2 (by
         rw [← text2,← nm_]
-        rcases named with h | h
-        · exact .inr (congrArg (fun b : ByteArray => b.data.toList) h)
-        · exact .inl (congrArg (fun b : ByteArray => b.data.toList) h))
+        exact congrArg (fun b : ByteArray => b.data.toList) named)
       have both : SectionRows.number w.tail.order.val[j'] = SectionRows.number w.tail.order.val[j] := hit.trans same.symm
       have := (List.Nodup.getElem_inj_iff label.distinct (i := j') (j := j) (hi := by simpa using lt') (hj := by simpa using jlt)).mp (by simpa using both)
       omega
@@ -472,9 +525,23 @@ theorem identified {w : Work} {s a n} {old new : Slice Std.U8} (set : Settled w 
   · rw [facts.2.2.2.1,rz,es]; omega
   · rw [start_,R.format]
     unfold NoteBytes.idHead at head_
+    exact head_.append.1.append.1.append.1.number (by omega)
+  · rw [start_,R.format]
+    unfold NoteBytes.idHead at head_
     have two := head_.append.1.append.1.append.2
     rw [FileParts.little_length] at two
     exact two.number (by omega)
+  · -- The room behind the header is still empty.
+    rw [start_,facts.2.2.2.1,rz,es]
+    intro i lo hi
+    obtain ⟨note_,_,_,here⟩ := set.identity v some_
+    obtain ⟨o',out',_,_,et,ef'⟩ := set.sections _ _ zt
+    rw [out] at out'; cases out'
+    have zero := blank _ note_ i ⟨o,out,by rw [et]; exact (here z zt).1,by rw [ef']; exact (here z zt).2.1,by omega,by omega⟩
+    have is := left.note v some_ o out (i-o.offset.val) (by omega)
+    rw [ite_eq_right (by omega),show o.offset.val + (i-o.offset.val) = i by omega] at is
+    have same : (bytesOf new).data[i]? = (bytesOf old).data[i]? := by rw [byte,byte,is]
+    exact LinkFinish.bytes_zero (same.trans zero)
 
 #print axioms readable
 #print axioms identified

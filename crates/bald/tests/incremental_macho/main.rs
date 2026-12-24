@@ -16,6 +16,8 @@ mod large_byte_edits;
 mod large_signed_patches;
 mod layout_geometry;
 mod negative_search_probes;
+mod optional_libraries;
+mod output_claims;
 mod output_sites;
 mod patch_generations;
 mod pc_capture;

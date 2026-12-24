@@ -1,5 +1,5 @@
 //! Native component diagnostic. Enable twox-hash/std to match Bald's dispatch.
-use bald_input_cache_check::{blob_check, table_check, table_check_seed};
+use bald_input_cache_check::{blob_check, names_check, table_check};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -19,11 +19,9 @@ fn main() {
                 let common = shared.then(|| blob_check(black_box(&keys)));
                 for row in &tables {
                     let row = black_box(row.as_slice());
-                    let parts = [&row[..24], &row[24..48], &row[48..80], &row[80..144], &row[144..]];
-                    let check = match &common {
-                        Some(common) => table_check_seed(*common, parts),
-                        None => table_check(black_box(&keys), parts),
-                    };
+                    let names = names_check([&row[..24], &row[24..48], &row[48..80]]);
+                    let keys = common.unwrap_or_else(|| blob_check(black_box(&keys)));
+                    let check = table_check(names, keys, [&row[80..144], &row[144..]]);
                     sum = sum.rotate_left(1) ^ black_box(check);
                 }
             }

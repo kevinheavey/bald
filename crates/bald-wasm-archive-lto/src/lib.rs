@@ -11,7 +11,7 @@ use bald_wasm_lto::lto::Lto;
 use bald_wasm_names::names::Names;
 use bald_wasm_object::object::{ComdatKind, Object};
 use bald_wasm_options::Options;
-use bald_wasm_select::select::{definitions, select_comdats};
+use bald_wasm_select::select::{definitions, origins, select_comdats};
 use hashbrown::{HashMap, HashSet};
 #[derive(Default)]
 pub struct Runtime {
@@ -195,6 +195,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
                         2
                     },
                     order: input_order[&objects[oi].name],
+                    object: oi,
                 },
             )
         })
@@ -263,11 +264,15 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
         // Reuse this link's bounded archive-pool policy, including its
         // environment override. Direct-only links use the common
         // topology policy; LLVM starts workers only for available tasks.
+        // The pool caps an explicit count by input size, which says little
+        // about what compiling takes.
         archive_pool
             .as_ref()
+            .filter(|_| bald_pool::allows_automatic_route(environment, opts.threads))
             .map_or_else(|| bald_pool::threads(environment, opts.threads), |pool| pool.current_num_threads()),
         bald_wasm_lto::lto::Resolution {
             native: &native,
+            native_file: &|native| &objects[native.object].name,
             native_comdats: &native_comdats,
             input_order,
             first_met,
@@ -310,6 +315,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
                 symbol.flags &= !1;
             }
         }
+        object.origins = origins(lto, &object);
         objects.push(object);
         active.push(true);
     }

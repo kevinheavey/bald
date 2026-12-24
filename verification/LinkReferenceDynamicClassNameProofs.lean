@@ -1,4 +1,11 @@
-import LinkReferenceDynamicRuntimeClassProofs
+import LinkReferenceDynamicRuntimeAbi
+import LinkReferenceCfaRows
+import LinkReferenceDynamicCompareUnwind
+import LinkReferenceDynamicRuntimeCallbacks
+import LinkReferenceDynamicRuntimeSharedSites
+import LinkReferenceDynamicSource
+import LinkReferenceDynamicCatchCompare
+import LinkReferenceDynamicRuntimeAbiProofs
 
 /-! A checked descriptor's local name bytes identify the entire
 specialization, even across two separately placed runtime images. -/
@@ -84,32 +91,4 @@ theorem recoverName {name} (ok : user name = true) :
 
 end Rtti
 
-namespace RuntimeCompare.Unwind
-open Relr.Store (File read)
-open Relr.Dynamic.Runtime (Call)
-
-def className (m : File) (d : Rtti.Entry) :=
-  let bytes := read m d.text (d.name.drop 4 ++ [0]).length
-  bytes.takeWhile (· != 0)
-
-variable {x y : Subject} {b c : ByteArray} {s : Scan x b} {t : Scan y c}
-  {ds : Classes s} {es : Classes t} {d e : Rtti.Entry}
-
-theorem loadedName (u : Schedule s) (history : List Call) (live : d ∈ ds.nodes) :
-    ascii "_ZTI" ++ className (u.mem history) d = d.name := by
-  obtain ⟨_,_,_,_,stable,_,text,_,_,_,_,valid,_⟩ := ds.valid d live
-  unfold className
-  rw [(preserved u history stable.2.2 (Nat.le_refl _) (Nat.le_refl _)).trans text]
-  exact Rtti.recoverName valid
-
-/-- Independently relocated local name objects agree exactly when
-the original descriptor keys agree. Weak binding of their pointers
-is handled separately by `loadedClass`. -/
-theorem sameType (u : Schedule s) (v : Schedule t) (left right : List Call)
-    (one : d ∈ ds.nodes) (two : e ∈ es.nodes) :
-    className (u.mem left) d = className (v.mem right) e ↔ d.name = e.name := by
-  rw [← loadedName u left one,← loadedName v right two]
-  exact ⟨congrArg (ascii "_ZTI" ++ ·),List.append_cancel_left⟩
-
-end RuntimeCompare.Unwind
 end LinkReference.Dynamic

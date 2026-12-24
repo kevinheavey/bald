@@ -386,6 +386,39 @@ fn pr_34174_relaxation_respects_local_norvc() {
     let encoding = site.split('\t').nth(1).unwrap().trim();
     assert_eq!(encoding.len(), 8, "compressed instruction in a norvc region: {site}\n{disassembly}");
 }
+/// PR ld/34174 at every region boundary: whatever `.option rvc` and `.option
+/// norvc` regions surround it, and whether it is its region's first
+/// instruction, a relaxed `tail` is short exactly where the region allows it.
+#[test]
+fn pr_34174_each_region_decides_for_its_own_first_instruction() {
+    skip_unless!(have(&["riscv64-linux-gnu-as"]));
+    let mut source = String::from(".text\n.globl _start\n_start:\n");
+    let mut sites = Vec::new();
+    for regions in 0..8 {
+        for first in [true, false] {
+            for region in 0..3 {
+                let full = regions >> region & 1 == 1;
+                let site = format!("site{}", sites.len());
+                let (option, lead) = (if full { "norvc" } else { "rvc" }, if first { "" } else { "add a0, a0, a1\n" });
+                source.push_str(&format!(".option {option}\n{lead}{site}: tail foo\n"));
+                sites.push((site, full));
+            }
+        }
+    }
+    source.push_str("foo: ret\n");
+    let t = TestDir::new();
+    for (march, emulation) in [("-march=rv64imac", "elf64lriscv"), ("-march=rv32imac", "elf32lriscv")] {
+        let flags = [march, if emulation == "elf32lriscv" { "-mabi=ilp32" } else { "-mabi=lp64" }];
+        let object = gas(&t, "riscv64-linux-gnu-as", &flags, "regions.s", &source);
+        let exe = linked(t.path("regions"), &["-m", emulation, "--relax"], &[&object]);
+        let symbols = readelf_stdout(&["-sW"], &exe);
+        for (site, full) in &sites {
+            let address = symbol_by_last_field(&symbols, site).unwrap();
+            let low = bald_test_support_base::elf_tools::read_at_va(&exe, address, 1)[0];
+            assert_eq!(low & 3 == 3, *full, "{emulation}: {site} of\n{source}");
+        }
+    }
+}
 /// PR ld/34175 (and its repost 34218): after `ld -r`, relaxing a call
 /// before a non-relaxable `.balign 8` region moved its label `b0` off its
 /// 8-byte alignment. Checks `b0` stays 8-aligned in one-stage and

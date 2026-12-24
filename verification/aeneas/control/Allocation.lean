@@ -55,18 +55,18 @@ private def reservation : IO Unit := do
 
 open Control_bald_elf_replace_plan in
 private def handoff : IO Unit := do
-  require fn_layout [(387, "::kinds"), (389, "!= read bald_elf_types::SHT_NOBITS"),
-    (392, "== const 0u64"), (394, "Option::None"), (396, "copy _156.size"),
-    (396, "copy _156.align"), (399, "copy _156.size"), (399, "copy _156.align"), (437, "::is_some")]
+  require fn_layout [(391, "::kinds"), (393, "!= read bald_elf_types::SHT_NOBITS"),
+    (396, "== const 0u64"), (398, "Option::None"), (400, "copy _162.size"),
+    (400, "copy _162.align"), (403, "copy _162.size"), (403, "copy _162.align"), (442, "::is_some")]
   let skip := fun (b : Bits) => bypass (b 0) (if b 1 then 0 else 1)
   sequences "room or cursor" fn_layout 4
-    (fun b => [(391, bit (b 0)), (392, bit (b 1)), (398, arm (!skip b && b 2) "Some" "None"),
-      (401, residual (b 3))])
+    (fun b => [(395, bit (b 0)), (396, bit (b 1)), (402, arm (!skip b && b 2) "Some" "None"),
+      (405, residual (b 3))])
     (fun b => if !skip b && b 2 then ["room","reuse"] else
       (if skip b then [] else ["room"]) ++ ["cursor", if b 3 then "error" else "append"])
-    [(396, "Own}::take", "room"), (436, "Option::Some", "reuse"), (399, "Cursor}::take", "cursor"),
-      (402, "ControlFlow::Continue", "append"), (404, "::from_residual", "error")]
-    { entry := 391, stop := [402,404,436] } [391,392,398,401]
+    [(400, "Own}::take", "room"), (441, "Option::Some", "reuse"), (403, "Cursor}::take", "cursor"),
+      (406, "ControlFlow::Continue", "append"), (408, "::from_residual", "error")]
+    { entry := 395, stop := [406,408,441] } [395,396,402,405]
 
 def main : IO Unit := do
   insertion

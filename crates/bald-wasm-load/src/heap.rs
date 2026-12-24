@@ -2,6 +2,7 @@
 
 use crate::Options;
 use anyhow::Result;
+use bald_error_core::ErrorKind;
 use bald_input_load::InputContext;
 
 type PathEntry = (std::path::PathBuf, bool);
@@ -104,6 +105,23 @@ pub fn preload<'p, 'a>(
         bald_alloc_pages::system_heap::limit_native_arenas();
     }
     Inputs { staged: Some(inputs.into_iter()), ..Inputs::streaming(&opts.inputs) }
+}
+
+/// The link cannot open an input. Like wasm-ld, name every other input after
+/// it that cannot be opened either, before stopping.
+#[cold]
+pub fn unopened(error: anyhow::Error, later: &[PathEntry], limit: usize) -> anyhow::Error {
+    let later = later
+        .iter()
+        .filter_map(|(path, _)| Some(format!("cannot open {}: {}", path.display(), path.metadata().err()?)));
+    let messages: Vec<_> =
+        bald_wasm_output_kind::limit_errors(std::iter::once(format!("{error:#}")).chain(later), limit).collect();
+    if messages.len() == 1 {
+        error
+    } else {
+        bald_error::message(bald_error::category_in(&error).unwrap_or(ErrorKind::Environment), messages.join("\n"))
+            .into()
+    }
 }
 
 /// Inline archive headers locate payloads without parsing symbols or copying

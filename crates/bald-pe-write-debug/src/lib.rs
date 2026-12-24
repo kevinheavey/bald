@@ -180,7 +180,8 @@ fn collect_pdb_module<'a>(
     let mut strings = &[][..];
     for (index, section) in object.sections.iter().enumerate() {
         if object.section_name_at(index) == b".debug$S"
-            && let Some(table) = c13_strings(object.section_data(section))?
+            && let Some(table) = c13_strings(object.section_data(section))
+                .with_context(|| format!("{}: reading its .debug$S", object.name))?
         {
             strings = table;
             break;
@@ -211,6 +212,8 @@ fn collect_pdb_module<'a>(
         };
         debug.clear();
         debug.extend_from_slice(object.section_data(section));
+        // lld-link ends the link too: there is no room for the signature.
+        anyhow::ensure!(fpo || !(1..4).contains(&debug.len()), "{}: the section is too short: .debug$S", object.name);
         relocate_debug_section(origin, section_index, &mut debug, origin_index, context)?;
         if fpo {
             // x86 FPO_DATA records, their RVAs relocated, go to the old FPO
@@ -223,7 +226,7 @@ fn collect_pdb_module<'a>(
             continue;
         }
         if !dead.is_empty() {
-            debug = gc::prune(&debug, &dead)?;
+            debug = gc::prune(&debug, &dead).with_context(|| format!("{}: reading its .debug$S", object.name))?;
         }
         let before = module.c13_patches.len();
         append_c13_records(

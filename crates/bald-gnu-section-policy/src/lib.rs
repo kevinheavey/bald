@@ -63,6 +63,47 @@ pub fn array_type(name: &[u8], sh_type: u32) -> u32 {
     }
 }
 
+/// The flags and type of a script's output section that `-r` keeps only for
+/// its symbols. GNU ld gives it those its name implies, which the final link
+/// needs of a `.tbss`, and otherwise no storage at all.
+pub fn partial_shell(name: &[u8], lld: bool, x86_64: bool) -> (u64, u32) {
+    let family = |base: &[u8]| name.strip_prefix(base).is_some_and(|rest| rest.is_empty() || rest[0] == b'.');
+    let implied = name_flags(name, false, x86_64);
+    if lld || implied == 0 && !family(b".rodata") && name != b".rodata1" {
+        let note = name.starts_with(b".note");
+        return (SHF_WRITE, if note { bald_elf_types::SHT_NOTE } else { bald_elf_types::SHT_PROGBITS });
+    }
+    const EMPTY: [&[u8]; 6] =
+        [b".bss", b".tbss", b".noinit", b".persistent.bss", b".gnu.linkonce.b", b".gnu.linkonce.lb"];
+    let sh_type = if EMPTY.into_iter().any(family) || x86_64 && family(b".lbss") {
+        bald_elf_types::SHT_NOBITS
+    } else {
+        let arrays: [&[u8]; 3] = [b".init_array", b".fini_array", b".preinit_array"];
+        array_type(arrays.into_iter().find(|base| family(base)).unwrap_or(name), bald_elf_types::SHT_PROGBITS)
+    };
+    (implied | SHF_ALLOC | SHF_WRITE, sh_type)
+}
+
+/// [`partial_shell`] for a body that only reserves space, if its name implies
+/// storage. `flags` are the section's so far: only x86-64 makes one large.
+pub fn partial_space(name: &[u8], flags: u64) -> Option<(u64, u32)> {
+    let (implied, sh_type) = partial_shell(name, false, flags & 0x1000_0000 != 0);
+    (implied & SHF_ALLOC != 0).then_some((implied, sh_type))
+}
+
+/// The flags and type of a section of the linker's own that is described and
+/// kept, but empty.
+pub fn empty_backend(name: &[u8]) -> Option<(u64, u32)> {
+    let (extra, sh_type) = match name {
+        b".hash" => (0, bald_elf_types::SHT_HASH),
+        b".data.rel.ro" => (0, bald_elf_types::SHT_PROGBITS),
+        b".tbss" => (SHF_TLS, bald_elf_types::SHT_NOBITS),
+        b".dynbss" => (0, bald_elf_types::SHT_NOBITS),
+        _ => return None,
+    };
+    Some((SHF_ALLOC | SHF_WRITE | extra, sh_type))
+}
+
 /// INFO-like descriptions use the default type implied by the output name.
 pub fn nonallocated_output_type(name: &[u8]) -> u32 {
     array_type(

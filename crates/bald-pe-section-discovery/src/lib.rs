@@ -127,7 +127,8 @@ pub fn discover<'a>(
                 let droppable =
                     o.is_droppable_section(si) && !o.is_kept_dwarf(si) || !gnu_ld && o.section_name_at(si) == b".reloc";
                 if droppable || import_stub || !comdat_kept[oi][si] {
-                    pl[si].disposition = if !droppable && selected.is_some_and(|s| s[oi][si]) {
+                    // An unused trampoline's name still conflicts with another definition.
+                    pl[si].disposition = if !droppable && (import_stub || selected.is_some_and(|s| s[oi][si])) {
                         bald_pe_write_plan::Disposition::Collected
                     } else {
                         bald_pe_write_plan::Disposition::Discarded

@@ -16,16 +16,6 @@ structure Piece where
   align : Nat
   content : List Nat
 
-/-- A symbolic ELF64 Rela in a known contribution. The final address
-is assigned by the same pass that places its destination section. -/
-structure Rela where
-  label : String
-  offset : Nat
-  kind : Nat
-  sym : Nat
-  addend : Nat
-  deriving DecidableEq
-
 inductive GotOperand where
   | call
   | jump
@@ -91,10 +81,6 @@ def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String
     modrm &&& 0xc7 == 5) "invalid GOTPCREL instruction"
   return if opcode == 0x3b then .compare rex modrm else .load rex modrm
 
-def GotOperand.branch : GotOperand → Bool
-  | .load .. | .conditional .. | .compare .. | .compareImm _ => false
-  | .call | .jump => true
-
 structure LocalPointer where
   source : String
   offset : Nat
@@ -141,11 +127,6 @@ def slots (x : Fixups) := (x.indirect.map Access.sym).eraseDups
 
 def anchors (x : Fixups) := (x.fixed.map FixedAccess.anchor).eraseDups
 
-def got (x : Fixups) (extra : Nat := 0) : List Piece :=
-  if x.slots.isEmpty && x.anchors.isEmpty && extra == 0 then [] else
-    let n := 8*(x.slots.length+x.anchors.length+extra)
-    [⟨".got",⟨0,1,3,0,n,0,0,0⟩,8,List.replicate n 0⟩]
-
 def indirectAt (m : Map) (slots : List Nat) (r : Access) :=
   addr m ".got" + 8*slots.idxOf r.sym
 
@@ -157,24 +138,6 @@ def target (x : Fixups) (m : Map) (r : Access) :=
 
 def fixedTarget (x : Fixups) (m : Map) (r : FixedAccess) :=
   addr m ".got" + 8*(x.slots.length+x.anchors.idxOf r.anchor)
-
-def pointers (x : Fixups) : List LocalPointer :=
-  let count := x.slots.length
-  x.locals ++ x.anchors.indexed.map fun (i,a) =>
-    ⟨".got",8*(count+i),a.label,a.offset⟩
-
-def explicit (x : Fixups) (m : Map) (pack : Bool) :=
-  x.pointers.filter fun p => !packedAt pack (p.site m)
-
-def relas (x : Fixups) (m : Map) (pack : Bool) :=
-  x.slots.indexed.map (fun (i,sym) => Rela.mk ".got" (8*i) 6 sym 0) ++
-    (x.explicit m pack).map fun p => Rela.mk p.source p.offset 8 0 (p.value m)
-
-def requests (x : Fixups) (m : Map) (o : Relr.Dynamic.Dso) (pack : Bool) :
-    List (Option Relr.Dynamic.Request) :=
-  x.slots.indexed.map (fun (i,sym) =>
-    o.symbols[sym]?.map fun s => ⟨addr m ".got"+8*i,.glob s⟩) ++
-    (x.explicit m pack).map fun p => some ⟨p.site m,.relative (p.value m)⟩
 
 def fields (x : Fixups) (m : Map) : List Field :=
   x.indirect.map (fun r =>
@@ -196,42 +159,6 @@ def cachedFields (x : Fixups) (m : Map) : List Field :=
 
 @[csimp] theorem fields_eq : fields = cachedFields := rfl
 
-def opcodes (x : Fixups) (base : Nat) : List Field :=
-  let ops := x.indirect.map (fun r => (r.offset,r.operand)) ++ x.fixed.map (fun r => (r.offset,r.operand))
-  ops.flatMap fun (off,op) =>
-    let p := base+off
-    let positions := (List.range op.opcode.length).map (fun i => p-(i+1)) ++
-      List.range' (p+4) op.trailing.length
-    positions.map fun q => ⟨.literal,q,q,0,0⟩
-
-def Checked (indirectSite : Access → Nat) (fixedSite : FixedAccess → Nat)
-    (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
-  (∀ r ∈ x.indirect,
-    let p := addr m ".text"+r.offset
-    let dest := indirectSite r
-    r.operand.Intact b p ∧
-    fits dest (p+r.operand.width) ∧ number b p 4 = disp dest (p+r.operand.width) ∧
-    ∃ s ∈ o.symbols[r.sym]?.toList, Relr.Dynamic.Request.mk dest (.glob s) ∈ o.rs) ∧
-  (∀ p ∈ x.locals,
-    rebaseRequest o (p.site m) (p.value m) ∈ o.rs) ∧
-  ∀ r ∈ x.fixed,
-    let p := addr m ".text"+r.offset
-    let dest := fixedSite r
-    r.operand.Intact b p ∧
-    fits dest (p+r.operand.width) ∧ number b p 4 = disp dest (p+r.operand.width) ∧
-    rebaseRequest o dest (r.anchor.address m) ∈ o.rs
-
-instance (u v x m b o) : Decidable (Checked u v x m b o) := by
-  unfold Checked fits
-  infer_instance
-
-def Installed (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
-  Checked (x.target m) (x.fixedTarget m) x m b o
-
-instance (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :
-    Decidable (x.Installed m b o) := by
-  exact inferInstanceAs (Decidable
-    (Checked (indirectAt m x.slots) (fixedAt m x.slots.length x.anchors) x m b o))
-
 end Fixups
+
 end LinkReference.Dynamic

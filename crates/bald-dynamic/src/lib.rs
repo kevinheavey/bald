@@ -495,14 +495,17 @@ impl<'link> SharedObject<'link> {
                             if sym.is_undef() {
                                 let index =
                                     versym.and_then(|v| v.get(i).copied()).map_or(0, |raw| raw & !VERSYM_HIDDEN);
-                                let version = (index > VER_NDX_GLOBAL)
-                                    .then(|| {
-                                        part.verneed_names
-                                            .get_or_insert_with(|| parse_verneed(data, sections))
-                                            .get(&index)
-                                            .copied()
-                                    })
-                                    .flatten();
+                                let version = if index > VER_NDX_GLOBAL {
+                                    let names = part.verneed_names.get_or_insert_with(|| parse_verneed(data, sections));
+                                    Some(*names.get(&index).ok_or_else(|| {
+                                        missing_message(format!(
+                                            "{name}: undefined `{}` uses version index {index} with no version need",
+                                            String::from_utf8_lossy(nm)
+                                        ))
+                                    })?)
+                                } else {
+                                    None
+                                };
                                 if sym.binding() != STB_WEAK {
                                     part.strong_undefs.push((nm, version));
                                 }
@@ -512,9 +515,7 @@ impl<'link> SharedObject<'link> {
                                     name: version.map_or(nm, |v| storage.retain([nm, b"@", v.name].concat())),
                                     kind: if sym.binding() == STB_WEAK { DsoRefKind::Weak } else { DsoRefKind::Strong },
                                     sym_type: sym.sym_type(),
-                                    versioned: versym
-                                        .and_then(|versions| versions.get(i).copied())
-                                        .is_some_and(|raw| raw & !VERSYM_HIDDEN > VER_NDX_GLOBAL),
+                                    versioned: index > VER_NDX_GLOBAL,
                                 });
                                 continue;
                             }
@@ -819,8 +820,7 @@ fn parse_verdef<'link>(name: &str, data: &'link [u8], sections: &'link [Shdr]) -
     Ok(names)
 }
 /// A DSO's .gnu.version_r as a map from version index (`vna_other`) to the
-/// version a reference asks for and its library. A malformed table yields what was
-/// read before the damage: the versions only sharpen a diagnostic.
+/// version a reference asks for and its library, up to any damage.
 fn parse_verneed<'link>(data: &'link [u8], sections: &'link [Shdr]) -> FxHashMap<u16, NeededVersion<'link>> {
     let mut names = FxHashMap::default();
     let Some(header) = sections.iter().find(|s| s.sh_type == SHT_GNU_VERNEED) else {
@@ -832,9 +832,8 @@ fn parse_verneed<'link>(data: &'link [u8], sections: &'link [Shdr]) -> FxHashMap
             data.get(start..start.checked_add(usize::try_from(strtab.sh_size).ok()?)?)
         })
         .unwrap_or_default();
-    let base = header.sh_offset;
-    let end = base.saturating_add(header.sh_size);
-    let mut need = base;
+    let mut need = header.sh_offset;
+    let end = need.saturating_add(header.sh_size);
     for _ in 0..header.sh_info {
         let Ok(&[verneed]) = cast_slice::<Verneed>(data, need, 1, "verneed") else {
             break;

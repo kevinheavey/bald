@@ -1,4 +1,5 @@
 //! Prepared PE write-state fixtures for crate-level tests and benchmarks.
+use bald_pe_names::Spelling;
 use bald_pe_write_plan::{OutSec, Placement};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
@@ -18,7 +19,7 @@ pub fn empty_prepared() -> Prepared<'static> {
         script_reloc: None,
         comdats: Default::default(),
         gnu_ld: false,
-        demangle: false,
+        spelling: Spelling { i386: false, gnu: false, demangle: false },
         file_align: Default::default(),
         sect_align: Default::default(),
         arm64: Default::default(),

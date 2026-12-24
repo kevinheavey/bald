@@ -1,0 +1,21 @@
+[package]
+name = "bald-pe-locations"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-coff.workspace = true
+bald-coff-types.workspace = true
+bald-error.workspace = true
+bald-pe-names.workspace = true
+bald-source-lines.workspace = true
+anyhow.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

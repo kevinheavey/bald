@@ -122,3 +122,25 @@ pub fn removed_dot(
     };
     if !lld && output.is_some_and(|o| (o.align.is_some() || o.region.is_some()) && named(o)) { address } else { before }
 }
+
+/// LLD ignores the `>region` of a section that takes no memory, and says so.
+/// It drops an empty one first.
+pub fn warn_unallocated(
+    script: &bald_script_sections::Sections,
+    section: &bald_layout_merge_types::OutputSection,
+    output: Option<&bald_script_sections::OutputSection>,
+    declared: bool,
+) {
+    if script.lld
+        && declared
+        && section.size != 0
+        && section.flags & bald_elf_types::SHF_ALLOC == 0
+        && output.is_some_and(|output| output.region.is_some())
+    {
+        script.lazy_warnings.push_once_parts(
+            "ignoring memory region assignment for non-allocatable section '",
+            &section.name,
+            "'",
+        );
+    }
+}

@@ -36,6 +36,8 @@ structure Options where
   icf : Option Bool := none
   keepUnique : List Name := []
   printFolds : Bool := false
+  /-- Forget what only the writer of a file needs from the inputs. A comparison writes nothing. -/
+  loadedOnly : Bool := false
 
 def hexBytes (s : String) : ResultOf ByteArray := do
   let digits := s.toList.filter fun c => c != '-' && c != ':'

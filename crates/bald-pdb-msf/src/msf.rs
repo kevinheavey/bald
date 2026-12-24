@@ -48,6 +48,9 @@ fn streams(file: &(impl Ranges + ?Sized)) -> Result<(BlockSize, Streams)> {
     ensure!(streams_count <= directory.len().saturating_sub(4) / 4, "truncated MSF stream sizes");
     let mut at = 4 + streams_count * 4;
     let mut streams = Vec::with_capacity(streams_count);
+    // A block belongs to one stream. A small file whose streams repeat blocks
+    // must not make readers allocate gigabytes for them.
+    let mut unclaimed = blocks;
     for i in 0..streams_count {
         let size = u32_at(&directory, 4 + i * 4)?;
         if size == u32::MAX {
@@ -56,6 +59,7 @@ fn streams(file: &(impl Ranges + ?Sized)) -> Result<(BlockSize, Streams)> {
         }
         let count = (size as usize).div_ceil(block_size);
         ensure!(count <= directory.len().saturating_sub(at) / 4, "truncated MSF stream block list");
+        unclaimed = unclaimed.checked_sub(count).context("MSF streams are larger than their file")?;
         let mut pages = Vec::with_capacity(count);
         for _ in 0..count {
             let block = u32_at(&directory, at)?;

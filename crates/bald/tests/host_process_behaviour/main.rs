@@ -17,6 +17,7 @@ mod output_destination_identities;
 mod output_interrupt_registration;
 mod output_path_is_a_directory;
 mod quick_exit_mapped_inputs;
+mod refused_threads;
 mod replaced_outputs;
 mod reproducer_replays_the_same_image;
 mod symlinked_input_named_as_output;

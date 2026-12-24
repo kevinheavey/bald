@@ -110,12 +110,15 @@ def SweptSections : Option ((Nat × Nat) × Option (List Bool)) :=
 
 /-! A file with four symbols: undefined, in section 3, in section 70000 and global. -/
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+
+/-- The cache of targets is always empty. -/
+instance : Calls Unit := ⟨fun s _ => ok s,fun _ _ => ok none,fun _ _ _ => ok ()⟩
 
 private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 
 private def file : bald_input_types.ObjectFile :=
-  ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),(),(),none,false,none,.new _,.new _,
+  ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.new _,.new _,
     .from [symbol 0#u16,symbol 3#u16,symbol 65535#u16,symbol 3#u16] (by simp; scalar_tac),.new _,
     .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,(),.new _,(),0#usize,.new _,.new _,
     Array.repeat 17#usize 0#u32,.new _,.new _,.new _,.new _,0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
@@ -147,12 +150,131 @@ private def list : bald_gc_section_scan.Sink (List Nat) :=
   ⟨fun s e => ok (s ++ [UScalar.val (ty := .U32) e]),fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,
     fun s _ => ok s⟩
 
+private def plain : bald_gc_section_scan.Row bald_elf_abi.Rela := ⟨⟨⟨fun r => ok r,fun _ r => ok r⟩⟩,fun r => ok r⟩
+
+/-- The words for an FDE with relocations 1 to 3 of four, against symbols 3, 1 and 2, whose CIE names symbol 9. -/
+def FrameWords : Option (List Nat) :=
+  let words : bald_gc_section_scan.Sink (List Nat) := {list with
+    edge := fun s _ => ok s, fde := fun s w => ok (s ++ [w.val]), fdes := fun s ws => ok (s ++ ws.val.map (·.val))}
+  let row (symbol : Nat) (h : symbol * 2^32 < 2^64) : bald_elf_abi.Rela := ⟨0#u64,UScalar.ofNatCore (symbol * 2^32) h,0#i64⟩
+  let rows := [row 7 (by decide),row 3 (by decide),row 1 (by decide),row 2 (by decide)]
+  match (bald_gc_section_scan.scan_fde plain words file
+      (.from rows (by simp [rows]; scalar_tac)) 1#usize 4#usize (.from [9#u32] (by simp; scalar_tac)) []).match with
+  | .ok out => some out
+  | _ => none
+
+/-- The symbols of the CIEs at 0, 24 and 60, and of an offset without one. -/
+def CieRuns : Option (List (Nat × Nat)) :=
+  let p : bald_gc_section_scan.Personalities :=
+    ⟨.from [(0#usize,0#u32),(24#usize,2#u32),(60#usize,3#u32)] (by simp; scalar_tac),.from [5#u32,6#u32,7#u32,8#u32] (by simp; scalar_tac)⟩
+  [0#usize,24#usize,60#usize,30#usize].mapM fun cie => match (bald_gc_section_scan.Personalities.range p cie).match with
+    | .ok (a,b) => some (a.val,b.val)
+    | _ => none
+
 /-- Relocations of type 0 against symbol 1 and of type 1 against symbols 2, 2 and 3, in a loaded section. -/
 def ScannedRows : Option (List Nat) :=
   let row (symbol kind : Nat) (h : symbol * 2^32 + kind < 2^64) : bald_elf_abi.Rela := ⟨0#u64,UScalar.ofNatCore (symbol * 2^32 + kind) h,0#i64⟩
   let rows := [row 1 0 (by decide),row 2 1 (by decide),row 2 1 (by decide),row 3 1 (by decide)]
-  match (bald_gc_section_scan.scan_rows list file (.Full (.from rows (by simp [rows]; scalar_tac))) false []).match with
+  match (bald_gc_section_scan.scan_rows plain list file (.from rows (by simp [rows]; scalar_tac)) false []).match with
   | .ok out => some out.2
+  | _ => none
+
+/-- Every global symbol is its own global, defined by symbol 3 of file 0. -/
+private def symbols : targets.Definitions Unit :=
+  ⟨fun _ _ s => ok (some s),fun _ _ => ok (.Section ⟨0#u32,3#u32⟩)⟩
+
+/-- The targets of symbol 3 and of number 200, which the file does not have. -/
+def TargetRows : Option (List Nat) :=
+  match (targets.file_targets symbols (.from [file] (by simp; scalar_tac)) 0#u32 (.from [8#u64,0#u64,0#u64,256#u64] (by simp; scalar_tac))
+      () (.new _) (.new _) (.from [0#u64,0#u64] (by simp; scalar_tac))).match with
+  | .ok out => some (out.val.map (UScalar.val (ty := .U64)))
+  | _ => none
+
+/-- The words for a CIE at 0 that names symbol 2, an FDE at 12 against symbol 3, and a terminator. -/
+def FrameRecords : Option (List Nat) :=
+  let words : bald_gc_section_scan.Sink (List Nat) := {list with
+    edge := fun s _ => ok s, fde := fun s w => ok (s ++ [w.val]), fdes := fun s ws => ok (s ++ ws.val.map (·.val))}
+  let bytes := [8,0,0,0, 0,0,0,0, 0,0,0,0, 12,0,0,0, 16,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0].map fun n : Nat => UScalar.ofNatCore (ty := .U8) (n % 2^8) (Nat.mod_lt _ (by decide))
+  let rows : List bald_elf_abi.Rela := [⟨8#u64,8589934593#u64,0#i64⟩,⟨20#u64,12884901889#u64,0#i64⟩]
+  match (bald_gc_section_scan.scan_records plain words file 5#usize ⟨.from bytes (by simp [bytes]; scalar_tac),0#usize,false,false⟩
+      (.from rows (by simp [rows]; scalar_tac)) []).match with
+  | .ok out => some out
+  | _ => none
+
+/-- Symbols 1 and 67, of which 67 is global 40, the marker of name 7. Its bit is the first of the second word. -/
+def MarkedRows : Option (List Nat) :=
+  match (bald_gc_pre.markers.marked_ranks ⟨.from [(40#u32,7#u32)] (by simp; scalar_tac),1099511627776#u64⟩
+      (.from [2#u64,8#u64] (by simp; scalar_tac)) (.from [5#u32,6#u32] (by simp; scalar_tac)) 64#usize
+      (.from [9#u32,9#u32,9#u32,40#u32] (by simp; scalar_tac)) 0#usize 2#usize).match with
+  | .ok out => some (out.val.flatMap fun r => [r.1.val,r.2.val])
+  | _ => none
+
+/-- The same, for the rank at the start of the second word. -/
+def MarkedRows.word := MarkedRows
+
+/-- Section 0 refers to section 6 and section 1 to dense index 6, which stands for the marker of name 7. -/
+def MarkerSections : Option (List Nat) :=
+  match (bald_gc_pre.markers.referring_sections (.from [(6#u32 : Std.U32),2147483654#u32] (by simp; scalar_tac))
+      (.from [0#u32,1#u32,2#u32] (by simp; scalar_tac)) (.from [(0#usize,6#u32,7#u32)] (by simp; scalar_tac)) 0#usize 2#usize).match with
+  | .ok out => some (out.val.flatMap fun r => [r.1.val,r.2.val])
+  | _ => none
+
+/-- What a terminator at 0 notes: the edge of symbol 1 at 3, but not that of symbol 3 at 4. The pin comes last. -/
+def TerminatorEdges : Option (List Nat) :=
+  let pins : bald_gc_section_scan.Sink (List Nat) := {list with pin := fun s w => ok (s ++ [w.val])}
+  match (bald_gc_section_scan.terminator_edges plain pins file 5#usize 0#usize
+      (.from [⟨3#u64,4294967297#u64,0#i64⟩,⟨4#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)) 0#usize []).match with
+  | .ok out => some out
+  | _ => none
+
+/-- Section 1 is on the list and keeps section 2, which keeps section 3. Both ranges can be shared. -/
+def Chased : Option (List Nat) :=
+  let group : bald_gc_unwind.ArmedFdeGroup :=
+    ⟨.from [⟨⟨0#u32,1#u32⟩,0#u32,1#u32⟩,⟨⟨0#u32,2#u32⟩,1#u32,1#u32⟩] (by simp; scalar_tac),.from [⟨0#u32,2#u32⟩,⟨0#u32,3#u32⟩] (by simp; scalar_tac)⟩
+  match (bald_gc_unwind.chase.chase_waiting marks (.from [group] (by simp; scalar_tac)) 0#usize
+      (.from [((⟨0#u32,1#u32⟩ : InputSectionId),0#u32,0#u32),(⟨0#u32,2#u32⟩,0#u32,1#u32)] (by simp; scalar_tac))
+      (.from [false,false] (by simp; scalar_tac)) (.from [⟨0#u32,1#u32⟩] (by simp; scalar_tac)) [1]).match with
+  | .ok (_,_,m) => some m
+  | _ => none
+def Chased.claim := Chased
+def Chased.list := Chased
+
+/-- The steps when each pass marks something: a pass is 1, a drain is 2, and the end is 3. How many there are, and the last. -/
+def LastRound : Option (Nat × Option Nat) :=
+  let steps : bald_gc_unwind.chase.Rounds (List Nat) := ⟨fun s => ok (true,s ++ [1]),fun s => ok (s ++ [2]),fun s => ok (s ++ [3])⟩
+  match (bald_gc_unwind.chase.settle steps []).match with
+  | .ok s => some (s.length,s.getLast?)
+  | _ => none
+
+/-- One step over the group in which 1 keeps 2, and 3 keeps 4, when 1 is live. -/
+def FollowedGroup : Option (List Nat) :=
+  match (bald_gc_unwind.chase.follow_group marks group (.new _) [1]).match with
+  | .ok (_,m) => some m
+  | _ => none
+
+def FollowedShared : Option (List Nat) :=
+  match (bald_gc_unwind.chase.follow_shared marks group (.from [false,false] (by simp; scalar_tac)) (.new _) [1]).match with
+  | .ok (_,_,m) => some m
+  | _ => none
+
+/-- The function and the index of each record that waits. -/
+def WaitingRows : Option (List (Nat × Nat)) :=
+  match (bald_gc_unwind.chase.waiting_records marks group 0#u32 [1]).match with
+  | .ok rows => some (rows.val.map fun r => (r.1.section.val,r.2.2.val))
+  | _ => none
+
+/-- The last marking when metadata names a section once: 1 is `settle`, and 2 is `metadata`. -/
+def LateSteps : Option (List Nat) :=
+  let steps : bald_gc_unwind.late.Late (List Nat) := ⟨fun s => ok (s ++ [1]),fun s => ok (decide (s.length < 2),s ++ [2])⟩
+  match (bald_gc_unwind.late.mark_late steps [] true true).match with
+  | .ok s => some s
+  | _ => none
+
+/-- The marks from a list of sections 1 and 2, of which the link keeps 1. -/
+def RootsOnly : Option (List Nat) :=
+  let odd : bald_gc_unwind.roots.Roots (List Nat) := ⟨fun _ s => ok (decide (s.section.val % 2 = 1)),fun m s => ok (true,m ++ [s.section.val])⟩
+  match (bald_gc_unwind.roots.mark_roots odd (.from [⟨0#u32,1#u32⟩,⟨0#u32,2#u32⟩] (by simp; scalar_tac)) (.new _) []).match with
+  | .ok (_,m) => some m
   | _ => none
 
 end GcClosureCases

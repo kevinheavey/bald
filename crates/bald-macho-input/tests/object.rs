@@ -70,7 +70,8 @@ mod optimization_hint_tests {
                 Ok(_) => panic!("malformed hint was accepted"),
                 Err(error) => error,
             };
-            assert_eq!(error.to_string(), format!("{reason} ULEB in linker optimization hints"));
+            let error = format!("{:#}", error.into_anyhow());
+            assert_eq!(error, format!("hints.o: {reason} ULEB in linker optimization hints"));
         }
     }
 }
@@ -166,5 +167,19 @@ mod armv7_parse_tests {
         assert_eq!(slots.relocs[0].field_width(), 4);
         assert!(slots.relocs[0].is_extern());
         assert_eq!(slots.relocs[0].symbolnum(), 1);
+    }
+}
+
+/// Every error from a damaged object names the file, once.
+#[test]
+fn errors_name_the_object() {
+    let mut header = Vec::new();
+    for word in [0xfeed_facfu32, 0x0100_000c, 0, 1, 1, 24, 0, 0, 2, 3, 0, 0, 0, 0] {
+        header.extend_from_slice(&word.to_le_bytes());
+    }
+    for bytes in [&header[..], &header[..40]] {
+        let Err(error) = bald_macho_input::parse_bytes("lib.a(bad.o)".into(), bytes) else { panic!("it parsed") };
+        let error = format!("{:#}", error.into_anyhow());
+        assert!(error.starts_with("lib.a(bad.o): ") && error.matches("bad.o").count() == 1, "{error}");
     }
 }

@@ -297,7 +297,7 @@ pub fn collect_call_graph(
     files: &[FileRef],
     resolution: &Resolution,
     profile_sort: bool,
-    text_edges: &[NamedCallGraphEdge],
+    (text_edges, warn_missing): (&[NamedCallGraphEdge], Option<&[bald_dynamic::SharedObject]>),
     folded: &FxHashMap<InputSectionId, InputSectionId>,
     placements: &[&mut [Placement]],
 ) -> Result<Vec<CallGraphEdge>> {
@@ -350,9 +350,27 @@ pub fn collect_call_graph(
         // The last symbol of a name wins, as in lld.
         named_sections.extend(found);
     }
+    // lld looks up a callee only once the caller has a section, and warns
+    // about each name it cannot place.
+    let lookup = |name: &[u8]| {
+        let section = named_sections.get(name).copied();
+        if let Some(dsos) = warn_missing
+            && section.is_none_or(|input| output(folded.get(&input).copied().unwrap_or(input)).is_none())
+        {
+            bald_symbol_order_warnings::warn(
+                diagnostics,
+                (files, dsos, placements),
+                resolution,
+                (name, section.is_some(), true),
+                "call-graph ordering file",
+            );
+        }
+        section
+    };
     for edge in text_edges {
-        let lookup = |name: &[u8]| named_sections.get(name).copied();
-        if let (Some(from), Some(to)) = (lookup(edge.caller.as_bytes()), lookup(edge.callee.as_bytes())) {
+        if let Some(from) = lookup(edge.caller.as_bytes())
+            && let Some(to) = lookup(edge.callee.as_bytes())
+        {
             add(from, to, edge.weight);
         }
     }

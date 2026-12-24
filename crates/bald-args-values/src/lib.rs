@@ -116,6 +116,12 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         "max-page-size" | "common-page-size" | "stack-size" if lld => {
             return Err(msg(format!("invalid {kw}: ")));
         }
+        "start-stop-visibility" | "memtag-mode" if lld => {
+            return Err(msg(format!("unknown -z {kw}= value: ")));
+        }
+        "dead-reloc-in-nonalloc" if lld => {
+            return Err(literal("-z dead-reloc-in-nonalloc: expected <section_glob>=<value>"));
+        }
         "memory-seal" | "nomemory-seal" if !lld => z.flags.memory_seal = Some(kw == "memory-seal"),
         s if s.starts_with("start-stop-visibility=") => {
             z.flags.symbols.start_stop_visibility = Some(match &s["start-stop-visibility=".len()..] {
@@ -558,6 +564,18 @@ pub fn parse_remap_bytes_for(rule: &[u8], lld: bool) -> Result<(Vec<u8>, PathBuf
     let path = PathBuf::from(std::str::from_utf8(to)?);
     Ok((from.to_vec(), path))
 }
+/// GNU ld's PE driver reads the `-Ttext-segment` address, but does not use it.
+pub fn check_text_segment(address: Option<&str>) -> Result<()> {
+    let address = address.ok_or_else(|| literal("-Ttext-segment requires an argument"))?;
+    parse_section_address(address, false).map(drop).map_err(|_| literal("invalid address for -Ttext-segment"))
+}
+/// Bald sizes its stub groups itself, but refuses a size GNU ld cannot read.
+pub fn check_stub_group_size(text: &str, lld: bool) -> Result<()> {
+    if !lld && bald_args_spelling::numbers::gnu_unsigned(text).is_none() {
+        return Err(msg(format!("--stub-group-size: invalid number `{text}'")));
+    }
+    Ok(())
+}
 pub fn parse_hash_style(style: &str) -> Result<HashStyle> {
     Ok(match style {
         "sysv" => HashStyle::Sysv,
@@ -825,7 +843,8 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
 
 const HELP: &str = include_str!("help-summary.txt");
 const DETAILED_HELP: &str = include_str!("help.txt");
-// libtool looks for this line in the help of compatible linker drivers.
+// libtool looks for this line in `$LD --help`, and builds no shared libraries
+// without it. It also looks for `no-whole-archive`.
 const SUPPORTED_TARGETS: &str = "elf64-x86-64 elf32-x86-64 elf32-i386 elf64-littleaarch64 elf64-bigaarch64 elf32-littlearm elf32-bigarm elf64-littleriscv elf64-bigriscv elf32-littleriscv elf32-bigriscv elf64-loongarch elf32-loongarch elf64-powerpcle elf64-powerpc elf32-powerpc elf64-s390 elf64-sparc elf32-m68k elf32-sh-linux elf32-shbig-linux elf64-amdgpu";
 
 /// Includes GNU compatibility for Meson and libtool detection.
@@ -834,7 +853,7 @@ pub const VERSION: &str = concat!("bald ", env!("CARGO_PKG_VERSION"), " (compati
 /// The stdout response to an informational option.
 pub fn print_text(request: PrintRequest) -> String {
     let text = match request {
-        PrintRequest::Help => return HELP.to_string(),
+        PrintRequest::Help => format!("{HELP}\nbald: supported targets: {SUPPORTED_TARGETS}"),
         PrintRequest::DetailedHelp => format!("{DETAILED_HELP}\nbald: supported targets: {SUPPORTED_TARGETS}"),
         PrintRequest::Version => return bald_args_gnu_defaults::version(false),
         PrintRequest::TargetHelp => "See --help-all for target-specific options.".to_string(),

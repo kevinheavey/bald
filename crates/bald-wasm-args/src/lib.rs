@@ -331,7 +331,8 @@ fn parse_with(
                 "--no-growable-memory" => memory.get_or_insert_default().fix_maximum(),
                 "--table-base" => {
                     explicit_table_base = true;
-                    opts.module.table_base = integer(value()?).context("invalid table base")?;
+                    // wasm-ld reads it as a signed 64-bit number.
+                    opts.module.table_base = integer::<i64>(value()?).context("invalid table base")? as u64;
                 }
                 "--keep-section" => {
                     opts.keep_sections.insert(value()?.to_owned());
@@ -625,11 +626,18 @@ fn parse_with(
         "ThinLTO native prefix requires --thinlto-index-only=FILE"
     );
     opts.allow_multiple_definition |= allow_muldefs;
+    let mut missing_libraries = Vec::new();
     for (index, (input, mode)) in inputs.into_iter().enumerate() {
         let static_only = mode.search.static_only(output.prefer_shared_libraries());
         let path = match input {
             Named::Path(path) => path,
-            Named::Library(name) => library(&name, &search, static_only, &mut opts.library_misses)?,
+            Named::Library(name) => match library(&name, &search, static_only, &mut opts.library_misses) {
+                Ok(path) => path,
+                Err(error) => {
+                    missing_libraries.push(error.to_string());
+                    continue;
+                }
+            },
         };
         if mode.lazy() {
             opts.lazy_inputs.insert(index);
@@ -638,6 +646,10 @@ fn parse_with(
             opts.static_inputs.insert(index);
         }
         opts.inputs.push((path, mode.whole));
+    }
+    if !missing_libraries.is_empty() {
+        let errors = output::limit_errors(missing_libraries.into_iter(), opts.diagnostics.error_limit);
+        return Err(message(errors.collect::<Vec<_>>().join("\n")));
     }
     ensure!(!opts.inputs.is_empty(), "no WebAssembly input files");
     link.force_undefined = !opts.undefined.is_empty();

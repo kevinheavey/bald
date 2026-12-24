@@ -70,6 +70,23 @@ pub fn plugin_references(hits: &mut [Hit]) {
     }
 }
 
+/// Input `index` if it is a shared library, shown to a query or not.
+pub fn library_at<'a, 'link: 'a, T: crate::ExtractionInput<'link>>(
+    files: &'a [T],
+    index: usize,
+) -> Option<(usize, &'a bald_dynamic::SharedObject<'link>)> {
+    match files[index].unfiltered_view() {
+        crate::ExtractionView::Dso(dso) => Some((index, dso)),
+        crate::ExtractionView::Object(_) | crate::ExtractionView::Summary { .. } => None,
+    }
+}
+/// Every such input.
+pub fn every_library<'a, 'link: 'a, T: crate::ExtractionInput<'link>>(
+    files: &'a [T],
+) -> Vec<(usize, &'a bald_dynamic::SharedObject<'link>)> {
+    (0..files.len()).filter_map(|index| library_at(files, index)).collect()
+}
+
 /// A grouped DSO is reconsidered after every input sharing its scan rank.
 pub fn group_limit<'link, T: crate::ExtractionInput<'link>>(files: &[T], library: usize) -> usize {
     if !matches!(files[library].extraction_view(), crate::ExtractionView::Dso(dso) if dso.grouped) {

@@ -63,10 +63,12 @@ pub struct NativeDefinition {
     pub comdat: Option<String>,
     pub rank: u8,
     pub order: usize,
+    pub object: usize,
 }
 
 pub struct Resolution<'a> {
     pub native: &'a hashbrown::HashMap<String, NativeDefinition>,
+    pub native_file: &'a dyn Fn(&NativeDefinition) -> &'a str,
     pub native_comdats: &'a hashbrown::HashMap<String, usize>,
     pub input_order: &'a hashbrown::HashMap<String, usize>,
     /// For a name defined more than once, a bitcode file taking part, the
@@ -259,7 +261,7 @@ impl<'a> Lto<'a> {
             Ok(self.opened.insert(Opened { session, metadata_reader, compiler, toolchain }))
         }
     }
-    pub fn metadata(&mut self, bytes: &'a [u8], opts: &crate::Options) -> Result<Metadata<'a>> {
+    pub fn metadata(&mut self, name: &str, bytes: &'a [u8], opts: &crate::Options) -> Result<Metadata<'a>> {
         let opened = self.session(opts, bytes)?;
         let version = opened.session.runtime().version().to_owned();
         let read = || -> Result<Metadata<'a>> {
@@ -281,11 +283,11 @@ impl<'a> Lto<'a> {
                 }
             })
         };
-        let metadata = read().map_err(|error| match bald_llvm_lto_adapter::discovery::too_new(&version, bytes) {
+        let explain = |error| match bald_llvm_lto_adapter::discovery::too_new(&version, bytes) {
             Some(why) => context_error(error, why),
             None => error,
-        })?;
-        Self::validate_metadata(metadata)
+        };
+        read().map_err(explain).and_then(Self::validate_metadata).with_context(|| member(name).into_owned())
     }
     fn validate_metadata(mut metadata: Metadata<'a>) -> Result<Metadata<'a>> {
         ensure!(
@@ -303,7 +305,7 @@ impl<'a> Lto<'a> {
     }
 
     pub fn add(&mut self, name: &str, bytes: &'a [u8], opts: &crate::Options) -> Result<()> {
-        let metadata = self.metadata(bytes, opts)?;
+        let metadata = self.metadata(name, bytes, opts)?;
         self.add_metadata(name, bytes, metadata, opts)
     }
     pub fn add_metadata(
@@ -333,8 +335,14 @@ impl<'a> Lto<'a> {
     ) -> Result<()> {
         let memory64 = metadata.triple.starts_with(b"wasm64");
         ensure!(
+            !memory64 || opts.memory64.is_some(),
+            "{}: must specify -mwasm64 to process wasm64 object files",
+            member(name)
+        );
+        ensure!(
             self.memory64.is_none_or(|width| width == memory64) && opts.memory64.is_none_or(|width| width == memory64),
-            "memory width mismatch in LTO input"
+            "memory width mismatch in {}",
+            member(name)
         );
         self.memory64 = Some(memory64);
         if TRACED {
@@ -541,6 +549,16 @@ impl<'a> Lto<'a> {
         crate::comdat::apply_discards(&mut adapter, &groups, &module_positions);
         let binding = LtoBinding::for_output(opts.module.kind, opts.symbolic);
         let output = {
+            let mut duplicates = Vec::new();
+            let mut duplicate = |name: &[u8], old: &str, new: &str| {
+                let name = bald_args_diagnostics::symbol_name(name, opts.diagnostics.demangle, true);
+                let message = format!("duplicate symbol {name} in {} and {}", member(old), member(new));
+                if opts.no_inhibit_exec {
+                    diagnostics.warn(format_args!("{message}"));
+                } else {
+                    duplicates.push(message);
+                }
+            };
             // Lookup-only tables: symbol/input traversal, not hash iteration,
             // determines winners and the worker's resolution order.
             let mut selected = hashbrown::HashMap::<&[u8], (usize, bool)>::new();
@@ -586,20 +604,8 @@ impl<'a> Lto<'a> {
                         continue;
                     }
                     if let Some(&(previous, was_weak)) = selected.get(name.as_ref()) {
-                        ensure!(
-                            weak || was_weak || opts.allow_multiple_definition || opts.no_inhibit_exec,
-                            "duplicate LTO symbol {} in {} and {}",
-                            bald_args_diagnostics::symbol_name(name, opts.diagnostics.demangle, true),
-                            member(&self.names[previous]),
-                            member(&self.names[i])
-                        );
-                        if !weak && !was_weak && opts.no_inhibit_exec && !opts.allow_multiple_definition {
-                            diagnostics.warn(format_args!(
-                                "duplicate LTO symbol {} in {} and {}",
-                                bald_args_diagnostics::symbol_name(name, opts.diagnostics.demangle, true),
-                                member(&self.names[previous]),
-                                member(&self.names[i])
-                            ));
+                        if !weak && !was_weak && !opts.allow_multiple_definition {
+                            duplicate(name, &self.names[previous], &self.names[i]);
                         }
                         if (!weak && was_weak)
                             || (!weak && opts.no_inhibit_exec && !opts.allow_multiple_definition)
@@ -615,17 +621,8 @@ impl<'a> Lto<'a> {
             let mut met: Vec<_> =
                 resolution.met.iter().filter_map(|(name, v)| Some((name, v.duplicate.as_ref()?))).collect();
             met.sort_unstable();
-            for (name, (existing, new)) in met {
-                let message = format!(
-                    "duplicate symbol {} in {} and {}",
-                    bald_args_diagnostics::symbol_name(name.as_bytes(), opts.diagnostics.demangle, true),
-                    member(existing),
-                    member(new)
-                );
-                ensure!(opts.allow_multiple_definition || opts.no_inhibit_exec, "{message}");
-                if !opts.allow_multiple_definition {
-                    diagnostics.warn(format_args!("{message}"));
-                }
+            for (name, (existing, new)) in met.into_iter().filter(|_| !opts.allow_multiple_definition) {
+                duplicate(name.as_bytes(), existing, new);
             }
             let mut worker_modules = Vec::with_capacity(self.inputs.len());
             for &i in &module_order {
@@ -675,27 +672,22 @@ impl<'a> Lto<'a> {
                             0x200 => 1,
                             _ => 0,
                         };
-                        let duplicate = native.rank == 2 && rank == 2;
-                        let shown =
-                            || bald_args_diagnostics::symbol_name(name.as_bytes(), opts.diagnostics.demangle, true);
-                        ensure!(
-                            !duplicate || opts.allow_multiple_definition || opts.no_inhibit_exec,
-                            "duplicate native/LTO symbol {}",
-                            shown()
-                        );
-                        if duplicate && opts.no_inhibit_exec && !opts.allow_multiple_definition {
-                            diagnostics.warn(format_args!("duplicate native/LTO symbol {}", shown()));
-                        }
                         let order = resolution.input_order[&self.names[i]];
+                        let twice = native.rank == 2 && rank == 2;
+                        if twice && !opts.allow_multiple_definition {
+                            let (file, own) = ((resolution.native_file)(native), self.names[i].as_str());
+                            let (old, new) = if native.order < order { (file, own) } else { (own, file) };
+                            duplicate(name.as_bytes(), old, new);
+                        }
                         let met = (resolution.first_met.get(name))
-                            .filter(|_| rank == 0 || (duplicate && opts.allow_multiple_definition));
+                            .filter(|_| rank == 0 || (twice && opts.allow_multiple_definition));
                         prevailing = rank > native.rank
                             || (rank == native.rank
                                 && match met {
                                     // As in wasm-ld, the definition met
                                     // first wins.
                                     Some(&met) => met == Some(i),
-                                    None if duplicate && opts.no_inhibit_exec && !opts.allow_multiple_definition => {
+                                    None if twice && opts.no_inhibit_exec && !opts.allow_multiple_definition => {
                                         order > native.order
                                     }
                                     None => order < native.order,
@@ -723,6 +715,8 @@ impl<'a> Lto<'a> {
                 }
                 worker_modules.push(bald_llvm_lto_types::Module { identifier: &compiler_names[i], bytes, resolutions });
             }
+            let duplicates = diagnostics.apply_error_limit(duplicates);
+            ensure!(duplicates.is_empty(), bald_error::resolution(duplicates.join("\n")));
             let llvm_args = llvm_args(opts);
             bald_llvm_lto_adapter::adapter::compile_tasks(
                 self.compiled()?,
@@ -742,6 +736,9 @@ impl<'a> Lto<'a> {
                 },
             )?
         };
+        for warning in self.compiled()?.take_warnings() {
+            diagnostics.warn(format_args!("{warning}"));
+        }
         self.tasks = output.keys().copied().collect();
         self.dirty = false;
         Ok(output.into_values().collect())

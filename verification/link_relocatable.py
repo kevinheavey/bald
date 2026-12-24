@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 from link_output import debug
-from link_reference_tools import require, run, static_producers
+from link_reference_tools import compare_file, require, run, static_link, static_producers
 
 
 # Archive selection, COMMON, weak and hidden names, TLS, merged strings,
@@ -74,7 +74,7 @@ def names(path):
 
 def combine(ref, out, *args):
     Path(out).unlink(missing_ok=True)
-    run(ref, "-o", out, "-r", *args)
+    run(*static_link(ref), "-o", out, "-r", *args)
     run(ref, "--check", out, "-r", *args)
     p = subprocess.run(["readelf", "-SrsW", out], capture_output=True, text=True)
     require(p.returncode == 0 and not p.stderr, (out, p.stderr))
@@ -141,8 +141,8 @@ def freestanding(ref, partial, statics):
             run(*command, "-r", "-o", f"{name}.o", "start.o", "math.o")
         for obj in ["lean", *partial]:
             Path("program").unlink(missing_ok=True)
-            run(ref, "-o", "program", f"{obj}.o")
-            run(ref, "--check", "program", f"{obj}.o")
+            run(*static_link(ref), "-o", "program", f"{obj}.o")
+            compare_file(ref, "program", "-static", f"{obj}.o")
             require(observe("program") == (12, ""), (flags, obj, observe("program")))
         for name, command in statics.items():
             run(*command, "-o", "program", "lean.o")
@@ -169,9 +169,9 @@ def options(ref, partial):
     run("g++", "-o", "program", "wrapped.o")
     require(observe("program") == (EXPECTED[0]+1, EXPECTED[1]), observe("program"))
     for flags, reason in ((["--gc-sections"], "--gc-sections"), (["--defsym=x=1"], "--defsym"),
-                          (["-static-pie"], "may not be used together")):
-        run(ref, "-o", "bad.o", "-r", *flags, *inputs, failure=reason)
-    run(ref, "-o", "bad.o", "-r", "one.o", "one.o", failure="uplicate")
+                          (["-static-pie"], "-r conflicts with")):
+        run(*static_link(ref), "-o", "bad.o", "-r", *flags, *inputs, failure=reason)
+    run(*static_link(ref), "-o", "bad.o", "-r", "one.o", "one.o", failure="uplicate")
     require(not Path("bad.o").exists(), "wrote output after an error")
 
 

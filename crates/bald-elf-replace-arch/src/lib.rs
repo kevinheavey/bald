@@ -196,6 +196,43 @@ impl Machine {
         }
     }
 
+    /// Whether the relocation of type `kind` at `offset` of `section`, code
+    /// if `executable`, calls or jumps to its symbol: such a reference
+    /// reaches a function through a jump at its entry as well. The bytes
+    /// may be an input's or what a link made of them. Another reference
+    /// may be a pointer the program reads through or compares.
+    pub fn only_calls(self, kind: u32, executable: bool, section: &[u8], offset: u64) -> bool {
+        if !executable {
+            return false;
+        }
+        match self {
+            Machine::X86_64 => {
+                let end = usize::try_from(offset).unwrap_or(usize::MAX).min(section.len());
+                match (kind, &section[end.saturating_sub(2)..end]) {
+                    (R_X86_64_PC32 | R_X86_64_PLT32, [.., 0xe8 | 0xe9] | [0x0f, 0x80..=0x8f]) => true,
+                    // `call *f@GOTPCREL(%rip)`, and the direct one it becomes.
+                    (R_X86_64_GOTPCREL | R_X86_64_GOTPCRELX, [0xff, 0x15 | 0x25] | [0x67, 0xe8] | [0xe9, _]) => true,
+                    _ => false,
+                }
+            }
+            Machine::Aarch64 => {
+                bald_elf_replace_reloc_aarch64::is_call(kind)
+                    || matches!(kind, bald_elf_types::R_AARCH64_CONDBR19 | bald_elf_types::R_AARCH64_TSTBR14)
+            }
+            Machine::Riscv64 => {
+                use bald_elf_types::{R_RISCV_BRANCH, R_RISCV_JAL, R_RISCV_RVC_BRANCH, R_RISCV_RVC_JUMP};
+                bald_elf_replace_reloc_riscv64::is_call(kind)
+                    || matches!(kind, R_RISCV_JAL | R_RISCV_BRANCH | R_RISCV_RVC_BRANCH | R_RISCV_RVC_JUMP)
+            }
+        }
+    }
+
+    /// Whether a shared library's code cannot reach what the loader binds by
+    /// `kind`, even to call it.
+    pub fn binds_directly(self, kind: u32) -> bool {
+        self == Machine::X86_64 && kind == R_X86_64_PC32
+    }
+
     /// Whether `kind` reads a thread-local's offset from a GOT slot.
     pub fn initial_exec(self, kind: u32) -> bool {
         match self {
@@ -440,6 +477,31 @@ mod tests {
         // RISC-V's is the template itself, which LLD takes to be aligned.
         assert_eq!(Machine::Riscv64.thread_pointer(false, 0x11298, 0x40, 64), 0x11298);
         assert_eq!(Machine::Riscv64.thread_pointer(true, 0x11298, 0x40, 64), 0x11280);
+    }
+
+    #[test]
+    fn only_calls_and_jumps_reach_a_function_through_its_entry() {
+        use bald_elf_types::{R_AARCH64_ADR_GOT_PAGE, R_AARCH64_CALL26, R_X86_64_64, R_X86_64_GOTPCRELX};
+        use bald_elf_types::{R_X86_64_PC32, R_X86_64_PLT32, R_X86_64_REX_GOTPCRELX};
+        let x86 = |kind, before: &[u8]| Machine::X86_64.only_calls(kind, true, before, before.len() as u64);
+        for before in [&[0x55, 0xe8][..], &[0xe9], &[0x0f, 0x84]] {
+            assert!(x86(R_X86_64_PLT32, before) && x86(R_X86_64_PC32, before));
+            assert!(!Machine::X86_64.only_calls(R_X86_64_PLT32, false, before, 2));
+        }
+        // `lea f(%rip), %rax`; a word of data; `mov f@GOTPCREL(%rip), %rax`
+        // and what a link makes of it.
+        assert!(!x86(R_X86_64_PC32, &[0x8d, 0x05]));
+        assert!(!x86(R_X86_64_PLT32, &[]) && !x86(R_X86_64_64, &[0x55, 0xe8]));
+        assert!(!x86(R_X86_64_REX_GOTPCRELX, &[0x8b, 0x05]) && !x86(R_X86_64_REX_GOTPCRELX, &[0x8d, 0x05]));
+        // `call *f@GOTPCREL(%rip)`, `jmp *f@GOTPCREL(%rip)`, and as linked.
+        for before in [[0xff, 0x15], [0xff, 0x25], [0x67, 0xe8], [0xe9, 0x10]] {
+            assert!(x86(R_X86_64_GOTPCRELX, &before));
+        }
+        assert!(!x86(R_X86_64_GOTPCRELX, &[0x8b, 0x05]));
+        let calls = |machine: Machine, kind| machine.only_calls(kind, true, &[], 0);
+        assert!(calls(Machine::Aarch64, R_AARCH64_CALL26) && !calls(Machine::Aarch64, R_AARCH64_ADR_GOT_PAGE));
+        assert!(calls(Machine::Riscv64, bald_elf_types::R_RISCV_CALL_PLT));
+        assert!(!calls(Machine::Riscv64, bald_elf_types::R_RISCV_PCREL_HI20));
     }
 
     #[test]

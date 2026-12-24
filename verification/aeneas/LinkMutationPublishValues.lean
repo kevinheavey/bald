@@ -8,7 +8,7 @@ open Aeneas.Control.Data
 
 inductive V where
   | par | cache | verdict | path | tx | mode | diagnostics | stats | timer
-  | plan | output | read | beside | patched | install | installed | error | discarded
+  | plan | output | read | beside | proved | patched | install | installed | error | discarded
   | dirtyArgs | ranges | keep | unitArgs | unit | publish | mapped
   | digest | digests | slice | noted | replay | warnings | messages | warningArgs | replayed
   | committed | loaded | files | predicate | measured | recent | hint | label | phase | ok | used
@@ -18,9 +18,9 @@ inductive V where
 def place (e : Env V) : String → Option V
   | "(_3 as variant bald_fast_relink_plan::FastVerdict::Patch)._0" =>
     takeAs (e.lookup "_3") .verdict .plan
-  | "(_65 as variant core::result::Result::Ok)._0" => takeAs (e.lookup "_65") .installed .ranges
-  | "(_65 as variant core::result::Result::Err)._0" => takeAs (e.lookup "_65") .installed .failure
-  | "(_83 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_83") .digests .digest
+  | "(_67 as variant core::result::Result::Ok)._0" => takeAs (e.lookup "_67") .installed .ranges
+  | "(_67 as variant core::result::Result::Err)._0" => takeAs (e.lookup "_67") .installed .failure
+  | "(_88 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_88") .digests .digest
   | "_1._0" => takeAs (e.lookup "_1") .keep .ranges
   | "_2.0" => do
     match ← e.lookup "_2" with
@@ -37,7 +37,7 @@ def call (name : String) (xs : List V) : Option V :=
   match name,xs with
   | "bald_input_cache_state::{bald_input_cache_state::CacheCommit<'link>}::read",[.cache] => some .read
   | "bald_input_cache_state::{bald_input_cache_state::CacheRead<'link>}::cache_path",[.read] => some .beside
-  | "bald_output_patch::patch_output_beside",[.par,.path,.output,.tx,.mode,.beside] => some .patched
+  | "bald_output_patch::patch_output_beside",[.par,.path,.output,.tx,.mode,.beside,.proved] => some .patched
   | "core::result::{core::result::Result<T, E>}::and_then",[.patched,.install] => some .installed
   | "bald_output_io::{bald_output_io::OutputTransaction}::publish",[.tx,.par] => some .publish
   | "core::result::{core::result::Result<T, E>}::map",[.publish,.keep] => some .mapped
@@ -66,9 +66,10 @@ def closure (ty : String) (name : String) (v : V) : Option V := do
 def pack (ty : String) (variant : Option Nat) (xs : List V) : Option V :=
   match variant,xs with
   | none,[.diagnostics] => closure ty "{closure}" .replay
-  | none,[.tx,.par] => closure ty "{closure#1}" .install
-  | none,[.ranges] => closure ty "{closure#1}::{closure}" .keep
-  | none,[.files] => closure ty "{closure#2}" .predicate
+  | none,[.tx,.par] => closure ty "{closure#2}" .install
+  | none,[.ranges] => closure ty "{closure#2}::{closure}" .keep
+  | none,[.cache] => closure ty "{closure#1}" .proved
+  | none,[.files] => closure ty "{closure#3}" .predicate
   | none,[.messages] => some .warningArgs
   | none,[.failure] => some .message
   | none,[] => some .unit
@@ -84,10 +85,10 @@ def eval (e : Env V) : Rhs → Option V
   | .other "&_61.output" => takeAs (e.lookup "_61") .plan .output
   | .other "&_61.cache.warnings" => takeAs (e.lookup "_61") .plan .warnings
   | .other "&_61.output.files" => takeAs (e.lookup "_61") .plan .files
-  | .other "&(*_129.0)" => takeAs (e.lookup "_129") .message .failure
+  | .other "&(*_134.0)" => takeAs (e.lookup "_134") .message .failure
   | .other "&bald_fast_relink::complete_fast_relink_mode::{promoted_const#3} with_metadata(const 10usize)" =>
     some .label
-  | .other s => do e.lookup (← borrowed s)
+  | .other s => do e.lookup (← borrowed s <|> unsized s)
   | .not x => takeAs (arg e x) .measured .recent
   | .construct ty variant xs => do pack ty variant (← xs.mapM (arg e))
   | .array xs => do

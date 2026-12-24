@@ -316,7 +316,7 @@ structure Proper (d : Defn) : Prop where
   placed : d.sectionId ≠ 0
   common : ∀ n ∈ d.common, d.key = key n ∧ ∀ x ∈ n, x < 256
 
-private theorem catalogued {mode idx b f md} (static : Static mode) (file : readInfoAs 8 1 b = .ok f)
+theorem catalogued {mode idx b f md} (static : Static mode) (file : readInfoAs 8 1 b = .ok f)
     (ok : catalogue idx b mode f = .ok md) :
     (∀ d ∈ md.object.defs, Proper d) ∧ md.object.fileSlot = some idx := by
   have table := tables file

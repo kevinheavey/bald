@@ -4,7 +4,7 @@ mod names;
 use bald_error::message;
 use bald_error_core::ErrorKind;
 use bald_symbol_pattern::Pattern;
-use bald_version_script_lex::{ImplicitVersion, Tok, tokenize_bytes_for};
+use bald_version_script_lex::{ImplicitVersion, Tok, token_line, tokenize_bytes_for};
 use bald_version_script_parse::{ParseError, ParsedNode, Parser};
 use bald_version_wildcards::{Wildcards, any::AnyPattern};
 use bstr::{BStr, BString, ByteSlice};
@@ -247,11 +247,7 @@ impl VersionScript {
         Self::parse_bytes_with(text.as_bytes(), lld)
     }
     pub fn parse_bytes_with(text: &[u8], lld: bool) -> bald_error_core::Result<VersionScript> {
-        Self::parse_tokenized(
-            text,
-            tokenize_bytes_for(text, lld).map_err(|detail| message(ErrorKind::InvalidInput, detail))?,
-            lld,
-        )
+        Self::parse_tokenized(text, Self::tokenize(text, lld).map_err(ParseError::into_error)?, lld)
     }
     pub fn merge_implicit(slot: &mut Option<Self>, body: ImplicitVersion, lld: bool) -> bald_error_core::Result<()> {
         let dialect = slot.as_ref().map_or(lld, |s| s.lld);
@@ -360,11 +356,16 @@ impl VersionScript {
             let filters = [&[][..], &locals, &[], &[]].map(Wildcards::new); // Exact globals need no filter.
             return Ok(Self::indexed(vec![VersionNode { globals, locals, filters, ..Default::default() }], lld));
         }
-        let tokens = bald_version_script_lex::tokenize_shared(&script, lld)?;
+        let tokens = bald_version_script_lex::tokenize_shared(&script, lld)
+            .map_err(|error| ParseError::from(error).at_line(token_line(text, lld, usize::MAX)))?;
         Self::parse_tokens(text, tokens, false, lld)
     }
     fn parse_inner<const DYNAMIC_LIST: bool>(text: &[u8], lld: bool) -> Result<VersionScript, ParseError> {
-        Self::parse_tokens(text, tokenize_bytes_for(text, lld)?, DYNAMIC_LIST, lld)
+        Self::parse_tokens(text, Self::tokenize(text, lld)?, DYNAMIC_LIST, lld)
+    }
+    fn tokenize(text: &[u8], lld: bool) -> Result<Vec<Tok>, ParseError> {
+        tokenize_bytes_for(text, lld)
+            .map_err(|error| ParseError::from(error).at_line(token_line(text, lld, usize::MAX)))
     }
     fn parse_tokens(
         text: &[u8],
@@ -379,7 +380,10 @@ impl VersionScript {
         let mut p = Parser::new(toks, dynamic_list, lld);
         let mut nodes = Vec::new();
         while p.peek().is_some() {
-            let ParsedNode { name, parents, globals, locals, cpp_globals, cpp_locals } = p.node()?;
+            let ParsedNode { name, parents, globals, locals, cpp_globals, cpp_locals } = p.node().map_err(|error| {
+                // Section export entries come without a text.
+                if text.is_empty() { error } else { error.at_line(token_line(text, lld, p.position())) }
+            })?;
             let filters = [
                 Wildcards::new(&globals),
                 Wildcards::new(&locals),
@@ -388,7 +392,8 @@ impl VersionScript {
             ];
             nodes.push(VersionNode { name, parents, globals, locals, cpp_globals, cpp_locals, filters });
             if dynamic_list && lld && p.peek().is_some() {
-                return Err("expected EOF after dynamic list".into());
+                let error = ParseError::from("expected EOF after dynamic list");
+                return Err(error.at_line(token_line(text, lld, p.position())));
             }
         }
         if nodes.is_empty() {
@@ -429,7 +434,7 @@ impl VersionScript {
         self.append_bytes(text.as_bytes())
     }
     pub fn append_bytes(&mut self, text: &[u8]) -> bald_error_core::Result<()> {
-        let tokens = tokenize_bytes_for(text, self.lld).map_err(|detail| message(ErrorKind::InvalidInput, detail))?;
+        let tokens = Self::tokenize(text, self.lld).map_err(ParseError::into_error)?;
         self.append_tokenized(text, tokens)
     }
     /// Append already checked implicit VERSION tokens, preserving merge order.
@@ -671,6 +676,16 @@ impl VersionScript {
     /// The first node whose `local:` list names `name` literally.
     pub fn exact_local_node(&self, name: &[u8]) -> Option<usize> {
         self.exact_local.get(&self.nodes, List { cpp: false, local: true }, name)
+    }
+    /// Whether a node lists `name` literally, spelled as it is or, among its C++ names, demangled.
+    pub fn lists(&self, name: &[u8]) -> bool {
+        let cpp = |list, index: &ExactIndex| {
+            self.demangle(name).is_some_and(|name| index.get(&self.nodes, list, &name).is_some())
+        };
+        self.exact_global_node(name).is_some()
+            || self.exact_local_node(name).is_some()
+            || cpp(List { cpp: true, local: false }, &self.exact_cpp_global)
+            || cpp(List { cpp: true, local: true }, &self.exact_cpp_local)
     }
     /// C++ match spelling: frontend demangling, or original bytes on failure.
     /// Thus `extern "C++" { main; }` still matches `main`.

@@ -302,6 +302,23 @@ fn gnu_dot_assignments_measure_with_later_aliases() {
     }
 }
 
+/// The distance from an address computed between sections to one in a section
+/// is a length. GNU ld adds the section's address and makes `.b` 12 MB.
+#[test]
+fn distances_from_addresses_between_sections() {
+    let text = ".text\n.globl _start, from\n_start: nop\nfrom: .skip 32\n";
+    let mark = "mark = ADDR(.text) + 32;";
+    for (before, after) in [(mark, ""), ("", mark)] {
+        let script = format!(
+            "SECTIONS {{ . = 0x400000; .text : {{ *(.text) }} {before} \
+             .b : {{ LONG(1) . += mark - ADDR(.text); last = .; }} {after} }}\n"
+        );
+        let case = Case::scripted(text, &script);
+        case.link("ld", &[]);
+        assert_eq!(symbol(&case, "last") - case.section_address(".b"), 0x24, "{script}");
+    }
+}
+
 /// A section's `ALIGN` that read a later symbol took the first pass's zero
 /// for it: the link failed, or the section moved megabytes away.
 #[test]

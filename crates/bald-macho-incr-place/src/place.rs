@@ -82,6 +82,20 @@ pub struct Thunk {
     pub target: u64,
 }
 
+/// Whether data comes before the function at `value` in its section, under
+/// an `.alt_entry` or in an object without subsections: bytes that no code
+/// runs on from.
+fn data_before(object: &MachoObject<'_>, section: usize, value: u64, arch: bald_macho_core::Arch) -> bool {
+    let section = &object.sections[section];
+    let offset = value.saturating_sub(section.addr) as usize;
+    offset != 0
+        && section.is_code()
+        && bald_elf64_view::runs_on::surely(
+            if arch == bald_macho_core::Arch::Arm64 { bald_elf_types::EM_AARCH64 } else { bald_elf_types::EM_X86_64 },
+            object.section_bytes(section).get(..offset).unwrap_or_default(),
+        )
+}
+
 /// Why the changed objects cannot be placed as they are.
 pub enum Refusal {
     /// The link must run in full, for this reason.
@@ -188,7 +202,7 @@ pub fn prepare(
     match bald_macho_eh_prune::implicit::explicit_frame_pointers(par, &mut objects) {
         Ok(true) => {}
         // A full link refuses the object, naming the frame.
-        Ok(false) => return fail("a changed object's __eh_frame describes code outside every section"),
+        Ok(false) => return fail("a changed object's __eh_frame is malformed or describes code outside every section"),
         Err(error) => return fail(error.to_string()),
     }
     let old = bald_macho_incr_live::ObjectMap::new(changed.iter().map(|object| object.index).collect(), state);
@@ -808,7 +822,8 @@ pub fn prepare(
     }
     // Retained source users and synthetic tables keep public addresses.
     // A moved function normally leaves an entry jump, unless PC captures
-    // or displaced references require its physical body instead.
+    // or displaced references require its physical body instead, or data
+    // before it is read through its address.
     let interior = bald_macho_incr_refs::displaced(&objects, &object_names, |oi, si| {
         placements.get(AtomId::from_indices_unchecked(oi, si)).is_some()
     });
@@ -850,6 +865,7 @@ pub fn prepare(
         }
         let body_address = global.flags & GlobalState::INTERIOR != 0
             || interior.contains(&name)
+            || data_before(&objects[obj.index()], sect.index(), value, arch)
             || *implicit[obj.index()]
                 .get_or_insert_with(|| implicit_addresses(&objects[obj.index()], obj, &placements, &out_secs));
         if body_address {

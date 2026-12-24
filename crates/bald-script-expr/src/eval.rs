@@ -1,10 +1,9 @@
 use crate::Expr;
-
 /// What a caller already knows of a condition's truth.
 pub type Conditions<'a> = &'a dyn Fn(&Expr) -> Option<bool>;
 use bald_script_env::values::{offset_end, vma};
 use bald_script_env::{DotProvenance, Env, SectionRef, SymbolOrigin};
-use bald_script_operators::{BinOp, ConstantKind, align_n, alignment};
+use bald_script_operators::{BinOp, ConstantKind, align_n, alignment, data_segment_base};
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Base {
     Number,
@@ -61,6 +60,8 @@ struct Evaluator<'a> {
     dot_assignment: bool,
     command_line: bool,
     invalid: bool,
+    /// Whether `.` was assigned from a location defined later: a number but for its distances.
+    later: bool,
     conditions: Option<Conditions<'a>>,
 }
 #[expect(clippy::wildcard_enum_match_arm)]
@@ -76,6 +77,7 @@ impl<'a> Evaluator<'a> {
             dot_assignment: false,
             command_line: false,
             invalid: false,
+            later: false,
             conditions: None,
         }
     }
@@ -198,7 +200,8 @@ impl<'a> Evaluator<'a> {
         }
         Val { value, base: Base::Number }
     }
-    fn unify(&mut self, mut l: Val, mut r: Val) -> (Val, Val) {
+    fn unify(&mut self, l: Val, r: Val) -> (Val, Val) {
+        let (mut l, mut r) = if self.later { (located(l), located(r)) } else { (l, r) };
         if l.base != r.base {
             if l.base != Base::Number && r.base != Base::Number {
                 r = self.make_abs(r);
@@ -222,12 +225,18 @@ impl<'a> Evaluator<'a> {
     fn binary(&mut self, op: BinOp, l: Val, r: Val) -> Result<Val, Error> {
         if !self.lld {
             // A location (GNU ld PR 32867) plus or minus a number is an address;
-            // less a location it is a length; any other use reads it as a number.
+            // to or from another address it is a length; other uses read a number.
+            let address = |v: &Val| v.base != Base::Number;
+            if op == BinOp::Sub && address(&l) && address(&r) && [&l, &r].iter().any(|v| v.base == Base::Location) {
+                return Ok(Val { value: self.absolute(&l).wrapping_sub(self.absolute(&r)), base: Base::Number });
+            }
             let base = match (op, &l.base, &r.base) {
                 (BinOp::Add, Base::Location, Base::Number)
                 | (BinOp::Add, Base::Number, Base::Location)
-                | (BinOp::Sub, Base::Location, Base::Number) => Some(Base::Absolute),
-                (BinOp::Sub, Base::Number | Base::Location, Base::Location) => Some(Base::Number),
+                | (BinOp::Sub, Base::Location, Base::Number) => {
+                    Some(if self.later { Base::Location } else { Base::Absolute })
+                }
+                (BinOp::Sub, Base::Number, Base::Location) => Some(Base::Number),
                 _ => None,
             };
             if let Some(base) = base {
@@ -356,9 +365,9 @@ impl<'a> Evaluator<'a> {
                 && !env.defined(name)
                 && env.symbol_from_dot(name)
             {
-                // GNU's forward `end = .;` keeps the preceding pass's value,
-                // without a section. An alias of an input symbol has one.
-                (None, SymbolOrigin::Ordinary)
+                // GNU's forward `end = .;` keeps the preceding pass's value, without a section.
+                self.later = self.dot_assignment;
+                (None, if self.later { SymbolOrigin::Dot } else { SymbolOrigin::Ordinary })
             } else {
                 let section = env.symbol_section(name);
                 // GNU ld PR 32867: a location symbol stays an address in a section.
@@ -557,7 +566,12 @@ impl<'a> Evaluator<'a> {
             }
             Expr::Constant(ConstantKind::CommonPageSize) => self.plain(env.common_page_size()),
             Expr::DataSegmentAlign(max, common) => {
-                Val { value: crate::segment_align(max, common, env)?, base: Base::Absolute }
+                let max = eval_absolute(max, env)?.max(1);
+                eval_absolute(common, env)?;
+                let (relro, adjustment) = (env.relro_enabled(), env.relro_adjustment());
+                let value = data_segment_base(env.dot(), max, self.lld, relro, adjustment);
+                env.note_data_segment(value, max);
+                Val { value, base: Base::Absolute }
             }
             Expr::DataSegmentRelroEnd(off, exp) => {
                 let (off, exp) = (eval_absolute(off, env)?, eval_absolute(exp, env)?);
@@ -565,9 +579,6 @@ impl<'a> Evaluator<'a> {
             }
         })
     }
-}
-fn evaluate(e: &Expr, env: &dyn Env, section: Option<&SectionRef>) -> Result<(u64, SymbolSection), Error> {
-    evaluate_with::<false>(e, env, section)
 }
 fn evaluate_with<const DOT: bool>(
     e: &Expr,
@@ -577,6 +588,7 @@ fn evaluate_with<const DOT: bool>(
     let mut evaluator = Evaluator::new(env, section);
     evaluator.dot_assignment = DOT;
     let v = evaluator.eval(e)?;
+    let v = if evaluator.later { located(v) } else { v };
     if evaluator.invalid {
         let Some(name) = env.assignment_name() else {
             return Ok((0, SymbolSection::Absolute));
@@ -606,7 +618,7 @@ pub fn eval_in_section(
     env: &dyn Env,
     section: Option<&SectionRef>,
 ) -> bald_error_core::Result<(u64, SymbolSection)> {
-    evaluate(e, env, section).map_err(malformed)
+    evaluate_with::<false>(e, env, section).map_err(malformed)
 }
 /// GNU LOADADDR makes its AT result absolute in the caller's scope;
 /// arithmetic that already produced a plain number receives no VMA.

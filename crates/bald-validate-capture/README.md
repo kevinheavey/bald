@@ -4,7 +4,8 @@ Freeze one Linux x86-64 ELF link so that [the Lean checker](../../clanker-docs/l
 harness records the final linker's actual path, SHA-256 digest, working
 directory, arguments, compiler protocol variables, every input lookup
 including missing candidates, and the linked image. The lookup list includes
-response files and external thin archive members. Preserve the printed
+response files, external thin archive members and, for a program linked in GNU
+ld's mode, the [libraries behind other libraries](../../clanker-docs/system-link.md#libraries-behind-others). Preserve the printed
 manifest digest separately from the directory.
 
 ```sh

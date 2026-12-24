@@ -304,7 +304,7 @@ pub fn load_archive<'link>(
     path: &std::path::Path,
     data: &'link [u8],
     whole_archive: bool,
-    objc_load: bool,
+    (objc_load, arch_errors_fatal): (bool, bool),
     target_cputype: Option<i32>,
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> Result<LoadedInput<'link>> {
@@ -312,6 +312,8 @@ pub fn load_archive<'link>(
     let name = input_context.storage().retain(bald_input_file_name::of_path(path).into_owned()).as_str();
     let mut members = archive::parse_archive_at_path(par, input_context, name, path, data, thin)?;
     let mut has_bitcode = false;
+    // The first member skipped for its architecture, and that architecture.
+    let mut foreign: Option<(&str, i32)> = None;
     members.retain(|member| {
         let bitcode = bald_llvm_lto::is_bitcode(member.data);
         has_bitcode |= bitcode;
@@ -330,13 +332,29 @@ pub fn load_archive<'link>(
         };
         let known = !bitcode || cputype.is_some();
         if supported && known && target_cputype.is_some_and(|target| cputype != Some(target)) {
-            if whole_archive {
+            if let Some(cputype) = cputype {
+                foreign.get_or_insert((member.name, cputype));
+            }
+            if whole_archive && !arch_errors_fatal {
                 diagnostics.warn(format_args!("{}: archive member is built for another architecture", member.name));
             }
             return false;
         }
         supported
     });
+    // ld64.lld reports a lazy archive once, by its first member. One that
+    // also holds members for the target still serves those.
+    let reported = if whole_archive { arch_errors_fatal } else { members.is_empty() };
+    if reported && let (Some((member, found)), Some(target)) = (foreign, target_cputype) {
+        let shown = if whole_archive { member } else { name };
+        let (found, target) = (bald_macho_fat::cputype_name(found), bald_macho_fat::cputype_name(target));
+        let message =
+            format!("{shown} has architecture {found} which is incompatible with target architecture {target}");
+        if arch_errors_fatal {
+            anyhow::bail!(message);
+        }
+        diagnostics.warn(format_args!("{message}"));
+    }
     let source_order =
         if has_bitcode { members.iter().map(|member| member.data.as_ptr() as usize).collect() } else { Vec::new() };
     let (bitcode, macho): (Vec<_>, Vec<_>) =
@@ -377,7 +395,11 @@ pub fn load_archive<'link>(
             par.into_iter(macho).map(|member| match macho_input::parse_bytes(member.name.to_string(), member.data) {
                 Ok(object) => Ok(ArchiveMember::Parsed(object)),
                 Err(error) => {
-                    if whole_archive || (objc_load && has_objc_sections(member.data)?) {
+                    if whole_archive
+                        || (objc_load
+                            && has_objc_sections(member.data)
+                                .map_err(|error| bald_macho_read::error_in(member.name, error))?)
+                    {
                         return Err(error.into_anyhow());
                     }
                     ArchiveMember::scan(member.name.to_string(), member.data)
@@ -424,7 +446,7 @@ fn has_objc_class(object: &macho_input::MachoObject<'_>) -> bool {
         .iter()
         .any(|symbol| symbol.is_defined_sect() && object.sym_name(symbol).starts_with(b"_OBJC_CLASS_$_"))
 }
-fn has_objc_definitions(object: &macho_input::MachoObject<'_>) -> bool {
+pub fn has_objc_definitions(object: &macho_input::MachoObject<'_>) -> bool {
     has_objc_class(object)
         || object.sections.iter().any(|section| {
             matches!(section.sectname.as_str(), "__objc_classlist" | "__objc_catlist")

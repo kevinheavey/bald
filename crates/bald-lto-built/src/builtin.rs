@@ -67,8 +67,10 @@ pub fn private_directory() -> Result<PathBuf> {
     #[cfg(unix)]
     let root = bald_env::get(bald_env::Var::XdgCacheHome)
         .map(PathBuf::from)
-        .or_else(|| bald_env::get(bald_env::Var::Home).map(|p| PathBuf::from(p).join(".cache")))
-        .context("set XDG_CACHE_HOME or HOME to store the embedded LTO helper")?;
+        .or_else(|| {
+            bald_env::get(bald_env::Var::Home).and_then(|home| bald_default_cache::home_cache(Path::new(&home)))
+        })
+        .context("set XDG_CACHE_HOME or HOME to an existing directory to store the embedded LTO helper")?;
     #[cfg(windows)]
     let root = bald_env::get(bald_env::Var::LocalAppData)
         .map(PathBuf::from)

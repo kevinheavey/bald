@@ -23,9 +23,9 @@ what they accept. `1373bc11a8` is the last commit with the Rust crates and their
 - After TLS data grew, initialized data overlapped and a section lost its alignment (`204637fdff`, `615b1e9e73`).
 - A moved function was exported with its new size at its old address, beyond the end of `.text`.
   Bald now exports the size of the jump.
-- `--build-id=fast` can miss a change. In one program an exit status changed from 11 to 29, and both files had the ID
-  `d870eb49e5865c9f`. The first output word of the hash uses `h0` twice, and the two uses cancel, so a byte that only affects `h0` is
-  lost. The 16 and 20 byte IDs differed.
+- `--build-id=fast` could miss a change. In one program an exit status changed from 11 to 29, and both files had the ID
+  `d870eb49e5865c9f`. The first word of the hash used `h0` twice, and the two uses canceled. The other two words also lost
+  a few bits. Now each word depends on every accumulator and the length (`elf_options_output/fast_build_ids.rs`).
 
 ## The seven Mold workloads
 
@@ -61,16 +61,16 @@ Each such program still works.
 
 **Partly lost.**
 
-- With `--icf`, symbol tables and `--emit-relocs` records are not checked.
 - The LTO check no longer reads the sizes and limits of the native output. The Lean comparison covers its content.
 - The Rust validator could compare an image with the one before it, to explain old bytes. Lean judges
   each link alone, so it accepts any old bytes that nothing reaches.
 - One long process that checked hundreds of links measured memory growth. The workflow for it never ran, and it is gone.
 
-**Now unsupported (exit status 2).** `-Ttext` and `--section-start`, zstd debug sections, a PIE without an interpreter,
+**Now unsupported (exit status 2).** The contents of zstd debug sections, a PIE without an interpreter,
 `-z retpolineplt`, `-z [no]dynamic-undefined-weak`, `--strip-all` with `--emit-relocs`,
 SIZE relocations that the loader resolves, REL and CREL groups, and `INCLUDE` and `ASSERT` in a script found by `-l`.
 
-**Rare correct files that Lean rejects.** A GNU common symbol that pulls in an archive member, a GNU ld script without `ENTRY`,
-an `--emit-relocs` section that was folded, a named LLD section with mixed flags, `DTPOFF` in code without a local-dynamic access, and
+**Rare correct files that Lean rejects.** `DTPOFF` in code without a local-dynamic access.
+Lean accepted a small example of each other kind that was once listed here: a GNU common symbol that pulls in an archive member,
+a GNU ld script without `ENTRY`, an `--emit-relocs` section that was folded, a named LLD section with mixed flags, and
 a static program that does not apply its own IFUNC relocations.

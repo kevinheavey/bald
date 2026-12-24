@@ -109,22 +109,22 @@ def verify : IO Unit := do
   compareOrder
   decisions "serial binning" fn_bin 1 (fun b => [(1,Observe.bit (b 0))]) (· 0)
     [(2,"::bin_impl",true),(4,"::bin_impl",false)] {} [1]
-  -- The serial caller passes the old size, alignment and advance in order.
-  -- Only a successful step may publish the offset.
+  -- The serial caller stores an input with its alignment and advance. StoreInput.lean
+  -- proves what the store does. Only a successful one may publish the offset.
   decisions "contribution advance" fn_assign 2
-    (fun b => [(110,Observe.bit (b 0)),(112,Observe.bit (b 1))]) (fun b => b 0 && b 1)
-    [(113,"::incremental_slot(",true),(116,"_234 = copy _58",false)]
-    {entry := 110,stop := [117]} [110,112]
-  require fn_assign [(110,"(*(*_1)._10)"),(111,"::incremental_pad_eligible"),
-    (113,"_241 = copy _58"),(113,"::incremental_slot(move _241)"),
-    (117,"_246 = &two-phase-mut (*_212)"),(117,"_247 = copy _56"),(117,"_248 = copy _59"),
-    (117,"_249 = copy _234"),(117,"(move _246, move _247, move _248, move _249)"),
-    (121,"_242 = copy _252"),
-    (123,"_256 = copy _242"),(123,"offset: move _256"),(123,"(*_4)[copy _257] = move _253")]
-  sequences "checked contribution" fn_assign 1 (fun b => [(120,residual (b 0))])
+    (fun b => [(100,Observe.bit (b 0)),(102,Observe.bit (b 1))]) (fun b => b 0 && b 1)
+    [(103,"::incremental_slot(",true),(106,"_216 = copy _58",false)]
+    {entry := 100,stop := [107]} [100,102]
+  require fn_assign [(100,"(*(*_1)._10)"),(101,"::incremental_pad_eligible"),
+    (103,"_223 = copy _58"),(103,"::incremental_slot(move _223)"),
+    (107,"_228 = copy _59"),(107,"_229 = copy _216"),(107,"align: move _228, advance: move _229"),
+    (107,"_232 = &two-phase-mut (*_212)"),(107,"_233 = copy _224"),(108,"::store<"),
+    (110,"_230 = copy _238"),(111,"_248 = copy _230"),(111,"offset: move _248"),
+    (111,"(*_4)[copy _249] = move _245")]
+  sequences "checked contribution" fn_assign 1 (fun b => [(109,arm (b 0) "Err" "Ok")])
     (fun b => if b 0 then [0] else [0,1,2])
-    [(117,"::append",0),(122,"::into<",1),(123,"(*_4)[copy _257] = move _253",2)]
-    {entry := 117,stop := [124,131]} [120]
+    [(108,"::store<",0),(110,"::into<",1),(111,"(*_4)[copy _249] = move _245",2)]
+    {entry := 108,stop := [112,119]} [109]
   -- SectionAppend.lean proves what append itself does to every section.
   sequences "append" fn_append 1 (fun b => [(9,residual (b 0))]) (fun b => if b 0 then [0] else [0,1])
     [(7,"::place(",0),(10,"(*_1).size = move _25",1)] {} [9]

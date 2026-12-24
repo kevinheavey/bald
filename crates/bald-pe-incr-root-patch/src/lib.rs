@@ -41,6 +41,7 @@ enum RootUse {
 fn root_use(action: Action) -> Option<RootUse> {
     match action {
         Action::Selection
+        | Action::Described
         | Action::Conditional
         | Action::Unknown
         | Action::Alias(_)

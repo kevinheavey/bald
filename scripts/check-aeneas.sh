@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --control && ${2-
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=64645c1170636fbe3576c32b480cf0c16ce4a688
+pin=68fef15d0c73d3d0582b989d98dbe674f6e16ed1
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -139,7 +139,7 @@ control_check() {
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
-        Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
+        Records Headers Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
         GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
@@ -362,9 +362,9 @@ target_relocations() {
 }
 
 target_lookup() {
-    frontend --no-code-duplication --start-from crate::Bindings::target \
+    frontend --start-from crate::Bindings::target \
         --include bald_elf_replace_elf --include bald_elf_replace_reloc --include bald_elf_replace_copies \
-        --include bald_elf_types --include bald_elf_reserved_symbols::is_linker_defined \
+        --include bald_elf_types --include bald_elf_reserved_symbols \
         --include bald_elf_replace_plan::DATA_BOUNDS --dest-file "$out/resolve_target.llbc" \
         -- --locked -p bald-elf-replace-resolve --lib --no-default-features
     mkdir ResolveTarget
@@ -481,7 +481,8 @@ key_numbers() {
         --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
         --start-from bald_resolve_names::ShardEntry::table_hash --include 'bald_resolve_names::_::table_hash' \
         --include 'bald_resolve_names::_::new' --include 'bald_resolve_names::_::matches' \
-        --start-from crate::encode_key --start-from crate::keyed_local --start-from bald_resolve_names::lookup_key \
+        --start-from crate::encode_key --start-from bald_resolve_walk::region::keyed_local --include bald_resolve_walk::region::keyed_local \
+        --start-from bald_resolve_names::lookup_key \
         --start-from bald_resolve_names::ShardEntry::rebase --start-from bald_resolve_shard_state::ShardGlobalId::rebase \
         --start-from bald_resolve_shard_state::ShardGlobalId::from_u32 --start-from bald_input_types::GlobalId::get \
         --start-from bald_resolve_names::ShardEntry::global_index --include 'bald_resolve_names::_::global_index' \
@@ -522,7 +523,8 @@ common_selection() {
 
 contribution_placement() {
     # Serial inputs and parallel chunks share the same checked cursor step.
-    frontend --start-from crate::place --include bald_arithmetic::Pow2Alignment \
+    frontend --start-from bald_arithmetic::offsets::place --include bald_arithmetic::offsets::place \
+        --include bald_arithmetic::Pow2Alignment \
         --include 'bald_arithmetic::_::checked_align_up' --include 'bald_arithmetic::_::align_down' \
         --dest-file "$PWD/contribution.llbc" -- --locked --lib --no-default-features -p bald-layout-bin-serial
     extract contribution -impl-namespace -checks -namespace Contribution

@@ -35,7 +35,7 @@ pub(crate) enum Kind {
     Descriptor,
     DescriptorCall,
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: Kind) -> Result<bool> {
     match kind {
         Kind::Offset(kind) => {
@@ -119,12 +119,19 @@ fn tp_offset(input: ApplyInput<'_, '_>) -> i64 {
 fn dtp_offset(input: ApplyInput<'_, '_>) -> i64 {
     input.symbol.wrapping_add(input.addend).wrapping_sub(dtp_base(input))
 }
+/// Whether relaxed local-dynamic code counts from the thread pointer, as in
+/// GNU ld. For lld it counts from the block, whose size one `sub` takes off
+/// the thread pointer: a signed immediate, which a block of 2 GiB does not fit.
+#[inline(always)]
+fn counts_from_thread_pointer(input: ApplyInput<'_, '_>) -> bool {
+    !input.layout.lld || input.thread_pointer.wrapping_sub(input.dynamic_thread_pointer) > i64::from(i32::MAX)
+}
 /// The address that a DTPOFF field counts from.
 #[inline(always)]
 fn dtp_base(input: ApplyInput<'_, '_>) -> i64 {
     // GNU executable code consumes DTPOFF32/64 after LD -> LE relaxation.
-    if !input.layout.lld
-        && !input.layout.shared
+    if !input.layout.shared
+        && counts_from_thread_pointer(input)
         && input.obj.sections[input.job.section.section().index()].sh_flags & bald_elf_types::SHF_EXECINSTR != 0
     {
         return input.thread_pointer;
@@ -137,7 +144,7 @@ fn dtp_base(input: ApplyInput<'_, '_>) -> i64 {
         input.dynamic_thread_pointer,
     )
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn apply_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: OffsetKind) -> Result<()> {
     match kind {
         OffsetKind::Tp32 => put_i32::<INSPECT>(dst, input, tp_offset(input), "TP offset out of range"),
@@ -174,7 +181,7 @@ fn rewrite_got_tp_offset(dst: &mut [u8], input: ApplyInput<'_, '_>) -> bool {
     bald_reloc_scan::rewrite_gottpoff(dst, off, src, rela.r_offset as usize, rewrite, apx);
     true
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn apply_got_tp_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<()> {
     let ApplyInput { rtype, addend, place, .. } = input;
     if !input.layout.shared && !imported(input) && rewrite_got_tp_offset(dst, input) {
@@ -191,7 +198,7 @@ fn apply_got_tp_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_
     let slot = tls_entry(input, TlsSlot::TpOff)?;
     put_i32::<INSPECT>(dst, input, slot.wrapping_add(addend).wrapping_sub(place), "GOT out of range")
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn apply_general_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<bool> {
     let ApplyInput { obj, layout, src, rela, off, rtype, sym_idx, addend, place, .. } = input;
     let initial_exec = shared_initial_exec(input);
@@ -255,7 +262,7 @@ fn write_general_dynamic(dst: &mut [u8], off: usize, x32: bool, (form, through_s
         }
     }
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn apply_local_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<bool> {
     let ApplyInput {
         obj,
@@ -276,12 +283,12 @@ fn apply_local_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_
         put_i32::<INSPECT>(dst, input, (entry as i64).wrapping_add(addend).wrapping_sub(place), "GOT out of range")?;
         return Ok(false);
     }
-    // GNU executable DTPOFF32 code fields are TP-relative; lld keeps
-    // them module-relative and therefore still needs the block-start bias.
-    let tls_size = if layout.lld { (thread_pointer - dynamic_thread_pointer) as u32 } else { 0 };
+    // Module-relative DTPOFF32 code fields still need the block-start bias.
+    let direct = counts_from_thread_pointer(input);
+    let tls_size = if direct { 0 } else { (thread_pointer - dynamic_thread_pointer) as u32 };
     match tlsld_form(src, rela.r_offset) {
         // GNU ld writes the TP load alone, padded with data16 prefixes.
-        Some(form @ (LdForm::Direct | LdForm::Indirect)) if !layout.lld => {
+        Some(form @ (LdForm::Direct | LdForm::Indirect)) if direct => {
             const LE: [u8; 13] = [0x66, 0x66, 0x66, 0x66, 0x64, 0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0];
             let start = usize::from(matches!(form, LdForm::Direct));
             const X32: [u8; 13] = [0x66, 0x0f, 0x1f, 0x40, 0, 0x64, 0x8b, 0x04, 0x25, 0, 0, 0, 0];
@@ -311,7 +318,7 @@ fn apply_local_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_
     }
     Ok(true)
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn apply_descriptor<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<()> {
     let ApplyInput { obj, layout, src, rela, off, rtype, sym_idx, addend, place, .. } = input;
     let initial_exec = shared_initial_exec(input);

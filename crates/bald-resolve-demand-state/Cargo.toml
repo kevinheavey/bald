@@ -14,6 +14,7 @@ bald-dso-definitions.workspace = true
 bald-dynamic.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
+hashbrown.workspace = true
 rustc-hash.workspace = true
 
 [lints]

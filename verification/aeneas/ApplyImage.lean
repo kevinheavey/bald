@@ -113,7 +113,7 @@ theorem static_known {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : St
     (m : SystemLink.Meaning) (symbol : m.symbol = w.val) (branch : m.branch = m.symbol) (thread : m.thread = S.layout.tp_addr.val)
     (code : t.val ∈ plainCodes) {rule : SystemLink.Rule} (is : SystemLink.X86.rule t.val = some rule)
     (address : Nat) (place : At (input S r t n k (UScalar.hcast .I64 w) r.r_addend).place address) {size : Nat}
-    (holds : rule.holds (SystemLink.reduce rule.fit (rule.value.compute m r.r_addend.val address)) = true) (room : k.val + rule.width ≤ size) :
+    (room : k.val + rule.width ≤ size) :
     let x : Known := ⟨r, t, n, k, UScalar.hcast .I64 w, r.r_addend, m, address, rule⟩
     Agrees S size x ∧ Reads M look S x l l := by
   obtain ⟨f, flag, free⟩ := p.flag
@@ -140,7 +140,7 @@ theorem static_known {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : St
   have fixed : Fixed (input S r t n k (UScalar.hcast .I64 w) r.r_addend) :=
     ⟨settled.shared, settled.pie, settled.gnu, settled.unapplied, settled.preempted, settled.routes, value, named⟩
   have at_ : At (UScalar.hcast .I64 w) m.symbol := by rw [symbol]; exact Is.unsigned w
-  refine ⟨⟨is, fun s => fixed_finds s _ m fixed at_ branch (by rw [thread]; exact Is.unsigned _) code, place, holds, room⟩, ?_⟩
+  refine ⟨⟨is, fun s => fixed_finds s _ m fixed at_ branch (by rw [thread]; exact Is.unsigned _) code, place, room⟩, ?_⟩
   refine .plain { rec with
     kind := ?_, count := inside, live := .inl settled.live, own := p.own, value := ⟨w, w, ?_, p.nonzero, ?_, rfl⟩, nonzero := value,
     addend := ?_, unedited := .inr ⟨.inl settled.kept, .inl settled.flip⟩ } fun _ => rfl

@@ -237,8 +237,11 @@ pub fn group_order(sc: &Sections, arch: Arch) -> anyhow::Result<std::borrow::Cow
 }
 /// Empty descriptions still mark positions within an INSERT group. Resolve
 /// them to a neighboring emitted description, or their group's own anchor.
+/// An anchor that the inserted group `own` describes itself stays: GNU ld
+/// means its default script's description.
 pub fn effective_anchor<'a>(
     sc: &'a Sections,
+    own: &Range<usize>,
     mut anchor: &'a [u8],
     mut after: bool,
     present: impl Fn(usize) -> bool,
@@ -252,9 +255,8 @@ pub fn effective_anchor<'a>(
         if present(ci) {
             break;
         }
-        let Some((insert, mut range)) = sc.insert_groups().find(|(_, range)| range.contains(&ci)) else {
-            break;
-        };
+        let group = sc.insert_groups().find(|(_, range)| range.contains(&ci));
+        let Some((insert, mut range)) = group.filter(|(_, range)| range != own) else { break };
         let preceding = range.clone().take_while(|&i| i < ci).filter(|&i| present(i)).last();
         let following = range.find(|&i| i > ci && present(i));
         if let Some(neighbor) = preceding.or(following) {
@@ -412,6 +414,14 @@ pub fn permits_absent(sc: &Sections, arch: Arch, anchor: &[u8]) -> bool {
         || sc.commands().iter().enumerate().any(|(ci, command)| {
             !sc.dropped(ci) && matches!(command, Command::Output(os) if os.name.as_bytes() == anchor)
         })
+}
+
+/// GNU's INSERT names a statement of the scripts or of the default script.
+pub fn require_statement(sc: &Sections, arch: Arch, anchor: &[u8]) -> anyhow::Result<()> {
+    if anchor.is_empty() || permits_absent(sc, arch, anchor) {
+        return Ok(());
+    }
+    anyhow::bail!("cannot INSERT: section {} not found for insert", String::from_utf8_lossy(anchor))
 }
 
 pub const DATA_START_ORDER: u16 = bald_gnu_default_order::DATA_START_ORDER;

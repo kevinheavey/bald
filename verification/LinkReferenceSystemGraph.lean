@@ -45,7 +45,7 @@ def disk (base : Files) (xs : History) (pick : Pair → ByteArray) : Files where
 /-- The recorded command, as the Lean linker itself reads it. -/
 def link (args : List String) : Snapshot (LinkReference.Command.State × Link) := do
   let s ← LinkReference.Command.interpret args
-  let (image,stage,_) ← plan s.job.unfolded
+  let (image,stage,_) ← plan s.job.separate
   return (s,⟨image,stage⟩)
 
 /-- The outputs that a program loads, breadth first. -/
@@ -148,7 +148,7 @@ theorem Graph.member {ss : List Step} (g : Graph base ss xs) {p : Pair} (mem : p
       exact ⟨bs,ts++[s],ys,t,by simp [h],g,w,e⟩
 
 theorem link_planned {args : List String} {d : Files} {state : LinkReference.Command.State} {l : Link} (ok : (link args).run d = .ok (state,l)) :
-    ∃ notes, (plan state.job.unfolded : Snapshot _).run d = .ok (l.image,l.stage,notes) := by
+    ∃ notes, (plan state.job.separate : Snapshot _).run d = .ok (l.image,l.stage,notes) := by
   unfold link at ok
   obtain ⟨_,_,ok⟩ := snap_ok.mp ok
   obtain ⟨⟨_,_,notes⟩,planned,ok⟩ := snap_ok.mp ok
@@ -163,7 +163,7 @@ or that of an exported indirect function. -/
 theorem asked : ∃ o, ∀ {v b}, (v,b) = (c.programs.first.view,c.ours) ∨ (v,b) = (c.programs.second.view,s.bytes) →
     ∀ e ∈ v.entries, e.row ≠ 0 → ∃ a, SystemLink.Compare.Requests c.made.image v b e.row a ∧ c.made.image.plan.Cause a ∧
       ∀ {i r rule k}, c.made.image.plan.Uses i r rule k → ∃ q : SystemLink.Reloc, q.Moved r ∧
-        Nonempty (Relocation (disk base xs Pair.ours) ⟨c.state.job.unfolded.finish,o⟩ q) := by
+        Nonempty (Relocation (disk base xs Pair.ours) ⟨c.state.job.separate.finish,o⟩ q) := by
   obtain ⟨_,planned⟩ := link_planned c.planned
   obtain ⟨traced,o,found⟩ := uses_disk planned rfl c.dynamic.1 c.dynamic.2
   obtain ⟨left,right⟩ := c.programs.asked traced

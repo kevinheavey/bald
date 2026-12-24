@@ -7,19 +7,21 @@ use rustc_hash::FxHashSet;
 
 /// The indices into `tables` of the archive members a full link would
 /// select now: those defining a name the objects (as they are now) leave
-/// undefined, and what those leave undefined in turn. A shared library's
-/// definitions count; its references select nothing.
+/// undefined, and what those leave undefined in turn. `settled` are the names
+/// (by hash) the shared libraries ahead of the archives define, which select
+/// nothing: the tables hold no library.
 pub fn selected<const PROVIDER_ONLY: bool>(
     par: &bald_par::Par,
     tables: &Tables<'_>,
     changed: &[Changed<'_>],
+    mut settled: FxHashSet<u64>,
 ) -> Result<FxHashSet<usize>, String> {
     let lookup = tables.lookup(par);
     if !lookup.unreadable().is_empty() {
         return Err("an archive symbol table is unreadable".into());
     }
     let names = lookup.globals().iter().map(Vec::len).sum(); // sized once: a million names grew it twenty times
-    let mut settled: FxHashSet<u64> = FxHashSet::with_capacity_and_hasher(names, Default::default());
+    settled.reserve(names);
     let mut wanted: Vec<u64> = Vec::new();
     for (k, table) in tables.tables.iter().enumerate() {
         if table.member.name.is_some() {

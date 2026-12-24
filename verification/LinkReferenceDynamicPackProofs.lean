@@ -1,4 +1,6 @@
-import LinkReferenceDynamicProofs
+import LinkReferenceDynamic
+import DynTlsElf
+import DynSearch
 
 /-! From the original section table and file bytes to the loaded
 contribution, including the padding before each aligned input. -/
@@ -94,33 +96,6 @@ theorem packed (ok : pack files parts label start = .ok g) :
       · exact literal
       · simp only [read_length]; unfold Packing.Piece.stop at hi; omega
   · contradiction
-
-/-- A byte outside all displacements and implicit addends comes from the original
-object's own section at its own offset, even if another file used the
-same section number. The memory address includes all preceding padding. -/
-theorem loadedInput {j : Job} {b : ByteArray} (c : Certificate j b)
-    (made : pack files parts label start = .ok g) (piece : g.piece ∈ j.pieces)
-    (mem : x ∈ g.slots) :
-    let base := addr (plan j).spots g.piece.label + x.addr
-    base % max 1 x.part.alignment = 0 ∧
-    ∃ f s, files[x.part.block.id/LinkIndex.stride]? = some f ∧
-      f.info.sections[x.part.block.id%LinkIndex.stride]? = some s ∧
-      ∀ i < x.part.size, (∀ w ∈ patches j (plan j).spots g.piece.label,
-        x.addr+i < w.offset ∨ w.offset+w.bytes.length ≤ x.addr+i) →
-      Relr.Mapping.loadedByte c.obj.dir.ss (bytes b) (base+i) =
-        some (bytes f.data (s.start+i)) := by
-  intro base
-  obtain ⟨_,_,al,div,f,s,file,sec,atByte⟩ := (packed made).2.2 x mem
-  obtain ⟨_,_,pos,sectionAligned,_⟩ := c.covered g.piece piece
-  rw [pos] at sectionAligned
-  have baseAligned := Nat.dvd_trans (Nat.dvd_of_mod_eq_zero div)
-    (Nat.dvd_of_mod_eq_zero sectionAligned)
-  refine ⟨Nat.mod_eq_zero_of_dvd (Nat.dvd_add baseAligned (Nat.dvd_of_mod_eq_zero al)),
-    f,s,file,sec,?_⟩
-  intro i lt away
-  unfold base
-  rw [Nat.add_assoc]
-  exact untouched c piece (atByte i lt) away
 
 /-- A symbol's value changes by exactly its file's contribution offset.
 The owning output section and size are retained through rebasing. -/

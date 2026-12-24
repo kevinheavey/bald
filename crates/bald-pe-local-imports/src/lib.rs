@@ -249,6 +249,7 @@ impl<'a> LocalImports<'a> {
                 file: file.to_owned(),
                 symbol: String::from_utf8_lossy(target).into_owned(),
                 definer: definer.to_owned(),
+                shown: prepared.spelling.name(target).into_owned(),
             });
         };
         for &name in prepared.forced_symbols.iter().filter(|name| names.contains(*name)) {
@@ -299,6 +300,7 @@ impl<'a> LocalImports<'a> {
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,
             x64_import_slots: imports.x64_slots(),
+            null_weak: &symbols.null_weak,
         };
         let section = &prepared.outsecs[out.index()];
         let mut base_relocations = Vec::with_capacity(slots.len());
@@ -308,7 +310,7 @@ impl<'a> LocalImports<'a> {
                 .find_map(|target| resolve_name(target, &context, || None).ok())
                 .ok_or(());
             let Ok(target) = target else {
-                return Err(bald_error::resolution(format!("undefined symbol `{}`", String::from_utf8_lossy(name))));
+                return Err(bald_error::resolution(format!("undefined symbol `{}`", prepared.spelling.name(name))));
             };
             let address = if target.absolute() { target.rva } else { image_base + target.rva };
             let at = usize::try_from(section.file_off + offset)?;

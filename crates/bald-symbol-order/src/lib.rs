@@ -88,7 +88,13 @@ pub fn collect(
     let wanted = (ranked.into_iter()).filter_map(|(_, section)| seen.insert(section).then_some(section)).collect();
     if warn_missing {
         for (name, &found) in names.iter().zip(&found).filter(|(_, found)| !**found) {
-            bald_symbol_order_warnings::warn(diagnostics, (files, dsos, placements), resolution, (name, found, lld));
+            bald_symbol_order_warnings::warn(
+                diagnostics,
+                (files, dsos, placements),
+                resolution,
+                (name, found, lld),
+                "symbol ordering file",
+            );
         }
         for (file, name) in discarded_locals {
             diagnostics

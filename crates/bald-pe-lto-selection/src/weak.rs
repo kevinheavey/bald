@@ -91,7 +91,7 @@ impl Selection {
         let names: FxHashSet<_> = weak
             .iter()
             .flat_map(|names| names.iter().map(Vec::as_slice))
-            .chain(bindings.strong_positions.keys().map(Vec::as_slice))
+            .chain(bindings.definition_positions.keys().map(Vec::as_slice))
             .collect();
         let mut strong = FxHashSet::default();
         for (native_index, object) in native.iter().enumerate() {

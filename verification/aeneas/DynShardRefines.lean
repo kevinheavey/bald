@@ -29,10 +29,8 @@ theorem shard (n : Std.Usize) (h : Std.U64) (pos : 0 < n.val) :
 theorem word (out : Std.U64) (owned : Bool) (bound : out.val < 2^31) :
     ∃ w : Std.U32, dedup_result out owned = ok w ∧ w.val = Mir.word out.val owned := by
   have tag : DEDUP_OWNED = ok 2147483648#u32 := by unfold DEDUP_OWNED; rfl
-  have fits : out < core.convert.num.FromU64U32.from 2147483648#u32 := by
-    exact bound
   refine ⟨UScalar.cast .U32 out ||| (if owned then 2147483648#u32 else 0#u32), ?_, ?_⟩
-  · simp only [dedup_result, tag, lift, bind_ok, massert, ite_eq_left fits]
+  · simp only [dedup_result, tag, lift, bind_ok]
     cases owned <;> simp
   · rw [UScalar.val_or, UScalar.cast_val_eq, Nat.mod_eq_of_lt (by scalar_tac)]
     cases owned <;> rfl

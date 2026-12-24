@@ -46,28 +46,35 @@ struct Group {
     counts: Vec<u32>,
 }
 
+/// Place `records` shard by shard, in order within each (a stable counting
+/// sort). `placed` has as many. Returns where each shard starts, and the end.
+fn place_records(records: &[Rec], placed: &mut [Rec]) -> [u32; SHARDS + 1] {
+    let mut offsets = [0u32; SHARDS + 1];
+    for record in records {
+        offsets[shard_of::<SHARDS>(record.h) + 1] += 1;
+    }
+    for shard in 0..SHARDS {
+        offsets[shard + 1] += offsets[shard];
+    }
+    let mut next = offsets;
+    for record in records {
+        let shard = shard_of::<SHARDS>(record.h);
+        placed[next[shard] as usize] = *record;
+        next[shard] += 1;
+    }
+    offsets
+}
+
 impl Group {
-    /// Place `records`, in input order, shard by shard (a stable counting
-    /// sort) into `placed`, an empty vector or an earlier group's.
+    /// Sort `records`, in input order, into `placed`, an empty vector or an
+    /// earlier group's.
     fn sorted(records: &[Rec], counts: Vec<u32>, mut placed: Vec<Rec>) -> Self {
-        let mut offsets = [0u32; SHARDS + 1];
-        for rec in records {
-            offsets[shard_of::<SHARDS>(rec.h) + 1] += 1;
-        }
-        for shard in 0..SHARDS {
-            offsets[shard + 1] += offsets[shard];
-        }
-        let mut next = offsets;
         if placed.capacity() == 0 {
             placed = bytemuck::allocation::zeroed_vec::<Rec>(records.len());
         } else {
             placed.resize(records.len(), bytemuck::Zeroable::zeroed());
         }
-        for rec in records {
-            let at = &mut next[shard_of::<SHARDS>(rec.h)];
-            placed[*at as usize] = *rec;
-            *at += 1;
-        }
+        let offsets = place_records(records, &mut placed);
         Self { records: placed, offsets, counts }
     }
 
@@ -84,18 +91,24 @@ pub struct Grouped {
     frag_start: Vec<usize>,
 }
 
+/// Where each input's fragments start among those of all, and their total.
+fn frag_starts(groups: &[Group], inputs: usize) -> Vec<usize> {
+    let mut starts = Vec::with_capacity(inputs + 1);
+    let mut at = 0usize;
+    for group in groups {
+        for &count in &group.counts {
+            starts.push(at);
+            at += count as usize;
+        }
+    }
+    starts.push(at);
+    starts
+}
+
 impl Grouped {
     /// Number the fragments of `inputs` merge inputs, scanned as `groups`.
     fn new(groups: Vec<Group>, inputs: usize) -> Self {
-        let mut frag_start = Vec::with_capacity(inputs + 1);
-        let mut at = 0usize;
-        for group in &groups {
-            for &count in &group.counts {
-                frag_start.push(at);
-                at += count as usize;
-            }
-        }
-        frag_start.push(at);
+        let frag_start = frag_starts(&groups, inputs);
         Grouped { groups, frag_start }
     }
 
@@ -142,6 +155,36 @@ fn scan_reusing(
     Ok(Some(Grouped::new(groups, merge_inputs.len())))
 }
 
+/// The records of the sections scanned so far, in input order.
+struct Recorder {
+    records: Vec<Rec>,
+    /// The section being scanned.
+    input: u32,
+    /// Its next fragment, and where that starts.
+    fragment: u32,
+    in_off: u32,
+    too_long: bool,
+}
+
+impl Recorder {
+    /// The next fragments are of section `input`.
+    #[inline(always)]
+    fn start(&mut self, input: u32) {
+        self.input = input;
+        self.fragment = 0;
+        self.in_off = 0;
+    }
+
+    /// Record the next fragment of the section.
+    #[inline(always)]
+    fn note(&mut self, h: u64, h2: u64, len: u32) {
+        self.too_long |= len > MAX_LEN;
+        self.records.push(Rec { h, h2, len, in_off: self.in_off, input: self.input, fragment: self.fragment });
+        self.fragment += 1;
+        self.in_off = self.in_off.wrapping_add(len);
+    }
+}
+
 /// Scan `merge_inputs` in groups. `None` when a fragment is too long for the
 /// per-fragment word, which the per-section route then handles.
 ///
@@ -158,24 +201,18 @@ fn scan_group(
     std::thread_local! {
         static SCRATCH: std::cell::RefCell<Vec<Rec>> = const { std::cell::RefCell::new(Vec::new()) };
     }
-    SCRATCH.with(|scratch| {
-        let mut scratch = scratch.borrow_mut();
-        scratch.clear();
-        let mut counts = Vec::with_capacity(inputs.len());
-        let mut too_long = false;
-        for input in inputs {
-            let section = merge_inputs[input];
-            let (mut fragment, mut in_off) = (0u32, 0u32);
-            for_each_fragment(files[section.file().index()], section.section(), true, |h, h2, len| {
-                too_long |= len > MAX_LEN;
-                scratch.push(Rec { h, h2, len, in_off, input: input as u32, fragment });
-                fragment += 1;
-                in_off = in_off.wrapping_add(len);
-            })?;
-            counts.push(fragment);
-        }
-        Ok((!too_long).then(|| Group::sorted(&scratch, counts, records)))
-    })
+    let mut group = Recorder { records: SCRATCH.take(), input: 0, fragment: 0, in_off: 0, too_long: false };
+    group.records.clear();
+    let mut counts = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        let section = merge_inputs[input];
+        group.start(input as u32);
+        for_each_fragment(files[section.file().index()], section.section(), true, |h, h2, len| group.note(h, h2, len))?;
+        counts.push(group.fragment);
+    }
+    let sorted = (!group.too_long).then(|| Group::sorted(&group.records, counts, records));
+    SCRATCH.set(group.records);
+    Ok(sorted)
 }
 
 /// One shard's deduped bytes, alignment and unique writes per output name.
@@ -193,10 +230,66 @@ pub struct Inputs<'a, 'link> {
     pub data: &'a [&'link [u8]],
 }
 
+/// Takes the unique fragments of a shard, in output order. The loops below
+/// give positions, so that Aeneas can translate them.
+trait Sink {
+    /// The next fragments are of this section, whose name is `name`.
+    fn section(&mut self, input: u32, name: usize);
+    fn push(&mut self, name: usize, start: u32, len: u32, out: u32);
+}
+
+/// The fragment tables of all sections, one after another.
+trait Rows {
+    /// # Safety
+    ///
+    /// `slot` must be in bounds, and no other thread may use it.
+    unsafe fn put(&self, slot: usize, row: MergeFrag);
+}
+
+impl Rows for SharedMut<'_, MergeFrag> {
+    #[inline(always)]
+    unsafe fn put(&self, slot: usize, row: MergeFrag) {
+        // SAFETY: the caller's contract.
+        unsafe { self.write(slot, row) };
+    }
+}
+
+/// The write records per output name, if they are kept.
+struct WriteSink<'a, 'link> {
+    data: &'a [&'link [u8]],
+    writes: Option<Vec<Vec<MergeWrite<'link>>>>,
+    /// The section's bytes, and the first write that its own may extend.
+    current: &'link [u8],
+    first: usize,
+}
+
+impl Sink for WriteSink<'_, '_> {
+    #[inline(always)]
+    fn section(&mut self, input: u32, name: usize) {
+        self.current = self.data[input as usize];
+        self.first = self.writes.as_ref().map_or(0, |writes| writes[name].len());
+    }
+    #[inline(always)]
+    fn push(&mut self, name: usize, start: u32, len: u32, out: u32) {
+        if let Some(writes) = self.writes.as_mut() {
+            let write = MergeWrite::new(&self.current[start as usize..][..len as usize], out);
+            write.push_coalesced(&mut writes[name], self.first, self.current);
+        }
+    }
+}
+
 /// One shard's distinct fragments so far, per output name.
 struct Shard<'link> {
-    tables: Vec<LongTable<'link>>,
+    tables: Vec<LongTable>,
     out: ShardOut<'link>,
+}
+
+/// The section of the last record that a shard placed.
+#[derive(Clone, Copy)]
+struct Current {
+    input: u32,
+    name: usize,
+    align: u64,
 }
 
 impl<'link> Shard<'link> {
@@ -215,42 +308,98 @@ impl<'link> Shard<'link> {
     /// their entries in `frags`, `grouped`'s fragments in order.
     fn place(&mut self, sh: usize, grouped: &Grouped, inputs: Inputs<'_, 'link>, frags: &SharedMut<'_, MergeFrag>) {
         let Self { tables, out: ShardOut { sizes, aligns, writes } } = self;
-        let (mut current, mut name, mut align, mut first_write) = (u32::MAX, 0usize, 1u64, 0usize);
-        for group in &grouped.groups {
-            let recs = group.shard(sh);
-            for (index, rec) in recs.iter().enumerate() {
-                if let Some(next) = recs.get(index + 8) {
-                    tables[inputs.name[next.input as usize] as usize].prefetch(next.h);
-                }
-                if rec.input != current {
-                    // A section's run: its name, alignment and the write
-                    // records it may coalesce, as one per-section call.
-                    current = rec.input;
-                    name = inputs.name[current as usize] as usize;
-                    align = inputs.align[current as usize];
-                    aligns[name] = aligns[name].max(align);
-                    first_write = writes.as_ref().map_or(0, |writes| writes[name].len());
-                }
-                let start = rec.in_off as usize;
-                let fragment = &inputs.data[current as usize][start..start + rec.len as usize];
-                let local = &mut sizes[name];
-                let (out, owned) = if align == 1 {
-                    tables[name].get_or_insert::<false>((rec.h, rec.h2), fragment, 1, local)
-                } else {
-                    tables[name].get_or_insert::<true>((rec.h, rec.h2), fragment, align, local)
-                };
-                if owned && let Some(writes) = writes.as_mut() {
-                    let write = MergeWrite::new(fragment, out as u32);
-                    write.push_coalesced(&mut writes[name], first_write, inputs.data[current as usize]);
-                }
-                let slot = grouped.frag_start[current as usize] + rec.fragment as usize;
-                let entry = MergeFrag { in_off: rec.in_off, out_off: out as u32, len: rec.len, owned, shard: sh as u8 };
-                // SAFETY: each fragment is in exactly one shard's run, so
-                // this shard is its slot's only writer.
-                unsafe { frags.write(slot, entry) };
-            }
-        }
+        let mut sink = WriteSink { data: inputs.data, writes: writes.take(), current: &[], first: 0 };
+        place_groups(&grouped.groups, sh, &grouped.frag_start, inputs, tables, sizes, aligns, frags, &mut sink);
+        *writes = sink.writes;
     }
+}
+
+/// Place the runs of shard `sh`, group by group.
+#[expect(clippy::too_many_arguments, reason = "the state of a shard, whose borrows Aeneas needs apart")]
+#[inline(always)]
+fn place_groups<R: Rows, S: Sink>(
+    groups: &[Group],
+    sh: usize,
+    frag_start: &[usize],
+    inputs: Inputs<'_, '_>,
+    tables: &mut [LongTable],
+    sizes: &mut [u64],
+    aligns: &mut [u64],
+    frags: &R,
+    sink: &mut S,
+) {
+    let mut current = Current { input: u32::MAX, name: 0, align: 1 };
+    for group in groups {
+        current = place_run(group.shard(sh), sh, frag_start, inputs, tables, sizes, aligns, current, frags, sink);
+    }
+}
+
+#[inline(always)]
+fn prefetch_record(tables: &[LongTable], inputs: Inputs<'_, '_>, next: &Rec) {
+    tables[inputs.name[next.input as usize] as usize].prefetch(next.h);
+}
+
+/// The output offset of a record's fragment, and whether it is new.
+#[inline(always)]
+fn place_record<S: Sink>(
+    record: &Rec,
+    inputs: Inputs<'_, '_>,
+    name: usize,
+    align: u64,
+    table: &mut LongTable,
+    local: &mut u64,
+    sink: &mut S,
+) -> (u32, bool) {
+    let fragment = &inputs.data[record.input as usize][record.in_off as usize..][..record.len as usize];
+    // Alignment one is so common that it has its own copy of the probe.
+    let (out, owned) = if align == 1 {
+        table.get_or_insert::<false>((record.h, record.h2), fragment, 1, local)
+    } else {
+        table.get_or_insert::<true>((record.h, record.h2), fragment, align, local)
+    };
+    if owned {
+        sink.push(name, record.in_off, record.len, out as u32);
+    }
+    (out as u32, owned)
+}
+
+/// Place one group's run of a shard, after `current`'s section.
+#[expect(clippy::too_many_arguments, reason = "the state of a shard, whose borrows Aeneas needs apart")]
+#[inline(always)]
+fn place_run<R: Rows, S: Sink>(
+    run: &[Rec],
+    sh: usize,
+    frag_start: &[usize],
+    inputs: Inputs<'_, '_>,
+    tables: &mut [LongTable],
+    sizes: &mut [u64],
+    aligns: &mut [u64],
+    mut current: Current,
+    frags: &R,
+    sink: &mut S,
+) -> Current {
+    for (index, record) in run.iter().enumerate() {
+        if let Some(next) = run.get(index + 8) {
+            prefetch_record(tables, inputs, next);
+        }
+        if record.input != current.input {
+            // A section's run: its name, alignment and the write
+            // records it may coalesce, as one per-section call.
+            let name = inputs.name[record.input as usize] as usize;
+            let align = inputs.align[record.input as usize];
+            aligns[name] = aligns[name].max(align);
+            sink.section(record.input, name);
+            current = Current { input: record.input, name, align };
+        }
+        let Current { name, align, .. } = current;
+        let (out, owned) = place_record(record, inputs, name, align, &mut tables[name], &mut sizes[name], sink);
+        let slot = frag_start[record.input as usize] + record.fragment as usize;
+        let entry = MergeFrag { in_off: record.in_off, out_off: out, len: record.len, owned, shard: sh as u8 };
+        // SAFETY: each fragment is in exactly one shard's run, so
+        // this shard is its slot's only writer.
+        unsafe { frags.put(slot, entry) };
+    }
+    current
 }
 
 /// Place every fragment of `grouped` and return each input's fragment table.

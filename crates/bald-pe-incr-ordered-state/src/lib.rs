@@ -49,7 +49,7 @@ impl ActiveGroups {
     }
 }
 
-const MAGIC: &[u8; 8] = b"BPEORDRD";
+const MAGIC: &[u8; 8] = b"BPEORDRE";
 
 pub fn group(name: &[u8]) -> Option<OrderedGroup> {
     if bald_coff_types::section_family::is_tls(name) {
@@ -607,6 +607,12 @@ pub fn valid_alignments(alignments: &[(u32, u16)], objects: usize) -> bool {
 /// The shared stable PE incremental symbol identity.
 pub fn symbol_key(name: &[u8]) -> u128 {
     twox_hash::XxHash3_128::oneshot_with_seed(0x5045_494e, name)
+}
+
+/// A definition no name has: `owner` itself refers to the row by a symbol of
+/// its own, which no list of a name's users says.
+pub fn private_use_key(owner: u32) -> u128 {
+    u128::MAX - u128::from(owner)
 }
 
 impl Proof<'_> {

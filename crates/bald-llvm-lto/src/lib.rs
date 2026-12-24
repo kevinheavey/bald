@@ -161,6 +161,10 @@ impl Session {
     pub fn open(path: &Path) -> Result<Self> {
         Self::open_with_options(path, &[])
     }
+    /// LLVM's warnings from the helper's compilations so far.
+    pub fn take_warnings(&self) -> Vec<String> {
+        self.helper.borrow().as_ref().map_or_else(Vec::new, Compiler::take_warnings)
+    }
     pub fn runtime(&self) -> &bald_llvm_lto_core::runtime::Runtime {
         self.lib.runtime()
     }

@@ -23,6 +23,30 @@ pub fn replace_with_exchange(path: &Path, write: impl FnOnce(&mut File) -> io::R
     replace_impl::<true>(path, write)
 }
 
+/// Where the file system has little more room than `len` bytes, give `file`
+/// its blocks now, or fail: a store to a page of its mapping that then gets
+/// none would end the link with SIGBUS. With room to spare, as nearly always,
+/// this costs one system call.
+#[cfg(target_os = "linux")]
+pub fn reserve_scarce_room(file: &std::fs::File, len: usize) -> std::io::Result<()> {
+    use nix::errno::Errno;
+    use nix::fcntl::{FallocateFlags, fallocate};
+    // Other files, this link's output among them, grow meanwhile.
+    const SPARE: u64 = 256 << 20;
+    let available = nix::sys::statvfs::fstatvfs(file)
+        .map_or(0, |system| system.blocks_available().saturating_mul(system.fragment_size()));
+    let wanted = (len as u64).saturating_mul(2).saturating_add(SPARE);
+    if available >= wanted {
+        return Ok(());
+    }
+    let Ok(len) = nix::libc::off_t::try_from(len) else { return Ok(()) };
+    match fallocate(file, FallocateFlags::empty(), 0, len) {
+        Err(error @ (Errno::ENOSPC | Errno::EDQUOT)) => Err(error.into()),
+        // Not every file system can reserve.
+        _ => Ok(()),
+    }
+}
+
 fn replace_impl<const EXCHANGE: bool>(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     #[cfg(test)]
     use failures::{exchange, rename, symlink_metadata};

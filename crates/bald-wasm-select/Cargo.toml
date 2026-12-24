@@ -21,6 +21,7 @@ bald-wasm-load-order-types.workspace = true
 bald-wasm-definitions.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-options.workspace = true
+bald-wasm-output-kind.workspace = true
 rayon.workspace = true
 bald-par.workspace = true
 anyhow.workspace = true

@@ -114,7 +114,9 @@ fn producer_object(fields: &[(&str, &[&str])]) -> Vec<u8> {
             name(&mut payload, "1");
         }
     }
-    object(&[(0, &payload)])
+    let mut bytes = object(&[]);
+    section(&mut bytes, 0, &payload);
+    bytes
 }
 #[test]
 fn producer_fields_and_names_follow_the_object_contract() {
@@ -142,4 +144,99 @@ fn future_linking_subsections_are_opaque_but_not_repeatable() {
     let mut repeated = b"\0asm\x01\0\0\0".to_vec();
     section(&mut repeated, 0, &linking);
     assert!(parse("duplicate.o".into(), &repeated).is_err());
+}
+
+/// LLVM's reader, and so wasm-ld, refuses "out of order section type: 0".
+#[test]
+fn metadata_sections_follow_the_data_section_in_order() {
+    let custom = |label: &str| {
+        let mut body = Vec::new();
+        name(&mut body, label);
+        match label {
+            "linking" => body.push(2),
+            "reloc.x" => body.extend([1, 0]),
+            "name" | "x" => {}
+            _ => body.push(0),
+        }
+        body
+    };
+    let read = |labels: &[&str]| {
+        let mut bytes = b"\0asm\x01\0\0\0".to_vec();
+        section(&mut bytes, 1, b"\0");
+        for &label in labels {
+            match label {
+                "data" => section(&mut bytes, 11, b"\0"),
+                _ => section(&mut bytes, 0, &custom(label)),
+            }
+        }
+        parse("order.o".into(), &bytes).map(|_| ())
+    };
+    let ordered = ["x", "data", "x", "linking", "reloc.x", "name", "producers", "x", "target_features", "reloc.x"];
+    read(&ordered).unwrap();
+    for labels in [
+        &["linking", "data"][..],
+        &["producers", "linking"],
+        &["target_features", "linking"],
+        &["name", "linking"],
+        &["linking", "producers", "name"],
+        &["linking", "target_features", "producers"],
+        &["x", "reloc.x", "linking"],
+        &["linking", "producers", "producers"],
+    ] {
+        let error = format!("{:#}", read(labels).unwrap_err());
+        assert!(error.contains("out of order"), "{labels:?}: {error}");
+    }
+}
+
+/// Relocations whose section index names metadata were dropped, leaving the
+/// section they were for unrelocated. wasm-ld finds "invalid relocation offset".
+#[test]
+fn relocations_of_metadata_sections_are_refused() {
+    let object = |target: u8, count: u8| {
+        let mut bytes = b"\0asm\x01\0\0\0".to_vec();
+        for (label, body) in [
+            (".debug_x", vec![0; 8]),
+            ("linking", vec![2, 8, 4, 1, 3, 2, 0]),
+            ("reloc.x", [&[target, count][..], if count == 0 { &[] } else { &[9, 4, 0, 0] }].concat()),
+        ] {
+            let mut payload = Vec::new();
+            name(&mut payload, label);
+            payload.extend(body);
+            section(&mut bytes, 0, &payload);
+        }
+        parse("relocs.o".into(), &bytes).map(|_| ())
+    };
+    object(0, 1).unwrap();
+    object(1, 0).unwrap();
+    let error = format!("{:#}", object(1, 1).unwrap_err());
+    assert!(error.contains("relocations against a metadata section"), "{error}");
+}
+
+/// A missing global, tag or table has no null value to give a weak
+/// reference; LLVM's reader refuses one ("undefined weak global symbol").
+#[test]
+fn undefined_globals_are_not_weak() {
+    let object = |kind: u8, flags: u8| {
+        let mut imports = vec![1];
+        name(&mut imports, "env");
+        name(&mut imports, "s");
+        imports.extend(match kind {
+            2 => &[3, 0x7f, 0][..],
+            4 => &[4, 0, 0],
+            _ => &[1, 0x6f, 0, 1],
+        });
+        let mut linking = Vec::new();
+        name(&mut linking, "linking");
+        linking.extend([2, 8, 4, 1, kind, flags, 0]);
+        let mut bytes = b"\0asm\x01\0\0\0".to_vec();
+        for (id, body) in [(1, &[1, 0x60, 0, 0][..]), (2, &imports), (0, &linking)] {
+            section(&mut bytes, id, body);
+        }
+        parse("weak.o".into(), &bytes).map(|_| ())
+    };
+    for kind in [2, 4, 5] {
+        object(kind, 0x10).unwrap();
+        let error = format!("{:#}", object(kind, 0x11).unwrap_err());
+        assert!(error.contains("undefined weak"), "{kind}: {error}");
+    }
 }

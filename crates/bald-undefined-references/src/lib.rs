@@ -51,7 +51,6 @@ pub fn lld_references(
         let object = &files[file];
         let (archive, member) = object.source().encoded_parts();
         let name = member.unwrap_or(archive);
-        let name = name.rsplit('/').next().unwrap_or(name);
         let symbols = lines.symbols(files, file);
         let place = match symbols.enclosing(section, offset) {
             Some(index) => symbol(object.sym_name(&object.symbols[index])),
@@ -170,9 +169,6 @@ pub fn collect(par: &bald_par::Par, inputs: Inputs<'_, '_>) -> References {
     let need_dead = inputs.need_dead;
     let has_discarded = inputs.discarded.iter().any(Option::is_some);
     let noload = inputs.script.filter(|script| bald_layout_script_flags::may_discard_relocations(script));
-    // ld.lld never reports a symbol named only by an R_*_NONE (type 0 on
-    // every machine), such as ARM exidx's `__aeabi_unwind_cpp_pr0` marker.
-    let skip_none = inputs.ld_lld;
     let target_discarded = |target: bald_input_types::InputSectionId| {
         inputs
             .discarded
@@ -243,6 +239,10 @@ pub fn collect(par: &bald_par::Par, inputs: Inputs<'_, '_>) -> References {
                                     .is_ok_and(|bytes| bald_eh_frame_live::all_records_dead(bytes, &ranges))
                             }
                         };
+                    // LLD 23 accepts an undefined symbol named only by a NONE
+                    // relocation on ARM alone, for exidx's
+                    // `__aeabi_unwind_cpp_pr0` marker.
+                    let skip_none = inputs.ld_lld && object.e_machine == bald_elf_types::EM_ARM;
                     let mut lld_dead = None;
                     for relocation in relocations {
                         let symbol = bald_input_types::SymbolId::from_u32(relocation.sym()).index();

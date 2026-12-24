@@ -33,7 +33,7 @@ enum Edit {
 
 impl<'link> Section<'_, 'link> {
     /// Apply one relocation. True when the next one belongs to it.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub(crate) fn row<L: Lookups, const MERGE_FIRST: bool, const LLD: bool, const INSPECT: bool>(
         &self,
         lookups: &mut L,
@@ -56,7 +56,7 @@ impl<'link> Section<'_, 'link> {
 
     /// Write a word against an ordinary symbol. False when it needs the
     /// general path.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     pub(crate) fn direct(&self, dst: &mut [u8], rela: Rela) -> bool {
         if !self.direct_words || rela.rtype() != R_X86_64_64 {
             return false;
@@ -96,7 +96,7 @@ impl<'link> Section<'_, 'link> {
         Ok(Edit::Kept)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn general<L: Lookups, const MERGE_FIRST: bool, const LLD: bool, const INSPECT: bool>(
         &self,
         lookups: &mut L,
@@ -171,7 +171,7 @@ impl<'link> Section<'_, 'link> {
     }
 
     /// The field takes the address of a merged string or constant.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn merged<const MERGE_FIRST: bool, const INSPECT: bool>(
         &self,
         dst: &mut [u8],
@@ -200,7 +200,7 @@ impl<'link> Section<'_, 'link> {
     }
 
     /// The addend, which follows the bytes that a section symbol's target lost.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn moved_addend(&self, rela: Rela, off: usize, symbol: SymbolId) -> i64 {
         if self.layout.deletions.is_empty() || self.obj.symbols[symbol.index()].sym_type() != STT_SECTION {
             return rela.r_addend;
@@ -290,7 +290,7 @@ impl<'link> Section<'_, 'link> {
     }
 
     /// The operands of a symbol that was found to have the address `value`.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn operands(&self, rtype: u32, symbol: SymbolId, value: u64, addend: i64) -> Operands {
         let address = self.tls_offset(rtype, symbol, value) as i64;
         if address != 0 || !self.weak_calls {
@@ -310,7 +310,7 @@ impl<'link> Section<'_, 'link> {
     }
 
     /// Write the field. True when the next relocation belongs to it.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn store<const MERGE_FIRST: bool, const INSPECT: bool>(
         &self,
         dst: &mut [u8],

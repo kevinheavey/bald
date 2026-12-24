@@ -834,3 +834,67 @@ fn erratum_stubs_stay_out_of_a_table_after_the_code() {
         }
     }
 }
+
+/// Sites of a section beyond branch reach share stubs in whole pages. With
+/// stubs of its own behind each input, every later input moved to other page
+/// offsets, which made new sites: 160 MiB of code was laid out 88 times.
+#[test]
+fn erratum_843419_stubs_keep_the_page_offsets_of_later_code() {
+    use std::fmt::Write as _;
+    skip_unless!(tools(), "skipping: tools unavailable");
+    const INPUTS: usize = 64;
+    // Each input is a page and eight bytes long, so its sequence sits at a
+    // page offset of its own, and only the eighth starts out as a site.
+    let mut src = ".section .text.start, \"ax\"\n.globl _start\n_start:\n ret\n.org 0xfc0\n".to_owned();
+    for i in 0..INPUTS {
+        writeln!(
+            src,
+            ".section .text.f{i}, \"ax\"\n.globl f{i}\nf{i}:\n adrp x1, value\n ldr x2, [sp]\n\
+             .globl site{i}\nsite{i}:\n ldr x3, [x1, :lo12:value]\n ret\n.org 0x1008"
+        )
+        .unwrap();
+    }
+    src.push_str(".data\n.balign 8\n.globl value\nvalue: .quad 1\n");
+    let t = A::new();
+    let o = assemble(&t, "many.s", &src);
+    let text = "-Ttext=0x400000";
+    let plain = link(&t, "plain", &[&o], &[text], Some(1 << 16));
+    let fixed = link(&t, "fixed", &[&o], &[text, "--fix-cortex-a53-843419=adrp"], Some(1 << 16));
+    let mut patched = 0;
+    for i in 0..INPUTS {
+        let name = format!("f{i}");
+        let at = sym_addr(&fixed, &name);
+        assert_eq!(at & 0xfff, sym_addr(&plain, &name) & 0xfff, "{name}");
+        if matches!(at & 0xfff, 0xff8 | 0xffc) {
+            assert_patched(&fixed, at + 8, ldr64(3, 1, sym_addr(&fixed, "value")));
+            patched += 1;
+        }
+    }
+    assert_eq!(patched, 1);
+}
+
+/// Code may run off its section's end into the next one, so a sequence that
+/// ends with the section, whichever its length, is moved as any other.
+#[test]
+fn erratum_843419_sequences_reach_the_end_of_their_section() {
+    let Some(t) = A::with_tools() else { return };
+    for (between, load) in [("", 0), ("    nop\n", 1)] {
+        for offset in [0xff8, 0xffc] {
+            let source = format!(
+                ".section .text.a,\"ax\"\n.balign 4096\n.globl _start, site\n_start:\n    mov x0, #0\n    b 1f\n    .org {offset}\n\
+                 1:  adrp x1, value\n    ldr x2, [sp]\n{between}site:\n    ldr x3, [x1, :lo12:value]\n\
+                 .section .text.b,\"ax\"\n    mov x0, x3\n    mov x8, #93\n    svc #0\n\
+                 .data\n.balign 8\nvalue: .quad 42\n"
+            );
+            let o = assemble(&t, "end.s", &source);
+            let exe = link(&t, "end", &[&o], &["--fix-cortex-a53-843419=adrp"], None);
+            let site = sym_addr(&exe, "site");
+            assert_eq!(site & 0xfff, (offset + 8 + 4 * load) & 0xfff);
+            let stub = branch_target(&exe, site);
+            assert_eq!(word(&exe, stub) & 0xffc0_03ff, ldr64(3, 1, 0), "{between:?} at {offset:#x}");
+            if let Some(status) = run(&exe) {
+                assert_eq!(status, 42);
+            }
+        }
+    }
+}

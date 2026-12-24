@@ -17,6 +17,7 @@ fn full_width_maximum_and_forced_missing_have_distinct_status() {
         import_slot_rvas: &FxHashMap::default(),
         thunk_rvas: &FxHashMap::default(),
         x64_import_slots: None,
+        null_weak: &FxHashSet::default(),
     };
     let real = resolve_name(b"real", &context, || None).unwrap();
     let missing = resolve_name(b"missing", &context, || None).unwrap();

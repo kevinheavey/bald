@@ -145,7 +145,7 @@ theorem reaches {j : Job} {seen : Seen} {out ref : Output} {os : List Object}
     exact congrArg some call
   | forwarded b =>
     obtain ⟨w,checkedEntry,_⟩ := physical
-    obtain ⟨winner,hit⟩ := checkedEntry.targets selected ((active_iff selected site).mpr live) name
+    obtain ⟨winner,hit⟩ := checkedEntry.targets selected ((active_iff selected site).mpr live) name kind
     rw [unique _ winner] at hit
     exact hit
 

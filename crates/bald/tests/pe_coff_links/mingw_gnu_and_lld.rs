@@ -179,3 +179,21 @@ fn lld_mingw_options_after_a_translated_one_stay_gnu() {
         assert!(t.path("s.map").exists(), "{first}");
     }
 }
+
+/// ld.lld's MinGW driver warns of these itself, and passes
+/// `--fatal-warnings` on to lld-link, which never sees them.
+#[test]
+fn lld_mingw_driver_warnings_are_never_fatal() {
+    let Some(t) = P::with_tools() else { return };
+    let object = t.assemble("d", "x86_64-w64-windows-gnu", ".text\n.globl start\nstart: ret\n");
+    for option in ["--build-id=sha1", "--guard-longjmp"] {
+        let output = bald_command(&t, "ld.lld")
+            .args(["-m", "i386pep", "-e", "start", "--fatal-warnings", option, "-o"])
+            .arg(t.path("d.exe"))
+            .arg(&object)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{option}: {}", text(&output));
+        assert!(text(&output).contains("warning: "), "{option}: {}", text(&output));
+    }
+}

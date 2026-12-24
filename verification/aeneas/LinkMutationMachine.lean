@@ -52,6 +52,16 @@ def borrowed (s : String) : Option String := do
   else guard suffix.isEmpty
   return src
 
+/-- The register that an unsizing coercion moves. The coercion only adds
+the vtable, so the closure behind the reference stays the same. -/
+def unsized (s : String) : Option String := do
+  guard (s.startsWith "unsize_cast<&")
+  let ')'::xs := s.toList.reverse | none
+  let n := xs.takeWhile Char.isDigit
+  guard (!n.isEmpty)
+  let '_'::' '::'e'::'v'::'o'::'m'::'('::'>'::_ := xs.drop n.length | none
+  return String.ofList ('_'::n.reverse)
+
 /- Reject non-local destinations unless a specific projection validates
 the pointed-to write and supplies its event. -/
 omit [DecidableEq α] in

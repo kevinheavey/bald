@@ -6,11 +6,27 @@ loader-facing facts and global names, independently validate both images, and
 compare their execution separately. This follows the Rust loader_view oracle.
 """
 
+from bisect import bisect_right
+from collections import Counter
 from pathlib import Path
 import struct
 
 from elf_facts import DT_STRING, DT_VALUE, Elf, NotElf
 from elf_verify import check
+
+
+# Per machine: the relocation that fills a word with a symbol's address, those
+# that fill a slot (at startup or at the first call), and COPY.
+WORD = {62: 1, 183: 257, 243: 2, 3: 1}
+SLOTS = {62: (6, 7), 183: (1025, 1026), 243: (5,), 3: (6, 7)}
+COPY = {62: 5, 183: 1024, 243: 4, 3: 5}
+# A module's number, and what else tells of a thread-local block.
+MODULE = {62: 16, 183: 1028, 243: 7, 3: 35}
+THREAD = {62: (16, 17, 18, 36), 183: (1028, 1029, 1030, 1031), 243: (7, 9, 11, 12), 3: (14, 35, 36, 37, 41)}
+
+
+# What the loader writes when it relocates the image, and nothing after.
+LOADED_ONCE = {".dynamic", ".got", ".data.rel.ro", ".tdata", ".init_array", ".fini_array", ".preinit_array"}
 
 
 class Mismatch(Exception):
@@ -48,9 +64,112 @@ def _export_size(elf, symbol, bodies):
     raise Mismatch(f"invalid forwarding entry for {symbol['name']} at {entry:#x}")
 
 
+def _named(elf):
+    """The functions and variables by address: the first global name each
+    has, and its size."""
+    named = {}
+    for s in _symbols(elf):
+        if s["type"] in (1, 2) and s["size"] and 0 < s["shndx"] < 0xFF00:
+            key = (s["bind"] == 0, s["name"])
+            if s["value"] not in named or key < named[s["value"]][0]:
+                named[s["value"]] = key, s["size"]
+    return named
+
+
+def memory_facts(elf):
+    """Where a segment lets the program do more or less with a section than
+    the section says, which variables the loader write-protects once it has
+    relocated the image, and which sections it should but does not. That a
+    section which is only read lies in a segment with code is layout."""
+    facts = set()
+    # Thread-local zeros take no memory of the image.
+    sections = [s for s in elf.sections if s["flags"] & 2 and s["size"]
+                and not (s["flags"] & 0x400 and s["type"] == 8)]
+    for p in elf.segments:
+        if p["type"] not in (1, 0x6474E552):
+            continue
+        held = [s for s in sections if p["vaddr"] <= s["addr"]
+                and s["addr"] + s["size"] <= p["vaddr"] + p["memsz"]]
+        if p["type"] != 1:
+            # Which section a patch puts a constant table in is layout, but
+            # not that nothing writes it.
+            facts |= {("left out of relro", s["name"]) for s in sections
+                      if s["flags"] & 1 and s["name"] in LOADED_ONCE and s not in held}
+            end = p["vaddr"] + p["memsz"]
+            facts |= {("relro", name) for start, ((_, name), size) in _named(elf).items()
+                      if p["vaddr"] <= start and start + size <= end}
+            continue
+        writes, runs = bool(p["flags"] & 2), bool(p["flags"] & 1)
+        code = any(s["flags"] & 4 for s in held)
+        for s in held:
+            if writes != bool(s["flags"] & 1):
+                facts.add(("written", s["name"], writes))
+            if runs != bool(s["flags"] & 4) and (not runs or writes or not code):
+                facts.add(("run", s["name"], runs))
+    return facts
+
+
+def _places(elf):
+    """Names an address by the variable or function that holds it, or else
+    by its section: where either is, is layout."""
+    named = _named(elf)
+    starts = sorted(named)
+
+    def place(address):
+        i = bisect_right(starts, address) - 1
+        if i >= 0:
+            (_, name), size = named[starts[i]]
+            if address < starts[i] + size:
+                return f"{name}+{address - starts[i]:#x}"
+        return next((s["name"] for s in elf.sections if s["flags"] & 2 and
+                     s["addr"] <= address < s["addr"] + s["size"]), "nowhere")
+    return place
+
+
+def _word(elf, address):
+    for s in elf.sections:
+        if s["flags"] & 2 and s["type"] != 8 and s["addr"] <= address < s["addr"] + s["size"]:
+            return elf.u("q" if elf.is64 else "i", s["offset"] + address - s["addr"])[0]
+    raise Mismatch(f"a relocation at {address:#x} has no contents")
+
+
+def relocation_facts(elf):
+    """The loader's instructions which name a symbol or a thread-local, each
+    as often as the image has it. How many slots an import has, and whether
+    it is bound lazily, is layout: a slot is only (binds, name)."""
+    place, rows = _places(elf), Counter()
+    slots, word = SLOTS.get(elf.machine, ()), WORD.get(elf.machine)
+    for section in elf.sections:
+        if section["type"] not in (4, 9) or not section["flags"] & 2:
+            continue
+        symbols = elf.symbols(elf.sections[section["link"]])
+        for offset, kind, symbol, addend in elf.relocations(section):
+            name = symbols[symbol]["name"] if symbol < len(symbols) else ""
+            where = place(offset)
+            if name:
+                rows["binds", name, kind == COPY.get(elf.machine)] = 1
+                if kind in slots:
+                    continue
+                if addend is None:
+                    addend = _word(elf, offset)
+                # RISC-V has no other relocation for a slot of `.got`.
+                if kind == word and addend == 0 and where == ".got":
+                    continue
+                rows["names", kind, name, addend, where] += 1
+            elif kind in THREAD.get(elf.machine, ()):
+                # A module's slot has the offset in the word after it.
+                if kind == MODULE[elf.machine]:
+                    addend = _word(elf, offset + (8 if elf.is64 else 4))
+                elif addend is None:
+                    addend = _word(elf, offset)
+                rows["thread-local", kind, addend] += 1
+    return {("relocation", *row, count) for row, count in rows.items()}
+
+
 def loader_view(elf):
     facts = {("header", elf.is64, elf.e, elf.type, elf.machine,
               elf.flags, elf.osabi, bool(elf.entry))}
+    facts |= memory_facts(elf) | relocation_facts(elf)
     versions = elf.versions()
     versym = next((s for s in elf.sections if s["type"] == 0x6FFFFFFF), None)
     dynamic = _symbols(elf, True)
@@ -99,14 +218,9 @@ def loader_view(elf):
                     break
                 offset += next_record
         elif section["type"] in (4, 9) and section["flags"] & 2:
-            symbols = elf.symbols(elf.sections[section["link"]])
-            for _, kind, symbol, _ in elf.relocations(section):
-                name = symbols[symbol]["name"] if symbol < len(symbols) else ""
-                if name:
-                    copy = kind == {62: 5, 183: 1024, 243: 4}.get(elf.machine)
-                    facts.add(("relocation binds", name, copy))
-                elif kind == {62: 37, 183: 1032, 243: 58}.get(elf.machine):
-                    facts.add(("indirect function",))
+            if any(kind == {62: 37, 183: 1032, 243: 58, 3: 42}.get(elf.machine)
+                   for _, kind, _, _ in elf.relocations(section)):
+                facts.add(("indirect function",))
         elif section["type"] == 7 and section["flags"] & 2:
             offset, end = section["offset"], section["offset"] + section["size"]
             alignment = max(4, section["align"])

@@ -328,7 +328,7 @@ fn dead_strip_follows_live_alias_chains_and_drops_unused_undefined_aliases() {
             &["-dylib", "-dead_strip", "-exported_symbol", "_main", "-u", "_dead"],
         );
         assert!(!failure.status.success());
-        assert!(String::from_utf8_lossy(&failure.stderr).contains("undefined symbol _dead, referenced from -u"));
+        assert!(String::from_utf8_lossy(&failure.stderr).contains("undefined symbol: _dead\n>>> referenced by -u"));
         let (_, duplicate) = link(
             &t,
             "duplicate",
@@ -535,6 +535,6 @@ fn relocation_errors_follow_input_order_across_workers() {
         );
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success());
-        assert!(stderr.contains("bad0.o: BRANCH26 out of range"), "{stderr}");
+        assert!(stderr.contains("BRANCH26 out of range; references "), "{stderr}");
     }
 }

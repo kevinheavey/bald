@@ -119,6 +119,7 @@ impl Document {
         if index == 0 {
             stub.install_name = Some(name);
             stub.root_reexported = std::mem::take(&mut lists.reexported);
+            stub.app_extension_unsafe = self.inlined.app_extension_unsafe;
         } else if self.live {
             stub.child_ranges.push(self.reexport_start..lists.reexported.len());
             let mut inlined = self.inlined;
@@ -134,6 +135,7 @@ impl Document {
 /// What the closed documents made of the stub.
 #[derive(Default)]
 struct Stub {
+    app_extension_unsafe: bool,
     install_name: Option<String>,
     root_reexported: Vec<String>,
     child_ranges: Vec<Range<usize>>,
@@ -149,8 +151,25 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
     keep: &dyn Fn(&[u8]) -> bool,
     implicit: bool,
 ) -> Result<Option<MachoDylib>> {
+    let mut record = None;
+    read_records::<EXPORTS>(text, arch, keep, implicit, &mut record).map_err(|error| {
+        match record.and_then(|address| bald_macho_tbd_policy::line_at(text, address)) {
+            Some(line) => error.context(format!("line {line}")),
+            None => error,
+        }
+    })
+}
+
+/// `parse_records`, leaving in `record` the address of the text of the
+/// record an error is about.
+fn read_records<const EXPORTS: bool>(
+    text: &str,
+    arch: Option<&str>,
+    keep: &dyn Fn(&[u8]) -> bool,
+    implicit: bool,
+    record: &mut Option<usize>,
+) -> Result<Option<MachoDylib>> {
     let policy = bald_macho_tbd_policy::Yaml::new(text, arch, implicit);
-    let mut app_extension_unsafe = false;
     let mut lists = Lists::default();
     let mut stub = Stub::default();
     let mut documents = Documents::default();
@@ -161,6 +180,7 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
     let mut tbd_current: Option<u32> = None;
     let mut parent_umbrella: Option<String> = None;
     for raw in tbd_records(text) {
+        *record = matches!(raw, std::borrow::Cow::Borrowed(_)).then(|| raw.as_ptr().addr());
         let line = raw.trim_end_matches([' ', '\t']);
         let closes = match documents.advance(line) {
             Boundary::Blank | Boundary::End => continue,
@@ -193,10 +213,18 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
         };
         let root = doc_index == 0;
         let trimmed = line.trim_start();
+        // An entry in braces holds many values; the full parser checks them.
+        let braces = trimmed.strip_prefix("- ").unwrap_or(trimmed).trim_ascii_start().starts_with(['[', '{']);
+        if !braces
+            && let Some(problem) =
+                trimmed.split_once(':').and_then(|(_, value)| bald_macho_tbd_policy::unterminated(value))
+        {
+            bail!("{problem}");
+        }
         let top_level = !line.starts_with(' ') && !trimmed.starts_with('-');
         if top_level {
-            if root && let Some(flags) = trimmed.strip_prefix("flags:") {
-                app_extension_unsafe = tbd_list(flags).any(|flag| flag == "not_app_extension_safe");
+            if let Some(flags) = trimmed.strip_prefix("flags:") {
+                document.inlined.app_extension_unsafe = tbd_list(flags).any(|flag| flag == "not_app_extension_safe");
             }
             if let Some((key, value)) = trimmed.split_once(':') {
                 if matches!(key, "exports" | "reexports" | "reexported-libraries" | "parent-umbrella")
@@ -224,10 +252,8 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
                     lists.allowable_clients.extend(tbd_list(value).map(str::to_owned));
                 }
             }
-            if let Some(v) = trimmed.strip_prefix("tbd-version:")
-                && let Ok(n) = v.trim().parse::<u32>()
-            {
-                document.tbd_version = n;
+            if let Some(v) = trimmed.strip_prefix("tbd-version:") {
+                document.tbd_version = tbd_unquote(v).parse().ok().context("invalid tbd-version")?;
             }
             if let Some(v) = trimmed.strip_prefix("targets:").or_else(|| trimmed.strip_prefix("archs:")) {
                 document.live &= policy.matches(v, doc_index);
@@ -316,6 +342,7 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
             }
         }
     }
+    *record = None;
     if let Some(index) = documents.current() {
         document.close(index, &mut lists, &mut stub);
     }
@@ -323,7 +350,7 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
     let install_name = stub.install_name.ok_or_else(|| anyhow::anyhow!("text stub has no install-name"))?;
     let Lists { exports, weak_exports, thread_local_exports, mut reexported, allowable_clients } = lists;
     let mut dylib = MachoDylib {
-        app_extension_unsafe,
+        app_extension_unsafe: stub.app_extension_unsafe,
         thread_local_exports,
         reexported: stub.root_reexported,
         install_name,
@@ -356,6 +383,7 @@ fn export_field<const EXPORTS: bool>(
         .ok_or_else(|| anyhow::anyhow!("unknown key `{}` in TBD v{tbd_version} exports", key.trim()))?;
     let live = document.live && document.entry.live;
     let root = doc_index == 0;
+    bald_macho_tbd_policy::ensure_list(tbd_version, key, value)?;
     match field {
         Key::Targets => {
             document.entry.live = policy.matches(value, doc_index);

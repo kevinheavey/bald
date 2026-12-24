@@ -105,6 +105,36 @@ jobs:
       - uses: ./.github/actions/aeneas
         with:
           check-script: scripts/check-relr-aeneas.sh
+      # The proofs of many crates import modules of verification/, which take minutes to
+      # compile and seldom change. The crates jobs take them from the last run on main, by
+      # their source and imports. This job always checks all of them from scratch.
+      - name: Restore compiled modules of verification/
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/lean-modules
+          key: aeneas-references-${{ hashFiles('lean-toolchain') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: aeneas-references-${{ hashFiles('lean-toolchain') }}-
+      - name: Compile the modules of verification/ for later runs
+        id: modules
+        if: github.ref == 'refs/heads/main'
+        run: |
+          export BALD_LEAN_MODULES="$RUNNER_TEMP/lean-modules"
+          mkdir -p "$BALD_LEAN_MODULES"
+          ls "$BALD_LEAN_MODULES" > "$RUNNER_TEMP/kept"
+          rm -r "$BALD_LEAN_MODULES"
+          scripts/check-crates-aeneas.py --references
+          added=$(ls "$BALD_LEAN_MODULES" | grep -cvxFf "$RUNNER_TEMP/kept" || true)
+          echo "$added modules were not in the cache"
+          echo "added=$added" >> "$GITHUB_OUTPUT"
+      # A few missing modules are not worth another copy of the cache.
+      - name: Save compiled modules of verification/
+        if: github.ref == 'refs/heads/main' && steps.modules.outputs.added >= 10
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/lean-modules
+          key: aeneas-references-${{ hashFiles('lean-toolchain') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify RELR and mixed RELA in both overflow modes
         run: scripts/check-relr-aeneas.sh "$RUNNER_TEMP/aeneas"
 
@@ -148,19 +178,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {formats: shared, shard: 1/3}
-          - {formats: shared, shard: 2/3}
-          - {formats: shared, shard: 3/3}
-          - {formats: macho, shard: 1/3}
-          - {formats: macho, shard: 2/3}
-          - {formats: macho, shard: 3/3}
+          - {formats: shared, shard: 1/2}
+          - {formats: shared, shard: 2/2}
+          - {formats: macho, shard: 1/2}
+          - {formats: macho, shard: 2/2}
           - {formats: pe, shard: 1/2}
           - {formats: pe, shard: 2/2}
           - {formats: wasm, shard: 1/1}
-          - {formats: args elf relink, shard: 1/4}
-          - {formats: args elf relink, shard: 2/4}
-          - {formats: args elf relink, shard: 3/4}
-          - {formats: args elf relink, shard: 4/4}
+          - {formats: args elf relink, shard: 1/8}
+          - {formats: args elf relink, shard: 2/8}
+          - {formats: args elf relink, shard: 3/8}
+          - {formats: args elf relink, shard: 4/8}
+          - {formats: args elf relink, shard: 5/8}
+          - {formats: args elf relink, shard: 6/8}
+          - {formats: args elf relink, shard: 7/8}
+          - {formats: args elf relink, shard: 8/8}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -185,6 +217,13 @@ jobs:
       - uses: ./.github/actions/aeneas
         with:
           check-script: scripts/check-relr-aeneas.sh
+      # The relr job saves these.
+      - name: Restore compiled modules of verification/
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/lean-modules
+          key: aeneas-references-${{ hashFiles('lean-toolchain') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: aeneas-references-${{ hashFiles('lean-toolchain') }}-
       - name: Verify the crates of these catalogs in both overflow modes
         env:
           FORMATS: ${{ matrix.formats }}
@@ -192,6 +231,7 @@ jobs:
         run: |
           args=(--shard "$SHARD")
           for format in $FORMATS; do args+=(--format "$format"); done
+          export BALD_LEAN_MODULES="$RUNNER_TEMP/lean-modules"
           scripts/check-crates-aeneas.py "${args[@]}" "$RUNNER_TEMP/aeneas"
 
   wasm-inputs:

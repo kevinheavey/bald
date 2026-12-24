@@ -2,6 +2,7 @@
 use crate::{EagerEvent, EagerName, Event};
 use bald_input_name::NameHashKeys;
 use bald_input_types::LazySym;
+use bald_par::ParIteratorExt;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_scan_order::ScanOrder;
 pub fn collect<'link, T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&'link [u8]> + Sync>(
@@ -11,10 +12,27 @@ pub fn collect<'link, T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&
     keys: Option<&NameHashKeys>,
     rename: &R,
 ) -> Vec<EagerEvent<'link>> {
+    collect_where(par, files, order, keys, rename, &|_: &EagerName<'_>| true)
+}
+/// The events of [`collect`] whose names `keep` takes: of all that large
+/// shared libraries define, archives ask for few.
+pub fn collect_where<'link, T, R, K>(
+    par: &bald_par::Par,
+    files: &[T],
+    order: &ScanOrder,
+    keys: Option<&NameHashKeys>,
+    rename: &R,
+    keep: &K,
+) -> Vec<EagerEvent<'link>>
+where
+    T: ExtractionInput<'link> + Sync,
+    R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
+    K: Fn(&EagerName<'link>) -> bool + Sync,
+{
     use rayon::prelude::*;
     // Each file's events are independent; concatenating them in file order
     // gives the sort below the same sequence a serial walk would.
-    let append = |(index, file): (usize, &T), eager: &mut Vec<EagerEvent<'link>>| {
+    let append = |par: &bald_par::Par, (index, file): (usize, &T), eager: &mut Vec<EagerEvent<'link>>| {
         let view = file.extraction_view();
         if match &view {
             ExtractionView::Object(object) => object.first_global >= object.symbols.len(),
@@ -30,7 +48,9 @@ pub fn collect<'link, T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&
                 Event::Common | Event::StrongDefinition | Event::WeakDefinition => None,
             };
             let name = EagerName::new(keys, name, cached, renamed);
-            eager.push((visit, name, kind))
+            if keep(&name) {
+                eager.push((visit, name, kind));
+            }
         };
         match view {
             ExtractionView::Object(object) => {
@@ -85,8 +105,9 @@ pub fn collect<'link, T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&
                         None,
                     );
                 }
-                for &name in dso.defs.keys() {
-                    add(name, Event::StrongDefinition, None);
+                let confirms = keys.and_then(|keys| dso.defs.confirms(par, keys));
+                for (at, &name) in dso.defs.keys().enumerate() {
+                    add(name, Event::StrongDefinition, confirms.map(|confirms| confirms[at]));
                 }
             }
             ExtractionView::Summary { lazy: true, .. } => {}
@@ -96,9 +117,9 @@ pub fn collect<'link, T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&
         let mut inputs: Vec<Vec<EagerEvent<'link>>> = par
             .iter(files)
             .enumerate()
-            .map(|input| {
+            .map_par(|par, input| {
                 let mut events = Vec::new();
-                append(input, &mut events);
+                append(par, input, &mut events);
                 events
             })
             .collect();
@@ -109,7 +130,7 @@ pub fn collect<'link, T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&
     } else {
         let mut events = Vec::new();
         for input in files.iter().enumerate() {
-            append(input, &mut events);
+            append(par, input, &mut events);
         }
         events.sort_by_key(|(visit, _, _)| *visit);
         events

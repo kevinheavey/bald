@@ -46,10 +46,9 @@ def inert : List String := [
    "lto-cs-profile-generate", "opt-remarks-with-hotness", "no-fat-lto-objects", "fat-lto-objects",
    "strip-lto-sections", "ctf-variables", "no-ctf-variables"]
 
-/-- Accepted with a value. Libraries behind the shared inputs are not
-searched, so -rpath-link has nothing to do. -/
+/-- Accepted with a value. -/
 def inertValue : List String := [
-   "plugin", "plugin-opt", "rpath-link", "hash-size", "hash-bucket-empty-fraction", "max-cache-size",
+   "plugin", "plugin-opt", "hash-size", "hash-bucket-empty-fraction", "max-cache-size",
    "thread-count", "thread-count-initial", "thread-count-middle", "thread-count-final", "read-workers",
    "spare-dynamic-tags", "flto-partition", "mllvm", "lto", "lto-O", "lto-CGO", "lto-partitions",
    "lto-aa-pipeline", "lto-newpm-passes", "lto-sample-profile", "lto-cs-profile-file", "cs-profile-path",

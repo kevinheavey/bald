@@ -55,7 +55,8 @@ fn large_scripts_report_the_errors_small_ones_do() {
     text.push_str("C { global: bad(; };\n");
     let error = VersionScript::parse_with(&text, true).unwrap_err().to_string();
     let small = VersionScript::parse_with("C { global: bad(; };", true).unwrap_err().to_string();
-    assert_eq!(error, small);
+    let line = text.lines().count();
+    assert_eq!(error, small.replace(" at line 1", &format!(" at line {line}")));
 }
 
 /// Runs of exact names broken by globs, and a long `local:` run, keep their

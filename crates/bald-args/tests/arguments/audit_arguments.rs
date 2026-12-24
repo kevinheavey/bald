@@ -200,6 +200,8 @@ fn help_documents_options_and_preserves_gnu_abbreviations() {
     // libtool looks for an ELF target in the supported-targets line of ld --help.
     assert!(help.contains(": supported targets: elf64-x86-64"), "{help}");
     let summary = printed("bald", &["--help"]);
+    assert!(summary.contains(": supported targets: elf64-x86-64"), "{summary}");
+    assert!(summary.contains("no-whole-archive"), "{summary}");
     assert!(summary.contains("--help-all"));
     assert!(summary.lines().count() < 40, "{summary}");
     assert_eq!(help, detailed_help);

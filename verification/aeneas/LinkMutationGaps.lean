@@ -7,25 +7,25 @@ refill and appends the two enclosing ranges. -/
 namespace LinkPatch.Mutation.Commit
 open Aeneas.Control
 
-def copying : Env V := ("_130",.gaps)::("_134",.cursor)::registers
+def copying : Env V := ("_152",.gaps)::("_156",.cursor)::registers
 
 def gaps (c : Code) : Option Unit := do
-  let s ← machine.path c {env := registers} 29 30 (casesOf "_70" 31 130)
-  let t ← machine.path c s 130 130 dispatch
-  let u ← machine.path c t 176 178 (.jump 179)
+  let s ← machine.path c {env := registers} 44 45 (casesOf "_92" 46 145)
+  let t ← machine.path c s 145 145 dispatch
+  let u ← machine.path c t 191 193 (.jump 194)
   u.check copying [.next,.cursor]
-  let v ← machine.path c {env := copying} 179 180 (casesOf "_135" 181 193)
-  v.check (("_135",.item)::copying) [.item]
+  let v ← machine.path c {env := copying} 194 195 (casesOf "_157" 196 208)
+  v.check (("_157",.item)::copying) [.item]
 
 def stream (c : Code) : Option Unit := do
-  let state : State V := {env := ("_135",.item)::copying}
-  let s ← machine.path c state 193 202 (.jump 179)
+  let state : State V := {env := ("_157",.item)::copying}
+  let s ← machine.path c state 208 217 (.jump 194)
   s.check copying [.streamed,.noted]
 
 def exhausted (c : Code) : Option Unit := do
-  let state : State V := {env := ("_135",.item)::copying}
-  let s ← machine.path c state 181 192 (.jump 232)
-  let t ← machine.path c s 232 232 (.jump 29)
+  let state : State V := {env := ("_157",.item)::copying}
+  let s ← machine.path c state 196 207 (.jump 247)
+  let t ← machine.path c s 247 247 (.jump 44)
   t.check registers [.refill,.extend]
 
 set_option maxRecDepth 32768

@@ -7,7 +7,7 @@
 #[cfg(target_os = "linux")]
 mod watch;
 
-use bald_validate_invocation::{Invocation, lookups};
+use bald_validate_invocation::{Driver, Invocation, lookups};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -169,8 +169,8 @@ fn read_generation(path: &Path, mut consume: impl FnMut(&[u8]) -> io::Result<()>
     }
 }
 
-// For ordinary path discovery before the link, ELF inputs and regular
-// archives introduce no additional paths. Retain a prefix only if it
+// For ordinary path discovery before the link, objects and regular
+// archives introduce no additional paths. Shared objects can. Retain a prefix only if it
 // contains a NUL (so it cannot be a valid response file). Keep all thin
 // archives, scripts and text intact. Always hash every byte.
 fn observe(
@@ -186,6 +186,7 @@ fn observe(
             let prefix = &chunk[..128.min(chunk.len())];
             binary = prefix_only
                 && data.is_empty()
+                && prefix.get(16) != Some(&3)
                 && prefix.contains(&0)
                 && (prefix.starts_with(b"\x7fELF") || prefix.starts_with(b"!<arch>\n"));
             data.extend_from_slice(if binary { prefix } else { chunk });
@@ -208,7 +209,7 @@ fn ordinary(
     if record.environment.iter().any(|(name, value)| !compiler_setting(name, value)) {
         return Err(invalid("unexpected environment key in compiler record"));
     }
-    let link = lookups(&record.cwd, argv, read).map_err(io::Error::other)?;
+    let link = lookups(&record.cwd, argv, &mut *read).map_err(io::Error::other)?;
     // An unexpanded script can introduce more files than we observed.
     for input in &link.inputs {
         if !input.bytes.starts_with(b"\x7fELF")
@@ -217,6 +218,10 @@ fn ordinary(
         {
             return Err(invalid(format!("unresolved input format: {}", input.path.display())));
         }
+    }
+    if link.driver == Driver::Gnu {
+        let inputs = link.inputs.iter().map(|input| (input.path.as_path(), input.bytes.as_ref()));
+        bald_validate_needed::follow(&record.cwd, &link.expanded, inputs, read)?;
     }
     Ok((link, Vec::new()))
 }

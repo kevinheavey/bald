@@ -1,6 +1,7 @@
 //! lld-link mode's per-library symbol tables, built before its queue walk:
 //! each library's names with their members, as `bald-pe-extract-scan`'s
 //! walk reads them.
+use bald_pe_extract_types::names::ArchiveNames;
 use rayon::prelude::*;
 type Member = (usize, u64);
 
@@ -45,20 +46,19 @@ pub fn library_index(
     library
 }
 
-/// [`LibraryIndex::pairs`] of `library`, `archive`'s index: the ID `lookup`
-/// gives each entry's other ARM64EC spelling (`bald_pe_arm64ec_names::pair`).
-pub fn ec_pairs(
-    archive: &bald_pe_extract_types::CachedArchive<'_>,
+/// [`LibraryIndex::pairs`] of `archive`'s index: the ID of each entry's other
+/// ARM64EC spelling (`bald_pe_arm64ec_names::pair`), a new one if no input
+/// read so far names it, as a member loaded later can refer to it.
+pub fn ec_pairs<'a>(
+    archive: &bald_pe_extract_types::CachedArchive<'a>,
     i386: bool,
-    lookup: impl Fn(&[u8]) -> Option<usize>,
+    names: &mut ArchiveNames<'a>,
 ) -> Vec<(usize, bool)> {
-    (entries(archive, i386, &lookup))
-        .map(|(_, name, ..)| {
-            let pair = (!name.starts_with(b"__imp_"))
-                .then(|| bald_pe_arm64ec_names::pair(name))
-                .flatten()
-                .and_then(|pair| lookup(&pair));
-            (pair.unwrap_or(usize::MAX), bald_pe_arm64ec_names::is_mangled(name))
+    let listed: Vec<&[u8]> = entries(archive, i386, |name| names.lookup(name)).map(|(_, name, ..)| name).collect();
+    (listed.into_iter())
+        .map(|name| {
+            let pair = (!name.starts_with(b"__imp_")).then(|| bald_pe_arm64ec_names::pair(name)).flatten();
+            (pair.map_or(usize::MAX, |pair| names.intern_owned(pair)), bald_pe_arm64ec_names::is_mangled(name))
         })
         .collect()
 }
@@ -95,15 +95,19 @@ pub fn index_libraries(
 
 /// [`index_libraries`] for an ARM64EC link, whose libraries' indexes also
 /// carry their entries' [`LibraryIndex::pairs`].
-pub fn index_ec_libraries(
+pub fn index_ec_libraries<'a>(
     par: &bald_par::Par,
-    archives: &rustc_hash::FxHashMap<usize, bald_pe_extract_types::CachedArchive<'_>>,
+    archives: &rustc_hash::FxHashMap<usize, bald_pe_extract_types::CachedArchive<'a>>,
     indexes: &mut rustc_hash::FxHashMap<usize, LibraryIndex>,
-    lookup: impl Fn(&[u8]) -> Option<usize> + Sync,
+    names: &mut ArchiveNames<'a>,
 ) {
-    index_libraries(par, archives, indexes, false, &lookup);
-    for (slot, library) in indexes.iter_mut().filter(|(_, library)| library.pairs.len() != library.entries.len()) {
-        library.pairs = ec_pairs(&archives[slot], false, &lookup);
+    let known = &*names;
+    index_libraries(par, archives, indexes, false, |name| known.lookup(name));
+    let mut new: Vec<_> =
+        indexes.iter_mut().filter(|(_, library)| library.pairs.len() != library.entries.len()).collect();
+    new.sort_unstable_by_key(|(slot, _)| **slot);
+    for (slot, library) in new {
+        library.pairs = ec_pairs(&archives[slot], false, names);
     }
 }
 

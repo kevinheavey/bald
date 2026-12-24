@@ -291,6 +291,20 @@ impl LinkStorage {
     pub fn boxed<T: Copy + Send + 'static>(&self, value: T) -> &T {
         self.with_arena(|arena| &*arena.boxed(value))
     }
+    /// The values that `make` returns for `0..count`, or its first error.
+    /// `make` can use the arena.
+    #[inline(always)]
+    pub fn try_fill<T: Copy, E>(&self, count: usize, mut make: impl FnMut(usize) -> Result<T, E>) -> Result<&[T], E> {
+        if count == 0 {
+            return Ok(&[]);
+        }
+        let slots = self.with_arena(|arena| arena.slice_uninit(count));
+        for (index, slot) in slots.iter_mut().enumerate() {
+            slot.write(make(index)?);
+        }
+        // SAFETY: the loop above wrote every slot or returned.
+        Ok(unsafe { slots.assume_init_ref() })
+    }
 }
 
 /// A whole thread-local allocation with temporary borrows until it is consumed.

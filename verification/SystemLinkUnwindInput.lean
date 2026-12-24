@@ -84,6 +84,7 @@ def readLetters (b : ByteArray) (p : Nat) : Result Letters := do
 def recipe (c : Contribution) (r header : Frames.Record) : Result (Recipe c) := do
   let l ← readLetters c.data header.start
   let (n,q) := if l.sized then Frames.leb c.data (r.start+16) else (0,r.start+16)
+  require (!l.table || n ≥ 4) "frame record without the exception data that its header announces"
   let first := q+n-r.start
   let lsda := if l.table && r.relocs.any (·.offset == q) then some (q-r.start) else none
   let some ops := Cfa.decode (Relr.Store.read (bytes c.data) (r.start+first) (r.size-first)) | throw "unsupported frame instruction"

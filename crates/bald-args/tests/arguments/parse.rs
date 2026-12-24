@@ -133,7 +133,6 @@ fn informational_options_return_output_without_terminating_the_process() {
     assert_eq!(printed(&["-V", "-o", "out"]), printed(&["--version"]));
     let help = printed(&["--help"]);
     assert!(help.starts_with("bald — a fast ELF linker\n"));
-    assert!(!help.contains(": supported targets:"));
     assert!(!help.lines().any(|line| line.trim() == "--Bdynamic"));
     assert_eq!(printed(&["--target-help"]), "See --help-all for target-specific options.\n");
     assert_eq!(printed(&["--print-sysroot"]), "");

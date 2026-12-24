@@ -71,7 +71,7 @@ impl<'a> Batch<'a> {
                     }
                     let (part, single) = self.probe(i);
                     let probe = Batch::new(&part, single)?.inputs(compiler)?;
-                    let plan = probe.native_resolutions::<true>()?;
+                    let plan = probe.native_resolutions::<true>(&[])?;
                     for bytes in probe.finish(&plan)?.into_values() {
                         objects.push((i, bytes));
                     }
@@ -110,12 +110,13 @@ impl<'a> Batch<'a> {
                 inputs.preserve(&kept)?;
                 rejected.extend(chosen);
             }
+            let used = native::used_in(&compilation.inputs.files, &rejected);
             if !rejected.is_empty() {
                 compilation.discard(&rejected)?;
             }
             // Rewriting may change both symbol order and membership. Resolve against
             // fresh LLVM metadata, never against the pre-selection snapshot.
-            compilation.native_resolutions::<false>()?
+            compilation.native_resolutions::<false>(&used)?
         };
         let mut resolutions = resolutions;
         if request.settings.flags() & request_data::LINKER_REDEFINED != 0 {
@@ -149,8 +150,15 @@ impl Compilation<'_> {
     fn finish(self, resolutions: &[Vec<u8>]) -> Result<super::Tasks> {
         self.inputs.compile(self.request, resolutions)
     }
-    fn native_resolutions<const PROBE: bool>(&self) -> Result<Vec<Vec<u8>>> {
+    /// `used` names stay visible beside the request's.
+    fn native_resolutions<const PROBE: bool>(&self, used: &[Vec<u8>]) -> Result<Vec<Vec<u8>>> {
         let request = self.request;
+        let mut symbols = request.lists.symbols();
+        let visible: Vec<_>;
+        if !used.is_empty() {
+            visible = symbols.visible.iter().copied().chain(used.iter().map(Vec::as_slice)).collect();
+            symbols.visible = &visible;
+        }
         let files = &self.inputs.files;
         let mut result = vec![vec![]; files.len()];
         native::plan(
@@ -162,7 +170,7 @@ impl Compilation<'_> {
                 native::Mode::Coff
             },
             files,
-            request.lists.symbols(),
+            symbols,
             request.settings.flags() & request_data::FORCE_MULTIPLE != 0,
             |kind, module, bytes| {
                 if kind == 3 {

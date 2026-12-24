@@ -11,9 +11,9 @@ use anyhow::Result;
 use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_sh4::{
-    R_SH_DIR8WPL, R_SH_DIR8WPN, R_SH_DIR8WPZ, R_SH_DIR32, R_SH_GOT32, R_SH_GOTOFF, R_SH_GOTPC, R_SH_IND12W, R_SH_NONE,
-    R_SH_PLT32, R_SH_REL32, R_SH_TLS_GD_32, R_SH_TLS_IE_32, R_SH_TLS_LD_32, R_SH_TLS_LDO_32, R_SH_TLS_LE_32,
-    relaxation_marker, rtype_name,
+    R_SH_DIR8WPL, R_SH_DIR8WPN, R_SH_DIR8WPZ, R_SH_DIR32, R_SH_GOT32, R_SH_GOTOFF, R_SH_GOTPC, R_SH_GOTPLT32,
+    R_SH_IND12W, R_SH_NONE, R_SH_PLT32, R_SH_REL32, R_SH_TLS_GD_32, R_SH_TLS_IE_32, R_SH_TLS_LD_32, R_SH_TLS_LDO_32,
+    R_SH_TLS_LE_32, relaxation_marker, rtype_name,
 };
 use bald_got_key::GotEntry;
 use bald_input_types::{FileId, ObjectFile};
@@ -129,7 +129,8 @@ impl RelocScan for Sh4 {
                 s.not_absolute(rtype_name)?;
                 out.call(s);
             }
-            R_SH_GOT32 => out.got_address(s),
+            // A slot loaded through `@GOTPLT` works as well bound at startup.
+            R_SH_GOT32 | R_SH_GOTPLT32 => out.got_address(s),
             R_SH_TLS_IE_32 => out.tp_offset(s),
             R_SH_TLS_GD_32 => out.tls_index(s),
             R_SH_TLS_LD_32 => out.got.push(GotEntry::TlsLdIndex),

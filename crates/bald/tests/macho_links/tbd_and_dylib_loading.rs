@@ -415,3 +415,32 @@ fn implicit_reexport_resolves_before_later_explicit_library() {
     assert_success(&our_output, "bald");
     assert_eq!(binds(&ours), expected, "`_bar` comes from libbar, re-exported by the earlier libfoo");
 }
+
+/// A text stub cut short lost exports and re-exports without a word, and an
+/// unreadable `tbd-version` or a scalar where a list belongs was read as if
+/// it were right. ld64.lld loads none of these.
+#[test]
+fn truncated_and_malformed_stubs_are_refused() {
+    bald_test_support_host_tools::skip_unless!(
+        reference_lld_path(Flavor::Ld64Lld).exists(),
+        "skipping: reference ld64.lld unavailable"
+    );
+    let t = Md::new();
+    let root = sdk(&t);
+    let main = caller(&t, "main", &["_foo"]);
+    let whole = document("/usr/lib/libFoo.dylib", &[], &["_foo"]) + "...\n";
+    for (text, message) in [
+        (whole.clone(), None),
+        (whole.replace("...\n", ""), Some("truncated")),
+        (whole.replace("tbd-version: 4", "tbd-version: four"), Some("invalid tbd-version")),
+        (whole.replace("[ '_foo' ]", "_foo"), Some("`symbols` is not a list")),
+    ] {
+        let stub = write(&t, "libFoo.tbd", &text);
+        let args = [main.to_str().unwrap(), stub.to_str().unwrap()];
+        let ((_, reference), (_, ours)) = link_both(&t, &root, &args);
+        let stderr = String::from_utf8_lossy(&ours.stderr);
+        assert_eq!(reference.status.success(), message.is_none(), "{}", String::from_utf8_lossy(&reference.stderr));
+        assert_eq!(ours.status.success(), message.is_none(), "{stderr}");
+        assert!(message.is_none_or(|message| stderr.contains(message)), "{stderr}");
+    }
+}

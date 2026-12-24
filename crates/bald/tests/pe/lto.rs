@@ -686,6 +686,135 @@ fn wrap_redirects_references_from_bitcode() {
     }
 }
 
+/// i386 `/wrap` names are decorated also when bitcode alone names the machine,
+/// loose or in an archive: without `/machine` the call reached `f`.
+#[test]
+fn wrap_reads_the_machine_from_bitcode() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "i686-pc-windows-msvc";
+    for mode in ["-flto", "-flto=thin"] {
+        let entry = cc(&t, "entry", "int f(void); int entry(void) { return f(); }", target, mode);
+        let wrapper = cc(&t, "wrapper", "int __wrap_f(void) { return 42; }", target, mode);
+        let real = cc(&t, "real", "int f(void) { return 9; }", target, mode);
+        let all = archive(&t, "all", &[&entry, &wrapper, &real], false);
+        for inputs in [vec![entry, wrapper, real], vec![all]] {
+            run(Command::new(env!("CARGO_BIN_EXE_bald"))
+                .args(["-flavor", "link", "--no-fork", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
+                .args(["/safeseh:no", "/wrap:f", "/include:_entry"])
+                .arg("--lto-library")
+                .arg(&library)
+                .path_arg("/out", &t.path("app.exe"))
+                .args(&inputs)
+                .env("BALD_CACHE", "0"));
+            assert_runs_42(&t.path("app.exe"));
+        }
+    }
+}
+
+/// LLD resolves references by their original names before `/wrap` renames
+/// them, so a bitcode reference to a wrapped name loads the archive member
+/// that defines it, as a native one does. That member's initializers run.
+#[test]
+fn a_wrapped_bitcode_reference_loads_the_original_definition() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    for mode in ["-fno-lto", "-flto", "-flto=thin"] {
+        let entry = cc(&t, "entry", "int f(void); int entry(void) { return f(); }", target, mode);
+        let wrapper = cc(&t, "wrapper", "int __wrap_f(void) { return 42; }", target, mode);
+        let member = cc(
+            &t,
+            "member",
+            "__attribute__((used, section(\".extra\"))) int registered = 7; int f(void) { return 9; }",
+            target,
+            mode,
+        );
+        let member = archive(&t, "member", &[&member], false);
+        run(command(&t, &library, "x64").arg("/wrap:f").args([&entry, &wrapper, &member]).env("BALD_CACHE", "0"));
+        assert_eq!(pe_section_bytes(&t.path("app.exe"), b".extra")[..4], [7, 0, 0, 0], "{mode}");
+        assert_runs_42(&t.path("app.exe"));
+    }
+}
+
+/// The kept copy of a COMDAT outlives LTO when the copy it replaced was
+/// `used`: that copy's `/INCLUDE` still names it.
+#[test]
+fn a_used_duplicate_keeps_the_selected_bitcode_comdat() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    let native = cc(&t, "native", "__declspec(selectany) int shared = 4;", target, "-fno-lto");
+    for mode in ["-flto", "-flto=thin"] {
+        let first = cc(
+            &t,
+            "first",
+            "__declspec(selectany) int kept = 5; int g(void); int entry(void) { return g(); }",
+            target,
+            mode,
+        );
+        let second = cc(
+            &t,
+            "second",
+            "__declspec(selectany) __attribute__((used)) int kept = 5;\n\
+             __declspec(selectany) int shared = 4; int g(void) { return 42; }",
+            target,
+            mode,
+        );
+        run(command(&t, &library, "x64").args([&first, &second, &native]).env("BALD_CACHE", "0"));
+        assert_runs_42(&t.path("app.exe"));
+    }
+}
+
+/// A data import defines `__imp_X` alone, so `/alternatename` still supplies
+/// X, and GC keeps the section that does. LTO gives each variable its own.
+#[test]
+fn an_alternate_name_beside_a_data_import_survives_gc() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    let definition = write_fixture(t.path("ext.def"), "LIBRARY ext.dll\nEXPORTS\n  value DATA\n");
+    let import = t.path("ext.lib");
+    run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&definition).arg("-l").arg(&import));
+    let source = "int fallback = 42; extern int value; int entry(void) { return value; }\n\
+        #pragma comment(linker, \"/alternatename:value=fallback\")\n";
+    for mode in ["-fno-lto", "-flto", "-flto=thin"] {
+        let object = t.cc_flags(target, "entry.c", source, &[mode, "-fdata-sections", "-O2"]);
+        run(command(&t, &library, "x64").arg("/include:__imp_value").args([&object, &import]).env("BALD_CACHE", "0"));
+        assert!(pe_section_bytes(&t.path("app.exe"), b".data").starts_with(&[42, 0, 0, 0]), "{mode}");
+    }
+}
+
+/// A bitcode common between two native weak defaults takes the name before
+/// the second one is read, as a native common does.
+#[test]
+fn a_bitcode_common_separates_native_weak_defaults() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    let entry = "int hook __attribute__((weak)) = 2; int g(void); int entry(void) { return g() + hook; }";
+    let entry = cc(&t, "entry", entry, target, "-fno-lto");
+    let last = cc(&t, "last", "int hook __attribute__((weak)) = 4;", target, "-fno-lto");
+    for mode in ["-fno-lto", "-flto", "-flto=thin"] {
+        let common = "__attribute__((common)) int hook; int g(void) { return 42; }";
+        let common = cc(&t, "common", common, target, mode);
+        run(command(&t, &library, "x64").args([&entry, &common, &last]).env("BALD_CACHE", "0"));
+        assert_runs_42(&t.path("app.exe"));
+        let error = run_err(command(&t, &library, "x64").args([&entry, &last, &common]).env("BALD_CACHE", "0"));
+        assert!(error.contains("duplicate symbol: hook"), "{mode}: {error}");
+    }
+}
+
 /// lld-link's LTO tuning, which Chromium-style Windows ThinLTO builds pass:
 /// `/opt:lldltojobs=`, `/opt:lldltocgo=` (the code-generation level),
 /// `/opt:lldltopartitions=`, `/lldltocachepolicy:` and `-mllvm:` with a

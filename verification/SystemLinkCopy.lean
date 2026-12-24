@@ -1,5 +1,5 @@
 import SystemLinkResolver
-import LinkReferenceDynamicCopyStorage
+import LinkReferenceDynamicCopy
 
 /-! Library variables that a program holds a copy of. Every module finds the copy under each of the
 variable's names, and it starts with what the library's own data has after relocation. -/

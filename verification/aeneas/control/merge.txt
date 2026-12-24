@@ -11,13 +11,6 @@ elf-code-fill +nop2 {promoted_const#8}
 elf-code-fill +nop1 {promoted_const#9}
 elf-code-fill +nop10 {promoted_const}
 elf-code-fill +traps bald_elf_code_fill::traps
-layout-default-names +output bald_layout_default_names::OUTPUT
-layout-default-names +name bald_layout_default_names::output_name
-layout-default-names +splitOn output_name::{impl * for *::{closure}<*>}::call_mut
-layout-default-names splitOnOnce output_name::{impl * for *::{closure}<*>}::call_once
-layout-default-names +common bald_layout_default_names::output_name::{promoted_const#1}
-layout-default-names +group output_name::{promoted_const#2}
-layout-default-names +start bald_layout_default_names::output_name::{promoted_const}
 layout-default-names +prefixed bald_layout_default_names::section_prefix
 layout-default-names +dot section_prefix::{promoted_const}
 layout-default-names +special bald_layout_default_names::special_text_group
@@ -78,9 +71,5 @@ layout-script-input-order cmp30 compare_sections::{impl * for *::{closure}<*>}::
 layout-script-input-order cmp31 compare_sections::{promoted_const#1}
 layout-script-input-order cmp32 compare_sections::{promoted_const}
 layout-script-input-order +treeOrder bald_layout_script_input_order::tree_order
-layout-script-order +rank rank::section_rank
-layout-script-order +rankBase section_rank::{promoted_const}
 incremental-slots +checked bald_incremental_slots::checked_incremental_slot
 incremental-slots +reserve bald_incremental_slots::incremental_slot_of
-elf-types +shfWrite bald_elf_types::SHF_WRITE
-elf-types +shtNoBits bald_elf_types::SHT_NOBITS

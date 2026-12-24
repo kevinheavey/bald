@@ -1,9 +1,12 @@
 use anyhow::{Context, Result, bail};
 use bald_elf_abi::{Rela, Sym};
-use bald_elf_types::{EM_SH, R_X86_64_NONE, SHF_ALLOC, SHF_GROUP, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP, STT_SECTION};
+use bald_elf_types::{
+    EM_LOONGARCH, EM_PPC, EM_PPC64, EM_SH, R_X86_64_NONE, SHF_ALLOC, SHF_GROUP, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP,
+    STT_SECTION,
+};
 use bald_error::implementation::integer_context as integer;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{FileRef, GlobalId, InputSectionId};
+use bald_input_types::{FileRef, GlobalId, InputSectionId, ObjectFile};
 use bald_layout_bin_types::Bin;
 use bald_layout_placement::{DROPPED, MERGE_SEC};
 use bald_layout_script_state::ScriptSymbols;
@@ -40,6 +43,17 @@ impl RelPlan {
 }
 #[cfg(target_pointer_width = "64")]
 const _: [(); 216] = [(); std::mem::size_of::<RelPlan>()];
+/// Whether GNU ld lets a section refer to discarded code: debugging and unwind
+/// sections, and those a PowerPC object's functions share, where it drops the
+/// entries of discarded COMDAT ones. These are the TOC and ELFv1 `.opd`
+/// (`ppc64_elf_action_discarded`), `.got2` and `.fixup` (`ppc_elf_action_discarded`).
+fn gnu_ignored_in(obj: &ObjectFile<'_>, section: usize) -> bool {
+    let name = obj.section_name(&obj.sections[section]);
+    bald_output_apply_routing::discarded::gnu_ignored(name)
+        || bald_output_apply_routing::opd_tombstone(obj, section)
+        || matches!((obj.e_machine, name), (EM_PPC64, b".toc" | b".toc1") | (EM_PPC, b".got2" | b".fixup"))
+}
+
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn plan<'link>(
     par: &bald_par::Par,
@@ -348,7 +362,7 @@ fn plan_for<'link, const LLD: bool>(
                         .sym_real_section(si)
                         .is_some_and(|section| placements[fi][section.index()].out_sec == DROPPED);
                 let discarded_alloc = !LLD && discarded_local && input_section.sh_flags & SHF_ALLOC != 0;
-                if !LLD && discarded_local && !bald_output_apply_routing::discarded::gnu_ignored_in(obj, shndx) {
+                if !LLD && discarded_local && !gnu_ignored_in(obj, shndx) {
                     bail!(
                         "{}: symbol `{}` referenced in section `{}` is defined in a discarded section",
                         obj.name,
@@ -448,11 +462,24 @@ fn plan_for<'link, const LLD: bool>(
                             .get(gidx.index())
                             .with_context(|| format!("{}: unmapped global symbol {si}", obj.name))?;
                         let holder = obj.section_name(input_section);
-                        if !LLD && mapped == 0 && !bald_output_apply_routing::discarded::gnu_ignored_in(obj, shndx) {
+                        if !LLD && mapped == 0 && !gnu_ignored_in(obj, shndx) {
                             discarded_global(files, bin, resolution, *gidx, (obj.name, holder))?;
                         }
                         (mapped != 0).then_some((mapped, 0))
                     }
+                };
+                // That an R_LARCH_ALIGN has a symbol says how to read its addend
+                // (log2 of the alignment). Which symbol does not matter: keep
+                // one, and the addend, if this one is dropped or a section.
+                let target = if obj.e_machine == EM_LOONGARCH
+                    && rela.rtype() == 102
+                    && si != 0
+                    && (target.is_none() || sym.sym_type() == STT_SECTION)
+                {
+                    mapped_addend = rela.r_addend;
+                    Some((section_symbol(p.out_sec.output_index() as u32)?, 0))
+                } else {
+                    target
                 };
                 let relaxed = deletions.remap(input_id, rela.r_offset.into()).get();
                 let relaxed = legacy.as_ref().map_or(relaxed, |array| array.offset(relaxed));

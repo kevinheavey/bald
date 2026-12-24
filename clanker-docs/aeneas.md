@@ -18,6 +18,13 @@ setup scripts. Only main saves them. Each job still checks the Charon
 pin and runs Lake to validate the library. When running locally, also run
 `lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
 
+The proofs of many crates import modules of `verification/`. The `crates` jobs take
+these from a cache of the last run on main, where each has a key of its source, all that it
+imports, and the Lean version ([compile-lean.py](../scripts/compile-lean.py), `BALD_LEAN_MODULES`).
+Modules that can read files while Lean compiles them are never kept. Everything about
+Bald's own code is checked anew, and the `relr` job compiles all of these modules
+from scratch in each run on main.
+
 CI caches the built tools. When the pin changes on `main`, [one job](../.github/workflows/aeneas-tools.yml)
 rebuilds them for all proof jobs.
 
@@ -89,25 +96,31 @@ theorem resting on `sorryAx`, which is how Lean records a step that failed, or
 on a lemma that Lean gave up on, which its axiom report lists by name.
 The proofs of the edited copy that this theorem does not rest on are skipped:
 Lean lists its lemmas in the clean build
-([aeneas-unused-theorems.lean](../scripts/aeneas-unused-theorems.lean)) and
+([aeneas-chain.lean](../scripts/aeneas-chain.lean)) and
 `debug.byAsSorry` replaces the others. An error must come from a proof that was
-not skipped. Hence an edit can break other theorems without a report. Three
+not skipped. Hence an edit can break other theorems without a report. Four
 more things keep a catalog short:
 
+- One Lean process checks a translation, its observations and its proofs in turn,
+  and so loads Aeneas and Mathlib once, which takes about a second. The crate as
+  shipped passes through the same command first. If that fails, this crate and its
+  edits get a process for each file, which can double their time, and the log gives
+  the first error. The usual reason is a name: the files see each other's `private`
+  names, and those of modules before them in `modules` that they do not import.
+  Rename one, or list the module with the name later.
+- Cargo sees a workspace of the one crate that it compiles. It takes two seconds
+  to read all 1,600.
 - A proof module that imports no translation, directly or through another module,
   is compiled once and not again for each edit. Keep general lemmas in modules
   of their own for this reason.
 - Charon translates an edited crate with the compiler command that Cargo printed
-  for the shipped one. Cargo itself takes one second or more for each of its two
-  runs, because it reads all 1,600 packages of the workspace. An edit in another crate than
-  the translated one still goes through Cargo.
+  for the shipped one. An edit in another crate than the translated one still
+  goes through Cargo.
 - `--format A --format B` checks catalogs in turn with one build of the workspace,
   which takes minutes on a CI machine.
 - At most four processes run at once, but more jobs than that may wait for each
   other.
 
-Most of the remaining time is Lean's: each process needs about one second to
-load Aeneas and Mathlib before it reads a proof.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
@@ -304,6 +317,14 @@ The suite replaced 377 Kani harnesses:
   reads back, and the reader rejects a field with any one byte changed.
   [CommandStamp](../verification/aeneas/CommandStamp.lean): a cache is certified only for
   the command whose hash is both hashes of the link.
+  [CacheStage](../verification/aeneas/CacheStage.lean): what was written to a cache reads
+  back, and damage that a checksum covers is noticed. [What this
+  assumes](cache-wire.md#what-a-link-gets-from-a-cache).
+  [NotesRead](../verification/aeneas/NotesRead.lean) and
+  [NotesWrite](../verification/aeneas/NotesWrite.lean): so do the files that a link read.
+  [CacheLookup](../verification/aeneas/CacheLookup.lean): an entry about another object is refused.
+  [CacheGc](../verification/aeneas/CacheGc.lean) and [PatchHead](../verification/aeneas/PatchHead.lean):
+  the GC table and the header of a patch are read only as their bytes say.
 - [ExactRead](../verification/aeneas/ExactRead.lean): a cache candidate is used only if
   exactly the expected bytes were read, for any number of short reads and interruptions
   (Kani checked three). It takes from rustix that a read appends the bytes it counts.
@@ -381,6 +402,17 @@ The suite replaced 377 Kani harnesses:
   ([ParseSections](../verification/aeneas/ParseSections.lean)) and the symbol table
   ([ParseSymbols](../verification/aeneas/ParseSymbols.lean)). Relocations, COMDAT groups, section
   classes and hashes stay arbitrary. [What this assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
+- [GroupHashes](../verification/aeneas/GroupHashes.lean): the row of each global in `hash_globals` holds the length of its name
+  and the two hashes that `c_str_hash2` gives, also when threads share the work.
+  [ParseIndexed](../verification/aeneas/ParseIndexed.lean): these are the names that the reference reads, for a file that is parsed
+  without a relink cache or an archive scan before it.
+- [GroupShards](../verification/aeneas/GroupShards.lean): `by_shard` lists the section groups of each
+  shard in the order of the file.
+- [GroupRead](../verification/aeneas/GroupRead.lean): `read_group` keeps the members, the COMDAT flag and the hash of the
+  signature that the reference reads. The signature can be the name of a symbol or, for an unnamed section symbol, of its section.
+  [GroupCopies](../verification/aeneas/GroupCopies.lean): `places` gives each unaligned group its own part of one buffer, and
+  `copies` fills it with the words of that group. [GroupList](../verification/aeneas/GroupList.lean) joins them for all groups of a
+  file under 4 GiB without a relink cache. `is_aligned` is arbitrary, so the theorems hold wherever the file lies in memory.
 - [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the
   reference decodes it to the same rows, for any table, and no symbol is above the maximum that
   it returns. The model of `MaybeUninit` fails on a slot that was not written.
@@ -420,6 +452,24 @@ The suite replaced 377 Kani harnesses:
   [LateSettled](../verification/aeneas/LateSettled.lean): under the same assumptions the drain
   drops a queued reference (`QueueEntry::settled`) if it is blocked, or if it comes after its
   provider's archive or from a script and a loaded definition serves it.
+  [MemberReference](../verification/aeneas/MemberReference.lean): for an undefined name of a
+  loaded member, `QueueEntry::from_member` queues a reference to the provider that the scan
+  reaches first from there, or nothing if that one is loaded.
+  [DrainChoice](../verification/aeneas/DrainChoice.lean): with one provider for a name, the
+  drain drops an ordinary reference (`QueueEntry::wanted`) exactly if a loaded file serves
+  it, and `EntryRef::unmet` holds for a loaded member's name exactly if none does. Atomic writes
+  do not show in the translation, so these theorems take what the table holds as given.
+  [TableWrites](../verification/aeneas/TableWrites.lean): after a member's definitions have been
+  written, the byte of a name again records the strongest loaded one, if each write stores what
+  `Definition::promotion` returns.
+  [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions and
+  reports no contested name loads the members that the reference loads as it goes through the
+  archives and groups, in any queue order. Its steps are written by hand after `serial_step`,
+  `append_rows` and the claims of `Chosen`, which do not translate, and it takes the contents of
+  the table and of the live flags as given. It leaves out tentative definitions, and archives
+  with a name in two members.
+  [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
+  files that `keeps_seed` keeps.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
   each loaded file of a GNU link a number of its own, and the smaller one to the file that GNU
   ld's scan loads first. The visits and the order of extraction are inputs of the theorem.
@@ -444,6 +494,9 @@ The suite replaced 377 Kani harnesses:
   - [ApplyAbsent](../verification/aeneas/ApplyAbsent.lean): that it passes over `R_X86_64_NONE`, and that a weak symbol
     that no input defines counts as zero.
   - [ApplyRun](../verification/aeneas/ApplyRun.lean): the loop, given what each turn stores.
+  - [ApplyRefuse](../verification/aeneas/ApplyRefuse.lean) and [ApplyDecide](../verification/aeneas/ApplyDecide.lean): for the types of a
+    static executable, the loop returns an error exactly when some value does not fit its field.
+  - [ApplyClaims](../verification/aeneas/ApplyClaims.lean): [stage 87](link-reference.md#relocated-contents) of a static link.
 
   The tables are arbitrary foreign functions, so theorems about slots assume what a lookup returns.
   The reference has no form for the x32 rewrites and none for the instructions of codes 47, 48 and 51.
@@ -458,6 +511,8 @@ The suite replaced 377 Kani harnesses:
   whole no-ops, for a gap of any length.
 - [ContentRanges](../verification/aeneas/ContentRanges.lean): the copy jobs that `bald-output-content` accepts do not
   overlap, and each lies in its output section. Not proved: the check of a job's length against its source.
+- [ContentPlaced](../verification/aeneas/ContentPlaced.lean): the job that a link without a plan makes for an input section
+  covers the bytes that the section's place says.
 - [Got32Write](../verification/aeneas/Got32Write.lean): the bytes of every rewritten i386 GOT32X
   instruction, at any offset of any section. A direct branch reaches its target wherever the
   image is loaded, and an instruction that keeps its slot addresses the slot.
@@ -540,6 +595,32 @@ The suite replaced 377 Kani harnesses:
   offsets that binning would give them in the new order. If its padding no longer fits in 64 bits,
   the link fails. LLD 18 wraps the size and writes overlapping symbols.
   [CommonPack](../verification/aeneas/CommonPack.lean): the same for COMMON symbols in one block.
+  [OutputNames](../verification/aeneas/OutputNames.lean): `output_name` gives an input section the
+  output section of the reference linker, for every name but the ones in `Odd`. Among those, Bald
+  joins `.srodata.*` on every target, and in GNU mode `.gnu.linkonce.s.*` and `.sb.*` go to `.data` and
+  `.bss`. GNU ld for x86-64 keeps each of these apart. This changes no address that a program can rely on.
+  [OutputLookup](../verification/aeneas/OutputLookup.lean): in GNU mode without a linker script, an input joins
+  the first output section with its name and class (allocated, excluded, note, without bytes in the file), or adds one at the
+  end. The class does not matter in the sections that GNU ld's own script writes. So a link has one section for each key, in the
+  order in which its inputs bring the keys (`order_exact`). [HintedNames](../verification/aeneas/HintedNames.lean) has the same
+  lookup for LLD mode, where only the name counts.
+  [StoreInput](../verification/aeneas/StoreInput.lean): `store` adds an input to the section that it joins.
+  [StoreLink](../verification/aeneas/StoreLink.lean) puts lookup and store together for all inputs of an x86-64 link without a
+  linker script, for each lookup that keeps to `Rule`. [StoreGnu](../verification/aeneas/StoreGnu.lean) and
+  [StoreLld](../verification/aeneas/StoreLld.lean) prove `Rule` for the two modes (`gnu_laid`, `lld_laid`). There is one section
+  for each key, in the order in which the inputs bring the keys. Each section holds exactly the inputs with its key, in the
+  order of the link and packed as if no other section existed. So each input is aligned, lies inside its section and ends before
+  the next one starts. The section has the strictest alignment and all permissions that its inputs ask for, and is zero-filled
+  only if each input is. The Lean relation `Filled` stands for the serial loop. The closures around the two calls in `bin_impl`,
+  which read the headers and handle scripts, groups and `-r`, are not translated.
+  [RankBands](../verification/aeneas/RankBands.lean) and [RankNames](../verification/aeneas/RankNames.lean): the rank of every
+  output section, which is also the rank of the dynamic merge proofs.
+  [SectionKeys](../verification/aeneas/SectionKeys.lean) and [SectionOrder](../verification/aeneas/SectionOrder.lean): the final
+  order for x86-64 without a linker script. Sections without memory come last and `.tbss` comes before other zero-filled data
+  (`Final`). `lld_order` covers the sorts of LLD mode. In GNU mode `sort_exact` covers the main sort, and does not cover where
+  `bald-layout-gnu-notes` moves notes. It assumes that no `.plt.got` or `.plt.sec` is without memory or zero-filled, because GNU
+  ld puts those names beside `.plt`. Both take from the inputs that zero-filled data is writable and that nothing is both writable
+  and code. They say nothing about `--section-start`, `--section-ordering-file` and headerless images.
 - [InitPriorities](../verification/aeneas/InitPriorities.lean) and
   [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
   constructor section as the reference does, and sorts by priority, then name, then input order. A
@@ -562,8 +643,9 @@ The suite replaced 377 Kani harnesses:
   comes before `.bss`, nothing but `.bss` and other NOBITS sections follows `.bss`, and no
   section is both writable and executable. It is not proved that the order has these
   properties. The large-model sections `.lrodata` and `.ldata` come after `.bss`, so such
-  links are not covered. With separate loadable segments, a LOAD without file bytes states an offset inside
-  the loaded part of the file, unless a section asks for more than a page (`Extent`). The theorem composes the
+  links are not covered. With separate loadable segments, every LOAD lies inside the loaded part of the
+  file, also one without file bytes: it states the page as its alignment if it does not start on the wider
+  one that a section asks for. The theorem composes the
   calls; it does not translate the code between them.
 - [SymbolValues](../verification/aeneas/SymbolValues.lean): `section_sym_value` for 64-bit
   files. An absolute symbol keeps its value. A symbol in a section that is copied whole moves
@@ -582,8 +664,15 @@ The suite replaced 377 Kani harnesses:
   sections, and their permissions are the union of what the sections need. File contents
   never follow zero-filled memory directly. If NOBITS sections are writable, no
   LOAD mixes writable sections with others. With separate code, sections of a LOAD that is
-  not writable all need the same permissions. A Rust test compares this path
+  not writable all need the same permissions. Sections next to each other that need the same
+  permissions share a LOAD, unless zero-filled memory comes first. A Rust test compares this path
   with the loop for placed sections.
+- [NoteGroups](../verification/aeneas/NoteGroups.lean): without a script or
+  `--section-start`, `note_groups` puts every loaded note section with contents in one group. A group
+  is a run of such sections with the same alignment and permissions.
+  [NoteStage](../verification/aeneas/NoteStage.lean): so the notes of a group share a LOAD, and the PT_NOTE
+  segment that `note_segment` makes for them ends inside the loaded part of the file. The code
+  that passes the groups from one function to the other is not translated.
 - [LoadCounts](../verification/aeneas/LoadCounts.lean): a program header is counted, and
   a LOAD is kept, exactly if some section owns memory in it or it holds the headers. The
   file ends with the last byte of a kept LOAD.
@@ -622,6 +711,8 @@ The suite replaced 377 Kani harnesses:
   saved in a replacement record read back in order, for any number and length (Kani
   checked two short ones). The reader accepts nothing but the empty trailer and what
   the writer makes.
+- [RelinkRecord, RelinkJoin and RelinkOptions](link-cache.md#when-a-patch-may-be-tried): what Bald has checked of the
+  command, output, inputs and options when it patches an earlier ELF output.
 - [ImageSame](../verification/aeneas/ImageSame.lean): the incremental PE route's `same` says
   whether two images have equal bytes, for any division among [threads](#parallel-code).
 - [RiscvPatchCode](../verification/aeneas/RiscvPatchCode.lean) and
@@ -920,6 +1011,11 @@ much. These tests replaced five harnesses:
 The two harnesses in [kept_text.rs](../crates/bald-section-hints/tests/kept_text.rs) are still on
 Kani: their names have twelve arbitrary bytes. Aeneas can translate the code since `32e45c4a` in
 the fork, which lets a function return a byte string literal.
+- [UndefinedNames](../verification/aeneas/UndefinedNames.lean): what Bald binds a name to if no object defines it, for a
+  static x86-64 link without libraries. `pending` lists exactly the candidates that nothing has defined. For each of them
+  `bind_all` takes one step and changes no other global. The name then stays undefined, is left to TLS relaxation, or is
+  defined by Bald, which happens only for names that the reference lets a linker define. The theorems assume distinct
+  numbers and a trait that answers questions about the script, sections and libraries of the link.
 
 ### Parallel code
 
@@ -944,6 +1040,8 @@ Lean reports.
   into `Writes`, and `for_each` puts each result back in its own place.
 - The model runs a closure on every item, also where Rayon stops early. So it may fail where Rust
   returns, and never the other way round.
+- `try_for_each` has a result in the model only if every call succeeds. Rust does not say which
+  other items are done when one fails.
 
 [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what this assumes of Rayon and
 the compiler. Proofs of these functions show how to use the model:
@@ -952,6 +1050,7 @@ the compiler. Proofs of these functions show how to use the model:
 | --- | --- | --- |
 | `map` and `collect` | `page_hashes` in `bald-macho-sign` | [MachoPageHash](../verification/aeneas/MachoPageHash.lean) |
 | `chunks_mut`, `zip` and `for_each` | `par_copy` in `bald-output-dyn-symbols` | [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean) |
+| `chunks_mut`, `zip` and `try_for_each` | `write` in `bald-eh-frame-hdr` | [FrameHeader](../verification/aeneas/FrameHeader.lean) |
 | `chunks`, `zip` and `all` | `same` in `bald-pe-incr-selection` | [ImageSame](../verification/aeneas/ImageSame.lean) |
 | `unzip` | `focus` in `bald-resolve-demand-state` | [FocusLibraries](../verification/aeneas/FocusLibraries.lean) |
 | `reduce` | `defined_types` in `bald-resolve-dso-types` | [DefinedTypes](../verification/aeneas/DefinedTypes.lean) |
@@ -1049,7 +1148,8 @@ is open.
 
 **Rewrites.** Aeneas translates each of these and Lean accepts the result, on a small program with
 the same shape. The first two were also tried on a copy of the function itself.
-None is applied to Bald, so check behavior and speed when you do.
+They are for code where they cost nothing. Otherwise [fix the fork](lean-linker-roadmap.md#streams-75-to-95-prove-an-elf-link)
+and leave Bald's faster code as it is.
 
 | Rust that fails | Functions | Write instead |
 | --- | --- | --- |
@@ -1102,9 +1202,7 @@ job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.ym
 
 `--shard` weighs the edits and proofs of each crate, and the modules of
 `verification/` that these proofs import. Lean compiles about 480 of them for some
-ELF crates, which takes 8 processor-minutes, so those crates share a shard. The
-observation of an edit runs at the end of the last proof module, because each start
-of Lean loads all of Mathlib.
+ELF crates, which takes 8 processor-minutes, so those crates share a shard.
 
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.
@@ -1201,6 +1299,72 @@ more than 13 GB of memory and is killed. The theorems start from the rows. The
 [linker comparison](link-wasm.md#linking) and the proved
 [checker of whole links](wasm-link-meaning.md) cover the choice of rows on programs. `imports::run`,
 which orders and merges imports, writes no bytes.
+
+For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF link, `--format elf` proves:
+
+- [FramePc](../verification/aeneas/FramePc.lean): for each pointer encoding of an FDE that the
+  reference's reader accepts, `decode_pc_begin_in` finds the same code address, and `range_extent`
+  the same size. Only an empty range is reported as empty.
+- [FrameHeader](../verification/aeneas/FrameHeader.lean): `bald_eh_frame_hdr::write` fills every field of
+  a little-endian `.eh_frame_hdr` with the value that `Frames.encodeGroups` gives it, for any number
+  of threads. The theorem takes the rows in the order of the reference's index, and offsets that the
+  reference accepts.
+- [FrameField](../verification/aeneas/FrameField.lean): `EhReloc::value` gives each x86-64 field the
+  bits that `LinkLayout.Form` gives it, and refuses the values that the reference refuses. It also
+  refuses an absolute sum outside 64 bits, which the reference wraps. `cie_pointer` counts back to
+  the CIE as the reference does.
+- [FrameCells](../verification/aeneas/FrameCells.lean): the cells of `Frames.encodeGroups`,
+  without loops.
+- [FrameCollect](../verification/aeneas/FrameCollect.lean): the steps of the collector for small links
+  keep records without gaps, number the CIEs, and give each FDE an earlier CIE.
+- [FrameOnce](../verification/aeneas/FrameOnce.lean): if all inputs have the same CIE, these steps keep it once,
+  before all of the FDEs.
+- [FrameRuns](../verification/aeneas/FrameRuns.lean) checks how threads share `.eh_frame` (`bald-eh-frame-runs`).
+  By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last
+  within the section. By `run_exact`, a run then has room for exactly the bytes of its records, and all later records
+  lie after it. By `accepted` of [FrameShared](../verification/aeneas/FrameShared.lean), the check accepts the records
+  that the collector of small links places.
+- [FrameFill](../verification/aeneas/FrameFill.lean) proves the loop of `write_run`, `fill`. By `fill_exact`, it
+  returns; each record holds what its renderer wrote; and any other byte stays as it was or, if gaps are cleared,
+  becomes zero. The renderer gets a slice of one record, so Rust's borrow checker keeps it from the others.
+  This proof and FrameRuns take the offset and length of each record from a list. It is not proved that `Written`
+  in `bald-output-apply-eh` gives those of the plan, nor what its `Renderer` writes in a record.
+- [FrameRelocs](../verification/aeneas/FrameRelocs.lean) checks which relocations `parse_records` gives to a record of
+  an input `.eh_frame` (`relocs::inside`), and the check after its walk (`relocs::ordered_after`). By `shares_exact`,
+  if the check passes, each record has all relocations inside it and no other, also if the table is out of order. By
+  `in_order_passes`, a table in order passes. It assumes that the walk visits adjacent records from offset 0
+  (`Walk`), not derived from `parse_records`, and that `RelocOffsets` gives the offsets of the table.
+- [FrameCursor](../verification/aeneas/FrameCursor.lean) proves the same of `Cursor::take`, by which `Renderer` in
+  `bald-output-apply-eh` chooses the relocations that it applies to a record, whatever records it wrote before. The
+  table must be in order; `Renderer` sorts those that `parse_records` found out of order.
+- [FrameCies](../verification/aeneas/FrameCies.lean) checks how `parse_records` finds the CIE of an FDE. By
+  `owner_exact` and `find_exact`, it is the one at the offset that the FDE's pointer means, also through the shortcut
+  for the first and last CIE. This takes the hash map to have each CIE at its own offset. By `keeps_owner`, an FDE
+  still names its CIE after `retain_live_cies` drops unused ones, if `Vec::retain` keeps the order (`survivors`).
+- [FrameTouches](../verification/aeneas/FrameTouches.lean) derives the field `touches` of `Unwound`, if the writer
+  changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
+  header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;
+  that these lie inside is assumed.
+- [FrameImage](../verification/aeneas/FrameImage.lean) joins these. By `image`, if the reference
+  encodes some CIEs with their live FDEs, and Bald keeps that order, its `.eh_frame` and `.eh_frame_hdr` hold every
+  cell that the reference writes. Bald keeps the order of the inputs, where the FDEs of a shared CIE are
+  often apart. By `image_in_any_order`, each record is then as the reference writes it for that place, and the
+  search table lists the same ranges in the same order.
+  [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what this assumes of the
+  Rust between the proved functions.
+- [FrameWalk](../verification/aeneas/FrameWalk.lean) proves which files the reference's own reader of unwind records,
+  `Frames.Stream.read`, accepts, and what it returns for them.
+- [FrameIndexed](../verification/aeneas/FrameIndexed.lean) joins the two. By `written`, if a file has the records and the
+  header that Bald's writer makes, and program headers for both, the reference finds exactly one correct
+  entry for each live function (`Frames.Audit.Indexed`). The reader knows only one CIE, that of GNU as for `zR`,
+  and refuses a CIE that is directly followed by another or by the end. `Regular` states this.
+- [FrameLoads](../verification/aeneas/FrameLoads.lean) derives the program headers that `written` needs
+  from loads that keep clear of each other. [FrameStages](../verification/aeneas/FrameStages.lean) derives those from the
+  claims of stages 85 and 89.
+- [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
+  `Regular` when they all follow one shared CIE, as they do in Bald's output.
+- [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable
+  section, which contains its whole range. This is `covers` in `UnwindClaim`.
 
 For Mach-O, `--format macho` reads [crates-aeneas-macho.toml](../scripts/crates-aeneas-macho.toml)
 and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations.tsv):
@@ -1312,6 +1476,9 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
 - [MachoRpath](../verification/aeneas/MachoRpath.lean), from `bald-macho-core`: the command for a run
   path of any bytes has the reserved size and the reference's bytes. The Kani harness that it
   replaces had checked paths of up to 16 bytes.
+- The arm64 and x86-64 relocations, from `bald-macho-reloc-field`, `bald-macho-reloc-target` and
+  `bald-macho-read`. [Mach-O relocations](macho-link-relocations.md#balds-own-code) lists the theorems,
+  such as [`instruction_symbol`](../verification/aeneas/MachoRelocArm64.lean), and what has none.
 - [MachoFatChoice](../verification/aeneas/MachoFatChoice.lean), from `bald-macho-fat`: which slice of a
   universal file a link takes, for any number of slices that lie in the file. The reference reads
   the same bytes for it. This replaces two Kani harnesses, which had checked three slices.
@@ -2151,16 +2318,19 @@ both overflow modes.
 
 ### Merged strings and constants
 
-These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup`, `layout-bin-merge-parts` and `layout-bin-merge-finish`. The second translates
-functions of five crates together, since one table passes through all of them.
+These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup`, `layout-bin-merge-equal` and `layout-bin-merge-finish`. The second translates
+functions of nine crates together, since one table passes through all of them.
 
 - [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
 - [MergeSplit](../verification/aeneas/MergeSplit.lean) and [MergeWide](../verification/aeneas/MergeWide.lean): `split`
   reports the strings or constants of a section in order, with their hashes. They cover the section, and
   each string ends at its first zero unit, for units of any size.
 - [MergeParts](../verification/aeneas/MergeParts.lean): a section of 2 MiB or more is cut only between strings, and the scans
-  of its parts together are a scan of the whole. Sorting the parts into shards (`bucket`) is not covered: it
-  keeps mutable borrows in a vector.
+  of its parts together are a scan of the whole.
+- [MergeFill](../verification/aeneas/MergeFill.lean), [MergeDeal](../verification/aeneas/MergeDeal.lean) and
+  [MergeParallel](../verification/aeneas/MergeParallel.lean): several workers scan those parts and sort them into shards (`bucket`).
+  On every schedule this gives a good scan of the section, as one worker does, and of the same fragments,
+  since a section can be cut in only one way.
 - [MergeBucket](../verification/aeneas/MergeBucket.lean) and [MergeOrder](../verification/aeneas/MergeOrder.lean): the
   counting sort by shard gives every fragment its own record, and `in_order` finds them in input order again.
   [MergeLength](../verification/aeneas/MergeLength.lean): a record has its fragment's length, also above 2,046 bytes.
@@ -2171,19 +2341,43 @@ functions of five crates together, since one table passes through all of them.
 - [MergeExpand](../verification/aeneas/MergeExpand.lean): a section's table has the result of each fragment in input order.
 - [MergeStarts](../verification/aeneas/MergeStarts.lean): the compact table for lookups has the same results. If a
   lookup answers, the answer is right, whatever the radix index says. That it answers for each offset is not proved.
+  [MergeRadix](../verification/aeneas/MergeRadix.lean): the compact index never needs more than 16 bits for an entry.
 - [MergeClasses](../verification/aeneas/MergeClasses.lean): sections share a table exactly if they have one representative.
   After the garbage collector has dropped some of them, that is the first one left of the same class. That the
-  sections of a class have equal bytes is not covered.
+  sections of a class have equal bytes is in [MergeEqual](../verification/aeneas/MergeEqual.lean), for a hash table
+  that calls `WholeKey::same` before it reports an earlier section.
+  [MergeKept](../verification/aeneas/MergeKept.lean): Bald finds the scans
+  of the sections that are left, exactly if only others were dropped. It always drops whole sections and never single fragments.
+- [MergeGroups](../verification/aeneas/MergeGroups.lean), [MergeShelf](../verification/aeneas/MergeShelf.lean) and
+  [MergeGrouped](../verification/aeneas/MergeGrouped.lean): the route for giant links, which sorts and places the records of many
+  sections at once (`bald-layout-bin-merge-grouped`). Each fragment has a row of its own, and it
+  rests in its shard as on the other route. The table compares whole second hashes here, so its keys differ (`PairOf`).
+  [MergeRecorded](../verification/aeneas/MergeRecorded.lean): the scan gives each fragment one record, with its section, number and start.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
 - [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each
-  aligned. An empty shard gets no place, so `Laid` says nothing about it.
+  aligned. An empty shard gets no place, so `Laid` says nothing about it. `rebase` then adds the base of a row's shard.
+  [MergeStageGrouped](../verification/aeneas/MergeStageGrouped.lean) makes the `Pool` of a name from the shards of the grouped route.
+- [MergeSections](../verification/aeneas/MergeSections.lean) goes back from the shards to one section on the ordinary route: each
+  row of its table has the place that `merge_shard` gave the fragment, for tables that compare bytes or hashes, and for those
+  that are only made when a relocation needs them. [MergeStageSections](../verification/aeneas/MergeStageSections.lean) makes the `Pool` of a name from this.
+- [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
+  table of each output name has every fragment where its result says. This holds for any table whose steps are
+  `Honest`. The two that Bald uses hold `hashbrown`'s table and lists of borrowed bytes, so they are modeled in Lean
+  (`exactMerge`, `hashedMerge`).
+- These functions also return, on what the stage gives them. For the scan, the sort and the class tables the theorems above say so.
+  [MergeProbe](../verification/aeneas/MergeProbe.lean) proves that a probe of the hash table ends, since a free slot is always left,
+  and [MergeDedupEnds](../verification/aeneas/MergeDedupEnds.lean), [MergeExactEnds](../verification/aeneas/MergeExactEnds.lean),
+  [MergeLengthEnds](../verification/aeneas/MergeLengthEnds.lean), [MergeShelfEnds](../verification/aeneas/MergeShelfEnds.lean),
+  [MergeStartsEnds](../verification/aeneas/MergeStartsEnds.lean) and [MergeShardEnds](../verification/aeneas/MergeShardEnds.lean) cover the
+  two loops, the lengths, the grouped route, the tables for lookups and a whole shard. The model of a result word says what it ends up as, so the loops return for some words, not for all.
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
   lists what the callers of these functions still have to do right.
 
 [What they assume](lean-linker-roadmap.md#stream-10-rust-equivalence) is in the roadmap. They use
 [PartialLoop](../verification/aeneas/PartialLoop.lean), whose `Gives m p` says that whatever `m` returns has the property `p`. A loop then
 needs an invariant but no measure. It says nothing about a function that fails or runs forever.
+[LoopEnds](../verification/aeneas/LoopEnds.lean) has `Ends m p`, which says that `m` returns such a value. Its loops need a measure too.
 
 The Rust was changed for this. On a million strings the times of the loops stayed within the noise, and the exact loop
 runs 2 to 4% more instructions:
@@ -2191,7 +2385,15 @@ runs 2 to 4% more instructions:
 - The two loops take their hash table and list of writes as private traits, because Aeneas rejects `entry` and
   a loop that pushes borrows. Give each constant parameter its own table type: with one type for both values of `CHECK_ALIGN`, rustc no longer
   inlined the probe, and the loop took 65% longer.
+- `bucket` gave each worker a vector of `&mut` slices, which Aeneas rejects. The loop of one worker now writes through a private
+  trait, and only `fill_all`, which cuts the slices and starts the workers, has a [model](../scripts/crates-aeneas-elf.toml) instead of a translation.
+  The sort runs 12% more instructions, in the same time.
+- The closure of `scan_group` is a method of a small struct (`Recorder`). The scan runs 3% fewer instructions.
+- The table for giant links has no lifetime any more. It never held a borrow, and Aeneas rejects a slice of tables that have one.
 - `LinkStorage` has methods for what `with_arena` closures did, and `in_order` returns a struct instead of a closure.
+
+`seconds` in a catalog entry is the time that a crate added to its CI job in a measured run. Only crates with much slower
+proofs than their size suggests need it. `--shard` estimates the others from their edits, proofs and imports.
 
 `zeroed` in a catalog entry lists structures that Rust can allocate zeroed. The script derives `Inhabited` for them, so that
 a model of the allocation can fill it.
@@ -2203,15 +2405,18 @@ The entry `args` of the `elf` catalog proves part of stream 90's
 `parse_options` and the handlers `bald-args-parse-a` to `-c` are not translated. They reach the state of every
 format, and Charon alone writes 2 to 7 GB for each handler. The options that name inputs, search directories,
 the output, its kind, the entry, the dynamic linker, forced names, kept sections, stripping and the build ID are
-therefore in a small crate, `bald-args-plain`, whose only entry point is `step`.
+therefore in a small crate, `bald-args-plain`. Its `step` handles one option. Its `words::read` reads a line from the
+start and stops at the first word that needs another handler. For the driver that follows GNU ld, `parse_options`
+calls it before its own loop, which then has nothing left to do for a covered line.
 
 - [CommandWords](../verification/aeneas/CommandWords.lean): each word selects the same option as in Rust, and
   [CommandRead](../verification/aeneas/CommandRead.lean) says what the reference does with it.
 - [CommandInputs](../verification/aeneas/CommandInputs.lean): Bald's flat list of inputs, with a number for each
   group, says the same as the reference's nested one. This covers `--push-state`, groups and `--start-lib`.
 - [CommandOptions](../verification/aeneas/CommandOptions.lean) does the same for the other options.
-- [CommandLine](../verification/aeneas/CommandLine.lean): Bald accepts every line of these words that the
-  reference accepts, of any length, and both end with the same inputs and options.
+- [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
+  reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
+  [CommandLine](../verification/aeneas/CommandLine.lean) defines the covered lines.
   [CommandStart](../verification/aeneas/CommandStart.lean) computes the first state from the `Default` impls.
 - [BaldStageCommand](../verification/aeneas/BaldStageCommand.lean): `command` joins these. `settles` gives the kind
   of output, and `builds` shows that `build_elf_args` cannot fail and hands the options on. An incremental
@@ -2223,19 +2428,48 @@ therefore in a small crate, `bald-args-plain`, whose only entry point is `step`.
   reference at its default. `options` therefore uses constants for definitions and for those finishing options that
   neither leave out symbols nor choose the build ID. It does not say what Bald's code does with them.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
-  like two words. Bald splits them before `step`. `clang_spelled`, `clang_pie_spelled` and `rust_debug_spelled`
-  show that the whole commands that Clang 18 runs on Ubuntu for `clang -static main.o`, `clang main.o` and
-  `rustc main.rs` are covered. GCC also passes `-plugin` and `-plugin-opt`, and `rustc -O` passes `-O1`, which are
-  not.
+  like two words. For short options the theorems cover this for `-L` and `-l`. Bald takes a few words
+  that start with `-l`, such as `-library` and `-lto-O2`, for long names, which `clash` leaves out. `spell` decides
+  whether a line is covered. `clang_spelled`, `gcc_spelled`, `rust_debug_spelled` and the theorems beside them
+  use it to show that the whole commands that Clang 18 and GCC 13 run on Ubuntu for a static program and a PIE, and Clang for
+  `rustc main.rs` with and without `-O`, are covered.
+- [CommandFiles](../verification/aeneas/CommandFiles.lean): `expand_input` says which files one input stands for. That is
+  one file, or the files that a library script such as glibc's `libm.a` names, with a number for each GROUP. Bald finds a
+  file for every name that the reference reads, and never another one (`Opened.unique`). `Search` says what the theorems need
+  to know about the caller of `find`: its directories, and that its lookup reports exactly the files that exist.
+- [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines.
+  `tree` makes the groups from the numbers in Bald's list. A script must be `Readable`: `bald_library_script::read` accepts
+  it, it names only libraries and absolute paths, none of its files is a script, and it is not inside `--whole-archive`.
+  A script with a GROUP inside `--start-group` is left out (`Flat`).
+- [CommandClaim](../verification/aeneas/CommandClaim.lean): `arguments` is stage 90 of Bald as one function, and `claim` is
+  `ArgumentsClaim` for the commands that `Handled` allows: covered words, library scripts that are `Readable`, and objects between
+  `--start-lib` and `--end-lib`. `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
+- `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld,
+  and `parse_with_memory_and_dirs` sends all others to the general parser. For every text that it accepts,
+  [ScriptLists](../verification/aeneas/ScriptLists.lean) gives the commands, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) shows that
+  `ScriptSource.resolve` reads the same names with the same `AS_NEEDED` and groups. The Rust test `library_scripts` compares it
+  with the general parser on 200,000 texts.
+- [ScriptRanks](../verification/aeneas/ScriptRanks.lean) in the shared entry `input-rank`: `EntryRanks::next` gives the names in a script their
+  ranks. Neighbours share a rank exactly if they are in one GROUP (`ranks_alike`), and a script inside a group passes
+  its own rank on (`next_outer`). For the inputs of the command, `scan_ranks_count` in
+  [InputRanks](../verification/aeneas/InputRanks.lean) says the same.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.
 
 The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. `keywords`
-lists those of `-z`, which the theorems follow through `Switch::parse` and `Switch::set`. For `-m elf_x86_64`, `Run`
-assumes what Bald's handler does. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
+lists those of `-z`, which the theorems follow through `Switch::parse` and `Switch::set`. `levels` has `-O1` to `-O3`, which
+the reference ignores, like GCC's `-plugin` and `-plugin-opt=`. Bald notes the plugin, for inputs that need LTO. The theorems do
+not say that it leaves the plugin alone without such inputs. `-O0` goes to the other handlers, because it turns off merging in Bald. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
 the theorems to a whole command.
 
+The Rust test `both_routes_read_every_word_alike` in `bald-args-parser` sends every option name that Bald knows
+through `words::read` and through the general handlers, with several values and next words, and compares the parser's state.
+
+* Aeneas cannot translate a loop over `&[&str]` that also changes a structure with borrows of the same lifetime.
+  `read_line` therefore gets the words through a private trait, `Line`.
+* It mixes up the results of a generic function if the type argument contains a borrow. `words::plain` stays
+  generic over the iterator for this reason.
 * Kernel reduction cannot compare a Rust `str` with a literal. `pick_text` moves the question to a table of Lean strings.
 * An enum's `Default` or `PartialEq` impl from another crate stays foreign unless `include` names it.
   `crate::_::default` matches only impls in the crate's root module.
@@ -2245,11 +2479,13 @@ the theorems to a whole command.
 
 `HeaderClaims.claim` proves `HeaderClaim`, [stage 89](link-reference.md#the-stages-of-bald), for the translated
 writers of notes, headers, section names and section headers. It covers x86-64 files without a linker script, in
-the styles of GNU ld and LLD. `Supplied` lists the assumptions:
+GNU mode only (`Described.gnu`). Links in LLD mode, which plain `bald` uses, state wider alignments and make
+the file longer for them. `Supplied` lists the assumptions:
 
-* `Ready`: what the layout has to settle, in `Settled`, `Within` and `Labelled`. For example, the table has room
-  for exactly `count` rows and the spare ones, no more than 1170 rows are needed, every header ends inside the
-  file, and one loaded section with the name `.note.gnu.build-id` starts with the build ID.
+* `Ready`: what the layout has to settle, in `Given`, `Rowed` and `Labelled`. For example, the table has room
+  for exactly `count` rows and the spare ones, no more than 1170 rows are needed, and one loaded section with the
+  name `.note.gnu.build-id` starts with the build ID. The RELRO range has its first page for itself and starts at
+  bytes of a LOAD. `HeaderImage.within` proves from this and stage 85 that every header ends inside the file.
 * `Shaped`: Bald plans the section names and headers with `section_names`, `headers`, `count` and `file_size`, for a
   file that is not too large. `HeaderPlan.gives` proves from it what the writers need.
 * `Known`: the note has room for an ID of the size that the options ask for, and input sections have 32-bit numbers.

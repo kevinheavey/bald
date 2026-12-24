@@ -29,6 +29,33 @@ pub fn scan_ranks(inputs: &[Input<'_>], base: u32) -> Vec<u32> {
         .collect()
 }
 
+/// The ranks of a linker script's INPUT and GROUP entries, in order.
+pub struct EntryRanks {
+    outer: Option<u32>,
+    group: u32,
+}
+
+impl EntryRanks {
+    /// `outer` is the script's own rank if it is in a group, which its entries then join.
+    pub fn new(outer: Option<u32>) -> Self {
+        Self { outer, group: 0 }
+    }
+
+    /// The rank of the next entry, which is in the script's GROUP number `group`, or in none for zero.
+    /// `last` is the last rank taken, also by the entries of nested scripts. `None` when ranks run out.
+    pub fn next(&mut self, group: u32, last: &mut u32) -> Option<u32> {
+        let previous = self.group;
+        self.group = group;
+        if self.outer.is_some() {
+            return self.outer;
+        }
+        if group == 0 || group != previous {
+            *last = last.checked_add(2)?;
+        }
+        Some(*last)
+    }
+}
+
 /// The base for inputs read after `preceding` (a plugin's or `.deplibs`
 /// libraries): past every command-line rank and every one of theirs.
 pub fn rank_after(preceding: &[RawInput<'_>]) -> u32 {

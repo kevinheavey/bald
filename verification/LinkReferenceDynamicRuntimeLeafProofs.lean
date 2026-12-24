@@ -8,8 +8,7 @@ namespace LinkReference.Dynamic.RuntimeCompare.Leaf
 open Relr.Dynamic.Tls (Module Block lookup initialMemory)
 open Relr.Dynamic.Mixed (Image)
 
-variable {j : Job} {b : ByteArray} {e : Export} {m : Module} {o : Image}
-  {k : Nat} {v : Template}
+variable {b : ByteArray} {e : Export} {m : Module} {o : Image} {k : Nat} {v : Template}
 
 theorem reassign (h : Exported m o e k) (id delta : Nat) :
     lookup [{m with id,delta}] e.name = some ⟨e.name,id,delta,k⟩ := by
@@ -44,12 +43,5 @@ theorem observe (h : Exported m o e k) (extent : Extent m v) (bound : k+e.size �
   intro f
   rw [← init,← Relr.Dynamic.Tls.initialized layout live f]
   simp [Relr.Store.read,lt]
-
-theorem equivalent (p : Comparison j b) (member : e ∈ j.exports) :
-    ∃ off, off+e.size ≤ p.block.size ∧
-      Observed p.left.mod p.left.obj p.block e off ∧
-      Observed p.right.mod p.right.obj p.block e off := by
-  obtain ⟨_,_,d,_,_,bound,l,r⟩ := p.same e member
-  exact ⟨d.value,bound,observe l p.first bound,observe r p.second bound⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Leaf

@@ -306,7 +306,7 @@ impl CodeOrder<'_, '_> {
                 files,
                 resolution,
                 object_profiles,
-                text_edges,
+                (text_edges, self.warn_missing.then_some(self.dsos)),
                 self.folded,
                 placements,
             )?;
@@ -794,6 +794,10 @@ fn shuffle_plans(
     outsecs: &OutSecs,
 ) {
     for plan in plans {
+        // Each is one function, which crti.o starts and crtn.o ends.
+        if matches!(outsecs.secs[plan.out_sec].name.as_ref(), b".init" | b".fini") {
+            continue;
+        }
         for group in &plan.order_groups {
             let bald_layout_script_types::ScriptOrderGroup::Unsorted(range) = group else { continue };
             let items = &mut plan.items[range.clone()];

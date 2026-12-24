@@ -5,15 +5,18 @@
 
 use bald_address_domains::FileOffset;
 use bald_arithmetic::align_up_pow2 as align_up;
-use bald_elf_types::{Arch, SHF_ALLOC};
+use bald_elf_types::{Arch, SHF_ALLOC, SHF_TLS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 
 /// Place the sections `order` names that a link does not load from file
 /// offset `off` on, advancing it. A size a script's location counter wrapped
 /// (moved backwards) leaves no file offset to place the section at.
 pub fn lay_out(outsecs: &mut [OutputSection], order: &[OutputSectionId], off: &mut u64) -> anyhow::Result<()> {
+    let loaded = *off;
+    let mut past = false;
     for &i in order {
         let section = &mut outsecs[i];
+        past |= empty_past(section, loaded);
         if section.flags & SHF_ALLOC == 0 && !section.is_nobits() {
             let start = off.checked_next_multiple_of(section.align.max(1));
             let Some((start, end)) = start.and_then(|start| Some((start, start.checked_add(section.size)?))) else {
@@ -29,7 +32,32 @@ pub fn lay_out(outsecs: &mut [OutputSection], order: &[OutputSectionId], off: &m
             section.offset = FileOffset::new(*off);
         }
     }
+    if past {
+        keep_in_file(outsecs, order, loaded);
+    }
     Ok(())
+}
+
+/// Whether a loaded section without bytes in the file lies past `end`.
+fn empty_past(section: &OutputSection, end: u64) -> bool {
+    section.offset.get() > end
+        && section.flags & SHF_ALLOC != 0
+        && (section.size == 0 || section.is_nobits() && section.flags & SHF_TLS != 0)
+}
+
+/// Move the sections of [`empty_past`] back: `strip` and `objcopy` refuse a
+/// section or a PT_TLS past the end of the file. Their offset stays congruent
+/// to their addresses, as PT_TLS needs.
+#[cold]
+fn keep_in_file(outsecs: &mut [OutputSection], order: &[OutputSectionId], end: u64) {
+    let past = order.iter().map(|&i| &outsecs[i]).filter(|section| empty_past(section, end));
+    let align = past.map(|section| section.align).fold(1, u64::max);
+    for &i in order {
+        let section = &mut outsecs[i];
+        if empty_past(section, end) {
+            section.offset = FileOffset::new(end - end % align);
+        }
+    }
 }
 
 /// The room after a debug section of `size` bytes.

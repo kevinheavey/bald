@@ -1,5 +1,6 @@
 //! What a target's C compiler and linker accept, for the relink fuzzer's
 //! generated programs.
+pub mod elf;
 pub mod text;
 pub mod wasm;
 
@@ -54,6 +55,14 @@ pub struct Dialect {
     pub wasm: Option<Wasm>,
     /// Units are C++, with `bald-test-support-relink-cxx`'s constructs.
     pub cxx: bool,
+}
+
+impl Dialect {
+    /// Whether functions have what [`elf`] gives them: only ELF programs
+    /// that are C have several archives.
+    pub fn elf(&self) -> bool {
+        self.archives && self.wasm.is_none()
+    }
 }
 
 /// WebAssembly's own constructs, in units compiled as C++: inline functions

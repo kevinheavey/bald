@@ -3,7 +3,7 @@ use bald_binary_write::write_uleb128 as leb;
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_image::edit::Writes;
 use bald_wasm_room::uleb;
-use hashbrown::HashMap;
+use hashbrown::{HashMap, HashSet};
 use std::borrow::Cow;
 
 fn leb_len(value: u64) -> usize {
@@ -39,14 +39,14 @@ pub fn names_of<'a>(
 
 /// Name the functions a patch placed (`named`): the appended ones, at
 /// `appended` and past, at the end of the function names; ones that took
-/// existing slots by their names. Returns the output's new size, and where
+/// existing slots by their names; and forget those in `gone`. Returns the output's new size, and where
 /// the rewritten name section ends in the image as it was, past which every
 /// byte moves by the difference of the sizes; or neither, unchanged.
 pub fn rename(
     image: &Image<'_>,
     bytes: &[u8],
     appended: u64,
-    named: &[(u64, Cow<'_, str>)],
+    (named, gone): (&[(u64, Cow<'_, str>)], &HashSet<u64>),
     writes: &mut Writes,
 ) -> Result<(u64, Option<usize>), String> {
     let functions = u64::from(image.import_count) + appended;
@@ -54,7 +54,7 @@ pub fn rename(
         named.iter().map(|(i, n)| (*i, n.as_ref())).filter(|&(i, _)| i < functions).collect();
     let names = (image.sections.iter().copied())
         .find(|&s| s.id == 0 && bald_wasm_room::custom_name(bytes, s).is_some_and(|(n, _)| n == b"name"));
-    let Some(names) = names.filter(|_| !named.is_empty()) else {
+    let Some(names) = names.filter(|_| !named.is_empty() || !gone.is_empty()) else {
         return match named.iter().any(|&(i, _)| i >= functions) {
             false => Ok((bytes.len() as u64, None)),
             true => Err("no name section".into()),
@@ -75,13 +75,17 @@ pub fn rename(
         if id == 1 {
             let mut p = at;
             let n = uleb(bytes, &mut p).ok_or("names are unreadable")?;
-            let mut sub = Vec::new();
-            leb(&mut sub, n + added.len() as u64);
+            let (mut sub, mut left) = (Vec::new(), 0);
             for _ in 0..n {
                 let index = uleb(bytes, &mut p).ok_or("names are unreadable")?;
                 let name_len = uleb(bytes, &mut p).ok_or("names are unreadable")? as usize;
                 let old = bytes.get(p..p + name_len).ok_or("names are unreadable")?;
                 p += name_len;
+                if gone.contains(&index) {
+                    changed = true;
+                    continue;
+                }
+                left += 1;
                 let name = match existing.get(&index) {
                     Some(new) if new.as_bytes() != old => {
                         changed = true;
@@ -99,7 +103,10 @@ pub fn rename(
                 sub.extend(name.as_bytes());
             }
             rebuilt.push(1);
-            leb(&mut rebuilt, sub.len() as u64);
+            let mut count = Vec::new();
+            leb(&mut count, left + added.len() as u64);
+            leb(&mut rebuilt, (count.len() + sub.len()) as u64);
+            rebuilt.extend(count);
             rebuilt.extend(sub);
         } else {
             rebuilt.extend_from_slice(&bytes[at - 1 - leb_len(len as u64)..end]);

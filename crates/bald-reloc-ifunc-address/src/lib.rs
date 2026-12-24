@@ -1,4 +1,5 @@
-/// Direct addresses of locally bound IFUNCs use a canonical IPLT in LLD.
+/// Relocations for the address of a locally bound IFUNC, which its canonical
+/// IPLT stub provides.
 pub fn is_direct(machine: u16, kind: u32) -> bool {
     use bald_elf_types::{
         EM_X86_64, R_X86_64_8, R_X86_64_16, R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_GOTOFF64, R_X86_64_PC8,
@@ -13,6 +14,10 @@ pub fn is_direct(machine: u16, kind: u32) -> bool {
         // Absolute and TOC/PC-relative addresses; branch and ordinary GOT
         // relocations alone do not make an ELFv2 IFUNC canonical.
         return matches!(kind, 1..=9 | 26 | 38..=42 | 44 | 47..=50 | 56 | 57 | 63 | 64 | 110 | 111 | 132 | 249..=252);
+    }
+    if machine == bald_elf_types::EM_PPC {
+        // ADDR32/24/16*, REL32, UADDR32/16 and REL16*; not branches.
+        return matches!(kind, 1..=6 | 24..=26 | 249..=252);
     }
     if machine == bald_elf_types::EM_386 {
         return matches!(
@@ -86,13 +91,19 @@ pub struct Reference {
 impl Reference {
     /// Whether the IFUNC needs a canonical stub, whose address this reference gets.
     pub fn needs_stub(&self) -> bool {
-        use bald_elf_types::{EM_ARM, EM_PPC64, EM_RISCV, EM_X86_64, R_X86_64_64, R_X86_64_PLT32};
+        use bald_elf_types::{EM_AARCH64, EM_ARM, EM_PPC, EM_PPC64, EM_RISCV, EM_X86_64, R_X86_64_64, R_X86_64_PLT32};
         const R_PPC64_GOT_PCREL34: u32 = 133;
         let &Self { machine, abi, kind, lld, pic, absolute, writable } = self;
+        // An address that code computes in a PIC image can only be the stub.
+        // GNU's full-width words there take the resolver's answer otherwise.
+        let code = pic && !absolute;
         let direct = is_direct(machine, kind)
             && match machine {
-                EM_ARM => lld,
-                EM_PPC64 => lld && abi == 2 || abi != 2 && !pic && !absolute,
+                EM_ARM => lld || code,
+                EM_AARCH64 => lld || !pic || code,
+                EM_PPC => !lld && code,
+                EM_PPC64 if abi == 2 => lld || code,
+                EM_PPC64 => !pic && !absolute,
                 _ => true,
             };
         // LLD's ELFv2 PC-relative GOT loads publish the stub, including the

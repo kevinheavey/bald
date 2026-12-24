@@ -188,8 +188,12 @@ fn diagnose_undefined<'link>(
     );
     let mut warnings = Vec::new();
     let mut reports = Vec::new();
-    let mut gnu_pending = Vec::new();
+    let (mut gnu_pending, mut gnu_hidden) = (Vec::new(), Vec::new());
     let lines = bald_undefined_references::lines::LineCache::new(inputs.ld_lld);
+    let references = |sites| {
+        let symbol = |name: &[u8]| diagnostics.symbol(name).into();
+        bald_undefined_references::lld_references(inputs.files, (sites, &lines), symbol)
+    };
     for (index, reference, visibility) in candidates {
         let global = &globals[index.index()];
         // A --defsym alias may have defined this name after classification.
@@ -222,8 +226,16 @@ fn diagnose_undefined<'link>(
             // lld: "undefined hidden symbol: p" and who refers to it; GNU ld:
             // "hidden symbol `p' isn't defined".
             let (kind, name) = (visibility_name(visibility), diagnostics.symbol(global.name()));
+            let sites = locations.get(&index);
             let text = if !inputs.ld_lld {
-                format!("{kind} symbol `{name}' isn't defined")
+                // After the references, as GNU ld has it.
+                gnu_pending.extend(
+                    sites.into_iter().flat_map(|s| s.sites.iter().enumerate()).map(|(n, &site)| (site, n, index, 0)),
+                );
+                gnu_hidden.push(format!("{kind} symbol `{name}' isn't defined"));
+                continue;
+            } else if let Some(sites) = sites {
+                format!("undefined {kind} symbol: {name}{}", references(sites))
             } else if let DiagnosticOrigin::File(file) = reference {
                 format!("undefined {kind} symbol: {name}\n>>> referenced by {}", inputs.files[file.index()].name)
             } else {
@@ -253,13 +265,9 @@ fn diagnose_undefined<'link>(
             continue;
         }
         let text = match (inputs.ld_lld, reference, locations.get(&index)) {
-            (true, DiagnosticOrigin::File(_), Some(sites)) => format!(
-                "undefined symbol: {}{}",
-                diagnostics.symbol(global.name()),
-                bald_undefined_references::lld_references(inputs.files, (sites, &lines), |name| {
-                    diagnostics.symbol(name).into()
-                })
-            ),
+            (true, DiagnosticOrigin::File(_), Some(sites)) => {
+                format!("undefined symbol: {}{}", diagnostics.symbol(global.name()), references(sites))
+            }
             (false, DiagnosticOrigin::File(_), Some(sites)) => {
                 let bucket = match inputs.undef_action {
                     _ if unwaivable => 0,
@@ -305,6 +313,7 @@ fn diagnose_undefined<'link>(
             _ => reports.push(text),
         }
     }
+    errors.extend(gnu_hidden.into_iter().map(|text| ResolveError::new(ResolveErrorKind::UndefinedNonDefault, text)));
     for text in warnings {
         diagnostics.warn(format_args!("{text}"));
     }
@@ -360,6 +369,9 @@ pub fn resolve_finish<'link>(
         wrap,
         script: script_layout,
     } = *options;
+    if !relocatable {
+        bald_elf_reserved_symbols::check_table_bases(&mid, files, symbols.ld_lld, pic && !allow_multiple_definitions)?;
+    }
     let script_layout = script_layout.as_deref();
     // With no replacing SECTIONS script, define the standard image bounds.
     let standard_symbols = script_layout.is_none_or(|script| script.insert().is_some() || script.default_precedes);
@@ -413,7 +425,7 @@ pub fn resolve_finish<'link>(
         bald_resolve_wrap_metadata::apply(par, files, wrap, &file_globals, &mut shards, name_hash_keys, &mut globals);
     }
     let default_bounds = gnu_bounds.then(|| {
-        bald_resolve_defsym::default_bounds(
+        bald_resolve_assign::default_bounds(
             &mut shards,
             &mut globals,
             name_hash_keys,

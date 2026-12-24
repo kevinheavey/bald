@@ -2,23 +2,34 @@
 use anyhow::{Result, bail};
 use bald_elf_types::{EM_ARM, SHF_LINK_ORDER};
 use bald_input_types::ObjectFile;
-use bald_script_claim::Claim;
+use bald_script_claim::{Claim, FileClaims};
 use bald_script_sections::{Command, Place, Sections};
+
+/// What `script` claims of `obj`, for [`place`].
+#[inline]
+pub fn claims<'a, 'f>(script: Option<&'a Sections>, obj: &ObjectFile<'f>) -> Option<FileClaims<'a, 'f>> {
+    script.map(|script| FileClaims::new(script, obj.origin.source(obj.name)))
+}
 
 #[inline(always)]
 pub fn place<'a, const COMMON: bool>(
-    script: Option<&'a Sections>,
+    claims: &mut Option<FileClaims<'a, '_>>,
     obj: &ObjectFile<'_>,
     index: usize,
     name: &[u8],
 ) -> Result<Option<Place<'a>>> {
-    let Some(script) = script else {
+    let Some(claims) = claims else {
         return Ok(None);
     };
+    let script = claims.script();
     let section = &obj.sections[index];
     let arm_exidx = obj.e_machine == EM_ARM && section.sh_type == 0x7000_0001;
     let name = if script.lld && arm_exidx { b".ARM.exidx".as_slice() } else { name };
-    let own = bald_layout_bin_names::script_place::<COMMON>(script, obj, name, section.sh_flags);
+    let own = if COMMON {
+        bald_layout_bin_names::script_place::<COMMON>(script, obj, name, section.sh_flags)
+    } else {
+        claims.place(name, section.sh_flags)
+    };
     if own == Some(Place::Discard) || section.sh_flags & SHF_LINK_ORDER == 0 {
         return Ok(own);
     }
@@ -31,7 +42,7 @@ pub fn place<'a, const COMMON: bool>(
             break;
         };
         let target_name = obj.section_name(target);
-        if script.place(source, target_name, target.sh_flags) == Some(Place::Discard) {
+        if claims.place(target_name, target.sh_flags) == Some(Place::Discard) {
             // ARM unwind entries disappear with their described code, even
             // when a preceding output statement placed the index explicitly.
             if let Some(Place::Into { rank, .. }) = own

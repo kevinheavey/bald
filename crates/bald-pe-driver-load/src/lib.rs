@@ -22,7 +22,7 @@ use bald_pe_extract_types::{
     COMPACT_INPUT_ARENA_BLOCK, COMPACT_INPUT_ARENA_MIN_FILES, CompletedExtraction, ExportRoots, ExtractionCache,
     MemberRewrite,
 };
-use bald_pe_library_machine::coff_data_machine;
+use bald_pe_library_machine::{archived_bitcode_machine, bitcode_machine, coff_data_machine};
 use bald_pe_write_plan::{SUBSYSTEM_CONSOLE, SUBSYSTEM_GUI};
 pub fn load<'link>(
     par: &bald_par::Par,
@@ -238,11 +238,12 @@ pub fn load<'link>(
             // CMake/windres also names COFF objects `.res`; only resource magic selects conversion.
             resource_paths.push((path, data));
         } else if (!pe_args.lld_link || pe_args.lld_mingw) && bald_pe_dll_import::is_dll(data) {
-            // GNU reads direct DLL providers after ordinary archives; repeated DLLs add nothing.
+            // GNU reads direct DLL providers after ordinary archives, and repeated DLLs add nothing;
+            // LLD reads each in its place.
             let imports = bald_pe_dll_import::import_library_for(data, pe_args.machine)
                 .map_err(|e| ctx(e, format!("cannot import from {}", path.display())))?;
             if let Some(imports) = imports
-                && !dlls.iter().any(|(name, _, _)| *name == imports.name)
+                && (lld || !dlls.iter().any(|(name, _, _)| *name == imports.name))
             {
                 // i386's undecorated exports, which a stdcall or fastcall reference may import.
                 dll_cdecl.extend(
@@ -253,7 +254,14 @@ pub fn load<'link>(
                         .map(|name| [b"_".as_slice(), name.as_slice()].concat()),
                 );
                 let archive = input_context.storage().retain(imports.archive).as_slice();
-                dlls.push((imports.name, path, archive));
+                if lld {
+                    direct_dll_paths.insert(bald_input_file_name::of_path(&path).into_owned());
+                    object_paths.push(path);
+                    object_datas.push(archive);
+                    object_modes.push(InputMode::default());
+                } else {
+                    dlls.push((imports.name, path, archive));
+                }
             }
         } else {
             // GNU archive occurrences are distinct scan events.
@@ -300,7 +308,12 @@ pub fn load<'link>(
     let ltcg = msvc::prepare((par, input_context), request, lib_dirs, definition, staged, implicit_ltcg, phase)?;
     let msvc_weak = pe_args.msvc_weak_defaults(ltcg.direct);
     let first = |is: fn(&[u8]) -> bool| datas.iter().filter(|d| is(d)).find_map(|d| coff_data_machine(d));
-    let machine = pe_args.machine.or_else(|| first(bald_coff::is_coff).or_else(|| first(coff_archive::is_archive)));
+    // Bitcode names its machine too: i386 decorates --wrap names, the entry and helpers.
+    let machine = (pe_args.machine)
+        .or_else(|| first(bald_coff::is_coff))
+        .or_else(|| datas.iter().find_map(|data| bitcode_machine(data)))
+        .or_else(|| first(coff_archive::is_archive))
+        .or_else(|| datas.iter().find_map(|data| archived_bitcode_machine(data)));
     let mut i386 = machine == Some(bald_coff_types::IMAGE_FILE_MACHINE_I386);
     let gnu_underscore = gnu && pe_args.leading_underscore == Some(true);
     let mut prefix = i386 || gnu_underscore;
@@ -429,7 +442,7 @@ pub fn load<'link>(
     let (optional_start, imported_directives) = (command_directives.len(), whole_directives.len());
     for (name, object) in inputs::driver_optional_includes(
         par,
-        lld,
+        (lld, pe_args.auto_import.unwrap_or(true)),
         &pe_args.include_optional,
         undefined.iter().map(|name| name.as_bytes()).chain(script_requests.iter().map(Vec::as_slice)),
         &pe_args.include_glob,
@@ -445,7 +458,7 @@ pub fn load<'link>(
     bald_pe_command_symbols::append_alias_directives(&mut command_directives, defsym_aliases, gnu);
     let source_input_count = paths.len();
     if !command_directives.is_empty() || !whole_directives.is_empty() || !defsyms.is_empty() {
-        let machine = pe_args.machine.or_else(|| {
+        let object_machine = pe_args.machine.or_else(|| {
             datas
                 .iter()
                 .filter(|data| coff::is_coff(data))
@@ -455,7 +468,7 @@ pub fn load<'link>(
                 })
                 .find(|machine| *machine != IMAGE_FILE_MACHINE_UNKNOWN)
         });
-        let machine = if let Some(machine) = machine {
+        let machine = if let Some(machine) = object_machine {
             machine
         } else if let Some((data, path)) = datas.iter().zip(&paths).find(|(data, _)| bald_llvm_lto::is_bitcode(data)) {
             lto.parse(par, path.display().to_string(), data)?.header.machine
@@ -466,6 +479,7 @@ pub fn load<'link>(
                 .iter()
                 .filter(|data| coff_archive::is_archive(data))
                 .find_map(|data| coff_data_machine(data))
+                .or(machine)
                 .unwrap_or(IMAGE_FILE_MACHINE_AMD64)
         };
         if !command_directives.is_empty() || !whole_directives.is_empty() {
@@ -657,7 +671,7 @@ pub fn load<'link>(
                 continue;
             }
             let original_objects = if let Some(stage) = &mut late_wrapping {
-                Some(stage.rewrite(&mut objects, |data| lto.is_summary(data) || lto.is_generated(data))?)
+                Some(stage.rewrite(&mut objects, |data| lto.is_generated(data), |data| lto.wrapped_summary(data))?)
             } else {
                 None
             };
@@ -739,7 +753,12 @@ pub fn load<'link>(
                         no_default_excludes: pe_args.no_default_excludes,
                     },
                 },
-                (&imports, pe_args.force_unresolved || request.noinhibit_exec || request.ignore_ir_undefined),
+                bald_pe_lto_policy::Unresolved {
+                    imports: &imports,
+                    allowed: pe_args.force_unresolved || request.noinhibit_exec || request.ignore_ir_undefined,
+                    demangle: !pe_args.no_demangle && request.diagnostics.demangles(),
+                    error_limit: (request.diagnostics.error_limit(), gnu || request.ld_lld || pe_args.lld_mingw),
+                },
             )? {
                 if !lto.gnu_ld() && native_before_lto.is_none() {
                     native_before_lto = Some(
@@ -782,6 +801,7 @@ pub fn load<'link>(
         });
     };
     drop(late_wrapping);
+    warnings.extend(lto.take_warnings().into_iter().map(Into::into));
     let mut imports = imports;
     if !direct_dll_paths.is_empty() {
         for import in &mut imports {

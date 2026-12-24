@@ -64,9 +64,9 @@ impl Span<JumpSize> {
 }
 
 impl Definition<'_> {
-    /// A moved function keeps its exported address. Only the forwarding
-    /// jump occupies that entry. The ordinary symbol describes the full
-    /// implementation at its new address, where a debugger should stop.
+    /// The ordinary symbol of a moved function, which describes the full
+    /// implementation at its new address, where a debugger should stop, and
+    /// what its old address holds: only the forwarding jump.
     pub(super) fn rows(
         &self,
         offset: u32,
@@ -92,19 +92,4 @@ impl Definition<'_> {
         }
         Ok((entry, exported))
     }
-}
-
-/// How the table names the jump a moved function `f` leaves: `f@plt`, as
-/// binutils and debuggers name other stubs that only go on to `f`.
-pub(super) const JUMP: &[u8] = b"@plt";
-
-/// The local entry for the jump at `exported`, the function's own address, if
-/// `entry` says the function's body is elsewhere. Without one, tools take the
-/// jump for part of the function before it.
-pub(super) fn jump(entry: &Symbol, exported: &Symbol) -> Option<Symbol> {
-    (entry.kind() == STT_FUNC && entry.value != exported.value).then_some(Symbol {
-        info: (STB_LOCAL << 4) | STT_FUNC,
-        other: 0,
-        ..*exported
-    })
 }

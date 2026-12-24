@@ -39,26 +39,26 @@ theorem scan_rows_keeps {T C : Type} (hooks : Rows T C) (cx : FileCx) (shndx : S
   unfold scan_rows
   simp only [rh,flag,lift,bind_ok,bind_tc_ok]
   suffices all : ∀ k, ∀ (i : Std.Usize) t out, i.val + k = count rows → keep i.val t out →
-      ∃ t' out', scan_rows_loop0 hooks cx t cx.file cx.shared cx.has_ifuncs shndx rows alloc_ out
+      ∃ t' out', scan_rows_loop hooks cx t cx.file cx.shared cx.has_ifuncs shndx rows alloc_ out
         (decide (h.sh_flags &&& 2#u64 = 0#u64)) i = ok (.Ok (),t',out') ∧ keep (count rows) t' out' from
     all (count rows) 0#usize t out (Nat.zero_add _) start
   intro k
   induction k using Nat.strong_induction_on with
   | _ k ih =>
     intro i t out at_ now
-    unfold scan_rows_loop0
+    unfold scan_rows_loop
     by_cases done_ : i.val < count rows
     swap
     · have over : ¬i < len := by change ¬i.val < len.val; omega
       have : i.val = count rows := by omega
       refine ⟨t,out,LoopRounds.last ?_,this ▸ now⟩
-      simp only [scan_rows_loop0.body,scan_rows_loop0_loop0,rl,over,ite_false,uncurry,bind_ok,bind_tc_ok,ite_true]
+      simp only [scan_rows_loop.body,rl,over,ite_false,uncurry,bind_ok,bind_tc_ok,ite_true]
     · obtain ⟨n,t',out',run,pos,room,next⟩ := step t out i done_ now
       obtain ⟨j,add,add',vj⟩ := Straight.plusSize i n (by omega)
       have more : i < len := by change i.val < len.val; omega
       obtain ⟨t2,out2,rest,last_⟩ := ih (count rows - j.val) (by omega) j t' out' (by omega) (by rw [vj]; exact next)
-      refine ⟨t2,out2,(LoopRounds.more ?_).trans (by unfold scan_rows_loop0 at rest; exact rest),last_⟩
-      simp only [scan_rows_loop0.body,scan_rows_loop0_loop0,rl,more,ite_true,run,add,add',uncurry,lift,bind_ok,bind_tc_ok,
+      refine ⟨t2,out2,(LoopRounds.more ?_).trans (by unfold scan_rows_loop at rest; exact rest),last_⟩
+      simp only [scan_rows_loop.body,rl,more,ite_true,run,add,add',uncurry,lift,bind_ok,bind_tc_ok,
         core.result.Result.Insts.CoreOpsTry.branch,Bool.false_eq_true,ite_false]
 
 /-- The hooks that the loop gets for x86-64 in a link without an IFUNC. -/

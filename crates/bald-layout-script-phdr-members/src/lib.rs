@@ -601,3 +601,16 @@ fn has_input_bytes(plan: &ScriptSecPlan) -> bool {
             || matches!(item, ScriptItem::Data { size, .. } if *size > 0)
     })
 }
+/// Where a LOAD whose first member is `first` has the bytes of `member`, by load address.
+#[inline(always)]
+pub fn member_offset(first: &OutputSection, member: &OutputSection) -> u64 {
+    first.offset.get().wrapping_add(member.lma.get().wrapping_sub(first.lma.get()))
+}
+/// The file offset at which the LOAD of these `members` maps `section`, which is in no segment itself (`:NONE`) but
+/// lies below bytes the LOAD goes on to.
+#[cold]
+pub fn inside_load(outputs: &[OutputSection], members: &[usize], section: usize) -> Option<u64> {
+    let (first, section) = (&outputs[*members.first()?], &outputs[section]);
+    let last = members.iter().map(|&m| &outputs[m]).rfind(|o| o.size != 0 && !o.is_nobits())?;
+    (section.size != 0 && first.lma <= section.lma && section.lma < last.lma).then(|| member_offset(first, section))
+}

@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use bald_address_domains::FileOffset;
 use bald_error::{InternalErrorExt as _, implementation::integer_context as int_context};
-use bald_input_types::FileRef;
+use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::OutputSection;
 use bald_output_apply_types::{Job, JobGap, JobSpan, OutputRange, prefetch_job_source};
 use rayon::prelude::*;
@@ -51,6 +51,30 @@ pub fn validate_jobs(
         }
         Ok(())
     })
+}
+
+/// The copy job of an input section that keeps `size` bytes at `offset` in its output section.
+/// It lies inside that section. That no other section has the same bytes is up to the layout.
+#[inline]
+pub fn placed_job(
+    section: InputSectionId,
+    offset: u64,
+    size: u64,
+    output_section: &OutputSection,
+    output: ValidatedOutput,
+) -> Result<Job> {
+    let end = offset.checked_add(size).internal_context("internal error: fresh copy-job range overflows")?;
+    if end > output_section.size {
+        return Err(bald_error::internal("internal error: fresh copy job extends outside its output section"));
+    }
+    let start = output_section
+        .offset
+        .checked_add(offset)
+        .internal_context("internal error: fresh copy-job output range overflows")?;
+    let range = output.range(start, size)?;
+    let addr =
+        output_section.addr.checked_add(offset).internal_context("internal error: fresh copy-job address overflows")?;
+    Ok(Job { section, output: range, addr })
 }
 
 pub fn validate_spans(
