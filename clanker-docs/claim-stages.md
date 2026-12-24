@@ -8,8 +8,54 @@ about plain records and not about translated Rust, and is computed. A test runs 
 | --- | --- | --- | --- |
 | Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Ready to prove |
 | Slots (123) | `Slots.Claim` in [SlotStage](../verification/SlotStage.lean) | [slot_stage.py](../verification/slot_stage.py) | Ready to prove |
-| Dynamic tables (124) | | | Next |
-| Layout (125) | | | |
+| Dynamic tables (124) | Written by stream 124 | | |
+| Layout (125) | Written by stream 125 | | |
+| Contents (126), selection (122), unwinding (127), arguments (128) | | | Next, in this order |
+
+## The join
+
+[ClaimStages](../verification/ClaimStages.lean) proves `SystemEquivalentIf` for every `Pipeline` whose stages meet their claims (`join`). A pipeline has
+five functions: `select`, `scan`, `place`, `write` and `finish`. The claims compare what they return with the reference's `Selection`, `Slots` and `Places` through
+`Meanings`, which the streams fill in. Still to be shown for Bald is that its [driver](aeneas.md#the-elf-driver) is such a pipeline.
+
+- A claim starts from `Ready`: what the earlier stages have established. No stage needs to know how another one is proved.
+- `Owes` says that a stage delivers its conditions about each file that `write` returns. 124, 126 and 127 each write a zone of their own, so their
+  statements should be about every file with their bytes in it. `write` then only has to put the zones together.
+- `Refuses` is about the whole link. Bald refuses a use of `__tls_get_addr` that nothing defines only when it writes the section.
+- `Meanings.on` limits the links, for example to those without two names of the same hash.
+
+### Who owes which condition
+
+`owners` lists each condition of `Case.conditions` with one stage, and `every_condition` stops compiling if the lists differ. The owner is the last stage that the condition depends on,
+so it needs facts from the others:
+
+| Condition | Owner | Needs from others |
+| --- | --- | --- |
+| `sections` | 126 | 125: address, alignment, access, thread-local template, notes, zeros. 123: a slot for each unchanged instruction. 127: nothing, since unwind records have their own condition |
+| `addresses` | 125 | 122: the kept sections are sections of the program |
+| `overlaps` | 125 | |
+| `kept sections` | 125 | 122: the roots are kept. 125 gives each kept section a place |
+| `entry point` | 125 | 122: the definition of the entry name |
+| `constructors` | 124 | 125: the parts in order without gaps, and the names at their ends. 124 writes the tags |
+| `startup routines` | 126 | 125: the parts in order. 124: DT_INIT and DT_FINI. 126 fills the gaps with NOPs |
+| `section ranges`, `startup tables` | 125 | |
+| `names of the linker` | 126 | 125: every value but those of `__rela_iplt_start` and `__rela_iplt_end`, which depend on the relocations that 126 writes |
+| `startup relocations` | 126 | 123: which functions need a resolver. 125: the place of the table |
+| `written words` | 126 | 125: slots and data that the loader fills are writable |
+| `GOT words` | 126 | 125: the GOT shares no word with a variable |
+| `unwinding` | 127 | 125: addresses of functions and of the records. 123: slots for personality routines |
+| `dynamic section`, `loader flags` | 124 | 128: the options. 121, 122: the libraries that are kept |
+| `dynamic names`, `hash tables` | 124 | 125: the places of the tables |
+| `processor features` | 126 | 79, 122: the properties of the inputs. 125: the two headers for the note |
+| `exports` | 124 | 125: symbol values. 122: which names are exported |
+| `dynamic symbols` | 124 | 123: which names a relocation asks for |
+| `copied variables` | 124 | 123: the copies. 125: their places |
+| `resolvers` | 126 | 123, and 125 for the addresses |
+| `protection` | 126 | 125: the segment and what lies in it. 126 decides which words are bound late |
+| `program headers`, `pages` | 125 | |
+
+Two more facts have no condition of their own. `File.open` has to succeed (`Completes.opens`): 124 owes tags and version tables in the right form, 125 segments that do not overlap,
+and 126 readable relocation tables. And the `Extends` of the last step belongs to [89](aeneas.md#headers-of-an-ordinary-elf-file), whose proof should hold for every kind of output.
 
 ## Shared libraries as inputs
 
