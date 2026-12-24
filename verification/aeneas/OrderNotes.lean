@@ -1,0 +1,121 @@
+import NotePlaces
+import RankFits
+
+/-! The final order of an x86-64 link in GNU mode without a script: the notes move after the sort, and the order still has all that
+the layout and RELRO need. -/
+open Aeneas Aeneas.Std Result
+namespace OrderNotes
+open bald_layout_builtin_order.bald_layout_merge_types (OutputSection OutputSectionId)
+variable {σ : Type} [bald_layout_builtin_order.Foreign σ]
+
+abbrev Placed := bald_layout_gnu_notes.bald_layout_merge_types.OutputSection
+
+/-- The same section, for the crate that moves the notes. -/
+def moved (s : OutputSection) : Placed :=
+  { «name» := s.name, flags := s.flags, sh_type := s.sh_type, script_command := s.script_command, align := s.align, size := s.size,
+    entsize := s.entsize, addr := s.addr, lma := s.lma, offset := s.offset, rank := s.rank, mbind_node := s.mbind_node,
+    inputs := s.inputs, script_name_primary := s.script_name_primary, backend_metadata := s.backend_metadata,
+    script_input_policy := s.script_input_policy }
+
+/-- A relation that holds without some elements holds with them, if they are in relation to everything. -/
+theorem with_quiet {α : Type} {R : α → α → Prop} {p : α → Bool} : ∀ {l : List α}, (l.filter p).Pairwise R →
+    (∀ a ∈ l, p a = false → ∀ b, R a b ∧ R b a) → l.Pairwise R
+  | [], _, _ => .nil
+  | a :: l, h, quiet => by
+    have rest : ∀ b ∈ l, p b = false → ∀ c, R b c ∧ R c b := fun b m => quiet b (List.mem_cons_of_mem a m)
+    cases e : p a with
+    | false =>
+      rw [List.filter_cons_of_neg (by simp [e])] at h
+      exact List.pairwise_cons.mpr ⟨fun b _ => (quiet a (List.mem_cons_self) e b).1,with_quiet h rest⟩
+    | true =>
+      rw [List.filter_cons_of_pos e,List.pairwise_cons] at h
+      refine List.pairwise_cons.mpr ⟨fun b m => ?_,with_quiet h.2 rest⟩
+      cases k : p b with
+      | true => exact h.1 b (List.mem_filter.mpr ⟨m,k⟩)
+      | false => exact (rest b m k a).2
+
+theorem find {secs : Slice OutputSection} {secs' : Slice Placed} (same : secs'.val = secs.val.map moved) (i : Nat) :
+    secs'.val[i]? = (secs.val[i]?).map moved := by rw [same,List.getElem?_map]
+
+/-- What `SectionOrder.Final` and `NotePlaces.Final` say is the same. -/
+theorem final_iff {secs : Slice OutputSection} {secs' : Slice Placed} (same : secs'.val = secs.val.map moved) (order : List OutputSectionId) :
+    SectionOrder.Final secs order ↔ NotePlaces.Final secs' order := by
+  constructor
+  · refine fun f => ⟨f.front.imp fun h s t hs ht => ?_,f.threads.imp fun h s t hs ht => ?_⟩ <;>
+    · rw [find same,Option.map_eq_some_iff] at hs ht
+      obtain ⟨u,hu,rfl⟩ := hs
+      obtain ⟨v,hv,rfl⟩ := ht
+      exact h u v hu hv
+  · refine fun f => ⟨f.front.imp fun h s t hs ht => ?_,f.threads.imp fun h s t hs ht => ?_⟩ <;>
+    exact h (moved s) (moved t) (by rw [find same,hs]; rfl) (by rw [find same,ht]; rfl)
+
+/-- The sort and the moves return an order of the same sections. Sections without memory are last, `.tbss` comes before other zero-filled
+data, and writable sections are in the order of their ranks. The notes that move are read-only. -/
+theorem arranged (total : SectionKeys.Total σ)
+    (known : ∀ n, NameTests.bytes n ∈ RankFits.tails → bald_layout_builtin_order.bald_layout_default_names.named_by_default_script n = ok true)
+    {now : Bool} {rules : bald_layout_builtin_step.plain.Rules} {T : LoadStage.Step.Section → bald_layout_builtin_step.plain.Traits}
+    (on : rules.relro = true)
+    (tests : ∀ s, bald_layout_builtin_step.relro.in_relro_for s now false = ok (T s).relro ∧
+      bald_layout_builtin_step.relro.has_lazy_header s = ok (T s).lazy)
+    (secs : Slice OutputSection) (secs' : Slice Placed) (same : secs'.val = secs.val.map moved) (order : Slice OutputSectionId)
+    (ready : ∀ i ∈ order.val, ∃ s, secs.val[i.val]? = some s ∧ SectionKeys.Ranked s ∧ SectionKeys.Sound s ∧ SectionKeys.Usual s)
+    (all : ∀ (i : Nat) (s : LoadStage.Step.Section), secs.val[i]? = some (OrderStage.sorted s) → RankFits.Ordinary now s)
+    (readonly : ∀ i ∈ order.val, NotePlaces.moves secs' i = true → ∀ s, secs.val[i.val]? = some s → s.flags &&& 1#u64 = 0#u64)
+    {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.vec.Vec Std.Usize)) (inputs : F)
+    (ranks : NotePlaces.Total (inst.call_once inputs ())) (shared : Bool) :
+    ∃ mid out, bald_layout_builtin_order.sort false secs order none 62#u16 = ok mid ∧
+      bald_layout_gnu_notes.place inst secs' mid shared inputs = ok out ∧ out.val.Perm order.val ∧
+      SectionOrder.Final secs out.val ∧ RankFits.Placed secs out.val := by
+  have ready' : SectionOrder.Ready secs order.val := fun i m => by
+    obtain ⟨s,hs,r,o,-⟩ := ready i m; exact ⟨s,hs,r,o⟩
+  obtain ⟨mid,run,perm,final⟩ := SectionOrder.sort_exact false secs order ready' fun _ => ⟨total,fun i m s hs => by
+    obtain ⟨t,ht,-,-,u⟩ := ready i m
+    rw [hs] at ht; cases ht; exact u⟩
+  have pairs := RankFits.placed total known on tests secs order mid ready all run
+  have inside : NotePlaces.Known secs' mid.val := fun i m => by
+    obtain ⟨s,hs,-⟩ := ready i (perm.subset m)
+    rw [same,List.length_map]; exact (List.getElem?_eq_some_iff.mp hs).1
+  obtain ⟨out,go,perm',stay,final'⟩ := NotePlaces.place_exact inst inputs ranks secs' mid shared inside ((final_iff same _).mp final)
+  refine ⟨mid,out,run,go,perm'.trans perm,(final_iff same _).mpr final',?_⟩
+  refine with_quiet (p := fun i => !NotePlaces.moves secs' i) (by rw [stay]; exact pairs.sublist List.filter_sublist) fun a m quiet b => ?_
+  have calm := readonly a ((perm'.trans perm).subset m) (by simpa using quiet)
+  exact ⟨fun s t hs _ ws _ => absurd (calm s hs) ws,fun s t _ ht _ wt => absurd (calm t ht) wt⟩
+
+#print axioms arranged
+
+open LoadStage in
+/-- `RelroPlace.Ahead` for such an order. The layout has to keep the size of what RELRO protects. -/
+theorem ahead (known : ∀ n, NameTests.bytes n ∈ RankFits.tails → bald_layout_builtin_order.bald_layout_default_names.named_by_default_script n = ok true)
+    {now : Bool} {rules : bald_layout_builtin_step.plain.Rules} {T : Step.Section → bald_layout_builtin_step.plain.Traits}
+    (on : rules.relro = true)
+    (tests : ∀ s, bald_layout_builtin_step.relro.in_relro_for s now false = ok (T s).relro ∧
+      bald_layout_builtin_step.relro.has_lazy_header s = ok (T s).lazy)
+    (secs : Slice OutputSection) (order : List OutputSectionId)
+    (all : ∀ (i : Nat) (s : Step.Section), secs.val[i]? = some (OrderStage.sorted s) → RankFits.Ordinary now s)
+    (pairs : RankFits.Placed secs order) {ss ss' : List Step.Section}
+    (row : order.map (fun i => secs.val[i.val]?) = ss.map fun s => some (OrderStage.sorted s))
+    (one : ss.Pairwise fun s t => RelroOrder.place (OrderStage.sorted s) = 140 → RelroOrder.place (OrderStage.sorted t) ≠ 140)
+    (still : ∀ (i : Nat) (s s' : Step.Section), ss[i]? = some s → ss'[i]? = some s' → (rules.relro && (T s).relro) = true → s'.size = s.size) :
+    RelroPlace.Ahead rules T ss ss' := by
+  have wrote (s : Step.Section) : s.flags &&& 1#u64 ≠ 0#u64 ↔ s.flags.val.testBit 0 = true := by
+    rw [ne_eq,UScalar.eq_equiv,UScalar.val_and]
+    show ¬ s.flags.val &&& 1 = 0 ↔ _
+    rw [(RankFits.bits s.flags.val).1]; cases s.flags.val.testBit 0 <;> decide
+  have small (s : Step.Section) (m : s ∈ ss) (g : LoadPlace.Guarded rules (T s)) : s.flags.val.testBit 1 = true ∧ s.flags.val.testBit 0 = true := by
+    have mem : some (OrderStage.sorted s) ∈ order.map (fun i => secs.val[i.val]?) := by rw [row]; exact List.mem_map_of_mem m
+    obtain ⟨i,-,is⟩ := List.mem_map.mp mem
+    have := (all i.val s is).small (by
+      rcases g with g|g
+      · left; rw [(tests s).1]; simp [on] at g; rw [g]
+      · right; rw [(tests s).2,g])
+    exact ⟨this.1,this.2.1⟩
+  refine ⟨fun s m _ g => (small s m g).2,fun i j s t lt hs ht _ own w guard => ?_,still⟩
+  have lives : loaded t := (OrderStage.memory t).mp (by
+    show t.flags &&& 2#u64 ≠ 0#u64
+    rw [ne_eq,UScalar.eq_equiv,UScalar.val_and]
+    show ¬ t.flags.val &&& 2 = 0
+    rw [(RankFits.bits t.flags.val).2.1,(small t (List.mem_of_getElem? ht) guard).1]; decide)
+  exact RankFits.protected_first known on tests secs order all pairs row one i j s t lt hs ht lives own ((wrote s).mpr w) guard
+
+#print axioms ahead
+end OrderNotes

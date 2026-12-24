@@ -820,14 +820,15 @@ labels = true
 parallel = true
 cases = "SectionOrderCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-script-order"]
-modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"], OrderStage = ["usual"], RelroOrder = ["sorted", "before"], NameTests = [], RankFits = ["fits", "protected_first"] }
+modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"], OrderStage = ["usual"], RelroOrder = ["sorted", "before"], NameTests = [], RankFits = ["fits", "placed", "protected_first"] }
 
 [layout-gnu-notes]
 roots = ["crate::place", "crate::move_property_after_text"]
 include = ["bald_layout_section_init::default_statement", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_elf_types::_", "bald_address_domains::_"]
 labels = true
 cases = "NotePlacesCases"
-modules = { Straight = [], LoopRounds = [], NotePlaces = ["position_exact", "place_exact", "property_exact"] }
+uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-script-order", "layout-builtin-order"]
+modules = { Straight = [], LoopRounds = [], NotePlaces = ["position_exact", "place_exact", "property_exact"], OrderNotes = ["arranged", "ahead"] }
 
 [layout-common-storage]
 roots = ["crate::pack_checked"]

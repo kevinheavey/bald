@@ -1195,8 +1195,9 @@ Two sessions share what is left:
 - **85a, layout:** glue, order, other layouts, the other fields, and the
   layout facts that [the header proof assumes](#stream-10-rust-equivalence). `RelroPlace` proves those about the start of
   PT_GNU_RELRO, but it assumes `Ahead`: protected sections come before other writable ones. `RelroOrder` derives that from the
-  key by which Bald sorts, and `RankFits` proves that each section's rank fits its protection. Open: `Ahead` for the final
-  order (the moves of notes), and `RankFits.Ordinary` from the inputs of a link.
+  key by which Bald sorts, and `RankFits` proves that each section's rank fits its protection. `OrderNotes.ahead`
+  derives `Ahead` for the order after the notes move. Open: `RankFits.Ordinary` from the inputs of a link, and that the
+  layout keeps the size of protected sections.
 - **85b, symbol values:** definitions and the thread-local block, so `resolve_general` first.
 
 These parts have no proof about Rust yet:
@@ -1206,8 +1207,8 @@ These parts have no proof about Rust yet:
   `bald-layout-builtin-segments` (the choice of the default layout and its rules), `bald-layout-assign`, `bald-layout-assign-sections` and
   `bald-layout-assign-finish`, are not translated.
 - **Order.** `OrderStage` derives `LoadStage.Usual` from the order that `SectionOrder` proves for x86-64. It still assumes
-  that the alignments are powers of two and the facts about the inputs in `SectionOrder.Ready`. In GNU mode the order in
-  which `bald-layout-gnu-notes` puts notes has no proof, and a zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
+  that the alignments are powers of two and the facts about the inputs in `SectionOrder.Ready`. `OrderNotes.arranged` covers the
+  moves of notes in GNU mode. A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
 - **Other layouts.** The general loop: scripts, chosen addresses, `-z noseparate-code`, a writable
   first LOAD, and large-model data after `.bss`.
 - **Read-only data in an executable LOAD.** `Carries` and the reference (`h.flags = partPermissions p`) ask each LOAD for

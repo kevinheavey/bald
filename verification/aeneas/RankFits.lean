@@ -287,27 +287,44 @@ theorem sorted_onto (s : bald_layout_builtin_order.bald_layout_merge_types.Outpu
 
 open LoadStage OrderStage bald_layout_builtin_order in
 open bald_layout_merge_types (OutputSection OutputSectionId) in
-/-- The clause `before` of `RelroPlace.Ahead`, for what the sort returns: no writable section that RELRO does not protect comes before one
-that it protects. At most one section has the rank of `.got.plt`. -/
-theorem protected_first (total : SectionKeys.Total σ)
+/-- The order of writable sections. -/
+abbrev Placed (secs : Slice OutputSection) (order : List OutputSectionId) : Prop :=
+  order.Pairwise fun a b => ∀ s t, secs.val[a.val]? = some s → secs.val[b.val]? = some t →
+    s.flags &&& 1#u64 ≠ 0#u64 → t.flags &&& 1#u64 ≠ 0#u64 → RelroOrder.place s ≤ RelroOrder.place t
+
+open LoadStage OrderStage bald_layout_builtin_order in
+open bald_layout_merge_types (OutputSection OutputSectionId) in
+/-- The sort puts ordinary sections in this order. -/
+theorem placed (total : SectionKeys.Total σ)
     (known : ∀ n, bytes n ∈ tails → bald_layout_default_names.named_by_default_script n = ok true)
     {now : Bool} {rules : plain.Rules} {T : Step.Section → plain.Traits} (on : rules.relro = true)
     (tests : ∀ s, relro.in_relro_for s now false = ok (T s).relro ∧ relro.has_lazy_header s = ok (T s).lazy)
     (secs : Slice OutputSection) (order out : Slice OutputSectionId)
     (ready : ∀ i ∈ order.val, ∃ s, secs.val[i.val]? = some s ∧ SectionKeys.Ranked s ∧ SectionKeys.Sound s ∧ SectionKeys.Usual s)
     (all : ∀ (i : Nat) (s : Step.Section), secs.val[i]? = some (OrderStage.sorted s) → Ordinary now s)
-    (run : sort false secs order none 62#u16 = ok out) {ss : List Step.Section}
-    (row : out.val.map (fun i => secs.val[i.val]?) = ss.map fun s => some (OrderStage.sorted s))
+    (run : sort false secs order none 62#u16 = ok out) : Placed secs out.val :=
+  RelroOrder.sorted total secs order out ready (fun i _ s hs w => by
+    obtain ⟨t,rfl⟩ := sorted_onto s
+    exact (fits known on tests t (all i.val t hs)).2 w) run
+
+open LoadStage OrderStage bald_layout_builtin_order in
+open bald_layout_merge_types (OutputSection OutputSectionId) in
+/-- The clause `before` of `RelroPlace.Ahead`: no writable section that RELRO does not protect comes before one that it protects. At
+most one section has the rank of `.got.plt`. -/
+theorem protected_first (known : ∀ n, bytes n ∈ tails → bald_layout_default_names.named_by_default_script n = ok true)
+    {now : Bool} {rules : plain.Rules} {T : Step.Section → plain.Traits} (on : rules.relro = true)
+    (tests : ∀ s, relro.in_relro_for s now false = ok (T s).relro ∧ relro.has_lazy_header s = ok (T s).lazy)
+    (secs : Slice OutputSection) (order : List OutputSectionId)
+    (all : ∀ (i : Nat) (s : Step.Section), secs.val[i]? = some (OrderStage.sorted s) → Ordinary now s)
+    (pairs : Placed secs order) {ss : List Step.Section}
+    (row : order.map (fun i => secs.val[i.val]?) = ss.map fun s => some (OrderStage.sorted s))
     (one : ss.Pairwise fun s t => RelroOrder.place (OrderStage.sorted s) = 140 → RelroOrder.place (OrderStage.sorted t) ≠ 140) :
     ∀ (i j : Nat) s t, i < j → ss[i]? = some s → ss[j]? = some t → loaded t → LoadPlace.overlay s = false → s.flags &&& 1#u64 ≠ 0#u64 →
       LoadPlace.Guarded rules (T t) → (rules.relro && (T s).relro) = true := by
   have each : ∀ s ∈ ss, Ordinary now s := fun s m => by
-    have : some (OrderStage.sorted s) ∈ out.val.map (fun i => secs.val[i.val]?) := by rw [row]; exact List.mem_map_of_mem m
+    have : some (OrderStage.sorted s) ∈ order.map (fun i => secs.val[i.val]?) := by rw [row]; exact List.mem_map_of_mem m
     obtain ⟨i,-,is⟩ := List.mem_map.mp this
     exact all i.val s is
-  have pairs := RelroOrder.sorted total secs order out ready (fun i _ s hs w => by
-    obtain ⟨t,rfl⟩ := sorted_onto s
-    exact (fits known on tests t (all i.val t hs)).2 w) run
   intro i j s t lt hs ht lives own w guard
   refine RelroOrder.before row pairs (fun s m => (fits known on tests s (each s m)).1) one (fun s m _ g => ?_) lt hs ht lives own w guard
   have g' : relro.in_relro_for s now false = ok true ∨ relro.has_lazy_header s = ok true := by
@@ -319,5 +336,6 @@ theorem protected_first (total : SectionKeys.Total σ)
   show ¬ s.flags.val &&& 1 = 0
   rw [(bits s.flags.val).1,b]; decide
 
+#print axioms placed
 #print axioms protected_first
 end RankFits
