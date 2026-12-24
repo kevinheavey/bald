@@ -1328,8 +1328,11 @@ These parts have no proof about Rust yet:
   `bald-layout-assign-section-order`) and the drivers around them, `bald-layout-assign`, `bald-layout-assign-sections` and
   `bald-layout-assign-finish`. They have to carry the results of the proved functions into the finished `Layout` unchanged.
   From there `HeaderHandover` covers the way to the header writer.
-- **Where LOADs end.** `OrdinaryStage.placed` gives `Closing` for an ordinary link that is `Stocked`. Open: `Stocked` from the
-  inputs of a link.
+- **Where LOADs end.** `OrdinaryStage.placed` gives `Closing` for an ordinary link that is `Stocked`. Two of its fields do not hold for
+  every link: `followed` (no data after `.tbss`) and `spare` (RELRO protects all writable data). In 256 links with each choice of eight kinds of
+  sections, `_end`, `_edata`, `__bss_start` and `etext` were those of GNU ld 2.42, and no loaded section was empty (`filled`). So the names are
+  right there too, but have no proof. Without `followed`, no LOAD ended after its last section, which `Ends` does not say of a LOAD that ends with
+  `.tbss`. Without `spare`, the LOAD and `_end` are at the end of the page, so `Tight` is false and `Split` needs another case.
 - **Order.** `DefaultOrder` covers the whole order of an ordinary link, and its `usable` gives what `DefaultStage.Ready` asks of
   it. Open are its assumptions about the sections (`Inputs`), which stages 83 and 84 make, and that at most one section has the
   rank of `.got.plt`. A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
