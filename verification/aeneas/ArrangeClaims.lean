@@ -4,7 +4,7 @@ import NumberedRows
 import CommandOrder
 import TlsParts
 import ThreadSections
-import SharedSections
+import LeftOut
 
 /-! Stage 83 for GNU mode. `Supplied` lists what is still assumed about Bald's `arrange`: it runs the proved binners,
 the proved sort of constructors and the proved packing of COMMON symbols, and stores their results in its tables.
@@ -30,13 +30,12 @@ structure Ran (d : BaldStage.Demand) (raw : List ByteArray) (sizes : List Nat) (
   /-- and go through the files in order, and through the sections of each file. -/
   visited : all.Pairwise fun a c => Loaded a → Loaded c → ConstructorOrder.earlier (spot (meant a)) (spot (meant c))
   /-- `meant` has the name, the flags and the size that the reference reads. -/
-  described : ∀ files, Equivalence.Contents d files → ∀ a ∈ all, Loaded a →
-    ∃ x, Equivalence.Contributes files t.job.source.input x ∧ BaldStage.Describes x (meant a)
-  /-- The reference leaves out an input if it is empty or an unwind record, or if only GNU ld keeps it with `--gc-sections`.
-  Both keep `.init` and `.fini`. -/
-  left : ∀ a ∈ all, Loaded a → meant a ∉ t.job.parts ++ t.tls →
-    (meant a).size = 0 ∨ (meant a).flags &&& 5 = 0 ∨
-      d.request.gc = true ∧ LinkObjects.startup (meant a).name (meant a).flags = false
+  described : ∀ files, Equivalence.Contents d files → ∀ a ∈ all, Loaded a → BaldStage.Shows files t.job.source.input (meant a)
+  /-- It is the part of the program, if the program has this section. -/
+  own : ∀ a ∈ all, Loaded a → ∀ r ∈ t.job.parts ++ t.tls, r.block.id = (meant a).block.id → meant a = r
+  /-- Bald drops sections with SHF_EXCLUDE and those of a group that lost, and keeps unwind records elsewhere. -/
+  wanted : ∀ a ∈ all, Loaded a → (meant a).flags &&& 0x80000000 = 0 ∧ LinkObjects.isUnwind (meant a).name = false ∧
+    b.dropped (spot (meant a)).1 (spot (meant a)).2 = false
   kept : Kept d sizes s m b t out last all meant mine tail
   /-- Each input has a row with its slot. Without a sort it is the row of the binner (`PlacedClasses.class_placed`).
   After one, `StoredOffsets.store_exact` stored the offset that `OffsetAssign.assign_exact` gave. -/
@@ -139,13 +138,19 @@ theorem Ran.known {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)} {li
   obtain ⟨_,_,_,_,decoded,rfl,_,_,_,_,_,_,parts⟩ := knows.world
   exact fun p mp => (decoded.known (parts p (List.mem_append_left _ mp)).1).imp id fun h => ⟨h.1,h.2 files contents⟩
 
+theorem Ran.shown (R : Ran d raw sizes s m b t) (files : List ByteArray) (contents : Equivalence.Contents d files) :
+    ∀ a ∈ R.all, Loaded a → ∃ x, Equivalence.Contributes files t.job.source.input x ∧ BaldStage.Describes x (R.meant a) := fun a ma la =>
+  (R.described files contents a ma la).described (R.kept.means a ma la).plain.1
+
 theorem Ran.delivered {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)} {live : Nat → Nat → Bool} (R : Ran d raw sizes s m b t)
     (knows : Knows x d raw us m b live t) (scanned : Scanned t) {files : List ByteArray} (contents : Equivalence.Contents d files)
-    (separate : Equivalence.Separate d.request.gc files t.job.source.input) :
+    (separate : Equivalence.Separate d.request.gc files t.job.source.input)
+    (left : ∀ a ∈ R.all, Loaded a → R.meant a ∉ t.job.parts ++ t.tls →
+      (R.meant a).size = 0 ∨ (R.meant a).flags &&& 5 = 0 ∨ d.request.gc = true ∧ LinkObjects.startup (R.meant a).name (R.meant a).flags = false) :
     Delivered d sizes s m b t R.out R.last R.all R.meant R.mine R.tail where
   toKept := R.kept
-  spare a ma la gone p mp near live := R.kept.spare separate (R.described files contents) (R.known knows contents) ma la ((R.left a ma la gone).imp id (·.imp id (·.1))) mp near live
-  usual a ma la o at_ := R.kept.usual separate (R.described files contents) (R.known knows contents) ma la at_
+  spare a ma la gone p mp near live := R.kept.spare separate (R.shown files contents) (R.known knows contents) ma la ((left a ma la gone).imp id (·.imp id (·.1))) mp near live
+  usual a ma la o at_ := R.kept.usual separate (R.shown files contents) (R.known knows contents) ma la at_
   alone := R.alone knows.selects
   threads := knows.selects.kinds.1
   tables := TableRows.tables R.small (fun k => (R.rows k).elim (fun h => TableRows.rows_binned R.kept h.1 h.2) id) fun p _ q n mq me es => R.rest _ q n mq me es
@@ -171,7 +176,7 @@ theorem Ran.delivered {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)}
       exact ⟨[],by rw [none_],.nil,fun x mx => by cases mx⟩
     obtain ⟨p,mp,live,yes,is⟩ := some_
     have held := fun p mp yes => R.held p mp (.inr yes)
-    obtain ⟨home,filled⟩ := R.kept.routine separate (R.described files contents) (R.known knows contents) R.left knows.selects.kinds.1 held mn mp live yes is
+    obtain ⟨home,filled⟩ := R.kept.routine separate (R.shown files contents) (R.known knows contents) left knows.selects.kinds.1 held mn mp live yes is
     refine routines_delivered (List.nodup_append.mp unique).1 R.once (R.out p.block.id) (fun q mq live yes is => ?_) filled ?_
     · have near := home q mq live yes is
       exact ⟨near,near ▸ held q mq yes⟩
@@ -200,7 +205,16 @@ theorem whole {s : Stages σ} (supplied : Supplied s) : ∀ files args d xs raw 
     obtain ⟨_,_,_,_,_,rfl,same,_⟩ := knows.world
     exact same
   obtain ⟨files,contents,separate⟩ := u.separate same
-  exact ⟨_,_,binned_of_rows (rows_of_delivered (R.delivered knows scanned contents separate)),R.zeros⟩
+  have left : ∀ a ∈ R.all, Loaded a → R.meant a ∉ t.job.parts ++ t.tls → (R.meant a).size = 0 ∨ (R.meant a).flags &&& 5 = 0 ∨
+      d.request.gc = true ∧ LinkObjects.startup (R.meant a).name (R.meant a).flags = false := fun a ma la gone => by
+    obtain ⟨keep,code,kept⟩ := R.wanted a ma la
+    have stands := R.stands a ma la
+    refine u.left knows.selects contents (R.described files contents a ma la) (R.kept.means a ma la).plain.1 keep code
+      ⟨_,_,?_,stands.id,kept⟩ (R.own a ma la) gone
+    obtain ⟨_,_,_,here,_⟩ := stands.real
+    rw [u.read.length_eq]
+    exact (List.getElem?_eq_some_iff.mp here).1
+  exact ⟨_,_,binned_of_rows (rows_of_delivered (R.delivered knows scanned contents separate left)),R.zeros⟩
 
 /-- Bald's tables have rows for sections with contents and for COMMON symbols only. -/
 def Tidy (s : Stages σ) : Prop :=
