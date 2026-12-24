@@ -55,6 +55,8 @@ structure Symbol where
   extended : Bool
   value : Nat
   size : Nat
+  /-- `--defsym` gave the name the address of another one, plus a number. -/
+  same : Option (List Nat × Int) := none
   deriving Inhabited, Repr
 
 structure Reloc where
@@ -98,13 +100,49 @@ def readSymbols (b : ByteArray) (sections : Array Section) : Array Symbol :=
       let p := t.offset+24*i
       let extended := num b (p+6) 2 == 0xffff
       ⟨text b (names + num b p 4),byte b (p+4) / 16,byte b (p+4) % 16,
-        if extended then num b (wide.getD 0+4*i) 4 else num b (p+6) 2,extended,num b (p+8) 8,num b (p+16) 8⟩
+        if extended then num b (wide.getD 0+4*i) 4 else num b (p+6) 2,extended,num b (p+8) 8,num b (p+16) 8,none⟩
+
+/-- A number in groups of 7 bits, lowest first, where the highest bit of a byte says that more follow: its value, its
+number of bits, and the place behind it. -/
+def leb (b : ByteArray) : (fuel p : Nat) → Nat × Nat × Nat
+  | 0, p => (0,0,p)
+  | fuel+1, p => if byte b p < 128 then (byte b p,7,p+1) else
+    let (v,n,q) := leb b fuel (p+1)
+    (byte b p-128+128*v,n+7,q)
+
+/-- The same with a sign, if `present`. -/
+def sleb (b : ByteArray) (present : Bool) (p : Nat) : Int × Nat :=
+  if !present then (0,p) else
+    let (v,n,q) := leb b 10 p
+    (if v < 2^(n-1) then v else (v : Int)-2^n,q)
+
+/-- The compact relocations of SHT_CREL. Each has the differences to the one before it. The low bits of its first byte say which
+of symbol, kind and addend follow, and the other bits belong to the offset. -/
+def readCompact (b : ByteArray) (addends : Bool) (shift : Nat) : (count p offset symbol kind : Nat) → (addend : Int) → List Reloc
+  | 0, _, _, _, _, _ => []
+  | count+1, p, offset, symbol, kind, addend =>
+    let bits := if addends then 3 else 2
+    let first := byte b p
+    let (more,_,q) := if first < 128 then (0,0,p+1) else leb b 10 (p+1)
+    let offset := (offset+first%128/2^bits+more*2^(7-bits)) % 2^64
+    let (x,q) := sleb b (first % 2 == 1) q
+    let (y,q) := sleb b (first / 2 % 2 == 1) q
+    let (z,q) := sleb b (addends && first / 4 % 2 == 1) q
+    let symbol := (symbol+x).toNat
+    let kind := (kind+y).toNat
+    let addend := signed ((addend+z) % 2^64).toNat
+    ⟨offset*2^shift % 2^64,kind,symbol,addend⟩ :: readCompact b addends shift count q offset symbol kind addend
 
 def readRelocs (b : ByteArray) (sections : Array Section) (s : Nat) : List Reloc :=
-  (sections.toList.filter fun t => t.kind == 4 && t.info == s).flatMap fun t =>
-    (List.range (t.size/24)).map fun i =>
-      let p := t.offset+24*i
-      ⟨num b p 8,num b (p+8) 4,num b (p+12) 4,signed (num b (p+16) 8)⟩
+  (sections.toList.filter fun t => t.info == s).flatMap fun t =>
+    if t.kind == 4 then
+      (List.range (t.size/24)).map fun i =>
+        let p := t.offset+24*i
+        ⟨num b p 8,num b (p+8) 4,num b (p+12) 4,signed (num b (p+16) 8)⟩
+    else if t.kind == 0x40000014 then
+      let (head,_,p) := leb b 10 t.offset
+      readCompact b (head / 4 % 2 == 1) (head % 4) (head/8) p 0 0 0 0
+    else []
 
 /-- A group is named after its symbol. The symbol of a section stands for the section's name. -/
 def readGroups (b : ByteArray) (sections : Array Section) (symbols : Array Symbol) : List (List Nat × List Nat) :=
@@ -145,9 +183,10 @@ abbrev Inputs := Array Object
 def dropped (x : Inputs) (o s : Nat) : Bool :=
   x[o]!.groups.any fun g => g.2.contains s && (List.range o).any fun p => x[p]!.groups.any (·.1 == g.1)
 
-/-- How strong a definition is: 3 for an ordinary one, 2 for COMMON storage, 1 for a weak one, and zero for none. -/
+/-- How strong a definition is: 4 for one of the command, 3 for an ordinary one, 2 for COMMON storage, 1 for a weak one, and zero for none. -/
 def strength (x : Inputs) (o : Nat) (s : Symbol) : Nat :=
-  if s.bind = 0 ∨ s.place = 0 then 0
+  if s.same.isSome then 4
+  else if s.bind = 0 ∨ s.place = 0 then 0
   else if !s.extended ∧ s.place = 0xfff2 then 2
   else if (s.extended ∨ s.place ≠ 0xfff1) ∧ dropped x o s.place then 0
   else if s.bind = 2 then 1 else 3
@@ -160,13 +199,16 @@ inductive Target where
   | number (v : Nat)
   /-- A name for which only COMMON storage exists. -/
   | common (name : List Nat)
+  /-- A name of `--defsym`, which has the address of another name plus a number. -/
+  | same (name other : List Nat) (plus : Int)
   /-- No input defines the name. -/
   | open_ (name : List Nat) (weak : Bool)
   deriving DecidableEq, Repr, Inhabited
 
 /-- Where a symbol that has a definition points. -/
 def Symbol.target (o : Nat) (s : Symbol) : Target :=
-  if s.extended then .inside o s.place s.value
+  if let some (n,plus) := s.same then .same s.name n plus
+  else if s.extended then .inside o s.place s.value
   else if s.place = 0xfff1 then .number s.value
   else if s.place = 0xfff2 then .common s.name
   else .inside o s.place s.value

@@ -1,4 +1,4 @@
-import ShortObject
+import ShortSelect
 import LinkTlsForms
 
 /-! What a correct static x86-64 program is, in memory and without naming a table of the output file.
@@ -9,7 +9,7 @@ where it should.
 How the kernel and the startup code of the C library fill memory is modelled here as well, in a few lines
 to compare with the ELF specification. -/
 namespace Short
-open LinkReference.TlsLower (Form gdForm subForm ieForm descForm)
+open LinkReference.TlsLower (Form gdForm subForm ieForm descForm apxForm evexForm)
 
 /-! ## What the kernel does -/
 
@@ -128,8 +128,6 @@ inductive Purpose where
   | row (name : List Nat) (last : Bool)
   deriving DecidableEq, Repr
 
-def ascii (s : String) : List Nat := s.toList.map Char.toNat
-
 def families : List (List Nat) := [".preinit_array",".init_array",".fini_array"].map ascii
 
 def purposes : List (String × Purpose) :=
@@ -192,6 +190,7 @@ def Layout.address (l : Layout) (x : Inputs) : Target → Nat
   | .inside o s i => l.place o s i
   | .number v => v
   | .common n => l.common n
+  | .same n _ _ => l.names n
   | .open_ n weak => if (purpose x n).isNone && weak then 0 else l.names n
 
 /-- The thread-local template. There can only be one. -/
@@ -232,8 +231,12 @@ inductive Formula where
   | call
   /-- The distance from P to a word that holds S, plus A -/
   | slot
+  /-- The distance from the GOT to a word that holds S, plus A -/
+  | tableSlot
   /-- S + A - GOT -/
   | fromTable
+  /-- S + A - GOT, also for a jump that leads to S -/
+  | tableCall
   /-- GOT + A - P -/
   | table
   /-- The offset of S from the thread pointer, plus A -/
@@ -251,22 +254,26 @@ def formula : Nat → Option (Formula × Nat × Range)
   | 1 => some (.plain,8,.wrap)            -- R_X86_64_64
   | 2 => some (.relative,4,.signed)       -- PC32
   | 4 => some (.call,4,.signed)           -- PLT32
-  | 9 | 41 | 42 => some (.slot,4,.signed) -- GOTPCREL, GOTPCRELX, REX_GOTPCRELX
+  | 3 => some (.tableSlot,4,.signed)      -- GOT32
+  | 9 | 41 | 42 | 43 | 46 | 49 => some (.slot,4,.signed) -- GOTPCREL, GOTPCRELX, REX_GOTPCRELX, and those of APX
   | 10 => some (.plain,4,.unsigned)       -- 32
   | 11 => some (.plain,4,.signed)         -- 32S
   | 12 => some (.plain,2,.either)         -- 16
   | 13 => some (.relative,2,.signed)      -- PC16
   | 14 => some (.plain,1,.either)         -- 8
   | 15 => some (.relative,1,.signed)      -- PC8
+  | 17 => some (.block,8,.wrap)           -- DTPOFF64
   | 18 => some (.thread,8,.wrap)          -- TPOFF64
   | 21 => some (.block,4,.signed)         -- DTPOFF32
   | 23 => some (.thread,4,.signed)        -- TPOFF32
-  | 22 => some (.threadSlot,4,.signed)    -- GOTTPOFF
+  | 22 | 44 | 47 | 50 => some (.threadSlot,4,.signed) -- GOTTPOFF, and those of APX
   | 24 => some (.relative,8,.wrap)        -- PC64
   | 25 => some (.fromTable,8,.wrap)       -- GOTOFF64
   | 26 => some (.table,4,.signed)         -- GOTPC32
+  | 27 | 30 => some (.tableSlot,8,.wrap)  -- GOT64, GOTPLT64
   | 28 => some (.slot,8,.wrap)            -- GOTPCREL64
   | 29 => some (.table,8,.wrap)           -- GOTPC64
+  | 31 => some (.tableCall,8,.wrap)       -- PLTOFF64
   | 32 => some (.size,4,.unsigned)        -- SIZE32
   | 33 => some (.size,8,.wrap)            -- SIZE64
   | _ => none
@@ -289,7 +296,7 @@ def Change.ofForm (f : Form) (call : Bool) : Change := ⟨f.back,f.code,f.imm.ma
 The first group needs no slot any more, because the address is known. The second does the same for thread-local storage. -/
 def changes (gap kind : Nat) (old : Nat → Nat) (p : Nat) : List Change :=
   let before := fun n => (List.range n).map fun i => old (p-n+i)
-  let after := (List.range 16).map fun i => old (p+4+i)
+  let after := (List.range 20).map fun i => old (p+4+i)
   let r := old (p-1) / 8 % 8                       -- the register
   let direct := old (p-1) &&& 0xc7 == 5            -- an operand relative to the instruction
   match kind with
@@ -309,6 +316,9 @@ def changes (gap kind : Nat) (old : Nat → Nat) (p : Nat) : List Change :=
   | 20 => ((subForm gap (before 3) after).map fun f => .ofForm f.1 true).toList
   | 22 => ((ieForm (before 3)).map (.ofForm · false)).toList
   | 34 => ((descForm (before 3)).map (.ofForm · false)).toList
+  | 44 => ((apxForm 0x8b (before 4)).map (.ofForm · false)).toList
+  | 45 => ((apxForm 0x8d (before 4)).map (.ofForm · false)).toList
+  | 50 => ((evexForm (before 6)).map (.ofForm · false)).toList
   | 35 => [⟨0,[0x66,0x90],none,false⟩]
   | _ => []
 
@@ -367,23 +377,35 @@ def Means (t : Target) (symbolKind size kind : Nat) (addend : Int) (p : Nat) : P
       | .chosen _ => False
     | .call => if symbolKind = 10 then ∃ q ∈ m.names p n addend, Jumps m q a else m.holds p n range (a+addend-p)
     | .slot => ∃ q ∈ m.names p n addend, m.word q = some (l.word x t symbolKind) ∧ l.Quiet x q
+    | .tableSlot => ∃ v ∈ m.number p n, let q := (((if v < 256^n/2 then (v : Int) else v - 256^n) + table - addend) % 2^64).toNat
+        m.word q = some (l.word x t symbolKind) ∧ l.Quiet x q
     | .fromTable => m.holds p n range (a+addend-table)
+    | .tableCall => if symbolKind = 10 then ∃ v ∈ m.number p n, Jumps m (((v : Int)+table-addend) % 2^64).toNat a
+        else m.holds p n range (a+addend-table)
     | .table => m.holds p n range (table+addend-p)
     | .thread => absent x t = true ∨ m.holds p n range (offset+addend)
     | .block => absent x t = true ∨ m.holds p n range (offset+l.gap+addend)
     | .threadSlot => absent x t = true ∨ ∃ q ∈ m.names p n addend, m.word q = some (.number (offset % 2^64).toNat) ∧ l.Quiet x q
     | .size => m.holds p n range (size+addend)
 
+/-- Older names of constructors and destructors. Their priorities count down. -/
+def older (name : Name) : Option Name :=
+  if name = ascii ".init_array" then some (ascii ".ctors") else if name = ascii ".fini_array" then some (ascii ".dtors") else none
+
 /-- The sections of a row, without empty ones. All files take part whose COMDAT groups do. A family of constructors
-includes the names with a priority, such as `.init_array.00100`. -/
+includes the names with a priority, such as `.init_array.00100`, and the older names. -/
 def member (name : List Nat) (q : Nat × Nat) : Bool :=
   let s := x.at_ q
   s.loaded && s.size != 0 && !dropped x q.1 q.2 &&
-    (s.name == name || families.contains name && (name ++ [46]).isPrefixOf s.name)
+    (s.name == name || families.contains name && (name ++ [46]).isPrefixOf s.name ||
+      (older name).any fun n => s.name == n || (n ++ [46]).isPrefixOf s.name)
 
 /-- The number behind the last dot. Constructors without one run last. -/
-def priority (name q : List Nat) : Nat :=
-  if q.length ≤ name.length then 65536 else (q.drop (name.length+1)).foldl (fun n c => 10*n+(c-48)) 0
+def priority (name q : Name) : Nat :=
+  if (name ++ [46]).isPrefixOf q then decimal (q.drop (name.length+1))
+  else match older name with
+    | some n => if (n ++ [46]).isPrefixOf q then 65535-decimal (q.drop (n.length+1)) else 65536
+    | none => 65536
 
 /-- `p` has to come before `q`: by priority, then by the order of the files in the command and of the sections in a file. -/
 def Before (name : List Nat) (p q : Nat × Nat) : Prop :=
@@ -423,6 +445,13 @@ def Serves (a : Nat) : Purpose → Prop
 
 /-- The thing that a reference is to belongs to the program. -/
 def Layout.Has : Target → Prop
+  -- The other name can't be one of `--defsym` too.
+  | .same n other plus => (∃ o i t kind, x[o]!.symbols[i]!.name = other ∧ Wins x o i ∧ Refers x o i t kind ∧
+      (match t with
+        | .inside o s i => (o,s) ∈ l.kept ∧ l.omits o s i = false
+        | .common n => n ∈ l.commons
+        | .number _ => True
+        | _ => False) ∧ l.names n = (((l.address x t : Int)+plus) % 2^64).toNat)
   | .inside o s i => (o,s) ∈ l.kept ∧ l.omits o s i = false
   | .number _ => True
   | .common n => n ∈ l.commons
@@ -506,14 +535,6 @@ def Indexed (m : Memory) (a : Nat) (records : List Nat) : Prop :=
     c.1 = (a+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64 ∧ r.1 = (a+e+if e < 2^31 then 0 else 2^64-2^32) % 2^64
 
 /-! ### All together -/
-
-/-- What the command asks for, apart from the files. -/
-structure Request where
-  entry : List Nat
-  /-- `--gc-sections`: a section that nothing needs may be missing. -/
-  collect : Bool
-  /-- `--eh-frame-hdr` -/
-  index : Bool
 
 /-- The section stays even if nothing refers to it and the command collects sections: a note, a part of the startup
 code, a constructor, or one with SHF_GNU_RETAIN. -/
@@ -602,6 +623,10 @@ structure Program (c : Request) : Prop where
   entry : ∃ o i t kind, Wins x o i ∧ x[o]!.symbols[i]!.name = c.entry ∧ Refers x o i t kind ∧ l.Has x b t ∧ num b 24 8 = l.address x t
 
 /-- The file is a correct program for these objects and this request. -/
-def Correct (c : Request) : Prop := Loads b ∧ Single x ∧ ∃ l, Program x b l c
+def Links (c : Request) : Prop := Loads b ∧ Single x ∧ ∃ l, Program x b l c
+
+/-- The file is a correct program for the words of a linker's command, given what each path holds. -/
+def Correct (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=
+  ∃ x c, Command.inputs files words = some (x,c) ∧ Links x b c
 
 end Short

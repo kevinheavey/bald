@@ -28,12 +28,73 @@ def bind (x : Inputs) : Bound := Id.run do
   for o in [:x.size] do
     for i in [:x[o]!.symbols.size] do
       let s := x[o]!.symbols[i]!
+      if s.same.isSome then globals := globals.insert s.name (4,o,i); continue
       if s.bind == 0 || s.place == 0 then continue
       let gone := (s.extended || s.place < 0xff00) && drops[o]![s.place]!
       let n := if !s.extended && s.place == 0xfff2 then 2 else if gone then 0 else if s.bind == 2 then 1 else 3
       if n == 0 then continue
       if (globals[s.name]?).all (·.1 < n) then globals := globals.insert s.name (n,o,i)
   return ⟨x,globals,drops⟩
+
+/-! ## Selecting files -/
+
+/-- The same as `select`, with tables of the names that are needed and defined so far. -/
+structure Picked where
+  x : Inputs := #[]
+  groups : HashMap (List Nat) Unit := {}
+  needs : HashMap (List Nat) Unit := {}
+  /-- The strongest definition of each name. -/
+  has : HashMap (List Nat) Nat := {}
+
+def Picked.add (p : Picked) (o : Object) : Picked := Id.run do
+  let mut lost : HashMap Nat Unit := {}
+  let mut groups := p.groups
+  for (n,ss) in o.groups do
+    if p.groups.contains n then for s in ss do lost := lost.insert s ()
+    groups := groups.insert n ()
+  let mut needs := p.needs
+  let mut has := p.has
+  for s in o.symbols do
+    if s.bind == 0 then continue
+    if s.place == 0 then
+      if s.bind != 2 then needs := needs.insert s.name ()
+    else
+      let k := if s.same.isSome then 4 else if !s.extended && s.place == 0xfff2 then 2 else if (s.extended || s.place != 0xfff1) && lost.contains s.place then 0
+        else if s.bind == 2 then 1 else 3
+      if k > has.getD s.name 0 then has := has.insert s.name k
+  return ⟨p.x.push o,groups,needs,has⟩
+
+def Picked.wants (p : Picked) (m : Candidate) : Bool :=
+  m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 &&
+    let k := p.has.getD s.name 0
+    (k == 0 && p.needs.contains s.name || k == 2 && s.bind != 2 && (s.extended || s.place != 0xfff2) && s.kind != 2)
+
+def Picked.settle (p : Picked) (g : Group) : Picked := Id.run do
+  let mut p := p
+  let mut left := g
+  let mut again := true
+  while again do
+    again := false
+    let mut next := []
+    for pool in left do
+      let mut pool := pool
+      let mut more := true
+      while more do
+        more := false
+        let mut rest := []
+        for m in pool do
+          if p.wants m then p := p.add m.1; more := true; again := true else rest := m :: rest
+        pool := rest.reverse
+      next := pool :: next
+    left := next.reverse
+  return p
+
+def inputs (files : Name → Option ByteArray) (words : List String) : Option (Inputs × Request) :=
+  (Command.read files {} words).map fun c =>
+    let r := c.request
+    let items := c.items.map (·.map (·.map fun m => (r.wrap m.1,m.2)))
+    let start : Picked := {needs := HashMap.ofList (r.asked.map (·,()))}
+    ((items.foldl Picked.settle (r.own.foldl Picked.add start)).x,r)
 
 def Bound.refers (g : Bound) (o i : Nat) : Option (Target × Nat) :=
   let s := g.x[o]!.symbols[i]!
@@ -140,7 +201,7 @@ def open_ (o s : Nat) : Array Bool := Id.run do
   let t := g.x.at_ (o,s)
   let mut out := Array.replicate t.size false
   for r in g.x[o]!.relocs[s]! do
-    let (first,n) := if [9,19,20,22,34,35,41,42].contains r.kind then (r.offset-4,20) else (r.offset,(formula r.kind).elim 4 fun f => f.2.1)
+    let (first,n) := if [9,19,20,22,34,35,41,42,44,45,50].contains r.kind then (r.offset-6,28) else (r.offset,(formula r.kind).elim 4 fun f => f.2.1)
     for i in [first:first+n] do out := out.setIfInBounds i true
   return out
 
@@ -198,7 +259,8 @@ def agrees (z : State) : (depth : Nat) → (o s a : Nat) → Bool
 def members (name : List Nat) : List (Nat × Nat) :=
   ((List.range g.x.size).flatMap fun o => (List.range g.x[o]!.sections.size).filterMap fun s =>
     let t := g.x.at_ (o,s)
-    if t.loaded && t.size != 0 && !g.drops[o]![s]! && (t.name == name || families.contains name && (name ++ [46]).isPrefixOf t.name)
+    if t.loaded && t.size != 0 && !g.drops[o]![s]! && (t.name == name || families.contains name && (name ++ [46]).isPrefixOf t.name ||
+      (older name).any fun n => t.name == n || (n ++ [46]).isPrefixOf t.name)
     then some (o,s) else none).mergeSort fun p q => decide (priority name (g.x.at_ p).name ≤ priority name (g.x.at_ q).name)
 
 /-- Place a row that starts at `a`. -/
@@ -242,6 +304,16 @@ def meet (t : Target) (kind : Nat) (w : Word) (call : Bool) : Solve Unit := do
   match t with
   | .inside o s i => put g o s i a
   | .number _ => pure ()
+  | .same n other plus =>
+    modify fun z => {z with names := z.names.insert n a}
+    -- Only one step: the other name is not one of the command.
+    if let some (_,p,j) := g.globals[other]? then
+      let y := g.x[p]!.symbols[j]!
+      let a := (((a : Int)-plus) % 2^64).toNat
+      match y.target p with
+      | .inside o s i => put g o s i a
+      | .common n => modify fun z => {z with commons := z.commons.insert n a}
+      | _ => pure ()
   | .common n => modify fun z => {z with commons := z.commons.insert n a}
   | .open_ n weak =>
     match purpose g.x n with
@@ -254,12 +326,12 @@ def distance (p : Nat) (v : Int) : Nat := ((v+p) % 2^64).toNat
 
 /-- Read the field at `p` backwards. -/
 def infer (t : Target) (kind r : Nat) (addend : Int) (p : Nat) : Solve Unit := do
-  if absent g.x t && [18,21,22,23].contains r then return
+  if absent g.x t && [17,18,21,22,23,44,47,50].contains r then return
   let some (f,n,range) := formula r | throw s!"unsupported relocation {r}"
   let raw := m.number p n
   let value : Int ← match raw with
     | some v => pure (match range with
-      | .signed => if v < 256^n/2 then (v : Int) else v-256^n
+      | .signed => if v < 256^n/2 then (v : Int) else (v : Int)-256^n
       | _ => v)
     | none => if f == .plain then pure 0 else throw s!"nothing at {p}"
   let word := fun (v : Int) => Word.number (v % 2^64).toNat
@@ -273,6 +345,11 @@ def infer (t : Target) (kind r : Nat) (addend : Int) (p : Nat) : Solve Unit := d
   | .slot => match m.word (distance p (value-addend)) with
     | some w => meet g m t kind w false
     | none => throw s!"no slot for the field at {p}"
+  | .tableSlot => if let some a := table then
+      match m.word (distance a (value-addend)) with
+      | some w => meet g m t kind w false
+      | none => throw s!"no slot for the field at {p}"
+  | .tableCall => if let some a := table then meet g m t kind (word (value-addend+a)) true
   | .fromTable => if let some a := table then meet g m t kind (word (value-addend+a)) false
   | .table => modify fun z => {z with names := z.names.insert (ascii "_GLOBAL_OFFSET_TABLE_") (distance p (value-addend))}
   | .block => meet g m t kind (word (value-addend+threadPointer b-(← get).gap)) false
@@ -573,7 +650,12 @@ def means (data : Array (Nat × Nat)) (tp : Nat) (t : Target) (symbolKind size k
       | .chosen _ => false
     | .call => if symbolKind == 10 then (m.names p n addend).any fun q => follow m q == some a else holds m p n range (a+addend-p)
     | .slot => (m.names p n addend).any fun q => m.word q == some (l.word g.x t symbolKind) && quiet data q
+    | .tableSlot => (m.number p n).any fun v =>
+        let q := (((if v < 256^n/2 then (v : Int) else v - 256^n) + table - addend) % 2^64).toNat
+        m.word q == some (l.word g.x t symbolKind) && quiet data q
     | .fromTable => holds m p n range (a+addend-table)
+    | .tableCall => if symbolKind == 10 then (m.number p n).any fun v => follow m (((v : Int)+table-addend) % 2^64).toNat == some a
+        else holds m p n range (a+addend-table)
     | .table => holds m p n range (table+addend-p)
     | .thread => absent g.x t || holds m p n range (offset+addend)
     | .block => absent g.x t || holds m p n range (offset+l.gap+addend)
@@ -664,7 +746,7 @@ def check (l : Layout) (c : Request) : Except String Unit := do
   let mut strong : HashMap (List Nat) Unit := {}
   for o in [:x.size] do for i in [:x[o]!.symbols.size] do
     let s := x[o]!.symbols[i]!
-    if (s.bind == 1 || s.bind == 10) && s.place != 0 && (s.extended || s.place != 0xfff2) &&
+    if s.same.isNone && (s.bind == 1 || s.bind == 10) && s.place != 0 && (s.extended || s.place != 0xfff2) &&
         !((s.extended || s.place < 0xff00) && g.drops[o]![s.place]!) then
       if strong.contains s.name then throw s!"two definitions of {show_ s.name}"
       strong := strong.insert s.name ()
@@ -716,6 +798,14 @@ def check (l : Layout) (c : Request) : Except String Unit := do
         | .inside o s i => kept.contains (o,s) && !l.omits o s i
         | .number _ => true
         | .common n => l.commons.contains n
+        | .same n other plus => (g.globals[other]?).any fun (_,p,j) =>
+          let y := x[p]!.symbols[j]!
+          let u := y.target p
+          l.names n == (((l.address x u : Int)+plus) % 2^64).toNat && match u with
+            | .inside o s i => kept.contains (o,s) && !l.omits o s i
+            | .common n => l.commons.contains n
+            | .number _ => true
+            | _ => false
         | .open_ n _ => served[n]?.getD false) s!"{where_}: missing target"
       let good := fun k p addend =>
         let u := spot x t kind addend

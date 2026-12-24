@@ -1,6 +1,9 @@
 import ShortCheck
 
-/-! `ShortMain ENTRY[,gc][,index] PROGRAM[,PROGRAM]... OBJECT... +MEMBER...` says for each program whether it is a correct link of these
+/-! `ShortMain --command PROGRAM[,PROGRAM]... WORD...` says for each program whether it is correct for the words of a linker's command.
+`--files WORD...` only prints the names that each file defines which takes part, in order.
+
+`ShortMain ENTRY[,gc][,index] PROGRAM[,PROGRAM]... OBJECT... +MEMBER...` says for each program whether it is a correct link of these
 files. A plus marks a file that comes from an archive.
 
 `ShortMain --map PROGRAM FILE` writes what the model of the kernel puts into memory to a file, and prints the address, size and
@@ -63,15 +66,48 @@ def map (path out : String) : IO Unit := do
   for c in (lists b) do IO.println s!"resolver {c.site} {c.resolver}"
   IO.FS.writeBinFile out bytes
 
+/-- All files that a command can name: those on it, libraries in its directories, and the files that scripts name. -/
+def gather (words : List String) : IO (Std.HashMap Name ByteArray) := do
+  let directories := ((words.filter (·.startsWith "-L")).map (·.drop 2 |>.toString)) ++ ((words.zip (words.drop 1)).filter (·.1 == "-L")).map (·.2)
+  let libraries := (words.filter (·.startsWith "-l")).flatMap fun w => directories.map fun d =>
+    let n := (w.drop 2).toString
+    if n.startsWith ":" then s!"{d}/{n.drop 1}" else s!"{d}/lib{n}.a"
+  let mut out := {}
+  let mut todo := libraries ++ words.filter (!·.startsWith "-")
+  while true do
+    let path :: rest := todo | break
+    todo := rest
+    if out.contains (ascii path) || !(← System.FilePath.pathExists path) || (← System.FilePath.isDir path) then continue
+    let b ← IO.FS.readBinFile path
+    out := out.insert (ascii path) b
+    if slice b 0 8 == ascii "!<thin>\n" then
+      -- With this file system each file holds its own path.
+      let directory := ((ascii path).reverse.dropWhile (· != 47)).reverse
+      todo := (members (fun p => some ⟨(p.map Nat.toUInt8).toArray⟩) directory b).map (fun p => String.ofList (p.toList.map fun c => Char.ofNat c.toNat)) ++ todo
+    else if b.size < 10000 && (pool (fun _ => none) false [] b).isNone then todo := (scriptWords b).filter (·.contains '/') ++ todo
+  return out
+
 /-- `ENTRY`, with `,gc` for `--gc-sections` and `,index` for `--eh-frame-hdr`. -/
 def request (s : String) : Request :=
   let words := s.splitOn ","
-  ⟨ascii (words.headD ""),words.contains "gc",words.contains "index"⟩
+  {entry := ascii (words.headD ""), collect := words.contains "gc", index := words.contains "index"}
 
 def main : List String → IO UInt32
   | ["--map",path,out] => do map path out; return 0
   | "--places" :: c :: path :: files => do places (request c) path (← read files); return 0
   | "--same" :: c :: paths :: files => do compare (bind (← read files)) (request c) (paths.splitOn ",")
+  | "--command" :: paths :: words => do
+    let files ← gather words
+    let some (x,c) := inputs (files[·]?) words | IO.eprintln "the command has an option or file without a meaning here"; return 2
+    let g := bind x
+    IO.println s!"The command links {x.size} files"
+    let ok ← (paths.splitOn ",").mapM (verify g c)
+    return if ok.all id then 0 else 1
+  | "--files" :: words => do
+    let files ← gather words
+    let some (x,_) := Command.inputs (files[·]?) words | IO.eprintln "the command has an option or file without a meaning here"; return 2
+    for o in x do IO.println (" ".intercalate ((o.symbols.toList.filter fun s => s.bind != 0 && s.place != 0).map fun s => show_ s.name))
+    return 0
   | c :: paths :: files => do
     let g := bind (← read files)
     let ok ← (paths.splitOn ",").mapM (verify g (request c))

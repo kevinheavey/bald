@@ -6,6 +6,7 @@ SHORT_MAIN is the program made from ShortMain.lean. Each PATH is a linker that t
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import chdir
 import ctypes
 import os
 from pathlib import Path
@@ -18,6 +19,9 @@ import struct
 import subprocess
 import tempfile
 import threading
+
+
+from link_reference_tools import driver_arguments
 
 
 def run(*args, ok=True, **options):
@@ -102,6 +106,77 @@ own: .long 3
 """
 
 
+# Features that compilers seldom use today. The program returns 7 if all of them work.
+OLD = """
+#include <stdlib.h>
+extern int alias, number_symbol, order[4], count;
+extern __thread int far_thread;
+int order[4], count, target = 3;
+static void one(void) { order[count++] = 1; }
+static void two(void) { order[count++] = 2; }
+__attribute__((section(".ctors"), used)) static void (*first)(void) = one;
+__attribute__((section(".ctors.65000"), used)) static void (*second)(void) = two;
+void *__real_malloc(size_t);
+static int wrapped;
+void *__wrap_malloc(size_t n) { wrapped++; return __real_malloc(n); }
+int get_thread(void);
+int main(void) {
+  free(malloc(7));
+  int *volatile a = &alias, *volatile b = &target, *volatile c = &number_symbol;
+  if (a != b || (long)c != 0x1234) return 1;
+  if (count != 2 || order[0] != 2 || order[1] != 1) return 2;
+  if (!wrapped) return 3;
+  return get_thread() == 11 ? 7 : 4;
+}
+"""
+LARGE = """
+__thread int far_thread = 5; static __thread int near_thread = 6; extern int target;
+int get_thread(void) { return target == 3 ? far_thread + near_thread : 0; }
+"""
+
+
+def compact(b):
+    """The object with its RELA sections turned into CREL, which GNU's assembler cannot write."""
+    b, start, count = bytearray(b), struct.unpack_from("<Q", b, 40)[0], struct.unpack_from("<H", b, 60)[0]
+
+    def signed(v, bits):
+        return v-(1 << bits) if v >> (bits-1) else v
+
+    def uleb(v):
+        out = bytearray()
+        while v >= 128:
+            out.append(v & 127 | 128)
+            v >>= 7
+        return bytes(out+bytes([v]))
+
+    def sleb(v):
+        out = bytearray()
+        while True:
+            low, v = v & 127, v >> 7
+            if v == 0 and not low & 64 or v == -1 and low & 64:
+                return bytes(out+bytes([low]))
+            out.append(low | 128)
+
+    for i in range(count):
+        head = start+64*i
+        kind, offset, size = *struct.unpack_from("<I", b, head+4), *struct.unpack_from("<QQ", b, head+24)
+        if kind != 4:
+            continue
+        out, before = bytearray(uleb(size//24*8+4)), (0, 0, 0, 0)
+        for p in range(offset, offset+size, 24):
+            place, code, symbol, addend = struct.unpack_from("<QIIq", b, p)
+            by, x, y, z = ((place-before[0]) % 2**64, symbol-before[1], code-before[2], signed((addend-before[3]) % 2**64, 64))
+            low = (x != 0)+2*(y != 0)+4*(z != 0)
+            out += bytes([by*8+low]) if by < 16 else bytes([by % 16*8+low+128])+uleb(by >> 4)
+            out += b"".join(sleb(v) for v in (x, y, z) if v)
+            before = place, symbol, code, addend
+        struct.pack_into("<I", b, head+4, 0x40000014)
+        struct.pack_into("<QQ", b, head+24, len(b), len(out))
+        struct.pack_into("<QQ", b, head+48, 1, 1)
+        b += out
+    return bytes(b)
+
+
 def selected(output, directory):
     """The objects of a link in order, from what --trace prints twice. An archive member gets a plus."""
     out = []
@@ -153,7 +228,12 @@ class Test:
         assert len(out) == len(paths), out
         return ["" if line.startswith("correct ") else line for line in out]
 
-    def link(self, name, linker, *command, traced=True):
+    def words(self, *command):
+        """The words that a compiler driver passes to its linker."""
+        with chdir(self.directory):
+            return driver_arguments(*command)
+
+    def link(self, name, linker, *command):
         """Link with a compiler driver. The Lean linker has no --trace."""
         path = self.directory / f"{name}.{linker}"
         trace = ["-Wl,--trace,--trace"] if linker != "lean" else []
@@ -350,6 +430,9 @@ def flips(test, path, files, count, seed, status):
 def part_c(test, d):
     # In the order of the constructors, 4 comes first and 3 last.
     made = test.accept("c", "gcc", "-static", "first.o", "second.o", status=224)
+    # From the words of the command. LLD searches archives by another rule.
+    paths = [path for linker, (path, _) in made.items() if linker != "lld"]
+    print(run(test.main, "--command", ",".join(map(str, paths)), *test.words("gcc", "-static", "first.o", "second.o"), cwd=d).stdout, end="")
     for path, _ in made.values():
         loaded(test.main, path, d)
     test.refuse_all(made, damaged)
@@ -360,6 +443,26 @@ def part_c(test, d):
     reason, = test.verify([path], files)
     assert reason, "accepted constructors in another order"
     print("  another order of objects:", reason.split(": ", 1)[1])
+
+
+def part_old(test, d):
+    """--defsym, --wrap, .ctors, the large code model and compact relocations, each from the words of the command."""
+    (d / "old.c").write_text(OLD)
+    (d / "large.c").write_text(LARGE)
+    run("gcc", "-O1", "-c", "old.c", cwd=d)
+    run("gcc", "-O1", "-fPIC", "-mcmodel=large", "-c", "large.c", cwd=d)
+    options = ["-Wl,--defsym=alias=target,--defsym,number_symbol=0x1234,--wrap=malloc"]
+    for name, large in (("old", "large.o"), ("compact", "large-compact.o")):
+        if name == "compact":
+            (d / large).write_bytes(compact((d / "large.o").read_bytes()))
+        command = ["-static", *options, "old.o", large]
+        for linker in test.linkers:
+            # Only Bald and the Lean linker read compact relocations, and LLD does not run old constructors.
+            if linker == "lld" or name == "compact" and linker == "bfd":
+                continue
+            path, _ = test.link(name, linker, "gcc", *command)
+            assert run(path, ok=False).returncode == 7, path
+            print(run(test.main, "--command", path, *test.words("gcc", *command), cwd=d).stdout, end="")
 
 
 def part_gc(test, d):
@@ -405,7 +508,59 @@ def part_table(test, d):
     test.refuse_all(made, unwinding, "_start,index")
 
 
-PARTS = {"c": part_c, "gc": part_gc, "bare": part_bare, "cxx": part_cxx, "table": part_table}
+def random_object(rng, name, names):
+    """Assembly for an object with some definitions of shared names and references to others. `mark_NAME` tells which object it is."""
+    out = [f".globl mark_{name}\nmark_{name}: .long 0"]
+    for n in rng.sample(names, rng.randint(1, 3)):
+        kind = rng.choice(["strong", "weak", "common", "comdat", "function"])
+        if kind == "common":
+            out.append(f".comm {n},{rng.choice([4, 8, 64])},4")
+        elif kind == "comdat":
+            out.append(f'.section .text.{n},"axG",@progbits,{n},comdat\n.weak {n}\n.type {n},@function\n{n}: .long 1\n.data')
+        else:
+            out.append(f".{'weak' if kind == 'weak' else 'globl'} {n}\n.type {n},@{'function' if kind == 'function' else 'object'}\n{n}: .long 2")
+    defined = "\n".join(out)
+    for n in names:
+        if f"{n}:" not in defined and f".comm {n}," not in defined and rng.random() < 0.35:
+            out.append(rng.choice([".weak {0}\n.long {0}", ".long {0}", ".long {0}"]).format(n))
+    return ".data\n" + "\n".join(out) + "\n"
+
+
+def part_select(test, d):
+    """Random commands load the same files in the same order as GNU ld, whose trace names them."""
+    rng, compared, members = random.Random(5), 0, 0
+    names = [f"n{i}" for i in range(9)]
+    (d / "start.s").write_text(".globl _start\n_start: .long n0, n1\n")
+    run("gcc", "-c", "start.s", cwd=d)
+    for turn in range(150):
+        objects = [f"o{turn}_{i}" for i in range(9)]
+        for o in objects:
+            (d / f"{o}.s").write_text(random_object(rng, o, names))
+        run("gcc", "-c", *(f"{o}.s" for o in objects), cwd=d)
+        words, left = ["start.o"], objects[:]
+        while left:
+            n = rng.randint(1, 4)
+            some, left = left[:n], left[n:]
+            if n == 1:
+                words.append(f"{some[0]}.o")
+            else:
+                archive = f"a{turn}_{len(left)}.a"
+                run("ar", "rcs"+"T"*(rng.random() < 0.3), archive, *(f"{o}.o" for o in some), cwd=d)
+                words.append(archive)
+        if rng.random() < 0.5:
+            i, j = sorted(rng.sample(range(1, len(words)+1), 2))
+            words = [*words[:i], "--start-group", *words[i:j], "--end-group", *words[j:]]
+        if rng.random() < 0.2:
+            words = ["-u", rng.choice(names), *words]
+        p = run(test.directory / "bfd" / "ld", "-static", *words, "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
+        theirs = re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)
+        ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", *words, cwd=d).stdout)
+        assert ours == theirs, (words, ours, theirs, p.stderr)
+        compared, members = compared+1, members+len(theirs)
+    print(f"  {compared} random commands select the same {members} files in the same order as GNU ld")
+
+
+PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "bare": part_bare, "cxx": part_cxx, "table": part_table}
 
 
 def main():

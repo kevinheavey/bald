@@ -9,9 +9,8 @@ So far it covers static x86-64 programs at a fixed address, with or without a C 
 
 ## In plain words
 
-Given the selected object files in the order of the link, the entry symbol, and whether the command has `--gc-sections` and
-`--eh-frame-hdr`, a file is a correct program if the kernel accepts it, no name has two ordinary definitions, and the input sections
-have some placement for which this holds in memory:
+Given the words of a linker's command and what each path holds, a file is a correct program if the rules for the command select some
+files, the kernel accepts the program, no name has two ordinary definitions, and the input sections have some placement for which this holds in memory:
 
 1. **Contents.** Each section in the program has the bytes of its object file, or zeros for `.bss` and COMMON storage, except in relocated
    fields. It is in one piece and aligned. Only the strings and constants of mergeable sections and the unwind
@@ -32,23 +31,37 @@ have some placement for which this holds in memory:
    a function finds the function's own record, with its handler and rules.
 10. **Names of the linker**, such as `_end`, `__bss_start` or `__start_x`, serve their purpose. Any value that does is right.
 
+The files of a command are selected like this:
+
+- The words are read from left to right. An object always takes part. `-lx` is `libx.a` in the first directory of a `-L` before it that has
+  it. A small linker script names other files. An option that the description doesn't list has no meaning, so no file is correct for it.
+- An archive is searched where it stands: its members are looked at in order, again and again, until none is loaded any more. The archives
+  of a group are searched in turn until none of them gives anything.
+- A member is loaded if it defines a name that a loaded file or `-u` needs and that nothing defines yet. A weak reference needs nothing.
+  A member is also loaded for the ordinary definition of a variable that only has COMMON storage so far.
+- `--defsym` defines a name before all files. With `--wrap f`, files that only refer to `f` mean `__wrap_f`, and `__real_f` means `f`.
+
 ## How to read it
 
 - [ShortObject](../verification/ShortObject.lean) reads object files from their bytes and says which definition a name has.
+- [ShortSelect](../verification/ShortSelect.lean) reads archives and the words of the command, and selects the files.
 - [ShortProgram](../verification/ShortProgram.lean) has the model of the kernel (`Loads`, `mapped`, `access`), the startup code of
   the C library (`Choices`, `started`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 542 lines of code and 173 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 792 lines of code and 225 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## What was tested
 
-[short_program.py](../verification/short_program.py) uses GNU ld, LLD, Bald in GNU mode and the Lean linker. The link order comes from
-GNU ld's `--trace`, except for LLD, because Bald's prints archive members in the order of the archive.
+[short_program.py](../verification/short_program.py) uses GNU ld, LLD, Bald in GNU mode and the Lean linker. LLD searches archives by
+another rule, so its files are checked for the objects that its `--trace` names. The others are checked for the words that `gcc` passes to the linker.
 
 - All four make files that the description accepts: a C program with glibc, with and without `--gc-sections`, a C++
-  program with exceptions and thread-local strings, with and without a search table, and a small one without libraries.
+  program with exceptions and thread-local strings, with and without a search table, and a small one without libraries. Also a
+  C program with `--defsym`, `--wrap`, `.ctors`, thread-local variables of the large code model and CREL relocations, as far as each linker supports them.
+- 150 random commands with archives, thin archives, groups, weak and COMMON definitions and COMDAT groups select the same files in the same
+  order as GNU ld.
 - 16 faults in the C program and 8 in the unwind information of the C++ program are each refused at the true placement, so some clause
   fails. The test prints which one.
 - In the small program, a change to any byte of a section breaks a clause at the true placement, and a change to
@@ -56,6 +69,9 @@ GNU ld's `--trace`, except for LLD, because Bald's prints archive members in the
   zero-filled storage that then lies at another free place. These programs run like the original.
 - A process has exactly the bytes and the access of the kernel model after `execve`. When `main` starts, each resolver
   has filled its word, constants are unchanged, and the pages of RELRO are read-only.
+
+By hand, a program with musl and one from Clang also passed. LLD 18's musl program did not: `musl-gcc -static` passes a dynamic loader too, LLD asks the kernel
+for it, and the program crashes. GNU ld and Bald ignore that loader in a static link. The replacements for APX instructions are not tested.
 
 [ShortCheck](../verification/ShortCheck.lean) tests the clauses. It uses tables where the description quantifies over all symbols, and no theorem says
 yet that both agree. Its search for a placement follows the references from the entry point. If the search fails, the
@@ -79,6 +95,6 @@ It says nothing about these, so nothing is guaranteed for them:
 - whether a link fails, and the text of errors
 - what is cut from the end of an unwind record, beyond that it is zeros
 
-Files that need these don't meet the description yet, even if they are right: `.ctors`, CREL and APX relocations, thread-local accesses of the large code
-model, `--defsym`, `--wrap`, linker scripts, `--icf`, and all position-independent and dynamic output. The list of files is an input, so the
-description doesn't say yet which archive members a command selects.
+Files that need these don't meet the description yet, even if they are right: linker scripts with more than `GROUP` and `INPUT`, `--icf`,
+LLD's order of searching archives, and all position-independent and dynamic output. LLD leaves `.ctors` where they are, so
+nothing runs them, and the description refuses that.
