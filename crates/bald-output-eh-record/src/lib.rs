@@ -21,6 +21,9 @@ use bald_output_eh_reloc::{EhReloc, Field, RvKind, kind as eh_reloc_kind};
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::GF_DYNAMIC;
 use bald_resolve_types::Resolution;
+
+pub mod runs;
+
 #[derive(Clone, Copy)]
 pub struct FrameSections {
     pub frame: OutputSectionId,
@@ -814,7 +817,7 @@ fn write_extended<const BE: bool, const CLEAR: bool>(
 #[inline]
 /// Write the records `frags`, which have all bytes of `run`, from offset `base` of the section.
 /// With `CLEAR`, all other bytes of `run` become zero.
-pub fn write_mapped<const BE: bool, const CLEAR: bool>(
+fn write_mapped<const BE: bool, const CLEAR: bool>(
     context: &FragContext<'_, '_, '_>,
     frags: &[Frag],
     base: usize,
@@ -850,7 +853,7 @@ pub fn replay<const BE: bool>(
 
 /// Where the records of an output `.eh_frame` go.
 /// `REWRITTEN`: some records may have other bytes than their input.
-pub struct Written<'a, const REWRITTEN: bool> {
+struct Written<'a, const REWRITTEN: bool> {
     pub eh: &'a EhFrames,
     pub frags: &'a [Frag],
 }

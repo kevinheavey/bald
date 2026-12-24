@@ -888,3 +888,5 @@ KeptLibrary	dso-selection-policy	src/lib.rs	if !lld && source.dso().is_some_and(
 NextLibrary	dso-selection-policy	src/lib.rs	if !lld && source.dso().is_some_and(|id| retained.contains(&id))	if !lld && source.dso().is_some_and(|id| !retained.contains(&id))	some 2	some 1	RetainedLibrary	settled
 CopyShared	layout-dyn	layout-dyn-copies:src/lib.rs	if size > self.size {	if size < self.size {	[some 12, some 8]	[some 8, some 4]	CopyRooms	assigned
 SequencedSymbols	layout-dyn-info	src/dynsym.rs	append_where(&mut order, exports, true, &unhashed);	append_where(&mut order, exports, false, &unhashed);	some [1, 5, 2, 4]	some [1, 4, 2, 4]	SymbolOrder	sequence
+FrameSplitRow	output-eh-record	src/runs.rs	        base = end;	        base = start;	some [(0, 16384), (16384, 3616)]	none	FrameSplit	loop_exact
+FrameThreadStart	output-eh-record	src/runs.rs	(false, false) => write_mapped::<false, false>(context, frags, start, bytes),	(false, false) => write_mapped::<false, false>(context, frags, 0, bytes),	some (0, 64)	some (0, 0)	FrameThreads	thread

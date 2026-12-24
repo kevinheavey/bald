@@ -17,7 +17,8 @@ instance : Foreign Unit := by
 def slice {T : Type} (l : List T) (h : l.length ≤ 128 := by decide) : Slice T := Slice.from l (by scalar_tac)
 
 /-- Every record has all relocations of its section. A relocation puts the place of its field into the first byte, and each function
-starts 7 bytes after the field that has its address. Every other call fails. -/
+starts 7 bytes after the field that has its address. A run of records gets the number of its first page as its first byte, and there are
+two threads. Every other call fails. -/
 instance : Calls Unit := by
   constructor
   case function0 => exact fun _ x => ok x
@@ -25,6 +26,9 @@ instance : Calls Unit := by
   case function5 => exact fun _ _ place _ _ => do
     let pc ← place + 7#u64
     ok (.Ok (pc,false))
+  case function15 => exact fun _ _ _ _ writer _ _ base run => do
+    let page ← base / 256#usize
+    ok (.Ok (),writer,run.set 0#usize (UScalar.cast .U8 page))
   case function16 => exact fun _ cursor _ _ _ => ok ((0#usize,1#usize),cursor)
   case function17 => exact fun _ inst r first _ _ _ out => do
     let (s,r) ← inst.store r first out
@@ -32,13 +36,15 @@ instance : Calls Unit := by
     | .Ok (.Word _ v) => ok (.Ok (),r,out.set 0#usize (UScalar.cast .U8 v))
     | _ => ok (.Ok (),r,out)
   case function18 => exact fun _ out _ => ok out
-  case function28 => exact fun _ => ok true
-  case function30 => exact fun _ rel _ _ place _ => ok (some (.Word rel (UScalar.cast .U32 place)))
-  case function31 => exact fun offset record _ _ => do
+  case function29 => exact fun _ => ok true
+  case function30 => exact fun _ frag => ok (core.convert.num.FromU64U32.from frag.len)
+  case function32 => exact fun _ rel _ _ place _ => ok (some (.Word rel (UScalar.cast .U32 place)))
+  case function33 => exact fun offset record _ _ => do
     let rel ← offset - record
     ok (some (UScalar.cast .Usize rel))
-  case function32 => exact fun _ _ => ok (some 0#u32)
-  case function35 => exact fun _ _ _ value addend => ok (.Ok (value,addend))
+  case function34 => exact fun _ _ => ok (some 0#u32)
+  case function36 => exact ok 2#usize
+  case function38 => exact fun _ _ _ value addend => ok (.Ok (value,addend))
   all_goals intros; exact fail .panic
 
 /-- Every table is empty, every number zero and every condition false. -/
@@ -83,6 +89,27 @@ def FrameFieldsFixed : Option (Nat × List (Nat × Nat)) := row 1#u64
 def FrameRenderSpan : Option (Nat × Nat) :=
   match (Written.Insts.Bald_eh_frame_runsRecords.span (REWRITTEN := false) ⟨context.layout.eh,slice [cie,fde]⟩ 1#usize).match with
   | .ok (a,b) => some (a.val,b.val)
+  | _ => none
+
+/-- 5,000 records of 4 bytes. -/
+def many : alloc.vec.Vec bald_layout_script_types.Frag :=
+  alloc.vec.Vec.from ((List.range 5000).map fun i => { cie with len := 4#u32, out_off := UScalar.ofNatCore (4*i % 2^64) (Nat.mod_lt _ (by simp)) })
+    (by rw [List.length_map,List.length_range]; scalar_tac)
+
+/-- The section before they are written. -/
+def old : Slice Std.U8 := Slice.from (List.replicate 20000 9#u8) (by rw [List.length_replicate]; scalar_tac)
+
+/-- Where the run of each thread starts and how long it is. -/
+def FrameSplitRow : Option (List (Nat × Nat)) :=
+  match (runs.cut ⟨{ context.layout.eh with frags := many },many.deref⟩ old true false).match with
+  | .ok (rs,_) => some (rs.val.map fun r => (r.start.val,r.bytes.val.length))
+  | _ => none
+
+/-- The first byte of each run in the section. -/
+def FrameThreadStart : Option (Nat × Nat) :=
+  let c := { context with layout := { context.layout with eh := { context.layout.eh with frags := many, size := 20000#u64 } } }
+  match (runs.write_records default c true false old).match with
+  | .ok (.Ok _,out) => some ((out.val.map (·.val)).getD 0 0,(out.val.map (·.val)).getD 16384 0)
   | _ => none
 
 end FrameRenderCases
