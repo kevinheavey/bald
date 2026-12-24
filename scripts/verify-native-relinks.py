@@ -224,8 +224,10 @@ class Msvc(Toolchain):
         self.rust_target = {"x64": "x86_64", "arm64": "aarch64", "x86": "i686"}[self.machine] + "-pc-windows-msvc"
         self.flags = []
         super().__init__(args, root)
-        self.vctools = Path(os.environ["VCToolsInstallDir"])
-        self.system = shutil.which("link.exe", path=str(Path(shutil.which("cl.exe")).parent))
+        # Git's shell has a `link` of its own, which rustc would find.
+        tools = Path(shutil.which("cl.exe")).parent
+        os.environ["PATH"] = f"{tools};{os.environ['PATH']}"
+        self.system = tools / "link.exe"
 
     def driver(self, arm):
         return ["--stats"] if arm.bald else []
@@ -280,7 +282,7 @@ class Msvc(Toolchain):
         script = [".lines -e", "l+t", "l+s", "sxd eh"]
         script += [f"bu `out!{file}:{line}`" for file, line, _ in stops]
         for _, _, name in stops:
-            script += ["g", ".echo @@ stop", "k", "t", f".echo @@ step {name}", "k", "dv", "t", ".echo @@ next", "k", "dv", "gu",
+            script += ["g", ".echo @@ stop", "k", "t", f".echo @@ step {name}", "k", "p", "p", ".echo @@ next", "k", "dv", "gu",
                        ".echo @@ out", "k"]
         module = "shapes" if program.library else "out"
         script += [".echo @@ names", *(f"x {module}!{name}" for _, _, name in stops), "q", ""]
@@ -404,9 +406,10 @@ class Session:
         self.problems.append(f"{self.program.name} {step}: {text}")
         print(f"FAILED {self.problems[-1]}\n", flush=True)
 
-    def step(self, step):
+    def step(self, step, number=0):
         self.build()
-        old = self.running() if step != "start" and self.args.running else None
+        # Windows cannot patch a program that runs: also relink ones that ended.
+        old = self.running() if number % 3 == 2 and self.args.running else None
         cached = self.arms[0]
         try:
             texts = self.link(cached)
@@ -414,7 +417,7 @@ class Session:
             if not old:
                 raise
             # Windows locks a running program. Its linker refuses too.
-            print(f"{self.program.name} {step}: refused while running: {str(failure).splitlines()[-1]}", flush=True)
+            print(f"{self.program.name} {step}: refused while running: {str(failure).strip().splitlines()[-3:]}", flush=True)
             self.kinds["refused"] += 1
             texts = None
         if old:
@@ -486,7 +489,7 @@ class Session:
             self.step("start")
             for number, (knob, value) in enumerate(self.edits(), 1):
                 self.knobs[knob] = value
-                self.step(f"{number} {knob}={self.program.knobs[knob][value]}")
+                self.step(f"{number} {knob}={self.program.knobs[knob][value]}", number)
         except (Failure, subprocess.TimeoutExpired) as failure:
             self.note("stopped", str(failure))
         if not self.kinds["patch-link"] and not self.args.lto:

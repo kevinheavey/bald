@@ -289,7 +289,8 @@ fn main() {{
     for _ in std::io::stdin().lock().lines() {{ report(); println!("."); }}
 }}
 """,
-        "grow.rs": f"""#[inline(never)]
+        "grow.rs": f"""#![allow(unused_mut)]
+#[inline(never)]
 pub fn grow(x: i32) -> i32 {{
     let mut v = std::hint::black_box(x);
 {pad(k["body"])}    v + {k["body"]}
