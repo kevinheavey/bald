@@ -420,7 +420,7 @@ Zero-filled thread-local data is only a size. -/
 def Layout.data : List (Nat × Nat × Bool) :=
   (l.kept.filterMap fun q => let s := x.at_ q
     if s.size == 0 || s.merges || s.frames || s.threads && s.zeros then none else some (l.start q,s.size,s.writes)) ++
-  l.commons.map fun n => (l.common n,(commonSize x n).1,true)
+  (l.commons.filter fun n => (commonSize x n).1 != 0).map fun n => (l.common n,(commonSize x n).1,true)
 
 /-- The program doesn't write the 8 bytes at `a`, which hold an address for its code. -/
 def Layout.Quiet (a : Nat) : Prop := ∀ d ∈ l.data x, d.2.2 = true → a+8 ≤ d.1 ∨ d.1+d.2.1 ≤ a
@@ -485,18 +485,20 @@ def member (name : List Nat) (q : Nat × Nat) : Bool :=
     (s.name == name || families.contains name && (name ++ [46]).isPrefixOf s.name ||
       (older name).any fun n => s.name == n || (n ++ [46]).isPrefixOf s.name)
 
-/-- The number behind the last dot. Constructors without one run last. -/
+/-- The number behind the name of the family. Constructors without one run last. -/
 def priority (name q : Name) : Nat :=
-  if (name ++ [46]).isPrefixOf q then decimal (q.drop (name.length+1))
-  else match older name with
-    | some n => if (n ++ [46]).isPrefixOf q then 65535-decimal (q.drop (n.length+1)) else 65536
-    | none => 65536
+  let number := fun n => let d := q.drop (n.length+1)
+    if (n ++ [46]).isPrefixOf q && !d.isEmpty && d.all (fun c => 48 ≤ c && c < 58) then some (decimal d) else none
+  match number name with
+  | some n => min n 65536
+  | none => ((older name).bind number).elim 65536 (65535-·)
 
-/-- `p` has to come before `q`: by priority, then by the order of the files in the command and of the sections in a file. -/
+/-- `p` has to come before `q`: by priority, then by the order of the files in the command and of the sections in a file. Linkers
+differ if the names spell one priority in two ways. -/
 def Before (name : List Nat) (p q : Nat × Nat) : Prop :=
   let i := priority name (x.at_ p).name
   let j := priority name (x.at_ q).name
-  i < j ∨ i = j ∧ (p.1 < q.1 ∧ x[p.1]!.member = false ∧ x[q.1]!.member = false ∨ p.1 = q.1 ∧ p.2 < q.2)
+  i < j ∨ i = j ∧ ((x.at_ p).name = (x.at_ q).name ∨ i = 65536) ∧ (p.1 < q.1 ∧ x[p.1]!.member = false ∧ x[q.1]!.member = false ∨ p.1 = q.1 ∧ p.2 < q.2)
 
 /-- Instructions without an effect, of any length. -/
 def idle : (fuel : Nat) → (code : List Nat) → Bool
@@ -526,17 +528,22 @@ def Row (name : List Nat) (runs : Bool) (stop : Nat) : Prop :=
   (name ∈ families ++ [".init",".fini"].map ascii → row.Pairwise fun p q => ¬Before x name q p) ∧
   Packed x g l runs (l.first name) row stop
 
+/-- Zeros behind `__bss_start`. Other zero-filled sections can be anywhere. -/
+def Section.cleared (s : Section) : Bool :=
+  s.name == ascii ".bss" || (ascii ".bss.").isPrefixOf s.name && !(ascii ".bss.rel.ro").isPrefixOf s.name
+
 /-- An address serves the purpose of a name that the linker defines. Linkers differ in the exact values. -/
 def Serves (a : Option Nat) : Purpose → Prop
-  | .header => ∃ p ∈ a, ∀ i < 64+56*num g.file 56 2, g.memory (p+i) = some (.byte (byte g.file i))
-  | .codeEnd => ∃ p ∈ a, ∀ q ∈ l.kept, (x.at_ q).code = true → l.start q+(x.at_ q).size ≤ p
+  | .header => let heads := num g.file 32 8
+    ∃ p ∈ a, ∀ i, i < 64 ∨ heads ≤ i ∧ i < heads+56*num g.file 56 2 → g.memory (p+i) = some (.byte (byte g.file i))
+  | .codeEnd => ∃ p ∈ a, ∀ q ∈ l.kept, (x.at_ q).code = true → (x.at_ q).size ≠ 0 → l.start q+(x.at_ q).size ≤ p
   | .dataEnd => ∃ p ∈ a, (∀ q ∈ l.kept, let s := x.at_ q
-      s.writes = true → s.threads = false → s.size ≠ 0 → if s.zeros then p ≤ l.start q else l.start q+s.size ≤ p) ∧
-    ∀ n ∈ l.commons, p ≤ l.common n
+      s.writes = true → s.threads = false → s.size ≠ 0 → if s.zeros then s.cleared = true → p ≤ l.start q else l.start q+s.size ≤ p) ∧
+    ∀ n ∈ l.commons, (commonSize x n).1 ≠ 0 → p ≤ l.common n
   | .end_ => ∃ p ∈ a, ∀ d ∈ l.data x, d.1+d.2.1 ≤ p
   | .table => True
   | .threads => a.isSome = true
-  | .dynamic => a = (g.headers.find? (·.kind == 2)).map (·.address)
+  | .dynamic => a.getD 0 = ((g.headers.find? (·.kind == 2)).map (·.address)).getD 0
   | .choices last => match l.names (ascii "__rela_iplt_start"), l.names (ascii "__rela_iplt_end") with
     | some p, some q => Choices g.file p q l.choices ∧ a = some (if last then q else p)
     | none, none => l.choices = [] ∧ a = none
@@ -570,7 +577,7 @@ def spot (t : Target) (symbolKind : Nat) (addend : Int) : Target × Int :=
 def Layout.change (o s n : Nat) : Option Change := do
   let c ← l.changed o s n
   let r ← x[o]!.relocs[s]![n]?
-  (changes (l.gap o s) r.kind (fun i => byte x[o]!.bytes ((x.at_ (o,s)).offset+i)) r.offset)[c]?
+  (changes (l.gap o s) r.kind (x[o]!.byteAt s) r.offset)[c]?
 
 /-- Relocation `n` belongs to a call that the linker replaced together with the relocation before it. -/
 def Layout.gone (o s n : Nat) : Bool :=
@@ -579,7 +586,7 @@ def Layout.gone (o s n : Nat) : Bool :=
 
 /-- Relocation `n` of a kept section: its field, or the code that replaces it, leads to the definition of its symbol. -/
 def Linked (o s n : Nat) (r : Reloc) : Prop :=
-  r.kind = 0 ∨ l.gone x o s n = true ∨
+  l.gone x o s n = true ∨
   ∃ t kind size, Refers x o r.symbol t kind ∧ Sized x o r.symbol size ∧ l.Has x g (spot x t kind r.addend).1 ∧
     let means := fun k p addend => let u := spot x t kind addend; Means x g l (l.gap o s) u.1 kind size k u.2 p
     match l.changed o s n with
@@ -637,17 +644,17 @@ def Indexed (m : Memory) (a : Nat) (records : List Nat) : Prop :=
 /-! ### All together -/
 
 /-- The section stays even if nothing refers to it and the command collects sections: a note, a part of the startup
-code, a constructor, or one with SHF_GNU_RETAIN. -/
+code, a constructor, or one with SHF_GNU_RETAIN. Kind 16 is `SHT_PREINIT_ARRAY`. -/
 def Section.stays (s : Section) : Bool :=
-  s.flags &&& 0x200000 != 0 || s.kind == 7 ||
-    (families ++ [".init",".fini",".ctors",".dtors"].map ascii).any fun n => s.name == n || (n ++ [46]).isPrefixOf s.name
+  s.flags &&& 0x200000 != 0 || s.kind == 7 || s.kind == 16 || [".init",".fini"].any (ascii · == s.name) ||
+    ([".init_array",".fini_array",".ctors",".dtors"].map ascii).any fun n => s.name == n || (n ++ [46]).isPrefixOf s.name
 
 /-- Linkers make notes of their own for these. -/
 def Section.replaced (s : Section) : Bool := [".note.gnu.property",".note.gnu.build-id"].any (ascii · == s.name)
 
 /-- Data that nothing writes once the program runs. -/
 def Section.settled (s : Section) : Bool :=
-  s.threads || (families ++ [".data.rel.ro",".ctors",".dtors",".jcr",".dynamic",".got"].map ascii).any fun n =>
+  s.threads || (families ++ [".data.rel.ro",".bss.rel.ro",".gnu.linkonce.d.rel.ro",".ctors",".dtors",".jcr",".dynamic",".got"].map ascii).any fun n =>
     s.name == n || (n ++ [46]).isPrefixOf s.name
 
 /-- `b` is the program that these files make, with its parts at the places in `l`. -/
@@ -665,20 +672,21 @@ structure Program (c : Request) : Prop where
   /-- Its bytes are those of its file, or zeros, apart from the relocated ones. -/
   copied : ∀ q ∈ l.kept, let s := x.at_ q
     ¬(s.threads ∧ s.zeros) → ∀ i < s.size, l.omits q.1 q.2 i = false → ¬l.relocated x q.1 q.2 i →
-      g.memory (l.place q.1 q.2 i) = some (.byte (if s.zeros then 0 else byte x[q.1]!.bytes (s.offset+s.source i)))
+      g.memory (l.place q.1 q.2 i) = some (.byte (if s.zeros then 0 else x[q.1]!.byteAt q.2 i))
   cleared : ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, g.memory (l.common n+i) = some (.byte 0)
   /-- Every reference leads to its definition. -/
   linked : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, l.omits q.1 q.2 r.1.offset = true ∨ Linked x g l q.1 q.2 r.2 r.1
-  /-- The program can write exactly its writable data and run its code, and it can't write code. -/
+  /-- The program can write its writable data and run its code, and it can't write anything else except zeros. -/
   allowed : (∀ q ∈ l.kept, let s := x.at_ q
       ¬(s.threads ∧ s.zeros) → ∀ i < s.size, l.omits q.1 q.2 i = false → let f := g.access (l.place q.1 q.2 i)
-        f &&& 4 = 4 ∧ (f &&& 2 = 2 ↔ s.writes = true) ∧ (s.code = true → f &&& 1 = 1) ∧ (s.writes = true → f &&& 1 = 0)) ∧
-    ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, g.access (l.common n+i) = 6
+        f &&& 4 = 4 ∧ (s.writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → s.writes = true ∨ s.zeros = true) ∧ (s.code = true → f &&& 1 = 1) ∧
+          (s.writes = true → f &&& 1 = 0)) ∧
+    ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, g.access (l.common n+i) % 8 = 6
   /-- After startup the C library protects these pages, so nothing else that is writable is there. -/
   protected_ : ∀ h ∈ g.headers, h.kind = 0x6474e552 →
     let first := h.address/page*page
     let last := (h.address+h.size)/page*page
-    let free := fun a n => last ≤ first ∨ a+n ≤ first ∨ last ≤ a
+    let free := fun a n => n = 0 ∨ last ≤ first ∨ a+n ≤ first ∨ last ≤ a
     (∀ q ∈ l.kept, let s := x.at_ q
       s.writes = true → s.settled = false → free (l.start q) s.size) ∧ ∀ n ∈ l.commons, free (l.common n) (commonSize x n).1
   /-- Different things have different addresses. Only equal entries of mergeable sections
@@ -706,7 +714,7 @@ structure Program (c : Request) : Prop where
   /-- Nothing is missing, except for what a command with `--gc-sections` leaves out. -/
   present : ∀ o < x.size, ∀ s < x[o]!.sections.size, let t := x.at_ (o,s)
     t.loaded = true → t.size ≠ 0 → dropped x o s = false → t.replaced = false → t.frames = false →
-      c.collect = false ∨ t.stays = true → (o,s) ∈ l.kept
+      c.collect = false ∨ t.stays = true ∧ t.zeros = false → (o,s) ∈ l.kept
   /-- An unwind record that isn't left out can lose or get padding at its end, which is zeros. Its length says so, and the
   record of a function has the distance back to the shared record that its file gives it. -/
   recorded : ∀ q ∈ l.kept, ∀ f ∈ (x.at_ q).records x[q.1]!, l.omits q.1 q.2 f.start = false →
