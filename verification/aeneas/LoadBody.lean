@@ -351,6 +351,26 @@ theorem step_cost {rules : plain.Rules} {T : Section → plain.Traits} {order : 
           rw [ite_eq_left leaves]
           have := top (c.address.val + rules.pages.relro.val); omega
 
+/-- The sum of `h` over the first `n` positions. -/
+def upTo (h : Nat → Nat) : Nat → Nat
+  | 0 => 0
+  | n + 1 => upTo h n + h n
+
+theorem upTo_mono (h : Nat → Nat) {m n : Nat} (le : m ≤ n) : upTo h m ≤ upTo h n := by
+  induction n with
+  | zero => obtain rfl : m = 0 := by omega
+            exact le_rfl
+  | succ n ih =>
+    rcases Nat.lt_or_ge n m with x|x
+    · obtain rfl : m = n + 1 := by omega
+      exact le_rfl
+    · exact le_trans (ih x) (Nat.le_add_right ..)
+
+/-- `h` covers the size and alignment of each `.tbss` section at the positions `P`. -/
+def Hung (rules : plain.Rules) (order : Slice Id) (ss : List Section) (P : Nat → Prop) (h : Nat → Nat) : Prop :=
+  ∀ i s, P i → ss[i]? = some s → overlay s = true → s.size.val + s.align.val ≤ h i ∧
+    (grows rules order i → s.size.val + s.align.val + rules.word.val ≤ h i)
+
 /-- The positions `first` to `n`, without the last one, have places. -/
 structure Filled (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (ss : List Section) (first n : Nat)
     (w w' : plain.Within) (c c' : plain.Cursor) (ss' : List Section) : Prop where
@@ -369,6 +389,10 @@ structure Filled (rules : plain.Rules) (T : Section → plain.Traits) (order : S
   /-- The addresses go no further than the cost of the sections. The LOAD can start aligned for the first one. -/
   reach : w.relro = false → first < n → ∀ x s, ss[first]? = some s → c.address.val ≤ Mir.up x s.align.val →
     c'.address.val + spent rules T order ss first first ≤ x + spent rules T order ss first n
+  /-- `.tbss` sections can pass the address by their sizes and alignments. -/
+  hangs : w.tbss = none → ∀ h, Hung rules order ss (fun i => first ≤ i ∧ i < n) h →
+    (∀ v, w'.tbss = some v → c.address.val ≤ v.val ∧ v.val + upTo h first ≤ c'.address.val + upTo h n) ∧
+    ∀ i s', first ≤ i → i < n → ss'[i]? = some s' → overlay s' = true → c.address.val ≤ s'.addr.val ∧ fin s' + upTo h first ≤ c'.address.val + upTo h n
 
 theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s s' : Section} {id : Id} {bss : Bool} (fit : Fit rules)
     (x : Filled rules T order ss first k w w' c c' ss') (low : first ≤ k) (at_ : ss[k]? = some s) (is : order.val[k]? = some id)
@@ -385,7 +409,7 @@ theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s 
   have new : (ss'.set k s')[k]? = some s' := List.getElem?_set_self len
   have old i (h : i < k) : (ss'.set k s')[i]? = ss'[i]? := List.getElem?_set_ne (by omega)
   refine ⟨whole,⟨y.line.1.trans x.line.1,y.line.2.1.trans x.line.2.1,y.line.2.2⟩,
-    ⟨by have := x.later; have := y.later; omega,by have := x.later; have := y.later; omega⟩,⟨?_,?_⟩,⟨?_,?_⟩,?_,?_,?_,fun h => absurd h (by omega),?_,?_⟩
+    ⟨by have := x.later; have := y.later; omega,by have := x.later; have := y.later; omega⟩,⟨?_,?_⟩,⟨?_,?_⟩,?_,?_,?_,fun h => absurd h (by omega),?_,?_,?_⟩
   · intro i r ⟨a,b⟩ f z
     by_cases e : i = k
     · subst e
@@ -481,6 +505,49 @@ theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s 
     · have := x.reach off lt z t f near
       have := pay.1
       omega
+  · intro none_ h all_
+    obtain ⟨a,b⟩ := x.hangs none_ h fun i t p => all_ i t ⟨p.1,by omega⟩
+    have grow := y.later.1
+    have next_ : upTo h (k + 1) = upTo h k + h k := rfl
+    have more := upTo_mono h low
+    have new_ : overlay s = true → c.address.val ≤ s'.addr.val ∧ fin s' + upTo h first ≤ c''.address.val + upTo h (k + 1) := by
+      intro own
+      have start := (y.hangs.2 own).2
+      have wide := y.wide
+      have pays := all_ k s ⟨low,by omega⟩ at_ own
+      have pad := skew_min ((w'.tbss.map UScalar.val).getD c'.address.val) 0 s.align.val (valid_pos align)
+      have near : c.address.val ≤ (w'.tbss.map UScalar.val).getD c'.address.val ∧ (w'.tbss.map UScalar.val).getD c'.address.val + upTo h first ≤ c'.address.val + upTo h k := by
+        cases e : w'.tbss with
+        | none => have := x.later.1; simp only [Option.map_none,Option.getD_none]; omega
+        | some v => exact a v e
+      have size : s'.size.val + s.align.val ≤ h k := by
+        cases bss with
+        | false => simp only [Bool.false_eq_true,ite_false] at wide; omega
+        | true => have := pays.2 (flag rfl); simp only [ite_true] at wide; omega
+      have := pad.2.2.1
+      have := (aligned ((w'.tbss.map UScalar.val).getD c'.address.val) s.align.val (valid_pos align)).1
+      unfold Mir.up at start this
+      unfold fin
+      omega
+    constructor
+    · intro v e
+      cases own : overlay s with
+      | false => have := a v ((y.hangs.1 own).symm.trans e); omega
+      | true =>
+        have is := (y.hangs.2 own).1
+        rw [e,Option.map_some] at is
+        have is := Option.some.inj is
+        have := new_ own
+        unfold fin at this
+        omega
+    · intro i r ge lt f own
+      by_cases e : i = k
+      · subst e
+        obtain rfl := Option.some.inj (new.symm.trans f)
+        exact new_ (by rw [← m.kinds.1]; exact own)
+      · rw [old i (by omega)] at f
+        have := b i r ge (by omega) f own
+        omega
 
 theorem Filled.start (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (ss : List Section) (n : Nat)
     (w : plain.Within) (c : plain.Cursor) (line : Line w c) : Filled rules T order ss n n w w c c ss :=
@@ -488,7 +555,8 @@ theorem Filled.start (rules : plain.Rules) (T : Section → plain.Traits) (order
     ⟨fun i _ h => absurd h (by omega),fun i _ h => absurd h (by omega)⟩,
     ⟨fun _ i _ _ h => absurd h (by omega),fun i _ _ _ _ _ h => absurd h (by omega)⟩,
     fun before => ⟨fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),before⟩,fun _ _ _ j _ h => absurd h (by omega),
-    fun k _ _ a b => absurd a (by omega),fun _ => ⟨rfl,rfl⟩,fun off on => absurd (off.symm.trans on) (by simp),fun _ h => absurd h (lt_irrefl _)⟩
+    fun k _ _ a b => absurd a (by omega),fun _ => ⟨rfl,rfl⟩,fun off on => absurd (off.symm.trans on) (by simp),fun _ h => absurd h (lt_irrefl _),
+    fun none_ h _ => ⟨fun v e => absurd (none_.symm.trans e) (by simp),fun i _ a b => absurd a (by omega)⟩⟩
 
 /-- The tests on sections that the caller supplies: any that always return. -/
 def Tests {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f : F) (T : Section → plain.Traits) : Prop :=

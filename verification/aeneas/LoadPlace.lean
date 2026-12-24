@@ -182,6 +182,9 @@ structure Put (rules : plain.Rules) (bss : Bool) (traits : plain.Traits) (s s' :
     (if overlay s = true then 0 else s'.size.val)
   wide : s'.size.val ≤ s.size.val + (if bss = true then rules.word.val else 0)
   goes_on : w'.relro = true → (rules.relro && traits.relro) = true ∧ lives s' ∨ w.relro = true ∧ (overlay s = true ∨ (rules.relro && traits.relro) = true)
+  /-- `.tbss` sections follow each other from a cursor of their own. -/
+  hangs : (overlay s = false → w'.tbss = w.tbss) ∧ (overlay s = true → w'.tbss.map UScalar.val = some (s'.addr.val + s'.size.val) ∧
+    s'.addr.val = Mir.up ((w.tbss.map UScalar.val).getD c.address.val) s.align.val)
 
 theorem began (over relro prev near : Bool) (from_ next : Option Std.U64) (size addr : Std.U64) (run : prev = true → from_ ≠ none)
     (is : next.map UScalar.val = if over = true then from_.map UScalar.val else
@@ -361,6 +364,21 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
     rw [grown_] at first_
     exact began _ _ _ _ _ _ k _ run₁ first_
   clear first_ grown_
+  have hung : t.tbss_cursor.map UScalar.val = if overlay s = true then some (t.section.addr.val + k.val) else w₁.tbss.map UScalar.val := by
+    have f : t.tbss_cursor.map UScalar.val = _ := congrArg State.tls next
+    have from_ : (cursors g).tls = w₁.tbss.map UScalar.val := by subst step; rfl
+    have sz : (input g false).size = k.val := by subst step; rfl
+    rw [f,← from_,va]
+    simp only [advanceState,bits.1]
+    cases h : overlay s <;> simp [Mir.restore,sz,show (input g false).removed = false from by subst step; rfl,row]
+  have hold_ : overlay s = true → t.section.addr.val = Mir.up ((w₁.tbss.map UScalar.val).getD c₁.address.val) s.align.val := by
+    intro own
+    rw [va]
+    show addr (config g) (cursors g) (input g false) = _
+    unfold addr
+    rw [bits.1,own,free]
+    subst step
+    simp [cursors,input]
   rw [← next] at afterLine mv' mf' endV endF
   rw [free] at leave
   have same : t.section = { s with size := k, addr := t.section.addr, lma := t.section.lma, offset := t.section.offset } := by
@@ -409,7 +427,7 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
       rcases nv with z|⟨a,b,-⟩
       · exact .inl z
       · exact .inr ⟨a,b⟩
-    refine ⟨?_,?_,?_,⟨rfl,rfl,?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩ <;> try simp only [size]
+    refine ⟨?_,?_,?_,⟨rfl,rfl,?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩ <;> try simp only [size]
     · exact same
     · exact ⟨grown,exact_⟩
     · exact ⟨safeAlign,safeEnd⟩
@@ -508,6 +526,18 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
           · simp only [is,z,ite_true] at h
             exact .inr ⟨on.runs (by simpa using h),.inr rfl⟩
           · exact .inl ⟨rfl,by rw [lives,flat,size]; exact ⟨own,by omega⟩⟩
+    · have keep : w₁.tbss = w.tbss := by rw [on.same.1]
+      constructor
+      · intro own
+        rw [own,keep] at hung
+        exact Option.map_injective (fun _ _ => UScalar.eq_of_val_eq) (by simpa using hung)
+      · intro own
+        have z : n.val = 0 := by
+          rcases nv with a|⟨a,-⟩
+          · exact a
+          · have := real a; simp [overlay,this] at own
+        obtain ⟨rfl,rfl⟩ := on.idle z
+        exact ⟨by simpa [own] using hung,hold_ own⟩
   cases e
   · exact ⟨_,_,_,_,rfl,fun _ => result _ _ fun before =>
       ⟨(start_ before).1,fun x y z => by obtain ⟨a,b,d,e⟩ := (start_ before).2.1 x y z; exact ⟨a,b,d,.inl e⟩,(start_ before).2.2⟩⟩

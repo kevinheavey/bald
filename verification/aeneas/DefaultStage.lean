@@ -1,4 +1,5 @@
 import DefaultCalls
+import LoadCosts
 import PaddedBss
 import RelroPlace
 
@@ -122,7 +123,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
         Sited (outs.val.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
-          (RelroPlace.Ahead (ruled o bss) T ss ss' → Fenced A.relro a) ∧ ∃ low ≤ o.base.val, Held low A.memory.val a := by
+          (RelroPlace.Ahead (ruled o bss) T ss ss' → Fenced A.relro a) ∧ ∃ low ≤ o.base.val, o.base.val < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a := by
   unfold assign at run
   simp only [lift,bind_ok] at run
   have add := U64.checked_add_bv_spec o.base o.headers
@@ -240,27 +241,44 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   have same : Refiled (outs'.val.map staged) a.outputs := by rw [outputs]; exact moved placed
   have L := (laid a segments ends paged).1
   have L₀ := (laid a₀ segments ends ⟨paged.small,paged.divides,paged.valid⟩).1
-  have down : base'.val ≤ o.base.val := down.1
+  obtain ⟨down,-,close⟩ := down
   have sizes : size.val + base'.val = o.headers.val + o.base.val := sizes
-  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,(laid a segments ends paged).2.1,fun ahead some_ => ?_,base'.val,down,?_⟩
+  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,(laid a segments ends paged).2.1,fun ahead some_ => ?_,base'.val,down,close,?_⟩
   rotate_left
-  · refine ⟨fun h mem => (laid a segments ends paged).2.2.2 h mem,fun x mem takes => ?_⟩
-    obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
-    obtain ⟨t,g⟩ : ∃ t, outs'.val[k]? = some t := by
-      have lt := (List.getElem?_eq_some_iff.mp f).1
-      rw [same.1,List.length_map] at lt
-      exact ⟨_,List.getElem?_eq_getElem lt⟩
-    have e := (same.2 k (staged t) x (by simp [g]) f).1
-    rw [e] at takes ⊢
-    have listed : t ∈ ss' := by
+  · have both : ∀ x ∈ a.outputs, x.flags.val.testBit 1 → ∃ t ∈ ss', loaded t ∧ x = { staged t with offset := x.offset } := fun x mem on => by
+      obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
+      obtain ⟨t,g⟩ : ∃ t, outs'.val[k]? = some t := by
+        have lt := (List.getElem?_eq_some_iff.mp f).1
+        rw [same.1,List.length_map] at lt
+        exact ⟨_,List.getElem?_eq_getElem lt⟩
+      have e := (same.2 k (staged t) x (by simp [g]) f).1
+      have on : t.flags.val.testBit 1 := by rw [e] at on; exact on
+      refine ⟨t,?_,(allocated_bit t).mpr on,e⟩
       by_cases here : k ∈ order.val.map LoadBody.number
       · obtain ⟨i,-,-,q⟩ := N.at here
         exact List.mem_of_getElem? (q.trans g)
-      · exact absurd (N.whole k t (by rw [← N.others.2 k here]; exact g) takes.1) here
-    obtain ⟨lo,hi⟩ := near.below t listed ((allocated_bit t).mpr takes.1) ((overlay_bits t).mpr takes.2)
-    have lo : address.val ≤ t.addr.val := lo
-    have hi : t.addr.val + t.size.val ≤ c'.address.val := hi
-    exact ⟨by show base'.val ≤ t.addr.val; omega,by show t.addr.val + t.size.val ≤ c'.address.val; omega⟩
+      · exact absurd (N.whole k t (by rw [← N.others.2 k here]; exact g) on) here
+    have own (t : Step.Section) (m : t ∈ ss') (l : loaded t) (o_ : LoadPlace.overlay t = false) :
+        base'.val ≤ t.addr.val ∧ t.addr.val + t.size.val ≤ c'.address.val := by
+      obtain ⟨lo,hi⟩ := near.below t m l o_
+      have lo : address.val ≤ t.addr.val := lo
+      exact ⟨by omega,hi⟩
+    refine ⟨fun h mem => (laid a segments ends paged).2.2.2 h mem,fun x mem takes => ?_,fun x mem on => ?_⟩
+    · obtain ⟨t,m,l,e⟩ := both x mem takes.1
+      rw [e] at takes ⊢
+      exact own t m l ((overlay_bits t).mpr takes.2)
+    · obtain ⟨t,m,l,e⟩ := both x mem on
+      rw [e]
+      show base'.val ≤ t.addr.val ∧ t.addr.val + t.size.val ≤ c'.address.val + ((ss.map LoadCosts.hang).sum + o.word.val)
+      cases o_ : LoadPlace.overlay t with
+      | false => have := own t m l o_; omega
+      | true =>
+        obtain ⟨h,all_,le⟩ := LoadCosts.hung (rules := ruled o bss) (order := order) (ss := ss) R.row.once
+        obtain ⟨lo,hi⟩ := near.hangs h all_ t m l o_
+        have lo : address.val ≤ t.addr.val := lo
+        have hi : t.addr.val + t.size.val ≤ c'.address.val + LoadBody.upTo h ss.length := hi
+        have le : LoadBody.upTo h ss.length ≤ (ss.map LoadCosts.hang).sum + o.word.val := le
+        omega
   have some_ : length.val ≠ 0 := some_
   -- A range with bytes starts where the layout said.
   have from_ : c'.relro_start = some start := by

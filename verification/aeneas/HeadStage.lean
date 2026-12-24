@@ -32,7 +32,7 @@ theorem headed (now : Bool) (outsecs : Slice Step.Section) (order : Slice LoadBo
       ∀ g : alloc.vec.Vec Step.Segment, g.val = v.val.map opened →
       ∃ (res : core.result.Result Unit plain.Overflow) (outs' : Slice Step.Section) (segs' : alloc.vec.Vec Step.Segment) (base' : Std.U64)
           (c' : plain.Cursor) (size : Std.U64), plain.layout_with_headers outsecs order g base c rules now = ok (res,outs',segs',base',c') ∧
-        (base'.val ≤ base.val ∧ base'.val % rules.pages.load.val = 0) ∧ size.val + base'.val = c.offset.val + base.val ∧
+        (base'.val ≤ base.val ∧ base'.val % rules.pages.load.val = 0 ∧ base.val < base'.val + rules.pages.load.val) ∧ size.val + base'.val = c.offset.val + base.val ∧
         (res = .Ok () → c'.address.val < 2^47 → ∀ w : alloc.vec.Vec Seg.Segment, w.val = segs'.val.map closed →
           ∃ v₂ finish ss', bald_layout_segments.omit_empty_loads w (over grouped outs') order c'.offset headers = ok (v₂,finish) ∧
             LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Padded rules order ss ss' ∧ Near rules T order ss ss' v.val.length c.address.val c'.address.val ∧
@@ -85,8 +85,8 @@ theorem headed (now : Bool) (outsecs : Slice Step.Section) (order : Slice LoadBo
     intro fine
     obtain ⟨_,_,_,L,-⟩ := more fine
     rw [L.length,list,List.length_map]
-  have down : (base'.val ≤ base.val ∧ base'.val % rules.pages.load.val = 0) ∧ size.val + base'.val = c.offset.val + base.val :=
-    ⟨⟨by omega,page⟩,by omega⟩
+  have down : (base'.val ≤ base.val ∧ base'.val % rules.pages.load.val = 0 ∧ base.val < base'.val + rules.pages.load.val) ∧ size.val + base'.val = c.offset.val + base.val :=
+    ⟨⟨by omega,page,by have := Nat.mod_lt base.val (valid_pos fit.load); omega⟩,by omega⟩
   unfold plain.layout_with_headers
   simp only [is,bind_ok,lift,sub₁,sub₂,add₁,add₂,alloc.vec.Vec.deref_mut,uncurry_apply_pair,same,lay]
   cases res with

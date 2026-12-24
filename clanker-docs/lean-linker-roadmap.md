@@ -1368,8 +1368,11 @@ These parts have no proof about Rust yet:
   that end by the base, the headers, 20 page pairs, the sizes and alignments of the output sections and what a lazy GOT needs.
   `LoadBody.spent` counts what each section can add, [LoadCosts](../verification/aeneas/LoadCosts.lean) adds it up (RELRO ends once, one
   section is padded), and [SortLevels](../verification/aeneas/SortLevels.lean) and `LoadGroups.Loads.few` show that there are at most 20 LOADs.
-  `WindowStage.compact` derives the field `compact` from such a window. Open: that the thread-local block lies in it (`.tbss` can reach past the
-  end of memory), and that it is no larger than `room` (`sparing`), so that the tables that Bald adds are small. The reference takes neither
+  `.tbss` has a cursor of its own and can pass the end of memory by its size and alignment (`LoadCosts.hung`).
+  [WindowStage](../verification/aeneas/WindowStage.lean) derives the window of the field `compact` from this, with the thread-local block
+  (`window`), and that it is no larger than `room` (`sparing`). `room` used to allow for each alignment twice. That is too little: two
+  `.tbss` parts of one byte, the second aligned to 4 MiB, take 12 MiB with GNU ld and got 9 MiB. Open: that the output sections are no larger than their
+  parts, their padding and Bald's own tables (`sizes`, `aligns` and `tables` of `sparing`). The reference takes neither
   IFUNCs nor GOT relocations that survive relaxation, so there is no PLT or GOT that grows with the inputs.
 - **Fields of `Addressed` without a theorem.** `placed`.
 
