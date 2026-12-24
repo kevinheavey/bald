@@ -454,8 +454,9 @@ impl SymbolRules<'_> {
 }
 /// `observe` saw large commons before they became SHN_COMMON.
 fn observe_common(features: &mut SymbolFeatures, symbols: &[Sym]) {
-    let common = symbols.iter().find(|symbol| symbol.is_common());
-    common.inspect(|symbol| features.observe(symbol));
+    if let Some(symbol) = symbols.iter().find(|symbol| symbol.is_common()) {
+        features.observe(symbol);
+    }
 }
 fn parse_symbol_tables<'link, const LLD: bool>(
     par: &bald_par::Par,

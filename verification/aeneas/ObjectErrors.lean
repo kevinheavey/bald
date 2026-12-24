@@ -38,12 +38,37 @@ structure Rest (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) 
       { «name» := nm, names := scan.names, e_machine := hs.ehdr.e_machine, lld := false, has_rewrites := scan.has_rewrites,
         relas := p.relas, lazy_relas := p.lazy } = ok (.Err e) → Malformed (bytes d.val) f
 
+/-- The mark of a missing thin member starts with a zero byte, so no ELF file has it. -/
+theorem file_present {d : Slice Std.U8} {f b} (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
+    (h : bald_input_storage.is_missing_thin_member d = ok b) : b = false := by
+  have magic := (formal_of ok_).magic
+  unfold bald_input_storage.is_missing_thin_member at h
+  peel h with m mark
+  cases same mark
+  obtain ⟨size,h⟩ | ⟨_,h⟩ := tested h
+  · have long : d.val.length = 32 := by
+      have := congrArg UScalar.val size
+      simpa using this
+    rw [LinkFields.number_unsigned _ _ _ (by omega)] at magic
+    obtain ⟨w,x,y,z,l,all⟩ : ∃ w x y z l, d.val = w :: x :: y :: z :: l := by
+      match d.val,long with
+      | w :: x :: y :: z :: l,_ => exact ⟨w,x,y,z,l,rfl⟩
+      | [],h | [_],h | [_,_],h | [_,_,_],h => simp at h
+    rw [all] at magic
+    simp only [Stub.field,List.drop_zero,List.take_succ_cons,List.take_zero,Stub.unsigned] at magic
+    have first : (w = 0#u8) = False := eq_false fun e => by subst e; simp at magic; omega
+    unfold core.array.equality.SharedSliceArray.eq core.array.equality.SliceArray.eq at h
+    obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+    · rw [all] at h
+      exact same (h.symm.trans (by simp [bald_input_storage.MISSING_THIN_MEMBER,Std.Array.make,List.allM,first]; rfl))
+    · exact (same h).symm
+  · exact (same h).symm
+
 set_option maxHeartbeats 1000000 in
 /-- An error of the parser in GNU mode means that the object is in the list of malformed ones. It says nothing about a run that
 panics or does not end. -/
 theorem object_refuses (layouts : Layouts σ) (texts : Texts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
-    (present : bald_input_storage.is_missing_thin_member (σ := σ) d = ok false)
     (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (rest : Rest storage nm d f)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
     (h : object_file (σ := σ) par storage nm d options = ok (.Err e)) : Malformed (bytes d.val) f := by
@@ -57,7 +82,7 @@ theorem object_refuses (layouts : Layouts σ) (texts : Texts σ) {par storage op
   have plain : Plain (bytes d.val) := ⟨head.elf64,head.little,head.machine,by omega,by omega⟩
   unfold object_file at h
   peel h with b thin
-  cases same (thin.symm.trans present)
+  cases file_present ok_ thin
   replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
   obtain ⟨_,h⟩ := h
   peel h with so _so

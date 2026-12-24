@@ -59,9 +59,21 @@ theorem view_returns {d : Slice Std.U8} : Returns (Elf64View.parse (σ := σ) d)
 
 attribute [returns ↓] view_returns
 
-theorem transcode_returns {d : Slice Std.U8} : Returns (bald_input_elf32.needs_transcoding (σ := σ) d) := by
+theorem power_returns {d : Slice Std.U8} : Returns (bald_input_elf32.names_ppc64 d) := by
+  unfold bald_input_elf32.names_ppc64
+  dsimp only
+  split
+  · rename_i more
+    have more : 20 ≤ d.val.length := by simpa using more
+    refine step (slot_there (by scalar_tac)) fun _ _ => step (slot_there (by scalar_tac)) fun _ _ => by through
+  · exact value
+
+omit [Quiet σ] in
+/-- An x86-64 file is not searched for PowerPC's TOC relocations. -/
+theorem transcode_returns {d : Slice Std.U8} (plain : Plain (bytes d.val)) :
+    Returns (bald_input_elf32.needs_transcoding (σ := σ) d) := by
   have four : (4#usize : Std.Usize).val = 4 := by simp
-  unfold bald_input_elf32.needs_transcoding bald_input_elf32.names_ppc64
+  unfold bald_input_elf32.needs_transcoding
   dsimp only
   split
   · rename_i big
@@ -75,16 +87,11 @@ theorem transcode_returns {d : Slice Std.U8} : Returns (bald_input_elf32.needs_t
       refine step (slot_there (by scalar_tac)) fun _ _ => ?_
       split
       · exact value
-      refine step ?_ fun _ _ => by through
-      split
-      · rename_i more
-        have more : 20 ≤ d.val.length := by simpa using more
-        refine step (slot_there (by scalar_tac)) fun _ _ => step (slot_there (by scalar_tac)) fun _ _ => by through
-      · exact value
+      refine step power_returns fun p power => ?_
+      cases not_power plain power
+      exact value
     · exact value
   · exact value
-
-attribute [returns ↓] transcode_returns
 
 theorem aligned_returns {T : Type} {pod : bytemuck.pod.Pod T} {storage} {d : Slice Std.U8} {off count what} :
     Returns (bald_input_types.aligned_slice (σ := σ) pod storage d off count what) := by
@@ -160,16 +167,50 @@ theorem scan_returns {it} : Returns (core.slice.iter.IteratorSliceIter.any
     · exact value
 
 theorem context_returns {e what} :
-    Returns (bald_input_parse_tables.parse_headers.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once (σ := σ) what e) := by
+    Returns (bald_input_parse_tables.parse_headers.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once what e) := by
   unfold bald_input_parse_tables.parse_headers.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once
   through
 
 attribute [returns ↓] scan_returns context_returns
 
+omit [Quiet σ] in
+/-- A little-endian ELF64 file keeps its form, so `transcode` is not called. -/
+theorem native_returns {par storage what} {d : Slice Std.U8} (plain : Plain (bytes d.val)) :
+    Returns (bald_input_parse_tables.native_image (σ := σ) par storage what d) := by
+  unfold bald_input_parse_tables.native_image
+  refine step (transcode_returns plain) fun b needs => ?_
+  cases native_needs plain needs
+  exact value
+
+omit [Quiet σ] in
+/-- A file under 4 GiB has nothing to check here. -/
+theorem compact_returns {what} {d : Slice Std.U8} (short : d.val.length < 4294967295) :
+    Returns (bald_input_scan.validate_compact_object (σ := σ) what d) := by
+  unfold bald_input_scan.validate_compact_object
+  over i top
+  cases same top
+  split
+  · rename_i big
+    have limit : (UScalar.cast .Usize core.num.U32.MAX : Std.Usize).val = 4294967295 := by simp [core.num.U32.MAX,Std.U32.rMax]
+    have : (UScalar.cast .Usize core.num.U32.MAX : Std.Usize).val ≤ d.val.length := by simpa using big
+    omega
+  · exact value
+
 set_option maxHeartbeats 4000000 in
-theorem headers_returns (layouts : Layouts σ) {par storage what} {d : Slice Std.U8} :
-    Returns (bald_input_parse_tables.parse_headers (σ := σ) par storage what d) := by
-  unfold bald_input_parse_tables.parse_headers bald_input_parse_tables.native_image bald_input_scan.validate_compact_object
+theorem headers_returns (layouts : Layouts σ) {par storage what} {d : Slice Std.U8} (plain : Plain (bytes d.val))
+    (short : d.val.length < 4294967295) : Returns (bald_input_parse_tables.parse_headers (σ := σ) par storage what d) := by
+  unfold bald_input_parse_tables.parse_headers
+  refine step (native_returns plain) fun r native => ?_
+  have own : r = .Ok d := by
+    unfold bald_input_parse_tables.native_image at native
+    peel native with b needs
+    cases native_needs plain needs
+    exact (same native).symm
+  subst own
+  refine step branch fun cf go => ?_
+  cases same go
+  dsimp only
+  refine step (compact_returns short) fun _ _ => ?_
   through
 
 end bald_input_parse

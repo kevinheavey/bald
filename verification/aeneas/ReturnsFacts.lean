@@ -31,6 +31,7 @@ theorem fact_all_returns {α : Type} {f : α → Result Bool} (h : ∀ x, Return
     | true => exact ih
 
 macro_rules | `(tactic| called) => `(tactic| exact fact_all_returns (fun _ => step ⟨_,rfl⟩ fun _ _ => ⟨_,rfl⟩) _)
+macro_rules | `(tactic| called) => `(tactic| exact fact_all_returns (fun _ => ⟨_,rfl⟩) _)
 
 /-- A constant that is a shifted bit. -/
 macro "a_bit" : tactic => `(tactic| first | exact lift_returns | exact left_returns (by constructor <;> decide))
@@ -280,5 +281,70 @@ attribute [returns ↓] name_group_returns excluded_modes_returns
   unfold bald_section_class.features.NameFlags.with_gnu_warnings
   intros
   through
+
+theorem c_str_returns {names : Slice Std.U8} {off} [Quiet σ] : Returns (bald_input_name.c_str (σ := σ) names off) := by
+  unfold bald_input_name.c_str
+  over start low
+  cases ParseRun.same low
+  split
+  · exact value
+  · rename_i inside
+    refine step (specified (core.slice.index.SliceIndexRangeFromUsizeSlice.index.step_spec ⟨UScalar.cast .Usize off⟩ names (by scalar_tac)))
+      fun rest _ => ?_
+    obtain ⟨n,scan,fits⟩ := Quiet.nul_len (σ := σ) rest
+    refine step ⟨n,scan⟩ fun m found => ?_
+    rw [scan] at found
+    cases ParseRun.same found
+    exact specified (core.slice.index.SliceIndexRangeToUsizeSlice.index.step_spec ⟨n⟩ rest fits)
+
+theorem symbol_policy_returns {nm x} : Returns (bald_input_policy.symbol nm x) := by
+  unfold bald_input_policy.symbol
+  over kind _kind
+  refine step (step ⟨_,rfl⟩ fun _ _ => either (fun _ => value) (fun _ => ⟨_,rfl⟩)) fun _ _ => ?_
+  through
+
+theorem message_returns {s} : Returns (bald_error.implementation.message s) := by
+  unfold bald_error.implementation.message
+  called
+
+theorem context_message_returns {e s} : Returns (bald_error.implementation.anyhow_context_message e s) := by
+  unfold bald_error.implementation.anyhow_context_message
+  called
+
+attribute [returns ↓] message_returns context_message_returns
+
+theorem bad_header_returns {nm i x n} : Returns (bald_input_parse_tables.bad_section_header nm i x n) := by
+  unfold bald_input_parse_tables.bad_section_header
+  through
+
+theorem cut_section_returns {nm i x n} : Returns (bald_input_parse_tables.truncated_section nm i x n) := by
+  unfold bald_input_parse_tables.truncated_section
+  through
+
+theorem thin_returns {d} : Returns (bald_input_storage.is_missing_thin_member d) := by
+  unfold bald_input_storage.is_missing_thin_member core.array.equality.SharedSliceArray.eq core.array.equality.SliceArray.eq
+  through
+
+theorem offload_returns {s} : Returns (bald_input_scan.gcc_offload_options s) := by
+  unfold bald_input_scan.gcc_offload_options
+  through
+
+omit [Calls σ] in
+theorem recorder_read_returns {c} : Returns (bald_input_cache_state.CacheRecorder.read c) := ⟨_,rfl⟩
+theorem id_clone_returns {x} : Returns (bald_input_types.SectionId.Insts.CoreCloneClone.clone x) := ⟨_,rfl⟩
+theorem group_clone_returns {x} : Returns (bald_input_types.ComdatGroup.Insts.CoreCloneClone.clone x) := ⟨_,rfl⟩
+theorem no_names_returns : Returns (bald_input_section_classify.MeasuredNames.Insts.CoreDefaultDefault.default) := by
+  unfold bald_input_section_classify.MeasuredNames.Insts.CoreDefaultDefault.default
+  through
+
+theorem usable_returns [Quiet σ] {o t} : Returns (usable_cache_key (σ := σ) o t) := by
+  unfold usable_cache_key
+  cases o.cache_key with
+  | none => exact ⟨_,rfl⟩
+  | some k =>
+    simp only [core.option.Option.filter]
+    through
+
+attribute [returns ↓] bad_header_returns cut_section_returns c_str_returns symbol_policy_returns thin_returns offload_returns recorder_read_returns id_clone_returns group_clone_returns no_names_returns usable_returns
 
 end bald_input_parse

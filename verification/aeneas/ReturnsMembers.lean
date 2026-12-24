@@ -239,7 +239,7 @@ theorem name_ok {lengths : Slice bald_input_types.SectionNameLength} {names : Sl
       exact some_ (UScalar.eq_of_val_eq (by simp; omega))
     exact step (by first | exact minus (by simpa using this) | exact value) fun _ _ => step value fun _ _ => value
   · cases o with
-    | none => exact Quiet.bald_input_name_c_str _ _
+    | none => exact c_str_returns
     | some n => exact step name_returns fun _ _ => step get_prefix_returns fun o _ => by cases o <;> exact value
 
 /-- The test of one section. -/

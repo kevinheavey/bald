@@ -1,6 +1,6 @@
 import ReturnsSections
 
-/-! The two functions about merged sections return. -/
+/-! The functions about merged sections and COMMON symbols return. -/
 open Aeneas Aeneas.Std Result ControlFlow ParseRun ParseReturns
 namespace bald_input_parse
 open bald_elf_abi (Shdr)
@@ -82,6 +82,52 @@ theorem names_merge_bytes_returns (merged : Slice Std.U64) (x : bald_elf_abi.Sym
        cases ParseRun.same cast_
        exact (out (by simpa using inside)).elim)
 
-attribute [returns ↓] merge_section_bits_returns names_merge_bytes_returns
+theorem iter_returns {T : Type} {it : core.slice.iter.Iter T} : Returns (core.slice.iter.IteratorSliceIter.next it) := by
+  unfold core.slice.iter.IteratorSliceIter.next
+  split <;> exact value
+
+/-- `find` returns if the test returns for each element and keeps what it captured. -/
+theorem find_returns {T P : Type} {pred : core.ops.function.FnMut P T Bool} {l : Slice T} {p : P}
+    (keeps : ∀ x r q, pred.call_mut p x = ok (r,q) → q = p) (h : ∀ x ∈ l.val, Returns (pred.call_mut p x)) :
+    Returns (core.iter.traits.iterator.Iterator.find.default (core.iter.traits.iterator.IteratorSliceIter T) pred ⟨l,0⟩ p) := by
+  unfold core.iter.traits.iterator.Iterator.find.default
+  refine looped (fun a => a.1.slice = l ∧ a.2 = p) (fun a => a.1.slice.val.length - a.1.i) ?_ ?_ _ ⟨rfl,rfl⟩
+  · rintro ⟨it,q⟩ ⟨whole,rfl⟩
+    dsimp only at whole ⊢
+    refine step iter_returns fun r run => ?_
+    obtain ⟨o,it'⟩ := r
+    obtain ⟨rfl,_⟩ | ⟨x,rfl,here,_⟩ := take_ok run
+    · exact value
+    · refine step (h x (whole ▸ List.mem_of_getElem? here)) fun r _ => ?_
+      obtain ⟨b,q⟩ := r
+      show Returns (if b = true then _ else _)
+      split <;> exact value
+  · rintro ⟨it,q⟩ y ⟨whole,rfl⟩ run
+    dsimp only at whole run
+    peel run with r step
+    obtain ⟨o,it'⟩ := r
+    obtain ⟨rfl,_⟩ | ⟨x,rfl,here,rfl⟩ := take_ok step
+    · cases same run
+    peel run with r call
+    obtain ⟨b,q'⟩ := r
+    cases keeps _ _ _ call
+    obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run
+    · cases same run
+    · cases same run
+      have := (List.getElem?_eq_some_iff.mp here).1
+      exact ⟨⟨whole,rfl⟩,by dsimp only at *; omega⟩
+
+theorem common_returns {f s} : Returns (bald_input_parse_tables.observe_common f s) := by
+  unfold bald_input_parse_tables.observe_common
+  refine step value fun it start => ?_
+  cases ParseRun.same start
+  refine step (find_returns (fun x r q run => ?_) fun x _ => step ⟨_,rfl⟩ fun _ _ => value) fun r _ => ?_
+  · exact Subsingleton.elim (α := Unit) _ _
+  · obtain ⟨o,_⟩ := r
+    cases o with
+    | none => exact value
+    | some x => exact SymbolFeatures_observe_returns _ _
+
+attribute [returns ↓] common_returns merge_section_bits_returns names_merge_bytes_returns
 
 end bald_input_parse
