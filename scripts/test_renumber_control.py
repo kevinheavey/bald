@@ -54,6 +54,12 @@ class Numbers(unittest.TestCase):
         self.assertEqual(text, 'def a := step fn_main 2 4 1\n')
         self.assertEqual(urgent(items), [])
 
+    def test_local_helper(self):
+        """The first number is a block by the name of its parameter, and the second one a count."""
+        text, items = renumber('def a :=\n  let put := fun pc name count =>\n    writes data_fn_main [(pc,name,count)]\n  put 1 "_4" 1\n')
+        self.assertTrue(text.endswith('  put 2 "_5" 1\n'), text)
+        self.assertEqual(urgent(items), [])
+
     def test_unknown_numbers_are_mentioned(self):
         text, items = renumber('def a := [(1,2,3)].all fun x => at? data_fn_main x.1 "_4"\n')
         self.assertIn('[(1,2,3)]', text)
