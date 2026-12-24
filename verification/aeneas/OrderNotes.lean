@@ -70,7 +70,6 @@ theorem behind_iff {secs : Slice OutputSection} {secs' : Slice Placed} (same : s
 data, and writable sections are in the order of their ranks, after all others that are loaded. The notes that move are read-only data. A LOAD
 can end only between two of 20 phases: six levels in each of the three parts between the notes, and both places of notes. -/
 theorem arranged (total : SectionKeys.Total σ)
-    (known : ∀ n, NameTests.bytes n ∈ RankFits.tails → bald_layout_builtin_order.bald_layout_default_names.named_by_default_script n = ok true)
     {now : Bool} {rules : bald_layout_builtin_step.plain.Rules} {T : LoadStage.Step.Section → bald_layout_builtin_step.plain.Traits}
     (on : rules.relro = true)
     (tests : ∀ s, bald_layout_builtin_step.relro.in_relro_for s now false = ok (T s).relro ∧
@@ -94,7 +93,7 @@ theorem arranged (total : SectionKeys.Total σ)
   obtain ⟨mid,run,perm,final⟩ := SectionOrder.sort_exact false secs order ready' fun _ => ⟨total,fun i m s hs => by
     obtain ⟨t,ht,-,-,u⟩ := ready i m
     rw [hs] at ht; cases ht; exact u⟩
-  have pairs := RankFits.placed total known on tests secs order mid ready all run
+  have pairs := RankFits.placed total on tests secs order mid ready all run
   have inside : NotePlaces.Known secs' mid.val := fun i m => by
     obtain ⟨s,hs,-⟩ := ready i (perm.subset m)
     rw [same,List.length_map]; exact (List.getElem?_eq_some_iff.mp hs).1
@@ -108,7 +107,7 @@ theorem arranged (total : SectionKeys.Total σ)
       exact WritableLast.sides (all i.val t hs)
     have before : Behind secs mid.val := WritableLast.sorted total secs order mid ready (fun i _ s hs w => by
       obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
-      exact (RankFits.fits known on tests t (all i.val t hs)).2 w) side run
+      exact (RankFits.fits on tests t (all i.val t hs)).2 w) side run
     refine (behind_iff same _).mpr (behind ((behind_iff same _).mp before) fun i m s' hs' why mem => ?_)
     have m := perm.subset m
     rw [find same,Option.map_eq_some_iff] at hs'
@@ -125,7 +124,7 @@ theorem arranged (total : SectionKeys.Total σ)
       rw [hs] at ht; cases ht; exact o
     have levels := SortLevels.sorted total secs order mid ready (fun i _ s hs w => by
       obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
-      exact (RankFits.fits known on tests t (all i.val t hs)).2 w) (fun i m s hs => by
+      exact (RankFits.fits on tests t (all i.val t hs)).2 w) (fun i m s hs => by
       obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
       exact ⟨WritableLast.sides (all i.val t hs),SortLevels.ranges (all i.val t hs),fair i m _ hs⟩) run
     -- A part of the sorted list has six phases, and notes that go to one place have one.
@@ -158,7 +157,7 @@ theorem arranged (total : SectionKeys.Total σ)
 
 open LoadStage in
 /-- `RelroPlace.Ahead` for such an order. `headed` gives `padded`, and only a `.bss` grows. -/
-theorem ahead (known : ∀ n, NameTests.bytes n ∈ RankFits.tails → bald_layout_builtin_order.bald_layout_default_names.named_by_default_script n = ok true)
+theorem ahead
     {now : Bool} {rules : bald_layout_builtin_step.plain.Rules} {T : Step.Section → bald_layout_builtin_step.plain.Traits}
     (on : rules.relro = true)
     (tests : ∀ s, bald_layout_builtin_step.relro.in_relro_for s now false = ok (T s).relro ∧
@@ -197,7 +196,7 @@ theorem ahead (known : ∀ n, NameTests.bytes n ∈ RankFits.tails → bald_layo
     rw [ne_eq,UScalar.eq_equiv,UScalar.val_and]
     show ¬ t.flags.val &&& 2 = 0
     rw [(RankFits.bits t.flags.val).2.1,(small t (List.mem_of_getElem? ht) guard).1]; decide)
-  exact RankFits.protected_first known on tests secs order all pairs row one i j s t lt hs ht lives own ((wrote s).mpr w) guard
+  exact RankFits.protected_first on tests secs order all pairs row one i j s t lt hs ht lives own ((wrote s).mpr w) guard
 
 #print axioms ahead
 end OrderNotes

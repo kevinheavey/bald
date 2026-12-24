@@ -30,7 +30,6 @@ theorem rank_of_place {s : OrderStage.Sorted} (h : RelroOrder.place s = 140) : s
 
 /-- `arrange` returns, and what `assign` makes of the result is what stage 85 says of the sections. -/
 theorem placed (total : SectionKeys.Total σ)
-    (known : ∀ n, bytes n ∈ RankFits.tails → bald_layout_builtin_order.bald_layout_default_names.named_by_default_script n = ok true)
     {now : Bool} {link : OrderCalls.Given.Rules} (native : RankLink.Native now (OrderCalls.rules link))
     {T : Step.Section → bald_layout_builtin_step.plain.Traits}
     (tests : ∀ s, bald_layout_builtin_step.relro.in_relro_for s now false = ok (T s).relro ∧
@@ -54,13 +53,14 @@ theorem placed (total : SectionKeys.Total σ)
             Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
             Sited (outs.val.map staged) a ∧ Ends (DefaultStage.ruled o bss) T ss ss' a ∧ (o.relro = true → DefaultStage.Fenced A.relro a) ∧
             (ClosingStage.Stocked now T outs.val → EdgeStage.Closing (DefaultStage.ruled o bss) T ss ss') ∧
+            (∃ low ≤ UScalar.val (ty := .U64) o.base, Held low A.memory.val a) ∧
             -- The end of all memory, from the sizes and alignments.
             A.memory.val ≤ UScalar.val (ty := .U64) o.base + UScalar.val (ty := .U64) o.headers +
               20 * (UScalar.val (ty := .U64) o.pages.load + UScalar.val (ty := .U64) o.pages.relro) +
               ((ss.map (LoadCosts.needs (DefaultStage.ruled o bss) T)).sum + o.word.val + UScalar.val (ty := .U64) o.pages.relro) := by
   have on : (DefaultStage.ruled { o with relro := true } none).relro = true := rfl
   obtain ⟨order,outs',align,run,perm,len,each,good,final_,pairs,behind,phased,-,-⟩ :=
-    DefaultOrder.arranged total known native on tests R.sections inst inputs ranks shared
+    DefaultOrder.arranged total native on tests R.sections inst inputs ranks shared
   obtain ⟨ss,row,usual,count,whole⟩ := DefaultOrder.usable perm len (fun s m => (good s m).2) final_
   refine ⟨order,outs',run,fun v g A outs₂ groups is go low => ?_⟩
   have lt : outs.val.length < Std.Usize.max := by have := R.room; scalar_tac
@@ -70,7 +70,7 @@ theorem placed (total : SectionKeys.Total σ)
       some_ := fun e => R.some_ (List.eq_nil_of_length_eq_zero (by rw [← count,e]; rfl)) }
   obtain ⟨loaded_,last,finish,bss,ss',out,loads,filed,all_⟩ := DefaultStage.assigned ready T (fun s => by rw [R.now_]; exact tests s) groups is go low
   refine ⟨loaded_,last,finish,bss,ss,ss',out,row,loads,filed,fun a outputs segments ends paged heads => ?_⟩
-  obtain ⟨sited,closed,fenced⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨sited,closed,fenced,held⟩ := all_ a outputs segments ends paged heads
   -- The section before the order that a section after it comes from.
   have back {k : Nat} {s' : Step.Section} (f : outs'.val[k]? = some s') : ∃ s, outs.val[k]? = some s ∧ DefaultOrder.Kept now s s' := by
     have lt : k < outs.val.length := by rw [← len]; exact (List.getElem?_eq_some_iff.mp f).1
@@ -92,7 +92,7 @@ theorem placed (total : SectionKeys.Total σ)
     obtain ⟨id,h,e⟩ := Option.map_eq_some_iff.mp this
     exact ⟨_,by rw [List.getElem?_map]; exact congrArg _ h,e⟩
   have ahead (relro : o.relro = true) : RelroPlace.Ahead (DefaultStage.ruled o bss) T ss ss' := by
-    refine OrderNotes.ahead known (now := now) relro tests (over OrderStage.sorted outs') order.val (fun i s f => (good s (at_ f)).1) pairs row' ?_ loads.padded row
+    refine OrderNotes.ahead (now := now) relro tests (over OrderStage.sorted outs') order.val (fun i s f => (good s (at_ f)).1) pairs row' ?_ loads.padded row
       loads.chosen fun s m name_ => ?_
     · rw [List.pairwise_iff_getElem]
       intro i j hi hj lt a b
@@ -179,7 +179,7 @@ theorem placed (total : SectionKeys.Total σ)
       unfold SectionLoads.perm
       rw [show SectionLoads.writable (grouped s) = SectionLoads.writable (grouped t) from w,
         show ((grouped s).flags &&& 4#u64 != 0#u64) = ((grouped t).flags &&& 4#u64 != 0#u64) from x]
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,closed,fun relro => fenced (ahead relro),fun stock => ?_,?_⟩
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,closed,fun relro => fenced (ahead relro),fun stock => ?_,held,?_⟩
   · obtain ⟨s,g,rfl⟩ : ∃ s, outs.val[k]? = some s ∧ staged s = x := by simpa using f
     obtain ⟨t,g',rfl⟩ : ∃ t, outs'.val[k]? = some t ∧ staged t = y := by simpa using f'
     obtain ⟨u,h,kept⟩ := back g'
@@ -208,7 +208,7 @@ theorem placed (total : SectionKeys.Total σ)
       simp only [List.getElem?_eq_getElem hi,List.getElem?_eq_getElem hj,Option.getD_some] at h
       exact (List.Nodup.getElem_inj_iff row.once).mp h
     · have g : (T s).relro = true := ((Bool.and_eq_true _ _).mp g).2
-      exact (RankFits.fits known on tests s (good s (in_ m)).1).1.kept (by rw [g]; rfl)
+      exact (RankFits.fits on tests s (good s (in_ m)).1).1.kept (by rw [g]; rfl)
     · rw [List.pairwise_iff_getElem]
       exact fun i j hi hj lt w l => wide lt (List.getElem?_eq_getElem hi) (List.getElem?_eq_getElem hj) w l
     · exact guarded s m g
