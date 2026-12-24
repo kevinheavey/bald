@@ -252,8 +252,8 @@ impl<'a> PatchBlobPlan<'a> {
         write_head(buf, &self.header, self.input.opaque)?;
         write_sections(buf, layout, &fp.secs)?;
         write_symbols(buf, layout.symbol_sizes, fp.sym_sizes.get(..self.header.symbol_size_count)?)?;
-        write_symtab_slots(buf, layout.symtab_slots, self.input.symtab_slots)?;
-        write_dynsym_slots(buf, layout.dynsym_slots, self.input.dynsym_slots)?;
+        write_slots(buf, layout.symtab_slots, self.input.symtab_slots.iter().map(|s| (s.input.get(), s.output.get())))?;
+        write_slots(buf, layout.dynsym_slots, self.input.dynsym_slots.iter().map(|s| (s.input.get(), s.output.get())))?;
         write_frames(buf, layout.fdes, incremental, fp, self.input.fde_slots)?;
         write_jobs(buf, layout, self.input.jobs, &fp.secs)?;
         write_deletions(buf, layout.deletions, fp.arch, self.input.deletions)?;
@@ -283,17 +283,9 @@ fn write_symbols(buf: &mut [u8], mut at: usize, sizes: &[u32]) -> Option<()> {
 }
 
 #[inline]
-fn write_symtab_slots(buf: &mut [u8], mut at: usize, slots: &[SymbolSlot<SymbolTableId>]) -> Option<()> {
-    for slot in slots {
-        append(buf, &mut at, &pair(slot.input.get(), slot.output.get()))?;
-    }
-    Some(())
-}
-
-#[inline]
-fn write_dynsym_slots(buf: &mut [u8], mut at: usize, slots: &[SymbolSlot<DynamicSymbolId>]) -> Option<()> {
-    for slot in slots {
-        append(buf, &mut at, &pair(slot.input.get(), slot.output.get()))?;
+fn write_slots(buf: &mut [u8], mut at: usize, slots: impl Iterator<Item = (u32, u32)>) -> Option<()> {
+    for (input, output) in slots {
+        append(buf, &mut at, &pair(input, output))?;
     }
     Some(())
 }

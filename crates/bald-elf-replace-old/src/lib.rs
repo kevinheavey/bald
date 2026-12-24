@@ -89,9 +89,8 @@ pub fn order(par: &bald_par::Par, loaded: &Loaded<'_>, key: &str) -> Option<u64>
 
 /// [`order`] of the object `entry` records.
 pub fn order_of(entry: &bald_input_cache_format::EntryView<'_>) -> Option<u64> {
-    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
-    let locals = blob.sym_slots.iter().filter(|(input, _)| input.index() < entry.first_global as usize);
-    locals.map(|(_, slot)| slot.index() as u64).min()
+    let slots = bald_input_cache_fingerprint::geometry::symtab_slots(entry.patch())?;
+    slots.filter(|&(input, _)| input < entry.first_global).map(|(_, slot)| slot.into()).min()
 }
 
 /// [`order`] of every object the cache records, by its key there, read on
