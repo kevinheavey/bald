@@ -515,6 +515,30 @@ fn riscv_calls_relax_between_sections_the_script_puts_together() {
     }
 }
 
+/// `.pad` lies between the two in RAM, by an alias of that region or by its
+/// attributes. Its end stays while the calls in front of it shrink, so `far`
+/// gets out of a `jal`'s reach.
+#[test]
+fn riscv_calls_stay_long_across_a_section_the_script_puts_in_ram_by_another_name() {
+    let dir = &scratch_dir();
+    let source = ".globl _start\n_start: ret\n.space 50108\n.section .near,\"ax\"\n.rept 3000\n call f\n.endr\n\
+                  call far\n ret\nf: ret\n.space 1030000\n.section .pad,\"ax\"\n nop\n\
+                  .section .far,\"ax\"\nfar: ret\n";
+    let object = assemble(dir, "riscv64", "+c,+relax", "far", source);
+    for (name, alias, region) in [("alias", "REGION_ALIAS(\"FAST\", ram);", ">FAST"), ("attributes", "", "")] {
+        let script = format!(
+            "MEMORY {{ ram (rwx) : ORIGIN = 0x4000000, LENGTH = 32M }}\n{alias}\n\
+             SECTIONS {{ .text : {{ *(.text) }} >ram .near : {{ *(.near) }} >ram\n\
+             .pad : {{ *(.pad) . = ALIGN(0x10000); }} {region} .far : {{ *(.far) }} >ram }}"
+        );
+        let map = format!("{name}.ld");
+        std::fs::write(dir.join(&map), script).unwrap();
+        for flavor in ["ld", "ld.lld"] {
+            linked(dir, flavor, &["-T", &map, object.to_str().unwrap(), "-o", "far"]);
+        }
+    }
+}
+
 /// Calls in RV32 firmware take two bytes up to 2 KiB away. Only what the script
 /// aligns inside the section counts against that, and the calls that go move
 /// `far` against it, at the end of the reach.

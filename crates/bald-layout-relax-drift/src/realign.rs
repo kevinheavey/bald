@@ -4,9 +4,9 @@
 //! script can align the location counter inside a section to more than the
 //! section itself is (`. = ALIGN(16);` in one aligned to 4): that padding
 //! depends on where the section starts, which moves as code shrinks.
+use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
 use bald_layout_merge_types::OutputSection;
-use bald_script_expr::Expr;
-use bald_script_name::Name;
+use bald_script_expr::Expr::{self, Addr, Align, Dot, LoadAddr, SizeOf, Sym};
 use bald_script_operators::BinOp;
 use bald_script_sections::{Command, SecCommand, Sections};
 
@@ -112,7 +112,7 @@ fn outside(script: &Sections, outsecs: &[OutputSection], owner: &OutputSection, 
     let distance = |&(_, low, high): &(usize, u64, u64)| low.saturating_sub(gp).max(gp.saturating_sub(high));
     let nearest = sources.found.iter().map(distance).min();
     for source in &sources.found {
-        let align = between(commands, &placed, owner_at, source.0);
+        let align = between(script, &placed, owner_at, source.0);
         // Of several places, one too far to take over from the nearest as
         // they drift does not matter.
         let near = distance(source);
@@ -121,9 +121,7 @@ fn outside(script: &Sections, outsecs: &[OutputSection], owner: &OutputSection, 
         }
     }
     // Sections the script does not name may have been put between the two.
-    let orphan = |s: &&OutputSection| {
-        s.script_id().is_none() && s.flags & bald_elf_types::SHF_ALLOC != 0 && s.addr.abs_diff(owner.addr) < 4096
-    };
+    let orphan = |s: &&OutputSection| orphan(s) && s.addr.abs_diff(owner.addr) < 4096;
     if sources.found.iter().all(|&(at, ..)| at == owner_at) {
         return largest;
     }
@@ -186,11 +184,18 @@ fn start_align(output: &bald_script_sections::OutputSection, own: u64) -> u64 {
     {
         return own.min(align & align.wrapping_neg());
     }
-    let moves = |e: &Expr| {
-        let follows = matches!(e, Expr::Dot | Expr::Align(None, _) | Expr::Sym(_));
-        follows || matches!(e, Expr::Addr(_) | Expr::LoadAddr(_) | Expr::SizeOf(_))
-    };
+    let moves = |e: &Expr| matches!(e, Dot | Align(None, _) | Sym(_) | Addr(_) | LoadAddr(_) | SizeOf(_));
     if address.any(&moves) { 1 } else { own }
+}
+
+/// The memory region that a script names for an output section, by its own name.
+fn region<'a>(script: &'a Sections, output: &'a bald_script_sections::OutputSection) -> Option<&'a [u8]> {
+    output.region.as_deref().map(|name| script.region_of(name))
+}
+
+/// Whether a loaded section is one that the script does not name.
+fn orphan(section: &OutputSection) -> bool {
+    section.script_id().is_none() && section.flags & SHF_ALLOC != 0
 }
 
 /// Which output sections a script puts one right after the other (firmware's
@@ -202,12 +207,12 @@ pub(crate) fn chains(script: &Sections, outsecs: &[OutputSection]) -> Vec<u32> {
     let mut chains = vec![super::NONE; outsecs.len()];
     // What the script does not name can have been put anywhere.
     let small = |s: &OutputSection| s.align <= super::PINNED_SLACK;
-    if !outsecs.iter().filter(|s| s.script_id().is_none() && s.flags & bald_elf_types::SHF_ALLOC != 0).all(small) {
+    if !outsecs.iter().filter(|s| orphan(s)).all(small) {
         return chains;
     }
     // Each memory region has a location counter of its own, so firmware's
     // `.tdata` in flash does not part `.data` from `.bss`.
-    let mut regions: Vec<(&Option<Name>, u32)> = Vec::new();
+    let mut regions: Vec<(Option<&[u8]>, u32)> = Vec::new();
     let (mut chain, mut current) = (0, None::<usize>);
     for (command, section) in commands.iter().zip(&placed) {
         match command {
@@ -218,17 +223,26 @@ pub(crate) fn chains(script: &Sections, outsecs: &[OutputSection]) -> Vec<u32> {
                 }
             }
             Command::Output(output) => {
-                let known = regions.iter().position(|(region, _)| *region == &output.region);
+                let region = region(script, output);
+                let allocated = section.is_some_and(|section| section.flags & SHF_ALLOC != 0);
+                if region.is_none() && allocated && !script.regions().is_empty() {
+                    // Its attributes choose any of them.
+                    for (_, number) in &mut regions {
+                        chain += 1;
+                        *number = chain;
+                    }
+                }
+                let known = regions.iter().position(|(other, _)| *other == region);
                 let at = known.unwrap_or(regions.len());
                 let follows = known.is_some()
-                    && (output.region.is_some() || script.regions().is_empty())
+                    && (region.is_some() || script.regions().is_empty())
                     && output.overlay.is_none()
                     && !output.nonalloc
                     && !output.has_fixed_addr()
                     && output.addr.as_ref().is_none_or(|addr| advances(addr).is_some())
                     && section.is_none_or(small);
                 if known.is_none() {
-                    regions.push((&output.region, 0));
+                    regions.push((region, 0));
                 }
                 if !follows {
                     chain += 1;
@@ -263,33 +277,29 @@ pub(crate) fn follows(
     if first > last {
         return None;
     }
-    let orphans = outsecs.iter().filter(|s| {
-        s.script_id().is_none() && s.flags & bald_elf_types::SHF_ALLOC != 0 && s.addr >= a.addr && s.addr <= b.addr
-    });
-    let align = between(commands, &placed(commands, outsecs), first, last);
+    let orphans = outsecs.iter().filter(|s| orphan(s) && s.addr >= a.addr && s.addr <= b.addr);
+    let align = between(script, &placed(commands, outsecs), first, last);
     let align = orphans.map(|s| s.align).max().unwrap_or(0).max(align);
     // Both start on what the first one's start is a multiple of before and after,
     // unless gp is set behind code, which shrinks by any number of instructions.
-    let code = outsecs.iter().any(|s| {
-        let flags = bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_EXECINSTR;
-        s.flags & flags == flags && s.size != 0 && s.addr >= a.addr && s.addr < b.addr
-    });
+    let code = |s: &OutputSection| s.flags & (SHF_ALLOC | SHF_EXECINSTR) == SHF_ALLOC | SHF_EXECINSTR && s.size != 0;
+    let code = outsecs.iter().any(|s| code(s) && s.addr >= a.addr && s.addr < b.addr);
     let start = commands[first].output().filter(|_| !code).map_or(1, |output| start_align(output, a.align));
     Some(if align > start { align } else { 0 })
 }
 
 /// The largest alignment between the contents of the script's `owner_at`th
 /// command, an output section, and a place in or at its `set_at`th.
-fn between(commands: &[Command], placed: &[Option<&OutputSection>], owner_at: usize, set_at: usize) -> u64 {
+fn between(script: &Sections, placed: &[Option<&OutputSection>], owner_at: usize, set_at: usize) -> u64 {
     if owner_at == set_at {
         return 0;
     }
     let (first, last) = (owner_at.min(set_at), owner_at.max(set_at));
     let mut found = Vec::new();
     // The first section's memory region, and whether the location counter is in another.
-    let (mut region, mut away) = (None, false);
-    for at in first..=last {
-        match &commands[at] {
+    let (mut home, mut away) = (None, false);
+    for (at, (command, placed)) in script.commands().iter().zip(placed).enumerate().take(last + 1).skip(first) {
+        match command {
             Command::Assign(assign) if assign.is_dot() => {
                 if !assign.expr.any(&|e| matches!(e, Expr::Dot | Expr::Align(None, _))) {
                     return super::PINNED_SLACK;
@@ -297,11 +307,12 @@ fn between(commands: &[Command], placed: &[Option<&OutputSection>], owner_at: us
                 alignments(&assign.expr, &mut found);
             }
             Command::Output(output) => {
-                away = *region.get_or_insert(&output.region) != &output.region;
-                if away && output.region.is_some() {
+                let region = region(script, output);
+                away = *home.get_or_insert(region) != region;
+                if away && region.is_some() {
                     continue;
                 }
-                let own = placed[at].map_or(1, |section| section.align);
+                let own = placed.map_or(1, |section| section.align);
                 if at > first {
                     if output.has_fixed_addr() || away {
                         return super::PINNED_SLACK;
