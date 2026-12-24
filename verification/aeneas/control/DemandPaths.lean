@@ -162,7 +162,7 @@ open Control_bald_elf_replace in
 private def successful : IO Unit := do
   let events : List (Site Nat) := [(181,".size_relocations",0),(187,"::globals",1),
     (194,"::is_empty",2),(200,"Movement::Addresses",3),(229,"::call",4),
-    (262,"::resolve",5),(289,"::call",6),(295,"::apply",7),(450,"Result::Ok",8)]
+    (262,"::resolve",5),(289,"::call",6),(295,"::apply",7),(443,"Result::Ok",8)]
   for flag in [false,true] do
     let r : Region := {choices := [[(181,bit flag),(183,"true")]]}
     validate fn_planPatch r events []

@@ -38,17 +38,17 @@ def request (caller prepare : Table) : Bool :=
     (0,"_12",.use (.copy "_1.strip_all" .bool)),
     (0,"_13",.use (.copy "_1.emit_relocs" .bool)),
     (0,"_23",.use (.copy "_1.incremental_recording" .bool)),
-    (305,"_635",.use (.copy "_543" .bool)),
-    (305,"_636",.use (.copy "_545" .bool))] &&
-  fields layout_prep 366 "_0" prepare [
-    (11,"emit_symtab",.move "_635" .bool),(12,"record_origins",.move "_636" .bool)]
+    (307,"_642",.use (.copy "_549" .bool)),
+    (307,"_643",.use (.copy "_551" .bool))] &&
+  fields layout_prep 368 "_0" prepare [
+    (12,"emit_symtab",.move "_642" .bool),(13,"record_origins",.move "_643" .bool)]
 
 private def stop (pc : Nat) (name : String) (atPC : Nat) : Option Output :=
   if atPC == pc then some (.place name) else none
 
 def prep (g : Graph) (place : String) :=
   project g {
-    entry := 263, stop := stop 269 place
+    entry := 265, stop := stop 271 place
     inputs := [("_12",.input "strip"),("_13",.input "relocs"),("_23",.input "incremental")] }
 
 private def external (pc : Nat) (w : Write) : Option Expr :=
@@ -97,7 +97,7 @@ def plain (g : Graph) := project g {
 
 def fast (g : Graph) := project g {
     entry := 297, stop := stop 312 "_552", external
-    inputs := [("_265.11",.input "emit"),("_265.12",.input "origins"),
+    inputs := [("_265.12",.input "emit"),("_265.13",.input "origins"),
       ("_540",.input "relax"),("_544",.input "plain")] }
 
 private def choose (emit fast quiet : Bool) (pc : Nat) : Option Output :=
@@ -109,7 +109,7 @@ private def choose (emit fast quiet : Bool) (pc : Nat) : Option Output :=
 
 def dispatch (g : Graph) (general direct quiet : Bool) := project g {
   entry := 340, stop := choose general direct quiet
-  inputs := [("_265.11",.input "emit"),("_552",.input "fast")] }
+  inputs := [("_265.12",.input "emit"),("_552",.input "fast")] }
 
 def originFlag : Expr :=
   .branch (.neg (.input "strip")) (.branch (.input "incremental") (.const true) (.input "relocs")) (.const false)
@@ -136,8 +136,8 @@ def routed (general direct quiet : Bool) : Expr :=
 
 theorem prepared : request data_fn_assign data_fn_prepare = true := by decide +kernel
 theorem identified : tests data_fn_assign = true := by decide +kernel
-theorem emit_eq : prep bool_fn_prepare "_543" = some emitFlag := by decide +kernel
-theorem origins_eq : prep bool_fn_prepare "_545" = some originFlag := by decide +kernel
+theorem emit_eq : prep bool_fn_prepare "_549" = some emitFlag := by decide +kernel
+theorem origins_eq : prep bool_fn_prepare "_551" = some originFlag := by decide +kernel
 theorem relax_eq : relaxing bool_fn_assign = some relaxed := by decide +kernel
 theorem static_eq : plain bool_fn_assign = some staticRecords := by decide +kernel
 theorem direct_eq : fast bool_fn_assign = some directRecords := by decide +kernel

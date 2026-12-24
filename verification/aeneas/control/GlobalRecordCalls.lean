@@ -33,7 +33,7 @@ def source (g : Graph) :=
     (271,"_488",.call (context ++ "new") [.move "_489" .other,.move "_490" .other,
       .move "_492" .other,.move "_494" .other,.move "_496" .other,.move "_526" .other,.move "_528" .other]),
     (339,"_599",.other "&(*_3).globals"),(339,"_598",vectorLength "_599")] &&
-  reaches 319 340 ["_540","_552","_562","_488","_265","_265.11"] g
+  reaches 319 340 ["_540","_552","_562","_488","_265","_265.12"] g
 
 private def literal (t : Table) (pc : Nat) : Option Nat := do
   let .use (.int .usize (.ofNat n)) ← at? t pc "_562" | none
