@@ -92,10 +92,10 @@ pub(super) fn imports(
             .map(bald_layout_merge_types::OutputSectionId::from_usize_unchecked)
     };
     let metadata = &dynamic.metadata;
-    let globals = (metadata.copies.iter().map(|copy| copy.global)).chain(metadata.plt_syms.iter().copied());
-    for global in globals {
+    let copies = metadata.copies.iter().map(|copy| (copy.global, Some(*copy)));
+    for (global, copy) in copies.chain(metadata.plt_syms.iter().map(|&global| (global, None))) {
         if let Definition::Dynamic { weak, .. } = resolution.globals[global.index()].def
-            && let Some((output, _)) = dynamic.link_storage(global, weak, section)
+            && let Some((output, _)) = dynamic.link_storage(global, weak, |_| copy, section)
         {
             owners.symbols.entry(global).or_insert(output.get());
         }

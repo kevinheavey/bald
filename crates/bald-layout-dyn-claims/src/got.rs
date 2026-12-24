@@ -106,13 +106,15 @@ pub(super) fn emit<'link>(
     let mut pool = Vec::with_capacity(usize::try_from(groups.pool_count() * stride)?);
     // Slots of ppc64's later TOCs lie past the table.
     let copied = |offset| layout.arch.is_ppc64() && layout.got.copies().any(|copy| (copy..copy + 16).contains(&offset));
+    // By address, whether its first copy is read-only.
+    let copies: FxHashMap<u64, bool> = dynamic.copies.iter().rev().map(|copy| (copy.address, copy.readonly)).collect();
     for record in scratch.chunks_exact(stride as usize) {
         let (address, kind) = fields(record, layout.arch);
         let offset = address.wrapping_sub(layout.got_addr);
         let source = if offset < layout.got.size || copied(offset) {
             Some(Source::Got)
         } else if kind == bald_elf_arch_dynamic::r_copy(layout.arch) {
-            dynamic.copies.iter().find(|c| c.address == address).map(|c| Source::Copy { readonly: c.readonly })
+            copies.get(&address).map(|&readonly| Source::Copy { readonly })
         } else {
             None
         };

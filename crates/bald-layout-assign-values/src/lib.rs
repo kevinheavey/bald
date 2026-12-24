@@ -210,7 +210,8 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             if let Definition::Dynamic { weak, source, .. } = global.def
                 && !self.layout.dyn_info.as_ref().is_some_and(|d| {
                     (bulk.unwrap_or(&d.metadata.copies).iter()).any(|c| c.global == index)
-                        || d.link_storage(index, weak && (self.lld || source.dso().is_none()), |_| None).is_some()
+                        || d.link_storage(index, weak && (self.lld || source.dso().is_none()), |_| None, |_| None)
+                            .is_some()
                 })
             {
                 anyhow::bail!("--defsym target `{}` has no link-time address", String::from_utf8_lossy(target));

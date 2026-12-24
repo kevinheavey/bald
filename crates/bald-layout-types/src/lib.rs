@@ -589,16 +589,16 @@ impl DynInfo {
     }
 
     /// The storage that defines an import in this image, section-relative:
-    /// the PLT entry its value publishes, else its COPY slot (an offset into
-    /// `.bss` or `.data.rel.ro` until symbol assignment rebases it). One
-    /// query serves every consumer that substitutes it for the import:
-    /// script reads and NOCROSSREFS ownership. LLD counts only storage that
-    /// replaced the import (COPY, canonical PLT); GNU ld any executable PLT. A
-    /// weak x86 executable import reached only by calls has no address.
+    /// the PLT entry its value publishes, else the COPY slot that `copy` finds
+    /// (an offset into `.bss` or `.data.rel.ro` until symbol assignment
+    /// rebases it). Script reads and NOCROSSREFS ownership use it. LLD counts
+    /// only storage that replaced the import (COPY, canonical PLT); GNU ld any
+    /// PLT, but not for a weak x86 executable import reached only by calls.
     pub fn link_storage(
         &self,
         gidx: GlobalId,
         weak: bool,
+        copy: impl Fn(GlobalId) -> Option<CopyRelocation>,
         section: impl Fn(&[u8]) -> Option<OutputSectionId>,
     ) -> Option<(OutputSectionId, u64)> {
         let metadata = &self.metadata;
@@ -607,7 +607,7 @@ impl DynInfo {
             let calls_only = weak && !metadata.shared && metadata.arch.is_x86_family();
             return (canonical || !(calls_only || metadata.lld || metadata.shared)).then_some(entry);
         }
-        let copy = metadata.copies.iter().find(|copy| copy.global == gidx)?;
+        let copy = copy(gidx)?;
         let name: &[u8] = if copy.readonly { b".data.rel.ro" } else { b".bss" };
         let storage = if !copy.readonly { section(b".dynbss").or_else(|| section(name)) } else { section(name) };
         Some((storage?, copy.address))
