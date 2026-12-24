@@ -308,6 +308,7 @@ impl Drop for FailedOutput {
         let Some(output) = &self.output else {
             return;
         };
+        self.rollback.remove_restored(output);
         // A renamed last output moved back to be patched goes back to its
         // name if the patch never wrote it (`bald_output_renamed`).
         if !bald_par::Par::enter(|par| std::mem::take(&mut self.rollback).put_back(par))

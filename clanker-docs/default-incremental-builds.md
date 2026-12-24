@@ -46,7 +46,7 @@ that keep the size of the changed code.
 | ASan, TSan | Same size | Clang: old COMMON symbols, and one array of initializers for all objects. GCC was given `-O1` |
 | `--coverage` | Clang none, GCC same size | Clang's functions run on into the next section. GCC adds an initializer with a priority |
 | Lua's makefile: as shipped; with `-g` | Same size; any size | |
-| Automake, libtool, curl | None | The output is deleted before each link |
+| Automake, libtool, curl | None when measured; now some | The output is deleted before each link. Bald now [keeps a copy](deleted-outputs.md); with stock `-g -O2`, same size only |
 | Bazel (Clang) | None | The output is deleted, and there is no home directory for a cache |
 | Go with cgo | None | Each link is in a new temporary directory |
 | Swift packages, debug and release | The program's own files | Public stored properties, see below |
@@ -107,7 +107,8 @@ change. The output of later links grows by half (151 to 225 MB), and people do s
 relinks took 4% longer, which is within the noise of ten runs. The rule is `compiler_optimized` in `bald-args-incremental`.
 
 **Deleted outputs.** rustc deletes its outputs too, and Bald keeps a copy of those beside the cache
-(`bald-output-retain`). The same could be done for any output found deleted twice in a row.
+(`bald-output-retain`). Since this was written the same is done for ELF outputs that any build deletes:
+[deleted outputs](deleted-outputs.md) says how, and what it is worth. The concerns were:
 
 - Cost: disk for a second copy, and the time to write it on file systems that cannot clone (ext4). The next link
   has to copy it back, so for small programs a full link is as fast.

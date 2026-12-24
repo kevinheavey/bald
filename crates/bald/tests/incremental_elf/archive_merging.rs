@@ -65,8 +65,9 @@ fn a_retained_archive_closure_keeps_the_symbol_order() {
         t.objects.clear();
         let source = format!(".globl _start\n_start: call f0_0; mov ${status},%edi; mov $60,%eax; syscall\n");
         t.compile("entry.s", &source, &[]);
-        // Without the last output, there is nothing to patch.
-        let _ = std::fs::remove_file(t.path("gnu"));
+        // With another file in the last output's place, there is nothing to
+        // patch. (A deleted output would be restored from a copy.)
+        t.write("gnu", b"changed");
         let link = |output: &str, cache: &str| {
             let mut command = std::process::Command::new(bald_bfd_executable());
             command.env("BALD_CACHE", cache).args(["--no-fork", "--stats"]).args(&t.objects);

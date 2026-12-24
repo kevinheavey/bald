@@ -831,26 +831,15 @@ fn run(
                     bald_link_outcome::remove_file_after_success(&p);
                 }
                 // Retain after the cache settles the output for rustc's next link.
-                let mut retain: Option<bald_relink_strategy::Beside<'static>> = None;
-                if elf_input
-                    && let Some(cache) = cache_handles.commit().cache_path()
-                    && bald_output_retain::driven_by_rustc(direct_input_paths(&parsed.common.inputs))
-                    && bald_relink_strategy::keeps_copy(cache)
-                {
-                    let (output, cache) = (parsed.common.output.to_path_buf(), cache.to_owned());
-                    if forked {
-                        let seal = bald_input_cache_state::published_seal(input_context.cache_read(), &output);
-                        let unwritten = bald_input_cache_state::output_digests(input_context.cache_read())
-                            .map_or_else(Vec::new, |digests| digests.unwritten().to_vec());
-                        retain = Some(Box::new(move |par: &bald_par::Par| {
-                            bald_output_retain::retain_sealed(par, &output, &cache, seal, &unwritten, snapshot);
-                            bald_output_superseded::sweep(&output, &cache);
-                        }));
-                    } else {
-                        input_context.defer(move |par, context| {
-                            bald_output_retain::digest::retain_recorded(par, context, &output, &cache);
-                            bald_output_superseded::sweep(&output, &cache);
-                        });
+                let mut retain = None;
+                if elf_input {
+                    use bald_link_outcome::Retention;
+                    let direct = direct_input_paths(&parsed.common.inputs);
+                    let cache = cache_handles.commit();
+                    match bald_link_outcome::retention(cache, &parsed.common.output, direct, snapshot, forked) {
+                        Some(Retention::Beside(copy)) => retain = Some(copy),
+                        Some(Retention::Deferred(copy)) => input_context.defer(copy),
+                        None => {}
                     }
                 }
                 if let Err(error) = strategy.finish(

@@ -283,7 +283,12 @@ fn main() {
                 }
             }
             for extension in ["pdb", "lib"] {
-                keep.push((Path::new(&output).with_extension(extension).display().to_string(), None));
+                // A program can stand beside the library of a DLL of the same name.
+                let file = Path::new(&output).with_extension(extension);
+                let written = fs::metadata(here.join(&file)).and_then(|m| m.modified());
+                if written.is_ok_and(|t| t.duration_since(UNIX_EPOCH).is_ok_and(|t| t.as_nanos() >= started)) {
+                    keep.push((file.display().to_string(), None));
+                }
             }
             let mut read = Vec::new();
             for (file, into) in keep {
