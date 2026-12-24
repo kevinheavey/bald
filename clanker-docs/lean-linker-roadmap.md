@@ -25,7 +25,7 @@ This is the only roadmap for the Lean linker. To start a session, say
 
 ## Working on a stream
 
-1. Read your stream, the documents it links and recent commits on `main`.
+1. Read your stream, the documents it links and recent commits on `proofs`.
    Rerun the failing examples, since they may have been fixed. They were
    checked at `162398c65a` (2026-12-22).
 2. Take the first unfinished item under **Next**. Reproduce the failure
@@ -40,31 +40,41 @@ This is the only roadmap for the Lean linker. To start a session, say
    **Done when** programs pass locally, the work is pushed and a CI job
    will run their tests.
 
-Push small, tested commits directly to `main` unless your session was told
-to use a branch. Never force-push `main`. Streams 12 and up [have more rules](#rules-for-these-streams).
+**Push to `proofs`, not to `main`.** Most changes on `main` come from work outside this roadmap. The branch `proofs`
+collects the commits of all streams, and stream 107 [merges the two](#stream-107-merging-and-ci) many times a day.
+Push small, tested commits there, unless your session was told to use a branch of its own, and start new work from it.
 
-**When `main` moves before you can push.** Don't start all the checks again each time. Once they
-have all passed on a recent `main`, fetch and see what changed since:
+- Never force-push `proofs` or `main`, and don't merge `main` into `proofs` yourself. If you need something from `main`
+  now, ask stream 107.
+- Rebase only your own unpushed commits, onto `proofs`. Tell stream 107 of any test that already fails there without them.
+- Push to `main` only to fix a fault that gives users a wrong or broken output now. Tell stream 107, which brings the fix
+  into `proofs`.
+- Where this file tells a stream to push its work to `main`, read `proofs`. An item has landed once it is on `proofs`.
+
+Streams 12 and up [have more rules](#rules-for-these-streams).
+
+**When `proofs` moves before you can push.** Don't start all the checks again each time. Once they
+have all passed on a recent `proofs`, fetch and see what changed since:
 
 - If nothing that your checks read changed (your crates and their dependencies, the Lean modules
   and scripts that you use), rebase, run `scripts/check-before-commit.sh --quick` and push at once.
 - If something did, rerun the checks that read it, then look again.
 - For proofs, `scripts/changed-proofs.py REV` tells you which these are. REV is the commit of your
-  last proof run, so that it covers both your commits and what `main` brought. Prove its first
+  last proof run, so that it covers both your commits and what `proofs` brought. Prove its first
   list again and compare the translations of the second, both with the commands that it prints.
 - If that list is long because of other streams' commits, commit your work, rebase and use
-  `scripts/changed-proofs.py origin/main` instead. It lists only what your own commits can break. Every other
-  proof reads what it reads on `main`, so your push can't break it. Do both lists on the rebased tree. If `main` moves
+  `scripts/changed-proofs.py origin/proofs` instead. It lists only what your own commits can break. Every other
+  proof reads what it reads on `proofs`, so your push can't break it. Do both lists on the rebased tree. If `proofs` moves
   again before you push, run the script with the commit of that proof run, and rerun only those of your list that
   it names again. If a proof fails without your commits too, tell stream 107 and push.
-- If `main` keeps moving under slow suites, don't run them in circles. Once your whole list has passed on a recent
+- If `proofs` keeps moving under slow suites, don't run them in circles. Once your whole list has passed on a recent
   base, push after a rebase if all of this holds, although the script names suites again:
-  - Since that base, `main` has edited nothing that you changed, and no code or proof that your change relies on.
+  - Since that base, `proofs` has edited nothing that you changed, and no code or proof that your change relies on.
     New version numbers don't count.
   - `scripts/check-before-commit.sh --quick` passes on the rebased tree, and so do the tests of the crates that you changed.
   - If `check-aeneas.sh --control` is on your list, the control programs of the rebased tree match `control.sha256`.
 
-  Right after the push, run the suites that the script named once more, on `main` with your commits. If one fails, fix it at once,
+  Right after the push, run the suites that the script named once more, on `proofs` with your commits. If one fails, fix it at once,
   or revert your commits if that takes more than about an hour. Tell stream 107 either way.
 
 Push finished work to your session's own branch before you start, so that it is not lost
@@ -712,7 +722,7 @@ output types (`*View.lean`) have only been compiled. Expect to correct them.
 - **Mark your commits.** End each commit message with a line `Stream: N`. Push to `main`
   if your session was told to, otherwise to its own branch or `lean/stream-N`, which
   stream 13 merges. Your work must pass `scripts/check-lean-formats.py --format F`
-  on a recent `main`. [If `main` moves](#working-on-a-stream), rerun it only if its inputs changed.
+  on a recent `main`. [If `proofs` moves](#working-on-a-stream), rerun it only if its inputs changed.
 - **Use the check's linkers.** It gives each test `LLD_DIR` and `BALD_DIR`,
   with both linkers under the same names. Its opening comment explains how. The `formats`
   job in `.github/workflows/kani.yml` lists the packages and Rust targets that CI has.
@@ -739,8 +749,8 @@ LLD does. Reopen this stream when stream 13 finds the same code in two formats.
 Own the merges, `scripts/check-lean-formats.py` and the `formats` jobs in
 `.github/workflows/kani.yml`. Write no linker features.
 
-- Run the full check on what streams push to `main`. For commits on branches, fetch all
-  of them, then `git log --remotes --not origin/main --grep='^Stream: '`. Merge each
+- Run the full check on what streams push to `proofs`. For commits on branches, fetch all
+  of them, then `git log --remotes --not origin/main origin/proofs --grep='^Stream: '`. Merge each
   after the full check passes on the result. Return a broken one to its
   stream with the error, and fix only small conflicts.
 - Run the check with CI's version of Node and all of its packages, since some tests do less without them.
@@ -1428,9 +1438,22 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
 `aeneas.yml` and `kani.yml`. Write no proofs beyond repairs.
 
 - Those streams push to their own branches, with `Stream: N` at the end of each commit
-  message, unless their session was told to push to `main`. Find them as
-  [stream 13](#stream-13-integration) does. Merge several finished branches at a time, run the
-  affected proof suites on the result, then push it to `main`.
+  message, or to `proofs`. Find the branches as
+  [stream 13](#stream-13-integration) does. Merge several finished ones at a time, run the
+  affected proof suites on the result, then push it to `proofs`.
+- **Roll `proofs` up into `main`** whenever it has something new and the last roll-up is done, several times an hour if it can be.
+  This comes before your other work:
+  1. Merge `origin/main` into `proofs`. Resolve conflicts, asking the stream if the right result isn't clear.
+  2. On the merged tree, run `scripts/check-before-commit.sh --quick`, build Bald, and run the tests of the crates that
+     either side changed. The slow proof suites don't hold up a roll-up: each stream has run its own, and a change from
+     `main` that breaks a proof has already broken it there.
+  3. Push the merge to `proofs`, then the same commit to `main`. Both are fast-forwards. If either has moved, merge what is new and
+     repeat step 2 for what it touches.
+  4. Keep the suites that `scripts/changed-proofs.py` names running beside this, on the newest merge, for everything merged since they
+     last passed. Repair what an outside change broke on `proofs`. Send a stream's own fault back to it, and revert its commits if it
+     can't fix them within about an hour.
+
+  If a stream's commit fails step 2, revert it on `proofs`, tell the stream, and roll up the rest.
 - Merge on local results, and never hold up a merge for CI.
 - Get every proof job passing on `main` and keep it so. Pushes to `main` don't start the
   workflows. They run nightly. In between, keep at most one run of each going on `main`, covering
