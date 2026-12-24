@@ -45,4 +45,19 @@ def GotThreads : Option (Option Nat) :=
   | _ => none
 where offset (n : Nat) : bald_got_key.GotEntry := .TpOff (.Global (global n))
 
+/-- Two names of one IFUNC whose addresses are taken, of which the second gave the slot its key. -/
+def IfuncAliases : Option (Bool × List Nat × List (Option Nat)) :=
+  match (do
+    let (taken,t) ← split_direct_slots ⟨⟨[(target 1,0#u32),(target 2,0#u32),(target 3,1#u32)]⟩,.from [target 2,target 3] (by simp; scalar_tac),⟨[]⟩,⟨[]⟩⟩ (.from [target 1,target 2] (by simp; scalar_tac))
+    let slots ← [1,2,3].mapM fun n => std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket _) bald_got_key.GotTarget.Insts.CoreCmpEq t.slots (target n)
+    ok (taken,t.keys.val.map number,slots.map row)).match with
+  | .ok r => some r
+  | _ => none
+where
+  target (n : Nat) : bald_got_key.GotTarget := .Global (global n)
+  row (s : Option bald_iplt_table.IpltSlotId) : Option Nat := s.map fun (s : Std.U32) => s.val
+  number (t : bald_got_key.GotTarget) : Nat := match t with
+    | .Global g => g.val
+    | _ => 0
+
 end GotTableCases
