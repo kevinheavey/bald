@@ -130,7 +130,7 @@ theorem key_side (total : Total σ) (s : OutputSection) (sides : Sides s) (sound
       have tail : k.2.2 = 8#u8 := by
         have orph' : gnu_nobits_orphan s = ok false := by
           obtain ⟨b,h⟩ : ∃ b, gnu_nobits_orphan s = ok b := by
-            obtain ⟨b,named⟩ := total.named s.name
+            obtain ⟨b,named⟩ := ScriptNames.total s.name
             unfold gnu_nobits_orphan
             simp only [alloc_flag,tls_flag,lift,bind_ok,mask',named]
             split <;> (try split) <;> exact ⟨_,rfl⟩

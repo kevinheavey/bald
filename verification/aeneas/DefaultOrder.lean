@@ -310,7 +310,6 @@ theorem plain_align {now : Bool} {s : Step.Section} {a : Std.U64} (p : RankFits.
 open bald_layout_builtin_step in
 /-- `arrange` returns every section once, in an order that the layout of addresses and RELRO can use. -/
 theorem arranged (total : SectionKeys.Total σ)
-    (known : ∀ n, bytes n ∈ RankFits.tails → bald_layout_builtin_order.bald_layout_default_names.named_by_default_script n = ok true)
     {now : Bool} {link : Given.Rules} (native : RankLink.Native now (rules link)) {traits : plain.Rules} {T : Step.Section → plain.Traits}
     (on : traits.relro = true)
     (tests : ∀ s, relro.in_relro_for s now false = ok (T s).relro ∧ relro.has_lazy_header s = ok (T s).lazy)
@@ -371,7 +370,7 @@ theorem arranged (total : SectionKeys.Total σ)
     have : number id ∈ first.val.map number := List.mem_map_of_mem m
     rw [p.ids,List.mem_range] at this
     exact ⟨_,List.getElem?_eq_getElem (by rw [p.length,len]; exact this)⟩
-  obtain ⟨mid,order,runS,runN,perm,final_,pairs,behind,phased⟩ := OrderNotes.arranged total known on tests sorted_
+  obtain ⟨mid,order,runS,runN,perm,final_,pairs,behind,phased⟩ := OrderNotes.arranged total on tests sorted_
     (over (fun s => OrderNotes.moved (OrderStage.sorted (taken s))) secs) (by simp [sorted_,over]) first.slice
     (fun id m => by
       obtain ⟨t,f⟩ := each id m

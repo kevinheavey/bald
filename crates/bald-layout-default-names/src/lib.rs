@@ -413,70 +413,66 @@ impl LinkMode {
 
 /// GNU default-script input patterns used for orphan diagnostics.
 pub fn named_by_default_script(name: &[u8]) -> bool {
-    const EXACT: &[&[u8]] = &[
-        b".comment",
-        b".data1",
-        b".rodata1",
-        b".debug",
-        b".dynamic",
-        b".dynbss",
-        b".dynlbss",
-        b".dynstr",
-        b".dynsym",
-        b".eh_frame_hdr",
-        b".fini",
-        b".gnu.attributes",
-        b".gnu_debuglink",
-        b".gnu_extab",
-        b".gnu.hash",
-        b".gnu.version",
-        b".gnu.version_d",
-        b".gnu.version_r",
-        b".got",
-        b".got.plt",
-        b".igot",
-        b".igot.plt",
-        b".hash",
-        b".init",
-        b".interp",
-        b".jcr",
-        b".line",
-        b".note.gnu.build-id",
-        b".plt",
-        b".iplt",
-        b".plt.got",
-        b".plt.sec",
-        b".preinit_array",
-        b".relr.auth.dyn",
-        b".relr.dyn",
-        b".shstrtab",
-        b".stab",
-        b".stabstr",
-        b".strtab",
-        b".symtab",
-        b".tcommon",
-    ];
-    const PREFIXES: &[&[u8]] = &[
-        b".bss",
-        b".ctors",
-        b".data",
-        b".dtors",
-        b".eh_frame",
-        b".eh_frame_entry",
-        b".fini_array",
-        b".gcc_except_table",
-        b".init_array",
-        b".lbss",
-        b".ldata",
-        b".lrodata",
-        b".rodata",
-        b".sframe",
-        b".tbss",
-        b".tdata",
-        b".text",
-    ];
-    EXACT.contains(&name)
-        || PREFIXES.iter().any(|p| section_prefix(name, p))
+    matches!(
+        name,
+        b".comment"
+            | b".data1"
+            | b".rodata1"
+            | b".debug"
+            | b".dynamic"
+            | b".dynbss"
+            | b".dynlbss"
+            | b".dynstr"
+            | b".dynsym"
+            | b".eh_frame_hdr"
+            | b".fini"
+            | b".gnu.attributes"
+            | b".gnu_debuglink"
+            | b".gnu_extab"
+            | b".gnu.hash"
+            | b".gnu.version"
+            | b".gnu.version_d"
+            | b".gnu.version_r"
+            | b".got"
+            | b".got.plt"
+            | b".igot"
+            | b".igot.plt"
+            | b".hash"
+            | b".init"
+            | b".interp"
+            | b".jcr"
+            | b".line"
+            | b".note.gnu.build-id"
+            | b".plt"
+            | b".iplt"
+            | b".plt.got"
+            | b".plt.sec"
+            | b".preinit_array"
+            | b".relr.auth.dyn"
+            | b".relr.dyn"
+            | b".shstrtab"
+            | b".stab"
+            | b".stabstr"
+            | b".strtab"
+            | b".symtab"
+            | b".tcommon"
+    ) || section_prefix(name, b".bss")
+        || section_prefix(name, b".ctors")
+        || section_prefix(name, b".data")
+        || section_prefix(name, b".dtors")
+        || section_prefix(name, b".eh_frame")
+        || section_prefix(name, b".eh_frame_entry")
+        || section_prefix(name, b".fini_array")
+        || section_prefix(name, b".gcc_except_table")
+        || section_prefix(name, b".init_array")
+        || section_prefix(name, b".lbss")
+        || section_prefix(name, b".ldata")
+        || section_prefix(name, b".lrodata")
+        || section_prefix(name, b".rodata")
+        || section_prefix(name, b".sframe")
+        || section_prefix(name, b".tbss")
+        || section_prefix(name, b".tdata")
+        || section_prefix(name, b".text")
         || matches!(
             name,
             b".debug_aranges"

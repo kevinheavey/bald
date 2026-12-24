@@ -101,7 +101,7 @@ theorem key_pair (total : Total σ) (s : OutputSection) (n : Named s) (writes : 
     rw [(RankFits.bits s.flags.val).1]
     revert a; cases s.flags.val.testBit 0 <;> cases s.flags.val.testBit 1 <;> decide
   obtain ⟨t,tie⟩ := gnu_tie_total total s (core.convert.num.FromU32U16.from s.rank)
-  obtain ⟨b,named⟩ := total.named s.name
+  obtain ⟨b,named⟩ := ScriptNames.total s.name
   obtain ⟨o,orph⟩ : ∃ o, gnu_nobits_orphan s = ok o := by
     unfold gnu_nobits_orphan
     simp only [alloc_flag,tls_flag,lift,bind_ok,mask',named]
