@@ -534,51 +534,79 @@ pub struct Heir {
     pub signature: Vec<u8>,
 }
 
-/// The [`Heir`] of `name` among the changed objects and `copies`, the
-/// unchanged ones of `held` that define it. `None` where the records do not
-/// tell, or a copy outside a COMDAT group competes.
-pub fn heir(
+/// The [`Heir`] of each of `names` among the changed objects and the copies
+/// given with it, the unchanged objects of `held` that define it. `None`
+/// where the records do not tell, or a copy outside a COMDAT group competes.
+pub fn heirs(
     par: &bald_par::Par,
     image: &Image<'_>,
     shelf: &Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
-    (held, copies): (&[Held<'_>], &[usize]),
-    name: &[u8],
-) -> Option<Heir> {
-    let kept = image.globals(par, &std::iter::once(name).collect()).remove(name).flatten();
-    if !kept.is_some_and(|symbol| copy(&symbol)) {
-        return None;
-    }
+    held: &[Held<'_>],
+    names: &[(&[u8], &[usize])],
+) -> Vec<Option<Heir>> {
+    let kept = image.globals(par, &names.iter().map(|&(name, _)| name).collect());
+    let copied = |name: &&[u8]| kept.get(*name).copied().flatten().is_some_and(|symbol| copy(&symbol));
+    let copied: FxHashSet<&[u8]> = names.iter().map(|&(name, _)| name).filter(copied).collect();
+    let here: Vec<FxHashMap<&[u8], usize>> = changed.iter().map(|c| defined(&c.object, &copied)).collect();
     let order = Order::new(par, shelf);
-    let mut first: Option<(String, bool, usize)> = None;
-    let here = changed.iter().enumerate().filter(|(_, c)| defined(&c.object, name).is_some());
-    let candidates = here
-        .map(|(k, c)| (c.key.clone(), true, k))
-        .chain(copies.iter().map(|&index| (stable(&held[index].key), false, index)));
-    for candidate in candidates {
-        first = Some(match first {
-            Some(first) if !order.before(&candidate.0, &first.0)? => first,
-            Some(_) | None => candidate,
-        });
-    }
-    let (_, is_changed, index) = first?;
-    let parsed;
-    let object = if is_changed {
-        &changed[index].object
-    } else {
-        parsed = Object::parse(par, held[index].data).ok()?;
-        &parsed
+    let first = |&(name, copies): &(&[u8], &[usize])| {
+        let mut first: Option<(String, bool, usize)> = None;
+        let here = changed.iter().zip(&here).enumerate().filter(|(_, (_, defined))| defined.contains_key(name));
+        let candidates = here
+            .map(|(k, (c, _))| (c.key.clone(), true, k))
+            .chain(copies.iter().map(|&index| (stable(&held[index].key), false, index)));
+        for candidate in candidates.filter(|_| copied.contains(name)) {
+            first = Some(match first {
+                Some(first) if !order.before(&candidate.0, &first.0)? => first,
+                Some(_) | None => candidate,
+            });
+        }
+        first.map(|(_, changed, index)| (changed, index))
     };
-    let group = object.group_of.get(defined(object, name)?).copied().flatten()?;
-    let group = &object.groups[group];
-    group.comdat.then(|| Heir { changed: is_changed, index, signature: group.signature.to_vec() })
+    let heir =
+        |(changed, index): (bool, usize), object: &Object<'_>, defined: &FxHashMap<&[u8], usize>, name: &[u8]| {
+            let group = object.group_of.get(*defined.get(name)?).copied().flatten()?;
+            let group = &object.groups[group];
+            group.comdat.then(|| Heir { changed, index, signature: group.signature.to_vec() })
+        };
+    let mut heirs: Vec<Option<Heir>> = Vec::with_capacity(names.len());
+    // Those of each unchanged object, which is read once.
+    let mut unread: FxHashMap<usize, Vec<usize>> = FxHashMap::default();
+    for (n, name) in names.iter().enumerate() {
+        heirs.push(first(name).and_then(|(is_changed, index)| {
+            if !is_changed {
+                unread.entry(index).or_default().push(n);
+                return None;
+            }
+            heir((true, index), &changed[index].object, &here[index], name.0)
+        }));
+    }
+    for (index, of) in unread {
+        let Ok(object) = Object::parse(par, held[index].data) else { continue };
+        let defined = defined(&object, &of.iter().map(|&n| names[n].0).collect());
+        for n in of {
+            heirs[n] = heir((false, index), &object, &defined, names[n].0);
+        }
+    }
+    heirs
 }
 
-/// The section `object` defines the global `name` in.
-fn defined(object: &Object<'_>, name: &[u8]) -> Option<usize> {
-    let mut symbols = object.symbols.iter().enumerate();
-    let is = |(i, s): &(usize, &Symbol)| s.binding() != STB_LOCAL && s.in_section() && object.symbol_name(*i) == name;
-    symbols.find(is).map(|(_, symbol)| symbol.shndx as usize)
+/// The section `object` first defines each global of `names` in.
+fn defined<'n>(object: &Object<'_>, names: &FxHashSet<&'n [u8]>) -> FxHashMap<&'n [u8], usize> {
+    let mut defined = FxHashMap::default();
+    if names.is_empty() {
+        return defined;
+    }
+    for (i, symbol) in object.symbols.iter().enumerate() {
+        if symbol.binding() != STB_LOCAL
+            && symbol.in_section()
+            && let Some(&name) = names.get(object.symbol_name(i))
+        {
+            defined.entry(name).or_insert(symbol.shndx as usize);
+        }
+    }
+    defined
 }
 
 /// A non-COMDAT weak definition without a slot can hide another input's

@@ -154,18 +154,16 @@ pub fn complete<'a>(
         let mut takes: FxHashMap<usize, FxHashSet<Vec<u8>>> = FxHashMap::default();
         let mut pulled: Vec<usize> = Vec::new();
         let mut inherited: FxHashSet<&[u8]> = FxHashSet::default();
-        for name in moved.iter().chain(&dropped).filter(|name| fresh.contains(*name)) {
-            if seen.incomplete.is_some() {
-                break;
-            }
-            let copies = seen.copies.get(name).map_or(&[][..], Vec::as_slice);
-            let placed = |c: &Changed<'_>| c.old.present.is_some() || c.old.was.is_some();
-            if copies.is_empty() && !changed.iter().any(placed) {
-                continue;
-            }
-            let Some(heir) = bald_elf_replace_winners::heir(par, image, shelf, &changed, (&held, copies), name) else {
-                continue;
-            };
+        let placed = |c: &Changed<'_>| c.old.present.is_some() || c.old.was.is_some();
+        let any_placed = changed.iter().any(placed);
+        let going = moved.iter().chain(&dropped).filter(|name| fresh.contains(*name) && seen.incomplete.is_none());
+        let going: Vec<(&[u8], &[usize])> = going
+            .map(|name| (name.as_slice(), seen.copies.get(name).map_or(&[][..], Vec::as_slice)))
+            .filter(|(_, copies)| any_placed || !copies.is_empty())
+            .collect();
+        let heirs = bald_elf_replace_winners::heirs(par, image, shelf, &changed, &held, &going);
+        for (&(name, _), heir) in going.iter().zip(heirs) {
+            let Some(heir) = heir else { continue };
             inherited.insert(name);
             if !heir.changed {
                 takes.entry(heir.index).or_default().insert(heir.signature);
