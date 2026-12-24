@@ -49,6 +49,9 @@ have all passed on a recent `main`, fetch and see what changed since:
 - If nothing that your checks read changed (your crates and their dependencies, the Lean modules
   and scripts that you use), rebase, run `scripts/check-before-commit.sh --quick` and push at once.
 - If something did, rerun the checks that read it, then look again.
+- For proofs, `scripts/changed-proofs.py REV` tells you which these are. REV is the commit of your
+  last proof run, so that it covers both your commits and what `main` brought. Prove its first
+  list again and compare the translations of the second, both with the commands that it prints.
 
 Push finished work to your session's own branch before you start, so that it is not lost
 with the container. After three failed tries, leave it there and tell stream 107,

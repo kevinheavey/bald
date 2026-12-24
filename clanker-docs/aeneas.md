@@ -83,6 +83,21 @@ keep their IDs and Rust edits. A failed translation or an unrelated
 compiler error does not count as detecting the intended fault. Native
 tests continue to exercise the surrounding Rust interfaces.
 
+### Which proofs a change can break
+
+[`scripts/changed-proofs.py REV`](../scripts/changed-proofs.py) lists them, where REV is a commit on
+which they passed. It prints two lists, with the commands for each:
+
+1. Entries and suites that read what changed: the code of a crate that they translate, a Lean
+   module, their catalog entry or script. Prove these again.
+2. Entries that only name a changed type or signature of another crate, perhaps through a type
+   in between. `scripts/check-crates-aeneas.py --compare REV` translates these at both commits
+   and names those that differ. It runs no Lean. Three entries took two minutes with nothing
+   compiled yet.
+
+It works with names and runs no compiler. It does not list the Kani harnesses or the programs that
+compare finished links, and a change of the Aeneas pin concerns all proofs.
+
 ### Small crates from one catalog
 
 Run `scripts/check-crates-aeneas.py /path/to/aeneas [CRATE...]` for crates
@@ -103,12 +118,6 @@ Lean lists its lemmas in the clean build
 not skipped. Hence an edit can break other theorems without a report. Four
 more things keep a catalog short:
 
-With `AENEAS_CARGO_TARGET_DIR` set, runs share what Cargo compiled. A crate under
-mutation gets the version suffix `+edited`, so that no later run takes it for
-the shipped one. Cargo alone would: it names workspace crates by version and by
-their path in the workspace, and the shipped files are older than the output.
-[The test](../scripts/test_crates_aeneas.py) builds such a case.
-
 - One Lean process checks a translation, its observations and its proofs in turn,
   and so loads Aeneas and Mathlib once, which takes about a second. The crate as
   shipped passes through the same command first. If that fails, this crate and its
@@ -128,6 +137,12 @@ their path in the workspace, and the shipped files are older than the output.
   which takes minutes on a CI machine.
 - At most four processes run at once, but more jobs than that may wait for each
   other.
+
+With `AENEAS_CARGO_TARGET_DIR` set, runs share what Cargo compiled. A crate under
+mutation gets the version suffix `+edited`, so that no later run takes it for
+the shipped one. Cargo alone would: it names workspace crates by version and by
+their path in the workspace, and the shipped files are older than the output.
+[The test](../scripts/test_crates_aeneas.py) builds such a case.
 
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.

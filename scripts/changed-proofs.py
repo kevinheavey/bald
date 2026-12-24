@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""List the proofs that a change can break, and the commands that check them.
+
+    scripts/changed-proofs.py REV [FORK]
+
+REV is a commit on which the proofs passed, for example the `main` that you last ran them on.
+The change is everything since then in this checkout: your commits, what `main` brought in
+between, and edits that are not committed. FORK only fills in the commands (default ~/aeneas).
+
+Prove the first list again. An entry or suite is on it if the change touches what it reads: the code
+of a crate that it translates, one of its Lean modules, its entry or its script.
+
+The second list may also change. Its entries name a type, trait, function or constant of a crate whose
+code they do not translate, and its declaration changed, or that of a type in it. To see whether the
+translation shows that, no Lean is needed: the command compares it with the one of REV.
+
+This reads names, and no compiler, so the second list is longer than need be. It ignores comments,
+version numbers and tests. It leaves out the Kani harnesses, for which there is kani-changes.py, and
+the programs that compare finished links.
+"""
+
+import argparse
+from collections import Counter
+import importlib.util
+import os
+from pathlib import Path
+import re
+import subprocess
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+PROOFS = [ROOT / "verification/aeneas/control", ROOT / "verification/aeneas", ROOT / "verification"]
+DECLARED = re.compile(
+    # A type with its attributes and fields, or a macro.
+    r"(?P<block>(?:^ *#\[.*\]\n)*^(?P<in> *)(?:pub(?:\([^)]*\))? )?(?:unsafe )?(?:struct|enum|union|trait|type|macro_rules!) (?P<type>\w+)"
+    r"(?:[^{;]*;|[^{;]*\{(?:.*\}$|(?:.*\n)*?(?P=in)\})))"
+    # The signature of a public function, a public constant, the types of an impl, and other names of an item.
+    r"|^(?P<deep> *)pub(?:\([^)]*\))? (?P<text>(?:(?:const|async|unsafe|extern \"\w+\") )*fn (?P<fn>\w+)[^{;]*)"
+    r"|^ *pub(?:\([^)]*\))? (?P<value>(?:const|static) (?P<const>\w+):[^;]*;)"
+    r"|^ *(?P<impl>(?:unsafe )?impl\b[^{;]*)"
+    r"|^ *pub use (?P<use>[^;]*);", re.M)
+COMMENT = re.compile(r"^\s*//.*\n|\s+//[ /!].*$|^#\[cfg\(test\)\]\nmod \w+ \{\n(?:.*\n)*?\}$", re.M)
+# So many functions have this name that it says nothing without the type.
+COMMON = 3
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", ROOT, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def catalogs():
+    spec = importlib.util.spec_from_file_location("check_crates_aeneas", ROOT / "scripts/check-crates-aeneas.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script
+
+
+def declarations(text):
+    """What code elsewhere can see of a source file: the texts of the declarations of each name.
+    A method has the name `Type::method`."""
+    found, owner = {}, ""
+    for match in DECLARED.finditer(COMMENT.sub("", text)):
+        text = " ".join(next(filter(None, map(match.group, ["block", "text", "value", "impl", "use"]))).split())
+        names = [match["type"] or match["fn"] or match["const"]]
+        if match["impl"]:
+            # An impl belongs to its type, and that of a trait also to the trait.
+            head = re.sub(r"<[^<>]*>", "", re.sub(r"<[^<>]*>", "", re.sub(r"<[^<>]*>", "", text.partition(" where ")[0].replace("->", ""))))
+            names = [name for part in re.sub(r"^(?:unsafe )?impl\s*", "", head).split(" for ") for name in re.findall(r"\w+", part)[-1:]]
+            owner = names[-1] if names else ""
+        elif match["use"]:
+            names = [name for name in re.findall(r"\w+|\*", text) if name != "self"]
+        elif match["fn"] and match["deep"]:
+            names = [f"{owner}::{match['fn']}"]
+        for name in names:
+            found.setdefault(name, []).append(text)
+    return found
+
+
+class Change:
+    """What differs from `rev`: the files, the crates with new code, and the names that these declare otherwise."""
+
+    def __init__(self, rev):
+        self.rev, self.code, self.names = rev, set(), {}
+        self.files = {*git("diff", "--no-renames", "--name-only", rev).splitlines(),
+                      *git("ls-files", "--others", "--exclude-standard").splitlines()}
+        for path in self.files:
+            if not (found := re.fullmatch(r"crates/([\w-]+)/(?:src/.*|build\.rs)", path)) or re.search(r"/tests?(?:/|\.rs$)", path):
+                continue
+            now = (ROOT / path).read_text(errors="replace") if (ROOT / path).exists() else ""
+            texts = [COMMENT.sub("", text) for text in (self.before(path), now)]
+            if texts[0].split() != texts[1].split():
+                self.code.add(found[1])
+                old, new = map(declarations, texts)
+                self.names.setdefault(found[1], set()).update(
+                    name for name in old.keys() | new.keys() if sorted(old.get(name, [])) != sorted(new.get(name, [])))
+
+    def before(self, path):
+        return subprocess.run(["git", "-C", ROOT, "show", f"{self.rev}:{path}"], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, errors="replace").stdout
+
+
+def dependencies():
+    """Each crate of the workspace, with those that it depends on at any distance."""
+    direct = {}
+    for manifest in (ROOT / "crates").glob("*/Cargo.toml"):
+        package = tomllib.loads(manifest.read_text())
+        tables = [package, *package.get("target", {}).values()]
+        direct[manifest.parent.name] = {
+            dep.get("package", name) if isinstance(dep, dict) else name
+            for table in tables for kind in ("dependencies", "build-dependencies") for name, dep in table.get(kind, {}).items()}
+    reached = {}
+
+    def visit(name):
+        if name not in reached:
+            reached[name] = set()
+            for other in direct[name] & direct.keys():
+                reached[name] |= {other} | visit(other)
+        return reached[name]
+    return {name: visit(name) for name in direct}
+
+
+class Shown:
+    """Which changed names each crate mentions, also through the declarations of the crates between."""
+
+    def __init__(self, change, depends):
+        self.depends = depends
+        self.sources = {name: "\n".join(COMMENT.sub("", path.read_text(errors="replace"))
+                                        for path in sorted((ROOT / "crates" / name / "src").rglob("*.rs"))
+                                        if not re.search(r"/tests?(?:/|\.rs$)", path.as_posix())) for name in depends}
+        self.words = {name: set(re.findall(r"\w+", text)) for name, text in self.sources.items()}
+        methods = Counter(name for text in self.sources.values() for name in re.findall(r"\bfn (\w+)", text))
+        self.common = {name for name, count in methods.items() if count > COMMON}
+        # The names that show the change of a crate, by the crate that declares them.
+        self.names = {}
+        changed = {crate for crate, names in change.names.items() if names}
+        for crate in sorted(depends, key=lambda name: len(depends[name])):
+            names = self.names[crate] = dict.fromkeys(change.names.get(crate, []), crate)
+            if crate not in changed and not depends[crate] & changed:
+                continue
+            declared = declarations(self.sources[crate])
+            # A type that holds a changed one shows it, and so does a function that takes or returns one.
+            while True:
+                more = {name: min(origin) for name, texts in declared.items() if name not in names
+                        if (origin := self.found(crate, set(re.findall(r"\w+|\*", " ".join(texts))), names))}
+                if not more:
+                    break
+                names.update(more)
+
+    def found(self, crate, words, own={}):
+        """The crates whose changes these words of `crate` show."""
+        shown = {origin for name, origin in own.items() if name in words}
+        for other in self.depends[crate]:
+            imported = other.replace("-", "_") in self.words[crate]
+            for name, origin in self.names[other].items():
+                owner, method, last = name.rpartition("::")
+                if last in words and (owner in words if method and last in self.common else imported or method):
+                    shown.add(origin)
+        return shown
+
+    def crates(self, read):
+        return sorted(set().union(*(self.found(crate, self.words[crate]) for crate in read)) - read)
+
+
+def modules():
+    """Each proof file by the name that others import or list it by, with its paths."""
+    found = {}
+    for home in PROOFS:
+        for path in home.rglob("*.lean"):
+            name = path.relative_to(home).with_suffix("").as_posix()
+            if "/" not in name or home != PROOFS[-1] and not name.startswith("control/"):
+                found.setdefault(name, set()).add(path)
+    return found
+
+
+def closure(names, known):
+    """The files of these modules and of all that they import."""
+    files, todo = set(), [path for name in names for path in known.get(name, ())]
+    while todo:
+        path = todo.pop()
+        if path not in files:
+            files.add(path)
+            todo += [other for name in re.findall(r"^(?:public |meta )*import\s+(?:all\s+)?(\S+)", path.read_text(), re.M)
+                     for other in known.get(name.replace(".", "/"), ())]
+    return {path.relative_to(ROOT).as_posix() for path in files}
+
+
+def braces(word):
+    """The words that Bash makes of `A{B,C}D`."""
+    if not (found := re.fullmatch(r"([^{}]*)\{([^{}]*)\}(.*)", word)):
+        return [word]
+    return [rest for middle in found[2].split(",") for rest in braces(found[1] + middle + found[3])]
+
+
+def suite_reads(text, known, crates):
+    """The crates and the files that a script names."""
+    words = [word for part in re.findall(r"[\w/{},.-]+", text) for word in braces(part)]
+    named = {word.replace("_", "-") for word in re.findall(r"\bbald[-_][\w-]+", text)}
+    named |= {f"bald-{word}" for word in re.findall(r"^\s*translate \w+ ([\w-]+)", text, re.M)}
+    names = {end for word in words for stem in [word.removesuffix(".lean")]
+             for end in [stem, stem.partition("/")[2], stem.rpartition("/")[2]] if end in known}
+    files = closure(names, known) | {f"scripts/{word}" for word in re.findall(r"[\w-]+\.(?:sh|py)", text)}
+    files |= {path for path in re.findall(r"verification/[\w./-]+", text)}
+    # The other scripts only take the pin from this one, which changes them all.
+    return named & crates, files - {"scripts/check-relr-aeneas.sh"}
+
+
+def suites(known, crates):
+    """Each script that proves code outside the catalogs: its command, crates and files."""
+    control, script = ROOT / "verification/aeneas/control", (ROOT / "scripts/check-aeneas.sh").read_text()
+    bodies = {name: body for name, body in re.findall(r"^(\w+)\(\) [({]\n(.*?)^[)}]$", script, re.M | re.S)}
+
+    def called(*names):
+        found, todo = [], list(names)
+        while todo:
+            name = todo.pop()
+            if name not in found:
+                found.append(name)
+                todo += [other for other in re.findall(r"\w+", bodies[name]) if other in bodies]
+        return "\n".join(bodies[name] for name in found)
+    waves = re.search(r"^proofs=\((.*?)\)", script, re.M | re.S)[1].split()
+    parts = {"--control": called("octets", "control_extract", "control_check", *waves), "--cli": called("octets", "cli"),
+             "--reference": called("reference_suite", "octets", "placement_alignment", "archive_state", "comdat_comparator")}
+    # The manifests name each package without `bald-`, first on the line.
+    listed = {kind: {f"bald-{line.split()[0]}" for path in control.glob(kind) for line in path.read_text().splitlines()
+                     if line.strip() and not line.startswith("#")} for kind in ("*.txt", "*.manifest")}
+    for option, text in parts.items():
+        read, files = suite_reads(text, known, crates)
+        if option == "--control":
+            read |= listed["*.txt"] & crates | suite_reads((ROOT / "scripts/aeneas-control.sh").read_text(), known, crates)[0]
+            files |= {path.relative_to(ROOT).as_posix() for path in control.iterdir()}
+        if option == "--reference":
+            read |= listed["*.manifest"] & crates
+        yield f"scripts/check-aeneas.sh FORK {option}", read, files | {"scripts/check-aeneas.sh", "scripts/aeneas-control.sh"}
+    for path in sorted((ROOT / "scripts").glob("check-*-aeneas.sh")):
+        read, files = suite_reads(path.read_text(), known, crates)
+        yield f"scripts/{path.name} FORK", read, files | {f"scripts/{path.name}"}
+    # These tables are compared with rustc's MIR of a few crates.
+    text = (ROOT / "scripts/check-relr-proof.sh").read_text()
+    mir = {f"bald-{word}" for word in re.search(r"^link_crates=\((.*?)\)", text, re.M | re.S)[1].split()}
+    yield ("scripts/check-relr-proof.sh --static", mir, closure(["LinkDispatchGraphReplay", "LinkPipeline"], known)
+           | {"verification/proof_mir.py"})
+
+
+def entries(script, change, known, crates):
+    """Each catalog entry: its format and name, whether it changed, the crates it translates and its files."""
+    for form in [None, *script.FORMATS]:
+        stem = f"scripts/crates-aeneas{f'-{form}' if form else ''}"
+        old = tomllib.loads(change.before(f"{stem}.toml"))
+        rows = change.before(f"{stem}-mutations.tsv").splitlines()
+        catalog = tomllib.loads((ROOT / f"{stem}.toml").read_text())
+        shared = catalog.pop("models", {}) != old.pop("models", {})
+        edited = {line.split("\t")[1] for line in {*rows} ^ {*(ROOT / f"{stem}-mutations.tsv").read_text().splitlines()}}
+        for name, entry in catalog.items():
+            paths = [*entry["roots"], *entry.get("include", []), *entry.get("types", []), *entry.get("functions", [])]
+            read = {f"bald-{name}"} | {found.replace("_", "-") for path in paths for found in re.findall(r"\bbald_\w+", path)}
+            for used in entry.get("uses", []):
+                read.add(f"bald-{used}")
+            yield (form or "shared", name, name in edited or entry != old.get(name), shared, read & crates,
+                   closure([*entry["modules"], entry["cases"]], known))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("rev", metavar="REV")
+    parser.add_argument("fork", metavar="FORK", nargs="?", default="~/aeneas")
+    args = parser.parse_args()
+    rev = git("rev-parse", "--verify", f"{args.rev}^{{commit}}").strip()
+    change, depends, known, script = Change(rev), dependencies(), modules(), catalogs()
+    shown = Shown(change, depends)
+    crates = set(depends)
+
+    def reasons(read, files):
+        return sorted(read & change.code) + sorted(files & change.files)
+
+    def show(why):
+        return ", ".join(why[:4]) + (f" and {len(why) - 4} more" if len(why) > 4 else "")
+    first, second, commands, compared = [], [], {}, {}
+    for form, name, own, shared, read, files in entries(script, change, known, crates):
+        if why := ["its entry"] * own + reasons(read, files):
+            first.append(f"  {form} {name}: {show(why)}")
+            commands.setdefault(form, []).append(name)
+        elif why := ["shared models"] * shared + shown.crates(read):
+            second.append(f"  {form} {name}: {show(why)}")
+            compared.setdefault(form, []).append(name)
+    more = []
+    for command, read, files in suites(known, crates):
+        command = command.replace("FORK", args.fork)
+        if why := reasons(read, files):
+            first.append(f"  {command}: {show(why)}")
+            more.append(command)
+        elif why := shown.crates(read):
+            second.append(f"  {command}: {show(why)}")
+    tools = change.files & {"scripts/check-crates-aeneas.py", "scripts/aeneas-chain.lean", "scripts/compile-lean.py",
+                            "rust-toolchain.toml", "verification/lean-toolchain"}
+    pin = [re.search(r"^pin=.*$", text, re.M)[0] for text in (
+        change.before("scripts/check-relr-aeneas.sh"), (ROOT / "scripts/check-relr-aeneas.sh").read_text())]
+    if everything := sorted(tools) + ["the Aeneas pin"] * (pin[0] != pin[1]):
+        print(f"All proofs read {' and '.join(everything)}, which changed. The lists below leave that out.\n")
+    print("Prove these again:", *first or ["  nothing"], sep="\n")
+    for form, names in commands.items():
+        print(f"\n  scripts/check-crates-aeneas.py --format {form} {args.fork} {' '.join(names)}")
+    print("\nThese may also change, if a type or signature that they show did. Compare their translations:",
+          *second or ["  nothing"], sep="\n")
+    for form, names in compared.items():
+        print(f"\n  scripts/check-crates-aeneas.py --format {form} --compare {rev[:10]} {args.fork} {' '.join(names)}")
+
+
+if __name__ == "__main__":
+    main()
