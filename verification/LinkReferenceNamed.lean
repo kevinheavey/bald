@@ -55,7 +55,8 @@ inductive Resolves (r : Request) (c : Choice) : Job → Prop
       (select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot →
       Resolves r c j
 
-/-- One output section of GNU ld's built-in script. -/
+/-- One output section of GNU ld's built-in script. Bald also collects a few names of old compilers and other machines.
+A linker can keep any of them apart. -/
 structure Collected where
   name : String
   /-- Execute (4) and write (1). Assemblers add empty sections of these names
@@ -63,28 +64,37 @@ structure Collected where
   flags : Nat
   /-- Names that stand alone or in front of a dot. -/
   names : List String
-  prefixes : List String := []
+  /-- Names that stand alone. -/
+  alone : List String := []
+  /-- What a name can start with. -/
+  starts : List String := []
 
 /-- The first match counts. -/
 def collected : List Collected :=
-  [⟨".text",4,[".text",".stub"],[".gnu.linkonce.t."]⟩,
-   ⟨".rodata",0,[".rodata"],[".gnu.linkonce.r."]⟩,
-   ⟨".data.rel.ro",1,[".data.rel.ro"],[".gnu.linkonce.d.rel.ro."]⟩,
-   ⟨".data",1,[".data"],[".gnu.linkonce.d."]⟩,
-   ⟨".bss",1,[".bss"],[".gnu.linkonce.b."]⟩,
-   ⟨".tdata",1,[".tdata"],[".gnu.linkonce.td."]⟩,
-   ⟨".tbss",1,[".tbss"],[".gnu.linkonce.tb."]⟩,
-   ⟨".init_array",1,[".init_array",".ctors"],[]⟩,
-   ⟨".fini_array",1,[".fini_array",".dtors"],[]⟩,
-   ⟨".gcc_except_table",0,[".gcc_except_table"],[]⟩,
-   ⟨".ldata",1,[".ldata"],[".gnu.linkonce.l."]⟩,
-   ⟨".lrodata",0,[".lrodata"],[".gnu.linkonce.lr."]⟩,
-   ⟨".lbss",1,[".lbss"],[".gnu.linkonce.lb."]⟩]
+  [⟨".text",4,[".text",".gnu.linkonce.t"],[".stub"],[]⟩,
+   ⟨".rodata",0,[".rodata",".gnu.linkonce.r"],[],[]⟩,
+   ⟨".data.rel.ro",1,[".data.rel.ro",".gnu.linkonce.d.rel.ro"],[],[]⟩,
+   ⟨".data",1,[".data",".gnu.linkonce.d",".gnu.linkonce.s"],[],[]⟩,
+   ⟨".bss",1,[".bss",".gnu.linkonce.b",".gnu.linkonce.sb"],[],[]⟩,
+   ⟨".tdata",1,[".tdata",".gnu.linkonce.td"],[],[]⟩,
+   ⟨".tbss",1,[".tbss",".gnu.linkonce.tb"],[".tcommon"],[]⟩,
+   ⟨".init_array",1,[".init_array",".ctors"],[],[]⟩,
+   ⟨".fini_array",1,[".fini_array",".dtors"],[],[]⟩,
+   ⟨".gcc_except_table",0,[".gcc_except_table"],[],[]⟩,
+   ⟨".ldata",1,[".ldata",".gnu.linkonce.l"],[],[]⟩,
+   ⟨".lrodata",0,[".lrodata",".gnu.linkonce.lr"],[],[]⟩,
+   ⟨".lbss",1,[".lbss",".gnu.linkonce.lb"],["LARGE_COMMON"],[]⟩,
+   ⟨".srodata",0,[".srodata"],[],[]⟩,
+   ⟨".gnu_extab",0,[],[],[".gnu_extab"]⟩,
+   ⟨".ARM.exidx",0,[".gnu.linkonce.armexidx"],[],[".ARM.exidx"]⟩,
+   ⟨".ARM.extab",0,[".gnu.linkonce.armextab"],[],[".ARM.extab"]⟩,
+   ⟨".debug_info",0,[".gnu.linkonce.wi"],[],[]⟩,
+   ⟨".debug_line",0,[],[".debug_line_end"],[".debug_line."]⟩]
 
 def collector (name : List Nat) : Option Collected :=
   collected.find? fun r =>
     (r.names.any fun n => name == LinkReserved.ascii n || (LinkReserved.ascii (n ++ ".")).isPrefixOf name) ||
-      r.prefixes.any fun n => (LinkReserved.ascii n).isPrefixOf name
+      (r.alone.any fun n => name == LinkReserved.ascii n) || r.starts.any fun n => (LinkReserved.ascii n).isPrefixOf name
 
 /-- The output section of an input section. Other names are their own. -/
 def outputName (name : List Nat) : List Nat := ((collector name).map fun r => LinkReserved.ascii r.name).getD name
