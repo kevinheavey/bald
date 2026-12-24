@@ -392,14 +392,20 @@ pub fn insert_order(
             }
             continue;
         };
+        // ld.lld moves a linker-made section with the description of its name.
+        let moves = |section: OutputSectionId| {
+            let output = &outsecs[section];
+            output.script_index().is_some_and(|index| commands.contains(&index))
+                || sc.lld
+                    && output.linker_made(&output.name)
+                    && commands.clone().any(|index| {
+                        matches!(&sc.commands()[index], Command::Output(command)
+                            if !command.ordering_fragment && command.name.as_bytes() == output.name.as_ref())
+                    })
+        };
         // A default-script anchor may also be owned by this group. Replace its
         // position with the whole group in script order, for BEFORE and AFTER.
-        let own_anchor = outsecs[order[at].index()].script_index().filter(|index| commands.contains(index)).map(|_| {
-            order[..at]
-                .iter()
-                .filter(|section| !outsecs[**section].script_index().is_some_and(|index| commands.contains(&index)))
-                .count()
-        });
+        let own_anchor = moves(order[at]).then(|| order[..at].iter().filter(|section| !moves(**section)).count());
         if own_anchor.is_some() {
             insert::validate(sc, arch, anchor, commands.clone())?;
         }
@@ -410,7 +416,6 @@ pub fn insert_order(
             if let Some(p) = order.iter().position(|section| outsecs[*section].script_index() == Some(command)) {
                 moved.push(order.remove(p));
             }
-            // ld.lld moves a linker-made section with the description of its name.
             if let (true, Command::Output(output)) = (sc.lld, &sc.commands()[command])
                 && let Some(p) = order.iter().position(|&s| outsecs[s].linker_made(output.name.as_bytes()))
             {
