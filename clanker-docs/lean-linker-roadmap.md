@@ -116,6 +116,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference still refuses | Now |
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Now |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
+| [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -856,6 +857,10 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 - **Fix what does not translate** in our Aeneas fork, or with a rewrite that costs nothing. The rules are
   [the same as for ELF links](#streams-75-to-95-prove-an-elf-link).
 - **Fix the bugs you find** in a separate commit with a Rust test.
+- **Prove what a function does, not how it was compiled.** An edit that keeps the behavior should need no change in Lean, or a
+  small one. Add no proof that depends on the numbers of compiled blocks and locals, or on a digest of the compiled code
+  ([why](#stream-130-proofs-that-survive-edits)). Where the order of calls is the subject, find them by name, as
+  [the check of the driver](aeneas.md#the-elf-driver) does.
 
 | Stream | Goal | Start with | Reference |
 | --- | --- | --- | --- |
@@ -1846,6 +1851,24 @@ Prove nothing about Bald's Rust here, and don't change `BaldStages` or `BaldJoin
 
 **Done when** the detailed claim implies the short one for every kind of output that 118 covers, the tests pass on files of all three linkers, and the
 guide for auditors starts from the short one.
+
+## Stream 130: proofs that survive edits
+
+The control proofs (`check-aeneas.sh --control`) and a few relatives copy the compiled code of functions, with the numbers of
+its blocks and locals, and compare digests. Nearly any edit of such a function breaks them. In the week before 2026-12-24,
+99 commits updated [the digests](../verification/aeneas/control/control.sha256), 72 of them without any change to Rust. The equivalence claim does not
+use these proofs.
+
+**Next**, starting with the programs that changed most often:
+- List what each control proof protects, how often it broke, and which newer theorem covers it.
+- Delete it if a newer theorem or check covers it, that is, if that also rejects the faults that the old proof rejects.
+- Otherwise prove what the function does, if it translates now. If it does not, check its calls by name, as
+  [for the driver](aeneas.md#the-elf-driver) and [section GC](aeneas.md#the-calls-of-section-gc).
+- Give up no check without a replacement before Kevin Heavey has agreed.
+- Count how often changes that keep the behavior break the entries of the catalogs, and why. Write down the habits that prevent it.
+
+**Done when** no proof depends on block numbers or digests of compiled code, apart from those that Kevin Heavey decided to keep,
+and the scripts that renumber proofs are gone.
 
 ## Not planned
 
