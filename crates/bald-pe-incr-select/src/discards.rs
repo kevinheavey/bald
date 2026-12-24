@@ -145,8 +145,8 @@ pub fn hold<'i>(
 }
 
 /// A COMDAT the object keeps whose copy changed though an earlier object
-/// holds an identical one a full link would keep instead
-/// (`State::shadowed`): its name.
+/// holds an identical one a full link would keep instead (`State::shadowed`),
+/// or a copy of either that brings data the other may not: its name.
 pub fn shadowed_change<'o, 'i>(
     state: &State,
     object: &CoffObject<'o>,
@@ -160,10 +160,13 @@ pub fn shadowed_change<'o, 'i>(
     object.symbols.iter().find_map(|symbol| {
         let si = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
         let Some(Comdat::Leader { key, .. }) = roles.get(si).copied().flatten() else { return None };
-        let shadowed = keep[si] == Some(true)
-            && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+        let shadowed = symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && object.symbol_name(symbol) == key
             && state.shadowed.binary_search(&leader_keys[si]).is_ok();
+        if shadowed && bald_pe_comdat::brings_data(object, roles, si) {
+            return Some(key);
+        }
+        let shadowed = shadowed && keep[si] == Some(true);
         let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) =
             shadowed.then(|| state.resolve_key(leader_keys[si])).flatten()
         else {

@@ -23,7 +23,8 @@ impl VerifiedStandIns<'_> {
     }
 }
 
-/// New stand-ins must match their provider byte for byte after relocation.
+/// New stand-ins must match their provider byte for byte after relocation,
+/// and it may bring no data beside its copy, which the image would lack.
 /// With a PDB, changing owners must also leave no stale CodeView records.
 pub fn stand_ins<'a>(
     par: &bald_par::Par,
@@ -80,7 +81,7 @@ pub fn stand_ins<'a>(
     for &(key, provider) in &kept {
         if state.stand_ins.binary_search(&(key, provider)).is_err()
             && find(par, state, &[provider as usize], |object| {
-                bald_pe_incr_same_copy::same_copy(state, output, object, key)
+                bald_pe_incr_same_copy::same_copy(state, output, object, key) && alone(object, key)
             })
             .is_none()
         {
@@ -110,6 +111,39 @@ pub fn stand_ins<'a>(
         Release(release).apply(state, &defined);
     }
     Ok(VerifiedStandIns { target: &mut state.stand_ins, kept })
+}
+
+/// Refuse an object that keeps a copy of a COMDAT an earlier one gained
+/// (`State::shadowed`, but for `before`) with data beside it, which a full
+/// link, keeping the other copy, would leave out.
+pub fn shadowed_data(
+    par: &bald_par::Par,
+    state: &State,
+    before: &[u128],
+    objects: &[(usize, CoffObject<'_>)],
+) -> Result<(), String> {
+    let kept = state.shadowed.iter().filter(|key| before.binary_search(key).is_err()).any(|&key| {
+        let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) = state.resolve_key(key) else { return true };
+        let Some(owner) = state.owner_of(rva) else { return true };
+        match objects.iter().find(|(index, _)| *index == owner) {
+            Some((_, object)) => !alone(object, key),
+            None => find(par, state, &[owner], |object| alone(object, key)).is_none(),
+        }
+    });
+    if kept {
+        return Err("a COMDAT copy the image keeps brings data another object's copy would replace".into());
+    }
+    Ok(())
+}
+
+/// Whether `object` defines the COMDAT `key`, which brings no other data.
+fn alone(object: &CoffObject<'_>, key: u128) -> bool {
+    let Ok(roles) = bald_pe_comdat::comdat_info(object) else { return false };
+    let leader = roles.iter().position(|role| {
+        matches!(role, Some(bald_pe_comdat::Comdat::Leader { key: name, .. })
+            if bald_pe_incr_state::state::name_key(name) == key)
+    });
+    leader.is_some_and(|leader| !bald_pe_comdat::brings_data(object, &roles, leader))
 }
 
 /// A retired COMDAT must lose its pins and its binding together.

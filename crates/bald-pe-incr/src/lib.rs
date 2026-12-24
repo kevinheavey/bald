@@ -513,6 +513,7 @@ fn finish(
     // new definitions.
     let mut private = bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects)?;
     let mut layouts = Vec::with_capacity(objects.len());
+    let shadowed = state.shadowed.clone();
     let mut root_values = tables.absolute.replay.clone();
     // An object's first edit retires the names it drops before layout: so may an export's provider go.
     root_values
@@ -547,6 +548,7 @@ fn finish(
         bald_pe_incr_root_patch::define_all(&mut state, defined, &mut root_values);
         layouts.push(layout);
     }
+    pull::provide::shadowed_data(par, &state, &shadowed, &objects)?;
     phase("pe-replace-layout");
     let mut auto_changed = auto_definitions.apply::<false>(&mut state)?;
     auto_changed.extend(bald_pe_incr_pseudo_live::definitions::propagate(
