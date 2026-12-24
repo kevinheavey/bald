@@ -538,6 +538,10 @@ class Mode:
         flags = ["--preset=aeneas", "--sysroot", "default", "--no-doc-comments", *flags, "--dest-file", cwd / f"{stem}.llbc"]
         if tree:
             env, command = self.commands[name]
+            # Cargo compiles the shipped crate again for the next entry that uses it, since Charon no
+            # longer selects it. This replaces Cargo's directory, where the edited one must not be either.
+            command = list(command)
+            command[command.index("--out-dir") + 1] = str(tree)
             self.run(tree, self.tools["charon"], "rustc", *flags, "--", *command, **env)
             return
         # Charon runs Cargo twice, which takes a second each to read the whole workspace.
