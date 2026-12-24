@@ -442,20 +442,28 @@ fn scan_strings(
     }
 }
 
+/// Split one mergeable section into fragments (NUL-terminated strings or
+/// fixed-size records) in input order, handing `emit` each one's FxHash,
+/// second hash (zero without `hash2`) and length.
 fn for_each_fragment(
     obj: &ObjectFile<'_>,
     section: SectionId,
     hash2: bool,
     mut emit: impl FnMut(u64, u64, u32),
 ) -> Result<()> {
-    emit_fragments(obj, section, hash2, &mut emit)
+    let shdr = &obj.sections[section.index()];
+    let data = obj.section_bytes(section.index())?;
+    if data.len() > u32::MAX as usize {
+        return Err(bald_error::unsupported(format!("{}: merge section is larger than 4 GiB", obj.name)));
+    }
+    if !split(data, shdr.sh_flags & SHF_STRINGS != 0, shdr.sh_entsize as usize, hash2, &mut emit) {
+        bail!("{}: SHF_STRINGS merge section is not NUL-terminated", obj.name);
+    }
+    Ok(())
 }
 
-/// Split one mergeable section into fragments (NUL-terminated strings or
-/// fixed-size records) in input order, handing `emit` each one's FxHash,
-/// second hash (zero without `hash2`) and length. It borrows `emit`, so that
-/// Aeneas gives back its state.
-#[inline(always)]
+/// `for_each_fragment` that borrows `emit`, so that Aeneas gives back its state.
+/// As the body of `for_each_fragment` it cost the per-section scan 0.6% more instructions.
 pub fn emit_fragments(
     obj: &ObjectFile<'_>,
     section: SectionId,
@@ -480,8 +488,8 @@ fn emit_hashed(fragment: &[u8], hash2: bool, emit: &mut impl FnMut(u64, u64, u32
     emit(merge_hash(fragment), second, fragment.len() as u32);
 }
 
-/// `emit_fragments` on a section's bytes. False if its last string has no
-/// terminator.
+/// `for_each_fragment` on a section's bytes. False if its last string has no
+/// terminator. It borrows `emit`, so that Aeneas gives back its state.
 #[inline]
 fn split(data: &[u8], strings: bool, unit: usize, hash2: bool, emit: &mut impl FnMut(u64, u64, u32)) -> bool {
     if strings {
