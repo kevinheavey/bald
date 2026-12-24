@@ -39,6 +39,7 @@ bald-pe-export.workspace = true
 bald-pdb-linker.workspace = true
 bald-pe-pdb.workspace = true
 bald-pe-msvc-ltcg.workspace = true
+bald-pe-comdat.workspace = true
 bald-pe-write-debug.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-types.workspace = true

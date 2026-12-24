@@ -3,6 +3,7 @@
 Run from an x64 VS Native Tools prompt or under Wine. See clanker-docs/msvc-ltcg.md.
 """
 import argparse
+import bisect
 import os
 import re
 import shutil
@@ -380,11 +381,45 @@ def pdb_lines(info):
     return lines
 
 
+def misplaced_procedures(info):
+    """Procedures that lie in another module's section contributions: a
+    debugger then finds no line for their addresses. Folded functions share
+    one contribution, which belongs to one of their modules."""
+    contributions = sorted(
+        (int(section), int(offset), int(size), int(module)) for module, section, offset, size in
+        re.findall(rb"SC\[[^\]]*\]\s*\| mod = (\d+), (\d+):(\d+), size = (\d+)", info))
+    module = None
+    procedures = {}
+    names = {}
+    for line in info.splitlines():
+        line = line.strip()
+        if found := re.match(rb"Mod (\d+) \|", line):
+            module = int(found[1])
+        elif found := re.search(rb"\| S_[GL]PROC32 .*`(.*)`", line):
+            name = found[1]
+        elif found := re.match(rb"parent = .* addr = (\d+):(\d+), code size = [1-9]", line):
+            address = int(found[1]), int(found[2])
+            procedures.setdefault(address, set()).add(module)
+            names[address] = name
+    if not contributions or not procedures:
+        raise RuntimeError("no section contributions or procedures in PDB dump")
+    wrong = []
+    for address, modules in procedures.items():
+        if address[0] == 0:
+            continue
+        at = bisect.bisect_right(contributions, (*address, 1 << 32, 0)) - 1
+        section, offset, size, owner = contributions[at]
+        if at < 0 or section != address[0] or address[1] >= offset + size or owner not in modules:
+            wrong.append(names[address])
+    return wrong
+
+
 def pdb_check(directory, name, pdbutil, sources):
     image = directory / (name + ".exe")
     verify_pe(image)
     pdb = directory / (name + ".pdb")
-    info = subprocess.check_output([pdbutil, "dump", "-summary", "-modules", "-l", "-publics", "-symbols", pdb],
+    info = subprocess.check_output([pdbutil, "dump", "-summary", "-modules", "-l", "-publics", "-symbols", "-section-contribs",
+                                    pdb],
                                    timeout=120)
     (directory / (name + ".txt")).write_bytes(info)
     fields = dict(line.strip().split(b": ", 1) for line in info.splitlines()
@@ -398,6 +433,8 @@ def pdb_check(directory, name, pdbutil, sources):
     lines = pdb_lines(info)
     if not lines or any(line.startswith(b"0000:") for line in lines) or b"S_PUB32" not in info:
         raise RuntimeError(f"missing or discarded debug addresses in {pdb}")
+    if wrong := misplaced_procedures(info):
+        raise RuntimeError(f"{len(wrong)} procedures outside their module's contributions in {pdb}: {wrong[:5]}")
     print(name, len(lines), "line ranges and PE/PDB identity passed")
     return (len(lines), info.count(b"S_GPROC32 ") + info.count(b"S_LPROC32 "), info.count(b"S_INLINESITE "))
 

@@ -255,7 +255,7 @@ def debugger(path, pdb):
     help_.SymEnumSymbols.argtypes = [handle, u64, ctypes.c_char_p, visit, handle]
     process = handle(0x1234)
     # Exact symbols (no fallback to exports), decorated names, lines.
-    help_.SymSetOptions(0x10 | 0x400 | 0x4000)
+    help_.SymSetOptions(0x10 | 0x400)
     if not help_.SymInitializeW(process, str(pdb.parent), 0):
         return {"error": f"SymInitialize {ctypes.get_last_error()}"}
     try:

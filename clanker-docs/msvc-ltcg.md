@@ -542,6 +542,9 @@ The PDB writer resolves cross-module references as on the direct backend.
 PDB relocation and dead-code filtering use the original object's local
 symbols, COMDAT associations and final placements. The collector locates
 the shared owner once and validates each module's section numbers.
+Each generated section is a PDB contribution of the module that has its
+symbols, as with LINK: a debugger looks for an address's lines there.
+Sections with neither symbols nor an associated parent stay with the IOBJ.
 
 ### LINK backend limits
 
