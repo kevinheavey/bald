@@ -7,6 +7,7 @@ A link that collects unused sections records what first marked each section. A p
 on it changes. Where it breaks, `rescued` tells whether something else keeps a section of the chain. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_elf_replace_reach
 namespace RecordedChain
+set_option linter.unusedSimpArgs false
 
 abbrev Changed := Dyn (fun _dyn => core.ops.function.Fn _dyn Std.U32 Bool)
 abbrev Rescued := Dyn (fun _dyn => core.ops.function.Fn _dyn (Std.U32 × Std.Usize) Bool)
@@ -141,11 +142,12 @@ private theorem popped (saves : Saves reach rescued saved) (s : FlatSection) (ch
   obtain ⟨o,place,answer⟩ := saves s
   have shown : (held || saved s) = true ↔ Kept step saved s := by rw [sure]; simp
   have two : (1#u8 + 1#u8 : Result Std.U8) = ok 2#u8 := rfl
+  have wraps : Std.U8.wrapping_add 1#u8 1#u8 = 2#u8 := rfl
   have body : Reach.settle_loop.body reach rescued chain held noted = ok (cont (chain',held || saved s,
       noted.set_opt (UScalar.cast .Usize s) (noted.val[s.val]?.map fun _ => if held || saved s then 1#u8 else 2#u8))) := by
     simp only [Reach.settle_loop.body,pop,bind_ok,lift]
     cases held <;> rcases o with _ | ⟨owner,at_⟩ <;> cases answer' : saved s <;> simp [answer'] at answer <;> by_cases h : s.val < noted.val.length <;>
-      simp [place,answer,core.slice.Slice.get_mut,h,HELD,two]
+      simp [place,answer,core.slice.Slice.get_mut,h,HELD,two,wraps]
   refine ⟨_,_,_,body,rest,shown,?_,?_⟩
   · intro t v at_ zero
     by_cases h : s.val < noted.val.length

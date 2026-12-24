@@ -317,7 +317,6 @@ class Session:
         options = [w for o in dict.fromkeys(r.choice(OPTIONS) for _ in range(r.choice([1, 2, 2, 3, 4]))) for w in o.split()]
         if self.mode == "ld.lld" and "-Bsymbolic" not in options and r.random() < .1:
             options.append("-Bsymbolic-functions")
-        start, runtime = ("main.o", [])
         flags, self.pic = KINDS[self.kind]
         body = HEADER + RUNTIME + ("" if self.kind == "shared" else START)
         self.compile("main.o", body, "-O1")
@@ -343,8 +342,8 @@ class Session:
         key = (text, optimize)
         if self.compiled.get(name) == key:
             return
-        done = subprocess.run(["gcc", "-w", "-ffreestanding", "-fno-stack-protector", "-ffunction-sections", "-fdata-sections", "-fno-asynchronous-unwind-tables"
-                               if self.r.random() < .0 else "-fasynchronous-unwind-tables", "-fcf-protection=none", optimize,
+        done = subprocess.run(["gcc", "-w", "-ffreestanding", "-fno-stack-protector", "-ffunction-sections", "-fdata-sections",
+                               "-fasynchronous-unwind-tables", "-fcf-protection=none", optimize,
                                "-fPIC" if name[0] in "12" else self.pic, "-x", "c", "-c", "-", "-o", self.work / name], input=text, text=True, capture_output=True)
         if done.returncode:
             raise SystemExit(f"gcc refused {name}:\n{done.stderr}\n{text}")
@@ -515,6 +514,8 @@ def main():
     print(*(f"{n:6} {what}" for what, n in sorted(counts.items(), key=lambda x: (x[0][:4], -x[1]))), sep="\n")
     if failures:
         raise SystemExit(f"{failures} programs differ")
+    if counts["replace"] < args.programs:
+        raise SystemExit("too few links were patched for this to say much")
 
 
 if __name__ == "__main__":
