@@ -43,6 +43,10 @@ section
 variable {R I : Type} (names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8)))
   (rows : core.iter.traits.iterator.Iterator I Std.Usize)
 
+/-- One step of the loop. Its translation takes the claims field by field. -/
+def body (t : Table) (c : bald_resolve_extract_chosen.Chosen (σ := σ)) := bald_resolve_extract_symbols.append_rows_loop.body false names rows t
+  c.shared_commons c.reasons c.causal_only c.triggers c.read_at c.library_passes c.drawing c.followed c.released_late c.missed_late c.released_needed c.load_at c.restart_on_conflict c.map_walk c.group_passes c.weak_definers c.weak_pairs c.weak_order c.providers c.contested c.order c.lld_frontiers c.lld_omit_member_causes c.lld_picks c.lld_conflict c.last_lld_load c.lld_shadowed c.walked c.drains c.seeds c.redefined c.unproved c.sweeps c.group_shadows c.visit c.strong_definers
+
 /-- The iterator gives these rows and ends. -/
 inductive Gives : I → List Std.Usize → Prop
   | none {i i'} : rows.next i = ok (none,i') → Gives i []
@@ -58,9 +62,9 @@ def One (t : Table) (chosen : bald_resolve_extract_chosen.Chosen (σ := σ)) (fl
 theorem reference {t : Table} {chosen : bald_resolve_extract_chosen.Chosen (σ := σ)} {rename : R} {why : Bool} {i : Std.Usize} {flags : Slice Bool}
     {symbols : Slice Symbol} {metadata resolved fi} {it it' : I} {entries : alloc.vec.Vec Entry} {causes : Causes} {r : Std.Usize} {spelt e c}
     (next : rows.next it = ok (some r,it')) (symbol : Slice.index_usize symbols r = ok (.StrongUndef spelt)) (entry : Slice.index_usize resolved r = ok (some e))
-    (run : bald_resolve_extract_symbols.append_rows_loop.body false names rows t chosen rename why i flags symbols metadata resolved fi it entries causes = ok c) :
+    (run : body names rows t chosen rename why i flags symbols metadata resolved fi it entries causes = ok c) :
     ∃ entries' causes' qs, c = .cont (it',entries',causes') ∧ entries'.val = entries.val ++ qs ∧ One t chosen flags i e qs := by
-  unfold bald_resolve_extract_symbols.append_rows_loop.body at run
+  unfold body bald_resolve_extract_symbols.append_rows_loop.body at run
   simp only [next,bind_ok] at run
   replace run := bound run
   obtain ⟨s,hs,run⟩ := run
@@ -137,9 +141,9 @@ def Silent : Symbol → Prop
 theorem silent {t : Table} {chosen : bald_resolve_extract_chosen.Chosen (σ := σ)} {rename : R} {why : Bool} {i : Std.Usize} {flags : Slice Bool}
     {symbols : Slice Symbol} {metadata resolved fi} {it it' : I} {entries : alloc.vec.Vec Entry} {causes : Causes} {r : Std.Usize} {x o c}
     (next : rows.next it = ok (some r,it')) (symbol : Slice.index_usize symbols r = ok x) (quiet : Silent x) (entry : Slice.index_usize resolved r = ok o)
-    (run : bald_resolve_extract_symbols.append_rows_loop.body false names rows t chosen rename why i flags symbols metadata resolved fi it entries causes = ok c) :
+    (run : body names rows t chosen rename why i flags symbols metadata resolved fi it entries causes = ok c) :
     c = .cont (it',entries,causes) := by
-  unfold bald_resolve_extract_symbols.append_rows_loop.body at run
+  unfold body bald_resolve_extract_symbols.append_rows_loop.body at run
   simp only [next,bind_ok] at run
   replace run := bound run
   obtain ⟨s,hs,run⟩ := run
@@ -173,7 +177,7 @@ theorem loop_exact {a : Archives} {t : Table} {chosen : bald_resolve_extract_cho
       bald_resolve_extract_chosen.Chosen.group_shadow inst chosen t.order e i h ≠ ok true) :
     ∀ {list : List Std.Usize} {it : I} {ds : List Demand} {entries : alloc.vec.Vec Entry} {causes : Causes} {y}, Gives rows it list →
       Reads a symbols resolved list ds → (∀ d ∈ ds, Quiet a t own i o d) →
-      loop (fun (it,entries,causes) => bald_resolve_extract_symbols.append_rows_loop.body false names rows t chosen rename why i flags symbols metadata
+      loop (fun (it,entries,causes) => body names rows t chosen rename why i flags symbols metadata
         resolved fi it entries causes) (it,entries,causes) = ok y →
       ∃ entries' causes' qs, y = (.Ok (),causes',entries') ∧ entries'.val = entries.val ++ qs.map Slot.entry ∧ Appended a t flags own i o ds qs := by
   intro list
@@ -184,7 +188,7 @@ theorem loop_exact {a : Archives} {t : Table} {chosen : bald_resolve_extract_cho
     cases reads
     obtain ⟨c,one,rest⟩ := loop_ok run
     dsimp only at one
-    unfold bald_resolve_extract_symbols.append_rows_loop.body at one
+    unfold body bald_resolve_extract_symbols.append_rows_loop.body at one
     simp only [next,bind_ok] at one
     cases ok_inj one
     exact ⟨entries,causes,[],rest.symm,by simp,.nil⟩
@@ -202,7 +206,7 @@ theorem loop_exact {a : Archives} {t : Table} {chosen : bald_resolve_extract_cho
       | none =>
         rw [found] at entry
         have e : c = .cont (it',entries,causes) := by
-          unfold bald_resolve_extract_symbols.append_rows_loop.body at one
+          unfold body bald_resolve_extract_symbols.append_rows_loop.body at one
           simp only [next,bind_ok] at one
           replace one := bound one
           obtain ⟨s,hs,one⟩ := one

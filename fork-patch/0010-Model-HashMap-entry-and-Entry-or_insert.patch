@@ -1,0 +1,195 @@
+From cd9db05739b072d467d397e4f226ccf81c507fd9 Mon Sep 17 00:00:00 2001
+From: Kevin Heavey <kevinheavey123@gmail.com>
+Date: Thu, 24 Dec 2026 05:29:14 +0000
+Subject: [PATCH 10/11] Model HashMap::entry and Entry::or_insert
+
+---
+ backends/lean/Aeneas/Std/HashMap.lean | 121 ++++++++++++++++++++++++++
+ src/extract/ExtractBuiltinLean.ml     |  29 ++++++
+ 2 files changed, 150 insertions(+)
+
+diff --git a/backends/lean/Aeneas/Std/HashMap.lean b/backends/lean/Aeneas/Std/HashMap.lean
+index e87a32a..11bc77e 100644
+--- a/backends/lean/Aeneas/Std/HashMap.lean
++++ b/backends/lean/Aeneas/Std/HashMap.lean
+@@ -76,4 +76,125 @@ theorem HashMap.get.spec [DecidableEq Q] (borrow : core.borrow.Borrow K Q)
+       simp [search, get.1, same]
+     · simp [search, get.1, compare, h, ih get.2]
+ 
++/-- The place of the first entry for a key. -/
++@[expose] def place (eq : core.cmp.Eq K) (q : K) : List (K × V) → Result (Option Nat)
++  | [] => ok none
++  | (k, _) :: entries => do
++    let found ← eq.partialEqInst.eq q k
++    if found then ok (some 0) else do
++      let n ← place eq q entries
++      ok (n.map (· + 1))
++
++/-- The entries of a map, and the place of the one for the key. -/
++@[rust_type "std::collections::hash::map::OccupiedEntry" (keepParams := [true, true, false])
++  (mutRegions := #[0]) (body := .opaque)]
++structure OccupiedEntry (K V : Type _) where
++  entries : List (K × V)
++  place : Nat
++
++/-- The entries of a map, and a key which has none. -/
++@[rust_type "std::collections::hash::map::VacantEntry" (keepParams := [true, true, false])
++  (mutRegions := #[0]) (body := .opaque)]
++structure VacantEntry (K V : Type _) where
++  entries : List (K × V)
++  key : K
++
++@[rust_type "std::collections::hash::map::Entry" (keepParams := [true, true, false])
++  (mutRegions := #[0])]
++inductive Entry (K V : Type _) where
++  | Occupied : OccupiedEntry K V → Entry K V
++  | Vacant : VacantEntry K V → Entry K V
++
++@[expose] def Entry.entries : Entry K V → List (K × V)
++  | .Occupied e => e.entries
++  | .Vacant e => e.entries
++
++@[expose, rust_fun
++  "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, @V, @S, @A>}::entry"
++  (keepParams := [true,true,false,false,false])
++  (keepTraitClauses := [true,false,false])]
++def HashMap.entry (eq : core.cmp.Eq K) (m : HashMap K V) (k : K) :
++    Result (Entry K V × (Entry K V → HashMap K V)) := do
++  let n ← place eq k m.entries
++  let e := match n with
++    | none => .Vacant ⟨m.entries, k⟩
++    | some n => .Occupied ⟨m.entries, n⟩
++  ok (e, fun e => ⟨e.entries⟩)
++
++@[expose, rust_fun
++  "std::collections::hash::map::{std::collections::hash::map::Entry<'a, @K, @V, @A>}::or_insert"
++  (keepParams := [true,true,false])]
++def Entry.or_insert (e : Entry K V) (v : V) : Result (V × (V → Entry K V)) :=
++  match e with
++  | .Vacant e => ok (v, fun v => .Occupied ⟨(e.key, v) :: e.entries, 0⟩)
++  | .Occupied e => match e.entries[e.place]? with
++    | none => fail .panic
++    | some (k, v) => ok (v, fun v => .Occupied ⟨e.entries.set e.place (k, v), e.place⟩)
++
++theorem place.spec [DecidableEq K] (eq : core.cmp.Eq K) (q : K) (entries : List (K × V))
++    (compare : ∀ x, eq.partialEqInst.eq q x = ok (decide (q = x))) :
++    place eq q entries = ok (entries.findIdx? (fun e => decide (q = e.1))) := by
++  induction entries with
++  | nil => simp [place]
++  | cons e entries ih =>
++    obtain ⟨k, v⟩ := e
++    have same := compare k
++    by_cases h : q = k
++    · subst h
++      simp only [decide_true] at same
++      simp [place, same, List.findIdx?_cons]
++    · simp [place, same, h, ih, List.findIdx?_cons]
++
++private theorem find_set [DecidableEq K] (q : K) (w : V) (k : K) :
++    ∀ (entries : List (K × V)) (n : Nat), entries.findIdx? (fun e => decide (q = e.1)) = some n →
++      ((entries.set n (q, w)).find? (fun e => decide (k = e.1))).map Prod.snd =
++        if k = q then some w else (entries.find? (fun e => decide (k = e.1))).map Prod.snd := by
++  intro entries
++  induction entries with
++  | nil => intro n h; simp at h
++  | cons e entries ih =>
++    intro n found
++    rw [List.findIdx?_cons] at found
++    by_cases h : q = e.1
++    · simp only [h, decide_true, ite_true, Option.some.injEq] at found
++      subst found
++      by_cases c : k = q
++      · simp [c]
++      · have c' : ¬k = e.1 := h ▸ c
++        simp [c, c']
++    · simp only [h, decide_false, Bool.false_eq_true, ite_false, Option.map_eq_some_iff] at found
++      obtain ⟨m, hm, rfl⟩ := found
++      simp only [List.set_cons_succ, List.find?_cons]
++      by_cases c : k = e.1
++      · have : ¬k = q := fun x => h (x ▸ c)
++        simp [c, show ¬e.1 = q from fun x => h x.symm]
++      · simp only [c, decide_false]
++        exact ih m hm
++
++/-- `entry` and then `or_insert`: the value that is already there, or the new
++one. What is written there is the value of the key from then on. -/
++theorem HashMap.entry_or_insert.spec [DecidableEq K] (eq : core.cmp.Eq K) (m : HashMap K V) (q : K) (v : V)
++    (compare : ∀ x, eq.partialEqInst.eq q x = ok (decide (q = x))) :
++    ∃ e put, m.entry eq q = ok (e, fun e => ⟨e.entries⟩) ∧
++      e.or_insert v = ok (((m.entries.find? (fun e => decide (q = e.1))).map Prod.snd).getD v, put) ∧
++      ∀ w k, ((put w).entries.find? (fun e => decide (k = e.1))).map Prod.snd =
++        if k = q then some w else (m.entries.find? (fun e => decide (k = e.1))).map Prod.snd := by
++  obtain ⟨entries⟩ := m
++  cases found : entries.findIdx? (fun e => decide (q = e.1)) with
++  | none =>
++    refine ⟨.Vacant ⟨entries, q⟩, fun v => .Occupied ⟨(q, v) :: entries, 0⟩, ?_, ?_, fun w k => ?_⟩
++    · simp [HashMap.entry, place.spec eq q entries compare, found]
++    · have none_ : entries.find? (fun e => decide (q = e.1)) = none := by simpa using found
++      simp [Entry.or_insert, none_]
++    · by_cases h : k = q <;> simp [Entry.entries, h]
++  | some n =>
++    obtain ⟨lt, here, before⟩ := List.findIdx?_eq_some_iff_getElem.1 found
++    have key : q = entries[n].1 := by simpa using here
++    have first : entries.find? (fun e => decide (q = e.1)) = some entries[n] :=
++      List.find?_eq_some_iff_getElem.2 ⟨here, n, lt, rfl, fun j hj => by simpa using before j hj⟩
++    refine ⟨.Occupied ⟨entries, n⟩, fun v => .Occupied ⟨entries.set n (q, v), n⟩, ?_, ?_, fun w k => ?_⟩
++    · simp [HashMap.entry, place.spec eq q entries compare, found]
++    · simp [Entry.or_insert, first, List.getElem?_eq_getElem lt, ← key]
++    · exact find_set q w k entries n found
++
+ end Aeneas.Std.std.collections.hash.map
+diff --git a/src/extract/ExtractBuiltinLean.ml b/src/extract/ExtractBuiltinLean.ml
+index 7a4b7cc..8a791d6 100644
+--- a/src/extract/ExtractBuiltinLean.ml
++++ b/src/extract/ExtractBuiltinLean.ml
+@@ -320,11 +320,27 @@ let lean_builtin_types =
+     mk_type "fearless_simd::generated::simd_types::u8x32" "FearlessSimd.Bytes32";
+     (* file: "Aeneas/Std/FearlessSimd.lean", line: 15 *)
+     mk_type "fearless_simd::generated::sse2::Sse2" "FearlessSimd.Sse2";
++    (* file: "Aeneas/Std/HashMap.lean", line: 102 *)
++    mk_type "std::collections::hash::map::Entry" "std.collections.hash.map.Entry"
++      ~keep_params:(Some [ true; true; false ])
++      ~mut_regions:[ 0 ]
++      ~kind:
++        (KEnum [ ("Occupied", Some "Occupied"); ("Vacant", Some "Vacant") ]);
+     (* file: "Aeneas/Std/HashMap.lean", line: 15 *)
+     mk_type "std::collections::hash::map::HashMap"
+       "std.collections.hash.map.HashMap"
+       ~keep_params:(Some [ true; true; false; false ])
+       ~kind:(KStruct [ ("entries", Some "entries") ]);
++    (* file: "Aeneas/Std/HashMap.lean", line: 89 *)
++    mk_type "std::collections::hash::map::OccupiedEntry"
++      "std.collections.hash.map.OccupiedEntry"
++      ~keep_params:(Some [ true; true; false ])
++      ~mut_regions:[ 0 ];
++    (* file: "Aeneas/Std/HashMap.lean", line: 96 *)
++    mk_type "std::collections::hash::map::VacantEntry"
++      "std.collections.hash.map.VacantEntry"
++      ~keep_params:(Some [ true; true; false ])
++      ~mut_regions:[ 0 ];
+     (* file: "Aeneas/Std/HashSet.lean", line: 15 *)
+     mk_type "std::collections::hash::set::HashSet"
+       "std.collections.hash.set.HashSet"
+@@ -3748,6 +3764,19 @@ let lean_builtin_funs =
+       ~can_fail:false;
+     (* file: "Aeneas/Std/FearlessSimd.lean", line: 58 *)
+     mk_fun "fearless_simd::aeneas::words" "FearlessSimd.words";
++    (* file: "Aeneas/Std/HashMap.lean", line: 124 *)
++    mk_fun
++      "std::collections::hash::map::{std::collections::hash::map::Entry<'a, @K, \
++       @V, @A>}::or_insert"
++      "std.collections.hash.map.Entry.or_insert"
++      ~keep_params:(Some [ true; true; false ]);
++    (* file: "Aeneas/Std/HashMap.lean", line: 112 *)
++    mk_fun
++      "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
++       @V, @S, @A>}::entry"
++      "std.collections.hash.map.HashMap.entry"
++      ~keep_params:(Some [ true; true; false; false; false ])
++      ~keep_trait_clauses:(Some [ true; false; false ]);
+     (* file: "Aeneas/Std/HashMap.lean", line: 45 *)
+     mk_fun
+       "std::collections::hash::map::{std::collections::hash::map::HashMap<@K, \
+-- 
+2.43.0
+

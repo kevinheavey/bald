@@ -1,8 +1,13 @@
 Changes to the Aeneas fork for the archive drain (stream 80), on top of 68fef15d. Not for `main`: they belong
 in kevinheavey/aeneas. Apply them there with `git am`.
 
-With them `append_rows` in bald-resolve-extract-symbols translates as it ships. All files in `examples`
-translate except b2, g2, g8, h2 and i4.
+With them these functions translate as they ship on `main`: `append_rows` in bald-resolve-extract-symbols, and
+`serial_step` and `Chosen::admits` in the drain and chosen crates. `Chosen::claim_multi_names` also needs the two
+small edits on `claude/stream-80-claim-shapes`. All files in `examples` translate except b2, g2, g8, h2, h6, i4 and m1.
+In m1 the translation reads `r[i]` twice and does not know that both reads give the same value.
+
+`settle_in_scan_order` does not translate yet. All its inner loops do. The join at the end of its main loop
+fails with "Nested borrows are not supported yet".
 
 Why each change keeps the translation sound. These are arguments, not proofs. In all of them, a borrow
 matters to the translation only if ending it gives a value back, which only mutable borrows do. A shared borrow is a copy of the
@@ -24,13 +29,32 @@ and rustc has checked that already.
 - Symbolic shared loans without a borrow after a join: only marked ones without a mutable borrow. Before, a mark that
   stayed was always an internal error.
 
+- Ended mutable loans (`AEndedMutLoan`): both sides must have the same given back value, so the loan ended before the switch.
+- Ignored mutable loans (`match_aignored_mut_loan`): the children are matched, and the loan ids must agree with
+  the other uses of the ids. Stream 79 has the same change on its own branch.
+- What a finished mutable iterator leaves in the abstraction of a longer lifetime (`destructure_abs`): the projections
+  stay, next to each other. Only if this abstraction owns no mutable borrow of the type.
+- A shared borrow whose loan is in the same abstraction (`drop_self_borrows`): both end together, and the loan stays.
+- Useless abstractions (`drop_useless_shared_borrows`): they hold only shared borrows and lend nothing. Their children
+  become children of their parents. Only in the second attempt after a failed join. Without that condition
+  `input-selection` no longer translated.
+- Undone copies (`undo_shared_copies`): Aeneas gives new names to a copied value with shared borrows and to its copy. If only one
+  of the two is still in use, it gets its former name back. All three names stand for the same value in the translation. Only
+  in the second attempt.
+- Shared borrows inside marked shared loans: a mark tells which side a borrow came from, and that matters only when
+  ending it gives something back.
+- Ending the borrows of a shared loan to join it: ending a shared borrow is always allowed. If it is needed later,
+  the translation fails there.
+- `HashSet::insert`, `HashMap::entry` and `Entry::or_insert` in the library: models of the standard functions, like those next to them. A key keeps
+  its place, and `or_insert` gives the value that is there or the new one (`HashMap.entry_or_insert.spec`).
+
 Checks on 2026-12-24:
 
 - The fork's extraction tests: apart from the line number of one expected error, no output changed. IteratorLast.lean differs from the file in
   the fork, but the pin gives the same output here. multi-target and target-features did not run, because a macOS target
   was missing. Lean accepts the output of the new test nested_shared_joins; the other outputs were not compiled.
-- All 273 entries of Bald's catalogs gave the same Lean code as with 68fef15d. That was before the last change to the
-  source, for which the comparison is being repeated.
+- All 275 entries of Bald's catalogs gave the same Lean code as with 68fef15d. That was with every change except the last
+  two commits. The extraction tests above ran with the first six commits only.
 
 `proof/AppendRows.lean` proves that `append_rows` adds to the queue what `Appended` in DrainRun says. It needs one
 translation with the roots of `resolve-extract-worklist` and `append_rows`, made through bald-resolve-extract-pipeline.
@@ -40,3 +64,16 @@ compile against that translation if the namespace is renamed. It assumes that:
 - the rows are the strong references of the file, in order, and none is a COMMON symbol (`Reads`);
 - `group_shadow` never says yes, so no file of a group defines a name after its first provider;
 - `note_defined` reports no contested name (`Quiet`). It reports through an atomic, which the translation does not show.
+
+`proof/ServeStep.lean` proves what `serial_step` does with one entry of the queue, for a plain reference and without the lists of
+the ordered walks (`step_exact`): it drops the entry if `wanted` gives no member. If `admits` refuses the member, only the claims
+change. Otherwise it sets the flag of the member, claims and raises its names, and adds to the queue what
+`append_rows` adds. The translation has one table for the whole step, but `raise_definitions`
+changes the table through atomics. So a use of this theorem in the drain must read the calls after it as calls on
+the later table.
+
+`proof/ClaimStep.lean` proves what `admits` answers and records (`admits_exact`), and what claiming one name does (`claim_exact`).
+It covers the reports of contested names that go through `&mut`, not those of `contest`, which
+go through an atomic. The loop of `claim_multi_names` over the rows of a member is not proved yet.
+
+None of the three proofs uses axioms other than propext, Classical.choice and Quot.sound.
