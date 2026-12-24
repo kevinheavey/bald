@@ -264,7 +264,7 @@ pub fn parse_options<'arg>(
         if let Some(name) = bald_args_targets::negative_option(arg) {
             state.elf_link.args.target_options.retain(|&item| item != name);
         }
-        state.input.lld_options |= bald_args_spelling::lld_only_option(arg);
+        state.input.lld_options |= bald_args_targets::lld_only_option(arg);
         if matches!(arg, "--color-diagnostics" | "--no-color-diagnostics") {
             diagnostics.set_color(if arg == "--color-diagnostics" { ColorMode::Always } else { ColorMode::Never });
             continue;

@@ -1,4 +1,4 @@
-//! Target-specific options and the architecture families that accept them.
+//! Options that only some targets or linkers accept, and which do.
 #[derive(Clone, Copy, Debug)]
 pub enum Family {
     Arm,
@@ -110,4 +110,37 @@ target_options! {
     LamReport = "lam-report" => X86_64,
     LamU48Report = "lam-u48-report" => X86_64,
     LamU57Report = "lam-u57-report" => X86_64,
+}
+
+/// Whether `arg` is an option ld.lld takes and neither GNU ld nor gold
+/// does: a command line written for ld.lld (Chrome's, from clang).
+pub fn lld_only_option(arg: &str) -> bool {
+    let Some(long) = arg.strip_prefix('-') else {
+        return false;
+    };
+    let name = long.split_once('=').map_or(long, |(name, _)| name);
+    if let Some(name) = name.strip_prefix('-')
+        && ["lto-", "no-lto-", "thinlto-"].iter().any(|prefix| name.starts_with(prefix))
+    {
+        return true;
+    }
+    // Every argument of every link comes here, so no list is walked.
+    matches!(
+        name.trim_start_matches('-'),
+        "mllvm"
+            | "pack-dyn-relocs"
+            | "color-diagnostics"
+            | "no-color-diagnostics"
+            | "ignore-function-address-equality"
+            | "ignore-data-address-equality"
+            | "warn-backrefs"
+            | "warn-backrefs-exclude"
+            | "why-extract"
+            | "symbol-ordering-file"
+            | "fortran-common"
+            | "no-fortran-common"
+            | "shuffle-sections"
+            | "use-android-relr-tags"
+            | "save-temps"
+    )
 }
