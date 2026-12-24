@@ -1590,6 +1590,20 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   stored in order. By `fde_exact`, an FDE whose only relocation is that of its code address gets the bytes that
   `FrameImage.Wrote` asks for. It is not proved that `Fields` takes the value from `EhReloc::value` with the right
   symbol and place. Rewritten records (`bald-eh-frame-rewrite`) and basic-block relaxation change more bytes.
+- [FrameRelocated](../verification/aeneas/FrameRelocated.lean) says the same for a record with any number of relocations, such as one with a
+  personality routine or an exception table. By `fields`, each field has the bytes of its relocation, and by `others`, every other byte
+  stays. No two relocations may write the same byte.
+- [FrameTable](../verification/aeneas/FrameTable.lean): the table that `bald_eh_frame_hdr::write` returns has the form that
+  [UnwindRead](../verification/UnwindRead.lean) asks for, so the unwinder reads the same rows, in every kind of output.
+- [PltRecord](../verification/aeneas/PltRecord.lean) is about the record that Bald adds for its own x86-64 PLT (`bald-plt-unwind`). By `described`, its bytes are the
+  header of GNU as, unless an input has that one, the distance to the header and the instructions for this kind of PLT. By `decoded`, these are the instructions of
+  [SystemLinkPltFrames](../verification/SystemLinkPltFrames.lean), which find the caller from everywhere in the PLT. By `relocated`, the record gets the distance
+  to the PLT and its size, if both fit in 32 bits. By `settled`, they fit once `Plan::hints` asks for no other layout. Left out: a PLT that is not aligned
+  to 16 bytes, and the PLT with IBT that follows LLD. That Bald stores what these functions return is not proved (`write_plan`).
+- [IpltSlots](../verification/aeneas/IpltSlots.lean) is about the table of indirect functions (`bald-iplt-table`), whose resolvers a static program runs
+  before `main`. By `try_add_exact`, each target has one slot and each slot one target, in the order in which they were added.
+  By `byte_offset_exact`, the offset of a slot does not overflow. Still to show: that the relocation scan adds every function that needs a
+  resolver, and that the writer fills the slots in this order.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in

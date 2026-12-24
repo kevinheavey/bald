@@ -1425,7 +1425,7 @@ modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"]
 uses = ["eh-frame-collect", "eh-frame-read", "eh-frame-pc-begin"]
 roots = ["crate::in_order", "crate::run", "crate::fill", "crate::relocs", "crate::cies", "crate::stores", "crate::spans", "crate::live"]
 cases = "FrameRunsCases"
-modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], StubBytes = [], LeFields = [], FrameStores = ["relocate_exact", "fde_exact"], FrameSpans = ["counts", "place_exact", "covers", "grows", "pushed", "apart_exact", "distinct"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameRetain = [], FrameRetained = ["retained"], FrameShared = ["accepted"], FrameLive = ["in_section", "keeps_exact", "answers_exact"], FrameParsed = ["records_exact"], FrameReads = ["reads", "link_live"] }
+modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], StubBytes = [], LeFields = [], FrameStores = ["relocate_exact", "fde_exact"], FrameRelocated = ["others", "fields"], FrameSpans = ["counts", "place_exact", "covers", "grows", "pushed", "apart_exact", "distinct"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameRetain = [], FrameRetained = ["retained"], FrameShared = ["accepted"], FrameLive = ["in_section", "keeps_exact", "answers_exact"], FrameParsed = ["records_exact"], FrameReads = ["reads", "link_live"] }
 
 [output-eh-reloc]
 seconds = 50
@@ -1433,7 +1433,29 @@ uses = ["eh-frame-hdr", "eh-frame-collect", "eh-frame-runs", "output-apply-types
 roots = ["crate::_::value", "crate::_::store", "crate::position", "crate::cie_pointer"]
 include = ["bald_binary_write::signed32", "bald_binary_write::unsigned32", "bald_eh_frame_runs::stores::Store"]
 cases = "FrameFieldCases"
-modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameFieldStore = ["position_exact", "store_exact", "wrote"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameLoaded = ["mapped", "reaches"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"], FrameClaims = ["index_holds", "claim"], FrameRecords = ["records", "comes", "gathered"] }
+modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameFieldStore = ["position_exact", "store_exact", "wrote"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameTable = ["tabled"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameLoaded = ["mapped", "reaches"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"], FrameClaims = ["index_holds", "claim"], FrameRecords = ["records", "comes", "gathered"] }
+
+[plt-unwind]
+labels = true
+roots = ["crate::x86::describe", "crate::x86::relocate", "bald_plt_unwind_types::_::hints"]
+include = ["bald_plt_unwind_types::_", "bald_layout_merge_types::OutputSectionId"]
+cases = "PltRecordCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], PltRecord = ["described", "decoded", "relocated", "settled"] }
+
+[plt-unwind.models]
+"anyhow.Error" = "Unit"
+"bald_error.implementation.missing" = "fun _ => ok ()"
+"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
+"I32.Insts.CoreConvertTryFromU64TryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 31 then .Ok (IScalar.ofIntCore x.val ⟨by simp, by simpa using h⟩) else .Err ())"
+
+[iplt-table]
+roots = ["crate::_::try_add", "crate::_::byte_offset"]
+include = ["bald_got_key::GotTarget", "bald_got_key::_::eq", "bald_input_types::GlobalId", "bald_input_types::SymbolId", "bald_input_types::FileId", "bald_input_types::_::eq"]
+cases = "IpltSlotsCases"
+modules = { Straight = [], IpltSlots = ["try_add_exact", "byte_offset_exact"] }
+
+[iplt-table.models]
+"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v,fun v => ⟨(e.key,v) :: e.entries,e.key⟩)"
 
 [layout-note-groups]
 roots = ["crate::note_groups", "crate::note_segment"]

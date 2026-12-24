@@ -140,6 +140,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 | [121](#proposed-streams) | Prove that Bald reads shared libraries as the claim says | Now |
 | [123](#proposed-streams), [124](#proposed-streams), [125](#proposed-streams) | Prove Bald's GOT, PLT and copies, its dynamic tables, and the layout of every kind of output | Approved. Each starts when 120 has pushed its statement |
+| [127](#stream-127-unwinding-and-startup) | Prove that Bald writes correct unwind records for every kind of output, and what startup code needs | Now, on 120's branch until that lands |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -2029,6 +2030,36 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
   sections in place of two. ROM overlays, scripts and other processors would stay with the first half. [Details](claim-stages.md#freestanding-links).
 
 **Done when** each stage has a tested statement, and the join is proved from them.
+
+## Stream 127: unwinding and startup
+
+Prove `UnwindClaim` of [stream 120](#stream-120-stages-for-all-kinds) about Bald: the records in `.eh_frame`, their search table and the records of the PLT, for every
+kind of x86-64 output. Then the table of resolvers that a static program runs. Stream 88 has static programs at a fixed address, `write_eh_frame` and links with
+65,536 or more records. Its theorems are reused and made more general.
+
+**Proved:** [how the claim finds the records](claim-stages.md#unwinding) that a file has, [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`),
+the search table that Bald writes (`FrameTable`), and what a record with any number of relocations holds (`FrameRelocated`).
+
+**What Aeneas says** about the functions behind the claim, on 2026-12-24:
+
+| Functions | State |
+| --- | --- |
+| `walk::records`, `collect_serial`, `retain_live_cies`, `fill`, `in_order`, `relocate`, `EhReloc::store`, `bald_eh_frame_hdr::write` and their helpers | Translated, with theorems of 88 |
+| `IpltTable::try_add` | Translated, with a theorem (`IpltSlots`) |
+| `Plan::hints` and the bytes of the PLT record (`describe`, `relocate`) | Translated, with theorems (`PltRecord`) |
+| `IpltTable::address_taken` (only i386 uses it) | Translated, no theorem |
+| `collect_with_policy`, `attach_eh_frame` | "Cannot destructure a projected shared borrow" |
+| `Tracker::observe` and `classify` in `bald-eh-frame-plan` | "Could not match the contexts" |
+| `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |
+| `clear_header_tail`, `write` in `bald-plt-unwind` | "Unreachable", because they write through `ImageMut` |
+| `parse_records`, `bald-reloc-scan-eh` | Aeneas stops with an error of its own; "Nested borrows are not supported yet" |
+
+**Next**
+1. Records whose header names a personality routine or an exception table. The proofs of 88 about the reader take the 24-byte header of GNU as for `zR` and one relocation for each record.
+2. The addresses that relocations give, when a personality routine is reached through a word of the GOT (123) or by distance.
+3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
+4. The functions in the table above, first with rewrites that cost nothing.
+5. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
 
 ## Not planned
 
