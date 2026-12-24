@@ -102,6 +102,7 @@ Each patch below was wrong, and its test failed before the fix.
 | The symbol table kept or lost a global at the very end of a section when its object changed | Followed | `empty_section_symbols` |
 | The last thread-local went, and `.tls` stayed with a virtual size of zero, at the address of the next section | Full link | `ordered_tables` |
 | Under lld-link, a common variable kept the value of an archive member that nothing asks for any more | Full link | `dropped_uses` |
+| A switch table that assembly keeps in a code section pointed into the place its cases had left | Followed | `displaced_entries` |
 
 These always link in full, so no patch of them can be wrong: `/opt:ref`, `/opt:icf`, `/order`,
 `/brepro`, `/release`, ARM64EC, ARM64X and images with DWARF.

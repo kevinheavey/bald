@@ -27,10 +27,15 @@ fn link(t: &P, inputs: &[&str], exports: &[&str]) -> String {
 }
 
 /// A switch table's `.long case - table` holds the case plus the entry's
-/// own offset, which can equal the address of a function that moved.
+/// own offset, which can equal the address of a function that moved. Assembly
+/// may keep the table with code.
 #[test]
 fn switch_table_entries_are_not_function_addresses() {
     skip_unless!(tools());
+    [".rdata,\"dr\"", ".text$table,\"xr\""].into_iter().for_each(check_switch_table);
+}
+
+fn check_switch_table(section: &str) {
     let t = P::new();
     let unit = |padding: usize| {
         let source = format!(
@@ -38,7 +43,7 @@ fn switch_table_entries_are_not_function_addresses() {
              .Lfirst: ret\n\
              .Lsecond: mov $42,%eax; ret; nop; nop\n\
              .globl after\nafter: mov $7,%eax; ret\n.fill {padding},1,0x90\n\
-             .section .rdata,\"dr\"\n.globl table\n\
+             .section {section}\n.globl table\n\
              table: .long .Lfirst-table, .Lsecond-table\n"
         );
         t.cc_flags(X64, "unit.s", &source, &[]);
