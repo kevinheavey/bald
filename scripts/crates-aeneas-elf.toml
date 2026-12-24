@@ -408,7 +408,7 @@ modules = { ScriptSplit = ["words_split"], ScriptWords = ["words_run", "chars_te
 roots = ["crate::suits", "crate::script_suits", "crate::object_suits"]
 include = []
 cases = "LibraryTargetCases"
-modules = { Straight = [], LibraryFormats = ["formats_exact"], LibraryMember = ["member_run"], LibraryJudge = ["judged", "names_x86"] }
+modules = { Straight = [], LibraryFormats = ["formats_exact"], LibraryMember = ["member_run"], LibraryThin = ["thin_run", "nested_run"], LibraryJudge = ["judged", "names_x86"] }
 
 [reproduce]
 roots = ["crate::arguments::next_group", "crate::arguments::_::for_option", "crate::arguments::_::replay"]

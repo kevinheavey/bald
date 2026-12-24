@@ -133,8 +133,7 @@ theorem library_run (files : Files) (dirs : List String) (n : String) (static : 
 /-! ## The shipped judgement -/
 
 /-- How Bald's lookup treats the file at a path. It opens the file. One that is not there is not taken, and one
-without 20 bytes is. For all others it calls `bald_library_target::suits`, which gives no verdict on thin archives:
-for these the lookup is assumed to follow the reference. -/
+without 20 bytes is. For all others it follows `bald_library_target::suits`. -/
 structure Lookup (files : Files) (takes : String → Bool) : Type 1 where
   {L : Type}
   reader : bald_library_target.Library L
@@ -144,17 +143,17 @@ structure Lookup (files : Files) (takes : String → Bool) : Type 1 where
   alias_ : Slice Std.U8
   format_is : LibraryFormats.raw format.val = "elf64-x86-64".toUTF8.data.toList
   alias_is : LibraryFormats.raw alias_.val = "elf64-x86-64".toUTF8.data.toList
-  /-- The states of the reader with these bytes. -/
-  Of : ByteArray → L → Prop
-  reads : ∀ b, LibraryMember.Reads reader b (Of b)
+  /-- The states of the reader for the file at this path with these bytes. -/
+  Of : String → ByteArray → L → Prop
+  reads : ∀ p b, LibraryMember.Reads reader b (Of p b)
+  beside : ∀ p b, LibraryJudge.Beside reader (Of p b) (LibraryJudge.neighbour files.read p)
   /-- Files fit in the address space. -/
   small : ∀ p b, files.read p = some b → b.size ≤ Usize.max
   absent : ∀ p, files.read p = none → takes p = false
   short : ∀ p b, files.read p = some b → b.size < 20 → takes p = true
   judged : ∀ p b, files.read p = some b → 20 ≤ b.size → ∃ (first : Array Std.U8 20#usize) (f : L),
-    LibraryFormats.raw first.val = (b.extract 0 20).data.toList ∧ Of b f ∧
-    ∀ yes g, bald_library_target.suits reader machine format alias_ first f = ok (some yes,g) → takes p = yes
-  thin : ∀ p b, files.read p = some b → (b.extract 0 8).data.toList = "!<thin>\n".toUTF8.data.toList → takes p = taken files p
+    LibraryFormats.raw first.val = (b.extract 0 20).data.toList ∧ Of p b f ∧
+    ∀ yes g, bald_library_target.suits reader machine format alias_ first f = ok (yes,g) → takes p = yes
 
 theorem taken_absent {files : Files} {p : String} (h : files.read p = none) : taken files p = false := by
   have look : @Disk.present ResultOf (fixed files) p = .ok false := by
@@ -164,19 +163,23 @@ theorem taken_absent {files : Files} {p : String} (h : files.read p = none) : ta
   rw [look]
   rfl
 
-theorem taken_now {files : Files} {p : String} {b : ByteArray} {yes : Bool} (h : files.read p = some b)
-    (now : judge .x86 p b = .now yes) : taken files p = yes := by
-  have look : @Disk.present ResultOf (fixed files) p = .ok true := by
-    change Except.ok (files.read p).isSome = _
-    rw [h]; rfl
-  have open_ : @Disk.read ResultOf (fixed files) p = .ok b := by
-    change (match files.read p with | some b => Except.ok b | none => .error _) = _
+theorem taken_verdict {files : Files} {p : String} {b : ByteArray} (h : files.read p = some b) :
+    taken files p = LibraryJudge.verdict .x86 files.read p b := by
+  have look (q : String) : @Disk.present ResultOf (fixed files) q = .ok (files.read q).isSome := rfl
+  have open_ {q : String} {c : ByteArray} (h : files.read q = some c) : @Disk.read ResultOf (fixed files) q = .ok c := by
+    change (match files.read q with | some b => Except.ok b | none => .error _) = _
     rw [h]
-  unfold taken usable suits
-  rw [look,open_]
+  unfold taken usable suits LibraryJudge.verdict
+  rw [look,open_ h,h]
   change (match (match judge .x86 p b with | .now ok => _ | .file member at_ => _ : ResultOf Bool) with | .ok b => b | .error _ => false) = _
-  rw [now]
-  rfl
+  cases judge .x86 p b with
+  | now ok => rfl
+  | file q at_ =>
+    dsimp only
+    rw [look]
+    cases there : files.read q with
+    | none => rfl
+    | some c => rw [open_ there]; rfl
 
 /-- The lookup takes the files of the reference. -/
 theorem Lookup.takes_taken {files : Files} {takes : String → Bool} (K : Lookup files takes) : takes = taken files := by
@@ -186,19 +189,17 @@ theorem Lookup.takes_taken {files : Files} {takes : String → Bool} (K : Lookup
   | some b =>
     by_cases short : b.size < 20
     · rw [K.short p b h short]
-      refine (taken_now h ?_).symm
-      unfold judge
+      rw [taken_verdict h]
+      unfold LibraryJudge.verdict judge
       have : (b.extract 0 20).data.toList.length < 20 := by simp [ByteArray.size_data] ; omega
       simp only [this,ite_true]
     · obtain ⟨first,f,start,here,verdict⟩ := K.judged p b h (by omega)
       have names (w : List UInt8) : LibraryFormats.named K.format K.alias_ w = fits .x86 w := by
         unfold LibraryFormats.named
         rw [K.format_is,K.alias_is,Bool.or_self,LibraryJudge.names_x86]
-      obtain ⟨r,g,run,_,right⟩ := LibraryJudge.judged .x86 p K.machine (K.machine_is.trans LibraryJudge.bytes_x86.symm)
-        K.format K.alias_ names first start (K.reads b) (K.small p b h) f here
-      cases r with
-      | some yes => rw [verdict yes g run,taken_now h right]
-      | none => exact K.thin p b h right
+      obtain ⟨g,run,_⟩ := LibraryJudge.judged .x86 files.read p K.machine (K.machine_is.trans LibraryJudge.bytes_x86.symm)
+        K.format K.alias_ names first start (K.reads p b) (K.beside p b) (K.small p b h) K.small f here
+      rw [verdict _ g run,taken_verdict h]
 
 #print axioms Lookup.takes_taken
 end CommandFiles

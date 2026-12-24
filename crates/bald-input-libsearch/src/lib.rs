@@ -297,20 +297,20 @@ impl<'a> LibrarySearch<'a> {
         };
         let mut dependencies = Vec::new();
         // A file that cannot be opened is for the loader to report.
-        let Some((mut file, head)) = file else {
+        let Some((file, head)) = file else {
             return true;
         };
-        let known = if input_context.lld() {
-            None
-        } else {
-            let [name, alias] = target.formats(input_context).map(str::as_bytes);
-            bald_library_target::suits(target.0, name, alias, &head, &mut Probe(&mut file))
-        };
-        let suits = known.unwrap_or_else(|| {
+        let suits = if input_context.lld() {
             let (big, context) = (Some(target.0[1] == 2), Some(input_context));
             Target::of_open_file(path, file, 0, big, context, &mut dependencies, Some(head))
                 .is_none_or(|found| found == target)
-        });
+        } else {
+            let [name, alias] = target.formats(input_context).map(str::as_bytes);
+            let mut probe = Probe { file, path: Cow::Borrowed(path), context: input_context, beside: None };
+            let suits = bald_library_target::suits(target.0, name, alias, &head, &mut probe);
+            dependencies.extend(probe.beside);
+            suits
+        };
         if suits {
             return true;
         }
@@ -470,31 +470,59 @@ impl<'a> LibrarySearch<'a> {
 }
 
 /// An open file, as the choice of a library reads it.
-struct Probe<'a>(&'a mut std::fs::File);
+struct Probe<'a, 'c> {
+    file: std::fs::File,
+    path: Cow<'a, Path>,
+    context: &'a InputContext<'c>,
+    /// The file with the first member of a thin archive.
+    beside: Option<PathBuf>,
+}
 
-impl Probe<'_> {
-    fn bytes<const N: usize>(&mut self, at: usize) -> Option<[u8; N]> {
+impl Probe<'_, '_> {
+    fn array<const N: usize>(&mut self, at: usize) -> Option<[u8; N]> {
         let mut bytes = [0; N];
-        self.0.seek(SeekFrom::Start(at as u64)).ok()?;
-        self.0.read_exact(&mut bytes).ok()?;
+        self.file.seek(SeekFrom::Start(at as u64)).ok()?;
+        self.file.read_exact(&mut bytes).ok()?;
         Some(bytes)
     }
 }
 
-impl bald_library_target::Library for Probe<'_> {
+impl bald_library_target::Library for Probe<'_, '_> {
     fn head(&mut self, at: usize) -> Option<[u8; 20]> {
-        self.bytes(at)
+        self.array(at)
     }
 
     fn header(&mut self, at: usize) -> Option<[u8; 60]> {
-        self.bytes(at)
+        self.array(at)
+    }
+
+    fn bytes(&mut self, at: usize, size: usize) -> Option<Vec<u8>> {
+        // A broken size must not ask for more memory than the file has.
+        if size as u64 > self.file.metadata().ok()?.len().checked_sub(at as u64)? {
+            return None;
+        }
+        let mut bytes = vec![0; size];
+        self.file.seek(SeekFrom::Start(at as u64)).ok()?;
+        self.file.read_exact(&mut bytes).ok()?;
+        Some(bytes)
     }
 
     fn text(&mut self) -> Option<Vec<u8>> {
         let mut text = Vec::new();
-        self.0.seek(SeekFrom::Start(0)).ok()?;
-        self.0.read_to_end(&mut text).ok()?;
+        self.file.seek(SeekFrom::Start(0)).ok()?;
+        self.file.read_to_end(&mut text).ok()?;
         Some(text)
+    }
+
+    fn beside(&mut self, name: &[u8]) -> Option<Self> {
+        #[cfg(unix)]
+        let name = <OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(name);
+        #[cfg(not(unix))]
+        let name = std::str::from_utf8(name).ok()?;
+        let path = self.path.parent()?.join(name);
+        self.beside = Some(path.clone());
+        let file = std::fs::File::open(self.context.resolve(&path)).ok()?;
+        Some(Self { file, path: Cow::Owned(path), context: self.context, beside: None })
     }
 }
 

@@ -244,6 +244,19 @@ def machines(ref, bald):
         run("ar", flags, "wrong/libx.a", *members)
         return Path("wrong/libx.a")
 
+    def nested(*members):
+        """A thin archive of the members of an ordinary one."""
+        Path("wrong/nested.a").unlink(missing_ok=True)
+        run("ar", "rc", "wrong/nested.a", *members)
+        return archive("wrong/nested.a", flags="rcT")
+
+    def gone():
+        """A thin archive whose first member is no longer there."""
+        shutil.copy("other.o", "wrong/gone.o")
+        path = archive("wrong/gone.o", "good.o", flags="rcT")
+        Path("wrong/gone.o").unlink()
+        return path
+
     def text(body):
         Path("wrong/libx.so").write_text(body)
         return Path("wrong/libx.so")
@@ -265,6 +278,13 @@ def machines(ref, bald):
         "thin": lambda: archive("other.o", flags="rcT"),
         "archive fits": lambda: archive("good.o"),
         "thin fits": lambda: archive("good.o", flags="rcT"),
+        "thin with an index": lambda: archive("other.o", flags="rcsT"),
+        "thin with a long name": lambda: archive(shutil.copy("other.o", "wrong/a_very_long_member_name.o"), flags="rcT"),
+        "thin first of two": lambda: archive("other.o", "good.o", flags="rcT"),
+        "thin second of two": lambda: archive("good.o", "other.o", flags="rcT"),
+        "thin of an archive": lambda: nested("other.o", "good.o"),
+        "thin of an archive that fits": lambda: nested("good.o"),
+        "thin with nothing there": gone,
         "empty": lambda: archive(),
         "shared": lambda: Path(shutil.copy("other.o", "wrong/libx.so")),
         "relative": lambda: text("INPUT(member.o)"),
@@ -317,6 +337,10 @@ def machines(ref, bald):
                     require(gnu == ours, ("bald", name, request, folders, gnu, ours))
                 Path("reads").unlink(missing_ok=True)
                 done = subprocess.run([ref, *options, "--dependency-file=reads"], capture_output=True, text=True)
+                if name == "thin second of two":
+                    # The search accepts this archive. The reference then refuses its member for another machine.
+                    require("expected x86 ELF" in done.stderr, (request, folders, done.stderr))
+                    continue
                 files = Path("reads").read_text().replace("\\\n", " ").splitlines()[0].split() if done.returncode == 0 else []
                 ours = {Path(file).absolute() for file in files if "libx" in file or "member" in file}
                 require(gnu == ours, (name, request, folders, gnu, ours))

@@ -10,13 +10,17 @@ use alloc::vec::Vec;
 pub type Machine = [u8; 4];
 
 /// The parts of a file that the answer depends on. None if the file ends before.
-pub trait Library {
+pub trait Library: Sized {
     /// The 20 bytes from here on.
     fn head(&mut self, at: usize) -> Option<[u8; 20]>;
     /// The 60 bytes from here on.
     fn header(&mut self, at: usize) -> Option<[u8; 60]>;
+    /// So many bytes from here on.
+    fn bytes(&mut self, at: usize, size: usize) -> Option<Vec<u8>>;
     /// The whole file.
     fn text(&mut self) -> Option<Vec<u8>>;
+    /// The file with this name, which a relative one has next to this file.
+    fn beside(&mut self, name: &[u8]) -> Option<Self>;
 }
 
 const ELF: &[u8] = b"\x7fELF";
@@ -25,25 +29,24 @@ const THIN: &[u8] = b"!<thin>\n";
 const COMMAND: &[u8] = b"OUTPUT_FORMAT";
 
 /// Whether the search takes the file whose first bytes these are. A file that
-/// a later stage refuses is taken. None for a thin archive, whose first
-/// member is another file. The output format has two names on SuperH.
-pub fn suits<L: Library>(wanted: Machine, format: &[u8], alias: &[u8], first: &[u8; 20], file: &mut L) -> Option<bool> {
+/// a later stage refuses is taken. The output format has two names on SuperH.
+pub fn suits<L: Library>(wanted: Machine, format: &[u8], alias: &[u8], first: &[u8; 20], file: &mut L) -> bool {
     if first[..8] == *THIN {
-        return None;
+        return thin_suits(wanted, file);
     }
     if first[..8] == *ARCHIVE {
-        return Some(archive_suits(wanted, file));
+        return archive_suits(wanted, file);
     }
     if first[..4] == *ELF {
-        return Some(object_suits(wanted, first));
+        return object_suits(wanted, first);
     }
     if has_zero(first) {
-        return Some(true);
+        return true;
     }
-    Some(match file.text() {
+    match file.text() {
         Some(text) => script_suits(&text, format, alias),
         None => true,
-    })
+    }
 }
 
 /// Whether these bytes cannot start a script.
@@ -67,21 +70,132 @@ pub fn object_suits(wanted: Machine, first: &[u8; 20]) -> bool {
 /// GNU ld judges an archive by its first member.
 fn archive_suits<L: Library>(wanted: Machine, file: &mut L) -> bool {
     match first_member(file, ARCHIVE.len()) {
-        Some(at) => match file.head(at) {
-            Some(first) => object_suits(wanted, &first),
+        Some(at) => object_at(wanted, file, at),
+        None => true,
+    }
+}
+
+fn object_at<L: Library>(wanted: Machine, file: &mut L, at: usize) -> bool {
+    match file.head(at) {
+        Some(first) => object_suits(wanted, &first),
+        None => true,
+    }
+}
+
+/// The first member of a thin archive is another file, or a member of one.
+fn thin_suits<L: Library>(wanted: Machine, file: &mut L) -> bool {
+    match thin_member(file, THIN.len()) {
+        Some(member) => match file.beside(&member.names[member.start..member.end]) {
+            Some(mut other) => {
+                if member.origin == 0 {
+                    object_at(wanted, &mut other, 0)
+                } else {
+                    nested_suits(wanted, &mut other, member.origin)
+                }
+            }
             None => true,
         },
         None => true,
     }
 }
 
+/// The same for the member of a regular archive whose header is here.
+fn nested_suits<L: Library>(wanted: Machine, file: &mut L, at: usize) -> bool {
+    match nested_member(file, at) {
+        Some(at) => object_at(wanted, file, at),
+        None => true,
+    }
+}
+
+fn nested_member<L: Library>(file: &mut L, at: usize) -> Option<usize> {
+    let first = file.head(0)?;
+    if first[..8] != *ARCHIVE {
+        return None;
+    }
+    let header = header_at(file, at)?;
+    contents(&header, at.checked_add(60)?)
+}
+
+fn header_at<L: Library>(file: &mut L, at: usize) -> Option<[u8; 60]> {
+    let header = file.header(at)?;
+    if header[58] == b'`' && header[59] == b'\n' { Some(header) } else { None }
+}
+
+/// A member of a thin archive.
+struct Thin {
+    /// The file with its contents has the name between these positions.
+    names: Vec<u8>,
+    start: usize,
+    end: usize,
+    /// Where the header of the member is, if the file is an archive, or 0.
+    origin: usize,
+}
+
+fn thin_member<L: Library>(file: &mut L, mut at: usize) -> Option<Thin> {
+    let mut names = Vec::new();
+    loop {
+        let header = header_at(file, at)?;
+        let start = at.checked_add(60)?;
+        if !is_index(&header) {
+            return if header[0] == b'/' { long_name(&header, names) } else { Some(short_name(file.bytes(at, 16)?)) };
+        }
+        let size = number(&header, 48, 58)?;
+        if header[1] == b'/' {
+            names = file.bytes(start, size)?;
+        }
+        at = next(start, size)?;
+    }
+}
+
+/// The name in a header, or the one in the table that the header points to.
+fn long_name(header: &[u8; 60], names: Vec<u8>) -> Option<Thin> {
+    let stop = digits_end(header, 1, 16);
+    let start = value(header, 1, stop)?;
+    if start >= names.len() {
+        return None;
+    }
+    let origin =
+        if stop < 16 && header[stop] == b':' { value(header, stop + 1, digits_end(header, stop + 1, 16))? } else { 0 };
+    let end = long_name_end(&names, start);
+    Some(Thin { names, start, end, origin })
+}
+
+/// A line of the table, without the slash that ends most of them.
+fn long_name_end(names: &[u8], start: usize) -> usize {
+    let mut at = start;
+    while at < names.len() && names[at] != 0 {
+        if names[at] == b'\n' {
+            return if at > start && names[at - 1] == b'/' { at - 1 } else { at };
+        }
+        at += 1;
+    }
+    at
+}
+
+fn short_name(names: Vec<u8>) -> Thin {
+    let mut end = find(&names, 0);
+    if end == names.len() {
+        end = find(&names, b'/');
+    }
+    if end == names.len() {
+        end = find(&names, b' ');
+    }
+    Thin { names, start: 0, end, origin: 0 }
+}
+
+/// The position of the first such byte, or the end.
+fn find(text: &[u8], byte: u8) -> usize {
+    let mut at = 0;
+    while at < text.len() && text[at] != byte {
+        at += 1;
+    }
+    at
+}
+
 /// Where the contents of the first member start, from this header on.
 fn first_member<L: Library>(file: &mut L, mut at: usize) -> Option<usize> {
     loop {
-        let header = file.header(at)?;
-        if header[58] != b'`' || header[59] != b'\n' {
-            return None;
-        }
+        let header = header_at(file, at)?;
         let start = at.checked_add(60)?;
         if !is_skipped(file, &header, start)? {
             return contents(&header, start);
@@ -125,16 +239,27 @@ fn is_index(header: &[u8; 60]) -> bool {
 }
 
 /// A decimal number, followed by spaces up to the end.
-fn number(header: &[u8; 60], mut at: usize, end: usize) -> Option<usize> {
-    if !is_digit(header[at]) {
-        return None;
-    }
-    let mut value = 0usize;
+fn number(header: &[u8; 60], at: usize, end: usize) -> Option<usize> {
+    let stop = digits_end(header, at, end);
+    if stop > at && only_spaces(header, stop, end) { value(header, at, stop) } else { None }
+}
+
+/// The position of the first byte from here on that is no digit, or the end.
+fn digits_end(header: &[u8; 60], mut at: usize, end: usize) -> usize {
     while at < end && is_digit(header[at]) {
+        at += 1;
+    }
+    at
+}
+
+/// The value of these digits.
+fn value(header: &[u8; 60], mut at: usize, end: usize) -> Option<usize> {
+    let mut value = 0usize;
+    while at < end {
         value = value.checked_mul(10)?.checked_add((header[at] - b'0') as usize)?;
         at += 1;
     }
-    if only_spaces(header, at, end) { Some(value) } else { None }
+    Some(value)
 }
 
 fn only_spaces(header: &[u8; 60], mut at: usize, end: usize) -> bool {
