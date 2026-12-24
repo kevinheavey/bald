@@ -2,11 +2,13 @@ import ResolveBindUndefined
 import LoopRounds
 import Straight
 import LinkReserved
+import NameBytes
 
 /-! What Bald binds a name to if no object defines it. -/
 open Aeneas Aeneas.Std Result ControlFlow
 namespace bald_resolve_bind_undefined
 open bald_resolve_types (Global Definition)
+open NameBytes (bytes literal)
 set_option maxRecDepth 8192
 set_option maxHeartbeats 1000000
 variable {σ : Type} [Foreign σ]
@@ -103,8 +105,6 @@ theorem pending_exact {globals : Slice (Global (σ := σ))} {candidates : Slice 
 
 /-! ## Names that the linker defines -/
 
-def bytes (s : Slice Std.U8) : List Nat := s.val.map (·.val)
-
 /-- The names that the reference lets a linker define (`LinkReference.Broken.Reserved`). -/
 def Reserved (n : List Nat) : Prop :=
   n.head? = some 95 ∨ n ∈ ["etext","edata","end"].map LinkReserved.ascii ∨
@@ -163,24 +163,6 @@ private theorem bound_name {n : Slice Std.U8} (ran : bald_elf_reserved_symbols.i
   simp only [bald_elf_reserved_symbols.is_gnu_bound,lift,bind_ok] at ran
   exact among (p := fun n => Reserved n ∧ n ≠ LinkReserved.ascii "_SDA_BASE_") ran (by decide)
 
-
-private theorem literal {n : Slice Std.U8} {k : Std.Usize} {a : Array Std.U8 k} {b : Bool}
-    (ran : core.array.equality.SliceArray.eq core.cmp.PartialEqU8 n a = ok b) : b = true ↔ bytes n = a.val.map (·.val) := by
-  have key : core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 n (Array.to_slice a) = ok b := by
-    have e : (Array.to_slice a).val = a.val := by simp
-    unfold core.slice.cmp.PartialEqSlice.eq
-    unfold core.array.equality.SliceArray.eq at ran
-    simp only [Slice.length,e]
-    rw [← ran]
-    split
-    · congr 1
-      funext x
-      have : x.1.val = x.2.val ↔ x.1 = x.2 := ⟨UScalar.eq_of_val_eq,fun h => by rw [h]⟩
-      simp [this]
-    · rfl
-  rw [core.slice.cmp.PartialEqSlice.eq_u8] at key
-  rw [← same key,beq_iff_eq]
-  simp [bytes]
 
 private theorem on_x86 {p : bald_elf_reserved_symbols.Policy} (arch : p.arch = some .X86_64) {n : Slice Std.U8}
     (ran : bald_elf_reserved_symbols.Policy.on_target p n = ok true) :

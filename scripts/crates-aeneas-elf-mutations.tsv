@@ -510,3 +510,9 @@ NoteProperty	layout-gnu-notes	src/lib.rs	for i in 1..end {	for i in 1..end + 1 {
 OneGroup	gc-closure	gc-unwind:src/conditional.rs	let changed = activated || !found.is_empty();	let changed = activated && !found.is_empty();	some [1,2,200]	some [1,2]	ConditionalEdges	steps_exact
 SharedGroup	gc-closure	gc-unwind:src/conditional.rs	vec![false; groups[shared]	vec![true; groups[shared]	some [1,100,2,200,100]	some [1,100]	ConditionalEdges	fixpoint_exact
 LateSteps	gc-closure	gc-unwind:src/late.rs	marks = settle(marks, groups, shared, named);	marks = fixpoint(marks, groups, shared);	some [200,100,5,200,100]	some [200,100,5,100]	LateMarks	mark_late_exact
+NewName	resolve-assign	resolve-types:src/lib.rs	let g = globals.len() as u32;	let g = globals.len() as u32 + 1;	some (1, 2)	some (2, 2)	AssignedNames	interned
+DefinedNumber	resolve-assign	src/lib.rs	Definition::Absolute { value, size: 0,	Definition::Absolute { value, size: 1,	some (5, 0)	some (5, 1)	AssignedNames	numbers_exact
+MarkedName	resolve-assign	src/lib.rs	Some(StrongReference::Forced)	Some(StrongReference::Expression)	some [1]	some [2]	AssignedNames	forced_exact
+GatheredLists	resolve-shard-state	src/lib.rs	self.undefined.extend_from_slice(&shard.undefined);	self.undefined.extend_from_slice(&shard.tls_candidates);	some [1, 2, 3]	some [4]	ShardLists	gathered
+SeenCommon	resolve-shard-state	src/lib.rs	self.has_common |= shard.saw_common;	self.has_common = shard.saw_common;	some true	some false	ShardLists	gathered
+OpenGlobals	resolve-shard-state	src/lib.rs	if global.rank == RANK_UNDEF {	if global.rank != RANK_UNDEF {	some [7, 9]	some [8]	ShardLists	undefined_exact

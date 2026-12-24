@@ -4,7 +4,7 @@ pub mod undefined;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_occ::{FileOccurrences, OccName, WrappedOccurrence};
-use bald_resolve_types::{Global, NameIndex, PositionalHistory, Shard};
+use bald_resolve_types::{Global, NameIndex, PositionalHistory, RANK_UNDEF, Shard};
 use rustc_hash::FxHashMap;
 /// Per-shard phase-2 output, held between `resolve_mid` and
 /// `resolve_finish`. Its globals sit in the link's one table already, and
@@ -22,6 +22,55 @@ pub struct ShardOut<'link> {
     /// ascending and deduplicated: the only names whose TLS types can disagree.
     pub tls_candidates: Vec<GlobalId>,
     pub marker: std::marker::PhantomData<Global<'link>>,
+}
+
+/// The lists of all shards, each in shard order.
+pub struct ShardLists {
+    pub positional_history: Vec<PositionalHistory>,
+    pub undefined: Vec<GlobalId>,
+    pub tls_candidates: Vec<GlobalId>,
+    /// A shard saw a COMMON symbol, which may have lost to a later definition.
+    pub has_common: bool,
+}
+
+impl ShardLists {
+    pub fn gather(shards: &[ShardOut<'_>]) -> Self {
+        let (mut history, mut undefined, mut tls) = (0, 0, 0);
+        for shard in shards {
+            history += shard.positional_history.len();
+            undefined += shard.undefined.len();
+            tls += shard.tls_candidates.len();
+        }
+        let mut lists = Self {
+            positional_history: Vec::with_capacity(history),
+            undefined: Vec::with_capacity(undefined),
+            tls_candidates: Vec::with_capacity(tls),
+            has_common: false,
+        };
+        for shard in shards {
+            lists.add(shard);
+        }
+        lists
+    }
+
+    fn add(&mut self, shard: &ShardOut<'_>) {
+        self.positional_history.extend_from_slice(&shard.positional_history);
+        self.undefined.extend_from_slice(&shard.undefined);
+        self.tls_candidates.extend_from_slice(&shard.tls_candidates);
+        self.has_common |= shard.saw_common;
+    }
+}
+
+/// The names of one shard that nothing defines, ascending. `base` is the
+/// number of its first global.
+pub fn undefined_globals(globals: &[Global<'_>], base: u32) -> Vec<GlobalId> {
+    let mut undefined = Vec::new();
+    for (index, global) in globals.iter().enumerate() {
+        if global.rank == RANK_UNDEF {
+            undefined.push(GlobalId::from_u32(base + index as u32));
+        }
+    }
+    undefined
 }
 
 /// Shard-local `PositionalHistory`, recorded before global-table

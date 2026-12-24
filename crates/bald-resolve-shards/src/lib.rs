@@ -8,7 +8,7 @@ use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileRef, GlobalId};
 use bald_parallel_write::{atomic_u32s, prefetch_ahead};
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
-use bald_resolve_shard_state::{LOCAL_MASK, ShardOut, UnrebasedPositionalHistory};
+use bald_resolve_shard_state::{LOCAL_MASK, ShardOut, UnrebasedPositionalHistory, undefined_globals};
 use bald_resolve_types::{
     Definition, Global, NSHARDS, RANK_UNDEF, Shard, ShardEntry, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE,
     name_confirm, name_hash, shard_of_hash,
@@ -529,10 +529,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         walk_shard(&inputs, &mut region, sections, &mut notes, &mut clashes);
         let ShardNotes { undefined_types: _, mut tls_touched, positional_history, saw_common } = notes;
         let globals = region.finish();
-        let undefined = (globals.iter().enumerate())
-            .filter(|(_, global)| global.rank == RANK_UNDEF)
-            .map(|(index, _)| GlobalId::from_u32(base + index as u32))
-            .collect();
+        let undefined = undefined_globals(globals, base);
         tls_touched.sort_unstable();
         tls_touched.dedup();
         // An undefined name stays a candidate only when a TLS and a non-TLS

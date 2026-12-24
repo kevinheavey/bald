@@ -394,6 +394,24 @@ given. Stream 85 should prove the first three:
 name itself. The keys of the hash are random for each link. So the theorem is about links in which no
 two names share both (`Clear` in [BaldStages](../verification/aeneas/BaldStages.lean)).
 
+**Assumptions about binding names.** Stream 81 should remove the first four, and stream 75 has to help with
+the first two, since Aeneas does not translate this Rust yet:
+
+- The table of a shard ([region.rs](../crates/bald-resolve-walk/src/region.rs)) numbers a symbol and finds its global by
+  its place alone, and only the walk changes a global (`Lawful` in [ShardWalk](../verification/aeneas/ShardWalk.lean)). It
+  uses atomics and uninitialized memory.
+- The questions about the script, sections and libraries of a link ([around.rs](../crates/bald-resolve-bind-undefined/src/around.rs))
+  find no library when none is given (`Static.alone` in [UndefinedNames](../verification/aeneas/UndefinedNames.lean)). The
+  theorems hold for any answers about sections. They do not say that `__start_X` is defined exactly if a section `X` exists.
+- The list of candidates that `bind_all` gets has no number twice. This is proved for the names of the shards
+  (`candidates_exact` in [ShardLists](../verification/aeneas/ShardLists.lean)). `resolve_finish` appends the numbers of the
+  names that it adds, which are higher. That step is not translated.
+- The index of names (`NameIndex` in [bald-resolve-names](../crates/bald-resolve-names/src/lib.rs)) finds a name exactly if
+  it was added, and a stored name keeps its bytes (`Finds` in [AssignedNames](../verification/aeneas/AssignedNames.lean)).
+  The index is a hash table, and the bytes are kept behind a raw pointer.
+- `reference_lost_strong` in `bald-resolve-bind-undefined`, which runs before it in GNU mode, changes only the references
+  of names. It is not translated.
+
 **Assumptions about reading objects.** The [theorem](aeneas.md#small-crates-from-one-catalog) about
 `object_file` takes these as given:
 
