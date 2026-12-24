@@ -1378,8 +1378,9 @@ These parts have no proof about Rust yet:
   `.tbss` has a cursor of its own and can pass the end of memory by its size and alignment (`LoadCosts.hung`).
   [WindowStage](../verification/aeneas/WindowStage.lean) derives the window of the field `compact` from this, with the thread-local block
   (`window`), and that it is no larger than `room` (`sparing`). `room` used to allow for each alignment twice. That is too little: two
-  `.tbss` parts of one byte, the second aligned to 4 MiB, take 12 MiB with GNU ld and got 9 MiB. Open: that the output sections are no larger than their
-  parts, their padding and Bald's own tables (`sizes`, `aligns` and `tables` of `sparing`). The reference takes neither
+  `.tbss` parts of one byte, the second aligned to 4 MiB, take 12 MiB with GNU ld and got 9 MiB. `sums` derives the
+  bounds on sizes and alignments that `sparing` needs, if each output section holds packed parts and one table (`Holds`). Open: `Holds`, and that the
+  tables are small (`tables`). The reference takes neither
   IFUNCs nor GOT relocations that survive relaxation, so there is no PLT or GOT that grows with the inputs.
 - **Fields of `Addressed` without a theorem.** `placed`.
 

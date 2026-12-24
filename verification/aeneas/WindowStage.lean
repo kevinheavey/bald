@@ -1,6 +1,7 @@
 import LayoutStage
 import LoadCosts
 import TlsStage
+import RunPacking
 
 /-! The last field of `Addressed`: the program lies in one window near its base (`Compact`). Its size follows from those of the
 output sections, so what is left is that Bald's tables and padding stay below what `room` allows (`Sparing`). -/
@@ -153,6 +154,76 @@ theorem sparing (rules : bald_layout_builtin_step.plain.Rules) (T : LoadStage.St
   unfold Equivalence.room
   omega
 
+/-- Packed inputs take their rooms, and less than its alignment before each. -/
+theorem packed_end : ∀ (n : Nat) (xs : List RunPacking.Item), (∀ x ∈ xs, 0 < x.align) →
+    (RunPacking.pack n xs).2 ≤ n + (xs.map fun x => x.room + x.align).sum := by
+  intro n xs
+  induction xs generalizing n with
+  | nil => intro _; simp [RunPacking.pack]
+  | cons x xs ih =>
+    intro pos
+    have here := pos x List.mem_cons_self
+    have next := ih (RunPacking.up x.align n + x.room) fun y m => pos y (List.mem_cons_of_mem _ m)
+    have near := (RunPacking.up_spec here n).2.2
+    simp only [RunPacking.pack,List.map_cons,List.sum_cons] at next ⊢
+    omega
+
+/-- What an output section holds: some parts, and tables that Bald makes. -/
+structure Holds (s : LoadStage.Step.Section) (ps : List Part) (table : Nat) : Prop where
+  size : s.size.val ≤ (RunPacking.pack 0 (ps.map fun p => ⟨max 1 p.alignment,p.size⟩)).2 + table
+  /-- The section has the largest alignment of its parts, or that of its table. -/
+  align : (∃ p ∈ ps, s.align.val ≤ max 1 p.alignment) ∨ s.align.val ≤ table
+
+private theorem one_of {f : Part → Nat} {p : Part} : ∀ {ps : List Part}, p ∈ ps → f p ≤ (ps.map f).sum := by
+  intro ps
+  induction ps with
+  | nil => intro h; cases h
+  | cons q ps ih =>
+    intro h
+    simp only [List.map_cons,List.sum_cons]
+    rcases List.mem_cons.mp h with rfl|h
+    · omega
+    · have := ih h; omega
+
+/-- **The assumptions `sizes` and `aligns` of `sparing`**, if each part lies in one output section. -/
+theorem sums {ss : List LoadStage.Step.Section} {held : List (List Part × Nat)} {ps : List Part}
+    (each : List.Forall₂ (fun s h => Holds s h.1 h.2) ss held) (once : List.Subperm (held.flatMap (·.1)) ps) :
+    (ss.map (·.size.val)).sum ≤ (ps.map fun p => 2 * p.size + max 1 p.alignment).sum + (held.map (·.2)).sum ∧
+    (ss.map (·.align.val)).sum ≤ (ps.map fun p => max 1 p.alignment).sum + (held.map (·.2)).sum := by
+  have both : (ss.map (·.size.val)).sum ≤ ((held.flatMap (·.1)).map fun p => 2 * p.size + max 1 p.alignment).sum + (held.map (·.2)).sum ∧
+      (ss.map (·.align.val)).sum ≤ ((held.flatMap (·.1)).map fun p => max 1 p.alignment).sum + (held.map (·.2)).sum := by
+    clear once
+    induction each with
+    | nil => simp
+    | @cons s h ss held one _ ih =>
+      simp only [List.map_cons,List.sum_cons,List.flatMap_cons,List.map_append,List.sum_append]
+      have fits := packed_end 0 (h.1.map fun p => ⟨max 1 p.alignment,p.size⟩) fun x m => by
+        obtain ⟨p,-,rfl⟩ := List.mem_map.mp m
+        show 0 < max 1 p.alignment
+        omega
+      rw [List.map_map] at fits
+      have twice : ∀ l : List Part, (l.map ((fun x : RunPacking.Item => x.room + x.align) ∘ fun p => ⟨max 1 p.alignment,p.size⟩)).sum ≤
+          (l.map fun p => 2 * p.size + max 1 p.alignment).sum := by
+        intro l
+        induction l with
+        | nil => simp
+        | cons p l ih => simp only [List.map_cons,List.sum_cons,Function.comp] at ih ⊢; omega
+      have := twice h.1
+      have := one.size
+      have wide : s.align.val ≤ (h.1.map fun p => max 1 p.alignment).sum + h.2 := by
+        rcases one.align with ⟨p,m,le⟩|le
+        · have := one_of (f := fun p => max 1 p.alignment) m; omega
+        · omega
+      omega
+  obtain ⟨l,same,sub⟩ := once
+  have less (f : Part → Nat) : ((held.flatMap (·.1)).map f).sum ≤ (ps.map f).sum := by
+    rw [← (same.map f).sum_eq]
+    exact (sub.map f).sum_le_sum fun _ _ => Nat.zero_le _
+  have a := less fun p => 2 * p.size + max 1 p.alignment
+  have b := less fun p => max 1 p.alignment
+  omega
+
+#print axioms sums
 #print axioms compact
 #print axioms sparing
 #print axioms window
