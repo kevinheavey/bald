@@ -164,6 +164,40 @@ theorem has_and (f a b : Std.U16) (h : a.bv &&& b.bv = b.bv) : has (f &&& a) b =
     rw [BitVec.and_assoc,h]
   simp only [has,this]
 
+omit [ForeignCalls σ] in
+/-- The uses that a shared library leaves to the loader: all, or fewer if the definition is its own. -/
+theorem library_flags_own {i : Inputs (σ := σ)} (x86 : i.policy.arch = .X86_64) (shared : i.policy.shared = true) {g : bald_input_types.GlobalId} {k : Kind} {f : RefFlags} :
+    Every (library_flags i g k f) fun f3 => ∃ f2 : RefFlags, (f2 = f ∨ Own i g ∧ f2 = f &&& ~~~RefFlags.GOT) ∧ (f3 = f2 ∨ Own i g ∧ f3 = f2 &&& ~~~RefFlags.PLT_CALL) := by
+  have family := (x86_ x86).2.1
+  unfold library_flags
+  simp only [family,bind_ok,lift]
+  refine Every.step fun p hp => ?_
+  obtain ⟨k1,b⟩ := p
+  dsimp only [uncurry]
+  refine Every.either (fun yes => ?_) fun _ => Every.value ⟨f,.inl rfl,.inl rfl⟩
+  have own : Own i g := by
+    subst yes
+    cases lld : i.policy.lld <;> simp only [lld,ite_true,ite_false,Bool.false_eq_true] at hp
+    case true => simp at hp
+    split at hp
+    · simp at hp
+    · revert hp
+      refine fun hp => (?_ : Every _ fun r => r.2 = true → Own i g) _ hp rfl
+      refine Every.step fun b hb => Every.value ?_
+      revert hb
+      refine fun hb => (?_ : Every _ fun r => r = true → Own i g) _ hb
+      refine Every.step fun n at_ => Every.step fun G is => Every.step fun v seen => Every.value fun three => ⟨shared,lld,n,G,at_,is,?_⟩
+      rw [seen]
+      simpa using three
+  refine Every.step fun f2 h2 => ?_
+  have two : f2 = f ∨ Own i g ∧ f2 = f &&& ~~~RefFlags.GOT := by
+    split at h2
+    · exact .inr ⟨own,by simpa using h2.symm⟩
+    · split at h2
+      · exact .inr ⟨own,by simpa using h2.symm⟩
+      · exact .inl (by simpa using h2.symm)
+  exact Every.either (fun _ => Every.value ⟨f2,two,.inr ⟨own,rfl⟩⟩) fun _ => Every.value ⟨f2,two,.inl rfl⟩
+
 theorem typed_reached {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x86 : i.policy.arch = .X86_64) (function : i.canonical_function_word = false)
     {g : bald_input_types.GlobalId} {k : Kind} {f : RefFlags} :
     Every (typed_outcome (σ := σ) par i g f k) fun r => ∀ o, r = .Ok o →
@@ -174,21 +208,6 @@ theorem typed_reached {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x
   have family := (x86_ x86).2.1
   unfold typed_outcome
   simp only [function,ite_false,Bool.false_eq_true,bind_ok]
-  refine Every.step fun b here => ?_
-  have own : b = true → Own i g := by
-    intro yes
-    subst yes
-    cases shared : i.policy.shared <;> simp only [shared,ite_true,ite_false,Bool.false_eq_true] at here
-    · simp at here
-    cases lld : i.policy.lld <;> simp only [lld,ite_true,ite_false,Bool.false_eq_true] at here
-    case true => simp at here
-    split at here
-    · simp at here
-    · revert here
-      refine fun here => (?_ : Every _ fun r => r = true → Own i g) _ here rfl
-      refine Every.step fun n at_ => Every.step fun G is => Every.step fun v seen => Every.value fun three => ⟨shared,lld,n,G,at_,is,?_⟩
-      rw [seen]
-      simpa using three
   -- The uses that are left after a protected definition of this library.
   have rest {f' : RefFlags} (same : has f' 1#u16 = has f 1#u16 ∧ has f' 4#u16 = has f 4#u16) (calls : has f' 8#u16 = has f 8#u16 ∨ Own i g) (words : has f' 2#u16 = has f 2#u16 ∨ Own i g)
       (kept : i.policy.shared = false → f' = f) {s : Slot}
@@ -202,37 +221,21 @@ theorem typed_reached {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x
       rcases calls with calls | own
       · exact .inl (is (.inr (calls.trans c)))
       · exact .inr own
-  have none_ : i.policy.shared = false → b = false := fun p => by
-    cases b
-    · rfl
-    · exact absurd (own rfl).1 (by simp [p])
   have low : (~~~RefFlags.GOT : Std.U16).bv = 0xfffd#16 ∧ (~~~RefFlags.PLT_CALL : Std.U16).bv = 0xfff7#16 := by
     simp only [RefFlags.GOT,RefFlags.PLT_CALL]; exact ⟨rfl,rfl⟩
   refine Every.step fun f3 h3 => ?_
-  obtain ⟨f2,two,three⟩ : ∃ f2 : RefFlags, (f2 = f ∨ b = true ∧ f2 = f &&& ~~~RefFlags.GOT) ∧ (f3 = f2 ∨ b = true ∧ f3 = f2 &&& ~~~RefFlags.PLT_CALL) := by
-    cases b
+  obtain ⟨f2,two,three⟩ : ∃ f2 : RefFlags, (f2 = f ∨ Own i g ∧ f2 = f &&& ~~~RefFlags.GOT) ∧ (f3 = f2 ∨ Own i g ∧ f3 = f2 &&& ~~~RefFlags.PLT_CALL) := by
+    cases shared : i.policy.shared <;> simp only [shared,ite_true,ite_false,Bool.false_eq_true] at h3
     · exact ⟨f,.inl rfl,.inl (by simpa using h3.symm)⟩
-    · have all : Every (bound_here_flags i.policy.arch k.symbol_type f) fun f3 =>
-          ∃ f2 : RefFlags, (f2 = f ∨ true = true ∧ f2 = f &&& ~~~RefFlags.GOT) ∧ (f3 = f2 ∨ true = true ∧ f3 = f2 &&& ~~~RefFlags.PLT_CALL) := by
-        unfold bound_here_flags
-        simp only [family,bind_ok,lift,ite_true]
-        refine Every.step fun f2 h2 => ?_
-        have two : f2 = f ∨ True ∧ f2 = f &&& ~~~RefFlags.GOT := by
-          split at h2
-          · exact .inr ⟨trivial,by simpa using h2.symm⟩
-          · split at h2
-            · exact .inr ⟨trivial,by simpa using h2.symm⟩
-            · exact .inl (by simpa using h2.symm)
-        exact Every.either (fun _ => Every.value ⟨f2,two,.inr ⟨trivial,rfl⟩⟩) fun _ => Every.value ⟨f2,two,.inl rfl⟩
-      simpa only [true_and] using all f3 h3
+    · exact library_flags_own x86 shared f3 h3
   have same2 : has f2 1#u16 = has f 1#u16 ∧ has f2 4#u16 = has f 4#u16 ∧ has f2 8#u16 = has f 8#u16 ∧ (has f2 2#u16 = has f 2#u16 ∨ Own i g) := by
     rcases two with rfl | ⟨yes,rfl⟩
     · exact ⟨rfl,rfl,rfl,.inl rfl⟩
-    · exact ⟨has_and _ _ _ (by rw [low.1]; rfl),has_and _ _ _ (by rw [low.1]; rfl),has_and _ _ _ (by rw [low.1]; rfl),.inr (own yes)⟩
+    · exact ⟨has_and _ _ _ (by rw [low.1]; rfl),has_and _ _ _ (by rw [low.1]; rfl),has_and _ _ _ (by rw [low.1]; rfl),.inr yes⟩
   have same3 : has f3 1#u16 = has f2 1#u16 ∧ has f3 4#u16 = has f2 4#u16 ∧ has f3 2#u16 = has f2 2#u16 ∧ (has f3 8#u16 = has f2 8#u16 ∨ Own i g) := by
     rcases three with rfl | ⟨yes,rfl⟩
     · exact ⟨rfl,rfl,rfl,.inl rfl⟩
-    · exact ⟨has_and _ _ _ (by rw [low.2]; rfl),has_and _ _ _ (by rw [low.2]; rfl),has_and _ _ _ (by rw [low.2]; rfl),.inr (own yes)⟩
+    · exact ⟨has_and _ _ _ (by rw [low.2]; rfl),has_and _ _ _ (by rw [low.2]; rfl),has_and _ _ _ (by rw [low.2]; rfl),.inr yes⟩
   simp only [tls_,bind_ok]
   refine Every.either (fun skip => Every.value ?_) fun _ => ?_
   · rintro o ⟨⟩
@@ -244,12 +247,12 @@ theorem typed_reached {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x
     have all := rest (f' := f3) (s := s) ⟨same3.1.trans same2.1,same3.2.1.trans same2.2.1⟩
       (same3.2.2.2.imp_left (·.trans same2.2.2.1)) (by rw [same3.2.2.1]; exact same2.2.2.2)
       (fun p => by
-        have no := none_ p
+        have no : ¬Own i g := fun own => absurd own.1 (by simp [p])
         rcases three with rfl | ⟨yes,_⟩
         · rcases two with rfl | ⟨yes,_⟩
           · rfl
-          · simp [no] at yes
-        · simp [no] at yes) (slot_serves x86 function _ run s (branch_ok go))
+          · exact absurd yes no
+        · exact absurd yes no) (slot_serves x86 function _ run s (branch_ok go))
     simp only [got_,bind_ok]
     refine Every.either (fun _ => Every.value ?_) fun _ => Every.value ?_ <;> (rintro o ⟨⟩; exact all)
 /-- What every outcome of the classification says. -/

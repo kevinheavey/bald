@@ -232,18 +232,13 @@ fn typed_outcome(
     mut flags: RefFlags,
     kind: Kind,
 ) -> Result<Outcome> {
-    let resolution = inputs.resolution;
     let Kind { symbol_type, is_import, untyped, .. } = kind;
     let word_only = inputs.canonical_function_word && flags.abs_ref() && !flags.direct();
     if inputs.canonical_function_word && is_import && symbol_type == STT_FUNC && flags.abs_ref() {
         flags.set(RefFlags::DIRECT);
     }
-    let bound_here = inputs.policy.shared
-        && !inputs.policy.lld
-        && !is_import
-        && resolution.globals[global_index.index()].visibility() == 3;
-    if bound_here {
-        flags = bound_here_flags(inputs.policy.arch, symbol_type, flags);
+    if inputs.policy.shared {
+        flags = library_flags(inputs, global_index, kind, flags);
     }
     if flags.tls() {
         return Ok(Outcome::Skip);
@@ -252,12 +247,18 @@ fn typed_outcome(
     Ok(if untyped { Outcome::Untyped { got: flags.got(), slot } } else { Outcome::Import { got: flags.got(), slot } })
 }
 
-/// GNU ld binds a protected symbol of a shared library in the library itself.
-fn bound_here_flags(arch: Arch, symbol_type: u8, mut flags: RefFlags) -> RefFlags {
-    if symbol_type == STT_OBJECT || symbol_type == STT_FUNC && arch.is_x86_family() {
+/// The uses that a shared library leaves to the loader. GNU ld binds the library's own protected
+/// symbols in the library itself.
+fn library_flags(inputs: &Inputs<'_, '_>, global: GlobalId, kind: Kind, mut flags: RefFlags) -> RefFlags {
+    let resolution = inputs.resolution;
+    let own = !inputs.policy.lld && !kind.is_import && resolution.globals[global.index()].visibility() == 3;
+    if !own {
+        return flags;
+    }
+    if kind.symbol_type == STT_OBJECT || kind.symbol_type == STT_FUNC && inputs.policy.arch.is_x86_family() {
         flags.0 &= !RefFlags::GOT;
     }
-    if symbol_type == STT_FUNC {
+    if kind.symbol_type == STT_FUNC {
         flags.0 &= !RefFlags::PLT_CALL;
     }
     flags
