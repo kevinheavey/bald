@@ -73,3 +73,22 @@ pub(super) fn before_and_limit<'k>(
     };
     (held, longest)
 }
+
+/// Whether one of the objects `keys` defined a name in the link, or as a patch placed it last. The image lacks a
+/// definition that lost or that the link collected.
+pub(crate) fn defined_before<'k>(
+    par: &bald_par::Par,
+    shelf: &'k bald_elf_replace_inputs::Shelf<'_, '_, '_>,
+    keys: impl Iterator<Item = &'k str>,
+) -> impl Fn(&[u8]) -> bool + 'k {
+    let mut defined = rustc_hash::FxHashSet::default();
+    for key in keys {
+        if let Some(record) = shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == key)) {
+            let names = record.names.iter().map(|name| &name.name).chain(&record.spare);
+            defined.extend(names.map(|name| bald_input_name::name_confirm(shelf.keys, name)));
+        } else if let Some(entry) = bald_elf_replace_old::recorded(par, shelf.loaded, key) {
+            defined.extend(entry.meta().iter().filter(|m| m.flags & (1 << 20 | 256) != 0).map(|m| m.c));
+        }
+    }
+    move |name| defined.contains(&bald_input_name::name_confirm(shelf.keys, name))
+}

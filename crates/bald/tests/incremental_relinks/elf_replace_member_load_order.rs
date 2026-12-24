@@ -308,3 +308,45 @@ fn a_definition_in_an_earlier_member_drops_the_later_one() {
         assert_eq!(stdout_of(&dir.join("prog")), expected, "{stats}");
     }
 }
+
+/// The link loads a member for its weak definition, which then loses to a strong one after the archive. Without that
+/// definition a full link does not load the member. The image has the name from elsewhere, before and after.
+#[test]
+fn a_member_goes_with_the_losing_definition_that_loaded_it() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    let write = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-c", name]);
+    };
+    write(
+        "main.c",
+        "#include <stdio.h>\nint extra(int);\nint main(void) { int n = extra(1); printf(\"%d\\n\", n); }\n",
+    );
+    write("late.c", "int extra(int x) { return x + 1000; }\n");
+    let path = format!("-B{}", dir.display());
+    let link = |out: &str, cache: &str, extra: &str| {
+        checked(dir, "gcc", cache, &[&path, "-pie", "main.o", "libreg.a", "late.o", "-o", out, extra])
+    };
+    let cache = dir.join("cache");
+    let member = |number: u32, weak: &str| {
+        format!(
+            "#include <stdio.h>\n{weak}\n\
+             __attribute__((constructor)) static void init(void) {{ printf(\"init %d\\n\", {number}); }}\n"
+        )
+    };
+    let weak = "__attribute__((weak)) int extra(int x) { return x + 100; }";
+    for (text, expected) in [
+        (member(1, weak), "init 1\n1001\n"),
+        (member(2, weak), "init 2\n1001\n"),
+        (member(3, "int unrelated(int x) { return x + 100; }"), "1001\n"),
+    ] {
+        write("a.c", &text);
+        checked(dir, "ar", "0", &["rcs", "libreg.a", "a.o"]);
+        let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+        link("fresh", "0", "-Wl,--no-fork");
+        assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link");
+        assert_eq!(stdout_of(&dir.join("prog")), expected, "{stats}");
+    }
+}

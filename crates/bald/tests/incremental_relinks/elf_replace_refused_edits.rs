@@ -155,6 +155,39 @@ fn a_weak_reference_beside_a_collected_strong_one_is_refused() {
     assert!(!output.status.success() && stderr.contains("undefined symbol: absent"), "{stderr}");
 }
 
+/// As ld.lld, a link fails if nothing defines a name that its version script lists, also if it had collected the
+/// definition that goes.
+#[test]
+fn a_collected_definition_that_the_version_script_lists_has_to_stay() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.lld");
+    let compile = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        assert!(gcc(dir, &["-O1", "-fPIE", "-ffunction-sections", "-c", name]).status.success());
+    };
+    let bin = format!("-B{}", dir.display());
+    let link = || {
+        let options = "-Wl,--gc-sections,--version-script=versions,--incremental,--no-fork,--stats";
+        let inputs = ["-pie", &bin, "-fuse-ld=lld", options, "main.o", "other.o", "value.o"];
+        gcc(dir, &[&inputs[..], &["-o", "out"]].concat())
+    };
+    std::fs::write(dir.join("versions"), "V1 { global: listed; };\n").unwrap();
+    compile("main.c", MAIN);
+    compile("other.c", "int other(void) { return 3; }\n");
+    let value = |body: u32, more: &str| format!("int value(void) {{ volatile int x = {body}; return x; }}\n{more}\n");
+    for body in [1, 2] {
+        compile("value.c", &value(body, "int listed(void) { return 1; }"));
+        let output = link();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+    compile("value.c", &value(3, "int renamed(void) { return 1; }"));
+    let output = link();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains("symbol not defined"), "{stderr}");
+}
+
 /// A plain weak definition wins over a COMDAT copy that a later object has,
 /// whose group the image holds all the same. Without the weak one, that copy
 /// is the definition: nothing may be left at the address of the old one.

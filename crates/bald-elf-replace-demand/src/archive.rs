@@ -133,6 +133,16 @@ pub fn transitions<'s>(
                 }
             }
         }
+        // A member that defines a name no more can have been loaded for it.
+        if c.key.ends_with(')') {
+            let symbols = c.object.symbols.iter().enumerate();
+            let defined = symbols.filter(|(_, s)| s.binding() != STB_LOCAL && s.shndx != u32::from(SHN_UNDEF));
+            let now: FxHashSet<u64> =
+                defined.map(|(i, _)| bald_input_name::name_confirm(shelf.keys, c.object.symbol_name(i))).collect();
+            let placed = placed.iter().flat_map(|object| &object.names);
+            let before = placed.map(|name| bald_input_name::name_confirm(shelf.keys, &name.name)).chain(had);
+            risky.extend(before.filter(|hash| !now.contains(hash)));
+        }
         // What another object still asks for keeps extracting what it did,
         // from an object ahead of every archive as the dropped one was: one
         // on the command line before the first, or a codegen unit rustc
@@ -253,8 +263,7 @@ pub fn transitions<'s>(
         let of = globals.get(*name).copied().flatten().and_then(section);
         of.is_some_and(|section| section.kind == bald_elf_types::SHT_NOBITS)
     };
-    let anywhere: FxHashSet<&[u8]> =
-        held.iter().copied().filter(|name| !shelf.context.lld() || zeroed(name)).collect();
+    let anywhere: FxHashSet<&[u8]> = held.iter().copied().filter(|name| !shelf.context.lld() || zeroed(name)).collect();
     let unselected = !anywhere.is_empty() && unselected_defines(par, shelf, changed, &anywhere)?
         || shelf.context.lld() && first_unselected(par, shelf, changed, (held, &loaded))?;
     if unselected {

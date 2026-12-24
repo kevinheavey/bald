@@ -42,7 +42,7 @@ impl<'a> TemplateChecked<'a> {
         hidden: &bald_elf_replace_state::calls::Proof,
     ) -> Result<(), String> {
         self.0.iter().try_for_each(|c| hooks(c, required))?;
-        bald_elf_replace_imports::listed::kept(&self.0, elf)?;
+        bald_elf_replace_imports::listed::kept(par, &self.0, elf, shelf)?;
         if let crate::gc::Collection::Direct(population) = gc {
             population.apply(par, image, shelf, &mut self.0, unused)?;
         }
