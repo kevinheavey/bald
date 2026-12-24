@@ -72,17 +72,17 @@ def Settles (inputs : Inputs (σ := σ)) (on : Contents) (shown : Nat → Option
     ∃ g c clash, shown n = some g ∧ Holds g c ∧ Steps inputs.files (symbolsOf inputs on done n) c clash ∧
       ((clash && !inputs.policy.allow_multiple_def) = true ↔ n ∈ ids)
 
-private theorem bound {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
+private theorem walk_bound {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
     ∃ x, m = ok x ∧ f x = ok out := by
   cases m <;> simp_all
 
-private theorem same {α : Type} {x y : α} (h : ok x = ok y) : x = y := by simpa using h
+private theorem walk_same {α : Type} {x y : α} (h : ok x = ok y) : x = y := by simpa using h
 
-private theorem indexed {α : Type} {s : Slice α} {i : Std.Usize} {x : α} (h : Slice.index_usize s i = ok x) :
+private theorem walk_indexed {α : Type} {s : Slice α} {i : Std.Usize} {x : α} (h : Slice.index_usize s i = ok x) :
     s.val[i.val]? = some x := by
   by_cases inside : i.val < s.val.length
   · obtain ⟨y,run,is⟩ := Straight.result (Slice.index_usize_spec s i inside)
-    rw [same (h.symm.trans run),is]
+    rw [walk_same (h.symm.trans run),is]
     exact List.getElem?_eq_getElem inside
   · simp [Slice.index_usize,inside] at h
 
@@ -127,9 +127,9 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : visit inst hears inputs (f,file) a (maskOf inputs f.val,excludes) t s notes r = ok out) :
     ∃ ids', Inv out.1 (some f.val) (done ++ [(f.val,a.val)]) ∧ (∀ n, Settles inputs on (shows out.1) (done ++ [(f.val,a.val)]) ids' n) ∧
       Heard hears r0 ids' out.2.2.2 := by
-  obtain ⟨⟨o,t1⟩,num,ran⟩ := bound ran
-  obtain ⟨⟨g,back⟩,glob,ran⟩ := bound ran
-  obtain ⟨⟨hit,g1,s1,notes1⟩,step,ran⟩ := bound ran
+  obtain ⟨⟨o,t1⟩,num,ran⟩ := walk_bound ran
+  obtain ⟨⟨g,back⟩,glob,ran⟩ := walk_bound ran
+  obtain ⟨⟨hit,g1,s1,notes1⟩,step,ran⟩ := walk_bound ran
   obtain ⟨is,narrow,shown,inv1⟩ := laws.number _ _ _ _ _ _ inv new num
   obtain ⟨start_,after⟩ := laws.global _ _ _ _ _ _ _ inv1 glob
   rw [shown] at start_ after
@@ -187,13 +187,13 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
           by rw [others n e]; exact report'⟩
   cases hit with
   | none =>
-    have ran := same ran
+    have ran := walk_same ran
     subst ran
     exact ⟨ids,(after g1).1,finish ids (by
       rw [Bool.and_or_distrib_right,← told_]; simpa using report) (fun _ _ => Iff.rfl),heard⟩
   | some collision =>
-    obtain ⟨r',told,ran⟩ := bound ran
-    have ran := same ran
+    obtain ⟨r',told,ran⟩ := walk_bound ran
+    have ran := walk_same ran
     subst ran
     exact ⟨ids ++ [id],(after g1).1,finish _ (by
       rw [Bool.and_or_distrib_right,← told_]; simp) (fun n e => by simp [e]),.snoc id heard told⟩
@@ -264,10 +264,10 @@ private theorem file_loop (laws : Lawful inst on shows Inv) (plain : Plain input
     have none_ : ¬ lo.val < hi.val := by omega
     rw [symbols_loop,walk_file_loop,loop.eq_def] at ran
     simp only [walk_file_loop.body,stop lo hi none_,bind_ok] at ran
-    obtain ⟨r1,body,ran⟩ := bound ran
-    have body := same body
+    obtain ⟨r1,body,ran⟩ := walk_bound ran
+    have body := walk_same body
     subst body
-    have ran := same ran
+    have ran := walk_same ran
     subst ran
     rw [spots_none none_,List.append_nil]
     exact ⟨ids,inv,good,heard⟩
@@ -276,9 +276,9 @@ private theorem file_loop (laws : Lawful inst on shows Inv) (plain : Plain input
     obtain ⟨j,val,next⟩ := advance lo hi some_
     rw [symbols_loop,walk_file_loop,loop.eq_def] at ran
     simp only [walk_file_loop.body,next,bind_ok] at ran
-    obtain ⟨r1,body,ran⟩ := bound ran
-    obtain ⟨⟨t1,s1,notes1,c1⟩,one,body⟩ := bound body
-    have body := same body
+    obtain ⟨r1,body,ran⟩ := walk_bound ran
+    obtain ⟨⟨t1,s1,notes1,c1⟩,one,body⟩ := walk_bound body
+    have body := walk_same body
     subst body
     obtain ⟨ids1,inv1,good1,heard1⟩ := visit_exact laws plain few readf leaves inv
       (fun m => by rcases new _ m with h | ⟨_,h⟩ <;> simp at h) good heard one
@@ -301,31 +301,31 @@ private theorem file_exact (laws : Lawful inst on shows Inv) (plain : Plain inpu
     ∃ ids', Inv out.1 (some f.val) (done ++ spots f.val (on.span f.val).1 (on.span f.val).2) ∧
       (∀ n, Settles inputs on (shows out.1) (done ++ spots f.val (on.span f.val).1 (on.span f.val).2) ids' n) ∧
       Heard hears r0 ids' out.2.2.2 := by
-  obtain ⟨⟨⟨lo,hi⟩,t1⟩,went,ran⟩ := bound ran
+  obtain ⟨⟨⟨lo,hi⟩,t1⟩,went,ran⟩ := walk_bound ran
   obtain ⟨span,shown,inv⟩ := laws.enter _ _ _ _ _ _ inv went
   rw [← span]
   rw [← shown] at good
   change (if lo = hi then _ else _) = _ at ran
   split at ran
   · next e =>
-    have ran := same ran
+    have ran := walk_same ran
     subst ran
     rw [e,spots_none (Nat.lt_irrefl _),List.append_nil]
     exact ⟨ids,inv,good,heard⟩
-  · obtain ⟨file,readf,ran⟩ := bound ran
-    obtain ⟨m,readm,ran⟩ := bound ran
-    obtain ⟨mask,deref,ran⟩ := bound ran
-    obtain ⟨b,leaves,ran⟩ := bound ran
-    have readm := indexed readm
+  · obtain ⟨file,readf,ran⟩ := walk_bound ran
+    obtain ⟨m,readm,ran⟩ := walk_bound ran
+    obtain ⟨mask,deref,ran⟩ := walk_bound ran
+    obtain ⟨b,leaves,ran⟩ := walk_bound ran
+    have readm := walk_indexed readm
     have masks : mask = maskOf inputs f.val := by
       rw [maskOf,readm]
       cases m with
-      | none => exact (same deref).symm
+      | none => exact (walk_same deref).symm
       | some v =>
-        obtain ⟨_,x,deref⟩ := bound deref
-        rw [← same deref,← same x]
+        obtain ⟨_,x,deref⟩ := walk_bound deref
+        rw [← walk_same deref,← walk_same x]
     subst masks
-    exact file_loop laws plain few (indexed readf) (laws.excludes _ _ _ _ inv leaves) _ rfl inv (fun p m => .inl (new p m)) good heard ran
+    exact file_loop laws plain few (walk_indexed readf) (laws.excludes _ _ _ _ inv leaves) _ rfl inv (fun p m => .inl (new p m)) good heard ran
 
 private theorem shard_loop (laws : Lawful inst on shows Inv) (plain : Plain inputs) (few : inputs.files.val.length ≤ 2^32)
     (n : Nat) {lo hi : Std.Usize} (left : hi.val - lo.val = n) (order : lo.val ≤ hi.val) {t : T} {cur : Option Nat} (inv : Inv t cur (places on lo.val))
@@ -338,10 +338,10 @@ private theorem shard_loop (laws : Lawful inst on shows Inv) (plain : Plain inpu
     have none_ : ¬ lo.val < hi.val := by omega
     rw [walk_shard_loop,loop.eq_def] at ran
     simp only [walk_shard_loop.body,stop lo hi none_,bind_ok] at ran
-    obtain ⟨r1,body,ran⟩ := bound ran
-    have body := same body
+    obtain ⟨r1,body,ran⟩ := walk_bound ran
+    have body := walk_same body
     subst body
-    have ran := same ran
+    have ran := walk_same ran
     subst ran
     rw [show hi.val = lo.val by omega]
     exact ⟨ids,good,heard⟩
@@ -350,9 +350,9 @@ private theorem shard_loop (laws : Lawful inst on shows Inv) (plain : Plain inpu
     obtain ⟨j,val,next⟩ := advance lo hi some_
     rw [walk_shard_loop,loop.eq_def] at ran
     simp only [walk_shard_loop.body,next,bind_ok] at ran
-    obtain ⟨r1,body,ran⟩ := bound ran
-    obtain ⟨⟨t1,s1,notes1,c1⟩,one,body⟩ := bound body
-    have body := same body
+    obtain ⟨r1,body,ran⟩ := walk_bound ran
+    obtain ⟨⟨t1,s1,notes1,c1⟩,one,body⟩ := walk_bound body
+    have body := walk_same body
     subst body
     obtain ⟨ids1,inv1,good1,heard1⟩ := file_exact laws plain few inv (by
       intro p m
