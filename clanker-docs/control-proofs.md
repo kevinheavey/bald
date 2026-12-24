@@ -1,0 +1,46 @@
+# Proofs that copy compiled code
+
+The control proofs (`verification/aeneas/control`) and some relatives quote the compiled code of a function with the
+numbers of its blocks and locals, and compare digests. So nearly any edit of the function breaks them. Stream 130
+replaces them. Don't add new ones: [state what a function does](aeneas.md#small-crates-from-one-catalog), or where the
+order of calls is the subject, find the calls by name as [the driver's check](aeneas.md#the-elf-driver) does.
+
+None of them supports the main theorems: `BaldJoin`, `BaldDriver` and `LinkReferenceEquivalence` import none. The driver's
+check (`DriverPaths`) and that of section GC (`GcCalls`) are not on the list, since they quote no numbers.
+
+From 18 to 24 December 2026, 124 commits changed a digest, 97 of them without any Rust. None of their messages reports a
+fault in Bald that such a check found. The one fault that they mention came out of a theorem about translated functions
+(341866272d, notes out of order in large links).
+
+**Repairs** counts the commits that changed the check after the one that added it, for the module with the most.
+The verdict is a first reading until a row says "gone". "Covered" means that a newer theorem rejects the edits that the check rejects.
+
+| Check | What it protects | Repairs | Verdict |
+| --- | --- | --- | --- |
+| `Headers`, `HeaderOrder`, `HeaderVisibility` | Layout leaves room for exactly the program headers that the writer makes, in the order of GNU ld or LLD | 17 | Rewrite: the count and its rules become small functions. `HeaderRows` and `SectionPlan` cover the writer |
+| `ScanPaths`, `DeferredSites` | The relocation scan asks for the right GOT slots, imports and IFUNC entries on 21 machines | 13 | Partly covered for x86-64 (`ScanFile`, `LibraryNotes`). Rewrite the rest |
+| `DemandPaths`, `DemandGates`, `DemandCache` | An incremental link patches the readers of a symbol whose size changed | 11 | Rewrite |
+| `Transaction`, `LinkTransactionSites` | A link is published, or rolled back and its cache withdrawn, in the right order | 11 | Rewrite by the names of the calls |
+| `MergePacking`, `MergeLookup` | Each input section gets its output section, its offset and its padding | 10 | Covered: `ChunkPlaces`, `ChunkTypes`, `OffsetAssign`, `StoreInput`, `CodeFill`, `SlotRung` |
+| `PlacementScript`, `HeaderFloor` | A script's layout is accepted only when nothing moves any more and the header table fits | 9 | Rewrite: the rounds become a small type. `DynOperators` covers the operators |
+| `ShardInit`, `ShardSlots`, `ShardSpelling`, `ShardWorker`, `ShardBinding`, `Occurrences` | Each name gets one entry in the table of globals, written before it is read | 7 | `ShardBinding` is covered by `SymbolStep`. Rewrite the rest, which would prove what `ShardWalk` assumes |
+| `RestartGates`, `RestartPaths` | Archive members are selected again when a parallel choice was wrong | 7 | Rewrite |
+| `Global*` (25 modules), `Control*` (4) | A symbol gets the address of its definition, also in the parallel and the fast path | 6 | Values are covered by `GlobalValues`. Rewrite the fast path and the choice between the paths |
+| `Tls` | Thread-local offsets and the header of the thread-local block | 6 | Probably covered: `HeaderRows`, `ApplyTls` and the proofs of `tls_layout_in` |
+| `Allocation`, `Planner`, `Movement`, `Selection` | An incremental link reuses free room, and moves only what it may | 5 | Partly covered: `SpanUnion`, `CopyOwners`, `ComdatWalk`. Rewrite the rest |
+| `Dispatch`, `LinkDispatchSites` | A link goes to the fast relink, the patch or the full link | 5 | Rewrite by the names of the calls |
+| `OrderKey`, `OrderSort` | Dynamic relocations are sorted as the loader needs them | 4 | Rewrite |
+| `Emit`, `Flow`, `FlowSlots`, `GotFlow`, `Plt`, `RelaFields`, `ElfExpr` | The x86-64 GOT, PLT and dynamic relocations hold the right fields | 4 | Rewrite |
+| `ArchivePaths`, `ArchiveQueue`, `ArchivePublication` | Archive members are chosen and announced to other threads correctly | 3 | Mostly covered by the `resolve-extract-pipeline` entry. The atomic stores need calls by name |
+| `Provider`, `Layout`, `Imports`, `Writer`, `Hash` | Versions, providers and hash tables of shared libraries | 2 | Rewrite |
+| `PltI386`, `PltRisc`, `PltWords`, `PltFields` | PLT entries of the other machines | 2 | Rewrite |
+| `BackendRoutes`, `ScratchPaths`, `AuthPaths` | The kind of each dynamic relocation, and PLT code without room in the file | 2 | Rewrite |
+| `Publication`, `Tables`, `Retention` | Files are replaced atomically, and packed relocations are patched | 2 | Rewrite, partly by the names of the calls |
+| `LtoDecision`, `LtoChanges` | What the linker tells an LTO plugin about each symbol | 1 | Rewrite |
+| `ShardGuards`, `ShardPaths` | Equal strings share one entry of the merge table | 1 | Covered: `MergeLongTable`, `MergeProbe` |
+| `Placement` | Segments and pages | 1 | Partly covered by `DynPlaceRefines`. Rewrite the rest |
+| `Wire`, `WireSwap`, `Records` | Records have the ABI's fields in the target's byte order | 1 | Rewrite |
+| `LinkMutation*`, `LinkValidation*`, `LinkBuilder*`, `LinkCandidate*` (66 modules) | A patch of an existing output writes the bytes that a new link would | 2 | Undecided. No digests, few repairs, but they quote blocks |
+| `LinkWindow*`, `LinkCut*`, `LinkDecision*`, `LinkTargetRela` (38 modules) | The parts of a patch that copy and compare section contents | 2 | Partly covered: `CopyWindow`, `CompareGaps`. Undecided |
+
+`LinkReferencePartSites` and `LinkReferenceDynamicRuntimeSharedSites` only share the name. They quote no compiled code.
