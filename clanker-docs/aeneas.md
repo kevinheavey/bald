@@ -946,6 +946,11 @@ The suite replaced 379 Kani harnesses:
   variable has the row that layout gave it, and the ordinary symbols take the other rows in their order, each asked for with
   its position and row. This holds for every start, so it does not matter how threads share the table. Layout must give the
   aliases ascending rows after row 0. What the two callbacks put in a row is not part of it.
+- [DynamicRows](../verification/aeneas/DynamicRows.lean): what a row of `.dynsym` says for x86-64 (`entry` in `bald-output-dyn-entry`). A
+  symbol that a shared library defines, without a copy, is undefined with size zero and the binding of the reference. A symbol that an
+  object defines has the address that layout gave it, or its offset in thread-local storage, the header index of the output section
+  that its input section is in, its size after relaxation, and its own type and binding. Symbols of the linker and of scripts, IFUNCs,
+  copies and aliases are not covered. The place of merged and unwind data is only covered as far as that there is one.
 - [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
   all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
 - [FocusLibraries](../verification/aeneas/FocusLibraries.lean): the two parallel lists of `focus`
