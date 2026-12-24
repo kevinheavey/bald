@@ -17,10 +17,10 @@ def stored (b : ByteArray) (a : Nat) : Nat :=
 /-- Text `i` of the table of names: DT_STRTAB. -/
 def string (b : ByteArray) (i : Nat) : Name := text b (stored b ((tag b 5).getD 0)+i)
 
-/-- The places of records in the file, each with the distance to the next one in its 4 bytes at `next`. The last one has zero there. -/
-def chained (b : ByteArray) (next : Nat) : (fuel p : Nat) → List Nat
+/-- The places of `count` records in the file, each with the distance to the next one in its 4 bytes at `next`. The last one has zero there. -/
+def chained (b : ByteArray) (next : Nat) : (count p : Nat) → List Nat
   | 0, _ => []
-  | fuel+1, p => p :: if num b (p+next) 4 = 0 then [] else chained b next fuel (p+num b (p+next) 4)
+  | count+1, p => p :: if num b (p+next) 4 = 0 then [] else chained b next count (p+num b (p+next) 4)
 
 /-- The loader compares versions by a hash of their names first. -/
 abbrev Version := Nat × Name
@@ -35,12 +35,17 @@ structure Tagged where
   flags : Nat
   deriving Repr
 
+/-- The records of a table of versions. The next tag has their number. -/
+def versionTable (b : ByteArray) (t next : Nat) : List Nat := (tag b t).elim [] fun a => chained b next ((tag b (t+1)).getD 0) (stored b a)
+
+/-- The versions that one record of DT_VERNEED needs from its library. -/
+def neededBy (b : ByteArray) (p : Nat) : List Nat := chained b 12 (num b (p+2) 2) (p+num b (p+8) 4)
+
 /-- The versions that the file needs (DT_VERNEED) and those that it defines (DT_VERDEF). -/
 def versions (b : ByteArray) : List Tagged :=
-  let table := fun t next => (tag b t).elim [] fun a => chained b next 65536 (stored b a)
-  ((table 0x6ffffffe 12).flatMap fun p => (chained b 12 65536 (p+num b (p+8) 4)).map fun q =>
+  ((versionTable b 0x6ffffffe 12).flatMap fun p => (neededBy b p).map fun q =>
     ⟨num b (q+6) 2 % 2^15,(num b q 4,string b (num b (q+8) 4)),some (string b (num b (p+4) 4)),num b (q+4) 2⟩) ++
-  (table 0x6ffffffc 16).map fun p => ⟨num b (p+4) 2 % 2^15,(num b (p+8) 4,string b (num b (p+num b (p+12) 4) 4)),none,num b (p+2) 2⟩
+  (versionTable b 0x6ffffffc 16).map fun p => ⟨num b (p+4) 2 % 2^15,(num b (p+8) 4,string b (num b (p+num b (p+12) 4) 4)),none,num b (p+2) 2⟩
 
 /-- A row of the dynamic symbol table: DT_SYMTAB with DT_VERSYM. -/
 structure NameRow where
@@ -94,7 +99,7 @@ def gnuRows (b : ByteArray) (t : Nat) (n : Name) : List Nat :=
       let c := word (buckets+4*word t+4*(i-word (t+4)))
       (if c/2 = h/2 ∧ (nameRow b i).name = n then [i] else []) ++ if c % 2 = 1 then [] else walk fuel (i+1)
   let first := word (buckets+4*(h % word t))
-  if filter.testBit (h % 64) && filter.testBit (h / 2^word (t+12) % 64) && first != 0 then walk b.size first else []
+  if filter.testBit (h % 64) && filter.testBit ((h >>> word (t+12)) % 64) && first != 0 then walk b.size first else []
 
 /-- The hash tables of the file, as functions from names to rows. glibc and musl use the first one. -/
 def tables (b : ByteArray) : List (Name → List Nat) :=

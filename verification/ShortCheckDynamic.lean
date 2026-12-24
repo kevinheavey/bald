@@ -133,16 +133,39 @@ structure Reading where
   /-- The rows that each hash table has for a name. -/
   tables : List (HashMap Name (List Nat))
 
-/-- As many rows as the entries and hash tables need. -/
+/-- `tables`, where each table is in one piece. -/
+def tablesOf (b : ByteArray) (rows : Array NameRow) : List (Name → List Nat) :=
+  let name := fun i => if let some r := rows[i]? then r.name else (nameRow b i).name
+  let gnu := (tag b 0x6ffffef5).map fun t => fun n => Id.run do
+    let p := stored b t
+    let word := fun i => num b (p+i) 4
+    let h := gnuHash n
+    let filter := num b (p+16+8*(h/64 &&& (word 8-1))) 8
+    let buckets := 16+8*word 8
+    let mut i := word (buckets+4*(h % word 0))
+    if !(filter.testBit (h % 64) && filter.testBit ((h >>> word 12) % 64) && i != 0) then return []
+    let mut out := []
+    -- A bucket has no more rows than there are.
+    for _ in [:rows.size+64] do
+      let q := buckets+4*word 0+4*(i-word 4)
+      let c := word q
+      if c/2 == h/2 && name i == n then out := i :: out
+      -- Behind the end of the file there are only zeros.
+      if c % 2 == 1 || p+q ≥ b.size then break
+      i := i+1
+    return out.reverse
+  gnu.toList ++ ((tag b 4).map (sysvRows b)).toList
+
+/-- An entry can still name a row behind these. -/
 def reading (b : ByteArray) (known : List Name) : Reading :=
   let es := entries b
   let strings := (tag b 5).getD 0
   -- The number of rows is only known from the sections. Without them the table of names comes behind.
   let sections := ((readSections b).toList.find? (·.kind == 11)).map (·.size/24)
-  let count := max (sections.getD ((strings-(tag b 6).getD strings)/24)) ((es.map (·.symbol+1)).foldl max 0)
+  let count := min (b.size/24) (sections.getD ((strings-(tag b 6).getD strings)/24))
   let rows := nameRows b count
   let all := (HashMap.ofList ((known ++ rows.toList.map (·.name)).map (·,()))).toList.map (·.1)
-  ⟨b,es,rows,(tables b).map fun find => HashMap.ofList (all.map fun n => (n,find n))⟩
+  ⟨b,es,rows,(tablesOf b rows).map fun find => HashMap.ofList (all.map fun n => (n,find n))⟩
 
 def Reading.row (r : Reading) (i : Nat) : NameRow := r.rows[i]?.getD (nameRow r.b i)
 
@@ -160,7 +183,7 @@ def Reading.offers (r : Reading) (n : Name) (version : Option Version) (need : N
 /-- One process to try. -/
 structure World where
   bias : Nat
-  /-- Other files define all names, and come first. -/
+  /-- Other files define all names, and come first. An indirect function is an ordinary one there, as in another version of a library. -/
   taken : Bool
   /-- The names that nothing in the link has are there. -/
   extra : Bool
@@ -178,7 +201,7 @@ def World.find (w : World) (r : Reading) (m : Module) (need : Need) (n : Name) (
     | some v => versioned n v.2
     | none => n
   let other := match t.supplied[full]? with
-    | some (_,s) => some (elsewhere n v s.kind)
+    | some (_,s) => some (elsewhere n v (if w.taken && s.kind == 10 then 2 else s.kind))
     | none =>
       -- A program that loads this library, or a newer library, can have it.
       let kind := match t.own.globals[full]? <|> t.own.globals[n]? with
@@ -215,6 +238,10 @@ def World.objects (w : World) (r : Reading) (m : Module) (unasked : List Name) :
 /-- A clause of the description by its name, with what goes wrong. -/
 abbrev Clauses := List (String × Except String Unit)
 
+def inside (b : ByteArray) : Except String Unit :=
+  test ([(7,8),(23,2),(36,35),(5,10)].all fun t => (tag b t.1).all fun a => (tag b t.2).any fun n =>
+    n == 0 || (loads b).any fun h => h.address ≤ a && a+n ≤ h.address+h.stored) "a table outside of the file"
+
 def orders (r : Reading) : Clauses :=
   let b := r.b
   let single := ((tags b).map (·.1)).filter (· != 1)
@@ -226,7 +253,9 @@ def orders (r : Reading) : Clauses :=
    ("orders.counted",test (((((tag b 7).elim [] fun a => records b a ((tag b 8).getD 0)).take ((tag b 0x6ffffff9).getD 0)).all (·.kind == 8))) "DT_RELACOUNT"),
    ("orders.sizes",test ([(9,24),(11,24),(20,7),(37,8)].all (fun t => (tag b t.1).all (· == t.2)) && ((tag b 23).isNone || (tag b 20).isSome)) "sizes"),
    ("orders.understood",test ((tags b).all fun t => knownTags.contains t.1) "a tag without a meaning here"),
-   ("orders.directory",test ((headers b).all (fun h => h.kind != 2 || stored b h.address == h.offset) && single.eraseDups.length == single.length) "the dynamic section")]
+   ("orders.headers",test ((headers b).all fun h => h.stored == 0 || (loads b).any fun g => g.address ≤ h.address && h.address+h.stored ≤ g.address+g.stored &&
+      h.offset+g.address == g.offset+h.address) "a header for something that isn't in memory"),
+   ("orders.directory",test (single.eraseDups.length == single.length) "the dynamic section")]
 
 /-- The name that a library of the command has for a request. -/
 def Names.source (r : NameRow) : Option (Nat × NameRow) := t.supplied[r.version.elim r.name fun v => versioned r.name v.2]?
@@ -241,19 +270,28 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
   let reasons : HashMap (Name × Option Version) Bool := t.strong.fold (fun out n strong =>
     let firm := strong && (t.supplied.contains n || t.own.globals.contains n || c.shared && !c.settings.contains "defs")
     ((t.asked [] n).toList ++ ((t.shown n).map ((splitName n).1,·.1)).toList).foldl (fun out q => out.insert q (out.getD q false || firm)) out) {}
-  [("requests.loader",test (c.shared || (headers b).any fun h => h.kind == 3 && some (text b h.offset) == c.loader) "the loader of the program"),
+  [("requests.loader",test (c.shared || ((headers b).find? (·.kind == 3)).any fun h => some (text b h.offset) == c.loader && h.stored == (text b h.offset).length+1) "the loader of the program"),
+   ("requests.located",test (c.shared || (headers b).all (fun h => h.kind != 6 || stored b h.address == num b 32 8) &&
+      (num b 16 2 != 3 || (headers b).any (·.kind == 6))) "PT_PHDR"),
    ("requests.needed",test (needed == all.eraseDups) s!"{needed.map show_} of {all.map show_}"),
    ("requests.named",test ((tag b 14).map (string b) == c.soname && (tag b 29).map (string b) == (if c.oldPaths then none else paths) &&
       (tag b 15).map (string b) == if c.oldPaths then paths else none) "DT_SONAME or the search path"),
    ("requests.names",do
       for e in r.entries do
         let y := r.row e.symbol
-        if e.symbol == 0 || y.bind == 0 || e.kind == 5 then continue
+        if e.symbol == 0 || e.kind == 5 then continue
         test ((y.visibility == 0 || y.place != 0) && (reasons[(y.name,y.version)]?).any (y.bind == 2 || ·)) s!"no reason to ask for {show_ y.name}"),
    ("requests.versions",do
       for v in versions b do if let some lib := v.library then
         test (v.flags &&& 2 == 2 || t.libraries.any fun (o,_) => o.needed == lib && (versions o.bytes).any fun w => w.library.isNone && w.version == v.version)
           s!"no version {show_ v.version.2} in {show_ lib}"),
+   ("requests.records",
+      let last := fun (next : Nat) (ps : List Nat) => ps.getLast?.all fun p => num b (p+next) 4 == 0
+      let needs := versionTable b 0x6ffffffe 12
+      let defined := versionTable b 0x6ffffffc 16
+      test ((needs ++ defined).all (fun p => num b p 2 == 1) && last 12 needs && last 16 defined && needs.all fun p => last 12 (neededBy b p)) "more versions than their number says"),
+   ("requests.numbered",test ((r.entries.map (·.symbol) ++ r.tables.flatMap fun u => u.toList.flatMap (·.2)).all fun i =>
+      (r.row i).number < 2 || (r.row i).version.isSome) "a version without a name"),
    ("requests.packed",
       let libc := (versions b).filter (·.library == some (ascii "libc.so.6"))
       test ((tag b 36).isNone || libc.isEmpty || libc.any (·.version.2 == ascii "GLIBC_ABI_DT_RELR")) "packed relocations without a word to glibc"),
@@ -430,6 +468,9 @@ def World.check (w : World) (r : Reading) (l : Layout) (unasked : List Name) : C
         if q.place == 0 && q.value != 0 then
           test (!t.c.shared && (w.find t r m .call q.name q.version).all fun f => jumps g.memory writable (w.bias+q.value) f.word) s!"the address for {show_ q.name}")]
 
+/-- The names that the objects define. -/
+def Names.base : List Name := t.own.globals.toList.map (splitName ·.1 |>.1)
+
 /-- The file and the libraries of the command are a process by themselves, so `Dynamic.runs` says something. Only a library can need names
 from the program that loads it. -/
 def alone (r : Reading) : Except String Unit := do
@@ -461,12 +502,13 @@ def Names.clauses (r : Reading) (l : Layout) : Clauses :=
   ([⟨0,false,true⟩,⟨if there then 0 else 0x555555400000,true,true⟩,⟨if there then 0 else 0x555555400000,true,false⟩] : List World).flatMap fun w => w.check t r l unasked
 
 /-- The clauses that fail, each with a reason. -/
-def Names.failures (r : Reading) (l : Layout) : List (String × String) :=
+def Names.failures (b : ByteArray) (l : Layout) : List (String × String) :=
+  -- Tables without an end are too large to look at, and so is a copy that is larger than all libraries.
+  if let .error e := inside b then [("orders.inside",e)] else
+  let r := reading b t.base
+  if r.entries.any fun e => e.width b > 8 && e.kind == 5 && t.libraries.all fun (o,_) => (loads o.bytes).all (·.size < e.width b) then [("copied","the size of a copy")] else
   ((t.clauses r l).filterMap fun (n,r) => match r with
     | .error e => some (n,e)
     | .ok _ => none).foldl (fun out f => if out.any (·.1 == f.1) then out else out ++ [f]) []
-
-/-- The words of a command with the names of its libraries. -/
-def Names.base (t : Names) : List Name := t.own.globals.toList.map (splitName ·.1 |>.1)
 
 end Short.Check

@@ -43,16 +43,15 @@ def compare (g : Bound) (c : Request) (paths : List String) : IO UInt32 := do
   return 0
 
 /-- The checker for a command: whether it finds a layout, and whether a file is right for one. A program without a loader has other rules. -/
-def judge (x : Inputs) (c : Request) (b : ByteArray) : Inputs × Except String Layout × (ByteArray → Layout → Except String Unit) :=
+def judge (x : Inputs) (c : Request) (b : ByteArray) : Inputs × (Unit → Except String Layout) × (ByteArray → Layout → Except String Unit) :=
   if c.shared || !(Short.libraries x).isEmpty || (headers b).any (·.kind == 3) then
     let t := names (taken x b) c
-    let known := t.base
-    (t.own.x,t.solve (reading b known),fun b l => match t.failures (reading b known) l with
+    (t.own.x,fun _ => t.solve (reading b t.base),fun b l => match t.failures b l with
       | [] => .ok ()
       | fs => .error ("; ".intercalate (fs.map fun f => s!"[{f.1}] {f.2}")))
   else
     let g := bind x
-    (x,solve g b c,fun b l => check g b l c)
+    (x,fun _ => solve g b c,fun b l => check g b l c)
 
 /-- `like` checks each file for the layout of the first. -/
 def command (like : Bool) (x : Inputs) (c : Request) (paths : List String) : IO UInt32 := do
@@ -64,7 +63,7 @@ def command (like : Bool) (x : Inputs) (c : Request) (paths : List String) : IO 
     let r : Except String Layout := do
       let l ← match layout with
         | some l => pure l
-        | none => found.mapError ("search: " ++ ·)
+        | none => (found ()).mapError ("search: " ++ ·)
       right b l
       return l
     match r with

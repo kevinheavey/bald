@@ -292,8 +292,12 @@ structure Orders : Prop where
   /-- The size of each kind of record, and that DT_JMPREL has the same kind as DT_RELA. The loader needs the last one to look at DT_JMPREL. -/
   sizes : (∀ t ∈ [(9,24),(11,24),(20,7),(37,8)], ∀ v ∈ tag b t.1, v = t.2) ∧ ((tag b 23).isSome = true → (tag b 20).isSome = true)
   understood : ∀ t ∈ tags b, t.1 ∈ knownTags
-  /-- The loader finds the dynamic section in memory. Only the names of libraries can repeat. -/
-  directory : (∀ h ∈ headers b, h.kind = 2 → stored b h.address = h.offset) ∧ (((tags b).map (·.1)).filter (· != 1)).Nodup
+  /-- The tables of entries and names are in memory: DT_RELA, DT_JMPREL, DT_RELR and DT_STRTAB, each with its size. -/
+  inside : ∀ t ∈ [(7,8),(23,2),(36,35),(5,10)], ∀ a ∈ tag b t.1, ∃ n ∈ tag b t.2, n = 0 ∨ ∃ h ∈ loads b, h.address ≤ a ∧ a+n ≤ h.address+h.stored
+  /-- What a program header names is in memory at its address: the dynamic section, notes and more. -/
+  headers : ∀ h ∈ headers b, h.stored = 0 ∨ ∃ g ∈ loads b, g.address ≤ h.address ∧ h.address+h.stored ≤ g.address+g.stored ∧ h.offset+g.address = g.offset+h.address
+  /-- Only the names of libraries can repeat. -/
+  directory : (((tags b).map (·.1)).filter (· != 1)).Nodup
 
 /-- The code for a call that the loader binds late: `push $i; jmp HEAD`, where the head is the same for all: `push GOT+8(%rip); jmp *GOT+16(%rip)`. The code at the
 third word of the GOT fills in the word of entry `i` in DT_JMPREL. Some jumps have the prefix `bnd`, and `endbr64` can come first. -/
@@ -342,8 +346,11 @@ def settings : List String := ["now","lazy","defs","undefs","relro","norelro","t
 
 /-- The file asks for the libraries of the command, and for nothing that the command doesn't give it a reason for. -/
 structure Requests (unasked : List Name) : Prop where
-  /-- A program names the loader that the command names. -/
-  loader : c.shared = true ∨ ∃ h ∈ headers b, h.kind = 3 ∧ some (text b h.offset) = c.loader
+  /-- A program names the loader that the command names, with a zero behind it. -/
+  loader : c.shared = true ∨ ∃ h ∈ (headers b).find? (·.kind == 3), some (text b h.offset) = c.loader ∧ h.stored = (text b h.offset).length+1
+  /-- The loader gets the address of the program headers from the kernel. PT_PHDR (6) has their address in the file, and the difference is how far
+  the program was moved. -/
+  located : c.shared = true ∨ (∀ h ∈ headers b, h.kind = 6 → stored b h.address = num b 32 8) ∧ (num b 16 2 = 3 → ∃ h ∈ headers b, h.kind = 6)
   /-- The libraries of the link in the order of the command, each once. -/
   needed : neededNames b = ((libraries x).map (·.needed)).eraseDups
   /-- DT_SONAME, and DT_RUNPATH or DT_RPATH. -/
@@ -352,10 +359,15 @@ structure Requests (unasked : List Name) : Prop where
   /-- The loader looks for no other names and versions than the inputs do. It only insists on one if an input does. If no library of the command has it,
   the program that loads this library has to. -/
   names : ∀ e ∈ entries b, let r := nameRow b e.symbol
-    e.symbol = 0 ∨ r.bind = 0 ∨ e.kind = 5 ∨ (r.visibility = 0 ∨ r.place ≠ 0) ∧ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧
+    e.symbol = 0 ∨ e.kind = 5 ∨ (r.visibility = 0 ∨ r.place ≠ 0) ∧ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧
       -- It can also ask for a name that others find in it.
       (asked x c [] s.name = some (r.name,r.version) ∨ (offers x c s.name).map ((splitName s.name).1,·.1) = some (r.name,r.version)) ∧
       (r.bind = 2 ∨ s.bind ≠ 2 ∧ ((supplied x s.name).isSome = true ∨ (ownDefinition x s.name).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings))
+  /-- The loader follows the records of versions until one has no next. That is the last one by their number too. The format of all records is number 1. -/
+  records : (∀ p ∈ versionTable b 0x6ffffffe 12 ++ versionTable b 0x6ffffffc 16, num b p 2 = 1) ∧ let last := fun (next : Nat) (ps : List Nat) => ∀ p ∈ ps.getLast?, num b (p+next) 4 = 0
+    last 12 (versionTable b 0x6ffffffe 12) ∧ last 16 (versionTable b 0x6ffffffc 16) ∧ ∀ p ∈ versionTable b 0x6ffffffe 12, last 12 (neededBy b p)
+  /-- Each number of a version stands for one. -/
+  numbered : ∀ i, (∃ e ∈ entries b, e.symbol = i) ∨ (∃ t ∈ tables b, ∃ n, i ∈ t n) → (nameRow b i).number < 2 ∨ (nameRow b i).version ≠ none
   /-- glibc only accepts DT_RELR (36) from a file that asks its C library for a version of this name. -/
   packed : (tag b 36).isSome = true → ∀ v ∈ versions b, v.library = some (ascii "libc.so.6") →
     ∃ w ∈ versions b, w.library = v.library ∧ w.version.2 = ascii "GLIBC_ABI_DT_RELR"

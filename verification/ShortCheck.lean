@@ -167,7 +167,7 @@ structure State where
 
 abbrev Solve := StateT State (Except String)
 
-def show_ (n : List Nat) : String := String.ofList (n.map Char.ofNat)
+def show_ (n : List Nat) : String := String.ofList (n.map fun c => if c < 32 then '?' else Char.ofNat c)
 
 variable (g : Bound) (b : Ready) (m : Memory)
 
@@ -962,6 +962,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
       test (unwinds g m l kept q.1 (stream m 1000000 (l.start q))) "registered unwind records"
   if c.index && x.any fun o => o.sections.any fun s => !(s.records o).isEmpty then
     let some h := b.heads.find? (·.kind == 0x6474e550) | throw "no table for unwinding"
+    test (8*(m.number (h.address+8) 4).getD 0 ≤ b.file.size) "size of the table for unwinding"
     test (indexed m h.address) "table for unwinding"
     test (unwinds g m l kept 0 (tabled m h.address)) "unwind records in the table"
   for q in l.kept do

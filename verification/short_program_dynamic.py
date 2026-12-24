@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import os
+import random
 import re
 from pathlib import Path
 import shlex
@@ -336,11 +337,16 @@ def program_damage(path):
     struct.pack_into("<Q", moved, 32, end)
     yield "program headers outside of memory", bytes(moved)
     yield "another loader", d.change((b.index(b"/lib64/ld-linux"), b"/lib32"))
+    own = next(h for h in headers(b) if h[1] == 6)
+    yield "program headers at another address", d.change(d.number(own[0]+16, own[4]+56))
     p, q = d.at[1][:2]
     yield "two libraries swapped", d.change((p, b[q:q+16]), (q, b[p:p+16]))
     jump = d.entry(7, "plain")
     yield "an addend for a function", d.change(d.number(jump[0]+16, 8))
     yield "a binding at the start", d.retag(21, 24, 0)
+    yield "a table without an end", d.change(d.number(d.at[8][0]+8, 1 << 40))
+    note = next(h for h in headers(b) if h[1] == 4)
+    yield "a note at another address", d.change(d.number(note[0]+16, note[4]+4))
     yield "a tag twice", d.retag(21, 11, 24)
     yield "a filter", d.retag(21, 0x7fffffff, d.tag(1))
     yield "another size of symbols", d.change(d.number(d.at[11][0]+8, 32))
@@ -361,7 +367,7 @@ def program_damage(path):
     yield "an address that runs another function", d.change(d.number(taken+2, struct.unpack_from("<i", b, taken+2)[0]+8, "<i"))
     row = d.symbol(jump[3])
     yield "a request for another name", d.change(d.number(row, struct.unpack_from("<I", b, d.symbol(d.names.index("hook")))[0], "<I"))
-    # A table of versions without a use of the number.
+    yield "versions behind the last library", d.change(d.number(d.at[0x6fffffff][0]+8, d.tag(0x6fffffff)-1))
     versions = position(b, d.tag(0x6ffffff0))
     yield "a request for another version", d.change((versions+2*jump[3], b[versions+2*d.names.index("__libc_start_main"):][:2]))
 
@@ -397,6 +403,9 @@ def library_damage(path):
     one = d.entry(7, "preempted")
     yield "a function that others can't replace", d.change(d.number(one[0]+8, 8, "<I"), d.number(one[0]+12, 0, "<I"), d.number(one[0]+16, d.row(d.names.index("preempted"))[4]))
     if "P1" in d.names:
+        # Nothing asks for the name of the version itself.
+        row = position(b, d.tag(0x6ffffff0))+2*d.names.index("P1")
+        yield "a version that isn't there", d.change(d.number(row, 99, "<H"))
         yield "a version with an address", d.change(d.number(d.symbol(d.names.index("P1"))+6, 1, "<H"))
     module = next(e for e in d.entries() if e[2] == 17)
     yield "another offset in the block", d.change(d.number(module[0]+16, module[4]+4))
@@ -471,8 +480,8 @@ def part_loader(test, d):
 
 
 # What is about the file. The others are about the command, or about the choices that the search makes.
-CLAUSES = set("""fits visible orders.known orders.plain orders.apart orders.writable orders.counted orders.sizes orders.understood orders.directory
-requests.loader requests.needed requests.named requests.names requests.versions requests.packed requests.symbolic requests.eager requests.flags requests.threads
+CLAUSES = set("""fits visible orders.known orders.plain orders.apart orders.writable orders.counted orders.sizes orders.understood orders.inside orders.headers orders.directory
+requests.loader requests.located requests.needed requests.named requests.names requests.versions requests.records requests.numbered requests.packed requests.symbolic requests.eager requests.flags requests.threads
 starts.functions starts.rows exports.alike exports.complete exports.honest copied late runs.program runs.addresses""".split())
 
 
@@ -589,6 +598,64 @@ def refuse(test, made, damage, alone):
             print("\n".join(lines))
 
 
+def part_bytes(test, d):
+    """Change random bytes in the tables of a program and of its library. A copy that the description accepts runs like the original."""
+    links = Links(test, d)
+    libraries = links.provider("-Wl,-z,lazy")
+    programs = links.program("fixed", *WAYS["fixed"][1], flags=WAYS["fixed"][0])
+
+    def one(linker):
+        rng, lines = random.Random(7), []
+        for (path, words), library in ((programs[linker], False), (libraries[linker], True)):
+            b = path.read_bytes()
+            start, count = struct.unpack_from("<Q", b, 40)[0], struct.unpack_from("<H", b, 60)[0]
+            sections = [struct.unpack_from("<IIQQQQIIQQ", b, start+64*i) for i in range(count)]
+            names = b[sections[struct.unpack_from("<H", b, 62)[0]][4]:]
+            # What a linker makes itself, apart from notes.
+            tables = {b".interp", b".gnu.hash", b".hash", b".dynsym", b".dynstr", b".gnu.version", b".gnu.version_r", b".gnu.version_d", b".rela.dyn", b".rela.plt",
+                      b".plt", b".plt.sec", b".plt.got", b".dynamic", b".got", b".got.plt"}
+            places = [i for s in sections if names[s[0]:names.index(b"\0", s[0])] in tables for i in range(s[4], s[4]+s[5])]
+            places += range(24, 64+56*struct.unpack_from("<H", b, 56)[0])
+            copies = []
+            for i in sorted(rng.sample(places, 100)):
+                c = bytearray(b)
+                c[i] ^= 1 << rng.randrange(8)
+                copies.append((i, path.with_name(f"{path.name}-byte{i}")))
+                copies[-1][1].write_bytes(c)
+                copies[-1][1].chmod(0o755)
+            out = run(test.main, "--like", ",".join(map(str, [path, *(p for _, p in copies)])), *words, cwd=d, ok=False).stdout.splitlines()
+            assert len(out) == len(copies)+1 and out[0].startswith("correct "), (path, len(out), copies[len(out)-1:][:1], out[:1])
+            accepted = [c for c, line in zip(copies, out[1:]) if line.startswith("correct ")]
+            failed = []
+            for i, p in accepted:
+                environment = dict(os.environ)
+                command = [p]
+                if library:
+                    place = d / f"{p.name}-place"
+                    place.mkdir()
+                    shutil.copy(p, place / "libprovider.so.1")
+                    # The program's own search path comes after this variable.
+                    environment["LD_LIBRARY_PATH"], command = str(place), [programs[linker][0]]
+                for more in ({}, {"LD_BIND_NOW": "1"}):
+                    try:
+                        status = run(*command, ok=False, env={**environment, **more}).returncode
+                    except OSError as error:
+                        status = error.strerror
+                    if status != 7:
+                        failed.append((hex(i), more, status))
+            if failed:
+                shutil.copy(path, "/tmp/failed")
+            assert not failed, (path, failed)
+            for _, p in copies:
+                p.unlink()
+            lines.append(f"  {path.name}: {len(copies)-len(accepted)} of {len(copies)} changed bytes are refused, and with the others it runs alike: "
+                         f"{' '.join(hex(i) for i, _ in accepted)}")
+        return lines
+    with ThreadPoolExecutor(4) as pool:
+        for lines in pool.map(one, test.linkers):
+            print("\n".join(lines))
+
+
 def part_faults(test, d):
     """Damaged copies. For each clause about the file, one is refused by it alone."""
     links, alone = Links(test, d), set()
@@ -604,7 +671,7 @@ def part_faults(test, d):
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 
 
-PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults}
+PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults, "bytes": part_bytes}
 
 
 if __name__ == "__main__":
