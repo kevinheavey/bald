@@ -19,12 +19,14 @@ pub fn write(
 ) -> Result<()> {
     let mut out = String::new();
     let (image, sections) = (&layout.image, &layout.sections);
-    let kind = if layout.dynamic.shared { "shared" } else if image.pie { "pie" } else { "exec" };
-    writeln!(
-        out,
-        "image\t{kind}\t{}\t{}\t{}",
-        image.page, image.file_data_end, layout.synthetic.tp_addr
-    )?;
+    let kind = if layout.dynamic.shared {
+        "shared"
+    } else if image.pie {
+        "pie"
+    } else {
+        "exec"
+    };
+    writeln!(out, "image\t{kind}\t{}\t{}\t{}", image.page, image.file_data_end, layout.synthetic.tp_addr)?;
     for (index, section) in sections.outsecs.iter().enumerate() {
         let kept = sections.order.iter().any(|id| id.index() == index);
         writeln!(
