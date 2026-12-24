@@ -48,12 +48,12 @@ inductive Within (a : Addresses) (t : Target) (g : Plan) (u : Nat) : Prop
 
 /-- **Every distance in the unwind sections has a value**, unless the program is too large for it. -/
 theorem reaches {d : Demand} {raw : List ByteArray} {m : Match} {s : Sections} {a : Addresses} {t : Target} {g : Plan}
-    (addressed : Addressed d raw m s a t g) (small : LinkReference.Equivalence.room (g.whole t a.block) < 2^31)
+    (addressed : Addressed d raw m s a t g) (small : LinkReference.Equivalence.room d (g.whole t a.block) < 2^31)
     {u v : Nat} (one : Within a t g u) (two : Within a t g v) : ∃ w, Frames.relative u v = .ok w := by
   obtain ⟨base,-,parts,loads_,-⟩ := addressed.compact
   have kind : ∀ h ∈ a.loads, h.segment.kind = 1 := by
     intro h hm; obtain ⟨_,_,rfl⟩ := List.mem_map.mp hm; rfl
-  have window : ∀ {u}, Within a t g u → base ≤ u ∧ u ≤ base+LinkReference.Equivalence.room (g.whole t a.block) := by
+  have window : ∀ {u}, Within a t g u → base ≤ u ∧ u ≤ base+LinkReference.Equivalence.room d (g.whole t a.block) := by
     intro u h
     cases h with
     | load hm lo hi => have := loads_ _ hm (kind _ hm); omega

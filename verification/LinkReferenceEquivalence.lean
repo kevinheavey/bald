@@ -224,19 +224,35 @@ def Meets (d : Demand) (b : ByteArray) : Prop :=
     | .ordinary => Realizes d.request d.named own
     | .runtime => RealizesRuntime d.request d.named d.index own
 
+/-- The files that the link reads and selects. -/
+def Demand.selected (d : Demand) : List ByteArray :=
+  match archiveGroup d.request.regular.length d.request.archives d.reading with
+  | .error _ => []
+  | .ok ms => match decodeWith d.request.regular ms d.request.options d.reading with
+    | .error _ => []
+    | .ok (i,_,_) => (LinkResolve.select i).filterMap fun o => o.fileSlot.bind ((d.request.regular ++ ms)[·]?)
+
+/-- What the sections of a file can take in memory, with the padding for their alignment. -/
+def carried (b : ByteArray) : Nat :=
+  match Relr.Elf.Objects.readInfoAs 8 1 b with
+  | .error _ => 0
+  | .ok f => ((f.sections.toList.filter (·.flags &&& 2 != 0)).map fun s =>
+      s.size + 2 * max 1 (Relr.Elf.number b (Relr.Elf.number b 40 8 + 64 * s.index + 48) 8)).sum
+
 /-- More than any linker needs for these parts, with padding, headers and tables. A thread-local block can need the largest
-alignment three times: before `.tbss`, inside it and after its end. -/
-def room (j : LinkObjects.Job) : Nat :=
-  2^20 + 2 * (j.parts.map fun p => p.size + 2 * max 1 p.alignment).sum
+alignment three times: before `.tbss`, inside it and after its end. GNU ld and Bald also keep sections that the reference drops:
+empty ones, whose alignment still counts, and those that GNU ld's script has under KEEP. So the inputs count as a whole too. -/
+def room (d : Demand) (j : LinkObjects.Job) : Nat :=
+  2^20 + 2 * (d.selected.map carried).sum + 2 * (j.parts.map fun p => p.size + 2 * max 1 p.alignment).sum
 
 /-- Everything lies in one window near the usual start of an executable. -/
-def Compact (j : LinkObjects.Job) (l : LinkPlan.Layout) (ps : List Program) (block : Tls.Audit.Template) : Prop :=
+def Compact (d : Demand) (j : LinkObjects.Job) (l : LinkPlan.Layout) (ps : List Program) (block : Tls.Audit.Template) : Prop :=
   ∃ base ≤ 2^22,
     (∀ p ∈ j.parts, base ≤ (LinkPlan.atId l p.block.id).address ∧
-      (LinkPlan.atId l p.block.id).address + p.size ≤ base + room j) ∧
+      (LinkPlan.atId l p.block.id).address + p.size ≤ base + room d j) ∧
     (∀ h ∈ ps, h.segment.kind = 1 → base ≤ h.segment.vaddr ∧
-      h.segment.vaddr + h.segment.memsz ≤ base + room j) ∧
-    ∀ h ∈ block, base ≤ h.vaddr ∧ Relr.Dynamic.TlsLayout.Mir.threadPointer h ≤ base + room j
+      h.segment.vaddr + h.segment.memsz ≤ base + room d j) ∧
+    ∀ h ∈ block, base ≤ h.vaddr ∧ Relr.Dynamic.TlsLayout.Mir.threadPointer h ≤ base + room d j
 
 /-- The selected program with all addresses known. -/
 inductive Places (d : Demand) (l : LinkPlan.Layout) (ps : List Program) :
@@ -256,13 +272,13 @@ def Unwinds (d : Demand) : Prop :=
 
 /-- Unwind records and their index hold distances of 32 bits with a sign. They reach everything in a smaller program than this.
 This only allows Bald to refuse the link, never a different output. -/
-def Wide (d : Demand) (j : LinkObjects.Job) : Prop := (d.index = true ∨ Unwinds d) ∧ 2^31 ≤ room j
+def Wide (d : Demand) (j : LinkObjects.Job) : Prop := (d.index = true ∨ Unwinds d) ∧ 2^31 ≤ room d j
 
 /-- Some compact placement puts a target out of reach of its field, for
 example a 16-bit distance between two sections, or can do so for unwind records. Linkers order sections
 differently, so one can succeed where another has to refuse. -/
 def Crowded (d : Demand) : Prop :=
-  ∃ l ps block j, Places d l ps block j ∧ Compact j l ps block ∧ LinkPlan.covered j.source l = true ∧
+  ∃ l ps block j, Places d l ps block j ∧ Compact d j l ps block ∧ LinkPlan.covered j.source l = true ∧
     -- Zero-filled thread-local data has no memory of its own.
     (j.parts.filter fun p => !isTls p.flags).Pairwise (fun p q => Apart l p q ∨ Sharing.shared l p q = true) ∧
     ((∃ f ∈ LinkPlan.plan j.source l (LinkPlan.oracle j.source.input),

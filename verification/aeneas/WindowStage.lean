@@ -29,8 +29,8 @@ theorem compact (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t
     (same : a.outputs.length = s.outputs.length ∧ ∀ (k : Nat) o o', s.outputs[k]? = some o → a.outputs[k]? = some o' →
       o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ max 1 o.align.val ∣ max 1 o'.align.val)
     {base top : Nat} (window : Window a g (g.parts t) base top) (near : base ≤ 2^22)
-    (sparing : top ≤ base + Equivalence.room (g.whole t a.block)) :
-    Equivalence.Compact (g.whole t a.block) (g.layout a t) a.loads a.block := by
+    (sparing : top ≤ base + Equivalence.room d (g.whole t a.block)) :
+    Equivalence.Compact d (g.whole t a.block) (g.layout a t) a.loads a.block := by
   refine ⟨base,near,fun p mem => ?_,fun h mem _ => ?_,fun h mem => ?_⟩
   · have mem := whole_parts g t a.block mem
     obtain ⟨⟨o,here,inside,-⟩⟩ := fits arranged merged mem
@@ -130,19 +130,22 @@ theorem costs (rules : bald_layout_builtin_step.plain.Rules) (T : LoadStage.Step
       split <;> split <;> omega
     omega
 
-/-- The bound `sparing` of `compact`. The output sections come from the parts `ps` of the program and from tables of `extra`
-bytes: `sizes` pays for the padding between parts, and `aligns` says that each output section has the alignment of a part. -/
+/-- The bound `sparing` of `compact`. The output sections come from the parts `ps` and from tables of `extra` bytes: `sizes` pays for
+the padding between parts, and `aligns` says that each output section has the alignment of a part. `known` says that each part is a
+section of an input or belongs to the reference's program. -/
 theorem sparing (rules : bald_layout_builtin_step.plain.Rules) (T : LoadStage.Step.Section → bald_layout_builtin_step.plain.Traits)
-    {ss : List LoadStage.Step.Section} {j : LinkObjects.Job} {low base top headers word most extra : Nat}
+    {ss : List LoadStage.Step.Section} {j : LinkObjects.Job} {ps : List Part} {low base top headers word most extra : Nat}
     (reach : top ≤ base + headers + 20 * (rules.pages.load.val + rules.pages.relro.val) +
       ((ss.map (LoadCosts.needs rules T)).sum + word + rules.pages.relro.val))
     (close : base < low + rules.pages.load.val)
-    (sizes : (ss.map (·.size.val)).sum ≤ (j.parts.map fun p => 2 * p.size + max 1 p.alignment).sum + extra)
-    (aligns : (ss.map (·.align.val)).sum ≤ (j.parts.map fun p => max 1 p.alignment).sum + extra)
-    (largest : most ≤ (j.parts.map fun p => max 1 p.alignment).sum + extra)
+    (sizes : (ss.map (·.size.val)).sum ≤ (ps.map fun p => 2 * p.size + max 1 p.alignment).sum + extra)
+    (aligns : (ss.map (·.align.val)).sum ≤ (ps.map fun p => max 1 p.alignment).sum + extra)
+    (largest : most ≤ (ps.map fun p => max 1 p.alignment).sum + extra)
+    (known : (ps.map fun p => p.size + 2 * max 1 p.alignment).sum ≤
+      (d.selected.map Equivalence.carried).sum + (j.parts.map fun p => p.size + 2 * max 1 p.alignment).sum)
     (tables : headers + rules.pages.load.val + 20 * (rules.pages.load.val + rules.pages.relro.val) + 2 * word + rules.pages.relro.val +
       (ss.map (lazily rules.pages.relro.val T)).sum + 4 * extra ≤ 2^20) :
-    top + ((ss.map LoadCosts.hang).sum + word) + most ≤ low + Equivalence.room j := by
+    top + ((ss.map LoadCosts.hang).sum + word) + most ≤ low + Equivalence.room d j := by
   have cost := costs rules T ss
   have split_ : ∀ ps : List Part, 2 * (ps.map fun p => p.size + 2 * max 1 p.alignment).sum =
       (ps.map fun p => 2 * p.size + max 1 p.alignment).sum + 3 * (ps.map fun p => max 1 p.alignment).sum := by
@@ -150,7 +153,7 @@ theorem sparing (rules : bald_layout_builtin_step.plain.Rules) (T : LoadStage.St
     induction ps with
     | nil => rfl
     | cons p ps ih => simp only [List.map_cons,List.sum_cons]; omega
-  have := split_ j.parts
+  have := split_ ps
   unfold Equivalence.room
   omega
 

@@ -165,7 +165,7 @@ theorem claim {s : Stages σ} (h : Supplied s) : UnwindClaim s where
     · exact .inr wide
     · refine .inl (w.complete old room fun r hr => ?_)
       have used := w.used (List.ne_nil_of_mem hr)
-      have small : Equivalence.room (g.whole t a.block) < 2^31 := by
+      have small : Equivalence.room d (g.whole t a.block) < 2^31 := by
         by_contra big; exact wide ⟨used,by omega⟩
       obtain ⟨one,two⟩ := w.inside r hr
       exact FrameLoaded.reaches placed.addressed small one two

@@ -1380,13 +1380,16 @@ These parts have no proof about Rust yet:
   section is padded), and [SortLevels](../verification/aeneas/SortLevels.lean) and `LoadGroups.Loads.few` show that there are at most 20 LOADs.
   `.tbss` has a cursor of its own and can pass the end of memory by its size and alignment (`LoadCosts.hung`).
   [WindowStage](../verification/aeneas/WindowStage.lean) derives the window of the field `compact` from this, with the thread-local block
-  (`window`), and that it is no larger than `room` (`sparing`). `room` used to allow for each alignment twice. That is too little: two
-  `.tbss` parts of one byte, the second aligned to 4 MiB, take 12 MiB with GNU ld and got 9 MiB. `sums` derives the
-  bounds on sizes and alignments that `sparing` needs, if each output section is no larger than its packed parts and what Bald adds
-  ([`Fills`](../verification/aeneas/PackedSums.lean)). [BinFills](../verification/aeneas/BinFills.lean) derives `Fills` for the sections
-  of the binners, in any order of their inputs (`fills`), and that no two of them hold one input (`once`). Open: `Fills` after the steps that
-  append to these sections (COMMON symbols, merged entries), the inputs that the reference leaves out, such as aligned sections without
-  contents, and that the tables are small (`tables`). The reference takes neither
+  (`window`), and that it is no larger than `room` (`sparing`). `room` was too small twice. It allowed for each alignment twice, but two
+  `.tbss` parts of one byte, the second aligned to 4 MiB, take 12 MiB with GNU ld and got 9 MiB. And it counted only the reference's parts.
+  An empty `.data` aligned to 2 GiB moves the output section with GNU ld and Bald, which then refuse `mov $x,%rdi` (R_X86_64_32S), but the
+  reference drops the section and links. So `room` now counts all loaded sections of the selected files (`carried`), also for those
+  that GNU ld's script keeps and the reference drops.
+  `sums` derives the bounds on sizes and alignments that `sparing` needs, if each output section is no larger than its packed parts and
+  what Bald adds ([`Fills`](../verification/aeneas/PackedSums.lean)). [BinFills](../verification/aeneas/BinFills.lean) derives `Fills` for the
+  sections of the binners, in any order of their inputs (`fills`), and that no two of them hold one input (`once`). Open: `Fills` after the
+  steps that append to these sections (COMMON symbols, merged entries), that each part is a section of a selected file or a part of the
+  reference (`known`), and that the tables are small (`tables`). The reference takes neither
   IFUNCs nor GOT relocations that survive relaxation, so there is no PLT or GOT that grows with the inputs.
 - **Fields of `Addressed` without a theorem.** `placed`.
 

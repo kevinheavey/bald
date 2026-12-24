@@ -317,6 +317,6 @@ structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Section
       oracle t.job.source.input (key v.name) = none → a.values file sym = 0
   entry : a.entry = target (g.layout a t) (g.cut t).start
   /-- Bald wastes no more room than any linker. -/
-  compact : Equivalence.Compact (g.whole t a.block) (g.layout a t) a.loads a.block
+  compact : Equivalence.Compact d (g.whole t a.block) (g.layout a t) a.loads a.block
 
 end BaldStage
