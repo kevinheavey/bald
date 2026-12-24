@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use bald_gc_closure::targets::{Definitions, TargetCache, file_targets};
+use bald_gc_closure::targets::{Definitions, TargetCache, file_targets, record_target};
 use bald_gc_closure::{GcGraphView, GcTarget, Threads, drain_pre, fde_fixpoint};
 use bald_gc_pre::{GcPre, dense_idx, script_keep_roots};
 use bald_gc_start_stop::StartStop;
@@ -230,17 +230,8 @@ pub fn gc_drain(par: &bald_par::Par, early: &mut GcEarly<'_>, files: &[FileRef<'
 
 fn arm(par: &bald_par::Par, pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>]) -> ArmedFdes {
     let tof = |file: FileId, symbol: SymbolId| -> Option<InputSectionId> {
-        let obj = &files[file.index()];
-        let i = symbol.index();
-        obj.symbols.get(i)?;
-        if i < obj.first_global {
-            return obj.sym_real_section(i).map(|section| InputSectionId::new(file, section));
-        }
-        // FDE skeletons carry RAW symbol indices; the table is
-        // dense, so translate through the referenced-bit rank.
         let f = file.index();
-        let di = dense_idx(pre.referenced[f], pre.rank[f], i) as usize;
-        targets[f].get(di).and_then(|target| target.section())
+        record_target(files[f], file, (pre.referenced[f], pre.rank[f]), targets[f], symbol)
     };
     let mut armed = arm_fdes(par, pre, files, &tof);
     append_link_order_edges(par, files, &mut armed.groups);

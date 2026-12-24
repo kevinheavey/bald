@@ -357,6 +357,9 @@ functions of Bald have a theorem, for any input:
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
 | `file_targets` | [targets_exact](../verification/aeneas/TargetTable.lean) | The table of targets has a row for each symbol that an edge refers to, with the section that its definition names. The shared cache is assumed to return only what a lookup of the same global stored |
+| `arm_records` | [records_armed, keeps_exact](../verification/aeneas/ArmedRecords.lean), [arm_exact](../verification/aeneas/RecordTarget.lean) | The section of a function keeps the sections of the symbols that its unwind record names, and nothing else does. The records lie inside the group, as the fixpoint needs. The cast of words to symbols is assumed to keep them |
+| `record_groups` | [cut_exact](../verification/aeneas/RecordGroups.lean), [read_back](../verification/aeneas/RecordWords.lean) | The groups that `assemble` cuts hold all records of a file. Read back, the words that the scan notes for `.eh_frame` give for each FDE its function, its other symbols and those of its CIE |
+| `record_target` | [leads_exact](../verification/aeneas/RecordTarget.lean) | A local symbol of a record leads to the section that defines it, and a global one to what its slot in the table of targets holds |
 | `marked_ranks`, `referring_sections` | [marked_exact, referring_exact](../verification/aeneas/MarkerRefs.lean) | For each edge to a marker such as `__start_x`, the search reports the section that has the edge and the number of the marker's name. This assumes that the markers are sorted, without duplicates |
 | `Selection` | [chosen](../verification/aeneas/SelectedSections.lean) | A marker selects the loaded sections of a file with its name, without those with `SHF_LINK_ORDER` if asked. This assumes that the file's tables of name lengths and classes are right |
 | `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
@@ -379,7 +382,7 @@ functions of Bald have a theorem, for any input:
   [listed](lean-linker-roadmap.md#stream-10-rust-equivalence) as assumptions.
 * That `LateMarks::mark_named` marks what kept metadata names, and that `Pins::is_root` asks what its theorem assumes.
 * Which globals are markers: `defined_markers` in `StartStop`.
-* That `gc_early`, `gc_drain` and `gc_finish` do what `marking` says, and with the groups that arming makes (`arm_fdes`). [A harness](dyn-gc.md) compares
+* That `gc_early`, `gc_drain` and `gc_finish` do what `marking` says, and that `arm_fdes` calls `arm_records` for each group of each file. [A harness](dyn-gc.md) compares
   their marks with the reference on 20 links.
 * The driver can start marking before all names are bound (`Faithful.overlap` in
   [LinkRoutes](../verification/LinkRoutes.lean)). [tables_agree](../verification/aeneas/SameTargets.lean) shows that both

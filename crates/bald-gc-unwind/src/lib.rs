@@ -3,9 +3,9 @@ pub mod conditional;
 pub mod late;
 pub mod roots;
 
-use bald_elf_abi::Shdr;
+use bald_elf_abi::{Shdr, Sym};
 use bald_elf_types::SHF_LINK_ORDER;
-use bald_gc_pre::GcPre;
+use bald_gc_pre::{FdeRecords, GcPre};
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId, SymbolId};
 use bald_parallel_write::prefetch_read;
 use rayon::prelude::*;
@@ -45,30 +45,48 @@ pub fn arm_fdes<F>(par: &bald_par::Par, pre: &GcPre, files: &[FileRef], target_o
 where
     F: Fn(FileId, SymbolId) -> Option<InputSectionId> + Sync,
 {
-    let arm_group = |file: FileId, fdes: bald_gc_pre::FdeRecords<'_>| {
-        let mut out = ArmedFdeGroup { fdes: Vec::new(), lsdas: Vec::new() };
+    let arm_group = |file: FileId, fdes: FdeRecords<'_>| {
         let symbols = files.get(file.index()).map_or(&[][..], |object| object.symbols);
-        let mut ahead = fdes.clone().skip(8);
-        for (func_sym, lsda_syms) in fdes {
-            // The function symbol eight FDEs ahead: its section index is
-            // the first, scattered, load `target_of` takes.
-            if let Some((ahead, _)) = ahead.next()
-                && let Some(symbol) = symbols.get(ahead.index())
-            {
-                prefetch_read(symbol);
-            }
-            let Some(func) = target_of(file, func_sym) else {
-                continue;
-            };
-            let start = out.lsdas.len();
-            out.lsdas.extend(lsda_syms.iter().filter_map(|&sym| target_of(file, sym)));
-            out.fdes.push(Fde { func, lsda_start: start as u32, lsda_len: (out.lsdas.len() - start) as u32 });
-        }
-        out
+        arm_records(symbols, fdes, &|symbol| target_of(file, symbol))
     };
     let groups: Vec<ArmedFdeGroup> =
         { par.iter(&pre.fde_groups).map(|&group| arm_group(group.file(), pre.group_fdes(group))).collect() };
     ArmedFdes { groups, start_stop: false }
+}
+
+/// The conditional edges of one file's `records`: from the section of each
+/// function to those of its LSDA and personality. A function without a
+/// section has none.
+#[inline]
+fn arm_records<F>(symbols: &[Sym], records: FdeRecords<'_>, section_of: &F) -> ArmedFdeGroup
+where
+    F: Fn(SymbolId) -> Option<InputSectionId>,
+{
+    let mut out = ArmedFdeGroup { fdes: Vec::new(), lsdas: Vec::new() };
+    let mut ahead = records.clone();
+    for _ in 0..8 {
+        ahead.next();
+    }
+    for (function, names) in records {
+        // The function symbol eight FDEs ahead: its section index is
+        // the first, scattered, load `section_of` takes.
+        if let Some((ahead, _)) = ahead.next()
+            && let Some(symbol) = symbols.get(ahead.index())
+        {
+            prefetch_read(symbol);
+        }
+        let Some(func) = section_of(function) else {
+            continue;
+        };
+        let start = out.lsdas.len();
+        for &name in names {
+            if let Some(section) = section_of(name) {
+                out.lsdas.push(section);
+            }
+        }
+        out.fdes.push(Fde { func, lsda_start: start as u32, lsda_len: (out.lsdas.len() - start) as u32 });
+    }
+    out
 }
 
 /// SHF_LINK_ORDER sections (`__patchable_function_entries`, 32-bit ARM's

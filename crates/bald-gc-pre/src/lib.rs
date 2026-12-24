@@ -606,21 +606,9 @@ fn assemble<'link>(
     let groups = par_collect_ok(
         par,
         par.iter(&per_file).enumerate().map(|(fi, fp)| {
-            const FDE_GROUP: usize = 4096;
-            let words = fp.fdes;
-            validate_fde_capacity(words.len()).with_context(|| format!("{}: FDE count exceeds u32", files[fi].name))?;
-            let mut groups = Vec::new();
-            let mut records = FdeRecords::new(words);
-            let (mut start, mut count) = (0, 0);
-            while records.next().is_some() {
-                count += 1;
-                if count == FDE_GROUP || records.words.is_empty() {
-                    let end = words.len() - records.words.len();
-                    groups.push(FdeGroup::new(FileId::from_usize_unchecked(fi), start, end));
-                    (start, count) = (end, 0);
-                }
-            }
-            Ok(groups)
+            validate_fde_capacity(fp.fdes.len())
+                .with_context(|| format!("{}: FDE count exceeds u32", files[fi].name))?;
+            Ok(record_groups(FileId::from_usize_unchecked(fi), fp.fdes))
         }),
     )?;
     pre.fde_groups = groups.into_iter().flatten().collect();
@@ -637,6 +625,23 @@ fn assemble<'link>(
         pre.collectable.push(fp.collectable);
     }
     Ok(pre)
+}
+
+/// Cuts the records of one file into groups to arm in parallel.
+fn record_groups(file: FileId, words: &[u32]) -> Vec<FdeGroup> {
+    const FDE_GROUP: usize = 4096;
+    let mut groups = Vec::new();
+    let mut records = FdeRecords::new(words);
+    let (mut start, mut count) = (0, 0);
+    while records.next().is_some() {
+        count += 1;
+        if count == FDE_GROUP || records.words.is_empty() {
+            let end = words.len() - records.words.len();
+            groups.push(FdeGroup::new(file, start, end));
+            (start, count) = (end, 0);
+        }
+    }
+    groups
 }
 
 #[inline]

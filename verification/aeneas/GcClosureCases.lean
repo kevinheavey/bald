@@ -120,18 +120,19 @@ private def frameBytes : Slice Std.U8 :=
 /-- Section 0 refers to symbols 1 and 3. Section 1 holds `frameBytes`, whose CIE refers to symbol 2 and whose FDE to symbol 3, but
 its table is in the wrong order: the sort turns a table around. The cache of targets is always empty. -/
 instance : Calls Unit where
-  function0 _ _ _ _ := ok (.Ok ())
-  function1 _ t _ := ok (t,(0#u32,0#u64))
-  function2 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
+  function0 := ok
+  function1 _ _ _ _ := ok (.Ok ())
+  function2 _ t _ := ok (t,(0#u32,0#u64))
+  function3 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
     else .from [⟨20#u64,12884901889#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac))))
-  function3 _ := ok true
-  function4 t v := match t with
+  function4 _ := ok true
+  function5 t v := match t with
     | .Full rows => ok (.Full (.from rows.val.reverse (by simp)),v)
     | t => ok (t,v)
-  function5 _ _ := ok (.Ok frameBytes)
-  function6 s _ := ok s
-  function7 _ _ := ok none
-  function8 _ _ _ := ok ()
+  function6 _ _ := ok (.Ok frameBytes)
+  function7 s _ := ok s
+  function8 _ _ := ok none
+  function9 _ _ _ := ok ()
 
 private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 
@@ -233,6 +234,28 @@ private def whole (section_ : Std.Usize) : Option (List Nat) :=
 
 def PinnedSection := whole 0#usize
 def FrameSection := whole 1#usize
+
+/-- The records 1 with 2, 3 with 2 and 9, and 9 with 1, if symbol 9 has no section and each other one is in the section with its number. -/
+def ArmedGroup : Option (List (Nat × Nat × Nat) × List Nat) :=
+  let look (_ : Unit) (s : bald_input_types.SymbolId) : Result (Option InputSectionId) := ok (if s = 9#u32 then none else some ⟨0#u32,s⟩)
+  let call : core.ops.function.Fn Unit bald_input_types.SymbolId (Option InputSectionId) :=
+    ⟨⟨⟨look⟩,fun u s => do let o ← look u s; ok (o,u)⟩,look⟩
+  match (bald_gc_unwind.arm_records call (.new _) ⟨.from [1#u32,1#u32,2#u32,3#u32,2#u32,2#u32,9#u32,9#u32,1#u32,1#u32] (by simp; scalar_tac)⟩ ()).match with
+  | .ok g => some (g.fdes.val.map fun f => (f.func.section.val,f.lsda_start.val,f.lsda_len.val),g.lsdas.val.map (·.section.val))
+  | _ => none
+
+/-- The one group of the records 1 without names and 3 with 4. -/
+def CutRecords : Option (List (Nat × Nat)) :=
+  match (bald_gc_pre.record_groups 0#u32 (.from [1#u32,0#u32,3#u32,1#u32,4#u32] (by simp; scalar_tac))).match with
+  | .ok gs => some (gs.val.map fun g => (UScalar.val (ty := .U32) g.start,UScalar.val (ty := .U32) g.end))
+  | _ => none
+
+/-- Where each symbol of the file leads, and one past the end. The table has section 5 of file 0 for the global. -/
+def RecordTargets : Option (List (Option (Nat × Nat))) :=
+  [0#u32,1#u32,2#u32,3#u32,4#u32].mapM fun s => match (targets.record_target file 7#u32
+      (.from [8#u64] (by simp; scalar_tac),.from [0#u32,1#u32] (by simp; scalar_tac)) (.from [(6#u64 : Std.U64)] (by simp; scalar_tac)) s).match with
+    | .ok o => some (o.map fun s => (s.file.val,s.section.val))
+    | _ => none
 
 /-- Symbols 1 and 67, of which 67 is global 40, the marker of name 7. Its bit is the first of the second word. -/
 def MarkedRows : Option (List Nat) :=

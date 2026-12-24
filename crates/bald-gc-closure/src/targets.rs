@@ -1,9 +1,10 @@
 //! The GC target of each global symbol that a file refers to.
 
 use crate::GcTarget;
+use bald_gc_pre::dense_idx;
 use bald_gc_state::definition_section;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
+use bald_input_types::{FileId, FileRef, InputSectionId, ObjectFile, SectionId, SymbolId};
 use bald_parallel_write::prefetch_read;
 use bald_resolve_types::Definition;
 use rayon::iter::ParallelIterator;
@@ -196,4 +197,27 @@ fn defined_in(files: &[FileRef<'_>], definition: Definition, recorded: &[u32], s
         return Some(InputSectionId::new(r.file, SectionId::from_u32(recorded[slot] - 1)));
     }
     definition_section(files, definition)
+}
+
+/// The section that a symbol of `file`'s unwind records leads to. `targets`
+/// is what [`file_targets`] made of the bits in `referenced`, and `rank`
+/// counts those before each word.
+#[inline]
+pub fn record_target(
+    obj: &ObjectFile<'_>,
+    file: FileId,
+    (referenced, rank): (&[u64], &[u32]),
+    targets: &[GcTarget],
+    symbol: SymbolId,
+) -> Option<InputSectionId> {
+    let index = symbol.index();
+    if index >= obj.symbols.len() {
+        return None;
+    }
+    if index < obj.first_global {
+        return obj.sym_real_section(index).map(|section| InputSectionId::new(file, section));
+    }
+    // The records carry raw symbol indices, and the table is dense.
+    let dense = dense_idx(referenced, rank, index) as usize;
+    targets.get(dense).and_then(|target| target.section())
 }
