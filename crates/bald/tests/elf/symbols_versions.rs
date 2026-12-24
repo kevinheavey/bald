@@ -3040,10 +3040,18 @@ fn undefined_symbols_named_only_by_r_none_are_errors_but_on_arm_in_ld_lld() {
     let start = ".globl _start\n_start: ret\n.globl nosuch\n.reloc ., R_X86_64_NONE, nosuch\n";
     let none = t.object("none.s", start);
     let abs = t.object("abs.s", &format!("{start}.reloc ., R_X86_64_64, nosuch\n"));
+    let unwind =
+        ".globl _start\n_start: ret\n.section .eh_frame,\"a\",@progbits\n.reloc ., R_X86_64_NONE, nosuch\n.long 0\n";
+    let unwind = t.object("unwind.s", unwind);
     let bald_lld = stage_lld(&t);
-    for (linker, object, ok) in
-        [(&bald_lld, &none, false), (&bald_lld, &abs, false), (&bald_bfd_executable(), &none, false)]
-    {
+    for (linker, object, ok) in [
+        (&bald_lld, &none, false),
+        (&bald_lld, &abs, false),
+        (&bald_bfd_executable(), &none, false),
+        // LLD passes over NONE in .eh_frame, GNU ld does not.
+        (&bald_lld, &unwind, true),
+        (&bald_bfd_executable(), &unwind, false),
+    ] {
         let out = Command::new(linker).args(["-static", "-o"]).arg(t.path("out")).arg(object).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.success(), ok, "{}: {stderr}", linker.display());

@@ -200,8 +200,13 @@ fn relocated_references(
 ) {
     let dead = discarded || has_discarded && all_records_dead(inputs, file, object, section, relocations);
     let has_records = inputs.ld_lld && !dead && is_eh_frame(object, section);
+    // LLD reads .eh_frame record by record and passes over NONE relocations.
+    let passes_none = inputs.ld_lld && object.section_name(&object.sections[section]) == b".eh_frame";
     let mut records = None;
     for relocation in relocations {
+        if passes_none && relocation.rtype() == 0 {
+            continue;
+        }
         let Some(global) = candidate_of(inputs, file, object, &relocation) else { continue };
         if has_records && records.is_none() {
             records = Some(lld_dead_records(inputs, file, object, section, relocations));
