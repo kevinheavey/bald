@@ -194,6 +194,23 @@ fn edited_outputs_relink_and_deleted_maps_are_restored() {
     relink(&t, &[&format!("--Map={map}")], Verdict::Null);
 }
 
+/// A small map is recorded before the build goes on, which may delete it.
+#[test]
+fn a_map_deleted_as_soon_as_the_link_returns_is_restored() {
+    let Some(t) = two_objects(&[]) else { return };
+    for index in 0..12 {
+        let output = format!("out{index}.wasm");
+        let map = t.path(&format!("map{index}.txt"));
+        let flag = format!("--Map={}", map.display());
+        assert_eq!(verdict(&t.link(&output, &[&flag])), Verdict::Full);
+        let moved = map.with_extension("moved");
+        std::fs::rename(&map, &moved).unwrap();
+        let again = t.link(&output, &[&flag]);
+        assert_eq!(verdict(&again), Verdict::Null, "{}", String::from_utf8_lossy(&again.stderr));
+        assert_eq!(std::fs::read(&map).unwrap(), std::fs::read(&moved).unwrap());
+    }
+}
+
 #[test]
 fn output_edits_that_restore_the_mtime_relink_in_full() {
     let Some(t) = two_objects(&[]) else { return };

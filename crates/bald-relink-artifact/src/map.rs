@@ -167,6 +167,17 @@ pub fn record(par: &Par, cache: CacheRead<'_>, generation: Generation, output: &
     }
 }
 
+/// [`record`] a small map before the build is released, as `keep` does: the
+/// build may delete or edit it at once. Whether it was small.
+pub fn record_at_once(par: &Par, cache: CacheRead<'_>, generation: Generation, output: &Path, map: &Path) -> bool {
+    let size = |path: &Path| std::fs::metadata(path).map_or(u64::MAX, |metadata| metadata.len());
+    let small = size(output).saturating_add(size(map)) <= AT_ONCE;
+    if small {
+        record(par, cache, generation, output, map);
+    }
+    small
+}
+
 /// [`record`] once the build is released. A map that is not the file it was
 /// before the release, whose [`identity`] is `written`, is another tool's.
 pub fn record_released(

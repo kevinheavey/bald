@@ -160,7 +160,12 @@ pub fn link(
             reuse.report();
         }
         bald_input_cache_store::settle_output_before_release(par, cache.commit(), done.is_some());
-        let written = opts.map.as_deref().and_then(bald_relink_artifact::map::identity);
+        let map = opts.map.as_deref().filter(|map| {
+            let generation = context.cache_recorder().next_generation();
+            let cache = cache.commit().read();
+            !bald_relink_artifact::map::record_at_once(par, cache, generation, &opts.module.output, map)
+        });
+        let written = map.and_then(bald_relink_artifact::map::identity);
         if let Some(completion) = done {
             let _ = bald_subprocess::notify_parent(completion);
         }
@@ -168,7 +173,7 @@ pub fn link(
         timer.phase("wasm-retain");
         // Seal the map before the cache is published: a link that starts
         // once it is, while this one still finishes, must find the map too.
-        if let Some(map) = &opts.map {
+        if let Some(map) = map {
             let (cache, output) = (cache.commit().read(), &opts.module.output);
             let generation = context.cache_recorder().next_generation();
             bald_relink_artifact::map::record_released(par, cache, generation, (output, map), written);
@@ -292,9 +297,8 @@ fn link_impl<'a>(
             object.import_constraints = keep;
         }
     }
-    // wasm-ld's --wrap redirects the references bound to the variant that held
-    // the name before LTO. When it loses, they reach the wrapper, not a
-    // trap, the selected variant's stay put, and __real_ reaches the trap.
+    // wasm-ld's --wrap redirects the references bound to the variant that held the name before LTO. When it loses,
+    // they reach the wrapper, not a trap, the selected variant's stay put, and __real_ reaches the trap.
     let (mut kept, mut trapped_reals) = (HashSet::new(), Vec::new());
     for (name, resolution) in variants {
         let split = resolution.wrapped_stub.is_some() && wrapped.names().contains(&name);
@@ -338,9 +342,8 @@ fn link_impl<'a>(
         bald_wasm_import_names::check_library_kinds(&libraries, &objects, &defs)?;
     }
     roots.retain(|name| !suppressed_exports.contains(name));
-    // LLD checks the original declarations before wrapping redirects them,
-    // after a call of another type reset the declarations met before it.
-    // A redirected reference then takes the wrapper's import attributes.
+    // LLD checks the original declarations before wrapping redirects them, after a call of another type reset the
+    // declarations met before it. A redirected reference then takes the wrapper's import attributes.
     if !opts.wrap.is_empty()
         && objects.iter().zip(&active).any(|(object, &active)| {
             active && object.import_constraints.iter().any(|&si| opts.wrap.contains(object.symbols[si].name))
