@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bring the branch `proofs` and `main` to one commit that holds both.
+"""Bring what is new on the branch `proofs` to `main`, and the other way round.
 
     scripts/roll-up.py              # merge, check and push
     scripts/roll-up.py --no-push    # merge and check
@@ -7,9 +7,9 @@
 
 Run it in a clean worktree of its own: it leaves a detached HEAD at the merge. It merges `main` into `proofs`, runs
 the quick commit checks, compiles all test targets, and runs the tests of the crates that either side changed since
-the last roll-up. Then it pushes the merge to both branches at once. If one has moved meanwhile, it takes in the
-new commits and tests only the crates that these change. The proof suites run apart from this
-(scripts/changed-proofs.py). It never forces a push.
+the last roll-up. Then it pushes the merge to `main`, and to `proofs` unless that has moved: what came to it during
+the tests waits for the next roll-up. If `main` has moved, it takes in the new commits and tests only the crates that
+these change. The proof suites run apart from this (scripts/changed-proofs.py). It never forces a push.
 """
 
 import argparse
@@ -118,36 +118,37 @@ def main():
     args = parser.parse_args()
     if git("status", "--porcelain", "--untracked-files=no"):
         sys.exit("roll-up: the worktree has changes")
-    # What has passed the checks, as the pair of commits that went into it.
-    tested = None
+    git("fetch", "-q", "origin", *BRANCHES)
+    proofs, main_ = (git("rev-parse", f"origin/{name}") for name in BRANCHES)
+    if proofs == main_:
+        return print("roll-up: both branches are the same")
+    git("checkout", "-q", "--detach", proofs)
+    base = git("merge-base", proofs, main_)
+    changes = [changed(base, proofs), changed(base, main_)]
     for _ in range(6):
-        git("fetch", "-q", "origin", *BRANCHES)
-        proofs, main_ = (git("rev-parse", f"origin/{name}") for name in BRANCHES)
-        if proofs == main_:
-            return print("roll-up: both branches are the same")
-        if tested != (proofs, main_):
-            git("checkout", "-q", "--detach", proofs)
-            merge = git("merge", "-m", "Merge main into proofs\n\nStream: 107", main_, check=False)
-            if merge.returncode:
-                sys.exit(f"roll-up: resolve this, commit, push to proofs and run again\n{merge.stdout}")
-            head = git("rev-parse", "HEAD")
-            if tested:
-                changes = [changed(tested[0], proofs), changed(tested[1], main_)]
-            else:
-                base = git("merge-base", proofs, main_)
-                changes = [changed(base, proofs), changed(base, main_)]
-            crates, targets, lost = ({*a, *b} for a, b in zip(*changes))
-            if lost:
-                print("roll-up: no known test target for", ", ".join(sorted(lost)))
-            check(crates, targets, set(args.allow))
-            tested = (proofs, main_)
+        merge = git("merge", "-m", "Merge main into proofs\n\nStream: 107", main_, check=False)
+        if merge.returncode:
+            sys.exit(f"roll-up: resolve this, commit, push to proofs and run again\n{merge.stdout}")
+        head = git("rev-parse", "HEAD")
+        crates, targets, lost = (set().union(*parts) for parts in zip(*changes))
+        if lost:
+            print("roll-up: no known test target for", ", ".join(sorted(lost)))
+        check(crates, targets, set(args.allow))
         if args.no_push:
             return print(f"roll-up: {head} passes, not pushed")
-        push = git("push", "--atomic", "origin", *(f"{head}:refs/heads/{name}" for name in BRANCHES), check=False)
+        push = git("push", "origin", f"{head}:refs/heads/main", check=False)
         if not push.returncode:
-            return print(f"roll-up: pushed {head} to proofs and main")
-        print(push.stdout, flush=True)
-    sys.exit("roll-up: the branches moved each time")
+            # What came to proofs during the tests waits for the next roll-up.
+            both = not git("push", "origin", f"{head}:refs/heads/proofs", check=False).returncode
+            return print(f"roll-up: pushed {head} to main" + (" and proofs" if both else ", proofs has moved"))
+        # Take in only what is new on main. The rest has passed.
+        git("fetch", "-q", "origin", "main")
+        old, main_ = main_, git("rev-parse", "origin/main")
+        if old == main_:
+            sys.exit(f"roll-up: cannot push to main\n{push.stdout}")
+        print("roll-up: main has moved", flush=True)
+        changes = [changed(old, main_)]
+    sys.exit("roll-up: main moved each time")
 
 
 if __name__ == "__main__":
