@@ -12,8 +12,10 @@ use bald_elf_types::{
     Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_NULL, SHT_REL, SHT_RELA,
 };
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_script_flags::list::{Entry, List, START};
 use bald_script_claim::Claim;
 use bald_script_sections::{Command, SecCommand, Sections};
+use std::cell::LazyCell;
 
 // The bfd section flags ld compares.
 const CONTENTS: u32 = 1 << 0;
@@ -108,14 +110,6 @@ impl Class {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Entry {
-    /// A script command, by index.
-    Command(usize),
-    /// An orphan, by output section index.
-    Orphan(OutputSectionId),
-}
-
 /// What ld knows about an output section statement while placing orphans:
 /// its flags, its ELF type once it has an output section (`SHT_NULL` for
 /// one only data commands made), and whether input sections went into it.
@@ -166,8 +160,10 @@ pub fn positions(
     // The side table retains the first contributing input's order, including
     // inputs rebuilt as backend sections after the ordinary output list.
     let mut input_order = vec![usize::MAX; outsecs.len()];
-    for (rank, (id, _)) in input_types.iter().enumerate() {
+    let mut input_type = vec![None; outsecs.len()];
+    for (rank, (id, kind)) in input_types.iter().enumerate() {
         input_order[id.index()] = rank;
+        input_type[id.index()].get_or_insert(*kind);
     }
     orphans.sort_by_key(|(id, _)| input_order[*id]);
     // BFD creates .dynamic before its backend's GOT tables. Placeholder
@@ -181,7 +177,8 @@ pub fn positions(
     }
     // Property-note hosts retain NOTE type even after leading script data.
     // Build-id hosts acquire their input type only after orphan placement.
-    let made = || outsecs.iter().filter(|input| input.backend_metadata.produced() && input.size != 0);
+    let produced: Vec<_> = outsecs.iter().filter(|input| input.backend_metadata.produced()).collect();
+    let made = || produced.iter().copied().filter(|input| input.size != 0);
     let claimed = |input: &OutputSection| match sc.claim_linker_made(&input.name) {
         Some(bald_script_sections::Place::Into { rank, .. }) => commands.iter().position(|command| {
             matches!(command, Command::Output(output) if output.body.iter()
@@ -213,8 +210,6 @@ pub fn positions(
             hosted.push((command, flags, sh_type));
         }
     }
-    let input_type =
-        |oi: OutputSectionId| input_types.iter().find(|(section, _)| *section == oi).map(|(_, kind)| *kind);
     let input_flags = |index: OutputSectionId| {
         let flags = flags_of(&outsecs[index]);
         if input_writable.binary_search(&index).is_ok() { flags & !READONLY } else { flags }
@@ -225,7 +220,7 @@ pub fn positions(
                 let o = &outsecs[oi];
                 return Some(Statement {
                     flags: flags_of(o),
-                    sh_type: Some(input_type(oi).unwrap_or_else(|| made_type(arch, o, o.sh_type))),
+                    sh_type: Some(input_type[oi.index()].unwrap_or_else(|| made_type(arch, o, o.sh_type))),
                     inputs: true,
                 });
             }
@@ -270,7 +265,7 @@ pub fn positions(
         let created = body.iter().any(|c| matches!(c, SecCommand::Assign(_) | SecCommand::Fill(_)));
         let unplaced = Statement { flags: if created { 0 } else { named }, sh_type: None, inputs: false };
         let Some(oi) = command_sections.get(command).copied().flatten() else {
-            if let Some(made) = outsecs.iter().find(|o| o.name.as_ref() == name && o.backend_metadata.produced()) {
+            if let Some(made) = produced.iter().find(|o| o.name.as_ref() == name) {
                 return Some(Statement { flags: flags_of(made), sh_type: Some(made.sh_type), inputs: true });
             }
             return Some(unplaced);
@@ -283,7 +278,7 @@ pub fn positions(
             .iter()
             .find(|(index, _)| *index == command)
             .map(|(_, sh_type)| *sh_type)
-            .or_else(|| input_type(oi))
+            .or(input_type[oi.index()])
             .or_else(|| hosted.map(|&(.., sh_type)| sh_type))
             .or_else(|| o.script_input_type().map(|kind| if unfed { made_type(arch, o, kind) } else { kind }))
         {
@@ -318,16 +313,24 @@ pub fn positions(
         Some(unplaced)
     };
 
-    let mut list: Vec<Entry> = (0..commands.len()).map(Entry::Command).collect();
-    let mut class_anchor: [Option<Entry>; 7] = [None; 7];
-    let mut class_last: [Option<Entry>; 7] = [None; 7];
+    let mut list = List::new(commands.len());
+    let mut class_anchor: [Option<usize>; 7] = [None; 7];
+    let mut class_last: [Option<usize>; 7] = [None; 7];
     for (index, class) in CLASSES.iter().enumerate() {
         if let Some((name, _)) = class.anchor() {
             class_anchor[index] = (commands.iter().enumerate())
                 .position(|(ci, c)| matches!(c, Command::Output(os) if os.name.as_bytes() == name) && !sc.dropped(ci))
-                .map(Entry::Command);
+                .map(List::command);
         }
     }
+    // Where the script's relocation outputs start, if it places those of the PLT.
+    let relocations = LazyCell::new(|| {
+        let plt = commands.iter().position(|command| {
+            matches!(command, Command::Output(output) if matches!(output.name.as_bytes(), b".rela.plt" | b".rel.plt"))
+        })?;
+        let rel = |&ci: &usize| statement_of(Entry::Command(ci)).is_some_and(|s| s.inputs && is_rel(s.sh_type));
+        Some(List::command((0..plt).find(rel).unwrap_or(plt)))
+    });
     let mut note_group = false;
     let mut dynamic_last = None;
     for (oi, o) in orphans {
@@ -337,9 +340,9 @@ pub fn positions(
         // Its insertion cursor also controls later ordinary orphans of that class.
         let named_hold = |class: usize, name: &[u8]| {
             class_anchor[class].is_some()
-                || list
-                    .iter()
-                    .any(|entry| matches!(entry, Entry::Orphan(index) if outsecs[*index].name.as_ref() == name))
+                || list.nodes().any(
+                    |node| matches!(list.entry(node), Entry::Orphan(index) if outsecs[index].name.as_ref() == name),
+                )
         };
         let class = if class == Class::Interp && !named_hold(6, b".interp") {
             if named_hold(1, b".rodata") { Class::Rodata } else { Class::Text }
@@ -348,7 +351,6 @@ pub fn positions(
         };
         let ci = CLASSES.iter().position(|c| *c == class).unwrap_or(0);
         let id = OutputSectionId::from_usize_unchecked(oi);
-        let entry = Entry::Orphan(id);
         // The unwind header alone looks for its place with its final type.
         let sh_type = if *o.name == *b".eh_frame_hdr" { o.sh_type } else { made_type(arch, o, o.sh_type) };
         let mut after = class_last[ci].or(class_anchor[ci]).or_else(|| {
@@ -383,46 +385,42 @@ pub fn positions(
         if class == Class::Rel
             && o.size != 0
             && !matches!(o.name.as_ref(), b".rela.plt" | b".rel.plt" | b".rela.iplt" | b".rel.iplt")
-            && let Some(plt) = list.iter().position(|entry| {
-                matches!(entry, Entry::Command(index) if matches!(&commands[*index],
-                    Command::Output(output) if matches!(output.name.as_bytes(), b".rela.plt" | b".rel.plt")))
-            })
+            && let Some(first) = *relocations
         {
             // As GNU ld, the run starts before the script's first relocation
             // output, so DT_RELA's one range covers the split records.
-            let rel = |entry: &Entry| statement_of(*entry).is_some_and(|s| s.inputs && is_rel(s.sh_type));
-            let plt =
-                list[..plt].iter().position(|entry| matches!(entry, Entry::Command(_)) && rel(entry)).unwrap_or(plt);
-            let previous = list[..plt].iter().rev().copied().find(|entry| match entry {
+            let previous = list.before(first).find(|&node| match list.entry(node) {
                 Entry::Orphan(_) => true,
-                Entry::Command(index) => matches!(&commands[*index], Command::Output(_) | Command::Discard(_)),
+                Entry::Command(index) => matches!(&commands[index], Command::Output(_) | Command::Discard(_)),
             });
-            at = at.min(insert_after(&list, commands, previous, &statement_of));
+            at = list.earlier(at, insert_after(&list, commands, previous, &statement_of));
         }
 
         // The named rodata hold precedes notes already orphaned into its
         // class, independently of which input object supplied them first.
-        if o.name.as_ref() == b".rodata"
-            && !script_names(b".interp")
-            && let Some(first_note) = list
-                .iter()
-                .position(|entry| matches!(entry, Entry::Orphan(index) if outsecs[*index].sh_type == SHT_NOTE))
-        {
-            at = at.min(first_note);
+        if o.name.as_ref() == b".rodata" && !script_names(b".interp") {
+            let is_note =
+                |&node: &usize| matches!(list.entry(node), Entry::Orphan(index) if outsecs[index].sh_type == SHT_NOTE);
+            let next = list.after(at).next();
+            if let Some(note) = list.nodes().take_while(|&node| Some(node) != next).find(is_note) {
+                at = list.before(note).next().unwrap_or(START);
+            }
         }
         // GNU records this cursor only after placing a note among existing
         // notes. A later non-note skips every remaining note, even across a
         // script separator, if its insertion cursor points into that group.
-        let is_note = |entry| statement_of(entry).is_some_and(|s| s.sh_type == Some(SHT_NOTE) && s.flags & LOAD != 0);
+        let is_note = |&node: &usize| {
+            statement_of(list.entry(node)).is_some_and(|s| s.sh_type == Some(SHT_NOTE) && s.flags & LOAD != 0)
+        };
         if note_group
             && o.name.as_ref() != b".rodata"
             && o.sh_type != SHT_NOTE
-            && list.get(at).is_some_and(|&entry| is_note(entry))
-            && let Some(&last) = list.iter().skip(at).rfind(|&&entry| is_note(entry))
+            && list.after(at).next().is_some_and(|node| is_note(&node))
+            && let Some(last) = list.after(at).filter(is_note).last()
         {
             at = insert_after(&list, commands, Some(last), &statement_of);
         }
-        list.insert(at, entry);
+        let entry = list.insert(at, id);
         if dynamic_header {
             dynamic_last = Some(entry);
         }
@@ -432,8 +430,8 @@ pub fn positions(
     let mut out = vec![None; outsecs.len()];
     let mut anchor: i64 = -1;
     let mut position = 0u32;
-    for entry in list {
-        match entry {
+    for node in list.nodes() {
+        match list.entry(node) {
             Entry::Command(ci) => {
                 anchor = ci as i64;
                 position = 0;
@@ -449,23 +447,24 @@ pub fn positions(
 
 // GNU ld's lang_insert_orphan groups loaded notes by descending alignment.
 fn note_anchor(
-    list: &[Entry],
+    list: &List,
     statement_of: &impl Fn(Entry) -> Option<Statement>,
     outsecs: &[OutputSection],
     command_sections: &[Option<OutputSectionId>],
     alignment: u64,
-) -> Option<Option<Entry>> {
+) -> Option<Option<usize>> {
     let mut first = None;
     let mut previous = None;
     let mut before_first = None;
     let mut after = None;
-    for &entry in list {
+    for node in list.nodes() {
+        let entry = list.entry(node);
         let Some(statement) = statement_of(entry).filter(|statement| statement.sh_type.is_some()) else {
             continue;
         };
         if statement.sh_type == Some(SHT_NOTE) && statement.flags & LOAD != 0 {
             if first.is_none() {
-                first = Some(entry);
+                first = Some(node);
                 before_first = previous;
             }
             let section = match entry {
@@ -473,12 +472,12 @@ fn note_anchor(
                 Entry::Orphan(section) => Some(section),
             };
             if section.is_some_and(|section| outsecs[section].align >= alignment) {
-                after = Some(entry);
+                after = Some(node);
             }
         } else if first.is_some() {
             break;
         }
-        previous = Some(entry);
+        previous = Some(node);
     }
     first.map(|_| after.or(before_first))
 }
@@ -487,56 +486,55 @@ fn note_anchor(
 /// list that an orphan with these flags may follow. `typed` compares ELF
 /// types too, as ld does before retrying without.
 fn find_by_flags<const TYPED: bool>(
-    list: &[Entry],
+    list: &List,
     statement_of: &dyn Fn(Entry) -> Option<Statement>,
     flags: u32,
     sh_type: u32,
-) -> Option<Entry> {
+) -> Option<usize> {
     bald_layout_script_flags::placement::find(
-        list,
-        &|entry| statement_of(entry).map(|statement| (statement.flags, statement.sh_type)),
+        &list.nodes().collect::<Vec<_>>(),
+        &|node| statement_of(list.entry(node)).map(|statement| (statement.flags, statement.sh_type)),
         flags,
         sh_type,
         TYPED,
     )
 }
 
-/// ld's `insert_os_after`: the list position just past `after` (the start
-/// of the list for none) and the assignments behind it — but before an
-/// assignment to `.`, which sets up the next section's address. With no
-/// anchor, the first assignment to `.` (the image's start) stays in front.
+/// ld's `insert_os_after`: the place just past `after` (the start of the
+/// list for none) and the assignments behind it — but before an assignment to
+/// `.`, which sets up the next section's address. With no anchor, the first
+/// assignment to `.` (the image's start) stays in front.
 fn insert_after(
-    list: &[Entry],
+    list: &List,
     commands: &[Command],
-    after: Option<Entry>,
+    after: Option<usize>,
     statement_of: &dyn Fn(Entry) -> Option<Statement>,
 ) -> usize {
-    let start = match after.and_then(|after| list.iter().position(|e| *e == after)) {
-        Some(p) => p + 1,
-        None => 0,
-    };
     let mut ignore_first = after.is_none();
     let mut dot_assignment = None;
-    for (i, &entry) in list.iter().enumerate().skip(start) {
+    let mut at = after.unwrap_or(START);
+    for node in list.after(at) {
+        let entry = list.entry(node);
         match entry {
             Entry::Command(ci) => match &commands[ci] {
                 Command::Assign(a) => {
                     if a.is_dot() && dot_assignment.is_none() {
                         if !ignore_first {
-                            dot_assignment = Some(i);
+                            dot_assignment = Some(at);
                         }
                         ignore_first = false;
                     }
                 }
                 Command::Assert(..) => {}
                 Command::Output(_) | Command::Discard(_) => {
-                    return next_section(i, dot_assignment, statement_of(entry));
+                    return next_section(at, dot_assignment, statement_of(entry));
                 }
             },
-            Entry::Orphan(_) => return next_section(i, dot_assignment, statement_of(entry)),
+            Entry::Orphan(_) => return next_section(at, dot_assignment, statement_of(entry)),
         }
+        at = node;
     }
-    list.len()
+    at
 }
 
 /// In front of the next section — or of the assignment to `.` before it, unless that section holds non-allocated input.
