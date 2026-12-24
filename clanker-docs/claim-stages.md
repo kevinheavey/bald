@@ -149,7 +149,8 @@ already open. That Bald opens the same files with the same options belongs to 12
   sections and their unwind records refer to. A section `x` belongs to that if a kept section uses `__start_x`, and of `.tm_clone_table` all parts stay or none. `Fits.home` and `Fits.closed` say this in the form that the later stages need.
 
 [SelectionOrder](../verification/SelectionOrder.lean) proves for the Lean linker's selection that each section comes once, in the order of the files and of their sections (`choose_distinct`,
-`choose_orderly`), if each input section has its place as its number (`Numbered`). That the readers of objects ensure this is not proved.
+`choose_orderly`), if each input section has its place as its number (`Numbered`).
+[SectionNumbers](../verification/SectionNumbers.lean) proves this for every command and disk (`program_numbered`): the reader numbers sections so, and all steps up to the selection keep it.
 
 `Chosen.Claim` leaves out the links that `System.beyond` names, and those whose relocations the Lean linker refuses.
 
