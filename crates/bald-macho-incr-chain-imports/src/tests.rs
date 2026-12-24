@@ -1,4 +1,4 @@
-use super::{Request, extend, set_strengths};
+use super::{Request, extend, forget, set_strengths};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_read::read_u32_le;
 
@@ -81,5 +81,22 @@ fn malformed_tables_leave_the_original_blob_untouched() {
         let old = blob.clone();
         assert!(extend(&mut blob, &[request(300, false)]).is_err());
         assert_eq!(blob, old);
+    }
+}
+
+#[test]
+fn a_forgotten_import_leaves_the_others_their_indices() {
+    for addend in [0, 300, 1 << 40] {
+        let mut blob = initial();
+        let other = |name| Request { name, ordinal: 2, weak: false, record_addend: addend };
+        assert_eq!(extend(&mut blob, &[other(b"_y"), other(b"_z")]).unwrap(), [1, 2]);
+        let names = |name: &str| rustc_hash::FxHashSet::from_iter([name.to_owned()]);
+        forget(&mut blob, &names("_y")).unwrap();
+        // The others are found where they were, and `_y` is not.
+        assert_eq!(extend(&mut blob, &[request(0, false), other(b"_z")]).unwrap(), [0, 2]);
+        assert_eq!(read_u32_le(&blob, 16), Some(3));
+        assert_eq!(extend(&mut blob, &[other(b"_y")]).unwrap(), [3]);
+        let all = rustc_hash::FxHashSet::from_iter(["_x", "_y", "_z"].map(str::to_owned));
+        assert!(forget(&mut blob, &all).is_err());
     }
 }

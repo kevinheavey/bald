@@ -195,12 +195,19 @@ pub fn plan(args: &LinkArgs<'_, '_>, positions: &[u32], end: usize) -> Plan {
         }
         plan.reads.push(Read { guard: None, name: target.as_str().into(), position, scan_position });
     }
+    // Where the first PROVIDE of each name is.
+    let mut provides = FxHashMap::default();
+    if !args.elf.dynamic.wrap_script_reads.is_empty() {
+        for (index, provide) in plan.provides.iter().enumerate().filter(|(_, p)| !p.unconditional) {
+            provides.entry(provide.name.clone()).or_insert(index);
+        }
+    }
     for (name, condition) in &args.elf.dynamic.wrap_script_reads {
         plan.late_names.push(name.clone());
         let read = Read { guard: None, name: name.clone(), position: end, scan_position: end };
         if let Some(condition) = condition {
-            if let Some(provide) = plan.provides.iter_mut().find(|p| !p.unconditional && &p.name == condition) {
-                provide.reads.push(read);
+            if let Some(&index) = provides.get(condition) {
+                plan.provides[index].reads.push(read);
             }
         } else {
             plan.reads.push(read);

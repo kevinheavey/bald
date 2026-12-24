@@ -614,11 +614,8 @@ impl<'a> Final<'a, '_> {
                 new.index = self.inputs.rows()[oi][index.0 as usize];
             } else if rel.kind == 9 {
                 let input_section = objects[oi].symbols[rel.index()].index as usize;
-                let input = objects[oi]
-                    .custom
-                    .iter()
-                    .find(|c| c.section == input_section)
-                    .context("missing relocation section")?;
+                let input = objects[oi].custom_at(input_section).context("missing relocation section")?;
+                let input = &objects[oi].custom[input];
                 if !self.custom_offsets.contains_key(&(oi, input_section)) {
                     return Ok(());
                 }

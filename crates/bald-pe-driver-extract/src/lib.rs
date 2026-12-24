@@ -261,10 +261,9 @@ pub fn add_next_pe_default_libraries<'a>(
         }
         added = true;
     }
-    match cache.missing.take() {
-        Some(error) if !added => anyhow::bail!("{error}"),
-        _ => Ok(added),
-    }
+    let missing = std::mem::take(&mut cache.missing);
+    anyhow::ensure!(added || missing.is_empty(), "{}", missing.join("\n\n"));
+    Ok(added)
 }
 
 /// [`Inputs`] with the extraction's fallbacks for the requesters: the

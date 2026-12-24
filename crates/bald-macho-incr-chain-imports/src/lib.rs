@@ -4,7 +4,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_read::{read_u32_le, read_u64_le};
 use bald_macho_chain_encoding::imports::{ImportFormat, ImportRow, read_import, set_weak};
 use bald_macho_chain_encoding::table::replace_imports;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 fn parse(raw: u32) -> Result<ImportFormat, &'static str> {
     ImportFormat::parse(raw).ok_or("unsupported chained-import format")
@@ -48,6 +48,42 @@ pub fn set_strengths(blob: &mut [u8], strengths: &FxHashMap<String, bool>) -> Re
         if let Some(&weak) = strengths.get(name) {
             let field = read_u32_le(blob, at).ok_or("bad chained imports")?;
             Le::put_at::<u32>(blob, at, set_weak(format, field, weak));
+        }
+    }
+    Ok(())
+}
+
+/// Make every record of `names`, which no pointer names any more, a copy of
+/// another import's. dyld looks up every record, used or not, and the image
+/// is to run where those names are missing; the other records keep their
+/// indices, which the image's pointers hold.
+pub fn forget(blob: &mut [u8], names: &FxHashSet<String>) -> Result<(), String> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    let read = |at| read_u32_le(blob, at).ok_or("bad chained imports");
+    let (imports, symbols, count) = (read(8)? as usize, read(12)? as usize, read(16)? as usize);
+    let format = parse(read(20)?)?;
+    let width = format.width();
+    let end = count.checked_mul(width).and_then(|n| imports.checked_add(n)).ok_or("chained import size overflows")?;
+    if imports < 28 || end > symbols || symbols > blob.len() {
+        return Err("chained-import ranges overlap".into());
+    }
+    let (mut gone, mut other) = (Vec::new(), None);
+    for at in (imports..end).step_by(width) {
+        let start = symbols + read_record(blob, at, format)?.name_offset as usize;
+        let rest = blob.get(start..).ok_or("bad chained import name")?;
+        let len = rest.iter().position(|&b| b == 0).ok_or("unterminated chained import name")?;
+        if std::str::from_utf8(&rest[..len]).is_ok_and(|name| names.contains(name)) {
+            gone.push(at);
+        } else {
+            other.get_or_insert(at);
+        }
+    }
+    if !gone.is_empty() {
+        let other = other.ok_or("no other import is left")?;
+        for at in gone {
+            blob.copy_within(other..other + width, at);
         }
     }
     Ok(())

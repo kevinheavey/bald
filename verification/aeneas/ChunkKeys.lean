@@ -78,21 +78,19 @@ private theorem bits_together (f g : Std.U64) (t u : Std.U32) : bits f t = bits 
     same_bit _ _ _ 31 (by decide) (by decide)] at split_
   unfold bits together
   rw [apart]
-  simp only [Bool.false_eq_true,ite_false,decide_eq_true_eq,split_,decide_eq_decide]
+  simp only [Bool.false_or,decide_eq_true_eq,split_,decide_eq_decide]
 
 /-- The bits of a key above its rule. -/
-def class_ (lld : Bool) (f : Std.U64) (t : Std.U32) : Nat := if lld then (decide (t = note)).toNat else bits f t
+def class_ (lld : Bool) (f : Std.U64) (t : Std.U32) : Nat := if lld then 0 else bits f t
 
 theorem key_exact (r : Rank) (t : Std.U32) (f : Std.U64) (lld : Bool) :
     ∃ k, lookup.rank_key r t f lld = ok k ∧ k.val = 2^32 * class_ lld f t + (number r).val := by
   have low : (number r).val < 2^32 := (number r).hBounds
-  obtain ⟨c,high,cv⟩ : ∃ c : Std.U8, (if lld then ok (core.convert.num.FromU8Bool.from (t = bald_elf_types.SHT_NOTE))
+  obtain ⟨c,high,cv⟩ : ∃ c : Std.U8, (if lld then ok 0#u8
       else bald_layout_section_init.compatibility f t) = ok c ∧ c.val = class_ lld f t := by
     cases lld
     · exact compatibility_exact f t
-    · refine ⟨_,rfl,?_⟩
-      simp only [class_,ite_true,note,bald_elf_types.SHT_NOTE]
-      by_cases d : t = 7#u32 <;> simp only [d,decide_true,decide_false] <;> rfl
+    · exact ⟨_,rfl,rfl⟩
   have rule : ∃ o i, bald_layout_bin_script.ContribRank.spec r = ok o ∧
       core.option.Option.map_or lookup.rank_key.closure.Insts.CoreOpsFunctionFnOnceTupleInputSpecIdU64 o 0#u64 () = ok i ∧
       i.val = (number r).val := by
@@ -137,8 +135,7 @@ theorem classes_exact (lld : Bool) (f g : Std.U64) (t u : Std.U32) :
     class_ lld f t = class_ lld g u ↔ together lld f t g u = true := by
   cases lld
   · exact bits_together f g t u
-  · simp only [class_,together,ite_true,decide_eq_true_eq]
-    by_cases d : t = note <;> by_cases d' : u = note <;> simp [d,d']
+  · simp [class_,together]
 
 /-- Keys agree exactly if the rules and the classes do. -/
 theorem keys_exact {a b : Rank} {t u : Std.U32} {f g : Std.U64} {lld : Bool} {j k : Std.U64}

@@ -25,6 +25,8 @@ pub struct LayoutEnv<'a> {
     pub asserts: Option<&'a std::cell::RefCell<Vec<Vec<u8>>>>,
     pub body: &'a FxHashMap<Vec<u8>, (u64, SymbolSection)>,
     pub outsecs: &'a [OutputSection],
+    /// Finds `outsecs` by name.
+    pub names: &'a bald_layout_script_empty::names::SectionNames,
     pub placed: &'a [bool],
     pub regions: &'a [Region],
     pub prev: &'a FxHashMap<Vec<u8>, SectionSnapshot>,
@@ -165,15 +167,7 @@ impl LayoutEnv<'_> {
             && self.self_only(name)
     }
     fn self_only(&self, name: &[u8]) -> bool {
-        use bald_script_sections::{Command, SecCommand};
-        let reads = |a: &bald_script_expr::Assign| a.name.as_bytes() != name || a.expr.reads_value(name);
-        !self.sc.cli_defined.contains(false, name)
-            && self.sc.effective_assignments().any(|a| a.name.as_bytes() == name)
-            && self.sc.commands().iter().all(|command| match command {
-                Command::Assign(a) => reads(a),
-                Command::Output(o) => o.body.iter().all(|c| !matches!(c, SecCommand::Assign(a) if !reads(a))),
-                Command::Discard(_) | Command::Assert(..) => true,
-            })
+        !self.sc.cli_defined.contains(false, name) && self.sc.assigns_from_itself(name)
     }
     pub fn capture_type_choice(
         &self,
@@ -227,11 +221,11 @@ impl LayoutEnv<'_> {
         .flatten()
     }
     fn placed_section(&self, name: &[u8]) -> Option<&OutputSection> {
-        self.outsecs
-            .iter()
-            .zip(self.placed)
-            .find(|(o, p)| **p && o.script_name_primary && o.name.as_ref() == name)
-            .map(|(o, _)| o)
+        self.named(name, |index| self.placed.get(index) == Some(&true) && self.outsecs[index].script_name_primary)
+    }
+    /// The first output section of this name that `accept` takes.
+    fn named(&self, name: &[u8], accept: impl Fn(usize) -> bool) -> Option<&OutputSection> {
+        self.names.find(self.outsecs, name, accept).map(|index| &self.outsecs[index])
     }
 }
 #[inline(always)]
@@ -293,7 +287,7 @@ impl BaseEnv for LayoutEnv<'_> {
     }
     fn defers(&self, name: &[u8]) -> bool {
         // Forward reads defer during convergence; names still missing after settling fail.
-        self.asserts.is_some() && self.sc.symbols().iter().any(|(n, _, _)| *n == name) && !self.self_read(name, false)
+        self.asserts.is_some() && self.sc.assigns(name) && !self.self_read(name, false)
     }
     fn note_assert(&self, msg: &[u8]) -> bool {
         match self.asserts {
@@ -398,9 +392,8 @@ impl BaseEnv for LayoutEnv<'_> {
         self.sc.lld || !self.sc.z.norelro && self.sc.marks_relro_end()
     }
     fn section_identity(&self, name: &[u8]) -> bald_script_env::SectionRef {
-        self.outsecs
-            .iter()
-            .position(|output| output.script_name_primary && output.name.as_ref() == name)
+        self.names
+            .find(self.outsecs, name, |index| self.outsecs[index].script_name_primary)
             .map_or_else(|| name.into(), |index| bald_script_env::SectionRef::Output(index as u32))
     }
     fn section_ref(&self, section: &bald_script_env::SectionRef) -> Option<(u64, u64)> {
@@ -434,11 +427,8 @@ impl BaseEnv for LayoutEnv<'_> {
     fn section_exists(&self, name: &[u8]) -> bool {
         // `ALIGNOF(NEXT_SECTION)` names whatever section comes next.
         self.prev.contains_key(name)
-            || self
-                .outsecs
-                .iter()
-                .any(|o| o.name.as_ref() == name)
-            || if self.sc.lld { self.sc.names().any(|n| n == name) } else { self.sc.output(name).is_some() }
+            || self.named(name, |_| true).is_some()
+            || if self.sc.lld { self.sc.describes(name) } else { self.sc.output(name).is_some() }
             // Always-made backend sections exist even when no optional section was retained.
             || self.empty.made_align(name).is_some()
     }
@@ -471,9 +461,8 @@ impl BaseEnv for LayoutEnv<'_> {
         }
         if self.sc.lld
             && self
-                .outsecs
-                .iter()
-                .any(|o| o.name.as_ref() == name && o.flags & bald_elf_types::SHF_TLS != 0 && o.is_nobits())
+                .named(name, |i| self.outsecs[i].flags & bald_elf_types::SHF_TLS != 0 && self.outsecs[i].is_nobits())
+                .is_some()
         {
             let has_load = if self.sc.phdrs().is_empty() {
                 false
@@ -532,9 +521,7 @@ impl BaseEnv for LayoutEnv<'_> {
         }
         let made = self.empty.made_align(name);
         let defaults = self.sc.default_precedes || self.sc.insert().is_some();
-        self.outsecs
-            .iter()
-            .find(|o| o.name.as_ref() == name)
+        self.named(name, |_| true)
             .map(|o| bald_layout_script_bounds::alignment(o, made, defaults))
             .or_else(|| self.empty.alignments.get(name).copied())
             .or(made)
@@ -547,7 +534,7 @@ impl BaseEnv for LayoutEnv<'_> {
                 )
             })
             // Listed but not reached yet: the next pass has it.
-            .or_else(|| self.sc.names().any(|n| n == name).then_some(u64::from(self.sc.lld)))
+            .or_else(|| self.sc.describes(name).then_some(u64::from(self.sc.lld)))
     }
     fn note_headers_read(&self) {
         self.headers_used.set(true);

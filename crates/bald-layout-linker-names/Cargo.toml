@@ -1,0 +1,22 @@
+[package]
+name = "bald-layout-linker-names"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-elf-ppc64.workspace = true
+bald-elf-reserved-symbols.workspace = true
+bald-elf-types.workspace = true
+bald-layout-assign-state.workspace = true
+bald-layout-assign-symbols.workspace = true
+bald-layout-symbol-range.workspace = true
+bald-resolve-types.workspace = true
+
+[lints]
+workspace = true

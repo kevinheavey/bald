@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-elf.workspace = true
+bald-elf-types.workspace = true
 bald-fast-relink-plan.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-name.workspace = true

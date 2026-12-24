@@ -3,9 +3,11 @@
 mod archive_constructor_selection;
 mod binding_safety;
 mod binding_tables;
+mod codegen_units;
 mod data_growth;
 mod data_in_code;
 mod dead_code_patches;
+mod dylib_changes;
 mod export_list_patches;
 mod image_uuid_policy;
 mod init_offsets_patches;
@@ -24,6 +26,7 @@ mod pc_capture;
 mod pc_forms;
 mod plain_after_placement;
 mod reexport_discovery;
+mod released_imports;
 mod resolved_tbd_cache;
 mod roots_and_requirements;
 mod selector_stubs;
@@ -36,6 +39,7 @@ mod symbol_table_patches;
 mod tbd_stub_cache;
 mod unloaded_input_selection;
 mod unplaced_input_safety;
+mod unseen_functions;
 mod unwind_info_patches;
 
 fn dylib_command(arm: bool, install: &str) -> std::process::Command {

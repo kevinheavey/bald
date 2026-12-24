@@ -801,10 +801,7 @@ pub fn write<'link>(
     }
     if sh4 {
         plan.out_relas.iter_mut().flatten().for_each(|r| {
-            // Relaxable short branches use an explicit target offset.
-            if r.rtype() != bald_elf_sh4::R_SH_IND12W {
-                r.r_addend = 0;
-            }
+            r.r_addend = bald_elf_sh4::record_addend(r.rtype(), r.r_addend, r.r_addend);
         });
     }
     bald_output_rel_metadata::write(bin, &layout.payload.sections, note_offsets, arch, options.lld, &mut output)?;
@@ -833,8 +830,14 @@ pub fn write<'link>(
     if stats && cached {
         output.report();
     }
-    if compress.is_none() && !bald_execution::embedded() {
-        // The process exits next, which unmaps the view faster.
+    let forked = bald_input_cache_io::output_digest::forked();
+    if compress.is_none() && forked && !cfg!(target_os = "macos") {
+        // The build waits for this link no longer than its release, and the
+        // process's exit unmaps the view faster. Without a fork the link must
+        // let go of the output itself: the kernel can count it as open for a
+        // while after the exit, and the next link then cannot patch it. On
+        // macOS the unmap moves the output's times, so it must precede their
+        // record.
         std::mem::forget((output, plan));
     } else if let Some(image) = compress
         .map(|scheme| {

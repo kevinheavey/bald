@@ -313,6 +313,7 @@ where
             && opts.image.control.section_order.is_empty()
             && opts.image.control.section_align.is_empty(),
         noinhibit_exec: opts.image.noinhibit_exec,
+        gold: opts.image.gold,
         arch,
         pie: opts.image.pie,
         pack_relative_relocs: opts.dynamic.pack_relative_relocs,

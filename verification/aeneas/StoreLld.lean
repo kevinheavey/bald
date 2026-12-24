@@ -18,11 +18,11 @@ def lld : Lookup where
   Key := Slice Std.U8
   same := inferInstance
   lld := true
-  get := fun out x => out.get_sec_for x.called x.flags x.seen true
+  get := fun out x => out.get_sec_for x.called x.look x.seen true
   key := fun x => x.called
   keyOf := fun s => s.name
   kind := fun x => x.seen
-  Fit := fun x => x.seen = 8#u32 → x.kind = 8#u32
+  Fit := fun x => (x.seen = 8#u32 → x.kind = 8#u32) ∧ x.look.bv &&& spread.bv ||| x.flags.bv &&& spread.bv = x.flags.bv &&& spread.bv
 
 /-- The type of a section after an input of type `t`. -/
 def merged (s : OutputSection) (t : Std.U32) : OutputSection := {s with sh_type := if s.sh_type = t then s.sh_type else 1#u32}
@@ -121,8 +121,8 @@ private theorem set_names (l : List OutputSection) (i : Nat) (s t : OutputSectio
   · rfl
 
 theorem lld_rule : Rule lld := by
-  refine ⟨fun out past x st room fit => ?_,fun _ _ _ _ t _ => t.called,fun _ fit h => fit h⟩
-  rcases get_lld out x.called x.flags x.seen st.table st.mode room with ⟨i,s,v,b,at_,run,is⟩ | ⟨b,i,mid,run,⟨here,mode,⟨s,secs,fresh⟩,table⟩⟩
+  refine ⟨fun out past x st room fit => ?_,fun _ _ _ _ _ t _ => t.called,fun _ fit h => fit.1 h⟩
+  rcases get_lld out x.called x.look x.seen st.table st.mode room with ⟨i,s,v,b,at_,run,is⟩ | ⟨b,i,mid,run,⟨here,mode,⟨s,secs,fresh⟩,table⟩⟩
   · obtain ⟨low,here,_⟩ := bound_low st.table b
     obtain ⟨low',same⟩ := List.getElem?_eq_some_iff.mp at_
     have called : s.name = x.called := by rw [same] at here; simpa [named] using here
@@ -131,7 +131,7 @@ theorem lld_rule : Rule lld := by
     have in_ : x.called ∈ lld.keys out := List.mem_map.mpr ⟨s,List.mem_of_getElem? at_,called⟩
     refine ⟨i,_,merged s x.seen,run,⟨fun n => ?_,fun u mem => ?_⟩,rfl,by rw [show ({out with secs := v} : OutSecs).secs.val = v.val from rfl,is]; simp,?_,
       by rw [show ({out with secs := v} : OutSecs).secs.val = v.val from rfl,is]; simp [low],⟨h.packed,h.align,fun e => ?_,fun all last => ?_,by rw [← h.flags]; rfl⟩,
-      called,fun k u ne e => ?_⟩
+      called,fun k u ne e => ?_,grows_set (i := i.val) (s := s) (t := merged s x.seen) is at_ rfl⟩
     · have named_ : ∀ l : List OutputSection, l.findIdx? (named n) = (l.map (·.name)).findIdx? (fun m => decide (m = n)) :=
         fun l => by rw [List.findIdx?_map]; rfl
       show (bound out n).map _ = v.val.findIdx? _
@@ -160,20 +160,21 @@ theorem lld_rule : Rule lld := by
       have := f u mem
       rw [named,show u.name = x.called from e] at this; simp at this
     refine ⟨i,mid,s,run,table,mode,by simp [secs],?_,by rw [secs,here]; simp,new_awaits st here ?_ fresh.size fresh.align (fun h => by rw [fresh.kind]; exact h),
-      fresh.called,only_new secs here⟩
+      fresh.called,only_new secs here,grows_new secs⟩
     · show mid.secs.val.map (·.name) = _
       rw [secs,List.map_append]
       exact (congrArg (fun k : Slice Std.U8 => out.secs.val.map (·.name) ++ [k]) fresh.called).trans (ite_eq_right out_).symm
-    · rcases fresh.flags with f | f
-      · have : s.flags.bv = x.flags.bv &&& 0x90000407#64 := by apply BitVec.eq_of_toNat_eq; simpa using f
+    · refine Eq.trans (congrArg (· ||| (x.flags.bv &&& spread.bv)) ?_) fit.2
+      rcases fresh.flags with f | f
+      · have : s.flags.bv = x.look.bv &&& 0x90000407#64 := by apply BitVec.eq_of_toNat_eq; simpa using f
         rw [this,BitVec.and_assoc]; rfl
-      · have : s.flags.bv = x.flags.bv &&& 0x90000607#64 := by apply BitVec.eq_of_toNat_eq; simpa using f
+      · have : s.flags.bv = x.look.bv &&& 0x90000607#64 := by apply BitVec.eq_of_toNat_eq; simpa using f
         rw [this,BitVec.and_assoc]; rfl
 
 /-- The sections of every x86-64 link in LLD mode without a linker script. -/
-theorem lld_laid {out last : OutSecs} {xs : List Item} {ps : List (OutputSectionId × Std.U64)} (f : Filled lld out xs ps last)
-    (start : Start out) (room : xs.length < 2^32) (fit : ∀ x ∈ xs, x.seen = 8#u32 → x.kind = 8#u32) : Laid lld last (places xs ps) :=
-  filled_laid lld_rule f start room fit
+theorem lld_laid {out last : OutSecs} {xs : List Item} {ps : List (OutputSectionId × Std.U64)} (f : Filled lld (Serial true) out xs ps last)
+    (start : Start out) (room : xs.length < 2^32) (fit : ∀ x ∈ xs, x.look = x.flags ∧ (x.seen = 8#u32 → x.kind = 8#u32)) : Laid lld last (places xs ps) :=
+  filled_laid lld_rule f start room (fun x m => ⟨(fit x m).2,by rw [(fit x m).1]; simp⟩) fun _ _ _ _ _ => serial_puts _ _ _ _
 
 #print axioms lld_rule
 #print axioms lld_laid

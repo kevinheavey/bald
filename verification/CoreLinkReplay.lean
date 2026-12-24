@@ -24,8 +24,9 @@ def main (args : List String) : IO UInt32 := do
     match args with
     | ["archive",path,out] => archive path out
     | "gnu"::args => expand .gnu args
+    | "llvm"::args => expand .llvm args
     | "windows"::args => expand .windows args
-    | _ => throw (IO.userError "expected: archive FILE OUTPUT-DIRECTORY, or gnu or windows and arguments")
+    | _ => throw (IO.userError "expected: archive FILE OUTPUT-DIRECTORY, or gnu, llvm or windows and arguments")
     return 0
   catch e =>
     IO.eprintln s!"core-link: {e}"

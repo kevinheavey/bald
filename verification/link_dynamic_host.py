@@ -191,6 +191,7 @@ def test(ref, tools):
                     execute(app, env={"LD_LIBRARY_PATH": str(Path.cwd())})
                 if tool == ref:
                     compare_file(ref, path, "-z", "defs", "-z", "undefs", *args)
+                    compare_file(ref, path, "-z", "defs", "-w", "--warn-unresolved-symbols", *args)
                     if kind == "plt" and mode == "lazy":
                         reject(ref, hosts[0])
                 path.unlink()

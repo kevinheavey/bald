@@ -145,6 +145,7 @@ def lower (b : ByteArray) (f : FileInfo) (gap : Option Nat := none) : ResultOf (
   let some out := Relr.ByteStore.batch b (writes b f gap) | throw "invalid TLS relocation row"
   let g ← readInfoAs 8 1 out
   need (same f g) "changed symbols while relaxing TLS"
+  need (Edited.moved b out) "relaxing TLS changed another section"
   return (out,g)
 
 end LinkReference.TlsLower

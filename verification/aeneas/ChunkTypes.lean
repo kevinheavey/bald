@@ -50,10 +50,9 @@ theorem uniform (first : Std.U32) (rest : List Std.U32) :
       simp only [no,ite_false,merged,e,ite_true]
       split <;> rfl
 
-/-- Whether two sections of one name share an output section, by their flags and types. -/
+/-- Whether two sections of one name share an output section, by their flags and types. LLD has one section for each name. -/
 def together (lld : Bool) (f : Std.U64) (t : Std.U32) (g : Std.U64) (u : Std.U32) : Bool :=
-  if lld then decide (t = note ↔ u = note)
-  else decide ((f ^^^ g) &&& 0x81000002#u64 = 0#u64 ∧ (t = note ↔ u = note) ∧ (t = nobits ↔ u = nobits))
+  lld || decide ((f ^^^ g) &&& 0x81000002#u64 = 0#u64 ∧ (t = note ↔ u = note) ∧ (t = nobits ↔ u = nobits))
 
 private theorem prefixes (a b : Slice Std.U8) : ∃ r, bald_layout_bin_names.section_prefix a b = ok r := by
   unfold bald_layout_bin_names.section_prefix
@@ -149,24 +148,22 @@ theorem found (look : lookup.ChunkLookup) (chunks : Slice Chunk) (key : Slice St
       r.map (·.val) = chunks.val.findIdx? fun c =>
         decide (c.name = key) && !c.continued && decide (c.rank = rank) && together look.lld c.first_flags c.sh_type flags t := by
   let key_ : Chunk → Bool := fun c => decide (c.name = key) && !c.continued && decide (c.rank = rank) && together look.lld c.first_flags c.sh_type flags t
-  let p : lookup.ChunkLookup.first_match.closure := (key,rank,look,t,flags)
-  have flip (a b : Prop) [Decidable a] [Decidable b] [Decidable (a = b)] : decide (a = b) = decide (a ↔ b) := by
-    by_cases a <;> by_cases b <;> simp_all
+  let p : lookup.ChunkLookup.first_match.closure := (key,rank,look,flags,t)
   have pure : ∀ c : Chunk, lookup.ChunkLookup.first_match.closure.Insts.CoreOpsFunctionFnMutTupleShared3ChunkBool.call_mut p c =
       ok (key_ c,p) := by
     intro c
     have opened : lookup.ChunkLookup.first_match.closure.Insts.CoreOpsFunctionFnMutTupleShared3ChunkBool.call_mut p c =
         (lookup.same_name c.name key >>= fun b => if b then if c.continued then ok (false,p) else
           bald_layout_bin_script.ContribRank.Insts.CoreCmpPartialEqContribRank.eq c.rank rank >>= fun b => if b then
-            if look.lld then ok (decide ((c.sh_type = bald_elf_types.SHT_NOTE) = (t = bald_elf_types.SHT_NOTE)),p)
+            if look.lld then ok (true,p)
             else bald_layout_section_init.compatible c.first_flags c.sh_type flags t >>= fun b => ok (b,p)
           else ok (false,p)
         else ok (false,p)) := rfl
     rw [opened]
     simp only [lookup.same_name,ranks,compatible_exact,key_]
     by_cases a : c.name = key <;> cases n : c.continued <;> by_cases b : c.rank = rank <;> cases l : look.lld <;>
-      simp only [a,b,l,n,Bool.not_true,Bool.not_false,Bool.and_true,together,note,bald_elf_types.SHT_NOTE,flip,decide_true,decide_false,ite_true,ite_false,Bool.false_eq_true,
-        bind_tc_ok,Bool.true_and,Bool.false_and,Bool.and_false]; congr!
+      simp only [a,b,l,n,Bool.not_true,Bool.not_false,Bool.and_true,together,Bool.true_or,Bool.false_or,decide_true,decide_false,ite_true,ite_false,Bool.false_eq_true,
+        bind_tc_ok,Bool.true_and,Bool.false_and,Bool.and_false]
   unfold lookup.ChunkLookup.first_match
   have run := core.slice.iter.IteratorSliceIter.position_eq
     lookup.ChunkLookup.first_match.closure.Insts.CoreOpsFunctionFnMutTupleShared3ChunkBool p key_ pure chunks
@@ -188,14 +185,9 @@ theorem folded_arrays_match {lld : Bool} {a a' b b' : Std.U32} (f g : Std.U64)
     (left : a' = a ∨ lld = true ∧ a = progbits ∧ (a' = 14#u32 ∨ a' = 15#u32))
     (right : b' = b ∨ lld = true ∧ b = progbits ∧ (b' = 14#u32 ∨ b' = 15#u32)) :
     together lld f a' g b' = together lld f a g b := by
-  have notes {x x' : Std.U32} (h : x' = x ∨ lld = true ∧ x = progbits ∧ (x' = 14#u32 ∨ x' = 15#u32)) : (x' = note ↔ x = note) ∧
-      (lld = false → x' = x) := by
-    rcases h with rfl | ⟨l,rfl,rfl | rfl⟩ <;> simp_all [note,progbits]
-  obtain ⟨na,ga⟩ := notes left
-  obtain ⟨nb,gb⟩ := notes right
   cases lld with
-  | true => simp only [together,ite_true,na,nb]
-  | false => rw [ga rfl,gb rfl]
+  | true => rfl
+  | false => rw [left.resolve_right (by simp),right.resolve_right (by simp)]
 
 #print axioms merge_exact
 #print axioms grouping

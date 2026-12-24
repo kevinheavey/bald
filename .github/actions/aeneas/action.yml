@@ -4,6 +4,10 @@ inputs:
   check-script:
     description: Repository path of the shell script that checks the pins
     required: true
+outputs:
+  artifact:
+    description: Name of the artifact that holds the built tools
+    value: ${{ steps.tools.outputs.name }}
 runs:
   using: composite
   steps:
@@ -25,17 +29,41 @@ runs:
         echo "pin=$pin" >> "$GITHUB_OUTPUT"
         echo "root=$PWD" >> "$GITHUB_OUTPUT"
     # Both proof suites can share the tools. The fork pins Charon, Lean and
-    # mathlib. Keep Bald's translations and proof results out of this cache.
-    - name: Restore pinned proof tools
+    # mathlib. Keep Bald's translations and proof results out of them.
+    # They are an artifact of aeneas-tools.yml, since a cache of 2 GB did not
+    # last: others pushed it out of the repository's 10 GB within an hour.
+    - name: Fetch the built proof tools
       id: tools
-      uses: actions/cache/restore@v5
-      with:
-        key: aeneas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fork.outputs.pin }}-${{ hashFiles('.github/actions/aeneas/action.yml', '.github/actions/pinned-ubuntu/snapshot', '.github/actions/pinned-ubuntu/base-packages', '.github/actions/pinned-ubuntu/rustup.sh') }}
-        path: |
-          ${{ steps.fork.outputs.root }}/charon/bin
-          ${{ steps.fork.outputs.root }}/bin
-          ${{ steps.fork.outputs.root }}/backends/lean/.lake/build
-          ${{ steps.fork.outputs.root }}/backends/lean/.lake/packages
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PIN: ${{ steps.fork.outputs.pin }}
+        BUILD: ${{ hashFiles('.github/actions/aeneas/action.yml', '.github/actions/pinned-ubuntu/snapshot', '.github/actions/pinned-ubuntu/base-packages', '.github/actions/pinned-ubuntu/rustup.sh') }}
+        SOURCE_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        SOURCE_REPOSITORY: ${{ github.repository_id }}
+      shell: bash
+      run: |
+        name="aeneas-tools-$RUNNER_OS-$RUNNER_ARCH-$PIN-${BUILD::16}"
+        echo "name=$name" >> "$GITHUB_OUTPUT"
+        # Take only what that workflow built on the default branch.
+        fetch() {
+          local id run
+          read -r id run < <(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name="$name" |
+            jq -r --arg branch "$SOURCE_BRANCH" --argjson repository "$SOURCE_REPOSITORY" '
+              first(.artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch and
+                    .workflow_run.head_repository_id == $repository) | [.id, .workflow_run.id] | @tsv) // empty') || return
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .path) == .github/workflows/aeneas-tools.yml ]] || return
+          # A stalled download must not take longer than a build.
+          timeout 300 gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/aeneas-tools.zip" || return
+          unzip -p "$RUNNER_TEMP/aeneas-tools.zip" | tar --zstd -xf - -C "$RUNNER_TEMP/aeneas"
+        }
+        if fetch; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=Aeneas tools::Found no artifact $name, so this job builds them."
+          cd "$RUNNER_TEMP/aeneas"
+          rm -rf bin charon/bin backends/lean/.lake
+        fi
+        rm -f "$RUNNER_TEMP/aeneas-tools.zip"
     - name: Install Charon's Rust toolchain and Lean in parallel
       env:
         RUSTUP_TOOLCHAIN: nightly-2026-11-25
@@ -62,7 +90,7 @@ runs:
       shell: bash
       run: |
         cd "$RUNNER_TEMP/aeneas"
-        if [[ "${{ steps.tools.outputs.cache-hit }}" != true ]]; then
+        if [[ "${{ steps.tools.outputs.found }}" != true ]]; then
           cargo build --locked --manifest-path charon/charon/Cargo.toml \
             --bin charon --bin charon-driver --no-default-features --features rustc
           mkdir -p charon/bin
@@ -70,7 +98,7 @@ runs:
         fi
         make check-charon
     - name: Build the Aeneas compiler
-      if: steps.tools.outputs.cache-hit != 'true'
+      if: steps.tools.outputs.found != 'true'
       shell: bash
       run: |
         cd "$RUNNER_TEMP/aeneas"
@@ -85,17 +113,7 @@ runs:
       shell: bash
       run: |
         cd "$RUNNER_TEMP/aeneas/backends/lean"
-        if [[ "${{ steps.tools.outputs.cache-hit }}" != true ]]; then
+        if [[ "${{ steps.tools.outputs.found }}" != true ]]; then
           lake exe cache get
         fi
         lake build Aeneas Aeneas.Control.Boolean Aeneas.Control.Branches
-    - name: Save pinned proof tools before checking Bald
-      if: github.ref == 'refs/heads/main' && steps.tools.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
-      with:
-        key: ${{ steps.tools.outputs.cache-primary-key }}
-        path: |
-          ${{ steps.fork.outputs.root }}/charon/bin
-          ${{ steps.fork.outputs.root }}/bin
-          ${{ steps.fork.outputs.root }}/backends/lean/.lake/build
-          ${{ steps.fork.outputs.root }}/backends/lean/.lake/packages

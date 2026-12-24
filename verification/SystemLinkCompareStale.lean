@@ -65,7 +65,10 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
           | _ => false
       -- A copied variable can have more names in the library.
       let copy := !x.plan.copies.isEmpty && exports.contains s.name && s.tag.isNone
-      require (mine.contains (s.name,s.tag) || made || copy || unloaded ()) s!"unexpected export `{show_ s.name}'"
+      -- LLD can also copy a variable although our link needs only its size.
+      let copied := s.tag.isNone && (v.sites[s.value]?).any fun e => e.row == i && v.machine.request e.code == some .copy &&
+        x.plan.link.source.libraries.any fun l => l.symbols.any fun t => t.defined && t.kind == 1 && letters t.name == s.name && t.size == v.written b e
+      require (mine.contains (s.name,s.tag) || made || copied || copy || unloaded ()) s!"unexpected export `{show_ s.name}'"
       continue
     if !asked.contains i || provided x s.name s.version || exports.contains s.name && s.version.isNone then continue
     let some p := (v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24 | throw "missing symbol table"
@@ -102,6 +105,17 @@ def tableStart (name : String) : Option (String × Bool) :=
   | some s => some (s.toString,true)
   | none => (name.dropPrefix? "__stop_").map fun s => (s.toString,false)
 
+/-- The output section of this name. LLD joins sections by name alone, also those that our own plan keeps apart
+because only some of them are writable. -/
+def gathered (x : Image) (name : String) : Option OutputSection := do
+  let first ← x.layout.sections[← x.layout.at_[name]?]?
+  let all := x.layout.sections.toList.filter (·.name == name)
+  if !x.plan.options.lazy || all.length == 1 then return first
+  guard (all.all fun s => s.made.isEmpty && s.data.isEmpty)
+  let order := (all.flatMap fun s => s.pieces.toList.map (·.1)).mergeSort
+  let spans := CoreLink.Layout.place 0 (order.map fun i => (x.plan.atoms[i]!.data.size,x.plan.atoms[i]!.data.align))
+  return {first with pieces := (order.zipWith (fun i span => (i,span.1)) spans).toArray, size := CoreLink.Layout.stop 0 spans}
+
 /-- Compare the address of a name that the linker defines. The names around a
 section also say where its input sections are. A program can walk such a
 section, so all of it has to be there. In a static program that includes the arrays,
@@ -111,7 +125,7 @@ def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false
   let expect := fun ok => require ok s!"reference to `{name}' differs"
   if (scripted x name).isSome then return landmark x name a
   let within := fun (name : String) (start : Nat) => ((do
-    let s := l.sections[← l.at_[name]?]!
+    let s ← gathered x name
     guard (s.made.isEmpty && s.data.isEmpty)
     -- Linkers join the entries of merged sections, and TLS has other addresses.
     return (s.pieces.toList.filter fun (i,_) =>
@@ -119,8 +133,9 @@ def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false
       d.flags &&& 0x10 == 0 && !d.tls).map fun (i,off) => (i,start+off)) : Option (List (Nat × Nat))).getD []
   let table := fun (part : String) (start : Bool) => do
     if start then return within part a
-    expect (l.size part ≤ a)
-    return within part (a-l.size part)
+    let size := ((gathered x part).map (·.size)).getD 0
+    expect (size ≤ a)
+    return within part (a-size)
   if let some (part,start) := tableStart name then return ← table part start
   for (array,start,size) in arrays do
     -- Without the array, any two equal places will do.

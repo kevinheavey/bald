@@ -22,7 +22,8 @@ fn record(s: &DebugSections<'_>) -> Vec<u8> {
     let unit = super::super::units::<false>(s.info, s.endian).unwrap().remove(0);
     let mut spans = Vec::new();
     let mut trace = |kind, at, len, present| spans.push((kind, at, len, present));
-    let ranges = coalesce(decoded_ranges(s, &unit, &mut trace).unwrap(), s.zero_is_mapped, unit.addr_size);
+    let ranges =
+        coalesce(decoded_ranges(s, &unit, &Tables::default(), &mut trace).unwrap(), s.zero_is_mapped, unit.addr_size);
     encode(s, spans, &ranges).unwrap()
 }
 fn legacy() -> (Vec<u8>, Vec<u8>, Vec<u8>) {

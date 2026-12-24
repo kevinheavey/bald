@@ -204,3 +204,36 @@ fn an_edited_objects_names_for_merged_constants_are_not_listed_twice() {
         assert!(Command::new(t.path("out")).status().unwrap().success());
     }
 }
+
+/// What an empty section names, such as a value of no size, has an address
+/// in no object's range. Patch after patch it is listed once, beside an
+/// unchanged object's of the same name.
+#[test]
+fn an_edited_objects_names_for_empty_sections_do_not_pile_up() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let empty = "extern const char nothing[] __attribute__((visibility(\"hidden\")));\n\
+        __asm__(\".pushsection .rodata.nothing,\\\"a\\\",@progbits\\nnothing:\\n.popsection\");\n";
+    let source = |body: &str| format!("{empty}int edited(int x) {{ {body} return nothing ? x : 0; }}");
+    let kept = format!(
+        "{empty}int edited(int); int main(int c, char **v) {{ return edited(c) - 1; }}\n\
+         __attribute__((used)) const void *kept(void) {{ return nothing; }}"
+    );
+    let inputs: Vec<PathBuf> =
+        [("kept.c", kept.as_str()), ("edited.c", &source(""))].map(|(name, text)| t.obj(name, text, COMPILE)).into();
+    let link = |t: &TestDir| {
+        let mut command = incremental_driver(t, "cc", &["-pie"], "out", "out");
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0").args(&inputs))
+    };
+    expect_route(link(&t), "full");
+    for edit in 0..5 {
+        let [symbols, _] = told("nm", &[], &t.path("out"));
+        assert_eq!(
+            symbols.lines().filter(|line| line.ends_with(" r nothing")).count(),
+            2,
+            "after {edit} edits: {symbols}"
+        );
+        t.obj("edited.c", &source(&format!("if (x == {edit} + 9) return x * {edit} + 2;").repeat(edit + 1)), COMPILE);
+        expect_route(link(&t), "replace");
+        assert!(Command::new(t.path("out")).status().unwrap().success());
+    }
+}

@@ -21,7 +21,7 @@ pub fn located_reloc_err(
     sym_idx: usize,
     what: &str,
 ) -> anyhow::Error {
-    bald_undefined_references::failed_relocation(obj, section, offset, reloc_err(obj, rtype, sym_idx, what))
+    bald_undefined_references::refused::Refused::at(obj, (section, offset), reloc_err(obj, rtype, sym_idx, what))
 }
 
 #[cold]

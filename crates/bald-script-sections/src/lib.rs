@@ -249,6 +249,11 @@ pub struct OutputSection {
     pub body: Vec<SecCommand>,
 }
 impl OutputSection {
+    /// LLD emits descriptions containing ordinary assignments even without inputs.
+    pub fn retains_empty_header(&self) -> bool {
+        self.overlay_lead || self.body.iter().any(|item| matches!(item, SecCommand::Assign(a) if !a.provide))
+    }
+
     /// `.name ALIGN(n) :` only rounds `.` up, so it is an alignment
     /// rather than a placement, and a layout that does not own addresses can
     /// still honor it.
@@ -425,6 +430,8 @@ pub type Classes = rustc_hash::FxHashMap<Name, bald_script_class_state::Class<In
 #[derive(Clone, Debug, Default)]
 pub struct Sections {
     outputs: bald_par::Once<rustc_hash::FxHashMap<Name, Vec<usize>>>,
+    /// Each assigned name, and whether every assignment to it reads that name.
+    assigned: bald_par::Once<rustc_hash::FxHashMap<Name, bool>>,
     at_effects: bald_par::Once<bald_layout_script_loadaddr::effects::Index>,
     pub cli_defined: bald_script_assignments::cli::Definitions,
     pub type_observations: bald_par::Once<Option<Box<rustc_hash::FxHashSet<AssignId>>>>,
@@ -460,6 +467,8 @@ pub struct Sections {
     spec_flags: Vec<(bool, SortKind, FileSort)>,
     /// Insert descriptions into the built-in layout, or replace it when absent.
     pub inserts: Vec<Insert>,
+    /// What of a replacing layout goes among the orphans, in this order.
+    pub orphan_inserts: Vec<bald_script_decls::OrphanInsert>,
     regions: Vec<MemoryRegion>,
     aliases: bald_script_aliases::Aliases,
     phdrs: Vec<PhdrDecl>,
@@ -568,6 +577,7 @@ impl Sections {
     }
     fn rebuild(&mut self) {
         self.outputs.take();
+        self.assigned.take();
         self.at_effects.take();
         self.insert_ends.take();
         self.assignment_dependencies.take();
@@ -735,6 +745,24 @@ impl Sections {
     }
     pub fn symbols(&self) -> Vec<(&[u8], bool, bool)> {
         self.effective_assignments().map(|a| (a.name.as_bytes(), a.provide, a.hidden)).collect()
+    }
+
+    fn assigned(&self) -> &rustc_hash::FxHashMap<Name, bool> {
+        self.assigned.get_or_init(|| {
+            let mut names = rustc_hash::FxHashMap::default();
+            for assign in self.symbol_assignments() {
+                *names.entry(assign.name.clone()).or_insert(true) &= assign.expr.reads_value(assign.name.as_bytes());
+            }
+            names
+        })
+    }
+    /// Whether [`Self::symbols`] has `name`: it leaves out only PROVIDEs of names it has already.
+    pub fn assigns(&self, name: &[u8]) -> bool {
+        self.assigned().contains_key(name)
+    }
+    /// Whether the script assigns `name`, and only from itself.
+    pub fn assigns_from_itself(&self, name: &[u8]) -> bool {
+        self.assigned().get(name) == Some(&true)
     }
 
     /// Does the script mark where the RELRO region ends? Without the mark
@@ -929,9 +957,8 @@ impl Sections {
     pub fn output(&self, name: &[u8]) -> Option<&OutputSection> {
         self.commands[self.output_index(name)?].output()
     }
-    /// The command `output` finds: the first description of `name` not dropped.
-    pub fn output_index(&self, name: &[u8]) -> Option<usize> {
-        let outputs = self.outputs.get_or_init(|| {
+    fn outputs(&self) -> &rustc_hash::FxHashMap<Name, Vec<usize>> {
+        self.outputs.get_or_init(|| {
             let mut index: rustc_hash::FxHashMap<Name, Vec<usize>> = Default::default();
             for (ci, command) in self.commands.iter().enumerate() {
                 if let Some(output) = command.output() {
@@ -939,8 +966,15 @@ impl Sections {
                 }
             }
             index
-        });
-        outputs.get(name)?.iter().copied().find(|&ci| !self.dropped(ci))
+        })
+    }
+    /// Whether [`Self::names`] has `name`.
+    pub fn describes(&self, name: &[u8]) -> bool {
+        self.outputs().contains_key(name)
+    }
+    /// The command `output` finds: the first description of `name` not dropped.
+    pub fn output_index(&self, name: &[u8]) -> Option<usize> {
+        self.outputs().get(name)?.iter().copied().find(|&ci| !self.dropped(ci))
     }
     /// Conservative across same-name/dropped descriptions; command edits reset it.
     fn at_effects(&self) -> &bald_layout_script_loadaddr::effects::Index {

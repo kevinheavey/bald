@@ -55,15 +55,7 @@ impl<'a> WindowProofs<'a> {
         }
         let start = footer.checked_sub(len)?;
         let entries = blob.get(start..footer)?;
-        let mut previous = None;
-        for bytes in entries.as_chunks::<ENTRY>().0 {
-            let section = u32_at(bytes, 0)? as usize;
-            if section >= sections || previous.is_some_and(|prev| section <= prev) {
-                return None;
-            }
-            previous = Some(section);
-            Descriptor::read(bytes)?;
-        }
+        check_order(entries, sections)?;
         Some((&blob[..start], Self { entries }))
     }
 
@@ -108,6 +100,21 @@ impl<'a> WindowProofs<'a> {
             size_relocations: descriptor.size_relocations,
         })
     }
+}
+
+/// Each entry is whole and names a section of the object, in rising order.
+#[inline]
+fn check_order(entries: &[u8], sections: usize) -> Option<()> {
+    let mut previous = None;
+    for bytes in entries.as_chunks::<ENTRY>().0 {
+        let section = u32_at(bytes, 0)? as usize;
+        if section >= sections || previous.is_some_and(|prev| section <= prev) {
+            return None;
+        }
+        previous = Some(section);
+        Descriptor::read(bytes)?;
+    }
+    Some(())
 }
 
 struct Descriptor {

@@ -19,6 +19,9 @@ With --try, CRATE is one crate of the workspace and the other names are its
 functions. The script only translates them and lists what Aeneas rejects:
 
   scripts/check-crates-aeneas.py --try --keep out ~/aeneas gc-closure crate::drain_pre
+
+With --compare REV, the script runs no Lean. It names the crates whose translation is not
+the one of the commit REV. changed-proofs.py lists the crates for which that is worth a run.
 """
 
 import argparse
@@ -116,24 +119,28 @@ def shard(crates, rows, index, parts):
     # A few have slow proofs, and an entry gives the time of all.
     edits |= {name: max(crate["seconds"] - proofs[name], 0) for name, crate in crates.items() if "seconds" in crate}
     linked = {used for crate in crates.values() for used in crate["uses"]}
-    chosen, proved = set(), [set() for _ in parts]
-
-    def needs(i, name):
-        # A part also proves the crates that its own ones use.
-        return sum(proofs[used] for used in {name, *crates[name]["uses"]} - proved[i])
 
     def rank(name):
         uses = max((proofs[used] for used in crates[name]["uses"]), default=proofs[name] if name in linked else 0)
         return -uses, -proofs[name] - edits[name]
-    # Crates that use the same large one come first, and stay together unless the parts get
-    # very uneven. The others then even out the parts, largest first.
-    for name in sorted(crates, key=rank):
-        i = min(range(len(parts)), key=lambda i: parts[i] + 6 * needs(i, name))
-        parts[i] += needs(i, name) + edits[name]
-        proved[i] |= {name, *crates[name]["uses"]}
-        if i == index - 1:
-            chosen.add(name)
-    return chosen
+
+    def split(together):
+        seconds, chosen, proved = list(parts), [set() for _ in parts], [set() for _ in parts]
+
+        def needs(i, name):
+            # A part also proves the crates that its own ones use.
+            return sum(proofs[used] for used in {name, *crates[name]["uses"]} - proved[i])
+        # Crates that use the same large one come first, and stay together unless the parts
+        # get very uneven. The others then even out the parts, largest first.
+        for name in sorted(crates, key=rank):
+            i = min(range(len(parts)), key=lambda i: seconds[i] + together * needs(i, name))
+            seconds[i] += needs(i, name) + edits[name]
+            proved[i] |= {name, *crates[name]["uses"]}
+            chosen[i].add(name)
+        return seconds, chosen
+    # How uneven they may get before that depends on the crates, so take the best split.
+    parts[:], chosen = min(map(split, range(1, 9)), key=lambda found: (max(found[0]), sum(found[0])))
+    return chosen[index - 1]
 
 
 def shard_number(text):
@@ -389,9 +396,20 @@ def locked(lock):
             for block in lock.rstrip("\n").split("\n\n[[package]]\n")[1:]}
 
 
-def workspace(package):
+def mark_edited(text, name):
+    """The version of a crate under mutation, in its manifest or a lock file. Cargo names compiled
+    crates and those that use them by version, so an edited crate cannot pass for the one as shipped
+    in a later run with the same target directory. Neither time nor path tells them apart: the shipped
+    files are older, and Cargo leaves out where the workspace is."""
+    text, count = re.subn(rf'(^name = "{re.escape(name)}"\n(?:(?!\[|version = ).*\n)*version = "[^"]*)"', r'\1+edited"', text, flags=re.M)
+    if count != 1:
+        raise ValueError(f"expected one version of {name}")
+    return text
+
+
+def workspace(package, root):
     """A manifest and lock file for one crate of the workspace and all that it can depend on."""
-    manifest, lock = (ROOT / "Cargo.toml").read_text(), (ROOT / "Cargo.lock").read_text()
+    manifest, lock = (root / "Cargo.toml").read_text(), (root / "Cargo.lock").read_text()
     packages, versions = locked(lock), {}
     for name, version in packages:
         versions.setdefault(name, []).append(version)
@@ -451,8 +469,9 @@ class Shared:
 class Mode:
     """One overflow setting, with its own view of the workspace and Cargo cache."""
 
-    def __init__(self, checks, tools, out, reference, shared=None, home=None):
+    def __init__(self, checks, tools, out, reference, shared=None, home=None, root=None):
         self.checks, self.tools, self.reference = checks, tools, reference
+        root = self.root = root or ROOT
         # The code of each translated crate, once its proofs are checked.
         self.shared, self.clean = shared or Shared(out), {}
         self.out = out / ("checked" if checks else "unchecked")
@@ -463,10 +482,10 @@ class Mode:
         # under mutation is a real copy.
         if not self.tree.exists():
             (self.tree / "crates").mkdir(parents=True)
-            for entry in ROOT.iterdir():
+            for entry in root.iterdir():
                 if entry.name not in {"crates", "target", ".git", "Cargo.toml", "Cargo.lock"}:
                     (self.tree / entry.name).symlink_to(entry)
-            for entry in (ROOT / "crates").iterdir():
+            for entry in (root / "crates").iterdir():
                 (self.tree / "crates" / entry.name).symlink_to(entry)
         base = Path(tools["cargo_target"]) if tools["cargo_target"] else home
         flag = str(checks).lower()
@@ -497,9 +516,9 @@ class Mode:
         used = "".join(f"{self.out / name / 'clean'}:" for name in crate["uses"])
         return f"{cwd}:{used}{self.shared.modules}:{self.reference}:{self.tools['libs']}"
 
-    def extract(self, name, crate, cwd, tree=None):
-        """Run Charon on the shared source tree through Cargo, or on `tree` with the
-        command that Cargo used, which is faster."""
+    def extract(self, name, crate, cwd, tree=None, edited=None):
+        """Run Charon on the shared source tree through Cargo, where the crate `edited` is under
+        mutation, or on `tree` with the command that Cargo used, which is faster."""
         cwd.mkdir(parents=True, exist_ok=True)
         stem = name.replace("-", "_")
         flags = [part for root in crate["roots"] for part in ("--start-from", root)]
@@ -519,10 +538,16 @@ class Mode:
         flags = ["--preset=aeneas", "--sysroot", "default", "--no-doc-comments", *flags, "--dest-file", cwd / f"{stem}.llbc"]
         if tree:
             env, command = self.commands[name]
+            # Cargo compiles the shipped crate again for the next entry that uses it, since Charon no
+            # longer selects it. This replaces Cargo's directory, where the edited one must not be either.
+            command = list(command)
+            command[command.index("--out-dir") + 1] = str(tree)
             self.run(tree, self.tools["charon"], "rustc", *flags, "--", *command, **env)
             return
         # Charon runs Cargo twice, which takes a second each to read the whole workspace.
-        manifest, lock = workspace(f"bald-{name}")
+        manifest, lock = workspace(f"bald-{name}", self.root)
+        if edited:
+            lock = mark_edited(lock, edited)
         (self.tree / "Cargo.toml").write_text(manifest)
         (self.tree / "Cargo.lock").write_text(lock)
         log = self.run(self.tree, self.tools["charon"], "cargo", *flags, "--", "-vv",
@@ -660,6 +685,8 @@ class Mode:
                     os.link(path, cwd / path.name)
         apart = f", one process for each file: {self.alone[name]}" if self.alone[name] else ""
         print(f"Proved {name} {self.summary(start, ran)}{apart}", flush=True)
+        if apart and "GITHUB_ACTIONS" in os.environ:
+            print(f"::warning title=Slow proofs of {name}::Its files clash in one Lean process: {self.alone[name]}", flush=True)
         return code
 
     def accept(self, name, crate, rows, edited, cwd):
@@ -674,15 +701,20 @@ class Mode:
             self.copy(cwd, module)
         unused = {f"{row['module']}:{row['theorem']}": {} for row in rows if edited}
         files = [generated, "Observe?", *own]
-        # A few proofs fail next to files that they do not import, or need them compiled.
-        # Edits are only judged in one process if that accepts the crate as shipped.
-        code, found = self.together(cwd, crate, files, unused)
+        compiled = name in self.shared.compiled
+        if compiled and not edited:
+            # Only the proofs of other crates need this one here, so one check that leaves its modules will do.
+            code, found = 0, ""
+        else:
+            # A few proofs fail next to files that they do not import, or need them compiled.
+            # Edits are only judged in one process if that accepts the crate as shipped.
+            code, found = self.together(cwd, crate, files, unused)
         # The first error that a file on its own does not have.
         alone = code and next(iter(re.findall(r"^(?!Chain\.lean).*\.lean:.*\berror: .*$", found, re.M)), "no error")
-        if code or name in self.shared.compiled:
+        if code or compiled:
             # The proofs of another crate import these modules, or the user keeps them.
             code, separate = self.apart(cwd, crate, files)
-            if alone:
+            if alone or not edited:
                 found = separate
             if alone and not code:
                 code, lines = self.together(cwd, crate, [f"{file}!" for file in [generated, *own]], unused)
@@ -729,14 +761,15 @@ class Mode:
         if copy.is_symlink():
             copy.unlink()
             shutil.copytree(ROOT / "crates" / copy.name, copy)
-        path = copy / file
-        original = path.read_text()
-        path.write_text(original.replace(row["before"], row["after"]))
+        manifest, path = copy / "Cargo.toml", copy / file
+        shipped = {path: path.read_text() for path in (manifest, path)}
+        path.write_text(shipped[path].replace(row["before"], row["after"]))
+        manifest.write_text(mark_edited(shipped[manifest], source))
         try:
-            self.extract(name, crate, cwd)
+            self.extract(name, crate, cwd, edited=source)
         finally:
-            # A new timestamp makes Cargo rebuild this crate for its next user.
-            path.write_text(original)
+            for path, text in shipped.items():
+                path.write_text(text)
         return pool.submit(self.judge, name, crate, row, cwd)
 
     def judge(self, name, crate, row, cwd):
@@ -799,6 +832,58 @@ def attempt(found, out, name, crate):
     return done.returncode == 0
 
 
+def compare(found, home, crates, names, rev):
+    """Translate these crates here and at the commit `rev`. Return the names of those that differ."""
+    def code(mode, name):
+        cwd = mode.out / name
+        # No theorem depends on the comments, which name the lines of the source.
+        return re.sub(r"/-.*?-/", "", mode.translate(name, crates[name], cwd)[0], flags=re.S).split()
+
+    def attempt(step, *args):
+        try:
+            return step(*args)
+        except ValueError as error:
+            return error
+    done, old = Future(), home / "old/root"
+    done.set_result(None)
+    subprocess.run(["git", "worktree", "add", "--quiet", "--detach", old, rev], cwd=ROOT, check=True)
+    try:
+        texts = []
+        with ThreadPoolExecutor(max_workers=PROCESSES) as pool:
+            for root, out in [(ROOT, home / "new"), (old, home / "old")]:
+                out.mkdir(exist_ok=True)
+                mode = Mode(True, found, out, out, root=root)
+                # The proofs of the crates that an entry uses are not needed.
+                mode.clean = {used: done for crate in crates.values() for used in crate["uses"]}
+                failed = {name: attempt(mode.extract, name, crates[name], mode.out / name) for name in names}
+                texts.append({name: failed[name] or job.result() for name, job in [
+                    (name, pool.submit(attempt, code, mode, name)) for name in names]})
+    finally:
+        subprocess.run(["git", "worktree", "remove", "--force", old], cwd=ROOT, check=True)
+    differ = []
+    for name in names:
+        new, before = texts[0][name], texts[1][name]
+        if isinstance(new, ValueError):
+            print(f"{name}: cannot be translated\n{new}")
+        elif isinstance(before, ValueError):
+            print(f"{name}: could not be translated at {rev}")
+        elif new != before:
+            print(f"{name}: changed")
+        else:
+            print(f"{name}: same")
+            continue
+        differ.append(name)
+    return differ
+
+
+def cargo_target(base):
+    """The folder of a permanent target directory for this version of the script. Older
+    versions could leave edited crates beside it under the names of the shipped ones."""
+    if base and (old := [str(path) for path in Path(base).glob("cargo-*")]):
+        print(f"No longer used, and can be deleted: {' '.join(sorted(old))}", file=sys.stderr)
+    return base and str(Path(base) / "v2")
+
+
 def tools(fork):
     fork = fork.resolve()
     lean_dir = fork / "backends/lean"
@@ -820,7 +905,7 @@ def tools(fork):
         "charon": fork / "charon/bin/charon", "aeneas": fork / "bin/aeneas",
         "libs": read("lake", "env", "printenv", "LEAN_PATH", cwd=lean_dir),
         "lean": read("lean", "--print-prefix", cwd=lean_dir) + "/bin/lean",
-        "cargo_target": os.environ.get("AENEAS_CARGO_TARGET_DIR"),
+        "cargo_target": cargo_target(os.environ.get("AENEAS_CARGO_TARGET_DIR")),
     }
 
 
@@ -839,6 +924,7 @@ def main():
     parser.add_argument("--try", dest="attempt", action="store_true", help="only translate functions of one crate")
     parser.add_argument("--include", action="append", default=[], metavar="PATTERN",
                         help="with --try, also translate the bodies of these items of other crates")
+    parser.add_argument("--compare", metavar="REV", help="only translate, and name the crates whose translation differs from the one of REV")
     parser.add_argument("--labels", action="store_true",
                         help="with --try, share the code after nested conditions instead of copying it")
     parser.add_argument("--opaque", action="append", default=[], metavar="PATTERN",
@@ -878,6 +964,14 @@ def main():
     if unknown := set(args.crates) - set(catalogs[0][0]):
         parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
+    if args.compare:
+        if len(catalogs) > 1:
+            parser.error("--compare takes one catalog at a time")
+        with tempfile.TemporaryDirectory() as temp:
+            differ = compare(found, Path(temp), catalogs[0][0], args.crates or list(catalogs[0][0]), args.compare)
+        if differ:
+            print(f"\nProve these again: {' '.join(differ)}")
+        sys.exit(bool(differ))
     parts = [0] * args.shard[1] if args.shard else []
 
     def run_all(home):

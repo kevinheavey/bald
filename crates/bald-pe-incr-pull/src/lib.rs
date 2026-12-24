@@ -79,8 +79,9 @@ pub fn pull_all<'a>(
     inputs: &'a source::Inputs,
 ) -> Result<(), String> {
     let (earliest, linked) = (objects.iter().map(|(index, _)| *index).min().unwrap_or(0), state.objects.len());
+    let mut search = Search::default();
     loop {
-        let pulls = next(par, state, archives, objects, given_up, inputs)?;
+        let pulls = search.next(par, state, archives, objects, given_up, inputs)?;
         if pulls.is_empty() {
             return Ok(());
         }
@@ -247,13 +248,30 @@ fn needed_keys(
     objects: &[(usize, CoffObject<'_>)],
     given_up: &FxHashMap<u128, Pinned>,
 ) -> FxHashSet<u128> {
+    let defined = all_defined(par, objects);
+    let mut needed: FxHashSet<u128> = given_up.keys().copied().filter(|key| !defined.contains(key)).collect();
+    add_unresolved(par, state, objects, &defined, &mut needed);
+    needed
+}
+
+fn all_defined(par: &bald_par::Par, objects: &[(usize, CoffObject<'_>)]) -> FxHashSet<u128> {
     use bald_par::ParIteratorExt;
     use rayon::prelude::*;
-    let defined: FxHashSet<u128> = par.iter(objects).map_par(|par, (_, o)| defined_keys(par, o)).flatten().collect();
+    par.iter(objects).map_par(|par, (_, o)| defined_keys(par, o)).flatten().collect()
+}
+
+/// Add the names `objects` need that nothing in the image defines, nor `defined` holds.
+fn add_unresolved(
+    par: &bald_par::Par,
+    state: &State,
+    objects: &[(usize, CoffObject<'_>)],
+    defined: &FxHashSet<u128>,
+    needed: &mut FxHashSet<u128>,
+) {
+    use rayon::prelude::*;
     let importable = |key: u128| state.importable.names.binary_search_by_key(&key, |e| e.0).is_ok();
-    let mut needed: FxHashSet<u128> = given_up.keys().copied().filter(|key| !defined.contains(key)).collect();
     par.extend(
-        &mut needed,
+        needed,
         par.iter(objects).flat_map_iter(|(_, object)| {
             object.symbols.iter().filter_map(|symbol| {
                 // Undefined externals (not commons, not weak) the link must resolve.
@@ -266,32 +284,76 @@ fn needed_keys(
             })
         }),
     );
-    needed
 }
 
-/// The members to pull in next: (object name, bytes). `archives` are the
-/// link's archives in link order, parsed.
-pub fn next<'a>(
-    par: &bald_par::Par,
-    state: &State,
-    archives: &[(&str, bald_coff_archive::Archive<'a>)],
-    objects: &[(usize, CoffObject<'_>)],
-    given_up: &FxHashMap<u128, Pinned>,
-    inputs: &'a source::Inputs,
-) -> Result<Vec<(String, &'a [u8])>, String> {
-    let needed = needed_keys(par, state, objects, given_up);
-    if needed.is_empty() {
-        return Ok(Vec::new());
-    }
-    let linked: FxHashSet<&str> = state.objects.iter().map(|o| o.name.as_str()).collect();
-    let mut found = FxHashSet::default();
-    let mut pulls = Vec::new();
-    for (path, archive) in archives {
-        for &(name, offset) in &archive.index {
-            let key = name_key(name);
-            if !needed.contains(&key) || !found.insert(key) {
-                continue;
+/// The rounds of `pull_all`. Each looks up only what the last one's members
+/// need: a name looked up before pulled its member then, or never does.
+#[derive(Default)]
+struct Search {
+    /// The objects taken into account so far, and the names they define.
+    objects: usize,
+    defined: FxHashSet<u128>,
+    /// The names looked up so far.
+    asked: FxHashSet<u128>,
+    /// The names of the image's objects (`name_key`) and those pulled in.
+    linked: FxHashSet<u128>,
+    rounds: usize,
+    /// Each archive index name's first definer: (archive, index entry).
+    first: FxHashMap<u128, (usize, usize)>,
+}
+
+/// The rounds that read the archives' indexes through, rather than build
+/// `Search::first` for the rounds after them.
+const SCANS: usize = 3;
+
+impl Search {
+    /// The members to pull in next: (object name, bytes). `archives` are the
+    /// link's archives in link order, parsed.
+    fn next<'a>(
+        &mut self,
+        par: &bald_par::Par,
+        state: &State,
+        archives: &[(&str, bald_coff_archive::Archive<'a>)],
+        objects: &[(usize, CoffObject<'_>)],
+        given_up: &FxHashMap<u128, Pinned>,
+        inputs: &'a source::Inputs,
+    ) -> Result<Vec<(String, &'a [u8])>, String> {
+        let new = &objects[self.objects..];
+        self.defined.extend(all_defined(par, new));
+        let mut needed = FxHashSet::default();
+        if self.objects == 0 {
+            needed.extend(given_up.keys().copied().filter(|key| !self.defined.contains(key)));
+        }
+        add_unresolved(par, state, new, &self.defined, &mut needed);
+        self.objects = objects.len();
+        needed.retain(|&key| self.asked.insert(key));
+        if needed.is_empty() {
+            return Ok(Vec::new());
+        }
+        if self.linked.is_empty() {
+            self.linked = state.objects.iter().map(|o| name_key(o.name.as_bytes())).collect();
+        }
+        let entries = || {
+            (archives.iter().enumerate()).flat_map(|(a, (_, archive))| {
+                archive.index.iter().enumerate().map(move |(i, e)| (name_key(e.0), (a, i)))
+            })
+        };
+        self.rounds += 1;
+        let mut found: Vec<(u128, (usize, usize))> = if self.rounds <= SCANS {
+            entries().filter(|(key, _)| needed.remove(key)).collect()
+        } else {
+            if self.first.is_empty() {
+                for (key, at) in entries() {
+                    self.first.entry(key).or_insert(at);
+                }
             }
+            needed.iter().filter_map(|key| Some((*key, *self.first.get(key)?))).collect()
+        };
+        found.sort_unstable_by_key(|(_, at)| *at);
+        let mut pulls = Vec::new();
+        for (key, (archive, entry)) in found {
+            let (path, archive) = &archives[archive];
+            let offset = archive.index[entry].1;
             let at = archive
                 .members
                 .binary_search_by_key(&offset, |(offset, _)| *offset)
@@ -301,7 +363,8 @@ pub fn next<'a>(
                 return Err(format!("{path} would add a member that shares its name"));
             }
             let (object, external) = source::location(path, &archive.members[at].1, member);
-            if linked.contains(object.as_str()) || pulls.iter().any(|(n, _)| *n == object) {
+            let name = name_key(object.as_bytes());
+            if self.linked.contains(&name) {
                 continue;
             }
             // Already selected members are handled by their changed-object
@@ -322,10 +385,11 @@ pub fn next<'a>(
             if body.starts_with(b"BC\xC0\xDE") || body.starts_with(&[0xDE, 0xC0, 0x17, 0x0B]) {
                 return Err(format!("{path} would add bitcode requiring the LTO frontend"));
             }
+            self.linked.insert(name);
             pulls.push((object, body));
         }
+        Ok(pulls)
     }
-    Ok(pulls)
 }
 
 /// The names the changed objects newly refer to that the image resolves.

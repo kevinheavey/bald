@@ -23,6 +23,7 @@ bald-macho-types.workspace = true
 bald-macho-atoms.workspace = true
 bald-macho-core.workspace = true
 bald-macho-eh-prune.workspace = true
+bald-macho-exports.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-incr-live.workspace = true
 bald-macho-incr-lto-roots.workspace = true

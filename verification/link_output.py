@@ -294,7 +294,7 @@ def emitting(ref, producers):
             link(ref, "relocs", option, *inputs)
             execute("relocs")
             require(relocation_values("relocs") > 20, "too few relocations")
-    run(*static_link(ref), "-o", "bad", "-q", "-s", *inputs, failure="may not be used together")
+    run(*static_link(ref), "-o", "bad", "-q", "-s", *inputs, failure="--strip-all with --emit-relocs")
 
 
 def main():

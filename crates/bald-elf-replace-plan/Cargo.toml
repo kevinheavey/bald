@@ -23,6 +23,7 @@ bald-elf-replace-refused.workspace = true
 bald-elf-replace-tls.workspace = true
 bald-elf-replace-spans.workspace = true
 bald-elf-replace-own.workspace = true
+bald-elf-replace-arrays.workspace = true
 bald-elf-replace-notes.workspace = true
 bald-elf-replace-settle.workspace = true
 bald-elf-replace-reloc.workspace = true

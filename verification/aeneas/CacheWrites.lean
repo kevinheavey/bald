@@ -57,6 +57,15 @@ theorem part_self (d : Bytes) (k : Nat) (x : Bytes) (h : k + x.length ≤ d.leng
   · omega
   · exact (List.getElem?_eq_none (by omega)).symm
 
+/-- Storing inside of a part. -/
+theorem put_part (d x : Bytes) (a n k : Nat) (inside : k + x.length ≤ n) (room : a + n ≤ d.length) : part (put d (a + k) x) a n = put (part d a n) k x := by
+  have len := part_length d a n room
+  apply List.ext_getElem?
+  intro j
+  rw [put_get _ _ _ (by omega)]
+  simp only [part,Stub.field,List.getElem?_take,List.getElem?_drop,put_get d (a + k) x (by omega)]
+  split_ifs <;> first | rfl | omega | (congr 1; omega)
+
 /-- A part of what is stored. -/
 theorem part_inner (d : Bytes) (k : Nat) (x : Bytes) (a n : Nat) (h : k + x.length ≤ d.length) (lo : k ≤ a) (hi : a + n ≤ k + x.length) :
     part (put d k x) a n = part x (a - k) n := by

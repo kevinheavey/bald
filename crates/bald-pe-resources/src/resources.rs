@@ -137,7 +137,11 @@ pub fn build_inputs(
         .arg(format!("/OUT:{}", output.display()))
         .args(&inputs);
     bald_input_cache_state::veto_null(cache);
-    run(&mut command)?;
+    // The converter does not say which file it could not read.
+    run(&mut command).with_context(|| {
+        let names: Vec<_> = names.iter().map(|name| name.display().to_string()).collect();
+        format!("cannot convert {}", names.join(", "))
+    })?;
     let mut object = std::fs::read(&output)?;
     // MSVC cvtres has no /TIMESTAMP switch. Normalize its COFF timestamp;
     // resource directory timestamps come from the .res records (normally zero).
@@ -183,7 +187,7 @@ fn merge_manifests(
     }
     let digest = twox_hash::XxHash3_128::oneshot(&key).to_le_bytes();
     let memo = (cache.read().cache_path()).map(|path| bald_input_cache_io::side_file(path, ".manifest"));
-    if let Some(saved) = memo.as_ref().and_then(|path| std::fs::read(path).ok())
+    if let Some(saved) = memo.as_ref().and_then(|path| bald_input_cache_io::read_regular(path).ok())
         && let Some(manifest) = saved.strip_prefix(digest.as_slice())
     {
         return Ok(manifest.to_vec());

@@ -53,7 +53,7 @@ pub fn file(directory: &Path, archive: &Path) -> Option<(PathBuf, [u64; 3])> {
 pub fn header(path: &Path) -> Option<([u64; 3], u32)> {
     use std::io::Read;
     let mut bytes = [0u8; 36];
-    std::fs::File::open(path).ok()?.read_exact(&mut bytes).ok()?;
+    bald_input_cache_io::open_regular::<false>(path).ok()?.read_exact(&mut bytes).ok()?;
     if &bytes[..8] != MAGIC {
         return None;
     }

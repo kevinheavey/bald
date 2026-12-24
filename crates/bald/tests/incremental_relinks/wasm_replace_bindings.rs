@@ -942,3 +942,54 @@ fn a_first_table_is_the_one_the_options_describe() {
         assert_eq!(edit(&[], &[], &args, &source("0"), &source("three")), patches, "{option}");
     }
 }
+
+/// The initializer of a C++ template's static member is in the COMDAT with
+/// it, but for a unit whose compiler found the value a constant. When an edit
+/// takes such a unit's copy, which the link kept, an object that changes with
+/// it brings its initializer, be it on the command line or in a library.
+#[test]
+fn a_comdat_copy_left_by_another_edited_object_runs_its_initializer() {
+    if !tools() {
+        eprintln!("skipping: needs clang, node and llvm-ar");
+        return;
+    }
+    let holder = "inline int seed(int x) { static volatile int k = 1; return x * k; }\n\
+                  template <class T> struct S { static int v; };\ntemplate <class T> int S<T>::v = ";
+    let first = |copy: bool| match copy {
+        true => format!("{holder}7;\nextern \"C\" __attribute__((export_name(\"a\"))) int a() {{ return S<int>::v; }}"),
+        false => "inline int none() { return 3; }\n\
+                  extern \"C\" __attribute__((export_name(\"a\"))) int a() { return none(); }"
+            .to_owned(),
+    };
+    let second = |add: &str| format!("{holder}seed(7);\nextern \"C\" int b() {{ return S<int>::v{add}; }}");
+    let user = "int b(void); __attribute__((export_name(\"c\"))) int c(void) { return b(); }";
+    for library in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        std::fs::create_dir(dir.join("scratch")).unwrap();
+        compile(dir, "c", user);
+        let last = if library { "libb.a" } else { "b.o" };
+        let args = ["--no-entry", "--export=__wasm_call_ctors", "c.o", "a.o", last];
+        for (copy, add) in [(true, ""), (false, " * 2 + seed(5)")] {
+            compile(dir, "a", &first(copy));
+            compile(dir, "b", &second(add));
+            let _ = std::fs::remove_file(dir.join("libb.a"));
+            let status = Command::new("llvm-ar").current_dir(dir).args(["rcs", "libb.a", "b.o"]).status().unwrap();
+            assert!(status.success());
+            let relink = link(dir, "out.wasm", &args);
+            let scratch = link(dir, "scratch/out.wasm", &args);
+            let log = String::from_utf8_lossy(&relink.stderr).into_owned();
+            assert!(relink.status.success() && scratch.status.success(), "{log}");
+            let run = |image: &str| {
+                let script = "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\
+                    const e = new WebAssembly.Instance(m, {}).exports; e.__wasm_call_ctors();\
+                    console.log(e.a() + ' ' + e.c())";
+                let out = Command::new("node").args(["-e", script]).arg(dir.join(image)).output().unwrap();
+                assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+                String::from_utf8(out.stdout).unwrap()
+            };
+            assert_eq!(run("scratch/out.wasm"), if copy { "7 7\n" } else { "3 19\n" });
+            assert_eq!(run("out.wasm"), run("scratch/out.wasm"), "library: {library}: {log}");
+        }
+    }
+}

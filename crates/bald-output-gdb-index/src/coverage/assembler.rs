@@ -25,7 +25,13 @@ struct Decl {
     attrs: Vec<AttrSpec>,
 }
 
-fn declarations(sections: &DebugSections<'_>, unit: &Unit) -> Option<BTreeMap<u64, Decl>> {
+/// The unit's abbreviations, given up at the first that `accept` refuses:
+/// thousands of units can share one large table.
+fn declarations(
+    sections: &DebugSections<'_>,
+    unit: &Unit,
+    accept: impl Fn(u64, &Decl) -> bool,
+) -> Option<BTreeMap<u64, Decl>> {
     let mut reader = Reader::at(sections.abbrev, usize::try_from(unit.abbrev_offset).ok()?).ok()?;
     let mut decls = BTreeMap::new();
     loop {
@@ -52,7 +58,8 @@ fn declarations(sections: &DebugSections<'_>, unit: &Unit) -> Option<BTreeMap<u6
 
             attrs.push(AttrSpec::read(attr, form, &mut reader).ok()?);
         }
-        if decls.insert(code, Decl { tag, children, attrs }).is_some() {
+        let decl = Decl { tag, children, attrs };
+        if !accept(code, &decl) || decls.insert(code, decl).is_some() {
             return None;
         }
     }
@@ -116,11 +123,19 @@ fn prove(sections: &DebugSections<'_>, unit: &Unit) -> Option<()> {
             return None; // Skeleton, split, partial and type units stay conservative.
         }
     }
-    let decls = declarations(sections, unit)?;
     let bytes = sections.info.get(..unit.end_offset)?;
     let mut reader = Reader::at(bytes, unit.die_offset).ok()?.with_endian(sections.endian);
-    let root = decls.get(&reader.uleb().ok()?)?;
-    if root.tag != DW_TAG_COMPILE_UNIT || attributes::<true>(&mut reader, root, unit)? != DW_LANG_MIPS_ASSEMBLER {
+    let root = reader.uleb().ok()?;
+    let start = reader.bytes.position();
+    let assembler = |reader: &mut Reader<'_>, decl: &Decl| {
+        decl.tag == DW_TAG_COMPILE_UNIT && attributes::<true>(reader, decl, unit) == Some(DW_LANG_MIPS_ASSEMBLER)
+    };
+    let decls = declarations(sections, unit, |code, decl| {
+        code != root
+            || Reader::at(bytes, start).is_ok_and(|reader| assembler(&mut reader.with_endian(sections.endian), decl))
+    })?;
+    let root = decls.get(&root)?;
+    if !assembler(&mut reader, root) {
         return None;
     }
     if root.children {

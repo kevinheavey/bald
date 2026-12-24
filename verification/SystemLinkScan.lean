@@ -152,7 +152,7 @@ def dynamic (k : Key) : Bool :=
   p.link.isGlobal k &&
     match p.place k with
     | .shared .. => true
-    | .missing => p.visibility k == 0 && !p.options.alone
+    | .missing => p.visibility k == 0 && !p.options.alone && !p.options.weakNull
     | _ => p.shared && p.visibility k == 0 &&
       match p.options.symbolic with
       | .none => true

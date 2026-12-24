@@ -56,7 +56,7 @@ fn path(cache: &Path) -> std::path::PathBuf {
 
 /// The kinds recorded for `count` inputs under `key`.
 pub(crate) fn read(cache: &Path, key: u64, count: usize) -> Option<Vec<Kind>> {
-    let bytes = std::fs::read(path(cache)).ok()?;
+    let bytes = bald_input_cache_io::read_regular(&path(cache)).ok()?;
     let (head, rest) = bytes.split_at_checked(24)?;
     let word = |at: usize| u64::from_le_bytes(head[at..at + 8].try_into().unwrap_or_default());
     if head[..8] != *MAGIC || word(8) != key || word(16) != count as u64 {

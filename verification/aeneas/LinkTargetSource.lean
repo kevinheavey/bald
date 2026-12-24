@@ -16,21 +16,18 @@ def exportTarget (t : Target) : _root_.bald_elf_replace_reloc.Target :=
   ⟨t.address,t.size,t.absolute,t.got,t.import,t.canonical,t.weak_undefined,t.function,t.relaxable,
     t.gnu_hidden,t.gnu_localized,t.body,t.pointer⟩
 
-def IsOrdinaryName (key : Bytes) : Prop :=
-  bald_elf_reserved_symbols.is_linker_defined key = ok false ∧
-  LinkReserved.special (key.val.map UScalar.val) = false
+def IsOrdinaryName (key : Bytes) : Prop := refused key = ok false
 
 theorem weak_zero {q : Query} {s : Sym} (sym : External s) (empty : Empty q)
     (weak : bindOf s = 2#u8) (undef : s.shndx = 0#u32) (allowed : IsOrdinaryName q.key) :
     q.run s = ok (.Ok zero) := by
   rw [fallback sym empty,weakResult,ite_eq_left ⟨weak,undef⟩]
-  simp [allowed.1,allowed.2]
+  simp [show refused q.key = ok false from allowed]
 
 theorem reserved_missing {q : Query} {s : Sym} (sym : External s) (empty : Empty q)
     (weak : bindOf s = 2#u8) (undef : s.shndx = 0#u32)
-    {reserved : Bool} (check : bald_elf_reserved_symbols.is_linker_defined q.key = ok reserved)
-    (reject : reserved ∨ LinkReserved.special (q.key.val.map UScalar.val)) : q.run s = ok (.Err .Missing) := by
-  rw [fallback sym empty,weakResult,ite_eq_left ⟨weak,undef⟩,check,bind_ok]
+    (reject : refused q.key = ok true) : q.run s = ok (.Err .Missing) := by
+  rw [fallback sym empty,weakResult,ite_eq_left ⟨weak,undef⟩]
   simp [reject]
 
 /-- Conditions on the symbol, section address array and immutable lookups.

@@ -226,6 +226,8 @@ fn tokenize_inner<const IMPLICIT: bool, const LOCATE: bool>(
     let mut toks = Vec::new();
     let mut i = 0;
     let mut depth = 0usize;
+    // No bracket expression closes from here on.
+    let mut unclosed = b.len();
     let tag_byte = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'$');
     while i < b.len() {
         if LOCATE {
@@ -390,9 +392,12 @@ fn tokenize_inner<const IMPLICIT: bool, const LOCATE: bool>(
                     if !b[i].is_ascii() || (tag && (b[i] == b'$' || !tag_byte(b[i]))) {
                         break;
                     }
-                    if !IMPLICIT && b[i] == b'[' && scan_classes {
-                        let len =
-                            bald_symbol_pattern::character_class_len(&b[i..]).filter(|&len| gnu_colons(&b[i..i + len]));
+                    if !IMPLICIT && b[i] == b'[' && scan_classes && i < unclosed {
+                        let len = bald_symbol_pattern::character_class_len(&b[i..]);
+                        if len.is_none() && !bald_symbol_pattern::may_close_class(&b[i..]) {
+                            unclosed = i;
+                        }
+                        let len = len.filter(|&len| gnu_colons(&b[i..i + len]));
                         if let Some(len) = len.filter(|&len| b[i..i + len].is_ascii()) {
                             i += len;
                             continue;

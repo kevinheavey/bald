@@ -44,8 +44,8 @@ pub fn atom_symbols(object: &MachoObject) -> Vec<Vec<usize>> {
 }
 
 /// An atom's key: the first of its `symbols` naming its start, else its
-/// section and contents, else (zerofill, or a section no link places) its
-/// rank among that section's atoms.
+/// section, contents and what its relocations refer to, else (zerofill, or a
+/// section no link places) its rank among that section's atoms.
 pub fn atom_key(object: &MachoObject, atom: usize, rank: usize, symbols: &[usize]) -> u64 {
     let section = &object.sections[atom];
     let (segment, name) = bald_macho_literal_fold::key_names(section);
@@ -70,10 +70,9 @@ pub fn atom_key(object: &MachoObject, atom: usize, rank: usize, symbols: &[usize
     if bytes.is_empty() || bald_macho_core::section_policy(segment, name, section.flags).exact() {
         return key(format!("#{segment},{name}#{rank}").as_bytes());
     }
-    let prefix = format!("#{segment},{name}#");
-    let mut contents = Vec::with_capacity(prefix.len() + bytes.len());
-    contents.extend_from_slice(prefix.as_bytes());
+    let mut contents = format!("#{segment},{name}#").into_bytes();
     contents.extend_from_slice(bytes);
+    bald_macho_literal_fold::name_targets(object, section, &mut contents);
     key(&contents)
 }
 

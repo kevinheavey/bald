@@ -53,6 +53,20 @@ fn has(text: &str, parts: &[&str]) {
     }
 }
 
+/// MSBuild knows an error by `error:` or `error CODE:`, not by `error[CODE]:`.
+#[test]
+fn lld_link_errors_have_the_form_msbuild_reads() {
+    let t = P::new();
+    for args in [&["missing.obj"][..], &["/base:zz"]] {
+        assert!(fails(lld_link(&t, args)).starts_with("bald: error: "));
+    }
+    if clang_tools(&[]) {
+        cc_for(&t, X64, "u.c", "void a(void); void b(void); void start(void) { a(); b(); }\n", &[]);
+        let error = fails(lld_link(&t, &["u.obj"]));
+        has(&error, &["bald: error: undefined symbol `a`\n", "\n\nbald: error: undefined symbol `b`\n"]);
+    }
+}
+
 /// CodeView gives each use's line, on every machine.
 #[test]
 fn undefined_symbols_name_their_codeview_lines_and_functions() {
@@ -162,6 +176,12 @@ fn errors_in_an_object_name_the_object() {
     has(&fails(lld_link(&t, &["merge.obj"])), &["merge.obj: /MERGE requires source=destination"]);
     assemble(&t, "symbols", &format!("{start}.section .debug$S,\"dr\"\n.long 4, 0xf1, 0x100\n"));
     has(&fails(lld_link(&t, &["symbols.obj", "/debug"])), &["symbols.obj: ", "truncated CodeView debug subsection"]);
+    let mut damaged = std::fs::read(t.path("reloc.obj")).unwrap();
+    // The first section's first relocation names no symbol.
+    let at = u32::from_le_bytes(damaged[20 + 24..20 + 28].try_into().unwrap()) as usize;
+    damaged[at + 4..at + 8].fill(0x7f);
+    std::fs::write(t.path("damaged.obj"), damaged).unwrap();
+    has(&fails(lld_link(&t, &["damaged.obj"])), &["damaged.obj: COFF relocation symbol is outside the symbol table"]);
     assemble(&t, "types", &format!("{start}.section .debug$T,\"dr\"\n.long 4\n.short 0x50, 0x1515\n"));
     has(&fails(lld_link(&t, &["types.obj", "/debug"])), &["types.obj: ", "truncated CodeView record"]);
 }
@@ -178,6 +198,44 @@ fn an_elf_library_member_is_not_taken_for_an_unknown_machine() {
     let archived = Command::new("llvm-ar").current_dir(t.path("")).args(["rc", "elf.lib", "elf.obj"]).status();
     assert!(archived.unwrap().success());
     has(&fails(lld_link(&t, &["use.obj", "elf.lib"])), &["elf.lib(elf.obj): not a COFF object, but ELF\n"]);
+}
+
+/// Every input and library that is missing is named, not only the first.
+#[test]
+fn every_missing_input_and_library_is_named() {
+    if !clang_tools(&[]) {
+        return;
+    }
+    let t = P::new();
+    cc_for(&t, X64, "ok.c", "int start(void) { return 0; }\n", &[]);
+    for args in [&["n1.obj", "n2.lib"][..], &["ok.obj", "n1.obj", "n2.lib"]] {
+        has(&fails(lld_link(&t, args)), &["error: cannot open n1.obj: ", "error: cannot open n2.lib: "]);
+    }
+    let mut defaults = bald_command(&t, "lld-link");
+    defaults.current_dir(t.path("")).args(["/subsystem:console", "/entry:start", "/out:o.exe", "ok.obj"]);
+    defaults.args(["/defaultlib:n1", "/defaultlib:n2"]);
+    let error = fails(defaults);
+    has(&error, &["cannot find default library `n1`", "cannot find default library `n2`"]);
+    cc_for(&t, MINGW, "gnu.c", "int start(void) { return 0; }\n", &[]);
+    for name in ["ld", "ld.lld"] {
+        has(&fails(mingw(&t, name, &["gnu.obj", "n1.o", "n2.o"])), &["cannot open n1.o: ", "cannot open n2.o: "]);
+        has(&fails(mingw(&t, name, &["gnu.obj", "-ln1", "-ln2"])), &["cannot find -ln1", "cannot find -ln2"]);
+    }
+}
+
+/// A strong reference to a name another object references weakly is placed
+/// as any undefined reference is, and each such name is reported.
+#[test]
+fn strong_references_beside_weak_ones_are_named_with_their_places() {
+    if !clang_tools(&[]) {
+        return;
+    }
+    let t = P::new();
+    let weak = "__attribute__((weak)) void a(void), b(void);\nvoid start(void) { if (a) a(); if (b) b(); }\n";
+    cc_for(&t, MINGW, "weak.c", weak, &[]);
+    cc_for(&t, MINGW, "strong.c", "void a(void), b(void);\nvoid use(void) {\n a();\n b(); }\n", &["-g", "-O0"]);
+    let error = fails(mingw(&t, "ld", &["weak.obj", "strong.obj"]));
+    has(&error, &["undefined symbol `a`", "undefined symbol `b`", "strong.c:3\n", "strong.c:4\n", "strong.obj:(use)"]);
 }
 
 /// A statement after `LIBRARY name` is not one of its attributes.
@@ -212,6 +270,9 @@ fn duplicate_resources_are_all_reported_by_stable_names() {
     }
     let error = fails(lld_link(&t, &["ok.obj", "r1.res", "r2.res", "/manifest:no"]));
     has(&error, &["name ID 1/", "name ID 2/", "r1.res", "r2.res"]);
+    let whole = std::fs::read(t.path("r1.res")).unwrap();
+    std::fs::write(t.path("cut.res"), &whole[..whole.len() - 6]).unwrap();
+    has(&fails(lld_link(&t, &["ok.obj", "cut.res", "/manifest:no"])), &["cut.res"]);
     let error = fails(lld_link(&t, &["ok.obj", "r1.res", "/manifest:embed"]));
     has(&error, &["type MANIFEST", "in r1.res and in <embedded manifest>"]);
 }
@@ -241,4 +302,37 @@ fn incremental_force_links_recount_an_edited_objects_uses() {
         assert_eq!(relink(), says(lld_link(&t, &inputs)));
         has(&relink(), &[count]);
     }
+}
+
+/// The size alone did not say which of a link's objects was at fault.
+#[test]
+fn a_partial_exception_record_names_its_object() {
+    if !clang_tools(&[]) {
+        return;
+    }
+    let t = P::new();
+    let records = |bytes: usize| format!(".section .pdata,\"dr\"\n.zero {bytes}\n");
+    for (arch, machine, whole, partial) in
+        [("x86_64", "x64", 12, 8), ("aarch64", "arm64", 8, 4), ("arm64ec", "arm64ec", 8, 4)]
+    {
+        let triple = format!("{arch}-pc-windows-msvc");
+        cc_for(&t, &triple, "good.s", &format!(".text\n.globl start\nstart: ret\n{}", records(whole)), &[]);
+        cc_for(&t, &triple, "bad.s", &format!(".text\nret\n{}", records(partial)), &[]);
+        let error = fails(lld_link(&t, &[&format!("/machine:{machine}"), "good.obj", "bad.obj"]));
+        let size = whole + partial;
+        has(
+            &error,
+            &[&format!(
+                "unexpected .pdata size: {size} is not a multiple of {whole}\n>>> {partial} bytes in bad.obj\n"
+            )],
+        );
+        assert!(!error.contains("good.obj"), "{error}");
+    }
+    // Whole records that an excessive alignment pads.
+    let aligned = ".text\nret\n.section .pdata,\"dr\"\n.p2align 6\n.zero 12\n";
+    cc_for(&t, X64, "good.s", &format!(".text\n.globl start\nstart: ret\n{}", records(12)), &[]);
+    cc_for(&t, X64, "bad.s", aligned, &[]);
+    let error = fails(lld_link(&t, &["good.obj", "bad.obj"]));
+    has(&error, &["is not a multiple of 12\n>>> aligned to 64 bytes in bad.obj\n"]);
+    assert!(!error.contains("good.obj"), "{error}");
 }

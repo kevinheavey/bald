@@ -508,6 +508,40 @@ local macro "passes" ran:ident h:ident away:ident g:ident c:ident : tactic => `(
        simp only [uncurry,bind_ok] at $ran:ident)
     | obtain ⟨_,_,$ran⟩ := bound $ran)
 
+/-- Noting the TLS type of a definition leaves the choice alone. -/
+private theorem told {m : Result (Global × alloc.vec.Vec Std.U32)} {r : alloc.vec.Vec Std.U32 → ShardNotes} {g g0 : Global}
+    {t : bald_global_name.ShortBytes (σ := σ) × Std.U32 × Definition × Std.U8 × Std.U8 × Std.U8 × Std.U8 ×
+      bald_resolve_types.LostCopy × Bool × Bool × bald_resolve_types.UniqueState × ShardNotes}
+    (k : Keeps g g0) (on : ∀ y, m = ok y → Keeps g0 y.1) (first : (do
+      let (g1,v) ← m
+      ok (g1.name,g1.strong,g1.def,g1.rank,g1.undef_type,g1.visibility,g1.tls,g1.lost_copy,g1.version_alias,
+        g1.variant_cc,g1.unique,r v)) = ok t) :
+    t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2.1 = g.unique := by
+  obtain ⟨y,run,first⟩ := bound first
+  have a := on y run
+  rw [← same first]
+  exact ⟨a.2.1.trans k.2.1,a.1.trans k.1,a.2.2.trans k.2.2⟩
+
+/-- Pass the part that notes the TLS type of a definition, whether it counts or not. -/
+local macro "noting" ran:ident g:ident visible:ident variant:ident notes:ident : tactic => do
+  let g0 ← `({$g with visibility := $visible, variant_cc := $variant})
+  let r ← `(fun v => {$notes with tls_touched := v})
+  `(tactic|
+  (obtain ⟨_,_,$ran⟩ := bound $ran
+   obtain ⟨t,first,$ran⟩ := bound $ran
+   have kept : t.2.2.1 = Global.def $g ∧ t.2.2.2.1 = Global.rank $g ∧ t.2.2.2.2.2.2.2.2.2.2.1 = Global.unique $g := by
+     split at first
+     · exact told (g0 := $g0) (r := $r) ⟨rfl,rfl,rfl⟩ (fun y run => noted (touched' := y.2) run) first
+     · split at first
+       · exact told (g0 := $g0) (r := $r) ⟨rfl,rfl,rfl⟩ (fun y run => noted (touched' := y.2) run) first
+       · rw [← same first]; exact ⟨rfl,rfl,rfl⟩
+   obtain ⟨sb,i4,d,i5,i6,i7,i8,lc,b2,b3,us,notes1⟩ := t
+   obtain ⟨ed,er,eu⟩ := kept
+   simp only at ed er eu
+   subst ed er eu
+   simp only [uncurry,bind_ok] at $ran:ident
+   clear first))
+
 /-- `resolve_symbol` takes one step for each occurrence of a name. -/
 theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile) (mask : Option (Slice Bool))
     (excludes wrapped : Bool) (g : Global) (c : Choice) (h : Holds g c) (valid : Valid c)
@@ -613,8 +647,13 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
       by_cases ex : excluded = true
       · have away := away' (gone.2 ex)
         simp only [ex,gone.2 ex,ite_true] at ran
-        passes ran h away g c
+        obtain ⟨_,_,ran⟩ := bound ran
+        split at ran
+        · passes ran h away g c
+        · noting ran g visible variant notes
+          passes ran h away g c
       · simp only [ex,ite_false,Bool.false_eq_true] at ran
+        noting ran g visible variant notes
         by_cases disc : discarded = true
         · have away := away' disc
           simp only [disc,ite_true] at ran
@@ -622,30 +661,6 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
         · have here : lost f mask excludes i.val = false := by
             rw [gone.1]; simp [ex,disc]
           simp only [disc,ite_false,Bool.false_eq_true] at ran
-          obtain ⟨_,_,ran⟩ := bound ran
-          obtain ⟨t,first,ran⟩ := bound ran
-          have kept : t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2.1 = g.unique := by
-            have tls {m : Result (Global × alloc.vec.Vec Std.U32)} {r : alloc.vec.Vec Std.U32 → ShardNotes} {g0 : Global}
-                (k : Keeps g g0) (on : ∀ y, m = ok y → Keeps g0 y.1) (first : (do
-                  let (g1,v) ← m
-                  ok (g1.name,g1.strong,g1.def,g1.rank,g1.undef_type,g1.visibility,g1.tls,g1.lost_copy,g1.version_alias,
-                    g1.variant_cc,g1.unique,r v)) = ok t) :
-                t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2.1 = g.unique := by
-              obtain ⟨y,run,first⟩ := bound first
-              have a := on y run
-              rw [← same first]
-              exact ⟨a.2.1.trans k.2.1,a.1.trans k.1,a.2.2.trans k.2.2⟩
-            split at first
-            · exact tls (g0 := {g with visibility := visible, variant_cc := variant}) (r := fun v => {notes with tls_touched := v})
-                ⟨rfl,rfl,rfl⟩ (fun y run => noted (touched' := y.2) run) first
-            · split at first
-              · exact tls (g0 := {g with visibility := visible, variant_cc := variant}) (r := fun v => {notes with tls_touched := v})
-                  ⟨rfl,rfl,rfl⟩ (fun y run => noted (touched' := y.2) run) first
-              · rw [← same first]; exact ⟨rfl,rfl,rfl⟩
-          obtain ⟨sb,i4,d,i5,i6,i7,i8,lc,b2,b3,us,notes1⟩ := t
-          obtain ⟨rfl,rfl,rfl⟩ := kept
-          simp only [uncurry,bind_ok] at ran
-          clear first
           obtain ⟨previous,_,ran⟩ := bound ran
           by_cases com : x.st_shndx.val = 0xfff2
           · simp only [com,ite_true] at ran

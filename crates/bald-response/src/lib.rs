@@ -6,7 +6,7 @@ use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
 use bald_response_bytes::{
     nul_len,
-    quoting::{Word, response_word},
+    quoting::{Word, posix_words, response_word},
     windows_response_whitespace,
 };
 
@@ -545,40 +545,14 @@ impl Arguments {
         }
     }
     fn tokenize_posix_response<const GNU: bool>(&mut self, buffer: usize) -> Result<Vec<Span>> {
-        use bald_response_bytes::quoting::{PosixByte, posix_byte_kind};
-
-        // Detect quoting as we find each word boundary. Ordinary words need
-        // neither a copy nor a NUL terminator appended to the file buffer.
+        // Ordinary words need neither a copy nor a NUL terminator appended to the file buffer.
         let bytes = self.buffers[buffer].as_bytes();
-        let mut spans = Vec::new();
-        let mut decoded = Vec::new();
-        let mut index = 0;
         let nul = nul_len(bytes);
         let has_nul = !GNU && nul != bytes.len();
-        let bytes = if GNU { &bytes[..nul] } else { bytes };
-        while index < bytes.len() {
-            let start = index;
-            while index < bytes.len() && posix_byte_kind::<GNU>(bytes[index]) == PosixByte::Plain {
-                index += 1;
-            }
-            if index == bytes.len() || posix_byte_kind::<GNU>(bytes[index]) == PosixByte::Space {
-                // A single separator ends most words. Only scan a run of
-                // separators when no word precedes this one.
-                if start < index {
-                    spans.push(Span { buffer, start, end: index });
-                    index += 1;
-                } else {
-                    index += 1;
-                    while index < bytes.len() && posix_byte_kind::<GNU>(bytes[index]) == PosixByte::Space {
-                        index += 1;
-                    }
-                }
-                continue;
-            }
-
-            let word = response_word::<GNU>(bytes, start, &mut index, false, &mut decoded);
-            spans.push(Span::word(buffer, self.buffers.len(), word));
-        }
+        let mut decoded = Vec::new();
+        let words = posix_words::<GNU>(if GNU { &bytes[..nul] } else { bytes }, &mut decoded);
+        let pending = self.buffers.len();
+        let spans = words.into_iter().map(|word| Span::word(buffer, pending, word)).collect();
         self.finish_words(spans, decoded, has_nul)
     }
 

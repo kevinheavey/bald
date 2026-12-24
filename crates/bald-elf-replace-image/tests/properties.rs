@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_replace_elf::{SECTION_SIZE, Section};
-use bald_elf_replace_image::{Image, notes};
-use bald_elf_replace_notes::{merges_into, properties};
+use bald_elf_replace_image::Image;
+use bald_elf_replace_notes::{merges_into, notes, properties};
 use bald_elf_types::{SHF_ALLOC, SHT_STRTAB};
 use rustc_hash::FxHashMap;
 

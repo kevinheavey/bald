@@ -154,3 +154,114 @@ fn undefined_references_of_risc_code_name_their_line_and_function() {
         assert!(stderr.contains("referenced by user.c:5"), "{triple}: {stderr}");
     }
 }
+
+/// Each relocation that cannot be applied is an error, up to `--error-limit`.
+/// The parts of a relaxed TLS sequence, which only fail alone, are not.
+#[test]
+fn every_refused_relocation_is_reported() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let source = "extern int far1, far2;\nstatic __thread int local;\nint *tls(void) {\n  return &local; }\n\
+                  int one(void) {\n  __asm__(\"movl $far1, %eax\"); return 0; }\n\
+                  int two(void) {\n  __asm__(\"movl $far2, %eax\"); return 0; }\nvoid _start(void) {}\n";
+    compile(&t, "cc", "far", source, &["-g", "-O0", "-fPIC", "-ftls-model=global-dynamic"]);
+    let far = ["--defsym=far1=0x7fff00000000", "--defsym=far2=0x7fff00000000"];
+    for args in [&[far[0], far[1], "far.o"][..], &["-shared", "far.o"][..]] {
+        for flavor in ["ld.lld", "ld.bfd"] {
+            let stderr = refused(&t, flavor, args);
+            assert_eq!(stderr.matches(">>> referenced by").count(), 2, "{flavor} {args:?}: {stderr}");
+            let (one, two) = (stderr.find("far.o:(one)").unwrap(), stderr.find("far.o:(two)").unwrap());
+            assert!(one < two, "{flavor} {args:?}: {stderr}");
+        }
+        let stderr = refused(&t, "ld.lld", &[args, &["--error-limit=1"]].concat());
+        assert_eq!(stderr.matches(">>> referenced by").count(), 1, "{args:?}: {stderr}");
+        assert!(stderr.contains("too many errors emitted, stopping now"), "{args:?}: {stderr}");
+    }
+}
+
+/// ld.lld demangles the symbol and the function, unless told not to.
+#[test]
+fn refused_relocations_demangle_their_names() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let source = "extern int far __asm__(\"_ZN1n3farE\");\nint get(void) __asm__(\"_ZN1n3getEv\");\n\
+                  int get(void) {\n  return far; }\nvoid _start(void) { get(); }\n";
+    compile(&t, "cc", "far", source, &["-O0", "-fno-pic", "-mcmodel=small"]);
+    for args in [&["--defsym=_ZN1n3farE=0x7fff00000000", "far.o"][..], &["-shared", "far.o"][..]] {
+        let stderr = refused(&t, "ld.lld", args);
+        assert!(stderr.contains("`n::far`") && stderr.contains("far.o:(n::get())"), "{args:?}: {stderr}");
+        let stderr = refused(&t, "ld.lld", &[args, &["--no-demangle"]].concat());
+        assert!(stderr.contains("`_ZN1n3farE`") && stderr.contains("far.o:(_ZN1n3getEv)"), "{args:?}: {stderr}");
+    }
+}
+
+/// `--noinhibit-exec` makes these errors warnings, about the same places.
+#[test]
+fn recovered_relocations_name_their_places() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let source = "extern int far;\nint get(void) {\n  return far; }\nvoid _start(void) { get(); }\n";
+    compile(&t, "cc", "far", source, &["-g", "-O0", "-fno-pic", "-mcmodel=small"]);
+    for flavor in ["ld.lld", "ld.bfd"] {
+        let args = ["-flavor", flavor, "--noinhibit-exec", "--defsym=far=0x7fff00000000", "far.o", "-o", "out"];
+        let output = uncached_in(bald_bfd_executable(), t.dir.path()).args(args).output().unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{flavor}: {stderr}");
+        assert_eq!(stderr.matches("far.o:(.text+0x").count(), 1, "{flavor}: {stderr}");
+        assert!(stderr.contains("\n>>> referenced by far.c:3"), "{flavor}: {stderr}");
+    }
+}
+
+#[test]
+fn a_cut_off_archive_member_is_named() {
+    let Some(t) = TestDir::x86_64() else { return };
+    compile(&t, "cc", "start", "void _start(void) {}\n", &[]);
+    compile(&t, "cc", "a_member_with_a_long_name", "int f(void) { return 1; }\n", &[]);
+    for (archive, member) in [("short.a", "start.o"), ("long.a", "a_member_with_a_long_name.o")] {
+        command_in("ar", t.dir.path()).args(["rcs", archive, member]).checked_as("archive");
+        let bytes = std::fs::read(t.path(archive)).unwrap();
+        std::fs::write(t.path(archive), &bytes[..bytes.len() - 100]).unwrap();
+        for flavor in ["ld.lld", "ld.bfd"] {
+            let stderr = refused(&t, flavor, &["start.o", archive]);
+            assert!(stderr.contains(&format!("{archive}({member}): member data")), "{flavor}: {stderr}");
+        }
+    }
+}
+
+/// An error in a script that only the layout finds, and a file that it asks for.
+#[test]
+fn late_script_errors_name_the_script() {
+    let Some(t) = TestDir::x86_64() else { return };
+    compile(&t, "cc", "start", "void _start(void) {}\n", &[]);
+    t.write("symbol.t", "/* y = gone; */\nx = 1;\ny = gone + 1;\n");
+    t.write("section.t", "SECTIONS {\n  .text : { *(.text) y = gone; } }\n");
+    t.write("input.t", "INPUT(gone.o)\n");
+    for flavor in ["ld.lld", "ld.bfd"] {
+        for (args, place) in [
+            (&["start.o", "-T", "symbol.t"][..], "symbol.t:3: "),
+            (&["start.o", "symbol.t"][..], "symbol.t:3: "),
+            (&["start.o", "-T", "section.t"][..], "section.t:2: "),
+        ] {
+            let stderr = refused(&t, flavor, args);
+            assert!(stderr.contains(place) && stderr.contains("`gone`"), "{flavor} {args:?}: {stderr}");
+        }
+    }
+    for args in [&["start.o", "input.t"][..], &["start.o", "-T", "input.t"][..]] {
+        let stderr = refused(&t, "ld.lld", args);
+        assert!(stderr.contains("input.t: cannot open gone.o"), "{args:?}: {stderr}");
+    }
+}
+
+#[test]
+fn invalid_option_values_name_their_option() {
+    let Some(t) = TestDir::x86_64() else { return };
+    compile(&t, "cc", "start", "void _start(void) {}\n", &[]);
+    for flavor in ["ld.lld", "ld.bfd"] {
+        for (args, option) in [
+            (&["--defsym", "foo"][..], "--defsym foo: "),
+            (&["-Ttext=zz"][..], "-Ttext=zz: "),
+            (&["-Tdata", "zz"][..], "-Tdata zz: "),
+            (&["--section-start=.t=zz"][..], "--section-start=.t=zz: "),
+        ] {
+            let stderr = refused(&t, flavor, &[&["start.o"], args].concat());
+            assert!(stderr.contains(option), "{flavor} {args:?}: {stderr}");
+        }
+    }
+}

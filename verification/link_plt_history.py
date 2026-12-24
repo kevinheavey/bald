@@ -64,7 +64,7 @@ def history(work, reference):
         ("patch", 7, original, 5, "lazy"),
         ("replace", 7, redirected, 5, "lazy"),
         ("replace", 7, ("inc", "inc", "twice"), 5, "lazy"),
-        ("full", 7, ("inc",), 5, "lazy"),
+        ("replace", 7, ("inc",), 5, "lazy"),
         ("full", 7, ("twice", "twice"), 5, "lazy"),
         ("full", 7, original, 5, "lazy"),
         ("full", 7, original, 8, "lazy"),

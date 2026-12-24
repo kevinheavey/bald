@@ -53,6 +53,42 @@ pub fn move_reference_visibility(claimed: &mut [ClaimedFile<'_>], wrap: &[String
     }
 }
 
+/// Which `--wrap` names, bare or as `__real_name`, the IR leaves undefined.
+/// A few names are searched for one by one; for more, one pass finds all.
+pub struct References<'a> {
+    claimed: &'a [ClaimedFile<'a>],
+    weak: bool,
+    found: Option<FxHashSet<&'a [u8]>>,
+}
+impl<'a> References<'a> {
+    /// `weak` counts weak references as well.
+    pub fn new(claimed: &'a [ClaimedFile<'a>], wrap: &[String], weak: bool) -> Self {
+        let mut references = Self { claimed, weak, found: None };
+        if wrap.len() > 8 {
+            let wrapped: FxHashSet<&[u8]> = wrap.iter().map(|name| name.as_bytes()).collect();
+            let found = references.undefined().filter(|name| {
+                wrapped.contains(name) || name.strip_prefix(b"__real_").is_some_and(|name| wrapped.contains(name))
+            });
+            references.found = Some(found.collect());
+        }
+        references
+    }
+    fn undefined(&self) -> impl Iterator<Item = &'a [u8]> {
+        let weak = self.weak;
+        self.claimed
+            .iter()
+            .flat_map(|file| &file.symbols)
+            .filter(move |symbol| symbol.kind == LDPK_UNDEF || weak && symbol.kind == LDPK_WEAKUNDEF)
+            .map(|symbol| symbol.name.as_slice())
+    }
+    pub fn contains(&self, name: &[u8]) -> bool {
+        match &self.found {
+            Some(found) => found.contains(name),
+            None => self.undefined().any(|undefined| undefined == name),
+        }
+    }
+}
+
 pub fn optimizer_names(raw: &[RawInput<'_>], configured: &[String], wrapped: &[String]) -> Vec<String> {
     if wrapped.is_empty() {
         return configured.to_vec();
@@ -110,4 +146,39 @@ pub fn keep_libcall_wrappers(
     let wrappers: Vec<Name> = wrappers.map(|name| Name::from(format!("__wrap_{name}"))).collect();
     runtime.names.extend(wrappers);
     runtime
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn references_answer_the_same_for_a_few_and_for_many_wraps() {
+        let kinds = [LDPK_UNDEF, LDPK_WEAKUNDEF, LDPK_DEF, LDPK_COMMON];
+        let file = |file: usize| ClaimedFile {
+            id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(file)),
+            mode: bald_lto_resolution::ClaimMode::Loaded,
+            name: "ir.o",
+            position: bald_lto_comdat::Place::at(file),
+            symbols: (0..12)
+                .map(|i| {
+                    let prefix = ["", "__real_", "__wrap_"][(file + i) % 3];
+                    let name = format!("{prefix}f{}", (file * 5 + i * 7) % 40).into_bytes();
+                    let kind = kinds[(file + i * 3) % 4];
+                    PluginSym { name, kind, visibility: 0, size: 0, has_comdat: false }
+                })
+                .collect(),
+            excluded: false,
+        };
+        let claimed: Vec<_> = (0..6).map(file).collect();
+        let wrap: Vec<_> = (0..45).map(|i| format!("f{i}")).collect();
+        for weak in [false, true] {
+            let many = References::new(&claimed, &wrap, weak);
+            let few = References::new(&claimed, &wrap[..1], weak);
+            assert!(many.found.is_some() && few.found.is_none());
+            for name in wrap.iter().flat_map(|name| [name.clone(), format!("__real_{name}")]) {
+                assert_eq!(many.contains(name.as_bytes()), few.contains(name.as_bytes()), "{name}");
+            }
+        }
+    }
 }

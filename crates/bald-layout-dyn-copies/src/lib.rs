@@ -151,6 +151,10 @@ pub fn allocate(
             // Keep COPY storage distinct from regular inputs and script data,
             // so replay places the generated block once at its pattern.
             outsecs.get_payload_sec(name, SHF_ALLOC | SHF_WRITE, ty)
+        } else if !scripted_bss {
+            // The inputs' section of the name, which is where the offsets
+            // count from, even when an input made `.bss` file-backed.
+            outsecs.get_default_sec(name, SHF_ALLOC | SHF_WRITE, ty)
         } else {
             outsecs.get_sec(name, SHF_ALLOC | SHF_WRITE, ty)
         };

@@ -337,6 +337,24 @@ impl ExactResult {
     }
 }
 
+/// Whether the shards can count: no table grows past `usize`, and no shard's end
+/// passes 2^63, even if no fragment is a duplicate and each needs a full `align`.
+/// The shards check their ends only once all fragments are placed.
+pub fn countable(fragments: usize, bytes: u64, align: u64) -> bool {
+    match (fragments as u64).checked_mul(align) {
+        Some(gaps) => fragments < usize::MAX / 8 && gaps < 1 << 62 && bytes < 1 << 62,
+        None => false,
+    }
+}
+
+#[test]
+fn merged_sections_whose_ends_could_wrap_are_refused() {
+    assert!(countable(0, 0, 1) && countable(1 << 40, 1 << 50, 1 << 20));
+    assert!(!countable(1 << 31, 1 << 31, 1 << 31), "2^62 bytes of padding");
+    assert!(!countable(1 << 33, 1 << 33, 1 << 31), "the padding wraps");
+    assert!(!countable(usize::MAX / 8, 1, 0) && !countable(1, 1 << 62, 1));
+}
+
 /// The result word of a fragment. A shard above 2 GiB gives wrong words here:
 /// `dedup_frags` refuses it once all its fragments are placed.
 #[inline(always)]

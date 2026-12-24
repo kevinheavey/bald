@@ -155,6 +155,11 @@ impl Requirements {
         }
     }
 
+    /// Whether the image requires no version any more.
+    pub fn is_empty(&self) -> bool {
+        self.libraries.is_empty()
+    }
+
     /// The section, and how many libraries it names.
     pub fn encode(&self) -> (Vec<u8>, u32) {
         let mut bytes = Vec::new();

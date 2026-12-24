@@ -1631,6 +1631,42 @@ fn a_displaced_largest_copy_that_selects_any_takes_a_full_link() {
     assert_full(&out, "displaced copy", "changes the COMDAT selection of `v`");
 }
 
+/// The sections associated with a COMDAT come from the copy a full link keeps.
+/// A relink kept the image's copy in place of another object's equal one,
+/// without that one's associated data, or with data the other has none of.
+#[test]
+fn a_comdat_copy_with_associated_data_does_not_stand_for_another() {
+    let Some(t) = P::with_tools() else { return };
+    let unit = |name: &str, copy: Option<u32>| {
+        let entry = ".globl entry\nentry: call v\nleaq first(%rip), %rax\nmovl 4(%rax), %eax\nret\n\
+                     .section .arr$a,\"dr\"\nfirst: .long 0\n.section .arr$c,\"dr\"\n.long 9\n";
+        let copy = copy.map_or_else(String::new, |value| {
+            let data = format!(".section .arr$b,\"dr\",associative,v\n.long {value}\n");
+            let copy = ".section .text$x,\"xr\",discard,v\n.globl v\nv: movl $1, %eax\nret\n";
+            format!("{copy}{}", if value == 0 { "" } else { &data })
+        });
+        let entry = if name == "e" { entry } else { "" };
+        cc(&t, &format!("{name}.s"), &format!(".text\n.globl m{name}\nm{name}: ret\n{entry}{copy}"))
+    };
+    let (kept, changed) = ("a COMDAT copy the image keeps", "changes its copy of `v`");
+    for (before, after, exit, reason) in [
+        ([Some(0), Some(5)], [None, Some(5)], 5, kept),
+        ([Some(6), Some(5)], [None, Some(5)], 5, kept),
+        ([None, Some(5)], [Some(0), Some(5)], 9, kept),
+        ([None, Some(5)], [Some(6), Some(5)], 6, changed),
+        ([None, Some(0)], [Some(6), Some(0)], 6, changed),
+    ] {
+        let inputs = [unit("e", None), unit("a", before[0]), unit("b", before[1])];
+        let inputs = inputs.each_ref().map(|path| path.as_path());
+        let _ = fs::remove_file(t.path("app.exe"));
+        link(&t, &inputs);
+        unit("a", after[0]);
+        let out = link(&t, &inputs);
+        assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine-associated"), exit);
+        assert_full(&out, &format!("{before:?} to {after:?}"), reason);
+    }
+}
+
 /// `mb`, and a LARGEST copy of `v`.
 const LARGER: &str = ".text\n.globl mb\nmb: call v\nret\n.section .text$x,\"xr\",largest,v\n.globl v\nv: .fill 32, 1, 0x90\n\
                       movl $5, %eax\nret\n";

@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use bald_args_common::InputKind;
+use bald_args_diagnostics::input_errors::{self, fail_on_all};
 use bald_input_load::{InputContext, mmap_input_meta};
 use bald_input_storage::par_collect_ok;
 use bald_llvm_lto::native::NativeInput;
@@ -11,7 +12,7 @@ use bald_macho_fat::is_fat;
 use bald_macho_input as macho_input;
 use bald_macho_load_types::{
     ArchiveMember, DylibKind, LoadRequest, LoadedInput, LoadedInputs, LoadedState, drop_foreign_objects,
-    print_forced_loads,
+    print_forced_loads, trace_loaded_inputs,
 };
 use bald_macho_types as macho;
 use bald_par::ParIteratorExt;
@@ -19,6 +20,9 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+
+/// A path, and whether it is loaded whole, weakly and lazily.
+type InputPath = (PathBuf, bool, bool, bool);
 
 pub fn load<'link>(
     par: &bald_par::Par,
@@ -41,15 +45,19 @@ pub fn load<'link>(
         let path = match resolve_input_path(input_context, &request, &input.kind) {
             Ok(path) => path,
             Err(error) => {
-                missing.push(error);
+                missing.push((paths.len(), error));
                 continue;
             }
         };
         let whole = input.whole_archive || request.options.all_load;
         paths.push((path, whole, input.weak, input.lazy));
     }
-    fail_on_all(missing, diagnostics)?;
     let target = macho_target_cputype(request.options.arch, &paths);
+    let flags = (request.options.objc_load, request.options.arch_errors_fatal);
+    if !missing.is_empty() {
+        // Read the others as well, to report what is wrong with those.
+        load_resolved_inputs(par, input_context, (&paths, missing), target, flags, diagnostics)?;
+    }
     let target_cputype = target.0;
     let loader = request
         .options
@@ -72,8 +80,7 @@ pub fn load<'link>(
     let loader_weak: FxHashSet<_> = loader_weak_exports.iter().map(Vec::as_slice).collect();
     let loader_names: FxHashSet<_> =
         loader_exports.iter().map(Vec::as_slice).filter(|name| !loader_weak.contains(name)).collect();
-    let flags = (request.options.objc_load, request.options.arch_errors_fatal);
-    let mut loaded = load_resolved_inputs(par, input_context, &paths, target, flags, diagnostics)?;
+    let mut loaded = load_resolved_inputs(par, input_context, (&paths, Vec::new()), target, flags, diagnostics)?;
     if request.options.why_load {
         print_forced_loads(&request.common.inputs, &loaded).context("cannot write -why_load report")?;
     }
@@ -287,9 +294,13 @@ pub fn load<'link>(
         false => (state.objects.iter().find_map(macho_input::MachoObject::build_version))
             .unwrap_or(request.options.platform.version),
     };
+    let mut foreign_platforms = Vec::new();
     for (index, object) in state.objects.iter().enumerate() {
-        if request.options.platform.variant.is_none_or(|variant| u32::from(object.platform) != variant.0) {
-            object.validate_platform(platform_version.0)?;
+        if request.options.platform.variant.is_none_or(|variant| u32::from(object.platform) != variant.0)
+            && let Err(error) = object.validate_platform(platform_version.0)
+        {
+            foreign_platforms.push(error);
+            continue;
         }
         let target = request
             .options
@@ -312,11 +323,11 @@ pub fn load<'link>(
         }
     }
     // -arch_errors_fatal: what ld64 would skip is an error instead.
-    if request.options.arch_errors_fatal
-        && let Some(error) = foreign_objects.first()
-    {
-        return Err(bald_error::message(bald_error_core::ErrorKind::InvalidInput, error.clone()).into_anyhow());
+    if request.options.arch_errors_fatal {
+        let error = |error| bald_error::message(bald_error_core::ErrorKind::InvalidInput, error).into_anyhow();
+        foreign_platforms.extend(foreign_objects.drain(..).map(error));
     }
+    fail_on_all(foreign_platforms, diagnostics)?;
     if request.common.trace != 0 {
         trace_loaded_inputs(&state.objects, &state.dylibs).context("cannot write -t report")?;
     }
@@ -481,19 +492,6 @@ pub fn hidden_archives(context: &InputContext<'_>, request: &LoadRequest<'_, '_>
     Ok(paths)
 }
 
-/// Fail if anything did, reporting every input's failure as ld64.lld does.
-fn fail_on_all(errors: Vec<anyhow::Error>, diagnostics: &bald_args_diagnostics::Diagnostics) -> Result<()> {
-    use bald_args_diagnostics::input_errors::{self, Terminal};
-    let errors = errors.into_iter().map(Err::<(), _>);
-    match input_errors::finish(errors, diagnostics.error_limit(), |error| {
-        diagnostics.input_error(format_args!("{error:#}"));
-    }) {
-        None => Ok(()),
-        Some(Terminal::Error(error)) => Err(error),
-        Some(Terminal::LimitAfter(_)) => anyhow::bail!(input_errors::LIMIT_REACHED),
-    }
-}
-
 fn resolve_input_path(
     input_context: &InputContext<'_>,
     request: &LoadRequest<'_, '_>,
@@ -517,10 +515,12 @@ enum ArchiveLoad {
     Repeated,
 }
 
+/// Read `paths`. Fails if any cannot be read or `missing` names inputs that
+/// were not found, each before the path at its index.
 fn load_resolved_inputs<'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
-    paths: &[(PathBuf, bool, bool, bool)],
+    (paths, missing): (&[InputPath], Vec<(usize, anyhow::Error)>),
     target: (i32, Option<i32>),
     (objc_load, arch_errors_fatal): (bool, bool),
     diagnostics: &bald_args_diagnostics::Diagnostics,
@@ -539,6 +539,7 @@ fn load_resolved_inputs<'link>(
     };
     // Warnings wait for the inputs before them, to come in command-line order.
     let warned = bald_par::Mutex::new(Vec::new());
+    let failed = bald_par::Mutex::new(missing);
     let loaded = par_collect_ok(
         par,
         par.iter(paths).enumerate().map_par(|par, (index, (path, whole, weak, lazy))| {
@@ -561,12 +562,20 @@ fn load_resolved_inputs<'link>(
             if !messages.is_empty() {
                 warned.with(|warned| warned.push((index, messages)));
             }
-            input.map(|input| if *lazy && !*whole { lazy_input(input, objc_load) } else { input })
+            let input = input.map(|input| if *lazy && !*whole { lazy_input(input, objc_load) } else { input });
+            input.map_err(|error| {
+                failed.with(|failed| failed.push((index, error)));
+                anyhow::Error::msg(input_errors::LIMIT_REACHED)
+            })
         }),
     );
     let mut warned = warned.into_inner();
     warned.sort_unstable_by_key(|&(index, _)| index);
     warned.into_iter().for_each(|(_, messages)| diagnostics.report(messages));
+    let mut failed = failed.into_inner();
+    // Stable: what was missing before a path precedes its own error.
+    failed.sort_by_key(|&(index, _)| index);
+    fail_on_all(failed.into_iter().map(|(_, error)| error).collect(), diagnostics)?;
     loaded
 }
 
@@ -795,7 +804,7 @@ fn add_autolinked_libraries<'link>(
     input_context: &InputContext<'link>,
     state: &mut LoadedState<'link>,
     request: &LoadRequest<'_, '_>,
-    paths: &[(PathBuf, bool, bool, bool)],
+    paths: &[InputPath],
     target: (i32, Option<i32>),
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> Result<Vec<String>> {
@@ -906,23 +915,6 @@ fn archive_link_roots<'a>(
     roots.extend(init.map(str::as_bytes));
     roots.extend(aliases.iter().map(|(real, _)| real.as_bytes()));
     roots
-}
-
-fn trace_loaded_inputs(
-    objects: &[macho_input::MachoObject<'_>],
-    dylibs: &[(PathBuf, DylibKind, bool, &[u8])],
-) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut stdout = std::io::stdout().lock();
-    for object in objects {
-        stdout.write_all(&bald_input_file_name::restore(object.name.as_bytes()))?;
-        writeln!(stdout)?;
-    }
-    for (path, _, _, _) in dylibs {
-        stdout.write_all(path.as_os_str().as_encoded_bytes())?;
-        writeln!(stdout)?;
-    }
-    stdout.flush()
 }
 
 /// Only ordinary native data copies participate; other writers keep eager hashes.

@@ -3,6 +3,7 @@
 use bald_symbol_pattern::Pattern;
 use rustc_hash::{FxHashMap, FxHasher};
 use std::hash::Hasher as _;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SpecAt {
@@ -18,8 +19,111 @@ const _: [(); 24] = [(); std::mem::size_of::<SpecAt>()];
 #[derive(Clone, Debug, Default)]
 pub struct SpecIndex {
     exact: Vec<(u64, SpecAt)>,
-    buckets: FxHashMap<u16, Vec<SpecAt>>,
+    buckets: FxHashMap<u16, Bucket>,
     always: Vec<SpecAt>,
+}
+
+/// From this many on, a hash lookup or binary search is cheaper than trying all.
+const MANY: usize = 32;
+
+#[derive(Clone, Debug)]
+enum Bucket {
+    Few(Vec<SpecAt>),
+    Many(ByPrefix),
+}
+
+impl Bucket {
+    fn new(mut specs: Vec<(&[u8], SpecAt)>) -> Self {
+        specs.sort_unstable();
+        specs.dedup();
+        if specs.len() < MANY || specs[0].0 == specs[specs.len() - 1].0 {
+            Self::few(specs.into_iter().map(|(_, at)| at))
+        } else {
+            Self::Many(ByPrefix::new(&specs))
+        }
+    }
+
+    fn few(specs: impl Iterator<Item = SpecAt>) -> Self {
+        let mut specs: Vec<_> = specs.collect();
+        specs.sort_unstable();
+        specs.dedup();
+        Self::Few(specs)
+    }
+
+    fn specs(&self) -> &[SpecAt] {
+        match self {
+            Self::Few(specs) => specs,
+            Self::Many(by) => &by.specs,
+        }
+    }
+}
+
+/// A literal prefix, and the index of the longest other one it begins with.
+type Prefix = (Box<[u8]>, Option<u32>);
+
+/// Specs by the literal text their patterns begin with.
+#[derive(Clone, Debug)]
+struct ByPrefix {
+    /// Sorted.
+    prefixes: Arc<[Prefix]>,
+    /// Those of `prefixes[i]` are `specs[starts[i]..starts[i + 1]]`, in order.
+    starts: Vec<u32>,
+    specs: Vec<SpecAt>,
+}
+
+impl ByPrefix {
+    fn new(sorted: &[(&[u8], SpecAt)]) -> Self {
+        let mut prefixes: Vec<Prefix> = Vec::new();
+        let mut starts = vec![0];
+        for same in sorted.chunk_by(|a, b| a.0 == b.0) {
+            let prefix = same[0].0;
+            let mut parent = prefixes.len().checked_sub(1).map(|last| last as u32);
+            while let Some(at) = parent
+                && !prefix.starts_with(&prefixes[at as usize].0)
+            {
+                parent = prefixes[at as usize].1;
+            }
+            prefixes.push((prefix.into(), parent));
+            starts.push(starts[starts.len() - 1] + same.len() as u32);
+        }
+        Self { prefixes: prefixes.into(), starts, specs: sorted.iter().map(|&(_, at)| at).collect() }
+    }
+
+    fn of(&self, prefix: usize) -> &[SpecAt] {
+        &self.specs[self.starts[prefix] as usize..self.starts[prefix + 1] as usize]
+    }
+
+    /// The specs of every prefix of `name`: one list, and any others in `more`.
+    #[inline(never)]
+    fn lists<'a>(&'a self, name: &[u8], more: &mut Vec<&'a [SpecAt]>) -> &'a [SpecAt] {
+        let mut first: &[SpecAt] = &[];
+        // Every prefix of `name` is one of the last text up to `name` too.
+        let mut next = self.prefixes.partition_point(|(prefix, _)| **prefix <= *name).checked_sub(1);
+        while let Some(at) = next {
+            let (prefix, parent) = &self.prefixes[at];
+            if name.starts_with(prefix) {
+                if !first.is_empty() {
+                    more.push(first);
+                }
+                first = self.of(at);
+            }
+            next = parent.map(|parent| parent as usize);
+        }
+        first
+    }
+
+    fn narrowed(&self, mut keep: impl FnMut(SpecAt) -> bool) -> Bucket {
+        let mut specs = Vec::new();
+        let mut starts = vec![0];
+        for prefix in 0..self.prefixes.len() {
+            specs.extend(self.of(prefix).iter().copied().filter(|&at| keep(at)));
+            starts.push(specs.len() as u32);
+        }
+        if specs.len() < MANY {
+            return Bucket::few(specs.into_iter());
+        }
+        Bucket::Many(Self { prefixes: self.prefixes.clone(), starts, specs })
+    }
 }
 
 fn hash(name: &[u8]) -> u64 {
@@ -67,23 +171,29 @@ fn literal_prefix(pattern: &Pattern) -> &[u8] {
 /// let again = b.finish();
 /// ```
 #[derive(Default)]
-pub struct SpecIndexBuilder {
-    pending_exact: Vec<(u64, Option<u16>, SpecAt)>,
-    index: SpecIndex,
+pub struct SpecIndexBuilder<'a> {
+    /// Hash of the name, its literal prefix, spec.
+    exact: Vec<(u64, &'a [u8], SpecAt)>,
+    /// By [`bucket_key`], the literal prefix of a pattern and its spec.
+    buckets: FxHashMap<u16, Vec<(&'a [u8], SpecAt)>>,
+    always: Vec<SpecAt>,
 }
-impl SpecIndexBuilder {
-    pub fn add(&mut self, at: SpecAt, patterns: &[Pattern]) {
+
+fn long_key(prefix: &[u8]) -> Option<u16> {
+    (prefix.len() >= 3).then(|| bucket_key(prefix)).flatten()
+}
+
+impl<'a> SpecIndexBuilder<'a> {
+    pub fn add(&mut self, at: SpecAt, patterns: &'a [Pattern]) {
         for pattern in patterns {
+            let prefix = literal_prefix(pattern);
             if let Pattern::Exact(name) = pattern {
-                let prefix = literal_prefix(pattern);
-                let key = (prefix.len() >= 3).then(|| bucket_key(prefix)).flatten();
-                self.pending_exact.push((hash(name.as_bytes()), key, at));
+                self.exact.push((hash(name.as_bytes()), prefix, at));
                 continue;
             }
-            let prefix = literal_prefix(pattern);
-            match bucket_key(prefix) {
-                Some(key) if prefix.len() >= 3 => self.index.buckets.entry(key).or_default().push(at),
-                _ => self.index.always.push(at),
+            match long_key(prefix) {
+                Some(key) => self.buckets.entry(key).or_default().push((prefix, at)),
+                None => self.always.push(at),
             }
         }
     }
@@ -91,42 +201,44 @@ impl SpecIndexBuilder {
     pub fn finish(mut self) -> SpecIndex {
         // A short prefix bucket is cheaper to scan than a hash lookup and binary search.
         let mut counts = FxHashMap::<Option<u16>, usize>::default();
-        for &(_, key, _) in &self.pending_exact {
-            *counts.entry(key).or_default() += 1;
+        for &(_, prefix, _) in &self.exact {
+            *counts.entry(long_key(prefix)).or_default() += 1;
         }
-        for (hash, key, at) in self.pending_exact {
-            if counts[&key] >= 32 {
-                self.index.exact.push((hash, at));
+        let mut exact = Vec::new();
+        for (hash, prefix, at) in self.exact {
+            let key = long_key(prefix);
+            if counts[&key] >= MANY {
+                exact.push((hash, at));
             } else if let Some(key) = key {
-                self.index.buckets.entry(key).or_default().push(at);
+                self.buckets.entry(key).or_default().push((prefix, at));
             } else {
-                self.index.always.push(at);
+                self.always.push(at);
             }
         }
-        self.index.exact.sort_unstable();
-        self.index.exact.dedup();
-        for values in self.index.buckets.values_mut() {
-            values.sort_unstable();
-            values.dedup();
-        }
-        self.index.always.sort_unstable();
-        self.index.always.dedup();
-        self.index
+        exact.sort_unstable();
+        exact.dedup();
+        self.always.sort_unstable();
+        self.always.dedup();
+        let buckets = self.buckets.into_iter().map(|(key, specs)| (key, Bucket::new(specs))).collect();
+        SpecIndex { exact, buckets, always: self.always }
     }
 }
 impl SpecIndex {
     /// How many entries there are, from which a name's candidates come.
     pub fn entries(&self) -> usize {
-        self.exact.len() + self.always.len() + self.buckets.values().map(Vec::len).sum::<usize>()
+        self.exact.len() + self.always.len() + self.buckets.values().map(|bucket| bucket.specs().len()).sum::<usize>()
     }
 
     /// The index without the specs that `keep` refuses.
     #[must_use]
     pub fn narrowed(&self, mut keep: impl FnMut(SpecAt) -> bool) -> Self {
-        let mut kept = |specs: &[SpecAt]| specs.iter().copied().filter(|&at| keep(at)).collect::<Vec<_>>();
+        let mut narrow = |bucket: &Bucket| match bucket {
+            Bucket::Few(specs) => Bucket::Few(specs.iter().copied().filter(|&at| keep(at)).collect()),
+            Bucket::Many(by) => by.narrowed(&mut keep),
+        };
         Self {
-            always: kept(&self.always),
-            buckets: self.buckets.iter().map(|(&key, specs)| (key, kept(specs))).collect(),
+            buckets: self.buckets.iter().map(|(&key, bucket)| (key, narrow(bucket))).collect(),
+            always: self.always.iter().copied().filter(|&at| keep(at)).collect(),
             exact: self.exact.iter().copied().filter(|&(_, at)| keep(at)).collect(),
         }
     }
@@ -148,11 +260,16 @@ impl SpecIndex {
         &rest[..count]
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn candidates(&self, name: &[u8]) -> Candidates<'_> {
         let exact = if self.exact.is_empty() { &[][..] } else { self.exact_candidates(name) };
-        let bucket = bucket_key(name).and_then(|key| self.buckets.get(&key)).map_or(&[][..], Vec::as_slice);
-        Candidates { exact, bucket, always: &self.always }
+        let mut more = Vec::new();
+        let bucket = match bucket_key(name).and_then(|key| self.buckets.get(&key)) {
+            None => &[][..],
+            Some(Bucket::Few(specs)) => specs,
+            Some(Bucket::Many(by)) => by.lists(name, &mut more),
+        };
+        Candidates { exact, bucket, always: &self.always, more }
     }
 }
 
@@ -160,6 +277,26 @@ pub struct Candidates<'a> {
     exact: &'a [(u64, SpecAt)],
     bucket: &'a [SpecAt],
     always: &'a [SpecAt],
+    /// Other lists like `bucket`; almost always none.
+    more: Vec<&'a [SpecAt]>,
+}
+
+impl Candidates<'_> {
+    #[inline(never)]
+    fn next_of_many(&mut self) -> Option<SpecAt> {
+        let lists = || [self.bucket, self.always].into_iter().chain(self.more.iter().copied());
+        let firsts = lists().filter_map(|list| list.first().copied());
+        let next = firsts.chain(self.exact.first().map(|&(_, at)| at)).min()?;
+        if self.exact.first().is_some_and(|&(_, at)| at == next) {
+            self.exact = &self.exact[1..];
+        }
+        for list in [&mut self.bucket, &mut self.always].into_iter().chain(&mut self.more) {
+            if list.first() == Some(&next) {
+                *list = &list[1..];
+            }
+        }
+        Some(next)
+    }
 }
 
 impl Iterator for Candidates<'_> {
@@ -167,6 +304,9 @@ impl Iterator for Candidates<'_> {
 
     #[inline]
     fn next(&mut self) -> Option<SpecAt> {
+        if !self.more.is_empty() {
+            return self.next_of_many();
+        }
         if self.exact.is_empty() {
             let next = match (self.bucket.first(), self.always.first()) {
                 (Some(a), Some(b)) => *a.min(b),
@@ -230,7 +370,7 @@ pub fn pattern_bits(p: &Pattern) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{SpecAt, SpecIndex, SpecIndexBuilder, bucket_key, hash, name_bit};
+    use super::{Bucket, SpecAt, SpecIndex, SpecIndexBuilder, bucket_key, hash, name_bit};
     use bald_symbol_pattern::Pattern;
 
     /// Scripts keep, discard and constrain a few kinds of sections, and ask
@@ -284,7 +424,7 @@ mod tests {
                         if let Some(bucket) = bucket_key(name) {
                             let candidates = vec![at(2), at(5), at(10)];
                             expected.extend_from_slice(&candidates);
-                            index.buckets.insert(bucket, candidates);
+                            index.buckets.insert(bucket, Bucket::Few(candidates));
                         }
                         expected.sort_unstable();
                         expected.dedup();
@@ -337,6 +477,53 @@ mod tests {
                 .collect();
             let indexed: Vec<_> = index.candidates(name.as_bytes()).filter(matches).collect();
             assert_eq!(indexed, naive, "{name}");
+        }
+    }
+
+    /// Names that begin with one another, repeated patterns and exact names, in
+    /// buckets on both sides of the size that indexes their prefixes.
+    #[test]
+    fn prefixes_of_a_large_bucket_find_what_a_scan_of_it_does() {
+        let mut state = 1u64;
+        let mut random = |below: usize| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 33) as usize % below
+        };
+        for count in [5, 31, 32, 33, 60, 300] {
+            for _ in 0..20 {
+                let mut name = || (0..random(5)).map(|_| ["a", "b", ".", "ab"][random(4)]).collect::<String>();
+                let names: Vec<_> = (0..200).map(|_| format!(".te{}", name())).collect();
+                let patterns: Vec<Vec<Pattern>> = (0..count)
+                    .map(|i| {
+                        (0..=i % 3)
+                            .map(|_| {
+                                Pattern::parse(&format!(".te{}{}", name(), ["*", "", "*b", "?", "[ab]*", ".*"][i % 6]))
+                            })
+                            .collect()
+                    })
+                    .collect();
+                let at = |i: usize| SpecAt {
+                    ordinary: !i.is_multiple_of(7),
+                    priority: i / 2,
+                    cmd_index: i as u32,
+                    item_index: 0,
+                };
+                let mut index = SpecIndexBuilder::default();
+                patterns.iter().enumerate().for_each(|(i, patterns)| index.add(at(i), patterns));
+                let index = index.finish();
+                let odd = index.narrowed(|at| at.cmd_index % 2 == 1);
+                for name in &names {
+                    let matches =
+                        |at: &SpecAt| patterns[at.cmd_index as usize].iter().any(|p| p.matches(name.as_bytes()));
+                    let mut expected: Vec<_> = (0..count).map(at).filter(matches).collect();
+                    expected.sort_unstable();
+                    let found: Vec<_> = index.candidates(name.as_bytes()).filter(matches).collect();
+                    assert_eq!(found, expected, "{name}");
+                    expected.retain(|at| at.cmd_index % 2 == 1);
+                    let found: Vec<_> = odd.candidates(name.as_bytes()).filter(matches).collect();
+                    assert_eq!(found, expected, "{name}");
+                }
+            }
         }
     }
 }

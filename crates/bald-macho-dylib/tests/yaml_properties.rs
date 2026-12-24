@@ -216,3 +216,18 @@ fn block_and_multiline_scalars_fold_as_llvm_does() {
     let folded = base.replace("symbols: [ _foo ]", "symbols: [ _foo,\n      _bar ]");
     assert_eq!(check(&folded, false).unwrap().exports, [b"_foo".to_vec(), b"_bar".to_vec(), b"_weak".to_vec()]);
 }
+
+/// N entries that alias one list of N names used to become N * N strings.
+#[test]
+fn aliases_may_not_multiply_a_stub_without_end() {
+    let stub = |names: usize, uses: usize| {
+        let names: Vec<_> = (0..names).map(|name| format!("_s{name}")).collect();
+        let uses = "  - targets: [ arm64-macos ]\n    symbols: *s\n".repeat(uses);
+        format!("{BASE}  - targets: [ arm64-macos ]\n    symbols: &s [ {} ]\n{uses}", names.join(", "))
+    };
+    assert_eq!(check(&stub(1000, 2), false).unwrap().exports.len(), 2 + 3 * 1000);
+    let error = check(&stub(20_000, 20_000), false).err().unwrap();
+    assert!(format!("{error:?}").contains("invalid text stub YAML aliases or nesting"), "{error:?}");
+    // An unaliased stub is not limited, however long: the text's own size bounds it.
+    assert_eq!(check(&stub(500_000, 0).replace("&s", "!!seq"), false).unwrap().exports.len(), 2 + 500_000);
+}

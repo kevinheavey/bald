@@ -129,7 +129,7 @@ impl Kept {
     /// The chains of the full link whose cache has `generation`, if it
     /// left any.
     pub fn read(cache: &Path, generation: &[u8; 16]) -> Option<Self> {
-        Self::decode(&std::fs::read(path(cache)).ok()?, generation)
+        Self::decode(&bald_input_cache_io::read_regular(&path(cache)).ok()?, generation)
     }
 }
 

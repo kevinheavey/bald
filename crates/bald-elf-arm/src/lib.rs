@@ -112,6 +112,8 @@ pub enum Field {
     Half,
     /// A byte of data (`R_ARM_ABS8`).
     Byte,
+    /// ARM LDC/STC, the coprocessor loads: U and imm8 words (`R_ARM_LDC_*`).
+    ArmLdc,
     /// A PC-relative address or literal load (`R_ARM_ALU_PC_G*` and kin).
     Pc(PcField),
 }
@@ -146,12 +148,38 @@ pub fn field(rtype: u32) -> Option<Field> {
         R_ARM_THM_ALU_ABS_G0_NC..=R_ARM_THM_ALU_ABS_G3_NC => Field::ThumbImm8,
         R_ARM_ABS16 => Field::Half,
         R_ARM_ABS8 => Field::Byte,
+        81..=83 => Field::ArmLdc,
         R_ARM_ALU_PC_G0_NC..=R_ARM_ALU_PC_G2 => Field::Pc(PcField::ArmAlu),
         R_ARM_LDR_PC_G0 | R_ARM_LDR_PC_G1 | R_ARM_LDR_PC_G2 => Field::Pc(PcField::ArmLdr),
         R_ARM_LDRS_PC_G0..=R_ARM_LDRS_PC_G2 => Field::Pc(PcField::ArmLdrs),
         R_ARM_THM_PC8 => Field::Pc(PcField::ThumbPc8),
         R_ARM_THM_ALU_PREL_11_0 => Field::Pc(PcField::ThumbAdr),
         R_ARM_THM_PC12 => Field::Pc(PcField::ThumbLdr),
+        _ => return None,
+    })
+}
+
+/// [`field`], and the field of each type only a `-r` link carries out: that
+/// link rebases the addend and leaves the type to the final linker.
+#[inline]
+pub fn relocatable_field(rtype: u32) -> Option<Field> {
+    match field(rtype) {
+        None => final_only_field(rtype),
+        known => known,
+    }
+}
+
+#[cold]
+fn final_only_field(rtype: u32) -> Option<Field> {
+    Some(match rtype {
+        // BREL_ADJ, the TLS and dynamic words, BASE_ABS, ABS32_NOI,
+        // REL32_NOI, PLT32_ABS, GOT_ABS, IRELATIVE.
+        12 | 13 | 17..=23 | 31 | 55 | 56 | 94 | 95 | 160 => Field::Word,
+        39 => Field::Prel31,
+        // ABS12, SBREL_11_0_NC, GOT_BREL12, GOTOFF12, TLS_LDO12, TLS_LE12,
+        // TLS_IE12GP; then LDC_PC_G0 to G2.
+        6 | 35 | 97 | 98 | 109..=111 => Field::Pc(PcField::ArmLdr),
+        67..=69 => Field::ArmLdc,
         _ => return None,
     })
 }
@@ -167,6 +195,7 @@ impl Field {
             | Field::Prel31
             | Field::ArmBranch
             | Field::ArmMov
+            | Field::ArmLdc
             | Field::ThumbBranch25
             | Field::ThumbBranch21
             | Field::ThumbMov => 4,
@@ -213,20 +242,16 @@ pub fn store<const BE: bool>(bytes: &mut [u8], field: Field, word: u32) {
 
 /// The implicit addend of a REL relocation, decoded from the bytes at `off`.
 /// A type with no known field, or one that does not fit in `content`, reads
-/// as zero; the scan refuses the former and the parser the latter.
+/// as zero; the scan (or a `-r` link that has to move the addend) refuses the
+/// former and the parser the latter.
 pub fn rel_addend<const BE: bool>(rtype: u32, content: &[u8], off: usize) -> i64 {
-    let Some(field) = field(rtype) else {
+    let Some(field) = relocatable_field(rtype) else {
         return 0;
     };
     let Some(bytes) = off.checked_add(field.width()).and_then(|end| content.get(off..end)) else {
         return 0;
     };
-    let word = load::<BE>(bytes, field);
-    if (81..=83).contains(&rtype) {
-        let value = i64::from((word & 255) * 4);
-        return if word & (1 << 23) == 0 { -value } else { value };
-    }
-    encode::read(field, word)
+    encode::read(field, load::<BE>(bytes, field))
 }
 
 /// ICF's view of a relocated field: its width and the input bits that
@@ -245,6 +270,7 @@ pub fn icf_field(rtype: u32) -> (usize, u64) {
         Field::ArmBranch if matches!(rtype, R_ARM_JUMP24 | R_ARM_PC24 | R_ARM_PLT32) => 0xff00_0000,
         Field::ArmBranch => 0,
         Field::ArmMov => 0xfff0_f000,
+        Field::ArmLdc => 0xff7f_ff00,
         Field::ThumbBranch25 => 0xf800 | (0xc000 << 16),
         Field::ThumbBranch21 => 0xfbc0 | (0xd000 << 16),
         Field::ThumbMov => 0xfbf0 | (0x8f00 << 16),
@@ -291,7 +317,6 @@ pub const fn sb_field_type(rtype: u32) -> u32 {
         70..=74 => rtype - 13,
         75 => R_ARM_LDR_PC_G0,
         76..=80 => rtype - 14,
-        81..=83 => 2,
         _ => rtype,
     }
 }

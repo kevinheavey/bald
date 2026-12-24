@@ -84,6 +84,31 @@ fn tls_and_plain_commons_mismatch() {
     success(&link(&t, false, &[&tls_common], &["-s"]));
 }
 
+/// GNU ld and LLD compare the TLS type of a COMDAT group's losing copy with
+/// the winner's: its file addresses the variable the other way.
+#[test]
+fn a_losing_comdat_copy_of_another_tls_type_mismatches() {
+    bald_test_support_host_tools::skip_unless!(cfg!(target_arch = "x86_64") && available("clang"));
+    let t = TestDir::new();
+    let start = object(&t, "s.s", START);
+    let copy = |name: &str, section: &str, kind: &str| {
+        let source = format!(
+            ".section .{section}.v,\"aw{kind}G\",@nobits,v,comdat\n.weak v\n.type v,@object\nv: .zero 4\n.size v,4\n"
+        );
+        object(&t, name, &source)
+    };
+    let (tls, plain) = (copy("tls.s", "tbss", "T"), copy("plain.s", "bss", ""));
+    let tls2 = copy("tls2.s", "tbss", "T");
+    for lld in [false, true] {
+        for flags in [&[][..], &["-r"]] {
+            for inputs in [[&tls, &plain], [&plain, &tls]] {
+                failure(&link(&t, lld, &[&start, inputs[0], inputs[1]], flags), "mismatches non-TLS");
+            }
+            success(&link(&t, lld, &[&start, &tls, &tls2], flags));
+        }
+    }
+}
+
 /// A global defined in a section the final link drops has no address: GNU
 /// ld and lld refuse a reference to it. lld places `.gnu.warning.*`.
 #[test]

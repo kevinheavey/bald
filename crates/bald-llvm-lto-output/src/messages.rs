@@ -10,6 +10,8 @@ pub struct Messages {
     pub failure: Vec<u8>,
     pub errors: Vec<String>,
     pub warnings: Vec<String>,
+    /// Takes what else would go to stderr.
+    pub log: Option<Vec<u8>>,
 }
 impl Messages {
     /// Take a diagnostic by its callback kind: 3 is an error, 4 a warning.
@@ -22,8 +24,14 @@ impl Messages {
             3 => self.errors.push(text),
             4 if self.suppress_pgo_mismatch && text.contains(mismatch) => {}
             4 => self.warnings.push(text),
-            _ => drop(writeln!(std::io::stderr().lock(), "{text}")),
+            _ => self.say(&text),
         }
+    }
+    fn say(&mut self, line: &str) {
+        let _ = match &mut self.log {
+            Some(log) => writeln!(log, "{line}"),
+            None => writeln!(std::io::stderr().lock(), "{line}"),
+        };
     }
     pub fn check(&mut self, status: u32) -> Result<()> {
         self.warnings.sort_unstable();
@@ -35,8 +43,8 @@ impl Messages {
             return Ok(());
         }
         // The link ends here, before it would ask for the warnings.
-        for warning in self.warnings.drain(..) {
-            let _ = writeln!(std::io::stderr().lock(), "warning: {warning}");
+        for warning in std::mem::take(&mut self.warnings) {
+            self.say(&format!("warning: {warning}"));
         }
         anyhow::bail!("LLVM helper failed: {}", self.errors.join("\n"))
     }

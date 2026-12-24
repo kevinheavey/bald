@@ -1,10 +1,12 @@
 use anyhow::{Context, Result, bail};
 use bald_binary_read::endian::Endian;
 use bald_dwarf_read::{
-    DW_AT_ADDR_BASE, DW_AT_HIGH_PC, DW_AT_LOW_PC, DW_AT_RANGES, DW_AT_RNGLISTS_BASE, Reader, Value,
+    Abbrevs, DW_AT_ADDR_BASE, DW_AT_HIGH_PC, DW_AT_LOW_PC, DW_AT_RANGES, DW_AT_RNGLISTS_BASE, Reader, Value,
     parse_abbrevs_traced, short,
 };
 use bald_error::implementation::integer_context as int_context;
+use bald_par::Once;
+use rustc_hash::FxHashMap;
 pub mod pubnames;
 pub mod reuse;
 /// Everything the builder reads out of the image.
@@ -125,22 +127,71 @@ pub fn units<const DWARF4_TYPES: bool>(section: &[u8], endian: Endian) -> Result
     Ok(out)
 }
 
+/// The abbreviation tables that neighbouring units share, as all of a full
+/// LTO's do, by offset. Units of ordinary objects share none.
+pub fn shared_abbrevs<'a>(units: impl IntoIterator<Item = &'a Unit>) -> Vec<u64> {
+    let mut shared = Vec::new();
+    let mut last = None;
+    for unit in units {
+        if last == Some(unit.abbrev_offset) && shared.last() != last.as_ref() {
+            shared.push(unit.abbrev_offset);
+        }
+        last = Some(unit.abbrev_offset);
+    }
+    shared.sort_unstable();
+    shared.dedup();
+    shared
+}
+
+/// An abbreviation table, where it ends, and whether by a terminator.
+struct Table {
+    abbrevs: Abbrevs,
+    end: usize,
+    terminated: bool,
+}
+impl Table {
+    fn parse(section: &[u8], offset: u64) -> Result<Self> {
+        let mut read = (0, false);
+        let abbrevs = parse_abbrevs_traced(section, offset, |end, terminated| read = (end, terminated))?;
+        Ok(Self { abbrevs, end: read.0, terminated: read.1 })
+    }
+}
+
+/// Parses each table of [`shared_abbrevs`] once. A malformed one is `None`.
+#[derive(Default)]
+pub struct Tables(FxHashMap<u64, Once<Option<Table>>>);
+impl Tables {
+    pub fn of<'a>(units: impl IntoIterator<Item = &'a Unit>) -> Self {
+        Self(shared_abbrevs(units).into_iter().map(|offset| (offset, Once::new())).collect())
+    }
+    fn get(&self, section: &[u8], offset: u64) -> Option<&Table> {
+        self.0.get(&offset)?.get_or_init(|| Table::parse(section, offset).ok()).as_ref()
+    }
+}
+
 /// The address ranges one unit's code occupies.
 pub fn unit_ranges(sections: &DebugSections<'_>, unit: &Unit) -> Result<Vec<(u64, u64)>> {
-    decoded_ranges(sections, unit, &mut |_, _, _, _| {})
+    decoded_ranges(sections, unit, &Tables::default(), &mut |_, _, _, _| {})
 }
 fn decoded_ranges(
     sections: &DebugSections<'_>,
     unit: &Unit,
+    tables: &Tables,
     trace: &mut impl FnMut(u8, usize, usize, bool),
 ) -> Result<Vec<(u64, u64)>> {
-    let abbrevs = parse_abbrevs_traced(sections.abbrev, unit.abbrev_offset, |end, terminated| {
-        let start = unit.abbrev_offset as usize;
-        trace(0, start, end - start, true);
-        if !terminated {
-            trace(0, end, 1, false);
+    let own;
+    let table = match tables.get(sections.abbrev, unit.abbrev_offset) {
+        Some(table) => table,
+        None => {
+            own = Table::parse(sections.abbrev, unit.abbrev_offset)?;
+            &own
         }
-    })?;
+    };
+    let start = unit.abbrev_offset as usize;
+    trace(0, start, table.end - start, true);
+    if !table.terminated {
+        trace(0, table.end, 1, false);
+    }
     let unit_section =
         sections.info.get(..unit.end_offset).context("malformed DWARF: unit end is outside its section")?;
     let mut r = Reader::at(unit_section, unit.die_offset)?.with_endian(sections.endian);
@@ -148,7 +199,7 @@ fn decoded_ranges(
     if code == 0 {
         return Ok(Vec::new());
     }
-    let Some(attrs) = abbrevs.decls.get(&code) else {
+    let Some(attrs) = table.abbrevs.decls.get(&code) else {
         bail!("malformed DWARF: unit at {:#x} has no abbreviation {code}", unit.offset);
     };
     let mut low_pc: Option<Value> = None;
@@ -317,10 +368,8 @@ fn traced_ranges(
             base = if tombstone.is_some_and(|v| end == (v & all_ones)) { all_ones } else { end };
             continue;
         }
-        if end > start && !dead_address(base, addr_size) && !dead_address(start, addr_size) {
-            let low = base.checked_add(start).context("DWARF range start overflows u64")?;
-            let high = base.checked_add(end).context("DWARF range end overflows u64")?;
-            out.push((low, high));
+        if !dead_address(base, addr_size) && !dead_address(start, addr_size) {
+            out.extend(based_range(base, start, end, addr_size)?);
         }
     }
     trace(1, offset, r.bytes.position() - offset, true);
@@ -335,6 +384,19 @@ fn traced_ranges(
 fn dead_address(address: u64, width: u8) -> bool {
     let max = if width == 8 { u64::MAX } else { u64::from(u32::MAX) };
     address == max || address == max - 1
+}
+
+/// A range given by offsets from a base, or `None` if it is empty or runs
+/// backwards. Go writes code placed before the base as negative offsets, so
+/// the start wraps at the address width; the range itself must not.
+fn based_range(base: u64, start: u64, end: u64, width: u8) -> Result<Option<(u64, u64)>> {
+    let mask = if width == 8 { u64::MAX } else { u64::from(u32::MAX) };
+    let length = end.wrapping_sub(start) & mask;
+    if length == 0 || length > mask / 2 {
+        return Ok(None);
+    }
+    let low = base.wrapping_add(start) & mask;
+    Ok(Some((low, low.checked_add(length).context("DWARF range end overflows u64")?)))
 }
 
 const DW_RLE_END_OF_LIST: u8 = 0x00;
@@ -396,11 +458,8 @@ fn read_rnglists(
             }
             DW_RLE_OFFSET_PAIR => {
                 let (s, e) = (r.uleb()?, r.uleb()?);
-                if e > s && base != 0 && !dead_address(base, addr_size) {
-                    out.push((
-                        base.checked_add(s).context("DWARF range-list start overflows u64")?,
-                        base.checked_add(e).context("DWARF range-list end overflows u64")?,
-                    ));
+                if base != 0 && !dead_address(base, addr_size) {
+                    out.extend(based_range(base, s, e, addr_size)?);
                 }
             }
             DW_RLE_BASE_ADDRESS => base = addr(&mut r)?,

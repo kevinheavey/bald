@@ -3,6 +3,7 @@ use anyhow::Result;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::{MergeWritePlan, OutputSectionId};
 use bald_layout_types::{Layout, MetadataSection};
+use bald_output_apply::refused::report;
 use bald_output_apply_types::{Job, JobGap, JobSpan, RelocationLayout, UnappliedPlaces};
 use bald_output_build::DebugBlob;
 use bald_output_content_gate::{ChunkGate, EarlyDigest};
@@ -12,6 +13,7 @@ use bald_output_synthetic::{IpltLayout, VeneerLayout, write as write_synthetic};
 use bald_par::Par;
 use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
+use bald_undefined_references::refused::Reporter;
 pub struct ContentRequest<'a, 'link> {
     pub copy: CopyRequest<'a, 'link>,
     pub debug_blobs: &'a [DebugBlob],
@@ -49,6 +51,7 @@ pub struct ContentLayout<'a, 'link> {
     script_writes: &'a [bald_layout_script_types::ScriptWrite],
     linker_contents: &'a [(OutputSectionId, u64, u64)],
     placement_candidates: &'a [Option<&'link [u32]>],
+    diagnostics: Option<&'a bald_args_diagnostics::Diagnostics>,
 }
 
 fn note<'a, T, U>(metadata: Option<&'a MetadataSection<T>>, value: impl FnOnce(&'a T) -> U) -> Option<SectionValue<U>> {
@@ -56,9 +59,15 @@ fn note<'a, T, U>(metadata: Option<&'a MetadataSection<T>>, value: impl FnOnce(&
 }
 
 impl<'a, 'link> ContentLayout<'a, 'link> {
-    pub fn with_error_reports(mut self, reports: Option<(&'a bald_args_diagnostics::Diagnostics, bool)>) -> Self {
-        self.relocation.report_errors = reports.map(|(diagnostics, _)| diagnostics);
-        self.relocation.suppress_textrel = reports.is_some_and(|(_, text)| text);
+    /// How to report errors. `recover` goes on after them, for `--noinhibit-exec`,
+    /// and holds whether text relocations are refused.
+    pub fn with_error_reports(
+        mut self,
+        (diagnostics, recover): (&'a bald_args_diagnostics::Diagnostics, Option<bool>),
+    ) -> Self {
+        self.diagnostics = Some(diagnostics);
+        self.relocation.report_errors = recover.map(|_| diagnostics);
+        self.relocation.suppress_textrel = recover == Some(true);
         self
     }
     pub fn from_layout(layout: &'a Layout<'link>, files: &'a [FileRef<'link>], apply_dynamic_relocs: bool) -> Self {
@@ -113,6 +122,7 @@ impl<'a, 'link> ContentLayout<'a, 'link> {
             },
             sframe: metadata.sframe.as_ref(),
             script_writes: &layout.script.script_writes,
+            diagnostics: None,
         }
     }
 
@@ -191,9 +201,9 @@ pub struct CopyMode {
     pub retained_merge_bytes: u64,
 }
 
-/// The copy's first error; `bald_output_compare::run`'s public signature
+/// The copy's errors; `bald_output_compare::run`'s public signature
 /// names the type.
-type CopyError = bald_output_compare::ErrorSlot;
+type CopyError = bald_output_compare::JobErrors;
 
 pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut ImageMut<'_>) -> Result<()> {
     let ContentRequest { copy, debug_blobs } = request;
@@ -291,8 +301,18 @@ pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut Im
     if defer_fill {
         bald_output_code_fill::write_code_fill(par, output, copy.inputs.files, fill, true);
     }
-    if let Some(error) = copy_error.into_inner() {
-        return Err(bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, error).into_anyhow());
-    }
-    Ok(())
+    let failed = copy_error.into_inner();
+    if failed.is_empty() { Ok(()) } else { Err(refused(par, &copy.inputs, failed)) }
+}
+
+/// Every relocation that the copy refused, as one error.
+#[cold]
+fn refused(par: &Par, inputs: &CopyInputs<'_, '_>, failed: Vec<(Job, anyhow::Error)>) -> anyhow::Error {
+    let unset = bald_args_diagnostics::Diagnostics::default();
+    let layout = &inputs.layout;
+    let diagnostics = layout.diagnostics.unwrap_or(&unset);
+    let reporter = Reporter { diagnostics, lld: layout.relocation.lld, demangle: true };
+    let error = report(par, reporter, inputs.files, inputs.resolution, &layout.relocation, failed);
+    let error = error.unwrap_or_else(|| anyhow::anyhow!("internal error: no copy job failed"));
+    bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, error).into_anyhow()
 }

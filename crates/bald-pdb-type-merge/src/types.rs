@@ -11,13 +11,14 @@ use crate::type_server::{Dependency, Resolutions, Server};
 use anyhow::{Context, Result, ensure};
 #[cfg(test)]
 use bald_pdb_model::Module;
+use bald_shared_prefix::Prefixed;
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bald_codeview_types::{
     FIRST, Index, Map, Merged, Record, ServerFacts, Space, Table, cstring_end, is_precompiled_end, merge_records,
-    merge_records_seeded, parse_record, record_iter, u32_at,
+    merge_records_after, parse_record, record_iter, u32_at,
 };
 
 #[cfg(test)]
@@ -86,10 +87,28 @@ pub fn merge_sources_with_ifc_timed(
                 assert_eq!(parallel.records, scalar.records);
                 assert_eq!(parallel.id_start, scalar.id_start);
             }
+            assert_eq!(merged.unusable, scalar.unusable);
         }
         return Ok(merged);
     }
     merge_sequential::<false>(par, modules, output_dir, inputs, None)
+}
+
+/// A compiler PDB that was read. Its records are merged for the first module
+/// it matches, and not kept for the modules it does not.
+struct Identified {
+    guid: [u8; 16],
+    age: u32,
+    merged: Option<Result<(Map, Arc<ServerFacts>), String>>,
+}
+
+fn merge_server(server: &Server, path: &Path, tpi: &mut Table, ipi: &mut Table) -> Result<(Map, Arc<ServerFacts>)> {
+    let mut references = Vec::new();
+    let records = server.parse_records(&mut references)?;
+    let start = server.types.len();
+    let values = merge_records(&records, &references, Some(start), tpi, ipi)?;
+    let map = Map { records: values.into(), id_start: Some(start) };
+    Ok((map, Arc::new(server.recorded_facts(path))))
 }
 
 fn merge_sequential<const IFC: bool>(
@@ -106,7 +125,7 @@ fn merge_sequential<const IFC: bool>(
     let mut maps = vec![Map::default(); modules.len()];
     // Microsoft CRT PDBs use a sentinel GUID, so identity alone is not a cache
     // key. Retain the resolved path and validate every dependency's GUID/age.
-    let mut servers: FxHashMap<PathBuf, ([u8; 16], u32, Map, Arc<ServerFacts>)> = FxHashMap::default();
+    let mut servers: FxHashMap<PathBuf, Result<Identified, String>> = FxHashMap::default();
     let mut facts = vec![None; modules.len()];
     let mut resolutions = Resolutions::default();
     let mut unusable = Vec::new();
@@ -120,22 +139,28 @@ fn merge_sequential<const IFC: bool>(
             if let Some(dependency) = Dependency::parse(module.types)? {
                 let map = (|| -> Result<Map> {
                     let path = resolutions.resolve(&dependency, module.name, output_dir, inputs)?;
-                    if let Some((guid, age, map, server)) = servers.get(&path) {
-                        dependency.validate(*guid, *age)?;
-                        facts[index] = Some(server.clone());
-                        return Ok(map.clone());
+                    let mut loaded = None;
+                    let known = servers.entry(path.clone()).or_insert_with_key(|path| {
+                        let server = Server::load(par, path).map_err(|error| format!("{error:#}"))?;
+                        let identified = Identified { guid: server.guid, age: server.age, merged: None };
+                        loaded = Some(server);
+                        Ok(identified)
+                    });
+                    let known = known.as_mut().map_err(|error| anyhow::anyhow!("{error}"))?;
+                    dependency.validate(known.guid, known.age)?;
+                    if known.merged.is_none() {
+                        // Read it again if the modules before all refused it.
+                        let server = loaded.map_or_else(|| Server::load(par, &path), Ok)?;
+                        let merged = merge_server(&server, &path, &mut tpi, &mut ipi);
+                        known.merged = Some(merged.map_err(|error| format!("{error:#}")));
                     }
-                    let server = Server::load(par, &path)?;
-                    dependency.validate(server.guid, server.age)?;
-                    let mut references = Vec::new();
-                    let records = server.parse_records(&mut references)?;
-                    let start = server.types.len();
-                    let values = merge_records(&records, &references, Some(start), &mut tpi, &mut ipi)?;
-                    let map = Map { records: values.into(), id_start: Some(start) };
-                    let server_facts = Arc::new(server.recorded_facts(&path));
-                    facts[index] = Some(server_facts.clone());
-                    servers.insert(path, (server.guid, server.age, map.clone(), server_facts));
-                    Ok(map)
+                    match known.merged.as_ref().expect("merged above") {
+                        Ok((map, server)) => {
+                            facts[index] = Some(server.clone());
+                            Ok(map.clone())
+                        }
+                        Err(error) => anyhow::bail!("{error}"),
+                    }
                 })();
                 // As lld-link and link.exe (LNK4099), link it without.
                 return Ok(map.unwrap_or_else(|error| {
@@ -147,12 +172,9 @@ fn merge_sequential<const IFC: bool>(
                 unusable.push((index, why.to_owned()));
                 return Ok(Map::default());
             }
-            let (raw, prefix) = plan.input(index, module.types, &maps)?;
+            let (raw, header) = plan.input(index, module.types, &maps)?;
             let mut references = Vec::new();
-            let mut records: Vec<_> = prefix
-                .iter()
-                .map(|index| Record { bytes: &[], refs_start: 0, refs_len: 0, space: index.space })
-                .collect();
+            let mut records = Vec::new();
             let mut ifc_indices = Vec::new();
             let mut has_end = false;
             for bytes in record_iter(raw) {
@@ -170,24 +192,14 @@ fn merge_sequential<const IFC: bool>(
                     records.push(parse_record(bytes, &mut references)?);
                 }
             }
-            if !ifc_indices.is_empty() {
-                let mut known = vec![None; records.len()];
-                for (slot, &index) in known.iter_mut().zip(prefix) {
-                    *slot = Some(index);
-                }
-                for (slot, index) in ifc_indices {
-                    known[slot] = Some(index);
-                }
-                return Ok(Map::embedded(bald_codeview_types::merge_records_known(
-                    &records,
-                    &references,
-                    None,
-                    &mut tpi,
-                    &mut ipi,
-                    &known,
-                )?));
-            }
-            Ok(Map::embedded(merge_records_seeded(&records, &references, None, &mut tpi, &mut ipi, prefix)?))
+            let Some((header, count)) = header else {
+                let own = merge_records_after(&[], &records, &references, &mut tpi, &mut ipi, &ifc_indices)?;
+                return Ok(Map::embedded(own));
+            };
+            let own = merge_records_after(&header[..count], &records, &references, &mut tpi, &mut ipi, &ifc_indices)?;
+            // Each user of a header has its map's entries: share them.
+            let records = Prefixed::new(header.clone(), count, own).expect("a prefix of the header's map");
+            Ok(Map { records, id_start: None })
         })()
         .with_context(|| format!("{}: merging CodeView types", module.name))?;
         maps[index] = result;

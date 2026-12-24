@@ -2,17 +2,17 @@
 //! Speculation preserves the serial live set, extraction order and causes;
 //! competing providers trigger an ordered replay through `Chosen`.
 use anyhow::Result;
-use bald_resolve_extract_chosen::{Chosen, MemberSymbols, later_provider};
+use bald_resolve_extract_chosen::{Chosen, MemberSymbols, OrderedClaim, later_provider};
 use bald_resolve_extract_queue::{Cause, QueueEntry, ReadDefinition};
 use bald_resolve_extract_speculate::{drain_pool, speculate};
-use bald_resolve_extract_symbols::{raise_and_record_definitions, raise_and_record_listed, raise_definitions};
+use bald_resolve_extract_symbols::{Record, raise_and_record_definitions, raise_and_record_listed, raise_definitions};
 use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_extract_waiting::scan::Waiting;
 use bald_resolve_extract_walks::lists::MemberLists;
 use bald_resolve_lazy_buffers::seen::DefinitionSet;
 use bald_resolve_lazy_providers::MemberIndex;
 use bald_resolve_lazy_table::{Definition, EntryRef, LazyTable};
-use bald_resolve_scan_order::Visit;
+use bald_resolve_scan_order::{ScanOrder, Visit};
 use rustc_hash::FxHashMap;
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -186,6 +186,7 @@ where
                     live,
                     *head,
                     on_extract,
+                    None,
                     (None, None),
                 )?;
                 *head += 1;
@@ -314,7 +315,8 @@ where
             live,
             position,
             on_extract,
-            (Some((&mut defined.1, listed)), None),
+            Some(&mut defined.1),
+            (listed, None),
         )?;
         let Some(extracted) = extracted else {
             continue;
@@ -383,8 +385,36 @@ fn pass_over(lazy: &LazyTable, chosen: &mut Chosen<'_>, passed: &mut BTreeSet<u1
         chosen.group_passes.allows(visit);
     }
 }
-/// Where the ordered GNU walk records a member's definitions, and their list.
-type Recorded<'s, 'table> = Option<(&'s mut DefinitionSet, Option<&'s MemberLists<'table>>)>;
+/// Claims and records what `member` defines, in the ordered GNU walk.
+struct OrderedRecord<'s> {
+    order: &'s ScanOrder,
+    member: usize,
+    archive: usize,
+    claim: OrderedClaim,
+}
+impl<'link> Record<'_, Chosen<'link>, DefinitionSet> for OrderedRecord<'_> {
+    #[inline]
+    fn record(
+        &self,
+        chosen: &mut Chosen<'link>,
+        recorded: &mut DefinitionSet,
+        definition: EntryRef<'_>,
+        state: Definition,
+    ) {
+        let key = definition.key();
+        let duplicate = definition.dup();
+        if definition.multi() || (duplicate && state == Definition::Weak) {
+            chosen.claim_ordered_name(self.order, self.member, key, self.claim);
+        }
+        recorded.insert(key);
+        if duplicate {
+            chosen.walked.insert((key, self.archive));
+        }
+    }
+}
+/// The members' definitions the ordered GNU walk may use instead of their
+/// symbols, and LLD's walks.
+type Walked<'s, 'table> = (Option<&'s MemberLists<'table>>, Option<&'s bald_resolve_extract_walks::Walks<'table>>);
 /// Decide the reference at `position`, and return the member it extracts.
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn serial_step<'a, 'link, 'table, const LLD: bool, M, R, E>(
@@ -398,7 +428,10 @@ pub(crate) fn serial_step<'a, 'link, 'table, const LLD: bool, M, R, E>(
     live: &mut [bool],
     position: usize,
     on_extract: &mut E,
-    (record_definitions, walks): (Recorded<'_, 'table>, Option<&bald_resolve_extract_walks::Walks<'table>>),
+    // Not in the tuple below: Aeneas cannot give back a tuple of both kinds of
+    // borrows.
+    record_definitions: Option<&mut DefinitionSet>,
+    (lists, walks): Walked<'_, 'table>,
 ) -> Result<Option<usize>>
 where
     'link: 'a,
@@ -432,7 +465,7 @@ where
             }
             return none;
         }
-        entry.member.map(MemberIndex::index).filter(|&member| !live[member])
+        entry.member.map(|member| member.index()).filter(|&member| !live[member])
     } else {
         entry.wanted(lazy, live)
     };
@@ -455,33 +488,23 @@ where
     let cause = chosen.extraction_cause(lazy, member, members, (queue, causes), position);
     on_extract(member, cause);
     if let Some(symbols) = members(member) {
-        let listed = record_definitions.as_ref().and_then(|(_, listed)| listed.as_ref()?.member(member));
+        let listed = lists.and_then(|lists| lists.member(member));
         let references = listed.map(|(_, references)| references);
         if claims {
             chosen.note_lld_definitions(member, symbols);
             if record_definitions.is_none() {
-                chosen.claim_names(lazy, &entry, member, Chosen::multi_names(lazy, symbols));
+                chosen.claim_multi_names(lazy, &entry, member, symbols);
             }
         }
         if !LLD {
-            if let Some((recorded, _)) = record_definitions {
+            if let Some(recorded) = record_definitions {
                 let order = lazy.order();
                 let archive = order.archive_start(member);
                 let claim = chosen.ordered_claim(lazy, &entry, member);
-                let record = |definition: EntryRef<'_>, state| {
-                    let key = definition.key();
-                    let duplicate = definition.dup();
-                    if definition.multi() || (duplicate && state == Definition::Weak) {
-                        chosen.claim_ordered_name(order, member, key, claim);
-                    }
-                    recorded.insert(key);
-                    if duplicate {
-                        chosen.walked.insert((key, archive));
-                    }
-                };
+                let record = OrderedRecord { order, member, archive, claim };
                 match listed {
-                    Some((definitions, _)) => raise_and_record_listed(lazy, definitions, record),
-                    None => raise_and_record_definitions(lazy, symbols, record)?,
+                    Some((definitions, _)) => raise_and_record_listed(lazy, definitions, &record, chosen, recorded),
+                    None => raise_and_record_definitions(lazy, symbols, &record, chosen, recorded)?,
                 }
             } else {
                 raise_definitions(lazy, symbols)?;

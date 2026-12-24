@@ -33,6 +33,13 @@ def large (shndx : Std.U16) : Option Bool :=
 
 def LargeCommon := [large 0xff02#u16,large 0xfff2#u16]
 
+/-- A local symbol before and at the first global one. -/
+def EarlyLocal : List (Option Bool) :=
+  let rules : bald_input_parse_tables.SymbolRules :=
+    { first_global := 2#usize, strtab := (Std.Array.empty Std.U8).to_slice, shndx_ext := (Std.Array.empty Std.U32).to_slice,
+      sections := 1#usize, machine := 62#u16, merge_sections := (Std.Array.empty Std.U64).to_slice }
+  [1#usize,2#usize].map fun i => value (rules.misplaced false i ⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩)
+
 open bald_input_parse_groups
 
 /-- Every name is two bytes long. Nothing else that a case needs is arbitrary. -/
@@ -57,8 +64,36 @@ def GlobalRow : Option Nat :=
 def MissingMember := [value (missing_member (Array.make 2#usize [1#u32,2#u32]).to_slice 3#usize),
   value (missing_member (Array.make 1#usize [3#u32]).to_slice 3#usize)]
 
+/-- The last section is a member like the others. -/
+def LastMember := value (missing_member (Array.make 1#usize [2#u32]).to_slice 3#usize)
+
 def CopiedWords : Option (List Nat) :=
   (value (copy_words (Array.make 8#usize [1#u8,0#u8,0#u8,0#u8,2#u8,1#u8,0#u8,0#u8]).to_slice
     (Array.make 3#usize [7#u32,8#u32,9#u32]).to_slice)).map fun s => s.val.map (·.val)
+
+/-- A closure that returns its index. -/
+def same_index : core.ops.function.FnMut Unit Std.Usize (core.result.Result Std.Usize Unit) :=
+  { FnOnceInst := { call_once := fun _ i => ok (.Ok i) }, call_mut := fun f i => ok (.Ok i,f) }
+
+/-- The slots of the arena hold what the closure returns for 0, 1 and 2. -/
+def FilledSlots : Option (List Nat) :=
+  (value (bald_input_storage.LinkStorage.try_fill (σ := Unit) core.marker.CopyUsize same_index () 3#usize ())).bind fun
+    | .Ok s => some (s.val.map (·.val))
+    | .Err _ => none
+
+/-- The second group has the second row of the relink cache. -/
+def CachedRow : Option (Option Nat) :=
+  let row (len : Std.U32) : bald_input_facts.member.GsymMeta := ⟨len,0#u32,0#u64,0#u64⟩
+  let none_ : Slice Std.U8 := (Std.Array.empty Std.U8).to_slice
+  let object : Object (σ := Unit) :=
+    { storage := (), keys := (), «name» := toStr "a.o", globals := (Std.Array.empty _).to_slice,
+      headers := ⟨none_,⟨Std.Array.repeat 16#usize 0#u8,0#u16,0#u16,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩,
+        (Std.Array.empty _).to_slice,none_⟩,
+      symbols :=
+        { symbols := (Std.Array.empty _).to_slice, strtab := (Array.make 3#usize [0#u8,65#u8,0#u8]).to_slice,
+          shndx_ext := (Std.Array.empty _).to_slice, first_global := 1#usize, symbol_features := (), has_merge_symbol := false,
+          has_large_common := false, renamed_references := false, versioned_globals := false },
+      cached := some (Array.make 2#usize [row 1#u32,row 2#u32]).to_slice }
+  (value (known_signature object 1#usize 0#usize 0#usize)).map fun r => r.map (·.len.val)
 
 end ObjectTableCases

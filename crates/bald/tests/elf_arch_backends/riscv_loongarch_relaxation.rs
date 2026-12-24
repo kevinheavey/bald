@@ -124,6 +124,38 @@ fn align_padding_under_a_wide_subalign_below_the_input_alignment() {
     }
 }
 
+/// Every section's padding depends on the size of all the sections before
+/// it: laying out once per section would pass the limit on layouts.
+#[test]
+fn align_padding_under_subalign_settles_for_thousands_of_sections() {
+    let dir = &scratch_dir();
+    const SECTIONS: usize = 3000;
+    for (arch, triple, attrs, code, low) in
+        [("rv", "riscv64", "+c,+relax", "call _start", 2), ("la", "loongarch64", "+relax", "la.local $a0, _start", 4)]
+    {
+        let mut source = ".globl _start\n_start: nop\n".to_owned();
+        for i in 0..SECTIONS {
+            let nops = " nop\n".repeat(i * 7 % 5 + 1);
+            source += &format!(
+                ".section .text.f{i},\"ax\",@progbits\nf{i}: {code}\n{nops} .p2align 4\n.globl g{i}\ng{i}: nop\n"
+            );
+        }
+        let object = assemble(dir, triple, attrs, arch, &source);
+        let script = dir.join(format!("{arch}.ld"));
+        std::fs::write(
+            &script,
+            format!("SECTIONS {{ . = 0x10000; .text : SUBALIGN({low}) {{ *(.text .text.*) }} }}\n"),
+        )
+        .unwrap();
+        let output = dir.join(format!("{arch}.out"));
+        let args = ["-T", script.to_str().unwrap(), object.to_str().unwrap(), "-o", output.to_str().unwrap()];
+        linked(dir, "ld", &args);
+        for i in (0..SECTIONS).step_by(97) {
+            assert_eq!(symbol(&output, &format!("g{i}")) % 16, 0, "{arch}: g{i}");
+        }
+    }
+}
+
 /// An `--incremental` slot can keep its place while the code in it shrinks,
 /// so an earlier call target moves away from a later call: the tail call
 /// is short only where it still reaches.

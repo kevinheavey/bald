@@ -59,7 +59,7 @@ private theorem alloc_flag : bald_elf_types.SHF_ALLOC = ok 2#u64 := by
 
 private theorem excluded_flag : bald_elf_types.SHF_EXCLUDE = 2147483648#u64 := by simp [global_simps]
 
-private theorem mask_bits (x y : BitVec 64) :
+theorem mask_bits (x y : BitVec 64) :
     (x ^^^ y) &&& ((2#64 ||| 2147483648#64) ||| 16777216#64) = 0#64 ↔ x &&& 2164260866#64 = y &&& 2164260866#64 := by
   have split_ : (x ^^^ y) &&& 2164260866#64 = (x &&& 2164260866#64) ^^^ (y &&& 2164260866#64) := by
     ext i h; simp only [BitVec.getElem_and,BitVec.getElem_xor,Bool.and_xor_distrib_right]

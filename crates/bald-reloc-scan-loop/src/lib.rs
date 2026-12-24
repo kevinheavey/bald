@@ -18,6 +18,7 @@ use bald_reloc_scan::{
     GF_DYNAMIC, GF_INTERPOSABLE, GF_UNDEFINED_WEAK, ScanCommonInputs, ScanResult, absolute_global, absolute_pc_error,
     ifunc_target, pic_error, target_moves, target_of,
 };
+use bald_undefined_references::refused::Collector;
 use demands::Demands;
 use std::ops::Range;
 /// What a target does with a reference to an STT_GNU_IFUNC symbol.
@@ -475,6 +476,7 @@ pub fn scan_file<A: RelocScan>(
 }
 
 /// Scan consecutive ranges into separate demands and combine them in section order.
+/// The error, if any, is about every relocation that the target refuses.
 #[inline]
 pub fn scan_sections<A: RelocScan>(
     arch: &mut A,
@@ -484,38 +486,45 @@ pub fn scan_sections<A: RelocScan>(
     out: &mut Demands,
 ) -> Result<()> {
     assert!(sections.start <= sections.end && sections.end <= placements.indices().end);
+    let refused = Collector::default();
     for shndx in sections {
         let target = placements.get(shndx).unwrap();
         if target == DROPPED || target == MERGE_SEC {
             continue;
         }
-        if target == EH_FRAME_SEC {
-            arch.eh_frame(cx, shndx, out)?;
-            continue;
+        let scanned = (|| -> Result<()> {
+            if target == EH_FRAME_SEC {
+                return arch.eh_frame(cx, shndx, out);
+            }
+            // A script can put an unloaded input (`.note.stapsdt`, by `.note.*`)
+            // in a loaded output. As in GNU ld and LLD, its words keep their
+            // link-time values: the loader has nothing to relocate there.
+            let flags = cx.common.section_flags[target.output_index()] & cx.obj.sections[shndx].sh_flags;
+            let alloc = flags & SHF_ALLOC != 0;
+            if !A::DEBUG && !alloc {
+                return Ok(());
+            }
+            let relas = cx.obj.relas_for(shndx)?;
+            let section = &mut arch.section(cx, shndx, relas)?;
+            let (words, refused) = (out.absolute.len(), &refused);
+            // Most links have no IFUNC: they get a copy of the loop without the
+            // check, and the copy with it stays out of their way.
+            if cx.has_ifuncs {
+                let scanner = &mut Scanner::<A, true> { arch, section, shndx, refused };
+                scan_rows_with_ifuncs(scanner, cx, shndx, *relas, alloc, out)?;
+            } else {
+                scan_rows(&mut Scanner::<A, false> { arch, section, shndx, refused }, cx, shndx, *relas, alloc, out)?;
+            }
+            // An empty section has no copy, whose bounds check would refuse its words.
+            let copied = cx.obj.sections[shndx].sh_size != 0 || out.absolute.len() == words;
+            anyhow::ensure!(copied, "{}: relocation of an address in empty section {shndx}", cx.obj.name);
+            Ok(())
+        })();
+        if let Err(error) = scanned {
+            refused.push(error);
         }
-        // A script can put an unloaded input (`.note.stapsdt`, by `.note.*`)
-        // in a loaded output. As in GNU ld and LLD, its words keep their
-        // link-time values: the loader has nothing to relocate there.
-        let flags = cx.common.section_flags[target.output_index()] & cx.obj.sections[shndx].sh_flags;
-        let alloc = flags & SHF_ALLOC != 0;
-        if !A::DEBUG && !alloc {
-            continue;
-        }
-        let relas = cx.obj.relas_for(shndx)?;
-        let section = &mut arch.section(cx, shndx, relas)?;
-        let words = out.absolute.len();
-        // Most links have no IFUNC: they get a copy of the loop without the
-        // check, and the copy with it stays out of their way.
-        if cx.has_ifuncs {
-            scan_rows_with_ifuncs(&mut Scanner::<A, true> { arch, section, shndx }, cx, shndx, *relas, alloc, out)?;
-        } else {
-            scan_rows(&mut Scanner::<A, false> { arch, section, shndx }, cx, shndx, *relas, alloc, out)?;
-        }
-        // An empty section has no copy, whose bounds check would refuse its words.
-        let copied = cx.obj.sections[shndx].sh_size != 0 || out.absolute.len() == words;
-        anyhow::ensure!(copied, "{}: relocation of an address in empty section {shndx}", cx.obj.name);
     }
-    Ok(())
+    refused.finish()
 }
 
 #[inline(never)]
@@ -544,13 +553,15 @@ struct Scanner<'x, 'a, A: RelocScan, const IFUNCS: bool> {
     arch: &'x mut A,
     section: &'x mut A::Section<'a>,
     shndx: usize,
+    /// A refused relocation asks for nothing, and the scan goes on to find the others.
+    refused: &'x Collector,
 }
 impl<A: RelocScan, const IFUNCS: bool> Rows for Scanner<'_, '_, A, IFUNCS> {
     type Class = A::Class;
     #[inline(always)]
     fn classify(&self, cx: &FileCx<'_>, rela: &Rela, alloc: bool) -> Result<Option<A::Class>> {
-        let refused = |error| bald_undefined_references::failed_relocation(cx.obj, self.shndx, rela.r_offset, error);
-        self.arch.classify::<IFUNCS>(cx, rela, alloc).map_err(refused)
+        let class = self.arch.classify::<IFUNCS>(cx, rela, alloc);
+        Ok(self.refused.accept(class, cx.obj, (self.shndx, rela.r_offset)))
     }
     #[inline(always)]
     fn absolute(&self, class: A::Class, alloc: bool) -> bool {
@@ -562,12 +573,9 @@ impl<A: RelocScan, const IFUNCS: bool> Rows for Scanner<'_, '_, A, IFUNCS> {
     }
     #[inline(always)]
     fn scan(&mut self, class: A::Class, site: &Site<'_>, out: &mut Demands) -> Result<usize> {
-        let refused =
-            |error| bald_undefined_references::failed_relocation(site.cx.obj, site.shndx, site.rela.r_offset, error);
-        if IFUNCS {
-            scan_ifunc(self.arch, class, site, out).map_err(refused)?;
-        }
-        self.arch.scan(class, site, self.section, out).map_err(refused)
+        let ifunc = if IFUNCS { scan_ifunc(self.arch, class, site, out) } else { Ok(()) };
+        let consumed = ifunc.and_then(|()| self.arch.scan(class, site, self.section, out));
+        Ok(self.refused.accept(consumed, site.cx.obj, (site.shndx, site.rela.r_offset)))
     }
 }
 
@@ -640,7 +648,7 @@ fn scan_ifunc<A: RelocScan>(arch: &A, class: A::Class, site: &Site<'_>, out: &mu
             Ifunc::Collect | Ifunc::CollectAllocated => {
                 if (A::IFUNC == Ifunc::Collect || alloc)
                     && let Some(t) = ifunc_target(cx.obj, cx.global_flags, site.gidx(), site.target())
-                    && !(alloc && !cx.common.lld && cx.common.pic && arch.absolute(class) && direct_ifunc_word(*site)?)
+                    && !(alloc && !cx.common.lld && cx.common.pic && arch.absolute(class) && direct_ifunc_word(*site))
                 {
                     out.ifunc_targets.push(t);
                     if alloc
@@ -672,22 +680,14 @@ fn scan_ifunc<A: RelocScan>(arch: &A, class: A::Class, site: &Site<'_>, out: &mu
 /// GNU resolves a PIC data word directly, without an unused canonical stub.
 /// Only actual IFUNC words reach this helper; ordinary scans pay no byte read.
 #[cold]
-fn direct_ifunc_word(site: Site<'_>) -> Result<bool> {
-    use bald_elf_types::{EM_386, EM_ARM, EM_PPC, EM_PPC64, EM_RISCV, EM_X86_64};
-    if site.rela.r_addend != 0 {
-        return Ok(false);
-    }
-    Ok(match site.cx.obj.e_machine {
-        EM_X86_64 | EM_RISCV => true,
-        EM_PPC64 if site.cx.obj.e_flags & 3 == 2 => true,
-        EM_PPC => site.gidx().is_some_and(|id| site.cx.common.preemptible.contains(&id)),
-        EM_386 | EM_ARM => {
-            let bytes = site.section_bytes()?;
-            let offset = usize::try_from(site.rela.r_offset).unwrap_or(usize::MAX);
-            offset.checked_add(4).and_then(|end| bytes.get(offset..end)) == Some(&[0; 4])
-        }
-        _ => false,
-    })
+fn direct_ifunc_word(site: Site<'_>) -> bool {
+    let (machine, abi) = (site.cx.obj.e_machine, site.cx.obj.e_flags & 3);
+    let preemptible = || site.gidx().is_some_and(|id| site.cx.common.preemptible.contains(&id));
+    let zero = || {
+        let offset = usize::try_from(site.rela.r_offset).unwrap_or(usize::MAX);
+        offset.checked_add(4).and_then(|end| site.section_bytes().ok()?.get(offset..end)) == Some(&[0; 4])
+    };
+    site.rela.r_addend == 0 && bald_reloc_ifunc_address::gnu_direct_word(machine, abi, preemptible, zero)
 }
 
 /// A relocation a relaxed sequence consumed (the `__tls_get_addr` call an

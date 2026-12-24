@@ -1,7 +1,7 @@
 import LinkEdit
 
 /-! Input edits for `--wrap` and `--exclude-libs`. Both change symbol table
-entries only. Section contents, relocation fields and definitions stay. -/
+entries, and which of them a relocation names. Section contents, relocation fields and definitions stay. -/
 namespace LinkEdit
 
 def startsWith (p n : Name) : Bool := p.size ≤ n.size && n.extract 0 p.size == p
@@ -37,6 +37,21 @@ def Object.unify (o : Object) : Object := Id.run do
     sections := o.sections.map fun s =>
       {s with relocs := s.relocs.map fun r => {r with sym := target r.sym}
               group := s.group.map fun (w,sig,ms) => (w,target sig,ms)}}
+
+/-- Give the relocations that name one of these definitions an undefined symbol instead. GNU ld wraps references from
+other files only. LLD also wraps those in the file that defines the name. -/
+def Object.detach (names : List Name) (o : Object) : Object := Id.run do
+  let used : Std.HashSet Nat := o.sections.foldl (fun m s => s.relocs.foldl (fun m r => m.insert r.sym) m) {}
+  let mut symbols := o.symbols
+  let mut moved : Std.HashMap Nat Nat := {}
+  for h : i in [:o.symbols.size] do
+    let s := o.symbols[i]
+    if s.isLocal || !s.defined || !names.contains s.name || !used.contains i then continue
+    moved := moved.insert i symbols.size
+    symbols := symbols.push {name := s.name, info := 16, sect := 0}
+  if moved.isEmpty then return o
+  return {o with symbols, sections := o.sections.map fun s =>
+    {s with relocs := s.relocs.map fun r => {r with sym := moved.getD r.sym r.sym}}}
 
 def Object.wrap (names : List Name) (o : Object) : Object :=
   let o' := {o with symbols := o.symbols.map (Symbol.wrap names)}

@@ -16,12 +16,14 @@ set_option maxRecDepth 4096
 set_option maxHeartbeats 2400000
 
 def separateNames : List Str :=
-  [toStr "architecture", toStr "assert", toStr "chroot", toStr "discard-section",
-   toStr "dynamic-linker", toStr "filler", toStr "fini", toStr "gpsize", toStr "init",
-   toStr "library", toStr "library-path", toStr "Map", toStr "mri-script",
-   toStr "no-discard-section", toStr "output", toStr "physical-image-base", toStr "plugin",
-   toStr "section-align", toStr "section-order", toStr "split-stack-adjust-size",
-   toStr "task-link", toStr "version-exports-section"]
+  [toStr "architecture", toStr "assert", toStr "audit", toStr "auxiliary", toStr "chroot",
+   toStr "depaudit", toStr "dependency-file", toStr "discard-section", toStr "dynamic-linker", toStr "filler", toStr "filter",
+   toStr "fini", toStr "gpsize", toStr "ignore-unresolved-symbol", toStr "init", toStr "keep-unique",
+   toStr "library", toStr "library-path", toStr "Map", toStr "mri-script", toStr "no-discard-section",
+   toStr "output", toStr "physical-image-base", toStr "plugin", toStr "require-defined", toStr "rpath",
+   toStr "rpath-link", toStr "section-align", toStr "section-order", toStr "soname",
+   toStr "split-stack-adjust-size",
+   toStr "sysroot", toStr "task-link", toStr "version-exports-section", toStr "wrap"]
 
 def treatments : List Str :=
   [toStr "error", toStr "dynamic_lookup", toStr "warning", toStr "suppress"]

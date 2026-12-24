@@ -117,7 +117,8 @@ fn precompiled_types_share_maps_independent_of_input_order() {
     let merged = merge(&modules, None).unwrap();
     assert_eq!(merged.types.len(), 2);
     assert_eq!(merged.ids.len(), 2);
-    assert_eq!(&merged.maps[0].records[..2], &merged.maps[1].records[..2]);
+    // The consumer's map starts with the provider's own memory.
+    assert!(std::ptr::eq(merged.maps[0].records.prefix(), &merged.maps[1].records.own()[..2]));
     assert_eq!(merged.maps[0].records[2], merged.maps[1].records[3]);
     assert!(merged.maps[1].remap(FIRST + 2, Space::Type).is_err());
     assert_eq!(u32_at(merged.ids.get(1).unwrap(), 4).unwrap(), FIRST);

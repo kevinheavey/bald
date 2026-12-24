@@ -20,7 +20,7 @@ impl BaseEnv for Commands<'_> {
             Some(ObjSym::Sec { val, .. } | ObjSym::Common { val, .. }) => Some(*val),
             Some(ObjSym::Undefined(_)) => None,
             Some(_) => Some(0),
-            None => self.inputs.sections.effective_assignments().any(|a| a.name.as_bytes() == name).then_some(0),
+            None => self.inputs.sections.assigns(name).then_some(0),
         }
     }
     fn section(&self, name: &[u8]) -> Option<(u64, u64)> {

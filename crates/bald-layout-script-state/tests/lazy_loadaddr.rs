@@ -60,6 +60,7 @@ fn gnu_loadaddr_reevaluates_at_in_the_callers_scope_without_changing_real_lma() 
                 asserts: None,
                 body: &Default::default(),
                 outsecs: &outputs,
+                names: &Default::default(),
                 placed: &[true, true, true],
                 regions: &[],
                 prev: &Default::default(),

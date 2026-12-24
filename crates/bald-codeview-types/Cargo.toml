@@ -14,6 +14,7 @@ bald-graph-components.workspace = true
 bald-pdb-model.workspace = true
 bald-binary-read.workspace = true
 bald-hash-slots.workspace = true
+bald-shared-prefix.workspace = true
 memchr.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
@@ -25,10 +26,6 @@ bald-test-support-par.workspace = true
 
 [lints]
 workspace = true
-
-[[bench]]
-name = "stable"
-harness = false
 
 [[bench]]
 name = "record_crc"

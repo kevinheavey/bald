@@ -1,24 +1,42 @@
 use bald_elf_archive_patch::resize::rejects_ordinary_resize;
 use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck};
 use bald_fast_relink_plan::{CacheMtimeRepair, FastRelinkMiss};
+use bald_fast_relink_rehash::unchanged;
 use bald_input_cache_format::{CacheEntryRecord, Loaded};
 use bald_input_cache_patch::PatchFile;
-use bald_input_fingerprint::{ProbeHasher, UNKNOWN_CONTENT_HASH, probe_hash_in};
+use bald_input_fingerprint::{UNKNOWN_CONTENT_HASH, probe_hash_in};
 use bald_input_name::{MetadataIdentity, NoteTime};
 use bald_input_patch_bytes::InputBytes;
 use bald_par::ParIteratorExt;
 use bald_performance_policy::fast_relink::{InspectionRoute, PRODUCTION as FAST_RELINK_POLICY, PatchBackend};
-
-mod proven;
 
 pub struct Inspection<P> {
     pub repairs: Vec<CacheMtimeRepair>,
     pub patch_files: Vec<P>,
 }
 
-/// Build a proved patch, preserving backend refusal reasons during inspection.
-pub type Build<'a, P> =
+type BuildFn<'a, P> =
     dyn Fn(&bald_par::Par, &FileCheck<'_>, InputBytes, u64, Option<NoteTime>) -> Result<P, FastRelinkMiss> + Sync + 'a;
+
+/// Build a proved patch, preserving backend refusal reasons during inspection.
+pub struct Build<'a, P>(pub &'a BuildFn<'a, P>);
+
+impl<P> Build<'_, P> {
+    #[inline(always)]
+    fn patch(
+        &self,
+        par: &bald_par::Par,
+        check: &FileCheck<'_>,
+        data: InputBytes,
+        hash: u64,
+        time: Option<NoteTime>,
+    ) -> Result<P, FastRelinkMiss> {
+        (self.0)(par, check, data, hash, time)
+    }
+}
+
+/// What the bytes of an object count as in a link of an image of a size.
+pub type Cost = fn(&[u8], usize) -> usize;
 
 /// Bounded changed-input reads, mapped rather than copied when `map`.
 #[derive(Clone, Copy)]
@@ -29,19 +47,24 @@ pub struct Reads<'proof> {
     /// Medium-input mapping after a changed prefix, disabled by any repair.
     pub map_medium: bool,
     pub requires_patch_entry: bool,
-    pub fixed_macho_inputs: Option<&'proof dyn bald_fast_relink_plan::ResizeProof>,
+    pub fixed_macho_inputs: Option<bald_fast_relink_plan::Resizes<'proof>>,
     /// The most changed files the proof takes.
     pub max_files: usize,
     /// The most bytes of loose objects whose sizes changed (they changed,
     /// then, whatever they hold) that a backend places sooner than a full
     /// link does: past it nothing is read or hashed.
     pub rebuilt_limit: Option<u64>,
+    /// What an object's bytes count as toward that limit, if not each as
+    /// one: asked, of its headers, only where the bytes are past it.
+    pub cost: Option<(Cost, usize)>,
     /// The most loose objects that changed that it places sooner.
     pub rebuilt_most: usize,
     /// Whether the proof is only of a rebuild that changed nothing: a loose
     /// object, or an archive member, of another size than the link recorded
     /// refuses it before any input is read.
     pub sizes_unchanged: bool,
+    /// Whether any changed input means a full link.
+    pub null_only: bool,
 }
 
 enum Inspected<P> {
@@ -62,10 +85,10 @@ impl<P> Inspection<P> {
     }
 }
 
-/// Read or map bytes with a stable identity and the timestamp to record.
-/// A candidate's bytes, the time they were read at and their hash.
-type Read = (InputBytes, Option<NoteTime>, u64);
+/// A candidate's bytes, the time they were read at and their hash if it is known.
+type Read = (InputBytes, Option<NoteTime>, Option<u64>);
 
+/// Read or map bytes with a stable identity and the timestamp to record.
 fn read_candidate(
     check: &FileCheck<'_>,
     observed: Option<MetadataIdentity>,
@@ -87,52 +110,8 @@ fn read_candidate(
     Some((data, time))
 }
 
-/// When a rebuilt object is what the cache has it as, the time it was read
-/// at: found by hashing it piece by piece through storage its thread keeps.
-/// A header's edit rebuilds hundreds of objects to what they were, and
-/// mapping each had every thread wait for the address space.
-fn unchanged(check: &FileCheck<'_>, observed: Option<MetadataIdentity>) -> Option<NoteTime> {
-    thread_local!(static PIECE: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) });
-    let path = std::path::Path::new(check.disk_path.as_ref());
-    let before = observed.or_else(|| bald_input_cache_io::stat_path(path).map(|(_, id)| id))?;
-    // A wide input is hashed in pieces where it is mapped whole.
-    let wide = before.size >= bald_input_fingerprint::WIDE as u64;
-    // Streamed bytes are hashed whole, which an object's hash without its
-    // debug sections is not.
-    let sans_debug = bald_input_fingerprint::macho_sans_debug();
-    if !cfg!(target_os = "linux")
-        || check.chash == UNKNOWN_CONTENT_HASH
-        || before.size != check.size
-        || wide
-        || sans_debug
-    {
-        return None;
-    }
-    // The in-place proof and then the re-placing patch's prove one relink.
-    if let Some(time) = proven::recall(check, before) {
-        return Some(time);
-    }
-    let time = PIECE.with_borrow_mut(|piece| {
-        // A single small object needs only its own bytes of scratch. Keep larger
-        // storage on the thread for subsequent inputs in a rebuild.
-        let needed = before.size.clamp(1, 256 << 10) as usize;
-        if piece.len() < needed {
-            piece.resize(needed, 0);
-        }
-        // An archive's digest is noted where it is read whole.
-        let (mut hash, mut archive, mut first) = (ProbeHasher::default(), false, true);
-        let time = bald_input_cache_io::scan_stable_patch_candidate(&check.disk_path, before, piece, |bytes| {
-            archive |= std::mem::take(&mut first) && bytes.starts_with(b"!<");
-            hash.write(bytes);
-        })?;
-        (!archive && hash.finish() == check.chash).then_some(time)
-    })?;
-    proven::note(check, before, time);
-    Some(time)
-}
-
 fn resize_fits(par: &bald_par::Par, candidate: &Candidate<'_, '_>, data: &[u8], reads: Reads<'_>) -> bool {
-    candidate.kind != CandidateKind::SizeChanged
+    matches!(candidate.kind, CandidateKind::SameSize)
         || reads.fixed_macho_inputs.is_none_or(|proof| proof.permits(par, candidate.check.cache_path, data))
 }
 
@@ -148,6 +127,23 @@ fn loose(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>) -> bool {
     loaded.index.get(candidate.check.cache_path.as_bytes()).is_some_and(|entry| !archive_patch(entry))
 }
 
+/// What `files`, loose objects, and `more` bytes count toward `most`: as
+/// they are, if that is within it.
+fn counted<'a, 'c: 'a, 'l: 'c>(
+    files: impl Iterator<Item = &'a Candidate<'c, 'l>> + Clone,
+    more: u64,
+    most: u64,
+    reads: Reads<'_>,
+) -> u64 {
+    let bytes = more.saturating_add(inspection_bytes_of(files.clone()));
+    let Some((cost, size)) = reads.cost.filter(|_| bytes > most) else { return bytes };
+    let cost = |c: &Candidate<'_, '_>| {
+        let mapped = InputBytes::map(&c.check.disk_path, c.observed, u64::MAX);
+        mapped.map_or_else(|| inspection_bytes_of(std::iter::once(c)), |(data, _)| cost(&data, size) as u64)
+    };
+    files.map(cost).fold(more, u64::saturating_add)
+}
+
 /// The members of an archive whose size is not the one the link recorded
 /// for them: their bytes, and how many they are. A member it did not
 /// record, or one of the same size, counts for nothing: this is the least
@@ -156,7 +152,7 @@ fn loose(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>) -> bool {
 /// `rustc` names a codegen unit's object after the session that built it,
 /// so every member of a library it rebuilds has another name than the link
 /// recorded: such a member is told by its name in every build.
-fn resized(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>) -> (u64, usize) {
+fn resized(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>, cost: impl Fn(&[u8]) -> usize) -> (u64, usize) {
     let mapped = bald_input_patch_bytes::InputBytes::map(&candidate.check.disk_path, candidate.observed, u64::MAX);
     let Some((bytes, _)) = mapped else {
         return (0, 0);
@@ -184,7 +180,7 @@ fn resized(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>) -> (u64, usize) {
         }
     };
     let resized = members.iter().filter(|(name, data)| was(name).is_some_and(|size| size != data.len() as u64));
-    resized.fold((0, 0), |(bytes, count), (_, data)| (bytes + data.len() as u64, count + 1))
+    resized.fold((0, 0), |(bytes, count), (_, data)| (bytes + cost(data) as u64, count + 1))
 }
 
 fn inspection_bytes(candidates: &[Candidate<'_, '_>]) -> u64 {
@@ -207,16 +203,38 @@ pub fn inspect<P: Send>(
     if candidates.is_empty() {
         return Ok(Inspection::empty());
     }
-    // Small cache checks can run before the link creates its worker pool.
-    // Parallel iteration here must use an active pool rather than start Rayon's global one.
-    let parallel = rayon::current_thread_index().is_some();
+    let parallel = on_pool();
+    within_policy(par, loaded, candidates, limit, parallel)?;
+    let backend = if limit.requires_patch_entry { PatchBackend::Elf } else { PatchBackend::Foreign };
+    match FAST_RELINK_POLICY.inspection_route(positional_rename, file_count, candidates.len(), backend) {
+        InspectionRoute::Serial => inspect_serial(par, loaded, candidates, limit, build, parallel),
+        InspectionRoute::Parallel => inspect_batch(par, loaded, candidates, limit, build, parallel),
+        InspectionRoute::BulkRename => inspect_bulk_rename(par, loaded, candidates, limit, build, parallel),
+    }
+}
+
+/// Small cache checks can run before the link creates its worker pool. Parallel iteration
+/// must use an active pool rather than start Rayon's global one.
+fn on_pool() -> bool {
+    rayon::current_thread_index().is_some()
+}
+
+/// Refuse more changed inputs than the backend handles sooner than a full link, most of them from
+/// their sizes alone.
+fn within_policy(
+    par: &bald_par::Par,
+    loaded: &Loaded<'_>,
+    candidates: &[Candidate<'_, '_>],
+    limit: Reads<'_>,
+    parallel: bool,
+) -> Result<(), FastRelinkMiss> {
     let bytes = inspection_bytes(candidates);
     if bytes > limit.limit {
         return Err(FastRelinkMiss::InspectionBytePolicy { bytes, limit: limit.limit });
     }
     if limit.sizes_unchanged {
         for candidate in candidates.iter().filter(|c| c.kind == CandidateKind::SizeChanged) {
-            let changed = if loose(loaded, candidate) { 1 } else { resized(loaded, candidate).1 };
+            let changed = if loose(loaded, candidate) { 1 } else { resized(loaded, candidate, <[u8]>::len).1 };
             if changed != 0 {
                 return Err(FastRelinkMiss::InspectionFilePolicy { candidates: changed, limit: 0 });
             }
@@ -224,18 +242,27 @@ pub fn inspect<P: Send>(
     }
     if let Some(most) = limit.rebuilt_limit {
         let rebuilt = |c: &&Candidate<'_, '_>| c.kind == CandidateKind::SizeChanged && loose(loaded, c);
-        let mut bytes = inspection_bytes_of(candidates.iter().filter(rebuilt));
+        let bytes = counted(candidates.iter().filter(rebuilt), 0, most, limit);
+        if bytes > most {
+            return Err(FastRelinkMiss::InspectionBytePolicy { bytes, limit: most });
+        }
         // An archive's members of another size than they were changed too,
         // which its headers say: a build that archives its objects is told
         // so before the archive is read.
         let archived = |c: &&Candidate<'_, '_>| c.kind == CandidateKind::SizeChanged && !loose(loaded, c);
-        let mut members = 0;
+        let (mut archived_bytes, mut members) = (0u64, 0);
         for candidate in candidates.iter().filter(archived) {
-            if bytes <= most && members <= limit.rebuilt_most {
-                let (more, count) = resized(loaded, candidate);
-                (bytes, members) = (bytes.saturating_add(more), members + count);
+            if archived_bytes <= most && members <= limit.rebuilt_most {
+                let (more, count) =
+                    resized(loaded, candidate, |data| limit.cost.map_or(data.len(), |(cost, size)| cost(data, size)));
+                (archived_bytes, members) = (archived_bytes.saturating_add(more), members + count);
             }
         }
+        // (With no archive's, this was asked.)
+        let bytes = match archived_bytes {
+            0 => bytes,
+            more => counted(candidates.iter().filter(rebuilt), more, most, limit),
+        };
         if bytes > most {
             return Err(FastRelinkMiss::InspectionBytePolicy { bytes, limit: most });
         }
@@ -268,7 +295,8 @@ pub fn inspect<P: Send>(
             } else {
                 same.iter().filter(changed).copied().collect()
             };
-            let bytes = bytes.saturating_add(inspection_bytes_of(changed.iter().copied()));
+            let files = candidates.iter().filter(rebuilt).chain(changed.iter().copied());
+            let bytes = counted(files, archived_bytes, most, limit);
             if bytes > most {
                 return Err(FastRelinkMiss::InspectionBytePolicy { bytes, limit: most });
             }
@@ -285,11 +313,22 @@ pub fn inspect<P: Send>(
     {
         return Err(FastRelinkMiss::ResizeCountPolicy { limit: limit.max_files });
     }
-    let backend = if limit.requires_patch_entry { PatchBackend::Elf } else { PatchBackend::Foreign };
-    match FAST_RELINK_POLICY.inspection_route(positional_rename, file_count, candidates.len(), backend) {
-        InspectionRoute::Serial => inspect_serial(par, loaded, candidates, limit, build, parallel),
-        InspectionRoute::Parallel => inspect_batch(par, loaded, candidates, limit, build, parallel),
-        InspectionRoute::BulkRename => inspect_bulk_rename(par, loaded, candidates, limit, build, parallel),
+    Ok(())
+}
+
+/// `one` of every item, in order, on the pool if `parallel`. The first failure ends it.
+#[inline(always)]
+fn every<T: Sync, R: Send>(
+    par: &bald_par::Par,
+    items: &[T],
+    parallel: bool,
+    one: impl Fn(&bald_par::Par, &T) -> Result<R, FastRelinkMiss> + Sync + Send,
+) -> Result<Vec<R>, FastRelinkMiss> {
+    if parallel {
+        use rayon::prelude::*;
+        par.iter(items).map_par(|par, item| one(par, item)).collect()
+    } else {
+        items.iter().map(|item| one(par, item)).collect()
     }
 }
 
@@ -326,27 +365,12 @@ fn inspect_candidate<P>(
     read: Option<Read>,
 ) -> Result<Inspected<P>, FastRelinkMiss> {
     let check = candidate.check;
-    let cannot_repair = candidate.kind == CandidateKind::SizeChanged || check.chash == UNKNOWN_CONTENT_HASH;
-    if !can_patch && cannot_repair {
-        return Err(FastRelinkMiss::InspectionFilePolicy { candidates: candidate_count, limit: limit.max_files });
+    if let Some(miss) = refused_unread(loaded, candidate, can_patch, candidate_count, limit) {
+        return Err(miss);
     }
-    if limit.requires_patch_entry && cannot_repair && !loaded.index.contains_key(check.cache_path.as_bytes()) {
-        return Err(FastRelinkMiss::PatchProofFailed);
-    }
-    let (data, verified_time, hashed) = match read {
-        Some((data, time, hash)) => (data, time, Some(hash)),
-        None => {
-            let (data, time) = read_candidate(check, observed, limit).ok_or(FastRelinkMiss::InputProofFailed)?;
-            (data, time, None)
-        }
-    };
-    if !resize_fits(par, candidate, &data, limit) {
-        return Err(FastRelinkMiss::PatchProofFailed);
-    }
-    if limit.requires_patch_entry
-        && candidate.kind == CandidateKind::SizeChanged
-        && rejects_ordinary_resize(loaded, check.cache_path, &data)
-    {
+    let unread = || read_candidate(check, observed, limit).map(|(data, time)| (data, time, None));
+    let (data, verified_time, hashed) = read.or_else(unread).ok_or(FastRelinkMiss::InputProofFailed)?;
+    if refused_read(par, loaded, candidate, &data, limit) {
         return Err(FastRelinkMiss::PatchProofFailed);
     }
     let new_content_hash = hashed.unwrap_or_else(|| candidate_hash(par, limit, check, &data));
@@ -359,8 +383,45 @@ fn inspect_candidate<P>(
     if !can_patch {
         return Err(FastRelinkMiss::InspectionFilePolicy { candidates: candidate_count, limit: limit.max_files });
     }
-    let patch_file = build(par, check, data, new_content_hash, verified_time)?;
+    if limit.null_only {
+        return Err(FastRelinkMiss::NullOnly);
+    }
+    let patch_file = build.patch(par, check, data, new_content_hash, verified_time)?;
     Ok(Inspected::Patch(patch_file))
+}
+
+/// Why a candidate needs no reading: its bytes must have changed, or cannot be compared, and no patch
+/// can be made for it.
+fn refused_unread(
+    loaded: &Loaded<'_>,
+    candidate: &Candidate<'_, '_>,
+    can_patch: bool,
+    candidate_count: usize,
+    limit: Reads<'_>,
+) -> Option<FastRelinkMiss> {
+    let check = candidate.check;
+    let cannot_repair = candidate.kind == CandidateKind::SizeChanged || check.chash == UNKNOWN_CONTENT_HASH;
+    if !can_patch && cannot_repair {
+        return Some(FastRelinkMiss::InspectionFilePolicy { candidates: candidate_count, limit: limit.max_files });
+    }
+    if limit.requires_patch_entry && cannot_repair && !loaded.index.contains_key(check.cache_path.as_bytes()) {
+        return Some(FastRelinkMiss::PatchProofFailed);
+    }
+    None
+}
+
+/// Whether the new size of a candidate rules out a patch, before its bytes are hashed.
+fn refused_read(
+    par: &bald_par::Par,
+    loaded: &Loaded<'_>,
+    candidate: &Candidate<'_, '_>,
+    data: &[u8],
+    limit: Reads<'_>,
+) -> bool {
+    !resize_fits(par, candidate, data, limit)
+        || limit.requires_patch_entry
+            && candidate.kind == CandidateKind::SizeChanged
+            && rejects_ordinary_resize(loaded, candidate.check.cache_path, data)
 }
 
 /// The repair of a rebuilt object that is what it was, if it is.
@@ -368,14 +429,100 @@ fn repaired(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>, stable: bool) ->
     let check = candidate.check;
     // The streaming comparison always refuses archives. Even in a bulk
     // rename, read these once with their member-aware hash.
-    if candidate.kind != CandidateKind::SameSize
-        || loaded.index.get(check.cache_path.as_bytes()).is_some_and(archive_patch)
-    {
+    let archive = loaded.index.get(check.cache_path.as_bytes()).is_some_and(archive_patch);
+    if archive || matches!(candidate.kind, CandidateKind::SizeChanged) {
         return None;
     }
     let observed = (stable || cfg!(target_os = "macos")).then_some(candidate.observed).flatten();
     let time = unchanged(check, observed)?;
     Some(cache_repair(loaded, check, Some(time)))
+}
+
+/// The size of a loose object that a patch is made for.
+fn rebuilt_size<P>(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>, inspected: &Inspected<P>) -> u64 {
+    if matches!(inspected, Inspected::Patch(_)) && loose(loaded, candidate) {
+        candidate.observed.map_or(candidate.check.size, |id| id.size)
+    } else {
+        0
+    }
+}
+
+/// What is known of a candidate before its turn.
+enum Ahead<R, D> {
+    Same(R),
+    Read(D),
+    Unread,
+}
+
+/// The repairs of the candidates that are what they were, and the bytes of the others if it is worth
+/// reading them at once. A header's edit rebuilds hundreds of objects to what they were, and hashing
+/// them one by one was most of such a relink.
+fn ahead(
+    par: &bald_par::Par,
+    loaded: &Loaded<'_>,
+    some: &[Candidate<'_, '_>],
+    limit: Reads<'_>,
+    parallel: bool,
+) -> Vec<Ahead<CacheMtimeRepair, Read>> {
+    let same = repairs(par, loaded, some, parallel);
+    // The others are read and hashed together: each archive's hash
+    // spreads only over its own members, and a Rust edit rewrites
+    // several libraries.
+    let read = read_rest(par, some, &same, limit, parallel);
+    matched(same, read)
+}
+
+/// What is known of each candidate, in order: `read` has those that are not `same`, or fewer.
+fn matched<R, D>(same: Vec<Option<R>>, read: Vec<Option<D>>) -> Vec<Ahead<R, D>> {
+    let mut read = read.into_iter();
+    let mut ahead = Vec::with_capacity(same.len());
+    for same in same {
+        ahead.push(match same {
+            Some(repair) => Ahead::Same(repair),
+            None => read.next().flatten().map_or(Ahead::Unread, Ahead::Read),
+        });
+    }
+    ahead
+}
+
+/// [`repaired`] of each candidate, in order.
+fn repairs(
+    par: &bald_par::Par,
+    loaded: &Loaded<'_>,
+    some: &[Candidate<'_, '_>],
+    parallel: bool,
+) -> Vec<Option<CacheMtimeRepair>> {
+    let repair = |c: &Candidate<'_, '_>| repaired(loaded, c, false);
+    if parallel {
+        use rayon::prelude::*;
+        par.iter(some).map(repair).collect()
+    } else {
+        some.iter().map(repair).collect()
+    }
+}
+
+/// The bytes of each candidate that is not `same`, in order, if it is worth reading them at once.
+fn read_rest(
+    par: &bald_par::Par,
+    some: &[Candidate<'_, '_>],
+    same: &[Option<CacheMtimeRepair>],
+    limit: Reads<'_>,
+    parallel: bool,
+) -> Vec<Option<Read>> {
+    use rayon::prelude::*;
+    let unread: Vec<&Candidate<'_, '_>> =
+        some.iter().zip(same).filter(|(_, same)| same.is_none()).map(|(candidate, _)| candidate).collect();
+    if !parallel || unread.len() < 2 {
+        return Vec::new();
+    }
+    par.iter(&unread).map_par(|par, candidate| read_hashed(par, candidate, limit)).collect()
+}
+
+fn read_hashed(par: &bald_par::Par, candidate: &Candidate<'_, '_>, limit: Reads<'_>) -> Option<Read> {
+    let observed = if cfg!(target_os = "macos") { candidate.observed } else { None };
+    let (data, time) = read_candidate(candidate.check, observed, limit)?;
+    let hash = candidate_hash(par, limit, candidate.check, &data);
+    Some((data, time, Some(hash)))
 }
 
 fn inspect_serial<P: Send>(
@@ -386,68 +533,101 @@ fn inspect_serial<P: Send>(
     build: &Build<'_, P>,
     parallel: bool,
 ) -> Result<Inspection<P>, FastRelinkMiss> {
-    use rayon::prelude::*;
+    // What each counts as matters only if all of them may be too much.
+    let weighed = limit.rebuilt_limit.is_some_and(|most| inspection_bytes(candidates) > most);
+    in_turn(
+        candidates,
+        limit.rebuilt_limit,
+        |some| ahead(par, loaded, some, limit, parallel),
+        |candidate, found, patches| {
+            let inspected = inspect_next(par, loaded, candidate, (candidates.len(), patches), limit, build, found)?;
+            let size = match rebuilt_size(loaded, candidate, &inspected) {
+                size if size == 0 || !weighed => size,
+                _ => counted(std::iter::once(candidate), 0, 0, limit),
+            };
+            Ok((inspected, size))
+        },
+    )
+}
+
+/// Inspect the items in order, each after the last. `ahead` learns what it can of some of them at once,
+/// and `one` gets that with the number of patches so far. It says how many bytes the item adds to those
+/// that `most` limits: objects that keep their size when rebuilt are found changed one by one, and past
+/// what the backend places sooner than a full link the rest are not read.
+#[inline(always)]
+fn in_turn<T, A, P>(
+    items: &[T],
+    most: Option<u64>,
+    ahead: impl Fn(&[T]) -> Vec<A>,
+    one: impl Fn(&T, A, usize) -> Result<(Inspected<P>, u64), FastRelinkMiss>,
+) -> Result<Inspection<P>, FastRelinkMiss> {
     let mut result = Inspection::empty();
     let mut rebuilt = 0u64;
-    // Candidates are taken in order, each after the last. Those that are
-    // what they were are found some at a time first: a header's edit
-    // rebuilds hundreds of objects so, and hashing them one by one was
-    // most of such a relink.
-    for some in candidates.chunks(32) {
-        let repair = |c: &Candidate<'_, '_>| repaired(loaded, c, false);
-        let same: Vec<Option<CacheMtimeRepair>> =
-            if parallel { par.iter(some).map(repair).collect() } else { some.iter().map(repair).collect() };
-        // The others are read and hashed together: each archive's hash
-        // spreads only over its own members, and a Rust edit rewrites
-        // several libraries.
-        let unread: Vec<usize> = (same.iter().enumerate()).filter(|(_, same)| same.is_none()).map(|(i, _)| i).collect();
-        let mut read: Vec<Option<Read>> = (0..some.len()).map(|_| None).collect();
-        if parallel && unread.len() > 1 {
-            let reads: Vec<Option<Read>> = (par.iter(&unread))
-                .map_par(|par, &index| {
-                    let candidate = &some[index];
-                    let observed = cfg!(target_os = "macos").then_some(candidate.observed).flatten();
-                    let (data, time) = read_candidate(candidate.check, observed, limit)?;
-                    let hash = candidate_hash(par, limit, candidate.check, &data);
-                    Some((data, time, hash))
-                })
-                .collect();
-            unread.iter().zip(reads).for_each(|(&index, one)| read[index] = one);
-        }
-        for ((candidate, same), read) in some.iter().zip(same).zip(read) {
-            // If the sweep found more candidates than the measured patch ceiling,
-            // inspect at most eight actual edits before falling back. Timestamp-
-            // only rebuilds do not count against that early sample.
-            let can_patch =
-                FAST_RELINK_POLICY.can_patch_within(limit.max_files, candidates.len(), result.patch_files.len());
-            let observed = cfg!(target_os = "macos").then_some(candidate.observed).flatten();
-            let inspected = match same {
-                Some(same) => Inspected::Repair(same),
-                None => inspect_candidate(
-                    par,
-                    loaded,
-                    candidate,
-                    can_patch,
-                    candidates.len(),
-                    observed,
-                    limit,
-                    build,
-                    read,
-                )?,
-            };
-            // Objects that keep their size when rebuilt are found changed one
-            // by one: past what the backend places sooner than a full link,
-            // the rest are not read.
-            if matches!(inspected, Inspected::Patch(_)) && loose(loaded, candidate) {
-                rebuilt = rebuilt.saturating_add(candidate.observed.map_or(candidate.check.size, |id| id.size));
-                if let Some(limit) = limit.rebuilt_limit.filter(|&most| rebuilt > most) {
-                    return Err(FastRelinkMiss::InspectionBytePolicy { bytes: rebuilt, limit });
-                }
+    let mut next = 0;
+    while next < items.len() {
+        for found in ahead(&items[next..items.len().min(next + 32)]) {
+            let (inspected, size) = one(&items[next], found, result.patch_files.len())?;
+            next += 1;
+            rebuilt = rebuilt.saturating_add(size);
+            if let Some(limit) = most
+                && rebuilt > limit
+            {
+                return Err(FastRelinkMiss::InspectionBytePolicy { bytes: rebuilt, limit });
             }
             result.push(inspected);
         }
     }
     Ok(result)
+}
+
+/// Inspect one of `count` candidates after `patches` of them had to be patched.
+fn inspect_next<P>(
+    par: &bald_par::Par,
+    loaded: &Loaded<'_>,
+    candidate: &Candidate<'_, '_>,
+    (count, patches): (usize, usize),
+    limit: Reads<'_>,
+    build: &Build<'_, P>,
+    found: Ahead<CacheMtimeRepair, Read>,
+) -> Result<Inspected<P>, FastRelinkMiss> {
+    let read = match found {
+        Ahead::Same(repair) => return Ok(Inspected::Repair(repair)),
+        Ahead::Read(read) => Some(read),
+        Ahead::Unread => None,
+    };
+    // If the sweep found more candidates than the measured patch ceiling,
+    // inspect at most eight actual edits before falling back. Timestamp-
+    // only rebuilds do not count against that early sample.
+    let can_patch = FAST_RELINK_POLICY.can_patch_within(limit.max_files, count, patches);
+    let observed = if cfg!(target_os = "macos") { candidate.observed } else { None };
+    inspect_candidate(par, loaded, candidate, can_patch, count, observed, limit, build, read)
+}
+
+/// Inspect one of `count` candidates, all of which may be patched.
+fn inspect_one<P>(
+    par: &bald_par::Par,
+    loaded: &Loaded<'_>,
+    candidate: &Candidate<'_, '_>,
+    count: usize,
+    stable: bool,
+    reads: Reads<'_>,
+    build: &Build<'_, P>,
+) -> Result<Inspected<P>, FastRelinkMiss> {
+    if let Some(same) = repaired(loaded, candidate, stable) {
+        return Ok(Inspected::Repair(same));
+    }
+    let observed = if stable { candidate.observed } else { None };
+    inspect_candidate(par, loaded, candidate, true, count, observed, reads, build, None)
+}
+
+/// How many candidates are read first, to learn whether mapping the others is worth it.
+fn sampled(candidates: &[Candidate<'_, '_>], limit: Reads<'_>, stable_reads: bool) -> usize {
+    let eligible = cfg!(target_os = "linux")
+        && limit.requires_patch_entry
+        && !limit.map
+        && stable_reads
+        && candidates.iter().any(|c| (64 << 10..=256 << 10).contains(&c.observed.map_or(c.check.size, |id| id.size)));
+    if eligible { candidates.len().min(8) } else { 0 }
 }
 
 fn inspect_batch<P: Send>(
@@ -460,56 +640,26 @@ fn inspect_batch<P: Send>(
 ) -> Result<Inspection<P>, FastRelinkMiss> {
     // Indexed collection preserves command-line order in the combined patch
     // plan. One failed read or build rejects the whole proof.
-    use bald_par::ParIteratorExt;
-    use rayon::prelude::*;
     let stable_reads = FAST_RELINK_POLICY.stable_reads(candidates.len());
-    let eligible = cfg!(target_os = "linux")
-        && limit.requires_patch_entry
-        && !limit.map
-        && stable_reads
-        && candidates.iter().any(|c| (64 << 10..=256 << 10).contains(&c.observed.map_or(c.check.size, |id| id.size)));
-    let prefix = if eligible { candidates.len().min(8) } else { 0 };
-    let inspect = |par: &bald_par::Par, candidate: &Candidate<'_, '_>, reads| {
-        if let Some(same) = repaired(loaded, candidate, stable_reads) {
-            return Ok(Inspected::Repair(same));
-        }
-        inspect_candidate(
-            par,
-            loaded,
-            candidate,
-            true,
-            candidates.len(),
-            stable_reads.then_some(candidate.observed).flatten(),
-            reads,
-            build,
-            None,
-        )
-    };
+    let prefix = sampled(candidates, limit, stable_reads);
+    let count = candidates.len();
     // Private prefix reads retain the cheap timestamp-only path. Sampling
     // changes only I/O; every candidate still needs the complete proof.
-    let sample = |par: &bald_par::Par, c: &Candidate<'_, '_>| inspect(par, c, limit);
-    let first: Vec<_> = if parallel {
-        par.iter(&candidates[..prefix]).map_par(|par, c| sample(par, c)).collect::<Result<_, _>>()?
-    } else {
-        candidates[..prefix].iter().map(|c| sample(par, c)).collect::<Result<_, _>>()?
-    };
+    let first = every(par, &candidates[..prefix], parallel, |par, candidate| {
+        inspect_one(par, loaded, candidate, count, stable_reads, limit, build)
+    })?;
     let enable = prefix != 0 && first.iter().all(|item| matches!(item, Inspected::Patch(_)));
     let mapping = std::sync::atomic::AtomicBool::new(enable);
-    let collect = |par: &bald_par::Par, c: &Candidate<'_, '_>| {
+    let rest = every(par, &candidates[prefix..], parallel, |par, candidate| {
         let reads = Reads { map_medium: enable && mapping.load(std::sync::atomic::Ordering::Relaxed), ..limit };
-        let item = inspect(par, c, reads)?;
+        let item = inspect_one(par, loaded, candidate, count, stable_reads, reads, build)?;
         if reads.map_medium && matches!(&item, Inspected::Repair(_)) {
             // A mixed batch stops mapping after the first timestamp
             // repair, apart from candidates already in flight.
             mapping.store(false, std::sync::atomic::Ordering::Relaxed);
         }
         Ok(item)
-    };
-    let rest: Vec<_> = if parallel {
-        par.iter(&candidates[prefix..]).map_par(|par, c| collect(par, c)).collect::<Result<_, FastRelinkMiss>>()?
-    } else {
-        candidates[prefix..].iter().map(|c| collect(par, c)).collect::<Result<_, FastRelinkMiss>>()?
-    };
+    })?;
     let mut result = Inspection::empty();
     for item in first.into_iter().chain(rest) {
         result.push(item);
@@ -529,64 +679,115 @@ fn inspect_bulk_rename<P: Send>(
     // identities move, but nearly every byte stream is unchanged. Classify
     // content first without building fingerprints; only changed files enter
     // the bounded patch proof.
-    use rayon::prelude::*;
-    enum RenameProbe {
-        Repair(CacheMtimeRepair),
-        Changed(usize, InputBytes, u64, Option<NoteTime>),
-    }
-    let probe = |par: &bald_par::Par, (index, candidate): (usize, &Candidate<'_, '_>)| {
-        let check = candidate.check;
-        // An object of its size that hashes as it did is told by pieces
-        // read through its thread's storage: mapping each of a Rust
-        // build's renamed units had every thread wait for the address
-        // space, 6 ms of a 35 ms ripgrep patch.
-        if let Some(repair) = repaired(loaded, candidate, true) {
-            return Some(RenameProbe::Repair(repair));
-        }
-        let (data, verified_time) = read_candidate(check, candidate.observed, limit)?;
-        if !resize_fits(par, candidate, &data, limit) {
-            return None;
-        }
-        let content_hash = candidate_hash(par, limit, check, &data);
-        record_digest(limit, check, &data, content_hash);
-        if contents(candidate.kind, check, data.len() as u64, content_hash) == Contents::Recorded {
-            Some(RenameProbe::Repair(cache_repair(loaded, check, verified_time)))
-        } else {
-            Some(RenameProbe::Changed(index, data, content_hash, verified_time))
-        }
-    };
-    let probed: Option<Vec<RenameProbe>> = if parallel {
-        // One candidate a task: a Rust unit's hash costs from microseconds
-        // to milliseconds, and count-split runs left one worker hashing
-        // for 34 of a rust-analyzer attempt's 60 ms.
-        par.iter(candidates).with_max_len(1).enumerate().map_par(|par, item| probe(par, item)).collect()
-    } else {
-        candidates.iter().enumerate().map(|item| probe(par, item)).collect()
-    };
-    let probed = probed.ok_or(FastRelinkMiss::InputProofFailed)?;
-    let mut result = Inspection::empty();
-    let mut changed = Vec::new();
-    for item in probed {
-        match item {
-            RenameProbe::Repair(repair) => result.repairs.push(repair),
-            RenameProbe::Changed(index, data, hash, mtime) => {
-                changed.push((index, data, hash, mtime));
-            }
-        }
-    }
+    let probed = probe_renamed(par, loaded, candidates, limit, parallel).ok_or(FastRelinkMiss::InputProofFailed)?;
+    let (repairs, changed) = sorted(probed);
     if changed.len() > limit.max_files {
         return Err(FastRelinkMiss::InspectionFilePolicy { candidates: changed.len(), limit: limit.max_files });
     }
-    let patch = |par: &bald_par::Par, (index, data, hash, mtime): (usize, InputBytes, u64, Option<NoteTime>)| {
-        build(par, candidates[index].check, data, hash, mtime)
+    if limit.null_only && !changed.is_empty() {
+        return Err(FastRelinkMiss::NullOnly);
+    }
+    let patch_files = patch_renamed(par, candidates, changed, build, parallel)?;
+    Ok(Inspection { repairs, patch_files })
+}
+
+/// The candidates that are what they were, and those that changed with their places.
+fn sorted<R, C>(probed: Vec<Probed<R, C>>) -> (Vec<R>, Vec<(usize, C)>) {
+    let mut same = Vec::new();
+    let mut changed = Vec::new();
+    for item in probed {
+        match item {
+            Probed::Same(repair) => same.push(repair),
+            Probed::Changed(read) => changed.push((same.len() + changed.len(), read)),
+        }
+    }
+    (same, changed)
+}
+
+/// A candidate that is what it was, or what was read of one that changed.
+enum Probed<R, C> {
+    Same(R),
+    Changed(C),
+}
+
+/// The bytes of a candidate, their hash and the time they were read at.
+type Fresh = (InputBytes, u64, Option<NoteTime>);
+
+type RenameProbe = Probed<CacheMtimeRepair, Fresh>;
+
+/// [`probe`] of every candidate, in order.
+fn probe_renamed(
+    par: &bald_par::Par,
+    loaded: &Loaded<'_>,
+    candidates: &[Candidate<'_, '_>],
+    limit: Reads<'_>,
+    parallel: bool,
+) -> Option<Vec<RenameProbe>> {
+    if parallel {
+        use rayon::prelude::*;
+        // One candidate a task: a Rust unit's hash costs from microseconds
+        // to milliseconds, and count-split runs left one worker hashing
+        // for 34 of a rust-analyzer attempt's 60 ms.
+        par.iter(candidates).with_max_len(1).map_par(|par, candidate| probe(par, loaded, candidate, limit)).collect()
+    } else {
+        candidates.iter().map(|candidate| probe(par, loaded, candidate, limit)).collect()
+    }
+}
+
+fn probe(
+    par: &bald_par::Par,
+    loaded: &Loaded<'_>,
+    candidate: &Candidate<'_, '_>,
+    limit: Reads<'_>,
+) -> Option<RenameProbe> {
+    let check = candidate.check;
+    // An object of its size that hashes as it did is told by pieces
+    // read through its thread's storage: mapping each of a Rust
+    // build's renamed units had every thread wait for the address
+    // space, 6 ms of a 35 ms ripgrep patch.
+    if let Some(repair) = repaired(loaded, candidate, true) {
+        return Some(Probed::Same(repair));
+    }
+    let (data, verified_time) = read_candidate(check, candidate.observed, limit)?;
+    if !resize_fits(par, candidate, &data, limit) {
+        return None;
+    }
+    let content_hash = candidate_hash(par, limit, check, &data);
+    record_digest(limit, check, &data, content_hash);
+    let found = contents(candidate.kind, check, data.len() as u64, content_hash);
+    let repair = repaired_if(loaded, check, found, verified_time);
+    Some(repair.map_or(Probed::Changed((data, content_hash, verified_time)), Probed::Same))
+}
+
+fn repaired_if(
+    loaded: &Loaded<'_>,
+    check: &FileCheck<'_>,
+    found: Contents,
+    time: Option<NoteTime>,
+) -> Option<CacheMtimeRepair> {
+    match found {
+        Contents::Recorded => Some(cache_repair(loaded, check, time)),
+        Contents::Changed | Contents::Moving => None,
+    }
+}
+
+/// The patch of each changed candidate, by its index, in order.
+fn patch_renamed<P: Send>(
+    par: &bald_par::Par,
+    candidates: &[Candidate<'_, '_>],
+    changed: Vec<(usize, Fresh)>,
+    build: &Build<'_, P>,
+    parallel: bool,
+) -> Result<Vec<P>, FastRelinkMiss> {
+    let patch = |par: &bald_par::Par, (index, (data, hash, time)): (usize, Fresh)| {
+        build.patch(par, candidates[index].check, data, hash, time)
     };
-    let built: Result<Vec<P>, FastRelinkMiss> = if parallel {
+    if parallel {
+        use rayon::prelude::*;
         par.into_iter(changed).with_max_len(1).map_par(patch).collect()
     } else {
         changed.into_iter().map(|item| patch(par, item)).collect()
-    };
-    result.patch_files = built?;
-    Ok(result)
+    }
 }
 
 // An ELF re-placement can follow a null or in-place probe of the same
@@ -742,12 +943,21 @@ mod tests {
             fixed_macho_inputs: None,
             max_files: 1024,
             rebuilt_limit: None,
+            cost: None,
             rebuilt_most: usize::MAX,
             sizes_unchanged: false,
+            null_only: false,
         };
         let (local, _) = read_candidate(&check, Some(observed), reads).unwrap();
         let mapped_reads = Reads { map_medium: true, ..reads };
         let (batch, _) = read_candidate(&check, Some(observed), mapped_reads).unwrap();
+        // Its headers are asked for only past the limit.
+        let candidates = [Candidate { check: &check, kind: CandidateKind::SizeChanged, observed: Some(observed) }];
+        let size = bytes.len() as u64;
+        let tenth = Reads { cost: Some((|data, _| data.len() / 10, 0)), ..reads };
+        assert_eq!(super::counted(candidates.iter(), 5, size + 5, tenth), size + 5);
+        assert_eq!(super::counted(candidates.iter(), 5, size, tenth), size / 10 + 5);
+        assert_eq!(super::counted(candidates.iter(), 5, size, reads), size + 5);
         assert!(matches!(&local, InputBytes::Read(_)));
         assert!(matches!(&batch, InputBytes::Mapped(..)));
         assert_eq!(&*batch, &bytes);

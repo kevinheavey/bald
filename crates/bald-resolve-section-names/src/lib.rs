@@ -195,12 +195,7 @@ pub fn output_present(files: &[FileRef<'_>], script: Option<&bald_script_section
 
 /// In LLD an explicit C-identifier description is a marker target even empty.
 pub fn script_present(script: Option<&bald_script_sections::Sections>, name: &[u8]) -> bool {
-    script.is_some_and(|script| {
-        script.commands().iter().enumerate().any(|(index, command)| {
-            !script.dropped(index)
-                && matches!(command, bald_script_sections::Command::Output(output) if output.name.as_bytes() == name)
-        })
-    })
+    script.is_some_and(|script| script.output_index(name).is_some())
 }
 
 /// A marker's input spelling no longer names an output after script placement.

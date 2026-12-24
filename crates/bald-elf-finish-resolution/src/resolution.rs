@@ -96,9 +96,10 @@ pub fn run<'link>(
     // ThinLTO can emit a weak copy of strong IR: LLD wrappers retain the IR binding.
     let wrapper_roots = if resolve.symbols.ld_lld && !resolve.wrap.is_empty() {
         let mut roots = Vec::new();
+        let wrapped: std::collections::HashSet<_> = resolve.wrap.iter().map(String::as_bytes).collect();
         for name in lto_undefined {
             if let Some(base) = name.as_bytes().strip_prefix(b"__wrap_")
-                && resolve.wrap.iter().any(|wrapped| wrapped.as_bytes() == base)
+                && wrapped.contains(base)
             {
                 if roots.is_empty() {
                     roots.extend_from_slice(force_undefined);
@@ -147,6 +148,8 @@ pub fn run<'link>(
     {
         script_symbols.push((b"_PROCEDURE_LINKAGE_TABLE_", false, true));
     }
+    let assigned: Vec<&[u8]> =
+        script_symbols.iter().filter(|(_, provide, _)| !provide).map(|&(name, _, _)| name).collect();
     let mut finish = |par: &bald_par::Par, mid: ResolveMid<'link>| -> Result<Resolution<'link>> {
         if synthetic.eh_frame_hdr() {
             bald_elf_reserved_symbols::eh_frame_hdr(
@@ -273,6 +276,8 @@ pub fn run<'link>(
                 GcWork::Ready(gc_pre)
                     if overlap_gc
                         && versions_bind_no_sections(&mid, files)
+                        && assigned.iter().all(|name| !defined_in_section(&mid, name))
+                        && (resolve.symbols.ld_lld || defines_no_bounds(&mid, files))
                         && (resolve.symbols.ld_lld
                             || dsos.is_empty()
                             || !mid.shard_out.iter().any(|shard| shard.saw_common)) =>
@@ -641,6 +646,20 @@ fn gc_looks_up_many(pre: &bald_gc_pre::GcPre<'_>, files: &[FileRef<'_>]) -> bool
     4 * referenced >= files.iter().map(|file| file.symbols.len() as u64).sum::<u64>()
 }
 
+/// Whether an input section defines the name, as far as `mid` knows. If the
+/// linker replaces that definition later, an early mark would keep the
+/// section.
+fn defined_in_section(mid: &bald_resolve_shards::ResolveMid<'_>, name: &[u8]) -> bool {
+    matches!(mid.lookup_def(name), Some(resolve_types::Definition::Section(_)))
+}
+
+/// Whether no input section defines `_end` or another name that GNU ld's
+/// default script takes from the inputs.
+fn defines_no_bounds(mid: &bald_resolve_shards::ResolveMid<'_>, files: &[FileRef<'_>]) -> bool {
+    bald_resolve_assign::bound_names(files.first().map_or(0, |file| file.e_machine))
+        .all(|name| !defined_in_section(mid, name))
+}
+
 /// Version folding in the resolution tail can bind a versioned name to a
 /// section definition the phase-2 view does not show. Overlapped GC is exact
 /// when no input defines a versioned global and no versioned reference's
@@ -654,10 +673,7 @@ fn versions_bind_no_sections(mid: &bald_resolve_shards::ResolveMid<'_>, files: &
             let Some(at) = name.iter().position(|&byte| byte == b'@') else {
                 return true;
             };
-            symbol.is_undef()
-                && [&name[..at], name]
-                    .iter()
-                    .all(|name| !matches!(mid.lookup_def(name), Some(resolve_types::Definition::Section(_))))
+            symbol.is_undef() && [&name[..at], name].iter().all(|name| !defined_in_section(mid, name))
         })
     })
 }

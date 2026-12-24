@@ -409,15 +409,11 @@ fn match_class(pat: &[u8], c: u8) -> ClassMatch {
     let mut matched = false;
     let start = i;
     while i < pat.len() && (pat[i] != b']' || i == start) {
-        if pat[i..].starts_with(b"[:")
-            && let Some(end) = pat[i + 2..].windows(2).position(|w| w == b":]")
-        {
-            let class = &pat[i + 2..i + 2 + end];
-            if !class.iter().all(u8::is_ascii_lowercase) {
-                matched |= c == b'[';
-                i += 1;
-                continue;
-            }
+        let class = pat[i..].strip_prefix(b"[:").and_then(|rest| {
+            let end = rest.iter().take_while(|b| b.is_ascii_lowercase()).count();
+            rest[end..].starts_with(b":]").then(|| &rest[..end])
+        });
+        if let Some(class) = class {
             matched |= match class {
                 b"alnum" => c.is_ascii_alphanumeric(),
                 b"alpha" => c.is_ascii_alphabetic(),
@@ -434,7 +430,7 @@ fn match_class(pat: &[u8], c: u8) -> ClassMatch {
                 _ if matched => false,
                 _ => return ClassMatch::Set(false, pat.len()),
             };
-            i += end + 4;
+            i += class.len() + 4;
             continue;
         }
         let Some((first, width)) = class_byte(&pat[i..]) else {
@@ -472,11 +468,21 @@ pub fn character_class_len(pattern: &[u8]) -> Option<usize> {
     }
 }
 
+/// Whether a `]` without a backslash of its own follows, as every valid bracket expression has.
+pub fn may_close_class(text: &[u8]) -> bool {
+    let mut escaped = false;
+    text.iter().any(|&b| {
+        let closes = b == b']' && !escaped;
+        escaped = b == b'\\' && !escaped;
+        closes
+    })
+}
+
 fn class_byte(pat: &[u8]) -> Option<(u8, usize)> {
     if pat.starts_with(b"[.") || pat.starts_with(b"[=") {
         let marker = pat[1];
-        let end = pat[2..].windows(2).position(|pair| pair == [marker, b']'])?;
-        return (end == 1).then(|| (pat[2], end + 4));
+        let closes = |at: usize| pat.get(at..at + 2) == Some(&[marker, b']'][..]);
+        return (!closes(2) && closes(3)).then(|| (pat[2], 5));
     }
     if pat.first() == Some(&b'\\') { Some((*pat.get(1)?, 2)) } else { Some((*pat.first()?, 1)) }
 }

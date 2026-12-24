@@ -294,3 +294,15 @@ fn malformed_stubs_are_refused_at_their_line() {
     }
     assert!(bald_macho_dylib::is_tbd(b"{ \"main_library\": { \"flags\": ["));
 }
+
+/// TAPI reads `!tapi-tbd` as version 4 whatever number `tbd-version` has.
+#[test]
+fn any_tbd_version_is_read_as_the_tagged_format() {
+    for version in [0, 3, 5, 9] {
+        let text = format!(
+            "--- !tapi-tbd\ntbd-version: {version}\ntargets: [ arm64-macos ]\ninstall-name: /a.dylib\n\
+             exports:\n  - targets: [ arm64-macos ]\n    symbols: [ _a ]\n...\n"
+        );
+        assert_eq!(parse(&text).unwrap().exports, [b"_a".to_vec()], "{version}");
+    }
+}

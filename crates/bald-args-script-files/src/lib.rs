@@ -87,7 +87,7 @@ pub fn read_symbol_order(
 ) -> Result<SymbolList> {
     let text =
         read_aux_file::<9>(aux_files, root, path, aux_hash).with_context(|| format!("reading symbol list {path}"))?;
-    SymbolList::from_lines(text, listed_name).with_context(|| format!("symbol list {path} is larger than 4 GiB"))
+    SymbolList::from_lines(path, text, listed_name).with_context(|| format!("symbol list {path} is larger than 4 GiB"))
 }
 
 pub fn read_remap_file(

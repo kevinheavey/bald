@@ -1,8 +1,6 @@
-//! The relink cache for WebAssembly links, kept under `--incremental` or a
-//! named `BALD_CACHE`: a link records every file it
-//! read and every library candidate it missed, and the next link with the
-//! same command line proves from those whether the output can stand as it
-//! is, or which objects to patch into it (`crates/bald-wasm/README.md`,
+//! The relink cache for WebAssembly links, kept under `--incremental` or a named `BALD_CACHE`: a link records every
+//! file it read and every library candidate it missed, and the next link with the same command line proves from those
+//! whether the output can stand as it is, or which objects to patch into it (`crates/bald-wasm/README.md`,
 //! "Relinks").
 
 use bald_fast_relink_plan::ForeignVerdict;
@@ -35,16 +33,14 @@ fn caching(opts: &Options) -> Option<bald_env::CacheMode> {
 pub fn open<'link>(storage: &'link LinkStorage, opts: &Options, argv: &[&str]) -> Option<CacheSession<'link>> {
     let mode = caching(opts)?;
     let argv = opts.relink_args(argv);
-    // A reused output keeps the layout of the link that wrote it, and that
-    // layout is often decided by no argument (`BALD_INCREMENTAL`, the debug
-    // probe), so the keys name it: a link that decides otherwise misses.
+    // A reused output keeps the layout of the link that wrote it, and that layout is often decided by no argument
+    // (`BALD_INCREMENTAL`, the debug probe), so the keys name it: a link that decides otherwise misses.
     let aux_hash = opts.aux_hash ^ u64::from(opts.incremental);
     let hash = args_hash(&argv, aux_hash);
-    // rustc names each codegen unit's object anew on every build. The rename
-    // key leaves direct input paths out; the cache still proves the bytes of
-    // every renamed file. Reports that name inputs keep the strict key.
-    // The churn key leaves rustc's codegen units out, whose set changes as
-    // it repartitions a crate: a re-placing patch adds and removes them.
+    // rustc names each codegen unit's object anew on every build. The rename key leaves direct input paths out; the
+    // cache still proves the bytes of every renamed file. Reports that name inputs keep the strict key. The churn key
+    // leaves rustc's codegen units out, whose set changes as it repartitions a crate: a re-placing patch adds and
+    // removes them.
     let (rename, churn) = if opts.map.is_some() || opts.dependency_file.is_some() {
         (hash, 0)
     } else {
@@ -86,9 +82,8 @@ fn direct_inputs<'a>(opts: &Options, argv: &[&'a str]) -> Vec<&'a str> {
     opts.direct_input_args(argv)
 }
 
-/// FNV-1a over the arguments, the contents of the files they named as the
-/// parser read them, and the linker executable's identity, so an upgraded
-/// linker never reuses an older one's output.
+/// FNV-1a over the arguments, the contents of the files they named as the parser read them, and the linker
+/// executable's identity, so an upgraded linker never reuses an older one's output.
 fn args_hash(argv: &[&str], aux_hash: u64) -> u64 {
     let mut hash = 0xCBF2_9CE4_8422_2325u64;
     let mut mix = |bytes: &[u8]| bald_relink_args::hash_bytes(&mut hash, bytes);

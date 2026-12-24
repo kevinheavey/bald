@@ -79,7 +79,7 @@ pub fn program_emulation(program: Option<&OsStr>) -> Option<String> {
 
 pub fn search_paths(arch: Arch, sysroot: &str) -> Vec<String> {
     let (triple, suffixes): (&str, &[&str]) = match arch {
-        Arch::X86_64 => ("x86_64-linux-gnu", &["64"]),
+        Arch::X86_64 => return bald_input_selection::x86_64_dirs().map(|dir| format!("{sysroot}{dir}")).into(),
         Arch::X32 => ("x86_64-linux-gnux32", &["x32"]),
         Arch::X86 => ("i386-linux-gnu", &["32"]),
         Arch::Aarch64 => ("aarch64-linux-gnu", &[]),
@@ -106,8 +106,6 @@ pub fn search_paths(arch: Arch, sysroot: &str) -> Vec<String> {
         ["/usr/local/lib/", "/lib/", "/usr/lib/"].iter().map(|prefix| format!("{prefix}{triple}")).collect();
     if arch == Arch::X32 {
         dirs.extend(["/usr/local/lib/", "/lib/", "/usr/lib/"].map(|prefix| format!("{prefix}i386-linux-gnu")));
-    } else if arch == Arch::X86_64 {
-        dirs.push("/usr/lib/x86_64-linux-gnu64".to_owned());
     } else if arch == Arch::X86 {
         dirs.push("/usr/lib/x86_64-linux-gnu32".to_owned());
     }

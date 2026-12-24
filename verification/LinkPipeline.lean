@@ -11,13 +11,13 @@ namespace LinkObjects.Production
 open LinkPlan
 namespace Pipeline
 
-/-- External finish_link_expanded can fail. A propagated fast result
+/-- External finish_link_expanded can fail, and `map_err` keeps that. A propagated fast result
 instead takes its status from the completed fast attempt. -/
 def backendOk (answer : LinkDispatch.Event) (finished : Bool)
     (path : LinkDispatch.Trace) : Prop :=
   match path.getLast? with
   | some .propagate => answer = .success
-  | some .finish => finished = true
+  | some .locate => finished = true
   | _ => False
 
 structure Calls where
@@ -44,7 +44,7 @@ structure Calls where
 def Calls.reuse (t : Calls) : Bool := t.backend.getLast? == some .propagate
 
 def expanded : LinkDispatch.Trace :=
-  [.fast, .none, .expand, .scripts, .implied, .prepare, .ok, .finish]
+  [.fast, .none, .expand, .scripts, .implied, .prepare, .ok, .finish, .locate]
 
 theorem Calls.producer (t : Calls) (ok : .linked ∈ t.runtime) :
     t.answer = LinkDispatch.policy t.lazyAttempt t.replacement t.verdict t.mapResult ∧

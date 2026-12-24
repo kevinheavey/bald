@@ -1,14 +1,16 @@
 #![forbid(unsafe_code)]
 
 use bald_gc_closure::targets::{Definitions, TargetCache, file_targets};
-use bald_gc_closure::{GcGraphView, GcTarget, drain_pre, fde_fixpoint};
+use bald_gc_closure::{GcGraphView, GcTarget, Threads, drain_pre, fde_fixpoint};
 use bald_gc_pre::{GcPre, dense_idx, script_keep_roots};
 use bald_gc_start_stop::StartStop;
 use bald_gc_start_stop::exports::{dynamic_list_roots, dynamic_reference_roots, exported_section_roots};
 use bald_gc_state::{FramePolicy, GroupRing, Live, group_ring, sweep_pre};
+use bald_gc_unwind::chase::Waiting;
+use bald_gc_unwind::conditional::Passes;
 use bald_gc_unwind::late::{Late, mark_late};
 use bald_gc_unwind::roots::{Roots, mark_roots};
-use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Fde, append_link_order_edges, arm_fdes};
+use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Fde, Marks, append_link_order_edges, arm_fdes};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, ObjectFile, SectionId, SymbolId};
 use bald_resolve_types::{Definition, GcParents, Resolution};
@@ -223,7 +225,7 @@ pub fn gc_drain(par: &bald_par::Par, early: &mut GcEarly<'_>, files: &[FileRef<'
     let graph = GcGraphView::new(pre, targets, rings, files);
     let (armed, ()) = par.join(|par| arm(par, pre, targets, files), |par| drain_pre(par, graph, live, worklist));
     *fdes = armed;
-    fde_fixpoint(par, graph, live, fdes, worklist);
+    fde_fixpoint(par, graph, live, fdes);
 }
 
 fn arm(par: &bald_par::Par, pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>]) -> ArmedFdes {
@@ -479,8 +481,8 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
     mark_roots(&late_roots, &mut worklist, &mut LateRoots(&live));
     changed |= worklist.len() > before;
     let graph = GcGraphView::new(&pre, &targets, &rings, files);
-    let mut marks = LateMarks { par, graph, live: &live, fdes: &fdes, files, resolution, discarded, worklist };
-    mark_late(&mut marks, changed, !lld);
+    let marks = LateMarks { threads: Threads::new(par, graph, &live), live: &live, files, resolution, discarded };
+    mark_late(marks, &fdes.groups, fdes.shared(), worklist, changed, !lld);
     if !lld {
         let policy = if script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
             FramePolicy::PruneUnrooted
@@ -513,28 +515,47 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
     Ok((live.into_parents().map(Box::new), dead))
 }
 
-/// The marks of [`gc_finish`], with every root that it adds.
+/// The marks of [`gc_finish`].
 struct LateMarks<'a, 'link> {
-    par: &'a bald_par::Par,
-    graph: GcGraphView<'a, 'link>,
+    threads: Threads<'a, 'a, 'link>,
     live: &'a Live,
-    fdes: &'a ArmedFdes,
     files: &'a [FileRef<'link>],
     resolution: &'a Resolution<'link>,
     discarded: &'a [Option<Vec<bool>>],
-    worklist: Vec<InputSectionId>,
+}
+
+impl Marks for LateMarks<'_, '_> {
+    #[inline]
+    fn live(&self, section: InputSectionId) -> bool {
+        self.threads.live(section)
+    }
+    #[inline]
+    fn mark(&mut self, source: InputSectionId, target: InputSectionId) -> bool {
+        self.threads.mark(source, target)
+    }
+    #[inline]
+    fn expand(&mut self, section: InputSectionId, found: &mut Vec<InputSectionId>) {
+        self.threads.expand(section, found);
+    }
+}
+
+impl Passes for LateMarks<'_, '_> {
+    fn follow_groups(&mut self, groups: &[ArmedFdeGroup]) -> Vec<InputSectionId> {
+        self.threads.follow_groups(groups)
+    }
+    fn drain(&mut self, worklist: Vec<InputSectionId>) {
+        self.threads.drain(worklist);
+    }
+    fn waiting(&self, groups: &[ArmedFdeGroup]) -> Vec<Waiting> {
+        self.threads.waiting(groups)
+    }
 }
 
 impl Late for LateMarks<'_, '_> {
-    fn settle(&mut self) {
-        drain_pre(self.par, self.graph, self.live, &mut self.worklist);
-        fde_fixpoint(self.par, self.graph, self.live, self.fdes, &mut self.worklist);
-    }
-
-    fn metadata(&mut self) -> bool {
-        let named = bald_gc_state::kept_metadata_targets(self.live, self.files, self.resolution, self.discarded);
-        self.worklist.extend(named.into_iter().filter(|&section| self.live.mark(section)));
-        !self.worklist.is_empty()
+    fn mark_named(&mut self) -> Vec<InputSectionId> {
+        let mut named = bald_gc_state::kept_metadata_targets(self.live, self.files, self.resolution, self.discarded);
+        named.retain(|&section| self.live.mark(section));
+        named
     }
 }
 

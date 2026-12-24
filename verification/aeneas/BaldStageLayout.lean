@@ -108,6 +108,9 @@ structure Arranged (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b
   /-- Rewritten unwind records need this much room. -/
   rooms : List.Forall₂ (fun k n => ∃ o, s.outputs[k]? = some o ∧ o.size.val = n) s.frames sizes
   threads : ∀ p ∈ g.tls t, isTls p.flags = true
+  /-- Thread-local parts go to thread-local output sections, apart from each other. -/
+  lanes : (∀ p ∈ g.tls t, 0 < p.size → ∀ o, s.outputs[(g.place p.block.id).1]? = some o → isTls o.flags.val = true) ∧
+    (g.tls t).Pairwise fun p q => 0 < p.size → 0 < q.size → Clear (g.place p.block.id) p.size (g.place q.block.id) q.size
   /-- Constructors run in order of priority, then of the input. -/
   arrays : (∀ p ∈ (g.cut t).parts, Order.numbered p.name = true) → ∀ p ∈ (g.cut t).parts, (LinkArrays.family p.name).isSome →
     ∀ q ∈ (g.cut t).parts, LinkArrays.family q.name = LinkArrays.family p.name → Order.first d.named p q →
@@ -249,6 +252,16 @@ structure Table (a : Addresses) (b : ByteArray) : Prop where
   index : ((loads b).filter (·.segment.kind == 0x6474e550)).map (fun h => (h.segment,h.flags)) =
     a.index.toList.map fun s => (⟨0x6474e550,s.offset.val,s.vaddr.val,s.filesz.val,s.memsz.val⟩,4)
 
+/-- The unwind records and their index have bytes of the file in loads of their own permissions, apart from each other. The
+program header names the whole index. -/
+structure Framed (s : Sections) (a : Addresses) (p : bald_layout_placement.Segment)
+    (o e : bald_layout_merge_types.OutputSection) : Prop where
+  sections : ∃ i j, s.frames = [i,j] ∧ a.outputs[i]? = some o ∧ a.outputs[j]? = some e
+  /-- They are neither writable nor executable. -/
+  kinds : ∀ q ∈ [o,e], q.sh_type.val ≠ 8 ∧ access q.flags.val = 4 ∧ ∃ h ∈ a.loads, Carries q h
+  header : p.vaddr = e.addr ∧ p.offset = e.offset ∧ p.filesz = e.size ∧ p.memsz = e.size
+  apart : o.addr.val + o.size.val ≤ e.addr.val ∨ e.addr.val + e.size.val ≤ o.addr.val
+
 /-- Stage 85. Addresses keep the output sections apart, inside segments
 that a loader accepts, and symbols get the values of their definitions. -/
 structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Sections) (a : Addresses)
@@ -266,19 +279,21 @@ structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Section
   files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ n, n ≠ k → ¬Zone a n i
   segments : ∀ h ∈ a.loads, Sound h
   extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish
+  framed : ∀ p, a.index = some p → ∃ o e, Framed s a p o e
   /-- Only a script can choose another load address. -/
   thread : ∀ h ∈ a.tls, h.paddr = h.vaddr
   order : a.loads.Pairwise NextLoad
   placed : t.placed (g.layout a t) a.loads
   /-- Ordinary links have no thread-local storage. -/
   ordinary : t.runtime = none → a.tls = none
-  template : ∀ x, t.runtime = some x → ∀ b, Table a b → a.finish ≤ b.size →
-    Tls.Audit.Valid b (Frames.Audit.initial x g.stored) (g.layout a t) a.block none 1
+  /-- Room for every thread-local part, which need not be the smallest. -/
+  template : ∀ x, t.runtime = some x → ∀ b, Table a b → a.finish ≤ b.size → b.size ≤ Relr.Mapping.limit →
+    Tls.Audit.Serves b (Frames.Audit.initial x g.stored) (g.layout a t) a.block
   /-- Records follow the order of the sections that they describe. -/
   linked : Order.Linked (g.cut t) (g.layout a t)
   /-- Locals stand for places in their own file. -/
   values : ∀ file sym v, SameUse d raw m file sym v → ∀ c,
-    (if v.binding = 0 then c.sectionId = m.section file v.sect ∧ c.value = v.value
+    (if v.binding = 0 then c.sectionId = v.sect + LinkIndex.stride * m.slots.getD file 0 ∧ c.value = v.value
       else t.Uses v.name ∧ oracle t.job.source.input (key v.name) = some c) →
     ∀ n, g.address (g.layout a t) c = some n → a.values file sym = n
   /-- Live fields can use a weak name without a definition. -/

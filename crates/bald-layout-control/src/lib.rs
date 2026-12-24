@@ -24,11 +24,28 @@ impl Incremental {
 
 /// An invalid numeric operand retained until the frontend decides whether to report it.
 #[derive(Debug, PartialEq, Eq)]
-pub struct InvalidSectionAddress(pub Box<str>);
+pub struct InvalidSectionAddress {
+    address: Box<str>,
+    option: Option<Box<str>>,
+}
+
+impl InvalidSectionAddress {
+    pub fn new(address: &str) -> Self {
+        Self { address: address.into(), option: None }
+    }
+
+    /// The error names `option`, the words that gave the address.
+    pub fn given_by(self, option: String) -> Self {
+        Self { option: Some(option.into()), ..self }
+    }
+}
 
 impl std::fmt::Display for InvalidSectionAddress {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "cannot parse address `{}`", self.0)
+        if let Some(option) = &self.option {
+            write!(f, "{option}: ")?;
+        }
+        write!(f, "cannot parse address `{}`", self.address)
     }
 }
 

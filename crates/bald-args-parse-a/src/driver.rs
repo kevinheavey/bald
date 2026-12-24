@@ -20,6 +20,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         state.elf_link,
         state.elf_dynamic,
         state.macho,
+        state.optimization,
     ) {
         Ok(Step::Unrecognized) => {}
         Ok(Step::Handled) => return Ok(ParseAction::Handled),

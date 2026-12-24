@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{DebugCompress, HashStyle, OrphanHandling, Unresolved};
 use bald_args_state::ElfLayoutState;
@@ -78,12 +78,15 @@ pub fn check_input_format(name: &str) -> Result<bool> {
 pub fn parse_orphan_handling(mode: &str, lld: bool) -> Result<OrphanHandling> {
     let folded =
         if lld { std::borrow::Cow::Borrowed(mode) } else { std::borrow::Cow::Owned(mode.to_ascii_lowercase()) };
-    Ok(match folded.as_ref() {
+    orphans(folded.as_ref()).ok_or_else(|| msg(format!("unknown --orphan-handling mode: {mode}")))
+}
+pub fn orphans(mode: &str) -> Option<OrphanHandling> {
+    Some(match mode {
         "place" => OrphanHandling::Place,
         "warn" => OrphanHandling::Warn,
         "error" => OrphanHandling::Error,
         "discard" => OrphanHandling::Discard,
-        _ => return Err(msg(format!("unknown --orphan-handling mode: {mode}"))),
+        _ => return None,
     })
 }
 pub fn handle_z(diagnostics: &Diagnostics, kw: &str, z: &mut ZOptions, lld: bool) -> Result<()> {
@@ -454,8 +457,11 @@ pub fn expand_sysroot_path(path: &Path, sysroot: Option<&Path>) -> PathBuf {
 /// ranges are not the same and a value that overflows its field would silently
 /// corrupt the next one — `1.0.256` must be rejected, not wrapped.
 pub fn parse_dylib_version(v: &str) -> Result<u32> {
+    parse_version("dylib", v)
+}
+fn parse_version(kind: &str, v: &str) -> Result<u32> {
     if v.bytes().all(|b| b == b'.') {
-        return Err(msg(format!("bad dylib version \"{v}\": expected a decimal component")));
+        return Err(msg(format!("bad {kind} version \"{v}\": expected a decimal component")));
     }
     // ld64 skips empty components in dylib identities, unlike deployments.
     let mut parts = v.split('.').filter(|part| !part.is_empty());
@@ -464,12 +470,12 @@ pub fn parse_dylib_version(v: &str) -> Result<u32> {
             None | Some("") => Ok(0),
             Some(t) => {
                 if !t.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(msg(format!("bad dylib version \"{v}\": {what} is not unsigned decimal")));
+                    return Err(msg(format!("bad {kind} version \"{v}\": {what} is not unsigned decimal")));
                 }
                 let n: u32 =
-                    t.parse().map_err(|_| msg(format!("bad dylib version \"{v}\": {what} is not a number")))?;
+                    t.parse().map_err(|_| msg(format!("bad {kind} version \"{v}\": {what} is not a number")))?;
                 if n > max {
-                    return Err(msg(format!("bad dylib version \"{v}\": {what} must be 0..={max}")));
+                    return Err(msg(format!("bad {kind} version \"{v}\": {what} must be 0..={max}")));
                 }
                 Ok(n)
             }
@@ -479,7 +485,7 @@ pub fn parse_dylib_version(v: &str) -> Result<u32> {
     let minor = field(0xff, "minor")?;
     let patch = field(0xff, "patch")?;
     if parts.next().is_some() {
-        return Err(msg(format!("bad dylib version \"{v}\": expected at most x.y.z")));
+        return Err(msg(format!("bad {kind} version \"{v}\": expected at most x.y.z")));
     }
     Ok((major << 16) | (minor << 8) | patch)
 }
@@ -488,7 +494,7 @@ pub fn parse_deployment_version(v: &str) -> Result<u32> {
     if v.split('.').any(str::is_empty) {
         return Err(msg(format!("bad deployment version \"{v}\": empty component")));
     }
-    parse_dylib_version(v)
+    parse_version("deployment", v)
 }
 /// Validate an emulation and retain its complete ELF target identity.
 /// PE emulations use their frontend's machine selection instead.
@@ -577,22 +583,26 @@ pub fn check_stub_group_size(text: &str, lld: bool) -> Result<()> {
     Ok(())
 }
 pub fn parse_hash_style(style: &str) -> Result<HashStyle> {
-    Ok(match style {
+    hash_style(style).ok_or_else(|| msg(format!("unknown hash style: {style}")))
+}
+pub fn hash_style(style: &str) -> Option<HashStyle> {
+    Some(match style {
         "sysv" => HashStyle::Sysv,
         "gnu" => HashStyle::Gnu,
         "both" => HashStyle::Both,
-        _ => return Err(msg(format!("unknown hash style: {style}"))),
+        _ => return None,
     })
 }
 pub fn parse_unresolved(mode: &str) -> Result<Unresolved> {
-    Ok(match mode {
+    unresolved(mode).ok_or_else(|| msg(format!("unknown --unresolved-symbols mode: {mode}")))
+}
+pub fn unresolved(mode: &str) -> Option<Unresolved> {
+    Some(match mode {
         "ignore-all" => Unresolved::IgnoreAll,
         "report-all" => Unresolved::ReportAll,
         "ignore-in-object-files" => Unresolved::IgnoreInObjectFiles,
         "ignore-in-shared-libs" => Unresolved::IgnoreInSharedLibs,
-        other => {
-            return Err(msg(format!("unknown --unresolved-symbols mode: {other}")));
-        }
+        _ => return None,
     })
 }
 pub fn apply_section_start(layout: &mut ElfLayoutState, spec: &str, lld: bool) -> Result<()> {
@@ -610,7 +620,8 @@ pub fn parse_section_start(spec: &str, lld: bool) -> Result<(String, u64)> {
     let Some((name, addr)) = spec.split_once('=').filter(|(_, addr)| !addr.is_empty()) else {
         return Err(msg(format!("--section-start expects NAME=ADDRESS, got `{spec}`")));
     };
-    Ok((name.to_string(), parse_section_address(addr, lld)?))
+    let address = parse_section_address(addr, lld);
+    Ok((name.to_string(), address.map_err(|error| error.given_by(format!("--section-start={spec}")))?))
 }
 /// Whether a minus sign comes first, and what follows either sign.
 fn signed(text: &str) -> (bool, &str) {
@@ -638,7 +649,7 @@ pub fn parse_section_address(text: &str, lld: bool) -> Result<u64, InvalidSectio
             Err(_) => {}
         }
     }
-    Err(InvalidSectionAddress(text.into()))
+    Err(InvalidSectionAddress::new(text))
 }
 pub fn parse_u64(val: &str) -> Result<u64, std::num::ParseIntError> {
     if let Some(hex) = val.strip_prefix("0x").or_else(|| val.strip_prefix("0X")) {
@@ -704,7 +715,8 @@ fn parse_defsym_for(s: &str, lld: bool, diagnostics: Option<&Diagnostics>) -> Re
             return Ok((name.to_owned(), defsym_rhs(val, lld)));
         }
     }
-    let (name, val, op) = bald_args_defsym_lex::parse(text, lld, diagnostics)?;
+    let (name, val, op) =
+        bald_args_defsym_lex::parse(text, lld, diagnostics).with_context(|| format!("--defsym {s}"))?;
     let val = val.trim_ascii();
     if val.is_empty() {
         return Err(msg(format!("--defsym expects name=value, got `{s}`")));
@@ -771,6 +783,10 @@ pub fn push_defsym(
         return Ok(());
     }
     let (name, rhs) = parse_defsym_for(text, lld, Some(diagnostics))?;
+    if !lld && let DefsymRhs::Abs(value) = rhs {
+        push_number(state, name, value, position, group);
+        return Ok(());
+    }
     {
         let number = (state.args.defsyms.len(), matches!(&rhs, DefsymRhs::Abs(_)));
         bald_input_script::cli::push(&mut state.cli_script_order, position, text, number);
@@ -795,6 +811,20 @@ pub fn push_defsym(
         }
     }
     Ok(())
+}
+
+/// `--defsym NAME=NUMBER` for GNU ld.
+pub fn push_number(
+    state: &mut bald_args_state::ElfDynamicState,
+    name: String,
+    value: u64,
+    position: usize,
+    group: u32,
+) {
+    bald_input_script::cli::push(&mut state.cli_script_order, position, "", (state.args.defsyms.len(), true));
+    state.args.extraction_definitions.push((name.as_bytes().to_vec(), position, false, group));
+    record_defsym(state, bald_args_state::DefsymKind::Absolute, state.args.defsyms.len());
+    state.args.defsyms.push((name, value));
 }
 
 fn record_defsym(state: &mut bald_args_state::ElfDynamicState, kind: bald_args_state::DefsymKind, index: usize) {

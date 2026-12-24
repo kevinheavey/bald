@@ -140,7 +140,7 @@ fn rustc_export_lists_in_fresh_directories_keep_patching() {
 
 /// `-export_dynamic` (clang's `-rdynamic` on Darwin) makes an executable's
 /// globals roots, as a dylib's and a bundle's already are: there it changes
-/// nothing, and an edit still patches. An executable's link stays full.
+/// nothing, and an edit still patches. (For executables see `unseen_functions`.)
 #[test]
 fn export_dynamic_dylibs_and_bundles_keep_patching() {
     let Some(t) = have_tools().then(LldPairs::new) else {

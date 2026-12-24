@@ -3,7 +3,7 @@ mod gold;
 mod joined;
 pub mod optimization;
 use anyhow::{Result, bail};
-use bald_args_common::{IcfArg, InputKind};
+use bald_args_common::InputKind;
 use bald_args_elf::DebugCompress;
 use bald_args_macho::MachoArgs;
 use bald_args_pe::PeArgs;

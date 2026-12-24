@@ -32,7 +32,7 @@ def label (b : ByteArray) (f : FileInfo) (s : Section) : ByteArray :=
 
 /-- The section is compressed, by its flag or its old name. -/
 def packed (s : LinkEdit.Section) : Bool :=
-  s.flags &&& 0x800 != 0 || (LinkFinish.hasPrefix s.name ".zdebug_" && LinkFinish.hasPrefix s.data "ZLIB")
+  s.flags &&& 0x800 != 0 || (s.flags &&& 2 == 0 && LinkFinish.hasPrefix s.name ".zdebug_" && LinkFinish.hasPrefix s.data "ZLIB")
 
 /-- The section has contents that Bald can restore. -/
 def Restored (s : LinkEdit.Section) : Prop :=
@@ -63,6 +63,8 @@ inductive Malformed (b : ByteArray) (f : FileInfo) : Prop
   /-- An object of GCC that holds only its intermediate code. -/
   | slim {s t} : s ∈ f.symbols → s.name = LinkReserved.ascii "__gnu_lto_slim" →
       t ∈ f.sections → LinkFinish.hasPrefix (label b f t) ".gnu.lto_" = true → Malformed b f
+  /-- A section that is placed in the order of another one, which does not exist. -/
+  | order {s} : s ∈ f.sections → s.flags &&& 0x80 ≠ 0 → f.sections.size ≤ s.link → Malformed b f
   /-- A relocation table for no section, or for a table that a linker writes itself. -/
   | target {r} : r ∈ f.sections → r.relocations = true →
       r.info = 0 ∨ f.sections[r.info]?.all unwritten = true → Malformed b f

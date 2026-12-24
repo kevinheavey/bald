@@ -2,7 +2,8 @@
 //! it holds no function that nothing uses. The room does nothing, so checkers
 //! of a module's meaning allow any amount.
 
-use bald_test_support_wasm_objects::{Scratch, execute, is_custom, parts, read_u};
+use crate::wasm_relinked::Relinked;
+use bald_test_support_wasm_objects::{NO_REPLACE, Scratch, execute, is_custom, parts, read_u};
 use serde_json::json;
 use std::path::Path;
 
@@ -38,7 +39,7 @@ fn only_used_functions_are_kept_and_each_has_room() {
         objects[0] = t.compile("app", &app, &["-O2"]);
         let flags = [gc, "--export=entry"];
         let plain = t.link(&objects, &[&flags[..], &["--no-incremental"]].concat(), "plain.wasm");
-        let (padded, _) = t.warm(&objects, &[&flags[..], &["--incremental"]].concat(), gc);
+        let (padded, _) = t.warm(&objects, &[&flags[..], &["--incremental", NO_REPLACE]].concat(), gc);
         assert_eq!(execute(&plain, "e.entry()", "{}"), json!(expected));
         assert_eq!(execute(&padded, "e.entry()", "{}"), json!(expected));
         let (plain, padded) = (bodies(&plain), bodies(&padded));
@@ -61,6 +62,23 @@ fn only_used_functions_are_kept_and_each_has_room() {
             assert_eq!(*padded, [code, &room, &[*end]].concat(), "{gc} {app}");
         }
     }
+}
+
+/// The same edit re-placed: a call that comes to need a function the image
+/// dropped, and one that stops needing it.
+#[test]
+fn re_places_bring_in_functions_the_image_left_out() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let mut relinked = Relinked::default();
+    let lib = t.compile("lib", LIB, &["-O2"]);
+    let edits = ["left(4)", "right(4)", "spare(4)", "left(4) * spare(9)", "left(4)"];
+    for calls in edits {
+        let app = APP.replace("right(int);", "right(int), spare(int);").replacen("left(4)", calls, 1);
+        let objects = [t.compile("app", &app, &["-O2"]), lib.clone()];
+        let (out, fresh, log) = t.warm_and_fresh(&objects, &["--export=entry", "--incremental"], "calls");
+        relinked.check(&out, &fresh, &log, "e.entry()");
+    }
+    assert_eq!(relinked.replaced, edits.len() - 1);
 }
 
 #[test]

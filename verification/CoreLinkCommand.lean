@@ -16,23 +16,47 @@ def Word.finish (w : Word) (done : List String) : List String :=
   | some cs => String.ofList cs.reverse :: done
 
 /-- A vertical tab and a form feed count too. -/
-def gnuSpace (c : Char) : Bool := c.isWhitespace || c == '\x0b' || c == '\x0c'
+def unixSpace (c : Char) : Bool := c.isWhitespace || c == '\x0b' || c == '\x0c'
 
-/-- `quote` is the open quotation mark, and `done` holds the arguments so
-far, last first. A backslash takes the next character literally, also
+/-- LLVM's rules, and those of GNU binutils before 2.43. `quote` is the open quotation mark, and `done`
+holds the arguments so far, last first. A backslash takes the next character literally, also
 inside either kind of quotes. -/
-def gnuFrom (quote : Option Char) (word : Word) (done : List String) : List Char → List String
+def llvmFrom (quote : Option Char) (word : Word) (done : List String) : List Char → List String
   | [] => (word.finish done).reverse
   | '\\'::cs =>
     match cs with
     | [] => (Word.finish (some (word.getD [])) done).reverse
-    | c::cs => gnuFrom quote (word.push c) done cs
+    | c::cs => llvmFrom quote (word.push c) done cs
+  | c::cs =>
+    match quote with
+    | some q => if c == q then llvmFrom none word done cs else llvmFrom quote (word.push c) done cs
+    | none =>
+      if c == '"' || c == '\'' then llvmFrom (some c) (some (word.getD [])) done cs
+      else if unixSpace c then llvmFrom none none (word.finish done) cs
+      else llvmFrom none (word.push c) done cs
+
+def splitLlvm (s : String) : List String := llvmFrom none none [] s.toList
+
+/-- What a backslash still escapes inside double quotes. -/
+def escapes (c : Char) : Bool := c == '\n' || c == '"' || c == '$' || c == '\\' || c == '`'
+
+/-- The rules of GNU binutils since 2.43. A backslash is an ordinary character inside single quotes, and inside
+double quotes before a character that it does not escape. Together with a line break it stands for nothing. -/
+def gnuFrom (quote : Option Char) (word : Word) (done : List String) : List Char → List String
+  | [] => (word.finish done).reverse
+  | '\\'::cs =>
+    if quote == some '\'' then gnuFrom quote (word.push '\\') done cs
+    else match cs with
+      | [] => (Word.finish (some (word.getD [])) done).reverse
+      | c::cs =>
+        let word := if quote == some '"' && !escapes c then word.push '\\' else some (word.getD [])
+        gnuFrom quote (if c == '\n' then word else word.push c) done cs
   | c::cs =>
     match quote with
     | some q => if c == q then gnuFrom none word done cs else gnuFrom quote (word.push c) done cs
     | none =>
       if c == '"' || c == '\'' then gnuFrom (some c) (some (word.getD [])) done cs
-      else if gnuSpace c then gnuFrom none none (word.finish done) cs
+      else if unixSpace c then gnuFrom none none (word.finish done) cs
       else gnuFrom none (word.push c) done cs
 
 def splitGnu (s : String) : List String := gnuFrom none none [] s.toList
@@ -80,19 +104,23 @@ termination_by b.size-p
 /-- How a platform writes response files. -/
 inductive Style where
   | gnu
+  | llvm
   /-- The text can also be UTF-16, and start with a byte order mark. -/
   | windows
   deriving DecidableEq, Repr, Inhabited
 
 def Style.split : Style → String → List String
   | .gnu => splitGnu
+  | .llvm => splitLlvm
   | .windows => splitWindows
 
+/-- GNU tools hold the file as a C string, so its first zero byte ends it. -/
 def Style.text (style : Style) (b : ByteArray) : Option String :=
   let mark := (b.extract 0 2).toList
   if style == .windows && mark == [0xff,0xfe] then some (String.ofList (utf16 false b 2 []))
   else if style == .windows && mark == [0xfe,0xff] then some (String.ofList (utf16 true b 2 []))
   else if style == .windows && (b.extract 0 3).toList == [0xef,0xbb,0xbf] then String.fromUTF8? (b.extract 3 b.size)
+  else if style == .gnu then String.fromUTF8? ⟨b.data.takeWhile (· != 0)⟩
   else String.fromUTF8? b
 
 /-- Replace each `@FILE` by the arguments in the file. A name that cannot be
@@ -111,7 +139,8 @@ def expand [Disk m] (style : Style) : Nat → List String → m (List String)
 
 /-! Any list of arguments can be written so that it reads back the same. -/
 
-def quoteGnu (arg : String) : List Char := '"' :: arg.toList.flatMap (fun c => ['\\',c]) ++ ['"']
+def quoteUnix (arg : String) : List Char :=
+  '"' :: arg.toList.flatMap (fun c => if c == '"' || c == '\\' then ['\\',c] else [c]) ++ ['"']
 
 def quoteWindows (arg : String) : List Char := '"' :: body 0 arg.toList ++ ['"']
 where
@@ -122,12 +151,26 @@ where
     | '"'::cs => List.replicate (2*count+1) '\\' ++ '"' :: body 0 cs
     | c::cs => List.replicate count '\\' ++ c :: body 0 cs
 
-private theorem gnu_body (word : Word) (done : List String) (cs rest : List Char) :
-    gnuFrom (some '"') word done (cs.flatMap (fun c => ['\\',c]) ++ rest) =
-      gnuFrom (some '"') (cs.foldl Word.push word) done rest := by
+/-- Both kinds of Unix linkers read a quoted argument to its closing mark. -/
+private theorem unix_body (word : Word) (done : List String) (cs rest : List Char) :
+    llvmFrom (some '"') word done (cs.flatMap (fun c => if c == '"' || c == '\\' then ['\\',c] else [c]) ++ rest) =
+        llvmFrom (some '"') (cs.foldl Word.push word) done rest ∧
+      gnuFrom (some '"') word done (cs.flatMap (fun c => if c == '"' || c == '\\' then ['\\',c] else [c]) ++ rest) =
+        gnuFrom (some '"') (cs.foldl Word.push word) done rest := by
   induction cs generalizing word with
-  | nil => rfl
-  | cons c cs ih => simpa [gnuFrom] using ih _
+  | nil => exact ⟨rfl,rfl⟩
+  | cons c cs ih =>
+    by_cases q : c = '"'
+    · subst q
+      simpa [llvmFrom,gnuFrom,escapes,Word.push] using ih (some ('"' :: word.getD []))
+    by_cases b : c = '\\'
+    · subst b
+      simpa [llvmFrom,gnuFrom,escapes,Word.push] using ih (some ('\\' :: word.getD []))
+    have plain : (c == '"' || c == '\\') = false := by simp [q,b]
+    simp only [List.flatMap_cons,plain,Bool.false_eq_true,ite_false,List.cons_append,List.nil_append,List.foldl_cons]
+    rw [llvmFrom,gnuFrom]
+    · simpa [q] using ih (word.push c)
+    all_goals simp [b]
 
 private theorem push_all (cs : List Char) (w : List Char) :
     cs.foldl Word.push (some w) = some (cs.reverse++w) := by
@@ -135,24 +178,46 @@ private theorem push_all (cs : List Char) (w : List Char) :
   | nil => rfl
   | cons c cs ih => simp [Word.push,ih]
 
+theorem splitLlvm_quote (args : List String) :
+    splitLlvm (String.ofList (args.flatMap fun a => quoteUnix a ++ ['\n'])) = args := by
+  suffices ∀ done, llvmFrom none none done (args.flatMap fun a => quoteUnix a ++ ['\n']) = done.reverse ++ args by
+    simpa [splitLlvm] using this []
+  induction args with
+  | nil => intro done; simp [llvmFrom,Word.finish]
+  | cons a args ih =>
+    intro done
+    have mark : unixSpace '\n' = true := by decide
+    simp only [List.flatMap_cons,quoteUnix,List.cons_append,List.append_assoc]
+    rw [llvmFrom]
+    · simp only [beq_self_eq_true,Bool.true_or,ite_true,Option.getD_none]
+      rw [(unix_body _ _ _ _).1,push_all]
+      simp only [List.nil_append,List.append_nil]
+      rw [llvmFrom]
+      · simp only [beq_self_eq_true,ite_true]
+        rw [llvmFrom]
+        · simpa [mark,Word.finish,quoteUnix] using ih (a::done)
+        · simp
+      · simp
+    · simp
+
 theorem splitGnu_quote (args : List String) :
-    splitGnu (String.ofList (args.flatMap fun a => quoteGnu a ++ ['\n'])) = args := by
-  suffices ∀ done, gnuFrom none none done (args.flatMap fun a => quoteGnu a ++ ['\n']) = done.reverse ++ args by
+    splitGnu (String.ofList (args.flatMap fun a => quoteUnix a ++ ['\n'])) = args := by
+  suffices ∀ done, gnuFrom none none done (args.flatMap fun a => quoteUnix a ++ ['\n']) = done.reverse ++ args by
     simpa [splitGnu] using this []
   induction args with
   | nil => intro done; simp [gnuFrom,Word.finish]
   | cons a args ih =>
     intro done
-    have mark : (gnuSpace '\n') = true := by decide
-    simp only [List.flatMap_cons,quoteGnu,List.cons_append,List.append_assoc]
+    have mark : unixSpace '\n' = true := by decide
+    simp only [List.flatMap_cons,quoteUnix,List.cons_append,List.append_assoc]
     rw [gnuFrom]
     · simp only [beq_self_eq_true,Bool.true_or,ite_true,Option.getD_none]
-      rw [gnu_body,push_all]
+      rw [(unix_body _ _ _ _).2,push_all]
       simp only [List.nil_append,List.append_nil]
       rw [gnuFrom]
       · simp only [beq_self_eq_true,ite_true]
         rw [gnuFrom]
-        · simpa [mark,Word.finish,quoteGnu] using ih (a::done)
+        · simpa [mark,Word.finish,quoteUnix] using ih (a::done)
         · simp
       · simp
     · simp

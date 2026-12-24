@@ -78,3 +78,25 @@ fn the_segment_of_a_numa_node_without_file_bytes_stays_inside_the_file() {
     assert!(node.offset <= size, "{node:?} in {size}");
     assert!(std::process::Command::new(t.path("out")).status().unwrap().success());
 }
+
+/// GNU ld leaves such a RELRO segment out, and llvm-strip refuses one that starts past the end of the file.
+#[test]
+fn a_relro_segment_without_file_bytes_stays_inside_the_file() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
+    const PT_GNU_RELRO: u32 = 0x6474_e552;
+    let t = AsmLinks::new();
+    let object = t.obj(
+        "protected",
+        ".text\n.globl _start\n_start: mov $60,%eax\nxor %edi,%edi\nsyscall\n\
+         .section .data.rel.ro.x,\"aw\",@nobits\n.zero 64\n.bss\n.zero 100\n",
+    );
+    for driver in ["ld.bfd", "ld.lld"] {
+        t.link_ok(&t.bald(driver), &["-s", "-z", "relro", &object]);
+        let size = std::fs::metadata(t.path("out")).unwrap().len();
+        let image = Image::read(&t.path("out"));
+        let relro = image.segments.iter().find(|s| s.kind == PT_GNU_RELRO).unwrap();
+        assert_eq!(relro.filesz, 0, "{driver}");
+        assert!(relro.offset <= size, "{driver}: {relro:?} in {size}");
+        assert!(std::process::Command::new(t.path("out")).status().unwrap().success(), "{driver}");
+    }
+}

@@ -82,9 +82,8 @@ fn parse_uncached(par: &bald_par::Par, request: DylibRequest<'_, '_>, closed: &A
     parse_inner::<false>(par, request, closed)
 }
 
-/// Resolve library ownership for lazy archive definitions before extraction.
-/// No final import scan is needed; retain just the borrowed candidate names,
-/// or, with no `needed` names, every export.
+/// Resolve library ownership for lazy archive definitions before extraction. No final import scan is needed; retain
+/// just the borrowed candidate names, or, with no `needed` names, every export.
 pub fn parse_exports<'a>(
     par: &bald_par::Par,
     request: DylibRequest<'_, '_>,
@@ -211,12 +210,10 @@ fn parse_inner<const EARLY: bool>(
             metadata_only,
         })
     };
-    // Parsing is parallel, but collection stays ordered because the position
-    // is the dylib ordinal used by every bind.
-    // The early pass walks the inputs before the archives as the main pass
-    // will, so it keeps each walk for the main pass to take, and then needs
-    // no copy of the input stub's parse. Paths and misses are recorded only
-    // for `-dependency_info`, which walks again.
+    // Parsing is parallel, but collection stays ordered because the position is the dylib ordinal used by every bind.
+    // The early pass walks the inputs before the archives as the main pass will, so it keeps each walk for the main
+    // pass to take, and then needs no copy of the input stub's parse. Paths and misses are recorded only for
+    // `-dependency_info`, which walks again.
     let reusable = missing.is_none() && !record_paths;
     // A walk also says whether it read live search paths, which keeps the
     // link off the self-contained-stub resolved cache.
@@ -317,10 +314,9 @@ fn parse_inner<const EARLY: bool>(
                 Some(bald_macho_reexport_memo::Located { misses, stub, identity, parsed, file })
             })
         };
-        // An umbrella's parse takes about as long as finding and reading the
-        // stubs it inlines that are found outside it. Start on those its
-        // text names while it parses: the memo replays nothing until asked,
-        // so a name the walk never asks about costs only this work.
+        // An umbrella's parse takes about as long as finding and reading the stubs it inlines that are found outside
+        // it. Start on those its text names while it parses: the memo replays nothing until asked, so a name the walk
+        // never asks about costs only this work.
         let guess = |par: &Par| {
             let text = bald_macho_dylib::is_tbd(data).then(|| std::str::from_utf8(data).ok()).flatten();
             let names = text.map(bald_macho_tbd_syntax::guess_inlined_install_names).unwrap_or_default();
@@ -442,7 +438,10 @@ fn parse_inner<const EARLY: bool>(
                 let (from_path, from_data, _, _) = &froms[from];
                 locate(&install_name, (from_path.as_path(), *from_data), &exists)
             }) else {
-                if (!froms[from].2 && !flat_namespace) || umbrella.is_some() {
+                // As Apple's ld does, `-flat_namespace` goes without a dylib's
+                // missing dependency. Open MPI links programs with a library
+                // whose dependency is not installed yet; lld refuses that.
+                if !froms[from].2 || umbrella.is_some() {
                     continue;
                 }
                 bail!("{}: unable to locate re-export with install name {install_name}", froms[from].0.display());

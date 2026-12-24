@@ -8,37 +8,54 @@ use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_lazy_table::Definition;
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
 
+/// What the ordered drain keeps, in `A` and `B`, of the definitions a member
+/// raises. Aeneas cannot translate an implementor that holds `&mut` borrows.
+pub trait Record<'table, A, B> {
+    fn record(&self, a: &mut A, b: &mut B, entry: EntryRef<'table>, state: Definition);
+}
+impl<'table, A, B, F: Fn(&mut A, &mut B, EntryRef<'table>, Definition)> Record<'table, A, B> for F {
+    #[inline]
+    fn record(&self, a: &mut A, b: &mut B, entry: EntryRef<'table>, state: Definition) {
+        self(a, b, entry, state);
+    }
+}
+struct Nothing;
+impl Record<'_, (), ()> for Nothing {
+    #[inline]
+    fn record(&self, (): &mut (), (): &mut (), _: EntryRef<'_>, _: Definition) {}
+}
+
 /// Raise every definition state a member contributes.
 pub fn raise_definitions(lazy: &LazyTable, symbols: MemberSymbols<'_, '_, '_>) -> Result<()> {
-    raise_with::<false>(lazy, symbols, |_, _| {})
+    raise_with::<false, false, _, _, _>(lazy, symbols, &Nothing, &mut (), &mut ())
 }
 
 /// Distinct members in a speculative segment can define the same name.
 /// Publish the maximum definition for both resolved and plain aliases.
 pub fn raise_shared_definitions(lazy: &LazyTable, symbols: MemberSymbols<'_, '_, '_>) -> Result<()> {
-    raise_with::<true>(lazy, symbols, |_, _| {})
+    raise_with::<true, false, _, _, _>(lazy, symbols, &Nothing, &mut (), &mut ())
 }
 
 /// Record multiply provided definitions during the mandatory state walk.
 /// This bookkeeping is read only by the next ordered queue pop, so it can
 /// share this walk without changing reference processing within the member.
-pub fn raise_and_record_definitions<'table>(
+pub fn raise_and_record_definitions<'table, A, B>(
     lazy: &'table LazyTable,
     symbols: MemberSymbols<'_, '_, 'table>,
-    mut record: impl FnMut(EntryRef<'table>, Definition),
+    record: &impl Record<'table, A, B>,
+    a: &mut A,
+    b: &mut B,
 ) -> Result<()> {
-    raise_with::<false>(lazy, symbols, |entry, state| {
-        if entry.multi() || entry.dup() {
-            record(entry, state);
-        }
-    })
+    raise_with::<false, true, _, _, _>(lazy, symbols, record, a, b)
 }
 
 /// [`raise_and_record_definitions`] from the member's listed definitions.
-pub fn raise_and_record_listed<'table>(
+pub fn raise_and_record_listed<'table, A, B>(
     lazy: &'table LazyTable,
     definitions: &[(EntryRef<'table>, Definition)],
-    mut record: impl FnMut(EntryRef<'table>, Definition),
+    record: &impl Record<'table, A, B>,
+    a: &mut A,
+    b: &mut B,
 ) {
     for (index, &(entry, state)) in definitions.iter().enumerate() {
         if let Some((ahead, _)) = definitions.get(index + 8) {
@@ -47,17 +64,19 @@ pub fn raise_and_record_listed<'table>(
         entry.raise_definition(lazy, state);
         for entry in [Some(entry), entry.default_plain(lazy)].into_iter().flatten() {
             if entry.multi() || entry.dup() {
-                record(entry, state);
+                record.record(a, b, entry, state);
             }
         }
     }
 }
 
 #[inline]
-fn raise_with<'table, const SHARED: bool>(
+fn raise_with<'table, const SHARED: bool, const RECORD: bool, A, B, R: Record<'table, A, B>>(
     lazy: &'table LazyTable,
     (symbols, metadata, resolved): MemberSymbols<'_, '_, 'table>,
-    mut observe: impl FnMut(EntryRef<'table>, Definition),
+    record: &R,
+    a: &mut A,
+    b: &mut B,
 ) -> Result<()> {
     for (index, (symbol, &entry)) in symbols.iter().zip(resolved).enumerate() {
         if let Some(Some(ahead)) = resolved.get(index + 8) {
@@ -80,9 +99,15 @@ fn raise_with<'table, const SHARED: bool>(
         } else {
             entry.raise_definition(lazy, state);
         }
-        observe(entry, state);
-        if let Some(plain) = entry.default_plain(lazy) {
-            observe(plain, state);
+        if RECORD {
+            if entry.multi() || entry.dup() {
+                record.record(a, b, entry, state);
+            }
+            if let Some(plain) = entry.default_plain(lazy)
+                && (plain.multi() || plain.dup())
+            {
+                record.record(a, b, plain, state);
+            }
         }
     }
     Ok(())

@@ -24,25 +24,20 @@ pub fn after_churn<'a>(
         return false;
     }
     let replaced = bald_elf_replace_churn::churned_paths(par, cache.read(), previous, current())
-        .and_then(|changes| relink(par, cache, opts, &changes, false));
+        .and_then(|changes| relink(par, cache, opts, &changes));
     report(opts, replaced)
 }
 
-/// Re-place changed inputs an in-place patch declined: rustc's codegen
-/// units and rlibs, or any input of an image a re-placing patch wrote, which only
-/// another can follow. Other edits to an image a full link wrote take the
-/// byte-identical paths. Whether it did.
+/// Re-place changed inputs an in-place patch declined, of any compiler:
+/// whether it did. The in-place patch, tried first, leaves the image a full
+/// link writes; a re-place leaves one that behaves the same.
 pub fn after_decline(
     par: &bald_par::Par,
     cache: bald_input_cache_state::CacheCommit<'_>,
     opts: &bald_wasm_options::Options,
     changes: &bald_fast_relink_plan::ForeignChanges,
 ) -> bool {
-    // rustc's codegen units alone, loose or in rlibs, take a layout of
-    // their own, as when they churn; anything else keeps an image a full
-    // link wrote byte-identical.
-    let units = changes.files.iter().all(|f| f.path.ends_with(".rcgu.o") || f.path.ends_with(".rlib"));
-    opts.incremental && report(opts, relink(par, cache, opts, changes, !units))
+    opts.incremental && report(opts, relink(par, cache, opts, changes))
 }
 
 fn report(opts: &bald_wasm_options::Options, result: Result<(), String>) -> bool {
@@ -134,7 +129,6 @@ fn relink(
     cache: bald_input_cache_state::CacheCommit<'_>,
     opts: &bald_wasm_options::Options,
     changes: &bald_fast_relink_plan::ForeignChanges,
-    after_replace: bool,
 ) -> Result<(), String> {
     if !opts.reserves_room() {
         return Err("the image keeps no room".into());
@@ -145,9 +139,6 @@ fn relink(
     }
     let cache_path = cache.cache_path().ok_or("no relink cache")?;
     let mut state = State::load(cache_path).ok_or("no re-place state")?;
-    if after_replace && !state.replaced {
-        return Err("a full link wrote the image".into());
-    }
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -185,9 +176,13 @@ fn relink(
     rebuilt.check(opts, &state, &replaced)?;
     let mut inputs: Vec<(String, &[u8])> = files.iter().map(|f| (f.path.clone(), f.data)).collect();
     inputs.append(&mut rebuilt.inputs);
+    // Through a descriptor that cannot write: macOS gives a file new times
+    // when a shared view made through one that can is unmapped, and the next
+    // link would not know the output of a re-place declined below.
+    let view = std::fs::File::open(&opts.module.output).map_err(|_| String::from("the output cannot be opened"))?;
     // SAFETY: a read-only view of the output this process alone writes,
     // dropped before the patch is written.
-    let image = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| String::from("the output cannot be mapped"))?;
+    let image = unsafe { memmap2::Mmap::map(&view) }.map_err(|_| String::from("the output cannot be mapped"))?;
     // Unchanged inputs, mapped once a patch needs one.
     let link_inputs = inputs::LinkInputs::new(opts);
     let recorded = |unique: &str| match keys.get(&members::key(unique)?)? {
@@ -196,7 +191,7 @@ fn relink(
     };
     let pulls = inputs::Pulls::new(&link_inputs, &recorded);
     let planned = bald_wasm_replace::plan::plan(opts, &image, &state, &replaced, &inputs, &pulls)?;
-    drop((image, pulls));
+    drop((image, view, pulls));
     let (mut file, mut writes) = (file, planned.writes);
     // The ID hashes the image as re-placed, as a fresh link's would.
     if let Some(id) = &opts.build_id {

@@ -31,7 +31,7 @@ of those operands and reverse the successors of the branch decisions.
 
 The names below belong to `Relr.Dynamic.TlsLayout`.
 
-* `Extracted.layout` proves that the actual `tls_layout_in` returns
+* `Extracted.segment` proves that the actual `tls_layout_in` returns
   the expected optional header and thread pointer for x86-64.
   Each selected section must have a representable exclusive end and
   zero or power-of-two alignment. The empty case returns no header and

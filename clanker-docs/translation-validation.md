@@ -32,16 +32,29 @@ what they accept. `1373bc11a8` is the last commit with the Rust crates and their
 The Rust validator verified Bald's links of all seven on 15 and 18 December, and rejected each after one byte of its
 startup object changed. The largest, Chrome, had 1.5 million sections and 16 million relocations.
 
-**They have not been run in Lean.** The Lean checker plans the whole link itself, which costs more. For a debug link of Bald
-with 5.1 million relocations on four cores:
+**Lean accepts Bald's links of all seven too, within 16 GB.** On four cores of a cloud machine, `LinkReferenceCompare` took:
 
-| Checker | Time | Memory |
-| --- | --- | --- |
-| Rust | 19 s | 3.7 GB |
-| Lean | 270 s | 10.4 GB |
+| Workload | References | Sections | Time | Memory |
+| --- | --- | --- | --- | --- |
+| Firefox release | 4.1 million | 0.5 million | 63 s | 2.6 GB |
+| Godot release | 4.0 million | 0.1 million | 44 s | 1.9 GB |
+| Clang release | 3.3 million | 0.2 million | 57 s | 2.3 GB |
+| Clang debug | 7.5 million | 0.8 million | 221 s | 12.9 GB |
+| Firefox debug | 13.1 million | 2.2 million | 299 s | 13.6 GB |
+| ClickHouse release | 13.1 million | 1.6 million | 223 s | 9.6 GB |
+| Chrome release | 17.2 million | 1.4 million | 380 s | 10.1 GB |
 
-(The Rust validator was wrong about this file. It rejected it.) At this rate, the workloads with 11 to 16 million
-relocations need well over 16 GB. The three with 3 to 4 million may fit. [The corpus script](../scripts/validator-corpus.md) can still run them on a larger machine.
+Each was compared again after one byte of `Scrt1.o` or `crti.o` changed, and each was rejected there. The first three also
+passed [the corpus script](../scripts/validator-corpus.md), which records the link and replays it. A replay keeps all recorded files in
+memory. Firefox debug has 6.5 GB of inputs and ran out of memory that way. Clang debug has 19 GB. The plain comparison forgets each file once
+it is read, and only reads [the loaded part](../verification/SystemLinkComparePart.lean) of the output.
+
+They also showed that the checker rejected correct files. Chrome has compact relocations, a table whose pieces have
+different flags, and folded sections that have to be kept. ClickHouse has `--wrap` and a table in the order of its functions. Bald orders
+some constructors of Godot [by its own rule](output-order-policy.md#requirements).
+
+For a debug link of Bald with 4.4 million references, the time fell from 260 to 117 s and the memory from 12.7 to 7.0 GB. Rust took
+19 s and 3.7 GB (but wrongly rejected this file).
 
 ## What is no longer rejected
 
@@ -66,9 +79,8 @@ Each such program still works.
   each link alone, so it accepts any old bytes that nothing reaches.
 - One long process that checked hundreds of links measured memory growth. The workflow for it never ran, and it is gone.
 
-**Now unsupported (exit status 2).** The contents of zstd debug sections, a PIE without an interpreter,
-`-z retpolineplt`, `-z [no]dynamic-undefined-weak`, `--strip-all` with `--emit-relocs`,
-SIZE relocations that the loader resolves, REL and CREL groups, and `INCLUDE` and `ASSERT` in a script found by `-l`.
+**Now unsupported (exit status 2).** The contents of zstd debug sections, records of `--emit-relocs` with `--strip-all`,
+four-byte SIZE relocations that the loader resolves, REL tables, and `ASSERT` about anything but a number in a script found by `-l`.
 
 **Rare correct files that Lean rejects.** `DTPOFF` in code without a local-dynamic access.
 Lean accepted a small example of each other kind that was once listed here: a GNU common symbol that pulls in an archive member,

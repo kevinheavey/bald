@@ -135,6 +135,22 @@ theorem tree_append {xs ys : List Row} (apart : ∀ x ∈ xs, ∀ y ∈ ys, join
     exact ⟨us.flatten,vs.flatten,by rw [first]; rfl,by rw [rest]; rfl,by simp⟩
   · exact apart _ (List.mem_of_getLast? hx) _ (List.mem_of_mem_head? hy)
 
+theorem tree_join {xs ys : List Row} (apart : ∀ x ∈ xs, ∀ y ∈ ys, joined x y = false)
+    {us vs : List (Sequence.Tree Given)} (h : tree xs = .ok us) (k : tree ys = .ok vs) : tree (xs ++ ys) = .ok (us ++ vs) := by
+  unfold tree at h k ⊢
+  rw [List.splitBy_append (fun x hx y hy => apart _ (List.mem_of_getLast? hx) _ (List.mem_of_mem_head? hy)),List.mapM_append]
+  obtain ⟨u,first,h⟩ := CoreLink.bind_ok.mp h
+  obtain ⟨v,rest,k⟩ := CoreLink.bind_ok.mp k
+  cases h
+  cases k
+  rw [first,rest]
+  simp [Bind.bind,Except.bind,pure,Except.pure]
+
+/-- The files between each `--start-lib` and `--end-lib` fit into an archive. -/
+def Joint (files : Files) (xs : List Argument) : Prop :=
+  ∀ ys, .lib ys ∈ xs → ∀ ms : List (String × ByteArray), (ScriptSource.filesOf ys).map Prod.fst = ms.map Prod.fst →
+    (∀ m ∈ ms, files.read m.1 = some m.2) → ∃ a, LinkEdit.Archives.collect ms = .ok a
+
 theorem numbered {k : Nat} {is : List bald_args_common.Input} {es : List Entry} (h : List.Forall₂ (Is k) is es) :
     ∀ i ∈ is, i.group.val = k := by
   induction h with
@@ -147,7 +163,7 @@ theorem same_bracket (S : Search files dirs) {k : Nat} (pos : 0 < k) {a : Argume
     (usual : ∀ i ∈ is, Usual i) (readable : ∀ i ∈ is, Readable S i) {s s' : ScriptSource.State} (d : s.dirs = dirs) (root : s.sysroot = "") {xs : List Argument}
     (h : (s.expand false a : Snapshot _).run files = .ok (s',xs)) (flat : ∀ ys, .group ys ∈ xs → ∀ zs, .group zs ∉ ys) :
     Same s s' ∧ ∃ gs, List.Forall₂ (Opened S) is gs ∧ is ≠ [] ∧
-      ∀ ts, tree (is.zip gs) = .ok ts → List.Forall₂ (Opens files) xs ts := by
+      (Joint files xs → ∃ ts, tree (is.zip gs) = .ok ts) ∧ ∀ ts, tree (is.zip gs) = .ok ts → List.Forall₂ (Opens files) xs ts := by
   have block (l : Bool) (ps : List (String × Flags)) (some_ : ps ≠ []) {gs : List Got}
       (each : List.Forall₂ (Is k) is (ps.map fun x => (x.1,x.2,l))) (os : List.Forall₂ (Opened S) is gs) :
       ∃ x rows, is.zip gs = x::rows ∧ number x ≠ 0 ∧ x.1.lazy = l ∧ tree (x::rows) = bracket (x::rows) := by
@@ -183,9 +199,15 @@ theorem same_bracket (S : Search files dirs) {k : Nat} (pos : 0 < k) {a : Argume
     cases h
     obtain ⟨same,gs,os,es⟩ := expand_files S each usual readable d root inner
     obtain ⟨x,rows,z,n,l,t⟩ := block true ps some_ each os
-    refine ⟨same,gs,os,by rintro rfl; simp at z,fun ts ok => ?_⟩
     have names := es.names
     have read := es.read
+    refine ⟨same,gs,os,by rintro rfl; simp at z,fun joint => ?_,fun ts ok => ?_⟩
+    · obtain ⟨a,joint⟩ := joint _ (by simp) _ names read
+      rw [z] at joint ⊢
+      refine ⟨[.leaf ⟨"",false,a⟩],?_⟩
+      rw [t]
+      simp only [bracket,n,l,↓reduceIte,joint]
+      rfl
     rw [z] at ok names read
     rw [t] at ok
     simp only [bracket,n,l,↓reduceIte] at ok
@@ -219,7 +241,10 @@ theorem same_bracket (S : Search files dirs) {k : Nat} (pos : 0 < k) {a : Argume
     rw [shape] at each
     obtain ⟨same,gs,os,es⟩ := expand_files S each usual readable d root inner
     obtain ⟨x,rows,z,n,l,t⟩ := block false ps (by simpa using some_) each os
-    refine ⟨same,gs,os,by rintro rfl; simp at z,fun ts ok => ?_⟩
+    refine ⟨same,gs,os,by rintro rfl; simp at z,fun _ => ?_,fun ts ok => ?_⟩
+    · rw [z,t]
+      simp only [bracket,n,l,↓reduceIte,Bool.false_eq_true]
+      exact ⟨_,rfl⟩
     have leaves := es.leaves (flat zs (by simp))
     rw [z] at ok leaves
     rw [t] at ok
@@ -376,12 +401,12 @@ theorem loads_grown (S : Search files dirs) {js : List Item} {is : List bald_arg
 theorem loads (S : Search files dirs) {js : List Item} {is : List bald_args_common.Input} {n : Nat} (closed : Closed js is n)
     (usual : ∀ i ∈ is, Usual i) (readable : ∀ i ∈ is, Readable S i) {s t : ScriptSource.State} (d : s.dirs = dirs) (root : s.sysroot = "")
     (h : Loads files s js t) (flat : ∀ ys, .group ys ∈ t.inputs.toList → ∀ zs, .group zs ∉ ys) :
-    ∃ gs xs, List.Forall₂ (Opened S) is gs ∧ Grown s xs t ∧
+    ∃ gs xs, List.Forall₂ (Opened S) is gs ∧ Grown s xs t ∧ (Joint files xs → ∃ ts, tree (is.zip gs) = .ok ts) ∧
       ∀ ts, tree (is.zip gs) = .ok ts → List.Forall₂ (Opens files) xs ts := by
   induction closed generalizing t with
   | nil =>
     cases h
-    refine ⟨[],[],.nil,⟨rfl,rfl,by simp,rfl⟩,fun ts ok => ?_⟩
+    refine ⟨[],[],.nil,⟨rfl,rfl,by simp,rfl⟩,fun _ => ⟨_,rfl⟩,fun ts ok => ?_⟩
     cases ok
     exact .nil
   | @file js is n p f i closed one ih =>
@@ -390,17 +415,21 @@ theorem loads (S : Search files dirs) {js : List Item} {is : List bald_args_comm
     obtain ⟨m2,ys,ran,rfl⟩ := add_run added
     obtain ⟨zs,shape⟩ := loads_grown S closed (fun i m => usual i (by simp [m])) (fun i m => readable i (by simp [m])) d root before
     obtain ⟨same,g,o,entered⟩ := expand_input S one (usual i (by simp)) (readable i (by simp)) (shape.1.trans d) (shape.2.1.trans root) ran
-    obtain ⟨gs,xs,os,grown,rest⟩ := ih (fun i m => usual i (by simp [m])) (fun i m => readable i (by simp [m])) before
+    obtain ⟨gs,xs,os,grown,exists_,rest⟩ := ih (fun i m => usual i (by simp [m])) (fun i m => readable i (by simp [m])) before
       (fun ys m => flat ys (by simp only [same.2.2.1]; simp at m ⊢; tauto))
-    refine ⟨gs ++ [g],xs ++ ys,List.rel_append os (.cons o .nil),grown.add same,fun ts ok => ?_⟩
-    rw [List.zip_append os.length_eq] at ok
-    obtain ⟨us,vs,ok1,ok2,rfl⟩ := tree_append (fun x _ y my => by
+    have apart : ∀ x ∈ is.zip gs, ∀ y ∈ [i].zip [g], joined x y = false := fun x _ y my => by
       have : number y = 0 := by rw [List.mem_singleton.mp my]; exact one.group
       simp only [joined,this]
-      by_cases z : number x = 0 <;> simp [z]) ok
-    refine List.rel_append (rest _ ok1) ?_
-    have : tree [(i,g)] = .ok (g.trees i.whole_archive) := by
+      by_cases z : number x = 0 <;> simp [z]
+    have this : tree [(i,g)] = .ok (g.trees i.whole_archive) := by
       simp [tree,List.splitBy,List.splitBy.loop,bracket,number,one.group,Bind.bind,Except.bind,pure,Except.pure]
+    refine ⟨gs ++ [g],xs ++ ys,List.rel_append os (.cons o .nil),grown.add same,fun joint => ?_,fun ts ok => ?_⟩
+    · obtain ⟨us,ok⟩ := exists_ fun ys m => joint ys (by simp [m])
+      rw [List.zip_append os.length_eq]
+      exact ⟨_,tree_join apart ok this⟩
+    rw [List.zip_append os.length_eq] at ok
+    obtain ⟨us,vs,ok1,ok2,rfl⟩ := tree_append apart ok
+    refine List.rel_append (rest _ ok1) ?_
     rw [List.zip_cons_cons,List.zip_nil_right,this] at ok2
     cases ok2
     exact entered.trees
@@ -409,17 +438,22 @@ theorem loads (S : Search files dirs) {js : List Item} {is : List bald_args_comm
     cases e
     obtain ⟨m2,ys,ran,rfl⟩ := add_run added
     obtain ⟨zs,shape⟩ := loads_grown S closed (fun i m => usual i (by simp [m])) (fun i m => readable i (by simp [m])) d root before
-    obtain ⟨same,hs,oh,_,made⟩ := same_bracket S (by omega) solid list each (fun i m => usual i (by simp [m]))
+    obtain ⟨same,hs,oh,_,single,made⟩ := same_bracket S (by omega) solid list each (fun i m => usual i (by simp [m]))
       (fun i m => readable i (by simp [m])) (shape.1.trans d) (shape.2.1.trans root) ran (fun ys m => flat ys (by simp [m]))
-    obtain ⟨gs,xs,os,grown,rest⟩ := ih (fun i m => usual i (by simp [m])) (fun i m => readable i (by simp [m])) before
+    obtain ⟨gs,xs,os,grown,exists_,rest⟩ := ih (fun i m => usual i (by simp [m])) (fun i m => readable i (by simp [m])) before
       (fun ys m => flat ys (by simp only [same.2.2.1]; simp at m ⊢; tauto))
-    refine ⟨gs ++ hs,xs ++ ys,List.rel_append os oh,grown.add same,fun ts ok => ?_⟩
-    rw [List.zip_append os.length_eq] at ok
-    obtain ⟨us,vs,ok1,ok2,rfl⟩ := tree_append (fun x mx y my => by
+    have apart : ∀ x ∈ is.zip gs, ∀ y ∈ new.zip hs, joined x y = false := fun x mx y my => by
       have low : number x ≤ n := (closed_inputs closed).2 _ (List.of_mem_zip mx).1
       have high : number y = k := numbered each _ (List.of_mem_zip my).1
       have : number x ≠ number y := by omega
-      simp [joined,this]) ok
+      simp [joined,this]
+    refine ⟨gs ++ hs,xs ++ ys,List.rel_append os oh,grown.add same,fun joint => ?_,fun ts ok => ?_⟩
+    · obtain ⟨us,ok1⟩ := exists_ fun ys m => joint ys (by simp [m])
+      obtain ⟨vs,ok2⟩ := single fun ys m => joint ys (by simp [m])
+      rw [List.zip_append os.length_eq]
+      exact ⟨_,tree_join apart ok1 ok2⟩
+    rw [List.zip_append os.length_eq] at ok
+    obtain ⟨us,vs,ok1,ok2,rfl⟩ := tree_append apart ok
     exact List.rel_append (rest _ ok1) (made _ ok2)
 
 /-- The files of one command. Bald searches the same directories (`S`), finds files for every
@@ -428,7 +462,8 @@ theorem opens {j : Job} (S : Search files j.searchDirs) (root : j.sysroot = "") 
     (closed : Closed j.inputs is n)
     (usual : ∀ i ∈ is, Usual i) (readable : ∀ i ∈ is, Readable S i) {src : ScriptSource.State} {script : Option String}
     (read : (j.read : Snapshot _).run files = .ok (src,script)) (flat : Equivalence.Flat src.files) :
-    ∃ gs, List.Forall₂ (Opened S) is gs ∧ ∀ ts, tree (is.zip gs) = .ok ts → List.Forall₂ (Opens files) src.files ts := by
+    ∃ gs, List.Forall₂ (Opened S) is gs ∧ (Joint files src.files → ∃ ts, tree (is.zip gs) = .ok ts) ∧
+      ∀ ts, tree (is.zip gs) = .ok ts → List.Forall₂ (Opens files) src.files ts := by
   unfold Job.read at read
   obtain ⟨⟨t,text⟩,first,rest⟩ := run_bind read
   have same : src.files = t.files := by
@@ -448,10 +483,10 @@ theorem opens {j : Job} (S : Search files j.searchDirs) (root : j.sysroot = "") 
     have : t.startup = none := shape.2.2.2
     simp [ScriptSource.State.files,this]
   rw [list] at flat ⊢
-  obtain ⟨gs,xs,os,shape,made⟩ := loads S closed usual readable rfl root steps flat
-  refine ⟨gs,os,fun ts ok => ?_⟩
-  rw [shape.2.2.1]
-  simpa using made ts ok
+  obtain ⟨gs,xs,os,shape,exists_,made⟩ := loads S closed usual readable rfl root steps flat
+  have list : t.inputs.toList = xs := by rw [shape.2.2.1]; simp
+  rw [list]
+  exact ⟨gs,os,exists_,made⟩
 
 /-- **Stage 90 for covered lines.** `options` says what `b'` holds. Bald opens the files of each input, also
 through library scripts that its small reader accepts, and the tree of these files is what the claim `Arguments` asks for. -/
@@ -459,21 +494,23 @@ theorem opened_arguments {σ : Type} [bald_args.Foreign σ] {args raw words : Li
     (expanded : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw)
     (spelled : CommandSpelled.Spelled raw words) {rust : Slice Str} (texts : List.Forall₂ Text rust.val raw) {s : Command.State}
     (accepted : (interpret args : Snapshot Command.State).run files = .ok s) (short : words.length ≤ U32.max)
-    {b : CommandOptions.Bald σ} (start : BaldStageCommand.Default b) (S : Search files s.job.searchDirs)
+    {b : CommandOptions.Bald σ} (start : BaldStageCommand.Default b)
     {src : ScriptSource.State} {script : Option String} (read : (s.job.read : Snapshot _).run files = .ok (src,script))
     (flat : Equivalence.Flat src.files) :
-    ∃ b', BaldStageCommand.ReadAll rust b b' ∧ List.Forall₂ CommandOptions.Path b'.input.lib_dirs.val s.job.dirs ∧ let is := b'.input.inputs.val
-      (∀ i ∈ is, Usual i) → (∀ i ∈ is, Readable S i) → (∃ gs, List.Forall₂ (Opened S) is gs) ∧
+    ∃ b', BaldStageCommand.ReadAll rust b b' ∧ List.Forall₂ CommandOptions.Path b'.input.lib_dirs.val s.job.dirs ∧
+      s.job.searchDirs = BaldStageCommand.searched b' s.job.dirs ∧ ∀ S : Search files s.job.searchDirs, let is := b'.input.inputs.val
+      BaldStageCommand.root b' = "" → (∀ i ∈ is, Usual i) → (∀ i ∈ is, Readable S i) → (∃ gs, List.Forall₂ (Opened S) is gs ∧
+          (Joint files src.files → ∃ ts, tree (is.zip gs) = .ok ts)) ∧
         ∀ gs ts, List.Forall₂ (Opened S) is gs → tree (is.zip gs) = .ok ts →
           BaldStage.Arguments files args (BaldStageCommand.settings b' args) ts := by
-  obtain ⟨b',last,run,same,items,places,_,root,_⟩ := BaldStageCommand.options expanded spelled texts accepted short start
+  obtain ⟨b',last,run,same,items,places,_,root,searched⟩ := BaldStageCommand.options expanded spelled texts accepted short start
   obtain ⟨done,rest,n,e,closed,none_,_⟩ := items
   cases none_
   rw [List.append_nil] at e
-  refine ⟨b',run,places,fun usual readable => ?_⟩
+  refine ⟨b',run,places,searched,fun S none_ usual readable => ?_⟩
   rw [e] at usual readable ⊢
-  obtain ⟨gs,os,made⟩ := opens S root closed usual readable read flat
-  refine ⟨⟨gs,os⟩,fun hs ts theirs ok => ⟨s,src,script,accepted,read,same,?_⟩⟩
+  obtain ⟨gs,os,exists_,made⟩ := opens S (root.trans none_) closed usual readable read flat
+  refine ⟨⟨gs,os,exists_⟩,fun hs ts theirs ok => ⟨s,src,script,accepted,read,same,?_⟩⟩
   rw [all_unique theirs os usual] at ok
   exact made ts ok
 

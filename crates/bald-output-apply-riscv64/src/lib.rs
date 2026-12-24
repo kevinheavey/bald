@@ -456,6 +456,8 @@ pub fn apply_section<'link, const BE: bool>(
             (first, last, count, aligned)
         });
     }
+    // Read only for a low part with an addend, which GNU ld refuses here.
+    let got_highs = std::cell::OnceCell::new();
     let mut uleb = UlebPair::Empty;
     let mut tombstone_uleb = None;
     for rela in relas {
@@ -568,8 +570,8 @@ pub fn apply_section<'link, const BE: bool>(
                 return Err(err("dangerous relocation: %pcrel_lo section symbol with an addend"));
             }
             let got = || {
-                let high = relas.iter().find(|high| high.r_offset == label.st_value && is_pcrel_hi20(high.rtype()));
-                high.is_some_and(|high| high.rtype() == R_RISCV_GOT_HI20)
+                let highs = got_highs.get_or_init(|| bald_riscv_pcrel_pairs::got_highs(relas));
+                highs.binary_search(&{ label.st_value }).is_ok()
             };
             hi.paired_low(label.st_value, rela.r_addend, layout.lld, got).map_err(|reason| match reason {
                 LowError::Missing => err("has no matching PCREL_HI20"),

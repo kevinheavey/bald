@@ -31,6 +31,7 @@ SETUP = "./.github/actions/pinned-ubuntu"
 OTHER_SETUP = {"macos": "./.github/actions/pinned-macos", "windows": "./.github/actions/pinned-windows"}
 # (workflow, job): why the job runs on the runner image itself.
 UNPINNED = {
+    ("aeneas.yml", "start"): "runs nothing; the shorter jobs queue after it",
     ("ci-images.yml", "publish"): "uses the host Docker daemon to build pinned images",
     ("ci-images.yml", "pull"): "times pulling the just-built digests on clean hosts",
     ("ci.yml", "duplicates"): "runs only a pinned Node and uv; no toolchain shapes its report",

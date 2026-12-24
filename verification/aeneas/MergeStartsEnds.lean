@@ -136,7 +136,7 @@ theorem expand_ends {T T2 : Type} {n : Std.Usize} (inst : core.ops.function.Fn T
   have zeros : rows_.val.length = st.length := by rw [← zero]; simp [all]
   clear zero
   unfold expand_table_loop
-  refine Ends.loops (fun x : core.slice.iter.IterMut MergeFrag × Rows × InOrder n => ∃ k, k ≤ st.length ∧
+  refine Ends.loops (fun x : core.slice.iter.IterMut MergeFrag × Refill × InOrder n => ∃ k, k ≤ st.length ∧
       x.1.slice.val.length = st.length ∧ x.1.i = k ∧ Walk sec st g k x.2.2) (fun x => st.length - x.1.i) ?_
     ⟨0,Nat.zero_le _,zeros,rfl,started⟩
   rintro ⟨iter,back,walker⟩ ⟨k,within,len,pos,walk⟩

@@ -63,8 +63,7 @@ impl GlobalState {
     /// Some object other than the definer refers to it.
     pub const SEEN_OUTSIDE: u16 = 1;
     pub const WEAK: u16 = 2;
-    /// Its address holds a thunk to its code, which a patch moved: a
-    /// 12-byte branch a later patch may point elsewhere.
+    /// Its address holds a thunk a later patch may point elsewhere.
     pub const THUNK: u16 = 4;
     /// An `N_ABS` symbol: `addr` is its value, which no slide moves.
     pub const ABSOLUTE: u16 = 8;
@@ -85,8 +84,7 @@ impl GlobalState {
     pub const TENTATIVE: u16 = 512;
 }
 
-/// A name bound to a dylib, with the image's slots for it. The state
-/// records a slot it does not have as 0.
+/// A name bound to a dylib, with the image's slots for it, 0 for none.
 pub struct ImportRecord<S> {
     pub name: S,
     pub kind: ImportKind,
@@ -98,15 +96,19 @@ pub type Import<'a> = ImportRecord<&'a str>;
 
 #[derive(Clone, Copy)]
 pub enum ImportKind {
-    Ordinary { ordinal: i64, weak: bool, weak_definition: bool, stub: Option<u64> },
+    /// `held`: dead code that a patch kept uses it, so no patch takes it out.
+    Ordinary {
+        ordinal: i64,
+        weak: bool,
+        weak_definition: bool,
+        held: bool,
+        stub: Option<u64>,
+    },
     Selector(objc_slots::ObjcSlot),
 }
 impl<S> ImportRecord<S> {
     pub fn ordinal(&self) -> i64 {
-        match self.kind {
-            ImportKind::Ordinary { ordinal, .. } => ordinal,
-            ImportKind::Selector(_) => 0,
-        }
+        if let ImportKind::Ordinary { ordinal, .. } = self.kind { ordinal } else { 0 }
     }
     pub fn weak(&self) -> bool {
         matches!(self.kind, ImportKind::Ordinary { weak: true, .. })
@@ -114,17 +116,14 @@ impl<S> ImportRecord<S> {
     pub fn weak_definition(&self) -> bool {
         matches!(self.kind, ImportKind::Ordinary { weak_definition: true, .. })
     }
+    pub fn held(&self) -> bool {
+        matches!(self.kind, ImportKind::Ordinary { held: true, .. })
+    }
     pub fn stub(&self) -> Option<u64> {
-        match self.kind {
-            ImportKind::Ordinary { stub, .. } => stub,
-            ImportKind::Selector(_) => None,
-        }
+        if let ImportKind::Ordinary { stub, .. } = self.kind { stub } else { None }
     }
     pub fn objc(&self) -> Option<objc_slots::ObjcSlot> {
-        match self.kind {
-            ImportKind::Selector(slot) => Some(slot),
-            ImportKind::Ordinary { .. } => None,
-        }
+        if let ImportKind::Selector(slot) = self.kind { Some(slot) } else { None }
     }
 }
 
@@ -152,8 +151,8 @@ pub struct ObjectState {
 /// A live atom: where it is, and how far it may grow there.
 #[derive(Clone, Copy)]
 pub struct AtomState {
-    /// A hash of the first symbol naming its start, else of its section and
-    /// position, which matches a changed object's atom to its old place.
+    /// A hash of the first symbol naming its start, else of its contents and
+    /// relocations or position, to match a changed object's atom to its place.
     pub key: u64,
     pub addr: u64,
     pub size: u64,
@@ -169,7 +168,7 @@ pub struct AtomState {
     pub shared: bool,
 }
 
-const MAGIC: &[u8; 8] = b"BMOINCS7";
+const MAGIC: &[u8; 8] = b"BMOINCS9";
 /// A reference only dead-stripped atoms make, in an object's global refs.
 const DEAD_REF: u32 = 1 << 31;
 /// Marks a reference that is a tentative definition.
@@ -311,9 +310,9 @@ impl IncrState {
         for (import, users) in imports_sorted.into_iter().zip(import_users) {
             imports.extend_from_slice(&name(&import.name));
             let [first, second, third, selector, counts] = match import.kind {
-                ImportKind::Ordinary { ordinal, weak, weak_definition, stub } => [
+                ImportKind::Ordinary { ordinal, weak, weak_definition, held, stub } => [
                     ordinal as u64,
-                    u64::from(weak) | (u64::from(weak_definition) << 1),
+                    u64::from(weak) | (u64::from(weak_definition) << 1) | (u64::from(held) << 2),
                     stub.unwrap_or(0),
                     0,
                     users.packed(),
@@ -870,6 +869,7 @@ impl<'a> StateView<'a> {
                 ordinal: u64_at(record, 8) as i64,
                 weak: u64_at(record, 16) & 1 != 0,
                 weak_definition: u64_at(record, 16) & 2 != 0,
+                held: u64_at(record, 16) & 4 != 0,
                 stub: Some(u64_at(record, 24)).filter(|&x| x != 0),
             }
         } else {

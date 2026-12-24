@@ -138,6 +138,8 @@ pub fn resolve<'a>(
         let mut stubs: FxHashMap<Vec<u8>, u64> = FxHashMap::default();
         let mut slots = FxHashMap::default();
         let mut targets: Vec<Option<Target>> = vec![None; object.symbols.len()];
+        // The slots of the image's indirect functions it names.
+        let mut indirect: FxHashMap<usize, u64> = FxHashMap::default();
         let laid = &plan.objects[k];
         let mut used: Vec<(usize, Vec<bald_elf_replace_elf::Rela>)> = (0..object.elf.sections.len())
             .filter(|&i| laid.live[i])
@@ -182,6 +184,14 @@ pub fn resolve<'a>(
                 {
                     let name = String::from_utf8_lossy(name);
                     return Err(format!("{name} cannot describe re-placed code outside the original text range"));
+                }
+                let resolver = (image_globals.get(name))
+                    .filter(|global| global.kind() == STT_GNU_IFUNC && symbol.shndx == u32::from(SHN_UNDEF))
+                    .filter(|_| !defined.contains_key(name) && imports.preemptible(name).is_none());
+                if let Some(slot) = resolver.and_then(|global| indirect_slot(par, image, global.value)) {
+                    indirect.insert(index, slot);
+                    targets[index] = Some(Target::default());
+                    continue;
                 }
                 let mut target = names
                     .target(symbol, name, &laid.address, &|| {
@@ -254,6 +264,23 @@ pub fn resolve<'a>(
                 if guarded && machine.takes_address(rela.kind) && protected(&name, object.symbols[index]) {
                     let name = String::from_utf8_lossy(&name);
                     return Err(format!("a full link has the loader give the address of {name}, a protected export"));
+                }
+                // A call goes through the slot startup fills. An address must
+                // be the one all other code has for the function.
+                if let Some(&slot) = indirect.get(&index) {
+                    if !machine.calls(rela.kind, executable, bytes, rela.offset)? {
+                        return Err("the address of an image indirect function needs a full link".into());
+                    }
+                    target.address = match stubs.get(&name) {
+                        Some(&stub) => stub,
+                        None => {
+                            let at = areas.code.take(machine.stub_size(), 8)?;
+                            plan.stubs.push((at, slot));
+                            stubs.insert(name, at);
+                            at
+                        }
+                    };
+                    continue;
                 }
                 let import = target.import.and_then(|_| imports.get(&name).or_else(|| imports.preemptible(&name)));
                 if import.is_some() && options.shared.is_some() && machine.binds_directly(rela.kind) {
@@ -453,6 +480,13 @@ pub fn resolve<'a>(
     }
     Ok((calls_changed.then_some(deltas), context))
 }
+/// The slot startup fills with what the indirect function whose resolver is
+/// at `resolver` turns out to be.
+fn indirect_slot(par: &bald_par::Par, image: &Image<'_>, resolver: u64) -> Option<u64> {
+    let slots = image.indirect(par);
+    let at = slots.partition_point(|&(address, _)| address < resolver);
+    slots.get(at).filter(|&&(address, _)| address == resolver).map(|&(_, slot)| slot)
+}
 /// Exported TLS names with their dynamic symbol index and possible offset slot.
 fn exported_thread_locals(
     par: &bald_par::Par,
@@ -603,10 +637,7 @@ impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: slots::Import
         }
         if symbol.binding() == STB_WEAK
             && symbol.shndx == u32::from(SHN_UNDEF)
-            && !bald_elf_reserved_symbols::is_linker_defined(name)
-            && name != b"__GNU_EH_FRAME_HDR"
-            && !name.starts_with(b"__start_")
-            && !name.starts_with(b"__stop_")
+            && !bald_elf_reserved_symbols::may_define(name)
         {
             return Ok(Target { weak_undefined: true, ..Target::default() });
         }

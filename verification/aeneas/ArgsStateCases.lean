@@ -65,11 +65,11 @@ def starts (lld : Bool) (options : List (Option ShortSection × String × Option
     let address : Option Std.U64 := address.map fun a => ⟨a⟩
     match short with
     | some s => do
-      let (_,l) ← l.set_short_section_start s (match address with | some a => .Ok a | none => .Err (toStr "bad")) lld
+      let (_,l) ← l.set_short_section_start s (match address with | some a => .Ok a | none => .Err ⟨toStr "bad",none⟩) lld
       ok l
     | none => l.set_section_start (name_,address.getD 0#u64) lld) layout
   let (r,_) ← l.check_short_section_starts
-  ok (l.args.section_start.val.map fun p => p.2.val,match r with | .Ok _ => none | .Err e => some (text e)))
+  ok (l.args.section_start.val.map fun p => p.2.val,match r with | .Ok _ => none | .Err e => some (text e.address)))
 
 def StartShort := (starts true [(some .Data,"",some 1),(none,".data",some 2)],starts false [(some .Data,"",some 1),(none,".data",some 2)])
 def StartRepaired := starts true [(some .Bss,"",none),(some .Bss,"",some 1)]

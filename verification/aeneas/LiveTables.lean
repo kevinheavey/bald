@@ -49,7 +49,7 @@ theorem live_of_tables {d : Demand} {us : List (Parsed σ)} {m : Match} {opt : L
     (tables : ∀ start, (winners i).find (key opt.start.bytes) = some start → Tables d us m opt i ps start (roots start) (edges start))
     (swept : ∀ start, (winners i).find (key opt.start.bytes) = some start →
       Swept dropped collectable (Marked (roots start) (edges start)) us live)
-    (groups : ∀ n, Real us n → dropped n → Lost i ps (m.section n.1 n.2))
+    (groups : ∀ n, Real us n → (∃ p ∈ ps, p.block.id = m.section n.1 n.2) → dropped n → Lost i ps (m.section n.1 n.2))
     (loaded : ∀ p ∈ ps, p.block.unwind = false → ∀ n, Real us n → p.block.id = m.section n.1 n.2 → collectable n)
     (single : ∀ p ∈ ps, ∀ q ∈ ps, p.block.id = q.block.id → p.block.unwind = q.block.unwind) :
     Live d us opt m live i ps := by
@@ -61,7 +61,7 @@ theorem live_of_tables {d : Demand} {us : List (Parsed σ)} {m : Match} {opt : L
     have ordinary : Ordinary ps (m.section file sec) := fun q hq e => (single q hq p mem (e.trans same.symm)).trans code
     refine (swept start found (file,sec)).mpr ?_
     by_cases real : Real us (file,sec)
-    · refine .inr ⟨fun lost => safe (same ▸ groups _ real lost),fun _ => ?_⟩
+    · refine .inr ⟨fun lost => safe (same ▸ groups _ real ⟨p,mem,same⟩ lost),fun _ => ?_⟩
       · have path : Reach (Broken.rooted d.request.gc opt i ps start).roots
             (LinkPlan.edges (Broken.rooted d.request.gc opt i ps start) (winners i).find) p.block.id := by
           simpa [reachable,Broken.rooted,gc,live_exact] using reached
@@ -94,12 +94,15 @@ theorem live_of_tables {d : Demand} {us : List (Parsed σ)} {m : Match} {opt : L
 theorem live_of_groups {d : Demand} {us : List (Parsed σ)} {m : Match} {opt : LinkOptions} {i : Input} {ps : List Part}
     {dropped : Place → Prop} {live : Nat → Nat → Bool} (gc : d.request.gc = false)
     (swept : ∀ n, live n.1 n.2 = true ↔ ¬Real us n ∨ ¬dropped n)
-    (groups : ∀ n, Real us n → dropped n → Lost i ps (m.section n.1 n.2)) : Live d us opt m live i ps := by
+    (groups : ∀ n, Real us n → (∃ p ∈ ps, p.block.id = m.section n.1 n.2) → dropped n → Lost i ps (m.section n.1 n.2)) : Live d us opt m live i ps := by
   constructor
-  · intro _ _ p _ _ safe file sec _ same
+  · intro _ _ p mem _ safe file sec _ same
+    have mem : p ∈ ps := by
+      unfold alive keptBy at mem
+      exact List.mem_of_mem_filter (List.mem_of_mem_filter mem)
     refine (swept (file,sec)).mpr ?_
     by_cases real : Real us (file,sec)
-    · exact .inr fun lost => safe (same ▸ groups _ real lost)
+    · exact .inr fun lost => safe (same ▸ groups _ real ⟨p,mem,same⟩ lost)
     · exact .inl real
   · intro on
     rw [gc] at on

@@ -2,6 +2,7 @@ pub mod eh_frame;
 
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
+use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_rel_strtab::Strtab;
 use rustc_hash::FxHashMap;
 
@@ -633,11 +634,12 @@ fn optimization_hints(
 ) -> Vec<u8> {
     let mut bytes = Vec::new();
     for (oi, object) in objects.iter().enumerate() {
+        let atoms = AtomLookup::new(object);
         let moved = |address: u64| {
-            let (si, section) = (object.sections.iter().enumerate())
-                .find(|(_, section)| address >= section.addr && address - section.addr < section.size)?;
+            let si = atoms.section_containing(address)?.index();
             let place = placements.get(bald_macho_ids::AtomId::from_indices_unchecked(oi, si))?;
-            out[place.out_sec.index()].addr.checked_add(place.offset)?.checked_add(address - section.addr)
+            let within = address - object.sections[si].addr;
+            out[place.out_sec.index()].addr.checked_add(place.offset)?.checked_add(within)
         };
         for hint in &object.optimization_hints {
             // ADRP_ADD_LDR, ADRP_LDR_GOT_LDR, ADRP_ADD_STR and ADRP_LDR_GOT_STR
@@ -665,6 +667,7 @@ fn data_in_code(
 ) -> Result<Vec<u8>> {
     let mut entries = Vec::new();
     for (oi, object) in objects.iter().enumerate() {
+        let atoms = AtomLookup::new(object);
         for (address, length, kind) in object.data_in_code() {
             let (mut address, mut left) = (u64::from(address), length);
             let mut from = None;
@@ -672,11 +675,8 @@ fn data_in_code(
             // A label inside a region has split its section there, so an
             // entry may cover several atoms, which -r places apart.
             loop {
-                let Some((si, section)) = object
-                    .sections
-                    .iter()
-                    .enumerate()
-                    .find(|(_, section)| address >= section.addr && address - section.addr < section.size)
+                let Some((si, section)) = (atoms.section_containing(address))
+                    .map(|section| (section.index(), &object.sections[section.index()]))
                     .filter(|(_, section)| from.is_none_or(|name| name == (section.segname, section.sectname)))
                 else {
                     anyhow::ensure!(from.is_none(), "Mach-O data-in-code entry extends past its section");

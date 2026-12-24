@@ -46,6 +46,11 @@ theorem pc64 {t : Std.I64} (found : (if i.layout.lld then ok i.symbol else i.pre
   refine ⟨u, ?_, by rw [is, v.word64]⟩
   simp only [basic.apply, found, run, lift, bind_ok, bind_tc_ok]
 
+/-- A 32-bit word that no record fills keeps its value. -/
+theorem narrow (free : i.layout.symbolic_rela_word i.obj i.resolution i.job i.sym_idx = ok false) :
+    i.layout.symbolic_rela_word32 i.obj i.resolution i.job i.sym_idx = ok false := by
+  simp only [bald_output_apply_types.RelocationLayout.symbolic_rela_word32, free, bind_ok, bind_tc_ok, Bool.false_eq_true, ite_false]
+
 theorem abs32 (free : i.layout.symbolic_rela_word i.obj i.resolution i.job i.sym_idx = ok false)
     (v : Is (core.num.I64.wrapping_add i.symbol i.addend) x) (fits : x % 2 ^ 64 < 2 ^ 32) (room : i.off.val + 4 ≤ s.val.length) :
     Wrote (basic.apply I s i .Absolute32) s i.off.val false (little 4 (CoreLink.Patch.word 4 x)) := by
@@ -55,7 +60,7 @@ theorem abs32 (free : i.layout.symbolic_rela_word i.obj i.resolution i.job i.sym
     rw [gt_iff_lt, UScalar.lt_equiv, v.word64]
     have top : (UScalar.cast .U64 core.num.U32.MAX : Std.U64).val = 2 ^ 32 - 1 := by decide +kernel
     rw [top]; simp only [CoreLink.Patch.word]; omega
-  simp only [basic.apply, free, low, run, lift, bind_ok, bind_tc_ok, Bool.false_eq_true, ite_false]
+  simp only [basic.apply, narrow i free, low, run, lift, bind_ok, bind_tc_ok, Bool.false_eq_true, ite_false]
 
 theorem signed32 (v : Is (core.num.I64.wrapping_add i.symbol i.addend) x) (fits : Small 32 (SystemLink.reduce .signed x))
     (room : i.off.val + 4 ≤ s.val.length) :

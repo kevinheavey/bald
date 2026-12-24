@@ -102,7 +102,7 @@ private def overlap : IO Unit := do
   require fn_expandedRun [(5, "_4.debug_inputs = move _18"), (5, "_4.write_workers = move _19")]
   check "expanded" fn_expandedRun Mir.expanded
     [(0, "::prepare_link_expanded", .prepare), (5, "::finish_link_expanded", .finish),
-     (12, "::from_residual", .failure)] [branch 2 .ok .err]
+     (6, "::map_err", .locate), (15, "::from_residual", .failure)] [branch 2 .ok .err]
   if let some ws := words (← swapped fn_expanded 41) {entry := 33} routeSites routeArms then
     if same ws Overlap.route then throw (IO.userError "missed reversed debug validation")
 

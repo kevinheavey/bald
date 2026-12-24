@@ -5,7 +5,8 @@ use bald_test_support_macho::image::macho_sections;
 use bald_test_support_macho::macho::{
     ARM64, Md, Sdk, assert_success, exit_code, have_arm64_clang, have_tools, llvm_tool, nm, nm_with,
 };
-use std::{path::Path, process::Command};
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// `-demangle` changes C++ spellings in diagnostics, not the stored names.
 /// Undefined references are reported while applying relocations, duplicates
@@ -897,4 +898,177 @@ fn duplicate_bitcode_symbols_name_their_inputs() {
     let error = error_text(&t.link_to("lto_dup.out", &[&one, &two], &flags).1);
     assert!(error.contains("duplicate symbol: _twice\n>>> defined in "), "{error}");
     assert!(error.contains("lto_one.o") && error.contains("lto_two.o"), "{error}");
+}
+
+const TARGET: [&str; 6] = ["-arch", "arm64", "-platform_version", "macos", "13", "13"];
+
+/// `-undefined warning` says where each symbol is referenced from, and
+/// warns once about each, as ld64.lld does.
+#[test]
+fn undefined_warnings_name_their_references() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let source = "extern int one(void), two(void);\nint (*pointer)(void) = two;\n\
+                  __attribute__((constructor)) static void start(void) { two(); }\n\
+                  int main(void) {\n  return one();\n}\n";
+    let object = t.cc_with("warned.c", source, &["-g"]);
+    let sdk = Sdk::stand_in();
+    let base = sdk.with(&TARGET);
+    let flags = ["-flat_namespace", "-undefined", "warning", "-u", "_root", "-u", "_one"];
+    let output = t.link_to("warned.out", &[&object], &[&base[..], &flags].concat()).1;
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    for name in ["_one", "_two", "_root"] {
+        assert_eq!(
+            text.matches(&format!("warning: undefined symbol: {name}\n>>> referenced by ")).count(),
+            1,
+            "{text}"
+        );
+    }
+    assert!(text.contains(">>> referenced by warned.c:5") && text.contains("warned.o:(symbol _main+0x"), "{text}");
+    assert_eq!(text.matches(">>> referenced by -u").count(), 2, "{text}");
+}
+
+/// A link with both undefined and duplicate symbols reports both, sharing
+/// `--error-limit`.
+#[test]
+fn undefined_and_duplicate_symbols_are_both_reported() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let one = t.cc("both_one.c", "int gone(void);\nint twice(void) { return 1; }\nint main(void) { return gone(); }\n");
+    let two = t.cc("both_two.c", "int lost(void);\nint twice(void) { return lost(); }\n");
+    let sdk = Sdk::stand_in();
+    let base = sdk.with(&TARGET);
+    for extra in [&[][..], &["-dead_strip"]] {
+        let error = error_text(&t.link_to("both.out", &[&one, &two], &[&base[..], extra].concat()).1);
+        let at = |text: &str| error.find(text).unwrap_or_else(|| panic!("no {text:?} in {error}"));
+        assert!(at("undefined symbol: _gone\n") < at("duplicate symbol: _twice\n"), "{error}");
+    }
+    let error = error_text(&t.link_to("both.out", &[&one, &two], &[&base[..], &["--error-limit=1"]].concat()).1);
+    assert!(error.contains("undefined symbol: ") && !error.contains("duplicate symbol: "), "{error}");
+    assert!(error.contains("too many errors emitted"), "{error}");
+    // Without an undefined symbol, whatever else fails: the duplicates.
+    let two = t.cc("both_three.c", "int twice(void) { return 2; }\nint gone(void) { return 1; }\n");
+    let error = error_text(&t.link_to("both.out", &[&one, &two], &base).1);
+    assert!(error.contains("duplicate symbol: _twice\n") && !error.contains("undefined"), "{error}");
+}
+
+/// Every input that is missing or cannot be read is reported, in
+/// command-line order, up to `--error-limit`.
+#[test]
+fn every_unusable_input_is_reported() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let object = t.cc("usable.c", "int main(void) { return 0; }\n");
+    let whole = std::fs::read(&object).unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        let path = object.with_file_name(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let short = write("short.o", &whole[..60]);
+    let mut fat = Vec::new();
+    for word in [0xcafe_babe_u32, 1, 0x0100_000c, 0, 4096, 1 << 20, 12] {
+        fat.extend_from_slice(&word.to_be_bytes());
+    }
+    let fat = write("short_fat.o", &fat);
+    // A dynamic library's header and nothing of its load commands.
+    let mut dylib = whole[..32].to_vec();
+    dylib[12] = 6;
+    let dylib = write("short.dylib", &dylib);
+    let gone = object.with_file_name("gone.o");
+    let sdk = Sdk::stand_in();
+    let base = sdk.with(&TARGET);
+    for threads in ["--threads=1", "--threads=8"] {
+        let flags = [&base[..], &["-lnowhere", threads]].concat();
+        let inputs: [&Path; 4] = [&object, &short, &gone, &fat];
+        let error = error_text(&t.link_to("unusable.out", &inputs, &flags).1);
+        let at = |text: &str| error.find(text).unwrap_or_else(|| panic!("no {text:?} in {error}"));
+        let order = [at("/short.o: "), at("/gone.o: "), at("/short_fat.o: ")];
+        assert!(order.is_sorted(), "{error}");
+        at("library -lnowhere not found");
+        assert_eq!(error.matches(": error").count(), 4, "{error}");
+        let limited = [&flags[..], &["--error-limit=2"]].concat();
+        let limited = error_text(&t.link_to("unusable.out", &inputs, &limited).1);
+        assert!(limited.contains("too many errors emitted"), "{limited}");
+        assert_eq!(limited.matches(": error").count(), 3, "{limited}");
+    }
+    // A library is parsed once every input is read.
+    let error = error_text(&t.link_to("unusable.out", &[&object, &dylib], &base).1);
+    assert!(error.contains("/short.dylib: "), "{error}");
+}
+
+/// Objects for another platform are all named, with both platforms' names.
+#[test]
+fn every_platform_mismatch_is_reported_by_name() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let main = t.cc("platform_main.c", "int main(void) { return 0; }\n");
+    let phone = t.cc_with("phone.c", "int phone;\n", &["--target=arm64-apple-ios16"]);
+    let simulator = t.cc_with("simulator.c", "int simulator;\n", &["--target=arm64-apple-ios16-simulator"]);
+    let sdk = Sdk::stand_in();
+    let base = sdk.with(&TARGET);
+    let error = error_text(&t.link_to("platform.out", &[&main, &phone, &simulator], &base).1);
+    for name in ["phone.o has platform iOS", "simulator.o has platform iOS"] {
+        assert!(error.contains(name), "{error}");
+    }
+    assert_eq!(error.matches("which is different from target platform macOS").count(), 2, "{error}");
+}
+
+/// Every unknown option is reported, and a deployment target that is no
+/// version is not called a dylib's.
+#[test]
+fn every_unknown_option_is_reported() {
+    let t = Md::new();
+    let mut command = Command::new(bald_test_support_base::bald_executable());
+    let output = command.args(["-flavor", "darwin", "-arch", "arm64", "-zork", "-zork2"]).output().unwrap();
+    let error = error_text(&output);
+    assert!(error.contains("unknown argument: -zork\n") && error.contains("unknown argument: -zork2"), "{error}");
+    let error = error_text(&t.link_to("options.out", &[], &["-platform_version", "macos", "13.x", "13"]).1);
+    assert!(error.contains("bad deployment version \"13.x\""), "{error}");
+}
+
+/// Every relocation out of range is reported, in input order whatever the
+/// threads, with its place and symbol.
+#[test]
+fn every_out_of_range_relocation_is_reported() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let main = t.cc("range_main.c", "int main(void) { return 0; }\n");
+    let far = t.cc("range_far.c", "__asm__(\".globl _far\\n_far = 0x4000000000\");\n");
+    let objects: Vec<PathBuf> = (0..8)
+        .map(|index| {
+            let name = format!("int range{index}(void) {{ return far() + far(); }}\n");
+            t.cc(&format!("range{index}.c"), &format!("int far(void);\n{name}"))
+        })
+        .collect();
+    let inputs: Vec<&Path> = [&main, &far].into_iter().chain(&objects).map(PathBuf::as_path).collect();
+    let sdk = Sdk::stand_in();
+    let base = sdk.with(&TARGET);
+    let link = |extra: &[&str]| error_text(&t.link_to("range.out", &inputs, &[&base[..], extra].concat()).1);
+    let error = link(&["--threads=1"]);
+    assert_eq!(error.matches("BRANCH26 out of range; references _far").count(), 16, "{error}");
+    let places: Vec<usize> =
+        (0..8).map(|index| error.find(&format!("range{index}.o:(symbol _range{index}+0x")).expect(&error)).collect();
+    assert!(places.is_sorted(), "{error}");
+    for _ in 0..4 {
+        assert_eq!(link(&["--threads=8"]), error);
+    }
+    let limited = link(&["--error-limit=3"]);
+    assert_eq!(limited.matches("out of range").count(), 3, "{limited}");
+    assert!(limited.contains("too many errors emitted"), "{limited}");
+}
+
+/// `-r` reports every duplicate symbol, as a full link does.
+#[test]
+fn relocatable_links_report_every_duplicate_symbol() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let one = t.cc("partial_one.c", "int a = 1;\nint b = 2;\n__attribute__((weak)) int c = 3;\n");
+    let two = t.cc("partial_two.c", "int a = 1;\nint b = 2;\n__attribute__((weak)) int c = 3;\n");
+    let error = error_text(&t.link_to("partial.o", &[&one, &two], &["-r"]).1);
+    for name in ["_a", "_b"] {
+        assert!(error.contains(&format!("duplicate symbol: {name}\n>>> defined in ")), "{error}");
+    }
+    assert!(!error.contains("_c") && error.contains("partial_one.o") && error.contains("partial_two.o"), "{error}");
 }

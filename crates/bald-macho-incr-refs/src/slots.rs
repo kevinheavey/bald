@@ -206,6 +206,7 @@ pub fn imports(
                         },
                         weak: link.weak_imports.contains(&name),
                         weak_definition: !link.globals.contains_key(&name) && link.weak_dylib_imports.contains(&name),
+                        held: false,
                         stub: slots.stub.get(&name).copied(),
                     }
                 },

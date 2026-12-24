@@ -27,7 +27,7 @@ def RelinkShortRead : Option Bool :=
 
 /-- The file was replaced, and its modification time put back. -/
 def RelinkStamp : Option Bool :=
-  (value (stat_sweep.judge input 8#u64 ⟨5#u64,4#u32⟩)).map fun
+  (value (bald_fast_relink_sweep.judge input 8#u64 ⟨5#u64,4#u32⟩)).map fun
     | .Unchanged => true
     | _ => false
 
@@ -44,5 +44,32 @@ def cached : bald_input_cache_format.Loaded :=
 /-- The output is the same file, but shorter. -/
 def RelinkOutputSize : Option Bool :=
   value (bald_input_cache_io.is_loaded_output cached ⟨(),⟨4#u64,5#u64,1#u64,1#u64⟩,6#u64⟩ false none)
+
+/-- The second of two renamed inputs changed. -/
+def RelinkPlaces : Option (List Nat) :=
+  (value (bald_fast_relink_inspect.sorted (R := Unit) (C := Unit) (.from [.Same (),.Changed ()] (by simp; scalar_tac)))).map
+    fun (_,changed) => changed.val.map (·.1.val)
+
+/-- A file is there that the link had looked for in vain. -/
+def RelinkAppeared : Option Bool :=
+  (value (bald_fast_relink_sweep.changed ⟨.new _,.new _,.new _,none,false⟩ (some (.new _)) false)).map Option.isSome
+
+def exact : core.cmp.Eq Std.U64 := { partialEqInst := core.cmp.PartialEqU64 }
+def copy : core.marker.Copy Std.U64 := ⟨core.clone.CloneU64⟩
+def hash : core.hash.Hash Std.U64 := ⟨fun _ _ s => ok s⟩
+def always : core.ops.function.Fn Unit (Std.U64 × Std.U64) Bool :=
+  let once : core.ops.function.FnOnce Unit (Std.U64 × Std.U64) Bool := ⟨fun _ _ => ok false⟩
+  ⟨⟨once,fun _ _ => ok (false,())⟩,fun _ _ => ok false⟩
+
+def slice {T : Type} (a b : T) : Slice T := .from [a,b] (by simp; scalar_tac)
+
+/-- Two inputs would both be under the name 9. -/
+def RelinkOneName : Option Bool :=
+  (value (manifest.paired copy exact hash always (slice (1#u64,0#usize) (2#u64,0#usize)) (slice 9#u64 9#u64) ())).map Option.isSome
+
+/-- The second input is gone, and the first is still there. -/
+def RelinkGone : Option (List (Option Nat)) :=
+  (value (manifest.fates copy exact hash exact hash (slice 1#u64 2#u64) (slice 5#u64 6#u64) ⟨[(5#u64,7#u64)]⟩)).map
+    fun fates => fates.entries.map fun entry => entry.2.map (·.val)
 
 end RelinkRecordCases

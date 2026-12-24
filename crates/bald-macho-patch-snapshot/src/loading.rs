@@ -23,6 +23,10 @@ impl Loading {
     /// relocations or symbols. Section geometry is not a loading dependency.
     pub fn of(data: &[u8]) -> Option<Self> {
         let header: MachHeader64 = pod(data, 0)?;
+        if bald_macho_dylib_interface::is_dylib(data) {
+            let fingerprint = bald_macho_dylib_interface::hash(data)?;
+            return Some(Self { fingerprint, objc: false, autolink: false, forced: false });
+        }
         let mut fingerprint = probe_hash(data.get(4..12)?);
         let mut objc = false;
         let mut autolink = false;

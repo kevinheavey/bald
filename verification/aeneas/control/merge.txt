@@ -28,6 +28,7 @@ layout-section-init +compat bald_layout_section_init::compatibility
 layout-section-init +compatible bald_layout_section_init::compatible
 layout-section-init +defaultStatement bald_layout_section_init::default_statement
 layout-bin-chunks +placeSection ChunkLookup<*>}::place
+layout-bin-chunks +fill ChunkLookup<*>}::fill
 layout-bin-chunks +firstRun ChunkLookup<*>}::first_run
 layout-bin-chunks +find ChunkLookup<*>}::find
 layout-bin-chunks +firstMatch ChunkLookup<*>}::first_match

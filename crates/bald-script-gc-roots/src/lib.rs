@@ -258,6 +258,10 @@ impl<'a> ScriptReads<'a> {
     pub fn always(&self) -> &[&'a [u8]] {
         &self.always
     }
+    /// The names of `provides`.
+    pub fn provided(&self) -> FxHashSet<&'a [u8]> {
+        self.provides.iter().map(|&(name, _)| name).collect()
+    }
     pub fn into_always(self) -> Vec<&'a [u8]> {
         self.always
     }

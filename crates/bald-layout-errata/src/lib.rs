@@ -422,9 +422,10 @@ impl Patches {
                 let Some(output) = placement.out_sec.output_section() else {
                     continue;
                 };
-                let Some((_, positions, shifts)) = sections.iter().find(|(o, ..)| *o == output) else {
+                let Ok(at) = sections.binary_search_by_key(&output.get(), |(o, ..)| o.get()) else {
                     continue;
                 };
+                let (_, positions, shifts) = &sections[at];
                 placement.offset += shifts[positions.partition_point(|&p| p <= placement.offset)];
             }
         });
@@ -577,7 +578,7 @@ fn arm_stub_name(kind: PatchKind) -> &'static str {
 type LastInput = (bool, u64, InputSectionId);
 
 /// Per output section, where its input sections end, and the one ending last
-/// among those holding code, with its end.
+/// among those holding code, with its end. `outputs` is sorted.
 fn last_sections(
     par: &bald_par::Par,
     files: &[FileRef],
@@ -593,7 +594,7 @@ fn last_sections(
                 let Some(output) = placement.out_sec.output_section() else {
                     continue;
                 };
-                let Some(slot) = outputs.iter().position(|&o| o == output) else {
+                let Ok(slot) = outputs.binary_search(&output) else {
                     continue;
                 };
                 let size = files[file].section_geometry(section).0;

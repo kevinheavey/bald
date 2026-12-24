@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 pub mod reindex;
+use bald_codeview_incremental::stable::{StableRecord, stable_graph_records};
 use bald_error::implementation::integer_context as int_context;
 use bald_pdb_incremental_linker::modules as linker_modules;
 use bald_pdb_incremental_servers as servers;
@@ -170,7 +171,7 @@ pub fn prepare_with_aliases(
                 (true, _) => None,
                 // A re-placing patch appends the graph: no records to match.
                 (false, true) => Some(Ok(Vec::new())),
-                (false, false) => Some(types::stable_graph_records(s.types, c.input.types, &s.map)),
+                (false, false) => Some(stable_graph_records(s.types, c.input.types, &s.map)),
             })
         })
         .collect::<Result<_>>()?;
@@ -340,7 +341,7 @@ pub fn prepare_with_aliases(
                 continue;
             };
             let mut mapped = BTreeMap::new();
-            for (i, types::StableRecord { index, old, new }) in records?.into_iter().enumerate() {
+            for (i, StableRecord { index, old, new }) in records?.into_iter().enumerate() {
                 let (space, ordinal) = position(&index);
                 ensure!(types[space].get(ordinal) == Some(old.as_slice()), "type predecessor changed");
                 if let Some(previous) = mapped.insert((space, ordinal), new.clone()) {

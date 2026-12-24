@@ -397,21 +397,37 @@ impl<'a> LibrarySearch<'a> {
         self.probe_compatible(par, input_context, path, name)
     }
 
+    /// Every directory to search in order: the given ones, then the default ones.
+    fn places<'s>(&'s self, context: &'s InputContext<'_>) -> impl Iterator<Item = (&'s LibrarySearch<'s>, usize)> {
+        let own = (0..self.dirs.len()).map(move |index| (self, index));
+        own.chain(
+            std::iter::once_with(move || self.defaults(context))
+                .flatten()
+                .flat_map(|search| (0..search.dirs.len()).map(move |index| (search, index))),
+        )
+    }
+
     /// Resolve `-l<name>` in GNU order: per directory, `lib<name>.so` then
     /// `lib<name>.a` (only the archive under `-static`); `-l:file` searches
     /// for the literal file name.
     pub fn find(
         &self,
         par: &bald_par::Par,
-        input_context: &InputContext<'_>,
+        context: &InputContext<'_>,
         name: &str,
         static_mode: bool,
     ) -> Result<PathBuf> {
-        self.find_here(par, input_context, name, static_mode).or_else(|error| {
-            self.defaults(input_context)
-                .map_or_else(|| Err(error), |search| search.find_here(par, input_context, name, static_mode))
-        })
+        // Names a directory's listing proves absent are noted together
+        // once the search ends.
+        let mut absent = Vec::new();
+        let found =
+            bald_input_selection::find(self.places(context), name, static_mode, |(search, index), file: &str| {
+                search.candidate(par, context, index, OsStr::new(file), name, &mut absent).ok()
+            });
+        cache::note_misses(context.cache_recorder(), &absent);
+        found.ok_or_else(|| missing_library(context, name))
     }
+
     pub fn find_native(
         &self,
         par: &bald_par::Par,
@@ -423,45 +439,13 @@ impl<'a> LibrarySearch<'a> {
             return self.find(par, context, name, static_mode);
         }
         let display_name = name.to_string_lossy();
-        let find_here = |search: &Self| {
-            let mut absent = Vec::new();
-            let found = bald_input_selection::find_native(0..search.dirs.len(), name, static_mode, |index, file| {
+        let mut absent = Vec::new();
+        let found =
+            bald_input_selection::find_native(self.places(context), name, static_mode, |(search, index), file| {
                 search.candidate(par, context, index, file, &display_name, &mut absent).ok()
             });
-            cache::note_misses(context.cache_recorder(), &absent);
-            found
-        };
-        find_here(self)
-            .or_else(|| self.defaults(context).and_then(find_here))
-            .ok_or_else(|| missing_library(context, &display_name))
-    }
-    fn find_here(
-        &self,
-        par: &bald_par::Par,
-        input_context: &InputContext<'_>,
-        name: &str,
-        static_mode: bool,
-    ) -> Result<PathBuf> {
-        // Names a directory's listing proves absent are noted together
-        // once the search ends.
-        let mut absent = Vec::new();
-        let found = self.search(par, input_context, name, static_mode, &mut absent);
-        cache::note_misses(input_context.cache_recorder(), &absent);
-        found
-    }
-
-    fn search(
-        &self,
-        par: &bald_par::Par,
-        input_context: &InputContext<'_>,
-        name: &str,
-        static_mode: bool,
-        absent: &mut Vec<PathBuf>,
-    ) -> Result<PathBuf> {
-        bald_input_selection::find(0..self.dirs.len(), name, static_mode, |index, file| {
-            self.candidate(par, input_context, index, OsStr::new(file), name, absent).ok()
-        })
-        .ok_or_else(|| missing_library(input_context, name))
+        cache::note_misses(context.cache_recorder(), &absent);
+        found.ok_or_else(|| missing_library(context, &display_name))
     }
 }
 

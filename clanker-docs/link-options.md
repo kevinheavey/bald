@@ -24,7 +24,7 @@ Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-e
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
 `error-unresolved-symbols` `ignore-unresolved-symbol` `allow-shlib-undefined` `no-allow-shlib-undefined`
-`fatal-warnings` `no-fatal-warnings` `gnu-unique` `no-gnu-unique` `version-script` `undefined-version`
+`fatal-warnings` `no-fatal-warnings` `w` `no-warnings` `gnu-unique` `no-gnu-unique` `version-script` `undefined-version`
 `no-undefined-version`
 
 Exports and binding: `E` `export-dynamic` `no-export-dynamic` `export-dynamic-symbol`
@@ -51,8 +51,9 @@ Details that differ from GNU ld or LLD:
   static executables, `--orphan-handling` needs a script.
 - `--image-base` and `-Ttext-segment` only apply to an executable that cannot move
   and has no script.
-- `--fatal-warnings` turns `--warn-unresolved-symbols` back into an error. No
-  other warning exists.
+- `--fatal-warnings` turns `--warn-unresolved-symbols` back into an error, unless `-w` hides
+  the warning. No other warning exists. In GNU ld `-w` also writes a file in spite of undefined names.
+- `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, missing names count as
   weak ones. Their address is zero, unless the loader finds a definition.
 - `--flavor ld.lld` searches archives [in LLD's order](system-link.md).
@@ -75,7 +76,7 @@ Indexes for a faster debugger: `gdb-index` `no-gdb-index` `debug-names` `no-debu
 Less folding than the option allows: `ignore-data-address-equality` `ignore-function-address-equality`
 `icf-iterations`
 
-Checks and messages of other linkers: `w` `no-warnings` `no-warn-mismatch` `warn-search-mismatch`
+Checks and messages of other linkers: `no-warn-mismatch` `warn-search-mismatch`
 `no-warn-search-mismatch` `warn-execstack` `no-warn-execstack` `warn-execstack-objects`
 `no-error-execstack` `warn-rwx-segments` `no-warn-rwx-segments` `no-error-rwx-segments` `warn-common`
 `no-warn-common` `warn-once` `warn-constructors` `no-warn-constructors` `warn-multiple-gp`
@@ -130,7 +131,8 @@ other output they are an error.
 ## Out of scope
 
 Each of these gives an error that names the option. [The comparison](system-link.md#comparing-other-linkers) with another
-linker's file does accept `Tbss` `Tdata` `Ttext` `section-start` and `--compress-debug-sections=zstd`.
+linker's file does accept `Tbss` `Tdata` `Ttext` `section-start`, `--compress-debug-sections=zstd`, `-z retpolineplt`, and
+`--strip-all` with `--emit-relocs`.
 
 Placement, which a linker script can control: `Tbss` `Tdata` `Ttext` `Tldata-segment` `Trodata-segment` `section-start`
 `dT` `default-script` `N` `omagic` `n` `nmagic` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
@@ -186,6 +188,7 @@ Options of PE and Mach-O linkers, or of the driver itself: `fuse-ld` `add-stdcal
 
 Supported: `now` `lazy` `relro` `norelro` `defs` `undefs` `muldefs` `execstack` `noexecstack` `stack-size`
 `max-page-size` `pack-relative-relocs` `nopack-relative-relocs` `nocopyreloc` `origin` `global` `globalaudit`
+`dynamic-undefined-weak` `nodynamic-undefined-weak`
 `initfirst` `interpose` `loadfltr` `nodefaultlib` `nodelete` `nodlopen` `nodump` `ibt` `force-ibt` `shstk`
 
 Accepted without effect, because the output already behaves that way or only its layout would change:
@@ -195,10 +198,10 @@ Accepted without effect, because the output already behaves that way or only its
 `noextern-protected-data` `nostart-stop-gc` `nomemory-seal` `cet-report` `lam-report`
 `lam-u48-report` `lam-u57-report`
 
-A text relocation is an error with either setting.
+A text relocation is an error with either setting. Outside of `--flavor ld.lld`, `force-ibt` has no effect, as in GNU ld.
 
 Out of scope: `rel` `retpolineplt` `mark-plt` `call-nop` `noreloc-overflow` `nosectionheader` `nognustack`
-`execstack-if-needed` `dynamic-undefined-weak` `nodynamic-undefined-weak` `start-stop-gc`
+`execstack-if-needed` `start-stop-gc`
 `start-stop-visibility` `common` `nocommon` `unique` `nounique` `unique-symbol` `x86-64-baseline` `x86-64-v2`
 `x86-64-v3` `x86-64-v4` `rewrite-endbr` `lam-u48` `lam-u57` `memory-seal` `rodynamic` `indirect-extern-access`
 `noindirect-extern-access` `execute-only` `force-bti` `pac-plt` `gcs`

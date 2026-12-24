@@ -155,13 +155,20 @@ pub fn splits_joined_value(name: &str, one_dash: bool) -> bool {
             name,
             "architecture"
                 | "assert"
+                | "audit"
+                | "auxiliary"
                 | "chroot"
+                | "depaudit"
+                | "dependency-file"
                 | "discard-section"
                 | "dynamic-linker"
                 | "filler"
+                | "filter"
                 | "fini"
                 | "gpsize"
+                | "ignore-unresolved-symbol"
                 | "init"
+                | "keep-unique"
                 | "library"
                 | "library-path"
                 | "Map"
@@ -170,11 +177,17 @@ pub fn splits_joined_value(name: &str, one_dash: bool) -> bool {
                 | "output"
                 | "physical-image-base"
                 | "plugin"
+                | "require-defined"
+                | "rpath"
+                | "rpath-link"
                 | "section-align"
                 | "section-order"
+                | "soname"
                 | "split-stack-adjust-size"
+                | "sysroot"
                 | "task-link"
                 | "version-exports-section"
+                | "wrap"
         )
     }
     separated_value(name) && !(one_dash && short_with_one_dash(name))
@@ -311,24 +324,10 @@ pub fn lld_only_option(arg: &str) -> bool {
     {
         return true;
     }
-    matches!(
-        name.trim_start_matches('-'),
-        "mllvm"
-            | "pack-dyn-relocs"
-            | "color-diagnostics"
-            | "no-color-diagnostics"
-            | "ignore-function-address-equality"
-            | "ignore-data-address-equality"
-            | "warn-backrefs"
-            | "warn-backrefs-exclude"
-            | "why-extract"
-            | "symbol-ordering-file"
-            | "fortran-common"
-            | "no-fortran-common"
-            | "shuffle-sections"
-            | "use-android-relr-tags"
-            | "save-temps"
-    )
+    const NAMES: &str = "mllvm pack-dyn-relocs color-diagnostics no-color-diagnostics ignore-function-address-equality \
+        ignore-data-address-equality warn-backrefs warn-backrefs-exclude why-extract symbol-ordering-file \
+        fortran-common no-fortran-common shuffle-sections use-android-relr-tags save-temps";
+    NAMES.split(' ').any(|known| known == name.trim_start_matches('-'))
 }
 
 /// Split LLVM's auto-sensed integer radix from its digits. Sign validation and

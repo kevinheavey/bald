@@ -17,6 +17,9 @@ ARM64 with lld-link's. Wine runs all but ARM64's. They have
   storage, COMMONs, weak symbols, jump tables, archives and symlinked inputs;
 - PDBs, control-flow guard tables, `/merge`, `/order`, `/opt:ref` and fixed images.
 
+One more x64 target names the objects as rustc does (`.rcgu.o`). A link takes such a unit as added or
+removed where another object's would change the arguments, so its edits that add, remove or archive units patch.
+
 A patch that moves code is compared by what the program prints, its exports,
 its resources and its PDB's records: types written out, and each address and
 line as the place in an object file that it stands for. An image with a PDB is
@@ -102,3 +105,27 @@ Two differences are left alone, since neither changes what the image does:
 
 - An output section that a patch empties stays in the image, so the warning about multiple sections of one name repeats.
 - The PDB can keep an `<auto-import>` module that nothing uses any more.
+
+## Edits that stay full links
+
+On 2026-12-23 real projects (three Rust programs, Lua, SQLite and a C++ program) were edited and
+relinked for MSVC and MinGW. These edits link in full, and should until what they lack is recorded:
+
+| Edit | Why |
+| --- | --- |
+| Adds an import from a DLL the image did not use, for LLD | Descriptors follow the order in which the link found the DLLs. The state does not record it. |
+| Drops a DLL's last import | The loader would still load the DLL and run its entry point. |
+| Pulls in an import of a GNU import library | Its `.idata$N` parts must stay between the library's head and tail members, and several members share a DLL's terminator. A patch that reordered such parts once crashed programs at their first import (`7381fddbe`). |
+| Changes an object whose DWARF a MinGW image keeps | A patch would leave holes in `.debug_*`. Such links keep no room by default; `-S` and `--pdb` links do patch. |
+| Adds a weak symbol, export or other directive, or, with `--export-all-symbols`, a global | The full link decides what these bind and export, and writes the import library. |
+| Any edit of a MinGW link through LLD's driver whose inputs have `.ctors` or `.dtors` sections | No patch state is recorded. LLD lays the list out between generated end marks, and only an empty list is known to stay as it was. A patch would need each entry's place and the marks' bounds. |
+| Changes the shape of a `.CRT$`, `.rdata$` or other `$` table in a GNU link | The linker script's `___crt_xc_start__` and such mark the bounds of `.CRT$`, and code in unchanged objects uses them. The refusal covers the other tables too. Narrowing it to `.CRT$` was tried: GCC and Clang programs patched no more edits, as they then met one of the next two refusals or a change of archive members. |
+| Adds or drops an inline function or vtable in a GCC program | Another contribution lies between the entries of `.xdata$`, so the table cannot be laid out alone. |
+| Changes an object with GCC's inline or template data | GCC marks its COMDATs as selected by size or contents, and the state has no contents to compare. |
+| Adds a Cargo dependency | The command line names another library, which may define anything. |
+
+Release builds, `/opt:ref` and `--gc-sections` leave no room for patches, or little. That is their purpose.
+
+A Rust program for Windows built on another system links in full after every edit,
+because rustc deletes the image before each link. The proof of the side outputs needs the image's file identity, and only a hard
+link kept beside the cache preserves that. Bald keeps one on Windows only (`bald-pe-driver-relink-commit`).

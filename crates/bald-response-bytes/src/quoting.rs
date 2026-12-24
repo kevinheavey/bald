@@ -283,6 +283,34 @@ pub fn response_word<const GNU: bool>(
     if decoded.is_empty() { Word::Input(start..start) } else { Word::Decoded(from..decoded.len()) }
 }
 
+/// The end of the bytes of one kind from `at` on.
+fn kind_end<const GNU: bool>(bytes: &[u8], mut at: usize, kind: PosixByte) -> usize {
+    while at < bytes.len() && posix_byte_kind::<GNU>(bytes[at]) == kind {
+        at += 1;
+    }
+    at
+}
+
+/// The words of a POSIX response file. Only words with quotes or backslashes
+/// can need `decoded`. All others stay in the input.
+pub fn posix_words<const GNU: bool>(bytes: &[u8], decoded: &mut Vec<u8>) -> Vec<Word> {
+    let mut words = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let start = at;
+        at = kind_end::<GNU>(bytes, start, PosixByte::Plain);
+        let ends = at == bytes.len() || posix_byte_kind::<GNU>(bytes[at]) == PosixByte::Space;
+        if !ends {
+            words.push(response_word::<GNU>(bytes, start, &mut at, false, decoded));
+        } else if start < at {
+            words.push(Word::Input(start..at));
+        } else {
+            at = kind_end::<GNU>(bytes, at, PosixByte::Space);
+        }
+    }
+    words
+}
+
 #[test]
 fn resuming_after_a_quoted_prefix_matches_the_full_decoders() {
     fn check<const GNU: bool>(text: &str, windows: bool) {

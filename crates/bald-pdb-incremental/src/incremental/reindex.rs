@@ -66,7 +66,7 @@ pub(super) fn rebuild(
             })
             .collect::<Result<Vec<_>>>()?,
     );
-    for record in types::stable_graph_records(base.types, base.types, &current_map)? {
+    for record in super::stable_graph_records(base.types, base.types, &current_map)? {
         let (space, ordinal) = position(&record.index);
         ensure!(current[space].get(ordinal) == Some(record.old.as_slice()), "baseline type payload changed");
     }
@@ -87,10 +87,9 @@ pub(super) fn rebuild(
             values.into_iter().map(|value| Index { value, space: if space == 0 { Space::Type } else { Space::Id } }),
         );
     }
-    let predecessor = Map {
-        records: indices.iter().map(|i| Index { value: if i.value == u32::MAX { 0 } else { i.value }, ..*i }).collect(),
-        id_start: Some(counts[0]),
-    };
+    let records: Vec<_> =
+        indices.iter().map(|i| Index { value: if i.value == u32::MAX { 0 } else { i.value }, ..*i }).collect();
+    let predecessor = Map { records: records.into(), id_start: Some(counts[0]) };
     let map = Map { records: indices.into(), id_start: Some(counts[0]) };
     // History edits always replay the baseline, never use the payload-only path.
     s.owned = vec![false; replay.local.records.len()];

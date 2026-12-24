@@ -145,7 +145,8 @@ theorem load_history {x : Candidate} (h : History base needs c es) (honest : x.H
     simpa using a.trans (by simpa using b.symm)
   cases x with
   | object file always summary =>
-    simp only [load,split_exact,bind_ok,require_ok,pure,Except.pure,Except.ok.injEq] at ok
+    dsimp only [load,split_exact,release_exact] at ok
+    simp only [bind_ok,require_ok,pure,Except.pure,Except.ok.injEq] at ok
     obtain ⟨_,same,tidy,run,flags,_,t,add,rfl⟩ := ok
     obtain ⟨seen,lost⟩ := compete_exact c.comdats tidy.comdats
     have sum : (if (compete c.comdats tidy.comdats).2.isEmpty then summary else file.summary (compete c.comdats tidy.comdats).2) =

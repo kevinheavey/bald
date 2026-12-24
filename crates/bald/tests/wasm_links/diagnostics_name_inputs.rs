@@ -3,6 +3,7 @@
 
 use crate::support::{archive, compile, link, setup_with_ar};
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_wasm_objects::gc_links::archive_bytes;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -59,12 +60,10 @@ fn inputs_that_are_not_objects_say_so() {
     assert_mentions(&stderr, &["module.wasm: missing linking metadata: final modules are not object files"]);
     // A member's name appears once.
     let bytes = std::fs::read(&start).unwrap();
-    let cut = write_fixture(dir.join("cut.o"), &bytes[..bytes.len() / 2]);
-    let library = dir.join("libcut.a");
-    // No symbol table, which `llvm-ar` cannot make for a cut object.
-    Command::new("llvm-ar").arg("rcS").args([&library, &cut]).checked_output();
+    // Not `llvm-ar`, which can abort on a cut object even without a symbol table.
+    let library = write_fixture(dir.join("libcut.a"), archive_bytes(&bytes[..bytes.len() / 2]));
     let stderr = refused(dir, &["--whole-archive"], &[&start, &library]);
-    assert_eq!(stderr.matches("libcut.a(cut.o)").count(), 1, "{stderr}");
+    assert_eq!(stderr.matches("libcut.a(member.o)").count(), 1, "{stderr}");
 }
 
 #[test]
@@ -202,6 +201,16 @@ fn every_missing_input_is_reported_up_to_the_limit() {
     assert!(!stderr.contains("b.o"), "{stderr}");
     let stderr = refused(dir, &["-lone", "-ltwo"], &[&start]);
     assert_mentions(&stderr, &["cannot find library one", "cannot find library two"]);
+    // Libraries and files together, in command-line order.
+    let (one, two) = (PathBuf::from("-lone"), PathBuf::from("-ltwo"));
+    let mixed = [&a, &start, &one, &b, &two];
+    let stderr = refused(dir, &[], &mixed);
+    let places = ["cannot open a.o: No such file", "find library one", "cannot open b.o: No such file", "library two"]
+        .map(|text| stderr.find(text).unwrap_or_else(|| panic!("no {text:?} in:\n{stderr}")));
+    assert!(places.is_sorted(), "{stderr}");
+    let stderr = refused(dir, &["--error-limit=2"], &mixed);
+    assert_mentions(&stderr, &["cannot open a.o", "find library one", "too many errors emitted"]);
+    assert!(!stderr.contains("b.o"), "{stderr}");
 }
 
 /// Stub-library dependencies come out of a hash table: every run must still

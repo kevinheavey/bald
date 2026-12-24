@@ -108,10 +108,6 @@ impl<'link> Strategy<'link> {
             first_records: false,
         };
         note_deletion(cache, args);
-        // Mach-O images are written, not mapped: their links need no sync.
-        if format != InputFormat::Macho {
-            bald_input_cache_io::note_mapped_output();
-        }
         if let Some(continuation) = continuation
             && bald_input_cache_store::disown_output(cache).is_ok()
         {
@@ -530,7 +526,7 @@ fn previous_output(cache: CacheCommit<'_>) -> Option<PreviousOutput> {
     if let Some(previous) = cache.read().loaded().and_then(|loaded| AuthoritativeOutput::recorded(loaded, current)) {
         return Some(previous);
     }
-    let Ok(mark) = std::fs::read(first_mark(cache.cache_path()?)) else {
+    let Ok(mark) = bald_input_cache_io::read_regular(&first_mark(cache.cache_path()?)) else {
         return Some(PreviousOutput::FirstLink);
     };
     Some(AuthoritativeOutput::cold_mark(&mark).map_or(PreviousOutput::MovedOrChanged, |left| left.compare(current)))
@@ -581,7 +577,7 @@ fn mark(cache: &std::path::Path, output: &std::path::Path) {
     let bytes = bald_input_cache_io::stat_path(output).map_or_else(Vec::new, |(_, id)| {
         [id.size, id.mtime_ns, id.inode, id.device].into_iter().flat_map(u64::to_le_bytes).collect()
     });
-    let _ = std::fs::write(first_mark(cache), bytes);
+    let _ = bald_input_cache_io::write_regular(&first_mark(cache), &bytes);
 }
 
 fn fresh_history(cache: CacheCommit<'_>) -> History {
@@ -593,7 +589,11 @@ fn fresh_history(cache: CacheCommit<'_>) -> History {
 }
 fn read_history(path: &std::path::Path, scope: &History) -> Option<History> {
     let mut bytes = Vec::with_capacity(ENCODED_LEN + 1);
-    std::fs::File::open(path).ok()?.take((ENCODED_LEN + 1) as u64).read_to_end(&mut bytes).ok()?;
+    bald_input_cache_io::open_regular::<false>(path)
+        .ok()?
+        .take((ENCODED_LEN + 1) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
     History::decode(&bytes, scope.executable, scope.arguments)
 }
 fn write_history(path: &std::path::Path, history: &History) {

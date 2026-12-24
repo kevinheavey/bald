@@ -1,3 +1,4 @@
+mod script_errors;
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{BuildId, LinkArgs};
@@ -394,6 +395,7 @@ fn link_expanded<'link>(
             driver.execution.layout_tuning,
             prepared,
         )
+        .map_err(|error| script_errors::locate(error, input_context, args))
     };
     if debug_inputs.is_empty() {
         return run(par);

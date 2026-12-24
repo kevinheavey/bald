@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Endian, Le};
+use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_ids::{AtomId, InputSectionId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_types::{
@@ -159,6 +160,7 @@ pub fn prune_eh_frame(
 
         // An FDE lives if the function its first relocation names does.
         let mut keep: Vec<bool> = Vec::with_capacity(entries.len());
+        let atoms = AtomLookup::new(obj);
         for (k, &(_, _, is_cie)) in entries.iter().enumerate() {
             if is_cie {
                 keep.push(false);
@@ -181,7 +183,7 @@ pub fn prune_eh_frame(
                     // The function's input address rides in the value; its
                     // symbolnum is the scattered marker, not a section.
                     let address = u64::from(reloc_values.get(index).copied().unwrap_or(0) as u32);
-                    if let Some(section) = obj.section_containing(address) {
+                    if let Some(section) = atoms.section_containing(address) {
                         alive = is_live(AtomId::new(ObjectId::from_usize_unchecked(oi), section));
                     }
                 } else if let Some(section_id) = InputSectionId::from_macho_ordinal(r.symbolnum()) {

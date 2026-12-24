@@ -15,6 +15,10 @@ pub type Contributions = Vec<(Vec<u8>, u64, u64)>;
 
 /// Room a moved debug section has to grow, past three quarters of its size.
 const SLACK: u64 = 1 << 18;
+/// How far patches grow a debug section, past three times what the full link
+/// made it. What they replace stays in the file until a full link leaves it
+/// out: 80 edits of 16 `g++ -g` objects made 8 MiB of output 367.
+const GROWTH: u64 = 8 << 20;
 const OUT_OF_RANGE: &str = "a patch's debug units are out of range";
 
 /// An output debug section a patch changes.
@@ -280,7 +284,12 @@ pub fn rewrite(
         jumped.push([units, tables]);
     }
     for output in &mut outputs {
-        let existed = state.regions.iter().any(|r| r.name == output.name);
+        let region = state.regions.iter().find(|r| r.name == output.name);
+        let existed = region.is_some();
+        let first = region.map_or(output.from.1, |region| region.origin_size);
+        if output.size > first.saturating_mul(3).saturating_add(GROWTH) {
+            return Err(format!("{} has grown to what a full link makes small again", lossy(output.name)));
+        }
         // Where the full link left room, the section grows where it is.
         if !existed && output.size <= output.from.1 + output.room {
             state.regions.push(Region {

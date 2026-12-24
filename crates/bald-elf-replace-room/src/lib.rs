@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 const MAGIC: &[u8; 8] = b"BALDROOM";
 /// The record with the checksum it ends in: a patch writes where the
 /// record says, so one damaged on disk is read as none.
-const LEN: usize = 77;
+const LEN: usize = 93;
 
 /// The loader protects this area even when no capacity remains.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +52,9 @@ pub struct Room {
     pub relocations: Option<RelaCapacity>,
     /// How many bytes `.relr.dyn` may.
     pub packed: Option<RelrCapacity>,
+    /// How many bytes `.init_array` and `.fini_array` may each come to
+    /// where they are: 0 for one with no room.
+    pub arrays: [u64; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +98,7 @@ pub fn write_with_tables(cache: &Path, generation: [u8; 16], room: Room, empty: 
         room.protected.map(|p| (p.address, p.capacity)),
         room.unwind.map(|u| (u.frame, u.header)),
         Some(tables).filter(|&tables| tables != (0, 0)),
+        Some(room.arrays.into()).filter(|&arrays| arrays != (0, 0)),
     ];
     record.push(
         u8::from(pairs[0].is_some())
@@ -102,7 +106,8 @@ pub fn write_with_tables(cache: &Path, generation: [u8; 16], room: Room, empty: 
             | u8::from(pairs[2].is_some()) << 2
             | u8::from(empty.kept.is_some()) << 3
             | u8::from(empty.zeroed.is_some()) << 4
-            | u8::from(empty.routes.is_some()) << 5,
+            | u8::from(empty.routes.is_some()) << 5
+            | u8::from(pairs[3].is_some()) << 6,
     );
     for (first, second) in pairs.map(Option::unwrap_or_default) {
         record.extend_from_slice(&first.to_le_bytes());
@@ -152,13 +157,14 @@ pub fn snapshot<'a>(cache: &'a Path, generation: &'a [u8; 16]) -> (Room, TableSn
 
 pub fn read_with_tables(cache: &Path, generation: &[u8; 16]) -> (Room, EmptyTables) {
     let read = || {
-        let record = std::fs::read(path(cache)).ok().filter(|record| record.len() == LEN)?;
+        let record = bald_input_cache_io::read_regular(&path(cache)).ok().filter(|record| record.len() == LEN)?;
         let (record, check) = record.split_at(LEN - 4);
         (bald_input_cache_check::blob_check(record).to_le_bytes() == *check).then_some(())?;
         let word = |at: usize| Le::read::<u64>(record, at);
         (record[..8] == *MAGIC && record[8..24] == *generation).then_some(())?;
         let pair = |bit: u8, at: usize| Some((record[24] & bit != 0).then_some((word(at)?, word(at + 8)?)));
         let (relocations, packed) = pair(4, 57)?.unwrap_or_default();
+        let arrays = pair(64, 73)?.unwrap_or_default().into();
         let empty = EmptyTables {
             kept: (record[24] & 8 != 0).then_some(NoKept),
             zeroed: (record[24] & 16 != 0).then_some(NoZeroed),
@@ -170,6 +176,7 @@ pub fn read_with_tables(cache: &Path, generation: &[u8; 16]) -> (Room, EmptyTabl
                 unwind: pair(2, 41)?.map(|(frame, header)| Unwind { frame, header }),
                 relocations: std::num::NonZeroU64::new(relocations).map(RelaCapacity),
                 packed: std::num::NonZeroU64::new(packed).map(RelrCapacity),
+                arrays,
             },
             empty,
         ))
@@ -190,8 +197,10 @@ fn the_room_is_read_by_the_link_that_left_it() {
             unwind: Some(Unwind { frame: 0x9000, header: 0x300 }),
             relocations: Some(RelaCapacity(0x180.try_into().unwrap())),
             packed: None,
+            arrays: [0x88, 0],
         },
         Room { packed: Some(RelrCapacity(0x40.try_into().unwrap())), ..Room::default() },
+        Room { arrays: [0x88, 0x90], ..Room::default() },
         Room {
             relocations: Some(RelaCapacity(0x180.try_into().unwrap())),
             packed: Some(RelrCapacity(0x40.try_into().unwrap())),

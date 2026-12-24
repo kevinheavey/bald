@@ -61,12 +61,14 @@ structure Definition where
 /-- What happens to references without a definition. -/
 structure Missing where
   /-- They count as weak: all of them, or those listed. -/
-  tolerant : Bool := false
+  ignore : Bool := false
   names : List String := []
-  /-- Print a message for each. -/
+  /-- They also count as weak, but print a message for each. -/
   report : Bool := false
   /-- Turn messages into errors. -/
   fatal : Bool := false
+  /-- Print no messages, so that none becomes an error. -/
+  quiet : Bool := false
 
 structure Loading where
   /-- Keep a certain sequence of AArch64 instructions away from the end of
@@ -115,6 +117,10 @@ structure Loading where
   /-- Addresses of output sections, from -Ttext and --section-start. The last one for a name counts. -/
   starts : List (String × Nat) := []
   copies : Bool := true
+  /-- A weak name that nothing defines is null, instead of left to the loader. -/
+  weakNull : Bool := false
+  /-- PLT entries return to their target, so that the processor cannot mispredict it. -/
+  retpoline : Bool := false
   /-- Keep the first of several definitions. -/
   multiple : Bool := false
   /-- Whether STB_GNU_UNIQUE symbols keep that binding. -/
@@ -160,17 +166,36 @@ structure Job where
   their own entries. -/
   given : List String := []
 
+/-- What GNU ld adds to `lib` for the libraries of a machine whose systems can have others too. -/
+def librarySuffixes : SystemLink.Machine → List String
+  | .x86 | .loongarch | .power | .s390 | .sparc => ["64"]
+  | .riscv => ["64/lp64d","64"]
+  | .x32 => ["x32"]
+  | .i386 | .ppc32 => ["32"]
+  | .aarch64 | .arm | .m68k | .sh => []
+
 /-- Searched after every -L, as by GNU ld on Debian and Ubuntu. -/
 def standardDirs (machine : SystemLink.Machine) : List String :=
   let name := machine.triple
-  ["=/usr/local/lib/"++name,"=/lib/"++name,"=/usr/lib/"++name,
-   "=/usr/local/lib64","=/lib64","=/usr/lib64","=/usr/local/lib","=/lib","=/usr/lib"]
+  let suffixes := librarySuffixes machine
+  let roots := ["/usr/local/lib","/lib","/usr/lib"]
+  let tools := if machine == .x32 then "/usr/x86_64-linux-gnu/lib" else "/usr/"++name++"/lib"
+  let (more,late,other) := match machine with
+    | .x86 => (["/usr/lib/x86_64-linux-gnu64"],[],[])
+    | .x32 => (roots.map (·++"/i386-linux-gnu"),["/usr/lib/x86_64-linux-gnu"],[])
+    | .i386 => (["/usr/lib/x86_64-linux-gnu32"],["/usr/lib/x86_64-linux-gnu"],["/usr/x86_64-linux-gnu/lib32"])
+    | _ => ([],[],[])
+  (roots.map (·++"/"++name) ++ more ++ roots.flatMap (fun r => suffixes.map (r++·)) ++ late ++ roots ++
+    suffixes.map (tools++·) ++ other ++ [tools]).map ("="++·)
 
 def Job.searchDirs (j : Job) : List String :=
   (j.dirs ++ if j.systemDirs then standardDirs ((j.machine.bind SystemLink.Machine.ofCode).getD .x86) else []).map (ScriptSource.rooted j.sysroot)
 
+/-- How a job notes `--strip-all` with `--emit-relocs`. -/
+def namelessRecords := "--strip-all with --emit-relocs"
+
 /-- Settings that no stage here can follow. A comparison with the file of another linker can. -/
-def foreignSettings := ["--Ttext","--Tdata","--Tbss","--section-start","--compress-debug-sections=zstd"]
+def foreignSettings := ["--Ttext","--Tdata","--Tbss","--section-start","--compress-debug-sections=zstd","-z retpolineplt",namelessRecords]
 
 /-- Settings of a dynamic image that only the SystemLink stages apply. -/
 def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data","--dynamic-list-cpp-new",
@@ -178,8 +203,8 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "--no-allow-shlib-undefined","--unresolved-symbols","--warn-unresolved-symbols","--ignore-unresolved-symbol",
   "--allow-multiple-definition","--image-base","--Ttext-segment","--no-gnu-unique","--filter","--auxiliary","--audit",
   "--depaudit","--Bgroup","--Bsymbolic-non-weak","--Bsymbolic-non-weak-functions","-z execstack","-z max-page-size",
-  "-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
-  "-z muldefs","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419"] ++ foreignSettings
+  "-z undefs","-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
+  "-z muldefs","-z dynamic-undefined-weak","-z nodynamic-undefined-weak","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419"] ++ foreignSettings
 
 /-- Settings of the finishing stage that the older dynamic command, which
 writes no symbol table, would have to ignore. -/

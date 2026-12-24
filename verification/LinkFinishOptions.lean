@@ -26,6 +26,8 @@ structure Options where
   compress : Bool := false
   buildId : Option BuildId := none
   wrap : List Name := []
+  /-- Also wrap references in the file that defines the name, as LLD does. -/
+  wrapOwn : Bool := false
   /-- Archive names without a directory, or `ALL`. -/
   excludeLibs : List String := []
   /-- The file for the link map. `-` stands for standard output. -/
@@ -39,20 +41,21 @@ structure Options where
   /-- Forget what only the writer of a file needs from the inputs. A comparison writes nothing. -/
   loadedOnly : Bool := false
 
-def hexBytes (s : String) : ResultOf ByteArray := do
-  let digits := s.toList.filter fun c => c != '-' && c != ':'
-  let mut out := ByteArray.empty
-  let mut high := none
-  for c in digits do
-    let d := "0123456789abcdef".toList.idxOf c.toLower
-    if d == 16 then throw "expected hexadecimal digits for --build-id"
-    match high with
-    | none => high := some d
-    | some h =>
-      out := out.push (16*h+d).toUInt8
-      high := none
-  unless high.isNone && !out.isEmpty do throw "expected whole bytes for --build-id"
-  return out
+/-- The bytes of a build ID. GNU ld skips `-` and `:` between them. -/
+def hexPairs : List Char → Option (List UInt8)
+  | [] => some []
+  | c::cs =>
+    if c == '-' || c == ':' then hexPairs cs else match cs with
+    | [] => none
+    | d::cs =>
+      let (high,low) := ("0123456789abcdef".toList.idxOf c.toLower,"0123456789abcdef".toList.idxOf d.toLower)
+      if high == 16 || low == 16 then none else (hexPairs cs).map ((16*high+low).toUInt8 :: ·)
+
+def hexBytes (s : String) : ResultOf ByteArray :=
+  match hexPairs s.toList with
+  | none => throw "expected whole bytes in hexadecimal for --build-id"
+  | some [] => throw "expected at least one byte for --build-id"
+  | some bytes => return ⟨bytes.toArray⟩
 
 def readBuildId (style : String) : ResultOf (Option BuildId) :=
   match style with
@@ -67,6 +70,7 @@ def readBuildId (style : String) : ResultOf (Option BuildId) :=
 
 /-- GNU ld and LLD accept `0x` but not `0X`. -/
 example : (readBuildId "0xAB").isOk ∧ !(readBuildId "0XAB").isOk := by decide +kernel
+example : (readBuildId "0x-12:34-").isOk ∧ !(readBuildId "0x1-234").isOk := by decide +kernel
 
 def compression (style : String) : ResultOf Bool :=
   match style with
@@ -76,10 +80,12 @@ def compression (style : String) : ResultOf Bool :=
   | "zstd" => throw "zstd compression is unsupported, use --compress-debug-sections=zlib"
   | _ => throw s!"unknown --compress-debug-sections style {style}"
 
+/-- Kept records name symbols, which this combination drops. Only GNU ld takes it, and keeps some symbols. -/
+def Options.nameless (o : Options) : Bool := o.emitRelocs && o.strip == .all && !o.relocatable
+
 /-- Combinations without a meaning. A relocatable output keeps its
 relocations in any case. -/
 def Options.settle (o : Options) : ResultOf Options := do
-  if o.emitRelocs && o.strip == .all then throw "--strip-all and --emit-relocs may not be used together"
   if o.relocatable && o.icf.isSome then throw "-r and --icf may not be used together"
   return {o with emitRelocs := o.emitRelocs && !o.relocatable}
 

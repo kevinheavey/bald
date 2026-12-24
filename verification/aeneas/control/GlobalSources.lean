@@ -1,7 +1,7 @@
 import GlobalOperands
 
-/-! Sources of the seven kinds of writes. Check the pair passed
-to the recursive resolver and the prior value read for COMMON. -/
+/-! Sources of each kind of write. Check the pair passed to the
+recursive resolver and the prior value read for COMMON. -/
 open Aeneas.Control.Data Observe Control_bald_layout_assign_values
 namespace GlobalEffects.Inputs
 
@@ -19,65 +19,57 @@ def continued (v : String) :=
   Rhs.use (.copy ("(" ++ v ++ " as variant core::ops::control_flow::ControlFlow::Continue)._0") .u64)
 
 def unwind (t : Table) := writes t [
-  (14,"_45",.other "&(*(*_1).layout)"), (14,"_47",.use (.copy "_11.file" .other)),
-  (14,"_48",.use (.copy "_37" .other)),
-  (14,"_46",.call "bald_input_types::{bald_input_types::InputSectionId}::new" [.move "_47" .other,.move "_48" .other]),
-  (15,"_49",.use (.copy "(*_15).st_value" .u64)),
-  (15,"_44",.call "bald_layout_assign_state::{bald_layout_assign_state::PreparedLayout<'_0>}::eh_frame_label"
-    [.move "_45" .other,.move "_46" .other,.move "_49" .u64]),
-  (16,"_43",.call "anyhow::context::{impl anyhow::Context<T, !> for core::option::Option<T>}::context"
-    [.move "_44" .other,.move "_873" .other]),
-  (17,"_42",.call branch [.move "_43" .other]),
-  (19,"_52",continued "_42"), (19,"_36",.use (.copy "_52" .u64))]
+  (12,"_40",.other "&(*(*_1).layout)"), (12,"_42",.use (.copy "_10.file" .other)),
+  (12,"_43",.use (.copy "_36" .other)),
+  (12,"_41",.call "bald_input_types::{bald_input_types::InputSectionId}::new" [.move "_42" .other,.move "_43" .other]),
+  (13,"_44",.use (.copy "(*_14).st_value" .u64)),
+  (13,"_39",.call "bald_layout_assign_state::{bald_layout_assign_state::PreparedLayout<'_0>}::eh_frame_label"
+    [.move "_40" .other,.move "_41" .other,.move "_44" .u64]),
+  (14,"_38",.call "anyhow::context::{impl anyhow::Context<T, !> for core::option::Option<T>}::context"
+    [.move "_39" .other,.move "_269" .other]),
+  (15,"_37",.call branch [.move "_38" .other]),
+  (17,"_47",continued "_37"), (17,"_33",.use (.copy "_47" .u64))]
 
 def ordinary (t : Table) := writes t [
-  (34,"_56",.other "&(*(*_12))"), (34,"_57",.use (.copy "_11" .other)), (34,"_58",.use (.copy "_18" .other)),
-  (34,"_61",.other "&(*_6)"), (34,"_60",.call vec [.move "_61" .other]),
-  (35,"_59",.other "&(*_60) with_metadata(read _60.metadata)"), (35,"_64",.other "&(*_8)"),
-  (35,"_63",.call ("bald_layout_placement::merge::{impl core::ops::deref::Deref<" ++
+  (31,"_51",.other "&(*(*_11))"), (31,"_52",.use (.copy "_10" .other)), (31,"_53",.use (.copy "_17" .other)),
+  (31,"_56",.other "&(*_6)"), (31,"_55",.call vec [.move "_56" .other]),
+  (32,"_54",.other "&(*_55) with_metadata(read _55.metadata)"), (32,"_59",.other "&(*_8)"),
+  (32,"_58",.call ("bald_layout_placement::merge::{impl core::ops::deref::Deref<" ++
     "[bald_layout_merge_types::FragMap<'link>]> for bald_layout_placement::merge::MergeRows<'link>}::deref")
-    [.move "_64" .other]),
-  (36,"_62",.other "&(*_63) with_metadata(read _63.metadata)"), (36,"_65",.other "&(*(*_1).deletions)"),
-  (36,"_55",.call "bald_layout_assign_symbols::section_sym_value" [.move "_56" .other,.move "_57" .other,
-    .move "_58" .other,.move "_59" .other,.move "_62" .other,.move "_65" .other]),
-  (37,"_54",.call "anyhow::context::{impl anyhow::Context<T, E> for core::result::Result<T, E>}::with_context"
-    [.move "_55" .other,.move "_66" .other]),
-  (38,"_53",.call branch [.move "_54" .other]),
-  (40,"_71",continued "_53"), (40,"_36",.use (.copy "_71" .u64))]
+    [.move "_59" .other]),
+  (33,"_57",.other "&(*_58) with_metadata(read _58.metadata)"), (33,"_60",.other "&(*(*_1).deletions)"),
+  (33,"_50",.call "bald_layout_assign_symbols::section_sym_value" [.move "_51" .other,.move "_52" .other,
+    .move "_53" .other,.move "_54" .other,.move "_57" .other,.move "_60" .other]),
+  (34,"_49",.call "anyhow::context::{impl anyhow::Context<T, E> for core::result::Result<T, E>}::with_context"
+    [.move "_50" .other,.move "_61" .other]),
+  (35,"_48",.call branch [.move "_49" .other]),
+  (37,"_66",continued "_48"), (37,"_33",.use (.copy "_66" .u64))]
 
-def overrideSection (t : Table) := writes t [
-  (42,"_74",.use (.copy "_2" .usize)), (42,"_73",.call globalId [.move "_74" .usize]),
-  (43,"_72",.call got [.move "_73" .other]), (45,"_81",.use (.copy "_36" .u64)),
-  (45,"_80",resolved "_81"), assignment 46 "_80",
-  (46,"_84",.other "&(*_15)"), (46,"_83",.call ty [.move "_84" .other]),
-  (47,"_82",.binary .eq (.move "_83" .u8) (.read "bald_elf_types::STT_GNU_IFUNC" .u8)),
-  (48,"_86",.other "&(*_9).slots"), (48,"_88",.other "&_72"), (48,"_87",.other "&(*_88)"),
-  (48,"_85",.call slots [.move "_86" .other,.move "_87" .other]),
-  (50,"_89",.use (.copy "(*(_85 as variant core::option::Option::Some)._0)" .other)),
-  (50,"_92",.other "&(*(*_1).prep)"), (50,"_93",.use (.copy "_89" .other)),
-  (50,"_94",.use (.copy "(*(*_1).layout).synthetic.iplt_addr" .u64)),
-  (50,"_95",.use (.copy "(*(*_1).layout).synthetic.igot_addr" .u64)),
-  (50,"_91",.call (preparation ++ "ifunc_address")
-    [.move "_92" .other,.move "_93" .other,.move "_94" .u64,.move "_95" .u64]),
-  (51,"_90",resolved "_91"), assignment 52 "_90"]
+/-- An IFUNC gets the address of its stub in callable_value. -/
+def callable (t : Table) := writes t [
+  (39,"_69",.use (.copy "_2" .usize)), (39,"_68",.call globalId [.move "_69" .usize]),
+  (40,"_67",.call got [.move "_68" .other]), (42,"_76",.other "&(*_1)"), (42,"_77",.other "&(*_14)"),
+  (42,"_78",.use (.copy "_67" .other)), (42,"_79",.use (.copy "_33" .u64)),
+  (42,"_75",.call (resolver ++ "callable_value")
+    [.move "_76" .other,.move "_77" .other,.move "_78" .other,.move "_79" .u64]), assignment 43 "_75"]
 
 def simple (t : Table) := writes t [
-  (186,"_224",.use (.copy "(*_5)" .other)),
-  (186,"_223",.call (symbolValue ++ "resolved_value") [.move "_224" .other]),
-  (411,"_234",.use (.copy "((*_4).2 as variant bald_resolve_types::Definition::Absolute).value" .u64)),
-  (411,"_238",.use (.copy "_234" .u64)), (411,"_237",resolved "_238"), assignment 412 "_237"] &&
-  [10,205,216,221,432,437,450,509,529,533,618].all fun i =>
+  (80,"_103",.use (.copy "(*_5)" .other)),
+  (80,"_102",.call (symbolValue ++ "resolved_value") [.move "_103" .other]),
+  (134,"_112",.use (.copy "((*_4).2 as variant bald_resolve_types::Definition::Absolute).value" .u64)),
+  (134,"_116",.use (.copy "_112" .u64)), (134,"_115",resolved "_116"), assignment 135 "_115"] &&
+  [9,88,149,154,167,172,181,184,193].all fun i =>
     at? t i "(*_5)" == some (.use (.read (symbolValue ++ "ZERO") .other))
 
 def reenter (t : Table) := writes t [
-  (445,"_292",.construct "bald_resolve_types::Definition" (some 2) []),
-  (445,"(*_4).2",.use (.move "_292" .other)), (445,"_293",.other "&(*_1)"),
-  (445,"_294",.use (.copy "_2" .usize)), (445,"_296",.other "&mut (*_4)"),
-  (445,"_297",.other "&mut (*_5)"),
-  (445,"_0",.call (resolver ++ "resolve_general") [.move "_293" .other,.move "_294" .usize,.move "_295" .other])] &&
-  captures t 445 "_295" "()<&" [.move "_296" .other,.move "_297" .other]
+  (162,"_157",.construct "bald_resolve_types::Definition" (some 2) []),
+  (162,"(*_4).2",.use (.move "_157" .other)), (162,"_158",.other "&(*_1)"),
+  (162,"_159",.use (.copy "_2" .usize)), (162,"_161",.other "&mut (*_4)"),
+  (162,"_162",.other "&mut (*_5)"),
+  (162,"_0",.call (resolver ++ "resolve_general") [.move "_158" .other,.move "_159" .usize,.move "_160" .other])] &&
+  captures t 162 "_160" "()<&" [.move "_161" .other,.move "_162" .other]
 
-def sources (t : Table) := unwind t && ordinary t && overrideSection t && simple t && reenter t
+def sources (t : Table) := unwind t && ordinary t && callable t && simple t && reenter t
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000

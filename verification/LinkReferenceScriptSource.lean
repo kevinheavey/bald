@@ -169,6 +169,17 @@ def scriptPath [Disk m] (s : State) (script name : String) (static : Bool) : m S
   if ← Disk.present name then return name
   locate s.dirs name true
 
+/-- Put the words of a file in place of each INCLUDE in a library script, and list the files. -/
+def spliced [Disk m] (dirs : List String) : Nat → Script.Words → m (Script.Words × List String)
+  | 0,_ => Disk.fail "script include depth exceeded"
+  | fuel+1,ts => do
+    let some i := ts.idxOf? "INCLUDE" | return (ts,[])
+    let file::rest := ts.drop (i+1) | Disk.fail "missing INCLUDE filename"
+    let path ← locate dirs (Script.unquote file) false
+    let some more := words (← Disk.text path) | Disk.fail s!"unsupported syntax in script {path}"
+    let (ts,paths) ← spliced dirs fuel (ts.take i ++ more ++ rest)
+    return (ts,path::paths)
+
 /-- Replace a library script by the inputs it names. GROUP keeps its own
 search boundary, also when the script is itself part of a group. -/
 def resolve [Disk m] : Nat → State → Flags → String → m (State × List Argument)
@@ -177,8 +188,10 @@ def resolve [Disk m] : Nat → State → Flags → String → m (State × List A
     let some text ← libraryScript path | return (init,[.file path flags])
     let bad := fun {α : Type} (what : String) => (Disk.fail s!"{what} in library script {path}" : m α)
     let some tokens := words text | bad "unsupported syntax"
+    let near := (System.FilePath.mk path).parent.toList.map (·.toString)
+    let (tokens,more) ← spliced (init.dirs ++ near) 64 tokens
     let mut ts := tokens
-    let mut s := {init with scripts := init.scripts.push path}
+    let mut s := {init with scripts := init.scripts.push path ++ more.toArray}
     let mut out := #[]
     for _ in tokens do
       match ts with
@@ -187,6 +200,12 @@ def resolve [Disk m] : Nat → State → Flags → String → m (State × List A
       | t :: "(" :: rest =>
         let some args := Script.argument rest | bad s!"invalid {t} arguments"
         ts := args.right
+        if t == "ASSERT" then
+          -- An input can only state a constant here. Names have no value yet.
+          let [value,",",message] := args.left | bad "unsupported ASSERT"
+          let some n := value.toNat? | bad "unsupported ASSERT"
+          if n == 0 then Disk.fail (Script.unquote message)
+          continue
         let names ← arguments t args.left
         match t,names with
         | "SEARCH_DIR",[(d,_)] => s := {s with dirs := s.dirs ++ [rooted s.sysroot d]}

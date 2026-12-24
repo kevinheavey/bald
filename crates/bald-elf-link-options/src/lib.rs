@@ -78,7 +78,8 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         args.elf.linking.ld_lld.then_some(args.elf.diagnostics.error_limit),
     )
     .map_err(bald_error::invalid_invocation)?;
-    if args.elf.linking.ld_lld && !merge_strings_checked {
+    let merges = args.elf.optimization.merge_sections || args.elf.output_kind.is_relocatable();
+    if args.elf.linking.ld_lld && !merge_strings_checked && merges {
         validate_merge_strings(par, files)?;
     }
     // Explicit symbol order overrides profiles, but the two ordering files are mutually exclusive in LLD.
@@ -682,8 +683,8 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         rpath,
         legacy_rpath: args.elf.dynamic.legacy_rpath,
         // Each audit tag holds a colon-separated library list.
-        audit: audit_names(&args.elf.dynamic.audit, args.elf.linking.ld_lld),
-        depaudit: audit_names(&args.elf.dynamic.depaudit, args.elf.linking.ld_lld),
+        audit: bald_elf_rpath::join(&args.elf.dynamic.audit, args.elf.linking.ld_lld),
+        depaudit: bald_elf_rpath::join(&args.elf.dynamic.depaudit, args.elf.linking.ld_lld),
         filter: &args.elf.dynamic.filter,
         auxiliary: &args.elf.dynamic.auxiliary,
         spare_dynamic_tags: args.elf.linking.spare_dynamic_tags.unwrap_or(if args.elf.linking.ld_lld { 0 } else { 5 }),
@@ -745,11 +746,10 @@ pub fn output_rpath(args: &LinkArgs<'_, '_>) -> Option<String> {
         .filter(|path| !lld || !path.is_empty())
 }
 
-/// LLD validates merge-string terminators even if deduplication declines them.
+/// LLD validates merge-string terminators even if deduplication declines them, but not at `-O0`.
 fn validate_merge_strings(par: &bald_par::Par, files: &[FileRef<'_>]) -> Result<()> {
     use rayon::prelude::*;
-    // Inputs are checked in parallel; the first failing input in order
-    // reports, as a serial walk would.
+    // Checked in parallel; the first failing input reports, as in a serial walk.
     par.iter(files).find_map_first(|&file| validate_file_merge_strings(file).err()).map_or(Ok(()), Err)
 }
 
@@ -861,23 +861,3 @@ fn validate_target_options(
 
 #[cfg(test)]
 mod target_tests;
-
-fn audit_names(arguments: &[String], lld: bool) -> Option<String> {
-    if arguments.is_empty() {
-        return None;
-    }
-    if lld {
-        return Some(arguments.join(":"));
-    }
-    let mut seen = std::collections::HashSet::new();
-    let mut result = String::new();
-    for name in arguments.iter().flat_map(|text| text.split(':')).filter(|s| !s.is_empty()) {
-        if seen.insert(name) {
-            if !result.is_empty() {
-                result.push(':');
-            }
-            result.push_str(name);
-        }
-    }
-    Some(result)
-}

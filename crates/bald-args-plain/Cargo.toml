@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "4.0.0"
+version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -17,10 +17,9 @@ bald-args-macho.workspace = true
 bald-args-output-mode.workspace = true
 bald-args-spelling.workspace = true
 bald-args-state.workspace = true
+bald-args-tables.workspace = true
 bald-args-threads.workspace = true
 bald-args-values.workspace = true
-bald-args-z-switches.workspace = true
-bald-elf-types.workspace = true
 
 [lints]
 workspace = true

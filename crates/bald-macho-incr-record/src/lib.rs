@@ -271,6 +271,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
             ordinal: i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP),
             weak: link.weak_imports.contains(&name),
             weak_definition: false,
+            held: false,
             stub: None,
         },
         got: None,

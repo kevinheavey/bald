@@ -10,10 +10,10 @@ pub(super) fn sweep(
     files: &[FileRef<'_>],
     resolution: &bald_resolve_types::Resolution<'_>,
     discarded: &mut [Option<Vec<bool>>],
-    candidates: Vec<InputSectionId>,
+    candidates: &[InputSectionId],
 ) {
     let pending = Live::new(files);
-    for &section in &candidates {
+    for &section in candidates {
         pending.mark(section);
     }
     let reached = Live::new(files);
@@ -48,7 +48,7 @@ pub(super) fn sweep(
     });
     if local_only {
         let mut open = vec![false; files.len()];
-        for section in &candidates {
+        for section in candidates {
             open[section.file().index()] = true;
         }
         let open: Vec<bool> = (par.iter(files).enumerate().zip(open))
@@ -99,7 +99,7 @@ pub(super) fn sweep(
             })
             .collect();
     }
-    for section in candidates {
+    for &section in candidates {
         if !reached.get(section) {
             let file = section.file().index();
             discarded[file].get_or_insert_with(|| vec![false; files[file].sections.len()])[section.section().index()] =

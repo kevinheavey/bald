@@ -30,7 +30,8 @@ fn symbol_ordering_names_are_read_once_and_classified() {
     assert!(ok && stderr.is_empty(), "{stderr}");
     let (ok, stderr) = link(&["--gc-sections"]);
     assert!(ok, "{stderr}");
-    assert_eq!(stderr.matches("duplicate ordered symbol: f2").count(), 1, "{stderr}");
+    let duplicate = format!("{}: duplicate ordered symbol: f2", order.display());
+    assert_eq!(stderr.matches(&duplicate).count(), 1, "{stderr}");
     assert_eq!(stderr.matches("unable to order discarded symbol: f2").count(), 1, "{stderr}");
     assert!(stderr.contains("a.o: unable to order discarded symbol: locfn"), "{stderr}");
     assert!(!stderr.contains("no such symbol"), "{stderr}");

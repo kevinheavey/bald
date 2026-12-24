@@ -170,7 +170,7 @@ theorem parts_scanned {T : Type} {shards : Std.Usize} (inst : core.ops.function.
   refine Ends.step (mid := fun m => m = ⟨⟨⟨par,ranges⟩⟩,scan_⟩) ⟨_,rfl,rfl⟩ fun m eq => ?_
   subst eq
   -- Each range that `cut` gives can be scanned.
-  have fine : ∀ (rs : List (core.ops.range.Range Std.Usize)) (s e : Nat), Runs strings.val s (rs.map span) e →
+  have fine : ∀ (rs : List (core.ops.range.Range Std.Usize)) (s e : Nat), Adjoin strings.val s (rs.map span) e →
       ∀ r ∈ rs, r.start.val < r.end.val ∧ r.end.val ≤ strings.val.length ∧ strings.val[r.end.val - 1]? = some 0#u8 := by
     intro rs
     induction rs with
@@ -199,7 +199,7 @@ theorem parts_scanned {T : Type} {shards : Std.Usize} (inst : core.ops.function.
     rw [← paired.length_eq]; exact ranges.property)) fun _ h => h.1) fun parts ran => ?_
   have each := ParLaws.collect_map (ParLaws.gives_vec par ranges) _ scan_ ran
   -- Follow the ranges and their parts together.
-  have go : ∀ (rs : List (core.ops.range.Range Std.Usize)) (ps : List (Part shards)) (s e : Nat), Runs strings.val s (rs.map span) e →
+  have go : ∀ (rs : List (core.ops.range.Range Std.Usize)) (ps : List (Part shards)) (s e : Nat), Adjoin strings.val s (rs.map span) e →
       bald_par.each ((scan_parts.closure.Insts.CoreOpsFunctionFnTupleRangeUsizePart inst).call scan_) rs = ok ps →
       (∀ p ∈ ps, Counted p) ∧ Follows s ps ∧
         List.Forall₂ (fun p st => Cut ((strings.val.drop p.1).take (p.2 - p.1)) true 1 hash2 st (p.2 - p.1)) (rs.map span) (ps.map (·.fragments.val)) := by

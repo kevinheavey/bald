@@ -1,6 +1,6 @@
 //! Links with tens of thousands of wraps, exports, mismatched signatures,
-//! bounded sections, stub symbols and archive members. A search through all
-//! symbols for each of them makes these links very slow.
+//! bounded sections, debug sections, stub symbols and archive members. A
+//! search through all symbols for each of them makes these links very slow.
 use bald_wasm_binary::binary::{blob, name, section, uint};
 use std::path::Path;
 
@@ -40,6 +40,8 @@ struct Input {
     functions: Vec<(String, u32, Vec<u32>)>,
     data: Vec<String>,
     constructors: Vec<u32>,
+    /// Whether the functions are weak.
+    weak: bool,
 }
 
 impl Input {
@@ -67,11 +69,9 @@ impl Input {
         let segment = |_| [vec![0, 0x41, 0, 0x0b], numbers(&[4]), vec![1; 4]].concat();
         put(11, counted(self.data.iter().map(segment)));
         let undefined = (0..self.undefined.len()).map(|i| numbers(&[0, 0x10, i as u32]));
-        let functions = self
-            .functions
-            .iter()
-            .enumerate()
-            .map(|(i, (n, _, _))| [numbers(&[0, 0, (self.undefined.len() + i) as u32]), text(n)].concat());
+        let functions = self.functions.iter().enumerate().map(|(i, (n, _, _))| {
+            [numbers(&[0, self.weak.into(), (self.undefined.len() + i) as u32]), text(n)].concat()
+        });
         let data = self.data.iter().enumerate();
         let data = data.map(|(i, n)| [vec![1, 0], text(&format!("in {n}")), numbers(&[i as u32, 0, 4])].concat());
         let symbols = counted(undefined.chain(functions).chain(data).collect::<Vec<_>>().into_iter());
@@ -211,9 +211,11 @@ fn stub_symbols_that_depend_on_each_other() {
         stubs += &format!("s{i}: {next}\n");
     }
     let stubs = save(dir.path(), "stubs.so", stubs);
-    // The first dependency nothing defines is a stub symbol itself.
+    // The dependencies nothing defines are stub symbols themselves.
     let error = link(dir.path(), &[&a, &stubs], None).unwrap_err().to_string();
-    assert_eq!(error, "undefined symbol: s1. Required by a stub library symbol");
+    let first = format!("{}: undefined symbol: s1. Required by s0\n", stubs);
+    assert!(error.starts_with(&first), "{error}");
+    assert!(error.ends_with(&format!("to see all {} more)", MANY - 1 - 20)), "{error}");
 }
 
 /// Each member's constructor calls into the next member, so each is live only
@@ -249,4 +251,58 @@ fn members_whose_constructors_reach_the_next() {
     let module = link(dir.path(), &[&a, &archive], None).unwrap();
     assert!(has(&module, "c0") && has(&module, &format!("c{}", last - 1)));
     assert!(!has(&module, &format!("c{last}")));
+}
+
+#[test]
+fn functions_defined_with_two_types() {
+    let dir = tempfile::tempdir().unwrap();
+    let object = |file: &str, inputs, start: Option<&str>| {
+        let functions = each("f").chain(start.map(str::to_owned)).map(|n| (n, 0, vec![])).collect();
+        save(dir.path(), file, Input { types: plain(&[inputs]), functions, weak: true, ..Input::default() }.bytes())
+    };
+    let (a, b) = (object("a.o", 0, Some("_start")), object("b.o", 1, None));
+    let module = link(dir.path(), &[&a, &b, "--export-all"], None).unwrap();
+    // As in wasm-ld, a definition that loses its name is not exported.
+    assert!(has(&module, "_start") && !has(&module, "f0"));
+    let module = link(dir.path(), &[&a, &b, "-r"], None).unwrap();
+    assert!(has(&module, &format!("signature_mismatch:f{}", MANY - 1)));
+}
+
+#[test]
+fn exports_of_reserved_names_with_relocations() {
+    let dir = tempfile::tempdir().unwrap();
+    let functions = each("__f").map(|n| (n, 0, vec![])).collect();
+    let a = save(dir.path(), "a.o", Input { types: plain(&[0]), functions, ..Input::default() }.bytes());
+    let args = [&a, "--no-entry", "--emit-relocs", "--export=__wasm_call_ctors"];
+    let module = link(dir.path(), &args, Some("--export=__f")).unwrap();
+    assert!(has(&module, "__f0") && has(&module, &format!("__f{}", MANY - 1)));
+}
+
+/// Debug sections in COMDAT groups of their own, as DWARF type units are,
+/// and a section with the offset of each.
+#[test]
+fn debug_sections_in_groups() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut object = b"\0asm\x01\0\0\0".to_vec();
+    let mut put = |payload: &[Vec<u8>]| section(&mut object, 0, &payload.concat());
+    (0..MANY).for_each(|i| put(&[text(".debug_info"), (i as u32).to_le_bytes().to_vec()]));
+    put(&[text(".debug_units"), vec![0; 4 * MANY]]);
+    let symbols = counted((0..MANY as u32).map(|i| numbers(&[3, 2, i])));
+    let groups = counted((0..MANY as u32).map(|i| [text(&format!("group{i}")), numbers(&[0, 1, 5, i])].concat()));
+    let mut linking = [text("linking"), vec![2]].concat();
+    for (id, table) in [(8, symbols), (7, groups)] {
+        linking.push(id);
+        blob(&mut linking, &table);
+    }
+    put(&[linking]);
+    let relocs = counted((0..MANY as u32).map(|i| numbers(&[9, 4 * i, i, 0])));
+    put(&[text("reloc..debug_units"), numbers(&[MANY as u32]), relocs]);
+    let (a, b) = (save(dir.path(), "a.o", &object), save(dir.path(), "b.o", &object));
+    let last = [(MANY as u32 - 2).to_le_bytes(), (MANY as u32 - 1).to_le_bytes()].concat();
+    // -r keeps each group's section apart.
+    for (args, joined) in [(&["--no-entry"][..], true), (&["--no-entry", "--emit-relocs"], true), (&["-r"], false)] {
+        let module = link(dir.path(), &[&[a.as_str(), &b], args].concat(), None).unwrap();
+        assert_eq!(memchr::memmem::find_iter(&module, &last).count(), usize::from(joined), "{args:?}");
+        assert!(has(&module, ".debug_units"));
+    }
 }

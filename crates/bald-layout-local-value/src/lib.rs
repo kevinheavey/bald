@@ -7,7 +7,9 @@
 //! without IFUNCs when no section has relaxation deletions.
 pub mod eager;
 
+use bald_elf_abi::Sym;
 use bald_input_types::{FileId, InputSectionId, InputSymbolId, ObjectFile, SectionId};
+use bald_layout_assign_symbols::section_sym_value;
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
 use bald_layout_script_types::EhFrames;
@@ -39,20 +41,62 @@ pub fn ordinary_address(
     absolute: bool,
     value: u64,
 ) -> Option<u64> {
-    if !absolute
-        && let Some((_, placement)) = placed
-        && placement.out_sec.output_section().is_some()
-    {
-        Some(outsecs[placement.out_sec.output_index()].addr.wrapping_add(placement.offset).wrapping_add(value))
-    } else {
-        None
+    if absolute {
+        return None;
     }
+    let (_, placement) = placed?;
+    let section = placement.out_sec.output_section()?;
+    Some(outsecs[section.index()].addr.wrapping_add(placement.offset).wrapping_add(value))
 }
 
 /// Local symbol `index` of `object` (input file `file_index`), which must be
 /// `eligible`, in a layout without relaxation deletions.
 pub fn value(layout: LocalLayout<'_, '_>, file_index: usize, object: &ObjectFile<'_>, index: usize) -> u64 {
     evaluate(layout, file_index, object, index).0
+}
+
+/// The section that symbol `index` lies in, and its place.
+#[inline(always)]
+fn placed<'a>(
+    layout: LocalLayout<'a, '_>,
+    file_index: usize,
+    object: &ObjectFile<'_>,
+    index: usize,
+) -> Option<(SectionId, &'a Placement)> {
+    let section = object.sym_real_section(index)?;
+    let placement = layout.placements[file_index].get(section.index())?;
+    Some((section, placement))
+}
+
+/// The address of a label in a rebuilt `.eh_frame` that still has a place.
+#[inline(always)]
+fn frame_label(
+    layout: LocalLayout<'_, '_>,
+    file_index: usize,
+    placed: Option<(SectionId, &Placement)>,
+    value: u64,
+) -> Option<u64> {
+    let (section, placement) = placed?;
+    if placement.out_sec != EH_FRAME_SEC {
+        return None;
+    }
+    let id = InputSectionId::new(FileId::from_usize_unchecked(file_index), section);
+    layout.eh.label((layout.eh_sec, layout.outsecs), id, value)
+}
+
+/// The value of an absolute symbol, or of one in a section that keeps its place.
+#[inline(always)]
+fn section_address(
+    layout: LocalLayout<'_, '_>,
+    object: &ObjectFile<'_>,
+    (file_index, index, symbol): (usize, usize, &Sym),
+    placed: Option<(SectionId, &Placement)>,
+) -> u64 {
+    if let Some(address) = ordinary_address(layout.outsecs, placed, symbol.is_abs(), symbol.st_value) {
+        return address;
+    }
+    let id = InputSymbolId::from_usize_unchecked(file_index, index);
+    section_sym_value(object, id, placed, layout.outsecs, layout.merge, &Deletions::default()).unwrap_or(0)
 }
 
 /// Keep the physical placement for the eager symbol record. A rebuilt
@@ -65,51 +109,22 @@ fn evaluate<'a>(
     index: usize,
 ) -> (u64, Option<(SectionId, &'a Placement)>, bool) {
     let symbol = &object.symbols[index];
-    let undefined = symbol.is_undef();
-    let placed = if let Some(section) = object.sym_real_section(index)
-        && let Some(placement) = layout.placements[file_index].get(section.index())
-    {
-        Some((section, placement))
-    } else {
-        None
-    };
+    let placed = placed(layout, file_index, object, index);
     let dropped =
         placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC);
-    let mut value = 0;
-    let mut frame_label = false;
-    if !undefined
-        && let Some((section, placement)) = placed
-        && placement.out_sec == EH_FRAME_SEC
-        && let Some(address) = layout.eh.label(
-            (layout.eh_sec, layout.outsecs),
-            InputSectionId::new(FileId::from_usize_unchecked(file_index), section),
-            symbol.st_value,
-        )
-    {
-        value = address;
-        frame_label = true;
+    if symbol.is_undef() {
+        return (0, placed, dropped);
+    }
+    if let Some(address) = frame_label(layout, file_index, placed, symbol.st_value) {
+        return (address, placed, false);
     }
     // Without a placement only an absolute symbol can have a value.
     // Other missing sections would yield an error discarded by unwrap_or.
-    if !undefined && !dropped && (placed.is_some() || symbol.is_abs()) {
-        value = if let Some(address) = ordinary_address(layout.outsecs, placed, symbol.is_abs(), symbol.st_value) {
-            address
-        } else {
-            bald_layout_assign_symbols::section_sym_value(
-                object,
-                InputSymbolId::from_usize_unchecked(file_index, index),
-                placed,
-                layout.outsecs,
-                layout.merge,
-                &Deletions::default(),
-            )
-            .unwrap_or(0)
-        };
-        if object.elf32 {
-            value &= u64::from(u32::MAX);
-        }
+    if dropped || placed.is_none() && !symbol.is_abs() {
+        return (0, placed, dropped);
     }
-    (value, placed, dropped && !frame_label)
+    let value = section_address(layout, object, (file_index, index, symbol), placed);
+    (if object.elf32 { value & u64::from(u32::MAX) } else { value }, placed, false)
 }
 
 #[cfg(test)]

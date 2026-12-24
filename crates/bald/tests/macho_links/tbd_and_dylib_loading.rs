@@ -272,8 +272,10 @@ fn umbrella_hide_directive_hides_reexported_symbol() {
     assert!(!our_output.status.success(), "ld64.lld 23 hides `_x`; bald bound it: {:?}", binds(&ours));
 }
 
+/// ld-1230 links without a dylib's missing dependency, and reports only the
+/// symbols that needed it. ld64.lld 23 refuses the link.
 #[test]
-fn flat_namespace_missing_binary_dependency_is_an_error() {
+fn flat_namespace_goes_without_a_missing_binary_dependency() {
     let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let dependency_object = t.compile(
@@ -313,10 +315,16 @@ fn flat_namespace_missing_binary_dependency_is_an_error() {
         !reference_output.status.success() && reference_error.contains("unable to locate library"),
         "reference: {reference_error}"
     );
-    assert!(
-        !our_output.status.success(),
-        "ld64.lld 23 rejects a -flat_namespace link whose dylib dependency is missing; bald linked"
+    assert_success(&our_output, "bald");
+    let main = caller(&t, "both", &["_top", "_dep"]);
+    let output = link(
+        &bald_executable(),
+        &root,
+        &t.path("both"),
+        &["-flat_namespace", main.to_str().unwrap(), top.to_str().unwrap()],
     );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && error.contains("_dep"), "{error}");
 }
 
 /// ld64.lld 23 (`DylibFile::checkAppExtensionSafety`, run for every

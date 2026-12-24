@@ -14,7 +14,7 @@ def Scanned (windows gnu : Bool) (b : Std.U8) : Prop :=
 /-- What a quoted part holds before the next quote or backslash. -/
 def Inside (quote b : Std.U8) : Prop := b ≠ quote ∧ b ≠ 92#u8
 
-private theorem posix_scanned (gnu : Bool) (xs t : Octets) (plain : ∀ b ∈ xs, Scanned false gnu b) :
+theorem posix_scanned (gnu : Bool) (xs t : Octets) (plain : ∀ b ∈ xs, Scanned false gnu b) :
     posixText gnu .Unquoted (xs ++ t) = (xs ++ (posixText gnu .Unquoted t).1,xs.length + (posixText gnu .Unquoted t).2) := by
   induction xs with
   | nil => simp
@@ -78,16 +78,16 @@ private theorem windows_inside (xs t : Octets) (free : ∀ b ∈ xs, Inside 34#u
     simp [a,c,ih (fun b h => free b (by simp [h]))]
     omega
 
-private theorem length_val (s : Slice Std.U8) : (Slice.len s).val = s.val.length := rfl
+theorem length_val (s : Slice Std.U8) : (Slice.len s).val = s.val.length := rfl
 
-private theorem below (s : Slice Std.U8) (i : Std.Usize) (b : Std.U8) (rest : Octets) (tail : s.val.drop i.val = b :: rest) :
+theorem below (s : Slice Std.U8) (i : Std.Usize) (b : Std.U8) (rest : Octets) (tail : s.val.drop i.val = b :: rest) :
     i.val + rest.length + 1 = s.val.length ∧ i < Slice.len s := by
   have := congrArg List.length tail
   rw [List.length_drop,List.length_cons] at this
   rw [UScalar.lt_equiv,length_val]
   omega
 
-private theorem beyond (s : Slice Std.U8) (i : Std.Usize) (tail : s.val.drop i.val = []) : ¬ i < Slice.len s := by
+theorem beyond (s : Slice Std.U8) (i : Std.Usize) (tail : s.val.drop i.val = []) : ¬ i < Slice.len s := by
   have := congrArg List.length tail
   rw [List.length_drop,List.length_nil] at this
   rw [UScalar.lt_equiv,length_val]
@@ -198,19 +198,21 @@ private theorem finished (input : Slice Std.U8) (start stop : Std.Usize) (out v 
     ∃ w, (do
       let b ← alloc.vec.Vec.is_empty v
       if b then ok (Word.Input ⟨start,start⟩,stop,v) else ok (Word.Decoded ⟨alloc.vec.Vec.len out,alloc.vec.Vec.len v⟩,stop,v)) = ok (w,stop,v) ∧
-      wordOf input v w = text := by
+      ∀ u, v.val <+: u.val → wordOf input u w = text := by
   have empty : alloc.vec.Vec.is_empty v = ok (decide (v.val = [])) := by
     cases h : v.val <;> simp [alloc.vec.Vec.is_empty,h]
   by_cases e : v.val = []
   · refine ⟨.Input ⟨start,start⟩,by simp only [empty,e,decide_true,bind_ok,ite_true],?_⟩
     rw [e] at vv
     have : text = [] := (List.append_eq_nil_iff.mp vv.symm).2
+    intro u _
     rw [this,wordOf]
     exact List.drop_eq_nil_of_le (by rw [List.length_take]; exact Nat.min_le_left _ _)
   · refine ⟨.Decoded ⟨alloc.vec.Vec.len out,alloc.vec.Vec.len v⟩,by simp only [empty,e,decide_false,bind_ok,Bool.false_eq_true,ite_false],?_⟩
     have a : (alloc.vec.Vec.len v).val = v.val.length := by simp
     have b : (alloc.vec.Vec.len out).val = out.val.length := by simp
-    rw [wordOf,a,b,List.take_length,vv,List.drop_left]
+    rintro u ⟨more,e⟩
+    rw [wordOf,a,b,← e,List.take_left,vv,List.drop_left]
 
 private theorem closing (windows gnu : Bool) (quote : Std.U8) (is : if windows then quote = 34#u8 else quote = 34#u8 ∨ quote = 39#u8) (rest : Octets)
     (ends : ∀ c ∈ rest.head?, white false c.val = true) :
@@ -277,13 +279,14 @@ private theorem in_parts (windows gnu : Bool) (q : Std.U8) (is : if windows then
     omega
 
 /-- Finishing a word from its first quote or backslash gives the text and the end that the full decoder gives,
-and keeps the words decoded before. -/
+and keeps the words decoded before. Decoding later words does not change this one. -/
 theorem quoted_word_exact (gnu windows : Bool) (input : Slice Std.U8) (start cursor : Std.Usize) (out : alloc.vec.Vec Std.U8)
     (order : start.val ≤ cursor.val) (inside : cursor.val < input.val.length)
     (scan : ∀ b ∈ (input.val.drop start.val).take (cursor.val - start.val), Scanned windows gnu b)
     (small : input.val.length < Std.Usize.max) (room : out.val.length + input.val.length ≤ Std.Usize.max) :
-    ∃ w stop v, response_word gnu input start cursor windows out = ok (w,stop,v) ∧ out.val <+: v.val ∧
-      wordOf input v w = (wordText windows gnu (input.val.drop start.val)).1 ∧
+    ∃ w stop v, response_word gnu input start cursor windows out = ok (w,stop,v) ∧
+      (v = out ∨ v.val = out.val ++ (wordText windows gnu (input.val.drop start.val)).1) ∧
+      (∀ u, v.val <+: u.val → wordOf input u w = (wordText windows gnu (input.val.drop start.val)).1) ∧
       stop.val = start.val + (wordText windows gnu (input.val.drop start.val)).2 := by
   obtain ⟨bytes,cut,bv⟩ := suffix_of input start (by omega)
   obtain ⟨p,sub,subw,pv⟩ := Straight.minusSize cursor start order
@@ -301,7 +304,7 @@ theorem quoted_word_exact (gnu windows : Bool) (input : Slice Std.U8) (start cur
     have bound := wordText_within windows gnu bytes.val
     obtain ⟨k,add,addw,kv⟩ := Straight.plusSize start stop (by omega)
     obtain ⟨w,ends,wv⟩ := finished input start k out v _ vv
-    refine ⟨w,k,v,?_,⟨_,vv.symm⟩,wv,by rw [kv,sv]⟩
+    refine ⟨w,k,v,?_,.inr vv,wv,by rw [kv,sv]⟩
     rw [← ends]
     unfold read_word at run
     cases windows <;> simp only [Bool.false_eq_true,ite_false,ite_true] at run <;>
@@ -334,7 +337,7 @@ theorem quoted_word_exact (gnu windows : Bool) (input : Slice Std.U8) (start cur
       have cv : c.val = e.val + 1 := by simpa using cv
       have dv : d.val = start.val + 1 := by simpa using dv
       have zero : (0#usize : Std.Usize).val = 0 := rfl
-      refine ⟨.Input ⟨d,e⟩,c,out,?_,List.prefix_rfl,?_,by rw [text,cv,ev]; simp only [zero] at iv ⊢; omega⟩
+      refine ⟨.Input ⟨d,e⟩,c,out,?_,.inl rfl,fun _ _ => ?_,by rw [text,cv,ev]; simp only [zero] at iv ⊢; omega⟩
       · simp only [response_word,cut,sub,subw,lift,bind_ok,quoted_prefix,opens,ite_true,read,add,addw,quoted_end,run,ends,uncurry,
           sum,sumw,past,pastw,skip,skipw]
       · rw [text,wordOf,ev,dv]
@@ -392,7 +395,7 @@ theorem quoted_word_exact (gnu windows : Bool) (input : Slice Std.U8) (start cur
         exact ⟨stop,v,go,by rw [vv,bv',av,text]; simp,by rw [sv,text]; simp; omega⟩
     obtain ⟨k,past,pastw,kv⟩ := Straight.plusSize e stop (by omega)
     obtain ⟨w,ends,wv⟩ := finished input start k out v _ vv
-    refine ⟨w,k,v,?_,⟨_,vv.symm⟩,wv,by rw [kv,ev]; omega⟩
+    refine ⟨w,k,v,?_,.inr vv,wv,by rw [kv,ev]; omega⟩
     rw [← ends]
     have grown (n : Std.Usize) : (if n = 0#usize then alloc.vec.Vec.reserve alloc.alloc.Global out (core.cmp.impls.OrdUsize.min (Slice.len bytes) 256#usize)
         else ok out) = ok out := by split <;> rfl

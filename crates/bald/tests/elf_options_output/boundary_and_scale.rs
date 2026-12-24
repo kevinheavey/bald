@@ -439,3 +439,82 @@ fn strings_merge_into_a_section_larger_than_4_gib() {
         assert!(address(&map, "after") > address(&map, "big") + 0x100000100, "{personality}: {map}");
     }
 }
+
+/// The same behind 4 GiB of one script section, from its inputs or from an
+/// assignment to `.`: Bald stopped with "internal error: merged block offset
+/// overflows".
+#[test]
+fn strings_follow_4_gib_in_a_script_section() {
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc is missing");
+    let dir = scratch("huge-script-rodata");
+    let object = assemble(
+        &dir,
+        "x86_64-linux-gnu",
+        "a",
+        ".text\n.globl _start\n_start: ret\n\
+         .section .rodata.big,\"a\",@nobits\n.globl big\nbig: .skip 0x100000100\n\
+         .section .rodata.str1.1,\"aMS\",@progbits,1\n.string \"hello\"\n.globl text\ntext: .string \"lo\"\n\
+         .section .rodata.cst8,\"aM\",@progbits,8\n.globl number\nnumber: .quad 1\n\
+         .section .data.x,\"aw\"\n.globl after\nafter: .quad text, number\n",
+    );
+    // The assertion ends the link once every address is known, before 4 GiB
+    // of output would be stored.
+    let last = "*(.rodata.str*) *(.rodata.cst8)";
+    for body in
+        ["*(.rodata.big) *(.rodata.*)", &format!(". += 0x100000100; {last}"), &format!(". = 0x140000000; {last}")]
+    {
+        let script = format!(
+            "SECTIONS {{ .text 0x400000 : {{ *(.text) }} .rodata 0x500000 : {{ {body} }}\n\
+             .data : {{ *(.data.x) }} /DISCARD/ : {{ *(.rodata.big) }}\n\
+             ASSERT(after < 0x100500100, \"laid out\") }}\n"
+        );
+        std::fs::write(dir.join("t.ld"), script).unwrap();
+        for personality in ["ld.bfd", "ld.lld"] {
+            let out = uncached_in(bald_as(&dir, personality), &dir)
+                .args(["-T", "t.ld", "-o", "out"])
+                .arg(&object)
+                .output()
+                .unwrap();
+            let errors = String::from_utf8_lossy(&out.stderr);
+            assert!(errors.contains("laid out"), "{personality}, {body}: {errors}");
+        }
+    }
+}
+
+/// A compressed debug section can stand for more than 4 GiB: 132 KB of zstd
+/// blocks that repeat one byte are enough. `-S` drops it without decoding.
+#[test]
+fn compressed_debug_sections_can_expand_past_4_gib() {
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc is missing");
+    let dir = scratch("huge-compressed-debug");
+    let start = assemble(&dir, "x86_64-linux-gnu", "start", ".globl _start\n_start: ret\n");
+    for (name, size, blocks, linked) in [("full", 32_770_u64 << 17, 32_770_usize, true), ("bogus", 1 << 40, 1, false)] {
+        // A 24-byte ELF header for ELFCOMPRESS_ZSTD, a frame header, and
+        // blocks of 128 KiB each, the last one marked.
+        let object = assemble(
+            &dir,
+            "x86_64-linux-gnu",
+            name,
+            &format!(
+                ".section .debug_info,\"\",@progbits\n.long 2, 0\n.quad {size}, 1\n\
+                 .byte 0x28,0xb5,0x2f,0xfd,0,0x38\n.rept {}\n.byte 2,0,0x10,0\n.endr\n.byte 3,0,0x10,0\n",
+                blocks - 1
+            ),
+        );
+        let mut bytes = std::fs::read(&object).unwrap();
+        let headers = u64::from_le_bytes(bytes[40..48].try_into().unwrap()) as usize;
+        let payload = blocks as u64 * 4 + 30;
+        let header = (headers..bytes.len()).step_by(64).find(|&at| bytes[at + 32..at + 40] == payload.to_le_bytes());
+        bytes[header.unwrap() + 9] |= 8; // SHF_COMPRESSED
+        std::fs::write(&object, bytes).unwrap();
+        for personality in ["ld.bfd", "ld.lld"] {
+            let out = uncached_in(bald_as(&dir, personality), &dir)
+                .arg("-S")
+                .args([&start, &object])
+                .args(["-o", "/dev/null"])
+                .output()
+                .unwrap();
+            assert_eq!(out.status.success(), linked, "{personality} {name}: {}", String::from_utf8_lossy(&out.stderr));
+        }
+    }
+}

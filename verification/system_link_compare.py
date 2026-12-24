@@ -6,6 +6,7 @@ wrong reference, although still well formed, has to be rejected.
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import itertools
 from pathlib import Path
 import re
 import shlex
@@ -72,6 +73,35 @@ fixed: .quad 7
 .section .debug_str, "", @progbits
 .fill 4096, 1, 65
 .section .note.GNU-stack, "", @progbits
+"""
+
+ENDS = """
+.globl main
+.text
+main:
+ nopl 42(%rax, %rax)
+ leaq 0(%rip), %rcx
+ .reloc .-4, R_X86_64_PC32, .rodata.cst4
+ movl -4(%rcx), %eax
+ subl $0x3020100, %eax
+ ret
+.section .rodata.cst4, "aM", @progbits, 4
+.long 0x3020100
+"""
+
+COMPACT = """
+#include <cstdio>
+#include <vector>
+struct A { virtual ~A() {} virtual int f() { return 1; } };
+struct B : A { int f() override { return 40; } };
+static int table[] = {1, 2, 3}, *last = table+2;
+int main() {
+    std::vector<A *> v{new A, new B};
+    int n = *last-2;
+    for (A *a : v) n += a->f();
+    try { if (n == 42) throw 3; } catch (int e) { std::printf("%d %d\\n", n, e); }
+    for (A *a : v) delete a;
+}
 """
 
 # Rust makes tables of the distances from the table to merged strings.
@@ -380,6 +410,25 @@ def folds(bench, check, clang, where):
                         check(out, [*args, "--icf=safe"], failure="shares its address")
 
 
+def spare(bench, check, clang, where):
+    """Functions that have to be kept although nothing refers to them, and that --icf can still fold."""
+    source, obj = where/"spare.c", where/"spare.o"
+    source.write_text("".join(f"__attribute__((used, retain)) static int {n}(int n) {{ return n*0x1234567; }}\n" for n in ("one", "two"))
+                      + "int main(void) { return 0; }\n")
+    run(clang, "-O2", "-ffunction-sections", "-fPIE", "-c", str(source), "-o", str(obj))
+    for who in ("lld", "bald"):
+        args = bench.argv("gcc", "-pie", str(obj), "-Wl,--gc-sections,--icf=all", "-o", str(where/who))
+        run(bench.linkers[who], *args)
+        table = symbols(str(where/who))
+        require(table["one"][0] == table["two"][0], (who, "expected one function"))
+        check(where/who, args)
+        check(where/who, [a for a in args if a != "--icf=all"], failure="has to be kept, but is not in the file")
+        good = (where/who).read_bytes()
+        bad = bytearray(good)
+        bad[good.index((0x1234567).to_bytes(4, "little"))] ^= 1
+        refuse_copies(check.tool, where/who, good, [bad], args, ["has to be kept, but is not in the file"])
+
+
 def kept(bench, check, clang, where):
     source, obj = where/"kept.c", where/"kept.o"
     source.write_text(KEPT)
@@ -468,6 +517,257 @@ int main(void) { for (int i = 0; i < count; i++) printf("%d", seen[i]); return !
             refuse_copies(check.tool, where/who, good, list(copies.values()), flavor)
 
 
+def mixed(bench, check, where):
+    """A table with read-only and writable pieces, which LLD joins by name."""
+    objects = [where/"main.o"]
+    run("gcc", "-O1", "-fPIE", "-c", "-xc", "-", "-o", str(objects[0]), source="""
+#include <stdio.h>
+extern int __start_table[], __stop_table[];
+int main(void) { for (int *p = __start_table; p < __stop_table; p++) printf("%d ", *p); return 0; }""")
+    for name, flags, words in (("none", "a", ""), ("read", "a", ".long 1"), ("write", "aw", ".long 2, 3"), ("last", "a", ".long 4")):
+        objects.append(where/f"{name}.o")
+        run("as", "-o", str(objects[-1]), source=f'.section table, "{flags}", @progbits\n{words}\n.section .note.GNU-stack, "", @progbits\n')
+    for who in ("lld", "bald"):
+        args = bench.argv("gcc", "-pie", *map(str, objects), "-o", str(where/who))
+        (where/f"{who}-bin").mkdir()
+        driver = where/f"{who}-bin"/"ld.lld"
+        driver.symlink_to(shutil.which(bench.linkers[who]) or bench.linkers[who])
+        run(driver, *args)
+        require(run(where/who) == "1 2 3 4 ", (who, "another table"))
+        flavor = ["--flavor=ld.lld", *args]
+        check(where/who, flavor)
+        good = (where/who).read_bytes()
+        table = good.index(struct.pack("<4i", 1, 2, 3, 4))
+        copies = []
+        for words in ((4, 2, 3, 1), (2, 3, 1, 4), (1, 2, 3, 5)):
+            bad = bytearray(good)
+            struct.pack_into("<4i", bad, table, *words)
+            copies.append(bad)
+        refuse_copies(check.tool, where/who, good, copies, flavor)
+
+
+def ends(bench, check, where):
+    """The end of a merged constant, where Rust stops a loop."""
+    objects = []
+    for name, source in (("main", ENDS), ("more", '.section .rodata.cst4, "aM", @progbits, 4\n.long 7, 8, 0x3020100, 9\n')):
+        objects.append(str(where/f"{name}.o"))
+        run("as", "-o", objects[-1], source=source+'.section .note.GNU-stack, "", @progbits\n')
+    for who, linker in bench.linkers.items():
+        args = bench.argv("gcc", "-pie", *reversed(objects), "-o", str(where/who))
+        run(linker, *args)
+        run(where/who)
+        check(where/who, args)
+        good = (where/who).read_bytes()
+        _, text = address(good, ".text")
+        spot = good.index(b"\x48\x8d\x0d", good.index(b"\x0f\x1f\x44\x00\x2a", text))+3
+        copies = []
+        for delta in (-4, -1, 1, 4):
+            bad = bytearray(good)
+            struct.pack_into("<i", bad, spot, struct.unpack_from("<i", good, spot)[0]+delta)
+            copies.append(bad)
+        refuse_copies(check.tool, where/who, good, copies, args, ["reference to `.rodata.cst4' differs"]*len(copies))
+
+
+def wrapped(bench, check, where):
+    """Whether --wrap reaches references in the file that defines the name. It does in LLD, but not in GNU ld."""
+    objects = []
+    for name, source in (("inner", "int f(int x) { return x+1; } int g(int x) { return f(x)*2; } int (*p)(int) = f;"),
+                         ("outer", """int printf(const char *, ...); int f(int), g(int), __real_f(int); extern int (*p)(int);
+                                      int __wrap_f(int x) { return 100+__real_f(x); }
+                                      int main(void) { printf("%d %d %d", f(1), g(1), p(1)); return 0; }""")):
+        objects.append(str(where/f"{name}.o"))
+        run("gcc", "-O1", "-fno-inline", "-fno-ipa-cp", "-fPIC", "-c", "-xc", "-", "-o", objects[-1], source=source)
+    (where/"ld.lld").symlink_to(bench.linkers["bald"])
+    linkers = {**bench.linkers, "bald": where/"ld.lld"}
+    flavors = {"gnu": [], "reference": [], "lld": ["--flavor=ld.lld"], "bald": ["--flavor=ld.lld"]}
+    args = {who: bench.argv("gcc", "-pie", *objects, "-Wl,--wrap=f", "-o", str(where/who)) for who in linkers}
+    for who, linker in linkers.items():
+        run(linker, *args[who])
+        require(run(where/who) == ("102 204 102" if flavors[who] else "102 4 2"), (who, "another function"))
+        check(where/who, [*flavors[who], *args[who]])
+        check(where/who, [*([] if flavors[who] else ["--flavor=ld.lld"]), *args[who]], failure="two addresses")
+    ours = where/"ours"
+    run(bench.linkers["reference"], "--flavor=ld.lld", *[a if a != str(where/"reference") else str(ours) for a in args["reference"]])
+    require(run(ours) == "102 204 102", "our own linker in LLD's mode")
+
+
+def followers(bench, check, where):
+    """A table with SHF_LINK_ORDER has the order of the functions that its pieces belong to, as XRay's index does."""
+    objects = [str(where/"main.o")]
+    # Only the table leads to the last one.
+    names = "one", "two", "three", "four"
+    run("gcc", "-O1", "-fPIE", "-c", "-xc", "-", "-o", objects[0], source="""
+#include <stdio.h>
+extern long __start_index[], __stop_index[], __start_where[], __stop_where[];
+int one(void), two(void), three(void);
+int main(void) { for (long *p = __start_index; p < __stop_index; p++) printf("%ld ", *p); return one()+two()+three() != 6 || __stop_where-__start_where < 3; }""")
+    for i, name in enumerate(names, 1):
+        objects.append(str(where/f"{name}.o"))
+        part = ".text.hot."+name if i == 3 else ".text."+name
+        run("as", "-o", objects[-1], source=f"""
+.section {part}, "ax", @progbits
+.globl {name}
+{name}: mov ${i}, %eax
+ ret
+.section index, "ao", @progbits, {part}
+.quad {i}
+.section where, "ao", @progbits, {part}
+.quad {name}-.
+.section .note.GNU-stack, "", @progbits
+""")
+    (where/"order").write_text("three\ntwo\n")
+    for who in ("gnu", "lld", "bald"):
+        (where/f"{who}-bin").mkdir()
+        driver = where/f"{who}-bin"/("ld.bfd" if who == "gnu" else "ld.lld")
+        driver.symlink_to(shutil.which(bench.linkers[who]) or bench.linkers[who])
+        orders = [[], ["-Wl,--symbol-ordering-file="+str(where/"order")]]
+        for ordered in orders[:1] if who == "gnu" else orders:
+            out = where/f"{who}{len(ordered)}"
+            args = bench.argv("gcc", "-pie", *objects, *ordered, "-o", str(out))
+            run(driver, *args)
+            places = symbols(str(out))
+            wanted = [i for _, i in sorted((places[n][0], i) for i, n in enumerate(names, 1))]
+            require((wanted != [1, 2, 3, 4] or who != "gnu" and not ordered) and run(out) == "".join(f"{i} " for i in wanted), (who, wanted))
+            flavor = [*([] if who == "gnu" else ["--flavor=ld.lld"]), *args]
+            check(out, flavor)
+            good = out.read_bytes()
+            table = good.index(struct.pack("<4q", *wanted))
+            copies = []
+            for other in itertools.permutations(range(1, 5)):
+                if list(other) != wanted:
+                    bad = bytearray(good)
+                    struct.pack_into("<4q", bad, table, *other)
+                    copies.append(bad)
+            refuse_copies(check.tool, out, good, copies, flavor, ["(index): changed contents"]*len(copies))
+
+
+def coincidence(bench, check, where):
+    """A distance can lead to the operand of a call, which looks like a jump if its first byte is 0xe9."""
+    obj = where/"coincidence.o"
+    run("as", "-o", str(obj), source="""
+.globl main, far
+.text
+main: lea table(%rip), %rax
+ xor %eax, %eax
+ ret
+.section .text.caller, "ax", @progbits
+caller: call far
+ ret
+.skip 0xe8, 0xcc
+far: ret
+.section .rodata.table, "a", @progbits
+table: .long caller+1-., caller-.
+.section .note.GNU-stack, "", @progbits
+""")
+    for who, linker in bench.linkers.items():
+        args = bench.argv("gcc", "-pie", str(obj), "-o", str(where/who))
+        run(linker, *args)
+        good = (where/who).read_bytes()
+        call = good.index(b"\xe8\xe9\0\0\0\xc3")
+        check(where/who, args)
+        copies = []
+        for spot in (call, call+1, call+5):
+            bad = bytearray(good)
+            bad[spot] ^= 1
+            copies.append(bad)
+        refuse_copies(check.tool, where/who, good, copies, args)
+
+
+def loader(bench, check, where):
+    """No interpreter, weak names, `-z retpolineplt`, sizes that the loader fills in, and scripts in place of libraries."""
+    drivers = {}
+    for who in ("gnu", "lld", "bald", "bald-gnu"):
+        (where/f"{who}-bin").mkdir()
+        drivers[who] = where/f"{who}-bin"/("ld.bfd" if who in ("gnu", "bald-gnu") else "ld.lld")
+        drivers[who].symlink_to(shutil.which(bench.linkers[who.split("-")[0]]) or bench.linkers[who.split("-")[0]])
+
+    def flavor(who):
+        return ["--flavor=ld.lld"] if who in ("lld", "bald") else []
+
+    def compile_(name, code, cc="gcc"):
+        obj = str(where/f"{name}.o")
+        if cc == "as":
+            run("as", "-o", obj, source=code+'\n.section .note.GNU-stack, "", @progbits\n')
+        else:
+            run(cc, "-O1", "-fPIE", "-c", "-xc", "-", "-o", obj, source=code)
+        return obj
+    # GNU ld names a loader that Linux does not have.
+    bare = compile_("bare", ".globl _start\n_start: lea word(%rip), %rax\n ret\n.data\nword: .quad word", "as")
+    for who, driver in drivers.items():
+        out = where/f"{who}-bare"
+        run(driver, "-pie", bare, "-o", str(out))
+        check(out, [*flavor(who), "-pie", bare])
+        check(out, [*flavor(who), "-pie", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", bare], failure="different interpreter")
+    weak = compile_("weak", """extern int maybe(void) __attribute__((weak)), datum __attribute__((weak));
+        int (*f)(void) = maybe, *d = &datum;
+        int main(void) { return (maybe ? maybe() : 0)+(f != 0)+(d != 0)+(&datum != 0); }""")
+    for who, driver in drivers.items():
+        for yes, no in (("dynamic", "nodynamic"), ("nodynamic", "dynamic")):
+            out = where/f"{who}-{yes}"
+            args = bench.argv("gcc", "-pie", weak, f"-Wl,-z,{yes}-undefined-weak", "-o", str(out))
+            run(driver, *args)
+            run(out)
+            check(out, [*flavor(who), *args])
+            if yes == "dynamic":
+                check(out, [*flavor(who), *(a.replace("dynamic-undefined", "nodynamic-undefined") for a in args)],
+                      failure="differs")
+    calls = compile_("calls", """#include <stdio.h>
+        #include <stdlib.h>
+        int main(void) { void *p = malloc(3); puts("x"); free(p); return p == 0; }""")
+    for who in ("lld", "bald"):
+        for binding in ("now", "lazy"):
+            out = where/f"{who}-{binding}"
+            args = bench.argv("gcc", "-pie", calls, f"-Wl,-z,retpolineplt,-z,{binding}", "-o", str(out))
+            run(drivers[who], *args)
+            require(run(out) == "x\n", (who, binding, "wrong output"))
+            check(out, ["--flavor=ld.lld", *args])
+            # A file with ordinary entries is wrong for this command.
+            plain = [str(where/"plain") if x == str(out) else x for x in bench.argv("gcc", "-pie", calls, f"-Wl,-z,{binding}", "-o", str(out))]
+            run(drivers[who], *plain)
+            check(where/"plain", ["--flavor=ld.lld", *args], failure="invalid PLT entry")
+            good = out.read_bytes()
+            (_, at), size = address(good, ".plt"), sections(good)[".plt"][1]
+            copies = []
+            for spot in range(at, at+size):
+                if good[spot] != 0xcc:
+                    bad = bytearray(good)
+                    bad[spot] ^= 1
+                    copies.append(bad)
+            require(len(copies) > 50, (who, binding, "expected code"))
+            refuse_copies(check.tool, out, good, copies, ["--flavor=ld.lld", *args])
+    # A script in place of a library can include others, and check a number.
+    run("gcc", "-shared", "-fPIC", "-xc", "-", "-o", str(where/"libreal.so"), source="int real(void) { return 5; }")
+    asks = compile_("asks", "int real(void); int main(void) { return real()-5; }")
+    (where/"more.ld").write_text("INPUT(-lreal)\n")
+    for name, text in (("includes", "INCLUDE more.ld\n"), ("asserts", 'INPUT(-lreal)\nASSERT(1, "never")\n'), ("fails", 'ASSERT(0, "a false assertion")\n')):
+        (where/f"lib{name}.so").write_text(text)
+    for who, driver in {**drivers, "reference": bench.linkers["reference"]}.items():
+        for name in ("includes", "asserts"):
+            out = where/f"{who}-{name}"
+            args = bench.argv("gcc", "-pie", asks, f"-L{where}", "-l"+name, f"-Wl,-rpath,{where}", "-o", str(out))
+            run(driver, *args)
+            run(out)
+            check(out, [*flavor(who), *args])
+            check(out, [a.replace("-l"+name, "-lfails") for a in args], failure="a false assertion")
+    run("gcc", "-shared", "-fPIC", "-xc", "-", "-o", str(where/"liblarge.so"), source="char large[100] = {1}; char other[100];")
+    sized = compile_("sized", ".globl main\nmain: mov size(%rip), %eax\n sub $100, %eax\n ret\n.data\nsize: .quad large@SIZE", "as")
+    for who, driver in drivers.items():
+        out = where/f"{who}-sized"
+        args = bench.argv("gcc", "-no-pie", sized, str(where/"liblarge.so"), "-o", str(out))
+        run(driver, *args)
+        run(out)
+        check(out, [*flavor(who), *args])
+        good = out.read_bytes()
+        table, size = sections(good)[".rela.dyn"]
+        row, = [p for p in range(table, table+size, 24) if struct.unpack_from("<I", good, p+8)[0] == 33]
+        copies = []
+        for spot in (row, row+8, row+12, row+16):
+            bad = bytearray(good)
+            bad[spot] ^= 1
+            copies.append(bad)
+        refuse_copies(check.tool, out, good, copies, [*flavor(who), *args])
+
+
 def starts(bench, check, where):
     """Addresses that the command gives to sections, and a program without an entry symbol."""
     obj = where/"starts.o"
@@ -518,6 +818,80 @@ def starts(bench, check, where):
     bad = bytearray(good)
     struct.pack_into("<Q", bad, 24, struct.unpack_from("<Q", good, 24)[0]+1)
     refuse_copies(check.tool, out, good, [bad], [str(unnamed)])
+
+
+def leb(value):
+    """Signed LEB128."""
+    out = bytearray()
+    while not -64 <= value < 64:
+        out.append(value & 127 | 128)
+        value >>= 7
+    return bytes([*out, value & 127])
+
+
+def compact(data):
+    """Rewrite the RELA tables of an object as CREL, as `clang -Wa,--crel` does from version 19 on."""
+    data = bytearray(data)
+    headers, = struct.unpack_from("<Q", data, 40)
+    for p in range(headers, headers+64*struct.unpack_from("<H", data, 60)[0], 64):
+        if struct.unpack_from("<I", data, p+4)[0] != 4:
+            continue
+        start, size = struct.unpack_from("<QQ", data, p+24)
+        rows = [struct.unpack_from("<QIIq", data, q) for q in range(start, start+size, 24)]
+        # The number of rows, and that they have addends.
+        header, out = len(rows)*8+4, bytearray()
+        while header > 127:
+            out.append(header & 127 | 128)
+            header >>= 7
+        out.append(header)
+        old = [0, 0, 0, 0]
+        for at, code, symbol, addend in rows:
+            step = at-old[0] & (1 << 64)-1
+            flags = (symbol != old[1]) | (code != old[2]) << 1 | (addend != old[3]) << 2
+            first = (step & 15) << 3 | flags
+            step >>= 4
+            out.append(first | 128 if step else first)
+            while step:
+                out.append(step & 127 | (128 if step > 127 else 0))
+                step >>= 7
+            for new, last in ((symbol, old[1]), (code, old[2]), (addend, old[3])):
+                if new != last:
+                    out += leb(new-last)
+            old = [at, symbol, code, addend]
+        struct.pack_into("<I", data, p+4, 0x40000014)
+        struct.pack_into("<QQ", data, p+24, len(data), len(out))
+        struct.pack_into("<QQ", data, p+48, 1, 1)
+        data += out
+    return bytes(data)
+
+
+def crel(bench, check, clang, where):
+    """The compact relocations that Chrome's objects have."""
+    (where/"a.cc").write_text(COMPACT)
+    run(clang if clang.endswith("++") else clang+"++", "-O1", "-fPIE", "-c", str(where/"a.cc"), "-o", str(where/"plain.o"))
+    (where/"packed.o").write_bytes(compact((where/"plain.o").read_bytes()))
+    for who in ("lld", "bald", "reference"):
+        out = where/who
+        plain, packed = (bench.argv("g++", "-pie", str(where/f"{n}.o"), "-o", str(out)) for n in ("plain", "packed"))
+        # Older versions of LLD do not read them. The program is the same either way.
+        run(bench.linkers[who], *(plain if who == "lld" else packed))
+        require(run(out) == "42 3\n", (who, "wrong output"))
+        flavor = [] if who == "reference" else ["--flavor=ld.lld"]
+        check(out, [*flavor, *packed])
+        good = out.read_bytes()
+        place, text = address(good, ".text")
+        call = good.index(b"\xe8", symbols(str(out))["main"][0]-place+text)
+        bad = bytearray(good)
+        bad[call+1] ^= 1
+        refuse_copies(check.tool, out, good, [bad], [*flavor, *packed])
+    # A row that names a symbol which the object does not have, and a table that ends too early.
+    data = (where/"packed.o").read_bytes()
+    headers, = struct.unpack_from("<Q", data, 40)
+    row = next(p for p in range(headers, len(data), 64) if struct.unpack_from("<I", data, p+4)[0] == 0x40000014)
+    short = bytearray(data)
+    struct.pack_into("<Q", short, row+32, struct.unpack_from("<Q", data, row+32)[0]-1)
+    (where/"packed.o").write_bytes(short)
+    run(check.tool, where/"bald", "--flavor=ld.lld", *packed, failure="CREL")
 
 
 def rust(bench, check, where):
@@ -677,10 +1051,18 @@ def main():
                 pool.submit(operands, bench, check, folder("operands")),
                 pool.submit(tables, bench, check, folder("tables")),
                 pool.submit(folds, bench, check, options.clang, folder("folds")),
+                pool.submit(spare, bench, check, options.clang, folder("spare")),
                 pool.submit(kept, bench, check, options.clang, folder("kept")),
                 pool.submit(empty, bench, check, options.clang, folder("empty")),
                 pool.submit(members, bench, check, folder("members")),
+                pool.submit(mixed, bench, check, folder("mixed")),
+                pool.submit(ends, bench, check, folder("ends")),
+                pool.submit(wrapped, bench, check, folder("wrapped")),
+                pool.submit(followers, bench, check, folder("followers")),
+                pool.submit(coincidence, bench, check, folder("coincidence")),
+                pool.submit(loader, bench, check, folder("loader")),
                 pool.submit(starts, bench, check, folder("starts")),
+                pool.submit(crel, bench, check, options.clang, folder("crel")),
                 pool.submit(rust, bench, check, folder("rust"))]
         special = len(jobs)
         models = [pool.submit(*job) for job in threads(bench, check, options.clang, folder("threads"))]

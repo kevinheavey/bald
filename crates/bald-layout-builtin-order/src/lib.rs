@@ -125,16 +125,17 @@ fn abi_tie_rank<const LLD: bool>(section: &OutputSection) -> u8 {
         return 8;
     }
     match section.name.as_ref() {
-        // Keep the TOC directly after the GOT, within reach of GOT+0x8000.
         b".ctors" if !LLD => 1,
         b".dtors" if !LLD => 2,
         b".jcr" if !LLD => 3,
-        b".got" => 1,
-        b".got2" => 2,
-        b".toc" => 3,
-        // glibc's dladdr takes a function's address for a descriptor's only
-        // where that is above `.dynamic`.
+        // Ahead of the GOT, as in GNU ld's script, but not first: glibc's
+        // dladdr takes a function's address for a descriptor's only where
+        // that is above `.dynamic`.
         b".opd" if !LLD => 4,
+        // Keep the TOC directly after the GOT, within reach of GOT+0x8000.
+        b".got" => 5,
+        b".got2" => 6,
+        b".toc" => 7,
         // lld makes its build ID, memtag, package and property notes after
         // every input section, in that order. Input package notes retain
         // their input order; the property note is last, so a
@@ -154,7 +155,7 @@ fn key_for<const LLD: bool>(section: &OutputSection, machine: u16) -> (u32, bool
     // Small-PIC loads address resolver slots from Page(.got) with an
     // unsigned displacement: even a multi-page .igot must follow .got.
     if machine == bald_elf_types::EM_AARCH64 && rank == 34 && ifunc_slots(&section.name) {
-        tie = 2;
+        tie = 6;
     }
     (bald_layout_default_names::small_rank(&section.name, machine, LLD, rank), nobits, tie)
 }

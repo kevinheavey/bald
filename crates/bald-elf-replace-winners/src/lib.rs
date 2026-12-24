@@ -162,7 +162,7 @@ pub fn settle<'a>(
             read.push((key, data));
         }
     }
-    let bytes = read.iter().map(|(_, data)| data.len());
+    let bytes = read.iter().map(|&(_, data)| data);
     bald_elf_replace_moves::sooner_bytes((image, shelf.loaded), "a first copy", (bytes, changed))?;
     for (key, data) in &read {
         bald_elf_replace_moves::adopt(par, shelf.loaded, image, shelf.state, changed, key, data, &shelf.copies)?;
@@ -244,7 +244,7 @@ fn overtaken<'a>(
             continue;
         }
         let data = bald_elf_replace_drops::object(shelf, &key).ok_or("an object with a first copy is unreadable")?;
-        let bytes = std::iter::once(data.len());
+        let bytes = std::iter::once(data);
         bald_elf_replace_moves::sooner_bytes((image, shelf.loaded), "a first copy", (bytes, changed))?;
         // Only the copy is added: what the image has of the object stays.
         let object = Object::parse_in(par, data, &shelf.copies)?;
@@ -480,7 +480,7 @@ pub fn competitors<'a>(
     bald_elf_replace_moves::sooner_bytes(
         (image, shelf.loaded),
         "weak definitions",
-        (selected.clone().map(|h| h.data.len()), changed),
+        (selected.clone().map(|h| h.data), changed),
     )?;
     for h in selected {
         bald_elf_replace_moves::adopt(par, shelf.loaded, image, shelf.state, changed, &h.key, h.data, &shelf.copies)?;

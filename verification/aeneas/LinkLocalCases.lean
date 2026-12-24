@@ -25,16 +25,16 @@ theorem no_target (row : obj.symbols.val[index.val]? = some sym)
     (read : ObjectFile.impl.sym_real_section obj index = ok none) :
     evaluate l file obj index = ok (0#u64,none,false) := by
   by_cases nz : sym.st_shndx.val = 0 <;>
-    simp [evaluate,read,Slice.index_usize,row,Sym.impl.is_undef,SHN_UNDEF,nz,
-      core.option.Option.is_some,core.option.Option.is_some_and,Sym.impl.is_abs,SHN_ABS,abs]
+    simp [evaluate,Locals.placed,frame_label,read,Slice.index_usize,row,Sym.impl.is_undef,SHN_UNDEF,nz,
+      core.option.Option.is_none,core.option.Option.is_some_and,Sym.impl.is_abs,SHN_ABS,abs]
 
 theorem no_cell {s : SectionId} (row : obj.symbols.val[index.val]? = some sym)
     (nz : sym.st_shndx.val ≠ 0) (abs : sym.st_shndx.val ≠ 65521)
     (read : ObjectFile.impl.sym_real_section obj index = ok (some s))
     (table : l.placements.val[file.val]? = some r) (missing : r.val[s.val]? = none) :
     evaluate l file obj index = ok (0#u64,none,false) := by
-  simp [evaluate,read,Slice.index_usize,row,Sym.impl.is_undef,SHN_UNDEF,nz,
-    SectionId.impl.index,table,core.slice.Slice.get,missing,core.option.Option.is_some,
+  simp [evaluate,Locals.placed,frame_label,read,Slice.index_usize,row,Sym.impl.is_undef,SHN_UNDEF,nz,
+    SectionId.impl.index,table,core.slice.Slice.get,missing,core.option.Option.is_none,
     core.option.Option.is_some_and,Sym.impl.is_abs,SHN_ABS,abs]
 
 /-- The result and flags depend on one row and the output bases.

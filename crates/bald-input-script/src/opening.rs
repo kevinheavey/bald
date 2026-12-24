@@ -1,6 +1,6 @@
 use crate::{ImplicitScript, ProvidePhase};
 pub fn inherit(scripts: &mut [ImplicitScript], inherited: bool, lld: bool) -> bool {
-    let after = !lld && (inherited || scripts.iter().any(|script| script.sections.is_some()));
+    let after = !lld && (inherited || scripts.iter().any(crate::ImplicitScript::places_sections));
     if after {
         for script in scripts {
             script.opening_phase = ProvidePhase::AfterDefault;
@@ -73,7 +73,7 @@ pub fn record(slot: &mut Option<Box<crate::CliScriptOrder>>, script: &crate::Imp
             start: script.scan_group.as_ref().map_or(position, |g| g.start),
             order: 2 * script.position.0 as u64 + 1,
             group: script.scan_group.is_some(),
-            deferred: script.sections.is_some(),
+            deferred: script.places_sections(),
         });
         records.definitions.push((assign.name.as_bytes().to_vec(), position, assign.provide));
     }
@@ -83,7 +83,7 @@ pub fn record(slot: &mut Option<Box<crate::CliScriptOrder>>, script: &crate::Imp
             start: script.scan_group.as_ref().map_or(script.load_position.0, |g| g.start),
             order: 2 * script.position.0 as u64 + 1,
             group: script.scan_group.is_some(),
-            deferred: script.sections.is_some(),
+            deferred: script.places_sections(),
         });
         records.externs.push((name.clone(), script.load_position.0));
     }

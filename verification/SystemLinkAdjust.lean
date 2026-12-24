@@ -52,9 +52,9 @@ def adjust (o : Options) (r : Resolved) : Result Resolved := do
     if g.owner == .undefined && (o.tolerant || o.ignored.contains g.name) then {g with strong := false} else g
   return {r with globals}
 
-/-- The names that `adjust` turns into weak ones. -/
-def overlooked (o : Options) (r : Resolved) : List String :=
-  (r.globals.toList.filter fun g => g.owner == .undefined && g.strong && g.regular && o.tolerant).map (·.name)
+/-- The names without a definition, for a message about each. -/
+def overlooked (r : Resolved) : List String :=
+  (r.globals.toList.filter fun g => g.owner == .undefined && g.strong && g.regular).map (·.name)
 
 /-- Without STB_GNU_UNIQUE, dlclose can unload the library. -/
 def plain (o : Options) (f : ObjectFile) : ObjectFile :=

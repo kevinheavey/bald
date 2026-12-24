@@ -157,10 +157,10 @@ pub fn assign_addresses<'link>(
         && options.sections.section_start.iter().any(|(name, _)| name == ".text")
         && !layout.sections.outsecs.iter().any(|s| s.name.as_ref() == b".text" && s.size != 0))
     .then(|| {
-        let arch = target.arch;
-        let base = image.image_base.unwrap_or_else(|| {
-            if image.pie || image.shared { 0 } else { arch.default_image_base().max(target.page_size) }
-        });
+        let (arch, page) = (target.arch, if image.magic == Default::default() { target.page_size } else { 0 });
+        let base = image
+            .image_base
+            .unwrap_or_else(|| if image.pie || image.shared { 0 } else { arch.default_image_base().max(page) });
         base + if image.headerless {
             0
         } else {

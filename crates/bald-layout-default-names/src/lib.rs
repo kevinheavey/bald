@@ -216,7 +216,11 @@ pub fn small_name(name: &[u8], machine: u16, shared: bool, lld: bool) -> Option<
         return Some(if shared { b".sbss" } else { b".sbss2" });
     }
     let rest = name.strip_prefix(b".gnu.linkonce.")?;
-    match rest.split(|&byte| byte == b'.').next()? {
+    let kind = match rest.iter().position(|&byte| byte == b'.') {
+        Some(end) => &rest[..end],
+        None => rest,
+    };
+    match kind {
         b"s" => Some(b".sdata"),
         b"sb" => Some(b".sbss"),
         b"s2" => Some(if shared { b".sdata" } else { b".sdata2" }),

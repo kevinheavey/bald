@@ -1,4 +1,4 @@
-use bald_codeview_types::{FIRST, Index, Space, Table, merge_records_seeded, parse_record};
+use bald_codeview_types::{FIRST, Index, Space, Table, merge_records_after, parse_record};
 
 #[test]
 fn cycle_fallback_finishes_active_ancestors_and_reuses_seeded_dependencies() {
@@ -14,11 +14,8 @@ fn cycle_fallback_finishes_active_ancestors_and_reuses_seeded_dependencies() {
     let records: Vec<_> = raw.iter().map(|r| parse_record(r, &mut refs).unwrap()).collect();
     let mut table = Table::default();
     let prefix = Index { space: Space::Type, value: table.insert(&raw[0]).unwrap() };
-    let map = merge_records_seeded(&records, &refs, None, &mut table, &mut Table::default(), &[prefix]).unwrap();
-    assert_eq!(
-        map.iter().map(|index| index.value).collect::<Vec<_>>(),
-        [FIRST, FIRST + 3, FIRST + 1, FIRST + 2, FIRST + 3]
-    );
+    let map = merge_records_after(&[prefix], &records[1..], &refs, &mut table, &mut Table::default(), &[]).unwrap();
+    assert_eq!(map.iter().map(|index| index.value).collect::<Vec<_>>(), [FIRST + 3, FIRST + 1, FIRST + 2, FIRST + 3]);
 }
 
 #[test]
@@ -50,7 +47,8 @@ fn a_removed_seed_cannot_be_emitted_as_a_type_reference() {
     let mut types = Table::default();
     let mut ids = Table::default();
     for result in [
-        merge_records_seeded(&records, &refs, None, &mut types, &mut ids, &[removed]),
+        merge_records_after(&[removed], &records[1..], &refs, &mut types, &mut ids, &[]),
+        merge_records_after(&[], &records, &refs, &mut types, &mut ids, &[(0, removed)]),
         merge_records_known(&records, &refs, None, &mut types, &mut ids, &[Some(removed), None]),
     ] {
         assert_eq!(result.unwrap_err().to_string(), "removed CodeView type referenced");

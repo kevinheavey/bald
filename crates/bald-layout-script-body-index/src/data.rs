@@ -92,6 +92,7 @@ pub fn evaluate_current(
         body: &rustc_hash::FxHashMap::default(),
         asserts: Some(&effects.assertions),
         outsecs,
+        names: &effects.names,
         placed,
         regions,
         prev: inputs.previous_sections,
@@ -134,13 +135,14 @@ pub fn needs_lma(output: &bald_script_sections::OutputSection) -> bool {
 }
 pub type SegmentBounds = (Option<(u64, u64)>, Option<(u64, u64, u64)>);
 
-/// Evaluation effects shared by every environment in one script pass.
+/// What every environment in one script pass shares: evaluation effects, and the index of output names.
 #[derive(Default)]
 pub struct EvaluationEffects {
     pub relro_end: std::cell::Cell<Option<(u64, u64, u64)>>,
     pub data_segment: std::cell::Cell<Option<(u64, u64)>>,
     pub headers_used: std::cell::Cell<bool>,
     pub assertions: RefCell<Vec<Vec<u8>>>,
+    pub names: bald_layout_script_empty::names::SectionNames,
 }
 
 impl EvaluationEffects {

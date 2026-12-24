@@ -20,6 +20,7 @@ bald-elf-replace-drops.workspace = true
 bald-elf-replace-old.workspace = true
 bald-elf-replace.workspace = true
 bald-elf-replace-image.workspace = true
+bald-elf-replace-unbind.workspace = true
 bald-elf-replace-inputs.workspace = true
 bald-elf-replace-inputs-tables.workspace = true
 bald-elf-types.workspace = true

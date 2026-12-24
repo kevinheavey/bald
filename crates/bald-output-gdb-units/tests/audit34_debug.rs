@@ -42,6 +42,6 @@ fn offset_pairs_from_a_zero_tombstoned_base_are_not_indexed() {
         die_offset: 0,
         end_offset: info.len(),
     };
-    let ranges = bald_output_gdb_units::reuse::ranges(&sections, &unit, None).unwrap();
+    let ranges = bald_output_gdb_units::reuse::ranges(&sections, &unit, &Default::default(), None).unwrap();
     assert_eq!(ranges, [(0x40_1000, 0x40_1003)]);
 }

@@ -445,6 +445,12 @@ pub fn pe_emulation(name: &str) -> bool {
     matches!(name, "i386pep" | "i386pe" | "arm64pe" | "arm64ecpe" | "thumb2pe")
 }
 
+/// Whether a command line is for link.exe, by its program's name or `-flavor`.
+#[cold]
+pub fn is_link_exe(program: Option<&OsStr>, args: &[&str]) -> bool {
+    driver(program, args, false) == Driver::Coff
+}
+
 fn driver(program: Option<&OsStr>, args: &[&str], pe_frontend: bool) -> Driver {
     let origin = ProgramDriver::for_program(program);
     selected_driver(origin, args, select_pe(origin, args, default_pe_for_program(program, pe_frontend)))

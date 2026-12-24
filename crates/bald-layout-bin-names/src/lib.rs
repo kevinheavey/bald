@@ -77,7 +77,10 @@ fn section_prefix(name: &[u8], prefix: &[u8]) -> bool {
 /// so null and -1 sentinels never become array function pointers.
 #[inline(always)]
 pub fn output_name_from<'link>(obj_name: &str, name: &'link [u8]) -> &'link [u8] {
-    folded_legacy_name(obj_name, name).unwrap_or_else(|| output_name(name))
+    match folded_legacy_name(obj_name, name) {
+        Some(folded) => folded,
+        None => output_name(name),
+    }
 }
 /// The init/fini array a legacy `.ctors`/`.dtors` input folds into, unless
 /// it is a crtbegin/crtend terminator.
@@ -170,44 +173,41 @@ pub fn kept_text_group(suffix: &[u8]) -> u8 {
     };
     if section_prefix(suffix, stem) { group } else { 0 }
 }
+/// The kept `.ltext.hot`-style prefix of a `.ltext` name.
+#[inline(always)]
+fn kept_large_prefix(name: &[u8]) -> Option<&'static [u8]> {
+    const KEPT: [&[u8]; 6] =
+        [b".ltext.hot", b".ltext.unknown", b".ltext.unlikely", b".ltext.startup", b".ltext.exit", b".ltext.split"];
+    let group = kept_text_group(name.strip_prefix(b".ltext.")?);
+    group.checked_sub(1).map(|index| KEPT[index as usize])
+}
+/// The outputs which only LLD-mode links have.
+#[inline(always)]
+fn lld_output_name(name: &[u8], keep_text_prefix: bool) -> Option<&[u8]> {
+    match name.get(1) {
+        Some(b'l') if section_prefix(name, b".ltext") => {
+            let kept = if keep_text_prefix { kept_large_prefix(name) } else { None };
+            Some(kept.unwrap_or(b".ltext"))
+        }
+        Some(b'c') if section_prefix(name, b".ctors") => Some(b".ctors"),
+        Some(b'd') if section_prefix(name, b".dtors") => Some(b".dtors"),
+        Some(b'g') if name.starts_with(b".gnu.linkonce.") => Some(name),
+        Some(b'b') if section_prefix(name, b".bss.rel.ro") => Some(b".bss.rel.ro"),
+        _ => None,
+    }
+}
 /// The output section of an input section no script places: its built-in
 /// name, or with `keep_text_prefix` the kept `.text.hot`-style prefix.
 #[inline(always)]
 pub fn orphan_output_name<'link>(obj_name: &str, name: &'link [u8], keep_text_prefix: bool, lld: bool) -> &'link [u8] {
     let name = if lld { name } else { bald_layout_default_names::gnu_extra_output_name(name) };
-    if lld && name.get(1) == Some(&b'l') && section_prefix(name, b".ltext") {
-        if keep_text_prefix {
-            for stem in [
-                b".ltext.hot".as_slice(),
-                b".ltext.unlikely",
-                b".ltext.startup",
-                b".ltext.exit",
-                b".ltext.split",
-                b".ltext.unknown",
-            ] {
-                if section_prefix(name, stem) {
-                    return stem;
-                }
-            }
-        }
-        return b".ltext";
+    if lld && let Some(output) = lld_output_name(name, keep_text_prefix) {
+        return output;
     }
-    if lld && name.get(1) == Some(&b'c') && section_prefix(name, b".ctors") {
-        return b".ctors";
+    if keep_text_prefix && let Some(kept) = kept_text_prefix(name) {
+        return kept;
     }
-    if lld && name.get(1) == Some(&b'd') && section_prefix(name, b".dtors") {
-        return b".dtors";
-    }
-    if lld && name.starts_with(b".gnu.linkonce.") {
-        return name;
-    }
-    if lld && name.get(1) == Some(&b'b') && section_prefix(name, b".bss.rel.ro") {
-        return b".bss.rel.ro";
-    }
-    match keep_text_prefix.then(|| kept_text_prefix(name)).flatten() {
-        Some(kept) => kept,
-        None => output_name_from(obj_name, name),
-    }
+    output_name_from(obj_name, name)
 }
 /// How the link names an orphan's output section: GNU ld renames nothing
 /// under a replacing `SECTIONS` script, and otherwise (no script, or an

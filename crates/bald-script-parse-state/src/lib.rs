@@ -402,6 +402,8 @@ pub struct State {
     /// INCLUDEd files read so far. Files that each include the next one twice
     /// are read 2^depth times.
     pub included: usize,
+    /// No bracket expression closes in this file (`included`, `include_depth`) from this position on.
+    pub unclosed_class: Option<((usize, usize), usize)>,
     /// The `TARGET` in force for the files INPUT and GROUP name next.
     pub input_target: InputTarget,
     /// The last `ENTRY(symbol)`, at top level or inside SECTIONS, where GNU
@@ -797,6 +799,10 @@ impl<'a> Parser<'a> {
     }
     /// Probe an unquoted keyword without allocating a temporary name.
     pub fn unquoted_word_is(&mut self, word: &str) -> bool {
+        // An error would count the lines up to here.
+        if !self.peek().is_some_and(|byte| byte == b'"' || pattern_char(byte)) {
+            return false;
+        }
         self.token_bytes(pattern_char, "a name")
             .is_ok_and(|bytes| bytes == word.as_bytes() && self.src[self.pos - 1] != b'"')
     }
@@ -825,7 +831,7 @@ impl<'a> Parser<'a> {
             && !(COMMENTS && self.src[self.pos..].starts_with(b"/*"))
         {
             if self.src[self.pos] == b'[' && scan_classes {
-                if let Some(len) = bald_symbol_pattern::character_class_len(&self.src[self.pos..]) {
+                if let Some(len) = self.class_len() {
                     self.pos += len;
                     continue;
                 }
@@ -838,6 +844,18 @@ impl<'a> Parser<'a> {
             return Err(self.expected(what));
         }
         Ok(&self.src[start..self.pos])
+    }
+    /// The length of the bracket expression at `pos`, if it closes.
+    fn class_len(&mut self) -> Option<usize> {
+        let (file, rest) = ((self.st.included, self.st.include_depth), &self.src[self.pos..]);
+        if self.st.unclosed_class.is_some_and(|(of, from)| of == file && from <= self.pos) {
+            return None;
+        }
+        let len = bald_symbol_pattern::character_class_len(rest);
+        if len.is_none() && !bald_symbol_pattern::may_close_class(rest) {
+            self.st.unclosed_class = Some((file, self.pos));
+        }
+        len
     }
     /// Filename token for directory and input-list directives.
     pub fn script_filename(&mut self) -> Result<std::path::PathBuf> {

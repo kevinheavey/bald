@@ -459,7 +459,7 @@ theorem range_vals (at_ : RelocTransplant → Std.U32) (t : RelocTransplant) :
 open Classical in
 theorem apart_at (at_ : RelocTransplant → Std.U32) (F : core.ops.function.FnMut Unit RelocTransplant (Std.U64 × Std.U64)) (cl : core.clone.Clone Unit)
     (call : ∀ t, F.call_mut () t = ok (range_ at_ t,())) (copy : cl.clone () = ok ()) (s : Slice RelocTransplant) :
-    bald_input_cache_fingerprint.fields.independent
+    fields.independent
       (core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorSliceIter RelocTransplant) F)
       (core.clone.CloneMap (core.clone.CloneSliceIter RelocTransplant) cl) ⟨⟨s,0⟩,()⟩ = ok (decide (s.val.Pairwise (ClearAt at_))) := by
   have walk := (core.iter.traits.iterator.Iterator.Yields.ofSlice s 0).map F () (range_ at_) (fun t _ => call t)

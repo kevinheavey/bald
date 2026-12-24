@@ -93,7 +93,7 @@ theorem place_record_ends {S : Type} (sinks : bald_layout_bin_merge_grouped.Sink
     exact ⟨x,run,trivial⟩
   · exact Ends.ret trivial
 
-theorem place_run_ends {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (quiet : Quiet sinks) (run : Slice Rec)
+theorem place_run_ends {R S : Type} (rows : bald_layout_bin_merge_grouped.Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (quiet : Quiet sinks) (run : Slice Rec)
     (sh : Std.Usize) (starts : Slice Std.Usize) (inputs : Inputs) (frags : R) (writes : ∀ slot row, Returns (rows.put frags slot row))
     (used B later : Nat) (bounded : B < 2^63) (limit : 6 * (used + run.val.length) + 8 < Std.Usize.max) (long : run.val.length + 8 ≤ Std.Usize.max)
     (tables : Slice Table) (sizes aligns : Slice Std.U64) (good : ∀ r ∈ run.val, InBounds inputs starts.val tables.val.length r)
@@ -217,30 +217,30 @@ theorem place_run_ends {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_mer
         omega
       · omega
 
-theorem place_groups_ends {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (quiet : Quiet sinks) (groups : Slice Group)
+/-- One shard's part of a batch returns, and leaves its tables ready for the next one. `used` counts the records placed before it. -/
+theorem place_groups_ends {R S : Type} (rows : bald_layout_bin_merge_grouped.Rows R) (sinks : bald_layout_bin_merge_grouped.Sink S) (quiet : Quiet sinks) (groups : Slice Group)
     (records : List (List Rec)) (sorted : List.Forall₂ Sorted records groups.val) (sh : Std.Usize) (small_ : sh.val < 32) (starts : Slice Std.Usize)
     (inputs : Inputs) (frags : R) (writes : ∀ slot row, Returns (rows.put frags slot row)) (tables : Slice Table) (sizes aligns : Slice Std.U64) (sink : S)
     (good : ∀ r ∈ records.flatten, InBounds inputs starts.val tables.val.length r) (same : sizes.val.length = tables.val.length)
-    (same' : aligns.val.length = tables.val.length) (fresh_ : ∀ sz ∈ sizes.val, sz.val = 0) (ready : ∀ t ∈ tables.val, Ready t 0)
+    (same' : aligns.val.length = tables.val.length) (used B : Nat) (bounded : B < 2^63) (ready : ∀ t ∈ tables.val, Ready t used)
     (runs : List (Slice Rec)) (parts : List.Forall₂ (fun g run => Group.shard g sh = ok run) groups.val runs)
-    (limit : 6 * (runs.flatMap (·.val)).length + 16 < Std.Usize.max) (bounded : ((runs.flatMap (·.val)).map (cost inputs)).sum < 2^63) :
-    Returns (place_groups rows sinks groups sh starts inputs tables sizes aligns frags sink) := by
+    (limit : 6 * (used + (runs.flatMap (·.val)).length) + 16 < Std.Usize.max)
+    (spent : ∀ sz ∈ sizes.val, sz.val + ((runs.flatMap (·.val)).map (cost inputs)).sum ≤ B) :
+    Ends (place_groups rows sinks groups sh starts inputs tables sizes aligns frags sink) fun x =>
+      x.1.val.length = tables.val.length ∧ x.2.1.val.length = tables.val.length ∧ x.2.2.1.val.length = tables.val.length ∧
+      (∀ t ∈ x.1.val, Ready t (used + (runs.flatMap (·.val)).length)) ∧ ∀ sz ∈ x.2.1.val, sz.val ≤ B := by
   have lens := parts.length_eq
   unfold place_groups
-  refine Returns.of (p := fun _ => True) ?_
   refine Ends.step (mid := fun it => it = ⟨groups,0⟩) ⟨_,rfl,rfl⟩ fun it eq => ?_
   subst eq
   unfold place_groups_loop
   refine Ends.loops (fun x : core.slice.iter.Iter Group × Slice Table × Slice Std.U64 × Slice Std.U64 × S × Current => ∃ k, x.1 = ⟨groups,k⟩ ∧
     k ≤ groups.val.length ∧ x.2.1.val.length = tables.val.length ∧ x.2.2.1.val.length = tables.val.length ∧ x.2.2.2.1.val.length = tables.val.length ∧
-      (∀ t ∈ x.2.1.val, Ready t ((runs.take k).flatMap (·.val)).length) ∧
-      (∀ sz ∈ x.2.2.1.val, sz.val + (((runs.drop k).flatMap (·.val)).map (cost inputs)).sum ≤ ((runs.flatMap (·.val)).map (cost inputs)).sum) ∧
+      (∀ t ∈ x.2.1.val, Ready t (used + ((runs.take k).flatMap (·.val)).length)) ∧
+      (∀ sz ∈ x.2.2.1.val, sz.val + (((runs.drop k).flatMap (·.val)).map (cost inputs)).sum ≤ B) ∧
       (x.2.2.2.2.2.input.val = 2^32 - 1 ∨ ((∃ y, inputs.name.val[x.2.2.2.2.2.input.val]? = some y ∧ y.val = x.2.2.2.2.2.name.val) ∧
         inputs.align.val[x.2.2.2.2.2.input.val]? = some x.2.2.2.2.2.align))) (fun x => groups.val.length - x.1.i) ?_
-    ⟨0,rfl,Nat.zero_le _,rfl,same,same',by simpa using ready,fun sz m => by
-      have := fresh_ sz m
-      show sz.val + (((runs.drop 0).flatMap (·.val)).map (cost inputs)).sum ≤ _
-      rw [this,List.drop_zero,Nat.zero_add],.inl rfl⟩
+    ⟨0,rfl,Nat.zero_le _,rfl,same,same',by simpa using ready,by simpa using spent,.inl rfl⟩
   rintro ⟨it,tables1,sizes1,aligns1,sink,current⟩ ⟨k,rfl,within,l1,l2,l3,ready,spent,known⟩
   dsimp only at l1 l2 l3 ready spent known
   dsimp only [uncurry]
@@ -249,7 +249,11 @@ theorem place_groups_ends {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_
   obtain ⟨keep,stop,go⟩ := next_element x next
   obtain ⟨o,rest⟩ := x
   cases o with
-  | none => exact Ends.ret trivial
+  | none =>
+    have := (stop rfl).1
+    dsimp only at this
+    rw [List.take_of_length_le (by omega)] at ready
+    exact Ends.ret ⟨l1,l2,l3,ready,fun sz m => (Nat.le_add_right _ _).trans (spent sz m)⟩
   | some g =>
     obtain ⟨at_,fwd⟩ := go g rfl
     dsimp only at at_ fwd keep ⊢
@@ -275,14 +279,14 @@ theorem place_groups_ends {R S : Type} (rows : Rows R) (sinks : bald_layout_bin_
       exact Nat.le_add_right _ _
     refine Ends.step (mid := fun r => run = r) ⟨run,cut,rfl⟩ fun r eq => ?_
     subst eq
-    refine Ends.step (place_run_ends rows sinks quiet run sh starts inputs frags writes ((runs.take k).flatMap (·.val)).length _
+    refine Ends.step (place_run_ends rows sinks quiet run sh starts inputs frags writes (used + ((runs.take k).flatMap (·.val)).length) _
       (((runs.drop (k+1)).flatMap (·.val)).map (cost inputs)).sum bounded (by omega) (by omega) tables1 sizes1 aligns1
       (fun r mr => by rw [l1]; exact good r (List.mem_flatten.mpr ⟨rs,List.mem_of_getElem? hrs,((members r).mp mr).1⟩)) current sink (by omega) (by omega) ready
       (fun sz m => by have := spent sz m; rw [here,List.map_append,List.sum_append] at this; exact this) known) fun x ⟨m1,m2,m3,m4,m5,m6⟩ => ?_
     obtain ⟨current1,tables2,sizes2,aligns2,sink1⟩ := x
     refine Ends.ret ⟨⟨k+1,by cases rest; simp_all,lt,m1.trans l1,m2.trans l1,m3.trans l1,?_,m5,m6⟩,by dsimp only; omega⟩
     dsimp only
-    rw [past,List.length_append]
+    rw [past,List.length_append,← Nat.add_assoc]
     exact m4
 
 #print axioms place_groups_ends

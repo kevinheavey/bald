@@ -105,7 +105,7 @@ impl Record {
         // (A record of 12 bytes is one from before edits' sizes were kept.)
         let bytes = path
             .as_deref()
-            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|path| bald_input_cache_io::read_regular(path).ok())
             .filter(|bytes| [12, 20].contains(&bytes.len()) || bytes.len() >= 24 && bytes.len() % 12 == 0);
         let word = |at: usize| {
             bytes.as_deref().and_then(|bytes| bytes.get(at..at + 4)?.try_into().ok()).map(u32::from_le_bytes)
@@ -153,7 +153,7 @@ impl Record {
             for outgrown in &self.outgrown {
                 bytes.extend(outgrown.object.to_le_bytes().into_iter().chain(outgrown.word().to_le_bytes()));
             }
-            let _ = std::fs::write(path, bytes);
+            let _ = bald_input_cache_io::write_regular(path, &bytes);
         }
     }
 

@@ -85,7 +85,7 @@ impl Reach {
     /// The record of the full link whose cache has `generation`, if it
     /// left one.
     pub fn read(cache: &Path, generation: &[u8; 16]) -> Option<Self> {
-        let file = std::fs::File::open(path(cache)).ok()?;
+        let file = bald_input_cache_io::open_regular::<false>(&path(cache)).ok()?;
         // SAFETY: a link replaces the record by renaming a new file over
         // it, so the bytes mapped here stay those of the file opened.
         let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;

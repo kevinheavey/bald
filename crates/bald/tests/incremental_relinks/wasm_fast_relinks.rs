@@ -194,6 +194,23 @@ fn edited_outputs_relink_and_deleted_maps_are_restored() {
     relink(&t, &[&format!("--Map={map}")], Verdict::Null);
 }
 
+/// A small map is recorded before the build goes on, which may delete it.
+#[test]
+fn a_map_deleted_as_soon_as_the_link_returns_is_restored() {
+    let Some(t) = two_objects(&[]) else { return };
+    for index in 0..12 {
+        let output = format!("out{index}.wasm");
+        let map = t.path(&format!("map{index}.txt"));
+        let flag = format!("--Map={}", map.display());
+        assert_eq!(verdict(&t.link(&output, &[&flag])), Verdict::Full);
+        let moved = map.with_extension("moved");
+        std::fs::rename(&map, &moved).unwrap();
+        let again = t.link(&output, &[&flag]);
+        assert_eq!(verdict(&again), Verdict::Null, "{}", String::from_utf8_lossy(&again.stderr));
+        assert_eq!(std::fs::read(&map).unwrap(), std::fs::read(&moved).unwrap());
+    }
+}
+
 #[test]
 fn output_edits_that_restore_the_mtime_relink_in_full() {
     let Some(t) = two_objects(&[]) else { return };
@@ -1272,6 +1289,63 @@ fn re_places_right_after_in_place_patches_and_null_links_re_place() {
     runs_as_scratch(&t, Verdict::Null);
     units(&mut t, "a5.rcgu.c", value(5, "int spare(int y) { return y * 5; }\n"));
     runs_as_scratch(&t, Verdict::Replace);
+}
+
+/// C and C++ objects, loose or in an archive, re-place as rustc's units do
+/// once an edit outgrows a patch in place, and keep doing so over a history
+/// with reverts. An edit whose effects a re-place would leave out, here a new
+/// constructor, still links in full.
+#[test]
+fn edited_c_and_cpp_objects_re_place() {
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    let main = "int table(int);\nint shape(int);\nint order = 1;\nvoid __wasm_call_ctors(void);\n\
+                __attribute__((export_name(\"run\"))) int run(void) {\n\
+                __wasm_call_ctors(); return table(5) * 1000 + shape(3) * 10 + order; }\n";
+    let table = |k: i32, extra: &str| {
+        format!(
+            "static const char name[] = \"table {k}\";\nstatic int twice(int x) {{ return x * 2; }}\n{extra}\
+             int (*volatile pick)(int) = {};\nint table(int x) {{ return pick(x) + name[6]; }}\n",
+            if extra.is_empty() { "twice" } else { "thrice" }
+        )
+    };
+    let shape = |k: i32, extra: &str| {
+        format!(
+            "struct Shape {{ virtual int sides(int x) {{ return x + {k}; }} }};\n{extra}\
+             struct Square : Shape {{ int sides(int x) override {{ return x * 4 + {k}; }} }};\n\
+             template <class T> __attribute__((noinline)) int count(T &t, int x) {{ return t.sides(x); }}\n\
+             extern \"C\" int shape(int x) {{ Shape a; Square b; return count(a, x) + count(b, x); }}\n"
+        )
+    };
+    let thrice = "static int thrice(int x) { return x * 3; }\n";
+    let spare = "extern \"C\" int spare(int x) { return x * x * 7; }\n";
+    let constructor = "extern \"C\" int order;\n__attribute__((constructor)) static void init() { order = 7; }\n";
+    let archive = t.path("libshape.a");
+    let inputs = |t: &mut Relink, table: &str, shape: &str| {
+        let member = t.compile("shape.cpp", shape, &["-O1", "-fno-rtti"]);
+        let _ = std::fs::remove_file(&archive);
+        let packed = pack_archive(&archive, [&member]);
+        t.inputs = [t.compile("main.c", main, &["-O1"]), t.compile("table.c", table, &["-O1"]), archive.clone()]
+            .map(|path| path.to_string_lossy().into_owned())
+            .into();
+        packed
+    };
+    if !inputs(&mut t, &table(1, ""), &shape(1, "")) {
+        eprintln!("skipping: llvm-ar unavailable");
+        return;
+    }
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    let steps = [
+        (table(1, thrice), shape(1, ""), Verdict::Replace),
+        (table(1, thrice), shape(2, spare), Verdict::Replace),
+        (table(1, ""), shape(1, ""), Verdict::Replace),
+        (table(2, thrice), shape(3, spare), Verdict::Replace),
+        (table(2, thrice), shape(3, constructor), Verdict::Full),
+        (table(3, ""), shape(3, constructor), Verdict::Replace),
+    ];
+    for (table, shape, expected) in steps {
+        inputs(&mut t, &table, &shape);
+        runs_as_scratch(&t, expected);
+    }
 }
 
 /// A re-place names the bodies it places as a full link does: demangled,

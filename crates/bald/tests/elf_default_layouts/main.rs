@@ -41,6 +41,7 @@ mod lld_insert_dlopen_and_priority;
 mod lld_insert_reflow;
 mod lld_lit_layouts;
 mod lld_orphan_region_headers;
+mod magic_image_base;
 mod magic_tls_alignment;
 mod nobits_orphan_placement;
 mod non_x86_hosted_script_fuzzing;

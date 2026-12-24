@@ -13,43 +13,28 @@ private def through (pc : Nat) : List (Nat × Nat) → Nat
   | (last,k) :: rest => if pc ≤ last then k else through pc rest
 
 def tag (pc : Nat) : Nat :=
-  if pc < 53 then through pc [
-    (0,0), (9,9), (10,529), (11,11), (13,13), (15,15), (18,18), (20,46), (21,398), (24,620),
-    (36,36), (39,39), (46,46), (47,47), (49,49), (50,50), (52,52)]
-  else if pc < 130 then through pc [
-    (55,55), (56,56), (59,59), (61,126), (62,398), (65,620), (75,75), (76,126), (77,77), (79,79),
-    (80,619), (82,82), (88,126), (90,90), (93,93), (97,126), (98,398), (102,620), (126,126),
-    (129,129)]
-  else if pc < 194 then through pc [
-    (131,619), (132,398), (135,620), (150,619), (153,398), (157,620), (159,619), (160,398),
-    (166,620), (186,186), (193,619)]
-  else if pc < 270 then through pc [
-    (196,196), (198,198), (200,200), (203,203), (204,211), (205,529), (211,211), (214,214),
-    (215,220), (216,529), (220,220), (221,529), (225,225), (226,226), (227,227), (230,230),
-    (241,398), (242,620), (267,267), (269,269)]
-  else if pc < 422 then through pc [
-    (380,380), (397,619), (398,398), (402,620), (412,412), (421,619)]
-  else if pc < 524 then through pc [
-    (425,425), (426,529), (427,427), (430,430), (432,529), (436,436), (437,529), (440,440),
-    (442,442), (444,444), (445,445), (446,620), (450,618), (487,619), (488,620), (508,619),
-    (509,618), (523,619)]
-  else if pc < 567 then through pc [
-    (526,526), (528,528), (529,529), (530,620), (533,533), (555,555), (556,556), (561,561),
-    (562,562), (563,563), (565,565), (566,585)]
+  if pc < 90 then through pc [
+    (0,0), (8,8), (9,9), (11,11), (13,13), (16,16), (18,43), (19,50), (30,195), (33,33), (36,36),
+    (43,43), (47,47), (49,49), (50,50), (61,195), (62,49), (63,195), (64,50), (79,195), (80,80),
+    (81,81), (84,49), (87,87), (88,9), (89,90)]
+  else if pc < 158 then through pc [
+    (90,90), (101,50), (108,195), (110,110), (112,112), (117,117), (120,49), (121,50), (133,195), (135,135),
+    (138,49), (142,142), (143,9), (144,144), (147,147), (149,9), (153,153), (154,9), (157,157)]
   else through pc [
-    (568,568), (569,573), (571,571), (573,573), (585,585), (588,619), (592,592), (594,594),
-    (616,619), (618,618), (619,619), (620,620)]
+    (159,159), (161,161), (162,162), (163,195), (167,167), (170,49), (171,195), (172,172), (175,49),
+    (178,178), (180,180), (181,9), (184,184), (185,185), (186,186), (189,49), (192,195), (193,9),
+    (195,195)]
 
 def dispatch : Exit :=
   .switch (.variant "(*_4).2")
-    [("bald_resolve_types::Definition::Section",9),
-     ("bald_resolve_types::Definition::Common",186),
-     ("bald_resolve_types::Definition::LinkerDefined",196),
-     ("bald_resolve_types::Definition::Absolute",412),
-     ("bald_resolve_types::Definition::WeakUndef",425),
-     ("bald_resolve_types::Definition::DeferredUndef",618),
-     ("bald_resolve_types::Definition::Dynamic",526),
-     ("bald_resolve_types::Definition::DiscardedCommon",618)] none
+    [("bald_resolve_types::Definition::Section",8),
+     ("bald_resolve_types::Definition::Common",80),
+     ("bald_resolve_types::Definition::LinkerDefined",87),
+     ("bald_resolve_types::Definition::Absolute",135),
+     ("bald_resolve_types::Definition::WeakUndef",142),
+     ("bald_resolve_types::Definition::DeferredUndef",172),
+     ("bald_resolve_types::Definition::Dynamic",178),
+     ("bald_resolve_types::Definition::DiscardedCommon",9)] none
 
 def flag (place : String) (yes no : Nat) : Exit :=
   .switch (.value ("move " ++ place)) [("true",yes),("false",no)] none
@@ -61,84 +46,53 @@ def attempt (place : String) (yes no : Nat) : Exit :=
   .switch (.variant place)
     [("core::ops::control_flow::ControlFlow::Continue",yes),("core::ops::control_flow::ControlFlow::Break",no)] none
 
+/-- Whether a symbol table row is wanted does not change the outcome, except
+that the row of an input section can fail. -/
 def graph : Machine Event
   | 0 => some ([], dispatch)
   -- Section and its optional output record.
-  | 9 => some ([], flag "_32" 529 11)
-  | 11 => some ([], present "_18" 13 36)
-  | 13 => some ([], flag "_39" 15 36)
-  | 15 => some ([.read .frame], .jump 18)
-  | 18 => some ([], attempt "_42" 46 398)
-  | 36 => some ([.read .section], .jump 39)
-  | 39 => some ([], attempt "_53" 46 398)
-  | 46 => some ([.set .computed], .jump 47)
-  | 47 => some ([], flag "_82" 49 55)
-  | 49 => some ([], present "_85" 50 55)
-  | 50 => some ([.read .stub], .jump 52)
-  | 52 => some ([.set .stub], .jump 55)
-  | 55 => some ([], flag "_96" 56 619)
-  | 56 => some ([], flag "_100" 59 75)
-  | 59 => some ([], attempt "_101" 126 398)
-  | 75 => some ([], flag "_108" 126 77)
-  | 77 => some ([], present "_18" 79 398)
-  | 79 => some ([], flag "_115" 619 82)
-  | 82 => some ([], flag "_120" 126 90)
-  | 90 => some ([], flag "_133" 93 126)
-  | 93 => some ([], attempt "_140" 126 398)
-  | 126 => some ([], .switch (.value "copy _173") [("6u8",129)] (some 619))
-  | 129 => some ([], attempt "_176" 619 398)
+  | 8 => some ([], flag "_29" 9 11)
+  | 11 => some ([], present "_34" 13 33)
+  | 13 => some ([.read .frame], .jump 16)
+  | 16 => some ([], attempt "_37" 43 50)
+  | 33 => some ([.read .section], .jump 36)
+  | 36 => some ([], attempt "_48" 43 50)
+  | 43 => some ([.set .computed], flag "_80" 47 49)
+  | 47 => some ([], attempt "_86" 49 50)
   -- COMMON reads the existing value.
-  | 186 => some ([.read .common], .jump 619)
-  -- Linker-defined names and header symbols.
-  | 196 => some ([], flag "_531" 198 211)
-  | 198 => some ([], flag "_536" 200 211)
-  | 200 => some ([], flag "_538" 203 211)
-  | 203 => some ([], flag "_540" 211 529)
-  | 211 => some ([], flag "_547" 214 220)
-  | 214 => some ([], flag "_552" 220 529)
-  | 220 => some ([], flag "_559" 529 225)
-  | 225 => some ([], present "_570.0" 226 267)
-  | 226 => some ([], .switch (.value "copy _570.1") [("true",267),("false",227)] none)
-  | 227 => some ([], .switch (.variant "(_570.0 as variant core::option::Option::Some)._0")
-      [("bald_resolve_types::StrongReference::File",230)] (some 267))
-  | 230 => some ([], flag "_575" 398 267)
-  | 267 => some ([.read .linker], .jump 269)
-  | 269 => some ([], attempt "_630" 380 398)
-  | 380 => some ([.set .linker], .jump 619)
-  | 398 => some ([.error], .jump 620)
+  | 80 => some ([.read .common], .jump 81)
+  | 81 => some ([], flag "_104" 49 49)
+  -- Linker-defined names.
+  | 87 => some ([], flag "_207" 9 90)
+  | 90 => some ([], present "_213" 50 110)
+  | 110 => some ([.read .linker], .jump 112)
+  | 112 => some ([], attempt "_240" 117 50)
+  | 117 => some ([.set .linker], flag "_259" 49 49)
   -- Absolute definition.
-  | 412 => some ([.set .absolute], .jump 619)
+  | 135 => some ([.set .absolute], flag "_117" 49 49)
   -- Weak undefined, including the recursive _DYNAMIC case.
-  | 425 => some ([], flag "_264" 529 427)
-  | 427 => some ([], flag "_269" 430 436)
-  | 430 => some ([], flag "_270" 529 436)
-  | 436 => some ([], flag "_277" 529 440)
-  | 440 => some ([], flag "_283" 442 618)
-  | 442 => some ([], flag "_288" 444 618)
-  | 444 => some ([], flag "_290" 445 618)
-  | 445 => some ([.redirect, .recur], .jump 620)
-  -- Dynamic symbols, PLT and copy storage.
-  | 526 => some ([], flag "_406" 528 533)
-  | 528 => some ([], flag "_410" 529 533)
-  | 529 => some ([.set .zero, .success], .jump 620)
-  | 533 => some ([.set .zero], present "(*_424)" 555 619)
-  | 555 => some ([.read .plt], .jump 556)
-  | 556 => some ([], present "_449" 561 592)
-  | 561 => some ([], flag "_461" 585 562)
-  | 562 => some ([], flag "_462" 619 563)
-  | 563 => some ([], flag "_463" 619 565)
-  | 565 => some ([], flag "_464" 585 568)
-  | 568 => some ([], flag "_467" 573 571)
-  | 571 => some ([], flag "_470" 573 619)
-  | 573 => some ([], flag "_472" 585 619)
-  | 585 => some ([.set .plt], .jump 619)
-  | 592 => some ([], present "_486" 594 619)
-  | 594 => some ([.set .copy], .jump 619)
-  -- Deferred undefined, discarded COMMON and other zero assignments.
-  | 618 => some ([.set .zero], .jump 619)
-  -- Normal completion.
-  | 619 => some ([.success], .jump 620)
-  | 620 => some ([], .ret)
+  | 142 => some ([], flag "_129" 9 144)
+  | 144 => some ([], flag "_134" 147 153)
+  | 147 => some ([], flag "_135" 9 153)
+  | 153 => some ([], flag "_142" 9 157)
+  | 157 => some ([], flag "_148" 159 167)
+  | 159 => some ([], flag "_153" 161 167)
+  | 161 => some ([], flag "_155" 162 167)
+  | 162 => some ([.redirect, .recur], .jump 195)
+  | 167 => some ([.set .zero], flag "_163" 49 49)
+  -- Deferred undefined.
+  | 172 => some ([.set .zero], flag "_169" 49 49)
+  -- Symbols of shared objects.
+  | 178 => some ([], flag "_179" 180 184)
+  | 180 => some ([], flag "_183" 9 184)
+  | 184 => some ([.set .zero], .jump 185)
+  | 185 => some ([.read .dynamic], .jump 186)
+  | 186 => some ([.set .dynamic], flag "_196" 49 49)
+  -- Shared endings. Discarded COMMON starts at the first.
+  | 9 => some ([.set .zero, .success], .jump 195)
+  | 49 => some ([.success], .jump 195)
+  | 50 => some ([.error], .jump 195)
+  | 195 => some ([], .ret)
   | _ => none
 
 end GlobalEffects

@@ -1,5 +1,4 @@
-import ChunkTable
-import ChunkRuns
+import ChunkMarks
 
 /-! `ChunkLookup::place`, the whole of what a file's sections ask of its
 chunks. The sections of one output name stay in input order: those that go to
@@ -8,17 +7,10 @@ serial pass, which takes the runs in order, places them as one pass over all
 sections would (`RunPacking.placeAll_exact`). -/
 open Aeneas Aeneas.Std Result bald_layout_bin_chunks
 namespace ChunkPlaces
-open ChunkTypes (together)
+open ChunkTypes (together merged)
 open ChunkKeys (Rank)
 open ChunkOwners ChunkSearch ChunkTable ChunkRuns AlignUp
 open RunPacking (Item pack up)
-
-/-- A section that got a place: what it asked, its size, its run and its offset there. -/
-structure Entry where
-  ask : Ask
-  item : Item
-  run : Nat
-  offset : Nat
 
 /-- The sections of one run. -/
 def inside (log : List Entry) (i : Nat) : List Entry := log.filter fun e => decide (e.run = i)
@@ -43,6 +35,7 @@ structure Placed (look : lookup.ChunkLookup) (cs : List Chunk) (log : List Entry
   owned : ∀ e ∈ log, e.run < cs.length ∧ Owner look cs e.ask (head e.run)
   /-- Runs of one name follow the order of the sections. -/
   order : log.Pairwise fun a b => head a.run = head b.run → a.run ≤ b.run
+  marks : Marks look cs log
 
 /-! ## One more section in a run -/
 
@@ -80,11 +73,13 @@ theorem settle {look : lookup.ChunkLookup} {cs : List Chunk} {log : List Entry} 
     (own : Owner look cs e.ask (head e.run)) (last_ : ∀ j < cs.length, head j = head e.run → j ≤ e.run)
     (sole : ∀ j, fresh j → j = e.run) (like : Like look r t) (align : t.align = r.align) (latest : t.latest = r.latest)
     (holds : Holds t ((inside log e.run).map (·.item) ++ [e.item]))
-    (offset : (pack 0 ((inside log e.run).map (·.item) ++ [e.item])).1 = (inside log e.run).map (·.offset) ++ [e.offset]) :
+    (offset : (pack 0 ((inside log e.run).map (·.item) ++ [e.item])).1 = (inside log e.run).map (·.offset) ++ [e.offset])
+    (joins : Joins look r e.ask) (flags : t.first_flags = r.first_flags) (kind : t.sh_type = merged look.lld r.sh_type e.ask.kind)
+    (wx : t.wx.bv = r.wx.bv ||| e.wx.bv) :
     Placed look (cs.set e.run t) (log ++ [e]) head fun _ => False := by
   have a := alike_set here like
   obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp here
-  refine ⟨ready_alike p.ready a,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨ready_alike p.ready a,?_,?_,?_,?_,?_,?_,marks_settle p.marks e here like joins flags kind wx⟩
   · intro i c h
     rcases set_get lt h with ⟨rfl,rfl⟩ | ⟨_,h⟩
     · rw [align]
@@ -137,7 +132,7 @@ theorem extend {look : lookup.ChunkLookup} {cs : List Chunk} {log : List Entry} 
     (p : Placed look cs log head fun _ => False) {h : Nat} {c r new : Chunk} (here : cs[h]? = some c) (start : c.continued = false)
     (there : cs[newest h c]? = some r) (n : core.num.nonzero.NonZero Std.U32 core.num.niche_types.NonZeroU32Inner)
     (nv : n.inner.val.val = cs.length) (power : Power new.align) (empty : new.size.val = 0) (next : new.continued = true)
-    (same : ChunkTable.ask new = ChunkTable.ask r) :
+    (same : ChunkTable.ask new = ChunkTable.ask r) (wx : new.wx = r.wx) :
     Placed look ((cs ++ [new]).set h {c with latest := some n}) log (fun i => if i = cs.length then h else head i)
       fun i => i = cs.length := by
   obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp here
@@ -151,7 +146,8 @@ theorem extend {look : lookup.ChunkLookup} {cs : List Chunk} {log : List Entry} 
   cases at_
   rw [← same] at j
   have ready : Ready look (cs ++ [new]) := ready_continued p.ready new next ⟨h,c,here,start,j.1,j.2.1⟩
-  refine ⟨ready_alike ready a,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨ready_alike ready a,?_,?_,?_,?_,?_,?_,
+    marks_extend p.marks (fun e m => (p.owned e m).1) here there same wx (c' := {c with latest := some n}) rfl rfl⟩
   · intro i d hd
     rcases set_get lt' hd with ⟨rfl,rfl⟩ | ⟨_,hd⟩
     · exact p.power _ c here
@@ -211,18 +207,19 @@ theorem Placed.keep {look new : lookup.ChunkLookup} {cs : List Chunk} {log : Lis
   ⟨r,p.power,p.filled,fun i c h => by
       obtain ⟨le,start,b,hb,bf,j⟩ := p.heads i c h
       exact ⟨le,start,b,hb,bf,(k.joins _ _).mpr j⟩,
-    p.newest,fun e m => ⟨(p.owned e m).1,(k.owner _ _ _).mpr (p.owned e m).2⟩,p.order⟩
+    p.newest,fun e m => ⟨(p.owned e m).1,(k.owner _ _ _).mpr (p.owned e m).2⟩,p.order,marks_keep p.marks k⟩
 
 /-- The first section of a name starts a run at offset 0. -/
 theorem open_ {look new : lookup.ChunkLookup} {cs : List Chunk} {log : List Entry} {head : Nat → Nat}
     (p : Placed look cs log head fun _ => False) (k : Kept look new) (e : Entry) {c : Chunk} (ready : Ready new (cs ++ [c]))
     (at_ : e.run = cs.length) (asked : ChunkTable.ask c = e.ask) (power : Power c.align) (start : c.continued = false)
-    (latest : c.latest = none) (holds : Holds c [e.item]) (offset : (pack 0 [e.item]).1 = [e.offset]) :
+    (latest : c.latest = none) (holds : Holds c [e.item]) (offset : (pack 0 [e.item]).1 = [e.offset])
+    (wx : c.wx = e.wx) :
     Placed new (cs ++ [c]) (log ++ [e]) (fun i => if i = cs.length then cs.length else head i) fun _ => False := by
   have long : (cs ++ [c]).length = cs.length + 1 := by simp
   have last_ : (cs ++ [c])[cs.length]? = some c := by simp
   have none_ : inside log cs.length = [] := outside fun e m => (p.owned e m).1
-  refine ⟨ready,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨ready,?_,?_,?_,?_,?_,?_,marks_open (marks_keep p.marks k) e (fun x m => (p.owned x m).1) at_ asked wx⟩
   · intro i d hd
     rcases snoc hd with hd | ⟨_,rfl⟩
     · exact p.power i d hd
@@ -293,10 +290,18 @@ private theorem number_exact (n : Std.Usize) (small : n.val < 2^32) (pos : n.val
   refine ⟨x,⟨⟨x,by simpa using nz⟩⟩,run,?_,xv⟩
   simp [core.num.nonzero.NonZero.new,nz]
 
+/-- The run for a section aligned to `a` of the name whose first run is `h`, and the chunks with it. `place` does the same in two
+branches, so that it reads the chunks only once if the latest run will do. -/
+def run_for (cs : Slice Chunk) (h : Std.Usize) (a : Std.U64) : Result (Std.Usize × Slice Chunk) := do
+  let (latest,next) ← choose_run cs h a
+  match next with
+  | none => ok (latest,cs)
+  | some run => Chunks.continue_run cs h run
+
 theorem run_for_exact {look : lookup.ChunkLookup} {cs : Slice Chunk} {log : List Entry} {head : Nat → Nat}
     (p : Placed look cs.val log head fun _ => False) (h : Std.Usize) (a : Std.U64) (power : Power a) {c : Chunk}
     (here : cs.val[h.val]? = some c) (start : c.continued = false) (few : cs.val.length < 2^32) (room : cs.val.length < Std.Usize.max) :
-    ∃ i ds head' fresh, Chunks.run_for cs h a = ok (i,ds) ∧ Placed look ds.val log head' fresh ∧ head' i.val = h.val ∧
+    ∃ i ds head' fresh, run_for cs h a = ok (i,ds) ∧ Placed look ds.val log head' fresh ∧ head' i.val = h.val ∧
       (∀ j < ds.val.length, head' j = h.val → j ≤ i.val) ∧ (∀ j, fresh j → j = i.val) ∧
       (∃ r, ds.val[i.val]? = some r ∧ a.val ≤ r.align.val ∧ (fresh i.val → r.align = a)) ∧
       ∀ q, Owner look cs.val q h.val → Owner look ds.val q h.val := by
@@ -305,8 +310,8 @@ theorem run_for_exact {look : lookup.ChunkLookup} {cs : Slice Chunk} {log : List
   generalize cs.val[newest h.val c]'lt = r at there
   obtain ⟨l,run,lv⟩ := choose_exact cs h a here there
   replace lv : l.val = newest h.val c := lv
-  unfold Chunks.run_for
-  simp only [Chunks.as_slice,bind_ok,run,uncurry]
+  unfold run_for
+  simp only [bind_ok,run,uncurry]
   by_cases strict : r.align.val < a.val
   swap
   · simp only [strict,ite_false]
@@ -323,7 +328,7 @@ theorem run_for_exact {look : lookup.ChunkLookup} {cs : Slice Chunk} {log : List
   have grown : more.val = cs.val ++ [new] := by simp [more]
   have here' : more.val[h.val]? = some c := by rw [grown]; exact kept here
   obtain ⟨put,fetch,puts⟩ := mut_exact more h here'
-  have q := extend p here start there n (nv.trans cv) (new := new) power rfl rfl rfl
+  have q := extend p here start there n (nv.trans cv) (new := new) power rfl rfl rfl rfl
   rw [← grown,← puts] at q
   refine ⟨count,put {c with latest := some n},_,_,?_,q,?_,?_,?_,?_,?_⟩
   · unfold Chunks.continue_run
@@ -358,9 +363,10 @@ private theorem tail {look : lookup.ChunkLookup} {ds : Slice Chunk} {log : List 
     (p : Placed look ds.val log head fresh) (q : Ask) (a advance : Std.U64) (power : Power a) (i : Std.Usize)
     (own : Owner look ds.val q (head i.val)) (most : ∀ j < ds.val.length, head j = head i.val → j ≤ i.val)
     (sole : ∀ j, fresh j → j = i.val) {r : Chunk} (there : ds.val[i.val]? = some r) (le : a.val ≤ r.align.val)
-    (exact_ : fresh i.val → r.align = a) (put : Chunk → Slice Chunk) (puts : ∀ d, (put d).val = ds.val.set i.val d) (w : Std.U64) :
+    (exact_ : fresh i.val → r.align = a) (put : Chunk → Slice Chunk) (puts : ∀ d, (put d).val = ds.val.set i.val d)
+    (w wx : Std.U64) (wide : w.bv = r.wx.bv ||| wx.bv) :
     ∃ res t, look.merge_type {r with wx := w} ⟨q.name,q.kind⟩ = ok t ∧ ∃ t', t.reserve a advance = ok (res,t') ∧
-      ∀ o, res = .Ok o → Placed look (put t').val (log ++ [⟨q,⟨a.val,advance.val⟩,i.val,o.val⟩]) head fun _ => False := by
+      ∀ o, res = .Ok o → Placed look (put t').val (log ++ [⟨q,⟨a.val,advance.val⟩,i.val,o.val,wx⟩]) head fun _ => False := by
   let t : Chunk := {r with wx := w, sh_type := ChunkTypes.merged look.lld r.sh_type q.kind}
   obtain ⟨res,t',ran,value⟩ := reserve_exact t a advance power
   refine ⟨res,t,ChunkTypes.merge_exact look _ _,t',ran,fun o good => ?_⟩
@@ -373,21 +379,16 @@ private theorem tail {look : lookup.ChunkLookup} {ds : Slice Chunk} {log : List 
   cases same
   rw [puts]
   have pr := p.power _ r there
-  have like : Like look r t' := by
-    rw [shape]
-    refine ⟨rfl,rfl,rfl,?_⟩
+  have joins : Joins look r q := by
     obtain ⟨_,_,b,hb,_,jb⟩ := p.heads _ r there
     obtain ⟨b',hb',_,jq⟩ := own
     rw [hb] at hb'
     cases hb'
-    rcases jb.2.2 with f | f
-    · exact .inl f
-    · rcases jq.2.2 with g | g
-      · refine .inl ?_
-        have : r.name = q.name := jb.1.symm.trans jq.1
-        rw [this]
-        exact g
-      · exact .inr (merged_class (together_trans (together_symm f) g))
+    obtain ⟨n,k,c⟩ := joined jb jq
+    exact ⟨n,k,c.imp (fun f => n ▸ f) id⟩
+  have like : Like look r t' := by
+    rw [shape]
+    exact ⟨rfl,rfl,rfl,joins.2.2.imp (fun f => joins.1 ▸ f) merged_class⟩
   have both : Holds t' ((inside log i.val).map (·.item) ++ [⟨a.val,advance.val⟩]) ∧
       (pack 0 ((inside log i.val).map (·.item) ++ [⟨a.val,advance.val⟩])).1 = (inside log i.val).map (·.offset) ++ [o.val] := by
     rcases p.filled _ r there with ⟨h,offsets⟩ | ⟨f,none_,zero⟩
@@ -403,15 +404,16 @@ private theorem tail {look : lookup.ChunkLookup} {ds : Slice Chunk} {log : List 
       have := holds_first t' advance (UScalar.eq_of_val_eq (by rw [size,oz,Nat.zero_add])) (by rw [al]; exact power.pos)
       rw [al] at this
       exact ⟨this,by simp [pack,up_zero power.pos,oz]⟩
-  exact settle p ⟨q,⟨a.val,advance.val⟩,i.val,o.val⟩ there own most sole like (by rw [shape]) (by rw [shape]) both.1 both.2
+  exact settle p ⟨q,⟨a.val,advance.val⟩,i.val,o.val,wx⟩ there own most sole like (by rw [shape]) (by rw [shape]) both.1 both.2
+    joins (by rw [shape]) (by rw [shape]) (by rw [shape]; exact wide)
 
 /-- `place` succeeds or refuses the section, and keeps the order. -/
 theorem place_exact {look : lookup.ChunkLookup} {cs : Slice Chunk} {log : List Entry} {head : Nat → Nat}
     (p : Placed look cs.val log head fun _ => False) (q : Ask) (wx a advance : Std.U64) (power : Power a)
-    (seen total : Std.Usize) (few : cs.val.length < 2^32) (room : cs.val.length < Std.Usize.max) :
+    (wide : ∀ e ∈ log, e.ask.flags = q.flags → e.wx = wx) (seen total : Std.Usize) (few : cs.val.length < 2^32) (room : cs.val.length < Std.Usize.max) :
     ∃ r new ds, look.place cs ⟨⟨q.name,q.kind⟩,q.rank,q.flags,wx,a,advance⟩ seen total = ok (r,new,ds) ∧ Kept look new ∧
       ∀ i o, r = .Ok (i,o) → ∃ head',
-        Placed new ds.val (log ++ [⟨q,⟨a.val,advance.val⟩,i.val,o.val⟩]) head' fun _ => False := by
+        Placed new ds.val (log ++ [⟨q,⟨a.val,advance.val⟩,i.val,o.val,wx⟩]) head' fun _ => False := by
   obtain ⟨o,mid,ran,k,ready,is⟩ := first_run_exact look cs p.ready q
   have p' := p.keep k ready
   unfold lookup.ChunkLookup.place
@@ -440,7 +442,7 @@ theorem place_exact {look : lookup.ChunkLookup} {cs : Slice Chunk} {log : List E
       cases e
       rw [grown] at ready' ⊢
       exact ⟨_,open_ p' k' _ ready' cv rfl power rfl rfl (holds_first c advance rfl power.pos)
-        (by simp [pack,up_zero power.pos])⟩
+        (by simp [pack,up_zero power.pos]) rfl⟩
   | some h =>
     obtain ⟨c,here,start,j⟩ := (k.owner cs.val q h.val).mpr ((is h.val).mp rfl)
     obtain ⟨i,ds,head',fresh,went,q',hi,most,sole,⟨r,there,le,ex⟩,owns⟩ := run_for_exact p' h a power here start few room
@@ -448,39 +450,78 @@ theorem place_exact {look : lookup.ChunkLookup} {cs : Slice Chunk} {log : List E
     have own := owns q ⟨c,here,start,j⟩
     rw [← hi] at own most
     have ending := tail q' q a advance power i own most sole there le ex put puts
-    simp only [went,bind_ok,uncurry,Chunks.as_mut_slice,fetch]
+    -- Both branches go on with the run in the same way.
+    have joined_ : ∀ (k : Std.Usize → Slice Chunk → Result ((core.result.Result (Std.Usize × Std.U64) lookup.Refused) × lookup.ChunkLookup × Slice Chunk)),
+        (do
+          let (latest,next) ← choose_run cs h a
+          match next with
+          | none => k latest cs
+          | some run => do
+            let (index,more) ← Chunks.continue_run cs h run
+            k index more) = k i ds := fun k => by
+      obtain ⟨lt,_,_⟩ := p'.newest h.val c here start
+      obtain ⟨l,o,run⟩ : ∃ l o, choose_run cs h a = ok (l,o) := by
+        obtain ⟨l,run,_⟩ := choose_exact cs h a here (List.getElem?_eq_getElem lt); exact ⟨l,_,run⟩
+      unfold run_for at went
+      simp only [run,bind_ok,uncurry] at went ⊢
+      cases o with
+      | none =>
+        obtain ⟨rfl,rfl⟩ : l = i ∧ cs = ds := by simpa using went
+        rfl
+      | some next => simp only [went,bind_ok,uncurry]
+    simp only [Chunks.as_mut_slice,bind_ok,uncurry]
+    suffices go : ∃ r' new ds', (do
+        let (c,back) ← Slice.index_mut_usize ds i
+        let (r,c1) ← mid.fill c i ⟨⟨q.name,q.kind⟩,q.rank,q.flags,wx,a,advance⟩
+        ok (r,mid,back c1)) = ok (r',new,ds') ∧ Kept look new ∧
+          ∀ i o, r' = .Ok (i,o) → ∃ head', Placed new ds'.val (log ++ [⟨q,⟨a.val,advance.val⟩,i.val,o.val,wx⟩]) head' fun _ => False by
+      obtain ⟨r',new,ds',run,rest⟩ := go
+      exact ⟨r',new,ds',(joined_ fun i ds => do
+        let (c,back) ← Slice.index_mut_usize ds i
+        let (r,c1) ← mid.fill c i ⟨⟨q.name,q.kind⟩,q.rank,q.flags,wx,a,advance⟩
+        ok (r,mid,back c1)).trans run,rest⟩
+    simp only [fetch,bind_ok,uncurry]
+    unfold lookup.ChunkLookup.fill
     have mask : bald_elf_types.SHF_TLS = ok 1024#u64 := by
       simp only [bald_elf_types.SHF_TLS]
       rfl
-    have finish (w : Std.U64) : ∃ r' new ds', (do
-        let chunk ← lookup.ChunkLookup.merge_type mid {r with wx := w} ⟨q.name,q.kind⟩
-        let (res,c1) ← Chunk.reserve chunk a advance
-        match res with
-        | .Ok start => ok (core.result.Result.Ok (i,start),mid,put c1)
-        | .Err reason => ok (.Err (lookup.Refused.Overflow reason),mid,put c1)) = ok (r',new,ds') ∧ Kept look new ∧
-          ∀ i o, r' = .Ok (i,o) → ∃ head', Placed new ds'.val (log ++ [⟨q,⟨a.val,advance.val⟩,i.val,o.val⟩]) head' fun _ => False := by
-      obtain ⟨res,t,merge,t',reserve,done_⟩ := ending w
+    have finish (w : Std.U64) (wide : w.bv = r.wx.bv ||| wx.bv) : ∃ r' new ds', (do
+        let (res,c1) ← (do
+          let chunk ← lookup.ChunkLookup.merge_type mid {r with wx := w} ⟨q.name,q.kind⟩
+          let (res,c1) ← Chunk.reserve chunk a advance
+          match res with
+          | .Ok start => ok (core.result.Result.Ok (i,start),c1)
+          | .Err reason => ok (.Err (lookup.Refused.Overflow reason),c1))
+        ok (res,mid,put c1)) = ok (r',new,ds') ∧ Kept look new ∧
+          ∀ i o, r' = .Ok (i,o) → ∃ head', Placed new ds'.val (log ++ [⟨q,⟨a.val,advance.val⟩,i.val,o.val,wx⟩]) head' fun _ => False := by
+      obtain ⟨res,t,merge,t',reserve,done_⟩ := ending w wx wide
       simp only [merge,bind_ok,reserve,uncurry]
       cases res with
       | Ok start =>
-        refine ⟨_,_,_,rfl,k,fun i' o e => ?_⟩
+        refine ⟨.Ok (i,start),mid,put t',by simp only [bind_ok,uncurry],k,fun i' o e => ?_⟩
         cases e
         exact ⟨head',done_ start rfl⟩
-      | Err reason => exact ⟨_,_,_,rfl,k,fun _ _ e => by cases e⟩
+      | Err reason => exact ⟨.Err (.Overflow reason),mid,put t',by simp only [bind_ok,uncurry],k,fun _ _ e => by cases e⟩
     split
     · simp only [lift,bind_ok,mask]
       split
-      · exact ⟨_,_,_,rfl,k,fun _ _ e => by cases e⟩
-      · exact finish _
-    · exact finish r.wx
+      · exact ⟨.Err (.Tls i),mid,put r,by simp only [bind_ok,uncurry],k,fun _ _ e => by cases e⟩
+      · exact finish _ rfl
+    · rename_i same
+      refine finish r.wx ?_
+      -- The section with these flags that the run took first gave it these bits.
+      obtain ⟨e,me,f,c⟩ := q'.marks.first _ r there
+      rw [wide e me (f.trans (UScalar.eq_of_val_eq (by simpa using same)))] at c
+      apply BitVec.eq_of_getLsbD_eq
+      intro b _
+      rw [BitVec.getLsbD_or]
+      cases bit : wx.bv.getLsbD b with
+      | true => rw [c b bit]; rfl
+      | false => simp
 
 /-! ## What this says about a file -/
 
-/-- Two sections that the same first run could hold. -/
-def Together (look : lookup.ChunkLookup) (q r : Ask) : Prop :=
-  q.name = r.name ∧ q.rank = r.rank ∧ (Plain look q.name ∨ together look.lld q.flags q.kind r.flags r.kind = true)
-
-/-- Of two such sections, the later one never gets an earlier run. -/
+/-- Of two sections that one first run could hold, the later one never gets an earlier run. -/
 theorem in_order {look : lookup.ChunkLookup} {cs : List Chunk} {log : List Entry} {head : Nat → Nat} {fresh : Nat → Prop}
     (p : Placed look cs log head fresh) : log.Pairwise fun a b => Together look a.ask b.ask → a.run ≤ b.run := by
   refine List.Pairwise.imp_of_mem ?_ p.order
@@ -524,7 +565,7 @@ private theorem filtered {α : Type} (key : α → Nat) (n : Nat) (xs : List α)
       have c : ¬key x ≤ n := by omega
       simp [List.filter_cons,a,b,c,none_ n (Nat.le_refl n),last_]
 
-private theorem grouped {α : Type} (key : α → Nat) (n : Nat) (xs : List α) (sorted : xs.Pairwise fun a b => key a ≤ key b) :
+theorem grouped {α : Type} (key : α → Nat) (n : Nat) (xs : List α) (sorted : xs.Pairwise fun a b => key a ≤ key b) :
     (List.range n).flatMap (fun i => xs.filter fun x => decide (key x = i)) = xs.filter fun x => decide (key x < n) := by
   induction n with
   | zero => simp
@@ -585,7 +626,8 @@ theorem one_pass {look : lookup.ChunkLookup} {cs : List Chunk} {log : List Entry
 /-- A file starts with no chunks and no table. -/
 theorem placed_empty (lld default_ : Bool) (mode : default_ = true → lld = false) :
     Placed ⟨lld,default_,none⟩ [] [] id fun _ => False :=
-  ⟨⟨mode,by simp,by simp,by simp,by simp⟩,by simp,by simp,by simp,by simp,by simp,.nil⟩
+  ⟨⟨mode,by simp,by simp,by simp,by simp⟩,by simp,by simp,by simp,by simp,by simp,.nil,
+    ⟨by simp,by simp,by simp,by simp,by simp⟩⟩
 
 #print axioms in_order
 #print axioms one_pass

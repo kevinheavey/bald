@@ -39,7 +39,8 @@ pub struct Prepared<'link> {
     pub weak_imports: FxHashSet<NameId>,
     pub resolved_imports: Vec<NameId>,
     pub hidden_weak: FxHashSet<NameId>,
-    /// Undefined names the command line asks for, which the link must report.
+    /// Undefined names the command line asks for, which the link must report
+    /// (or warn about with `-undefined warning`).
     pub undefined_roots: Vec<bald_macho_symbol_errors::Root>,
     /// `--print-symbol-order`'s text, when asked for.
     pub symbol_order: Option<Vec<u8>>,
@@ -48,7 +49,7 @@ pub struct Prepared<'link> {
 pub fn prepare<'link>(
     par: &bald_par::Par,
     opts: &MachoOpts<'_>,
-    explicit_alias_roots: &[String],
+    (explicit_alias_roots, duplicates): (&[String], &bald_macho_symbol_errors::Duplicates),
     (mut objects, interned): (Vec<MachoObject<'link>>, Ahead<'link>),
     dylibs: Vec<MachoDylib>,
     dylib_uses: &[bald_macho_core::DylibUse],
@@ -215,6 +216,7 @@ pub fn prepare<'link>(
                     object_names: &object_names,
                     demangle: args.demangle,
                     error_limit: opts.error_limit,
+                    duplicates,
                     live: live.as_ref(),
                     track_resolved_imports: (args.dead_strip || args.dead_strip_dylibs || args.warn_unused_dylibs)
                         && !dylib_plan.dylibs.is_empty(),
@@ -226,7 +228,7 @@ pub fn prepare<'link>(
     let sections::Plan { output: mut out_secs, placements, symbol_order } = merged?;
     phase("macho-merge");
     let symbols::Plan {
-        alias_warnings: mut warnings,
+        alias_warnings: warnings,
         mut globals,
         commons,
         alias_common_targets,
@@ -314,8 +316,7 @@ pub fn prepare<'link>(
                 continue;
             }
             if args.undefined == bald_args_macho::UndefinedTreatment::Warning {
-                let name = bald_macho_names::diagnostic_symbol(name, args.demangle);
-                warnings.push(format!("undefined symbol {name}, referenced from {source}"));
+                undefined_roots.push((name.to_vec(), source));
             }
             slot.insert(DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)));
         }
@@ -324,7 +325,6 @@ pub fn prepare<'link>(
         args.undefined,
         bald_args_macho::UndefinedTreatment::Error | bald_args_macho::UndefinedTreatment::Warning
     ) {
-        let mut warned = FxHashSet::default();
         for name in
             opts.exported_symbols.into_iter().flatten().filter(|name| !name.bytes().any(|b| b"*?[".contains(&b)))
         {
@@ -334,14 +334,7 @@ pub fn prepare<'link>(
                     || dylib_plan.import_ordinal.contains_key(&id)
                     || import_aliases.contains_key(&id)
             }) {
-                if !args.undefined.dynamic() {
-                    undefined_roots.push((name.as_bytes().to_vec(), "-exported_symbol(s_list)"));
-                    continue;
-                }
-                if warned.insert(name.as_bytes()) {
-                    let name = bald_macho_names::diagnostic_symbol(name.as_bytes(), args.demangle);
-                    warnings.push(format!("undefined symbol {name}, referenced from -exported_symbol(s_list)"));
-                }
+                undefined_roots.push((name.as_bytes().to_vec(), "-exported_symbol(s_list)"));
             }
         }
     }

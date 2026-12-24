@@ -56,8 +56,8 @@ private def raiseState (x y : String) :=
   Rhs.call "bald_resolve_lazy_table::raise_definition_state" [.move x .other,.move y .other]
 
 def selected (t : Table) := writes t [
-  (18,"_40",.use (.constant "const SHARED")),(20,"_41",.use (.bool true)),(21,"_41",.use (.bool false)),
-  (23,"_45",.use (.copy "_29" .other)),(25,"_49",.use (.copy "_29" .other))]
+  (17,"_42",.use (.constant "const SHARED")),(19,"_43",.use (.bool true)),(20,"_43",.use (.bool false)),
+  (22,"_47",.use (.copy "_31" .other)),(24,"_51",.use (.copy "_31" .other))]
 
 theorem typed :
     writes data_fn_load [(0,"_3",.other "&(*_1)"),(0,"_4",relaxed),
@@ -82,7 +82,7 @@ private def raises (p : Program) :=
       | _ => none
 
 private def sharedMode (p : Program) :=
-  site p 0 "::raise_with<" && site p 0 ", true>["
+  site p 0 "::raise_with<" && site p 0 "::Nothing, true, false>["
 
 def worker : IO Unit := do
   let calls := Control_bald_resolve_extract_speculate.programs.flatMap fun (n,p) =>
@@ -93,18 +93,18 @@ def worker : IO Unit := do
   let mode := Control_bald_resolve_extract_symbols.fn_shared
   let some (some b) := mode[0]? | throw (IO.userError "missing worker entry")
   let ops := b.ops.map fun
-    | .call p s => Op.call p (s.replace ", true>[" ", false>[")
+    | .call p s => Op.call p (s.replace "::Nothing, true," "::Nothing, false,")
     | x => x
   unless sharedMode mode && !sharedMode (mode.set! 0 (some { b with ops })) do
     throw (IO.userError "shared mode missing or insensitive to changing the const argument")
   let p := Control_bald_resolve_extract_symbols.fn_raise
-  decisions "maximum definition" p 1 (fun b => [(19,arm (b 0) "Real" "*")]) (· 0)
-    [(20,"const true",true),(21,"const false",false)] {entry := 19,stop := [22]} [19]
+  decisions "maximum definition" p 1 (fun b => [(18,arm (b 0) "Real" "*")]) (· 0)
+    [(19,"const true",true),(20,"const false",false)] {entry := 18,stop := [21]} [18]
   decisions "worker publication" p 2
-    (fun b => [(18,bit (b 0)),(19,arm (b 1) "Real" "*"),(22,bit (b 1))])
+    (fun b => [(17,bit (b 0)),(18,arm (b 1) "Real" "*"),(21,bit (b 1))])
     (fun b => b 0 && !b 1)
-    [(23,"::raise_definition_shared",true),(25,"::raise_definition<",false)]
-    {entry := 18,stop := [27]} [18,22]
+    [(22,"::raise_definition_shared",true),(24,"::raise_definition<",false)]
+    {entry := 17,stop := [26]} [17,21]
 
 def publication : IO Unit := do
   check "decode loaded state" fn_load [[0,1]] [(0,"::load",0),(1,"::decode",1)]
@@ -129,7 +129,7 @@ def publication : IO Unit := do
   rejectChanges Control_bald_resolve_extract_seed_inputs.data_fn_seed seed [
     (0,"_2",write "store" "_3" "_4" "_7")]
   rejectChanges Control_bald_resolve_extract_symbols.data_fn_raise selected [
-    (20,"_41",.use (.bool false)),(21,"_41",.use (.bool true))]
+    (19,"_43",.use (.bool false)),(20,"_43",.use (.bool true))]
 
 end ArchivePublication
 

@@ -6,7 +6,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use bald_macho_core::MachoPlacements;
 use bald_macho_ids::{AtomId, GlobalId, InputSymbolId, OutputSymbolId};
 use bald_macho_input::MachoObject;
-use bald_macho_names::diagnostic_symbol;
 use bald_macho_rel_strtab::Strtab;
 use bald_macho_rel_support::{OutSect, indr_target};
 use bald_macho_types::{
@@ -104,8 +103,35 @@ impl MergedGlobals<'_> {
     }
 }
 
+/// The error for the names `objects` define more than once.
+#[cold]
+fn duplicates(objects: &[MachoObject<'_>], demangle: bool, error_limit: usize) -> anyhow::Error {
+    let definitions: Vec<Vec<usize>> = (objects.iter())
+        .map(|object| {
+            (object.symbols.iter().enumerate())
+                .filter(|&(index, symbol)| {
+                    !object.is_lto_weak_loser(index)
+                        && !symbol.is_stab()
+                        && symbol.is_ext()
+                        && !symbol.is_common()
+                        && !symbol.is_undef()
+                        && !object.sym_name(symbol).is_empty()
+                })
+                .map(|(index, _)| index)
+                .collect()
+        })
+        .collect();
+    let name = |object: usize, symbol: usize| objects[object].sym_name(&objects[object].symbols[symbol]);
+    let report = bald_macho_symbol_errors::duplicates(objects, name, &definitions, demangle, error_limit);
+    bald_macho_symbol_errors::error(report, error_limit).expect("a name is defined twice")
+}
+
 #[inline]
-pub fn merge<'a>(objects: &[MachoObject<'a>], demangle: bool, max_default_align: u8) -> Result<MergedGlobals<'a>> {
+pub fn merge<'a>(
+    objects: &[MachoObject<'a>],
+    (demangle, error_limit): (bool, usize),
+    max_default_align: u8,
+) -> Result<MergedGlobals<'a>> {
     let mut globals: Vec<Global> = Vec::new();
     let mut global_of: FxHashMap<&[u8], GlobalId> = FxHashMap::default();
     // Weak definitions that LOST the merge — every reference now goes to the
@@ -188,12 +214,7 @@ pub fn merge<'a>(objects: &[MachoObject<'a>], demangle: bool, max_default_align:
                         // what it met was weak or strong.
                         (_, true) => demoted.push(definition),
                         (false, false) => {
-                            return Err(bald_error::resolution(format!(
-                                "duplicate symbol '{}' in {} and {}",
-                                diagnostic_symbol(name, demangle),
-                                objects[previous.object().index()].name,
-                                obj.name
-                            )));
+                            return Err(duplicates(objects, demangle, error_limit));
                         }
                     },
                 }
@@ -279,11 +300,11 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
     };
 
     // Where an input address lands, for a debug map carried over as it is.
+    let atoms: Vec<_> = objects.iter().map(bald_macho_atom_lookup::AtomLookup::new).collect();
     let translate = |oi: usize, value: u64| -> Option<(u8, u64)> {
-        let sections = &objects[oi].sections;
-        let isect = sections.iter().position(|sec| value >= sec.addr && value - sec.addr < sec.size)?;
+        let isect = atoms[oi].section_containing(value)?.index();
         let placement = place.get(AtomId::from_indices_unchecked(oi, isect))?;
-        let within = carved_off(oi, isect, value - sections[isect].addr)?;
+        let within = carved_off(oi, isect, value - atoms[oi].sections[isect].addr)?;
         Some((
             out_number[placement.out_sec.index()] as u8,
             out[placement.out_sec.index()].addr + placement.offset + within,

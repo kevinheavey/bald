@@ -25,14 +25,44 @@ structure Placed (symbol align n : Nat) (d : Bytes) (i : Nat) (x : Input) : Prop
   merged : After n d 1 8 x.entry.merged
   patch : After n d 1 8 x.entry.patch
 
-/-- The file for the contents `c`, before its entries are sealed. -/
-structure Filled (hash : Checksum) (exe symbol align : Nat) (c : Contents) (d : Bytes) : Prop where
+/-- The header `h` and the keys `k` are in place, and the checksum of the header fits. -/
+structure Heading (hash : Checksum) (exe symbol : Nat) (h : Header) (k : Bytes) (d : Bytes) : Prop where
   ours : Ours exe symbol d d.length
   sealed_ : (headerCheck hash d).toNat = num d 60 4
-  holds : Holds d c.header
+  holds : Holds d h
+  keys : keys d = k
+
+/-- Only the checksum of the notes and what is behind the keys may change. -/
+theorem Heading.keep {hash : Checksum} {exe symbol : Nat} {h : Header} {k d e : Bytes} (w : Heading hash exe symbol h k d) (len : e.length = d.length)
+    (low : ∀ a k, a + k ≤ 40 ∨ (44 ≤ a ∧ a + k ≤ 8456) → part e a k = part d a k) : Heading hash exe symbol h k e := by
+  have nums : ∀ a k, a + k ≤ 40 ∨ (44 ≤ a ∧ a + k ≤ 8456) → num e a k = num d a k := fun a k h => congrArg Stub.unsigned (low a k h)
+  have fixed_ : fixed e = fixed d := by simp only [fixed,headerLength,keysLength]; rw [low _ _ (by decide),low _ _ (by decide),low _ _ (by decide),low _ _ (by decide)]
+  refine ⟨?_,?_,?_,(low _ _ (by decide)).trans w.keys⟩
+  · obtain ⟨a,b,c,l,f,g⟩ := w.ours
+    exact ⟨(low _ _ (by decide)).trans a,(nums _ _ (by decide)).trans b,(nums _ _ (by decide)).trans c,by rw [nums _ _ (by decide),l,len],f,(nums _ _ (by decide)).trans g⟩
+  · rw [headerCheck,fixed_,nums _ _ (by decide)]; exact w.sealed_
+  · obtain ⟨h1,h2,h3,h4,h5,h6,h7,h8,h9,h10,h11,h12,h13,h14,h15,h16,h17,h18⟩ := w.holds
+    refine ⟨(low _ _ (by decide)).trans h1,(low _ _ (by decide)).trans h2,(nums _ _ (by decide)).trans h3,(nums _ _ (by decide)).trans h4,(nums _ _ (by decide)).trans h5,
+      (nums _ _ (by decide)).trans h6,(nums _ _ (by decide)).trans h7,(nums _ _ (by decide)).trans h8,?_,by rw [low _ _ (by decide)]; exact h10,(nums _ _ (by decide)).trans h11,
+      (nums _ _ (by decide)).trans h12,(nums _ _ (by decide)).trans h13,(nums _ _ (by decide)).trans h14,(nums _ _ (by decide)).trans h15,?_,?_,?_⟩
+    · rw [← h9]; exact List.map_congr_left fun k mem => nums _ _ (by have := List.mem_range.mp mem; omega)
+    · rw [← h16]; simp only [flag,nums 101 1 (by decide)]
+    · rw [← h17]; simp only [flag,nums 102 1 (by decide)]
+    · rw [← h18]; simp only [flag,nums 103 1 (by decide)]
+
+/-- What the writer puts in place before the entries: the header, the keys and the notes `n`. -/
+structure Front (hash : Checksum) (exe symbol : Nat) (h : Header) (k n : Bytes) (d : Bytes) : Prop extends Heading hash exe symbol h k d where
+  notes : notesOf d h = n ∧ h.notesAt + h.notesLength ≤ d.length ∧ (hash n).toNat = num d 40 4
+
+/-- It stays when nothing changes before the entries and from the notes on. -/
+theorem Front.keep {hash : Checksum} {exe symbol : Nat} {h : Header} {k n d e : Bytes} (w : Front hash exe symbol h k n d) (len : e.length = d.length)
+    (same : ∀ a k, a + k ≤ 8456 ∨ h.notesAt ≤ a → part e a k = part d a k) : Front hash exe symbol h k n e :=
+  ⟨w.toHeading.keep len fun a k h => same a k (by omega),(same _ _ (.inr (Nat.le_refl _))).trans w.notes.1,by rw [len]; exact w.notes.2.1,
+    w.notes.2.2.trans (congrArg Stub.unsigned (same 40 4 (.inl (by decide)))).symm⟩
+
+/-- The file for the contents `c`, before its entries are sealed. -/
+structure Filled (hash : Checksum) (exe symbol align : Nat) (c : Contents) (d : Bytes) : Prop extends Front hash exe symbol c.header c.keys c.notes d where
   room : entryAt c.header.count ≤ d.length
-  keys : keys d = c.keys
-  notes : notesOf d c.header = c.notes ∧ c.header.notesAt + c.header.notesLength ≤ d.length ∧ (hash c.notes).toNat = num d 40 4
   behind : entryAt c.header.count ≤ c.header.notesAt
   count : c.inputs.length = c.header.count
   inputs : ∀ i x, c.inputs[i]? = some x → Placed symbol align c.header.count d i x
@@ -133,24 +163,10 @@ theorem sealed_image {hash : Checksum} (is : Checks σ hash) {symbol : Std.Usize
     ∃ e, sealAll σ ⟨hash c.keys⟩ l d = ok (some e) ∧ Image hash exe symbol.val align c e.val := by
   obtain ⟨e,run,around,done⟩ := seal_loop is size rfl w.count l 0 d (by rw [order,List.range_eq_range']; rfl) (Nat.zero_le _) w.room w.keys w.inputs
     (fun _ _ no => absurd no (Nat.not_lt_zero _))
-  have low : ∀ a k, a + k ≤ 8456 → part e.val a k = part d.val a k := fun a k h => around.keep a k (.inl h)
-  have nums : ∀ a k, a + k ≤ 8456 → num e.val a k = num d.val a k := fun a k h => congrArg Stub.unsigned (low a k h)
-  have fixed_ : fixed e.val = fixed d.val := by simp only [fixed,headerLength,keysLength]; rw [low _ _ (by decide),low _ _ (by decide),low _ _ (by decide),low _ _ (by decide)]
-  refine ⟨e,run,?_,?_,?_,by rw [around.length]; exact w.room,(low _ _ (by decide)).trans w.keys,?_,w.count,fun i x at_ => ?_⟩
-  · obtain ⟨a,b,c,len,f,g⟩ := w.ours
-    exact ⟨(low _ _ (by decide)).trans a,(nums _ _ (by decide)).trans b,(nums _ _ (by decide)).trans c,by rw [nums _ _ (by decide),len,around.length],f,(nums _ _ (by decide)).trans g⟩
-  · rw [headerCheck,fixed_,nums _ _ (by decide)]; exact w.sealed_
-  · obtain ⟨h1,h2,h3,h4,h5,h6,h7,h8,h9,h10,h11,h12,h13,h14,h15,h16,h17,h18⟩ := w.holds
-    refine ⟨(low _ _ (by decide)).trans h1,(low _ _ (by decide)).trans h2,(nums _ _ (by decide)).trans h3,(nums _ _ (by decide)).trans h4,(nums _ _ (by decide)).trans h5,
-      (nums _ _ (by decide)).trans h6,(nums _ _ (by decide)).trans h7,(nums _ _ (by decide)).trans h8,?_,by rw [low _ _ (by decide)]; exact h10,(nums _ _ (by decide)).trans h11,
-      (nums _ _ (by decide)).trans h12,(nums _ _ (by decide)).trans h13,(nums _ _ (by decide)).trans h14,(nums _ _ (by decide)).trans h15,?_,?_,?_⟩
-    · rw [← h9]; exact List.map_congr_left fun k mem => nums _ _ (by have := List.mem_range.mp mem; omega)
-    · rw [← h16]; simp only [flag,nums 101 1 (by decide)]
-    · rw [← h17]; simp only [flag,nums 102 1 (by decide)]
-    · rw [← h18]; simp only [flag,nums 103 1 (by decide)]
-  · exact ⟨(around.keep _ _ (.inr w.behind)).trans w.notes.1,by rw [around.length]; exact w.notes.2.1,by rw [nums _ _ (by decide)]; exact w.notes.2.2⟩
-  · obtain ⟨p,s1,s2,s3,s4⟩ := done i x at_
-    exact ⟨p.row,p.input,⟨p.path.within,p.names.within,p.signatures.within,p.lengths.within,p.reach.within,p.merged.within,p.patch.within⟩,s1,s2,s3,s4⟩
+  have front := w.toFront.keep around.length fun a k h => around.keep a k (h.imp id fun h => Nat.le_trans w.behind h)
+  refine ⟨e,run,front.ours,front.sealed_,front.holds,by rw [around.length]; exact w.room,front.keys,front.notes,w.count,fun i x at_ => ?_⟩
+  obtain ⟨p,s1,s2,s3,s4⟩ := done i x at_
+  exact ⟨p.row,p.input,⟨p.path.within,p.names.within,p.signatures.within,p.lengths.within,p.reach.within,p.merged.within,p.patch.within⟩,s1,s2,s3,s4⟩
 
 #print axioms sealed_image
 end CacheWritten

@@ -168,3 +168,30 @@ fn protected_copy_aliases_keep_their_library_address() {
         }
     }
 }
+
+/// `objcopy --set-section-flags .bss=alloc,load,contents`, as firmware and
+/// loader builds use it, makes `.bss` file-backed. A library variable's copy
+/// joins that section: it had a second `.bss` of its own, while its address
+/// counted from the first and so fell on the program's own variables.
+#[test]
+fn copies_do_not_overlap_a_file_backed_bss() {
+    let Some(mut t) = host().then(TestDir::new) else { return };
+    let library = library(&t, "data", "long data[4]={5,6,7,8}; long get(void) { return data[0]; }\n");
+    let object = t.obj(
+        "main.s",
+        ".globl main, zero\nmain: movl $1,zero(%rip)\nmovl $2,zero+4(%rip)\nmovl $3,zero+8(%rip)\n\
+         movl $4,zero+12(%rip)\ncmpq $7,data+16(%rip)\njne 1f\ncmpq $8,data+24(%rip)\njne 1f\nxorl %eax,%eax\nret\n\
+         1: movl $1,%eax\nret\n.section .bss,\"aw\",@nobits\n.balign 8\n.zero 8\nzero: .zero 16\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+        &[],
+    );
+    Command::new("objcopy")
+        .args(["--set-section-flags", ".bss=alloc,load,contents"])
+        .arg(&object)
+        .checked_as("make .bss file-backed");
+    let bss = |t: &TestDir, options: &[&str]| {
+        let exe = link(t, &object, &[&library], options, false, 1);
+        readelf_stdout(&["-SW"], &exe).lines().filter(|line| line.contains(" .bss ")).count()
+    };
+    assert_eq!(bss(&t, &["-no-pie"]), 1);
+}

@@ -1,4 +1,5 @@
 reloc-scan-loop +sections bald_reloc_scan_loop::scan_sections
+reloc-scan-loop +section scan_sections::{impl * for *::{closure}<*>[TraitClause0]}::call_mut
 reloc-scan-loop +row bald_reloc_scan_loop::scan_row
 reloc-scan-loop +word {impl * for bald_reloc_scan_loop::Scanner*}::absolute
 reloc-scan-loop +hook {impl * for bald_reloc_scan_loop::Scanner*}::scan
@@ -18,15 +19,18 @@ elf-loongarch +got bald_elf_loongarch::R_LARCH_GOT_PC_HI20
 elf-ppc64 +got bald_elf_ppc64::R_PPC64_GOT16_LO
 elf-ppc32 +got bald_elf_ppc32::R_PPC_GOT16_LO
 elf-sparc64 +got bald_elf_sparc64::R_SPARC_GOT10
-reloc-scan-loop +zeros direct_ifunc_word::{promoted_const}
-reloc-scan-loop +preemptible direct_ifunc_word::{impl * for *::{closure*}<*>}::call_once @preemptible.contains
-reloc-scan-loop +wordSlice direct_ifunc_word::{impl * for *::{closure*}<*>}::call_once @bytes.get(offset..end)
+reloc-scan-loop +zeros direct_ifunc_word::{closure#1}::{promoted_const}
+reloc-scan-loop +preemptible direct_ifunc_word::{closure}::{impl *}::call_once
+reloc-scan-loop +wordSlice direct_ifunc_word::{closure#1}::{impl *}::call_once
+reloc-scan-loop +importedWord direct_ifunc_word::{impl * for *::{closure}<*>}::call
+reloc-scan-loop +zeroWord direct_ifunc_word::{impl * for *::{closure#1}<*>}::call
+reloc-ifunc-address directWord bald_reloc_ifunc_address::gnu_direct_word
 reloc-scan-loop +globalIfunc scan_ifunc::{impl * for *::{closure}<*>[TraitClause0]}::call_once
 reloc-scan-loop +ifuncMode scan_ifunc::{promoted_const#1}
 reloc-scan-loop +collect scan_ifunc::{promoted_const}
-reloc-scan-loop +merged scan_sections::{promoted_const#1}
-reloc-scan-loop +dropped scan_sections::{promoted_const#2}
-reloc-scan-loop +ehFrame scan_sections::{promoted_const}
+reloc-scan-loop +merged scan_sections::{promoted_const}
+reloc-scan-loop +dropped scan_sections::{promoted_const#1}
+reloc-scan-loop +ehFrame scan_sections::{closure}::{promoted_const}
 output-dyn-relocs +imported write_ifunc_records::{impl * for *::{closure#2}<*>}::call_once
 output-dyn-relocs +ppc32 write_ifunc_records::{promoted_const#2}
 output-dyn-relocs +ppcV1 write_ifunc_records::{promoted_const#3}

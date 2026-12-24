@@ -77,6 +77,7 @@ private def replaced (b : ByteArray) (keys : List String) : Read Replacement := 
   let ranges ← many b (do return (← word b, ← word b, ← word b))
   if (← word b) != 0 then throw "unexpected replacement TLS"
   let _ ← many b (text b)
+  let _ ← many b (do let _ ← text b; word b) -- locals outside the ranges
   let defs ← many b (do return Definition.mk (← text b) (← word b) (← word b) (← word b) (← word b))
   -- Undefined, weak, used, spare, ahead and behind.
   for _ in [:6] do let _ ← many b (text b)
@@ -92,9 +93,16 @@ private def replaced (b : ByteArray) (keys : List String) : Read Replacement := 
   return ⟨idx,ranges,defs,placed⟩
 
 private def state (b : ByteArray) (keys : List String) : Read (List Replacement) := do
-  -- Magic, generation, output size, thirteen areas, five symbol words,
-  -- empty abbreviations, bounds-unused and shared-ownership flags.
-  let _ ← take b 512
+  -- Magic, generation, output size and thirteen areas.
+  let _ ← take b 448
+  -- The arrays of initializers: an area, the full link's size and a count,
+  -- which is one more than the parts of an array a patch laid out again.
+  for _ in [:2] do
+    let _ ← take b 40
+    if (← word b) != 0 then throw "unexpected replacement initializers"
+  -- Five symbol words, empty abbreviations, bounds-unused and
+  -- shared-ownership flags.
+  let _ ← take b 64
   if (← word b) != 0 then throw "unexpected replacement imports"
   let _ ← many b (do let _ ← text b; take b 40)
   let rows ← many b (replaced b keys)
@@ -122,7 +130,7 @@ private def committed (cache b : ByteArray) (keys : List String) : ResultOf (Lis
 
 private def replacements (cache b : ByteArray) (keys : List String) : ResultOf (List Replacement) :=
   if b.size = 0 then absent cache
-  else if b.size ≥ 32 ∧ (b.extract 0 8).data == "BALDERPV".toUTF8.data then
+  else if b.size ≥ 32 ∧ (b.extract 0 8).data == "BALDERPX".toUTF8.data then
     if current cache b then committed cache b keys else absent cache
   else .error "invalid replacement state"
 
@@ -330,7 +338,7 @@ or output size has exactly the effect of an absent side file. None of
 its counts, names or coordinates can influence the proposal. -/
 theorem stale_ignored (v : Invocation) (j : Job) (l : Layout) (b cache side : ByteArray)
     (size : 32 ≤ side.size)
-    (magic : (side.extract 0 8).data == "BALDERPV".toUTF8.data)
+    (magic : (side.extract 0 8).data == "BALDERPX".toUTF8.data)
     (stale : current cache side = false) :
     audit v j l b cache side = audit v j l b cache ByteArray.empty := by
   have ignored : replacements cache side = replacements cache ByteArray.empty := by

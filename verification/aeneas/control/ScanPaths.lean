@@ -5,6 +5,7 @@ import Operands
 import DynBackendMir
 import DynScanMir
 import Control_bald_reloc_scan_loop
+import Control_bald_reloc_ifunc_address
 import Control_bald_reloc_scan_dispatch
 import Control_bald_output_dyn_relocs
 import Control_bald_layout_dyn_inputs
@@ -46,23 +47,56 @@ theorem gotCodes : Wire.all.all fun a => match code a with
     | some t => writes t [(0,"_0",.use (.int .u32 (Scan.Mir.gotCode a)))]
     | none => a == .M68k := by decide +kernel
 
+-- Each section's work runs in a closure, which gets its target and its index.
+def placement (t : Table) := writes t [
+  (13,"_24",.use (.copy "_3" .other)),(13,"_25",.use (.copy "_21" .usize)),
+  (13,"_23",.call "bald_layout_placement::{bald_layout_placement::ScanTargets<'a>}::get"
+    [.move "_24" .other,.move "_25" .usize]),
+  (14,"_22",.call "core::option::{core::option::Option<T>}::unwrap" [.move "_23" .other]),
+  (22,"_35",.other "&_22"),(22,"_37",.other "&(*_2)"),(22,"_38",.other "&_21"),(22,"_40",.other "&_14"),
+  -- A refused section is recorded, and the loop goes on.
+  (24,"_42",.use (.move "(_32 as variant core::result::Result::Err)._0" .other)),
+  (24,"_44",.other "&_14"),(24,"_45",.use (.move "_42" .other)),
+  (24,"_43",.call "bald_undefined_references::refused::{bald_undefined_references::refused::Collector}::push"
+    [.move "_44" .other,.move "_45" .other])]
+
 -- Unloaded input words remain unallocated even in a loaded output.
 def allocation (t : Table) := writes t [
-  (8,"_24",.use (.copy "_20" .usize)),
-  (8,"_22",.call "bald_layout_placement::{bald_layout_placement::ScanTargets<'a>}::get"
-    [.move "_23" .other,.move "_24" .usize]),
-  (9,"_21",.call "core::option::{core::option::Option<T>}::unwrap" [.move "_22" .other]),
-  (36,"_46",.use (.copy "_21" .other)),
-  (36,"_45",.call "bald_layout_placement::{bald_layout_placement::PlacementTarget}::output_index"
-    [.move "_46" .other]),
-  (37,"_44",.use (.copy "(*(*(*_2).common).section_flags)[copy _45]" .u64)),
-  (37,"_48",.use (.copy "_20" .usize)),
-  (37,"_47",.use (.copy "(*(*(*_2).obj).sections)[copy _48].sh_flags" .u64)),
-  (37,"_43",.binary .and (.move "_44" .u64) (.move "_47" .u64)),
-  (37,"_51",.use (.copy "_43" .u64)),
-  (37,"_50",.binary .and (.move "_51" .u64) (.read "bald_elf_types::SHF_ALLOC" .u64)),
-  (37,"_49",.binary .ne (.move "_50" .u64) (.int .u64 0)),
-  (38,"_53",.use (.copy "_49" .bool)),(39,"_58",.use (.copy "_20" .usize))]
+  (4,"_13",.use (.copy "(*(*_1)._0)" .other)),
+  (4,"_12",.call "bald_layout_placement::{bald_layout_placement::PlacementTarget}::output_index"
+    [.move "_13" .other]),
+  (5,"_11",.use (.copy "(*(*(*(*_1)._2).common).section_flags)[copy _12]" .u64)),
+  (5,"_15",.use (.copy "(*(*_1)._3)" .usize)),
+  (5,"_14",.use (.copy "(*(*(*(*_1)._2).obj).sections)[copy _15].sh_flags" .u64)),
+  (5,"_10",.binary .and (.move "_11" .u64) (.move "_14" .u64)),
+  (5,"_18",.use (.copy "_10" .u64)),
+  (5,"_17",.binary .and (.move "_18" .u64) (.read "bald_elf_types::SHF_ALLOC" .u64)),
+  (5,"_16",.binary .ne (.move "_17" .u64) (.int .u64 0)),
+  (6,"_20",.use (.copy "_16" .bool)),(18,"_60",.use (.copy "_16" .bool)),(35,"_77",.use (.copy "_16" .bool)),
+  (18,"_58",.use (.copy "(*(*_1)._3)" .usize)),(35,"_75",.use (.copy "(*(*_1)._3)" .usize)),
+  (18,"_53",.other "&(*_42)"),(35,"_73",.other "&(*_42)")]
+
+-- One refused relocation is recorded with its section and offset, and counts as one row.
+def refused (t : Table) := writes t [
+  (4,"_13",.use (.move "_5" .other)),(5,"_21",.other "&(*(*_1).refused)"),(5,"_22",.use (.move "_12" .other)),
+  (5,"_23",.other "&(*(*(*_3).cx).obj)"),(5,"_25",.use (.copy "(*_3).shndx" .usize)),
+  (5,"_26",.use (.copy "(*(*_3).rela).r_offset" .u64)),
+  (5,"_24",.construct "()<usize, u64>" none [.move "_25" .usize,.move "_26" .u64]),
+  (5,"_20",.call "bald_undefined_references::refused::{bald_undefined_references::refused::Collector}::accept"
+    [.move "_21" .other,.move "_22" .other,.move "_23" .other,.move "_24" .other]),
+  (6,"_0",.construct "core::result::Result<usize, anyhow::Error>" (some 0) [.move "_20" .usize])]
+
+-- GNU ld's choice reads the file's machine and ABI, and is kept for words without an addend.
+def directInputs (t : Table) := writes t [
+  (0,"_5",.use (.copy "(*(*_1.cx).obj).e_machine" .u16)),(0,"_7",.use (.copy "(*(*_1.cx).obj).e_flags" .u32)),
+  (0,"_6",.binary .and (.move "_7" .u32) (.int .u32 3)),
+  (0,"_4",.construct "()<u16, u32>" none [.move "_5" .u16,.move "_6" .u32]),
+  (0,"_2",.use (.copy "_4.0" .u16)),(0,"_3",.use (.copy "_4.1" .u32)),
+  (0,"_13",.use (.copy "(*_1.rela).r_addend" .i64)),(0,"_12",.binary .eq (.move "_13" .i64) (.int .i64 0)),
+  (1,"_14",.use (.copy "_2" .u16)),(1,"_15",.use (.copy "_3" .u32)),
+  (1,"_16",.use (.copy "_8" .other)),(1,"_17",.use (.copy "_10" .other)),
+  (1,"_0",.call "bald_reloc_ifunc_address::gnu_direct_word"
+    [.move "_14" .u16,.move "_15" .u32,.move "_16" .other,.move "_17" .other])]
 
 private theorem allocated (flags : Nat) : (flags &&& 2 != 0) = flags.testBit 1 := by
   have mask : flags &&& 2 = if flags.testBit 1 then 2 else 0 := by
@@ -86,7 +120,8 @@ theorem inputs :
       (41,"_58",.construct "()<bool, bool>" none [.move "_59" .bool,.move "_60" .bool]),
       (41,"_56",.use (.copy "_58.0" .bool)), (41,"_63",.use (.copy "_56" .bool)),
       (47,"_66",.use (.copy "_56" .bool)), (53,"_69",.use (.copy "_56" .bool))] &&
-    allocation data_fn_sections &&
+    placement data_fn_sections && allocation data_fn_section && refused data_fn_hook &&
+    directInputs data_fn_direct &&
     writes data_fn_row [
       (0,"_9",.use (.copy "_4.0" .bool)), (0,"_10",.use (.copy "_4.1" .bool)),
       (2,"_17",.use (.copy "_10" .bool)), (25,"_56",.use (.copy "_9" .bool)), (33,"_80",.use (.copy "_9" .bool))] &&
@@ -167,21 +202,33 @@ def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
   require fn_merged [(0,"::MERGE_SEC")]
   require fn_ehFrame [(0,"::EH_FRAME_SEC")]
-  require fn_sections [(8,"::get"),(9,"::unwrap"),(10,"::{promoted_const#2}"),
-    (13,"::{promoted_const#1}"),(17,"::{promoted_const}"),(37,"::DEBUG")]
-  rejectChanges data_fn_sections allocation [
-    (37,"_43",.binary .or (.move "_44" .u64) (.move "_47" .u64)),
-    (37,"_48",.use (.copy "_45" .usize)),(37,"_51",.use (.copy "_44" .u64)),
-    (37,"_51",.use (.copy "_47" .u64))]
-  decisions "section" fn_sections 6
+  require fn_sections [(13,"::get"),(14,"::unwrap"),(15,"::{promoted_const#1}"),(18,"::{promoted_const}"),
+    (22,"_0: move _35, _1: move _36, _2: move _37, _3: move _38, _4: move _39, _5: move _40"),
+    (22,"::call_mut")]
+  require fn_section [(0,"::{promoted_const}"),(5,"::DEBUG"),(18,"true>"),(35,"false>")]
+  rejectChanges data_fn_section allocation [
+    (5,"_10",.binary .or (.move "_11" .u64) (.move "_14" .u64)),
+    (5,"_15",.use (.copy "_12" .usize)),(5,"_18",.use (.copy "_11" .u64)),
+    (5,"_18",.use (.copy "_14" .u64)),(35,"_77",.use (.bool true))]
+  rejectChanges data_fn_sections placement [(22,"_35",.other "&_23"),(24,"_44",.other "&_45")]
+  -- The loop skips discarded and merged sections, and gives every other one to the closure.
+  decisions "skipped section" fn_sections 2 (fun b => [(16,bit (b 0)),(19,bit (b 1)),(23,"*")])
+    (fun b => Scan.Mir.sectionRoute (b 0) (b 1) true false false)
+    [(6,"::next",0),(22,"::call_mut",1)] {entry := 13,stop := [6,22]} [16,19]
+  -- After a refusal the next section still follows.
+  decisions "refused section" fn_sections 1 (fun b => [(23,arm (b 0) "Err" "*")]) (· 0)
+    [(24,"::push",true),(6,"::next",false)] {entry := 23,stop := [24,6]} [23]
+  check "after a refused section" fn_sections [[true]] [(6,"::next",true)] [] {entry := 24,stop := [6]}
+  decisions "section" fn_section 4
     (fun b =>
-      let output : Nat := if b 4 then 3 else 1
-      let input : Nat := if b 5 then 6 else 4
-      [(11,bit (b 0)),(14,bit (b 1)),(18,bit (b 2)),(37,bit (b 3)),
-       (38,bit ((output &&& input) &&& 2 != 0))])
-    (fun b => Scan.Mir.sectionRoute (b 0) (b 1) (b 2) (b 3) (b 4 && b 5))
-    [(5,"::next",0),(19,"::eh_frame",1),(39,"::relas_for",2)]
-    {entry := 8,stop := [5,19,39]} [11,14,18,37,38]
+      let output : Nat := if b 2 then 3 else 1
+      let input : Nat := if b 3 then 6 else 4
+      [(1,bit (b 0)),(5,bit (b 1)),(6,bit ((output &&& input) &&& 2 != 0))])
+    (fun b => Scan.Mir.sectionRoute false false (b 0) (b 1) (b 2 && b 3))
+    [(102,"Result::Ok",0),(2,"::eh_frame",1),(7,"::relas_for",2)]
+    {stop := [102,2,7]} [1,5,6]
+  decisions "IFUNC rows" fn_section 1 (fun b => [(17,bit (b 0))]) (· 0)
+    [(18,"::scan_rows_with_ifuncs",true),(35,"::scan_rows<",false)] {entry := 17,stop := [18,35]} [17]
   require fn_row [(3,"::sym"),(4,"::len"),(5," >= ")]
   decisions "bad symbol" fn_row 2
     (fun b => [(2,bit (b 0)),(5,bit (b 1))]) (fun b => Scan.Mir.bad (b 0) (b 1))
@@ -237,10 +284,12 @@ def sections : IO Unit := do
 
 def collect : IO Unit := do
   -- Only the loop for links with an IFUNC asks what one needs, and the target's hook runs after that.
-  decisions "IFUNC loop" fn_hook 1 (fun b => [(0,bit (b 0))]) (· 0)
-    [(1,"::scan_ifunc",true),(18,"::scan",false)] {stop := [1,18]} [0]
-  decisions "hook after IFUNC" fn_hook 1 (fun b => [(3,residual (b 0))]) (! · 0)
-    [(18,"::scan",true),(6,"::from_residual",false)] {entry := 1,stop := [18,6]} [3]
+  sequences "IFUNC loop" fn_hook 1 (fun b => [(0,bit (b 0))])
+    (fun b => (if b 0 then ["ask"] else []) ++ ["scan","accept"])
+    [(1,"::scan_ifunc","ask"),(4,"::and_then","scan"),(5,"::accept","accept")] {} [0]
+  require fn_hook [(3,"Result::Ok"),(4,"::scan::{closure}")]
+  rejectChanges data_fn_hook refused [
+    (5,"_25",.use (.int .usize 0)),(5,"_26",.use (.int .u64 0)),(5,"_22",.use (.move "_5" .other))]
   require fn_reference [(0,"::collect_ifunc"),(6,"EM_PPC64"),(7,"const 2u32"),
     (9,"GF_RELAXABLE"),(11,"::absolute"),(14,"::is_some_and"),(22,"::IFUNC"),(23,"::eq"),
     (29,"::ifunc_target"),(32,".lld"),(33,".pic"),(34,"::absolute"),(36,"::direct_ifunc_word")]
@@ -255,43 +304,45 @@ def collect : IO Unit := do
     (fun b => [(1,bit (b 0)),(2,arm (b 1) "3u16" "*"),(5,bit (b 1)),
       (6,bit (b 2)),(7,bit (b 3)),(9,bit (b 4)),(12,bit (b 5)),(15,bit (b 6))])
     (fun b => Scan.Mir.collect true (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6))
-    [(22,"::IFUNC",true),(83,"Result::Ok",false)]
-    {entry := 0,stop := [22,83]} [1,5,6,7,9,12,15]
-  sequences "IFUNC target" fn_reference 8
+    [(22,"::IFUNC",true),(66,"Result::Ok",false)]
+    {entry := 0,stop := [22,66]} [1,5,6,7,9,12,15]
+  sequences "IFUNC target" fn_reference 7
     (fun b => [(22,arm (b 0) "Collect" "CollectAllocated"),(24,bit (b 0)),(26,bit (b 1)),
       (30,arm (b 2) "Some" "*"),(31,bit (b 1)),(32,bit (b 3)),(33,bit (b 4)),
-      (35,bit (b 5)),(38,residual (b 7)),(39,bit (b 6))])
-    (fun b =>
-      if b 1 && b 2 && !b 3 && b 4 && b 5 && b 7 then ["error"]
-      else if Scan.Mir.push (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6) then ["push"] else [])
-    [(44,"::from_residual","error"),(57,"::push","push")]
-    {entry := 22,stop := [44,57,68,69]} [24,26,30,31,32,33,35,38,39]
+      (35,bit (b 5)),(37,bit (b 6))])
+    (fun b => if Scan.Mir.push (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6) then ["push"] else [])
+    [(41,"::push","push")]
+    {entry := 22,stop := [41,52,53]} [24,26,30,31,32,33,35,37]
   rejectExchange fn_reference 22 "Collect" "Refuse" [[true]]
-    [(23,"::eq",true),(70,"::gidx",false)] {entry := 22,stop := [23,70],choices := [[(22,"Collect")]]}
+    [(23,"::eq",true),(54,"::gidx",false)] {entry := 22,stop := [23,54],choices := [[(22,"Collect")]]}
 
+open Control_bald_reloc_ifunc_address in
 def direct : IO Unit := do
-  require fn_direct [(0,".r_addend"),(0,"const 0i64"),(4,".e_flags"),(4,"const 2u32"),
-    (10,"::section_bytes"),(14,".r_offset"),(16,"::checked_add"),(16,"const 4usize"),(17,"::and_then")]
-  require fn_zeros [(0,"[const 0u8; 4usize]")]
+  require fn_direct [(0,"_8 = bald_reloc_scan_loop::direct_ifunc_word::{closure} {"),
+    (0,"_10 = bald_reloc_scan_loop::direct_ifunc_word::{closure#1} {")]
+  decisions "word with an addend" fn_direct 1 (fun b => [(0,bit (b 0))]) (· 0)
+    [(1,"::gnu_direct_word",true),(4,"const false",false)] {} [0]
+  rejectChanges data_fn_direct directInputs [
+    (0,"_6",.binary .and (.move "_7" .u32) (.int .u32 1)),(0,"_12",.binary .ne (.move "_13" .i64) (.int .i64 0))]
+  require fn_importedWord [(0,"::gidx"),(1,"::is_some_and"),(1,"::{closure}")]
   require fn_preemptible [(0,"::contains")]
-  require fn_wordSlice [(0,"::Range")]
-  let sites : List (Site Bool) :=
-    [(1,"const false",false),(3,"const true",true),(5,"const true",true),
-     (8,"::is_some_and",false),(18,"::eq",false),(33,"const false",false)]
-  rejectExchange fn_direct 2 "62u16" "21u16" [[true]] sites
-    {entry := 2,choices := [[(2,"62u16"),(4,"false")]]}
+  require fn_zeroWord [(0,".rela).r_offset"),(1,"::unwrap_or"),(2,"const 4usize"),(3,"::and_then"),
+    (3,"_11 = &(*(*_1)._0)"),(3,"_12 = &_3"),(4,"::{promoted_const}"),(4,"::eq")]
+  require fn_zeros [(0,"[const 0u8; 4usize]")]
+  require fn_wordSlice [(0,"::section_bytes"),(4,"::Range"),(4,"::get")]
+  require fn_directWord [(2,"const 2u32"),(3,"TraitClause0::call_once(move _6"),(3,"_6 = move _3"),
+    (7,"TraitClause1::call_once(move _8"),(7,"_8 = move _4")]
+  let sites (preemptible zero v2 : Bool) : List (Site Bool) :=
+    [(1,"const true",true),(2,"_0 = move _5 == const 2u32",v2),(3,"::call_once",preemptible),
+     (7,"::call_once",zero),(13,"const false",false)]
+  rejectExchange fn_directWord 0 "62u16" "21u16" [[true]] (sites false false false) {choices := [[(0,"62u16")]]}
   for m in [3,40,20,21,62,243,183] do
     let key := if m == 183 then "*" else s!"{m}u16"
     for preemptible in [false,true] do
       for zero in [false,true] do
-        decisions "direct IFUNC word" fn_direct 3
-          (fun b => [(0,bit (b 0)),(2,key),(4,bit (b 1)),(12,residual (b 2))])
-          (fun b => if !(b 0) && (m == 3 || m == 40) && b 2 then none
-                    else some (Scan.Mir.direct m (b 0) (b 1) preemptible zero))
-          [(1,"const false",some false),(3,"const true",some true),(5,"const true",some true),
-           (8,"::is_some_and",some preemptible),(18,"::eq",some zero),
-           (20,"::from_residual",none),(33,"const false",some false)] {}
-          (match m with | 21 => [0,4] | 3 | 40 => [0,12] | 62 | 243 => [0] | _ => [])
+        for v2 in [false,true] do
+          check s!"direct IFUNC word {m}" fn_directWord [[Scan.Mir.direct m false v2 preemptible zero]]
+            (sites preemptible zero v2) [] {choices := [[(0,key)]]}
 
 def synthetic : IO Unit := do
   require fn_imports [(123,"::Addr"),(125,"::is_some"),(129,"::AuthAddr"),

@@ -128,6 +128,8 @@ def packed():
         yield f"zip/{name}", store(plain, ".debug_info", struct.pack("<IIQQ", kind, 0, size, align)+streams["good"], 0x800)
     for name, stream in [("good", zlib.compress(short)), ("cut", zlib.compress(short)[:-3])]:
         yield f"legacy/{name}", store(plain, ".zdebug_x", b"ZLIB"+struct.pack(">Q", 64)+stream)
+        # The program sees the bytes of a loaded section, so they are not compressed.
+        yield f"loaded/{name}", store(plain, ".zdebug_x", b"ZLIB"+struct.pack(">Q", 64)+stream, 2)
     # An implicit addend in a compressed section, inside of its expanded contents and behind them.
     source = ENTRY+'.section .debug_x,"",@progbits\n.fill 32,1,0\n.reloc .debug_x, R_X86_64_64, _start\n'
     for size, at in [(64, 8), (64, 60), (1, 8)]:
@@ -181,6 +183,11 @@ def cases():
     subprocess.run(["objcopy", "--strip-all", "bare.o", "stripped.o"], check=True)
     yield from damaged("stripped", bytearray(Path("stripped.o").read_bytes()))
     yield from packed()
+    ordered = build("ordered", ENTRY+'.section .foo,"ao",@progbits,.text\n.quad 1\n')
+    start, rows = sections(ordered)
+    for link in range(len(rows)+2):
+        struct.pack_into("<I", ordered, start+64*rows[".foo"][0]+40, link)
+        yield f"ordered/{link}", bytearray(ordered)
     lto = '.section .gnu.lto_x,"e",@progbits\n.long 1\n'
     yield "fat", build("fat", ENTRY+lto)
     yield "slim", build("slim", ENTRY+".comm __gnu_lto_slim,1,1\n"+lto)
@@ -224,7 +231,7 @@ def main():
                 if error and len(reasons) == 1:
                     found[reasons[0]] += 1
         # A test that refuses nothing would show nothing. Only `huge` needs a file of 4 GiB.
-        expected = {"marked", "sectionNames", "nameless", "unnamed", "alignment", "symbolNames", "mixed", "localCommon", "slim",
+        expected = {"marked", "sectionNames", "nameless", "unnamed", "alignment", "symbolNames", "mixed", "localCommon", "slim", "order",
                     "target", "shared", "unlinked", "implicit", "stride", "compact", "outside", "signature", "member", "contents"}
         require(set(found) == expected, sorted(expected ^ set(found)))
         os.chdir("/")

@@ -169,15 +169,23 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     if silent {
         diagnostics.silence();
     }
-    let request = match bald_args_parser::parse_options(
-        diagnostics,
+    // Unknown options do not end the parse of a frontend that reports them all.
+    let mut unknown = Vec::new();
+    let parsed = bald_args_parser::parse_options(
+        (diagnostics, &mut unknown),
         (chroot, slash::Flags::for_program(program), selected),
         native_argv,
         script_remap,
         incremental.requested,
         rejected.as_deref_mut(),
         (&argv, target.for_driver(driver), program),
-    ) {
+    );
+    if !unknown.is_empty() {
+        unknown.extend(parsed.err());
+        bald_args_diagnostics::input_errors::fail_on_all(unknown, diagnostics)?;
+        bail!("unknown arguments");
+    }
+    let request = match parsed {
         Ok(ControlFlow::Continue(mut state)) => {
             state.elf_layout.args.control.dot_addresses = syntax;
             // Automatic Mach-O detection may learn the driver after -w was
@@ -259,6 +267,8 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             for _ in 0..state.input.groups.gnu_unclosed() {
                 diagnostics.warn(format_args!("missing --end-group; added as last command line option"));
             }
+            // -nostdlib means the same as /nodefaultlib.
+            state.pe.no_default_libraries |= state.common.information.no_standard_libraries;
             if state.input.default_dirlist.is_some() {
                 state.common.information.no_standard_libraries = true;
             }
@@ -399,6 +409,7 @@ struct FinalizedOptions {
 }
 
 fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Result<FinalizedOptions> {
+    state.diagnostics.args.print_map = state.common.print_map;
     bald_args_lto::validate_elf(state)?;
     if state.common.mode.lld() || state.pe.lld_link {
         check_lld_globs(diagnostics, state)?;
@@ -490,10 +501,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         diagnostics.warn(format_args!("unrecognized --build-id style ignored"));
     }
     // GNU ld checks only the final map destination, after -w and --fatal-warnings.
-    if state.common.empty_map_file
-        && !state.diagnostics.args.print_map
-        && !state.common.mode.lld()
-        && !state.common.llvm_grammar
+    if state.common.empty_map_file && !state.common.print_map && !state.common.mode.lld() && !state.common.llvm_grammar
     {
         diagnostics.warn(format_args!("no file/directory name provided for map output; ignored"));
     }

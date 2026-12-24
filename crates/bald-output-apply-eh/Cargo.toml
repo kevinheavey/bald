@@ -15,6 +15,7 @@ bald-error-core.workspace = true
 bald-plt-unwind.workspace = true
 bald-eh-frame-hdr.workspace = true
 bald-eh-frame-policy.workspace = true
+bald-eh-frame-rewrite.workspace = true
 bald-eh-frame-runs.workspace = true
 bald-output-eh-reloc.workspace = true
 bald-reloc.workspace = true

@@ -1,23 +1,18 @@
 //! Whether a COMDAT copy a re-placing PE patch keeps for another object's
 //! is that object's copy (`bald_pe_incr_pull::provide::stand_ins`).
 use bald_coff::CoffObject;
-use bald_pe_incr_state::state::State;
+use bald_coff_types::Symbol;
+use bald_pe_incr_state::state::{State, name_key};
+use rustc_hash::{FxHashMap, FxHashSet};
 
-/// Whether the image's copy of `key` is `object`'s copy of it, relocated
-/// where the image has it: the same bytes, and each relocation field
+/// Whether the image's copy of `key` is `object`'s, which its `symbol`
+/// defines, relocated where the image has it: the same bytes, and each relocation field
 /// naming what the object's names resolve to. A relocation to anything
 /// but a name or the copy itself cannot be told, and counts as different.
-pub fn same_copy(state: &State, output: &[u8], object: &CoffObject<'_>, key: u128) -> bool {
+pub fn same_copy(state: &State, output: &[u8], object: &CoffObject<'_>, symbol: &Symbol, key: u128) -> bool {
     use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
     use bald_pe_incr_model::Resolved;
-    let Some(symbol) = object.symbols.iter().find(|symbol| {
-        symbol.section_number > 0
-            && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-            && bald_pe_incr_state::state::name_key(object.symbol_name(symbol)) == key
-    }) else {
-        return false;
-    };
-    let si = symbol.section_number as usize - 1;
+    let Some(si) = (symbol.section_number as usize).checked_sub(1) else { return false };
     let Some(header) = object.sections.get(si) else { return false };
     let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else { return false };
     let Some(start) = rva.checked_sub(u64::from(symbol.value)) else { return false };
@@ -75,18 +70,30 @@ pub fn same_copy(state: &State, output: &[u8], object: &CoffObject<'_>, key: u12
     bytes == image
 }
 
-/// Whether `object` defines `key` as a string literal (`??_C@`, not code):
-/// its name spells its contents, so every copy of it is the same.
-pub fn literal(object: &CoffObject<'_>, key: u128) -> bool {
-    object.symbols.iter().any(|symbol| {
-        let name = object.symbol_name(symbol);
-        symbol.section_number > 0
-            && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
-            && name.starts_with(b"??_C@")
-            && bald_pe_incr_state::state::name_key(name) == key
-            && object
-                .sections
-                .get(symbol.section_number as usize - 1)
-                .is_some_and(|section| section.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE == 0)
-    })
+/// Whether `symbol` of `object` defines a string literal (`??_C@`, not
+/// code): its name spells its contents, so every copy of it is the same.
+pub fn literal(object: &CoffObject<'_>, symbol: &Symbol) -> bool {
+    symbol.section_number > 0
+        && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+        && object.symbol_name(symbol).starts_with(b"??_C@")
+        && object
+            .sections
+            .get(symbol.section_number as usize - 1)
+            .is_some_and(|section| section.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE == 0)
+}
+
+/// Those of `keys` that `object` defines as COMDATs which bring no other data.
+pub fn alone(object: &CoffObject<'_>, keys: &FxHashSet<u128>) -> FxHashSet<u128> {
+    let Ok(roles) = bald_pe_comdat::comdat_info(object) else { return FxHashSet::default() };
+    let bring = bald_pe_comdat::bring_data(object, &roles);
+    let mut firsts = FxHashMap::default();
+    for (role, bring) in roles.iter().zip(bring) {
+        if let Some(bald_pe_comdat::Comdat::Leader { key: name, .. }) = role {
+            let key = name_key(name);
+            if keys.contains(&key) {
+                firsts.entry(key).or_insert(!bring);
+            }
+        }
+    }
+    firsts.into_iter().filter_map(|(key, alone)| alone.then_some(key)).collect()
 }

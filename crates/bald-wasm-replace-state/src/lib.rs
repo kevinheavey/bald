@@ -130,9 +130,6 @@ pub struct State {
     /// Memory a patch may place new data in: from the first free address
     /// to where the heap starts.
     pub memory: bald_wasm_room::DataExtent,
-    /// Whether a re-placing patch wrote the output since its full link: it
-    /// no longer is the image a full link writes.
-    pub replaced: bool,
     pub objects: Vec<Object>,
     /// [`Witness`]es for each function import and each member whose
     /// constructors or retained data wait for a live definition, or None
@@ -155,7 +152,7 @@ pub struct Facts {
     pub strings: Vec<(u64, u64)>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPLE";
+const MAGIC: &[u8; 8] = b"BWAREPLF";
 const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
 type Checksum = bald_cache_codec::Checksum<0>;
 
@@ -199,7 +196,6 @@ impl State {
         out.word(self.output.1);
         out.word(self.memory.occupied());
         out.word(self.memory.reserved());
-        out.word(u64::from(self.replaced));
         out.num(self.strings.len());
         self.strings.iter().for_each(|&(at, len)| [at, len].into_iter().for_each(|w| out.word(w)));
         out.num(self.ordered.len());
@@ -288,7 +284,6 @@ impl State {
         let mut input = Cursor::new(Checksum::unseal(bytes)?.strip_prefix(MAGIC.as_slice())?);
         let output = (input.word()?, input.word()?);
         let memory = bald_wasm_room::DataExtent::restore(input.word()?, input.word()?)?;
-        let replaced = input.word()? != 0;
         let strings = input.list::<16, _>(|input| Some((input.word()?, input.word()?)))?;
         let ordered = input.list::<8, _>(Cursor::string)?;
         let objects = input.list::<32, _>(|input| {
@@ -366,7 +361,7 @@ impl State {
             Some(Witness { target, root, nodes, import, broken })
         })?;
         let witnesses = complete.then_some(witnesses);
-        input.is_done().then_some(Self { output, memory, replaced, objects, witnesses, ordered, strings })
+        input.is_done().then_some(Self { output, memory, objects, witnesses, ordered, strings })
     }
 
     /// Where the state of the link whose cache is at `cache` is kept.
@@ -416,7 +411,7 @@ fn moved(cache: &std::path::Path, sum: [u8; 8]) -> Option<(u64, u64)> {
 /// checksum, read from its two ends without decoding the rest.
 fn ends(cache: &std::path::Path) -> Option<((u64, u64), [u8; 8])> {
     use std::io::{Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(State::path(cache)).ok()?;
+    let mut file = bald_input_cache_io::open_regular::<false>(&State::path(cache)).ok()?;
     let (mut head, mut sum) = ([0; 24], [0; 8]);
     file.read_exact(&mut head).ok()?;
     file.seek(SeekFrom::End(-8)).ok()?;
@@ -546,7 +541,7 @@ pub fn record(
             let objects = (objects.into_iter())
                 .map(|(name, object)| Object { name: bald_input_name::stable_input_name(&name).into_owned(), ..object })
                 .collect();
-            State { output, memory, replaced: false, objects, witnesses, ordered, strings }.save(cache);
+            State { output, memory, objects, witnesses, ordered, strings }.save(cache);
         }
         None => {
             let _ = std::fs::remove_file(State::path(cache));
@@ -563,7 +558,6 @@ mod tests {
         let state = State {
             output: (69_000_000, 1234),
             memory: bald_wasm_room::DataExtent::restore(1 << 20, 3 << 20).unwrap(),
-            replaced: true,
             objects: vec![Object {
                 name: "rg.abc.rcgu.o".into(),
                 functions: vec![Function { name: "_RNvCs1_2rg6search".into(), local: false, weak: true, body: 7 }],

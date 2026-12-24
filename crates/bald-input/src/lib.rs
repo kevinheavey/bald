@@ -394,7 +394,7 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
         group_ends.before(inputs[index].group, before);
         if !input_context.lld()
             && !inputs[index].script_applied
-            && matches!(&g, RawGroup::Script(_, _, scripts, _) if scripts.iter().any(|s| s.sections.is_some()))
+            && matches!(&g, RawGroup::Script(_, _, scripts, _) if scripts.iter().any(ImplicitScript::places_sections))
         {
             g.defer_externs(before, &mut scripts);
             deferred.push((index, before, g));
@@ -647,7 +647,7 @@ fn expand_input_script<'link>(
         && command_order.is_none()
         && literals.is_empty()
         && !script.inputs.is_empty()
-        && scripts.iter().any(|script| script.sections.is_some())
+        && scripts.iter().any(ImplicitScript::places_sections)
         && let Some(floor) = *context.deferred_floor.get_or_init({
             let (input, trailing) = (context.input, context.trailing);
             let position = context.source_inputs.len().saturating_sub(1);
@@ -832,7 +832,8 @@ fn expand_input_script<'link>(
             &nested,
             depth + 1,
             cursor,
-        )?;
+        )
+        .map_err(|e| bald_input_script::missing(e, context.input.lld(), path.as_path(), entry.include.as_deref()))?;
         nested_scripts |= matches!(group, RawGroup::Script(..));
         if base_context.input.lld()
             && let RawGroup::Script(_, _, child_scripts, _) = &group

@@ -1,6 +1,6 @@
 import GlobalGraph
 
-/-! Compare all 621 block positions, including gaps and blocks
+/-! Compare all 196 block positions, including gaps and blocks
 that only construct or filter an output record. -/
 open Aeneas.Control Observe Observe.Contract Control_bald_layout_assign_values
 namespace GlobalEffects
@@ -9,10 +9,10 @@ set_option maxRecDepth 16384
 
 def check (t : Data.Table) := checkedAt blocks t events tag graph
 
-theorem count : (flatten blocks).size = 621 := by
+theorem count : (flatten blocks).size = 196 := by
   rw [size_flatten]; decide +kernel
 
-theorem checked_all : (List.range 621).all (check data_fn_general) = true := by
+theorem checked_all : (List.range 196).all (check data_fn_general) = true := by
   decide +kernel
 
 theorem verified : Correct fn_general data_fn_general events tag graph := by

@@ -1,6 +1,6 @@
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS};
-use bald_input_types::GlobalId;
+use bald_input_types::{GlobalId, SectionId};
 use bald_iplt_table::IpltSlotId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::SectionNames;
@@ -67,9 +67,9 @@ impl GlobalPrep {
     }
 
     #[inline]
-    pub fn note_merge_section(&self, symbol: &Sym, placement: Option<&bald_layout_placement::Placement>) {
+    pub fn note_merge_section(&self, symbol: &Sym, placed: Option<(SectionId, &bald_layout_placement::Placement)>) {
         if symbol.sym_type() == bald_elf_types::STT_SECTION
-            && placement.is_some_and(|p| p.out_sec == bald_layout_placement::MERGE_SEC)
+            && placed.is_some_and(|(_, p)| p.out_sec == bald_layout_placement::MERGE_SEC)
         {
             self.merge_section_globals.store(true, std::sync::atomic::Ordering::Relaxed);
         }

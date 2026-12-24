@@ -1,6 +1,7 @@
 import LinkCrel
 import LinkZlib
 import LinkStaticBytes
+import LinkMoved
 
 /-! Expand selected x86-64 relocation inputs before choosing the GOT
 or runtime reader. Only table headers and appended RELA rows change.
@@ -95,6 +96,7 @@ def expand (b : ByteArray) (f : FileInfo) : ResultOf (ByteArray × FileInfo) := 
   let g ← readInfoAs 8 1 out
   need (g.table == f.table && g.sections.size == f.sections.size &&
     decoded.all fun (t,rs) => matchesTable out g t rs) "changed expanded relocation"
+  need (Edited.moved b out) "expanding relocations changed another section"
   return (out,g)
 
 end LinkReference.StaticRelocations

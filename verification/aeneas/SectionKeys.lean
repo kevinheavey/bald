@@ -276,8 +276,8 @@ private theorem unwind_major (s : OutputSection) (ok_ : Sound s) (ro : s.flags &
   obtain ⟨mem,calm⟩ := read_only _ ro
   exact ⟨fun h => absurd mem h,fun _ => by decide,fun h => absurd calm (ok_.writable mem h.2.1),fun h => absurd calm (ok_.writable mem h.2.1)⟩
 
-/-- What `key_for` does with the key of the rank. -/
-private abbrev after (lld : Bool) (s : OutputSection) (first : Result Key) : Result Key := do
+/-- What `key_for` does with the key of the rank. AArch64 has a number of its own, `slot`, for the slots of ifuncs. -/
+private abbrev after (slot : Std.U8) (lld : Bool) (s : OutputSection) (first : Result Key) : Result Key := do
   let (rank, nobits, tie) ← first
   let tie1 ←
     if 62#u16 = bald_elf_types.EM_AARCH64
@@ -286,15 +286,15 @@ private abbrev after (lld : Bool) (s : OutputSection) (first : Result Key) : Res
       then
         do
         let b ← ifunc_slots s.name
-        if b then ok 2#u8 else ok tie
+        if b then ok slot else ok tie
       else ok tie
     else ok tie
   let i ← bald_layout_default_names.small_rank s.name 62#u16 lld rank
   ok (i, nobits, tie1)
 
-private theorem finish (lld : Bool) (s : OutputSection) (v w : Std.U32) (t : Std.U8)
+private theorem finish {slot : Std.U8} (lld : Bool) (s : OutputSection) (v w : Std.U32) (t : Std.U8)
     (run : bald_layout_default_names.small_rank s.name 62#u16 lld v = ok w) (m : Major s w.val) (first : Result Key)
-    (is : first = ok (v,decide (s.sh_type = bald_elf_types.SHT_NOBITS),t)) : ∃ k, after lld s first = ok k ∧ Major s k.1.val := by
+    (is : first = ok (v,decide (s.sh_type = bald_elf_types.SHT_NOBITS),t)) : ∃ k, after slot lld s first = ok k ∧ Major s k.1.val := by
   refine ⟨(w,decide (s.sh_type = bald_elf_types.SHT_NOBITS),t),?_,m⟩
   rw [is]
   have other : ¬ (62#u16 = bald_elf_types.EM_AARCH64) := by simp only [global_simps]; decide
@@ -303,10 +303,10 @@ private theorem finish (lld : Bool) (s : OutputSection) (v w : Std.U32) (t : Std
 theorem lld_key (s : OutputSection) (r : Ranked s) (ok_ : Sound s) :
     ∃ k, key_for true s 62#u16 = ok k ∧ Major s k.1.val := by
   have mask : (2#u64 ||| 1#u64 : Std.U64) = 3#u64 := by decide
-  have finish : ∀ (v : Std.U32) (t : Std.U8) (low : v.val ≤ 100) (m : Major s (v.val*4)) (first : Result Key)
-      (is : first = ok (v,decide (s.sh_type = bald_elf_types.SHT_NOBITS),t)), _ := fun v t low m first is =>
+  have finish : ∀ {slot : Std.U8} (v : Std.U32) (t : Std.U8) (low : v.val ≤ 100) (m : Major s (v.val*4)) (first : Result Key)
+      (is : first = ok (v,decide (s.sh_type = bald_elf_types.SHT_NOBITS),t)), _ := fun {slot} v t low m first is =>
     have ⟨w,run,wv⟩ := small_lld s.name v low
-    finish true s v w t run (wv ▸ m) first is
+    finish (slot := slot) true s v w t run (wv ▸ m) first is
   obtain ⟨v,run,last,low,same⟩ := lld_rank_exact s r
   have top : v.val ≤ 100 := by by_cases m : memory s; exact (low m).trans (by decide); exact (last m).le
   have major : Major s (v.val*4) := by
@@ -401,10 +401,10 @@ theorem gnu_key (total : Total σ) (s : OutputSection) (r : Ranked s) (ok_ : Sou
       exact ⟨fun n => absurd (m.last n) (by decide),fun _ => by decide,fun _ => by decide,fun n => absurd (m.threads n) (by decide)⟩
     · have no : ¬(¬ memory s ∨ zeros s) := fun u => k (usual u)
       exact ⟨fun n => absurd (Or.inl n) no,fun _ => by omega,fun n => absurd (Or.inr n) no,fun _ => by omega⟩
-  have finish : ∀ (v : Std.U32) (t : Std.U8) (low : v.val ≤ 100) (m : Major s (v.val*4)) (first : Result Key)
-      (is : first = ok (v,decide (s.sh_type = bald_elf_types.SHT_NOBITS),t)), _ := fun v t low m first is =>
+  have finish : ∀ {slot : Std.U8} (v : Std.U32) (t : Std.U8) (low : v.val ≤ 100) (m : Major s (v.val*4)) (first : Result Key)
+      (is : first = ok (v,decide (s.sh_type = bald_elf_types.SHT_NOBITS),t)), _ := fun {slot} v t low m first is =>
     have ⟨w,run,m'⟩ := moved v low m
-    finish false s v w t run m' first is
+    finish (slot := slot) false s v w t run m' first is
   have cast_ : (core.convert.num.FromU32U16.from s.rank).val = s.rank.val := by simp
   have top : s.rank.val ≤ 100 := by
     by_cases m : memory s
@@ -436,9 +436,9 @@ theorem gnu_key (total : Total σ) (s : OutputSection) (r : Ranked s) (ok_ : Sou
   obtain ⟨o,orph,isO⟩ := orphan
   unfold key_for key
   simp only [alloc_flag,write_flag,lift,bind_ok,mask,tie,orph,Bool.false_eq_true,↓reduceIte]
-  have rest : ∀ first : Result Key, first = (if o = true then ok (40#u32,decide (s.sh_type = bald_elf_types.SHT_NOBITS),1#u8)
+  have rest : ∀ {slot : Std.U8} (first : Result Key), first = (if o = true then ok (40#u32,decide (s.sh_type = bald_elf_types.SHT_NOBITS),1#u8)
       else ok (core.convert.num.FromU32U16.from s.rank,decide (s.sh_type = bald_elf_types.SHT_NOBITS),t)) →
-      ∃ k, after false s first = ok k ∧ Major s k.1.val := fun first is => by
+      ∃ k, after slot false s first = ok k ∧ Major s k.1.val := fun {slot} first is => by
     cases o with
     | true => exact finish 40#u32 1#u8 (by decide) (isO rfl) first (by simpa using is)
     | false => exact finish _ t (by rw [cast_]; exact top) major first (by simpa using is)

@@ -1,5 +1,6 @@
 import LinkStaticBinding
 import LinkStaticBytes
+import LinkMoved
 
 /-! Lower a selected file to ordinary static inputs. Preserve every
 symbol index, relocation, section body and local name. An extra copy
@@ -70,6 +71,7 @@ def rewrite (vs : List Alias) (b : ByteArray) (f : FileInfo) : ResultOf ByteArra
   need (actual.table == f.table && actual.symbols.size == f.symbols.size &&
     (f.symbols.toList.zip actual.symbols.toList).all (fun (x,y) => sameRow vs x y) &&
     f.sections.toList.all (unchanged f b result)) "changed versioned symbol metadata"
+  need (Edited.moved b result) "changing a versioned name changed a section"
   return result
 
 end LinkReference.StaticVersion

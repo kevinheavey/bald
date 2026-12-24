@@ -50,12 +50,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             "shared" | "default" => input.link_static = false,
             other => bail!("-a {other}: expected archive, shared or default"),
         },
-        // An a.out architecture name, a SunOS assertion, a small-data
-        // threshold: values with nothing to act on here, consumed so the
+        // A SunOS assertion, a small-data threshold: values with nothing to act on here, consumed so the
         // flag does not eat an input file.
-        "-A" | "--architecture" => {
-            next(arg)?;
-        }
         // lexsup.c ignores these four assertions and refuses any other.
         "-assert" => match next(arg)? {
             "definitions" | "nodefinitions" | "nosymbolic" | "pure-text" => {}

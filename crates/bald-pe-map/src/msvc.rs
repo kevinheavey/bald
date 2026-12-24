@@ -16,7 +16,7 @@ use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_write_plan::{NO_RVA, PeOptions};
 use bald_pe_write_prepare::Prepared;
 use bstr::{BString, ByteSlice};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
@@ -62,6 +62,11 @@ pub(crate) fn write(
             None => file_name(name).to_owned(),
         }
     };
+    // The first import of each name.
+    let mut imports_by_name = FxHashMap::with_capacity_and_hasher(imports.len(), Default::default());
+    for import in imports {
+        imports_by_name.entry(import.name.as_bytes()).or_insert(import);
+    }
     let mut seen: FxHashSet<Cow<'_, [u8]>> = FxHashSet::default();
     let mut publics = Vec::new();
     let mut statics = Vec::new();
@@ -76,7 +81,8 @@ pub(crate) fn write(
                 if seen.contains(name) {
                     continue;
                 }
-                let resolved = global(name, (objects, prepared), symbols, (import_addresses, imports), image_base);
+                let resolved =
+                    global(name, (objects, prepared), symbols, (import_addresses, &imports_by_name), image_base);
                 let entry = resolved.map(|(rva, out, kind)| match kind {
                     Kind::Object(definer) => {
                         let (section, offset) = section_of(out, rva);
@@ -229,7 +235,7 @@ fn global(
     name: &[u8],
     (objects, prepared): (&[CoffObject<'_>], &Prepared<'_>),
     symbols: &Symbols<'_>,
-    (import_addresses, imports): (&ImportAddresses, &[ShortImport]),
+    (import_addresses, imports): (&ImportAddresses, &FxHashMap<&[u8], &ShortImport>),
     image_base: u64,
 ) -> Option<(u64, usize, Kind)> {
     // An `/ALTERNATENAME` alias is listed as what it resolved to, under its
@@ -248,7 +254,7 @@ fn global(
     let Some(definition) = symbols.definitions.get(name) else {
         if let Some((rva, out)) = import_address(prepared, import_addresses, name) {
             let key = name.strip_prefix(b"__imp_").unwrap_or(name);
-            let find = |key: &[u8]| imports.iter().find(|import| import.name.as_bytes() == key);
+            let find = |key: &[u8]| imports.get(key).copied();
             // An ARM64EC image's import's other names (`bald_pe_arm64ec_imports`).
             let import = find(key).or_else(|| {
                 let (key, _) = bald_pe_arm64ec_imports::classify(name, |n| find(n).map(|import| import.import_type))

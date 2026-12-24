@@ -14,8 +14,9 @@ open bald_input_parse_tables (SymbolTables)
 inductive Metas (keys : bald_input_name.NameHashKeys (σ := σ)) (t : SymbolTables (σ := σ)) (lookup : CacheLookup)
     (scanned : Option (Slice GsymMeta)) (m : Slice GsymMeta) : Prop
   | cached {c} : lookup.tables = some c → m = c.globals → Metas keys t lookup scanned m
-  | scanned : scanned = some m → m.val.length = (t.symbols.val.drop t.first_global.val).length → Metas keys t lookup scanned m
-  | fresh : List.Forall₂ (fun x m => Hashed keys t.strtab (Sym.st_name x) m) (t.symbols.val.drop t.first_global.val) m.val →
+  | scanned : lookup.tables = none → scanned = some m → m.val.length = (t.symbols.val.drop t.first_global.val).length → Metas keys t lookup scanned m
+  | fresh : lookup.tables = none ∨ t.symbols.val.drop t.first_global.val = [] →
+      List.Forall₂ (fun x m => Hashed keys t.strtab (Sym.st_name x) m) (t.symbols.val.drop t.first_global.val) m.val →
       Metas keys t lookup scanned m
 
 theorem tail_ok {T : Type} {s t : Slice T} {n : Std.Usize}
@@ -77,9 +78,10 @@ theorem metas_ok {par storage keys t lookup heads scanned m}
   split at h
   · rename_i none_
     cases same h
-    refine .fresh ?_
     have : t.symbols.val.length ≤ t.first_global.val := none_
-    rw [List.drop_eq_nil_of_le this]
+    have := List.drop_eq_nil_of_le this
+    refine .fresh (.inr this) ?_
+    rw [this]
     exact .nil
   · rename_i more_
     peel h with n count
@@ -92,15 +94,15 @@ theorem metas_ok {par storage keys t lookup heads scanned m}
     | none =>
       rw [c] at h
       cases scanned with
-      | none => exact .fresh (fresh_ok h)
+      | none => exact .fresh (.inl c) (fresh_ok h)
       | some rows =>
         dsimp only at h
         split at h
-        · exact .fresh (fresh_ok h)
+        · exact .fresh (.inl c) (fresh_ok h)
         · split at h
           · rename_i many
             cases same h
-            refine .scanned rfl ?_
+            refine .scanned c rfl ?_
             have := congrArg UScalar.val many
             simp only [Slice.len_val] at this
             have le : t.first_global.val ≤ t.symbols.len.val := by
@@ -112,7 +114,7 @@ theorem metas_ok {par storage keys t lookup heads scanned m}
             show m.val.length = _
             simp only [Slice.length] at this
             omega
-          · exact .fresh (fresh_ok h)
+          · exact .fresh (.inl c) (fresh_ok h)
 
 #print axioms metas_ok
 end bald_input_parse

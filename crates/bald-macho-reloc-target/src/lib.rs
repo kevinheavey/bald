@@ -1,6 +1,7 @@
 pub mod liveness;
 
 use anyhow::{Result, bail};
+use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_core::{Def, MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
@@ -48,16 +49,24 @@ pub struct SectionIndex<'a> {
     ranges: AddressRanges,
     // Only ARM links need a symbol lookup for section-relative pointers.
     thumb: SymbolModes,
+    /// For ARM, whose scattered relocations name their target by address.
+    atoms: Arc<Vec<AtomLookup<'a>>>,
 }
 
 impl<'a> SectionIndex<'a> {
     pub fn new(objects: &'a [MachoObject<'a>]) -> Self {
-        let thumb = if objects.first().is_some_and(|o| o.cputype == bald_macho_types::CPU_TYPE_ARM) {
-            objects.iter().map(|_| Once::new()).collect()
+        let (thumb, atoms) = if objects.first().is_some_and(|o| o.cputype == bald_macho_types::CPU_TYPE_ARM) {
+            objects.iter().map(|object| (Once::new(), AtomLookup::new(object))).unzip()
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
-        Self { objects, ranges: Arc::new(objects.iter().map(|_| Once::new()).collect()), thumb: Arc::new(thumb) }
+        let ranges = Arc::new(objects.iter().map(|_| Once::new()).collect());
+        Self { objects, ranges, thumb: Arc::new(thumb), atoms: Arc::new(atoms) }
+    }
+
+    /// An object of an ARM link, to find its atoms by address.
+    pub fn atoms(&self, object: ObjectId) -> &AtomLookup<'a> {
+        &self.atoms[object.index()]
     }
 
     /// ARM relocations may refer to a function by input address only. Index

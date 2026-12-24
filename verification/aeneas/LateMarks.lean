@@ -1,17 +1,15 @@
-import ChaseWaiting
+import ConditionalEdges
 
 /-! The last marking of a link: the late roots, then what kept metadata names, until it names no other section. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind.late
+open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind bald_gc_unwind.late
 open ScanFrames ChaseWaiting
+open ConditionalEdges (Armed Together)
 namespace LateMarks
-variable {L : Type} {late : Late L} {held : L → Set Id} {Owed : L → Prop} {edges : Id → Id → Prop} {names : Set Id → Set Id}
+variable {M : Type} {held : M → Set Id} {follows : Id → Id → Prop} {edges : Id → Id → Prop} {names : Set Id → Set Id}
 
-/-- What the steps do to the marks. `Owed` says that the worklist has every marked section with an edge still to follow,
-and `names s` are the sections that metadata names if exactly the sections `s` are kept. -/
-structure Steps (late : Late L) (held : L → Set Id) (Owed : L → Prop) (edges : Id → Id → Prop) (names : Set Id → Set Id) : Prop where
-  settle : ∀ l l', late.settle l = ok l' → Owed l → Added edges (held l) (held l') ∧ Closed edges (held l')
-  metadata : ∀ l b l', late.metadata l = ok (b,l') → Closed edges (held l) →
-    held l' = held l ∪ names (held l) ∧ Owed l' ∧ (b = false → held l' = held l)
+/-- `names s` are the sections that metadata names if exactly the sections `s` are kept. The list has the new ones. -/
+def Named (late : Late M) (held : M → Set Id) (names : Set Id → Set Id) : Prop := ∀ m w m', late.mark_named m = ok (w,m') →
+  held m' = held m ∪ names (held m) ∧ ∀ n, n ∈ w.val ↔ n ∈ held m' ∧ n ∉ held m
 
 /-- The sections that every set has which holds the first ones, is closed under the edges, and holds what metadata names. -/
 def Least (edges : Id → Id → Prop) (names : Set Id → Set Id) (s : Set Id) : Set Id :=
@@ -25,16 +23,46 @@ private theorem inside {s t u : Set Id} (added : Added edges s t) (sub : s ⊆ u
   | refl => exact sub ha
   | tail _ e ih => exact closed _ _ e ih
 
+private theorem settle_exact (late : Late M) (c : Marking late.conditionalPassesInst.MarksInst held follows)
+    (asks : ChaseSteps.Asks late.conditionalPassesInst.MarksInst held) (together : Together late.conditionalPassesInst held follows)
+    (gs : Slice ArmedFdeGroup) (shared : Std.Usize) (armed : Armed gs.val shared.val) {m m' : M} {w : alloc.vec.Vec Id}
+    (listed : ∀ a ∈ w.val, a ∈ held m) (owed : ∀ a ∈ held m, a ∈ w.val ∨ ∀ n, follows a n → n ∈ held m)
+    (run : settle late m gs shared w = ok m') :
+    Added (fun a b => Kept gs.val a b ∨ follows a b) (held m) (held m') ∧ Closed (fun a b => Kept gs.val a b ∨ follows a b) (held m') := by
+  unfold settle at run
+  obtain ⟨m1,drain,run⟩ := ScanFrames.split run
+  obtain ⟨added,closed⟩ := together.drain _ _ _ drain listed owed
+  have is := ConditionalEdges.fixpoint_exact _ c asks together gs shared armed closed run
+  rw [is]
+  refine ⟨Added.trans ⟨added.1,fun n hn => ?_⟩ ⟨fun n h => ⟨n,h,.refl⟩,fun n h => h⟩,?_⟩
+  · obtain ⟨a,ha,path⟩ := added.2 n hn
+    exact ⟨a,ha,Relation.ReflTransGen.mono (fun _ _ => .inr) _ _ path⟩
+  · rintro a b e ⟨x,hx,path⟩
+    exact ⟨x,hx,path.tail e⟩
+
 /-- The last marking gives the least such set. Without metadata it is the closure under the edges. -/
-theorem mark_late_exact (steps : Steps late held Owed edges names) (monotone : ∀ s t, s ⊆ t → names s ⊆ names t) (roots metadata : Bool)
-    {l l' : L} (first : if roots then Owed l else Closed edges (held l)) (run : mark_late late l roots metadata = ok l') :
-    held l' = Least edges (if metadata then names else fun _ => ∅) (held l) := by
+theorem mark_late_exact (late : Late M) (c : Marking late.conditionalPassesInst.MarksInst held follows)
+    (asks : ChaseSteps.Asks late.conditionalPassesInst.MarksInst held) (together : Together late.conditionalPassesInst held follows)
+    (named : Named late held names) (monotone : ∀ s t, s ⊆ t → names s ⊆ names t)
+    (gs : Slice ArmedFdeGroup) (shared : Std.Usize) (armed : Armed gs.val shared.val) (roots metadata : Bool) {m m' : M} {w : alloc.vec.Vec Id}
+    (first : if roots then (∀ a ∈ w.val, a ∈ held m) ∧ ∀ a ∈ held m, a ∈ w.val ∨ ∀ n, follows a n → n ∈ held m
+      else Closed (fun a b => Kept gs.val a b ∨ follows a b) (held m))
+    (run : mark_late late m gs shared w roots metadata = ok m') :
+    held m' = Least (fun a b => Kept gs.val a b ∨ follows a b) (if metadata then names else fun _ => ∅) (held m) := by
   unfold mark_late at run
-  obtain ⟨l1,settled,run⟩ := split run
-  have start : Added edges (held l) (held l1) ∧ Closed edges (held l1) := by
+  obtain ⟨⟨m1,b⟩,settled,run⟩ := ScanFrames.split run
+  simp only [uncurry,ite_self] at run
+  have start : Added (fun a b => Kept gs.val a b ∨ follows a b) (held m) (held m1) ∧
+      Closed (fun a b => Kept gs.val a b ∨ follows a b) (held m1) := by
     cases roots with
-    | true => exact steps.settle _ _ settled first
-    | false => obtain rfl := ok_injective settled; exact ⟨.refl _ _,first⟩
+    | true =>
+      simp only [ite_true] at settled
+      obtain ⟨m2,go,settled⟩ := ScanFrames.split settled
+      obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective settled)
+      exact settle_exact late c asks together gs shared armed first.1 first.2 go
+    | false =>
+      obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective settled)
+      exact ⟨.refl _ _,first⟩
   cases metadata with
   | false =>
     obtain rfl := ok_injective run
@@ -43,31 +71,49 @@ theorem mark_late_exact (steps : Steps late held Owed edges names) (monotone : �
   | true =>
     simp only [ite_true] at run ⊢
     unfold mark_late_loop at run
-    have last := PartialLoop.returns
-      (inv := fun x : L => held l ⊆ held x ∧ Closed edges (held x) ∧ held x ⊆ Least edges names (held l))
-      (post := fun y : L => held l ⊆ held y ∧ Closed edges (held y) ∧ held y ⊆ Least edges names (held l) ∧ names (held y) ⊆ held y)
-      ?_ ⟨start.1.1,start.2,fun n h t sub closed _ => inside start.1 sub closed h⟩ run
-    · exact Set.Subset.antisymm last.2.2.1 fun n h => h _ last.1 last.2.1 last.2.2.2
+    obtain ⟨m2,whole,last_⟩ := ScanFrames.split run
     clear run
+    obtain rfl := ok_injective last_
+    have last := PartialLoop.returns
+      (inv := fun x : M => held m ⊆ held x ∧ Closed (fun a b => Kept gs.val a b ∨ follows a b) (held x) ∧
+        held x ⊆ Least (fun a b => Kept gs.val a b ∨ follows a b) names (held m))
+      (post := fun y : M => held m ⊆ held y ∧ Closed (fun a b => Kept gs.val a b ∨ follows a b) (held y) ∧
+        held y ⊆ Least (fun a b => Kept gs.val a b ∨ follows a b) names (held m) ∧ names (held y) ⊆ held y)
+      ?_ ⟨start.1.1,start.2,fun n h t sub closed _ => inside start.1 sub closed h⟩ whole
+    · exact Set.Subset.antisymm last.2.2.1 fun n h => h _ last.1 last.2.1 last.2.2.2
+    clear whole
     rintro x r ⟨low,closed,high⟩ body
     unfold mark_late_loop.body at body
-    obtain ⟨⟨b,x1⟩,named,body⟩ := split body
-    obtain ⟨is,owed,quiet⟩ := steps.metadata _ _ _ named closed
-    have high1 : held x1 ⊆ Least edges names (held l) := by
+    obtain ⟨⟨w1,x1⟩,mark_,body⟩ := ScanFrames.split body
+    simp only [uncurry] at body
+    obtain ⟨e,empty,body⟩ := ScanFrames.split body
+    obtain ⟨is,list⟩ := named _ _ _ mark_
+    have high1 : held x1 ⊆ Least (fun a b => Kept gs.val a b ∨ follows a b) names (held m) := by
       rw [is]
       rintro n (h | h)
       · exact high h
       · exact fun t sub c m => m (monotone _ _ (fun a ha => high ha t sub c m) h)
-    cases b with
-    | true =>
-      obtain ⟨x2,settled,body⟩ := split body
+    cases e with
+    | false =>
+      simp only [Bool.false_eq_true,ite_false] at body
+      obtain ⟨x2,settled,body⟩ := ScanFrames.split body
       obtain rfl := ok_injective body
-      obtain ⟨added,closed2⟩ := steps.settle _ _ settled owed
+      obtain ⟨added,closed2⟩ := settle_exact late c asks together gs shared armed (fun a h => ((list a).mp h).1) (fun a ha => by
+        by_cases old : a ∈ held x
+        · exact .inr fun n f => by rw [is]; exact .inl (closed a n (.inr f) old)
+        · exact .inl ((list a).mpr ⟨ha,old⟩)) settled
       refine ⟨fun n h => added.1 (by rw [is]; exact .inl (low h)),closed2,fun n h t sub c m => ?_⟩
       exact inside added (fun a ha => high1 ha t sub c m) c h
-    | false =>
+    | true =>
+      simp only [ite_true] at body
       obtain rfl := ok_injective body
-      have same := quiet rfl
+      have none_ : w1.val = [] := by simpa [alloc.vec.Vec.is_empty] using empty
+      have same : held x1 = held x := by
+        refine Set.Subset.antisymm (fun n h => ?_) (by rw [is]; exact Set.subset_union_left)
+        by_contra no
+        have := (list n).mpr ⟨h,no⟩
+        rw [none_] at this
+        exact absurd this List.not_mem_nil
       refine ⟨by rw [same]; exact low,by rw [same]; exact closed,high1,?_⟩
       rw [same]
       intro n h

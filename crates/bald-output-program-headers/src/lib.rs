@@ -362,6 +362,10 @@ fn relro_row(layout: &ElfHeaderLayout<'_>) -> Option<Phdr> {
             break;
         }
     }
+    // Zero-filled sections can lie past the end of the file.
+    if row.p_filesz == 0 {
+        row.p_offset = 0;
+    }
     Some(row)
 }
 

@@ -146,8 +146,8 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
     let maxima = match (walk, table) {
         (Walk::Frames, _) => scan_frames(obj, si, table, sink)?,
         (_, Relocations::Full([]) | Relocations::Compact([])) => return Ok(None),
-        (Walk::Rows { note }, Relocations::Full(rows)) => scan_rows(obj, rows, note, sink),
-        (Walk::Rows { note }, Relocations::Compact(rows)) => scan_rows(obj, rows, note, sink),
+        (Walk::Rows, Relocations::Full(rows)) => scan_rows(obj, rows, sink),
+        (Walk::Rows, Relocations::Compact(rows)) => scan_rows(obj, rows, sink),
         (Walk::Nothing, _) => return Ok(None),
     };
     Ok(Some(Walked::scanned(table, maxima)))
@@ -159,10 +159,8 @@ enum Walk {
     Nothing,
     /// `.eh_frame`.
     Frames,
-    /// Each one is an edge. `note` marks an unloaded section.
-    Rows {
-        note: bool,
-    },
+    /// Each one is an edge, also one of type 0 that writes nothing.
+    Rows,
 }
 
 /// Notes whether a section is pinned and whether GC can collect it.
@@ -195,7 +193,7 @@ fn start_section<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> Walk
     }
     // Debug relocations never fire as roots; ungrouped notes
     // are the intentional non-allocated exception above.
-    Walk::Rows { note: !class.alloc() }
+    Walk::Rows
 }
 
 /// As [`name_facts`]. The parse records them for GC links, so most sections'
@@ -427,17 +425,16 @@ fn table_maxima<R: Row>(rows: &[R]) -> (u32, u64) {
 }
 
 /// The edges of one table, each noted at least once and seldom twice, and
-/// the largest symbol index and offset in it. `note` skips relocations of
-/// type 0, which an unloaded section can have.
+/// the largest symbol index and offset in it.
 #[inline]
-fn scan_rows<R: Row, S: Sink>(obj: &ObjectFile<'_>, rows: &[R], note: bool, sink: &mut S) -> (u32, u64) {
+fn scan_rows<R: Row, S: Sink>(obj: &ObjectFile<'_>, rows: &[R], sink: &mut S) -> (u32, u64) {
     // Exact comparisons retain colliding edges. Each section
     // needs its own edges, whichever section eventually lives.
     let mut filter = EdgeFilter::new(rows.len());
     let mut maxima = (0, 0);
     for row in rows {
         let rela = row.rela();
-        scan_row(obj, rela, note, &mut filter, sink);
+        scan_row(obj, rela, &mut filter, sink);
         maxima = widen(maxima, rela);
     }
     maxima
@@ -449,10 +446,7 @@ fn widen(maxima: (u32, u64), rela: Rela) -> (u32, u64) {
 }
 
 #[inline(always)]
-fn scan_row<S: Sink>(obj: &ObjectFile<'_>, rela: Rela, note: bool, filter: &mut EdgeFilter, sink: &mut S) {
-    if note && rela.rtype() == 0 {
-        return;
-    }
+fn scan_row<S: Sink>(obj: &ObjectFile<'_>, rela: Rela, filter: &mut EdgeFilter, sink: &mut S) {
     let symbol = rela.sym();
     if let Some(edge) = symbol_edge(obj, symbol)
         && filter.insert(edge)

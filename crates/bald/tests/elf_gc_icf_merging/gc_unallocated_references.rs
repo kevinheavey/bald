@@ -67,3 +67,47 @@ fn gc_sections_drops_names_only_unallocated_sections_reference() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// GNU ld drops an unallocated section that refers to dropped code, and every
+/// unallocated section that refers to a dropped one. bald dropped only the
+/// first, then refused the reference to it.
+#[test]
+fn gc_sections_drops_chains_of_unallocated_sections() {
+    let Some(tmp) = TestDir::requiring(&["as", "readelf"], "as or readelf is not available") else {
+        return;
+    };
+    let dir = tmp.dir.path();
+    let source = r#"
+    .globl _start
+_start: ret
+    .section .text.dead,"ax",@progbits
+dead: ret
+    .section .last,"",@progbits
+    .quad .middle
+    .section .middle,"",@progbits
+    .quad .first
+    .quad _start
+    .section .first,"",@progbits
+    .quad dead
+    .section .other,"",@progbits
+    .quad _start
+"#;
+    std::fs::write(dir.join("chain.s"), source).expect("write source");
+    let status = Command::new("as").input_output(dir.join("chain.s"), dir.join("chain.o")).status().expect("run as");
+    assert!(status.success(), "as failed");
+    let linker = bald_as(dir, "ld");
+    for extra in [&[][..], &["-r", "-e", "_start"]] {
+        let output = dir.join("chain.out");
+        Command::new(&linker)
+            .arg("--gc-sections")
+            .args(extra)
+            .input_output(dir.join("chain.o"), &output)
+            .checked_output();
+        let sections = Command::new("readelf").args(["-SW"]).arg(&output).checked_output();
+        let sections = String::from_utf8_lossy(&sections.stdout);
+        assert!(sections.contains(" .other "), "{extra:?}: {sections}");
+        for name in [" .first ", " .middle ", " .last "] {
+            assert!(!sections.contains(name), "{extra:?}: {sections}");
+        }
+    }
+}

@@ -20,7 +20,7 @@ def symbol (raw : String) : ResultOf SymbolName := do
     return ⟨xs,h.1,h.2.1,h.2.2⟩
   throw "invalid symbol name"
 
-private def number (s : String) : ResultOf Nat := do
+def numeral (s : String) : ResultOf Nat := do
   let hex := s.startsWith "0x" || s.startsWith "0X"
   let digits := if hex then (s.drop 2).toString else s
   if digits.isEmpty || (!hex && digits.length > 1 && digits.startsWith "0") then
@@ -34,16 +34,28 @@ private def number (s : String) : ResultOf Nat := do
     if value ≥ 2^64 then throw "assignment outside ELF64"
   return value
 
+/-- The name in `NAME=VALUE`, and the value if there is a `=`. -/
+def cut (raw : String) : String × Option String :=
+  let name := String.ofList (raw.toList.takeWhile (· != '='))
+  match raw.toList.dropWhile (· != '=') with
+  | [] => (name,none)
+  | _::value => (name,some (String.ofList value))
+
+/-- GNU ld and LLD read the addresses after -T and --section-start as hexadecimal. -/
+def hexadecimal (s : String) : ResultOf Nat :=
+  numeral (if s.startsWith "0x" || s.startsWith "0X" then s else "0x" ++ s)
+
 /-- `SYMBOL=NUMBER`, `SYMBOL=SYMBOL` or `SYMBOL=SYMBOL+NUMBER`. -/
-private def definition (raw : String) : ResultOf Definition := do
+def definition (raw : String) : ResultOf Definition := do
   let bad := fun {α : Type} => (invalid s!"expected NAME=VALUE, found {raw}" : ResultOf α)
-  let [name,value] := raw.splitOn "=" | bad
-  let value := value.trimAscii.toString
+  let (name,some value) := cut raw | bad
   let _ ← symbol name
+  if let .ok n := numeral value then return ⟨name,none,n⟩
+  let value := value.trimAscii.toString
   if value.isEmpty then bad
-  if value.front.isDigit then return ⟨name,none,← number value⟩
+  if value.front.isDigit then return ⟨name,none,← numeral value⟩
   let part := fun (sep : String) (sign : Int) => match value.splitOn sep with
-    | [target,n] => (number n.trimAscii.toString).toOption.map fun n =>
+    | [target,n] => (numeral n.trimAscii.toString).toOption.map fun n =>
       Definition.mk name (some target.trimAscii.toString) (sign*n)
     | _ => none
   let d := ((part "+" 1).or (part "-" (-1))).getD ⟨name,some value,0⟩
@@ -84,6 +96,9 @@ def State.finishing (s : State) (f : LinkFinish.Options → LinkFinish.Options) 
 /-- Set bits of DT_FLAGS_1. -/
 def State.mark (s : State) (bits : Nat) := s.loading fun l => {l with flags := l.flags ||| bits}
 def State.missing (s : State) (f : Missing → Missing) := s.loading fun l => {l with missing := f l.missing}
+/-- Whether undefined names in objects are errors in every kind of output, or in none. The last option wins. -/
+def State.undefined (s : State) (refuse : Bool) :=
+  (s.missing ({· with ignore := !refuse})).loading ({· with noUndefined := refuse})
 /-- Export the names which match these patterns, and bind all others locally. -/
 def State.listed (s : State) (patterns : List String) :=
   s.loading fun l => {l with listed := true, exports := l.exports ++ patterns}
@@ -98,16 +113,18 @@ def State.add (s : State) (path : String) : State := s.addInput (.file path s.fl
 
 /-- Loader settings of -z. -/
 def keyword (s : State) (word : String) : ResultOf State := do
-  let name::value := word.splitOn "=" | invalid s!"unknown keyword -z {word}"
+  let (name,value) := cut word
   let s := s.link fun j => {j with given := j.given ++ ["-z " ++ name]}
-  if !value.isEmpty then
+  if let some value := value then
     match name with
     | "max-page-size" =>
-      let size ← number ("=".intercalate value)
+      let size ← numeral value
       unless 4096 ≤ size && size ≤ 2^30 && 2^size.log2 == size do invalid s!"invalid page size {size}"
       return s.loading ({· with pageSize := size})
     | "stack-size" =>
-      let stack ← number ("=".intercalate value)
+      let stack ← numeral value
+      -- GNU ld reads a signed number.
+      unless stack < 2^63 || s.job.options.flavor == some .lld do invalid s!"invalid stack size {stack}"
       return s.loading ({· with stack})
     | _ =>
       unless inertKeywordValues.contains name || inertKeywords.contains word do invalid s!"unknown keyword -z {word}"
@@ -117,8 +134,8 @@ def keyword (s : State) (word : String) : ResultOf State := do
   | "lazy" => return s.loading ({· with now := false})
   | "relro" => return s.output' ({· with relro := true})
   | "norelro" => return s.output' ({· with relro := false})
-  | "defs" => return s.loading ({· with noUndefined := true})
-  | "undefs" => return s.loading ({· with noUndefined := false})
+  | "defs" => return s.undefined true
+  | "undefs" => return s.undefined false
   | "origin" => return s.loader ({· with origin := true})
   | "nodelete" => return s.loader ({· with noDelete := true})
   | "nodlopen" => return s.loader ({· with noOpen := true})
@@ -129,9 +146,15 @@ def keyword (s : State) (word : String) : ResultOf State := do
   | "nodefaultlib" => return s.mark 0x800
   | "nodump" => return s.mark 0x1000
   | "globalaudit" => return s.mark 0x1000000
+  | "dynamic-undefined-weak" => return s.loading ({· with weakNull := false})
+  | "nodynamic-undefined-weak" => return s.loading ({· with weakNull := true})
+  | "retpolineplt" => return s.loading ({· with retpoline := true})
   | "nocopyreloc" => return s.loading ({· with copies := false})
   | "muldefs" => return s.loading ({· with multiple := true})
-  | "ibt" | "force-ibt" => return s.loading fun l => {l with properties := l.properties ||| 1}
+  -- GNU ld ignores the second.
+  | "ibt" | "force-ibt" =>
+    if word == "force-ibt" && s.job.options.flavor != some .lld then return s
+    return s.loading fun l => {l with properties := l.properties ||| 1}
   | "shstk" => return s.loading fun l => {l with properties := l.properties ||| 2}
   | "pack-relative-relocs" => return s.link ({· with packRelative := some true})
   | "nopack-relative-relocs" => return s.link ({· with packRelative := some false})
@@ -142,17 +165,29 @@ def keyword (s : State) (word : String) : ResultOf State := do
     return s
 
 private def unresolved (s : State) (method : String) : ResultOf State := do
-  let set := fun (tolerant «open» : Bool) =>
-    (s.missing ({· with tolerant})).loading ({· with openLibraries := some «open»})
+  let set := fun (refuse «open» : Bool) => (s.undefined refuse).loading ({· with openLibraries := some «open»})
   match method with
-  | "ignore-all" => return set true true
-  | "report-all" => return (set false false).loading ({· with noUndefined := true})
-  | "ignore-in-object-files" => return set true false
-  | "ignore-in-shared-libs" => return set false true
+  | "ignore-all" => return set false true
+  | "report-all" => return set true false
+  | "ignore-in-object-files" => return set false false
+  | "ignore-in-shared-libs" => return set true true
   | _ => invalid s!"unknown --unresolved-symbols method {method}"
 
 private def State.tag (s : State) (tag : Nat) (value : String) :=
   s.loading fun l => {l with tags := l.tags ++ [(tag,value)]}
+
+/-- Choose the kind of output. In GNU ld, -r -no-pie makes an executable in the
+form of -N, which is not supported. LLD keeps -r. -/
+def State.choose (s : State) (k : Kind) : ResultOf State :=
+  if s.job.finish.relocatable && s.job.options.flavor != some .lld then
+    invalid "-r and options for another kind of output may not be used together"
+  else pure (s.kind k)
+
+/-- -r also only searches for archives, as -Bstatic does. -/
+def State.partly (s : State) : ResultOf State :=
+  if s.job.kind != .executable && s.job.options.flavor != some .lld then
+    invalid "-r and options for another kind of output may not be used together"
+  else pure {s.finishing ({· with relocatable := true}) with flags.static := true}
 
 def emulations : List (String × Nat) :=
   [("elf_x86_64",62),("aarch64linux",183),("aarch64elf",183),("elf64lriscv",243),
@@ -164,9 +199,9 @@ def emulations : List (String × Nat) :=
 def nullary (name : String) : Option (State → ResultOf State) :=
   let flag := fun (f : State → State) => some fun s => pure (f s)
   match name with
-  | "shared" | "Bshareable" => flag (·.kind .shared)
-  | "pie" | "pic-executable" => flag (·.kind .pie)
-  | "no-pie" | "nopie" | "no-pic-executable" => flag (·.kind .executable)
+  | "shared" | "Bshareable" => some (·.choose .shared)
+  | "pie" | "pic-executable" => some (·.choose .pie)
+  | "no-pie" | "nopie" | "no-pic-executable" => some (·.choose .executable)
   | "static-pie" => flag fun s => {s.kind .staticPie with flags.static := true}
   | "static" | "Bstatic" | "dn" | "non_shared" => flag ({· with flags.static := true})
   | "Bdynamic" | "dy" | "call_shared" => flag ({· with flags.static := false})
@@ -215,7 +250,7 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "no-relax" => flag (·.relaxation ({· with relax := some false, fast := false}))
   -- The code of our PLT for 32-bit PowerPC is always read-only.
   | "secure-plt" => flag id
-  | "no-undefined" => flag (·.loading ({· with noUndefined := true}))
+  | "no-undefined" => flag (·.undefined true)
   | "allow-shlib-undefined" => flag (·.loading ({· with openLibraries := some true}))
   | "no-allow-shlib-undefined" => flag (·.loading ({· with openLibraries := some false}))
   | "undefined-version" => flag (·.loading ({· with strictVersions := false}))
@@ -230,20 +265,20 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "Bsymbolic-non-weak-functions" => flag (·.loading ({· with binding := .functions, strongOnly := true}))
   | "Bno-symbolic" => flag (·.loading ({· with binding := .ordinary}))
   -- A group has to define every name that it uses.
-  | "Bgroup" => flag fun s => (s.mark 0x4).loading ({· with noUndefined := true, openLibraries := some false})
+  | "Bgroup" => flag fun s => ((s.mark 0x4).undefined true).loading ({· with openLibraries := some false})
   | "dynamic-list-data" => flag fun s => (s.listed []).loading ({· with exportData := true})
   | "dynamic-list-cpp-new" => flag (·.listed ["_Znw*","_Zna*","_Zdl*","_Zda*"])
   | "dynamic-list-cpp-typeinfo" => flag (·.listed ["_ZTI*","_ZTS*"])
-  | "warn-unresolved-symbols" => flag fun s =>
-    (s.missing ({· with tolerant := true, report := true})).loading ({· with openLibraries := some true})
-  | "error-unresolved-symbols" => flag (·.missing ({· with tolerant := false, report := false}))
+  | "warn-unresolved-symbols" => flag (·.missing ({· with report := true}))
+  | "error-unresolved-symbols" => flag (·.missing ({· with report := false}))
+  | "no-warnings" | "w" => flag (·.missing ({· with quiet := true}))
   | "fatal-warnings" => flag (·.missing ({· with fatal := true}))
   | "no-fatal-warnings" => flag (·.missing ({· with fatal := false}))
   | "allow-multiple-definition" => flag (·.loading ({· with multiple := true}))
   | "no-allow-multiple-definition" => flag (·.loading ({· with multiple := false}))
   | "gnu-unique" => flag (·.loading ({· with unique := true}))
   | "no-gnu-unique" => flag (·.loading ({· with unique := false}))
-  | "relocatable" => flag (·.finishing ({· with relocatable := true}))
+  | "relocatable" => some State.partly
   | "strip-all" => flag (·.finishing ({· with strip := .all}))
   | "strip-debug" => flag (·.finishing ({· with strip := .debug}))
   | "discard-all" => flag (·.finishing ({· with discard := .all}))
@@ -261,9 +296,6 @@ def nullary (name : String) : Option (State → ResultOf State) :=
 /-- Options whose argument is present only after "=". -/
 def optionalValue := ["build-id","threads","color-diagnostics","sort-common","demangle","save-temps",
   "call-graph-profile-sort"]
-
-/-- GNU ld and LLD read the addresses after -T and --section-start as hexadecimal. -/
-def hexadecimal (x : String) : ResultOf Nat := number (if x.toLower.startsWith "0x" then x else "0x"++x)
 
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
@@ -290,12 +322,17 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     return s.options fun o => {o with definitions := o.definitions ++ [a]}
   | "unresolved-symbols" => some unresolved
   | "ignore-unresolved-symbol" => some fun s x => pure (s.missing fun m => {m with names := x::m.names})
-  | "filter" => some fun s x => pure (s.tag 0x7fffffff x)
+  | "filter" => some fun s x =>
+    -- GNU ld keeps the last one.
+    let s := if s.job.options.flavor == some .lld then s else
+      s.loading fun l => {l with tags := l.tags.filter (·.1 != 0x7fffffff)}
+    pure (s.tag 0x7fffffff x)
   | "auxiliary" => some fun s x => pure (s.tag 0x7ffffffd x)
   | "audit" => some fun s x => pure (s.tag 0x6ffffefc x)
   | "depaudit" => some fun s x => pure (s.tag 0x6ffffefb x)
   | "image-base" => some fun s x => do
-    let base ← number x
+    -- GNU ld reads it like -Ttext-segment.
+    let base ← if s.job.options.flavor == some .lld then numeral x else hexadecimal x
     return s.loading ({· with base})
   | "Ttext-segment" => some fun s x => do
     let base ← hexadecimal x
@@ -345,8 +382,11 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     return s.link ({· with machine := some machine})
   | "dynamic-linker" => some fun s x =>
     pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
-  | "soname" => some fun s x => pure (s.loading ({· with soname := some x}))
   | "rpath-link" => some fun s x => pure (s.loading fun l => {l with nearby := l.nearby ++ [x]})
+  | "soname" => some fun s x =>
+    -- GNU ld warns about an empty name and keeps the previous one.
+    pure (if x.isEmpty then if s.job.options.flavor == some .lld then s.loading ({· with soname := none}) else s
+      else s.loading ({· with soname := some x}))
   | "rpath" => some fun s x => pure (s.loading fun l => {l with rpaths := l.rpaths ++ [x]})
   | "version-script" => some fun s x => do
     if s.job.loading.versionScript.isSome then invalid "only one version script is supported"
@@ -379,8 +419,8 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     if x.isEmpty then invalid "empty name for --wrap"
     return s.finishing fun o => {o with wrap := o.wrap ++ [LinkEdit.ascii x]}
   | "exclude-libs" => some fun s x => do
-    let names := (x.splitOn ",").flatMap (·.splitOn ":")
-    return s.finishing fun o => {o with excludeLibs := o.excludeLibs ++ names.filter (!·.isEmpty)}
+    let names := (x.toList.splitOnP fun c => c == ',' || c == ':').filter (!·.isEmpty)
+    return s.finishing fun o => {o with excludeLibs := o.excludeLibs ++ names.map String.ofList}
   | "Map" => some fun s x => do
     if x.isEmpty then invalid "missing file name for -Map"
     return s.finishing ({· with map := some x})
@@ -404,13 +444,6 @@ def shortNullary : List (String × String) :=
    ("-S","strip-debug"),("-x","discard-all"),("-X","discard-locals"),
    ("-r","relocatable"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
    ("-w","w"),("-V","V"),("-g","g")]
-
-/-- The name in `NAME=VALUE`, and the value if there is a `=`. -/
-def cut (raw : String) : String × Option String :=
-  let name := String.ofList (raw.toList.takeWhile (· != '='))
-  match raw.toList.dropWhile (· != '=') with
-  | [] => (name,none)
-  | _::value => (name,some (String.ofList value))
 
 /-- A long name can follow one dash, except where GNU ld reads the
 first letter as a short option with an attached argument. -/
@@ -466,11 +499,10 @@ def parse (s : State) : List String → ResultOf State
 without an interpreter has to relocate itself. -/
 def State.finish (s : State) : ResultOf State := do
   let finish ← s.job.finish.settle
-  let s := s.link ({· with finish})
+  let s := s.link fun j => {j with finish, given := j.given ++ if finish.nameless then [namelessRecords] else []}
   let m := s.job.loading.missing
   -- No other message can become an error.
-  let s := if m.fatal && m.report then
-      (s.missing ({· with tolerant := false})).loading ({· with openLibraries := some false}) else s
+  let s := if m.fatal && !m.quiet then s.missing ({· with report := false}) else s
   if s.job.finish.relocatable then
     unless s.job.kind == .executable do invalid "-r conflicts with -shared and -pie"
     return s
@@ -478,8 +510,6 @@ def State.finish (s : State) : ResultOf State := do
   if s.job.kind == .executable && s.dynamicLinker && s.job.loading.interpreter.isSome then
     -- musl-gcc names a loader even for -static, which wins.
     return if s.job.given.contains "--static" then s else s.kind .dynamic
-  if s.job.kind == .pie && s.job.loading.interpreter.isNone then
-    invalid "a PIE needs --dynamic-linker PATH or --no-dynamic-linker"
   return s
 
 end LinkReference.Command

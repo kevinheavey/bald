@@ -13,6 +13,9 @@ fn unsupported(changed: &Changed<'_>, section: usize) -> bool {
         && flags & (SHF_WRITE | SHF_TLS) == SHF_WRITE
         && (changed.object.elf.sections[section].kind == SHT_NOBITS
             || changed.object.section_name(section).starts_with(b".bss"))
+        && !(changed.old.zeroed
+            && changed.object.elf.sections[section].kind == SHT_NOBITS
+            && changed.object.elf.sections[section].size != 0)
 }
 
 /// Follow only pinned, unique strong definitions outside COMDAT groups.

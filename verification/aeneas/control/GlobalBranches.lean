@@ -54,4 +54,9 @@ theorem choose (i : Nat) (t : Test) (yes : Delivers m y f) (no : Delivers m n g)
     Delivers m i (fun q => if q.answer t then f q else g q) :=
   after i [] t yes no ok
 
+/-- A question whose answer does not matter. -/
+theorem either (i : Nat) (events : List α) (t : Test) (next : Delivers m y f)
+    (ok : matchesTest m events i t y y := by decide +kernel) : Delivers m i (fun q => events ++ f q) :=
+  fun q => by simpa using after i events t next next ok q
+
 end GlobalEffects

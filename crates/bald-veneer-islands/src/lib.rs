@@ -121,24 +121,25 @@ impl Islands {
                 *align = (*align).max(section.granule);
             }
             let groups = thunks.iter().flat_map(|s| s.spans(self.stride));
-            let mut scripted = true;
+            let insertions = thunks.map_or(0, |s| s.positions.len()) + pads.map_or(0, |pads| pads.groups().len());
+            let mut room = bin.script_room(output, insertions);
+            let mut scripted = room.is_some();
             for (i, (position, bytes)) in groups.enumerate() {
                 let anchor = thunks.and_then(|s| s.anchors[i]);
-                scripted &= bytes == 0
-                    || if let Some(anchor) = anchor {
-                        bin.insert_at_input(output, anchor, bytes)
-                    } else {
-                        bin.insert_in_script(output, position, bytes)
-                    };
+                let Some(room) = room.as_mut().filter(|_| bytes != 0) else { continue };
+                scripted &= match anchor {
+                    Some(anchor) => room.at_input(anchor, bytes),
+                    None => room.at(position, bytes),
+                };
             }
             for (group, _, bytes) in pads.iter().flat_map(|pads| pads.groups()) {
-                scripted &= bytes == 0
-                    || if let Some(anchor) = group.anchor {
-                        bin.insert_at_input(output, anchor.input, bytes)
-                    } else {
-                        bin.insert_before_input(output, group.position, bytes)
-                    };
+                let Some(room) = room.as_mut().filter(|_| bytes != 0) else { continue };
+                scripted &= match group.anchor {
+                    Some(anchor) => room.at_input(anchor.input, bytes),
+                    None => room.before_input(group.position, bytes),
+                };
             }
+            drop(room);
             move_of[output.index()] = moves.len() as u32;
             moves.push((thunks, prefix, pads));
             if scripted {

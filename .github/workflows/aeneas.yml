@@ -21,13 +21,23 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: aeneas-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The account runs about 20 jobs at once, in no useful order, and the long ones of
+  # `crates` waited up to 20 minutes. The other jobs wait for this one, so they queue later.
+  start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: 'true'
+
   lean:
+    needs: start
     strategy:
       fail-fast: false
       matrix:
@@ -81,6 +91,7 @@ jobs:
         run: scripts/check-aeneas.sh "$RUNNER_TEMP/aeneas" "--$SUITE"
 
   relr:
+    needs: start
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -139,6 +150,7 @@ jobs:
         run: scripts/check-relr-aeneas.sh "$RUNNER_TEMP/aeneas"
 
   wasm:
+    needs: start
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -185,14 +197,14 @@ jobs:
           - {formats: pe, shard: 1/2}
           - {formats: pe, shard: 2/2}
           - {formats: wasm, shard: 1/1}
-          - {formats: args elf relink, shard: 1/8}
-          - {formats: args elf relink, shard: 2/8}
-          - {formats: args elf relink, shard: 3/8}
-          - {formats: args elf relink, shard: 4/8}
-          - {formats: args elf relink, shard: 5/8}
-          - {formats: args elf relink, shard: 6/8}
-          - {formats: args elf relink, shard: 7/8}
-          - {formats: args elf relink, shard: 8/8}
+          - {formats: args relink elf, shard: 1/8}
+          - {formats: args relink elf, shard: 2/8}
+          - {formats: args relink elf, shard: 3/8}
+          - {formats: args relink elf, shard: 4/8}
+          - {formats: args relink elf, shard: 5/8}
+          - {formats: args relink elf, shard: 6/8}
+          - {formats: args relink elf, shard: 7/8}
+          - {formats: args relink elf, shard: 8/8}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -235,6 +247,7 @@ jobs:
           scripts/check-crates-aeneas.py "${args[@]}" "$RUNNER_TEMP/aeneas"
 
   wasm-inputs:
+    needs: start
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -265,6 +278,7 @@ jobs:
         run: scripts/check-wasm-limits-aeneas.sh "$RUNNER_TEMP/aeneas"
 
   wasm-output:
+    needs: start
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -297,6 +311,7 @@ jobs:
         run: scripts/check-wasm-runtime-aeneas.sh "$RUNNER_TEMP/aeneas"
 
   wasm-marks:
+    needs: start
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -333,6 +348,7 @@ jobs:
         run: scripts/check-wasm-lookups-aeneas.sh "$RUNNER_TEMP/aeneas"
 
   wasm-code:
+    needs: start
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:

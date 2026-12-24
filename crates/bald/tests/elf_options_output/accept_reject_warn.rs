@@ -362,6 +362,20 @@ fn gnu_refuses_an_unknown_section_type_without_no_warn_mismatch() {
     let dir = scratch_dir();
     object_with_section_type(&dir, "a", "0x1000");
     assert_fails(&dir, "ld", &["v.o", "-o", "out"]);
+    object_with_section_type(&dir, "a", "0x80000123");
+    assert_fails(&dir, "ld", &["v.o", "-o", "out"]);
+}
+
+/// GNU ld and LLD both copy a tool's own section of an application type
+/// (SHT_LOUSER and up) that is not allocated.
+#[test]
+fn an_unallocated_section_of_a_user_type_links() {
+    let dir = scratch_dir();
+    object_with_section_type(&dir, "", "0x80000123");
+    for flavor in ["ld", "ld.lld"] {
+        assert_links(&dir, flavor, &["v.o", "-o", "out"]);
+        assert_links(&dir, flavor, &["-r", "v.o", "-o", "out"]);
+    }
 }
 
 /// LLD 23 reports an undefined non-default-visibility symbol

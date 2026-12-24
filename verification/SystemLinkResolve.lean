@@ -222,6 +222,10 @@ place. A copy for each file would make a large link quadratic. -/
 @[noinline] def split (c : Choosing) : Table Claim × Choosing := (c.table,{c with table := {}})
 theorem split_exact (c : Choosing) : split c = (c.table,{c with table := {}}) := rfl
 
+/-- The same for the signatures of all groups so far. -/
+@[noinline] def release (c : Choosing) : HashSet String × Choosing := (c.comdats,{c with comdats := {}})
+theorem release_exact (c : Choosing) : release c = (c.comdats,{c with comdats := {}}) := rfl
+
 /-- Groups compete by signature. The first one stays, and the members of the
 others are dropped. -/
 def compete (seen : HashSet String) (groups : List Comdat) : HashSet String × HashSet Nat :=
@@ -240,7 +244,8 @@ def load (c : Choosing) : Candidate → Result Choosing
     require (file.machine == c.machine) s!"{file.path}: expected a file for {c.machine.describe}, found {file.machine.describe}"
     let tidy ← Tidy.run file
     let flags ← c.joined tidy
-    let (comdats,dropped) := compete c.comdats tidy.comdats
+    let (comdats,c) := c.release
+    let (comdats,dropped) := compete comdats tidy.comdats
     let (table,c) := c.split
     let table ← table.add (Claim.join c.multiple) (if dropped.isEmpty then summary else file.summary dropped)
     return {c with table, flags, comdats, order := c.order.push (.object c.files.size)

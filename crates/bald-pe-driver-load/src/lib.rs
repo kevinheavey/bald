@@ -81,8 +81,10 @@ pub fn load<'link>(
         (_, true) => default_entry.to_owned(),
         _ => requested_entry.clone(),
     };
+    let error_limit = (request.diagnostics.error_limit(), gnu || request.ld_lld || pe_args.lld_mingw);
     let mut paths: Vec<std::path::PathBuf> = Vec::new();
     let mut modes = Vec::new();
+    let mut missing_libraries = Vec::new();
     let mut module_definition: Option<ModuleDefinition> = None;
     let mut def_data = None;
     let mut definition_inputs = rustc_hash::FxHashSet::default();
@@ -168,11 +170,17 @@ pub fn load<'link>(
             InputKind::Framework(name) => {
                 bail!("-framework {name} is a Mach-O option, but this is a PE link")
             }
-            InputKind::Lib(name) => {
-                paths.push(search.find_library(input, name, &mut warnings)?);
-                modes.push(inputs::mode(input, pe_args.whole_archive_all));
-            }
+            InputKind::Lib(name) => match search.find_library(input, name, &mut warnings) {
+                Ok(path) => {
+                    paths.push(path);
+                    modes.push(inputs::mode(input, pe_args.whole_archive_all));
+                }
+                Err(error) => missing_libraries.push(format!("{error:#}")),
+            },
         }
+    }
+    if !missing_libraries.is_empty() {
+        bail!("{}", bald_pe_locations::limited(missing_libraries, error_limit));
     }
     let compact_arena = (paths.len() >= COMPACT_INPUT_ARENA_MIN_FILES && rayon::current_num_threads() > 1)
         .then(|| {
@@ -193,7 +201,8 @@ pub fn load<'link>(
         }
     }
     input_context.note_dependency_inputs(paths.iter().map(|path| path.as_path()));
-    let staged = load_unique_inputs(par, &paths, |par, path| mmap_input(par, input_context, path))?;
+    let staged = load_unique_inputs(par, &paths, |par, path| mmap_input(par, input_context, path))
+        .map_err(|error| inputs::unopened(error, &paths, input_context, error_limit))?;
     pe_args.entry.validate_name().map_err(anyhow::Error::msg)?;
     let mut datas = staged.data;
     if !definition_inputs.is_empty() {
@@ -757,7 +766,7 @@ pub fn load<'link>(
                     imports: &imports,
                     allowed: pe_args.force_unresolved || request.noinhibit_exec || request.ignore_ir_undefined,
                     demangle: !pe_args.no_demangle && request.diagnostics.demangles(),
-                    error_limit: (request.diagnostics.error_limit(), gnu || request.ld_lld || pe_args.lld_mingw),
+                    error_limit,
                 },
             )? {
                 if !lto.gnu_ld() && native_before_lto.is_none() {
@@ -882,7 +891,8 @@ pub fn load<'link>(
     drop(retained_imports);
     let lto_emitted = lto.take_emitted();
     let mut comdats = lto.take_comdats();
-    if request.allow_multiple_definitions() {
+    // `--allow-multiple-definition` alone is silent, as in GNU ld.
+    if pe_args.force_multiple || request.noinhibit_exec {
         warnings.append(&mut comdats.duplicates);
         warnings.append(&mut comdats.strong.warnings);
     }

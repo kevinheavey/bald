@@ -23,6 +23,21 @@ pub fn apply(sections: &mut Sections) -> Result<()> {
         if sections.lld && !group.iter().any(|&index| moves(commands[index].as_ref().unwrap())) {
             continue;
         }
+        if sections.lld
+            && let Some(anchor) = insert.anchor()
+            && among_orphans(&order, &commands, &group, insert)
+        {
+            let mut outputs = Vec::new();
+            for &index in &group {
+                if let Some(Command::Output(output)) = commands[index].as_mut() {
+                    output.overwrite_orphan = true;
+                    outputs.push(output.name.clone());
+                }
+            }
+            let (anchor, after) = (anchor.clone(), insert.after());
+            sections.orphan_inserts.push(bald_script_decls::OrphanInsert { outputs, anchor, after });
+            continue;
+        }
         order.retain(|index| !range.contains(index));
         let base: Vec<_> = order.iter().map(|&index| commands[index].as_ref().unwrap()).collect();
         let at = insert_position(&base, insert, sections.lld)?;
@@ -46,6 +61,25 @@ pub fn apply(sections: &mut Sections) -> Result<()> {
     }
     sections.replace_commands(reordered);
     Ok(())
+}
+/// Whether LLD would find `insert`'s anchor among the orphans, if at all: no other
+/// description has the name, or one that is placed as an orphan is.
+fn among_orphans(
+    order: &[usize],
+    commands: &[Option<Command>],
+    group: &[usize],
+    insert: &bald_script_decls::Insert,
+) -> bool {
+    let named = |&&index: &&usize| {
+        commands[index].as_ref().and_then(Command::output).is_some_and(|output| Some(&output.name) == insert.anchor())
+    };
+    match order.iter().filter(|index| !group.contains(index)).find(named) {
+        Some(&index) => {
+            commands[index].as_ref().and_then(Command::output).is_some_and(|output| output.overwrite_orphan)
+        }
+        // (Nothing is beside itself.)
+        None => !group.iter().any(|index| named(&index)),
+    }
 }
 fn moves(command: &Command) -> bool {
     matches!(command, Command::Output(_) | Command::Discard(_))

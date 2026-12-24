@@ -27,10 +27,10 @@ private def requests : IO Unit := do
       { entry := 43 } [44]
 
 private def limits : IO Unit := do
-  require fn_bytes [(3, "::sum"), (7, "::replace_sooner_bytes"), (8, "move _18 > move _20")]
-  decisions "byte limit" fn_bytes 1 (fun b => [(8, bit (b 0))])
+  require fn_bytes [(2, "::weigher"), (6, "::map<"), (7, "::sum<"), (9, "copy _14"), (11, "::replace_sooner_bytes"), (12, "move _26 > move _28")]
+  decisions "byte limit" fn_bytes 1 (fun b => [(12, bit (b 0))])
     (fun b => tooLarge (if b 0 then 2 else 1) 1)
-    [(14, "Result::Err", true), (20, "Result::Ok", false)] {} [8]
+    [(18, "Result::Err", true), (24, "Result::Ok", false)] {} [12]
   require fn_dependents [(21, "::replace_sooner_objects"), (22, "move _56 > move _57"),
     (37, "::sooner_bytes"), (43, "::next"), (53, "::adopt")]
   -- The two production thresholds are proved separately for every image

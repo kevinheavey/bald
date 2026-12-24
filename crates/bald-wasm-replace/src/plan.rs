@@ -458,5 +458,5 @@ fn updated(
         bald_wasm_replace_check::update_pull(&mut objects, &pull.name, parts, customs);
     }
     let (ordered, strings) = (state.ordered.clone(), state.strings.clone());
-    State { output: state.output, replaced: true, objects, ordered, strings, ..Default::default() }
+    State { output: state.output, objects, ordered, strings, ..Default::default() }
 }

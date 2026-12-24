@@ -8,6 +8,7 @@ use bald_script_sections::{Command, SecCommand, Sections};
 use rustc_hash::FxHashMap;
 pub mod environment;
 mod sort;
+pub mod statements;
 
 pub fn apply<'a>(
     objects: &'a [CoffObject<'a>],
@@ -22,6 +23,7 @@ pub fn apply<'a>(
     );
     let mut claimed: Vec<Vec<bool>> = objects.iter().map(|o| vec![false; o.sections.len()]).collect();
     let old = plan.placements.clone();
+    let named = statements::Named::by(objects, script, |oi, si| old[oi][si].dropped());
     let mut script_sequence = 0u32;
     for out in &mut plan.outsecs {
         out.size = 0;
@@ -63,19 +65,13 @@ pub fn apply<'a>(
                 }
             }
             Command::Assert(..) => {}
-            Command::Discard(specs) => {
-                for (oi, object) in objects.iter().enumerate() {
-                    for (si, _) in object.sections.iter().enumerate() {
-                        if !claimed[oi][si]
-                            && specs.iter().any(|spec| {
-                                spec.matches(object.origin.source(&object.name), object.section_name_at(si), 0)
-                            })
-                        {
-                            claimed[oi][si] = true;
-                            let placement = &mut plan.placements[oi][si];
-                            if !placement.collected() {
-                                placement.disposition = bald_pe_write_plan::Disposition::Discarded;
-                            }
+            Command::Discard(_) => {
+                for &(oi, si) in named.inputs(index, 0) {
+                    if !claimed[oi][si] {
+                        claimed[oi][si] = true;
+                        let placement = &mut plan.placements[oi][si];
+                        if !placement.collected() {
+                            placement.disposition = bald_pe_write_plan::Disposition::Discarded;
                         }
                     }
                 }
@@ -83,7 +79,12 @@ pub fn apply<'a>(
             Command::Output(output) => {
                 let id = plan.script_outputs[index].unwrap();
                 if let Some(writable) = output.only_if_write
-                    && writable != wants_writable(objects, output, |oi, si| !old[oi][si].dropped() && !claimed[oi][si])
+                    // Whether any unclaimed input that the section names is writable.
+                    && writable
+                        != (0..output.body.len()).flat_map(|item| named.inputs(index, item)).any(|&(oi, si)| {
+                            objects[oi].sections[si].characteristics & bald_coff_types::IMAGE_SCN_MEM_WRITE != 0
+                                && !claimed[oi][si]
+                        })
                 {
                     // ONLY_IF_RO or ONLY_IF_RW: the description is not there. A
                     // later one of the same name then goes by that name.
@@ -119,7 +120,7 @@ pub fn apply<'a>(
                     .transpose()
                     .unwrap_or(None);
                 let mut created = plan.outsecs[id.index()].chars != 0;
-                for body in &output.body {
+                for (item, body) in output.body.iter().enumerate() {
                     if !created && matches!(body, SecCommand::Assign(_) | SecCommand::Fill(_)) {
                         created = true;
                     }
@@ -149,21 +150,8 @@ pub fn apply<'a>(
                         }
                         SecCommand::Fill(_) => {}
                         SecCommand::Input(spec) => {
-                            let mut matched = Vec::new();
-                            for (oi, object) in objects.iter().enumerate() {
-                                for si in 0..object.sections.len() {
-                                    if !old[oi][si].dropped()
-                                        && !claimed[oi][si]
-                                        && spec.matches(
-                                            object.origin.source(&object.name),
-                                            object.section_name_at(si),
-                                            0,
-                                        )
-                                    {
-                                        matched.push((oi, si));
-                                    }
-                                }
-                            }
+                            let named = named.inputs(index, item).iter().copied();
+                            let mut matched: Vec<_> = named.filter(|&(oi, si)| !claimed[oi][si]).collect();
                             sort::statement(objects, &mut matched, spec);
                             // The unwind terminator must follow every FDE, including archive inputs.
                             matched.sort_by_key(|&(oi, si)| {
@@ -288,26 +276,6 @@ pub fn apply<'a>(
         }
     }
     Ok(())
-}
-
-/// Whether any unclaimed input that an output section names is writable.
-fn wants_writable(
-    objects: &[CoffObject<'_>],
-    output: &bald_script_sections::OutputSection,
-    free: impl Fn(usize, usize) -> bool,
-) -> bool {
-    objects.iter().enumerate().any(|(oi, object)| {
-        object.sections.iter().enumerate().any(|(si, header)| {
-            let source = object.origin.source(&object.name);
-            header.characteristics & bald_coff_types::IMAGE_SCN_MEM_WRITE != 0
-                && free(oi, si)
-                && output
-                    .body
-                    .iter()
-                    .filter_map(SecCommand::input)
-                    .any(|spec| spec.matches(source, object.section_name_at(si), 0))
-        })
-    })
 }
 
 /// `IMAGE_SCN_MEM_DISCARDABLE`, all that `(NOLOAD)` sets.

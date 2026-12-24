@@ -529,12 +529,28 @@ theorem reads_of {d : Slice Std.U8} {hs f scan t} {a : bald_input_types.ObjectFi
     · intro i x s _ there; rw [empty] at there; simp at there
     · intro _ i s there; rw [empty] at there; simp at there
 
+open BaldStage in
+omit [Foreign σ] [Calls σ] in
+/-- The contents of a section that both read lie in the file, unless its type says that it has none. -/
+theorem contents_inside {u : Parsed τ} {b : ByteArray} {f : FileInfo} (reads : ReadsTables u b f) {i : Nat} {h}
+    (here : u.file.sections.val[i]? = some h) (null : h.sh_type.val ≠ 0) (stored : h.sh_type.val ≠ 8) :
+    h.sh_offset.val + h.sh_size.val ≤ u.file.data.val.length := by
+  obtain ⟨lt,eq⟩ := List.getElem?_eq_some_iff.mp here
+  obtain ⟨len,each_⟩ := List.forall₂_iff_get.mp reads.sections
+  have same_ := each_ i lt (by omega)
+  simp only [List.get_eq_getElem,eq] at same_
+  have inside := (header_of reads.read).2.2 _ (List.getElem_mem (by omega : i < f.sections.toList.length))
+  have size : b.size = u.file.data.val.length := by rw [← reads.bytes,bytes_of,bytes_size]
+  rw [same_.start,same_.size,← size]
+  rw [same_.kind] at null stored
+  omega
+
 /-- What a run of the parser shows about an object that the reference reads. -/
 theorem object_run (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (gnu : options.lld = false)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
     ∃ hs scan t, ObjectOf d hs scan t a ∧
-      ∃ keys cache hs' key lookup, lookup_cache cache hs' t key = .ok lookup ∧
-        Metas keys t lookup options.prehashed_globals a.gsym_meta := by
+      ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals a.gsym_meta ∧
+        GroupsOf storage d scan t keys lookup a o record ct ∧ ∃ cache key, lookup_cache cache o.headers t key = .ok lookup := by
   obtain ⟨head,chosen,inside⟩ := header_of ok
   have tables := LinkObjects.tables ok
   have start := head.start

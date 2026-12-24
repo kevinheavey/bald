@@ -1,4 +1,5 @@
 use bald_binary_read::endian::Endian;
+use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_ids::{AtomId, InputSectionId, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_types::RelocationInfo;
@@ -53,6 +54,7 @@ pub fn add_edges(par: &bald_par::Par, objects: &[MachoObject], edges: &mut Ragge
             .enumerate()
             .map(|(object_index, (row, object))| {
                 let object_id = ObjectId::from_usize_unchecked(object_index);
+                let object = &AtomLookup::new(object);
                 let mut named = None;
                 add_compact_unwind_edges(object, object_id, row);
                 add_eh_frame_edges(object, object_id, row, &mut named);
@@ -66,7 +68,7 @@ pub fn add_edges(par: &bald_par::Par, objects: &[MachoObject], edges: &mut Ragge
     NamedEdges { rows }
 }
 
-fn add_compact_unwind_edges(object: &MachoObject, object_id: ObjectId, row: &mut [Vec<AtomId>]) {
+fn add_compact_unwind_edges(object: &AtomLookup<'_>, object_id: ObjectId, row: &mut [Vec<AtomId>]) {
     for section in
         object.sections.iter().filter(|section| section.is_section(bald_macho_types::SectionKind::CompactUnwind))
     {
@@ -104,7 +106,7 @@ fn add_compact_unwind_edges(object: &MachoObject, object_id: ObjectId, row: &mut
 }
 
 fn add_eh_frame_edges(
-    object: &MachoObject,
+    object: &AtomLookup<'_>,
     object_id: ObjectId,
     row: &mut [Vec<AtomId>],
     named: &mut Option<NamedRow>,
@@ -115,7 +117,7 @@ fn add_eh_frame_edges(
 }
 
 fn index_eh_frame(
-    object: &MachoObject,
+    object: &AtomLookup<'_>,
     object_id: ObjectId,
     section: &MachoSection,
     row: &mut [Vec<AtomId>],
@@ -275,7 +277,7 @@ fn relocation_at(relocs: &[RelocationInfo], address: u64) -> Option<&RelocationI
 /// Empty for every other architecture.
 type Scattered = rustc_hash::FxHashMap<(i32, u32), InputSectionId>;
 
-fn scattered_targets(object: &MachoObject, section: &MachoSection) -> Scattered {
+fn scattered_targets(object: &AtomLookup<'_>, section: &MachoSection) -> Scattered {
     if object.cputype != CPU_TYPE_ARM {
         return Scattered::default();
     }

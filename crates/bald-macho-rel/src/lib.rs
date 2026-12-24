@@ -100,7 +100,7 @@ pub fn build_reusing(
     par: &bald_par::Par,
     objects: &mut [MachoObject],
     platform_version: (u32, u32, u32),
-    demangle: bool,
+    (demangle, error_limit): (bool, usize),
     discard_locals: bool,
     keep_private_externs: bool,
     common_options: (bool, u8),
@@ -109,11 +109,11 @@ pub fn build_reusing(
     validate_id_capacities(objects)?;
     let arch = validate_architecture(objects.iter().map(|object| (object.name.as_str(), object.cputype)))?;
     if common_options.0 {
-        bald_macho_rel_symbols::commons::allocate(objects, demangle, common_options.1)?;
+        bald_macho_rel_symbols::commons::allocate(objects, (demangle, error_limit), common_options.1)?;
     }
     bald_macho_atoms::split_atoms(par, objects);
     bald_macho_eh_prune::implicit::try_explicit_frame_pointers(par, objects)?;
-    let merged_globals = merge_globals(objects, demangle, common_options.1)?;
+    let merged_globals = merge_globals(objects, (demangle, error_limit), common_options.1)?;
     let debug_aliases = merged_globals.debug_aliases(objects);
     let live = reachability::plan(par, objects, arch, merged_globals.demoted(), debug_aliases);
     let mut layout = layout::plan(par, objects, &live)?;

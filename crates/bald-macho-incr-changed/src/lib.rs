@@ -358,6 +358,12 @@ pub fn changed_objects(
             objects.push(Changed { index, name: changed.path.clone(), data });
             continue;
         };
+        if !file.archive && bald_macho_dylib_interface::is_dylib(data) {
+            if Loading::of(data) != file.members.first().map(|member| member.loading) {
+                return Err(bald_macho_dylib_interface::DYLIB_CHANGED.into());
+            }
+            continue;
+        }
         if !file.archive {
             if file.members.len() != 1 || !Loading::of(data).is_some_and(|now| now.same_loose(file.members[0].loading))
             {

@@ -75,6 +75,25 @@ pub fn gnu_riscv_canonical(pic: bool, kind: u32) -> bool {
         || !pic && matches!(kind, R_RISCV_32 | R_RISCV_64)
 }
 
+/// Whether GNU ld resolves an absolute PIC word of a pointer's size, with no
+/// explicit addend, in place: `preemptible` is the symbol's, and `zero`
+/// whether the word itself holds no addend.
+pub fn gnu_direct_word(
+    machine: u16,
+    abi: u32,
+    preemptible: impl FnOnce() -> bool,
+    zero: impl FnOnce() -> bool,
+) -> bool {
+    use bald_elf_types::{EM_386, EM_ARM, EM_PPC, EM_PPC64, EM_RISCV, EM_X86_64};
+    match machine {
+        EM_X86_64 | EM_RISCV => true,
+        EM_PPC64 => abi == 2,
+        EM_PPC => preemptible(),
+        EM_386 | EM_ARM => zero(),
+        _ => false,
+    }
+}
+
 /// A reference to an IFUNC from an allocated section.
 pub struct Reference {
     pub machine: u16,

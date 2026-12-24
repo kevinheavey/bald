@@ -8,7 +8,7 @@ fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 source "$root/scripts/aeneas-fault-lanes.sh"
 fork=$(cd "$1" && pwd)
-pin=68fef15d0c73d3d0582b989d98dbe674f6e16ed1
+pin=2eb21279c111f0fbce8c68d577f33d8725629da3
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -240,7 +240,7 @@ RS
     echo 'fn sparse_tail(area: Area, relatives: usize) -> u64 {'
     sed -n 's/^    writes.put(\(area.offset().*\), bytes);/\1/p' "$sparse"
     echo '}'
-    sed -n '/^pub const GONE:/p; /^pub fn renumbered(/,/^}/p' "$root/crates/bald-elf-replace-dynsym/src/lib.rs"
+    sed -n '/^pub const GONE:/p; /^pub fn renumbered(/,/^}/p' "$root/crates/bald-elf-replace-unbind/src/lib.rs"
 
     # Extract the checkpoint and the caller's actual fallback edge. Abstract
     # in_place as a lazy callback returning its result and the entire queue.
@@ -279,7 +279,7 @@ RS
     grep -Fxq '    let mut records: Vec<Rela> = current.into_iter().filter(kept).collect();' "$src"
     echo '    kept(r) }'
     echo 'fn keep_symbol(renumbered: Option<&[u32]>, record: &Rela) -> bool {'
-    sed -n '/^    let removed =/,/^    records.retain/p' "$src" | sed 's/bald_elf_replace_dynsym::GONE/GONE/;s/records.retain(|record| \(.*\));/\1/'
+    sed -n '/^    let removed =/,/^    records.retain/p' "$src" | sed 's/bald_elf_replace_unbind::GONE/GONE/;s/records.retain(|record| \(.*\));/\1/'
     echo '}'
 
     tls="$root/crates/bald-elf-replace-tls/src/lib.rs"

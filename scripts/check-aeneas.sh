@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --control && ${2-
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=68fef15d0c73d3d0582b989d98dbe674f6e16ed1
+pin=2eb21279c111f0fbce8c68d577f33d8725629da3
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -246,7 +246,7 @@ movement() {
         --include bald_elf_replace_copies::entry::Pinned --dest-file "$out/resize.llbc" \
         -- --locked -p bald-elf-replace --lib --no-default-features
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error -strict-joins \
-        -focus-function 'patch::{impl * for *::{closure#29}<*>}::call_once' -dest . resize.llbc
+        -focus-function 'patch::{impl * for *::{closure#31}<*>}::call_once' -dest . resize.llbc
     translate global_size elf-replace-image --no-code-duplication --start-from crate::eligible \
         --include bald_elf_replace_elf --include bald_elf_types
     cp "$v/LinkDemandMir.lean" "$src/LinkDemandRefines.lean" .
@@ -634,7 +634,7 @@ compile_target_modules() {
     for m in "${modules[@]}"; do
         case "$m" in
             LinkComdat) sources+=("$v/$m.lean") ;;
-            Link*|MarkHot|MarkMask) sources+=("$src/$m.lean") ;;
+            Link*|LoopRounds|MarkHot|MarkMask) sources+=("$src/$m.lean") ;;
         esac
     done
     cp "${sources[@]}" .
@@ -699,7 +699,7 @@ target_check() (
         LinkSlotContext LinkSlotBase LinkSlotArrays LinkSlotPrefix LinkSlotVisitor
         LinkSlotRows LinkSlotSingle LinkSlotInput LinkKeyRows
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
-        LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
+        LoopRounds LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetExtended LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
@@ -980,6 +980,7 @@ fresh_extract() (
         --include bald_resolve_types::Resolution --include bald_resolve_types::Definition \
         --include bald_resolve_types::Global --include 'bald_output_apply_types::_::applied_symbolic_word' \
         --include 'bald_output_apply_types::_::symbolic_rela_word' \
+        --include 'bald_output_apply_types::_::symbolic_rela_word32' \
         --opaque 'bald_output_apply_types::_::applied_symbolic_word::_::call_once' \
         --include bald_output_apply_types::_::size_in_place --include bald_elf_abi::Sym \
         --include bald_reloc_scan::GF_DYNAMIC --include bald_reloc_scan::GF_BASE_REL \
@@ -1243,9 +1244,9 @@ tls_layout() {
         --include bald_elf_ppc64::TP_OFFSET --include bald_elf_m68k::TP_OFFSET \
         --include bald_layout_placement::TCB_SIZE_AARCH64 --include bald_output_section_bits \
         --include bald_layout_merge_types --include bald_layout_types::TlsInfo
-    cp "$v/DynTlsLayoutMir.lean" "$src"/{DynTlsFilter,DynTlsLoop,DynTlsRefines}.lean .
-    local modules=(LayoutSegments DynTlsLayoutMir DynTlsFilter DynTlsLoop DynTlsRefines)
-    audit_modules Relr.Dynamic.TlsLayout.Extracted layout reservation
+    cp "$v/DynTlsLayoutMir.lean" "$src"/{Straight,DynTlsFilter,DynTlsLoop,DynTlsRefines}.lean .
+    local modules=(LayoutSegments DynTlsLayoutMir Straight DynTlsFilter DynTlsLoop DynTlsRefines)
+    audit_modules Relr.Dynamic.TlsLayout.Extracted segment reservation
 }
 
 # Needs both the compiled target model from wire and the filter from prepare.

@@ -78,6 +78,7 @@ pub fn rebuild(
     weak_def_imports: &FxHashSet<Vec<u8>>,
     providers: &FxHashMap<String, i64>,
     uses: &FxHashMap<usize, (i64, i64)>,
+    released: &FxHashSet<String>,
 ) -> Result<Tail, String> {
     let base = image.base();
     let symtab = image.symtab;
@@ -287,9 +288,9 @@ pub fn rebuild(
     }
     defined.keep(from..nlocal + ndef);
     let mut undefined: Vec<Nlist64> = symbols.iter().skip(nlocal + ndef).collect();
+    let kept = bald_macho_incr_import_release::keep(&mut undefined, released, |s| table::string(old_table, s.n_strx))?;
 
-    // The changed objects' entries, as the full link writes them, with
-    // their names appended to the string table.
+    // The changed objects' entries, as the full link writes them, with their names added to the string table.
     let sec_order: Vec<OutputSectionId> = (image.sections.iter())
         .filter_map(|section| {
             (mini.out_secs.iter())
@@ -591,7 +592,7 @@ pub fn rebuild(
             if entry & INDIRECT_FLAGS != 0 {
                 Some(entry)
             } else if entry >= old_undef {
-                entry.checked_sub(old_undef)?.checked_add(new_undef)
+                bald_macho_incr_import_release::moved(&kept, entry.checked_sub(old_undef)?, new_undef)
             } else {
                 let entry = entry as usize;
                 let strx = (entry < symbols.len()).then(|| symbols.at(entry).n_strx)?;

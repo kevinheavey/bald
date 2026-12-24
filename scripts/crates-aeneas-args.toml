@@ -93,11 +93,11 @@ cases = "ArgsCommonCases"
 modules = { EntryName = ["cli", "shown"], ReportPaths = ["gc_operand", "last_name", "trace", "debug"] }
 
 [response-bytes]
-roots = ["crate::quoting::posix_word", "crate::quoting::windows_word", "crate::quoting::write_argument", "crate::quoting::response_word", "crate::read"]
+roots = ["crate::quoting::posix_word", "crate::quoting::windows_word", "crate::quoting::write_argument", "crate::quoting::response_word", "crate::quoting::posix_words", "crate::read"]
 functions = ["utf8", "utf16"]
 opaque = ["crate::utf8", "crate::utf16"]
 cases = "ResponseCases"
-modules = { Straight = [], ResponseTable = [], ResponseSteps = ["posix", "quoted_step", "windows_other"], ResponseWords = ["posix_loop", "windows_loop"], ResponseFiles = ["write_exact", "written_word_reads_back"], ResponseQuoted = ["quoted_word_exact"], ResponseMark = ["mark_is_dropped"] }
+modules = { Straight = [], ResponseTable = [], ResponseSteps = ["posix", "quoted_step", "windows_other"], ResponseWords = ["posix_loop", "windows_loop"], ResponseFiles = ["write_exact", "written_word_reads_back"], ResponseQuoted = ["quoted_word_exact"], ResponseSplit = ["posix_words_exact"], ResponseReference = ["reads_reference"], ResponseMark = ["mark_is_dropped"] }
 
 [driver-options]
 roots = ["crate::scan::gnu_emulation_option", "crate::scan::next_library_path"]
@@ -204,13 +204,14 @@ modules = { Straight = [], PeDefinitions = ["directives_exact"] }
 
 [args-state]
 roots = ["crate::ordering::Requests::symbols", "crate::ordering::Requests::call_graph", "crate::ordering::Requests::take", "crate::pe_sizes::SizeErrors::set_llvm", "crate::pe_sizes::SizeErrors::finish", "crate::ElfLayoutState::set_short_section_start", "crate::ElfLayoutState::check_short_section_starts", "crate::ElfLayoutState::set_section_start", "crate::precedence::entry", "crate::precedence::script_format", "crate::precedence::raw_format", "crate::DefaultScript::choose", "crate::require_anchors"]
-include = ["bald_args_common::_::explicit", "bald_call_graph_types::_::enabled", "bald_call_graph_types::{impl core::cmp::PartialEq<_> for bald_call_graph_types::CallGraphProfileSort}::eq", "bald_layout_control::_::name", "bald_layout_control::_::from_name", "bald_script_clause_policy::_"]
+include = ["bald_args_common::_::explicit", "bald_call_graph_types::_::enabled", "bald_call_graph_types::{impl core::cmp::PartialEq<_> for bald_call_graph_types::CallGraphProfileSort}::eq", "bald_layout_control::_::name", "bald_layout_control::_::from_name", "bald_script_clause_policy::_", "bald_layout_control::InvalidSectionAddress"]
 types = ["anyhow.Error", "getrandom.error.Error", "bald_symbol_list.SymbolList", "bald_script_sections.Sections", "bald_args_pe.EmulationOptions", "bstr.bstring.BString", "bald_pe_write_types.characteristics.ExtendedCharacteristics", "bald_llvm_lto_types.index_only.IndexOnly", "bald_call_graph_types.SymbolName"]
 cases = "ArgsStateCases"
 modules = { Straight = [], OrderRequests = ["history"], SizeErrors = ["winners", "values"], ScriptPrecedence = ["entry_exact", "first_format", "raw_exact"], SectionStarts = ["addresses", "refused"], ScriptHistory = ["default_scripts", "anchors"] }
 
 [args-values]
 roots = ["crate::parse_section_address"]
+include = ["bald_layout_control::InvalidSectionAddress", "bald_layout_control::_::new"]
 cases = "ArgsValuesCases"
 modules = { SectionAddress = ["parsed"] }
 
@@ -226,6 +227,7 @@ cases = "PackingModeCases"
 modules = { PackingMode = ["history", "strict", "unset"] }
 
 [args-build-id]
+seconds = 220
 roots = ["crate::Selection::apply", "crate::Selection::resolve"]
 include = ["bald_args_elf::_"]
 types = ["getrandom.error.Error"]
@@ -239,7 +241,7 @@ cases = "DiagnosticsCases"
 modules = { Straight = [], TermNames = ["colors"], ColorChoice = ["color_word", "color_choice", "color_shown"], InputErrors = ["finish_exact", "finish_early", "rejected"] }
 
 [args-macho]
-seconds = 240
+seconds = 630
 roots = ["crate::option_policy::ignored", "crate::obsolete::ignored", "crate::PlatformOptions::set", "crate::PlatformOptions::set_legacy"]
 cases = "ArgsMachoCases"
 modules = { PlatformVersions = ["history"], IgnoredOperands = ["operands"] }
@@ -259,6 +261,7 @@ cases = "Ld64ChecksCases"
 modules = { Straight = [], Ld64Checks = ["namespace_exact", "rpaths_exact"] }
 
 [args-parse-a]
+seconds = 350
 roots = ["bald_args_plain::link_mode::route", "bald_args_plain::link_mode::settle", "crate::unresolved_action::settle", "bald_args_output_mode::OutputMode::new", "bald_args_output_mode::OutputMode::resolve", "bald_args_output_mode::OutputMode::saw_shared", "bald_args_output_mode::OutputMode::clear_pie", "bald_args_output_mode::OutputMode::suppress_dynamic", "bald_args_output_mode::OutputMode::set_macho_output", "bald_args_state::InputState::push_state", "bald_args_state::InputState::pop_state", "bald_args_state::InputState::push", "bald_args_common::finish_library_search", "bald_args_unresolved::UnresolvedPolicy::set_mode", "bald_args_unresolved::UnresolvedPolicy::set_defs", "bald_args_unresolved::UnresolvedPolicy::set_undefs", "bald_args_unresolved::UnresolvedPolicy::set_allow_shlib_undefined", "bald_args_unresolved::UnresolvedPolicy::resolve", "bald_args_unresolved::ResolvedPolicy::mode", "bald_args_unresolved::ResolvedPolicy::libraries", "bald_args_unresolved::ResolvedPolicy::no_undefined", "bald_args_unresolved::DiagnosticPolicy::action", "bald_args_elf::UndefAction::diagnostic", "bald_args_elf::Unresolved::checks_object_undefined", "bald_args_elf::Unresolved::checks_shlib_undefined", "bald_args_diagnostics::warnings_block_output"]
 include = ["bald_args_plain::link_mode::_", "bald_args_output_mode::_", "bald_args_elf::_", "bald_args_spelling::link_mode::_", "bald_args_state::operand::_", "bald_args_state::_::push", "bald_args_state::_::push_state", "bald_args_state::_::pop_state", "bald_args_state::_::input", "bald_args_state::SavedInputState", "bald_args_unresolved::_", "bald_args_common::finish_library_search", "bald_args_diagnostics::warnings_block_output", "bald_args_brackets::_"]
 opaque = ["bald_args_common::InputKind"]
@@ -274,6 +277,7 @@ cases = "LoaderFlagsCases"
 modules = { CliByteBoundary = [], LoaderFlags = ["size_exact", "history", "ignored", "stack_choice"] }
 
 [args-parse-macho]
+seconds = 340
 roots = ["crate::dylib_versions::_::take_option", "crate::dylib_versions::_::settle", "crate::dylib_versions::_::missing_operand", "crate::dylib_versions::_::for_driver", "crate::dylib_versions::_::unless_known", "bald_args_macho_switches::take"]
 include = ["bald_args_macho_switches::_", "bald_args_macho::_", "bald_args_output_mode::_", "bald_args_elf::_::is_pie", "bald_args_elf::_::is_shared", "bald_args_elf::_::is_relocatable", "bald_args_elf::_::resolve", "bald_driver_options::Driver", "bald_driver_options::{impl core::cmp::PartialEq<bald_driver_options::Driver> for bald_driver_options::Driver}::eq", "bald_input_format::{impl core::cmp::PartialEq<bald_input_format::InputFormat> for bald_input_format::InputFormat}::eq", "bald_args_values::required_value"]
 opaque = ["crate::dylib_versions::Detector", "crate::dylib_versions::_::read", "bald_args_state::InputState", "bald_args_state::ElfLayoutState", "bald_args_state::ElfLinkState", "bald_args_state::ElfDynamicState", "bald_args_state::DiagnosticsState", "bald_args_state::ScriptState", "bald_args_state::OptimizationState", "bald_args_pe::PeArgs", "bald_args_common::CommonArgs"]

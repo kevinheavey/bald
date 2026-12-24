@@ -43,6 +43,7 @@ fn only_lld_partial_loadaddr_reads_vma_across_expression_phases() {
                         asserts: None,
                         body: &Default::default(),
                         outsecs: &outputs,
+                        names: &Default::default(),
                         placed: &[placed],
                         regions: &[],
                         prev: &snapshots,

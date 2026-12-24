@@ -5,6 +5,9 @@ in a new order. -/
 open Aeneas Aeneas.Std Result bald_layout_bin_serial
 namespace SectionAppendCases
 
+/-- Every name is at address 8, and no name is hinted. -/
+instance : Foreign Unit := ⟨fun s => ok (8#usize,s.len),fun _ => ok none,fun _ => fail .undef⟩
+
 def output (kind : Std.U32) (align size : Std.U64) : bald_layout_merge_types.OutputSection :=
   { «name» := Slice.new Std.U8, flags := 2#u64, sh_type := kind, script_command := none, align, size
     entsize := 0#u64, addr := 0#u64, lma := 0#u64, offset := 0#u64, rank := 0#u16, mbind_node := 0#u16
@@ -59,6 +62,34 @@ def LldType : Option (List Nat) :=
     let (_,out) ← (⟨false,alloc.vec.Vec.new _,[],⟨[]⟩⟩ : bald_layout_script_types.OutSecs).get_sec_for word 3#u64 8#u32 true
     out.get_sec_for word 3#u64 1#u32 true).match with
   | .ok (_,out) => some (out.secs.val.map (·.sh_type.val))
+  | _ => none
+
+/-- The flags of a section after a run with writable and merge flags. -/
+def RunFlags : Option Nat :=
+  match (runs.store_run (output 1#u32 4#u64 5#u64) ⟨2#u64,19#u64,1#u32,4#u64,3#u64⟩).match with
+  | .ok (_,new) => some new.flags.val
+  | _ => none
+
+/-- LLD mode: a run without contents and one with contents, through the table of recent names. -/
+def RunType : Option (List Nat) :=
+  let word := (Array.make 1#usize [9#u8]).to_slice
+  match (do
+    let recent ← runs.Recent.new
+    let hinted ← bald_layout_bin_hinted.HintedSections.new
+    let (_,hinted,recent,out) ← runs.lld_section (hinted,recent) ⟨false,alloc.vec.Vec.new _,[],⟨[]⟩⟩ word 3#u64 8#u32
+    runs.lld_section (hinted,recent) out word 3#u64 1#u32).match with
+  | .ok (_,_,_,out) => some (out.secs.val.map (·.sh_type.val))
+  | _ => none
+
+/-- GNU mode: a run with contents and one without, through the table of recent names. -/
+def RunClass : Option (List Nat) :=
+  let word := (Array.make 1#usize [9#u8]).to_slice
+  match (do
+    let recent ← runs.Recent.new
+    let (i,recent,out) ← runs.gnu_section recent ⟨false,alloc.vec.Vec.new _,[],⟨[]⟩⟩ word 2#u64 1#u32
+    let (j,_,_) ← runs.gnu_section recent out word 2#u64 8#u32
+    ok [i,j]).match with
+  | .ok a => some (a.map UScalar.val)
   | _ => none
 
 end SectionAppendCases

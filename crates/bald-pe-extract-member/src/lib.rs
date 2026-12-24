@@ -116,8 +116,9 @@ pub fn load<'a>(
         })
         && caches.speculated.insert(loc)
     {
-        let seeds = std::iter::once(loc).chain(frontier.pending().filter_map(|id| definers.get(id).copied().flatten()));
-        let seeds: Vec<_> = seeds.filter(|&key| key == loc || caches.speculated.insert(key)).collect();
+        // `loc` is in `speculated`, so of the names it defines none adds it again.
+        let wanted = frontier.pending().filter_map(|id| definers.get(id).copied().flatten());
+        let seeds: Vec<_> = std::iter::once(loc).chain(wanted.filter(|&key| caches.speculated.insert(key))).collect();
         // Parse in parallel what selection can reach from here: members the
         // pending names pull, then members their references pull, skipping
         // names already defined. Each parsed member spawns the members it

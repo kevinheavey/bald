@@ -6,7 +6,7 @@ use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SY
 use bald_llvm_lto_bridge::Probe;
 use bald_pe_comdat::{Comdat, lto_roles};
 use bald_pe_comdat_select::select_comdats;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::VecDeque;
 
 #[derive(Default)]
@@ -60,6 +60,7 @@ impl Selection {
                 Ok(object)
             })
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        let lost = weak_names(&rejected);
         for probe in probes {
             let mut object = CoffObject::parse(format!("<lto-selection:{}>", probe.module), probe.bytes)?;
             let targets = object
@@ -68,9 +69,7 @@ impl Selection {
                 .enumerate()
                 .filter_map(|(index, symbol)| {
                     (symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
-                        && rejected.iter().any(|(module, name)| {
-                            *module == probe.module && name.strip_prefix(b"\0") == Some(object.symbol_name(symbol))
-                        }))
+                        && lost.contains(&(probe.module, object.symbol_name(symbol))))
                     .then(|| object.weak_external(SymbolId::from_usize_unchecked(index)).map(|(target, _)| target))
                     .flatten()
                 })
@@ -104,7 +103,7 @@ impl Selection {
         // Probe codegen also invents .refptr and literal COMDATs. They have
         // no IR group to reject or preserve, and the final codegen may emit
         // a different set. Leave their native copies for final selection too.
-        let ir_groups: rustc_hash::FxHashSet<_> = probes.iter().flat_map(Probe::comdats).collect();
+        let ir_groups: FxHashSet<_> = probes.iter().flat_map(Probe::comdats).collect();
         for row in &mut roles {
             for role in row {
                 if matches!(role, Some(Comdat::Leader { key, .. }) if !ir_groups.contains(*key)) {
@@ -151,9 +150,9 @@ impl Selection {
         }?;
         self.duplicates.extend(warnings);
         if self.weak.has_losers() {
+            let lost = &weak_names(&rejected);
             let aliases = probes.iter().enumerate().flat_map(|(i, probe)| {
                 let (object, kept) = (&objects[inverse[native.len() + i]], &kept[inverse[native.len() + i]]);
-                let rejected = &rejected;
                 (object.symbols.iter().enumerate()).filter_map(move |(index, symbol)| {
                     let name = object.symbol_name(symbol);
                     let kept = if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
@@ -165,10 +164,7 @@ impl Selection {
                     } else {
                         return None;
                     };
-                    let gone = |(module, lost): &(usize, Vec<u8>)| {
-                        *module == probe.module && lost.strip_prefix(b"\0") == Some(name)
-                    };
-                    (!rejected.iter().any(gone)).then_some((name, kept))
+                    (!lost.contains(&(probe.module, name))).then_some((name, kept))
                 })
             });
             self.weak.restore(native, aliases);
@@ -214,6 +210,11 @@ impl Selection {
     }
 }
 
+/// The rejected weak names, which a leading NUL tells from COMDATs, by module.
+fn weak_names(rejected: &[(usize, Vec<u8>)]) -> FxHashSet<(usize, &[u8])> {
+    rejected.iter().filter_map(|(module, name)| Some((*module, name.strip_prefix(b"\0")?))).collect()
+}
+
 fn elect_selectany<'a>(
     roles: &mut [Vec<Option<Comdat<'a>>>],
     native: &FxHashMap<&'a [u8], (usize, usize)>,
@@ -239,7 +240,20 @@ fn elect_selectany<'a>(
 
 #[cfg(test)]
 mod ordered {
-    use super::{Comdat, FxHashMap, elect_selectany};
+    use super::{Comdat, FxHashMap, elect_selectany, weak_names};
+
+    #[test]
+    fn weak_names_are_those_of_their_module_and_not_its_comdats() {
+        let name = |i: usize| [["", "\0"][i % 2], ["a", "b", "\0a"][i % 3]].concat().into_bytes();
+        let rejected: Vec<_> = (0..40).filter(|i| i % 7 != 0).map(|i| (i % 5, name(i))).collect();
+        let lost = weak_names(&rejected);
+        for module in 0..6 {
+            for symbol in [b"a".as_slice(), b"b", b"c", b"\0a", b""] {
+                let scan = |(at, name): &(usize, Vec<u8>)| *at == module && name.strip_prefix(b"\0") == Some(symbol);
+                assert_eq!(lost.contains(&(module, symbol)), rejected.iter().any(scan));
+            }
+        }
+    }
 
     #[test]
     fn native_and_ir_selectany_keep_the_first_input_contribution() {

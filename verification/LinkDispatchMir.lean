@@ -5,7 +5,7 @@ inductive Event where
   | andThen | bootstrap | cached | classify | commitNull | commitPatch | complete
   | completed | decline | discard | err | expand | expanded | failure
   | fast | finish | full | hasLazy | hasReplace | implied | inner
-  | lazy | mapDirty | mapFile | missing | mode | noLazy | noMap
+  | lazy | locate | mapDirty | mapFile | missing | mode | noLazy | noMap
   | noReplace | none | nullLink | ok | other | patch | patchLink
   | precreated | prepare | propagate | publish | publishOnOk | recover | replace
   | replay | requireMap | scripts | singleStage | some | success | twoStage
@@ -40,9 +40,10 @@ def completed : List Trace :=
    [.expand, .scripts, .implied, .failure],
    [.failure]]
 
+/-- `locate` names the script in an error of the last step. It keeps a success as it is. -/
 def expanded : List Trace :=
   [[.prepare, .err, .failure],
-   [.prepare, .ok, .finish]]
+   [.prepare, .ok, .finish, .locate]]
 
 def fast : List Trace :=
   [[.cached, .complete]]

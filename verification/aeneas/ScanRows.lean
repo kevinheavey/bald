@@ -13,9 +13,8 @@ variable {σ : Type} [Foreign σ] {S : Type}
 def symbolOf (r : bald_elf_abi.Rela) : Nat := r.r_info.val / 2^32
 def kindOf (r : bald_elf_abi.Rela) : Nat := r.r_info.val % 2^32
 
-/-- The edge that a relocation needs. An unloaded section can have relocations of type 0. -/
-def wanted (obj : bald_input_types.ObjectFile) (note : Bool) (r : bald_elf_abi.Rela) : Option Nat :=
-  if note = true ∧ kindOf r = 0 then none else target obj (symbolOf r)
+/-- The edge that a relocation needs, whatever its type. GNU ld follows type 0 too. -/
+def wanted (obj : bald_input_types.ObjectFile) (r : bald_elf_abi.Rela) : Option Nat := target obj (symbolOf r)
 
 /-- What parsing has checked about an object. -/
 structure Sound (obj : bald_input_types.ObjectFile) : Prop where
@@ -63,16 +62,15 @@ theorem kind_exact (r : bald_elf_abi.Rela) : ∃ k, bald_elf_abi.Rela.rtype r = 
 def Known (log : S → Set Nat) (f : EdgeFilter) (s : S) : Prop := ∃ seen, Holds seen f ∧ ∀ e ∈ seen, Edge.raw e ∈ log s
 
 theorem row_exact {sink : Sink S} {log : S → Set Nat} (keeps : Keeps sink log) {obj : bald_input_types.ObjectFile} (sound : Sound obj)
-    (r : bald_elf_abi.Rela) (note : Bool) {f f' : EdgeFilter} {s s' : S} (known : Known log f s)
-    (run : scan_row sink obj r note f s = ok (f',s')) :
-    Known log f' s' ∧ log s' = log s ∪ {n | wanted obj note r = some n} := by
+    (r : bald_elf_abi.Rela) {f f' : EdgeFilter} {s s' : S} (known : Known log f s)
+    (run : scan_row sink obj r f s = ok (f',s')) :
+    Known log f' s' ∧ log s' = log s ∪ {n | wanted obj r = some n} := by
   obtain ⟨seen,holds,sub⟩ := known
   obtain ⟨i,isym,sym⟩ := sym_exact r
-  obtain ⟨k,ikind,kind⟩ := kind_exact r
   obtain ⟨e,found,is⟩ := edge_exact obj i sound.few (sound.row _) (sound.sections _)
   rw [sym] at is
-  have nothing (h : wanted obj note r = none) : log s = log s ∪ {n | wanted obj note r = some n} := by simp [h]
-  have plain (same : wanted obj note r = target obj (symbolOf r))
+  have nothing (h : wanted obj r = none) : log s = log s ∪ {n | wanted obj r = some n} := by simp [h]
+  have plain (same : wanted obj r = target obj (symbolOf r))
       (run : (match (generalizing := false) e with
         | none => ok (f,s)
         | some edge => do
@@ -86,14 +84,14 @@ theorem row_exact {sink : Sink S} {log : S → Set Nat} (keeps : Keeps sink log)
             let sink2 ← sink.edge sink1 edge
             ok (filter1,sink2)
           else ok (filter1,s)) = ok (f',s')) :
-      Known log f' s' ∧ log s' = log s ∪ {n | wanted obj note r = some n} := by
+      Known log f' s' ∧ log s' = log s ∪ {n | wanted obj r = some n} := by
     cases e with
     | none =>
       simp only [ok.injEq,Prod.mk.injEq] at run
       obtain ⟨rfl,rfl⟩ := run
       exact ⟨⟨seen,holds,sub⟩,nothing (by rw [same,← is]; rfl)⟩
     | some edge =>
-      have here : {n | wanted obj note r = some n} = {Edge.raw edge} := by
+      have here : {n | wanted obj r = some n} = {Edge.raw edge} := by
         ext n; rw [same,← is]; simp [eq_comm]
       obtain ⟨new,f1,ins,holds1,old⟩ := keeps_edges f seen holds edge
       simp only [ins,bind_ok,uncurry] at run
@@ -124,32 +122,20 @@ theorem row_exact {sink : Sink S} {log : S → Set Nat} (keeps : Keeps sink log)
         · rw [grown]; exact .inl rfl
         · rw [grown]; exact .inr (sub x h)
   unfold scan_row at run
-  cases note with
-  | false =>
-    simp only [Bool.false_eq_true,ite_false,isym,bind_ok,found] at run
-    exact plain (by simp [wanted]) run
-  | true =>
-    simp only [ite_true,ikind,isym,bind_ok,found] at run
-    by_cases zero : k = 0#u32
-    · have none_ : kindOf r = 0 := by rw [← kind,zero]; rfl
-      simp only [zero,ite_true,ok.injEq,Prod.mk.injEq] at run
-      obtain ⟨rfl,rfl⟩ := run
-      exact ⟨⟨seen,holds,sub⟩,nothing (by simp [wanted,none_])⟩
-    · simp only [zero,ite_false] at run
-      have some_ : kindOf r ≠ 0 := fun h => zero (UScalar.eq_of_val_eq (kind.trans h))
-      exact plain (by simp [wanted,some_]) run
+  simp only [isym,bind_ok,found] at run
+  exact plain rfl run
 
 private abbrev State (α S : Type) := core.slice.iter.Iter α × S × EdgeFilter × (Std.U32 × Std.U64)
 
 private theorem walk {α : Type} {sink : Sink S} {log : S → Set Nat} (keeps : Keeps sink log) {obj : bald_input_types.ObjectFile}
-    (sound : Sound obj) (note : Bool) (rows : Slice α) (read : α → bald_elf_abi.Rela → Prop)
+    (sound : Sound obj) (rows : Slice α) (read : α → bald_elf_abi.Rela → Prop)
     (body : State α S → Result (ControlFlow (State α S) ((Std.U32 × Std.U64) × S)))
     (finish : ∀ it it' s f m, core.slice.iter.IteratorSliceIter.next it = ok (none,it') → body (it,s,f,m) = ok (.done (m,s)))
     (step : ∀ it it' x s f m y, core.slice.iter.IteratorSliceIter.next it = ok (some x,it') → body (it,s,f,m) = ok y →
-      ∃ r s' f' m', read x r ∧ scan_row sink obj r note f s = ok (f',s') ∧ y = .cont (it',s',f',m')) :
+      ∃ r s' f' m', read x r ∧ scan_row sink obj r f s = ok (f',s') ∧ y = .cont (it',s',f',m')) :
     ∀ (xs : List α) (i : Nat) (s s' : S) (f : EdgeFilter) (m m'), rows.val.drop i = xs → Known log f s →
       loop body (⟨rows,i⟩,s,f,m) = ok (m',s') →
-      ∃ rs, List.Forall₂ read xs rs ∧ log s' = log s ∪ {n | ∃ r ∈ rs, wanted obj note r = some n}
+      ∃ rs, List.Forall₂ read xs rs ∧ log s' = log s ∪ {n | ∃ r ∈ rs, wanted obj r = some n}
   | [],i,s,s',f,m,m',here,_,run => by
     rw [LoopRounds.last (finish _ _ s f m (LoopRounds.noItem rows i here)),ok.injEq,Prod.mk.injEq] at run
     exact ⟨[],.nil,by rw [← run.2]; simp⟩
@@ -161,8 +147,8 @@ private theorem walk {α : Type} {sink : Sink S} {log : S → Set Nat} (keeps : 
     | ret y =>
       obtain ⟨r,s1,f1,m1,reads,row,rfl⟩ := step _ _ x s f m y next first
       rw [LoopRounds.more first] at run
-      obtain ⟨known1,noted⟩ := row_exact keeps sound r note known row
-      obtain ⟨rs,all,is⟩ := walk keeps sound note rows read body finish step xs (i+1) s1 s' f1 m1 m' rest known1 run
+      obtain ⟨known1,noted⟩ := row_exact keeps sound r known row
+      obtain ⟨rs,all,is⟩ := walk keeps sound rows read body finish step xs (i+1) s1 s' f1 m1 m' rest known1 run
       refine ⟨r::rs,.cons reads all,?_⟩
       rw [is,noted]
       ext n
@@ -172,12 +158,12 @@ private theorem walk {α : Type} {sink : Sink S} {log : S → Set Nat} (keeps : 
 def Rows {R : Type} (row : Row R) (rows : List R) (rs : List bald_elf_abi.Rela) : Prop := List.Forall₂ (fun x r => row.rela x = ok r) rows rs
 
 theorem rows_exact {R : Type} (row : Row R) {sink : Sink S} {log : S → Set Nat} (keeps : Keeps sink log)
-    {obj : bald_input_types.ObjectFile} (sound : Sound obj) (rows : Slice R) (note : Bool) {s s' : S} {maxima}
-    (run : scan_rows row sink obj rows note s = ok (maxima,s')) :
-    ∃ rs, Rows row rows.val rs ∧ log s' = log s ∪ {n | ∃ r ∈ rs, wanted obj note r = some n} := by
+    {obj : bald_input_types.ObjectFile} (sound : Sound obj) (rows : Slice R) {s s' : S} {maxima}
+    (run : scan_rows row sink obj rows s = ok (maxima,s')) :
+    ∃ rs, Rows row rows.val rs ∧ log s' = log s ∪ {n | ∃ r ∈ rs, wanted obj r = some n} := by
   obtain ⟨f,made,fresh⟩ := starts_empty (Slice.len rows)
   simp only [scan_rows,made,bind_ok,SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,scan_rows_loop] at run
-  exact walk keeps sound note rows (fun x r => row.rela x = ok r) _ (by
+  exact walk keeps sound rows (fun x r => row.rela x = ok r) _ (by
       intro it it' s f m h
       simp only [scan_rows_loop.body,h,bind_ok,uncurry]) (by
       intro it it' x s f m y h step
@@ -235,12 +221,14 @@ private theorem noted {sink : Sink S} {pins free : S → Set Nat} (marks : Marks
       else if is_eh_frame = true then ok (Walk.Frames,sink1)
       else do
         let b1 ← bald_section_class.SectionClass.alloc c
-        let sink2 ← if b1 = true then sink.collectable sink1 si else ok sink1
-        ok (Walk.Rows (decide ¬(b1 = true)),sink2)) = ok (walk,s')) :
+        if b1 = true then do
+          let sink2 ← sink.collectable sink1 si
+          ok (Walk.Rows,sink2)
+        else ok (Walk.Rows,sink1)) = ok (walk,s')) :
     ∃ f : Facts, section_facts obj si = ok (f.pinned,f.frames,f.sframe) ∧
       pins s' = (if f.pinned ∨ root ∧ alloc then insert si.val (pins s) else pins s) ∧
       free s' = (if alloc ∧ ¬f.frames ∧ ¬f.sframe then insert si.val (free s) else free s) ∧
-      walk = if f.sframe then .Nothing else if f.frames then .Frames else .Rows (!alloc) := by
+      walk = if f.sframe then .Nothing else if f.frames then .Frames else .Rows := by
   obtain ⟨⟨pin,eh,sf⟩,facts,run⟩ := ran run
   refine ⟨⟨pin,eh,sf⟩,facts,?_⟩
   have number : (UScalar.cast .U32 si : Std.U32).val = si.val := by
@@ -253,15 +241,14 @@ private theorem noted {sink : Sink S} {pins free : S → Set Nat} (marks : Marks
     cases pin <;> cases root <;> cases alloc <;> simp at first ⊢ <;> first | exact put first | simp [first]
   cases sf
   · cases eh
-    · simp only [Bool.false_eq_true,ite_false] at run
-      obtain ⟨s2,second,run⟩ := ran run
-      simp only [ok.injEq,Prod.mk.injEq] at run
-      obtain ⟨rfl,rfl⟩ := run
-      cases alloc
-      · simp only [Bool.false_eq_true,ite_false,ok.injEq] at second
-        rw [← second]
+    · cases alloc
+      · simp only [Bool.false_eq_true,ite_false,ok.injEq,Prod.mk.injEq] at run
+        obtain ⟨rfl,rfl⟩ := run
         simpa using pinned
-      · simp only [ite_true] at second
+      · simp only [Bool.false_eq_true,ite_false,ite_true] at run
+        obtain ⟨s2,second,run⟩ := ran run
+        simp only [ok.injEq,Prod.mk.injEq] at run
+        obtain ⟨rfl,rfl⟩ := run
         obtain ⟨p,f⟩ := marks.collectable _ _ _ second
         rw [p,f,pinned.1,pinned.2]
         simp
@@ -281,7 +268,7 @@ theorem start_exact {sink : Sink S} {pins free : S → Set Nat} (marks : Marks s
         ∃ f : Facts, section_facts obj si = ok (f.pinned,f.frames,f.sframe) ∧
           pins s' = (if f.pinned ∨ root ∧ alloc then insert si.val (pins s) else pins s) ∧
           free s' = (if alloc ∧ ¬f.frames ∧ ¬f.sframe then insert si.val (free s) else free s) ∧
-          walk = if f.sframe then .Nothing else if f.frames then .Frames else .Rows (!alloc)) ∧
+          walk = if f.sframe then .Nothing else if f.frames then .Frames else .Rows) ∧
       (¬(source = true ∨ obj.may_have_link_order = true ∧ ∃ h, obj.sections.val[si.val]? = some h ∧ h.sh_flags.val &&& 0x80 ≠ 0) →
         walk = .Nothing ∧ s' = s) := by
   unfold start_section at run

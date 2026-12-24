@@ -43,7 +43,7 @@ fn decode(data: &[u8], generation: [u8; 16], output: CacheOutputIdentity) -> Opt
 }
 pub fn load(cache: &Path, loaded: &Loaded<'_>) -> Vec<(String, u64)> {
     let read = || {
-        let file = std::fs::File::open(path(cache)).ok()?;
+        let file = bald_input_cache_io::open_regular::<false>(&path(cache)).ok()?;
         let metadata = file.metadata().ok()?;
         if !metadata.is_file() || metadata.len() > LIMIT {
             return None;

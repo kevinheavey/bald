@@ -10,12 +10,12 @@ description.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-bald-input-generation-note.workspace = true
 bald-input-probe-digests.workspace = true
 bald-elf-archive-patch.workspace = true
 rustc-hash.workspace = true
 bald-rustc-unit-name.workspace = true
 bald-fast-relink-plan.workspace = true
+bald-fast-relink-rehash.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-cache-patch.workspace = true

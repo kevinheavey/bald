@@ -33,7 +33,13 @@ fn states_round_trip_and_reject_truncation() {
         }],
         imports: vec![ImportState {
             name: "_printf".into(),
-            kind: ImportKind::Ordinary { ordinal: 1, weak: false, weak_definition: true, stub: Some(0x1_0000_c000) },
+            kind: ImportKind::Ordinary {
+                ordinal: 1,
+                weak: false,
+                weak_definition: true,
+                held: false,
+                stub: Some(0x1_0000_c000),
+            },
             got: None,
             tlv: None,
         }],

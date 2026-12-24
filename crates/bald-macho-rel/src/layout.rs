@@ -2,6 +2,7 @@ use anyhow::{Context, Result, bail};
 use bald_error::implementation::integer_context as int_context;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_atoms::Folds;
 use bald_macho_core::{MachoPlacements, Placement, checked_align_up};
 use bald_macho_ids::{AtomId, InputSectionId, OutputSectionId};
@@ -130,6 +131,7 @@ fn pinned_strings(objects: &[MachoObject]) -> FxHashSet<AtomId> {
         if !object.sections.iter().any(|section| section.sect_type() == bald_macho_types::S_CSTRING_LITERALS) {
             continue;
         }
+        let object = &AtomLookup::new(object);
         for source in &object.sections {
             for paired in bald_macho_read::pairs::paired_relocations(&source.relocs, object.cputype) {
                 let Some((from, target)) = spanned_strings(object, source, paired.index, paired.addend()) else {
@@ -145,7 +147,7 @@ fn pinned_strings(objects: &[MachoObject]) -> FxHashSet<AtomId> {
 
 /// The piece a relocation names and the other C string piece it reaches.
 fn spanned_strings(
-    object: &MachoObject,
+    object: &AtomLookup<'_>,
     source: &bald_macho_input::MachoSection,
     index: usize,
     explicit: i64,

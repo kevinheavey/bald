@@ -571,7 +571,7 @@ where
     let sentinels = !relocated.absolute_sections.is_empty();
     let exception_directory = match &arm64ec {
         Some(image) => image.write(&mut file, objects, &prepared)?,
-        None => metadata::exception_directory(par, &mut file, &prepared, opts.replan.as_deref())?,
+        None => metadata::exception_directory(par, &mut file, objects, &prepared, opts.replan.as_deref())?,
     };
     section_overrides.apply_permissions(&mut prepared.outsecs);
     let (tls_directory, tls_alignments) = metadata::tls(par, &mut file, objects, &prepared, &symbols, i386, record)?;

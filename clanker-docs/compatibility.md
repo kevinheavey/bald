@@ -556,6 +556,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   enters the region its flags select, or continues the last one an INSERTed
   description names with `>`. Like LLD, a region chosen by flags is not
   passed on to the next section.
+- As LLD, `INSERT` in LLD mode also takes an anchor no script describes, if a
+  section of an input has its name or LLD makes one of every link (`.got`,
+  `.comment`). The description goes beside it before the orphans are sorted by
+  kind, so it stays there only among sections of its own kind. Where such a
+  description has no input sections, only `.` or data, its flags (LLD takes the
+  section's before it) and so its place may differ from LLD's.
+- Where an `ONLY_IF_RO` or `ONLY_IF_RW` fails, LLD puts an orphan with the
+  description's name in its place and sorts every description after it as if it
+  were an orphan. Bald keeps the script's order, with the orphan by its kind.
 - A plain number assigned to `.` inside an output section is an offset from
   its start, as in GNU ld and gold (`. = 0x3000;` in `.data 0x2000` ends at
   0x5000), including under `ld`, `ld.gold` and `bald`. As `ld.lld`, a number
@@ -929,6 +938,17 @@ link with the layout on by default prepares its cache and leaves room for
 patches, so its first relink can already patch (`speculative_cold` in
 bald-relink-strategy checks the format).
 
+A relink patches an ELF output only while that is sooner than a full link:
+when the changed objects are at most a 48th of the output's size, or 1 MiB
+(for `rustc`'s, a 64th, or 5 MiB). Except for `rustc`'s, eight bytes of
+uncompressed debug information count as one, as a patch only moves them; the
+sum counts for more in an output smaller than 8 MiB (`cost` in
+bald-elf-replace-budget), where a full link is quick. A
+patch adds the new debug information to the file and leaves the old there, so
+the output grows with each. Once a debug section is past three times what the
+last full link made it, and 8 MiB, the next edit links in full, and the output
+is small again.
+
 Unlike GNU ld and lld, a link leaves room in its output for relinks to
 patch, unless given `--no-incremental` or any of `-O1` and above, an LTO
 level of 1 and above, `-s`, ICF, `-r`, `-T` or a section address, or run by
@@ -963,11 +983,10 @@ neighbours, and toolchains do not pass `-no_uuid`. `-why_live` without
 incremental; with `-dead_strip` its report needs a full link.
 `-export_dynamic` (clang's `-rdynamic` on Darwin) makes an executable's
 globals dead-strip and LTO roots, which a dylib's and a bundle's already
-are, so it is dropped for those and their edits patch. An executable
-linked with it still relinks in full: its patch would have to export
-every global it adds. So does an edit of an object that `-r` wrote and
-that forwards debug maps, once its symbols change: the old debug-map groups
-name the objects it was made from, not it.
+are, so it is dropped for those. An executable linked with it exports
+Rust's mangled names too, as a patch of it does. An edit of an object that
+`-r` wrote and that forwards debug maps relinks in full once its symbols
+change: the old debug-map groups name the objects it was made from, not it.
 
 rustc writes a `cdylib`'s export list to its per-link `rustcXXXXXX`
 directory: `--version-script=` for ELF, `-exported_symbols_list` for
@@ -1015,9 +1034,7 @@ is laid out again, or the link runs in full if that is more than a patch
 lays out. So pointers to a function are always equal.
 
 What stays the jump's: the personality routine that unwind records name,
-`DT_INIT`, `DT_FINI` and the entry point, which are called, and an address
-in the debug information of an object left alone that names a function by a
-template argument. A program that finds code by the displacement of a call
+`DT_INIT`, `DT_FINI` and the entry point, which are called. A program that finds code by the displacement of a call
 instruction still meets a jump: link it with `--no-incremental`.
 
 Data right before a function's entry (GHC's info tables, the type hashes of
@@ -1025,6 +1042,22 @@ Data right before a function's entry (GHC's info tables, the type hashes of
 address and moves with it. PE and Mach-O patches, which leave pointers at
 the jump, lay out the users of such a function again. Their symbols have no
 sizes, so only bytes that no code could end in are known as data.
+
+Debug information of an object left alone holds a moved function's address
+too, by its symbol: Clang gives that of a function of any object that is a
+template's argument, in `.debug_info` or, for DWARF 5 and split DWARF,
+`.debug_addr`; GCC only that of a function of the same object, which may be a
+COMDAT copy of the edited one's. A patch writes the body's address there
+(`bald-elf-replace-pointers-debug`), as a full link does. (Ranges, line tables
+and `.debug_aranges` tell of the object's own code, by its sections.) The
+cache keeps no relocations of these sections, so it searches the image's parts
+of the objects that name the function for the old address, and reads only the
+objects that have it there. An object's `.debug_info` is skipped if its unit
+indexes `.debug_addr`, or if GCC wrote it and the function is not the
+object's own. Nothing refuses the patch for a field it cannot tell: these keep
+the address of the full link, where the jump is. They are those of sections
+the link compressed (`--compress-debug-sections`), and `function+offset` in an
+object that nowhere has the address itself.
 
 Unchanged callers still call the jump, and a debugger's `step` goes over a
 call to code without lines. So `.symtab` names the jump to `f` as a compiler
@@ -1384,6 +1417,9 @@ prefix and takes three bytes when replaced by a NOP.
   unsigned image gets room for `LC_CODE_SIGNATURE` too. LLD leaves 32. Homebrew
   could not lengthen the install names of unar's libraries, which Xcode links
   without padding options and signs afterwards.
+- `-flat_namespace` loads the dependencies of the dylibs it is given, and goes
+  without one that is not found, as ld-1230 does. LLD refuses the link, and so
+  Open MPI, whose libraries are not installed yet when it links with them.
 - Exported and unexported symbol lists cannot be combined.
 - A `-alias` name is global even when its target is hidden, as in ld64
   (`AliasAtom` is `scopeGlobal`); only the export lists hide it. ld64.lld

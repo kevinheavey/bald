@@ -56,11 +56,6 @@ not only a fix.
 - GNU `-N` layouts place `.data` slightly differently from GNU ld (0x4002c0
   against 0x4002a8 in one fixture).
 - GNU `-q` drops an empty `.note.GNU-stack`.
-- ELF, both modes: COMDAT copies of one name, one thread-local and one not,
-  link without a word; LLD and GNU ld report a TLS mismatch. The fix is to
-  call `record_definition` before the `discarded_copy` return of
-  `resolve_symbol` (`bald-resolve-walk`), which
-  `verification/aeneas/SymbolStep.lean` follows step by step.
 - ld.lld mode accepts `ASSERT(. != 0, ...)` before `SECTIONS`, `AT(nosuch)` and
   `AT(1/0)` under `-r`, `/DISCARD/ : { *(*) }`, and a third part in
   `--thinlto-prefix-replace=` with `--thinlto-index-only`; LLD refuses each.
@@ -69,8 +64,6 @@ not only a fix.
   script whose `OUTPUT_ARCH` is another machine, forward references in
   `SUBALIGN(LOADADDR(.data))` and `.text ADDR(.text) :`, and `-T` of a file that
   an earlier `-T` script INCLUDEs; GNU ld refuses each.
-- ARM `-r` zeroes the rebased addend of an R_ARM_ABS12 or R_ARM_BREL_ADJ; GNU ld
-  keeps it.
 - lld-link gives no "/machine is not specified" warning for a DLL made of a
   `.res` file and an import library it loads nothing from.
 - wasm-ld mode reads only a shared library's interface, so it accepts a damaged
@@ -112,7 +105,7 @@ not only a fix.
 - Under `--error-limit`, ELF and wasm undefined symbols are sorted by name
   (u1, u10, u11) where LLD keeps reference order (u1, u2, u3); warnings
   promoted by `--fatal-warnings` do not count toward the limit.
-- Only the first missing input is reported (GNU, wasm-ld, lld-link). A code
+- Only the first missing input is reported (GNU). A code
   comment says this is deliberate.
 - `-y` misses trace lines with `--wrap` or an unused `--as-needed` library.
 - GNU mode lacks the notes that `--retain-symbols-file` overrides `-s`/`-S`
@@ -124,7 +117,6 @@ not only a fix.
   dylib is not.
 - lld-link `/time`, `/summary`, `/verbose`, ld.lld `--verbose` and some
   `--help`/`--version` combinations differ in wording or stream.
-- ld.lld's `--symbol-ordering-file` warning lacks the file name.
 - BTI and GCS report messages are worded differently from LLD.
 - GNU `-V` lists no emulations, `-t` does not list implicit scripts such as
   `libc.so`, and `--print-sysroot` ignores a later `--sysroot`.

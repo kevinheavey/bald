@@ -78,7 +78,7 @@ fn load(context: &InputContext<'_>, (suffix, magic): (&str, &[u8; 8])) -> Result
     let cache = context.cache_read();
     let loaded = cache.loaded().context("no CTF source generation")?;
     let path = bald_input_cache_io::side_file(cache.cache_path().context("no CTF source cache")?, suffix);
-    let input = std::fs::File::open(path)?;
+    let input = bald_input_cache_io::open_regular::<false>(&path)?;
     let size = input.metadata()?.len();
     ensure!((32..=MAX_MANIFEST).contains(&size), "invalid CTF source manifest size");
     // SAFETY: proofs are published only by atomic replacement. This local

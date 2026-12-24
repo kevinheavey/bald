@@ -135,7 +135,8 @@ pub fn plain_hint(shdr: &Shdr, name: &[u8], machine: u16, keep_text_prefix: bool
     let under = |prefix: &[u8]| name.starts_with(prefix) && name.get(prefix.len()).is_none_or(|&byte| byte == b'.');
     let index = match (shdr.sh_type, name.get(1)) {
         (SHT_PROGBITS, Some(b't')) if under(b".text") => {
-            if keep_text_prefix && bald_layout_bin_names::kept_text_group(name.get(6..).unwrap_or_default()) != 0 {
+            let suffix = name.strip_prefix(b".text.");
+            if keep_text_prefix && suffix.is_some_and(|suffix| bald_layout_bin_names::kept_text_group(suffix) != 0) {
                 return None;
             }
             0
@@ -196,7 +197,16 @@ fn general_hint(shdr: &Shdr, name: &[u8], machine: u16, object_name: &str, keep_
     if !alloc && output != name {
         return 0;
     }
-    // These codes index NAMES: dispatch by bytes without scanning its 33 names.
+    let Some(code) = code(output) else {
+        return 0;
+    };
+    code | if alloc { ALLOC } else { 0 } | if shdr.sh_flags & SHF_TLS != 0 { TLS } else { 0 }
+}
+
+/// The index of `output` in `NAMES`, plus one.
+#[inline(always)]
+fn code(output: &[u8]) -> Option<u32> {
+    // Dispatch by bytes without scanning its 33 names.
     let index = match output {
         b".text" => 0,
         b".rodata" => 1,
@@ -231,9 +241,9 @@ fn general_hint(shdr: &Shdr, name: &[u8], machine: u16, object_name: &str, keep_
         b".debug_pubtypes" => 30,
         b".debug_cu_index" => 31,
         b".debug_tu_index" => 32,
-        _ => return 0,
+        _ => return None,
     };
-    (1 + index) | if alloc { ALLOC } else { 0 } | if shdr.sh_flags & SHF_TLS != 0 { TLS } else { 0 }
+    Some(1 + index)
 }
 
 /// What a nonzero hint decided.

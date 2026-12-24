@@ -33,6 +33,7 @@ fn combined_and_separate_queries_preserve_body_current_previous_and_self_assignm
         asserts: None,
         body: &body,
         outsecs: &[],
+        names: &Default::default(),
         placed: &[],
         regions: &[],
         prev: &FxHashMap::default(),

@@ -97,9 +97,11 @@ leaves room in memory after the data, so its memory (or the minimum of an
 `--import-memory` import) can be larger than wasm-ld's. The room stops short
 of the largest memory allowed (4 GiB, or 16 GiB for wasm64), less
 `--initial-heap`.
-When only rustc codegen units (`*.rcgu.o`), loose or in rlibs, changed, an
-`--incremental` relink behaves as a full link but is not its image. That goes
-for wasm32 images with a memory of their own; others link in full. A rebuilt
+An edit that no patch in place can take, such as a function that grows or a
+new one, re-places the changed objects and archive members: the module
+behaves as a full link's but is not its image. Only wasm32 images with a
+memory of their own are re-placed; others link in full. rustc's codegen units
+(`*.rcgu.o`), loose or in rlibs, may also come and go. A rebuilt
 archive's members match those the link had by name, less the header offset
 and rustc's per-build unit suffix; those whose bytes changed are re-placed,
 and a member the link did not have must define nothing the link has or uses.

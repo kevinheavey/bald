@@ -24,7 +24,8 @@ pub fn collect(
     for name in symbol_order.iter() {
         if rank.contains_key(name) {
             if lld && warn_missing {
-                diagnostics.warn(format_args!("duplicate ordered symbol: {}", String::from_utf8_lossy(name)));
+                let name = String::from_utf8_lossy(name);
+                diagnostics.warn(format_args!("{}: duplicate ordered symbol: {name}", symbol_order.file()));
             }
         } else {
             rank.insert(name, names.len());

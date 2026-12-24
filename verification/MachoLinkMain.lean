@@ -9,7 +9,7 @@ private def run (args : List String) : IO Unit := do
   if args == ["-v"] || args == ["--version"] then
     IO.println "Lean Mach-O linker (compatible with Apple's ld)"
     return ()
-  let o ← get (Options.parse (← Command.expand .gnu 16 args))
+  let o ← get (Options.parse (← Command.expand .llvm 16 args))
   let j ← Job.read o
   let b ← get (do Output.link (← Write.arrange (← Plan.make j)))
   -- A new file, since the kernel may still know the signature of an old one.

@@ -10,11 +10,23 @@ use bald_script_expr::Assign;
 use bald_script_sections::{Command, Sections};
 use bald_script_types::{IncludeLoader, Script};
 use bald_version_script_lex::ImplicitVersion;
+use std::path::Path;
 pub mod cli;
 pub mod library;
 pub mod opening;
 pub mod provide;
 pub mod registration;
+
+/// `error` about a file that a script asked for: ld.lld says which script it
+/// was if the file cannot be opened.
+#[cold]
+pub fn missing(error: anyhow::Error, lld: bool, script: &Path, include: Option<&Path>) -> anyhow::Error {
+    if !lld || !error.to_string().starts_with("cannot open ") {
+        return error;
+    }
+    error.context(include.unwrap_or(script).display().to_string())
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct InputBoundary(pub usize);
 impl From<usize> for InputBoundary {
@@ -68,6 +80,15 @@ pub struct ImplicitScript {
     pub sections: Option<Sections>,
 }
 impl ImplicitScript {
+    /// Whether the script has layout of its own. GNU ld then opens its inputs
+    /// after all others. An `ASSERT` outside `SECTIONS` is recorded there too,
+    /// but leaves the inputs in their place.
+    pub fn places_sections(&self) -> bool {
+        self.sections.as_ref().is_some_and(|sections| {
+            let commands = sections.commands();
+            commands.is_empty() || !commands.iter().all(|command| matches!(command, Command::Assert(..)))
+        })
+    }
     pub fn has_directives(&self) -> bool {
         self.output_format.is_some()
             || self.bindings.is_some()

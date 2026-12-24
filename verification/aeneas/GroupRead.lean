@@ -48,36 +48,63 @@ theorem hashed_ok {keys} {names : Slice Std.U8} {off m} (h : hashed (σ := σ) k
   rw [← same cast,UScalar.cast_val_eq]
   rfl
 
-/-- Without a relink cache, a known hash is that of the global with this number. -/
-theorem known_ok {o : Object (σ := σ)} {n i start r} (fresh : o.cached = none) (h : known_signature o n i start = ok r) :
-    (i.val < o.symbols.first_global.val → r = none) ∧
-      ∀ m, r = some m → o.symbols.first_global.val ≤ i.val ∧ o.globals.val[i.val - o.symbols.first_global.val]? = some m := by
+/-- A known hash comes from the relink cache, or it is that of the global with this number. -/
+theorem known_ok {o : Object (σ := σ)} {n i start r} (h : known_signature o n i start = ok r) :
+    ∀ m, r = some m → (∃ c, o.cached = some c ∧ c.val[n.val]? = some m) ∨
+      (o.symbols.first_global.val ≤ i.val ∧ o.globals.val[i.val - o.symbols.first_global.val]? = some m) := by
   unfold known_signature at h
-  rw [fresh] at h
-  peel h with c none_
-  obtain rfl : c = none := by simpa [core.option.Option.and_then,eq_comm] using none_
-  dsimp only at h
-  rcases tested h with ⟨le,h⟩ | ⟨lt,h⟩
-  · have le : o.symbols.first_global.val ≤ i.val := le
-    refine ⟨fun lt => by omega,?_⟩
-    peel h with k diff_
-    have k_ : k.val = i.val - o.symbols.first_global.val := by diff diff_ using le
-    peel h with m at_
-    have at_ := at_ok at_
-    rw [k_] at at_
+  peel h with c kept
+  have kept : ∀ m, c = some m → ∃ rows, o.cached = some rows ∧ rows.val[n.val]? = some m := by
+    rintro m rfl
+    cases some_ : o.cached with
+    | none =>
+      rw [some_] at kept
+      simp [core.option.Option.and_then] at kept
+    | some rows =>
+      rw [some_] at kept
+      simp only [core.option.Option.and_then,
+        known_signature.closure.Insts.CoreOpsFunctionFnOnceTupleShared3SliceGsymMetaOptionGsymMeta.call_once] at kept
+      peel kept with v get
+      cases got get
+      refine ⟨rows,rfl,?_⟩
+      cases e : rows.val[n.val]? with
+      | none => rw [e] at kept; simp [core.option.Option.copied] at kept
+      | some x => rw [e] at kept; simpa [core.option.Option.copied] using kept
+  cases c with
+  | some row =>
     peel h with rest _r
     peel h with cf go
-    rintro m' rfl
-    refine ⟨le,?_⟩
+    rintro m rfl
+    refine .inl ?_
     rcases tried.mp go with ⟨v,rfl,rfl⟩ | ⟨rfl,rfl⟩
     · peel h with a _a
       simp only [core.bool.Bool.then_some] at h
       split at h
-      · cases same h; exact at_
+      · cases same h; exact kept _ rfl
       · cases same h
     · simp [core.option.FromResidual.from_residual] at h
-  · cases same h
-    exact ⟨fun _ => rfl,by simp⟩
+  | none =>
+    dsimp only at h
+    rcases tested h with ⟨le,h⟩ | ⟨lt,h⟩
+    · have le : o.symbols.first_global.val ≤ i.val := le
+      peel h with k diff_
+      have k_ : k.val = i.val - o.symbols.first_global.val := by diff diff_ using le
+      peel h with m at_
+      have at_ := at_ok at_
+      rw [k_] at at_
+      peel h with rest _r
+      peel h with cf go
+      rintro m' rfl
+      refine .inr ⟨le,?_⟩
+      rcases tried.mp go with ⟨v,rfl,rfl⟩ | ⟨rfl,rfl⟩
+      · peel h with a _a
+        simp only [core.bool.Bool.then_some] at h
+        split at h
+        · cases same h; exact at_
+        · cases same h
+      · simp [core.option.FromResidual.from_residual] at h
+    · cases same h
+      simp
 
 /-- The section of a symbol that stands for its name. -/
 def Named (o : Object (σ := σ)) (i : Nat) (x : Sym) (y : Shdr) : Prop :=
@@ -85,8 +112,9 @@ def Named (o : Object (σ := σ)) (i : Nat) (x : Sym) (y : Shdr) : Prop :=
     ∃ k : Nat, (if x.st_shndx.val = 0xffff then (o.symbols.shndx_ext.val[i]?.map (·.val)).getD 0xffff else x.st_shndx.val) = k ∧
       o.headers.sections.val[k]? = some y
 
-/-- The name that Bald hashes for a group. -/
-theorem signature_ok {o : Object (σ := σ)} {n i row} (fresh : o.cached = none) (h : signature o n i = ok (.Ok row)) :
+/-- The name that Bald hashes for a group, or the row that it takes from the relink cache. -/
+theorem signature_from {o : Object (σ := σ)} {n i row} (h : signature o n i = ok (.Ok row)) :
+    (∃ c m, o.cached = some c ∧ c.val[n.val]? = some m ∧ m.h = row.h ∧ m.c = row.c ∧ m.len = row.len) ∨
     ∃ x, o.symbols.symbols.val[i.val]? = some x ∧ x.st_name.val < o.symbols.strtab.val.length ∧
       ((o.symbols.first_global.val ≤ i.val ∧ ∃ m, o.globals.val[i.val - o.symbols.first_global.val]? = some m ∧
           m.h = row.h ∧ m.c = row.c ∧ m.len = row.len) ∨
@@ -102,16 +130,16 @@ theorem signature_ok {o : Object (σ := σ)} {n i row} (fresh : o.cached = none)
   skip h with within
   have within : ¬o.symbols.strtab.val.length ≤ (UScalar.cast .Usize x.st_name : Std.Usize).val := within
   rw [widened] at within
-  refine ⟨x,at_,by omega,?_⟩
   peel h with r known
-  have known := (known_ok fresh known).2
+  have known := known_ok known
   cases r with
   | some m =>
     cases same h
-    obtain ⟨le,get⟩ := known m rfl
-    exact .inl ⟨le,m,get,rfl,rfl,rfl⟩
+    obtain ⟨c,some_,get⟩ | ⟨le,get⟩ := known m rfl
+    · exact .inl ⟨c,m,some_,get,rfl,rfl,rfl⟩
+    · exact .inr ⟨x,at_,by omega,.inl ⟨le,m,get,rfl,rfl,rfl⟩⟩
   | none =>
-    right
+    refine .inr ⟨x,at_,by omega,.inr ?_⟩
     dsimp only at h
     peel h with t kind
     have kind : t.val = x.st_info.val % 16 := by
@@ -177,6 +205,31 @@ theorem signature_ok {o : Object (σ := σ)} {n i row} (fresh : o.cached = none)
       cases same h
       refine .inr ⟨fun ⟨y,kind',_⟩ => ?_,hashed_ok hash⟩
       exact no (UScalar.eq_of_val_eq (by rw [kind,kind',three]))
+
+/-- If the cache has a row for group `n`, it is the one that the parser computes without the cache for this symbol. -/
+def Cached (o : Object (σ := σ)) (n i : Std.Usize) : Prop :=
+  ∀ c m, o.cached = some c → c.val[n.val]? = some m →
+    ∃ row, signature {o with cached := none} n i = ok (.Ok row) ∧ m.h = row.h ∧ m.c = row.c ∧ m.len = row.len
+
+/-- The name whose hash Bald has for a group. -/
+theorem signature_ok {o : Object (σ := σ)} {n i row} (kept : Cached o n i) (h : signature o n i = ok (.Ok row)) :
+    ∃ x, o.symbols.symbols.val[i.val]? = some x ∧ x.st_name.val < o.symbols.strtab.val.length ∧
+      ((o.symbols.first_global.val ≤ i.val ∧ ∃ m, o.globals.val[i.val - o.symbols.first_global.val]? = some m ∧
+          m.h = row.h ∧ m.c = row.c ∧ m.len = row.len) ∨
+        (∃ y, Named o i.val x y ∧ Hashed o.keys o.headers.shstrtab y.sh_name row) ∨
+        ((¬∃ y, Named o i.val x y) ∧ Hashed o.keys o.symbols.strtab x.st_name row)) := by
+  obtain ⟨c,m,some_,get,h1,h2,h3⟩ | found := signature_from h
+  · obtain ⟨row',run,e1,e2,e3⟩ := kept c m some_ get
+    have h1 := e1.symm.trans h1
+    have h2 := e2.symm.trans h2
+    have h3 := e3.symm.trans h3
+    obtain ⟨_,_,no,_⟩ | ⟨x,at_,inside,which⟩ := signature_from run
+    · cases no
+    refine ⟨x,at_,inside,?_⟩
+    unfold Hashed at which ⊢
+    rw [h1,h2,h3] at which
+    exact which
+  · exact found
 
 /-- What Bald keeps of a group whose words are `w`. -/
 structure Kept (o : Object (σ := σ)) (n : Std.Usize) (x : Shdr) (w : Slice Std.U32) (g : bald_input_types.ComdatGroup) (row : GsymMeta) : Prop where
@@ -318,8 +371,6 @@ structure Feeds (o : Object (σ := σ)) (d : Slice Std.U8) (a : bald_input_types
   sections : o.headers.sections = a.sections
   shstrtab : o.headers.shstrtab = a.shstrtab
   symbols : o.symbols = t
-  /-- There is no relink cache. -/
-  cached : o.cached = none
   globals : List.Forall₂ (fun x m => Hashed o.keys t.strtab (Sym.st_name x) m) (t.symbols.val.drop t.first_global.val) o.globals.val
 
 /-- One group of the file as Bald keeps it is the group that the reference reads. -/
@@ -328,6 +379,7 @@ theorem group_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {a
     (same_ : Carried a u.file) (reads : BaldStage.ReadsTables u (bytes d.val) f) (small : d.val.length < 4294967296) (feeds : Feeds o d a t)
     {n p kept g row i s} (run : read_group o n p kept = ok (.Ok (g,row))) (number_ : bald_input_types.SectionId.index p.section = ok i)
     (here : f.sections[i.val]? = some s)
+    (cached : ∀ x, o.headers.sections.val[i.val]? = some x → Cached o n (UScalar.cast .Usize x.sh_info))
     (words : ∀ x w, o.headers.sections.val[i.val]? = some x → group_words o x p kept = ok (.Ok w) → Words d x w) :
     BaldStage.SameGroup look (bytes d.val) f (groupRow g) s := by
   have tables := LinkObjects.tables reads.read
@@ -340,6 +392,7 @@ theorem group_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {a
   obtain ⟨j,x,w,number',at_,read,keep⟩ := read_group_ok ids (by omega) run
   cases same (number_.symm.trans number')
   have words := words x w at_ read
+  have cached := cached x at_
   rw [feeds.sections] at at_
   obtain ⟨x0,s',r,get,index,header⟩ := section_read ob tables at_
   cases here.symm.trans get
@@ -357,7 +410,7 @@ theorem group_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {a
   · intro ordered sm nm named spelling
     show g.confirm.val = _ ∧ g.sig_len.val = _ ∧ g.shard.val = _
     rw [keep.confirm,keep.length,keep.shard]
-    obtain ⟨y,aty,inside,which⟩ := signature_ok feeds.cached keep.signature
+    obtain ⟨y,aty,inside,which⟩ := signature_ok cached keep.signature
     rw [widened,info] at aty which
     rw [feeds.symbols] at aty inside which
     have there : u.file.symbols.val[s.info]? = some (sym y) := by

@@ -1,3 +1,4 @@
+use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_core::Arch;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, SymbolId};
 use bald_macho_input::MachoObject;
@@ -10,6 +11,8 @@ pub struct Reachability {
     pub dropped: RaggedTable<bool>,
     pub debug_aliases: FxHashMap<AtomId, bald_macho_rel_symbols::DebugAlias>,
     pub carved_records: FxHashMap<AtomId, Vec<bool>>,
+    /// For each of `carved_records`, how many records before each are removed.
+    removed_before: FxHashMap<AtomId, Vec<usize>>,
     /// Bytes in one compact-unwind record of this architecture.
     pub record: bald_macho_core::CompactUnwindRecord,
 }
@@ -31,8 +34,8 @@ impl Reachability {
         if removed.get(record) == Some(&true) {
             return None;
         }
-        let before = removed[..record.min(removed.len())].iter().filter(|&&gone| gone).count();
-        Some(offset - self.record.span(before))
+        let before = &self.removed_before[&atom];
+        Some(offset - self.record.span(before[record.min(removed.len())]))
     }
 }
 /// An ARM64_RELOC_ADDEND carries the next relocation's addend, not a target.
@@ -50,7 +53,7 @@ fn in_removed_record(arch: Arch, removed: Option<&Vec<bool>>, relocation: &Reloc
 /// defined in the object, external ones only with `externals`. A reference
 /// to an external name reaches whichever copy wins, perhaps not this one.
 fn local_target(
-    object: &MachoObject,
+    object: &AtomLookup<'_>,
     section: &bald_macho_input::MachoSection,
     index: usize,
     relocation: &RelocationInfo,
@@ -77,17 +80,30 @@ pub fn plan(
     debug_aliases: FxHashMap<AtomId, bald_macho_rel_symbols::DebugAlias>,
 ) -> Reachability {
     let mut dropped = initial_dropped(objects, demoted);
-    let mut carved_records = carve_unwind_records(objects, arch, &dropped);
-    while restore_referenced_atoms(objects, arch, &mut dropped, &carved_records, &debug_aliases) {
-        carved_records = carve_unwind_records(objects, arch, &dropped);
+    let atoms: Vec<_> = objects.iter().map(AtomLookup::new).collect();
+    let mut carved_records = carve_unwind_records(&atoms, arch, &dropped);
+    while restore_referenced_atoms(&atoms, arch, &mut dropped, &carved_records, &debug_aliases) {
+        carved_records = carve_unwind_records(&atoms, arch, &dropped);
     }
     if !demoted.is_empty() && dropped.iter().any(|row| row.contains(&true)) {
         bald_macho_eh_prune::prune_eh_frame(par, objects, |atom| {
             !dropped[atom.object().index()][atom.section().index()]
         });
     }
-    drop_unreferenced_lsdas(objects, arch, &mut dropped, &carved_records);
-    Reachability { debug_aliases, dropped, carved_records, record: arch.compact_unwind_record() }
+    // Pruning resized sections.
+    let atoms: Vec<_> = objects.iter().map(AtomLookup::new).collect();
+    drop_unreferenced_lsdas(&atoms, arch, &mut dropped, &carved_records);
+    let removed_before = carved_records.iter().map(|(&atom, removed)| (atom, counts_before(removed))).collect();
+    Reachability { debug_aliases, dropped, carved_records, removed_before, record: arch.compact_unwind_record() }
+}
+/// How many of `removed` are set before each index, its length included.
+fn counts_before(removed: &[bool]) -> Vec<usize> {
+    let mut count = 0;
+    let after = removed.iter().map(|&gone| {
+        count += usize::from(gone);
+        count
+    });
+    std::iter::once(0).chain(after).collect()
 }
 fn initial_dropped(objects: &[MachoObject], demoted: &[InputSymbolId]) -> RaggedTable<bool> {
     // An atom is removable only when every definition on it lost the global merge. One surviving alias keeps the shared atom.
@@ -138,7 +154,7 @@ fn initial_dropped(objects: &[MachoObject], demoted: &[InputSymbolId]) -> Ragged
 }
 
 fn carve_unwind_records(
-    objects: &[MachoObject],
+    objects: &[AtomLookup<'_>],
     arch: Arch,
     dropped: &RaggedTable<bool>,
 ) -> FxHashMap<AtomId, Vec<bool>> {
@@ -180,7 +196,7 @@ fn carve_unwind_records(
 }
 
 fn restore_referenced_atoms(
-    objects: &[MachoObject],
+    objects: &[AtomLookup<'_>],
     arch: Arch,
     dropped: &mut RaggedTable<bool>,
     carved: &FxHashMap<AtomId, Vec<bool>>,
@@ -224,7 +240,7 @@ fn restore_referenced_atoms(
 }
 
 fn drop_unreferenced_lsdas(
-    objects: &[MachoObject],
+    objects: &[AtomLookup<'_>],
     arch: Arch,
     dropped: &mut RaggedTable<bool>,
     carved: &FxHashMap<AtomId, Vec<bool>>,
@@ -250,6 +266,7 @@ fn drop_unreferenced_lsdas(
     }
 
     for (object_index, object) in objects.iter().enumerate() {
+        let mut exported = None;
         for (section_index, section) in object.sections.iter().enumerate() {
             if section.sectname != "__gcc_except_tab"
                 || dropped[object_index][section_index]
@@ -258,15 +275,38 @@ fn drop_unreferenced_lsdas(
             {
                 continue;
             }
-            let exported = object.symbols.iter().enumerate().any(|(symbol_index, symbol)| {
-                !symbol.is_stab()
-                    && symbol.is_ext()
-                    && symbol.is_defined_sect()
-                    && object.sym_sect.get(symbol_index).is_some_and(|section| section.index() == section_index)
+            // The sections holding an external definition.
+            let exported = exported.get_or_insert_with(|| {
+                let mut exported = vec![false; object.sections.len()];
+                for (symbol, section) in object.symbols.iter().zip(&object.sym_sect) {
+                    if !symbol.is_stab()
+                        && symbol.is_ext()
+                        && symbol.is_defined_sect()
+                        && let Some(exported) = exported.get_mut(section.index())
+                    {
+                        *exported = true;
+                    }
+                }
+                exported
             });
-            if !exported {
+            if !exported[section_index] {
                 dropped[object_index][section_index] = true;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_before_every_index() {
+        let removed = [true, false, true, true, false];
+        let counts = counts_before(&removed);
+        for index in 0..=removed.len() {
+            assert_eq!(counts[index], removed[..index].iter().filter(|&&gone| gone).count());
+        }
+        assert_eq!(counts.len(), removed.len() + 1);
     }
 }

@@ -11,9 +11,8 @@ pub mod spare_note;
 /// Whether the file's mtime can still move when its dirty pages are written
 /// back. Local Linux filesystems stamp mtime at the write fault, so a
 /// finished output's mtime is already final; network and FUSE filesystems
-/// let the server stamp it when the data arrives, and macOS stamps what was
-/// written through a mapping as it writes the pages back. Unknown platforms
-/// are assumed to behave like the latter.
+/// let the server stamp it when the data arrives. Unknown platforms are
+/// assumed to behave like the latter.
 pub fn mtime_moves_at_writeback(file: &std::fs::File) -> bool {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
@@ -24,27 +23,6 @@ pub fn mtime_moves_at_writeback(file: &std::fs::File) -> bool {
         let _ = file;
         true
     }
-}
-
-/// Whether a link of this process writes its output through a mapping.
-#[cfg(target_os = "macos")]
-static MAPPED_OUTPUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Note that a link may write its output through a mapping (see
-/// [`mtime_moves_at_writeback`]). Later links of the process inherit the
-/// note, which costs them a sync and no more.
-pub fn note_mapped_output() {
-    #[cfg(target_os = "macos")]
-    MAPPED_OUTPUT.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Write the file's dirty pages back, which makes its mtime final.
-pub fn write_back(file: &std::fs::File) -> std::io::Result<()> {
-    // Rust's `sync_data` also flushes the drive's own cache on macOS.
-    #[cfg(target_os = "macos")]
-    return nix::unistd::fsync(file).map_err(std::io::Error::from);
-    #[cfg(not(target_os = "macos"))]
-    file.sync_data()
 }
 
 /// [`mtime_moves_at_writeback`] for the file at `path`, without opening it:
@@ -87,10 +65,9 @@ fn statfs_moves(stat: nix::Result<nix::sys::statfs::Statfs>) -> bool {
     }
     #[cfg(target_os = "macos")]
     {
-        // APFS and HFS+ set a file's mtime when write(2) changes it, but for
-        // a mapping's pages not before they are written back.
-        MAPPED_OUTPUT.load(std::sync::atomic::Ordering::Relaxed)
-            || !matches!(stat.filesystem_type_name(), "apfs" | "hfs")
+        // APFS and HFS+ set a file's mtime when it is written, so only a
+        // network or user-space filesystem can move it later.
+        !matches!(stat.filesystem_type_name(), "apfs" | "hfs")
     }
 }
 
@@ -211,6 +188,16 @@ pub fn read_regular(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut open_regular::<false>(path)?, &mut bytes)?;
     Ok(bytes)
+}
+
+/// Replace what the file at `path` holds, as `std::fs::write` does, but
+/// without waiting for a FIFO's reader.
+pub fn write_regular(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    std::io::Write::write_all(&mut options.open(path)?, bytes)
 }
 
 #[inline]

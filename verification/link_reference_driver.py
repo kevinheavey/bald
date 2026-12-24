@@ -198,7 +198,11 @@ def inputs(ref):
     refuse("-z execstack is not supported for a static executable", ref, "-z", "execstack", "--relax-gp", "start.o", "-o", "bad")
     refuse("--relax-gp is not supported for a dynamic PIE", ref, *pie, "--relax-gp", "start.o", "-o", "bad")
     refuse("missing argument to -o", ref, "start.o", "-o")
-    refuse("needs --dynamic-linker", ref, "-pie", "start.o", "answer.o", "-o", "bad")
+    # Without a name for the loader, GNU ld has one of its own, and LLD writes none.
+    for flavor, loader in (([], True), (["--flavor=ld.lld"], False)):
+        run(ref, *flavor, "-pie", "start.o", "answer.o", "-o", "unnamed")
+        text = run("readelf", "-lW", "unnamed")
+        require(("/lib/ld64.so.1" in text) == loader == ("INTERP" in text), (flavor, text))
     refuse("is a shared library", ref, "start.o", "search/libanswer.so", "-o", "bad")
     run("gcc", "-flto", "-fno-fat-lto-objects", "-c", "answer.c", "-o", "slim.o")
     refuse("needs link-time compilation", ref, "-static", "start.o", "slim.o", "-o", "bad")

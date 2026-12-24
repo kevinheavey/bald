@@ -26,6 +26,7 @@ bald-coff.workspace = true
 bald-pe-write-plan.workspace = true
 rayon.workspace = true
 bald-pe-write-prepare.workspace = true
+bald-pe-write-types.workspace = true
 bald-pe-resolve-target.workspace = true
 
 [lints]

@@ -14,10 +14,25 @@ from link_reference_tools import require, run
 
 REPLAY = Path(os.environ["LEAN_PATH"], "CoreLinkReplay")
 LLD = Path(os.environ["LLD_DIR"])
+BINUTILS = Path(os.environ.get("BALD_TEST_PREFIX", "/opt/bald-test"), "binutils-2.44/bin/ld.bfd")
+MISSING = r"ld\.bfd: cannot find (.*): No such file or directory$"
+
+
+def gnu_linkers():
+    """GNU ld by the style of its response files, which changed in version 2.43."""
+    found = {}
+    for path in filter(None, (shutil.which("ld.bfd"), BINUTILS.is_file() and str(BINUTILS))):
+        major, minor = re.search(r"(\d+)\.(\d+)", run(path, "--version").splitlines()[0].rpartition(")")[2]).groups()
+        found["gnu" if (int(major), int(minor)) >= (2, 43) else "llvm"] = path
+    return found
+
+
+GNU = gnu_linkers()
 # How each linker reports an input. LLD leaves out empty names.
 LINKERS = {
-    "gnu": [([shutil.which("ld.bfd")], r"ld\.bfd: cannot find (.*): No such file or directory$", True),
-            ([LLD / "ld.lld", "--error-limit=0"], r"ld\.lld: error: cannot open (.*): No such file or directory$", False)],
+    "gnu": [([GNU["gnu"]], MISSING, True)] if "gnu" in GNU else [],
+    "llvm": [([LLD / "ld.lld", "--error-limit=0"], r"ld\.lld: error: cannot open (.*): No such file or directory$", False)]
+    + ([([GNU["llvm"]], MISSING, True)] if "llvm" in GNU else []),
     "windows": [([LLD / "lld-link", "/errorlimit:0"],
                  r"lld-link: error: could not open '(.*)': No such file or directory$", False)],
 }
@@ -49,7 +64,7 @@ def compare(item):
 
 def texts():
     fixed = ['aa "b b" "" c\\ d "e""f" g\\\\h "i\\"j" \'k \\\\ l\' m"n"o', '"open', "'open", 'a\\\\"b c\\\\\\"d', '""a"" """b"""',
-             "\ta\r\nb\n\nc  ", "é \"ü ß\""]
+             r"'a\b' 'c\' d", r'"a\b\$\`\\"', "\ta\r\nb\n\nc  ", "é \"ü ß\""]
     chooser = random.Random(1)
     # An escaped line break would put one name on two lines, so the last
     # word of each file stops a final backslash from reaching it.
@@ -63,13 +78,22 @@ def files():
     Path("outer").write_text("a @inner b")
     Path("cycle").write_text("@cycle")
     want = ["first", "a", "x", "y z", "@absent", "b", "last"]
-    require(ours("gnu", "first", "@outer", "last") == want, "nested files")
-    for command, pattern, _ in LINKERS["gnu"]:
-        require(theirs(command, pattern, "first", "@outer", "last") == want, command)
     # LLD keeps these two inside a word.
     Path("spaces").write_text("a\fb\vc")
-    command, pattern, _ = LINKERS["gnu"][0]
-    require(ours("gnu", "@spaces") == theirs(command, pattern, "@spaces") == ["a", "b", "c"], "form feed")
+    for style in ("gnu", "llvm"):
+        require(ours(style, "first", "@outer", "last") == want, "nested files")
+        require(ours(style, "@spaces") == ["a", "b", "c"], "form feed")
+        for command, pattern, empty in LINKERS[style]:
+            require(theirs(command, pattern, "first", "@outer", "last") == want, command)
+            require(not empty or theirs(command, pattern, "@spaces") == ["a", "b", "c"], (command, "form feed"))
+    Path("breaks").write_text('a\\\nb "c\\\nd" \\\n e')
+    require(ours("gnu", "@breaks") == ["ab", "cd", "", "e"], "line breaks")
+    for command, pattern, _ in LINKERS["gnu"]:
+        require(theirs(command, pattern, "@breaks") == ["ab", "cd", "", "e"], (command, "line breaks"))
+    Path("zero").write_bytes(b"a b\0c \xe9")
+    require(ours("gnu", "@zero") == ["a", "b"], "zero byte")
+    for command, pattern, _ in LINKERS["gnu"]:
+        require(theirs(command, pattern, "@zero") == ["a", "b"], (command, "zero byte"))
     ours("gnu", "@cycle", failure="nested too deeply")
     Path("latin").write_bytes(b"\xe9")
     ours("gnu", "@latin", failure="latin is not UTF-8 text")
@@ -83,7 +107,8 @@ def files():
 
 
 def main():
-    missing = [str(c[0]) for rows in LINKERS.values() for c, _, _ in rows if not c[0] or not Path(c[0]).is_file()]
+    missing = [str(c[0]) for rows in LINKERS.values() for c, _, _ in rows if not Path(c[0]).is_file()]
+    missing += ["GNU ld"] if not GNU else []
     if missing:
         sys.exit(f"missing linkers: {missing}")
     with tempfile.TemporaryDirectory() as work:
@@ -92,7 +117,7 @@ def main():
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             words = sum(pool.map(compare, jobs))
         files()
-    print(f"split {len(jobs)} response files into {words} arguments as three linkers do")
+    print(f"split {len(jobs)} response files into {words} arguments as {sum(map(len, LINKERS.values()))} linkers do")
 
 
 if __name__ == "__main__":

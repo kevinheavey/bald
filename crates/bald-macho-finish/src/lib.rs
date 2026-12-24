@@ -27,6 +27,7 @@ pub struct FinishContext<'a> {
     pub folds: &'a bald_macho_atoms::Folds,
     pub optimize_hints: bool,
     pub demangle: bool,
+    pub error_limit: usize,
 }
 
 pub struct FinishDynamic<'a> {
@@ -79,7 +80,8 @@ pub fn imported_weak_definitions(
 
 pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput> {
     let FinishInput { context, config, layout, mut image, thunks } = input;
-    let FinishContext { link, dynamic, replan, early_output, phase, folds, optimize_hints, demangle } = context;
+    let FinishContext { link, dynamic, replan, early_output, phase, folds, optimize_hints, demangle, error_limit } =
+        context;
     let base = link.options.commands.header.base_for(config.mode, config.arch);
 
     let dylib_weak_exports: FxHashSet<&[u8]> = link
@@ -171,6 +173,7 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
                             arch: config.arch,
                             optimize_hints,
                             demangle,
+                            error_limit,
                             weak_defs: dynamic.weak_defs,
                             rebased_got: &image.local_got_rebases,
                             thunks: &thunks,

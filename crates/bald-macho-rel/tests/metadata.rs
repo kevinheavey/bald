@@ -70,7 +70,7 @@ fn check(dwarf: u8, mixed: bool) {
         }
     }
     let bytes = bald_test_support_par::par(|par| {
-        build_reusing(par, &mut objects, (1, 0x000d0000, 0x000d0000), false, false, false, (false, 15), None)
+        build_reusing(par, &mut objects, (1, 0x000d0000, 0x000d0000), (false, 0), false, false, (false, 15), None)
     })
     .unwrap();
     let partial = dir.join("partial.o");
@@ -118,7 +118,7 @@ fn check(dwarf: u8, mixed: bool) {
     assert!(dump.contains("one") && dump.contains("two"));
     let mut again = [parse_bytes("partial.o".into(), &bytes).unwrap()];
     let bytes = bald_test_support_par::par(|par| {
-        build_reusing(par, &mut again, (1, 0x000d0000, 0x000d0000), false, false, false, (false, 15), None)
+        build_reusing(par, &mut again, (1, 0x000d0000, 0x000d0000), (false, 0), false, false, (false, 15), None)
     })
     .unwrap();
     fs::write(&partial, &bytes).unwrap();
@@ -184,7 +184,7 @@ fn hidden_inline_static_has_one_storage_and_debug_location_after_repeated_partia
     }
     let build = |objects: &mut [_]| {
         bald_test_support_par::par(|par| {
-            build_reusing(par, objects, (1, 0x000d0000, 0x000d0000), false, false, false, (false, 15), None)
+            build_reusing(par, objects, (1, 0x000d0000, 0x000d0000), (false, 0), false, false, (false, 15), None)
         })
         .unwrap()
     };

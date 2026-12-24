@@ -70,6 +70,26 @@ pub fn association_owner(roles: &[Option<Comdat<'_>>], mut section: usize) -> Op
     None
 }
 
+/// For each of `object`'s sections, whether the COMDAT it leads brings data
+/// beside its own section, such as an associated table entry: unwind data
+/// goes with the code, and debug data is no part of the image.
+pub fn bring_data(object: &CoffObject<'_>, roles: &[Option<Comdat<'_>>]) -> Vec<bool> {
+    use bald_coff_types::section_family::{is_codeview, is_pdata};
+    let mut bring = vec![false; roles.len()];
+    for si in 0..roles.len() {
+        let name = object.section_name_at(si);
+        if matches!(roles[si], Some(Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. }))
+            && object.sections[si].size_of_raw_data != 0
+            && !(is_codeview(name) || is_pdata(name) || name.starts_with(b".xdata"))
+            && !object.is_droppable_section(si)
+            && let Some(leader) = association_owner(roles, si).filter(|&leader| leader != si)
+        {
+            bring[leader] = true;
+        }
+    }
+    bring
+}
+
 /// Classify each of an object's sections that participates in a COMDAT. The
 /// section-definition symbol carries the selection; the COMDAT's identity is
 /// the *next* symbol, its leader. Associative sections name their parent via
@@ -194,8 +214,11 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                         } else if matches!(
                             symbol.storage_class,
                             IMAGE_SYM_CLASS_STATIC | bald_coff_types::IMAGE_SYM_CLASS_LABEL
-                        ) && symbol.aux_count == 0
+                        ) && (symbol.aux_count == 0 || symbol.value != 0)
                         {
+                            // Past the start, a symbol with an aux record is
+                            // the definition of another fragment: GNU `ld -r`
+                            // joins the `.debug_frame$...` COMDATs into one.
                             *local = true;
                         }
                     }

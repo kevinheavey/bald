@@ -555,7 +555,7 @@ fn link_inner<'scope, 'link: 'scope>(
             par,
             &mut objects,
             platform_version,
-            macho_args.demangle,
+            (macho_args.demangle, diagnostics.error_limit()),
             common.discard_locals,
             macho_args.keep_private_externs,
             (force_common, macho_args.max_default_common_align.unwrap_or(15)),

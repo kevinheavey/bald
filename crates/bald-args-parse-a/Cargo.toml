@@ -24,6 +24,7 @@ anyhow.workspace = true
 bald-args-script.workspace = true
 bald-args-state.workspace = true
 bald-args-diagnostics.workspace = true
+bald-args-exports.workspace = true
 bald-args-common.workspace = true
 bald-args-elf.workspace = true
 bald-args-macho.workspace = true

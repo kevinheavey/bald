@@ -1,15 +1,15 @@
 mod driver;
 mod elf;
 mod reporting;
-mod unresolved_action;
+pub mod unresolved_action;
 use anyhow::{Result, bail};
 use bald_args_common::{Input, InputKind};
-use bald_args_elf::{Bsymbolic, SectionOrder};
+use bald_args_elf::SectionOrder;
 use bald_args_macho::MachoArgs;
 use bald_args_script::{load_dynamic_list, load_version_script};
 use bald_args_state::{
-    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, ParseAction,
-    SavedInputState,
+    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, OptimizationState,
+    ParseAction, SavedInputState,
 };
 use bald_args_values::{
     apply_section_start, check_input_format, parse_compress_rule, parse_orphan_handling, parse_section_address,
@@ -26,6 +26,7 @@ pub struct State<'state, 'arg> {
     pub elf_dynamic: &'state mut ElfDynamicState,
     pub diagnostics: &'state mut DiagnosticsState,
     pub macho: &'state mut MachoArgs,
+    pub optimization: &'state mut OptimizationState,
     pub dylib_versions: &'state mut bald_args_parse_macho::dylib_versions::DylibVersions<'arg>,
     pub pe_gnu: bool,
 }

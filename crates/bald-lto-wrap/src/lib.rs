@@ -364,13 +364,10 @@ pub fn constrain_visibility(data: &[u8], visibility: impl Fn(&[u8], bool, u8) ->
     out
 }
 
-/// Rewrite `data` so that its relocations against a defined symbol named in
-/// `wrap` refer to `__wrap_<name>` instead. Returns `None` when there is
+/// Rewrite `data` so that its relocations against a defined symbol that
+/// `wrapped` names refer to `__wrap_<name>` instead. Returns `None` when there is
 /// nothing to redirect or the object is not one this understands.
-pub fn redirect_wrapped_references(data: &[u8], wrap: &[String]) -> Option<Vec<u8>> {
-    if wrap.is_empty() {
-        return None;
-    }
+pub fn redirect_wrapped_references(data: &[u8], wrapped: impl Fn(&[u8]) -> bool) -> Option<Vec<u8>> {
     let Table { layout, section_offset, entry_size, sections } = read_sections(data)?;
     let word = layout.word();
     let shoff_at = if layout.wide { 0x28 } else { 0x20 };
@@ -393,11 +390,11 @@ pub fn redirect_wrapped_references(data: &[u8], wrap: &[String]) -> Option<Vec<u
             continue;
         }
         let name = layout.symbol_name(data, symbol, strings)?;
-        if wrap.iter().any(|wrapped| wrapped.as_bytes() == name) {
+        if wrapped(name) {
             redirect.insert(index as u64, (symbol_count + names.len()) as u64);
             names.push((b"__wrap_".as_slice(), name));
         } else if let Some(base) = name.strip_prefix(b"__real_")
-            && wrap.iter().any(|wrapped| wrapped.as_bytes() == base)
+            && wrapped(base)
         {
             redirect.insert(index as u64, (symbol_count + names.len()) as u64);
             names.push((b"".as_slice(), base));
@@ -482,9 +479,16 @@ where
 {
     let mut definer: Vec<Option<(usize, &'f str)>> = vec![None; wrap.len()];
     let mut referrers: Vec<Vec<usize>> = vec![Vec::new(); wrap.len()];
+    // A map pays only for a long list: the symbols can be many.
+    let indices: Option<std::collections::HashMap<&[u8], usize>> =
+        (wrap.len() > 8).then(|| wrap.iter().enumerate().rev().map(|(index, name)| (name.as_bytes(), index)).collect());
+    let find = |symbol: &[u8]| match &indices {
+        Some(indices) => indices.get(symbol).copied(),
+        None => wrap.iter().position(|name| name.as_bytes() == symbol),
+    };
     for (file, (name, symbols)) in files.enumerate() {
         for (symbol, defined) in symbols {
-            let Some(index) = wrap.iter().position(|w| w.as_bytes() == symbol) else { continue };
+            let Some(index) = find(symbol) else { continue };
             if defined {
                 definer[index].get_or_insert((file, name));
             } else {
@@ -591,8 +595,8 @@ mod tests {
     #[test]
     fn redirects_relocations_against_a_defined_wrapped_symbol() {
         let original = object();
-        assert!(redirect_wrapped_references(&original, &["g".to_string()]).is_none());
-        let data = redirect_wrapped_references(&original, &["f".to_string()]).unwrap();
+        assert!(redirect_wrapped_references(&original, |name| name == b"g").is_none());
+        let data = redirect_wrapped_references(&original, |name| name == b"f").unwrap();
         let (strings, _) = section(&data, 1);
         let (symbols, symbols_size) = section(&data, 2);
         let (rela, _) = section(&data, 3);
@@ -639,6 +643,10 @@ mod tests {
             ("e.o", &[(b"foo", true)]),
         ];
         let found = super::ir_bypassed_wraps(&wrap, files.iter().map(|(name, syms)| (*name, syms.iter().copied())));
+        assert_eq!(found, [("foo", "d.o")]);
+        // A long list, with repeats, answers for each name's first place.
+        let long: Vec<_> = wrap.iter().cloned().chain((0..9).map(|i| format!("x{i}"))).chain(wrap.clone()).collect();
+        let found = super::ir_bypassed_wraps(&long, files.iter().map(|(name, syms)| (*name, syms.iter().copied())));
         assert_eq!(found, [("foo", "d.o")]);
     }
 }

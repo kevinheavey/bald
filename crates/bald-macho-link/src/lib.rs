@@ -84,10 +84,26 @@ pub fn link<'link>(
     par: &bald_par::Par,
     output: &Path,
     opts: &MachoOpts,
-    (objects, interned): (Vec<MachoObject<'link>>, bald_macho_names_ahead::Ahead<'link>),
+    inputs: (Vec<MachoObject<'link>>, bald_macho_names_ahead::Ahead<'link>),
     dylibs: Vec<MachoDylib>,
     dylib_uses: &[bald_macho_core::DylibUse],
     phase: &mut dyn FnMut(&str),
+) -> Result<LinkedImage<'link>> {
+    let duplicates = bald_par::Mutex::new(None);
+    let linked = link_unique(par, output, opts, inputs, dylibs, dylib_uses, (phase, &duplicates));
+    bald_macho_symbol_errors::unless_duplicates(duplicates, opts.error_limit, linked)
+}
+
+/// As `link`, but leaves names defined more than once in `duplicates`
+/// if it fails before it reports them.
+fn link_unique<'link>(
+    par: &bald_par::Par,
+    output: &Path,
+    opts: &MachoOpts,
+    (objects, interned): (Vec<MachoObject<'link>>, bald_macho_names_ahead::Ahead<'link>),
+    dylibs: Vec<MachoDylib>,
+    dylib_uses: &[bald_macho_core::DylibUse],
+    (phase, duplicates): (&mut dyn FnMut(&str), &bald_macho_symbol_errors::Duplicates),
 ) -> Result<LinkedImage<'link>> {
     let args = opts.args;
     // Treat object aliases like -alias throughout resolution, GC, exports,
@@ -166,7 +182,7 @@ pub fn link<'link>(
         hidden_weak,
         mut undefined_roots,
         symbol_order,
-    } = prepare(par, opts, &explicit_alias_roots, (objects, interned), dylibs, dylib_uses, phase)?;
+    } = prepare(par, opts, (&explicit_alias_roots, duplicates), (objects, interned), dylibs, dylib_uses, phase)?;
     let (page, stub_size) = (arch.page(), arch.stub_size());
     if let Some(live) = &live {
         aliases.retain(|(_, alias)| names.find(alias.as_bytes()).is_none_or(|name| live.name_is_referenced(name)));
@@ -263,6 +279,9 @@ pub fn link<'link>(
     {
         stub_names.push(dispatcher);
     }
+    // `-undefined warning` only warns about these, below.
+    let warn_undefined = args.undefined == bald_args_macho::UndefinedTreatment::Warning;
+    let mut warned_roots = if warn_undefined { std::mem::take(&mut undefined_roots) } else { Vec::new() };
     let defined =
         |name| globals.contains_key(&name) || commons.contains_key(&name) || alias_common_targets.contains_key(&name);
     let provided = |name| defined(name) || mode.has_dyld() && (flat_ok || import_ordinal.contains_key(&name));
@@ -274,8 +293,8 @@ pub fn link<'link>(
     }
     // A dropped personality would leave the LSDA without the routine that
     // runs it, so a throw skips cleanups.
-    if (undefined || !undefined_roots.is_empty() || !undefined_personalities.is_empty())
-        && let Some(error) = bald_macho_symbol_errors::undefined(
+    let undefined = if undefined || !undefined_roots.is_empty() || !undefined_personalities.is_empty() {
+        bald_macho_symbol_errors::undefined(
             par,
             bald_macho_symbol_errors::Undefined {
                 objects: &objects,
@@ -294,10 +313,14 @@ pub fn link<'link>(
                 error_limit: opts.error_limit,
             },
         )
-    {
+    } else {
+        None
+    };
+    // ld64.lld reports the undefined symbols, then the duplicate ones.
+    let duplicates = duplicates.with(Option::take);
+    if let Some(error) = bald_macho_symbol_errors::error(undefined.into_iter().chain(duplicates), opts.error_limit) {
         return Err(error);
     }
-    init_offsets.finish_discovery(&mut objects);
     for name in opts.undefined {
         if let Some(id) = names.find(name.as_bytes()) {
             let id = import_aliases.get(&id).copied().unwrap_or(id);
@@ -346,19 +369,44 @@ pub fn link<'link>(
         },
         &mut import_all,
     )?;
-    if args.undefined == bald_args_macho::UndefinedTreatment::Warning {
+    if warn_undefined {
         // Before flattening the ordinals, known dylib exports and explicit -U
         // exemptions have providers. Only live imports without one need a warning.
-        let mut missing: Vec<_> = import_all
-            .iter()
-            .filter(|&&id| !import_ordinal.contains_key(&id) && !bald_macho_names::unreported_undefined(&names[id]))
+        let mut missing: FxHashSet<_> = (import_all.iter().copied())
+            .filter(|id| !import_ordinal.contains_key(id) && !bald_macho_names::unreported_undefined(&names[*id]))
             .collect();
-        missing.sort_unstable_by_key(|&&id| &names[id]);
-        for &id in missing {
-            let name = bald_macho_names::diagnostic_symbol(&names[id], args.demangle);
-            warnings.push(format!("undefined symbol {name}"));
+        let mut roots: Vec<_> = missing.iter().map(|&id| (names[id].to_vec(), "")).collect();
+        roots.sort_unstable();
+        missing.extend(warned_roots.iter().filter_map(|(name, _)| names.find(name)));
+        roots.append(&mut warned_roots);
+        if !mode.is_dylib_like()
+            && let Some(entry) = bald_macho_core::entry_candidates(opts.entry, args.static_executable)
+                .iter()
+                .find(|candidate| names.find(candidate.as_bytes()).is_some_and(|id| missing.contains(&id)))
+        {
+            roots.push((entry.clone().into_bytes(), "the entry point"));
+        }
+        if !roots.is_empty()
+            && let Some(report) = bald_macho_symbol_errors::undefined(
+                par,
+                bald_macho_symbol_errors::Undefined {
+                    objects: &objects,
+                    applied: &|atom| placements.get(atom).is_some(),
+                    live: live.as_ref(),
+                    names: &names,
+                    object_names: &object_names,
+                    provided: &|name| !missing.contains(&name),
+                    roots: &roots,
+                    personalities: &[],
+                    demangle: args.demangle,
+                    error_limit: 0,
+                },
+            )
+        {
+            warnings.extend(report.into_messages());
         }
     }
+    init_offsets.finish_discovery(&mut objects);
     // Library load policy follows the references that resolution saw,
     // including dead atoms. Emitted symbol/bind tables stay live-only.
     let dylib_imports = || import_all.iter().chain(&resolved_imports);
@@ -714,6 +762,7 @@ pub fn link<'link>(
                 phase,
                 folds: &folds,
                 optimize_hints: opts.optimize_hints,
+                error_limit: opts.error_limit,
                 demangle: args.demangle,
                 link: EmitContext {
                     output,

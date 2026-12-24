@@ -51,30 +51,21 @@ fn forward_debug_map<'data>(
     object_id: ObjectId,
     object: &'data MachoObject<'data>,
 ) -> Result<Vec<Event<'data>>> {
+    let addresses = bald_macho_debug::address::InputAddresses::new(object);
     let common_names = std::cell::OnceCell::new();
     let mut functions = bald_macho_symtab_events::FunctionStabs::default();
     let mut events = Vec::new();
     for (symbol_index, symbol) in object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.is_stab()) {
         let name = object.sym_name(symbol);
-        let translate = || {
-            bald_macho_debug::address::translate_input_address(
-                object,
-                input.placements,
-                input.out_secs,
-                input.sec_order,
-                object_id,
-                symbol.n_value,
-            )
-        };
+        let translate =
+            || addresses.translate(input.placements, input.out_secs, input.sec_order, object_id, symbol.n_value);
         let id = || input.object_names.get(InputSymbolId::from_indices_unchecked(object_id.index(), symbol_index));
         if symbol.n_type == N_FUN {
             let folded = || {
                 input.folded.is_some_and(|folded| {
-                    object.sections.iter().enumerate().any(|(index, section)| {
-                        symbol.n_value >= section.addr
-                            && symbol.n_value - section.addr < section.size
-                            && folded.contains_key(&AtomId::from_indices_unchecked(object_id.index(), index))
-                    })
+                    addresses
+                        .atom(symbol.n_value)
+                        .is_some_and(|section| folded.contains_key(&AtomId::new(object_id, section)))
                 })
             };
             if let Some(event) = functions.forward(symbol, name.is_empty(), folded, || Name::Named(id()), translate)? {

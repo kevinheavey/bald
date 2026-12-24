@@ -64,6 +64,19 @@ fn new_weak_eh_frame_header_reference() {
     );
 }
 
+/// GNU ld's script defines the first name, and both of Bald's modes the other.
+#[test]
+fn new_weak_references_to_section_bounds() {
+    for name in ["__tdata_start", ".startof..text"] {
+        check(
+            "int g(void){return 1;}",
+            &format!("extern char at[] __asm__(\"{name}\") __attribute__((weak)); int g(void){{return at ? 42 : 7;}}"),
+            None,
+            42,
+        );
+    }
+}
+
 #[test]
 fn new_archive_reference_observes_command_order() {
     let Some(mut t) = TestDir::x86_64() else { return };

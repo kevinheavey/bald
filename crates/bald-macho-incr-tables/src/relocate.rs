@@ -100,6 +100,7 @@ pub fn relocate(
             // are patched in afterwards.
             optimize_hints: optimize_hints && mini.thunks.is_empty(),
             demangle: false,
+            error_limit: 1,
             weak_defs: &no_weak,
             // The scratch buffer holds no GOT, so GOT loads stay as they are.
             rebased_got: &[],

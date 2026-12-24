@@ -36,6 +36,9 @@ def SearchStatic := visits [(0,"libx.so"),(1,"libx.a")] (toStr "x") true [(0,"li
 def SearchExact := visits [(1,"x")] (toStr ":x") false [(0,"x"),(1,"x")]
 def SearchName := visits [(1,"libλ.so")] (toStr "λ") false [(0,"libλ.so"),(0,"libλ.a"),(1,"libλ.so")]
 
+/-- The usual place after the three with the name of the target. -/
+def SearchPlaces := match x86_64_dirs.match with | .ok a => a.val[3]? == some (toStr "/usr/lib/x86_64-linux-gnu64") | _ => false
+
 def words (w : List Std.Str) : core.slice.iter.Iter Std.Str := ⟨if h : w.length ≤ Usize.max then Slice.from w h else Slice.new _,0⟩
 
 /-- The open scope, the words left and the inputs left after one option. -/

@@ -101,16 +101,30 @@ For hashes, identities and stamps that is as unlikely as a checksum that fits.
 [CacheStage](../verification/aeneas/CacheStage.lean) connects this to the Rust, for
 the header, the notes, and each entry with its tables and patch. `opened` shows that
 what `load` puts together meets the claim, and `written_opens` that an `Image` opens
-whole. [CacheHeadEncode](../verification/aeneas/CacheHeadEncode.lean),
-[CacheEncode](../verification/aeneas/CacheEncode.lean) and
-[CacheSeal](../verification/aeneas/CacheSeal.lean) prove what the header, an entry and
-its checksums are as written. The store then seals the entries, one after the other.
-[CacheWritten](../verification/aeneas/CacheWritten.lean) proves that this makes an `Image`
-of a file in which all else is in its place (`Filled`).
+whole.
 
-These are assumed: that the store puts the tables where the entries say, that `load` calls
-these functions for each entry, the memory map, the casts of `bytemuck` and that the
-hash function returns.
+The writer is proved step by step, in the order of the shipped code:
+
+| Step | Theorem | Result |
+| --- | --- | --- |
+| `encode_prefix`, then `seal_notes` over the notes | [`front_written`](../verification/aeneas/CacheFront.lean) | The header, keys, notes and their checksum are in place. |
+| `place` | [`placed`](../verification/aeneas/ImagePlace.lean) | The tables of each input get places behind all paths, each behind the one before. |
+| `write_entries` | [`entries_written`](../verification/aeneas/ImageEntries.lean) | Every entry says where its path and tables are, and the path is there. |
+| `fill`, once for each input | [`tables_stored`](../verification/aeneas/ImageTables.lean) | The six tables are at the places in the entry. |
+| All of these | [`store_fills`](../verification/aeneas/ImageFilled.lean) | The file is `Filled`: only the checksums of its entries are missing. |
+| `seal_at` for each entry | [`sealed_image`](../verification/aeneas/CacheWritten.lean) | The file is an `Image`. |
+
+These are assumed:
+
+- `parallel_map` runs `fill` once for each input, on the part of the file from its first table to its last (`Copied`).
+  The parts come from `split_at_mut_checked`, so they are separate.
+- `load` calls the proved functions for each entry.
+- The memory map, the casts of `bytemuck`, what `size_of_val` returns for symbols and section lengths, and that the hash function returns.
+- Lengths and counts fit in 32 bits (`Narrow`). Otherwise `encode_at` gives nothing, and the cache is withdrawn.
+
+`try_persist` had the placement, the entries and the copy inline. They are now in
+[bald-input-cache-image](../crates/bald-input-cache-image/src/lib.rs). For 2,000 records that gives the same
+bytes with 3,594 instructions for each instead of 3,599.
 
 The notes are bytes in that claim. [NotesImage](../verification/aeneas/NotesImage.lean) says
 what they stand for: the files that a link read, the paths where it found nothing and
@@ -125,9 +139,27 @@ Two of an entry's tables are packed. [CacheGc](../verification/aeneas/CacheGc.le
 that the reader of the GC table gives exactly the lists that its bytes store and refuses
 all other bytes (`gc_read`), and that the writer stores them (`gc_written`).
 [MergeScanBlob](../verification/aeneas/MergeScanBlob.lean) does this for merged sections.
-Both take from `bytemuck` that a cast keeps the bytes. For the patch,
-[PatchHead](../verification/aeneas/PatchHead.lean) proves this of its first 112 bytes.
-Its tables have no such theorem yet.
+Both take from `bytemuck` that a cast keeps the bytes.
+
+The patch of an entry says what the link before knew of the object: which sections it had, their
+sizes and hashes, where each went in the output, its symbols, frames and relocation records.
+[PatchBack](../verification/aeneas/PatchBack.lean) proves that this reads back
+(`read_back`). If `PatchBlobPlan::new` accepts an object, `encode_into` fills the buffer, and
+`decode_patch_blob` gives the header, every table and the window proofs again. The kept relocation
+records are where the blob says.
+
+- The flags read back with the marks of the jobs: 128 for a dropped section and 64 for one that
+  the layout made shorter.
+- A section without a stored size or hash reads as zero, as `View` states.
+- The theorem covers every target but riscv64, whose blobs also carry deletions.
+- It assumes that each job names a section of the object and that the frame section is not number
+  2³² − 1. The writer also returns no blob for a job that names another section.
+- `check_order`, which looks at each window proof, is arbitrary: the reader calls it with the bytes
+  for which the writer called it.
+
+For the proof, the reader and the writer became one function for each table. For the same bytes, four objects
+take 3 to 6% fewer instructions to read and 2 to 15% fewer to write, except that the smallest takes 0.3% more
+to write.
 
 A link takes the tables of an object from the entry with its path.
 [CacheLookup](../verification/aeneas/CacheLookup.lean) proves that this entry must have the

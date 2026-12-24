@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-atom-lookup.workspace = true
 bald-macho-types.workspace = true
 bald-error.workspace = true
 bald-env.workspace = true
@@ -21,6 +22,12 @@ bald-macho-core.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 bald-macho-sans-debug.workspace = true
+bald-par.workspace = true
+memmap2.workspace = true
+rustc-hash.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

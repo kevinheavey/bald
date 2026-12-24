@@ -197,7 +197,7 @@ theorem step_ok {signed bytes pos v s y} {i : Nat} (digit : i < 10) (at_ : s.val
 open Relr.Elf (need) in
 /-- One round of the reference's loop. -/
 def round (b : ByteArray) (start : Nat) (signed : Bool) (i : Nat) (acc : Option (Nat × Nat) × Nat) :
-    LinkObjects.ResultOf (ForInStep (Option (Nat × Nat) × Nat)) :=
+    Except String (ForInStep (Option (Nat × Nat) × Nat)) :=
   match b[start+i]? with
   | some x => do
     if i == 9 then
@@ -289,7 +289,7 @@ theorem digits_ok {signed} {s : Slice Std.U8} {start : Nat} : ∀ (n i : Nat) po
         simp only [Option.map_some,raw_nat,Nat.shiftLeft_eq,low,ite_true,small_,ends]
         have tail : ∃ acc, (if (signed && decide (x.val ≥ 64) && decide (i < 9)) = true then
               (pure (ForInStep.done (some ((v.val + x.val * 2^(7*i) + (2^64 - 2^(7*(i+1)))) % 2^64,q.val),
-                v.val + x.val * 2^(7*i) + (2^64 - 2^(7*(i+1))))) : LinkObjects.ResultOf _)
+                v.val + x.val * 2^(7*i) + (2^64 - 2^(7*(i+1))))) : Except String _)
             else pure (ForInStep.done (some ((v.val + x.val * 2^(7*i)) % 2^64,q.val),v.val + x.val * 2^(7*i)))) =
               .ok (.done (some (w.val,q.val),acc)) := by
           by_cases sign : signed = true ∧ 64 ≤ x.val ∧ i < 9

@@ -2,6 +2,7 @@
 //! its segments, the tables it moved, and where each object it re-placed is.
 pub mod calls;
 use bald_elf_replace_spans::cursor::Area;
+use bald_elf_replace_state_words::{Array, Reader, Writer};
 
 /// The debug sections whose old contributions a patch empties: the state
 /// records where each object's are.
@@ -62,6 +63,9 @@ pub struct Object {
     pub ranges: Vec<(u64, u64, bool)>,
     pub tls: Vec<(u64, u64)>,
     pub locals: Vec<Vec<u8>>,
+    /// Those of its local symbols that none of its ranges hold, by name and
+    /// address: what an empty section names, or the end of one.
+    pub outside: Vec<(Vec<u8>, u64)>,
     pub names: Vec<Name>,
     /// Undefined names in this placed revision, for archive selection checks.
     pub undefined: Vec<Vec<u8>>,
@@ -141,6 +145,8 @@ pub struct State {
     /// `.relr.dyn`, the packed relative relocations: where the link left
     /// room after it, or moved to `rodata`; no capacity where none is.
     pub relr: Area,
+    /// `.init_array` and `.fini_array`.
+    pub arrays: [Array; 2],
     /// Room in `rodata` for `.dynsym`, `.dynstr`, `.gnu.hash`,
     /// `.gnu.version` and `.gnu.version_r`, each of which moves there
     /// (`used` is then not zero) once a patch changes it: what the image
@@ -267,7 +273,7 @@ impl State {
     }
 }
 
-const MAGIC: &[u8; 8] = b"BALDERPV";
+const MAGIC: &[u8; 8] = b"BALDERPX";
 /// The encoding ends with a checksum of all that precedes it: a patch
 /// calls and loads through the addresses the state names, so one damaged
 /// on disk (a zeroed byte moved a function 256 KiB) takes a full link.
@@ -276,23 +282,6 @@ const CHECK: usize = 4;
 /// Where the state of the output that the cache at `cache` records is kept.
 pub fn beside(cache: &std::path::Path) -> std::path::PathBuf {
     bald_input_cache_io::side_file(cache, ".elf-replace")
-}
-
-struct Writer(Vec<u8>);
-
-impl Writer {
-    fn u64(&mut self, value: u64) {
-        self.0.extend_from_slice(&value.to_le_bytes());
-    }
-    fn bytes(&mut self, bytes: &[u8]) {
-        self.u64(bytes.len() as u64);
-        self.0.extend_from_slice(bytes);
-    }
-    fn area(&mut self, area: Area) {
-        for value in [area.vaddr(), area.offset(), area.used(), area.capacity()] {
-            self.u64(value);
-        }
-    }
 }
 
 /// The absence of the entire trailer denotes a legacy state. A known
@@ -319,30 +308,6 @@ pub fn read_members<'a>(trailer: &'a [u8], key: &mut impl FnMut(&'a [u8]) -> Opt
         key(r.bytes()?)?;
     }
     r.0.is_empty().then_some(true)
-}
-
-struct Reader<'a>(&'a [u8]);
-
-impl<'a> Reader<'a> {
-    fn u64(&mut self) -> Option<u64> {
-        let (head, tail) = self.0.split_at_checked(8)?;
-        self.0 = tail;
-        Some(u64::from_le_bytes(head.try_into().ok()?))
-    }
-    fn bytes(&mut self) -> Option<&'a [u8]> {
-        let len = usize::try_from(self.u64()?).ok()?;
-        let (head, tail) = self.0.split_at_checked(len)?;
-        self.0 = tail;
-        Some(head)
-    }
-    fn count(&mut self) -> Option<usize> {
-        let count = usize::try_from(self.u64()?).ok()?;
-        // Every counted record takes at least eight bytes.
-        (count <= self.0.len() / 8).then_some(count)
-    }
-    fn area(&mut self) -> Option<Area> {
-        Area::new(self.u64()?, self.u64()?, self.u64()?, self.u64()?)
-    }
 }
 
 impl State {
@@ -444,7 +409,7 @@ impl State {
     pub fn blocks_in_place(path: &std::path::Path, generation: &[u8; 16], output_size: u64) -> bool {
         use std::io::Read as _;
         let mut header = [0; 32];
-        match std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut header)) {
+        match bald_input_cache_io::open_regular::<false>(path).and_then(|mut file| file.read_exact(&mut header)) {
             Ok(()) => !header.starts_with(MAGIC) || Self::identifies(&header, generation, output_size),
             Err(error) => error.kind() != std::io::ErrorKind::NotFound,
         }
@@ -508,7 +473,7 @@ impl State {
         generation: &[u8; 16],
         output_size: u64,
     ) -> Result<Option<(Self, std::num::NonZeroU128)>, String> {
-        let file = match std::fs::File::open(path) {
+        let file = match bald_input_cache_io::open_regular::<false>(path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err("the re-placement state is unreadable".into()),
@@ -543,6 +508,9 @@ impl State {
         let fixed = [self.code, self.rodata, self.data, self.relro, self.eh_frame, self.eh_frame_hdr, self.rela_dyn];
         for area in fixed.into_iter().chain([self.relr]).chain(self.dynamic) {
             w.area(area);
+        }
+        for array in &self.arrays {
+            array.write(&mut w);
         }
         for value in self.original_symbols {
             w.u64(value);
@@ -581,6 +549,11 @@ impl State {
             w.u64(object.locals.len() as u64);
             for name in &object.locals {
                 w.bytes(name);
+            }
+            w.u64(object.outside.len() as u64);
+            for (name, address) in &object.outside {
+                w.bytes(name);
+                w.u64(*address);
             }
             w.u64(object.names.len() as u64);
             for name in &object.names {
@@ -675,6 +648,7 @@ impl State {
             rela_dyn: r.area()?,
             relr: r.area()?,
             dynamic: [r.area()?, r.area()?, r.area()?, r.area()?, r.area()?],
+            arrays: [Array::read(&mut r)?, Array::read(&mut r)?],
             original_symbols: [r.u64()?, r.u64()?, r.u64()?, r.u64()?, r.u64()?],
             empty_abbreviations: Some(r.u64()?).filter(|&at| at != u64::MAX),
             bounds_unused: r.u64()? == 1,
@@ -706,6 +680,9 @@ impl State {
             }
             for _ in 0..r.count()? {
                 object.locals.push(r.bytes()?.to_vec());
+            }
+            for _ in 0..r.count()? {
+                object.outside.push((r.bytes()?.to_vec(), r.u64()?));
             }
             for _ in 0..r.count()? {
                 let (name, address, room, kind) = (r.bytes()?.to_vec(), r.u64()?, r.u64()?, r.u64()?);

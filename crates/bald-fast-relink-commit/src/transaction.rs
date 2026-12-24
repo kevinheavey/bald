@@ -95,11 +95,12 @@ impl<'c> Transaction<'c> {
             #[cfg(not(feature = "mapped-crash-test"))]
             Some(cache) => bald_input_cache_format::seal_notes(cache).is_some(),
             #[cfg(feature = "mapped-crash-test")]
-            Some(cache) => bald_input_cache_format::seal_notes_with(cache, |at, field, bytes| {
-                crash_test::before_store("checksum", at, field, bytes);
-                field.copy_from_slice(bytes);
-            })
-            .is_some(),
+            Some(cache) => bald_input_cache_format::notes_seal(cache).is_some_and(|patch| {
+                let field = &mut cache[patch.offset()..][..patch.bytes().len()];
+                crash_test::before_store("checksum", patch.offset(), field, patch.bytes());
+                field.copy_from_slice(patch.bytes());
+                true
+            }),
             None => crate::reseal_notes(&self.file),
         }
     }

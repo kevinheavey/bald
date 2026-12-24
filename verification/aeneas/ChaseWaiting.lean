@@ -11,7 +11,7 @@ set_option linter.unusedSimpArgs false
 abbrev Id := bald_input_types.InputSectionId
 
 section Settle
-variable {R : Type} {rounds : Rounds R} {held : R → Set Id} {Owed : R → Prop} {keeps follows : Id → Id → Prop}
+variable {R : Type} {rounds : Rounds R} {held : R → Set Id} {Fine Owed : R → Prop} {keeps follows : Id → Id → Prop}
 
 /-- What a step may add: sections that the marked ones reach. -/
 def Added (E : Id → Id → Prop) (s t : Set Id) : Prop := s ⊆ t ∧ ∀ n ∈ t, ∃ a ∈ s, Relation.ReflTransGen E a n
@@ -37,29 +37,29 @@ theorem Added.closure {E : Id → Id → Prop} {s t : Set Id} (added : Added E s
   | refl => exact added.1 ha
   | tail _ edge ih => exact closed _ _ edge ih
 
-/-- What the steps of the fixpoint do. `Owed` says that the worklist has every section whose ordinary edges are still to
+/-- What the steps of the fixpoint do. `Fine` is what they need of their tables and keep. `Owed` says that the worklist has every section whose ordinary edges are still to
 follow. -/
-structure Steps (rounds : Rounds R) (held : R → Set Id) (Owed : R → Prop) (keeps follows : Id → Id → Prop) : Prop where
-  pass : ∀ r b r', rounds.pass r = ok (b,r') → Closed follows (held r) →
+structure Steps (rounds : Rounds R) (held : R → Set Id) (Fine Owed : R → Prop) (keeps follows : Id → Id → Prop) : Prop where
+  pass : ∀ r b r', rounds.pass r = ok (b,r') → Fine r → Closed follows (held r) → Fine r' ∧
     Added (fun a b => keeps a b ∨ follows a b) (held r) (held r') ∧ Owed r' ∧ (b = false → held r' = held r ∧ Closed keeps (held r))
-  drain : ∀ r r', rounds.drain r = ok r' → Owed r →
+  drain : ∀ r r', rounds.drain r = ok r' → Fine r → Owed r → Fine r' ∧
     Added (fun a b => keeps a b ∨ follows a b) (held r) (held r') ∧ Closed follows (held r')
-  finish : ∀ r r', rounds.finish r = ok r' → Closed follows (held r) →
+  finish : ∀ r r', rounds.finish r = ok r' → Fine r → Closed follows (held r) →
     Added (fun a b => keeps a b ∨ follows a b) (held r) (held r') ∧ Closed (fun a b => keeps a b ∨ follows a b) (held r')
 
 /-- From a drained worklist, the fixpoint marks exactly what the marked sections reach along both kinds of edges. -/
-theorem settle_exact (steps : Steps rounds held Owed keeps follows) {r r' : R} (drained : Closed follows (held r))
+theorem settle_exact (steps : Steps rounds held Fine Owed keeps follows) {r r' : R} (fine : Fine r) (drained : Closed follows (held r))
     (run : settle rounds r = ok r') :
     held r' = {n | ∃ a ∈ held r, Relation.ReflTransGen (fun a b => keeps a b ∨ follows a b) a n} := by
-  suffices ∀ (n : Nat) (scans : Std.Usize) (r : R), 8 - scans.val = n → Closed follows (held r) →
+  suffices ∀ (n : Nat) (scans : Std.Usize) (r : R), 8 - scans.val = n → Fine r → Closed follows (held r) →
       loop (fun (x : R × Std.Usize) => settle_loop.body rounds x.1 x.2) (r,scans) = ok r' →
       Added (fun a b => keeps a b ∨ follows a b) (held r) (held r') ∧ Closed (fun a b => keeps a b ∨ follows a b) (held r') by
-    obtain ⟨added,closed⟩ := this _ 0#usize r rfl drained run
+    obtain ⟨added,closed⟩ := this _ 0#usize r rfl fine drained run
     exact added.closure closed
   intro n
   induction n with
   | zero =>
-    intro scans r left drained run
+    intro scans r left fine drained run
     have over : ¬scans.val < 8 := by omega
     rcases round run with ⟨x,body,rest⟩ | body
     all_goals simp only [settle_loop.body,SCANS,UScalar.lt_equiv] at body
@@ -69,9 +69,9 @@ theorem settle_exact (steps : Steps rounds held Owed keeps follows) {r r' : R} (
     · rw [ite_eq_right (by simpa using over)] at body
       obtain ⟨r1,last,body⟩ := split body
       obtain rfl := ControlFlow.done.inj (ok_injective body)
-      exact steps.finish _ _ last drained
+      exact steps.finish _ _ last fine drained
   | succ n ih =>
-    intro scans r left drained run
+    intro scans r left fine drained run
     have more : scans.val < 8 := by omega
     obtain ⟨up,plus,wrap,up_⟩ := next_ scans (by scalar_tac)
     rcases round run with ⟨x,body,rest⟩ | body
@@ -79,7 +79,7 @@ theorem settle_exact (steps : Steps rounds held Owed keeps follows) {r r' : R} (
       simp only [settle_loop.body,SCANS,UScalar.lt_equiv] at body
       rw [ite_eq_left (by simpa using more)] at body
       obtain ⟨⟨b,r1⟩,pass,body⟩ := split body
-      obtain ⟨added,owed,quiet⟩ := steps.pass _ _ _ pass drained
+      obtain ⟨fine1,added,owed,quiet⟩ := steps.pass _ _ _ pass fine drained
     · cases b with
       | false => cases ok_injective body
       | true =>
@@ -87,8 +87,8 @@ theorem settle_exact (steps : Steps rounds held Owed keeps follows) {r r' : R} (
         obtain ⟨r2,drain,body⟩ := split body
         simp only [plus,wrap,lift,bind_ok] at body
         obtain rfl := ControlFlow.cont.inj (ok_injective body)
-        obtain ⟨added2,drained2⟩ := steps.drain _ _ drain owed
-        obtain ⟨added3,closed⟩ := ih up r2 (by omega) drained2 rest
+        obtain ⟨fine2,added2,drained2⟩ := steps.drain _ _ drain fine1 owed
+        obtain ⟨added3,closed⟩ := ih up r2 (by omega) fine2 drained2 rest
         exact ⟨(added.trans added2).trans added3,closed⟩
     · cases b with
       | true =>

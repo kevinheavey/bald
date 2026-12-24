@@ -76,7 +76,7 @@ impl Routes {
         let Some((cache, generation)) = snapshot.route_source() else {
             return Some(Self::default());
         };
-        Self::decode(&std::fs::read(path(cache)).ok()?, generation)
+        Self::decode(&bald_input_cache_io::read_regular(&path(cache)).ok()?, generation)
     }
 }
 

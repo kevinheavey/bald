@@ -21,6 +21,22 @@ pub fn apply_relocations<'link>(
     layout: &RelocationLayout<'_, 'link>,
     src: &'link [u8],
 ) -> Result<()> {
+    if layout.report_errors.is_some() {
+        return refused::apply_reporting(par, job, dst, obj, resolution, layout, src);
+    }
+    apply(par, job, dst, obj, resolution, layout, src)
+}
+
+#[inline(always)]
+fn apply<'link>(
+    par: &bald_par::Par,
+    job: &Job,
+    dst: &mut [u8],
+    obj: &ObjectFile<'link>,
+    resolution: &Resolution<'link>,
+    layout: &RelocationLayout<'_, 'link>,
+    src: &'link [u8],
+) -> Result<()> {
     let filtered = match layout.dynamic.as_ref().and_then(|dynamic| dynamic.recovered_direct) {
         Some(sites) => bald_reloc_recovery::filter::object(obj, job.section, sites)?,
         None => None,
@@ -62,6 +78,7 @@ macro_rules! targets {
 targets!(X86, Arm, Sh4, S390x, M68k, Aarch64, Amdgpu);
 
 mod amdgpu;
+pub mod refused;
 
 fn apply_section<'link>(
     par: &bald_par::Par,

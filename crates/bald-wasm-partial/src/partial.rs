@@ -84,13 +84,16 @@ fn check_segments(
 ) -> Result<()> {
     let mut tls = false;
     for (object, _) in objects.iter().zip(active).filter(|(_, active)| **active) {
-        for (di, data) in object.data.iter().enumerate().filter(|(_, data)| !data.discarded) {
-            tls |= data.tls;
-            ensure!(
-                opts.module.optimize == 0 || !object.mergeable(di) || data.bytes.last() == Some(&0),
-                "unterminated mergeable string in {}",
-                member(&object.name)
-            );
+        for (di, (data, &strings)) in object.data.iter().zip(&object.data_strings).enumerate() {
+            tls |= data.tls && !data.discarded;
+            // Few segments hold strings.
+            if strings && !data.discarded {
+                ensure!(
+                    opts.module.optimize == 0 || !object.mergeable(di) || data.bytes.last() == Some(&0),
+                    "unterminated mergeable string in {}",
+                    member(&object.name)
+                );
+            }
         }
     }
     if tls { bald_wasm_features::features::check_tls(opts, features) } else { Ok(()) }

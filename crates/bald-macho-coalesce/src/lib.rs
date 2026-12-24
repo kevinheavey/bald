@@ -1,3 +1,4 @@
+use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_atoms::Folds;
 
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, Naming, ObjectId, SymbolId};
@@ -354,6 +355,7 @@ pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_
                 .collect();
             // One object can hold most of a link's relocations: scan its
             // sections in parallel, for the few weak atoms they reach.
+            let atoms = AtomLookup::new(object);
             let reached: Vec<usize> = (par.iter(&object.sections))
                 .filter(|section| {
                     !section.in_segment(bald_macho_types::Segment::Dwarf)
@@ -371,10 +373,7 @@ pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_
                         {
                             // A scattered ARM entry names its target by input address.
                             let address = u64::from(section.reloc_value(paired.index) as u32);
-                            object
-                                .section_containing(address)
-                                .map(|s| s.index())
-                                .filter(|&t| weak.get(t) == Some(&true))
+                            atoms.section_containing(address).map(|s| s.index()).filter(|&t| weak.get(t) == Some(&true))
                         } else {
                             InputSectionId::from_macho_ordinal(relocation.symbolnum())
                                 .map(|s| s.index())

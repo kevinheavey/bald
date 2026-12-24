@@ -37,6 +37,24 @@ pub struct Seen {
     /// The held objects the link has that define each name.
     pub copies: FxHashMap<Vec<u8>, Vec<usize>>,
 }
+/// The functions the last plan moves, once its pointers are written over.
+#[derive(Default)]
+pub struct Moved {
+    pub functions: Vec<MovedFunction>,
+    pub namers: Vec<Namer>,
+}
+/// What pointers to a function held, and what they are to hold.
+pub struct MovedFunction {
+    pub name: Vec<u8>,
+    pub was: u64,
+    pub now: u64,
+}
+/// An object of the cache's that names some of [`Moved::functions`].
+pub struct Namer {
+    pub key: Vec<u8>,
+    /// Which, and whether it defines that itself.
+    pub functions: Vec<(usize, bool)>,
+}
 /// The relink's unchanged objects, mapped on first use.
 pub struct Shelf<'l, 'c, 'link> {
     pub loaded: &'l Loaded<'l>,
@@ -56,6 +74,8 @@ pub struct Shelf<'l, 'c, 'link> {
     /// Built in parallel, so a race cell: overlapping first readers each
     /// build it and keep the first.
     pub recorded: bald_par::RaceOnce<AllRecordedKeys<'l, 'l>>,
+    /// For what names them in debug information.
+    pub moved: std::cell::RefCell<Moved>,
 }
 /// What says whether an input's record is one to read the input for.
 type Keep<'a> = dyn Fn(&str, &bald_input_cache_format::EntryView<'_>) -> bool + Sync + 'a;
@@ -73,7 +93,8 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     ) -> Self {
         let others = Others::new(loaded, changes, context, machine, order);
         let (maps, copies, recorded) = (OnceCell::new(), Default::default(), bald_par::RaceOnce::new());
-        Self { loaded, changes, state, keys, context, order, maps, others, copies, recorded }
+        let moved = Default::default();
+        Self { loaded, changes, state, keys, context, order, maps, others, copies, recorded, moved }
     }
     /// Whether an input of the cached link may name one of `names`, other
     /// than to define it in a section (bit 20 of a record), by the cache's

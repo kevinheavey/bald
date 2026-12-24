@@ -25,6 +25,8 @@ pub struct RelocateInput<'a> {
     pub arch: Arch,
     pub optimize_hints: bool,
     pub demangle: bool,
+    /// Out-of-range relocations reported before the rest are counted (0 for all).
+    pub error_limit: usize,
     /// Exported weak definitions dyld may coalesce; their local GOT slots
     /// are weak-bound.
     pub weak_defs: &'a FxHashSet<NameId>,
@@ -48,6 +50,7 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         arch,
         optimize_hints,
         demangle,
+        error_limit,
         weak_defs,
         rebased_got,
         thunks,
@@ -84,6 +87,7 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             })
             .collect();
         let section_index = bald_macho_reloc_target::SectionIndex::new(objects);
+        let overflows = bald_macho_symbol_errors::places::Overflows::default();
         let context = RelocContext {
             sections: &section_index,
             out_secs: sections,
@@ -93,6 +97,7 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             globals,
             imports,
             demangle,
+            overflows: &overflows,
             thunks,
         };
         // Validate shared descriptors once, before any parallel relocation
@@ -120,7 +125,7 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         tls::check(par, &context, &jobs, arch)?;
         // Jobs are in input order. A later error may stop work to its
         // right, but must not cancel an earlier job still being relocated.
-        let error = par.into_iter(jobs).find_map_first(|(object_index, section_index, placement)| {
+        let failure = par.into_iter(jobs).find_map_first(|(object_index, section_index, placement)| {
             let object = &objects[object_index.index()];
             let bytes = object.section_bytes(&object.sections[section_index.index()]);
             let start = sections[placement.out_sec.index()].offset as usize + placement.offset as usize;
@@ -143,8 +148,9 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
                 }
             }
             .err()
+            .map(|error| ((object_index, section_index), error))
         });
-        if let Some(error) = error {
+        if let Some(error) = overflows.into_error(failure, objects, demangle, error_limit) {
             return Err(error);
         }
     }

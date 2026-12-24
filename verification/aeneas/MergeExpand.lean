@@ -16,7 +16,7 @@ def RowOf {n : Std.Usize} {T : Type} (sec : ScanSec n) (st : List FragStage) (g 
   ∃ o t off, expand o t = ok row ∧ results[o.record.val]? = some t ∧ o.shard.val = g f ∧ o.in_off.val = startOf st k ∧ o.len = f.len ∧
     sec.offsets.val[g f]? = some off ∧ o.record.val = off.val + before g st (g f) k
 
-abbrev Rows := core.slice.iter.IterMut MergeFrag → core.slice.iter.IterMut MergeFrag
+abbrev Refill := core.slice.iter.IterMut MergeFrag → core.slice.iter.IterMut MergeFrag
 
 theorem expand_sound {T T2 : Type} {n : Std.Usize} (inst : core.ops.function.Fn T2 (OrderedFrag × T) MergeFrag)
     (storage : bald_input_storage.LinkStorage) (sec : ScanSec n) (st : List FragStage) (g : FragStage → Nat) (good : GoodScan sec st g)
@@ -36,14 +36,14 @@ theorem expand_sound {T T2 : Type} {n : Std.Usize} (inst : core.ops.function.Fn 
   generalize zero : (Slice.from (List.replicate (Slice.len results).val (default : MergeFrag)) _ : Slice MergeFrag) = rows at ran
   have zeros : rows.val.length = st.length := by rw [← zero]; simp [equal]
   clear zero
-  let Written (k : Nat) (back : Rows) : Prop := ∀ im, im.slice.val.length = st.length → (back im).slice.val.length = st.length ∧
+  let Written (k : Nat) (back : Refill) : Prop := ∀ im, im.slice.val.length = st.length → (back im).slice.val.length = st.length ∧
     (∀ (j : Nat) (f : FragStage), j < k → st[j]? = some f → ∃ row, (back im).slice.val[j]? = some row ∧
       RowOf sec st g results.val (fun o t => inst.call expand (o,t)) j f row) ∧
     ∀ j, k ≤ j → (back im).slice.val[j]? = im.slice.val[j]?
   unfold expand_table_loop at ran
   refine Gives.loops (post := fun r => r.slice.val.length = st.length ∧ ∀ (k : Nat) (f : FragStage), st[k]? = some f →
       ∃ row, r.slice.val[k]? = some row ∧ RowOf sec st g results.val (fun o t => inst.call expand (o,t)) k f row)
-    (fun x : core.slice.iter.IterMut MergeFrag × Rows × InOrder n => ∃ k, k ≤ st.length ∧
+    (fun x : core.slice.iter.IterMut MergeFrag × Refill × InOrder n => ∃ k, k ≤ st.length ∧
       x.1.slice.val.length = st.length ∧ x.1.i = k ∧ Written k x.2.1 ∧ Walk sec st g k x.2.2) ?_
     ⟨0,Nat.zero_le _,zeros,rfl,fun im len => ⟨len,fun j f lt => absurd lt (Nat.not_lt_zero _),fun _ _ => rfl⟩,started⟩ back ran
   rintro ⟨iter,back,walker⟩ ⟨k,within,len,pos,waits,walk⟩

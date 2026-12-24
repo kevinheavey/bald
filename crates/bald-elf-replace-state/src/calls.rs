@@ -218,7 +218,7 @@ pub fn write(cache: &Path, generation: [u8; 16], sources: impl Iterator<Item = (
     }
 }
 pub fn read(cache: &Path, generation: &[u8; 16]) -> Result<Proof, String> {
-    let bytes = std::fs::read(bald_input_cache_io::side_file(cache, ".elf-hidden-calls"))
+    let bytes = bald_input_cache_io::read_regular(&bald_input_cache_io::side_file(cache, ".elf-hidden-calls"))
         .map_err(|_| "the GNU hidden-call proof is missing or unreadable")?;
     Proof::decode(&bytes, generation).ok_or_else(|| "the GNU hidden-call proof is stale or damaged".into())
 }

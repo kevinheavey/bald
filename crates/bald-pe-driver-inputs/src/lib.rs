@@ -428,6 +428,31 @@ pub fn file_probe<'i, 'arg, 'c>(
     move |path| present.contains(path) || bald_input_probe::is_file(cache, path)
 }
 
+/// The error for an input that cannot be opened. Like lld-link, name every
+/// other one that cannot be either.
+#[cold]
+pub fn unopened(
+    error: anyhow::Error,
+    paths: &[std::path::PathBuf],
+    context: &bald_input_load::InputContext<'_>,
+    error_limit: (usize, bool),
+) -> anyhow::Error {
+    let mut seen = rustc_hash::FxHashSet::default();
+    let missing: Vec<String> = paths
+        .iter()
+        .filter(|path| seen.insert(*path))
+        .filter_map(|path| {
+            let cause = context.resolve(path).metadata().err()?;
+            Some(format!("cannot open {}: {cause}", path.display()))
+        })
+        .collect();
+    if missing.len() < 2 {
+        return error;
+    }
+    let kind = bald_error::category_in(&error).unwrap_or(bald_error_core::ErrorKind::Environment);
+    bald_error::message(kind, bald_pe_locations::limited(missing, error_limit)).into()
+}
+
 pub fn mode(input: &bald_args_common::Input<'_>, whole_all: bool) -> InputMode {
     InputMode { binary: input.binary, group: input.group, whole: input.whole_archive || whole_all, lazy: input.lazy }
 }

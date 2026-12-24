@@ -1,22 +1,44 @@
 //! The last marking of a link, once all names are bound.
 
-/// The steps of [`mark_late`].
-pub trait Late {
-    /// Follow all edges of the sections that are marked but not followed.
-    fn settle(&mut self);
-    /// Mark what kept metadata names. Returns whether that marked anything.
-    fn metadata(&mut self) -> bool;
+use super::ArmedFdeGroup;
+use super::conditional::{Passes, fixpoint};
+use bald_input_types::InputSectionId;
+
+/// Marks of a link whose kept metadata can name sections.
+pub trait Late: Passes {
+    /// Mark what kept metadata names. Returns what that newly marks.
+    fn mark_named(&mut self) -> Vec<InputSectionId>;
 }
 
-/// Follow the late roots, if there are any, then the sections that kept
-/// metadata names, until it names no other.
-pub fn mark_late<L: Late>(late: &mut L, roots: bool, metadata: bool) {
+/// Follow the edges of the late roots and what else is in `worklist`, if
+/// `roots` says that there is any, then the sections that kept metadata
+/// names, until it names no other. See [`fixpoint`] for the groups. Returns
+/// the marks.
+pub fn mark_late<M: Late>(
+    mut marks: M,
+    groups: &[ArmedFdeGroup],
+    shared: usize,
+    worklist: Vec<InputSectionId>,
+    roots: bool,
+    metadata: bool,
+) -> M {
     if roots {
-        late.settle();
+        marks = settle(marks, groups, shared, worklist);
     }
     if metadata {
-        while late.metadata() {
-            late.settle();
+        loop {
+            let named = marks.mark_named();
+            if named.is_empty() {
+                break;
+            }
+            marks = settle(marks, groups, shared, named);
         }
     }
+    marks
+}
+
+/// Follow all edges of the marked sections in `worklist`.
+fn settle<M: Late>(mut marks: M, groups: &[ArmedFdeGroup], shared: usize, worklist: Vec<InputSectionId>) -> M {
+    marks.drain(worklist);
+    fixpoint(marks, groups, shared)
 }

@@ -31,11 +31,18 @@ fn strong(meta: &bald_input_types::GsymMeta) -> bool {
 /// not as the image has it: a reference that goes, while the image keeps
 /// a strong import only that library defines; one that comes, to a
 /// library the image names.
+///
+/// The patch takes the imports `unimported` out; `added` are those earlier
+/// patches put in. One the full link made goes only while another one it
+/// made keeps the library. So a library the image names has such an import
+/// still, or was named without any, as one not taken only as needed is:
+/// what a patch added is never what it is named for.
 pub fn unchanged(
     par: &bald_par::Par,
     image: &Image<'_>,
     shelf: &Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
+    (unimported, added): (&[Vec<u8>], &[Vec<u8>]),
 ) -> Result<(), String> {
     let Some(table) = image.dynsym else {
         return Ok(());
@@ -150,6 +157,15 @@ pub fn unchanged(
     }
     let held: FxHashSet<usize> =
         imports.values().filter(|definers| definers.len() == 1).map(|definers| definers[0]).collect();
+    let among = |names: &[Vec<u8>], name: &[u8]| names.iter().any(|held| held == name);
+    let made = |name: &[u8]| !among(added, name);
+    let (leaving, staying): (Vec<_>, Vec<_>) =
+        imports.iter().filter(|(name, _)| made(name)).partition(|(name, _)| among(unimported, name));
+    let kept: FxHashSet<usize> =
+        staying.iter().filter(|(_, definers)| definers.len() == 1).map(|(_, definers)| definers[0]).collect();
+    if leaving.iter().flat_map(|(_, definers)| *definers).any(|library| named[*library] && !kept.contains(library)) {
+        return Err("the last import a shared library was linked for goes".into());
+    }
     if goes.values().flatten().any(|library| named[*library] && !held.contains(library)) {
         return Err("a reference that goes may be the last a shared library was linked for".into());
     }

@@ -38,6 +38,7 @@ fn forward_zero_defers_but_settled_zero_remains_an_error() {
         body: &body,
         asserts: Some(&failures),
         outsecs: &outputs,
+        names: &Default::default(),
         placed: &[false],
         regions: &[],
         prev: &snapshots,

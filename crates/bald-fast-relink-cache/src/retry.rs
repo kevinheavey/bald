@@ -23,8 +23,15 @@ impl<'a> ReplaceRetry<'a> {
         let inspect = move |par: &bald_par::Par| {
             let one = Candidate { check: &check, kind, observed };
             let reads = super::replace_reads(cache);
-            let inspected =
-                super::inspect::inspect(par, loaded, &[one], file_count, false, reads, &super::foreign_input);
+            let inspected = super::inspect::inspect(
+                par,
+                loaded,
+                &[one],
+                file_count,
+                false,
+                reads,
+                &super::inspect::Build(&super::foreign_input),
+            );
             // Serial inspection may re-stat a candidate. Its handle still has
             // to belong to the generation admitted by the original sweep.
             let path = std::path::Path::new(check.disk_path.as_ref());

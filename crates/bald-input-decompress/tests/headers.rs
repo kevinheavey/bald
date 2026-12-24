@@ -292,3 +292,32 @@ fn layout_takes_single_zstd_streams_and_leaves_possible_shards_in_expansion() {
         });
     }
 }
+
+/// What bfd's rules make of a zlib section of `size` bytes.
+fn bfd_zlib(size: u64, stream: &[u8]) -> Option<Vec<u8>> {
+    let mut contents = raw(size, 1, 0);
+    contents.truncate(24);
+    contents.extend_from_slice(stream);
+    let storage = LinkStorage::new();
+    let section = decompress_section(&storage, &contents, &section(), false, false, false);
+    section.ok().map(|(bytes, _)| bytes.to_vec())
+}
+
+#[test]
+fn bounded_complete_zlib_members() {
+    let a = miniz_oxide::deflate::compress_to_vec_zlib(b"first", 6);
+    let b = miniz_oxide::deflate::compress_to_vec_zlib(b"second", 6);
+    let stream = [a, b].concat();
+    assert_eq!(bfd_zlib(11, &stream).unwrap(), b"firstsecond");
+    assert!(bfd_zlib(12, &stream).is_none());
+    assert!(bfd_zlib(10, &stream).is_none());
+    assert!(bfd_zlib(11, &stream[..stream.len() - 1]).is_none());
+}
+
+#[test]
+fn zlib_refuses_a_size_the_stream_cannot_reach_before_allocating() {
+    // zlib output for "hello".
+    let stream = [0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x06, 0x2c, 0x02, 0x15];
+    assert_eq!(bfd_zlib(5, &stream).unwrap(), b"hello");
+    assert!(bfd_zlib(1 << 40, &stream).is_none());
+}

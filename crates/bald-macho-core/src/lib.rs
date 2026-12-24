@@ -378,7 +378,6 @@ impl HeaderOptions<'_> {
         !self.init_offsets
             && !self.no_pie
             && self.image_base == 0
-            && !self.export_dynamic
             && self.data_const.is_none()
             && self.deduplicate_strings.is_none()
             && self.local_symbols.is_none()

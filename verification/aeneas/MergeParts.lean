@@ -13,23 +13,23 @@ open bald_layout_bin_merge_core bald_layout_bin_merge_parts
 variable {σ : Type} [Foreign σ]
 
 /-- These ranges cover the bytes from s to e, and each ends with a NUL. -/
-def Runs (data : List Std.U8) : Nat → List (Nat × Nat) → Nat → Prop
+def Adjoin (data : List Std.U8) : Nat → List (Nat × Nat) → Nat → Prop
   | s, [], e => s = e
-  | s, p :: ps, e => p.1 = s ∧ p.1 < p.2 ∧ p.2 ≤ data.length ∧ data[p.2 - 1]? = some 0#u8 ∧ Runs data p.2 ps e
+  | s, p :: ps, e => p.1 = s ∧ p.1 < p.2 ∧ p.2 ≤ data.length ∧ data[p.2 - 1]? = some 0#u8 ∧ Adjoin data p.2 ps e
 
-theorem Runs.push {data : List Std.U8} {t : Nat} (some_ : ∀ {s : Nat}, s < t → t ≤ data.length ∧ data[t - 1]? = some 0#u8) :
-    ∀ {ps : List (Nat × Nat)} {s m : Nat}, Runs data s ps m → m < t → Runs data s (ps ++ [(m,t)]) t
+theorem Adjoin.push {data : List Std.U8} {t : Nat} (some_ : ∀ {s : Nat}, s < t → t ≤ data.length ∧ data[t - 1]? = some 0#u8) :
+    ∀ {ps : List (Nat × Nat)} {s m : Nat}, Adjoin data s ps m → m < t → Adjoin data s (ps ++ [(m,t)]) t
   | [], s, m, h, lt => by
     obtain rfl : s = m := h
     exact ⟨rfl,lt,(some_ lt).1,(some_ lt).2,rfl⟩
-  | _ :: ps, _, _, h, lt => ⟨h.1,h.2.1,h.2.2.1,h.2.2.2.1,Runs.push some_ h.2.2.2.2 lt⟩
+  | _ :: ps, _, _, h, lt => ⟨h.1,h.2.1,h.2.2.1,h.2.2.2.1,Adjoin.push some_ h.2.2.2.2 lt⟩
 
 def span (r : core.ops.range.Range Std.Usize) : Nat × Nat := (r.start.val,r.end.val)
 
 theorem cut_sound (strings : Slice Std.U8) (part : Std.Usize) (some_ : 0 < part.val)
     (room : strings.val.length + part.val ≤ Std.Usize.max)
     (ends : strings.val ≠ [] → strings.val[strings.val.length - 1]? = some 0#u8) :
-    Ends (cut strings part) fun ps => Runs strings.val 0 (ps.val.map span) strings.val.length := by
+    Ends (cut strings part) fun ps => Adjoin strings.val 0 (ps.val.map span) strings.val.length := by
   unfold cut
   obtain ⟨n,quotient,vn⟩ := UScalar.div_spec (Slice.len strings) (y := part) (by omega)
   have less : n.val ≤ strings.val.length := by rw [vn]; simpa using Nat.div_le_self strings.val.length part.val
@@ -39,8 +39,8 @@ theorem cut_sound (strings : Slice Std.U8) (part : Std.Usize) (some_ : 0 < part.
   simp only [added,wrapped,lift,bind_ok]
   unfold cut_loop
   refine Ends.loops (fun x : alloc.vec.Vec (core.ops.range.Range Std.Usize) × Std.Usize => x.2.val ≤ strings.val.length ∧
-      Runs strings.val 0 (x.1.val.map span) x.2.val ∧ x.1.val.length ≤ x.2.val) (fun x => strings.val.length - x.2.val) ?_
-    ⟨Nat.zero_le _,by simp [alloc.vec.Vec.with_capacity,Runs],by simp [alloc.vec.Vec.with_capacity]⟩
+      Adjoin strings.val 0 (x.1.val.map span) x.2.val ∧ x.1.val.length ≤ x.2.val) (fun x => strings.val.length - x.2.val) ?_
+    ⟨Nat.zero_le _,by simp [alloc.vec.Vec.with_capacity,Adjoin],by simp [alloc.vec.Vec.with_capacity]⟩
   rintro ⟨parts,start⟩ ⟨inside,runs,few⟩
   dsimp only at inside runs few ⊢
   unfold cut_loop.body
@@ -60,12 +60,12 @@ theorem cut_sound (strings : Slice Std.U8) (part : Std.Usize) (some_ : 0 < part.
   obtain ⟨from_,run,wraps,sum⟩ := Straight.plusSize start part (by omega)
   simp only [run,wraps,lift,bind_ok]
   have done_ (e : Std.Usize) (lt : start.val < e.val) (le : e.val ≤ strings.val.length) (nul : strings.val[e.val - 1]? = some 0#u8) :
-      ∀ w, alloc.vec.Vec.push parts ⟨start,e⟩ = ok w → (e.val ≤ strings.val.length ∧ Runs strings.val 0 (w.val.map span) e.val ∧
+      ∀ w, alloc.vec.Vec.push parts ⟨start,e⟩ = ok w → (e.val ≤ strings.val.length ∧ Adjoin strings.val 0 (w.val.map span) e.val ∧
         w.val.length ≤ e.val) ∧ strings.val.length - e.val < strings.val.length - start.val := by
     intro w put_
     refine ⟨⟨le,?_,?_⟩,by omega⟩
     · rw [pushed w put_,List.map_append]
-      exact Runs.push (fun _ => ⟨le,nul⟩) runs lt
+      exact Adjoin.push (fun _ => ⟨le,nul⟩) runs lt
     · rw [pushed w put_,List.length_append]
       simp only [List.length_cons,List.length_nil]
       omega
@@ -149,7 +149,7 @@ theorem join {data : List Std.U8} {hash2 : Bool} {a b : List FragStage} {s n : N
 
 /-- The scans of all parts, one after another, are a scan of the section. -/
 theorem whole {data : List Std.U8} {hash2 : Bool} : ∀ {ps : List (Nat × Nat)} {scans : List (List FragStage)} {a : List FragStage} {s e : Nat},
-    Runs data s ps e → List.Forall₂ (fun p st => Cut ((data.drop p.1).take (p.2 - p.1)) true 1 hash2 st (p.2 - p.1)) ps scans →
+    Adjoin data s ps e → List.Forall₂ (fun p st => Cut ((data.drop p.1).take (p.2 - p.1)) true 1 hash2 st (p.2 - p.1)) ps scans →
     Cut data true 1 hash2 a s → Cut data true 1 hash2 (a ++ scans.flatten) e
   | [], _, a, s, e, runs, .nil, h => by
     obtain rfl : s = e := runs
@@ -162,7 +162,7 @@ theorem whole {data : List Std.U8} {hash2 : Bool} : ∀ {ps : List (Nat × Nat)}
     exact whole runs rest this
 
 /-- Each part may be scanned as a section is (`split_sound`), since it ends with a NUL. -/
-theorem part_ends {data : List Std.U8} : ∀ {ps : List (Nat × Nat)} {s e : Nat}, Runs data s ps e → ∀ p ∈ ps,
+theorem part_ends {data : List Std.U8} : ∀ {ps : List (Nat × Nat)} {s e : Nat}, Adjoin data s ps e → ∀ p ∈ ps,
     0 < ((data.drop p.1).take (p.2 - p.1)).length ∧
       zeroAt ((data.drop p.1).take (p.2 - p.1)) 1 (((data.drop p.1).take (p.2 - p.1)).length - 1)
   | q :: ps, s, e, runs, p, mp => by

@@ -285,6 +285,25 @@ private def Context.jump (c : Context) (a : Nat) : Option Nat :=
   let a := if c.starts a [0xf2] then a+1 else a
   if c.starts a [0xff,0x25] then c.rip (a+2) else none
 
+/-- Where a mispredicted return waits. -/
+private def pause := [0xf3,0x90,0x0f,0xae,0xe8,0xeb,0xf9]
+
+/-- Code that puts r11 in place of its return address, and returns there. -/
+private def swap := [0x4c,0x89,0x1c,0x24,0xc3]
+
+/-- An entry of `-z retpolineplt` loads the address from its word into r11, and goes there by a return. The call before
+that is in the entry itself if the entry can also bind the function, or else in code that all entries share. -/
+private def Context.retpoline (c : Context) (a : Nat) : Option Nat := do
+  guard (c.starts a [0x4c,0x8b,0x1d])
+  let shared ← c.rip (a+8)
+  if c.starts (a+7) [0xe9] then
+    guard (c.fixed a 12 5 && c.fixed shared 21 5 && c.starts shared ([0xe8,11,0,0,0] ++ pause) && c.starts (shared+16) swap)
+  else
+    let wait ← c.rip (a+13)
+    guard (c.starts (a+7) [0xe8] && c.starts (a+12) [0xe9] && c.fixed a 17 5)
+    guard (c.fixed shared 5 5 && c.starts shared swap && c.fixed wait 7 5 && c.starts wait pause)
+  c.rip (a+3)
+
 /-- The frame program that linkers write for `.plt`. A jump to the loader first
 pushes one word, or two in the first entry. The last rule finds out from the
 position in an entry whether the word is there. -/
@@ -298,7 +317,7 @@ private def pltHeader : List Nat := [1,0x7a,0x52,0,1,0x78,16,1,0x1b,0x0c,7,8,0x9
 /-- If a frame covers a PLT entry, then it describes the entry's code. Returns the
 start of the frame. -/
 private def Context.covered (c : Context) (a : Nat) (cold : Bool) (either : Bool := false) : Result (Option Nat) := do
-  let wrong := "incorrect unwind information for a PLT entry"
+  let wrong := s!"incorrect unwind information for a PLT entry at 0x{String.ofList (Nat.toDigits 16 a)}"
   if c.table.isEmpty then return none
   let row := Unwind.lookup c.table a
   let some p := c.v.offset c.b row.2 16 | throw wrong
@@ -335,7 +354,10 @@ def Context.lazy (c : Context) (site : Nat) : Bool := (do
   let words ← c.near table 24
   guard (c.v.segments.any fun s => s.kind == 2 && number c.b words 8 == s.vaddr)
   guard (number c.b (words+8) 16 == 0)
-  guard (c.rip (start+2) == some (table+8) && c.jump (start+6) == some (table+16))
+  -- With `-z retpolineplt`, the way to the loader is an entry too.
+  guard (c.rip (start+2) == some (table+8) && (c.jump (start+6) == some (table+16) ||
+    c.starts (start+13) [0xe8] && c.starts (start+18) pause && c.fixed start 25 5 && c.starts (start+6) [0x4c,0x8b,0x1d] &&
+      c.rip (start+9) == some (table+16) && (c.rip (start+14)).any fun a => c.starts a swap && c.fixed a 5 5))
   let row := (← c.v.tags.lookup 23)+24*index
   guard (24*index+24 ≤ (← c.v.tags.lookup 2))
   -- The slot leads past the jump of an entry, or to a separate entry.
@@ -348,7 +370,10 @@ address, has to land on ENDBR64. -/
 def Context.entry (c : Context) (a : Nat) (taken : Bool) : Result Nat := do
   require (c.fixed a 6 5) "unmapped or writable code"
   if taken && c.features.val &&& 1 == 1 then require (c.starts a endbr) "missing ENDBR64 on PLT entry"
-  let some site := c.jump (c.skip a) | throw "invalid PLT entry"
+  -- GNU ld ignores this option.
+  let o := c.x.plan.options
+  let direct := if o.retpoline && o.lazy then none else c.jump (c.skip a)
+  let some site := direct.or (if o.retpoline then c.retpoline a else none) | throw "invalid PLT entry"
   let _ ← c.covered a false
   if let some e := c.v.sites[site]? then
     if c.v.machine.request e.code == some .jump then
@@ -454,7 +479,9 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
       -- the end of its instruction.
       let addend := if p.kind k == 3 then max 0 addend else 0
       let at_ := (off+addend).toNat
-      require (at_ < d.size && c.same d at_ (((a : Int)+addend) % 2^64).toNat) (differs ())
+      let to := (((a : Int)+addend) % 2^64).toNat
+      -- A loop over a constant can also refer to its end.
+      require (at_ < d.size && c.same d at_ to || at_ == d.size && 0 < at_ && 0 < to && c.same d (at_-1) (to-1)) (differs ())
       return .settled
     if c.indirect k then
       let site ← c.entry a taken
@@ -621,7 +648,14 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
     | .branchFromTable => return (own,← c.branch a s k r.addend)
     | _ => return (own,← c.word a s k 0)
   | .size =>
-    if c.v.sites.contains a then throw s!"{noRule}size of {describe c k}, which the loader fills in"
+    if let some e := c.v.sites[a]? then
+      -- `View.written` has eight bytes for this request.
+      if rule.width != 8 then throw s!"{noRule}short size of {describe c k}, which the loader fills in"
+      -- The loader can fill in the size of what it finds, so it has to look for the same name.
+      let want := c.x.wantedSymbol k
+      require (c.x.plan.dynamic k && e.code == r.code && e.addend == r.addend && (c.v.symbol c.b e.row).any fun s =>
+        s.name == want.name && s.version == want.version && s.defined == (c.v.sites[s.value]?).any (·.row == e.row)) s!"size of {describe c k} differs"
+      return (own,.settled)
     require ((number c.b p rule.width : Int) == (c.x.size k+r.addend) % 2^(8*rule.width)) s!"size of {describe c k} differs"
     return (own,.settled)
   | _ => throw s!"unsupported relocation type {r.code}"
@@ -947,6 +981,8 @@ private def Context.home (c : Context) (known : Option Nat) (e : Entry c.v c.b (
   let relayed :=
     if e.forced || here.isNone then true
     else if known.isSome && (known == here || known == there) then known != here
+    -- A table of distances can refer to any byte. No code starts in a field that the linker fills in.
+    else if d.relocs.any fun r => r.offset ≤ e.off && e.off < r.offset+4 then false
     else if !jumps d e.off then true
     else if c.framed e.atom e.off && row e.at_ != row r.body then row r.body
     else !here.any (c.resembles e.atom · e.off)
@@ -988,7 +1024,7 @@ private def Context.resorted (c : Context) (found : List (Nat × Nat)) : List (N
   | [] | [_] => found
   | (i,base)::_ => ((do
     guard !c.ranks.isEmpty
-    let s ← c.x.layout.sections.find? (·.pieces.any (·.1 == i))
+    let s ← gathered c.x (outputName (origin c.x i).name)
     let (_,off) ← s.pieces.find? (·.1 == i)
     guard (off ≤ base && s.pieces.size == found.length)
     return (c.arranged s (base-off)).toList) : Option _).getD found
@@ -1001,6 +1037,9 @@ private def Context.joined (c : Context) (i base : Nat) : Result (List (Nat × N
       require (off ≤ base) s!"different code in {s.name}"
       return ← c.pieces s.name s (base-off)
   return [(i,base)]
+
+/-- Whether the pieces of a section have the order of the sections that they belong to, as SHF_LINK_ORDER asks. -/
+private def linked (x : Image) (s : OutputSection) : Bool := s.pieces.size > 1 && s.pieces.any fun (i,_) => (origin x i).flags &&& 0x80 != 0
 
 /-- Note what a reference tells us. The result has the sections that it leads to. -/
 private def Context.note (c : Context) (r : Report c.x c.v c.b c.table) (s : Step c) :
@@ -1015,8 +1054,8 @@ private def Context.note (c : Context) (r : Report c.x c.v c.b c.table) (s : Ste
       require (known == a) s!"two addresses for `{name}'"
       return (r,[])
     let sections := c.resorted (← edge c.x c.v name a c.startup.isSome)
-    -- `arrange` finds the order of a table later.
-    let later := c.freedom.shuffles && (tableStart name).isSome && sections.length > 1
+    -- `tables` finds the order of these later.
+    let later := sections.length > 1 && (tableStart name).any fun (part,_) => c.freedom.shuffles || (gathered c.x part).any (linked c.x)
     return ({r with edges := r.edges.insert name a},if later then [] else sections)
   | .entry e =>
     let (base,relayed) ← c.home r.sections[e.atom]? e
@@ -1057,7 +1096,7 @@ private def Context.place (c : Context) (sections : HashMap Nat Nat) (at_ : List
   for (i,base) in at_ do
     match sections[i]? with
     | some old =>
-      require (old == base) s!"two addresses for {(c.x.plan.link.source.files[c.x.plan.atoms[i]!.file]!).path}:({c.x.plan.atoms[i]!.data.name})"
+      require (old == base) s!"two addresses for {(c.x.plan.link.source.files[c.x.plan.atoms[i]!.file]!).path}:({c.x.plan.atoms[i]!.data.name}), 0x{String.ofList (Nat.toDigits 16 old)} and 0x{String.ofList (Nat.toDigits 16 base)}"
     | none =>
       sections := sections.insert i base
       fresh := fresh.push (i,base)
@@ -1091,10 +1130,48 @@ private def Context.arrange (c : Context) (r : Report c.x c.v c.b c.table) (stop
     guard (base+d.size ≤ stop && (r.sections[i]?).all (· == base) && (c.atom i base).toOption.isSome)
     return (i,base)::(← c.arrange r stop fuel (left.erase i) (base+d.size))
 
-/-- The places of the sections in each table that a shuffled link has. -/
+/-- For each piece of a table, the section that it belongs to. -/
+private def Context.owners (c : Context) (s : OutputSection) : Result (List (Nat × Nat)) :=
+  s.pieces.toList.mapM fun (i,_) => do
+    let a := c.x.plan.atoms[i]!
+    let some owner := c.atoms[(a.file,a.data.link)]? | throw s!"{noRule}order of ({s.name})"
+    return (i,owner)
+
+/-- The pieces of a table that starts at `start`, in the order of the sections that they belong to. Perhaps only the
+table leads to some of those. Expect them after all that they follow in our link. `inOrder` has the last word. -/
+private def Context.follows (c : Context) (r : Report c.x c.v c.b c.table) (s : OutputSection) (start : Nat) : Result (List (Nat × Nat)) := do
+  let owners ← c.owners s
+  let ours : HashMap Nat Nat := if owners.all fun (_,k) => r.sections.contains k then {} else
+    c.x.layout.sections.foldl (init := {}) fun m s => s.pieces.foldl (init := m) fun m (i,off) => m.insert i (s.addr+off)
+  let mut last := 0
+  let mut keyed := []
+  for (at_,i,owner) in (owners.map fun (i,k) => (ours.getD k 0,i,k)).mergeSort fun a b => decide (a.1 ≤ b.1) do
+    let base := r.sections[owner]?
+    last := max last (base.getD 0)
+    keyed := ((base.getD last,at_),i)::keyed
+  let order := (keyed.reverse.mergeSort fun a b => a.1.1 < b.1.1 || a.1.1 == b.1.1 && a.1.2 ≤ b.1.2).map (·.2)
+  let spans := CoreLink.Layout.place 0 (order.map fun i => ((origin c.x i).size,(origin c.x i).align))
+  return order.zipWith (fun i span => (i,start+span.1)) spans
+
+/-- With all places known, each table has the order of the sections that its pieces belong to. -/
+private def Context.inOrder (c : Context) (r : Report c.x c.v c.b c.table) : Result Unit := do
+  for (name,_) in r.edges do
+    let some (part,_) := tableStart name | continue
+    let some s := (gathered c.x part).filter (linked c.x) | continue
+    let places := (← c.owners s).filterMap fun (i,k) => do return (← r.sections[i]?,← r.sections[k]?)
+    let places := places.mergeSort fun a b => decide (a.1 ≤ b.1)
+    require ((places.zip (places.drop 1)).all fun (a,b) => a.1 == b.1 || a.2 ≤ b.2) s!"({s.name}) does not have the order of its functions"
+
+/-- The places of the sections in each table whose order depends on others, or that a shuffled link has. -/
 private def Context.tables (c : Context) (r : Report c.x c.v c.b c.table) : Result (List (Nat × Nat)) := do
   let mut out := []
-  if !c.freedom.shuffles then return out
+  if !c.freedom.shuffles then
+    for (name,a) in r.edges do
+      let some (part,start) := tableStart name | continue
+      let some s := (gathered c.x part).filter (linked c.x) | continue
+      let start := if start then a else a-s.size
+      out := (← c.follows r s start) ++ out
+    return out
   for (name,start) in r.edges do
     let some (part,true) := tableStart name | continue
     let pieces := (← edge c.x c.v name start).map (·.1)
@@ -1273,12 +1350,17 @@ private def promised (v : View) (b : ByteArray) : Result Nat := do
       walk fuel next
   walk (s.filesz+1) 16
 
-/-- The loader finds the definitions of this file in each hash table. -/
+/-- The loader finds the definitions of this file in each hash table. Without section headers, only
+the hash table says how many symbols there are: a patched file can have its tables far apart. -/
 private def Context.found (c : Context) : Bool :=
   let symbols := (List.range (count c.v c.b)).map (c.v.symbol c.b)
   let exports := symbols.zipIdx.filterMap fun (s,i) => if s.any View.Symbol.defined then some i else none
+  let names := symbols.map fun s => (s.map View.Symbol.name).getD []
   -- GNU ld leaves out most of a table that would have no entries.
-  exports.isEmpty || Dynamic.checkHashes c.b c.v.segments c.v.tags (symbols.map fun s => (s.map View.Symbol.name).getD []) exports
+  exports.isEmpty || if number c.b 40 8 != 0 then Dynamic.checkHashes c.b c.v.segments c.v.tags names exports else
+    match Dynamic.HashIndex.decodeCounted c.b c.v.segments c.v.tags names.length with
+    | .ok tables => tables.all (·.valid names exports)
+    | .error _ => false
 
 /-- What the loader is asked to do with the file as a whole. -/
 private def Context.whole (c : Context) : Result Unit := do
@@ -1287,7 +1369,13 @@ private def Context.whole (c : Context) : Result Unit := do
   let theirs := fun tag => (names c.v.tags tag).map (c.v.string c.b)
   let o := c.x.plan.options
   require (c.v.kind == if o.kind == .exec then 2 else 3) "different kind of file"
-  require (c.v.interp == o.interp.map fun s => (s.toUTF8.push 0).toList.map UInt8.toNat) "different interpreter"
+  let path := fun (s : String) => (s.toUTF8.push 0).toList.map UInt8.toNat
+  -- Without a name in the command, Bald as GNU ld names one that exists, or none if there is nothing to load.
+  let named := o.interp == some nominalLoader && (c.v.interp == some (path "/lib64/ld-linux-x86-64.so.2") ||
+    c.v.interp.isNone && c.x.plan.link.source.libraries.isEmpty)
+  require (c.v.interp == o.interp.map path || named) "different interpreter"
+  -- Our plan leaves a weak name to the loader. Without one it is null.
+  require (c.v.interp.isSome || o.interp.isNone || c.x.asked.isEmpty) s!"{noRule}weak names without an interpreter"
   require (theirs 1 == c.x.plan.link.source.libraries.toList.map fun l => some (letters l.soname)) "different libraries"
   require (theirs 14 == o.soname.toList.map fun s => some (letters s)) "different name of the library"
   let path := fun new => if o.runpaths.isEmpty || o.newTags != new then [] else [some (letters (":".intercalate o.runpaths))]
@@ -1428,24 +1516,28 @@ private def Folding.distinct (f : Folding) (x : Image) (spans : List Piece) : Re
     require (last != some base) s!"({a.data.name}) shares its address, which the program can compare"
     last := some base
 
-/-- Find a section that nothing refers to by its contents, outside all others.
-The bytes near relocations are unknown, so what they refer to has to agree too. -/
-private def Context.find (c : Context) (fuel : Nat) (r : Report c.x c.v c.b c.table) (i : Nat) :
+/-- Find a section that nothing refers to by its contents, outside all others, or else with one that it is folded into.
+The bytes near relocations are unknown, so what they refer to has to agree too. `taken` holds the
+places of the first `old` sections of the report, in order. -/
+private def Context.find (c : Context) (fuel : Nat) (taken : Array Span) (old : Nat) (r : Report c.x c.v c.b c.table) (i : Nat) :
     Result (Report c.x c.v c.b c.table) := do
   let d := origin c.x i
   let a := c.x.plan.atoms[i]!
-  let taken := (r.spans.map fun (a,n,_) => (a,n)).toArray
+  let later := (r.contents.extract old).toList.map fun s => (s.base,(origin c.x s.atom).size)
   let known := (List.range d.size).filter fun q => d.relocs.all fun r => q+8 ≤ r.offset || r.offset+32 ≤ q
-  for (s,flags,_) in c.v.access do
-    -- Other programs read notes by their segment.
-    if s.kind != (if d.kind == 7 then 4 else 1) || flags &&& Contribution.needs d != Contribution.needs d then continue
-    let first := alignUp s.vaddr d.align
-    for n in [:(s.filesz+s.vaddr-first)/d.align+1] do
-      let at_ := first+n*d.align
-      if s.vaddr+s.filesz < at_+d.size then break
-      let p := s.offset+(at_-s.vaddr)
-      if known.all (fun q => bytes c.b (p+q) == bytes d.data q) && (beside taken at_ d.size).isEmpty then
-        if let .ok r := follow c fuel [(i,at_)] r then return r
+  let ways := if shareable c.x c.freedom.folds i then [false,true] else [false]
+  for sharing in ways do
+    for (s,flags,_) in c.v.access do
+      -- Other programs read notes by their segment.
+      if s.kind != (if d.kind == 7 then 4 else 1) || flags &&& Contribution.needs d != Contribution.needs d then continue
+      let first := alignUp s.vaddr d.align
+      for n in [:(s.filesz+s.vaddr-first)/d.align+1] do
+        let at_ := first+n*d.align
+        if s.vaddr+s.filesz < at_+d.size then break
+        let p := s.offset+(at_-s.vaddr)
+        if known.all (fun q => bytes c.b (p+q) == bytes d.data q) && (beside taken at_ d.size ++ later).all (fun (a,n) =>
+            a+n ≤ at_ || at_+d.size ≤ a || sharing && (a,n) == (at_,d.size)) then
+          if let .ok r := follow c fuel [(i,at_)] r then return r
   throw s!"{c.x.plan.link.source.files[a.file]!.path}:({d.name}) has to be kept, but is not in the file"
 
 private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Array Nat) : Result (Agreement x b freedom.folds) := do
@@ -1497,9 +1589,12 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
       if grown.edges.size == before then break
     let r ← follow c fuel (walked x grown.sections) grown
     require (!r.sections.isEmpty) "nothing to start from"
-    let r : Report x v b table ← (required x).foldlM (fun r i => if r.sections.contains i then pure r else c.find fuel r i) r
+    let left := (required x).filter fun i => !r.sections.contains i
+    let taken := if left.isEmpty then #[] else (r.spans.map fun (a,n,_) => (a,n)).toArray
+    let r : Report x v b table ← left.foldlM (fun s i => if s.sections.contains i then pure s else c.find fuel taken r.contents.size s i) r
     names x v b (count v b)
     placed x v b r.sections r.edges.toArray !r.moved.isEmpty
+    c.inOrder r
     let absent ← need (x.plan.options.relro = false → shielded v = none) "protection that the command turns off"
     c.headers r
     started x b r.sections

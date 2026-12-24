@@ -1,7 +1,7 @@
 import EhFrameRuns
 
-/-! Observations of the order check, of one run, of the loop that writes it of the relocations in a record
-and of the CIEs of FDEs. -/
+/-! Observations of the order check, of one run, of the loop that writes it of the relocations in a record,
+of the CIEs of FDEs and of the fields of a record. -/
 open Aeneas Aeneas.Std Result bald_eh_frame_runs
 namespace FrameRunsCases
 
@@ -111,5 +111,61 @@ def FrameCieLast := look 24#u32
 def FrameCieTable := look 72#u32
 def FrameCieNext := renumbered
 def FrameCieMark := renumbered
+
+/-- Relocations that store these values. -/
+def stored (xs : List stores.Store) : stores.Relocate Unit Unit where
+  store _ i _ := ok (.Ok (xs[i.val]?.getD .Nothing),())
+
+/-- A record of 16 bytes, each 7, after these relocations and a CIE pointer of 1. -/
+def record (be : Bool) (last : Std.Usize) (xs : List stores.Store) : List Nat :=
+  match (do
+    let sevens : Slice Std.U8 := .from (List.replicate 16 7#u8) (by have := Std.Usize.max_def; simp; scalar_tac)
+    let nines : Slice Std.U8 := .from (List.replicate 16 9#u8) (by have := Std.Usize.max_def; simp; scalar_tac)
+    let (_,_,out) ← stores.relocate be (stored xs) () 0#usize last sevens none nines
+    stores.link be out 1#u32).match with
+  | .ok out => out.val.map (·.val)
+  | _ => []
+
+def FrameStoreWord := record false 2#usize [.Nothing,.Word 8#usize 0x01020304#u32]
+def FrameStoreLast := record false 2#usize [.Nothing,.Word 8#usize 0x01020304#u32]
+def FrameStoreLink := record false 1#usize [.Word 8#usize 0x01020304#u32]
+def FrameStorePointer := record true 1#usize [.Pointer (0#usize,5#u8) (8#usize,1#u64)]
+
+def results (r : Result (List Nat)) : List Nat :=
+  match r.match with
+  | .ok l => l
+  | _ => []
+
+/-- Whether each FDE keeps a run certain, and then the span of the run in 32 bytes at 100. -/
+def counted (ranges : Bool) (xs : List (Std.I64 × Std.U64)) : List Nat := results do
+  let start ← spans.Starts.new 0#i64 ranges
+  let (s,said) ← xs.foldlM (init := (start,[])) fun (s,said) (at_,size) => do
+    let (a,s) ← spans.Starts.follow s at_
+    let (b,s) ← spans.Starts.extent s (some size)
+    ok (s,said ++ [(a && b).toNat])
+  let high ← spans.Starts.high s
+  let low ← spans.place 100#u64 0#u64 32#u64 s.first
+  let high ← spans.place 100#u64 0#u64 32#u64 high
+  ok (said ++ [(low.map (·.val)).getD 0,(high.map (·.val)).getD 0])
+
+def FrameSpanFollow := counted false [(0#i64,8#u64),(0#i64,8#u64)]
+def FrameSpanOverlap := counted true [(0#i64,8#u64),(6#i64,4#u64)]
+def FrameSpanEmpty := counted true [(0#i64,0#u64)]
+def FrameSpanHigh := counted true [(0#i64,8#u64),(8#i64,4#u64)]
+def FrameSpanPlace := counted false [(0#i64,8#u64),(32#i64,4#u64)]
+
+/-- Add a span of a section to one of section 3 from 4 to 9: whether it follows, and the end. -/
+def grown (section_ : Std.Usize) (low high : Std.U64) : List Nat := results do
+  let all : Slice spans.Span := .from [⟨3#usize,4#u64,9#u64⟩] (by have := Std.Usize.max_def; simp; scalar_tac)
+  let (o,all) ← spans.extend all 0#usize ⟨section_,low,high⟩
+  ok ((match o with | none => 2 | some b => b.toNat) :: all.val.map (·.high.val))
+
+def FrameSpanGrow := grown 3#usize 9#u64 12#u64
+def FrameSpanSection := grown 2#usize 10#u64 12#u64
+
+def FrameSpanApart := results do
+  let l : Slice (Std.U64 × Std.U64) := .from [(4#u64,6#u64),(6#u64,7#u64)] (by have := Std.Usize.max_def; simp; scalar_tac)
+  let b ← spans.apart l
+  ok [b.toNat]
 
 end FrameRunsCases

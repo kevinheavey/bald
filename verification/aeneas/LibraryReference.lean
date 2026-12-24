@@ -166,8 +166,8 @@ private theorem library_bytes {suffix lib file : Std.Str} {s n : String} (h : Li
   have c : (toStr "lib").val.map (·.val.toUInt8) = "lib".toByteArray.data.toList := by decide +kernel
   simp [h,a,b,c]
 
-/-- **The library that Bald finds is the one that the reference finds**, whatever
-is on disk. A name with a colon gives the whole name of a file in one of the
+/-- **Bald and the reference take the first file of the same list**, whatever is on disk. The reference takes one that
+is `there`, and Bald one that its lookup accepts. A name with a colon gives the whole name of a file in one of the
 directories. The reference refuses an empty one, and Bald looks for the directory. -/
 theorem same_library {D T F I J : Type} (copy : core.marker.Copy D)
     (into : core.iter.traits.collect.IntoIterator J D I)
@@ -175,12 +175,12 @@ theorem same_library {D T F I J : Type} (copy : core.marker.Copy D)
     (start : into.into_iter dirs = ok i) (reads : IteratorStream.Reads into.iteratorInst.next i ds)
     (lib : Std.Str) (n : String) (text : Bytes lib n) (static : Bool) (f : F)
     (valid : lib.utf8.IsValidUTF8) (room : 6 + lib.val.length ≤ Usize.max)
-    (dir : D → String) (yes : String → Bool) (found : String → T) (honest : Honest lookup dir yes found)
-    (present : ∀ p, Disk.present (m := m) p = pure (yes p))
+    (dir : D → String) (yes there : String → Bool) (found : String → T) (honest : Honest lookup dir yes found)
+    (present : ∀ p, Disk.present (m := m) p = pure (there p))
     (named : ∀ r, n.dropPrefix? ":" = some r → r.copy.isEmpty = false ∧ r.copy.contains '\x00' = false ∧
       (System.FilePath.mk r.copy).isAbsolute = false) :
     ∃ paths reason, bald_input_selection.find copy into lookup dirs lib static f = ok ((paths.find? yes).map found) ∧
-      library (m := m) (ds.map dir) n static = firstOf yes paths reason := by
+      library (m := m) (ds.map dir) n static = firstOf there paths reason := by
   obtain ⟨names,shape,run⟩ := find_in_order copy into lookup dirs i ds start reads lib static f valid room
   cases cut : n.dropPrefix? ":" with
   | none =>
@@ -205,7 +205,7 @@ theorem same_library {D T F I J : Type} (copy : core.marker.Copy D)
     have a := library_bytes a (s := ".a") (by unfold Bytes; decide +kernel) text
     have s := library_bytes s (s := ".so") (by unfold Bytes; decide +kernel) text
     refine ⟨_,_,run.trans (first_eq honest (files := if static then [s!"lib{n}.a"] else [s!"lib{n}.so",s!"lib{n}.a"]) ?_ ds f),
-      library_eq yes present _ n cut static⟩
+      library_eq there present _ n cut static⟩
     cases static
     · exact .cons s (.cons a .nil)
     · exact .cons a .nil
@@ -235,7 +235,7 @@ theorem same_library {D T F I J : Type} (copy : core.marker.Copy D)
       unfold Bytes
       rw [same,tail]
     refine ⟨_,_,run.trans (first_eq honest (.cons b .nil) ds f),
-      Eq.trans ?_ (locate_eq yes present _ r.copy some_ nul relative)⟩
+      Eq.trans ?_ (locate_eq there present _ r.copy some_ nul relative)⟩
     simp only [library,cut]
     rfl
 

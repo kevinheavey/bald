@@ -83,9 +83,9 @@ trait Runs {
 }
 
 /// One run of every shard's records.
-struct PartRuns<'a>(Vec<&'a mut [FragScan]>);
+struct PartRuns<'a, const SHARDS: usize>([&'a mut [FragScan]; SHARDS]);
 
-impl Runs for PartRuns<'_> {
+impl<const SHARDS: usize> Runs for PartRuns<'_, SHARDS> {
     #[inline(always)]
     fn put(&mut self, shard: usize, at: usize, record: FragScan) {
         self.0[shard][at] = record;
@@ -98,13 +98,16 @@ fn fill<const SHARDS: usize, R: Runs>(part: &Part<SHARDS>, runs: &mut R, order: 
     let mut filled = [0usize; SHARDS];
     let mut long = Vec::new();
     let mut in_off = part.range.start as u32;
-    let mut staged = part.fragments.iter();
-    for entry in order.iter_mut() {
-        let Some(&FragStage { h, h2, len }) = staged.next() else { break };
+    // One index bounds both slices, like a zip. Aeneas has no zip of a mutable iterator,
+    // and an iterator beside the loop takes three more instructions per fragment.
+    let fragments = &part.fragments[..order.len()];
+    for index in 0..order.len() {
+        let FragStage { h, h2, len } = fragments[index];
         let shard = shard_of::<SHARDS>(h);
-        *entry = order_entry(shard, len);
-        runs.put(shard, filled[shard], FragScan::new(h, h2, in_off, len));
-        filled[shard] += 1;
+        order[index] = order_entry(shard, len);
+        let at = filled[shard];
+        filled[shard] = at + 1;
+        runs.put(shard, at, FragScan::new(h, h2, in_off, len));
         if len >= u32::from(ORDER_LONG) {
             long.push(LongFrag { in_off, len });
         }
@@ -123,12 +126,13 @@ fn fill_all<const SHARDS: usize>(
     frags: &mut [FragScan],
     order: &mut [u16],
 ) -> Vec<Vec<LongFrag>> {
-    let mut runs: Vec<PartRuns<'_>> = parts.iter().map(|_| PartRuns(Vec::with_capacity(SHARDS))).collect();
+    let mut runs: Vec<PartRuns<'_, SHARDS>> =
+        parts.iter().map(|_| PartRuns(std::array::from_fn(|_| Default::default()))).collect();
     let mut rest = frags;
     for shard in 0..SHARDS {
         for (part, runs) in parts.iter().zip(&mut runs) {
             let (run, after) = std::mem::take(&mut rest).split_at_mut(part.counts[shard] as usize);
-            runs.0.push(run);
+            runs.0[shard] = run;
             rest = after;
         }
     }

@@ -502,8 +502,9 @@ pub fn apply_script_order(
             .set_boundary(empty_sets.contains(os.name.as_bytes()) || retained || class_header.is_some() || kept_bss);
         if kept_bss {
             outsecs.secs[idx].inputs.add_ordinary();
-            outsecs.secs[idx].flags |= SHF_ALLOC | SHF_WRITE;
         }
+        // (Dropping it leaves its host writable.)
+        outsecs.secs[idx].flags |= if synthetic_bss { SHF_ALLOC | SHF_WRITE } else { 0 };
         outsecs.secs[idx].set_script_index(ci);
         outsecs.by_command.insert(ci, idx);
         let memory_eligible = outsecs.secs[idx].flags & SHF_ALLOC != 0;

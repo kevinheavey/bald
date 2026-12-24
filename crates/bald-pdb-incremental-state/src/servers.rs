@@ -124,7 +124,7 @@ pub fn encode(par: &bald_par::Par, merged: &Merged, wanted: impl Fn(usize) -> bo
             for (kind, (first, count)) in [(0, types), (types, ids), (types + ids, strings)].into_iter().enumerate() {
                 let space = if kind == 0 { Space::Type } else { Space::Id };
                 let offset = bytes.len();
-                write_chunk(&mut bytes, &map.records[first..first + count], space)?;
+                write_chunk(&mut bytes, &map.records.own()[first..first + count], space)?;
                 chunks.push(Chunk { kind, first: 0, count, offset, len: bytes.len() - offset });
             }
             let entry = Entry {
@@ -281,7 +281,7 @@ impl Directory {
             }
             let space = if kind == 0 { Space::Type } else { Space::Id };
             let offset = self.bytes.len();
-            let records = &map.records[start + first..start + counts[kind]];
+            let records = &map.records.own()[start + first..start + counts[kind]];
             if write_chunk(&mut self.bytes, records, space).is_none() {
                 self.bytes.truncate(previous.0);
                 entry.chunks.truncate(previous.1);
@@ -372,7 +372,7 @@ mod tests {
 
         let grown = map(5, 2, 3);
         // A bad final string follows a valid TPI chunk and a valid string.
-        let mut invalid = grown.records.to_vec();
+        let mut invalid = grown.records.own().to_vec();
         invalid.last_mut().unwrap().space = Space::Type;
         let invalid = Map { records: invalid.into(), id_start: Some(5) };
         assert!(directory.append(0, &invalid, [5, 2, 3], [3; 16]).is_none());

@@ -1,0 +1,25 @@
+[package]
+name = "bald-fast-relink-sweep"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-archive-patch.workspace = true
+bald-fast-relink-absent.workspace = true
+bald-fast-relink-plan.workspace = true
+bald-input-cache-format.workspace = true
+bald-input-cache-io.workspace = true
+bald-input-cache-notes.workspace = true
+bald-input-generation-note.workspace = true
+bald-input-name.workspace = true
+bald-par.workspace = true
+bald-performance-policy.workspace = true
+rayon.workspace = true
+
+[lints]
+workspace = true

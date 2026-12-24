@@ -1,4 +1,5 @@
 pub mod archive_answer;
+pub mod arrays;
 use bald_elf_archive_patch::{archive_blob, is_archive, is_thin, member_unchanged, regular_members};
 use bald_elf_archive_units::AllRecordedKeys;
 use bald_elf_replace_budget::{fewer, loose, rustc, sooner};
@@ -100,6 +101,24 @@ pub fn orders<'l>(par: &bald_par::Par, loaded: &Loaded<'l>) -> FxHashMap<&'l [u8
     par.iter(&entries).filter_map(|&(&key, entry)| Some((key, order_of(entry)?))).collect()
 }
 
+/// Complete `old`, of the unchanged object recorded as `key`, with the
+/// zero-filled sections the full link noted: the image has no others of it.
+pub fn note_zeroed(par: &bald_par::Par, loaded: &Loaded<'_>, key: &str, old: &mut Old) {
+    let owner = order(par, loaded, key).and_then(|first| u32::try_from(first).ok());
+    let (Some(noted), Some(owner), Some(present)) =
+        (bald_elf_replace_zeroed::of(&loaded.generation), owner, old.present.as_mut())
+    else {
+        return;
+    };
+    // (A thread-local one's address is the template's, and its place is
+    // told by its symbols.)
+    let plain = noted.get(&owner).into_iter().flatten().filter(|s| s.0 & bald_elf_replace_zeroed::THREAD_LOCAL == 0);
+    for &(section, address, _) in plain {
+        present.entry(section as usize).or_insert(address);
+    }
+    old.zeroed = true;
+}
+
 pub fn from_state(state: &State, key: &str) -> Option<Old> {
     let record = state.objects.iter().find(|o| o.key == key)?;
     let mut old = Old {
@@ -107,6 +126,7 @@ pub fn from_state(state: &State, key: &str) -> Option<Old> {
         ranges: record.ranges.clone(),
         tls: record.tls.clone(),
         locals: record.locals.clone(),
+        outside: record.outside.clone(),
         debug: record.debug.clone(),
         present: (record.present.as_ref()).map(|present| present.iter().map(|&(i, a)| (i as usize, a)).collect()),
         tls_shape: Some(record.tls_shape),
@@ -221,12 +241,22 @@ pub fn from_cache(
             old.debug.push((name.to_vec(), offset - start, size));
             continue;
         }
-        let Some(section) = image.elf.sections.iter().find(|s| {
-            s.flags & SHF_ALLOC != 0 && s.kind != SHT_NOBITS && s.offset <= offset && offset < s.offset + s.size
-        }) else {
+        // A patch may have moved the entries of the initializer arrays.
+        let arrays = state.iter().flat_map(|state| &state.arrays);
+        let entry_now = arrays.filter_map(|array| Some((array.area.vaddr(), array.now(offset)?))).next();
+        let holds = |s: &&bald_elf_replace_elf::Section| match entry_now {
+            Some((start, _)) => s.addr == start && s.kind != SHT_NOBITS && s.kind != bald_elf_types::SHT_PROGBITS,
+            None => {
+                s.flags & SHF_ALLOC != 0 && s.kind != SHT_NOBITS && s.offset <= offset && offset < s.offset + s.size
+            }
+        };
+        let Some(section) = image.elf.sections.iter().find(holds) else {
             continue;
         };
-        let address = section.addr + (offset - section.offset);
+        let address = match entry_now {
+            Some((_, now)) => now.ok_or("an initializer the cache recorded is no longer in the image")?,
+            None => section.addr + (offset - section.offset),
+        };
         // An initializer array's entries run in its sections' order, which
         // a priority in a section's name changes: `.init_array.00200`.
         let plain = match section.kind {
@@ -394,7 +424,7 @@ pub fn from_cache(
             if !matches!(symbol.kind(), STT_SECTION | bald_elf_types::STT_FILE) {
                 old.locals.push(name.to_vec());
                 if unchanged.is_none() && tls.is_none() && own.is_none() {
-                    old.merged.push((name.to_vec(), symbol.value));
+                    old.outside.push((name.to_vec(), symbol.value));
                 }
             }
             continue;
@@ -599,7 +629,9 @@ pub fn tried(
     if bald_elf_replace_spaced::Record::of(Some(cache)).outgrew(inputs.iter().map(|input| input.key.as_str())) {
         return Err("the last edit of an object this one changes reached more than a patch lays out sooner".into());
     }
-    let bytes = inputs.iter().map(|input| input.data.len()).sum::<usize>();
+    // In the units its record is compared in before the inputs are read.
+    let weigh = bald_elf_replace_budget::weigher(loaded, size);
+    let bytes = inputs.iter().map(|input| weigh(input.data)).sum::<usize>();
     match bald_elf_replace_spaced::Record::of(Some(cache)).large(bytes) {
         true => Err(format!("the edit changes {} KiB, as much as one a full link placed sooner", bytes >> 10)),
         false => Ok(()),
@@ -632,7 +664,7 @@ pub fn changed_objects<'a, 'l>(
         && changes.churn.is_none()
         && !is_archive(input.data)
     {
-        sooner(input.data.len(), image.elf.data.len(), || rustc(loaded))?;
+        sooner(loose(changes), image.elf.data.len(), || rustc(loaded))?;
         fewer(1, image.elf.data.len(), loaded)?;
         if let Some(object) = loose_object(par, input, &[]) {
             return Ok((vec![object?], Vec::new()));
@@ -700,7 +732,8 @@ pub fn changed_objects<'a, 'l>(
         .collect();
     // A member not proved to be what it was changed: an edit of more than
     // a patch places is told so before any of them is found in the image.
-    let differing: usize = proved.iter().filter(|&(_, &same)| !same).map(|(&(_, size), _)| size).sum();
+    let differing =
+        told.iter().map(|&(.., member)| member).filter(|member| proved.get(&extent(member)) == Some(&false));
     let driver = std::cell::OnceCell::new();
     let rustc = || *driver.get_or_init(|| rustc(loaded));
     // So did a member a patch placed that hashes otherwise than it did.
@@ -708,8 +741,8 @@ pub fn changed_objects<'a, 'l>(
         let key = stable(&format!("{}({name})", input.cache_path));
         records.get(key.as_str()).is_some_and(|record| record.hash != hash(member))
     };
-    let placed: Vec<usize> = par.iter(&told).filter(placed).map(|&(_, _, member)| member.len()).collect();
-    sooner(loose(changes) + differing + placed.iter().sum::<usize>(), image.elf.data.len(), rustc)?;
+    let placed: Vec<&[u8]> = par.iter(&told).filter(placed).map(|&(_, _, member)| member).collect();
+    sooner(loose(changes).chain(differing).chain(placed.iter().copied()), image.elf.data.len(), rustc)?;
     // Or more of them: before where each was is found.
     let objects = changes.files.iter().filter(|input| !is_archive(input.data)).count();
     let members = proved.values().filter(|&&same| !same).count() + placed.len();
@@ -720,9 +753,9 @@ pub fn changed_objects<'a, 'l>(
         Some(churn) => (churn.added.as_slice(), churn.removed.as_slice()),
         None => (&[][..], &[][..]),
     };
-    let mut rebuilt = loose(changes);
-    let sooner = |bytes: usize| sooner(bytes, image.elf.data.len(), rustc);
-    sooner(rebuilt)?;
+    let mut rebuilt: Vec<&[u8]> = loose(changes).collect();
+    let sooner = |rebuilt: &[&[u8]]| sooner(rebuilt.iter().copied(), image.elf.data.len(), rustc);
+    sooner(&rebuilt)?;
     for path in units_removed {
         let key = stable(path);
         let old = match state.and_then(|s| from_state(s, &key)) {
@@ -847,8 +880,8 @@ pub fn changed_objects<'a, 'l>(
                 Verdict::Changed(key, digest, member, origin) => changes.push((key, digest, member, origin)),
             }
         }
-        rebuilt += changes.iter().map(|(_, _, member, _)| member.len()).sum::<usize>();
-        sooner(rebuilt)?;
+        rebuilt.extend(changes.iter().map(|&(_, _, member, _)| member));
+        sooner(&rebuilt)?;
         pending.push((found.len(), changes));
     }
     // Too many, with those that came and went, are told before where each

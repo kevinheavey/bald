@@ -56,7 +56,7 @@ pub fn streaming_write_workers(
 
 /// Inputs for materializing a completed ELF layout.
 pub struct WriteRequest<'a, 'link> {
-    pub report_errors: Option<(&'a bald_args_diagnostics::Diagnostics, bool)>,
+    pub report_errors: (&'a bald_args_diagnostics::Diagnostics, Option<bool>),
     pub storage: &'link LinkStorage,
     pub output_transaction: &'a OutputTransaction,
     pub cache: cache::CacheRecorder<'link>,
@@ -96,7 +96,7 @@ pub struct WriteRequest<'a, 'link> {
 }
 
 struct ParallelWriteInputs<'a, 'link> {
-    report_errors: Option<(&'a bald_args_diagnostics::Diagnostics, bool)>,
+    report_errors: (&'a bald_args_diagnostics::Diagnostics, Option<bool>),
     reuse: Option<&'a bald_elf_reuse::Reuse>,
     cache: cache::CacheRecorder<'link>,
     files: &'a [FileRef<'link>],

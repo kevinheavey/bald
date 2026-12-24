@@ -256,7 +256,7 @@ structure UnwindClaim (s : Stages σ) : Prop where
     Linked files args → (s.unwind p).isSome
   complete : ∀ files args d xs raw m p sizes o a t g old,
     Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
-    (s.rewrite p o a old).isSome
+    (s.rewrite p o a old).isSome ∨ LinkReference.Equivalence.Wide d (g.whole t a.block)
 
 /-- Stage 89. It writes only the header of the note for a build ID, whose value is zero until the end. -/
 structure HeaderClaim (s : Stages σ) : Prop where

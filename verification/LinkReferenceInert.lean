@@ -16,7 +16,7 @@ def inert : List String := [
    "ignore-data-address-equality", "gdb-index",
    "debug-names",
    -- Checks and messages. Problems in the input are errors here in any case.
-   "no-warnings", "w", "no-warn-mismatch", "no-warn-search-mismatch", "warn-search-mismatch", "warn-execstack",
+   "no-warn-mismatch", "no-warn-search-mismatch", "warn-search-mismatch", "warn-execstack",
    "no-warn-execstack", "warn-execstack-objects", "no-error-execstack", "warn-rwx-segments",
    "no-warn-rwx-segments", "no-error-rwx-segments", "warn-common", "no-warn-common", "warn-once",
    "warn-constructors", "no-warn-constructors", "warn-multiple-gp", "warn-alternate-em", "warn-section-align",

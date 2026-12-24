@@ -53,8 +53,11 @@ pub struct Mini {
     pub weak_imports: FxHashSet<NameId>,
     /// Source declarations, before dead stripping; true means all are weak.
     pub declared_imports: FxHashMap<NameId, bool>,
-    /// The weak names a changed object's copy defines, and those of them
-    /// the full link made local.
+    /// Recorded imports that a full `-dead_strip` link would not bind.
+    pub lost_imports: Vec<usize>,
+    /// The atoms kept that such a link would strip, by object and index.
+    pub unreached: FxHashSet<(usize, usize)>,
+    /// The weak names a changed object's copy defines, and those of them the full link made local.
     pub weak_defs: FxHashSet<NameId>,
     pub hidden_weak: FxHashSet<NameId>,
     /// Functions other objects reach at an address their code left.
@@ -509,6 +512,7 @@ pub fn prepare(
     }
     // A patch keeps what the image kept; a fresh link would strip what is
     // no longer reached, and with it exports and binds others can see.
+    let (mut lost_imports, mut unreached) = (Vec::new(), FxHashSet::default());
     if split.dead_strip {
         let (exported, unexported) = (
             visibility.0.map(bald_symbol_pattern::bytes::PatternSet::new),
@@ -557,6 +561,9 @@ pub fn prepare(
                     && exported.as_ref().is_none_or(|patterns| patterns.matches(name))
                     && unexported.as_ref().is_none_or(|patterns| !patterns.matches(name)))
         };
+        // An executable's trie leaves these out, unless a library's weak definition has one (`bald_macho_exports`).
+        let hides = !split.keep_all_globals && exported.is_none() && !state.has_weak_rust_dylib_exports;
+        let unseen = |name: &[u8]| hides && bald_macho_exports::is_rust_name(name);
         let replaced: Vec<usize> = old.recorded().chain(removed).copied().collect();
         let outside = bald_macho_incr_stale::Outside {
             state,
@@ -564,15 +571,16 @@ pub fn prepare(
             old_set: &old_set,
             used: &live_used,
             rooted: &rooted,
+            unseen: &unseen,
             resolved: &|object, symbol| global_index(name_of(object, symbol)),
         };
         use bald_macho_incr_stale::{Stale, stale_name};
-        match stale_name(&objects, &symbols_by_atom, &live, &fresh, &outside) {
+        match stale_name(&objects, &symbols_by_atom, &live, &fresh, &outside, &mut lost_imports) {
             Some(Stale::Name(name)) => {
                 return fail(format!("{name} is no longer reached, and a full link strips it with -dead_strip"));
             }
             Some(Stale::Definers(pull)) => return Err(Refusal::More { pull, imports: vec![], lost: vec![] }),
-            None => {}
+            None => unreached = bald_macho_incr_stale::unreached(&objects, &live, &fresh),
         }
     }
     // Each object keeps the frames of its live functions, as the full link
@@ -962,6 +970,8 @@ pub fn prepare(
         return fail("two moved functions are too close for their thunks");
     }
     Ok(Mini {
+        unreached,
+        lost_imports,
         dead_strip: split.dead_strip,
         arch,
         objects,

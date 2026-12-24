@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Check which crates changed-proofs.py finds behind a change of a small workspace."""
+
+import importlib.util
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).with_name("changed-proofs.py")
+CRATES = {
+    "bald-low": ("", """/// A pair.
+pub struct Pair {
+    pub first: u32,
+}
+impl Pair {
+    pub fn sum(&self) -> u32 {
+        self.first + 1
+    }
+}
+pub fn free(x: u32) -> u32 {
+    x
+}
+"""),
+    "bald-mid": ("bald-low", "use bald_low::Pair;\nstruct Inner {\n    pair: Pair,\n}\npub struct Outer(Inner);\npub fn plain() {}\n"),
+    "bald-user": ("bald-mid", "pub fn user(x: bald_mid::Outer) {}\n"),
+    "bald-other": ("bald-mid", "pub fn other() {\n    bald_mid::plain()\n}\n"),
+    "bald-caller": ("bald-low", "pub fn caller() -> u32 {\n    bald_low::free(1)\n}\n"),
+}
+
+
+class ChangedProofs(unittest.TestCase):
+    def shown(self, before, after):
+        """The crates with new code, and those that show a declaration of another one, after an edit of bald-low."""
+        spec = importlib.util.spec_from_file_location("changed_proofs", SCRIPT)
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        with tempfile.TemporaryDirectory() as temp:
+            script.ROOT = root = Path(temp)
+            for name, (dependency, code) in CRATES.items():
+                (root / "crates" / name / "src").mkdir(parents=True)
+                table = f"[dependencies]\n{dependency}.workspace = true\n" if dependency else ""
+                (root / "crates" / name / "Cargo.toml").write_text(f'[package]\nname = "{name}"\n{table}')
+                (root / "crates" / name / "src/lib.rs").write_text(code)
+            git = ["git", "-C", temp, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+            for command in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "before"]):
+                subprocess.run([*git, *command], check=True)
+            code = CRATES["bald-low"][1]
+            self.assertEqual(code.count(before), 1)
+            (root / "crates/bald-low/src/lib.rs").write_text(code.replace(before, after))
+            change = script.Change("HEAD")
+            shown = script.Shown(change, script.dependencies())
+            return change.code, {name for name in CRATES if shown.crates({name})}
+
+    def test_comment(self):
+        self.assertEqual(self.shown("A pair", "Two numbers"), (set(), set()))
+
+    def test_body(self):
+        self.assertEqual(self.shown("self.first + 1", "self.first + 2"), ({"bald-low"}, set()))
+
+    def test_field(self):
+        """Through a private type of the crate between, but not to those that name nothing with that field."""
+        self.assertEqual(self.shown("first: u32,", "first: u64,"), ({"bald-low"}, {"bald-mid", "bald-user"}))
+
+    def test_signature(self):
+        self.assertEqual(self.shown("free(x: u32)", "free(x: u8)"), ({"bald-low"}, {"bald-caller"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

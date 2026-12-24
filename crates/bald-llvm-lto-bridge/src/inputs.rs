@@ -1,19 +1,20 @@
 //! RAII ownership of an opaque set of LLVM inputs. A compilation consumes it.
 pub type Comdat = (Vec<u8>, Vec<Vec<u8>>);
 
-use super::{Compiler, Output, abi, emit, native};
+use super::{Compiler, Helper, Output, abi, emit, native};
 use anyhow::{Result, ensure};
+use bald_llvm_lto_policy::comdat::Policy;
 use bald_lto_request::decode::Request;
 use std::{ffi::c_void, marker::PhantomData, ptr::NonNull};
 
 pub struct Inputs<'a> {
-    compiler: &'a Compiler,
-    policy: super::comdat::Policy,
+    helper: &'a Helper,
+    policy: Policy,
     raw: NonNull<c_void>,
     pub files: Vec<native::File<'static>>,
     _bytes: PhantomData<&'a [u8]>,
 }
-impl Compiler {
+impl Helper {
     /// Descriptors are borrowed during creation; bitcode stays borrowed by Inputs.
     pub(super) fn inputs<'a>(&'a self, modules: impl IntoIterator<Item = (&'a [u8], &'a [u8])>) -> Result<Inputs<'a>> {
         let modules: Vec<_> = modules
@@ -28,7 +29,7 @@ impl Compiler {
         // and the borrow of every bitcode buffer until LLVM releases them.
         let raw = unsafe { (self.create)(modules.as_ptr(), modules.len(), output.context(), emit) };
         let inputs = NonNull::new(raw).map(|raw| Inputs {
-            compiler: self,
+            helper: self,
             policy: Default::default(),
             raw,
             files: vec![],
@@ -53,7 +54,7 @@ impl Inputs<'_> {
     fn refresh(&mut self) -> Result<()> {
         let mut output = Output::default();
         // SAFETY: the live handle has not been consumed; callback copies metadata.
-        let status = unsafe { (self.compiler.inspect)(self.raw.as_ptr(), output.context(), abi::snapshot) };
+        let status = unsafe { (self.helper.inspect)(self.raw.as_ptr(), output.context(), abi::snapshot) };
         output.check(status)?;
         self.files = output.files;
         self.policy.annotate(&mut self.files);
@@ -67,12 +68,12 @@ impl Inputs<'_> {
             // SAFETY: Rust owns the valid module index, policy and LLVM inputs.
             // Rewriting is synchronous; callbacks retain no pointers.
             let status = unsafe {
-                (self.compiler.discard)(
+                (self.helper.discard)(
                     self.raw.as_ptr(),
                     module,
                     output.context(),
                     emit,
-                    (&mut self.policy as *mut super::comdat::Policy).cast(),
+                    (&mut self.policy as *mut Policy).cast(),
                     super::comdat::rewrite,
                 )
             };
@@ -80,7 +81,15 @@ impl Inputs<'_> {
         }
         self.refresh()
     }
-    pub fn compile(self, request: &Request<'_>, resolutions: &[Vec<u8>]) -> Result<super::Tasks> {
+    /// LLVM's warnings are added to `warnings`. `log`, if any, takes what else
+    /// it says, and the warnings of a failure, instead of stderr.
+    pub fn compile(
+        self,
+        request: &Request<'_>,
+        resolutions: &[Vec<u8>],
+        warnings: &mut Vec<String>,
+        log: Option<&mut Vec<u8>>,
+    ) -> Result<super::Tasks> {
         // All resolution lookup and validation happen in Rust before this call.
         ensure!(resolutions.len() == self.files.len(), "LTO resolution module count mismatch");
         ensure!(
@@ -95,6 +104,7 @@ impl Inputs<'_> {
             linked: super::outputs::linked_file(request.strings.linked_objects)?,
             messages: super::outputs::messages::Messages {
                 suppress_pgo_mismatch: request.settings.flags() & bald_lto_request::NO_PGO_WARN_MISMATCH != 0,
+                log: log.is_some().then(Vec::new),
                 ..Default::default()
             },
             ..Default::default()
@@ -102,9 +112,13 @@ impl Inputs<'_> {
         // SAFETY: request descriptors and buffers remain live for the call; self
         // is consumed so partially moved LLVM inputs cannot be inspected/reused.
         let status =
-            unsafe { (self.compiler.run)(&storage.raw, self.raw.as_ptr(), output.context(), emit, super::emit_object) };
-        output.check(status)?;
-        self.compiler.warnings.borrow_mut().append(&mut output.messages.warnings);
+            unsafe { (self.helper.run)(&storage.raw, self.raw.as_ptr(), output.context(), emit, super::emit_object) };
+        let checked = output.check(status);
+        if let (Some(log), Some(messages)) = (log, output.messages.log.take()) {
+            log.extend(messages);
+        }
+        checked?;
+        warnings.append(&mut output.messages.warnings);
         super::outputs::save_macho_objects(request, &output.tasks)?;
         super::outputs::save_wasm_objects(request, &output.tasks, &output.names)?;
         super::outputs::save_prelink(request, &output.tasks, &output.names)?;
@@ -113,7 +127,7 @@ impl Inputs<'_> {
             let mut marker = Output::default();
             // SAFETY: the helper and callback context remain live for this call;
             // LLVM emits one serialized skip index and retains no Rust buffers.
-            unsafe { (self.compiler.skip_index)(marker.context(), emit) };
+            unsafe { (self.helper.skip_index)(marker.context(), emit) };
             marker.check(0)?;
             ensure!(marker.objects.len() == 1, "missing LLVM skip index");
             Ok(marker.objects.pop().unwrap())
@@ -135,8 +149,8 @@ impl Inputs<'_> {
 }
 impl Drop for Inputs<'_> {
     fn drop(&mut self) {
-        // SAFETY: this is the sole owner and its Compiler/library is still live.
-        unsafe { (self.compiler.destroy)(self.raw.as_ptr()) };
+        // SAFETY: this is the sole owner and its Helper/library is still live.
+        unsafe { (self.helper.destroy)(self.raw.as_ptr()) };
     }
 }
 
@@ -144,7 +158,7 @@ impl Compiler {
     /// Read complete COMDAT membership, including strong group members.
     pub fn comdats(&self, modules: &[(&str, &[u8])]) -> Result<Vec<Vec<Comdat>>> {
         let _operation = bald_llvm_lto_core::runtime::operation();
-        let inputs = self.inputs(modules.iter().map(|(name, bytes)| (name.as_bytes(), *bytes)))?;
+        let inputs = self.helper.inputs(modules.iter().map(|(name, bytes)| (name.as_bytes(), *bytes)))?;
         Ok(inputs
             .files
             .iter()

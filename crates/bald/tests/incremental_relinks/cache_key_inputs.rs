@@ -432,7 +432,10 @@ fn what_changes_a_link_changes_its_relink() {
                     }
                 };
                 let changed = links.fresh(case, incremental, Some(change));
-                assert!(changed != base || layout && incremental, "{what}: changes nothing");
+                // GNU ld searches this path only in a linker for its own host.
+                let foreign = matches!(change, Env(Var::LdLibraryPath, _))
+                    && !cfg!(all(target_os = "linux", target_arch = "x86_64"));
+                assert!(changed != base || layout && incremental || foreign, "{what}: changes nothing");
                 check(&links.run(&cache, case, incremental, Some(change)), &changed, &what);
                 if let File(changed, _) = change {
                     case.files.iter().copied().filter(|(name, _)| name == changed).for_each(write);

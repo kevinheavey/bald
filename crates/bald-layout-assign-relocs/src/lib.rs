@@ -631,10 +631,9 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                         output.push(Rela {
                             r_offset: sec_addr + p.offset + r_offset,
                             r_info: ((sym as u64) << 32) | rtype as u64,
-                            // SH-4 keeps addends in the relocated word; its
-                            // records say 0, as mold writes them.
+                            // SH-4 keeps most addends in the relocated word.
                             r_addend: if obj.e_machine == Arch::Sh4.e_machine() {
-                                0
+                                bald_elf_sh4::record_addend(rtype, addend, addend.wrapping_add(extra))
                             } else {
                                 addend.wrapping_add(extra).wrapping_add(
                                     if obj.e_machine == bald_elf_types::EM_PPC

@@ -33,7 +33,7 @@ pub fn apply(
         lookup(value).with_context(|| format!("{}: ARM relocation targets unplaced input address {value:#x}", obj.name))
     };
     let shift = |from: u32, to: u32| {
-        (bald_macho_reloc_target::liveness::scattered_shift(obj, lookup, from, to))
+        (bald_macho_reloc_target::liveness::scattered_shift(ctx.sections.atoms(object), lookup, from, to))
             .with_context(|| format!("{}: ARM relocation targets unplaced input address {from:#x}", obj.name))
     };
     for (index, &r) in sec.relocs.iter().enumerate() {

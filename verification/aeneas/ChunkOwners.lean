@@ -6,7 +6,7 @@ sections without regard to the class. `first_run` finds exactly this run, with
 or without the hash table. -/
 open Aeneas Aeneas.Std Result bald_layout_bin_chunks
 namespace ChunkOwners
-open ChunkTypes (note nobits progbits merged together)
+open ChunkTypes (merged together)
 open ChunkKeys (Rank)
 open std.collections.hash.map (HashMap)
 set_option linter.unusedSimpArgs false
@@ -50,18 +50,11 @@ theorem together_trans {l : Bool} {f g h : Std.U64} {t u v : Std.U32} (a : toget
 theorem merged_class {l : Bool} {f g : Std.U64} {t u : Std.U32} (h : together l f t g u = true) :
     together l f (merged l t u) f t = true := by
   cases l
-  · simp only [together,Bool.false_eq_true,ite_false,decide_eq_true_eq] at h ⊢
+  · simp only [together,Bool.false_or,decide_eq_true_eq] at h ⊢
     refine ⟨by simp [UScalar.eq_equiv_bv_eq],?_⟩
     unfold merged
     split_ifs <;> simp_all
-  · simp only [together,ite_true,decide_eq_true_eq] at h ⊢
-    unfold merged
-    by_cases e : t = u
-    · simp [e]
-    · by_cases n : t = note
-      · exact absurd (n.trans (h.mp n).symm) e
-      · have kept : (progbits = note ↔ t = note) := ⟨fun h => absurd h (by decide),fun h => absurd h n⟩
-        simpa only [e,ite_true,ite_false] using kept
+  · rfl
 
 /-! ## The table -/
 

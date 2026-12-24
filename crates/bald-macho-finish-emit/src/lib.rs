@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
+use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_commands::{CommandHeader, CommandInputs, CommandLinkedit, CommandSegments, write_header_and_commands};
 use bald_macho_core::{Arch, Def, MachoPlacements, OutSec, OutputMode};
 use bald_macho_dylib::MachoDylib;
@@ -829,18 +830,18 @@ fn assign_indirect_starts(
 pub fn data_in_code(objects: &[MachoObject], placements: &MachoPlacements, sections: &[OutSec], base: u64) -> Vec<u8> {
     let mut entries: Vec<(u32, u16, u16)> = Vec::new();
     for (object_index, object) in objects.iter().enumerate() {
+        let atoms = AtomLookup::new(object);
         for (address, length, kind) in object.data_in_code() {
             let address = u64::from(address);
-            let atom = (object.sections.iter().enumerate())
-                .find(|(_, section)| (section.addr..section.addr + section.size).contains(&address));
-            let Some((index, section)) = atom else {
+            let Some(index) = atoms.section_containing(address).map(|section| section.index()) else {
                 continue;
             };
             let atom = bald_macho_ids::AtomId::from_indices_unchecked(object_index, index);
             let Some(placement) = placements.get(atom) else {
                 continue;
             };
-            let address = sections[placement.out_sec.index()].addr + placement.offset + (address - section.addr);
+            let address =
+                sections[placement.out_sec.index()].addr + placement.offset + (address - object.sections[index].addr);
             let offset = address.wrapping_sub(base);
             if let Ok(offset) = u32::try_from(offset) {
                 entries.push((offset, length, kind));

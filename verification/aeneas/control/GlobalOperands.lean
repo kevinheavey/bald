@@ -2,8 +2,9 @@ import GlobalEffects
 import Operands
 
 /-! Check the arguments of the resolver and the path from its
-winning SymbolRef to a section placement. The promoted constants
-for the two comparisons come from separate ULLBC bodies. -/
+winning SymbolRef to placed_section and unwind_section, which
+GlobalValues reads in a translation of their own. The promoted constant
+for DROPPED comes from a separate ULLBC body. -/
 open Aeneas.Control Aeneas.Control.Data Observe Control_bald_layout_assign_values
 namespace GlobalEffects.Inputs
 
@@ -38,46 +39,30 @@ def target (x y : String) :=
 def arguments (t : Table) := writes t [
   (0,"_4",.use (.move "_3.0" .other)), (0,"_5",.use (.move "_3.1" .other))]
 
+def helper (name : String) := "bald_layout_assign_values::" ++ name
+
 def lookup (t : Table) := arguments t && writes t [
   (0,"_6",.other "&(*(*_1).layout).sections.outsecs"), (0,"_7",.other "&(*(*_1).layout).sections.placements"),
   (0,"_8",.other "&(*(*_1).layout).sections.merge"), (0,"_9",.other "&(*(*_1).layout).synthetic.iplt"),
-  (1,"_11",.use (.copy sectionRef .other)), (1,"_14",.use (.copy "_11.file" .other)),
-  (1,"_13",indexOf "File" "_14"), (2,"_12",.other "&(*(*_1).files)[copy _13]"),
-  (2,"_17",.use (.copy "_11.sym" .other)), (2,"_16",indexOf "Symbol" "_17"),
-  (3,"_15",.other "&(*(*(*_12)).symbols)[copy _16]"), (3,"_20",.other "&(*(*_12))"),
-  (3,"_22",.use (.copy "_11.sym" .other)), (3,"_21",indexOf "Symbol" "_22"),
-  (4,"_19",.call "bald_input_types::{bald_input_types::ObjectFile<'link>}::sym_real_section"
-    [.move "_20" .other,.move "_21" .usize]),
-  (5,"_24",.other "&(*_7)"), (5,"_25",.other "&_11.file"),
-  (5,"_18",.call (option ++ "and_then") [.move "_19" .other,.move "_23" .other]),
-  (8,"_33",.use (.copy "_18" .other)),
-  (8,"_32",.call (option ++ "is_some_and") [.move "_33" .other,.move "_34" .other]),
-  (12,"_37",.use (.copy "(_18 as variant core::option::Option::Some)._0.0" .other)),
-  (12,"_38",.use (.copy "(_18 as variant core::option::Option::Some)._0.1" .other)),
-  (12,"_40",.other "&(*_38).out_sec"), (12,"_41",.other "&(*_868)"), (12,"_39",target "_40" "_41")] &&
-  captures t 5 "_23" (general ++ "{closure}<") [.move "_24" .other,.move "_25" .other] &&
-  captures t 8 "_34" (general ++ "{closure#2}<") [] &&
-  promoted t 12 "_868" "{promoted_const#23}"
-
-def placed (t : Table) := writes t [
-  (0,"_3",.use (.move "_2.0" .other)), (0,"_7",.other "&(*_1._0)"),
-  (0,"_9",.use (.copy "(*_1._1)" .other)), (0,"_8",indexOf "File" "_9"),
-  (1,"_6",.call indexing [.move "_7" .other,.move "_8" .usize]),
-  (2,"_5",.other "&(*(*_6)) with_metadata(read (*_6).metadata)"),
-  (2,"_11",.use (.copy "_3" .other)), (2,"_10",indexOf "Section" "_11"),
-  (3,"_4",.call "core::slice::{[T]}::get" [.move "_5" .other,.move "_10" .usize]),
-  (4,"_13",.other "&_3"), (4,"_0",.call (option ++ "map") [.move "_4" .other,.move "_12" .other])] &&
-  captures t 4 "_12" (general ++ "{closure}::{closure}<") [.move "_13" .other]
-
-def pair (t : Table) := writes t [
-  (0,"_3",.use (.move "_2.0" .other)), (0,"_4",.use (.copy "(*_1._0)" .other)),
-  (0,"_5",.use (.copy "_3" .other))] &&
-  captures t 0 "_0" "()<bald_input_types::SectionId, &" [.move "_4" .other,.move "_5" .other]
+  (1,"_10",.use (.copy sectionRef .other)), (1,"_13",.use (.copy "_10.file" .other)),
+  (1,"_12",indexOf "File" "_13"), (2,"_11",.other "&(*(*_1).files)[copy _12]"),
+  (2,"_16",.use (.copy "_10.sym" .other)), (2,"_15",indexOf "Symbol" "_16"),
+  (3,"_14",.other "&(*(*(*_11)).symbols)[copy _15]"), (3,"_18",.other "&(*_11)"),
+  (3,"_19",.use (.copy "_10" .other)), (3,"_22",.other "&(*_7)"),
+  (3,"_24",.use (.copy "_10.file" .other)), (3,"_23",indexOf "File" "_24"),
+  (4,"_21",.call indexing [.move "_22" .other,.move "_23" .usize]),
+  (5,"_20",.other "&(*(*_21)) with_metadata(read (*_21).metadata)"),
+  (5,"_17",.call (helper "placed_section") [.move "_18" .other,.move "_19" .other,.move "_20" .other]),
+  (7,"_30",.use (.copy "_17" .other)),
+  (7,"_29",.call (option ++ "is_some_and") [.move "_30" .other,.move "_31" .other]),
+  (10,"_35",.use (.copy "_17" .other)), (10,"_34",.call (helper "unwind_section") [.move "_35" .other]),
+  (12,"_36",.use (.copy "(_34 as variant core::option::Option::Some)._0" .other))] &&
+  captures t 7 "_31" (general ++ "{closure}<") []
 
 def dropped (t : Table) := writes t [
   (0,"_3",.use (.move "_2.0" .other)), (0,"_4",.use (.copy "_3.1" .other)),
   (0,"_5",.other "&(*_4).out_sec"), (0,"_6",.other "&(*_7)"), (0,"_0",target "_5" "_6")] &&
-  promoted t 0 "_7" "{closure#2}::{promoted_const}"
+  promoted t 0 "_7" "{closure}::{promoted_const}"
 
 def constant (name : String) (t : Table) := writes t [
   (0,"_1",.use (.read ("bald_layout_placement::" ++ name) .other)), (0,"_0",.other "&_1")]
@@ -88,10 +73,8 @@ def straight (p : Program) (last : Nat) :=
     (p[i]?.join.map Block.exit) == expected
 
 def placement : Bool :=
-  lookup data_fn_general && placed data_fn_placed && pair data_fn_pair && dropped data_fn_dropped &&
-  constant "EH_FRAME_SEC" data_fn_eh && constant "DROPPED" data_fn_discard &&
-  straight fn_placed 5 && straight fn_pair 0 && straight fn_dropped 1 &&
-  straight fn_eh 0 && straight fn_discard 0
+  lookup data_fn_general && dropped data_fn_dropped && constant "DROPPED" data_fn_discard &&
+  straight fn_dropped 1 && straight fn_discard 0
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000

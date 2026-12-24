@@ -68,7 +68,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("--hash-style=") || s.starts_with("-hash-style=") => {
             layout.hash_style = parse_hash_style(s.split_once('=').unwrap().1)?;
         }
-        s if s.starts_with("--sysroot=") => state.elf_link.args.sysroot = Some(PathBuf::from(&s["--sysroot=".len()..])),
         s if s.starts_with("-dynamic-linker=") => {
             layout.dynamic_linker = s["-dynamic-linker=".len()..].to_string();
             layout.dynamic_linker_given = true;
@@ -125,18 +124,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 .add_str_for(&s["--export-dynamic-symbol=".len()..], state.common.mode.lld())?;
             state.elf_dynamic.dynamic_list_explicit = true;
         }
-        s if s.starts_with("--wrap=") => dynamic.wrap.push(s["--wrap=".len()..].to_string()),
         s if s.starts_with("--undefined=") => dynamic.undefined.push(s["--undefined=".len()..].into()),
-        s if s.starts_with("--require-defined=") => {
-            let name = s["--require-defined=".len()..].to_string();
-            dynamic.require_defined.push(name.clone());
-            dynamic.undefined.push(name.into());
-        }
         s if s.starts_with("--exclude-libs=") => {
             dynamic.exclude_libs.extend(s["--exclude-libs=".len()..].split([',', ':']).map(str::to_string));
         }
-        s if s.starts_with("-init=") => state.common.args.init = Some(s["-init=".len()..].to_string()),
-        s if s.starts_with("-fini=") => state.elf_link.args.fini = Some(s["-fini=".len()..].to_string()),
         s if s.starts_with("--defsym=") => push_defsym(
             state.elf_dynamic,
             &s["--defsym=".len()..],
@@ -150,17 +141,19 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             // GNU ld compares the mode ignoring case.
             let lowered = (!state.common.mode.lld()).then(|| value.to_ascii_lowercase());
             layout.compress_debug = match lowered.as_deref().unwrap_or(value) {
-                "zlib" => DebugCompress::Zlib,
                 // gold and GNU ld spell gABI zlib `zlib-gabi`, and the GNU-style
                 // --help lists it; only the ld.lld name rejects it, as LLD does.
-                "zlib-gabi" if !state.common.llvm_grammar => DebugCompress::Zlib,
+                "zlib-gabi" if state.common.llvm_grammar => {
+                    bail!("unsupported --compress-debug-sections mode: {value}")
+                }
                 "zlib-gnu" if !state.common.mode.lld() => {
                     diagnostics.warn(format_args!("--compress-debug-sections=zlib-gnu: writing zlib-gabi sections"));
                     DebugCompress::Zlib
                 }
-                "zstd" => DebugCompress::Zstd,
-                "none" => DebugCompress::None,
-                _ => bail!("unsupported --compress-debug-sections mode: {value}"),
+                known => match bald_args_tables::choice::compression(known) {
+                    Some(style) => style,
+                    None => bail!("unsupported --compress-debug-sections mode: {value}"),
+                },
             };
         }
         s if s == "--sort-section" || s.starts_with("--sort-section=") => {
@@ -185,12 +178,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 other => bail!("--sort-section: expected name or alignment, got `{other}'"),
             };
         }
-        s if s.starts_with("-rpath=") => state.common.args.rpath.push(s["-rpath=".len()..].to_string()),
-        s if s.starts_with("--rpath=") => state.common.args.rpath.push(s["--rpath=".len()..].to_string()),
-        s if s.starts_with("-rpath-link=") || s.starts_with("--rpath-link=") => {
-            dynamic.rpath_link.push(s.split_once('=').unwrap().1.to_string());
-        }
-        s if s.starts_with("-soname=") => state.common.args.soname = Some(s["-soname=".len()..].to_string()),
         // Under the ld.lld name LLD's grammar holds, which refuses it; the
         // GNU-style names take it as --image-base (gold PR 13162).
         s if state.common.llvm_grammar && (s == "-Ttext-segment" || s.starts_with("-Ttext-segment=")) => {
@@ -245,7 +232,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 .unwrap_or(&s["-T".len()..]);
             apply_script(&mut state, path, s.starts_with("--default-script="))?;
         }
-        s if s.starts_with("--soname=") => state.common.args.soname = Some(s["--soname=".len()..].to_string()),
         s if s.starts_with("-h") && s.len() > 2 => state.common.args.soname = Some(s[2..].to_string()),
         s if s.starts_with("-F") => {
             state.macho.framework_dirs.push(PathBuf::from(&s[2..]));

@@ -66,11 +66,13 @@ const MAX_DEPTH: usize = 128;
 /// LLVM ends without a diagnostic leaves the next document no root, which
 /// fails the stub as it fails LLVM's YAMLIO.
 fn documents(text: &str) -> Result<Vec<(Arc<Node>, u32)>> {
+    // More than the text's own scalars take, and 64 MiB for aliased ones.
+    let mut room = 33 * text.len() + (64 << 20);
     let mut stream = Stream::new(text).with_max_depth_of::<MAX_DEPTH>();
     let mut documents = Vec::new();
     while stream.next_document() {
         let root = stream.root();
-        let node = tree(&mut stream, root, &mut HashMap::new());
+        let node = tree(&mut stream, root, &mut HashMap::new(), &mut room);
         if let Some(error) = stream.error() {
             bail!("invalid text stub YAML: {error}");
         }
@@ -94,22 +96,29 @@ fn documents(text: &str) -> Result<Vec<(Arc<Node>, u32)>> {
 
 /// A node's tree; None after a YAML error or an alias to no complete node.
 /// An anchor names its node once the node is complete, so an alias can never
-/// form a cycle, nor be expanded repeatedly.
+/// form a cycle, nor be expanded repeatedly. Each scalar takes up `room` again
+/// for every alias that reaches it: whoever reads the tree copies it each time.
 fn tree<'a>(
     stream: &mut Stream<'a>,
     node: Option<NodeId>,
-    anchors: &mut HashMap<&'a str, Arc<Node>>,
+    anchors: &mut HashMap<&'a str, (Arc<Node>, usize)>,
+    room: &mut usize,
 ) -> Option<Arc<Node>> {
     let node = node?;
+    let before = *room;
     let tree = match stream.kind(node) {
         NodeKind::Null => Arc::new(Node::Null),
         NodeKind::Scalar => Arc::new(Node::Scalar(stream.scalar(node)?.into_owned())),
         NodeKind::BlockScalar => Arc::new(Node::Scalar(stream.block_scalar(node)?.to_owned())),
-        NodeKind::Alias => return anchors.get(stream.raw(node)?).cloned(),
+        NodeKind::Alias => {
+            let (tree, size) = anchors.get(stream.raw(node)?)?.clone();
+            *room = room.checked_sub(size)?;
+            return Some(tree);
+        }
         NodeKind::Sequence => {
             let mut entries = Vec::new();
             while let Some(entry) = stream.next(node) {
-                entries.push(tree(stream, Some(entry), anchors)?);
+                entries.push(tree(stream, Some(entry), anchors, room)?);
             }
             Arc::new(Node::Sequence(entries))
         }
@@ -117,17 +126,20 @@ fn tree<'a>(
             let mut pairs = Vec::new();
             while let Some(entry) = stream.next(node) {
                 let key = stream.key(entry);
-                pairs.push(tree(stream, key, anchors)?);
+                pairs.push(tree(stream, key, anchors, room)?);
                 let value = stream.value(entry);
-                pairs.push(tree(stream, value, anchors)?);
+                pairs.push(tree(stream, value, anchors, room)?);
             }
             Arc::new(Node::Mapping(pairs))
         }
         NodeKind::KeyValue => return None,
     };
+    if let Node::Scalar(text) = tree.as_ref() {
+        *room = room.checked_sub(32 + text.len())?;
+    }
     let anchor = stream.anchor(node);
     if !anchor.is_empty() {
-        anchors.insert(anchor, Arc::clone(&tree));
+        anchors.insert(anchor, (Arc::clone(&tree), before - *room));
     }
     Some(tree)
 }
@@ -246,13 +258,12 @@ pub fn as_json_with_policy(
     let documents = documents(text)?;
     ensure!(!documents.is_empty(), "text stub has no documents");
     let mut libraries = Vec::new();
-    for (index, (node, initial_version)) in documents.into_iter().enumerate() {
+    for (index, (node, format)) in documents.into_iter().enumerate() {
         ensure!(matches!(node.as_ref(), Node::Mapping(_)), "text stub expected document mapping");
-        let format = node
-            .get("tbd-version")
-            .map(|n| n.scalar()?.parse::<u32>().context("invalid tbd-version"))
-            .transpose()?
-            .unwrap_or(initial_version);
+        // As TAPI, which takes any number here, the tag alone says the format.
+        if let Some(version) = node.get("tbd-version") {
+            version.scalar()?.parse::<u32>().context("invalid tbd-version")?;
+        }
         node.validate_keys(format, Ok(Section::Root))?;
         let selected = targets(&node)?;
         let install = node.get("install-name").context("text stub has no install-name")?.scalar()?;
@@ -312,13 +323,8 @@ pub fn as_json_with_policy(
                             );
                         }
                     }
-                    data.as_object_mut()
-                        .unwrap()
-                        .entry(to)
-                        .or_insert_with(|| json!([]))
-                        .as_array_mut()
-                        .unwrap()
-                        .extend(names);
+                    let list = data.as_object_mut().unwrap().entry(to).or_insert_with(|| json!([]));
+                    list.as_array_mut().unwrap().extend(names);
                 }
                 let selected = targets(entry)?;
                 symbols.push(json!({"targets": selected, "data": data}));

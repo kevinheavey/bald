@@ -131,7 +131,7 @@ pub struct Classified<'link> {
 }
 
 /// Classify every section of an object under the storage's policies.
-#[inline]
+#[inline(always)]
 pub fn classify_object<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -256,7 +256,7 @@ fn classify_range(
             summary.link_order_sections.push(index as u32);
         }
         summary.unknown_alloc_type |= bald_section_class::unknown_input_type(shdr.sh_type, shdr.sh_flags, inputs.lld);
-        if inputs.lld && shdr.sh_flags & SHF_LINK_ORDER != 0 && shdr.sh_link as usize >= sections.len() {
+        if shdr.sh_flags & SHF_LINK_ORDER != 0 && shdr.sh_link as usize >= sections.len() {
             return Err(msg(format!("{name}: SHF_LINK_ORDER section has invalid sh_link {}", { shdr.sh_link })));
         }
         if inputs.gc_names && class.gc_candidate(shdr) {

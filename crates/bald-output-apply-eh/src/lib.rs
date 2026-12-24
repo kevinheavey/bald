@@ -1,9 +1,9 @@
 use anyhow::Result;
-use bald_binary_read::endian::{ByteOrder, Order};
 use bald_binary_write::signed32;
 use bald_eh_frame_hdr::Far;
 use bald_eh_frame_policy::errors::{absolute_in_pic, range_error};
 use bald_eh_frame_runs::relocs::Cursor;
+use bald_eh_frame_runs::stores::{self, Relocate, Store};
 use bald_eh_frame_runs::{Fault, Records, Render, in_order};
 use bald_elf_abi::Rela;
 use bald_elf_types::Arch;
@@ -197,6 +197,203 @@ impl<'c, 'a, 'b, 'link, const BE: bool, const REPLAY: bool, const EXTENDED: bool
         }
     }
 }
+/// The relocated fields of one record.
+struct Fields<'c, 'a, 'b, 'link, const BE: bool, const EXTENDED: bool> {
+    context: &'c FragContext<'a, 'b, 'link>,
+    record: usize,
+    frag: &'c Frag,
+    obj: &'c ObjectFile<'link>,
+    relas: Relocations<'c>,
+    values: &'c [SymbolValue],
+    symbol_flags: &'c [u8],
+    /// The length of the input record.
+    len: usize,
+    /// The record before its relocations.
+    bytes: &'c [u8],
+    rewrite: Option<&'c bald_eh_frame_rewrite::Record>,
+    frag_addr: u64,
+    last_kind: &'c mut (u32, Option<Field>),
+}
+impl<const BE: bool, const EXTENDED: bool> Relocate for Fields<'_, '_, '_, '_, BE, EXTENDED> {
+    type Error = Halt;
+
+    // Part of the loop in `write_run`.
+    #[inline(always)]
+    fn store(&mut self, row: usize, out: &[u8]) -> Result<Store, Halt> {
+        let Self { frag, obj, bytes, values, symbol_flags, rewrite, frag_addr, .. } = *self;
+        let layout = self.context.layout;
+        let rela = self.relas.at(row);
+        // A relocatable link neutralizes references from discarded
+        // COMDAT copies with type zero, NONE on every supported ELF
+        // architecture; skip it before classification and symbol indexing.
+        let rtype = rela.rtype();
+        if rtype == 0 {
+            return Ok(Store::Nothing);
+        }
+        // Cache raw classification only: later GNU PIC conversion is fragment-specific.
+        if self.last_kind.0 != rtype {
+            *self.last_kind = (rtype, eh_reloc_kind::<EXTENDED>(layout.arch, rtype, layout.lld));
+        }
+        let Some(kind) = self.last_kind.1 else {
+            // `as --relax` marks alignment and labels here too (C++ from
+            // `sh4-linux-gnu-gcc -mrelax`); a marker holds no value.
+            if matches!(layout.arch, Arch::Sh4 | Arch::Sh4Be) && bald_elf_sh4::relaxation_marker(rtype) {
+                return Ok(Store::Nothing);
+            }
+            // The caller renders this record again, from its input, and all after it.
+            if !EXTENDED
+                && layout.arch == Arch::X86_64
+                && (rtype == bald_elf_types::R_X86_64_PC16 || rtype == bald_elf_types::R_X86_64_GOTPCREL && !layout.lld)
+            {
+                return Err(Halt::Extend(self.record));
+            }
+            return Err(Halt::Failed(bald_error::unsupported(format!(
+                "{}: unsupported relocation {} in .eh_frame",
+                obj.name,
+                bald_elf_reloc_names::rtype_name(layout.arch, rela.rtype())
+            ))));
+        };
+        // A relocation can still overrun the end of its record; reject
+        // anything that would write out of bounds.
+        let rel = match rela.r_offset.checked_sub(frag.in_off as u64) {
+            Some(r) if (r as usize) + kind.width() <= self.len => r as usize,
+            _ => {
+                return Err(Halt::Failed(
+                    bald_error::message(
+                        bald_error_core::ErrorKind::InvalidInput,
+                        format!("{}: .eh_frame relocation offset out of range", obj.name),
+                    )
+                    .into_anyhow(),
+                ));
+            }
+        };
+        let original_rel = rel;
+        let rel = rewrite.map_or(rel, |r| r.offset(rel));
+        let symbol = InputSymbolId::new(frag.section.file(), SymbolId::from_u32(rela.sym()));
+        let si = symbol.sym.index();
+        if si >= values.len() {
+            return Err(Halt::Failed(
+                bald_error::message(
+                    bald_error_core::ErrorKind::InvalidInput,
+                    format!("{}: an .eh_frame relocation names symbol {si}, past its symbol table", obj.name),
+                )
+                .into_anyhow(),
+            ));
+        }
+        let Field::Value(mut kind) = kind else {
+            let p = frag_addr.wrapping_add(rel as u64);
+            let target = bald_reloc::got_target(obj, layout.resolution, symbol)?;
+            let slot = layout.got_addr.wrapping_add(layout.got.offset_of(bald_got_key::GotEntry::Addr(target))?);
+            let value = slot.wrapping_add_signed(rela.r_addend).wrapping_sub(p) as i64;
+            return Ok(Store::Word(rel, signed32(value).ok_or_else(|| range_error(layout.arch, obj, &rela))?));
+        };
+        let converted = rewrite.is_some_and(|r| r.relative(original_rel))
+            && kind.absolute()
+            && kind.width() == layout.arch.word_size() as usize;
+        let unsigned = converted && rewrite.is_some_and(|r| !r.signed);
+        if converted {
+            kind = match kind.width() {
+                8 => EhReloc::Pc64,
+                4 if layout.arch.is_32bit() => EhReloc::PcWrap32,
+                4 => EhReloc::Pc32,
+                _ => EhReloc::Pc16,
+            };
+        }
+        let s = values[si]
+            .get(symbol_flags[si])
+            .ok_or_else(|| bald_error::resolution(format!("{}: undefined symbol in .eh_frame relocation", obj.name)))?;
+        if !converted
+            && !layout.lld
+            && layout.pic
+            && bald_eh_frame_policy::absolute_cfi(obj.e_machine, rela.rtype())
+            && !(layout.arch.is_ppc64() && s == 0 && layout.imported(obj, symbol))
+        {
+            let (value, addend) = layout.section_target(obj, symbol, s, rela.r_addend)?;
+            let value = value.wrapping_add_signed(addend);
+            return Ok(if kind.width() == 8 { Store::Long(rel, value) } else { Store::Word(rel, value as u32) });
+        }
+        // An import has an address in the image only if the scan asked
+        // for one (a canonical PLT entry, a copy); without it the field
+        // would point at zero.
+        if s == 0 && layout.imported(obj, symbol) {
+            if layout.arch.is_ppc64()
+                && matches!(kind, EhReloc::Abs64)
+                && let Some((encoding, pointer)) = bald_eh_personality::absolute(bytes)
+                && pointer == rel
+            {
+                let global = layout.resolution.file_globals[frag.section.file().index()][si - obj.first_global];
+                let target = bald_got_key::GotTarget::Global(global);
+                let slot = layout.got_addr + layout.got.address_offset(target, rela.r_addend)?;
+                // DW_EH_PE_indirect | pcrel | sdata8, preserving CIE size.
+                return Ok(Store::Pointer {
+                    encoding: (encoding, 0x9c),
+                    value: (rel, slot.wrapping_sub(frag_addr + rel as u64)),
+                });
+            }
+            return Err(Halt::Failed(bald_error::internal(format!(
+                "internal error: {}: .eh_frame refers to `{}`, which a shared library \
+                 defines, and the link gave it no address",
+                obj.name,
+                obj.sym_display_name(si)
+            ))));
+        }
+        let (s, a) = layout.section_target(obj, symbol, s, rela.r_addend)?;
+        let p = frag_addr.wrapping_add(rel as u64);
+        // The scan refused globals an absolute field cannot hold in a
+        // PIC image, where nothing relocates .eh_frame; locals are left
+        // to here, where every field is classified anyway.
+        if kind.absolute() && layout.pic {
+            let converted = rel == 8
+                && matches!(frag.kind, FragKind::Fde { cie, .. }
+                if matches!(layout.eh.frags[cie.index()].kind, FragKind::Cie { relative_at: 1.. }));
+            if converted {
+                kind = if kind.width() == 8 { EhReloc::Pc64 } else { EhReloc::PcWrap32 };
+            } else if si < obj.first_global || !layout.lld {
+                absolute_in_pic(layout.arch, obj, &rela)?;
+            }
+        }
+        // Naming the common kinds again lets the compiler choose once
+        // for both the value and the store.
+        let value =
+            |kind: EhReloc, unsigned| kind.value(s, a, p, unsigned).ok_or_else(|| range_error(layout.arch, obj, &rela));
+        Ok(match kind {
+            EhReloc::Abs64 => Store::Long(rel, value(EhReloc::Abs64, false)?),
+            EhReloc::Pc64 => Store::Long(rel, value(EhReloc::Pc64, false)?),
+            EhReloc::Pc32 => Store::Word(rel, value(EhReloc::Pc32, unsigned)? as u32),
+            EhReloc::Pc16 => {
+                if !EXTENDED {
+                    return Err(Halt::Failed(literal("internal .eh_frame extension dispatch mismatch")));
+                }
+                let unsigned = unsigned || rel == 8 && matches!(frag.kind, FragKind::Fde { pc_enc: 0x12, .. });
+                Store::Half(rel, value(EhReloc::Pc16, unsigned)? as u16)
+            }
+            EhReloc::Abs16 => Store::Half(rel, value(EhReloc::Abs16, false)? as u16),
+            EhReloc::PcWrap32 | EhReloc::Unsigned32 | EhReloc::Abs32S | EhReloc::Abs32 | EhReloc::Wrap32 => {
+                Store::Word(rel, value(kind, false)? as u32)
+            }
+            // riscv in-place label-difference arithmetic (ADD/SUB/SET at a
+            // byte width; SET6/SUB6 touch only the low 6 bits).
+            EhReloc::Rv(kind, w) => {
+                let v = s.wrapping_add_signed(a);
+                let cur = bald_elf_byteorder::read(out, rel, w, BE).unwrap_or(0);
+                let res = match kind {
+                    RvKind::Add => cur.wrapping_add(v),
+                    RvKind::Sub => cur.wrapping_sub(v),
+                    RvKind::Set => v,
+                    RvKind::Set6 => (cur & !0x3f) | (v & 0x3f),
+                    RvKind::Sub6 => (cur & !0x3f) | (cur.wrapping_sub(v) & 0x3f),
+                    RvKind::Add6 => (cur & !0x3f) | (cur.wrapping_add(v) & 0x3f),
+                };
+                match w {
+                    1 => Store::Byte(rel, res as u8),
+                    2 => Store::Half(rel, res as u16),
+                    4 => Store::Word(rel, res as u32),
+                    _ => Store::Long(rel, res),
+                }
+            }
+        })
+    }
+}
 impl<const BE: bool, const REPLAY: bool, const EXTENDED: bool> Render
     for Renderer<'_, '_, '_, '_, BE, REPLAY, EXTENDED>
 {
@@ -209,7 +406,6 @@ impl<const BE: bool, const REPLAY: bool, const EXTENDED: bool> Render
     // Part of the loop in `write_run`, which is its only caller for a link.
     #[inline(always)]
     fn render(&mut self, record: usize, out: &mut [u8]) -> Result<(), Halt> {
-        let (write32, write64) = (Order::<BE>::put_at::<u32>, Order::<BE>::put_at::<u64>);
         let FragContext { files, layout, osec, recording } = *self.context;
         let collect_fdes = self.collect_fdes;
         let frag = &self.frags[record];
@@ -240,187 +436,29 @@ impl<const BE: bool, const REPLAY: bool, const EXTENDED: bool> Render
         let rewrite = if EXTENDED { layout.eh.rewrite_record(frag.out_off) } else { None };
         let bytes = rewrite.map_or(original, |r| r.bytes.as_slice());
         let frag_addr = osec.addr + layout.eh.base + frag.out_off;
-        out.copy_from_slice(bytes);
-        if let FragKind::Cie { relative_at: at @ 1.. } = frag.kind {
-            out[at as usize] = if obj.elf32 { 0x1b } else { 0x1c };
-        }
         let start = u64::from(frag.in_off);
         let (first_rela, next_rela) =
             self.cursor.take(&bald_eh_frame::RelocOffsets(relas), start, start + u64::from(frag.len));
         let fragment_relas = relas.slice(first_rela..next_rela);
-        for rela in fragment_relas {
-            // A relocatable link neutralizes references from discarded
-            // COMDAT copies with type zero, NONE on every supported ELF
-            // architecture; skip it before classification and symbol indexing.
-            let rtype = rela.rtype();
-            if rtype == 0 {
-                continue;
-            }
-            // Cache raw classification only: later GNU PIC conversion is fragment-specific.
-            if self.last_kind.0 != rtype {
-                self.last_kind = (rtype, eh_reloc_kind::<EXTENDED>(layout.arch, rtype, layout.lld));
-            }
-            let Some(kind) = self.last_kind.1 else {
-                // `as --relax` marks alignment and labels here too (C++ from
-                // `sh4-linux-gnu-gcc -mrelax`); a marker holds no value.
-                if matches!(layout.arch, Arch::Sh4 | Arch::Sh4Be) && bald_elf_sh4::relaxation_marker(rtype) {
-                    continue;
-                }
-                // The caller renders this record again, from its input, and all after it.
-                if !EXTENDED
-                    && layout.arch == Arch::X86_64
-                    && (rtype == bald_elf_types::R_X86_64_PC16
-                        || rtype == bald_elf_types::R_X86_64_GOTPCREL && !layout.lld)
-                {
-                    return Err(Halt::Extend(record));
-                }
-                return Err(Halt::Failed(bald_error::unsupported(format!(
-                    "{}: unsupported relocation {} in .eh_frame",
-                    obj.name,
-                    bald_elf_reloc_names::rtype_name(layout.arch, rela.rtype())
-                ))));
-            };
-            // A relocation can still overrun the end of its record; reject
-            // anything that would write out of bounds.
-            let rel = match rela.r_offset.checked_sub(frag.in_off as u64) {
-                Some(r) if (r as usize) + kind.width() <= original.len() => r as usize,
-                _ => {
-                    return Err(Halt::Failed(
-                        bald_error::message(
-                            bald_error_core::ErrorKind::InvalidInput,
-                            format!("{}: .eh_frame relocation offset out of range", obj.name),
-                        )
-                        .into_anyhow(),
-                    ));
-                }
-            };
-            let original_rel = rel;
-            let rel = rewrite.map_or(rel, |r| r.offset(rel));
-            let symbol = InputSymbolId::new(frag.section.file(), SymbolId::from_u32(rela.sym()));
-            let si = symbol.sym.index();
-            if si >= values.len() {
-                return Err(Halt::Failed(
-                    bald_error::message(
-                        bald_error_core::ErrorKind::InvalidInput,
-                        format!("{}: an .eh_frame relocation names symbol {si}, past its symbol table", obj.name),
-                    )
-                    .into_anyhow(),
-                ));
-            }
-            let Field::Value(mut kind) = kind else {
-                let p = frag_addr.wrapping_add(rel as u64);
-                let target = bald_reloc::got_target(obj, layout.resolution, symbol)?;
-                let slot = layout.got_addr.wrapping_add(layout.got.offset_of(bald_got_key::GotEntry::Addr(target))?);
-                let value = slot.wrapping_add_signed(rela.r_addend).wrapping_sub(p) as i64;
-                write32(out, rel, signed32(value).ok_or_else(|| range_error(layout.arch, obj, &rela))?);
-                continue;
-            };
-            let converted = rewrite.is_some_and(|r| r.relative(original_rel))
-                && kind.absolute()
-                && kind.width() == layout.arch.word_size() as usize;
-            let unsigned = converted && rewrite.is_some_and(|r| !r.signed);
-            if converted {
-                kind = match kind.width() {
-                    8 => EhReloc::Pc64,
-                    4 if layout.arch.is_32bit() => EhReloc::PcWrap32,
-                    4 => EhReloc::Pc32,
-                    _ => EhReloc::Pc16,
-                };
-            }
-            let s = values[si].get(symbol_flags[si]).ok_or_else(|| {
-                bald_error::resolution(format!("{}: undefined symbol in .eh_frame relocation", obj.name))
-            })?;
-            if !converted
-                && !layout.lld
-                && layout.pic
-                && bald_eh_frame_policy::absolute_cfi(obj.e_machine, rela.rtype())
-                && !(layout.arch.is_ppc64() && s == 0 && layout.imported(obj, symbol))
-            {
-                let (value, addend) = layout.section_target(obj, symbol, s, rela.r_addend)?;
-                let value = value.wrapping_add_signed(addend);
-                if kind.width() == 8 {
-                    write64(out, rel, value);
-                } else {
-                    write32(out, rel, value as u32);
-                }
-                continue;
-            }
-            // An import has an address in the image only if the scan asked
-            // for one (a canonical PLT entry, a copy); without it the field
-            // would point at zero.
-            if s == 0 && layout.imported(obj, symbol) {
-                if layout.arch.is_ppc64()
-                    && matches!(kind, EhReloc::Abs64)
-                    && let Some((encoding, pointer)) = bald_eh_personality::absolute(bytes)
-                    && pointer == rel
-                {
-                    let global = layout.resolution.file_globals[frag.section.file().index()][si - obj.first_global];
-                    let target = bald_got_key::GotTarget::Global(global);
-                    let slot = layout.got_addr + layout.got.address_offset(target, rela.r_addend)?;
-                    // DW_EH_PE_indirect | pcrel | sdata8, preserving CIE size.
-                    out[encoding] = 0x9c;
-                    write64(out, rel, slot.wrapping_sub(frag_addr + rel as u64));
-                    continue;
-                }
-                return Err(Halt::Failed(bald_error::internal(format!(
-                    "internal error: {}: .eh_frame refers to `{}`, which a shared library \
-                     defines, and the link gave it no address",
-                    obj.name,
-                    obj.sym_display_name(si)
-                ))));
-            }
-            let (s, a) = layout.section_target(obj, symbol, s, rela.r_addend)?;
-            let p = frag_addr.wrapping_add(rel as u64);
-            // The scan refused globals an absolute field cannot hold in a
-            // PIC image, where nothing relocates .eh_frame; locals are left
-            // to here, where every field is classified anyway.
-            if kind.absolute() && layout.pic {
-                let converted = rel == 8
-                    && matches!(frag.kind, FragKind::Fde { cie, .. }
-                    if matches!(layout.eh.frags[cie.index()].kind, FragKind::Cie { relative_at: 1.. }));
-                if converted {
-                    kind = if kind.width() == 8 { EhReloc::Pc64 } else { EhReloc::PcWrap32 };
-                } else if si < obj.first_global || !layout.lld {
-                    absolute_in_pic(layout.arch, obj, &rela)?;
-                }
-            }
-            // Naming the common kinds again lets the compiler choose once
-            // for both the value and the store.
-            let value = |kind: EhReloc, unsigned| {
-                kind.value(s, a, p, unsigned).ok_or_else(|| range_error(layout.arch, obj, &rela))
-            };
-            match kind {
-                EhReloc::Abs64 => write64(out, rel, value(EhReloc::Abs64, false)?),
-                EhReloc::Pc64 => write64(out, rel, value(EhReloc::Pc64, false)?),
-                EhReloc::Pc32 => write32(out, rel, value(EhReloc::Pc32, unsigned)? as u32),
-                EhReloc::Pc16 => {
-                    if !EXTENDED {
-                        return Err(Halt::Failed(literal("internal .eh_frame extension dispatch mismatch")));
-                    }
-                    let unsigned = unsigned || rel == 8 && matches!(frag.kind, FragKind::Fde { pc_enc: 0x12, .. });
-                    bald_elf_byteorder::write(out, rel, 2, BE, value(EhReloc::Pc16, unsigned)?);
-                }
-                EhReloc::Abs16 => bald_elf_byteorder::write(out, rel, 2, BE, value(EhReloc::Abs16, false)?),
-                EhReloc::PcWrap32 | EhReloc::Unsigned32 | EhReloc::Abs32S | EhReloc::Abs32 | EhReloc::Wrap32 => {
-                    write32(out, rel, value(kind, false)? as u32)
-                }
-                // riscv in-place label-difference arithmetic (ADD/SUB/SET at a
-                // byte width; SET6/SUB6 touch only the low 6 bits).
-                EhReloc::Rv(kind, w) => {
-                    let v = s.wrapping_add_signed(a);
-                    let cur = bald_elf_byteorder::read(out, rel, w, BE).unwrap_or(0);
-                    let res = match kind {
-                        RvKind::Add => cur.wrapping_add(v),
-                        RvKind::Sub => cur.wrapping_sub(v),
-                        RvKind::Set => v,
-                        RvKind::Set6 => (cur & !0x3f) | (v & 0x3f),
-                        RvKind::Sub6 => (cur & !0x3f) | (cur.wrapping_sub(v) & 0x3f),
-                        RvKind::Add6 => (cur & !0x3f) | (cur.wrapping_add(v) & 0x3f),
-                    };
-                    bald_elf_byteorder::write(out, rel, w, BE, res);
-                }
-            }
-        }
+        let mut fields = Fields::<BE, EXTENDED> {
+            context: self.context,
+            record,
+            frag,
+            obj,
+            relas: fragment_relas,
+            values,
+            symbol_flags,
+            len: original.len(),
+            bytes,
+            rewrite,
+            frag_addr,
+            last_kind: &mut self.last_kind,
+        };
+        let encoding = match frag.kind {
+            FragKind::Cie { relative_at: at @ 1.. } => Some((at as usize, if obj.elf32 { 0x1b } else { 0x1c })),
+            FragKind::Cie { relative_at: 0 } | FragKind::Fde { .. } => None,
+        };
+        stores::relocate::<BE, _>(&mut fields, 0, fragment_relas.len(), bytes, encoding, out)?;
         if let Some(converted) = rewrite {
             for &input in &converted.fields {
                 if fragment_relas.iter().any(|r| r.r_offset == u64::from(frag.in_off) + input as u64 && r.rtype() != 0)
@@ -447,7 +485,7 @@ impl<const BE: bool, const REPLAY: bool, const EXTENDED: bool> Render
             let cie_addr = osec.addr + layout.eh.base + layout.eh.frags[cie.index()].out_off;
             let delta = bald_output_eh_reloc::cie_pointer(frag_addr, cie_addr)
                 .ok_or_else(|| missing("FDE CIE pointer exceeds its 32-bit field"))?;
-            write32(out, 4, delta);
+            stores::link::<BE>(out, delta);
 
             // LLD only needs pc_begin for the header. Without it the CIE may
             // have an unknown augmentation. Keep GNU's validation unchanged.
