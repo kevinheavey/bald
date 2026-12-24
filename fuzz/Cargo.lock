@@ -4508,7 +4508,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-giant"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-codeview-types",
@@ -5969,7 +5969,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-args"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",

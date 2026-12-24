@@ -1078,7 +1078,7 @@ bald-pdb-msf = { path = "crates/bald-pdb-msf", version = "3.1.0" }
 bald-pdb-msf-write = { path = "crates/bald-pdb-msf-write", version = "6.0.0" }
 bald-pdb-sections = { path = "crates/bald-pdb-sections", version = "6.0.0" }
 bald-pdb-symbols = { path = "crates/bald-pdb-symbols", version = "9.0.0" }
-bald-pdb-type-giant = { path = "crates/bald-pdb-type-giant", version = "3.0.0" }
+bald-pdb-type-giant = { path = "crates/bald-pdb-type-giant", version = "4.0.0" }
 bald-pdb-type-index = { path = "crates/bald-pdb-type-index", version = "7.0.0" }
 bald-pdb-type-merge = { path = "crates/bald-pdb-type-merge", version = "8.0.0" }
 bald-pdb-type-parallel = { path = "crates/bald-pdb-type-parallel", version = "8.0.0" }
@@ -1564,7 +1564,7 @@ bald-wasm-archive-index = { path = "crates/bald-wasm-archive-index", version = "
 bald-wasm-archive-lto = { path = "crates/bald-wasm-archive-lto", version = "3.0.0" }
 bald-wasm-archive-prefetch = { path = "crates/bald-wasm-archive-prefetch", version = "5.0.0" }
 bald-wasm-archive-resolve = { path = "crates/bald-wasm-archive-resolve", version = "3.0.0" }
-bald-wasm-args = { path = "crates/bald-wasm-args", version = "7.0.0" }
+bald-wasm-args = { path = "crates/bald-wasm-args", version = "8.0.0" }
 bald-wasm-binary = { path = "crates/bald-wasm-binary", version = "8.1.0" }
 bald-wasm-code-relocs = { path = "crates/bald-wasm-code-relocs", version = "13.0.0" }
 bald-wasm-compress = { path = "crates/bald-wasm-compress", version = "15.0.0" }
