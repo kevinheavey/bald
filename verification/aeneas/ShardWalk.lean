@@ -30,10 +30,11 @@ structure Lawful (inst : Table (σ := σ) T) (on : Contents) (shows : T → Nat 
   excludes : ∀ t done f b, Inv t (some f.val) done → inst.excludes t f = ok b → b = on.leaves f.val
   number : ∀ t done f a o t', Inv t (some f.val) done → (f.val,a.val) ∉ done → inst.number t f a = ok (o,t') →
     o = on.at_ f.val a.val ∧ o.symbol.val < 2^32 ∧ shows t' = shows t ∧ Inv t' (some f.val) (done ++ [(f.val,a.val)])
-  /-- The first visit of a name makes a global that nothing defines. -/
-  global : ∀ t done f a id g back, Inv t (some f.val) done → inst.global t f a id = ok (g,back) →
-    (shows t (show Std.U32 from id).val = some g ∨ shows t (show Std.U32 from id).val = none ∧ Holds g start) ∧
-    ∀ g', Inv (back g') (some f.val) done ∧ shows (back g') = Function.update (shows t) (show Std.U32 from id).val (some g')
+  /-- The first visit of a name makes a global that nothing defines. A visit leaves the name of the global alone. -/
+  global : ∀ t done f a g back, Inv t (some f.val) done → (f.val,a.val) ∈ done → inst.global t f a (on.at_ f.val a.val).id = ok (g,back) →
+    let n := (show Std.U32 from (on.at_ f.val a.val).id).val
+    (shows t n = some g ∨ shows t n = none ∧ Holds g start) ∧
+    ∀ g' : Global (σ := σ), g'.name = g.name → Inv (back g') (some f.val) done ∧ shows (back g') = Function.update (shows t) n (some g')
 
 /-- The reports of a walk: the number of the name for each second definition. -/
 inductive Heard (inst : Report (σ := σ) R) : R → List Nat → R → Prop
@@ -131,7 +132,9 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
   obtain ⟨⟨g,back⟩,glob,ran⟩ := walk_bound ran
   obtain ⟨⟨hit,g1,s1,notes1⟩,step,ran⟩ := walk_bound ran
   obtain ⟨is,narrow,shown,inv1⟩ := laws.number _ _ _ _ _ _ inv new num
-  obtain ⟨start_,after⟩ := laws.global _ _ _ _ _ _ _ inv1 glob
+  rw [is] at glob
+  obtain ⟨start_,after⟩ := laws.global _ _ _ _ _ _ inv1 (by simp) glob
+  rw [← is] at start_ after
   rw [shown] at start_ after
   have here : f.val < 2^32 := lt_of_lt_of_le (List.getElem?_eq_some_iff.mp readf).1 few
   obtain ⟨id,idv⟩ : ∃ id, id = (show Std.U32 from o.id).val := ⟨_,rfl⟩
@@ -152,7 +155,7 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
       · rw [has] at some_; cases some_; exact ⟨c,clash,h,walk,report⟩
       · rw [has] at none_; cases none_
   obtain ⟨c,clash,holds,walk,report⟩ := before
-  obtain ⟨x,next,second,readx,holds',taken,told_⟩ := step_exact inputs.files f o.symbol file (maskOf inputs f.val) excludes o.wrapped g c holds
+  obtain ⟨x,next,second,readx,⟨holds',keeps⟩,taken,told_⟩ := step_exact inputs.files f o.symbol file (maskOf inputs f.val) excludes o.wrapped g c holds
     (steps_valid walk) inputs.policy
     (fun l x at_ => plain l file (List.mem_of_getElem? readf) x (List.mem_of_getElem? at_)) ⟨here,narrow⟩ o.id s notes _ step
   have seen : row inputs on (f.val,a.val) = some ⟨⟨(⟨BitVec.ofNat 32 f.val⟩ : Std.U32),(⟨BitVec.ofNat 32 o.symbol.val⟩ : Std.U32)⟩,
@@ -170,7 +173,7 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
   have finish (ids' : List Nat) (mine : ((clash || second) && !inputs.policy.allow_multiple_def) = true ↔ id ∈ ids') (others : ∀ n, n ≠ id → (n ∈ ids' ↔ n ∈ ids)) :
       ∀ n, Settles inputs on (shows (back g1)) (done ++ [(f.val,a.val)]) ids' n := by
     intro n
-    rw [(after g1).2]
+    rw [(after g1 keeps).2]
     by_cases e : n = id
     · subst e
       exact .inr ⟨g1,next,_,by simp,holds',more,mine⟩
@@ -189,13 +192,13 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
   | none =>
     have ran := walk_same ran
     subst ran
-    exact ⟨ids,(after g1).1,finish ids (by
+    exact ⟨ids,(after g1 keeps).1,finish ids (by
       rw [Bool.and_or_distrib_right,← told_]; simpa using report) (fun _ _ => Iff.rfl),heard⟩
   | some collision =>
     obtain ⟨r',told,ran⟩ := walk_bound ran
     have ran := walk_same ran
     subst ran
-    exact ⟨ids ++ [id],(after g1).1,finish _ (by
+    exact ⟨ids ++ [id],(after g1 keeps).1,finish _ (by
       rw [Bool.and_or_distrib_right,← told_]; simp) (fun n e => by simp [e]),.snoc id heard told⟩
 
 private theorem stop (lo hi : Std.Usize) (h : ¬ lo.val < hi.val) :
@@ -332,7 +335,8 @@ private theorem shard_loop (laws : Lawful inst on shows Inv) (plain : Plain inpu
     {ids : List Nat} (good : ∀ n, Settles inputs on (shows t) (places on lo.val) ids n) {s : Slice Std.U32} {notes : ShardNotes}
     {r0 r : R} (heard : Heard hears r0 ids r) {out : T × Slice Std.U32 × ShardNotes × R}
     (ran : walk_shard_loop inst hears inputs ⟨lo,hi⟩ inputs.policy t s notes r = ok out) :
-    ∃ ids', (∀ n, Settles inputs on (shows out.1) (places on hi.val) ids' n) ∧ Heard hears r0 ids' out.2.2.2 := by
+    ∃ ids', (∀ n, Settles inputs on (shows out.1) (places on hi.val) ids' n) ∧ Heard hears r0 ids' out.2.2.2 ∧
+      ∃ cur', Inv out.1 cur' (places on hi.val) := by
   induction n generalizing lo t cur ids s notes r with
   | zero =>
     have none_ : ¬ lo.val < hi.val := by omega
@@ -344,7 +348,7 @@ private theorem shard_loop (laws : Lawful inst on shows Inv) (plain : Plain inpu
     have ran := walk_same ran
     subst ran
     rw [show hi.val = lo.val by omega]
-    exact ⟨ids,good,heard⟩
+    exact ⟨ids,good,heard,cur,inv⟩
   | succ n ih =>
     have some_ : lo.val < hi.val := by omega
     obtain ⟨j,val,next⟩ := advance lo hi some_
@@ -367,12 +371,65 @@ private theorem shard_loop (laws : Lawful inst on shows Inv) (plain : Plain inpu
 /-- After the walk over a shard, each global is the result of the steps of
 exactly the symbols with its name, in order. A name without a symbol has no
 global. Without --allow-multiple-definition the reports
-name exactly the globals with a second strong definition. -/
+name exactly the globals with a second strong definition. What the table keeps
+true (`Inv`) still holds. -/
 theorem walk_exact (laws : Lawful inst on shows Inv) (plain : Plain inputs) (few : inputs.files.val.length ≤ 2^32)
     {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out) :
-    ∃ ids, (∀ n, Settles inputs on (shows out.1) (places on inputs.files.val.length) ids n) ∧ Heard hears r ids out.2.2.2 :=
+    ∃ ids, (∀ n, Settles inputs on (shows out.1) (places on inputs.files.val.length) ids n) ∧ Heard hears r ids out.2.2.2 ∧
+      ∃ cur, Inv out.1 cur (places on inputs.files.val.length) :=
   shard_loop laws plain few _ rfl (Nat.zero_le _) inv (fun n => .inl ⟨by simp [places],empty n,by simp⟩) .nil ran
 
 #print axioms walk_exact
+
+/-! ## The names of the globals -/
+
+/-- Every global has the name of its symbols. `called` says that a stored name is the one at a place. -/
+def Called (on : Contents) (called : Place → bald_global_name.ShortBytes (σ := σ) → Prop) (shown : Nat → Option (Global (σ := σ)))
+    (done : List Place) : Prop :=
+  ∀ n g, shown n = some g → ∃ p ∈ done, nameAt on p = n ∧ called p g.name
+
+/-- A table that takes the name of a new global from the symbol at hand keeps this true. -/
+theorem Lawful.named (laws : Lawful inst on shows Inv) {called : Place → bald_global_name.ShortBytes (σ := σ) → Prop}
+    (fresh : ∀ t f a g back, inst.global t f a (on.at_ f.val a.val).id = ok (g,back) →
+      shows t (show Std.U32 from (on.at_ f.val a.val).id).val = none → called (f.val,a.val) g.name) :
+    Lawful inst on shows fun t cur done => Inv t cur done ∧ Called on called (shows t) done where
+  enter t cur done f r t' inv ran := by
+    obtain ⟨a,b,c⟩ := laws.enter _ _ _ _ _ _ inv.1 ran
+    exact ⟨a,b,c,by rw [b]; exact inv.2⟩
+  excludes t done f b inv ran := laws.excludes _ _ _ _ inv.1 ran
+  number t done f a o t' inv new ran := by
+    obtain ⟨a,b,c,d⟩ := laws.number _ _ _ _ _ _ inv.1 new ran
+    refine ⟨a,b,c,d,fun n g some_ => ?_⟩
+    rw [c] at some_
+    obtain ⟨p,m,rest⟩ := inv.2 n g some_
+    exact ⟨p,List.mem_append_left _ m,rest⟩
+  global t done f a g back inv here ran := by
+    obtain ⟨old,after⟩ := laws.global _ _ _ _ _ _ inv.1 here ran
+    refine ⟨old,fun g' same => ?_⟩
+    obtain ⟨keeps,now⟩ := after g' same
+    refine ⟨⟨keeps,fun n h some_ => ?_⟩,now⟩
+    rw [now] at some_
+    by_cases e : n = (show Std.U32 from (on.at_ f.val a.val).id).val
+    · subst e
+      obtain rfl : g' = h := by simpa using some_
+      rw [same]
+      rcases old with some_ | ⟨none_,_⟩
+      · exact inv.2 _ _ some_
+      · exact ⟨_,here,rfl,fresh _ _ _ _ _ ran none_⟩
+    · rw [Function.update_of_ne e] at some_
+      exact inv.2 _ _ some_
+
+/-- After the walk, every global has the name of its symbols. -/
+theorem walk_named (laws : Lawful inst on shows Inv) (plain : Plain inputs) (few : inputs.files.val.length ≤ 2^32)
+    {called : Place → bald_global_name.ShortBytes (σ := σ) → Prop}
+    (fresh : ∀ t f a g back, inst.global t f a (on.at_ f.val a.val).id = ok (g,back) →
+      shows t (show Std.U32 from (on.at_ f.val a.val).id).val = none → called (f.val,a.val) g.name)
+    {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
+    {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out) :
+    Called on called (shows out.1) (places on inputs.files.val.length) := by
+  obtain ⟨_,_,_,_,named⟩ := walk_exact (laws.named fresh) plain few ⟨inv,fun n g h => by rw [empty n] at h; cases h⟩ empty ran
+  exact named.2
+
+#print axioms walk_named
 end bald_resolve_walk
