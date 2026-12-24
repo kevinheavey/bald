@@ -23,9 +23,13 @@ def symbolsOf (b : ByteArray) (t : Section) : List Nat :=
     | .ok table => table.rows.map (·.symbol)
     | .error _ => []
 
-/-- The table is for a loaded section, or for one that GNU ld keeps for itself. The editor gives other references in debug information. -/
+/-- GNU ld follows the relocations of this section when it keeps it: a loaded one, one with SHF_LINK_ORDER or SHF_GNU_RETAIN, or a note outside
+any group. -/
+def followed (s : Section) : Bool := s.flags &&& 0x200082 != 0 || (s.kind == 7 && s.flags &&& 0x200 == 0)
+
+/-- Section GC follows this table. The editor gives other references in debug information. -/
 def aims (f : FileInfo) (t : Section) : Bool :=
-  t.relocations && (f.sections[t.info]?).any fun s => s.index == t.info && lasting s && (s.flags &&& 2 != 0 || s.kind == 7 || s.flags &&& 0x200000 != 0)
+  t.relocations && (f.sections[t.info]?).any fun s => s.index == t.info && lasting s && followed s
 
 /-- A symbol that TLS accesses use: the variable, the start of the module's block, or the function that they call, maybe with a version.
 A shorter access does not need them all. -/

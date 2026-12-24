@@ -340,7 +340,8 @@ versions were wrong, and the same cases can come up in the proofs:
 * `Named.Resolves` let `__start_x` stand for any sections, and the names of the first round could change which files take part. Both are now conditions. The
   reference checks the second, and `Placed` demands the first.
 * An input can have a table for stack traces, `.sframe`. Bald merges these tables and leaves out functions that section GC drops, while the reference
-  copies them like data. With section GC, Bald keeps such a table and the reference and GNU ld 2.42 drop it. The claims are not about links with a loaded `.sframe` (`Separate.traces`).
+  copies them like data. With section GC, Bald keeps such a table and the reference and GNU ld 2.42 drop it. Bald also reads sections such as `.eh_frame.x` as unwind records.
+  The claims are not about links with either (`Separate.traces`).
 * The reference refuses a section in two groups, and unwind records in a group or with a follower. No object of glibc or libstdc++ has any.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
   8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald

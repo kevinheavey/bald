@@ -112,6 +112,9 @@ def Contributes (files : List ByteArray) (i : LinkResolve.Input) (x : Contributi
     let row := Relr.Elf.number b 40 8 + 64*x.header.index
     Relr.Elf.Objects.nameAt b t (Relr.Elf.number b row 4) = .ok x.name ∧ x.align = Relr.Elf.number b (row+48) 8
 
+/-- A table for stack traces, or one with unwind records under another name than `.eh_frame`. -/
+def Traced (n : List Nat) : Prop := n = LinkReserved.ascii ".sframe" ∨ (LinkReserved.ascii ".eh_frame.").isPrefixOf n = true
+
 /-- Input sections that share an output section agree with each other.
 Linkers mix others in ways that the reference does not. -/
 structure Separate (files : List ByteArray) (i : LinkResolve.Input) : Prop where
@@ -127,8 +130,8 @@ structure Separate (files : List ByteArray) (i : LinkResolve.Input) : Prop where
   /-- Anything else in .init would lie between the pieces of the routine. -/
   routines : ∀ x, Contributes files i x → x.name ∈ [".init",".fini"].map LinkReserved.ascii → x.header.size ≠ 0 →
     startup x.name x.header.flags = true ∧ x.header.kind ≠ 8
-  /-- Bald writes one table for stack traces from all of them. The reference copies them. -/
-  traces : ∀ x, Contributes files i x → x.name ≠ LinkReserved.ascii ".sframe"
+  /-- Bald writes one table from all of them. The reference copies them. -/
+  traces : ∀ x, Contributes files i x → ¬Traced x.name
   /-- The reference aligns constructors to 8 bytes even if their section asks for less. -/
   arrays : ∀ x, Contributes files i x → (LinkArrays.family x.name).isSome → x.header.size ≠ 0 → x.align = 8
 

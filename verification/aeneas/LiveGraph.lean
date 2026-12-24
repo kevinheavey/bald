@@ -21,7 +21,7 @@ def Holds (raw : List ByteArray) (file : Nat) (b : ByteArray) (f : FileInfo) : P
 /-- What the tables of section GC hold at least. The theorems about the functions that fill them say so. -/
 structure Follows (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (edges : Place → Place → Prop) : Prop where
   uses : ∀ file old f q s n, Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList → q.info = s.index →
-    s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false → Edited.called old f s ≠ some (LinkReserved.ascii ".sframe") →
+    s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false → (∀ w, Edited.called old f s = some w → ¬Equivalence.Traced w) →
     ∀ sym ∈ Edited.symbolsOf old q, sym ≠ 0 → Leads us b file sym n → Real us n →
       edges (file,s.index) n
   group : ∀ file old f t, Holds raw file old f → t ∈ f.sections.toList → t.kind = 17 → ∀ sec ∈ groupMembers old t, ∀ sec' ∈ groupMembers old t,
@@ -167,7 +167,12 @@ theorem Copy.used {file idx old new f g} {u : Parsed σ} (c : Copy x d raw us m 
   have aims : Edited.aims g r = true := by
     unfold Edited.aims
     rw [info.1,here]
-    simp [info.2,lt,loaded]
+    have on : Edited.followed t = true := by
+      have : t.flags &&& 0x200082 ≠ 0 := fun zero => loaded (by
+        have := congrArg (· &&& 2) zero
+        simpa [Nat.and_assoc] using this)
+      simp [Edited.followed,this]
+    simp [info.2,lt,on]
   have listed : number new (pos+12) 4 ∈ Edited.symbolsOf new r := by
     split at at_
     · rename_i kind
@@ -395,7 +400,7 @@ theorem Linking.source (h : Linking x d raw us m b opt i ps) {ms : List ByteArra
 theorem Linking.followed (h : Linking x d raw us m b opt i ps) {edges : Place → Place → Prop} (holds : Follows raw us b edges) {gc : Bool} {start : Defn}
     {q p : Part} (mq : q ∈ ps) (mp : p ∈ ps) (plain : q.block.unwind = false) (code : p.block.unwind = false) (whole : ¬Lost i ps p.block.id)
     (chosen : belongs (Broken.rooted gc opt i ps start) q.block = true)
-    (bare : ∀ a old f s, Holds raw a old f → s ∈ f.sections.toList → s.flags &&& 2 ≠ 0 → Edited.called old f s ≠ some (LinkReserved.ascii ".sframe"))
+    (bare : ∀ a old f s, Holds raw a old f → s ∈ f.sections.toList → s.flags &&& 2 ≠ 0 → ∀ n, Edited.called old f s = some n → ¬Equivalence.Traced n)
     (edge : (q.block.id,p.block.id) ∈ LinkPlan.edges (Broken.rooted gc opt i ps start) (winners i).find) {n : Place} (real : Real us n)
     (here : p.block.id = m.section n.1 n.2) : ∃ a, Real us a ∧ q.block.id = m.section a.1 a.2 ∧ Relation.ReflTransGen edges a n := by
   obtain ⟨ms,xs,members,made⟩ := h.decoded.read

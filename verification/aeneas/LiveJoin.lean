@@ -20,7 +20,7 @@ structure Marking (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ
   edge : ∀ a n, edges a n → Edge raw us b a n
   origin : ∀ n ∈ roots, Origin raw us b words n
   swept : Swept (fun n => b.dropped n.1 n.2 = true) collectable (Marked roots edges) us live
-  loaded : ∀ n old f s called, Shows raw n old f s called → Edited.unwinds old f s = false → called ≠ LinkReserved.ascii ".sframe" →
+  loaded : ∀ n old f s called, Shows raw n old f s called → Edited.unwinds old f s = false → ¬Equivalence.Traced called →
     collectable n
 
 variable {x : Settings} {d : Demand} {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} {b : Binding σ}
@@ -77,7 +77,7 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
     (gc : d.request.gc = true) (script : d.request.options.script = none) (markers : d.request.options.markers = [])
     (worlds : ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Linking x d raw us m b opt i ps)
     (firm : ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Firm d raw us m b i ps)
-    (bare : ∀ a old f s, Holds raw a old f → s ∈ f.sections.toList → s.flags &&& 2 ≠ 0 → Edited.called old f s ≠ some (LinkReserved.ascii ".sframe"))
+    (bare : ∀ a old f s, Holds raw a old f → s ∈ f.sections.toList → s.flags &&& 2 ≠ 0 → ∀ n, Edited.called old f s = some n → ¬Equivalence.Traced n)
     (asked : ∀ opt es, Bounds d opt es → ∀ e ∈ es, e.forced opt = false)
     (tables : Marking raw us b (Spared.words d.request.options) roots edges collectable live) :
     ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Live d us opt m live i ps := by
@@ -136,7 +136,7 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
   · intro p mp code n real here
     obtain ⟨_,_,_,_,_,_,_,_,_,seat⟩ := h.seat members made mp real here
     have shows := seat.shows.1
-    exact tables.loaded _ _ _ _ _ shows (seat.unread code) fun is => bare _ _ _ _ shows.holds shows.here shows.loaded (shows.named.trans (by rw [is]))
+    exact tables.loaded _ _ _ _ _ shows (seat.unread code) (bare _ _ _ _ shows.holds shows.here shows.loaded _ shows.named)
 
 #print axioms live_of_bald
 end BaldStage

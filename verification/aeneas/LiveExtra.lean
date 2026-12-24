@@ -20,7 +20,7 @@ inductive Stands (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
 /-- What an edge of Bald's tables comes from. -/
 inductive Edge (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) : Place → Place → Prop
   | use {file old f q s sym y n} : Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList →
-      Edited.lasting s = true → q.info = s.index → s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false → sym ∈ Edited.symbolsOf old q →
+      Edited.lasting s = true → q.info = s.index → Edited.followed s = true → Edited.unwinds old f s = false → sym ∈ Edited.symbolsOf old q →
       sym ≠ 0 → f.symbols[sym]? = some y → Stands raw us b file sym y n → Edge raw us b (file,s.index) n
   | group {file old f t x y} : Holds raw file old f → t ∈ f.sections.toList → t.kind = 17 → x ∈ groupMembers old t →
       y ∈ groupMembers old t → Edge raw us b (file,x) (file,y)
@@ -37,11 +37,6 @@ inductive Origin (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
       Edited.called old f s = some called → Spared.keepName called = true → Origin raw us b words n
   | retained {old f s} : Holds raw n.1 old f → s ∈ f.sections.toList → s.index = n.2 → Edited.lasting s = true →
       (s.flags &&& 0x200000 ≠ 0 ∨ s.kind = 7 ∧ s.flags &&& 0x200 = 0) → Origin raw us b words n
-  /-- A symbol that a relocation of a kept section without SHF_ALLOC uses. -/
-  | noted {file old f q s sym y} : Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList →
-      Edited.lasting s = true → q.info = s.index → s.flags &&& 2 = 0 →
-      (s.kind = 7 ∧ s.flags &&& 0x200 = 0 ∨ s.flags &&& 0x200000 ≠ 0) → sym ∈ Edited.symbolsOf old q → sym ≠ 0 →
-      f.symbols[sym]? = some y → Stands raw us b file sym y n → Origin raw us b words n
 
 variable {x : Settings} {d : Demand} {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} {b : Binding σ} {opt : LinkOptions}
   {i : Input} {ps : List Part}
@@ -85,7 +80,7 @@ theorem Copy.new {file idx old new f g} {u : Parsed σ} (c : Copy x d raw us m f
 /-- The copy still uses the symbol for the section, but for one that a shorter TLS access does not need. -/
 theorem Copy.still {file idx old new f g} {u : Parsed σ} (c : Copy x d raw us m file idx old new f g u) {q s : Objects.Section}
     (mq : q ∈ f.sections.toList) (rel : q.relocations = true) (ms : s ∈ f.sections.toList) (ls : Edited.lasting s = true)
-    (info : q.info = s.index) (aim : s.flags &&& 2 ≠ 0 ∨ s.kind = 7 ∨ s.flags &&& 0x200000 ≠ 0) {sym : Nat} {y : Objects.Symbol}
+    (info : q.info = s.index) (aim : Edited.followed s = true) {sym : Nat} {y : Objects.Symbol}
     (mem : sym ∈ Edited.symbolsOf old q) (some_ : sym ≠ 0) (row : f.symbols[sym]? = some y) :
     Edited.threaded y = true ∧ (s.flags &&& 2 ≠ 0 ∧ s.flags &&& 4 ≠ 0) ∨ ∃ r ∈ g.sections.toList, r.relocations = true ∧ r.info = m.place file s.index ∧
       m.symbol file sym ∈ Edited.symbolsOf new r ∧ m.symbol file sym ≠ 0 := by
@@ -93,7 +88,7 @@ theorem Copy.still {file idx old new f g} {u : Parsed σ} (c : Copy x d raw us m
   have aims : Edited.aims f q = true := by
     unfold Edited.aims
     rw [info,here]
-    simpa [rel,ls,or_assoc] using aim
+    simp [rel,ls,aim]
   rcases (c.moved.follows rfl).used q mq aims sym mem some_ y row with ⟨thread,code⟩ | ⟨r,mr,ar,eq,mn,left⟩
   · unfold Edited.coded at code
     rw [info,here] at code
@@ -228,14 +223,6 @@ theorem Linking.extra (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
         obtain ⟨t,mt,_,_,is,flags,kind,_,_⟩ := c.new ms_ ls
         rw [index] at is
         exact .of ⟨_,_,_,holds,ms_,index,ls⟩ (.root (.retained ⟨⟨idx,there,is⟩,c.read,mt⟩ (by rw [flags,kind]; exact keep)))
-      | @noted file old f q s sym y holds mq rel ms_ ls info off why mn some_ row stands =>
-        obtain ⟨idx,new,g,u,there,c,chosen⟩ := h.file members made holds
-        obtain ⟨z,at_,thread,means⟩ := h.means firm members made c there chosen row stands
-        obtain ⟨t,mt,_,index,_,flags,kind,_,_⟩ := c.new ms_ ls
-        rcases c.still mq rel ms_ ls info (.inr (why.imp And.left id)) mn some_ row with ⟨_,code⟩ | ⟨r,mr,rel',eq,mn',left⟩
-        · exact absurd off code.1
-        · exact .of stands.solid (.root (.noted (.intro there chosen c.read mr rel' mt (eq.trans index.symm) (by rw [flags]; exact off)
-            (by rw [flags,kind]; exact why) mn' left at_) means))
     | @tail a n _ edge ih =>
       cases from_ _ _ edge with
       | @use file old f q s sym y _ holds mq rel ms_ ls info on frame mn some_ row stands =>
@@ -244,9 +231,9 @@ theorem Linking.extra (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
         obtain ⟨z,at_,thread,means⟩ := h.means firm members made c there chosen row stands
         obtain ⟨t,mt,_,index,is,flags,kind,frame',_⟩ := c.new ms_ ls
         rw [show m.section (file,s.index).1 (file,s.index).2 = _ from is] at kept
-        rcases c.still mq rel ms_ ls info (.inl on) mn some_ row with ⟨thread',code⟩ | ⟨r,mr,rel',eq,mn',left⟩
-        · exact .of stands.solid (.next kept (.thread there c.read mt (by rw [flags]; exact on) (by rw [flags]; exact code.2) at_ (thread.trans thread') means))
-        · exact .of stands.solid (.next kept (.use there c.read mr rel' mt (eq.trans index.symm) (by rw [flags]; exact on) (frame'.trans frame)
+        rcases c.still mq rel ms_ ls info on mn some_ row with ⟨thread',code⟩ | ⟨r,mr,rel',eq,mn',left⟩
+        · exact .of stands.solid (.next kept (.thread there c.read mt (by rw [flags]; exact code.1) (by rw [flags]; exact code.2) at_ (thread.trans thread') means))
+        · exact .of stands.solid (.next kept (.use there c.read mr rel' mt (eq.trans index.symm) (by unfold Edited.followed at on ⊢; rwa [flags,kind]) (frame'.trans frame)
             mn' left at_ means))
       | @group file old f t x y holds mt kind mx my =>
         -- Some section of the group stays.
