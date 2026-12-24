@@ -305,7 +305,9 @@ pub fn withhold_execution(
 /// LLD puts its explicitly addressed sections first, after the headers at the
 /// image base. Without an --image-base, the base follows the lowest such
 /// address rather than refusing one below the default or padding the file up
-/// to one far above it (gold PRs 11712, 14196, 15864).
+/// to one far above it (gold PRs 11712, 14196, 15864). It also leaves room for
+/// the headers: LLD maps a section placed at the base over them, and a program
+/// that reads its program headers (static glibc's TLS setup) then crashes.
 #[cold]
 pub fn lld_placed_base(
     outsecs: &[OutputSection],
@@ -319,5 +321,6 @@ pub fn lld_placed_base(
         .filter_map(|&id| section_start.iter().find(|(name, _)| name.as_bytes() == outsecs[id].name.as_ref()))
         .map(|(_, at)| *at)
         .min()?;
-    (low < base || low - base > page.max(0x1_0000)).then(|| low.saturating_sub(headers_size) & !(page.max(1) - 1))
+    (low < base.saturating_add(headers_size) || low - base > page.max(0x1_0000))
+        .then(|| low.saturating_sub(headers_size) & !(page.max(1) - 1))
 }

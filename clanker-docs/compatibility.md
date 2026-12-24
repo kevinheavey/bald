@@ -1201,6 +1201,9 @@ RELRO region is left out if it shares a page with other sections. A LOAD that
 becomes writable and executable is warned of: a page of distance avoids it, or
 a smaller `-z max-page-size` (AArch64's default is 64 KiB). Sections that
 overlap are refused, as are bytes placed over the ELF and program headers.
+LLD 23 maps `.text` over the headers with `-Ttext=0x200000`, its default image
+base, and static glibc programs then crash. Bald's LLD mode moves the headers a
+page down, unless `--image-base` is given.
 
 Slots and the room for patches may not fit a linker script's memory regions,
 assertions and addresses, nor those of `-Ttext`, `-Tdata`, `--section-start`
