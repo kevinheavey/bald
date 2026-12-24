@@ -1,10 +1,9 @@
-Changes to the Aeneas fork for the archive drain (stream 80), on top of 68fef15d. Not for `main`: they belong
-in kevinheavey/aeneas. Apply them there with `git am`.
+Notes and proofs for the archive drain (stream 80). Not for `main`. The changes to Aeneas are on the branch
+`claude/shared-joins-80` of kevinheavey/aeneas, on top of 3f1ae8db and b3e1d8cc.
 
 With them the whole drain translates except its two ordered forms: `drain_with_threshold`, `settle`, `take_late_references` and
 `serial_step` in bald-resolve-extract-drain, `append_rows` in bald-resolve-extract-symbols, and `admits` and
-`claim_multi_names` in bald-resolve-extract-chosen. The drain needs the by-value `DrainState` of `state.patch`, or
-of `main` once it is there. All files in `examples` translate except b2, g2, g8, h6, i4 and m1. In m1 the translation reads
+`claim_multi_names` in bald-resolve-extract-chosen. All files in `examples` translate except b2, g2, g8, h6, i4 and m1. In m1 the translation reads
 `r[i]` twice and does not know that both reads give the same value.
 
 `settle_in_scan_order` and `lld_order::settle` do not translate yet.
@@ -48,7 +47,7 @@ and rustc has checked that already.
 - `HashSet::insert`, `HashMap::entry` and `Entry::or_insert` in the library: models of the standard functions, like those next to them. A key keeps
   its place, and `or_insert` gives the value that is there or the new one (`HashMap.entry_or_insert.spec`).
 
-The last two patches are not finished: they need tests, and the code is not formatted yet. Their arguments:
+The last commits, from "join nested shared borrows, structures and regions in more loops" on:
 
 - Nested shared borrows in a join, and shared projections of a value that was given back in part: nothing can be updated through them, so
   the value stays the same.
@@ -59,6 +58,7 @@ The last two patches are not finished: they need tests, and the code is not form
 - Shared borrows of the same loan in one abstraction count once: they end together.
 - Values that must stay fixed in a loop are compared without the numbers of their shared borrows. Each join gives
   new numbers, and they only keep the borrows apart.
+- The values of an abstraction match in any order: the order comes from their numbers and has no meaning.
 - The search for the fixed point of a loop may take 6 passes instead of 2. The result is checked as before.
 
 Checks on 2026-12-24:

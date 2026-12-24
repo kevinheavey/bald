@@ -25,7 +25,13 @@ variable {M R E : Type} (members : core.ops.function.Fn M Std.Usize (Option Memb
   (extract : core.ops.function.FnMut E (Std.Usize × Option (Slice Std.U8 × bald_resolve_extract_types.WhyReferrer)) Unit)
   (m : M) (rename : R) (why : Bool) (raise : Table → Member → Table → Prop)
 
-/-- One entry is served. `raise` says which table the drain sees after the names of a member are raised. In Rust that is the same
+/-- Two states of the claims that no later decision tells apart. The rest of `Chosen` is for messages and for the ordered drains. -/
+structure Alike (c d : Chosen (σ := σ)) : Prop where
+  claims : ∀ n, ClaimStep.got d n = ClaimStep.got c n
+  contested : d.contested = c.contested
+  order : d.order = c.order
+
+/-- One entry is served. `other` allows any change to what is kept for messages. `raise` says which table the drain sees after the names of a member are raised. In Rust that is the same
 table with other bytes. In the translation it is the same value, because the bytes are atomics. -/
 inductive Step : Table → State (σ := σ) → Table → State (σ := σ) → Prop
   | idle {t s q} {h : Std.Usize} : s.queue.val[s.head.val]? = some q → q.upgrade_common = false → h.val = s.head.val + 1 → q.wanted t s.flags = ok none →
@@ -36,6 +42,7 @@ inductive Step : Table → State (σ := σ) → Table → State (σ := σ) → P
       q.wanted t s.flags = ok (some i) → Chosen.admits s.chosen t q i = ok (true,admitted) →
       Takes members names t later m rename why q i s.queue s.causes s.head s.flags admitted (.Ok (some i)) after causes' queue' flags' →
       (∀ row, members.call m i = ok (some row) → raise t row later) → (members.call m i = ok none → later = t) → Step t s later ⟨h,after,queue',causes',flags'⟩
+  | other {t s chosen causes} : Alike s.chosen chosen → Step t s t { s with chosen := chosen, causes := causes }
 
 /-- Entries are served one after the other. -/
 inductive Steps : Table → State (σ := σ) → Table → State (σ := σ) → Prop
@@ -178,7 +185,7 @@ theorem inner_exact {t : Table} {stop : Std.Usize} {s : State (σ := σ)} {e : E
       cases same
       exact ⟨here,over⟩
 
-/-- What is assumed of `speculate`: the state it returns is one that the serial steps reach. -/
+/-- What is assumed of `speculate`: the serial steps reach the state that it returns, but for what is kept for messages. -/
 def Same (par : bald_par.Par) (t : Table) : Prop := ∀ pool (s : State (σ := σ)) segment (e : E) h c cs q f e',
   bald_resolve_extract_speculate.speculate members names extract par pool t s.chosen m rename why s.queue s.causes s.flags segment e = ok (.Ok h,c,cs,q,f,e') →
     Steps members names m rename why (fun a _ b => a = b) t s t ⟨h,c,q,cs,f⟩

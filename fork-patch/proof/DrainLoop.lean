@@ -45,6 +45,7 @@ theorem traced {t s t' s'} (h : Steps (σ := σ) members names m rename why rais
       | idle a b c d => exact ⟨u,.inl ⟨rfl,rfl⟩⟩
       | refuse a b c d e => exact ⟨u,.inl ⟨rfl,rfl⟩⟩
       | load a b c d e f g _ => exact ⟨_,.inr ⟨_,_,a,d,rfl⟩⟩
+      | other _ => exact ⟨u,.inl ⟨rfl,rfl⟩⟩
     obtain ⟨u1,g⟩ := this
     obtain ⟨u2,rest⟩ := ih u1
     exact ⟨u2,.cons one g rest⟩
@@ -256,6 +257,15 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
       refine ⟨live',end_,end1,end2,at2,known2,fun others result h => drains (more ++ others) _ (.order ?_ (drain _ _ h))⟩
       simp only [List.append_assoc]
       exact (List.perm_append_comm (l₁ := others)).append_left more
+    | @other chosen causes same =>
+      have u' : u1 = u := by
+        rcases grow with g | ⟨q',i,_,_,g⟩
+        · exact g.2
+        · rw [g]; simp
+      subst u'
+      have known' : Known a live chosen := fun k e v j cl he many hv g => known k e v j cl he many hv ((same.claims v).symm.trans g)
+      obtain ⟨live',end_,end1,end2,at',known2,drain⟩ := ih after over within at_ known' ⟨long,entries,each⟩
+      exact ⟨live',end_,end1,end2,at',known2,fun others result h => own_same same.claims ▸ drain _ _ h⟩
 #print axioms steps_exact
 
 omit [Foreign σ] [Calls σ] in

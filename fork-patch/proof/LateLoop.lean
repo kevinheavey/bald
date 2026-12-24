@@ -51,7 +51,7 @@ theorem Visits.steps {t late W} (v : Visits (σ := σ) members names m rename wh
     rintro rfl w
     have : t1 = t := by
       cases one with
-      | idle | refuse => rfl
+      | idle | refuse | other => rfl
       | load _ _ _ _ _ takes raised still =>
         rcases takes.what with ⟨none_,_,_⟩ | ⟨row,symbols,_⟩
         · exact still none_
