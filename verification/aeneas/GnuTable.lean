@@ -2,6 +2,7 @@ import OutputDynMeta
 import LoopRounds
 import PartialLoop
 import LeFields
+import DynGnuTable
 
 /-! The `.gnu.hash` table of a full link. `write_gnu_table` fills the bytes of the section in place. A loader that starts at the
 bucket of a hash finds the symbols with it, and the filter lets it pass. -/
@@ -12,22 +13,6 @@ namespace GnuTable
 set_option linter.unusedSimpArgs false
 
 /-! # The table as numbers -/
-
-/-- The first symbol of a bucket starts it, and an empty one has 0. -/
-def Starts (buckets first : Nat) (hashes : List Nat) (at_ : Nat → Nat) : Prop := ∀ b < buckets,
-  (at_ b = 0 ∧ ∀ h ∈ hashes, h % buckets ≠ b) ∨
-    ∃ m h, at_ b = first+m ∧ hashes[m]? = some h ∧ h % buckets = b ∧ ∀ k < m, ∀ g, hashes[k]? = some g → g % buckets ≠ b
-
-/-- The next symbol is in another bucket. -/
-def Ends (buckets : Nat) (hashes : List Nat) (n : Nat) : Prop := ∃ here next, hashes[n]? = some here ∧ hashes[n+1]? = some next ∧
-  next % buckets ≠ here % buckets
-
-/-- Each symbol has its hash. The lowest bit says instead whether the bucket ends here. `closed` is for the last symbol. -/
-def Chained (buckets : Nat) (hashes : List Nat) (closed : Prop) (at_ : Nat → Nat) : Prop := ∀ n h, hashes[n]? = some h →
-  at_ n / 2 = h/2 ∧ (at_ n % 2 = 1 ↔ Ends buckets hashes n ∨ closed ∧ n+1 = hashes.length)
-
-/-- Symbols are in the order of their buckets. -/
-def Ordered (buckets : Nat) (hashes : List Nat) : Prop := hashes.Pairwise fun a b => a % buckets ≤ b % buckets
 
 theorem starts_nil (buckets first : Nat) (at_ : Nat → Nat) (empty : ∀ b < buckets, at_ b = 0) : Starts buckets first [] at_ :=
   fun b lt => .inl ⟨empty b lt,by simp⟩
@@ -611,19 +596,12 @@ theorem copied (words : Slice Std.U64) (table : Slice Std.U8) (room : 16+8*words
       · rw [long_same fun j lo hi => other j (by omega)]
         exact done_ i w' (by omega) at'
 
-/-- What the finished table says. `hashes` are those of the symbols from `first` on. -/
-structure Filled (buckets first filters count : Nat) (hashes : List Nat) (table : List Std.U8) : Prop where
+/-- What the finished table says. `hashes` are those of the symbols from `first` on. `GnuTable.read` and `GnuTable.valid` prove that a
+loader reads these numbers and finds every symbol through them. -/
+structure Filled (buckets first filters count : Nat) (hashes : List Nat) (table : List Std.U8) : Prop extends
+    Written (word table) (long table) buckets first filters hashes where
   size : table.length = 16+8*filters+4*buckets+4*count
   symbols : hashes.length = count
-  buckets_ : word table 0 = buckets
-  first_ : word table 4 = first
-  filters_ : word table 8 = filters
-  shift : word table 12 = 26
-  ordered : Ordered buckets hashes
-  starts : Starts buckets first hashes fun b => word table (16+8*filters+4*b)
-  chained : Chained buckets hashes True fun n => word table (16+8*filters+4*buckets+4*n)
-  /-- The filter lets each name pass. -/
-  bits : ∀ h ∈ hashes, (long table (16+8*(h/64 % filters))).testBit (h%64) ∧ (long table (16+8*(h/64 % filters))).testBit (h/2^26 % 64)
 
 /-- The end of the loop marks the last symbol and writes the filter. -/
 theorem closed {buckets first : Std.U32} {count filters bo co : Std.Usize} {old : List Std.U8} {hashes : List Std.U32} {k : Std.Usize}
@@ -685,9 +663,8 @@ theorem closed {buckets first : Std.U32} {count filters bo co : Std.Usize} {old 
   have low (j : Nat) (h : j < 16) : t.val[j]? = old[j]? := by
     rw [same1 j (.inl h),same0 j (by omega),was.head j (by omega)]
   obtain ⟨h0,h4,h8,h12⟩ := header
+  refine ⟨?_,by omega,n_⟩
   constructor
-  · omega
-  · exact n_
   · rw [← h0]; exact word_same fun j _ _ => low j (by omega)
   · rw [← h4]; exact word_same fun j _ _ => low j (by omega)
   · rw [← h8]; exact word_same fun j _ _ => low j (by omega)
