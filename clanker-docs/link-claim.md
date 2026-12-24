@@ -65,7 +65,7 @@ one word, "succeeds". The first half needs more because `Asks` names the finishe
   and `SHF_GNU_RETAIN` sections. A linker can keep more than that, so the statement needs no exact set of live sections.
 - **Tables that code walks.** Constructors in order, `.init` and `.fini`, `__start_x` to `__stop_x`, and the tables of GCC's startup files.
 - **The kernel.** No two segments share a page, none is both writable and executable, and the other headers lie where they say. A program has its
-  headers in memory.
+  headers in memory, where startup code can find them from `__ehdr_start`.
 - **The loader.** Interpreter, needed libraries in order, soname, search paths, flags, exported symbols with versions, sizes and
   visibility, requested symbols, hash tables, relocations and RELRO.
   The loader or startup code can write each word that it fills in. A static program at a fixed address only has relocations for resolvers.
