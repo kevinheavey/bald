@@ -631,6 +631,8 @@ def main():
     parser.add_argument("--replay", action="store_true", help="only link the inputs kept in --previous again")
     parser.add_argument("ports", nargs="+", help="ports, or batches of ports.toml")
     options = parser.parse_args()
+    # Git's shell has another link.exe, which makes hard links, before the compiler's directory.
+    os.environ["PATH"] = f"{Path(shutil.which('cl')).parent};{os.environ['PATH']}"
     batches = tomllib.loads((HERE / "ports.toml").read_text())
     wanted = [port for name in options.ports for port in batches.get(name, [name])]
     if options.replay:
