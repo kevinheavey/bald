@@ -1,7 +1,7 @@
 pub mod exported;
 pub mod got;
 pub mod lld;
-use bald_input_types::{FileRef, GlobalId, InputSymbolId};
+use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, SectionId};
 use bald_iplt_table::{IpltSlotId, IpltTable};
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -118,6 +118,57 @@ fn definition_slots(
         }
     }
     definitions
+}
+
+/// The place of an IFUNC's resolver.
+pub type ResolverPlace = (FileId, Option<SectionId>, u64);
+
+fn resolver_place(
+    files: &[FileRef<'_>],
+    resolution: &Resolution<'_>,
+    target: bald_got_key::GotTarget,
+) -> Option<ResolverPlace> {
+    let bald_got_key::GotTarget::Global(id) = target else { return None };
+    let origin = lld::origin(resolution, id)?;
+    let object = files[origin.file.index()];
+    let sym = origin.sym.index();
+    Some((origin.file, object.sym_real_section(sym), object.symbols[sym].st_value))
+}
+
+/// Gives the IFUNCs that a file uses their slots, until there are too many. In GNU mode, global
+/// names of one place share a slot. `places` has the slot of each place.
+pub fn add_targets(
+    iplt: &mut IpltTable,
+    places: &mut FxHashMap<ResolverPlace, IpltSlotId>,
+    (files, resolution): (&[FileRef<'_>], &Resolution<'_>),
+    targets: &[bald_got_key::GotTarget],
+    lld: bool,
+) -> bool {
+    if iplt.keys.is_empty() {
+        iplt.slots.reserve(targets.len());
+        iplt.keys.reserve(targets.len());
+    }
+    for &target in targets {
+        let place = if lld { None } else { resolver_place(files, resolution, target) };
+        let Some(place) = place else {
+            if !iplt.try_add(target) {
+                return false;
+            }
+            continue;
+        };
+        if places.is_empty() {
+            places.reserve(targets.len());
+        }
+        if let Some(&slot) = places.get(&place) {
+            iplt.slots.insert(target, slot);
+            continue;
+        }
+        if !iplt.try_add(target) {
+            return false;
+        }
+        places.insert(place, iplt.slots[&target]);
+    }
+    true
 }
 
 /// GNU gives distinct directly addressed names distinct canonical stubs,

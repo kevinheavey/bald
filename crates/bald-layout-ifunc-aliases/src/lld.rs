@@ -5,7 +5,8 @@ use bald_iplt_table::{IpltSlotId, IpltTable};
 use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 
-fn origin(resolution: &Resolution<'_>, mut id: GlobalId) -> Option<InputSymbolId> {
+/// The input symbol that a name stands for, through aliases of the linker.
+pub(crate) fn origin(resolution: &Resolution<'_>, mut id: GlobalId) -> Option<InputSymbolId> {
     for _ in 0..=resolution.script_symbols.len() {
         if let Some(origin) = resolution.globals[id.index()].def.section() {
             return Some(origin);
