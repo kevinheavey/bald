@@ -7,34 +7,22 @@ mutually disjoint.
 
 ## From reservation to publication
 
-[HeaderOrder](../verification/aeneas/control/HeaderOrder.lean) follows
-the typed additions in `bald-layout-assign-sections` and the iterator
-chains in `bald-output-patch` independently. Lean proves that these
-expressions give the reservation count and the BFD or LLD group order
-in the model. The feature values, group contents, prefix, LOADs and
-spare slots are inputs. The count assumes the checked arithmetic succeeds.
+Layout asks [`ExtraHeaders`](../crates/bald-layout-segments/src/headers.rs) for the
+number of headers besides the LOADs. [HeaderCount](../verification/aeneas/HeaderCount.lean)
+proves that this is the count of the model (`planned`), unless it overflows, and
+that PT_INTERP and PT_PHDR are kept by the model's rules (`interp_exact`, `phdr_exact`).
+That layout fills in the right facts is not proved, but the writer refuses a table with another
+number of rows than layout left room for (`HeaderRows.headers`, for static x86-64 images).
+The native replay below compares the order of the rows and rejects an image with a wrong fact.
 
 [Records](../verification/aeneas/control/Records.lean) compares both
 classes with the sizes and field offsets rustc chose for 13 ELF structs.
-[Headers](../verification/aeneas/control/Headers.lean) checks visibility,
-the RISC-V insertion point, PGSTE, the count limit and mapping predicate.
-It checks the allocation operands, including the section-name and
-extended-index alignments, and proves the final size and section-count
-equations for the selected successful operations.
-
-[HeaderVisibility](../verification/aeneas/control/HeaderVisibility.lean)
-checks the filter captures, the promoted NMagic constant and the arguments
-that `prepare` passes to `has_phdr_header`. Lean proves that the extracted
-Boolean tree, given the magic comparison and captured flags, retains exactly
-the interpreter entries specified by the model.
+[SectionPlan](../verification/aeneas/SectionPlan.lean) proves the places of the tables behind
+the sections, the number of section headers and the size of the file.
 
 [DynHeaderRefines](../verification/aeneas/DynHeaderRefines.lean) connects
-three functional translations to the same model.
+two functional translations to the same model.
 
-* `programHeader` supplies Rust's derived equality for Magic to the filter
-  and passes the resulting presence bit to the translated `has_phdr_header`.
-  It proves the PT_PHDR decision for every combination of interpreter
-  presence, linker mode, headerless flag and the three Magic variants.
 * `sizes` proves the ELF header, program header, section header and symbol
   sizes for all 21 targets against the wire model. Charon's `--consts values`
   uses rustc's evaluated ELF32 and ELF64 records for the extraction target.

@@ -9,43 +9,23 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-eh-record.workspace = true
 bald-parallel-write.workspace = true
 bald-par.workspace = true
 bald-error-core.workspace = true
 bald-plt-unwind.workspace = true
 bald-eh-frame-hdr.workspace = true
 bald-eh-frame-policy.workspace = true
-bald-eh-frame-rewrite.workspace = true
 bald-eh-frame-runs.workspace = true
-bald-output-eh-reloc.workspace = true
-bald-reloc.workspace = true
-bald-got-types.workspace = true
-bald-got-key.workspace = true
-bald-eh-personality.workspace = true
 bald-output-compare.workspace = true
-bald-reloc-records.workspace = true
-bald-binary-read.workspace = true
-bald-binary-write.workspace = true
 bald-bucket-sort.workspace = true
-bald-layout-placement.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 bald-error.workspace = true
-bald-eh-frame.workspace = true
-bald-eh-frame-pc-begin.workspace = true
-bald-elf-types.workspace = true
-bald-elf-sh4.workspace = true
-bald-elf-abi.workspace = true
-bald-elf-reloc-names.workspace = true
-bald-elf-byteorder.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-cache-types.workspace = true
 bald-input-types.workspace = true
-bald-layout-merge-types.workspace = true
 bald-layout-script-types.workspace = true
-bald-layout-types.workspace = true
-bald-reloc-scan.workspace = true
-bald-resolve-types.workspace = true
 
 [lints]
 workspace = true

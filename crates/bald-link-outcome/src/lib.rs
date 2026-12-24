@@ -68,13 +68,20 @@ pub fn complete_link(
         copy_with_exe_suffix(named_output).with_kind(ErrorKind::Environment)?;
     }
     bald_input_cache_store::settle_output_before_release(par, cache_commit, done.is_some());
-    let snapshot = if elf
+    #[cfg(target_os = "linux")]
+    let apart = bald_output_retain::apart::released(cache_commit.read()).map(bald_output_retain::Published::Apart);
+    #[cfg(not(target_os = "linux"))]
+    let apart = None;
+    let snapshot = if apart.is_some() {
+        apart
+    } else if elf
         && bald_output_retain::driven_by_rustc(args.common.inputs.iter().filter_map(|input| {
             match (&input.kind, input.direct) {
                 (bald_args_common::InputKind::File(std::borrow::Cow::Borrowed(path)), true) => Some(*path),
                 _ => None,
             }
-        })) {
+        }))
+    {
         bald_output_retain::published(cache_commit, done.is_some())
     } else {
         None
@@ -100,6 +107,51 @@ pub fn complete_link(
     }
     drop(cleanup);
     Ok(snapshot)
+}
+
+/// What copies the output for the next link: run once the cache has settled
+/// it. `None` for an output that no link found deleted.
+pub fn retention<'arg>(
+    cache: bald_input_cache_state::CacheCommit<'_>,
+    output: &std::path::Path,
+    direct: impl Iterator<Item = &'arg str>,
+    published: Option<bald_output_retain::Published>,
+    forked: bool,
+) -> Option<Retention> {
+    let path = cache.cache_path()?;
+    #[cfg(target_os = "linux")]
+    let apart = matches!(published, Some(bald_output_retain::Published::Apart(_)));
+    #[cfg(not(target_os = "linux"))]
+    let apart = false;
+    if !apart && !(bald_output_retain::driven_by_rustc(direct) && bald_output_deleted::keeps_copy(path)) {
+        return None;
+    }
+    let (output, path) = (output.to_path_buf(), path.to_owned());
+    if !forked && !apart {
+        return Some(Retention::Deferred(Box::new(move |par, context| {
+            bald_output_retain::digest::retain_recorded(par, context, &output, &path);
+            bald_output_superseded::sweep(&output, &path);
+        })));
+    }
+    let seal = bald_input_cache_state::published_seal(cache.read(), &output);
+    let unwritten = bald_input_cache_state::output_digests(cache.read())
+        .map_or_else(Vec::new, |digests| digests.unwritten().to_vec());
+    Some(Retention::Beside(Box::new(move |par: &bald_par::Par| {
+        bald_output_retain::retain_sealed(par, &output, &path, seal, &unwritten, published);
+        if !apart {
+            bald_output_superseded::sweep(&output, &path);
+        }
+    })))
+}
+
+type Deferred = dyn FnOnce(&bald_par::Par, &bald_input_load::InputContext<'_>) + Send;
+
+/// When the copy [`retention`] describes is made.
+pub enum Retention {
+    /// Beside the writing of the cache.
+    Beside(bald_relink_strategy::Beside<'static>),
+    /// By the input context's deferred work.
+    Deferred(Box<Deferred>),
 }
 
 pub fn rollback_output_reporting(color: bool, transaction: OutputTransaction) {

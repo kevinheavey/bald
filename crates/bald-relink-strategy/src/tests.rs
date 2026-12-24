@@ -26,6 +26,7 @@ fn execution_observations_exclude_separately_charged_inspection() {
         first: false,
         uncached: false,
         first_records: false,
+        copies: None,
     };
     strategy.linked(cache);
     assert_eq!(strategy.execution, Cost::default());

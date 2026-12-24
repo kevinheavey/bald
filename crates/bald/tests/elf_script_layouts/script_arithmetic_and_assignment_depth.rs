@@ -340,3 +340,21 @@ fn a_chain_of_counters_set_from_symbols_settles() {
         }
     }
 }
+
+/// The last counter of this chain gets its place in the last round, so no round is left to repeat it.
+#[test]
+fn the_last_round_can_place_the_last_counter_of_a_chain() {
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
+    let inputs: String =
+        (0..32).map(|i| format!("\t.section .t{i},\"ax\"\n\t.space 4\n\t.globl c{i}\nc{i}:\t.space 28\n")).collect();
+    t.write("long.s", &format!("\t.globl _start\n_start:\tret\n{inputs}"));
+    t.tool("as", &["long.s", "-o", "long.o"]);
+    let body: String = (0..32).map(|i| format!("*(.t{i}) . = c{i} + 0x100; ")).collect();
+    let end = ".data 0x20000 : { *(.data) }";
+    t.write("long.ld", &format!("SECTIONS {{ .text 0x10000 : {{ {body} *(.text) *(.t*) }} {end} }}"));
+    for linker in <[_; 2]>::from(pairs(&t)[1].clone()) {
+        let output = t.run(&linker, &["-T", "long.ld", "long.o", "-o", "out"]);
+        assert!(output.status.success(), "{}: {output:?}", linker.display());
+        assert_eq!(t.symbol_value("_start"), 0x10104 + 31 * 0x104, "{}", linker.display());
+    }
+}

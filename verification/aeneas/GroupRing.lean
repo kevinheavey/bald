@@ -1,11 +1,11 @@
-import GcState
+import GcClosure
 import Straight
 import LoopRounds
 import Mathlib.Logic.Relation
 
 /-! A COMDAT group stays or goes as a whole. GC stores each group as a ring: the word of a
 member holds the next one. The words of other sections hold the largest number. -/
-open Aeneas Aeneas.Std Result bald_gc_state
+open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_state
 open bald_input_types (SectionId ObjectFile ComdatGroup)
 namespace GroupRingProofs
 set_option linter.unusedSimpArgs false

@@ -1,0 +1,182 @@
+import OrderedNames
+import WalkKinds
+import UndefinedNames
+
+/-! The steps after the walk, joined. Three crates handle the same globals, and each translation has types of its own for
+them. `Alike` relates the globals of two translations. The theorems assume that two translations of one Rust value are alike. -/
+open Aeneas Aeneas.Std Result
+namespace BindFinish
+open bald_resolve_bind_undefined (Static Becomes Kept Open Reserved)
+open bald_resolve_assign (Left Binds Settled)
+set_option linter.unusedSectionVars false
+
+namespace Assign
+export bald_resolve_assign.bald_resolve_types (Global Definition)
+end Assign
+namespace Undef
+export bald_resolve_bind_undefined.bald_resolve_types (Global Definition)
+end Undef
+namespace Walk
+export bald_resolve_walk.bald_resolve_types (Global Definition)
+end Walk
+
+/-- One definition in the translations of `bald-resolve-assign` and `bald-resolve-bind-undefined`. Only shared objects give
+the kind that is left out, and a static link has none. -/
+inductive Same : Assign.Definition → Undef.Definition → Prop
+  | placed {s t} : s.file = t.file → s.sym = t.sym → Same (.Section s) (.Section t)
+  | common {size align} : Same (.Common size align) (.Common size align)
+  | absolute {value size kind named} : Same (.Absolute value size kind named) (.Absolute value size kind named)
+  | linker : Same .LinkerDefined .LinkerDefined
+  | weak : Same .WeakUndef .WeakUndef
+  | deferred : Same .DeferredUndef .DeferredUndef
+  | discarded {size} : Same (.DiscardedCommon size) (.DiscardedCommon size)
+
+theorem Same.once {a b : Assign.Definition} {c : Undef.Definition} (h : Same a c) (k : Same b c) : a = b := by
+  cases h <;> cases k <;> try rfl
+  rename_i s t f g u i j
+  cases s; cases u; simp_all
+
+variable {σ τ ρ : Type} [bald_resolve_assign.Foreign σ] [bald_resolve_bind_undefined.Foreign τ] [bald_resolve_walk.Foreign ρ]
+  [bald_resolve_assign.Calls σ]
+
+/-- One global in both translations. -/
+structure Alike (spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat) (g : Assign.Global (σ := σ))
+    (h : Undef.Global (σ := τ)) : Prop where
+  spelt : ∃ n, bald_resolve_bind_undefined.bald_resolve_types.Global.impl.name h = ok n ∧ NameBytes.bytes n = spell g.name
+  rank : g.rank = h.rank
+  «def» : Same g.def h.def
+
+/-- The two lists have the same globals. -/
+def Listed (spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat) (gs : List (Assign.Global (σ := σ)))
+    (hs : List (Undef.Global (σ := τ))) : Prop :=
+  gs.length = hs.length ∧ ∀ (i : Nat) (g : Assign.Global (σ := σ)) h, gs[i]? = some g → hs[i]? = some h → Alike spell g h
+
+/-- The step `bind` of `resolve_finish` lets `bind_all` handle the names that nothing defines, out of a list without
+repetitions. Before that it only stores uses of lost definitions, unless names have versions or LLD wraps names. -/
+def Handled {O S : Type} (inst : bald_resolve_assign.order.Others (σ := σ) O) (inner : bald_resolve_bind_undefined.bind.Surroundings (σ := τ) S)
+    (rules : bald_resolve_bind_undefined.bind.Rules) (spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat) : Prop :=
+  ∀ {s sh gs v r}, inst.bind s sh gs v = ok r → r.1 = sh ∧ ∃ (hs hs' : Slice (Undef.Global (σ := τ)))
+    (candidates : Slice bald_resolve_bind_undefined.bald_input_types.GlobalId) (undefined : alloc.vec.Vec Std.Usize) (t t' : S) (out out' : _),
+    Listed spell gs.val hs.val ∧ Listed spell r.2.1.val hs'.val ∧ (candidates.val.map fun c => (show Std.U32 from c).val).Nodup ∧
+    bald_resolve_bind_undefined.bind.pending hs candidates = ok undefined ∧
+    bald_resolve_bind_undefined.bind.bind_all inner rules t hs (alloc.vec.Vec.deref undefined) out = ok (hs',out',t')
+
+/-- **`bind_all` does what the order of the steps needs.** The names that it lets the linker define are reserved ones. -/
+theorem binds {O S : Type} {inst : bald_resolve_assign.order.Others (σ := σ) O} {inner : bald_resolve_bind_undefined.bind.Surroundings (σ := τ) S}
+    {rules : bald_resolve_bind_undefined.bind.Rules} {spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat}
+    (static_ : Static inner rules) (handled : Handled inst inner rules spell) : Binds inst spell Reserved := by
+  intro s sh gs v r ran
+  obtain ⟨table,hs,hs',candidates,undefined,t,t',out,out',before,after,once,pending,all⟩ := handled ran
+  have list := bald_resolve_bind_undefined.pending_exact pending
+  have plain : (alloc.vec.Vec.deref undefined).val = undefined.val := by simp [alloc.vec.Vec.deref]
+  have done_ := bald_resolve_bind_undefined.all_exact static_ (undefined := alloc.vec.Vec.deref undefined)
+    (by rw [plain,list]; exact once.filter _) all
+  rw [plain,list] at done_
+  refine ⟨table,by rw [after.1,done_.1,before.1],fun i g here => ?_⟩
+  have inside : i < gs.val.length := (List.getElem?_eq_some_iff.mp here).1
+  have i1 : i < hs.val.length := by rw [← before.1]; exact inside
+  have i2 : i < hs'.val.length := by rw [done_.1]; exact i1
+  have i3 : i < r.2.1.val.length := by rw [after.1]; exact i2
+  have a1 := List.getElem?_eq_getElem i1
+  have a2 := List.getElem?_eq_getElem i2
+  have a3 := List.getElem?_eq_getElem i3
+  have old := before.2 i g _ here a1
+  have new := after.2 i _ _ a3 a2
+  have step := done_.2 i _ _ a1 a2
+  refine ⟨_,a3,?_⟩
+  generalize r.2.1.val[i] = g' at *
+  generalize hs.val[i] = h at *
+  generalize hs'.val[i] = h' at *
+  obtain ⟨n,named,bytes_⟩ := old.spelt
+  obtain ⟨n',named',bytes'⟩ := new.spelt
+  split at step
+  · next pend =>
+    obtain ⟨becomes,kept⟩ := step
+    have same_name : bald_resolve_bind_undefined.bald_resolve_types.Global.impl.name h' = bald_resolve_bind_undefined.bald_resolve_types.Global.impl.name h := by
+      simp only [bald_resolve_bind_undefined.bald_resolve_types.Global.impl.name,kept.same.1]
+    have eq : n' = n := by simpa using named'.symm.trans (same_name.trans named)
+    subst eq
+    have ranks : g'.rank = g.rank := by rw [new.rank,old.rank,kept.same.2.1]
+    have zero : g.rank = 0#u8 := by
+      have := (List.mem_filter.mp pend).2
+      rw [Open,a1] at this
+      simp only [Option.any_some,Bool.and_eq_true,beq_iff_eq] at this
+      rw [old.rank]
+      exact UScalar.eq_of_val_eq this.1
+    refine ⟨bytes'.symm.trans bytes_,ranks,fun no => absurd zero no,?_⟩
+    have k := new.def
+    generalize h'.def = d at becomes k
+    cases becomes with
+    | stays => exact .inl (k.once old.def)
+    | made own reserved =>
+      obtain rfl : _ = n' := by simpa using own.symm.trans named
+      rw [← bytes_]
+      generalize g'.def = e at k
+      cases k
+      exact .inr (.inl ⟨rfl,reserved⟩)
+    | deferred =>
+      generalize g'.def = e at k
+      cases k
+      exact .inr (.inr rfl)
+  · subst step
+    have eq : n' = n := by simpa using named'.symm.trans named
+    subst eq
+    exact ⟨bytes'.symm.trans bytes_,by rw [new.rank,old.rank],fun _ => new.def.once old.def,.inl (new.def.once old.def)⟩
+
+/-- One definition in the translations of `bald-resolve-assign` and `bald-resolve-walk`. -/
+inductive Walked : Assign.Definition → Walk.Definition → Prop
+  | placed {s t} : s.file = t.file → s.sym = t.sym → Walked (.Section s) (.Section t)
+  | common {size align} : Walked (.Common size align) (.Common size align)
+  | absolute {value size kind named} : Walked (.Absolute value size kind named) (.Absolute value size kind named)
+  | linker : Walked .LinkerDefined .LinkerDefined
+  | weak : Walked .WeakUndef .WeakUndef
+  | deferred : Walked .DeferredUndef .DeferredUndef
+  | discarded {size} : Walked (.DiscardedCommon size) (.DiscardedCommon size)
+
+/-- The globals that the steps after the walk start with are those that the walks over the shards leave. LLD's names
+for `--wrap` would come in between. -/
+def Merged (gs : List (Assign.Global (σ := σ))) : Prop :=
+  ∀ g ∈ gs, ∃ (h : Walk.Global (σ := ρ)) (c : bald_resolve_walk.Choice) (os : List (bald_resolve_walk.Visit ρ)),
+    bald_resolve_walk.Holds h c ∧ bald_resolve_walk.Kind os c ∧ Walked g.def h.def
+
+/-- **The inputs define no name as the linker does**, as `Settled.linker` and `Settled.reserved` ask. -/
+theorem inputs {gs : List (Assign.Global (σ := σ))} (merged : Merged (ρ := ρ) gs) : ∀ g ∈ gs, g.def ≠ .LinkerDefined := by
+  intro g mem eq
+  obtain ⟨h,c,os,holds,kind,same⟩ := merged g mem
+  have own := (bald_resolve_walk.walk_own holds kind).1
+  rw [eq] at same
+  generalize h.def = d at own same
+  cases same
+  exact own rfl
+
+section Finished
+variable {look : bald_resolve_assign.bald_resolve_names.NameIndex (σ := σ) → List Nat → Option Nat}
+  {spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat}
+  {keys : bald_resolve_assign.bald_input_name.NameHashKeys (σ := σ)}
+
+omit [bald_resolve_assign.Calls σ] in
+/-- One name has one global. -/
+theorem once {shards} {gs : List (Assign.Global (σ := σ))} (tabled : bald_resolve_assign.Tabled look spell shards gs) {j k : Nat}
+    {g h : Assign.Global (σ := σ)} (here : gs[j]? = some g) (there : gs[k]? = some h) (same : spell g.name = spell h.name) : j = k :=
+  Option.some.inj (((tabled _ j).mpr ⟨g,here,same⟩).symm.trans ((tabled _ k).mpr ⟨h,there,rfl⟩))
+
+/-- **The finished table, from the walk on.** Every name has the definition that `Settled` says, with no assumption about
+the names that stay undefined: `bind_all` handles them. A name that the linker defines itself is a reserved one. -/
+theorem finished {O S : Type} {inst : bald_resolve_assign.order.Others (σ := σ) O} {inner : bald_resolve_bind_undefined.bind.Surroundings (σ := τ) S}
+    {rules : bald_resolve_bind_undefined.bind.Rules} (static_ : Static inner rules) (handled : Handled inst inner rules spell)
+    (finds : bald_resolve_assign.Finds look spell keys) (idle : bald_resolve_assign.Idle inst) {plan : bald_resolve_assign.order.Plan}
+    {arena shards values s r} {gs : alloc.vec.Vec (Assign.Global (σ := σ))}
+    (few : gs.val.length + 3 + plan.numbers.val.length + plan.forced.val.length < 2^32)
+    (tabled : bald_resolve_assign.Tabled look spell shards gs.val) (merged : Merged (ρ := ρ) gs.val)
+    (ran : bald_resolve_assign.order.settle inst arena shards gs values keys plan s = ok r) :
+    Settled look spell Reserved plan.bounds (bald_resolve_assign.rows plan.numbers.val) shards gs.val r.2.1 r.2.2.1.val ∧
+      ∀ (i : Nat) (g : Assign.Global (σ := σ)), r.2.2.1.val[i]? = some g → g.def = .LinkerDefined → LinkReserved.ordinary (spell g.name) = false := by
+  have s := bald_resolve_assign.settled finds idle (binds static_ handled) few tabled ran
+  exact ⟨s,fun i g here made => s.reserved (inputs merged) (fun _ m => m) here made⟩
+end Finished
+
+#print axioms binds
+#print axioms inputs
+#print axioms once
+#print axioms finished
+end BindFinish

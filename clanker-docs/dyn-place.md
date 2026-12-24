@@ -65,20 +65,19 @@ bounds the next reservation and stabilizes the request on a two-cycle.
 `replay` applies to arbitrary pass measurements and checks the returned
 result against the last measured pass and preceding snapshot. It also
 proves that the table has room for both counts and that success clears
-any required LLD header deficit. `ScriptPass` checks the Rust `covers`
-and `next`, and which reserve and counts the pass gives them. With no explicit
-PHDRS list, `ScriptPass.fitsTable` checks the fallback count in
-the extracted plan. It takes the smaller of the request and the count
-used to size the header table.
+any required LLD header deficit.
 
-[HeaderFloor](../verification/aeneas/control/HeaderFloor.lean) recovers the
-LLD and implicit-PHDRS gates and checks the strict comparison with the
-smaller of actual headers and current capacity. It checks that the same
-flag prevents settlement and controls the write of that minimum. With a
-measured count at least as large as the old floor, `restart_headers` proves
-that the new floor strictly increases on a deficit and stays within capacity.
-Otherwise the old floor is preserved. Counts and the result of the PHDRS
-lookup are inputs, and the checked additions must succeed.
+[HeaderRounds](../verification/aeneas/HeaderRounds.lean) connects this model to
+the shipped `HeaderRoom` in `bald-layout-script-phdr-members`, which holds all that the
+script pass knows about its header table. `settled_exact` and `advance_exact` prove
+that it settles and restarts exactly as `finalPass` and `restart` do, `table_exact`
+that a table is never smaller than an earlier deficit asked for, and `rows_exact`
+that the image has no more headers than its table has rows. The sums must not
+overflow. That the script pass measures a round correctly is by reading. Its comparison
+with the round before names each field of `SettledState`, so that a forgotten one does
+not compile. Tests cover the limit of 32 rounds, the counters that the last round may
+leave unsettled, and `keep_allocated`, which gives a section of a GNU script with MEMORY
+regions the region it first grew into.
 
 For explicit PHDRS, `compile` evaluates each group's address expressions
 before placing it. The dot advances to the end of that LOAD. A group
@@ -114,17 +113,11 @@ cover both linker modes, all 18 binary operators, alignment and legality
 on arbitrary words. The error model observes rejection and discards
 diagnostic text.
 
-The [placement](../verification/aeneas/control/Placement.lean) and
-[script](../verification/aeneas/control/PlacementScript.lean) checks
-read the surrounding decisions, operands and loop boundaries from
-[15 bodies](../verification/aeneas/control/placement.txt). They compare
-against [DynPlaceMir](../verification/DynPlaceMir.lean) and
-[DynPlaceScriptMir](../verification/DynPlaceScriptMir.lean), and detect
-seven placement and 30 script branch reversals. On a script restart the
-checker follows the replacement of the section snapshot. It checks both
-arguments of `keep_allocated` and all four combinations of linker mode
-and region-list emptiness. Only a GNU script with a nonempty MEMORY
-list carries allocation status forward. The map contents remain inputs.
+The [placement](../verification/aeneas/control/Placement.lean) checks
+read the surrounding decisions, operands and loop boundaries of
+[seven bodies](../verification/aeneas/control/placement.txt). They compare
+against [DynPlaceMir](../verification/DynPlaceMir.lean) and detect
+seven branch reversals.
 
 | Check | Observations |
 | --- | --- |

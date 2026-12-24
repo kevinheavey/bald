@@ -77,4 +77,12 @@ def TablePlace : List (Option Nat) := [output 8#u64 20#u64,output 7#u64 20#u64,o
   | .ok (.Ok n) => some n.val
   | _ => none
 
+/-- The stored hash of symbol 2, and the hash of a symbol with the name `a`. -/
+def SymbolHash : List (Option Nat) :=
+  let ask := fun (stored : Slice bald_layout_types.DynamicSymbolHash) (i : Std.Usize) =>
+    match (gnu_hash_of ⟨.X86_64,slice [],slice [0#u8,97#u8,0#u8],stored,none,none,1#u32,0#u32⟩ (slice [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨1#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩]) i).match with
+    | .ok (.Ok h) => some h.val
+    | _ => none
+  [ask (slice [⟨1#u32,2#u32⟩,⟨3#u32,4#u32⟩]) 2#usize,ask (slice []) 1#usize]
+
 end DynMetaCases

@@ -331,10 +331,25 @@ versions were wrong, and the same cases can come up in the proofs:
 * [Moved](../verification/LinkMoved.lean) says what an edit keeps. Its `kept` leaves out the contents of groups, which list section numbers (see `Regrouped`),
   of `.eh_frame`, whose repeated CIEs are merged, and of code with relocations, where TLS accesses get shorter. Each edit of the
   reference checks this on its own result, so [prepared_moved](../verification/LinkReferenceMoved.lean) proves it for all of them. A test there runs the check on a
-  GCC object, and it passed for 2,240 objects of glibc and of C++ programs. A link takes 1% longer.
+  GCC object, and it passed for 2,240 objects of glibc and of C++ programs. A link takes 1% longer, and about 3% more with `Followed` below.
   With `--wrap` a reference gets another name, and if the file has an entry with that name already, one entry stands for both. `Moved.symbols` has a case for these names
   only, and [LinkMovedNames](../verification/LinkMovedNames.lean) finds the new numbers by name. For all other links `Moved` says that the global symbols
   stay the same ones, in the same order and with their names, apart from symbol versions. COMDAT groups keep their signatures and members too.
+  [Followed](../verification/LinkFollowed.lean) adds, for links without `--wrap`, what section GC follows: loaded sections use the same symbols as before,
+  apart from those that a shorter TLS access does not need, and `SHF_LINK_ORDER` leads to the same section.
+* `Live.kept` asked Bald to keep a section with `SHF_LINK_ORDER` that the reference keeps although it dropped the section that this one describes. No linker does.
+  It now holds for sections whose owner is in the output (`Owned`), which the layout of the reference demands anyway:
+  [owned_of_select](../verification/aeneas/LiveTables.lean).
+* `Live.extra` allowed Bald to keep more than the reference only for unwind records, markers and debug information. A shorter TLS access no longer calls `__tls_get_addr`,
+  and the reference, which edits the accesses first, then drops this function if nothing else calls it. Bald and GNU ld decide on the
+  relocations as written and keep it. `Spared.Next` allows this now. It also follows the files' own sections, so it sees empty sections, which are no part of the program.
+* `Named.Resolves` let `__start_x` stand for any sections, and the names of the first round could change which files take part. Both are now conditions. The
+  reference checks the second, and `Placed` demands the first.
+* An input can have a table for stack traces, `.sframe`. Bald merges these tables and leaves out functions that section GC drops, while the reference
+  copies them like data. With section GC, the reference, GNU ld 2.42 and GNU ld 2.44 drop such a table. Bald and a snapshot of GNU ld 2.47.50 (December 2026) keep the entries
+  of live functions. Bald also reads sections such as `.eh_frame.x` as unwind records. The claims are not about links with either (`Separate.traces`).
+  This exclusion should go one day, since a toolchain can turn these tables on by default (`as --gsframe`).
+* The reference refuses a section in two groups, and unwind records in a group or with a follower. No object of glibc or libstdc++ has any.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
   8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald
   refuses it, but only when it applies relocations. These links are now a case of their own (`Strays`, `ArrangeClaim.strays`).
@@ -361,9 +376,17 @@ and entry size of the section that Bald reads, if both read the same file and th
 
 ### Live sections
 
-Claim 82 is not proved yet. [LiveTables](../verification/aeneas/LiveTables.lean) derives it from facts
-about the tables of section GC: which roots and edges they hold, and what the sweep drops. These
-functions of Bald have a theorem, for any input:
+Claim 82 is not proved yet. [live_sound](../verification/aeneas/LiveJoin.lean) derives it from facts
+about the tables of section GC (`Marking`): which roots and edges they hold at least and at most, and what the sweep drops. It holds
+whatever names the reference defines itself, but leaves out some links and needs one more fact from stage 81 (`Aside`). The parts of the proof are:
+
+* [Resolves.reasons](../verification/LinkReferenceNamedLive.lean): each section where the reference starts has a reason. For the sections that
+  `__start_x` stands for, live code uses the name, or `-u` asks for it.
+* [Linking.followed](../verification/aeneas/LiveGraph.lean) and [Linking.rooted, Linking.bounded](../verification/aeneas/LiveRoots.lean):
+  Bald starts at the same sections, and each edge of the reference is a path in Bald's tables.
+* [Linking.extra](../verification/aeneas/LiveExtra.lean): whatever Bald marks, GNU ld keeps as well (`Spared.Keeps`).
+
+These functions of Bald have a theorem, for any input:
 
 | Function | Theorem | What it says |
 | --- | --- | --- |
@@ -376,6 +399,7 @@ functions of Bald have a theorem, for any input:
 | `terminator_edges` | [terminator_exact](../verification/aeneas/FrameEdges.lean) | A zero terminator pins its section if a relocation in it has an edge, and gives those edges |
 | `scan_section` | [section_exact](../verification/aeneas/ScanSection.lean) | The whole scan of a section adds what the parts above say, from the section's own table and data, and nothing else. `.eh_frame` gets its relocations in the order of their offsets. Each global that an edge names is noted as referenced, so it has a slot. The lookups of table and data and the sort are assumptions, in `Under`. Which personalities LLD mode keeps is left open |
 | `scan_sections` | [sections_exact](../verification/aeneas/FileScan.lean) | The scan of a file's sections gives each section a row with its edges and adds the rest to tables of the file, for a sink that keeps what it is told (`Files`) |
+| `rank_and_renumber_inner` and the drain, for a file | [edges_lead, ordinary_row](../verification/aeneas/GraphEdges.lean) | The drain follows exactly the edges that the scan noted, if `prepare_gc` hands on the tables. Those of an ordinary section are the edges of its relocations |
 | `scan_chunk` | [chunk_exact](../verification/aeneas/ChunkTables.lean), [sections_sim](../verification/aeneas/SinkSimulation.lean) | The chunk of a parallel scan holds what `sections_exact` says of its sections. Two sinks that stay related under every call stay related under the scan |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
@@ -384,7 +408,7 @@ functions of Bald have a theorem, for any input:
 | `arm_records` | [records_armed, keeps_exact](../verification/aeneas/ArmedRecords.lean), [arm_exact](../verification/aeneas/RecordTarget.lean) | The section of a function keeps the sections of the symbols that its unwind record names, and nothing else does. The records lie inside the group, as the fixpoint needs. The cast of words to symbols is assumed to keep them |
 | `record_groups` | [cut_exact](../verification/aeneas/RecordGroups.lean), [read_back](../verification/aeneas/RecordWords.lean) | The groups that `assemble` cuts hold all records of a file. Read back, the words that the scan notes for `.eh_frame` give for each FDE its function, its other symbols and those of its CIE |
 | `record_target` | [leads_exact](../verification/aeneas/RecordTarget.lean) | A local symbol of a record leads to the section that defines it, and a global one to what its slot in the table of targets holds |
-| `marked_ranks`, `referring_sections` | [marked_exact, referring_exact](../verification/aeneas/MarkerRefs.lean) | For each edge to a marker such as `__start_x`, the search reports the section that has the edge and the number of the marker's name. This assumes that the markers are sorted, without duplicates |
+| `marked_ranks`, `referring_sections` | [marked_exact, referring_exact](../verification/aeneas/MarkerRefs.lean) | For each edge to a marker such as `__start_x`, the search reports the section that has the edge and the number of the marker's name. This assumes that the markers are sorted, without duplicates. [uses_exact](../verification/aeneas/MarkerUses.lean): so it finds each section of a file with a relocation for a symbol that stands for a marker, and no other |
 | `marker_section`, for each global in `defined_markers` | [marker_exact](../verification/aeneas/DefinedMarker.lean) | A global is a marker for a section name exactly if the link defined it itself, its name is `__start_` or `__stop_` with that name, and no `--defsym` gives its value. Under `--start-stop` a marker for sections with another spelling is no root |
 | `Selection` | [chosen](../verification/aeneas/SelectedSections.lean) | A marker selects the loaded sections of a file with its name, without those with `SHF_LINK_ORDER` if asked. This assumes that the file's tables of name lengths and classes are right |
 | `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
@@ -401,6 +425,7 @@ functions of Bald have a theorem, for any input:
 | `named_roots` | [names_exact](../verification/aeneas/NamedRoots.lean) | The names of the entry, of `-u` and of `DT_INIT` and `DT_FINI` add the section that defines each and what a marker of this name selects, and nothing else. That `NamedSections` looks these up is by reading |
 | `marker_group` | [marker_exact, armed_exact](../verification/aeneas/MarkerGroup.lean) | A section keeps another one for a marker exactly if it refers to the marker and the marker selects the other. With the groups of the unwind records this meets what the fixpoint assumes (`Armed`) |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
+| `drop_followers`, for each file in `sweep_link_order` | [drop_followers_exact](../verification/aeneas/LinkOrderSweep.lean) | A section with `SHF_LINK_ORDER` is dropped exactly if its chain of owners reaches a dropped section |
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
@@ -420,9 +445,29 @@ functions of Bald have a theorem, for any input:
   [resumed_exact](../verification/aeneas/LiveTables.lean) that the late roots can then be added afterwards. Still to show is
   that the later steps change neither. The driver does not mark early where it knows that they would: see
   `overlap_gc`, `versions_bind_no_sections` and `defined_in_section` in `bald-elf-finish-resolution`.
-* The step from these tables to `Tables` in [LiveTables](../verification/aeneas/LiveTables.lean). It needs `Bound` from
-  [the binding of names](link-resolve.md#connection-to-bald-and-limits) and the facts about parsed files that ScanRows
-  (`Sound`) and SelectedSections (`Tables`) assume.
+* The step from the theorems in this table to `Marking`. [Graphed.rooted](../verification/aeneas/GcRoots.lean) gives it from the least set that
+  `marking_exact` describes and these facts. Each has a theorem above about the function that fills the table, but nothing yet
+  joins them, since the parsed files are different types in the proofs about Bald's functions and in the claims:
+  * `Graphed`: the graph has the rows that the scan left for each file, the parsed files say what the bytes say (`Agrees`; for the
+    relocations of loaded sections [Reads.uses](../verification/aeneas/GcRows.lean) has it from stage 79), and a symbol leads
+    where [the binding of names](link-resolve.md#connection-to-bald-and-limits) says. For the last one, [Twins.found and
+    Twins.leads](../verification/aeneas/GcObject.lean) show it if both translations hold the same parsed files (`Twin`) and if the table of targets
+    has the section of each global's definition (`Goes`, from `targets_exact`). The rings are done, if each file has the one that `group_ring`
+    gives and the parsed groups are those of the file: [Ringed.rings and Ringed.sibling](../verification/aeneas/GcRings.lean).
+  * `Waits`: [waits_exact](../verification/aeneas/GcRings.lean) gives it if the list of groups holds those of the unwind records, then the
+    one that `link_order_group` gives for each file, then the one of the markers. [Referrers.referred](../verification/aeneas/GcMarkers.lean)
+    says which sections refer to `__start_x`, if the list holds what `referring_sections` finds in each file. What `__start_x` selects comes
+    from [Selected.picks and Selected.picked](../verification/aeneas/GcSelected.lean), if `selected_by_name` joins the walks over all files.
+  * The roots of a program: the scan lists each pinned section and `Pins::is_root` asks what its theorem assumes (`Pinned`), and a name of the
+    command leads to the section of the global that the files' symbols of this name are bound to (`Worded`). No unwind record adds a root.
+  * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
+    what the sweep drops of the loaded sections: what has no mark, what lost its group, and what describes one of these (`Dead`).
+  * No relocation changes a table of relocations, symbols or names (`Fixed`). The reference refuses such an object, but no theorem says so yet.
+* What `Aside` lists. A global that Bald takes from a file has the same definition in the reference even if the program does not
+  contain it (`Firm`; stage 81 says this only for definitions in the program). This is false for a link with a strong definition in a section
+  with `SHF_EXCLUDE`, or in a section that follows one of a lost group, and a weak one in an ordinary section: the reference picks the
+  strong one, and Bald skips it. `-u` names no `__start_x`, since stage 81 says nothing about names of the
+  command. And there is no `--wrap`, for which `Moved` says less.
 
 ### Reading objects
 

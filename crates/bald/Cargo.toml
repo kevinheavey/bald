@@ -39,6 +39,7 @@ bald-bumpalloc.workspace = true
 bald-memory-advice.workspace = true
 
 [dev-dependencies]
+bald-teardown-marker.workspace = true
 gimli.workspace = true
 anyhow.workspace = true
 serde = { version = "1", features = ["derive"] }

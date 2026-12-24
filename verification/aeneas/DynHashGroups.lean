@@ -161,4 +161,6 @@ theorem grouped (s : Slice Std.U8) (h : Std.U32) :
   rw [← parts]
   exact cGroups qs 0 h qs.val rfl r lt
 
+#print axioms plain
+
 end Relr.Dynamic.Index.Extracted

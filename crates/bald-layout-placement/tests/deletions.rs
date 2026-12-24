@@ -104,7 +104,7 @@ fn invalid_tail_does_not_replace_an_existing_edit() {
     let mut deletions = Deletions::default();
     let id = InputSectionId::from_u32(0, 1);
     deletions.insert(id, SectionDels::try_new(vec![(1, 2)]).unwrap());
-    assert!(deletions.try_insert_tail(id, u32::MAX, 1).is_none());
+    assert!(deletions.try_insert_unreached(id, vec![(u32::MAX, 1)]).is_none());
     assert_eq!(deletions.ranges(id), &[(1, 2)]);
     assert!(deletions.moves_symbols());
 }

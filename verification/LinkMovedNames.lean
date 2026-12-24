@@ -38,7 +38,8 @@ def movedNames (names : List ByteArray) (lld marked : Bool) (b new : ByteArray) 
   | .ok f, .ok g =>
     let table := symbolTable names marked f g
     movedBy names (numbers f g) (table.getD · 0) b new f g && named names lld f g (table.getD · 0)
-  | _, _ => true
+  | .error _, .ok _ => false
+  | _, .error _ => true
 
 theorem movedNames_sound {names : List ByteArray} {lld marked : Bool} {b new : ByteArray} {f g : FileInfo} (ok : movedNames names lld marked b new = true)
     (old : readInfoAs 8 1 b = .ok f) (read : readInfoAs 8 1 new = .ok g) :
@@ -51,6 +52,17 @@ theorem movedNames_sound {names : List ByteArray} {lld marked : Bool} {b new : B
   rw [here] at this
   simp only [Option.all_some,Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,global,false_or,Option.any_eq_true,decide_eq_true_eq,bne_iff_ne] at this
   exact this
+
+theorem movedNames_reads {names : List ByteArray} {lld marked : Bool} {b new : ByteArray} {g : FileInfo}
+    (ok : movedNames names lld marked b new = true) (read : readInfoAs 8 1 new = .ok g) : ∃ f, readInfoAs 8 1 b = .ok f := by
+  unfold movedNames at ok
+  rw [read] at ok
+  split at ok
+  · rename_i old _
+    exact ⟨_,old⟩
+  · cases ok
+  · rename_i bad
+    cases bad
 
 #print axioms movedNames_sound
 end LinkReference.Edited

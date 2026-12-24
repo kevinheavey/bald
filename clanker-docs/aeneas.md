@@ -674,6 +674,9 @@ The suite replaced 379 Kani harnesses:
 - [BindGroups](../verification/aeneas/BindGroups.lean): Bald's masks mark the sections that the reference drops with COMDAT
   groups that lost (`masks_exact`), for groups that are parsed as stage 79 proves (`same_groups`).
   [LinkReferenceGroupRows](../verification/LinkReferenceGroupRows.lean) says which groups the reference reads (`group_rows`).
+  [BindEdits](../verification/aeneas/BindEdits.lean): its edits keep these groups, except for the numbers of relocation tables.
+  [BindDiscards](../verification/aeneas/BindDiscards.lean) joins this for all objects of a link (`discards_exact`), with the
+  [order of loading](link-comdat.md#from-rust-to-lean).
 - [BindDefinition](../verification/aeneas/BindDefinition.lean): the definition that the walk gives a name is the
   `SameDefinition` that stage 81 has to deliver, with its value, section and size, or the storage of a COMMON symbol
   (`Together.definition`). The steps after the walk are the subject of OrderedNames.
@@ -700,6 +703,15 @@ The suite replaced 379 Kani harnesses:
   last `--defsym` counts, then the definition of an object. Any other name stays undefined, is left to TLS relaxation, or is
   one that the linker makes itself. The [steps for scripts, libraries, versions and aliases](lean-linker-roadmap.md) are
   assumed to change nothing.
+- [BindFinish](../verification/aeneas/BindFinish.lean) joins the walk, these steps and `bind_all` (`finished`). The names that
+  the linker defines itself are then reserved ones, since the walk leaves a name undefined, COMMON or defined by one of
+  its symbols ([WalkKinds](../verification/aeneas/WalkKinds.lean)). The three crates are separate translations, so it assumes that
+  their globals are the same (`Handled` and `Merged`), for links without versioned names and `--wrap`.
+- [BindLast](../verification/aeneas/BindLast.lean): the finished definition of a name is the `SameDefinition` that stage 81 has to
+  deliver, whether it comes from the objects (`definition`), from `--defsym` (`defsym`) or is one of GNU ld's default bounds
+  (`bound`). [LinkReferenceCommanded](../verification/LinkReferenceCommanded.lean) proves that the reference takes the command's definition
+  of a name. The command may define each name only once, and the objects no default bound, since
+  [the reference differs from the linkers there](link-reference.md#the-stages-of-bald).
 - [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
   first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
   names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols
@@ -709,6 +721,10 @@ The suite replaced 379 Kani harnesses:
 - [ScatteredNames](../verification/aeneas/ScatteredNames.lean): the first pass sorts the global names of a file by shard. Each
   shard gets the names that belong to it, in the order of the file (`scattered`, `listed`). Bald uses the same loops with
   --wrap, where the names of some symbols change first.
+- [FirstPass](../verification/aeneas/FirstPass.lean): the readers in `bald-resolve-shards` that these loops use, without
+  --wrap. After the first pass, a shard has the global symbols whose names belong to it, in the order of the file
+  (`shard_lists`), and each occurrence tells the hash and length of its name (`identity_reads`). The model of atomics
+  forgets what is stored, so the numbers that occurrences keep later are not covered.
 - [ShardLists](../verification/aeneas/ShardLists.lean): Bald resolves names in shards. The joined lists of undefined names, TLS
   candidates and positional history have the entries of every shard, in shard order. `candidates_exact`: if the numbers of
   each shard follow those of the shard before it, the joined undefined names are exactly the globals of rank 0, ascending.
@@ -895,6 +911,10 @@ The suite replaced 379 Kani harnesses:
   [JobSlots](../verification/aeneas/JobSlots.lean) cover the counts and the slots.
 - [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean): `par_copy` leaves the source's
   bytes in the destination, however the [chunks](#parallel-code) are scheduled.
+- [SymbolPlaces](../verification/aeneas/SymbolPlaces.lean): the rows of `.dynsym`. If `fill_rows` succeeds, an alias of a copied
+  variable has the row that layout gave it, and the ordinary symbols take the other rows in their order, each asked for with
+  its position and row. This holds for every start, so it does not matter how threads share the table. Layout must give the
+  aliases ascending rows after row 0. What the two callbacks put in a row is not part of it.
 - [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
   all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
 - [FocusLibraries](../verification/aeneas/FocusLibraries.lean): the two parallel lists of `focus`
@@ -918,7 +938,7 @@ The suite replaced 379 Kani harnesses:
   saved in a replacement record read back in order, for any number and length (Kani
   checked two short ones). The reader accepts nothing but the empty trailer and what
   the writer makes.
-- [RelinkRecord, RelinkInspect, RelinkSweep, RelinkManifest, RelinkRename, RelinkChurn, RelinkUnits, RelinkPrepare, RelinkJoin and RelinkOptions](link-cache.md#when-a-patch-may-be-tried): what Bald has checked of the
+- [RelinkRecord, RelinkInspect, RelinkSweep, RelinkManifest, RelinkRename, RelinkChurn, RelinkUnits, RelinkOrder, RelinkCalls, RelinkPrepare, RelinkJoin and RelinkOptions](link-cache.md#when-a-patch-may-be-tried): what Bald has checked of the
   command, output, inputs and options when it patches an earlier ELF output.
 - [ImageSame](../verification/aeneas/ImageSame.lean): the incremental PE route's `same` says
   whether two images have equal bytes, for any division among [threads](#parallel-code).
@@ -1151,13 +1171,20 @@ The suite replaced 379 Kani harnesses:
 - [GnuTable](../verification/aeneas/GnuTable.lean): the `.gnu.hash` table of a full link (`write_gnu_table`). If the function
   succeeds, the section holds a right table for the hashes that it asked for, whatever was there before: the header, the first
   symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes the size and shape that
-  `GnuHashShape` gives, and is for 64-bit files. That `hash_of` gives the hash of the symbol's name is not proved.
+  `GnuHashShape` gives, and is for 64-bit files. [HashNames](../verification/aeneas/HashNames.lean)
+  proves about the function that supplies these hashes (`gnu_hash_of`) that each is the hash of the symbol's own name, or the one that
+  layout stored for it. That layout stores the right ones is not proved. Given hashes of the names,
+  [DynGnuTable](../verification/DynGnuTable.lean) proves that the reader of ELF files accepts the section, that every defined symbol is
+  found through it by its name, and that no other row is in it.
 - [VersionTables](../verification/aeneas/VersionTables.lean): the three version tables of a full link. `write_symbol_versions`,
   `write_needs` and `write_definitions` fill a section of the right size with exactly the bytes that
   [DynWriter](dyn-writer.md) lists for the records, or `write_needs` and `write_definitions` fail because a count does not fit its 16 bits.
   `needs_size` and `definitions_size` return the right size if they succeed.
 - [SectionStart](../verification/aeneas/SectionStart.lean): the place that `section_start` returns for such a table is the start of its
   section in the file, and the table fits both the section and the file.
+- [DynamicTags](../verification/aeneas/DynamicTags.lean): the dynamic section of a full link, for x86-64 and the command line of GNU ld.
+  If `entries` succeeds, it returns exactly the tags that the layout asks for, in this order, and then zeros up to the size that the
+  layout gave the section. `lld` mode and other processors are not covered.
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.
   Together with `HashedNames` they replace the Kani proofs of a whole
@@ -1602,17 +1629,37 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `walk::records`, which finds the records of one input section. By `records_exact`, if the reference accepts the section,
   the walk returns its CIE and in order exactly the FDEs whose functions the link keeps, or nothing if it keeps none. The
   reader and the CIE parser are their own translations, and this holds for every policy of GNU ld and ld.lld. Assumed:
-  the answers of `Source` in `bald-eh-frame` (`Asks`), that the section is below 4 GiB, and that the observer returns.
+  the answers of the input (`Asks`), that the section is below 4 GiB, and that the observer takes what it is shown (`Takes`).
   [FrameSerial](../verification/aeneas/FrameSerial.lean) joins it to `collect_serial`: by `serial`, a small link keeps
   every live FDE of these sections and no other.
+- [FrameSource](../verification/aeneas/FrameSource.lean) and [FrameSection](../verification/aeneas/FrameSection.lean) check
+  `parse_section` in `bald-eh-frame`, which calls that walk. By `asks`, `Source` gives the walk the relocations of the
+  table and the sections of the symbols that they name. By `parse_exact`, `parse_section` returns
+  what `records_exact` says, for GNU ld and ld.lld, with and without a header. Assumed: the bytes and the relocation table that
+  `ObjectFile` returns for the section, and that each relocation names a symbol with a section (`Sound`). For a GNU link
+  with `.eh_frame_hdr`, also that `Tracker::observe` returns for the FDEs that the walk shows it (`Tracks`): their places,
+  rows and relocations lie in the section and its table, and there are fewer than 2³² - 1. It need not return for
+  others: its count can overflow, and `Context::new` panics on an unknown file. Two functions stay foreign because
+  such a section never reaches them: `sorted_relas` and `relocations_outside_records`.
+- [FrameOutput](../verification/aeneas/FrameOutput.lean) and [FrameSmallLink](../verification/aeneas/FrameSmallLink.lean)
+  check `collect_with_policy`, which calls `parse_section` for each input section in parallel. By `inputs`, these are the
+  sections that the layout placed in `.eh_frame`, in the order of the link. By `small_link`, if they have fewer than 65,536
+  records, it returns what `collect_serial` makes of the CIE and the kept FDEs of each, and `finds` gets these from
+  `parse_exact`. With 65,536 records or more Bald calls `collect_parallel`, which has no proof. Assumed: `par_flatten`
+  joins its lists, and `bald_eh_frame_plan::plan` leaves the records alone. A GNU link with `.eh_frame_hdr` also needs
+  `Tracker::finish` to return, with no more FDEs than it was shown (`Ends`).
+- [FramePlan](../verification/aeneas/FramePlan.lean) proves that the plans of the sections then join. By `appends`,
+  `HeaderPlanBuilder::append` returns if the counts add up to a `usize`. Assumed: a hash map can be made from finitely many pairs.
 - [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
   (`Frames.read`). By `reads`, they match one for one in each accepted section. By `link_live`, the FDEs that stay in all
   sections together are the reference's records whose code the link keeps, in the same order and with the same bytes.
 - [FrameRecords](../verification/aeneas/FrameRecords.lean) joins these for small links. By `gathered`, `collect_serial`
   returns one CIE and then those records, in order and without gaps, or nothing if there are none. By `records`, they meet
   most of what `FrameClaims.Records` asks for. What is left there is about the layout: both sections are loaded, `.eh_frame`
-  has room and is below 4 GiB, the index has one row for each record, and no two functions overlap. Assumed: what the
-  parser gave for each section (`Parsed`, from `records_exact`), and equal keys for all CIEs.
+  has room and is below 4 GiB, and the index has one row for each record.
+- [FrameCollected](../verification/aeneas/FrameCollected.lean): by `reference_records`, `collect_with_policy` returns the reference's
+  records whose code the link keeps, if there are fewer than 65,536 with their CIEs. `Read` says what this takes from the
+  parser of objects: the bytes, relocations and symbols of each section, and that the reference's list of sections is Bald's.
 - [FrameRuns](../verification/aeneas/FrameRuns.lean) checks how threads share `.eh_frame` (`bald-eh-frame-runs`).
   By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last
   within the section. By `run_exact`, a run then has room for exactly the bytes of its records, and all later records
@@ -1621,13 +1668,27 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [FrameFill](../verification/aeneas/FrameFill.lean) proves the loop of `write_run`, `fill`. By `fill_exact`, it
   returns; each record holds what its renderer wrote; and any other byte stays as it was or, if gaps are cleared,
   becomes zero. The renderer gets a slice of one record, so Rust's borrow checker keeps it from the others.
-  This proof and FrameRuns take the offset and length of each record from a list. It is not proved that `Written`
-  in `bald-output-apply-eh` gives those of the plan.
+  This proof and FrameRuns take the offset and length of each record from a list.
 - [FrameStores](../verification/aeneas/FrameStores.lean) proves what a record holds, from the values that `Fields` in
-  `bald-output-apply-eh` gives for its relocations. By `relocate_exact`, it is the input record with those values
+  `bald-output-eh-record` gives for its relocations. By `relocate_exact`, it is the input record with those values
   stored in order. By `fde_exact`, an FDE whose only relocation is that of its code address gets the bytes that
-  `FrameImage.Wrote` asks for. It is not proved that `Fields` takes the value from `EhReloc::value` with the right
-  symbol and place. Rewritten records (`bald-eh-frame-rewrite`) and basic-block relaxation change more bytes.
+  `FrameImage.Wrote` asks for. Rewritten records (`bald-eh-frame-rewrite`) and basic-block relaxation change more bytes.
+- [FrameRelocated](../verification/aeneas/FrameRelocated.lean) says the same for a record with any number of relocations, such as one with a
+  personality routine or an exception table. By `fields`, each field has the bytes of its relocation, and by `others`, every other byte
+  stays. No two relocations may write the same byte.
+- [FrameRoom](../verification/aeneas/FrameRoom.lean) is about the room that the layout leaves for the search table in `.eh_frame_hdr`
+  (`bald-layout-unwind`). By `table_size_exact`, a table for fewer than 2^32 functions gets exactly the bytes of its header and rows. By
+  `settle_exact`, the number of functions that the layout settled on replaces that of the collector, and the table stays. Not proved: that `attach_eh_frame`,
+  which translates, stores this size.
+- [PltRecord](../verification/aeneas/PltRecord.lean) is about the record that Bald adds for its own x86-64 PLT (`bald-plt-unwind`). By `described`, its bytes are the
+  header of GNU as, unless an input has that one, the distance to the header and the instructions for this kind of PLT. By `decoded`, these are the instructions of
+  [SystemLinkPltFrames](../verification/SystemLinkPltFrames.lean), which find the caller from everywhere in the PLT. By `relocated`, the record gets the distance
+  to the PLT and its size, if both fit in 32 bits. By `settled`, they fit once `Plan::hints` asks for no other layout. Left out: a PLT that is not aligned
+  to 16 bytes, and the PLT with IBT that follows LLD. That Bald stores what these functions return is not proved (`write_plan`).
+- [IpltSlots](../verification/aeneas/IpltSlots.lean) is about the table of indirect functions (`bald-iplt-table`), whose resolvers a static program runs
+  before `main`. By `try_add_exact`, each target has one slot and each slot one target, in the order in which they were added.
+  By `byte_offset_exact`, the offset of a slot does not overflow. Still to show: that the relocation scan adds every function that needs a
+  resolver, and that the writer fills the slots in this order.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in
@@ -1641,7 +1702,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `in_order_passes`, a table in order passes. It assumes that the walk visits adjacent records from offset 0
   (`Walk`) and that `Source` gives the offsets of the table.
 - [FrameCursor](../verification/aeneas/FrameCursor.lean) proves the same of `Cursor::take`, by which `Renderer` in
-  `bald-output-apply-eh` chooses the relocations that it applies to a record, whatever records it wrote before. The
+  `bald-output-eh-record` chooses the relocations that it applies to a record, whatever records it wrote before. The
   table must be in order; `Renderer` sorts those that the walk found out of order.
 - [FrameCies](../verification/aeneas/FrameCies.lean) checks how `walk::records` finds the CIE of an FDE. By
   `owner_exact` and `find_exact`, it is the one at the offset that the FDE's pointer means, also through the shortcut
@@ -1651,7 +1712,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   mode calls once it has dropped an FDE. By `retained`, the records that go are exactly the CIEs that no FDE names. The
   others keep their order and their fields, and the key of the CIE that each one names.
 - [FrameLive](../verification/aeneas/FrameLive.lean): an FDE stays exactly if the section of its code's symbol is not
-  dropped. The answer remembered for the last symbol changes nothing. It assumes the lookups of `Source`.
+  dropped. The answer remembered for the last symbol changes nothing. It assumes the lookups of the input, which `FrameSource.asks` proves.
 - [FrameTouches](../verification/aeneas/FrameTouches.lean) derives the field `touches` of `Unwound`, if the writer
   changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;
@@ -1678,8 +1739,16 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   for exactly the rows. By `reaches`, all distances in the index then fit, unless the program is `Wide`.
 - [FrameFieldStore](../verification/aeneas/FrameFieldStore.lean): `position` finds the fields that lie in their record,
   and `EhReloc::store` puts the reference's bits there. `wrote` derives `FrameImage.Wrote` for an FDE from what
-  `FrameStores` says of the loop. It assumes that the lookups in `bald-output-apply-eh` give the relocation of the code
-  address its symbol's address, and that the FDE's other relocations store nothing.
+  `FrameStores` says of the loop.
+- [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean) proves `write_run` in `bald-output-eh-record` as it ships, for a static
+  x86-64 link that deletes no code. By `run_exact`, each record gets its bytes at its place, and the rows of the table come in the
+  order of the records. By `placed_exact`, a run leaves the records of `FrameImage.Placed` and the rows that the
+  reference expects, or an error. By `runs_join`, the runs of several threads together leave what one run would. `Source` says what each record needs: `section_target` gives the relocation of its code
+  address that address, and its other relocations have type 0. The parts are `Stores::store`
+  ([FrameRender](../verification/aeneas/FrameRender.lean)), `Fde::finish` ([FrameFinish](../verification/aeneas/FrameFinish.lean)), the
+  choice of relocations ([FrameTake](../verification/aeneas/FrameTake.lean)) and `render`
+  ([FrameWriter](../verification/aeneas/FrameWriter.lean)). `Linked` says that the functions of other crates, which have
+  translations of their own, are the shipped ones.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable
@@ -3019,8 +3088,8 @@ exactly the listed calls, in this order and with these arguments. `scripts/check
   read the classic stores and split IBT patches, including displacements,
   GOT initializers, file offsets and marked jump records.
 * The [writer decisions](dyn-flow.md) cover GOT insertion and selection,
-  fast and ordinary TLS records, section dispatch, imports, IFUNC, COPY,
-  PLT and lifecycle tags. A separate replay compares 115 native executions.
+  fast and ordinary TLS records, section dispatch, imports, IFUNC, COPY
+  and PLT. A separate replay compares 115 native executions.
 * [TLS layout](dyn-tls-layout.md) has functional proofs for the
   x86-64 section scan and the reservation predicate. Additional checks
   connect the template, program header and TP/DTP fields to the writers.
@@ -3161,7 +3230,7 @@ The callbacks in `link_inner` and `write_inner` now take a borrowed
 programs on both revisions. After accounting for the scope parameter
 types, their outlives bounds and the compiler's numbered lifetimes, the
 programs matched byte for byte. [Dispatch](../verification/aeneas/control/Dispatch.lean)
-checked all 12 tables and [Headers](../verification/aeneas/control/Headers.lean)
+checked all 12 tables and `Headers`
 checked the same reservation, emission, visibility and allocation rules.
 Only the two program digests changed.
 
@@ -3182,7 +3251,7 @@ The [device ABI checks](dyn-wire.md) cover the new target and its
 relocations. Two later changes affect the output and runtime programs.
 In `write_inner`, the small-image test changes whether the mapping is
 discarded in the background. The allocation blocks and typed writes
-checked by [Headers](../verification/aeneas/control/Headers.lean) are
+checked by `Headers` are
 unchanged. In `run`, the device test after commit rejoins before
 `start_sweep`. It moves subsequent event labels by eight blocks in
 the Aeneas program and six in rustc MIR. Both readers still recover
@@ -3240,8 +3309,8 @@ Two problems caused the control check to fail on main from 2026-12-18.
   inserted three blocks and one local before the segment-floor update, so
   `PlacementScript.lean`'s pinned writes from block 426 on pointed at the
   wrong rows (`decide` refuted `tests data_fn_assign`). The pins moved to
-  blocks 429–437 and locals `_622` on. [HeaderFloor](../verification/aeneas/control/HeaderFloor.lean)
-  now checks the new branch and the assignment it guards.
+  blocks 429–437 and locals `_622` on. A theorem about the shipped
+  function replaced both checks later (HeaderRounds).
 
 `backend` imports the `DynWireMir` that `wire` compiles, but both ran in the
 same parallel wave. `backend` could start first and fail with "unknown module

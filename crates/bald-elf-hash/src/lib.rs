@@ -87,7 +87,7 @@ fn gnu_hash_blocks(mut h: u32, bytes: &[u8]) -> u32 {
 fn gnu_hash_tail(mut h: u32, bytes: &[u8]) -> u32 {
     for &b in bytes {
         if b == 0 {
-            break;
+            return h;
         }
         h = h.wrapping_mul(33).wrapping_add(u32::from(b));
     }

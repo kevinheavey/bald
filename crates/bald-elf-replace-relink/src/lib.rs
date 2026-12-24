@@ -142,7 +142,7 @@ pub fn prepare<'cmd>(
     context: &InputContext<'_>,
     args: &LinkArgs<'cmd, '_>,
     verdict: &FastVerdict,
-    retry: Option<bald_fast_relink_cache::retry::ReplaceRetry<'_>>,
+    retry: Option<bald_fast_relink_cache::retry::ReplaceRetry<'_, '_>>,
 ) -> Result<Attempt<'cmd>, Option<String>> {
     let elf = args.elf;
     if !elf.linking.incremental {
@@ -256,7 +256,7 @@ fn inspected(
     par: &bald_par::Par,
     context: &InputContext<'_>,
     args: &LinkArgs<'_, '_>,
-    retry: Option<bald_fast_relink_cache::retry::ReplaceRetry<'_>>,
+    retry: Option<bald_fast_relink_cache::retry::ReplaceRetry<'_, '_>>,
     (began, budget_retry): (std::time::Instant, bool),
 ) -> Result<ForeignChanges, Option<String>> {
     let inspect = || bald_fast_relink_probe::cached_replace_relink(par, context.cache_read(), &args.common.inputs);

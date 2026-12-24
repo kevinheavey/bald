@@ -36,5 +36,7 @@ bald-test-support-par.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-output-lease.workspace = true
 bald-output-spare.workspace = true
+bald-output-stage.workspace = true
 bald-output-retain-sparse.workspace = true
 bald-retained-build-id.workspace = true
+rustix = { workspace = true, features = ["fs"] }

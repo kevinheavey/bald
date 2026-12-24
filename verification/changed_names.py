@@ -424,7 +424,11 @@ class Session:
 
     def compare(self, route, counts):
         (warm, a), (cold, b) = self.run_("warm"), self.run_("cold")
-        if (warm, a) != (cold, b) and not a == b == 127:
+        # In a library, a patch keeps looking up at the start a name whose address an object took before. A full link leaves
+        # a name that is only called until the call. It shows only if nothing at all defines the name (link-cache.md).
+        eager = self.kind == "shared" and a == 127 and "symbol lookup error" in warm
+        counts["libraries that still look up a name that nothing defines"] += eager and b != 127
+        if (warm, a) != (cold, b) and not a == b == 127 and not eager:
             mine, other = warm.splitlines(), cold.splitlines()
             raise AssertionError(f"the program behaves differently ({a}, {b}):\n" + "\n".join(
                 [f"- patch {l}" for l in mine if l not in other][:12] + [f"+ full  {l}" for l in other if l not in mine][:12]))

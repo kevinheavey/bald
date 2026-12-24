@@ -6744,6 +6744,41 @@ fn gc_roots_keep_in_discard_and_guarded_reads() {
     }
 }
 
+/// A section that a `KEEP` inside `/DISCARD/` throws away still keeps what it
+/// refers to, in both modes. Zephyr's last link discards its interrupt lists
+/// so, after a script read the handlers' addresses from the first link: without
+/// the handlers, the code moved and the vector table named other functions.
+#[test]
+fn gc_keeps_what_a_kept_discarded_section_refers_to() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "isr.s",
+        ".globl _start\n.text\n_start: ret\n.section .text.isr,\"ax\"\n.globl isr\nisr: ret\n\
+         .section .text.dead,\"ax\"\n.globl dead\ndead: ret\n\
+         .section .intList,\"aw\"\n.quad isr\n.section .unkept,\"aw\"\n.quad dead\n",
+    );
+    let script = t.write(
+        "isr.ld",
+        "SECTIONS { .text 0x10000 : { *(.text .text.*) } /DISCARD/ : { KEEP(*(.intList)) *(.unkept) } }",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    for (name, linker) in [("gnu", bald_bfd_executable()), ("lld", lld)] {
+        let exe = t.path(name);
+        Command::new(&linker)
+            .arg("--gc-sections")
+            .arg("-T")
+            .arg(&script)
+            .arg(&obj)
+            .arg("-o")
+            .arg(&exe)
+            .checked_output();
+        let symbol = |name| bald_test_support_base::elf_tools::sym_addr_opt(&exe, name);
+        assert!(symbol("isr").is_some(), "{name}");
+        assert_eq!(symbol("dead"), None, "{name}");
+    }
+}
+
 /// An empty output section that keeps a later file offset at the TLS
 /// template's address adds no bytes to ld.lld's PT_TLS file image.
 #[test]

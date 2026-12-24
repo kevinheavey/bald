@@ -139,3 +139,5 @@ RelinkNamed	elf-replace-relink	src/lib.rs	    if bald_fast_relink_probe::changes
 PlanRoom	input-cache-patch	src/lib.rs	if old.flags & 1 == 0 {	if old.flags & 4 == 4 {	some none	some (some 3)	PlanVerdict	inspect_sound
 StayRoom	elf-replace-own	src/lib.rs	section.size - value <= pin.room	section.size <= pin.room	some true	some false	StaysPut	stays_known
 PlainEnd	elf-replace-own	src/lib.rs	address <= start.saturating_add(size)	address < start.saturating_add(size)	some true	some false	PlainPlaces	places_known
+RelinkApart	elf-replace-churn	src/lib.rs	        apart &= seen.insert(item);	        apart = seen.insert(item);	some false	some true	RelinkOrder	reordered_known
+RelinkHanded	fast-relink-cache	src/retry.rs	    if files.is_empty() {	    if files.len() < 2 {	some true	some false	RelinkCalls	relink_known

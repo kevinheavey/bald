@@ -19,7 +19,7 @@ theorem sited {d : Demand} {t : Target} (h : Selects d t) : Sited t := by
   cases h with
   | ordinary mode resolved =>
     rename_i c j
-    obtain ⟨_,_,_,_,_,_,_,decoded,_⟩ := resolved
+    obtain ⟨_,_,_,_,_,_,_,_,_,decoded,_⟩ := resolved
     obtain ⟨_,_,rest⟩ := bind_read decoded
     obtain ⟨ms,_,rest⟩ := bind_read rest
     obtain ⟨_,_,rest⟩ := bind_read rest
@@ -80,7 +80,7 @@ theorem of_command {d : Demand} {t : Target} (h : Selects d t) : ∃ arc gc opt 
       t.job.absolute = j.absolute ∧ t.job.source.input = j.source.input := by
   cases h with
   | ordinary mode resolved =>
-    obtain ⟨_,_,_,_,_,_,_,decoded,_⟩ := resolved
+    obtain ⟨_,_,_,_,_,_,_,_,_,decoded,_⟩ := resolved
     obtain ⟨_,_,rest⟩ := bind_read decoded
     obtain ⟨ms,members,rest⟩ := bind_read rest
     obtain ⟨_,_,rest⟩ := bind_read rest

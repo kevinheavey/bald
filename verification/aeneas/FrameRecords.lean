@@ -25,7 +25,6 @@ theorem spots_fde (l : LinkPlan.Layout) : ∀ (rs : List Frames.Record) (off at_
 /-- What the layout has to do for `FrameClaims.Records`: room for the records and one row of the index for each. -/
 theorem records {x : Audit.Input} {l : LinkPlan.Layout} {o e : bald_output_apply_types.bald_layout_merge_types.OutputSection} {r : Request}
     (ok : Audit.prepare r = .ok x) (some_ : x.records ≠ []) (low : ∀ a ∈ x.records, (Audit.placed l a).span.start < 2^64)
-    (sorted : (LinkReference.Frames.index (pieceRows o.addr.val (spots 0 (pieces l x.records)))).Pairwise LinkObjects.Unwind.Before)
     (loaded : o.flags.val &&& 2 ≠ 0 ∧ e.flags.val &&& 2 ≠ 0) (room : ((pieces l x.records).map Piece.size).sum+4 ≤ o.size.val)
     (short : ((pieces l x.records).map Piece.size).sum+4 < 2^32) (exact_ : e.size.val = 12+x.records.length*8) :
     FrameClaims.Records x l o e (pieces l x.records) where
@@ -42,7 +41,6 @@ theorem records {x : Audit.Input} {l : LinkPlan.Layout} {o e : bald_output_apply
       cases is
       exact ⟨by simp [pieces,spots],Nat.zero_le _⟩
   same := by simp [pieces,owned,List.filterMap_map,Function.comp_def]
-  sorted := sorted
   loaded := loaded
   room := room
   short := short

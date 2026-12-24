@@ -99,6 +99,7 @@ theorem expand_same {b f c g} (read : readInfoAs 8 1 b = .ok f) (ok : expand b f
   obtain ⟨g',again,next⟩ := bind_read next
   obtain ⟨_,valid,last⟩ := bind_read next
   obtain ⟨_,_,last⟩ := bind_read last
+  obtain ⟨_,_,last⟩ := bind_read last
   cases last
   have valid := checked valid
   simp only [Bool.and_eq_true,beq_iff_eq] at valid

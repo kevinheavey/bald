@@ -2332,7 +2332,9 @@ fn sorted_symbols(output: &Path, select: impl Fn(&[&str]) -> Option<String>) -> 
 /// typed and placed alike in .symtab and .dynsym, as the reference linker
 /// does it: under the GNU driver as ld.bfd (the type of the one symbol the
 /// expression names, absolute for arithmetic), run as ld.lld as ld.lld (a
-/// type only for a bare symbol, `f + 1` in `f`'s section).
+/// type only for a bare symbol, `f + 1` in `f`'s section). Only in .dynsym,
+/// an address with an offset has a section under both, so that the loader
+/// moves it; GNU ld makes it absolute there too.
 #[test]
 fn script_assignments_are_typed_and_placed_like_the_reference_linker() {
     let Some(mut t) = TestDir::x86_64() else { return };
@@ -2367,7 +2369,7 @@ fn script_assignments_are_typed_and_placed_like_the_reference_linker() {
     };
     for (bald, other) in reference_pairs(&t) {
         for mode in [&[][..], &["-pie", "--export-dynamic"], &["-shared"]] {
-            let outputs = [("bald", &bald), ("reference", &other)].map(|(name, linker)| {
+            let mut outputs = [("bald", &bald), ("reference", &other)].map(|(name, linker)| {
                 let output = t.path(&format!("assigned-{name}"));
                 output_ok(
                     Command::new(linker).args(mode).args(defsyms).arg(&object).arg(&script).arg("-o").arg(&output),
@@ -2375,6 +2377,15 @@ fn script_assignments_are_typed_and_placed_like_the_reference_linker() {
                 );
                 placed(&output)
             });
+            if other.ends_with("ld.bfd") && !mode.is_empty() {
+                for (name, section) in
+                    [("aln", ".text"), ("alk", ".text"), ("y", ".text"), ("alw", ".data"), ("q", ".data")]
+                {
+                    let row = outputs[1].iter_mut().find(|row| row.starts_with(&format!("{name} "))).unwrap();
+                    *row = row.replace(" ABS", &format!(" {section}"));
+                }
+                outputs[1].sort();
+            }
             assert_eq!(outputs[0], outputs[1], "{other:?} {mode:?}");
         }
     }

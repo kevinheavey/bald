@@ -347,9 +347,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   reference to `foo@V'", as it does when another object also references
   or defines plain `foo`. Or it may write a program that crashes at
   startup (an executable that also defines `foo`). Bald takes the
-  executable's own `foo` when there is one. Otherwise it usually binds the
-  library's `foo@V`, and only sometimes folds into an earlier library's
-  `foo`. The
+  executable's own `foo` when other modules can see it, as GNU ld does.
+  Hidden, internal and protected definitions, and those that a version
+  script or `--exclude-libs` makes local, do not answer it, and in a shared
+  library no unversioned `foo` does (GNU ld refuses that link when `foo` is
+  exported; LLD binds the library's). A wrapper library that keeps its own
+  `foo` private and calls the real one through `.symver real, foo@V` would
+  otherwise call itself. LLD mode always binds the library's. Otherwise
+  Bald usually binds the library's `foo@V`, and only sometimes folds into
+  an earlier library's `foo`. The
   rest of version binding agrees with GNU ld and LLD across 600 random
   programs that link against old libraries and run against new ones.
 - In GNU mode a non-default `foo@V` folds its plain definition at the
@@ -556,6 +562,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   sections. Linux uses `text_size = _etext - _stext` in the expression
   that advances `.` for `.orc_lookup`. Adding the section base twice would
   inflate that table or wrap the location counter at high kernel addresses.
+  In GNU mode this holds for a symbol set to `.` between sections and used
+  inside one too (`_image_ram_size = . - _image_ram_start` in Zephyr).
+- A `KEEP` in `/DISCARD/` keeps what the section refers to under
+  `--gc-sections`, as in GNU ld and LLD. Zephyr's first link discards its
+  interrupt list that way, and the handlers it names must stay.
 - A `MEMORY` region declared twice is a warning (lld refuses). Region
   expressions depending on script symbols are unsupported in `TYPE`.
 - In LLD mode padding up to an empty section at the end of a `PHDRS` LOAD with
@@ -578,7 +589,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `.comment`). The description goes beside it before the orphans are sorted by
   kind, so it stays there only among sections of its own kind. Where such a
   description has no input sections, only `.` or data, its flags (LLD takes the
-  section's before it) and so its place may differ from LLD's.
+  section's before it) and so its place may differ from LLD's. LLD also makes
+  an empty `.gnu.sgstubs` of every ARM link, so orphans can land after that
+  description there and before it here.
 - Where an `ONLY_IF_RO` or `ONLY_IF_RW` fails, LLD puts an orphan with the
   description's name in its place and sorts every description after it as if it
   were an orphan. Bald keeps the script's order, with the orphan by its kind.
@@ -599,6 +612,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   LOAD, unless the next LOAD starts on the page where that one ends. LLD (23)
   pads there too; the page is then mapped from later in the file, and what
   came before on it reads as zeros.
+- In LLD mode a COMMON variable gives way to a shared library's initialized
+  one of the same name that is at least as large, as in GNU ld (LLD #73693).
+  LLD allocates its own. A variable that is hidden, or that the version
+  script makes local, always stays the output's.
 - `-r` with `/DISCARD/ : { *(COMMON) }` keeps the COMMON symbols in LLD mode.
   LLD (23) drops them, and leaves relocations against them without a symbol.
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23
@@ -884,7 +901,8 @@ linkers keep no state or keep it where the user names it, except MSVC's
 `.ilk` beside the output in debug builds. A link that makes a new entry
 looks over the others at most once an hour: entries whose output has been
 gone for a day go, then the least recently used beyond 10 GiB, but none
-used within the hour. A C or C++ program's cache is tens of megabytes.
+used within the hour. A [copy of a deleted output](deleted-outputs.md) goes
+once the output has been gone and the entry unused for an hour. A C or C++ program's cache is tens of megabytes.
 
 An output in a directory marked with `CACHEDIR.TAG` within seven levels
 (Cargo's `target/`) keeps its cache beside it instead, in
@@ -934,8 +952,7 @@ leaves none either. [What ordinary builds get](default-incremental-builds.md)
 from these defaults was measured for the usual build systems. The
 output's next link prepares the cache (and leaves the room), so the first
 relink after a clean build links in full and later ones patch. Nor does such a link prepare one when the
-output's last link left it moved or changed (a build that moves it elsewhere,
-or strips it in place), as nothing could patch it;
+output's last link left it moved or changed (a build that strips it in place), as nothing could patch it;
 rustc's links, whose output is restored from a copy kept beside the cache,
 still do. So does a build that links to `<name>.tmp` and renames it to
 `<name>` (`-o $@.tmp && mv $@.tmp $@`): when `<name>` is still exactly the
@@ -946,7 +963,9 @@ renames over it. A larger one is moved back (copying firedancer-dev's 63 MB
 cost 150 ms against a 58 ms link in full), so `<name>` is missing while the
 link runs; a link that fails moves it back to `<name>` unless the patch had
 begun to write it, and then make relinks the missing target. A `<name>` with
-another hard link is never moved, and is linked in full. A copy of a rustc-driven output is kept beside its cache only once a
+another hard link is never moved, and is linked in full. An output that its build deletes before each link, as libtool and Automake
+do, is patched from a copy in the cache's directory once a link has found it
+deleted: see [deleted outputs](deleted-outputs.md). A copy of a rustc-driven output is kept beside its cache only once a
 link has found that output deleted (rustc deletes a binary Cargo also names
 under `target/<profile>/` before each link); that link links in full. Test
 binaries, which rustc leaves in place, keep no copy. Pass `--incremental` to
@@ -974,12 +993,26 @@ is small again.
 
 Unlike GNU ld and lld, a link leaves room in its output for relinks to
 patch, unless given `--no-incremental` or any of `-O1` and above, an LTO
-level of 1 and above, `-s`, ICF, `-r`, `-T` or a section address, or run by
-a GCC driver given `-O1` and above. With none of these, it does so only if
-its objects have debug information. A MinGW link that keeps DWARF leaves less
+level of 1 and above, `-s`, ICF, `-r`, `-T` or a section address. With none
+of these, it does so only if its objects have debug information. A MinGW link that keeps DWARF leaves less
 room by default than with `--incremental`, and none without a cache, as `strip`
-cannot take it out ([sizes](pe-relink-histories.md#mingw-debug-builds)). So a
-clang release build with debug information is incremental: pass `--no-incremental`, or set
+cannot take it out ([sizes](pe-relink-histories.md#mingw-debug-builds)).
+
+A GCC driver tells of its own `-O1` and above, `-Os` or `-Ofast` in
+`COLLECT_GCC_OPTIONS`. Until 2026-12-24 that alone turned the room off, as
+first links left room then, which made packages larger. Now the same rule
+holds for such a link, except that it also leaves none
+
+- for PE output (MinGW's optimized builds were not measured) and Mach-O, and on hosts other than Unix, where
+  first links leave room,
+- with the cache turned off, as nothing would use the room,
+- with LTO, whose level only `lto-wrapper` gets: `-flto`, or objects with GCC's
+  LTO code among the first eight, which GCC compiles without that option too, or
+- if no object could be read to look for debug information.
+
+So a program built with `-O2 -g` is linked incrementally. CMake does the same with Microsoft's linker: it passes
+`/INCREMENTAL` for Debug and RelWithDebInfo, and `/INCREMENTAL:NO` for Release and MinSizeRel. For anything that is
+shipped, pass `--no-incremental` (a [clean build](default-incremental-builds.md#clean-builds) is not always enough), or set
 `BALD_INCREMENTAL=0` where the command line is out of reach
 (`BALD_INCREMENTAL=1` is `--incremental`). An incremental LTO
 link keeps a ThinLTO or GCC LTO cache beside its output (no ThinLTO cache
@@ -2081,8 +2114,11 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   `R_RISCV_TLS_DTPREL32`/`64` in allocated sections (lld refuses them).
 - **Relaxation** is planned once on the unrelaxed layout, as in mold, so
   targets brought into range only by other relaxations stay unrelaxed and
-  `.text` can be slightly longer than ld.lld's fixed point. Script-pinned,
-  absolute and linker-defined targets are not relaxed.
+  `.text` can be slightly longer than ld.lld's fixed point. Absolute and
+  linker-defined targets are not relaxed, nor are targets in another output
+  section of a script unless it puts the two in one memory region (or uses
+  none), one after the other, with nothing but alignments and constants
+  between them.
 - TLS descriptors relax to IE or LE in executables (GNU ld 2.44 keeps them).
 - A TLS addend (`la.tls.ie a0, tls+4`) is kept in an initial-exec slot of
   its own, in both personalities (GNU ld drops it, LLD adds it to the
@@ -2125,7 +2161,8 @@ supports everything riscv64 does, with mold's RV32 differences:
 
 - `R_RISCV_32` is the pointer relocation; `R_RISCV_64` in allocated sections
   is refused.
-- Not done on either: GNU ld's relaxation to `c.jal`, `c.j` and `c.lui`, which
+- Calls and tail calls within 2 KiB become `c.jal` (RV32 only) and `c.j`, as
+  in GNU ld and LLD. GNU ld's relaxation to `c.lui` is not done on either; it
   only affects size.
 
 ## 32-bit ARM ELF
@@ -2142,7 +2179,12 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   and pre-EABI relocations are refused.
 - **Static base / RWPI.** The origin for `SBREL32`, MOVW/MOVT BREL and SB
   groups is the word-aligned start of the symbol's load segment.
-- **Unwind tables.** Code without unwind information more than 1 GiB from
+- **Bare metal or Linux.** In GNU mode the emulation decides what
+  `R_ARM_TARGET2` means, and so whether C++ exceptions work. Without `-m` it
+  comes from the linker's name or directory (`arm-none-eabi/bin/ld.bfd`), else
+  from GCC's `COLLECT_GCC` (`arm-none-eabi-g++`), else it is Linux.
+- **Unwind tables.** Equal neighbouring rows are merged as in GNU ld, also
+  across the output sections of a script. Code without unwind information more than 1 GiB from
   `.ARM.exidx` gets no `EXIDX_CANTUNWIND` entry, in both modes: a PREL31 field
   cannot name it. A row up to a table's length out of reach of code it only
   marks names the lowest address it can. Described code out of reach of its
@@ -2156,7 +2198,8 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   does (LLD copies the first input's, which can understate the architecture);
   architectures or profiles GNU ld cannot combine are refused, as is mixing
   VFP and core-register argument passing.
-- **Layout.** Non-PIE base 0x10000; 64 KiB segment alignment (mold's). Code
+- **Layout.** Non-PIE base 0x10000; 64 KiB segment alignment (mold's), or
+  4 KiB for bare metal in GNU mode (GNU ld's). Code
   padding is zeros.
 - **Erratum veneers** (off by default): `--vfp11-denorm-fix=scalar|vector`,
   `--fix-stm32l4xx-629360[=default|all]`. A long `vldmdb` veneer loads its

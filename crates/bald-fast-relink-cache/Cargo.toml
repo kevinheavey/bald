@@ -25,7 +25,6 @@ bald-input-cache-patch.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-file-name.workspace = true
 bald-input-name.workspace = true
-bald-input-patch-bytes.workspace = true
 bald-output-retain.workspace = true
 bald-output-stat.workspace = true
 bald-performance-policy.workspace = true
@@ -33,6 +32,7 @@ memmap2.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-input-patch-bytes.workspace = true
 bald-input-generation-note.workspace = true
 bald-test-support-par.workspace = true
 tempfile.workspace = true

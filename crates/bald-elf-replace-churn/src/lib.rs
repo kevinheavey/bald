@@ -81,25 +81,37 @@ pub fn churned(
     previous: Option<Record>,
     inputs: &[Input<'_>],
 ) -> Result<ForeignChanges, String> {
-    // An object after an archive or library could resolve against it
-    // differently: rustc's units all come before them.
+    if !units_first(inputs) {
+        return Err("a codegen unit follows an archive or library".into());
+    }
+    churned_paths(par, cache, previous, bald_fast_relink_probe::direct_input_paths(inputs).collect())
+}
+
+/// Whether no codegen unit follows an archive or library. An object after one could resolve against it
+/// differently: rustc's units all come before them.
+fn units_first(inputs: &[Input<'_>]) -> bool {
     let mut objects = true;
     for input in inputs {
-        let path = match &input.kind {
-            InputKind::File(path) if input.direct => path.as_ref(),
-            InputKind::File(_)
-            | InputKind::NativeFile(_)
-            | InputKind::ScriptFile(_)
-            | InputKind::Lib(_)
-            | InputKind::Framework(_) => "",
-        };
+        let path = direct_path(input);
         let object = path.ends_with(".o");
         if object && !objects && path.ends_with(".rcgu.o") {
-            return Err("a codegen unit follows an archive or library".into());
+            return false;
         }
         objects &= object;
     }
-    churned_paths(par, cache, previous, bald_fast_relink_probe::direct_input_paths(inputs).collect())
+    true
+}
+
+/// The path of an input that the command names as a file, else nothing.
+fn direct_path<'a>(input: &'a Input<'_>) -> &'a str {
+    match &input.kind {
+        InputKind::File(path) if input.direct => path.as_ref(),
+        InputKind::File(_)
+        | InputKind::NativeFile(_)
+        | InputKind::ScriptFile(_)
+        | InputKind::Lib(_)
+        | InputKind::Framework(_) => "",
+    }
 }
 
 /// [`churned`] for a link whose direct inputs are `current`, in order, and
@@ -354,49 +366,83 @@ fn by_name<N: Copy + Eq + std::hash::Hash, P: Copy>(paths: &[P], names: &[N]) ->
 }
 
 /// Allow retained inputs that changed order only as rustc reorders its
-/// rlibs: the rest keep theirs, and no name is defined by two of the rlibs
-/// between the first and last that moved, so each resolves as before.
+/// rlibs: all between the first and last that moved are rlibs, and no name
+/// is defined by two of them, so each resolves as before.
 fn reordered_rlibs(old: &[&str], new: &[&str], paths: &FxHashMap<&str, &str>) -> Result<(), String> {
-    let rlib = |name: &&&str| name.ends_with(".rlib");
-    let (others_old, others_new): (Vec<_>, Vec<_>) =
-        (old.iter().filter(|n| !rlib(n)).collect(), new.iter().filter(|n| !rlib(n)).collect());
-    let (rlibs_old, rlibs_new): (Vec<_>, Vec<_>) =
-        (old.iter().filter(rlib).collect(), new.iter().filter(rlib).collect());
-    // Other inputs among the rlibs would see them in another order too.
-    let first = |names: &[&str]| names.iter().position(|n| n.ends_with(".rlib"));
-    let last = |names: &[&str]| names.iter().rposition(|n| n.ends_with(".rlib"));
-    let between = |names: &[&str]| match (first(names), last(names)) {
-        (Some(a), Some(b)) => names[a..=b].iter().all(|n| n.ends_with(".rlib")),
-        _ => true,
-    };
-    if others_old != others_new || !between(old) || !between(new) {
-        return Err("retained direct inputs changed order".into());
+    const MOVED: &str = "retained direct inputs changed order";
+    if old.len() != new.len() {
+        return Err(MOVED.into());
     }
-    let start = rlibs_old.iter().zip(&rlibs_new).position(|(a, b)| a != b).unwrap_or(0);
-    let end =
-        rlibs_old.len() - rlibs_old.iter().rev().zip(rlibs_new.iter().rev()).position(|(a, b)| a != b).unwrap_or(0);
-    let mut defined: FxHashSet<Vec<u8>> = FxHashSet::default();
-    let mut ordered: FxHashSet<Vec<u8>> = FxHashSet::default();
-    for name in &rlibs_new[start..end.max(start)] {
-        let path = paths.get(*name).ok_or("a reordered rlib is not an input")?;
-        let file = std::fs::File::open(path).map_err(|_| format!("{path} cannot be read"))?;
-        // SAFETY: a read-only view of an input, dropped before the patch.
-        let bytes = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| format!("{path} cannot be read"))?;
-        let symbols = bald_ar::gnu_symbols(&bytes).ok_or_else(|| format!("{path} has no symbol map"))?;
-        let mut own: FxHashSet<&[u8]> = FxHashSet::default();
-        for (symbol, _) in symbols {
-            if own.insert(symbol) && !defined.insert(symbol.to_vec()) {
-                return Err("rlibs that changed order define a name alike".into());
-            }
+    let start = alike(old, new);
+    let end = old.len() - alike_at_end(old, new, start);
+    if !rlibs(&old[start..end]) || !rlibs(&new[start..end]) {
+        return Err(MOVED.into());
+    }
+    let mut defined = FxHashSet::default();
+    let mut ordered = FxHashSet::default();
+    for index in start..end {
+        let Contents { symbols, sections } = located(new, index, paths)?;
+        if !apart(&mut defined, symbols) {
+            return Err("rlibs that changed order define a name alike".into());
         }
         // Their initializers and `__start_` sets would change order too.
-        for section in order::ordered_sections(&bytes).ok_or_else(|| format!("{path} cannot be read"))? {
-            if !ordered.insert(section) {
-                return Err("rlibs that changed order add to one ordered section".into());
-            }
+        if !apart(&mut ordered, sections) {
+            return Err("rlibs that changed order add to one ordered section".into());
         }
     }
     Ok(())
+}
+
+fn located(names: &[&str], index: usize, paths: &FxHashMap<&str, &str>) -> Result<Contents, String> {
+    contents(paths.get(names[index]).ok_or("a reordered rlib is not an input")?)
+}
+
+/// How many of the first names of both lists, of one length, are the same.
+fn alike(old: &[&str], new: &[&str]) -> usize {
+    let mut count = 0;
+    while count < old.len() && old[count] == new[count] {
+        count += 1;
+    }
+    count
+}
+
+/// The same for the last ones, without the first `start`.
+fn alike_at_end(old: &[&str], new: &[&str], start: usize) -> usize {
+    let mut count = 0;
+    while count < old.len() - start && old[old.len() - 1 - count] == new[old.len() - 1 - count] {
+        count += 1;
+    }
+    count
+}
+
+fn rlibs(names: &[&str]) -> bool {
+    names.iter().all(|name| name.ends_with(".rlib"))
+}
+
+/// What of an rlib depends on its place among others.
+struct Contents {
+    symbols: Vec<Vec<u8>>,
+    sections: Vec<Vec<u8>>,
+}
+
+fn contents(path: &str) -> Result<Contents, String> {
+    let unread = || format!("{path} cannot be read");
+    let file = std::fs::File::open(path).map_err(|_| unread())?;
+    // SAFETY: a read-only view of an input, dropped before the patch.
+    let bytes = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| unread())?;
+    let symbols = bald_ar::gnu_symbols(&bytes).ok_or_else(|| format!("{path} has no symbol map"))?;
+    let symbols: FxHashSet<&[u8]> = symbols.map(|(symbol, _)| symbol).collect();
+    let sections = order::ordered_sections(&bytes).ok_or_else(unread)?;
+    Ok(Contents { symbols: symbols.into_iter().map(<[u8]>::to_vec).collect(), sections })
+}
+
+/// Add `items`, which are all different, to those `seen`, and say whether none was there.
+fn apart(seen: &mut FxHashSet<Vec<u8>>, items: Vec<Vec<u8>>) -> bool {
+    let mut apart = true;
+    for item in items {
+        apart &= seen.insert(item);
+    }
+    apart
 }
 
 /// Commit `changes`, whose output the patch rewrote at `dirty`: the cache's

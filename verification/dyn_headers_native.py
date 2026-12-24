@@ -1,6 +1,7 @@
 """Link program-header and allocation fixtures for every Bald ELF target."""
 import argparse
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 
@@ -14,6 +15,12 @@ def targets(tmp):
         name, *fields = record.split()
         machine, width, be, flags, rel, _, absolute, _, _ = map(int, fields)
         yield name, object_file(machine, width, be, flags, rel, absolute)
+
+
+def header_kinds(image):
+    """The p_type of each program header of a little-endian ELF64 file."""
+    offset, size, count = *struct.unpack_from("<Q", image, 32), *struct.unpack_from("<HH", image, 54)
+    return [struct.unpack_from("<I", image, offset + i * size)[0] for i in range(count)]
 
 
 def native(linker, tmp):
@@ -54,6 +61,13 @@ _start: ret
                 out = tmp / f"{style}-{flavor}-{spare}"
                 subprocess.run([*cmd, *flags, *extra, f"--spare-program-headers={spare}",
                                 "-o", out, tls], check=True)
+        if flavor == "ld.lld":
+            # LLD drops PT_PHDR and PT_INTERP from an image that is not paged. The replay models paged ones.
+            out = tmp / "unpaged"
+            subprocess.run([*cmd, "-n", "-pie", "--dynamic-linker=/ld.so", "-o", out, tls], check=True)
+            kinds = header_kinds(out.read_bytes())
+            check(1 in kinds and not {3, 6} & set(kinds), f"-n left the headers {kinds}")
+            out.unlink()
         bad = subprocess.run([*cmd, "--spare-program-headers=65535", "-o", tmp / "bad", tls],
                              capture_output=True, text=True)
         check(bad.returncode and "too many program headers" in bad.stderr, "accepted extended phnum")

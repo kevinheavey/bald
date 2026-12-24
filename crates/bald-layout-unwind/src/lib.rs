@@ -3,16 +3,15 @@ use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::{EH_FRAME_SEC, Placement};
 use bald_layout_script_types::{EhFrames, OutSecs};
-/// Place rebuilt `.eh_frame` and, with `hdr`, its search table and PT_GNU_EH_FRAME.
-/// `--no-eh-frame-hdr` keeps the frames without the table or its program header.
-pub fn attach_eh_frame(
-    outsecs: &mut OutSecs,
-    eh: &mut EhFrames,
-    hdr: bool,
-    lld: bool,
-    resolution: &bald_resolve_types::Resolution<'_>,
-    count: Option<usize>,
-) -> (Option<OutputSectionId>, Option<OutputSectionId>) {
+/// Whether an input asks for the address of the search table.
+fn names_table(resolution: &bald_resolve_types::Resolution<'_>) -> bool {
+    resolution
+        .lookup(b"__GNU_EH_FRAME_HDR")
+        .is_some_and(|global| matches!(global.def, bald_resolve_types::Definition::LinkerDefined))
+}
+
+/// Take the settled number of functions, if the layout counted them.
+pub fn settle(eh: &mut EhFrames, count: Option<usize>) {
     if let Some(count) = count
         && eh.table != bald_eh_frame_policy::Table::Omit
     {
@@ -23,12 +22,26 @@ pub fn attach_eh_frame(
             bald_eh_frame_policy::Table::Unique
         };
     }
-    let empty_header = hdr
-        && eh.frags.is_empty()
-        && eh.generated.is_none()
-        && resolution
-            .lookup(b"__GNU_EH_FRAME_HDR")
-            .is_some_and(|global| matches!(global.def, bald_resolve_types::Definition::LinkerDefined));
+}
+
+/// The bytes of the search table: version and encodings (4), the address of `.eh_frame`, the count (4) and the rows.
+pub fn table_size(eh: &EhFrames) -> u64 {
+    let width = if eh.wide_hdr { 8 } else { 4 };
+    if eh.table == bald_eh_frame_policy::Table::Omit { 4 + width } else { 8 + width + eh.fde_count as u64 * 2 * width }
+}
+
+/// Place rebuilt `.eh_frame` and, with `hdr`, its search table and PT_GNU_EH_FRAME.
+/// `--no-eh-frame-hdr` keeps the frames without the table or its program header.
+pub fn attach_eh_frame(
+    outsecs: &mut OutSecs,
+    eh: &mut EhFrames,
+    hdr: bool,
+    lld: bool,
+    resolution: &bald_resolve_types::Resolution<'_>,
+    count: Option<usize>,
+) -> (Option<OutputSectionId>, Option<OutputSectionId>) {
+    settle(eh, count);
+    let empty_header = hdr && eh.frags.is_empty() && eh.generated.is_none() && names_table(resolution);
     if eh.size == 0 && !empty_header {
         return (None, None);
     }
@@ -47,13 +60,7 @@ pub fn attach_eh_frame(
     let table = outsecs.get_default_sec(b".eh_frame_hdr", SHF_ALLOC, SHT_PROGBITS);
     let osec = &mut outsecs.secs[table];
     let payload_alignment = 4;
-    // version/enc bytes (4) + eh_frame_ptr + fde_count (4) + table pairs.
-    let width = if eh.wide_hdr { 8 } else { 4 };
-    osec.size = if eh.table == bald_eh_frame_policy::Table::Omit {
-        4 + width
-    } else {
-        8 + width + eh.fde_count as u64 * 2 * width
-    };
+    osec.size = table_size(eh);
     osec.set_generated_alignment(payload_alignment);
     (Some(sec), Some(table))
 }

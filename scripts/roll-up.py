@@ -68,6 +68,9 @@ def changed(old, new):
         elif match := re.match(r"crates/([^/]+)/.+\.rs$", path):
             crates.add(match[1])
     targets, lost = test_targets(tests, bald_targets())
+    # Whether an edit is patched or linked in full shows only in the tests of whole links.
+    if any(re.match(r"bald-(elf-replace|elf-relink|fast-relink)", name) for name in crates):
+        targets.add("elf_replace")
     # `bald` itself has too many end-to-end tests to run them for each edit.
     crates = {name for name in crates - {"bald"} if (ROOT / "crates" / name / "Cargo.toml").exists()}
     return crates, targets, lost
@@ -86,7 +89,8 @@ def cargo(arguments, allowed):
     bad = [name for name in failed if name.rsplit("::", 1)[-1] not in allowed]
     # Cargo can also fail without a failed test: a compile error, or a crash.
     if bad or not failed or re.search(r"^error(\[|: could not compile)|\(signal: ", run.stdout, re.M):
-        print(run.stdout[-20000:])
+        # Leave out the tests that passed: a failed target can come first of many.
+        print(re.sub(r"^test .* ok\n", "", run.stdout, flags=re.M))
         return bad or ["the build or a test program"]
     return []
 

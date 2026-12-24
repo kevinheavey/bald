@@ -3,7 +3,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC};
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_LABEL, IMAGE_SYM_CLASS_STATIC};
 use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::Layout;
@@ -109,7 +109,8 @@ fn geometry_fixed(
         .symbols
         .iter()
         .filter(|s| {
-            s.section_number > 0 && matches!(s.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_STATIC)
+            s.section_number > 0
+                && matches!(s.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_STATIC | IMAGE_SYM_CLASS_LABEL)
         })
         .all(|s| {
             let name = object.symbol_name(s);
@@ -510,16 +511,15 @@ fn rewrite(
             let s = &object.symbols[index];
             at += 1 + usize::from(s.aux_count);
             let class = s.storage_class;
+            let external = class == IMAGE_SYM_CLASS_EXTERNAL;
             if s.section_number <= 0
-                || !(class == IMAGE_SYM_CLASS_EXTERNAL || class == IMAGE_SYM_CLASS_STATIC && policy & 2 == 0)
+                || !(external || policy & 2 == 0 && bald_pe_incr_symbol_policy::lists_local(policy, s))
             {
                 continue;
             }
+            let class = if external { class } else { IMAGE_SYM_CLASS_STATIC };
             let name = object.symbol_name(s);
-            if name.is_empty()
-                || (class == IMAGE_SYM_CLASS_STATIC && s.aux_count != 0 && s.sym_type == 0)
-                || !selected(name)
-            {
+            if name.is_empty() || !selected(name) {
                 continue;
             }
             let si = s.section_number as usize - 1;

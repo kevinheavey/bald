@@ -25,11 +25,11 @@ little-endian target. They cover both iterators, the first 16 bytes,
 early exits and the packed NUL test, so the block loop has no Kani harness.
 They also prove the table dimensions
 for a positive word width and the table size for words of at most eight
-bytes. The proof discharges the overflow bound for `next_power_of_two`.
+bytes. The proof discharges the overflow bound for `next_power_of_two`. All four theorems hold with and without overflow checks.
 
 [GnuTable](../verification/aeneas/GnuTable.lean) proves the shipped loop with its stores (`write_gnu_table`), for 64-bit files: if it
-succeeds, the section holds a right table for the hashes that it asked for, whatever was there before. For 32-bit files, and for where each hash comes
-from (a list, or the name), [a Rust test](../crates/bald-output-dyn-meta/tests/hashes.rs) compares whole tables with an independent construction.
+succeeds, the section holds a right table for the hashes that it asked for, whatever was there before. [HashNames](../verification/aeneas/HashNames.lean) proves
+that each hash is that of the symbol's own name, or the one that layout stored for it. For 32-bit files [a Rust test](../crates/bald-output-dyn-meta/tests/hashes.rs) compares whole tables with an independent construction.
 
 `verification/DynIndex.lean` proves the following steps.
 
@@ -56,7 +56,8 @@ from (a list, or the name), [a Rust test](../crates/bald-output-dyn-meta/tests/h
 The proofs trust rustc, Charon, Aeneas and the standard library models. The model starts with an ordered suffix. Upstream selection,
 sorting and assignment of aliases to dynamic symbol indices remain
 separate obligations. The model of the writer uses word-valued functions for
-its mutable arrays. `GnuTable` proves the shipped one directly, but does not mention this model yet. The candidate theorem concerns the formed
+its mutable arrays. `GnuTable` proves the shipped one directly. [DynGnuTable](../verification/DynGnuTable.lean) connects its bytes to
+`HashIndex.readGnu` and `Table.valid`, without this model. The candidate theorem concerns the formed
 table. Byte correspondence to production writes is tested on real files.
 The table writer permits 32-bit words in the model. The composed
 candidate proof uses the ELF64 reader.

@@ -9,6 +9,7 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-output-deleted.workspace = true
 bald-default-cache.workspace = true
 bald-execution.workspace = true
 bald-par.workspace = true

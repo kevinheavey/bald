@@ -41,7 +41,8 @@ def idObject (name : Name) (machine flags n : Nat) : Object :=
 def noteReads (b : ByteArray) (n : Nat) : Bool :=
   match Objects.readInfoAs 8 1 b with
   | .error _ => false
-  | .ok f => f.symbols.all (·.sect == 0) && (f.sections[1]?).any fun s => s.kind == 7 && s.flags == 2 && s.size == (idNote n).size && (tablesFor f s).isEmpty &&
+  | .ok f => (f.symbols.all (·.sect == 0) && f.sections.all fun s => decide (s.index ≤ 1) || s.flags &&& 2 == 0 && s.kind != 17) &&
+      (f.sections[1]?).any fun s => s.kind == 7 && s.flags == 2 && s.size == (idNote n).size && (tablesFor f s).isEmpty &&
       (List.range s.size).all fun i => bytes b (s.start+i) == bytes (idNote n) i
 
 /-- Replace `new.size` bytes at `p`. -/

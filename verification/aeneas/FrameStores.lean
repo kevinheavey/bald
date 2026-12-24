@@ -57,16 +57,16 @@ variable {R E : Type} {inst : Relocate R E}
 
 /-- What the loop needs of the code that classifies relocations. `Inv i` holds of its state before row `i`, and `store i` is what
 that row puts into a record of `n` bytes, which can depend on what the record holds. -/
-def Gives (inst : Relocate R E) (Inv : Nat → R → Prop) (store : Nat → List Std.U8 → Store) (last n : Nat) : Prop :=
+def Gives (inst : Relocate R E) (Inv : Nat → R → Prop) (store : Nat → List Std.U8 → Store) (last n : Nat) (Bad : E → Prop) : Prop :=
   ∀ (i : Std.Usize) (w : R) (out : Slice Std.U8), i.val < last → Inv i.val w → out.val.length = n →
-    ∃ r w', inst.store w i out = ok (r,w') ∧ ∀ s, r = .Ok s → s = store i.val out.val ∧ Inside n s ∧ Inv (i.val+1) w'
+    ∃ r w', inst.store w i out = ok (r,w') ∧ (∀ e, r = .Err e → Bad e) ∧ ∀ s, r = .Ok s → s = store i.val out.val ∧ Inside n s ∧ Inv (i.val+1) w'
 
 /-- The stores of `k` rows from `i` on, in order. -/
 def applied (be : Bool) (store : Nat → List Std.U8 → Store) : Nat → Nat → List Std.U8 → List Std.U8
   | _, 0, out => out
   | i, k+1, out => applied be store (i+1) k (put be (store i out) out)
 
-variable {Inv : Nat → R → Prop} {store : Nat → List Std.U8 → Store}
+variable {Inv : Nat → R → Prop} {store : Nat → List Std.U8 → Store} {Bad : E → Prop}
 
 theorem step (be : Bool) (w w' : R) (last row next : Std.Usize) (out : Slice Std.U8) (s : Store) (more : row < last)
     (asks : inst.store w row out = ok (.Ok s,w')) (inside : Inside out.val.length s)
@@ -97,30 +97,30 @@ theorem step (be : Bool) (w w' : R) (last row next : Std.Usize) (out : Slice Std
     obtain ⟨u,run',is'⟩ := long_exact be t dest x (by rw [is,List.length_set]; exact inside.2)
     exact ⟨u,by simp only [relocate_loop.body,more,ite_true,asks,bind_ok,uncurry_apply_pair,run,run',one,lift],by rw [is',is]; rfl⟩
 
-theorem loop_exact (be : Bool) (last : Std.Usize) (n : Nat) (gives : Gives inst Inv store last.val n) :
+theorem loop_exact (be : Bool) (last : Std.Usize) (n : Nat) (gives : Gives inst Inv store last.val n Bad) :
     ∀ (k : Nat) (row : Std.Usize) (w : R) (out : Slice Std.U8), last.val-row.val = k → row.val ≤ last.val → out.val.length = n →
-      Inv row.val w → ∃ r w' out', relocate_loop be inst w last out row = ok (r,w',out') ∧ out'.val.length = n ∧
+      Inv row.val w → ∃ r w' out', relocate_loop be inst w last out row = ok (r,w',out') ∧ out'.val.length = n ∧ (∀ e, r = .Err e → Bad e) ∧
         (r = .Ok () → Inv last.val w' ∧ out'.val = applied be store row.val k out.val)
   | 0, row, w, out, left, le, len, inv => by
     have past : ¬row < last := by scalar_tac
     have same : row.val = last.val := by omega
-    refine ⟨.Ok (),w,out,LoopRounds.last ?_,len,fun _ => ⟨same ▸ inv,rfl⟩⟩
+    refine ⟨.Ok (),w,out,LoopRounds.last ?_,len,(fun _ h => by cases h),fun _ => ⟨same ▸ inv,rfl⟩⟩
     simp only [relocate_loop.body,past,ite_false]
   | k+1, row, w, out, left, le, len, inv => by
     have more : row < last := by scalar_tac
     obtain ⟨next,plus,wrap,one⟩ := Straight.plusSize row 1#usize (by scalar_tac)
     have one : next.val = row.val+1 := by simpa using one
-    obtain ⟨r,w1,asks,good⟩ := gives row w out (by omega) inv len
+    obtain ⟨r,w1,asks,bad,good⟩ := gives row w out (by omega) inv len
     cases r with
     | Err e =>
-      refine ⟨.Err e,w1,out,LoopRounds.last ?_,len,fun h => by cases h⟩
+      refine ⟨.Err e,w1,out,LoopRounds.last ?_,len,fun _ h => bad _ (by cases h; rfl),fun h => by cases h⟩
       simp only [relocate_loop.body,more,ite_true,asks,bind_ok,uncurry_apply_pair]
     | Ok s =>
       obtain ⟨is,inside,inv1⟩ := good s rfl
       obtain ⟨out1,body,out1_⟩ := step be w w1 last row next out s more asks (by rw [len]; exact inside) ⟨plus,wrap⟩
-      obtain ⟨r,w',out',run,len',done_⟩ := loop_exact be last n gives k next w1 out1 (by omega) (by omega)
+      obtain ⟨r,w',out',run,len',bad',done_⟩ := loop_exact be last n gives k next w1 out1 (by omega) (by omega)
         (by rw [out1_,put_length]; exact len) (one ▸ inv1)
-      refine ⟨r,w',out',?_,len',fun h => ⟨(done_ h).1,?_⟩⟩
+      refine ⟨r,w',out',?_,len',bad',fun h => ⟨(done_ h).1,?_⟩⟩
       · unfold relocate_loop at run ⊢
         exact (LoopRounds.more (y := (w1,out1,next)) body).trans run
       · rw [(done_ h).2,one,out1_,is]; rfl
@@ -133,8 +133,8 @@ def start (input : List Std.U8) : Option (Std.Usize × Std.U8) → List Std.U8
 /-- **A record holds its input's bytes, changed only by the stores of its relocations.** What it held before does not matter. -/
 theorem relocate_exact (be : Bool) (first last : Std.Usize) (input out : Slice Std.U8) (encoding : Option (Std.Usize × Std.U8))
     (len : out.val.length = input.val.length) (encoded : ∀ p, encoding = some p → p.1.val < input.val.length) (order : first.val ≤ last.val)
-    (gives : Gives inst Inv store last.val input.val.length) (w : R) (inv : Inv first.val w) :
-    ∃ r w' out', relocate be inst w first last input encoding out = ok (r,w',out') ∧ out'.val.length = input.val.length ∧
+    (gives : Gives inst Inv store last.val input.val.length Bad) (w : R) (inv : Inv first.val w) :
+    ∃ r w' out', relocate be inst w first last input encoding out = ok (r,w',out') ∧ out'.val.length = input.val.length ∧ (∀ e, r = .Err e → Bad e) ∧
       (r = .Ok () → Inv last.val w' ∧
         out'.val = applied be store first.val (last.val-first.val) (start input.val encoding)) := by
   obtain ⟨c,copy,same⟩ := Straight.result (core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 out input len)
@@ -173,12 +173,13 @@ form that `FrameImage.Wrote` asks for. -/
 theorem fde_exact (first last : Std.Usize) (input out : Slice Std.U8) (len : out.val.length = input.val.length)
     (long_ : 12 ≤ input.val.length) (order : first.val ≤ last.val) (one : Nat) (from_ : first.val ≤ one) (upto : one < last.val)
     (pc back : Std.U32) (known : ∀ j o, first.val ≤ j → j < last.val → store j o = if j = one then .Word 8#usize pc else .Nothing)
-    (gives : Gives inst Inv store last.val input.val.length) (w : R) (inv : Inv first.val w) :
-    ∃ r w' out', relocate false inst w first last input none out = ok (r,w',out') ∧ (r = .Ok () →
+    (gives : Gives inst Inv store last.val input.val.length Bad) (w : R) (inv : Inv first.val w) :
+    ∃ r w' out', relocate false inst w first last input none out = ok (r,w',out') ∧ out'.val.length = input.val.length ∧
+      (∀ e, r = .Err e → Bad e) ∧ (r = .Ok () → Inv last.val w' ∧
       ∃ done_ : Slice Std.U8, link false out' back = ok done_ ∧
         done_.val = input.val.take 4 ++ (LeFields.bytes back).val ++ (LeFields.bytes pc).val ++ input.val.drop 12) := by
-  obtain ⟨r,w',out',run,size,done_⟩ := relocate_exact false first last input out none len (fun _ h => by cases h) order gives w inv
-  refine ⟨r,w',out',run,fun h => ?_⟩
+  obtain ⟨r,w',out',run,size,bad,done_⟩ := relocate_exact false first last input out none len (fun _ h => by cases h) order gives w inv
+  refine ⟨r,w',out',run,size,bad,fun h => ⟨(done_ h).1,?_⟩⟩
   obtain ⟨t,link_,is⟩ := word_exact false out' 4#usize back (by rw [size]; simp; omega)
   refine ⟨t,by simpa only [link] using link_,?_⟩
   have is_ : out'.val = input.val.setSlice! 8 (LeFields.bytes pc).val := by

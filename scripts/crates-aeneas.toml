@@ -327,3 +327,14 @@ roots = ["crate::configure_dynamic_flags"]
 include = ["bald_got_types::_", "bald_got_key::_", "bald_elf_types::_", "bald_input_types::_"]
 cases = "DynamicFlagsCases"
 modules = { Straight = [], DynamicFlags = ["flags_exact"] }
+
+[layout-segments]
+roots = ["crate::headers::has_interp_header", "crate::headers::has_phdr_header", "crate::headers::ExtraHeaders::count"]
+include = ["bald_args_elf::Magic", "bald_args_elf::_::eq"]
+cases = "HeaderCountCases"
+modules = { Straight = [], HeaderCount = ["interp_exact", "phdr_exact", "planned"] }
+
+[layout-script-phdr-members]
+roots = ["crate::reserve::HeaderRoom::table", "crate::reserve::HeaderRoom::rows", "crate::reserve::HeaderRoom::settled", "crate::reserve::HeaderRoom::advance"]
+cases = "HeaderRoundsCases"
+modules = { Straight = [], HeaderRounds = ["table_exact", "rows_exact", "settled_exact", "advance_exact"] }

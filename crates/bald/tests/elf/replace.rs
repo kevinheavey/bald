@@ -1662,7 +1662,11 @@ fn a_renamed_large_library_without_a_soname_is_linked_in_full_after_a_patch() {
     settle();
     let relink = |t: &TestDir, inputs: &[PathBuf]| {
         let mut command = pie_command(t, "out", &["-Wl,--fork"], inputs);
-        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0"))
+        let log = checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0"));
+        // A link waits for the last one to save its cache only as long as the output is worth. An
+        // unoptimized build takes longer to hash the library.
+        let _ = bald_teardown_marker::wait_up_to(&t.path("cache"), std::time::Duration::from_secs(60));
+        log
     };
     let inputs = [main.clone(), object.clone(), before.clone()];
     expect_route(relink(&t, &inputs), "full");

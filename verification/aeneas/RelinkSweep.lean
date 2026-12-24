@@ -214,17 +214,45 @@ private theorem taken {A B : Type} {R : A → B → Prop} : ∀ {xs ys}, List.Fo
     · obtain ⟨y,here,known,pair⟩ := taken rest x mem
       exact ⟨y,by simp [here],known,by simp [pair]⟩
 
+/-- No input is left out, the output was checked, and no file has appeared where there was none. -/
+def Whole {P : Type} (par : bald_par.Par) (cache : bald_input_cache_state.CacheRead) (loaded : bald_input_cache_format.Loaded)
+    (manifest : InputManifest) (build : Build P) (patches : List P) : Prop :=
+  (∃ output copied, bald_input_cache_state.CacheRead.output_path cache = ok (some output) ∧
+    prove_output par cache loaded output = ok (.Ok copied)) ∧
+  (∃ pool, bald_fast_relink_absent.hold pool (alloc.vec.Vec.deref manifest.misses) = ok true) ∧
+  ∃ fixed elf, ∀ check ∈ manifest.files.val, Checked manifest.null_only build patches fixed elf check
+
+/-- Every file of a sweep was taken for unchanged or is among the candidates, so it is enough to settle these. -/
+theorem swept_whole {P : Type} {par cache loaded output copied fixed elf} {manifest : InputManifest} {candidates : alloc.vec.Vec Candidate}
+    {build : Build P} {some_ : Slice Candidate} {inspection}
+    (found : bald_input_cache_state.CacheRead.output_path cache = ok (some output))
+    (kept : prove_output par cache loaded output = ok (.Ok copied))
+    (swept : bald_fast_relink_sweep.sweep par manifest fixed elf = ok (some candidates))
+    (known_ : RelinkInspect.Known manifest.null_only build some_ inspection) (same : some_.val = candidates.val) :
+    Whole par cache loaded manifest build inspection.patch_files.val := by
+  obtain ⟨missing,all,judged,values⟩ := sweep_known swept
+  obtain ⟨outs,settled,given⟩ := known_
+  rw [same] at settled
+  refine ⟨⟨output,copied,found,kept⟩,missing,fixed,elf,fun check mem => ?_⟩
+  obtain ⟨⟨verdict,seen⟩,_,known,pair⟩ := taken judged check mem
+  cases verdict with
+  | Unchanged => exact .swept known
+  | Candidate kind =>
+    have mine : (⟨check,kind,seen⟩ : Candidate) ∈ candidates.val := by
+      rw [values,List.mem_filterMap]
+      exact ⟨_,pair,rfl⟩
+    obtain ⟨item,inside,known,_⟩ := taken settled _ mine
+    refine .read rfl known fun patch eq => ?_
+    rw [given.patches,RelinkInspect.patches,List.mem_filterMap]
+    exact ⟨item,inside,by rw [eq]⟩
+
 variable (order : InOrder σ)
 include order
 
-/-- No input is left out, the output was checked, and no file has appeared where there was none. The plan
-keeps the list of the new names. -/
+/-- The plan keeps the list of the new names. -/
 theorem inputs_proved {P : Type} {par cache loaded} {manifest : InputManifest} {reads retry} {build : Build P} {plan patches}
     (run : prove_inputs par cache loaded manifest reads retry build = ok (.Ok (plan,patches))) :
-    (∃ output copied, bald_input_cache_state.CacheRead.output_path cache = ok (some output) ∧
-      prove_output par cache loaded output = ok (.Ok copied)) ∧
-    (∃ pool, bald_fast_relink_absent.hold pool (alloc.vec.Vec.deref manifest.misses) = ok true) ∧
-    (∃ fixed elf, ∀ check ∈ manifest.files.val, Checked manifest.null_only build patches.val fixed elf check) ∧
+    Whole par cache loaded manifest build patches.val ∧
     ∃ repairs copied told, bald_fast_relink_plan.NullUpdatePlan.new repairs manifest.rename copied told = ok plan := by
   unfold prove_inputs at run
   peel run with o found
@@ -232,32 +260,6 @@ theorem inputs_proved {P : Type} {par cache loaded} {manifest : InputManifest} {
   pass run with output is
   subst is
   cases ParseRun.supplied supplied
-  have finish {copied candidates fixed elf count renamed reads inspection patches}
-      (kept : prove_output par cache loaded output = ok (.Ok copied))
-      (swept : bald_fast_relink_sweep.sweep par manifest fixed elf = ok (some candidates))
-      (closed : reads.null_only = manifest.null_only)
-      (looked : bald_fast_relink_inspect.inspect par loaded (alloc.vec.Vec.deref candidates) count renamed reads build =
-        ok (.Ok inspection)) (is : inspection.patch_files = patches) :
-      (∃ output copied, bald_input_cache_state.CacheRead.output_path cache = ok (some output) ∧
-        prove_output par cache loaded output = ok (.Ok copied)) ∧
-      (∃ pool, bald_fast_relink_absent.hold pool (alloc.vec.Vec.deref manifest.misses) = ok true) ∧
-      ∃ fixed elf, ∀ check ∈ manifest.files.val, Checked manifest.null_only build patches.val fixed elf check := by
-    subst is
-    obtain ⟨missing,all,judged,values⟩ := sweep_known swept
-    obtain ⟨outs,settled,given⟩ := RelinkInspect.inspected order looked
-    refine ⟨⟨output,copied,found,kept⟩,missing,fixed,elf,fun check mem => ?_⟩
-    obtain ⟨⟨verdict,seen⟩,_,known,pair⟩ := taken judged check mem
-    cases verdict with
-    | Unchanged => exact .swept known
-    | Candidate kind =>
-      have mine : (⟨check,kind,seen⟩ : Candidate) ∈ (alloc.vec.Vec.deref candidates).val := by
-        have : (alloc.vec.Vec.deref candidates).val = candidates.val := by simp [alloc.vec.Vec.deref]
-        rw [this,values,List.mem_filterMap]
-        exact ⟨_,pair,rfl⟩
-      obtain ⟨item,inside,known,_⟩ := taken settled _ mine
-      refine .read rfl (closed ▸ known) fun patch eq => ?_
-      rw [given.patches,RelinkInspect.patches,List.mem_filterMap]
-      exact ⟨item,inside,by rw [eq]⟩
   peel run with bad refused
   obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run
   · peel run with r1 into
@@ -291,8 +293,7 @@ theorem inputs_proved {P : Type} {par cache loaded} {manifest : InputManifest} {
     peel run with v copied
     peel run with plan made
     cases ParseRun.same run
-    obtain ⟨output,missing,all⟩ := finish kept swept rfl looked rfl
-    exact ⟨output,missing,all,_,_,_,made⟩
+    exact ⟨swept_whole found kept swept (RelinkInspect.inspected order looked) (by simp [alloc.vec.Vec.deref]),_,_,_,made⟩
 
 #print axioms sweep_known
 #print axioms inputs_proved

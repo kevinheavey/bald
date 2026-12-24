@@ -57,6 +57,19 @@ theorem enumerated {T : Type} {iter next : core.iter.adapters.enumerate.Enumerat
     cases ParseRun.same run
     exact .inl ⟨rfl,by simpa using outside⟩
 
+/-- The step of a range is the number that it was at. -/
+theorem range_at {iter next : core.ops.range.Range Std.Usize} {i}
+    (run : core.iter.range.IteratorRange.next core.iter.range.StepUsize iter = ok (some i,next)) : i = iter.start := by
+  by_cases lt : iter.start.val < iter.«end».val
+  · have small : iter.start.val < UScalar.max .Usize := by
+      have := UScalar.hmax iter.«end»
+      rw [UScalar.max]
+      omega
+    simp [core.iter.range.IteratorRange.next,core.iter.range.UScalarStep,core.cmp.impls.PartialOrdUsize.lt,
+      core.iter.range.UScalarStep.forward_checked,lt,small] at run
+    exact run.1.symm
+  · simp [core.iter.range.IteratorRange.next,core.iter.range.UScalarStep,core.cmp.impls.PartialOrdUsize.lt,lt] at run
+
 theorem range_next {iter next : core.ops.range.Range Std.Usize} {o}
     (run : core.iter.range.IteratorRange.next core.iter.range.StepUsize iter = ok (o,next)) :
     (o = none ∧ iter.«end».val ≤ iter.start.val) ∨
@@ -101,5 +114,60 @@ theorem joined {A B C : Type} {R : A → B → Prop} {S : B → C → Prop} {T :
     List.Forall₂ R xs ys → List.Forall₂ S ys zs → (∀ x y z, R x y → S y z → T x z) → List.Forall₂ T xs zs
   | _, _, _, .nil, .nil, _ => .nil
   | _, _, _, .cons a one, .cons b two, both => .cons (both _ _ _ a b) (joined one two both)
+
+section
+open core.slice.iter
+/-- A search that finds nothing has asked about every element. -/
+private theorem none_found {T P : Type} {pred : core.ops.function.FnMut P T Bool} {p : P}
+    (kept : ∀ x b q, pred.call_mut p x = ok (b,q) → q = p) {s : Slice T} :
+    ∀ (xs : List T) (i : Nat) {j}, s.val.drop i = xs →
+      Iterator.find.default (IteratorSliceIter T) pred ⟨s,i⟩ p = ok (none,j) →
+      ∀ x ∈ xs, pred.call_mut p x = ok (false,p) := by
+  intro xs
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    intro i j rest run
+    have lt : i < s.val.length := by
+      by_contra h
+      simp [List.drop_eq_nil_of_le (Nat.le_of_not_lt h)] at rest
+    have split : s.val[i] :: s.val.drop (i+1) = x :: xs := by rw [← rest]; exact (List.drop_eq_getElem_cons lt).symm
+    obtain ⟨get,tail⟩ := List.cons.inj split
+    rw [Iterator.find.default,loop.eq_def] at run
+    simp only [IteratorSliceIter.next] at run
+    simp [lt] at run
+    obtain ⟨⟨hit,q⟩,call,run⟩ := ParseRun.bind_ok.mp run
+    replace call : pred.call_mut p x = ok (hit,q) := (congrArg (pred.call_mut p) get).symm.trans call
+    cases kept _ _ _ call
+    cases hit with
+    | true => simp at run
+    | false =>
+      intro y mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact call
+      · exact ih (i+1) tail (by simpa [Iterator.find.default,IteratorSliceIter.next] using run) y mem
+
+theorem any_false {T P : Type} {pred : core.ops.function.FnMut P T Bool} {p : P}
+    (kept : ∀ x b q, pred.call_mut p x = ok (b,q) → q = p) {s : Slice T} {j}
+    (run : IteratorSliceIter.any pred ⟨s,0⟩ p = ok (false,j)) : ∀ x ∈ s.val, pred.call_mut p x = ok (false,p) := by
+  unfold IteratorSliceIter.any Iterator.any.default at run
+  obtain ⟨⟨found,rest⟩,find,run⟩ := ParseRun.bind_ok.mp run
+  cases found with
+  | none => exact none_found kept s.val 0 rfl find
+  | some x => simp at run
+
+theorem all_true {T P : Type} {pred : core.ops.function.FnMut P T Bool} {p : P}
+    (kept : ∀ x b q, pred.call_mut p x = ok (b,q) → q = p) {s : Slice T} {j}
+    (run : IteratorSliceIter.all pred ⟨s,0⟩ p = ok (true,j)) : ∀ x ∈ s.val, pred.call_mut p x = ok (true,p) := by
+  unfold IteratorSliceIter.all Iterator.all.default at run
+  obtain ⟨⟨found,rest⟩,find,run⟩ := ParseRun.bind_ok.mp run
+  have call {x b q} (h : pred.negate.call_mut p x = ok (b,q)) : pred.call_mut p x = ok (!b,q) := by
+    obtain ⟨⟨c,r⟩,h,same⟩ := ParseRun.bind_ok.mp h
+    cases ParseRun.same same
+    rw [h,Bool.not_not]
+  cases found with
+  | none => exact fun x mem => call (none_found (fun x b q h => kept x _ q (call h)) s.val 0 rfl find x mem)
+  | some x => simp at run
+end
 
 end MapRun

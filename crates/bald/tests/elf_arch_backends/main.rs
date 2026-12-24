@@ -31,6 +31,7 @@ mod e_flags_merging;
 mod execute_only_report;
 mod explicit_output_targets;
 mod far_code_thunks;
+mod firmware_layouts;
 mod gnu_aarch64_conditional_branch_to_undefined;
 mod gnu_aarch64_pie_bti_plt;
 mod gnu_arm_attributes_conformance_and_cpu_name;

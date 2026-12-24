@@ -404,4 +404,35 @@ def RootsOnly : Option (List Nat) :=
   | .ok (_,m) => some m
   | _ => none
 
+/-- Sections 1, 3 and 4 of five are a group. The next member after each section. -/
+def GroupMembers : Option (List (Option Nat)) :=
+  match (bald_gc_state.link_members (.from (List.replicate 5 4294967295#u32) (by simp; scalar_tac))
+      (.from [1#u32,3#u32,4#u32] (by simp; scalar_tac))).match with
+  | .ok next => some (next.val.map fun n => if n = 4294967295#u32 then none else some n.val)
+  | _ => none
+
+/-! Section 2 and 3 describe section 1, and section 4 describes section 2. Section 5 describes none. -/
+
+private def orderedHeader (flags : Std.U64) (link : Std.U32) : bald_elf_abi.Shdr :=
+  ⟨0#u32,1#u32,flags,0#u64,0#u64,0#u64,link,0#u32,1#u64,0#u64⟩
+
+private def orderedSections : Slice bald_elf_abi.Shdr :=
+  .from [orderedHeader 0#u64 0#u32,orderedHeader 2#u64 0#u32,orderedHeader 130#u64 1#u32,orderedHeader 130#u64 1#u32,
+    orderedHeader 130#u64 2#u32,orderedHeader 130#u64 0#u32] (by simp; scalar_tac)
+
+/-- The records, as section, start and length, and the list that they divide. -/
+def OwnedRuns : Option (List (Nat × Nat × Nat) × List Nat) :=
+  match (bald_gc_unwind.ArmedFdeGroup.add_all ⟨.from [] (by simp),.from [] (by simp)⟩ 7#u32 orderedSections).match with
+  | .ok group => some (group.fdes.val.map fun f => (f.func.section.val,f.lsda_start.val,f.lsda_len.val),
+      group.lsdas.val.map (·.section.val))
+  | _ => none
+def OwnerOfNone := OwnedRuns
+
+/-- Section 1 is dropped. Section 2 describes it, and section 3 describes section 2. -/
+def SweptOwners : Option (List Bool) :=
+  match (bald_gc_state.drop_followers 7#u32 (.from [orderedHeader 0#u64 0#u32,orderedHeader 0#u64 0#u32,orderedHeader 128#u64 1#u32,
+      orderedHeader 128#u64 2#u32] (by simp; scalar_tac)) (.from [false,true,false,false] (by simp; scalar_tac)) live).match with
+  | .ok (_,mask) => some mask.val
+  | _ => none
+
 end GcClosureCases

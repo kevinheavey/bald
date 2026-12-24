@@ -1,10 +1,10 @@
-import GcUnwind
+import GcClosure
 import Straight
 import LoopRounds
 
 /-! Sections with SHF_LINK_ORDER describe another section of their file, and stay with it. GC
 stores them as the records of a group: a section, and a run in one list of dependents. -/
-open Aeneas Aeneas.Std Result bald_gc_unwind
+open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind
 open bald_input_types (InputSectionId FileId ObjectFile)
 namespace OwnedSections
 set_option linter.unusedSimpArgs false
@@ -31,7 +31,7 @@ private theorem ended {T : Type} (xs : List T) (d : T) (s n : Nat) (h : s + n = 
     ((xs ++ [d]).drop s).take (n + 1) = (xs.drop s).take n ++ [d] := by
   rw [List.drop_append_of_le_length (by omega),List.take_of_length_le (by simp; omega),List.take_of_length_le (by simp; omega)]
 
-theorem add_exact (group : ArmedFdeGroup) (func dependent : InputSectionId) (tight : Tight group)
+theorem pair_added (group : ArmedFdeGroup) (func dependent : InputSectionId) (tight : Tight group)
     (small : group.lsdas.val.length < 2^32 - 1) (few : group.fdes.val.length < 2^32 - 1) :
     ∃ group', ArmedFdeGroup.add group func dependent = ok group' ∧ Tight group' ∧ pairs group' = pairs group ++ [(func,dependent)] ∧
       group'.lsdas.val.length = group.lsdas.val.length + 1 ∧ group'.fdes.val.length ≤ group.fdes.val.length + 1 := by
@@ -193,7 +193,7 @@ theorem add_section_exact (group : ArmedFdeGroup) (file : FileId) (sections : Sl
     exact ⟨group,run,tight,⟨by have := room.lsdas; omega,by have := room.fdes; omega⟩,by simp [owned,mine]⟩
   | some link =>
     rw [mine] at run
-    obtain ⟨group',added,tight',grows,longer,more⟩ := add_exact group ⟨file,⟨BitVec.ofNat 32 link⟩⟩ ⟨file,⟨BitVec.ofNat 32 index.val⟩⟩ tight
+    obtain ⟨group',added,tight',grows,longer,more⟩ := pair_added group ⟨file,⟨BitVec.ofNat 32 link⟩⟩ ⟨file,⟨BitVec.ofNat 32 index.val⟩⟩ tight
       (by have := room.lsdas; omega) (by have := room.fdes; omega)
     exact ⟨group',run.trans added,tight',⟨by have := room.lsdas; omega,by have := room.fdes; omega⟩,by rw [grows]; simp [owned,mine]⟩
 
@@ -327,7 +327,7 @@ theorem group_exact (fi : Std.Usize) (obj : ObjectFile (σ := σ)) (small : fi.v
       rw [ite_eq_left ⟨off,mt arm.mpr other⟩]
       rfl
 
-#print axioms add_exact
+#print axioms pair_added
 #print axioms add_section_exact
 #print axioms group_exact
 end OwnedSections

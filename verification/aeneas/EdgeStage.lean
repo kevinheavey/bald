@@ -16,7 +16,8 @@ abbrev Seen (σ : Type) [bald_layout_symbol_range.Foreign σ] := bald_layout_sym
 def fin (o : Out) : Nat := o.addr.val + o.size.val
 def zero (o : Out) : Prop := o.sh_type = 8#u32
 def code (o : Out) : Prop := o.flags &&& 4#u64 ≠ 0#u64
-def protected_ (relro : Nat × Nat) (o : Out) : Prop := relro.1 ≤ o.addr.val ∧ o.addr.val < relro.2
+/-- All of it is in the range. A lazy GOT has only its header there. -/
+def protected_ (relro : Nat × Nat) (o : Out) : Prop := relro.1 ≤ o.addr.val ∧ o.addr.val < relro.2 ∧ fin o ≤ relro.2
 
 /-- The sections of `after` with memory of their own, which `prepare_globals` calls the image. -/
 def Image (after image : List Out) : Prop :=
@@ -31,8 +32,8 @@ structure Usual (image : List Out) : Prop where
   code : ∀ (i j k : Nat) o p q, i < k → k < j → image[i]? = some o → image[j]? = some p → image[k]? = some q →
     EdgeStage.code o → EdgeStage.code p → EdgeStage.code q
 
-/-- RELRO comes first among the writable sections, and some other data follows it. -/
-def Stocked (image : List Out) (relro : Nat × Nat) : Prop := ∃ (k : Nat) (o : Out), image[k]? = some o ∧ ¬zero o ∧ relro.2 ≤ o.addr.val
+/-- RELRO comes first among the writable sections, and some other data follows it, or at least the slots of a lazy GOT. -/
+def Stocked (image : List Out) (relro : Nat × Nat) : Prop := ∃ (k : Nat) (o : Out), image[k]? = some o ∧ ¬zero o ∧ relro.2 < fin o
 
 /-- No LOAD ends later than its sections (`tight`). `LoadStage.Laid` has the other direction (`carried`). -/
 structure Tight (image : List Out) (a : Addresses) : Prop where
@@ -250,11 +251,11 @@ theorem data (laid : LoadStage.Laid before after a start) (is : Image after imag
   obtain ⟨⟨o,x,nz,np⟩,later⟩ := ends
   cases at_.symm.trans x
   obtain ⟨n,d,y,dz,past⟩ := stocked
-  -- The last section lies behind RELRO.
-  have behind : relro.2 ≤ last.addr.val := by
+  -- The last section ends behind RELRO.
+  have behind : relro.2 < fin last := by
     rcases Nat.lt_trichotomy n k with l|rfl|g
     · have := apart laid is u l y at_
-      unfold fin at this; omega
+      unfold fin at *; omega
     · rw [y] at at_; cases at_; exact past
     · rcases later n d g y with z|z
       · exact absurd z dz
@@ -278,7 +279,7 @@ theorem data (laid : LoadStage.Laid before after a start) (is : Image after imag
       rcases later i o g z with h|h
       · exact zf (kind.mp h)
       · have := apart laid is u g at_ z
-        unfold protected_ at h; unfold fin at this; omega
+        unfold protected_ at h; unfold fin at *; omega
 
 /-- **The start of the zero-filled data.** Every section before it has contents. -/
 theorem bss (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {j : Job} {l : Layout}
@@ -432,7 +433,8 @@ theorem data_taken {T : Type} (inst : core.ops.function.Fn T (Seen σ) Bool) (f 
   have test {x : Seen σ} {o : Out} (mem : o ∈ image) (a : Alike x o) : ImageEnds.initialized bounds x = true ↔
       ¬zero o ∧ ¬protected_ (bounds.1.val,bounds.2.val) o := by
     unfold ImageEnds.initialized zero protected_
-    rw [a.flags,a.kind,a.addr,u.small o mem]
+    unfold fin
+    rw [a.flags,a.kind,a.addr,a.size,u.small o mem]
     simp only [decide_true,Bool.and_true,Bool.and_eq_true,bne_iff_ne,Bool.not_eq_true',Bool.and_eq_false_iff,decide_eq_false_iff_not]
     refine and_congr Iff.rfl ?_
     omega

@@ -2,6 +2,7 @@ import OutputDynMeta
 import LoopRounds
 import PartialLoop
 import LeFields
+import DynGnuTable
 
 /-! The `.gnu.hash` table of a full link. `write_gnu_table` fills the bytes of the section in place. A loader that starts at the
 bucket of a hash finds the symbols with it, and the filter lets it pass. -/
@@ -12,22 +13,6 @@ namespace GnuTable
 set_option linter.unusedSimpArgs false
 
 /-! # The table as numbers -/
-
-/-- The first symbol of a bucket starts it, and an empty one has 0. -/
-def Starts (buckets first : Nat) (hashes : List Nat) (at_ : Nat → Nat) : Prop := ∀ b < buckets,
-  (at_ b = 0 ∧ ∀ h ∈ hashes, h % buckets ≠ b) ∨
-    ∃ m h, at_ b = first+m ∧ hashes[m]? = some h ∧ h % buckets = b ∧ ∀ k < m, ∀ g, hashes[k]? = some g → g % buckets ≠ b
-
-/-- The next symbol is in another bucket. -/
-def Ends (buckets : Nat) (hashes : List Nat) (n : Nat) : Prop := ∃ here next, hashes[n]? = some here ∧ hashes[n+1]? = some next ∧
-  next % buckets ≠ here % buckets
-
-/-- Each symbol has its hash. The lowest bit says instead whether the bucket ends here. `closed` is for the last symbol. -/
-def Chained (buckets : Nat) (hashes : List Nat) (closed : Prop) (at_ : Nat → Nat) : Prop := ∀ n h, hashes[n]? = some h →
-  at_ n / 2 = h/2 ∧ (at_ n % 2 = 1 ↔ Ends buckets hashes n ∨ closed ∧ n+1 = hashes.length)
-
-/-- Symbols are in the order of their buckets. -/
-def Ordered (buckets : Nat) (hashes : List Nat) : Prop := hashes.Pairwise fun a b => a % buckets ≤ b % buckets
 
 theorem starts_nil (buckets first : Nat) (at_ : Nat → Nat) (empty : ∀ b < buckets, at_ b = 0) : Starts buckets first [] at_ :=
   fun b lt => .inl ⟨empty b lt,by simp⟩
@@ -416,7 +401,7 @@ theorem stepped {buckets first : Std.U32} {count filters bo co : Std.Usize} {old
     obtain ⟨i3,a3,b3,v3⟩ := Straight.minusSize filters 1#usize (by simp; omega)
     obtain ⟨i4,a4,v4⟩ := left_over h 64#u32 (by decide)
     obtain ⟨i5,a5,b5,v5⟩ := bit (k := i4) (by rw [v4]; exact Nat.mod_lt _ (by decide))
-    have s26 : bald_elf_hash.GNU_HASH_SHIFT2 = 26#u32 := by unfold bald_elf_hash.GNU_HASH_SHIFT2; rfl
+    have s26 : bald_output_dyn_meta.bald_elf_hash.GNU_HASH_SHIFT2 = 26#u32 := by unfold bald_output_dyn_meta.bald_elf_hash.GNU_HASH_SHIFT2; rfl
     have a8 := Straight.shrBy h 26#u32 (by decide)
     have b8 := Straight.shrU32By h 26#u32 (by decide)
     obtain ⟨i9,a9,v9⟩ := left_over ⟨h.bv >>> (26#u32 : Std.U32).val⟩ 64#u32 (by decide)
@@ -611,19 +596,12 @@ theorem copied (words : Slice Std.U64) (table : Slice Std.U8) (room : 16+8*words
       · rw [long_same fun j lo hi => other j (by omega)]
         exact done_ i w' (by omega) at'
 
-/-- What the finished table says. `hashes` are those of the symbols from `first` on. -/
-structure Filled (buckets first filters count : Nat) (hashes : List Nat) (table : List Std.U8) : Prop where
+/-- What the finished table says. `hashes` are those of the symbols from `first` on. `GnuTable.read` and `GnuTable.valid` prove that a
+loader reads these numbers and finds every symbol through them. -/
+structure Filled (buckets first filters count : Nat) (hashes : List Nat) (table : List Std.U8) : Prop extends
+    Written (word table) (long table) buckets first filters hashes where
   size : table.length = 16+8*filters+4*buckets+4*count
   symbols : hashes.length = count
-  buckets_ : word table 0 = buckets
-  first_ : word table 4 = first
-  filters_ : word table 8 = filters
-  shift : word table 12 = 26
-  ordered : Ordered buckets hashes
-  starts : Starts buckets first hashes fun b => word table (16+8*filters+4*b)
-  chained : Chained buckets hashes True fun n => word table (16+8*filters+4*buckets+4*n)
-  /-- The filter lets each name pass. -/
-  bits : ∀ h ∈ hashes, (long table (16+8*(h/64 % filters))).testBit (h%64) ∧ (long table (16+8*(h/64 % filters))).testBit (h/2^26 % 64)
 
 /-- The end of the loop marks the last symbol and writes the filter. -/
 theorem closed {buckets first : Std.U32} {count filters bo co : Std.Usize} {old : List Std.U8} {hashes : List Std.U32} {k : Std.Usize}
@@ -685,9 +663,8 @@ theorem closed {buckets first : Std.U32} {count filters bo co : Std.Usize} {old 
   have low (j : Nat) (h : j < 16) : t.val[j]? = old[j]? := by
     rw [same1 j (.inl h),same0 j (by omega),was.head j (by omega)]
   obtain ⟨h0,h4,h8,h12⟩ := header
+  refine ⟨?_,by omega,n_⟩
   constructor
-  · omega
-  · exact n_
   · rw [← h0]; exact word_same fun j _ _ => low j (by omega)
   · rw [← h4]; exact word_same fun j _ _ => low j (by omega)
   · rw [← h8]; exact word_same fun j _ _ => low j (by omega)
@@ -710,7 +687,7 @@ theorem closed {buckets first : Std.U32} {count filters bo co : Std.Usize} {old 
     exact ⟨one,two⟩
 
 /-- If the function succeeds, the bytes are a table for the hashes that it asked for, whatever the section held before. -/
-theorem filled (shape : bald_elf_hash.GnuHashShape) (first : Std.U32) (count : Std.Usize) (table : Slice Std.U8)
+theorem filled (shape : bald_output_dyn_meta.bald_elf_hash.GnuHashShape) (first : Std.U32) (count : Std.Usize) (table : Slice Std.U8)
     (some_ : shape.nbucket.val ≠ 0) (pow : ∃ n, shape.mask_words.val = 2^n) (small : first.val+count.val ≤ 2^32)
     (size : table.val.length = 16+8*shape.mask_words.val+4*shape.nbucket.val+4*count.val) :
     Gives (write_gnu_table inst table shape 64#u32 first count f) fun r => ∀ u, r.1 = core.result.Result.Ok u →
@@ -733,7 +710,7 @@ theorem filled (shape : bald_elf_hash.GnuHashShape) (first : Std.U32) (count : S
   obtain ⟨t2,p2,s2⟩ := put32_set t1 4#usize first (by rw [s1]; simp; omega)
   obtain ⟨t3,p3,s3⟩ := put32_set t2 8#usize shape.mask_words (by rw [s2,LeFields.set_length,s1]; simp; omega)
   obtain ⟨t4,p4,s4⟩ := put32_set t3 12#usize 26#u32 (by rw [s3,LeFields.set_length,s2,LeFields.set_length,s1]; simp; omega)
-  have s26 : bald_elf_hash.GNU_HASH_SHIFT2 = 26#u32 := by unfold bald_elf_hash.GNU_HASH_SHIFT2; rfl
+  have s26 : bald_output_dyn_meta.bald_elf_hash.GNU_HASH_SHIFT2 = 26#u32 := by unfold bald_output_dyn_meta.bald_elf_hash.GNU_HASH_SHIFT2; rfl
   unfold write_gnu_table
   simp only [a0,word_,a1,b1,a2,b2,a3,b3,a4,b4,lift,bind_ok,s26]
   change Gives (put32 table 0#usize shape.nbucket >>= fun t1 => put32 t1 4#usize first >>= fun t2 => put32 t2 8#usize shape.mask_words >>= fun t3 =>

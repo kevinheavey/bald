@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod debug;
+use bald_elf_abi::Shdr;
+use bald_elf_types::{SHF_ALLOC, SHF_LINK_ORDER};
 use bald_gc_edges::parent::ParentWord;
 use bald_gc_pre::GcPre;
 use bald_resolve_types::{Definition, GcParents};
@@ -290,7 +292,7 @@ fn mark_debug_candidates(
 ) {
     // GNU keeps ungrouped special sections only for objects with live code/data.
     let has_live_alloc = object.sections.iter().enumerate().any(|(section, header)| {
-        header.sh_flags & bald_elf_types::SHF_ALLOC != 0
+        header.sh_flags & SHF_ALLOC != 0
             && header.sh_type != bald_elf_types::SHT_NOTE
             && (live.get(InputSectionId::from_usize_unchecked(file, section))
                 || pre.collectable[file].get(section / 64).is_none_or(|word| word & (1u64 << (section % 64)) == 0))
@@ -298,7 +300,7 @@ fn mark_debug_candidates(
     });
     if !has_live_alloc {
         for (section, header) in object.sections.iter().enumerate() {
-            if header.sh_flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_GROUP) == 0
+            if header.sh_flags & (SHF_ALLOC | bald_elf_types::SHF_GROUP) == 0
                 && header.sh_type != bald_elf_types::SHT_NOTE
                 && object.sec_class[section].named()
                 && !live.get(InputSectionId::from_usize_unchecked(file, section))
@@ -398,7 +400,7 @@ fn ordinary_metadata_sections<'a, const LIVE_SOURCE: bool>(
     discarded: &'a [Option<Vec<bool>>],
 ) -> impl Iterator<Item = usize> + 'a {
     object.sections.iter().enumerate().filter_map(move |(section, header)| {
-        if header.sh_flags & bald_elf_types::SHF_ALLOC != 0
+        if header.sh_flags & SHF_ALLOC != 0
             || header.sh_type == bald_elf_types::SHT_NOTE
             || !object.sec_class[section].named()
             || live.get(InputSectionId::from_usize_unchecked(file, section)) != LIVE_SOURCE
@@ -439,57 +441,54 @@ pub fn sweep_link_order(
     discarded: &mut [Option<Vec<bool>>],
     live: &Live,
 ) -> Vec<InputSectionId> {
-    use bald_elf_types::{SHF_ALLOC, SHF_LINK_ORDER};
     // Each file's chains stay within that file, and touch only its own mask.
     par.iter(files)
         .zip(par.iter_mut(discarded))
         .enumerate()
         .filter(|(_, (obj, _))| obj.may_have_link_order)
-        .flat_map_iter(|(fi, (obj, discarded))| {
-            let mut lost = Vec::new();
-            let mut state = vec![LinkOrder::Unvisited; obj.sections.len()];
-            let mut path = Vec::new();
-            for start in 0..obj.sections.len() {
-                if state[start] != LinkOrder::Unvisited || obj.sections[start].sh_flags & SHF_LINK_ORDER == 0 {
-                    continue;
-                }
-                let mut at = start;
-                let dead = loop {
-                    if discarded.as_ref().is_some_and(|mask| mask[at]) {
-                        break true;
-                    }
-                    match state[at] {
-                        LinkOrder::Dead => break true,
-                        // A chain back onto its own path is a cycle that reached no
-                        // discarded owner, so it stays live.
-                        LinkOrder::Live | LinkOrder::OnPath => break false,
-                        LinkOrder::Unvisited => {}
-                    }
-                    if obj.sections[at].sh_flags & SHF_LINK_ORDER == 0 {
-                        break false;
-                    }
-                    state[at] = LinkOrder::OnPath;
-                    path.push(at);
-                    let next = obj.sections[at].sh_link as usize;
-                    if next == 0 || next >= obj.sections.len() {
-                        break false;
-                    }
-                    at = next;
-                };
-                for at in path.drain(..) {
-                    state[at] = if dead { LinkOrder::Dead } else { LinkOrder::Live };
-                    if dead {
-                        let id = InputSectionId::from_usize_unchecked(fi, at);
-                        if obj.sections[at].sh_flags & SHF_ALLOC != 0 && live.get(id) {
-                            lost.push(id);
-                        }
-                        discarded.get_or_insert_with(|| vec![false; obj.sections.len()])[at] = true;
-                    }
-                }
-            }
-            lost
+        .flat_map_iter(|(file, (obj, discarded))| match discarded {
+            Some(mask) => drop_followers(FileId::from_usize_unchecked(file), obj.sections, mask, live),
+            None => Vec::new(),
         })
         .collect()
+}
+
+/// Discard each link-order section of a file whose chain of owners reaches a
+/// discarded section. A chain that comes back to itself stays.
+fn drop_followers(file: FileId, sections: &[Shdr], discarded: &mut [bool], live: &Live) -> Vec<InputSectionId> {
+    let mut lost = Vec::new();
+    let mut seen = vec![false; sections.len()];
+    for start in 0..sections.len() {
+        if !owner_lost(sections, discarded, &mut seen, start) {
+            continue;
+        }
+        let mut at = start;
+        while !discarded[at] {
+            discarded[at] = true;
+            let id = InputSectionId::new(file, SectionId::from_usize_unchecked(at));
+            if sections[at].sh_flags & SHF_ALLOC != 0 && live.get(id) {
+                lost.push(id);
+            }
+            at = sections[at].sh_link as usize;
+        }
+    }
+    lost
+}
+
+/// Whether the chain of owners from `start` on reaches a discarded section.
+/// `seen` has the sections of earlier chains, which stay if they are not
+/// discarded by now, and those of this one.
+fn owner_lost(sections: &[Shdr], discarded: &[bool], seen: &mut [bool], start: usize) -> bool {
+    let mut at = start;
+    while !discarded[at] {
+        let owner = sections[at].sh_link as usize;
+        if seen[at] || sections[at].sh_flags & SHF_LINK_ORDER == 0 || owner == 0 || owner >= sections.len() {
+            return false;
+        }
+        seen[at] = true;
+        at = owner;
+    }
+    true
 }
 
 /// GNU ld can discard a record marked only by a command-line root. A
@@ -506,7 +505,7 @@ pub fn referenced_link_order(
     for source @ (file, object) in files.iter().enumerate() {
         let mask = &discarded[file];
         for (section, header) in object.sections.iter().enumerate() {
-            if header.sh_flags & bald_elf_types::SHF_ALLOC == 0 || mask.as_ref().is_some_and(|m| m[section]) {
+            if header.sh_flags & SHF_ALLOC == 0 || mask.as_ref().is_some_and(|m| m[section]) {
                 continue;
             }
             for relocation in object.relas.get(section) {
@@ -521,14 +520,37 @@ pub fn referenced_link_order(
     None
 }
 
-/// Where a section stands in `sweep_link_order`'s chain walk.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum LinkOrder {
-    Unvisited,
-    /// On the chain being walked now.
-    OnPath,
-    Live,
-    Dead,
+/// A section with these flags and this link.
+#[cfg(test)]
+fn linked(sh_flags: u64, sh_link: u32) -> Shdr {
+    Shdr {
+        sh_name: 0,
+        sh_type: bald_elf_types::SHT_PROGBITS,
+        sh_flags,
+        sh_addr: 0,
+        sh_offset: 0,
+        sh_size: 0,
+        sh_link,
+        sh_info: 0,
+        sh_addralign: 1,
+        sh_entsize: 0,
+    }
+}
+
+#[test]
+fn sections_follow_their_owners() {
+    // 1 is gone, so 3 goes, which describes 2, which describes 1. 4 and 5 describe each other, 6 describes itself,
+    // 7 describes nothing, 8 describes a section that stays, and 9 has a link but no flag.
+    let record = SHF_LINK_ORDER;
+    let mut sections = vec![linked(0, 0); 2];
+    sections.extend([linked(record, 1), linked(record, 2), linked(record, 5), linked(record, 4), linked(record, 6)]);
+    sections.extend([linked(record, 0), linked(record, 9), linked(0, 1), linked(record, 99)]);
+    let mut discarded = vec![false; sections.len()];
+    discarded[1] = true;
+    let live = Live::new(&[]);
+    drop_followers(FileId::from_usize_unchecked(0), &sections, &mut discarded, &live);
+    let gone: Vec<usize> = (0..sections.len()).filter(|&section| discarded[section]).collect();
+    assert_eq!(gone, [1, 2, 3]);
 }
 
 #[test]
@@ -555,15 +577,13 @@ pub fn restore_common_owner_metadata(
     for (file, object) in files.iter().enumerate().filter(|&(file, _)| live_owners.get(file) == Some(&true)) {
         let Some(mask) = discarded[file].as_mut() else { continue };
         let has_live_alloc = object.sections.iter().enumerate().any(|(section, header)| {
-            header.sh_flags & bald_elf_types::SHF_ALLOC != 0
-                && header.sh_type != bald_elf_types::SHT_NOTE
-                && !mask[section]
+            header.sh_flags & SHF_ALLOC != 0 && header.sh_type != bald_elf_types::SHT_NOTE && !mask[section]
         });
         if has_live_alloc {
             continue;
         }
         for (section, header) in object.sections.iter().enumerate() {
-            if header.sh_flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_GROUP) == 0
+            if header.sh_flags & (SHF_ALLOC | bald_elf_types::SHF_GROUP) == 0
                 && header.sh_type != bald_elf_types::SHT_NOTE
                 && object.sec_class[section].named()
                 && !before[file].as_ref().is_some_and(|before| before[section])

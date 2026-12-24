@@ -1,38 +1,13 @@
-import HeaderPhdr
 import HeaderSizes
 import LayoutUnloaded
-import HeaderVisibility
+import DynHeadersRust
 import DynWireMir
 
-/-! The visibility decision uses the actual equality implementation for
-Magic and the filter recovered from prepare. Sizes are for the extraction
-target, with the two layout constants evaluated by rustc. -/
+/-! The sizes of the records are for the extraction target, with the two layout constants evaluated by rustc. -/
 open Aeneas Aeneas.Std Result
-open bald_layout_segments bald_layout_placement
+open bald_layout_placement
 
 namespace Relr.Dynamic.Headers.Extracted
-
-abbrev Magic := bald_args_elf.Magic
-
-def mode (f : Features) : Magic → Features
-  | .Normal => { f with normal := true, nmagic := false }
-  | .NMagic => { f with normal := false, nmagic := true }
-  | .OMagic => { f with normal := false, nmagic := false }
-
-def visible (f : Features) (m : Magic) : Result (Option Bool) := do
-  let n ← bald_args_elf.Magic.Insts.CoreCmpPartialEqMagic.eq m .NMagic
-  match HeaderVisibility.filtered { f with nmagic := n } with
-  | none => ok none
-  | some present =>
-    let b ← has_phdr_header present f.lld m f.headerless
-    ok (some b)
-
-theorem programHeader (f : Features) (m : Magic) :
-    visible f m = ok (some (advertise (mode f m))) := by
-  cases m <;> cases hl : f.lld <;> cases hh : f.headerless <;> cases hi : f.interp <;>
-    simp [visible, HeaderVisibility.interpreter_eq, has_phdr_header, mode,
-      bald_args_elf.Magic.Insts.CoreCmpPartialEqMagic.eq, Discriminant.read_discriminant,
-      bald_args_elf.Magic.read_discriminant, advertise, interpreter, hl, hh, hi]
 
 abbrev RustArch := bald_elf_types.Arch
 
@@ -71,7 +46,6 @@ theorem slack (size : Std.U64) :
   simp only [shift]
   step*
 
-#print axioms programHeader
 #print axioms sizes
 #print axioms slack
 

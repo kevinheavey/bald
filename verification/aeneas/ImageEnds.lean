@@ -154,9 +154,10 @@ private theorem back {T : Type} (inst : core.ops.function.Fn T (OutputSection (�
 
 /-- For x86-64 and GNU mode. -/
 def initialized (relro : Std.U64 × Std.U64) (s : OutputSection (σ := σ)) : Bool :=
-  s.sh_type != 8#u32 && !(decide (relro.1.val ≤ s.addr.val) && decide (s.addr.val < relro.2.val)) &&
+  s.sh_type != 8#u32 && !(decide (relro.1.val ≤ s.addr.val) && decide (s.addr.val < relro.2.val) && decide (s.size.val ≤ relro.2.val - s.addr.val)) &&
     decide (s.flags &&& 0x10000000#u64 = 0#u64)
 
+set_option linter.unusedSimpArgs false in
 theorem initialized_exact (relro : Std.U64 × Std.U64) (s : OutputSection (σ := σ)) :
     edges.initialized s (.X86_64,false) relro = ok (initialized relro s) := by
   obtain ⟨a,b⟩ := relro
@@ -168,11 +169,15 @@ theorem initialized_exact (relro : Std.U64 × Std.U64) (s : OutputSection (σ :=
   have one : a ≤ s.addr ↔ a.val ≤ s.addr.val := Iff.rfl
   have two : s.addr < b ↔ s.addr.val < b.val := Iff.rfl
   simp only [kind,same,bind_ok,initialized,one,two,Bool.false_eq_true,ite_false]
-  by_cases k : s.sh_type = 8#u32
-  · by_cases x : a.val ≤ s.addr.val <;> simp [k,x]
-  by_cases x : a.val ≤ s.addr.val <;> by_cases y : s.addr.val < b.val <;>
-    simp only [k,x,y,decide_true,decide_false,ite_true,ite_false,bind_ok,Bool.false_eq_true,Bool.and_true,Bool.and_false,
-      Bool.true_and,Bool.false_and,Bool.not_true,Bool.not_false,bne_iff_ne.mpr k]
+  by_cases x : a.val ≤ s.addr.val
+  swap
+  · by_cases k : s.sh_type = 8#u32 <;> simp [k,x]
+  by_cases y : s.addr.val < b.val
+  swap
+  · by_cases k : s.sh_type = 8#u32 <;> simp [k,x,y]
+  obtain ⟨d,sub,wrap,dv⟩ := Straight.minus64 b s.addr (Nat.le_of_lt y)
+  have three : s.size ≤ d ↔ s.size.val ≤ b.val - s.addr.val := by rw [← dv]; rfl
+  by_cases k : s.sh_type = 8#u32 <;> by_cases z : s.size.val ≤ b.val - s.addr.val <;> simp [k,x,y,sub,wrap,z,dv]
 
 /-- The last section that ends the data, if `counts` accepts every section. That is so without a script. -/
 theorem data_exact {T : Type} (inst : core.ops.function.Fn T (OutputSection (σ := σ)) Bool) (f : T) (l : Image σ)

@@ -9,6 +9,8 @@
 //! is about to replace with the same bytes anyway.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+#[cfg(target_os = "linux")]
+pub mod apart;
 pub mod digest;
 #[cfg(target_os = "linux")]
 mod seal;
@@ -35,6 +37,9 @@ pub enum Published {
     /// identity alone confirms the seal (`bald_output_retain_sparse::Undisturbed`).
     #[cfg(target_os = "linux")]
     Leased(Lease),
+    /// The output itself, to copy as [`apart`] does.
+    #[cfg(target_os = "linux")]
+    Apart(std::fs::File),
 }
 
 impl Published {
@@ -43,6 +48,8 @@ impl Published {
             Self::Snapshot(snapshot) => snapshot.method(),
             #[cfg(target_os = "linux")]
             Self::Leased(_) => "read lease beside the seal",
+            #[cfg(target_os = "linux")]
+            Self::Apart(_) => "copy for a build that deletes its output",
         }
     }
 }
@@ -219,6 +226,11 @@ pub fn retain_sealed(
         }
         #[cfg(target_os = "linux")]
         Some(Published::Leased(lease)) => Some(lease),
+        #[cfg(target_os = "linux")]
+        Some(Published::Apart(source)) => {
+            let _ = apart::retain(&source, cache, unwritten);
+            return;
+        }
         None => None,
     };
     keep::<false>(par, output, &path_beside(cache), seal, unwritten, lease);
@@ -270,6 +282,16 @@ pub fn restore_in_link(par: &bald_par::Par, link: CacheRead<'_>, output: &Path) 
     }
     let recorded = loaded.output();
     let digests = bald_input_cache_state::output_digests(link);
+    #[cfg(target_os = "linux")]
+    if let Some(rollback) = link.rollback().filter(|rollback| rollback.keeps_apart()) {
+        let restored = std::fs::symlink_metadata(output).is_err()
+            && apart::restore(par, output, cache, recorded, digests)
+                .is_some_and(|made| rollback.note_restored(bald_input_name::metadata_identity(&made)));
+        if restored {
+            mark_output_restored(link);
+        }
+        return restored;
+    }
     let restored = restore(par, output, cache, recorded.identity())
         || link.rollback().is_some_and(|slot| bald_output_renamed::checked(par, slot, output, recorded, digests));
     if restored {

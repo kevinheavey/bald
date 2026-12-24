@@ -183,8 +183,11 @@ impl<'link> Others<'link> for Rest<'_, 'link> {
                 bald_resolve_symver::SymverInputs {
                     storage,
                     lazy_definitions: lazy_default_versions,
-                    excluded_libraries,
-                    excluded_lto,
+                    excluded: bald_input_types::ExcludedLibraries {
+                        libraries: excluded_libraries,
+                        lto: excluded_lto,
+                        lld: lld_duplicates,
+                    },
                     dsos,
                     needed,
                     duplicate_warnings: noinhibit_exec.then_some(diagnostics),
@@ -192,6 +195,7 @@ impl<'link> Others<'link> for Rest<'_, 'link> {
                     shards: &mut *shards,
                     name_hash_keys: keys,
                     version_script,
+                    shared,
                     allow_multiple_definitions,
                     lld_duplicates,
                     defsym_aliases,

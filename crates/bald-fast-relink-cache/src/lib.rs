@@ -11,14 +11,12 @@ pub mod manifest;
 
 use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck, InputManifest};
 use bald_fast_relink_plan::{
-    CacheUpdatePlan, ChangedInput, FastPatchPlan, FastRelinkMiss, FastVerdict, ForeignChanges, ForeignVerdict,
-    NullUpdatePlan,
+    CacheUpdatePlan, ChangedInput, FastPatchPlan, FastRelinkMiss, FastVerdict, ForeignVerdict, NullUpdatePlan,
 };
 use bald_input_cache_format::Loaded;
 use bald_input_cache_io::is_loaded_output;
 use bald_input_cache_patch::{BuildIdDescriptor, PatchPlan};
 use bald_input_cache_state::{CacheRead, args_identity, output_digests};
-use bald_input_patch_bytes::InputBytes;
 use bald_performance_policy::fast_relink::PRODUCTION as FAST_RELINK_POLICY;
 
 /// Prove whether the existing output can be reused or incrementally patched.
@@ -68,7 +66,7 @@ pub fn fast_relink_declining<'arg: 'r, 'link: 'r, 'r>(
     cache: CacheRead<'link>,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     (allow_deferred_routes, limit): (bool, u64),
-    retry: Option<&mut Option<ReplaceRetry<'r>>>,
+    retry: Option<&mut Option<ReplaceRetry<'link, 'r>>>,
     declined: &(dyn Fn(&FileCheck<'_>, &[u8]) -> bool + Sync),
 ) -> FastVerdict {
     // Sections placed verbatim are checked against the output itself rather
@@ -140,7 +138,6 @@ pub fn fast_relink_declining<'arg: 'r, 'link: 'r, 'r>(
         output: PatchPlan {
             lld: false,
             repairs: Vec::new(),
-
             originals: Vec::new(),
             code_rewrites: Vec::new(),
             metadata: None,
@@ -236,10 +233,9 @@ fn foreign_relink_within<'arg>(
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     reads: inspect::Reads<'_>,
 ) -> ForeignVerdict {
-    match prove(par, cache, current_direct_inputs, reads, None, &inspect::Build(&foreign_input)) {
+    match prove(par, cache, current_direct_inputs, reads, None, &inspect::new_bytes()) {
         Err(miss) => ForeignVerdict::Full(miss),
-        Ok((cache, files)) if files.is_empty() => ForeignVerdict::Null(cache),
-        Ok((cache, files)) => ForeignVerdict::Changed(ForeignChanges::new(cache.into_update(), files)),
+        Ok((cache, files)) => retry::verdict(cache, files),
     }
 }
 
@@ -253,7 +249,7 @@ pub fn foreign_relink_manifest(
 ) -> Result<(CacheUpdatePlan, Vec<ChangedInput>), FastRelinkMiss> {
     let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
     // Only the ELF re-placing patch proves a manifest of its own.
-    prove_inputs(par, cache, loaded, manifest, replace_reads(cache), false, &inspect::Build(&foreign_input))
+    prove_inputs(par, cache, loaded, manifest, replace_reads(cache), false, &inspect::new_bytes())
         .map(|(plan, files)| (plan.into_update(), files))
         .map_err(|refused| refused.miss)
 }
@@ -295,24 +291,6 @@ fn foreign_reads<'a, 'link: 'a>(
     }
 }
 
-fn foreign_input(
-    _: &bald_par::Par,
-    check: &FileCheck<'_>,
-    data: InputBytes,
-    hash: u64,
-    mtime: Option<bald_input_name::NoteTime>,
-) -> Result<ChangedInput, FastRelinkMiss> {
-    Ok(ChangedInput {
-        path: check.path.to_owned(),
-        cache_path: check.cache_path.to_owned(),
-        read_time: data.read_time(),
-        data: data.leak(),
-        content_hash: hash,
-        verified_time: mtime,
-        fields: Some(check.fields),
-    })
-}
-
 /// The proof both verdicts share: the cache bookkeeping, and what `build`
 /// made of each changed input.
 fn prove<'arg: 'r, 'link: 'r, 'r, P: Send>(
@@ -320,7 +298,7 @@ fn prove<'arg: 'r, 'link: 'r, 'r, P: Send>(
     cache: CacheRead<'link>,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     reads: inspect::Reads,
-    retry: Option<&mut Option<ReplaceRetry<'r>>>,
+    retry: Option<&mut Option<ReplaceRetry<'link, 'r>>>,
     build: &inspect::Build<'_, P>,
 ) -> Result<(NullUpdatePlan, Vec<P>), FastRelinkMiss> {
     let Some(loaded) = cache.loaded() else {
@@ -338,7 +316,7 @@ fn prove<'arg: 'r, 'link: 'r, 'r, P: Send>(
         Ok(proved) => Ok(proved),
         Err(Refused { miss, read }) => {
             if let (Some(slot), Some(read)) = (retry, read) {
-                *slot = Some(read);
+                *slot = Some(*read);
             }
             Err(miss)
         }
@@ -354,7 +332,7 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
     reads: inspect::Reads,
     retry: bool,
     build: &inspect::Build<'_, P>,
-) -> Result<(NullUpdatePlan, Vec<P>), Refused<'r>> {
+) -> Result<(NullUpdatePlan, Vec<P>), Refused<'link, 'r>> {
     let output = cache.output_path().ok_or(FastRelinkMiss::CacheDisabled)?;
     // A changed input of a link that ran LTO is never patched: a native edit
     // can change what the plugin kept, inlined or internalized.
@@ -400,12 +378,12 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
 }
 
 /// Why no patch was made, and the one candidate that the re-placing patch may still prove.
-struct Refused<'r> {
+struct Refused<'link, 'r> {
     miss: FastRelinkMiss,
-    read: Option<ReplaceRetry<'r>>,
+    read: Option<Box<ReplaceRetry<'link, 'r>>>,
 }
 
-impl From<FastRelinkMiss> for Refused<'_> {
+impl From<FastRelinkMiss> for Refused<'_, '_> {
     fn from(miss: FastRelinkMiss) -> Self {
         Self { miss, read: None }
     }
@@ -443,10 +421,19 @@ fn kept_read<'data: 'r, 'link: 'r, 'r>(
     file_count: usize,
     warnings: &[&'data str],
     output_restored: bool,
-) -> Option<ReplaceRetry<'r>> {
+) -> Option<Box<ReplaceRetry<'link, 'r>>> {
     let [candidate] = candidates else { return None };
     candidate.observed?;
-    Some(ReplaceRetry::new(cache, loaded, candidate, file_count, warnings.to_vec(), output_restored))
+    Some(Box::new(ReplaceRetry {
+        cache,
+        loaded,
+        check: candidate.check.clone(),
+        kind: candidate.kind,
+        observed: candidate.observed,
+        file_count,
+        warnings: warnings.to_vec(),
+        output_restored,
+    }))
 }
 
 /// Prove that `output` holds what the cached link left there, and say whether a copy of it was put

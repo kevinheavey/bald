@@ -36,12 +36,12 @@ pub struct Fde {
     pub last: usize,
     pub extent: Option<u64>,
 }
-pub trait Observer {
-    fn fde(&mut self, fde: Fde);
+pub trait Observer<Context> {
+    fn fde(&mut self, context: &Context, fde: Fde);
 }
-impl Observer for () {
+impl Observer<()> for () {
     #[inline(always)]
-    fn fde(&mut self, _: Fde) {}
+    fn fde(&mut self, _: &(), _: Fde) {}
 }
 
 #[derive(Clone, Copy)]
@@ -246,8 +246,9 @@ fn prune<K>(records: &mut Vec<Rec>, keys: &mut Vec<K>, policy: bald_eh_frame_pol
 }
 
 /// The records that stay. `None` if the relocations are not in order of offset.
-pub fn records<I: Input, O: Observer>(
+pub fn records<I: Input, C, O: Observer<C>>(
     input: &I,
+    context: &C,
     observer: &mut O,
     format: Format,
     policy: bald_eh_frame_policy::Policy,
@@ -331,15 +332,10 @@ pub fn records<I: Input, O: Observer>(
             } else if policy.lld {
                 continue;
             }
-            observer.fde(Fde {
-                pc_start,
-                pc_enc,
-                converted,
-                pc_rela,
-                first: record_rela_start,
-                last: next_rela,
-                extent,
-            });
+            observer.fde(
+                context,
+                Fde { pc_start, pc_enc, converted, pc_rela, first: record_rela_start, last: next_rela, extent },
+            );
             out.push(Rec { in_off, len: record_len, payload: cie_index, pc_enc, kind: RecKind::Fde });
         }
     }

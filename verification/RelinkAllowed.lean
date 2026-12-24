@@ -115,7 +115,7 @@ structure Rules (Path : Type) where
   /-- This kind of patch can follow the options of the command. -/
   takes : List (Word Path) → Prop
   /-- What is left of a command without its codegen units, where neighbouring `.rlib`s have no order.
-  Bald proves separately that an order that changed does not matter. -/
+  Two that swapped places have no symbol in common (`RelinkOrder.reordered_known`). -/
   rest : List (Word Path) → List String
 
 /-- The name of an input cannot reach the output. -/

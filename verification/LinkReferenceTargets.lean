@@ -572,6 +572,127 @@ theorem read {reg arc opt mode i ps xs} (static : Static mode)
       simp only [Common.defn,inputCommon] at zero
       omega
 
+private theorem symbol_count {mode idx b f md} (static : Static mode) (ok : catalogue idx b mode f = .ok md) : f.symbols.size ≤ 2^32 := by
+  have : ∃ read, declarationTable idx b mode f read = .ok md := by rcases static with rfl | rfl <;> exact ⟨_,ok⟩
+  obtain ⟨read,ok⟩ := this
+  unfold declarationTable at ok
+  split at ok
+  case h_2 => cases ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,count,_⟩ := bind_read ok
+  exact of_decide_eq_true ((Bool.and_eq_true _ _).mp (checked count)).1
+
+/-- Each definition is one of the command, or a symbol of a file. -/
+private theorem stems {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    {d} (mem : d ∈ (select i).flatMap Object.defs) : (∃ a ∈ opt.definitions, d = a.defn) ∨
+      ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (n : Nat) (s : Objects.Symbol), (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ f.symbols[n]? = some s ∧ f.symbols.size ≤ 2^32 ∧
+        Stands idx (n,s) d ∧ ∀ x ∈ d.common, d.key = key x ∧ ∀ c ∈ x, c < 256 := by
+  obtain ⟨units,loaded,more⟩ := bind_read ok
+  obtain ⟨live,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  obtain ⟨input,rfl,rfl⟩ := assembled
+  have extra : opt.extra mode = [opt.command] := by rcases static with rfl | rfl <;> rfl
+  obtain ⟨o,chosen,here⟩ := List.mem_flatMap.mp mem
+  have pool : o ∈ i.regular ++ i.archive := select_subset chosen
+  rw [← input] at pool
+  simp only [unitInput,extra,List.mem_append,List.mem_cons,List.not_mem_nil,or_false,or_assoc] at pool
+  rcases pool with rfl | h | h
+  · obtain ⟨a,given,eq⟩ := List.mem_map.mp here
+    exact .inl ⟨a,given,eq.symm⟩
+  all_goals
+    have : o ∈ units.map UnitFile.object := by first | exact List.mem_of_mem_take h | exact List.mem_of_mem_drop h
+    obtain ⟨u,unit,rfl⟩ := List.mem_map.mp this
+    obtain ⟨⟨idx,b⟩,at_,parsed⟩ := (read_map mapped _).mp unit
+    obtain ⟨f,md,file,info,obj,_⟩ := input_facts parsed
+    obtain ⟨n,s,row,stands⟩ := defined_by static file info d (obj ▸ here)
+    exact .inr ⟨idx,b,f,n,s,List.mk_mem_indexed_iff_getElem?.mp at_,file,row,symbol_count static info,stands,
+      ((catalogued static file info).1 d (obj ▸ here)).common⟩
+
+/-- A name that leads to a section of a file is that of a global symbol there. -/
+theorem global_defn {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    {w : List Nat} {d : Defn} (small : ∀ c ∈ w, c < 256) (win : oracle i (key w) = some d) (file : d.sectionId ≠ 0)
+    (own : d.sectionId % LinkIndex.stride ≠ inputCommon) :
+    ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (n : Nat) (s : Objects.Symbol), (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ f.symbols[n]? = some s ∧ s.binding ≠ 0 ∧ s.name = w ∧
+      d.sectionId = s.sect + LinkIndex.stride * idx := by
+  have mem : d ∈ candidates i (key w) := by
+    unfold oracle at win
+    rcases Option.or_eq_some_iff.mp win with h | ⟨_,h⟩
+    · exact (List.mem_filter.mp (List.mem_of_mem_head? h)).1
+    · exact List.mem_of_mem_head? h
+  obtain ⟨mem,named⟩ := List.mem_filter.mp mem
+  have named : d.key = key w := by simpa using named
+  rcases List.mem_append.mp mem with h | h
+  · rcases stems static ok (List.mem_filter.mp (List.mem_filter.mp h).1).1 with ⟨a,_,rfl⟩ | ⟨idx,b,f,n,s,at_,read,row,_,⟨_,rfl,_⟩,_⟩
+    · exact absurd rfl file
+    · simp only [fromSymbol] at named
+      split at named
+      · exact absurd named.symm (separate_names small idx n)
+      · rename_i global
+        obtain ⟨_,_,_,_,_,_,_,_,short⟩ := (tables read).symbol row
+        exact ⟨idx,b,f,n,s,at_,read,row,by simpa using global,key_unique short small named,rfl⟩
+  · obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
+    exact absurd (by simp only [Common.defn]; unfold LinkIndex.stride inputCommon; omega) own
+
+/-- A name of one file stands for its symbol there, and for nothing in another file. -/
+theorem local_defn {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    {idx n : Nat} {b : ByteArray} {f : FileInfo} {s : Objects.Symbol} {d : Defn} (member : (reg ++ arc)[idx]? = some b)
+    (file : readInfoAs 8 1 b = .ok f) (row : f.symbols[n]? = some s) (win : oracle i (localKey idx n) = some d) :
+    d = fromSymbol idx n s ∧ s.binding = 0 ∧ s.sect ≠ 0 := by
+  obtain ⟨units,loaded,more⟩ := bind_read ok
+  obtain ⟨live,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  obtain ⟨input,rfl,rfl⟩ := assembled
+  obtain ⟨len,slot⟩ := read_slots mapped
+  have extra : opt.extra mode = [opt.command] := by rcases static with rfl | rfl <;> rfl
+  have from_ {d} (mem : d ∈ (select i).flatMap Object.defs) := stems static ok mem
+  have mem : d ∈ candidates i (localKey idx n) := by
+    unfold oracle at win
+    rcases Option.or_eq_some_iff.mp win with h | ⟨_,h⟩
+    · exact (List.mem_filter.mp (List.mem_of_mem_head? h)).1
+    · exact List.mem_of_mem_head? h
+  obtain ⟨mem,named⟩ := List.mem_filter.mp mem
+  have named : d.key = localKey idx n := by simpa using named
+  have small : n < 2^32 := by
+    obtain ⟨k,at_⟩ := List.mem_iff_getElem?.mp (List.mk_mem_indexed_iff_getElem?.mpr member)
+    obtain ⟨u,_,parsed⟩ := slot k _ at_
+    obtain ⟨f',md,file',info,_⟩ := input_facts parsed
+    rw [file] at file'
+    cases file'
+    exact Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp row).choose (symbol_count static info)
+  rcases List.mem_append.mp mem with h | h
+  · rcases from_ (List.mem_filter.mp (List.mem_filter.mp h).1).1 with ⟨a,_,rfl⟩ | ⟨idx',b',f',n',s',at_,file',row',count,⟨sect,rfl,_⟩,_⟩
+    · exact absurd named (separate_names a.name.small idx n)
+    · have small' : n' < 2^32 := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp row').choose count
+      simp only [fromSymbol] at named
+      split at named
+      · rename_i loc
+        obtain ⟨rfl,rfl⟩ := (local_unique small' small).mp named
+        rw [member] at at_
+        cases at_
+        rw [file] at file'
+        cases file'
+        rw [row] at row'
+        cases row'
+        exact ⟨rfl,by simpa using loc,sect⟩
+      · obtain ⟨_,_,_,_,_,_,_,_,short⟩ := (tables file').symbol row'
+        exact absurd named (separate_names short idx n)
+  · obtain ⟨c,mc,rfl⟩ := List.mem_map.mp h
+    exfalso
+    obtain ⟨⟨k,x⟩,mk,rfl⟩ := List.mem_map.mp mc
+    have mk := List.mem_eraseDups.mp (List.mem_filter.mp mk).1
+    obtain ⟨d,md,eq⟩ := List.mem_filterMap.mp mk
+    obtain ⟨x',common,eq⟩ := Option.map_eq_some_iff.mp eq
+    cases eq
+    have named : d.key = localKey idx n := named
+    rcases from_ (List.mem_filter.mp md).1 with ⟨a,_,rfl⟩ | ⟨_,_,_,_,_,_,_,_,_,_,spelled⟩
+    · cases common
+    · obtain ⟨eq,short⟩ := spelled _ common
+      exact separate_names short idx n (eq.symm.trans named)
+
 /-- A part comes from a section of a file. The others hold COMMON symbols. -/
 private theorem origin {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {p} (mem : p ∈ ps) :
     (p.block.id % LinkIndex.stride = inputCommon ∧ p.block.linkOrder = none) ∨ ∃ idx b f md s q extra, (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
@@ -749,7 +870,7 @@ theorem note_unnamed {reg arc opt mode i ps xs} (static : Static mode) (ok : dec
       cases file.symm.trans (List.mk_mem_indexed_iff_getElem?.mp at_)
       unfold LinkFinish.noteReads at note
       rw [info] at note
-      have all := Array.all_eq_true.mp ((Bool.and_eq_true _ _).mp note).1 j (Array.getElem?_eq_some_iff.mp row).choose
+      have all := Array.all_eq_true.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp note).1).1 j (Array.getElem?_eq_some_iff.mp row).choose
       rw [(Array.getElem?_eq_some_iff.mp row).choose_spec] at all
       exact sect (by simpa using all)
   have mem : d ∈ candidates i key_ := by
@@ -1064,32 +1185,35 @@ files stay the same, so a name that leads to a section still does. -/
 
 private def candidatesIn (ds : List Defn) (k : Nat) : List Defn := (normalizeDefs ds).filter fun d => d.key == k
 
-private theorem same_common {ds es : List Defn} {k : Nat} (loose : ∀ c ∈ ds, c.common = none ∧ c.key ≠ k) :
-    candidatesIn (ds ++ es) k = candidatesIn es k := by
+private theorem same_added {cs ds es : List Defn} {k : Nat} (loose : ∀ c ∈ ds, c.common = none ∧ c.key ≠ k) :
+    candidatesIn (cs ++ (ds ++ es)) k = candidatesIn (cs ++ es) k := by
   have some_ : (ds.filter fun d => d.common.isNone).filter (fun d => d.key == k) = [] := by
     simp only [List.filter_eq_nil_iff,List.mem_filter,beq_iff_eq]
     exact fun d h => (loose d h.1).2
-  have names : (ds ++ es).filterMap (fun d => d.common.map (d.key,·)) = es.filterMap fun d => d.common.map (d.key,·) := by
-    rw [List.filterMap_append,List.filterMap_eq_nil_iff.mpr (fun d h => by simp [(loose d h).1]),List.nil_append]
-  have uses (n : Nat) : requests (ds ++ es) n = requests es n := by
+  have names : (cs ++ (ds ++ es)).filterMap (fun d => d.common.map (d.key,·)) = (cs ++ es).filterMap fun d => d.common.map (d.key,·) := by
+    have none_ : ds.filterMap (fun d => d.common.map (d.key,·)) = [] := List.filterMap_eq_nil_iff.mpr fun d h => by simp [(loose d h).1]
+    rw [List.filterMap_append,List.filterMap_append,none_,List.nil_append,List.filterMap_append]
+  have uses (n : Nat) : requests (cs ++ (ds ++ es)) n = requests (cs ++ es) n := by
+    have none_ : ds.filter (fun d => d.common.isSome && d.key == n) = [] := List.filter_eq_nil_iff.mpr fun d h => by simp [(loose d h).1]
     unfold requests
-    rw [List.filter_append,List.filter_eq_nil_iff.mpr (fun d h => by simp [(loose d h).1]),List.nil_append]
-  have strong_ : (ordinaryDefs (ds ++ es)).any (fun d => !d.weak && d.key == k) =
-      (ordinaryDefs es).any fun d => !d.weak && d.key == k := by
+    rw [List.filter_append,List.filter_append,none_,List.nil_append,List.filter_append]
+  have strong_ : (ordinaryDefs (cs ++ (ds ++ es))).any (fun d => !d.weak && d.key == k) =
+      (ordinaryDefs (cs ++ es)).any fun d => !d.weak && d.key == k := by
+    have none_ : (ds.filter fun d => d.common.isNone).any (fun d => !d.weak && d.key == k) = false :=
+      List.any_eq_false.mpr fun d h => by simp [(loose d (List.mem_filter.mp h).1).2]
     unfold ordinaryDefs
-    rw [List.filter_append,List.any_append,List.any_eq_false.mpr (fun d h => by
-      simp [(loose d (List.mem_filter.mp h).1).2]),Bool.false_or]
+    rw [List.filter_append,List.filter_append,List.filter_append,List.any_append,List.any_append,none_,Bool.false_or,List.any_append]
   unfold candidatesIn normalizeDefs
   rw [List.filter_append,List.filter_append]
   congr 1
   · unfold ordinaryDefs
-    rw [List.filter_append,List.filter_append,some_,List.nil_append]
+    rw [List.filter_append,List.filter_append,List.filter_append,List.filter_append,some_,List.nil_append,List.filter_append,List.filter_append]
   · unfold allocations
     dsimp only
     rw [names]
     simp only [List.filter_map,List.filter_filter,List.map_map]
-    have make : (Common.defn ∘ fun (x : Nat × List Nat) => aggregate (ds ++ es) x.1 x.2) =
-        Common.defn ∘ fun (x : Nat × List Nat) => aggregate es x.1 x.2 := by
+    have make : (Common.defn ∘ fun (x : Nat × List Nat) => aggregate (cs ++ (ds ++ es)) x.1 x.2) =
+        Common.defn ∘ fun (x : Nat × List Nat) => aggregate (cs ++ es) x.1 x.2 := by
       funext a
       simp only [Function.comp_apply,aggregate,uses]
     rw [make]
@@ -1099,6 +1223,9 @@ private theorem same_common {ds es : List Defn} {k : Nat} (loose : ∀ c ∈ ds,
     by_cases h : a.1 = k
     · rw [h,strong_]
     · rw [beq_eq_false_iff_ne.mpr h,Bool.false_and,Bool.false_and]
+
+private theorem same_common {ds es : List Defn} {k : Nat} (loose : ∀ c ∈ ds, c.common = none ∧ c.key ≠ k) :
+    candidatesIn (ds ++ es) k = candidatesIn es k := same_added (cs := []) loose
 
 private theorem same_groups {o : Object} {os : List Object} (none : o.groups = [] ∧ o.linkonce.entries = []) :
     competing (o :: os) = competing os := by
@@ -1159,6 +1286,53 @@ private theorem listed {reg arc opt i ps xs} (ok : decodeWith reg arc opt .refer
 
 section
 variable {reg arc : List ByteArray} {opt opt' : LinkOptions} {i i' : Input} {ps ps' : List Part} {xs xs' : List Absolute}
+
+theorem same_lists (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
+    (new : decodeWith reg arc opt' .reference = .ok (i',ps',xs'))
+    (slots : (select i').map Object.fileSlot = (select i).map Object.fileSlot) :
+    ∃ rest, select i = opt.command :: rest ∧ select i' = opt'.command :: rest := by
+  obtain ⟨rest,left,filed⟩ := listed old
+  obtain ⟨rest',right,filed'⟩ := listed new
+  have same : rest' = rest := by
+    rw [left,right,List.map_cons,List.map_cons,List.cons.injEq] at slots
+    exact same_files filed' filed slots.2
+  exact ⟨rest,left,same ▸ right⟩
+
+theorem same_discarded (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
+    (new : decodeWith reg arc opt' .reference = .ok (i',ps',xs'))
+    (slots : (select i').map Object.fileSlot = (select i).map Object.fileSlot) : discarded i' = discarded i := by
+  obtain ⟨rest,left,right⟩ := same_lists old new slots
+  unfold discarded
+  rw [left,right,same_groups ⟨rfl,rfl⟩,same_groups ⟨rfl,rfl⟩]
+
+/-- A name that the command gets no new definition for has the same winner. -/
+theorem same_found (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
+    (new : decodeWith reg arc opt' .reference = .ok (i',ps',xs'))
+    (slots : (select i').map Object.fileSlot = (select i).map Object.fileSlot) {added : List Assignment}
+    (more : opt'.definitions = opt.definitions ++ added) {k : Nat} (free : ∀ a ∈ added, a.defn.key ≠ k) : oracle i' k = oracle i k := by
+  obtain ⟨rest,left,right⟩ := same_lists old new slots
+  let keep := fun d : Defn => !((discarded i).contains d.sectionId)
+  have first : unmasked i = opt.command.defs.filter keep ++ (rest.flatMap Object.defs).filter keep := by
+    unfold unmasked
+    rw [left,List.flatMap_cons,List.filter_append]
+  have second : unmasked i' = opt.command.defs.filter keep ++
+      ((added.map Assignment.defn).filter keep ++ (rest.flatMap Object.defs).filter keep) := by
+    unfold unmasked
+    rw [right,same_discarded old new slots,List.flatMap_cons,List.filter_append,show opt'.command.defs = opt'.definitions.map Assignment.defn from rfl,more,
+      List.map_append,List.filter_append,List.append_assoc]
+    rfl
+  have loose {o : List Assignment} : ∀ c ∈ (o.map Assignment.defn).filter keep, c.common = none := by
+    intro c h
+    obtain ⟨a,_,rfl⟩ := List.mem_map.mp (List.mem_filter.mp h).1
+    rfl
+  have equal : candidates i' k = candidates i k := by
+    change candidatesIn (unmasked i') k = candidatesIn (unmasked i) k
+    rw [first,second]
+    exact same_added fun c h => ⟨loose c h,by
+      obtain ⟨a,here,rfl⟩ := List.mem_map.mp (List.mem_filter.mp h).1
+      exact free a here⟩
+  unfold oracle
+  rw [equal]
 
 /-- A name that leads to a file does so without the added names. -/
 theorem same_winner (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
@@ -1227,7 +1401,7 @@ theorem same_part (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
     (new : decodeWith reg arc opt' .reference = .ok (i',ps',xs'))
     (slots : (select i').map Object.fileSlot = (select i).map Object.fileSlot)
     {p} (mem : p ∈ ps') (live : p.block.object ∈ select i') :
-    (∃ q ∈ ps, q.block = p.block) ∨ (p.block.sites = [] ∧ p.block.unwind = false) := by
+    (∃ q ∈ ps, q.block = p.block ∧ p.block.object ∈ select i) ∨ ∃ c, p.block = (commonPart opt' c).block := by
   obtain ⟨units,loaded,more⟩ := bind_read old
   obtain ⟨_,mapped,active⟩ := loaded_units loaded
   obtain ⟨_,_,assembled⟩ := bind_read more
@@ -1240,7 +1414,7 @@ theorem same_part (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
   rcases List.mem_append.mp mem with h | h
   case inr =>
     obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
-    exact .inr ⟨rfl,rfl⟩
+    exact .inr ⟨c,rfl⟩
   left
   obtain ⟨q,here,rfl⟩ := List.mem_map.mp h
   obtain ⟨u,unit,here⟩ := List.mem_flatMap.mp here
@@ -1263,7 +1437,16 @@ theorem same_part (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
   have eq := full' (active idx slot)
   rw [loadedHere] at eq
   cases eq
-  refine ⟨Part.realign (opt.subRules i) q,?_,rfl⟩
+  have chosen : q.block.object ∈ select i := by
+    obtain ⟨rest,left,right⟩ := same_lists old new slots
+    have live : q.block.object ∈ select i' := live
+    rw [right] at live
+    rcases List.mem_cons.mp live with no | here
+    · have := (catalogued (.inl rfl) file info).2
+      rw [← obj,← object,no] at this
+      cases this
+    · rw [left]; exact List.mem_cons_of_mem _ here
+  refine ⟨Part.realign (opt.subRules i) q,?_,rfl,chosen⟩
   rw [← assembled.2.1,assembled.1]
   exact List.mem_append_left _ (List.mem_map_of_mem (List.mem_flatMap.mpr ⟨u,there,here⟩))
 
@@ -1275,10 +1458,10 @@ theorem apart_of (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
   intro p left code a site d key q right unwind eq
   obtain ⟨from_,live⟩ := sub p left
   obtain ⟨from',live'⟩ := sub q right
-  rcases same_part old new slots from_ live with ⟨p₀,here,same⟩ | ⟨none,_⟩
-  case inr => rw [none] at site; cases site
-  rcases same_part old new slots from' live' with ⟨q₀,here',same'⟩ | ⟨_,none⟩
-  case inr => rw [none] at unwind; cases unwind
+  rcases same_part old new slots from_ live with ⟨p₀,here,same,_⟩ | ⟨c,eq⟩
+  case inr => rw [eq] at site; cases site
+  rcases same_part old new slots from' live' with ⟨q₀,here',same',_⟩ | ⟨c,eq⟩
+  case inr => rw [eq] at unwind; cases unwind
   cases name : a.key with
   | none => rw [name] at key; cases key
   | some k =>
@@ -1306,7 +1489,7 @@ def Unread (r : Request) : Prop :=
 theorem ordinary {r c j} (found : Named.Resolves r c j) (unread : Unread r) :
     Sound j.source.input ∧
       covers (Named.unframed j).source (blank (Named.unframed j) (Named.unframed j).parts) (oracle j.source.input) = true := by
-  obtain ⟨members,old,_,_,_,_,_,made,slots⟩ := found
+  obtain ⟨members,old,_,_,_,_,_,_,_,made,slots⟩ := found
   unfold decodedJob at made
   obtain ⟨_,_,made⟩ := bind_read made
   obtain ⟨ms,members',made⟩ := bind_read made

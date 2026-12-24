@@ -84,7 +84,7 @@ pub fn record(
         }
     }
     let labels: Vec<_> = if lists_locals(flags) {
-        par.iter(objects).enumerate().flat_map_iter(|(owner, object)| labels(owner, object, &name_key)).collect()
+        par.iter(objects).enumerate().flat_map_iter(|(owner, object)| labels(flags, owner, object, &name_key)).collect()
     } else {
         Vec::new()
     };
@@ -96,17 +96,25 @@ fn lists_locals(flags: u8) -> bool {
     flags & 3 == 1
 }
 
+/// Whether a full link lists `symbol`, a local with a place in the image: GNU ld's table has
+/// assembler labels as statics, and LLD's neither those nor any static with an auxiliary record.
+pub fn lists_local(flags: u8, symbol: &bald_coff_types::Symbol) -> bool {
+    let lld = flags & 16 != 0;
+    match symbol.storage_class {
+        bald_coff_types::IMAGE_SYM_CLASS_STATIC => symbol.aux_count == 0 || symbol.sym_type != 0 && !lld,
+        bald_coff_types::IMAGE_SYM_CLASS_LABEL => !lld,
+        _ => false,
+    }
+}
+
 /// The local labels of `object` at the end of a section, as an empty
 /// section's all are. Their addresses belong to what follows.
-fn labels(owner: usize, object: &CoffObject<'_>, name_key: impl Fn(&[u8]) -> u128) -> Vec<(u32, u128)> {
+fn labels(flags: u8, owner: usize, object: &CoffObject<'_>, name_key: impl Fn(&[u8]) -> u128) -> Vec<(u32, u128)> {
     let mut labels = Vec::new();
     let mut at = 0;
     while let Some(symbol) = object.symbols.get(at) {
         at += 1 + usize::from(symbol.aux_count);
-        if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC
-            || symbol.section_number <= 0
-            || symbol.aux_count != 0 && symbol.sym_type == 0
-        {
+        if !lists_local(flags, symbol) || symbol.section_number <= 0 {
             continue;
         }
         let section = object.sections.get(symbol.section_number as usize - 1);
@@ -151,7 +159,7 @@ pub fn refresh(
         let old = decode(policy)?.labels;
         let kept = old.iter().filter(|(owner, _)| objects.iter().all(|(index, _)| *index as u32 != *owner));
         let mut now: Vec<_> = kept.copied().collect();
-        now.extend(objects.iter().flat_map(|(index, object)| labels(*index, object, &name_key)));
+        now.extend(objects.iter().flat_map(|(index, object)| labels(flags, *index, object, &name_key)));
         if now != old {
             policy.truncate(split_labels(policy).0.len());
             write_labels(policy, &now);
@@ -223,7 +231,11 @@ pub fn symbol_shape(object: &CoffObject<'_>) -> [u8; 16] {
         let symbol = &object.symbols[at];
         at += 1 + usize::from(symbol.aux_count);
         if !matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL)
-            && !(symbol.section_number > 0 && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_STATIC)
+            && !(symbol.section_number > 0
+                && matches!(
+                    symbol.storage_class,
+                    bald_coff_types::IMAGE_SYM_CLASS_STATIC | bald_coff_types::IMAGE_SYM_CLASS_LABEL
+                ))
         {
             continue;
         }

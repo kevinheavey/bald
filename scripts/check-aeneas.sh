@@ -123,23 +123,19 @@ control_check() {
         --flag=-DwarningAsError=true \
         Decision BooleanChanges Scalar ByteCases \
         DynImportsMir DynLayoutMir DynEmitMir DynFlowMir DynPltX86Mir \
-        ElfExpr PltFields RelaFields DynHeadersRust HeaderOrder DynScratchMir
+        ElfExpr PltFields RelaFields DynHeadersRust DynScratchMir
     local modules=(DemandCache)
     audit_modules DemandCache header_eq table_eq previous_eq
     modules=(DemandGates)
     audit_modules DemandGates resized_eq scan_eq first_eq
-    modules=(HeaderFloor)
-    audit_modules HeaderFloor short_eq floor_eq
-    modules=(HeaderVisibility)
-    audit_modules HeaderVisibility interpreter_eq
     modules=(DeferredSites)
     audit_modules DeferredSites record_eq report_eq
     run_wave header_layout scan_locations control_restart_gates lto_resolution control_shard_guards
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
-        Tables Imports Layout Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
-        Records Headers Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
+        Tables Imports Layout Emit Plt Tls GotFlow FlowSlots Flow Placement \
+        Records Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
         GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
@@ -1227,14 +1223,6 @@ requirements() {
         requirements.log
 }
 
-hash_index() {
-    translate elf_hash elf-hash --start-from crate::gnu_hash --start-from crate::gnu_hash_cstr \
-        --start-from crate::GnuHashShape::new --start-from crate::GnuHashShape::table_size
-    cp "$v/DynIndexMir.lean" "$src"/DynHash{Loops,Groups,Refines}.lean .
-    local modules=(ElfHash DynIndexMir DynHashLoops DynHashGroups DynHashRefines)
-    audit_modules Relr.Dynamic.Index.Extracted plain string dimensions tableSize
-}
-
 # Check complete translations and their proofs in dependency order.
 # Each caller supplies its local modules array and its public theorems.
 audit_modules() {
@@ -1271,9 +1259,8 @@ tls_layout() {
     audit_modules Relr.Dynamic.TlsLayout.Extracted segment reservation
 }
 
-# Needs both the compiled target model from wire and the filter from prepare.
+# Needs the compiled target model from wire.
 header_layout() {
-    translate header_phdr layout-segments --start-from crate::has_phdr_header --include bald_args_elf
     # Let rustc evaluate ELF32/ELF64. Records.lean independently checks the
     # initializers and their field offsets against rustc's record layouts.
     translate header_sizes layout-placement --consts values --include bald_elf_types \
@@ -1281,8 +1268,8 @@ header_layout() {
         --start-from crate::shdr_size --start-from crate::sym_size
     translate layout_unloaded layout-unloaded --start-from crate::room
     cp "$src/DynHeaderRefines.lean" .
-    local modules=(HeaderPhdr HeaderSizes LayoutUnloaded DynHeaderRefines)
-    audit_modules Relr.Dynamic.Headers.Extracted programHeader sizes slack
+    local modules=(HeaderSizes LayoutUnloaded DynHeaderRefines)
+    audit_modules Relr.Dynamic.Headers.Extracted sizes slack
 }
 
 scan_locations() {
@@ -1906,7 +1893,7 @@ if (( setup_status != 0 )); then
 fi
 # The reference suite supplies its own placement, archive and COMDAT prerequisites.
 proofs=(wire_and_backend plt_arch requirements placement merge_sections
-    archive_selection hash_index spans_proofs tls_layout provider_order
+    archive_selection spans_proofs tls_layout provider_order
     retention selection movement script_parser driver_routes gc_calls)
 if [[ ${2-} == --control ]]; then
     run_wave "${proofs[@]}"

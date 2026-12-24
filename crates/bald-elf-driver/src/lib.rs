@@ -438,6 +438,8 @@ fn link_full<'arg: 'link, 'link>(
     bald_memory_advice::metadata_pages(true);
     if args.elf.linking.incremental
         && let Some(cache) = input_context.cache_read().cache_path()
+        // A file from the user's cache directory lacks what the build's directory gives a new one.
+        && !input_context.cache_read().rollback().is_some_and(|rollback| rollback.keeps_apart())
     {
         bald_output_retain::recycle(&args.common.output, cache);
     }
