@@ -13,7 +13,7 @@ next argument. An unknown option is an error, and so is each one under
 ## Supported
 
 Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-needed` `no-as-needed`
-`whole-archive` `no-whole-archive` `push-state` `pop-state` `Bstatic` `Bdynamic` `dn` `dy` `call_shared`
+`copy-dt-needed-entries` `add-needed` `whole-archive` `no-whole-archive` `push-state` `pop-state` `Bstatic` `Bdynamic` `dn` `dy` `call_shared`
 `non_shared` `L` `l` `library` `library-path` `rpath-link` `nostdlib` `sysroot` `m` `format` `b` `oformat` `architecture`
 `flavor`
 
@@ -71,6 +71,9 @@ Details that differ from GNU ld or LLD:
   LLD ignores `-d` and has no other spelling. GNU ld has no `--define-common`, so it stays an error.
 - `--unique` and `--unique=PATTERN` [keep sections apart](link-output.md#relocatable-output) with `-r`, and are errors in a final link.
   `--force-group-allocation` changes nothing there. `-Ur` is `-r`, as in GNU ld for ELF. LLD has neither `-Ur` nor patterns.
+- After `--copy-dt-needed-entries` or `--add-needed`, a library that the program needs also offers the libraries behind it, as if they came
+  last after `--as-needed`. LLD has neither. `--no-copy-dt-needed-entries` after it is an error, so use `--push-state` and `--pop-state`. If a
+  library before the option already needs the same library, GNU ld doesn't offer it, contrary to its manual. Bald and the reference do.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, the address of a missing name is zero,
   unless the loader is asked for it. The loader then has to find it.
@@ -173,7 +176,7 @@ Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap
 `thinlto-emit-imports-files` `thinlto-emit-index-files` `thinlto-index-only` `thinlto-object-suffix-replace`
 `thinlto-prefix-replace` `lto-emit-asm` `lto-emit-llvm`
 
-Rare changes to symbols and libraries: `copy-dt-needed-entries` `add-needed`
+Rare changes to symbols and libraries:
 `retain-symbols-file` `strip-debug-gdb` `strip-debug-non-line` `undefined-glob` `define-common`
 `no-define-common` `default-symver` `default-imported-symver`
 `version-exports-section` `weak-unresolved-symbols` `dependent-libraries`

@@ -476,6 +476,54 @@ def undefined(bench):
             require((p.returncode == 0) == allowed, (who, options, p.stdout+p.stderr))
 
 
+# In COPY the libraries need each other: one needs two, two needs three, and one_b needs two as well.
+# A command for the functions of an object, and which libraries the output needs, or None for an error.
+COPY = [
+    ("three --copy-dt-needed-entries -lone", "one three"), ("three -lone", None), ("three --add-needed -lone", "one three"),
+    ("two --copy-dt-needed-entries -lone", "one two"), ("none --copy-dt-needed-entries -lone", "one"),
+    ("weak_three --copy-dt-needed-entries -lone", "one"),
+    ("two -lone_b --copy-dt-needed-entries -ltwo -lone", "one_b two one"),
+    ("two --copy-dt-needed-entries -lone_b --push-state -lone --pop-state", "one_b one two"),
+    ("two --push-state --copy-dt-needed-entries --pop-state -lone", None),
+    ("two --push-state --copy-dt-needed-entries -lone --pop-state", "one two"),
+    ("two --no-copy-dt-needed-entries --copy-dt-needed-entries -lone", "one two"),
+    ("three --copy-dt-needed-entries --as-needed -lone", None),
+    ("three --copy-dt-needed-entries --unresolved-symbols=ignore-all -lone", "one three"),
+]
+
+
+def copied(bench):
+    """--copy-dt-needed-entries: a program can need a library that only another library names."""
+    where = Path("copied")
+    where.mkdir()
+
+    def compile_(name, source, *flags):
+        (where/f"{name}.c").write_text(source)
+        run("gcc", "-fPIC", "-nostdlib", str(where/f"{name}.c"), *flags)
+    for name, needs in (("three", []), ("two", ["-lthree"]), ("one", ["-ltwo"]), ("one_b", ["-ltwo"])):
+        compile_(name, f"int {name}(void) {{ return 1; }}", "-shared", f"-Wl,-soname,lib{name}.so,--no-as-needed", "-L", where, *needs,
+                 "-o", where/f"lib{name}.so")
+    for name, source in (("two", "int two(void); int go(void) { return two(); }"), ("none", "int go(void) { return 1; }"),
+                         ("three", "int three(void); int go(void) { return three(); }"),
+                         ("weak_three", "int three(void) __attribute__((weak)); int go(void) { return three ? three() : 0; }")):
+        compile_("use_"+name, source, "-c", "-o", where/f"use_{name}.o")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for command, expect in COPY:
+        subject, *options = command.split()
+        for kind in (["-e", "go", "-dynamic-linker", "/loader"], ["-shared", "--no-undefined"]):
+            for who, linker in (("reference", bench.linkers["reference"]), ("gnu", bench.linkers["gnu"]), ("bald", renamed)):
+                p = subprocess.run([linker, *kind, "-L", where, "-rpath-link", where, where/f"use_{subject}.o", *options, "-o", where/"out"],
+                                   text=True, capture_output=True, timeout=30)
+                got = " ".join(v[v.index("[lib")+4:-4] for t, v in dynamic(where/"out") if t == "NEEDED") if p.returncode == 0 else None
+                require(got == expect, (who, command, kind, got, p.stderr))
+    args = ["-shared", "-L", where, where/"use_two.o", "--copy-dt-needed-entries", "-lone", "-o", where/"out"]
+    # LLD lacks it, and only GNU ld and Bald can turn it off again.
+    run(bench.linkers["reference"], "--flavor", "ld.lld", *args, failure="LLD has no option --copy-dt-needed-entries")
+    run(bench.linkers["lld"], *args, failure="copy-dt-needed-entries")
+    run(bench.linkers["reference"], *args, "--no-add-needed", failure="use --push-state and --pop-state")
+
+
 # Options before the program and a shared library, and whether that library may join. A -static before
 # every input forbids it, unless the output is -shared or the command says which loader to name.
 FIXED = [
@@ -547,7 +595,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

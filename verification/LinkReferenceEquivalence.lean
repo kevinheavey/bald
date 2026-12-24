@@ -73,7 +73,7 @@ def unshared : List String :=
     "no-check-dynamic-relocations","no-apply-dynamic-relocs",
     "package-metadata","Ttext","Tdata","Tbss","section-start","nmagic","omagic","error-execstack","error-rwx-segments",
     "trace","trace-symbol","cref","print-gc-sections","print-memory-usage","d","dc","dp","Ur",
-    "unique","force-group-allocation"]).map ("--" ++ ·) ++
+    "unique","force-group-allocation","copy-dt-needed-entries","add-needed"]).map ("--" ++ ·) ++
   -- Read-only data is then executable too, which the reference doesn't do yet.
   ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)

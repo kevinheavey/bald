@@ -249,10 +249,33 @@ def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
       if let some m := SystemLink.Machine.ofFile b then return m
   return .x86
 
+/-- The libraries of the command after --copy-dt-needed-entries. -/
+def copying (j : Job) (src : ScriptSource.State) : List String :=
+  if ["--copy-dt-needed-entries","--add-needed"].any j.given.contains then
+    (ScriptSource.filesOf src.files).filterMap fun (path,mode) => if mode.copyNeeded then some path else none
+  else []
+
+/-- The inputs for the libraries that a program loads through others. If a library of `paths` that the program needs leads to one of them,
+it acts as if the command ended with it after --as-needed. -/
+def copied (j : Job) (paths : List String) (o : Options) (inputs : List Input) (more : List SystemLink.SharedFile) :
+    CoreLink.Result (List Input) := do
+  if paths.isEmpty then return more.map .behind
+  let start := j.given.dropWhile (!["--copy-dt-needed-entries","--add-needed"].contains ·)
+  CoreLink.require (!["--no-copy-dt-needed-entries","--no-add-needed"].any start.contains)
+    "--no-copy-dt-needed-entries is not supported after --copy-dt-needed-entries, use --push-state and --pop-state"
+  let all := more.map Input.behind
+  let r ← SystemLink.select {o with tolerant := true} ((Input.placeAll 0 inputs).2 ++ all)
+  let named := {r with libraries := r.libraries.filter (paths.contains ·.path)}
+  let found := (named.indirect all).map (·.soname)
+  -- Other libraries may leave names open, as without the option.
+  let quiet := o.alone || o.loose.getD (o.kind == .shared)
+  return more.filterMap fun lib =>
+    if found.contains lib.soname then some (.shared lib true) else if quiet then none else some (.behind lib)
+
 /-- The libraries that a program loads through others. GNU ld looks for them, unless a library can have undefined names.
 LLD does not. -/
 def behind [Disk m] (j : Job) (src : ScriptSource.State) (o : Options) (inputs : List Input) : m (List SystemLink.SharedFile) := do
-  if o.lazy || o.alone || o.loose.getD (o.kind == .shared) then return []
+  if (o.lazy || o.alone || o.loose.getD (o.kind == .shared)) && (copying j src).isEmpty then return []
   -- A script can add directories after those of the command.
   Needed.libraries {
     machine := o.machine, sysroot := j.sysroot, links := j.loading.nearby, runs := j.loading.rpaths
@@ -308,7 +331,8 @@ def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) 
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
   let more ← behind j src o inputs
-  return (src,o,(Input.placeAll 0 inputs).2 ++ more.map .behind ++ (j.finish.package.map (package o.machine)).toList)
+  let more ← Disk.lift (copied j (copying j src) o inputs more)
+  return (src,o,(Input.placeAll 0 (inputs ++ more)).2 ++ (j.finish.package.map (package o.machine)).toList)
 
 /-- The options that depend on the inputs. GNU ld makes the stack executable for an object that asks. -/
 def informed (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Options := do
@@ -354,6 +378,6 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let warnings := warnings ++ if o.orphans == .warn then x.orphans else []
     return (x,SystemLink.Finish.stage j.finish x,described j x {
       warnings, report, named := named inputs x.plan.link
-      files := src.scripts.toList ++ ScriptSource.pathsOf src.files ++ inputs.filterMap fun | .behind l => some l.path | _ => none})
+      files := src.scripts.toList ++ ScriptSource.pathsOf src.files ++ inputs.filterMap fun | .behind l | .shared l _ => some l.path | _ => none})
 
 end LinkReference.System
