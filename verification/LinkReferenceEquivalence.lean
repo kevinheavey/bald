@@ -68,9 +68,11 @@ def unshared : List String :=
     "threads","color-diagnostics","sort-common","demangle","save-temps",
     "optimize-layout","extend-branches","relax-gp","no-relax-gp","relax-fast","fix-cortex-a53-843419",
     "flavor","archive-mode","fortran-common","no-fortran-common","repair",
-    -- GNU ld for x86-64 (2.42, 2.44) refuses these. LLD accepts the last two, but the claim is about GNU mode.
+    -- GNU ld for x86-64 (2.42, 2.44) refuses these. LLD accepts the last three, but the claim is about GNU mode.
     "static-pie","no-pic-executable","no-fix-cortex-a53-843419","check-dynamic-relocations",
-    "no-check-dynamic-relocations"]).map ("--" ++ ·) ++
+    "no-check-dynamic-relocations","no-apply-dynamic-relocs"]).map ("--" ++ ·) ++
+  -- Read-only data is then executable too, which the reference doesn't do yet.
+  ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)
 
 /-- The reference ignores every word that starts with -O. -/

@@ -1116,12 +1116,38 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
     `--verbose-bp-section-orderer`, and 16 options of LLVM's LTO;
   - some values: `--defsym` with a symbol or an expression, `--exclude-libs` with a list, `--build-id=uuid`, an empty `-soname`,
     `i386:x86-64` and `elf` for `--format` and `--oformat`, and `-z start-stop-visibility=hidden`;
+  - an interpreter named by `-I PATH`: after a leading `-static`, GNU ld still refuses shared libraries then, but not with
+    `--dynamic-linker`. Bald and the reference treat both alike;
   - long names with one dash, such as `-gc-sections`, unless a table has them. One theorem about the dash should cover them all;
   - `settle_front`, which passes on what the covered words ask of the messages, version scripts, lists of names and
     definitions. `-z undefs` and `--unresolved-symbols` do not need it: `words::read` stores them itself.
 
   `bald_args_tables` has the tables. The first word that `bald_args_plain::words` does not know sends the rest of the line to
   handlers without proofs, so each new option makes `Handled` hold for more commands.
+
+### Options that the reference refuses
+
+Bald accepts 142 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
+reference should support, the most useful first. Nothing here is decided or started. A search for the
+long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,
+`debug`, `dll`, `export`, `fuse-ld`, `help`, `help-all`, `help-hidden`, `out-implib`, `pic-veneer`, `print-sysroot`,
+`reproduce`, `target-help` and `trace`, some of them certainly for other programs. The order and the users below are
+therefore a judgement about projects' own flags and distributions, not a count.
+
+| Options | Who uses them | Stage it touches |
+| --- | --- | --- |
+| `--package-metadata` | Default flags of Fedora, and optional in Debian and Ubuntu | 89, one more note |
+| `-Ttext`, `-Tdata`, `-Tbss`, `--section-start` | Kernels, boot code, firmware | 85. The comparison with other linkers' files already reads them |
+| `-n`, `-N`, `--nmagic`, `--omagic` | Boot loaders, vDSOs and firmware | 85, with the exact permissions of a LOAD |
+| `--print-memory-usage`, `--cref`, `--print-gc-sections`, `-t`, `-y`, `--trace`, `--trace-symbol` | Firmware projects, and people looking for a problem | Reports only, like `-Map` |
+| `--error-rwx-segments`, `--error-execstack` | Hardened builds | 85, a check of the finished layout |
+| `-d`, `--dc`, `--dp`, `--define-common`, `--force-group-allocation`, `--unique`, `-Ur` | `-r` links of kernel modules and old build systems | 84 and 85, for object files |
+| `--copy-dt-needed-entries`, `--add-needed` | Old packages that rely on libraries of libraries | 90, the search for libraries, and symbol resolution |
+| `--retain-symbols-file`, `--default-symver`, `--version-exports-section`, `--undefined-glob` | Few libraries | 90 and the tables of symbols |
+| `--noinhibit-exec` | Few, in debugging | An output in spite of errors, which the claim has no place for |
+| `--reproduce`, `--time-trace`, `--why-live`, `--why-extract`, `--print-archive-stats`, `--dependent-libraries` | Users of LLD | Reports only, except the last |
+
+The other names are for other machines (Arm, PowerPC), for LTO with LLVM, for Android, or only Bald and LLD have them.
 
 ### Open parts of stream 85
 
@@ -1147,6 +1173,8 @@ These parts have no proof about Rust yet:
   read-only data in an `R E` LOAD. The reference accepts both options without effect, so the claim is false for them.
   Let the reference refuse the options, or let its LOADs have more permissions. Its reader of unwind sections
   (`Stream.readonly`) also asks for flags of exactly 4.
+  Until the reference does it too, `unshared` keeps `-z noseparate-code` out of the claim. When it does, remove that
+  exclusion. `--no-rosegment` changes nothing in GNU mode without `-z noseparate-code`, so the claim keeps it.
 - **Unwind sections.** `Addressed.framed`: `.eh_frame` and `.eh_frame_hdr` lie in read-only LOADs, apart from each other.
 - **Definitions.** `GlobalValues` proves which value `resolve_general` gives each kind of definition:
   COMMON symbols keep the address of their block, a weak name without a definition is zero, and a
