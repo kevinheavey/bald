@@ -485,111 +485,89 @@ pub fn scan_sections<A: RelocScan>(
 ) -> Result<()> {
     assert!(sections.start <= sections.end && sections.end <= placements.indices().end);
     for shndx in sections {
-        let target = placements.get(shndx).unwrap();
-        if target == DROPPED || target == MERGE_SEC {
-            continue;
-        }
-        if target == EH_FRAME_SEC {
-            arch.eh_frame(cx, shndx, out)?;
-            continue;
-        }
-        // A script can put an unloaded input (`.note.stapsdt`, by `.note.*`)
-        // in a loaded output. As in GNU ld and LLD, its words keep their
-        // link-time values: the loader has nothing to relocate there.
-        let flags = cx.common.section_flags[target.output_index()] & cx.obj.sections[shndx].sh_flags;
-        let alloc = flags & SHF_ALLOC != 0;
-        if !A::DEBUG && !alloc {
-            continue;
-        }
-        let relas = cx.obj.relas_for(shndx)?;
-        let section = &mut arch.section(cx, shndx, relas)?;
-        let words = out.absolute.len();
-        // Most links have no IFUNC: they get a copy of the loop without the
-        // check, and the copy with it stays out of their way.
-        if cx.has_ifuncs {
-            scan_rows_with_ifuncs(&mut Scanner::<A, true> { arch, section }, cx, shndx, *relas, alloc, out)?;
-        } else {
-            scan_rows(&mut Scanner::<A, false> { arch, section }, cx, shndx, *relas, alloc, out)?;
-        }
-        // An empty section has no copy, whose bounds check would refuse its words.
-        let copied = cx.obj.sections[shndx].sh_size != 0 || out.absolute.len() == words;
-        anyhow::ensure!(copied, "{}: relocation of an address in empty section {shndx}", cx.obj.name);
+        scan_section(arch, cx, placements, shndx, out)?;
     }
     Ok(())
 }
 
+#[inline(always)]
+fn scan_section<A: RelocScan>(
+    arch: &mut A,
+    cx: &FileCx<'_>,
+    placements: ScanTargets<'_>,
+    shndx: usize,
+    out: &mut Demands,
+) -> Result<()> {
+    let target = placements.get(shndx).unwrap();
+    if target == DROPPED || target == MERGE_SEC {
+        return Ok(());
+    }
+    if target == EH_FRAME_SEC {
+        return arch.eh_frame(cx, shndx, out);
+    }
+    // A script can put an unloaded input (`.note.stapsdt`, by `.note.*`)
+    // in a loaded output. As in GNU ld and LLD, its words keep their
+    // link-time values: the loader has nothing to relocate there.
+    let flags = cx.common.section_flags[target.output_index()] & cx.obj.sections[shndx].sh_flags;
+    let alloc = flags & SHF_ALLOC != 0;
+    if !A::DEBUG && !alloc {
+        return Ok(());
+    }
+    let relas = cx.obj.relas_for(shndx)?;
+    let section = &mut arch.section(cx, shndx, relas)?;
+    let words = out.absolute.len();
+    // Most links have no IFUNC: they get a copy of the loop without the
+    // check, and the copy with it stays out of their way.
+    if cx.has_ifuncs {
+        scan_relocations_with_ifuncs(arch, cx, shndx, *relas, alloc, section, out)?;
+    } else {
+        scan_relocations::<A, false>(arch, cx, shndx, *relas, alloc, section, out)?;
+    }
+    // An empty section has no copy, whose bounds check would refuse its words.
+    let (size, noted) = (cx.obj.sections[shndx].sh_size, out.absolute.len());
+    let copied = (size != 0) | (noted == words);
+    anyhow::ensure!(copied, "{}: relocation of an address in empty section {shndx}", cx.obj.name);
+    Ok(())
+}
+
 #[inline(never)]
-fn scan_rows_with_ifuncs<T: Rows>(
-    target: &mut T,
+fn scan_relocations_with_ifuncs<A: RelocScan>(
+    arch: &mut A,
     cx: &FileCx<'_>,
     shndx: usize,
     relas: Relocations<'_>,
     alloc: bool,
+    section: &mut A::Section<'_>,
     out: &mut Demands,
 ) -> Result<()> {
-    scan_rows(target, cx, shndx, relas, alloc, out)
-}
-
-/// What the loop asks about one section: [`RelocScan`] with the section's
-/// state bound. Without its lifetime Aeneas can translate the loop.
-trait Rows {
-    type Class: Copy;
-    fn classify(&self, cx: &FileCx<'_>, rela: &Rela, alloc: bool) -> Result<Option<Self::Class>>;
-    fn absolute(&self, class: Self::Class, alloc: bool) -> bool;
-    fn resolves(&self, cx: &FileCx<'_>, class: Self::Class) -> bool;
-    fn scan(&mut self, class: Self::Class, site: &Site<'_>, out: &mut Demands) -> Result<usize>;
-}
-/// `IFUNCS`: the link has an IFUNC.
-struct Scanner<'x, 'a, A: RelocScan, const IFUNCS: bool> {
-    arch: &'x mut A,
-    section: &'x mut A::Section<'a>,
-}
-impl<A: RelocScan, const IFUNCS: bool> Rows for Scanner<'_, '_, A, IFUNCS> {
-    type Class = A::Class;
-    #[inline(always)]
-    fn classify(&self, cx: &FileCx<'_>, rela: &Rela, alloc: bool) -> Result<Option<A::Class>> {
-        self.arch.classify::<IFUNCS>(cx, rela, alloc)
-    }
-    #[inline(always)]
-    fn absolute(&self, class: A::Class, alloc: bool) -> bool {
-        (!A::DEBUG || alloc) && self.arch.absolute(class)
-    }
-    #[inline(always)]
-    fn resolves(&self, cx: &FileCx<'_>, class: A::Class) -> bool {
-        self.arch.resolves(cx, class)
-    }
-    #[inline(always)]
-    fn scan(&mut self, class: A::Class, site: &Site<'_>, out: &mut Demands) -> Result<usize> {
-        if IFUNCS {
-            scan_ifunc(self.arch, class, site, out)?;
-        }
-        self.arch.scan(class, site, self.section, out)
-    }
+    scan_relocations::<A, true>(arch, cx, shndx, relas, alloc, section, out)
 }
 
 /// Visit each relocation in order, but not the ones that `scan` consumed.
-#[inline(always)]
-fn scan_rows<T: Rows>(
-    target: &mut T,
+/// `IFUNCS`: the link has an IFUNC.
+fn scan_relocations<A: RelocScan, const IFUNCS: bool>(
+    arch: &mut A,
     cx: &FileCx<'_>,
     shndx: usize,
     relas: Relocations<'_>,
     alloc: bool,
+    section: &mut A::Section<'_>,
     out: &mut Demands,
 ) -> Result<()> {
     // Allocated input sections' symbol indices were checked as they were read.
     let loose = cx.obj.sections[shndx].sh_flags & SHF_ALLOC == 0;
     let mut index = 0;
     while index < relas.len() {
-        index += scan_row(target, cx, (shndx, relas, index), (alloc, loose), out)?;
+        index += scan_relocation::<A, IFUNCS>(arch, section, cx, (shndx, relas, index), (alloc, loose), out)?;
     }
     Ok(())
 }
 
 /// Scan one relocation. Returns how many are done, with those it consumed.
 #[inline(always)]
-fn scan_row<T: Rows>(
-    target: &mut T,
+fn scan_relocation<A: RelocScan, const IFUNCS: bool>(
+    arch: &mut A,
+    section: &mut A::Section<'_>,
     cx: &FileCx<'_>,
     (shndx, relas, index): (usize, Relocations<'_>, usize),
     (alloc, loose): (bool, bool),
@@ -600,20 +578,23 @@ fn scan_row<T: Rows>(
     if loose && rela.sym() as usize >= cx.obj.symbols.len() {
         anyhow::bail!("{}: relocation references bad symbol index {}", cx.obj.name, rela.sym());
     }
-    let Some(class) = target.classify(cx, rela, alloc)? else {
+    let Some(class) = arch.classify::<IFUNCS>(cx, rela, alloc)? else {
         return Ok(1);
     };
-    if target.absolute(class, alloc) {
+    if (!A::DEBUG || alloc) && arch.absolute(class) {
         out.absolute.push(SectionRelocationId::from_usize_unchecked(shndx, index));
     }
-    if !target.resolves(cx, class) {
+    if !arch.resolves(cx, class) {
         return Ok(1);
     }
-    let consumed = target.scan(class, &Site { cx, shndx, relas: &relas, index, rela, alloc }, out)?;
-    if consumed == 0 {
-        return Ok(1);
+    let site = Site { cx, shndx, relas: &relas, index, rela, alloc };
+    if IFUNCS {
+        scan_ifunc(arch, class, &site, out)?;
     }
-    note_consumed(cx, shndx, &relas.slice(index + 1..).slice(..consumed), out);
+    let consumed = arch.scan(class, &site, section, out)?;
+    if consumed != 0 {
+        note_consumed(cx, shndx, &relas.slice(index + 1..).slice(..consumed), out);
+    }
     Ok(1 + consumed)
 }
 
@@ -693,14 +674,21 @@ fn direct_ifunc_word(site: Site<'_>) -> Result<bool> {
 #[cold]
 #[inline(never)]
 pub fn note_consumed(cx: &FileCx<'_>, shndx: usize, relas: &Relocations<'_>, out: &mut Demands) {
-    for rela in relas {
-        let Some(global) = cx.global(rela.sym() as usize) else { continue };
-        if cx.global_flags[global.index()] & bald_reloc_scan::GF_DYNAMIC != 0 {
-            out.relaxed_imports.push(global);
-        }
-        // A deferred `__tls_get_addr` is reported only where a reference survives.
-        if matches!(cx.common.resolution.globals[global.index()].def, bald_resolve_types::Definition::DeferredUndef) {
-            out.consumed_deferred.get_or_insert_with(Default::default).push((shndx, rela.r_offset));
-        }
+    let (relas, mut index) = (*relas, 0);
+    while index < relas.len() {
+        note_reference(cx, shndx, &relas.at(index), out);
+        index += 1;
+    }
+}
+
+/// One of the relocations of [`note_consumed`].
+fn note_reference(cx: &FileCx<'_>, shndx: usize, rela: &Rela, out: &mut Demands) {
+    let Some(global) = cx.global(rela.sym() as usize) else { return };
+    if cx.global_flags[global.index()] & bald_reloc_scan::GF_DYNAMIC != 0 {
+        out.relaxed_imports.push(global);
+    }
+    // A deferred `__tls_get_addr` is reported only where a reference survives.
+    if matches!(cx.common.resolution.globals[global.index()].def, bald_resolve_types::Definition::DeferredUndef) {
+        out.consumed_deferred.get_or_insert_with(Default::default).push((shndx, rela.r_offset));
     }
 }

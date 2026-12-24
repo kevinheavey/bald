@@ -316,16 +316,18 @@ It also assumes these, which no stream proves yet:
   a `ResolveMid`, for example. Where two functions test one condition, it takes them to see the same value.
 - Panics are left out, as in the other [control checks](aeneas.md#what-connects-the-proofs-to-rust).
 
-**Assumptions about the relocation scan.** `section_slots` in [ScanLoop](../verification/aeneas/ScanLoop.lean) is
-about the relocations of one section. Stream 86 should remove the first four:
+**Assumptions about the relocation scan.** `file_slots` in [ScanFile](../verification/aeneas/ScanFile.lean) is
+about the shipped `scan_sections` for the x86-64 target:
 
-- `Scanner` in `bald-reloc-scan-loop` passes each question of the loop on to the same function of `RelocScan`, and
-  the x86-64 `scan` and `classify` call `X86::site` and `X86::class_of` (`Hooks`). Each is one line.
-- `scan_sections` runs the loop once for each live loaded section, and in a link without an IFUNC nothing else asks for a slot.
-- `scan_file_x86_64` picks the table that `build_rclass(false, false, symbols, false, absolute)` makes.
-- `Demands::local_call` and `note_consumed` leave the slots and the list of absolute words alone (`Quiet`).
-- The section with the relocation is at least 32 bytes shorter than the address space, and it has fewer than 2^32
-  relocations and a number below 2^32.
+- `scan_file_in` picks the table that `build_rclass(false, false, symbols, false, absolute)` makes. In a static link without an IFUNC
+  nothing outside of `scan_sections` asks for a slot. The sections of a large file are scanned in ranges, whose results are joined.
+- `relas_for` gives the relocations of a section, and `section_bytes` its bytes (`Placed`).
+- The parser of `.eh_frame` relocations (`bald-reloc-scan-eh-x86-64`) asks for no slot, and notes no more sites than
+  the section has relocations.
+- The flags and IDs of names fit the link (`Closed`): none is imported or may be taken over, each ID is in range,
+  and GNU ld's rule for hidden calls in a position-independent executable is off.
+- An empty section has no relocations. Every section is at least 32 bytes shorter than the address space and has fewer than 2^32
+  relocations, a file has at most 2^32 sections, and the lists of sites have room for all relocations of a file.
 
 **Assumptions about headers.** [HeaderClaims](../verification/aeneas/HeaderClaims.lean) proves `HeaderClaim` from
 `Supplied`, for GNU mode only. Stream 85 should prove the first item, and stream 10 the second when it fills in `Stages`:
@@ -943,21 +945,15 @@ A stage is finished when its statement is proved for the shipped code, apart fro
 assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86, 87 and 90:
 read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) first.
 
-**Stream 86, now:** Bald scans [a whole section](aeneas.md#small-crates-from-one-catalog) whose relocations the reference
-accepts without an error, and asks for no GOT slot. `ScanClaim` itself is open.
+**Stream 86, now:** Bald scans [a whole file](aeneas.md#small-crates-from-one-catalog) whose loaded relocations the
+reference accepts without an error, and asks for no GOT slot. [What this assumes](#stream-10-rust-equivalence).
+`ScanClaim` itself is open.
 
-The code of the scan should not get slower to suit Aeneas, so the fork changes instead. Branch `claude/scan-gaps-86` of the
-fork translates associated types with a lifetime, such as `RelocScan::Section<'a>`. The translations of all 209 catalog
-entries stay the same with it. Stream 75 has it for the pin after `68fef15d`.
+The code of the scan should not get slower to suit Aeneas, so the fork changes instead.
 
 **Next**
-- Once that pin is on `main`, land Bald's branch `claude/scan-direct-86`: the loop calls `RelocScan` directly, without
-  `Rows` and `Scanner`. In a link of eight objects, each with 150,000 relocations in one section, it takes 0.7% fewer instructions than
-  `main`, as many as before `2520bcf15b`. The proofs of `ScanLoop` and `ScanPaths` have to follow it. The forwarding
-  to `X86::site` then needs no assumption.
-- Move the other proofs over from `claude/scan-rest-86`, whose code must not land: the class table of a link
-  (`classes_exact`), that `local_call` and `note_consumed` leave slots alone, and the whole file (`file_slots`). The
-  five-dimensional class table on `main` and `record_hidden_call` translate with the new fork as they are.
+- Prove that a link gets the class table for its options. Branch `claude/scan-rest-86`, whose code must not land, has this
+  for a flat table (`classes_exact`). The five-dimensional table on `main` translates as it is.
 - A reference to a value that holds borrows cannot stay alive in a loop yet.
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-resolve-run`

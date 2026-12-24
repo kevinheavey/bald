@@ -434,8 +434,9 @@ The suite replaced 377 Kani harnesses:
   link at fixed addresses, one relocation that the reference accepts is accepted, needs no GOT slot, and a call
   to `__tls_get_addr` also takes the relocation of the call (`no_slot`).
   [ScanLoop](../verification/aeneas/ScanLoop.lean) runs the shipped loop over a whole loaded section with that
-  result (`section_slots`). The loop asks its target through the small trait `Rows`, since Aeneas rejects
-  `RelocScan`, whose type `Section<'a>` has a lifetime.
+  result (`section_slots`), and [ScanFile](../verification/aeneas/ScanFile.lean) the scan of a whole file (`file_slots`).
+  Both are about the x86-64 `RelocScan` itself. The loops stay as fast as they were because one relocation and
+  one section have `#[inline(always)]` functions of their own.
   [What it assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
@@ -1135,7 +1136,7 @@ and leave Bald's faster code as it is.
 | A mutable loop over structs that have `&mut` fields | `bin_core` over `file_bins` | Own the data in the struct |
 | `unwrap_or(&mut [])`; a field `classes: &mut []` | `classify`; `allocate_bin` | Keep the `Option`; `Default::default()` |
 | A closure that only calls a method on a captured `&mut &mut T` | Argument parsers | Pass the value itself |
-| An associated type with a lifetime (`type Routes<'a>`) | `bald-veneer-routes`, `Backend` | A lifetime on the trait: `trait Backend<'a> { type Routes; }` |
+| An associated type with a lifetime, if it has a trait bound (`type Routes<'a>: Lookup`) or its value holds a mutable borrow. Others translate, such as `RelocScan::Section` | `bald-veneer-routes`, `Backend` | A lifetime on the trait: `trait Backend<'a> { type Routes: Lookup; }` |
 | Recursion through a closure | `drain_pre::go` | A plain recursive function or a loop over chunks. Where the closure spawns parallel work, keep `go` opaque and prove one step |
 | Recursion through a trait: a method that returns `impl Fn` | `write_content`, through `ParIteratorExt` of `bald-par` | A free function |
 | `&mut dyn FnMut`, or a closure with a mutable capture passed to a generic function | `bald-code-addresses`, `riscv_captures`; `bin_core`, `fold_chunks` | A struct that owns the state, with a trait method that takes `&mut self` |

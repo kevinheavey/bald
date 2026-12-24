@@ -931,14 +931,17 @@ modules = { Straight = [], LoopRounds = [], ScanClasses = ["static_class"] }
 seconds = 520
 uses = ["reloc-scan-x86-64-classes"]
 labels = true
-roots = ["crate::_::site", "crate::_::class_of", "bald_reloc_scan_loop::scan_rows"]
-include = ["bald_reloc_scan::_", "bald_reloc_scan_loop::_", "bald_x86_got_relax::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_got_key::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_reloc_scan_x86_64_classes::RC_KNOWN", "bald_reloc_scan_x86_64_classes::RC_PIE_ABS", "bald_reloc_scan_x86_64_classes::RC_FULL", "bald_reloc_scan_x86_64_classes::RK_SHIFT", "bald_reloc_scan_x86_64_classes::RK_PLTCALL", "bald_reloc_scan_x86_64_classes::RK_MASK"]
-opaque = ["bald_reloc_scan::pic_error", "bald_reloc_scan::absolute_pc_error", "bald_input_types::_::sym_display_name", "bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_reloc_scan::import_filter::_", "crate::direct_binding_error", "crate::unsupported_imported_tls", "bald_reloc_scan::x86_errors::shared_local_exec", "bald_reloc_scan::x86_errors::unsupported_relocation", "bald_reloc_scan::x86_errors::symbol_name", "bald_reloc_scan::symbol_name", "crate::fixed_target", "crate::record_interposable_import", "crate::_::import_need", "bald_reloc_scan_loop::demands::_::import", "bald_reloc_scan_loop::demands::_::local_call", "bald_reloc_scan_loop::note_consumed"]
+roots = ["crate::_::site", "crate::_::class_of", "bald_reloc_scan_loop::scan_sections", "{impl bald_reloc_scan_loop::RelocScan for crate::X86<_>}"]
+include = ["bald_reloc_scan::_", "bald_reloc_scan_loop::_", "bald_x86_got_relax::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_got_key::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_layout_placement::_", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::from_u32", "bald_layout_merge_types::_::index", "bald_id::_", "bald_reloc_scan_x86_64_classes::RC_KNOWN", "bald_reloc_scan_x86_64_classes::RC_PIE_ABS", "bald_reloc_scan_x86_64_classes::RC_FULL", "bald_reloc_scan_x86_64_classes::RC_ABS64", "bald_reloc_scan_x86_64_classes::RC_SYMBOL", "bald_reloc_scan_x86_64_classes::RK_SHIFT", "bald_reloc_scan_x86_64_classes::RK_PLTCALL", "bald_reloc_scan_x86_64_classes::RK_MASK"]
+opaque = ["bald_reloc_scan::pic_error", "bald_reloc_scan::absolute_pc_error", "bald_input_types::_::sym_display_name", "bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_reloc_scan::import_filter::_", "crate::direct_binding_error", "crate::unsupported_imported_tls", "bald_reloc_scan::x86_errors::shared_local_exec", "bald_reloc_scan::x86_errors::unsupported_relocation", "bald_reloc_scan::x86_errors::symbol_name", "bald_reloc_scan::symbol_name", "crate::fixed_target", "crate::record_interposable_import", "crate::_::import_need", "bald_reloc_scan_loop::demands::_::import", "bald_reloc_scan_loop::scan_ifunc", "bald_reloc_scan_eh_x86_64::scan", "bald_layout_placement::ScanTargets", "bald_layout_placement::_::get", "bald_layout_placement::_::indices"]
 arbitrary = true
 cases = "ScanCases"
-modules = { ScanForms = ["tlsgd_exact"], ScanLocal = ["tlsld_exact"], ScanLoads = ["gottpoff_exact", "tlsdesc_exact"], ScanEvex = ["evex_exact"], ScanStatic = [], ScanCalls = ["call"], ScanFull = [], ScanAccess = ["access"], ScanSite = [], ScanTypes = ["no_slot"], ScanLoop = ["scan_rows_keeps", "section_slots"] }
+modules = { ScanForms = ["tlsgd_exact"], ScanLocal = ["tlsld_exact"], ScanLoads = ["gottpoff_exact", "tlsdesc_exact"], ScanEvex = ["evex_exact"], ScanStatic = [], ScanCalls = ["call"], ScanFull = [], ScanAccess = ["access"], ScanSite = [], ScanTypes = ["no_slot"], ScanLoop = ["scan_keeps", "section_slots"], ScanFile = ["file_slots"] }
 
 [reloc-scan-x86-64.models]
+# A box is its content.
+"Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun made _ => made"
 "core.mem.maybe_uninit.MaybeUninit" = "Option T"
 "core.mem.maybe_uninit.MaybeUninit.uninit" = "ok none"
 "core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
