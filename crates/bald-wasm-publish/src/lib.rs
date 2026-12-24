@@ -43,11 +43,13 @@ pub fn publish(
             saved.publish(None, check)?;
             return bald_special_output::copy_into(tmp.path(), &opts.module.output);
         }
-        saved.publish(Some((tmp.path(), &opts.module.output)), check)?;
-        if let (Some(bytes), Some(digests)) = (full, digests) {
-            digests.note_written(par, &opts.module.output, &[&bytes]);
+        if let Some(digests) = digests {
+            if let Some(bytes) = &full {
+                digests.note_written(par, &opts.module.output, &[bytes]);
+            }
+            digests.settle_written(tmp.path().to_owned().into());
         }
-        return Ok(());
+        return saved.publish(Some((tmp.path(), &opts.module.output)), check);
     }
     // Atomic publication also preserves an existing output on any earlier failure.
     let (mut tmp, full) = match image {
