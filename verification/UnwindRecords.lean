@@ -22,23 +22,28 @@ def separate (ds : List Described) : Bool :=
   let ds := ds.mergeSort before
   (ds.zip (ds.drop 1)).all fun (a,b) => a.code != b.code || a.offset+a.size ≤ b.offset
 
+/-- The records for kept code in section `i`. `headers` has the headers before them, by their offset. -/
+def describedIn (p : Selection) (kept : Section → Bool) (i : Nat) : HashMap Nat Frames.Record → List Frames.Record → Result (List Described)
+  | _, [] => return []
+  | headers, r :: rest => do
+    let a := p.atoms[i]!
+    let some start := r.cie | describedIn p kept i (headers.insert r.start r) rest
+    let others ← describedIn p kept i headers rest
+    let some header := headers[start]? | .error "a record without its header"
+    let subject ← r.subject
+    let .inside f n off := p.link.place (p.link.key a.file subject.symbol) | return others
+    if !kept (f,n) then return others
+    let encoding ← Frames.encoding a.data.data start
+    let size ← Frames.extent a.data.data encoding (r.start+8)
+    require (Case.whole p.link.source.files[f]!.sections[n]!) "a record for code in a merged section"
+    return if size == 0 then others else ⟨i,r,header,(f,n),off+subject.addend,size,encoding⟩ :: others
+
 /-- The records for kept code, in the order of the link. An error means that the unwind data can't be read, or that a linker could merge the code. -/
 def described (p : Selection) (kept : Section → Bool) : Result (List Described) := do
   let all ← (List.range p.atoms.size).mapM fun i => do
     let a := p.atoms[i]!
     if !Frames.named a.data then return []
-    let records := (← Frames.records a.data).toList
-    let rows ← records.mapM fun r => do
-      let some start := r.cie | return none
-      let some header := records.find? (·.start == start) | .error "a record without its header"
-      let subject ← r.subject
-      let .inside f n off := p.link.place (p.link.key a.file subject.symbol) | return none
-      if !kept (f,n) then return none
-      let encoding ← Frames.encoding a.data.data start
-      let size ← Frames.extent a.data.data encoding (r.start+8)
-      require (Case.whole p.link.source.files[f]!.sections[n]!) "a record for code in a merged section"
-      return if size == 0 then none else some ⟨i,r,header,(f,n),off+subject.addend,size,encoding⟩
-    return rows.filterMap id
+    describedIn p kept i {} (← Frames.records a.data).toList
   return all.flatten
 
 end SystemLink.Stages
