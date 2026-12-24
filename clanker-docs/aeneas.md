@@ -592,6 +592,14 @@ The suite replaced 379 Kani harnesses:
   `bind_all` takes one step and changes no other global. The name then stays undefined, is left to TLS relaxation, or is
   defined by Bald, which happens only for names that the reference lets a linker define. The theorems assume distinct
   numbers and a trait that answers questions about the script, sections and libraries of the link.
+- [AssignedNames](../verification/aeneas/AssignedNames.lean): Bald finds the global of a name or adds one behind all others.
+  A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
+  `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
+  and `_end`. The step that chooses more bounds for ARM and RISC-V is not translated.
+- [ShardLists](../verification/aeneas/ShardLists.lean): Bald resolves names in shards. The joined lists of undefined names, TLS
+  candidates and positional history have the entries of every shard, in shard order. `candidates_exact`: if the numbers of
+  each shard follow those of the shard before it, the joined undefined names are exactly the globals of rank 0, ascending.
+  So no number is in the list twice.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -2840,6 +2848,9 @@ For quick work on a proof, add `--clean-only --keep DIRECTORY`. That leaves the
 translation and the compiled modules in `DIRECTORY`. Then run Lean on the one
 module you are editing, and the whole check once it compiles.
 
+- With `AENEAS_CARGO_TARGET_DIR`, give each full run of `check-crates-aeneas.py` another `--keep` path. An edit in a
+  dependency of the crate stays compiled there, and Cargo takes it for current if the next run has the same path. The
+  observations then fail for the crate as shipped (`did not evaluate to true`).
 - After the pin in `scripts/check-relr-aeneas.sh` moves, run the setup again.
 - If a step fails, its log is in `~/aeneas/setup-logs`. A second run continues.
 - The session needs network access to GitHub, crates.io, static.rust-lang.org,

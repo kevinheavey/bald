@@ -5,7 +5,7 @@ use bald_args_elf::{UndefAction, Unresolved};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_section_names as section_names;
-use bald_resolve_shard_state::{JustSymbols, MergedResolution, ShardOut, UndefinedClassification};
+use bald_resolve_shard_state::{JustSymbols, MergedResolution, ShardLists, UndefinedClassification};
 use bald_resolve_shards::ResolveMid;
 use bald_resolve_types::{
     Definition, DynamicSource, Global, RANK_UNDEF, Resolution, StrongReference, intern_extra, lookup_gidx,
@@ -92,8 +92,6 @@ const SMALL_GLOBALS: usize = 1 << 16;
 /// Concatenate the shard-local tables and rebase every encoded global index.
 fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> MergedResolution<'link> {
     let ResolveMid { name_hash_keys, mut globals, shard_out, file_globals, mut errors, keyed, def_sections: _ } = mid;
-    // This may conservatively remain true when a later strong definition overrides every COMMON, which is harmless.
-    let has_common = shard_out.iter().any(|out| out.saw_common);
     globals.reserve(spare);
     // Small links: later stages read the records faster from a fresh copy
     // than from the shards' parallel writes (rust-release layout -0.9 ms);
@@ -103,17 +101,11 @@ fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> MergedResolution<'l
         fresh.append(&mut globals);
         globals = fresh;
     }
-    let total = |count: fn(&ShardOut<'link>) -> usize| shard_out.iter().map(count).sum::<usize>();
-    let mut positional_history = Vec::with_capacity(total(|out| out.positional_history.len()));
-    let mut undefined = Vec::with_capacity(total(|out| out.undefined.len()));
-    let mut tls_candidates = Vec::with_capacity(total(|out| out.tls_candidates.len()));
+    let ShardLists { positional_history, undefined, tls_candidates, has_common } = ShardLists::gather(&shard_out);
     let shards = shard_out
         .into_iter()
         .map(|out| {
             errors.extend(out.errors);
-            positional_history.extend(out.positional_history);
-            undefined.extend(out.undefined);
-            tls_candidates.extend(out.tls_candidates);
             out.map
         })
         .collect();
