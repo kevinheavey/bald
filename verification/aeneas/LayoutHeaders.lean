@@ -138,6 +138,127 @@ theorem thread (s : Shows i rows) (k : Kinds l rows) : i.headers.filter (·.1.ki
 theorem loads (s : Shows i rows) (k : Kinds l rows) : ∃ rs, i.loads = rs.map shown ∧ List.Forall₂ (LoadRow l) l.segments.val rs :=
   ⟨_,of_kind s 1,k.loads⟩
 
+/-- A LOAD has these bytes of the file at their addresses. -/
+def Loads (l : ElfHeaderLayout) (address offset size : Nat) : Prop := ∃ s ∈ l.segments.val, s.vaddr.val ≤ address ∧
+  address + size ≤ s.vaddr.val + s.filesz.val ∧ s.offset.val + (address - s.vaddr.val) = offset
+
+/-- What the layout says about the parts that only headers lead to. -/
+structure Settled (q : Setting) (l : ElfHeaderLayout) : Prop where
+  /-- A program finds its headers in memory. -/
+  own : q.shared = false → ∃ s ∈ l.segments.val, s.offset.val ≤ 64 ∧ 64 + 56 * l.phnum.val ≤ s.offset.val + s.filesz.val
+  notes : ∀ n ∈ l.note_segments.val, n.size.val ≠ 0 → Loads l n.address.val n.offset.val n.size.val
+  /-- RELRO protects memory of a writable LOAD, up to its last page. If it starts at bytes in the file, it says where they are. -/
+  relro : ∀ r, l.relro = some r → Alone l r ∧ (∃ s ∈ l.segments.val, s.flags.val &&& 2 ≠ 0 ∧ s.vaddr.val ≤ r.addr.val ∧
+      r.addr.val < s.vaddr.val + s.memsz.val ∧ r.addr.val + r.size.val ≤ (s.vaddr.val + s.memsz.val + 4095) / 4096 * 4096) ∧
+    ∀ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val → r.addr.val < s.vaddr.val + s.filesz.val → r.offset.val + s.vaddr.val = s.offset.val + r.addr.val
+
+/-- A LOAD with bytes in the file has a header with its place. -/
+theorem load_header (s : Shows i rows) (k : Kinds l rows) {g : Segment} (mem : g ∈ l.segments.val) : ∃ x ∈ i.loads,
+    x.1.vaddr = g.vaddr.val ∧ x.1.filesz = g.filesz.val ∧ x.1.memsz = g.memsz.val ∧ x.2.1 = g.flags.val ∧ (g.filesz.val ≠ 0 → x.1.offset = g.offset.val) := by
+  obtain ⟨rs,is,all⟩ := loads s k
+  obtain ⟨j,lt,rfl⟩ := List.mem_iff_getElem.mp mem
+  have len := all.length_eq
+  have row := (List.forall₂_iff_get.mp all).2 j lt (by omega)
+  simp only [List.get_eq_getElem] at row
+  refine ⟨shown rs[j],by rw [is]; exact List.mem_map_of_mem (List.getElem_mem _),congrArg UScalar.val row.vaddr,congrArg UScalar.val row.filesz,congrArg UScalar.val row.memsz,congrArg UScalar.val row.flags,fun z => ?_⟩
+  have := row.offset
+  rw [ite_eq_left z] at this
+  exact this
+
+theorem loaded (s : Shows i rows) (k : Kinds l rows) {address offset size : Nat} (some_ : size ≠ 0) (h : Loads l address offset size) :
+    (i.loads.any fun (g,_) => LayoutImage.stored g address size offset) = true := by
+  obtain ⟨g,mem,a,b,c⟩ := h
+  obtain ⟨⟨x,f,n⟩,mx,e₁,e₂,-,-,e₃⟩ := load_header s k mem
+  have := e₃ (by omega)
+  simp only at e₁ e₂ this
+  refine List.any_eq_true.mpr ⟨_,mx,?_⟩
+  simp only [LayoutImage.stored,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq]
+  omega
+
+/-- **What the kernel and the startup code read.** -/
+theorem described {q : Setting} (s : Shows i rows) (k : Kinds l rows) (size : rows.length = l.phnum.val) (h : Settled q l) : i.described q = true := by
+  have len : i.headers.length = l.phnum.val := by unfold Shows at s; rw [s,List.length_map,size]
+  have some_ {r : Phdr} (kind : Nat) (mem : r ∈ rows) (is : r.p_type.val = kind) : r ∈ of kind rows := List.mem_filter.mpr ⟨mem,by simp [is]⟩
+  unfold LayoutImage.described LayoutImage.table
+  simp only [Bool.and_eq_true]
+  constructor
+  · cases sh : q.shared with
+    | true => rfl
+    | false =>
+      obtain ⟨g,mem,a,b⟩ := h.own sh
+      obtain ⟨⟨x,f,n⟩,mx,-,e₂,-,-,e₃⟩ := load_header s k mem
+      have pos := List.length_pos_of_mem (List.mem_filter.mp mx).1
+      have := e₃ (by omega)
+      simp only at e₂ this
+      refine List.any_eq_true.mpr ⟨_,mx,?_⟩
+      unfold Shows at s
+      simp only [show i.headers.length = l.phnum.val from len,Bool.and_eq_true,decide_eq_true_eq]
+      omega
+  · refine List.all_eq_true.mpr fun z mz => ?_
+    unfold Shows at s
+    rw [s] at mz
+    obtain ⟨r,mr,rfl⟩ := List.mem_map.mp mz
+    simp only [shown,Bool.and_eq_true,Bool.or_eq_true]
+    refine ⟨⟨?_,?_⟩,?_⟩
+    · by_cases t : r.p_type.val = 6
+      swap
+      · exact .inl (by simp [t])
+      obtain ⟨-,-,off,fs,-,g,mem,a,b,v⟩ := k.table.each r (some_ 6 mr t)
+      refine .inr ?_
+      have there := loaded (address := r.p_vaddr.val) (offset := 64) (size := 56 * l.phnum.val) s k (by
+        have := List.length_pos_of_mem mr; omega) ⟨g,mem,by omega,by omega,by omega⟩
+      simp only [len,off,fs,beq_self_eq_true,true_and]
+      exact there
+    · by_cases t : r.p_type.val = 0x6474e552
+      swap
+      · exact .inl (by simp [t])
+      have mem := some_ _ mr t
+      have there := k.relro.count
+      cases e : l.relro with
+      | none =>
+        rw [e] at there
+        have := List.length_pos_of_mem mem
+        simp [one] at there
+        rw [there] at mem; cases mem
+      | some p =>
+        obtain ⟨alone,⟨g,mg,w,lo,-,hi⟩,-⟩ := h.relro p e
+        obtain ⟨-,-,v,ms,-⟩ := (k.relro.each r mem).2 p e alone
+        obtain ⟨⟨x,f,n⟩,mx,e₁,-,e₂,e₃,-⟩ := load_header s k mg
+        simp only at e₁ e₂ e₃
+        refine .inr (List.any_eq_true.mpr ⟨_,mx,?_⟩)
+        simp only [e₃,e₁,e₂,v,ms,Bool.and_eq_true,bne_iff_ne,decide_eq_true_eq]
+        exact ⟨⟨w,lo⟩,hi⟩
+    · by_cases z : r.p_filesz.val = 0
+      · exact .inl (.inr (by simp [z]))
+      by_cases t : r.p_type.val = 4
+      · have mem := some_ _ mr t
+        obtain ⟨j,lt,e⟩ := List.mem_iff_getElem.mp mem
+        have n := k.notes.length_eq
+        have good := (List.forall₂_iff_get.mp k.notes).2 j (by omega) lt
+        simp only [List.get_eq_getElem,e] at good
+        obtain ⟨-,-,g1,g2,g3,-,-⟩ := good
+        refine .inr ?_
+        rw [g1,g2,g3]
+        exact loaded s k (by rw [← g3]; exact z) (h.notes _ (List.getElem_mem _) (by rw [← g3]; exact z))
+      by_cases t' : r.p_type.val = 0x6474e552
+      · have mem := some_ _ mr t'
+        have there := k.relro.count
+        cases e : l.relro with
+        | none =>
+          rw [e] at there
+          simp [one] at there
+          rw [there] at mem; cases mem
+        | some p =>
+          obtain ⟨alone,⟨g,mg,-,lo,hi,-⟩,file⟩ := h.relro p e
+          obtain ⟨-,-,v,-,-,off,held⟩ := (k.relro.each r mem).2 p e alone
+          obtain ⟨g',mg',lo',hi',size'⟩ := held ⟨g,mg,lo,hi⟩
+          have at_ := file g' mg' lo' (by omega)
+          refine .inr ?_
+          rw [off z,v]
+          exact loaded s k z ⟨g',mg',lo',by omega,by omega⟩
+      · exact .inl (.inl (by simp [t,t']))
+
+#print axioms described
 #print axioms single
 #print axioms stacked
 #print axioms special

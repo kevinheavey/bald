@@ -111,8 +111,12 @@ theorem of_other {b : List Phdr} (h : ∀ r ∈ b, Other r) (k : Nat) (lt : k < 
 
 theorem of_append (k : Nat) (a b : List Phdr) : of k (a ++ b) = of k a ++ of k b := List.filter_append ..
 
+/-- The number of rows. -/
+def total (l : ElfHeaderLayout) : Nat := count l + one (interpreter l) + one (dynamic l)
+
 /-- **The program headers of an image**, for every kind of output. -/
-theorem kinds (st : Usual l) (present : Present l) (room : l.phnum.val < 2 ^ 16) : ∃ rows, segment_rows l = ok (.Ok rows) ∧ Kinds l rows.val := by
+theorem kinds (st : Usual l) (present : Present l) (room : l.phnum.val < 2 ^ 16) :
+    ∃ rows, segment_rows l = ok (.Ok rows) ∧ Kinds l rows.val ∧ rows.val.length = total l := by
   have small := st.small
   have few {α} (o : Option α) : one o ≤ 1 := by unfold one; split <;> omega
   have marks : markers l ≤ 2 := by unfold markers; split <;> split <;> omega
@@ -175,7 +179,11 @@ theorem kinds (st : Usual l) (present : Present l) (room : l.phnum.val < 2 ^ 16)
     have g8 := of_other fun r m => (u8 r m).2
     have g9 := of_other fun r m => (u9 r m).2
     have g10 := of_typed fun r m => (u10 r m).1
-    refine ⟨v10,?_,?_⟩
+    refine ⟨v10,?_,?_,?_⟩
+    rotate_left 2
+    · simp only [f10,f9,f8,f7,f6,f5,f4,f3,f2,f1,e2,e1,e0,zero,List.length_append,List.length_nil,n0,n1,m1,n7,m4,m5,m6,m7,m8,m9,m10,total,count,mode,
+        Bool.false_eq_true,ite_false]
+      omega
     · unfold segment_rows
       simp only [fits,bind_ok,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,p0,pi,riscv,
         push_none,pd,exidx,mode,st.pgste,Bool.false_eq_true,ite_false,thread,p4,p5,p6,p10]
@@ -225,7 +233,11 @@ theorem kinds (st : Usual l) (present : Present l) (room : l.phnum.val < 2 ^ 16)
     have g7 := of_other fun r m => (u7 r m).2
     have g8 := of_typed fun r m => by obtain ⟨id,-,x,-,h,-⟩ := u8 r m; exact h
     have g9 := of_typed (noteKind a9)
-    refine ⟨v9,?_,?_⟩
+    refine ⟨v9,?_,?_,?_⟩
+    rotate_left 2
+    · have m9 := a9.length_eq
+      simp only [f9,f8,f7,f6,f5,f4,f3,f2,f1,e2,e1,e0,zero,List.length_append,List.length_nil,n0,n1,n7,m2,m3,m4,m5,m6,m7,m8,total,count,mode,ite_true]
+      omega
     · unfold segment_rows
       simp only [fits,bind_ok,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,p0,pi,riscv,
         push_none,pd,exidx,mode,st.pgste,Bool.false_eq_true,ite_false,ite_true,thread,p4,p5,p6,p10]
@@ -255,5 +267,36 @@ theorem kinds (st : Usual l) (present : Present l) (room : l.phnum.val < 2 ^ 16)
         | exact u3
         | exact u8
 
+/-- Spare rows for later tools are of no kind that anybody reads. -/
+theorem Kinds.more {rows more : List Phdr} (k : Kinds l rows) (null : ∀ r ∈ more, r.p_type.val = 0) : Kinds l (rows ++ more) := by
+  have none_ (n : Nat) (h : n ≠ 0) : of n (rows ++ more) = of n rows := by
+    rw [of_append,of_typed null,ite_eq_right h,List.append_nil]
+  have keep {n m : Nat} {P : Phdr → Prop} (h : n ≠ 0) (o : Only rows n m P) : Only (rows ++ more) n m P :=
+    ⟨by rw [none_ n h]; exact o.count,by rw [none_ n h]; exact o.each⟩
+  exact ⟨by rw [none_ 1 (by decide)]; exact k.loads,keep (by decide) k.dynamic,keep (by decide) k.interpreter,by rw [none_ 4 (by decide)]; exact k.notes,
+    keep (by decide) k.table,by rw [none_ 7 (by decide)]; exact k.thread,keep (by decide) k.index,keep (by decide) k.stack,keep (by decide) k.relro,
+    keep (by decide) k.property⟩
+
+/-- **The whole table** has exactly the rows for which layout left room. -/
+theorem headers (st : Usual l) (present : Present l) (room : l.phnum.val < 2 ^ 16) (planned : l.phnum.val = total l + l.spare_program_headers.val) :
+    ∃ rows, program_headers l = ok (.Ok rows) ∧ Kinds l rows.val ∧ rows.val.length = l.phnum.val := by
+  obtain ⟨v,run,k,size⟩ := kinds st present room
+  obtain ⟨w,go,more,is,n,q⟩ := spare (l := l) l.spare_program_headers v (by unfold Room; omega)
+  have sub : ∃ z, U64.checked_sub l.phnum l.spare_program_headers = some z ∧ z.val = total l := by
+    have spec := U64.checked_sub_bv_spec l.phnum l.spare_program_headers
+    cases h : U64.checked_sub l.phnum l.spare_program_headers with
+    | none => rw [h] at spec; simp at spec; omega
+    | some z => rw [h] at spec; exact ⟨z,rfl,by have := spec.2.1; omega⟩
+  obtain ⟨z,sub,vz⟩ := sub
+  have len : (UScalar.cast .U64 (alloc.vec.Vec.len v)) = z := by
+    apply UScalar.eq_of_val_eq
+    rw [UScalar.cast_val_eq,vz,← size]
+    exact Nat.mod_eq_of_lt (by have := alloc.vec.Vec.len_val v; simp; omega)
+  refine ⟨w,?_,is ▸ k.more fun r m => (q r m).2,by rw [is,List.length_append,n]; omega⟩
+  unfold program_headers
+  simp only [run,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,lift,sub,
+    core.option.Option.Insts.AnyhowContextTNever.context,len,bne_self_eq_false,Bool.false_eq_true,ite_false,go]
+
 #print axioms kinds
+#print axioms headers
 end HeaderKinds

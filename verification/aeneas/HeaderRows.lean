@@ -1083,10 +1083,10 @@ theorem past (a b : Std.U64) (h : b.val ≤ a.val) :
   exact run
 
 theorem spare (n : Std.U64) (rows : alloc.vec.Vec Phdr) (h : Room rows n.val) :
-    ∃ v, program_headers_loop ⟨0#u64,n⟩ rows = ok v ∧ Added rows v n.val (Held l) := by
+    ∃ v, program_headers_loop ⟨0#u64,n⟩ rows = ok v ∧ Added rows v n.val (fun r => Held l r ∧ r.p_type.val = 0) := by
   unfold program_headers_loop
-  suffices all : ∀ k (a : Std.U64) (v : alloc.vec.Vec Phdr), n.val - a.val = k → a.val ≤ n.val → Added rows v a.val (Held l) →
-      ∃ w, loop (fun (x : _ × _) => program_headers_loop.body x.1 x.2) (⟨a,n⟩,v) = ok w ∧ Added rows w n.val (Held l) from
+  suffices all : ∀ k (a : Std.U64) (v : alloc.vec.Vec Phdr), n.val - a.val = k → a.val ≤ n.val → Added rows v a.val (fun r => Held l r ∧ r.p_type.val = 0) →
+      ∃ w, loop (fun (x : _ × _) => program_headers_loop.body x.1 x.2) (⟨a,n⟩,v) = ok w ∧ Added rows w n.val (fun r => Held l r ∧ r.p_type.val = 0) from
     all _ 0#u64 rows rfl (Nat.zero_le _) (.none ..)
   intro k
   induction k with
@@ -1121,7 +1121,7 @@ theorem headers (st : Static l) (room : l.phnum.val < 2 ^ 16) (planned : l.phnum
     ∃ rows, program_headers l = ok (.Ok rows) ∧ Table l rows.val ∧ rows.val.length = l.phnum.val := by
   obtain ⟨v,run,table,size⟩ := segments st room
   obtain ⟨w,run',add⟩ := spare l.spare_program_headers v (by unfold Room; omega)
-  obtain ⟨more,is,n,q⟩ := add
+  obtain ⟨more,is,n,q⟩ := add.imp fun _ h => h.1
   have sub : ∃ z, U64.checked_sub l.phnum l.spare_program_headers = some z ∧ z.val = count l := by
     have spec := U64.checked_sub_bv_spec l.phnum l.spare_program_headers
     cases h : U64.checked_sub l.phnum l.spare_program_headers with
