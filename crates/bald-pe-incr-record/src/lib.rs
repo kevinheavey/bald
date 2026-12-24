@@ -298,12 +298,9 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 contents_comdats: bald_pe_incr_refs::policy::contents_comdats_digest(par, object, &p.comdats[oi]),
                 has_directives: (0..object.sections.len()).any(|si| object.section_name_at(si) == b".drectve"),
                 section_flags: bald_pe_incr_refs::policy::section_flags(
-                    object
-                        .sections
-                        .iter()
-                        .zip(&p.placements[oi])
-                        .filter(|(_, place)| !place.dropped())
-                        .map(|(s, place)| (place.out.index() as u32, s.characteristics)),
+                    (object.sections.iter().zip(&p.placements[oi]).enumerate())
+                        .filter(|&(si, (_, place))| !place.dropped() && !object.is_kept_dwarf(si))
+                        .map(|(_, (s, place))| (place.out.index() as u32, s.characteristics)),
                 ),
                 detail: hot[oi].then(|| detail(par, inputs, oi, object)),
                 ranges: if hot[oi] { Vec::new() } else { std::mem::take(ranges) },
