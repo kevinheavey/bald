@@ -143,16 +143,9 @@ private theorem two (l : List Std.U8) (p : Nat) (h : p+2 ≤ l.length) :
   rw [cons]
   simp only [List.take_succ_cons,List.take_zero,unsigned,Nat.mul_zero,Nat.add_zero]
 
-/-- An x86-64 object is read as it is. -/
-theorem native_ok {par storage what} {d e : Slice Std.U8} (plain : Plain (bytes d.val))
-    (h : bald_input_parse_tables.native_image (σ := σ) par storage what d = ok (.Ok e)) : e = d := by
-  unfold bald_input_parse_tables.native_image at h
-  peel h with b needs
-  suffices b = false by
-    subst this
-    have := same h
-    cases this
-    rfl
+/-- An x86-64 object does not need another form. -/
+theorem native_needs {d : Slice Std.U8} {b} (plain : Plain (bytes d.val))
+    (needs : bald_input_elf32.needs_transcoding (σ := σ) d = ok b) : b = false := by
   unfold bald_input_elf32.needs_transcoding at needs
   rcases tested needs with ⟨_,needs⟩ | ⟨_,needs⟩
   case inr => exact (same needs).symm
@@ -197,6 +190,15 @@ theorem native_ok {par storage what} {d e : Slice Std.U8} (plain : Plain (bytes 
   rw [Stub.word16] at this
   simp [unsigned,Array.make] at this
   omega
+
+/-- An x86-64 object is read as it is. -/
+theorem native_ok {par storage what} {d e : Slice Std.U8} (plain : Plain (bytes d.val))
+    (h : bald_input_parse_tables.native_image (σ := σ) par storage what d = ok (.Ok e)) : e = d := by
+  unfold bald_input_parse_tables.native_image at h
+  peel h with b needs
+  obtain rfl := native_needs plain needs
+  cases same h
+  rfl
 
 /-- What the header parser returns. -/
 structure HeadersOf (d : Slice Std.U8) (hs : bald_input_parse_tables.Headers) : Prop where

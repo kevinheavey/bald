@@ -33,6 +33,13 @@ def large (shndx : Std.U16) : Option Bool :=
 
 def LargeCommon := [large 0xff02#u16,large 0xfff2#u16]
 
+/-- A local symbol before and at the first global one. -/
+def EarlyLocal : List (Option Bool) :=
+  let rules : bald_input_parse_tables.SymbolRules :=
+    { first_global := 2#usize, strtab := (Std.Array.empty Std.U8).to_slice, shndx_ext := (Std.Array.empty Std.U32).to_slice,
+      sections := 1#usize, machine := 62#u16, merge_sections := (Std.Array.empty Std.U64).to_slice }
+  [1#usize,2#usize].map fun i => value (rules.misplaced false i ⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩)
+
 open bald_input_parse_groups
 
 /-- Every name is two bytes long. Nothing else that a case needs is arbitrary. -/
@@ -56,6 +63,9 @@ def GlobalRow : Option Nat :=
 /-- An object with three sections has members 1 and 2. -/
 def MissingMember := [value (missing_member (Array.make 2#usize [1#u32,2#u32]).to_slice 3#usize),
   value (missing_member (Array.make 1#usize [3#u32]).to_slice 3#usize)]
+
+/-- The last section is a member like the others. -/
+def LastMember := value (missing_member (Array.make 1#usize [2#u32]).to_slice 3#usize)
 
 def CopiedWords : Option (List Nat) :=
   (value (copy_words (Array.make 8#usize [1#u8,0#u8,0#u8,0#u8,2#u8,1#u8,0#u8,0#u8]).to_slice

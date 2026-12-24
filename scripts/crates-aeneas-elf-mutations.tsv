@@ -149,6 +149,8 @@ GlobalRow	input-parse	input-parse-groups:src/lib.rs	        len: name.len() as u
 MissingMember	input-parse	input-parse-groups:src/lib.rs	as usize >= sections - 1	as usize > sections - 1	[some false, some true]	[some false, some false]	GroupWords	missing_ok
 CopiedWords	input-parse	input-parse-groups:src/lib.rs	out[i] = u32::from_le_bytes(*word);	out[i] = u32::from_be_bytes(*word);	some [1, 258, 9]	some [16777216, 33619968, 9]	GroupCopies	copies_ok
 FilledSlots	input-parse	input-storage:src/lib.rs	slot.write(make(index)?);	slot.write(make(count - 1 - index)?);	some [0, 1, 2]	some [2, 1, 0]	GroupFill	filled
+EarlyLocal	input-parse	input-parse-tables:src/lib.rs	(i >= self.first_global && local	(i + 1 >= self.first_global && local	[some false, some true]	[some true, some true]	ParseSymbolErrors	check_refuses
+LastMember	input-parse	input-parse-groups:src/lib.rs	as usize >= sections - 1	as usize >= sections - 2	some false	some true	GroupErrors	missing_yes
 Rows	elf-crel	src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
 Longest	elf-crel	src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
 Far	elf-crel	src/lib.rs	.wrapping_shl(7 - flags)	.wrapping_shl(6 - flags)	some [(4294967296, 0, 5)]	some [(2147483648, 0, 5)]	CrelRows	decode_into_ok

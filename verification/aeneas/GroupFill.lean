@@ -140,5 +140,59 @@ theorem filled {copy_ : core.marker.Copy T} {inst : core.ops.function.FnMut F St
         cases same run
         exact (residual left).elim
 
+/-- If it fails, the closure returned that error for some index. -/
+theorem unfilled {copy_ : core.marker.Copy T} {inst : core.ops.function.FnMut F Std.Usize (core.result.Result T E)}
+    {storage : bald_input_storage.LinkStorage (σ := σ)} {n : Std.Usize} {f : F} {e : E}
+    (keeps : ∀ i r g, inst.call_mut f i = ok (r,g) → g = f)
+    (h : bald_input_storage.LinkStorage.try_fill copy_ inst storage n f = ok (.Err e)) :
+    ∃ i r, inst.call_mut f i = ok (.Err r,f) := by
+  unfold bald_input_storage.LinkStorage.try_fill at h
+  obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+  · peel h with s nothing
+    cases same h
+  peel h with slots room
+  peel h with pair begun
+  cases same begun
+  peel h with pair begun
+  cases same begun
+  unfold bald_input_storage.LinkStorage.try_fill_loop at h
+  refine loop_ok (fun a => a.2.2 = f) (fun a => a.1.iter.slice.val.length - a.1.iter.i)
+    (fun r => ∀ e, r = .Err e → ∃ i r, inst.call_mut f i = ok (.Err r,f)) ?_ ?_ _ _ rfl h e rfl
+  · rintro ⟨it,back,g⟩ y rfl run
+    simp only [bald_input_storage.LinkStorage.try_fill_loop.body] at run
+    peel run with r step
+    obtain ⟨o,it',restore⟩ := r
+    obtain ⟨rfl,_⟩ | ⟨x,rfl,lt,still,next_,_⟩ := slot_step step
+    · peel run with s' got_
+      cases same run
+    peel run with r call
+    obtain ⟨r,g'⟩ := r
+    cases keeps _ _ _ call
+    peel run with cf go
+    obtain ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
+    · peel run with w wrote
+      cases same run
+      refine ⟨rfl,?_⟩
+      dsimp only
+      rw [still,next_]
+      omega
+    · peel run with r1 left
+      cases same run
+  · rintro ⟨it,back,g⟩ z rfl run e rfl
+    simp only [bald_input_storage.LinkStorage.try_fill_loop.body] at run
+    peel run with r step
+    obtain ⟨o,it',restore⟩ := r
+    obtain ⟨rfl,_⟩ | ⟨x,rfl,_⟩ := slot_step step
+    · peel run with s' got_
+      cases same run
+    peel run with r call
+    obtain ⟨r,g'⟩ := r
+    cases keeps _ _ _ call
+    peel run with cf go
+    obtain ⟨v,rfl,rfl⟩ | ⟨e',rfl,rfl⟩ := branched.mp go
+    · peel run with w wrote
+      cases same run
+    · exact ⟨_,_,call⟩
+
 #print axioms filled
 end bald_input_parse
