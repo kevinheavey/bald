@@ -348,6 +348,24 @@ pub fn drop_foreign_objects(
     });
 }
 
+/// `-t`: the objects and dynamic libraries loaded, one to a line.
+pub fn trace_loaded_inputs(
+    objects: &[bald_macho_input::MachoObject<'_>],
+    dylibs: &[(std::path::PathBuf, DylibKind, bool, &[u8])],
+) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
+    for object in objects {
+        stdout.write_all(&bald_input_file_name::restore(object.name.as_bytes()))?;
+        writeln!(stdout)?;
+    }
+    for (path, _, _, _) in dylibs {
+        stdout.write_all(path.as_os_str().as_encoded_bytes())?;
+        writeln!(stdout)?;
+    }
+    stdout.flush()
+}
+
 #[cfg(test)]
 mod archive_hash_tests {
     use super::*;

@@ -19,6 +19,17 @@ pub fn finish<T, E>(
     Some(finish_errors(errors.next()?, errors, limit, report))
 }
 
+/// Fail if anything did, reporting each of `errors` up to `--error-limit`:
+/// the last is returned, and the others are printed.
+pub fn fail_on_all(errors: Vec<anyhow::Error>, diagnostics: &crate::Diagnostics) -> anyhow::Result<()> {
+    let errors = errors.into_iter().map(Err::<(), _>);
+    match finish(errors, diagnostics.error_limit(), |error| diagnostics.input_error(format_args!("{error:#}"))) {
+        None => Ok(()),
+        Some(Terminal::Error(error)) => Err(error),
+        Some(Terminal::LimitAfter(_)) => anyhow::bail!(LIMIT_REACHED),
+    }
+}
+
 /// With the first failure in hand there is always a terminal diagnostic.
 pub fn finish_errors<E>(
     mut pending: E,

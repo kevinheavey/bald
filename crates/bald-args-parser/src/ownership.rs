@@ -95,7 +95,7 @@ fn semantic_dispatch_agrees_with_early_option_boundaries() {
                 let count = Options::new(&line[1..], driver).next().unwrap().1.len();
                 HEADS.with_borrow_mut(Vec::clear);
                 let parsed = parse_options(
-                    &diagnostics,
+                    (&diagnostics, &mut Vec::new()),
                     (None, Default::default(), selected),
                     Default::default(),
                     None,

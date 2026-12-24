@@ -454,8 +454,11 @@ pub fn expand_sysroot_path(path: &Path, sysroot: Option<&Path>) -> PathBuf {
 /// ranges are not the same and a value that overflows its field would silently
 /// corrupt the next one — `1.0.256` must be rejected, not wrapped.
 pub fn parse_dylib_version(v: &str) -> Result<u32> {
+    parse_version("dylib", v)
+}
+fn parse_version(kind: &str, v: &str) -> Result<u32> {
     if v.bytes().all(|b| b == b'.') {
-        return Err(msg(format!("bad dylib version \"{v}\": expected a decimal component")));
+        return Err(msg(format!("bad {kind} version \"{v}\": expected a decimal component")));
     }
     // ld64 skips empty components in dylib identities, unlike deployments.
     let mut parts = v.split('.').filter(|part| !part.is_empty());
@@ -464,12 +467,12 @@ pub fn parse_dylib_version(v: &str) -> Result<u32> {
             None | Some("") => Ok(0),
             Some(t) => {
                 if !t.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(msg(format!("bad dylib version \"{v}\": {what} is not unsigned decimal")));
+                    return Err(msg(format!("bad {kind} version \"{v}\": {what} is not unsigned decimal")));
                 }
                 let n: u32 =
-                    t.parse().map_err(|_| msg(format!("bad dylib version \"{v}\": {what} is not a number")))?;
+                    t.parse().map_err(|_| msg(format!("bad {kind} version \"{v}\": {what} is not a number")))?;
                 if n > max {
-                    return Err(msg(format!("bad dylib version \"{v}\": {what} must be 0..={max}")));
+                    return Err(msg(format!("bad {kind} version \"{v}\": {what} must be 0..={max}")));
                 }
                 Ok(n)
             }
@@ -479,7 +482,7 @@ pub fn parse_dylib_version(v: &str) -> Result<u32> {
     let minor = field(0xff, "minor")?;
     let patch = field(0xff, "patch")?;
     if parts.next().is_some() {
-        return Err(msg(format!("bad dylib version \"{v}\": expected at most x.y.z")));
+        return Err(msg(format!("bad {kind} version \"{v}\": expected at most x.y.z")));
     }
     Ok((major << 16) | (minor << 8) | patch)
 }
@@ -488,7 +491,7 @@ pub fn parse_deployment_version(v: &str) -> Result<u32> {
     if v.split('.').any(str::is_empty) {
         return Err(msg(format!("bad deployment version \"{v}\": empty component")));
     }
-    parse_dylib_version(v)
+    parse_version("deployment", v)
 }
 /// Validate an emulation and retain its complete ELF target identity.
 /// PE emulations use their frontend's machine selection instead.

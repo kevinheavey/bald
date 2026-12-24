@@ -169,15 +169,23 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     if silent {
         diagnostics.silence();
     }
-    let request = match bald_args_parser::parse_options(
-        diagnostics,
+    // Unknown options do not end the parse of a frontend that reports them all.
+    let mut unknown = Vec::new();
+    let parsed = bald_args_parser::parse_options(
+        (diagnostics, &mut unknown),
         (chroot, slash::Flags::for_program(program), selected),
         native_argv,
         script_remap,
         incremental.requested,
         rejected.as_deref_mut(),
         (&argv, target.for_driver(driver), program),
-    ) {
+    );
+    if !unknown.is_empty() {
+        unknown.extend(parsed.err());
+        bald_args_diagnostics::input_errors::fail_on_all(unknown, diagnostics)?;
+        bail!("unknown arguments");
+    }
+    let request = match parsed {
         Ok(ControlFlow::Continue(mut state)) => {
             state.elf_layout.args.control.dot_addresses = syntax;
             // Automatic Mach-O detection may learn the driver after -w was

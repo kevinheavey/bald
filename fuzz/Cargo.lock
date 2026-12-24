@@ -261,6 +261,7 @@ dependencies = [
 name = "bald-args-diagnostics"
 version = "7.1.0"
 dependencies = [
+ "anyhow",
  "bald-demangle",
  "bald-env",
  "bald-input-file-name",

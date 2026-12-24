@@ -37,7 +37,7 @@ fn gnu_operand_ownership_and_scopes_reach_the_input_records() {
                     .chain(["-l:final.a", "--", "-Bstatic", "ignored.o"])
                     .collect();
                 let parsed = parse_options(
-                    &Diagnostics::default(),
+                    (&Diagnostics::default(), &mut Vec::new()),
                     (None, Default::default(), selected),
                     Default::default(),
                     None,
@@ -84,7 +84,7 @@ fn gnu_catalog_scans_match_the_inputs_emitted_by_successful_parses() {
         for value in ["7", "8", "full", "old;new", "probe.o", "-Bstatic"] {
             let words = ["first.o", &spelling, value, "last.o"];
             let parsed = parse_options(
-                &diagnostics,
+                (&diagnostics, &mut Vec::new()),
                 (None, Default::default(), selected),
                 Default::default(),
                 None,
@@ -122,7 +122,7 @@ fn a_single_dash_names_a_file() {
         let selected = ParserDriver::select(Some(program.as_ref()), &[], false, None);
         let words = ["first.o", "-", "last.o"];
         let parsed = parse_options(
-            &Diagnostics::default(),
+            (&Diagnostics::default(), &mut Vec::new()),
             (None, Default::default(), selected),
             Default::default(),
             None,
@@ -141,7 +141,7 @@ fn gnu_ld_reads_lldmingw_as_a_library() {
     for (program, library) in [("ld.bfd", true), ("bald", false), ("lld-link", false)] {
         let selected = ParserDriver::select(Some(program.as_ref()), &[], false, None);
         let parsed = parse_options(
-            &Diagnostics::default(),
+            (&Diagnostics::default(), &mut Vec::new()),
             (None, Default::default(), selected),
             Default::default(),
             None,

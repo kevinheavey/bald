@@ -953,6 +953,81 @@ fn undefined_and_duplicate_symbols_are_both_reported() {
     assert!(error.contains("duplicate symbol: _twice\n") && !error.contains("undefined"), "{error}");
 }
 
+/// Every input that is missing or cannot be read is reported, in
+/// command-line order, up to `--error-limit`.
+#[test]
+fn every_unusable_input_is_reported() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let object = t.cc("usable.c", "int main(void) { return 0; }\n");
+    let whole = std::fs::read(&object).unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        let path = object.with_file_name(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let short = write("short.o", &whole[..60]);
+    let mut fat = Vec::new();
+    for word in [0xcafe_babe_u32, 1, 0x0100_000c, 0, 4096, 1 << 20, 12] {
+        fat.extend_from_slice(&word.to_be_bytes());
+    }
+    let fat = write("short_fat.o", &fat);
+    // A dynamic library's header and nothing of its load commands.
+    let mut dylib = whole[..32].to_vec();
+    dylib[12] = 6;
+    let dylib = write("short.dylib", &dylib);
+    let gone = object.with_file_name("gone.o");
+    let sdk = Sdk::stand_in();
+    let base = sdk.with(&TARGET);
+    for threads in ["--threads=1", "--threads=8"] {
+        let flags = [&base[..], &["-lnowhere", threads]].concat();
+        let inputs: [&Path; 4] = [&object, &short, &gone, &fat];
+        let error = error_text(&t.link_to("unusable.out", &inputs, &flags).1);
+        let at = |text: &str| error.find(text).unwrap_or_else(|| panic!("no {text:?} in {error}"));
+        let order = [at("/short.o: "), at("/gone.o: "), at("/short_fat.o: ")];
+        assert!(order.is_sorted(), "{error}");
+        at("library -lnowhere not found");
+        assert_eq!(error.matches(": error").count(), 4, "{error}");
+        let limited = [&flags[..], &["--error-limit=2"]].concat();
+        let limited = error_text(&t.link_to("unusable.out", &inputs, &limited).1);
+        assert!(limited.contains("too many errors emitted"), "{limited}");
+        assert_eq!(limited.matches(": error").count(), 3, "{limited}");
+    }
+    // A library is parsed once every input is read.
+    let error = error_text(&t.link_to("unusable.out", &[&object, &dylib], &base).1);
+    assert!(error.contains("/short.dylib: "), "{error}");
+}
+
+/// Objects for another platform are all named, with both platforms' names.
+#[test]
+fn every_platform_mismatch_is_reported_by_name() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let main = t.cc("platform_main.c", "int main(void) { return 0; }\n");
+    let phone = t.cc_with("phone.c", "int phone;\n", &["--target=arm64-apple-ios16"]);
+    let simulator = t.cc_with("simulator.c", "int simulator;\n", &["--target=arm64-apple-ios16-simulator"]);
+    let sdk = Sdk::stand_in();
+    let base = sdk.with(&TARGET);
+    let error = error_text(&t.link_to("platform.out", &[&main, &phone, &simulator], &base).1);
+    for name in ["phone.o has platform iOS", "simulator.o has platform iOS"] {
+        assert!(error.contains(name), "{error}");
+    }
+    assert_eq!(error.matches("which is different from target platform macOS").count(), 2, "{error}");
+}
+
+/// Every unknown option is reported, and a deployment target that is no
+/// version is not called a dylib's.
+#[test]
+fn every_unknown_option_is_reported() {
+    let t = Md::new();
+    let mut command = Command::new(bald_test_support_base::bald_executable());
+    let output = command.args(["-flavor", "darwin", "-arch", "arm64", "-zork", "-zork2"]).output().unwrap();
+    let error = error_text(&output);
+    assert!(error.contains("unknown argument: -zork\n") && error.contains("unknown argument: -zork2"), "{error}");
+    let error = error_text(&t.link_to("options.out", &[], &["-platform_version", "macos", "13.x", "13"]).1);
+    assert!(error.contains("bad deployment version \"13.x\""), "{error}");
+}
+
 /// Every relocation out of range is reported, in input order whatever the
 /// threads, with its place and symbol.
 #[test]

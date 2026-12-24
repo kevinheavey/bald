@@ -73,7 +73,7 @@ fn file_or_switch(arg: &str, pe: bool) -> WordRole {
 }
 
 pub fn parse_options<'arg>(
-    diagnostics: &Diagnostics,
+    (diagnostics, unknown): (&Diagnostics, &mut Vec<anyhow::Error>),
     (chroot, mut pe_flags, selected): (Option<PathBuf>, slash::Flags, bald_args_pe_gnu::ParserDriver),
     native_argv: bald_native_argv::Parse,
     script_remap: Option<bald_args_elf::InputRemap>,
@@ -189,6 +189,10 @@ pub fn parse_options<'arg>(
                     continue;
                 }
                 let arg = native_name.as_deref().unwrap_or(arg);
+                if driver == Driver::Macho {
+                    unknown.push(anyhow::anyhow!("unknown argument: {arg}"));
+                    continue;
+                }
                 bail!("unknown argument: {arg}");
             }
             Action::ObsoleteY => {

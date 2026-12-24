@@ -423,6 +423,7 @@ dependencies = [
 name = "bald-args-diagnostics"
 version = "7.1.0"
 dependencies = [
+ "anyhow",
  "bald-args-spelling",
  "bald-demangle",
  "bald-env",
@@ -13473,6 +13474,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-macho",
  "bald-error-core",
+ "bald-input-file-name",
  "bald-llvm-lto",
  "bald-macho-core",
  "bald-macho-input",

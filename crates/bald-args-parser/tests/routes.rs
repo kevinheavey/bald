@@ -87,7 +87,7 @@ fn outcome(words: &[&str]) -> String {
     let selected = bald_args_pe_gnu::ParserDriver::select(Some("ld.bfd".as_ref()), &[], false, None);
     let target = bald_args_parse_macho::dylib_versions::Target::Options;
     match parse_options(
-        &diagnostics,
+        (&diagnostics, &mut Vec::new()),
         (None, Default::default(), selected),
         Default::default(),
         None,
