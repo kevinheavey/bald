@@ -18,7 +18,7 @@ Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-n
 `flavor`
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
-`static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `d` `dc` `dp` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
+`static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `d` `dc` `dp` `Ur` `unique` `force-group-allocation` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
 `no-eh-frame-hdr` `gc-sections` `no-gc-sections` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
 
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
@@ -69,6 +69,8 @@ Details that differ from GNU ld or LLD:
   warnings themselves are not printed, so `--fatal-warnings` does not refuse these files.
 - `-d`, `-dc` and `-dp` [give COMMON symbols storage](link-output.md#relocatable-output) with `-r`, and change nothing in a final link.
   LLD ignores `-d` and has no other spelling. GNU ld has no `--define-common`, so it stays an error.
+- `--unique` and `--unique=PATTERN` [keep sections apart](link-output.md#relocatable-output) with `-r`, and are errors in a final link.
+  `--force-group-allocation` changes nothing there. `-Ur` is `-r`, as in GNU ld for ELF. LLD has neither `-Ur` nor patterns.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, the address of a missing name is zero,
   unless the loader is asked for it. The loader then has to find it.
@@ -153,7 +155,7 @@ linker's file does accept `--compress-debug-sections=zstd`, `-z retpolineplt`, a
 
 Placement, which a linker script can control: `Tldata-segment` `Trodata-segment`
 `dT` `default-script` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
-`physical-image-base` `filler` `rosegment-gap` `spare-program-headers` `unique` `split-by-file`
+`physical-image-base` `filler` `rosegment-gap` `spare-program-headers` `split-by-file`
 `split-by-reloc` `split-stack-adjust-size` `enable-non-contiguous-regions` `discard-section`
 `no-discard-section` `shuffle-sections` `reverse-sections` `randomize-section-padding` `mri-script`
 `compress-sections` `zero-to-bss` `no-ctors-in-init-array`
@@ -174,8 +176,8 @@ Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap
 Rare changes to symbols and libraries: `copy-dt-needed-entries` `add-needed`
 `retain-symbols-file` `strip-debug-gdb` `strip-debug-non-line` `undefined-glob` `define-common`
 `no-define-common` `default-symver` `default-imported-symver`
-`version-exports-section` `weak-unresolved-symbols` `dependent-libraries` `force-group-allocation`
-`relocatable-merge-sections` `Ur` `incremental-` `start-stop`
+`version-exports-section` `weak-unresolved-symbols` `dependent-libraries`
+`relocatable-merge-sections` `incremental-` `start-stop`
 
 Android and memory tagging: `android-memtag-note` `use-android-relr-tags` `no-use-android-relr-tags`
 `apply-dynamic-relocs`

@@ -219,7 +219,7 @@ def Job.stacked (j : Job) : Bool := j.given.any ["-z execstack","-z noexecstack"
 def namelessRecords := "--strip-all with --emit-relocs"
 
 /-- Settings that no stage here can follow. A comparison with the file of another linker can. -/
-def foreignSettings := ["--compress-debug-sections=zstd","-z retpolineplt",namelessRecords]
+def foreignSettings := ["--unique","--compress-debug-sections=zstd","-z retpolineplt",namelessRecords]
 
 /-- Settings of a dynamic image that only the SystemLink stages apply. -/
 def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data","--dynamic-list-cpp-new",

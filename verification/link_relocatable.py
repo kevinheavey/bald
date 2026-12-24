@@ -226,6 +226,61 @@ def commons(ref, partial):
     run(*static_link(ref), "-o", "bad.o", *flavor, "-r", "-dc", *inputs, failure="LLD has no option -dc")
 
 
+SECTIONS = """
+.section .text.shared,"axG",@progbits,shared,comdat
+.globl shared
+shared: ret
+.section .text.a,"ax"
+.La: call shared
+.section .data.x,"aw"; .long 1
+.section .data1,"aw"; .long 1
+.section .rodata.str,"aMS",@progbits,1; .string "abc"
+.section .init_array,"aw",@init_array; .quad .La
+.section .tdata.x,"awT"; .long 1
+.section .bss.x,"aw",@nobits; .zero 4
+.section .debug_line_str,"MS",@progbits,1; .string "x"
+.section .debug_other,""; .long 1
+.section plain,"aw"; .long 1
+.section .rodata,"a"; .long 1
+"""
+
+
+def table(path):
+    """Name, type and flags of every section with contents. LLD's strings are shorter, as it merges them."""
+    rows = re.findall(r"^ *\[ *\d+\] (\S+) +(\S+) +\S+ \S+ (\S+) \S+ +([A-Zlxo]*) ", run("readelf", "-SW", path), re.M)
+    return sorted((n, k, f) for n, k, size, f in rows if k not in ("RELA", "SYMTAB", "STRTAB") and int(size, 16))
+
+
+def separate(ref, partial):
+    """-Ur, --unique and --force-group-allocation decide which sections of the inputs join."""
+    Path("one.s").write_text(SECTIONS)
+    run("gcc", "-c", "one.s")
+    shutil.copy("one.o", "two.o")
+    inputs = ["one.o", "two.o"]
+    shapes = {}
+    for args in (["-r"], ["-Ur"], ["-r", "--force-group-allocation"], ["-r", "--unique"], ["-r", "--unique=.data.x", "--unique=pl?in"],
+                 ["-r", "--unique=.data*", "--unique=.rodata", "--force-group-allocation"], ["-r", "--unique", "--unique=.[dr][ao]*"]):
+        run(*static_link(ref), "-o", "lean.o", *args, *inputs)
+        run(ref, "--check", "lean.o", *args, *inputs)
+        mine = shapes[" ".join(args)] = table("lean.o")
+        for who, command in partial.items():
+            # LLD 18 lacks --force-group-allocation.
+            if who == "lld" and "--force-group-allocation" in args:
+                continue
+            lld = ["--flavor", "ld.lld"] if "lld" in who else []
+            if lld and ("-Ur" in args or any("=" in a for a in args)):
+                run(*command, "-o", "other-u.o", *args, *inputs, failure="unknown argument")
+                run(*static_link(ref), *lld, "-o", "bad.o", *args, *inputs, failure="LLD")
+                continue
+            run(*command, "-o", "other-u.o", *args, *inputs)
+            if lld:
+                run(*static_link(ref), *lld, "-o", "lean-lld.o", *args, *inputs)
+            require(table("other-u.o") == table("lean-lld.o" if lld else "lean.o"), (who, args, mine, table("other-u.o")))
+    require(shapes["-r"] == shapes["-Ur"], shapes)
+    require(len({str(s) for s in shapes.values()}) == len(shapes)-1, shapes)
+    run(*static_link(ref), "-o", "bad.o", "-e", "0", "--unique=plain", *inputs, failure="--unique")
+
+
 ARCH = """
 extern int counter;
 static int local[4] = {1, 2, 3, 4};
@@ -275,6 +330,7 @@ def main():
         freestanding(ref, partial, statics)
         options(ref, partial)
         commons(ref, partial)
+        separate(ref, partial)
         machines(ref, partial)
     print("Lean -r output, relinked by every linker, and options passed")
 

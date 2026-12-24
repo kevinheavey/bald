@@ -120,10 +120,10 @@ structure Joined where
   slots : Std.HashMap (Nat × Nat) Slot := {}
   index : Std.HashMap Kind Nat := {}
 
-def Joined.add (j : Joined) (machine : Nat) (key : Nat × Nat) (s : Section) : Joined :=
+def Joined.add (j : Joined) (machine : Nat) (apart : Name → Bool) (key : Nat × Nat) (s : Section) : Joined :=
   let plain := {s with relocs := #[], group := none, order := none}
   let kind : Kind := ⟨s.name,s.kind,s.flags,s.stride⟩
-  let shared := joins machine s
+  let shared := joins machine s && !apart s.name
   match (if shared then j.index[kind]? else none) with
   | none => ⟨j.sections.push plain,j.slots.insert key ⟨j.sections.size,0⟩,
       if shared then j.index.insert kind j.sections.size else j.index⟩
@@ -162,14 +162,14 @@ structure Output where
 
 def reserved (sect : Nat) : Bool := sect == 0 || sect ≥ 0x100000000
 
-def combine (names : Array String) (os : Array Object) : ResultOf Output := do
+def combine (names : Array String) (os : Array Object) (apart : Name → Bool := fun _ => false) : ResultOf Output := do
   let flags ← targetFlags os
   let some first := os[0]? | throw "no input files"
   need (os.all (·.format == {})) "-r supports little-endian ELF64 only"
   let mut j : Joined := {}
   for (o,i) in os.toList.zipIdx do
     for (s,k) in o.sections.toList.zipIdx do
-      if !special s then j := j.add first.machine (i,k) s
+      if !special s then j := j.add first.machine apart (i,k) s
   let notes := [← properties first.machine os,← attributes first.machine os,stackNote os].filterMap id
   let slots := j.slots
   -- Entry 1+n is the section symbol of output section n.
@@ -265,14 +265,15 @@ instance : Decidable (Carried out i k o s) := by
   split <;> infer_instance
 instance : Decidable (Complete out os) := by unfold Complete; infer_instance
 
-/-- Link the objects in command-line order. -/
-def link (names : Array String) (os : Array Object) : ResultOf Output := do
+/-- Link the objects in command-line order. Sections with a name in `apart` are not joined. -/
+def link (names : Array String) (os : Array Object) (apart : Name → Bool := fun _ => false) : ResultOf Output := do
   let os ← selectGroups os
-  let out ← combine names os
+  let out ← combine names os apart
   need (decide (Complete out os)) "partial link lost part of an input section"
   return out
 
-theorem link_complete {names : Array String} {os : Array Object} {out : Output} (ok : link names os = .ok out) :
+theorem link_complete {names : Array String} {os : Array Object} {out : Output} {apart : Name → Bool}
+    (ok : link names os apart = .ok out) :
     ∃ kept, selectGroups os = .ok kept ∧ Complete out kept := by
   unfold link at ok
   obtain ⟨kept,sel,ok⟩ := LinkEdit.bind_read ok

@@ -1,5 +1,6 @@
 import LinkRelocatable
 import LinkFinishStage
+import LinkReferenceDynamicVersionPattern
 
 /-! The output of `-r`, with the metadata options applied. -/
 namespace LinkRelocatable
@@ -47,6 +48,28 @@ def allocate (o : Object) (i : Nat) : Object :=
       sections := if k < o.sections.size then o.sections.set! k t else o.sections.push t
       symbols := o.symbols.set! i {s with sect := k+1, value := base}}
 
+/-- The first copy of each group, as ordinary sections. -/
+def dissolve (os : Array Object) : ResultOf (Array Object) := do
+  (← selectGroups os).mapM fun o => do
+    let o ← o.drop fun i => (o.sections[i]?).any (·.group.isSome)
+    return {o with sections := o.sections.map fun s => {s with flags := s.flags - (s.flags &&& 0x200)}}
+
+/-- The sections that GNU ld's script for `-r` on x86-64 names. -/
+def scripted : List Name := (".interp .hash .gnu.hash .gnu.version .gnu.version_d .gnu.version_r .relr.dyn .dynsym .dynstr .init .plt .plt.got .plt.sec .text .stub .fini .rodata .rodata1 \
+  .eh_frame_hdr .eh_frame .sframe .gcc_except_table .exception_ranges \
+  .gnu_extab .gnu.warning .gnu.build.attributes .gnu.attributes .tdata .tbss .jcr .dynamic .got .got.plt .data .data1 .bss .lbss \
+  .lrodata .ldata .stab .stabstr .stab.excl .stab.exclstr .stab.index .stab.indexstr .comment .line .debug .debug_srcinfo \
+  .debug_sfnames .debug_aranges .debug_pubnames .debug_info .debug_abbrev .debug_line .debug_frame .debug_str .debug_loc \
+  .debug_macinfo .debug_weaknames .debug_funcnames .debug_typenames .debug_varnames .debug_pubtypes .debug_ranges .debug_addr \
+  .debug_line_str .debug_loclists .debug_macro .debug_names .debug_rnglists .debug_str_offsets .debug_sup".splitOn " ").map ascii
+
+/-- Whether `--unique` keeps the sections with this name apart. -/
+def separate (o : Options) : ResultOf (Name → Bool) := do
+  let patterns ← (o.apart.filter (!·.isEmpty)).mapM fun p =>
+    LinkReference.Dynamic.VersionPattern.parse false false ((ascii p).toList.map UInt8.toNat)
+  return fun n => patterns.any (·.test (n.toList.map UInt8.toNat)) ||
+    o.orphans && !scripted.contains n
+
 def pack (o : Object) : ResultOf Object := do
   return {o with sections := ← o.sections.mapM fun s => do
     if s.allocated then return s
@@ -60,7 +83,8 @@ def prepare (strip : Strip) (o : Object) : ResultOf Object := do
   o.drop fun i => (o.sections[i]?).any fun s => !s.allocated && isDebug s.name
 
 def finished (o : Options) (names : Array String) (os : Array Object) : ResultOf ByteArray := do
-  let x ← link names (← os.mapM (prepare o.strip))
+  let os ← os.mapM (prepare o.strip)
+  let x ← link names (← if o.dissolve then dissolve os else pure os) (← separate o)
   let x := if o.commons then {x with object := (List.range x.object.symbols.size).foldl allocate x.object} else x
   let x := trim (if o.strip == .all then .all else o.discard) (← x.object.mergeFrames)
   let x ← if o.compress then pack x else pure x

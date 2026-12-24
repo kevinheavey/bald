@@ -307,6 +307,11 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "dc" | "dp" => some fun s =>
     if s.job.options.flavor == some .lld then invalid s!"LLD has no option -{name}"
     else pure (s.finishing ({· with commons := true}))
+  | "Ur" => some fun s => if s.job.options.flavor == some .lld then invalid "LLD has no option -Ur" else s.partly
+  | "force-group-allocation" => flag (·.finishing ({· with dissolve := true}))
+  -- LLD has no script for -r that would name any section.
+  | "unique" => flag fun s => s.finishing fun o =>
+    if s.job.options.flavor == some .lld then {o with apart := ["*"]} else {o with orphans := true}
   | "strip-all" => flag (·.finishing ({· with strip := .all}))
   | "strip-debug" => flag (·.finishing ({· with strip := .debug}))
   | "discard-all" => flag (·.finishing ({· with discard := .all}))
@@ -326,12 +331,12 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | _ => if inert.contains name then flag id else none
 
 /-- Options whose argument is present only after "=". -/
-def optionalValue := ["build-id","icf","package-metadata","threads","color-diagnostics","sort-common","demangle","save-temps",
+def optionalValue := ["unique","build-id","icf","package-metadata","threads","color-diagnostics","sort-common","demangle","save-temps",
   "call-graph-profile-sort"]
 
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
-  if inertValue.contains name || optionalValue.contains name && !["build-id","icf","package-metadata"].contains name then some fun s _ => pure s else
+  if inertValue.contains name || optionalValue.contains name && !["unique","build-id","icf","package-metadata"].contains name then some fun s _ => pure s else
   match name with
   | "output" => some fun s x => pure (s.link ({· with output := x}))
   | "repair" => some fun s x => pure {s with repair := some x}
@@ -476,6 +481,9 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     | _ => invalid "expected none, safe or all for --icf"
   | "keep-unique" => some fun s x => pure (s.finishing fun o => {o with keepUnique := o.keepUnique ++ [LinkEdit.ascii x]})
   | "trace-symbol" => some fun s x => pure (s.link fun j => {j with traced := j.traced ++ [x]})
+  | "unique" => some fun s x =>
+    if s.job.options.flavor == some .lld then invalid "in LLD, --unique takes no pattern"
+    else pure (s.finishing fun o => {o with apart := o.apart ++ [x]})
   | "dependency-file" => some fun s x => pure (s.link ({· with dependencies := some x}))
   | _ => none
 

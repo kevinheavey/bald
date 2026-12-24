@@ -37,6 +37,12 @@ structure Options where
   relocatable : Bool := false
   /-- Give COMMON symbols storage even in relocatable output. -/
   commons : Bool := false
+  /-- For `-r`: turn the sections of groups into ordinary ones. -/
+  dissolve : Bool := false
+  /-- For `-r`: give each input section that no default script names its own output section. -/
+  orphans : Bool := false
+  /-- For `-r`: the same for each section whose name matches a pattern. -/
+  apart : List String := []
   emitRelocs : Bool := false
   /-- Identical code folding, with `true` for `all` and `false` for `safe`. -/
   icf : Option Bool := none
