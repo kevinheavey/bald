@@ -24,7 +24,7 @@ that is a fault in Bald. Tests that fail do so with the reference linker too: th
 the network, Cargo or files that crates.io's archives leave out.
 
 The comparison itself was tested by corrupting the address field of 120 calls and
-`lea`s in one of Bald's files, one at a time: `contents.py` reported 105.
+`lea`s in one of Bald's files, one at a time: `contents.py` reported 104.
 
 ## Time
 

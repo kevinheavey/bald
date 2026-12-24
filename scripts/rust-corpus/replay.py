@@ -15,6 +15,8 @@ from store import ROOT, archive, base, crates, fresh, key_of, lock_of, materiali
 
 LINK_SECONDS, TEST_SECONDS = 300, int(os.environ.get("RUST_CORPUS_TEST_SECONDS", "120"))
 RUST_LLD = "/rust/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld"
+# How much space the files that relinks are compared with may take before they are deleted and made again when needed.
+CLEAN_BYTES = 1 << 30
 RUN_ENV = {"PATH": "/usr/bin:/bin", "HOME": "/out/home", "LANG": "C.UTF-8"}
 CORES = os.cpu_count() or 1
 # Of the results. References only depend on the first part.
@@ -117,6 +119,7 @@ def links_of(unit, linker, work, numbers):
     search_directories(unit, numbers, work)
     jobs = link_jobs(unit, linker, numbers)
     done = run_jobs(work, [(forest, "/w", False), *linker.binds], jobs, max(1, CORES//2))
+    fresh(forest).rmdir()
     for job in jobs:
         one = done[job["id"]]
         path = work/job["out"].lstrip("/")
@@ -305,6 +308,8 @@ def reference(unit, linker, pool, work):
         rows |= outcome(done, pool, unit, place)
         files |= {number: one["file"] for number, one in done.items()}
     tests = test_unit(unit, work, tested_state(unit), rows, files)
+    for i in range(len(unit["states"])):
+        fresh(work/f"ref{i}").rmdir()
     kept = dict(version=compare.VERSION, unit=unit_key(unit), links=rows, tests=tests)
     write_json(path, kept)
     return kept
@@ -470,4 +475,8 @@ def relink(unit, linker, work):
                 problems += [(short(unit["links"][int(job["id"])]["out"]), f"relink: {kind}", f"step {step}: {text[:1000]}")
                              for kind, text in compare.history.compare(paths[0], paths[1], [], None, [])]
             latest[job["out"]] = (job["id"], paths[0])
+        if sum(path.stat().st_size for path in (place/"out").glob("clean*/*")) > CLEAN_BYTES:
+            for path in (place/"out").glob("clean*"):
+                shutil.rmtree(path)
+            full = {}
     return dict(routes), dict(latest.values()), problems
