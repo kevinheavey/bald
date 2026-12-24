@@ -213,3 +213,34 @@ fn an_exported_function_outlives_the_last_call_of_a_hidden_one() {
         }
     }
 }
+
+/// A patch brings back an object whose functions share a section and call
+/// one another, and the next edit stops calling them again. Their calls of
+/// each other keep neither them nor the import that only they use.
+#[test]
+fn functions_that_call_each_other_go_again_with_their_import() {
+    skip_unless!(available("gcc") && available("nm"), "skipping: gcc or nm not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    let flags = ["-fPIE", "-pie", "-fno-function-sections", "-Wl,--gc-sections"];
+    let session = Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "far.o"] };
+    let far = "int abs(int);\n__attribute__((noinline)) int inner(int x) { return (abs)(x) + 1; }\n\
+        int outer(int x) { return inner(x) * 2; }\n";
+    std::fs::write(dir.join("far.c"), far).unwrap();
+    session.run("0", &[&["-O1", "-fno-builtin", "-c", "far.c"][..], &flags].concat());
+    let main = |value: &str| {
+        format!("#include <stdio.h>\nint outer(int);\nint main(void) {{ printf(\"%d\\n\", {value}); return 0; }}\n")
+    };
+    session.step("main.c", &main("outer(1)"), "4\n");
+    session.step("main.c", &main("outer(1) + outer(1)"), "8\n");
+    let edits = [("7", "7\n"), ("outer(3)", "8\n"), ("9", "9\n"), ("1 + outer(4)", "11\n"), ("3", "3\n")];
+    for (value, expected) in edits {
+        let stats = session.step("main.c", &main(value), expected);
+        patched(&stats);
+        let left = [names(dir, "out", &["-D"]), names(dir, "out", &[])].concat();
+        for name in ["abs", "inner", "outer"] {
+            let has = left.iter().any(|left| left.split('@').next() == Some(name));
+            assert_eq!(has, value.contains("outer"), "{name} with {value}\n{stats}");
+        }
+    }
+}

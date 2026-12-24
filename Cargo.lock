@@ -4195,20 +4195,17 @@ dependencies = [
 name = "bald-elf-replace-drops"
 version = "2.0.0"
 dependencies = [
- "bald-elf-archive-patch",
  "bald-elf-replace-eh",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
  "bald-elf-replace-inputs-tables",
  "bald-elf-replace-old",
- "bald-elf-replace-others",
  "bald-elf-replace-relr",
  "bald-elf-types",
  "bald-input-cache-fingerprint",
  "bald-input-name",
  "bald-par",
- "bald-rustc-unit-name",
  "rustc-hash",
 ]
 
@@ -4442,6 +4439,7 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-rayon",
+ "bald-rustc-unit-name",
  "rustc-hash",
 ]
 

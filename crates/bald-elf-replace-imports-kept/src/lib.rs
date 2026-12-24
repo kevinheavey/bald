@@ -291,8 +291,13 @@ pub fn settle(
     // What the sections a full link keeps of objects a patch laid out again, and this edit leaves, use:
     // their records say so where no chain does (a root's own object, laid out again, holds no chain).
     let placed = shelf.state.map_or(&[][..], |state| &state.objects);
-    let laid_again: FxHashSet<&[u8]> =
-        retained_uses(placed, |key| keys.contains(key)).into_iter().flatten().map(Vec::as_slice).collect();
+    let laid_again: FxHashSet<&[u8]> = placed
+        .iter()
+        .flat_map(|object| {
+            let uses = retained_uses(std::slice::from_ref(object), |key| keys.contains(key));
+            shelf.kept_by(par, object, uses.into_iter().flatten().map(Vec::as_slice).collect())
+        })
+        .collect();
     let uses = Uses { current: |name: &[u8]| used.contains(name), retained: |name: &[u8]| laid_again.contains(name) };
     // Recover chains broken by the edit from the new live references.
     let facts =
