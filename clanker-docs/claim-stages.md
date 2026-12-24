@@ -10,7 +10,8 @@ about plain records and not about translated Rust, and is computed. A test runs 
 | Slots (123) | `Slots.Claim` in [SlotStage](../verification/SlotStage.lean) | [slot_stage.py](../verification/slot_stage.py) | Ready to prove |
 | Dynamic tables (124) | Written by stream 124 | | |
 | Layout (125) | Written by stream 125 | | |
-| Contents (126), selection (122), unwinding (127), arguments (128) | | | Next, in this order |
+| Contents (126) | `ContentsClaim` in [ContentsStage](../verification/ContentsStage.lean) | [contents_stage.py](../verification/contents_stage.py) | Ready to prove |
+| Selection (122), unwinding (127), arguments (128) | | | Next, in this order |
 
 ## The join
 
@@ -98,3 +99,32 @@ The scan's own result can't be printed without a change to Bald, so the test rea
 sections of the PLT, and the loader's relocations. It does not follow the code to find them. On 2026-12-24 the slots of 750 files of Bald and 738 of GNU ld were
 enough: small C and C++ programs in most kinds of output, and random links. Then it leaves out one slot at a time. That breaks a relocation for 2,690 of 4,953 slots of Bald, for
 example. The rest have another way or are not used by the kept code. For one file of Bald and 12 of GNU ld, the search for the places of sections fails, so the test says nothing about them.
+
+## Contents
+
+`ContentsClaim` is about a function that writes section contents, words of the GOT, PLT code and the loader's relocations. It gets the program, the kept sections,
+the places from the layout and the slots with their keys, and changes only its own `zone` of the file.
+
+- `filled`: each slot does what its key asks for (`Spots.Filled`), also a slot that no kept code uses. `holds` has one case for each kind of slot, in the
+  words of `Means`: `points`, `initial`, `general`, `self`, and `calls` for a PLT entry.
+- `delivers`: the conditions that [126 owes](#who-owes-which-condition), about each later file with the same bytes in the zone.
+
+The way there: `Slots.Enough` gives each relocation its slot, `filled` says what is in it, and the proofs of 87 say which number a field gets for a given address. Then each
+relocation meets `Case.field` or `Case.access`. `Before` stands for what the layout has established. It is a parameter until 125 has its statement.
+
+[The test](../verification/contents_stage.py) looks at every word of the GOT and every PLT entry of a file and asks for a name of the program that explains it. On 2026-12-24 it
+explained all of them in 583 files of Bald. It also noticed each of 73 changed words. GNU ld leaves unused jump slots, so its files are not part of the test.
+
+## Differences that the tests of this stream found
+
+These are open. A file that shows one is not a gap in the statement.
+
+- **Distances in data, in Bald and GNU ld 2.42.** A program with `.data; .long v-.` or `.quad v-.`, where a library has `v`, gets a dynamic R_X86_64_PC32 or PC64 in GNU
+  mode. glibc 2.39 doesn't start it ("causes overflow", "unexpected reloc type 0x18"). LLD and the reference make a copy of `v`, which works.
+- **A thread-local word that stays zero, in Bald and GNU ld 2.42.** A program at a fixed address reaches `n3` by general-dynamic code through a weak name. A library after
+  `--as-needed` defines `n3` first, a later object defines it too, and nothing else needs the library. With `--export-dynamic`, the code reads the distance from a word of the
+  GOT that holds 0, has no relocation, and should hold the distance of `n3`. So it finds the wrong address. LLD and the reference are right. Seeds: 30589 of
+  `system_link_meaning_random.py`, where GNU ld is right.
+- **`--dynamic-list` with `-Bsymbolic-functions`, in the reference.** GNU ld and Bald bind data that the list does not name to the library itself. The reference leaves it open (seed 30484).
+- **`--exclude-libs ALL`, in the reference.** A weak definition of an object wins, and an archive has others of the same name. GNU ld and Bald export the
+  winner because a library knows the name. The reference does not (seed 30692).
