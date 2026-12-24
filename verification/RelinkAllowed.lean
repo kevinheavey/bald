@@ -227,6 +227,37 @@ theorem stays {Path : Type} {hashes : Hashes Path} {rules : Rules Path} {copied 
     exact ⟨a,b,read,found,equal⟩
   absent := allowed.absent
 
+/-- An object that an earlier patch laid out again, as the file beside the cache keeps it. Everything
+else is where the full link put it. -/
+structure Placed (Path : Type) where
+  name : String
+  /-- The input that has it, by the path that the cache knows, and its name in an archive. -/
+  file : Path
+  member : Option String
+
+/-- The names in that file are those by which the next link looks an object up. `stable` leaves out what
+rustc changes in a path at each link. Bald keeps this in `Renames::follow`, which has tests but no proof. -/
+structure Follows {Path : Type} (stable : Path → Option String → String) (placed : List (Placed Path)) : Prop where
+  names : ∀ object ∈ placed, object.name = stable object.file object.member
+  single : ∀ a ∈ placed, ∀ b ∈ placed, a.name = b.name → a = b
+
+/-- What the lookup of an object finds is the record of that object. -/
+theorem placed_found {Path : Type} {stable : Path → Option String → String} {placed : List (Placed Path)}
+    (follows : Follows stable placed) {object found : Placed Path} (mem : object ∈ placed) (at_ : found ∈ placed)
+    (same : found.name = stable object.file object.member) : found = object :=
+  follows.single found at_ object mem (same.trans (follows.names object mem).symm)
+
+/-- If it finds none, no patch has moved the object. An object under an old name would break this: the
+next edit of it would go to where the full link had put it. -/
+theorem placed_missing {Path : Type} {stable : Path → Option String → String} {placed : List (Placed Path)}
+    (follows : Follows stable placed) {file : Path} {member : Option String}
+    (none : ∀ found ∈ placed, found.name ≠ stable file member) :
+    ∀ object ∈ placed, ¬(object.file = file ∧ object.member = member) := by
+  rintro object mem ⟨rfl,rfl⟩
+  exact none object mem (follows.names object mem)
+
 end RelinkAllowed
 
 #print axioms RelinkAllowed.stays
+#print axioms RelinkAllowed.placed_found
+#print axioms RelinkAllowed.placed_missing
