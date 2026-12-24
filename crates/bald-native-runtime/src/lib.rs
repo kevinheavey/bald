@@ -734,9 +734,10 @@ fn run(
             parsed.common.fatal_warnings = false;
         }
         let mut link = |par: &bald_par::Par| {
-            // PE: huge pages from here, on the link's pool (see allow_thp_for_link).
+            // PE: huge pages from here (see allow_thp_for_link). The frontend
+            // bounds them if no cached link will do.
             if one_shot && native_format == bald_native_types::NativeFormat::Coff {
-                estimate::allow_pe_huge_pages(par, &parsed.common.inputs, defer_pool);
+                bald_memory_advice::allow_thp_for_link();
                 bald_memory_advice::process_heap::advise();
                 bald_bumpalloc::prefer_huge_pages();
             }
