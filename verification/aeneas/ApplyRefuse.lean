@@ -91,7 +91,7 @@ theorem refused (speaks : Speaks σ) (s : Slice Std.U8) (i : ApplyInput (σ := �
       simp only [CoreLink.Patch.Fit.within, SystemLink.reduce, decide_eq_false_iff_not] at over
       rw [top]; simp only [CoreLink.Patch.word]; norm_num at over ⊢; omega
     obtain ⟨x, tells⟩ := reported speaks i (toStr "out of range for R_X86_64_32")
-    exact ⟨x, s, by rw [e]; stops [basic.apply, finds.1, high, tells]⟩
+    exact ⟨x, s, by rw [e]; stops [basic.apply, narrow i finds.1, high, tells]⟩
   case «11» =>
     have e : apply false s i = basic.apply false s i .Signed32 := by enter word big room
     have far := small_not (by decide) over

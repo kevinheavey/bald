@@ -901,6 +901,7 @@ functions = [
     "bald_output_apply_types.RelocationLayout.size_in_place",
     "bald_output_apply_routing.ifunc_address_slot",
     "bald_reloc.symbolic_word_gidx",
+    "bald_reloc.base_relative_target_cached",
     "bald_output_apply_x86_64_errors.report_range_error",
     "bald_output_apply_x86_64_errors.located_reloc_err",
     "bald_output_apply_x86_64_errors.reloc_err",
