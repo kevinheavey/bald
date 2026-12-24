@@ -259,7 +259,23 @@ class Msvc(Toolchain):
         machine = "arm64" if self.machine.startswith("arm64") else self.machine
         return Path(os.environ["ProgramFiles(x86)"], "Windows Kits", "10", "Debuggers", machine, "cdb.exe")
 
+    def visual_studio(self, where, stops):
+        result = where / "studio.json"
+        result.unlink(missing_ok=True)
+        places = [[str(where.parent / "src" / file), line, name] for file, line, name in stops]
+        # PowerShell would take the quotes of JSON for its own.
+        (where / "stops.json").write_text(json.dumps(places))
+        script = (f"& '{HERE / 'native_relink_vs.ps1'}' -Image '{where / self.exe}' "
+                  f"-Stops (Get-Content -Raw '{where / 'stops.json'}') -Result '{result}'")
+        text = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], where, check=False,
+                   timeout=600).stdout
+        if not result.exists():
+            raise Failure(f"Visual Studio wrote no result\n{text[-4000:]}")
+        return json.loads(result.read_text(encoding="utf-8-sig")), text
+
     def debugger(self, program, where, stops):
+        if self.args.visual_studio:
+            return self.visual_studio(where, stops)
         # Step into each call, look around, and go on to the next one.
         script = [".lines -e", "l+t", "l+s", "sxd eh"]
         script += [f"bu `out!{file}:{line}`" for file, line, _ in stops]
@@ -489,6 +505,7 @@ def main():
     parser.add_argument("--seed", default="1")
     parser.add_argument("--debug", action="store_true", help="also compare what a debugger says")
     parser.add_argument("--debug-system", action="store_true", help="also debug the platform linker's images")
+    parser.add_argument("--visual-studio", action="store_true", help="debug with Visual Studio, not CDB (use --jobs 1)")
     parser.add_argument("--jobs", type=int, default=os.cpu_count(), help="programs to work on at once")
     parser.add_argument("--no-running", dest="running", action="store_false", help="do not relink running programs")
     parser.add_argument("--lto", action="store_true", help="compile for LTO, or LTCG with MSVC")
