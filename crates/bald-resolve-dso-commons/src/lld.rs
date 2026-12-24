@@ -23,6 +23,7 @@ pub fn grow(
     dsos: &[SharedObject<'_>],
     files: &[FileRef<'_>],
     ranks: bald_layout_dyn_demand::ranks::InputRanks<'_>,
+    version_script: Option<&bald_version_script::VersionScript>,
 ) {
     let mut interrupted: FxHashMap<GlobalId, Vec<(usize, usize, Event)>> = FxHashMap::default();
     for history in &resolution.positional_history {
@@ -69,10 +70,12 @@ pub fn grow(
             // storage, as in GNU ld and mold, rather than a COMMON copy
             // allocated in this output (LLD #73693). Unless it is smaller:
             // the objects write to all of the COMMON they were compiled for.
+            // One that the version script makes local is this output's own.
             if global.visibility() == 0
                 && let Some((provider, symbol)) = (dsos.iter().enumerate())
                     .find_map(|(provider, dso)| Some((provider, dso.definition(name)?)))
                     .filter(|(provider, symbol)| symbol.size >= common && dsos[*provider].displaces_common(symbol))
+                && version_script.is_none_or(|script| script.classify(name).is_some())
             {
                 let id = GlobalId::from_usize_unchecked(index);
                 global.def = Definition::Dynamic {

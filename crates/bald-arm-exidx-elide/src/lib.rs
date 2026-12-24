@@ -7,10 +7,10 @@
 //! code, before addresses are known, so the table is no larger than what
 //! it keeps when layout places it, and a MEMORY region sized for that
 //! holds it (LLD #60599). Bald decides the same way while reserving the
-//! table, and deletes as many entries from the end of each input as the
-//! walk drops from it, as relaxation deletes instruction bytes: the copy
-//! skips them and their relocations, and the entries it keeps stay where
-//! their relocations say.
+//! table, and deletes as many entries of each input as the walk drops from
+//! it, the last ones it can, as relaxation deletes instruction bytes: the
+//! copy skips them and their relocations, and the entries it keeps move
+//! down with theirs.
 //!
 //! The final pass sorts and merges the table at its addresses afresh, and
 //! a thunk placed later can make a dropped entry needed again, so it puts
@@ -102,13 +102,13 @@ pub fn entries(obj: &FileRef, index: usize, deleted: &[(u32, u32)], code: u64) -
 }
 
 /// Delete, from each input in output section `table`, as many entries as
-/// `dropped` (file, section, entry) names in it that could be put back,
-/// from its end while they can be, recording the ranges in `deletions`:
+/// `dropped` (file, section, entry) names in it that could be put back, the
+/// last ones that can be, recording the ranges in `deletions`:
 /// each input shrinks, later inputs move down and the table with its
 /// script body shrinks. Nothing is deleted from a table holding anything
 /// but unwind inputs, whose alignment the move could break, nor where a
 /// symbol defined in the input reaches, so no symbol moves
-/// ([`Deletions::try_insert_tail`]). Returns how many entries it deleted.
+/// ([`Deletions::try_insert_unreached`]). Returns how many entries it deleted.
 pub fn remove(
     par: &Par,
     files: &[FileRef],
@@ -142,7 +142,7 @@ fn remove_in(
         return 0;
     }
     par.sort_unstable(&mut dropped);
-    let tails: Vec<(InputSectionId, u32, u32)> = par
+    let unreached: Vec<(InputSectionId, Vec<(u32, u32)>)> = par
         .into_iter(dropped.chunk_by(|a, b| a.0 == b.0).collect::<Vec<_>>())
         .flat_map_iter(|in_file| {
             let (file, obj) = (in_file[0].0, &files[in_file[0].0]);
@@ -155,25 +155,30 @@ fn remove_in(
                     return None;
                 }
                 // Keep every entry a symbol reaches, so none moves.
-                let free = (size - reach.div_ceil(8).min(size / 8) * 8) / 8;
+                let reached = reach.div_ceil(8).min(size / 8) as usize;
                 let deletable = deletable(obj, index);
-                let tail = deletable.iter().rev().take_while(|&&deletable| deletable).count();
                 let dropped = run.iter().filter(|&&(.., entry)| deletable.get(entry).copied().unwrap_or(false)).count();
-                let tail = tail.min(dropped).min(free as usize);
-                (tail != 0).then(|| {
-                    let section = InputSectionId::from_usize_unchecked(file, index);
-                    (section, (deletable.len() - tail) as u32 * 8, tail as u32 * 8)
-                })
+                let mut ranges: Vec<(u32, u32)> = Vec::new();
+                for entry in (reached..deletable.len()).rev().filter(|&entry| deletable[entry]).take(dropped) {
+                    let start = entry as u32 * 8;
+                    match ranges.last_mut() {
+                        Some(next) if next.0 == start + 8 => *next = (start, next.1 + 8),
+                        _ => ranges.push((start, 8)),
+                    }
+                }
+                ranges.reverse();
+                (!ranges.is_empty()).then(|| (InputSectionId::from_usize_unchecked(file, index), ranges))
             })
         })
         .collect();
     let mut removed: FxHashMap<InputSectionId, u64> = FxHashMap::default();
-    removed.reserve(tails.len());
+    removed.reserve(unreached.len());
     // (offset, bytes removed before its end) per shrunk input, by offset.
-    let mut cuts = Vec::with_capacity(tails.len());
-    deletions.reserve_tails(tails.len());
-    for (section, start, size) in tails {
-        if deletions.try_insert_tail(section, start, size).is_none() {
+    let mut cuts = Vec::with_capacity(unreached.len());
+    deletions.reserve_unreached(unreached.len());
+    for (section, ranges) in unreached {
+        let size: u32 = ranges.iter().map(|&(_, size)| size).sum();
+        if deletions.try_insert_unreached(section, ranges).is_none() {
             continue;
         }
         removed.insert(section, u64::from(size));

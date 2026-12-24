@@ -200,7 +200,7 @@ class Build:
     def probe(self, name):
         """Run a script of probes/, which says itself what it found."""
         where = self.results / f"probe-{name}"
-        where.mkdir()
+        where.mkdir(parents=True)
         real = Path(shutil.which("cl")).with_name("link-real.exe")
         env = dict(environment(), REAL_LINK=str(real), BALD=str(self.shim.tools / "bald/lld-link.exe"),
                    LLD=str(self.shim.tools / "lld/lld-link.exe"))

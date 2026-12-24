@@ -70,11 +70,11 @@ fn synthetic_prefix_does_not_reserve_required_unwind_coverage() {
         (0, 12, 1, Description::Inline(0x80a8b0b0), NO_INPUT),
         (0, 16, 1, Description::Inline(0x80a8b0b0), NO_INPUT),
     ];
-    assert_eq!(par(|par| room(par, &mut entries.clone(), 4, true, true)), 4);
-    assert_eq!(par(|par| room(par, &mut entries.clone(), 4, true, false)), 5);
+    assert_eq!(par(|par| room(par, &mut entries.clone(), 4, true, true, None)), 4);
+    assert_eq!(par(|par| room(par, &mut entries.clone(), 4, true, false, None)), 5);
     let mut used_thunk = entries;
     used_thunk[0].2 = 1;
-    assert_eq!(par(|par| room(par, &mut used_thunk, 4, true, false)), 6);
+    assert_eq!(par(|par| room(par, &mut used_thunk, 4, true, false, None)), 6);
 }
 
 #[test]
@@ -87,8 +87,8 @@ fn walk_names_the_input_entries_it_drops() {
     entries.push((0, 16, 4, inline, NO_INPUT));
     entries.extend((2..=3).map(|order| (0, 16, order, inline, (1, 2))));
     entries.push((0, 16, 1, Description::CantUnwind, (1, 2)));
-    let (kept, dropped) = par(|par| walk(par, &mut entries, true, true, true));
+    let (kept, dropped) = par(|par| walk(par, &mut entries, true, true, true, None));
     assert_eq!(kept, (3, false));
     assert_eq!(dropped, [(1, 1, 1), (1, 1, 2), (1, 1, 3), (1, 2, 0), (1, 2, 2)]);
-    assert_eq!(par(|par| walk(par, &mut entries, false, false, false)).0, (4, false));
+    assert_eq!(par(|par| walk(par, &mut entries, false, false, false, None)).0, (4, false));
 }

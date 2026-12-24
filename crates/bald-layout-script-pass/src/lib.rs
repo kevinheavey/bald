@@ -128,7 +128,8 @@ pub fn assign_refined(
         extras,
         arch,
     )?;
-    if !bald_arm_exidx::refine(par, files, placements, outsecs, plans, (merge, deletions)) {
+    let policy = ((merge, inputs.lld), class_spills.stubs, deletions);
+    if !bald_arm_exidx::refine(par, files, placements, outsecs, plans, policy) {
         return Ok(assigned);
     }
     inputs.object_symbols = assigned.object_symbols;

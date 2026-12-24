@@ -353,6 +353,32 @@ _start: call live
     assert_eq!(size, "000010", "{meta}");
 }
 
+/// So does a constructor array, which garbage collection keeps otherwise: ld.lld drops one that follows a dead
+/// section, and Bald refused the link. One that is retained stays by itself.
+#[test]
+fn gc_link_order_constructor_arrays_follow_their_linked_section() {
+    skip_unless!(x86_64_host());
+    for kind in ["init_array", "fini_array", "preinit_array"] {
+        for (call, kept) in [("nop", false), ("call owner", true)] {
+            let mut t = TestDir::new();
+            t.add_source(
+                "arrays.s",
+                &format!(
+                    ".section .text.owner,\"ax\",@progbits\nowner: ret\n\
+                     .section .{kind},\"awo\",@{kind},owner\n.quad owner\n\
+                     .section .text._start,\"ax\",@progbits\n.globl _start\n\
+                     _start: {call}\nxor %edi, %edi\nmov $60, %eax\nsyscall\n"
+                ),
+            );
+            for partial in [&["--gc-sections"][..], &["--gc-sections", "-r", "-e", "_start"]] {
+                let out = link_lld_ok(&t, partial);
+                let sections = readelf_stdout(&["-SW"], &out);
+                assert_eq!(sections.contains(&format!(" .{kind} ")), kept, "{kind} {call} {partial:?}\n{sections}");
+            }
+        }
+    }
+}
+
 /// A `__start_`/`__stop_` reference keeps the sections it selects only
 /// from a section that is itself kept, as in GNU ld: a dead function's
 /// reference keeps nothing.

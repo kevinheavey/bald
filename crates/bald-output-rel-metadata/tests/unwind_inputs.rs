@@ -25,7 +25,7 @@ fn equally_sized_inputs_use_their_own_deletions() {
                 let mut deletions = Deletions::default();
                 deletions
                     .insert(InputSectionId::from_u32(0, 1), SectionDels::try_new(vec![(0, 24), (72, 24)]).unwrap());
-                deletions.try_insert_tail(InputSectionId::from_u32(1, 1), 48, 76).unwrap();
+                deletions.try_insert_unreached(InputSectionId::from_u32(1, 1), vec![(48, 76)]).unwrap();
 
                 // CIE 48 moves to 24 and FDE 96 moves to 48. Its reference
                 // lives at 52 and must change from 52 bytes back to 28.

@@ -141,22 +141,26 @@ fn a_mingw_exception_table_is_sorted_over_its_reserve() {
         t.assemble(name, "x86_64-w64-windows-gnu", &source)
     };
     let image = t.path("unwind.exe");
-    for (step, [first, last]) in [[0, 0], [900, 0], [900, 7]].into_iter().enumerate() {
+    let edits = [[0, 0], [900, 0], [900, 7]];
+    for (driver, step) in
+        ["x86_64-w64-mingw32-ld", "ld.lld"].iter().flat_map(|driver| (0..3).map(move |step| (driver, step)))
+    {
+        let [first, last] = edits[step];
         let inputs = [object("start", 0), object("first", first), object("last", last)];
-        let output = Command::new(bald_as(t.dir.path(), "x86_64-w64-mingw32-ld"))
-            .args(["--no-fork", "-e", "start", "--incremental", "--stats", "-o"])
+        let output = Command::new(bald_as(t.dir.path(), driver))
+            .args(["--no-fork", "-m", "i386pep", "-e", "start", "--incremental", "--stats", "-o"])
             .arg(&image)
             .args(&inputs)
-            .env("BALD_CACHE", t.path("cache-unwind"))
+            .env("BALD_CACHE", t.path(&format!("cache-unwind-{driver}")))
             .output()
             .unwrap();
         let log = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{log}");
-        assert_eq!(log.contains("patch-link:"), step > 0, "step {step}: {log}");
+        assert_eq!(log.contains("patch-link:"), step > 0, "{driver} step {step}: {log}");
         let (_, table) = pe_section(&image, b".pdata");
         let begins: Vec<u32> =
             table.chunks(12).filter_map(|r| Some(u32::from_le_bytes(r.get(..12)?[..4].try_into().unwrap()))).collect();
         assert!(begins.len() > 100, "the table has a reserve");
-        assert!(begins[0] != 0 && begins.is_sorted(), "step {step}: {:x?}", &begins[..8]);
+        assert!(begins[0] != 0 && begins.is_sorted(), "{driver} step {step}: {:x?}", &begins[..8]);
     }
 }

@@ -318,6 +318,16 @@ def settle(reference, other):
         # Exports of an incremental image are jumps, which have no lines.
         theirs = other.get("debugger's backtrace") or {}
         reference["debugger's backtrace"] = {k: theirs.get(k, v) if v == "?" else v for k, v in reference["debugger's backtrace"].items()}
+    if "debugger's functions" in reference and "debugger's functions" in other:
+        # Of equal functions folded together, overloads say, each linker keeps another source file's.
+        def parts(row):
+            start, _, line = row.rpartition(" ")
+            return start, line.split(":")[0]
+        ours, theirs = set(reference["debugger's functions"]), set(other["debugger's functions"])
+        spare = {parts(row)[0]: row for row in theirs-ours if not row.endswith("?")}
+        reference["debugger's functions"] = sorted(
+            spare[parts(row)[0]] if row not in theirs and not row.endswith("?")
+            and parts(row)[1] != parts(spare.get(parts(row)[0], row))[1] else row for row in ours)
     if "resources" in reference:
         # CMake gives an incremental link an empty manifest and then links again. link.exe leaves the empty one out.
         reference["resources"] = {**{k: v for k, v in other["resources"].items() if v == "empty"}, **reference["resources"]}
