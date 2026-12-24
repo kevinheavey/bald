@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-script-claim.workspace = true
 bald-layout-script-flags.workspace = true
 bald-layout-insert-contract.workspace = true
+bald-layout-script-orphan-inserts.workspace = true
 bald-script-empty-policy.workspace = true
 bald-elf-types.workspace = true
 bald-layout-merge-types.workspace = true

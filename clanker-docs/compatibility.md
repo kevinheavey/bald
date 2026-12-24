@@ -556,6 +556,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   enters the region its flags select, or continues the last one an INSERTed
   description names with `>`. Like LLD, a region chosen by flags is not
   passed on to the next section.
+- As LLD, `INSERT` in LLD mode also takes an anchor no script describes, if a
+  section of an input has its name or LLD makes one of every link (`.got`,
+  `.comment`). The description goes beside it before the orphans are sorted by
+  kind, so it stays there only among sections of its own kind. Where such a
+  description has no input sections, only `.` or data, its flags (LLD takes the
+  section's before it) and so its place may differ from LLD's.
+- Where an `ONLY_IF_RO` or `ONLY_IF_RW` fails, LLD puts an orphan with the
+  description's name in its place and sorts every description after it as if it
+  were an orphan. Bald keeps the script's order, with the orphan by its kind.
 - A plain number assigned to `.` inside an output section is an offset from
   its start, as in GNU ld and gold (`. = 0x3000;` in `.data 0x2000` ends at
   0x5000), including under `ld`, `ld.gold` and `bald`. As `ld.lld`, a number

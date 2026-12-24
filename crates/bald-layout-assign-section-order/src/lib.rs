@@ -108,6 +108,7 @@ pub fn order_sections(
                 fed[commons.index()] = true;
             }
             bald_layout_orphan_diagnostics::report(diagnostics, sc, outsecs, &fed, opts.orphan_diagnostics)?;
+            bald_layout_script_orphan_inserts::require_orphans(sc, opts.arch, outsecs)?;
             let keys = order_keys(opts.arch, sc, outsecs, &fed, opts.retention, input_types, input_writable);
             script_anchors = anchors(&keys);
             order.sort_by_key(|section| keys[section.index()]);

@@ -467,6 +467,8 @@ pub struct Sections {
     spec_flags: Vec<(bool, SortKind, FileSort)>,
     /// Insert descriptions into the built-in layout, or replace it when absent.
     pub inserts: Vec<Insert>,
+    /// What of a replacing layout goes among the orphans, in this order.
+    pub orphan_inserts: Vec<bald_script_decls::OrphanInsert>,
     regions: Vec<MemoryRegion>,
     aliases: bald_script_aliases::Aliases,
     phdrs: Vec<PhdrDecl>,

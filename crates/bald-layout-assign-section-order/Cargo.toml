@@ -21,6 +21,7 @@ bald-layout-gnu-notes.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-orphan-diagnostics.workspace = true
 bald-layout-placement.workspace = true
+bald-layout-script-orphan-inserts.workspace = true
 bald-layout-script-order.workspace = true
 bald-layout-user-placement.workspace = true
 bald-script-sections.workspace = true

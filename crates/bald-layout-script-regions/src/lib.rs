@@ -226,6 +226,7 @@ fn orphan_region(
         |(index, command)| match command {
             bald_script_sections::Command::Output(output)
                 if !script.dropped(index)
+                    && !(script.lld && output.overwrite_orphan)
                     && live(index)
                     && (!script.lld
                         || output
@@ -548,7 +549,17 @@ pub fn orphan_in(
                     && (o.inputs.any() || o.size != 0 || script.holds_class(o.inputs.boundary(), o.script_index()))
             })
     };
-    orphan_region(script, regions, live, inputs.anchors.get(section).copied(), (current, implicit))
+    let anchor = inputs.anchors.get(section).copied();
+    if script.lld && script.commands().iter().any(|c| c.output().is_some_and(|output| output.overwrite_orphan)) {
+        let before = inputs.layout.order.iter().rev().skip_while(|id| id.index() != section).skip(1);
+        let before = before.take_while(|id| inputs.anchors.get(id.index()).copied() == anchor);
+        let described = before.filter_map(|id| outputs.get(id.index())?.script_index()).filter(|&ci| live(ci));
+        let placed = described.filter_map(|ci| script.commands()[ci].output().filter(|output| output.overwrite_orphan));
+        if let Some(region) = { placed }.find_map(|output| declared_in(inputs, regions, output).transpose()) {
+            return region.map(Some);
+        }
+    }
+    orphan_region(script, regions, live, anchor, (current, implicit))
 }
 
 /// The region a description names. An orphan, also one that only

@@ -8010,6 +8010,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-absorb",
  "bald-layout-script-order",
+ "bald-layout-script-orphan-inserts",
  "bald-layout-user-placement",
  "bald-script-empty-policy",
  "bald-script-sections",
@@ -10240,6 +10241,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-script-orphan-inserts"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-types",
+ "bald-layout-insert-contract",
+ "bald-layout-merge-types",
+ "bald-script-claim",
+ "bald-script-linker-made",
+ "bald-script-sections",
+]
+
+[[package]]
 name = "bald-layout-script-orphans"
 version = "15.0.0"
 dependencies = [
@@ -10247,6 +10261,7 @@ dependencies = [
  "bald-layout-insert-contract",
  "bald-layout-merge-types",
  "bald-layout-script-flags",
+ "bald-layout-script-orphan-inserts",
  "bald-layout-script-types",
  "bald-script-claim",
  "bald-script-empty-policy",

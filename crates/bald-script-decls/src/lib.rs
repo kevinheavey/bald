@@ -326,6 +326,16 @@ impl Insert {
     }
 }
 
+/// An INSERT of LLD's whose anchor no script describes, but some input's own
+/// output section may have the name: known once those are made.
+#[derive(Debug, Clone)]
+pub struct OrphanInsert {
+    /// The output sections it moves.
+    pub outputs: Vec<bald_script_name::Name>,
+    pub anchor: bald_script_name::Name,
+    pub after: bool,
+}
+
 /// One `PHDRS` declaration: a program header the image will carry, named so
 /// output sections can be assigned to it.
 #[derive(Debug, Clone)]
