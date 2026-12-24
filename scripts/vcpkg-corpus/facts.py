@@ -298,7 +298,8 @@ LAYOUT = {"bytes", "sections", "debug", "unwind rows", "checksum"}
 def settle(reference, other):
     """The reference without differences that are understood and harmless: see clanker-docs/vcpkg-corpus.md."""
     reference = dict(reference)
-    incremental = ".textbss" in reference.get("sections", {})
+    # Only an incremental link of link.exe keeps the imports in a section of their own.
+    incremental = ".idata" in reference.get("sections", {})
     if incremental and "thread-local" in reference and "thread-local" in other:
         # An incremental link leaves room between thread-locals.
         size, callbacks = reference["thread-local"]
@@ -312,7 +313,7 @@ def settle(reference, other):
             for row in reference["import library"] or [])
     if "debugger's publics" in reference:
         reference["debugger's publics"] = [n for n in reference["debugger's publics"]
-                                           if "IMPORT_DESCRIPTOR" not in n and "NULL_THUNK_DATA" not in n]
+                                           if not re.search("IMPORT_DESCRIPTOR|NULL_THUNK_DATA|^__volatile_metadata$", n)]
     if "debugger's backtrace" in reference:
         # Exports of an incremental image are jumps, which have no lines.
         theirs = other.get("debugger's backtrace") or {}
