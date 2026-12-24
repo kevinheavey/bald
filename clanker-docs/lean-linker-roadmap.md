@@ -114,8 +114,10 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [115](#stream-115-differences-in-balds-dynamic-names) | Fix Bald's dynamic symbols where streams 74 and 114 found differences | Finished |
 | [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Finished |
 | [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference still refuses | Now |
-| [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. It proposes streams 120 to 129 |
+| [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. 120 and 129 follow it, and 121 to 128 are proposed |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
+| [120](#stream-120-stages-for-all-kinds) | One statement for each stage of the links that stream 118 added, tested on what Bald returns | Now |
+| [129](#proposed-streams) | Remove the limits of the reference that the claim has to leave out | Now |
 | [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 
 Streams 10 and 11 join
@@ -1813,7 +1815,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 
 ### Proposed streams
 
-None is started. Each needs a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
+120 and 129 are running. The others are not started. Each needs a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
 
 | Stream | Claim | Start with | After |
 | --- | --- | --- | --- |
@@ -1922,6 +1924,19 @@ and `bald-section-class`:
 - A program at a fixed address read the wrong thread-local variable if `--as-needed` dropped its only libraries and it exported the variable.
 - `--defsym g=v+8` in an image that moves gave `g` the wrong address for data words and for other modules, as with GNU ld. [Bald now differs on purpose](compatibility.md#dynamic-linking-and-symbols).
 - A definition in an excluded section named `.debug_*` counted as a real one.
+
+## Stream 120: stages for all kinds
+
+Split the second half of [the claim](link-claim.md) into one statement for each stage of Bald, as `BaldStages` does for the first half, and
+prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are listed with their tests.
+
+- Write them in this order: shared libraries as inputs (121), slots (123), dynamic tables (124), layout (125), then the rest. Push each one as soon as it is
+  tested on what Bald returns, so that its stream can start.
+- Start from the present text of `Case.conditions`. A statement must not ask for the choices of the reference, such as its plan of slots, since `Means` doesn't.
+- The owner of a stage should need only its own statement. Use the claims of 79 to 90 where they hold for every kind.
+- `Means` could cover freestanding links as well. Write down what is in the way, but keep the first half for now.
+
+**Done when** each stage has a tested statement, and the join is proved from them.
 
 ## Not planned
 
