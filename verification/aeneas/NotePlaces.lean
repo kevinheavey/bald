@@ -528,7 +528,9 @@ theorem follows_run (s : OutputSection) (at_ : Place) (rodata earlier : Bool) :
   by_cases m : memory s
   · refine Exists.imp (fun b h => ⟨h.1,fun e => ⟨m,h.2 e⟩⟩) (?_ : ∃ b, _ ∧ (b = true → at_ ≠ .Front))
     have yes := (has_memory s).mpr m
-    simp only [yes,↓reduceIte,bind_ok]
+    obtain ⟨still,is_⟩ : ∃ b, (if s.flags &&& 1#u64 = 0#u64 then ok (s.sh_type != bald_elf_types.SHT_NOBITS) else ok false : Result Bool) = ok b := by
+      split <;> exact ⟨_,rfl⟩
+    simp only [yes,↓reduceIte,bind_ok,is_]
     cases at_ with
     | Front => exact ⟨false,rfl,by simp⟩
     | AfterInterp => exact ⟨_,rfl,by simp⟩

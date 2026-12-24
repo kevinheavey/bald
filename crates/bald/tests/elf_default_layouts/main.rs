@@ -48,6 +48,7 @@ mod magic_tls_alignment;
 mod nobits_orphan_placement;
 mod non_x86_hosted_script_fuzzing;
 mod note_and_progbits_inputs_of_one_name;
+mod notes_before_constant_zeros;
 mod orphan_diagnostic_sweep;
 mod permission_and_layout_contracts;
 mod positional_insert_prefix;
