@@ -47,6 +47,17 @@ inductive Step where
   | output (o : Output) (parts : List Part)
   deriving Inhabited
 
+/-- Follow -Ttext and --section-start, which win over the script. A section that the script does not
+mention goes behind all others then, because the ones after it would follow it to its address. -/
+def settled (starts : List (String × Nat)) (s : Source) (steps : List Step) : List Step :=
+  let known := s.statements.filterMap fun | .output o => some o.name | _ => none
+  let (last,rest) := steps.partition fun | .output o _ => starts.any (·.1 == o.name) && !known.contains o.name | _ => false
+  (rest ++ last).map fun
+    | .output o ps => match starts.lookup o.name with
+      | some a => .output {o with address := some (.atom (toString a))} ps
+      | none => .output o ps
+    | s => s
+
 def Step.members : Step → List Member
   | .output _ ps => ps.flatMap fun | .members ms => ms | _ => []
   | _ => []

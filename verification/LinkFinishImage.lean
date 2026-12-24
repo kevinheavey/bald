@@ -70,7 +70,8 @@ def Image.read (b : ByteArray) : ResultOf Image := do
     let name ← if i == 0 then pure .empty else cstring b (ns+u p 4) ne
     let s := f.readSection b i p
     rows := rows.push ⟨name,s.kind,s.flags,f.address b (p+8+f.word),s.start,s.size,s.link,s.info,f.sectionAlign b p,s.stride⟩
-  let ends := (programs b).map (fun h => h.offset+h.filesz) ++
+  -- A segment without contents can have any offset.
+  let ends := (programs b).map (fun h => if h.filesz == 0 then 0 else h.offset+h.filesz) ++
     (rows.toList.filter (·.laid)).map fileEnd
   let (ph,n) := f.programs b
   let cut := ends.foldl max (max f.header (ph+f.program*n))

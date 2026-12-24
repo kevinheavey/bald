@@ -357,7 +357,9 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "section-start" => some fun s x => do
     let [section_,start] := x.splitOn "=" | invalid "expected --section-start=NAME=ADDRESS"
     let start ← hexadecimal start
-    return s.loading fun l => {l with starts := (section_,start)::l.starts}
+    -- In LLD, -Ttext and its relatives win.
+    let own := s.job.options.flavor == some .lld && s.job.given.contains ("--T" ++ (section_.drop 1).toString)
+    return if own then s else s.loading fun l => {l with starts := (section_,start)::l.starts}
   -- The scripts after -T would otherwise take these.
   | "Tldata-segment" | "Trodata-segment" => some fun _ _ => invalid s!"-{name} is not supported"
   | "architecture" | "format" | "oformat" => some fun s x => do

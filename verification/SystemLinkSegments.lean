@@ -28,9 +28,13 @@ private def joins (page : Nat) (r : Run) (s : OutputSection) : Bool :=
   (s.zero || (s.load : Int)-s.addr == r.shift) && s.addr ≥ r.stop &&
     (shared || (access s == r.flags && s.addr-r.stop < page && !(r.bare && !s.zero)))
 
+private def sortedBy (ss : Array OutputSection) (members : Array Nat) : Array Nat :=
+  (members.toList.mergeSort fun a b => decide (ss[a]!.addr ≤ ss[b]!.addr)).toArray
+
+/-- Loaders want the segments in the order of their addresses. -/
 private def runs (page : Nat) (ss : Array OutputSection) : Array Run := Id.run do
   let mut out : Array Run := #[]
-  for i in [:ss.size] do
+  for i in sortedBy ss (Array.range ss.size) do
     let s := ss[i]!
     if !s.solid || s.size == 0 then continue
     let row := ⟨#[i],access s,s.addr,s.addr+s.size,(s.load : Int)-s.addr,s.zero⟩
@@ -57,9 +61,6 @@ private structure Build where
   /-- The address of the file header, once a segment holds it. -/
   base : Option Nat := none
   segments : Array Segment := #[]
-
-private def sortedBy (ss : Array OutputSection) (members : Array Nat) : Array Nat :=
-  (members.toList.mergeSort fun a b => decide (ss[a]!.addr ≤ ss[b]!.addr)).toArray
 
 /-- Give one load segment its file range. `lead` asks for the headers in
 front, and `stretch` for memory up to an address. -/
@@ -124,8 +125,16 @@ private def thread (x : Build) (c : Context) (flags : Nat) : Result Segment := d
       s!"section {t.name} lies between thread-local sections"
   return s
 
-/-- The segments that GNU ld makes without PHDRS. -/
-private def automatic (o : Options) (c : Context) (s : State) (headers : Nat) : Result Build := do
+/-- The headers alone, on the pages in front of the image, if there are any. -/
+private def Build.apart (x : Build) (page headers lowest : Nat) : Build :=
+  let room := alignUp headers page
+  let start := lowest/page*page
+  if start < room then x else
+    {x with base := some (start-room), segments := x.segments.push ⟨1,4,0,start-room,headers,headers,page,start-room⟩}
+
+/-- The segments that GNU ld makes without PHDRS. `loaded` says that the script leaves room for the headers.
+They get pages of their own then if the first section moves away from them. -/
+private def automatic (o : Options) (c : Context) (loaded : Bool) (s : State) (headers : Nat) : Result Build := do
   let mut x : Build := {sections := s.sections, file := headers}
   let rs := runs c.page s.sections
   -- Sections that are only written before the program starts. The place
@@ -133,13 +142,16 @@ private def automatic (o : Options) (c : Context) (s : State) (headers : Nat) : 
   let covered := fun (t : OutputSection) => o.relro && s.guarded != 0 && t.region == .data &&
     (!t.solid || (s.data ≤ t.addr && t.addr+t.size ≤ s.guarded))
   let sealed := fun (t : OutputSection) => covered t && t.solid && t.size != 0
+  -- With a section at an address of its own, these can end up in several segments.
+  let together := fun (r : Run) => rs.all fun q => q.first == r.first || !q.members.any fun i => sealed s.sections[i]!
   for i in [:rs.size] do
     let r := rs[i]!
     let align := r.members.foldl (fun n i => max n s.sections[i]!.align) c.page
     -- The headers come along if they fit on the page in front.
     let lead := i == 0 && r.first % align ≥ headers &&
       s.sections.all fun t => !t.solid || t.size == 0 || t.addr ≥ r.first || t.addr+t.size ≤ r.first-r.first%align
-    let stretch := if r.members.any fun i => sealed s.sections[i]! then s.guarded else 0
+    if i == 0 && !lead && loaded then x := x.apart c.page headers r.first
+    let stretch := if together r && r.members.any fun i => sealed s.sections[i]! then s.guarded else 0
     x ← x.load c.page headers r r.flags none lead stretch
   let loads := x.segments
   let first := o.machine.format.header
@@ -259,25 +271,25 @@ private def imports (p : Plan) (s : Source) : List (String × (Nat ⊕ (Nat × N
     | some (.inside f n off) => (at_[(f,n)]?).map fun a => (name,.inr (a,off))
     | _ => none
 
-private def build (o : Options) (c : Context) (headers : Option (List Header)) (s : State) (size : Nat) : Result Build :=
+private def build (o : Options) (c : Context) (loaded : Bool) (headers : Option (List Header)) (s : State) (size : Nat) : Result Build :=
   match headers with
-  | none => automatic o c s size
+  | none => automatic o c loaded s size
   | some hs => declared o c s hs size
 
 /-- Repeat the script until nothing that it reads changes. The number of
 program headers can grow, but it never shrinks again. -/
-private def settle (o : Options) (c : Context) (hs : Option (List Header)) : Nat → Option Relr.Dynamic.Script.Later → Nat →
+private def settle (o : Options) (c : Context) (loaded : Bool) (hs : Option (List Header)) : Nat → Option Relr.Dynamic.Script.Later → Nat →
     Result (Final × State × Build)
   | 0, later, size => .error (((c.run later size).problem.map (s!"linker script: {·}")).getD "linker script: the layout does not settle")
   | fuel+1, later, size => do
     let s := c.run later size
     let results := c.results s
-    let x := build o c hs s size
+    let x := build o c loaded hs s size
     let need := match x with
       | .ok x => o.machine.headers x.segments.size
       | .error _ => size
     if later != some results || size < need then
-      return ← settle o c hs fuel (some results) (max size need)
+      return ← settle o c loaded hs fuel (some results) (max size need)
     if let some m := s.problem then throw s!"linker script: {m}"
     disjoint s.sections
     return (⟨c,results,size⟩,s,← x)
@@ -327,11 +339,11 @@ def arrange (o : Options) (source : Source) (p : Plan) (made : Array OutputSecti
     if let some slot := ((aliases o.machine o.static s.name).flatMap (table.slots table.linker)).head? then
       require (!(table.output slot).discards) s!"linker script: /DISCARD/ takes {s.name}, which the output needs"
   let (steps,orphans) := distribute table o.machine o.static all
-  let steps := indexed p steps
+  let steps := settled o.starts source (indexed p steps)
   let tlsAlign := all.foldl (fun n m => if m.tls then max n m.align else n) 1
   let c : Context := ⟨steps,source.banks,o.pageSize,o.relro,imports p source,tlsAlign,o.machine⟩
   let start := (source.headers.map fun hs => o.machine.headers hs.length).getD o.machine.format.header
-  let (final,s,x) ← settle o c source.headers 60 none start
+  let (final,s,x) ← settle o c source.countsHeaders source.headers 60 none start
   let x := x.trail
   let l := Layout.make p (x.base.getD 0) final.headers x.sections x.segments tlsAlign
   -- An empty output still has a start, which is also its end.

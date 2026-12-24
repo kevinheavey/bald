@@ -19,7 +19,7 @@ Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-n
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
-`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `T` `script` `orphan-handling` `version` `z`
+`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `Ttext` `Tdata` `Tbss` `section-start` `T` `script` `orphan-handling` `version` `z`
 
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
@@ -52,6 +52,8 @@ Details that differ from GNU ld or LLD:
   and glob patterns. Files with `extern "C++"` are an error.
 - `-T` works for [every kind of output](system-link.md#placement-scripts). Outside of freestanding
   static executables, `--orphan-handling` needs a script.
+- `-Ttext`, `-Tdata`, `-Tbss` and `--section-start` [put a section at an address](system-link.md#addresses-on-the-command-line),
+  with or without a script.
 - `--image-base` and `-Ttext-segment` only apply to an executable that cannot move
   and has no script.
 - `--fatal-warnings` turns `--warn-unresolved-symbols` and the warning about `--package-metadata` into errors, unless `-w`
@@ -135,10 +137,10 @@ other output they are an error.
 ## Out of scope
 
 Each of these gives an error that names the option. [The comparison](system-link.md#comparing-other-linkers) with another
-linker's file does accept `Tbss` `Tdata` `Ttext` `section-start`, `--compress-debug-sections=zstd`, `-z retpolineplt`, and
+linker's file does accept `--compress-debug-sections=zstd`, `-z retpolineplt`, and
 `--strip-all` with `--emit-relocs`.
 
-Placement, which a linker script can control: `Tbss` `Tdata` `Ttext` `Tldata-segment` `Trodata-segment` `section-start`
+Placement, which a linker script can control: `Tldata-segment` `Trodata-segment`
 `dT` `default-script` `N` `omagic` `n` `nmagic` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
 `physical-image-base` `filler` `rosegment-gap` `spare-program-headers` `unique` `split-by-file`
 `split-by-reloc` `split-stack-adjust-size` `enable-non-contiguous-regions` `discard-section`

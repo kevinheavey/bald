@@ -54,10 +54,14 @@ def auditors (tags : List (Nat × String)) : List (Nat × String) :=
 /-- `text` holds the placement scripts. -/
 def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option String) : m Options := do
   let movable := j.kind != .executable && j.kind != .dynamic
-  let script ← match text with
-    | none => pure none
-    | some t => some <$> Disk.lift (readScript t movable)
   let l := j.loading
+  let base := if movable then 0 else l.base.getD (if j.options.flavor == some .lld then 0x200000 else 0x400000)
+  -- An address for one section moves those behind it, which only a script can say. A comparison looks at the sections of
+  -- the other file instead.
+  let text' := text.or (if l.starts.isEmpty || j.finish.loadedOnly then none else some (standard base))
+  let script ← match text' with
+    | none => pure none
+    | some t => some <$> Disk.lift (readScript t base)
   if l.erratum843419 && machine != .aarch64 then Disk.fail "--fix-cortex-a53-843419 requires AArch64"
   if text.isNone && j.options.orphanPolicy.any (· != .place) then
     Disk.fail s!"--orphan-handling is not supported for {j.kind.describe}"

@@ -691,8 +691,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   tables they differ only by the 4-byte `.eh_frame` terminator.
   These formats require ELF inputs. In Bald's native CLI, `--oformat` and
   ELF `-m` emulations are errors on Mach-O or PE/COFF links.
-- With `--section-start` or `-T<section>`, two LOADs sharing a page are
-  refused (GNU ld merges them into one RWX segment).
+- With `--section-start` or `-T<section>`, LOADs with different permissions
+  that share a page become one, with a warning, as in GNU ld. Overlapping
+  ones are refused.
 - A `.tbss` placed (by `--section-start`, a script or orphan placement) below
   initialized TLS data is refused in both modes: it would lie inside PT_TLS's
   file image and start every thread with the file's bytes instead of zeros
