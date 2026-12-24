@@ -22,7 +22,7 @@ files, the kernel accepts the program, no name has two ordinary definitions, and
    instruction only with one from a short table, such as `lea` for a load from the GOT, and the field in it has to be right too.
 3. **Nothing is missing.** Every loaded section is there, except for copies in later COMDAT groups. With
    `--gc-sections` that is only so for sections that something in the program refers to, constructors, startup code, notes, and those with `SHF_GNU_RETAIN`.
-4. **Access.** The program can write its writable data and nothing else, and it can run its code. RELRO covers no data that
+4. **Access.** The program can write its writable data and run its code. It can write nothing else, except for data that is all zeros. RELRO covers no data that
    stays writable. The stack holds no code, unless an input asks for that or doesn't say.
 5. **Identity.** Different data has different addresses. Only equal strings, constants and unwind records can share theirs.
 6. **Startup.** Execution starts at the entry symbol. Constructors are in one row without gaps, by priority and then in the order of the command. The
@@ -54,7 +54,7 @@ A program can use some names that no input defines. The linker chooses their val
 | --- | --- |
 | `__ehdr_start`, `__executable_start` | where the ELF header and the program headers are in memory |
 | `etext`, `_etext`, `__etext` | at or behind the end of all code |
-| `edata`, `_edata`, `__bss_start` | behind all initialized writable data and before all zero-filled data. Thread-local data doesn't count |
+| `edata`, `_edata`, `__bss_start` | behind all initialized writable data and before `.bss` and COMMON storage. Thread-local data doesn't count |
 | `end`, `_end` | at or behind the end of all data |
 | `__preinit_array_start`, `__init_array_start`, `__fini_array_start` and their `_end` | the start and the end of the row of these constructors or destructors |
 | `__start_x`, `__stop_x` | the start and the end of a row of all sections named `x`, in any order, if some input has one |
@@ -73,7 +73,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 880 lines of code and 253 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 884 lines of code and 255 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## What was tested
@@ -117,7 +117,35 @@ Both leave out symbol versions in objects, as in `name@VERSION`, placement scrip
 sections with SHF_EXCLUDE, which linkers drop. The reference acts as if such a name had no definition there, and the short rules don't.
 
 These theorems say that the reference and the description agree. A mistake that both make would stay unnoticed, so the tests against GNU ld still matter.
-No theorem is about an output file yet.
+
+### The output file
+
+The proof that the [detailed description](link-claim.md#what-a-file-has-to-mean) implies this one is not finished, so there is no theorem about a whole file yet.
+It covers programs at a fixed address so far. These parts are proved:
+
+- [The memory](../verification/ShortImageProofs.lean) that both see is the same, before and after the resolvers have run.
+- [Every relocated field](../verification/ShortMeaningProofs.lean) with a value that the detailed description accepts is right here (`field_right`). So are the
+  [replaced instructions](../verification/ShortThreadProofs.lean) for thread-local variables (`found_settled`).
+- A section that isn't mergeable and holds no unwind records has the right
+  [bytes, alignment, access and references](../verification/ShortProgramProofs.lean) (`Whole`).
+- [Names](../verification/ShortNameProofs.lean) have the same addresses for both, also strings, COMMON storage and indirect functions (`known_all`). This needs that
+  both find the same definition for each name in the inputs, which is not proved yet. The program doesn't write the words from which its code takes addresses.
+- [No two things share memory](../verification/ShortWholeProofs.lean), thread-local sections lie in the template, RELRO covers no data that stays writable, and
+  COMMON storage is clear.
+
+Still open are strings and unwind records as contents, the names that the linker defines, constructors and `.init`, what has to be there, the entry point, and
+that the relocations, names and words of the command are read alike. Then the parts have to be put together.
+
+The proof also found [faults in this description and gaps in the detailed one](lean-linker-roadmap.md#stream-119-a-short-description-of-a-correct-program). Some
+facts will stay as named conditions of the theorem, since the detailed description allows more:
+
+| Condition | Why it is harmless |
+| --- | --- |
+| Without `--gc-sections`, no section is missing | The detailed description only lets a linker drop sections to which nothing in the program refers, so the program can't notice. |
+| The entry symbol is defined | Only a command with an unusual `-e` or without the startup files breaks this, and GNU ld warns about it. |
+| If the program has indirect functions, its code refers to the list of resolvers | Only a program without a C library can break this. Then no code calls the resolvers, whatever the linker does. |
+| Calls to optional and indirect functions use the relocations for calls, and code refers to strings by a name of their own | Compilers and assemblers write them like that. For other objects the theorem says nothing. |
+| A static program has its accesses to thread-local variables by calls and descriptors replaced | GNU ld, LLD, Bald and the reference always do that. This description refuses a file that keeps them. |
 
 ## What it leaves open
 
