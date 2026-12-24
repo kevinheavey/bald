@@ -286,10 +286,11 @@ cases = "IndexListCases"
 modules = { IndexList = ["last_list_wins"] }
 
 [output-dyn-symbols]
-roots = ["crate::par_copy"]
+roots = ["crate::par_copy", "crate::fill_rows"]
+include = ["bald_layout_types::CopyAlias", "bald_layout_types::DynStringOffset", "bald_layout_types::CopyRelocationId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_elf_abi::Sym"]
 parallel = true
 cases = "DynSymbolsCopyCases"
-modules = { Straight = [], DynSymbolsCopy = ["copied"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = ["copied"], SymbolPlaces = ["placed"] }
 
 [elf-hash]
 roots = ["crate::gnu_hash", "crate::gnu_hash_cstr", "crate::_::new", "crate::_::table_size"]

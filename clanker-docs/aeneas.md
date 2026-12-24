@@ -911,6 +911,10 @@ The suite replaced 379 Kani harnesses:
   [JobSlots](../verification/aeneas/JobSlots.lean) cover the counts and the slots.
 - [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean): `par_copy` leaves the source's
   bytes in the destination, however the [chunks](#parallel-code) are scheduled.
+- [SymbolPlaces](../verification/aeneas/SymbolPlaces.lean): the rows of `.dynsym`. If `fill_rows` succeeds, an alias of a copied
+  variable has the row that layout gave it, and the ordinary symbols take the other rows in their order, each asked for with
+  its position and row. This holds for every start, so it does not matter how threads share the table. Layout must give the
+  aliases ascending rows after row 0. What the two callbacks put in a row is not part of it.
 - [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
   all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
 - [FocusLibraries](../verification/aeneas/FocusLibraries.lean): the two parallel lists of `focus`
