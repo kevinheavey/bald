@@ -784,7 +784,8 @@ pub fn push_defsym(
     }
     let (name, rhs) = parse_defsym_for(text, lld, Some(diagnostics))?;
     if !lld && let DefsymRhs::Abs(value) = rhs {
-        push_number(state, name, value, position, group);
+        bald_input_script::cli::push(&mut state.cli_script_order, position, "", (state.args.defsyms.len(), true));
+        store_number(state, name, value, position, group);
         return Ok(());
     }
     {
@@ -813,17 +814,18 @@ pub fn push_defsym(
     Ok(())
 }
 
-/// `--defsym NAME=NUMBER` for GNU ld.
-pub fn push_number(
+/// `--defsym NAME=NUMBER` for GNU ld, apart from the order of linker scripts.
+pub fn store_number(
     state: &mut bald_args_state::ElfDynamicState,
     name: String,
     value: u64,
     position: usize,
     group: u32,
 ) {
-    bald_input_script::cli::push(&mut state.cli_script_order, position, "", (state.args.defsyms.len(), true));
     state.args.extraction_definitions.push((name.as_bytes().to_vec(), position, false, group));
-    record_defsym(state, bald_args_state::DefsymKind::Absolute, state.args.defsyms.len());
+    if !state.defsym_order.is_empty() {
+        state.defsym_order.push((bald_args_state::DefsymKind::Absolute, state.args.defsyms.len()));
+    }
     state.args.defsyms.push((name, value));
 }
 

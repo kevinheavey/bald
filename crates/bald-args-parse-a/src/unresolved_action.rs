@@ -1,9 +1,12 @@
 use bald_args_diagnostics::Diagnostics;
-use bald_args_exports::{Definition, Export, Reports};
+use bald_args_exports::{Export, Reports, Source};
 use bald_args_script::{load_dynamic_list, load_version_script};
 use bald_args_state::{CommonState, ElfLinkState, ParseState};
+use bald_args_tables::settle::Files;
 use bald_args_unresolved::DiagnosticPolicy;
-use bald_args_values::push_number;
+use bald_input_script::CliScriptOrder;
+use bald_version_script::{CheckedText, DynamicList};
+use std::path::{Path, PathBuf};
 
 /// What an option changes in the link's shared diagnostics.
 #[derive(Default)]
@@ -103,6 +106,37 @@ fn settle_reports(asked: Reports, reports: &mut bald_args_elf::DiagnosticsArgs) 
     reports.cref &= !asked.no_cross_reference;
 }
 
+/// The files that the options name.
+struct Named<'state> {
+    root: Option<&'state Path>,
+    dirs: &'state [PathBuf],
+    read: &'state mut Vec<PathBuf>,
+    hash: &'state mut u64,
+}
+
+impl Files for Named<'_> {
+    type Error = anyhow::Error;
+
+    fn versions(&mut self, source: &Source, text: &mut Vec<CheckedText>) -> anyhow::Result<()> {
+        let places = (self.root, &self.dirs[..source.dirs]);
+        load_version_script(self.read, places, &source.path, (text, false), self.hash)
+    }
+
+    fn names(&mut self, export: &Export, list: &mut Option<DynamicList>) -> anyhow::Result<()> {
+        if let Export::List(source) = export {
+            let places = (self.root, &self.dirs[..source.dirs]);
+            load_dynamic_list(self.read, places, &source.path, list, self.hash, false)?;
+        } else {
+            bald_args_exports::add(export, list.get_or_insert_with(Default::default))?;
+        }
+        Ok(())
+    }
+
+    fn place(&mut self, order: &mut Option<Box<CliScriptOrder>>, position: usize, numbers: usize) {
+        bald_input_script::cli::push(order, position, "", (numbers, true));
+    }
+}
+
 /// Pass on what the words that `front` read ask of the diagnostics and of the list of exports.
 pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> anyhow::Result<()> {
     if state.common.args.no_warnings {
@@ -113,40 +147,19 @@ pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> an
         diagnostics.begin_fatal_warnings();
     }
     settle_reports(state.elf_link.reports, &mut state.diagnostics.args);
-    let (args, hash) = (&mut state.common.args, &mut state.common.aux_hash);
-    let (root, dynamic) = (args.chroot.as_deref(), &mut state.elf_dynamic);
-    for export in std::mem::take(&mut dynamic.exports) {
-        let export = match export {
-            Export::Definition(Definition { name, value, position, group }) => {
-                push_number(dynamic, name, value, position, group);
-                continue;
-            }
-            Export::Versions(source) => {
-                let places = (root, &state.input.lib_dirs[..source.dirs]);
-                let text = (&mut dynamic.version_text, false);
-                load_version_script(&mut args.aux_files, places, &source.path, text, hash)?;
-                continue;
-            }
-            Export::InputFormat(position) => {
-                state.script.input_format_events.push((position, false));
-                continue;
-            }
-            Export::OutputFormat(name) => {
-                state.optimization.args.oformat = None;
-                state.optimization.args.oformat_explicit = true;
-                state.common.information.output_format = Some(name);
-                continue;
-            }
-            Export::Pattern(_) | Export::Data | Export::CppNew | Export::CppTypeinfo | Export::List(_) => export,
-        };
-        dynamic.dynamic_list_explicit |= !matches!(export, Export::Data);
-        let list = &mut dynamic.args.dynamic_list;
-        if let Export::List(source) = export {
-            let places = (root, &state.input.lib_dirs[..source.dirs]);
-            load_dynamic_list(&mut args.aux_files, places, &source.path, list, hash, false)?;
-        } else {
-            bald_args_exports::add(export, list.get_or_insert_with(Default::default))?;
-        }
+    let (args, dynamic) = (&mut state.common.args, &mut state.elf_dynamic);
+    let exports = std::mem::take(&mut dynamic.exports);
+    let mut files = Named {
+        root: args.chroot.as_deref(),
+        dirs: &state.input.lib_dirs,
+        read: &mut args.aux_files,
+        hash: &mut state.common.aux_hash,
+    };
+    let formats = &mut state.script.input_format_events;
+    if let Some(name) = bald_args_tables::settle::settle(exports.iter(), &mut files, dynamic, formats)? {
+        state.optimization.args.oformat = None;
+        state.optimization.args.oformat_explicit = true;
+        state.common.information.output_format = Some(name);
     }
     Ok(())
 }

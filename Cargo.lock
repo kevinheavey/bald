@@ -614,6 +614,7 @@ dependencies = [
  "bald-args-script",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-tables",
  "bald-args-targets",
  "bald-args-threads",
  "bald-args-unresolved",
@@ -621,8 +622,10 @@ dependencies = [
  "bald-driver-options",
  "bald-env",
  "bald-error",
+ "bald-input-script",
  "bald-layout-control",
  "bald-pool-policy",
+ "bald-version-script",
 ]
 
 [[package]]
@@ -1062,7 +1065,9 @@ dependencies = [
  "bald-args-z-switches",
  "bald-call-graph-types",
  "bald-elf-types",
+ "bald-input-script",
  "bald-layout-control",
+ "bald-version-script",
 ]
 
 [[package]]

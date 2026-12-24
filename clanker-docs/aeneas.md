@@ -2592,8 +2592,11 @@ do for a covered line.
 - [CommandRequests](../verification/aeneas/CommandRequests.lean): `request` notes the options about warnings and about names to
   export, including the files of `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list`,
   and `--defsym NAME=NUMBER`, for which `options` gives the claim's definitions. After the covered words,
-  `settle_front` in `bald-args-parse-a` reads the files and passes everything on to the diagnostics, the version script,
-  `DynamicList`, the list of definitions and the settings for formats. The theorems do not cover that step. `--exclude-libs` with a list of archives and `--defsym` with
+  `settle_front` in `bald-args-parse-a` passes everything on to the diagnostics, the version script, `DynamicList`, the list
+  of definitions and the settings for formats. [CommandSettle](../verification/aeneas/CommandSettle.lean) covers
+  its loop, `bald_args_tables::settle`: after a success, `defsyms` has every `--defsym NAME=NUMBER` in order, which is what
+  `options` promises, and each version script and list of names was read once, in order. What reading a file does
+  (`Files`), and what goes to the diagnostics, stay without a theorem. `--exclude-libs` with a list of archives and `--defsym` with
   another expression still go to the other handlers.
   `Hint::parse` has 87 options that only tune the linker or choose its messages, such as `--no-copy-dt-needed-entries` and
   `--no-warn-rwx-segments`. The reference ignores them, and `set_hint` shows that they change nothing the two have in common.
