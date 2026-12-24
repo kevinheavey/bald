@@ -352,6 +352,9 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
         && (!group_libraries.passes.is_empty()
             || load_order
             || !reads.tracked.is_empty()
+            // The first archive member that defines a name an expression reads
+            // is wanted even if another name loads a later one.
+            || reads.ordinary.iter().any(|read| lazy.entry_by_name(name_hash_keys, read.name.as_bytes()).is_some())
             || !expressions.is_none_or(|p| p.externs.is_empty())
             || conditional_providers
             || !forced.is_empty()
