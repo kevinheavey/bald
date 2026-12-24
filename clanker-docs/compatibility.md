@@ -2219,8 +2219,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
 **riscv32** (`-m elf32lriscv`, `elf32lriscv_ilp32f`, `elf32lriscv_ilp32`)
 supports everything riscv64 does, with mold's RV32 differences:
 
-- `R_RISCV_32` is the pointer relocation; `R_RISCV_64` in allocated sections
-  is refused.
+- `R_RISCV_32` is the pointer relocation. A position-independent image refuses
+  `R_RISCV_64` in allocated sections against an address that moves, as LLD
+  does. GNU mode gives it an `R_RISCV_RELATIVE` for the low half, as GNU ld
+  does and glibc's configure expects, unless the loader binds the symbol.
 - Calls and tail calls within 2 KiB become `c.jal` (RV32 only) and `c.j`, as
   in GNU ld and LLD. GNU ld's relaxation to `c.lui` is not done on either; it
   only affects size.

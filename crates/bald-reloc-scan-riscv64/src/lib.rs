@@ -12,13 +12,13 @@ use bald_elf_types::{
     R_RISCV_TLSDESC_LOAD_LO12, R_RISCV_TPREL_ADD, R_RISCV_TPREL_HI20, R_RISCV_TPREL_LO12_I, R_RISCV_TPREL_LO12_S,
     SHF_WRITE, STT_GNU_IFUNC,
 };
-use bald_input_types::{FileId, FileRef, ObjectFile};
+use bald_input_types::{FileId, FileRef, ObjectFile, SectionRelocationId};
 use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{
-    GF_DYNAMIC, GF_INTERPOSABLE, GF_RELAXABLE, GF_UNDEFINED_WEAK, NarrowField, ScanInputs, ScanResult, absolute_global,
-    absolute_pc_error, check_narrow_field, pic_error, readonly_word_import,
+    GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_RELAXABLE, GF_UNDEFINED_WEAK, NarrowField, ScanInputs, ScanResult,
+    absolute_global, absolute_pc_error, check_narrow_field, pic_error, readonly_word_import,
 };
 use bald_reloc_scan_eh::scan_eh_frame;
 use bald_reloc_scan_loop::demands::Demands;
@@ -313,6 +313,22 @@ impl<const RV32: bool, const PIC: bool, const IMPORTS: bool> RelocScan for Riscv
                     return Err(tls_addend_error(s));
                 }
                 out.tls_index(s);
+            }
+            // GNU ld fills the low half of RV32's eight-byte word in a PIC
+            // image with an R_RISCV_RELATIVE, which glibc's configure needs
+            // for static PIE. LLD refuses it. The loader cannot fill a word
+            // that names a symbol, or the low half of a big-endian one.
+            R_RISCV_64
+                if RV32
+                    && PIC
+                    && alloc
+                    && !s.cx.common.lld
+                    && !s.cx.obj.big_endian
+                    && s.moves()
+                    && s.interposable().is_none()
+                    && s.flags() & GF_IFUNC == 0 =>
+            {
+                out.absolute.push(SectionRelocationId::from_usize_unchecked(s.shndx, s.index));
             }
             // lui/addi (and the store form, and a 32-bit word on RV64)
             // hold an absolute address no dynamic relocation can fill: a
