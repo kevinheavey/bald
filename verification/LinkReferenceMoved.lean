@@ -61,7 +61,9 @@ theorem Moved.refl {wrap : List ByteArray} {b : ByteArray} {f : FileInfo} (read 
     rw [read_sections read at_]
     exact at_
   refine ⟨⟨rfl,fun _ _ => rfl⟩,fun _ lt => lt,fun _ _ _ _ eq => eq,fun _ _ _ _ _ _ less => less,fun t mt lt => ⟨t,mt,lt,rfl⟩,
-    fun s ms ls => ⟨s,here s ms,rfl,?_⟩,fun r mr rel => ⟨r,mr,rel,rfl⟩,fun i s at_ => ⟨s,at_,.inl ⟨rfl,rfl,rfl,fun _ => rfl⟩⟩,
+    fun s ms ls => ⟨s,here s ms,rfl,?_⟩,
+    fun s ms _ _ t at_ => by rw [show f.sections[id s.index]? = some s from here s ms] at at_; cases at_; exact ⟨rfl,rfl,fun _ _ => ⟨fun _ _ _ _ => rfl,fun x at_ rel => ⟨x,at_,rel,rfl⟩⟩,fun _ => rfl⟩,
+    fun r mr rel => ⟨r,mr,rel,rfl⟩,fun i s at_ => ⟨s,at_,.inl ⟨rfl,rfl,rfl,fun _ => rfl⟩⟩,
     fun _ i s t gi at_ => by rw [show f.symbols[id i]? = some s from gi.1] at at_; cases at_; rfl,fun _ _ _ _ _ _ _ lt => lt,fun _ k t gk => ⟨k,t,gk,rfl⟩⟩
   unfold keeps
   simp [ls]
