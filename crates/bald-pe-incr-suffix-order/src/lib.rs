@@ -13,7 +13,10 @@
 //!
 //! COMDAT code is left out: a patch moves functions freely (a jump keeps a
 //! moved function's old address), and compilers give functions one suffix
-//! per kind of code, not a table's. Sections a reflow keeps in order (TLS,
+//! per kind of code, not a table's. Nor do MSVC's kinds of code that is not
+//! COMDAT constrain each other: its CRT has funclets (`.text$x`) in every
+//! program, which kept each function that outgrew its place from moving past
+//! them. Any other suffix, a marker's, still does. Sections a reflow keeps in order (TLS,
 //! CRT tables, recorded registries) are the caller's to leave out.
 
 use bald_cache_codec::{Cursor, write_blob, write_u64, write_usize};
@@ -187,15 +190,24 @@ fn group(runs: &[Run], out: u32, namespace: Namespace<'_>) -> (usize, usize) {
     (first, runs[first..].iter().take_while(|r| r.out == out && r.namespace == namespace).count())
 }
 
+/// Whether `cl.exe` puts code of one kind in `.text$suffix`: functions,
+/// exception funclets, and the initializers and destructors of statics.
+fn compiler_code(namespace: &[u8], suffix: &[u8]) -> bool {
+    let kind = suffix.split(|&b| b == b'$').next().unwrap_or_default();
+    namespace == b".text" && matches!(kind, b"mn" | b"x" | b"di" | b"yd")
+}
+
 /// Whether `[start, end)` in output `out` is between the runs of the lower
 /// and the higher suffixes of `namespace`.
 fn between(runs: &[Run], out: u32, name: SubsectionName<'_>, start: u64, end: u64) -> bool {
     let namespace = name.namespace();
     let suffix = name.suffix().bytes();
     let (first, count) = group(runs, out, namespace);
-    let group = &runs[first..first + count];
-    let below = group.iter().filter(|r| r.suffix.as_slice() < suffix).filter_map(|r| r.bounds).map(|b| b.1).max();
-    let above = group.iter().filter(|r| r.suffix.as_slice() > suffix).filter_map(|r| r.bounds).map(|b| b.0).min();
+    let compiled = |suffix| compiler_code(namespace.bytes(), suffix);
+    let free = compiled(suffix);
+    let group = || runs[first..first + count].iter().filter(|r| !(free && compiled(&r.suffix)));
+    let below = group().filter(|r| r.suffix.as_slice() < suffix).filter_map(|r| r.bounds).map(|b| b.1).max();
+    let above = group().filter(|r| r.suffix.as_slice() > suffix).filter_map(|r| r.bounds).map(|b| b.0).min();
     below.is_none_or(|below| start >= below) && above.is_none_or(|above| end <= above)
 }
 
@@ -367,6 +379,28 @@ mod tests {
         assert!(place(&mut runs, 1, 1, (b".data$rn", DATA), 8, 16).is_err(), "object 2's $rm follows");
         begin(&mut runs, |owner| owner == 1 || owner == 2);
         place(&mut runs, 1, 1, (b".data$rn", DATA), 8, 16).unwrap();
+    }
+
+    #[test]
+    fn compiled_code_passes_other_compiled_code_but_no_marker() {
+        const CODE: u32 = 0x6000_0020;
+        let mut recorder = Recorder::default();
+        recorder.note(0, 1, b".text$mn", CODE, 0, 8);
+        recorder.note(1, 1, b".text$mn$00", CODE, 8, 8);
+        recorder.note(1, 1, b".text$x", CODE, 16, 8);
+        recorder.note(1, 1, b".text$yd", CODE, 24, 8);
+        let mut runs = recorder.runs();
+        begin(&mut runs, |owner| owner == 0);
+        place(&mut runs, 0, 1, (b".text$mn", CODE), 64, 72).unwrap();
+        assert!(place(&mut runs, 2, 1, (b".text$n", CODE), 72, 80).is_err(), "a marker keeps its order");
+
+        let mut recorder = Recorder::default();
+        recorder.note(0, 1, b".text$mn", CODE, 0, 8);
+        recorder.note(1, 1, b".text$n", CODE, 8, 8);
+        recorder.note(1, 1, b".text$x", CODE, 16, 8);
+        let mut runs = recorder.runs();
+        assert!(place(&mut runs, 0, 1, (b".text$mn", CODE), 64, 72).is_err(), "past a marker");
+        assert!(place(&mut runs, 0, 1, (b".text$x", CODE), 4, 6).is_err(), "before a marker");
     }
 
     #[test]

@@ -15,9 +15,13 @@ function Ask([scriptblock]$What) {
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $version = (& $vswhere -latest -products * -property installationVersion).Split('.')[0]
+# The first start on a machine asks for settings, and aborts what COM asks for.
+$devenv = & $vswhere -latest -products * -property productPath
+Start-Process $devenv -ArgumentList '/ResetSettings', 'General', '/Command', 'File.Exit' -Wait
 $dte = New-Object -ComObject "VisualStudio.DTE.$version.0"
 try {
     Ask { $dte.SuppressUI = $true }
+    Ask { $dte.MainWindow.Visible = $true }
     # Opening a program makes a solution whose only project it is.
     Ask { $dte.Solution.Open($Image) }
     foreach ($stop in ($Stops | ConvertFrom-Json)) {
