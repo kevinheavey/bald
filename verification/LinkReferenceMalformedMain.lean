@@ -36,6 +36,7 @@ def reasons (b : ByteArray) (f : FileInfo) : List (String × Bool) :=
    ("localCommon",f.symbols.toList.zipIdx.any fun (s,i) => i != 0 && s.binding == 0 && LinkIndex.isCommon s.sect),
    ("slim",(f.symbols.toList.any fun s => s.name == LinkReserved.ascii "__gnu_lto_slim") &&
      all.any fun t => LinkFinish.hasPrefix (label b f t) ".gnu.lto_"),
+   ("order",all.any fun s => s.flags &&& 0x80 != 0 && decide (f.sections.size ≤ s.link)),
    ("target",tables.any fun r => r.info == 0 || f.sections[r.info]?.all unwritten),
    ("shared",tables.any fun r => tables.any fun s => r.index != s.index && r.info == s.info),
    ("unlinked",tables.any fun r => r.link != f.table),
@@ -64,7 +65,7 @@ private theorem restored_of {s} (h : Restored s) : restored s = true := by
 theorem reasons_sound {b f n} (h : (n,true) ∈ reasons b f) : Malformed b f := by
   simp only [reasons,List.mem_cons,List.not_mem_nil,or_false,Prod.mk.injEq] at h
   rcases h with ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ |
-    ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ <;> replace h := h.symm
+    ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ <;> replace h := h.symm
   · exact .huge (of_decide_eq_true h)
   · exact .marked (by simpa using h)
   · obtain ⟨some_,h⟩ := Bool.and_eq_true_iff.mp h
@@ -98,6 +99,9 @@ theorem reasons_sound {b f n} (h : (n,true) ∈ reasons b f) : Malformed b f := 
     obtain ⟨s,mem,bad⟩ := List.any_eq_true.mp h
     obtain ⟨t,mem',named⟩ := List.any_eq_true.mp h'
     exact .slim (Array.mem_toList_iff.mp mem) (by simpa using bad) (Array.mem_toList_iff.mp mem') named
+  · obtain ⟨s,mem,bad⟩ := List.any_eq_true.mp h
+    simp only [Bool.and_eq_true,bne_iff_ne,decide_eq_true_eq] at bad
+    exact .order (Array.mem_toList_iff.mp mem) bad.1 bad.2
   · obtain ⟨r,mem,bad⟩ := List.any_eq_true.mp h
     obtain ⟨mem,kind⟩ := List.mem_filter.mp mem
     exact .target (Array.mem_toList_iff.mp mem) kind (by simpa using bad)
