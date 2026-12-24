@@ -89,6 +89,7 @@ pub fn try_walk(
     anchors: &[i64],
     options: WalkOptions<'_>,
 ) -> anyhow::Result<PassResult> {
+    let by_command = bald_layout_script_empty::headers::by_command(outputs);
     bald_layout_script_walk::one_pass(
         outputs,
         &mut [],
@@ -97,7 +98,7 @@ pub fn try_walk(
             reserved_loads: 0,
             empty_retention: Default::default(),
             layout: ScriptLayoutInputs {
-                by_command: &[],
+                by_command: &by_command,
                 early_defined: None,
                 sections: script,
                 order,

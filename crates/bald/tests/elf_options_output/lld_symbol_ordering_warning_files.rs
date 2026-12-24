@@ -32,3 +32,41 @@ fn ordering_warnings_name_their_files() {
         assert!(stderr.lines().any(|line| line.ends_with(warning)), "{warning}: {stderr}");
     }
 }
+
+/// Past a few names the referring files are remembered, not searched for again.
+#[test]
+fn many_undefined_names_warn_with_their_first_file() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let calls = |names: std::ops::Range<usize>| names.map(|i| format!("call u{i}@PLT\n")).collect::<String>();
+    // The last file refers to every name, the ones before it to some.
+    let mut objects = Vec::new();
+    for (name, calls) in [("a", calls(20..30)), ("b", calls(10..25)), ("c", calls(0..40))] {
+        let text = format!(".globl f{name}\nf{name}: {calls}.section .note.GNU-stack,\"\",@progbits\n");
+        objects.push(t.object(&format!("{name}.s"), &text));
+    }
+    let names: Vec<usize> = (0..40).map(|i| i * 7 % 40).collect();
+    let order = t.write("order.txt", names.iter().map(|i| format!("u{i}\n")).collect::<String>());
+    let output = command_in(bald_test_support_base::bald_bfd_executable(), t.path("x").parent().unwrap())
+        .args(["-flavor", "ld.lld", "-shared", "-o", "out"])
+        .args(&objects)
+        .arg(format!("--symbol-ordering-file={}", order.display()))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let warnings: Vec<_> = stderr.lines().map(|line| line.rsplit('/').next().unwrap()).collect();
+    let expected: Vec<_> = names
+        .iter()
+        .map(|&i| {
+            let file = if (20..30).contains(&i) {
+                'a'
+            } else if (10..20).contains(&i) {
+                'b'
+            } else {
+                'c'
+            };
+            format!("{file}.o: unable to order undefined symbol: u{i}")
+        })
+        .collect();
+    assert_eq!(warnings, expected, "{stderr}");
+}

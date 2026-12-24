@@ -3,6 +3,7 @@
 //! names in enough libraries are answered from an index instead.
 #![forbid(unsafe_code)]
 pub mod mention;
+pub mod request;
 use bald_dso_definitions::{DsoSym, name_hash};
 use bald_dynamic::{SharedObject, first_definition};
 use rayon::prelude::*;

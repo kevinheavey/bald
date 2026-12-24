@@ -225,3 +225,54 @@ fn thin_link_rejects_a_corrupt_symbol_table() {
     }
     assert_eq!(output.status.code(), Some(42), "{:?}: {}", output.status, String::from_utf8_lossy(&output.stderr));
 }
+
+/// libLTO destroys a code generator's private context before the linker
+/// whose map of metadata points into it. C++ classes with debug information
+/// fill that map, and Xcode's libLTO crashed on an Intel Mac for them.
+#[test]
+fn classes_with_debug_information_survive_the_generator() {
+    const CHILD: &str = "BALD_TEST_LTO_CLASS_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "classes_with_debug_information_survive_the_generator", "--nocapture"])
+            .env(CHILD, "1")
+            // Make glibc overwrite what is freed, with a byte that LLVM
+            // takes for metadata it has to stop tracking.
+            .env("MALLOC_PERTURB_", "7")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}: {}", output.status, String::from_utf8_lossy(&output.stderr));
+        return;
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let Some((lib, tools)) = sdk() else {
+        eprintln!("skipping: LLVM SDK unavailable");
+        return;
+    };
+    let module = |name: &str| {
+        let body = format!(
+            r#"define i32 @{name}() !dbg !5 {{ ret i32 0, !dbg !9 }}
+!llvm.dbg.cu = !{{!0}}
+!llvm.module.flags = !{{!2, !3}}
+!0 = distinct !DICompileUnit(language: DW_LANG_C_plus_plus, file: !1, emissionKind: FullDebug, retainedTypes: !4)
+!1 = !DIFile(filename: "{name}.cc", directory: "/")
+!2 = !{{i32 2, !"Debug Info Version", i32 3}}
+!3 = !{{i32 2, !"Dwarf Version", i32 4}}
+!4 = !{{!8}}
+!5 = distinct !DISubprogram(name: "{name}", file: !1, line: 1, type: !6, unit: !0, spFlags: DISPFlagDefinition)
+!6 = !DISubroutineType(types: !7)
+!7 = !{{!8}}
+!8 = distinct !DICompositeType(tag: DW_TAG_class_type, name: "C", file: !1, line: 1, size: 32, elements: !10, identifier: "_ZTS1C")
+!9 = !DILocation(line: 1, scope: !5)
+!10 = !{{!11}}
+!11 = !DIDerivedType(tag: DW_TAG_member, name: "n", scope: !8, file: !1, line: 1, baseType: !12, size: 32)
+!12 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+"#
+        );
+        bitcode(directory.path(), &tools, name, &body, false)
+    };
+    let (a, b) = (module("a"), module("b"));
+    for _ in 0..4 {
+        assert!(!compile(&lib, &[&a, &b], &[b"_a", b"_b"], options(), None).unwrap().is_empty());
+    }
+}

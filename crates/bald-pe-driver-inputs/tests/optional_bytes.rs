@@ -50,6 +50,10 @@ fn object_roots_include_plain_object_definitions_only() {
     bald_test_support_par::par(|par| {
         // GNU ld's `-u` roots a definition in a plain object...
         assert_eq!(optional_includes(par, (&roots, &roots), &[], &inputs).unwrap(), [b"defined".to_vec()]);
+        // ...however many it names...
+        let mut many = vec![b"other".as_slice(); 40];
+        many.extend(roots);
+        assert_eq!(optional_includes(par, (&many, &many), &[], &inputs).unwrap(), [b"defined".to_vec()]);
         // ...where /includeoptional considers library members only.
         assert!(optional_includes(par, (&roots, &[]), &[], &inputs).unwrap().is_empty());
     });

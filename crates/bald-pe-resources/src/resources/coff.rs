@@ -4,7 +4,7 @@
 //! https://learn.microsoft.com/en-us/windows/win32/menurc/resourceheader
 //! https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#the-rsrc-section
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_pe_resource_values::names::{EncounterOrder, Name, gnu_merged, ordered};
+use bald_pe_resource_values::names::{EncounterOrder, GnuNames, Name, ordered};
 use bald_pe_resources_read::{Resource, align4, res_resources};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -119,6 +119,8 @@ pub(super) fn object<'a>(
     let mut string_order = EncounterOrder::default();
     let mut type_sources = BTreeMap::new();
     let merge_types = gnu && sources.len() > 1;
+    let mut gnu_types = GnuNames::default();
+    let mut gnu_names = BTreeMap::<Name, GnuNames>::new();
     let mut next_data = 0;
     let manifest = |r: &Resource<'_>| r.typ == Name::Id(24) && r.name == Name::Id(1);
     let nondefault = gnu && sources.iter().any(|(_, rs)| rs.iter().any(|r| manifest(r) && r.language != 0));
@@ -127,7 +129,7 @@ pub(super) fn object<'a>(
         for mut resource in resources {
             // GNU ld merges names that differ only in case, as it orders them.
             if merge_types {
-                resource.typ = gnu_merged(&types, resource.typ);
+                resource.typ = gnu_types.merged(resource.typ);
             }
             let typ = resource.typ.clone();
             if ignore_default && resource.language == 0 && resource.typ == Name::Id(24) && resource.name == Name::Id(1)
@@ -152,8 +154,12 @@ pub(super) fn object<'a>(
                 && resource.name == Name::Id(1)
                 && resource.language == 0;
             let string_table = gnu && resource.typ == Name::Id(6);
+            let name = if merge_types {
+                gnu_names.entry(typ.clone()).or_default().merged(resource.name)
+            } else {
+                resource.name
+            };
             let names = types.entry(typ).or_default();
-            let name = if merge_types { gnu_merged(names, resource.name) } else { resource.name };
             let languages = names.entry(name).or_default();
             match languages.entry(resource.language) {
                 std::collections::btree_map::Entry::Vacant(slot) => {

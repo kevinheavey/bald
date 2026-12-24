@@ -7,29 +7,52 @@ use bald_macho_types::{RelocationInfo, Segment};
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 
-/// A line table's rows by address in the object, `None` past a sequence's end.
-type Rows = Vec<(u64, Option<String>)>;
+/// An object's line table.
+#[derive(Default)]
+struct Rows {
+    files: Vec<String>,
+    /// Each row's file and line by address in the object, `None` past a
+    /// sequence's end.
+    lines: Vec<(u64, Option<(usize, u64)>)>,
+}
 type Reader<'a> = gimli::EndianSlice<'a, gimli::LittleEndian>;
 
 pub struct Places<'a> {
     objects: &'a [MachoObject<'a>],
     demangle: bool,
-    /// Each object's rows, read on its first mention.
+    /// Each object's rows and symbols, read on its first mention.
     rows: FxHashMap<usize, Rows>,
+    starts: FxHashMap<usize, Vec<Start>>,
 }
 
 impl<'a> Places<'a> {
     pub fn new(objects: &'a [MachoObject<'a>], demangle: bool) -> Self {
-        Self { objects, demangle, rows: FxHashMap::default() }
+        Self { objects, demangle, rows: FxHashMap::default(), starts: FxHashMap::default() }
     }
 
     /// `offset` in an object's section, as ld64.lld names it after
     /// `>>> referenced by `.
     pub fn reference(&mut self, object: usize, section: usize, offset: u64) -> String {
-        let place = location(&self.objects[object], section, offset, self.demangle);
+        let place = self.location(object, section, offset);
         match self.source(object, section, offset) {
             Some(source) => format!("{source}\n>>>               {place}"),
             None => place,
+        }
+    }
+
+    /// `file:(symbol _name+0x4)`, or the section when no symbol is around it.
+    fn location(&mut self, object: usize, section: usize, offset: u64) -> String {
+        let starts = self.starts.entry(object).or_insert_with(|| starts(&self.objects[object]));
+        let object = &self.objects[object];
+        let input = &object.sections[section];
+        let address = input.addr.wrapping_add(offset);
+        match around(starts, section, address) {
+            Some(index) => {
+                let symbol = &object.symbols[index];
+                let name = diagnostic_symbol(object.sym_name(symbol), self.demangle);
+                format!("{}:(symbol {name}+{:#x})", object.name, address - symbol.n_value)
+            }
+            None => format!("{}:({},{}+{offset:#x})", object.name, input.segname, input.sectname),
         }
     }
 
@@ -52,33 +75,37 @@ impl<'a> Places<'a> {
         let input = &self.objects[object];
         let rows = self.rows.entry(object).or_insert_with(|| rows(input).unwrap_or_default());
         let address = input.sections[section].addr.checked_add(offset)?;
-        let row = rows.partition_point(|&(start, _)| start <= address).checked_sub(1);
-        row.and_then(|row| rows[row].1.clone()).or_else(|| {
+        let row = rows.lines.partition_point(|&(start, _)| start <= address).checked_sub(1);
+        let line = row.and_then(|row| rows.lines[row].1);
+        line.map(|(file, line)| shown(&rows.files[file], &format!(":{line}"))).or_else(|| {
             bald_macho_sans_debug::source_path(|name| dwarf_section(input, name)).map(|path| shown(&path, ""))
         })
     }
 }
 
-/// `file:(symbol _name+0x4)`, or the section when no symbol is around it.
-pub fn location(object: &MachoObject<'_>, section: usize, offset: u64, demangle: bool) -> String {
-    let input = &object.sections[section];
-    let address = input.addr.wrapping_add(offset);
+/// A symbol's section, address, whether it is external, and index.
+type Start = (usize, u64, bool, usize);
+
+/// The symbols of `object` that a place is named after, in order.
+fn starts(object: &MachoObject<'_>) -> Vec<Start> {
     // Assembler-made labels (`ltmp0`, `L...`) say less than a name beside them.
     let label = |name: &[u8]| name.starts_with(b"ltmp") || name.starts_with(b"L");
-    let around = (object.symbols.iter().zip(&object.sym_sect))
-        .filter(|(symbol, home)| {
-            !symbol.is_stab() && symbol.is_defined_sect() && home.index() == section && symbol.n_value <= address
+    let mut starts: Vec<Start> = (object.symbols.iter().zip(&object.sym_sect).enumerate())
+        .filter(|(_, (symbol, _))| {
+            let name = object.sym_name(symbol);
+            !symbol.is_stab() && symbol.is_defined_sect() && !name.is_empty() && !label(name)
         })
-        .map(|(symbol, _)| (symbol, object.sym_name(symbol)))
-        .filter(|(_, name)| !name.is_empty() && !label(name))
-        .max_by_key(|(symbol, _)| (symbol.n_value, symbol.is_ext()));
-    match around {
-        Some((symbol, name)) => {
-            let name = diagnostic_symbol(name, demangle);
-            format!("{}:(symbol {name}+{:#x})", object.name, address - symbol.n_value)
-        }
-        None => format!("{}:({},{}+{offset:#x})", object.name, input.segname, input.sectname),
-    }
+        .map(|(index, (symbol, section))| (section.index(), symbol.n_value, symbol.is_ext(), index))
+        .collect();
+    starts.sort_unstable();
+    starts
+}
+
+/// The last of `starts` at or before `address` in `section`.
+fn around(starts: &[Start], section: usize, address: u64) -> Option<usize> {
+    let after = starts.partition_point(|&(home, start, ..)| (home, start) <= (section, address));
+    let &(home, .., index) = starts.get(after.checked_sub(1)?)?;
+    (home == section).then_some(index)
 }
 
 /// As ld64.lld: a file's name, then its path if it has one.
@@ -133,7 +160,8 @@ impl Overflows {
         overflows.sort_by_key(|overflow| overflow.section);
         let total = overflows.len() + usize::from(failure.is_some());
         let limit = if limit == 0 { usize::MAX } else { limit };
-        let messages = overflows.iter().map(|overflow| overflow.message(objects, demangle));
+        let mut places = Places::new(objects, demangle);
+        let messages = overflows.iter().map(|overflow| overflow.message(&mut places));
         let mut messages: Vec<String> = messages.chain(failure.map(|error| format!("{error:#}"))).take(limit).collect();
         if total > limit {
             let dropped = total - limit;
@@ -146,10 +174,10 @@ impl Overflows {
 
 impl Overflow {
     /// The function the relocation is in, and the symbol it refers to.
-    fn message(&self, objects: &[MachoObject<'_>], demangle: bool) -> String {
+    fn message(&self, places: &mut Places<'_>) -> String {
         let Self { section: (object, section), relocation, what } = self;
-        let object = &objects[object.index()];
-        let place = location(object, section.index(), relocation.r_address as u64, demangle);
+        let place = places.location(object.index(), section.index(), relocation.r_address as u64);
+        let (object, demangle) = (&places.objects[object.index()], places.demangle);
         let target = object.symbols.get(relocation.symbolnum() as usize).filter(|_| relocation.is_extern());
         let target = target
             .map(|symbol| format!("; references {}", diagnostic_symbol(object.sym_name(symbol), demangle)))
@@ -181,23 +209,31 @@ fn rows(object: &MachoObject<'_>) -> Option<Rows> {
         debug_str_offsets: gimli::DebugStrOffsets::from(section("__debug_str_offs")),
         ..Default::default()
     };
-    let mut rows = Vec::new();
+    let mut rows = Rows::default();
     let mut units = dwarf.units();
     while let Ok(Some(header)) = units.next() {
         let Ok(unit) = dwarf.unit(header) else { continue };
         let Some(program) = unit.line_program.clone() else { continue };
         let mut program_rows = program.rows();
+        let mut known: FxHashMap<u64, usize> = FxHashMap::default();
         while let Ok(Some((header, row))) = program_rows.next_row() {
             let line = row.line().filter(|_| !row.end_sequence());
-            let source = line.zip(row.file(header)).and_then(|(line, file)| {
-                let name = text(&dwarf, &unit, file.path_name())?;
-                Some(shown(&name, &format!(":{line}")))
+            let source = line.and_then(|line| {
+                let file = match known.get(&row.file_index()) {
+                    Some(&file) => file,
+                    None => {
+                        rows.files.push(text(&dwarf, &unit, row.file(header)?.path_name())?);
+                        known.insert(row.file_index(), rows.files.len() - 1);
+                        rows.files.len() - 1
+                    }
+                };
+                Some((file, line.get()))
             });
-            rows.push((row.address(), source));
+            rows.lines.push((row.address(), source));
         }
     }
     // At one address the last row holds: a sequence can start where another ends.
-    rows.sort_by_key(|&(address, ref source)| (address, source.is_some()));
+    rows.lines.sort_by_key(|&(address, source)| (address, source.is_some()));
     Some(rows)
 }
 
@@ -207,4 +243,30 @@ fn text<'a>(
     value: gimli::AttributeValue<Reader<'a>>,
 ) -> Option<String> {
     dwarf.attr_string(unit, value).ok().map(|text| String::from_utf8_lossy(text.slice()).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Start, around};
+
+    #[test]
+    fn the_symbol_around_an_address_is_the_one_a_scan_finds() {
+        let mut seed = 7u64;
+        let mut next = |below: u64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) % below
+        };
+        for _ in 0..500 {
+            let table: Vec<Start> =
+                (0..next(12) as usize).map(|index| (next(3) as usize, next(8), next(2) == 0, index)).collect();
+            let mut starts = table.clone();
+            starts.sort_unstable();
+            for (section, address) in (0..4).flat_map(|section| (0..10).map(move |address| (section, address))) {
+                let scan = (table.iter())
+                    .filter(|&&(home, start, ..)| home == section && start <= address)
+                    .max_by_key(|&&(_, start, external, _)| (start, external));
+                assert_eq!(around(&starts, section, address), scan.map(|&(.., index)| index), "{table:?}");
+            }
+        }
+    }
 }

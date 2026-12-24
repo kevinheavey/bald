@@ -35,6 +35,59 @@ pub fn exported_spelling(files: &[FileRef], resolution: &Resolution, gidx: Globa
     }
     gidx
 }
+/// The default versions (`name@@version`) in the objects that have any. An
+/// object's names are read on the first question about it.
+pub struct DefaultVersions<'a, 'link> {
+    files: &'a [FileRef<'link>],
+    resolution: &'a Resolution<'link>,
+    /// By file and unversioned name, the symbols in index order.
+    symbols: FxHashMap<usize, FxHashMap<&'link [u8], Vec<usize>>>,
+}
+
+impl<'a, 'link> DefaultVersions<'a, 'link> {
+    pub fn new(files: &'a [FileRef<'link>], resolution: &'a Resolution<'link>) -> Self {
+        Self { files, resolution, symbols: FxHashMap::default() }
+    }
+
+    /// An exported default version of this particular symbol, rather than a
+    /// different versioned name that happens to live in the same object.
+    pub fn alias(&mut self, id: GlobalId) -> Option<GlobalId> {
+        let global = &self.resolution.globals[id.index()];
+        let Definition::Section(def) = global.def else {
+            return None;
+        };
+        let file = self.files[def.file.index()];
+        if !file.versioned_globals {
+            return None;
+        }
+        let symbol = &file.symbols[def.sym.index()];
+        let versions = self.symbols.entry(def.file.index()).or_insert_with(|| default_versions(file));
+        versions.get(global.name())?.iter().find_map(|&index| {
+            let candidate = &file.symbols[index];
+            (candidate.st_shndx == symbol.st_shndx && candidate.st_value == symbol.st_value)
+                .then(|| self.resolution.lookup_idx(file.sym_name(candidate)))
+                .flatten()
+        })
+    }
+}
+
+fn default_versions<'link>(file: FileRef<'link>) -> FxHashMap<&'link [u8], Vec<usize>> {
+    let mut versions: FxHashMap<&[u8], Vec<usize>> = FxHashMap::default();
+    for (index, symbol) in file.symbols.iter().enumerate().skip(file.first_global) {
+        let name = file.sym_name(symbol);
+        let Some(first) = bald_byte_search::find(b'@', name).filter(|_| !symbol.is_undef()) else {
+            continue;
+        };
+        // A name may itself contain `@@`: each one can end the unversioned name.
+        for at in first..name.len().saturating_sub(2) {
+            if name[at..].starts_with(b"@@") {
+                versions.entry(&name[..at]).or_default().push(index);
+            }
+        }
+    }
+    versions
+}
+
 /// A declared output version alone does not bind an unloaded provider's reference.
 pub fn lookup_export(
     resolution: &Resolution<'_>,

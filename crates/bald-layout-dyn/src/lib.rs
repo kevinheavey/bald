@@ -325,7 +325,7 @@ pub fn build_dynamic_shape(
         dynamic.metadata().is_some(),
         dynamic.preemptible(),
         (&global_flags, &iplt),
-        &abs64_sites,
+        (0, &abs64_sites),
         pic,
         relr.enabled,
         (&outsecs.secs, placements),

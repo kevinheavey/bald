@@ -77,6 +77,77 @@ pub fn write_dynamic_inputs<'link>(
     write_dynamic_impl::<true>(par, out, files, resolution, layout, dynamic)
 }
 
+/// [`write_dynamic_inputs`] when only `sources` of the files have sites. A
+/// script can claim the relocations of each input section on its own, so this
+/// visits just those files instead of making a pass over all of them.
+#[cold]
+pub fn write_dynamic_sources<'link>(
+    par: &Par,
+    out: &mut ImageMut<'_>,
+    files: &[FileRef<'link>],
+    resolution: &Resolution<'link>,
+    layout: RelocationLayout<'_, 'link>,
+    dynamic: RelocationInfo<'_>,
+    sources: &[usize],
+) -> Result<()> {
+    let Some(rela_dyn) = dynamic.rela_dyn_sec.map(|id| &layout.outsecs[id]).filter(|section| !section.is_nobits())
+    else {
+        return Ok(());
+    };
+    let empty = bald_aarch64_memtag::relocations::Tags::default();
+    let relr = dynamic.relr_dyn_sec.is_some();
+    let tags = dynamic.memtag.filter(|_| relr).unwrap_or(&empty);
+    let mut runs: Vec<FileRelocations> = Vec::with_capacity(sources.len());
+    for &file in sources {
+        let object = &files[file];
+        runs.push(if !layout.pie {
+            let symbolic = non_pie_file_symbolic(file, object, resolution, layout, dynamic)?;
+            FileRelocations { relative: Vec::new(), cet: (), symbolic, irelative: Vec::new(), tp_words: Vec::new() }
+        } else if tags.is_empty() {
+            pie_file_relocations::<_, false>(file, object, resolution, layout, dynamic, relr, tags, files)?
+        } else {
+            pie_file_relocations::<_, true>(file, object, resolution, layout, dynamic, relr, tags, files)?
+        });
+    }
+    let stride = layout.arch.reloc_entry_size() as usize;
+    let mut offset = rela_dyn.offset.get() as usize;
+    let mut rest = offset + dynamic.relacount as usize * stride;
+    put_relocation_runs(par, out, layout, &runs, &mut offset)?;
+    bald_output_record_copy::coverage::check_end((rela_dyn.offset.get(), dynamic.relacount, stride), offset)?;
+    let mut put = |r_offset, symbol: u32, kind: u32, r_addend| {
+        layout.put(out, &mut rest, Rela { r_offset, r_info: (u64::from(symbol) << 32) | u64::from(kind), r_addend })
+    };
+    for &(address, global, kind, addend) in runs.iter().flat_map(|run| &run.symbolic) {
+        let symbol = match global {
+            u32::MAX => 0,
+            _ if global == u32::MAX - 1 => {
+                dynamic.unaligned_base.internal_context("missing load-bias dynamic symbol")?.get()
+            }
+            _ => {
+                let id = GlobalId::from_u32(global);
+                let name = || String::from_utf8_lossy(resolution.globals[id.index()].name());
+                let missing = || format!("internal error: a dynamic relocation names `{}`, not in .dynsym", name());
+                dynamic.dynsym_map.get(id).with_internal_context(missing)?.get()
+            }
+        };
+        put(address, symbol, unaligned_type(layout.arch, layout.lld, address, kind), addend)?;
+    }
+    for &(address, value) in runs.iter().flat_map(|run| &run.tp_words) {
+        put(address, 0, r_tpoff64(layout.arch), value)?;
+    }
+    if let Some(sites) = layout.auth_data_sites {
+        write_auth_data::<false>(out, files, resolution, layout, dynamic, sites, &mut rest)?;
+    }
+    let ifunc = if layout.arch == Arch::Ppc64V1 { bald_elf_ppc64::R_PPC64_IRELATIVE } else { r_irelative(layout.arch) };
+    for (address, r_addend) in runs.iter().flat_map(|run| run.irelative.iter().copied()) {
+        layout.put(out, &mut rest, Rela { r_offset: address, r_info: u64::from(ifunc), r_addend })?;
+    }
+    if let Some(sites) = layout.auth_data_sites {
+        write_auth_data::<true>(out, files, resolution, layout, dynamic, sites, &mut rest)?;
+    }
+    Ok(())
+}
+
 fn write_dynamic_impl<'link, const INPUT_ONLY: bool>(
     par: &Par,
     out: &mut ImageMut<'_>,

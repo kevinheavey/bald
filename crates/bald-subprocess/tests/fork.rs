@@ -56,6 +56,18 @@ fn main() {
             drop(bald_subprocess::fork_early_exit(out).unwrap());
             std::process::exit(19);
         }
+        // A process forked from the link outlives it and keeps the pipe:
+        // here until the test closes its end of standard input.
+        #[cfg(target_os = "linux")]
+        Ok("held") => {
+            let _done = bald_subprocess::fork_early_exit(out).unwrap();
+            // SAFETY: this process has one thread.
+            if matches!(unsafe { nix::unistd::fork() }, Ok(nix::unistd::ForkResult::Child)) {
+                let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+                bald_process_lifetime::unix::exit_now(0);
+            }
+            bald_process_lifetime::unix::exit_now(23);
+        }
         // The parent must release its copy of a lock before waiting for
         // the child. Otherwise an execed tool cannot acquire it.
         Ok("lock") => {
@@ -108,9 +120,10 @@ fn main() {
             std::process::Command::new(std::env::current_exe().unwrap()).env(CHILD, "realtime").status().unwrap();
         assert_eq!(status.signal(), Some(libc::SIGRTMAX()));
     }
+    let (stdin, _open) = std::io::pipe().unwrap();
     let run = |mode: &str| {
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command.env(CHILD, mode);
+        command.env(CHILD, mode).stdin(stdin.try_clone().unwrap());
         // A build tool that ignores SIGCHLD passes that disposition on
         // through exec, and the kernel then reaps the link process itself:
         // the waiting parent cannot read its exit status. A failed link
@@ -127,6 +140,8 @@ fn main() {
     assert_eq!(run("alone"), Some(3), "a failed link fails when SIGCHLD is ignored");
     assert_eq!(run("threaded"), Some(4), "a process with other threads does not fork");
     assert_eq!(run("success"), Some(0), "the completion byte releases the parent before teardown");
+    #[cfg(target_os = "linux")]
+    assert_eq!(run("held"), Some(23), "a process that holds the pipe does not keep the parent waiting");
     // The released process is orphaned: adopt it to see how it ends.
     #[cfg(target_os = "linux")]
     {
@@ -139,7 +154,7 @@ fn main() {
     assert_eq!(run("drop"), Some(19), "closing the writer does not signal success");
     assert_eq!(run("signal"), Some(128 + libc::SIGKILL), "a signaled child reports the shell status");
     assert_eq!(run("lock"), Some(27), "the parent releases its copy of the recording lock");
-    println!("fork: {} checks passed", 6 + 2 * usize::from(cfg!(target_os = "linux")));
+    println!("fork: {} checks passed", 6 + 3 * usize::from(cfg!(target_os = "linux")));
 }
 
 #[cfg(not(unix))]

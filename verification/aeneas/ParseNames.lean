@@ -11,7 +11,7 @@ open bald_input_facts.member (GsymMeta)
 open bald_input_parse_tables (SymbolTables)
 
 /-- Where the rows come from: a relink cache, the scan of an archive, or the hash of each name. -/
-inductive Metas (keys : bald_input_name.NameHashKeys (σ := σ)) (t : SymbolTables (σ := σ)) (lookup : CacheLookup)
+inductive Metas (keys : bald_input_name.NameHashKeys (σ := σ)) (t : SymbolTables) (lookup : CacheLookup)
     (scanned : Option (Slice GsymMeta)) (m : Slice GsymMeta) : Prop
   | cached {c} : lookup.tables = some c → m = c.globals → Metas keys t lookup scanned m
   | scanned : lookup.tables = none → scanned = some m → m.val.length = (t.symbols.val.drop t.first_global.val).length → Metas keys t lookup scanned m

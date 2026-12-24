@@ -12,7 +12,7 @@ use bald_elf_types::Arch;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_bounds::Bound;
 use bald_layout_script_state::ObjSym;
-use bald_layout_types::DynInfo;
+use bald_layout_types::{CopyRelocation, DynInfo};
 use bald_resolve_types::{Definition, Resolution};
 use bald_script_sections::Sections;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -32,13 +32,24 @@ pub fn add(
     symbols: &mut FxHashMap<Vec<u8>, ObjSym>,
 ) {
     let metadata = &dynamic.metadata;
+    let copies = &metadata.copies;
+    let index = std::cell::OnceCell::new();
+    let copy = |global| {
+        if copies.len() <= 16 {
+            return copies.iter().find(|copy| copy.global == global).copied();
+        }
+        // The first copy of a name counts, so later ones go in before it.
+        let index: &FxHashMap<_, CopyRelocation> =
+            index.get_or_init(|| copies.iter().rev().map(|&copy| (copy.global, copy)).collect());
+        index.get(&global).copied()
+    };
     let storage = |name: &[u8]| {
         let global = resolution.lookup_idx(name)?;
         let Definition::Dynamic { weak, source, .. } = resolution.globals[global.index()].def else {
             return None;
         };
         dynamic
-            .link_storage(global, weak && (metadata.lld || source.dso().is_none()), &section)
+            .link_storage(global, weak && (metadata.lld || source.dso().is_none()), copy, &section)
             .map(|(sec, off)| ObjSym::Output(sec, off))
     };
     if !metadata.lld {

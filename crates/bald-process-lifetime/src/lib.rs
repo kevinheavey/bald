@@ -1,5 +1,7 @@
 use std::mem::ManuallyDrop;
 
+#[cfg(any(unix, windows))]
+pub mod child;
 #[cfg(target_os = "linux")]
 pub mod fault;
 #[cfg(unix)]

@@ -25,6 +25,8 @@ pub struct DynamicRelocCounts {
     /// warns that the loader may call the resolver before relocating text.
     pub ifunc_textrel: bool,
 }
+/// Count the relocations at `abs64_sites`, which has the sites of `first` and
+/// the files after it.
 #[expect(clippy::too_many_arguments)]
 pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>(
     par: &bald_par::Par,
@@ -33,7 +35,7 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
     dynamic_present: bool,
     preemptible: &GlobalSet,
     (global_flags, iplt): (&[u8], &bald_iplt_table::IpltTable),
-    abs64_sites: &[Vec<SectionRelocationId>],
+    (first, abs64_sites): (usize, &[Vec<SectionRelocationId>]),
     pic: bool,
     pack_relr: bool,
     placed: (&[OutputSection], &[&mut [Placement]]),
@@ -58,10 +60,12 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
     let per_file: Vec<DynamicRelocCounts> = {
         par_collect_ok(
             par,
-            par.iter(files).enumerate().map(|(file_idx, object)| -> Result<DynamicRelocCounts> {
+            par.iter(abs64_sites).enumerate().map(|(at, sites)| -> Result<DynamicRelocCounts> {
+                let file_idx = first + at;
+                let object = &files[file_idx];
                 let mut counts = DynamicRelocCounts::default();
                 // The scanner groups sites by section; resolve its shared coordinates once.
-                for run in abs64_sites[file_idx].chunk_by(|a, b| a.section() == b.section()) {
+                for run in sites.chunk_by(|a, b| a.section() == b.section()) {
                     let section = run[0].section();
                     let placement = &placed.1[file_idx][section.index()];
                     let relas = object.relas_for(section.index())?;
@@ -227,7 +231,7 @@ pub fn without_textrel(
         true,
         preemptible,
         binding,
-        abs64_sites,
+        (0, abs64_sites),
         pic,
         pack_relr,
         placed,

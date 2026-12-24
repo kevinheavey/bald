@@ -276,6 +276,13 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
                     if !relocatable { name } else { orphan_output_name(obj.name, in_name, false, opts.mode.lld()) };
                 priority = bald_layout_bin_names::is_init_priority_output(init_name, opts.mode.lld());
             }
+            // The loader finds one array of each kind, and the unwinder one ARM index. LLD's --unique splits the arrays,
+            // and its programs crash.
+            let sole = || {
+                opts.mode.lld()
+                    && !relocatable
+                    && matches!(name, b".preinit_array" | b".init_array" | b".fini_array" | b".ARM.exidx")
+            };
             let orphan = || {
                 if script.is_some_and(|script| script.owns_addresses()) {
                     script_place.is_none()
@@ -291,7 +298,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
                 }
             };
             let unique = (group_member[shndx] && rank.spec().is_none())
-                || (opts.orphan_policy.unique() && orphan())
+                || (opts.orphan_policy.unique() && !sole() && orphan())
                 || opts.unique.as_ref().is_some_and(|p| p.matches(in_name));
             if !opts.mode.lld() && opts.unique.as_ref().is_some_and(|p| p.matches(in_name)) {
                 rank = ContribRank::ORPHAN;

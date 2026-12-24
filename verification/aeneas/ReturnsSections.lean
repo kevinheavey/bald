@@ -1,4 +1,5 @@
 import ReturnsTables
+import ReturnsFacts
 import ParseRefuse
 
 /-! The walk over the sections returns. -/
@@ -98,11 +99,11 @@ attribute [returns ↓] companion_returns compressed_returns byte_option_returns
 
 variable [Quiet σ]
 
-theorem gnu_returns {s : SectionScan (σ := σ)} {x nm p} : Returns (SectionScan.note_gnu s x nm p) := by
+theorem gnu_returns {s : SectionScan} {x nm p} : Returns (SectionScan.note_gnu s x nm p) := by
   unfold SectionScan.note_gnu
   through
 
-theorem kind_returns {s : SectionScan (σ := σ)} {i x nm} (rows : s.relocation_tables.val < Std.Usize.max)
+theorem kind_returns {s : SectionScan} {i x nm} (rows : s.relocation_tables.val < Std.Usize.max)
     (groups : s.groups.val.length < Std.Usize.max) (few : i.val < 4294967296) : Returns (SectionScan.note_kind s i x nm) := by
   unfold SectionScan.note_kind
   through
@@ -113,7 +114,7 @@ theorem kind_returns {s : SectionScan (σ := σ)} {i x nm} (rows : s.relocation_
     | (unfold core.option.Option.filter; through)
     | (unfold core.option.Option.map; through)
 
-theorem note_returns {s : SectionScan (σ := σ)} {i x nm p} (rows : s.relocation_tables.val < Std.Usize.max)
+theorem note_returns {s : SectionScan} {i x nm p} (rows : s.relocation_tables.val < Std.Usize.max)
     (groups : s.groups.val.length < Std.Usize.max) (few : i.val < 4294967296) : Returns (SectionScan.note s i x nm p) := by
   unfold SectionScan.note
   over a _a
@@ -151,16 +152,15 @@ theorem measure_returns {l : Slice Shdr} {names : Slice Std.U8} {k} {s : NameSca
   dsimp only
   refine step lazy_returns fun _ _ => ?_
   refine either (fun _ => ?_) (fun _ => ?_)
-  · over _v _e
-    exact step (by first | exact one_more (by omega) | exact value) fun _ _ => value
-  · refine step (Quiet.bald_input_name_c_str _ _) fun v _ => ?_
+  · exact step (by first | exact one_more (by omega) | exact value) fun _ _ => value
+  · refine step (c_str_returns) fun v _ => ?_
     refine step value fun m max_ => step value fun c test => ?_
     refine either (fun _ => ?_) (fun no => ?_)
     · through
     · have small : v.val.length < 4294967295 := by
         rw [← same test,← same max_] at no
         simpa [core.num.U32.MAX,widened,U32.rMax] using no
-      refine step (Quiet.bald_input_types_SectionNameLength_from_validated_length _ small) fun _ _ => ?_
+      refine step (SectionNameLength_from_validated_length_returns _ small) fun _ _ => ?_
       exact step (by first | exact one_more (by omega) | exact value) fun _ _ => value
 
 omit [Foreign σ] [Calls σ] [Quiet σ] in

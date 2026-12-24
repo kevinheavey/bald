@@ -161,7 +161,10 @@ pub unsafe fn run<F>(
 
         let range = span.range();
         let jobs = &all_jobs[range.clone()];
-        par.iter(jobs).enumerate().for_each_par(|par, (index, job)| {
+        let loaded = section.flags & SHF_ALLOC != 0;
+        let grain = bald_output_policy::output::PRODUCTION
+            .reused_copy_grain(loaded, jobs.iter().map(|job| job.output.end() - job.output.start()));
+        par.iter(jobs).with_max_len(grain).enumerate().for_each_par(|par, (index, job)| {
             prefetch_job_source::<true>(context.files, jobs, index);
             let gap = gaps[range.start + index];
             let start = job.output.start();

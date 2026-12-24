@@ -3,16 +3,43 @@
 use anyhow::{Context, Result};
 use bald_c2_inputs::resolver::Resolver;
 use std::fs;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, ChildStdout, Command, Output, Stdio};
+
+/// The companion's output, which ends when the companion does.
+struct Stdout {
+    pipe: ChildStdout,
+    #[cfg(target_os = "linux")]
+    exit: Option<bald_process_lifetime::child::Exit>,
+}
+impl Stdout {
+    fn of(child: &mut Child) -> Option<Self> {
+        Some(Self {
+            pipe: child.stdout.take()?,
+            #[cfg(target_os = "linux")]
+            exit: bald_process_lifetime::child::Exit::of(child.id()),
+        })
+    }
+}
+impl Read for Stdout {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        #[cfg(target_os = "linux")]
+        if let Some(exit) = &self.exit
+            && !exit.or_readable(&self.pipe)?
+        {
+            return Ok(0);
+        }
+        self.pipe.read(buffer)
+    }
+}
 
 pub(super) fn run(dir: &Path, cmd: &mut Command, resolver: &mut dyn Resolver) -> Result<Output> {
     let errors = dir.join("stderr.c2");
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(fs::File::create(&errors)?).spawn()?;
     let mut stdout = Vec::new();
     let mut serve = || -> Result<()> {
-        let mut input = std::io::BufReader::new(child.stdout.take().context("C2 stdout")?);
+        let mut input = std::io::BufReader::new(Stdout::of(&mut child).context("C2 stdout")?);
         let mut output = child.stdin.take().context("C2 stdin")?;
         let mut line = Vec::new();
         while input.read_until(b'\n', &mut line)? != 0 {

@@ -40,6 +40,7 @@ harness = false
 [dev-dependencies]
 bald-test-support-elf-images = { path = "../bald-test-support-elf-images" }
 bald-test-support-par.workspace = true
+bald-elf-abi.workspace = true
 bald-input-name = { path = "../bald-input-name" }
 bald-input-parse = { path = "../bald-input-parse" }
 bald-input-storage = { path = "../bald-input-storage" }

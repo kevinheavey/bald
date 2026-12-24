@@ -1,8 +1,9 @@
 //! Source lines read from an object file's DWARF line tables, for the
 //! diagnostics that say where a reference or a definition is.
 
+use rustc_hash::FxHashMap;
+
 /// Where a line-table row puts code: its file as each reference names it.
-#[derive(Clone)]
 pub struct SourceLine {
     /// GNU's path: the file under its directory, under the compilation
     /// directory when that is relative.
@@ -56,7 +57,7 @@ pub const SECTIONS: [&[u8]; 7] = [
 
 /// Every unit's rows by address. A sequence's end has no line.
 pub struct LineTable {
-    rows: Vec<(u64, Option<SourceLine>)>,
+    rows: Rows,
     bases: SectionBases,
 }
 
@@ -75,24 +76,46 @@ impl LineTable {
     }
 
     /// The declaration of the variable that starts at `offset`.
-    pub fn declared_at(&self, section: usize, offset: u64) -> Option<&SourceLine> {
+    pub fn declared_at(&self, section: usize, offset: u64) -> Option<SourceLine> {
         let key = self.bases.base(section)?.checked_add(offset)?;
-        let at = self.rows.partition_point(|&(address, _)| address < key);
-        let (address, line) = self.rows.get(at)?;
-        line.as_ref().filter(|_| *address == key)
+        let at = self.rows.lines.partition_point(|&(address, _)| address < key);
+        let &(address, line) = self.rows.lines.get(at)?;
+        self.rows.line(line.filter(|_| address == key)?)
     }
 
-    pub fn find(&self, section: usize, offset: u64) -> Option<&SourceLine> {
+    pub fn find(&self, section: usize, offset: u64) -> Option<SourceLine> {
         let base = self.bases.base(section)?;
         let key = base.checked_add(offset)?;
-        let at = self.rows.partition_point(|&(address, _)| address <= key);
-        let (address, line) = self.rows.get(at.checked_sub(1)?)?;
+        let at = self.rows.lines.partition_point(|&(address, _)| address <= key);
+        let &(address, line) = self.rows.lines.get(at.checked_sub(1)?)?;
         // Only a row of the same section.
-        line.as_ref().filter(|_| *address >= base)
+        self.rows.line(line.filter(|_| address >= base)?)
     }
 }
 
-type Rows = Vec<(u64, Option<SourceLine>)>;
+/// A file as each reference names it, for [`SourceLine`].
+struct SourceFile {
+    gnu: String,
+    name: String,
+    full: Option<String>,
+}
+
+#[derive(Default)]
+struct Rows {
+    files: Vec<SourceFile>,
+    /// Addresses, each with a file and line. A table can have millions.
+    lines: Vec<(u64, Option<(u32, u64)>)>,
+}
+
+impl Rows {
+    fn line(&self, (file, line): (u32, u64)) -> Option<SourceLine> {
+        let SourceFile { gnu, name, full } = self.files.get(file as usize)?;
+        Some(SourceLine { gnu: gnu.clone(), name: name.clone(), full: full.clone(), line })
+    }
+}
+
+/// Where in `Rows::files` the files of one unit are, by their line-table index.
+type Known = FxHashMap<u64, u32>;
 
 /// The sections in `data`, in the order of [`SECTIONS`].
 fn dwarf(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool) -> gimli::Dwarf<Reader<'_>> {
@@ -112,14 +135,17 @@ fn dwarf(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool) -> gimli::Dwarf<Rea
     dwarf
 }
 
-/// Line `line` of the file with `index` in a unit's line table.
-fn source_line(
+/// The place in `files` of the file with `index` in a unit's line table.
+fn source_file(
     dwarf: &gimli::Dwarf<Reader<'_>>,
     unit: &gimli::Unit<Reader<'_>>,
     header: &gimli::LineProgramHeader<Reader<'_>>,
     index: u64,
-    line: u64,
-) -> Option<SourceLine> {
+    (files, known): (&mut Vec<SourceFile>, &mut Known),
+) -> Option<u32> {
+    if let Some(&file) = known.get(&index) {
+        return Some(file);
+    }
     let file = header.file(index)?;
     let name = text(dwarf, unit, file.path_name())?;
     let dir = file.directory(header).and_then(|dir| text(dwarf, unit, dir));
@@ -135,19 +161,40 @@ fn source_line(
         None => comp_dir.as_deref().map_or_else(|| name.clone(), |comp| join(comp, &name)),
     };
     let full = dir.filter(|_| listed && !name.starts_with('/')).map(|dir| join(&dir, &name));
-    Some(SourceLine { gnu, name, full, line })
+    let at = u32::try_from(files.len()).ok()?;
+    files.push(SourceFile { gnu, name, full });
+    known.insert(index, at);
+    Some(at)
+}
+
+/// The units whose line programs to read. Type units name the program of
+/// their compile unit: of the units that share one, only the last, whose rows
+/// [`LineTable::find`] would find among equal ones.
+fn units<'a>(dwarf: &gimli::Dwarf<Reader<'a>>) -> impl Iterator<Item = gimli::Unit<Reader<'a>>> {
+    let mut units = Vec::new();
+    let mut last = FxHashMap::default();
+    let mut headers = dwarf.units();
+    while let Ok(Some(header)) = headers.next() {
+        let Ok(unit) = dwarf.unit(header) else { continue };
+        let Some(program) = &unit.line_program else { continue };
+        let program = (program.header().offset().0, program.header().address_size());
+        if let Some(earlier) = last.insert(program, units.len()) {
+            units[earlier] = None;
+        }
+        units.push(Some(unit));
+    }
+    units.into_iter().flatten()
 }
 
 fn rows(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool) -> Rows {
-    let mut rows = Vec::new();
+    let mut rows = Rows::default();
     if data[2].is_empty() {
         return rows;
     }
     let dwarf = dwarf(data, big_endian);
-    let mut units = dwarf.units();
-    while let Ok(Some(header)) = units.next() {
-        let Ok(unit) = dwarf.unit(header) else { continue };
+    for unit in units(&dwarf) {
         let Some(program) = unit.line_program.clone() else { continue };
+        let mut known = Known::default();
         let mut program_rows = program.rows();
         while let Ok(Some((header, row))) = program_rows.next_row() {
             let address = row.address();
@@ -155,34 +202,38 @@ fn rows(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool) -> Rows {
                 continue;
             }
             let line = row.line().map_or(0, std::num::NonZeroU64::get);
-            let found =
-                if row.end_sequence() { None } else { source_line(&dwarf, &unit, header, row.file_index(), line) };
-            rows.push((address, found));
+            let file = if row.end_sequence() {
+                None
+            } else {
+                source_file(&dwarf, &unit, header, row.file_index(), (&mut rows.files, &mut known))
+            };
+            rows.lines.push((address, file.map(|file| (file, line))));
         }
     }
-    rows.sort_by_key(|&(address, _)| address);
+    rows.lines.sort_by_key(|&(address, _)| address);
     rows
 }
 
 fn variables(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool) -> Rows {
-    let mut found = Vec::new();
+    let mut found = Rows::default();
     let dwarf = dwarf(data, big_endian);
     let mut units = dwarf.units();
     while let Ok(Some(header)) = units.next() {
         let Ok(unit) = dwarf.unit(header) else { continue };
         let Some(program) = &unit.line_program else { continue };
+        let mut known = Known::default();
         let mut entries = unit.entries();
         while let Ok(Some(entry)) = entries.next_dfs() {
             if entry.tag() == gimli::DW_TAG_variable
                 && let Some(address) = static_address(&dwarf, &unit, entry).filter(|&address| address >= FIRST_BASE)
                 && let Some((file, line)) = declaration(&unit, entry)
-                && let Some(line) = source_line(&dwarf, &unit, program.header(), file, line)
+                && let Some(file) = source_file(&dwarf, &unit, program.header(), file, (&mut found.files, &mut known))
             {
-                found.push((address, Some(line)));
+                found.lines.push((address, Some((file, line))));
             }
         }
     }
-    found.sort_by_key(|&(address, _)| address);
+    found.lines.sort_by_key(|&(address, _)| address);
     found
 }
 
@@ -225,4 +276,43 @@ fn text<'a>(
     value: gimli::AttributeValue<Reader<'a>>,
 ) -> Option<String> {
     dwarf.attr_string(unit, value).ok().map(|s| String::from_utf8_lossy(s.slice()).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FIRST_BASE, LineTable, SECTIONS, SectionBases};
+
+    /// DWARF 4 units that all name one line program, each with its own
+    /// compilation directory, and a program of `lines` one-byte rows.
+    fn sections(directories: &[String], lines: u8) -> [Vec<u8>; SECTIONS.len()] {
+        let sized = |body: Vec<u8>| [&(body.len() as u32).to_le_bytes()[..], &body].concat();
+        // DW_TAG_compile_unit with DW_AT_stmt_list and DW_AT_comp_dir.
+        let abbreviations = vec![1, 0x11, 0, 0x10, 0x17, 0x1b, 0x08, 0, 0, 0];
+        let unit =
+            |directory: &String| sized([&[4, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 0], directory.as_bytes(), &[0]].concat());
+        let info = directories.iter().flat_map(unit).collect();
+        let mut header = vec![1, 1, 1, 0xfb, 14, 13, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1];
+        header.extend(b"\0a.c\0\0\0\0\0");
+        let mut line = [&[4, 0], &(header.len() as u32).to_le_bytes()[..], &header].concat();
+        // DW_LNE_set_address, then rows that advance both by one.
+        line.extend([&[0, 9, 2][..], &FIRST_BASE.to_le_bytes()].concat());
+        line.extend((0..lines).map(|_| 13 + 14 + 6));
+        line.extend([0, 1, 1]);
+        [info, abbreviations, sized(line), Vec::new(), Vec::new(), Vec::new(), Vec::new()]
+    }
+
+    #[test]
+    fn units_that_share_a_line_program_are_read_once() {
+        // Reading 100 rows for each would take half a gigabyte.
+        let mut directories: Vec<String> = (0..50_000).map(|unit| format!("/{unit}")).collect();
+        directories.push("/last".to_owned());
+        let table = LineTable::read(&sections(&directories, 100), false, SectionBases::new([200]));
+        assert_eq!(table.rows.lines.len(), 101);
+        assert_eq!(table.rows.files.len(), 1);
+        let line = table.find(0, 50).unwrap();
+        assert_eq!((&*line.name, line.full), ("a.c", None));
+        assert_eq!(line.gnu, "/last/a.c");
+        assert_eq!(table.find(0, 51).unwrap().line, line.line + 1);
+        assert!(table.find(0, 150).is_none());
+    }
 }

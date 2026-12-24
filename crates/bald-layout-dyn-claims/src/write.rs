@@ -1,14 +1,14 @@
 //! Emission is separate from the unclaimed link's contiguous writer.
 use anyhow::Result;
 use bald_address_domains::FileOffset;
-use bald_input_types::{FileRef, InputSectionId, SectionRelocationId};
+use bald_input_types::{FileId, FileRef, InputSectionId, SectionRelocationId};
 use bald_layout_dynamic_inputs::Groups;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_types::AuthDataSites;
 use bald_output_dyn_records::context::{RelocationInfo, RelocationLayout};
 use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 fn subset(
     sites: &[Vec<SectionRelocationId>],
@@ -35,6 +35,23 @@ fn auth_subset(sites: Option<&AuthDataSites>, selected: impl Fn(InputSectionId) 
             })
             .collect()
     })
+}
+
+/// Hand each file's sites to the groups that own their sections.
+fn distribute<'a>(
+    files: impl Iterator<Item = (FileId, &'a Vec<SectionRelocationId>)>,
+    owners: &FxHashMap<InputSectionId, usize>,
+    owned: &mut [AuthDataSites],
+) {
+    for (file, sites) in files {
+        for run in sites.chunk_by(|a, b| a.section() == b.section()) {
+            let Some(&group) = owners.get(&InputSectionId::new(file, run[0].section())) else { continue };
+            match owned[group].last_mut() {
+                Some((last, sites)) if *last == file => sites.extend(run),
+                _ => owned[group].push((file, run.to_vec())),
+            }
+        }
+    }
 }
 
 #[cold]
@@ -74,43 +91,50 @@ pub fn emit<'link>(
     shadow[groups.pool].offset = FileOffset::new(0);
     shadow[groups.pool].sh_type =
         if layout.arch.uses_rela() { bald_elf_types::SHT_RELA } else { bald_elf_types::SHT_REL };
-    for group in &groups.groups {
-        let sources = group.source.inputs();
-        if sources.is_empty() {
+    // Each group's sites, as (file, sites) in file order.
+    let owners: FxHashMap<_, _> =
+        groups.groups.iter().enumerate().flat_map(|(at, g)| g.source.inputs().iter().map(move |&s| (s, at))).collect();
+    let mut owned = vec![AuthDataSites::new(); groups.groups.len()];
+    let files_sites =
+        layout.abs64_sites.iter().enumerate().map(|(file, sites)| (FileId::from_usize_unchecked(file), sites));
+    distribute(files_sites, &owners, &mut owned);
+    let mut owned_auth = vec![AuthDataSites::new(); groups.groups.len()];
+    let auth = layout.auth_data_sites.into_iter().flatten().map(|(file, sites)| (*file, sites));
+    distribute(auth, &owners, &mut owned_auth);
+    // Of these only the files of the group being written have any.
+    let mut by_file = vec![Vec::new(); files.len()];
+    for ((group, sites), auth) in groups.groups.iter().zip(owned).zip(owned_auth) {
+        if group.source.inputs().is_empty() {
             continue;
         }
         let Some(id) = group.section.filter(|&id| !layout.outsecs[id].is_nobits()) else {
             continue;
         };
-        let (sites, auth) = if let [source] = sources {
-            (
-                subset(layout.abs64_sites, |input| input == *source),
-                auth_subset(layout.auth_data_sites, |input| input == *source),
-            )
-        } else {
-            let sources: FxHashSet<_> = sources.iter().copied().collect();
-            (
-                subset(layout.abs64_sites, |input| sources.contains(&input)),
-                auth_subset(layout.auth_data_sites, |input| sources.contains(&input)),
-            )
-        };
+        let used: Vec<_> = sites.iter().map(|(file, _)| file.index()).collect();
+        for (file, sites) in sites {
+            by_file[file.index()] = sites;
+        }
         let bytes = group.count * layout.arch.reloc_entry_size();
         shadow[groups.pool].size = bytes;
         let mut scratch = vec![0; usize::try_from(bytes)?];
-        bald_output_dyn_relocs::write_dynamic_inputs(
-            par,
-            &mut ImageMut::new(&mut scratch),
-            files,
-            resolution,
-            RelocationLayout {
-                outsecs: &shadow,
-                abs64_sites: &sites,
-                auth_data_sites: auth.as_ref(),
-                cet: None,
-                ..layout
-            },
-            RelocationInfo { rela_dyn_sec: Some(groups.pool), relacount: group.relative, ..dynamic },
-        )?;
+        let image = &mut ImageMut::new(&mut scratch);
+        let claimed = RelocationLayout {
+            outsecs: &shadow,
+            abs64_sites: &by_file,
+            auth_data_sites: layout.auth_data_sites.map(|_| &auth),
+            cet: None,
+            ..layout
+        };
+        let info = RelocationInfo { rela_dyn_sec: Some(groups.pool), relacount: group.relative, ..dynamic };
+        // A pass over every file pays off only when many of them have sites.
+        if used.len() <= 1 || used.len() < files.len() / 64 {
+            bald_output_dyn_relocs::write_dynamic_sources(par, image, files, resolution, claimed, info, &used)?;
+        } else {
+            bald_output_dyn_relocs::write_dynamic_inputs(par, image, files, resolution, claimed, info)?;
+        }
+        for file in used {
+            by_file[file].clear();
+        }
         let at = usize::try_from(layout.outsecs[id].offset.get())?;
         out.get_mut(at..at + scratch.len())
             .ok_or_else(|| anyhow::anyhow!("claimed dynamic relocations exceed output"))?

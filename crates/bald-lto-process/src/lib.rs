@@ -1,5 +1,6 @@
 //! Prestart a plugin host before threads; late discoveries use a fresh exec.
 #![cfg(unix)]
+pub mod session;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub mod thinlto;
 

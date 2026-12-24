@@ -6,6 +6,7 @@ mod tls;
 use anyhow::Result;
 use bald_input_origin::archive_member_is_excluded;
 use bald_input_types::{DsoId, FileRef};
+use bald_layout_dyn_common::export_versions::DefaultVersions;
 use bald_layout_dyn_scan::ScanPrepareOptions;
 use bald_layout_placement::{DROPPED, Placement};
 use bald_resolve_types::{Definition, Resolution};
@@ -76,6 +77,7 @@ pub fn check_excluded_references(
         // ld.lld links returned above.
         archive_member_is_excluded(obj.name, obj.origin.archive_name_len(), exclude_libs, false)
     };
+    let mut versions = DefaultVersions::new(files, resolution);
     for dso in &kept {
         for reference in &dso.refs {
             if reference.kind != bald_dynamic::DsoRefKind::Strong {
@@ -98,7 +100,7 @@ pub fn check_excluded_references(
                 && let Some(kind) = if matches!(g.visibility(), 1 | 2) {
                     Some(bald_resolve_types::visibility_name(g.visibility()))
                 } else {
-                    version_local(opts, files, resolution, gidx).then_some("local")
+                    version_local(opts, &mut versions, resolution, gidx).then_some("local")
                 }
                 && !excluded(&&file)
                 && !opts.binding.excluded_lto_symbols.contains(g.name())
@@ -177,14 +179,13 @@ fn live_reference(
 /// A `.symver` default in its file exports another spelling of the name.
 fn version_local(
     opts: &ScanPrepareOptions<'_>,
-    files: &[FileRef],
+    versions: &mut DefaultVersions<'_, '_>,
     resolution: &Resolution,
     id: bald_input_types::GlobalId,
 ) -> bool {
     let name = resolution.globals[id.index()].name();
     opts.binding.version_script.is_some_and(|script| script.classify(name).is_none())
-        && !bald_layout_dyn_common::default_version_alias(files, resolution, id)
-            .is_some_and(|alias| resolution.globals[alias.index()].visibility() == 0)
+        && !versions.alias(id).is_some_and(|alias| resolution.globals[alias.index()].visibility() == 0)
 }
 
 /// Whether `def` is in a section the link dropped (--gc-sections).

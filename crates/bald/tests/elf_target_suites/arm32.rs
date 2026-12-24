@@ -72,6 +72,9 @@ fn cxx_exceptions_unwind_through_exidx() {
         ("gc", &["-ffunction-sections", "-Wl,--gc-sections"][..]),
         ("gc_static", &["-static", "-ffunction-sections", "-Wl,--gc-sections"][..]),
         ("icf", &["-ffunction-sections", "-Wl,--icf=all"][..]),
+        // GNU ld's script places the tables of each function, so they are no orphans to keep apart.
+        ("unique", &["-ffunction-sections", "-Wl,--unique"][..]),
+        ("unique_static", &["-static", "-ffunction-sections", "-Wl,--unique"][..]),
     ] {
         let mut args = vec!["-O2", "-o", exe, "exc.cpp"];
         args.extend_from_slice(flags);

@@ -37,9 +37,15 @@ finds what depends on the system: signatures, locks on running files, compilers,
   reserve that `.tls` never has.
 - A null link on Windows failed if the program was running: it opened it for writing to
   set its time.
+- A PE patch could not move a function compiled without `/Gy`, as the exception funclets
+  (`.text$x`) of MSVC's CRT come after it.
 
-Each of these linked in full instead, with a right result, except the last, which made
-the link fail.
+Each of these linked in full instead, with a right result, except the null link, which
+failed.
 
 rustc passes `/OPT:REF` on Windows, which turns `/INCREMENTAL` off, as with link.exe: Rust
 programs are patched only with `-Clink-arg=/opt:noref` as well. ARM64EC links are always full.
+
+LTO through Xcode's libLTO crashed on Intel Macs for C++ with debug information:
+`lto_codegen_dispose` uses freed memory, so Bald no longer calls it for a generator that
+has linked modules.

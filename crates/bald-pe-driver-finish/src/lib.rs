@@ -820,7 +820,7 @@ pub fn finish<'link>(
         // LLD's MinGW driver always links with -incremental, which leaves an
         // import library of the same contents alone, and its users up to date.
         let keep = incremental || pe_args.debug || ld_lld;
-        if !keep || std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
+        if !keep || bald_input_cache_io::read_regular(path).ok().as_deref() != Some(bytes.as_slice()) {
             bald_output_io::write_artifact(par, path, &bytes, output_transaction)
                 .with_context(|| format!("cannot create import library {}", path.display()))?;
         }

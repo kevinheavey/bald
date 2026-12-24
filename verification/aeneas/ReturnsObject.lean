@@ -1,4 +1,5 @@
 import ReturnsMembers
+import ReturnsRelocations
 import ObjectErrors
 
 /-! The object parser returns. -/
@@ -137,35 +138,9 @@ theorem any_returns {T P : Type} {pred : core.ops.function.FnMut P T Bool} {l : 
     (keeps : ∀ x r q, pred.call_mut p x = ok (r,q) → q = p) (h : ∀ x ∈ l.val, Returns (pred.call_mut p x)) :
     Returns (core.slice.iter.IteratorSliceIter.any pred ⟨l,0⟩ p) := by
   unfold core.slice.iter.IteratorSliceIter.any core.iter.traits.iterator.Iterator.any.default
-  refine step ?_ fun _ _ => value
-  unfold core.iter.traits.iterator.Iterator.find.default
-  refine looped (fun a => a.1.slice = l ∧ a.2 = p) (fun a => a.1.slice.val.length - a.1.i) ?_ ?_ _ ⟨rfl,rfl⟩
-  · rintro ⟨it,q⟩ ⟨whole,rfl⟩
-    dsimp only at whole ⊢
-    refine step iter_returns fun r run => ?_
-    obtain ⟨o,it'⟩ := r
-    obtain ⟨rfl,_⟩ | ⟨x,rfl,here,_⟩ := take_ok run
-    · exact value
-    · refine step (h x (whole ▸ List.mem_of_getElem? here)) fun r _ => ?_
-      obtain ⟨b,q⟩ := r
-      show Returns (if b = true then _ else _)
-      split <;> exact value
-  · rintro ⟨it,q⟩ y ⟨whole,rfl⟩ run
-    dsimp only at whole run
-    peel run with r step
-    obtain ⟨o,it'⟩ := r
-    obtain ⟨rfl,_⟩ | ⟨x,rfl,here,rfl⟩ := take_ok step
-    · cases same run
-    peel run with r call
-    obtain ⟨b,q'⟩ := r
-    cases keeps _ _ _ call
-    obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run
-    · cases same run
-    · cases same run
-      have := (List.getElem?_eq_some_iff.mp here).1
-      exact ⟨⟨whole,rfl⟩,by dsimp only at *; omega⟩
+  exact step (find_returns keeps h) fun _ _ => value
 
-theorem slim_returns {storage} {nm : Str} {t : SymbolTables (σ := σ)} {a b} (inside : Inside t.strtab t.symbols.val) :
+theorem slim_returns {storage} {nm : Str} {t : SymbolTables} {a b} (inside : Inside t.strtab t.symbols.val) :
     Returns (reject_slim_lto (σ := σ) storage nm t a b) := by
   unfold reject_slim_lto
   refine either (fun _ => value) (fun _ => either (fun _ => ?_) (fun _ => value))
@@ -182,14 +157,14 @@ theorem slim_returns {storage} {nm : Str} {t : SymbolTables (σ := σ)} {a b} (i
   · intro x mem
     unfold reject_slim_lto.closure.Insts.CoreOpsFunctionFnMutTupleShared3SymBool
       reject_slim_lto.closure.Insts.CoreOpsFunctionFnMutTupleShared3SymBool.call_mut
-    exact step (Quiet.bald_input_name_c_str _ _) fun _ _ => step equal_returns fun _ _ => value
+    exact step (c_str_returns) fun _ _ => step equal_returns fun _ _ => value
   · obtain ⟨b,_⟩ := r
     refine either (fun _ => ?_) (fun _ => value)
     through
 
 omit [Quiet σ] in
 /-- There is a row for each global. The rows of a relink cache are not checked, so this assumes it of them. -/
-theorem rows_enough {keys} {t : SymbolTables (σ := σ)} {lookup ready m} (metas : Metas keys t lookup ready m)
+theorem rows_enough {keys} {t : SymbolTables} {lookup ready m} (metas : Metas keys t lookup ready m)
     (full : ∀ c, lookup.tables = some c → (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length) :
     t.symbols.val.length ≤ t.first_global.val + m.val.length := by
   have this (h : (t.symbols.val.drop t.first_global.val).length ≤ m.val.length) : t.symbols.val.length ≤ t.first_global.val + m.val.length := by
@@ -208,16 +183,13 @@ attribute [returns ↓] policy_returns
 
 /-- What the parser knows about the object when it calls the functions of `Other`. -/
 structure Known (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : Relr.Elf.Objects.FileInfo) (hs : Headers)
-    (scan : SectionScan (σ := σ)) (t : SymbolTables (σ := σ)) : Prop extends Reached storage nm d f hs scan t where
+    (scan : SectionScan) (t : SymbolTables) : Prop extends Reached storage nm d f hs scan t where
   inside : Inside t.strtab t.symbols.val
 
-/-- The three functions outside the translation that index with what the parser found return for the objects that reach them, and
+/-- The two functions outside the translation that index with what the parser found return for the objects that reach them, and
 `classify_object` returns a class for each section. This is assumed. The others return for every argument, or for every offset
 inside the table: see `Quiet`. -/
 structure Others (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : Relr.Elf.Objects.FileInfo) : Prop where
-  relocations : ∀ {par hs scan t}, Known storage nm d f hs scan t →
-    Returns (bald_input_relocations.parse_with_mode (σ := σ) par storage nm hs.data hs.sections (t.symbols.len,scan.symtab)
-      scan.relocation_tables false)
   contents : ∀ {par hs scan t elf32 probe}, Known storage nm d f hs scan t →
     Returns (bald_input_decompress.sections.parse_for_link (σ := σ) par storage nm
       { data := hs.data, headers := hs.sections, names := hs.shstrtab, elf32, lld := false, has_rewrites := scan.has_rewrites } probe)
@@ -227,14 +199,14 @@ structure Others (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str
     Returns (bald_input_section_classify.classify_object (σ := σ) par storage
       { «name» := nm, names := scan.names, e_machine := hs.ehdr.e_machine, lld := false, has_rewrites := scan.has_rewrites,
         relas := p.relas, lazy_relas := p.lazy })
-  sized : ∀ {par hs scan t} {q : bald_input_section_classify.Object (σ := σ)} {c : bald_input_section_classify.Classified (σ := σ)},
+  sized : ∀ {par hs scan t} {q : bald_input_section_classify.Object (σ := σ)} {c : bald_input_section_classify.Classified},
     Known storage nm d f hs scan t → q.names = scan.names →
     bald_input_section_classify.classify_object (σ := σ) par storage q = ok (.Ok c) → c.classes.val.length = hs.sections.val.length
 
 set_option maxHeartbeats 1000000 in
-/-- In GNU mode the parser returns for every file that the reference reads: it does not panic and it ends. `Quiet` and
+/-- In GNU mode the parser returns for every file that the reference reads: it does not panic and it ends. `Quiet`, `QuietTables` and
 `others` assume the same of the functions outside the translation. -/
-theorem object_returns (layouts : Layouts σ) (texts : Texts σ) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
+theorem object_returns [QuietTables σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
@@ -247,13 +219,13 @@ theorem object_returns (layouts : Layouts σ) (texts : Texts σ) (ids_ : Ids σ)
   have plain : Plain (bytes d.val) := ⟨head.elf64,head.little,head.machine,by omega,by omega⟩
   have room := d.property
   unfold object_file
-  go thin_ thin by exact Quiet.bald_input_storage_is_missing_thin_member _
+  go thin_ thin by exact thin_returns
   with_reducible_and_instances refine either (fun _ => ?_) (fun _ => ?_)
   · through
   go so so_ by called
   go nhc nhc_ by called
   go keys keys_ by called
-  go r parse by exact headers_returns layouts
+  go r parse by exact headers_returns layouts plain short
   go cf go_ by called
   obtain ⟨hs,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
   case inr => dsimp only; called
@@ -347,7 +319,12 @@ theorem object_returns (layouts : Layouts σ) (texts : Texts σ) (ids_ : Ids σ)
     go cf go_ by called
     obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
-    go r relocs by exact others.relocations known
+    go r relocs by
+      rw [known.data]
+      refine relocations_returns relas_ gnu_ (by have := formal_of ok_ |>.room; rw [bytes_size] at this; omega) plain.machine ?_ ?_
+      · exact (Nat.mul_le_mul_right _ (by omega)).trans roomy
+      · have := known.seen.enough
+        rwa [List.take_length] at this
     go cf go_ by called
     obtain ⟨p,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called

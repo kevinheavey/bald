@@ -49,7 +49,7 @@ Everything is kept in `$RUST_CORPUS` (default `~/rust-corpus`):
   units (a crate in one mode) that this Bald has done. A Bald is known by the
   hash of its file; `--label` gives it a name. `--keep DIR` copies both linkers'
   files where they differ. `--as ld.bfd` tests Bald's GNU ld behaviour with the same
-  links. `--against lld` compares with LLD where the build used GNU ld, and
+  links; the facts then differ from LLD's where GNU ld's do, so look at the other problems. `--against lld` compares with LLD where the build used GNU ld, and
   `--bald lld` tests LLD itself, which shows what is not Bald's fault.
   `--with=--icf=all` adds an argument to every link of both linkers.
 - `status` says what is built and what each run found.
@@ -87,7 +87,7 @@ command in seconds (default 2400).
   keeps only for an unused `rust_eh_personality` may be missing.
 - The bytes of every function and object that both files name (`contents.py`). Where they
   differ, both must hold an address of the same symbol, import, thread-local or constant.
-  This finds a wrong address in code that no test runs. Links by GNU ld are left out.
+  This finds a wrong address in code that no test runs.
 - The source lines that `addr2line` gives for 300 functions in up to two programs of
   each unit.
 - Whether the loader finds all libraries and symbols of each program and

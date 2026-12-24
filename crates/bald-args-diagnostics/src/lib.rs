@@ -508,6 +508,19 @@ impl Diagnostics {
     }
 }
 
+/// Which errors to finish before they are sorted and trimmed to `limit`, by
+/// their first lines with the line break: those up to the returned one. The
+/// first line alone sorts any other after `limit` of these. `None`: all.
+#[cold]
+pub fn last_shown<'a>(first_lines: impl Iterator<Item = &'a str>, limit: usize) -> Option<String> {
+    let mut lines: Vec<&str> = first_lines.collect();
+    // A symbol's name can hold a line break. Such a line can start another.
+    if limit == 0 || lines.len() <= limit || lines.iter().any(|line| line.find('\n') != Some(line.len() - 1)) {
+        return None;
+    }
+    Some((*lines.select_nth_unstable(limit - 1).1).to_owned())
+}
+
 /// Render a symbol using its frontend's GNU or LLVM demangling policy.
 /// Names that do not parse, and names under `--no-demangle`, stay literal.
 pub fn symbol_name(name: &[u8], demangle: bool, lld: bool) -> std::borrow::Cow<'_, str> {
@@ -579,7 +592,34 @@ const BFD_WARNING: &str = "\0bald-bfd-warning\0";
 
 #[cfg(test)]
 mod tests {
-    use super::{ColorMode, Diagnostics};
+    use super::{ColorMode, Diagnostics, last_shown};
+
+    #[test]
+    fn errors_past_the_limit_need_only_their_first_line() {
+        let mut seed = 1u64;
+        let mut next = |below: u64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) % below
+        };
+        for round in 0..2000 {
+            // Names that are equal, start one another, or hold a byte that sorts before a line break.
+            let names = if round % 4 == 0 { ["a", "a\n>", "a\n", "b"] } else { ["a", "ab", "a\t", "b"] };
+            let errors: Vec<(String, String)> =
+                (0..next(9)).map(|_| (format!("{}\n", names[next(4) as usize]), format!(">>> {}", next(5)))).collect();
+            let limit = next(5) as usize;
+            let last = last_shown(errors.iter().map(|(line, _)| line.as_str()), limit);
+            let mut whole: Vec<String> = errors.iter().map(|(line, rest)| format!("{line}{rest}")).collect();
+            let shown = |line: &String| last.as_ref().is_none_or(|last| line <= last);
+            let mut trimmed: Vec<String> = errors
+                .iter()
+                .map(|(line, rest)| if shown(line) { format!("{line}{rest}") } else { line.clone() })
+                .collect();
+            whole.sort();
+            trimmed.sort();
+            let kept = if limit == 0 { errors.len() } else { limit.min(errors.len()) };
+            assert_eq!(whole[..kept], trimmed[..kept], "{errors:?} {limit}");
+        }
+    }
 
     #[test]
     fn a_link_asks_the_terminal_once_and_only_for_automatic_color() {

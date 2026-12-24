@@ -34,12 +34,16 @@ impl EncounterOrder {
     }
 }
 
-/// The name GNU ld merges `name` into: a key of `names` that differs only
-/// in case, as its order compares them, or `name` itself.
-pub fn gnu_merged<T>(names: &BTreeMap<Name, T>, name: Name) -> Name {
-    let Name::String(units) = &name else { return name };
-    let same = |key: &&Name| matches!(key, Name::String(other) if crate::strings::compare_names(other, units).is_eq());
-    names.keys().find(same).cloned().unwrap_or(name)
+/// The names GNU ld keeps in one directory, by their lowercase spelling.
+#[derive(Default)]
+pub struct GnuNames(BTreeMap<Vec<u32>, Name>);
+impl GnuNames {
+    /// The name GNU ld merges `name` into: an earlier one that differs only
+    /// in case, as its order compares them, or `name` itself.
+    pub fn merged(&mut self, name: Name) -> Name {
+        let Name::String(units) = &name else { return name };
+        self.0.entry(crate::strings::lowercase(units).collect()).or_insert(name).clone()
+    }
 }
 
 pub fn ordered<T>(names: &BTreeMap<Name, T>, gnu: bool) -> Vec<(&Name, &T)> {

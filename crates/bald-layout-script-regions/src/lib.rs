@@ -534,6 +534,7 @@ pub fn orphan_in(
     // LLD's orphan continues the region of the last section it kept: an
     // empty description of input patterns alone is discarded (`isDiscardable`),
     // but not one a section class can still spill into.
+    let by_command = inputs.layout.by_command;
     let live = |command: usize| {
         !script.lld
             || outputs.is_empty()
@@ -544,13 +545,16 @@ pub fn orphan_in(
                         && !item.assign().is_some_and(|assignment| assignment.provide)
                 })
             })
-            || outputs.iter().any(|o| {
-                o.script_index() == Some(command)
-                    && (o.inputs.any() || o.size != 0 || script.holds_class(o.inputs.boundary(), o.script_index()))
-            })
+            || by_command[by_command.partition_point(|&(index, _)| index < command)..]
+                .iter()
+                .take_while(|&&(index, _)| index == command)
+                .map(|&(_, id)| &outputs[id])
+                .any(|o| o.inputs.any() || o.size != 0 || script.holds_class(o.inputs.boundary(), o.script_index()))
     };
     let anchor = inputs.anchors.get(section).copied();
-    if script.lld && script.commands().iter().any(|c| c.output().is_some_and(|output| output.overwrite_orphan)) {
+    if script.lld
+        && script.commands().iter().any(|c| c.output().is_some_and(|o| o.overwrite_orphan && o.region.is_some()))
+    {
         let before = inputs.layout.order.iter().rev().skip_while(|id| id.index() != section).skip(1);
         let before = before.take_while(|id| inputs.anchors.get(id.index()).copied() == anchor);
         let described = before.filter_map(|id| outputs.get(id.index())?.script_index()).filter(|&ci| live(ci));
@@ -890,9 +894,8 @@ pub fn advance_load_region(
     (lld, allocated, settled): (bool, bool, bool),
     (padding, lma): (u64, Lma),
 ) {
-    let size = outsec.size;
     if let Some(index) = lma_region
-        && size != 0
+        && outsec.size != 0
         // GNU's COPY and INFO drop SEC_ALLOC but keep the SEC_LOAD that
         // allocated contents give, so those take load-region room.
         && (allocated || lld || output.is_some_and(|o| o.align_with_input || o.nonalloc && outsec.allocated_script_inputs()))
@@ -986,15 +989,12 @@ pub fn load_region(
     (declared, vma): (Option<usize>, Option<usize>),
     (_allocated, in_overlay): (bool, bool),
 ) -> anyhow::Result<(Option<usize>, Option<usize>)> {
-    let effective = if script.lld { vma } else { declared };
-    let load = {
-        match output.and_then(|o| o.lma_region.as_deref()) {
-            Some(name) => Some(bald_layout_script_state::region_index(script, regions, name)?),
-            None if !in_overlay && output.is_none_or(|o| o.at.is_none() && o.addr.is_none()) => {
-                previous.filter(|&(region, _)| !script.lld && region == declared).and_then(|(_, load)| load)
-            }
-            None => None,
+    let load = match output.and_then(|o| o.lma_region.as_deref()) {
+        Some(name) => Some(bald_layout_script_state::region_index(script, regions, name)?),
+        None if !in_overlay && output.is_none_or(|o| o.at.is_none() && o.addr.is_none()) => {
+            previous.filter(|&(region, _)| !script.lld && region == declared).and_then(|(_, load)| load)
         }
+        None => None,
     };
-    Ok((effective, load))
+    Ok((if script.lld { vma } else { declared }, load))
 }

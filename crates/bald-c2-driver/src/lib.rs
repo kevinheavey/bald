@@ -4,6 +4,7 @@ pub mod batches;
 mod protocol;
 use anyhow::{Context, Result, ensure};
 use bald_c2_inputs::resolver::{Generated, Resolver};
+use bald_process_lifetime::child::output;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -42,13 +43,8 @@ pub fn codegen_worker() -> Result<()> {
 }
 
 fn run_index(mut cmd: Command) -> Result<()> {
-    let output = cmd
-        .arg(INDEX_WORKER)
-        .env_remove("BALD_INTERNAL_VERIFY_OUTPUT")
-        .env_remove("LINK")
-        .env_remove("_LINK_")
-        .output()
-        .context("starting MSVC /GL index worker")?;
+    cmd.arg(INDEX_WORKER).env_remove("BALD_INTERNAL_VERIFY_OUTPUT").env_remove("LINK").env_remove("_LINK_");
+    let output = output(&mut cmd).context("starting MSVC /GL index worker")?;
     ensure!(
         output.status.success(),
         "cannot index lazy MSVC /GL objects ({}): {}{}",
@@ -131,14 +127,12 @@ pub fn convert<'a>(
         fs::write(dir.join(format!("{i}.obj")), bytes)?;
     }
     fs::write(dir.join("inputs.c2"), request)?;
-    let output = cmd
-        .arg(if cfg!(windows) { CODEGEN_WORKER } else { REQUEST })
+    cmd.arg(if cfg!(windows) { CODEGEN_WORKER } else { REQUEST })
         .current_dir(dir)
         .env_remove("BALD_INTERNAL_VERIFY_OUTPUT")
         .env_remove("LINK")
-        .env_remove("_LINK_")
-        .output()
-        .context("starting MSVC per-file compiler")?;
+        .env_remove("_LINK_");
+    let output = output(&mut cmd).context("starting MSVC per-file compiler")?;
     ensure!(
         output.status.success(),
         "MSVC /LTCG:OFF conversion failed ({}): {}{}",
@@ -190,7 +184,7 @@ pub fn generate(
     let result = if manifest.starts_with(b"BC26") {
         protocol::run(dir, &mut cmd, resolver)?
     } else {
-        cmd.output().context("starting Windows C2 backend")?
+        output(&mut cmd).context("starting Windows C2 backend")?
     };
     phase("pe-c2-helper");
     if !result.status.success() {

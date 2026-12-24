@@ -90,16 +90,19 @@ fn invariant_fields<const PRIVATE_VALUES: bool, const ROOTS: bool>(
     // NULL ends a GNU list, and libgcc's unwinder stops reading `.eh_frame`
     // at its first zero length word. Their contribution geometry cannot
     // change in a patch: clearing a removed entry, or the tail of a shrunk
-    // one, would hide every following callback or frame description.
+    // one, would hide every following callback or frame description. So
+    // would the padding before one whose alignment dropped, which a full
+    // link would close up.
     for (si, header) in object.sections.iter().enumerate() {
         let name = object.section_name_at(si);
-        if matches!(name, b".ctors" | b".dtors")
-            || name.starts_with(b".ctors.")
-            || name.starts_with(b".dtors.")
-            || eh_frame(name)
-        {
+        if runtime_list(name) || eh_frame(name) {
             write_blob(&mut bytes, name);
             bytes.extend_from_slice(&header.size_of_raw_data.to_le_bytes());
+            // As `bald-pe-driver-finish` spells it in a GNU link's objects.
+            let machine = object.header.machine;
+            let ch = bald_coff_types::gnu_default_alignment(header.characteristics, machine);
+            let align = bald_coff_types::align_of_characteristics(ch.unwrap_or(header.characteristics));
+            bytes.extend_from_slice(&align.to_le_bytes());
         }
     }
     // A re-placing patch retires exception records by code ownership. Raw
@@ -464,13 +467,23 @@ pub fn fixed_position(name: &[u8]) -> bool {
         Some(b'e') => return eh_frame(name),
         Some(b'r') => return name.starts_with(b".rtc$"),
         Some(b't') => return name.starts_with(b".tls$"),
-        Some(b'c') => b".ctors".as_slice(),
-        Some(b'd') => b".dtors".as_slice(),
+        Some(b'c' | b'd') => return runtime_list(name),
         Some(b'i') => b".init_array".as_slice(),
         Some(b'f') => b".fini_array".as_slice(),
         _ => return false,
     };
     name.strip_prefix(list).is_some_and(|rest| rest.is_empty() || rest[0] == b'.')
+}
+
+/// A part of GNU's constructor or destructor list: `.ctors` or `.dtors`, with
+/// or without a priority or a `$` suffix, and GNU ld's `.ctor` and `.dtor`.
+#[inline]
+pub fn runtime_list(name: &[u8]) -> bool {
+    [b".ctor", b".dtor"].iter().any(|list| {
+        name.strip_prefix(*list).is_some_and(|rest| {
+            rest.is_empty() || rest.strip_prefix(b"s").is_some_and(|rest| matches!(rest, [] | [b'.' | b'$', ..]))
+        })
+    })
 }
 
 /// `.eh_frame`, or a COMDAT piece of it (`.eh_frame$name`, `.eh_frame.name`).

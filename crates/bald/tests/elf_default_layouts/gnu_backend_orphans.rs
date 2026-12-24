@@ -50,6 +50,60 @@ fn gnu_backend_orphans_follow_target_and_output_kind() {
     }
 }
 
+/// `--unique` keeps orphans apart, and `--orphan-handling=discard` drops them. Neither may touch what the machine's own
+/// default script places: an ARM program lost its unwind tables, and a PowerPC one its TOC.
+#[test]
+fn sections_of_the_machine_are_no_orphans() {
+    const SMALL: [&str; 9] = [
+        ".sdata",
+        ".sdata.x",
+        ".sdata2",
+        ".sdata2.x",
+        ".sbss",
+        ".sbss2.x",
+        ".scommon",
+        ".gnu.linkonce.s.x",
+        ".gnu.linkonce.sb2.x",
+    ];
+    const ARM: [&str; 4] = [".ARM.extab", ".ARM.extab.text.f", ".gnu.linkonce.armextab.f", ".glue_7t"];
+    const PPC64: [&str; 5] = [".toc", ".toc1", ".opd", ".branch_lt", ".glink"];
+    let t = TestDir::new();
+    for (triple, emulation, own) in [
+        ("arm-linux-gnueabihf", "armelf_linux_eabi", &[&ARM[..]][..]),
+        ("powerpc64-linux-gnu", "elf64ppc", &[&PPC64[..], &SMALL[..]]),
+        ("powerpc64le-linux-gnu", "elf64lppc", &[&PPC64[..], &SMALL[..]]),
+        ("powerpc-linux-gnu", "elf32ppclinux", &[&[".got1", ".got2", ".branch_lt"][..], &SMALL[..]]),
+        ("riscv64-linux-gnu", "elf64lriscv", &[&SMALL[..]]),
+        ("s390x-linux-gnu", "elf64_s390", &[]),
+    ] {
+        let names: Vec<&str> = own.iter().copied().flatten().copied().chain([".mine"]).collect();
+        let mut source = ".text\n.globl _start\n_start: .long 0\n".to_owned();
+        for name in &names {
+            source.push_str(&format!(".section {name},\"aw\"\n.long 0,0\n"));
+        }
+        let object = t.path("own.o");
+        let assembly = t.write("own.s", &source);
+        let assembled = Command::new("clang").args(["-target", triple, "-c"]).input_output(&assembly, &object).output();
+        if !assembled.is_ok_and(|out| out.status.success()) {
+            continue;
+        }
+        let orphans = |linker: &std::path::Path| {
+            let mut command = uncached(linker);
+            command.args(["-m", emulation, "--orphan-handling=warn"]).input_output(&object, t.path("out"));
+            let stderr = String::from_utf8_lossy(&command.checked_output().stderr).into_owned();
+            let named = |line: &str| Some(line.split_once("orphan section `")?.1.split('\'').next()?.to_owned());
+            let mut found: Vec<String> = stderr.lines().filter_map(named).collect();
+            found.retain(|name| names.contains(&name.as_str()));
+            found
+        };
+        assert_eq!(orphans(&bald_bfd_executable()), [".mine"], "{triple}");
+        let reference = format!("{triple}-ld");
+        if Command::new(&reference).arg("--version").output().is_ok() {
+            assert_eq!(orphans(std::path::Path::new(&reference)), [".mine"], "{reference}");
+        }
+    }
+}
+
 #[test]
 fn kernel_pie_script_places_backend_tables_without_iplt_patterns() {
     let t = TestDir::new();

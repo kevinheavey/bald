@@ -59,15 +59,16 @@ pub fn collect(objects: &[CoffObject<'_>], pe: &PeArgs, ld_lld: bool, warnings: 
         wanted.retain(|name| !own.contains(name));
         names.extend(wanted);
     }
-    for name in names {
-        if !objects.iter().any(|object| {
-            object
-                .symbols
-                .iter()
-                .any(|symbol| object.symbol_name(symbol) == name && (symbol.section_number != 0 || symbol.value != 0))
-        }) {
-            warnings.push(format!("/aligncomm symbol {} not found", String::from_utf8_lossy(name)).into());
+    for object in objects {
+        if names.is_empty() {
+            return;
         }
+        for symbol in object.symbols.iter().filter(|symbol| symbol.section_number != 0 || symbol.value != 0) {
+            names.remove(object.symbol_name(symbol));
+        }
+    }
+    for name in names {
+        warnings.push(format!("/aligncomm symbol {} not found", String::from_utf8_lossy(name)).into());
     }
 }
 

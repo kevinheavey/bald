@@ -275,6 +275,52 @@ pub fn simple_gnu_export(source: &str, value: &[u8]) -> Option<Result<ExportRequ
         None => export_spec(source, &[(1, word(name))], &mut at, true),
     })
 }
+/// The quote that opens an identifier `value` does not close.
+fn unterminated(value: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        at += value[at..].iter().position(|byte| matches!(byte, b'"' | b'\''))?;
+        let Some(length) = value[at + 1..].iter().position(|&byte| byte == value[at]) else {
+            return Some(at);
+        };
+        at += length + 2;
+    }
+}
+/// For a `.drectve` export GNU ld cannot parse: a length from which every
+/// longer part of `value` holds the same syntax error. `None` if unknown.
+#[cold]
+pub fn gnu_export_error_end(source: &str, value: &[u8]) -> Option<usize> {
+    // Joining dotted names moves the text, and a statement has other rules.
+    if value.contains(&b'.') {
+        return None;
+    }
+    let Ok((tokens, ..)) = lex_line::<true>(source, 1, value) else {
+        return unterminated(value).map(|quote| quote + 1);
+    };
+    if tokens.first().is_none_or(|(_, token)| STATEMENTS.iter().any(|&word| is_keyword(token, word))) {
+        return None;
+    }
+    let mut at = 0;
+    while at < tokens.len() {
+        if export_spec(source, &tokens, &mut at, true).is_err() {
+            // `export_spec` looks at most two tokens past the one it is at.
+            let mut end = 0;
+            for (_, token) in tokens.iter().take(at + 3) {
+                end = match token.word() {
+                    Some((text, quoted)) => {
+                        text.as_ptr().addr() - value.as_ptr().addr() + text.len() + usize::from(quoted)
+                    }
+                    // Only bytes the lexer skips come before it.
+                    None => {
+                        end + value[end..].iter().position(|byte| matches!(byte, b'=' | b','))? + token.text().len()
+                    }
+                };
+            }
+            return Some(end);
+        }
+    }
+    None
+}
 fn export_specs(source: &str, tokens: &[(usize, Token)], gnu: bool) -> Result<Vec<ExportRequest>> {
     let mut specs = Vec::new();
     let mut at = 0;

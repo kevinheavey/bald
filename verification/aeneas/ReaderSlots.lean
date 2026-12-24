@@ -619,6 +619,17 @@ theorem slots_lead {q : Inputs (σ := σ)} {slots l} {f : Found} {m : Later (σ 
       exact .inr ⟨j,x,here,is,dest,fun i y at1 => one i y (List.getElem?_eq_some_iff.mp at1).1 at1,t,head,target,gives⟩
     · simp at no; omega
 
+omit [Calls σ] in
+/-- The tables that are read later are sorted by their targets. -/
+theorem targets_order : core.slice.Slice.KeyOrder keep_lazy.closure.Insts.CoreOpsFunctionFnMutTupleShared1LazyRelocationsU32 core.cmp.OrdU32 ()
+    fun a b : lazy.LazyRelocations (σ := σ) => decide (a.target.val < b.target.val) := by
+  refine ⟨⟨fun a => a.target,fun a => ?_,fun a b => ?_⟩,fun a b => ?_,fun a b c => ?_⟩
+  · simp only [keep_lazy.closure.Insts.CoreOpsFunctionFnMutTupleShared1LazyRelocationsU32.call_mut,lazy.LazyRelocations.impl.target]
+    exact bind_ok.mpr ⟨_,rfl,rfl⟩
+  · rfl
+  · simp only [decide_eq_true_eq,decide_eq_false_iff_not]; omega
+  · simp only [decide_eq_false_iff_not]; omega
+
 /-- Sorting the tables that are read later keeps their targets. -/
 theorem lazy_ok {storage : bald_input_storage.LinkStorage (σ := σ)} {v : alloc.vec.Vec (lazy.LazyRelocations (σ := σ))} {r}
     (h : keep_lazy (σ := σ) storage v = ok r) : ∀ z ∈ r.val, z ∈ v.val := by
@@ -635,15 +646,7 @@ theorem lazy_ok {storage : bald_input_storage.LinkStorage (σ := σ)} {v : alloc
   peel h with so _so
   cases same there
   cases same h
-  have lawful : core.slice.Slice.KeyOrder keep_lazy.closure.Insts.CoreOpsFunctionFnMutTupleShared1LazyRelocationsU32 core.cmp.OrdU32 ()
-      fun a b : lazy.LazyRelocations (σ := σ) => decide (a.target.val < b.target.val) := by
-    refine ⟨⟨fun a => a.target,fun a => ?_,fun a b => ?_⟩,fun a b => ?_,fun a b c => ?_⟩
-    · simp only [keep_lazy.closure.Insts.CoreOpsFunctionFnMutTupleShared1LazyRelocationsU32.call_mut,lazy.LazyRelocations.impl.target]
-      exact bind_ok.mpr ⟨_,rfl,rfl⟩
-    · rfl
-    · simp only [decide_eq_true_eq,decide_eq_false_iff_not]; omega
-    · simp only [decide_eq_false_iff_not]; omega
-  have spec := core.slice.Slice.sort_unstable_by_key.spec _ _ v.slice () _ lawful
+  have spec := core.slice.Slice.sort_unstable_by_key.spec _ _ v.slice () _ targets_order
   rw [sorted] at spec
   simp only [WP.spec_ok] at spec
   intro z mem

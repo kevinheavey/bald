@@ -1,7 +1,6 @@
 //! The unchanged objects' symbol tables a relink reads, and what they say
 //! of the names it asks about.
 pub mod selection;
-mod unwind;
 mod users;
 use bald_elf_replace_elf::{Elf, SYMBOL_SIZE, Symbol, string};
 use bald_elf_replace_index::{Global, Lookup, Symbols, name_hash};
@@ -220,7 +219,9 @@ impl<'t> Tables<'t> {
                         let symbol = Symbol::read(table.symtab, sym as usize * SYMBOL_SIZE)?;
                         symbol.in_section().then_some(symbol.shndx as usize)
                     };
-                    for (function, names) in unwind::users(elf.bytes(target)?, &elf.relas(par, i)?, at)? {
+                    for (function, names) in
+                        bald_elf_replace_eh::users::of(elf.bytes(target)?, &elf.relas(par, i)?, at)?
+                    {
                         let named =
                             |sym| symbols.get(&sym).filter(|(_, own)| *own != Some(function)).map(|&(name, _)| name);
                         if live.contains(&function) {

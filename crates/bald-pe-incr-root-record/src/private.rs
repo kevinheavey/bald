@@ -22,6 +22,29 @@ pub(super) struct Candidate {
     out: u32,
     boundary: Boundary,
 }
+/// The section keys of each object asked about often, and how often the
+/// others were.
+#[derive(Default)]
+pub(super) struct Keys(rustc_hash::FxHashMap<usize, Result<Vec<Vec<u8>>, usize>>);
+
+/// How many of an object's keys are found one at a time, each by a pass over
+/// the sections before it.
+const SINGLE: usize = 8;
+
+impl Keys {
+    fn get(&mut self, par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, si: usize) -> Vec<u8> {
+        let known = self.0.entry(oi).or_insert(Err(0));
+        if let Err(asked) = known {
+            *asked += 1;
+            if *asked <= SINGLE {
+                return section_key(par, inputs, oi, si);
+            }
+            *known = Ok(bald_pe_incr_model::keys::section_keys(par, &inputs.objects[oi], &inputs.prepared.comdats[oi]));
+        }
+        known.as_ref().map_or_else(|_| section_key(par, inputs, oi, si), |keys| keys[si].clone())
+    }
+}
+
 fn section_key(par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, si: usize) -> Vec<u8> {
     let object = &inputs.objects[oi];
     let roles = &inputs.prepared.comdats[oi];
@@ -37,7 +60,13 @@ fn section_key(par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, si: usiz
     };
     bald_pe_incr_model::keys::section_key(par, object, roles, si, ordinal)
 }
-pub(super) fn candidate(par: &bald_par::Par, inputs: &Inputs<'_, '_>, name: &[u8], def: Def) -> Option<Candidate> {
+pub(super) fn candidate(
+    par: &bald_par::Par,
+    inputs: &Inputs<'_, '_>,
+    keys: &mut Keys,
+    name: &[u8],
+    def: Def,
+) -> Option<Candidate> {
     let (oi, symbol) = def.source()?;
     let object = inputs.objects.get(oi)?;
     let sym = object.symbols.get(symbol)?;
@@ -67,7 +96,7 @@ pub(super) fn candidate(par: &bald_par::Par, inputs: &Inputs<'_, '_>, name: &[u8
         name: crate::name_key(name),
         owner: oi as u32,
         symbol: symbol as u32,
-        source: crate::name_key(&section_key(par, inputs, oi, si)),
+        source: crate::name_key(&keys.get(par, inputs, oi, si)),
         value: sym.value,
         rva: def.rva,
         out: def.out.index() as u32,
@@ -87,25 +116,32 @@ struct Seeds {
 fn unused(par: &bald_par::Par, inputs: &Inputs<'_, '_>, candidates: &[Candidate]) -> rustc_hash::FxHashSet<u128> {
     use rayon::prelude::*;
     let p = inputs.prepared;
-    let aliases: Vec<(&[u8], &[u8])> = (p.alternate_by_source.iter().chain(&p.coff_weak_by_source))
+    let mut aliases: rustc_hash::FxHashMap<&[u8], Vec<&[u8]>> = rustc_hash::FxHashMap::default();
+    for (from, to) in (p.alternate_by_source.iter().chain(&p.coff_weak_by_source))
         .map(|(&from, &to)| (from, to))
         .chain(p.directive_aliases.iter().chain(&p.weak_aliases).copied())
-        .collect();
+    {
+        aliases.entry(to).or_default().push(from);
+    }
     // Each name an unowned candidate goes by, and the candidate's key.
     let mut names: rustc_hash::FxHashMap<&[u8], u128> = rustc_hash::FxHashMap::default();
     for candidate in candidates.iter().filter(|c| c.boundary != Boundary::OwnedEnd) {
         let object = &inputs.objects[candidate.owner as usize];
-        let mut reached = vec![object.symbol_name(&object.symbols[candidate.symbol as usize])];
-        let mut at = 0;
-        while let Some(&target) = reached.get(at) {
-            for &(from, to) in &aliases {
-                if to == target && !reached.contains(&from) {
+        let name = object.symbol_name(&object.symbols[candidate.symbol as usize]);
+        names.insert(name, candidate.name);
+        if !aliases.contains_key(name) {
+            continue;
+        }
+        let mut seen = rustc_hash::FxHashSet::from_iter([name]);
+        let mut reached = vec![name];
+        while let Some(target) = reached.pop() {
+            for &from in aliases.get(target).into_iter().flatten() {
+                if seen.insert(from) {
+                    names.insert(from, candidate.name);
                     reached.push(from);
                 }
             }
-            at += 1;
         }
-        names.extend(reached.into_iter().map(|name| (name, candidate.name)));
     }
     let mut unused: rustc_hash::FxHashSet<u128> = names.values().copied().collect();
     for (name, key) in &names {
@@ -139,10 +175,11 @@ fn unused(par: &bald_par::Par, inputs: &Inputs<'_, '_>, candidates: &[Candidate]
 pub(super) fn finish(
     par: &bald_par::Par,
     inputs: &Inputs<'_, '_>,
+    keys: &mut Keys,
     candidates: Vec<Candidate>,
     mut rows: Vec<Root>,
 ) -> crate::Recorded {
-    let seeds = record(par, inputs, candidates, &mut rows);
+    let seeds = record(par, inputs, keys, candidates, &mut rows);
     let roots = bald_pe_incr_roots::Roots::record_seeded(rows.into_iter(), seeds.sizes, seeds.boundaries);
     crate::Recorded { roots: (!roots.is_empty()).then(|| Box::new(roots)), added: seeds.added }
 }
@@ -150,6 +187,7 @@ pub(super) fn finish(
 fn record(
     par: &bald_par::Par,
     inputs: &Inputs<'_, '_>,
+    keys: &mut Keys,
     mut candidates: Vec<Candidate>,
     roots: &mut Vec<Root>,
 ) -> Seeds {
@@ -173,7 +211,7 @@ fn record(
         let symbol = &object.symbols[candidate.symbol as usize];
         let si = symbol.section_number as usize - 1;
         let placement = inputs.prepared.placements[oi][si];
-        let key = section_key(par, inputs, oi, si);
+        let key = keys.get(par, inputs, oi, si);
         let binding = bald_pe_incr_names::private_key(candidate.owner, &key);
         let start = inputs.prepared.outsecs[placement.out.index()].rva + placement.off;
         let out = placement.out.index() as u32;
@@ -232,7 +270,7 @@ fn record(
             if positive.get(first).is_none_or(|row| (row.0, row.2, row.3) != (out, oi, si)) {
                 continue;
             }
-            let key = section_key(par, inputs, oi, si);
+            let key = keys.get(par, inputs, oi, si);
             let binding = bald_pe_incr_names::private_key(oi as u32, &key);
             if inputs.names.search(binding).is_ok() {
                 roots.push(Root { key: candidate.name, action: Action::Unknown });

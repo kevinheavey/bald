@@ -22,10 +22,13 @@ pub fn merge_strings(left: &[u8], right: &[u8]) -> Option<Vec<u8>> {
 
 /// GNU resource directory comparison: towlower on each UTF-16 code unit.
 pub(crate) fn compare_names(a: &[u16], b: &[u16]) -> std::cmp::Ordering {
-    let lower = |&unit: &u16| {
+    lowercase(a).cmp(lowercase(b))
+}
+
+pub(crate) fn lowercase(units: &[u16]) -> impl Iterator<Item = u32> {
+    units.iter().map(|&unit| {
         char::from_u32(u32::from(unit)).and_then(|c| c.to_lowercase().next()).map_or(u32::from(unit), u32::from)
-    };
-    a.iter().map(lower).cmp(b.iter().map(lower))
+    })
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <signal.h>
 struct file { const char *name; int fd; int64_t offset, size; void *handle; };
 struct sym { char *name, *version; unsigned char def, type, kind, unused;
   int visibility; uint64_t size; char *comdat; int resolution; };
@@ -21,12 +22,18 @@ static int (*addpath)(const char *);
 static void *handles[512];
 static int count, mode;
 static const char *output;
+static pid_t until;
 /* Stands for a plugin's global destructors, which its threads outlive. */
 __attribute__((destructor)) static void destroy(void) { if(mode==12) _exit(7); }
 static int claim(const struct file *f, int *claimed) {
   if(mode == 12) return message(3,"fatal during claim");
   if(mode == 1) { *claimed=0; return 0; }
   if(mode == 2) return 3;
+  /* A process that holds what it inherits for as long as `until` lives. */
+  if(mode == 13 && !fork()) {
+    while(!kill(until,0)) usleep(20000);
+    _exit(0);
+  }
   if(count == 512) return 3;
   struct file reopened;
   const void *bytes;
@@ -83,7 +90,7 @@ static int finish(void) {
        memcmp(b,p,4) || release(handles[i])) return 3;
     if(input(handles[i],&f) || lseek(f.fd,0,SEEK_CUR)!=0) return 3;
   }
-  if(mode==3) return 3;
+  if(mode==3 || mode==13) return 3;
   if(mode==4) {
     if(addlib("first") || addlib("second") || addlib("first") || addpath("/probe/lib")) return 3;
   }
@@ -97,6 +104,7 @@ int onload(struct tv *t) {
   for(;t->tag;t++) switch(t->tag) {
     case 1: if(t->u.val!=1) return 3; break;
     case 4: if(!strncmp(t->u.string,"mode=",5)) mode=atoi(t->u.string+5);
+            else if(!strncmp(t->u.string,"until=",6)) until=atoi(t->u.string+6);
             else output=t->u.string;
             break;
     case 5: regclaim=t->u.ptr; break;

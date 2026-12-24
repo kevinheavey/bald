@@ -7,6 +7,7 @@ use std::process::Command;
 
 const POLICY: ResolvePolicy<'static> = ResolvePolicy {
     duplicate_warnings: None,
+    error_limit: 20,
     relocatable: false,
     allow_multiple_def: false,
     lld_duplicates: false,

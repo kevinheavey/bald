@@ -598,32 +598,11 @@ fn located(
     warning: bool,
     diagnostics: Option<&bald_args_diagnostics::Diagnostics>,
 ) -> Vec<String> {
-    let mut pending = Vec::new();
-    let mut unlocated = Vec::new();
-    for (n, name) in missing.iter().enumerate() {
-        let mut count = 0;
-        for (file, object) in files.iter().enumerate() {
-            let first = object.first_global.min(object.symbols.len());
-            let wanted: Vec<usize> = (first..object.symbols.len())
-                .filter(|&index| object.symbols[index].is_undef() && object.sym_name(&object.symbols[index]) == *name)
-                .collect();
-            for shndx in (0..object.sections.len()).filter(|_| !wanted.is_empty()) {
-                if object.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0 {
-                    continue;
-                }
-                let Ok(relas) = object.relas_for(shndx) else { continue };
-                for rela in relas.into_iter().filter(|rela| wanted.contains(&(rela.sym() as usize))) {
-                    if count < 6 {
-                        pending.push(((file, shndx, rela.r_offset), count, n));
-                    }
-                    count += 1;
-                }
-            }
-        }
-        if count == 0 {
-            unlocated.push(n);
-        }
-    }
+    let sites = bald_undefined_references::named(files, missing, 6);
+    let unlocated: Vec<usize> = (0..missing.len()).filter(|&n| sites[n].is_empty()).collect();
+    let mut pending: Vec<_> = (sites.iter().enumerate())
+        .flat_map(|(n, sites)| sites.iter().enumerate().map(move |(ordinal, &site)| (site, ordinal, n)))
+        .collect();
     pending.sort_unstable_by_key(|&(site, ordinal, _)| (site, ordinal));
     let lines = bald_undefined_references::lines::LineCache::new(false);
     let symbol = |name: &[u8]| -> String {

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn assemble_with(dir: &Path, triple: &str, extra: &[&str], name: &str, source: &str) -> PathBuf {
-    llvm_mc_file(dir, triple, extra, name, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"))
+    llvm_mc_file(dir, triple, extra, name, format!("{source}\n.section .note.GNU-stack,\"\",%progbits\n"))
 }
 
 fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
@@ -176,6 +176,39 @@ fn lld_unique_keeps_mergeable_inputs_apart() {
     let names = section_names(&dir.join("t"));
     let count = names.iter().filter(|name| name.as_str() == ".rodata").count();
     assert_eq!(count, 2, "sections {names:?}");
+}
+
+/// The loader reads one array of constructors and one of destructors. LLD's `--unique` splits them as well and names the
+/// first piece alone, and Bald named none, so that no constructor ran.
+#[test]
+fn lld_unique_keeps_the_startup_arrays_whole() {
+    let dir = scratch_dir();
+    let source = |f: &str| {
+        format!(
+            ".globl {f}\n{f}: ret\n.section .init_array,\"aw\"\n.quad {f}\n.section .init_array.5,\"aw\"\n.quad {f}\n\
+             .section .fini_array,\"aw\"\n.quad {f}\n"
+        )
+    };
+    assemble(&dir, "a", &source("a"));
+    assemble(&dir, "b", &source("b"));
+    for kind in ["-shared", "-pie"] {
+        linked(&dir, &["--unique", kind, "a.o", "b.o", "-o", "t"]);
+        let names = section_names(&dir.join("t"));
+        for name in [".init_array", ".fini_array"] {
+            assert_eq!(names.iter().filter(|other| *other == name).count(), 1, "{kind} {names:?}");
+        }
+        let tags = tool("llvm-readelf", &["-d"], &dir.join("t"));
+        let size = |tag: &str| tags.lines().find(|line| line.contains(tag)).map(str::to_owned).unwrap_or_default();
+        assert!(size("(INIT_ARRAYSZ)").contains("32 (bytes)"), "{kind} {tags}");
+        assert!(size("(FINI_ARRAYSZ)").contains("16 (bytes)"), "{kind} {tags}");
+    }
+    // An ARM program has one index of its unwind tables, in LLD's output too.
+    let function =
+        |f: &str| format!(".section .text.{f},\"ax\"\n.globl {f}\n{f}: .fnstart\nbx lr\n.cantunwind\n.fnend\n");
+    assemble_with(&dir, "armv7-linux-gnueabihf", &[], "arm", &(function("_start") + &function("other")));
+    linked(&dir, &["--unique", "arm.o", "-o", "t"]);
+    let names = section_names(&dir.join("t"));
+    assert_eq!(names.iter().filter(|name| *name == ".ARM.exidx").count(), 1, "{names:?}");
 }
 
 /// LLD 23 (LoongArch) rewrites an adjacent `pcalau12i` +

@@ -19,11 +19,6 @@ theorem quarter_returns {a : Std.U64} : Returns (a / 4#u64) := by
   exact ⟨r,run⟩
 
 omit [Foreign σ] [Calls σ] in
-theorem iter_returns {T : Type} {it : core.slice.iter.Iter T} : Returns (core.slice.iter.IteratorSliceIter.next it) := by
-  unfold core.slice.iter.IteratorSliceIter.next
-  split <;> exact value
-
-omit [Foreign σ] [Calls σ] in
 theorem bytes_returns {d : Slice Std.U8} {off n} : Returns (group_bytes d off n) := by
   unfold group_bytes
   over a _a
@@ -82,6 +77,7 @@ theorem hashed_returns {keys} {names : Slice Std.U8} {off} (h : off.val < names.
   exact step value fun _ _ => value
 
 omit [Quiet σ] in
+omit [Calls σ] in
 theorem known_returns {o : Object (σ := σ)} {n i start} (globals : o.symbols.symbols.val.length ≤ o.symbols.first_global.val + o.globals.val.length)
     (inside : i.val < o.symbols.symbols.val.length) :
     Returns (known_signature o n i start) := by

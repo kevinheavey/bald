@@ -127,7 +127,10 @@ pub fn exports(object: &CoffObject<'_>) -> Result<Vec<ExportRequest>> {
                     Err(error) if bald_pe_definition::invalid_export_ordinal(&error) => {
                         return Err(error);
                     }
-                    Err(_) => {}
+                    // Most longer parts have the error this one has.
+                    Err(_) => {
+                        end = bald_pe_definition::gnu_export_error_end(&object.name, &value[..end]).unwrap_or(end);
+                    }
                 }
                 // The GNU parser commits complete exports/attributes before its
                 // first syntax error. Reuse the DEF parser on token prefixes;

@@ -22,7 +22,8 @@ pub(crate) fn print_file_name(driver: &str, file: &str, remember: bool) -> Optio
     {
         return Some(found);
     }
-    let output = std::process::Command::new(driver).arg(format!("-print-file-name={file}")).output().ok()?;
+    let mut command = std::process::Command::new(driver);
+    let output = bald_process_lifetime::child::output(command.arg(format!("-print-file-name={file}"))).ok()?;
     let reported = std::str::from_utf8(&output.stdout).ok()?.trim().to_owned();
     if !Path::new(&reported).is_file() {
         return None;

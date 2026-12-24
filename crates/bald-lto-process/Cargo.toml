@@ -16,6 +16,10 @@ bald-pool-topology.workspace = true
 bald-env.workspace = true
 bald-lto-control.workspace = true
 
+[[test]]
+name = "session"
+harness = false
+
 [lints]
 workspace = true
 
@@ -26,4 +30,4 @@ bald-process-lifetime.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
 libc.workspace = true
-rustix = { workspace = true, features = ["process"] }
+rustix = { workspace = true, features = ["process", "stdio"] }

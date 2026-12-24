@@ -22,6 +22,7 @@ use bald_llvm_lto_core::{
 };
 use bald_llvm_lto_types::CompileOptions;
 use std::ffi::{CString, c_char, c_int, c_void};
+use std::mem::ManuallyDrop;
 
 type LtoCodeGen = *mut c_void;
 /// Position-independent, which is the only code macOS executes.
@@ -220,7 +221,9 @@ fn compile_full(
     let diagnostics = Diagnostics(bald_par::Mutex::new(Vec::new()));
     // Its own LLVM context: libLTO leaves the shared one's diagnostic handler
     // pointing at a disposed generator, which the next link's parse would call.
-    let generator = Owned::generator(lib, Generator::PrivateContext)?;
+    // Never disposed of: libLTO frees that context before the linker of the
+    // modules, whose map of C++ classes' debug information points into it.
+    let generator = &*ManuallyDrop::new(Owned::generator(lib, Generator::PrivateContext)?);
     set_cpu::<false>(handle, generator.raw(), options)?;
     // SAFETY: the state outlives the generator and synchronizes callback threads.
     unsafe { set_diagnostic(generator.raw(), diagnostic, (&diagnostics as *const Diagnostics).cast_mut().cast()) };

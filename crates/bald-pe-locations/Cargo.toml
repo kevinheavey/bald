@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "3.0.0"
+version = "4.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -16,6 +16,9 @@ bald-pe-names.workspace = true
 bald-source-lines.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-test-support-pe = { path = "../bald-test-support-pe" }
 
 [lints]
 workspace = true

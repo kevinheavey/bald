@@ -65,7 +65,7 @@ theorem missing_yes {l : Slice Std.U32} {n : Std.Usize} (some_ : 1 ≤ n.val) (f
 
 omit [Calls σ] in
 /-- The name of each symbol lies in the string table and is the one that the reference reads. -/
-theorem names_inside {d : Slice Std.U8} {f : FileInfo} {l : List Shdr} {scan : SectionScan (σ := σ)} {t : SymbolTables (σ := σ)}
+theorem names_inside {d : Slice Std.U8} {f : FileInfo} {l : List Shdr} {scan : SectionScan} {t : SymbolTables}
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (agree : Agree l f) (seen : Seen l l.length scan) (syms : SymbolsOf d l scan t) :
     t.symbols.val.length = f.symbols.size ∧ ∀ (k : Nat) x, t.symbols.val[k]? = some x → x.st_name.val < t.strtab.val.length ∧
       ∃ s ∈ f.symbols, BaldStage.text t.strtab x.st_name.val = s.name := by
@@ -277,7 +277,7 @@ theorem row_failed {o : Object (σ := σ)} {n p kept e} (h : group_row (σ := σ
   · exact ⟨_,run⟩
 
 /-- Reading the groups returns an error only for a malformed object. -/
-theorem comdats_refuse (layouts : Layouts σ) {o : Object (σ := σ)} {d : Slice Std.U8} {f : FileInfo} {scan : SectionScan (σ := σ)}
+theorem comdats_refuse (layouts : Layouts σ) {o : Object (σ := σ)} {d : Slice Std.U8} {f : FileInfo} {scan : SectionScan}
     {ids : Slice SectionId} {record e}
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (data : o.headers.data = d) (agree : Agree o.headers.sections.val f)
     (seen : Seen o.headers.sections.val o.headers.sections.val.length scan) (syms : SymbolsOf d o.headers.sections.val scan o.symbols)

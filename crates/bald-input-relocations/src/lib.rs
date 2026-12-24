@@ -40,9 +40,9 @@ impl<'link> RelaTables<'link> {
     pub const fn empty() -> Self {
         Self { slots: &[], tables: &[], deferred: false }
     }
-    /// A cold scanner probe with the original module and exactly one relocation.
-    pub fn singleton(storage: &'link LinkStorage, count: usize, section: usize, rela: Rela) -> Self {
-        Self::section(storage, count, section, &[rela])
+    /// A cold scanner probe's tables, from the caller's own storage.
+    pub const fn probe(slots: &'link [u32], tables: &'link [Relocations<'link>]) -> Self {
+        Self { slots, tables, deferred: false }
     }
     /// An arena-owned replacement for one section in a cold, temporary module view.
     pub fn section(storage: &'link LinkStorage, count: usize, section: usize, rows: &[Rela]) -> Self {

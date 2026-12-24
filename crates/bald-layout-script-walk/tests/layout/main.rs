@@ -12,6 +12,7 @@ mod lld_load_lma;
 mod lld_partial_orphan_counter;
 mod lld_partial_prefix;
 mod load_region_rules;
+mod many_region_orphans;
 mod memory_cursor;
 mod overlay_backend_lma;
 mod overlay_partial_lma;

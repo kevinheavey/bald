@@ -1,7 +1,9 @@
 import ParseSlim
+import ReaderRefuses
 
 /-! `object_file` returns an error only for a malformed object, apart from
-three functions that it calls. `Rest` names what is assumed about these. -/
+two functions that it calls. `Rest` names what is assumed about these, and `Blames` what is
+assumed of the relocation reader's decoders and checks. -/
 open Aeneas Aeneas.Std Result ParseRun LinkBytes
 namespace bald_input_parse
 open Relr.Elf (number)
@@ -10,9 +12,9 @@ open LinkReference.Equivalence (Malformed)
 open bald_input_parse_tables
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-/-- What the parser knows about the object when it calls one of the three. -/
+/-- What the parser knows about the object when it calls one of the two. -/
 structure Reached (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : FileInfo) (hs : Headers)
-    (scan : SectionScan (σ := σ)) (t : SymbolTables (σ := σ)) : Prop where
+    (scan : SectionScan) (t : SymbolTables) : Prop where
   read : readInfoAs 8 1 (bytes d.val) = .ok f
   data : hs.data = d
   sections : Agree hs.sections.val f
@@ -22,11 +24,8 @@ structure Reached (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : St
   symbols : SymbolsOf d hs.sections.val scan t
   walked : ∃ before policy, scan_sections (σ := σ) storage nm before policy = ok (.Ok (.Object scan),hs)
 
-/-- Each of the three returns an error only for a malformed object. This is assumed. -/
+/-- Each of the two returns an error only for a malformed object. This is assumed. -/
 structure Rest (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (f : FileInfo) : Prop where
-  relocations : ∀ {par hs scan t e}, Reached storage nm d f hs scan t →
-    bald_input_relocations.parse_with_mode (σ := σ) par storage nm hs.data hs.sections (t.symbols.len,scan.symtab)
-      scan.relocation_tables false = ok (.Err e) → Malformed (bytes d.val) f
   contents : ∀ {par hs scan t elf32 probe e}, Reached storage nm d f hs scan t →
     bald_input_decompress.sections.parse_for_link (σ := σ) par storage nm
       { data := hs.data, headers := hs.sections, names := hs.shstrtab, elf32, lld := false, has_rewrites := scan.has_rewrites }
@@ -38,13 +37,38 @@ structure Rest (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) 
       { «name» := nm, names := scan.names, e_machine := hs.ehdr.e_machine, lld := false, has_rewrites := scan.has_rewrites,
         relas := p.relas, lazy_relas := p.lazy } = ok (.Err e) → Malformed (bytes d.val) f
 
+/-- The mark of a missing thin member starts with a zero byte, so no ELF file has it. -/
+theorem file_present {d : Slice Std.U8} {f b} (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
+    (h : bald_input_storage.is_missing_thin_member d = ok b) : b = false := by
+  have magic := (formal_of ok_).magic
+  unfold bald_input_storage.is_missing_thin_member at h
+  peel h with m mark
+  cases same mark
+  obtain ⟨size,h⟩ | ⟨_,h⟩ := tested h
+  · have long : d.val.length = 32 := by
+      have := congrArg UScalar.val size
+      simpa using this
+    rw [LinkFields.number_unsigned _ _ _ (by omega)] at magic
+    obtain ⟨w,x,y,z,l,all⟩ : ∃ w x y z l, d.val = w :: x :: y :: z :: l := by
+      match d.val,long with
+      | w :: x :: y :: z :: l,_ => exact ⟨w,x,y,z,l,rfl⟩
+      | [],h | [_],h | [_,_],h | [_,_,_],h => simp at h
+    rw [all] at magic
+    simp only [Stub.field,List.drop_zero,List.take_succ_cons,List.take_zero,Stub.unsigned] at magic
+    have first : (w = 0#u8) = False := eq_false fun e => by subst e; simp at magic; omega
+    unfold core.array.equality.SharedSliceArray.eq core.array.equality.SliceArray.eq at h
+    obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+    · rw [all] at h
+      exact same (h.symm.trans (by simp [bald_input_storage.MISSING_THIN_MEMBER,Std.Array.make,List.allM,first]; rfl))
+    · exact (same h).symm
+  · exact (same h).symm
+
 set_option maxHeartbeats 1000000 in
 /-- An error of the parser in GNU mode means that the object is in the list of malformed ones. It says nothing about a run that
 panics or does not end. -/
-theorem object_refuses (layouts : Layouts σ) (texts : Texts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
+theorem object_refuses (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
-    (present : bald_input_storage.is_missing_thin_member (σ := σ) d = ok false)
-    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (rest : Rest storage nm d f)
+    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (rest : Rest storage nm d f) (blames : Blames σ d)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
     (h : object_file (σ := σ) par storage nm d options = ok (.Err e)) : Malformed (bytes d.val) f := by
   -- A file of 4 GiB is in the list.
@@ -57,7 +81,7 @@ theorem object_refuses (layouts : Layouts σ) (texts : Texts σ) {par storage op
   have plain : Plain (bytes d.val) := ⟨head.elf64,head.little,head.machine,by omega,by omega⟩
   unfold object_file at h
   peel h with b thin
-  cases same (thin.symm.trans present)
+  cases file_present ok_ thin
   replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
   obtain ⟨_,h⟩ := h
   peel h with so _so
@@ -149,7 +173,9 @@ theorem object_refuses (layouts : Layouts σ) (texts : Texts σ) {par storage op
     rw [gnu] at relocs
     peel h with cf go
     obtain ⟨p,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
-    case inr => exact rest.relocations reached relocs
+    case inr =>
+      rw [headers.data] at relocs
+      exact relocations_refuse relas_ blames gnu_ ok_ agree seen syms (by omega) (by omega) relocs
     peel h with sf _f
     peel h with i1 _i
     peel h with r contents

@@ -76,6 +76,8 @@ pub struct Locations<'a> {
 struct Lines<'a> {
     codeview: OnceCell<codeview::Lines<'a>>,
     dwarf: OnceCell<LineTable>,
+    /// Functions and variables as (section, offset, symbol), sorted.
+    named: OnceCell<Vec<(usize, u32, usize)>>,
 }
 
 impl<'a> Locations<'a> {
@@ -83,9 +85,13 @@ impl<'a> Locations<'a> {
         Self { objects, spelling, lines: Default::default() }
     }
 
+    fn lines(&self, object: usize) -> std::rc::Rc<Lines<'a>> {
+        self.lines.borrow_mut().entry(object).or_default().clone()
+    }
+
     /// `FILE:LINE` of a place, if the object's debug information has it.
     fn source(&self, object: usize, site: Site) -> Option<String> {
-        let lines = self.lines.borrow_mut().entry(object).or_default().clone();
+        let lines = self.lines(object);
         let object = &self.objects[object];
         let codeview = lines.codeview.get_or_init(|| codeview::Lines::read(object));
         codeview.find(site).map(|(file, line)| format!("{}:{line}", String::from_utf8_lossy(file))).or_else(|| {
@@ -96,22 +102,15 @@ impl<'a> Locations<'a> {
 
     /// The function or variable around a place, or its section and offset.
     pub fn enclosing(&self, object: usize, site: Site) -> String {
+        let lines = self.lines(object);
         let object = &self.objects[object];
-        let mut found: Option<&Symbol> = None;
-        for symbol in &object.symbols {
-            // A static symbol with auxiliary records and no value is the section's own.
-            let named = symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                || symbol.storage_class == IMAGE_SYM_CLASS_STATIC && !(symbol.value == 0 && symbol.aux_count != 0);
-            if named
-                && definition(symbol).is_some_and(|at| at.section == site.section && at.offset <= site.offset)
-                && found.is_none_or(|best| best.value < symbol.value)
-            {
-                found = Some(symbol);
+        let named = lines.named.get_or_init(|| named(object));
+        let after = named.partition_point(|&(section, offset, _)| (section, offset) <= (site.section, site.offset));
+        match after.checked_sub(1).map(|at| named[at]) {
+            Some((section, _, symbol)) if section == site.section => {
+                self.spelling.name(object.symbol_name(&object.symbols[symbol])).into_owned()
             }
-        }
-        match found {
-            Some(symbol) => self.spelling.name(object.symbol_name(symbol)).into_owned(),
-            None => {
+            _ => {
                 let section = object.section_name_at(site.section);
                 format!("{}+{:#x}", String::from_utf8_lossy(section), site.offset)
             }
@@ -163,6 +162,22 @@ impl<'a> Locations<'a> {
         }
         text
     }
+}
+
+/// The functions and variables of an object as (section, offset, symbol),
+/// sorted; the first symbol of each place.
+fn named(object: &CoffObject<'_>) -> Vec<(usize, u32, usize)> {
+    let mut named: Vec<_> = (object.symbols.iter().enumerate())
+        // A static symbol with auxiliary records and no value is the section's own.
+        .filter(|(_, symbol)| {
+            symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                || symbol.storage_class == IMAGE_SYM_CLASS_STATIC && !(symbol.value == 0 && symbol.aux_count != 0)
+        })
+        .filter_map(|(index, symbol)| definition(symbol).map(|at| (at.section, at.offset, index)))
+        .collect();
+    named.sort_unstable();
+    named.dedup_by_key(|&mut (section, offset, _)| (section, offset));
+    named
 }
 
 /// One failure from a link's messages of one kind, at most `limit` of them (0

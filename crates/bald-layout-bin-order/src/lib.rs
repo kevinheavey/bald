@@ -367,7 +367,8 @@ pub fn collect_call_graph(
     }
     // lld looks up a callee only once the caller has a section, and warns
     // about each name it cannot place.
-    let lookup = |name: &[u8]| {
+    let mut referrers = Default::default();
+    let mut lookup = |name: &[u8]| {
         let section = named_sections.get(name).copied();
         if let Some(dsos) = warn_missing
             && section.is_none_or(|input| output(folded.get(&input).copied().unwrap_or(input)).is_none())
@@ -375,6 +376,7 @@ pub fn collect_call_graph(
             bald_symbol_order_warnings::warn(
                 diagnostics,
                 (files, dsos, placements),
+                &mut referrers,
                 resolution,
                 (name, section.is_some(), true),
                 "call-graph ordering file",

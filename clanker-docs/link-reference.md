@@ -444,13 +444,23 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
 * `complete` allows a file to be malformed. [object_accepts](../verification/aeneas/ObjectParses.lean): in GNU mode, `object_file`
   returns a result, not an error, for every file that the reference reads and that is not in the list. It joins two theorems.
   [object_refuses](../verification/aeneas/ObjectErrors.lean): an error means that the object is in the list. This covers the
-  header, the walk over the sections, the symbols, the groups and slim LTO objects. `Rest` assumes the same of relocations,
-  compressed sections and `classify_object`, and `Texts` that `c_str` returns the name up to its zero byte.
+  header, the walk over the sections, the symbols, the relocations, the groups and slim LTO objects.
+  [ReaderErrors](../verification/aeneas/ReaderErrors.lean) collects the reasons of the relocation reader, and
+  [ReaderRefuses](../verification/aeneas/ReaderRefuses.lean) finds each in the list. Of the functions behind it, `Blames` assumes: a check
+  of the rows fails only for a row behind the section or with a symbol that does not exist, and a CREL decoder only for a table that the
+  reference refuses too. `Rest` assumes the claim of compressed sections and `classify_object`, and `Texts` that `nul_len` finds
+  the first zero byte.
   [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB the parser does not panic and its loops end.
-  Functions that are not translated are assumed to return too. `Quiet` lists those that do for all arguments, or for a name inside
-  the table; this was checked by reading them. `Others` has the three that index with what the parser found: the relocation reader,
+  Functions that are not translated are assumed to return too. `Quiet` lists 22 facts about them, for all arguments or for a name
+  inside the table; this was checked by reading them. They are about reading flags and caches of the link, name hashes, the `@`
+  search, one error message, the zero-byte search, sizes of types and casts of slices. Slices have no address in the
+  translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from
+  ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
+  [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
+  it needs: the CREL decoders return, with at most a row for each byte of a table that `CrelTable::parse` accepts, and so do
+  the checks of the offsets and symbols in a table. `Others` has the two functions that index with what the parser found,
   `parse_for_link` and `classify_object`. It speaks only of the arguments that they get here, and says that `classify_object` returns
-  a class for each section. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the two others, the size
+  a class for each section. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the size
   estimate of section groups and the test for an object with a single function.
   The last assumption is that a relink cache has a row for each global.
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with

@@ -53,16 +53,15 @@ resolve-extract-chosen policy admits::{promoted_const}
 resolve-extract-chosen name Chosen<*>}::claim_name
 resolve-extract-chosen taken claim_name::{promoted_const}
 resolve-extract-speculate +segment bald_resolve_extract_speculate::claim_segment
-resolve-extract-speculate segment2_0Once claim_segment::{closure#2}::{impl * for *::{closure}<*>}::call_once
-resolve-extract-speculate segment2Ref claim_segment::{impl * for *::{closure#2}<*>}::call
-resolve-extract-speculate +tentative claim_segment::{impl * for *::{closure}<*>}::call
-resolve-extract-speculate segment2Mut claim_segment::{impl * for *::{closure#2}<*>}::call_mut
-resolve-extract-speculate segment3Mut claim_segment::{impl * for *::{closure#3}<*>}::call_mut
+resolve-extract-speculate +wants bald_resolve_extract_speculate::segment_wants
+resolve-extract-speculate +tentative segment_wants::{impl * for *::{closure}<*>}::call
+resolve-extract-speculate wants0Mut segment_wants::{impl * for *::{closure}<*>}::call_mut
+resolve-extract-speculate wants0Once segment_wants::{impl * for *::{closure}<*>}::call_once
+resolve-extract-speculate wants1Ref segment_wants::{impl * for *::{closure#1}<*>}::call
+resolve-extract-speculate wants1Mut segment_wants::{impl * for *::{closure#1}<*>}::call_mut
+resolve-extract-speculate wants1Once segment_wants::{impl * for *::{closure#1}<*>}::call_once
 resolve-extract-speculate segment0Mut claim_segment::{impl * for *::{closure}<*>}::call_mut
-resolve-extract-speculate segment2Once claim_segment::{impl * for *::{closure#2}<*>}::call_once
-resolve-extract-speculate segment3Once claim_segment::{impl * for *::{closure#3}<*>}::call_once
 resolve-extract-speculate segment0Once claim_segment::{impl * for *::{closure}<*>}::call_once
-resolve-extract-speculate segment1Once claim_segment::{impl * for *::{closure#1}<*>}::call_once
 resolve-extract-speculate prune bald_resolve_extract_speculate::drop_defined_earlier
 resolve-extract-speculate +keep bald_resolve_extract_speculate::keep
 resolve-extract-speculate +dropped bald_resolve_extract_speculate::note_dropped

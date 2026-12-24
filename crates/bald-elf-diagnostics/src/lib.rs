@@ -621,7 +621,7 @@ fn check_non_exported(
     dynamic: &DynInfo,
     warn: bool,
 ) -> Result<()> {
-    use bald_layout_dyn_common::{default_version_alias, export_versions::exported_spelling};
+    use bald_layout_dyn_common::export_versions::{DefaultVersions, exported_spelling};
     let unprovided = |name: &[u8]| {
         let hash = bald_dso_definitions::name_hash(name);
         !dsos.iter().any(|other| other.defs.contains_key_hashed(name, hash))
@@ -634,9 +634,9 @@ fn check_non_exported(
         .filter_map(|(dso, reference)| Some((dso, (reference.name, resolution.lookup_idx(reference.name)?))))
         .filter(|&(_, (name, _))| unprovided(name))
         .collect();
-    let spellings = |gidx: GlobalId| {
-        [Some(gidx), Some(exported_spelling(files, resolution, gidx)), default_version_alias(files, resolution, gidx)]
-    };
+    let mut versions = DefaultVersions::new(files, resolution);
+    let mut spellings =
+        |gidx: GlobalId| [Some(gidx), Some(exported_spelling(files, resolution, gidx)), versions.alias(gidx)];
     let wanted: rustc_hash::FxHashSet<GlobalId> =
         asked.iter().flat_map(|&(_, (_, gidx))| spellings(gidx)).flatten().collect();
     let exports: rustc_hash::FxHashSet<GlobalId> = if wanted.is_empty() {
@@ -658,9 +658,7 @@ fn check_non_exported(
             None => continue,
         };
         // A `.symver` default exports another spelling of the name.
-        if !exports.contains(&gidx)
-            && !default_version_alias(files, resolution, gidx).is_some_and(|alias| exports.contains(&alias))
-        {
+        if !exports.contains(&gidx) && !versions.alias(gidx).is_some_and(|alias| exports.contains(&alias)) {
             let name = diagnostics.symbol(reference);
             found.push(format!("non-exported symbol '{name}' in '{file}' is referenced by DSO '{}'", dso.name));
         }

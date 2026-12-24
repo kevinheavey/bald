@@ -66,7 +66,8 @@ impl<'a> Labels<'a> {
 
     /// The object whose label `key` lies at `rva` in an empty section, whose
     /// place is recorded only with an object's `detail`. A patched object's
-    /// contribution can start there and seem to own `rva`.
+    /// contribution can start there and seem to own `rva`, and past an output's
+    /// last contribution, where an import member's labels can lie, none does.
     pub fn take_empty(&mut self, key: u128) -> Option<usize> {
         let owners = self.owners.get_mut(&key)?;
         let at = owners.iter().position(|&owner| self.state.objects.get(owner).is_some_and(|o| o.detail.is_none()))?;

@@ -162,6 +162,8 @@ fn references(inputs: &Undefined<'_>, index: usize, object: &MachoObject<'_>) ->
     // Per symbol of the object: where in `found` its name is, or none if
     // it is provided.
     let mut known: FxHashMap<u32, Option<usize>> = FxHashMap::default();
+    // Two symbols of an object can share a name once aliases are followed.
+    let mut named: FxHashMap<NameId, usize> = FxHashMap::default();
     for (section_index, section) in object.sections.iter().enumerate() {
         let atom = AtomId::from_indices_unchecked(index, section_index);
         if section.is_section(SectionKind::CompactUnwind)
@@ -185,9 +187,7 @@ fn references(inputs: &Undefined<'_>, index: usize, object: &MachoObject<'_>) ->
                 if (inputs.provided)(name) {
                     return None;
                 }
-                // Two symbols of an object can share a name once aliases
-                // are followed.
-                Some(found.iter().position(|found| found.name == name).unwrap_or_else(|| {
+                Some(*named.entry(name).or_insert_with(|| {
                     found.push(Found { name, sites: Vec::new(), count: 0 });
                     found.len() - 1
                 }))

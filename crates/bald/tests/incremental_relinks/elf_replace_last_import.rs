@@ -139,9 +139,14 @@ fn a_personality_stays_for_another_objects_unwind_records() {
             |by: u32| value(&format!("try {{ throw x + {by}; }} catch (int e) {{ x = e; }} return other(x);"));
         session.step("value.c", &catches(1), "5\n");
         session.step("value.c", &catches(2), "6\n");
-        let stats = session.step("value.c", &value("return other(x) + 7;"), "11\n");
-        patched(&stats);
-        assert_eq!(asked(&dir.join("out")), asked(&dir.join("fresh")), "{more:?}\n{stats}");
+        // It goes, comes back and goes from an image that has the other object's copy.
+        for (text, expected) in
+            [(value("return other(x) + 7;"), "11\n"), (catches(3), "7\n"), (value("return other(x) + 8;"), "12\n")]
+        {
+            let stats = session.step("value.c", &text, expected);
+            patched(&stats);
+            assert_eq!(asked(&dir.join("out")), asked(&dir.join("fresh")), "{more:?}\n{stats}");
+        }
     }
 }
 

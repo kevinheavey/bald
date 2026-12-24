@@ -22,15 +22,21 @@ fn missing_dependencies(
     requirements: &[(String, String, Vec<String>)],
     objects: &[Object<'_>],
 ) -> Vec<String> {
-    let used = |symbol: &str| {
-        let refers = |o: &Object<'_>| {
-            o.symbols.iter().any(|s| s.undefined() && s.name == symbol) || o.imports.iter().any(|i| i.name == symbol)
-        };
-        objects.iter().any(refers) || missing.contains(symbol)
-    };
+    let requirements: Vec<_> =
+        requirements.iter().filter(|(.., names)| names.iter().any(|name| missing.contains(name))).collect();
+    let requiring: HashSet<&str> = requirements.iter().map(|(_, symbol, _)| symbol.as_str()).collect();
+    // Those that an object refers to.
+    let mut used: HashSet<&str> = HashSet::new();
+    for object in objects {
+        let undefined = object.symbols.iter().filter(|s| s.undefined()).map(|s| s.name);
+        used.extend(undefined.chain(object.imports.iter().map(|i| i.name)).filter(|name| requiring.contains(name)));
+    }
     let mut errors = Vec::new();
     let mut named = BTreeSet::new();
-    for (file, symbol, dependencies) in requirements.iter().filter(|(_, symbol, _)| used(symbol)) {
+    for (file, symbol, dependencies) in requirements {
+        if !used.contains(symbol.as_str()) && !missing.contains(symbol) {
+            continue;
+        }
         for name in dependencies.iter().filter(|name| missing.contains(*name)) {
             errors.push(format!("{file}: undefined symbol: {name}. Required by {symbol}"));
             named.insert(name);

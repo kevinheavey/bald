@@ -71,7 +71,7 @@ theorem at_ok {T : Type} {l : Slice T} {i : Std.Usize} {x} (h : Slice.index_usiz
   simp only [Slice.index_usize,Slice.getElem?_Usize_eq,List.getElem?_eq_getElem lt] at h
   rw [List.getElem?_eq_getElem lt,same h]
 
-theorem strings_ok {nm : Str} {hs i s} (h : symbol_names (σ := σ) nm hs i = ok (.Ok s)) :
+theorem strings_ok {nm : Str} {hs i s} (h : symbol_names nm hs i = ok (.Ok s)) :
     StringsAt hs.data hs.sections.val i.val s := by
   unfold symbol_names at h
   peel h with o get
@@ -167,11 +167,11 @@ theorem indices_ok (layouts : Layouts σ) {storage} {nm : Str} {hs x n t} (fits 
     simpa using this
 
 /-- What the walk over the symbols remembers. -/
-structure Marked (l : List Sym) (k : Nat) (f : SymbolFacts (σ := σ)) : Prop where
+structure Marked (l : List Sym) (k : Nat) (f : SymbolFacts) : Prop where
   other : f.lds = false
   large : ∀ (j : Nat) x, j < k → l[j]? = some x → x.st_shndx.val = 0xff02 → f.large_common = true
 
-theorem noted {rules : SymbolRules} {i x} {f g : SymbolFacts (σ := σ)} (machine : rules.machine.val = 62)
+theorem noted {rules : SymbolRules} {i x} {f g : SymbolFacts} (machine : rules.machine.val = 62)
     (h : SymbolRules.note rules i x f = ok g) : g.lds = f.lds ∧ (f.large_common = true → g.large_common = true) ∧
       (x.st_shndx.val = 0xff02 → g.large_common = true) := by
   unfold SymbolRules.note at h
@@ -180,7 +180,6 @@ theorem noted {rules : SymbolRules} {i x} {f g : SymbolFacts (σ := σ)} (machin
       (x.st_shndx.val = 0xff02 → f1.large_common = true) := by
     rcases tested first with ⟨_,first⟩ | ⟨low,first⟩
     · peel first with b big
-      peel first with i1 _i
       peel first with b1 other
       cases same first
       have : b1 = false := by
@@ -212,7 +211,7 @@ theorem noted {rules : SymbolRules} {i x} {f g : SymbolFacts (σ := σ)} (machin
     exact this
   · cases same h; exact this
 
-theorem checked {rules : SymbolRules} {nm : Str} {i x} {f g : SymbolFacts (σ := σ)} {u} (machine : rules.machine.val = 62)
+theorem checked {rules : SymbolRules} {nm : Str} {i x} {f g : SymbolFacts} {u} (machine : rules.machine.val = 62)
     (h : SymbolRules.check false rules nm i x f = ok (.Ok u,g)) : g.lds = f.lds ∧
       (f.large_common = true → g.large_common = true) ∧ (x.st_shndx.val = 0xff02 → g.large_common = true) := by
   unfold SymbolRules.check at h
@@ -293,7 +292,7 @@ theorem symbols_seen {nm : Str} {names ext fg i m bits it f g} {l : Slice Sym} (
       exact rest
 
 /-- What the parser returns for the symbols of an object. -/
-structure SymbolsOf (d : Slice Std.U8) (sections : List Shdr) (scan : SectionScan (σ := σ)) (t : SymbolTables (σ := σ)) : Prop where
+structure SymbolsOf (d : Slice Std.U8) (sections : List Shdr) (scan : SectionScan) (t : SymbolTables) : Prop where
   none_ : scan.symtab = none → t.symbols.val = [] ∧ t.shndx_ext.val = []
   some_ : ∀ i, scan.symtab = some i → ∃ x, sections[i.val]? = some x ∧ x.sh_entsize.val = 24 ∧
     (∃ raw : List Sym, raw.length * 24 = x.sh_size.val ∧ Table 24 SymOf d.val x.sh_offset.val raw ∧
@@ -313,15 +312,14 @@ private theorem plain {l : List Sym} (h : ∀ (j : Nat) x, j < l.length → l[j]
   rw [ite_eq_right (h j _ lt (List.getElem?_eq_getElem lt))]
 
 /-- The step after the walk replaces the large COMMON symbols. -/
-theorem replaced {storage} {l m : Slice Sym} {f : SymbolFacts (σ := σ)} {sf} (seen : Marked l.val l.val.length f)
+theorem replaced {storage} {l m : Slice Sym} {f : SymbolFacts} {sf} (seen : Marked l.val l.val.length f)
     (h : (if f.large_common = true then do
         let symbols2 ← bald_input_scan.normalize_large_commons (σ := σ) storage l
         let sf1 ← observe_common f.features symbols2
         ok (symbols2,sf1)
       else do
-        let s ← if f.lds = true then do
-            let i ← bald_elf_amdgpu.SHN_AMDGPU_LDS (σ := σ)
-            bald_input_scan.normalize_index storage l i bald_elf_types.SHN_ABS
+        let s ← if f.lds = true then
+            bald_input_scan.normalize_index storage l bald_elf_amdgpu.SHN_AMDGPU_LDS bald_elf_types.SHN_ABS
           else ok l
         ok (s,f.features)) = ok (m,sf)) : m.val = l.val.map common := by
   rcases tested h with ⟨_,h⟩ | ⟨no,h⟩
@@ -423,7 +421,7 @@ theorem tables_ok (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows 
       have few : ¬(UScalar.cast .Usize q : Std.Usize).val < (UScalar.cast .Usize x.sh_info : Std.Usize).val := few
       rw [widened,narrowed (by omega)] at few
       omega
-    have finish {names m ext : _} {t : SymbolTables (σ := σ)} (moved : m = raw.val.map common)
+    have finish {names m ext : _} {t : SymbolTables} (moved : m = raw.val.map common)
         (a : t.symbols.val = m) (b : t.first_global.val = x.sh_info.val) (c : t.strtab = names)
         (strings : StringsAt hs.data hs.sections.val x.sh_link.val names)
         (d : t.shndx_ext.val = ext)

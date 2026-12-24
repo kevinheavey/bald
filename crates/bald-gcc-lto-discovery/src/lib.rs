@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// `libexec/gcc`, so each path must be queried independently.
 fn compiler_artifact(argument: &str) -> Option<PathBuf> {
     ["gcc", "cc"].into_iter().find_map(|driver| {
-        let output = std::process::Command::new(driver).arg(argument).output().ok()?;
+        let output = bald_process_lifetime::child::output(std::process::Command::new(driver).arg(argument)).ok()?;
         if !output.status.success() {
             return None;
         }

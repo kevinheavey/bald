@@ -88,10 +88,12 @@ pub fn collect(
     let mut seen = FxHashSet::with_capacity_and_hasher(ranked.len(), Default::default());
     let wanted = (ranked.into_iter()).filter_map(|(_, section)| seen.insert(section).then_some(section)).collect();
     if warn_missing {
+        let mut referrers = Default::default();
         for (name, &found) in names.iter().zip(&found).filter(|(_, found)| !**found) {
             bald_symbol_order_warnings::warn(
                 diagnostics,
                 (files, dsos, placements),
+                &mut referrers,
                 resolution,
                 (name, found, lld),
                 "symbol ordering file",

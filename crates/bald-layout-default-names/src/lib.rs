@@ -614,15 +614,35 @@ pub fn lld_crt_rank(path: &str) -> u8 {
 
 /// Extra names owned by the GNU emulation's default script.
 pub fn emulation_named(name: &[u8], machine: u16) -> bool {
+    use bald_elf_types::{EM_AARCH64, EM_ARM, EM_PPC, EM_PPC64, EM_RISCV, EM_SH};
+    let owned = |exact: &[&[u8]], prefixes: &[&[u8]]| {
+        exact.contains(&name) || prefixes.iter().any(|prefix| name.starts_with(prefix))
+    };
     name == b".stub"
-        || machine == bald_elf_types::EM_AARCH64 && name == b".note.gnu.arm.ident"
-        || machine == bald_elf_types::EM_RISCV
-            && (matches!(name, b".sdata2" | b".sbss2" | b".scommon" | b".dynsbss")
-                || section_prefix(name, b".sdata")
-                || section_prefix(name, b".sbss")
-                || [b".srodata".as_slice(), b".gnu.linkonce.s.", b".gnu.linkonce.sb."]
-                    .iter()
-                    .any(|p| name.starts_with(p)))
+        || match machine {
+            EM_AARCH64 => name == b".note.gnu.arm.ident",
+            EM_ARM => owned(
+                &[b".glue_7", b".glue_7t", b".vfp11_veneer", b".v4_bx", b".note.gnu.arm.ident"],
+                &[b".ARM.exidx", b".ARM.extab", b".gnu.linkonce.armexidx.", b".gnu.linkonce.armextab."],
+            ),
+            EM_RISCV => name.starts_with(b".srodata") || named_small_data(name),
+            EM_PPC => owned(&[b".got1", b".got2", b".branch_lt", b".glink"], &[]) || named_small_data(name),
+            EM_PPC64 => {
+                owned(&[b".toc", b".toc1", b".tocbss", b".opd", b".branch_lt", b".glink", b".sfpr"], &[])
+                    || named_small_data(name)
+            }
+            EM_SH => named_small_data(name),
+            _ => false,
+        }
+}
+
+/// Small data in the default scripts of the machines that have it.
+fn named_small_data(name: &[u8]) -> bool {
+    matches!(name, b".scommon" | b".dynsbss")
+        || [b".sdata".as_slice(), b".sdata2", b".sbss", b".sbss2"].iter().any(|prefix| section_prefix(name, prefix))
+        || [b".gnu.linkonce.s.".as_slice(), b".gnu.linkonce.s2.", b".gnu.linkonce.sb.", b".gnu.linkonce.sb2."]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
 }
 
 #[inline]

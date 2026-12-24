@@ -1,4 +1,5 @@
 //! Definitions supplied by scripts, --defsym and --just-symbols.
+use bald_dso_first_definition::request::Requests;
 use bald_elf_types::STT_TLS;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{LinkArena, LinkStorage};
@@ -37,8 +38,9 @@ fn capture_provides<'a, 'link: 'a>(
     // A default-version definition also defines its unversioned lookup name.
     // Read the names of files that have versions, not every global's.
     let base = |name: &'a [u8]| provided_names.get(split_default_version(name)?.0).copied();
+    let just_symbols = inputs.just_symbols.0.iter().map(|symbol| symbol.name.as_slice());
     let mut defaults: FxHashSet<_> =
-        inputs.just_symbols.0.iter().filter_map(|symbol| base(symbol.name.as_slice())).collect();
+        just_symbols.flat_map(|name| [base(name), provided_names.get(name).copied()]).flatten().collect();
     for file in inputs.files.iter().filter(|file| file.versioned_globals) {
         defaults.extend(file.symbols[file.first_global..].iter().filter_map(|symbol| {
             let name = file.sym_name(symbol);
@@ -46,23 +48,15 @@ fn capture_provides<'a, 'link: 'a>(
                 .filter(|_| lookup_gidx(shards, keys, name).is_some_and(|id| globals[id.index()].rank != RANK_UNDEF))
         }));
     }
+    let requests = Requests::new(inputs.dsos.iter(), provided_names.len());
     for &(name, _) in &inputs.script_reads.provides {
         let global = lookup_gidx(shards, keys, name).map(|index| &globals[index.index()]);
-        if defaults.contains(name)
-            || global.is_some_and(|global| global.rank != RANK_UNDEF)
-            || inputs.just_symbols.0.iter().any(|symbol| symbol.name == name)
-        {
+        if defaults.contains(name) || global.is_some_and(|global| global.rank != RANK_UNDEF) {
             blocked.insert(name);
         } else if lazy.contains(name)
             || global.is_some()
-            || inputs.dsos.iter().any(|dso| {
-                dso.defs.contains_key(name)
-                    || dso.refs.iter().any(|reference| {
-                        reference.kind != bald_dynamic::DsoRefKind::Needed
-                            && !reference.versioned
-                            && reference.name == name
-                    })
-            })
+            || inputs.dsos.iter().any(|dso| dso.defs.contains_key(name))
+            || requests.contains(name)
         {
             work.push(name);
         }
@@ -311,6 +305,7 @@ impl<'a, 'link: 'a> Installer<'a, 'link> {
         let (inputs, provides) = (&self.inputs, &self.provides);
 
         let mut taken = FxHashSet::default();
+        let requests = Requests::new(inputs.dsos.iter().chain(inputs.needed), inputs.script_symbols.len());
         for &(name, provide, _hidden) in inputs.script_symbols {
             if provide {
                 if inputs.lld && !provides.as_ref().is_some_and(|names| names.contains(name)) {
@@ -325,12 +320,8 @@ impl<'a, 'link: 'a> Installer<'a, 'link> {
                     continue;
                 }
                 if lookup_gidx(shards, name_hash_keys, name).is_none()
-                    && inputs.dsos.iter().chain(inputs.needed).any(|d| {
-                        inputs.lld && d.defs.contains_key(name)
-                            || d.refs
-                                .iter()
-                                .any(|r| r.kind != bald_dynamic::DsoRefKind::Needed && !r.versioned && r.name == name)
-                    })
+                    && (inputs.lld && inputs.dsos.iter().chain(inputs.needed).any(|dso| dso.defs.contains_key(name))
+                        || requests.contains(name))
                 {
                     intern_extra(shards, globals, name_hash_keys, arena.aligned_copy(name));
                 }
@@ -375,7 +366,7 @@ impl<'a, 'link: 'a> Installer<'a, 'link> {
             }
         } else {
             // Take up PROVIDEs transitively read by the script.
-            let (reads, mut provided) = (inputs.script_reads, None);
+            let (reads, mut provided, mut operands) = (inputs.script_reads, None, None);
             let mut work: Vec<&[u8]> = reads.always().to_vec();
             for (name, read) in &reads.provides {
                 if taken.contains(name) {
@@ -398,11 +389,12 @@ impl<'a, 'link: 'a> Installer<'a, 'link> {
                 global.def = Definition::LinkerDefined;
                 global.rank = RANK_STRONG;
                 taken.insert(name);
-                for (n, read) in &reads.provides {
-                    if *n == name {
-                        work.extend(read);
-                    }
-                }
+                let operands = operands.get_or_insert_with(|| {
+                    let mut operands: FxHashMap<&[u8], Vec<&[u8]>> = FxHashMap::default();
+                    reads.provides.iter().for_each(|(name, read)| operands.entry(name).or_default().extend(read));
+                    operands
+                });
+                work.extend(operands.get(name).into_iter().flatten());
             }
         }
         // LLD expression reads are regular uses for as-needed selection,

@@ -37,10 +37,14 @@ pub fn entry(name: &str, inferred: bool) {
 #[cold]
 pub fn auto_imports(names: &[Vec<u8>], imports: &[bald_coff_archive::ShortImport]) {
     let mut out = std::io::stderr().lock();
+    let mut firsts = BTreeMap::<&[u8], usize>::new();
+    for (at, import) in imports.iter().enumerate() {
+        firsts.entry(&import.name).or_insert(at);
+    }
     for name in names {
-        let provider = imports.iter().find(|import| {
-            import.name == name.as_slice() || name.strip_prefix(b"_").is_some_and(|bare| import.name == bare)
-        });
+        // The first import of the name itself or without its underscore.
+        let bare = name.strip_prefix(b"_").and_then(|bare| firsts.get(bare));
+        let provider = firsts.get(name.as_slice()).into_iter().chain(bare).min().map(|&at| &imports[at]);
         let name = bstr::BStr::new(name);
         let _ = match provider {
             Some(import) => writeln!(out, "bald: automatically importing {name} from {}", import.dll),

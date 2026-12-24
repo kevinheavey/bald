@@ -81,6 +81,5 @@ fn recording_lock(output: &std::path::Path) -> Option<std::fs::File> {
     name.push(".bald-cache");
     bald_default_cache::prepare_cache_directory(&directory.join(&name), output);
     name.push(".lock");
-    let file = std::fs::File::options().create(true).truncate(false).write(true).open(directory.join(name)).ok()?;
-    bald_teardown_marker::lock_with_patience(&file).then_some(file)
+    bald_teardown_marker::open_lock(&directory.join(name))
 }

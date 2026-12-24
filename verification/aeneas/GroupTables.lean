@@ -128,7 +128,7 @@ theorem comdats_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} 
       (fun n p x => cached _ _ n p x listed) each_
 
 /-- The symbol table of the object `a`. -/
-structure SymbolsAre (t : bald_input_parse_tables.SymbolTables (σ := σ)) (a : bald_input_types.ObjectFile (σ := σ)) : Prop where
+structure SymbolsAre (t : bald_input_parse_tables.SymbolTables) (a : bald_input_types.ObjectFile (σ := σ)) : Prop where
   symbols : a.symbols = t.symbols
   strtab : a.strtab = t.strtab
   shndx_ext : a.shndx_ext = t.shndx_ext

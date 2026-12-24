@@ -12,7 +12,7 @@ use bald_resolve_types::Resolution;
 use bald_script_claim::Claim;
 use bald_script_sections::{InputSpecId, Place, Sections};
 use rustc_hash::FxHashMap;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 pub struct Context<'a, 'link> {
     pub arch: Arch,
@@ -60,13 +60,25 @@ pub fn configure<'link>(
     } else {
         bald_layout_dyn_inputs::relocations::count_abs64_dynamic_relocations::<true, true>
     };
-    let mut sources = BTreeSet::new();
+    // Each section's ordinary and authenticated sites.
+    let mut sources: BTreeMap<InputSectionId, (Vec<SectionRelocationId>, Vec<SectionRelocationId>)> = BTreeMap::new();
     for (file, sites) in cx.sites.iter().enumerate() {
-        sources.extend(sites.iter().map(|s| InputSectionId::from_usize_unchecked(file, s.section().index())));
+        for run in sites.chunk_by(|a, b| a.section() == b.section()) {
+            let source = InputSectionId::from_usize_unchecked(file, run[0].section().index());
+            sources.entry(source).or_default().0.extend(run);
+        }
     }
-    if let Some(auth) = cx.auth {
-        for (file, sites) in auth {
-            sources.extend(sites.iter().map(|s| InputSectionId::new(*file, s.section())));
+    for (file, sites) in cx.auth.into_iter().flatten() {
+        for run in sites.chunk_by(|a, b| a.section() == b.section()) {
+            sources.entry(InputSectionId::new(*file, run[0].section())).or_default().1.extend(run);
+        }
+    }
+    let mut slots: FxHashMap<InputSpecId, usize> = FxHashMap::default();
+    for (index, plan) in plans.iter().enumerate() {
+        for item in &plan.items {
+            if let ScriptItem::RelocationSlot { spec } = item {
+                slots.entry(*spec).or_insert(index);
+            }
         }
     }
     let stride = cx.arch.reloc_entry_size();
@@ -81,9 +93,10 @@ pub fn configure<'link>(
         groups: Vec::new(),
     };
     let mut replacements: FxHashMap<InputSpecId, Vec<ScriptItem>> = FxHashMap::default();
+    let mut orphans: FxHashMap<Vec<u8>, usize> = FxHashMap::default();
     let mut removed_relative = 0;
     let mut removed = 0;
-    for source in sources {
+    for (source, (sites, auth_sites)) in sources {
         let object = files[source.file().index()];
         let selected =
             bald_script_relocation_inputs::placement(script, cx.arch, object, source.section().index(), files[0]);
@@ -96,9 +109,6 @@ pub fn configure<'link>(
         if selected.is_none() && orphan_name.is_none() {
             continue;
         }
-        let mut subset = vec![Vec::new(); files.len()];
-        subset[source.file().index()]
-            .extend(cx.sites[source.file().index()].iter().copied().filter(|s| s.section() == source.section()));
         let counts = count_relocations(
             par,
             files,
@@ -106,7 +116,7 @@ pub fn configure<'link>(
             true,
             &info.metadata.preemptible,
             (cx.global_flags, cx.iplt),
-            &subset,
+            (source.file().index(), &[sites]),
             cx.pic,
             cx.pack_relr,
             (&outsecs.secs, cx.placements),
@@ -117,31 +127,22 @@ pub fn configure<'link>(
         )?;
         let relative = if cx.pack_relr { counts.relative_unpackable } else { counts.relative };
         let mut count = relative + counts.symbolic;
-        if let Some(auth) = cx.auth {
-            let sites: AuthDataSites = auth
-                .iter()
-                .filter(|(file, _)| *file == source.file())
-                .map(|(file, sites)| {
-                    (*file, sites.iter().copied().filter(|s| s.section() == source.section()).collect())
-                })
-                .collect();
-            if !sites.iter().all(|(_, sites)| sites.is_empty()) {
-                if info.layout.auth_relr.as_ref().is_some_and(|s| s.section.is_some() && !s.fallback) {
-                    bail!("GNU per-input dynamic-relocation claims cannot mix with authenticated RELR packing");
-                }
-                count += bald_pauth_data::count(
-                    bald_pauth_data::Binding {
-                        files,
-                        resolution,
-                        global_flags: cx.global_flags,
-                        preemptible: &info.metadata.preemptible,
-                    },
-                    &sites,
-                    &outsecs.secs,
-                    cx.placements,
-                )?
-                .total;
+        if !auth_sites.is_empty() {
+            if info.layout.auth_relr.as_ref().is_some_and(|s| s.section.is_some() && !s.fallback) {
+                bail!("GNU per-input dynamic-relocation claims cannot mix with authenticated RELR packing");
             }
+            count += bald_pauth_data::count(
+                bald_pauth_data::Binding {
+                    files,
+                    resolution,
+                    global_flags: cx.global_flags,
+                    preemptible: &info.metadata.preemptible,
+                },
+                &vec![(source.file(), auth_sites)],
+                &outsecs.secs,
+                cx.placements,
+            )?
+            .total;
         }
         if count == 0 {
             continue;
@@ -151,9 +152,9 @@ pub fn configure<'link>(
         }
         let payload = match selected {
             Some(Place::Into { name, rank, .. }) => {
-                let plan = plans
-                    .iter()
-                    .find(|p| p.items.iter().any(|i| matches!(i, ScriptItem::RelocationSlot { spec } if *spec == rank)))
+                let plan = slots
+                    .get(&rank)
+                    .map(|&index| &plans[index])
                     .ok_or_else(|| anyhow::anyhow!("missing GNU dynamic-relocation input slot"))?;
                 let parent = plan.out_sec;
                 let kind = if cx.arch.uses_rela() { SHT_RELA } else { SHT_REL };
@@ -178,10 +179,8 @@ pub fn configure<'link>(
             Some(Place::Discard) => None,
             None => {
                 let name = orphan_name.unwrap();
-                if let Some(group) = groups.groups.iter_mut().find(|group| {
-                    matches!(group.source, Source::Orphan(_))
-                        && group.section.is_some_and(|id| outsecs.secs[id].name.as_ref() == name.as_slice())
-                }) {
+                if let Some(&index) = orphans.get(&name) {
+                    let group = &mut groups.groups[index];
                     let Source::Orphan(sources) = &mut group.source else { unreachable!() };
                     sources.push(source);
                     group.count += count;
@@ -195,6 +194,7 @@ pub fn configure<'link>(
                 outsecs.secs[id].size = count * stride;
                 outsecs.secs[id].entsize = stride;
                 outsecs.secs[id].set_generated_alignment(cx.arch.word_size());
+                orphans.insert(name, groups.groups.len());
                 groups.groups.push(Group { source: Source::Orphan(vec![source]), section: Some(id), count, relative });
                 removed += count;
                 removed_relative += relative;
