@@ -146,11 +146,7 @@ theorem kept_is (n : Name) (f ty r : Nat) (now lazy : Bool) (w : f.testBit 0 = t
 open LoadStage OrderStage in
 /-- Sections of ordinary x86-64 links in GNU mode without a script. The names that have rules of their own get their usual flags and
 types. Without this Bald does not keep RELRO in one piece: large or zero-filled `.ctors`, `SHF_TLS` on `.got.plt`. -/
-structure Ordinary (now : Bool) (s : Step.Section) : Prop where
-  /-- `order_sections` gives this rank. Only `-Ttext`, `-Tldata-segment` and sections with a start address get others. -/
-  ranked : ∃ (rules : bald_layout_builtin_step.relro.RankRules) (r : Std.U32), RankLink.Native now rules ∧ s.rank.val = r.val ∧
-    (do let r ← bald_layout_script_order.rank.section_rank s.name s.flags s.sh_type
-        bald_layout_builtin_step.relro.linked_rank r s.name s.flags s.sh_type rules) = ok r
+structure Plain (now : Bool) (s : Step.Section) : Prop where
   linker : s.script_command = none
   /-- What RELRO protects is loaded and writable, and not large data. -/
   small : relro.in_relro_for s now false = ok true ∨ relro.has_lazy_header s = ok true →
@@ -158,13 +154,37 @@ structure Ordinary (now : Bool) (s : Step.Section) : Prop where
       (s.flags.val.testBit 28 = true → s.flags.val.testBit 2 = true ∨ s.flags.val.testBit 10 = true)
   filled : relro.in_relro_for s now false = ok true → s.sh_type.val = 8 → bytes s.name ∈ tails
   thread : s.flags.val.testBit 10 = true → bytes s.name ∉ RelroNames.tables ∧ bytes s.name ∉ RelroNames.got
+  /-- No thread-local data has the name of a table of functions. -/
+  data : s.flags.val.testBit 10 = true → bytes s.name ∉ RankLink.slots
   /-- A `.plt` that is data. -/
   plts : s.flags.val.testBit 0 = true → bytes s.name ∈ RelroNames.plts → now = true ∧ s.flags.val.testBit 2 = false
   /-- Lazy binding writes to `.got.plt` only. -/
   slots : bald_layout_builtin_step.bald_output_section_bits.HostedInputs.lazy_binding_slots s.inputs = ok true → bytes s.name ∈ RelroNames.got
   parts : bytes s.name ∉ [str ".plt.got",str ".plt.sec"]
 
+/-- The rank that the name, the flags and the type give a section. Only `-Ttext`, `-Tldata-segment` and sections with a start address
+get others. -/
+def ranking (now : Bool) (s : LoadStage.Step.Section) : Nat :=
+  RankLink.linked now (bytes s.name) s.flags.val (Rust.rank (bytes s.name) s.flags.val s.sh_type.val)
+
+structure Ordinary (now : Bool) (s : LoadStage.Step.Section) : Prop extends Plain now s where
+  ranked : s.rank.val = ranking now s
+
 theorem same {α : Type} {a b : α} (h : (ok a : Result α) = ok b) : a = b := by simpa using h
+
+/-- Only two names belong beside `.plt`. -/
+theorem no_parts (n : Slice Std.U8) (h : bytes n ∉ [str ".plt.got",str ".plt.sec"]) :
+    bald_layout_builtin_order.bald_layout_default_names.plt_parts n = ok none := by
+  have a : bytes n ≠ [46,112,108,116,46,103,111,116] := fun e => h (by rw [e]; decide)
+  have b : bytes n ≠ [46,112,108,116,46,115,101,99] := fun e => h (by rw [e]; decide)
+  suffices h : Gives (fun x => x = none) (bald_layout_builtin_order.bald_layout_default_names.plt_parts n) by
+    obtain ⟨x,run,rfl⟩ := h; exact run
+  unfold bald_layout_builtin_order.bald_layout_default_names.plt_parts
+  simp only [lift,bind_ok]
+  repeat' first
+    | exact ⟨_,rfl,rfl⟩
+    | refine Gives.word _ _ _ (by assumption) rfl (fun e => by first | exact absurd e a | exact absurd e b) (fun _ _ _ => ?_)
+    | (split <;> first | contradiction | skip)
 
 open LoadStage OrderStage bald_layout_builtin_order in
 /-- The rank of an ordinary section fits, and no other rule of GNU ld's order moves it. -/
@@ -172,9 +192,7 @@ theorem fits (known : ∀ n, bytes n ∈ tails → bald_layout_default_names.nam
     {now : Bool} {rules : plain.Rules} {T : Step.Section → plain.Traits} (on : rules.relro = true)
     (tests : ∀ s, relro.in_relro_for s now false = ok (T s).relro ∧ relro.has_lazy_header s = ok (T s).lazy)
     (s : Step.Section) (o : Ordinary now s) : RelroOrder.Fits rules T s ∧ (s.flags &&& 1#u64 ≠ 0#u64 → RelroOrder.Named (OrderStage.sorted s)) := by
-  obtain ⟨link,r,native,eq,run⟩ := o.ranked
-  obtain ⟨r',run',is⟩ := rank_linked native s.name s.flags s.sh_type
-  obtain rfl : r = r' := by rw [run] at run'; exact same run'
+  have eq := o.ranked
   obtain ⟨lazy,isL,k,runK,isK⟩ := RelroNames.kept_exact s now
   obtain ⟨lazy',isL',l,runL,isH⟩ := RelroNames.header_exact s o.linker
   obtain rfl : lazy = lazy' := by rw [isL] at isL'; exact same isL'
@@ -191,7 +209,7 @@ theorem fits (known : ∀ n, bytes n ∈ tails → bald_layout_default_names.nam
       ((T s).relro = true → s.rank.val ≤ 35) ∧ ((T s).lazy = true → s.rank.val = 35) ∧
       ((s.flags.val.testBit 10 && s.sh_type.val == 8) = false → ((T s).relro || (T s).lazy) = false → 36 ≤ s.rank.val) := by
     have rk : s.rank.val = rank (kind (bytes s.name)) (s.flags.val.testBit 1) (s.flags.val.testBit 2) (s.flags.val.testBit 10)
-        (s.flags.val.testBit 28) (s.sh_type.val == 8) now := by rw [eq,is,rank_is _ _ _ _ w]
+        (s.flags.val.testBit 28) (s.sh_type.val == 8) now := by rw [eq,ranking,rank_is _ _ _ _ w]
     have keeps := isK.trans (kept_is (bytes s.name) s.flags.val s.sh_type.val s.rank.val now lazy w)
     have g := good (bytes s.name) (s.flags.val.testBit 1) (s.flags.val.testBit 2) (s.flags.val.testBit 10) (s.flags.val.testBit 28)
       (s.sh_type.val == 8) now lazy
@@ -251,17 +269,7 @@ theorem fits (known : ∀ n, bytes n ∈ tails → bald_layout_default_names.nam
       have := (main (write.mp w)).2.2.2.2 (by rw [← zero]; exact own) (by
         unfold LoadPlace.Guarded at no; rw [on] at no; simpa using no)
       rw [place h]; omega
-  · show bald_layout_default_names.plt_parts s.name = ok none
-    have a : bytes s.name ≠ [46,112,108,116,46,103,111,116] := fun e => o.parts (by rw [e]; decide)
-    have b : bytes s.name ≠ [46,112,108,116,46,115,101,99] := fun e => o.parts (by rw [e]; decide)
-    suffices h : Gives (fun x => x = none) (bald_layout_default_names.plt_parts s.name) by
-      obtain ⟨x,run,rfl⟩ := h; exact run
-    unfold bald_layout_default_names.plt_parts
-    simp only [lift,bind_ok]
-    repeat' first
-      | exact ⟨_,rfl,rfl⟩
-      | refine Gives.word _ _ _ (by assumption) rfl (fun e => by first | exact absurd e a | exact absurd e b) (fun _ _ _ => ?_)
-      | (split <;> first | contradiction | skip)
+  · exact no_parts s.name o.parts
   · have q : RelroNames.tables.contains (bytes s.name) = false := (main (write.mp w)).2.1 h
     show bald_layout_default_names.foreign_table s.name 62#u16 = ok false
     have a : bytes s.name ≠ [46,116,111,99] := fun e => by rw [e] at q; revert q; decide
