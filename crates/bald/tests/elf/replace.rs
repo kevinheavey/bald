@@ -1001,6 +1001,29 @@ fn numbered_local_symbols_keep_their_numbers_after_an_edit() {
     assert_eq!(helpers(&t, "out"), helpers(&t, "fresh"));
 }
 
+/// `--discard-none` lists assembler labels too, also those of an edited object.
+#[test]
+fn a_link_that_discards_nothing_lists_the_labels_of_an_edited_object() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let b = |nops: usize| {
+        format!(
+            "int value(int x) {{ __asm__ volatile(\".Lkept: .rept {nops}; nop; .endr\"); return x * 5; }}\n\
+             const char *greet(void) {{ return \"hi\"; }}\n"
+        )
+    };
+    let flags: Vec<&str> = FLAGS.iter().copied().chain(["-Wa,-L"]).collect();
+    let inputs = [main, t.obj("b.c", &b(1), &flags)];
+    let listed = |t: &TestDir, image: &str| {
+        let mut command = pie_command(t, image, &["-Wl,--discard-none"], &inputs);
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0"));
+        bald_test_support_base::elf_tools::readelf_stdout(&["-sW"], &t.path(image)).contains(" .Lkept")
+    };
+    assert!(listed(&t, "out"));
+    t.obj("b.c", &b(1024), &flags);
+    assert!(listed(&t, "out") && listed(&t, "fresh"));
+    assert_eq!(stdout(&t.path("out"), &[]), stdout(&t.path("fresh"), &[]));
+}
+
 /// A static image exports nothing, so `--export-dynamic` keeps no unused
 /// function of an edited object either.
 #[test]
