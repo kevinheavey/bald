@@ -562,6 +562,22 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
         job: &Job,
         index: usize,
     ) -> bool {
+        self.pie
+            && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC != 0
+            && self.symbolic_loaded_word32(obj, resolution, job, index)
+    }
+
+    /// `symbolic_rela_word32` for a loaded word of a PIE. Only x32 has many of them, so this stays
+    /// out of the relocation loops, which debug sections fill with 32-bit words.
+    #[cold]
+    #[inline(never)]
+    fn symbolic_loaded_word32(
+        &self,
+        obj: &ObjectFile<'_>,
+        resolution: &Resolution<'_>,
+        job: &Job,
+        index: usize,
+    ) -> bool {
         self.symbolic_rela_word(obj, resolution, job, index)
             && !bald_reloc::base_relative_target_cached(
                 obj,

@@ -39,6 +39,28 @@ def SearchName := visits [(1,"libλ.so")] (toStr "λ") false [(0,"libλ.so"),(0,
 /-- The usual place after the three with the name of the target. -/
 def SearchPlaces := match x86_64_dirs.match with | .ok a => a.val[3]? == some (toStr "/usr/lib/x86_64-linux-gnu64") | _ => false
 
+/-- A place for a name of a script, as numbers. -/
+def spot : ScriptPlace Std.Usize Std.Usize Std.Usize → Nat × Nat
+  | .Near a => (0,a.val)
+  | .Here a => (1,a.val)
+  | .Below d => (2,d.val)
+
+def ask (present seen : List (Nat × Nat)) (p : ScriptPlace Std.Usize Std.Usize Std.Usize) :
+    Result (Option (List (Nat × Nat)) × List (Nat × Nat)) :=
+  let seen := seen ++ [spot p]
+  ok (if spot p ∈ present then some seen else none,seen)
+
+/-- The places up to the first match. -/
+def PlaceHere : Option (List (Nat × Nat)) :=
+  let present := [(1,8),(2,0)]
+  match (find_script_input (SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter Std.Usize)
+      ⟨⟨fun seen p => do let (r,_) ← ask present seen p; ok r⟩,ask present⟩ 7#usize 8#usize dirs []).match with
+  | .ok r => r
+  | _ => none
+
+/-- The directory of a script in the root directory. -/
+def PlaceRoot : Option Nat := match (script_directory (toStr "//x.so")).match with | .ok n => some n.val | _ => none
+
 def words (w : List Std.Str) : core.slice.iter.Iter Std.Str := ⟨if h : w.length ≤ Usize.max then Slice.from w h else Slice.new _,0⟩
 
 /-- The open scope, the words left and the inputs left after one option. -/

@@ -248,6 +248,17 @@ pub fn allow_pe_huge_pages(par: &bald_par::Par, inputs: &[Input<'_>]) {
     }
 }
 
+/// Whether the command inputs reach [`bald_jobserver::SHORT_LINK_BYTES`]. Of
+/// many inputs this prices every nth, at most 512: 8,000 took 9 ms.
+pub fn is_large_link(inputs: &[Input]) -> bool {
+    let step = inputs.len().div_ceil(512).max(1);
+    let mut total = 0u64;
+    inputs.iter().step_by(step).any(|input| {
+        total = total.saturating_add(price(input).saturating_mul(step as u64));
+        total >= bald_jobserver::SHORT_LINK_BYTES
+    })
+}
+
 /// The size of `input`, from `primed` when it priced this input.
 pub fn input_size_estimate(primed: Option<&PrimedSizes>, input: &Input) -> u64 {
     if let Some(primed) = primed {

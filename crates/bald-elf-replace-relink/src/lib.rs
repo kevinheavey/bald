@@ -492,6 +492,11 @@ fn place(
     } else {
         None
     };
+    // Merging the index drops the `$d` labels of its inputs from `.symtab`
+    // after the link noted which entry each symbol has.
+    if parsed.elf.header.machine != bald_elf_types::EM_X86_64 && parsed.elf.find(b".debug_names").is_some() {
+        return Err("a merged debug index moved the symbol table's entries".into());
+    }
     let shelf = Shelf::new(loaded, &attempt.changes, state.as_ref(), keys, context, parsed.elf.header.machine, &eager);
     let tables = std::cell::OnceCell::new();
     let ordinary = attempt.gc == GcMode::Ordinary

@@ -9179,8 +9179,24 @@ function in every object that has a copy. Medians of 5 interleaved runs, ms:
 `ty_wasm` 825 to 545, its release build 317 to 196, `ruff_wasm` 486 to 338,
 LLD for MinGW 1,736 to 1,479.
 
-`--emit-relocs` for Wasm still takes twice the plain link: it is written on
-one thread.
+### Keeping relocations (`--emit-relocs`)
+
+A Wasm link with `--emit-relocs` took 2.1 times the plain one, almost all of
+it for the `reloc.*` sections on one thread. `bald-wasm-reloc-sections` now
+translates and encodes them in jobs of 256 functions, 256 data segments or
+one custom section. Compilers list relocations by offset and jobs follow the
+layout, so the parts are only sorted if a check finds them out of order. The
+module keeps room for these sections, where appending them copied all of it
+once more, twice through temporaries. Medians of 11 interleaved runs, ms:
+
+| Link with `--emit-relocs` | Before | After | rust-lld 1.100 |
+|---|---:|---:|---:|
+| `ty_wasm`, debug info | 763 | 477 | 1,308 |
+| `ruff_wasm`, debug info | 389 | 267 | 701 |
+| `ty_wasm`, release | 182 | 161 | 352 |
+
+That is 1.3-1.4 times the plain link. The rest is mostly the larger module to
+write and the symbol table, which is made on one thread.
 
 ## Large WebAssembly links (Ryzen 9 7950X3D, 2026-12-24)
 
@@ -10288,9 +10304,9 @@ with `/DEBUG:NONE` and with `/OPT:REF,ICF /MAP`) and Chromium.
 
 | Link | Before | Now | Mold 3.1.0 |
 | --- | ---: | ---: | ---: |
-| Godot, i9-14900K | 1,052 ms | 810 ms | 593 ms |
-| Debug Clang, i9 | 2,366 ms | 1,975 ms | 1,248 ms |
-| Chromium, i9 | 29-39 s | 9.0 s | 5.2 s |
+| Godot, i9-14900K | 1,052 ms | 836 ms | 613 ms |
+| Debug Clang, i9 | 2,366 ms | 1,852 ms | 1,242 ms |
+| Chromium, i9 | 29-39 s | 8.6 s | 5.2 s |
 | Godot, EPYC 9454P (6.8, loaded host) | 3,107 ms | 1,458 ms | 1,194 ms |
 | Debug Clang, EPYC (loaded host) | 2,377 ms | 2,027 ms | 1,941 ms |
 
@@ -10317,8 +10333,14 @@ with `/DEBUG:NONE` and with `/OPT:REF,ICF /MAP`) and Chromium.
 - **Serial stretches**, about 200 ms of Debug Clang: code padding filled on one
   thread (which first touched the image), the GC's setup, zero storage moved
   after each reservation, and GNU ld's section accounting in lld-link links.
+  Then 3-5% more: the PDB's record stream zeroed on one thread (66 ms), the
+  first alias copying a full name table (27 ms), and vectors of millions of
+  names or ranges grown by doubling. `serial` profiles found them: bin samples
+  by 2 ms and list what runs where at most two threads have any.
 
-What is left, by phase, is planning: 2.9 of Debug Clang's 12.7 million sections
+What is left is planning: linked with `/DEBUG:NONE /OPT:NOREF,NOICF`, Debug
+Clang takes 960 ms against Mold's 490, and the type merge beside it adds some
+300 ms of contention. 2.9 of Debug Clang's 12.7 million sections
 survive COMDAT selection. Mold keeps only those from there on and reads
 headers, symbols and relocations from the mapped file; Bald decodes about 130
 bytes a section and 24 a symbol, and most passes walk every section. More

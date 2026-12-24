@@ -237,7 +237,7 @@ pub fn rebuild(
         relocs.sort_by_key(|r| r.offset);
         let mut payload = Vec::new();
         name(&mut payload, &label);
-        payload.extend(bald_wasm_emit::emit::relocation_payload(target, &relocs)?);
+        payload.extend(bald_wasm_reloc_sections::payload(target, &relocs)?);
         tables.insert(index, payload);
     }
     layout.sections.clear();

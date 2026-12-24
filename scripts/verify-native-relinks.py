@@ -20,6 +20,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from native_relink_programs import PROGRAMS
 
@@ -50,6 +52,41 @@ def run(args, cwd, env=None, check=True, timeout=600, stdin=""):
     return result
 
 
+def holders(path):
+    """On Windows, the processes that hold `path` open, for messages."""
+    if not WINDOWS:
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    class Process(ctypes.Structure):
+        _fields_ = [("id", wintypes.DWORD), ("started", wintypes.FILETIME), ("name", ctypes.c_wchar * 256),
+                    ("service", ctypes.c_wchar * 64), ("kind", ctypes.c_int), ("status", wintypes.ULONG),
+                    ("session", wintypes.DWORD), ("restartable", wintypes.BOOL)]
+
+    manager, session = ctypes.WinDLL("rstrtmgr"), wintypes.DWORD()
+    if manager.RmStartSession(ctypes.byref(session), 0, ctypes.create_unicode_buffer(33)):
+        return "unknown"
+    try:
+        manager.RmRegisterResources(session, 1, (ctypes.c_wchar_p * 1)(str(path)), 0, None, 0, None)
+        needed, count, reasons = wintypes.UINT(), wintypes.UINT(16), wintypes.DWORD()
+        found = (Process * 16)()
+        status = manager.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), found, ctypes.byref(reasons))
+        return f"status {status}: " + ", ".join(f"{p.name} {p.id}" for p in found[:count.value])
+    finally:
+        manager.RmEndSession(session)
+
+
+def identity(path):
+    """What a relink checks before it trusts the last output."""
+    try:
+        stat = path.stat()
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        return {"size": stat.st_size, "file": stat.st_ino, "device": stat.st_dev, "modified": stat.st_mtime_ns, "bytes": digest}
+    except OSError as error:
+        return {"error": str(error), "holders": holders(path)}
+
+
 @dataclass
 class Arm:
     """One linker's directory. `bald` is the program to call, or None for the platform's linker."""
@@ -68,13 +105,26 @@ class Toolchain:
     def __init__(self, args, root):
         self.args, self.root = args, root
         self.tools = root / "tools"
-        self.tools.mkdir()
+        self.tools.mkdir(parents=True)
+        self.linker = self.tools / f"bald{SUFFIX}"
+        shutil.copy2(args.bald, self.linker)
         for name in ("ld", "ld.bfd", "ld64.lld", "lld-link"):
-            shutil.copy2(args.bald, self.tools / f"{name}{SUFFIX}")
+            os.link(self.linker, self.tools / f"{name}{SUFFIX}")
         channel = re.search(r'channel = "(.+)"', (HERE.parent / "rust-toolchain.toml").read_text())[1]
         self.rustc = ["rustc", f"+{channel}"]
         if self.rust_target:
             run(["rustup", "target", "add", "--toolchain", channel, self.rust_target], root)
+
+    def finish(self):
+        """Wait for Bald to end on Windows, where the process that links outlives the one called."""
+        start = time.perf_counter()
+        while WINDOWS and time.perf_counter() < start + 60:
+            try:
+                self.linker.open("r+b").close()
+                break
+            except PermissionError:
+                time.sleep(0.002)
+        return time.perf_counter() - start
 
     def env(self, arm, where, output):
         return {**os.environ, "BALD_CACHE": str(where / f"{output}.cache") if arm.cached else "0",
@@ -97,7 +147,7 @@ class Toolchain:
         flags = [f"-Clink-arg={a}" for a in self.driver(arm)]
         target = [f"--target={self.rust_target}"] if self.rust_target else []
         return [*self.rustc, "--edition=2024", *target, "-Cdebuginfo=2" if self.debug else "-Cdebuginfo=0", "-Ccodegen-units=16",
-                f"-Cincremental={where / 'rustc'}", *self.rust_linker(arm), *flags, sources / "main.rs", "-o",
+                "-Wlinker-messages", f"-Cincremental={where / 'rustc'}", *self.rust_linker(arm), *flags, sources / "main.rs", "-o",
                 where / self.exe]
 
 
@@ -210,6 +260,7 @@ class Mingw(Toolchain):
         if not WINDOWS:
             # Where Wine finds the DLLs of GCC.
             library = Path(run([f"{self.prefix}g++", "-print-file-name=libstdc++-6.dll"], root).stdout.strip())
+            os.environ.setdefault("WINEDEBUG", "-all")
             os.environ["WINEPATH"] = f"{library.parent};/usr/x86_64-w64-mingw32/lib"
 
     def command(self, program):
@@ -224,14 +275,17 @@ class Msvc(Toolchain):
         self.rust_target = {"x64": "x86_64", "arm64": "aarch64", "x86": "i686"}[self.machine] + "-pc-windows-msvc"
         self.flags = []
         super().__init__(args, root)
-        self.vctools = Path(os.environ["VCToolsInstallDir"])
-        self.system = shutil.which("link.exe", path=str(Path(shutil.which("cl.exe")).parent))
+        # Git's shell has a `link` of its own, which rustc would find.
+        tools = Path(shutil.which("cl.exe")).parent
+        os.environ["PATH"] = f"{tools};{os.environ['PATH']}"
+        self.system = tools / "link.exe"
 
     def driver(self, arm):
         return ["--stats"] if arm.bald else []
 
     def rust_linker(self, arm):
-        return [f"-Clinker={self.tools / 'lld-link.exe'}"] if arm.bald else []
+        incremental = ["-Clink-arg=/incremental"] if arm.cached else []
+        return [f"-Clinker={self.tools / 'lld-link.exe'}", *incremental] if arm.bald else []
 
     def compile(self, source, output, program):
         define = [f"/D{'LIBRARY' if source.name in program.library else 'APP'}"] if program.library else []
@@ -280,9 +334,10 @@ class Msvc(Toolchain):
         script = [".lines -e", "l+t", "l+s", "sxd eh"]
         script += [f"bu `out!{file}:{line}`" for file, line, _ in stops]
         for _, _, name in stops:
-            script += ["g", ".echo @@ stop", "k", "t", f".echo @@ step {name}", "k", "dv", "t", ".echo @@ next", "k", "dv", "gu",
+            script += ["g", ".echo @@ stop", "k", "t", f".echo @@ step {name}", "k", "p", "p", ".echo @@ next", "k", "dv", "gu",
                        ".echo @@ out", "k"]
         module = "shapes" if program.library else "out"
+        script += [f'.printf "@@ place {name} %x\\n", {module}!{name} - {module}' for _, _, name in stops]
         script += [".echo @@ names", *(f"x {module}!{name}" for _, _, name in stops), "q", ""]
         (where / "debug.txt").write_text("\n".join(script))
         text = run([self.cdb(), "-y", where, "-srcpath", where.parent / "src", "-cf", where / "debug.txt", where / self.exe], where,
@@ -343,6 +398,8 @@ class Session:
         self.knobs = {name: 0 for name in program.knobs}
         self.kinds, self.refused = Counter(), Counter()
         self.problems = []
+        self.left, self.places = {}, {}
+        self.outlived = []
 
     def values(self):
         return {name: values[self.knobs[name]] for name, values in self.program.knobs.items()}
@@ -363,7 +420,18 @@ class Session:
         everything = any(path.suffix == ".h" for path in changed)
         for path in sorted(self.sources.iterdir()):
             if path.suffix in (".c", ".cc", ".m") and (everything or path in changed):
-                self.toolchain.compile(path, self.objects / f"{path.name}.o", self.program)
+                self.compile(path, self.objects / f"{path.name}.o")
+
+    def compile(self, source, output):
+        """Compile, again if something still held the object, and say what did."""
+        for attempt in range(20):
+            try:
+                return self.toolchain.compile(source, output, self.program)
+            except Failure as failure:
+                if "Permission denied" not in str(failure) or attempt == 19:
+                    raise
+                print(f"{self.program.name}: {output} was held by {holders(output)}", flush=True)
+                time.sleep(0.5)
 
     def link(self, arm):
         where = self.root / arm.name
@@ -404,9 +472,17 @@ class Session:
         self.problems.append(f"{self.program.name} {step}: {text}")
         print(f"FAILED {self.problems[-1]}\n", flush=True)
 
-    def step(self, step):
+    def outputs(self):
+        names = [self.toolchain.exe] + ([self.toolchain.dll] if self.program.library else [])
+        return {name: identity(self.root / "cached" / name) for name in names}
+
+    def step(self, step, number=0):
         self.build()
-        old = self.running() if step != "start" and self.args.running else None
+        now = self.outputs() if self.left else {}
+        if now != self.left:
+            self.note(step, f"an output changed after its link: {self.left} then {now}")
+        # Windows cannot patch a program that runs: also relink ones that ended.
+        old = self.running() if number % 3 == 2 and self.args.running else None
         cached = self.arms[0]
         try:
             texts = self.link(cached)
@@ -414,7 +490,7 @@ class Session:
             if not old:
                 raise
             # Windows locks a running program. Its linker refuses too.
-            print(f"{self.program.name} {step}: refused while running: {str(failure).splitlines()[-1]}", flush=True)
+            print(f"{self.program.name} {step}: refused while running: {str(failure).strip().splitlines()[-3:]}", flush=True)
             self.kinds["refused"] += 1
             texts = None
         if old:
@@ -435,7 +511,10 @@ class Session:
         for text in texts:
             self.kinds[kind_of(text)] += 1
             if kind_of(text) == "full":
-                self.refused[next((line for line in text.splitlines() if "declined" in line), "no reason given")] += 1
+                self.refused[next((line for line in text.splitlines() if "declined" in line), f"no reason given: {text[-300:]!r}")] += 1
+        if self.args.wait:
+            self.outlived.append(self.toolchain.finish())
+        self.left = self.outputs()
         for arm in self.arms[1:]:
             self.link(arm)
         results = {arm.name: self.result(arm) for arm in self.arms}
@@ -450,9 +529,11 @@ class Session:
                     self.toolchain.check(self.root / arm.name / image)
                 except Failure as failure:
                     self.note(step, f"{arm.name}: {failure}")
-        if self.args.debug and self.toolchain.debug:
-            self.debug(step)
-        print(f"{self.program.name} {step}: {[kind_of(t) for t in texts]}", flush=True)
+        moved = self.debug(step) if self.args.debug and self.toolchain.debug else []
+        if moved and "patch-link" in map(kind_of, texts):
+            self.kinds["patches that moved a function stepped into"] += 1
+            moved = f", moved {' '.join(moved)}"
+        print(f"{self.program.name} {step}: {[kind_of(t) for t in texts]}{moved or ''}", flush=True)
 
     def debug(self, step):
         stops = stops_of(self.program, self.sources)
@@ -468,10 +549,12 @@ class Session:
             missed = [s for s in steps if not s["frames"] or s["at"].split()[1] not in s["frames"][0]]
             if len(steps) != len(stops) or missed:
                 self.note(step, f"{name}: a step did not enter its function: {json.dumps(missed or seen[name], indent=1)}\n"
-                                f"{texts[name][-6000:]}")
+                                f"{texts[name][:6000]}")
         if seen["cached"] != seen["clean"]:
             different = [(a, b) for a, b in zip(seen["cached"], seen["clean"]) if a != b]
             self.note(step, f"the debugger saw other things: {json.dumps(different, indent=1)}")
+        before, self.places = self.places, dict(re.findall(r"^@@ place (\w+) ([0-9a-f]+)\s*$", texts["cached"], re.M))
+        return [name for name, place in self.places.items() if before.get(name, place) != place]
 
     def edits(self):
         rng = random.Random(f"{self.args.seed} {self.program.name}")
@@ -486,12 +569,15 @@ class Session:
             self.step("start")
             for number, (knob, value) in enumerate(self.edits(), 1):
                 self.knobs[knob] = value
-                self.step(f"{number} {knob}={self.program.knobs[knob][value]}")
+                self.step(f"{number} {knob}={self.program.knobs[knob][value]}", number)
         except (Failure, subprocess.TimeoutExpired) as failure:
             self.note("stopped", str(failure))
         if not self.kinds["patch-link"] and not self.args.lto:
             self.note("end", "no link was a patch")
         lines = [f"  {count} {reason[:400]}" for reason, count in self.refused.most_common(8)]
+        if WINDOWS and self.outlived:
+            times = sorted(1000 * t for t in self.outlived)
+            lines.append(f"  Bald ran on for {times[len(times) // 2]:.0f} ms after a relink, at most {times[-1]:.0f} ms")
         print("\n".join([f"{self.program.name}: {dict(self.kinds)}", *lines]), flush=True)
 
 
@@ -508,6 +594,8 @@ def main():
     parser.add_argument("--visual-studio", action="store_true", help="debug with Visual Studio, not CDB (use --jobs 1)")
     parser.add_argument("--jobs", type=int, default=os.cpu_count(), help="programs to work on at once")
     parser.add_argument("--no-running", dest="running", action="store_false", help="do not relink running programs")
+    parser.add_argument("--no-wait", dest="wait", action="store_false",
+                        help="on Windows, go on while Bald still writes its caches")
     parser.add_argument("--lto", action="store_true", help="compile for LTO, or LTCG with MSVC")
     parser.add_argument("--verbose", action="store_true", help="print what the debugger prints")
     parser.add_argument("--keep", type=Path, help="work in this new directory and leave the files there")
@@ -515,9 +603,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="relinks-", ignore_cleanup_errors=True) as temporary:
         root = args.keep.resolve() if args.keep else Path(temporary).resolve()
         root.mkdir(parents=True, exist_ok=True)
-        toolchain = TOOLCHAINS[args.toolchain](args, root)
-        sessions = [Session(program, toolchain, args, root) for program in PROGRAMS
-                    if re.search(args.only, program.name) and program.language in toolchain.languages
+        kind = TOOLCHAINS[args.toolchain]
+        sessions = [Session(program, kind(args, root / program.name), args, root) for program in PROGRAMS
+                    if re.search(args.only, program.name) and program.language in kind.languages
                     and not (args.lto and program.language in ("rust", "swift"))]
         if not sessions:
             sys.exit("no matching program")

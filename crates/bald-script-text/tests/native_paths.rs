@@ -18,6 +18,16 @@ fn script_parents_keep_only_a_root_separator() {
 }
 
 #[test]
+#[cfg(unix)]
+fn gnu_script_parents_have_no_separator_at_the_end() {
+    // GNU ld 2.44 opens these directories, also `.` for a script in the root.
+    let cases = [("a.ld", "."), ("/a.ld", "."), ("//a.ld", "."), ("dir/a.ld", "dir"), ("dir///a.ld", "dir")];
+    for (script, parent) in cases.into_iter().chain([("./a.ld", "."), ("/d//e/.//a.ld", "/d//e/.")]) {
+        assert_eq!(bald_script_text::gnu_script_parent(Path::new(script)).as_os_str(), parent, "{script}");
+    }
+}
+
+#[test]
 #[cfg(windows)]
 fn unpaired_surrogates_survive() {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};

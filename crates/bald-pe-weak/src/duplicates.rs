@@ -23,10 +23,7 @@ pub fn definitions(
     // strong names serially is expensive.
     let weak_by_object: Vec<Vec<usize>> = par
         .iter(objects)
-        .map(|object| {
-            let symbols = if object.symbol_index().weak { &object.symbols[..] } else { &[] };
-            (symbols.iter().enumerate()).filter(|(_, s)| is_weak(s)).map(|(i, _)| i).collect()
-        })
+        .map(|object| object.symbol_index().weaks.iter().map(|&index| index as usize).collect())
         .collect();
     let weak: FxHashSet<&[u8]> = (objects.iter().zip(&weak_by_object))
         .flat_map(|(object, indices)| indices.iter().map(|&i| object.symbol_name(&object.symbols[i])))
@@ -34,6 +31,7 @@ pub fn definitions(
     if weak.is_empty() {
         return Vec::new();
     }
+    let lengths = bald_name_table::Lengths::of(weak.iter().copied());
     let strong_by_object: Vec<Vec<&[u8]>> = par
         .iter(objects)
         .enumerate()
@@ -45,7 +43,7 @@ pub fn definitions(
                         || symbol.section_number > 0 && live(oi, symbol.section_number as usize - 1)
                 })
                 .map(|(_, symbol)| object.symbol_name(symbol))
-                .filter(|name| weak.contains(name))
+                .filter(|name| lengths.admits(name) && weak.contains(name))
                 .collect()
         })
         .collect();

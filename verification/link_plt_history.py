@@ -67,8 +67,9 @@ def history(work, reference):
         ("replace", 7, ("inc",), 5, "lazy"),
         ("full", 7, ("twice", "twice"), 5, "lazy"),
         ("full", 7, original, 5, "lazy"),
-        ("full", 7, original, 8, "lazy"),
-        ("full", 7, original, 5, "lazy"),
+        # Only code inside the library changes, which no clean link reads.
+        ("null", 7, original, 8, "lazy"),
+        ("null", 7, original, 5, "lazy"),
         ("patch", 3, original, 5, "lazy"),
         ("full", 3, original, 5, "now"),
         ("null", 3, original, 5, "now"),

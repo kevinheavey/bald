@@ -214,8 +214,8 @@ static int inner(int x) {{
     return v;
 }}
 int thrower(int x) {{
-    Guard guard;
     int before = x + shared_count() * 0;
+    Guard guard;
     try {{
         return inner(before);
     }} catch (const Problem &p) {{
@@ -274,7 +274,8 @@ impl Drop for Loud {{ fn drop(&mut self) {{ println!("drop {{}}", self.0); }} }}
 #[inline(never)]
 fn report() {{
     let mut total = {k["constant"]};
-    total += grow::grow(3); // STEP grow
+    let grown = grow::grow(3); // STEP grow
+    total += grown;
     println!("total {{total}}");
     for kind in kinds::all() {{ println!("{{}}", kind.noise()); }}
     let caught = std::panic::catch_unwind(|| {{ let _loud = Loud("inner"); grow::fails({k["constant"]}) }});
@@ -289,7 +290,8 @@ fn main() {{
     for _ in std::io::stdin().lock().lines() {{ report(); println!("."); }}
 }}
 """,
-        "grow.rs": f"""#[inline(never)]
+        "grow.rs": f"""#![allow(unused_mut)]
+#[inline(never)]
 pub fn grow(x: i32) -> i32 {{
     let mut v = std::hint::black_box(x);
 {pad(k["body"])}    v + {k["body"]}

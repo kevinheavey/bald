@@ -17,7 +17,8 @@ def look(at, thread):
     variables = {v.GetName(): v.GetValue() or v.GetSummary() for v in frame.GetVariables(True, True, False, True)}
     # Pointers differ from run to run.
     plain = {n: v for n, v in variables.items() if v and not v.startswith("0x")}
-    return {"at": at, "frames": frames, "locals": plain, "reason": thread.GetStopReason()}
+    # On entry they hold what was in memory.
+    return {"at": at, "frames": frames, "locals": {} if at.startswith("step") else plain, "reason": thread.GetStopReason()}
 
 
 def session(debugger):
@@ -48,6 +49,8 @@ def session(debugger):
         process.Kill()
     for _, _, name in stops:
         point = target.BreakpointCreateByName(name)
+        for location in point:
+            print(f"@@ place {name} {location.GetAddress().GetFunction().GetStartAddress().GetFileAddress():x}")
         places = [p.GetAddress().GetLineEntry() for p in point]
         seen.append({"at": f"name {name}", "frames": sorted(f"{p.GetFileSpec().GetFilename()}:{p.GetLine()}" for p in places),
                      "locals": {}})

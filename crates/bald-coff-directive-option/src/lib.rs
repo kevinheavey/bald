@@ -28,10 +28,13 @@ pub enum DirectiveOption {
     Incremental,
     Heap,
     Attr,
+    /// `/ARM64XSAMEADDRESS`, by which Microsoft's C runtime asks that a
+    /// function have one address in both views of an ARM64X image.
+    Arm64xSameAddress,
 }
 
 impl DirectiveOption {
-    const ALL: [Self; 23] = [
+    const ALL: [Self; 24] = [
         Self::Include,
         Self::Export,
         Self::AlternateName,
@@ -55,6 +58,7 @@ impl DirectiveOption {
         Self::Incremental,
         Self::Heap,
         Self::Attr,
+        Self::Arm64xSameAddress,
     ];
 
     /// The option's name, lowercase.
@@ -83,6 +87,7 @@ impl DirectiveOption {
             Self::Incremental => b"incremental",
             Self::Heap => b"heap",
             Self::Attr => b"attr",
+            Self::Arm64xSameAddress => b"arm64xsameaddress",
         }
     }
 

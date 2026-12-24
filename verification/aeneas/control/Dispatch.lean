@@ -61,11 +61,11 @@ private def staged (prior bootstrap : Bool) (expected : List Trace) : IO Unit :=
     [someNone 36, someNone 98] { choices := [choice] }
 
 private def innerSites : List (Site Event) :=
-  [(35, "PrecreatedPostPool", .precreated), (36, "BootstrapPool", .bootstrap),
-   (37, "::link_full_two_stage", .twoStage), (40, "::fast_relink", .fast),
-   (42, "_0 = move _57", .propagate), (70, "AlreadyCompleted", .completed),
-   (180, "::install", .singleStage), (185, "::call_mut", .singleStage),
-   (187, "::scope", .singleStage)] ++ residuals [105, 143]
+  [(39, "PrecreatedPostPool", .precreated), (40, "BootstrapPool", .bootstrap),
+   (41, "::link_full_two_stage", .twoStage), (44, "::fast_relink", .fast),
+   (46, "_0 = move _60", .propagate), (74, "AlreadyCompleted", .completed),
+   (184, "::install", .singleStage), (189, "::call_mut", .singleStage),
+   (191, "::scope", .singleStage)] ++ residuals [109, 147]
 
 private def routeSites : List (Site Overlap.Step) :=
   [(35, "::call_once", .run), (39, "::in_place_scope", .scoped),
@@ -119,7 +119,7 @@ def main : IO Unit := do
     [(19, "::link_inner", .inner), (20, "::with_kind", .classify), (43, "_0 = move _36", .propagate)]
   check "fast" fn_fast Mir.fast
     [(1, "::call", .cached), (3, "::install", .cached), (7, "::complete", .complete)]
-  check "inner" fn_inner Mir.inner innerSites [someNone 41]
+  check "inner" fn_inner Mir.inner innerSites [someNone 45]
   overlap
   check "full" fn_full Mir.full
     ([(25, "::expand_inputs", .expand), (54, "::apply_expanded_scripts", .scripts),
@@ -130,6 +130,6 @@ def main : IO Unit := do
   staged true false Mir.precreated
   staged false true Mir.bootstrap
   staged false false Mir.completed
-  if let some ws := words (← swapped fn_inner 41) {} innerSites [someNone 41] then
+  if let some ws := words (← swapped fn_inner 45) {} innerSites [someNone 45] then
     if same ws Mir.inner then throw (IO.userError "missed reversed fast result")
   IO.println "Checked 19 dispatch tables against Aeneas."

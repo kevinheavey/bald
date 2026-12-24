@@ -768,7 +768,10 @@ pub fn image(
         custom_output[at].replace(&pool.bytes);
     }
     drop(custom_index);
-    bald_wasm_customs::append(par, archive_pool.as_deref(), &mut output, custom_output);
+    // About what `reloc.*` sections take; they must not move the module.
+    let room =
+        if opts.emit_relocs { objects.iter().map(|object| object.relocations.len()).sum::<usize>() * 10 } else { 0 };
+    bald_wasm_customs::append(par, archive_pool.as_deref(), &mut output, custom_output, room);
     if opts.emit_relocs {
         bald_wasm_emit::emit::Final {
             opts,
@@ -799,7 +802,7 @@ pub fn image(
             tls_id: function_layout.tls_id,
             constructors: &constructors,
         }
-        .append(&mut output)?;
+        .append(par, archive_pool.as_deref(), &mut output)?;
     }
     timer.phase("wasm-emit");
     let placed = if opts.record_patch {

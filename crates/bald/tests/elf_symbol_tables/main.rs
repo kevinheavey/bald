@@ -4,6 +4,7 @@ mod empty_symbol_strings;
 mod executable_symver_definitions;
 mod file_symbols_and_retained_got_relocations;
 mod gnu_common_overridden_export_size;
+mod gnu_copied_names_among_exports;
 mod gnu_edata_after_relro_dynamic;
 mod gnu_empty_file_symbol_only_after_file_symbols;
 mod gnu_non_pie_symtab_lists_imported_undefined_weak;

@@ -116,6 +116,19 @@ pub fn script_parent(script: &Path) -> Cow<'_, Path> {
     }
 }
 
+/// The directory in which GNU ld looks for a script's relative names.
+pub fn gnu_script_parent(script: &Path) -> Cow<'_, Path> {
+    #[cfg(unix)]
+    let parent = {
+        let bytes = script.as_os_str().as_encoded_bytes();
+        let end = bald_input_selection::script_directory(bytes);
+        Cow::Borrowed(Path::new(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&bytes[..end])))
+    };
+    #[cfg(windows)]
+    let parent = script_parent(script);
+    if parent.as_os_str().is_empty() { Cow::Borrowed(Path::new(".")) } else { parent }
+}
+
 /// Preserve the sysroot's logical namespace until the filesystem open. Absolute
 /// names in a script physically inside that root inherit it, including symlinks.
 pub fn sysroot_input_path(

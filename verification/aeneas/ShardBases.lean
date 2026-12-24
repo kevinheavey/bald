@@ -8,7 +8,7 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open bald_layout_bin_merge_dedup (next_range range_returns read_slice at_slice got_mut_returns small_size read_array at_array)
+open _root_.bald_layout_bin_merge_dedup (next_range range_returns read_slice at_slice got_mut_returns small_size read_array at_array)
 open bald_layout_merge_types (OutputSectionId)
 open bald_layout_bin_merge_names (MergeNameId)
 

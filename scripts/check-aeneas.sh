@@ -1000,6 +1000,7 @@ fresh_extract() (
         --include bald_resolve_types::Global --include 'bald_output_apply_types::_::applied_symbolic_word' \
         --include 'bald_output_apply_types::_::symbolic_rela_word' \
         --include 'bald_output_apply_types::_::symbolic_rela_word32' \
+        --include 'bald_output_apply_types::_::symbolic_loaded_word32' \
         --opaque 'bald_output_apply_types::_::applied_symbolic_word::_::call_once' \
         --include bald_output_apply_types::_::size_in_place --include bald_elf_abi::Sym \
         --include bald_reloc_scan::GF_DYNAMIC --include bald_reloc_scan::GF_BASE_REL \

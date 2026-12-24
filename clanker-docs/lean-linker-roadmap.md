@@ -285,7 +285,7 @@ start at `words::start`. Stream 90 should remove all of these except the last:
 - `bald-input` passes `bald_input_selection::find` the directories of the command, without a leading `=` or `$SYSROOT`, then
   `x86_64_dirs`, and opens what it returns. Its lookup accepts each file that is there, except those for another machine.
   `Target` in `bald-input-libsearch` decides that like `ScriptSource.suits`. It differs for scripts whose `OUTPUT_FORMAT` names a
-  FreeBSD format or a list without quotes: Bald takes them and GNU ld goes on. For a library script it opens the names that `bald_library_script::read` returns, in order.
+  FreeBSD format or a list without quotes: Bald takes them and GNU ld goes on. For a library script it opens the names that `bald_library_script::read` returns, in order, and asks `find_script_input` for a relative one.
 - Each input gets its rank from `bald_input_rank::scan_ranks`, and each name in a script from `EntryRanks::next`. Later stages
   take the inputs of one rank as a group. [The proofs](aeneas.md#command-lines-of-an-ordinary-elf-link) show that these ranks
   make the groups of `CommandOpens.tree`.
@@ -1094,13 +1094,14 @@ proved which sections Bald merges, that a scan cuts one exactly into its strings
 keeps their order, that the shards of a name do not overlap, that two results either do not overlap or share a place
 and have equal bytes, and that a relocation is given the place of the fragment it points into.
 
-Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections are found and the gap in `planOf`.
-**84b** has the parallel scan, the grouped route, the sections that the garbage collector leaves, and that the functions return.
+Two sessions share what is left. **84a** has `cut`, how equal sections are found and the gap in `planOf`.
+**84b** has `rests`, the parallel scan, the grouped route, the sections that the garbage collector leaves, and that the functions return.
 These are proved about the functions. Bald never removes single fragments.
 
 **Next**
-- Prove the fields of `Computed`. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `section_computed` lead from
-  `merge_shard_sound` to what `rests` asks of a row (84a). What is left is that `dedup_frags` and `finish_merge_dedup` call the
+- Prove the fields of `Computed`. `rests_of_names` in [MergeStageNames](../verification/aeneas/MergeStageNames.lean) proves `rests` for a whole link
+  and both routes. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `rested_of_section` lead there from
+  `merge_shard_sound`. What is left is that `dedup_frags` and `finish_merge_dedup` call the
   proved functions as these theorems expect. Aeneas still rejects `dedup_frags`
   ("Cannot join a value borrowed from inside another shared borrow").
 - For `tables`, `tables_of_accepted` needs only that a row names a table of the list, and that the section has the flags of an accepted one. For
@@ -1109,18 +1110,16 @@ These are proved about the functions. Bald never removes single fragments.
   Bald decompresses no loaded section unless
   it has SHF_COMPRESSED, so merged ones have no entry in `decompressed`. `kept_exact` in
   [SectionKept](../verification/aeneas/SectionKept.lean) proves the test for this. That `parse_for_link` makes no entry after it is read from the code.
-- Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed` (84b). `grouped_computed` says what `Computed` asks
-  of a row, for any number of batches. What is left is that the callers of the proved functions pass the results on as it expects. Aeneas still rejects them:
+- Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed` (84b). `rested_of_shelves` gives `rests_of_names` the rows
+  of the grouped route, for any number of batches. What is left is that the callers of the proved functions pass the results on as it expects. Aeneas still rejects them:
 
   | Function | What Aeneas rejects |
   |---|---|
-  | `scan_reusing`, `for_each_fragment` | `files[file].sections[section]` in a loop: "Cannot destructure a projected shared borrow" |
-  | `scan_group` | `note` in a closure passed as `&mut impl FnMut`: the Lean does not type-check. The scratch vector is a `thread_local!` |
-  | `place_all` | `split_at_mut` in the closure of a `map` that collects the tables: "nested mutable borrows" |
-  | `finish_merge_dedup` | Many internal errors in one long function. What `Computed` needs is in functions with proofs: `name_regions`, `place_name`, `names_of_outputs`, `bases_in` and `rebase`. That it joins them so is read from the code. `names_apart` shows that no two names share an output section |
+  | `record_section` | `note` in a closure passed as `&mut impl FnMut`: the Lean does not type-check. The rest of `scan_group` translates, if its `thread_local!` scratch vector is modeled |
+  | `place_all` | `split_at_mut` in the closure of a `map` that collects the tables: "nested mutable borrows". As a loop that pushes the tables it translates, but the Lean does not type-check, because the model of `Vec::push` returns no backward function |
+  | `dedup_in_batches` | It passes a slice of `&[u8]` on in a loop: "Cannot destructure a projected shared borrow". `group_bounds` and `batch_end` have proofs |
+  | `finish_merge_dedup` | Many internal errors in one long function. What `Computed` needs is in functions with proofs: `names_of_outputs`, `place_names`, `bases_in` and `rebase`. That it calls them in this order, with its own shards and output sections, is read from the code. `names_apart` shows that no two names share an output section |
 
-- Cover `--wrap`, which `Asks` leaves out of the whole claim. It adds symbols behind the global ones and joins those that get the
-  same name, so `Match.symbol` has to know the joined ones before `prepared_moved` can hold for it (84a).
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.
   `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid` (84b).
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array
@@ -1139,8 +1138,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
-- Library scripts with relative names, other scripts among their files, or `--whole-archive` around them are not covered, and
-  no command with `--sysroot`, or with `-m` for another machine.
+- Library scripts that `bald_library_script::read` leaves to the general parser are not covered, such as those with quoted names, commas or
+  `INCLUDE`, and no command with `--sysroot`, or with `-m` for another machine.
 - Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 223 are proved. For 142 the
   reference gives an error, so the claim says nothing, and 44 are outside the claim: `-T`, and those in `unshared`, which
   GNU ld for x86-64 refuses or whose values the reference ignores. The other 46 are not proved. (Counted on 2026-12-24
@@ -1760,24 +1759,27 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 1. Bald's Rust meets the detailed description (streams 79 to 90, and those that 118 proposes).
 2. The detailed description implies the short one (this stream).
 
-**Next**
-- **The short description.** Say what is in memory after loading, and nothing about the file. Every section that the
-  program needs is there with its bytes and permissions. Every reference in it leads to the definition that the linker's rules choose,
-  or for an imported name to what the loader finds. Constructors run in order, each thread gets its copy of the thread-local block,
-  and unwinding finds the right record. Start with static programs, then PIEs, dynamic programs and shared libraries.
-- **The loader.** The description needs a small model of what the kernel and the dynamic loader do. Keep it short enough to compare with the ABI
-  by eye, and test it against real loaded processes.
+**Now:** [the short description](short-program.md) covers static x86-64 programs at a fixed address. It accepts files of GNU ld, LLD, Bald and
+the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 542 lines. Nothing is proved about it yet.
+Kevin Heavey has seen its plain words and wants the full version in this form.
+
+**Next**, in this order:
+- **Static programs.** Add `.ctors`, CREL, APX, thread-local accesses of the large code model, `--defsym` and `--wrap`.
 - **The command.** State which files, archive members and definitions a command selects as short rules, such as "an archive member is
-  loaded only if something needs it", and prove that the reference's code follows them.
+  loaded only if something needs it", and prove that the reference's code follows them. Then the list of files is no input any more.
+- **Other output.** Static PIEs and PIEs, dynamic programs and shared libraries: imports as the loader finds them, exports and versions,
+  copies, lazy calls, indirect functions, thread-local storage, constructors and destructors. The model of the dynamic loader has to be
+  short enough to compare with the ABI by eye, and tested against real processes.
+- **Proofs.** Prove that the detailed description implies the short one, for each kind of output as soon as 118 has stated it.
+  Then prove that it is strict: two outputs that meet it for one command load as equivalent programs, up to [what it leaves open](short-program.md#what-it-leaves-open).
+  Prove [ShortCheck](../verification/ShortCheck.lean) sound as far as the tests need it.
 - **Formats.** Where the description needs a table's contents, say which bytes encode the table instead of how to parse them, and
   prove that the parser reads them back.
-- **Strict enough.** Prove that two outputs which meet it for one command load as equivalent programs, up to the addresses. Say exactly
-  which freedom is left.
-- **Test it before proving much.** It has to accept files from Bald, GNU ld and LLD, and refuse damaged ones: change a relocated field, a
-  permission, a definition or the order of constructors, and see that each change is noticed.
-- **What it leaves out.** List in plain words what it does not cover, such as debug information, symbol tables that nothing loads, and the
-  text of errors. What it doesn't mention isn't guaranteed.
-- **Size.** Count the lines that it reaches, without proofs, with a script in the repository. Aim for fewer than 4,000.
+- **Last:** placement scripts, `-r` and other machines. Until then the description says that it doesn't cover them.
+
+Count the lines that it reaches with [ClaimSize](../verification/ClaimSize.lean) after each change, and stay below 4,000.
+
+The detailed description has to say that no two segments share a page. The present file check only separates their bytes, but the kernel maps whole pages.
 
 118 owns the detailed description. Agree on the names that both use, and tell 118 when a proof here needs a fact that is missing there.
 Prove nothing about Bald's Rust here, and don't change `BaldStages` or `BaldJoin`.

@@ -16,6 +16,7 @@ use anyhow::Result;
 use bald_args_common::{Input, InputKind};
 use bald_input_cache_state as cache;
 use bald_input_load::InputContext;
+use bald_input_selection::ScriptPlace;
 use bald_par::Once;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
@@ -496,18 +497,21 @@ impl LibrarySearch<'_> {
         local: PathBuf,
         direct: PathBuf,
     ) -> (PathBuf, bool) {
-        let probe = |candidate| self.probe_script_input(par, context, candidate, name);
         let mut searched = false;
-        let path = probe(local).or_else(|_| probe(direct.clone())).unwrap_or_else(|_| {
-            searched = true;
-            (self.all_dirs(context).map(|dir| match context.lld() {
-                true => dir.join(name),
-                false => gnu_candidate_path(dir, name.as_os_str()),
-            }))
-            .find_map(|candidate| probe(candidate).ok())
-            .unwrap_or(direct)
+        let found = bald_input_selection::find_script_input(local, &direct, self.all_dirs(context), |place| {
+            searched = matches!(place, ScriptPlace::Below(_));
+            let candidate = match place {
+                ScriptPlace::Near(local) => local,
+                ScriptPlace::Here(direct) => direct.clone(),
+                ScriptPlace::Below(dir) if context.lld() => dir.join(name),
+                ScriptPlace::Below(dir) => gnu_candidate_path(dir, name.as_os_str()),
+            };
+            self.probe_script_input(par, context, candidate, name).ok()
         });
-        (path, searched)
+        match found {
+            Some(path) => (path, searched),
+            None => (direct, true),
+        }
     }
 }
 

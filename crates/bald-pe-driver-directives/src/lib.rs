@@ -99,6 +99,14 @@ fn check<'o>(
         }
         if !gnu && let Some(option) = option {
             check_value(option, name, value, &object.name, native_msvc)?;
+            // An ARM64EC image has one view, so its functions have one address.
+            if option == Directive::Arm64xSameAddress && !bald_coff_types::is_arm64ec(object.header.machine) {
+                diagnostics.warn(format_args!(
+                    "/{}: is not allowed in non-ARM64EC files ({})",
+                    String::from_utf8_lossy(name),
+                    object.name
+                ));
+            }
         }
         if option.is_some_and(|option| !matches!(option, Directive::Heap | Directive::Attr)) {
             continue;
@@ -137,7 +145,8 @@ fn check_value(
         | Directive::ManifestDependency
         | Directive::ExcludeSymbols
         | Directive::AlignComm
-        | Directive::GuardSym => value.is_some(),
+        | Directive::GuardSym
+        | Directive::Arm64xSameAddress => value.is_some(),
         Directive::Release | Directive::EditAndContinue | Directive::ThrowingNew => value.is_none(),
         // lld-link has no `:YES`, which RAD's linker takes for the bare option.
         Directive::InferAsanLibs => value
@@ -289,7 +298,8 @@ where
                 | Directive::InferAsanLibs
                 | Directive::Incremental
                 | Directive::Heap
-                | Directive::Attr => settings.release = true,
+                | Directive::Attr
+                | Directive::Arm64xSameAddress => settings.release = true,
             }
         }
     }

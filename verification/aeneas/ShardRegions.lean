@@ -9,7 +9,7 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open bald_layout_bin_merge_dedup (next_range at_array set_array align_up_exact range_returns read_array write_array align_returns)
+open _root_.bald_layout_bin_merge_dedup (next_range at_array set_array align_up_exact range_returns read_array write_array align_returns)
 
 abbrev Region := Std.U64 × Std.U64
 

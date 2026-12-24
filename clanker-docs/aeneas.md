@@ -2517,16 +2517,17 @@ functions of nine crates together, since one table passes through all of them.
   rests in its shard as on the other route. The table compares whole second hashes here, so its keys differ (`PairOf`).
   A linker script's block takes several batches, whose tables carry over. `Stocked` says what a shard has after any number of them.
   [MergeRecorded](../verification/aeneas/MergeRecorded.lean): the scan gives each fragment one record, with its section, number and start.
+  [MergeBounds](../verification/aeneas/MergeBounds.lean): the batches of a link and the groups of a batch cover its sections, each one once.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
 - [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each
   aligned. An empty shard gets no place, so `Laid` says nothing about it. `place_name` puts them behind the other contents of the
   output section, or before those if it would pass 4 GiB, and `rebase` adds the base of a row's shard.
-  [MergeRegions](../verification/aeneas/MergeRegions.lean) and [ShardBases](../verification/aeneas/ShardBases.lean): the lengths come from the shards, and a
+  [ShardNames](../verification/aeneas/ShardNames.lean) and [ShardBases](../verification/aeneas/ShardBases.lean): the lengths come from the shards, and a
   table gets the bases of its own name, if no two names share an output section.
   [NamesApart](../verification/aeneas/NamesApart.lean) proves that they don't, as long as no section is SHF_GNU_MBIND.
 - [SectionKept](../verification/aeneas/SectionKept.lean): Bald reads a loaded section without SHF_COMPRESSED as the file has it, never from `decompressed`.
-  [MergeStageGrouped](../verification/aeneas/MergeStageGrouped.lean) makes the `Pool` of a name from the shards of the grouped route.
+  [MergeStageGrouped](../verification/aeneas/MergeStageGrouped.lean) says what the shards of the grouped route leave (`Shelves`).
 - [MergeSections](../verification/aeneas/MergeSections.lean) goes back from the shards to one section on the ordinary route: each
   row of its table has the place that `merge_shard` gave the fragment, for tables that compare bytes or hashes, and for those
   that are only made when a relocation needs them. [MergeStageSections](../verification/aeneas/MergeStageSections.lean) makes the `Pool` of a name from this.
@@ -2549,6 +2550,9 @@ functions of nine crates together, since one table passes through all of them.
   each new table takes all fragments (`every_shard_ends`).
   They need limits on the number of fragments and on the end of a shard. Bald checks these once per link: `countable` refuses merged sections whose
   shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
+- [MergeStageNames](../verification/aeneas/MergeStageNames.lean) puts the output names of a link together. `rests_of_names` gives the field `rests` of `Computed`
+  for all tables of either route, if the shards and the output sections are as `Names` says. `names_of_placed` proves its other fields from `place_names`, which
+  `finish_merge_dedup` calls for all names at once.
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
   lists what the callers of these functions still have to do right.
 
@@ -2636,15 +2640,16 @@ do for a covered line.
   use it to show that the whole commands that Clang 18 and GCC 13 run on Ubuntu for a static program and a PIE, and Clang for
   `rustc main.rs` with and without `-O`, are covered.
 - [CommandFiles](../verification/aeneas/CommandFiles.lean): `expand_input` says which files one input stands for. That is
-  one file, or the files that a library script such as glibc's `libm.a` names, with a number for each GROUP. Bald finds a
+  one file, or the files that a library script such as glibc's `libm.a` names, with a number for each GROUP. A name can stand
+  for another script. Bald finds a
   file for every name that the reference reads, and never another one (`Opened.unique`). `Search` says what the theorems need
-  to know about the caller of `find`: its directories, and that its lookup reports exactly the files that exist and suit
-  the machine. Like GNU ld, the reference passes over files for another machine
+  to know about the caller of `find` and `find_script_input`: its directories, and that its lookups report exactly the files that exist and suit
+  the machine. Inside `--whole-archive` a GROUP is no bracket: every member is loaded at once, so a second pass finds nothing. Like GNU ld, the reference passes over files for another machine
   ([LinkReferenceSuits](../verification/LinkReferenceSuits.lean)): an object, an archive by its first member, a script by its
   `OUTPUT_FORMAT`. The driver test compares 100 searches with GNU ld.
 - [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines.
   `tree` makes the groups from the numbers in Bald's list. A script must be `Readable`: `bald_library_script::read` accepts
-  it, it names only libraries and absolute paths, none of its files is a script, and it is not inside `--whole-archive`.
+  it and every script that it leads to.
   A script with a GROUP inside `--start-group` is left out (`Flat`).
 - [CommandClaim](../verification/aeneas/CommandClaim.lean): `arguments` is stage 90 of Bald as one function, and `claim` is
   `ArgumentsClaim` for the commands that `Handled` allows: covered words and inputs that are `Readable`, for x86-64 and without
@@ -2663,6 +2668,11 @@ do for a covered line.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.
+- [ScriptPlaces](../verification/aeneas/ScriptPlaces.lean) in the same entry: `find_script_input` looks for a relative name in a
+  library script next to the script, then for the name as it is, then in each directory (`places_in_order`).
+  `script_directory` gives the directory that the reference names (`directory_exact`). As in GNU ld 2.44, it ends before all
+  slashes in front of the script's name, and for a script in `/` it is the working directory. The driver test compares
+  the paths of 128 files, with their spelling, with both GNU ld and Bald.
 - [LibraryDirs](../verification/aeneas/LibraryDirs.lean) in the same entry: `x86_64_dirs` has the usual places of libraries in the
   order of the reference (`system_dirs`). The reference had left out three of GNU ld's until these were compared, so
   `CommandClaim` had assumed a search that Bald does not make. Now `Driver` gives Bald's search `x86_64_dirs` itself.

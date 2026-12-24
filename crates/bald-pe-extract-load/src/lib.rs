@@ -135,11 +135,14 @@ pub fn prepare<'a>(
             return Err(if coff_archive::is_msvc_gl(d) { error.context(coff::MsvcGl) } else { error });
         }
     }
-    let batch = parsed
-        .iter()
-        .zip(&repeat_of)
+    // Collected in parallel: Debug Clang's archives index two million names.
+    let first_indexes: Vec<_> = (parsed.iter().zip(&repeat_of))
         .filter(|(_, repeat)| repeat.is_none())
-        .flat_map(|((_, (index, ..), _), _)| index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)))
+        .map(|((_, (index, ..), _), _)| index)
+        .collect();
+    let batch = par
+        .iter(&first_indexes)
+        .flat_map_iter(|index| index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)))
         .collect();
     let mut ids = names.intern_all(par, batch).into_iter();
     let mut providers = FirstProviders::new(ar_index, definer_ranks, names.symbol_count())?;

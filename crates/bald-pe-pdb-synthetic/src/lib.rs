@@ -131,24 +131,17 @@ pub fn synthetic(par: &bald_par::Par, inputs: &Inputs<'_>) -> Synthetic {
         chunks.push(Chunk::new(rva(out) + offset, len));
     }
     // A table an input provides (a MinGW import library's `.idata$N`) is
-    // that input's.
-    let mut taken: FxHashMap<u16, Vec<(u32, u32)>> = FxHashMap::default();
-    for c in inputs.inputs {
-        taken.entry(c.section).or_default().push((c.offset, c.offset.saturating_add(c.size)));
-    }
-    // A few sections hold hundreds of thousands of ranges.
-    for ranges in taken.values_mut() {
-        par.sort_unstable(ranges);
-    }
+    // that input's. A few sections hold hundreds of thousands of ranges.
+    let mut taken: Vec<(u16, u32, u32)> =
+        par.iter(inputs.inputs).map(|c| (c.section, c.offset, c.offset.saturating_add(c.size))).collect();
+    par.sort_unstable(&mut taken);
     let free = |chunk: &Chunk| {
         let Some((section, offset, _)) = image.place(chunk.rva) else {
             return false;
         };
         let end = offset.saturating_add(chunk.size as u32);
-        taken.get(&section).is_none_or(|ranges| {
-            let before = ranges.partition_point(|&(start, _)| start < end);
-            before == 0 || ranges[before - 1].1 <= offset
-        })
+        let before = taken.partition_point(|&(other, start, _)| (other, start) < (section, end));
+        before == 0 || taken[before - 1].0 != section || taken[before - 1].2 <= offset
     };
     chunks.extend(image.chunks().into_iter().filter(free));
     chunks.sort_unstable();

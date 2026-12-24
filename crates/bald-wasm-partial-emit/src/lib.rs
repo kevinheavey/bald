@@ -570,7 +570,7 @@ pub fn emit(
     out.custom("linking", &metadata);
     for (index, label, mut relocs) in std::mem::take(&mut out.relocations) {
         relocs.sort_by_key(|r| r.offset);
-        p = bald_wasm_emit::emit::relocation_payload(index, &relocs)?;
+        p = bald_wasm_reloc_sections::payload(index, &relocs)?;
         out.custom(&format!("reloc.{label}"), &p);
     }
     if opts.keep_metadata("name") {

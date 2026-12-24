@@ -64,11 +64,12 @@ impl PeRoute {
         (inputs >= 1 && capacity > 8).then_some(Self { bootstrap_workers: bootstrap, full_workers: capacity })
     }
 
-    /// Linux links past [`Self::SMALL_INPUT_BYTES`]. The ELF-tuned sizing they
+    /// Linux links of 256 MB and more. The ELF-tuned sizing they
     /// took instead ran Godot's (130 MB image, 650 MB PDB) on about four
     /// workers of an EPYC 9454P's 96 CPUs: 1.92 s, against 1.05 s on 16, 1.11
     /// on 24 and 1.20 on 48. An i9-14900K took 870 ms on the 12 it chose, 810
-    /// on 16 and 860 on 24.
+    /// on 16 and 860 on 24. Smaller links keep that sizing: on the two cache
+    /// domains of a Ryzen 9 7950X3D, 16 made a 91 MB one take 37 ms, not 29.
     pub fn large_for_capacity(capacity: usize) -> Option<Self> {
         let workers = capacity.min(16);
         (capacity > 8).then_some(Self { bootstrap_workers: workers, full_workers: workers })

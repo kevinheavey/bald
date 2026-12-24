@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+mod bodies;
+
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::binary::{blob, section, uint, uint_len};
 pub struct Input<'ctx, 'a> {
@@ -133,7 +135,7 @@ pub fn emit(par: &bald_par::Par, input: Input<'_, '_>) -> Result<()> {
                 code_out.extend_from_slice(code_middle);
             }
             {
-                bald_wasm_emit::emit::code_bodies(
+                bodies::code_bodies(
                     par,
                     code_out,
                     group,

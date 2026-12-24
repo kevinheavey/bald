@@ -10,7 +10,7 @@ fn workload(inputs: usize, bytes: Option<u64>) -> Workload {
     Workload { command_inputs: inputs, estimated_bytes: bytes }
 }
 
-/// Windows links; elsewhere those of large inputs, all priced (the usual estimate put Godot's 700 MB at 32).
+/// Windows links; elsewhere those of large inputs (the usual estimate put Godot's 700 MB at 32).
 pub fn pe_route(
     environment: bald_env::WorkerConfig,
     requested: Option<usize>,
@@ -22,7 +22,7 @@ pub fn pe_route(
     if cfg!(windows) {
         return PeRoute::for_any_fan_in(inputs.len(), threads(environment, requested));
     }
-    let large = bald_elf_estimate::short_link_bytes(inputs) > PeRoute::SMALL_INPUT_BYTES;
+    let large = bald_elf_estimate::is_large_link(inputs);
     PeRoute::large_for_capacity(bald_execution::allowed_cpus()).filter(|_| large)
 }
 

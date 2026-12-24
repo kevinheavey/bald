@@ -285,6 +285,46 @@ def machines(ref):
     print(f"checked {len(taken)} searches among libraries of several machines")
 
 
+def neighbours(ref, bald):
+    """The files that a library script names lie next to it, here, or in a directory of the search."""
+    run("gcc", "-c", "-ffreestanding", "-x", "c", "-", "-o", "caller.o", source="void answer(void); void _start(void) { answer(); }")
+    run("gcc", "-c", "-ffreestanding", "-x", "c", "-", "-o", "kept.o", source="void answer(void) {}")
+    os.makedirs("site/sub/deep")
+    os.mkdir("far")
+    if bald:
+        os.symlink(bald, "ld.bfd")
+    requests = [[script] for script in ("site/sub/liby.so", "site//sub///liby.so", "./site/./sub/liby.so",
+                                        f"{Path.cwd()}/site/sub//liby.so", "liby.so")]
+    requests += [["-Lsite/sub", "-ly"], ["-Lsite/sub/", "-l:liby.so"], ["-L.", "-ly"]]
+    count = 0
+    for name, nested in ((name, nested) for name in ("deep/callee.o", "../callee.o", "./callee.o", "callee.o") for nested in (0, 1)):
+        for folder in ("site/sub/", ""):
+            Path(f"{folder}liby.so").write_text(f"INPUT({'libz.so' if nested else name})\n")
+            Path(f"{folder}libz.so").write_text(f"GROUP({name})\n")
+        for place in ("site/sub/", "site/sub/deep/", "site/", "", "far/"):
+            shutil.copy("kept.o", f"{place}callee.o")
+            for words in requests:
+                line = ["caller.o", *words, "-Lfar", "-o", "found"]
+
+                def traced(linker):
+                    done = subprocess.run([linker, *line, "-t"], capture_output=True, text=True)
+                    return [file for file in done.stdout.splitlines() if "callee" in file] if done.returncode == 0 else []
+
+                gnu = traced("ld.bfd")
+                # Even the spelling is the same: users see it, and section patterns match it.
+                if bald:
+                    require(gnu == (found := traced("./ld.bfd")), ("bald", name, nested, place, words, gnu, found))
+                Path("reads").unlink(missing_ok=True)
+                done = subprocess.run([ref, *line, "--dependency-file=reads"], capture_output=True, text=True)
+                files = Path("reads").read_text().replace("\\\n", " ").splitlines()[0].split() if done.returncode == 0 else []
+                found = [file for file in files if "callee" in file]
+                require(gnu == found, (name, nested, place, words, gnu, found, done.stderr))
+                count += bool(gnu)
+            Path(f"{place}callee.o").unlink()
+    require(count > 60, count)
+    print(f"found {count} files that library scripts name")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -303,6 +343,7 @@ def main():
         freestanding([cc for cc in ("gcc", "clang") if shutil.which(cc)], use)
         inputs(ref)
         machines(ref)
+        neighbours(ref, bald)
         os.chdir("/")
 
 

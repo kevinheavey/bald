@@ -17,6 +17,7 @@ This document covers the command and static x86-64 output. For the rest, see
 * [instruction relocations and audits](link-arch.md) for freestanding static AArch64, RV64,
   LoongArch64 and PowerPC64 ELFv2
 * [debug information, symbol tables and output options](link-output.md)
+* [what a correct program is, in short](short-program.md)
 * [the roadmap](lean-linker-roadmap.md) for what is missing
 
 ## The command
@@ -146,7 +147,7 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   is for, and any value that serves the purpose will do. For example,
   `__bss_start` lies between the initialized and the zero-filled data.
 * Only GNU ld and the reference define `__etext`, so `Asks` leaves out its users.
-  It also leaves out `--icf`, where each linker picks its own folds, `--wrap`, and options
+  It also leaves out `--icf`, where each linker picks its own folds, and options
   that only one of the two knows (`unshared`).
 * GNU ld and Bald pool a mergeable section `x` also between `__start_x` and `__stop_x`,
   so the range is shorter than in the reference. `Asks` leaves such names out (`Unpooled`).
@@ -322,14 +323,19 @@ versions were wrong, and the same cases can come up in the proofs:
   relocation tables have no number of their own.
 * A symbol had the same number or one more. But each part with debug information gets a marker behind the local symbols, so the global ones move
   further. `Match.symbol` is the new number.
-* [Moved](../verification/LinkMoved.lean) says what an edit keeps. It leaves out the contents of groups, which list section numbers,
+* [Moved](../verification/LinkMoved.lean) says what an edit keeps. Its `kept` leaves out the contents of groups, which list section numbers (see `Regrouped`),
   of `.eh_frame`, whose repeated CIEs are merged, and of code with relocations, where TLS accesses get shorter. Each edit of the
   reference checks this on its own result, so [prepared_moved](../verification/LinkReferenceMoved.lean) proves it for all of them. A test there runs the check on a
   GCC object, and it passed for 2,240 objects of glibc and of C++ programs. A link takes 1% longer.
-  With `--wrap` the reference checks only the sections, because symbols are added behind the others and joined. `prepared_moved` leaves those links out, and so does `Asks`.
+  With `--wrap` a reference gets another name, and if the file has an entry with that name already, one entry stands for both. `Moved.symbols` has a case for these names
+  only, and [LinkMovedNames](../verification/LinkMovedNames.lean) finds the new numbers by name. For all other links `Moved` says that the global symbols
+  stay the same ones, in the same order and with their names, apart from symbol versions. COMDAT groups keep their signatures and members too.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
   8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald
   refuses it, but only when it applies relocations. These links are now a case of their own (`Strays`, `ArrangeClaim.strays`).
+* The reference kept the first of two entries that `--wrap` joins. If that was a weak reference and the other a strong one, it put 0 in place of a missing
+  function, where GNU ld, LLD and Bald report an error. It also ignored the stricter visibility. Now a strong reference wins and the stricter visibility holds, except that in LLD
+  a renamed reference has no visibility of its own.
 * The reference padded the note for an ID such as `0xabcd` to a multiple of four bytes, so 83 could not give it
   room in Bald's section. Bald, GNU ld and LLD do not pad it, and now the reference does not either. A static
   link with such an ID uses the stages of `SystemLink`, so the claims are not about it.

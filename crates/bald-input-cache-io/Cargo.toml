@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "25.0.0"
+version = "26.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -25,6 +25,9 @@ libc.workspace = true
 # valgrind unmaps the vDSO: ask libc, which knows, where it is.
 rustix = { workspace = true, features = ["time", "use-libc-auxv"] }
 nix = { workspace = true, features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 bald-test-support-par.workspace = true

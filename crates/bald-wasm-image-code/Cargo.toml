@@ -9,16 +9,19 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rayon.workspace = true
 bald-par.workspace = true
 bald-wasm-incr-fingerprint.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-compress.workspace = true
-bald-wasm-emit.workspace = true
 bald-wasm-patch.workspace = true
 bald-wasm-inputs.workspace = true
 bald-wasm-segments.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

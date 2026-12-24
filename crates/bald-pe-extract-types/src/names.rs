@@ -212,8 +212,7 @@ impl<'a> ArchiveNames<'a> {
                 routes
             })
             .collect();
-        // Each shard resolves its names in batch order. A name new to the
-        // table is inserted once, tagged with its first batch position.
+        // Shards resolve names in batch order; a new one is tagged with its first batch position.
         let first = (0..names.len()).map(|_| AtomicBool::new(false)).collect::<Vec<_>>();
         let (stored_names, stored_hashes) = (&self.names, &self.hashes);
         // A shard entry's name and hash, final or pending.
@@ -229,7 +228,6 @@ impl<'a> ArchiveNames<'a> {
             .map(|(index, table)| {
                 let routed = || routed.iter().flat_map(|routes| &routes[index]);
                 let mut out = Vec::with_capacity(routed().count());
-                // Grown once, not by doubling from each insert.
                 table.reserve(out.capacity(), hash_of);
                 for &position in routed() {
                     let at = position as usize;
@@ -276,8 +274,7 @@ impl<'a> ArchiveNames<'a> {
                 let id = if id & PENDING_ID != 0 { new_ids[(id & !PENDING_ID) as usize] } else { id as usize };
                 ids[position as usize].store(id, Ordering::Relaxed);
             }
-            // The names this batch inserted take their final IDs: one pass
-            // over the shard in memory order, not a probe for each.
+            // This batch's names take their final IDs in one pass in memory order, not a probe for each.
             for entry in table.iter_mut().filter(|id| **id & PENDING_ID != 0) {
                 *entry = new_ids[(*entry & !PENDING_ID) as usize] as u32;
             }
@@ -292,9 +289,12 @@ impl<'a> ArchiveNames<'a> {
             })
             .collect();
         self.import_names.extend(import_names.into_iter().flatten());
+        let new = first.iter().filter(|&&new| new).count();
+        self.hashes.reserve(new);
+        self.names.reserve(new);
         self.hashes.extend(first.iter().zip(&hashes).filter(|&(&new, _)| new).map(|(_, &hash)| hash));
         self.names.extend(first.iter().zip(names).filter(|&(&new, _)| new).map(|(_, name)| name));
-        self.count += first.iter().filter(|&&new| new).count();
+        self.count += new;
         ids.into_iter().map(AtomicUsize::into_inner).collect()
     }
 }

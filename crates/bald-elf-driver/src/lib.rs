@@ -164,6 +164,9 @@ fn link_inner<'arg: 'link, 'link>(
         || args.elf.linking.in_implib.is_some()
         || args.elf.linking.out_implib.is_some()
         || matches!(args.elf.layout.build_id, Some(BuildId::Uuid(_)))
+        // Reports on stderr that name every record or input.
+        || args.elf.linking.z_flags.report_relative
+        || args.elf.linking.z_flags.cet.isa_level_report != 0
     {
         input_cache::veto_null(input_context.cache_recorder());
     }

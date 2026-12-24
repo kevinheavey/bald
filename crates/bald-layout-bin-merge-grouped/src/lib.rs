@@ -14,7 +14,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::long_table::Table as LongTable;
 use bald_layout_bin_merge_core::{LARGE_MERGE_SHARDS, countable, shard_of};
-use bald_layout_bin_merge_scan::for_each_fragment;
+use bald_layout_bin_merge_scan::emit_fragments;
 use bald_layout_merge_types::{MergeFrag, MergeWrite};
 use bald_parallel_write::SharedMut;
 
@@ -124,6 +124,31 @@ pub fn scan(par: &bald_par::Par, files: &[FileRef<'_>], merge_inputs: &[InputSec
     scan_reusing(par, files, merge_inputs, &mut Vec::new())
 }
 
+#[inline(always)]
+fn section_size(files: &[FileRef<'_>], section: InputSectionId) -> u64 {
+    files[section.file().index()].sections[section.section().index()].sh_size
+}
+
+/// Where the groups of `merge_inputs` start, and the end of the last one.
+fn group_bounds(files: &[FileRef<'_>], merge_inputs: &[InputSectionId]) -> Vec<usize> {
+    let mut bounds = Vec::with_capacity(8);
+    bounds.push(0usize);
+    let mut start = 0usize;
+    let mut bytes = 0u64;
+    for (index, &section) in merge_inputs.iter().enumerate() {
+        bytes += section_size(files, section);
+        if bytes >= GROUP_BYTES {
+            start = index + 1;
+            bounds.push(start);
+            bytes = 0;
+        }
+    }
+    if start != merge_inputs.len() {
+        bounds.push(merge_inputs.len());
+    }
+    bounds
+}
+
 /// [`scan`] into the record vectors in `spare`, which it takes.
 fn scan_reusing(
     par: &bald_par::Par,
@@ -131,18 +156,7 @@ fn scan_reusing(
     merge_inputs: &[InputSectionId],
     spare: &mut Vec<Vec<Rec>>,
 ) -> Result<Option<Grouped>> {
-    let mut bounds = vec![0usize];
-    let mut bytes = 0u64;
-    for (index, section) in merge_inputs.iter().enumerate() {
-        bytes += files[section.file().index()].sections[section.section().index()].sh_size;
-        if bytes >= GROUP_BYTES {
-            bounds.push(index + 1);
-            bytes = 0;
-        }
-    }
-    if *bounds.last().unwrap() != merge_inputs.len() {
-        bounds.push(merge_inputs.len());
-    }
+    let bounds = group_bounds(files, merge_inputs);
     spare.resize_with(bounds.len() - 1, Vec::new);
     let groups: Vec<Option<Group>> = par
         .windows(&bounds, 2)
@@ -185,6 +199,12 @@ impl Recorder {
     }
 }
 
+/// Record the fragments of one section.
+#[inline(always)]
+fn record_section(files: &[FileRef<'_>], section: InputSectionId, group: &mut Recorder) -> Result<()> {
+    emit_fragments(files[section.file().index()], section.section(), true, &mut |h, h2, len| group.note(h, h2, len))
+}
+
 /// Scan `merge_inputs` in groups. `None` when a fragment is too long for the
 /// per-fragment word, which the per-section route then handles.
 ///
@@ -207,7 +227,7 @@ fn scan_group(
     for input in inputs {
         let section = merge_inputs[input];
         group.start(input as u32);
-        for_each_fragment(files[section.file().index()], section.section(), true, |h, h2, len| group.note(h, h2, len))?;
+        record_section(files, section, &mut group)?;
         counts.push(group.fragment);
     }
     let sorted = (!group.too_long).then(|| Group::sorted(&group.records, counts, records));
@@ -446,6 +466,19 @@ pub fn dedup<'link>(
     (tables, shards.into_iter().map(|shard| shard.out).collect())
 }
 
+/// The end of the batch that starts at `start`.
+#[expect(clippy::needless_range_loop, reason = "Aeneas translates ranges")]
+fn batch_end(data: &[&[u8]], start: usize) -> usize {
+    let mut bytes = 0usize;
+    for index in start..data.len() {
+        bytes += data[index].len();
+        if bytes >= BATCH_BYTES {
+            return index + 1;
+        }
+    }
+    data.len()
+}
+
 /// [`scan`] and [`dedup`] of any number of inputs, `BATCH_BYTES` at a time.
 /// A record takes 32 bytes. Scanned at once, debug Clang's 108 million
 /// strings wrote 3.5 GB of fresh pages; here each batch reuses the vectors
@@ -469,12 +502,7 @@ pub fn dedup_in_batches<'link>(
     let mut spare = Vec::new();
     let mut start = 0;
     while start < merge_inputs.len() {
-        let mut bytes = 0;
-        let more = inputs.data[start..].iter().position(|data| {
-            bytes += data.len();
-            bytes >= BATCH_BYTES
-        });
-        let batch = start..more.map_or(merge_inputs.len(), |last| start + last + 1);
+        let batch = start..batch_end(inputs.data, start);
         start = batch.end;
         let Some(grouped) = scan_reusing(par, files, &merge_inputs[batch.clone()], &mut spare)? else {
             return Ok(None);

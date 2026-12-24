@@ -541,13 +541,10 @@ fn expand_input_script<'link>(
 ) -> Result<RawGroup<'link>> {
     let ExpansionPath { path, as_needed, whole_archive, link_static, mut rank, grouped, lazy, checks_entries, .. } =
         input;
-    let parent = bald_script_text::script_parent(path.as_path());
-    let input_parent = if !input.script_applied && !context.input.lld() && parent.as_os_str().is_empty() {
-        Path::new(".")
-    } else if input.script_applied && !context.input.lld() {
-        Path::new("")
-    } else {
-        &*parent
+    let input_parent = match (context.input.lld(), input.script_applied) {
+        (true, _) => bald_script_text::script_parent(path.as_path()),
+        (false, true) => Path::new("").into(),
+        (false, false) => bald_script_text::gnu_script_parent(path.as_path()),
     };
     let parsed_dirs = std::rc::Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
     let included = std::cell::RefCell::new(std::collections::BTreeMap::new());
@@ -790,7 +787,7 @@ fn expand_input_script<'link>(
                 let parent = if let Some(script) = included {
                     bald_script_text::script_parent(&script.path)
                 } else {
-                    input_parent.into()
+                    Cow::Borrowed(&*input_parent)
                 };
                 let local = if parent.as_os_str() == "." {
                     let mut local = PathBuf::with_capacity(entry.path.as_os_str().len() + 2);

@@ -69,6 +69,51 @@ pub fn find<D: Copy, T>(
     find_with(directories, name.strip_prefix(':'), static_only, |suffix| ["lib", name, suffix].concat(), lookup)
 }
 
+/// Where a relative name in a library script can lie.
+pub enum ScriptPlace<N, H, D> {
+    /// Next to the script.
+    Near(N),
+    /// The name as it is.
+    Here(H),
+    /// Below a directory of the search path.
+    Below(D),
+}
+
+/// Look next to the script, then for the name as it is, then in each directory.
+pub fn find_script_input<N, H, D, T>(
+    near: N,
+    here: H,
+    directories: impl IntoIterator<Item = D>,
+    mut lookup: impl FnMut(ScriptPlace<N, H, D>) -> Option<T>,
+) -> Option<T> {
+    if let Some(found) = lookup(ScriptPlace::Near(near)) {
+        return Some(found);
+    }
+    if let Some(found) = lookup(ScriptPlace::Here(here)) {
+        return Some(found);
+    }
+    for dir in directories {
+        if let Some(found) = lookup(ScriptPlace::Below(dir)) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// How many bytes of a script's path name the directory in which GNU ld looks
+/// for the script's files: all before the slashes in front of the last name.
+/// None of them stand for the working directory, also for a script in `/`.
+pub fn script_directory(script: &[u8]) -> usize {
+    let mut end = script.len();
+    while end > 0 && script[end - 1] != b'/' {
+        end -= 1;
+    }
+    while end > 0 && script[end - 1] == b'/' {
+        end -= 1;
+    }
+    end
+}
+
 pub fn find_native<D: Copy, T>(
     directories: impl IntoIterator<Item = D>,
     name: &OsStr,

@@ -30,32 +30,12 @@ pub fn build(
     let room = file_size + file_size / 32 + (64 << 10) + extra_room;
     let mut file = match target.and_then(|target| target(par, file_size, room)) {
         Some(file) => file,
-        None => bald_pe_image_buf::ImageBuf::heap(zeroed(par, file_size, room)),
+        None => bald_pe_image_buf::ImageBuf::heap(bald_zeroed::bytes(par, file_size, room)),
     };
     fill_code_padding(par, &mut file, prepared)?;
     write_list_sentinels(&mut file, prepared)?;
     write_debug_directory(&mut file, prepared)?;
     Ok(file)
-}
-
-/// `size` zero bytes with room for `room`.
-///
-/// The allocator zeroes memory that an earlier phase used and freed, the room
-/// too, on one thread: 80-340 ms of a debug LLD. So a large image is zeroed
-/// here, in parallel, and its room not at all.
-fn zeroed(par: &bald_par::Par, size: usize, room: usize) -> Vec<u8> {
-    const CHUNK: usize = 1 << 20;
-    if size < 16 * CHUNK {
-        let mut bytes = vec![0; room];
-        bytes.truncate(size);
-        return bytes;
-    }
-    let mut bytes = Vec::with_capacity(room);
-    let fresh = &mut bytes.spare_capacity_mut()[..size];
-    par.chunks_mut(fresh, CHUNK).for_each(|chunk| chunk.fill(std::mem::MaybeUninit::new(0)));
-    // SAFETY: the chunks, each filled, cover the first `size` bytes.
-    unsafe { bytes.set_len(size) };
-    bytes
 }
 
 fn fill_code_padding(par: &bald_par::Par, file: &mut [u8], prepared: &Prepared<'_>) -> Result<()> {

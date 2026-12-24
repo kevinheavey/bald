@@ -65,7 +65,7 @@ int rename(const char *from, const char *to) {
 // a small link expose a main-thread exit racing its worker's signal handler.
 static _Thread_local int in_handler;
 static int delay_handler;
-static void (*saved_handler)(int);
+static struct sigaction saved;
 static int (*real_sigaction)(int, const struct sigaction *, struct sigaction *);
 static int (*real_unlink)(const char *);
 __attribute__((constructor)) static void init_signal_hooks(void) {
@@ -73,18 +73,22 @@ __attribute__((constructor)) static void init_signal_hooks(void) {
     real_unlink = dlsym(RTLD_NEXT, "unlink");
     delay_handler = getenv("INTERRUPT_DELAY_HANDLER") != 0;
 }
-static void signal_wrapper(int signal) {
+static void signal_wrapper(int signal, siginfo_t *info, void *context) {
     in_handler = 1;
     atomic_store(&fired, 1);
-    saved_handler(signal);
+    if (saved.sa_flags & SA_SIGINFO)
+        saved.sa_sigaction(signal, info, context);
+    else
+        saved.sa_handler(signal);
     in_handler = 0;
 }
 int sigaction(int signal, const struct sigaction *action, struct sigaction *old) {
     if (signal == SIGTERM && action && action->sa_handler != SIG_DFL &&
-        action->sa_handler != SIG_IGN && !(action->sa_flags & SA_SIGINFO)) {
-        saved_handler = action->sa_handler;
+        action->sa_handler != SIG_IGN) {
+        saved = *action;
         struct sigaction wrapped = *action;
-        wrapped.sa_handler = signal_wrapper;
+        wrapped.sa_flags |= SA_SIGINFO;
+        wrapped.sa_sigaction = signal_wrapper;
         return real_sigaction(signal, &wrapped, old);
     }
     return real_sigaction(signal, action, old);

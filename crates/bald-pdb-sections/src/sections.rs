@@ -3,6 +3,7 @@ use crate::{Contribution, push16, push32};
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 
 pub fn headers(image: &[u8]) -> Result<Vec<u8>> {
     if image.is_empty() {
@@ -51,9 +52,10 @@ pub fn contributions(
         .checked_mul(28)
         .and_then(|size| size.checked_add(4))
         .context("PDB contribution stream size overflow")?;
-    let mut out = Vec::with_capacity(size);
-    push32(&mut out, 0xeffe0000 + 19970605);
-    for c in order.iter().map(|&i| &all[i as usize]) {
+    let mut out = vec![0; size];
+    Le::put_at::<u32>(&mut out, 0, 0xeffe0000 + 19970605);
+    par.chunks_mut(&mut out[4..], 28).zip(&order).with_min_len(1024).try_for_each(|(slot, &i)| {
+        let c = &all[i as usize];
         ensure!((c.module as usize) < modules, "invalid PDB contribution module");
         ensure!(c.section != 0 && c.section as usize <= headers.len() / 40, "invalid PDB contribution section");
         let length = u32_at(headers, (c.section as usize - 1) * 40 + 8)?;
@@ -62,8 +64,9 @@ pub fn contributions(
             c.offset <= i32::MAX as u32 && c.size <= i32::MAX as u32,
             "PDB contribution exceeds signed 32-bit range"
         );
-        out.extend(contribution(c));
-    }
+        slot.copy_from_slice(&contribution(c));
+        Ok(())
+    })?;
     Ok((out, order))
 }
 pub fn map(headers: &[u8]) -> Result<Vec<u8>> {

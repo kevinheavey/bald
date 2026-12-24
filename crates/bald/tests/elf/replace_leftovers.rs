@@ -319,8 +319,14 @@ fn debug_information_of_a_dropped_copy_describes_the_kept_one() {
     let second = format!("{template} int g() {{ return T<3>::f(4); }}");
     let grown = format!("{second} int more(int x) {{ for (int i = 0; i < x; i++) x ^= i * 3; return x; }}");
     let main = "#include <stdio.h>\nint f(int), g();\nint main() { printf(\"%d %d\\n\", f(3), g()); return 0; }";
+    // It describes the copy also where an earlier patch has moved that, and
+    // left a jump in its place.
+    let longer = "x ^= x >> 3; x *= 77; x ^= x >> 5; x *= 99; return x * 31";
+    let larger = |source: &str| source.replace("return x * 31", longer);
+    let (first_larger, second_larger) = (larger(&first), larger(&second));
+    let edits = [("g.cc", &*grown), ("f.cc", &*first_larger), ("g.cc", &*second_larger)];
     let files = [("main.cc", main), ("f.cc", &first), ("g.cc", &second)];
-    compare((&["-O1", "-g"], &[]), &files, &[("g.cc", &grown)], |image, _| {
+    compare((&["-O1", "-g"], &[]), &files, &edits, |image, _| {
         let symbols = told("nm", &[], image);
         let kept = symbols.lines().find_map(|line| line.strip_suffix(" W _ZN1TILi3EE1fEi")).expect("the kept copy");
         let starts = format!("DW_AT_low_pc      : {:#x}", u64::from_str_radix(kept, 16).unwrap());
@@ -410,5 +416,28 @@ fn a_member_a_library_ahead_stands_in_for_goes() {
     for named in [vec![library], vec![format!("-L{directory}"), "-lshared".to_owned()]] {
         let link: Vec<&str> = std::iter::once(&rpath).chain(&named).map(String::as_str).collect();
         compare((&["-O1"], &link), &files, &[("g.c", alone), ("g.c", asks), ("g.c", alone)], |image, _| printed(image));
+    }
+}
+
+/// A weak definition that shares no byte with anything else: at an empty
+/// section, in a group or not, and in strings merged with other objects'.
+/// Once it is gone, an unchanged object's weak reference to it is null.
+#[test]
+fn a_deleted_weak_definition_without_bytes_of_its_own_is_gone() {
+    let main = "#include <stdio.h>\nextern char mark[] __attribute__((weak));\nchar *volatile seen = mark;\n\
+                int f(int);\nint main(void) { printf(\"%d %d\\n\", seen != 0, f(1)); return 0; }";
+    let code = "int f(int x) { return x + 3; }\n";
+    for section in [
+        ".rodata.mark,\\\"a\\\"\\n.weak mark\\nmark:",
+        ".rodata.mark,\\\"aG\\\",@progbits,mark,comdat\\n.weak mark\\nmark:",
+        ".rodata.str1.1,\\\"aMS\\\",@progbits,1\\n.weak mark\\nmark: .string \\\"only here\\\"",
+    ] {
+        let marked = format!("{code}__asm__(\".pushsection {section}\\n.popsection\");\n");
+        compare(
+            (&["-O1", "-ffunction-sections"], &[]),
+            &[("main.c", main), ("f.c", &marked)],
+            &[("f.c", code)],
+            |image, _| printed(image).expect("the program runs"),
+        );
     }
 }

@@ -56,8 +56,8 @@ theorem eligible_of_accepted {p : Part} {data : List Nat} (accepted : Accepted p
 
 /-- The field `cut` of `Computed` for one section. Its scan gave the fragments `st`, and its table has a row for each. -/
 theorem cut_of_scan {idx : Nat} {place symbol : Nat → Nat} {p : Part} {data got : Aeneas.Std.Slice Aeneas.Std.U8} {new : ByteArray}
-    {h : bald_output_apply_types.bald_elf_abi.Shdr} {f g : FileInfo} {s : Relr.Elf.Objects.Section}
-    (moved : Edited.Moved (bytesOf data) new f g place symbol) (read : readInfoAs 8 1 new = .ok g)
+    {h : bald_output_apply_types.bald_elf_abi.Shdr} {f g : FileInfo} {s : Relr.Elf.Objects.Section} {wrap : List ByteArray}
+    (moved : Edited.Moved wrap (bytesOf data) new f g place symbol) (read : readInfoAs 8 1 new = .ok g)
     (from_ : Sourced idx new p) (here : s ∈ f.sections.toList) (last : Edited.lasting s = true) (id : p.block.id = place s.index + LinkIndex.stride * idx)
     (same : SameSection h s) (named : Edited.unwinds (bytesOf data) f s = false) (group : s.kind ≠ 17)
     (alone : ∀ r ∈ f.sections.toList, r.relocations = true → r.info ≠ s.index)

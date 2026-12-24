@@ -16,6 +16,7 @@ rustc-hash.workspace = true
 anyhow.workspace = true
 bald-arithmetic.workspace = true
 bald-coff.workspace = true
+bald-coff-index.workspace = true
 bald-coff-types.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-prepare.workspace = true

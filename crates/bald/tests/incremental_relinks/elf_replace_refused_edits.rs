@@ -102,3 +102,99 @@ fn a_comdat_copy_the_image_holds_replaces_a_weak_definition_that_goes() {
     compile(dir, "value.c", value);
     run("11\n");
 }
+
+/// The loader finds `.interp` by a program header, which a patch adds none of.
+#[test]
+fn a_shared_library_that_gains_or_loses_an_interpreter_links_in_full() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    compile(dir, "main.c", "int value(void);\nint total(void) { return value() + 1; }\n");
+    let bin = format!("-B{}", dir.display());
+    let interpreted = || {
+        let inputs = ["-shared", &bin, "-fuse-ld=bfd", "main.o", "value.o", "-Wl,--incremental", "-o", "out.so"];
+        let output = gcc(dir, &inputs);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let elf = std::fs::read(dir.join("out.so")).unwrap();
+        let count = usize::from(u16::from_le_bytes(elf[56..58].try_into().unwrap()));
+        let header = elf[64..].chunks(56).take(count).find(|header| header[0] == 3)?;
+        let field = |at: usize| usize::try_from(u64::from_le_bytes(header[at..at + 8].try_into().unwrap())).unwrap();
+        Some(String::from_utf8_lossy(&elf[field(8)..][..field(32)]).into_owned())
+    };
+    let value = "int value(void) { volatile int x = 4; return x; }\n";
+    let with =
+        |path: &str| format!("{value}const char interp[] __attribute__((section(\".interp\"), used)) = \"{path}\";\n");
+    compile(dir, "value.c", value);
+    assert_eq!(interpreted(), None);
+    for path in ["/lib64/ld-linux-x86-64.so.2", "/lib/ld.so"] {
+        compile(dir, "value.c", &with(path));
+        assert_eq!(interpreted(), Some(format!("{path}\0")));
+    }
+    compile(dir, "value.c", value);
+    assert_eq!(interpreted(), None);
+}
+
+/// Neither an unchanged link nor a patch may drop what the user asked to read.
+#[test]
+fn relinks_repeat_the_reports_on_relative_relocations_and_isa_levels() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    std::thread::scope(|scope| {
+        for (option, expected) in
+            [("report-relative-reloc", "R_X86_64_RELATIVE"), ("isa-level-report=all", "x86 ISA needed")]
+        {
+            scope.spawn(move || {
+                let temp = gnu_dir();
+                let dir = temp.path();
+                bald_as(dir, "ld.bfd");
+                let note = "__asm__(\".section .note.gnu.property,\\\"a\\\",@note\\n.p2align 3\\n\
+                    .long 4,16,5\\n.asciz \\\"GNU\\\"\\n.long 0xc0008002,4,1,0\\n.previous\");\n";
+                compile(
+                    dir,
+                    "main.c",
+                    "extern int value(void);\nint (*pointer)(void) = value;\nint main(void) { return pointer(); }\n",
+                );
+                let bin = format!("-B{}", dir.display());
+                for body in ["return 0;", "return 0;", "volatile int x = 0; return x;"] {
+                    compile(dir, "value.c", &format!("{note}int value(void) {{ {body} }}\n"));
+                    let flag = format!("-Wl,--incremental,-z,{option}");
+                    let output = gcc(dir, &["-pie", &bin, "-fuse-ld=bfd", "main.o", "value.o", &flag, "-o", "out"]);
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    assert!(output.status.success() && stderr.contains(expected), "{option} {body}\n{stderr}");
+                }
+            });
+        }
+    });
+}
+
+/// One object reads a library's variable by its offset and by a call, as
+/// `ld -r` of `-fPIE` and `-fPIC` code does. The slot of the offset is not
+/// what the call takes.
+#[test]
+fn an_edit_with_both_kinds_of_access_to_a_librarys_thread_local_runs() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    compile(dir, "main.c", MAIN);
+    compile(dir, "other.c", OTHER);
+    std::fs::write(dir.join("shared.c"), SHARED).unwrap();
+    assert!(gcc(dir, &["-shared", "-fPIC", "shared.c", "-o", "libshared.so"]).status.success());
+    let bin = format!("-B{}", dir.display());
+    let run = |value: &str| {
+        let text = format!(
+            "extern __thread int counter;\nextern __thread int same __asm__(\"counter\") \
+             __attribute__((tls_model(\"initial-exec\")));\nint value(void) {{ {value} }}\n"
+        );
+        std::fs::write(dir.join("value.c"), text).unwrap();
+        assert!(gcc(dir, &["-O1", "-fPIC", "-c", "value.c"]).status.success());
+        let inputs = ["-pie", &bin, "-fuse-ld=bfd", "main.o", "other.o", "value.o", "./libshared.so"];
+        let output = gcc(dir, &[&inputs[..], &["-Wl,--incremental", "-o", "out"]].concat());
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = Command::new(dir.join("out")).current_dir(dir).output().unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    assert_eq!(run("return same + 4;"), "8\n");
+    assert_eq!(run("volatile int x = same; return x + 5;"), "9\n");
+    assert_eq!(run("volatile int x = same; return x + counter + 6;"), "11\n");
+}

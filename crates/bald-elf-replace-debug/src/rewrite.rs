@@ -167,18 +167,13 @@ fn kept_copies(
     let whole: Vec<(usize, &[u8], u64)> = object.symbols.iter().enumerate().filter_map(whole).collect();
     let globals = image.globals(par, &whole.iter().map(|&(_, name, _)| name).collect());
     let moved: FxHashMap<u64, u64> = plan.thunks.iter().copied().collect();
-    // Not the jump an earlier patch left where the copy was.
-    let stands = |section: usize, address: u64| {
-        let first = object.relocations_of(par, section).iter().map(|rela| rela.offset).min().unwrap_or(u64::MAX);
-        let length = first.saturating_sub(3).min(object.elf.sections[section].size).min(16);
-        let mine = object.elf.bytes(section).and_then(|bytes| span(bytes, 0, length));
-        mine.is_some() && mine == image.elf.offset_of(address).and_then(|at| span(image.elf.data, at, length))
-    };
     let kept = |(section, name, size): (usize, &[u8], u64)| {
         let placed = plan.defined.iter().find_map(|defined| defined.get(name)).filter(|placed| placed.size == size);
         let address = placed.map(|placed| placed.address).or_else(|| {
             let old = globals.get(name).and_then(Option::as_ref).filter(|old| old.in_section() && old.size == size)?;
-            (moved.contains_key(&old.value) || stands(section, old.value)).then_some(old.value)
+            // An earlier patch can have left a jump there and moved the copy.
+            let left = image.pinned.get(name).filter(|_| !moved.contains_key(&old.value));
+            Some(left.map_or(old.value, |&(_, body)| body))
         })?;
         Some((section, moved.get(&address).copied().unwrap_or(address)))
     };

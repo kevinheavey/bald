@@ -52,7 +52,7 @@ pub struct CoffObject<'a> {
     name_ids: bald_par::Once<(u64, Box<[u32]>)>,
     /// `marker_references`, once asked.
     markers: bald_par::Once<bool>,
-    symbol_index: bald_par::Once<SymbolIndex>, // see `symbol_index`
+    symbol_index: bald_par::Once<SymbolIndex>, // once asked (from section planning on), symbols must not change
     section_families: SectionFamilies,
     /// Directives `retain_gnu_directives` set aside, kept for GNU's warnings.
     non_gnu_directives: Vec<Directive<'a>>,
@@ -362,7 +362,7 @@ impl<'a> ParsedHeaders<'a> {
             } else {
                 0
             });
-            section_families.insert(SectionFamilies::of(section_name));
+            section_families.insert(SectionFamilies::of_section(section_name, section, section_bytes(data, section)));
             gnu_lto_sections |= section_name.starts_with(b".gnu.lto_");
             section_names.push(cached);
         }
@@ -507,15 +507,17 @@ impl<'a> CoffObject<'a> {
         let suffix = self.symbol_name(&target).strip_prefix(b".weak.")?.strip_prefix(self.symbol_name(weak))?;
         (target.section_number > 0 && (suffix == b".default" || suffix.starts_with(b".default."))).then_some(target)
     }
-    /// Remembered: once asked (from section planning on), symbols must not change.
     pub fn symbol_index(&self) -> &SymbolIndex {
         let index = self.symbol_index.get_or_init(|| SymbolIndex::of(&self.symbols));
         debug_assert_eq!(index, &SymbolIndex::of(&self.symbols));
         index
     }
-    /// The symbols of class EXTERNAL and their indices, in order.
+    /// The external symbols and their indices, in order; `named_symbols` has the weak externals too.
     pub fn externals(&self) -> impl Iterator<Item = (usize, &Symbol)> + Clone {
         self.symbol_index().externals.iter().map(|&index| (index as usize, &self.symbols[index as usize]))
+    }
+    pub fn named_symbols(&self) -> impl Iterator<Item = (usize, &Symbol)> + Clone {
+        self.symbol_index().named().map(|index| (index as usize, &self.symbols[index as usize]))
     }
     pub fn has_sections(&self, family: SectionFamilies) -> bool {
         self.section_families.contains(family)

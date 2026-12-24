@@ -14,7 +14,7 @@ attribute [local implicit_reducible] Str
 variable {D T N F I J B M : Type}
 
 /-- Try each place in turn until one has a result. The lookup may keep any state. -/
-def first (lookup : core.ops.function.FnMut F (D × N) (Option T)) : F → List (D × N) → Result (Option T)
+def first {A : Type} (lookup : core.ops.function.FnMut F A (Option T)) : F → List A → Result (Option T)
   | _,[] => ok none
   | f,p::ps => do
       let (o,f) ← lookup.call_mut f p

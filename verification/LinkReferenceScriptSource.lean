@@ -127,6 +127,13 @@ def inside (sysroot path : String) : Bool :=
   let (absolute,below) := parts path
   sysroot != "" && root == absolute && above.isPrefixOf below
 
+/-- Where GNU ld looks for the files of a script: the script's path up to the slashes in front of its name. Without
+any it is the working directory, also for a script in the root directory. -/
+def besides (script : String) : String :=
+  match (script.toList.reverse.dropWhile (· != '/')).dropWhile (· == '/') with
+  | [] => "."
+  | cs => String.ofList cs.reverse
+
 /-- The path of a name in a library script. A script in the sysroot
 names files of that system. A relative name can lie next to the script, and is
 looked for there before the working directory and the search directories. -/
@@ -135,9 +142,8 @@ def scriptPath [Disk m] (s : State) (script name : String) (static : Bool) : m S
     return ← library s.suits s.dirs (name.drop 2).toString static
   if name.startsWith "=" then return rooted s.sysroot name
   if name.startsWith "/" then return if inside s.sysroot script then s.sysroot ++ name else name
-  if let some dir := (System.FilePath.mk script).parent then
-    let near := (dir / name).toString
-    if ← usable s.suits near then return near
+  let near := besides script ++ "/" ++ name
+  if ← usable s.suits near then return near
   if ← usable s.suits name then return name
   locate s.suits s.dirs name true
 

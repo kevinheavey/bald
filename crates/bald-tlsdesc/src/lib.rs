@@ -1,7 +1,7 @@
 //! Cold GNU TLSDESC planning. Normal GOT lookups keep their existing offsets.
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_elf_types::Arch;
+use bald_elf_types::{Arch, SHF_ALLOC};
 use bald_got_key::GotEntry;
 use bald_got_types::GotTable;
 use bald_layout_merge_types::OutputSection;
@@ -100,10 +100,12 @@ pub fn write_code(
     let bytes = (plan.count * arch.got_entry_size() * 2) as usize;
     out.get_mut(start..start + bytes).ok_or_else(|| anyhow::anyhow!("TLS descriptor table exceeds output"))?.fill(0);
     let resolver = got_addr + lazy.resolver;
-    // The resolver slot can sit in a script-merged output section.
+    // The resolver slot can sit in a script-merged output section. Debug
+    // sections, all at address 0, can be large enough to span its address.
     let host = sections
         .iter()
-        .find(|s| !s.is_nobits() && s.addr <= resolver && resolver + arch.got_entry_size() <= s.addr + s.size)
+        .filter(|s| s.flags & SHF_ALLOC != 0 && !s.is_nobits())
+        .find(|s| s.addr <= resolver && resolver + arch.got_entry_size() <= s.addr + s.size)
         .ok_or_else(|| anyhow::anyhow!("TLS resolver slot has no output section"))?;
     let at = (host.offset.get() + resolver - host.addr) as usize;
     out.get_mut(at..at + arch.got_entry_size() as usize)

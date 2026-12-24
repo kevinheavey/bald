@@ -44,9 +44,14 @@ pub fn outlive_link() {
     OUTLIVED.store(true, Ordering::Relaxed);
 }
 
+/// Whether [`outlive_link`] was called.
+pub(crate) fn outlived() -> bool {
+    OUTLIVED.load(Ordering::Relaxed)
+}
+
 /// Die of the signal being handled, once its cleanup is done.
 pub fn end_by(signal: libc::c_int) {
-    if signal == libc::SIGBUS && OUTLIVED.load(Ordering::Relaxed) {
+    if signal == libc::SIGBUS && outlived() {
         exit_now(1);
     }
     reraise(signal);

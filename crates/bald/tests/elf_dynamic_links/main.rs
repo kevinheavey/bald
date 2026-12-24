@@ -31,6 +31,7 @@ mod gnu_disable_new_dtags_flags;
 mod gnu_dynamic_options;
 mod gnu_dynamic_undefined_weak_without_interpreter;
 mod gnu_hash_entsize_elf32;
+mod gnu_lazy_tls_descriptor_slot;
 mod gnu_tls_rules;
 mod hidden_pie_call_metadata;
 mod i386_nocopyreloc_text_relocations;
