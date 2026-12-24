@@ -120,19 +120,8 @@ pub fn lookup_export(
 /// DSO-only PROVIDE demand does not turn a versioned definition into a
 /// base-name override. Actual regular declarations and forced references do.
 fn versioned_only(dsos: &[&SharedObject<'_>], name: &[u8]) -> bool {
-    let mut versioned = false;
-    for dso in dsos {
-        if let Some(symbol) = dso.definition(name) {
-            if symbol.version.is_none() {
-                return false;
-            }
-            versioned = true;
-        }
-        if dso.refs.iter().any(|r| !r.versioned && r.kind != DsoRefKind::Needed && r.name == name) {
-            return false;
-        }
-    }
-    versioned
+    let mut definitions = dsos.iter().filter_map(|dso| dso.definition(name)).peekable();
+    definitions.peek().is_some() && definitions.all(|symbol| symbol.version.is_some())
 }
 pub fn finish(
     dsos: &[&SharedObject<'_>],
@@ -156,6 +145,11 @@ pub fn finish(
             })
             .collect();
         if !local.is_empty() {
+            let referenced: FxHashSet<_> = (dsos.iter().flat_map(|dso| dso.refs.iter()))
+                .filter(|r| !r.versioned && r.kind != DsoRefKind::Needed && provides.contains(r.name))
+                .map(|r| r.name)
+                .collect();
+            local.retain(|id| !referenced.contains(resolution.globals[id.index()].name()));
             // One pass over dense input maps handles weak declarations too,
             // without a per-PROVIDE scan of every object's symbol table.
             for id in resolution.file_globals.iter().flat_map(|map| map.iter()) {
