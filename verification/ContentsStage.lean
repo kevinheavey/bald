@@ -12,6 +12,8 @@ structure Spots where
   words : List ((Slot × Key) × Nat) := []
   /-- PLT entries. -/
   calls : List (Key × Nat) := []
+  /-- The dynamic symbols that a relocation can name. The stage for the dynamic tables makes these rows. -/
+  rows : List (Key × Nat) := []
   deriving Inhabited
 
 namespace Spots
@@ -29,6 +31,9 @@ def holds (t : Slot) (k : Key) (a : Nat) : Bool := match t with
 /-- Each slot does what it is for. -/
 def Filled (s : Spots) : Prop := (∀ x ∈ s.words, holds c x.1.1 x.1.2 x.2 = true) ∧ ∀ x ∈ s.calls, c.calls x.2 x.1 false = true
 
+/-- The loader's relocations name no other symbols. -/
+def Named (s : Spots) : Prop := ∀ e ∈ c.view.entries, e.row = 0 ∨ ∃ k, (k,e.row) ∈ s.rows ∧ c.finds k e.row = true
+
 end Spots
 
 /-- Two files have the same bytes in a zone. -/
@@ -42,6 +47,8 @@ structure ContentsClaim (zone : Selection → Places → Nat → Prop) (Before :
   touches : ∀ p kept w s old new, Before p kept w s → apply p kept w s old = some new → Same (fun i => ¬zone p w i) old new
   filled : ∀ p kept w s old new (f : File), Before p kept w s → apply p kept w s old = some new →
     Same (zone p w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f → s.Filled ⟨p,w,f⟩
+  named : ∀ p kept w s old new (f : File), Before p kept w s → apply p kept w s old = some new →
+    Same (zone p w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f → s.Named ⟨p,w,f⟩
   delivers : ∀ p kept w s old new (f : File), Before p kept w s → apply p kept w s old = some new →
     Same (zone p w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f →
       LinkReference.Equivalence.Delivers .contents ⟨p,w,f⟩
