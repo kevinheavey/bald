@@ -8,11 +8,12 @@ The change is everything since then in this checkout: your commits, what `main` 
 between, and edits that are not committed. FORK only fills in the commands (default ~/aeneas).
 
 Prove the first list again. An entry or suite is on it if the change touches what it reads: the code
-of a crate that it translates, one of its Lean modules, its entry or its script.
+of its crate, one of its Lean modules, its entry or its script. A suite reads several crates.
 
-The second list may also change. Its entries name a type, trait, function or constant of a crate whose
-code they do not translate, and its declaration changed, or that of a type in it. To see whether the
-translation shows that, no Lean is needed: the command compares it with the one of REV.
+The second list may also change. Its entries take a few items from a crate with new code, or they name
+a type, trait, function or constant of a crate whose code they do not translate, and its declaration
+changed, or that of a type in it. To see whether the translation shows that, no Lean is needed: the
+command compares it with the one of REV. Prove the entries that it calls changed.
 
 This reads names, and no compiler, so the second list is longer than need be. It ignores comments,
 version numbers and tests. It leaves out the Kani harnesses, for which there is kani-changes.py, and
@@ -242,7 +243,8 @@ def suites(known, crates):
 
 
 def entries(script, change, known, crates):
-    """Each catalog entry: its format and name, whether it changed, the crates it translates and its files."""
+    """Each catalog entry: its format and name, whether it changed, the crates whose proofs it needs,
+    those that it takes items from, and its files."""
     for form in [None, *script.FORMATS]:
         stem = f"scripts/crates-aeneas{f'-{form}' if form else ''}"
         old = tomllib.loads(change.before(f"{stem}.toml"))
@@ -252,10 +254,9 @@ def entries(script, change, known, crates):
         edited = {line.split("\t")[1] for line in {*rows} ^ {*(ROOT / f"{stem}-mutations.tsv").read_text().splitlines()}}
         for name, entry in catalog.items():
             paths = [*entry["roots"], *entry.get("include", []), *entry.get("types", []), *entry.get("functions", [])]
-            read = {f"bald-{name}"} | {found.replace("_", "-") for path in paths for found in re.findall(r"\bbald_\w+", path)}
-            for used in entry.get("uses", []):
-                read.add(f"bald-{used}")
-            yield (form or "shared", name, name in edited or entry != old.get(name), shared, read & crates,
+            own = {f"bald-{part}" for part in [name, *entry.get("uses", [])]}
+            some = {found.replace("_", "-") for path in paths for found in re.findall(r"\bbald_\w+", path)}
+            yield (form or "shared", name, name in edited or entry != old.get(name), shared, own & crates, some & crates - own,
                    closure([*entry["modules"], entry["cases"]], known))
 
 
@@ -275,11 +276,11 @@ def main():
     def show(why):
         return ", ".join(why[:4]) + (f" and {len(why) - 4} more" if len(why) > 4 else "")
     first, second, commands, compared = [], [], {}, {}
-    for form, name, own, shared, read, files in entries(script, change, known, crates):
+    for form, name, own, shared, read, some, files in entries(script, change, known, crates):
         if why := ["its entry"] * own + reasons(read, files):
             first.append(f"  {form} {name}: {show(why)}")
             commands.setdefault(form, []).append(name)
-        elif why := ["shared models"] * shared + shown.crates(read):
+        elif why := ["shared models"] * shared + sorted({*reasons(some, set()), *shown.crates(read | some)}):
             second.append(f"  {form} {name}: {show(why)}")
             compared.setdefault(form, []).append(name)
     more = []
@@ -299,7 +300,7 @@ def main():
     print("Prove these again:", *first or ["  nothing"], sep="\n")
     for form, names in commands.items():
         print(f"\n  scripts/check-crates-aeneas.py --format {form} {args.fork} {' '.join(names)}")
-    print("\nThese may also change, if a type or signature that they show did. Compare their translations:",
+    print("\nThese may also change, if an item, type or signature that they show did. Compare their translations:",
           *second or ["  nothing"], sep="\n")
     for form, names in compared.items():
         print(f"\n  scripts/check-crates-aeneas.py --format {form} --compare {rev[:10]} {args.fork} {' '.join(names)}")

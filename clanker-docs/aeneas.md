@@ -88,10 +88,10 @@ tests continue to exercise the surrounding Rust interfaces.
 [`scripts/changed-proofs.py REV`](../scripts/changed-proofs.py) lists them, where REV is a commit on
 which they passed. It prints two lists, with the commands for each:
 
-1. Entries and suites that read what changed: the code of a crate that they translate, a Lean
-   module, their catalog entry or script. Prove these again.
-2. Entries that only name a changed type or signature of another crate, perhaps through a type
-   in between. `scripts/check-crates-aeneas.py --compare REV` translates these at both commits
+1. Entries and suites that read what changed: the code of their crate, a Lean module, their
+   catalog entry or script. Prove these again.
+2. Entries that take a few items from a crate with new code, or only name a changed type or
+   signature of another crate, perhaps through a type in between. `scripts/check-crates-aeneas.py --compare REV` translates these at both commits
    and names those that differ. It runs no Lean. Three entries took two minutes with nothing
    compiled yet.
 
