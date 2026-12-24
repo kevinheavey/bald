@@ -1341,7 +1341,12 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   returns; each record holds what its renderer wrote; and any other byte stays as it was or, if gaps are cleared,
   becomes zero. The renderer gets a slice of one record, so Rust's borrow checker keeps it from the others.
   This proof and FrameRuns take the offset and length of each record from a list. It is not proved that `Written`
-  in `bald-output-apply-eh` gives those of the plan, nor what its `Renderer` writes in a record.
+  in `bald-output-apply-eh` gives those of the plan.
+- [FrameStores](../verification/aeneas/FrameStores.lean) proves what a record holds, from the values that `Fields` in
+  `bald-output-apply-eh` gives for its relocations. By `relocate_exact`, it is the input record with those values
+  stored in order. By `fde_exact`, an FDE whose only relocation is that of its code address gets the bytes that
+  `FrameImage.Wrote` asks for. It is not proved that `Fields` takes the value from `EhReloc::value` with the right
+  symbol and place. Rewritten records (`bald-eh-frame-rewrite`) and basic-block relaxation change more bytes.
 - [FrameRelocs](../verification/aeneas/FrameRelocs.lean) checks which relocations `parse_records` gives to a record of
   an input `.eh_frame` (`relocs::inside`), and the check after its walk (`relocs::ordered_after`). By `shares_exact`,
   if the check passes, each record has all relocations inside it and no other, also if the table is out of order. By

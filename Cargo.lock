@@ -14860,6 +14860,7 @@ dependencies = [
  "bald-eh-frame-hdr",
  "bald-eh-frame-pc-begin",
  "bald-eh-frame-policy",
+ "bald-eh-frame-rewrite",
  "bald-eh-frame-runs",
  "bald-eh-personality",
  "bald-elf-abi",

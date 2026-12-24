@@ -1,7 +1,7 @@
 import EhFrameRuns
 
-/-! Observations of the order check, of one run, of the loop that writes it of the relocations in a record
-and of the CIEs of FDEs. -/
+/-! Observations of the order check, of one run, of the loop that writes it of the relocations in a record,
+of the CIEs of FDEs and of the fields of a record. -/
 open Aeneas Aeneas.Std Result bald_eh_frame_runs
 namespace FrameRunsCases
 
@@ -111,5 +111,24 @@ def FrameCieLast := look 24#u32
 def FrameCieTable := look 72#u32
 def FrameCieNext := renumbered
 def FrameCieMark := renumbered
+
+/-- Relocations that store these values. -/
+def stored (xs : List stores.Store) : stores.Relocate Unit Unit where
+  store _ i _ := ok (.Ok (xs[i.val]?.getD .Nothing),())
+
+/-- A record of 16 bytes, each 7, after these relocations and a CIE pointer of 1. -/
+def record (be : Bool) (last : Std.Usize) (xs : List stores.Store) : List Nat :=
+  match (do
+    let sevens : Slice Std.U8 := .from (List.replicate 16 7#u8) (by have := Std.Usize.max_def; simp; scalar_tac)
+    let nines : Slice Std.U8 := .from (List.replicate 16 9#u8) (by have := Std.Usize.max_def; simp; scalar_tac)
+    let (_,_,out) ← stores.relocate be (stored xs) () 0#usize last sevens none nines
+    stores.link be out 1#u32).match with
+  | .ok out => out.val.map (·.val)
+  | _ => []
+
+def FrameStoreWord := record false 2#usize [.Nothing,.Word 8#usize 0x01020304#u32]
+def FrameStoreLast := record false 2#usize [.Nothing,.Word 8#usize 0x01020304#u32]
+def FrameStoreLink := record false 1#usize [.Word 8#usize 0x01020304#u32]
+def FrameStorePointer := record true 1#usize [.Pointer (0#usize,5#u8) (8#usize,1#u64)]
 
 end FrameRunsCases

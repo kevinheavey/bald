@@ -2,6 +2,7 @@
 
 pub mod cies;
 pub mod relocs;
+pub mod stores;
 
 /// The records of an output `.eh_frame`.
 pub trait Records {

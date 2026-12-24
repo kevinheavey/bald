@@ -441,13 +441,14 @@ functions that they prove. Aeneas does not translate that code, which holds borr
 inputs in tables or across a loop:
 
 - `parse_records` and `retain_live_cies` in `bald-eh-frame` pass on the live FDEs, and with each one the
-  number of its CIE in the section.
+  number of its CIE in the section. Proved parts of them are [FrameRelocs](../verification/aeneas/FrameRelocs.lean)
+  and [FrameCies](../verification/aeneas/FrameCies.lean).
 - `collect_serial` calls the proved steps in the order of the records. Its hash map returns
   the number of the CIE that has the same bytes and relocations. `collect_parallel`, for large links, gives the same
   result, which a test compares.
-- `Renderer` in `bald-output-apply-eh` copies a record into its slice, then stores what `EhReloc::value` and
-  `cie_pointer` return at offsets 8 and 4, and nothing else. `Written` gives the offset and length of each record.
-  `section_target` gives it the address of the code.
+- `Fields` in `bald-output-apply-eh` asks to store what `EhReloc::value` returns at offset 8 of an FDE, and `Renderer`
+  gives `link` what `cie_pointer` returns. [FrameStores](../verification/aeneas/FrameStores.lean) proves the bytes that
+  follow. `Written` gives the offset and length of each record. `section_target` gives the address of the code.
 - The only relocation of an FDE is that of its code address, so exception tables (LSDA pointers) are not covered.
   Each CIE's bytes in the output, with its personality pointer, are taken to be the reference's.
 - The layout reserves room for exactly these records and the header, at addresses that reach each other.
@@ -1081,10 +1082,11 @@ its records and gaps. [FrameTouches](../verification/aeneas/FrameTouches.lean) d
 the writer cuts. [FrameRelocs](../verification/aeneas/FrameRelocs.lean) proves that each input record gets the
 relocations inside it, or that the table is sorted first, and [FrameCies](../verification/aeneas/FrameCies.lean) that
 each FDE keeps its CIE. [FrameCursor](../verification/aeneas/FrameCursor.lean) proves that `Renderer` applies the
-relocations inside each record. Left: show that the loads of the plan hold both sections and that the displacements
-reach, prove the rest of the claim (`sizes` and `complete`), and replace the assumptions with proofs, starting with
-`Renderer` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent
-output, so static links don't need that crate.
+relocations inside each record, and [FrameStores](../verification/aeneas/FrameStores.lean) that this changes only their
+fields. Left: show that the loads of the plan hold both sections and that the displacements reach, prove the rest of the
+claim (`sizes` and `complete`), and replace the assumptions with proofs, starting with `Fields` and the rest of
+`parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so
+static links don't need that crate.
 
 ### Parts of an incremental link
 

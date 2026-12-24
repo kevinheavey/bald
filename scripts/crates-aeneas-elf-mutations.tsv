@@ -471,6 +471,10 @@ FrameCieLast	eh-frame-runs	src/cies.rs	self.last = Some((offset, cie));	self.las
 FrameCieTable	eh-frame-runs	src/cies.rs	table.find(offset)	table.find(offset / 2)	some 3	none	FrameCies	find_exact
 FrameCieNext	eh-frame-runs	src/cies.rs	next += 1;	next += 2;	[4294967295, 0, 4294967295, 1]	[4294967295, 0, 4294967295, 2]	FrameCies	keeps_owner
 FrameCieMark	eh-frame-runs	src/cies.rs	numbers[cie as usize] = 0;	numbers[cie as usize] = 1;	[4294967295, 0, 4294967295, 1]	[4294967295, 1, 4294967295, 1]	FrameCies	keeps_owner
+FrameStoreWord	eh-frame-runs	src/stores.rs	Ok(Store::Word(at, value)) => word::<BE>(out, at, value)	Ok(Store::Word(at, value)) => word::<BE>(out, at / 2, value)	[7, 7, 7, 7, 1, 0, 0, 0, 4, 3, 2, 1, 7, 7, 7, 7]	[7, 7, 7, 7, 1, 0, 0, 0, 7, 7, 7, 7, 7, 7, 7, 7]	FrameStores	relocate_exact
+FrameStoreLast	eh-frame-runs	src/stores.rs	while row < last {	while row + 1 < last {	[7, 7, 7, 7, 1, 0, 0, 0, 4, 3, 2, 1, 7, 7, 7, 7]	[7, 7, 7, 7, 1, 0, 0, 0, 7, 7, 7, 7, 7, 7, 7, 7]	FrameStores	relocate_exact
+FrameStoreLink	eh-frame-runs	src/stores.rs	word::<BE>(out, 4, back);	word::<BE>(out, 5, back);	[7, 7, 7, 7, 1, 0, 0, 0, 4, 3, 2, 1, 7, 7, 7, 7]	[7, 7, 7, 7, 7, 1, 0, 0, 0, 3, 2, 1, 7, 7, 7, 7]	FrameStores	fde_exact
+FrameStorePointer	eh-frame-runs	src/stores.rs	long::<BE>(out, to, value);	long::<BE>(out, to - 1, value);	[5, 7, 7, 7, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1]	[5, 7, 7, 7, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 7]	FrameStores	relocate_exact
 FrameCollectOffset	eh-frame	src/lib.rs	out_off: self.size, kind	out_off: self.frags.len() as u64, kind	some [0, 24, 52, 72]	some [0, 1, 2, 3]	FrameCollect	cie_kept
 FrameCollectNumber	eh-frame	src/lib.rs	try_from_usize(self.frags.len())?	try_from_usize(self.local_cies.len())?	some 2	some 1	FrameCollect	cie_kept
 FrameCollectOwner	eh-frame	src/lib.rs	self.local_cies.get(rec.payload.0 as usize)	self.local_cies.get(rec.payload.0 as usize / 2)	some 2	some 0	FrameCollect	fde_kept
