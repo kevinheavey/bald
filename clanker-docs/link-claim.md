@@ -1,0 +1,133 @@
+# The claim about a whole link
+
+[Equivalence](../verification/LinkReferenceSystemEquivalence.lean) says that a linker makes the same program as
+the reference out of the same command, for every kind of x86-64 output: static programs with or without a C library, static
+PIEs, PIEs, programs at a fixed address and shared objects. This is a guide to reading it. It is proved for the reference. Nobody has
+proved it for Bald yet: [streams 79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove its first half, and
+[stream 118](lean-linker-roadmap.md#stream-118-the-claim-for-every-elf-output) lists the streams for the second.
+
+[A much shorter description](short-program.md) of what a program means in memory is being written. Once it is proved that `Means` implies it, start there.
+
+## Two halves
+
+| Half | Links | A right file |
+| --- | --- | --- |
+| `freestanding` ([Equivalent](link-reference.md#equivalence-with-bald)) | Freestanding static programs without a GOT | `Meets`: the audit of the freestanding stages |
+| `system` (`SystemEquivalentIf`) | Those that take the [system stages](system-link.md#stages): everything else | `Means` in [SystemLinkMeaning](../verification/SystemLinkMeaning.lean), the same conditions for all kinds |
+
+Both say three things. Bald **accepts** what the reference links, with a list of exceptions. It **refuses** inputs that contradict each
+other. The files of both **agree** with the command: each is what the command asks for, at addresses of the linker's own choice.
+
+There are two halves because the reference has two sets of stages, and streams 79 to 90 already prove the first half word for word.
+Joining them would mean to write `BaldStages` again. `Means` would also fit freestanding links, so once
+the reference has only one set of stages, the first half can go.
+
+## What to read, in this order
+
+1. `Equivalence`, `SystemEquivalentIf`, `Excused`, `Clashes`, `AsksSystem` and `Hands` in
+   [LinkReferenceSystemEquivalence](../verification/LinkReferenceSystemEquivalence.lean): 100 lines.
+2. `System.beyond` in [LinkReferenceSystemLimits](../verification/LinkReferenceSystemLimits.lean): the links that are left out, with the reason
+   for each.
+3. [SystemLinkMeaning](../verification/SystemLinkMeaning.lean), from the end. `Means` asks for places at which every
+   condition in `Case.conditions` holds. Each condition is a short definition above it, with a sentence about its purpose.
+4. `View` in [SystemLinkAudit](../verification/SystemLinkAudit.lean): how a loader reads a file. `Means` reads the file only through it.
+5. `System.program` in [LinkReferenceSystem](../verification/LinkReferenceSystem.lean) and what it calls: what a command selects. That is the
+   largest part: options, scripts, reading of objects, archives and libraries, choice of definitions, garbage collection. `Selection` holds the result.
+
+The stages after that, which place sections, build tables and write bytes, do not matter for what a right file is. The statement names the
+reference as a program only to say "if it succeeds".
+
+[ClaimSize](../verification/ClaimSize.lean) counts the lines that statements reach through their definitions, without proofs, comments and blank
+lines. On 2026-12-24:
+
+| Statement | Lines |
+| --- | --- |
+| `Equivalent`, the claim before stream 118 | 26,534 |
+| `Equivalence`, the claim for all kinds | 26,625 |
+| The reference linker, which both include | 25,874 |
+| The conditions of the first half, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 22,985 |
+| The same for the second half (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,573 |
+| `Means` alone | 2,271 |
+| `Meets` alone | 6,755 |
+
+So the general half says more and takes less than half as much reading. Almost all of the rest of the reference counts for
+one word, "succeeds". The first half needs more because `Asks` names the finished plan of the reference, layout included.
+
+## What a file has to mean
+
+`Means` lists 24 conditions with a name for each, and the [checker](#checking-a-file) prints the names of those that fail. In short:
+
+- **Contents.** Each section that is in the file has one address, its alignment, its access and its bytes. No two overlap. Each relocated
+  field leads to the definition that the command selects, directly or through a GOT word, PLT entry or copied variable. Changed
+  instructions (GOT and thread-local accesses) must be one of the known forms.
+- **Which sections.** Everything that a needed section refers to is needed. So are the entry point, exports, constructors, startup code, notes
+  and `SHF_GNU_RETAIN` sections. A linker can keep more than that, so the statement needs no exact set of live sections.
+- **Tables that code walks.** Constructors in order, `.init` and `.fini`, `__start_x` to `__stop_x`, and the tables of GCC's startup files.
+- **The kernel.** No two segments share a page, none is both writable and executable, and the other headers lie where they say.
+- **The loader.** Interpreter, needed libraries in order, soname, search paths, flags, exported symbols with versions, sizes and
+  visibility, requested symbols, hash tables, relocations and RELRO.
+- **Unwinding.** A search of `.eh_frame_hdr` finds for each function its own record from the input, with its personality routine and
+  exception table. Without that table, the records are in one list that the startup code of a static program registers.
+
+## What it does not say
+
+- Unwind records for PLT code, section headers and debug information. The last two have [a checker](link-debug-check.md) of their own.
+- That a linker merges equal strings, or how much it relaxes.
+- Links with `--icf`, a placement script or another machine, and LLD mode. The system stages take them, and the comparison checks them.
+- Static links that need a GOT but no C library. Neither half covers them.
+- What stands in `System.beyond`. Each entry is a place where GNU ld and Bald follow a rule that the reference
+  lacks, or where Bald differs on purpose.
+
+## What is assumed
+
+- `Snapshot` describes the file system: a link reads files that do not change meanwhile.
+- `View` describes the loader and `Dynamic` its search for symbols. They follow glibc. The tests run the programs that are linked, but nothing proves
+  anything about glibc or the kernel.
+- The axioms of Lean (`propext`, `Classical.choice`, `Quot.sound`) and its compiler, for the programs.
+- About Bald's Rust: [the list of stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence).
+
+## Why the reference meets it
+
+In the first half, the reference meets `Realizes` by its first case, "it is the file that the reference
+makes". That proof is one step, and it says nothing about the quality of the other case. `audited` does: a file that passes `--audit` meets the second.
+
+The second half has no such case. The reference checks its own file with `failures`, the program that decides the
+conditions of `Means`, and returns an error if one fails (`emit`). So `reference_shows` holds without a proof about the writer, and
+the tests show that the check passes. If it fails, that is a fault of the reference ("the output does not mean what the command says"), except
+for inputs that no file can mean, such as two relocations for one instruction.
+
+`refuses` has real proofs: the reference refuses two strong definitions of a name (`Request.choose_single`) and a use of a name
+that nothing defines (`Plan.Scanned`).
+
+## Checking a file
+
+```sh
+cd verification
+python3 ../scripts/compile-lean.py --deps --exe SystemLinkMeaningMain --exe LinkReferenceLinker --exe LinkReferenceCoveredMain LinkReferenceSystemEquivalence
+"$LEAN_PATH/SystemLinkMeaningMain" FILE... -- LINKER-ARGUMENTS
+python3 system_link_meaning.py "$LEAN_PATH/SystemLinkMeaningMain" --bald ../target/debug/bald-elf
+python3 system_link_meaning_random.py "$LEAN_PATH/SystemLinkMeaningMain" --linker "$LEAN_PATH/LinkReferenceLinker" --bald ../target/debug/bald-elf
+python3 link_reference_covered.py "$LEAN_PATH/LinkReferenceCoveredMain"
+```
+
+The checker prints `means`, `differs` with the conditions that fail, or `unknown` if it finds no places for the sections. The search for places is
+[SystemLinkCompare](system-link.md#comparing-other-linkers). It need not be trusted, since `Means` only asks whether places exist
+(`means_of_failures`). `outside`, with exit status 3, means that `System.beyond` leaves the link out.
+
+Results on 2026-12-24:
+
+- **Six programs in every kind of output** with GNU ld 2.42, LLD, Bald in both modes and the reference, from `gcc` and `clang` commands: 306 files, all right.
+  All linkers refuse the only case without a file, `.preinit_array` in a shared object.
+- **Named damage** to each of these files, up to 20 kinds, such as a changed entry point, constructor count, symbol version, hash table,
+  record in `.eh_frame_hdr`, relocation or RELRO segment: all refused.
+- **Random flips**: 200 single bits in each of 15 files, compared with the older [comparison](system-link.md#comparing-other-linkers). Where they
+  differ, the statement refuses a relocation without a symbol that names one, and accepts damage to unwind records of PLT code and to section headers.
+- **Random links** of objects, archives and libraries with a few names, in all kinds. In the last run (1,500 links from seed 60000), all three linkers
+  made 620 of them, and each file was right, apart from four of GNU ld (below). 42 were outside. The others were refused by all or by the reference,
+  almost always for an undefined or repeated name. About 8,000 earlier ones led to the entries of `System.beyond`.
+- **GNU ld 2.42 is wrong twice.** With `--gc-sections` it can drop an exported tentative definition that a library also defines. And with `-static-pie --export-dynamic` it leaves thread offsets for a loader that does not run. The statement refuses these
+  files, and a small C program linked that way crashes. Bald and the reference are right.
+
+Checking its own file takes a third of the reference's time for a static C program, and about a sixth for a static C++ program or a Rust `dylib` with the
+whole standard library. Compiled as in CI (`--opt 1`), and with this check, the reference needs 0.1 seconds of processor time for a small dynamic C
+program, 0.6 for a static one, and 1.8 for a static C++ program.

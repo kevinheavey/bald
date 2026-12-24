@@ -123,7 +123,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [115](#stream-115-differences-in-balds-dynamic-names) | Fix Bald's dynamic symbols where streams 74 and 114 found differences | Finished |
 | [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Finished |
 | [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference still refuses | Now |
-| [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Now |
+| [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. It proposes streams 120 to 129 |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 
@@ -256,7 +256,8 @@ each about the driver, `Faithful.overlap` and `Faithful.apart`, which the list o
   `driven` in [BaldDriver](../verification/aeneas/BaldDriver.lean) makes `Stages` out of them.
 - Add each remaining assumption to the list below, with the reason for it.
 - Extend the theorem to static programs with a C library, PIEs and dynamic output. So far it only covers freestanding
-  static programs. [Stream 118](#stream-118-the-claim-for-every-elf-output) states the claim and proposes the streams that this needs.
+  static programs. [The claim for all kinds](link-claim.md) is stated and tested, and [stream 118](#stream-118-the-claim-for-every-elf-output)
+  proposes the streams that prove it.
 - After that, share symbol resolution, GC and section placement between static
   executables and the system link stages. Streams 75 to 90 are about the separate stages, so not before.
 
@@ -1794,38 +1795,91 @@ freestanding program with each layout option starts, and [the list of options](l
 
 ## Stream 118: the claim for every ELF output
 
-Bald and the reference both link static and dynamic programs, but [the claim](link-reference.md#equivalence-with-bald) that
-streams 79 to 90 prove is only about x86-64 links that take the reference's [freestanding static stages](link-reference.md#from-inputs-to-output).
-`Asks` requires `p.image = .static …`. A link with glibc's `libc.a`, a static PIE, a dynamic program and a shared library all take
-[the system stages](system-link.md#stages), so the claim says nothing about them. Extend the statement now, so that the
-running proofs don't have to be done again. This stream writes and tests statements and proves only what connects them. It does not
-prove Bald's Rust.
+**Finished, apart from the answers of other streams below.** [Equivalence](link-claim.md) states the claim for every kind of x86-64 output, and it is proved for the
+reference (`reference_equivalence`). The claim of streams 79 to 90 is its first half and has not changed. The second half
+is about [the system stages](system-link.md#stages): static programs with a C library, static PIEs, PIEs, dynamic programs and shared objects.
+[The guide](link-claim.md) says what to read, what is assumed, how long both halves are and how they were tested. Nothing about Bald is proved for the second half.
 
-**Next**
-- **What is covered.** Classify real x86-64 links (`gcc`, `g++`, `clang` and `rustc`, with `-static`, `-static-pie`, `-pie`, `-no-pie` and
-  `-shared`, and freestanding ones) by whether `Asks` holds, with the reason if it doesn't.
-- **The claim.** Say what a correct output is for each kind, for any linker, as `Meets` does. Start from what
-  [a successful link means](system-link.md#what-a-successful-link-means) and from the
-  [comparison with other linkers](system-link.md#comparing-other-linkers), which already states much of it for finished files. It covers
-  what the loader sees: needed libraries, versions, exported and imported names, dynamic relocations, copies, lazy calls,
-  thread-local storage, constructors and unwinding. Prove that the reference meets it, as `reference_equivalent` does now.
-- **One claim or two.** Decide whether freestanding links keep their own statement or become a case of the general one. The
-  reference has two sets of stages, and the plan is to have one. Prefer the choice that leaves less to read and keeps most of the present proofs.
-- **Test it before anyone proves it.** Check the statement on files from Bald, GNU ld and LLD, also with random inputs. It has to
-  accept correct files of all three where they are meant to agree, and refuse damaged ones.
-- **What carries over.** For each stage from 79 to 90, list which theorems about Bald hold for the other kinds as they are, which need
-  a more general statement, and what is new (GOT, PLT, copy relocations, dynamic tables, symbol versions, shared
-  libraries as inputs). Tell a stream at once if something that it is proving now should be stated more generally.
-- **Size.** Count the lines that a reader has to understand to know what the claim says: all definitions that it reaches, without
-  proofs. Report it for the present claim (about 25,500 lines on 2026-12-24, by this count) and the new one, and cut what it does not need.
-  Write a short guide for auditors: what to read, in which order, and what is assumed.
-- **The streams.** Propose streams for the proofs here, with an order.
+[The survey](../verification/link_reference_covered.py) asks which half covers a real link. Of 280 links that `gcc`, `g++`, `clang`,
+`clang++` and `rustc` made on 2026-12-24, the first half covers 18: freestanding ones of `clang -static`. With the second half it is 252, among them all 66 with a
+C library. The other 28:
 
-Agree with stream 10's list of assumptions, and don't change `BaldStages` or `BaldJoin` while streams 79 to 90 prove them, unless
-the owners agree.
+- 18 are freestanding links of `gcc -static`. `gcc` always passes `--plugin-opt`, which `unshared` lists because Bald checks some of its values.
+  The second half only asks that the option names a file or starts with a dash (`plugins`). If streams 90a and 90b do the same in
+  `Asks`, all 18 are covered.
+- 4 need a GOT in a freestanding static program. `Asks` leaves out those stages.
+- 6 use `__tls_get_addr` in a freestanding PIE, which the reference refuses and GNU ld, LLD and Bald link.
 
-**Done when** the general claim is stated, proved for the reference, tested on files of all three linkers for each kind of output,
-and the streams that prove it for Bald are listed.
+**To agree with other streams**
+- 90a and 90b: whether `Asks` can take the condition `plugins` in place of `--plugin-opt` in `unshared`.
+- 80, 86, 88 and 90: the more general statements in the table below, if their proofs are not too far.
+
+### What carries over
+
+The second half starts from `Selection`: options, files, definitions and sections, without addresses. A theorem about one of Bald's functions
+mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belongs to the freestanding stages and needs a second version.
+
+| Stage | Holds for every kind | State more generally | New |
+| --- | --- | --- | --- |
+| 79 Read objects | All of `ParseClaim`. An object does not know the output kind | Nothing | Shared libraries as inputs: symbols, versions, soname, needed libraries |
+| 80 Archives | Indexes, `pick`, `ScanOrder`, the worklist | The search, over any set of names that are defined or wanted. A library defines and wants names too | `--as-needed`, libraries between archives, libraries behind libraries |
+| 81 Names | The winner among objects, COMMON, COMDAT groups | `Bound`, for a definition in a library | Versions, visibility, version scripts, what a file exports, and names that a library needs |
+| 82 Live sections | The marking loop | The roots, which include exports. `Means` only asks that what a kept section refers to is kept, so the comparison with the reference's own set (`Live`) is not needed | Nothing |
+| 83 Order | Names of output sections, places of inputs, order of constructors | `Arranged`, without `Plan`. Conditions `overlaps`, `constructors`, `startup routines`, `section ranges` | Room for `.got`, `.plt`, `.dynamic`, `.dynsym` and the other tables |
+| 84 Merging | Everything about pools and entries | `Merged` as "the entry's bytes are at its address". `Means` asks for no more, so it needs no `Plan` | Nothing |
+| 85 Addresses | LOADs, values of symbols, the thread-local block | Any base address, more segment types, thread-local offsets in shared objects | RELRO with bound and lazy slots, `_DYNAMIC`, values of dynamic symbols |
+| 86 Scan | The class of each relocation, and the walk over a section | The result: which GOT word, PLT entry, copy or dynamic relocation each relocation asks for, where now it is "no GOT slot" | Copies, PLT, thread-local models, slots shared between relocations |
+| 87 Contents | The formula and its range for a given target address | The address is that of a slot or PLT entry. Changed GOT and thread-local code | Dynamic relocations, RELR, words of the GOT, PLT code |
+| 88 Unwinding | Search table, choice of records, contents | Personality and exception table through a GOT word or relative to the code. Absolute encodings that a PIC output changes | The list that a static program without `--eh-frame-hdr` registers |
+| 89 Headers | ELF header, section headers, build ID | The type of the file and the list of segments | Dynamic section, strings, symbols, hash tables, version tables |
+| 90 Arguments | Words, response files, directories, common options | `Arguments` in the words of `Job`, before the kind of output matters | Interpreter, soname, run paths, version scripts, `-Bsymbolic`, `-z` options, and libraries found by `-l` |
+
+### Proposed streams
+
+None is started. Each needs a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
+
+| Stream | Claim | Start with | After |
+| --- | --- | --- | --- |
+| 120 Stages for all kinds | One statement for each stage of the second half, and a join that gives `SystemEquivalentIf` from them, like `BaldStages` and `BaldJoin`. The conditions of `Means` say what each writer owes | `Case.conditions`, `Selection`, and [the driver](aeneas.md#the-elf-driver) | Nothing. First of all |
+| 121 Shared libraries as inputs | Bald reads the same symbols, versions and names from a library as `SharedFile.read`, and keeps the same libraries | `bald-dynamic`, `bald-dso-definitions`, `bald-dso-selection-policy`, `bald-dso-group-rescan` | 120, 79 |
+| 122 Selection | Both load the same members and choose the same definitions, with libraries, versions and visibility. The kept sections are closed under references | `bald-resolve-dso-lookups`, `bald-resolve-dso-commons`, `bald-version-script-scope`, then the proofs of 80 to 82 | 121, 80 to 82 |
+| 123 Slots | Each relocation gets the GOT word, PLT entry, copy or dynamic relocation that `Means` asks for | `bald-reloc-scan-x86-64`, `bald-layout-dyn-got`, `bald-layout-dyn-plt`, `bald-layout-dyn-copies` | 120, 86 |
+| 124 Dynamic tables | Symbols, strings, hash tables, versions and the dynamic section say what `exports`, `requests`, `hashed` and `directory` ask for | `bald-layout-dyn-gnu-order`, `bald-dso-gnu-hash`, `bald-output-dyn-symbols`, `bald-output-dyn-tables` | 120 |
+| 125 Layout | Sections, tables, RELRO and the thread-local block in the segments of every kind | `bald-layout-builtin-segments`, then the proofs of 83 to 85 | 120, 83 to 85 |
+| 126 Contents | Fields, GOT words, PLT code and dynamic relocations | `bald-output-apply-x86-64`, `bald-x86-got-relax`, `bald-output-plt`, `bald-output-dyn-relocs`, `bald-elf-relr` | 123, 87 |
+| 127 Unwinding and startup | Records in position-independent output, and what `libc.a` runs before `main` | `bald-eh-frame-rewrite`, `bald-plt-unwind`, `bald-iplt-table` | 120, 88 |
+| 128 Arguments | The options of `gcc`, `clang` and `rustc` for all kinds | The proofs of 90 | 120, 90 |
+| 129 The reference's limits | Remove the entries of `System.beyond` and the faults below, so that the claim covers these links | `LinkReferenceSystemLimits`, `system_link_meaning_random.py --verbose` | Nothing |
+
+Order: 120 and 129 first, side by side. Then 121, 123, 124 and 125 at once, as soon as their stage has a statement. 122, 126, 127 and
+128 follow the present streams that they build on. The work that is really new is in 121, 123, 124 and the PLT and dynamic relocations of 126.
+
+[Stream 119](#stream-119-a-short-description-of-a-correct-program) can start from `Means` and `Shows`, which it has to derive its description from,
+and does not wait for the streams above.
+
+### Faults that this stream found
+
+In the reference:
+
+- **Fixed.** It linked a program that hides a symbol which a library needs. In GNU mode this is an error now if the
+  section of the symbol is kept, as in GNU ld and Bald.
+- **Fixed.** It failed with "invalid output segment extent" if the writable data has only zeros.
+- **Fixed.** The comparison never ended for a file with a huge version count or a huge interpreter, and it did not follow the resolver
+  of an indirect function that nothing else leads to.
+- **Open (129).** It refuses `__tls_get_addr` in a dynamic program without libc whose own accesses don't need it once they are relaxed.
+- **Open (129).** If an object has a tentative definition and a library a strong one, GNU ld and Bald use the library's variable and its
+  initial value. The reference uses the object's, which is zero.
+- **Open (129).** If only a second pass over a group needs a library after `--as-needed`, GNU ld and Bald still list the libraries in
+  command order. The reference lists them in the order of loading, so the loader can search them in another order.
+- **Open (129).** The freestanding stages refuse one random link with `--gc-sections` and thread-local variables ("unresolved or inconsistent TLS symbol")
+  that GNU ld and Bald link.
+
+In GNU ld 2.42: with `-static-pie --export-dynamic`, a program with thread-local variables crashes. It leaves thread offsets for a loader that does
+not run. Bald and the reference are right.
+
+In Bald, nothing that breaks the claim. With 1,500 random links it linked everything that the reference linked, and each file was right,
+apart from the differences in `System.beyond`. One of these can make Bald refuse a link that GNU ld accepts: because it goes back to an
+archive, it can load a member with a second strong definition of a name (seed 10145 of `system_link_meaning_random.py`).
 
 ## Stream 119: a short description of a correct program
 
@@ -1858,7 +1912,8 @@ Kevin Heavey has seen its plain words and wants the full version in this form.
 
 Count the lines that it reaches with [ClaimSize](../verification/ClaimSize.lean) after each change, and stay below 4,000.
 
-The detailed description has to say that no two segments share a page. The present file check only separates their bytes, but the kernel maps whole pages.
+The detailed description for all kinds says that no two segments share a page (`paged`), since the kernel maps whole pages. `Meets`, for
+freestanding programs, only separates their bytes.
 
 118 owns the detailed description. Agree on the names that both use, and tell 118 when a proof here needs a fact that is missing there.
 Prove nothing about Bald's Rust here, and don't change `BaldStages` or `BaldJoin`.
