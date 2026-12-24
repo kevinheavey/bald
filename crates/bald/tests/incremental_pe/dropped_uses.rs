@@ -336,3 +336,32 @@ fn a_lazy_object_nothing_asks_for_any_more_takes_its_effects_along() {
         assert_eq!(listed("warm.exe"), listed("fresh.exe"), "{kind}: {log}");
     }
 }
+
+/// `__imp_work` binds to the image's own `work` (LNK4217) while a call to
+/// another name of its member loads that member, and is undefined without it.
+#[test]
+fn a_local_import_goes_with_the_last_call_that_loads_its_member() {
+    for comdat in [false, true] {
+        let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
+        let function = |name: &str| {
+            let section = if comdat { format!(".section .text,\"xr\",one_only,{name}\n") } else { ".text\n".into() };
+            format!("{section}.globl {name}\n{name}: ret\n")
+        };
+        archive(&t, &[("member", &(function("work") + &function("other")))]);
+        let inputs = [t.path("entry.obj"), t.path("members.lib")];
+        let inputs = inputs.each_ref().map(|path| path.as_path());
+        let link = |fresh: bool| {
+            let output = crate::support::link_retained(&t, &inputs, fresh);
+            (output.status.success(), String::from_utf8(output.stderr).unwrap())
+        };
+        for (body, links) in [("call other\n", true), ("nop\ncall other\n", true), ("nop\n", false)] {
+            let code = format!(".text\n.globl entry\nentry: call *__imp_work(%rip)\n{body}ret\n");
+            assemble(&t, "entry", &code);
+            let (warm, fresh) = (link(false), link(true));
+            assert_eq!(fresh.0, links, "{comdat} {body}: {}", fresh.1);
+            assert_eq!(warm.0, links, "{comdat} {body}: {}", warm.1);
+            assert_eq!(warm.1.contains("undefined symbol `__imp_work`"), !links, "{comdat} {body}: {}", warm.1);
+            assert_eq!(warm.1.contains("patch-link"), body == "nop\ncall other\n", "{comdat} {body}: {}", warm.1);
+        }
+    }
+}
