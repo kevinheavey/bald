@@ -129,6 +129,9 @@ def keyword (s : State) (word : String) : ResultOf State := do
   | "nodefaultlib" => return s.mark 0x800
   | "nodump" => return s.mark 0x1000
   | "globalaudit" => return s.mark 0x1000000
+  | "dynamic-undefined-weak" => return s.loading ({· with weakNull := false})
+  | "nodynamic-undefined-weak" => return s.loading ({· with weakNull := true})
+  | "retpolineplt" => return s.loading ({· with retpoline := true})
   | "nocopyreloc" => return s.loading ({· with copies := false})
   | "muldefs" => return s.loading ({· with multiple := true})
   | "ibt" | "force-ibt" => return s.loading fun l => {l with properties := l.properties ||| 1}
@@ -466,7 +469,7 @@ def parse (s : State) : List String → ResultOf State
 without an interpreter has to relocate itself. -/
 def State.finish (s : State) : ResultOf State := do
   let finish ← s.job.finish.settle
-  let s := s.link ({· with finish})
+  let s := s.link fun j => {j with finish, given := j.given ++ if finish.nameless then [namelessRecords] else []}
   let m := s.job.loading.missing
   -- No other message can become an error.
   let s := if m.fatal && m.report then
@@ -478,8 +481,6 @@ def State.finish (s : State) : ResultOf State := do
   if s.job.kind == .executable && s.dynamicLinker && s.job.loading.interpreter.isSome then
     -- musl-gcc names a loader even for -static, which wins.
     return if s.job.given.contains "--static" then s else s.kind .dynamic
-  if s.job.kind == .pie && s.job.loading.interpreter.isNone then
-    invalid "a PIE needs --dynamic-linker PATH or --no-dynamic-linker"
   return s
 
 end LinkReference.Command

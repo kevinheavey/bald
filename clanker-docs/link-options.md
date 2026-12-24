@@ -130,7 +130,8 @@ other output they are an error.
 ## Out of scope
 
 Each of these gives an error that names the option. [The comparison](system-link.md#comparing-other-linkers) with another
-linker's file does accept `Tbss` `Tdata` `Ttext` `section-start` and `--compress-debug-sections=zstd`.
+linker's file does accept `Tbss` `Tdata` `Ttext` `section-start`, `--compress-debug-sections=zstd`, `-z retpolineplt`, and
+`--strip-all` with `--emit-relocs`.
 
 Placement, which a linker script can control: `Tbss` `Tdata` `Ttext` `Tldata-segment` `Trodata-segment` `section-start`
 `dT` `default-script` `N` `omagic` `n` `nmagic` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
@@ -186,6 +187,7 @@ Options of PE and Mach-O linkers, or of the driver itself: `fuse-ld` `add-stdcal
 
 Supported: `now` `lazy` `relro` `norelro` `defs` `undefs` `muldefs` `execstack` `noexecstack` `stack-size`
 `max-page-size` `pack-relative-relocs` `nopack-relative-relocs` `nocopyreloc` `origin` `global` `globalaudit`
+`dynamic-undefined-weak` `nodynamic-undefined-weak`
 `initfirst` `interpose` `loadfltr` `nodefaultlib` `nodelete` `nodlopen` `nodump` `ibt` `force-ibt` `shstk`
 
 Accepted without effect, because the output already behaves that way or only its layout would change:
@@ -198,7 +200,7 @@ Accepted without effect, because the output already behaves that way or only its
 A text relocation is an error with either setting.
 
 Out of scope: `rel` `retpolineplt` `mark-plt` `call-nop` `noreloc-overflow` `nosectionheader` `nognustack`
-`execstack-if-needed` `dynamic-undefined-weak` `nodynamic-undefined-weak` `start-stop-gc`
+`execstack-if-needed` `start-stop-gc`
 `start-stop-visibility` `common` `nocommon` `unique` `nounique` `unique-symbol` `x86-64-baseline` `x86-64-v2`
 `x86-64-v3` `x86-64-v4` `rewrite-endbr` `lam-u48` `lam-u57` `memory-seal` `rodynamic` `indirect-extern-access`
 `noindirect-extern-access` `execute-only` `force-bti` `pac-plt` `gcs`

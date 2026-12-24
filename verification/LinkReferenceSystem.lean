@@ -55,6 +55,9 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   let listed := l.listed || l.lists.any (·.2)
   let out := l.output
   let name := fun (s : LinkObjects.SymbolName) => SystemLink.ofLetters s.bytes
+  -- LLD then writes a PIE without an interpreter. GNU ld has a default for each machine.
+  if j.kind == .pie && l.interpreter.isNone && j.options.flavor != some .lld && machine != .x86 then
+    Disk.fail "a PIE needs --dynamic-linker PATH or --no-dynamic-linker"
   return {
     machine
     output := j.output
@@ -64,7 +67,8 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
       | .pie | .staticPie => .pie
       | .shared => .shared
     interp := match j.kind with
-      | .dynamic | .pie => l.interpreter
+      | .dynamic => l.interpreter
+      | .pie => l.interpreter.or (if j.options.flavor == some .lld then none else some SystemLink.nominalLoader)
       | _ => none
     soname := l.soname.map SystemLink.named
     entry := if j.explicitEntry then some (name j.options.start) else
@@ -103,7 +107,7 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     origin := out.loader.origin
     tags := l.tags.map fun (n,s) => (n,SystemLink.named s)
     stack := l.stack, forced := l.properties, base := l.base, starts := l.starts
-    copies := l.copies, multiple := l.multiple, unique := l.unique
+    copies := l.copies, weakNull := l.weakNull, retpoline := l.retpoline, multiple := l.multiple, unique := l.unique
     definitions := l.definitions.map fun d => ⟨SystemLink.named d.name,d.target.map SystemLink.named,d.value⟩
     required := l.required.map SystemLink.named
     tolerant := l.missing.tolerant, report := l.missing.report, ignored := l.missing.names.map SystemLink.named

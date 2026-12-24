@@ -78,10 +78,12 @@ def compression (style : String) : ResultOf Bool :=
   | "zstd" => throw "zstd compression is unsupported, use --compress-debug-sections=zlib"
   | _ => throw s!"unknown --compress-debug-sections style {style}"
 
+/-- Kept records name symbols, which this combination drops. Only GNU ld takes it, and keeps some symbols. -/
+def Options.nameless (o : Options) : Bool := o.emitRelocs && o.strip == .all && !o.relocatable
+
 /-- Combinations without a meaning. A relocatable output keeps its
 relocations in any case. -/
 def Options.settle (o : Options) : ResultOf Options := do
-  if o.emitRelocs && o.strip == .all then throw "--strip-all and --emit-relocs may not be used together"
   if o.relocatable && o.icf.isSome then throw "-r and --icf may not be used together"
   return {o with emitRelocs := o.emitRelocs && !o.relocatable}
 

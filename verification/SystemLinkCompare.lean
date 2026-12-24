@@ -285,6 +285,25 @@ private def Context.jump (c : Context) (a : Nat) : Option Nat :=
   let a := if c.starts a [0xf2] then a+1 else a
   if c.starts a [0xff,0x25] then c.rip (a+2) else none
 
+/-- Where a mispredicted return waits. -/
+private def pause := [0xf3,0x90,0x0f,0xae,0xe8,0xeb,0xf9]
+
+/-- Code that puts r11 in place of its return address, and returns there. -/
+private def swap := [0x4c,0x89,0x1c,0x24,0xc3]
+
+/-- An entry of `-z retpolineplt` loads the address from its word into r11, and goes there by a return. The call before
+that is in the entry itself if the entry can also bind the function, or else in code that all entries share. -/
+private def Context.retpoline (c : Context) (a : Nat) : Option Nat := do
+  guard (c.starts a [0x4c,0x8b,0x1d])
+  let shared ← c.rip (a+8)
+  if c.starts (a+7) [0xe9] then
+    guard (c.fixed a 12 5 && c.fixed shared 21 5 && c.starts shared ([0xe8,11,0,0,0] ++ pause) && c.starts (shared+16) swap)
+  else
+    let wait ← c.rip (a+13)
+    guard (c.starts (a+7) [0xe8] && c.starts (a+12) [0xe9] && c.fixed a 17 5)
+    guard (c.fixed shared 5 5 && c.starts shared swap && c.fixed wait 7 5 && c.starts wait pause)
+  c.rip (a+3)
+
 /-- The frame program that linkers write for `.plt`. A jump to the loader first
 pushes one word, or two in the first entry. The last rule finds out from the
 position in an entry whether the word is there. -/
@@ -335,7 +354,10 @@ def Context.lazy (c : Context) (site : Nat) : Bool := (do
   let words ← c.near table 24
   guard (c.v.segments.any fun s => s.kind == 2 && number c.b words 8 == s.vaddr)
   guard (number c.b (words+8) 16 == 0)
-  guard (c.rip (start+2) == some (table+8) && c.jump (start+6) == some (table+16))
+  -- With `-z retpolineplt`, the way to the loader is an entry too.
+  guard (c.rip (start+2) == some (table+8) && (c.jump (start+6) == some (table+16) ||
+    c.starts (start+13) [0xe8] && c.starts (start+18) pause && c.fixed start 25 5 && c.starts (start+6) [0x4c,0x8b,0x1d] &&
+      c.rip (start+9) == some (table+16) && (c.rip (start+14)).any fun a => c.starts a swap && c.fixed a 5 5))
   let row := (← c.v.tags.lookup 23)+24*index
   guard (24*index+24 ≤ (← c.v.tags.lookup 2))
   -- The slot leads past the jump of an entry, or to a separate entry.
@@ -348,7 +370,10 @@ address, has to land on ENDBR64. -/
 def Context.entry (c : Context) (a : Nat) (taken : Bool) : Result Nat := do
   require (c.fixed a 6 5) "unmapped or writable code"
   if taken && c.features.val &&& 1 == 1 then require (c.starts a endbr) "missing ENDBR64 on PLT entry"
-  let some site := c.jump (c.skip a) | throw "invalid PLT entry"
+  -- GNU ld ignores this option.
+  let o := c.x.plan.options
+  let direct := if o.retpoline && o.lazy then none else c.jump (c.skip a)
+  let some site := direct.or (if o.retpoline then c.retpoline a else none) | throw "invalid PLT entry"
   let _ ← c.covered a false
   if let some e := c.v.sites[site]? then
     if c.v.machine.request e.code == some .jump then
@@ -623,7 +648,14 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
     | .branchFromTable => return (own,← c.branch a s k r.addend)
     | _ => return (own,← c.word a s k 0)
   | .size =>
-    if c.v.sites.contains a then throw s!"{noRule}size of {describe c k}, which the loader fills in"
+    if let some e := c.v.sites[a]? then
+      -- `View.written` has eight bytes for this request.
+      if rule.width != 8 then throw s!"{noRule}short size of {describe c k}, which the loader fills in"
+      -- The loader can fill in the size of what it finds, so it has to look for the same name.
+      let want := c.x.wantedSymbol k
+      require (c.x.plan.dynamic k && e.code == r.code && e.addend == r.addend && (c.v.symbol c.b e.row).any fun s =>
+        s.name == want.name && s.version == want.version && s.defined == (c.v.sites[s.value]?).any (·.row == e.row)) s!"size of {describe c k} differs"
+      return (own,.settled)
     require ((number c.b p rule.width : Int) == (c.x.size k+r.addend) % 2^(8*rule.width)) s!"size of {describe c k} differs"
     return (own,.settled)
   | _ => throw s!"unsupported relocation type {r.code}"
@@ -1332,7 +1364,13 @@ private def Context.whole (c : Context) : Result Unit := do
   let theirs := fun tag => (names c.v.tags tag).map (c.v.string c.b)
   let o := c.x.plan.options
   require (c.v.kind == if o.kind == .exec then 2 else 3) "different kind of file"
-  require (c.v.interp == o.interp.map fun s => (s.toUTF8.push 0).toList.map UInt8.toNat) "different interpreter"
+  let path := fun (s : String) => (s.toUTF8.push 0).toList.map UInt8.toNat
+  -- Without a name in the command, Bald as GNU ld names one that exists, or none if there is nothing to load.
+  let named := o.interp == some nominalLoader && (c.v.interp == some (path "/lib64/ld-linux-x86-64.so.2") ||
+    c.v.interp.isNone && c.x.plan.link.source.libraries.isEmpty)
+  require (c.v.interp == o.interp.map path || named) "different interpreter"
+  -- Our plan leaves a weak name to the loader. Without one it is null.
+  require (c.v.interp.isSome || o.interp.isNone || c.x.asked.isEmpty) s!"{noRule}weak names without an interpreter"
   require (theirs 1 == c.x.plan.link.source.libraries.toList.map fun l => some (letters l.soname)) "different libraries"
   require (theirs 14 == o.soname.toList.map fun s => some (letters s)) "different name of the library"
   let path := fun new => if o.runpaths.isEmpty || o.newTags != new then [] else [some (letters (":".intercalate o.runpaths))]

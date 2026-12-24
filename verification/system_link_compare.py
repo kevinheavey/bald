@@ -673,6 +673,101 @@ table: .long caller+1-., caller-.
         refuse_copies(check.tool, where/who, good, copies, args)
 
 
+def loader(bench, check, where):
+    """No interpreter, weak names, `-z retpolineplt`, sizes that the loader fills in, and scripts in place of libraries."""
+    drivers = {}
+    for who in ("gnu", "lld", "bald", "bald-gnu"):
+        (where/f"{who}-bin").mkdir()
+        drivers[who] = where/f"{who}-bin"/("ld.bfd" if who in ("gnu", "bald-gnu") else "ld.lld")
+        drivers[who].symlink_to(shutil.which(bench.linkers[who.split("-")[0]]) or bench.linkers[who.split("-")[0]])
+
+    def flavor(who):
+        return ["--flavor=ld.lld"] if who in ("lld", "bald") else []
+
+    def compile_(name, code, cc="gcc"):
+        obj = str(where/f"{name}.o")
+        if cc == "as":
+            run("as", "-o", obj, source=code+'\n.section .note.GNU-stack, "", @progbits\n')
+        else:
+            run(cc, "-O1", "-fPIE", "-c", "-xc", "-", "-o", obj, source=code)
+        return obj
+    # GNU ld names a loader that Linux does not have.
+    bare = compile_("bare", ".globl _start\n_start: lea word(%rip), %rax\n ret\n.data\nword: .quad word", "as")
+    for who, driver in drivers.items():
+        out = where/f"{who}-bare"
+        run(driver, "-pie", bare, "-o", str(out))
+        check(out, [*flavor(who), "-pie", bare])
+        check(out, [*flavor(who), "-pie", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", bare], failure="different interpreter")
+    weak = compile_("weak", """extern int maybe(void) __attribute__((weak)), datum __attribute__((weak));
+        int (*f)(void) = maybe, *d = &datum;
+        int main(void) { return (maybe ? maybe() : 0)+(f != 0)+(d != 0)+(&datum != 0); }""")
+    for who, driver in drivers.items():
+        for yes, no in (("dynamic", "nodynamic"), ("nodynamic", "dynamic")):
+            out = where/f"{who}-{yes}"
+            args = bench.argv("gcc", "-pie", weak, f"-Wl,-z,{yes}-undefined-weak", "-o", str(out))
+            run(driver, *args)
+            run(out)
+            check(out, [*flavor(who), *args])
+            if yes == "dynamic":
+                check(out, [*flavor(who), *(a.replace("dynamic-undefined", "nodynamic-undefined") for a in args)],
+                      failure="differs")
+    calls = compile_("calls", """#include <stdio.h>
+        #include <stdlib.h>
+        int main(void) { void *p = malloc(3); puts("x"); free(p); return p == 0; }""")
+    for who in ("lld", "bald"):
+        for binding in ("now", "lazy"):
+            out = where/f"{who}-{binding}"
+            args = bench.argv("gcc", "-pie", calls, f"-Wl,-z,retpolineplt,-z,{binding}", "-o", str(out))
+            run(drivers[who], *args)
+            require(run(out) == "x\n", (who, binding, "wrong output"))
+            check(out, ["--flavor=ld.lld", *args])
+            # A file with ordinary entries is wrong for this command.
+            plain = [str(where/"plain") if x == str(out) else x for x in bench.argv("gcc", "-pie", calls, f"-Wl,-z,{binding}", "-o", str(out))]
+            run(drivers[who], *plain)
+            check(where/"plain", ["--flavor=ld.lld", *args], failure="invalid PLT entry")
+            good = out.read_bytes()
+            (_, at), size = address(good, ".plt"), sections(good)[".plt"][1]
+            copies = []
+            for spot in range(at, at+size):
+                if good[spot] != 0xcc:
+                    bad = bytearray(good)
+                    bad[spot] ^= 1
+                    copies.append(bad)
+            require(len(copies) > 50, (who, binding, "expected code"))
+            refuse_copies(check.tool, out, good, copies, ["--flavor=ld.lld", *args])
+    # A script in place of a library can include others, and check a number.
+    run("gcc", "-shared", "-fPIC", "-xc", "-", "-o", str(where/"libreal.so"), source="int real(void) { return 5; }")
+    asks = compile_("asks", "int real(void); int main(void) { return real()-5; }")
+    (where/"more.ld").write_text("INPUT(-lreal)\n")
+    for name, text in (("includes", "INCLUDE more.ld\n"), ("asserts", 'INPUT(-lreal)\nASSERT(1, "never")\n'), ("fails", 'ASSERT(0, "a false assertion")\n')):
+        (where/f"lib{name}.so").write_text(text)
+    for who, driver in {**drivers, "reference": bench.linkers["reference"]}.items():
+        for name in ("includes", "asserts"):
+            out = where/f"{who}-{name}"
+            args = bench.argv("gcc", "-pie", asks, f"-L{where}", "-l"+name, f"-Wl,-rpath,{where}", "-o", str(out))
+            run(driver, *args)
+            run(out)
+            check(out, [*flavor(who), *args])
+            check(out, [a.replace("-l"+name, "-lfails") for a in args], failure="a false assertion")
+    run("gcc", "-shared", "-fPIC", "-xc", "-", "-o", str(where/"liblarge.so"), source="char large[100] = {1}; char other[100];")
+    sized = compile_("sized", ".globl main\nmain: mov size(%rip), %eax\n sub $100, %eax\n ret\n.data\nsize: .quad large@SIZE", "as")
+    for who, driver in drivers.items():
+        out = where/f"{who}-sized"
+        args = bench.argv("gcc", "-no-pie", sized, str(where/"liblarge.so"), "-o", str(out))
+        run(driver, *args)
+        run(out)
+        check(out, [*flavor(who), *args])
+        good = out.read_bytes()
+        table, size = sections(good)[".rela.dyn"]
+        row, = [p for p in range(table, table+size, 24) if struct.unpack_from("<I", good, p+8)[0] == 33]
+        copies = []
+        for spot in (row, row+8, row+12, row+16):
+            bad = bytearray(good)
+            bad[spot] ^= 1
+            copies.append(bad)
+        refuse_copies(check.tool, out, good, copies, [*flavor(who), *args])
+
+
 def starts(bench, check, where):
     """Addresses that the command gives to sections, and a program without an entry symbol."""
     obj = where/"starts.o"
@@ -965,6 +1060,7 @@ def main():
                 pool.submit(wrapped, bench, check, folder("wrapped")),
                 pool.submit(followers, bench, check, folder("followers")),
                 pool.submit(coincidence, bench, check, folder("coincidence")),
+                pool.submit(loader, bench, check, folder("loader")),
                 pool.submit(starts, bench, check, folder("starts")),
                 pool.submit(crel, bench, check, options.clang, folder("crel")),
                 pool.submit(rust, bench, check, folder("rust"))]

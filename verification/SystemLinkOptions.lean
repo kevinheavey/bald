@@ -97,6 +97,10 @@ structure Options where
   them, so only a comparison with another file can have any, and checks them there. -/
   starts : List (String × Nat) := []
   copies : Bool := true
+  /-- A weak name that nothing defines is null, instead of left to the loader. -/
+  weakNull : Bool := false
+  /-- PLT entries return to their target, so that the processor cannot mispredict it. Layouts do not follow this. -/
+  retpoline : Bool := false
   /-- Keep the first of several definitions. -/
   multiple : Bool := false
   /-- Whether STB_GNU_UNIQUE symbols keep that binding. -/
@@ -114,6 +118,9 @@ structure Options where
   /-- What to do with a section that the script does not mention. -/
   orphans : Orphans := .place
   deriving Inhabited
+
+/-- The loader that GNU ld names on x86-64 if the command does not. Linux has no such file. -/
+def nominalLoader := "/lib/ld64.so.1"
 
 /-- A program without a loader. Its startup code relocates it. -/
 def Options.alone (o : Options) : Bool := o.kind != .shared && o.interp.isNone

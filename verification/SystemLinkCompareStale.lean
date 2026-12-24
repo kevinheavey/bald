@@ -65,7 +65,10 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
           | _ => false
       -- A copied variable can have more names in the library.
       let copy := !x.plan.copies.isEmpty && exports.contains s.name && s.tag.isNone
-      require (mine.contains (s.name,s.tag) || made || copy || unloaded ()) s!"unexpected export `{show_ s.name}'"
+      -- LLD can also copy a variable although our link needs only its size.
+      let copied := s.tag.isNone && (v.sites[s.value]?).any fun e => e.row == i && v.machine.request e.code == some .copy &&
+        x.plan.link.source.libraries.any fun l => l.symbols.any fun t => t.defined && t.kind == 1 && letters t.name == s.name && t.size == v.written b e
+      require (mine.contains (s.name,s.tag) || made || copied || copy || unloaded ()) s!"unexpected export `{show_ s.name}'"
       continue
     if !asked.contains i || provided x s.name s.version || exports.contains s.name && s.version.isNone then continue
     let some p := (v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24 | throw "missing symbol table"

@@ -115,6 +115,10 @@ structure Loading where
   /-- Addresses of output sections, from -Ttext and --section-start. The last one for a name counts. -/
   starts : List (String × Nat) := []
   copies : Bool := true
+  /-- A weak name that nothing defines is null, instead of left to the loader. -/
+  weakNull : Bool := false
+  /-- PLT entries return to their target, so that the processor cannot mispredict it. -/
+  retpoline : Bool := false
   /-- Keep the first of several definitions. -/
   multiple : Bool := false
   /-- Whether STB_GNU_UNIQUE symbols keep that binding. -/
@@ -185,8 +189,11 @@ def standardDirs (machine : SystemLink.Machine) : List String :=
 def Job.searchDirs (j : Job) : List String :=
   (j.dirs ++ if j.systemDirs then standardDirs ((j.machine.bind SystemLink.Machine.ofCode).getD .x86) else []).map (ScriptSource.rooted j.sysroot)
 
+/-- How a job notes `--strip-all` with `--emit-relocs`. -/
+def namelessRecords := "--strip-all with --emit-relocs"
+
 /-- Settings that no stage here can follow. A comparison with the file of another linker can. -/
-def foreignSettings := ["--Ttext","--Tdata","--Tbss","--section-start","--compress-debug-sections=zstd"]
+def foreignSettings := ["--Ttext","--Tdata","--Tbss","--section-start","--compress-debug-sections=zstd","-z retpolineplt",namelessRecords]
 
 /-- Settings of a dynamic image that only the SystemLink stages apply. -/
 def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data","--dynamic-list-cpp-new",
@@ -195,7 +202,7 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "--allow-multiple-definition","--image-base","--Ttext-segment","--no-gnu-unique","--filter","--auxiliary","--audit",
   "--depaudit","--Bgroup","--Bsymbolic-non-weak","--Bsymbolic-non-weak-functions","-z execstack","-z max-page-size",
   "-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
-  "-z muldefs","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419"] ++ foreignSettings
+  "-z muldefs","-z dynamic-undefined-weak","-z nodynamic-undefined-weak","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419"] ++ foreignSettings
 
 /-- Settings of the finishing stage that the older dynamic command, which
 writes no symbol table, would have to ignore. -/
