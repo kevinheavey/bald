@@ -647,6 +647,31 @@ fn forced_duplicate_native_comdats_link_beside_bitcode() {
     }
 }
 
+/// GNU ld says nothing of the duplicates `--allow-multiple-definition` allows;
+/// a warning here failed links with `--fatal-warnings`. ld.lld warns.
+#[test]
+fn allowed_duplicates_of_bitcode_are_silent_in_gnu_ld() {
+    let Some(library) = library() else { return };
+    let t = P::new();
+    let target = "x86_64-w64-mingw32";
+    let entry = cc(&t, "entry", "int f(void) { return 42; } int entry(void) { return f(); }", target, "-flto");
+    let other = cc(&t, "other", "int f(void) { return 9; }", target, "-flto");
+    let native = t.cc_flags(target, "native.c", "int f(void) { return 8; }", &["-O2"]);
+    for (driver, warns) in [("ld", false), ("ld.lld", true)] {
+        let mut link = Command::new(env!("CARGO_BIN_EXE_bald"));
+        if warns {
+            link.args(["-flavor", "gnu"]);
+        }
+        link.args(["-m", "i386pep", "-e", "entry", "--allow-multiple-definition"]);
+        link.arg("--lto-library").arg(&library).arg("-o").arg(t.path("app.exe"));
+        let output = link.args([&entry, &other, &native]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{driver}: {stderr}");
+        assert_eq!(stderr.contains("duplicate symbol"), warns, "{driver}: {stderr}");
+        assert_runs_42(&t.path("app.exe"));
+    }
+}
+
 /// GNU `--wrap` reaches references inside LLVM bitcode, as lld does: a
 /// bitcode caller of `foo` calls `__wrap_foo` whether `foo` is native,
 /// bitcode in another module (where full LTO binds the call inside the

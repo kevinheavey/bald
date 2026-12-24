@@ -891,7 +891,8 @@ pub fn load<'link>(
     drop(retained_imports);
     let lto_emitted = lto.take_emitted();
     let mut comdats = lto.take_comdats();
-    if request.allow_multiple_definitions() {
+    // `--allow-multiple-definition` alone is silent, as in GNU ld.
+    if pe_args.force_multiple || request.noinhibit_exec {
         warnings.append(&mut comdats.duplicates);
         warnings.append(&mut comdats.strong.warnings);
     }
