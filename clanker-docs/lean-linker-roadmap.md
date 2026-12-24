@@ -1010,11 +1010,18 @@ These are proved about the functions. Bald never removes single fragments.
 - What is left of `cut`: `part_bytes` in [BaldStageBytes](../verification/aeneas/BaldStageBytes.lean) covers a section that
   `stored` in `bald-input-types` reads. Missing are that no merged section of an x86-64 link has an entry in `decompressed`, or
   what its bytes are then, and that the reference's changes to a file (`Prepared`) keep the bytes, flags and entry size.
-- Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed`. Both are proved, but `Computed` still
-  has to be derived from them. For the grouped route `grouped_pool` does most of this. What is left is that `scan_reusing`, `dedup` and
-  `finish_merge_dedup` pass the results on as that theorem expects.
-- For the blocks of a linker script, `dedup_in_batches` runs the grouped route in batches of about 128 MiB. `Stocked.next` and `grouped_computed`
-  cover any number of them. What is left is to match them to the stage: `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself (84b).
+- Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed` (84b). `grouped_computed` says what `Computed` asks
+  of a row, for any number of batches. What is left is that the callers of the proved functions pass the results on as it expects. Aeneas still rejects them:
+
+  | Function | What Aeneas rejects |
+  |---|---|
+  | `scan_reusing`, `for_each_fragment` | `files[file].sections[section]` in a loop: "Cannot destructure a projected shared borrow" |
+  | `scan_group` | `note` in a closure passed as `&mut impl FnMut`: the Lean does not type-check. The scratch vector is a `thread_local!` |
+  | `place_all` | `split_at_mut` in the closure of a `map` that collects the tables: "nested mutable borrows" |
+  | `finish_merge_dedup` | Many internal errors in one long function. Move the parts that `Computed` needs into functions of their own first |
+
+- For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.
+  `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid` (84b).
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks. Derive the `Steps` of `merge_shard_ends` from the theorems about the
   two loops (84a). In the model a slot already holds the word that will be stored in it, and `hashed_ends_counted` and `exact_ends_counted` say that
   fitting words exist for one call. So first show that one list of words fits the calls of all sections and shards.
