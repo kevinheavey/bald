@@ -599,9 +599,12 @@ are about single functions. Stream 84 should remove the last of these:
 - Each result is stored once, by one worker, and read after the shards have joined. On the grouped route the rows go through
   `SharedMut`, and [places_apart](../verification/aeneas/MergeGroups.lean) proves that no two fragments share a slot.
 - `fill_all` in `bald-layout-bin-merge-parts` cuts the records with `split_at_mut` by shard and then by part, as its model does.
-- `dedup_frags` and `finish_merge_dedup` meet `Computed` in [MergeStage](../verification/aeneas/MergeStage.lean): a table comes from
-  a scan of its own section, and each row is the result of its fragment, moved by the base of its shard. On the
-  grouped route (`bald-layout-bin-merge-grouped`) `scan_group` calls `split` for each section in turn, and its closure only calls `note` (`noting`).
+- `dedup_frags` gives the shards good scans of its own sections, and each table is made or rebased for its own section.
+- `finish_merge_dedup` calls `names_of_outputs`, `place_names`, `bases_in` and `rebase` in this order, with these shards and its output
+  sections, and later steps only make the sections larger. [names_of_placed and rests_of_names](../verification/aeneas/MergeStageNames.lean) prove the rest.
+- On the grouped route, `room` returns as many records as it is asked for, `scan_reusing` gives each range of
+  `group_bounds` to one call and keeps their order, `place_all` splits the rows by `frag_start`, and `dedup_in_batches` goes on from one
+  `batch_end` to the next.
 
 **Assumptions about unwind records.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from
 `Supplied`. These are facts about Bald's own code, which stream 88 still
@@ -1203,9 +1206,8 @@ These are proved about the functions. Bald never removes single fragments.
 
   | Function | What Aeneas rejects |
   |---|---|
-  | `record_section` | `note` in a closure passed as `&mut impl FnMut`: the Lean does not type-check. The rest of `scan_group` translates, if its `thread_local!` scratch vector is modeled |
   | `place_all` | `split_at_mut` in the closure of a `map` that collects the tables: "nested mutable borrows". As a loop that pushes the tables it translates, but the Lean does not type-check, because the model of `Vec::push` returns no backward function |
-  | `dedup_in_batches` | It passes a slice of `&[u8]` on in a loop: "Cannot destructure a projected shared borrow". `group_bounds` and `batch_end` have proofs |
+  | `dedup_in_batches` | It passes a slice of `&[u8]` on in a loop: an internal error, also with the pin of 24 December 2026. `group_bounds` and `batch_end` have proofs |
   | `finish_merge_dedup` | Many internal errors in one long function. What `Computed` needs is in functions with proofs: `names_of_outputs`, `place_names`, `bases_in` and `rebase`. That it calls them in this order, with its own shards and output sections, is read from the code. `names_apart` shows that no two names share an output section |
 
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.

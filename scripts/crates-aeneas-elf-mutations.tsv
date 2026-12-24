@@ -489,6 +489,7 @@ GroupPlaced	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	let slot 
 GroupRecorded	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	self.fragment += 1;	self.fragment += 0;	some [(4, 0, 0), (4, 1, 5), (5, 0, 0)]	some [(4, 0, 0), (4, 0, 5), (5, 0, 0)]	MergeRecorded	section_recorded
 GroupsBounded	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	if start != merge_inputs.len() {	if start == merge_inputs.len() {	some [0]	some [0, 0]	MergeBounds	group_bounds_sound
 BatchEnded	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	    data.len()	    data.len() + 1	some 2	some 3	MergeBounds	batch_end_sound
+ScratchCleared	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	group.records.clear();	let _ = group.records.len();	some 0	some 1	MergeRecorded	scan_group_sound
 MergeRoomy	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	occupied: vec![0; buckets.div_ceil(64)], used: 0	occupied: vec![0; 1], used: 0	some (256, 4)	some (256, 1)	MergeProbe	capacity_ends
 MergeIndexed	layout-bin-merge-dedup	merge-radix:src/lib.rs	if bucket.is_multiple_of(BLOCK_BUCKETS) {	if bucket == 0 {	some (313, 2)	some (313, 1)	MergeRadix	push_ends
 MergeListed	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	long.binary_search_by_key(&in_off, |long| long.in_off)	long.binary_search_by_key(&in_off, |long| long.len)	some 4000	some 3000	MergeLength	length_exact

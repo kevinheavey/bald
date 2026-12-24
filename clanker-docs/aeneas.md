@@ -2634,7 +2634,7 @@ functions of nine crates together, since one table passes through all of them.
   sections at once (`bald-layout-bin-merge-grouped`). Each fragment has a row of its own, and it
   rests in its shard as on the other route. The table compares whole second hashes here, so its keys differ (`PairOf`).
   A linker script's block takes several batches, whose tables carry over. `Stocked` says what a shard has after any number of them.
-  [MergeRecorded](../verification/aeneas/MergeRecorded.lean): the scan gives each fragment one record, with its section, number and start.
+  [MergeRecorded](../verification/aeneas/MergeRecorded.lean): if `scan_group` gives a group, that has one record for each fragment of its sections, with its section, number and start, sorted by shard.
   [MergeBounds](../verification/aeneas/MergeBounds.lean): the batches of a link and the groups of a batch cover its sections, each one once.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.

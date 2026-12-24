@@ -248,6 +248,13 @@ def ShardsCounted : Option (Bool × Bool) := got (do
   let b ← bald_layout_bin_merge_core.countable 1048576#usize 1#u64 4398046511104#u64
   ok (a,b))
 
+/-- A group without sections has no records, whatever was in the scratch vector. -/
+def ScratchCleared : Option Nat := got (do
+  let r ← bald_layout_bin_merge_grouped.scan_group (slice []) (slice []) ⟨0#usize,0#usize⟩ (alloc.vec.Vec.new _)
+  match r with
+  | .Ok (some g) => ok g.records.val.length
+  | _ => fail .undef)
+
 /-- No sections have one bound, and two small sections make one batch. -/
 def GroupsBounded : Option (List Nat) := got (do
   let r ← bald_layout_bin_merge_grouped.group_bounds (slice []) (slice [])
