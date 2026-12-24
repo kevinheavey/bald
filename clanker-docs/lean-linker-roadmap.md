@@ -1047,6 +1047,9 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   is proved. The loop in `diagnose_undefined`, which refuses the link, is not translated. The proof
   also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet, and that a
   surviving reference to an undefined `__tls_get_addr` (`DeferredUndef`) is refused.
+- `ScanClaim.refuses` is too strong for that name: the scan accepts such a reference, and Bald refuses the link only when it
+  applies the relocation (`bald-output-apply-merge`). Either the claim should speak of the scan and the output together, or
+  the stage `scan` has to include this check. The proof about the refusal then belongs with stream 87's.
 
 **Stream 84, now:** `Merged` holds for every target (`merged_of_computed` in [MergeStage](../verification/aeneas/MergeStage.lean)),
 if Bald uses its merge functions as `Computed` says. About [the functions themselves](aeneas.md#merged-strings-and-constants) it is
