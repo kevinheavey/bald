@@ -143,3 +143,28 @@ fn lld_refuses_truncated_property_notes_on_every_target() {
     let object = clang_object(&t.path("wide.s"), wide, &["-target", "x86_64-linux-gnu"]);
     assert!(link(&t, "ld.lld", &["-m", "elf_x86_64"], &[&object]).status.success());
 }
+
+/// LLD: "invalid sh_link index: 99"; GNU ld: "file not recognized", also with
+/// -r. GNU mode placed such a section as if it followed no other.
+#[test]
+fn a_section_ordered_after_a_missing_one_is_refused() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let object = t.obj("o.s", &format!("{START}.section .foo,\"ao\",@progbits,.text\n.quad 1\n"), &[]);
+    let original = std::fs::read(&object).unwrap();
+    let view = Elf64View::parse(&original).unwrap();
+    let count = view.section_count();
+    let index = view.sections().position(|s| view.section_name(s) == Some(&b".foo"[..])).unwrap();
+    let field = view.section_table_offset() + index * 64 + 40;
+    for flavor in ["ld.bfd", "ld.lld"] {
+        for args in [&[][..], &["-r"], &["--gc-sections"]] {
+            assert!(link(&t, flavor, args, &[&object]).status.success());
+            for target in [count as u32, 99, u32::MAX] {
+                let mut bytes = original.clone();
+                bytes[field..field + 4].copy_from_slice(&target.to_le_bytes());
+                let damaged = t.write("damaged.o", &bytes);
+                let out = link(&t, flavor, args, &[&damaged]);
+                refused(&out, &format!("SHF_LINK_ORDER section has invalid sh_link {target}"));
+            }
+        }
+    }
+}
