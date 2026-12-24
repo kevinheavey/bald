@@ -108,6 +108,26 @@ script hides also become local in `.symtab`, as in GNU ld and LLD.
 
 The [option list](link-options.md) covers all other options.
 
+## Reports
+
+These print what GNU ld or LLD would, by `--flavor`. GNU ld writes `-y` and `--print-gc-sections` to standard error.
+[The test](../verification/system_link_reports.py) compares the text with that of GNU ld, LLD and Bald.
+
+| Option | Report |
+|---|---|
+| `-t`, `--trace` | Each input file. In GNU ld's mode an archive is one line, and a second `-t` adds the members that it supplies |
+| `-y NAME`, `--trace-symbol` | Each input that refers to the name or defines it |
+| `--cref` | A table of the names and their files, the defining one first. With `-Map` it goes behind the map |
+| `--print-gc-sections` | The sections that `--gc-sections` removed |
+| `--print-memory-usage` | How much of each `MEMORY` region is used |
+
+[The first three](../verification/LinkReferenceReport.lean) read the inputs on their own before the link, so they cannot change it. They also help
+when it fails, except if two files define a name. [The other two](../verification/SystemLinkReport.lean) describe the finished layout, so
+freestanding static programs are laid out by the stages of a [system link](system-link.md) then.
+
+Left out are the names that only the linker supplies, such as `_DYNAMIC`, the mention by `-u` and the index of an archive in LLD's `-y`, and the effect of
+`--gc-sections` on LLD's `--cref`. An unused region has `0 B` in both modes, where LLD writes `0 GB`. LLD's `--print-gc-sections=FILE` is an error.
+
 ## Relocations in the output
 
 `-q` or `--emit-relocs` adds a `.rela` section for each output section with

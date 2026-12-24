@@ -5,6 +5,7 @@ import LinkStaticLower
 import CoreLinkArchive
 import CoreLinkTasks
 import LinkReferenceSystemScript
+import SystemLinkReport
 
 /-! Links with a dynamic loader, and static PIEs. Read a job's settings
 and inputs for the SystemLink stages, which know no file names, options
@@ -271,6 +272,16 @@ def separated (j : Job) (x : SystemLink.Image) : CoreLink.Result Unit :=
   CoreLink.require (!(j.strict "rwx-segments" && x.layout.segments.any fun s => s.kind == 1 && s.flags &&& 3 == 3))
     "a LOAD segment is writable and executable, which --error-rwx-segments forbids"
 
+/-- Add the reports about the layout. LLD writes all of them to standard output. -/
+def described (j : Job) (x : SystemLink.Image) (n : Command.Notes) : Command.Notes :=
+  let lld := x.plan.options.lazy
+  let gone := if j.gc && j.last ["--print-gc-sections","--no-print-gc-sections"] == some "--print-gc-sections" then
+    SystemLink.removed lld x else []
+  {n with
+    remarks := if lld then [] else gone
+    report := n.report ++ (if lld then String.join (gone.map (· ++ "\n")) else "") ++
+      if j.given.contains "--print-memory-usage" then SystemLink.memoryUsage x else ""}
+
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
   -- A comparison writes nothing.
@@ -297,7 +308,7 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let missing ← if o.report then (·.overlooked) <$> SystemLink.select o inputs else pure []
     let warnings := missing.map fun name => s!"undefined reference to `{name}'"
     let warnings := warnings ++ if o.orphans == .warn then x.orphans else []
-    return (x,SystemLink.Finish.stage j.finish x,{
+    return (x,SystemLink.Finish.stage j.finish x,described j x {
       warnings, report, files := src.scripts.toList ++ ScriptSource.pathsOf src.files ++ more.map (·.path)})
 
 end LinkReference.System

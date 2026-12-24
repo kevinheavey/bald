@@ -71,7 +71,8 @@ def unshared : List String :=
     -- GNU ld for x86-64 (2.42, 2.44) refuses these. LLD accepts the last three, but the claim is about GNU mode.
     "static-pie","no-pic-executable","no-fix-cortex-a53-843419","check-dynamic-relocations",
     "no-check-dynamic-relocations","no-apply-dynamic-relocs",
-    "package-metadata","Ttext","Tdata","Tbss","section-start","nmagic","omagic","error-execstack","error-rwx-segments"]).map ("--" ++ ·) ++
+    "package-metadata","Ttext","Tdata","Tbss","section-start","nmagic","omagic","error-execstack","error-rwx-segments",
+    "trace","trace-symbol","cref","print-gc-sections","print-memory-usage"]).map ("--" ++ ·) ++
   -- Read-only data is then executable too, which the reference doesn't do yet.
   ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)

@@ -1,6 +1,6 @@
 import CoreLinkCommand
 import LinkReferenceStaticLink
-import LinkReferenceSystem
+import LinkReferenceReport
 import LinkDeltaSystem
 import LinkDeltaIO
 
@@ -76,6 +76,7 @@ def warn (messages : List String) : IO Unit := do
 
 def Notes.print (x : Notes) : IO Unit := do
   warn x.warnings
+  for line in x.remarks do IO.eprintln s!"link-reference: {line}"
   IO.print x.report
 
 /-- A rule for make, with an empty one for each input as in GNU ld. -/
@@ -86,20 +87,23 @@ def rules (output : String) (inputs : List String) : String :=
   s!"{quote output}:" ++ String.join (inputs.map (" \\\n  " ++ ·)) ++ "\n" ++
     String.join (inputs.map (s!"\n{·}:\n"))
 
-/-- Publish what a link writes besides its output. -/
-def Job.report (j : Job) (p : Planned) (x : LinkFinish.Outcome) : IO Unit := do
+/-- Publish what a link writes besides its output. A table of names goes behind the map. -/
+def Job.report (j : Job) (p : Planned) (x : LinkFinish.Outcome) (names : String := "") : IO Unit := do
   p.notes.print
   match j.finish.map,x.map with
-  | some "-",some text => IO.print text
-  | some path,some text => IO.FS.writeFile path text
+  | some "-",some text => IO.print (text ++ names)
+  | some path,some text => IO.FS.writeFile path (text ++ names)
   | _,_ => pure ()
   if let some path := j.dependencies then IO.FS.writeFile path (rules j.output p.notes.files)
 
 /-- Link one job in IO, updating an earlier image if one is named. -/
 def Job.build (j : Job) (prior : Option String) : IO ByteArray := do
+  let s ← System.survey j
+  s.print (j.options.flavor == some .lld)
+  if j.finish.map.isNone then IO.print s.cross
   let p ← j.prepare
   let x ← p.write (← IO.getRandomBytes 16) prior
-  j.report p x
+  j.report p x s.cross
   return x.file
 
 end LinkReference.Command
