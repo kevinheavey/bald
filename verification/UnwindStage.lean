@@ -1,4 +1,5 @@
 import ContentsStage
+import UnwindRecords
 
 /-! What the stage that writes unwind records owes: the contents of `.eh_frame` and of its search table, for every kind of x86-64 output.
 `Described` lists the records of the inputs that matter once it is known which sections stay. `Listed` says where each one is and that both ways to
@@ -7,36 +8,6 @@ find it work. It is computed, and [the test](unwind_stage.py) runs it on files o
 The Lean linker refuses absolute addresses of the program in the records of an output that moves, as LLD does. So the claim is not about those that Bald and GNU ld rewrite. -/
 namespace SystemLink.Stages
 open Std Relr Meaning
-
-/-- A record that describes kept code, with its header. `atom` is the number of the section that has both. -/
-structure Described where
-  atom : Nat
-  record : Frames.Record
-  header : Frames.Record
-  /-- The section with the code, and the offset there. -/
-  code : Section
-  offset : Int
-  size : Nat
-  /-- How the record stores the address of the code. -/
-  encoding : Nat
-
-/-- The records for kept code, in the order of the link. An error means that the unwind data can't be read. -/
-def described (p : Selection) (kept : Section → Bool) : Result (List Described) := do
-  let all ← (List.range p.atoms.size).mapM fun i => do
-    let a := p.atoms[i]!
-    if !Frames.named a.data then return []
-    let records := (← Frames.records a.data).toList
-    let rows ← records.mapM fun r => do
-      let some start := r.cie | return none
-      let some header := records.find? (·.start == start) | .error "a record without its header"
-      let subject ← r.subject
-      let .inside f n off := p.link.place (p.link.key a.file subject.symbol) | return none
-      if !kept (f,n) then return none
-      let encoding ← Frames.encoding a.data.data start
-      let size ← Frames.extent a.data.data encoding (r.start+8)
-      return if size == 0 then none else some ⟨i,r,header,(f,n),off+subject.addend,size,encoding⟩
-    return rows.filterMap id
-  return all.flatten
 
 /-- The address of each record in the order of `described`. -/
 abbrev Listing := List Nat
@@ -79,7 +50,7 @@ end Listing
 
 /-- What stream 127 proves. `measure` gives the sizes of `.eh_frame` and of the search table before anything has an address, and `write` fills
 its `zone`, which has these sizes. `Before` and `Rest` are as in `ContentsClaim`: what the layout and the slots supply, and what the
-other writers do. A personality routine that is reached through a word of the GOT needs that word from the slots. -/
+other writers do. Two records for the same code are outside of `lists`, and with a search table `Excused` allows Bald to refuse them. A personality routine that is reached through a word of the GOT needs that word from the slots. -/
 structure UnwindClaim (measure : Selection → (Section → Bool) → Option (Nat × Nat)) (zone : Selection → Places → Nat → Prop)
     (Before : Selection → (Section → Bool) → Nat × Nat → Places → Spots → Prop) (Rest : Selection → Places → ByteArray → Prop)
     (write : Selection → (Section → Bool) → Places → Spots → ByteArray → Option ByteArray) (listing : Selection → (Section → Bool) → Places → Listing) : Prop where
@@ -87,7 +58,7 @@ structure UnwindClaim (measure : Selection → (Section → Bool) → Option (Na
   touches : ∀ p kept sizes w s old new, measure p kept = some sizes → Before p kept sizes w s → write p kept w s old = some new →
     Same (fun i => ¬zone p w i) old new
   lists : ∀ p kept sizes w s old new (f : File) ds, measure p kept = some sizes → Before p kept sizes w s → write p kept w s old = some new →
-    Same (zone p w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f → described p kept = .ok ds →
+    Same (zone p w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f → described p kept = .ok ds → separate ds = true →
       (listing p kept w).Lists ⟨p,w,f⟩ ds
   delivers : ∀ p kept sizes w s old new (f : File), measure p kept = some sizes → Before p kept sizes w s → write p kept w s old = some new →
     Same (zone p w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f →
