@@ -22,6 +22,9 @@ layout compute bald_layout::compute
 layout once bald_layout::compute_impl
 layout planned compute_impl::{impl * for *::{closure*}*}::call_mut @LayoutPlan { par, diagnostics
 layout rounds *::compute @let pack_relative_relocs =
+layout opening *::prepare
+layout repacked *::compute::{impl * for *::{closure*}*}::call_mut @self.compute_inner(res, None, hints, &mut None)
+layout closing *::compute::{impl * for *::{closure*}*}::call @self.finish(self.assign_options(strip)
 layout relayout *::compute::{impl * for *::{closure*}*}::call_mut @self.compute_inner(res, None, hints, &mut reuse)
 layout round *::compute_inner
 layout prepareBase *::prepare_base

@@ -40,8 +40,12 @@ the same proof as freestanding static links (`LinkRoutes.driver`), in which noth
 Left are its assumptions:
 
 - `Faithful`: marks that the driver makes early don't change once all names are bound.
-- `Drives`: the compiled driver makes the calls of the tables. `DriverPaths` checks that, except for the paths that `LinkRoutes.exits` lists. From reading that list, the only one that a system
-  link of the claim can take is `-z pack-relative-relocs`, which has a round of its own to settle the size of `.relr.dyn`. This has no owner yet.
+- `Drives`: the compiled driver makes the calls of the tables. `DriverPaths` checks that, except for the paths that `LinkRoutes.exits` lists. From reading that list, no system link of the claim takes one of them.
+- With `-z pack-relative-relocs`, the driver makes a first round, finds the size of `.relr.dyn` that it leads to, and uses the parts of that round again with this size. The table says that this is
+  the next round. So for this option, the functions `next`, `bin`, `references`, `scan`, `place`, `shape` and `frames` of `Calls` have to give these results. That the size is all that differs is from reading the code.
+- The Lean linker numbers the sections of an object after it has edited it, for example for `--wrap`, and Bald numbers those of the file. `Meanings` has to translate.
+  The n-th allocated section stays the n-th: [LinkMoved](../verification/LinkMoved.lean) states that (`Moved.order`, `Moved.onto`) for each edit that passes its check, and 43 random links with `--wrap` or `--exclude-libs`
+  agree with Bald. Whether each edit passes the check is not proved.
 - Whoever numbers the slots shows that each lies in its table: the sizes in `LayoutInput.extras` and the addresses in `Spots` come from the same numbering.
 
 ### Who owes which condition
