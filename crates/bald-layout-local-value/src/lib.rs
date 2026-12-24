@@ -57,9 +57,14 @@ pub fn value(layout: LocalLayout<'_, '_>, file_index: usize, object: &ObjectFile
 
 /// The section that symbol `index` lies in, and its place.
 #[inline(always)]
-fn placed<'a>(object: &ObjectFile<'_>, index: usize, row: &'a [Placement]) -> Option<(SectionId, &'a Placement)> {
+fn placed<'a>(
+    layout: LocalLayout<'a, '_>,
+    file_index: usize,
+    object: &ObjectFile<'_>,
+    index: usize,
+) -> Option<(SectionId, &'a Placement)> {
     let section = object.sym_real_section(index)?;
-    let placement = row.get(section.index())?;
+    let placement = layout.placements[file_index].get(section.index())?;
     Some((section, placement))
 }
 
@@ -84,12 +89,13 @@ fn frame_label(
 fn section_address(
     layout: LocalLayout<'_, '_>,
     object: &ObjectFile<'_>,
-    (id, symbol): (InputSymbolId, &Sym),
+    (file_index, index, symbol): (usize, usize, &Sym),
     placed: Option<(SectionId, &Placement)>,
 ) -> u64 {
     if let Some(address) = ordinary_address(layout.outsecs, placed, symbol.is_abs(), symbol.st_value) {
         return address;
     }
+    let id = InputSymbolId::from_usize_unchecked(file_index, index);
     section_sym_value(object, id, placed, layout.outsecs, layout.merge, &Deletions::default()).unwrap_or(0)
 }
 
@@ -103,7 +109,7 @@ fn evaluate<'a>(
     index: usize,
 ) -> (u64, Option<(SectionId, &'a Placement)>, bool) {
     let symbol = &object.symbols[index];
-    let placed = placed(object, index, layout.placements[file_index]);
+    let placed = placed(layout, file_index, object, index);
     let dropped =
         placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC);
     if symbol.is_undef() {
@@ -117,8 +123,7 @@ fn evaluate<'a>(
     if dropped || placed.is_none() && !symbol.is_abs() {
         return (0, placed, dropped);
     }
-    let id = InputSymbolId::from_usize_unchecked(file_index, index);
-    let value = section_address(layout, object, (id, symbol), placed);
+    let value = section_address(layout, object, (file_index, index, symbol), placed);
     (if object.elf32 { value & u64::from(u32::MAX) } else { value }, placed, false)
 }
 

@@ -38,16 +38,15 @@ structure Reads (l : Tables σ) (file : Std.Usize) (obj : Object σ) (i : Std.Us
   symbol : obj.symbols.index_usize i = ok s
   /-- Bald numbers symbols with 32 bits. -/
   few : i.val < 2^32
-  place : ∃ row, l.placements.index_usize file = ok row ∧ placed obj i row = ok at_
+  place : placed l file obj i = ok at_
 
 /-- An undefined symbol, such as the first one of each table, is zero. -/
 theorem undefined {l : Tables σ} {file i : Std.Usize} {obj : Object σ} {v : SymbolValue} {s at_} (reads : Reads l file obj i s at_)
     (none_ : s.st_shndx.val = 0) (run : Gives l file obj i v) : v.val = 0 := by
   obtain ⟨p,d,run⟩ := evaluated run
-  obtain ⟨row,here,place⟩ := reads.place
   have zero : s.st_shndx = 0#u16 := UScalar.eq_of_val_eq none_
   unfold evaluate at run
-  simp only [reads.symbol,here,place,bind_ok,bald_elf_abi.Sym.is_undef,bald_elf_abi.SHN_UNDEF,zero] at run
+  simp only [reads.symbol,reads.place,bind_ok,bald_elf_abi.Sym.is_undef,bald_elf_abi.SHN_UNDEF,zero] at run
   obtain ⟨_,-,run⟩ := split run
   simp at run
   rw [← run.1]
@@ -87,22 +86,20 @@ private theorem numbered {file i : Std.Usize} {id : InputSymbolId} (few : i.val 
 private theorem addressed {l : Tables σ} {file i : Std.Usize} {obj : Object σ} {v : SymbolValue} {s sec} {p : Placement}
     (reads : Reads l file obj i s (some (sec,p))) (defined : s.st_shndx.val ≠ 0) (dropped : p.out_sec.val ≠ 0)
     (frame : p.out_sec.val ≠ 1) (elf64 : obj.elf32 = false) (run : Gives l file obj i v) :
-    ∃ id, id.sym.val = i.val ∧ section_address l obj (id,s) (some (sec,p)) = ok v := by
+    section_address l obj (file,i,s) (some (sec,p)) = ok v := by
   obtain ⟨_,_,run⟩ := evaluated run
-  obtain ⟨row,here,place⟩ := reads.place
   have some_ : s.st_shndx ≠ 0#u16 := fun h => defined (by rw [h]; rfl)
   have label : frame_label l file (some (sec,p)) s.st_value = ok none := by
     simp [frame_label,core.option.Try.branch,core.cmp.PartialEq.ne.trait_default,
       core.cmp.PartialEq.ne.default,PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,
       EH_FRAME_SEC,PlacementTarget.EH_FRAME,frame]
   unfold evaluate at run
-  simp only [reads.symbol,here,place,bind_ok,bald_elf_abi.Sym.is_undef,bald_elf_abi.SHN_UNDEF,kept dropped frame,label,
+  simp only [reads.symbol,reads.place,bind_ok,bald_elf_abi.Sym.is_undef,bald_elf_abi.SHN_UNDEF,kept dropped frame,label,
     elf64,core.option.Option.is_none] at run
   simp only [some_,decide_false,Bool.false_eq_true,ite_false] at run
-  obtain ⟨id,number,run⟩ := split run
   obtain ⟨x,address,run⟩ := split run
   simp only [Result.ok.injEq,Prod.mk.injEq] at run
-  exact ⟨id,numbered reads.few number,run.1 ▸ address⟩
+  exact run.1 ▸ address
 
 /-- A symbol of a section that is copied as a whole gets the address of its place. -/
 theorem ordinary {l : Tables σ} {file i : Std.Usize} {obj : Object σ} {v : SymbolValue} {s sec} {p : Placement}
@@ -116,7 +113,7 @@ theorem ordinary {l : Tables σ} {file i : Std.Usize} {obj : Object σ} {v : Sym
     split at output
     · rename_i h; exact h
     · simp at output
-  obtain ⟨id,number,run⟩ := addressed reads defined (by omega) (by omega) elf64 run
+  have run := addressed reads defined (by omega) (by omega) elf64 run
   have far : s.st_shndx ≠ 65521#u16 := fun h => abs (by rw [h]; rfl)
   have at_ : l.outsecs.index_usize (UScalar.cast .Usize o) = ok x := by
     have same : (UScalar.cast .Usize o : Std.Usize).val = o.val := by scalar_tac
@@ -137,15 +134,16 @@ theorem merged {l : Tables σ} {file i : Std.Usize} {obj : Object σ} {v w : Sym
     (value : ∀ id del, id.sym.val = i.val →
       bald_layout_local_value.bald_layout_assign_symbols.section_sym_value obj id (some (sec,p)) l.outsecs l.merge del = ok (.Ok w))
     (run : Gives l file obj i v) : v = w := by
-  obtain ⟨id,number,run⟩ := addressed reads defined (by omega) (by omega) elf64 run
+  have run := addressed reads defined (by omega) (by omega) elf64 run
   have low : p.out_sec.output_section = ok none := by
     have : ¬p.out_sec > (2#u32 : Std.U32) := by scalar_tac
     simp only [PlacementTarget.output_section,PlacementTarget.MERGE,this,ite_false]
   have none_ (b : Bool) : ordinary_address l.outsecs (some (sec,p)) b s.st_value = ok none := by
     cases b <;> simp [ordinary_address,core.option.Try.branch,low,core.option.FromResidual.from_residual]
   simp only [section_address,uncurry_apply_pair,bind_ok,bald_elf_abi.Sym.is_abs,none_] at run
+  obtain ⟨_,number,run⟩ := split run
   obtain ⟨_,-,run⟩ := split run
-  simp only [value _ _ number,bind_ok,core.result.Result.unwrap_or,Result.ok.injEq] at run
+  simp only [value _ _ (numbered reads.few number),bind_ok,core.result.Result.unwrap_or,Result.ok.injEq] at run
   exact run.symm
 
 #print axioms undefined

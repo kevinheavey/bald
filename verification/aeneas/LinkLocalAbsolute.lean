@@ -28,9 +28,9 @@ theorem absolute_eval (row : obj.symbols.val[index.val]? = some sym)
     (abs : sym.st_shndx = 65521#u16) (wide : obj.elf32 = false)
     (fits : file.val ≤ Std.U32.rMax) (small : index.val ≤ Std.U32.rMax) :
     evaluate l file obj index = ok (sym.st_value,none,false) := by
-  simp [evaluate, Slice.index_usize, row, abs, Sym.impl.is_undef, SHN_UNDEF,
+  simp [evaluate, Locals.placed, frame_label, section_address, Slice.index_usize, row, abs, Sym.impl.is_undef, SHN_UNDEF,
     ObjectFile.impl.sym_real_section, bald_elf_types.SHN_UNDEF, bald_elf_types.SHN_XINDEX,
-    bald_elf_types.SHN_LORESERVE, core.option.Option.is_some, core.option.Option.is_some_and, Sym.impl.is_abs, SHN_ABS, absoluteAddress,
+    bald_elf_types.SHN_LORESERVE, core.option.Option.is_none, core.option.Option.is_some_and, Sym.impl.is_abs, SHN_ABS, absoluteAddress,
     InputSymbolId.impl.from_usize_unchecked, FileId.impl.from_usize_unchecked,
     SymbolId.impl.from_usize_unchecked, InputSymbolId.impl.new, fits, small, lift,
     Deletions.Insts.CoreDefaultDefault.default, fixed row abs small, core.result.Result.unwrap_or, wide]
