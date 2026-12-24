@@ -3,7 +3,7 @@
 use anyhow::Result;
 use bald_cardinality::Cardinality;
 use bald_layout_bin_merge_core::long_table::Table as LongTable;
-use bald_layout_bin_merge_shard::{ExactMerge, HashedMerge, ShardInputs, merge_shard, result_starts};
+use bald_layout_bin_merge_shard::{ExactMerge, HashedMerge, ShardInputs, merge_shard, result_starts, shard_part};
 use bald_merge_starts::FragStarts;
 use hashbrown::HashTable;
 use rayon::prelude::*;
@@ -604,6 +604,14 @@ fn initialized_results<T: bytemuck::Zeroable + Send>(par: &bald_par::Par, count:
     }
 }
 
+fn hashed_words(par: &bald_par::Par, count: usize) -> Vec<AtomicU32> {
+    initialized_results(par, count)
+}
+
+fn exact_words(par: &bald_par::Par, count: usize) -> Vec<ExactResult> {
+    initialized_results(par, count)
+}
+
 /// One fragment table per representative, in input order: the table of each
 /// input, and the representative that owns each table.
 #[expect(clippy::needless_range_loop, reason = "the Lean proof reads the loop by index")]
@@ -624,6 +632,27 @@ fn number_tables(representatives: &[MergeInputId]) -> (Vec<FragTableId>, Vec<Mer
     (table_of, owners)
 }
 
+/// The distinct content of each output name in shard `sh`. Repeated fragments
+/// should not inflate the reservation; a low estimate is safe because the
+/// exact table can grow.
+fn shard_estimates<const OFFSETS: usize>(
+    tables: &[MergeInputId],
+    scans: &[ScanSec<'_, OFFSETS>],
+    names: &[MergeNameId],
+    count: usize,
+    sh: usize,
+) -> Vec<Cardinality> {
+    let mut estimates = vec![Cardinality::default(); count];
+    for &table in tables {
+        let section = table.index();
+        let sketch = &mut estimates[names[section].index()];
+        for fragment in shard_part(scans, section, sh).0 {
+            sketch.insert(fragment.h);
+        }
+    }
+    estimates
+}
+
 /// Phase 2 of SHF_MERGE dedup, minus anything that needs the outsec table:
 /// group merge inputs by canonical output name, then dedup fragments
 /// sharded by hash — each shard walks its pre-bucketed slice of every
@@ -638,6 +667,18 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     scans: DedupScans<'link, OFFSETS>,
     naming: OrphanNaming,
 ) -> Result<PreDedupN<'link, OFFSETS>> {
+    let fragments: Vec<usize> = scans.sections.iter().map(|scan| scan.frags.len()).collect();
+    let names = merge_names(par, storage, files, merge_inputs, naming, &scans.representatives, &fragments)?;
+    dedup_named::<SHARDS, OFFSETS>(par, storage, scans, names)
+}
+
+/// `dedup_frags`, once the output names of the sections are known.
+fn dedup_named<'link, const SHARDS: usize, const OFFSETS: usize>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    scans: DedupScans<'link, OFFSETS>,
+    names: MergeNames<'link>,
+) -> Result<PreDedupN<'link, OFFSETS>> {
     const { assert!(OFFSETS == SHARDS + 1) }
     let DedupScans { sections: scanned, representatives, estimates: scan_estimates, hashed2 } = scans;
     let MergeNames {
@@ -650,10 +691,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
         name_alloc,
         representative_bytes,
         sec_ni,
-    } = {
-        let fragments: Vec<usize> = scanned.iter().map(|scan| scan.frags.len()).collect();
-        merge_names(par, storage, files, merge_inputs, naming, &representatives, &fragments)?
-    };
+    } = names;
     let (frag_table_of, frag_table_sections) = number_tables(&representatives);
     let nnames = names.len();
     let representative_frags: usize = representative_frags_by_name.iter().sum();
@@ -711,19 +749,19 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     // scatters into a given table, even for a bad fragment index.
     let mut result_start = result_starts(&frag_table_sections, &scanned);
     let total = *result_start.last().unwrap();
-    let results = initialized_results::<AtomicU32>(par, if long_compare { total } else { 0 });
-    let exact = initialized_results::<ExactResult>(par, if long_compare { 0 } else { total });
+    let results = hashed_words(par, if long_compare { total } else { 0 });
+    let exact = exact_words(par, if long_compare { 0 } else { total });
     let shards: Vec<ShardDedup<'link>> = par
         .into_iter(0..SHARDS)
         .map(|sh| {
             // Deduplication is independent per canonical output name. Keeping
             // that partition as separate dictionaries removes both the name
             // and the full routing hash from every random-read entry.
-            let mut tables: Vec<HashTable<DedupEntry<'link>>> = initial_table_capacity
+            let tables: Vec<HashTable<DedupEntry<'link>>> = initial_table_capacity
                 .iter()
                 .map(|&n| HashTable::with_capacity(if long_compare { 0 } else { n }))
                 .collect();
-            let mut long_tables: Vec<_> = if let Some(scan_estimates) =
+            let long_tables: Vec<_> = if let Some(scan_estimates) =
                 scan_estimates.as_ref().filter(|_| estimate_tables && SHARDS == LARGE_MERGE_SHARDS)
             {
                 names
@@ -737,18 +775,10 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
                     })
                     .collect()
             } else if estimate_tables {
-                // Estimate distinct content within each output name and shard.
-                // Repeated fragments should not inflate the reservation; a
-                // low estimate is safe because the exact table can grow.
-                let mut estimates = vec![Cardinality::default(); nnames];
-                for &section in &frag_table_sections {
-                    let si = section.index();
-                    let sketch = &mut estimates[sec_ni[si].index()];
-                    for fragment in scanned[si].shard(sh) {
-                        sketch.insert(fragment.h);
-                    }
-                }
-                estimates.iter().map(|e| LongTable::with_capacity(e.capacity())).collect()
+                shard_estimates(&frag_table_sections, &scanned, &sec_ni, nnames, sh)
+                    .iter()
+                    .map(|e| LongTable::with_capacity(e.capacity()))
+                    .collect()
             } else if long_compare {
                 initial_table_capacity.iter().map(|&n| LongTable::with_capacity(n)).collect()
             } else {
@@ -756,7 +786,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
             };
             let mut local = vec![0u64; nnames];
             let mut aligns = vec![1u64; nnames];
-            let mut writes = many_merge_frags
+            let writes = many_merge_frags
                 .then(|| initial_table_capacity.iter().map(|&n| Vec::with_capacity(n)).collect::<Vec<_>>());
             let inputs = ShardInputs {
                 tables: &frag_table_sections,
@@ -765,20 +795,16 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
                 names: &sec_ni,
                 aligns: &sec_align,
             };
-            if long_compare {
-                let mut merge = HashedMerge {
-                    tables: &mut long_tables,
-                    data: &merge_data,
-                    results: &results,
-                    writes: writes.as_mut(),
-                    hashed2,
-                };
-                merge_shard(sh, inputs, &mut local, &mut aligns, &mut merge);
-            } else {
+            let writes = if long_compare {
                 let mut merge =
-                    ExactMerge { tables: &mut tables, data: &merge_data, results: &exact, writes: writes.as_mut() };
+                    HashedMerge { tables: long_tables, data: &merge_data, results: &results, writes, hashed2 };
                 merge_shard(sh, inputs, &mut local, &mut aligns, &mut merge);
-            }
+                merge.writes
+            } else {
+                let mut merge = ExactMerge { tables, data: &merge_data, results: &exact, writes };
+                merge_shard(sh, inputs, &mut local, &mut aligns, &mut merge);
+                merge.writes
+            };
             ShardDedup { sizes: local, aligns, writes }
         })
         .collect();
@@ -794,10 +820,8 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
         result_start = vec![0];
         (frag_tables, Vec::new(), vec![false; frag_table_sections.len()])
     } else {
-        for shard in &shards {
-            if shard.sizes.iter().any(|&size| size > u64::from(DEDUP_OWNED)) {
-                anyhow::bail!("a merged section shard is larger than 2 GiB");
-            }
+        if shards.iter().any(|shard| shard.sizes.iter().any(|&size| size > u64::from(DEDUP_OWNED))) {
+            anyhow::bail!("a merged section shard is larger than 2 GiB");
         }
         let results: Vec<u32> = results.into_iter().map(AtomicU32::into_inner).collect();
         // Section GC reads the tables of allocated names. The others (debug

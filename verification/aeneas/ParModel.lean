@@ -266,6 +266,22 @@ def rayon.range.IterUsize.Insts.RayonIterIndexedParallelIteratorUsize :
     rayon.iter.IndexedParallelIterator (rayon.range.Iter Std.Usize) Std.Usize :=
   ⟨rayon.range.IterUsize.Insts.RayonIterParallelIteratorUsize⟩
 
+/-- The integer types whose ranges run in parallel. Some translations name the type apart from the range. -/
+structure rayon.range.Integer (T : Type) where
+  items : core.ops.range.Range T → List T
+
+def Usize.Insts.RayonRangePrivateRangeInteger : rayon.range.Integer Std.Usize := ⟨rayon.range.IterUsize.items⟩
+
+def rayon.range.Iter.Insts.RayonIterParallelIterator {T : Type} (inst : rayon.range.Integer T) :
+    rayon.iter.ParallelIterator (rayon.range.Iter T) T where
+  drive i := ok (.of i.par (inst.items i.range))
+
+def core.ops.range.Range.Insts.RayonIterIntoParallelIteratorIterClause0_Item {T : Type}
+    (inst : rayon.iter.ParallelIterator (rayon.range.Iter T) T) :
+    rayon.iter.IntoParallelIterator (core.ops.range.Range T) (rayon.range.Iter T) T where
+  ParallelIteratorInst := inst
+  into_par_iter par r := ok ⟨par,r⟩
+
 def SharedDataSlice.Insts.RayonIterIntoParallelIteratorIterSharedDataT (T : Type) :
     rayon.iter.IntoParallelIterator (Slice T) (rayon.slice.Iter T) T where
   ParallelIteratorInst := rayon.slice.Iter.Insts.RayonIterParallelIteratorSharedDataT T

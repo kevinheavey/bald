@@ -2655,8 +2655,14 @@ functions of nine crates together, since one table passes through all of them.
   scan of Bald's file cuts the part in the reference's edited copy.
 - [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
   table of each output name has every fragment where its result says. This holds for any table whose steps are
-  `Honest`. The two that Bald uses hold `hashbrown`'s table and lists of borrowed bytes, so they are modeled in Lean
-  (`exactMerge`, `hashedMerge`).
+  `Honest`. [MergeReal](../verification/aeneas/MergeReal.lean): the two that Bald uses, `ExactMerge` and `HashedMerge`, are. The model of
+  `hashbrown`'s table is a list of entries, and a lookup may give any of them that fits.
+- [MergeDeduped](../verification/aeneas/MergeDeduped.lean): `dedup_named`, which is `dedup_frags` after the names are known. If it returns a result, all
+  its shards have merged all tables, each from empty tables and with the limits that `countable` checks (`named_sound`).
+  [MergeNamed](../verification/aeneas/MergeNamed.lean) has one shard and [MergeJoined](../verification/aeneas/MergeJoined.lean) the parallel maps around it.
+  [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean): each row of a table has the place where its shard keeps the same bytes. This
+  holds for tables that compare bytes (`exact_named`) and for those that hash, whether they are expanded here or by `finish_merge_dedup` (`hashed_named`).
+  `NamesFit` says what this needs from `merge_names`. It is not proved that `dedup_named` returns.
 - These functions also return, on what the stage gives them. For the scan, the sort and the class tables the theorems above say so.
   [MergeProbe](../verification/aeneas/MergeProbe.lean) proves that a probe of the hash table ends, since a free slot is always left,
   and [MergeDedupEnds](../verification/aeneas/MergeDedupEnds.lean), [MergeExactEnds](../verification/aeneas/MergeExactEnds.lean),
@@ -2694,6 +2700,8 @@ The Rust was changed for this. Whole links run about as many instructions as bef
   The runs are in an array, not a vector, so the loop checks one bound less. The sort runs 4% fewer instructions than before the change.
 - The closure of `scan_group` is a method of a small struct (`Recorder`). The scan runs 3% fewer instructions.
 - The table for giant links has no lifetime any more. It never held a borrow, and Aeneas rejects a slice of tables that have one.
+- `dedup_frags` calls `dedup_named` after `merge_names`. The closure of a shard owns its tables and gets the writes back, because Aeneas rejects a
+  struct that borrows them. `ExactMerge` and `HashedMerge` choose the loop with an `if` instead of a function pointer. This costs nothing: six links ran 0.002% to 0.018% fewer instructions.
 - `LinkStorage` has methods for what `with_arena` closures did, and `in_order` returns a struct instead of a closure.
 
 `seconds` in a catalog entry is the time that a crate added to its CI job in a measured run. Only crates with much slower

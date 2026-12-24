@@ -38,11 +38,46 @@ pub trait SectionMerge {
     ) -> u64;
 }
 
+#[inline(always)]
+fn merge_exact<'link>(
+    own: (&[FragScan], &[LongFrag]),
+    data: &'link [u8],
+    table: &mut HashTable<DedupEntry<'link>>,
+    results: &[ExactResult],
+    align: u64,
+    end: &mut u64,
+    writes: Option<&mut Vec<MergeWrite<'link>>>,
+) {
+    if align == 1 {
+        dedup_fragment_slice::<false>(own, data, table, results, align, end, writes);
+    } else {
+        dedup_fragment_slice::<true>(own, data, table, results, align, end, writes);
+    }
+}
+
+#[inline(always)]
+fn merge_hashed<'link>(
+    own: (&[FragScan], &[LongFrag]),
+    data: &'link [u8],
+    table: &mut LongTable,
+    results: &[AtomicU32],
+    (align, hashed2): (u64, bool),
+    end: &mut u64,
+    writes: Option<&mut Vec<MergeWrite<'link>>>,
+) {
+    match (align == 1, hashed2) {
+        (true, true) => dedup_fragment_slice_long::<false, true>(own, data, table, results, align, end, writes),
+        (true, false) => dedup_fragment_slice_long::<false, false>(own, data, table, results, align, end, writes),
+        (false, true) => dedup_fragment_slice_long::<true, true>(own, data, table, results, align, end, writes),
+        (false, false) => dedup_fragment_slice_long::<true, false>(own, data, table, results, align, end, writes),
+    }
+}
+
 pub struct ExactMerge<'a, 'link> {
-    pub tables: &'a mut [HashTable<DedupEntry<'link>>],
+    pub tables: Vec<HashTable<DedupEntry<'link>>>,
     pub data: &'a [&'link [u8]],
     pub results: &'a [ExactResult],
-    pub writes: Option<&'a mut Vec<Vec<MergeWrite<'link>>>>,
+    pub writes: Option<Vec<Vec<MergeWrite<'link>>>>,
 }
 
 impl<'link> SectionMerge for ExactMerge<'_, 'link> {
@@ -57,18 +92,20 @@ impl<'link> SectionMerge for ExactMerge<'_, 'link> {
         mut end: u64,
     ) -> u64 {
         let results = &self.results[start..][..own.0.len()];
-        let writes = self.writes.as_mut().map(|writes| &mut writes[name]);
-        let merge = if align == 1 { dedup_fragment_slice::<false> } else { dedup_fragment_slice::<true> };
-        merge(own, self.data[section], &mut self.tables[name], results, align, &mut end, writes);
+        let (data, table) = (self.data[section], &mut self.tables[name]);
+        match &mut self.writes {
+            Some(writes) => merge_exact(own, data, table, results, align, &mut end, Some(&mut writes[name])),
+            None => merge_exact(own, data, table, results, align, &mut end, None),
+        }
         end
     }
 }
 
 pub struct HashedMerge<'a, 'link> {
-    pub tables: &'a mut [LongTable],
+    pub tables: Vec<LongTable>,
     pub data: &'a [&'link [u8]],
     pub results: &'a [AtomicU32],
-    pub writes: Option<&'a mut Vec<Vec<MergeWrite<'link>>>>,
+    pub writes: Option<Vec<Vec<MergeWrite<'link>>>>,
     /// The scans recorded each fragment's second hash.
     pub hashed2: bool,
 }
@@ -85,14 +122,13 @@ impl<'link> SectionMerge for HashedMerge<'_, 'link> {
         mut end: u64,
     ) -> u64 {
         let results = &self.results[start..][..own.0.len()];
-        let writes = self.writes.as_mut().map(|writes| &mut writes[name]);
-        let merge = match (align == 1, self.hashed2) {
-            (true, true) => dedup_fragment_slice_long::<false, true>,
-            (true, false) => dedup_fragment_slice_long::<false, false>,
-            (false, true) => dedup_fragment_slice_long::<true, true>,
-            (false, false) => dedup_fragment_slice_long::<true, false>,
-        };
-        merge(own, self.data[section], &mut self.tables[name], results, align, &mut end, writes);
+        let (data, table) = (self.data[section], &mut self.tables[name]);
+        match &mut self.writes {
+            Some(writes) => {
+                merge_hashed(own, data, table, results, (align, self.hashed2), &mut end, Some(&mut writes[name]))
+            }
+            None => merge_hashed(own, data, table, results, (align, self.hashed2), &mut end, None),
+        }
         end
     }
 }
@@ -112,7 +148,7 @@ pub fn result_starts<const OFFSETS: usize>(tables: &[MergeInputId], scans: &[Sca
 
 /// A section's fragments in shard `sh`, its long ones, and where the shard starts among its fragments.
 #[inline(always)]
-fn shard_part<'link, const OFFSETS: usize>(
+pub fn shard_part<'link, const OFFSETS: usize>(
     scans: &[ScanSec<'link, OFFSETS>],
     section: usize,
     sh: usize,

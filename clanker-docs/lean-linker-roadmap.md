@@ -620,7 +620,9 @@ are about single functions. Stream 84 should remove the last of these:
 - Each result is stored once, by one worker, and read after the shards have joined. On the grouped route the rows go through
   `SharedMut`, and [places_apart](../verification/aeneas/MergeGroups.lean) proves that no two fragments share a slot.
 - `fill_all` in `bald-layout-bin-merge-parts` cuts the records with `split_at_mut` by shard and then by part, as its model does.
-- `dedup_frags` gives the shards good scans of its own sections, and each table is made or rebased for its own section.
+- In `dedup_named`, a result word is what its writer stores (`hashed_words`, `exact_words`), an estimate of a table's size only sizes it, and the model
+  leaves out the writes that are recorded for the output (`merge_hashed`, `merge_exact`).
+- `dedup_frags` calls `merge_names` and then `dedup_named`, with its own sections in both.
 - `finish_merge_dedup` calls `names_of_outputs`, `place_names`, `bases_in` and `rebase` in this order, with these shards and its output
   sections, and later steps only make the sections larger. [names_of_placed and rests_of_names](../verification/aeneas/MergeStageNames.lean) prove the rest.
 - On the grouped route, `room` returns as many records as it is asked for, `scan_reusing` gives each range of
@@ -1213,9 +1215,10 @@ These are proved about the functions. Bald never removes single fragments.
 **Next**
 - Prove the fields of `Computed`. `rests_of_names` in [MergeStageNames](../verification/aeneas/MergeStageNames.lean) proves `rests` for a whole link
   and both routes. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `rested_of_section` lead there from
-  `merge_shard_sound`. What is left is that `dedup_frags` and `finish_merge_dedup` call the
-  proved functions as these theorems expect. Aeneas still rejects `dedup_frags`
-  ("Cannot join a value borrowed from inside another shared borrow").
+  `merge_shard_sound`, and `exact_named` and `hashed_named` in [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean) give the rows
+  of every table that `dedup_named` makes. What is left is `merge_names` before it, which has to
+  give what `NamesFit` asks for, and `finish_merge_dedup` after it. Aeneas rejects both: `merge_names` collects an iterator into a `Result` and
+  compares raw pointers, and `finish_merge_dedup` uses `ParIteratorExt`, whose methods return `impl Fn`.
 - For `tables`, `tables_of_accepted` needs only that a row names a table of the list, and that the section has the flags of an accepted one. For
   `cut`, `cut_of_scan` in [MergeStageCut](../verification/aeneas/MergeStageCut.lean) leads from the scan of a section in Bald's file to
   the reference's part in its edited copy, if `is_mergeable` accepts the section and `stored` in `bald-input-types` reads it.
@@ -1234,8 +1237,9 @@ These are proved about the functions. Bald never removes single fragments.
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.
   `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid` (84b).
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array
-  of results (`every_shard_ends`, with `exact_fills` or `hashed_fills`). What is left is that `dedup_frags` gives the shards what
-  this asks for (`Within`): the good scans of its sections, and `countable` for all of them. For tables that hash, `new_open` shows
+  of results (`every_shard_ends`, with `exact_fills` or `hashed_fills`). `named_sound` proves that `dedup_named` gives the shards
+  what this asks for (`Within`). What is left is that `dedup_named` itself returns: `every_shard_ends` is about the simpler merges `exactMerge` and `hashedMerge`, and
+  the words that it finds have to be the ones that the model of a result gives. For tables that hash, `new_open` shows
   that a new one takes all fragments. For `hashbrown` tables this is assumed.
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
