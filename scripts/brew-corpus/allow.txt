@@ -40,4 +40,5 @@ dl.google.com
 static.rust-lang.org
 deps.files.ghostty.org
 mise-versions.jdx.dev
+huggingface.co
 us.aws.cdn.hf.co

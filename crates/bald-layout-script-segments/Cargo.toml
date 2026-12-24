@@ -22,7 +22,6 @@ bald-elf-types.workspace = true
 bald-error.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true
-bald-layout-builtin-segments.workspace = true
 bald-layout-script-output.workspace = true
 bald-layout-script-state.workspace = true
 bald-script-sections.workspace = true

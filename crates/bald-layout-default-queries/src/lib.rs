@@ -124,17 +124,6 @@ pub fn data_ends(
     Some((edata, image_end.map_or(edata, |s| s.addr + s.size)))
 }
 
-/// Where the byte at `address` lies in the file, if a section has one there.
-pub fn file_offset(
-    outputs: &[bald_layout_merge_types::OutputSection],
-    address: u64,
-) -> Option<bald_address_domains::FileOffset> {
-    outputs
-        .iter()
-        .find(|s| s.flags & SHF_ALLOC != 0 && !s.is_nobits() && s.addr <= address && address < s.addr + s.size)
-        .map(|s| s.offset + (address - s.addr))
-}
-
 /// GNU omits empty explicitly placed outputs from LOADs, but their input
 /// symbols and relocations still use the requested section address.
 #[cold]

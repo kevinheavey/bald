@@ -168,10 +168,6 @@ structure Computed (τ : Type) [bald_layout_bin_merge_dedup.Foreign τ] (s : Sec
       (∃ o, s.outputs[fr.output.val]? = some o ∧ q.bases sh + q.tops sh ≤ o.size.val ∧ max 1 p.alignment ∣ max 1 o.align.val ∧
         Shown t.job.parts p o.flags.val ∧ o.sh_type.val ≠ 8) ∧
       ∃ r ∈ s.pools fr.output.val, r.1 ≤ q.bases sh ∧ q.bases sh + q.tops sh ≤ r.1 + r.2
-  /-- No address points past the end of a merged section. -/
-  inside : ∀ q ∈ t.job.parts ++ t.tls, ∀ a ∈ q.block.sites, ∀ d, a.key.bind (oracle t.job.source.input) = some d →
-    a.kind.isSize = false → ∀ p ∈ t.job.parts, p.block.id = d.sectionId → (∃ fr, HasTable s m p.block.id fr) →
-      ∃ n ≤ p.size, Entities.offset a d = some n
 
 theorem CutUp.length {p : Part} {fr : Fragments} {data st hash2} (h : CutUp p fr data st hash2) {k : Nat} {f : FragStage}
     (at_ : st[k]? = some f) : (fragment data st k f).length = f.len.val := by
@@ -201,7 +197,8 @@ theorem CutUp.row {p : Part} {fr : Fragments} {data st hash2} (h : CutUp p fr da
   cases here'
   exact ⟨k,_,at_,here,length⟩
 
-theorem tables_of_computed {s : Sections} {m : Match} {t : Target} (c : Computed τ s m t) : MergeTables s m t := by
+theorem tables_of_computed {s : Sections} {m : Match} {t : Target} (c : Computed τ s m t) (tidy : ¬Strays s m t) :
+    MergeTables s m t := by
   have table (p : Part) (mp : p ∈ t.job.parts) (fr : Fragments) (has : HasTable s m p.block.id fr) : MergeTable s m p fr :=
     ⟨has,(c.cut p mp fr has).some_,(c.cut p mp fr has).tiles,(c.cut p mp fr has).units⟩
   refine ⟨fun p mp file sec pl n lt id_ pl_ map_ => ?_,fun p mp fr mt row mr => ?_,fun p mp q mq fr fr' mt mt' same row mr row' mr' => ?_,
@@ -230,14 +227,15 @@ theorem tables_of_computed {s : Sections} {m : Match} {t : Target} (c : Computed
     · exact .inr (.inl h)
     · exact .inr (.inr ⟨h,by rw [cut.content at_ here,cut'.content at' here',bytes]⟩)
   · obtain ⟨fr,mt⟩ := has
-    exact c.inside q mq a ma d def_ size_ p mp id_ ⟨fr,mt.here⟩
+    by_contra out
+    exact tidy ⟨q,mq,a,ma,d,def_,size_,p,mp,id_,⟨fr,mt.here⟩,out⟩
 
 /-- Stage 84 for every target, from how the proved functions are used. -/
 theorem merged_of_computed {d : Demand} {s : Sections} {m : Match} {t : Target} {ids : List Nat} (selects : Selects d t)
-    (scanned : Scanned t) (c : Computed τ s m t) (b : Binding σ) (mixes : Mixes t ids) (joined : List Nat)
+    (scanned : Scanned t) (tidy : ¬Strays s m t) (c : Computed τ s m t) (b : Binding σ) (mixes : Mixes t ids) (joined : List Nat)
     (place : Nat → Nat × Nat) : ∃ g : Plan, g.stored = ids ∧ (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) ∧ Merged s m b t g ∧
       Seated s m t g :=
-  merged_of_tables (sited selects) (tables_of_computed c) scanned b mixes joined place
+  merged_of_tables (sited selects) (tables_of_computed c tidy) scanned b mixes joined place
 
 #print axioms tables_of_computed
 #print axioms merged_of_computed

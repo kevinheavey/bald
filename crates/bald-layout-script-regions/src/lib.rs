@@ -377,8 +377,8 @@ fn new_load(
         |policy| policy.breaks(previous.perm_for(true), output.perm_for(true)),
     ) || !(output.is_nobits() && output.flags & bald_elf_types::SHF_TLS != 0)
         && relro.is_some_and(|now| {
-            bald_layout_builtin_segments::in_relro_for(previous, now, true)
-                != bald_layout_builtin_segments::in_relro_for(output, now, true)
+            bald_layout_builtin_step::relro::in_relro_for(previous, now, true)
+                != bald_layout_builtin_step::relro::in_relro_for(output, now, true)
         })
 }
 
@@ -453,7 +453,7 @@ fn clobbers(
     };
     let output = &outputs[section];
     let (lead, next) = (previous.perm_for(true), output.perm_for(true));
-    let in_relro = |o, now| bald_layout_builtin_segments::in_relro_for(o, now, true);
+    let in_relro = |o, now| bald_layout_builtin_step::relro::in_relro_for(o, now, true);
     let relro = lld.relro.is_some_and(|now| {
         in_relro(previous, now)
             && (inputs.layout.order.iter())

@@ -88,26 +88,31 @@ theorem inputs_complete (ok : Correct s) {files args d} (clear : s.Clear files a
     (ok.live.complete files args d x xs _ m us b asks plain read fourth one two three four linked)
   exact .inl ⟨⟨x,us,b,live⟩,by simp [Stages.inputs,first,second,third,fourth,fifth]⟩
 
-/-- Every target has a plan in Bald's sections. -/
+/-- Every target has a plan in Bald's sections, if no field uses an address outside of a merged section. -/
 theorem planned (ok : Correct s) {files args d xs raw m p n sizes o t}
     (u : Understood s files args d xs raw m p) (linked : Linked files args) (scan : s.scan p = some n)
-    (unwind : s.unwind p = some sizes) (arrange : s.arrange p n sizes = some o) (chosen : Selects d t) :
+    (unwind : s.unwind p = some sizes) (arrange : s.arrange p n sizes = some o) (chosen : Selects d t)
+    (tidy : ¬Strays o m t) :
     ∃ g, Planned d raw m p sizes o t g := by
   have knows := u.knows chosen
   have scanned := chosen.scanned u.asks
   obtain ⟨stored,joined,place,mixes,whole⟩ :=
     ok.arrange.whole files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned
   obtain ⟨g,store,same,merged⟩ :=
-    ok.arrange.entries files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned stored joined place mixes
+    ok.arrange.entries files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned tidy stored joined place mixes
   exact ⟨g,knows,scanned,whole g store same merged,merged⟩
 
 theorem assigned (ok : Correct s) {files args d xs raw m p n sizes o a}
     (u : Understood s files args d xs raw m p) (linked : Linked files args) (scan : s.scan p = some n)
     (unwind : s.unwind p = some sizes) (arrange : s.arrange p n sizes = some o) (assign : s.assign p o = some a) :
-    ∃ t g, Placed s files args d xs raw m p sizes o a t g := by
+    (∃ t g, Placed s files args d xs raw m p sizes o a t g) ∨
+      (LinkReference.Equivalence.Unmergeable d ∧ ∀ old, s.apply p o a old = none) := by
   obtain ⟨t,chosen,sound⟩ := ok.assign.sound files args d xs raw m p n sizes o a u linked scan unwind arrange assign
-  obtain ⟨g,plan⟩ := planned ok u linked scan unwind arrange chosen
-  exact ⟨t,g,u,linked,⟨n,scan,unwind,arrange,assign⟩,plan,sound g plan⟩
+  by_cases strays : Strays o m t
+  · exact .inr (ok.arrange.strays files args d xs raw m p n sizes o a u linked scan unwind arrange assign t (u.knows chosen)
+      (chosen.scanned u.asks) strays)
+  obtain ⟨g,plan⟩ := planned ok u linked scan unwind arrange chosen strays
+  exact .inl ⟨t,g,u,linked,⟨n,scan,unwind,arrange,assign⟩,plan,sound g plan⟩
 
 theorem Planned.plain {files args d xs raw m p sizes o t g} (u : Understood s files args d xs raw m p)
     (h : Planned d raw m p sizes o t g) : t.job.options.script = none :=
@@ -241,7 +246,8 @@ theorem join (ok : Correct s) : LinkReference.Equivalence.EquivalentIf s.Clear s
     obtain ⟨o,arrange⟩ := Option.isSome_iff_exists.mp some_
     obtain ⟨a,assign⟩ := Option.isSome_iff_exists.mp
       (ok.assign.complete files args d xs raw m p n sizes o u linked scan unwind arrange)
-    obtain ⟨t,g,placed⟩ := assigned ok u linked scan unwind arrange assign
+    rcases assigned ok u linked scan unwind arrange assign with ⟨t,g,placed⟩ | bad
+    case inr => exact .inr (.inr (.inl bad.1))
     obtain ⟨k,extent,room_⟩ := ok.headers.extent files args d xs raw m p sizes o a t g placed
     have room0 : a.finish ≤ (zeros k).size := by rwa [zeros_size]
     rcases ok.apply.complete files args d xs raw m p sizes o a t g (zeros k) placed room0 with some_ | far
@@ -276,8 +282,12 @@ theorem join (ok : Correct s) : LinkReference.Equivalence.EquivalentIf s.Clear s
     simp only [Stages.link,Option.bind_eq_bind,Option.bind_eq_some_iff] at right
     obtain ⟨p,ran,n,scan,sizes,unwind,o,arrange,a,assign,wrote⟩ := right
     obtain ⟨xs,raw,m,u,_⟩ := understood ok clear asks (readable_of asks linked) ran
-    obtain ⟨t,g,placed⟩ := assigned ok u linked scan unwind arrange assign
-    exact meets ok placed wrote
+    rcases assigned ok u linked scan unwind arrange assign with ⟨t,g,placed⟩ | ⟨_,none_⟩
+    · exact meets ok placed wrote
+    · simp only [Stages.write,Option.bind_eq_bind,Option.bind_eq_some_iff] at wrote
+      obtain ⟨_,_,_,first,_⟩ := wrote
+      rw [none_] at first
+      cases first
 
 #print axioms join
 end BaldStage

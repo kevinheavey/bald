@@ -127,6 +127,17 @@ structure Arranged (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b
 
 /-! ## Stage 84: merged strings and constants -/
 
+/-- Bald reads the place of this part from a table. -/
+def HasTable (s : Sections) (m : Match) (id : Nat) (fr : Fragments) : Prop :=
+  ∃ file sec p n, file < m.slots.length ∧ id = m.section file sec ∧ s.placements file sec = some p ∧
+    p.checked_merge_map = .ok (some n) ∧ s.merges[n.val]? = some fr
+
+/-- A field uses an address before or behind a merged section. No string is there, so no plan with
+divided sections can say what it means. The reference and GNU ld link this, and Bald and LLD refuse it. -/
+def Strays (s : Sections) (m : Match) (t : Target) : Prop :=
+  ∃ q ∈ t.job.parts ++ t.tls, ∃ a ∈ q.block.sites, ∃ d, a.key.bind (oracle t.job.source.input) = some d ∧ a.kind.isSize = false ∧
+    ∃ p ∈ t.job.parts, p.block.id = d.sectionId ∧ (∃ fr, HasTable s m p.block.id fr) ∧ ¬∃ n ≤ p.size, Entities.offset a d = some n
+
 /-- The same byte at the same place. -/
 def SameByte (g : Plan) (ps : List Part) (a c : Site) : Prop :=
   a = c ∨ ((∃ p ∈ ps, 0 < p.size ∧ p.block.id = a.owner) ∧ (∃ q ∈ ps, 0 < q.size ∧ q.block.id = c.owner) ∧

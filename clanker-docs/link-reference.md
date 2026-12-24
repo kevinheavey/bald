@@ -127,7 +127,7 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
 * Acceptance cannot be equal. The reference refuses some working programs, for
   example without an entry point. Bald can also refuse where the reference
   succeeds, if a 16-bit field reaches its target only in the reference's order of
-  sections, or if a program with an unwind index may take 2 GiB or more with padding (`Wide`, a case of `Crowded`).
+  sections, or if a program with an unwind index or unwind records may take 2 GiB or more with padding (`Wide`, a case of `Crowded`).
   It also refuses uses past the end of a mergeable section and
   merged strings next to gigabytes of other data. LLD refuses writable ones and
   strings without a terminator, too (`Unmergeable`).
@@ -146,7 +146,7 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   is for, and any value that serves the purpose will do. For example,
   `__bss_start` lies between the initialized and the zero-filled data.
 * Only GNU ld and the reference define `__etext`, so `Asks` leaves out its users.
-  It also leaves out `--icf`, where each linker picks its own folds, and options
+  It also leaves out `--icf`, where each linker picks its own folds, `--wrap`, and options
   that only one of the two knows (`unshared`).
 * GNU ld and Bald pool a mergeable section `x` also between `__start_x` and `__stop_x`,
   so the range is shorter than in the reference. `Asks` leaves such names out (`Unpooled`).
@@ -307,6 +307,8 @@ versions were wrong, and the same cases can come up in the proofs:
 * `Scanned` left out the fields of thread-local data. `Crowded` and 84 need them.
 * `Addressed` said nothing about the output sections for unwind records and their index, so nothing placed them in
   loads (`Framed`). `UnwindClaim.complete` promised to write distances of 32 bits in a program of any size (`Wide`).
+  It did so for a link without an index, too. The reference then leaves the records out, while Bald and GNU ld keep them and
+  refuse a program where one cannot reach its code.
 * `HeaderClaim` said nothing about the old contents of the note for a build ID. Bald writes only the header of
   the note, so the ID is zero at first because the file is new (`Blank`).
 * 89 compares the note with the one that the reference links, but no claim said what is in that object.
@@ -324,7 +326,10 @@ versions were wrong, and the same cases can come up in the proofs:
   of `.eh_frame`, whose repeated CIEs are merged, and of code with relocations, where TLS accesses get shorter. Each edit of the
   reference checks this on its own result, so [prepared_moved](../verification/LinkReferenceMoved.lean) proves it for all of them. A test there runs the check on a
   GCC object, and it passed for 2,240 objects of glibc and of C++ programs. A link takes 1% longer.
-  With `--wrap` the reference checks only the sections, because symbols are added behind the others and joined. `prepared_moved` leaves those links out.
+  With `--wrap` the reference checks only the sections, because symbols are added behind the others and joined. `prepared_moved` leaves those links out, and so does `Asks`.
+* `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
+  8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald
+  refuses it, but only when it applies relocations. These links are now a case of their own (`Strays`, `ArrangeClaim.strays`).
 * The reference padded the note for an ID such as `0xabcd` to a multiple of four bytes, so 83 could not give it
   room in Bald's section. Bald, GNU ld and LLD do not pad it, and now the reference does not either. A static
   link with such an ID uses the stages of `SystemLink`, so the claims are not about it.
@@ -360,6 +365,7 @@ functions of Bald have a theorem, for any input:
 | `terminator_edges` | [terminator_exact](../verification/aeneas/FrameEdges.lean) | A zero terminator pins its section if a relocation in it has an edge, and gives those edges |
 | `scan_section` | [section_exact](../verification/aeneas/ScanSection.lean) | The whole scan of a section adds what the parts above say, from the section's own table and data, and nothing else. `.eh_frame` gets its relocations in the order of their offsets. Each global that an edge names is noted as referenced, so it has a slot. The lookups of table and data and the sort are assumptions, in `Under`. Which personalities LLD mode keeps is left open |
 | `scan_sections` | [sections_exact](../verification/aeneas/FileScan.lean) | The scan of a file's sections gives each section a row with its edges and adds the rest to tables of the file, for a sink that keeps what it is told (`Files`) |
+| `scan_chunk` | [chunk_exact](../verification/aeneas/ChunkTables.lean), [sections_sim](../verification/aeneas/SinkSimulation.lean) | The chunk of a parallel scan holds what `sections_exact` says of its sections. Two sinks that stay related under every call stay related under the scan |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
@@ -373,26 +379,29 @@ functions of Bald have a theorem, for any input:
 | `expand_live_dependents` | [one_pass](../verification/aeneas/UnwindPass.lean) | A pass over the conditional edges reports each change |
 | `fixpoint`, the whole of `fde_fixpoint` | [fixpoint_exact](../verification/aeneas/ConditionalEdges.lean), with [settle_exact and chase_exact](../verification/aeneas/ChaseWaiting.lean) | From marks whose ordinary edges are all followed, it marks exactly what the marked sections reach along ordinary and conditional edges. The parallel parts are assumptions, in `Together` |
 | `follow_group`, `follow_shared`, `waiting_records` | [follow_group_exact, follow_shared_exact, waiting_exact, finish_exact](../verification/aeneas/ChaseSteps.lean) | One step over the records of a group marks what its live functions keep alive. The table of the chase has each record whose function is not live, so the end of `fixpoint` follows every edge |
-| `mark_late`, the end of `gc_finish` | [mark_late_exact, least_reached](../verification/aeneas/LateMarks.lean) | The last marking gives the least set that holds the marked sections and the late roots, is closed under the edges, and holds what kept metadata names. That is what they reach, if each kept metadata section names its targets like edges |
+| `mark_late`, the end of `finish_marks` | [mark_late_exact, least_reached](../verification/aeneas/LateMarks.lean) | The last marking gives the least set that holds the marked sections and the late roots, is closed under the edges, and holds what kept metadata names. That is what they reach, if each kept metadata section names its targets like edges |
 | `mark_roots` | [mark_roots_exact](../verification/aeneas/RootMarks.lean) | The pinned sections that `Pins::is_root` accepts and the late roots are marked, no others, and each new one is on the worklist |
 | `Threads::follow_groups`, `drain_pre` | [groups_went, drain_went](../verification/aeneas/GroupThreads.lean) | A model of the threads, not the shipped code: in any interleaving they give what `Together` assumes, also if a load misses new marks |
 | `Activation` | [answers_live, answers_mark, answers_expand](../verification/aeneas/SharedMarks.lean) | The atomic marks answer as the fixpoint's theorems assume, in a memory that holds exactly the marks so far |
-| `gc_early`, `gc_drain` and `gc_finish` | [marking_exact](../verification/aeneas/MarkOrder.lean) | Their parts in order, written out by hand in `marking`: the marks at the end are the least set that holds the early and the late roots, is closed under the edges, and holds what kept metadata names |
+| `finish_marks`, the marking in `gc_finish`, after that of `gc_early` and `gc_drain` | [marking_exact](../verification/aeneas/MarkOrder.lean) | The marks at the end are the least set that holds the early and the late roots, is closed under the edges, and holds what kept metadata names. The calls before `finish_marks` are written out by hand in `marking`: three lists of roots, a drain and the fixpoint |
+| `named_roots` | [names_exact](../verification/aeneas/NamedRoots.lean) | The names of the entry, of `-u` and of `DT_INIT` and `DT_FINI` add the section that defines each and what a marker of this name selects, and nothing else. That `NamedSections` looks these up is by reading |
+| `marker_group` | [marker_exact, armed_exact](../verification/aeneas/MarkerGroup.lean) | A section keeps another one for a marker exactly if it refers to the marker and the marker selects the other. With the groups of the unwind records this meets what the fixpoint assumes (`Armed`) |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* That `Writers` and `Chunk` in `bald-gc-pre` and `bald-gc-section-scan` keep what they are told, that `file_pre` hands them all
-  sections in order, and that `replay` joins the chunks of a parallel scan. Aeneas rejects a bounds check on a slice behind a `&mut` field in
-  `Writers`. `assemble` and `prepare_gc` hand on the tables of each file.
-* `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.
+* That `Writers` in `bald-gc-pre` keeps what it is told, as `Chunk` does. Aeneas rejects a bounds check on a slice behind a `&mut` field.
+  Also that `file_pre` hands it all sections in order, that `replay` joins the chunks of a parallel scan, and that `assemble` and
+  `prepare_gc` hand on the tables of each file. `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.
 * That `follow_groups` and `drain_pre` start threads that take the steps of these models, that an atomic operation keeps the
   mark that it sets, and that the parallel sort of the waiting records sorts them. Aeneas does not show them, so they are
   [listed](lean-linker-roadmap.md#stream-10-rust-equivalence) as assumptions.
 * That `LateMarks::mark_named` marks what kept metadata names, and that `Pins::is_root` asks what its theorem assumes.
 * Which globals are markers: `defined_markers` in `StartStop`.
-* That `gc_early`, `gc_drain` and `gc_finish` do what `marking` says, and that `arm_fdes` calls `arm_records` for each group of each file. [A harness](dyn-gc.md) compares
-  their marks with the reference on 20 links.
+* That `prepare_gc`, `gc_early` and `gc_drain` make the calls before `finish_marks` in `marking`, that `gnu_frame_roots` gives
+  the functions of FDEs whose symbol the input leaves undefined, and that `arm_fdes` calls `arm_records` for each group of each
+  file. `marking` leaves out scripts whose aliases redirect edges (`alias_edges`). [A harness](dyn-gc.md) compares their marks with
+  the reference on 20 links.
 * The driver can start marking before all names are bound (`Faithful.overlap` in
   [LinkRoutes](../verification/LinkRoutes.lean)). [tables_agree](../verification/aeneas/SameTargets.lean) shows that both
   markings see the same edges if later steps change neither the global of a symbol nor the section of a global, and

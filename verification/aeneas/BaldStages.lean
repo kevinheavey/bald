@@ -209,9 +209,14 @@ structure ArrangeClaim (s : Stages σ) : Prop where
           Arranged d sizes o m p.binding t g
   entries : ∀ files args d xs raw m p n sizes o, Understood s files args d xs raw m p →
     Linked files args → s.scan p = some n → s.unwind p = some sizes → s.arrange p n sizes = some o →
-    ∀ t, Knows p.settings d raw p.files m p.binding p.live t → Scanned t →
+    ∀ t, Knows p.settings d raw p.files m p.binding p.live t → Scanned t → ¬Strays o m t →
       ∀ (stored joined : List Nat) (place : Nat → Nat × Nat), Mixes t stored → ∃ g : Plan, g.stored = stored ∧
         (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) ∧ Merged o m p.binding t g
+  /-- Bald sees such an address only when it applies relocations. -/
+  strays : ∀ files args d xs raw m p n sizes o a, Understood s files args d xs raw m p →
+    Linked files args → s.scan p = some n → s.unwind p = some sizes → s.arrange p n sizes = some o → s.assign p o = some a →
+    ∀ t, Knows p.settings d raw p.files m p.binding p.live t → Scanned t → Strays o m t →
+      Equivalence.Unmergeable d ∧ ∀ old, s.apply p o a old = none
   complete : ∀ files args d xs raw m p n sizes, Understood s files args d xs raw m p →
     Linked files args → s.scan p = some n → s.unwind p = some sizes →
     (s.arrange p n sizes).isSome ∨ Equivalence.Unmergeable d

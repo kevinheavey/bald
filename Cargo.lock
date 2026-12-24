@@ -7829,6 +7829,7 @@ dependencies = [
  "bald-layout-bin-names",
  "bald-layout-builtin-reuse",
  "bald-layout-builtin-segments",
+ "bald-layout-builtin-step",
  "bald-layout-control",
  "bald-layout-default-queries",
  "bald-layout-insert-contract",
@@ -8030,6 +8031,7 @@ dependencies = [
  "bald-elf-types",
  "bald-layout-builtin-order",
  "bald-layout-builtin-segments",
+ "bald-layout-builtin-step",
  "bald-layout-control",
  "bald-layout-gnu-notes",
  "bald-layout-merge-types",
@@ -8064,6 +8066,7 @@ dependencies = [
  "bald-layout-bin-types",
  "bald-layout-builtin-reuse",
  "bald-layout-builtin-segments",
+ "bald-layout-builtin-step",
  "bald-layout-control",
  "bald-layout-default-queries",
  "bald-layout-dyn",
@@ -8842,6 +8845,7 @@ dependencies = [
  "bald-arithmetic",
  "bald-elf-types",
  "bald-layout-builtin-segments",
+ "bald-layout-builtin-step",
  "bald-layout-control",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -9936,7 +9940,7 @@ dependencies = [
  "anyhow",
  "bald-elf-types",
  "bald-input-types",
- "bald-layout-builtin-segments",
+ "bald-layout-builtin-step",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-relax-drift",
@@ -10441,7 +10445,7 @@ dependencies = [
  "bald-arithmetic",
  "bald-elf-types",
  "bald-error",
- "bald-layout-builtin-segments",
+ "bald-layout-builtin-step",
  "bald-layout-insert-contract",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -10495,7 +10499,7 @@ version = "6.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-elf-types",
- "bald-layout-builtin-segments",
+ "bald-layout-builtin-step",
  "bald-layout-merge-types",
  "bald-layout-script-state",
  "bald-output-section-bits",
@@ -10534,7 +10538,6 @@ dependencies = [
  "bald-arithmetic",
  "bald-elf-types",
  "bald-error",
- "bald-layout-builtin-segments",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-groups",
@@ -16792,6 +16795,7 @@ dependencies = [
 name = "bald-output-rename"
 version = "1.1.0"
 dependencies = [
+ "bald-output-lease",
  "tempfile",
  "windows-sys",
 ]
@@ -25408,7 +25412,7 @@ dependencies = [
 
 [[package]]
 name = "bald-undefined-references"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",

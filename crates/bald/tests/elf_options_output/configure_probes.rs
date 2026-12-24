@@ -206,6 +206,76 @@ fn another_users_writable_output_is_written_where_its_directory_is_not() {
     assert!(std::fs::read(&out).unwrap().starts_with(b"\x7fELF"));
 }
 
+/// LLD's names let an output be one of the inputs, whose bytes are still
+/// mapped when the output opens. Truncating that file would lose them.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_input_that_cannot_be_replaced_is_not_truncated() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::os::unix::process::CommandExt as _;
+    if std::fs::metadata("/proc/self").map(|own| std::os::unix::fs::MetadataExt::uid(&own)).unwrap_or(1) != 0 {
+        eprintln!("skipping: needs root to act as two users");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assemble(dir.path(), "a", ".globl _start\n_start: ret\n.data\n.fill 1048576, 1, 0x5a\n");
+    let ld = dir.path().join("ld.lld");
+    let bald = env!("CARGO_BIN_EXE_bald");
+    std::fs::hard_link(bald, &ld).or_else(|_| std::fs::copy(bald, &ld).map(drop)).unwrap();
+    let input = dir.path().join("a.o");
+    std::fs::set_permissions(&input, std::fs::Permissions::from_mode(0o666)).unwrap();
+    let before = std::fs::read(&input).unwrap();
+    let output = Command::new(&ld)
+        .args(["-r", "a.o", "-o", "a.o"])
+        .env("BALD_CACHE", "0")
+        .current_dir(&dir)
+        .uid(65534)
+        .gid(65534)
+        .output()
+        .unwrap();
+    assert!(std::fs::read(&input).unwrap() == before, "the input changed: {output:?}");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && errors.contains("cannot replace output file"), "{output:?}");
+}
+
+/// The same through a mount, which the file's owner cannot replace either.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_mounted_input_is_not_truncated() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = ".globl _start\n_start: ret\n.data\n.globl d\nd: .fill 1048576, 1, 0x5a\n\
+                  .section .drectve,\"yn\"\n.ascii \" /include:d\"\n";
+    std::fs::write(dir.path().join("a.s"), source).unwrap();
+    let mut clang = Command::new("clang");
+    clang.args(["-target", "x86_64-windows-msvc", "-c", "a.s", "-o", "host.obj"]).current_dir(&dir);
+    if !clang.status().is_ok_and(|status| status.success()) {
+        eprintln!("skipping: clang cannot assemble for Windows");
+        return;
+    }
+    let link = dir.path().join("lld-link");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_bald"), &link).unwrap();
+    std::fs::write(dir.path().join("a.obj"), "").unwrap();
+    let host = dir.path().join("host.obj");
+    let before = std::fs::read(&host).unwrap();
+    let inside = "mount --bind host.obj a.obj || exit 77\n\
+                  exec \"$0\" /entry:_start /subsystem:console /nodefaultlib a.obj /out:a.obj";
+    let output = Command::new("unshare")
+        .args(["-r", "-m", "sh", "-c", inside])
+        .arg(&link)
+        .env("BALD_CACHE", "0")
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    if output.status.code() == Some(77) || errors.starts_with("unshare:") {
+        eprintln!("skipping: no mount namespace here: {errors}");
+        return;
+    }
+    assert!(std::fs::read(&host).unwrap() == before, "the input changed: {output:?}");
+    assert!(!output.status.success() && errors.contains("cannot replace output file"), "{output:?}");
+}
+
 /// Package builds point HOME at a directory that must not exist
 /// (`/nonexistent`, `/homeless-shelter`), often as root, who can make it.
 /// Glib's tests then find a directory where they run a missing program.

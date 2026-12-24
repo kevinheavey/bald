@@ -135,6 +135,11 @@ LoadRelro	layout-builtin-step	src/plain.rs	let end = if within.relro {	let end =
 LoadStrictest	layout-builtin-step	src/plain.rs	widest.max(	widest.min(	some ([(66048, 512, 100), (69632, 4096, 20), (69652, 4116, 20)], [[65536, 0, 612, 612, 16], [69632, 4096, 20, 40, 8]])	some ([(66048, 512, 100), (69632, 4096, 20), (69652, 4116, 20)], [[65536, 0, 612, 612, 1], [69632, 4096, 20, 40, 1]])	LoadLayout	laid
 LoadSecond	layout-builtin-step	src/plain.rs	previous = Some(segment.flags);	previous = None;	some ([(66048, 512, 100), (69632, 4096, 20), (69652, 4116, 20)], [[65536, 0, 612, 612, 16], [69632, 4096, 20, 40, 8]])	some ([(66048, 512, 100), (66152, 616, 20), (66172, 636, 20)], [[65536, 0, 612, 612, 16], [65536, 0, 636, 656, 8]])	LoadLayout	laid
 LoadHeader	layout-builtin-step	src/plain.rs	filesz: size,	filesz: 0,	some [4, 1, 0, 65536, 0, 624, 624]	some [4, 1, 0, 65536, 0, 0, 624]	LoadStage	layout
+HeadSkew	layout-builtin-step	src/plain.rs	at.offset += skew;	at.offset += 0;	some (65536, [[65536, 0, 752], [69632, 4096, 100], [73728, 8192, 20]])	some (65536, [[65536, 0, 496], [69632, 4096, 100], [73728, 8192, 20]])	HeadStage	headed
+HeadFirst	layout-builtin-step	src/plain.rs	segments.insert(0, header_load(*base, headers));	segments.push(header_load(*base, headers));	some (65536, [[65536, 0, 752], [69632, 4096, 100], [73728, 8192, 20]])	some (65536, [[69632, 4096, 100], [73728, 8192, 20], [65536, 0, 752]])	HeadStage	headed
+HeadLazy	layout-builtin-step	src/relro.rs	section.sh_type != SHT_NOBITS	section.sh_type == SHT_NOBITS	some (true, false)	some (false, true)	RelroTests	tests
+RelroFile	layout-builtin-step	src/relro.rs	section.offset + (start - section.addr)	section.offset + (start - start)	some 4112	some 4096	RelroPlace	placed
+RelroStart	layout-builtin-step	src/plain.rs	Some(at.relro_start.unwrap_or(section.addr))	Some(section.addr)	some (some 69632)	some (some 73704)	LoadPlace	put
 ValueStart	layout-assign-symbols	src/lib.rs	if start <= value {	if start < value {	some (7, 0)	some (40, 5)	SymbolValues	last_exact
 ValueInside	layout-assign-symbols	src/lib.rs	value - start));	value));	some (7, 1)	some (7, 6)	SymbolValues	last_exact
 PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact
@@ -443,6 +448,7 @@ MergeStays	layout-bin-merge-dedup	layout-bin-merge-names:src/kept.rs	keep.push(a
 MergePicked	layout-bin-merge-dedup	layout-bin-merge-names:src/kept.rs	picked.push(items[at]);	picked.push(items[at - at]);	some [6, 7]	some [5, 5]	MergeKept	pick_sound
 GroupSorted	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	next[shard] += 1;	next[shard] += 0;	some [7, 0, 5]	some [7, 5, 9]	MergeGroups	place_records_sound
 GroupNumbered	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	at += count as usize;	at = count as usize;	some [0, 2, 5]	some [0, 2, 3]	MergeGroups	frag_starts_sound
+ResultStarts	layout-bin-merge-dedup	layout-bin-merge-shard:src/lib.rs	at += scans[table.index()].frags.len();	at = scans[table.index()].frags.len();	some [0, 4, 8]	some [0, 4, 4]	MergeResultStarts	result_starts_sound
 GroupPlaced	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	let slot = frag_start[record.input as usize] + record.fragment as usize;	let slot = frag_start[record.input as usize] + record.fragment as usize / 2;	some [2]	none	MergeShelf	place_run_sound
 GroupRecorded	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	self.fragment += 1;	self.fragment += 0;	some [(4, 0, 0), (4, 1, 5), (5, 0, 0)]	some [(4, 0, 0), (4, 0, 5), (5, 0, 0)]	MergeRecorded	section_recorded
 MergeRoomy	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	occupied: vec![0; buckets.div_ceil(64)], used: 0	occupied: vec![0; 1], used: 0	some (256, 4)	some (256, 1)	MergeProbe	capacity_ends
@@ -463,7 +469,7 @@ MergeRebased	layout-bin-merge-dedup	src/lib.rs	(result & !DEDUP_OWNED) + bases[f
 MergeExactWord	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	owned: word >> 32 != 0	owned: word != 0	some (7, 5, 3, false)	some (7, 5, 3, true)	MergeExpand	exact_sound
 MergeProbed	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	&& slot.hash2 == hash2	&& (slot.hash2 == hash2 || align == 1)	some (2, true)	some (0, false)	MergeLongTable	get_or_insert_sound
 MergeHashes	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	publish(slot, dedup_result(out, owned));	publish(slot, dedup_result(out, !owned));	some 4	none	MergeHashed	dedup_hashed_sound
-MergeBytes	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	*local = fresh + len as u64;	*local = fresh + 1;	some 4	none	MergeExact	dedup_exact_sound
+MergeBytes	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	*local = align_up(*local, align) + len as u64;	*local = align_up(*local, align) + 1;	some 4	none	MergeExact	dedup_exact_sound
 MergeUnits	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	mask &= mask - 1;	mask = 0;	some (true, [4, 6, 26])	some (true, [4, 32])	MergeWide	split_sound
 MergeConstants	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	for i in 0..data.len() / entsize {	for i in 1..data.len() / entsize {	some (true, [2, 2])	some (true, [2])	MergeWide	split_sound
 FillLong	elf-code-fill	src/lib.rs	chunks.fill([0x66, 0x2e,	chunks.fill([0x66, 0x66,	some [102, 46, 15]	some [102, 102, 15]	CodeFill	filled
@@ -559,6 +565,9 @@ ScannedChunk	gc-closure	gc-section-scan:src/lib.rs	sink.begin();	if si == 0 { si
 ArmedGroup	gc-closure	gc-unwind:src/lib.rs	out.fdes.push(Fde { func, lsda_start: start as u32, lsda_len: (out.lsdas.len() - start) as u32 });	out.fdes.push(Fde { func, lsda_start: 0, lsda_len: (out.lsdas.len() - start) as u32 });	some ([(1,0,1),(3,1,1)],[2,2])	some ([(1,0,1),(3,0,1)],[2,2])	ArmedRecords	records_armed
 RecordTargets	gc-closure	src/targets.rs	if index < obj.first_global {	if index <= obj.first_global {	some [none,some (7,3),some (7,70000),some (0,5),none]	some [none,some (7,3),some (7,70000),some (7,3),none]	RecordTarget	leads_exact
 CutRecords	gc-closure	gc-pre:src/lib.rs	let end = words.len() - records.words.len();	let end = words.len() - records.words.len() - 1;	some [(0,5)]	some [(0,4)]	RecordGroups	cut_exact
+ScannedChunk.starts	gc-closure	gc-section-scan:src/lib.rs	self.starts.push(self.edges.len() as u32);	self.starts.push(self.edges.len() as u32 + 1);	some ([0,2],[3,2147483651],[3,1,2])	some ([1,3],[3,2147483651],[3,1,2])	ChunkTables	chunk_sinks
+NamedSections	gc-closure	gc-unwind:src/roots.rs	roots.extend_from_slice(named.selected(name));	let _ = named.selected(name);	some [1,2,3]	some [1]	NamedRoots	names_exact
+MarkerRecords	gc-closure	gc-unwind:src/lib.rs	starts.push(group.lsdas.len() as u32);	starts.push(0);	some ([(1,1,2),(2,0,1)],[4,5,6])	some ([(1,0,2),(2,0,1)],[4,5,6])	MarkerGroup	marker_rows
 Chased	gc-closure	gc-unwind:src/chase.rs	waiting[middle].0 < section	waiting[middle].0 <= section	some [1,2,3]	some [1]	ChaseWaiting	first_waiting_exact
 Chased.claim	gc-closure	gc-unwind:src/chase.rs	if record.lsda_len == 0 {	if record.lsda_len != 0 {	some [1,2,3]	some [1]	ChaseWaiting	follow_exact
 Chased.list	gc-closure	gc-unwind:src/chase.rs	if marks.mark(section, target) {	if !marks.mark(section, target) {	some [1,2,3]	some [1,2]	ChaseWaiting	mark_all_exact
@@ -572,6 +581,7 @@ NoteProperty	layout-gnu-notes	src/lib.rs	for i in 1..end {	for i in 1..end + 1 {
 OneGroup	gc-closure	gc-unwind:src/conditional.rs	let changed = activated || !found.is_empty();	let changed = activated && !found.is_empty();	some [1,2,200]	some [1,2]	ConditionalEdges	steps_exact
 SharedGroup	gc-closure	gc-unwind:src/conditional.rs	vec![false; groups[shared]	vec![true; groups[shared]	some [1,100,2,200,100]	some [1,100]	ConditionalEdges	fixpoint_exact
 LateSteps	gc-closure	gc-unwind:src/late.rs	marks = settle(marks, groups, shared, named);	marks = fixpoint(marks, groups, shared);	some [200,100,5,200,100]	some [200,100,5,100]	LateMarks	mark_late_exact
+LateRoot	gc-closure	gc-unwind:src/late.rs	worklist.len() > before;	worklist.len() > before + 1;	some [2,200,100]	some [2]	MarkOrder	marking_exact
 NewName	resolve-assign	resolve-types:src/lib.rs	let g = globals.len() as u32;	let g = globals.len() as u32 + 1;	some (1, 2)	some (2, 2)	AssignedNames	interned
 DefinedNumber	resolve-assign	src/lib.rs	Definition::Absolute { value, size: 0,	Definition::Absolute { value, size: 1,	some (5, 0)	some (5, 1)	AssignedNames	numbers_exact
 MarkedName	resolve-assign	src/lib.rs	Some(StrongReference::Forced)	Some(StrongReference::Expression)	some [1]	some [2]	AssignedNames	forced_exact

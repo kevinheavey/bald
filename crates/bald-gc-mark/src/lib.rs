@@ -5,12 +5,12 @@ use bald_gc_closure::{GcGraphView, GcTarget, Threads, drain_pre, fde_fixpoint};
 use bald_gc_pre::{GcPre, dense_idx, script_keep_roots};
 use bald_gc_start_stop::StartStop;
 use bald_gc_start_stop::exports::{dynamic_list_roots, dynamic_reference_roots, exported_section_roots};
-use bald_gc_state::{FramePolicy, GroupRing, Live, group_ring, sweep_pre};
+use bald_gc_state::{FramePolicy, GroupRing, Live, definition_section, group_ring, sweep_pre};
 use bald_gc_unwind::chase::Waiting;
 use bald_gc_unwind::conditional::Passes;
-use bald_gc_unwind::late::{Late, mark_late};
-use bald_gc_unwind::roots::{Roots, mark_roots};
-use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Fde, Marks, append_link_order_edges, arm_fdes};
+use bald_gc_unwind::late::{Late, finish_marks};
+use bald_gc_unwind::roots::{Named, Roots, mark_roots, named_roots};
+use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Marks, append_link_order_edges, arm_fdes, marker_group};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, ObjectFile, SectionId, SymbolId};
 use bald_resolve_types::{Definition, GcParents, Resolution};
@@ -160,19 +160,6 @@ impl Roots for Pins<'_, '_> {
 
     fn mark(&mut self, section: InputSectionId) -> bool {
         self.live.mark_root(section)
-    }
-}
-
-/// The roots that only the final resolution can name.
-struct LateRoots<'a>(&'a Live);
-
-impl Roots for LateRoots<'_> {
-    fn is_root(&self, _: InputSectionId) -> bool {
-        true
-    }
-
-    fn mark(&mut self, section: InputSectionId) -> bool {
-        self.0.mark_root(section)
     }
 }
 
@@ -378,46 +365,21 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
             markers.root_dynamic(dynamic_globals, &mut late_roots)
         }
     {
-        let mut group = ArmedFdeGroup { fdes: Vec::new(), lsdas: Vec::new() };
-        let mut starts = Vec::with_capacity(markers.targets.len());
-        for targets in &markers.targets {
-            starts.push(group.lsdas.len() as u32);
-            group.lsdas.extend(targets);
-        }
-        for (func, name) in markers.referrers(par, files, resolution, &early.pre) {
-            let name = name as usize;
-            group.fdes.push(Fde { func, lsda_start: starts[name], lsda_len: markers.targets[name].len() as u32 });
-        }
-        start_stop_edges = Some(group);
+        start_stop_edges = Some(marker_group(&markers.targets, &markers.referrers(par, files, resolution, &early.pre)));
     }
     // The entry may have been defined by the finish tail (e.g. a --defsym
     // alias copying a section definition) — cheap to re-check.
     // -u/--undefined/--require-defined is both an archive-extraction request
     // and a GC root. Extraction happens before this phase; retain the selected
     // definition and everything reachable from it just like the entry point.
-    for name in std::iter::once(entry)
+    let names: Vec<&[u8]> = std::iter::once(entry)
         .chain(undefined.iter().map(|name| name.as_bytes()))
         .chain(header_roots.iter().map(|name| name.as_bytes()))
-    {
-        if let Some(g) = resolution.lookup(name)
-            && let Definition::Section(r) = g.def
-            && let Some(x) = files[r.file.index()].sym_real_section(r.sym.index())
-        {
-            late_roots.push(InputSectionId::new(r.file, x));
-        }
-        // A marker named so (`--defsym a=__start_foo`) keeps its sections.
-        if let Some(markers) = &start_stop
-            && let Some(at) = resolution.lookup_idx(name).and_then(|g| markers.marker(g))
-        {
-            late_roots.extend(&markers.targets[at as usize]);
-        }
-    }
+        .collect();
+    named_roots(&names, &NamedSections { files, resolution, markers: start_stop.as_ref() }, &mut late_roots);
     let GcEarly { storage, pre, live, mut worklist, mut targets, rings, mut fdes, cache, def_sections } = early;
     let alias_edges = bald_script_gc_roots::edges(script, resolution, files);
-    for name in std::iter::once(entry)
-        .chain(undefined.iter().map(|name| name.as_bytes()))
-        .chain(header_roots.iter().map(|name| name.as_bytes()))
-    {
+    for name in names {
         if let Some(&target) = alias_edges.get(name) {
             late_roots.push(target);
         }
@@ -468,12 +430,9 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
         fdes.start_stop = true;
         changed = true;
     }
-    let before = worklist.len();
-    mark_roots(&late_roots, &mut worklist, &mut LateRoots(&live));
-    changed |= worklist.len() > before;
     let graph = GcGraphView::new(&pre, &targets, &rings, files);
     let marks = LateMarks { threads: Threads::new(par, graph, &live), live: &live, files, resolution, discarded };
-    mark_late(marks, &fdes.groups, fdes.shared(), worklist, changed, !lld);
+    finish_marks(marks, &late_roots, &fdes.groups, fdes.shared(), worklist, changed, !lld);
     if !lld {
         let policy = if script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
             FramePolicy::PruneUnrooted
@@ -504,6 +463,29 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
         }
     }
     Ok((live.into_parents().map(Box::new), dead))
+}
+
+/// The names of a link's options after its final resolution.
+struct NamedSections<'a, 'link> {
+    files: &'a [FileRef<'link>],
+    resolution: &'a Resolution<'link>,
+    markers: Option<&'a StartStop<'link>>,
+}
+
+impl Named for NamedSections<'_, '_> {
+    fn defined(&self, name: &[u8]) -> Option<InputSectionId> {
+        definition_section(self.files, self.resolution.lookup(name)?.def)
+    }
+
+    fn selected(&self, name: &[u8]) -> &[InputSectionId] {
+        if let Some(markers) = self.markers
+            && let Some(at) = self.resolution.lookup_idx(name).and_then(|global| markers.marker(global))
+        {
+            &markers.targets[at as usize]
+        } else {
+            &[]
+        }
+    }
 }
 
 /// The marks of [`gc_finish`].
@@ -539,6 +521,16 @@ impl Passes for LateMarks<'_, '_> {
     }
     fn waiting(&self, groups: &[ArmedFdeGroup]) -> Vec<Waiting> {
         self.threads.waiting(groups)
+    }
+}
+
+/// The late roots are kept whatever they are.
+impl Roots for LateMarks<'_, '_> {
+    fn is_root(&self, _: InputSectionId) -> bool {
+        true
+    }
+    fn mark(&mut self, section: InputSectionId) -> bool {
+        self.live.mark_root(section)
     }
 }
 

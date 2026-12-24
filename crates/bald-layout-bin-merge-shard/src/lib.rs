@@ -97,6 +97,19 @@ impl<'link> SectionMerge for HashedMerge<'_, 'link> {
     }
 }
 
+/// Where the results of each table start, in a slot for each of its fragments, and the number of slots.
+#[inline]
+pub fn result_starts<const OFFSETS: usize>(tables: &[MergeInputId], scans: &[ScanSec<'_, OFFSETS>]) -> Vec<usize> {
+    let mut starts = Vec::with_capacity(tables.len() + 1);
+    let mut at = 0;
+    starts.push(at);
+    for table in tables {
+        at += scans[table.index()].frags.len();
+        starts.push(at);
+    }
+    starts
+}
+
 /// A section's fragments in shard `sh`, its long ones, and where the shard starts among its fragments.
 #[inline(always)]
 fn shard_part<'link, const OFFSETS: usize>(

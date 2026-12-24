@@ -20,10 +20,11 @@ def StartsAt (data : Slice Std.U8) (start : Nat) (frag : Slice Std.U8) : Prop :=
 /-- What the table of the exact loop does. `knows t b o` says that the table
 has an entry with these bytes at this place. -/
 structure HonestTable {T : Type} (inst : ExactTable T) (data : Slice Std.U8) (knows : T → Bytes → Nat → Prop) : Prop where
-  place : ∀ t h start (frag : Slice Std.U8) mask fresh, StartsAt data start.val frag →
-    Gives (inst.place t h start frag mask fresh) fun r =>
-      (r.1.2 = false ∧ knows t frag.val r.1.1.val ∧ r.1.1.val &&& mask.val = 0 ∧ ∀ b o, knows r.2 b o → knows t b o) ∨
-      (r.1.2 = true ∧ r.1.1 = fresh ∧ ∀ b o, knows r.2 b o → knows t b o ∨ (b = frag.val ∧ o = fresh.val))
+  place : ∀ t h start (frag : Slice Std.U8) (align top : Std.U64), StartsAt data start.val frag →
+    Gives (inst.place t h start frag align top) fun r =>
+      (r.1.2 = false ∧ knows t frag.val r.1.1.val ∧ r.1.1.val &&& (align.val - 1) = 0 ∧ ∀ b o, knows r.2 b o → knows t b o) ∨
+      (r.1.2 = true ∧ (∃ fresh, bald_arithmetic.align_up_pow2 top align = ok fresh ∧ r.1.1 = UScalar.cast .U32 fresh) ∧
+        ∀ b o, knows r.2 b o → knows t b o ∨ (b = frag.val ∧ o = r.1.1.val))
 
 /-- The result of a fragment gives the place of an entry with its bytes. -/
 def PlacedExact (data : Slice Std.U8) (long : Slice LongFrag) (align : Nat) (e : Owned Bytes) (f : FragScan)
@@ -72,19 +73,20 @@ theorem at_first {α : Type} {v : Slice α} : Gives (Slice.index_usize v 0#usize
 set_option hygiene false in
 /-- Runs one probe and what follows it. -/
 macro "merge_probe" : tactic => `(tactic| (
-  refine Gives.step fun fresh up => ?_
-  simp only [run,wraps,bind_ok,lift]
   refine Gives.step fun got_ ran => ?_
   obtain ⟨⟨out,owned⟩,table1⟩ := got_
   refine Gives.step fun ends pushed => ?_
   obtain ⟨top1,sink1⟩ := ends
+  try simp only [bind_ok]
   have stay : owned = false → top1 = top := by
     rintro rfl
     simp only [Bool.false_eq_true,ite_false,ok.injEq,Prod.mk.injEq] at pushed
     exact pushed.1.symm
-  have more : owned = true → Sum fresh (UScalar.cast .U64 l) top1 := by
+  have more : owned = true → ∃ fresh, bald_arithmetic.align_up_pow2 top align = ok fresh ∧ Sum fresh (UScalar.cast .U64 l) top1 := by
     rintro rfl
     simp only [ite_true] at pushed
+    obtain ⟨fresh,up,pushed⟩ := bound pushed
+    refine ⟨fresh,up,?_⟩
     first
       | obtain ⟨t2,added,pushed⟩ := bound pushed
         obtain ⟨_,_,pushed⟩ := bound pushed
@@ -173,42 +175,44 @@ theorem dedup_exact_sound {T S : Type} (inst : ExactTable T) (sinks : Sink S) (c
       rw [length,this]
       exact eq
     -- What one probe of the table adds.
-    have probe (fresh mask : Std.U64) (up : bald_arithmetic.align_up_pow2 top align = ok fresh) (mask_ : mask.val = align.val - 1)
-        (out : Std.U32) (owned : Bool) (table1 : T)
-        (ran : inst.place table scan.h scan.in_off frag mask (UScalar.cast .U32 fresh) = ok ((out,owned),table1))
-        (top1 : Std.U64) (more : owned = true → Sum fresh (UScalar.cast .U64 l) top1) (stay : owned = false → top1 = top)
+    have probe (out : Std.U32) (owned : Bool) (table1 : T)
+        (ran : inst.place table scan.h scan.in_off frag align top = ok ((out,owned),table1))
+        (top1 : Std.U64) (more : owned = true → ∃ fresh, bald_arithmetic.align_up_pow2 top align = ok fresh ∧
+          Sum fresh (UScalar.cast .U64 l) top1) (stay : owned = false → top1 = top)
         (put : slot.1.val = out.val + if owned then 2^32 else 0) :
         top.val ≤ top1.val ∧ top1.val + left_over size align.val own.val (k+1) ≤ budget ∧
         ∀ after, Merged (PlacedExact data long align.val) own.val words kept after k → Book after top.val → Knows table after →
           top1.val < 2^32 → ∃ after', after <:+ after' ∧ Merged (PlacedExact data long align.val) own.val words kept after' (k+1) ∧
             Book after' top1.val ∧ Knows table1 after' ∧
               ∀ b, frag.val[0]? = some b → l.val = 1 → Last (some (b,out)) after' := by
-      obtain ⟨above,near,even⟩ := align_up_exact top align pow (by omega) fresh up
       have l64 : (UScalar.cast .U64 l).val = l.val := by
         rw [UScalar.cast_val_eq]
         exact Nat.mod_eq_of_lt (by scalar_tac)
-      have ends : owned = true → top1.val = fresh.val + l.val := fun new => by
-        have sum := (more new).val (by rw [l64]; omega)
-        rwa [l64] at sum
+      have ends : owned = true → ∃ fresh, bald_arithmetic.align_up_pow2 top align = ok fresh ∧ top.val ≤ fresh.val ∧
+          fresh.val < top.val + align.val ∧ fresh.val % align.val = 0 ∧ top1.val = fresh.val + l.val := fun new => by
+        obtain ⟨fresh,up,sum⟩ := more new
+        obtain ⟨above,near,even⟩ := align_up_exact top align pow (by omega) fresh up
+        have sum := sum.val (by rw [l64]; omega)
+        rw [l64] at sum
+        exact ⟨fresh,up,above,near,even,sum⟩
       refine ⟨?_,?_,fun after merged booked knowing small_ => ?_⟩
       · cases owned
         · rw [stay rfl]
-        · have := ends rfl; omega
+        · obtain ⟨_,_,_,_,_,_⟩ := ends rfl; omega
       · cases owned
         · rw [stay rfl]; omega
-        · have := ends rfl; omega
+        · obtain ⟨_,_,_,_,_,_⟩ := ends rfl; omega
       have single (b : Std.U8) (here : frag.val[0]? = some b) (is : l.val = 1) : frag.val = [b] := by
         rw [is] at length
         obtain ⟨c,eq⟩ := List.length_eq_one_iff.mp length
         rw [eq] at here ⊢
         simpa using here
-      rcases honest.place _ _ _ _ _ _ cut _ ran with ⟨no,old,aligned,less⟩ | ⟨yes,at_out,less⟩
+      rcases honest.place _ _ _ _ _ _ cut _ ran with ⟨no,old,aligned,less⟩ | ⟨yes,⟨fresh',up',at_out⟩,less⟩
       · dsimp only at no old aligned less
         subst no
         obtain rfl := stay rfl
         obtain ⟨e,me,key,spot,len_⟩ := knowing _ _ old
         have small := booked.below e me
-        rw [mask_] at aligned
         have even : e.out % align.val = 0 := by rw [spot]; exact even_out pow aligned
         refine ⟨after,List.suffix_refl _,merged.same me at_ word (owned := false) ⟨by rw [key]; exact covers,by rw [len_,key],even,by omega,by rw [put,spot]⟩,
           booked,fun b o h => knowing b o (less b o h),fun b here is c o same => ?_⟩
@@ -216,7 +220,8 @@ theorem dedup_exact_sound {T S : Type} (inst : ExactTable T) (sinks : Sink S) (c
         exact ⟨e,me,by rw [key,single b here is],spot,by rw [len_,single b here is]; rfl,even⟩
       · dsimp only at yes at_out less
         subst yes
-        have sum := ends rfl
+        obtain ⟨fresh,up,above,near,even,sum⟩ := ends rfl
+        obtain rfl : fresh = fresh' := by simpa using up.symm.trans up'
         have cast : out.val = fresh.val := by
           rw [at_out,UScalar.cast_val_eq]
           exact Nat.mod_eq_of_lt (by show fresh.val < 2^32; omega)
@@ -227,14 +232,13 @@ theorem dedup_exact_sound {T S : Type} (inst : ExactTable T) (sinks : Sink S) (c
         · rcases less b o h with old | ⟨rfl,rfl⟩
           · obtain ⟨x,mx,rest⟩ := knowing b o old
             exact ⟨x,List.mem_cons_of_mem _ mx,rest⟩
-          · exact ⟨e,List.mem_cons_self ..,rfl,by rw [← at_out],length.symm⟩
+          · exact ⟨e,List.mem_cons_self ..,rfl,rfl,length.symm⟩
         · cases same
           exact ⟨e,List.mem_cons_self ..,by dsimp only [e]; rw [single b here is],rfl,is,by dsimp only [e]; rw [cast]; exact even⟩
     have kept_last {after' : List (Owned Bytes)} {after : List (Owned Bytes)} (lasts : Last last after)
         (more : after <:+ after') : Last last after' := fun b o eq => by
       obtain ⟨e,me,rest⟩ := lasts b o eq
       exact ⟨e,more.subset me,rest⟩
-    obtain ⟨mask,run,wraps,less⟩ := Straight.minus64 align 1#u64 (by scalar_tac)
     have at_byte : ∀ b, Slice.index_usize frag 0#usize = ok b → frag.val[0]? = some b := fun b ran => at_first b ran
     split
     · rename_i single
@@ -245,7 +249,7 @@ theorem dedup_exact_sound {T S : Type} (inst : ExactTable T) (sinks : Sink S) (c
         obtain ⟨b,here,seen⟩ := bound seen
         have seen : some (b,out) = last1 := by simpa using seen
         subst seen
-        obtain ⟨grows,spent',then_⟩ := probe fresh mask up less out owned table1 ran top1 more stay (set_result slot out owned u put)
+        obtain ⟨grows,spent',then_⟩ := probe out owned table1 ran top1 more stay (set_result slot out owned u put)
         refine Gives.ret ⟨k+1,forward,inside,later.trans grows,spent',fun fits => ?_⟩
         obtain ⟨after,merged,booked,knowing,_⟩ := good (Nat.lt_of_le_of_lt grows fits)
         obtain ⟨after',_,merged,booked,knowing,last_⟩ := then_ after merged booked knowing fits
@@ -271,14 +275,14 @@ theorem dedup_exact_sound {T S : Type} (inst : ExactTable T) (sinks : Sink S) (c
             ⟨by rw [key,← eq]; exact covers,by rw [len_,key]; rfl,even,by dsimp only at fits; omega,by rw [put,spot]⟩,booked,knowing,lasts⟩
         · merge_probe
           refine Gives.step fun u put => ?_
-          obtain ⟨grows,spent',then_⟩ := probe fresh mask up less out owned table1 ran top1 more stay (set_result slot out owned u put)
+          obtain ⟨grows,spent',then_⟩ := probe out owned table1 ran top1 more stay (set_result slot out owned u put)
           refine Gives.ret ⟨k+1,forward,inside,later.trans grows,spent',fun fits => ?_⟩
           obtain ⟨after,merged,booked,knowing,_⟩ := good (Nat.lt_of_le_of_lt grows fits)
           obtain ⟨after',_,merged,booked,knowing,last_⟩ := then_ after merged booked knowing fits
           exact ⟨after',merged,booked,knowing,last_ b (at_byte b here) single⟩
     · merge_probe
       refine Gives.step fun u put => ?_
-      obtain ⟨grows,spent',then_⟩ := probe fresh mask up less out owned table1 ran top1 more stay (set_result slot out owned u put)
+      obtain ⟨grows,spent',then_⟩ := probe out owned table1 ran top1 more stay (set_result slot out owned u put)
       refine Gives.ret ⟨k+1,forward,inside,later.trans grows,spent',fun fits => ?_⟩
       obtain ⟨after,merged,booked,knowing,lasts⟩ := good (Nat.lt_of_le_of_lt grows fits)
       obtain ⟨after',more_,merged,booked,knowing,_⟩ := then_ after merged booked knowing fits

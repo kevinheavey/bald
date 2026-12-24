@@ -31,6 +31,7 @@ bald-layout-builtin-reuse.workspace = true
 bald-folded-sections.workspace = true
 bald-layout-bin-script.workspace = true
 bald-layout-script-input-order.workspace = true
+bald-layout-builtin-step.workspace = true
 bald-layout-builtin-segments.workspace = true
 bald-arm-exidx.workspace = true
 bald-layout-placement.workspace = true

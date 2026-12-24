@@ -136,7 +136,7 @@ pub fn positional_snapshot(
             let section = &outsecs[*id];
             section.flags & bald_elf_types::SHF_ALLOC != 0
                 && section.size != 0
-                && bald_layout_builtin_segments::in_relro_for(section, now, control.ld_lld)
+                && bald_layout_builtin_step::relro::in_relro_for(section, now, control.ld_lld)
         });
     let count = loads + extra_phdrs - u64::from(relro_phdr) + u64::from(ordinary_relro) + u64::from(apart);
     bald_layout_segments::validate_elf_program_header_count(count)?;

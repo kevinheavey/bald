@@ -723,12 +723,35 @@ The suite replaced 379 Kani harnesses:
   loader accepts, also when the headers have a LOAD of their own. This assumes a layout below
   2^47 and what `Usual` says about the order: sections without memory come last, `.tbss`
   comes before `.bss`, nothing but `.bss` and other NOBITS sections follows `.bss`, and no
-  section is both writable and executable. It is not proved that the order has these
-  properties. The large-model sections `.lrodata` and `.ldata` come after `.bss`, so such
+  section is both writable and executable. OrderStage derives this from the proved
+  order. The large-model sections `.lrodata` and `.ldata` come after `.bss`, so such
   links are not covered. With separate loadable segments, every LOAD lies inside the loaded part of the
   file, also one without file bytes: it states the page as its alignment if it does not start on the wider
   one that a section asks for. The theorem composes the
   calls; it does not translate the code between them.
+- [HeadStage](../verification/aeneas/HeadStage.lean): the same for `plain::layout_with_headers`, which
+  `bald-layout-builtin-segments` calls for a default layout. It moves the image base down to a page
+  boundary and adds the LOAD of the headers. The base stays on a page, and every byte of the headers
+  keeps its address. [RelroTests](../verification/aeneas/RelroTests.lean) shows that the shipped tests of
+  what RELRO protects always return, and that a lazy GOT with a header has bytes in the file. It does
+  not say that they protect the sections that GNU ld protects. One difference is known: GNU ld puts a writable
+  `.gcc_except_table` before `.tdata` and protects it, and Bald puts it after `.data`.
+- [RelroPlace](../verification/aeneas/RelroPlace.lean): `relro::file_offset`. The RELRO range of a default layout
+  starts at the address of the first section that RELRO protects, at least in part (`Starts` in LoadStage), so it starts
+  in a LOAD. If that LOAD has bytes in the file for this address, `file_offset` returns their place (`placed`). Nothing
+  else lies before the start on its page (`alone`), if the order puts protected sections before other writable ones
+  (`Ahead`). The driver that passes the start on is not translated.
+- [RelroOrder](../verification/aeneas/RelroOrder.lean): the key of GNU ld's order puts writable sections in the order of their
+  ranks, with zero-filled orphans after `.bss` (`sorted`). So protected sections come before other writable ones (`before`),
+  if each rank fits the protection (`Fits`). That holds because `order_sections` changes the ranks of `.toc`, `.got2`
+  and `.igot`; it is not translated. The later moves of notes are not covered.
+- [LayoutRows](../verification/aeneas/LayoutRows.lean): `rowed` gives `HeaderImage.Rowed`, which the header proof assumes, and
+  `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
+  unwind index and SFrame data are loaded and have bytes, only loaded sections ask for a NUMA node, and the
+  thread-local block ends before the loaded part of the file does. `NoteStage` bounds the notes, but nothing joins its types yet.
+- [LayoutStage](../verification/aeneas/LayoutStage.lean): `sited` turns the result of `LoadStage`, which follows the
+  order of the file, into the fields of `BaldStage.Addressed` about numbered output sections and LOADs. `framed` derives
+  its field about `.eh_frame` and `.eh_frame_hdr`. Both assume that the order leaves out only sections without memory.
 - [SymbolValues](../verification/aeneas/SymbolValues.lean): `section_sym_value` for 64-bit
   files. An absolute symbol keeps its value. A symbol in a section that is copied whole moves
   with that section, if no symbol of the link moves with deleted `.eh_frame` bytes. A symbol in a
@@ -1444,6 +1467,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;
   that these lie inside is assumed.
+- [FrameClaims](../verification/aeneas/FrameClaims.lean) proves the claim of stage 88, `UnwindClaim`, by `claim`. Its
+  assumptions, `Supplied`, are [listed here](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [FrameImage](../verification/aeneas/FrameImage.lean) joins these. By `image`, if the reference
   encodes some CIEs with their live FDEs, and Bald keeps that order, its `.eh_frame` and `.eh_frame_hdr` hold every
   cell that the reference writes. Bald keeps the order of the inputs, where the FDEs of a shared CIE are
@@ -2474,6 +2499,8 @@ functions of nine crates together, since one table passes through all of them.
 - [MergeSections](../verification/aeneas/MergeSections.lean) goes back from the shards to one section on the ordinary route: each
   row of its table has the place that `merge_shard` gave the fragment, for tables that compare bytes or hashes, and for those
   that are only made when a relocation needs them. [MergeStageSections](../verification/aeneas/MergeStageSections.lean) makes the `Pool` of a name from this.
+- [MergeStageCut](../verification/aeneas/MergeStageCut.lean): the reference may divide each section that `is_mergeable` accepts, and the
+  scan of Bald's file cuts the part in the reference's edited copy.
 - [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
   table of each output name has every fragment where its result says. This holds for any table whose steps are
   `Honest`. The two that Bald uses hold `hashbrown`'s table and lists of borrowed bytes, so they are modeled in Lean
@@ -2484,6 +2511,11 @@ functions of nine crates together, since one table passes through all of them.
   [MergeLengthEnds](../verification/aeneas/MergeLengthEnds.lean), [MergeShelfEnds](../verification/aeneas/MergeShelfEnds.lean),
   [MergeStartsEnds](../verification/aeneas/MergeStartsEnds.lean) and [MergeShardEnds](../verification/aeneas/MergeShardEnds.lean) cover the
   two loops, the lengths, the grouped route, the tables for lookups and a whole shard. The model of a result word says what it ends up as, so the loops return for some words, not for all.
+  [MergeShardRuns](../verification/aeneas/MergeShardRuns.lean) finds one array of words for which all shards return, if each table
+  has a window of its own in it (`shards_end`), and [MergeShardWindows](../verification/aeneas/MergeShardWindows.lean) gets these windows from the scans.
+  [MergeResultStarts](../verification/aeneas/MergeResultStarts.lean) covers `result_starts`, which lays them out, and
+  [MergeReady](../verification/aeneas/MergeReady.lean) puts this together: all shards return if each table has a good scan and
+  each new table takes all fragments (`every_shard_ends`).
   They need limits on the number of fragments and on the end of a shard. Bald checks these once per link: `countable` refuses merged sections whose
   shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
@@ -2494,12 +2526,14 @@ functions of nine crates together, since one table passes through all of them.
 needs an invariant but no measure. It says nothing about a function that fails or runs forever.
 [LoopEnds](../verification/aeneas/LoopEnds.lean) has `Ends m p`, which says that `m` returns such a value. Its loops need a measure too.
 
-The Rust was changed for this. On a million strings the times of the loops stayed within the noise, and the exact loop
-runs 2 to 4% more instructions:
+The Rust was changed for this. Whole links run about as many instructions as before: from 0.8% fewer with 64 MB of debug strings to
+0.2% more with 60,000 distinct strings, and within 0.1% for three C++ programs:
 
 - The two loops take their hash table and list of writes as private traits, because Aeneas rejects `entry` and
   a loop that pushes borrows. Give each constant parameter its own table type: with one type for both values of `CHECK_ALIGN`, rustc no longer
-  inlined the probe, and the loop took 65% longer.
+  inlined the probe, and the loop took 65% longer. `ExactTable::place` borrows the end of the shard. When it took the place of a new
+  entry instead, every probe loaded and rounded the end, and a link with 60,000 repeated strings ran 0.8% more instructions. When it
+  also moved the end, the probe was not inlined, and that link ran 7% more.
 - `bucket` gave each worker a vector of `&mut` slices, which Aeneas rejects. The loop of one worker now writes through a private
   trait, and only `fill_all`, which cuts the slices and starts the workers, has a [model](../scripts/crates-aeneas-elf.toml) instead of a translation.
   The runs are in an array, not a vector, so the loop checks one bound less. The sort runs 4% fewer instructions than before the change.

@@ -20,11 +20,6 @@ def rowSpan (f : Row) : Entities.Span := ⟨f.in_off.val,f.in_off.val + f.len.va
 /-- The bytes of a section in one span. -/
 def content (p : Part) (s : Entities.Span) : List Int := ((p.block.sites.drop s.start).take s.length).map Site.addend
 
-/-- Bald reads the place of this part from a table. -/
-def HasTable (s : Sections) (m : Match) (id : Nat) (fr : Fragments) : Prop :=
-  ∃ file sec p n, file < m.slots.length ∧ id = m.section file sec ∧ s.placements file sec = some p ∧
-    p.checked_merge_map = .ok (some n) ∧ s.merges[n.val]? = some fr
-
 /-- The table of a part cuts it into its strings or constants. -/
 structure MergeTable (s : Sections) (m : Match) (p : Part) (fr : Fragments) : Prop where
   here : HasTable s m p.block.id fr

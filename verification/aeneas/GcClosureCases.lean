@@ -266,6 +266,25 @@ def RecordTargets : Option (List (Option (Nat × Nat))) :=
     | .ok o => some (o.map fun s => (s.file.val,s.section.val))
     | _ => none
 
+/-- The same for where the rows start. -/
+def ScannedChunk.starts := ScannedChunk
+
+/-- The roots of two names: section 1 defines the first, and the second is a marker of sections 2 and 3. -/
+def NamedSections : Option (List Nat) :=
+  let link : bald_gc_unwind.roots.Named Unit := ⟨fun _ n => ok (if n.val.length = 1 then some ⟨0#u32,1#u32⟩ else none),
+    fun _ n => ok (if n.val.length = 1 then .new _ else .from [⟨0#u32,2#u32⟩,⟨0#u32,3#u32⟩] (by simp; scalar_tac))⟩
+  match (bald_gc_unwind.roots.named_roots link (.from [.from [97#u8] (by simp; scalar_tac),.from [98#u8,98#u8] (by simp; scalar_tac)]
+      (by simp; scalar_tac)) () (.new _)).match with
+  | .ok w => some (w.val.map (·.section.val))
+  | _ => none
+
+/-- Section 1 refers to the second name, of sections 5 and 6, and section 2 to the first one, of section 4. -/
+def MarkerRecords : Option (List (Nat × Nat × Nat) × List Nat) :=
+  match (bald_gc_unwind.marker_group (.from [.from [⟨0#u32,4#u32⟩] (by simp; scalar_tac),.from [⟨0#u32,5#u32⟩,⟨0#u32,6#u32⟩] (by simp; scalar_tac)]
+      (by simp; scalar_tac)) (.from [(⟨0#u32,1#u32⟩,1#u32),(⟨0#u32,2#u32⟩,0#u32)] (by simp; scalar_tac))).match with
+  | .ok g => some (g.fdes.val.map fun f => (f.func.section.val,f.lsda_start.val,f.lsda_len.val),g.lsdas.val.map (·.section.val))
+  | _ => none
+
 /-- Symbols 1 and 67, of which 67 is global 40, the marker of name 7. Its bit is the first of the second word. -/
 def MarkedRows : Option (List Nat) :=
   match (bald_gc_pre.markers.marked_ranks ⟨.from [(40#u32,7#u32)] (by simp; scalar_tac),1099511627776#u64⟩
@@ -349,6 +368,13 @@ def SharedGroup : Option (List Nat) :=
 /-- The last marking without groups: the late roots, then what metadata names. -/
 def LateSteps : Option (List Nat) :=
   match (bald_gc_unwind.late.mark_late logged [] (.new _) 0#usize (.new _) true true).match with
+  | .ok m => some m
+  | _ => none
+
+/-- The end of a marking with section 2 as a late root and nothing else to follow. -/
+def LateRoot : Option (List Nat) :=
+  let all : bald_gc_unwind.roots.Roots (List Nat) := ⟨fun _ _ => ok true,fun m s => ok (true,m ++ [s.section.val])⟩
+  match (bald_gc_unwind.late.finish_marks logged all [] (.from [⟨0#u32,2#u32⟩] (by simp; scalar_tac)) (.new _) 0#usize (.new _) false false).match with
   | .ok m => some m
   | _ => none
 

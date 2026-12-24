@@ -189,6 +189,43 @@ structure Shielded (rules : plain.Rules) (T : Section → plain.Traits) (ss ss' 
 def grows (rules : plain.Rules) (order : Slice Id) (i : Nat) : Prop :=
   ∃ id, order.val[i]? = some id ∧ rules.bss.map (·.val) = some (number id)
 
+/-- A section at one of these positions is the first that RELRO protects, at least in part. -/
+def At (rules : plain.Rules) (T : Section → plain.Traits) (ss ss' : List Section) (P : Nat → Prop) (s' : Section) : Prop :=
+  ∃ i s, P i ∧ ss[i]? = some s ∧ ss'[i]? = some s' ∧ Guarded rules (T s) ∧
+    ∀ j t, P j → j < i → ss[j]? = some t → ¬shielded rules T t
+
+/-- Without a RELRO range, nothing at these positions is protected. -/
+def Quiet (rules : plain.Rules) (T : Section → plain.Traits) (ss : List Section) (P : Nat → Prop) (c c' : plain.Cursor) : Prop :=
+  c.relro_start = none → c'.relro_start = none → ∀ j t, P j → ss[j]? = some t → ¬shielded rules T t
+
+theorem Quiet.join {rules T ss P Q R w} {c c' c'' : plain.Cursor} {A : Section → Prop} (x : Quiet rules T ss P c c')
+    (y : Quiet rules T ss Q c' c'') (b : Began A w c' c'') (split : ∀ i, R i → P i ∨ Q i) : Quiet rules T ss R c c'' := by
+  intro h k j t r f
+  have m : c'.relro_start = none := by
+    cases m : c'.relro_start with
+    | none => rfl
+    | some a => exact absurd ((b.kept a m).symm.trans k) (by simp)
+  rcases split j r with p|q
+  · exact x h m j t p f
+  · exact y m k j t q f
+
+/-- What comes first in one of two runs of positions comes first in both. -/
+theorem At.left {rules T ss ss₁ ss₂ s} {P Q R : Nat → Prop} (x : At rules T ss ss₁ P s) (split : ∀ i, R i ↔ (P i ∨ Q i))
+    (early : ∀ i j, P i → Q j → i < j) (kept : ∀ i, P i → ss₂[i]? = ss₁[i]?) : At rules T ss ss₂ R s := by
+  obtain ⟨i,s₀,p,f,f',g,all_⟩ := x
+  refine ⟨i,s₀,(split i).mpr (.inl p),f,by rw [kept i p]; exact f',g,fun j t r lt q => ?_⟩
+  rcases (split j).mp r with r|r
+  · exact all_ j t r lt q
+  · exact absurd (early i j p r) (by omega)
+
+theorem At.right {rules T ss ss₂ s} {P Q R : Nat → Prop} (y : At rules T ss ss₂ Q s) (split : ∀ i, R i ↔ (P i ∨ Q i))
+    (none_ : ∀ j t, P j → ss[j]? = some t → ¬shielded rules T t) : At rules T ss ss₂ R s := by
+  obtain ⟨i,s₀,q,f,f',g,all_⟩ := y
+  refine ⟨i,s₀,(split i).mpr (.inr q),f,f',g,fun j t r lt h => ?_⟩
+  rcases (split j).mp r with r|r
+  · exact none_ j t r h
+  · exact all_ j t r lt h
+
 /-- The positions `first` to `n`, without the last one, have places. -/
 structure Filled (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (ss : List Section) (first n : Nat)
     (w w' : plain.Within) (c c' : plain.Cursor) (ss' : List Section) : Prop where
@@ -197,6 +234,8 @@ structure Filled (rules : plain.Rules) (T : Section → plain.Traits) (order : S
   later : c.address.val ≤ c'.address.val ∧ c.offset.val ≤ c'.offset.val
   imaged : Imaged ss' (fun i => first ≤ i ∧ i < n) w.address.val w.offset.val c'.offset.val
   shield : Shielded rules T ss ss' (fun i => first ≤ i ∧ i < n) c'.address.val w'.relro
+  starts : (w.relro = true → c.relro_start ≠ none) → Began (At rules T ss ss' fun i => first ≤ i ∧ i < n) w' c c'
+  quiet : (w.relro = true → c.relro_start ≠ none) → Quiet rules T ss (fun i => first ≤ i ∧ i < n) c c'
 
 theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s s' : Section} {id : Id} {bss : Bool} (fit : Fit rules)
     (x : Filled rules T order ss first k w w' c c' ss') (low : first ≤ k) (at_ : ss[k]? = some s) (is : order.val[k]? = some id)
@@ -213,7 +252,7 @@ theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s 
   have new : (ss'.set k s')[k]? = some s' := List.getElem?_set_self len
   have old i (h : i < k) : (ss'.set k s')[i]? = ss'[i]? := List.getElem?_set_ne (by omega)
   refine ⟨whole,⟨y.line.1.trans x.line.1,y.line.2.1.trans x.line.2.1,y.line.2.2⟩,
-    ⟨by have := x.later; have := y.later; omega,by have := x.later; have := y.later; omega⟩,⟨?_,?_⟩,⟨?_,?_⟩⟩
+    ⟨by have := x.later; have := y.later; omega,by have := x.later; have := y.later; omega⟩,⟨?_,?_⟩,⟨?_,?_⟩,?_,?_⟩
   · intro i r ⟨a,b⟩ f z
     by_cases e : i = k
     · subst e
@@ -267,12 +306,25 @@ theorem Filled.next {rules T order ss first w w' w'' c c' c'' ss'} {k : Nat} {s 
         exact ⟨n,small,lazy_,le_trans (up_mono page (u (by rw [mq.kinds.1]; exact h.1)).2) le⟩
     · rw [old j (by omega)] at g'
       exact x.shield.pages i j r r' q q' ⟨a,by omega⟩ ⟨d,by omega⟩ lt f f' g g' h h'
+  · intro before
+    have from_ := x.starts before
+    refine from_.join (y.starts from_.runs) ?_ ?_
+    · exact fun r a _ => a.left split (fun i j p q => by omega) fun i p => old i p.2
+    · rintro h gone r ⟨rfl,g⟩
+      refine At.right (Q := (· = k)) ⟨k,s,rfl,at_,new,g,fun j t e lt => absurd lt (by omega)⟩ split (x.quiet before h gone)
+  · intro before
+    have from_ := x.starts before
+    refine Quiet.join (Q := (· = k)) (x.quiet before) (fun _ gone => ?_) (y.starts from_.runs) fun i => (split i).mp
+    rintro j t rfl f z
+    obtain rfl := Option.some.inj (at_.symm.trans f)
+    exact (y.starts from_.runs).runs (y.runs z.1 z.2.1 z.2.2) gone
 
 theorem Filled.start (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (ss : List Section) (n : Nat)
     (w : plain.Within) (c : plain.Cursor) (line : Line w c) : Filled rules T order ss n n w w c c ss :=
   ⟨Spread.none _ _ _ (fun i => by omega) _ _ _ _,⟨rfl,rfl,line⟩,⟨le_rfl,le_rfl⟩,
     ⟨fun i _ h => absurd h (by omega),fun i _ h => absurd h (by omega)⟩,
-    ⟨fun _ i _ _ h => absurd h (by omega),fun i _ _ _ _ _ h => absurd h (by omega)⟩⟩
+    ⟨fun _ i _ _ h => absurd h (by omega),fun i _ _ _ _ _ h => absurd h (by omega)⟩,
+    fun before => ⟨fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),before⟩,fun _ _ _ j _ h => absurd h (by omega)⟩
 
 /-- The tests on sections that the caller supplies: any that always return. -/
 def Tests {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f : F) (T : Section → plain.Traits) : Prop :=

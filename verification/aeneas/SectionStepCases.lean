@@ -112,4 +112,44 @@ def LoadHeader : Option (List Nat) := match (plain.header_load 65536#u64 624#u64
   | .ok h => some [h.flags.val,h.first.val,h.last.val,h.vaddr.val,h.offset.val,h.filesz.val,h.memsz.val]
   | _ => none
 
+/-- The same sections with an image base of 0x10100, which moves down to a page boundary, so the headers end
+0x100 bytes later in the file than 0x1f0. The result has the base, then the address, file offset and file size of each LOAD. -/
+def HeadSkew : Option (Nat × List (List Nat)) :=
+  match (plain.layout_with_headers (.from [text,data 20#u64,bss] (by scalar_tac)) (.from [0#u32,1#u32,2#u32] (by scalar_tac))
+    ⟨.from [load 5#u32 0#usize 0#usize,load 6#u32 1#usize 2#usize] (by scalar_tac)⟩ 65792#u64 ⟨66288#u64,496#u64,none,0#u64⟩
+    { pages := ⟨4096#u64,4096#u64⟩, separate := .Code, relro := true, lazy := 24#u64, bss := some 2#usize, word := 8#u64, apart := true }
+    false).match with
+  | .ok (.Ok _,_,gs,base,_) => some (base.val,gs.val.map fun g => [g.vaddr.val,g.offset.val,g.filesz.val])
+  | _ => none
+
+/-- The LOAD of the headers comes first. -/
+def HeadFirst := HeadSkew
+
+/-- A `.got.plt` without bytes in the file has no header to protect. -/
+def HeadLazy : Option (Bool × Bool) :=
+  let got (nobits : Bool) : bald_layout_merge_types.OutputSection := { «section» 3#u64 40#u64 8#u64 nobits with
+    «name» := .from [46#u8,103#u8,111#u8,116#u8,46#u8,112#u8,108#u8,116#u8] (by scalar_tac), inputs := 16#u8 }
+  match (relro.has_lazy_header (got false)).match,(relro.has_lazy_header (got true)).match with
+  | .ok a,.ok b => some (a,b)
+  | _,_ => none
+
+/-- RELRO starts 16 bytes into the second section, which has bytes in the file. -/
+def RelroFile : Option Nat :=
+  let at_ (nobits : Bool) (addr offset : Std.U64) : bald_layout_merge_types.OutputSection :=
+    { «section» 3#u64 64#u64 8#u64 nobits with addr, offset }
+  match (relro.file_offset (.from [at_ true 8192#u64 512#u64,at_ false 8192#u64 4096#u64] (by scalar_tac)) 8208#u64 4096#u64).match with
+  | .ok r => some (UScalar.val (ty := .U64) r)
+  | _ => none
+
+/-- Where the RELRO range starts after a layout of these three sections. -/
+def start (a b c : bald_layout_merge_types.OutputSection) : Option (Option Nat) :=
+  match (plain.layout test (.from [a,b,c] (by scalar_tac)) (.from [0#u32,1#u32,2#u32] (by scalar_tac))
+    (.from [load 5#u32 0#usize 0#usize,load 6#u32 1#usize 2#usize] (by scalar_tac)) 65536#u64 ⟨66048#u64,512#u64,none,0#u64⟩
+    { pages := ⟨4096#u64,4096#u64⟩, separate := .Code, relro := true, lazy := 24#u64, bss := some 2#usize, word := 8#u64, apart := false } ()).match with
+  | .ok (.Ok _,_,_,c) => some (c.relro_start.map (·.val))
+  | _ => none
+
+/-- The header of a lazy GOT after other protected data does not move the start. -/
+def RelroStart := start text (fixed 20#u64) (lazy 40#u64)
+
 end SectionStepCases

@@ -967,6 +967,26 @@ private def Context.framed (c : Context) (i off : Nat) : Bool :=
     let .inside _ _ start := c.x.plan.place (c.x.plan.link.key c.x.plan.atoms[j]!.file subject.symbol) | return false
     return (start : Int)+subject.addend == off : Result Bool).toOption).getD false
 
+/-- An unchanged file's copy of an inline function gives way when an earlier file gets one. Its old
+frame can stay where the jump is. That is right if it starts there too, the caller's frame is
+above the return address, and the first change comes after the start of the jump, which is `n` bytes on. -/
+private def Context.outlived (c : Context) (a n : Nat) : Bool := (do
+  guard (!c.table.isEmpty)
+  let row := Unwind.lookup c.table a
+  guard (row.1 == a && c.rip (row.2+8) == some (a+4))
+  let p ← c.v.offset c.b row.2 16
+  let length := number c.b p 4
+  let header := row.2+4-number c.b (p+4) 4
+  let q ← c.v.offset c.b header 24
+  let size := number c.b q 4
+  guard (c.fixed row.2 (4+length) 4 && c.fixed header (4+size) 4)
+  let program := fun p first stop => (List.range (stop-first)).map fun i => bytes c.b (p+first+i)
+  guard (((program q (rules c.b q) (4+size)).reverse.dropWhile (· == 0)).reverse == [0x0c,7,8,0x90,1])
+  let first := if bytes c.b (q+9) == 0x7a then let (size,next) := Frames.leb c.b (p+16); next+size-p else 16
+  -- `DW_CFA_advance_loc` has the distance in its low bits.
+  let op ← (program p first (4+length)).head?
+  guard (op / 64 == 1 && n < op % 64)).isSome
+
 /-- Where the section starts that a reference leads to, and whether the
 reference goes through a relay. A function can also start with a jump of its own. -/
 private def Context.home (c : Context) (known : Option Nat) (e : Entry c.v c.b (SystemLink.Compare.writes c.v c.b)) : Result (Nat × Bool) := do
@@ -989,7 +1009,7 @@ private def Context.home (c : Context) (known : Option Nat) (e : Entry c.v c.b (
   if !relayed then return (here.getD 0,false)
   let some base := there | throw (differs ())
   if e.taken && c.features.val &&& 1 == 1 then require r.guarded "missing ENDBR64 at the old address of a function"
-  let _ ← c.covered r.start false
+  if !c.outlived r.start (r.size-5) then let _ ← c.covered r.start false
   return (base,true)
 
 /-- NOPs of any length, as linkers and assemblers write them. -/

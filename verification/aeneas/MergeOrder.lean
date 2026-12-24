@@ -119,6 +119,9 @@ structure GoodScan {n : Std.Usize} (sec : ScanSec n) (st : List FragStage) (g : 
     sec.frags.val[off.val + before g st (g f) k]? = some r ∧ FragScan.new f.h f.h2 start f.len = ok r ∧ start.val = startOf st k
   ends : ∀ f ∈ st, ∃ (off next : Std.U32), sec.offsets.val[g f]? = some off ∧ sec.offsets.val[g f + 1]? = some next ∧
     next.val = off.val + before g st (g f) st.length
+  /-- The shards lie one after another in the records, those without fragments too. -/
+  runs : ∀ s : Nat, s + 1 < n.val → ∃ a b : Std.U32, sec.offsets.val[s]? = some a ∧ sec.offsets.val[s+1]? = some b ∧ b.val = a.val + before g st s st.length ∧
+    b.val ≤ sec.frags.val.length
 
 theorem order_long : ORDER_LONG = ok 2047#u16 := by
   unfold ORDER_LONG ORDER_SHARD_BITS

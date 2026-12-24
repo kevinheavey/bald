@@ -448,7 +448,8 @@ theorem parts_sound {shards : Std.Usize} (n : Std.Usize) (par : bald_par.Par) (s
     have := (UScalar.cast .Usize o).hBounds
     have := order.property
     omega)) fun joined joined_ => Ends.ret ?_
-  refine ⟨len,by simpa [all] using size,small,total,fun f _ => (shard_small shards.val f some_).trans_le most,entries,?_,fun k f at_ => ?_,fun f _ => ?_⟩
+  refine ⟨len,by simpa [all] using size,small,total,fun f _ => (shard_small shards.val f some_).trans_le most,entries,?_,fun k f at_ => ?_,fun f _ => ?_,
+    by rw [wide]; exact runs_of_below (by simpa [all] using size) sums⟩
   · dsimp only
     have : (alloc.vec.Vec.deref joined).val = joined.val := by simp [alloc.vec.Vec.deref]
     rw [this,joined_]

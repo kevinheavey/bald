@@ -1,7 +1,6 @@
 mod insert;
 mod paged;
 use anyhow::Result;
-use bald_address_domains::FileOffset;
 use bald_args_elf::Magic;
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_elf_types::Arch;
@@ -347,8 +346,7 @@ pub fn assign_addresses(
         (None, Some(start)) if relro_enabled => (start, align_up(relro_end, control.relro_page(arch, page)) - start),
         (None, _) => (0, 0),
     };
-    let relro_offset = bald_layout_default_queries::file_offset(outsecs, relro_addr)
-        .unwrap_or(FileOffset::new(relro_addr.saturating_sub(base)));
+    let relro_offset = bald_layout_builtin_step::relro::file_offset(outsecs, relro_addr, base);
     bald_layout_unloaded::lay_out(outsecs, order, &mut off)?;
     bald_layout_bin_names::refresh_metadata_offsets(script_plans, outsecs);
     Ok(AssignedAddresses {

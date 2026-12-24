@@ -14,7 +14,7 @@ use bald_elf_types::{
     R_RISCV_TPREL_LO12_I, R_RISCV_TPREL_LO12_S, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE,
 };
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SectionFold, SymbolId, SymbolValue};
-use bald_layout_builtin_segments::in_relro_for;
+use bald_layout_builtin_step::relro::in_relro_for;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, RebaseKind, SectionDels};
 use bald_layout_relax_drift::{Drift, reaches, realign::Realigned, tp_reachable};

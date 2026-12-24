@@ -29,6 +29,7 @@ bald-arithmetic.workspace = true
 bald-elf-types.workspace = true
 bald-layout-assign-state.workspace = true
 bald-layout-builtin-segments.workspace = true
+bald-layout-builtin-step.workspace = true
 bald-layout-builtin-reuse.workspace = true
 bald-layout-control.workspace = true
 bald-layout-merge-types.workspace = true
