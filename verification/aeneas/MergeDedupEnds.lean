@@ -97,18 +97,27 @@ structure Open (t : Table) (n : Nat) : Prop where
   room : 2 * t.slots.val.length < Std.Usize.max
   limit : 6 * (t.used.val + n) + 8 < Std.Usize.max
 
+/-- Words that nobody changes any more. The model makes the result words this way. -/
+def Settled {W : Type} (cells : List (W × (W → W))) : Prop := ∀ c ∈ cells, c = (c.1,fun _ => c.1)
+
+theorem Settled.cons {W : Type} (w : W) {rest : List (W × (W → W))} (all : Settled rest) : Settled ((w,fun _ => w) :: rest) := by
+  intro c mem
+  rcases List.mem_cons.mp mem with rfl | mem
+  · rfl
+  · exact all c mem
+
 theorem hashed_runs {S : Type} (sinks : Sink S) {open_ : S → Nat → Prop} (takes : Accepts sinks open_) (hashable : Hashable (σ := σ))
     (check scanned : Bool) (own : Slice FragScan) (long : Slice LongFrag) (data : Slice Std.U8) (align : Std.U64)
     (size : FragScan → Nat) (cuts : Cuts data long size own.val) (pow : ∃ k, align.val = 2^k) (many : own.val.length + 8 ≤ Std.Usize.max)
     (later B : Nat) (big : B ≤ 2^63) :
     ∀ (n k : Nat) (t : Table) (top : Std.U64) (sink : S), k + n = own.val.length → Open t (n + later) →
       top.val + left_over size align.val own.val k < B → open_ sink (n + later) →
-      ∃ ws : List Cell, ws.length = n ∧ ∀ output : Slice Cell, output.val.length = own.val.length → output.val.drop k = ws →
+      ∃ ws : List Cell, ws.length = n ∧ Settled ws ∧ ∀ output : Slice Cell, output.val.length = own.val.length → output.val.drop k = ws →
         ∀ it, it.iter = ⟨⟨own,k⟩,⟨output,k⟩⟩ → it.count.val = k →
           Ends (dedup_hashed_loop check scanned sinks it data t top sink own long align) fun r => Open r.1 later ∧ r.2.1.val < B ∧ open_ r.2.2 later
   | 0, k, t, top, sink, all, tab, budget, more => by
     rw [Nat.zero_add] at tab more
-    refine ⟨[],rfl,fun output same _ it place number => ?_⟩
+    refine ⟨[],rfl,fun _ h => (List.not_mem_nil h).elim,fun output same _ it place number => ?_⟩
     unfold dedup_hashed_loop
     refine Ends.last (y := (t,top,sink)) ?_ ⟨tab,by dsimp only; omega,more⟩
     dsimp only [uncurry]
@@ -158,9 +167,9 @@ theorem hashed_runs {S : Type} (sinks : Sink S) {open_ : S → Nat → Prop} (ta
       · exact Ends.ret (takes.1 _ _ more)
     obtain ⟨word,tag⟩ := tag_returns out owned
     have tab1 : Open table1 (n + later) := ⟨sound1,least1,few1,room1,by have := tab.limit; omega⟩
-    obtain ⟨ws,size_,rest⟩ := hashed_runs sinks takes hashable check scanned own long data align size cuts pow many later B big n (k+1) table1 top1 sink1
+    obtain ⟨ws,size_,fixed,rest⟩ := hashed_runs sinks takes hashable check scanned own long data align size cuts pow many later B big n (k+1) table1 top1 sink1
       (by omega) tab1 budget1 more1
-    refine ⟨(word,fun _ => word) :: ws,by rw [List.length_cons,size_],fun output same is it place number => ?_⟩
+    refine ⟨(word,fun _ => word) :: ws,by rw [List.length_cons,size_],fixed.cons word,fun output same is it place number => ?_⟩
     have lt' : k < output.val.length := by omega
     rw [List.drop_eq_getElem_cons lt'] at is
     obtain ⟨head,tail⟩ := List.cons.inj is
@@ -210,14 +219,14 @@ theorem dedup_hashed_ends {S : Type} (sinks : Sink S) {open_ : S → Nat → Pro
     (size : FragScan → Nat) (cuts : Cuts data long size own.val) (pow : ∃ k, align.val = 2^k) (one : check = false → align.val = 1)
     (some_ : check = true → 1 < align.val) (many : own.val.length + 8 ≤ Std.Usize.max) (later : Nat)
     (tab : Open t (own.val.length + later)) (budget : start.val + left_over size align.val own.val 0 < 2^63) (more : open_ sink (own.val.length + later)) :
-    ∃ output : Slice Cell, output.val.length = own.val.length ∧
+    ∃ output : Slice Cell, output.val.length = own.val.length ∧ Settled output.val ∧
       Ends (dedup_hashed check scanned sinks (own,long) data t output align start sink) fun r =>
         Open r.1 later ∧ r.2.1.val ≤ start.val + left_over size align.val own.val 0 ∧ open_ r.2.2 later := by
-  obtain ⟨ws,size_,runs⟩ := hashed_runs sinks takes hashable check scanned own long data align size cuts pow many later
+  obtain ⟨ws,size_,fixed,runs⟩ := hashed_runs sinks takes hashable check scanned own long data align size cuts pow many later
     (start.val + left_over size align.val own.val 0 + 1) (by omega) own.val.length 0 t start sink (Nat.zero_add _) tab (by omega) more
   obtain ⟨output,is⟩ : ∃ output : Slice Cell, output.val = ws := ⟨Slice.from ws (by rw [size_]; exact own.property),by simp⟩
   have same : output.val.length = own.val.length := by rw [is]; exact size_
-  refine ⟨output,same,?_⟩
+  refine ⟨output,same,by rw [is]; exact fixed,?_⟩
   obtain ⟨e,begun,place,zero⟩ := Straight.result (core.iter.traits.iterator.Iterator.enumerate.trait_default.spec
     (core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair (core.iter.traits.iterator.IteratorSliceIter FragScan)
       (core.iter.traits.iterator.IteratorSliceIter Cell)) ⟨⟨own,0⟩,⟨output,0⟩⟩)

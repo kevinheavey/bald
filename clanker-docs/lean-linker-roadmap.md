@@ -1212,9 +1212,7 @@ proved which sections Bald merges, that a scan cuts one exactly into its strings
 keeps their order, that the shards of a name do not overlap, that two results either do not overlap or share a place
 and have equal bytes, and that a relocation is given the place of the fragment it points into.
 
-Two sessions share what is left. **84a** has `cut`, how equal sections are found and the gap in `planOf`.
-**84b** has `rests`, the parallel scan, the grouped route, the sections that the garbage collector leaves, and that the functions return.
-These are proved about the functions. Bald never removes single fragments.
+One session has everything that is left. Bald never removes single fragments.
 
 **Next**
 - Prove the fields of `Computed`. `rests_of_names` in [MergeStageNames](../verification/aeneas/MergeStageNames.lean) proves `rests` for a whole link
@@ -1229,7 +1227,7 @@ These are proved about the functions. Bald never removes single fragments.
   Bald decompresses no loaded section unless
   it has SHF_COMPRESSED, so merged ones have no entry in `decompressed`. `kept_exact` in
   [SectionKept](../verification/aeneas/SectionKept.lean) proves the test for this. `loaded_kept` in [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves that the serial loop of `parse_for_link` makes no new contents for one. The parallel path is not translated.
-- Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed` (84b). `rested_of_shelves` gives `rests_of_names` the rows
+- Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed`. `rested_of_shelves` gives `rests_of_names` the rows
   of the grouped route, for any number of batches. What is left is that the callers of the proved functions pass the results on as it expects. Aeneas still rejects them:
 
   | Function | What Aeneas rejects |
@@ -1239,12 +1237,11 @@ These are proved about the functions. Bald never removes single fragments.
   | `finish_merge_dedup` | Many internal errors in one long function. What `Computed` needs is in functions with proofs: `names_of_outputs`, `place_names`, `bases_in` and `rebase`. That it calls them in this order, with its own shards and output sections, is read from the code. `names_apart` shows that no two names share an output section |
 
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` adds the bases of the shards itself, not with `lay_shards`.
-  `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid` (84b).
+  `Laid` puts the base of an empty shard at 0, and `merge_grouped` does not, so it needs a weaker `Laid`.
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array
-  of results (`every_shard_ends`, with `exact_fills` or `hashed_fills`). `named_sound` proves that `dedup_named` gives the shards
-  what this asks for (`Within`), and `hashed_shards_end` and `exact_shards_end` are about the merges that it runs. What is left is
-  that `dedup_named` itself returns: the words that these find have to be the ones that the model of a result gives. For tables that hash, `new_open` shows
-  that a new one takes all fragments. The model of `hashbrown` takes them for any capacity.
+  of results (`every_shard_ends`, with `exact_fills` or `hashed_fills`). `named_returns` in [MergeNamedEnds](../verification/aeneas/MergeNamedEnds.lean)
+  proves that `dedup_named` returns. The estimates of the scan only size its tables, so that they return for any estimate is assumed.
+  What is left is the same for `merge_names`, whose proofs say only what it gives if it returns.
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and open the same

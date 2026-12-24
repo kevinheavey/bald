@@ -247,31 +247,66 @@ theorem roomy_fills {T S α : Type} {able : T → Nat → Prop} {open_ : S → N
     rw [none_,none_]
     exact good v inside
 
+/-- The result words with these values. -/
+def cells {W : Type} (ws : Slice W) : Slice (W × (W → W)) := Slice.from (ws.val.map fun w => (w,fun _ => w)) (by rw [List.length_map]; exact ws.property)
+
+theorem cells_val {W : Type} (ws : Slice W) : (cells ws).val = ws.val.map fun w => (w,fun _ => w) := by simp [cells]
+
+theorem cells_all {W : Type} (out : Slice (W × (W → W))) (all : Settled out.val) : ∃ ws : Slice W, cells ws = out ∧ ws.val.length = out.val.length := by
+  refine ⟨Slice.from (out.val.map (·.1)) (by rw [List.length_map]; exact out.property),?_,by simp⟩
+  apply Slice.ext
+  show (cells _).val = out.val
+  rw [cells_val]
+  simp only [Slice.from_val,List.map_map]
+  conv_rhs => rw [← List.map_id out.val]
+  exact List.map_congr_left fun c mem => (all c mem).symm
+
+theorem window_cells {W : Type} (ws : Slice W) (start count : Nat) : window (cells ws) start count = (do let w ← window ws start count; ok (cells w)) := by
+  by_cases inside : start + count ≤ ws.val.length
+  · obtain ⟨w,run,is⟩ := window_ok ws start count inside
+    obtain ⟨w',run',is'⟩ := window_ok (cells ws) start count (by rw [cells_val,List.length_map]; exact inside)
+    rw [run,run',bind_ok]
+    congr 1
+    apply Slice.ext
+    show w'.val = (cells w).val
+    rw [is',cells_val,cells_val,is,List.map_take,List.map_drop]
+  · unfold window
+    rw [ite_eq_right inside,ite_eq_right (by rw [cells_val,List.length_map]; exact inside)]
+    simp
+
 theorem exact_fills {T S : Type} (inst : ExactTable T) (sinks : Sink S) {open_ : S → Nat → Prop} (takes : Accepts sinks open_)
     (data : Nat → Slice Std.U8) {able : T → Nat → Prop} (finds : ∀ sec, Finds inst (data sec) able) {names count : Nat} {share : Nat → Share}
     {cost : Nat → Nat} (named : ∀ k < count, (share k).output < names) (whole : ∀ k < count, Whole data (share k) (cost k)) :
-    Fills (exactMerge inst sinks data) count share (Unspent able open_ names count (fun k => (share k).own.val.length) cost) := by
+    Fills (fun words : Slice Std.U64 => exactMerge inst sinks data (cells words)) count share (Unspent able open_ names count (fun k => (share k).own.val.length) cost) := by
   refine roomy_fills (finds 0).1 takes.1 named (loop := fun x t out top s =>
-    dedup_exact (x.align.val ≠ 1) inst sinks (x.own,x.long) (data x.section.val) t out x.align top s) (fun _ _ _ _ _ _ => rfl)
+    dedup_exact (x.align.val ≠ 1) inst sinks (x.own,x.long) (data x.section.val) t (cells out) x.align top s) (fun results m slot x start top => by
+      dsimp only [exactMerge,hashedMerge]
+      rw [window_cells]
+      cases window results start.val x.own.val.length <;> simp)
     fun k lt t top s d tab more budget => ?_
   obtain ⟨pow,_,size,cuts,cheap⟩ := whole k lt
   obtain ⟨one,some_⟩ := not_one pow
-  obtain ⟨output,long,r,ran,a,b,c⟩ := dedup_exact_ends inst sinks takes (decide ((share k).align.val ≠ 1)) (share k).own (share k).long _ (finds _) t
+  obtain ⟨out,long,fixed,r,ran,a,b,c⟩ := dedup_exact_ends inst sinks takes (decide ((share k).align.val ≠ 1)) (share k).own (share k).long _ (finds _) t
     (share k).align top s size cuts pow one some_ d tab (by omega) more
-  exact ⟨output,long,r,ran,a,by omega,c⟩
+  obtain ⟨output,rfl,size_⟩ := cells_all out fixed
+  exact ⟨output,size_.trans long,r,ran,a,by omega,c⟩
 
 theorem hashed_fills {S : Type} (sinks : Sink S) {open_ : S → Nat → Prop} (takes : Accepts sinks open_) (hashable : Hashable (σ := σ)) (hashed2 : Bool)
     (data : Nat → Slice Std.U8) {names count : Nat} {share : Nat → Share}
     {cost : Nat → Nat} (named : ∀ k < count, (share k).output < names) (whole : ∀ k < count, Whole data (share k) (cost k)) :
-    Fills (hashedMerge sinks hashed2 data) count share (Unspent Open open_ names count (fun k => (share k).own.val.length) cost) := by
+    Fills (fun words : Slice Std.U32 => hashedMerge sinks hashed2 data (cells words)) count share (Unspent Open open_ names count (fun k => (share k).own.val.length) cost) := by
   refine roomy_fills (fun t n h => ⟨h.sound,h.least,h.few,h.room,by have := h.limit; omega⟩) takes.1 named (loop := fun x t out top s =>
-    dedup_hashed (x.align.val ≠ 1) hashed2 sinks (x.own,x.long) (data x.section.val) t out x.align top s) (fun _ _ _ _ _ _ => rfl)
+    dedup_hashed (x.align.val ≠ 1) hashed2 sinks (x.own,x.long) (data x.section.val) t (cells out) x.align top s) (fun results m slot x start top => by
+      dsimp only [exactMerge,hashedMerge]
+      rw [window_cells]
+      cases window results start.val x.own.val.length <;> simp)
     fun k lt t top s d tab more budget => ?_
   obtain ⟨pow,many,size,cuts,cheap⟩ := whole k lt
   obtain ⟨one,some_⟩ := not_one pow
-  obtain ⟨output,long,r,ran,a,b,c⟩ := dedup_hashed_ends sinks takes hashable (decide ((share k).align.val ≠ 1)) hashed2 (share k).own (share k).long _ t
+  obtain ⟨out,long,fixed,r,ran,a,b,c⟩ := dedup_hashed_ends sinks takes hashable (decide ((share k).align.val ≠ 1)) hashed2 (share k).own (share k).long _ t
     (share k).align top s size cuts pow one some_ many d tab (by omega) more
-  exact ⟨output,long,r,ran,a,by omega,c⟩
+  obtain ⟨output,rfl,size_⟩ := cells_all out fixed
+  exact ⟨output,size_.trans long,r,ran,a,by omega,c⟩
 
 #print axioms shards_end
 #print axioms exact_fills
