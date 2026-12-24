@@ -859,6 +859,9 @@ The suite replaced 379 Kani harnesses:
   `.iplt` (except as data with eager binding), and `.plt.got` and `.plt.sec`. A protected section with the large flag
   loses its protection in Bald, but not in GNU ld. The proof assumes that GNU ld's script names
   `.data.rel.ro` and `.bss.rel.ro`. The conditions apart from the rank are in `Plain`.
+- [SortLevels](../verification/aeneas/SortLevels.lean): the same order has six levels of loaded sections. A level needs one set of
+  permissions, and its data in the file precedes its zero-filled memory, so a LOAD can end only between levels. `Phased` (in
+  [Phases](../verification/aeneas/Phases.lean)) carries this over the moves of the notes.
 - [WritableLast](../verification/aeneas/WritableLast.lean): the same order puts writable sections after all others that are
   loaded (`sorted`), and the ranks fit that (`sides`). Read-only `.eh_frame` and initialized thread-local data share rank 29.
   The third part of the key separates them.

@@ -1,7 +1,7 @@
 import NotePlaces
 import RankFits
 import PaddedBss
-import WritableLast
+import SortLevels
 
 /-! The final order of an x86-64 link in GNU mode without a script: the notes move after the sort, and the order still has all that
 the layout and RELRO need. -/
@@ -67,7 +67,8 @@ theorem behind_iff {secs : Slice OutputSection} {secs' : Slice Placed} (same : s
   · exact fun f => f.imp fun h s t hs ht => h (moved s) (moved t) (by rw [find same,hs]; rfl) (by rw [find same,ht]; rfl)
 
 /-- The sort and the moves return an order of the same sections. Sections without memory are last, `.tbss` comes before other zero-filled
-data, and writable sections are in the order of their ranks, after all others that are loaded. The notes that move are read-only. -/
+data, and writable sections are in the order of their ranks, after all others that are loaded. The notes that move are read-only data. A LOAD
+can end only between two of 20 phases: six levels in each of the three parts between the notes, and both places of notes. -/
 theorem arranged (total : SectionKeys.Total σ)
     (known : ∀ n, NameTests.bytes n ∈ RankFits.tails → bald_layout_builtin_order.bald_layout_default_names.named_by_default_script n = ok true)
     {now : Bool} {rules : bald_layout_builtin_step.plain.Rules} {T : LoadStage.Step.Section → bald_layout_builtin_step.plain.Traits}
@@ -80,11 +81,14 @@ theorem arranged (total : SectionKeys.Total σ)
     (readonly : ∀ i ∈ order.val, NotePlaces.moves secs' i = true → ∀ s, secs.val[i.val]? = some s → s.flags &&& 1#u64 = 0#u64)
     (rodata : ∀ i ∈ order.val, ∀ s, secs.val[i.val]? = some s → SectionKeys.memory s → NameTests.bytes s.name = Relr.Dynamic.Merge.str ".rodata" →
       s.flags &&& 1#u64 = 0#u64)
+    (fair : ∀ i ∈ order.val, ∀ s, secs.val[i.val]? = some s → SortLevels.Fair s)
+    (data : ∀ i ∈ order.val, NotePlaces.moves secs' i = true → ∀ s, secs.val[i.val]? = some s → s.flags &&& 4#u64 = 0#u64)
     {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.vec.Vec Std.Usize)) (inputs : F)
     (ranks : NotePlaces.Total (inst.call_once inputs ())) (shared : Bool) :
     ∃ mid out, bald_layout_builtin_order.sort false secs order none 62#u16 = ok mid ∧
       bald_layout_gnu_notes.place inst secs' mid shared inputs = ok out ∧ out.val.Perm order.val ∧
-      SectionOrder.Final secs out.val ∧ RankFits.Placed secs out.val ∧ Behind secs out.val := by
+      SectionOrder.Final secs out.val ∧ RankFits.Placed secs out.val ∧ Behind secs out.val ∧
+      Phases.Phased (SortLevels.Live secs) (SortLevels.Fits secs) 20 out.val := by
   have ready' : SectionOrder.Ready secs order.val := fun i m => by
     obtain ⟨s,hs,r,o,-⟩ := ready i m; exact ⟨s,hs,r,o⟩
   obtain ⟨mid,run,perm,final⟩ := SectionOrder.sort_exact false secs order ready' fun _ => ⟨total,fun i m s hs => by
@@ -94,8 +98,8 @@ theorem arranged (total : SectionKeys.Total σ)
   have inside : NotePlaces.Known secs' mid.val := fun i m => by
     obtain ⟨s,hs,-⟩ := ready i (perm.subset m)
     rw [same,List.length_map]; exact (List.getElem?_eq_some_iff.mp hs).1
-  obtain ⟨out,go,perm',stay,final',behind⟩ := NotePlaces.place_exact inst inputs ranks secs' mid shared inside ((final_iff same _).mp final)
-  refine ⟨mid,out,run,go,perm'.trans perm,(final_iff same _).mpr final',?_,?_⟩
+  obtain ⟨out,go,perm',stay,final',behind,a,b,c,n,m,parts,whole,notes⟩ := NotePlaces.place_exact inst inputs ranks secs' mid shared inside ((final_iff same _).mp final)
+  refine ⟨mid,out,run,go,perm'.trans perm,(final_iff same _).mpr final',?_,?_,?_⟩
   · refine with_quiet (p := fun i => !NotePlaces.moves secs' i) (by rw [stay]; exact pairs.sublist List.filter_sublist) fun a m quiet b => ?_
     have calm := readonly a ((perm'.trans perm).subset m) (by simpa using quiet)
     exact ⟨fun s t hs _ ws _ => absurd (calm s hs) ws,fun s t _ ht _ wt => absurd (calm t ht) wt⟩
@@ -116,6 +120,39 @@ theorem arranged (total : SectionKeys.Total σ)
       have low : s.rank.val ≤ 3 := low
       omega
     · exact rodata i m s hs mem ((NotePlaces.rodata_named named).trans (by decide))
+  · have known_ : ∀ i ∈ mid.val, ∀ s, secs.val[i.val]? = some s → SectionKeys.Sound s := fun i m s hs => by
+      obtain ⟨t,ht,-,o,-⟩ := ready i (perm.subset m)
+      rw [hs] at ht; cases ht; exact o
+    have levels := SortLevels.sorted total secs order mid ready (fun i _ s hs w => by
+      obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
+      exact (RankFits.fits known on tests t (all i.val t hs)).2 w) (fun i m s hs => by
+      obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
+      exact ⟨WritableLast.sides (all i.val t hs),SortLevels.ranges (all i.val t hs),fair i m _ hs⟩) run
+    -- A part of the sorted list has six phases, and notes that go to one place have one.
+    have part {l : List OutputSectionId} (sub : l.Sublist (a ++ b ++ c)) : Phases.Phased (SortLevels.Live secs) (SortLevels.Fits secs) 6 l := by
+      have sub := sub.trans (whole ▸ List.filter_sublist)
+      exact SortLevels.phased (fun i h => known_ i (sub.subset h)) (levels.sublist sub)
+    have quiet {l : List OutputSectionId} (sub : ∀ i ∈ l, i ∈ n ++ m) : Phases.Phased (SortLevels.Live secs) (SortLevels.Fits secs) 1 l := by
+      have plain : ∀ i ∈ l, ∀ s, secs.val[i.val]? = some s → s.flags &&& 1#u64 = 0#u64 ∧ s.flags &&& 4#u64 = 0#u64 ∧ ¬SortLevels.Tail s := by
+        intro i h s hs
+        obtain ⟨mv,h⟩ := notes i (sub i h)
+        have h := perm.subset h
+        obtain ⟨u,hu,-,ty⟩ := NotePlaces.moves_noted mv
+        rw [find same,hs] at hu
+        obtain rfl := Option.some.inj hu
+        refine ⟨readonly i h mv s hs,data i h mv s hs,fun t => ?_⟩
+        have ty : s.sh_type = 7#u32 := ty
+        exact absurd (ty.symm.trans t.1) (by decide)
+      refine Phases.single fun i hi j hj s t hs ht => ?_
+      obtain ⟨w,x,z⟩ := plain i hi s hs
+      obtain ⟨w',x',-⟩ := plain j hj t ht
+      rw [w,x,w',x']
+      exact ⟨Iff.rfl,Iff.rfl,fun h => absurd h z⟩
+    rw [parts]
+    have ab : (a ++ b).Sublist (a ++ b ++ c) := List.sublist_append_left _ _
+    exact ((((part ((List.sublist_append_left a b).trans ab)).append (quiet fun i h => List.mem_append_left _ h)).append
+      (part ((List.sublist_append_right a b).trans ab))).append (quiet fun i h => List.mem_append_right _ h)).append
+      (part (List.sublist_append_right _ c))
 
 #print axioms arranged
 
