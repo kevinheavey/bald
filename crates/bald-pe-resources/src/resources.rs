@@ -137,7 +137,11 @@ pub fn build_inputs(
         .arg(format!("/OUT:{}", output.display()))
         .args(&inputs);
     bald_input_cache_state::veto_null(cache);
-    run(&mut command)?;
+    // The converter does not say which file it could not read.
+    run(&mut command).with_context(|| {
+        let names: Vec<_> = names.iter().map(|name| name.display().to_string()).collect();
+        format!("cannot convert {}", names.join(", "))
+    })?;
     let mut object = std::fs::read(&output)?;
     // MSVC cvtres has no /TIMESTAMP switch. Normalize its COFF timestamp;
     // resource directory timestamps come from the .res records (normally zero).

@@ -234,7 +234,8 @@ fn place_sections_impl<const EXPLICIT: bool>(
             section.file_off = mapping.place(Rva(section.rva), FileOffset(0), Ok)?.0;
         }
         checked_pe_size(section.rva, "section RVA")?;
-        checked_pe_size(section.size, "section size")?;
+        checked_pe_size(section.size, "section size")
+            .with_context(|| format!("output section {}", String::from_utf8_lossy(&section.name)))?;
         checked_pe_size(section.file_off, "section file offset")?;
     }
     if EXPLICIT {

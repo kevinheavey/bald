@@ -472,7 +472,7 @@ pub fn retain_reachable<'a>(
                         let oi = section.object().index();
                         let si = section.section().index();
                         let graph = &graphs[oi];
-                        graph.status[si].check()?;
+                        graph.status[si].check().with_context(|| objects[oi].name.clone())?;
                         for &target in &graph.targets[graph.offsets[si]..graph.offsets[si + 1]] {
                             enqueue(target);
                         }
@@ -516,8 +516,9 @@ pub fn retain_reachable<'a>(
                 }
                 for relocation in objects[oi].relocs(si) {
                     let index = relocation.symbol.index();
-                    let mut target =
-                        *resolved[oi].get(index).context("COFF relocation symbol is outside the symbol table")?;
+                    let mut target = *resolved[oi].get(index).with_context(|| {
+                        format!("{}: COFF relocation symbol is outside the symbol table", objects[oi].name)
+                    })?;
                     if target == UNSET {
                         let symbol = &objects[oi].symbols[index];
                         target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
@@ -583,11 +584,9 @@ enum EdgeStatus {
 }
 
 impl EdgeStatus {
-    #[inline]
     fn or(self, next: Self) -> Self {
         if self == Self::Valid { next } else { self }
     }
-    #[inline]
     fn check(self) -> Result<()> {
         match self {
             Self::Valid => Ok(()),
