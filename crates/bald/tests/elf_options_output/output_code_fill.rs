@@ -149,3 +149,36 @@ fn lld_code_padding_keeps_phase_under_script_data_and_output_reuse() {
         }
     }
 }
+
+/// `--incremental` leaves each function room, and its no-ops restart at the room's end. Over an existing output they
+/// did not where a GNU script moves the location counter in the section, so one link gave two images and build IDs.
+#[test]
+fn a_gnu_script_gives_the_same_padding_and_build_id_over_an_existing_output() {
+    let Some(t) = TestDir::requiring(&["gcc"], "gcc is missing") else {
+        return;
+    };
+    if !cfg!(target_arch = "x86_64") || !compile(&t, "gcc", &["-fcf-protection=none"], "a.o") {
+        return;
+    }
+    for script in [
+        "SECTIONS { .text : { *(.text*) . = . + 0x300; } .note.gnu.build-id : { *(.note.gnu.build-id) } }",
+        "SECTIONS { .text : { *(.text.first) BYTE(1); . = ALIGN(512); *(.text*) } .n : { *(.note.gnu.build-id) } }",
+    ] {
+        write_fixture(t.path("s.ld"), script);
+        for option in ["--incremental", "--no-incremental"] {
+            let link = |out: &str| {
+                let args = ["--no-fork", "--build-id", option, "-e", "first", "-T", "s.ld", "a.o", "-o", out];
+                let ld = bald_link(&t, "ld.bfd");
+                run_ok(Command::new(&ld).env("BALD_CACHE", "0").current_dir(t.path("")).args(args), "bald");
+                std::fs::read(t.path(out)).unwrap()
+            };
+            let _ = std::fs::remove_file(t.path("fresh"));
+            let fresh = link("fresh");
+            let mut old = std::fs::metadata(t.path("fresh")).unwrap().permissions();
+            write_fixture(t.path("over"), vec![0xff; fresh.len()]);
+            std::os::unix::fs::PermissionsExt::set_mode(&mut old, 0o755);
+            std::fs::set_permissions(t.path("over"), old).unwrap();
+            assert!(link("over") == fresh, "{option} {script}");
+        }
+    }
+}
