@@ -476,6 +476,45 @@ def undefined(bench):
             require((p.returncode == 0) == allowed, (who, options, p.stdout+p.stderr))
 
 
+# Options before and after --retain-symbols-file, the names that .symtab keeps, and whether debug information stays.
+RETAINED = [("", "", "keep data local", True), ("-s", "", "keep data local", True), ("-S", "", "keep data local", True),
+            ("-x", "", "keep data", True), ("", "-s", "", False)]
+
+
+def retained(bench):
+    """--retain-symbols-file names the only symbols to keep. -r also keeps those that a relocation needs."""
+    where = Path("retained")
+    where.mkdir()
+    (where/"in.c").write_text("static int __attribute__((noinline)) local(void) { return 1; }\nint data = 3, gone;\n"
+                              "int keep(void) { return local(); }\nint go(void) { return keep(); }\n")
+    run("gcc", "-g", "-O1", "-fPIC", "-c", str(where/"in.c"), "-o", str(where/"in.o"))
+    (where/"names").write_text("\n keep missing\tdata\n\nlocal")
+    (where/"empty").write_text("")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for who, linker in (("reference", bench.linkers["reference"]), ("gnu", bench.linkers["gnu"]), ("bald", renamed)):
+        def link(*args, linker=linker):
+            run(linker, where/"in.o", "-o", where/"out", *args)
+            text = run("readelf", "-sSW", where/"out")
+            table = text.partition("'.symtab'")[2]
+            return (set(re.findall(r" (?:FUNC|OBJECT) .* (\w+)$", table, re.M)), ".debug_info" in text,
+                    set(re.findall(r" (?:FUNC|OBJECT) .* (\w+)$", run("readelf", "--dyn-syms", "-W", where/"out"), re.M)))
+        for kind in (["-e", "go"], ["-shared"], ["-r"]):
+            for before, after, names, debug in RETAINED:
+                if kind == ["-r"] and after:
+                    continue
+                # Debug information refers to every variable.
+                expect = set(names.split()) | ({"gone"} if kind == ["-r"] else set())
+                got = link(*kind, *before.split(), f"--retain-symbols-file={where/'names'}", *after.split())
+                require(got[:2] == (expect, debug), (who, kind, before, after, got))
+                require(kind != ["-shared"] or got[2] == {"data", "gone", "keep", "go"}, (who, got))
+        require(link("-shared", "--retain-symbols-file", where/"empty")[0] == set(), who)
+        run(linker, where/"in.o", "-shared", "-o", where/"out", f"--retain-symbols-file={where/'nofile'}", failure="nofile")
+    twice = ["-shared", where/"in.o", "-o", where/"out", *2*[f"--retain-symbols-file={where/'names'}"]]
+    for who, reason in (("gnu", "duplicate retain-symbols-file"), ("reference", "given twice")):
+        run(bench.linkers[who], *twice, failure=reason)
+
+
 # In COPY the libraries need each other: one needs two, two needs three, and one_b needs two as well.
 # A command for the functions of an object, and which libraries the output needs, or None for an error.
 COPY = [
@@ -595,7 +634,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

@@ -23,6 +23,9 @@ inductive BuildId where
 structure Options where
   strip : Strip := .nothing
   discard : Discard := .merged
+  /-- The file with the only names to keep, and those names once it is read. -/
+  retain : Option String := none
+  retained : Option (Std.HashSet Name) := none
   compress : Bool := false
   buildId : Option BuildId := none
   /-- The contents of the note about the package. -/
@@ -101,6 +104,6 @@ def Options.settle (o : Options) : ResultOf Options := do
 
 /-- True if the options ask for something other than the default output. -/
 def Options.active (o : Options) : Bool :=
-  o.strip != .nothing || o.discard != .merged || o.compress || o.buildId.isSome || o.map.isSome || o.emitRelocs || o.icf.isSome
+  o.strip != .nothing || o.discard != .merged || o.retained.isSome || o.compress || o.buildId.isSome || o.map.isSome || o.emitRelocs || o.icf.isSome
 
 end LinkFinish

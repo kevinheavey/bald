@@ -83,7 +83,7 @@ structure Equivalence (bald : Linker) : Prop where
 private theorem steps (files : Files) (args : List String) :
     (Command.link args : Snapshot ByteArray).run files =
       ((interpret args : Snapshot State).run files >>= fun s =>
-        (s.job.prepare : Snapshot Planned).run files >>= fun p =>
+        (s.job.retained : Snapshot Job).run files >>= fun j => (j.prepare : Snapshot Planned).run files >>= fun p =>
           (Disk.lift (p.build fixedBytes) : Snapshot LinkFinish.Outcome).run files >>= fun x => .ok x.file) := rfl
 
 private theorem prepare_selects {o : Options} {inputs : List SystemLink.Input} {fate last : Fate} {index : Std.HashMap String Nat}
@@ -186,7 +186,7 @@ private theorem reference_steps {files : Files} {args : List String} {j : Job} {
     (ok : reference files args = some b) :
     ∃ x stage notes own, (System.plan j : Snapshot _).run files = .ok (x,stage,notes) ∧
       SystemLink.Meaning.emit x notes.named = .ok own ∧ LinkFinish.Extends own b := by
-  obtain ⟨_,_,_,read,_,_,_,route⟩ := hands
+  obtain ⟨_,_,_,read,shared,_,_,route⟩ := hands
   have ok : (Command.link args : Snapshot ByteArray).run files = .ok b := by
     unfold reference at ok
     cases h : (Command.link args : Snapshot ByteArray).run files with
@@ -195,6 +195,8 @@ private theorem reference_steps {files : Files} {args : List String} {j : Job} {
   rw [steps] at ok
   obtain ⟨_,again,ok⟩ := CoreLink.bind_ok.mp ok
   cases read.symm.trans again
+  obtain ⟨_,again,ok⟩ := CoreLink.bind_ok.mp ok
+  cases (retained_same files fun mem => shared _ mem (by decide +kernel)).symm.trans again
   obtain ⟨p,planned,ok⟩ := CoreLink.bind_ok.mp ok
   obtain ⟨y,built,ok⟩ := CoreLink.bind_ok.mp ok
   cases ok

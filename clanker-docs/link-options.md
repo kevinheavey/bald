@@ -43,7 +43,7 @@ As in GNU ld, `-R` and `--just-symbols` with a directory, or with a name that do
 they are an error here, because reading only the symbols of a file is not supported.
 
 [Metadata](link-output.md): `s` `strip-all` `S` `strip-debug` `x` `discard-all` `X` `discard-locals`
-`discard-none` `build-id` `no-build-id` `compress-debug-sections` `M` `print-map` `Map` `q` `emit-relocs` `icf`
+`discard-none` `retain-symbols-file` `build-id` `no-build-id` `compress-debug-sections` `M` `print-map` `Map` `q` `emit-relocs` `icf`
 `no-icf` `keep-unique` `print-icf-sections` `no-print-icf-sections` `dependency-file` `package-metadata`
 
 For AArch64, and an error elsewhere: `fix-cortex-a53-843419` `no-fix-cortex-a53-843419`
@@ -74,6 +74,9 @@ Details that differ from GNU ld or LLD:
 - After `--copy-dt-needed-entries` or `--add-needed`, a library that the program needs also offers the libraries behind it, as if they came
   last after `--as-needed`. LLD has neither. `--no-copy-dt-needed-entries` after it is an error, so use `--push-state` and `--pop-state`. If a
   library before the option already needs the same library, GNU ld doesn't offer it, contrary to its manual. Bald and the reference do.
+- `--retain-symbols-file` names the only symbols that `.symtab` keeps, and `-r` also keeps those that a relocation needs. Of it, `-s` and `-S`,
+  the last one counts. A second one is an error, as in GNU ld. It is also an error with `--emit-relocs`, and in LLD's mode, where it hides
+  names from the loader. Unlike GNU ld, neither Bald nor the reference keeps the names of source files with it.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, the address of a missing name is zero,
   unless the loader is asked for it. The loader then has to find it.
@@ -177,7 +180,7 @@ Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap
 `thinlto-prefix-replace` `lto-emit-asm` `lto-emit-llvm`
 
 Rare changes to symbols and libraries:
-`retain-symbols-file` `strip-debug-gdb` `strip-debug-non-line` `undefined-glob` `define-common`
+`strip-debug-gdb` `strip-debug-non-line` `undefined-glob` `define-common`
 `no-define-common` `default-symver` `default-imported-symver`
 `version-exports-section` `weak-unresolved-symbols` `dependent-libraries`
 `relocatable-merge-sections` `incremental-` `start-stop`

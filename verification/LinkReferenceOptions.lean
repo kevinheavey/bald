@@ -484,6 +484,9 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     | "all" => return s.finishing ({· with icf := some true})
     | _ => invalid "expected none, safe or all for --icf"
   | "keep-unique" => some fun s x => pure (s.finishing fun o => {o with keepUnique := o.keepUnique ++ [LinkEdit.ascii x]})
+  | "retain-symbols-file" => some fun s x =>
+    if s.job.options.flavor == some .lld then invalid "--retain-symbols-file is not supported in LLD's mode, where it hides names from the loader"
+    else pure (s.finishing ({· with retain := some x}))
   | "trace-symbol" => some fun s x => pure (s.link fun j => {j with traced := j.traced ++ [x]})
   | "unique" => some fun s x =>
     if s.job.options.flavor == some .lld then invalid "in LLD, --unique takes no pattern"

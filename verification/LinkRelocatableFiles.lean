@@ -6,8 +6,8 @@ import LinkReferenceDynamicVersionPattern
 namespace LinkRelocatable
 open LinkObjects Relr.Elf LinkEdit LinkFinish
 
-/-- Local symbols can go if nothing refers to them. -/
-def trim (d : Discard) (o : Object) : Object := Id.run do
+/-- Local symbols can go if nothing refers to them, and others only with --retain-symbols-file. -/
+def trim (opt : Options) (o : Object) : Object := Id.run do
   let mut used := Array.replicate o.symbols.size false
   for s in o.sections do
     for r in s.relocs do used := used.set! r.sym true
@@ -16,7 +16,7 @@ def trim (d : Discard) (o : Object) : Object := Id.run do
   let mut kept := #[]
   for h : i in [:o.symbols.size] do
     let s := o.symbols[i]
-    let keep : Bool := i == 0 || used[i]! || (keepSymbol d s && s.kind != 3 && !(s.isLocal && s.name.isEmpty))
+    let keep : Bool := i == 0 || used[i]! || (opt.keeps s && s.kind != 3 && !(s.isLocal && s.name.isEmpty))
     place := place.push (if keep then kept.size else 0)
     if keep then kept := kept.push s
   return {o with
@@ -86,7 +86,7 @@ def finished (o : Options) (names : Array String) (os : Array Object) : ResultOf
   let os ← os.mapM (prepare o.strip)
   let x ← link names (← if o.dissolve then dissolve os else pure os) (← separate o)
   let x := if o.commons then {x with object := (List.range x.object.symbols.size).foldl allocate x.object} else x
-  let x := trim (if o.strip == .all then .all else o.discard) (← x.object.mergeFrames)
+  let x := trim (if o.strip == .all then {o with discard := .all} else o) (← x.object.mergeFrames)
   let x ← if o.compress then pack x else pure x
   let x := {x with sections := x.sections ++ o.package.toArray.map fun text =>
     let data := packageNote x.format text
