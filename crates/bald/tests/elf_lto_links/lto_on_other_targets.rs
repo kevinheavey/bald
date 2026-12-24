@@ -214,3 +214,30 @@ fn gnu_gcc_lto_objects_on_big_endian_s390x_reach_the_plugin_unswapped() {
         assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n", "{program}: {}", String::from_utf8_lossy(&run.stderr));
     }
 }
+
+/// `ld.lld -r` without a compiler's `-plugin` keeps GCC's slim IR, as ld.lld 23
+/// and GNU ld do. Bald ran the `gcc` on PATH, which refuses AArch64's IR.
+#[test]
+fn a_bare_partial_link_keeps_the_slim_ir_of_a_cross_gcc() {
+    let (gcc, qemu, sysroot) = match aarch64_gcc_lto() {
+        Ok(tools) => tools,
+        Err(why) => {
+            eprintln!("skipping: {why}");
+            return;
+        }
+    };
+    let case = Case::new();
+    case.dir.write("a.c", "int f(int x) { return x + 1; }\n");
+    case.dir.write("b.c", "int f(int);\nint g(int x) { return f(x) * 2; }\n");
+    case.dir.write("m.c", "#include <stdio.h>\nint g(int);\nint main(void) { printf(\"%d\\n\", g(20)); return 0; }\n");
+    let gcc_run = |args: &[&str]| {
+        uncached_in(&gcc, &case.dir).arg(format!("-B{}/", case.dir.display())).args(args).checked_output();
+    };
+    gcc_run(&["-O2", "-flto", "-c", "a.c", "b.c", "m.c"]);
+    for linker in ["ld.lld", "ld.bfd"] {
+        uncached_in(case.dir.join(linker), &case.dir).args(["-r", "a.o", "b.o", "-o", "ab.o"]).checked_output();
+        gcc_run(&["-O2", "-flto", "m.o", "ab.o", "-o", "prog"]);
+        let run = Command::new(&qemu).arg("-L").arg(&sysroot).arg(case.dir.join("prog")).checked_output();
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n", "{linker}");
+    }
+}

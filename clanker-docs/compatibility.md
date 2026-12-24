@@ -1254,10 +1254,12 @@ In LLD mode Bald uses the GCC driver's `liblto_plugin` for GCC IR. This
 includes final links where every GCC LTO input is a fat object
 (`-ffat-lto-objects`), even in archives. GCC's `-fno-lto` omits the
 plugin and links the machine code instead. A relocatable link with only
-fat objects keeps the native code and IR. Slim objects have no machine
-code, so without a usable driver plugin Bald asks
-`gcc -print-file-name=liblto_plugin.so`. The driver's plugin comes first
-because the `gcc` on PATH may differ from the compiler that wrote the IR.
+fat objects keeps the native code and IR, and one without the driver's
+plugin (`ld.lld -r`) keeps the IR of slim objects too, as LLD does. In a
+final link slim objects have no machine code, so without a usable driver
+plugin Bald asks `gcc -print-file-name=liblto_plugin.so`. The driver's
+plugin comes first because the `gcc` on PATH may differ from the compiler
+that wrote the IR.
 
 Bald uses the driver's `COLLECT_LTO_WRAPPER`, which honours `-B`, or the
 wrapper beside the plugin. It ignores collect2's `lto-wrapper`,
