@@ -1450,16 +1450,14 @@ In the comparison, one difference is left. A GNU ld that writes DT_RPATH by defa
 
 ## Stream 116: a faster Lean checker
 
-The Lean checker of x86-64 links takes 270 s and 10.4 GB for a debug link of Bald that
-[the Rust validator](translation-validation.md#the-seven-mold-workloads) read in 19 s and 3.7 GB.
+[All seven Mold workloads](translation-validation.md#the-seven-mold-workloads) are checked within 16 GB, the largest with 17 million
+references in 380 s. The checks of symbols, debug information and `--emit-relocs` records
+[work with `--icf`](link-debug-check.md) again. A debug link of Bald takes 117 s and 7 GB instead of 260 s and 12.7 GB.
 
 **Next**
-- Profile that link and cut its time and memory. The checker's theorems must keep holding for the code that runs.
-- Run the seven Mold workloads, starting with the three smallest. They have up to 16 million relocations.
-- Check symbol tables and `--emit-relocs` records in links with `--icf` again.
-- Then go through the correct files that Lean [rejects](translation-validation.md#what-is-no-longer-rejected), and the options it no longer supports.
-
-**Done when** all seven workloads are checked within 16 GB, or the document says what stops the rest, and the `--icf` checks are back.
+- The options that Lean [no longer supports](translation-validation.md#what-is-no-longer-rejected), most common first.
+- Comparing in parallel takes three times the processor time of comparing in turn, as all tasks count references to the same objects.
+- [Replays of recorded links](link-capture.md) keep all inputs in memory, so the debug builds of Firefox and Clang do not fit there.
 
 ## Not planned
 

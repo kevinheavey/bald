@@ -36,9 +36,9 @@ startup object changed. The largest, Chrome, had 1.5 million sections and 16 mil
 
 | Workload | References | Sections | Time | Memory |
 | --- | --- | --- | --- | --- |
-| Firefox release | 4.4 million | 0.5 million | FRT |
-| Godot release | 4.0 million | 0.1 million | GRT |
-| Clang release | CRR | CRT |
+| Firefox release | 4.1 million | 0.5 million | 63 s | 2.6 GB |
+| Godot release | 4.0 million | 0.1 million | 44 s | 1.9 GB |
+| Clang release | 3.3 million | 0.2 million | 57 s | 2.3 GB |
 | Clang debug | 7.5 million | 0.8 million | 221 s | 12.9 GB |
 | Firefox debug | 13.1 million | 2.2 million | 299 s | 13.6 GB |
 | ClickHouse release | 13.1 million | 1.6 million | 223 s | 9.6 GB |
