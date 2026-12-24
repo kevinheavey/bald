@@ -641,6 +641,38 @@ int main(void) { for (long *p = __start_index; p < __stop_index; p++) printf("%l
             refuse_copies(check.tool, out, good, copies, flavor, ["(index): changed contents"]*len(copies))
 
 
+def coincidence(bench, check, where):
+    """A distance can lead to the operand of a call, which looks like a jump if its first byte is 0xe9."""
+    obj = where/"coincidence.o"
+    run("as", "-o", str(obj), source="""
+.globl main, far
+.text
+main: lea table(%rip), %rax
+ xor %eax, %eax
+ ret
+.section .text.caller, "ax", @progbits
+caller: call far
+ ret
+.skip 0xe8, 0xcc
+far: ret
+.section .rodata.table, "a", @progbits
+table: .long caller+1-., caller-.
+.section .note.GNU-stack, "", @progbits
+""")
+    for who, linker in bench.linkers.items():
+        args = bench.argv("gcc", "-pie", str(obj), "-o", str(where/who))
+        run(linker, *args)
+        good = (where/who).read_bytes()
+        call = good.index(b"\xe8\xe9\0\0\0\xc3")
+        check(where/who, args)
+        copies = []
+        for spot in (call, call+1, call+5):
+            bad = bytearray(good)
+            bad[spot] ^= 1
+            copies.append(bad)
+        refuse_copies(check.tool, where/who, good, copies, args)
+
+
 def starts(bench, check, where):
     """Addresses that the command gives to sections, and a program without an entry symbol."""
     obj = where/"starts.o"
@@ -932,6 +964,7 @@ def main():
                 pool.submit(ends, bench, check, folder("ends")),
                 pool.submit(wrapped, bench, check, folder("wrapped")),
                 pool.submit(followers, bench, check, folder("followers")),
+                pool.submit(coincidence, bench, check, folder("coincidence")),
                 pool.submit(starts, bench, check, folder("starts")),
                 pool.submit(crel, bench, check, options.clang, folder("crel")),
                 pool.submit(rust, bench, check, folder("rust"))]

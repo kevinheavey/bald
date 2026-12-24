@@ -298,7 +298,7 @@ private def pltHeader : List Nat := [1,0x7a,0x52,0,1,0x78,16,1,0x1b,0x0c,7,8,0x9
 /-- If a frame covers a PLT entry, then it describes the entry's code. Returns the
 start of the frame. -/
 private def Context.covered (c : Context) (a : Nat) (cold : Bool) (either : Bool := false) : Result (Option Nat) := do
-  let wrong := "incorrect unwind information for a PLT entry"
+  let wrong := s!"incorrect unwind information for a PLT entry at 0x{String.ofList (Nat.toDigits 16 a)}"
   if c.table.isEmpty then return none
   let row := Unwind.lookup c.table a
   let some p := c.v.offset c.b row.2 16 | throw wrong
@@ -949,6 +949,8 @@ private def Context.home (c : Context) (known : Option Nat) (e : Entry c.v c.b (
   let relayed :=
     if e.forced || here.isNone then true
     else if known.isSome && (known == here || known == there) then known != here
+    -- A table of distances can refer to any byte. No code starts in a field that the linker fills in.
+    else if d.relocs.any fun r => r.offset ≤ e.off && e.off < r.offset+4 then false
     else if !jumps d e.off then true
     else if c.framed e.atom e.off && row e.at_ != row r.body then row r.body
     else !here.any (c.resembles e.atom · e.off)
