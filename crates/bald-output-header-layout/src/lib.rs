@@ -1,5 +1,7 @@
-use bald_layout_types::Layout;
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_types::{DynamicState, Layout};
 use bald_output_program_headers::{DynamicHeaderSections, ElfHeaderLayout, RelroSegment};
+
 pub fn of<'a>(layout: &'a Layout<'_>) -> ElfHeaderLayout<'a> {
     ElfHeaderLayout {
         paged: layout.image.paged,
@@ -15,42 +17,70 @@ pub fn of<'a>(layout: &'a Layout<'_>) -> ElfHeaderLayout<'a> {
         phnum: layout.image.phnum,
         spare_program_headers: layout.image.spare_program_headers,
         script_phdrs: layout.script.script_phdrs.as_deref(),
-        dynamic: layout
-            .dynamic
-            .info
-            .as_ref()
-            .map(|dynamic| DynamicHeaderSections {
-                interp: layout.synthetic.interp_phdr,
-                dynamic: (layout.sections.outsecs[dynamic.layout.dynamic_sec].size > 0)
-                    .then_some(dynamic.layout.dynamic_sec),
-            })
-            .or_else(|| {
-                layout.synthetic.interp_phdr.map(|interp| DynamicHeaderSections { interp: Some(interp), dynamic: None })
-            }),
+        dynamic: dynamic(layout),
         base: layout.image.base,
         outsecs: &layout.sections.outsecs,
         segments: &layout.image.segments,
         load_align: layout.image.load_align,
         phdr: layout.image.phdr,
-        relro: (layout.dynamic.relro_size > 0).then_some(RelroSegment {
-            offset: layout.dynamic.relro_offset,
-            addr: layout.dynamic.relro_addr,
-            size: layout.dynamic.relro_size,
-        }),
-        gnu_property_sec: layout.metadata.gnu_property.as_ref().and_then(|_| {
-            layout.sections.order.iter().copied().find(|section| {
-                let output = &layout.sections.outsecs[*section];
-                output.name.as_ref() == b".note.gnu.property" && output.flags & bald_elf_types::SHF_ALLOC != 0
-            })
-        }),
+        relro: relro(&layout.dynamic),
+        gnu_property_sec: gnu_property(
+            layout.metadata.gnu_property.is_some(),
+            &layout.sections.order,
+            &layout.sections.outsecs,
+        ),
         note_segments: &layout.image.note_segs,
         eh_hdr_sec: layout.synthetic.eh_hdr_sec,
-        sframe_sec: layout.metadata.sframe.as_ref().map(|sframe| sframe.section),
+        sframe_sec: sframe(layout),
         tls: layout.synthetic.tls,
         stack_exec: layout.image.stack_exec,
         s390_pgste: layout.image.s390_pgste,
         gnu_stack: layout.image.gnu_stack,
         openbsd_nobtcfi: layout.image.openbsd_nobtcfi,
         openbsd_wxneeded: layout.image.openbsd_wxneeded,
+    }
+}
+
+/// The sections that PT_INTERP and PT_DYNAMIC name.
+fn dynamic(layout: &Layout<'_>) -> Option<DynamicHeaderSections> {
+    let interp = layout.synthetic.interp_phdr;
+    match &layout.dynamic.info {
+        Some(info) => {
+            let section = info.layout.dynamic_sec;
+            let dynamic = if layout.sections.outsecs[section.index()].size > 0 { Some(section) } else { None };
+            Some(DynamicHeaderSections { interp, dynamic })
+        }
+        None if interp.is_some() => Some(DynamicHeaderSections { interp, dynamic: None }),
+        None => None,
+    }
+}
+
+fn relro(state: &DynamicState) -> Option<RelroSegment> {
+    if state.relro_size == 0 {
+        return None;
+    }
+    Some(RelroSegment { offset: state.relro_offset, addr: state.relro_addr, size: state.relro_size })
+}
+
+/// The loaded section with the properties, if the link merged any.
+fn gnu_property(merged: bool, order: &[OutputSectionId], outsecs: &[OutputSection]) -> Option<OutputSectionId> {
+    if !merged {
+        return None;
+    }
+    let mut at = 0;
+    while at < order.len() {
+        let output = &outsecs[order[at].index()];
+        if output.flags & bald_elf_types::SHF_ALLOC != 0 && *output.name == *b".note.gnu.property" {
+            return Some(order[at]);
+        }
+        at += 1;
+    }
+    None
+}
+
+fn sframe(layout: &Layout<'_>) -> Option<OutputSectionId> {
+    match &layout.metadata.sframe {
+        Some(sframe) => Some(sframe.section),
+        None => None,
     }
 }
