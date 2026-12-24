@@ -142,10 +142,14 @@ def File.marks (f : File) (name : String) (v : Nat) : Bool :=
   let start := fun (r : Row) => r.addr
   let stop := fun (r : Row) => r.addr+r.size
   let data := last fun r => r.kind != 8
+  let final := last fun _ => true
+  -- GNU ld starts the data segment on the next page, as far into it, even if it is empty.
+  let next := if rows.any fun r => r.kind != 8 && r.size > 0 && r.flags &&& 1 != 0 then data else data+0x1000
   match name with
-  | "_end" | "end" => last (fun _ => true) ≤ v && v ≤ CoreLink.Layout.alignUp (last fun _ => true) 0x1000
-  | "_edata" | "edata" => ends.contains v || data ≤ v && v ≤ CoreLink.Layout.alignUp data 0x1000
-  | "__bss_start" => v ≤ CoreLink.Layout.alignUp (last fun _ => true) 0x1000 &&
+  | "_end" | "end" => final ≤ v && v ≤ CoreLink.Layout.alignUp final 0x1000 ||
+    final == data && v == CoreLink.Layout.alignUp next 8
+  | "_edata" | "edata" => ends.contains v || data ≤ v && v ≤ CoreLink.Layout.alignUp data 0x1000 || v == next
+  | "__bss_start" => (v ≤ CoreLink.Layout.alignUp final 0x1000 || v == next) &&
     ((rows.any fun r => r.kind == 8 && r.addr == v) || data ≤ v && !(rows.any fun r => r.kind == 8 && r.size > 0 && r.addr < v))
   | "_etext" | "etext" | "__etext" => rows.any fun r => r.flags &&& 4 != 0 && r.addr+r.size == v
   | "__executable_start" | "__ehdr_start" => f.programs.any fun p => p.kind == 1 && p.vaddr == v
