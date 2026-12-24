@@ -393,12 +393,15 @@ def Names.solve (r : Reading) : Except String Layout := do
 def World.check (w : World) (r : Reading) (l : Layout) (unasked : List Name) : Clauses :=
   let (g,m) := w.load t r
   if r.entries.any fun e => e.kind != 36 && e.kind != 5 && (m.filled (w.find t r m) e).isNone then [] else
-  [("runs.program",checkAt (bind (w.objects t r m unasked)) g (l.shift w.bias) t.c),
+  let y := w.objects t r m unasked
+  let l := l.shift w.bias
+  let writable := (((l.data y).filter (·.2.2)).map fun d => (d.1,d.2.1)).mergeSort (fun a b => decide (a.1 ≤ b.1)) |>.toArray
+  [("runs.program",checkAt (bind y) g l t.c),
    ("runs.addresses",do
       for u in r.tables do for (_,js) in u do for j in js do
         let q := r.row j
         if q.place == 0 && q.value != 0 then
-          test (!t.c.shared && (w.find t r m .call q.name q.version).all fun f => through g.memory (w.bias+q.value) == some f.word) s!"the address for {show_ q.name}")]
+          test (!t.c.shared && (w.find t r m .call q.name q.version).all fun f => jumps g.memory writable (w.bias+q.value) f.word) s!"the address for {show_ q.name}")]
 
 /-- The file and the libraries of the command are a process by themselves, so `Dynamic.runs` says something. Only a library can need names
 from the program that loads it. -/

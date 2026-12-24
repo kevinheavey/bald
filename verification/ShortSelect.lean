@@ -187,16 +187,16 @@ def Request.option (files : Name → Option ByteArray) (r : Request) (name value
 
 /-- The same without a value. -/
 def Request.switch (r : Request) : String → Option Request
-  | "-shared" | "-Bshareable" => some {r with shared := true}
-  | "--no-dynamic-linker" => some {r with loader := none}
-  | "--disable-new-dtags" => some {r with oldPaths := true}
-  | "--enable-new-dtags" => some {r with oldPaths := false}
-  | "-E" | "--export-dynamic" => some {r with exports := true}
-  | "--no-export-dynamic" => some {r with exports := false}
-  | "-Bsymbolic" => some {r with symbolic := true}
-  | "-Bsymbolic-functions" => some {r with symbolic := false, symbolicFunctions := true}
-  | "-Bno-symbolic" => some {r with symbolic := false, symbolicFunctions := false}
-  | "--no-undefined" => some {r with settings := r.settings ++ ["defs"]}
+  | "shared" | "Bshareable" => some {r with shared := true}
+  | "no-dynamic-linker" => some {r with loader := none}
+  | "disable-new-dtags" => some {r with oldPaths := true}
+  | "enable-new-dtags" => some {r with oldPaths := false}
+  | "E" | "export-dynamic" => some {r with exports := true}
+  | "no-export-dynamic" => some {r with exports := false}
+  | "Bsymbolic" => some {r with symbolic := true}
+  | "Bsymbolic-functions" => some {r with symbolic := false, symbolicFunctions := true}
+  | "Bno-symbolic" => some {r with symbolic := false, symbolicFunctions := false}
+  | "no-undefined" => some {r with settings := r.settings ++ ["defs"]}
   | _ => none
 
 /-- Read the words from left to right. An option that isn't here has no meaning in this description. -/
@@ -214,7 +214,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
           | n :: v :: vs => c.request.option files n ("=".intercalate (v :: vs))
           | _ => none) else none
     if ignored.contains w || ignoredPrefixes.any (w.startsWith ·) then c.read files ws
-    else if let some r := joined.or (c.request.switch w) then set r
+    else if let some r := joined.or (if w.startsWith "-" then c.request.switch name else none) then set r
     else if w.startsWith "--defsym=" then
       (definition (w.drop 9).toString).bind fun d => set {c.request with defined := c.request.defined ++ [d]}
     else if w.startsWith "--wrap=" then set {c.request with wrapped := c.request.wrapped ++ [ascii (w.drop 7).toString]}

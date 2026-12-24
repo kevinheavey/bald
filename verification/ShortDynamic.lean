@@ -356,10 +356,11 @@ structure Dynamic (unasked : List Name) : Prop where
   /-- In every process with this file, each reference leads to what the loader finds, and the program is as in `Program`. -/
   runs : ∀ (p : Process) k, p.Holds c k b → let m := p[k]!
     let g := m.image (p.find k) fun n => p.find? (·.number = n)
-    Program (bound (asked x c unasked) (p.answer k) (objects x)) g (l.shift m.bias) c ∧
+    let y := bound (asked x c unasked) (p.answer k) (objects x)
+    Program y g (l.shift m.bias) c ∧
     -- A function of a library that has an address in the program runs when that is called.
     ∀ t ∈ tables b, ∀ n, ∀ j ∈ t n, let r := nameRow b j
-      r.place = 0 → r.value ≠ 0 → c.shared = false ∧ ∀ f ∈ p.find k .call r.name r.version, Jumps g.memory (m.bias+r.value) f.word
+      r.place = 0 → r.value ≠ 0 → c.shared = false ∧ ∀ f ∈ p.find k .call r.name r.version, (l.shift m.bias).Jumps y g.memory (m.bias+r.value) f.word
 
 /-- The file is a correct program or library for these inputs and this request. -/
 def DynamicLinks : Prop :=
