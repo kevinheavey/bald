@@ -60,13 +60,17 @@ def Divides (j : Job) (l : Layout) (v : Nat) : Prop :=
 
 instance (j l v) : Decidable (Divides j l v) := by unfold Divides; infer_instance
 
+/-- Without writable data, GNU ld starts an empty data segment on the page after the last contents, as far
+into it. The names can lie there. -/
+def spare (j : Job) : Nat :=
+  if j.parts.any fun p => partPermissions p == 6 && decide (0 < p.size) && !isTls p.flags then 0 else 4096
+
 def Serves (j : Job) (l : Layout) (ps : List Program) (k : Boundaries.Kind) (v : Nat) : Prop :=
   let last := Boundaries.value ps .memoryEnd
   match k with
   | .header | .textEnd => v = Boundaries.value ps k
-  | .dataEnd | .bssStart => Divides j l v ∧ v ≤ up last
-  -- Without any data, the end can be the start of an empty segment.
-  | .memoryEnd => last ≤ v ∧ v ≤ up last
+  | .dataEnd | .bssStart => Divides j l v ∧ v ≤ up last + spare j
+  | .memoryEnd => last ≤ v ∧ v ≤ up last + spare j
   -- Only the length of an empty range matters, see Together.
   | .empty _ | .iplt _ => v < 2^47
 
