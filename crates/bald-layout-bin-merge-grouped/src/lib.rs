@@ -65,15 +65,21 @@ fn place_records(records: &[Rec], placed: &mut [Rec]) -> [u32; SHARDS + 1] {
     offsets
 }
 
+/// `placed` with `len` records of any contents.
+#[inline(always)]
+fn room(mut placed: Vec<Rec>, len: usize) -> Vec<Rec> {
+    if placed.capacity() == 0 {
+        return bytemuck::allocation::zeroed_vec::<Rec>(len);
+    }
+    placed.resize(len, bytemuck::Zeroable::zeroed());
+    placed
+}
+
 impl Group {
     /// Sort `records`, in input order, into `placed`, an empty vector or an
     /// earlier group's.
-    fn sorted(records: &[Rec], counts: Vec<u32>, mut placed: Vec<Rec>) -> Self {
-        if placed.capacity() == 0 {
-            placed = bytemuck::allocation::zeroed_vec::<Rec>(records.len());
-        } else {
-            placed.resize(records.len(), bytemuck::Zeroable::zeroed());
-        }
+    fn sorted(records: &[Rec], counts: Vec<u32>, placed: Vec<Rec>) -> Self {
+        let mut placed = room(placed, records.len());
         let offsets = place_records(records, &mut placed);
         Self { records: placed, offsets, counts }
     }
@@ -199,10 +205,26 @@ impl Recorder {
     }
 }
 
-/// Record the fragments of one section.
-#[inline(always)]
+/// Record the fragments of one section. Inlined into the workers' loop, the scan
+/// ran out of registers and took 3 to 4% more instructions.
+#[inline(never)]
 fn record_section(files: &[FileRef<'_>], section: InputSectionId, group: &mut Recorder) -> Result<()> {
     emit_fragments(files[section.file().index()], section.section(), true, &mut |h, h2, len| group.note(h, h2, len))
+}
+
+std::thread_local! {
+    static SCRATCH: std::cell::RefCell<Vec<Rec>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// This worker's scratch vector, with any contents. [`put_scratch`] gives it back.
+#[inline(always)]
+fn take_scratch() -> Vec<Rec> {
+    SCRATCH.take()
+}
+
+#[inline(always)]
+fn put_scratch(records: Vec<Rec>) {
+    SCRATCH.set(records);
 }
 
 /// Scan `merge_inputs` in groups. `None` when a fragment is too long for the
@@ -218,12 +240,9 @@ fn scan_group(
     inputs: std::ops::Range<usize>,
     records: Vec<Rec>,
 ) -> Result<Option<Group>> {
-    std::thread_local! {
-        static SCRATCH: std::cell::RefCell<Vec<Rec>> = const { std::cell::RefCell::new(Vec::new()) };
-    }
-    let mut group = Recorder { records: SCRATCH.take(), input: 0, fragment: 0, in_off: 0, too_long: false };
+    let mut group = Recorder { records: take_scratch(), input: 0, fragment: 0, in_off: 0, too_long: false };
     group.records.clear();
-    let mut counts = Vec::with_capacity(inputs.len());
+    let mut counts = Vec::with_capacity(inputs.end - inputs.start);
     for input in inputs {
         let section = merge_inputs[input];
         group.start(input as u32);
@@ -231,7 +250,7 @@ fn scan_group(
         counts.push(group.fragment);
     }
     let sorted = (!group.too_long).then(|| Group::sorted(&group.records, counts, records));
-    SCRATCH.set(group.records);
+    put_scratch(group.records);
     Ok(sorted)
 }
 

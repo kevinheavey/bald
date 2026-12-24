@@ -240,5 +240,10 @@ def ScanOwn := [0x03#u8,0x8b#u8].map fun op => match (X86.site linker 9#u8
     ⟨bytes [0x48#u8,op,0x05#u8,0#u8,0#u8,0#u8,0#u8],true,false⟩ demands).match with
   | .ok (.Ok _,d) => some d.got.val.length
   | _ => none
+/-- Whether a position-independent executable refuses a distance to a symbol of a section, and to an absolute one -/
+def ScanLeaves := [6#u8,2#u8].map fun flags => found (X86.leaves_image { linker with options := { options with pie := true } }
+  { reference 2#u32 with flags := flags })
+/-- What code notes at fixed addresses about a weak name without a definition -/
+def ImportZero := kinds (import_need options 16#u8 { reference 2#u32 with flags := 33#u8 } 0#u32 (text false) demands ⟨0#u32,0#u32⟩)
 
 end ScanCases

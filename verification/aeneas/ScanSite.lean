@@ -30,6 +30,18 @@ theorem strong_name (s : Site) (text : X86Section) {f : Std.U8} (flags_ : Site.f
   repeat' split
   all_goals simp_all
 
+/-- Only a distance from the code needs the address of such a name. -/
+theorem near_weak (s : Site) (text : X86Section) (far : (row s.rela).code ∉ [2,13,15,24,25]) : weak_without_plt s text = ok false := by
+  obtain ⟨t,rt,vt⟩ := code s.rela
+  have no (n : Std.U32) (h : n.val ∈ [2,13,15,24,25]) : t ≠ n := fun e => far (by rw [← vt,e]; exact h)
+  unfold weak_without_plt
+  simp only [Site.shared,Site.rtype,rt,bind_ok,bind_tc_ok]
+  repeat' split
+  all_goals first
+    | rfl
+    | exact absurd rfl (no _ (by decide))
+    | simp only [bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
+
 theorem no_flag (cx : FileCx) (known : ∀ g ∈ cx.globals.val, g.val < cx.global_flags.val.length) (g : Option bald_input_types.GlobalId)
     (own : ∀ x, g = some x → x ∈ cx.globals.val) (home : ∀ x, g = some x → ∀ f, cx.global_flags.val[x.val]? = some f → f.val % 2 = 0) : FileCx.with_flag 1#u8 cx g = ok none := by
   cases g with

@@ -334,6 +334,25 @@ fn debug_information_of_a_dropped_copy_describes_the_kept_one() {
     });
 }
 
+/// An edit adds another copy of a template's function ahead of the only one,
+/// and of another size: GNU ld has no debug information of the dropped copy
+/// describe that one.
+#[test]
+fn debug_information_of_a_dropped_copy_leaves_a_different_new_one_alone() {
+    let template = "template<int K> struct T { __attribute__((noinline)) static int f(int x) { BODY } };\n";
+    let second = format!("{} int g() {{ return T<3>::f(4); }}", template.replace("BODY", "return x * 31 + K;"));
+    let longer = template.replace("BODY", "x ^= x >> 3; x *= 77; x ^= x >> 5; x *= 99; return x * 31 + K;");
+    let first = format!("{longer} int f(int x) {{ return T<3>::f(x); }}");
+    let main = "#include <stdio.h>\nint f(int), g();\nint main() { printf(\"%d %d\\n\", f(3), g()); return 0; }";
+    let files = [("main.cc", main), ("f.cc", "int f(int x) { return x; }"), ("g.cc", &second)];
+    compare((&["-O1", "-g"], &[]), &files, &[("f.cc", &first)], |image, _| {
+        let symbols = told("nm", &[], image);
+        let kept = symbols.lines().find_map(|line| line.strip_suffix(" W _ZN1TILi3EE1fEi")).expect("the kept copy");
+        let starts = format!("DW_AT_low_pc      : {:#x}", u64::from_str_radix(kept, 16).unwrap());
+        told("readelf", &["-wi"], image).matches(&starts).count()
+    });
+}
+
 /// With `--no-undefined-version`, LLD's default, the link fails once
 /// nothing defines a name the version script spells out.
 #[test]

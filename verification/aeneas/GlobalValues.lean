@@ -112,7 +112,9 @@ theorem defined {c : Context σ} {n : Std.Usize} {g : Name σ} {old v w : Symbol
     {placed : Option (SectionId × bald_layout_placement.Placement)} (place : placed_section file id row = ok placed)
     (kept : ∀ s p, placed = some (s,p) → p.out_sec ≠ (0#u32 : Std.U32) ∧ p.out_sec ≠ (1#u32 : Std.U32))
     (plain : sym.st_info &&& 15#u8 ≠ 10#u8)
-    (value : ∀ outs merge, bald_layout_assign_symbols.section_sym_value file id placed outs merge c.deletions = ok (.Ok w))
+    (value : ∀ merge, bald_layout_placement.merge.MergeRows.Insts.CoreOpsDerefDerefSliceFragMap.deref c.layout.sections.merge = ok merge →
+      bald_layout_assign_symbols.section_sym_value file id placed (alloc.vec.Vec.deref c.layout.sections.outsecs) merge c.deletions =
+        ok (.Ok w))
     (run : Gives c n g old v) : v = w := by
   obtain ⟨out,g',run⟩ := run
   rw [GlobalResolveContext.resolve_general.eq_def] at run
@@ -139,8 +141,8 @@ theorem defined {c : Context σ} {n : Std.Usize} {g : Name σ} {old v w : Symbol
       simp [unwind_section,core.option.Try.branch,bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,
         bald_layout_placement.EH_FRAME_SEC,bald_layout_placement.PlacementTarget.EH_FRAME,this]
   simp only [stays,whole,bind_ok,Bool.false_eq_true,ite_false] at run
-  obtain ⟨merge,-,run⟩ := split run
-  simp only [value,core.result.Result.Insts.AnyhowContext.with_context,bind_ok] at run
+  obtain ⟨merge,same,run⟩ := split run
+  simp only [value merge same,core.result.Result.Insts.AnyhowContext.with_context,bind_ok] at run
   obtain ⟨w',same,run⟩ := went run
   cases same
   obtain ⟨_,-,run⟩ := split run

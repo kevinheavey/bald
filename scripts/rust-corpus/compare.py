@@ -81,8 +81,15 @@ def examine(path):
         return dict(facts={}, broken=[("unreadable", repr(error))])
 
 
+def references(path):
+    """The personality routines and types that exception tables refer to."""
+    return {symbol["name"] for symbol in history.symbols(Elf(Path(path).read_bytes())) if symbol["name"].startswith("DW.ref.")}
+
+
 def difference(ours, theirs):
     """For each kind of fact that differs in a way that matters, what our file lacks and what it adds."""
+    # LLD also keeps the exception tables of functions that it drops, with the imports of the types that these would catch.
+    types = references(theirs)-references(ours)
     ours, theirs = view(ours), view(theirs)
     # LLD keeps the personality routine that unwind records name, and all that it calls, also where no kept function has such
     # a record. In a Rust library that exports nothing this is most of the file, with its imports and thread-locals.
@@ -94,7 +101,9 @@ def difference(ours, theirs):
             continue
         if unused and kind in ("TLS", "global", "import", "relocation", "relro", "unwinding", "version"):
             continue
-        if unused and kind == "dynamic":
+        if types and kind in ("import", "relocation", "version"):
+            continue
+        if (unused or types) and kind == "dynamic":
             # Fewer libraries, and then no table of their versions.
             lacks = Counter({row: count for row, count in lacks.items() if not row.startswith(("(1, ", "(1879048176,", "(1879048190,", "(1879048191,"))})
         if lacks or adds:

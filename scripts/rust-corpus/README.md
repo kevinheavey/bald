@@ -87,7 +87,8 @@ command in seconds (default 2400).
   keeps only for an unused `rust_eh_personality` may be missing.
 - The bytes of every function and object that both files name (`contents.py`). Where they
   differ, both must hold an address of the same symbol, import, thread-local or constant.
-  This finds a wrong address in code that no test runs.
+  This finds a wrong address in code that no test runs. The exception tables of the
+  functions are compared in the same way.
 - The source lines that `addr2line` gives for 300 functions in up to two programs of
   each unit.
 - Whether the loader finds all libraries and symbols of each program and

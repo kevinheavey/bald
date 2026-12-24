@@ -275,6 +275,9 @@ def differing(ours, theirs):
         a, b = ours.get(name), theirs[name]
         if a == b or b["code"] == "timeout":
             continue
+        if a and name.startswith("libraries ") and a["code"] == b["code"] and set(a["text"]) <= set(b["text"]):
+            # Whether a library may be missing is a matter of the facts.
+            continue
         if a is None or "tests" not in b:
             yield name, f"{str(a)[:600]}, not {str(b)[:600]}"
             continue

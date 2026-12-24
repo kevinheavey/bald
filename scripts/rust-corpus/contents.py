@@ -22,7 +22,7 @@ RELATIVE, IRELATIVE = 8, 37
 UNWINDING = {"__do_init", "__do_fini"}
 
 # Raise this when a change here can change a verdict: earlier results then count as missing.
-VERSION = 7
+VERSION = 8
 
 
 class Image:
@@ -109,9 +109,61 @@ class Image:
         return address == 0 or bool(at := self.stub(address)) and self.slot(at) == ("address", 0)
 
 
+    def uleb(self, address):
+        value = shift = 0
+        while True:
+            byte = self.read(address, 1)[0]
+            address, value, shift = address+1, value | (byte & 127) << shift, shift+7
+            if byte < 128:
+                return value, address
+
+    def tables(self):
+        """The place and length of the exception table of each function that has one, with its landing pads and caught types."""
+        header = next((s for s in self.elf.sections if s["name"] == ".eh_frame_hdr"), None)
+        found = {}
+        for i in range(self.elf.u("I", header["offset"]+8)[0] if header else 0):
+            start, record = (value+header["addr"] for value in self.elf.u("ii", header["offset"]+12+8*i))
+            size, back = struct.unpack("<II", self.read(record, 8))
+            cie = record+4-back
+            letters = self.read(cie+9, 16).split(b"\0")[0]
+            if not letters.startswith(b"z") or b"L" not in letters:
+                continue
+            _, at = self.uleb(cie+9+len(letters)+1)
+            _, at = self.uleb(at)
+            _, at = self.uleb(at)
+            _, at = self.uleb(at)
+            how = None
+            for letter in letters[1:].decode():
+                kind = self.read(at, 1)[0] if letter in "RLP" else None
+                at += letter in "RLP"
+                if letter == "L":
+                    how = kind
+                elif letter == "P":
+                    at += {0: 8, 2: 2, 3: 4, 4: 8}[kind & 7]
+            _, place = self.uleb(record+16)
+            if how not in (0x1b, 0x0b, 0x03):
+                continue
+            value = struct.unpack("<i", self.read(place, 4))[0]
+            if value == 0:
+                continue
+            table = value+(place if how & 0x10 else 0)
+            at = table+1
+            if self.read(table, 1) != b"\xff":
+                continue
+            types, at = self.read(at, 1)[0], at+1
+            end = None
+            if types != 0xff:
+                length, at = self.uleb(at)
+                end = at+length
+            length, at = self.uleb(at+1)
+            found[start] = (table, (end or at+length)-table)
+        return found
+
+
 class Pair:
     def __init__(self, ours, theirs):
         self.a, self.b = Image(ours), Image(theirs)
+        self.tables = self.a.tables(), self.b.tables()
         self.same = functools.lru_cache(None)(self._same)
 
     def _same(self, a, b, depth=0):
@@ -200,11 +252,11 @@ class Pair:
                     return start+8
         return None
 
-    def field(self, x, y, at, a, b):
+    def field(self, x, y, at, a, b, bases):
         """The end of the address that starts at `at` in both functions if both addresses lead to the same thing."""
         if at+4 <= len(x):
             p, q = struct.unpack_from("<i", x, at)[0], struct.unpack_from("<i", y, at)[0]
-            for after in (4, 5, 6, 8):
+            for after in bases:
                 if self.same(a+at+after+p, b+at+after+q):
                     return at+4
             if self.a.thread_names(p) & self.b.thread_names(q) or p > 0 and q > 0 and self.same(p, q):
@@ -215,6 +267,36 @@ class Pair:
                 return at+8
         return None
 
+    def unlike(self, name, a, b, size, bases=(4, 5, 6, 8)):
+        """Yields how `size` bytes at two addresses differ, if they do in another way than by the addresses in them.
+
+        These are relative to where they are plus one of `bases`: instructions have up to four bytes after them.
+        """
+        x, y = self.a.read(a, size), self.b.read(b, size)
+        if x == y:
+            return
+        if len(x) != len(y):
+            yield name, "one has no contents"
+            return
+        at = end = 0
+        while at < len(x):
+            if x[at:at+64] == y[at:at+64]:
+                at += 64
+                continue
+            if x[at] == y[at]:
+                at += 1
+                continue
+            done = self.relaxed(x, y, at, a, b) or self.block(x, y, at) or self.filled(x, y, at, a, b)
+            for start in range(at, max(end, at-4)-1, -1):
+                if done:
+                    break
+                done = self.field(x, y, start, a, b, bases)
+                done = done if done and done > at else None
+            if not done:
+                yield name, f"at {at:#x} of {size:#x} ({a+at:#x} and {b+at:#x}): {x[max(0, at-6):at+10].hex()}, not {y[max(0, at-6):at+10].hex()}"
+                break
+            at = end = done
+
     def differences(self):
         """Yields each function or object whose bytes differ in another way, and last how many were compared."""
         compared = 0
@@ -223,31 +305,14 @@ class Pair:
             if len(set(ours)) != 1 or len(set(theirs)) != 1 or key[0] in UNWINDING:
                 continue
             a, b, size = ours[0], theirs[0], key[1]
-            x, y = self.a.read(a, size), self.b.read(b, size)
             compared += 1
-            if x == y:
-                continue
-            if len(x) != len(y):
-                yield key[0], "one has no contents"
-                continue
-            at = end = 0
-            while at < len(x):
-                if x[at:at+64] == y[at:at+64]:
-                    at += 64
-                    continue
-                if x[at] == y[at]:
-                    at += 1
-                    continue
-                done = self.relaxed(x, y, at, a, b) or self.block(x, y, at) or self.filled(x, y, at, a, b)
-                for start in range(at, max(end, at-4)-1, -1):
-                    if done:
-                        break
-                    done = self.field(x, y, start, a, b)
-                    done = done if done and done > at else None
-                if not done:
-                    yield key[0], f"at {at:#x} of {size:#x} ({a+at:#x} and {b+at:#x}): {x[max(0, at-6):at+10].hex()}, not {y[max(0, at-6):at+10].hex()}"
-                    break
-                at = end = done
+            yield from self.unlike(key[0], a, b, size)
+            ours, theirs = self.tables[0].get(a), self.tables[1].get(b)
+            if key[2] == 2 and (ours or theirs):
+                if not ours or not theirs or ours[1] != theirs[1]:
+                    yield key[0], f"exception table: {ours}, not {theirs}"
+                else:
+                    yield from self.unlike(f"exception table of {key[0]}", ours[0], theirs[0], ours[1], (0,))
         self.compared = compared
 
 

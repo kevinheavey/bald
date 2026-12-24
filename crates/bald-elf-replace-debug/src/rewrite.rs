@@ -168,13 +168,15 @@ fn kept_copies(
     let globals = image.globals(par, &whole.iter().map(|&(_, name, _)| name).collect());
     let moved: FxHashMap<u64, u64> = plan.thunks.iter().copied().collect();
     let kept = |(section, name, size): (usize, &[u8], u64)| {
-        let placed = plan.defined.iter().find_map(|defined| defined.get(name)).filter(|placed| placed.size == size);
-        let address = placed.map(|placed| placed.address).or_else(|| {
+        let address = if let Some(placed) = plan.defined.iter().find_map(|defined| defined.get(name)) {
+            // The image's old copy is gone, also where only that one had the size.
+            (placed.size == size).then_some(placed.address)?
+        } else {
             let old = globals.get(name).and_then(Option::as_ref).filter(|old| old.in_section() && old.size == size)?;
             // An earlier patch can have left a jump there and moved the copy.
             let left = image.pinned.get(name).filter(|_| !moved.contains_key(&old.value));
-            Some(left.map_or(old.value, |&(_, body)| body))
-        })?;
+            left.map_or(old.value, |&(_, body)| body)
+        };
         Some((section, moved.get(&address).copied().unwrap_or(address)))
     };
     whole.into_iter().filter_map(kept).collect()

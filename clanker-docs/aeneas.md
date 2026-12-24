@@ -502,7 +502,9 @@ The suite replaced 379 Kani harnesses:
   [ImportShared](../verification/aeneas/ImportShared.lean): the same for a shared library with a symbol that another module can define
   (`exported_need`, `exported_full`). A PC-relative field to it is refused, but GNU mode leaves it to the loader if that is
   possible (`exported_distance`). The reference plans the same words and calls (`same_shared`) and refuses every such distance (`no_distance`).
-  Not covered: weak names without a definition in an executable, `-z nocopyreloc`, `-Bsymbolic` with IFUNCs, sizes, thread-local types in `same_plan`,
+  [ImportWeak](../verification/aeneas/ImportWeak.lean): a call goes through a PLT entry wherever the function is defined (`plt_need`), and the address of a weak name without a
+  definition is zero (`zero_need`) or left to the loader (`word_waits`).
+  Not covered: `-z nocopyreloc`, `-Bsymbolic` with IFUNCs, sizes, thread-local types in `same_plan`,
   and what the layout makes of the notes.
 - [SlotNeeds](../verification/aeneas/SlotNeeds.lean): which GOT slot the x86-64 scan asks for if the loader binds the symbol: one for each reference
   through the GOT (`address_slot`), and for thread-local accesses the slot that the reference gives the type (`thread_slot`, `same_slot`).
@@ -514,13 +516,14 @@ The suite replaced 379 Kani harnesses:
 - [LoopNotes](../verification/aeneas/LoopNotes.lean): the loop over a loaded section adds what its relocations ask for, in their order, and nothing else
   (`section_notes`). [ProgramNotes](../verification/aeneas/ProgramNotes.lean) uses it for an executable that links shared libraries, position-independent or not
   (`program_section`): `Asked` lists the uses of symbols and the GOT slots of each relocation, for symbols of the image and of a library. The slots have the kinds that the reference
-  gives the types (`slot_kinds`).
+  gives the types (`slot_kinds`). The theorems also list the fields that the loader may have to write: every 64-bit
+  word, and the distances that GNU mode leaves to it.
   [LibraryNotes](../verification/aeneas/LibraryNotes.lean) does the same for a shared library (`library_section`, `Exports`), with the slots for thread-local variables of its own
   ([OwnSlots](../verification/aeneas/OwnSlots.lean)). [OwnLoads](../verification/aeneas/OwnLoads.lean) says when an image needs a slot for an address of its own (`own_load`), given what
   `classify_gotpcrel_for` says about the instruction, which `classify_exact` describes in a translation of its own.
   [FileNotes](../verification/aeneas/FileNotes.lean) puts the sections of a file together (`file_notes`).
-  Not covered: position-independent executables with absolute symbols; which calls to hidden functions such an executable notes in GNU mode (`call_noted` says that they change nothing else); the general-dynamic access that Bald
-  rewrites for a library's variable (`slot_kinds` leaves it out); names without a definition; IFUNCs of the image; `-z nocopyreloc`; and what the parser of
+  Not covered: which calls to hidden functions such an executable notes in GNU mode (`call_noted` says that they change nothing else); the general-dynamic access that Bald
+  rewrites for a library's variable (`slot_kinds` leaves it out); distances to a weak name without a definition in a position-independent executable; IFUNCs of the image; `-z nocopyreloc`; and what the parser of
   `.eh_frame` asks for, which `file_notes` takes as an assumption.
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
@@ -2631,7 +2634,7 @@ functions of nine crates together, since one table passes through all of them.
   sections at once (`bald-layout-bin-merge-grouped`). Each fragment has a row of its own, and it
   rests in its shard as on the other route. The table compares whole second hashes here, so its keys differ (`PairOf`).
   A linker script's block takes several batches, whose tables carry over. `Stocked` says what a shard has after any number of them.
-  [MergeRecorded](../verification/aeneas/MergeRecorded.lean): the scan gives each fragment one record, with its section, number and start.
+  [MergeRecorded](../verification/aeneas/MergeRecorded.lean): if `scan_group` gives a group, that has one record for each fragment of its sections, with its section, number and start, sorted by shard.
   [MergeBounds](../verification/aeneas/MergeBounds.lean): the batches of a link and the groups of a batch cover its sections, each one once.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.

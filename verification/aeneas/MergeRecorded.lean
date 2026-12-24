@@ -1,5 +1,6 @@
 import MergeGrouped
 import MergeWide
+import LoopRounds
 
 /-! The scan of a group of sections. Each fragment that `split` finds gets a record
 with its section, its number there and its start. -/
@@ -12,9 +13,15 @@ set_option linter.unreachableTactic false
 open bald_layout_bin_merge_core bald_layout_bin_merge_scan bald_layout_bin_merge_grouped
 variable {σ : Type} [Foreign σ]
 
-/-- This is the closure in `scan_group`. -/
-def noting : core.ops.function.FnMut Recorder (Std.U64 × Std.U64 × Std.U32) Unit :=
-  ⟨⟨fun s (h,h2,len) => do let _ ← Recorder.note s h h2 len; ok ()⟩,fun s (h,h2,len) => do let s ← Recorder.note s h h2 len; ok ((),s)⟩
+/-- The closure in `record_section`. -/
+abbrev noting : core.ops.function.FnMut Recorder (Std.U64 × Std.U64 × Std.U32) Unit :=
+  record_section.closure.Insts.CoreOpsFunctionFnMutTupleU64U64U32Tuple
+
+theorem noting_calls (s : Recorder) (h h2 : Std.U64) (len : Std.U32) :
+    noting.call_mut s (h,h2,len) = (do let s ← Recorder.note s h h2 len; ok ((),s)) := by
+  change (do let x ← (do let r ← Recorder.note s h h2 len; ok (r,fun c1 : Recorder => c1)); ok ((),x.1)) = _
+  simp only [bind_assoc,bind_ok,bind_tc_ok]
+  rfl
 
 /-- The record of fragment `k` of section `i`, whose scan is `st`. -/
 def RecordOf (i : Nat) (st : List FragStage) (k : Nat) (f : FragStage) (r : Rec) : Prop :=
@@ -45,7 +52,7 @@ theorem noted_logs (old : List Rec) (i : Std.U32) : Logs noting (Noted old i) (m
   intro s st h h2 len noted room
   have few : st.length < 2^32 - 1 ∧ old.length + st.length < Std.Usize.max := by omega
   have one : (1#u32 : Std.U32).val = 1 := rfl
-  dsimp only [noting]
+  rw [noting_calls]
   suffices h_ : Ends (Recorder.note s h h2 len) fun s' => Noted old i s' (st ++ [⟨h,h2,len⟩]) from h_.step fun s' n => Ends.ret n
   unfold Recorder.note
   obtain ⟨long,limit⟩ : Returns MAX_LEN := by
@@ -90,16 +97,50 @@ theorem noted_logs (old : List Rec) (i : Std.U32) : Logs noting (Noted old i) (m
     have value : (core.num.U32.wrapping_add s.in_off len).val = (s.in_off.val + len.val) % 2^32 := by simp [U32.size,U32.numBits]
     rw [value,noted.in_off,Nat.mod_add_mod]
 
+/-- What Bald knows of a section that it merges, whose bytes are `data`. -/
+structure Mergeable (files : Slice (bald_input_types.ObjectFile (σ := σ))) (id : bald_input_types.InputSectionId) (data : Slice Std.U8) (strings : Bool)
+    (unit : Std.Usize) : Prop where
+  found : ∃ obj shdr, files.val[id.file.val]? = some obj ∧ obj.sections.val[id.section.val]? = some shdr ∧
+    bald_input_types.ObjectFile.section_bytes obj (UScalar.cast .Usize id.section) = ok (.Ok data) ∧
+    strings = ((shdr.sh_flags.bv &&& 32#64) != 0#64) ∧ unit = UScalar.cast .Usize shdr.sh_entsize
+  some_ : 0 < unit.val
+  filled : 0 < data.val.length
+  small : data.val.length < 2^32
+  whole : data.val.length % unit.val = 0
+  ends : strings = true → zeroAt data.val unit.val (data.val.length - unit.val)
+  wide : data.val.length + 16 ≤ Std.Usize.max
+
 /-- The scan of the next section adds its records. -/
-theorem section_recorded (hashable : Hashable (σ := σ)) (s : Recorder) (i : Std.U32) (data : Slice Std.U8) (strings : Bool) (unit : Std.Usize)
-    (some_ : 0 < unit.val) (filled : 0 < data.val.length) (small : data.val.length < 2^32) (whole : data.val.length % unit.val = 0)
-    (ends : strings = true → zeroAt data.val unit.val (data.val.length - unit.val)) (wide : data.val.length + 16 ≤ Std.Usize.max)
-    (room : s.records.val.length + data.val.length ≤ Std.Usize.max) :
-    Ends (do let s ← Recorder.start s i; split noting data strings unit true s) fun r => r.1 = true ∧
-      ∃ st, Cut data.val strings unit.val true st data.val.length ∧ Noted s.records.val i r.2 st := by
-  refine Ends.step (Noted.start s i) fun s1 ⟨_,begins⟩ => ?_
-  refine (split_sound (noted_logs s.records.val i) hashable data strings true unit some_ filled small whole ends s1 begins (by
-    simp only [List.length_nil]; omega) wide).imp fun r ⟨yes,st,noted,cut⟩ => ⟨yes,st,cut,by simpa using noted⟩
+theorem section_recorded (hashable : Hashable (σ := σ)) {files : Slice (bald_input_types.ObjectFile (σ := σ))} {id : bald_input_types.InputSectionId}
+    {data : Slice Std.U8} {strings : Bool} {unit : Std.Usize} (m : Mergeable files id data strings unit) (s : Recorder) (old : List Rec) (i : Std.U32)
+    (begins : Noted old i s []) (room : old.length + data.val.length ≤ Std.Usize.max) :
+    Ends (record_section files id s) fun r => r.1 = .Ok () ∧ ∃ st, Cut data.val strings unit.val true st data.val.length ∧ Noted old i r.2 st := by
+  obtain ⟨obj,shdr,one,two,bytes,rfl,rfl⟩ := m.found
+  have small := m.small
+  have top : (UScalar.cast .Usize core.num.U32.MAX : Std.Usize).val = 2^32 - 1 := by rw [small_size]; rfl
+  have fits : ¬ Slice.len data > UScalar.cast .Usize core.num.U32.MAX := by
+    rw [gt_iff_lt,UScalar.lt_equiv,top]; simp; omega
+  have flag : bald_elf_types.SHF_STRINGS = ok 32#u64 := by unfold bald_elf_types.SHF_STRINGS; exact Straight.shl _ _ (by decide)
+  have get1 : Slice.index_usize files (UScalar.cast .Usize id.file) = ok obj := by
+    have := small_size id.file
+    simp [Slice.index_usize,this,one]
+  have get2 : Slice.index_usize obj.sections (UScalar.cast .Usize id.section) = ok shdr := by
+    have := small_size id.section
+    simp [Slice.index_usize,this,two]
+  have kind : ((shdr.sh_flags &&& 32#u64) != 0#u64) = ((shdr.sh_flags.bv &&& 32#64) != 0#64) := by
+    rw [Bool.eq_iff_iff]
+    simp only [bne_iff_ne,ne_eq,UScalar.eq_equiv_bv_eq]
+    rfl
+  unfold record_section bald_layout_bin_merge_scan.emit_fragments
+  simp only [bald_input_types.InputSectionId.impl.file,bald_input_types.InputSectionId.impl.section,bald_input_types.FileId.index,bald_input_types.SectionId.index,
+    bind_ok,get1,get2,bytes,core.result.Result.Insts.CoreOpsTry.branch,lift,fits,ite_false,flag,kind,bind_assoc]
+  refine Ends.step (mid := fun r => r.1 = .Ok () ∧ ∃ st, Cut data.val _ _ true st data.val.length ∧ Noted old i r.2 st) ?_ fun r h => Ends.ret h
+  refine Ends.step (split_sound (noted_logs old i) hashable data _ true _ m.some_ m.filled m.small m.whole m.ends s begins (by
+    simp only [List.length_nil]; omega) m.wide) fun r ⟨yes,st,noted,cut⟩ => ?_
+  obtain ⟨b,s'⟩ := r
+  dsimp only at yes noted ⊢
+  subst yes
+  exact Ends.ret ⟨rfl,st,cut,by simpa using noted⟩
 
 /-- A group of sections from number `first` on, with a count for each. -/
 def Gathered (scans : Nat → List FragStage) (first : Nat) (records : List Rec) (counts : List Std.U32) : Prop :=
@@ -131,6 +172,21 @@ theorem Gathered.next {scans : Nat → List FragStage} {first : Nat} {old : List
     rw [begins]
     exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (start_mono _ (Nat.le_of_lt (List.getElem?_eq_some_iff.mp here).1)) small)
 
+theorem Cut.few {data : List Std.U8} {strings hash2 : Bool} {u upto : Nat} {st : List FragStage} (cut : Cut data strings u hash2 st upto) : st.length ≤ upto := by
+  have go : ∀ k ≤ st.length, k ≤ startOf st k := by
+    intro k
+    induction k with
+    | zero => intro _; exact Nat.zero_le _
+    | succ k ih =>
+      intro le
+      have at_ : st[k]? = some st[k] := List.getElem?_eq_getElem (by omega)
+      have := (cut.pieces k _ at_).1.some_
+      rw [start_step at_]
+      have := ih (by omega)
+      omega
+  rw [← cut.total]
+  exact go _ (Nat.le_refl _)
+
 /-- The sort by shard keeps every record. -/
 theorem Gathered.sorted {scans : Nat → List FragStage} {first : Nat} {records : Slice Rec} {counts : List Std.U32} (h : Gathered scans first records.val counts)
     (placed : Slice Rec) (len : placed.val.length = records.val.length) (small : records.val.length < 2^32) :
@@ -139,6 +195,97 @@ theorem Gathered.sorted {scans : Nat → List FragStage} {first : Nat} {records 
     obtain ⟨x,mx,rest⟩ := (h j c at_).2 k f here
     obtain ⟨p,hp⟩ := List.mem_iff_getElem?.mp mx
     exact ⟨x,List.mem_of_getElem? (each p x hp),rest⟩⟩
+
+/-- `sorted` keeps them too. -/
+theorem Gathered.grouped {scans : Nat → List FragStage} {first : Nat} {records placed : alloc.vec.Vec Rec} {counts : alloc.vec.Vec Std.U32}
+    (h : Gathered scans first records.val counts.val) (small : records.val.length < 2^32) :
+    Ends (Group.sorted (alloc.vec.Vec.deref records) counts placed) fun g => g.counts = counts ∧ Gathered scans first g.records.val g.counts.val := by
+  unfold Group.sorted bald_layout_bin_merge_grouped.room
+  have len : (Slice.len (alloc.vec.Vec.deref records)).val = records.val.length := by simp [alloc.vec.Vec.deref]
+  simp only [bind_ok,lift]
+  refine Ends.step (Gathered.sorted (records := alloc.vec.Vec.deref records) (by simpa [alloc.vec.Vec.deref] using h) _ ((congrArg List.length (alloc.vec.Vec.from_val _ _)).trans (by
+    rw [List.length_replicate,len]; simp [alloc.vec.Vec.deref])) (by simpa [alloc.vec.Vec.deref] using small)) fun r kept => ?_
+  refine Ends.ret ⟨rfl,?_⟩
+  change Gathered scans first r.2.val counts.val
+  exact kept
+
+/-- `scan_group` records the sections of its range one after the other, and forgets what was in its scratch vector. `scans i` is the scan of section `i`, which has `size i` bytes. -/
+theorem scan_group_sound (hashable : Hashable (σ := σ)) (files : Slice (bald_input_types.ObjectFile (σ := σ))) (all : Slice bald_input_types.InputSectionId)
+    (start stop : Std.Usize) (order : start.val ≤ stop.val) (short : stop.val < 2^32) (scans : Nat → List FragStage) (size : Nat → Nat)
+    (known : ∀ i, start.val ≤ i → i < stop.val → ∃ id data strings unit, all.val[i]? = some id ∧ Mergeable files id data strings unit ∧
+      data.val.length = size i ∧ ∀ st, Cut data.val strings unit.val true st data.val.length → st = scans i)
+    (room : ((List.range (stop.val - start.val)).map fun j => size (start.val + j)).sum < 2^32) (placed : alloc.vec.Vec Rec) :
+    Ends (scan_group files all ⟨start,stop⟩ placed) fun r => ∃ g, r = .Ok g ∧ ∀ group, g = some group → group.counts.val.length = stop.val - start.val ∧
+      Gathered scans start.val group.records.val group.counts.val := by
+  unfold scan_group take_scratch scan_group_loop
+  obtain ⟨n,run,wraps,_⟩ := Straight.minusSize stop start order
+  simp only [alloc.vec.Vec.clear,run,wraps,lift,bind_ok]
+  let before_ (k : Nat) : Nat := ((List.range k).map fun j => size (start.val + j)).sum
+  have next_ (k : Nat) : before_ (k+1) = before_ k + size (start.val + k) := by simp [before_,List.range_succ]
+  have most {k : Nat} (le : k ≤ stop.val - start.val) : before_ k < 2^32 := by
+    refine Nat.lt_of_le_of_lt ?_ room
+    obtain ⟨d,eq⟩ := Nat.exists_eq_add_of_le le
+    rw [eq,List.range_add,List.map_append,List.sum_append]
+    exact Nat.le_add_right _ _
+  refine Ends.loops (fun x : core.ops.range.Range Std.Usize × alloc.vec.Vec Rec × Std.U32 × Std.U32 × Std.U32 × Bool × alloc.vec.Vec Std.U32 => x.1.end = stop ∧ start.val ≤ x.1.start.val ∧
+      x.1.start.val ≤ stop.val ∧ x.2.2.2.2.2.2.val.length = x.1.start.val - start.val ∧ x.2.1.val.length ≤ before_ (x.1.start.val - start.val) ∧
+      Gathered scans start.val x.2.1.val x.2.2.2.2.2.2.val) (fun x => stop.val - x.1.start.val) ?_
+    ⟨rfl,Nat.le_refl _,order,by simp [alloc.vec.Vec.with_capacity],by simp,fun j c at_ => by simp [alloc.vec.Vec.with_capacity] at at_⟩
+  rintro ⟨⟨at_,stop⟩,records,a,b,c,long_,counts⟩ ⟨rfl,from_,upto,length,few,gathered⟩
+  dsimp only at from_ upto length few gathered order short known room most
+  dsimp only [uncurry]
+  unfold scan_group_loop.body
+  by_cases more : at_.val < stop.val
+  · obtain ⟨next,number,step⟩ := LoopRounds.number at_ stop more
+    obtain ⟨id,data,strings,unit,is,merge,long,same⟩ := known at_.val from_ more
+    have cast : (UScalar.cast .U32 at_ : Std.U32).val = at_.val := by rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (show at_.val < 2^32 by omega)
+    have got_ : Slice.index_usize all at_ = ok id := by simp [Slice.index_usize,is]
+    simp only [step,got_,bind_ok,uncurry,lift]
+    refine Ends.step (Noted.start _ (UScalar.cast .U32 at_)) fun s1 ⟨_,begins⟩ => ?_
+    dsimp only at begins
+    have grown := next_ (at_.val - start.val)
+    rw [show start.val + (at_.val - start.val) = at_.val by omega] at grown
+    have limit := most (k := at_.val - start.val + 1) (by omega)
+    have wide : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
+    refine Ends.step (section_recorded hashable merge s1 _ _ begins (by omega)) fun r ⟨ok_,st,cut,noted⟩ => ?_
+    obtain ⟨r1,s2⟩ := r
+    dsimp only at ok_ noted ⊢
+    subst ok_
+    simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+    obtain rfl := same st cut
+    have count := noted.size
+    have few' := cut.few
+    refine (push_returns (v := counts) (x := s2.fragment) (Nat.lt_of_lt_of_le (m := stop.val) (by omega) (by scalar_tac))).step fun counts' put => ?_
+    have put := pushed counts' put
+    refine Ends.ret ⟨⟨rfl,by dsimp only; omega,by dsimp only; omega,?_,?_,?_⟩,by dsimp only; omega⟩
+    · dsimp only; rw [put,List.length_append]; simp only [List.length_cons,List.length_nil]; omega
+    · dsimp only; rw [number,show at_.val + 1 - start.val = at_.val - start.val + 1 by omega]; omega
+    · dsimp only
+      rw [put]
+      rw [← cast] at noted
+      refine gathered.next (by omega) noted ?_
+      rw [cast,cut.total]
+      exact merge.small
+  · simp only [LoopRounds.noNumber at_ stop more,bind_ok,uncurry]
+    cases long_ with
+    | true =>
+      refine Ends.step (mid := fun o => o = none) ⟨none,by simp [core.bool.Bool.then],rfl⟩ fun o eq => ?_
+      subst eq
+      simp only [put_scratch,bind_ok]
+      refine Ends.ret ?_
+      exact ⟨none,rfl,fun _ no => by cases no⟩
+    | false =>
+      have few' := most (k := at_.val - start.val) (by omega)
+      simp only [Bool.not_false,core.bool.Bool.then]
+      refine Ends.step (mid := fun o => ∃ g, o = some g ∧ g.counts = counts ∧ Gathered scans start.val g.records.val g.counts.val)
+        (Ends.step (Gathered.grouped gathered (by omega) (placed := placed)) fun g h => Ends.ret ⟨g,rfl,h⟩) fun o found => ?_
+      obtain ⟨g,eq,same,kept⟩ := found
+      subst eq
+      simp only [put_scratch,bind_ok]
+      refine Ends.ret ?_
+      refine ⟨some g,rfl,fun _ eq => ?_⟩
+      cases eq
+      exact ⟨by rw [same]; omega,kept⟩
 
 /-- Groups of sections, one after another. -/
 def Consecutive (scans : Nat → List FragStage) : Nat → List (List Rec × List Std.U32) → Prop
@@ -170,5 +317,6 @@ theorem recorded_of_groups {scans : Nat → List FragStage} {groups : List (List
       exact ⟨this.1,fun k f x => by obtain ⟨r,mr,rest⟩ := this.2 k f x; exact ⟨r,List.mem_append_right _ mr,rest⟩⟩
 
 #print axioms section_recorded
+#print axioms scan_group_sound
 #print axioms recorded_of_groups
 end bald_layout_bin_merge_dedup
