@@ -9,7 +9,7 @@ use rustc_hash::FxHasher;
 
 use bald_binary_read::nul_strings::NulStrings as MergeStringData;
 use bald_elf_types::{SHF_MERGE, SHF_STRINGS};
-use bald_input_cache_merge_scan::MERGE_SCAN_HASHED2;
+use bald_input_cache_merge_scan::{MERGE_SCAN_HASHED2, records};
 use bald_input_cache_state::CacheRead;
 use bald_input_cache_store::mergescan;
 use bald_input_storage::{LinkStorage, par_collect_ok};
@@ -67,6 +67,8 @@ impl<'link> MergePipeline<'link> {
         obj: &'link ObjectFile<'link>,
     ) {
         self.slots[idx].get_or_init(par, |par| {
+            // The cache records no scans of archive members to index.
+            let records = Records { cache: cache_session, starts: Vec::new() };
             let scans = (|| -> Result<Vec<(SectionId, LargeScan<'link>)>> {
                 let mut out = Vec::new();
                 for (shndx, shdr) in obj.sections.iter().enumerate() {
@@ -88,7 +90,7 @@ impl<'link> MergePipeline<'link> {
                         scan_merge_section_obj::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
                             par,
                             storage,
-                            cache_session,
+                            (&records, idx),
                             obj,
                             section,
                             sketch,
@@ -158,16 +160,47 @@ fn bucket_by_shard<'link, const SHARDS: usize, const OFFSETS: usize>(
     ScanSec { frags, offsets: storage.boxed(offsets), order, long: storage.copy_slice(&long) }
 }
 
-/// Serve one merge section's scan from the warm-relink cache: walk the
-/// file's blob for a record with this section index, and check the shard
-/// count still matches. The tables are Pod slices into the cache mmap.
+/// Inputs with this many merge sections have their recorded scans indexed.
+const INDEXED: usize = 32;
+
+/// The scans the warm-relink cache recorded of a pass's inputs.
+struct Records<'link> {
+    cache: CacheRead<'link>,
+    /// The inputs with many merge sections, in order, each with its records'
+    /// sections and offsets, in order of the section.
+    starts: Vec<(usize, Vec<(usize, usize)>)>,
+}
+impl<'link> Records<'link> {
+    fn new<const OFFSETS: usize>(
+        par: &Par,
+        cache: CacheRead<'link>,
+        files: &[FileRef<'link>],
+        merge_inputs: &[InputSectionId],
+    ) -> Self {
+        if cache.loaded().is_none() {
+            return Self { cache, starts: Vec::new() };
+        }
+        let runs = merge_inputs.chunk_by(|a, b| a.file() == b.file()).filter(|run| run.len() >= INDEXED);
+        let many: Vec<usize> = runs.map(|run| run[0].file().index()).collect();
+        let starts = |&file: &usize| {
+            Some((file, records::starts(mergescan(cache, files[file].name)?, OFFSETS * size_of::<u32>())))
+        };
+        let mut starts: Vec<_> = par.iter(&many).filter_map(starts).collect();
+        starts.sort_by_key(|&(file, _)| file);
+        Self { cache, starts }
+    }
+}
+
+/// Serve one merge section's scan from the warm-relink cache: find the
+/// file's first record with this section index, and check the shard count
+/// still matches. The tables are Pod slices into the cache mmap.
 /// Also says whether the cached records carry their second hash.
 fn cached_merge_scan<'link, const OFFSETS: usize>(
-    cache_session: CacheRead<'link>,
+    (records, file): (&Records<'link>, usize),
     obj: &ObjectFile<'link>,
     section: SectionId,
 ) -> Option<(ScanSec<'link, OFFSETS>, bool)> {
-    let blob = mergescan(cache_session, obj.name)?;
+    let blob = mergescan(records.cache, obj.name)?;
     let section_len = obj.section_bytes(section.index()).ok()?.len() as u64;
     if blob.len() < 8 {
         return None;
@@ -183,20 +216,16 @@ fn cached_merge_scan<'link, const OFFSETS: usize>(
     if width & !(MERGE_SCAN_HASHED2 as usize) != OFFSETS * size_of::<u32>() {
         return None;
     }
-    let mut off = 8usize;
-    let owidth = OFFSETS * size_of::<u32>();
-    for _ in 0..nsecs {
-        let sx = rd(off)?;
-        let (nfrags, nlong) = (rd(off + 4)?, rd(off + 8)?);
-        let offsets = (off + 12, off + 12 + owidth);
-        let long = (offsets.1, offsets.1.checked_add(nlong.checked_mul(size_of::<LongFrag>())?)?);
-        let order = (long.1, long.1.checked_add(nfrags.checked_mul(size_of::<u16>())?)?);
-        let frags = (order.1, order.1.checked_add(nfrags.checked_mul(size_of::<FragScan>())?)?);
-        let end = frags.1.checked_next_multiple_of(4)?;
-        if end > blob.len() {
-            return None;
-        }
-        if sx == section.index() {
+    let (mut off, mut left) = (8usize, nsecs);
+    if let Ok(at) = records.starts.binary_search_by_key(&file, |&(indexed, _)| indexed) {
+        let starts = &records.starts[at].1;
+        let at = starts.partition_point(|&(indexed, _)| indexed < section.index());
+        (off, left) = (starts.get(at)?.1, 1);
+    }
+    for _ in 0..left {
+        let (record, end) = records::record_at(blob, off, OFFSETS * size_of::<u32>())?;
+        if record.section == section.index() {
+            let records::Record { offsets, long, order, frags, .. } = record;
             let offsets: &'link [u32] = bytemuck::try_cast_slice(&blob[offsets.0..offsets.1]).ok()?;
             let scan: ScanSec<'link, OFFSETS> = ScanSec {
                 frags: bytemuck::try_cast_slice(&blob[frags.0..frags.1]).ok()?,
@@ -354,7 +383,7 @@ fn scan_merge_string_hash<const H2: bool>(strings: MergeStringData<'_>) -> (usiz
 fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
     par: &Par,
     storage: &'link LinkStorage,
-    cache_session: CacheRead<'link>,
+    recorded: (&Records<'link>, usize),
     obj: &'link ObjectFile<'link>,
     section: SectionId,
     sketch: Option<Sketch<'_, 'link>>,
@@ -363,7 +392,7 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
     // Warm path: the fragment boundaries, hashes (FxHasher — unkeyed,
     // deterministic), and shard sort are pure functions of the section
     // bytes, all pinned by the file's validated cache entry.
-    if let Some((sec, hashed2)) = cached_merge_scan::<OFFSETS>(cache_session, obj, section) {
+    if let Some((sec, hashed2)) = cached_merge_scan::<OFFSETS>(recorded, obj, section) {
         if let Some((sketches, _)) = sketch {
             sketches.mark_incomplete();
         }
@@ -547,6 +576,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     let total_bytes = if enough_sections { merge_input_bytes(files, merge_inputs) } else { 0 };
     let whole_enabled = bald_performance_policy::merge::PRODUCTION.whole_dedup(merge_inputs.len(), total_bytes)
         && !files.iter().any(|file| file.section_features.has_gnu_mbind());
+    let records = Records::new::<OFFSETS>(par, cache_session, files, merge_inputs);
     if !whole_enabled {
         let sections = par_collect_ok(
             par,
@@ -554,7 +584,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
                 scan_merge_section_obj::<SHARDS, OFFSETS>(
                     par,
                     storage,
-                    cache_session,
+                    (&records, section.file().index()),
                     files[section.file().index()],
                     section.section(),
                     None,
@@ -599,7 +629,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
             scan_merge_section_obj::<SHARDS, OFFSETS>(
                 par,
                 storage,
-                cache_session,
+                (&records, section.file().index()),
                 files[section.file().index()],
                 section.section(),
                 None,
@@ -614,8 +644,9 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
         .map(|(si, (&rep, scan))| {
             if si != rep.index() {
                 let section = merge_inputs[si];
+                let file = section.file().index();
                 if let Some((sec, hashed2)) =
-                    cached_merge_scan::<OFFSETS>(cache_session, files[section.file().index()], section.section())
+                    cached_merge_scan::<OFFSETS>((&records, file), files[file], section.section())
                 {
                     return (sec, true, hashed2);
                 }
@@ -653,6 +684,7 @@ fn scan_merge_sections_large_pipelined<'link>(
     // Small lazy archives can accompany giant eager merge inputs. Their
     // early byte estimate must not disable recorded second hashes globally.
     let hash2 = pipeline.hash2 || bald_performance_policy::merge::PRODUCTION.second_hash_for_merge(total_bytes);
+    let records = Records::new::<LARGE_MERGE_OFFSETS>(par, cache_session, files, merge_inputs);
     // Most sections arrive scanned from the archive parse; the rest (loose
     // objects on the command line, typically) cluster in one stretch of the
     // input order. Short chunks keep that stretch from landing on one worker.
@@ -670,7 +702,7 @@ fn scan_merge_sections_large_pipelined<'link>(
             scan_merge_section_obj::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
                 par,
                 storage,
-                cache_session,
+                (&records, section.file().index()),
                 obj,
                 section.section(),
                 pipeline.sketch(output_name(name)),
@@ -776,22 +808,6 @@ fn validate_merge_id_capacity(count: usize) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod capacity_tests {
-    use super::validate_merge_id_capacity;
-
-    #[test]
-    fn merge_input_limit_is_fallible() {
-        assert!(validate_merge_id_capacity(1_000).is_ok());
-        assert!(validate_merge_id_capacity(u32::MAX as usize).is_ok());
-        let error = validate_merge_id_capacity(u32::MAX as usize + 1).unwrap_err();
-        assert_eq!(
-            bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, error).kind(),
-            bald_error_core::ErrorKind::UnsupportedFeature
-        );
-    }
-}
-
 // A set bit marks the first byte of a complete zero code unit. Combining
 // adjacent zero bits before masking out unaligned starts works in either
 // byte order, including when a nonzero unit contains individual zero bytes.
@@ -859,6 +875,17 @@ fn wide_scalar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merge_input_limit_is_fallible() {
+        assert!(validate_merge_id_capacity(1_000).is_ok());
+        assert!(validate_merge_id_capacity(u32::MAX as usize).is_ok());
+        let error = validate_merge_id_capacity(u32::MAX as usize + 1).unwrap_err();
+        assert_eq!(
+            bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, error).kind(),
+            bald_error_core::ErrorKind::UnsupportedFeature
+        );
+    }
 
     #[test]
     fn wide_fragments_ignore_incomplete_units_and_unterminated_suffixes() {

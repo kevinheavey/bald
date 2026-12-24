@@ -1,6 +1,8 @@
 //! The merge-scan blob a cache record keeps of an input's mergeable sections.
 use bald_input_cache_format::MergeScanSec;
 
+pub mod records;
+
 /// Set in a merge-scan blob's width tag when its fragment records carry their
 /// second hash.
 pub const MERGE_SCAN_HASHED2: u32 = 1 << 31;
