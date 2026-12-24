@@ -9,6 +9,8 @@ left out. Needs llvm-dwarfdump, llvm-nm and a MinGW objdump."""
 
 import collections
 import difflib
+import functools
+import hashlib
 import re
 import shutil
 import subprocess
@@ -62,10 +64,10 @@ class Places:
             return repr(self.pe.data[start:start + 200].split(b"\0")[0])
         if section["name"] == ".text":
             return self.instructions(address)
-        # A static variable: its first value, where that is not an address.
+        # A static variable: its first value, where that is not zero or an address.
         start = section["raw_at"] + rva - section["va"]
         value = int.from_bytes(self.pe.data[start:start + 4], "little") if rva - section["va"] < section["raw_size"] else 0
-        return f"{section['name']} {value if value < 0x10000 else ''}"
+        return f"{section['name']} {value if 0 < value < 0x10000 else ''}"
 
     def instructions(self, address):
         """The kinds of the instructions at `address`, for code that no global symbol names."""
@@ -73,8 +75,8 @@ class Places:
             following = []
             for line in reversed(run(self.objdump, "-d", "--no-show-raw-insn", "-j", ".text", self.path)[0].splitlines()):
                 if match := re.match(r"\s*([0-9a-f]+):\s+(\w+)", line):
-                    ends = match[2].startswith(("ret", "jmp", "int3"))
-                    # What follows padding is another function.
+                    ends = match[2].startswith(("ret", "jmp", "int3", "call"))
+                    # What follows padding, or a call that does not return, is another function.
                     ends |= match[2].startswith(("nop", "xchg"))
                     following = [match[2]] if ends else [match[2], *following[:11]]
                     self.code[int(match[1], 16)] = " ".join(following)
@@ -112,8 +114,26 @@ def line_tables(path, places):
     return tables
 
 
+def macros(path, tables):
+    """The macros at each offset of `.debug_macro`, with those they import."""
+    raw = {}
+    dump = run(DUMP, "--debug-macro", path)[0].split("\n.debug_macro.dwo contents:")[0]
+    for block in re.split(r"^(?=0x[0-9a-f]{8}:$)", dump, flags=re.M)[1:]:
+        at, _, text = block.partition(":\n")
+        raw[int(at, 16)] = text.strip()
+
+    @functools.cache
+    def digest(at):
+        text = re.sub(r"(debug_line_offset = )(0x[0-9a-f]+)", lambda m: f"{m[1]}{tables.get(int(m[2], 16))}", raw.get(at, "nothing"))
+        text = re.sub(r"(import offset: )(0x[0-9a-f]+)", lambda m: f"{m[1]}{digest(int(m[2], 16))}", text)
+        return hashlib.sha256(text.encode()).hexdigest()[:16] if at in raw else text
+
+    return digest
+
+
 def units(path, places, tables):
     """The units' text, one string each."""
+    macro = macros(path, tables)
     found, unit, base, low = [], [], 0, None
     for line in run(DUMP, "--debug-info", path)[0].splitlines() + ["0x00000000: Compile Unit:"]:
         if match := re.match(r"(0x[0-9a-f]+): \w+ Unit:", line):
@@ -131,9 +151,14 @@ def units(path, places, tables):
         line = line.strip()
         if match := re.match(r"DW_AT_stmt_list\s+\((0x[0-9a-f]+)\)", line):
             unit.append(f"lines {tables.get(int(match[1], 16))}")
+        elif match := re.match(r"DW_AT_(?:GNU_)?macros\s+\((0x[0-9a-f]+)\)", line):
+            unit.append(f"macros {macro(int(match[1], 16))}")
         elif re.match(r"DW_AT_(\w+_base|GNU_locviews)\b", line):
             continue
-        elif match := re.match(r"(DW_AT_(?:low_pc|entry_pc|call_return_pc|call_pc))\s+\((0x[0-9a-f]+)\)", line):
+        elif match := re.match(r"DW_AT_call_return_pc\s+\((0x[0-9a-f]+)\)", line):
+            # Another function can start behind a call that does not return.
+            unit.append(f"behind {places(int(match[1], 16) - 1)}")
+        elif match := re.match(r"(DW_AT_(?:low_pc|entry_pc|call_pc))\s+\((0x[0-9a-f]+)\)", line):
             low = int(match[2], 16) if match[1] == "DW_AT_low_pc" else low
             unit.append(f"{match[1]} {places(int(match[2], 16))}")
         elif match := re.match(r"DW_AT_high_pc\s+\((0x[0-9a-f]+)\)", line):

@@ -203,3 +203,48 @@ fn many_edits_end_in_a_full_link_that_drops_old_debug_information() {
     }
     assert!(patched[0] && patched.contains(&false), "{patched:?}");
 }
+
+/// By default, an output's first link leaves no room and keeps no cache, and
+/// the next prepares patches.
+#[test]
+fn a_default_link_patches_from_the_third_on() {
+    let Some(t) = P::with_extra_tools(&["clang", "llvm-dwarfdump", "llvm-nm"]) else { return };
+    let (triple, emulation, prefix) = TARGETS[0];
+    let compile = |name: &str, text: &str| t.cc_flags(triple, name, text, &["-O0", "-g"]);
+    compile("start.c", START);
+    for driver in ["ld.lld", "ld.bfd"] {
+        let home = t.path(&format!("home-{driver}"));
+        std::fs::create_dir(&home).unwrap();
+        let link = |flags: &[&str], out: &str| {
+            let output = command_in(bald_executable(), t.path(""))
+                .args(["--flavor", driver, "-m", emulation, "--stats", "-e"])
+                .args([&format!("{prefix}start"), "-o", out, "start.obj", "edited.obj"])
+                .args(flags)
+                .env_remove("BALD_CACHE")
+                .env("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL", "1")
+                .env("BALD_INTERNAL_USER_CACHE", &home)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{}", stderr(&output));
+            (stderr(&output).contains("patch-link: "), std::fs::metadata(t.path(out)).unwrap().len())
+        };
+        let out = format!("default-{driver}.exe");
+        compile("edited.c", &source(1));
+        let plain = link(&["--no-incremental"], &format!("plain-{driver}.exe")).1;
+        assert_eq!(link(&[], &out), (false, plain), "{driver}: the first link");
+        compile("edited.c", &source(2));
+        let (patched, second) = link(&[], &out);
+        assert!(!patched && second > plain && second < plain + (512 << 10), "{driver}: {second} after {plain}");
+        compile("edited.c", &source(30));
+        assert!(link(&[], &out).0, "{driver}: the third link is in full");
+        assert_eq!(
+            link(&["--cache=0"], &format!("uncached-{driver}.exe")).1,
+            link(&["--no-incremental"], "plain.exe").1
+        );
+        assert!(!link(&["--no-incremental"], &out).0, "{driver}");
+        assert!(
+            std::fs::metadata(t.path(&out)).unwrap().len() < plain + 8192,
+            "{driver}: --no-incremental leaves room"
+        );
+    }
+}

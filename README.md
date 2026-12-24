@@ -200,7 +200,7 @@ as Cargo's `target/`. See the
 for details.
 Use `--no-incremental` for programs you package: tools that rewrite debug
 information, such as `dwz`, reject an ELF file that an incremental link has
-patched.
+patched, and `strip` cannot take the room for patches out of a MinGW program.
 
 An explicit command-line setting takes precedence over its environment
 default when linking.

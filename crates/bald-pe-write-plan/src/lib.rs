@@ -228,6 +228,8 @@ pub struct PeOptions {
     /// Per output section, how many times its default reserve to leave,
     /// grown where patches ran out of room.
     pub incremental_reserve_scales: Vec<(Vec<u8>, u32)>,
+    /// Whether small sections get little room (`bald_pe_incr_reserve`).
+    pub incremental_small_reserves: bool,
     pub cet_compat: bool,
     /// Extended DLL characteristics besides CET_COMPAT (`/CETCOMPATSTRICT`,
     /// `/HOTPATCHCOMPATIBLE`, ...), written in the debug directory.

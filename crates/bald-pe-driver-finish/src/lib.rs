@@ -126,11 +126,6 @@ pub fn finish<'link>(
     }
     // GNU ld keeps DWARF unless stripping; lld-link with /DEBUG.
     let keep_dwarf = if pe_args.lld_link { pe_args.debug_dwarf } else { !common.strip_debug && !common.strip_all };
-    // A patch refuses a changed object whose DWARF the image keeps. `strip`
-    // could not take the room for one out of a MinGW program's sections.
-    // Objects linked with `--pdb` have CodeView, which patches update.
-    let incremental =
-        incremental && (incremental_requested || pe_args.lld_link || !keep_dwarf || pe_args.pdb.is_some());
     if keep_dwarf {
         for object in &mut objects {
             object.keep_dwarf();
@@ -404,6 +399,8 @@ pub fn finish<'link>(
         incremental_inputs,
         incremental_archives: archive_receiver.map(bald_par::Mutex::new),
         incremental_reserve_scales: if incremental { relink_files::reserve_scales(input_context) } else { Vec::new() },
+        // `strip` cannot take the room out of a MinGW program, which did not ask for it.
+        incremental_small_reserves: !incremental_requested && !pe_args.lld_link && keep_dwarf,
         gnu_dll_only: pe_args.gnu_dll_only,
         entry_fallback: (!lld).then_some(common.entry.requested() || common.entry.text() != "_start"),
         type_server_dir: output.parent().map(std::path::Path::to_path_buf),

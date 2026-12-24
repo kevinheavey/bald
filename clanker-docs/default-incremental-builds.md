@@ -15,7 +15,7 @@ neither Apple's SDK nor Microsoft's was there.
 
 - The first link of an output prepares nothing, as most outputs are linked once. So the first edit after a clean
   build, `make clean`, a lost cache or a fresh container links in full, and the second is patched. (Mach-O and PE
-  prepare at the first link.)
+  prepare at the first link, except MinGW links that keep DWARF.)
 - A build with nothing changed runs no links under any build system tested.
 - A new file changes the command line, so the program links in full. Cargo is the exception.
 - A header that most files include changes more than a patch places sooner. The full link is right there.
@@ -56,7 +56,8 @@ that keep the size of the changed code.
 | Cargo, a proc macro or build script itself | Few | Its metadata is in merged data |
 | `clang-cl`, `lld-link`: `/DEBUG`, `/DEBUG /INCREMENTAL` | Edits of bodies | A new function changes the object's symbols |
 | `clang-cl`: `/OPT:REF /OPT:ICF`, or no `/DEBUG` | None | As with Microsoft's linker |
-| MinGW GCC, any configuration | None | Another change is under way |
+| MinGW, GCC or Clang, `-g` | Any size | Not a new inline or template function, static object or import, or i386 frame ([list](pe-relink-histories.md)) |
+| MinGW without `-g` | None | No debug information, by design |
 | Mach-O, `-g` or `-O2 -g` | Any size | |
 | Mach-O, `-O2`, `-dead_strip` | Same size | |
 | Wasm (wasi-sdk) C++, `-g` | None | Template and inline functions, see [Wasm relinks](wasm-relink-histories.md) |

@@ -122,7 +122,8 @@ relinked for MSVC and MinGW. These edits link in full, and should until what the
 | Adds an import from a DLL the image did not use, for LLD | Descriptors follow the order in which the link found the DLLs. The state does not record it. |
 | Drops a DLL's last import | The loader would still load the DLL and run its entry point. |
 | Pulls in an import of a GNU import library | Its `.idata$N` parts must stay between the library's head and tail members, and several members share a DLL's terminator. A patch that reordered such parts once crashed programs at their first import (`7381fddbe`). |
-| Changes an object whose DWARF a MinGW image keeps | A patch would leave holes in `.debug_*`. Such links keep no room by default; `-S` and `--pdb` links do patch. See [debug builds](#mingw-debug-builds). |
+| Changes an object with unusual DWARF that a MinGW image keeps | See [debug builds](#mingw-debug-builds). |
+| Changes the frame of an i386 GCC function | Its `.eh_frame` changes: "fixed bindings or directives changed". Debug information plays no part. |
 | Adds a weak symbol, export or other directive, or, with `--export-all-symbols`, a global | The full link decides what these bind and export, and writes the import library. |
 | Adds, drops or resizes an entry of `.ctors` or `.dtors`, or changes its priority or alignment | See [below](#mingws-constructor-lists). A new C++ static object or `__attribute__((constructor))` does this; edits of the functions that the entries name patch. |
 | Changes the shape of a `.CRT$`, `.rdata$` or other `$` table in a GNU link | The linker script's `___crt_xc_start__` and such mark the bounds of `.CRT$`, and code in unchanged objects uses them. The refusal covers the other tables too. Narrowing it to `.CRT$` was tried: GCC and Clang programs patched no more edits, as they then met one of the next two refusals or a change of archive members. |
@@ -182,15 +183,57 @@ The first link with `--incremental` through LLD's driver now writes the state it
   links in full with either driver: "the patch could change the GNU PE live section set". With `-C link-dead-code`, `--incremental` and
   the image kept, some edits patch. `windows-gnullvm` needs llvm-mingw's Clang, which defaults to LLD; it was not tried.
 
-By default a link prepares for patches only if its objects have debug information, and then the next section applies.
-So `--incremental`, or `BALD_INCREMENTAL=1`, is what makes a MinGW program patch.
+By default a link prepares for patches only if its objects have debug information. Programs without it need
+`--incremental` or `BALD_INCREMENTAL=1`.
 
 ## MinGW debug builds
 
-DWARF does block ordinary `-g` builds, with every driver, unless `--incremental` is given. With it, an edit
-patches only while each section of the object, DWARF included, keeps its size. This is left as it is:
+Until 2026-12-24 every edit of a `-g` program linked in full, as its DWARF changed size. Such links kept no room either:
+2 MB for a hello-world, which `strip` cannot take out. Now they patch by default, with every driver, from an output's third link on:
+as on ELF, the first link leaves no room and no cache, and the second links in full and leaves both.
 
-- Room for patches costs about 2 MB in each program, and `strip` keeps it. With `-g`, a hello-world of 100 KB becomes 2.1 MB, and
-  after `strip` 2.0 MB rather than 15 KB. That is too much for links that may never be repeated.
-- Only `--incremental` links could gain from patching DWARF. New contributions could go behind the old ones, and the old units become
-  dummy units, as in gold's incremental links. Line tables, `.debug_aranges` and `.debug_frame` are read from start to end too and need the same. Nobody has tried it.
+A patch does what ELF's do (`bald-dwarf-retire` is shared). It adds the changed objects' contributions behind the others, and empties the old
+ones: units become empty ones, address ranges, frames and public names lose their entries, and all sections still read from start to end.
+Old line tables stay, but no unit names them. What differs from ELF:
+
+- `.debug_*` are the image's last sections, and nothing that is loaded says where they are. So a patch lays them out again
+  (`bald-pe-incr-dwarf`): exact sizes, no gaps between addresses, and a new SizeOfImage. A section that outgrows its place in the file goes to
+  the file's end with room for more.
+- When a debug section passes three times its size in the last full link and 8 MiB, the next edit links in full.
+- A jump left by a moved function has a unit, a line table and a symbol (`_ZThn0_...`). Without the symbol gdb's `step` stopped in the jump.
+- When a variable moves that an unchanged object's DWARF names, that object's DWARF is written again too.
+
+These link in full: a section behind the debug ones; a debug section Bald does not know; COMDAT debug sections other than `.debug_frame$...`;
+a changed object that loses its copy of a COMDAT to another; and section alignments under 4 KiB.
+
+By default a section leaves room for its own size, from 16 KiB up to what `--incremental` leaves, and for a quarter of the objects
+to move rather than all (`bald-pe-incr-reserve`). Without a cache a default link leaves none, as nothing could patch it.
+Sizes of programs, with GCC 13 at `-O0 -g` and LLD's driver:
+
+| Program | First link, and before | Second link | After one or two edits | Cache |
+| --- | --- | --- | --- | --- |
+| C hello-world | 226 KB | 476 KB | 476-656 KB | 0.3 MB |
+| zstd | 3.7 MB | 7.0 MB | 7.0-8.2 MB | 1.8 MB |
+
+Instructions, in millions:
+
+| Program, driver | First link before | now | Second link | Edit before | now |
+| --- | --- | --- | --- | --- | --- |
+| C hello-world, LLD's | 28.6 | 19.9 | 50.1 | 26.0 | 5.0-6.0 |
+| C hello-world, GNU's | 29.0 | 20.3 | 66.1 | 26.6 | 6.8-7.6 |
+| zstd, LLD's | 53.0 | 43.2 | 124.4 | 49.5 | 10.6-15.9 |
+| zstd, GNU's | 52.3 | 42.6 | 141.1 | 48.8 | 18.7-23.8 |
+
+A first link is cheaper as it no longer writes a cache. An unchanged second link costs a full one, as on ELF, where it used to do nothing;
+later unchanged links cost 2 million.
+
+Lua and zstd were replayed as above, but with `-g` and default settings:
+
+| History, with either driver | Edits | Patched before | Patched now |
+| --- | --- | --- | --- |
+| Lua | 67 | 0 | 66 |
+| zstd | 55 | 0 | 51 |
+
+The first edit of each is an output's second link. The other three zstd edits change which archive members are needed. No link differed
+from a clean one, and all programs passed their tests under Wine. `scripts/pe_dwarf.py` compares the debug information of a patched image with
+a clean one's: units, lines, frames and ranges, whatever the addresses.

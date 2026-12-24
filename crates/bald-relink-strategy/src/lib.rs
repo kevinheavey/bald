@@ -74,7 +74,8 @@ pub struct Strategy<'link> {
     opened: OpenedInputs<'link>,
     /// A first link's cold route (see [`speculative_cold`]).
     first: bool,
-    /// Whether the link found no place for a cache, and nothing asked for one (see [`unasked`]).
+    /// Whether the link found no place for a cache, and nothing asked for one (see [`unasked`]), or is a
+    /// default MinGW link without a cache.
     uncached: bool,
     /// Whether this link can leave a compact proof for the next link.
     first_records: bool,
@@ -107,7 +108,7 @@ impl<'link> Strategy<'link> {
             previous_fast: false,
             opened: Default::default(),
             first: false,
-            uncached: unasked(args, format) && cache.read().cache_path().is_none(),
+            uncached: cache.read().cache_path().is_none() && (unasked(args, format) || default_mingw(args, format)),
             first_records: false,
         };
         note_deletion(cache, args);
@@ -280,7 +281,8 @@ impl<'link> Strategy<'link> {
     /// [`speculative_cold`]): its output's next link is a full one that
     /// prepares the cache, so nothing will patch this output. Nor will
     /// anything where there is no place for a cache: a build sandbox that has
-    /// no home directory, as Bazel's and Nix's.
+    /// no home directory, as Bazel's and Nix's. Nor a default MinGW link's
+    /// without a cache, whose room `strip` would leave.
     pub fn defers_first(&self) -> bool {
         self.first || self.uncached
     }
@@ -465,10 +467,11 @@ impl<'link> Strategy<'link> {
     }
 }
 
-/// Whether an ELF link takes Bald's defaults for the cache and its place, and does not ask for `--incremental`.
+/// Whether an ELF link, or a MinGW one that keeps DWARF, takes Bald's defaults for the cache and its place, and
+/// does not ask for `--incremental`.
 fn unasked(args: &Args<'_>, format: InputFormat) -> bool {
-    cfg!(unix)
-        && format == InputFormat::Elf
+    let mingw = default_mingw(args, format) && args.elf.linking.incremental;
+    (cfg!(unix) && format == InputFormat::Elf || mingw)
         && !(args.elf.linking.incremental && args.elf.linking.incremental_requested)
         && (args.elf.linking.incremental_requested || bald_env::default_incremental())
         && !args.common.relocatable
@@ -504,6 +507,9 @@ fn unasked(args: &Args<'_>, format: InputFormat) -> bool {
 ///   Firedancer's relinks 11-17% more CPU for nothing. rustc deletes its
 ///   output before each link, and the copy kept beside the cache stands
 ///   for it: its links prepare.
+///
+/// So does a MinGW link that keeps DWARF, on any host: `strip` cannot take
+/// the room for patches out of its image, so an output linked once has none.
 fn speculative_cold(cache: CacheCommit<'_>, args: &Args<'_>, format: InputFormat) -> Option<&'static str> {
     if !unasked(args, format) {
         return None;
@@ -519,6 +525,15 @@ fn speculative_cold(cache: CacheCommit<'_>, args: &Args<'_>, format: InputFormat
         }
         PreviousOutput::MovedOrChanged | PreviousOutput::Unchanged => None,
     }
+}
+
+/// A MinGW link that keeps DWARF and does not say which layout it wants.
+fn default_mingw(args: &Args<'_>, format: InputFormat) -> bool {
+    format == InputFormat::Coff
+        && !args.elf.linking.incremental_requested
+        && !args.pe.lld_link
+        && args.pe.pdb.is_none()
+        && !(args.common.strip_debug || args.common.strip_all)
 }
 
 /// Whether the output is as its last link left it: by the identity its cache
