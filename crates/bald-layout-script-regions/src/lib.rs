@@ -481,15 +481,20 @@ fn default_hint(
     (regions, outputs): (&[Region], &[bald_layout_merge_types::OutputSection]),
     section: usize,
 ) -> Result<Option<usize>> {
-    let after = inputs.layout.order.iter().rev().skip_while(|id| id.index() != section);
-    for output in after.skip(1).filter_map(|id| outputs.get(id.index())) {
-        let Some(description) = bald_layout_script_types::output_description(inputs.layout.sections, output) else {
-            continue;
-        };
+    if outputs.is_empty() {
+        return Ok(None);
+    }
+    let description = |id: bald_layout_merge_types::OutputSectionId| {
+        bald_layout_script_types::output_description(inputs.layout.sections, outputs.get(id.index())?)
+    };
+    let before = |at| inputs.index.described_before(at, inputs.layout.order, |id| description(id).is_some());
+    let mut at = before(section);
+    while let Some((id, description)) = at.and_then(|id| Some((id, description(id)?))) {
         let declared = declared_in(inputs, regions, description)?;
         if declared.is_some() || !description.overwrite_orphan {
             return Ok(declared);
         }
+        at = before(id.index());
     }
     Ok(None)
 }

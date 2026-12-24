@@ -1,4 +1,5 @@
 //! Answers that hold for a whole layout pass, each found when first sought.
+use bald_layout_merge_types::OutputSectionId;
 use std::cell::{OnceCell, RefCell};
 
 #[derive(Default)]
@@ -11,6 +12,7 @@ pub struct PassIndex {
     pub hosts: [OnceCell<Vec<usize>>; 2],
     /// Whether an `OVERWRITE_SECTIONS` description names a region.
     pub overwrite_regions: OnceCell<bool>,
+    described: OnceCell<Vec<Option<OutputSectionId>>>,
 }
 impl PassIndex {
     /// Whether the empty `section` is stripped, as `ask` first said: each
@@ -26,5 +28,25 @@ impl PassIndex {
         }
         stripped[section] = Some(answer);
         answer
+    }
+    /// The nearest section before `section` in `order` that is `described`.
+    pub fn described_before(
+        &self,
+        section: usize,
+        order: &[OutputSectionId],
+        described: impl Fn(OutputSectionId) -> bool,
+    ) -> Option<OutputSectionId> {
+        let before = self.described.get_or_init(|| {
+            let mut before = vec![None; order.iter().map(|id| id.index() + 1).max().unwrap_or(0)];
+            let mut last = None;
+            for &id in order {
+                before[id.index()] = last;
+                if described(id) {
+                    last = Some(id);
+                }
+            }
+            before
+        });
+        before.get(section).copied().flatten()
     }
 }
