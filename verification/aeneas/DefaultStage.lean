@@ -95,6 +95,14 @@ theorem moved {outs' : Slice Step.Section} {outs₃ : Slice FilePlaces.Section} 
     · exact absurd ⟨n.2,n.1⟩ live.2.1
   · rw [(load l).1 past]; exact ⟨rfl,fun _ => rfl⟩
 
+/-- The loaded part of the link: `ss` and `ss'` are its sections in their order in the file, before and after they have places. -/
+structure Loads (outs outs' : Slice Step.Section) (order : Slice LoadBody.Id) (o : Options) (bss : Option Std.Usize)
+    (ss ss' : List Step.Section) : Prop where
+  row : LoadBody.Ordered outs' order ss'
+  others : LoadBody.Others order outs outs'
+  chosen : bald_layout_builtin_step.plain.padded_bss outs o.word = ok bss
+  padded : Padded (ruled o bss) order ss ss'
+
 /-- `assign` gives the output sections, the LOADs and the RELRO range of stage 85. The end of the loaded part of the file
 is `finish`. The sections that the link does not load follow it. -/
 theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : List Step.Section} {o : Options}
@@ -104,13 +112,13 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     {v : alloc.vec.Vec Seg.Segment} (grouped_ : bald_layout_segments.default_segments (over grouped outs) order r = ok v)
     {g : alloc.vec.Vec Given.Segment} (is : g.val = v.val.map back) {A : Addresses} {outs₂ : Slice Given.Section}
     (run : assign (σ := Unit) (over given outs) order g o = ok (.Ok A,outs₂)) (low : A.memory.val < 2^47) :
-    ∃ (outs' final_ : Slice Step.Section) (finish : Std.U64), outs₂ = over given final_ ∧
+    ∃ (outs' final_ : Slice Step.Section) (finish : Std.U64) (bss : Option Std.Usize) (ss' : List Step.Section), outs₂ = over given final_ ∧
+      Loads outs outs' order o bss ss ss' ∧
       FilePlaces.Placed (over filed outs') (over filed final_) order finish.val A.file.val ∧
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-        Sited (outs.val.map staged) a ∧
-          ((∀ bss ss', bald_layout_builtin_step.plain.padded_bss outs o.word = ok bss → Padded (ruled o bss) order ss ss' →
-            RelroPlace.Ahead (ruled o bss) T ss ss') → Fenced A.relro a) := by
+        Sited (outs.val.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
+          (RelroPlace.Ahead (ruled o bss) T ss ss' → Fenced A.relro a) := by
   unfold assign at run
   simp only [lift,bind_ok] at run
   have add := U64.checked_add_bv_spec o.base o.headers
@@ -215,7 +223,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     simpa using this
   have placed := placed rfl
   have there : over filed (over unfiled outs₅) = outs₅ := over_over (fun _ => rfl) outs₅
-  refine ⟨outs',over unfiled outs₅,file',by rw [over_comp],by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
+  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded⟩,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
   have segments : a.segments = w.val.map final := by
     rw [segments,vec_val,List.map_map]; rfl
   let a₀ : BaldStage.Addresses := { a with outputs := outs'.val.map staged }
@@ -224,7 +232,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   have L₀ := (laid a₀ segments ends ⟨paged.small,paged.divides,paged.valid⟩).1
   have down : base'.val ≤ o.base.val := down.1
   have sizes : size.val + base'.val = o.headers.val + o.base.val := sizes
-  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,fun ahead some_ => ?_⟩
+  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,(laid a segments ends paged).2.1,fun ahead some_ => ?_⟩
   have some_ : length.val ≠ 0 := some_
   -- A range with bytes starts where the layout said.
   have from_ : c'.relro_start = some start := by
@@ -254,7 +262,6 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
         | simp only [lift,bind_ok] at runP
           obtain ⟨rfl,-⟩ : x = start ∧ _ = length := by simpa using runP
           rfl
-  have ahead := ahead bss ss' runB padded
   have listed : RelroPlace.Listed outs' ss' := fun s mem lives => by
     obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
     by_cases here : k ∈ order.val.map LoadBody.number
