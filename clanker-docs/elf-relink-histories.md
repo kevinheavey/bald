@@ -54,6 +54,7 @@ counted. Every image behaved as the clean link's did.
 | No thread-local segment to lay out again; the last thread-local data goes | The image gains or loses a segment. |
 | The address of an image indirect function | The function must have one address in the whole program. Calls are patched. |
 | `.init_array` changes size, which the loader does not read | The startup code of a static program has the array's end in its instructions. See [initializers](elf-relink-initializers.md). |
+| A shared library of the link changed ("a changed object is not one the cache recorded") | Its symbols, versions and dependencies decide what the program imports. The cache keeps no record of them to compare, so even a library with the same interface makes its users link in full. |
 | A symbol no longer demands its archive member | A full link would not load the member, with its initializers and data. |
 | Selected archive properties | The new member's notes or thread-local data change what the image declares. |
 | The image exports a symbol, which goes | A shared library of the link may refer to it. |
@@ -91,3 +92,80 @@ These reasons came up in the same histories and were not studied: a dropped
 undefined visibility, a full moved `.eh_frame`, code that runs on into the next
 section, no `.debug_rnglists` to add to, an unknown order of competing COMDAT
 copies, and an archive whose membership changed.
+
+## Replayed Git histories
+
+In December 2026 real projects were also built commit after commit with their
+own build systems, each build on top of the last, by a scratch version of
+`scripts/replay-git-history.py`. The chains held 50 or more commits where the
+build was quick enough, and jumped back as `git bisect`, a branch switch and a
+revert do. After each link the output was compared with a clean link of the
+same inputs: symbols, code, and what the format has of unwind records and
+debug information. The project's tests ran on it as well. The Lean checker
+accepted all 1,132 x86-64 ELF links that were re-placed. It did not run on
+links patched in place, or on other targets.
+
+No link was wrong. "Unchanged" links kept the output as it was. "Patched" counts both kinds of patch.
+
+Small programs that a build links to probe for libraries are left out.
+
+| History | Links | Patched | Unchanged | Full |
+| --- | --- | --- | --- | --- |
+| Lua, archive and program | 73 | 55 | 6 | 12 |
+| Lua, raised | 73 | 57 | 6 | 10 |
+| Lua, shared, Clang | 156 | 63 | 15 | 78 |
+| Lua, changing flags | 78 | 25 | 3 | 50 |
+| Lua, AArch64 | 36 | 15 | 2 | 19 |
+| tinyxml2, shared and static | 234 | 86 | 76 | 72 |
+| Ninja, Clang debug | 75 | 27 | 25 | 23 |
+| Ninja, raised | 77 | 42 | 26 | 9 |
+| LevelDB, shared | 92 | 27 | 10 | 55 |
+| LevelDB, raised | 92 | 33 | 12 | 47 |
+| fmt | 90 | 1 | 4 | 85 |
+| fmt, raised | 90 | 38 | 4 | 48 |
+| spdlog, raised | 80 | 16 | 2 | 62 |
+| yaml-cpp | 246 | 35 | 36 | 175 |
+| yaml-cpp, raised | 246 | 40 | 36 | 170 |
+| libuv | 232 | 160 | 9 | 63 |
+| Redis | 237 | 195 | 0 | 42 |
+| jq, output kept | 139 | 70 | 2 | 67 |
+| tmux, output kept | 33 | 13 | 0 | 20 |
+| zstd | 117 | 6 | 6 | 105 |
+| zstd, `--incremental` | 117 | 73 | 6 | 38 |
+| fd, debug | 71 | 18 | 2 | 51 |
+| fd, raised | 71 | 21 | 1 | 49 |
+| ripgrep, debug | 91 | 40 | 3 | 48 |
+| hexyl, release | 86 | 22 | 1 | 63 |
+| hexyl, raised | 86 | 24 | 1 | 61 |
+| Lua, Mach-O (arm64 and x86-64) | 234 | 179 | 52 | 3 |
+| Lua, MinGW, LLD's driver | 234 | 0 | 106 | 128 |
+| Lua, MinGW, GNU driver | 162 | 51 | 71 | 40 |
+| zstd, MinGW, LLD's driver | 58 | 0 | 20 | 38 |
+| zstd, MinGW, GNU driver | 51 | 30 | 19 | 2 |
+| tinyxml2, Wasm | 78 | 2 | 49 | 27 |
+| **All** | 3835 | 1464 | 611 | 1760 |
+
+Two runs differ from an ordinary build. jq and tmux ran with an `rm` that
+spares their outputs, since Libtool and Automake delete the output before each
+link: unmodified, both always linked in full, as did all 378 links of
+Oniguruma. "Raised" runs lift the size limits below, to patch what would
+otherwise link in full.
+
+Full links that may surprise:
+
+- Every user of a changed shared library links in full (see the table above).
+  This was the most common refusal in yaml-cpp, spdlog, fmt and LevelDB.
+- zstd passes its compiler flags to the link, and `-O3` there turns the
+  incremental layout off, as documented. Only edits that keep each object's
+  size are then patched. The message is "an input could not be proven unchanged
+  or stable", though the reason is the changed size.
+- Most C++ edits, above all of headers, change more than the size limits allow.
+- A MinGW link through LLD's driver never patches an edit
+  (see [PE histories](pe-relink-histories.md)).
+
+Two differences from a clean link are harmless. After patches of a Rust
+program, the `STT_FILE` symbols can name old codegen units. And when one edit
+drops an object's copy of an inline function and adds another function, the
+old copy can stay in the image, with a jump to the new one and its old unwind
+record. The Lean checker used to refuse this; it now accepts it
+(see [Moved functions](system-link.md)).
