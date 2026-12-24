@@ -135,6 +135,8 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference refused | Finished |
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. [120](#proposed-streams) and [129](#proposed-streams) follow it now |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
+| [120](#stream-120-stages-for-all-kinds) | One statement for each stage of the links that stream 118 added, tested on what Bald returns | Now |
+| [129](#proposed-streams) | Remove the limits of the reference that the claim has to leave out | Now |
 | [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 | [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
@@ -2059,6 +2061,19 @@ use these proofs.
 
 **Done when** no proof depends on block numbers or digests of compiled code, apart from those that Kevin Heavey decided to keep,
 and the scripts that renumber proofs are gone.
+
+## Stream 120: stages for all kinds
+
+Split the second half of [the claim](link-claim.md) into one statement for each stage of Bald, as `BaldStages` does for the first half, and
+prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are listed with their tests.
+
+- Write them in this order: shared libraries as inputs (121), slots (123), dynamic tables (124), layout (125), then the rest. Push each one as soon as it is
+  tested on what Bald returns, so that its stream can start.
+- Start from the present text of `Case.conditions`. A statement must not ask for the choices of the reference, such as its plan of slots, since `Means` doesn't.
+- The owner of a stage should need only its own statement. Use the claims of 79 to 90 where they hold for every kind.
+- `Means` could cover freestanding links as well. Write down what is in the way, but keep the first half for now.
+
+**Done when** each stage has a tested statement, and the join is proved from them.
 
 ## Stream 127: unwinding and startup
 
