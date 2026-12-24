@@ -148,11 +148,11 @@ theorem header {l : ElfHeaderLayout} (st : Static l) (shoff shnum : Std.U64) (so
     (sections : 0 < shnum.val ∧ shnum.val < 2 ^ 32) (there : 0 < shoff.val) :
     ∃ h, elf_header l shoff shnum = ok (.Ok h) ∧ Header l shoff shnum h := by
   have size : bald_layout_placement.ehdr_size l.arch = ok 64#u64 := by
-    simp [bald_layout_placement.ehdr_size,narrow st]
+    simp [bald_layout_placement.ehdr_size,narrow st.toUsual]
   have row : bald_layout_placement.phdr_size l.arch = ok 56#u64 := by
-    simp [bald_layout_placement.phdr_size,narrow st,bald_layout_placement.PHDR_SIZE]
+    simp [bald_layout_placement.phdr_size,narrow st.toUsual,bald_layout_placement.PHDR_SIZE]
   have srow : bald_layout_placement.shdr_size l.arch = ok 64#u64 := by
-    simp [bald_layout_placement.shdr_size,narrow st,bald_layout_placement.SHDR_SIZE]
+    simp [bald_layout_placement.shdr_size,narrow st.toUsual,bald_layout_placement.SHDR_SIZE]
   obtain ⟨n,runn,vn⟩ := narrow16 l.phnum room
   obtain ⟨a,b,runc,va,vb⟩ := counts shnum sections.2
   obtain ⟨c64,run64,v64⟩ := narrow16 64#u64 (by decide)
@@ -226,7 +226,7 @@ theorem wrote {l : ElfHeaderLayout} (st : Static l) (par : bald_par.Par) (out : 
   unfold write_elf_headers
   simp only [run1,run2,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,st.script]
   unfold write_headers
-  simp only [lift,bind_ok,len,bne_self_eq_false,Bool.false_eq_true,ite_false,st.fixed.2,narrow st,run3,run4,run5,
+  simp only [lift,bind_ok,len,bne_self_eq_false,Bool.false_eq_true,ite_false,st.fixed.2,narrow st.toUsual,run3,run4,run5,
     uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch,big]
 
 #print axioms wrote
