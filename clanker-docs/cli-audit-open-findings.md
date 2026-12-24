@@ -20,8 +20,6 @@ not only a fix.
 - i386 lld-link `/noentry` with a stdcall or fastcall `/entry:` fails with
   "undefined symbol": the entry name is not decorated.
 - GNU `--subsystem=:6.2` is refused; GNU ld reads the missing number as 0.
-- i386 `--image-base` above 4 GiB is refused. i386 `--stack`/`--heap` above
-  4 GiB are refused too, where GNU ld and LLD truncate to 0.
 - ld.lld `--rpath` with no value is an error; LLD only warns.
 - GNU `-Trodata-segment=3` fails with an internal error about program-header
   counts; GNU ld warns and links.

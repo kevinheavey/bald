@@ -303,6 +303,22 @@ pub fn finish<'link>(
             (&mut heap_reserve, &mut heap_commit),
         );
     }
+    if i386 {
+        // Flags shared with an x64 link, such as `--image-base=0x140000000`.
+        for (name, value) in [
+            ("image base", image_base.as_mut()),
+            ("stack reserve", Some(&mut stack_reserve)),
+            ("stack commit", Some(&mut stack_commit)),
+            ("heap reserve", Some(&mut heap_reserve)),
+            ("heap commit", Some(&mut heap_commit)),
+        ] {
+            if let Some(value) = value.filter(|value| **value > u64::from(u32::MAX)) {
+                let kept = *value & u64::from(u32::MAX);
+                warnings.push(format!("{name} {value:#x} does not fit a 32-bit image: using {kept:#x}").into());
+                *value = kept;
+            }
+        }
+    }
     // What patches record of the archives is worked out alongside the link,
     // which receives it when it records its state.
     // The stripped companion is regenerated on a changed link. Exact null
@@ -538,7 +554,6 @@ pub fn finish<'link>(
         ..Default::default()
     };
     if let Some(image_base) = image_base {
-        ensure!(!i386 || image_base <= u64::from(u32::MAX), "image base {image_base:#x} does not fit a 32-bit image");
         let first_section = image_base.checked_add(u64::from(pe_args.header.section_alignment));
         if first_section.is_none() && !pe_args.lld_link && !ld_lld {
             warnings.push("section below image base".into());
