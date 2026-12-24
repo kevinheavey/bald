@@ -146,8 +146,9 @@ def readCompact (b : ByteArray) (addends : Bool) (shift : Nat) : (count p offset
     let addend := signed ((addend+z) % 2^64).toNat
     ⟨offset*2^shift % 2^64,kind,symbol,addend⟩ :: readCompact b addends shift count q offset symbol kind addend
 
+/-- The relocations of section `s`. One of kind 0 asks for nothing. -/
 def readRelocs (b : ByteArray) (sections : Array Section) (s : Nat) : List Reloc :=
-  List.map (fun r => { r with offset := sections[s]!.source r.offset }) <| (sections.toList.filter fun t => t.info == s).flatMap fun t =>
+  List.map (fun r => { r with offset := sections[s]!.source r.offset }) <| List.filter (·.kind != 0) <| (sections.toList.filter fun t => t.info == s).flatMap fun t =>
     if t.kind == 4 then
       (List.range (t.size/24)).map fun i =>
         let p := t.offset+24*i
@@ -168,6 +169,11 @@ def readObject (b : ByteArray) (member : Bool) : Object :=
   let sections := readSections b
   let symbols := readSymbols b sections
   ⟨b,member,sections,symbols,(Array.range sections.size).map (readRelocs b sections),readGroups b sections symbols⟩
+
+/-- Byte `i` of section `s`, as the program has it. -/
+def Object.byteAt (o : Object) (s i : Nat) : Nat :=
+  let t := o.sections[s]!
+  if i < t.size then byte o.bytes (t.offset+t.source i) else 0
 
 /-- An unwind record: the bytes from `start` to `stop`. One for a function has the place of a shared record, which has none. -/
 structure Frame where

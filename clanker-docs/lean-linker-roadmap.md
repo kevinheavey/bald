@@ -2037,8 +2037,11 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 880 lines.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 884 lines.
 It is proved that it reads objects and selects files as the reference does ([details](short-program.md#what-is-proved)).
+The proof that the detailed description implies it has reached the relocated fields and single sections of programs at a fixed address.
+It found gaps in the detailed description, such as two copies of one string or segments that share a page. The
+[conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
 **Next**, in this order:
@@ -2058,7 +2061,7 @@ Kevin Heavey has seen its plain words and wants the full version in this form.
 
 Count the lines that it reaches with [ClaimSize](../verification/ClaimSize.lean) after each change, and stay below 4,000.
 
-The detailed description for all kinds says that no two segments share a page (`paged`), since the kernel maps whole pages. `Meets`, for
+The detailed description for all kinds says that no two segments share a page (`pages`), since the kernel maps whole pages. `Meets`, for
 freestanding programs, only separates their bytes.
 
 118 owns the detailed description. Agree on the names that both use, and tell 118 when a proof here needs a fact that is missing there.
