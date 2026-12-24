@@ -16,6 +16,7 @@ bald-elf-types.workspace = true
 bald-input-policy.workspace = true
 bald-input-storage.workspace = true
 bald-input-types.workspace = true
+bald-layout-bin-chunks.workspace = true
 bald-layout-bin-classify.workspace = true
 bald-layout-bin-hinted.workspace = true
 bald-layout-bin-names.workspace = true
@@ -35,6 +36,7 @@ bald-merge-eligibility.workspace = true
 bald-par.workspace = true
 bald-script-sections.workspace = true
 bald-section-hints.workspace = true
+bytemuck.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

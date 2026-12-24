@@ -8804,6 +8804,7 @@ dependencies = [
  "bald-input-policy",
  "bald-input-storage",
  "bald-input-types",
+ "bald-layout-bin-chunks",
  "bald-layout-bin-classify",
  "bald-layout-bin-hinted",
  "bald-layout-bin-names",
@@ -8824,6 +8825,7 @@ dependencies = [
  "bald-rayon",
  "bald-script-sections",
  "bald-section-hints",
+ "bytemuck",
  "rustc-hash",
 ]
 

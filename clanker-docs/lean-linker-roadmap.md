@@ -488,10 +488,18 @@ the first two, since Aeneas does not translate this Rust yet:
 shows. It has a copy of the conditions, so change both together:
 
 - It runs the proved loops: `StoreGnu.gnu_laid` for the binners, `ConstructorSort.sort_exact` for arrays, `OffsetAssign` and
-  `CommonPack` for offsets. It stores their results in the tables that `Spot` reads, and gives no output section a new number.
-  For the parallel binner, [PlacedRows](../verification/aeneas/PlacedRows.lean) proves that the row `placed` makes for an input holds the
-  place of its run, and that later stages read this place. That the loop makes a row for each input, and that
-  the memory of the class table holds these rows, is assumed. So are the rows of the serial binner and of the sorts.
+  `CommonPack` for offsets. It gives no output section a new number.
+- Each input has a row with its section and its slot (`rows`). [TableRows](../verification/aeneas/TableRows.lean) derives from it that
+  later stages find the place that the proof means. The rows come from these places:
+  - Parallel binner: [PlacedClasses](../verification/aeneas/PlacedClasses.lean) proves that `place_class` turns the slot of a section
+    into its row. Assumed: the loop calls it once for each placed section, and the 12 bytes of a class are read as
+    those of a placement. Aeneas translates the loop as a `for` over the sections, but that costs three instructions per file.
+  - Serial binner: it stores the row of each input in one line of a large closure. Aeneas does not translate it, so this is assumed.
+  - Sorts: [StoredOffsets](../verification/aeneas/StoredOffsets.lean) proves that `store` gives each input the offset that it is paired
+    with and changes no other row. The callers pair the inputs with the result of `assign`. For now it assumes that the one
+    write in `Rows` does what it says, since Aeneas rejects a write through a slice of mutable slices.
+  - `bald-layout-bin-ordering` stores 4,096 or more offsets file by file in parallel. That loop is assumed as a whole.
+- The tables also have the slots of COMMON symbols and of the note for a build ID (`rest`).
 - `Means`: the binners get the name, flags, type, size and alignment of each loaded section. Names in `OutputNames.Odd` and
   SHF_GNU_MBIND are left out.
 - Merged sections, COMMON symbols and the note for a build ID go to the output section where GNU ld puts them (`others`, `added`).
