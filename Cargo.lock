@@ -7079,6 +7079,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-selection",
  "bald-input-storage",
+ "bald-library-target",
  "bald-par",
  "bald-script-parse",
  "bald-script-targets",
@@ -11129,6 +11130,10 @@ dependencies = [
 
 [[package]]
 name = "bald-library-script"
+version = "1.0.0"
+
+[[package]]
+name = "bald-library-target"
 version = "1.0.0"
 
 [[package]]

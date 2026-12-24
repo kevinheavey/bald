@@ -87,12 +87,23 @@ impl Target {
         elf.then(|| Self([header[4], header[5], header[18], header[19]]))
     }
 
-    /// What a format name stands for that no machine has.
-    const NONE: Self = Self([0; 4]);
-
     fn of_arch(arch: bald_elf_types::Arch) -> Self {
         let machine = if arch.big_endian() { arch.e_machine().to_be_bytes() } else { arch.e_machine().to_le_bytes() };
         Self([if arch.is_32bit() { 1 } else { 2 }, if arch.big_endian() { 2 } else { 1 }, machine[0], machine[1]])
+    }
+
+    /// The names of its format that GNU ld accepts in a library script.
+    fn formats<'a>(self, context: &'a InputContext<'_>) -> [&'a str; 2] {
+        let usual = || self.arch().map_or("", bald_script_targets::canonical_format);
+        let name = context.script_format.get().0.unwrap_or_else(usual);
+        let alias = match name {
+            "elf32-shl" => "elf32-sh-linux",
+            "elf32-sh-linux" => "elf32-shl",
+            "elf32-sh" => "elf32-shbig-linux",
+            "elf32-shbig-linux" => "elf32-sh",
+            name => name,
+        };
+        [name, alias]
     }
 
     /// Reuse the probed ELF identity without reopening an input.
@@ -162,15 +173,8 @@ impl Target {
             let mut text = String::new();
             file.read_to_string(&mut text).ok()?;
             let script = bald_script_parse::parse(&text).ok()?;
-            // GNU ld compares names, so it refuses a format that no machine has. It checks every OUTPUT_FORMAT.
-            let gnu = context.is_some_and(|context| !context.lld());
-            let mut targets = script.output_formats.iter().map(|event| {
-                let arch = bald_script_targets::format_arch(event.format.selected_text(big).ok()?);
-                arch.map(Self::of_arch).or(gnu.then_some(Self::NONE))
-            });
-            let first = targets.next()??;
-            let refused = gnu && targets.any(|target| target != Some(first));
-            return Some(if refused { Self::NONE } else { first });
+            let format = script.output_formats.first()?.format.selected_text(big).ok()?;
+            return bald_script_targets::format_arch(format).map(Self::of_arch);
         }
         // Past the symbol and long-name tables, a few members at most.
         let mut offset = 8u64;
@@ -292,14 +296,22 @@ impl<'a> LibrarySearch<'a> {
             return true;
         };
         let mut dependencies = Vec::new();
-        let big = Some(target.0[1] == 2);
-        let found = match file {
-            Some((file, head)) => {
-                Target::of_open_file(path, file, 0, big, Some(input_context), &mut dependencies, Some(head))
-            }
-            None => Target::of_file_depth(path, 0, big, Some(input_context), &mut dependencies),
+        // A file that cannot be opened is for the loader to report.
+        let Some((mut file, head)) = file else {
+            return true;
         };
-        if matches_target(target, found) {
+        let known = if input_context.lld() {
+            None
+        } else {
+            let [name, alias] = target.formats(input_context).map(str::as_bytes);
+            bald_library_target::suits(target.0, name, alias, &head, &mut Probe(&mut file))
+        };
+        let suits = known.unwrap_or_else(|| {
+            let (big, context) = (Some(target.0[1] == 2), Some(input_context));
+            Target::of_open_file(path, file, 0, big, context, &mut dependencies, Some(head))
+                .is_none_or(|found| found == target)
+        });
+        if suits {
             return true;
         }
         if !input_context.quiet_search_mismatch() {
@@ -457,9 +469,33 @@ impl<'a> LibrarySearch<'a> {
     }
 }
 
-#[inline(always)]
-fn matches_target(target: Target, found: Option<Target>) -> bool {
-    found.is_none_or(|found| found == target)
+/// An open file, as the choice of a library reads it.
+struct Probe<'a>(&'a mut std::fs::File);
+
+impl Probe<'_> {
+    fn bytes<const N: usize>(&mut self, at: usize) -> Option<[u8; N]> {
+        let mut bytes = [0; N];
+        self.0.seek(SeekFrom::Start(at as u64)).ok()?;
+        self.0.read_exact(&mut bytes).ok()?;
+        Some(bytes)
+    }
+}
+
+impl bald_library_target::Library for Probe<'_> {
+    fn head(&mut self, at: usize) -> Option<[u8; 20]> {
+        self.bytes(at)
+    }
+
+    fn header(&mut self, at: usize) -> Option<[u8; 60]> {
+        self.bytes(at)
+    }
+
+    fn text(&mut self) -> Option<Vec<u8>> {
+        let mut text = Vec::new();
+        self.0.seek(SeekFrom::Start(0)).ok()?;
+        self.0.read_to_end(&mut text).ok()?;
+        Some(text)
+    }
 }
 
 impl LibrarySearch<'_> {
