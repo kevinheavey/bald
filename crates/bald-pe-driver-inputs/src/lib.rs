@@ -261,6 +261,13 @@ fn optional_roots(
     let mut library: rustc_hash::FxHashMap<_, _> = optional.iter().map(|&name| (name, false)).collect();
     let mut matched = Vec::new();
     let mut seen = rustc_hash::FxHashMap::<Vec<u8>, usize>::default();
+    // Many `-u` names are looked up rather than compared one by one.
+    let many_roots: Option<rustc_hash::FxHashSet<&[u8]>> =
+        (object_roots.len() > 16).then(|| object_roots.iter().copied().collect());
+    let is_root = |name: &[u8]| match &many_roots {
+        Some(roots) => roots.contains(name),
+        None => object_roots.contains(&name),
+    };
     // An object's definition wins over a library's, wherever the library is.
     let mut consider = |name: &[u8], root: bool, object: bool, matched: &mut Vec<(Vec<u8>, bool)>| {
         if root || patterns.iter().any(|pattern| pattern.matches(name)) {
@@ -291,7 +298,7 @@ fn optional_roots(
             for symbol in &object.symbols {
                 if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0 {
                     let name = object.symbol_name(symbol);
-                    consider(name, object_roots.contains(&name), true, &mut matched);
+                    consider(name, is_root(name), true, &mut matched);
                 }
             }
         }
