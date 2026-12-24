@@ -14,7 +14,11 @@ recorded, and Bald at `0f188f7d` did this with them:
 | Links | 3,389, all as the reference linker's |
 | Programs run | 4,982 |
 | Tests in them | 59,028, all with the same outcome |
-| Relinks after edits | Each of 12 changes between 4 states of 5 programs, all equal to a full link |
+| Relinks after edits | 1,606 in 25 programs, each equal to a full link |
+
+Bald re-placed the changed objects in 635 of these relinks and patched 13 in place. In
+507 nothing had changed, and 451 were full links, 113 of them because there was no cache yet.
+The relinks take every change from one to another of a program and three edits of it.
 
 35 units were also replayed with `--icf=all`, `--emit-relocs`, `-z pack-relative-relocs`
 and `--compress-debug-sections=zstd` added to each link of both linkers.
