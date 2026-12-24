@@ -92,7 +92,9 @@ pub fn assign(
     if !sc.lld {
         for (insert, commands) in sc.insert_groups() {
             bald_layout_insert_contract::validate(sc, arch, insert.anchor_bytes(), commands)?;
-            bald_layout_insert_contract::require_statement(sc, arch, insert.anchor_bytes())?;
+            if !default_relocation_statement(arch, insert.anchor_bytes()) {
+                bald_layout_insert_contract::require_statement(sc, arch, insert.anchor_bytes())?;
+            }
         }
     }
     let hidden = hide_absent_backend_plans(sc, &mut bin.script_plans, outsecs, &linker_made);
@@ -340,4 +342,24 @@ fn order_by_load_address(
         }
     }
     changed
+}
+
+/// Whether GNU ld's default script for -r, which has a statement for the
+/// relocations of each common section, describes the section `name`.
+fn default_relocation_statement(arch: bald_elf_types::Arch, name: &[u8]) -> bool {
+    let target = match name.strip_prefix(b".rela") {
+        Some(target) if arch.uses_rela() || arch.is_arm() => target,
+        Some(_) => return false,
+        None => match name.strip_prefix(b".rel") {
+            Some(target) if !arch.uses_rela() => target,
+            _ => return false,
+        },
+    };
+    match target {
+        b".init" | b".text" | b".fini" | b".rodata" | b".data.rel.ro" | b".data" | b".tdata" | b".tbss" | b".ctors"
+        | b".dtors" | b".got" | b".bss" | b".plt" => true,
+        b".ifunc" | b".iplt" | b".ldata" | b".lbss" | b".lrodata" | b".sdata" | b".sbss" | b".sdata2" | b".sbss2"
+        | b".branch_lt" => bald_layout_insert_contract::default_anchor(arch, target) || target == b".ifunc",
+        _ => false,
+    }
 }
