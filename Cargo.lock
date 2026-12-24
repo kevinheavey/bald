@@ -3348,6 +3348,7 @@ dependencies = [
  "bald-input-types",
  "bald-resolve-types",
  "bald-script-name",
+ "bald-undefined-references",
  "rustc-hash",
 ]
 
@@ -9014,6 +9015,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-undefined-references",
  "rustc-hash",
 ]
 
@@ -14761,6 +14763,7 @@ dependencies = [
  "bald-elf-reloc-names",
  "bald-elf-types",
  "bald-input-types",
+ "bald-undefined-references",
 ]
 
 [[package]]
@@ -14809,6 +14812,7 @@ dependencies = [
  "bald-got-types",
  "bald-input-types",
  "bald-layout-placement",
+ "bald-output-apply-errors",
  "bald-output-apply-routing",
  "bald-output-apply-types",
  "bald-output-apply-util",
@@ -14865,6 +14869,7 @@ dependencies = [
  "bald-got-key",
  "bald-got-types",
  "bald-input-types",
+ "bald-output-apply-errors",
  "bald-output-apply-routing",
  "bald-output-apply-types",
  "bald-output-debug-relocs",
@@ -14913,6 +14918,7 @@ dependencies = [
  "bald-got-key",
  "bald-input-types",
  "bald-layout-placement",
+ "bald-output-apply-errors",
  "bald-output-apply-routing",
  "bald-output-apply-types",
  "bald-output-apply-util",
@@ -15000,6 +15006,7 @@ dependencies = [
  "bald-error",
  "bald-got-key",
  "bald-input-types",
+ "bald-output-apply-errors",
  "bald-output-apply-routing",
  "bald-output-apply-types",
  "bald-output-debug-relocs",
@@ -15110,6 +15117,7 @@ dependencies = [
  "bald-reloc-records",
  "bald-reloc-recovery",
  "bald-resolve-types",
+ "bald-undefined-references",
  "bald-veneer-routes",
 ]
 
@@ -15410,12 +15418,6 @@ dependencies = [
  "anyhow",
  "bald-binary-write",
  "bald-dwarf-read",
- "bald-elf-amdgpu",
- "bald-elf-loongarch",
- "bald-elf-ppc32",
- "bald-elf-ppc64",
- "bald-elf-ppc64-abi",
- "bald-elf-sparc64",
  "bald-elf-types",
  "bald-input-types",
  "bald-output-apply-routing",
@@ -15423,6 +15425,7 @@ dependencies = [
  "bald-output-apply-util",
  "bald-resolve-types",
  "bald-symbol-pattern",
+ "bald-undefined-references",
 ]
 
 [[package]]
@@ -22041,6 +22044,7 @@ dependencies = [
  "bald-reloc-records",
  "bald-reloc-scan",
  "bald-resolve-types",
+ "bald-undefined-references",
 ]
 
 [[package]]
@@ -22132,6 +22136,7 @@ dependencies = [
  "bald-dynamic",
  "bald-eh-field",
  "bald-elf-abi",
+ "bald-elf-reloc-names",
  "bald-elf-types",
  "bald-got-key",
  "bald-input-types",
@@ -23236,6 +23241,7 @@ dependencies = [
  "bald-script-name",
  "bald-script-sections",
  "bald-test-support-par",
+ "bald-undefined-collect",
  "bald-undefined-references",
  "bald-version-script",
  "rustc-hash",
@@ -23327,6 +23333,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-resolve-walk",
  "bald-test-support-par",
+ "bald-undefined-references",
  "bald-wrap-rename",
  "bytemuck",
  "rustc-hash",
@@ -23393,6 +23400,7 @@ dependencies = [
  "bald-resolve-occ",
  "bald-resolve-shard-state",
  "bald-resolve-types",
+ "bald-undefined-references",
  "rustc-hash",
 ]
 
@@ -25019,8 +25027,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-undefined-references"
-version = "3.0.0"
+name = "bald-undefined-collect"
+version = "1.0.0"
 dependencies = [
  "bald-eh-frame-live",
  "bald-eh-frame-policy",
@@ -25028,11 +25036,31 @@ dependencies = [
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-layout-script-flags",
- "bald-output-debug-relocs",
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",
+ "bald-undefined-references",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-undefined-references"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-amdgpu",
+ "bald-elf-loongarch",
+ "bald-elf-m68k",
+ "bald-elf-ppc32",
+ "bald-elf-ppc64",
+ "bald-elf-ppc64-abi",
+ "bald-elf-s390x",
+ "bald-elf-sh4",
+ "bald-elf-sparc64",
+ "bald-elf-types",
+ "bald-error",
+ "bald-input-types",
  "bald-source-lines",
  "rustc-hash",
 ]

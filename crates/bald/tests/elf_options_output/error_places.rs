@@ -68,3 +68,89 @@ fn an_input_the_emulation_rules_out_is_named() {
         assert!(stderr.contains("the -m emulation names X86, but start.o is X86_64"), "{stderr}");
     }
 }
+
+/// A relocation the output cannot hold, found while scanning and while
+/// writing: GNU ld and lld both say where it is.
+#[test]
+fn refused_relocations_name_their_section_line_and_function() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let source = "extern int far;\nint get(void) {\n  return far; }\nvoid _start(void) { get(); }\n";
+    compile(&t, "cc", "far", source, &["-g", "-O0", "-fno-pic", "-mcmodel=small", "-fno-asynchronous-unwind-tables"]);
+    for (args, needle) in
+        [(["--defsym=far=0x7fff00000000", "far.o"], "out of range"), (["-shared", "far.o"], "against `far`")]
+    {
+        for flavor in ["ld.lld", "ld.bfd"] {
+            let stderr = refused(&t, flavor, &args);
+            assert!(stderr.contains("far.o:(.text+0x") && stderr.contains(needle), "{flavor} {args:?}: {stderr}");
+            assert!(stderr.contains("\n>>> referenced by far.c:3"), "{flavor} {args:?}: {stderr}");
+            assert!(stderr.contains("\n>>>               far.o:(get)"), "{flavor} {args:?}: {stderr}");
+        }
+    }
+}
+
+/// lld 23 prints each definition's line and function.
+#[test]
+fn duplicate_definitions_name_their_lines() {
+    let Some(t) = TestDir::x86_64() else { return };
+    compile(&t, "cc", "one", "int twice(void) {\n  return 1; }\nvoid _start(void) {}\n", &["-gdwarf-4"]);
+    compile(&t, "cc", "two", "\n\nint twice(void) { return 2; }\n", &["-gdwarf-4"]);
+    let stderr = refused(&t, "ld.lld", &["one.o", "two.o"]);
+    let expected = "duplicate symbol: twice\n>>> defined at one.c:1\n>>>            one.o:(twice)\n\
+                    >>> defined at two.c:3\n>>>            two.o:(twice)\n";
+    assert!(stderr.contains(expected), "{stderr}");
+}
+
+/// A symbol only link-time optimized code needs: the compiled object has
+/// the lines, and each personality reports it like any other.
+#[test]
+fn undefined_symbols_of_bitcode_name_their_lines() {
+    let Some(t) = TestDir::x86_64() else { return };
+    if !clang_llvmgold_available() {
+        eprintln!("skipping: clang + LLVMgold.so not available");
+        return;
+    }
+    let source = "int missing(int);\nint call(int x) {\n  return missing(x) + 1; }\nvoid _start(void) { call(1); }\n";
+    compile(&t, "clang", "user", source, &["-flto", "-g", "-O0"]);
+    let stderr = refused(&t, "ld.lld", &["user.o"]);
+    assert!(stderr.contains("undefined symbol: missing\n>>> referenced by user.c:3"), "{stderr}");
+    assert!(stderr.contains("out.lto.o:(call)\n"), "{stderr}");
+    let stderr = refused(&t, "ld.bfd", &["user.o"]);
+    assert!(stderr.contains(": in function `call':\n"), "{stderr}");
+    assert!(stderr.contains("user.c:3:(.text") && stderr.contains("): undefined reference to `missing'"), "{stderr}");
+}
+
+/// An import whose references the image cannot satisfy names them.
+#[test]
+fn refused_imports_name_their_references() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let library = "__asm__(\".data\\n.globl untyped\\nuntyped: .quad 1\\n.text\");\n";
+    compile(&t, "cc", "library", library, &["-fPIC"]);
+    let user = "extern int untyped;\nint get(void) {\n  return untyped; }\nvoid _start(void) { get(); }\n";
+    compile(&t, "cc", "user", user, &["-gdwarf-4", "-O0", "-fno-pic"]);
+    command_in("cc", t.dir.path()).args(["-shared", "-nostdlib", "library.o", "-o", "lib.so"]).checked_as("link");
+    let stderr = refused(&t, "ld.lld", &["user.o", "lib.so"]);
+    assert!(stderr.contains("`untyped'"), "{stderr}");
+    assert!(stderr.contains("\n>>> referenced by user.c:3\n>>>               user.o:(get)"), "{stderr}");
+}
+
+/// RISC-V line tables compute addresses with ADD and SUB relocations, and
+/// its code and AArch64's holds local labels that are no function.
+#[test]
+fn undefined_references_of_risc_code_name_their_line_and_function() {
+    let source = "int missing(int);\nint value;\nint call(int x) {\n  value = x;\n  return missing(x) + 1; }\n\
+                  void _start(void) {\n  call(1); }\n";
+    for triple in ["riscv64-linux-gnu", "aarch64-linux-gnu"] {
+        let compiler = format!("{triple}-gcc");
+        if !bald_test_support_base::elf_tools::available(&compiler) {
+            eprintln!("skipping: no {triple} cross compiler");
+            continue;
+        }
+        let t = TestDir::new();
+        compile(&t, &compiler, "user", source, &["-g", "-O0", "-fno-pic", "-ffreestanding"]);
+        let stderr = refused(&t, "ld.bfd", &["user.o"]);
+        assert!(stderr.contains("user.o: in function `call':\n"), "{triple}: {stderr}");
+        assert!(stderr.contains("user.c:5:(.text+0x"), "{triple}: {stderr}");
+        let stderr = refused(&t, "ld.lld", &["user.o"]);
+        assert!(stderr.contains("referenced by user.c:5"), "{triple}: {stderr}");
+    }
+}

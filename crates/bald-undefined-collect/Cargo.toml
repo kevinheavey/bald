@@ -1,0 +1,26 @@
+[package]
+name = "bald-undefined-collect"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-par.workspace = true
+bald-undefined-references.workspace = true
+bald-eh-frame-policy.workspace = true
+bald-resolve-types.workspace = true
+bald-eh-frame-live.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+bald-elf-types.workspace = true
+bald-input-types.workspace = true
+bald-layout-bin-names.workspace = true
+bald-layout-script-flags.workspace = true
+bald-script-sections.workspace = true
+
+[lints]
+workspace = true

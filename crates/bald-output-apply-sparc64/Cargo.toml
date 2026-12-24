@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-apply-errors.workspace = true
 bald-binary-read.workspace = true
 bald-output-debug-relocs.workspace = true
 bald-got-key.workspace = true

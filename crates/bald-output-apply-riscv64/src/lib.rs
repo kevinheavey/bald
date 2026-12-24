@@ -545,13 +545,8 @@ pub fn apply_section<'link, const BE: bool>(
         }
         let p = (job.addr + mapped.0) as i64;
         let err = |what: &str| {
-            anyhow::anyhow!(
-                "{}: riscv relocation {} against `{}` {}",
-                obj.name,
-                rtype,
-                obj.sym_display_name(SymbolId::from_u32(rela.sym()).index()),
-                what
-            )
+            let (place, symbol) = ((section.index(), rela.r_offset), SymbolId::from_u32(rela.sym()).index());
+            bald_output_apply_errors::located_reloc_err(obj, place, rtype, symbol, what)
         };
         // Low parts read the value from the paired high relocation (looked up
         // by the label symbol's original offset); everything else uses S + A.

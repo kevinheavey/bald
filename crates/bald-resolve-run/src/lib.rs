@@ -172,9 +172,9 @@ fn diagnose_undefined<'link>(
         candidate[index.index()] =
             if reference.is_none() && global.lost_copy == bald_resolve_types::LostCopy::Weak { 2 } else { 1 };
     }
-    let (referenced, discarded_references, locations) = bald_undefined_references::collect(
+    let (referenced, discarded_references, locations) = bald_undefined_collect::collect(
         par,
-        bald_undefined_references::Inputs {
+        bald_undefined_collect::Inputs {
             files: inputs.files,
             file_globals,
             globals,

@@ -1838,16 +1838,16 @@ fn thirty_two_bit_fields_refuse_values_that_do_not_fit() {
     let place = ["--section-start=.fartext=0x300000000", "--section-start=.fardata=0x380000000"];
     let near = ["--section-start=.fartext=0x7fff0000", "--section-start=.fardata=0x7fff8000"];
     for (name, body, rtype) in [
-        ("call.s", " call farf", 19),
-        ("lla.s", " lla t0, farv", 23),
-        ("pcrel.s", " .reloc ., R_RISCV_32_PCREL, farv\n .word 0", 57),
+        ("call.s", " call farf", "R_RISCV_CALL_PLT"),
+        ("lla.s", " lla t0, farv", "R_RISCV_PCREL_HI20"),
+        ("pcrel.s", " .reloc ., R_RISCV_32_PCREL, farv\n .word 0", "R_RISCV_32_PCREL"),
     ] {
         let object = far(name, body);
         let (_, out) = t.link_with(&format!("{name}.far"), "_start", &[&object], &place);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
             !out.status.success()
-                && stderr.contains(&format!("riscv relocation {rtype} against `far"))
+                && stderr.contains(&format!("relocation {rtype} against `far"))
                 && stderr.contains("is out of range"),
             "{name}: {stderr}"
         );

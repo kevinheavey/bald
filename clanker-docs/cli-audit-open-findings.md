@@ -107,9 +107,8 @@ not only a fix.
 - Several GNU warnings are worded differently: RWX segment, not-in-segment,
   textrel, `--warn-common` (and its "overriding smaller common" detail),
   cet-report, orphan, multiple definitions. Prefix order differs too.
-- With `--as-needed`, undefined references lack GNU's "in function"
-  location, and GNU's "DSO missing from command line" and "needed by ... not
-  found" messages are missing.
+- GNU's "DSO missing from command line" is missing, and a failed link does not
+  add "needed by ... not found" to an undefined reference of an object.
 - Under `--error-limit`, ELF and wasm undefined symbols are sorted by name
   (u1, u10, u11) where LLD keeps reference order (u1, u2, u3); warnings
   promoted by `--fatal-warnings` do not count toward the limit.
@@ -117,8 +116,7 @@ not only a fix.
   comment says this is deliberate.
 - `-y` misses trace lines with `--wrap` or an unused `--as-needed` library.
 - GNU mode lacks the notes that `--retain-symbols-file` overrides `-s`/`-S`
-  and the "static version" hint after `-Bstatic -lX`; aarch64 undefined
-  references name `$d` as the function.
+  and the "static version" hint after `-Bstatic -lX`.
 - Mach-O: `-v` lists no search paths; no "cannot export hidden symbol" for
   `-hidden-l`; the `-application_extension` warning names the install name;
   only the first unmatched `-sub_library`/`-sub_umbrella` is reported; a

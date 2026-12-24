@@ -139,6 +139,7 @@ pub struct Clashes<'a, 'link> {
     pub shard: usize,
     pub real_bindings: &'a FxHashMap<Vec<u8>, bool>,
     pub demangle: bool,
+    pub lines: bald_undefined_references::lines::LineCache,
     pub unique_sources: Option<FxHashMap<&'link [u8], &'link str>>,
     pub errors: Vec<bald_args_diagnostics::ResolveError>,
 }
@@ -161,24 +162,25 @@ impl<'link> Report<'link> for Clashes<'_, 'link> {
         {
             return; // keep the first definition, ignore the rest
         }
+        let shown = |name: &[u8]| bald_args_diagnostics::symbol_name(name, self.demangle, lld_duplicates).into_owned();
+        let place = |file, index| bald_undefined_references::lld_definition((files, &self.lines), (file, index), shown);
         let prev = if previous_unique && g.unique.is_lost() {
-            g.unique.lost_file().map_or_else(
+            let name = g.unique.lost_file().map_or_else(
                 || {
                     self.unique_sources.get_or_insert_with(|| {
                         bald_resolve_shard_state::unique_sources(files, discarded, per_file, wrapped, self.shard)
                     })[g.name()]
                 },
                 |file| files[file].name,
-            )
+            );
+            format!(">>> defined in {name}")
         } else {
-            g.def.section().map_or("<internal>", |r| files[r.file.index()].name)
+            g.def.section().map_or_else(
+                || ">>> defined in <internal>".to_owned(),
+                |previous| place(previous.file.index(), previous.sym.index()),
+            )
         };
-        let report = format!(
-            "duplicate symbol: {}\n>>> defined in {}\n>>> defined in {}",
-            bald_args_diagnostics::symbol_name(g.name(), self.demangle, lld_duplicates),
-            prev,
-            obj.name
-        );
+        let report = format!("duplicate symbol: {}\n{prev}\n{}", shown(g.name()), place(file, symbol));
         self.errors
             .push(bald_args_diagnostics::ResolveError::new(bald_args_diagnostics::ResolveErrorKind::Duplicate, report));
     }

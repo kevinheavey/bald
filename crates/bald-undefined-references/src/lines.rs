@@ -62,7 +62,13 @@ fn relocated(object: &FileRef<'_>, name: &[u8], bases: &SectionBases, zdebug: bo
     let arch = Arch::from_machine_class(object.e_machine, object.elf32)?;
     let Ok(relocations) = object.relas_for(index) else { return Some(bytes) };
     for relocation in relocations {
-        let Some(width) = bald_output_debug_relocs::absolute_width(arch, relocation.rtype()) else { continue };
+        let (width, operation) = match absolute_width(arch, relocation.rtype()) {
+            Some(width) => (width, Operation::Set),
+            None => match label_arithmetic(arch, relocation.rtype()) {
+                Some(found) => found,
+                None => continue,
+            },
+        };
         let at = usize::try_from(relocation.r_offset).ok()?;
         let field = bytes.get_mut(at..at + width)?;
         let read = |field: &[u8]| {
@@ -85,6 +91,11 @@ fn relocated(object: &FileRef<'_>, name: &[u8], bases: &SectionBases, zdebug: bo
             None => value,
         };
         let value = base.wrapping_add(addend);
+        let value = match operation {
+            Operation::Set => value,
+            Operation::Add => read(field).wrapping_add(value),
+            Operation::Subtract => read(field).wrapping_sub(value),
+        };
         for (index, byte) in field.iter_mut().enumerate() {
             let shift = if object.big_endian { 8 * (width - 1 - index) } else { 8 * index };
             *byte = (value >> shift) as u8;
@@ -105,4 +116,88 @@ fn read(
     );
     let data = SECTIONS.map(|name| relocated(object, name, &bases, zdebug).unwrap_or_default());
     (!data[2].is_empty()).then(|| parse(&data, object.big_endian, bases))
+}
+
+/// What a relocation does with its symbol's value.
+enum Operation {
+    Set,
+    Add,
+    Subtract,
+}
+
+/// The width of a relocation that adds a label to its field or subtracts one,
+/// as RISC-V and LoongArch write the lengths and advances of a line table
+/// whose code relaxation may shorten.
+fn label_arithmetic(arch: Arch, rtype: u32) -> Option<(usize, Operation)> {
+    use bald_elf_loongarch as loongarch;
+    use bald_elf_types as elf;
+    let (add, subtract) = if matches!(arch, Arch::LoongArch64 | Arch::LoongArch32) {
+        (
+            [loongarch::R_LARCH_ADD8, loongarch::R_LARCH_ADD16, loongarch::R_LARCH_ADD32, loongarch::R_LARCH_ADD64],
+            [loongarch::R_LARCH_SUB8, loongarch::R_LARCH_SUB16, loongarch::R_LARCH_SUB32, loongarch::R_LARCH_SUB64],
+        )
+    } else if arch.is_riscv() {
+        (
+            [elf::R_RISCV_ADD8, elf::R_RISCV_ADD16, elf::R_RISCV_ADD32, elf::R_RISCV_ADD64],
+            [elf::R_RISCV_SUB8, elf::R_RISCV_SUB16, elf::R_RISCV_SUB32, elf::R_RISCV_SUB64],
+        )
+    } else {
+        return None;
+    };
+    let width = |types: [u32; 4]| types.iter().position(|&known| known == rtype).map(|index| 1 << index);
+    match (width(add), width(subtract)) {
+        (Some(width), _) => Some((width, Operation::Add)),
+        (None, Some(width)) => Some((width, Operation::Subtract)),
+        (None, None) => None,
+    }
+}
+
+/// The width of an absolute data relocation `rtype` on `arch`, if it is one.
+pub fn absolute_width(arch: Arch, rtype: u32) -> Option<usize> {
+    use bald_elf_types::{
+        R_386_32, R_AARCH64_ABS32, R_AARCH64_ABS64, R_ARM_ABS32, R_RISCV_32, R_RISCV_64, R_X86_64_32, R_X86_64_32S,
+        R_X86_64_64,
+    };
+    let (word, dword) = match arch {
+        Arch::X86_64 | Arch::X32 => {
+            if rtype == R_X86_64_32S {
+                return Some(4);
+            }
+            (R_X86_64_32, R_X86_64_64)
+        }
+        Arch::X86 => (R_386_32, u32::MAX),
+        Arch::Amdgpu => (bald_elf_amdgpu::R_AMDGPU_ABS32, bald_elf_amdgpu::R_AMDGPU_ABS64),
+        Arch::Aarch64 | Arch::Aarch64Be => (R_AARCH64_ABS32, R_AARCH64_ABS64),
+        Arch::Arm | Arch::ArmBe => (R_ARM_ABS32, u32::MAX),
+        Arch::Riscv64 | Arch::Riscv64Be | Arch::Riscv32 | Arch::Riscv32Be => (R_RISCV_32, R_RISCV_64),
+        Arch::LoongArch64 | Arch::LoongArch32 => (bald_elf_loongarch::R_LARCH_32, bald_elf_loongarch::R_LARCH_64),
+        Arch::Ppc32 => {
+            if rtype == bald_elf_ppc32::R_PPC_UADDR32 {
+                return Some(4);
+            }
+            (bald_elf_ppc32::R_PPC_ADDR32, u32::MAX)
+        }
+        Arch::Ppc64 | Arch::Ppc64Be | Arch::Ppc64V1 => {
+            (bald_elf_ppc64::R_PPC64_ADDR32, bald_elf_ppc64_abi::R_PPC64_ADDR64)
+        }
+        Arch::Sparc64 => {
+            if rtype == bald_elf_sparc64::R_SPARC_UA32 {
+                return Some(4);
+            }
+            if rtype == bald_elf_sparc64::R_SPARC_UA64 {
+                return Some(8);
+            }
+            (bald_elf_sparc64::R_SPARC_32, bald_elf_sparc64::R_SPARC_64)
+        }
+        Arch::S390x => (bald_elf_s390x::R_390_32, bald_elf_types::R_390_64),
+        Arch::Sh4 | Arch::Sh4Be => (bald_elf_sh4::R_SH_DIR32, u32::MAX),
+        Arch::M68k => (bald_elf_m68k::R_68K_32, u32::MAX),
+    };
+    if rtype == word {
+        Some(4)
+    } else if rtype == dword {
+        Some(8)
+    } else {
+        None
+    }
 }

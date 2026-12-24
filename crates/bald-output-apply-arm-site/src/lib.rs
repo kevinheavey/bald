@@ -2,7 +2,7 @@ use anyhow::Result;
 use bald_elf_abi::Rela;
 use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{InputSymbolId, ObjectFile, SymbolId};
-use bald_output_apply_errors::reloc_err;
+use bald_output_apply_errors::located_reloc_err;
 use bald_output_apply_types::{DynamicLayout, Job, RelocationLayout};
 use bald_resolve_types::{Definition, Resolution};
 
@@ -44,7 +44,8 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
         place,
         thread_pointer,
     } = input;
-    let err_ctx = |what: &str| reloc_err(obj, rtype, sym_idx, what);
+    let site = (job.section.section().index(), rela.r_offset);
+    let err_ctx = |what: &str| located_reloc_err(obj, site, rtype, sym_idx, what);
     let at = || (job.output.start() + off) as u64; // a site's file offset
     let rtype = layout.arm.effective(rtype);
     let target_id = InputSymbolId::new(job.section.file(), SymbolId::from_u32(rela.sym()));
@@ -234,8 +235,10 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
 
 #[inline(always)]
 pub fn apply_arm_static_base<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<()> {
-    let kind = bald_output_apply_arm::StaticBaseKind::new(input.rtype)
-        .ok_or_else(|| reloc_err(input.obj, input.rtype, input.sym_idx, "does not use the ARM static base"))?;
+    let place = (input.job.section.section().index(), input.rela.r_offset);
+    let kind = bald_output_apply_arm::StaticBaseKind::new(input.rtype).ok_or_else(|| {
+        located_reloc_err(input.obj, place, input.rtype, input.sym_idx, "does not use the ARM static base")
+    })?;
     apply_static::<BE>(dst, input, kind)
 }
 
@@ -245,7 +248,8 @@ fn apply_static<const BE: bool>(
     input: ApplyInput<'_, '_>,
     kind: bald_output_apply_arm::StaticBaseKind,
 ) -> Result<()> {
-    let ApplyInput { job, obj, resolution, layout, rtype, sym_idx, symbol, addend, off, .. } = input;
+    let ApplyInput { job, obj, resolution, layout, rela, rtype, sym_idx, symbol, addend, off, .. } = input;
+    let site = (job.section.section().index(), rela.r_offset);
     let base = layout.arm_static_base(rtype, symbol);
     let thumb = symbol & 1 != 0
         && bald_arm_symbol_state::place_policy(
@@ -257,6 +261,6 @@ fn apply_static<const BE: bool>(
         )
         .is_none();
     bald_output_apply_arm::apply::<BE>(dst, kind.input(off, base, symbol, addend, thumb), &|what| {
-        reloc_err(obj, rtype, sym_idx, what)
+        located_reloc_err(obj, site, rtype, sym_idx, what)
     })
 }

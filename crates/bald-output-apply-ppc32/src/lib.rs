@@ -31,7 +31,6 @@ use bald_input_types::{InputSymbolId, ObjectFile, SymbolId};
 
 use bald_output_apply_routing::tls;
 use bald_output_apply_types::{Job, RelocationLayout};
-use bald_reloc_scan::symbol_name;
 use bald_reloc_scan_ppc32::calls::{Calls, branch_addend};
 use bald_reloc_scan_ppc32::name;
 use bald_resolve_types::Resolution;
@@ -146,9 +145,8 @@ pub fn apply_section<'link>(
             continue;
         }
         let esym = &obj.symbols[sym];
-        let err = |what: &str| {
-            anyhow::anyhow!("{}: relocation {} against `{}` {what}", obj.name, name(rtype), symbol_name(obj, sym))
-        };
+        let err =
+            |what: &str| bald_output_apply_errors::located_reloc_err(obj, (shndx, rela.r_offset), rtype, sym, what);
         let off = rela.r_offset as usize;
         if off.checked_add(width(rtype)).is_none_or(|end| end > dst.len()) {
             return Err(err("has out-of-bounds offset"));

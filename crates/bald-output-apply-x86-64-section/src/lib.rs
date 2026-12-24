@@ -47,9 +47,64 @@ pub fn apply<'link>(
     Ok(())
 }
 
-/// Apply one share with the loop for this link. True when a relocation named
-/// discarded storage.
+/// Apply one share. True when a relocation named discarded storage.
 fn dispatch<'link>(
+    job: &Job,
+    dst: &mut [u8],
+    obj: &ObjectFile<'link>,
+    resolution: &Resolution<'link>,
+    layout: &RelocationLayout<'_, 'link>,
+    src: &'link [u8],
+    part: Part,
+) -> Result<bool> {
+    apply_share(job, dst, obj, resolution, layout, src, part)
+        .map_err(|error| place(job, obj, resolution, layout, src, part, error))
+}
+
+/// `error` with the place of the relocation that it is about. The loop does not
+/// keep that place, so this looks for the shortest prefix of the share that
+/// fails in the same way.
+#[cold]
+#[inline(never)]
+fn place<'link>(
+    job: &Job,
+    obj: &ObjectFile<'link>,
+    resolution: &Resolution<'link>,
+    layout: &RelocationLayout<'_, 'link>,
+    src: &'link [u8],
+    part: Part,
+    error: anyhow::Error,
+) -> anyhow::Error {
+    let section = job.section.section().index();
+    let (Ok(relas), Some(bytes)) = (obj.relas_scratch(section), src.get(part.base..)) else { return error };
+    // A link that goes on after errors would report them again.
+    if layout.report_errors.is_some() {
+        return error;
+    }
+    let text = format!("{error:#}");
+    let fails = |end| {
+        let share = Part { end, ..part };
+        apply_share(job, &mut bytes.to_vec(), obj, resolution, layout, src, share)
+            .is_err_and(|again| format!("{again:#}") == text)
+    };
+    let (mut passes, mut end) = (part.first, relas.view().len().min(part.end));
+    if !fails(end) {
+        return error;
+    }
+    while end - passes > 1 {
+        let middle = passes + (end - passes) / 2;
+        if fails(middle) {
+            end = middle;
+        } else {
+            passes = middle;
+        }
+    }
+    let offset = relas.view().at(end - 1).r_offset;
+    bald_undefined_references::failed_relocation(obj, section, offset, error)
+}
+
+/// Apply one share with the loop for this link.
+fn apply_share<'link>(
     job: &Job,
     dst: &mut [u8],
     obj: &ObjectFile<'link>,

@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 use anyhow::Result;
 use bald_args_elf::{UndefAction, Unresolved};
+use bald_input_types::FileRef;
 use bald_resolve_types::{Definition, DynamicSource, Resolution};
+use bald_undefined_references::lines::LineCache;
+use rustc_hash::FxHashSet;
 
 pub struct Policy<'a> {
     pub lld: bool,
@@ -14,7 +17,7 @@ pub struct Policy<'a> {
 pub fn check(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     resolution: &Resolution<'_>,
-    files: &[bald_input_types::FileRef<'_>],
+    files: &[FileRef<'_>],
     names: &[bald_script_name::Name],
     discarded: Option<&[Option<Vec<bool>>]>,
     policy: Policy<'_>,
@@ -25,74 +28,64 @@ pub fn check(
     {
         return Ok(());
     }
-    let live_sources = if let Some(discarded) = discarded.filter(|_| !policy.lld) {
-        let wanted: rustc_hash::FxHashSet<_> = names.iter().filter_map(|name| resolution.lookup_idx(name.as_bytes()))
-            .filter(|id| matches!(resolution.globals[id.index()].def, Definition::WeakUndef | Definition::DeferredUndef)
-                || matches!(resolution.globals[id.index()].def, Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)).collect();
-        if wanted.is_empty() {
-            return Ok(());
-        }
-        let mut sources = rustc_hash::FxHashMap::default();
-        'inputs: for (fi, file) in files.iter().enumerate() {
-            for section in 0..file.sections.len() {
-                if discarded[fi].as_ref().is_some_and(|mask| mask[section]) {
-                    continue;
-                }
-                for rela in file.relas_for(section)? {
-                    let si = rela.sym() as usize;
-                    let Some(at) = si.checked_sub(file.first_global) else {
-                        continue;
-                    };
-                    let Some(&id) = resolution.file_globals[fi].get(at) else {
-                        continue;
-                    };
-                    if wanted.contains(&id) && file.symbols[si].is_undef() {
-                        sources.entry(id).or_insert(file.name);
-                        if sources.len() == wanted.len() {
-                            break 'inputs;
-                        }
-                    }
-                }
-            }
-        }
-        Some(sources)
-    } else {
-        None
+    let wanted: FxHashSet<_> = names
+        .iter()
+        .filter_map(|name| resolution.lookup_idx(name.as_bytes()))
+        .filter(|id| undefined(&resolution.globals[id.index()].def))
+        .collect();
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    // GNU ld reports references from kept sections only.
+    let discarded = discarded.filter(|_| !policy.lld);
+    let dropped = |file: usize, section: usize| {
+        discarded.and_then(|masks| masks[file].as_ref()).is_some_and(|mask| mask[section])
     };
+    let limit = if policy.lld { 3 } else { 6 };
+    let sites = bald_undefined_references::references(files, &resolution.file_globals, &wanted, dropped, limit)?;
+    let lines = LineCache::new(policy.lld);
+    let symbol = |name: &[u8]| diagnostics.symbol(name).into_owned();
     let mut errors = Vec::new();
     for name in names {
-        let Some(id) = resolution.lookup_idx(name.as_bytes()) else {
+        let Some(id) = resolution.lookup_idx(name.as_bytes()).filter(|id| wanted.contains(id)) else {
             continue;
         };
-        let global = &resolution.globals[id.index()];
-        if !matches!(global.def, Definition::WeakUndef | Definition::DeferredUndef)
-            && !matches!(global.def, Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)
-        {
-            continue;
-        }
         if policy.ignored.iter().any(|ignored| ignored.as_bytes() == name.as_bytes()) {
             continue;
         }
-        let source = if let Some(sources) = &live_sources {
-            sources.get(&id).copied()
-        } else {
-            files
-                .iter()
-                .find(|file| {
+        let shown = symbol(name.as_bytes());
+        let message = match sites.get(&id) {
+            Some(found) if policy.lld => {
+                let references = bald_undefined_references::lld_references(files, (found, &lines), symbol);
+                format!("undefined symbol: {shown}{references}")
+            }
+            Some(found) => {
+                let mut function = None;
+                let references = found.sites.iter().enumerate().map(|(ordinal, &site)| {
+                    let name = (&*shown, false);
+                    bald_undefined_references::gnu_reference(
+                        (files, &lines),
+                        (site, ordinal),
+                        name,
+                        symbol,
+                        &mut function,
+                    )
+                });
+                references.collect::<Vec<_>>().join("\n")
+            }
+            None => {
+                let source = files.iter().find(|file| {
                     file.symbols[file.first_global..]
                         .iter()
                         .any(|symbol| symbol.is_undef() && file.sym_name(symbol) == name.as_bytes())
-                })
-                .map(|file| file.name)
+                });
+                if !policy.lld && (discarded.is_some() || source.is_none()) {
+                    continue;
+                }
+                let source = source.map_or("claimed IR", |file| file.name);
+                format!("undefined symbol: {shown} (strong reference from claimed IR)\n>>> referenced by {source}")
+            }
         };
-        if !policy.lld && source.is_none() {
-            continue;
-        }
-        let source = source.unwrap_or("claimed IR");
-        let message = format!(
-            "undefined symbol: {} (strong reference from claimed IR)\n>>> referenced by {source}",
-            diagnostics.symbol(name.as_bytes())
-        );
         match policy.action {
             UndefAction::Fail => errors.push(message),
             UndefAction::Warn => diagnostics.warn(format_args!("{message}")),
@@ -106,4 +99,9 @@ pub fn check(
         return Err(bald_error::resolution(diagnostics.apply_error_limit(errors).join("\n")));
     }
     Ok(())
+}
+
+fn undefined(definition: &Definition) -> bool {
+    matches!(definition, Definition::WeakUndef | Definition::DeferredUndef)
+        || matches!(definition, Definition::Dynamic { source, .. } if *source == DynamicSource::UNRESOLVED)
 }
