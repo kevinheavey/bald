@@ -560,6 +560,9 @@ The suite replaced 379 Kani harnesses:
   definition. It includes `speculate`, which takes a segment of the queue at once ([SpeculateRun](../verification/aeneas/SpeculateRun.lean),
   [SegmentServe](../verification/aeneas/SegmentServe.lean)). DrainRun leaves out tentative definitions, and archives
   with a name in two members.
+  [ScanTurn](../verification/aeneas/ScanTurn.lean) is about the replay in GNU ld's scan order: its queue
+  (`bald-resolve-extract-waiting`) gives the next turn to the reference whose member the scan looks at first, and
+  [ScanVisits](../verification/aeneas/ScanVisits.lean) proves that `next_sweep` finds the time of that look.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
   files that `keeps_seed` keeps.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives

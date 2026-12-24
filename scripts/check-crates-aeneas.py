@@ -382,6 +382,10 @@ def bind_models(path, models):
         kind = "abbrev" if signature.rstrip().endswith(": Type") else "def"
         return f"{kind} {name}{signature.rstrip()} :=\n  {body}\n\n"
     text = re.sub(r"^axiom\s+([\w.]+)(.*?)\n\n", define, text, flags=re.M | re.S)
+    # A model holds only for small types, and `impl_def` does not lower the universe of its own.
+    text = re.sub(r"^impl_def\s.*?\n\n", lambda block: block[0].replace("Type _", "Type")
+                  if any(name in models for name in re.findall(r"[\w.]+", block[0])) else block[0],
+                  text, flags=re.M | re.S)
     # The trait's own name hides the type here.
     text = re.sub(r"(^structure anyhow\.__private\.not\.Bool .*\n  not : Self → Result) Bool$",
                   r"\1 _root_.Bool", text, flags=re.M)

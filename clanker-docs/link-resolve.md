@@ -173,18 +173,21 @@ whose result it used:
 In GNU mode 42 of the 66 start with `settle_in_scan_order`. The other 24 take it after a first drain, which called `speculate` in 8.
 No link reached `bald_resolve_extract_unordered::drain` or `lld_order::settle`.
 
-`Replay` is written by hand after `settle_in_scan_order`. Its parts stand for these functions, and no proof connects them yet:
+`Replay` is written by hand after `settle_in_scan_order`. Its parts stand for these functions. Only the first two rows have a proof about the Rust:
 
 | `Replay` | Rust |
 | --- | --- |
-| The queue, and that the earliest item comes first | `Waiting::push`, `pop` and `discard_current` |
-| `Due` and `Due.next` | `Visit`, `ScanOrder::next_visit` and `next_sweep` |
+| The queue, and that the earliest item comes first | `Waiting::push`, `pop` and `discard_current` ([ScanTurn](../verification/aeneas/ScanTurn.lean)) |
+| `Due` and `Due.next` | `Visit`, `ScanOrder::next_visit` and `next_sweep` ([ScanVisits](../verification/aeneas/ScanVisits.lean)) |
 | `Seeds`: the first turn of each reference | `wait_for_first_visits` |
 | `drop` | `has_turn`, and `serial_step` where it loads nothing |
 | `drop` for a COMMON symbol, which can wait again | `wait_for_strong` |
 | `load`, with the owners of names | `serial_step`, `OrderedRecord::record` |
 | `ThenAll`: what a loaded member asks for | `append_rows`, `wait_for_next_visits` with `later_provider` |
 | Left out | `Skipped`, `GroupPasses::allows`, linker scripts (`map_walk`) |
+
+Bald queues no reference to a member that is already loaded, and `discard_current` drops those that wait for one. `Replay` keeps them,
+but they change nothing ([Replay.idle](../verification/LinkResolveIdle.lean)).
 
 The [archive queue](../crates/bald-resolve-extract-drain/src/lib.rs),
 [group walk](../crates/bald-resolve-comdat/src/lib.rs),

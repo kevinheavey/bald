@@ -615,6 +615,11 @@ SeedFrom	resolve-extract-pipeline	resolve-extract-queue:src/lib.rs	blocked: lazy
 LateSplit	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	queue.truncate(kept);	queue.truncate(kept + 1);	some (2, 1)	some (2, 2)	LateRefs	split_exact
 SegmentWants	resolve-extract-pipeline	resolve-extract-speculate:src/lib.rs	!live[member]	live[member]	some ([(0, 1), (2, 3), (3, 1)], [0, 1, 0], [1, 3])	some ([(1, 2)], [0], [2])	SegmentWants	wants_exact
 SegmentPlaces	resolve-extract-pipeline	resolve-extract-speculate:src/lib.rs	slots.push(slot);	slots.push(wanted.len() - 1);	some ([(0, 1), (2, 3), (3, 1)], [0, 1, 0], [1, 3])	some ([(0, 1), (2, 3), (3, 1)], [0, 1, 1], [1, 3])	SegmentWants	wants_exact
+ScanTurns	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	last != priority	last == priority	some [5, 1, 4]	some [1]	ScanQueue	pop_exact
+ScanLeast	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	arrived.min(waited)	arrived.max(waited)	some [3, 2, 4]	some [2, 3, 4]	ScanTies	peek_exact
+ScanDrops	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	(tie >> 32) as usize == target	(tie >> 32) as usize != target	some [1]	some [0, 2, 1]	ScanQueue	discard_exact
+ScanPass	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	archive < from.archive	archive <= from.archive	some [(4, 1, 0), (4, 0, 0), (10, 0, 0)]	some [(4, 1, 0), (4, 1, 0), (10, 0, 0)]	ScanVisits	visit_exact
+ScanSweep	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	input < extracted	input > extracted	some [1, 0]	some [0, 1]	ScanVisits	sweep_exact
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
 Bindings	resolve-bind-undefined	src/bind.rs	global.def = Definition::DeferredUndef;	global.def = Definition::DiscardedCommon { size: 0 };	some [2, 0, 1]	some [2, 0, 3]	UndefinedNames	bind_exact
 EachName	resolve-bind-undefined	src/bind.rs	undefined[at], globals, out	undefined[0], globals, out	some [2, 0, 1]	some [2, 0, 0]	UndefinedNames	all_exact
