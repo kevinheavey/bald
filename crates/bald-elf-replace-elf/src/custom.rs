@@ -1,6 +1,6 @@
 //! Sections with a name of the program's own.
 
-use bald_elf_types::{SHF_EXECINSTR, SHF_MERGE};
+use bald_elf_types::{SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHT_NOTE, SHT_PREINIT_ARRAY};
 
 /// What compilers and linkers name loaded sections, or start their names
 /// with before a dot.
@@ -69,6 +69,17 @@ pub fn is_custom(name: &[u8], flags: u64) -> bool {
         && !STANDARD
             .iter()
             .any(|&standard| name.strip_prefix(standard).is_some_and(|rest| rest.is_empty() || rest.starts_with(b".")))
+}
+
+/// Whether each part of the loaded output section `name` has its place among
+/// the others: a table that runs or is read in order, or one that its name
+/// bounds.
+pub fn by_place(name: &[u8], section: &crate::Section) -> bool {
+    matches!(section.kind, SHT_PREINIT_ARRAY | SHT_NOTE)
+        || [&b".ctors"[..], b".dtors", b".init", b".fini"].iter().any(|&start| name.starts_with(start))
+        || section.flags & SHF_LINK_ORDER != 0
+        || bald_elf_types::is_c_identifier(name)
+        || is_custom(name, section.flags)
 }
 
 #[cfg(test)]

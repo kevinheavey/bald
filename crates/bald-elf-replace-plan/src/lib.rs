@@ -7,9 +7,7 @@ use bald_elf_replace_plan_definitions::Definitions;
 use bald_elf_replace_refused::{Movement, Refused};
 use bald_elf_replace_reloc::Target;
 use bald_elf_replace_spans::{Spans, cursor::Cursor};
-use bald_elf_types::{
-    SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_GNU_UNIQUE, STB_WEAK, STT_GNU_IFUNC,
-};
+use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, STB_GNU_UNIQUE, STB_WEAK, STT_GNU_IFUNC};
 use bald_par::ParIteratorExt;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -409,6 +407,19 @@ pub fn plan(
         objects.iter().zip(&discarded_sections).filter(|((_, old), _)| old.present.is_none())
     {
         let kept: Kept<'_> = (&|i: usize| !discarded[i], options.several);
+        let removed = |section: &bald_elf_replace_elf::Section| {
+            match &old.was {
+                // An unchanged object's go where they are, but for those of
+                // a group whose copy is another object's now.
+                Some(was) => (was.iter()).any(|(&i, &at)| {
+                    discarded[i] && object.elf.sections.get(i).is_some_and(|s| section.meets(at, s.size))
+                }),
+                None => {
+                    slots(image, object, old, section.kind, kept).is_empty()
+                        && old.replaced().iter().any(|&(at, size, _)| section.meets(at, size))
+                }
+            }
+        };
         for (i, section) in image.elf.sections.iter().enumerate() {
             // One that is not loaded has no address: `.symtab`'s size would
             // be taken for the end of a range from 0. `arrays` lays its out again.
@@ -416,19 +427,7 @@ pub fn plan(
                 continue;
             }
             let name = image.elf.section_name(i).unwrap_or_default();
-            let ordered = matches!(section.kind, bald_elf_types::SHT_PREINIT_ARRAY | SHT_NOTE)
-                || [".ctors", ".dtors", ".init", ".fini"].iter().any(|prefix| name.starts_with(prefix.as_bytes()))
-                || section.flags & bald_elf_types::SHF_LINK_ORDER != 0
-                || bald_elf_types::is_c_identifier(name);
-            if (ordered || bald_elf_replace_elf::custom::is_custom(name, section.flags))
-                && old.was.is_none()
-                && slots(image, object, old, section.kind, kept).is_empty()
-                && old.replaced().iter().any(|&(at, size, _)| {
-                    size != 0
-                        && at < section.addr.saturating_add(section.size)
-                        && section.addr < at.saturating_add(size)
-                })
-            {
+            if bald_elf_replace_elf::custom::by_place(name, section) && removed(section) {
                 return Err(format!(
                     "a removed contribution belongs to an ordered output section, {}",
                     String::from_utf8_lossy(name)

@@ -401,6 +401,10 @@ impl Segment {
 }
 
 impl Section {
+    /// Whether any of the `size` bytes at `at` are in it.
+    pub fn meets(&self, at: u64, size: u64) -> bool {
+        size != 0 && at < self.addr.saturating_add(self.size) && self.addr < at.saturating_add(size)
+    }
     pub fn read(data: &[u8], at: usize) -> Option<Self> {
         FixedRecord::at(data, at).map(Self::from_record)
     }

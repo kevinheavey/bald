@@ -6327,6 +6327,42 @@ fn a_comdat_copy_an_earlier_object_takes_from_an_archive_member_is_the_one_kept(
     relink_and_compare(&t, &inputs, "replace");
 }
 
+/// As above, where only the later copy has an entry in a table: it goes with
+/// the rest of the group. A patch retired the function and left the entry, so
+/// an initializer ran what replaced it.
+#[test]
+fn a_comdat_copy_taken_from_one_with_a_table_entry_takes_the_entry_along() {
+    let main = "#include <stdio.h>\nint fa(void);\nint fb(void);\nint inits;\n\
+                extern void (*__start_table[])(void), (*__stop_table[])(void);\n\
+                __attribute__((section(\"table\"), used)) static void (*own)(void);\n\
+                int main(void) { printf(\"%d %d %d %d\\n\", fa(), fb(), inits, (int)(__stop_table - __start_table)); return 0; }\n";
+    let group = |section: &str, flags: &str, kind: &str, body: &str| {
+        format!("__asm__(\".pushsection {section},\\\"{flags}G\\\",@{kind},shared,comdat\\n{body}\\n.popsection\");\n")
+    };
+    let code = |name: &str, body: &str| {
+        let function = format!("{name}: .cfi_startproc\\n{body}\\nret\\n.cfi_endproc\\n.size {name},.-{name}");
+        group(&format!(".text.{name}"), "ax", "progbits", &format!(".type {name},@function\\n{function}"))
+    };
+    let shared = format!("__asm__(\".weak shared\");\n{}", code("shared", "movl $1,%eax"));
+    let caller = |name: &str| format!("int shared(void);\nint {name}(void) {{ return shared(); }}\n");
+    for (section, kind) in [("table", "progbits"), (".init_array", "init_array")] {
+        let Some(mut t) = TestDir::x86_64() else { return };
+        let entry = group(section, "aw", kind, ".quad start");
+        let inputs = vec![
+            PathBuf::from("-Wl,--no-gc-sections"),
+            t.pie("main.c", main),
+            t.pie("a.c", "int fa(void) { return 2; }\n"),
+            t.pie("b.c", &format!("{}{shared}{}{entry}", caller("fb"), code("start", "incl inits(%rip)"))),
+        ];
+        link(&t, &inputs, false);
+        t.pie("a.c", &format!("{}{shared}", caller("fa")));
+        let (_, log) = link(&t, &inputs, false);
+        assert_runs_like_fresh(&t, &inputs, &log, if section == "table" { "full" } else { "replace" });
+        let refused = log.contains("a removed contribution belongs to an ordered output section, table");
+        assert_eq!(refused, section == "table", "{log}");
+    }
+}
+
 /// Objects an edit gives copies of a group no object had keep the first
 /// one's, in the link's order: an archive member's is a later one than
 /// the eager object's before it, whatever order the patch reads them in
