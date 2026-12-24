@@ -848,6 +848,9 @@ The suite replaced 379 Kani harnesses:
   `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
   unwind index and SFrame data are loaded and have bytes, only loaded sections ask for a NUMA node, and the
   thread-local block ends before the loaded part of the file does. `NoteStage` bounds the notes, but nothing joins its types yet.
+- [FilePlaces](../verification/aeneas/FilePlaces.lean): `placed` proves where `bald_layout_unloaded::place` puts the sections
+  that a link does not load: after the loaded part of the file, aligned, in their order, and apart. Loaded sections keep
+  their places, except those without bytes that lie past the loaded part. These go back to its end, aligned.
 - [LayoutStage](../verification/aeneas/LayoutStage.lean): `sited` turns the result of `LoadStage`, which follows the
   order of the file, into the fields of `BaldStage.Addressed` about numbered output sections and LOADs. `framed` derives
   its field about `.eh_frame` and `.eh_frame_hdr`. Both assume that the order leaves out only sections without memory.
