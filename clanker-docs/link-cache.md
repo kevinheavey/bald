@@ -30,7 +30,10 @@ keeps it now, which is tested and not proved.
 | Module | About | Says |
 | --- | --- | --- |
 | [RelinkRecord](../verification/aeneas/RelinkRecord.lean) | `CommandMatch::check`, `prove_output`, `file_verdict`, `contents` | When each accepts a command, an output or an input |
-| [RelinkJoin](../verification/aeneas/RelinkJoin.lean) | The same | These are the fields `command`, `output` and `inputs` of `Allowed`, if the operating system tells the truth (`Disk`) |
+| [RelinkJoin](../verification/aeneas/RelinkJoin.lean) | The same | These are the fields `command`, `output` and `inputs` of `Allowed`, if the operating system tells the truth (`Disk`). For an unchanged command, `relink_allowed` puts them together: if `prove_inputs` succeeds, `Allowed` holds |
+| [RelinkInspect](../verification/aeneas/RelinkInspect.lean) | `inspect` and its three routes | Every candidate of the sweep has the recorded size and hash, or a patch was made from its new bytes. None is left out, and nothing is patched if a plugin ran |
+| [RelinkManifest](../verification/aeneas/RelinkManifest.lean) | `manifest::decode` for an unchanged command | There is one check for each note of the cache, under the same name |
+| [RelinkSweep](../verification/aeneas/RelinkSweep.lean) | `sweep` and `prove_inputs` | A relink goes ahead only if the output was checked, no missing file has appeared, and every input is unchanged or has a patch |
 | [RelinkOptions](../verification/aeneas/RelinkOptions.lean) | `declined`, `refusal`, `for_miss`, and the checks of renamed inputs | Which options neither kind of patch takes, that every renamed input is an object or an ordinary archive, and that no object is laid out again if the output or an input could not be proved |
 | [RelinkStamp](../verification/aeneas/RelinkStamp.lean) | `fold_stamp` | No file shows the stamp zero, which stands for times that have not settled (`Trust.settled`) |
 | [RelinkSections](../verification/aeneas/RelinkSections.lean) | `patched` | Which types of unloaded sections a patch may leave to itself |
@@ -46,11 +49,21 @@ keeps it now, which is tested and not proved.
   linker's build ID or times, the directory and the mode of new files.
 - *Names.* A file called `*.rcgu.o` is taken for an object when it moves and another input changed.
 
-**Not proved.** The functions that call these checks: `prove`, `prove_inputs`, `sweep` and `inspect`, which
-check every input, `manifest::decode` and `decode_rename`, which pair the renamed inputs, `churned_paths`,
-which pairs codegen units, and `prepare` in `bald-elf-replace-relink`, which calls the refusals. They pass
-on `dyn` closures or return borrows from closures, which the pinned Aeneas rejects
-([stream 75](lean-linker-roadmap.md#shared-parts)).
+- *The loops that run in parallel* (`InOrder`): `every`, `repairs`, `read_rest`, `probe_renamed` and
+  `patch_renamed` return one answer for each item, in order. They are a few lines each around Rayon's
+  `map` and `collect`, with `map_par`, which has no model yet.
+- *What was read* (`Present`): the size and hash of the bytes in memory are those of the file, also where
+  `unchanged` compares it piece by piece, and `decode` hands on every missing file and the mark of a plugin.
+  Every option that the command has is one that this kind of patch can follow (`options`), which
+  RelinkOptions proves function by function.
+
+**Not proved.** `decode_rename` pairs the renamed inputs and `churned_paths` the codegen units. Aeneas
+rejects both ("Cannot destructure a projected shared borrow"): their loops keep borrowed names in hash maps.
+`prepare` in `bald-elf-replace-relink`, which calls the refusals, was not tried again with the newer Aeneas.
+
+The parts of `inspect` and `decode` that only refuse, or only choose how to read, are opaque: they cannot
+make a changed input pass. Aeneas gets the MIR of another crate after the compiler has placed the drops, and
+rejects a value that is moved out of in one branch only. So an input crosses these functions whole.
 
 **Cases that were admitted by mistake**, found while stating this:
 

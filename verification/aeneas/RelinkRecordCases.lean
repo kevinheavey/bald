@@ -27,7 +27,7 @@ def RelinkShortRead : Option Bool :=
 
 /-- The file was replaced, and its modification time put back. -/
 def RelinkStamp : Option Bool :=
-  (value (stat_sweep.judge input 8#u64 ⟨5#u64,4#u32⟩)).map fun
+  (value (bald_fast_relink_sweep.judge input 8#u64 ⟨5#u64,4#u32⟩)).map fun
     | .Unchanged => true
     | _ => false
 
@@ -44,5 +44,14 @@ def cached : bald_input_cache_format.Loaded :=
 /-- The output is the same file, but shorter. -/
 def RelinkOutputSize : Option Bool :=
   value (bald_input_cache_io.is_loaded_output cached ⟨(),⟨4#u64,5#u64,1#u64,1#u64⟩,6#u64⟩ false none)
+
+/-- The second of two renamed inputs changed. -/
+def RelinkPlaces : Option (List Nat) :=
+  (value (bald_fast_relink_inspect.sorted (R := Unit) (C := Unit) (.from [.Same (),.Changed ()] (by simp; scalar_tac)))).map
+    fun (_,changed) => changed.val.map (·.1.val)
+
+/-- A file is there that the link had looked for in vain. -/
+def RelinkAppeared : Option Bool :=
+  (value (bald_fast_relink_sweep.changed ⟨.new _,.new _,.new _,none,false⟩ (some (.new _)) false)).map Option.isSome
 
 end RelinkRecordCases

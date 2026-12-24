@@ -2,7 +2,7 @@ use bald_fast_relink_plan::input::{FileCheck, InputManifest};
 use bald_fast_relink_plan::{CacheRenamePlan, FastRelinkMiss};
 use bald_input_cache_format::Loaded;
 use bald_input_cache_format::recorded::RecordedCommand;
-use bald_input_cache_notes::CacheNotesCursor;
+use bald_input_cache_notes::{CacheNoteView, CacheNotesCursor};
 use std::borrow::Cow;
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -30,6 +30,9 @@ impl CommandMatch {
     }
 }
 
+/// A path that the link looked for in vain, and where the cache has it.
+type Miss<'link> = (Cow<'link, str>, usize);
+
 pub(crate) fn decode<'arg: 'link, 'link>(
     loaded: &Loaded<'link>,
     root: Option<&Path>,
@@ -37,104 +40,149 @@ pub(crate) fn decode<'arg: 'link, 'link>(
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
 ) -> Option<InputManifest<'link>> {
     let decoded = loaded.decode_notes()?;
-    let mut cursor = decoded.cursor;
     let counts = decoded.counts;
 
     // Decode both lists before the filesystem sweep. `fields.mtime()` is the
     // absolute cache-file position used by a later accepted repair plan.
-    let mut files = Vec::with_capacity(counts.notes);
-    for _ in 0..counts.notes {
-        let note = cursor.next_note()?;
-        files.push(FileCheck {
-            cache_path: note.path,
-            path: note.path,
-            disk_path: Cow::Borrowed(note.path),
-            renamed: false,
-            size: note.size,
-            mtime_ns: note.mtime_ns,
-            stamp: note.stamp,
-            chash: note.content_hash,
-            fields: (&note).try_into().ok()?,
-            path_field_off: note.path_field_offset,
-        });
-    }
+    let (files, cursor) = decode_files(decoded.cursor, counts.notes)?;
+    let (Absent { misses, warnings, null_only, names_inputs }, cursor) = decode_absent(cursor, counts.misses)?;
 
-    let mut misses = Vec::with_capacity(counts.misses);
-    let mut warnings = Vec::new();
-    let mut null_only = false;
-    let mut names_inputs = false;
-    for _ in 0..counts.misses {
-        let record = cursor.next_path()?;
-        let path = record.path;
-        if bald_input_cache_notes::environment::is_probe(path) {
-            continue;
-        }
-        if bald_input_cache_notes::null_only::is_reserved(path) {
-            null_only |= bald_input_cache_notes::null_only::is_marker(path);
-            continue;
-        }
-        match bald_input_cache_notes::diagnostic(path) {
-            Some((warning, dependency)) => {
-                warnings.push(warning);
-                names_inputs |= dependency != bald_args_diagnostics::WarningDependency::Command;
-            }
-            None => misses.push((Cow::Borrowed(path), record.field_offset)),
-        }
-    }
-
-    let mut rename = if let CommandMatch::Rename { args_hash, rename_args_hash } = command {
-        Some(decode_rename(
+    let (files, misses, rename) = if let CommandMatch::Rename { args_hash, rename_args_hash } = command {
+        let (files, plan) = decode_rename(
             loaded,
-            &mut files,
-            &mut cursor,
+            files,
+            cursor,
             counts.direct_inputs,
             args_hash,
             rename_args_hash,
             current_direct_inputs,
-        )?)
+        )?;
+        let (misses, plan) = rename_import_lists(plan, misses)?;
+        (files, misses, Some(plan))
     } else {
-        None
+        (files, misses, None)
     };
-    if let Some(plan) = &mut rename {
-        rename_import_lists(plan, &mut misses)?;
-    }
-    let misses = (misses.into_iter())
-        .map(|(path, _)| match path {
-            Cow::Borrowed(path) => disk_path(root, path),
-            Cow::Owned(path) => Cow::Owned(disk_path(root, &path).into_owned()),
-        })
-        .collect();
+    let misses = misses_on_disk(root, misses);
     // A reused link repeats its warnings verbatim, and one about an input
     // (`>>> a.o:(main)`) names it as it was: renamed, it would name a file
     // this link did not read. Warnings about inputs that kept their names
     // still hold (rustc renames its codegen units each build, beside rlibs
     // that warn of their deployment target).
-    let file_name = |path: &str| std::path::Path::new(path).file_name()?.to_str().map(str::to_owned);
-    if names_inputs
-        && rename.as_ref().is_some_and(|plan| {
-            (plan.renamed.iter().filter_map(|(old, _)| file_name(old)))
-                .any(|old| warnings.iter().any(|warning| warning.contains(old.as_str())))
-        })
+    if let Some(plan) = &rename
+        && names_inputs
+        && warns_of_renamed(plan, &warnings)
     {
         return None;
     }
-    for file in &mut files {
-        file.disk_path = disk_path(root, file.path);
-    }
+    let files = files_on_disk(root, files);
     Some(InputManifest { files, misses, warnings, rename, null_only })
+}
+
+fn warns_of_renamed(plan: &CacheRenamePlan, warnings: &[&str]) -> bool {
+    let file_name = |path: &str| std::path::Path::new(path).file_name()?.to_str().map(str::to_owned);
+    (plan.renamed.iter().filter_map(|(old, _)| file_name(old)))
+        .any(|old| warnings.iter().any(|warning| warning.contains(old.as_str())))
+}
+
+/// `step` taken `count` times from `state`.
+#[inline(always)]
+fn repeated<S>(count: usize, state: S, step: impl Fn(S) -> Option<S>) -> Option<S> {
+    let mut state = state;
+    for _ in 0..count {
+        state = step(state)?;
+    }
+    Some(state)
+}
+
+/// The first `count` inputs of the cached link under their old names, and what follows them.
+fn decode_files(cursor: CacheNotesCursor<'_>, count: usize) -> Option<(Vec<FileCheck<'_>>, CacheNotesCursor<'_>)> {
+    repeated(count, (Vec::with_capacity(count), cursor), |(mut files, mut cursor)| {
+        files.push(file_check(&cursor.next_note()?)?);
+        Some((files, cursor))
+    })
+}
+
+fn file_check<'link>(note: &CacheNoteView<'link>) -> Option<FileCheck<'link>> {
+    Some(FileCheck {
+        cache_path: note.path,
+        path: note.path,
+        disk_path: Cow::Borrowed(note.path),
+        renamed: false,
+        size: note.size,
+        mtime_ns: note.mtime_ns,
+        stamp: note.stamp,
+        chash: note.content_hash,
+        fields: note.try_into().ok()?,
+        path_field_off: note.path_field_offset,
+    })
+}
+
+/// What the cached link looked for in vain, and what is kept beside those paths.
+struct Absent<'link> {
+    misses: Vec<Miss<'link>>,
+    warnings: Vec<&'link str>,
+    null_only: bool,
+    /// A warning names an input.
+    names_inputs: bool,
+}
+
+fn decode_absent(cursor: CacheNotesCursor<'_>, count: usize) -> Option<(Absent<'_>, CacheNotesCursor<'_>)> {
+    let absent =
+        Absent { misses: Vec::with_capacity(count), warnings: Vec::new(), null_only: false, names_inputs: false };
+    repeated(count, (absent, cursor), |(absent, mut cursor)| {
+        let record = cursor.next_path()?;
+        Some((absent.with(record.path, record.field_offset), cursor))
+    })
+}
+
+impl<'link> Absent<'link> {
+    #[inline(always)]
+    fn with(mut self, path: &'link str, field_offset: usize) -> Self {
+        if bald_input_cache_notes::environment::is_probe(path) {
+            return self;
+        }
+        if bald_input_cache_notes::null_only::is_reserved(path) {
+            self.null_only |= bald_input_cache_notes::null_only::is_marker(path);
+            return self;
+        }
+        match bald_input_cache_notes::diagnostic(path) {
+            Some((warning, dependency)) => {
+                self.warnings.push(warning);
+                self.names_inputs |= !matches!(dependency, bald_args_diagnostics::WarningDependency::Command);
+            }
+            None => self.misses.push((Cow::Borrowed(path), field_offset)),
+        }
+        self
+    }
+}
+
+fn misses_on_disk<'link>(root: Option<&Path>, misses: Vec<Miss<'link>>) -> Vec<Cow<'link, str>> {
+    (misses.into_iter())
+        .map(|(path, _)| match path {
+            Cow::Borrowed(path) => disk_path(root, path),
+            Cow::Owned(path) => Cow::Owned(disk_path(root, &path).into_owned()),
+        })
+        .collect()
+}
+
+fn files_on_disk<'link>(root: Option<&Path>, files: Vec<FileCheck<'link>>) -> Vec<FileCheck<'link>> {
+    files.into_iter().map(|file| FileCheck { disk_path: disk_path(root, file.path), ..file }).collect()
 }
 
 /// A WebAssembly link looks for a stub list beside each archive, by the
 /// archive's name: where it found none, a renamed archive must have none
 /// beside its new name, now and in later links.
-fn rename_import_lists(plan: &mut CacheRenamePlan, misses: &mut [(Cow<'_, str>, usize)]) -> Option<()> {
+fn rename_import_lists<'link>(
+    mut plan: CacheRenamePlan,
+    mut misses: Vec<Miss<'link>>,
+) -> Option<(Vec<Miss<'link>>, CacheRenamePlan)> {
     let list = |path: &str| Path::new(path).with_extension("imports").into_os_string().into_string().ok();
     let mut lists: rustc_hash::FxHashMap<String, Vec<usize>> = Default::default();
     for (i, (path, _)) in misses.iter().enumerate().filter(|(_, (path, _))| path.ends_with(".imports")) {
         lists.entry(path.clone().into_owned()).or_default().push(i);
     }
     if lists.is_empty() {
-        return Some(());
+        return Some((misses, plan));
     }
     for (old, new) in &plan.renamed {
         let Some(at) = list(old).and_then(|old| lists.get(&old)) else { continue };
@@ -148,18 +196,18 @@ fn rename_import_lists(plan: &mut CacheRenamePlan, misses: &mut [(Cow<'_, str>, 
             plan.writes.push((*field_offset, new.clone()));
         }
     }
-    Some(())
+    Some((misses, plan))
 }
 
 fn decode_rename<'arg: 'link, 'link>(
     loaded: &Loaded<'link>,
-    files: &mut [FileCheck<'link>],
-    cursor: &mut CacheNotesCursor<'link>,
+    mut files: Vec<FileCheck<'link>>,
+    mut cursor: CacheNotesCursor<'link>,
     direct_count: usize,
     args_hash: NonZeroU64,
     rename_args_hash: NonZeroU64,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
-) -> Option<CacheRenamePlan> {
+) -> Option<(Vec<FileCheck<'link>>, CacheRenamePlan)> {
     // A relaxed command match is only an invitation to prove a positional
     // rename. Same-length paths let the validated cache be retargeted in
     // place; any count, length, or mapping ambiguity rejects the fast path.
@@ -221,7 +269,7 @@ fn decode_rename<'arg: 'link, 'link>(
         return None;
     }
 
-    for check in files {
+    for check in &mut files {
         let Some(&new) = forward.get(check.cache_path) else {
             continue;
         };
@@ -239,13 +287,14 @@ fn decode_rename<'arg: 'link, 'link>(
             key_checks.push(loaded.renamed_key_check(entry, check.cache_path.as_bytes(), new.as_bytes())?);
         }
     }
-    Some(CacheRenamePlan {
+    let plan = CacheRenamePlan {
         key_checks,
         writes,
         renamed,
         args_hash: args_hash.get(),
         rename_args_hash: rename_args_hash.get(),
-    })
+    };
+    Some((files, plan))
 }
 
 pub(super) fn disk_path<'a>(root: Option<&Path>, path: &'a str) -> Cow<'a, str> {

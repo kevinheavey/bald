@@ -288,6 +288,28 @@ pub trait ResizeProof: Sync {
     fn resized(&self) {}
 }
 
+/// A borrowed [`ResizeProof`].
+#[derive(Clone, Copy)]
+pub struct Resizes<'a>(pub &'a dyn ResizeProof);
+
+impl Resizes<'_> {
+    pub fn fixed_objects(self) -> bool {
+        self.0.fixed_objects()
+    }
+
+    pub fn permits(self, par: &bald_par::Par, path: &str, data: &[u8]) -> bool {
+        self.0.permits(par, path, data)
+    }
+
+    pub fn output_proven(self) {
+        self.0.output_proven();
+    }
+
+    pub fn resized(self) {
+        self.0.resized();
+    }
+}
+
 /// An input whose bytes changed since the cached link.
 pub struct ChangedInput {
     /// Where the input is now.

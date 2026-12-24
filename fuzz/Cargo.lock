@@ -1902,23 +1902,21 @@ dependencies = [
  "bald-chroot",
  "bald-elf-archive-patch",
  "bald-elf-replace-spaced",
- "bald-fast-relink-absent",
  "bald-fast-relink-inspect",
  "bald-fast-relink-plan",
+ "bald-fast-relink-sweep",
  "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-notes",
  "bald-input-cache-patch",
  "bald-input-cache-state",
  "bald-input-file-name",
- "bald-input-generation-note",
  "bald-input-name",
  "bald-input-patch-bytes",
  "bald-output-retain",
  "bald-output-stat",
  "bald-par",
  "bald-performance-policy",
- "bald-rayon",
  "memmap2",
  "rustc-hash",
 ]
@@ -1952,11 +1950,11 @@ version = "11.0.0"
 dependencies = [
  "bald-elf-archive-patch",
  "bald-fast-relink-plan",
+ "bald-fast-relink-rehash",
  "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-patch",
  "bald-input-fingerprint",
- "bald-input-generation-note",
  "bald-input-name",
  "bald-input-patch-bytes",
  "bald-input-probe-digests",
@@ -1991,6 +1989,36 @@ dependencies = [
  "bald-par",
  "bald-script-sections",
  "bald-script-sort-kind",
+]
+
+[[package]]
+name = "bald-fast-relink-rehash"
+version = "1.0.0"
+dependencies = [
+ "bald-fast-relink-plan",
+ "bald-input-cache-io",
+ "bald-input-fingerprint",
+ "bald-input-generation-note",
+ "bald-input-name",
+ "bald-par",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-fast-relink-sweep"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-archive-patch",
+ "bald-fast-relink-absent",
+ "bald-fast-relink-plan",
+ "bald-input-cache-format",
+ "bald-input-cache-io",
+ "bald-input-cache-notes",
+ "bald-input-generation-note",
+ "bald-input-name",
+ "bald-par",
+ "bald-performance-policy",
+ "bald-rayon",
 ]
 
 [[package]]

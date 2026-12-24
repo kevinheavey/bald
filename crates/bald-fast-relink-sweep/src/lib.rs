@@ -1,3 +1,5 @@
+//! The cached link's inputs that have to be read again, told by their sizes and times.
+
 use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck, InputManifest};
 use bald_input_cache_io::stat_id;
 use bald_input_generation_note::path_note;
@@ -9,29 +11,40 @@ enum FileVerdict {
     Candidate(CandidateKind),
 }
 
-pub(crate) fn sweep<'a, 'link>(
+/// The inputs whose contents have to be compared, or nothing if one is missing or a file that the
+/// cached link looked for in vain has appeared.
+pub fn sweep<'a, 'link>(
     par: &bald_par::Par,
     manifest: &'a InputManifest<'link>,
     fixed: bool,
     ordinary_elf: Option<&bald_input_cache_format::Loaded<'_>>,
 ) -> Option<Vec<Candidate<'a, 'link>>> {
-    // One statx per input dominates large null links, so large manifests use
-    // the existing Rayon pool. Small lists stay serial to avoid wakeup cost.
-    let parallel = bald_performance_policy::fast_relink::PRODUCTION.parallel_stat_sweep(manifest.files.len())
-        && rayon::current_thread_index().is_some()
-        && rayon::current_num_threads() > 1;
-    let (verdicts, misses_ok): (Option<Vec<_>>, bool) = if parallel {
+    if parallel(manifest.files.len()) {
         use rayon::prelude::*;
-        (
-            par.iter(&manifest.files).map(|file| file_verdict(file, fixed, ordinary_elf)).collect(),
-            bald_fast_relink_absent::hold(Some(par), &manifest.misses),
-        )
+        let verdicts = par.iter(&manifest.files).map(|file| file_verdict(file, fixed, ordinary_elf)).collect();
+        changed(manifest, verdicts, bald_fast_relink_absent::hold(Some(par), &manifest.misses))
     } else {
-        (
-            manifest.files.iter().map(|file| file_verdict(file, fixed, ordinary_elf)).collect(),
-            bald_fast_relink_absent::hold(None, &manifest.misses),
-        )
-    };
+        let verdicts = manifest.files.iter().map(|file| file_verdict(file, fixed, ordinary_elf)).collect();
+        changed(manifest, verdicts, bald_fast_relink_absent::hold(None, &manifest.misses))
+    }
+}
+
+/// One statx per input dominates large null links, so large manifests use
+/// the existing Rayon pool. Small lists stay serial to avoid wakeup cost.
+fn parallel(files: usize) -> bool {
+    bald_performance_policy::fast_relink::PRODUCTION.parallel_stat_sweep(files)
+        && rayon::current_thread_index().is_some()
+        && rayon::current_num_threads() > 1
+}
+
+type Swept = (FileVerdict, Option<MetadataIdentity>);
+
+/// The files whose verdict asks for their contents.
+fn changed<'a, 'link>(
+    manifest: &'a InputManifest<'link>,
+    verdicts: Option<Vec<Swept>>,
+    misses_ok: bool,
+) -> Option<Vec<Candidate<'a, 'link>>> {
     let verdicts = verdicts?;
     if !misses_ok {
         return None;

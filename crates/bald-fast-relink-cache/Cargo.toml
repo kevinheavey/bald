@@ -9,15 +9,14 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-fast-relink-absent.workspace = true
 bald-par.workspace = true
 bald-args-diagnostics.workspace = true
-bald-input-generation-note.workspace = true
 bald-chroot.workspace = true
 bald-elf-archive-patch.workspace = true
 bald-elf-replace-spaced.workspace = true
 bald-fast-relink-inspect.workspace = true
 bald-fast-relink-plan.workspace = true
+bald-fast-relink-sweep.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-cache-notes.workspace = true
@@ -30,10 +29,10 @@ bald-output-retain.workspace = true
 bald-output-stat.workspace = true
 bald-performance-policy.workspace = true
 memmap2.workspace = true
-rayon.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-input-generation-note.workspace = true
 bald-test-support-par.workspace = true
 tempfile.workspace = true
 

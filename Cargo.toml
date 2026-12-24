@@ -439,6 +439,8 @@ bald-fast-relink-commit = { path = "crates/bald-fast-relink-commit", version = "
 bald-fast-relink-inspect = { path = "crates/bald-fast-relink-inspect", version = "11.0.0" }
 bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "12.0.0" }
 bald-fast-relink-probe = { path = "crates/bald-fast-relink-probe", version = "3.0.0" }
+bald-fast-relink-rehash = { path = "crates/bald-fast-relink-rehash", version = "1.0.0" }
+bald-fast-relink-sweep = { path = "crates/bald-fast-relink-sweep", version = "1.0.0" }
 bald-folded-sections = { path = "crates/bald-folded-sections", version = "20.0.0" }
 bald-gc-edges = { path = "crates/bald-gc-edges", version = "20.0.0" }
 bald-gc-mark = { path = "crates/bald-gc-mark", version = "3.0.0" }

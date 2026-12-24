@@ -1106,7 +1106,7 @@ that the store puts each table in its place (`Filled`).
 
 | Stream | Claim | Start with |
 | --- | --- | --- |
-| 91 | A patch is only tried when the old file, cache, command and inputs allow it | `RelinkAllowed` [states it](link-cache.md#when-a-patch-may-be-tried). The shipped checks of one command, output, input and option set are proved. Left are the functions that call them for every input, which wait for stream 75: `prove_inputs`, `sweep` and `inspect` first, then `decode_rename` and `churned_paths` |
+| 91 | A patch is only tried when the old file, cache, command and inputs allow it | `RelinkAllowed` [states it](link-cache.md#when-a-patch-may-be-tried). Proved about the shipped Rust for an unchanged command: if `prove_inputs` succeeds, `Allowed` holds for every input. Left are `decode_rename` and `churned_paths`, which pair inputs with new names, and [the assumptions listed there](link-cache.md#when-a-patch-may-be-tried) |
 | 92 | The cache reads back as it was written, and a damaged or stale one is refused | `bald-cache-codec`, `bald-input-cache-records` |
 | 93 | Edits that keep the layout give the bytes of a full link at that layout | `bald-input-patch-relocs`, `bald-output-patch` |
 | 94 | Moved and added sections get free room, and every table that names them follows | `bald-elf-replace-room`, `bald-elf-replace-symtab` |

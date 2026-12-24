@@ -8,9 +8,8 @@ use bald_fast_relink_inspect as inspect;
 pub mod retry;
 use retry::ReplaceRetry;
 mod manifest;
-mod stat_sweep;
 
-use bald_fast_relink_plan::input::{CandidateKind, FileCheck, InputManifest};
+use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck, InputManifest};
 use bald_fast_relink_plan::{
     CacheUpdatePlan, ChangedInput, FastPatchPlan, FastRelinkMiss, FastVerdict, ForeignChanges, ForeignVerdict,
     NullUpdatePlan,
@@ -95,23 +94,31 @@ pub fn fast_relink_declining<'arg: 'r, 'link: 'r, 'r>(
         rebuilt_limit: None,
         rebuilt_most: usize::MAX,
         sizes_unchanged: false,
+        null_only: false,
     };
     let proved = {
-        prove(par, cache, current_direct_inputs, reads, retry, &|par, check, data, hash, mtime| {
-            if declined(check, &data) {
-                return Err(FastRelinkMiss::PatchProofFailed);
-            }
-            let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
-            let output = map_output().as_deref().unwrap_or_default();
-            let file = inspect::build_patch_file(par, loaded, output, check, data, hash, mtime)
-                .ok_or(FastRelinkMiss::PatchProofFailed)?;
-            if !allow_deferred_routes && !file.route_changes.is_empty() {
-                // An unhandled numeric route declines the byte patch, not a CET
-                // state proof. Structural re-placement can prove it independently.
-                return Err(FastRelinkMiss::PatchProofFailed);
-            }
-            Ok(file)
-        })
+        prove(
+            par,
+            cache,
+            current_direct_inputs,
+            reads,
+            retry,
+            &inspect::Build(&|par, check, data, hash, mtime| {
+                if declined(check, &data) {
+                    return Err(FastRelinkMiss::PatchProofFailed);
+                }
+                let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
+                let output = map_output().as_deref().unwrap_or_default();
+                let file = inspect::build_patch_file(par, loaded, output, check, data, hash, mtime)
+                    .ok_or(FastRelinkMiss::PatchProofFailed)?;
+                if !allow_deferred_routes && !file.route_changes.is_empty() {
+                    // An unhandled numeric route declines the byte patch, not a CET
+                    // state proof. Structural re-placement can prove it independently.
+                    return Err(FastRelinkMiss::PatchProofFailed);
+                }
+                Ok(file)
+            }),
+        )
     };
     let (cache_plan, patch_files) = match proved {
         Ok(proved) => proved,
@@ -163,9 +170,17 @@ pub fn null_relink<'arg>(
         rebuilt_limit: None,
         rebuilt_most: usize::MAX,
         sizes_unchanged: false,
+        null_only: false,
     };
-    prove::<std::convert::Infallible>(par, cache, current_direct_inputs, reads, None, &|_, _, _, _, _| Err(changed))
-        .map(|(plan, _)| plan)
+    prove::<std::convert::Infallible>(
+        par,
+        cache,
+        current_direct_inputs,
+        reads,
+        None,
+        &inspect::Build(&|_, _, _, _, _| Err(changed)),
+    )
+    .map(|(plan, _)| plan)
 }
 
 /// [`fast_relink`] for a format that proves and writes its own patches:
@@ -177,7 +192,12 @@ pub fn foreign_relink<'arg>(
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     fixed_macho_inputs: Option<&dyn bald_fast_relink_plan::ResizeProof>,
 ) -> ForeignVerdict {
-    foreign_relink_within(par, cache, current_direct_inputs, foreign_reads(cache, fixed_macho_inputs))
+    foreign_relink_within(
+        par,
+        cache,
+        current_direct_inputs,
+        foreign_reads(cache, fixed_macho_inputs.map(bald_fast_relink_plan::Resizes)),
+    )
 }
 
 /// [`foreign_relink`] for the ELF re-placing patch, which is worth hashing
@@ -209,7 +229,7 @@ fn foreign_relink_within<'arg>(
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     reads: inspect::Reads<'_>,
 ) -> ForeignVerdict {
-    match prove(par, cache, current_direct_inputs, reads, None, &foreign_input) {
+    match prove(par, cache, current_direct_inputs, reads, None, &inspect::Build(&foreign_input)) {
         Err(miss) => ForeignVerdict::Full(miss),
         Ok((cache, files)) if files.is_empty() => ForeignVerdict::Null(cache),
         Ok((cache, files)) => ForeignVerdict::Changed(ForeignChanges::new(cache.into_update(), files)),
@@ -226,8 +246,9 @@ pub fn foreign_relink_manifest(
 ) -> Result<(CacheUpdatePlan, Vec<ChangedInput>), FastRelinkMiss> {
     let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
     // Only the ELF re-placing patch proves a manifest of its own.
-    prove_inputs(par, cache, loaded, manifest, replace_reads(cache), None, &foreign_input)
+    prove_inputs(par, cache, loaded, manifest, replace_reads(cache), false, &inspect::Build(&foreign_input))
         .map(|(plan, files)| (plan.into_update(), files))
+        .map_err(|refused| refused.miss)
 }
 
 /// The objects a re-placing patch lays out sooner than a full link writes
@@ -249,7 +270,7 @@ fn rebuilt_limit(cache: CacheRead<'_>) -> Option<(u64, usize)> {
 /// so they are mapped rather than copied.
 fn foreign_reads<'a, 'link: 'a>(
     cache: CacheRead<'link>,
-    fixed_macho_inputs: Option<&'a dyn bald_fast_relink_plan::ResizeProof>,
+    fixed_macho_inputs: Option<bald_fast_relink_plan::Resizes<'a>>,
 ) -> inspect::Reads<'a> {
     inspect::Reads {
         digests: cache.probe_digests(),
@@ -262,6 +283,7 @@ fn foreign_reads<'a, 'link: 'a>(
         rebuilt_limit: None,
         rebuilt_most: usize::MAX,
         sizes_unchanged: false,
+        null_only: false,
     }
 }
 
@@ -304,7 +326,15 @@ fn prove<'arg: 'r, 'link: 'r, 'r, P: Send>(
     }
     let manifest = manifest::decode(loaded, cache.chroot(), command, current_direct_inputs)
         .ok_or(FastRelinkMiss::ManifestRejected)?;
-    prove_inputs(par, cache, loaded, manifest, reads, retry, build)
+    match prove_inputs(par, cache, loaded, manifest, reads, retry.is_some(), build) {
+        Ok(proved) => Ok(proved),
+        Err(Refused { miss, read }) => {
+            if let (Some(slot), Some(read)) = (retry, read) {
+                *slot = Some(read);
+            }
+            Err(miss)
+        }
+    }
 }
 
 /// The output and input proofs, for the cached link's inputs `manifest`.
@@ -314,63 +344,42 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
     loaded: &'link Loaded<'link>,
     manifest: InputManifest<'data>,
     reads: inspect::Reads,
-    retry: Option<&mut Option<ReplaceRetry<'r>>>,
+    retry: bool,
     build: &inspect::Build<'_, P>,
-) -> Result<(NullUpdatePlan, Vec<P>), FastRelinkMiss> {
+) -> Result<(NullUpdatePlan, Vec<P>), Refused<'r>> {
     let output = cache.output_path().ok_or(FastRelinkMiss::CacheDisabled)?;
     // A changed input of a link that ran LTO is never patched: a native edit
     // can change what the plugin kept, inlined or internalized.
-    let refuse: &inspect::Build<'_, P> = &|_, _, _, _, _| Err(FastRelinkMiss::NullOnly);
-    let build = if manifest.null_only { refuse } else { build };
-    if reads.requires_patch_entry
-        && bald_elf_archive_patch::resize::rejects_before_output(
-            loaded,
-            manifest.rename.is_some(),
-            manifest.files.iter().map(|f| (f.cache_path, f.disk_path.as_ref(), f.size)),
-        )
-    {
-        return Err(FastRelinkMiss::InputProofFailed);
+    let reads = inspect::Reads { null_only: manifest.null_only, ..reads };
+    if rejects_before_output(reads, loaded, &manifest) {
+        return Err(FastRelinkMiss::InputProofFailed.into());
     }
     let output_restored = prove_output(par, cache, loaded, output)?;
-    if let Some(proof) = reads.fixed_macho_inputs {
-        proof.output_proven();
-    }
-    let candidates = stat_sweep::sweep(
+    report_output(reads);
+    let candidates = bald_fast_relink_sweep::sweep(
         par,
         &manifest,
         reads.fixed_macho_inputs.is_some_and(|p| p.fixed_objects()),
         (reads.requires_patch_entry && !loaded.incremental).then_some(loaded),
     )
     .ok_or(FastRelinkMiss::InputProofFailed)?;
-    if let Some(proof) = reads.fixed_macho_inputs
-        && candidates.iter().any(|candidate| candidate.kind == CandidateKind::SizeChanged)
-    {
-        proof.resized();
-    }
+    report_resized(reads, &candidates);
     let file_count = manifest.files.len();
     let inspected = { inspect::inspect(par, loaded, &candidates, file_count, manifest.rename.is_some(), reads, build) };
     let inspection = match inspected {
         Ok(inspection) => inspection,
         Err(miss) => {
-            // The command, output, missing paths and all other inputs passed this sweep.
-            // Only the one failed input still needs the replacement backend's read proof.
-            if miss == FastRelinkMiss::PatchProofFailed
+            let keep = retry
+                && miss == FastRelinkMiss::PatchProofFailed
                 && loaded.incremental
                 && !manifest.null_only
-                && manifest.rename.is_none()
-                && let (Some(slot), [candidate]) = (retry, candidates.as_slice())
-                && candidate.observed.is_some()
-            {
-                *slot = Some(ReplaceRetry::new(
-                    cache,
-                    loaded,
-                    candidate,
-                    file_count,
-                    manifest.warnings.clone(),
-                    output_restored,
-                ));
-            }
-            return Err(miss);
+                && manifest.rename.is_none();
+            let read = if keep {
+                kept_read(cache, loaded, &candidates, file_count, &manifest.warnings, output_restored)
+            } else {
+                None
+            };
+            return Err(Refused { miss, read });
         }
     };
     let plan = NullUpdatePlan::new(
@@ -380,6 +389,56 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
         manifest.warnings.iter().map(|&text| text.to_owned()).collect(),
     );
     Ok((plan, inspection.patch_files))
+}
+
+/// Why no patch was made, and the one candidate that the re-placing patch may still prove.
+struct Refused<'r> {
+    miss: FastRelinkMiss,
+    read: Option<ReplaceRetry<'r>>,
+}
+
+impl From<FastRelinkMiss> for Refused<'_> {
+    fn from(miss: FastRelinkMiss) -> Self {
+        Self { miss, read: None }
+    }
+}
+
+fn rejects_before_output(reads: inspect::Reads, loaded: &Loaded<'_>, manifest: &InputManifest<'_>) -> bool {
+    reads.requires_patch_entry
+        && bald_elf_archive_patch::resize::rejects_before_output(
+            loaded,
+            manifest.rename.is_some(),
+            manifest.files.iter().map(|f| (f.cache_path, f.disk_path.as_ref(), f.size)),
+        )
+}
+
+fn report_output(reads: inspect::Reads) {
+    if let Some(proof) = reads.fixed_macho_inputs {
+        proof.output_proven();
+    }
+}
+
+fn report_resized(reads: inspect::Reads, candidates: &[Candidate<'_, '_>]) {
+    if let Some(proof) = reads.fixed_macho_inputs
+        && candidates.iter().any(|candidate| candidate.kind == CandidateKind::SizeChanged)
+    {
+        proof.resized();
+    }
+}
+
+/// The one candidate whose patch failed. The command, output, missing paths and all other inputs
+/// passed this sweep, so the re-placing patch only has to prove that read again.
+fn kept_read<'data: 'r, 'link: 'r, 'r>(
+    cache: CacheRead<'link>,
+    loaded: &'link Loaded<'link>,
+    candidates: &[Candidate<'_, 'data>],
+    file_count: usize,
+    warnings: &[&'data str],
+    output_restored: bool,
+) -> Option<ReplaceRetry<'r>> {
+    let [candidate] = candidates else { return None };
+    candidate.observed?;
+    Some(ReplaceRetry::new(cache, loaded, candidate, file_count, warnings.to_vec(), output_restored))
 }
 
 /// Prove that `output` holds what the cached link left there, and say whether a copy of it was put

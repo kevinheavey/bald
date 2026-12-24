@@ -733,7 +733,7 @@ The suite replaced 379 Kani harnesses:
   saved in a replacement record read back in order, for any number and length (Kani
   checked two short ones). The reader accepts nothing but the empty trailer and what
   the writer makes.
-- [RelinkRecord, RelinkJoin and RelinkOptions](link-cache.md#when-a-patch-may-be-tried): what Bald has checked of the
+- [RelinkRecord, RelinkInspect, RelinkSweep, RelinkManifest, RelinkJoin and RelinkOptions](link-cache.md#when-a-patch-may-be-tried): what Bald has checked of the
   command, output, inputs and options when it patches an earlier ELF output.
 - [ImageSame](../verification/aeneas/ImageSame.lean): the incremental PE route's `same` says
   whether two images have equal bytes, for any division among [threads](#parallel-code).

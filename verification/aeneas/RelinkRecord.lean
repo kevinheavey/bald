@@ -187,9 +187,9 @@ theorem digest_known {par loaded path keep}
         exact .inl ⟨_,digest,run⟩
     · exact .inr ⟨recorded,decoded,by simpa [no] using known⟩
 
-private theorem judged {check size time} (run : stat_sweep.judge check size time = ok .Unchanged) :
+private theorem judged {check size time} (run : bald_fast_relink_sweep.judge check size time = ok .Unchanged) :
     size = check.size ∧ time = ⟨check.mtime_ns,check.stamp⟩ ∧
-      (check.renamed = true → stat_sweep.renamed_unit check = ok true) := by
+      (check.renamed = true → bald_fast_relink_sweep.renamed_unit check = ok true) := by
   have same {found} (run : bald_input_name.NoteTime.Insts.CoreCmpPartialEqNoteTime.eq time found = ok true) :
       time = found := by
     unfold bald_input_name.NoteTime.Insts.CoreCmpPartialEqNoteTime.eq at run
@@ -199,7 +199,7 @@ private theorem judged {check size time} (run : stat_sweep.judge check size time
       cases found
       simp_all
     · simp at run
-  unfold stat_sweep.judge at run
+  unfold bald_fast_relink_sweep.judge at run
   obtain ⟨_,run⟩ | ⟨equal,run⟩ := tested run
   · simp at run
   refine ⟨by simpa [UScalar.eq_equiv] using equal,?_⟩
@@ -224,11 +224,11 @@ private theorem swept {check stat size identity seen s}
     (run : (do
       let p ← std.path.Path.new Str.Insts.CoreConvertAsRefOsStr s
       let time ← bald_input_generation_note.path_note p stat
-      let verdict ← stat_sweep.judge check size time
+      let verdict ← bald_fast_relink_sweep.judge check size time
       ok (some (verdict,some identity))) =
-        ok (some (stat_sweep.FileVerdict.Unchanged,(seen : Option bald_input_name.MetadataIdentity)))) :
+        ok (some (bald_fast_relink_sweep.FileVerdict.Unchanged,(seen : Option bald_input_name.MetadataIdentity)))) :
     size = check.size ∧ (∃ named, bald_input_generation_note.path_note named stat =
-      ok ⟨check.mtime_ns,check.stamp⟩) ∧ (check.renamed = true → stat_sweep.renamed_unit check = ok true) := by
+      ok ⟨check.mtime_ns,check.stamp⟩) ∧ (check.renamed = true → bald_fast_relink_sweep.renamed_unit check = ok true) := by
   peel run with p made
   peel run with time noted
   peel run with verdict judge
@@ -238,7 +238,7 @@ private theorem swept {check stat size identity seen s}
 
 /-- What the sweep takes for unchanged, by a look at its size and times alone. -/
 theorem input_known {check fixed elf seen}
-    (run : stat_sweep.file_verdict check fixed elf = ok (some (.Unchanged,seen))) :
+    (run : bald_fast_relink_sweep.file_verdict check fixed elf = ok (some (.Unchanged,seen))) :
     (∃ size, bald_input_cache_notes.directory.SIZE = ok size ∧ check.size = size ∧ check.renamed = false ∧
       ∃ text path listing, alloc.borrow.Cow.deref Str.Insts.AllocBorrowToOwnedString check.disk_path = ok text ∧
         std.path.Path.new Str.Insts.CoreConvertAsRefOsStr text = ok path ∧
@@ -250,12 +250,12 @@ theorem input_known {check fixed elf seen}
       std.fs.Metadata.is_file stat = ok true ∧ bald_input_cache_io.stat_id stat = ok identity ∧
       identity.size = check.size ∧
       bald_input_generation_note.path_note named stat = ok ⟨check.mtime_ns,check.stamp⟩ ∧
-      (check.renamed = true → stat_sweep.renamed_unit check = ok true) := by
-  unfold stat_sweep.file_verdict at run
+      (check.renamed = true → bald_fast_relink_sweep.renamed_unit check = ok true) := by
+  unfold bald_fast_relink_sweep.file_verdict at run
   peel run with size marker
   obtain ⟨here,run⟩ | ⟨_,run⟩ := tested run
   · refine .inl ⟨size,marker,here,?_⟩
-    unfold stat_sweep.directory_verdict at run
+    unfold bald_fast_relink_sweep.directory_verdict at run
     peel run with path spelled
     peel run with named converted
     peel run with found listed
@@ -291,7 +291,7 @@ theorem input_known {check fixed elf seen}
       case' inr => simp at run
       peel run with identity known
       have found : identity.size = check.size ∧ (∃ named, bald_input_generation_note.path_note named stat =
-          ok ⟨check.mtime_ns,check.stamp⟩) ∧ (check.renamed = true → stat_sweep.renamed_unit check = ok true) := by
+          ok ⟨check.mtime_ns,check.stamp⟩) ∧ (check.renamed = true → bald_fast_relink_sweep.renamed_unit check = ok true) := by
         obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run
         · obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run
           · obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run

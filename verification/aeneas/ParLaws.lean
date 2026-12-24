@@ -221,37 +221,39 @@ theorem each_join {f : α → Result β} : ∀ {xs ys : List α} {a b : List β}
     | vis e k => simp [head] at one
     | div => simp [head] at one
 
+/-- What runs of items were mapped to, together. -/
+theorem mapRuns_each {f : α → Result β} : ∀ (r : Runs α) (n : Nat) (r' : Runs β),
+    r.mapRuns (fun _ => each f) n = ok r' → each f r.items = ok r'.items := by
+  intro r
+  induction r with
+  | one xs =>
+    intro n r' run
+    simp only [Runs.mapRuns] at run
+    cases one : each f xs using Result.cases with
+    | ret ys =>
+      obtain rfl : Runs.one ys = r' := by simpa [one] using run
+      exact one
+    | vis e k => simp [one] at run
+    | div => simp [one] at run
+  | two l r il ir =>
+    intro n r' run
+    simp only [Runs.mapRuns] at run
+    cases one : l.mapRuns (fun _ => each f) n using Result.cases with
+    | ret a =>
+      cases two : r.mapRuns (fun _ => each f) (n + l.items.length) using Result.cases with
+      | ret b =>
+        obtain rfl : Runs.two a b = r' := by simpa [one,two] using run
+        exact each_join (il _ _ one) (ir _ _ two)
+      | vis e k => simp [one,two] at run
+      | div => simp [one,two] at run
+    | vis e k => simp [one] at run
+    | div => simp [one] at run
+
 /-- If a mapped iterator has a result, the closure returned for each item. -/
 theorem collect_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (h : Gives inst i xs)
     (fn : core.ops.function.Fn F Item R) (f : F) {v : alloc.vec.Vec R}
     (ran : collect.default (rayon.iter.map.Map.Insts.RayonIterParallelIterator inst fn)
       (alloc.vec.Vec.Insts.RayonIterFromParallelIterator R) ⟨i,f⟩ = ok v) : each (fn.call f) xs = ok v.val := by
-  have back : ∀ (r : Runs Item) (n : Nat) (r' : Runs R), r.mapRuns (fun _ => each (fn.call f)) n = ok r' →
-      each (fn.call f) r.items = ok r'.items := by
-    intro r
-    induction r with
-    | one xs =>
-      intro n r' run
-      simp only [Runs.mapRuns] at run
-      cases one : each (fn.call f) xs using Result.cases with
-      | ret ys =>
-        obtain rfl : Runs.one ys = r' := by simpa [one] using run
-        exact one
-      | vis e k => simp [one] at run
-      | div => simp [one] at run
-    | two l r il ir =>
-      intro n r' run
-      simp only [Runs.mapRuns] at run
-      cases one : l.mapRuns (fun _ => each (fn.call f)) n using Result.cases with
-      | ret a =>
-        cases two : r.mapRuns (fun _ => each (fn.call f)) (n + l.items.length) using Result.cases with
-        | ret b =>
-          obtain rfl : Runs.two a b = r' := by simpa [one,two] using run
-          exact each_join (il _ _ one) (ir _ _ two)
-        | vis e k => simp [one,two] at run
-        | div => simp [one,two] at run
-      | vis e k => simp [one] at run
-      | div => simp [one] at run
   obtain ⟨r,drive,rfl⟩ := h
   simp only [collect.default,rayon.iter.map.Map.Insts.RayonIterParallelIterator,drive,bind_ok,Items.mapRuns] at ran
   cases one : r.runs.mapRuns (fun _ => each (fn.call f)) 0 using Result.cases with
@@ -265,7 +267,7 @@ theorem collect_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} 
         rw [← this]; simp
       · simp at made
     rw [this]
-    exact back _ _ _ one
+    exact mapRuns_each _ _ _ one
   | vis e k => simp [one] at ran
   | div => simp [one] at ran
 
