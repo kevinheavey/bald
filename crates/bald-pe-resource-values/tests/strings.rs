@@ -27,3 +27,23 @@ fn disjoint_and_identical_unicode_slots_merge_but_conflicts_fail() {
     assert!(merge_strings(&a, &[0; 34]).is_none());
     assert!(merge_strings(&a, &[255; 32]).is_none());
 }
+
+#[test]
+fn gnu_names_merge_with_the_first_spelling_in_another_case() {
+    use bald_pe_resource_values::names::{GnuNames, Name};
+    let string = |text: &str| Name::String(text.encode_utf16().collect());
+    let mut names = GnuNames::default();
+    for (name, merged) in [
+        ("Icon", "Icon"),
+        ("ICON", "Icon"),
+        ("icons", "icons"),
+        ("Ärger", "Ärger"),
+        ("ärger", "Ärger"),
+        ("icon", "Icon"),
+    ] {
+        assert!(names.merged(string(name)) == string(merged), "{name}");
+    }
+    assert!(names.merged(Name::Id(7)) == Name::Id(7));
+    // An unpaired surrogate is no character, and stays as it is.
+    assert!(names.merged(Name::String(vec![0xd800])) == Name::String(vec![0xd800]));
+}
