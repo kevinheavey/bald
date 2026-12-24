@@ -4,6 +4,7 @@ use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_elf_map::MapLayout;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, SectionId};
 use bald_resolve_types::{Definition, Resolution};
+use rustc_hash::FxHashSet;
 
 pub(crate) fn candidates(resolution: &Resolution<'_>, elf: &ElfArgs) -> Vec<GlobalId> {
     resolution
@@ -28,14 +29,21 @@ pub(crate) fn check(
     layout: MapLayout<'_, '_>,
     candidates: &[GlobalId],
 ) -> anyhow::Result<()> {
-    for &id in candidates {
-        let name = resolution.globals[id.index()].name();
-        if kept.iter().any(|dso| dso.defs.contains_key(name))
-            || !kept.iter().any(|dso| {
-                dso.refs.iter().any(|reference| reference.name == name && reference.kind == DsoRefKind::Strong)
-            })
-            || !live_reference(files, resolution, layout, id)
-        {
+    let name = |id: GlobalId| resolution.globals[id.index()].name();
+    let undefined: Vec<GlobalId> =
+        (candidates.iter().copied()).filter(|&id| !kept.iter().any(|dso| dso.defs.contains_key(name(id)))).collect();
+    if undefined.is_empty() {
+        return Ok(());
+    }
+    let mut filter = bald_layout_dyn_common::NameFilter::new(undefined.len());
+    undefined.iter().for_each(|&id| filter.insert(name(id)));
+    let referenced: FxHashSet<&[u8]> = (kept.iter().flat_map(|dso| &dso.refs))
+        .filter(|reference| reference.kind == DsoRefKind::Strong && filter.may_contain(reference.name))
+        .map(|reference| reference.name)
+        .collect();
+    for id in undefined {
+        let name = name(id);
+        if !referenced.contains(name) || !live_reference(files, resolution, layout, id) {
             continue;
         }
         let error = format!(

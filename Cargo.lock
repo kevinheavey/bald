@@ -9175,6 +9175,7 @@ dependencies = [
  "bald-byte-search",
  "bald-dso-definitions",
  "bald-dynamic",
+ "bald-elf-abi",
  "bald-elf-hash",
  "bald-elf-types",
  "bald-error",

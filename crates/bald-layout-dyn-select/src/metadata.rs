@@ -1,6 +1,7 @@
 use crate::EffectiveDynamic;
 use bald_dso_first_definition::mention::FirstMentions;
 use bald_input_types::{DsoId, FileRef, GlobalId};
+use bald_layout_dyn_common::undefined;
 use bald_resolve_types::{Definition, DynamicSource, Global, Resolution};
 use rustc_hash::FxHashMap;
 #[expect(clippy::too_many_arguments, reason = "the import tables and the Par the judging runs on")]
@@ -28,12 +29,13 @@ pub(super) fn effective_dynamic(
         import_order.iter().chain(naked_dynamic_imports).copied().filter(|global| first(global)).collect();
     let retained: Vec<_> = retained_dsos.iter().map(|id| &dsos[id.index()]).collect();
     let mentions = FirstMentions::new(par, retained, imports.len(), !options.lld);
-    let judged: Vec<Option<EffectiveDynamic>> = (par.iter(&imports))
+    // The flag marks an LLD import that no library defines.
+    let mut judged: Vec<(Option<EffectiveDynamic>, bool)> = (par.iter(&imports))
         .with_min_len(256)
         .map(|&global_index| {
             let global = &resolution.globals[global_index.index()];
             if !matches!(global.def, Definition::Dynamic { .. } | Definition::WeakUndef | Definition::DeferredUndef) {
-                return None;
+                return (None, false);
             }
             let original = original_metadata(global);
             // LLD binds a weak reference once: one whose library was dropped
@@ -52,20 +54,27 @@ pub(super) fn effective_dynamic(
                 bald_dso_selection_policy::selected_metadata(dsos, global, searched, options.lld)
             };
             let mut selected = EffectiveDynamic { source, sym_type, size };
+            let mut undefined = false;
             if options.lld && selected.source.dso().is_none() {
-                selected.sym_type = bald_layout_dyn_common::undefined::lld_type(
-                    files,
-                    dsos,
-                    resolution,
-                    global_index,
-                    options.order.ranks,
-                );
+                match undefined::provided_type(dsos, global) {
+                    Some(sym_type) => selected.sym_type = sym_type,
+                    None => undefined = true,
+                }
             }
-            (selected != original).then_some(selected)
+            ((selected != original).then_some(selected), undefined)
         })
         .collect();
+    let undefined: Vec<GlobalId> =
+        imports.iter().zip(&judged).filter(|(_, judged)| judged.1).map(|(&id, _)| id).collect();
+    let declared = undefined::declared_types(files, dsos, resolution, &undefined, options.order.ranks);
+    let mut declared = declared.into_iter().peekable();
+    for (&id, judged) in imports.iter().zip(&mut judged) {
+        let Some((_, sym_type)) = declared.next_if(|&(next, _)| next == id) else { continue };
+        let selected = EffectiveDynamic { source: DynamicSource::UNRESOLVED, sym_type, size: 0 };
+        judged.0 = (selected != original_metadata(&resolution.globals[id.index()])).then_some(selected);
+    }
     let mut effective = FxHashMap::default();
-    for (global_index, selected) in imports.into_iter().zip(judged) {
+    for (global_index, (selected, _)) in imports.into_iter().zip(judged) {
         if let Some(selected) = selected {
             effective.insert(global_index, selected);
         }
