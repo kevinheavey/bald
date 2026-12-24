@@ -79,8 +79,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - `-b binary` symbols are `NOTYPE` in both ELF drivers (LLD 23 uses
   `OBJECT`).
 - `.gnu.linkonce.*` deduplicates by name and against a single-member COMDAT
-  group signed with its key (lld does this only for `get_pc_thunk`; bald does
-  it for all).
+  group signed with its key in GNU mode. LLD mode does this only for the
+  `get_pc_thunk.bx` names LLD knows and for uClibc-ng's `__get_pc_thunk_bx`,
+  which both its i386 `crti.o` and `crtn.o` define (LLD 23 cannot link that
+  libc's shared libraries).
 - Split-stack prologues are never rewritten: both ELF drivers link such
   objects as they are, as GNU ld does (supply the runtime). A split function
   calling non-split code with a large frame can overflow its stack segment,
