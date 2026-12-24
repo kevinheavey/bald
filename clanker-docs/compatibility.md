@@ -416,6 +416,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - In both modes `-u _end` (or another image bound, such as `etext`) defines
   the name, and `-E` then exports it. With `-E` alone GNU mode exports `_end`,
   `_edata` and `__bss_start`, as GNU ld does; LLD mode exports none.
+- In GNU mode a GOT reference to a library's weak `environ` imports that name
+  alone. GNU ld also lists the strong alias `__environ` as undefined. Nothing
+  refers to that entry. With a copy relocation all the aliases are exported.
 - An executable's writable pointer to a library object is a symbolic dynamic
   relocation, not a copy; code reaching an object directly still copies it.
 - Deliberate difference: after `--defsym g=v+8`, or `g = v + 8` in a script, `g` moves with a PIE
@@ -1339,6 +1342,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
   and a `__real_foo` reference to `foo`, as native references do.
 - In GNU mode a member of a discarded IR group that no kept input defines is
   answered `UNDEF`, as in GNU ld, and GCC then keeps that copy.
+- With `--wrap=foo`, a bitcode call to a `foo` that is only weakly defined,
+  and no `__wrap_foo` outside of archives, is an undefined symbol. LLD 23
+  links it, as both do for native objects, and the call jumps to address 0.
 - With `--wrap=foo`, an IR `__wrap_foo` that nothing references (no
   reference to `foo`, and in GNU mode none to `__real_foo`, which stands in
   for builtins such as `malloc` GCC's IR does not list) is reported IR-only,
