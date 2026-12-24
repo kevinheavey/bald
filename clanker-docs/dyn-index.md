@@ -53,9 +53,9 @@ that each hash is that of the symbol's own name, or the one that layout stored f
 
 ## Evidence and boundaries
 
-The proofs trust rustc, Charon, Aeneas and the standard library models. The model starts with an ordered suffix. Upstream selection,
-sorting and assignment of aliases to dynamic symbol indices remain
-separate obligations. The model of the writer uses word-valued functions for
+The proofs trust rustc, Charon, Aeneas and the standard library models. The model starts with an ordered suffix.
+[ExportTable](../verification/aeneas/ExportTable.lean) proves the sort and the assignment of aliases to dynamic symbol indices. Which symbols are
+exported is a separate obligation. The model of the writer uses word-valued functions for
 its mutable arrays. `GnuTable` proves the shipped one directly. [DynGnuTable](../verification/DynGnuTable.lean) connects its bytes to
 `HashIndex.readGnu` and `Table.valid`, without this model. The candidate theorem concerns the formed
 table. Byte correspondence to production writes is tested on real files.

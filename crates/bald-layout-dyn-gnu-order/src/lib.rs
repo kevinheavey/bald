@@ -43,9 +43,7 @@ pub struct DynsymTables<'a> {
 pub fn order(par: &Par, tables: DynsymTables<'_>, gnu_hash_emitted: bool, sysv_hash_emitted: bool) {
     let DynsymTables { dynstr, dynsyms, name_offsets, hashes, map, aliases, versym, symoffset } = tables;
     let globals = dynsyms.len();
-    for (position, alias) in aliases.iter_mut().enumerate() {
-        alias.index = DynamicSymbolId::from_usize_unchecked(globals + 1 + position);
-    }
+    number_aliases(aliases, globals + 1);
     let first = symoffset.index() - 1;
     let hashed = globals - first + aliases.len();
     let shape = GnuHashShape::new(hashed as u32, 32);
@@ -53,77 +51,107 @@ pub fn order(par: &Par, tables: DynsymTables<'_>, gnu_hash_emitted: bool, sysv_h
         return;
     }
     if hashes.is_empty() {
-        let name_hashes = |offset: DynStringOffset| {
-            let name = &dynstr[offset.index()..];
-            DynamicSymbolHash::from((if sysv_hash_emitted { elf_hash_cstr(name) } else { 0 }, gnu_hash_cstr(name)))
-        };
-        *hashes = (par.iter(&**name_offsets).copied())
-            .chain(par.iter(&*aliases).map(|alias| alias.name))
-            .map(name_hashes)
-            .collect();
+        *hashes = name_hashes(par, dynstr, name_offsets, aliases, sysv_hash_emitted);
     }
-    let buckets: Vec<u32> = par.iter(&hashes[first..first + hashed]).map(|hash| hash.gnu % shape.nbucket).collect();
+    let buckets = buckets_of(par, &hashes[first..first + hashed], shape.nbucket);
     if buckets.is_sorted() {
         return;
     }
-    let entries = bucket_order(par, &buckets, shape.nbucket);
-
     // Renumber and gather every table in the new order; each slot depends
     // only on `entries`.
-    let tail_globals = globals - first;
-    let index_of = |k: usize| DynamicSymbolId::from_usize_unchecked(first + 1 + k);
-    match map.dense_mut() {
-        Some(dense) if rayon::current_num_threads() == 1 => {
-            for (k, &position) in entries.iter().enumerate() {
-                if let Some(&global) = old_global(dynsyms, first, tail_globals, position) {
-                    dense[global.index()] = index_of(k);
-                }
-            }
-        }
-        Some(dense) => {
-            let dense = SharedMut::new(dense);
-            par.iter(&entries).enumerate().for_each(|(k, &position)| {
-                if let Some(&global) = old_global(dynsyms, first, tail_globals, position) {
-                    assert!(global.index() < dense.len());
-                    // SAFETY: in bounds (checked above), and `.dynsym`
-                    // lists each global once, so no two writers share a slot.
-                    unsafe { dense.write(global.index(), index_of(k)) };
-                }
-            });
-        }
-        None => {
-            for (k, &position) in entries.iter().enumerate() {
-                if let Some(&global) = old_global(dynsyms, first, tail_globals, position) {
-                    map.insert(global, index_of(k));
-                }
-            }
-        }
-    }
+    let entries = bucket_order(par, &buckets, shape.nbucket);
+    renumber(par, map, &dynsyms[first..], first + 1, &entries);
     permute(par, hashes, first, &entries);
     if !versym.is_empty() {
         permute(par, versym, first + 1, &entries);
     }
-    if aliases.is_empty() {
-        // Every hashed symbol is a global: permute their tails directly.
-        permute(par, dynsyms, first, &entries);
-        permute(par, name_offsets, first, &entries);
+    // A few copy aliases may sit among the globals: take them out of the order,
+    // then permute the globals' tails by what remains.
+    let kept = if aliases.is_empty() { entries } else { move_aliases(aliases, &entries, globals - first, first + 1) };
+    permute(par, dynsyms, first, &kept);
+    permute(par, name_offsets, first, &kept);
+}
+
+/// Give the aliases consecutive rows from `row`.
+#[expect(clippy::needless_range_loop, reason = "the Lean proof reads the loop by index")]
+fn number_aliases(aliases: &mut [CopyAlias], row: usize) {
+    for position in 0..aliases.len() {
+        aliases[position].index = DynamicSymbolId::from_usize_unchecked(row + position);
+    }
+}
+
+/// The hashes of all names, first those of the globals and then those of the aliases.
+fn name_hashes(
+    par: &Par,
+    dynstr: &[u8],
+    name_offsets: &[DynStringOffset],
+    aliases: &[CopyAlias],
+    sysv_hash_emitted: bool,
+) -> Vec<DynamicSymbolHash> {
+    (par.iter(name_offsets).copied())
+        .chain(par.iter(aliases).map(|alias| alias.name))
+        .map(|offset| name_hash(&dynstr[offset.index()..], sysv_hash_emitted))
+        .collect()
+}
+
+/// The hashes of the string at the start of `name`.
+fn name_hash(name: &[u8], sysv_hash_emitted: bool) -> DynamicSymbolHash {
+    DynamicSymbolHash { elf: if sysv_hash_emitted { elf_hash_cstr(name) } else { 0 }, gnu: gnu_hash_cstr(name) }
+}
+
+fn buckets_of(par: &Par, hashes: &[DynamicSymbolHash], nbucket: u32) -> Vec<u32> {
+    par.iter(hashes).map(|hash| hash.gnu % nbucket).collect()
+}
+
+/// Give each global of the tail its new row, the first of which is `row`.
+/// Positions after `tail` are copy aliases.
+fn renumber(par: &Par, map: &mut DynsymMap, tail: &[GlobalId], row: usize, entries: &[u32]) {
+    if let Some(dense) = map.dense_mut() {
+        renumber_dense(par, dense, tail, row, entries);
         return;
     }
-    // A few copy aliases sit among the globals: take them out of the order,
-    // then permute the globals' tails by what remains.
-    let old_aliases = aliases.to_vec();
-    let mut moved = aliases.iter_mut();
-    let mut global_entries = Vec::with_capacity(tail_globals);
     for (k, &position) in entries.iter().enumerate() {
-        if (position as usize) < tail_globals {
-            global_entries.push(position);
-        } else if let Some(alias) = moved.next() {
-            *alias = old_aliases[position as usize - tail_globals];
-            alias.index = index_of(k);
+        if let Some(&global) = tail.get(position as usize) {
+            map.insert(global, DynamicSymbolId::from_usize_unchecked(row + k));
         }
     }
-    permute(par, dynsyms, first, &global_entries);
-    permute(par, name_offsets, first, &global_entries);
+}
+
+/// The Lean proofs have a model of this function, which goes through the entries in order.
+fn renumber_dense(par: &Par, dense: &mut [DynamicSymbolId], tail: &[GlobalId], row: usize, entries: &[u32]) {
+    let dense = SharedMut::new(dense);
+    let renumber = |(k, &position): (usize, &u32)| {
+        if let Some(&global) = tail.get(position as usize) {
+            assert!(global.index() < dense.len());
+            // SAFETY: in bounds (checked above), and `.dynsym`
+            // lists each global once, so no two writers share a slot.
+            unsafe { dense.write(global.index(), DynamicSymbolId::from_usize_unchecked(row + k)) };
+        }
+    };
+    if rayon::current_num_threads() == 1 {
+        entries.iter().enumerate().for_each(renumber);
+    } else {
+        par.iter(entries).enumerate().for_each(renumber);
+    }
+}
+
+/// Move each alias to its place in the order, and return the entries of the
+/// globals. Positions from `globals` on are aliases, and `row` is the first row.
+fn move_aliases(aliases: &mut [CopyAlias], entries: &[u32], globals: usize, row: usize) -> Vec<u32> {
+    let old = aliases.to_vec();
+    let mut moved = 0;
+    let mut kept = Vec::with_capacity(globals);
+    for (k, &position) in entries.iter().enumerate() {
+        if (position as usize) < globals {
+            kept.push(position);
+        } else {
+            let mut alias = old[position as usize - globals];
+            alias.index = DynamicSymbolId::from_usize_unchecked(row + k);
+            aliases[moved] = alias;
+            moved += 1;
+        }
+    }
+    kept
 }
 
 /// Reorder `table` from `start` so that slot `start + k` holds the old
@@ -140,18 +168,14 @@ fn permute<T: Copy + Send + Sync>(par: &Par, table: &mut Vec<T>, start: usize, e
     *table = new;
 }
 
-/// The global at hashed-tail `position` before the reorder, unless the
-/// position is a copy alias.
-fn old_global(dynsyms: &[GlobalId], first: usize, tail_globals: usize, position: u32) -> Option<&GlobalId> {
-    ((position as usize) < tail_globals).then(|| &dynsyms[first + position as usize])
-}
+/// How many symbols one worker sorts at a time.
+const RUN: usize = 1 << 14;
 
 /// The positions `0..buckets.len()` stably sorted by bucket, linear in
 /// their number: a counting sort over coarse bucket groups, in parallel
 /// over runs of positions, then one by bucket within each group.
 fn bucket_order(par: &Par, buckets: &[u32], nbucket: u32) -> Vec<u32> {
     const GROUP_BITS: u32 = 8;
-    const RUN: usize = 1 << 14;
     let bucket_bits = u32::BITS - nbucket.saturating_sub(1).leading_zeros();
     let shift = bucket_bits.saturating_sub(GROUP_BITS);
     let groups = (nbucket.saturating_sub(1) >> shift) as usize + 1;
@@ -160,22 +184,34 @@ fn bucket_order(par: &Par, buckets: &[u32], nbucket: u32) -> Vec<u32> {
     let mut cursors: Vec<Vec<u32>> = (par.chunks(buckets, RUN)).map(|run| group_counts(run, shift, groups)).collect();
     let mut group_ends = Vec::with_capacity(groups);
     prefix_groups(&mut cursors, groups, &mut group_ends);
+    let mut grouped = scatter(par, buckets, cursors, shift);
+    // With no low bucket bits left, the stable coarse scatter is final.
+    if shift != 0 {
+        // Within a group positions ascend; order them by bucket, stably.
+        order_groups(par, &mut grouped, &group_ends, buckets, shift);
+    }
+    grouped
+}
+
+/// The positions of `buckets`, each where the cursors of its run put it.
+/// The Lean proofs have a model of this function, which goes through the runs in order.
+fn scatter(par: &Par, buckets: &[u32], mut cursors: Vec<Vec<u32>>, shift: u32) -> Vec<u32> {
     let grouped = bytemuck::allocation::zeroed_vec::<AtomicU32>(buckets.len());
     (par.chunks(buckets, RUN).zip(&mut cursors).enumerate()).for_each(|(index, (run, cursor))| {
         scatter_run(run, cursor, shift, index * RUN, &mut |slot, position| {
             grouped[slot].store(position, Ordering::Relaxed);
         });
     });
-    let mut grouped: Vec<u32> = grouped.into_iter().map(AtomicU32::into_inner).collect();
-    // With no low bucket bits left, the stable coarse scatter is final.
-    if shift == 0 {
-        return grouped;
-    }
-    // Within a group positions ascend; order them by bucket, stably.
-    let mut slices = Vec::with_capacity(groups);
-    let mut rest = grouped.as_mut_slice();
+    grouped.into_iter().map(AtomicU32::into_inner).collect()
+}
+
+/// Sort each group by its low bucket bits.
+/// The Lean proofs have a model of this function, which goes through the groups in order.
+fn order_groups(par: &Par, grouped: &mut [u32], group_ends: &[usize], buckets: &[u32], shift: u32) {
+    let mut slices = Vec::with_capacity(group_ends.len());
+    let mut rest = grouped;
     let mut start = 0;
-    for &end in &group_ends {
+    for &end in group_ends {
         let (group, tail) = rest.split_at_mut(end - start);
         slices.push(group);
         rest = tail;
@@ -184,7 +220,6 @@ fn bucket_order(par: &Par, buckets: &[u32], nbucket: u32) -> Vec<u32> {
     (par.into_iter(slices).enumerate()).for_each(|(group, positions)| {
         fine_order(positions, buckets, group, shift);
     });
-    grouped
 }
 
 #[inline(always)]

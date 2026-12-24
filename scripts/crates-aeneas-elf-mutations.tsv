@@ -357,6 +357,12 @@ LAY2	layout-dyn-gnu-order	src/lib.rs	(start + offset) as u32	(start + (offset & 
 OrderCounts	layout-dyn-gnu-order	src/lib.rs	for &bucket in run {	for &bucket in &run[1..] {	some [1, 2]	some [0, 2]	ExportOrder	counts_exact
 OrderEnds	layout-dyn-gnu-order	src/lib.rs	next += count;	next = next.max(count);	some [2, 4]	some [2, 2]	ExportOrder	prefixes_exact
 OrderLow	layout-dyn-gnu-order	src/lib.rs	starts[bucket] += starts[bucket - 1];	starts[bucket] += starts[0];	some [1, 0, 2]	some [2, 0, 2]	ExportOrder	fine_exact
+MovedGlobals	layout-dyn-gnu-order	src/lib.rs	permute(par, dynsyms, first, &kept);	permute(par, dynsyms, first, &kept[1..]);	some [10, 12, 14, 16, 11, 13, 15, 17, 18]	some [10, 14, 16, 11, 13, 15, 17, 18, 18]	ExportTable	ordered
+MovedVersions	layout-dyn-gnu-order	src/lib.rs	permute(par, versym, first + 1, &entries);	permute(par, versym, first, &entries);	some [0, 1, 3, 5, 7, 10, 2, 4, 6, 8, 9]	some [0, 2, 4, 6, 9, 1, 3, 5, 7, 8, 10]	ExportTable	ordered
+MovedAlias	layout-dyn-gnu-order	src/lib.rs	alias.index = DynamicSymbolId::from_usize_unchecked(row + k);	alias.index = DynamicSymbolId::from_usize_unchecked(row + k.min(moved));	some [(5, 30)]	some [(2, 30)]	ExportRows	aliases_moved
+MovedRows	layout-dyn-gnu-order	src/lib.rs	map.insert(global, DynamicSymbolId::from_usize_unchecked(row + k));	map.insert(global, DynamicSymbolId::from_usize_unchecked(row + k.min(position as usize)));	some [(12, 2), (14, 3), (16, 4), (11, 6), (13, 7), (15, 8), (17, 9), (18, 10)]	some [(12, 2), (14, 3), (16, 4), (11, 2), (13, 4), (15, 6), (17, 8), (18, 9)]	ExportRows	renumbered
+SortedPositions	layout-dyn-gnu-order	src/lib.rs	prefix_groups(&mut cursors, groups, &mut group_ends);	prefix_groups(&mut cursors, groups - 1, &mut group_ends);	some [0, 1, 2]	some [0, 2, 0]	SortedExports	sorted
+NameHashes	layout-dyn-gnu-order	src/lib.rs	{ elf_hash_cstr(name) } else { 0 }	{ 0 } else { elf_hash_cstr(name) }	some (97, 177670)	some (0, 177670)	ExportTable	hash_of
 SymbolTls	input-elf32	elf-abi:src/lib.rs	s.st_info & 0xf == 6 && (	s.st_info & 0xf == 1 && (	(some 4294967295, none)	(none, some 4294967295)	SymbolRecords	narrow_exact
 SymbolFields	input-elf32	src/lib.rs	u16_at::<BE, 14>(e)?	u16_at::<BE, 12>(e)?	some [50462976, 117835012, 185207048, 3854]	some [50462976, 117835012, 185207048, 3340]	SymbolRecords	widened_exact
 SectionLoaded	input-decompress	src/sections.rs	flags & (SHF_ALLOC | SHF_COMPRESSED) == SHF_ALLOC	flags & SHF_ALLOC == SHF_ALLOC	some [false, true, false, false]	some [false, true, false, true]	SectionKept	kept_exact
@@ -724,6 +730,8 @@ TagFlags	output-dyn-tags	src/lib.rs	push(entries, DT_FLAGS_1, sections.dt_flags_
 TagEnd	output-dyn-tags	src/lib.rs	entries.resize(sections.dyn_count as usize,	entries.resize(sections.dyn_count as usize + 1,	(30, 4)	(31, 5)	DynamicTags	listed
 NameHash	elf-hash	src/lib.rs	return gnu_hash_tail(h, bytes);	return gnu_hash_tail(h + 1, bytes);	some 359345080	some 1650813049	DynHashRefines	string
 HashShape	elf-hash	src/lib.rs	nbucket: (symbols / 4).max(1)	nbucket: (symbols / 8).max(1)	some (25, 32)	some (12, 32)	DynHashRefines	dimensions
+SysvName	elf-hash	src/lib.rs	h = (h << 4).wrapping_add(u32::from(b));	h = (h << 3).wrapping_add(u32::from(b));	some 125371814	some 4198790	SysvHash	cstr
+SysvWhole	elf-hash	src/lib.rs	h = (h << 4).wrapping_add(b as u32);	h = (h << 3).wrapping_add(b as u32);	some 151363953	some 287121	SysvHash	whole
 SymbolHash	output-dyn-meta	src/lib.rs	index.checked_sub(1)	index.checked_sub(2)	[some 4, some 177670]	[some 2, some 177670]	HashNames	named
 LibraryWeak	dynamic	dso-definitions:src/lib.rs	weak: sym.binding() == STB_WEAK	weak: sym.binding() != STB_WEAK	some true	some false	DsoRecords	filled_ok
 MapSettled	dynamic	dso-definitions:src/lib.rs	if !versioned && current.weak && !entry.weak {	if versioned && current.weak && !entry.weak {	some (some 1)	some (some 2)	DsoRecords	bind_all_ok
