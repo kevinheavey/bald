@@ -35,6 +35,10 @@ def gnu_fault(args, row):
     # For a name that an option lets it leave undefined, it can compute an address that moves with the image.
     if "--unresolved-symbols=ignore-all" in args and re.match("(differs|unknown) gnu:", row):
         return True
+    # With late binding, it can leave empty relocations in the table for the PLT. glibc does not start such a program:
+    # "unexpected PLT reloc type 0x00".
+    if "now" not in args and row == "differs gnu: written words":
+        return True
     # It keeps a PLT entry that nothing uses, whose name nothing in the link defines.
     return row == "unknown gnu: nothing provides `__tls_get_addr'"
 
