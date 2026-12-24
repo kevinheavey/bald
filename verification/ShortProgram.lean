@@ -785,8 +785,8 @@ def Links (b : ByteArray) (c : Request) : Prop := Loads c.moves b ∧ Single x �
   if c.moves then Entries b ∧ ∃ l : Layout, ∀ bias, bias % 2^21 = 0 → bias ≤ 2^46 → Program x (.moved b bias) (l.shift bias) c
   else ∃ l : Layout, Program x (.fixed b l.choices) l c
 
-/-- The file is a correct program for the words of a linker's command, given what each path holds. -/
+/-- The file is a correct program for the words of a linker's command without shared libraries, given what each path holds. -/
 def Correct (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=
-  ∃ x c, Command.inputs files words = some (x,c) ∧ Links x b c
+  ∃ x c, Command.inputs files words = some (x,c) ∧ (∀ o ∈ x, num o.bytes 16 2 ≠ 3) ∧ Links x b c
 
 end Short

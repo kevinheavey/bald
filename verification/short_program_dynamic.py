@@ -363,6 +363,42 @@ def library_damage(path):
     yield "another offset in the block", d.change(d.number(module[0]+16, module[4]+4))
 
 
+def other_damage(path):
+    """Faults that need a file with more tables."""
+    d = Dynamic(path)
+    b = d.b
+    if 4 in d.at:
+        t, i = position(b, d.tag(4)), d.names.index("plain")
+        buckets, = struct.unpack_from("<I", b, t)
+        # The row before it in its bucket, or the bucket, no longer leads to the row.
+        links = [t+8+4*k for k in range(buckets+d.count())]
+        yield "a name less in one of two tables", d.change(*((p, b[t+8+4*(buckets+i):][:4]) for p in links if struct.unpack_from("<I", b, p)[0] == i))
+    if any(e[2] == 18 for e in d.entries()):
+        yield "no word about its thread-local variables", d.change(d.number(d.at[30][0]+8, d.tag(30) & ~16))
+
+
+def packed_damage(path):
+    d = Dynamic(path)
+    b = d.b
+    # The loader has to know packed relocations. No name goes with this version.
+    p = position(b, d.tag(0x6ffffffe))
+    while d.text(struct.unpack_from("<I", b, p+4)[0]) != "libc.so.6":
+        p += struct.unpack_from("<I", b, p+12)[0]
+    q = p+struct.unpack_from("<I", b, p+8)[0]
+    while d.text(struct.unpack_from("<I", b, q+8)[0]) != "GLIBC_ABI_DT_RELR":
+        q += struct.unpack_from("<I", b, q+12)[0]
+    yield "a version that no library has", d.change(d.number(q, 7, "<I"))
+
+
+def writable_damage(path):
+    """The call of an optional name that is missing never runs, so only the loader sees its word."""
+    d = Dynamic(path)
+    if "missing" in d.names:
+        e = d.entry(7, "missing")
+        code = next(h for h in segments_of(d.b) if h[2] & 1)
+        yield "a word in the code", d.change(d.number(e[0], code[4]+code[6]))
+
+
 # Each way to compile and link the program, with what its name stands for.
 WAYS = {
     "pie": (["-fPIE"], []),
@@ -379,6 +415,12 @@ def part_loader(test, d):
     for name, (flags, options) in WAYS.items():
         for path, _ in links.program(name, *options, flags=flags).values():
             process(test.main, path)
+
+
+# What is about the file. The others are about the command, or about the choices that the search makes.
+CLAUSES = set("""fits visible orders.known orders.plain orders.apart orders.writable orders.counted orders.sizes orders.directory
+requests.loader requests.needed requests.named requests.names requests.versions requests.symbolic requests.eager requests.flags requests.threads
+starts.functions starts.rows exports.alike exports.complete exports.honest copied late runs.program runs.addresses""".split())
 
 
 def refuse(test, made, damage, alone):
@@ -412,7 +454,13 @@ def part_faults(test, d):
     library = links.provider("-Wl,-z,lazy")
     refuse(test, library, library_damage, alone)
     refuse(test, links.program("fixed", *WAYS["fixed"][1], flags=WAYS["fixed"][0]), program_damage, alone)
+    # Two hash tables, and thread-local variables at a fixed distance from the thread pointer.
+    more = links.provider("-Wl,--hash-style=both", directory="more", flags=["-ftls-model=initial-exec"])
+    refuse(test, more, other_damage, alone)
+    refuse(test, links.program("packed", *WAYS["packed"][1], flags=WAYS["packed"][0]), packed_damage, alone)
+    refuse(test, links.program("eager", "-no-pie", "-Wl,-z,now", flags=["-fno-pic"]), writable_damage, alone)
     print("refused by one clause alone:", ", ".join(sorted(alone)))
+    assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 
 
 PARTS = {"loader": part_loader, "faults": part_faults}
