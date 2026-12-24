@@ -8,7 +8,7 @@ The inputs are not part of this. Stream 90 compares them for all kinds of output
 namespace SystemLink.Stages
 open Std
 
-/-- The options of a command that decide what the output means. An option that is not here can change only what linkers may choose. -/
+/-- The options of a command that decide what the output means. What a linker may choose anyway, such as `--sort-common`, is not here. -/
 structure Settings where
   kind : Output := .exec
   /-- The interpreter, if the command names one. -/
@@ -66,13 +66,17 @@ structure Settings where
   aliases : List (String × String) := []
   /-- Names after `--ignore-unresolved-symbol`. -/
   ignored : List String := []
+  /-- Names after `--wrap`. -/
+  wraps : List String := []
+  /-- Archives after `--exclude-libs`, or `ALL`. -/
+  excluded : List String := []
   /-- What the version script says about a name: whether it hides it, and the version that it gives. -/
   version : String → Bool × Option String := fun _ => (false,none)
   /-- An option or a list exports the name. -/
   listed : String → Bool := fun _ => false
 
 namespace Settings
-variable (s : Settings) (o : Options)
+variable (s : Settings) (o : Options) (f : LinkFinish.Options)
 
 /-- What the script of the Lean linker says about a name. -/
 def versionOf (name : String) : Bool × Option String :=
@@ -86,7 +90,7 @@ def alike [BEq α] (a b : List α) : Bool := a.all b.contains && b.all a.contain
 /-- What each name stands for in the end: the last definition counts. -/
 def last (l : List (String × α)) : List (String × α) := (l.map (·.1)).eraseDups.filterMap fun name => (l.reverse.lookup name).map (name,·)
 
-/-- The options are those of the Lean linker. Only a file can say what a stack is for if the command doesn't. -/
+/-- The options are those of the Lean linker. It keeps the last two apart, because it applies them when it reads the inputs. Only a file can say what a stack is for if the command doesn't. -/
 def conditions : List (String × Bool) :=
   let shared := o.kind == .shared
   [("kind",s.kind == o.kind),
@@ -110,20 +114,30 @@ def conditions : List (String × Bool) :=
   ("values",last s.values == last (o.definitions.filterMap fun d => if d.target.isNone then some (d.name,d.value) else none)),
   ("aliases",last s.aliases == last (o.definitions.filterMap fun d => d.target.map (d.name,·))),
   -- A library that can leave names undefined needs no list of them.
-  ("ignored names",shared && !o.defs || alike s.ignored o.ignored)]
+  ("ignored names",shared && !o.defs || alike s.ignored o.ignored),
+  ("wrapped names",alike s.wraps (f.wrap.map fun n => String.fromUTF8! n)),("excluded archives",alike s.excluded f.excludeLibs)]
 
-/-- All options agree, also about every name in the version script and the lists. -/
-structure Agrees : Prop where
-  fields : ∀ x ∈ s.conditions o, x.2 = true
+/-- All options agree. -/
+def Agrees : Prop := ∀ x ∈ s.conditions o f, x.2 = true
+
+/-- So do the version script and the lists, about every name. -/
+structure Patterns : Prop where
   versions : ∀ name, s.version name = versionOf o name
   listed : ∀ name, s.listed name = SystemLink.listed o name
 
-/-- What stream 128 proves about the parser. -/
-structure Claim (read : CoreLink.Files → List String → Option Settings) : Prop where
-  sound : ∀ files args j src o inputs own s, LinkReference.Equivalence.Hands files args j →
-    (LinkReference.System.opened j : CoreLink.Snapshot _).run files = .ok (src,o,inputs) → LinkReference.System.informed j o inputs = .ok own →
-    read files args = some s → s.Agrees own
-  complete : ∀ files args p, LinkReference.Equivalence.AsksSystem files args p → (read files args).isSome
+/-- The Lean linker makes the options `own` and the settings for reading inputs `f` of this command. -/
+def Asked (files : CoreLink.Files) (args : List String) (own : Options) (f : LinkFinish.Options) : Prop :=
+  ∃ j src o inputs, LinkReference.Equivalence.Hands files args j ∧ (LinkReference.System.opened j : CoreLink.Snapshot _).run files = .ok (src,o,inputs) ∧
+    LinkReference.System.informed j o inputs = .ok own ∧ j.finish = f
+
+/-- What stream 128 proves about the parser. `Sized` says that the command fits into the memory of Bald's lists. -/
+structure Claim (read : CoreLink.Files → List String → Option Settings) (Sized : CoreLink.Files → List String → Prop) : Prop where
+  sound : ∀ files args own f s, Asked files args own f → read files args = some s → s.Agrees own f
+  complete : ∀ files args p, LinkReference.Equivalence.AsksSystem files args p → Sized files args → (read files args).isSome
+
+/-- The same about version scripts and lists, whose reader and patterns are a job of their own. -/
+structure PatternClaim (read : CoreLink.Files → List String → Option Settings) : Prop where
+  sound : ∀ files args own f s, Asked files args own f → read files args = some s → s.Patterns own
 
 end Settings
 end SystemLink.Stages

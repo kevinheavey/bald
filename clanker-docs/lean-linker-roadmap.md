@@ -2056,7 +2056,9 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
   tested on what Bald returns, so that its stream can start.
 - Start from the present text of `Case.conditions`. A statement must not ask for the choices of the reference, such as its plan of slots, since `Means` doesn't.
 - The owner of a stage should need only its own statement. Use the claims of 79 to 90 where they hold for every kind.
-- `Means` could cover freestanding links as well. Write down what is in the way, but keep the first half for now.
+- `Means` could cover freestanding links as well, so that one claim is enough. **Decided: not before the second half is proved.** It would save reading, 23,076 lines of definitions for the conditions
+  of the first half beside 9,686 for those of the second, but no proofs. It costs a theorem from `Realizes` to `Means`, the check of `Means` in the freestanding stages, and one way to choose files and
+  sections in place of two. ROM overlays, scripts and other processors would stay with the first half. [Details](claim-stages.md#freestanding-links).
 
 **Done when** each stage has a tested statement, and the join is proved from them.
 

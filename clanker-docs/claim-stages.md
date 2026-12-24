@@ -200,13 +200,15 @@ C and C++ programs in every kind of output, also with `libc.a`, and random links
 ## Arguments
 
 `Settings` is what Bald keeps of the options of a command before it looks at any file. `Agrees` compares each field with the `Options` that the Lean linker makes of the same command
-(`System.opened`, `System.informed`), and what the version script and the dynamic lists say about every name. It is only about options that decide what the output means. The others
+(`System.opened`, `System.informed`), and with its settings for reading the inputs (`--wrap`, `--exclude-libs`). It is only about options that decide what the output means. The others
 change what a linker may choose anyway.
+
+What the version script and the dynamic lists say about a name has a claim of its own, `PatternClaim`: it needs the reader of these scripts and the matching of patterns, and nothing else does.
 
 The inputs are not part of it. Stream 90 compares them for all kinds, in the words of `Job`, and `Claim.sound` starts from the same `Hands`. To prove it, extend `CommandOptions` of stream 90 by the
 fields that it lacks: interpreter, soname, run paths, version scripts, lists, binding, `-z` options and the rules for undefined names.
 
-[The test](../verification/argument_stage.py) asks Bald's own parser, through the example [show_options](../crates/bald-args/examples/show_options.rs). On 2026-12-24, about 7,700
+[The test](../verification/argument_stage.py) asks Bald's own parser, through the example [show_options](../crates/bald-args/examples/show_options.rs). On 2026-12-24, about 7,800
 commands agreed: each option alone in every kind of output, random combinations, and the commands of GCC and Clang. The example does not show definitions that Bald keeps as
 assignments of a script, which happens if one name has several. The test does not cover LLD's mode.
 
