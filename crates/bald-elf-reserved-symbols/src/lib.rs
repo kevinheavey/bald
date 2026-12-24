@@ -170,6 +170,18 @@ fn gnu_target(name: &[u8], arch: Option<Arch>) -> bool {
             && one_of(name, &[b"__sbss_start", b"___sbss_start", b"__sbss_end", b"___sbss_end"])
 }
 
+/// Whether some link defines this name itself. That depends on its machine,
+/// mode and sections, so an undefined weak reference is not surely zero.
+pub fn may_define(name: &[u8]) -> bool {
+    is_linker_defined(name)
+        || is_gnu_bound(name)
+        || name == b"__GNU_EH_FRAME_HDR"
+        || name.starts_with(b"__start_")
+        || name.starts_with(b"__stop_")
+        || name.starts_with(b".startof.")
+        || name.starts_with(b".sizeof.")
+}
+
 /// The default script location of a provided section marker.
 pub fn gnu_bound(name: &[u8]) -> Option<(&'static [u8], bool)> {
     if name == b"__tdata_start" {

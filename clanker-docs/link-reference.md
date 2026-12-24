@@ -3173,8 +3173,9 @@ each function. C++ exceptions also run in every code model. Controls damage ever
   and no surviving candidates for that key. Its address and size are
   zero, with the usual addend and PC-relative arithmetic. Weak uses
   alone never pull a provider out of an archive. The fallback excludes
-  [reserved names](../verification/LinkReserved.lean), the frame header
-  and section boundaries. The CLI [supplies load boundaries](#linker-defined-symbols)
+  [reserved names](../verification/LinkReserved.lean), the frame header,
+  section boundaries, and `.startof.` and `.sizeof.` names. It also excludes
+  bounds such as `__tdata_start` that GNU ld's scripts define. The CLI [supplies load boundaries](#linker-defined-symbols)
   such as `_end` and resolves [weak probes](#weak-probes-for-a-dynamic-table)
   in fixed images. Other unresolved reserved names such as `__rel_iplt_end`
   still fail on live uses. An explicit winner or a discarded use needs no fallback.

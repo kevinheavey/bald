@@ -634,7 +634,7 @@ compile_target_modules() {
     for m in "${modules[@]}"; do
         case "$m" in
             LinkComdat) sources+=("$v/$m.lean") ;;
-            Link*|MarkHot|MarkMask) sources+=("$src/$m.lean") ;;
+            Link*|LoopRounds|MarkHot|MarkMask) sources+=("$src/$m.lean") ;;
         esac
     done
     cp "${sources[@]}" .
@@ -699,7 +699,7 @@ target_check() (
         LinkSlotContext LinkSlotBase LinkSlotArrays LinkSlotPrefix LinkSlotVisitor
         LinkSlotRows LinkSlotSingle LinkSlotInput LinkKeyRows
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
-        LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
+        LoopRounds LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetExtended LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
