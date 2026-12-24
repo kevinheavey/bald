@@ -743,7 +743,8 @@ The suite replaced 379 Kani harnesses:
 - [BindJoined](../verification/aeneas/BindJoined.lean) puts the globals of all shards in one table: the global under the number of a
   symbol has the symbol's name and the definition of the reference (`symbol`), and no other global has that name (`once`).
   [BindNames](../verification/aeneas/BindNames.lean) says this in the types of the later stages (`Whole.names`), as `Bound.names` and
-  `Interned` ask. `Whole` lists what it takes from the other parts and what is assumed.
+  `Interned` ask. `Whole` lists what it takes from the other parts and what is assumed. If Bald leaves a name undefined, the
+  reference has no definition of it (`Whole.undefined`), also if only the command uses the name.
 - [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
   first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
   names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols
