@@ -14,4 +14,5 @@ mod support;
 mod thin_capi_weak_override;
 mod thin_odr_variable;
 mod thinlto_cache_placement;
+mod thinlto_warnings;
 mod worker_adapter;
