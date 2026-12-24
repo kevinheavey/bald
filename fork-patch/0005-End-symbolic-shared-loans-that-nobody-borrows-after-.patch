@@ -1,0 +1,102 @@
+From 3861beca80ff1b18975b9390df40180bca687fef Mon Sep 17 00:00:00 2001
+From: Kevin Heavey <kevinheavey123@gmail.com>
+Date: Thu, 24 Dec 2026 02:34:00 +0000
+Subject: [PATCH 5/5] End symbolic shared loans that nobody borrows after a
+ join
+
+---
+ src/interp/InterpBorrows.ml        | 20 ++++++++------------
+ src/interp/InterpBorrows.mli       |  3 +++
+ src/interp/InterpReduceCollapse.ml | 18 +++++++++++++++++-
+ 3 files changed, 28 insertions(+), 13 deletions(-)
+
+diff --git a/src/interp/InterpBorrows.ml b/src/interp/InterpBorrows.ml
+index a494338..804f73f 100644
+--- a/src/interp/InterpBorrows.ml
++++ b/src/interp/InterpBorrows.ml
+@@ -2122,27 +2122,23 @@ let destructure_abs ?(recoverable = false) (span : Meta.span)
+             let value = ALoan (AMutLoan (pm, bid, ignored)) in
+             push { value; ty }
+         | AIgnoredMutLoan (opt_bid, child_av) ->
+-            (* We don't support nested borrows for now *)
+             [%cassert_recover] recoverable span
+-              (not
+-                 (ty_has_borrows (Some span) ctx.type_ctx.type_infos child_av.ty))
+-              "Nested borrows are not supported yet";
++              (not (ty_has_mut_borrows ctx.type_ctx.type_infos child_av.ty))
++              "Nested mutable borrows are not supported yet";
+             [%sanity_check] span (opt_bid = None);
+-            (* Simply explore the child *)
+-            list_avalues 0 push_fail child_av
++            (* Loans below it are shared, so they stand on their own *)
++            list_avalues 0 push child_av
+         | AEndedSharedLoan (sv, child_av) ->
+-            (* We don't support nested borrows for now *)
+             [%cassert_recover] recoverable span
+-              (not
+-                 (ty_has_borrows (Some span) ctx.type_ctx.type_infos child_av.ty))
+-              "Nested borrows are not supported yet";
++              (not (ty_has_mut_borrows ctx.type_ctx.type_infos child_av.ty))
++              "Nested mutable borrows are not supported yet";
+             (* Explore the shared value *)
+             (* Destructure the shared value *)
+             let avl, _ =
+               if destructure_shared_values then list_values sv else ([], sv)
+             in
+-            (* Explore the child *)
+-            list_avalues 0 push_fail child_av;
++            (* Loans below it are shared, so they stand on their own *)
++            list_avalues 0 push child_av;
+             (* Push the avalues introduced because we decomposed the inner loans
+                in the shared value - see the ASharedLoan case *)
+             List.iter push avl
+diff --git a/src/interp/InterpBorrows.mli b/src/interp/InterpBorrows.mli
+index 893351b..3d25268 100644
+--- a/src/interp/InterpBorrows.mli
++++ b/src/interp/InterpBorrows.mli
+@@ -98,6 +98,9 @@ val end_abs_set_no_synth :
+ val promote_reserved_mut_borrow :
+   config -> Meta.span -> loan_id -> shared_borrow_id -> cm_fun
+ 
++(** Return [true] if a symbolic value appears outside of the abstractions *)
++val concrete_symbolic_in_ctx : eval_ctx -> symbolic_value_id -> bool
++
+ (** Drop the projections of values that have no mutable borrow, which only
+     delay the end of shared loans. *)
+ val drop_shared_projections :
+diff --git a/src/interp/InterpReduceCollapse.ml b/src/interp/InterpReduceCollapse.ml
+index 4c95569..b5c29e2 100644
+--- a/src/interp/InterpReduceCollapse.ml
++++ b/src/interp/InterpReduceCollapse.ml
+@@ -40,11 +40,27 @@ let eliminate_shared_loans (span : Meta.span) (ctx : eval_ctx) : eval_ctx =
+           not (value_has_loans_or_borrows (Some span) ctx sv.value)
+         then self#visit_AEndedSharedLoan env sv child
+         else super#visit_ASharedLoan env pm bid sv child
++
++      (* The same for a symbolic value. Only do it for a value of one of the
++         joined contexts, because its marker can't stay. *)
++      method! visit_ASymbolic env pm aproj =
++        match aproj with
++        | AProjLoans { proj; consumed = []; borrows = [] }
++          when pm <> PNone
++               && (not (ty_has_mut_borrows ctx.type_ctx.type_infos proj.proj_ty))
++               && (not (InterpBorrows.concrete_symbolic_in_ctx ctx proj.sv_id))
++               && lookup_intersecting_aproj_borrows_opt span true env proj ctx
++                  = None ->
++            ASymbolic
++              ( PNone,
++                AEndedProjLoans
++                  { proj = proj.sv_id; consumed = []; borrows = [] } )
++        | _ -> super#visit_ASymbolic env pm aproj
+     end
+   in
+   let update_abs (abs : abs) : abs =
+     (* Only update the non-frozen abstractions *)
+-    if abs.can_end then update_loans#visit_abs () abs else abs
++    if abs.can_end then update_loans#visit_abs abs.regions.owned abs else abs
+   in
+   let ctx = ctx_map_abs update_abs ctx in
+ 
+-- 
+2.43.0
+
