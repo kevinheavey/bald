@@ -1004,6 +1004,9 @@ private def Context.joined (c : Context) (i base : Nat) : Result (List (Nat × N
       return ← c.pieces s.name s (base-off)
   return [(i,base)]
 
+/-- Whether the pieces of a section have the order of the sections that they belong to, as SHF_LINK_ORDER asks. -/
+private def linked (x : Image) (s : OutputSection) : Bool := s.pieces.size > 1 && s.pieces.any fun (i,_) => (origin x i).flags &&& 0x80 != 0
+
 /-- Note what a reference tells us. The result has the sections that it leads to. -/
 private def Context.note (c : Context) (r : Report c.x c.v c.b c.table) (s : Step c) :
     Result (Report c.x c.v c.b c.table × List (Nat × Nat)) := do
@@ -1017,8 +1020,8 @@ private def Context.note (c : Context) (r : Report c.x c.v c.b c.table) (s : Ste
       require (known == a) s!"two addresses for `{name}'"
       return (r,[])
     let sections := c.resorted (← edge c.x c.v name a c.startup.isSome)
-    -- `arrange` finds the order of a table later.
-    let later := c.freedom.shuffles && (tableStart name).isSome && sections.length > 1
+    -- `tables` finds the order of these later.
+    let later := sections.length > 1 && (tableStart name).any fun (part,_) => c.freedom.shuffles || (gathered c.x part).any (linked c.x)
     return ({r with edges := r.edges.insert name a},if later then [] else sections)
   | .entry e =>
     let (base,relayed) ← c.home r.sections[e.atom]? e
@@ -1093,10 +1096,48 @@ private def Context.arrange (c : Context) (r : Report c.x c.v c.b c.table) (stop
     guard (base+d.size ≤ stop && (r.sections[i]?).all (· == base) && (c.atom i base).toOption.isSome)
     return (i,base)::(← c.arrange r stop fuel (left.erase i) (base+d.size))
 
-/-- The places of the sections in each table that a shuffled link has. -/
+/-- For each piece of a table, the section that it belongs to. -/
+private def Context.owners (c : Context) (s : OutputSection) : Result (List (Nat × Nat)) :=
+  s.pieces.toList.mapM fun (i,_) => do
+    let a := c.x.plan.atoms[i]!
+    let some owner := c.atoms[(a.file,a.data.link)]? | throw s!"{noRule}order of ({s.name})"
+    return (i,owner)
+
+/-- The pieces of a table that starts at `start`, in the order of the sections that they belong to. Perhaps only the
+table leads to some of those. Expect them after all that they follow in our link. `inOrder` has the last word. -/
+private def Context.follows (c : Context) (r : Report c.x c.v c.b c.table) (s : OutputSection) (start : Nat) : Result (List (Nat × Nat)) := do
+  let owners ← c.owners s
+  let ours : HashMap Nat Nat := if owners.all fun (_,k) => r.sections.contains k then {} else
+    c.x.layout.sections.foldl (init := {}) fun m s => s.pieces.foldl (init := m) fun m (i,off) => m.insert i (s.addr+off)
+  let mut last := 0
+  let mut keyed := []
+  for (at_,i,owner) in (owners.map fun (i,k) => (ours.getD k 0,i,k)).mergeSort fun a b => decide (a.1 ≤ b.1) do
+    let base := r.sections[owner]?
+    last := max last (base.getD 0)
+    keyed := ((base.getD last,at_),i)::keyed
+  let order := (keyed.reverse.mergeSort fun a b => a.1.1 < b.1.1 || a.1.1 == b.1.1 && a.1.2 ≤ b.1.2).map (·.2)
+  let spans := CoreLink.Layout.place 0 (order.map fun i => ((origin c.x i).size,(origin c.x i).align))
+  return order.zipWith (fun i span => (i,start+span.1)) spans
+
+/-- With all places known, each table has the order of the sections that its pieces belong to. -/
+private def Context.inOrder (c : Context) (r : Report c.x c.v c.b c.table) : Result Unit := do
+  for (name,_) in r.edges do
+    let some (part,_) := tableStart name | continue
+    let some s := (gathered c.x part).filter (linked c.x) | continue
+    let places := (← c.owners s).filterMap fun (i,k) => do return (← r.sections[i]?,← r.sections[k]?)
+    let places := places.mergeSort fun a b => decide (a.1 ≤ b.1)
+    require ((places.zip (places.drop 1)).all fun (a,b) => a.1 == b.1 || a.2 ≤ b.2) s!"({s.name}) does not have the order of its functions"
+
+/-- The places of the sections in each table whose order depends on others, or that a shuffled link has. -/
 private def Context.tables (c : Context) (r : Report c.x c.v c.b c.table) : Result (List (Nat × Nat)) := do
   let mut out := []
-  if !c.freedom.shuffles then return out
+  if !c.freedom.shuffles then
+    for (name,a) in r.edges do
+      let some (part,start) := tableStart name | continue
+      let some s := (gathered c.x part).filter (linked c.x) | continue
+      let start := if start then a else a-s.size
+      out := (← c.follows r s start) ++ out
+    return out
   for (name,start) in r.edges do
     let some (part,true) := tableStart name | continue
     let pieces := (← edge c.x c.v name start).map (·.1)
@@ -1508,6 +1549,7 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
     let r : Report x v b table ← left.foldlM (fun s i => if s.sections.contains i then pure s else c.find fuel taken r.contents.size s i) r
     names x v b (count v b)
     placed x v b r.sections r.edges.toArray !r.moved.isEmpty
+    c.inOrder r
     let absent ← need (x.plan.options.relro = false → shielded v = none) "protection that the command turns off"
     c.headers r
     started x b r.sections

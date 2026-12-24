@@ -6,6 +6,7 @@ wrong reference, although still well formed, has to be rejected.
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import itertools
 from pathlib import Path
 import re
 import shlex
@@ -590,6 +591,56 @@ def wrapped(bench, check, where):
     require(run(ours) == "102 204 102", "our own linker in LLD's mode")
 
 
+def followers(bench, check, where):
+    """A table with SHF_LINK_ORDER has the order of the functions that its pieces belong to, as XRay's index does."""
+    objects = [str(where/"main.o")]
+    # Only the table leads to the last one.
+    names = "one", "two", "three", "four"
+    run("gcc", "-O1", "-fPIE", "-c", "-xc", "-", "-o", objects[0], source="""
+#include <stdio.h>
+extern long __start_index[], __stop_index[], __start_where[], __stop_where[];
+int one(void), two(void), three(void);
+int main(void) { for (long *p = __start_index; p < __stop_index; p++) printf("%ld ", *p); return one()+two()+three() != 6 || __stop_where-__start_where < 3; }""")
+    for i, name in enumerate(names, 1):
+        objects.append(str(where/f"{name}.o"))
+        part = ".text.hot."+name if i == 3 else ".text."+name
+        run("as", "-o", objects[-1], source=f"""
+.section {part}, "ax", @progbits
+.globl {name}
+{name}: mov ${i}, %eax
+ ret
+.section index, "ao", @progbits, {part}
+.quad {i}
+.section where, "ao", @progbits, {part}
+.quad {name}-.
+.section .note.GNU-stack, "", @progbits
+""")
+    (where/"order").write_text("three\ntwo\n")
+    for who in ("gnu", "lld", "bald"):
+        (where/f"{who}-bin").mkdir()
+        driver = where/f"{who}-bin"/("ld.bfd" if who == "gnu" else "ld.lld")
+        driver.symlink_to(shutil.which(bench.linkers[who]) or bench.linkers[who])
+        orders = [[], ["-Wl,--symbol-ordering-file="+str(where/"order")]]
+        for ordered in orders[:1] if who == "gnu" else orders:
+            out = where/f"{who}{len(ordered)}"
+            args = bench.argv("gcc", "-pie", *objects, *ordered, "-o", str(out))
+            run(driver, *args)
+            places = symbols(str(out))
+            wanted = [i for _, i in sorted((places[n][0], i) for i, n in enumerate(names, 1))]
+            require((wanted != [1, 2, 3, 4] or who != "gnu" and not ordered) and run(out) == "".join(f"{i} " for i in wanted), (who, wanted))
+            flavor = [*([] if who == "gnu" else ["--flavor=ld.lld"]), *args]
+            check(out, flavor)
+            good = out.read_bytes()
+            table = good.index(struct.pack("<4q", *wanted))
+            copies = []
+            for other in itertools.permutations(range(1, 5)):
+                if list(other) != wanted:
+                    bad = bytearray(good)
+                    struct.pack_into("<4q", bad, table, *other)
+                    copies.append(bad)
+            refuse_copies(check.tool, out, good, copies, flavor, ["(index): changed contents"]*len(copies))
+
+
 def starts(bench, check, where):
     """Addresses that the command gives to sections, and a program without an entry symbol."""
     obj = where/"starts.o"
@@ -880,6 +931,7 @@ def main():
                 pool.submit(mixed, bench, check, folder("mixed")),
                 pool.submit(ends, bench, check, folder("ends")),
                 pool.submit(wrapped, bench, check, folder("wrapped")),
+                pool.submit(followers, bench, check, folder("followers")),
                 pool.submit(starts, bench, check, folder("starts")),
                 pool.submit(crel, bench, check, options.clang, folder("crel")),
                 pool.submit(rust, bench, check, folder("rust"))]
