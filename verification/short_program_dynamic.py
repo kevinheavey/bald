@@ -686,8 +686,6 @@ def part_bytes(test, d):
                         status = error.strerror
                     if status != 7:
                         failed.append((hex(i), more, status))
-            if failed:
-                shutil.copy(path, "/tmp/failed")
             assert not failed, (path, failed)
             for _, p in copies:
                 p.unlink()

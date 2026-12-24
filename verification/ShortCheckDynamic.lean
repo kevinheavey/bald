@@ -169,7 +169,7 @@ def reading (b : ByteArray) (known : List Name) : Reading :=
 
 def Reading.row (r : Reading) (i : Nat) : NameRow := r.rows[i]?.getD (nameRow r.b i)
 
-/-- `offered` for this file. -/
+/-- `offering` for this file. -/
 def Reading.offers (r : Reading) (n : Name) (version : Option Version) (need : Need) : Option NameRow :=
   let rows := (((r.tables.head?.bind (·[n]?)).getD []).map r.row).filter fun r =>
     [1,2,10].contains r.bind && [0,1,2,5,6,10].contains r.kind && (r.value != 0 || r.place == 0xfff1 || r.kind == 6) &&

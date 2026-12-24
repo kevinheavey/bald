@@ -5,7 +5,8 @@ loaded. It is meant to be read. Another stream describes the file in detail, wit
 ([equivalence with Bald](link-reference.md#equivalence-with-bald)), and Lean is to prove that the detailed description
 implies this one ([stream 119](lean-linker-roadmap.md#stream-119-a-short-description-of-a-correct-program)).
 
-So far it covers static x86-64 programs, at a fixed address or as static PIEs, with or without a C library. **It is
+This page is about static x86-64 programs, at a fixed address or as static PIEs, with or without a C library.
+[Another](short-dynamic.md) adds dynamic programs and shared libraries. **It is
 tested. [Proofs](#what-is-proved) cover how it reads objects and selects files, but
 not the output file yet.**
 
@@ -174,7 +175,7 @@ It says nothing about these, so nothing is guaranteed for them:
 - what is cut from the end of an unwind record, beyond that it is zeros
 
 Files that need these don't meet the description yet, even if they are right: linker scripts with more than `GROUP` and `INPUT`, `--icf`,
-LLD's order of searching archives, and dynamic programs and shared libraries.
+and LLD's order of searching archives. [Another part](short-dynamic.md) covers dynamic programs and shared libraries.
 
 LLD 18 differs from GNU ld and Bald in two ways that the description refuses. It leaves `.ctors` where they are, so nothing runs them. And in
 the data of a program it stores `x@dtpoff` as a distance from the thread pointer, where the other linkers count from the start of the block. Compilers only

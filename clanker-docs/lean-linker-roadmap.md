@@ -2094,14 +2094,16 @@ It found gaps in the detailed description, such as two copies of one string or s
 [conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
+[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1366 lines. It is tested in the same way, with real processes,
+damaged files and random links. It is not proved. The tests found no fault in Bald, and [several in GNU ld and LLD](short-dynamic.md#differences-between-linkers).
+
 **Next**, in this order:
 - **The command.** Prove that the words of a command give the same archives and groups for the Lean linker as for the short rules, and
   that relocations are read alike.
 - **Static programs.** Add LLD's rule for searching archives as a second mode, chosen as Bald chooses its LLD mode. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
-- **Other output.** Dynamic programs and shared libraries: imports as the loader finds them, exports and versions,
-  copies, lazy calls, indirect functions, thread-local storage, constructors and destructors. The model of the dynamic loader has to be
-  short enough to compare with the ABI by eye, and tested against real processes.
+- **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
+  Check the search for a placement and the clauses against more real programs.
 - **Proofs.** Prove that the detailed description implies the short one, for each kind of output as soon as 118 has stated it.
   Then prove that it is strict: two outputs that meet it for one command load as equivalent programs, up to [what it leaves open](short-program.md#what-it-leaves-open).
   Prove [ShortCheck](../verification/ShortCheck.lean) sound as far as the tests need it.

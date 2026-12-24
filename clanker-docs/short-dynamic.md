@@ -2,9 +2,13 @@
 
 [Short.Right](../verification/ShortDynamic.lean) extends [the short description of a correct program](short-program.md) to
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
-contents, access, constructors, unwinding. What is new is a name that another file can define.
+contents, access, constructors, unwinding. New are the names that another file can define.
 
-**It is tested, not proved.** Nothing is proved about it yet, neither that the [detailed description](link-claim.md) implies it nor that its checker is sound.
+It reaches 1366 lines of code and 434 of comments, of which the static part has 982 and 289.
+
+**It is tested, not proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound.
+[ShortDynamicProofs](../verification/ShortDynamicProofs.lean) has a few first lemmas: references to other files leave the objects, sections and groups as they are, and
+the memory of a file at another address is that of the file, apart from the words that the loader fills.
 
 ## The idea
 
@@ -28,7 +32,8 @@ A program or shared library is right if, for some placement of its sections:
    looks up its own names, since others can replace them. It doesn't do that for hidden and protected names, with `-Bsymbolic`, for names that a
    dynamic list leaves out, or for names that a version script makes local.
 3. **References.** Data, words of the GOT and direct accesses hold the address that the loader finds. Calls go there, or to code that jumps
-   through a word that holds it. An optional name that nobody defines is zero.
+   through a word that holds it. An optional name that nobody defines is zero. A program can also store zero in data for an optional name that no library of the
+   command has, although a library that is loaded later could define it.
 4. **Addresses given to others.** If a program gives a library's function an address of its own, every file finds that address, and the code there runs the
    function. If it keeps a library's variable in its own memory, the loader copies the right variable in full, aligned, into memory that nothing else uses, and the
    variable's other names lead there too.
@@ -40,14 +45,14 @@ A program or shared library is right if, for some placement of its sections:
    if the loader fills it in and the file says so (DF_STATIC_TLS). A distance that the linker fixed is wrong there, since the library's block can be anywhere.
 8. **Constructors and destructors.** The loader is given the functions `_init` and `_fini` and the rows of constructors and destructors, complete and in order.
 9. **Requests.** The needed libraries are in the order of the command. One that `--as-needed` made optional can be missing if nothing comes from it. The library's own
-   name, the search paths and the flags are those of the command. The file insists on a name only if an input does, and on a version only if a library of the command has it.
+   name, the search paths and the flags are those of the command. The loader can read all its tables, headers and records of versions. The file insists on a name only if an input does, and on a version only if a library of the command has it.
 
 ## The model of the loader
 
 [ShortLoader](../verification/ShortLoader.lean) follows the ELF specification, its supplement for x86-64, the document about symbol versions, and glibc where these leave something open.
 
 - **Reading** (`nameRow`, `versions`, `gnuRows`, `sysvRows`): names, versions and hash tables, from the addresses in the dynamic section.
-- **Finding** (`offered`, `Process.find`): the first file with a definition of the right version, by its hash table. DT_SYMBOLIC puts the library itself first. An entry that only stands for a function of
+- **Finding** (`offering`, `Process.find`): the first file with a definition of the right version, by its hash table. DT_SYMBOLIC puts the library itself first. An entry that only stands for a function of
   another file counts for its address, but not for a call. The source of a copy is never the program itself.
 - **Filling** (`Module.filled`, `Module.memory`): what each kind of entry puts into its word.
 
@@ -57,6 +62,7 @@ A program or shared library is right if, for some placement of its sections:
 | When a word is filled | A late call gets what an immediate one would get. Clause 5 covers the way there. |
 | What the resolver of an indirect function returns | It stays a symbol, as in static programs. |
 | The order of constructors between files, and the places of thread-local blocks | The loader decides both. The file only has a say through DT_NEEDED. |
+| How much memory a segment gets beyond its sections | More than needed does no harm. |
 | Unloading, audit modules, prelinking | The file has no say in them. |
 | `STB_GNU_UNIQUE` | Such a name has one definition in the whole process. In a list of files, that is the first one. |
 | The late descriptors of older versions of glibc | Newer ones fill in descriptors at the start. The tags for this are accepted and not checked. |
@@ -89,19 +95,25 @@ The model follows glibc. musl differs in these ways:
 
 ## What was tested
 
-The parts `loader`, `options`, `languages` and `faults` of [short_program.py](../verification/short_program.py) use GNU ld, LLD, Bald in GNU mode and the Lean linker.
+The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [short_program.py](../verification/short_program.py) use GNU ld, LLD, Bald in GNU mode and the Lean linker.
 
 - **Accepted:** a library and a program that use each other's functions, variables, indirect functions, thread-local variables, two versions of one name, optional names and constructors.
   They are linked in four ways (PIE, fixed address, late binding, packed relocations) and with options that change which names others find. Also C++ and Rust, the latter as program, `cdylib` and `dylib`, and programs from Clang and for musl. All of
   them are checked for the words that the compiler passes to the linker, also those of LLD.
 - **Real processes:** the test stops each of these programs, reads which files are where, and compares every word that the loader filled in with the model, in all files of the process. They agree, apart
   from data that the C library changes later. A program with musl agrees too. This includes which definition each name gets, copies, and thread-local offsets.
+- **Other processes:** the same holds with a preloaded file that replaces functions and variables, and for a plugin that the program loads itself.
 - **Faults:** 45 kinds of damage are refused, at the placement of the good file. For each clause about the file, at least one damaged file is refused by it alone. The test checks that.
+- **Random bytes:** a program and a library are copied with one byte changed in what the loader reads. Each copy that the description accepts runs like the original, with late and with immediate binding.
+- **Random links:** 300 small programs with libraries, versions, visibility, weak and COMMON names, archives and options that change exports, linked by GNU ld. The description accepts them, apart
+  from the faults of GNU ld below.
+- **Real links, by hand:** the [surveys](link-reference-coverage.md) that compare Bald with the Lean linker. RESULTS PENDING.
 
 [ShortCheckDynamic](../verification/ShortCheckDynamic.lean) can't try every process. It takes three in which each name and version has an address of its own: the file's own definitions come first, or
 other files define everything before it, and optional names are there or not.
 
-The comparison with real processes found a mistake in the model: the C library of Ubuntu 24.04 has R_X86_64_JUMP_SLOT entries with an addend, which the model had added.
+These tests found mistakes in the description itself. The comparison with real processes found one in the model: the C library of Ubuntu 24.04 has R_X86_64_JUMP_SLOT entries with an addend, which the model had added.
+The changed bytes found program headers at the wrong address, tables without an end, records of versions in another format, and copies that the loader skips.
 
 ## Differences between linkers
 
@@ -111,8 +123,15 @@ The description refuses these files, since a program can go wrong:
   library itself. If another file defines the name too, the code finds another variable. With `-Bsymbolic` the loader looks into the library first, so that is right.
 - **GNU ld 2.42, two names for one copy.** If a library has two strong names for a variable and the program uses one of them, GNU ld only exports that one. The library keeps using
   the old place for the other.
+- **GNU ld 2.42, an empty entry for a late call.** Some links leave an entry of kind R_X86_64_NONE in DT_JMPREL. With late binding, glibc stops the program at its start ("unexpected PLT reloc type 0x00").
+- **GNU ld 2.42, `--defsym x=y+4`.** It exports `x` as a fixed number (SHN_ABS), so other files don't find it where the program was moved. Bald [differs on purpose](compatibility.md#dynamic-linking-and-symbols).
+- **GNU ld 2.42, `__tls_get_addr`.** It can stay in the symbol table as a name that the loader has to find, although nothing uses it any more.
+- **LLD 18, COMMON variables.** If an object has `int v;` in COMMON storage and a library has `v` with a value, LLD keeps the storage of the object. GNU ld, Bald and the Lean linker take the variable of
+  the library, and so does the description.
+
+No such file of Bald was found.
 
 These are left to the linker:
 
-- A program can store zero for an optional name that nothing in the link defines, or let the loader look for it.
+- A program can store zero in data for an optional name that nothing in the link defines, or let the loader look for it.
 - With `-Bsymbolic` or a dynamic list, a library's indirect functions and thread-local variables can still be open to others, as with GNU ld.

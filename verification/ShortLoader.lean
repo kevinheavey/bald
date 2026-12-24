@@ -115,7 +115,7 @@ inductive Need where
 
 /-- The definition that a file has for a name. A reference with a version gets that one, or a definition without any. One without a version
 gets the oldest version, or else the default one. -/
-def offered (b : ByteArray) (n : Name) (version : Option Version) (need : Need) : Option NameRow :=
+def offering (b : ByteArray) (n : Name) (version : Option Version) (need : Need) : Option NameRow :=
   let rows := (((tables b).head?.elim [] (· n)).map (nameRow b)).filter fun r =>
     [1,2,10].contains r.bind && [0,1,2,5,6,10].contains r.kind && (r.value != 0 || r.place == 0xfff1 || r.kind == 6) &&
       -- A row without a place only stands for a function of another file.
@@ -154,7 +154,7 @@ def itselfFirst (b : ByteArray) : Bool := (tag b 16).isSome || (tag b 30).getD 0
 /-- What file `k` of the process gets for a name: the first definition. -/
 def Process.find (p : Process) (k : Nat) (need : Need) (n : Name) (version : Option Version) : Option Found :=
   let others := if need = .copy then p.eraseIdx k else p
-  (if itselfFirst p[k]!.file then p[k]! :: others else others).findSome? fun m => (offered m.file n version need).map (m,·)
+  (if itselfFirst p[k]!.file then p[k]! :: others else others).findSome? fun m => (offering m.file n version need).map (m,·)
 
 /-! ## Filling in the words
 
