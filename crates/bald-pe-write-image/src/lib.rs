@@ -9,10 +9,10 @@ use bald_pe_fast_reloc::thunk::{write_i386, write_import_thunk};
 use bald_pe_import as import;
 use bald_pe_write_plan::{aligned_size, output_range};
 use bald_pe_write_prepare::{IdataSection, Prepared};
+use rayon::prelude::*;
 
 use bald_pe_image_layout::symbols::ImportAddresses;
 use bald_pe_image_section_layout::ImageLayout;
-use rayon::prelude::*;
 
 pub fn build(
     par: &bald_par::Par,
@@ -32,7 +32,7 @@ pub fn build(
         Some(file) => file,
         None => bald_pe_image_buf::ImageBuf::heap(zeroed(par, file_size, room)),
     };
-    fill_code_padding(&mut file, prepared)?;
+    fill_code_padding(par, &mut file, prepared)?;
     write_list_sentinels(&mut file, prepared)?;
     write_debug_directory(&mut file, prepared)?;
     Ok(file)
@@ -58,7 +58,8 @@ fn zeroed(par: &bald_par::Par, size: usize, room: usize) -> Vec<u8> {
     bytes
 }
 
-fn fill_code_padding(file: &mut [u8], prepared: &Prepared<'_>) -> Result<()> {
+fn fill_code_padding(par: &bald_par::Par, file: &mut [u8], prepared: &Prepared<'_>) -> Result<()> {
+    const PIECE: usize = 2 << 20;
     for &id in &prepared.order {
         let section = &prepared.outsecs[id.index()];
         // lld-link fills only x64 and x86 images' code padding: an ARM64EC image's stays zero.
@@ -73,7 +74,7 @@ fn fill_code_padding(file: &mut [u8], prepared: &Prepared<'_>) -> Result<()> {
                 word.copy_from_slice(&0xd420_0020u32.to_le_bytes());
             }
         } else {
-            file[range].fill(0xcc);
+            par.chunks_mut(&mut file[range], PIECE).for_each(|piece| piece.fill(0xcc));
         }
     }
     Ok(())

@@ -1751,6 +1751,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-directive-option",
  "bald-coff-directive-sources",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-error",
  "bald-error-core",
@@ -1802,6 +1803,13 @@ version = "1.0.0"
 dependencies = [
  "fearless_simd",
  "memchr",
+]
+
+[[package]]
+name = "bald-coff-index"
+version = "1.0.0"
+dependencies = [
+ "bald-coff-types",
 ]
 
 [[package]]
@@ -16335,6 +16343,7 @@ dependencies = [
 name = "bald-output-mapped"
 version = "1.0.0"
 dependencies = [
+ "bald-large-folio-output",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
@@ -17960,6 +17969,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
+ "bald-name-table",
  "bald-par",
  "bald-pe-write-plan",
  "bald-pe-write-types",
@@ -20976,6 +20986,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-coff",
+ "bald-coff-index",
  "bald-pe-resource-values",
 ]
 
@@ -21126,6 +21137,7 @@ dependencies = [
  "bald-call-graph-sort",
  "bald-call-graph-types",
  "bald-coff",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-name-table",
  "bald-par",
@@ -21175,12 +21187,14 @@ dependencies = [
  "bald-call-graph-types",
  "bald-coff",
  "bald-coff-directive-option",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-par",
  "bald-pe-comdat",
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-types",
+ "bald-rayon",
  "bstr",
  "rustc-hash",
 ]

@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use bald_coff::CoffObject;
+use bald_coff_index::SectionFamilies;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_pe_section_plan::{CallGraphOptions, Contribution};
 use bald_pe_write_plan::Placement;
@@ -198,6 +199,7 @@ pub fn order(
     let delay_descriptors: Vec<(usize, &bald_coff_types::Symbol)> = par
         .iter(objects)
         .enumerate()
+        .filter(|(_, object)| object.has_sections(SectionFamilies::IDATA))
         .filter_map(|(oi, object)| {
             (object.symbols.iter())
                 .find(|symbol| {
@@ -234,6 +236,7 @@ pub fn order(
     let headers: Vec<usize> = par
         .iter(objects)
         .enumerate()
+        .filter(|(_, object)| object.has_sections(SectionFamilies::IDATA))
         .filter(|(_, object)| {
             (object.sections.iter().enumerate())
                 .any(|(si, section)| section.size_of_raw_data != 0 && object.section_name_at(si) == b".idata$2")
@@ -400,6 +403,7 @@ pub fn order(
         order_file::apply(objects, &mut contributions, call_graph.order);
     } else if call_graph.enabled {
         call_graph::order(
+            par,
             objects,
             placements,
             folds,

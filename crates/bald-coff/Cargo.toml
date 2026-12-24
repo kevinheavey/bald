@@ -14,6 +14,7 @@ bald-coff-directive-option.workspace = true
 bald-input-origin.workspace = true
 bald-ar.workspace = true
 bald-coff-types.workspace = true
+bald-coff-index.workspace = true
 bald-binary-read.workspace = true
 bald-coff-archive.workspace = true
 bald-coff-directive-sources.workspace = true

@@ -16,6 +16,7 @@ bstr.workspace = true
 bald-call-graph-sort.workspace = true
 bald-call-graph-types.workspace = true
 bald-coff.workspace = true
+bald-coff-index.workspace = true
 bald-coff-types.workspace = true
 bald-parallel-write.workspace = true
 bald-pe-section-plan.workspace = true

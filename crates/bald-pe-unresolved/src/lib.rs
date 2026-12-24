@@ -286,7 +286,9 @@ fn unresolved<'a>(
                     && (placements.get(symbol.section_number as usize - 1))
                         .is_some_and(|placement| placement.collected())
             };
-            (object.symbols.iter().enumerate())
+            let weak = object.symbol_index().weak;
+            let all = if weak { &object.symbols[..] } else { &[] };
+            (all.iter().enumerate().chain(object.externals().filter(move |_| !weak)))
                 .filter(move |&(index, symbol)| match symbol.storage_class {
                     IMAGE_SYM_CLASS_EXTERNAL => gone(symbol),
                     // A weak external stands for its static default, whose
@@ -369,12 +371,8 @@ fn unresolved<'a>(
                     let id = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
                     id.is_some_and(|id| symbols.definitions.get_at(Some(id as usize), name).is_some())
                 };
-                (object.symbols.iter().enumerate())
-                    .filter(|(_, symbol)| {
-                        symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                            && symbol.section_number == 0
-                            && symbol.value == 0
-                    })
+                (object.externals())
+                    .filter(|(_, symbol)| symbol.section_number == 0 && symbol.value == 0)
                     .map(|(index, symbol)| (index, object.symbol_name(symbol)))
                     .filter(|&(index, name)| !defined(index, name))
                     .map(|(_, name)| name)

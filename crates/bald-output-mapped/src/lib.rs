@@ -23,7 +23,14 @@ pub fn map(file: &std::fs::File, path: &Path, size: usize) -> std::io::Result<Op
     })?;
     // SAFETY: the link's own output file, sized before mapping, which nothing
     // else writes until the link publishes it.
-    Ok(unsafe { MmapMut::map_mut(file) }.ok())
+    let map = unsafe { MmapMut::map_mut(file) }.ok();
+    #[cfg(target_os = "linux")]
+    if let Some(map) = &map
+        && bald_large_folio_output::large_folios(file)
+    {
+        let _ = map.advise(memmap2::Advice::HugePage);
+    }
+    Ok(map)
 }
 
 /// Copy `bytes` to a mapping of their size.

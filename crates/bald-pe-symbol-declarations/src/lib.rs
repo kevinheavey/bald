@@ -51,7 +51,10 @@ pub fn collect<'a>(
             let mut header_refs = object
                 .directive_values(bald_coff_directive_option::DirectiveOption::Include)
                 .fold(0, |bits, name| bits | header(name));
-            for (index, symbol) in object.symbols.iter().enumerate() {
+            // Weak externals, where there are any, take their turn among the externals.
+            let weak = object.symbol_index().weak;
+            let all = if weak { &object.symbols[..] } else { &[] };
+            for (index, symbol) in all.iter().enumerate().chain(object.externals().filter(|_| !weak)) {
                 if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
                     if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL {
                         continue;

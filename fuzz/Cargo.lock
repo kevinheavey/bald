@@ -1219,6 +1219,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-directive-option",
  "bald-coff-directive-sources",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-error",
  "bald-error-core",
@@ -1265,6 +1266,13 @@ version = "1.0.0"
 dependencies = [
  "fearless_simd",
  "memchr",
+]
+
+[[package]]
+name = "bald-coff-index"
+version = "1.0.0"
+dependencies = [
+ "bald-coff-types",
 ]
 
 [[package]]
@@ -4175,6 +4183,7 @@ dependencies = [
 name = "bald-output-mapped"
 version = "1.0.0"
 dependencies = [
+ "bald-large-folio-output",
  "bald-par",
  "bald-rayon",
  "memmap2",

@@ -64,6 +64,16 @@ impl PeRoute {
         (inputs >= 1 && capacity > 8).then_some(Self { bootstrap_workers: bootstrap, full_workers: capacity })
     }
 
+    /// Linux links past [`Self::SMALL_INPUT_BYTES`]. The ELF-tuned sizing they
+    /// took instead ran Godot's (130 MB image, 650 MB PDB) on about four
+    /// workers of an EPYC 9454P's 96 CPUs: 1.92 s, against 1.05 s on 16, 1.11
+    /// on 24 and 1.20 on 48. An i9-14900K took 870 ms on the 12 it chose, 810
+    /// on 16 and 860 on 24.
+    pub fn large_for_capacity(capacity: usize) -> Option<Self> {
+        let workers = capacity.min(16);
+        (capacity > 8).then_some(Self { bootstrap_workers: workers, full_workers: workers })
+    }
+
     /// Conservative Linux cold-link admission; larger or unknown inputs keep
     /// the established pool. Expansion can still restore the full width.
     pub fn small_for_capacity(inputs: usize, bytes: Option<u64>, capacity: usize) -> Option<Self> {
@@ -543,6 +553,17 @@ mod tests {
             let route = super::PeRoute::small_for_capacity(47, Some(bytes), 48).unwrap();
             assert_eq!(route.bootstrap_workers, 8);
             assert_eq!(route.finish_workers((128 << 20) + 1), 48);
+        }
+    }
+
+    #[test]
+    fn large_linux_pe_route_stops_at_sixteen_workers() {
+        for capacity in [1, 4, 8] {
+            assert_eq!(super::PeRoute::large_for_capacity(capacity), None);
+        }
+        for (capacity, workers) in [(9, 9), (16, 16), (32, 16), (96, 16)] {
+            let route = super::PeRoute::large_for_capacity(capacity).unwrap();
+            assert_eq!((route.finish_workers(0), route.finish_workers(u64::MAX)), (workers, workers));
         }
     }
 

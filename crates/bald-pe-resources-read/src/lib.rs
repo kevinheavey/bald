@@ -16,6 +16,9 @@ pub fn has_resources(object: &CoffObject<'_>) -> bool {
 
 /// The section holding the root directory: `.rsrc` or `.rsrc$01`.
 fn root(object: &CoffObject<'_>) -> Option<usize> {
+    if !object.has_sections(bald_coff_index::SectionFamilies::RSRC) {
+        return None;
+    }
     (0..object.sections.len())
         .filter(|&index| {
             let name = object.section_name_at(index);

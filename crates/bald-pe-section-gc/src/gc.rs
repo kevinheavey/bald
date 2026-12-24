@@ -206,17 +206,21 @@ pub fn retain_reachable<'a>(
     // Debug records must never keep code or data alive through their
     // relocations. Kept DWARF stays as selected, as GNU ld keeps debug
     // sections whatever it collects.
-    let mut dwarf = Vec::new();
-    for (oi, (object, selected)) in objects.iter().zip(kept.iter_mut()).enumerate() {
-        for (index, selected) in selected.iter_mut().enumerate() {
-            // lld-link's isDWARF() counts `.eh_frame` too: kept, but no root.
-            let unwind = !options.gnu_ld && *selected && object.section_name_at(index) == b".eh_frame";
-            if *selected && object.is_kept_dwarf(index) || unwind {
-                dwarf.push(InputSectionRef::from_indices_unchecked(oi, index));
-            }
-            *selected &= !object.is_droppable_section(index) && !unwind;
-        }
-    }
+    let gnu_ld = options.gnu_ld;
+    let dwarf: Vec<InputSectionRef> = par
+        .iter_mut(&mut *kept)
+        .zip(objects)
+        .enumerate()
+        .flat_map_iter(|(oi, (selected, object))| {
+            selected.iter_mut().enumerate().filter_map(move |(index, selected)| {
+                // lld-link's isDWARF() counts `.eh_frame` too: kept, but no root.
+                let unwind = !gnu_ld && *selected && object.section_name_at(index) == b".eh_frame";
+                let dwarf = *selected && object.is_kept_dwarf(index) || unwind;
+                *selected &= !object.is_droppable_section(index) && !unwind;
+                dwarf.then(|| InputSectionRef::from_indices_unchecked(oi, index))
+            })
+        })
+        .collect();
     let scanned: Vec<Result<_>> = par
         .iter(objects)
         .enumerate()
@@ -225,7 +229,10 @@ pub fn retain_reachable<'a>(
             let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
             let mut definitions = Vec::new();
             let mut weak = Vec::new();
-            for (index, symbol) in object.symbols.iter().enumerate() {
+            // Weak externals, where there are any, take their turn among the externals.
+            let has_weak = object.symbol_index().weak;
+            let all = if has_weak { &object.symbols[..] } else { &[] };
+            for (index, symbol) in all.iter().enumerate().chain(object.externals().filter(|_| !has_weak)) {
                 if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
                     let name = object.symbol_name(symbol);
                     if symbol.section_number > 0 {
@@ -360,19 +367,21 @@ pub fn retain_reachable<'a>(
     });
 
     phase("pe-gc-targets");
-    let mut live: Vec<Vec<bool>> = kept.iter().map(|sections| vec![false; sections.len()]).collect();
-    // Intrusive child lists avoid one heap allocation per input section.
-    let mut first: Vec<Vec<u32>> = kept.iter().map(|sections| vec![u32::MAX; sections.len()]).collect();
-    let mut next = first.clone();
-    let mut work = Vec::new();
-    for ((oi, object_roles), object) in roles.iter().enumerate().zip(objects) {
-        for (si, role) in object_roles.iter().enumerate() {
+    // Each object's live sections, and its associative children as intrusive
+    // lists, which avoid one heap allocation per input section.
+    type Rows = (Vec<bool>, Vec<u32>, Vec<u32>);
+    let row = |oi: usize| -> (Rows, Vec<InputSectionRef>) {
+        let count = kept[oi].len();
+        let (mut live, mut first, mut next) = (vec![false; count], vec![u32::MAX; count], vec![u32::MAX; count]);
+        let mut roots = Vec::new();
+        let object = &objects[oi];
+        for (si, role) in roles[oi].iter().enumerate() {
             if !kept[oi][si] {
                 continue;
             }
             if let Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) = role {
-                next[oi][si] = first[oi][parent.index()];
-                first[oi][parent.index()] = si as u32;
+                next[si] = first[parent.index()];
+                first[parent.index()] = si as u32;
             }
             if options.script_sections.is_some_and(|script| {
                 script.commands().iter().flat_map(bald_script_sections::Command::input_specs).any(|spec| {
@@ -386,9 +395,22 @@ pub fn retain_reachable<'a>(
             } else {
                 role.is_none()
             }) {
-                enqueue(InputSectionRef::from_indices_unchecked(oi, si), &mut live, &mut work);
+                live[si] = true;
+                roots.push(InputSectionRef::from_indices_unchecked(oi, si));
             }
         }
+        ((live, first, next), roots)
+    };
+    let rows: Vec<_> = par.into_iter(0..objects.len()).map(row).collect();
+    let mut live = Vec::with_capacity(rows.len());
+    let mut first = Vec::with_capacity(rows.len());
+    let mut next = Vec::with_capacity(rows.len());
+    let mut work = Vec::new();
+    for ((live_row, first_row, next_row), roots) in rows {
+        live.push(live_row);
+        first.push(first_row);
+        next.push(next_row);
+        work.extend(roots);
     }
     // The i386 spellings carry one more underscore.
     let fixed: [&[u8]; 3] = [
@@ -457,7 +479,7 @@ pub fn retain_reachable<'a>(
         if let Some(graphs) = &graphs {
             use std::sync::atomic::{AtomicBool, Ordering};
             let marked: Vec<Vec<_>> =
-                live.iter().map(|row| row.iter().map(|&value| AtomicBool::new(value)).collect()).collect();
+                par.iter(&live).map(|row| row.iter().map(|&value| AtomicBool::new(value)).collect()).collect();
             // Marking only computes a set: placement and diagnostics still consume
             // the original ordered inputs. Workers own their next-frontier buffers.
             while !work.is_empty() {
@@ -494,11 +516,11 @@ pub fn retain_reachable<'a>(
                     }
                 }
             }
-            for (row, marked) in live.iter_mut().zip(marked) {
+            par.iter_mut(&mut live).zip(marked).for_each(|(row, marked)| {
                 for (value, marked) in row.iter_mut().zip(marked) {
                     *value = marked.into_inner();
                 }
-            }
+            });
         } else {
             // Each object's packed targets by symbol (relocations repeat a symbol
             // many times).
@@ -555,7 +577,7 @@ pub fn retain_reachable<'a>(
             break;
         }
     }
-    for (oi, (kept, live)) in kept.iter_mut().zip(live).enumerate() {
+    par.iter_mut(&mut *kept).zip(live).enumerate().for_each(|(oi, (kept, live))| {
         for (si, (kept, live)) in kept.iter_mut().zip(live).enumerate() {
             let exempt = options.gnu_ld && !live && {
                 let name = objects[oi].section_name_at(si);
@@ -563,7 +585,7 @@ pub fn retain_reachable<'a>(
             };
             *kept &= live || exempt;
         }
-    }
+    });
     for section in dwarf {
         kept[section.object().index()][section.section().index()] = true;
     }

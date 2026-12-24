@@ -52,12 +52,15 @@ pub struct CoffObject<'a> {
     name_ids: bald_par::Once<(u64, Box<[u32]>)>,
     /// `marker_references`, once asked.
     markers: bald_par::Once<bool>,
+    symbol_index: bald_par::Once<SymbolIndex>, // see `symbol_index`
+    section_families: SectionFamilies,
     /// Directives `retain_gnu_directives` set aside, kept for GNU's warnings.
     non_gnu_directives: Vec<Directive<'a>>,
     /// `has_non_gnu_directives`, once asked.
     non_gnu: bald_par::Once<bool>,
 }
 use bald_coff_directive_sources::SourceDirective as Directive;
+use bald_coff_index::{SectionFamilies, SymbolIndex};
 use raw_sections::RawSectionsCache;
 mod raw_sections;
 #[derive(Clone, Copy)]
@@ -134,6 +137,8 @@ impl<'a> CoffObject<'a> {
                 relocations: Vec::new(),
                 name_ids: Default::default(),
                 markers: Default::default(),
+                symbol_index: Default::default(),
+                section_families: Default::default(),
                 non_gnu_directives: Vec::new(),
                 non_gnu: Default::default(),
             })
@@ -319,6 +324,7 @@ impl<'a> ParsedHeaders<'a> {
         let mut section_names = Vec::with_capacity(sections.len());
         let mut droppable_sections = Vec::with_capacity(sections.len());
         let mut gnu_lto_sections = false;
+        let mut section_families = SectionFamilies::default();
         let mut directives = Vec::new();
         let mut directive_start = 0;
         let mut raw_directives = RawSectionsCache::default();
@@ -356,6 +362,7 @@ impl<'a> ParsedHeaders<'a> {
             } else {
                 0
             });
+            section_families.insert(SectionFamilies::of(section_name));
             gnu_lto_sections |= section_name.starts_with(b".gnu.lto_");
             section_names.push(cached);
         }
@@ -384,6 +391,8 @@ impl<'a> ParsedHeaders<'a> {
             relocations,
             name_ids: Default::default(),
             markers: Default::default(),
+            symbol_index: Default::default(),
+            section_families,
             non_gnu_directives: Vec::new(),
             non_gnu: Default::default(),
         })
@@ -497,6 +506,19 @@ impl<'a> CoffObject<'a> {
         let target = self.symbols[target.index()];
         let suffix = self.symbol_name(&target).strip_prefix(b".weak.")?.strip_prefix(self.symbol_name(weak))?;
         (target.section_number > 0 && (suffix == b".default" || suffix.starts_with(b".default."))).then_some(target)
+    }
+    /// Remembered: once asked (from section planning on), symbols must not change.
+    pub fn symbol_index(&self) -> &SymbolIndex {
+        let index = self.symbol_index.get_or_init(|| SymbolIndex::of(&self.symbols));
+        debug_assert_eq!(index, &SymbolIndex::of(&self.symbols));
+        index
+    }
+    /// The symbols of class EXTERNAL and their indices, in order.
+    pub fn externals(&self) -> impl Iterator<Item = (usize, &Symbol)> + Clone {
+        self.symbol_index().externals.iter().map(|&index| (index as usize, &self.symbols[index as usize]))
+    }
+    pub fn has_sections(&self, family: SectionFamilies) -> bool {
+        self.section_families.contains(family)
     }
     pub fn defined_external_count(&self) -> usize {
         self.defined_external_count

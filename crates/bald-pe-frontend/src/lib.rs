@@ -158,7 +158,8 @@ impl NativeBackend for Backend {
                 args.common.threads,
                 args.common.inputs.len(),
                 estimate.bytes,
-            );
+            )
+            .or_else(|| pool::pe_route(execution.runtime.workers, args.common.threads, &args.common.inputs));
         }
         let workers = request.worker_route.map(|route| route.bootstrap_workers);
         // What the full link took, for patches to be measured against.
