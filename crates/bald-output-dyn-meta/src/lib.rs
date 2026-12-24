@@ -383,6 +383,31 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_hash_list_of_another_length() {
+        let symbols = [symbol(0), symbol(1), symbol(1)];
+        let sections = [section(0, 36), section(36, 36)];
+        for hashes in [1, 3] {
+            let hashes = vec![DynamicSymbolHash::from((1, 1)); hashes];
+            for (hash_sec, gnu_hash_sec) in [(Some(0), None), (None, Some(1))] {
+                let mut out = vec![7; 72];
+                let layout = HashLayout {
+                    arch: Arch::X86_64,
+                    outsecs: &sections,
+                    dynstr: b"\0x\0",
+                    dynsym_hashes: &hashes,
+                    hash_sec: hash_sec.map(OutputSectionId::from_u32),
+                    gnu_hash_sec: gnu_hash_sec.map(OutputSectionId::from_u32),
+                    gnu_hash_symoffset: DynamicSymbolId::from_u32(1),
+                    gnu_hash_nexports: 2,
+                };
+                let error = write_hash_tables(&mut ImageMut::new(&mut out), layout, &symbols).unwrap_err();
+                assert!(error.to_string().contains("hash count does not match"));
+                assert_eq!(out, [7; 72]);
+            }
+        }
+    }
+
+    #[test]
     fn writes_checked_version_symbol_table() {
         let sections = [section(0, 4)];
         let mut out = vec![0; 4];
