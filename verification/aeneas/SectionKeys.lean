@@ -1,5 +1,6 @@
 import LayoutBuiltinOrder
 import ParLaws
+import ScriptNames
 import Straight
 
 /-! The keys by which Bald sorts the output sections of a link without a linker script, for x86-64. -/
@@ -330,7 +331,6 @@ theorem lld_key (s : OutputSection) (r : Ranked s) (ok_ : Sound s) :
 
 /-- Whether GNU ld's script names a section, and in which order it lists the sections without memory, does not matter here. -/
 structure Total (σ : Type) [Foreign σ] : Prop where
-  named : ∀ n, ∃ b, bald_layout_default_names.named_by_default_script n = ok b
   tie : ∀ n, ∃ t, bald_gnu_default_order.nonalloc_tie n = ok t
 
 theorem gnu_tie_total (total : Total σ) (s : OutputSection) (r : Std.U32) : ∃ t, gnu_tie s r = ok t := by
@@ -416,7 +416,7 @@ theorem gnu_key (total : Total σ) (s : OutputSection) (r : Ranked s) (ok_ : Sou
     · have := r.zeros h; omega
     · rw [r.threads h]; decide
   obtain ⟨t,tie⟩ := gnu_tie_total total s (core.convert.num.FromU32U16.from s.rank)
-  obtain ⟨b,named⟩ := total.named s.name
+  obtain ⟨b,named⟩ := ScriptNames.total s.name
   have orphan : ∃ b, gnu_nobits_orphan s = ok b ∧ (b = true → Major s 160) := by
     unfold gnu_nobits_orphan
     simp only [alloc_flag,tls_flag,lift,bind_ok,mask',named]
