@@ -11,10 +11,10 @@ HERE = Path(__file__).resolve().parent
 
 SITES = (
     ("let (armed, ()) = par.join", 'for &x in worklist.iter() { eprintln!("GC 0 0 {}", gc_id(x)); }'),
-    ("fde_fixpoint(par, graph, live, fdes, worklist);\n}",
+    ("fde_fixpoint(par, graph, live, fdes);\n}",
      None),
     ("mark_roots(&late_roots,", 'for &x in &late_roots { eprintln!("GC 1 0 {}", gc_id(x)); }'),
-    ("self.worklist.extend(named.into_iter().filter", 'for &x in &named { eprintln!("GC 1 0 {}", gc_id(x)); }'),
+    ("named.retain(|&section| self.live.mark", 'for &x in &named { eprintln!("GC 1 0 {}", gc_id(x)); }'),
     ("let (collectable, swept) = sweep_pre(",
      "gc_graph(1, files, (&pre, &targets, &rings), &fdes, &live);\n"
      "gc_discard(0, files, discarded, &pre);"),

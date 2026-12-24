@@ -7,7 +7,8 @@ pub mod targets;
 use bald_gc_edges::{GcEdge, GcEdgeTarget, GcFileEdges};
 use bald_gc_pre::GcPre;
 use bald_gc_state::{GroupRing, Live};
-use bald_gc_unwind::chase::{Rounds, Waiting, chase_waiting, follow_group, follow_shared, settle, waiting_records};
+use bald_gc_unwind::chase::{Waiting, follow_group, waiting_records};
+use bald_gc_unwind::conditional::{Passes, fixpoint};
 use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Marks, expand_live_dependents};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_par::Scope;
@@ -224,6 +225,7 @@ pub fn activate_group(graph: GcGraphView<'_, '_>, live: &Live, group: &ArmedFdeG
 }
 
 /// Atomic marks, whose new sections are expanded at once.
+#[derive(Clone, Copy)]
 struct Activation<'a, 'g, 'l> {
     graph: GcGraphView<'g, 'l>,
     live: &'a Live,
@@ -244,91 +246,67 @@ impl Marks for Activation<'_, '_, '_> {
     }
 }
 
-// Multiple groups enqueue the newly marked dependents themselves.
-// This path defers all ordinary expansion until after the join.
-fn activate_groups(
-    par: &bald_par::Par,
-    graph: GcGraphView<'_, '_>,
-    live: &Live,
-    groups: &[ArmedFdeGroup],
-) -> Vec<InputSectionId> {
-    par.iter(groups)
-        .flat_map_iter(|group| {
-            let mut found = Vec::new();
-            follow_group(group, &mut found, &mut Activation { graph, live });
-            found
-        })
-        .collect()
-}
-
 /// Apply the conditional FDE edges (live function -> its LSDA chain) and
-/// re-drain until nothing changes.
-pub fn fde_fixpoint(
-    par: &bald_par::Par,
-    graph: GcGraphView<'_, '_>,
-    live: &Live,
-    fdes: &ArmedFdes,
-    worklist: &mut Vec<InputSectionId>,
-) {
-    let shared = fdes.groups.len() - usize::from(fdes.start_stop);
-    let done = vec![false; fdes.groups[shared..].iter().map(|group| group.lsdas.len()).sum()];
-    settle(&mut Conditional { par, graph, live, fdes, shared, done, worklist });
+/// re-drain until nothing changes. The worklist is drained already.
+pub fn fde_fixpoint(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, fdes: &ArmedFdes) {
+    fixpoint(Threads::new(par, graph, live), &fdes.groups, fdes.shared());
 }
 
-/// The conditional edges of a link, with atomic marks.
-struct Conditional<'a, 'g, 'l> {
+/// Atomic marks, for all threads of the pool.
+pub struct Threads<'a, 'g, 'l> {
     par: &'a bald_par::Par,
-    graph: GcGraphView<'g, 'l>,
-    live: &'a Live,
-    fdes: &'a ArmedFdes,
-    /// How many groups come before the `__start_`/`__stop_` one.
-    shared: usize,
-    /// See [`chase_waiting`].
-    done: Vec<bool>,
-    worklist: &'a mut Vec<InputSectionId>,
+    marks: Activation<'a, 'g, 'l>,
 }
 
-impl Rounds for Conditional<'_, '_, '_> {
-    fn pass(&mut self) -> bool {
-        let (groups, shared) = self.fdes.groups.split_at(self.shared);
-        // Atomic marking makes the closure independent of scan order.
-        let mut activated = false;
-        let mut found: Vec<InputSectionId> = if let [group] = groups {
-            let (found, changed) = activate_group(self.graph, self.live, group);
-            activated = changed;
-            found
-        } else {
-            activate_groups(self.par, self.graph, self.live, groups)
-        };
-        for group in shared {
-            follow_shared(group, &mut self.done, &mut found, &mut Activation { graph: self.graph, live: self.live });
-        }
-        let changed = activated || !found.is_empty();
-        self.worklist.extend(found);
-        changed
+impl<'a, 'g, 'l> Threads<'a, 'g, 'l> {
+    pub fn new(par: &'a bald_par::Par, graph: GcGraphView<'g, 'l>, live: &'a Live) -> Self {
+        Self { par, marks: Activation { graph, live } }
+    }
+}
+
+impl Marks for Threads<'_, '_, '_> {
+    #[inline]
+    fn live(&self, section: InputSectionId) -> bool {
+        self.marks.live(section)
+    }
+    #[inline]
+    fn mark(&mut self, source: InputSectionId, target: InputSectionId) -> bool {
+        self.marks.mark(source, target)
+    }
+    #[inline]
+    fn expand(&mut self, section: InputSectionId, found: &mut Vec<InputSectionId>) {
+        self.marks.expand(section, found);
+    }
+}
+
+impl Passes for Threads<'_, '_, '_> {
+    // Atomic marking makes the closure independent of scan order. This path
+    // defers all ordinary expansion until after the join.
+    fn follow_groups(&mut self, groups: &[ArmedFdeGroup]) -> Vec<InputSectionId> {
+        let Activation { graph, live } = self.marks;
+        let groups = self.par.iter(groups);
+        groups
+            .flat_map_iter(|group| {
+                let mut found = Vec::new();
+                follow_group(group, &mut found, &mut Activation { graph, live });
+                found
+            })
+            .collect()
     }
 
-    fn drain(&mut self) {
-        drain_pre(self.par, self.graph, self.live, self.worklist);
+    fn drain(&mut self, mut worklist: Vec<InputSectionId>) {
+        drain_pre(self.par, self.marks.graph, self.marks.live, &mut worklist);
     }
 
-    /// From a drained worklist, visit each FDE once more: the edges still
-    /// waiting are looked up as their functions come alive.
-    #[cold]
-    fn finish(&mut self) {
-        let marks = &mut Activation { graph: self.graph, live: self.live };
+    fn waiting(&self, groups: &[ArmedFdeGroup]) -> Vec<Waiting> {
+        let marks = &self.marks;
         let mut waiting: Vec<Waiting> = self
             .par
-            .iter(&self.fdes.groups)
+            .iter(groups)
             .enumerate()
             .flat_map_iter(|(at, group)| waiting_records(group, at as u32, marks))
             .collect();
         self.par.sort_unstable(&mut waiting);
-        let (groups, shared) = self.fdes.groups.split_at(self.shared);
-        self.worklist.extend(activate_groups(self.par, self.graph, self.live, groups));
-        for group in shared {
-            follow_shared(group, &mut self.done, self.worklist, marks);
-        }
-        chase_waiting(&self.fdes.groups, self.shared, &waiting, &mut self.done, self.worklist, marks);
+        waiting
     }
 }

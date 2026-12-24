@@ -347,26 +347,32 @@ functions of Bald have a theorem, for any input:
 | `Selection` | [chosen](../verification/aeneas/SelectedSections.lean) | A marker selects the loaded sections of a file with its name, without those with `SHF_LINK_ORDER` if asked. This assumes that the file's tables of name lengths and classes are right |
 | `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
 | `expand_live_dependents` | [one_pass](../verification/aeneas/UnwindPass.lean) | A pass over the conditional edges reports each change |
-| `settle`, the loop in `fde_fixpoint` | [settle_exact](../verification/aeneas/ChaseWaiting.lean) | From a drained worklist, the loop marks exactly what the marked sections reach along ordinary and conditional edges. This assumes what each step does: a pass, a drain and the end |
-| `chase_waiting` | [chase_exact](../verification/aeneas/ChaseWaiting.lean) | The end marks exactly the same for links with long chains of conditional edges, if its table has every record of a section that is still to follow |
-| `follow_group`, `follow_shared`, `waiting_records` | [follow_group_exact, follow_shared_exact, waiting_exact, finish_exact](../verification/aeneas/ChaseSteps.lean) | One step over the records of a group marks what its live functions keep alive. The table of the chase has each record whose function is not live, so the end of `fde_fixpoint` follows every edge |
+| `fixpoint`, the whole of `fde_fixpoint` | [fixpoint_exact](../verification/aeneas/ConditionalEdges.lean), with [settle_exact and chase_exact](../verification/aeneas/ChaseWaiting.lean) | From marks whose ordinary edges are all followed, it marks exactly what the marked sections reach along ordinary and conditional edges. The parallel parts are assumptions, in `Together` |
+| `follow_group`, `follow_shared`, `waiting_records` | [follow_group_exact, follow_shared_exact, waiting_exact, finish_exact](../verification/aeneas/ChaseSteps.lean) | One step over the records of a group marks what its live functions keep alive. The table of the chase has each record whose function is not live, so the end of `fixpoint` follows every edge |
 | `mark_late`, the end of `gc_finish` | [mark_late_exact, least_reached](../verification/aeneas/LateMarks.lean) | The last marking gives the least set that holds the marked sections and the late roots, is closed under the edges, and holds what kept metadata names. That is what they reach, if each kept metadata section names its targets like edges |
 | `mark_roots` | [mark_roots_exact](../verification/aeneas/RootMarks.lean) | The pinned sections that `Pins::is_root` accepts and the late roots are marked, no others, and each new one is on the worklist |
+| `Threads::follow_groups`, `drain_pre` | [groups_went, drain_went](../verification/aeneas/GroupThreads.lean) | A model of the threads, not the shipped code: in any interleaving they give what `Together` assumes, also if a load misses new marks |
+| `Activation` | [answers_live, answers_mark, answers_expand](../verification/aeneas/SharedMarks.lean) | The atomic marks answer as the fixpoint's theorems assume, in a memory that holds exactly the marks so far |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
 * That `scan_section` runs `start_section`, `scan_rows` and `scan_records` on the data of the section, sorted by offset.
-* That `prepare_gc` calls `file_targets` for each file, and that `Pins::is_root` calls `pin_is_root` with the facts of the section.
-* That threads can take the steps over several groups in any order, that the parallel sort of the waiting records sorts them,
-  and that the implementations of the traits `Rounds`, `Late` and `Roots` do what these theorems assume.
+* That `prepare_gc` calls `file_targets` for each file.
+* That `follow_groups` and `drain_pre` start threads that take the steps of these models, that an atomic operation keeps the
+  mark that it sets, and that the parallel sort of the waiting records sorts them. Aeneas does not show them.
+* That `LateMarks::mark_named` marks what kept metadata names, and that `Pins::is_root` asks what its theorem assumes.
 * Which globals are markers: `defined_markers` in `StartStop`.
 * That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
 * The driver can start marking before all names are bound (`Faithful.overlap` in
-  [LinkRoutes](../verification/LinkRoutes.lean)). [resumed_exact](../verification/aeneas/LiveTables.lean) shows that
-  the late roots can be added afterwards if both markings see the same edges. Still to show is that they do:
-  no name that the driver binds later leads to a section, which it tests with `versions_bind_no_sections`,
-  and `gc_finish` visits the marked sections again if an alias from a script changes an edge.
+  [LinkRoutes](../verification/LinkRoutes.lean)). [tables_agree](../verification/aeneas/SameTargets.lean) shows that both
+  markings see the same edges if later steps change neither the global of a symbol nor the section of a global, and
+  [resumed_exact](../verification/aeneas/LiveTables.lean) that the late roots can then be added afterwards. Still to show is
+  that the later steps change neither. The driver does not mark early where it knows that they would: see
+  `overlap_gc`, `versions_bind_no_sections` and `defined_in_section` in `bald-elf-finish-resolution`.
+* The step from these tables to `Tables` in [LiveTables](../verification/aeneas/LiveTables.lean). It needs `Bound` from
+  [the binding of names](link-resolve.md#connection-to-bald-and-limits) and the facts about parsed files that ScanRows
+  (`Sound`) and SelectedSections (`Tables`) assume.
 
 ### Reading objects
 

@@ -89,8 +89,9 @@ CASES = (
         Fault("GcEdgeTarget::Local(section) => InputSectionId::new(file, section),",
               "GcEdgeTarget::Local(_) => continue,", CLOSURE),
         Fault("r.next(section.section())", "r.next(section.section()).filter(|_| false)", CLOSURE),
-        Fault("par.iter(groups)", "par.iter(&groups[..1])", CLOSURE),
-        Fault("activated = changed;", "activated = changed && !found.is_empty();", CLOSURE),
+        Fault("groups = self.par.iter(groups);", "groups = self.par.iter(&groups[..1]);", CLOSURE),
+        Fault("let changed = activated || !found.is_empty();", "let changed = activated & false || !found.is_empty();", CLOSURE,
+              "src/conditional.rs", producer="bald-gc-unwind"),
     )),
     Case("bald-elf-replace-imports-kept", "history::the_replaced_root_breaks_the_old_chain", "src/history.rs", (
         Fault("self.holds(name) || named()", "(self.current)(name) || named()",

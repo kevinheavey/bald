@@ -176,7 +176,7 @@ fn check(roots: u8, global: bool, local: bool, phase: Phase) -> u8 {
         drain_pre(par, graph, &live, &mut queue);
         assert!(queue.is_empty());
         if matches!(phase, Phase::Complete | Phase::Split(_)) {
-            fde_fixpoint(par, graph, &live, &fdes, &mut queue);
+            fde_fixpoint(par, graph, &live, &fdes);
         }
         assert!(queue.is_empty());
         assert_eq!(bits(&live), expected);
@@ -360,7 +360,7 @@ fn long_conditional_chains_match_a_plain_closure() {
         bald_test_support_par::par(|par| {
             let mut queue = vec![section(root)];
             drain_pre(par, graph, &live, &mut queue);
-            fde_fixpoint(par, graph, &live, &fdes, &mut queue);
+            fde_fixpoint(par, graph, &live, &fdes);
             assert!(queue.is_empty());
         });
         assert!((1..=count).all(|at| live.get(section(at)) == expected[at]), "seed {seed}");

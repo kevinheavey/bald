@@ -263,11 +263,28 @@ def WaitingRows : Option (List (Nat × Nat)) :=
   | .ok rows => some (rows.val.map fun r => (r.1.section.val,r.2.2.val))
   | _ => none
 
-/-- The last marking when metadata names a section once: 1 is `settle`, and 2 is `metadata`. -/
+/-- Marks on one thread, with an entry in the log for each parallel part: 100 for `follow_groups`, 200 for a drain
+and 300 for `waiting`. Metadata names section 5. -/
+private def logged : bald_gc_unwind.late.Late (List Nat) :=
+  ⟨⟨marks,fun m _ => ok (.new _,m ++ [100]),fun m _ => ok (m ++ [200]),fun _ _ => ok (.new _)⟩,
+    fun m => ok (if 5 ∈ m then .new _ else .from [⟨0#u32,5#u32⟩] (by simp; scalar_tac),if 5 ∈ m then m else m ++ [5])⟩
+
+/-- Section 1 is live. The first pass marks 2, and the second marks nothing. -/
+def OneGroup : Option (List Nat) :=
+  match (bald_gc_unwind.conditional.fixpoint logged.conditionalPassesInst [1] (.from [group] (by simp; scalar_tac)) 1#usize).match with
+  | .ok m => some m
+  | _ => none
+
+/-- The same if the group is the shared one. -/
+def SharedGroup : Option (List Nat) :=
+  match (bald_gc_unwind.conditional.fixpoint logged.conditionalPassesInst [1] (.from [group] (by simp; scalar_tac)) 0#usize).match with
+  | .ok m => some m
+  | _ => none
+
+/-- The last marking without groups: the late roots, then what metadata names. -/
 def LateSteps : Option (List Nat) :=
-  let steps : bald_gc_unwind.late.Late (List Nat) := ⟨fun s => ok (s ++ [1]),fun s => ok (decide (s.length < 2),s ++ [2])⟩
-  match (bald_gc_unwind.late.mark_late steps [] true true).match with
-  | .ok s => some s
+  match (bald_gc_unwind.late.mark_late logged [] (.new _) 0#usize (.new _) true true).match with
+  | .ok m => some m
   | _ => none
 
 /-- The marks from a list of sections 1 and 2, of which the link keeps 1. -/

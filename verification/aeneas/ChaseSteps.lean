@@ -38,7 +38,7 @@ private theorem one (c : Marking marks held follows) (G : ArmedFdeGroup) (fits :
   · exact ⟨f.func,alive,.single ⟨f,mem,rfl,h.1⟩⟩
 
 /-- A step of an iterator over a slice. -/
-private theorem step_iter {α : Type} {it it' : core.slice.iter.Iter α} {o : Option α}
+theorem step_iter {α : Type} {it it' : core.slice.iter.Iter α} {o : Option α}
     (h : core.slice.iter.IteratorSliceIter.next it = ok (o,it')) : it'.slice = it.slice ∧ match o with
       | none => it.slice.val.length ≤ it.i
       | some x => it.slice.val[it.i]? = some x ∧ it'.i = it.i + 1 := by

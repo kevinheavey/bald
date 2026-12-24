@@ -1,4 +1,5 @@
 pub mod chase;
+pub mod conditional;
 pub mod late;
 pub mod roots;
 
@@ -27,6 +28,13 @@ pub struct ArmedFdes {
     /// Whether the last group is the `__start_`/`__stop_` one, where all
     /// referrers of a marker name the same range of sections.
     pub start_stop: bool,
+}
+
+impl ArmedFdes {
+    /// How many groups come before the `__start_`/`__stop_` one.
+    pub fn shared(&self) -> usize {
+        self.groups.len() - usize::from(self.start_stop)
+    }
 }
 
 /// Every mode arms an FDE's LSDA and personality conditionally, as GNU ld
