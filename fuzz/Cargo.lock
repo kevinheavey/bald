@@ -52,7 +52,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-aarch64-memtag"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -1118,7 +1118,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-session-config"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-input-cache-format",
@@ -2103,7 +2103,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gnu-section-policy"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-elf-types",
 ]
@@ -3330,7 +3330,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-input-order"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -3363,7 +3363,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-types"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-eh-frame-policy",
  "bald-eh-frame-rewrite",
@@ -3767,7 +3767,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dylib"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -3797,7 +3797,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-fat"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3864,7 +3864,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-macho-tbd-json-schema"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-macho-tbd-syntax",
@@ -3874,7 +3874,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-tbd-policy"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4912,7 +4912,7 @@ dependencies = [
 
 [[package]]
 name = "bald-rustc-unit-name"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "rustc-hash",
 ]
@@ -5292,7 +5292,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-script-sections"
-version = "16.2.0"
+version = "16.3.0"
 dependencies = [
  "bald-elf-types",
  "bald-id",
@@ -7072,7 +7072,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replace-state"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-ar",
  "bald-atomic-write",
