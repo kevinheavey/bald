@@ -216,4 +216,16 @@ def RowAtEnd : Option Bool :=
   (value (bald_reloc_records.bounds.check_allocated (toStr "") 5#u32 (.Full (Array.make 1#usize [⟨4#u64,0#u64,0#i64⟩]).to_slice) false 4#u64 (9#u32,0#u64))).map
     fun | .Ok _ => true | .Err _ => false
 
+/-- An archive scan finds the name at offset 1, which is inside a text of two bytes. -/
+def ScannedName : Option (List Nat) :=
+  let rows : bald_input_scan.rows.Rows (σ := Unit) := {
+    storage := (), «name» := toStr "", view := {
+      section_headers := { bytes := (Std.Array.empty Std.U8).to_slice, len := 0#usize }, section_names := (Std.Array.empty Std.U8).to_slice,
+      section_table_offset := 0#usize, object_type := 1#u16, machine := 62#u16 },
+    keys := (), strtab := (Array.make 2#usize [0#u8,0#u8]).to_slice, extended := (Std.Array.empty Std.U8).to_slice, first_global := 1#usize }
+  let record : Std.Array Std.U8 24#usize := Array.make 24#usize [1#u8,0#u8,0#u8,0#u8,16#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8]
+  (value (rows.fill (Array.make 1#usize [record]).to_slice (Array.make 1#usize [⟨0#u32,0#u32,0#u64,0#u64⟩]).to_slice)).bind fun
+    | (.Ok _,out) => some (out.val.map (·.len.val))
+    | (.Err _,_) => none
+
 end ObjectTableCases
