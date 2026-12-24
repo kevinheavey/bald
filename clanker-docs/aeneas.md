@@ -1188,6 +1188,9 @@ changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--
   needs a hypothesis for any fact about it, such as two addresses being different.
 - **`bald-output-header-layout::of`, `bald-gc-closure::expand_pre` and `Chunks::push`** translate
   as they are, and Lean accepts the result.
+- **Mutable borrows and early exits.** These work since the pin 3f1ae8db: `&mut []`; a `?` that leaves a loop
+  over `&mut rows` and drops `rows`; a `?` in a function whose result holds a mutable borrow; a loop that keeps a
+  structure with a shared and a mutable borrow; and a generic function that returns `&mut [T]` for a `T` with borrows.
 - **A wrong translation.** After a loop over `iter_mut()`, an `if` made Aeneas drop the
   iterator's final value. Lean rejected the result as ill-typed.
 
@@ -1210,8 +1213,8 @@ cover the supported shapes. Four limits remain:
   type-check (mostly "expected a product type"). Write a `match`, or return the values and
   let the caller store them.
 
-`group` still fails ("Could not match the contexts"): a `?` leaves a loop while a mutable borrow
-is open.
+`group` translates since the pin 3f1ae8db, but Lean rejects the result: the generated closure
+over `impl Fn(&T) -> usize` has the parameters of its type in the wrong places.
 
 **Rewrites.** Aeneas translates each of these and Lean accepts the result, on a small program with
 the same shape. The first two were also tried on a copy of the function itself.
@@ -1225,7 +1228,6 @@ and leave Bald's faster code as it is.
 | A loop that carries a slice or element taken from inside another shared slice | `resolve_phase1`, `record_and_dedup`, `dedup_comdats` and its `Lookahead` | Carry an index and read the element where it is used |
 | A loop that pushes elements with borrows from a slice into a vector | `drain`, `dedup_comdats` | Push positions, or take the vector by value and move its elements |
 | A mutable loop over structs that have `&mut` fields | `bin_core` over `file_bins` | Own the data in the struct |
-| `unwrap_or(&mut [])`; a field `classes: &mut []` | `classify`; `allocate_bin` | Keep the `Option`; `Default::default()` |
 | A closure that only calls a method on a captured `&mut &mut T` | Argument parsers | Pass the value itself |
 | An associated type with a lifetime (`type Routes<'a>`) | `bald-veneer-routes`, `Backend` | A lifetime on the trait: `trait Backend<'a> { type Routes; }` |
 | Recursion through a closure | `drain_pre::go` | A plain recursive function or a loop over chunks. Where the closure spawns parallel work, keep `go` opaque and prove one step |
