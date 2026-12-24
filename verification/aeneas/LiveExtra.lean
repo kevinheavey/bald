@@ -156,7 +156,7 @@ theorem Linking.means (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
       simp [low] at bound
     have := firm file sym z g₀ r ⟨_,old,new,f,g,idx,⟨ms,members,rfl⟩,c.holds.1,c.slot,there,c.holds.2,c.read,
       (Array.getElem?_eq_some_iff.mp row).choose,at_⟩ loud bound def_
-    obtain ⟨e,u₂,x₂,v₂,k₂,win,parsed',row',is₂,ran',_,where_⟩ := this
+    obtain ⟨e,win,u₂,x₂,v₂,k₂,parsed',row',is₂,ran',_,where_⟩ := this
     obtain rfl := Option.some.inj (parsed.symm.trans parsed')
     obtain rfl := Option.some.inj (x_.symm.trans row')
     obtain rfl : v = v₂ := Aeneas.Std.UScalar.eq_of_val_eq (v_.trans is₂.symm)

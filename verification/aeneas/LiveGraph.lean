@@ -248,7 +248,7 @@ theorem Linking.leads (h : Linking x d raw us m b opt i ps) {ms : List ByteArray
     have use : SameUse d raw m file sym t :=
       ⟨_,old,new,f,g,idx,⟨ms,members,rfl⟩,c.holds.1,c.slot,there,c.holds.2,c.read,few,at_⟩
     obtain ⟨g₀,global,found'⟩ := h.bound.names file sym t use loc
-    rcases found' with found' | ⟨e',found',gone⟩
+    rcases found' with found' | ⟨e',found',gone,_⟩
     case inr =>
       rw [found] at found'
       obtain rfl := Option.some.inj found'
@@ -262,7 +262,7 @@ theorem Linking.leads (h : Linking x d raw us m b opt i ps) {ms : List ByteArray
     unfold SameDefinition at found'
     split at found'
     case h_1 r def_ =>
-      obtain ⟨e',u₂,y,v,k,found',parsed,row',is,ran,_,eq⟩ := found'
+      obtain ⟨e',found',u₂,y,v,k,parsed,row',is,ran,_,eq⟩ := found'
       rw [found] at found'
       obtain rfl := Option.some.inj found'
       have mine : p.block.id % LinkIndex.stride = t'.index := by

@@ -234,7 +234,7 @@ theorem Linking.bounded (h : Linking x d raw us m b opt i ps) (h₀ : Linking x 
     rcases found with found | ⟨_,win,_⟩
     · unfold SameDefinition at found
       split at found
-      · obtain ⟨_,_,_,_,_,win,_⟩ := found; rw [none_] at win; cases win
+      · obtain ⟨_,win,_⟩ := found; rw [none_] at win; cases win
       · obtain ⟨_,win,_⟩ := found; rw [none_] at win; cases win
       · obtain ⟨_,win,_⟩ := found; rw [none_] at win; cases win
       all_goals (rename_i is; rw [is]; trivial)
