@@ -298,6 +298,7 @@ pub fn scan_file_loongarch64(
         word,
         short_symbol: Cell::new(u32::MAX),
         short_needed: Cell::new(false),
+        got_high: u32::MAX,
     };
     let mut result = scan_file(&mut arch, &context.common, file_idx, obj, placements)?;
     result.i386_tls_models = arch.tls_models;
@@ -312,6 +313,9 @@ struct LoongArch<'a> {
     word: u32,
     short_symbol: Cell<u32>,
     short_needed: Cell<bool>,
+    /// The last symbol whose slot a `pcalau12i` asked for. A GOT_PC_LO12 of
+    /// another one has no high half just before it and asks for itself.
+    got_high: u32,
 }
 
 impl RelocScan for LoongArch<'_> {
@@ -355,6 +359,7 @@ impl RelocScan for LoongArch<'_> {
         }
         if !cx.common.has_ifuncs
             && inert(rtype)
+            && (rtype != R_LARCH_GOT_PC_LO12 || self.got_high == rela.sym())
             // A label difference naming a library's symbol is refused.
             && !(alloc
                 && cx.common.has_interposable
@@ -383,6 +388,9 @@ impl RelocScan for LoongArch<'_> {
     fn scan(&mut self, rtype: u32, s: &Site<'_>, _: &mut (), out: &mut Demands) -> Result<usize> {
         let shared = s.shared();
         let obj = s.cx.obj;
+        if matches!(rtype, R_LARCH_GOT_PC_HI20 | R_LARCH_TLS_GD_PC_HI20 | R_LARCH_TLS_LD_PC_HI20) {
+            self.got_high = s.rela.sym();
+        }
         match rtype {
             // A data pointer to an interposable symbol: a symbolic dynamic
             // relocation, or in an executable's read-only data a canonical
@@ -471,7 +479,9 @@ impl RelocScan for LoongArch<'_> {
                     && s.interposable().is_none()
                     && same_section_got_reaches(*s)
                     && got_load_low_index(s.relas, s.index, obj.section_bytes(s.shndx)?).is_some() => {}
-            R_LARCH_GOT64_PC_LO20
+            R_LARCH_GOT_PC_LO12 if self.got_high == s.rela.sym() => {}
+            R_LARCH_GOT_PC_LO12
+            | R_LARCH_GOT64_PC_LO20
             | R_LARCH_GOT64_PC_HI12
             | R_LARCH_GOT_LO12
             | R_LARCH_GOT64_LO20
@@ -480,6 +490,7 @@ impl RelocScan for LoongArch<'_> {
             R_LARCH_GOT_PCADD_HI20
             | R_LARCH_GOT_PC_HI20
             | R_LARCH_GOT_HI20
+            | R_LARCH_GOT_PC_LO12
             | R_LARCH_GOT64_PC_LO20
             | R_LARCH_GOT64_PC_HI12
             | R_LARCH_GOT_LO12
