@@ -1,0 +1,183 @@
+import ImageStage
+import ImagePlacesProofs
+
+/-! Parts that a linker puts into its output sections one after the other, each at the next place with its alignment. This gives the conditions of the
+layout about contents (`LayoutRooms`): places, overlaps, and tables without gaps. -/
+namespace SystemLink.Stages.LayoutRooms
+
+/-- The parts lie one after the other from `start` to `stop`. -/
+inductive Chain : Nat → List Piece → Nat → Prop where
+  | nil (n : Nat) : Chain n [] n
+  | cons {n stop : Nat} {p : Piece} {ps : List Piece} : p.offset = alignUp n p.align → Chain (p.offset+p.size) ps stop → Chain n (p::ps) stop
+
+theorem le_up (n a : Nat) : n ≤ alignUp n a := CoreLink.Layout.le_alignUp n a
+
+theorem Chain.le {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : n ≤ stop := by
+  induction h with
+  | nil => exact Nat.le_refl _
+  | @cons n stop p ps e _ ih => have := le_up n p.align; omega
+
+/-- Each part is behind the start and before the end. -/
+theorem Chain.inside {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : ∀ p ∈ ps, n ≤ p.offset ∧ p.offset+p.size ≤ stop := by
+  induction h with
+  | nil => simp
+  | @cons n stop p ps e rest ih =>
+    intro q m
+    have := le_up n p.align
+    rcases List.mem_cons.mp m with rfl|m
+    · exact ⟨by omega,rest.le⟩
+    · have := ih q m; omega
+
+/-- Each part ends before the next one starts. -/
+theorem Chain.apart {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : ps.Pairwise fun p q => p.offset+p.size ≤ q.offset := by
+  induction h with
+  | nil => exact .nil
+  | cons e rest ih => exact List.pairwise_cons.mpr ⟨fun q m => (rest.inside q m).1,ih⟩
+
+theorem Chain.aligned {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : ∀ p ∈ ps, p.align ≠ 0 → p.offset % p.align = 0 := by
+  induction h with
+  | nil => simp
+  | cons e _ ih =>
+    intro q m z
+    rcases List.mem_cons.mp m with rfl|m
+    · rw [e]; unfold alignUp; rw [ite_eq_right z]; exact Nat.mul_mod_left ..
+    · exact ih q m z
+
+/-- What the link stores in its rooms. `mine k` has the parts of room `k` in their order. -/
+structure Packed (rooms : Array LayoutRoom) (ps : List Piece) (mine : Nat → List Piece) : Prop where
+  perm : ∀ k, (ps.filter (·.room == k)).Perm (mine k)
+  /-- Each part has a room, with room for more behind the parts. -/
+  homes : ∀ p ∈ ps, ∃ r, rooms[p.room]? = some r
+  chain : ∀ k r, rooms[k]? = some r → ∃ stop ≤ r.size, Chain 0 (mine k) stop
+  /-- The alignment of a room covers those of its parts. -/
+  align : ∀ p ∈ ps, ∀ r, rooms[p.room]? = some r → p.align ≠ 0 ∧ r.align % p.align = 0
+
+variable {rooms : Array LayoutRoom} {ps : List Piece} {mine : Nat → List Piece}
+
+theorem Packed.member (h : Packed rooms ps mine) {p : Piece} {k : Nat} : p ∈ mine k ↔ p ∈ ps ∧ p.room = k := by
+  rw [← (h.perm k).mem_iff,List.mem_filter,beq_iff_eq]
+
+theorem Packed.fits (h : Packed rooms ps mine) : fits rooms ps = true := by
+  refine List.all_eq_true.mpr fun p m => ?_
+  obtain ⟨r,is⟩ := h.homes p m
+  obtain ⟨stop,le,c⟩ := h.chain p.room r is
+  have own := h.member.mpr ⟨m,rfl⟩
+  obtain ⟨z,d⟩ := h.align p m r is
+  have := c.inside p own
+  simp only [is,Option.any_some,Bool.and_eq_true,bne_iff_ne,beq_iff_eq,decide_eq_true_eq]
+  exact ⟨⟨⟨z,d⟩,c.aligned p own z⟩,by omega⟩
+
+/-- The parts of a room as `row` finds them. -/
+theorem Packed.row (h : Packed rooms ps mine) {k : Nat} {r : LayoutRoom} (is : rooms[k]? = some r) :
+    row ps k = (mine k).filter (·.size != 0) := by
+  obtain ⟨stop,-,c⟩ := h.chain k r is
+  unfold LayoutRooms.row
+  have split : (ps.filter fun p => p.room == k && p.size != 0) = (ps.filter (·.room == k)).filter (·.size != 0) := by
+    rw [List.filter_filter]; exact List.filter_congr fun p _ => Bool.and_comm _ _
+  have perm : ((ps.filter fun p => p.room == k && p.size != 0).mergeSort fun p s => p.offset ≤ s.offset).Perm ((mine k).filter (·.size != 0)) := by
+    refine (List.mergeSort_perm _ _).trans ?_
+    rw [split]; exact (h.perm k).filter _
+  have sorted := List.pairwise_mergeSort (le := fun p s : Piece => decide (p.offset ≤ s.offset)) (fun a b c h k => by simp only [decide_eq_true_eq] at *; omega)
+    (fun a b => by simp only [Bool.or_eq_true,decide_eq_true_eq]; omega) (ps.filter fun p => p.room == k && p.size != 0)
+  have strict : ((mine k).filter (·.size != 0)).Pairwise fun p q => p.offset < q.offset := by
+    rw [List.pairwise_filter]
+    refine c.apart.imp fun {a b} h x y => ?_
+    simp only [bne_iff_ne] at x
+    omega
+  -- Two orders of the same parts by strictly growing offsets are one.
+  refine perm.eq_of_pairwise (le := fun p q => p.offset ≤ q.offset) (fun a b ma mb h₁ h₂ => ?_) (sorted.imp of_decide_eq_true) (strict.imp Nat.le_of_lt)
+  have ma := perm.subset ma
+  obtain ⟨x,hx,rfl⟩ := List.mem_iff_getElem.mp ma
+  obtain ⟨y,hy,rfl⟩ := List.mem_iff_getElem.mp mb
+  rcases Nat.lt_trichotomy x y with l|rfl|l
+  · have := List.pairwise_iff_getElem.mp strict x y hx hy l; omega
+  · rfl
+  · have := List.pairwise_iff_getElem.mp strict y x hy hx l; omega
+
+theorem Packed.separate (h : Packed rooms ps mine) {es : List (Extra × Nat × Nat)} (own : ∀ e ∈ es, ∀ p ∈ ps, p.room ≠ e.2.1)
+    (one : es.Pairwise fun d e => d.2.1 ≠ e.2.1) : separate rooms ps es = true := by
+  refine List.all_eq_true.mpr fun k mk => LayoutImage.pairs_apart ?_
+  have is := Array.getElem?_eq_getElem (List.mem_range.mp mk)
+  obtain ⟨stop,-,c⟩ := h.chain k _ is
+  rw [h.row is]
+  refine List.pairwise_append.mpr ⟨?_,?_,?_⟩
+  · rw [List.pairwise_map]
+    exact (c.apart.sublist List.filter_sublist).imp fun h => .inl h
+  · rw [List.pairwise_filterMap]
+    refine one.imp fun {d e} ne x ex y ey => ?_
+    obtain ⟨d,m,o⟩ := d
+    obtain ⟨e,n,o'⟩ := e
+    simp only [Option.ite_none_right_eq_some,beq_iff_eq,Option.some.injEq] at ex ey
+    exact absurd (ex.1.trans ey.1.symm) ne
+  · intro x mx y my
+    obtain ⟨p,mp,rfl⟩ := List.mem_map.mp mx
+    obtain ⟨⟨e,n,o⟩,me,ey⟩ := List.mem_filterMap.mp my
+    simp only [Option.ite_none_right_eq_some,beq_iff_eq] at ey
+    have := h.member.mp (List.mem_filter.mp mp).1
+    exact absurd (this.2.trans ey.1.symm) (own _ me p this.1)
+
+/-- An empty part takes no place, not even for its alignment. -/
+def calm : Nat → List Piece → Prop
+  | _, [] => True
+  | n, p::ps => (p.size = 0 → p.offset = n) ∧ calm (p.offset+p.size) ps
+
+/-- So the others fill the room without gaps, except for alignment. -/
+theorem Chain.fills {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) (quiet : calm n ps) : fills (ps.filter (·.size != 0)) n stop = true := by
+  induction h with
+  | nil n => simp [LayoutRooms.fills]
+  | @cons n stop p ps e _ ih =>
+    have rest := ih quiet.2
+    by_cases z : p.size = 0
+    · have at_ := quiet.1 z
+      rw [List.filter_cons_of_neg (by simp [z])]
+      rwa [z,Nat.add_zero,at_] at rest
+    · rw [List.filter_cons_of_pos (by simp [z])]
+      unfold LayoutRooms.fills at rest ⊢
+      rw [List.foldl_cons]
+      have first : (do guard (p.offset == alignUp n p.align); return p.offset+p.size : Option Nat) = some (p.offset+p.size) := by
+        simp [← e,guard]
+      exact (congrArg (fun x => List.foldl _ x _ == some stop) first).trans rest
+
+/-- That is so if all sizes are multiples of all alignments. -/
+theorem Chain.even {a n stop : Nat} {ps : List Piece} (h : Chain n ps stop) (start : a ∣ n)
+    (all : ∀ p ∈ ps, p.align ≠ 0 ∧ p.align ∣ a ∧ a ∣ p.size) : calm n ps := by
+  induction h with
+  | nil => trivial
+  | @cons n stop p ps e _ ih =>
+    obtain ⟨z,d,m⟩ := all p (by simp)
+    have on : p.offset = n := by
+      rw [e]; unfold alignUp; rw [ite_eq_right z]
+      obtain ⟨k,rfl⟩ := Nat.dvd_trans d start
+      have : p.align*k + p.align - 1 = p.align*k + (p.align-1) := by omega
+      rw [this,Nat.mul_add_div (by omega),Nat.div_eq_of_lt (by omega),Nat.add_zero,Nat.mul_comm]
+    exact ⟨fun _ => on,ih (by rw [on]; exact Nat.dvd_add start m) fun q mq => all q (by simp [mq])⟩
+
+/-- A room with one name for exactly the parts with that name. -/
+theorem Packed.whole (h : Packed rooms ps mine) {name : String} {holds : List Piece → LayoutRoom → Bool} {k : Nat} {r : LayoutRoom} (is : rooms[k]? = some r)
+    (called : r.name = name) (single : (rooms.toList.filter (·.name == name)).length ≤ 1)
+    (parts : ∀ p ∈ ps, p.size ≠ 0 → (outputName p.name = name ↔ p.room = k)) (good : holds ((mine k).filter (·.size != 0)) r = true) :
+    whole rooms ps name holds = true := by
+  unfold LayoutRooms.whole
+  have own : (ps.filter fun p => p.size != 0 && outputName p.name == name) = ps.filter fun p => p.room == k && p.size != 0 :=
+    List.filter_congr fun p m => by
+      by_cases z : p.size = 0
+      · simp [z]
+      · have := parts p m z
+        by_cases y : p.room = k
+        · simp [y,this.mpr y]
+        · have no : (outputName p.name == name) = false := by simpa using mt this.mp y
+          rw [no,beq_eq_false_iff_ne.mpr y,Bool.and_false,Bool.false_and]
+  simp only [own]
+  cases e : ps.filter fun p => p.room == k && p.size != 0 with
+  | nil => rfl
+  | cons p l =>
+    have mem : p ∈ ps.filter fun p => p.room == k && p.size != 0 := by rw [e]; simp
+    have home : p.room = k := by have := (List.mem_filter.mp mem).2; simp at this; exact this.1
+    simp only [home,Bool.and_eq_true,decide_eq_true_eq,is,Option.any_some,beq_iff_eq]
+    refine ⟨⟨List.all_eq_true.mpr fun q mq => ?_,single⟩,called,?_⟩
+    · rw [← e] at mq
+      have := (List.mem_filter.mp mq).2; simp at this; simp [this.1]
+    · have row_ : LayoutRooms.row ps k = (p::l).mergeSort fun p s => p.offset ≤ s.offset := by unfold LayoutRooms.row; rw [e]
+      exact ⟨by rw [row_,List.length_mergeSort],by rw [h.row is]; exact good⟩
+
+end SystemLink.Stages.LayoutRooms
