@@ -18517,6 +18517,7 @@ dependencies = [
  "bald-input-probe",
  "bald-output-early-map",
  "bald-output-io",
+ "bald-output-stage",
  "bald-par",
  "bald-pdb-model",
  "bald-pdb-type-server",

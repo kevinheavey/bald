@@ -111,6 +111,10 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
         cached.restore(loaded.notes, loaded.notes_off);
         cached.snapshot().into_iter().map(|path| bald_chroot::resolve(root.as_deref(), &path).into_owned()).collect()
     });
+    // As with link.exe, a link's PDB can take the place of the compiler PDB
+    // that its objects name: read by then, and no input of its own.
+    let pdb = args.pe.pdb.clone().filter(|_| args.pe.lld_link);
+    let named = declared.clone();
     // The fixed inputs and the ledger's, kept up to date across outputs:
     // the ledger only grows between them, by fewer paths than it holds
     // (Chromium's 24k, for each of three outputs).
@@ -132,13 +136,25 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
             inputs.clone_from(&fixed);
         }
         inputs.extend(recorded.iter().map(|input| bald_chroot::resolve(root.as_deref(), input).into_owned()));
+        let compiler_pdb = || {
+            pdb.as_deref() == Some(path)
+                && is_pdb(destination)
+                && !named.iter().any(|input| bald_output_stage::followed_identity(input).ok() == Some(identity))
+        };
         let checked = match conflicting_input(par, destination, identity, &inputs, &entries) {
+            Some(_) if compiler_pdb() => Ok(()),
             Some(input) => Err(bald_special_output::artifact_overwrites_input(path, input)),
             None => Ok(()),
         };
         known.with(move |known| *known = (cursor, inputs));
         checked
     }))
+}
+
+fn is_pdb(path: &Path) -> bool {
+    let mut start = [0; 24];
+    std::fs::File::open(path).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut start)).is_ok()
+        && start == *b"Microsoft C/C++ MSF 7.00"
 }
 
 /// Each input path once.

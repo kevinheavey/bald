@@ -110,10 +110,11 @@ pub struct Facts {
 }
 
 impl Facts {
-    fn record(self, path: &Path, guid: [u8; 16]) -> crate::types::ServerFacts {
+    fn record(self, path: &Path, guid: [u8; 16], age: u32) -> crate::types::ServerFacts {
         crate::types::ServerFacts {
             path: path.to_string_lossy().into_owned(),
             guid,
+            age,
             counts: self.counts,
             digest: self.digest,
         }
@@ -213,7 +214,7 @@ pub struct ServerStreams {
 impl ServerStreams {
     /// Record the validated server identity together with its own prefix digest.
     pub fn recorded_facts(&self, path: &Path) -> crate::types::ServerFacts {
-        self.facts.record(path, self.guid)
+        self.facts.record(path, self.guid, self.age)
     }
 
     pub fn load(par: &bald_par::Par, path: &Path) -> Result<Self> {
@@ -373,7 +374,7 @@ fn parse_records<'a>(
 impl Server {
     /// Record the validated server identity together with its own prefix digest.
     pub fn recorded_facts(&self, path: &Path) -> crate::types::ServerFacts {
-        self.facts.record(path, self.guid)
+        self.facts.record(path, self.guid, self.age)
     }
 
     pub fn load(par: &bald_par::Par, path: &Path) -> Result<Self> {

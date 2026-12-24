@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn entries_round_trip_and_grow() {
         let facts = |path: &str, counts| {
-            Some(Arc::new(ServerFacts { path: path.into(), guid: [1; 16], counts, digest: [2; 16] }))
+            Some(Arc::new(ServerFacts { path: path.into(), guid: [1; 16], age: 1, counts, digest: [2; 16] }))
         };
         let map = |types: u32, ids: u32, strings: u32| {
             let records: Vec<Index> = indices(Space::Type, 0..types)

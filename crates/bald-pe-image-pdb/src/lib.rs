@@ -55,8 +55,8 @@ fn patch_selection_distinguishes_unrestricted_from_empty_and_disabled() {
 }
 
 pub struct PdbOutput<'a> {
-    /// The GUID in the PDB, if it is not the debug plan's.
-    pub guid: Option<[u8; 16]>,
+    /// The GUID and age in the PDB, if they are not the debug plan's.
+    pub identity: Option<[u8; 20]>,
     pub bytes: Option<Vec<u8>>,
     pub patches: Vec<Vec<bald_pdb_model::C13Patch>>,
     /// For an incremental link, what its patches need of the PDB.
@@ -114,7 +114,7 @@ pub fn pdb<'a>(
 ) -> Result<PdbOutput<'a>> {
     let Some(debug) = prepared.debug_plan.as_ref().filter(|debug| debug.has_pdb()) else {
         return Ok(PdbOutput {
-            guid: None,
+            identity: None,
             bytes: None,
             patches: Vec::new(),
             incremental: None,
@@ -382,6 +382,7 @@ pub fn pdb<'a>(
         type_server_dir: options.type_server_dir.as_deref(),
         type_server_inputs: &options.type_server_inputs,
         ifcs: options.ifcs.as_deref(),
+        replaced_server: options.replaced_server(),
         guid_of_contents: options.guid_of_pdb(),
         injected_sources: &options.natvis,
         named_streams: &options.pdb_streams,
@@ -460,8 +461,13 @@ pub fn pdb<'a>(
     phase("pe-pdb-free-inputs");
     let incremental =
         written.incremental.map(|tables| PdbRecord { tables, objects: pdb_objects, count: objects.len() });
-    let guid = options.guid_of_pdb().then_some(written.guid);
-    Ok(PdbOutput { guid, crcs, bytes: output, patches, incremental, warnings: written.warnings })
+    let identity = (options.guid_of_pdb() || written.kept_age.is_some()).then(|| {
+        let mut identity = [0; 20];
+        identity[..16].copy_from_slice(&written.guid);
+        identity[16..].copy_from_slice(&written.kept_age.unwrap_or(1).to_le_bytes());
+        identity
+    });
+    Ok(PdbOutput { identity, crcs, bytes: output, patches, incremental, warnings: written.warnings })
 }
 
 /// PDB publics without ordinary input-section records: import slots, thunks,
