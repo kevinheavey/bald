@@ -1,5 +1,6 @@
 import DefaultStage
 import DefaultOrder
+import ClosingStage
 
 /-! The order and the addresses of an ordinary link together: `bald_layout_default_order::arrange`, then
 `bald_layout_default_addresses::assign`. The assumptions are about the sections before both. -/
@@ -50,9 +51,10 @@ theorem placed (total : SectionKeys.Total σ)
           ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
             Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-            Sited (outs.val.map staged) a ∧ Ends (DefaultStage.ruled o bss) T ss ss' a ∧ (o.relro = true → DefaultStage.Fenced A.relro a) := by
+            Sited (outs.val.map staged) a ∧ Ends (DefaultStage.ruled o bss) T ss ss' a ∧ (o.relro = true → DefaultStage.Fenced A.relro a) ∧
+            (ClosingStage.Stocked now T outs.val → EdgeStage.Closing (DefaultStage.ruled o bss) T ss ss') := by
   have on : (DefaultStage.ruled { o with relro := true } none).relro = true := rfl
-  obtain ⟨order,outs',align,run,perm,len,each,good,final_,pairs,-,-⟩ :=
+  obtain ⟨order,outs',align,run,perm,len,each,good,final_,pairs,behind,-,-⟩ :=
     DefaultOrder.arranged total known native on tests R.sections inst inputs ranks shared
   obtain ⟨ss,row,usual,count,whole⟩ := DefaultOrder.usable perm len (fun s m => (good s m).2) final_
   refine ⟨order,outs',run,fun v g A outs₂ groups is go low => ?_⟩
@@ -70,12 +72,6 @@ theorem placed (total : SectionKeys.Total σ)
     obtain ⟨t,g,h⟩ := each k _ (List.getElem?_eq_getElem lt)
     obtain rfl := Option.some.inj (f.symm.trans g)
     exact ⟨_,List.getElem?_eq_getElem lt,h⟩
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,closed,fun relro => fenced ?_⟩
-  · obtain ⟨s,g,rfl⟩ : ∃ s, outs.val[k]? = some s ∧ staged s = x := by simpa using f
-    obtain ⟨t,g',rfl⟩ : ∃ t, outs'.val[k]? = some t ∧ staged t = y := by simpa using f'
-    obtain ⟨u,h,kept⟩ := back g'
-    obtain rfl := Option.some.inj (g.symm.trans h)
-    refine ⟨?_,?_,?_,kept.divides⟩ <;> · rw [kept.same]; rfl
   have at_ {k : Nat} {s : Step.Section} (f : (over OrderStage.sorted outs').val[k]? = some (OrderStage.sorted s)) : s ∈ outs'.val := by
     obtain ⟨t,g,e⟩ : ∃ t, outs'.val[k]? = some t ∧ OrderStage.sorted t = OrderStage.sorted s := by simpa [over] using f
     have : t = s := by cases s; cases t; simpa [OrderStage.sorted] using e
@@ -90,24 +86,81 @@ theorem placed (total : SectionKeys.Total σ)
     simp only [List.getElem?_map,f,Option.map_some] at this
     obtain ⟨id,h,e⟩ := Option.map_eq_some_iff.mp this
     exact ⟨_,by rw [List.getElem?_map]; exact congrArg _ h,e⟩
-  refine OrderNotes.ahead known (now := now) relro tests (over OrderStage.sorted outs') order.val (fun i s f => (good s (at_ f)).1) pairs row' ?_ loads.padded row
-    loads.chosen fun s m name_ => ?_
-  · rw [List.pairwise_iff_getElem]
-    intro i j hi hj lt a b
-    obtain ⟨m,g,f⟩ := fetch (List.getElem?_eq_getElem hi)
-    obtain ⟨n,g',f'⟩ := fetch (List.getElem?_eq_getElem hj)
-    obtain ⟨s,h,k⟩ := back f
-    obtain ⟨t,h',k'⟩ := back f'
-    refine R.one m n s t (fun e => ?_) h h' (k.rank.symm.trans (rank_of_place a)) (k'.rank.symm.trans (rank_of_place b))
-    subst e
-    have := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp g).1 row.once).mp (g.trans g'.symm)
-    omega
-  · obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
-    obtain ⟨n,-,f⟩ := fetch f
-    obtain ⟨t,h,kept⟩ := back f
-    have := R.bss t (List.mem_of_getElem? h)
-    rw [kept.same] at name_ ⊢
-    exact this name_
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,closed,fun relro => fenced ?_,fun stock => ?_⟩
+  · obtain ⟨s,g,rfl⟩ : ∃ s, outs.val[k]? = some s ∧ staged s = x := by simpa using f
+    obtain ⟨t,g',rfl⟩ : ∃ t, outs'.val[k]? = some t ∧ staged t = y := by simpa using f'
+    obtain ⟨u,h,kept⟩ := back g'
+    obtain rfl := Option.some.inj (g.symm.trans h)
+    refine ⟨?_,?_,?_,kept.divides⟩ <;> · rw [kept.same]; rfl
+  · refine OrderNotes.ahead known (now := now) relro tests (over OrderStage.sorted outs') order.val (fun i s f => (good s (at_ f)).1) pairs row' ?_ loads.padded row
+      loads.chosen fun s m name_ => ?_
+    · rw [List.pairwise_iff_getElem]
+      intro i j hi hj lt a b
+      obtain ⟨m,g,f⟩ := fetch (List.getElem?_eq_getElem hi)
+      obtain ⟨n,g',f'⟩ := fetch (List.getElem?_eq_getElem hj)
+      obtain ⟨s,h,k⟩ := back f
+      obtain ⟨t,h',k'⟩ := back f'
+      refine R.one m n s t (fun e => ?_) h h' (k.rank.symm.trans (rank_of_place a)) (k'.rank.symm.trans (rank_of_place b))
+      subst e
+      have := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp g).1 row.once).mp (g.trans g'.symm)
+      omega
+    · obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
+      obtain ⟨n,-,f⟩ := fetch f
+      obtain ⟨t,h,kept⟩ := back f
+      have := R.bss t (List.mem_of_getElem? h)
+      rw [kept.same] at name_ ⊢
+      exact this name_
+  · -- The order of `ss`, from the order of the numbers.
+    have pair {R : OrderStage.Sorted → OrderStage.Sorted → Prop} (p : order.val.Pairwise fun a b => ∀ s t,
+        (over OrderStage.sorted outs').val[a.val]? = some s → (over OrderStage.sorted outs').val[b.val]? = some t → R s t) :
+        ss.Pairwise fun s t => R (OrderStage.sorted s) (OrderStage.sorted t) := by
+      have e : (order.val.map fun i => (over OrderStage.sorted outs').val[i.val]?).Pairwise fun a b => ∀ s t, a = some s → b = some t → R s t :=
+        List.pairwise_map.mpr p
+      rw [row'] at e
+      exact (List.pairwise_map.mp e).imp fun h => h _ _ rfl rfl
+    have in_ {s : Step.Section} (m : s ∈ ss) : s ∈ outs'.val := by
+      obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
+      obtain ⟨n,-,g⟩ := fetch f
+      exact List.mem_of_getElem? g
+    have wrote (s : Step.Section) : s.flags &&& 1#u64 ≠ 0#u64 ↔ s.flags.val.testBit 0 = true := by
+      rw [ne_eq,UScalar.eq_equiv,UScalar.val_and]
+      show ¬ s.flags.val &&& 1 = 0 ↔ _
+      rw [(RankFits.bits s.flags.val).1]; cases s.flags.val.testBit 0 <;> decide
+    have ids : (order.val.map LoadBody.number).length = ss.length := by
+      have e := congrArg List.length row.row
+      rw [List.length_map,List.length_map] at e
+      rw [List.length_map]; exact e
+    refine ClosingStage.closing (ClosingStage.sections (from_ := fun k => (order.val.map LoadBody.number)[k]?.getD 0)
+      ⟨fun k s f => ?_,fun t m => ?_,fun i j hi hj h => ?_⟩ stock usual (fun s m g => ?_) (pair pairs) ?_ fun s m g => ?_) loads.keeps
+    · obtain ⟨n,g,f⟩ := fetch f
+      obtain ⟨t,h,kept⟩ := back f
+      exact ⟨t,by simp only [g,Option.getD_some]; exact h,kept.same,kept.rank⟩
+    · obtain ⟨n,f⟩ := List.mem_iff_getElem?.mp m
+      have lt := (List.getElem?_eq_some_iff.mp f).1
+      obtain ⟨s,g,kept⟩ := each n t f
+      obtain ⟨k,h⟩ := List.mem_iff_getElem?.mp (whole n lt)
+      have := congrArg (·[k]?) row.row
+      obtain ⟨id,h',e⟩ : ∃ id, order.val[k]? = some id ∧ LoadBody.number id = n := by simpa using h
+      have q : ss[k]? = some s := by
+        have w := congrArg (·[k]?) row.row
+        have h' : order.slice.val[k]? = some id := h'
+        simp only [List.getElem?_map,h',Option.map_some] at w
+        have g : outs'.val[LoadBody.number id]? = some s := by rw [e]; exact g
+        obtain ⟨u,hu,eq⟩ := Option.map_eq_some_iff.mp w.symm
+        rw [hu,Option.some.inj (eq.trans g)]
+      exact ⟨s,List.mem_of_getElem? q,kept.same,kept.rank⟩
+    · rw [← ids] at hi hj
+      simp only [List.getElem?_eq_getElem hi,List.getElem?_eq_getElem hj,Option.getD_some] at h
+      exact (List.Nodup.getElem_inj_iff row.once).mp h
+    · have g : (T s).relro = true := ((Bool.and_eq_true _ _).mp g).2
+      exact (RankFits.fits known on tests s (good s (in_ m)).1).1.kept (by rw [g]; rfl)
+    · rw [List.pairwise_iff_getElem]
+      intro i j hi hj lt w l
+      have l' := usual.front i j _ _ lt (List.getElem?_eq_getElem hi) (List.getElem?_eq_getElem hj) l
+      exact List.pairwise_iff_getElem.mp (pair behind) i j hi hj lt ((OrderStage.memory _).mpr l') ((OrderStage.memory _).mpr l) w
+    · have g : (T s).relro = true := ((Bool.and_eq_true _ _).mp g).2
+      have small := (good s (in_ m)).1.small (.inl (by rw [(tests s).1,g]))
+      exact ⟨(allocated_bit s).mpr small.1,(wrote s).mpr small.2.1⟩
 
 #print axioms placed
 end OrdinaryStage
