@@ -91,6 +91,11 @@ fn startup_objects_are_recognised_by_name() {
         "clang_rt.crtbegin.o",
         "clang_rt.crtend-x86_64.o",
         "crtfastmath.o",
+        "crt1-command.o",
+        "crt1-reactor.o",
+        "crt1_proxy_main.o",
+        "crt1_reactor.o",
+        "crtbegin-mt.o",
     ] {
         assert!(startup_object(Path::new(name)), "{name}");
     }
