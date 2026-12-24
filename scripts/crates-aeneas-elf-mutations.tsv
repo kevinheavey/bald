@@ -691,3 +691,7 @@ FrameOutputCount	eh-frame	src/lib.rs	records += recs.len();	records = recs.len()
 FrameOutputSize	eh-frame	src/lib.rs	.is_ok_and(|b| b.starts_with(&[0; 4])))	.is_ok_and(|b| !b.starts_with(&[0; 4])))	some 0	some 4	FrameOutput	described
 FrameOutputPlan	eh-frame	src/lib.rs	let track = policy.header && !policy.lld;	let track = policy.header && policy.lld;	some [7, 0]	some [0, 7]	FrameOutput	collected
 FrameSmallLinkTrack	eh-frame	src/lib.rs	    if track {	    if !track {	some [true, false]	some [false, true]	FrameSmallLink	small_link
+FrameRenderField	output-eh-record	src/lib.rs	let p = self.frag_addr.wrapping_add(rel as u64);	let p = self.frag_addr;	some (18, [(1049, 1034)])	some (10, [(1049, 1034)])	FrameRender	stores
+FrameRenderRow	output-eh-record	src/lib.rs	written.fdes.push((pc, self.addr));	written.fdes.push((pc, cie_addr));	some (18, [(1049, 1034)])	some (18, [(1049, 1002)])	FrameFinish	finish_exact
+FrameRenderPlace	output-eh-record	src/lib.rs	context.osec.addr + layout.eh.base + frag.out_off;	context.osec.addr + frag.out_off;	some (18, [(1049, 1034)])	some (16, [(1047, 1032)])	FrameWriter	render_exact
+FrameRenderSpan	output-eh-record	src/lib.rs	else { u64::from(frag.len) })	else { u64::from(frag.len / 2) })	some (32, 24)	some (32, 12)	FrameWriteRun	run_exact

@@ -6,11 +6,11 @@ open Aeneas Aeneas.Std Result
 open bald_eh_frame_runs
 namespace FrameFill
 
-/-- What the loop needs of the code that fills records. `Inv i` holds of its state before record `i`. -/
+/-- What the loop needs of the code that fills records. `Inv i` holds of its state before record `i`, and `Bad` of its errors. -/
 structure Writes {W E : Type} (inst : Render W E) (Inv : Nat → W → Prop) (spans : FrameRuns.Spans) (bytes : Nat → List Std.U8)
-    (last : Nat) : Prop where
+    (last : Nat) (Bad : E → Prop) : Prop where
   render : ∀ (i : Std.Usize) (w : W) (p : Std.U64 × Std.U64) (s : Slice Std.U8), i.val < last → spans[i.val]? = some p → Inv i.val w →
-    s.val.length = p.2.val → ∃ r w' s', inst.render w i s = ok (r,w',s') ∧ s'.val.length = s.val.length ∧
+    s.val.length = p.2.val → ∃ r w' s', inst.render w i s = ok (r,w',s') ∧ s'.val.length = s.val.length ∧ (∀ e, r = .Err e → Bad e) ∧
       (r = .Ok () → s'.val = bytes i.val ∧ Inv (i.val+1) w')
   clear : ∀ s, ∃ s', inst.clear s = ok s' ∧ s'.val = List.replicate s.val.length 0#u8
 
@@ -82,15 +82,15 @@ structure Left (spans : FrameRuns.Spans) (bytes : Nat → List Std.U8) (clear : 
   other : ∀ k, previous ≤ k → k < old.length → ¬Covered spans first last (base+k) → new[k]? = if clear then some 0#u8 else old[k]?
 
 variable {R W E : Type} {records : Records R} {inst : Render W E} {source : R} {spans : FrameRuns.Spans}
-  {Inv : Nat → W → Prop} {bytes : Nat → List Std.U8}
+  {Inv : Nat → W → Prop} {bytes : Nat → List Std.U8} {Bad : E → Prop}
 
 theorem loop_exact (lists : FrameRuns.Lists records source spans) (size : Nat) (fits : FrameRuns.Fits size 0 spans)
-    (clear : Bool) (last base : Std.Usize) (writes : Writes inst Inv spans bytes last.val) (known : last.val ≤ spans.length) (length : Nat)
+    (clear : Bool) (last base : Std.Usize) (writes : Writes inst Inv spans bytes last.val Bad) (known : last.val ≤ spans.length) (length : Nat)
     (wide : base.val+length ≤ Std.Usize.max) (room : ∀ i p, i < last.val → spans[i]? = some p → p.1.val+p.2.val ≤ base.val+length) :
     ∀ (n : Nat) (i previous : Std.Usize) (w : W) (out : Slice Std.U8), last.val-i.val = n → i.val ≤ last.val → out.val.length = length →
       previous.val ≤ length → (∀ p, i.val < last.val → spans[i.val]? = some p → base.val+previous.val ≤ p.1.val) → Inv i.val w →
       ∃ r w' out', fill_loop clear records inst source w last base out previous i = ok (r,w',out') ∧ out'.val.length = length ∧
-        (r = .Ok () ∨ ∃ e, r = .Err (.Render e)) ∧ (∀ k, k < previous.val → out'.val[k]? = out.val[k]?) ∧
+        (r = .Ok () ∨ ∃ e, r = .Err (.Render e) ∧ Bad e) ∧ (∀ k, k < previous.val → out'.val[k]? = out.val[k]?) ∧
         (∀ k, k < length → Covered spans i.val last.val (base.val+k) ∨ out'.val[k]? = out.val[k]? ∨ clear ∧ out'.val[k]? = some 0#u8) ∧
         (r = .Ok () → Inv last.val w' ∧ Left spans bytes clear i.val last.val base.val previous.val out.val out'.val)
   | 0, i, previous, w, out, left, le, len, prev, order, inv => by
@@ -143,7 +143,7 @@ theorem loop_exact (lists : FrameRuns.Lists records source spans) (size : Nat) (
     have cut : at_ ≤ stop ∧ stop.val ≤ out1.length := ⟨by scalar_tac,by scalar_tac⟩
     have cutLen : (Slice.from (out1.val.slice at_ stop) (by scalar_tac) : Slice Std.U8).val.length = size_.val := by
       simp [List.slice]; omega
-    obtain ⟨r,w1,s1,render,lenS,good⟩ := writes.render i w _ (.from (out1.val.slice at_ stop) (by scalar_tac)) lt get inv cutLen
+    obtain ⟨r,w1,s1,render,lenS,bad,good⟩ := writes.render i w _ (.from (out1.val.slice at_ stop) (by scalar_tac)) lt get inv cutLen
     rw [cutLen] at lenS
     have back : s1.length = stop.val-at_.val := by scalar_tac
     let out2 : Slice Std.U8 := .from (out1.val.setSlice! at_.val s1.val) (by simp)
@@ -156,7 +156,7 @@ theorem loop_exact (lists : FrameRuns.Lists records source spans) (size : Nat) (
       ⟨i.val,_,Nat.le_refl _,lt,get,by simp only; omega,by simp only; omega⟩
     cases r with
     | Err e =>
-      refine ⟨.Err (.Render e),w1,out2,LoopRounds.last ?_,len2,.inr ⟨e,rfl⟩,?_,?_,fun h => by cases h⟩
+      refine ⟨.Err (.Render e),w1,out2,LoopRounds.last ?_,len2,.inr ⟨e,rfl,bad e rfl⟩,?_,?_,fun h => by cases h⟩
       · simp only [fill_loop.body,inside,ite_true,asks,bind_ok,uncurry_apply_pair,lift,sub,cleared,add,core.slice.Slice.get_mut,
           core.slice.index.SliceIndexRangeUsizeSlice.get_mut,cut,and_self,render,back,_root_.dite_true,out2]
       · intro k a; rw [spots2,ite_eq_right (by omega),ite_eq_right (by omega)]
@@ -219,12 +219,12 @@ theorem loop_exact (lists : FrameRuns.Lists records source spans) (size : Nat) (
 the records from `first` up to `last` lie inside. Then the loop returns. Outside these records it leaves a byte alone or, with
 `clear`, makes it zero, even after an error. If it succeeds, each record holds what its renderer wrote. -/
 theorem fill_exact (lists : FrameRuns.Lists records source spans) (size : Nat) (fits : FrameRuns.Fits size 0 spans) (clear : Bool)
-    (first last base : Std.Usize) (w : W) (out : Slice Std.U8) (writes : Writes inst Inv spans bytes last.val) (order : first.val ≤ last.val)
+    (first last base : Std.Usize) (w : W) (out : Slice Std.U8) (writes : Writes inst Inv spans bytes last.val Bad) (order : first.val ≤ last.val)
     (known : last.val ≤ spans.length) (start : ∀ p, first.val < last.val → spans[first.val]? = some p → base.val ≤ p.1.val)
     (wide : base.val+out.val.length ≤ Std.Usize.max)
     (room : ∀ i p, i < last.val → spans[i]? = some p → p.1.val+p.2.val ≤ base.val+out.val.length) (inv : Inv first.val w) :
     ∃ r w' out', fill clear records inst source w first last base out = ok (r,w',out') ∧ out'.val.length = out.val.length ∧
-      (r = .Ok () ∨ ∃ e, r = .Err (.Render e)) ∧
+      (r = .Ok () ∨ ∃ e, r = .Err (.Render e) ∧ Bad e) ∧
       (∀ k, k < out.val.length → Covered spans first.val last.val (base.val+k) ∨ out'.val[k]? = out.val[k]? ∨ clear ∧ out'.val[k]? = some 0#u8) ∧
       (r = .Ok () → Inv last.val w' ∧ Left spans bytes clear first.val last.val base.val 0 out.val out'.val) := by
   obtain ⟨r,w',out',run,len,kind,_,frame,done_⟩ := loop_exact lists size fits clear last base writes known out.val.length wide room _ first

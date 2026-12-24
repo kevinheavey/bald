@@ -22,7 +22,9 @@ pub enum RvKind {
 
 /// The relocations that appear in `.eh_frame`, classified by effect so the
 /// per-arch type numbers collapse to one apply path.
+// Without `repr`, the kinds would be spare values of `RvKind`, which takes longer to match.
 #[derive(Clone, Copy)]
+#[repr(u8)]
 pub enum EhReloc {
     Abs64,
     Pc64,
@@ -38,7 +40,7 @@ pub enum EhReloc {
     /// whose GNU ld and lld relocation checks no range.
     PcWrap32,
     /// riscv read-modify-write of `w` bytes (Set6/Sub6 use the low 6 bits of 1).
-    Rv(RvKind, usize),
+    Rv(RvKind, u8),
     /// x86-64 PC-relative two-byte field.
     Pc16,
 }
@@ -89,7 +91,7 @@ impl EhReloc {
             | EhReloc::Abs32
             | EhReloc::Wrap32 => 4,
             EhReloc::Abs16 | EhReloc::Pc16 => 2,
-            EhReloc::Rv(_, w) => w,
+            EhReloc::Rv(_, w) => w as usize,
         }
     }
 }

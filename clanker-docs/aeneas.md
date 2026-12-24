@@ -1635,13 +1635,11 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [FrameFill](../verification/aeneas/FrameFill.lean) proves the loop of `write_run`, `fill`. By `fill_exact`, it
   returns; each record holds what its renderer wrote; and any other byte stays as it was or, if gaps are cleared,
   becomes zero. The renderer gets a slice of one record, so Rust's borrow checker keeps it from the others.
-  This proof and FrameRuns take the offset and length of each record from a list. It is not proved that `Written`
-  in `bald-output-apply-eh` gives those of the plan.
+  This proof and FrameRuns take the offset and length of each record from a list.
 - [FrameStores](../verification/aeneas/FrameStores.lean) proves what a record holds, from the values that `Fields` in
-  `bald-output-apply-eh` gives for its relocations. By `relocate_exact`, it is the input record with those values
+  `bald-output-eh-record` gives for its relocations. By `relocate_exact`, it is the input record with those values
   stored in order. By `fde_exact`, an FDE whose only relocation is that of its code address gets the bytes that
-  `FrameImage.Wrote` asks for. It is not proved that `Fields` takes the value from `EhReloc::value` with the right
-  symbol and place. Rewritten records (`bald-eh-frame-rewrite`) and basic-block relaxation change more bytes.
+  `FrameImage.Wrote` asks for. Rewritten records (`bald-eh-frame-rewrite`) and basic-block relaxation change more bytes.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in
@@ -1655,7 +1653,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `in_order_passes`, a table in order passes. It assumes that the walk visits adjacent records from offset 0
   (`Walk`) and that `Source` gives the offsets of the table.
 - [FrameCursor](../verification/aeneas/FrameCursor.lean) proves the same of `Cursor::take`, by which `Renderer` in
-  `bald-output-apply-eh` chooses the relocations that it applies to a record, whatever records it wrote before. The
+  `bald-output-eh-record` chooses the relocations that it applies to a record, whatever records it wrote before. The
   table must be in order; `Renderer` sorts those that the walk found out of order.
 - [FrameCies](../verification/aeneas/FrameCies.lean) checks how `walk::records` finds the CIE of an FDE. By
   `owner_exact` and `find_exact`, it is the one at the offset that the FDE's pointer means, also through the shortcut
@@ -1692,8 +1690,16 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   for exactly the rows. By `reaches`, all distances in the index then fit, unless the program is `Wide`.
 - [FrameFieldStore](../verification/aeneas/FrameFieldStore.lean): `position` finds the fields that lie in their record,
   and `EhReloc::store` puts the reference's bits there. `wrote` derives `FrameImage.Wrote` for an FDE from what
-  `FrameStores` says of the loop. It assumes that the lookups in `bald-output-apply-eh` give the relocation of the code
-  address its symbol's address, and that the FDE's other relocations store nothing.
+  `FrameStores` says of the loop.
+- [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean) proves `write_run` in `bald-output-eh-record` as it ships, for a static
+  x86-64 link that deletes no code. By `run_exact`, each record gets its bytes at its place, and the rows of the table come in the
+  order of the records. By `placed_exact`, a run over all of `.eh_frame` leaves `FrameImage.Placed` and the rows that the
+  reference expects, or an error. `Source` says what each record needs: `section_target` gives the relocation of its code
+  address that address, and its other relocations have type 0. The parts are `Stores::store`
+  ([FrameRender](../verification/aeneas/FrameRender.lean)), `Fde::finish` ([FrameFinish](../verification/aeneas/FrameFinish.lean)), the
+  choice of relocations ([FrameTake](../verification/aeneas/FrameTake.lean)) and `render`
+  ([FrameWriter](../verification/aeneas/FrameWriter.lean)). `Linked` says that the functions of other crates, which have
+  translations of their own, are the shipped ones. Not proved: that several runs together leave the same as one.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable

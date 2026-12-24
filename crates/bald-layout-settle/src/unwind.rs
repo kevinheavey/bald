@@ -78,7 +78,7 @@ pub(super) fn count<'link>(
     if layout.synthetic.eh_hdr_sec.is_none() || layout.synthetic.eh.table == Table::Omit {
         return Ok(None);
     }
-    let eh = bald_output_apply_eh::EhLayout::new(layout, resolution);
+    let eh = bald_output_eh_record::EhLayout::new(layout, resolution);
     if layout.target.lld {
         // LLD writes one row per distinct address. Collect them in walk
         // order and count distinct ones by a parallel sort, rather than

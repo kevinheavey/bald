@@ -654,10 +654,10 @@ These say more about single steps:
 - `collect_serial` calls the proved steps in the order of the records. Its hash map returns
   the number of the CIE that has the same bytes and relocations. `collect_parallel`, for large links, gives the same
   result, which a test compares.
-- `Fields` in `bald-output-apply-eh` asks to store what `EhReloc::store` returns at the offset that `position` gives, and
-  `Renderer` gives `link` what `cie_pointer` returns. [FrameFieldStore](../verification/aeneas/FrameFieldStore.lean)
-  proves the bytes that follow (`wrote`). `Written` gives the offset and length of each record. The symbol's value and
-  `section_target` give the address of the code.
+- `write_eh_frame` passes the kept records to `write_run`, which [is proved](aeneas.md#small-crates-from-one-catalog) for one run
+  over all of `.eh_frame`. Several runs, for parallel links, leave the same bytes and rows. Then it sorts the rows and gives them to
+  `bald_eh_frame_hdr::write`. For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
+  code, and `SymbolValue::get` knows that symbol (`Source` in [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean)).
 - The only relocation of an FDE is that of its code address, and each CIE in the output has the bytes of the reference's one.
   The static reference refuses inputs with exception tables (LSDA and personality pointers), so the claim does not cover them.
 - `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters

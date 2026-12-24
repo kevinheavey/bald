@@ -1,0 +1,86 @@
+import OutputEhRecord
+
+/-! One FDE at offset 32 of `.eh_frame`, which starts 2 bytes into an output section at address 1000. -/
+open Aeneas Aeneas.Std Result
+open bald_output_eh_record
+namespace FrameRenderCases
+
+-- Which foreign types there are, and whether they have parameters, depends on the rest of the workspace.
+set_option linter.unusedTactic false in
+/-- Nothing here reads a foreign type. -/
+instance : Foreign Unit := by
+  constructor
+  all_goals intros
+  all_goals exact Unit
+
+/-- A list as a slice. -/
+def slice {T : Type} (l : List T) (h : l.length ≤ 128 := by decide) : Slice T := Slice.from l (by scalar_tac)
+
+/-- Every record has all relocations of its section. A relocation puts the place of its field into the first byte, and each function
+starts 7 bytes after the field that has its address. Every other call fails. -/
+instance : Calls Unit := by
+  constructor
+  case function0 => exact fun _ x => ok x
+  case function1 => exact fun _ x => ok (.from x.val x.property)
+  case function5 => exact fun _ _ place _ _ => do
+    let pc ← place + 7#u64
+    ok (.Ok (pc,false))
+  case function13 => exact fun _ cursor _ _ _ => ok ((0#usize,1#usize),cursor)
+  case function14 => exact fun _ inst r first _ _ _ out => do
+    let (s,r) ← inst.store r first out
+    match s with
+    | .Ok (.Word _ v) => ok (.Ok (),r,out.set 0#usize (UScalar.cast .U8 v))
+    | _ => ok (.Ok (),r,out)
+  case function15 => exact fun _ out _ => ok out
+  case function25 => exact fun _ => ok true
+  case function27 => exact fun _ rel _ _ place _ => ok (some (.Word rel (UScalar.cast .U32 place)))
+  case function28 => exact fun offset record _ _ => do
+    let rel ← offset - record
+    ok (some (UScalar.cast .Usize rel))
+  case function29 => exact fun _ _ => ok (some 0#u32)
+  case function32 => exact fun _ _ _ value addend => ok (.Ok (value,addend))
+  all_goals intros; exact fail .panic
+
+/-- Every table is empty, every number zero and every condition false. -/
+macro "blank" : tactic => `(tactic| repeat' first
+  | exact () | exact false | exact 0#u64 | exact 0#u32 | exact 0#u16 | exact 0#u8 | exact 0#usize | exact none
+  | exact alloc.vec.Vec.new _ | exact Slice.from [] (by simp) | exact "" | exact Array.repeat _ (0#u64) | exact Array.repeat _ (0#u32)
+  | exact Array.repeat _ none | exact id | constructor!)
+
+def cie : bald_layout_script_types.Frag := { (by blank : bald_layout_script_types.Frag) with len := 32#u32 }
+def fde : bald_layout_script_types.Frag :=
+  { (by blank : bald_layout_script_types.Frag) with in_off := 64#u32, len := 24#u32, out_off := 32#u64, kind := .Fde 0#u32 0x1b#u8 }
+
+def context : FragContext (σ := Unit) :=
+  { files := slice []
+    layout := { (by blank : EhLayout (σ := Unit)) with
+      eh := { (by blank : bald_layout_script_types.EhFrames) with frags := alloc.vec.Vec.from [cie,fde] (by scalar_tac), base := 2#u64 } }
+    osec := { (by blank : bald_layout_merge_types.OutputSection (σ := Unit)) with addr := 1000#u64 }
+    recording := false }
+
+/-- An FDE whose field at 8 has a relocation of type 2 for symbol 0. -/
+def renderer : Renderer (σ := Unit) false false false :=
+  { context, frags := slice [cie,fde], collect_fdes := true
+    written := ⟨.new _,.new _,.new _⟩
+    «section» := some
+      { id := fde.section, obj := by blank, bytes := slice (List.replicate 88 0#u8), relas := .Sorted (.from [⟨72#u64,2#u64,0#i64⟩] (by scalar_tac))
+        values := slice [5#u64], symbol_flags := slice [0#u8] }
+    cursor := ⟨0#usize,none⟩, last_kind := (0#u32,none) }
+
+/-- The last byte of the place of the field, and the row of the table. -/
+def row : Option (Nat × List (Nat × Nat)) :=
+  match (Renderer.Insts.Bald_eh_frame_runsRenderHalt.render renderer 1#usize (slice (List.replicate 24 0#u8))).match with
+  | .ok (.Ok (),w,out) => some ((out.val.map (·.val)).headD 0,w.written.fdes.val.map fun r => (r.1.val,r.2.val))
+  | _ => none
+
+def FrameRenderField : Option (Nat × List (Nat × Nat)) := row
+def FrameRenderRow : Option (Nat × List (Nat × Nat)) := row
+def FrameRenderPlace : Option (Nat × List (Nat × Nat)) := row
+
+/-- Where the record goes and how long it is. -/
+def FrameRenderSpan : Option (Nat × Nat) :=
+  match (Written.Insts.Bald_eh_frame_runsRecords.span (REWRITTEN := false) ⟨context.layout.eh,slice [cie,fde]⟩ 1#usize).match with
+  | .ok (a,b) => some (a.val,b.val)
+  | _ => none
+
+end FrameRenderCases

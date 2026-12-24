@@ -18,6 +18,7 @@ bald-layout-script-replay.workspace = true
 bald-plt-unwind-types.workspace = true
 bald-eh-frame-policy.workspace = true
 bald-output-apply-eh.workspace = true
+bald-output-eh-record.workspace = true
 bald-pauth-relr.workspace = true
 bald-aarch64-auth-relr.workspace = true
 bald-args-diagnostics.workspace = true

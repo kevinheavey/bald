@@ -972,6 +972,7 @@ bald-output-apply-arm = { path = "crates/bald-output-apply-arm", version = "2.0.
 bald-output-apply-arm-site = { path = "crates/bald-output-apply-arm-site", version = "7.0.0" }
 bald-output-apply-eh = { path = "crates/bald-output-apply-eh", version = "2.0.0" }
 bald-output-apply-errors = { path = "crates/bald-output-apply-errors", version = "24.0.0" }
+bald-output-eh-record = { path = "crates/bald-output-eh-record", version = "1.0.0" }
 bald-output-apply-i386 = { path = "crates/bald-output-apply-i386", version = "8.0.0" }
 bald-output-apply-inspection = { path = "crates/bald-output-apply-inspection", version = "10.0.0" }
 bald-output-apply-loongarch64 = { path = "crates/bald-output-apply-loongarch64", version = "4.0.0" }
