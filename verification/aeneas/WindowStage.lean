@@ -1,6 +1,7 @@
 import LayoutStage
 import LoadCosts
 import TlsStage
+import PackedSums
 
 /-! The last field of `Addressed`: the program lies in one window near its base (`Compact`). Its size follows from those of the
 output sections, so what is left is that Bald's tables and padding stay below what `room` allows (`Sparing`). -/
@@ -153,6 +154,15 @@ theorem sparing (rules : bald_layout_builtin_step.plain.Rules) (T : LoadStage.St
   unfold Equivalence.room
   omega
 
+/-- **The assumptions `sizes` and `aligns` of `sparing`**, if each part lies in one output section. -/
+theorem sums {ss : List LoadStage.Step.Section} {held : List (List Part × Nat)} {ps : List Part}
+    (each : List.Forall₂ (fun s h => PackedSums.Fills s.size.val s.align.val h.1 h.2) ss held) (once : List.Subperm (held.flatMap (·.1)) ps) :
+    (ss.map (·.size.val)).sum ≤ (ps.map fun p => 2 * p.size + max 1 p.alignment).sum + (held.map (·.2)).sum ∧
+    (ss.map (·.align.val)).sum ≤ (ps.map fun p => max 1 p.alignment).sum + (held.map (·.2)).sum := by
+  have := PackedSums.sums (rows := ss.map fun s => (s.size.val,s.align.val)) (List.forall₂_map_left_iff.mpr each) once
+  simpa only [List.map_map,Function.comp_def] using this
+
+#print axioms sums
 #print axioms compact
 #print axioms sparing
 #print axioms window
