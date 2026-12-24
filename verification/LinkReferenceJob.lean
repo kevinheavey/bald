@@ -1,7 +1,7 @@
 import LinkReferenceScriptSource
 import LinkReferenceDynamicSymbolic
 import LinkFinishOptions
-import SystemLinkMachine
+import SystemLinkOptions
 
 /-! One link, as the command line describes it. Every output kind and
 machine starts from this job and passes through the same stages:
@@ -116,6 +116,7 @@ structure Loading where
   base : Option Nat := none
   /-- Addresses of output sections, from -Ttext and --section-start. The last one for a name counts. -/
   starts : List (String × Nat) := []
+  magic : SystemLink.Magic := .demand
   copies : Bool := true
   /-- A weak name that nothing defines is null, instead of left to the loader. -/
   weakNull : Bool := false
@@ -210,7 +211,7 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "--depaudit","--Bgroup","--Bsymbolic-non-weak","--Bsymbolic-non-weak-functions","-z execstack","-z max-page-size",
   "-z undefs","-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
   "-z muldefs","-z dynamic-undefined-weak","-z nodynamic-undefined-weak","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419","--package-metadata",
-  "--Ttext","--Tdata","--Tbss","--section-start"] ++ foreignSettings
+  "--Ttext","--Tdata","--Tbss","--section-start","--nmagic","--omagic"] ++ foreignSettings
 
 /-- Settings of the finishing stage that the older dynamic command, which
 writes no symbol table, would have to ignore. -/

@@ -1,4 +1,4 @@
-"""Give sections addresses of their own with -Ttext and its relatives, in every linker."""
+"""Place sections with -Ttext and its relatives, or without pages of their own with -n and -N, in every linker."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -141,6 +141,83 @@ def ranks(bench):
             require(sections("ranked")[".text"][0] == (0x500000 if who[1] else gnu), (who, options))
 
 
+PATCH = """
+.globl _start
+_start: movb $3, patched+1(%rip)
+patched: mov $1, %edi
+ mov $60, %eax
+ syscall
+.data
+.quad 5
+.section .note.GNU-stack, "", @progbits
+"""
+# Options, and whether -lf then finds the archive (a), the library (l) or nothing (n), in GNU ld's and LLD's mode.
+SEARCH = [
+    ("-n -lf", "a", "a"), ("-N -lf", "a", "a"), ("-lf -n", "l", "l"), ("-n -Bdynamic -lf", "l", "l"), ("-N --no-omagic -lf", "a", "a"),
+    ("--no-omagic -lf", "l", "l"), ("-n lib/libf.so", "n", "n"), ("-n -Bdynamic lib/libf.so", "l", "l"),
+]
+
+
+def close(bench):
+    """Without pages for each kind of section, the image has no headers and starts early in the file."""
+    Path("patch.s").write_text(PATCH)
+    run("gcc", "-c", "patch.s", "-o", "patch.o")
+    Path("lib").mkdir()
+    Path("f.s").write_text('.globl f\nf: ret\n.section .note.GNU-stack, "", @progbits\n')
+    Path("g.s").write_text('.globl g\ng: jmp f@PLT\n.section .note.GNU-stack, "", @progbits\n')
+    for name in "fg":
+        run("gcc", "-c", f"{name}.s", "-o", f"{name}.o")
+    run("gcc", "-shared", "-nostdlib", "f.o", "-o", "lib/libf.so")
+    run("ar", "rcs", "lib/libf.a", "f.o")
+    out = Path("close").absolute()
+
+    def link(command, *args):
+        p = subprocess.run([*command, *args, "-o", out], text=True, capture_output=True, timeout=30)
+        return p.returncode == 0
+
+    def status():
+        return subprocess.run([out], timeout=10).returncode
+
+    for who, command in bench.modes.items():
+        own = who[0] == "reference"
+        for options in ("-n", "-N", "--nmagic", "--omagic", "-n -N", "-N -n", "-n -Ttext=0x500000", "-N -Ttext=0x500000", "-n -T script", "-N -T script",
+                        "-n -pie --no-dynamic-linker", "-N -pie --no-dynamic-linker"):
+            require(link(command, *options.split(), "start.o"), (who, options))
+            found, segments = sections(out), loads(out)
+            # Bald loads the headers of a PIE in LLD's mode.
+            headed = who == ("bald", True) and "-pie" in options
+            require((headed or all(s[1] != 0 for s in segments)) and segments[0][1] < 0x2000, (who, options, segments))
+            # The last option decides. In LLD, -N always wins.
+            words = [w for w in options.split() if "magic" in w or w in ("-n", "-N")]
+            both = words[-1] in ("-N", "--omagic") or who[1] and "-N" in words
+            text, = [s[4] for s in segments if s[0] <= found[".text"][0] < s[0]+s[3]]
+            require("E" in text and ("W" in text) >= both, (who, options, segments))
+            if own:
+                require(("W" in text) == both and segments[-1][1] < 0x3000, (options, segments))
+            # Linux can't start some of the files, as pages overlap or an offset does not fit.
+            if own or who[0] == "bald" and "script" not in options:
+                require(status() == 3, (who, options, segments))
+        # -N makes code writable, and puts data right behind it.
+        require(link(command, "-N", "patch.o") and status() == 3, who)
+        found = sections(out)
+        require(found[".data"][0]-found[".text"][0] < 64, (who, found))
+        for options in ("", "-N --no-omagic", *(["-n --no-nmagic", "-n"] if own else [])):
+            require(link(command, *options.split(), "patch.o") and status() < 0, (who, options))
+        # A boot sector.
+        require(link(command, "-N", "-Ttext=0x7c00", "reset.o", *(["--image-base=0"] if who[1] else [])), who)
+        found = sections(out)
+        require(found[".text"][0] == 0x7c00 and 0x7c00 < found[".data"][0] < 0x7c40, (who, found))
+        for options, gnu, lld in SEARCH:
+            kind = "n" if not link(command, "-shared", "-Llib", "g.o", *options.split()) else "l" if "NEEDED" in run("readelf", "-dW", out) else "a"
+            require(kind == (lld if who[1] else gnu), (who, options, kind))
+    # The loader could not find the headers of a dynamic program.
+    for who in ("reference", "gnu"):
+        for option in ("-n", "-N"):
+            require(not link([bench.linkers[who]], option, "-pie", "--dynamic-linker=/lib64/ld-linux-x86-64.so.2", "start.o"), (who, option))
+    for options in (["--no-omagic"], ["--no-nmagic"], ["-n", "--no-omagic"]):
+        require(link(bench.modes["reference", False], *options, "start.o") and loads(out)[0][1] == 0 and status() == 3, options)
+
+
 LIBC = """
 #include <stdio.h>
 #include <stdlib.h>
@@ -161,6 +238,9 @@ def hosted(bench):
     run("gcc", "-O1", "-fno-pie", "-c", "libc.c", "-o", "fixed.o")
     run("gcc", "-O1", "-fPIE", "-c", "libc.c", "-o", "moves.o")
     names = ("-Ttext", "-Tdata", "-Tbss", "--section-start=.tdata", "--section-start=.dynamic", "--section-start=.eh_frame")
+    # The C library looks for the headers. GNU ld cannot link this either.
+    for option in ("-n", "-N"):
+        bench.link("reference", Path("bad"), "gcc", "-static", "fixed.o", f"-Wl,{option}", failure="no room for the headers")
 
     def link(job):
         number, (kind, name) = job
@@ -190,9 +270,9 @@ def main():
         jobs = [(who, command, i, options, expect) for who, command in bench.modes.items() for i, (options, expect) in enumerate(CASES)]
         with ThreadPoolExecutor(4) as pool:
             list(pool.map(lambda job: place(*job), jobs))
-        for test in (low, ranks, hosted):
+        for test in (low, ranks, close, hosted):
             test(bench)
-    print("The Lean linker, GNU ld, LLD and Bald put sections where the command says")
+    print("The Lean linker, GNU ld, LLD and Bald put sections where the command says, and leave out pages and headers")
 
 
 if __name__ == "__main__":

@@ -19,29 +19,30 @@ private structure Run where
   bare : Bool
   deriving Inhabited
 
-private def access (s : OutputSection) : Nat :=
-  4 + (if s.flags &&& 1 != 0 then 2 else 0) + if s.flags &&& 4 != 0 then 1 else 0
+/-- `-N` makes code writable. -/
+private def access (o : Options) (s : OutputSection) : Nat :=
+  4 + (if s.flags &&& 1 != 0 || o.magic == .omagic && s.flags &&& 4 != 0 then 2 else 0) + if s.flags &&& 4 != 0 then 1 else 0
 
-private def joins (page : Nat) (r : Run) (s : OutputSection) : Bool :=
+private def joins (o : Options) (page : Nat) (r : Run) (s : OutputSection) : Bool :=
   let shared := s.addr/page == (r.stop-1)/page
   -- Memory without contents does not need its load address.
   (s.zero || (s.load : Int)-s.addr == r.shift) && s.addr ≥ r.stop &&
-    (shared || (access s == r.flags && s.addr-r.stop < page && !(r.bare && !s.zero)))
+    (shared || ((o.magic == .omagic || access o s == r.flags) && s.addr-r.stop < page && !(r.bare && !s.zero)))
 
 private def sortedBy (ss : Array OutputSection) (members : Array Nat) : Array Nat :=
   (members.toList.mergeSort fun a b => decide (ss[a]!.addr ≤ ss[b]!.addr)).toArray
 
 /-- Loaders want the segments in the order of their addresses. -/
-private def runs (page : Nat) (ss : Array OutputSection) : Array Run := Id.run do
+private def runs (o : Options) (page : Nat) (ss : Array OutputSection) : Array Run := Id.run do
   let mut out : Array Run := #[]
   for i in sortedBy ss (Array.range ss.size) do
     let s := ss[i]!
     if !s.solid || s.size == 0 then continue
-    let row := ⟨#[i],access s,s.addr,s.addr+s.size,(s.load : Int)-s.addr,s.zero⟩
+    let row := ⟨#[i],access o s,s.addr,s.addr+s.size,(s.load : Int)-s.addr,s.zero⟩
     match out.back? with
     | some r =>
-      if joins page r s then
-        out := out.pop.push {r with members := r.members.push i, flags := r.flags ||| access s, stop := s.addr+s.size, bare := s.zero}
+      if joins o page r s then
+        out := out.pop.push {r with members := r.members.push i, flags := r.flags ||| access o s, stop := s.addr+s.size, bare := s.zero}
       else out := out.push row
     | none => out := #[row]
   return out
@@ -136,7 +137,8 @@ private def Build.apart (x : Build) (page headers lowest : Nat) : Build :=
 They get pages of their own then if the first section moves away from them. -/
 private def automatic (o : Options) (c : Context) (loaded : Bool) (s : State) (headers : Nat) : Result Build := do
   let mut x : Build := {sections := s.sections, file := headers}
-  let rs := runs c.page s.sections
+  let paged := o.magic == .demand
+  let rs := runs o c.page s.sections
   -- Sections that are only written before the program starts. The place
   -- of zero-filled TLS data is not memory.
   let covered := fun (t : OutputSection) => o.relro && s.guarded != 0 && t.region == .data &&
@@ -148,11 +150,15 @@ private def automatic (o : Options) (c : Context) (loaded : Bool) (s : State) (h
     let r := rs[i]!
     let align := r.members.foldl (fun n i => max n s.sections[i]!.align) c.page
     -- The headers come along if they fit on the page in front.
-    let lead := i == 0 && r.first % align ≥ headers &&
+    let lead := i == 0 && paged && r.first % align ≥ headers &&
       s.sections.all fun t => !t.solid || t.size == 0 || t.addr ≥ r.first || t.addr+t.size ≤ r.first-r.first%align
-    if i == 0 && !lead && loaded then x := x.apart c.page headers r.first
+    if i == 0 && !lead && loaded && paged then x := x.apart c.page headers r.first
     let stretch := if together r && r.members.any fun i => sealed s.sections[i]! then s.guarded else 0
-    x ← x.load c.page headers r r.flags none lead stretch
+    -- Linux can map a segment only if its file offset fits.
+    x ← x.load (if paged then c.page else 4096) headers r r.flags none lead stretch
+    if !paged then
+      let align := r.members.foldl (fun n i => max n s.sections[i]!.align) 1
+      x := {x with segments := x.segments.modify i fun g => {g with align}}
   let loads := x.segments
   let first := o.machine.format.header
   let mut front := #[]
@@ -208,7 +214,7 @@ private def declared (o : Options) (c : Context) (s : State) (hs : List Header) 
       let ss := members.map (s.sections[·]!)
       let first := ss.foldl (fun a b => if b.addr < a.addr then b else a) ss[0]!
       let stop := ss.foldl (fun n t => max n (t.addr+t.size)) 0
-      let flags := h.flags.getD (ss.foldl (fun f t => f ||| access t) 4)
+      let flags := h.flags.getD (ss.foldl (fun f t => f ||| access o t) 4)
       let shift := (first.load : Int)-first.addr
       if h.load.isNone then
         for t in ss do
@@ -222,7 +228,7 @@ private def declared (o : Options) (c : Context) (s : State) (hs : List Header) 
   for h in hs do
     let all := ((within h).map (x.sections[·]!)).toList
     let ss := all.filter fun t => t.size != 0
-    let flags := h.flags.getD (ss.foldl (fun f t => f ||| access t) 4)
+    let flags := h.flags.getD (ss.foldl (fun f t => f ||| access o t) 4)
     let align := ss.foldl (fun n t => max n t.align) 1
     let row ← match h.kind with
       | 1 =>

@@ -6,7 +6,7 @@ namespace LinkReference.Command
 /-- Accepted without a value. -/
 def inert : List String := [
    -- The output format, and layout defaults which hold in any case.
-   "no-pie-warning", "no-stats", "EL", "check-sections", "no-check-sections", "no-omagic", "no-nmagic",
+   "no-pie-warning", "no-stats", "EL", "check-sections", "no-check-sections",
    "no-rosegment", "rosegment", "xosegment", "no-xosegment", "no-strip-discarded", "strip-discarded",
    "ctors-in-init-array", "text-reorder", "no-text-reorder", "no-copy-dt-needed-entries", "no-add-needed",
    "no-ld-generated-unwind-info", "ld-generated-unwind-info", "disable-linker-version", "no-gdb-index",

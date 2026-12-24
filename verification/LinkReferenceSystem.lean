@@ -57,9 +57,9 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   let movable := j.kind != .executable && j.kind != .dynamic
   let l := j.loading
   let base := if movable then 0 else l.base.getD (if j.options.flavor == some .lld then 0x200000 else 0x400000)
-  -- An address for one section moves those behind it, which only a script can say. A comparison looks at the sections of
+  -- An address for one section moves those behind it, and -n moves them together, which only a script can say. A comparison looks at the sections of
   -- the other file instead.
-  let text' := text.or (if l.starts.isEmpty || j.finish.loadedOnly then none else some (standard base))
+  let text' := text.or (if l.starts.isEmpty && l.magic == .demand || j.finish.loadedOnly then none else some (standard base l.magic))
   let script ← match text' with
     | none => pure none
     | some t => some <$> Disk.lift (readScript t base)
@@ -67,6 +67,9 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   if text.isNone && j.options.orphanPolicy.any (· != .place) then
     Disk.fail s!"--orphan-handling is not supported for {j.kind.describe}"
   let shared := j.kind == .shared
+  -- LLD writes such a program, but the loader cannot find its headers.
+  if l.magic != .demand && !shared && l.interpreter.isSome && j.options.flavor != some .lld then
+    Disk.fail "-n and -N do not load the program headers, which a dynamic program needs"
   if !shared && l.tags.any (·.1 ≥ 0x70000000) then Disk.fail "-f and -F need -shared"
   if l.base.isSome && ![.executable,.dynamic].contains j.kind then
     Disk.fail s!"--image-base is not supported for {j.kind.describe}"
@@ -103,7 +106,8 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
       else if l.rpaths.isEmpty then [] else [together l.rpaths]).map SystemLink.named
     newTags := out.newDtags
     now := l.now
-    relro := out.relro
+    relro := out.relro && l.magic == .demand
+    magic := l.magic
     protect := j.given.contains "-z relro"
     relr := out.packRelative || j.packRelative == some true
     gnuHash := out.hashStyle != .sysv
