@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 pub mod dropped;
+pub mod headers;
 pub mod names;
 use bald_script_symbol_types::snapshots::SectionSnapshot;
 use rustc_hash::FxHashMap;

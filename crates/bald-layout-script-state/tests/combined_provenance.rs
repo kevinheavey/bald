@@ -45,6 +45,7 @@ fn combined_and_separate_queries_preserve_body_current_previous_and_self_assignm
         headers_size: 0,
         page: 4096,
         empty: &EmptySections::default(),
+        loads: None,
     };
     for (name, expected) in [
         (b"current".as_slice(), (Some(SectionRef::Output(1)), SymbolOrigin::Ordinary)),

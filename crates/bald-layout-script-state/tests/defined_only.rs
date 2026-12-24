@@ -40,6 +40,7 @@ fn dso_definition_has_presence_without_numeric_value() {
         headers_size: 0,
         page: 4096,
         empty: &EmptySections::default(),
+        loads: None,
     };
     for name in [b"provider".as_slice(), &[0xff]] {
         assert!(env.defined(name));

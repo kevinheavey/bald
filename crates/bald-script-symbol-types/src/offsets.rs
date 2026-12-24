@@ -77,6 +77,10 @@ pub fn dot_in(section: usize) -> SymbolSection {
 }
 impl DotSections {
     /// Complete assignments waiting for the last processed section's dot owner.
+    /// The symbols whose section the next one placed may be.
+    pub fn pending(&self) -> impl Iterator<Item = &[u8]> {
+        self.pending.iter().map(Vec::as_slice)
+    }
     pub fn finish_pending(&mut self, symbols: &mut rustc_hash::FxHashMap<Vec<u8>, SymbolSection>) {
         if let Some(previous) = self.previous {
             let owner = dot_in(previous);

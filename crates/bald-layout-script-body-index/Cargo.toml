@@ -15,6 +15,7 @@ bald-error-core.workspace = true
 bald-script-memory.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-script-empty.workspace = true
+bald-layout-script-loadaddr.workspace = true
 bald-script-type-choices.workspace = true
 bald-script-symbol-types.workspace = true
 bald-layout-merge-types.workspace = true

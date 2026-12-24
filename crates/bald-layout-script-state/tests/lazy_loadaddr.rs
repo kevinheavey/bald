@@ -72,6 +72,7 @@ fn gnu_loadaddr_reevaluates_at_in_the_callers_scope_without_changing_real_lma() 
                 headers_size: 0,
                 page: 4096,
                 empty: &EmptySections::default(),
+                loads: None,
             };
             assert_eq!(env.section_lma(b".text", None), if lld { Some(0) } else { absolute });
             assert_eq!(env.section_lma(b".text", Some(&SectionRef::Output(1))), if lld { Some(0) } else { relative });

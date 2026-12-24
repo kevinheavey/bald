@@ -55,6 +55,7 @@ fn only_lld_partial_loadaddr_reads_vma_across_expression_phases() {
                         headers_size: 0,
                         page: 4096,
                         empty: &empty,
+                        loads: None,
                     };
                     let vma = if placed { 0x500000 } else { 0x600000 };
                     let lma = if placed { 0x800000 } else { 0x900000 };

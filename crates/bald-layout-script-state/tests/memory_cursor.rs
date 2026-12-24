@@ -63,6 +63,7 @@ fn live_fields_use_current_cursor_and_final_fields_use_precomputed_values() {
             headers_size: 0,
             page: 4096,
             empty: &empty,
+            loads: None,
         };
         assert_eq!(env.region_origin(b"R"), Some(if captured.is_some() { 0x50a000 } else { 0x402000 }));
         assert_eq!(env.region_length(b"R"), Some(if captured.is_some() { 0x509130 } else { 0x401040 }));

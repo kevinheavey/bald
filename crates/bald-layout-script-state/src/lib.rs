@@ -3,6 +3,7 @@ use bald_input_types::InputSectionId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Placement, Segment};
 use bald_layout_script_empty::EmptySections;
+use bald_layout_script_loadaddr::settled::{Read, Settled};
 use bald_layout_script_types::{
     LinkerMade, MemoryRegionUsage, ReplayOut, ScriptDataSite, ScriptDot, ScriptSecPlan, ScriptWrite,
 };
@@ -38,6 +39,8 @@ pub struct LayoutEnv<'a> {
     pub headers_size: u64,
     pub page: u64,
     pub empty: &'a EmptySections,
+    /// Load addresses this pass has settled.
+    pub loads: Option<&'a Settled>,
 }
 #[derive(Clone, Copy)]
 pub struct ScriptSymbols<'a> {
@@ -225,6 +228,19 @@ impl LayoutEnv<'_> {
         )
         .ok()
         .flatten()
+    }
+    /// Whether the pass will not change what this read gives, unless
+    /// `Settled::forget` is told.
+    fn fixed(&self, read: Read<'_>) -> bool {
+        let placed = |index: usize| self.placed.get(index) == Some(&true);
+        let primary = |name: &[u8]| self.placed_section(name).is_some();
+        match read {
+            Read::Symbol(name) => self.assignment != Some(name) && self.syms.contains_key(name),
+            Read::Section(name) => primary(name) || self.empty.listed.contains_key(name),
+            Read::LoadAddress(name) => primary(name) || self.empty.load_addresses.contains_key(name),
+            Read::Alignment(name) => self.names.find(self.outsecs, name, |_| true).is_some_and(placed),
+            Read::Output(index) => placed(index),
+        }
     }
     fn placed_section(&self, name: &[u8]) -> Option<&OutputSection> {
         self.named(name, |index| self.placed.get(index) == Some(&true) && self.outsecs[index].script_name_primary)
@@ -448,12 +464,14 @@ impl BaseEnv for LayoutEnv<'_> {
         if !self.sc.lld
             && let Some(at) = self.sc.output(name).and_then(|output| output.at.as_ref())
         {
+            let fixed = |read: Read<'_>| self.fixed(read);
             return bald_layout_script_loadaddr::evaluate(
                 at,
                 self,
                 scope,
                 &|name| self.sc.output(name).and_then(|output| output.at.as_ref()),
                 &|| self.sc.loadaddr_is_stable(name),
+                self.loads.map(|loads| (loads, &fixed as _)),
             );
         }
         if bald_layout_script_loadaddr::own_body(self.sc.lld, scope, name, &|i| self.outsecs[i].name.as_ref() == name) {
@@ -561,7 +579,7 @@ pub struct ScriptLayoutInputs<'a> {
     pub early_defined: Option<&'a bald_script_early::SortedFacts>,
     pub sections: &'a Sections,
     pub order: &'a [OutputSectionId],
-    /// `bald_layout_script_types::by_command` of the outputs at the walk's start.
+    /// `bald_layout_script_empty::headers::by_command` of the outputs at the walk's start.
     pub by_command: &'a [(usize, OutputSectionId)],
     pub script_dots: &'a [ScriptDot],
     pub object_symbols: &'a FxHashMap<Vec<u8>, ObjSym>,
@@ -679,6 +697,8 @@ pub struct PassInputs<'a> {
     pub empty_retention: bald_script_empty_policy::Retention,
     pub layout: ScriptLayoutInputs<'a>,
     pub plans: &'a [ScriptSecPlan],
+    /// Where each output's plan is in `plans`, once one is sought.
+    pub plan_indices: std::cell::OnceCell<Vec<u32>>,
     /// Orphan predecessor command (see order_keys); -1 means before the script.
     pub anchors: &'a [i64],
     pub dots: &'a FxHashMap<AssignId, u64>,
@@ -717,7 +737,18 @@ pub fn declared_region(
     let name = output.region.as_deref().or(load);
     name.map(|name| region_index(sections, regions, name)).transpose()
 }
-impl PassInputs<'_> {
+impl<'a> PassInputs<'a> {
+    pub fn plan(&self, section: usize) -> Option<&'a ScriptSecPlan> {
+        let indices = self.plan_indices.get_or_init(|| {
+            let count = self.plans.iter().map(|plan| plan.out_sec.index() + 1).max().unwrap_or(0);
+            let mut indices = vec![u32::MAX; count];
+            for (at, plan) in self.plans.iter().enumerate().rev() {
+                indices[plan.out_sec.index()] = at as u32;
+            }
+            indices
+        });
+        self.plans.get(*indices.get(section)? as usize)
+    }
     /// GNU's `*default*` region alone places a full script's sections.
     pub fn gnu_default_region(&self, regions: bool) -> bool {
         let sections = self.layout.sections;
@@ -779,23 +810,6 @@ impl PassInputs<'_> {
             bald_script_env::SectionRef::Undefined => None,
         };
         index.filter(|&index| self.stripped_empty_section(index, &outsecs[index]))
-    }
-    pub fn update_output_size(
-        &self,
-        plan: &ScriptSecPlan,
-        outsecs: &mut [OutputSection],
-        replay: &ReplayOut,
-        tail: u64,
-    ) {
-        bald_layout_script_types::update_output(
-            plan,
-            outsecs,
-            replay.size + tail,
-            self.linker_made,
-            (self.relocatable, self.lld),
-            self.layout.sections,
-            (replay.synthetic_padding, self.layout.order, self.layout.by_command),
-        );
     }
     pub fn empty_backend_orphan(&self, output: &OutputSection) -> bool {
         !self.lld
@@ -926,8 +940,7 @@ impl PassInputs<'_> {
     }
     /// Empty inputs lose their headers unless KEEP (or, as in LLD, any input) retains them.
     pub fn stripped_empty_section(&self, section: usize, output: &OutputSection) -> bool {
-        self.can_strip_empty(output)
-            && self.stripped_empty_plan(section, output, self.plans.iter().find(|plan| plan.out_sec.index() == section))
+        self.can_strip_empty(output) && self.stripped_empty_plan(section, output, self.plan(section))
     }
     fn can_strip_empty(&self, output: &OutputSection) -> bool {
         !(self.relocatable

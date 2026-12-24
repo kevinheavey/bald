@@ -63,6 +63,7 @@ type Symbols<'a> = (
     &'a rustc_hash::FxHashMap<Vec<u8>, u64>,
     &'a rustc_hash::FxHashMap<Vec<u8>, bald_script_expr::eval::SymbolSection>,
 );
+pub type BodySymbols = rustc_hash::FxHashMap<Vec<u8>, (u64, bald_script_expr::eval::SymbolSection)>;
 type Output<'a> = (&'a [bald_layout_merge_types::OutputSection], &'a [bool]);
 type Memory<'a> = (&'a [bald_script_symbol_types::snapshots::Region], &'a bald_layout_script_empty::EmptySections);
 type Choices<'a> = (&'a RefCell<Option<Box<bald_script_type_choices::Choices>>>, Option<usize>);
@@ -73,23 +74,45 @@ type Evaluation<'a> =
 pub fn evaluate_current(
     inputs: &bald_layout_script_state::PassInputs<'_>,
     (expression, assignment, dot, section, data): Evaluation<'_>,
-    (symbols, symbol_sections): Symbols<'_>,
-    (outsecs, placed): Output<'_>,
-    (regions, empty): Memory<'_>,
+    symbols: Symbols<'_>,
+    output: Output<'_>,
+    memory: Memory<'_>,
     effects: &EvaluationEffects,
     (choices, dot_section): Choices<'_>,
 ) -> anyhow::Result<(u64, bald_script_expr::eval::SymbolSection)> {
+    let body = rustc_hash::FxHashMap::default();
+    let named = (assignment.map(|a| a.name.as_bytes()), assignment.map(|a| a.id));
     let environment = LayoutEnv {
-        relocatable: inputs.relocatable,
-        assignment: assignment.map(|a| a.name.as_bytes()),
-        defined_at: inputs.definition_facts(assignment.map(|a| a.id)),
         dot_section,
+        loads: Some(&effects.loads),
+        ..environment(inputs, named, dot, (symbols, &body), output, memory, effects)
+    };
+    environment.capture_type_choice(choices, assignment.map(|a| a.id), expression);
+    evaluate(expression, environment, section, assignment.is_some_and(|a| a.is_dot()), data)
+}
+
+/// What an expression of an output's body, or outside one, can read. `body`
+/// has the symbols that an unfinished body gave values so far.
+pub fn environment<'a>(
+    inputs: &'a bald_layout_script_state::PassInputs<'_>,
+    (assignment, id): (Option<&'a [u8]>, Option<AssignId>),
+    dot: u64,
+    ((syms, sym_sections), body): (Symbols<'a>, &'a BodySymbols),
+    (outsecs, placed): Output<'a>,
+    (regions, empty): Memory<'a>,
+    effects: &'a EvaluationEffects,
+) -> LayoutEnv<'a> {
+    LayoutEnv {
+        relocatable: inputs.relocatable,
+        assignment,
+        defined_at: inputs.definition_facts(id),
+        dot_section: None,
         sc: inputs.layout.sections,
         dot,
-        syms: symbols,
-        sym_sections: symbol_sections,
+        syms,
+        sym_sections,
         previous: inputs.previous_symbols,
-        body: &rustc_hash::FxHashMap::default(),
+        body,
         asserts: Some(&effects.assertions),
         outsecs,
         names: &effects.names,
@@ -104,9 +127,28 @@ pub fn evaluate_current(
         headers_size: inputs.headers_size * u64::from(!inputs.layout.headerless),
         page: inputs.layout.page,
         empty,
-    };
-    environment.capture_type_choice(choices, assignment.map(|a| a.id), expression);
-    evaluate(expression, environment, section, assignment.is_some_and(|a| a.is_dot()), data)
+        loads: None,
+    }
+}
+
+/// Replace an output's size by that of its replayed body, and the thunks after it.
+pub fn update_output(
+    inputs: &bald_layout_script_state::PassInputs<'_>,
+    plan: &bald_layout_script_types::ScriptSecPlan,
+    outsecs: &mut [bald_layout_merge_types::OutputSection],
+    replay: &bald_layout_script_types::ReplayOut,
+    passed: &mut std::ops::Range<usize>,
+) {
+    let tail = inputs.injected_tails.get(plan.out_sec.index()).copied().unwrap_or(0);
+    bald_layout_script_empty::headers::update_output(
+        plan,
+        outsecs,
+        replay.size + tail,
+        inputs.linker_made,
+        (inputs.relocatable, inputs.lld),
+        inputs.layout.sections,
+        (replay.synthetic_padding, inputs.layout.order, inputs.layout.by_command, passed),
+    );
 }
 
 /// Keep the shared plan unless layout computed a different input alignment.
@@ -143,6 +185,7 @@ pub struct EvaluationEffects {
     pub headers_used: std::cell::Cell<bool>,
     pub assertions: RefCell<Vec<Vec<u8>>>,
     pub names: bald_layout_script_empty::names::SectionNames,
+    pub loads: bald_layout_script_loadaddr::settled::Settled,
 }
 
 impl EvaluationEffects {

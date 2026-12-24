@@ -27,6 +27,7 @@ fn validate(outputs: usize, order: &[u32], plans: &[u32]) -> anyhow::Result<()> 
         &sections.secs,
         &[],
         &PassInputs {
+            plan_indices: Default::default(),
             reserved_loads: 0,
             empty_retention: Default::default(),
             layout: ScriptLayoutInputs {

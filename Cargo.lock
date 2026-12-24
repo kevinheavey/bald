@@ -10069,6 +10069,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-early",
  "bald-layout-script-empty",
+ "bald-layout-script-loadaddr",
  "bald-layout-script-output",
  "bald-layout-script-regions",
  "bald-layout-script-state",
@@ -10140,10 +10141,13 @@ name = "bald-layout-script-empty"
 version = "15.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-gnu-section-policy",
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-layout-section-init",
+ "bald-output-section-bits",
  "bald-script-expr",
+ "bald-script-parse",
  "bald-script-sections",
  "bald-script-symbol-types",
  "rustc-hash",
