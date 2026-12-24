@@ -3,7 +3,8 @@
 
     scripts/bench-compare.py gen ROOT [--only NAME ...]
     scripts/bench-compare.py run --base OLD --new NEW --result R.json WORKLOAD ...
-        [--measure wall,resources,instructions] [--rounds 15] [--jobs 1]
+        [--measure wall,resources,syscalls,instructions,instructions4]
+        [--rounds 15] [--jobs 1]
         [--modes default,incremental] [--steps cold,over,first,second,null,edits]
     scripts/bench-compare.py report R.json ... [--threshold 1.0]
 
@@ -30,17 +31,33 @@ Each workload is linked by both builds in the same states:
 
 All but `cold` and `over` run in Bald's default mode and with the incremental
 layout. Each build has its own directory and cache, renamed to one path while
-it links, since outputs record paths. `wall` times interleaved rounds to the original process's
-exit. `resources` records user and system CPU and peak RSS of `--no-fork`
-links. `instructions` counts one `--no-fork` run of each under callgrind with
-one thread: hardware counters are often missing in virtual machines, and these
-counts repeat to within about 0.02%, whatever else the host runs (`--jobs`).
+it links, since outputs record paths. `--measure` chooses:
+
+    instructions   one `--no-fork` run under callgrind with one thread. Hardware
+                   counters are often missing in virtual machines, and these
+                   counts repeat to within about 0.02% on a busy host.
+    instructions4  the same with four threads (any number works). Idle workers
+                   spin, so expect a few percent of noise.
+    syscalls       system calls of a `--no-fork` run at four threads, by strace,
+                   without the futex and sched_yield calls that waiting makes.
+    resources      median peak RSS, page faults, bytes read and written by
+                   system calls (not through mappings) and CPU time of
+                   `--no-fork` links.
+    wall           interleaved rounds, timed to the original process's exit.
+
+The first four work on a shared machine, CPU time excepted. They miss what
+mappings, locks and thread scaling cost, which only `wall` shows, and `wall`
+needs a quiet one: no other work, fixed CPU frequency if possible, warm inputs
+on a real disk (not tmpfs) with 20% free, and at least 15 rounds. It first links
+with a second copy of BASE as a control, and marks a difference only when its 95%
+interval clears both 1% and the control's own. Needs Clang, and Valgrind and
+strace for their measures.
+
 Every link also records its `--stats` outcome, output size and cache size, and
 whether both builds wrote the same bytes.
 
-`report` prints each state's ratio NEW/BASE, marks wall differences whose 95%
-interval clears 1% and lists links that one build patched and the other did
-not. Run `wall` and `resources` on an idle host.
+`report` prints each state's change from BASE to NEW and lists links that one
+build patched and the other did not.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -61,9 +78,10 @@ import bench_exec
 import bench_stats
 
 ARMS = ('base', 'cand')
+CONTROL = 'ctrl'  # the base build again: its difference from `base` is the noise
 STATES = ('cold', 'over', 'first', 'second', 'null', 'edits')
 MODES = ('default', 'incremental')
-MEASURES = ('wall', 'resources', 'instructions')
+MEASURES = ('instructions', 'syscalls', 'resources', 'wall')
 
 # --- Generated programs ----------------------------------------------------
 
@@ -296,17 +314,24 @@ def edits(workload: Path) -> list[dict]:
 # process would report Python's. This one starts it from a small image.
 LAUNCHER = r'''
 #include <stdio.h>
+#include <signal.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 int main(int argc, char **argv) {
-    pid_t child = fork();
+    pid_t child = fork(); siginfo_t info;
     if (child == 0) { execv(argv[2], argv + 2); _exit(127); }
     int status; struct rusage u;
-    if (child < 0 || wait4(child, &status, 0, &u) != child) return 125;
+    /* The I/O counters are readable until the child is reaped. */
+    if (child < 0 || waitid(P_PID, child, &info, WEXITED | WNOWAIT)) return 125;
+    char path[64]; long read_bytes = -1, written = -1;
+    snprintf(path, sizeof path, "/proc/%d/io", (int)child);
+    FILE *io = fopen(path, "r");
+    if (io) { if (fscanf(io, "rchar: %ld wchar: %ld", &read_bytes, &written) != 2) read_bytes = -1; fclose(io); }
+    if (wait4(child, &status, 0, &u) != child) return 125;
     FILE *out = fopen(argv[1], "w");
     if (!out) return 125;
-    fprintf(out, "%ld %ld %ld", u.ru_maxrss, u.ru_utime.tv_sec * 1000000L + u.ru_utime.tv_usec,
+    fprintf(out, "%ld %ld %ld %ld %ld %ld", u.ru_maxrss, u.ru_minflt + u.ru_majflt, read_bytes, written, u.ru_utime.tv_sec * 1000000L + u.ru_utime.tv_usec,
             u.ru_stime.tv_sec * 1000000L + u.ru_stime.tv_usec);
     fclose(out);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
@@ -332,8 +357,11 @@ def link(arm: Arm, measure: str, extra: list[str], cached: bool, scratch: Path) 
         return {'wall_ms': elapsed}
     command = arm.command(['--no-fork', '--stats', *extra])
     counts = scratch / 'callgrind.out'
-    if measure == 'instructions':
-        environment['BALD_THREADS'] = '1'
+    if measure == 'syscalls':
+        environment['BALD_THREADS'] = '4'
+        command = [shutil.which('strace'), '-f', '-qq', '-c', '-U', 'calls,name', '-o', str(counts), *command]
+    if measure.startswith('instructions'):
+        environment['BALD_THREADS'] = measure.removeprefix('instructions') or '1'
         command = [shutil.which('valgrind'), '--tool=callgrind', '--fair-sched=yes', f'--callgrind-out-file={counts}', *command]
     with open(scratch / 'stderr', 'w+') as errors:
         usage = scratch / 'usage'
@@ -349,12 +377,20 @@ def link(arm: Arm, measure: str, extra: list[str], cached: bool, scratch: Path) 
     pdb = arm.output.with_suffix('.pdb')
     if pdb.is_file():
         sample['pdb_bytes'] = pdb.stat().st_size
-    if measure == 'instructions':
-        sample['instructions'] = int(re.search(r'^summary: (\d+)', counts.read_text(), re.M).group(1))
+    if measure == 'syscalls':
+        calls = {name: int(n) for n, name in re.findall(r'^\s*(\d+) (\w+)$', counts.read_text(), re.M)}
+        # Waiting depends on how the threads were scheduled.
+        waits = {'futex', 'sched_yield', 'total'}
+        if not calls:
+            raise RuntimeError('strace wrote no counts')
+        sample.update(calls=calls, syscalls=sum(n for name, n in calls.items() if name not in waits))
+        counts.unlink()
+    elif measure.startswith('instructions'):
+        sample[measure] = int(re.search(r'^summary: (\d+)', counts.read_text(), re.M).group(1))
         counts.unlink()
     else:
-        peak, user, system = usage.read_text().split()
-        sample.update(rss_kib=int(peak), user_ms=int(user) / 1000, cpu_ms=(int(user) + int(system)) / 1000)
+        peak, faults, read, written, user, system = map(int, usage.read_text().split())
+        sample.update(rss_kib=peak, faults=faults, read_bytes=read, written_bytes=written, cpu_ms=(user + system) / 1000)
     return sample
 
 
@@ -377,18 +413,24 @@ def run_workload(workload: Path, args, measure: str, scratch: Path) -> dict:
     record = json.loads((workload / 'workload.json').read_text())
     root = scratch / f'{workload.name}.{measure}'
     shutil.rmtree(root, ignore_errors=True)
-    arms = {name: Arm(root, name, linker, workload, record)
-            for name, linker in zip(ARMS, (args.base, args.new))}
+    linkers = {'base': args.base, 'cand': args.new}
+    if measure == 'wall':
+        linkers[CONTROL] = args.base
+    arms = {name: Arm(root, name, linker, workload, record) for name, linker in linkers.items()}
     plan = states(workload, record, args)
-    samples = {f'{mode}/{state}': {name: [] for name in ARMS} for mode, state, _ in plan}
-    rounds = {'wall': args.rounds, 'resources': args.resource_rounds, 'instructions': 1}[measure]
+    samples = {f'{mode}/{state}': {name: [] for name in arms} for mode, state, _ in plan}
+    rounds = {'wall': args.rounds, 'resources': args.resource_rounds}.get(measure, 1)
     # The first timed round only warms the page cache.
     for index in range(-1 if measure == 'wall' else 0, rounds):
         for arm in arms.values():
             with arm:
                 arm.restore()
         for position, (mode, state, step) in enumerate(plan):
-            order = ARMS if (index + position) % 2 else ARMS[::-1]
+            names = list(arms)
+            shift = (index + position) % len(names)
+            order = names[shift:] + names[:shift]
+            if (index // len(names)) % 2:
+                order.reverse()
             for name in order:
                 extra = record.get('incremental', ['--incremental']) if mode == 'incremental' else []
                 with arms[name] as arm:
@@ -424,7 +466,7 @@ def run(args):
 
     for measure in args.measure.split(','):
         # Only instruction counts stand other work on the host.
-        with ThreadPoolExecutor(args.jobs if measure == 'instructions' else 1) as pool:
+        with ThreadPoolExecutor(1 if measure in ('wall', 'resources') else args.jobs) as pool:
             for case in pool.map(lambda w: guarded(w, measure), workloads):
                 if case:
                     report['cases'].append(case)
@@ -449,29 +491,33 @@ def kind(text: str) -> str:
 
 def show(paths: list[Path], threshold: float):
     ratios, routes, differing = {}, [], []
-    for path in paths:
-        for case in json.loads(Path(path).read_text())['cases']:
-            for state, arms in case['samples'].items():
-                base, new = arms['base'], arms['cand']
-                row = ratios.setdefault((case['workload'], state), {})
-                if case['measure'] == 'wall':
-                    a, b = ([s['wall_ms'] for s in arm] for arm in (base, new))
-                    ratio, low, high = bench_stats.paired_ratio(a, b)
-                    row['wall'] = (ratio, low, high, statistics.median(a))
-                    continue
-                keys = ('instructions',) if case['measure'] == 'instructions' else ('cpu_ms', 'rss_kib')
-                for key in (*keys, 'output_bytes', 'pdb_bytes', 'cache_bytes'):
-                    if key in base[0] and key in new[0]:
-                        a, b = (statistics.median(s[key] for s in arm) for arm in (base, new))
-                        row[key] = (b / a if a else (1.0 if not b else math.inf), a)
-                before, after = base[0]['route'], new[0]['route']
-                if base[0]['sha256'] != new[0]['sha256']:
-                    differing.append(f'{case["workload"]} {state}')
-                if before != after:
-                    routes.append(f'{case["workload"]} {state} ({case["measure"]}): {before} -> {after}: '
-                                  f'{new[0]["outcome"][-300:]}')
-    columns = ('instructions', 'wall', 'cpu_ms', 'rss_kib', 'output_bytes', 'pdb_bytes', 'cache_bytes')
-    print(f'{"workload":34} {"state":24}' + ''.join(f'{c.split("_")[0]:>14}' for c in columns))
+    cases = [case for path in paths for case in json.loads(Path(path).read_text())['cases']]
+    counted = sorted({c['measure'] for c in cases if c['measure'].startswith('instructions')})
+    columns = [*counted, 'syscalls', 'faults', 'read_bytes', 'written_bytes', 'rss_kib', 'cpu_ms', 'wall',
+               'output_bytes', 'pdb_bytes', 'cache_bytes']
+    for case in cases:
+        for state, arms in case['samples'].items():
+            base, new = arms['base'], arms['cand']
+            row = ratios.setdefault((case['workload'], state), {})
+            if case['measure'] == 'wall':
+                a, b = ([s['wall_ms'] for s in arm] for arm in (base, new))
+                ratio, low, high = bench_stats.paired_ratio(a, b)
+                noise = [s['wall_ms'] for s in arms[CONTROL]]
+                _, control_low, control_high = bench_stats.paired_ratio(a, noise)
+                row['wall'] = (ratio, low, high, max(control_high, 1 / control_low, 1.01))
+                continue
+            for key in columns:
+                if key in base[0] and key in new[0]:
+                    a, b = (statistics.median(s[key] for s in arm) for arm in (base, new))
+                    row[key] = (b / a if a else (1.0 if not b else math.inf), a)
+            before, after = base[0]['route'], new[0]['route']
+            if base[0]['sha256'] != new[0]['sha256']:
+                differing.append(f'{case["workload"]} {state}')
+            if before != after:
+                routes.append(f'{case["workload"]} {state} ({case["measure"]}): {before} -> {after}: '
+                              f'{new[0]["outcome"][-300:]}')
+    columns = [c for c in columns if any(c in row for row in ratios.values())]
+    print(f'{"workload":34} {"state":24}' + ''.join(f'{c.split("_")[0][:13]:>14}' for c in columns))
     for (workload, state), row in ratios.items():
         cells, marked = [], False
         for column in columns:
@@ -482,8 +528,9 @@ def show(paths: list[Path], threshold: float):
             text = f'{change:+.2f}%'
             clear = abs(change) >= max(threshold, 0.01)
             if column == 'wall':
-                clear = row[column][1] > 1.01 or row[column][2] < 0.99
-            marked |= clear
+                clear = row[column][1] > row[column][3] or row[column][2] < 1 / row[column][3]
+            # CPU time is too noisy to select a row by itself.
+            marked |= clear and column != 'cpu_ms'
             cells.append(f'{text + ("*" if clear else " "):>14}')
         if marked or threshold <= 0:
             print(f'{workload:34} {state:24}' + ''.join(cells))
@@ -520,7 +567,7 @@ def main():
     r.add_argument('--steps', default=','.join(STATES))
     r.add_argument('--rounds', type=int, default=15)
     r.add_argument('--resource-rounds', type=int, default=3)
-    r.add_argument('--jobs', type=int, default=1, help='workloads counted at once (instructions only)')
+    r.add_argument('--jobs', type=int, default=1, help='workloads counted at once (not wall or resources)')
     r.add_argument('--threshold', type=float, default=1.0, help='show rows that moved by this percentage')
     r.add_argument('--same', action='store_true', help='allow identical builds, to measure the noise')
     s = commands.add_parser('report', help='print recorded results')
