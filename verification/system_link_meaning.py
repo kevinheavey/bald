@@ -37,7 +37,8 @@ int chosen(void) __attribute__((ifunc("pick")));
 int (*known)(void) = chosen;
 __attribute__((noinline)) int (*look(void))(void) { return chosen; }
 __attribute__((noinline, naked)) int missing(void) { __asm__("cmpq $0, target@GOTPCREL(%rip)\\nsete %al\\nmovzbl %al, %eax\\nret"); }
-int main(void) { cell = 0; return first() == second() && known == look() && known() == 1 && !missing() && strlen(other) == 13 ? 0 : 1; }
+extern const char zeros[]; __asm__(".pushsection .rozero,\\"a\\",@nobits\\n.globl zeros\\nzeros: .zero 64\\n.popsection");
+int main(void) { cell = 0; if (zeros[5]) return 2; return first() == second() && known == look() && known() == 1 && !missing() && strlen(other) == 13 ? 0 : 1; }
 """
 
 
