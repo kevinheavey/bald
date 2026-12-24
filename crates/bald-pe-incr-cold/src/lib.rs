@@ -505,6 +505,21 @@ pub fn detail(
     })
 }
 
+/// Keep the gaps of rebuilt details clear of the jumps that go where names
+/// their objects gave up were: each of `given_up` with its object.
+pub fn reserve_jumps(state: &mut State, given_up: &[(usize, Pinned)]) {
+    let len = state.jump_len();
+    let mut jumps: FxHashMap<usize, Vec<u64>> = FxHashMap::default();
+    for (object, pin) in given_up.iter().filter(|(_, pin)| pin.thunk_room >= len) {
+        jumps.entry(*object).or_default().push(pin.rva);
+    }
+    for (object, jumps) in jumps {
+        if let Some(detail) = &mut state.objects[object].detail {
+            bald_pe_incr_gaps::reserve(&mut detail.sections, &jumps, len, &state.outputs);
+        }
+    }
+}
+
 /// A cold object's rebuilt detail, the names it no longer defines that
 /// nothing else used (they stop resolving), and those it gave up that
 /// something else uses.

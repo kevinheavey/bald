@@ -43,6 +43,7 @@ runs leave them out.
 | Under GNU ld's rules, Bald did not search a library past a member that defines a name weakly | The program got another definition than with GNU ld | `members_with_weak_definitions_do_not_end_the_archive_search` |
 | A patch dropped or repeated i386 frame data that name another object's code | The PDB differed from a full link's | `i386_patches_keep_the_frame_data_of_overridden_functions` |
 | A patch moved a function that overrides a weak one, whose object's debug records also name it | The PDB gave the procedure and its lines the address of the jump left behind | `records_of_an_overridden_weak_function_follow_the_moved_one` |
+| The first edit of an rlib member moved a function to another codegen unit, and a new static function took its place | The jump to the moved function overwrote the static function, so calls to it ran the other one | `a_new_static_function_keeps_clear_of_a_moved_functions_jump` |
 
 The checker of inputs found the alignment and the library search. The comparison with a fresh link had missed them, since
 the programs ran all the same, and a fresh link searched wrongly too. This checker also sees where a moved function's jump leads and that pointers to it stay

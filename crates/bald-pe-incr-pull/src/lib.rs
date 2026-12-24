@@ -194,6 +194,7 @@ pub fn split_comdats(
     for (index, pin) in &comdats {
         state.objects[*index].detail.iter_mut().for_each(|detail| detail.pinned.push(pin.clone()));
     }
+    bald_pe_incr_cold::reserve_jumps(state, &plain);
     (comdats.into_iter().map(|(_, pin)| pin).collect(), plain.into_iter().map(|(_, pin)| pin).collect())
 }
 

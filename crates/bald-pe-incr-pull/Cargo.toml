@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
+bald-pe-incr-cold.workspace = true
 bald-pe-incr-live-users.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-incr-pull-source.workspace = true

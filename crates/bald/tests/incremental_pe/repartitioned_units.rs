@@ -433,3 +433,34 @@ fn repartition_direct(pdb: bool) {
         }
     }
 }
+
+/// The first edit after a full link moves a function another object calls to
+/// a new unit of the rlib, whose layout leaves a jump where the function was.
+/// A new static function of the old unit, which fits that place best, stays
+/// clear of it.
+#[test]
+fn a_new_static_function_keeps_clear_of_a_moved_functions_jump() {
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-ar"));
+    for pdb in [true, false] {
+        let t = P::new();
+        compile(
+            &t,
+            "bin.0.rcgu.o",
+            ".text\n.globl entry\nentry: subq $40, %rsp\ncall f_a\nmovl %eax, %ebx\ncall f_b\naddl %ebx, %eax\n\
+             addq $40, %rsp\nret\n",
+        );
+        let old_unit = |f_a: &str, rest: &str| {
+            format!(".section .text,\"xr\",one_only,f_a\n.globl f_a\n.p2align 4\n{f_a}{rest}")
+                + &function("f_c", 9, false)
+        };
+        let unit = old_unit("f_a: movl $1, %eax\nret\n", &function("f_b", 20, false));
+        archive(&t, "dep", "1111111", [("aaaa", unit)]);
+        link(&t, "warm", pdb);
+        // `f_a` returns what the static function does.
+        let unit = old_unit("f_a: jmp local\n", "") + ".text\n.p2align 4\nlocal: movl $3, %eax\nret\n";
+        archive(&t, "dep", "2222222", [("aaaa", unit), ("bbbb", function("f_b", 40, false))]);
+        let log = link(&t, "warm", pdb);
+        assert!(log.contains("patch-link:") && log.contains("pe-replace-cold:"), "pdb={pdb}: {log}");
+        assert_exit_in_prefix(&t.path("warm.exe"), &t.path("wineprefix"), 43);
+    }
+}

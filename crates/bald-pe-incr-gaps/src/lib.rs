@@ -104,6 +104,37 @@ pub fn key(rva: u64) -> Vec<u8> {
     [b"\0cold\0".as_slice(), format!("{rva:x}").as_bytes()].concat()
 }
 
+/// Take the `len` bytes at each address of `jumps` out of the gaps among
+/// `sections`: a name that moved to another object leaves a jump there, which
+/// a section that took the gap would lose its start to. They are freed, as
+/// no section has their key.
+pub fn reserve(sections: &mut Vec<SectionState>, jumps: &[u64], len: u64, outputs: &[OutputState]) {
+    for &jump in jumps {
+        let found = sections.iter().position(|s| {
+            let start = outputs.get(s.out as usize).map_or(0, |o| o.rva + s.off);
+            s.key.starts_with(b"\0cold\0") && (start..start + s.capacity).contains(&jump)
+        });
+        let Some(at) = found else { continue };
+        let gap = sections.swap_remove(at);
+        let (base, end) = (outputs[gap.out as usize].rva, outputs[gap.out as usize].rva + gap.off + gap.capacity);
+        let after = (jump + len).min(end);
+        let mut part = |key: Vec<u8>, from: u64, to: u64| {
+            if from < to {
+                sections.push(SectionState {
+                    key,
+                    out: gap.out,
+                    off: from - base,
+                    len: to - from,
+                    capacity: to - from,
+                });
+            }
+        };
+        part(key(base + gap.off), base + gap.off, jump);
+        part([b"\0jump\0".as_slice(), format!("{jump:x}").as_bytes()].concat(), jump, after);
+        part(key(after), after, end);
+    }
+}
+
 /// A cold gap that holds no pinned address. Splitting preserves this proof.
 #[repr(transparent)]
 struct FreeGap(SectionState);
@@ -239,6 +270,29 @@ mod tests {
         assert_eq!(Gaps::new(std::slice::from_ref(&gap), &[pin(0x1800)], &[output()]).largest(0), None);
         assert_eq!(Gaps::new(std::slice::from_ref(&gap), &[pin(0x3000), pin(0x1000)], &[output()]).largest(0), None);
         assert_eq!(Gaps::new(&[gap], &[pin(0x2000), pin(0xfff)], &[output()]).largest(0), Some(0x1000));
+    }
+
+    /// A section placed in a gap keeps clear of the jumps in it.
+    #[test]
+    fn reserved_jumps_split_a_gap() {
+        let output = OutputState {
+            name: b".text".to_vec(),
+            chars: 0,
+            rva: 0x1000,
+            file_off: 0,
+            size: 0x2000,
+            raw: 0x2000,
+            reserve: (0x2000, 0x2000),
+            cursor: 0x2000,
+        };
+        let mut sections = vec![SectionState { key: key(0x1000), out: 0, off: 0, len: 0x100, capacity: 0x100 }];
+        reserve(&mut sections, &[0x1000, 0x1080, 0x1000, 0x10fe, 0x1100], 5, std::slice::from_ref(&output));
+        let mut parts: Vec<_> = sections.iter().map(|s| (s.off, s.capacity, s.key.starts_with(b"\0jump\0"))).collect();
+        parts.sort_unstable();
+        assert_eq!(parts, [(0, 5, true), (5, 0x7b, false), (0x80, 5, true), (0x85, 0x79, false), (0xfe, 2, true)]);
+        let mut gaps = Gaps::new(&sections, &[], &[output]);
+        assert_eq!(gaps.take((0, 0x1000), 16, 16, |_, _| true).unwrap().0, 0x90);
+        assert_eq!(gaps.take((0, 0x1000), 16, 0x70, |_, _| true).unwrap().0, 0x10);
     }
 
     #[test]
