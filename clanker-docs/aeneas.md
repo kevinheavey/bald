@@ -91,12 +91,20 @@ which they passed. It prints two lists, with the commands for each:
 1. Entries and suites that read what changed: the code of their crate, a Lean module, their
    catalog entry or script. Prove these again.
 2. Entries that take a few items from a crate with new code, or only name a changed type or
-   signature of another crate, perhaps through a type in between. `scripts/check-crates-aeneas.py --compare REV` translates these at both commits
-   and names those that differ. It runs no Lean. Three entries took two minutes with nothing
-   compiled yet.
+   signature of another crate, perhaps through a type in between.
+   `scripts/check-crates-aeneas.py --compare REV` translates these at both commits and names
+   those that differ. It runs no Lean. Three entries took two minutes with nothing compiled yet.
 
 It works with names and runs no compiler. It does not list the Kani harnesses or the programs that
 compare finished links, and a change of the Aeneas pin concerns all proofs.
+
+The control proofs and `verification/Link*Sites.lean` copy the compiled code of some functions, so
+nearly any edit of these breaks `check-aeneas.sh --control` or `check-relr-proof.sh --static`.
+`scripts/changed-proofs.py --copied REV` names the edited ones in a second. The commit checks print
+the same as a note, which does not fail them. In December 2026 it named every control program that
+the last eight updates of the digests without a new pin had to follow. It can miss a change of a type
+or of a derived function. Without a built Aeneas, push the change and tell stream 107, which brings
+the proofs up to date.
 
 ### Small crates from one catalog
 
