@@ -57,8 +57,8 @@ def crash_report():
     """What a Mac recorded of Bald's last crash: why, and the stack that crashed."""
     reports = Path.home() / "Library/Logs/DiagnosticReports"
     for _ in range(60):
-        # The report's first line is a summary, in JSON too.
-        if found := sorted(reports.glob("*bald*.ips"), key=lambda path: path.stat().st_mtime):
+        # It has the name of the link that called Bald. Its first line is a summary.
+        if found := sorted(reports.glob("ld64*.ips"), key=lambda path: path.stat().st_mtime):
             time.sleep(1)
             report = json.loads(found[-1].read_text().split("\n", 1)[1])
             images = report["usedImages"]
