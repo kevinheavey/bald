@@ -28,6 +28,13 @@ that loads when asked (an archive member, `--start-lib`), no object may ask
 otherwise than in the full link for anything such an input defines
 (`initializers::place`).
 
+**Objects may share an entry** in a COMDAT group of local names only
+(`asan.module_ctor`), of which the image does not tell whose copy it has. The
+signatures in the cache do (`bald-elf-replace-winners/src/nameless.rs`): an
+edited object's copy is dropped where an unchanged object before it has the
+group. If the copy to keep is an unchanged object's that the image leaves out,
+or a patch has laid out one that may share the group, the link runs in full.
+
 These still link in full:
 
 * static images, old startup code and programs that name `__init_array_start`

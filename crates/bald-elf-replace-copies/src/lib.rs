@@ -239,6 +239,20 @@ impl<'a> Told<'a> {
         self.0.iter().any(|(name, ..)| globals.contains_key(*name))
     }
 
+    /// Whether an object the patch leaves alone holds the copy of `group`:
+    /// its names tell, or, where it has none, what `beaten` found.
+    pub fn goes(
+        &self,
+        (object, group): (&Object<'_>, usize),
+        globals: &FxHashMap<Vec<u8>, entry::Pinned>,
+        beaten: &Option<FxHashSet<Vec<u8>>>,
+        elsewhere: impl Fn(&[u8]) -> Option<Symbol>,
+    ) -> bool {
+        let signature = object.groups[group].signature;
+        let lost = || beaten.as_ref().is_some_and(|beaten| beaten.contains(signature));
+        !self.held(globals) && (self.elsewhere(elsewhere).is_some() || self.0.is_empty() && lost())
+    }
+
     /// Where the image has another's copy, as `elsewhere` gives the
     /// definitions it has of other objects: each name's, in the sections
     /// of one copy. (A constructor's `C2` name can be from a group of its

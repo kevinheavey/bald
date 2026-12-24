@@ -8,6 +8,7 @@
 //! program for `std::vector`'s functions, stay as they are. Where the
 //! changed object comes first now, the object whose copy the image has is
 //! laid out again without it, and the name keeps its address.
+mod nameless;
 mod same;
 use bald_elf_replace::Changed;
 use bald_elf_replace_copies::Told;
@@ -101,6 +102,7 @@ pub fn settle<'a>(
         let old = &mut changed[k].old;
         (old.beaten, old.ahead, old.behind) = (Some(FxHashSet::default()), Vec::new(), Vec::new());
     }
+    nameless::settle(par, shelf, changed, &asked)?;
     // A copy that lost before lost to an earlier object's, and another
     // object takes a group over only by coming before the one that had it,
     // or as the first of those left. (Of a link that collects sections, the

@@ -155,6 +155,29 @@ fn members_with_initializers_that_load_in_another_order_link_in_full() {
     h.step("d", &user("r() + q() + p() + s()", 1), "full");
 }
 
+/// A COMDAT group of local names only, as `asan.module_ctor` is: nothing in
+/// the image says whose copy it has, and each runs its own initializer.
+#[test]
+fn an_initializer_that_objects_share_runs_once() {
+    const ONCE: &str = "#include <stdio.h>\nstatic void hello(void) __attribute__((used));\n\
+        static void hello(void) { puts(\"once\"); }\n\
+        asm(\".section .text.once,\\\"axG\\\",@progbits,once,comdat\\nregister_once: jmp hello\\n\"\n\
+        \".section .init_array,\\\"awG\\\",@init_array,once,comdat\\n.p2align 3\\n.quad register_once\\n.text\");\n";
+    let once = |name: &str, version: usize| format!("{ONCE}int {name}(void) {{ return {version}; }}\n");
+    // The one that has it loses it, and it is the next one's.
+    let Some(mut h) = history(&[]) else { return };
+    h.step("a", &once("a", 2), "replace");
+    h.step("c", &once("c", 2), "full");
+    h.step("a", &once("a", 3), "patch");
+    h.step("a", &unit("a", 0, 0, 4), "full");
+    // The later ones leave theirs out, wherever theirs came from.
+    h.step("a", &once("a", 5), "full");
+    h.step("d", &once("d", 5), "replace");
+    h.step("c", &once("c", 6), "patch");
+    h.step("d", &unit("d", 1, 0, 7), "replace");
+    h.step("a", &unit("a", 0, 0, 8), "full");
+}
+
 /// The loader moves a name with the image if the name is a section's.
 #[test]
 fn a_named_entry_in_the_room_after_the_array_is_the_sections() {
