@@ -135,6 +135,8 @@ structure Separate (gc : Bool) (files : List ByteArray) (i : LinkResolve.Input) 
   /-- Bald refuses to mix thread-local and other data. -/
   threads : ∀ x y, Contributes files i x → Contributes files i y → x.output = y.output →
     x.header.flags &&& 0x400 = y.header.flags &&& 0x400
+  /-- COMMON symbols go there. -/
+  commons : ∀ x, Contributes files i x → x.output ∈ [".bss",".lbss"].map LinkReserved.ascii → x.header.flags &&& 0x400 = 0
   /-- The flags of an empty section count, but it is no part of the program. The same can happen with
   --gc-sections if GNU ld keeps a section that the reference drops. -/
   spare : ∀ x y, Contributes files i x → Contributes files i y → x.output = y.output →
