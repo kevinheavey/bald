@@ -230,7 +230,7 @@ ring = { version = "0.17.14", sha256 = "a4689e6c2294d81e88dc6261c768b63bc4fcdb85
 ripgrep = { version = "16.0.0", sha256 = "bc0622e53bb9c097500ebbd2db7f00e4ec332cd1a2432cad3f127ee21655f41b", modes = ["debug", "release", "edit"] }
 rkyv = { version = "0.8.18", sha256 = "d9776093b7ca170454ab1406954f7b7d97a57c51dc6c0642957fb2ef25c2d399", modes = ["debug", "release"] }
 rocket = { version = "0.5.4", sha256 = "b994aab1e1d2342ede2ee7a9be3aa18fc9eaa1c819d9a4b83cb6c5899f345bf8", modes = ["debug", "release"] }
-rocksdb = { version = "0.25.0", sha256 = "d8d90add70d1d420ee487bce4a1449880a8d147451c6051b2ee5f8354553dcbf", modes = ["debug", "release"] }
+rocksdb = { version = "0.25.0", sha256 = "d8d90add70d1d420ee487bce4a1449880a8d147451c6051b2ee5f8354553dcbf", modes = ["debug", "release"], timeout = 7200 }
 rquickjs = { version = "0.15.0", sha256 = "7a4dcc7db1e888829a16605ecec1c3a9a77aced8f768f2edd8206aabfeeef5eb", modes = ["debug", "release"] }
 rusqlite = { version = "0.44.0", sha256 = "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9", modes = ["debug", "release", "musl", "nopie", "bfd"] }
 rustix = { version = "1.1.7", sha256 = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51", modes = ["debug", "release"] }
