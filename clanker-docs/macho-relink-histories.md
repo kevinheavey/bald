@@ -125,12 +125,13 @@ edits are not, and for a reason:
 | A patch bound a new import to a library whose stub reaches, through a private one, a stub that inlines the public library | The import was lost with an optional library that does not define it | `a_public_library_inlined_two_stubs_down_is_bound_by_name` |
 | A new reference to a common bound to it, though an archive read before it has a function of that name | The member was left out, and the reference went to the common | `a_new_reference_to_a_common_selects_an_archive_member` |
 | A patch put pointers of `__mod_init_func` that have names back in their old places, though the source or the inputs had them in another order | Initializers and terminators ran in the wrong order | `named_pointers_run_in_the_order_of_the_inputs` |
+| An archive's first member with a name that is otherwise only a common dropped it, or went, and a patch did not ask the next member | The image kept the common where a full link loads the next member's variable | `a_common_asks_the_next_member_when_the_first_drops_its_name` |
 
 The lease is taken in links of every format, and another program that opened the
 output at that moment could end the link too.
 
 These histories name every member differently, never change what kind of symbol
-a name is, and run one link at a time, so other fuzzers found the last seven.
+a name is, and run one link at a time, so other fuzzers found the last eight.
 Members are told apart by where their bytes lie in the archive. If the link took
 several members of one name, an edit to one of them that changes more than plain
 bytes still links in full; edits to other objects patch.

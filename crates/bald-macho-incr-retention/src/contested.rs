@@ -5,7 +5,9 @@
 //! until it read the winner, a reference to the name asked the archives for
 //! it. So such a name can load a member that lost, and a copy that lost can
 //! keep a member out. A weak winner is the first copy, and shows this alone.
+use bald_input_fingerprint::probe_hash;
 use bald_macho_incr_state::{GlobalState, StateView};
+use bald_macho_patch_snapshot::Snapshot;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Whether a copy of `global` that lost may have been read first.
@@ -69,6 +71,59 @@ pub fn moved(
         }
     }
     Ok(moved)
+}
+
+/// A member's name and the hashes of what it defines, if the link left it out.
+type Offer<'m> = (&'m str, &'m [u64]);
+
+/// A name with a common that another member of a changed archive is now the
+/// first to define. A full link asks only the first one, and loads it if its
+/// definition is data. `archives` holds each one's cached path and members.
+pub fn asked_anew<'a, 'm>(
+    state: &StateView<'a>,
+    snapshot: &Snapshot,
+    archives: impl Iterator<Item = (&'m str, Vec<Offer<'m>>)>,
+) -> Option<&'a str> {
+    let mut archives = archives.peekable();
+    archives.peek()?;
+    // Few programs have any, and then no name is hashed.
+    let declares = |index| state.object_commons(index) != 0 || state.tentative(index).next().is_some();
+    if !(0..state.object_count()).any(declares) {
+        return None;
+    }
+    let commons: FxHashMap<u64, &'a str> = (0..state.global_count())
+        .map(|index| state.global_at(index))
+        .filter(|global| global.flags & (GlobalState::COMMON | GlobalState::TENTATIVE) != 0)
+        .map(|global| (probe_hash(global.name.as_bytes()), global.name))
+        .collect();
+    archives
+        .filter_map(|(path, now)| {
+            let file = snapshot.files.iter().find(|file| file.path == path)?;
+            let before = file.members.iter().map(|member| (member.name.as_str(), member.providers.as_slice()));
+            let before = first_offers(before, &commons);
+            let now = first_offers(now.into_iter(), &commons);
+            let changed = |key: &u64| before.get(key).is_some_and(|member| member != &now[key]);
+            now.keys().filter(|key| changed(key)).map(|key| commons[key]).min()
+        })
+        .min()
+}
+
+/// The first member that defines each of `commons`: its name, and which one
+/// of that name it is.
+fn first_offers<'m>(
+    members: impl Iterator<Item = Offer<'m>>,
+    commons: &FxHashMap<u64, &str>,
+) -> FxHashMap<u64, (&'m str, usize)> {
+    let mut named: FxHashMap<&str, usize> = FxHashMap::default();
+    let mut first = FxHashMap::default();
+    for (name, providers) in members {
+        let nth = named.entry(name).or_default();
+        *nth += 1;
+        for key in providers.iter().filter(|key| commons.contains_key(key)) {
+            first.entry(*key).or_insert((name, *nth));
+        }
+    }
+    first
 }
 
 fn definer(state: &StateView<'_>, global: usize) -> Option<usize> {

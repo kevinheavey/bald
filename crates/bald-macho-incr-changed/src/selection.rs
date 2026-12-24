@@ -85,6 +85,13 @@ pub fn settled(
     if let Some(name) = bald_macho_incr_retention::order::moved(state, &inputs.0.1.files, &now, removed) {
         return Err(format!("archive members may load in another order: a reference to {name} moved"));
     }
+    let offers = inputs
+        .1
+        .iter()
+        .map(|(path, now)| (path.as_str(), now.iter().map(|m| (m.name.as_str(), m.providers.as_slice())).collect()));
+    if let Some(name) = contested::asked_anew(state, inputs.0.1, offers) {
+        return Err(format!("another archive member is the first to define {name}, a common"));
+    }
     if reachability { retained(par, state, inputs, required, removed, changed) } else { Ok(()) }
 }
 
