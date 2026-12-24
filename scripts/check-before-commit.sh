@@ -94,8 +94,4 @@ if ((${#packages[@]})); then
     cargo test --profile ci-test "${packages[@]}" || fail "crate tests"
 fi
 echo "check-before-commit: all checks passed"
-# Only a note: updating these proofs needs a built Aeneas, and Lean.
-if base=$(git merge-base HEAD origin/main 2>/dev/null); then
-    python3 scripts/changed-proofs.py --copied "$base"
-fi
 exit 0

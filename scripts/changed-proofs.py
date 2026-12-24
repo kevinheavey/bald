@@ -18,7 +18,7 @@ command compares it with the one of REV. Prove the entries that it calls changed
 
 Some proofs quote the compiled code of a function, with the numbers of its blocks and locals, so that
 nearly any edit of it breaks them. --copied lists only those functions that changed while the proofs'
-copy did not. It takes a second, and check-before-commit.sh shows it. It can miss a change of a type
+copy did not. It takes a second. The nightly proof run finds the same. It can miss a change of a type
 or of a derived function.
 
 This reads names, and no compiler, so the second list is longer than need be. It ignores comments,

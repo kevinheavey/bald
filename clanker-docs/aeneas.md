@@ -100,11 +100,10 @@ compare finished links, and a change of the Aeneas pin concerns all proofs.
 
 The control proofs and `verification/Link*Sites.lean` copy the compiled code of some functions, so
 nearly any edit of these breaks `check-aeneas.sh --control` or `check-relr-proof.sh --static`.
-`scripts/changed-proofs.py --copied REV` names the edited ones in a second. The commit checks print
-the same as a note, which does not fail them. In December 2026 it named every control program that
-the last eight updates of the digests without a new pin had to follow. It can miss a change of a type
-or of a derived function. Without a built Aeneas, push the change and tell stream 107, which brings
-the proofs up to date.
+`scripts/changed-proofs.py --copied REV` names the edited ones in a second. In December 2026 it
+named every control program that the last eight updates of the digests without a new pin had to
+follow. It can miss a change of a type or of a derived function. Without a built Aeneas, push the
+change and tell stream 107, which brings the proofs up to date.
 
 ### Small crates from one catalog
 
