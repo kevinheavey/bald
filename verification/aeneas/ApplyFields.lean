@@ -46,10 +46,29 @@ theorem pc64 {t : Std.I64} (found : (if i.layout.lld then ok i.symbol else i.pre
   refine ⟨u, ?_, by rw [is, v.word64]⟩
   simp only [basic.apply, found, run, lift, bind_ok, bind_tc_ok]
 
+private theorem opened {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
+    ∃ x, m = ok x ∧ f x = ok out := by
+  cases m <;> simp_all
+
 /-- A 32-bit word that no record fills keeps its value. -/
 theorem narrow (free : i.layout.symbolic_rela_word i.obj i.resolution i.job i.sym_idx = ok false) :
     i.layout.symbolic_rela_word32 i.obj i.resolution i.job i.sym_idx = ok false := by
-  simp only [bald_output_apply_types.RelocationLayout.symbolic_rela_word32, free, bind_ok, bind_tc_ok, Bool.false_eq_true, ite_false]
+  have loaded : i.layout.symbolic_loaded_word32 i.obj i.resolution i.job i.sym_idx = ok false := by
+    simp only [bald_output_apply_types.RelocationLayout.symbolic_loaded_word32, free, bind_ok, bind_tc_ok, Bool.false_eq_true, ite_false]
+  unfold bald_output_apply_types.RelocationLayout.symbolic_rela_word32
+  split
+  · rename_i pie
+    unfold bald_output_apply_types.RelocationLayout.symbolic_rela_word at free
+    obtain ⟨id, id_, free⟩ := opened free
+    obtain ⟨at_, at_is, free⟩ := opened free
+    obtain ⟨_, _, free⟩ := opened free
+    obtain ⟨_, _, free⟩ := opened free
+    obtain ⟨_, _, free⟩ := opened free
+    simp only [pie, ite_true] at free
+    obtain ⟨sec, sec_, free⟩ := opened free
+    obtain ⟨flag, flag_, free⟩ := opened free
+    simp only [id_, at_is, sec_, flag_, loaded, lift, bind_ok, bind_tc_ok, ite_self]
+  · rfl
 
 theorem abs32 (free : i.layout.symbolic_rela_word i.obj i.resolution i.job i.sym_idx = ok false)
     (v : Is (core.num.I64.wrapping_add i.symbol i.addend) x) (fits : x % 2 ^ 64 < 2 ^ 32) (room : i.off.val + 4 ≤ s.val.length) :

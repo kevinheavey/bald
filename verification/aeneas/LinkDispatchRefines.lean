@@ -45,7 +45,7 @@ theorem basic (h : Static k i base off t n) (ordinary : WordField k) (s : Buffer
   | literal | abs8 | abs16 | pc8 | pc16 => exact False.elim (by revert ordinary; unfold WordField; decide)
   | abs64 => exact abs64 i s t.address h.symbol h.unapplied
   | pc64 => exact pc64 i s t.address base off h.symbol h.place h.sharedDyn
-  | abs32 => exact abs32 i s t.address n h.index h.pie h.symbol
+  | abs32 => exact abs32 i s t.address h.pie h.symbol
   | signed32 => exact signed32 i s t.address h.symbol
   | pc32 | plt32 =>
     exact pc32Body i s t.address base off h.symbol h.place h.present h.dynamic

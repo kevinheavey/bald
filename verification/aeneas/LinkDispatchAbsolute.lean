@@ -16,11 +16,10 @@ theorem abs64 (i : Direct.ApplyInput) (s : Buffer) (a : Std.U64)
     ↓reduceIte, lift, value, respond64, word]
 
 theorem abs32 (i : Direct.ApplyInput) (s : Buffer) (a : Std.U64)
-    (n : Std.U32) (ix : i.sym_idx = UScalar.cast .Usize n) (pie : i.layout.pie = false)
-    (value : i.symbol = UScalar.hcast .I64 a) :
+    (pie : i.layout.pie = false) (value : i.symbol = UScalar.hcast .I64 a) :
     Direct.basic.apply false s i .Absolute32 =
       respond s .range (absolute s i.off (word a i.addend) false) := by
-  simp only [Direct.basic.apply, noSymbolic i n ix pie, bind_ok, Bool.false_eq_true,
+  simp only [Direct.basic.apply, noSymbolic i pie, bind_ok, Bool.false_eq_true,
     ↓reduceIte, lift, value, absolute, absGuard]
   rw [show core.num.I64.wrapping_add (UScalar.hcast .I64 a) i.addend = word a i.addend from rfl]
   have mx : (UScalar.cast .U64 core.num.U32.MAX).val = 4294967295 := by rfl
