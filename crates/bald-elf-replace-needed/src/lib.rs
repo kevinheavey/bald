@@ -8,6 +8,7 @@
 //! references ask for; and one that adds the first can bring a library in.
 //! A patch changes neither: it is made only where the libraries are
 //! certainly what they were.
+mod ahead;
 use bald_elf_replace::Changed;
 use bald_elf_replace_elf::{Elf, string, u16_at};
 use bald_elf_replace_image::Image;
@@ -59,26 +60,26 @@ pub fn unchanged(
         })
         .collect();
     let (mut before, mut now): (FxHashSet<Key>, FxHashSet<Key>) = Default::default();
+    // To GNU ld it matters which object asks, so a reference that moves to another object goes, too.
+    let gnu = !shelf.context.lld();
+    let mut moved: FxHashSet<Key> = FxHashSet::default();
     for c in &whole {
-        let asks = |(i, symbol): (usize, &bald_elf_replace_elf::Symbol)| {
-            let strong = symbol.binding() != STB_LOCAL && symbol.binding() != STB_WEAK;
-            (strong && symbol.shndx == u32::from(SHN_UNDEF)).then(|| key(c.object.symbol_name(i)))
-        };
-        now.extend(c.object.symbols.iter().enumerate().filter_map(asks));
+        let asks: FxHashSet<Key> = ahead::asks(&c.object).map(key).collect();
         let placed = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == c.key));
-        match (placed, entries.get(&c.key)) {
-            (Some(object), _) => {
-                let weak: FxHashSet<&[u8]> = object.weak_undefined.iter().map(Vec::as_slice).collect();
-                before.extend(
-                    object.undefined.iter().filter(|name| !weak.contains(name.as_slice())).map(|name| key(name)),
-                );
-            }
-            (None, Some(entry)) => before.extend(entry.meta().iter().filter(|m| strong(m)).map(|m| (m.len, m.c))),
-            (None, None) => {}
+        let asked: Vec<Key> = match (placed, entries.get(&c.key)) {
+            (Some(object), _) => ahead::asked(object).map(key).collect(),
+            (None, Some(entry)) => entry.meta().iter().filter(|m| strong(m)).map(|m| (m.len, m.c)).collect(),
+            (None, None) => Vec::new(),
+        };
+        if gnu && whole.len() > 1 {
+            moved.extend(asked.iter().filter(|name| !asks.contains(name)));
         }
+        now.extend(asks);
+        before.extend(asked);
     }
-    let (went, came): (FxHashSet<Key>, FxHashSet<Key>) =
+    let (mut went, came): (FxHashSet<Key>, FxHashSet<Key>) =
         (before.difference(&now).copied().collect(), now.difference(&before).copied().collect());
+    went.extend(moved);
     if went.is_empty() && came.is_empty() {
         return Ok(());
     }
@@ -102,6 +103,7 @@ pub fn unchanged(
     // libraries that define it.
     let mut known: FxHashMap<Vec<u8>, usize> = FxHashMap::default();
     let mut named: Vec<bool> = Vec::new();
+    let mut places: Vec<Option<usize>> = Vec::new();
     let (mut goes, mut comes): (FxHashMap<Key, FxHashSet<usize>>, FxHashMap<Key, FxHashSet<usize>>) =
         Default::default();
     // Of the image's class, byte order and machine: a link's search
@@ -123,6 +125,9 @@ pub fn unchanged(
         let library = *known.entry(identity).or_insert(named.len());
         if library == named.len() {
             named.push(is_named);
+            places.push(shelf.place(path));
+        } else {
+            places[library] = places[library].into_iter().chain(shelf.place(path)).min();
         }
         let versions = elf.find(b".gnu.version").and_then(|index| elf.bytes(index));
         for (index, symbol) in elf.symbols(par, table).ok_or_else(unreadable)?.into_iter().enumerate().skip(1) {
@@ -168,6 +173,13 @@ pub fn unchanged(
     }
     if goes.values().flatten().any(|library| named[*library] && !held.contains(library)) {
         return Err("a reference that goes may be the last a shared library was linked for".into());
+    }
+    let losing: FxHashSet<usize> = goes.values().flatten().copied().filter(|&library| gnu && named[library]).collect();
+    for library in losing {
+        let names = staying.iter().filter(|(_, definers)| definers.as_slice() == [library]).map(|(name, _)| key(name));
+        if !ahead::wanted(shelf, changed, &names.collect(), key, places[library].unwrap_or(0)) {
+            return Err("a reference that goes may be the last one ahead of a shared library".into());
+        }
     }
     Ok(())
 }

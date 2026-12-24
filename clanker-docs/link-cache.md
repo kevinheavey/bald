@@ -173,8 +173,9 @@ an unwind record, if the loader relocates a place in it, or if it is the last us
 | [ReachRows](../verification/aeneas/ReachRows.lean), [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean) | `edge`, `select`, `Definition::with` | The references of a section, the archive members to load, and the winner of two definitions, for static programs with ordinary sections |
 | [ArchiveEdits](../verification/aeneas/ArchiveEdits.lean), [SelectedMembers](../verification/aeneas/SelectedMembers.lean) | `Change::between`, `weak_change`, `SelectedOwner` | Which members come and go, and which weak references they change |
 | [CopyOwners](../verification/aeneas/CopyOwners.lean) | `select_owner`, `Pinned::publish` | The owner of a name among changed objects, and when a function gives up its old address |
+| [LinkTarget](../verification/aeneas/LinkTarget.lean), [LinkTargetImports](../verification/aeneas/LinkTargetImports.lean) | `Bindings::target` | Where a reference in a changed object leads, given what the edit and the image define: the edit's definition first, then the image's, then an import |
 
-**Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists. For `dropped`, the closures in
+**Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists (of `resolve`, only the choice of the target is proved). For `dropped`, the closures in
 `bald-elf-replace-imports-kept` have to supply its three premises (`Covers`): every root is known (`roots`), and so are all uses by changed
 objects (`used`) and all references of the others (`callers`). For `holds`, the words of the record are assumed to be in order (`Sorted`) and to say what the link marked, each
 section after the one that refers to it (`Answers.older`).
@@ -200,7 +201,12 @@ On 2026-12-24 it found these faults, now fixed:
 - Two objects define `f`, and the second one calls it: that reaches the first copy. When the reference on record for that copy went, the search
   for another one overlooked the second object, since it defines `f` itself. The patch dropped an import that `f` still used, and the
   call then went through another slot. Reading `settle` for the next proof showed this. The random edits had no `--hash-style=gnu`, and with
-  the older table a patch cannot drop an import. They have it now, but this case is still too rare for them: only the regression test covers it.
+  the older table a patch cannot drop an import. They have it now, and in half of the programs few references keep a definition. This case is
+  still rare for them, so the regression test is what covers it.
+- GNU ld takes a library given under `--as-needed` only if an object *ahead* of it asks for one of its names. When the last such reference went or
+  moved behind the library, the patch kept the library: it only compared which names are asked for.
+- ld.lld without `--gc-sections` lists a name for the loader that only a dropped copy of a group uses. When that copy came into use, the
+  patch took the name for an import, although nothing defines it. A full link reports it.
 
 ## The deleted Kani checks
 
