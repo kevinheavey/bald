@@ -10,7 +10,7 @@ use bald_layout_bin_merge_scan::{scan_merge_sections_dispatch, scan_merge_sectio
 use bald_layout_bin_names::{decompressed_debug_name, incremental_pad_eligible, incremental_slot};
 use bald_layout_bin_script::{Contrib, apply_script_order};
 use bald_layout_bin_serial::Misfit;
-use bald_layout_bin_serial::runs::{Last, Recent, Run, gnu_section, lld_section, store_run};
+use bald_layout_bin_serial::runs::{Last, Recent, Run, gnu_section, lld_section, placed, store_run};
 use bald_layout_bin_types::BinCore;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
@@ -315,10 +315,7 @@ pub(super) fn bin<'link>(
                 }
                 SecClass::Merge(id) => Placement::merge(merges.map(id)),
                 SecClass::EhFrame => Placement { out_sec: EH_FRAME_SEC, offset: 0 },
-                SecClass::Normal { chunk, rel } => {
-                    let (idx, base) = places[chunk.index()];
-                    Placement { out_sec: idx.into(), offset: base + rel }
-                }
+                SecClass::Normal { chunk, rel } => placed(places, chunk.index(), rel),
             };
             let rewrite = |slot: &mut PackedClass| *slot = bytemuck::cast(placement(slot.get()));
             match fb.active_secs {

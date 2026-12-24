@@ -600,7 +600,7 @@ bald-layout-bin-ordering = { path = "crates/bald-layout-bin-ordering", version =
 bald-stable-buckets = { path = "crates/bald-stable-buckets", version = "1.0.0" }
 bald-layout-bin-script = { path = "crates/bald-layout-bin-script", version = "4.0.0" }
 bald-layout-bin-section-order = { path = "crates/bald-layout-bin-section-order", version = "8.0.0" }
-bald-layout-bin-serial = { path = "crates/bald-layout-bin-serial", version = "1.0.0" }
+bald-layout-bin-serial = { path = "crates/bald-layout-bin-serial", version = "1.1.0" }
 bald-layout-bin-sframe = { path = "crates/bald-layout-bin-sframe", version = "19.0.0" }
 bald-layout-bin-types = { path = "crates/bald-layout-bin-types", version = "2.0.0" }
 bald-layout-build-options = { path = "crates/bald-layout-build-options", version = "1.0.0" }
