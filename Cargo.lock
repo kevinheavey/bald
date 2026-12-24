@@ -16453,6 +16453,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-execution",
+ "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-input-storage",
  "bald-input-types",

@@ -19,6 +19,7 @@ bald-error.workspace = true
 bald-output-rel-tables.workspace = true
 bald-elf-partial-align.workspace = true
 bald-layout-script-types.workspace = true
+bald-input-cache-io.workspace = true
 bald-input-cache-state.workspace = true
 bald-relink-reuse.workspace = true
 bald-output-rel-metadata.workspace = true
