@@ -39,6 +39,7 @@ UNPINNED = {
     ("kani.yml", "plan"): "selects proofs using Git and Python's standard library; only the pinned jobs build and run them",
     ("kani.yml", "audit"): "checks the roadmap and catalogs with Git and Python's standard library",
     ("macho-programs.yml", "apps"): "replays links captured with Xcode 26.1, which needs a newer image than the pinned one",
+    ("native-relinks.yml", "macos-26"): "needs the LLDB of Xcode 26, which the pinned image does not have",
     ("ci-linux.yml", "newer-llvm"): "tests against the newest apt.llvm.org release by design",
     ("ci-source-install.yml", "install-without-llvm"): "checks installing on a stock runner",
     ("ci-source-install.yml", "install-with-llvm"): "checks installing on a stock runner",
