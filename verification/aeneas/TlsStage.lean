@@ -114,7 +114,7 @@ def Kept (a : Addresses) (r : Option bald_layout_segments.bald_layout_types.TlsI
 thread-local part of the program. -/
 theorem template (scanned : Scanned t) (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
     (same : a.outputs.length = s.outputs.length ∧ ∀ (k : Nat) o o', s.outputs[k]? = some o → a.outputs[k]? = some o' →
-      o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ o'.align = o.align)
+      o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ max 1 o.align.val ∣ max 1 o'.align.val)
     (segments : ∀ h ∈ a.loads, Sound h) (order : a.loads.Pairwise NextLoad)
     (extent : ∀ h ∈ a.loads, h.segment.filesz ≠ 0 → h.segment.offset + h.segment.filesz ≤ a.finish)
     {lld : Bool} {page : Std.U64} {outs : Slice Seg} (outputs : a.outputs = outs.val.map out)
@@ -210,9 +210,8 @@ theorem template (scanned : Scanned t) (arranged : Arranged d sizes s m b t g) (
       unfold Plan.base coordinate
       rw [sh.id,found,sh.size]
     have divides : max 1 p.alignment ∣ o'.align.val := by
-      rw [align]
-      have : max 1 o.align.val = o.align.val := by rw [← align]; omega
-      exact this ▸ al
+      have : max 1 o'.align.val = o'.align.val := by omega
+      exact this ▸ Nat.dvd_trans al align
     refine ⟨o',mo,found,⟨List.mem_map_of_mem mo,holds,?_,?_,?_,divides,?_,?_,?_⟩⟩
     · rw [base]
       exact List.mem_append_left _ (List.mem_map_of_mem mine)

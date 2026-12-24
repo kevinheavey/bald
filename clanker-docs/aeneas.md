@@ -798,7 +798,8 @@ The suite replaced 379 Kani harnesses:
   `bald_layout_default_order::arrange`: it ranks the sections, sorts them, moves the notes and aligns the thread-local block.
   Every section occurs once, has the rank that its name asks for, and keeps everything else, except that the first thread-local one gets the strictest
   alignment of its block. The order has what the layout and RELRO need (`usable`, `RankFits.Placed`). `Inputs` lists what it assumes about the
-  sections: alignments are powers of two, permissions are usual, notes are read-only, and `RankFits.Plain`. As for DefaultStage, the
+  sections: alignments are powers of two, permissions are usual, notes are read-only, and `RankFits.Plain`. Because the first thread-local
+  section can get a larger alignment, `Addressed.same` only says that the new alignment is a multiple of the old one. As for DefaultStage, the
   translation leaves the called functions arbitrary, and [OrderCalls](../verification/aeneas/OrderCalls.lean) puts in their own translations.
   `order_sections` calls `arrange` if no script or option places sections. That condition is not translated.
 - [DefaultStage](../verification/aeneas/DefaultStage.lean): `assigned` proves the whole address stage of an ordinary link,
