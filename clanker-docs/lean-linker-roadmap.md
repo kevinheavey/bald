@@ -1002,11 +1002,17 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   move its choice of files into pure functions.
 - Library scripts with relative names, other scripts among their files, or `--whole-archive` around them are not covered, and
   no library script at all with `--sysroot`.
-- Cover the other options of `LinkReferenceOptions`. Of the 135 long names that it does not simply ignore, 110 are
-  covered. Next are `--defsym`, `-Ttext` and `--section-start`.
-  Then come the options that read a file with symbols. Add each to
-  `bald_args_plain::step` and to `words::joined`, because the first unknown word sends the rest of the line to
-  handlers without proofs. Each one makes `Handled` hold for more commands.
+- Cover the other options of `LinkReferenceOptions`. Of the 135 long names that it does not simply ignore, 113 are
+  covered, and the ones left are:
+  - `--defsym`, `-T`, `--format` and `--oformat`. Definitions and scripts also change what the claim says, not only which lines it covers;
+  - `-Ttext`, `-Tdata`, `-Tbss`, `--section-start`, `-Tldata-segment` and `-Trodata-segment`, which the reference
+    refuses in an ordinary link, so the claim says nothing about them;
+  - `--fix-cortex-a53-843419` and `--relax-gp` with their opposites, for other machines, and LLD's `--no-pic-executable`;
+  - `--static-pie`, `--optimize-layout`, `--extend-branches`, `--relax-fast`, `--repair`, `--flavor` and `--archive-mode`, which
+    only the reference has.
+
+  `bald_args_tables` has the tables. The first word that `bald_args_plain::words` does not know sends the rest of the line to
+  handlers without proofs, so each new option makes `Handled` hold for more commands.
 - `Handled.objects` assumes that `LinkEdit.Archives.collect` takes the files between `--start-lib` and `--end-lib`. The reference
   calls it after its edits. An option such as `--strip-debug` can bring files below its limit of 4 GB, so a link that the reference
   makes does not imply this. Give `Opens.lib` a definition without that limit first.

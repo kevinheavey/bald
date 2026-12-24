@@ -1,6 +1,6 @@
 //! Options about warnings and exports, for the driver that follows GNU ld. The
 //! parser passes on what they ask for after the words that `bald-args-plain` reads.
-use bald_args_exports::Export;
+use bald_args_exports::{Export, Source};
 use bald_args_state::{CommonState, ElfDynamicState, ElfLinkState};
 
 pub enum Request {
@@ -52,8 +52,15 @@ impl Request {
 }
 
 /// Apply an option with a value. The result says whether it is one of these.
-pub fn valued(option: &str, value: &str, dynamic: &mut ElfDynamicState) -> bool {
+/// `dirs` counts the search directories before it.
+pub fn valued(option: &str, value: &str, dirs: usize, dynamic: &mut ElfDynamicState) -> bool {
     match option {
+        "--version-script" => dynamic.exports.push(Export::Versions(Source { path: value.into(), dirs })),
+        "--dynamic-list" => {
+            dynamic.args.dynamic_list_symbolic = true;
+            dynamic.exports.push(Export::List(Source { path: value.into(), dirs }));
+        }
+        "--export-dynamic-symbol-list" => dynamic.exports.push(Export::List(Source { path: value.into(), dirs })),
         "--export-dynamic-symbol" => dynamic.exports.push(Export::Pattern(value.into())),
         // The other handler splits a list of archives.
         "--exclude-libs" if single(value) => dynamic.args.exclude_libs.push(value.into()),

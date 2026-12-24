@@ -34,6 +34,11 @@ theorem plain_based {w x : String} {s t : State} (h : Plain s) (e : based w s x 
     cases e
     exact h
 
+theorem plain_asked {w x : String} {s t : State} (h : Plain s) (e : CommandRequests.asked w s x = .ok t) : Plain t := by
+  unfold CommandRequests.asked at e
+  repeat' split at e
+  all_goals first | exact (invalid_not e).elim | (cases e; exact h)
+
 theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, parse s ws = .ok t → Plain s → Plain t := by
   have note {s : State} (h : Plain s) (n) : Plain (noted s n) := h
   induction covered with
@@ -171,9 +176,8 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     intro s t e h
     obtain ⟨n,read⟩ := CommandRequests.read_asked named
     rw [(read _ _ _ fine).1] at e
-    refine ih e ?_
-    unfold CommandRequests.asked
-    split <;> exact h
+    obtain ⟨u,made,e⟩ := then_ok e
+    exact ih e (plain_asked (note h n) made)
   | base named _ _ ih =>
     intro s t e h
     obtain ⟨n,read⟩ := read_base named

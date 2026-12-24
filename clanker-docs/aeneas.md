@@ -2395,8 +2395,9 @@ calls it before its own loop, which then has nothing left to do for a covered li
   [CommandNumbers](../verification/aeneas/CommandNumbers.lean): Bald reads each number that the reference accepts, decimal or
   hexadecimal, and gets the same value.
 - [CommandRequests](../verification/aeneas/CommandRequests.lean): `request` notes the options about warnings and about names to
-  export. `settle_front` in `bald-args-parse-a` passes them on to the diagnostics and to `DynamicList` after the covered words,
-  and the theorems do not cover that step. `--exclude-libs` with a list of archives still goes to the other handlers.
+  export, including the files of `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list`. After the covered words,
+  `settle_front` in `bald-args-parse-a` reads the files and passes everything on to the diagnostics and to the version script
+  and `DynamicList`. The theorems do not cover that step. `--exclude-libs` with a list of archives still goes to the other handlers.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
   [CommandLine](../verification/aeneas/CommandLine.lean) defines the covered lines.

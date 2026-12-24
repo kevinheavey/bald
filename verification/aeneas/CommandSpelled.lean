@@ -101,8 +101,8 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
   | named a _ _ ih => intro s; obtain ⟨n,read⟩ := read_named (lookup_mem a); rw [read,read,funext ih]
   | choice a _ ih => intro s; obtain ⟨n,read⟩ := read_choice a; rw [read,read,funext ih]
   | request a _ ih => intro s; obtain ⟨n,read⟩ := CommandRequests.read_request (lookup_mem a); rw [read,read,ih]
-  | asked a f _ ih => intro s; obtain ⟨n,read⟩ := CommandRequests.read_asked a; rw [(read _ _ _ f).1,(read _ _ _ f).1,ih]
-  | equal a f _ ih => intro s; obtain ⟨n,read⟩ := CommandRequests.read_asked a; rw [(read _ _ _ f).2,(read _ _ _ f).1,ih]
+  | asked a f _ ih => intro s; obtain ⟨n,read⟩ := CommandRequests.read_asked a; rw [(read _ _ _ f).1,(read _ _ _ f).1,funext ih]
+  | equal a f _ ih => intro s; obtain ⟨n,read⟩ := CommandRequests.read_asked a; rw [(read _ _ _ f).2,(read _ _ _ f).1,funext ih]
   | base a _ _ ih => intro s; obtain ⟨n,read⟩ := read_base a; rw [(read _ _ _).2,(read _ _ _).2,funext ih]
   | away a _ _ ih => intro s; obtain ⟨n,read⟩ := read_base a; rw [(read _ _ _).1,(read _ _ _).2,funext ih]
   | divided o a _ ih =>

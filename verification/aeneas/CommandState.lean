@@ -271,6 +271,15 @@ def exported : bald_args_exports.Export → List String
   | .Data => []
   | .CppNew => ["_Znw*","_Zna*","_Zdl*","_Zda*"]
   | .CppTypeinfo => ["_ZTI*","_ZTS*"]
+  | .List _ | .Versions _ => []
+
+/-- The list of names, or the version script, that a request reads. -/
+def listing : bald_args_exports.Export → List String
+  | .List x => [x.path]
+  | _ => []
+def versioning : bald_args_exports.Export → List String
+  | .Versions x => [x.path]
+  | _ => []
 
 /-- The settings that need no more than a value on each side. -/
 structure More (s : State) (b : Bald σ) : Prop where
@@ -317,11 +326,13 @@ structure More (s : State) (b : Bald σ) : Prop where
   /-- Without warnings, it does not matter whether they are fatal. -/
   fatal : s.job.loading.missing.quiet = false → s.job.loading.missing.fatal = b.common.args.fatal_warnings
   shown : s.job.loading.exports = b.dynamic.exports.val.flatMap exported
-  listed : s.job.loading.listed = b.dynamic.args.dynamic_list_symbolic
+  listed : (s.job.loading.listed || s.job.loading.lists.any (·.2)) = b.dynamic.args.dynamic_list_symbolic
+  lists : s.job.loading.lists.map (·.1) = b.dynamic.exports.val.flatMap listing
+  versions : s.job.loading.versionScript.toList = b.dynamic.exports.val.flatMap versioning
   data : s.job.loading.exportData = b.dynamic.args.dynamic_data
 
 /-- The same facts about other states with equal settings. -/
-macro "kept% " h:ident : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).data)
+macro "kept% " h:ident : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).lists ($h).versions ($h).data)
 
 /-- Bald and the reference agree after the same words, for the driver that
 follows GNU ld. -/
@@ -352,7 +363,7 @@ macro "more " m:ident : tactic => `(tactic| (constructor <;> try first
   | exact ($m).flavor | exact ($m).exports | exact ($m).tags | exact ($m).binds | exact ($m).unique | exact ($m).strict
   | exact ($m).undefined | exact ($m).multiple | exact ($m).commons | exact ($m).packs | exact ($m).marks | exact ($m).origin
   | exact ($m).relax | exact ($m).machine | exact ($m).root | exact ($m).paths | exact ($m).init | exact ($m).fini | exact ($m).audit | exact ($m).depaudit
-  | exact ($m).filter | exact ($m).auxiliary | exact ($m).overlooked | exact ($m).required | exact ($m).hash | exact ($m).packed | exact ($m).orphans | exact ($m).soname | exact ($m).dependencies | exact ($m).standard | exact ($m).nearby | exact ($m).report | exact ($m).properties | exact ($m).retpoline | exact ($m).page | exact ($m).stack | exact ($m).base | exact ($m).quiet | exact ($m).fatal | exact ($m).shown | exact ($m).listed | exact ($m).data))
+  | exact ($m).filter | exact ($m).auxiliary | exact ($m).overlooked | exact ($m).required | exact ($m).hash | exact ($m).packed | exact ($m).orphans | exact ($m).soname | exact ($m).dependencies | exact ($m).standard | exact ($m).nearby | exact ($m).report | exact ($m).properties | exact ($m).retpoline | exact ($m).page | exact ($m).stack | exact ($m).base | exact ($m).quiet | exact ($m).fatal | exact ($m).shown | exact ($m).listed | exact ($m).lists | exact ($m).versions | exact ($m).data))
 
 /-- The lengths of Bald's lists of names, and of its options for some targets. -/
 def lengths (b : Bald σ) : List Nat :=

@@ -1,4 +1,6 @@
 use bald_args_diagnostics::Diagnostics;
+use bald_args_exports::Export;
+use bald_args_script::{load_dynamic_list, load_version_script};
 use bald_args_state::{CommonState, ElfLinkState, ParseState};
 use bald_args_unresolved::DiagnosticPolicy;
 
@@ -95,9 +97,23 @@ pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> an
     if state.common.args.fatal_warnings {
         diagnostics.begin_fatal_warnings();
     }
-    let dynamic = &mut state.elf_dynamic;
-    let exports = std::mem::take(&mut dynamic.exports);
-    dynamic.dynamic_list_explicit |= bald_args_exports::add(exports, &mut dynamic.args.dynamic_list)?;
+    let (args, hash) = (&mut state.common.args, &mut state.common.aux_hash);
+    let (root, dynamic) = (args.chroot.as_deref(), &mut state.elf_dynamic);
+    for export in std::mem::take(&mut dynamic.exports) {
+        if let Export::Versions(source) = export {
+            let places = (root, &state.input.lib_dirs[..source.dirs]);
+            load_version_script(&mut args.aux_files, places, &source.path, (&mut dynamic.version_text, false), hash)?;
+            continue;
+        }
+        dynamic.dynamic_list_explicit |= !matches!(export, Export::Data);
+        let list = &mut dynamic.args.dynamic_list;
+        if let Export::List(source) = export {
+            let places = (root, &state.input.lib_dirs[..source.dirs]);
+            load_dynamic_list(&mut args.aux_files, places, &source.path, list, hash, false)?;
+        } else {
+            bald_args_exports::add(export, list.get_or_insert_with(Default::default))?;
+        }
+    }
     Ok(())
 }
 

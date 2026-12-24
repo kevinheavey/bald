@@ -102,6 +102,7 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         (dynamic.dynamic_list_explicit, dynamic.args.dynamic_list_symbolic, dynamic.args.dynamic_data),
         (&dynamic.args.exclude_libs, dynamic.exports.len()),
         (common.args.no_warnings, diagnostics.recovering_errors(), diagnostics.silenced()),
+        (dynamic.version_text.len(), &common.args.aux_files, common.aux_hash),
     );
     let macho = &state.macho;
     let macho = (macho.static_executable, macho.bundle, macho.no_pie, macho.pie, macho.demangle, macho.optimize);
@@ -251,15 +252,28 @@ fn both_routes_read_warnings_and_exports_alike() {
             words.push(format!("--{option}={value}"));
         }
     }
+    // Files of the same name in two directories, and one that is not there.
+    let scratch = std::env::temp_dir().join(format!("bald-routes-{}", std::process::id()));
+    for (dir, name) in [("one", "listed"), ("two", "other")] {
+        std::fs::create_dir_all(scratch.join(dir)).unwrap();
+        std::fs::write(scratch.join(dir).join("names"), format!("{{ {name}; }};")).unwrap();
+        words.push(format!("-L{}", scratch.join(dir).display()));
+    }
+    for option in ["version-script", "dynamic-list", "export-dynamic-symbol-list"] {
+        words.extend([format!("--{option}=names"), format!("--{option}=missing"), format!("--{option}")]);
+    }
     words.push("--export-dynamic-symbol".into());
     words.push("--exclude-libs".into());
     for first in &words {
         for second in &words {
-            let line = [first, second.as_str(), "listed", "a.o"];
-            let general = [&["-g"], &line[..]].concat();
-            assert_eq!(outcome(&line), outcome(&general), "{line:?}");
+            for next in ["listed", "names"] {
+                let line = [first, second.as_str(), next, "a.o"];
+                let general = [&["-g"], &line[..]].concat();
+                assert_eq!(outcome(&line), outcome(&general), "{line:?}");
+            }
         }
     }
+    std::fs::remove_dir_all(scratch).unwrap();
 }
 
 #[test]

@@ -138,7 +138,7 @@ fn word<'arg>(
     if chosen > 0 {
         return chosen;
     }
-    let asked = ask(arg, next, common, link, dynamic);
+    let asked = ask(arg, next, input.lib_dirs.len(), common, link, dynamic);
     if asked > 0 {
         return asked;
     }
@@ -193,6 +193,7 @@ fn choose(
 fn ask(
     arg: &str,
     next: Option<&str>,
+    dirs: usize,
     common: &mut CommonState<'_>,
     link: &mut ElfLinkState,
     dynamic: &mut ElfDynamicState,
@@ -206,14 +207,14 @@ fn ask(
     }
     match (arg.split_once('='), next) {
         (Some((option, value)), _) => {
-            if valued(option, value, dynamic) {
+            if valued(option, value, dirs, dynamic) {
                 1
             } else {
                 0
             }
         }
         (None, Some(value)) => {
-            if valued(arg, value, dynamic) {
+            if valued(arg, value, dirs, dynamic) {
                 2
             } else {
                 0

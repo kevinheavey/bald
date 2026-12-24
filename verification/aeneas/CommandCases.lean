@@ -180,5 +180,7 @@ def RequestRow := line [toStr "--fatal-warnings"] (·.common.args.fatal_warnings
 def RequestSet := line [toStr "-w"] (·.common.args.no_warnings)
 def ArchiveKept := line [toStr "--exclude-libs",toStr "ALL"] fun p =>
   (p.dynamic.args.exclude_libs.val.length,p.dynamic.exports.val.length)
+def VersionsKept := line [toStr "--version-script",word] fun p =>
+  p.dynamic.exports.val.map fun | .Versions x => text x.path | _ => []
 
 end CommandCases

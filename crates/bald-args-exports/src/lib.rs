@@ -1,5 +1,11 @@
-//! Names that options ask to export, as the options spell them.
+//! What options ask for about the exported names, before anything opens the files.
 use bald_version_script::DynamicList;
+
+/// A file that an option names. Only the search directories before the option count.
+pub struct Source {
+    pub path: String,
+    pub dirs: usize,
+}
 
 pub enum Export {
     /// `--export-dynamic-symbol`, with a pattern.
@@ -10,20 +16,20 @@ pub enum Export {
     CppNew,
     /// `--dynamic-list-cpp-typeinfo`.
     CppTypeinfo,
+    /// `--dynamic-list`, or `--export-dynamic-symbol-list`.
+    List(Source),
+    /// `--version-script`.
+    Versions(Source),
 }
 
-/// Add them to the list as GNU ld reads them. The result says whether one of them names symbols.
-pub fn add(exports: Vec<Export>, list: &mut Option<DynamicList>) -> bald_error_core::Result<bool> {
-    let mut explicit = false;
-    for export in exports {
-        let list = list.get_or_insert_with(Default::default);
-        explicit |= !matches!(export, Export::Data);
-        match export {
-            Export::Pattern(pattern) => list.add_str_for(&pattern, false)?,
-            Export::Data => list.add_all_data(),
-            Export::CppNew => list.add_cpp_new(),
-            Export::CppTypeinfo => list.add_cpp_typeinfo(),
-        }
+/// Add names that are not in a file to the list, as GNU ld reads them.
+pub fn add(export: Export, list: &mut DynamicList) -> bald_error_core::Result<()> {
+    match export {
+        Export::Pattern(pattern) => list.add_str_for(&pattern, false)?,
+        Export::Data => list.add_all_data(),
+        Export::CppNew => list.add_cpp_new(),
+        Export::CppTypeinfo => list.add_cpp_typeinfo(),
+        Export::List(_) | Export::Versions(_) => {}
     }
-    Ok(explicit)
+    Ok(())
 }
