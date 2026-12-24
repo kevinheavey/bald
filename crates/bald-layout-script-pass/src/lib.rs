@@ -594,8 +594,8 @@ pub fn prepare_replay(
 pub struct SymbolReplay<'a> {
     pub defer_assertions: bool,
     pub geometry: Option<&'a ReplayGeometry>,
-    /// `bald_layout_default_queries::data_ends`.
-    pub data_ends: Option<(u64, u64)>,
+    /// `bald_layout_default_queries::data_ends`, and whether `-Tbss` placed `.bss`.
+    pub data_ends: Option<(u64, u64, bool)>,
 }
 /// Evaluate INSERT symbols against builtin geometry, replaying addressed bodies.
 pub fn symbols(
@@ -626,10 +626,10 @@ pub fn symbols(
     if moved_inputs || !bounds.is_empty() {
         objects.to_mut().extend(bounds);
     }
-    if let Some((data, image)) = data_ends {
+    if let Some((data, image, bss_placed)) = data_ends {
         let ends = (data, image, inputs.base + if inputs.headerless { 0 } else { headers_size });
         for symbol in objects.to_mut().values_mut() {
-            symbol.settle(outsecs, ends);
+            symbol.settle(outsecs, ends, bss_placed);
         }
     }
     let bss = geometry

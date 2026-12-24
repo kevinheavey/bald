@@ -100,3 +100,20 @@ fn bounds_follow_the_section_order_not_the_addresses() {
     assert_eq!(value(dir, &args, "--defsym=x=_edata+0"), 0x400008);
     assert_eq!(value(dir, &args, "--defsym=x=_end+0"), 0x400010);
 }
+
+/// `-Tbss` moves `.bss` alone: `__bss_start` stays behind the data, and an
+/// expression saw the address of `.bss` instead.
+#[test]
+fn an_expression_sees_bss_start_behind_the_data_with_tbss() {
+    let dir = &scratch_dir();
+    std::fs::write(dir.join("a.s"), ".globl _start\n_start: nop\n.data\n.long 1\n.bss\n.space 16\n").unwrap();
+    Command::new("as").current_dir(dir).args(["a.s", "-o", "a.o"]).checked_output();
+    let args = ["-m", "elf_x86_64", "-Tbss=0x500000"];
+    let start = value(dir, &args, "--defsym=x=__bss_start");
+    assert_eq!(start, symbol(&dir.join("exe"), "_edata"));
+    assert_ne!(start, 0x500000);
+    for name in ["__bss_start", "_edata", "_end"] {
+        let expression = value(dir, &args, &format!("--defsym=x={name}+0"));
+        assert_eq!(expression, symbol(&dir.join("exe"), name), "{name}");
+    }
+}
