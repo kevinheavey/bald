@@ -1246,6 +1246,7 @@ and leave Bald's faster code as it is.
 | `let Some(x) = rows[i] else`: the value is read by one index and its content by another ("Not allowed to expand enumerations") | `multi_names_at` in `bald-resolve-extract-chosen` | `let Some(&Some(x)) = rows.get(i) else` |
 | A trait implementor that holds `&mut` borrows (ill-typed) | The recorder in `bald-resolve-extract-drain` | Pass what it changes as arguments of the method |
 | A tuple parameter with both `&mut` and `&` borrows of one lifetime | `serial_step` | Separate parameters |
+| A loop that passes on `&mut` to a struct of borrows and also changes what its fields borrow | `drain_with_threshold` | Pass the struct by value and build it from the same borrows each time. Give a shared borrow in it a lifetime of its own |
 
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
 Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and give an ill-typed
