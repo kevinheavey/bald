@@ -13,6 +13,12 @@ if [ -d /Applications/Xcode.app ]; then
     sudo env DEVELOPER_DIR=/Applications/Xcode.app xcodebuild -license accept
     sudo env DEVELOPER_DIR=/Applications/Xcode.app xcodebuild -runFirstLaunch
 fi
+# mlx compiles Metal shaders. This needs the proxy and Apple's download hosts.
+if [ -d /Applications/Xcode.app ] && [ "${METAL:-}" = 1 ]; then
+    sudo env DEVELOPER_DIR=/Applications/Xcode.app xcodebuild -downloadComponent MetalToolchain
+fi
+# The stock image has a pnpm that Homebrew did not install, and pnpm's own formula cannot replace it.
+rm -f /opt/homebrew/bin/{pn,pnpm,pnpx,pnx}
 for tools in /Library/Developer/CommandLineTools/usr/bin \
     /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin; do
     if [ -e "$tools/ld" ] && [ ! -e "$tools/ld-apple" ]; then

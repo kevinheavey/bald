@@ -218,6 +218,73 @@ def inputs(ref):
     print("checked searches, groups, response files and refusals")
 
 
+def machines(ref):
+    """A search passes over libraries of other machines, which systems with several sets of libraries have."""
+    code = {"start": "void answer(void); void _start(void) { answer(); }", "good": "void answer(void) {}"}
+    for name, body in code.items():
+        run("gcc", "-c", "-ffreestanding", "-x", "c", "-", "-o", f"{name}.o", source=body)
+    # The search reads the header alone, so an i386 one makes an object for another machine.
+    other = bytearray(Path("good.o").read_bytes())
+    other[18] = 3
+    Path("other.o").write_bytes(other)
+    for folder in ("good", "wrong"):
+        os.mkdir(folder)
+    run("ar", "rcs", "good/libx.a", "good.o")
+    shutil.copy("good.o", "good/member.o")
+    shutil.copy("other.o", "wrong/member.o")
+
+    def archive(*members, flags="rc"):
+        Path("wrong/libx.a").unlink(missing_ok=True)
+        run("ar", flags, "wrong/libx.a", *members)
+        return Path("wrong/libx.a")
+
+    def text(body):
+        Path("wrong/libx.so").write_text(body)
+        return Path("wrong/libx.so")
+
+    here = Path.cwd()
+    good = f"INPUT({here}/good/libx.a)"
+    cases = {
+        "archive": lambda: archive("other.o"),
+        "thin": lambda: archive("other.o", flags="rcT"),
+        "archive fits": lambda: archive("good.o"),
+        "thin fits": lambda: archive("good.o", flags="rcT"),
+        "empty": lambda: archive(),
+        "shared": lambda: Path(shutil.copy("other.o", "wrong/libx.so")),
+        "relative": lambda: text("INPUT(member.o)"),
+    }
+    for name, line in {"none": "", "fits": "OUTPUT_FORMAT(elf64-x86-64)", "quoted": 'OUTPUT_FORMAT("elf64-x86-64")',
+                       "other": "OUTPUT_FORMAT(elf32-i386)", "unknown": "OUTPUT_FORMAT(binary)",
+                       "three": "OUTPUT_FORMAT(elf64-x86-64,elf64-x86-64,elf64-x86-64)",
+                       "three quoted": 'OUTPUT_FORMAT("elf64-x86-64", "elf32-i386", "elf32-i386")',
+                       "three others": 'OUTPUT_FORMAT("elf32-i386", "elf64-x86-64", "elf64-x86-64")',
+                       "two": "OUTPUT_FORMAT(elf64-x86-64) OUTPUT_FORMAT(elf32-i386)"}.items():
+        cases[f"script {name}"] = lambda line=line: text(f"{line} {good}")
+        cases[f"script {name} at the end"] = lambda line=line: text(f"{good} {line}")
+    taken = {}
+    for name, make in cases.items():
+        path = make()
+        for request in ("-lx", f"-l:{path.name}"):
+            shutil.copy("good/libx.a", "good/libx.so")
+            # Without this one, a search that passes over everything has to fail.
+            for folders in (["-Lwrong", "-Lgood"], ["-Lwrong"]):
+                options = ["start.o", *folders, request, "-o", "found"]
+                # GNU ld also names the files that it passed over as dependencies, but does not trace them.
+                done = subprocess.run(["ld.bfd", *options, "-t"], capture_output=True, text=True)
+                files = done.stdout.splitlines() if done.returncode == 0 else []
+                gnu = {Path(file).absolute() for file in files if "libx" in file or "member" in file}
+                Path("reads").unlink(missing_ok=True)
+                done = subprocess.run([ref, *options, "--dependency-file=reads"], capture_output=True, text=True)
+                files = Path("reads").read_text().replace("\\\n", " ").splitlines()[0].split() if done.returncode == 0 else []
+                ours = {Path(file).absolute() for file in files if "libx" in file or "member" in file}
+                require(gnu == ours, (name, request, folders, gnu, ours))
+                taken[name, request, len(folders)] = path.absolute() in ours
+        path.unlink()
+        Path("good/libx.so").unlink()
+    require(not taken["archive", "-lx", 2] and taken["archive fits", "-lx", 2] and taken["script fits", "-lx", 1], taken)
+    print(f"checked {len(taken)} searches among libraries of several machines")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -235,6 +302,7 @@ def main():
         complete(use)
         freestanding([cc for cc in ("gcc", "clang") if shutil.which(cc)], use)
         inputs(ref)
+        machines(ref)
         os.chdir("/")
 
 

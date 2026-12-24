@@ -895,6 +895,7 @@ dependencies = [
  "bald-args-tables",
  "bald-args-threads",
  "bald-args-values",
+ "bald-native-argv",
 ]
 
 [[package]]
@@ -3068,6 +3069,7 @@ dependencies = [
  "bald-script-sections",
  "bald-script-symbol-types",
  "bald-timing",
+ "bald-undefined-diagnose",
 ]
 
 [[package]]
@@ -3145,8 +3147,8 @@ dependencies = [
  "bald-layout-types",
  "bald-par",
  "bald-resolve-bind-undefined",
- "bald-resolve-run",
  "bald-resolve-types",
+ "bald-undefined-diagnose",
 ]
 
 [[package]]
@@ -6970,6 +6972,7 @@ dependencies = [
  "anyhow",
  "bald-ar",
  "bald-args-common",
+ "bald-args-gnu-defaults",
  "bald-binary-read",
  "bald-elf-types",
  "bald-error",
@@ -8714,7 +8717,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-serial"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -22762,7 +22765,6 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
- "bald-resolve-assign",
  "bald-resolve-section-names",
  "bald-resolve-types",
  "bald-script-early",
@@ -23573,14 +23575,13 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-byte-search",
- "bald-dso-selection-policy",
  "bald-dynamic",
  "bald-elf-error-policy",
  "bald-elf-reserved-symbols",
  "bald-error",
+ "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
- "bald-layout-bin-names",
  "bald-lto-abi",
  "bald-par",
  "bald-rayon",
@@ -23599,8 +23600,6 @@ dependencies = [
  "bald-script-name",
  "bald-script-sections",
  "bald-test-support-par",
- "bald-undefined-collect",
- "bald-undefined-references",
  "bald-version-script",
  "rustc-hash",
 ]
@@ -25408,6 +25407,25 @@ dependencies = [
  "bald-script-sections",
  "bald-undefined-references",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-undefined-diagnose"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-diagnostics",
+ "bald-args-elf",
+ "bald-byte-search",
+ "bald-dso-selection-policy",
+ "bald-error",
+ "bald-input-types",
+ "bald-layout-bin-names",
+ "bald-par",
+ "bald-resolve-types",
+ "bald-script-sections",
+ "bald-undefined-collect",
+ "bald-undefined-references",
 ]
 
 [[package]]

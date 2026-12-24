@@ -81,6 +81,46 @@ fn gnu_library_search_skips_a_linker_script_for_another_target() {
     );
 }
 
+/// GNU ld compares the names of formats, so it also skips a script whose format no
+/// machine has. It checks every OUTPUT_FORMAT.
+#[test]
+fn gnu_library_search_skips_a_linker_script_with_an_unknown_format() {
+    if !have(&["gcc", "ar"]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let main = cc(dir, "gcc", &["-O1"], "m", "int foo(void);\nint _start(void) { return foo(); }\n");
+    cc(dir, "gcc", &["-O1"], "foo", "int foo(void) { return 3; }\n");
+    ar(dir, "rcs", "good/libfoo.a", &["foo.o"]);
+    let scripts = ["binary", "nonsense", "elf64-little"]
+        .map(|format| format!("OUTPUT_FORMAT({format})\nINPUT(missing.o)\n"))
+        .into_iter()
+        .chain(["OUTPUT_FORMAT(elf64-x86-64)\nINPUT(missing.o)\nOUTPUT_FORMAT(elf32-i386)\n".to_owned()]);
+    for script in scripts {
+        write(dir, "bad/libfoo.so", &script);
+        let mut link = bald_as(dir, "ld");
+        ok(link.args(["-o", "out"]).arg(&main).args(["-Lbad", "-Lgood", "-lfoo"]), &script);
+    }
+}
+
+/// Without `-m` and without a named object, GNU ld links for its default emulation, and
+/// skips libraries of other machines.
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn gnu_library_search_without_objects_uses_the_default_emulation() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    if i386_program(dir).is_none() {
+        return;
+    }
+    cc(dir, "gcc", &["-O1"], "foo64", "int foo(void) { return 3; }\n");
+    ar(dir, "rcs", "x64/libfoo.a", &["foo64.o"]);
+    let mut link = bald_as(dir, "ld");
+    ok(link.args(["-nostdlib", "-e", "foo", "-u", "foo", "-o", "out", "-Lx32", "-Lx64", "-lfoo"]), "ld");
+    assert_eq!(std::fs::read(dir.join("out")).unwrap()[4], 2, "an x86-64 image");
+}
+
 /// GNU ld checks the first member of an archive it finds for `-l<name>` and
 /// skips the archive when that member is for another target; for a thin archive
 /// (`ar T`, the default of GN/Chromium and kernel builds) it opens the first

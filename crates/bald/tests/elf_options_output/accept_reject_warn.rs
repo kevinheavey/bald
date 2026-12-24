@@ -603,6 +603,21 @@ fn lld_noinhibit_exec_writes_the_output_through_a_section_type_mismatch() {
     assert_links(&dir, "ld.lld", &["s.o", "y1.o", "y2.o", "--noinhibit-exec", "-o", "out"]);
 }
 
+/// LLD 23 drops each `.note.GNU-stack` before it compares section types, so
+/// one with an OS-specific type may stand beside an ordinary one.
+#[test]
+fn lld_accepts_a_stack_note_of_an_unusual_type() {
+    let dir = scratch_dir();
+    assemble(&dir, "s", START_STACK);
+    let note = ".section .note.GNU-stack,\"\",@0x6fffff00\n.quad 1\n";
+    llvm_mc_file(&dir, "x86_64-linux-gnu", &[], "n", note);
+    std::fs::write(dir.join("s.ld"), "SECTIONS { .text : { *(.text) } .note.GNU-stack : { *(.note.GNU-stack) } }")
+        .unwrap();
+    for args in [&[][..], &["-r"], &["-T", "s.ld"]] {
+        assert_links(&dir, "ld.lld", &[args, &["s.o", "n.o", "-o", "out"]].concat());
+    }
+}
+
 /// LLD 23 reports "version script assignment of 'V1' to symbol 'nothere'
 /// failed: symbol not defined" with `errorOrWarn`; under `--noinhibit-exec` it
 /// is a warning and the library is written (rc 0).

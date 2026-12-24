@@ -180,6 +180,7 @@ pub struct MergedResolution<'link> {
 }
 
 /// Names classified after explicit and dynamic definitions are installed.
+#[derive(Default)]
 pub struct UndefinedClassification<'link> {
     pub start_stop_defined: Vec<GlobalId>,
     pub strong_dynamic_references: Vec<GlobalId>,

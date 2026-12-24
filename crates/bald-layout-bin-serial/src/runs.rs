@@ -4,6 +4,7 @@ use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{SHF_MERGE, SHF_TLS};
 use bald_layout_bin_hinted::HintedSections;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_placement::Placement;
 use bald_layout_script_types::OutSecs;
 use bald_layout_section_init::{default_statement, same_class};
 use bald_section_hints::HintedName;
@@ -122,6 +123,14 @@ pub fn store_run(output: &mut OutputSection, run: Run) -> Result<u64, Misfit> {
     output.inputs.add_ordinary();
     output.flags |= run.flags & !SHF_MERGE;
     append(output, run.sh_type, run.align, run.size).map_err(Misfit::Size)
+}
+
+/// The place of a section that lies `rel` bytes past the start of its run.
+/// `starts` has the section and the offset that each run of the file got.
+#[inline(always)]
+pub fn placed(starts: &[(OutputSectionId, u64)], run: usize, rel: u64) -> Placement {
+    let (section, start) = starts[run];
+    Placement { out_sec: section.into(), offset: start + rel }
 }
 
 #[test]

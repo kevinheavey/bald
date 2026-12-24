@@ -190,8 +190,11 @@ def standardDirs (machine : SystemLink.Machine) : List String :=
   (roots.map (·++"/"++name) ++ more ++ roots.flatMap (fun r => suffixes.map (r++·)) ++ late ++ roots ++
     suffixes.map (tools++·) ++ other ++ [tools]).map ("="++·)
 
+/-- The machine that -m names, or else the one of these programs. -/
+def Job.wanted (j : Job) : SystemLink.Machine := (j.machine.bind SystemLink.Machine.ofCode).getD .x86
+
 def Job.searchDirs (j : Job) : List String :=
-  (j.dirs ++ if j.systemDirs then standardDirs ((j.machine.bind SystemLink.Machine.ofCode).getD .x86) else []).map (ScriptSource.rooted j.sysroot)
+  (j.dirs ++ if j.systemDirs then standardDirs j.wanted else []).map (ScriptSource.rooted j.sysroot)
 
 /-- How a job notes `--strip-all` with `--emit-relocs`. -/
 def namelessRecords := "--strip-all with --emit-relocs"

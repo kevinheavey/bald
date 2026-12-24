@@ -106,11 +106,11 @@ fn rebind_missing<'link>(
     // already emitted for unrelated unresolved names during initial resolution.
     let undefined = std::mem::replace(&mut resolution.undefined, vec![id]);
     let tail = std::mem::replace(&mut resolution.undefined_tail, resolution.globals.len());
-    let result = bald_resolve_run::diagnose_live_undefined(
+    let result = bald_undefined_diagnose::diagnose_live_undefined(
         par,
         diagnostics,
         resolution,
-        bald_resolve_run::UndefinedDiagnosticInputs {
+        bald_undefined_diagnose::UndefinedDiagnosticInputs {
             gc_sections: args.elf.layout.gc_sections,
             pic: args.elf.output_kind.is_pie(),
             relocatable: false,

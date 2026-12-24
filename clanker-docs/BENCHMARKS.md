@@ -440,6 +440,10 @@ branch, compared against wrong output.
 
 ### PE/COFF (Windows)
 
+Mold 3.1.0 (2026-12-24) added a PE linker, which is not in these tables. It has
+not been timed on Windows; on a Linux host it was 1.7-1.9x faster than Bald on
+Godot and Debug Clang ([performance notes](performance-notes.md#mold-310-against-bald-elf-and-pe-i9-14900k-linux-617-2026-12-24)).
+
 All sixteen captured applications, 2026-12-13, Bald 7037658b15, AMD EPYC 9254
 (24 cores, 48 threads, Windows Server 2025): `scripts/bench-windows-apps.py
 --include-lld --rounds 8`, fresh full links with full PDBs, `BALD_CACHE=0`,

@@ -222,7 +222,8 @@ theorem opened_append {files : Files} {k : Nat} {flags : Flags} {path : String} 
     exact ⟨m',us,vs ++ ys,items,ih rest h,by simp⟩
 
 /-- Nothing that decides on later inputs. -/
-def Same (s t : ScriptSource.State) : Prop := t.dirs = s.dirs ∧ t.sysroot = s.sysroot ∧ t.inputs = s.inputs ∧ t.startup = s.startup
+def Same (s t : ScriptSource.State) : Prop := t.dirs = s.dirs ∧ t.sysroot = s.sysroot ∧ t.inputs = s.inputs ∧ t.startup = s.startup ∧
+  t.wanted = s.wanted
 
 theorem format_step {files : Files} {out : List (String × Bool)}
     (h : (arguments "OUTPUT_FORMAT" ["elf64-x86-64"] : Snapshot _).run files = .ok out) : out = [("elf64-x86-64",false)] := by
@@ -245,7 +246,7 @@ theorem constraint_step {files : Files} {s t : ScriptSource.State}
     | error u => rw [e] at h; cases h
   simp only [constrain,target] at h
   split at h
-  · cases h; exact ⟨rfl,rfl,rfl,rfl⟩
+  · cases h; exact ⟨rfl,rfl,rfl,rfl,rfl⟩
   · cases h
 
 /-- The scripts that Bald reads have no word INCLUDE. -/
@@ -302,7 +303,7 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
       (g = true → Same s st.2.1 ∧ st.2.2 = #[] ∧ more = cs) ∧
       ∃ s0, Same s s0 ∧ ∃ before, before ++ more = cs ∧ Opened files k flags path s0 before st.2.1 st.2.2.toList)
     (fun st => ∃ s0, Same s s0 ∧ Opened files k flags path s0 cs st.2.1 st.2.2.toList) ?_ ?_ _ ⟨f,rest,cs,rfl,commands,by simp,
-      fun _ => ⟨⟨rfl,rfl,rfl,rfl⟩,rfl,rfl⟩,{s with scripts := s.scripts.push path},⟨rfl,rfl,rfl,rfl⟩,[],rfl,rfl,rfl⟩ loop
+      fun _ => ⟨⟨rfl,rfl,rfl,rfl,rfl⟩,rfl,rfl⟩,{s with scripts := s.scripts.push path},⟨rfl,rfl,rfl,rfl,rfl⟩,[],rfl,rfl,rfl⟩ loop
   · rintro n a ⟨ts,m,o⟩ r ⟨g,left_,more,e,grammar,len,first,s0,same,before,sum,opened⟩ one
     dsimp only at e first opened
     subst e
@@ -329,7 +330,7 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
         cases one
         have := constraint_step set
         exact ⟨false,left_,more,rfl,grammar,by simp [format] at len ⊢; omega,by simp,m',
-          ⟨this.1.trans here.1,this.2.1.trans here.2.1,this.2.2.1.trans here.2.2.1,this.2.2.2.trans here.2.2.2⟩,[],rfl,rfl,rfl⟩
+          ⟨this.1.trans here.1,this.2.1.trans here.2.1,this.2.2.1.trans here.2.2.1,this.2.2.2.1.trans here.2.2.2.1,this.2.2.2.2.trans here.2.2.2.2⟩,[],rfl,rfl,rfl⟩
       · rename_i no e
         obtain ⟨_,e2⟩ := List.cons.inj e
         exact (no _ e2.symm).elim

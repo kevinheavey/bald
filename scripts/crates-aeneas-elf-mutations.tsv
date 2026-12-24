@@ -236,6 +236,8 @@ ArchiveKept	args	args-tables:src/request.rs	dynamic.args.exclude_libs.push(value
 VersionsKept	args	args-tables:src/request.rs	Export::Versions(Source {	Export::List(Source {	some (2, false, [[99]])	some (2, false, [[]])	CommandRequests	set_asked
 NumberDefined	args	args-tables:src/request.rs	name: name.into(), value,	name: name.into(), value: value & 1,	some (1, false, [([99], 6)])	some (1, false, [([99], 0)])	CommandRequests	set_defined
 IdentityBytes	args	args-tables:src/identity.rs	bytes.push(high | low)	bytes.push(high & low)	some (1, false, [28])	some (1, false, [0])	CommandIdentity	bytes_ok
+StartGnu	args	args-plain:src/words.rs	if before.gnu {	if before.lld {	some (1, true, true)	some (0, false, true)	BaldStageCommand	readied
+StartMode	args	args-plain:src/words.rs	set_lld(before.lld,	set_lld(before.gnu,	some (1, true, true)	some (1, true, false)	BaldStageCommand	readied
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact
@@ -399,6 +401,7 @@ AppendAlign	layout-bin-serial	src/lib.rs	output.align.max(align.get())	output.al
 AppendKind	layout-bin-serial	src/lib.rs	output.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS	output.sh_type != SHT_NOBITS && sh_type == SHT_NOBITS	some (some 8, 11, 4, 1)	some (some 8, 11, 4, 8)	SectionAppend	append_exact
 AppendSize	layout-bin-serial	arithmetic:src/offsets.rs	offset.checked_add(advance)	Some(offset.wrapping_add(advance))	some (none, 5, 4, 1)	some (some 8, 7, 4, 1)	SectionAppend	append_exact
 AssignSize	layout-bin-serial	arithmetic:src/offsets.rs	size = end;	size = end - offset;	some ([0, 8, 8, 13], 14)	some ([0, 8, 0, 5], 1)	OffsetAssign	assign_exact
+PlacedRow	layout-bin-serial	src/runs.rs	offset: start + rel }	offset: start - rel }	some (some 4294967288, 45)	some (some 4294967288, 35)	PlacedRows	placed_exact
 AssignOffset	layout-bin-serial	arithmetic:src/offsets.rs	input.0 = offset;	input.0 = offset + input.0;	some ([0, 8, 8, 13], 14)	some ([3, 8, 13, 14], 14)	OffsetAssign	assign_exact
 CommonStep	layout-common-storage	src/lib.rs	offsets.push((global, offset));	offsets.push((global, end));	some ([64, 128, 172], 174, 128)	some ([17, 95, 171], 174, 128)	CommonPack	pack_exact
 CommonAlign	layout-common-storage	src/lib.rs	max_align = max_align.max(align);	max_align = align;	some ([64, 128, 172], 174, 128)	some ([64, 128, 172], 174, 4)	CommonPack	pack_exact
@@ -538,6 +541,8 @@ FrameLiveZero	eh-frame-runs	src/live.rs	!lld && symbol != 0	!lld && symbol < 9	s
 FrameCollectOffset	eh-frame	src/lib.rs	out_off: self.size, kind	out_off: self.frags.len() as u64, kind	some [0, 24, 52, 72]	some [0, 1, 2, 3]	FrameCollect	cie_kept
 FrameCollectNumber	eh-frame	src/lib.rs	try_from_usize(self.frags.len())?	try_from_usize(self.local_cies.len())?	some 2	some 1	FrameCollect	cie_kept
 FrameCollectOwner	eh-frame	src/lib.rs	self.local_cies.get(rec.payload.0 as usize)	self.local_cies.get(rec.payload.0 as usize / 2)	some 2	some 0	FrameCollect	fde_kept
+FrameRetainKeys	eh-frame	src/lib.rs	let keep = ordinals[index] != cies::DEAD;	let keep = ordinals[index] == cies::DEAD;	some [2, 4]	some [1, 3]	FrameRetain	retain_exact
+FrameRetainNumbers	eh-frame	src/lib.rs	record.payload = CieIndex(ordinals[record.payload.0 as usize]);	record.payload = CieIndex(record.payload.0);	some [0, 1, 0, 1]	some [1, 3, 1, 3]	FrameRetain	retain_exact
 FrameFieldRelative	output-eh-reloc	src/lib.rs	absolute.wrapping_sub(place)	absolute.wrapping_add(place)	some 4294963196	some 12284	FrameField	agrees
 FrameFieldHalf	output-eh-reloc	src/lib.rs	Some(value as u64 & 0xffff)	Some(value as u64 & 0xff)	some 65520	some 240	FrameField	agrees
 FrameFieldCarry	output-eh-reloc	src/lib.rs	EhReloc::Abs64 => symbol.checked_add_signed(addend)	EhReloc::Abs64 => Some(absolute)	none	some 18446744073709551615	FrameField	agrees
@@ -590,3 +595,4 @@ SeenCommon	resolve-shard-state	src/lib.rs	self.has_common |= shard.saw_common;	s
 OpenGlobals	resolve-shard-state	src/lib.rs	if global.rank == RANK_UNDEF {	if global.rank != RANK_UNDEF {	some [7, 9]	some [8]	ShardLists	undefined_exact
 StrongOnly	undefined-collect	src/candidates.rs	let strong = global.strong_ref().is_some();	let strong = global.strong_ref().is_none();	some [1]	some [2]	UndefinedCandidates	needed
 FoundUses	undefined-collect	src/lib.rs	if dead || in_dead_record(&records, relocation.r_offset) {	if !dead || in_dead_record(&records, relocation.r_offset) {	some [(1, 0, 24)]	some []	FoundReferences	uses_found
+SettledNames	resolve-assign	src/order.rs	if !wanted {	if wanted {	some [true, true, true, false]	some [false]	OrderedNames	settled

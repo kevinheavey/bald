@@ -86,6 +86,14 @@ impl Target {
         elf.then(|| Self([header[4], header[5], header[18], header[19]]))
     }
 
+    /// What a format name stands for that no machine has.
+    const NONE: Self = Self([0; 4]);
+
+    fn of_arch(arch: bald_elf_types::Arch) -> Self {
+        let machine = if arch.big_endian() { arch.e_machine().to_be_bytes() } else { arch.e_machine().to_le_bytes() };
+        Self([if arch.is_32bit() { 1 } else { 2 }, if arch.big_endian() { 2 } else { 1 }, machine[0], machine[1]])
+    }
+
     /// Reuse the probed ELF identity without reopening an input.
     pub fn arch(self) -> Option<bald_elf_types::Arch> {
         let [class, endian, lo, hi] = self.0;
@@ -153,16 +161,15 @@ impl Target {
             let mut text = String::new();
             file.read_to_string(&mut text).ok()?;
             let script = bald_script_parse::parse(&text).ok()?;
-            let arch =
-                bald_script_targets::format_arch(script.output_formats.first()?.format.selected_text(big).ok()?)?;
-            let machine =
-                if arch.big_endian() { arch.e_machine().to_be_bytes() } else { arch.e_machine().to_le_bytes() };
-            return Some(Self([
-                if arch.is_32bit() { 1 } else { 2 },
-                if arch.big_endian() { 2 } else { 1 },
-                machine[0],
-                machine[1],
-            ]));
+            // GNU ld compares names, so it refuses a format that no machine has. It checks every OUTPUT_FORMAT.
+            let gnu = context.is_some_and(|context| !context.lld());
+            let mut targets = script.output_formats.iter().map(|event| {
+                let arch = bald_script_targets::format_arch(event.format.selected_text(big).ok()?);
+                arch.map(Self::of_arch).or(gnu.then_some(Self::NONE))
+            });
+            let first = targets.next()??;
+            let refused = gnu && targets.any(|target| target != Some(first));
+            return Some(if refused { Self::NONE } else { first });
         }
         // Past the symbol and long-name tables, a few members at most.
         let mut offset = 8u64;
@@ -525,7 +532,7 @@ fn missing_library(input_context: &InputContext<'_>, name: &str) -> anyhow::Erro
 
 /// The target `-l` libraries (and, for GNU, files a script's `INPUT` or
 /// `GROUP` searches for) must suit: the first directly named ELF file's
-/// (including archive members), unless `-m` (or, for GNU, a script's
+/// (including archive members), or else the default one's, unless `-m` (or, for GNU, a script's
 /// OUTPUT_FORMAT) names an explicit target.
 pub fn library_target(input_context: &InputContext<'_>, inputs: &[Input<'_>]) -> Option<Target> {
     if input_context.lld() && !inputs.iter().any(|input| matches!(input.kind, InputKind::Lib(_))) {
@@ -534,15 +541,9 @@ pub fn library_target(input_context: &InputContext<'_>, inputs: &[Input<'_>]) ->
     let script_arch = || input_context.script_format.get().0.and_then(bald_script_targets::format_arch);
     if let Some(arch) = input_context.library_emulation().or_else(|| (!input_context.lld()).then(script_arch).flatten())
     {
-        let machine = if arch.big_endian() { arch.e_machine().to_be_bytes() } else { arch.e_machine().to_le_bytes() };
-        return Some(Target([
-            if arch.is_32bit() { 1 } else { 2 },
-            if arch.big_endian() { 2 } else { 1 },
-            machine[0],
-            machine[1],
-        ]));
+        return Some(Target::of_arch(arch));
     }
-    inputs.iter().enumerate().find_map(|(position, input)| {
+    let named = inputs.iter().enumerate().find_map(|(position, input)| {
         let path = match &input.kind {
             InputKind::File(path) => Path::new(&**path),
             InputKind::NativeFile(path) => path,
@@ -551,7 +552,9 @@ pub fn library_target(input_context: &InputContext<'_>, inputs: &[Input<'_>]) ->
         };
         let mapped = input_context.remap_path_at(path, position);
         Target::of_file(&input_context.resolve(&mapped))
-    })
+    });
+    // Like GNU ld, a link that names no object is for the default emulation.
+    named.or_else(|| (!input_context.lld()).then(|| Target::of_arch(bald_args_gnu_defaults::host())))
 }
 
 /// A searched GNU input script must name the current target in every format

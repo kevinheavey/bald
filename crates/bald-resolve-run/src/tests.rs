@@ -1,8 +1,11 @@
 use super::*;
+use bald_args_diagnostics::ResolveError;
 use bald_input_storage::ArenaAlloc;
+use bald_input_types::{FileId, GlobalId};
 use bald_resolve_shard_state::ShardOut;
 use bald_resolve_types::{
-    NSHARDS, PositionalHistory, RANK_COMMON, Shard, ShardEntry, name_confirm, name_hash, shard_of_hash,
+    Definition, Global, NSHARDS, PositionalHistory, RANK_COMMON, RANK_UNDEF, Shard, ShardEntry, lookup_gidx,
+    name_confirm, name_hash, shard_of_hash,
 };
 
 fn merged_snapshot(workers: usize) -> Vec<String> {
@@ -128,15 +131,4 @@ fn shared_real_alias_mentions_cannot_inherit_literal_option_force() {
         )
     });
     assert!(globals[foo.index()].strong_ref().is_none());
-}
-
-#[test]
-fn diagnostics_require_an_actual_origin() {
-    use DiagnosticOrigin::{Expression, File};
-    let from_reference = DiagnosticOrigin::from_reference;
-    let original = FileId::from_usize_unchecked(7);
-    assert_eq!(from_reference(StrongReference::Forced, None), None);
-    assert_eq!(from_reference(StrongReference::Forced, Some(7)), Some(File(original)));
-    assert_eq!(from_reference(StrongReference::File(original), Some(1)), Some(File(original)));
-    assert_eq!(from_reference(StrongReference::Expression, Some(1)), Some(Expression));
 }

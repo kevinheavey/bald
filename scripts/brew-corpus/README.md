@@ -47,6 +47,11 @@ Needs Apple silicon and about 100 GB. Everything is kept in `$BREW_CORPUS`
    `/Applications` in the guest: a plain copy through the share loses symbolic
    links. `provision.sh` accepts its licence and installs the shim there too.
    Xcode is selected only for the formulae that ask for it.
+   `run.py --clt` keeps the Command Line Tools selected for those too, which
+   helps when their Swift is newer than Xcode's. For formulae with Metal
+   shaders, run `provision.sh` with `METAL=1` and the proxy, with
+   `gdmf.apple.com`, `mesu.apple.com`, `devimages-cdn.apple.com` and
+   `updates.cdn-apple.com` allowed and the system proxy set as in `build.sh`.
 4. Download `https://formulae.brew.sh/api/formula.json`.
 
 ## Running

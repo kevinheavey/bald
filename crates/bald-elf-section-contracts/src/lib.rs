@@ -177,6 +177,11 @@ fn contribution<'a>(file: &ObjectFile<'a>, si: usize, options: ContractOptions<'
         return Contribution::Skip;
     }
     let name = file.section_name(section);
+    // LLD drops every `.note.GNU-stack`, whatever its type, before it
+    // compares types. Only an unusual type can disagree with the others.
+    if section.sh_type >= 0x6000_0000 && name == b".note.GNU-stack" {
+        return Contribution::Skip;
+    }
     if !relocatable && section.sh_flags & (SHF_WRITE | SHF_LINK_ORDER) != 0 {
         // A partial link passes a writable SHF_MERGE section on (LLD #211500).
         if merge_sections

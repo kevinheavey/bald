@@ -628,6 +628,11 @@ The suite replaced 379 Kani harnesses:
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
   and `_end`. The step that chooses more bounds for ARM and RISC-V is not translated.
+- [OrderedNames](../verification/aeneas/OrderedNames.lean): `settled` gives the final definition of every name once the objects are
+  read, for the order of steps in `bald_resolve_assign::order::settle`. GNU ld's default bounds win over everything, then the
+  last `--defsym` counts, then the definition of an object. Any other name stays undefined, is left to TLS relaxation, or is
+  one that the linker makes itself. The [steps for scripts, libraries, versions and aliases](lean-linker-roadmap.md) are
+  assumed to change nothing.
 - [ShardLists](../verification/aeneas/ShardLists.lean): Bald resolves names in shards. The joined lists of undefined names, TLS
   candidates and positional history have the entries of every shard, in shard order. `candidates_exact`: if the numbers of
   each shard follow those of the shard before it, the joined undefined names are exactly the globals of rank 0, ascending.
@@ -745,6 +750,12 @@ The suite replaced 379 Kani harnesses:
   ranks, with zero-filled orphans after `.bss` (`sorted`). So protected sections come before other writable ones (`before`),
   if each rank fits the protection (`Fits`). That holds because `order_sections` changes the ranks of `.toc`, `.got2`
   and `.igot`; it is not translated. The later moves of notes are not covered.
+  A temporary test ran pairs of sections with 43 names and the usual flags and types through the shipped sort. A proof of
+  `Fits` has to exclude what it found: protected names with the flag for large data (ranks 41 and 42), zero-filled
+  tables such as `.ctors` (rank 40), `SHF_TLS` on names that are not thread-local, writable sections called `.plt`, `.iplt`,
+  `.plt.got` or `.plt.sec`, and a `.got` with lazily bound slots, which only ARM has. Without these, no other pair was in the wrong
+  order. Dynamic programs with 17 such names, linked lazily and eagerly, could still write to `.data` and `.bss` where they
+  started. A protected section with the large flag loses its protection in Bald, but not in GNU ld.
 - [LayoutRows](../verification/aeneas/LayoutRows.lean): `rowed` gives `HeaderImage.Rowed`, which the header proof assumes, and
   `relro` its part about PT_GNU_RELRO, from the proofs of the layout. Left as assumptions: the property note, the
   unwind index and SFrame data are loaded and have bytes, only loaded sections ask for a NUMA node, and the
@@ -1461,6 +1472,9 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `owner_exact` and `find_exact`, it is the one at the offset that the FDE's pointer means, also through the shortcut
   for the first and last CIE. This takes the hash map to have each CIE at its own offset. By `keeps_owner`, an FDE
   still names its CIE after `retain_live_cies` drops unused ones, if `Vec::retain` keeps the order (`survivors`).
+- [FrameRetained](../verification/aeneas/FrameRetained.lean) checks all of `retain_live_cies` (`bald-eh-frame`), which GNU
+  mode calls once it has dropped an FDE. By `retained`, the records that go are exactly the CIEs that no FDE names. The
+  others keep their order and their fields, and the key of the CIE that each one names.
 - [FrameLive](../verification/aeneas/FrameLive.lean): an FDE stays exactly if the section of its code's symbol is not
   dropped. The answer remembered for the last symbol changes nothing. It assumes the lookups of `CodeTargets`.
 - [FrameTouches](../verification/aeneas/FrameTouches.lean) derives the field `touches` of `Unwound`, if the writer
@@ -2555,8 +2569,9 @@ The entry `args` of the `elf` catalog proves part of stream 90's
 format, and Charon alone writes 2 to 7 GB for each handler. The options that name inputs, search directories,
 the output, its kind, the entry, the dynamic linker, forced names, kept sections, stripping and the build ID, and those
 that only choose a setting or give a name to keep, are therefore in a small crate, `bald-args-plain`. Its `step` handles one option. Its `words::read` reads a line from the
-start and stops at the first word that needs another handler. For the driver that follows GNU ld, `parse_options`
-calls it before its own loop, which then has nothing left to do for a covered line.
+start and stops at the first word that needs another handler. `parse_options` calls `words::start` before its own loop. This
+function prepares the new state and, for the driver that follows GNU ld, calls `words::read`. The loop then has nothing left to
+do for a covered line.
 
 - [CommandWords](../verification/aeneas/CommandWords.lean): each word selects the same option as in Rust, and
   [CommandRead](../verification/aeneas/CommandRead.lean) says what the reference does with it.
@@ -2585,7 +2600,8 @@ calls it before its own loop, which then has nothing left to do for a covered li
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
   [CommandLine](../verification/aeneas/CommandLine.lean) defines the covered lines.
   [CommandStart](../verification/aeneas/CommandStart.lean) computes the first state from the `Default` impls.
-- [BaldStageCommand](../verification/aeneas/BaldStageCommand.lean): `command` joins these. `settles` gives the kind
+- [BaldStageCommand](../verification/aeneas/BaldStageCommand.lean): `readied` gives the state from which `words::start`
+  reads, and `command` joins these. `settles` gives the kind
   of output, and `builds` shows that `build_elf_args` cannot fail and hands the options on (`Kept`). An incremental
   link gets a search table for unwind records that nobody asked for. `options` is the claim's `SameOptions`,
   for a command after its response files are expanded. `archives` covers a `-static` before every input: where Bald
@@ -2602,7 +2618,10 @@ calls it before its own loop, which then has nothing left to do for a covered li
 - [CommandFiles](../verification/aeneas/CommandFiles.lean): `expand_input` says which files one input stands for. That is
   one file, or the files that a library script such as glibc's `libm.a` names, with a number for each GROUP. Bald finds a
   file for every name that the reference reads, and never another one (`Opened.unique`). `Search` says what the theorems need
-  to know about the caller of `find`: its directories, and that its lookup reports exactly the files that exist.
+  to know about the caller of `find`: its directories, and that its lookup reports exactly the files that exist and suit
+  the machine. Like GNU ld, the reference passes over files for another machine
+  ([LinkReferenceSuits](../verification/LinkReferenceSuits.lean)): an object, an archive by its first member, a script by its
+  `OUTPUT_FORMAT`. The driver test compares 100 searches with GNU ld.
 - [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines.
   `tree` makes the groups from the numbers in Bald's list. A script must be `Readable`: `bald_library_script::read` accepts
   it, it names only libraries and absolute paths, none of its files is a script, and it is not inside `--whole-archive`.

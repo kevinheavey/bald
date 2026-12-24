@@ -12,6 +12,11 @@ release-assets.githubusercontent.com
 ftpmirror.gnu.org
 ftp.gnu.org
 mirrors.kernel.org
+mirror.cs.odu.edu
+# Apache
+www.apache.org
+dlcdn.apache.org
+archive.apache.org
 .dl.sourceforge.net
 downloads.sourceforge.net
 # Language registries
@@ -39,6 +44,8 @@ gitlab.com
 dl.google.com
 static.rust-lang.org
 deps.files.ghostty.org
+codeberg.org
+itunes.apple.com
 mise-versions.jdx.dev
 huggingface.co
 us.aws.cdn.hf.co

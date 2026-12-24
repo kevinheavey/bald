@@ -20,7 +20,13 @@ instance : Foreign Unit where
   type11 := Unit
   type12 := Unit
   type13 := Unit
+  type14 := Unit
+  type15 := Unit
+  type16 := Unit
   function0 := ok ()
+  function1 := ok ()
+  function2 := ok ()
+  function3 := ok ()
 
 /-- Every part of the parser's state that `step` can change. -/
 structure Parser where
@@ -190,4 +196,15 @@ def IdentityBytes := line [toStr "--build-id=0x1c"] fun p => match p.layout.buil
   | .Selected (.Hex x) => number x.val
   | _ => []
 
+/-- What GNU ld's driver makes of one word: how many words are done, the option, and whether the mode is GNU ld's. -/
+def begun : Option (Nat × Bool × Bool) :=
+  match (do
+    let state : bald_args_state.ParseState (σ := Unit) ← bald_args_state.ParseState.Insts.CoreDefaultDefault.default
+    bald_args_plain.words.start state ⟨none,none,none,state.input.native_argv,alloc.vec.Vec.new _,false,true⟩
+      (Slice.from [toStr "-s"] (by simp; scalar_tac))).match with
+  | .ok (n,t) => some (n.val,t.common.args.strip_all,match t.common.mode with | .Gnu _ => true | _ => false)
+  | _ => none
+
+def StartGnu := begun
+def StartMode := begun
 end CommandCases

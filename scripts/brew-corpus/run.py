@@ -101,7 +101,7 @@ def one(args, formulae, formula):
     done = threading.Event()
     threading.Thread(target=guard, args=(vm, args.results, done, status), daemon=True).start()
     # The Command Line Tools stay selected unless the formula asks for Xcode.
-    xcode = "xcode" if any(r["name"] == "xcode" for r in formulae[formula]["requirements"]) else ""
+    xcode = "" if all(r["name"] != "xcode" for r in formulae[formula]["requirements"]) else "clt" if args.clt else "xcode"
     try:
         subprocess.run([*VM, "delete", vm], capture_output=True)
         subprocess.run([*VM, "clone", args.golden, vm], check=True)
@@ -153,6 +153,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=5400); parser.add_argument("--host", action="append", default=[], help="extra allowed host")
     parser.add_argument("--core", type=Path, help="homebrew-core checkout, read as text for resource hosts")
     parser.add_argument("--jobs", type=int, choices=(1, 2), default=1, help="guests at once; macOS allows two")
+    parser.add_argument("--clt", action="store_true", help="use the Command Line Tools also for formulae that ask for Xcode, for their newer Swift")
     parser.add_argument("--keep", action="store_true", help="leave the guest for inspection"); parser.add_argument("formula", nargs="+")
     args = parser.parse_args()
     args.results = args.results.resolve()

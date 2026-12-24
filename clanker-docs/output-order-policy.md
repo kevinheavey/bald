@@ -74,14 +74,15 @@ mode included; nothing here needs to grant it first (see
 
 ## Current choices
 
-- Global numbering. Globals are grouped by name shard. In an executable
-  whose occurrences nearly all come with archive-name table keys, each
-  shard numbers the names of its table range by key, then its other names
-  in order of first occurrence (file, then symbol); every other link
-  numbers all names by first occurrence. Table keys depend only on the
-  inputs: the table has a fixed shard count, whatever the worker count. A
-  table that filters definitions holds some names only through its
-  per-link random filter hash, so those links never number by key.
+- Global numbering. Globals are grouped by name shard, and each shard numbers
+  its names by first occurrence (file, then symbol). Executables whose
+  occurrences nearly all come with archive-name table keys once numbered by
+  key instead. A link that takes over its retained archive closure
+  (`bald-elf-archive-reuse`) builds no such table, so in GNU mode a full
+  relink ordered `.symtab` differently from a link from scratch, which also
+  changed the build ID. `bald-elf-finish` therefore no longer asks for
+  numbering by key. On a 100 MB GHC program the difference was below the
+  noise with four threads, and about 2 ms of 340 with one.
 - LTO output placement. Generated objects take the slot of the first
   claimed (non-probe) IR file in whichever order the retained inputs are
   kept: command-line position, or, when the ld.lld driver keeps them in

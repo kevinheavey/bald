@@ -115,6 +115,20 @@ fn is_table(sh_type: u32) -> bool {
 fn is_relocation_table(sh_type: u32) -> bool {
     matches!(sh_type, SHT_RELA | SHT_CREL | SHT_REL)
 }
+/// Whether section `link` is a second symbol table with the same symbols as
+/// the object's own, so that an index into one names the same symbol in the
+/// other. GNU ld reads the table that the relocations link to.
+#[cold]
+fn repeats_symbol_table(data: &[u8], sections: &[Shdr], symbol_table: Option<usize>, link: usize) -> bool {
+    let own = symbol_table.and_then(|own| sections.get(own));
+    let (Some(own), Some(other)) = (own, sections.get(link)) else { return false };
+    let symbols = |table: &Shdr| bald_binary_read::slice_u64(data, table.sh_offset, table.sh_size);
+    own.sh_type == SHT_SYMTAB
+        && other.sh_type == SHT_SYMTAB
+        && own.sh_link == other.sh_link
+        && own.sh_entsize == other.sh_entsize
+        && symbols(own).is_some_and(|own| symbols(other) == Some(own))
+}
 /// `relocation_tables` counts REL, RELA and CREL headers in the caller's
 /// validated section scan, including empty and deferred tables.
 pub fn parse<'link>(
@@ -218,6 +232,7 @@ fn parse_impl<'link, const LLD: bool>(
             if !(LLD && shdr.sh_type == SHT_RELA)
                 && !(symbol_table == Some(link)
                     && sections.get(link).is_some_and(|linked| linked.sh_type == SHT_SYMTAB))
+                && !repeats_symbol_table(data, sections, symbol_table, link)
             {
                 return Err(msg(format!("{name}: relocation section does not link to the object's symbol table")));
             }

@@ -4,11 +4,12 @@
 use crate::{Grammar, Step, step};
 use bald_args_macho::MachoArgs;
 use bald_args_state::{
-    CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, OptimizationState, ParseState,
+    CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, FileRemap, InputState, OptimizationState, ParseState,
     SavedInputState,
 };
 use bald_args_tables::request::{Request, valued};
 use bald_args_tables::{choice, keyword, machine};
+use std::path::PathBuf;
 
 /// Split an option from a value in the same word.
 fn joined(arg: &str) -> Option<(&str, &str)> {
@@ -290,6 +291,32 @@ fn read_line<'arg, L: Line<'arg>>(
         done += taken;
     }
     done
+}
+
+/// What a parser is told before it reads its first word.
+pub struct Before {
+    pub incremental: Option<bool>,
+    pub chroot: Option<PathBuf>,
+    pub file_remap: Option<FileRemap>,
+    pub native_argv: bald_native_argv::Parse,
+    pub lib_dirs: Vec<PathBuf>,
+    pub lld: bool,
+    /// The words are the options of GNU ld.
+    pub gnu: bool,
+}
+
+/// Prepare a new state, and read the start of the line if it is GNU ld's. This counts the words that are done.
+#[inline]
+pub fn start<'arg>(state: &mut ParseState<'arg>, before: Before, words: &[&'arg str]) -> usize {
+    // BALD_INCREMENTAL precedes command-line switches, including /INCREMENTAL[:NO].
+    state.elf_link.args.incremental = matches!(before.incremental, Some(true));
+    state.elf_link.args.incremental_requested = before.incremental.is_some();
+    state.common.args.chroot = before.chroot;
+    state.script.file_remap = before.file_remap;
+    state.input.native_argv = before.native_argv;
+    state.set_lld(before.lld, before.lib_dirs);
+    // A compiler's line for GNU ld needs no other handler.
+    if before.gnu { front(words, state) } else { 0 }
 }
 
 /// `read` for the state of a parser. It leaves words that are not UTF-8 to the other handlers.
