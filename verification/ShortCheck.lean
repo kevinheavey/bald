@@ -391,12 +391,11 @@ def visit (o s e : Nat) : Solve Unit := do
   for name in [".init",".fini"].map ascii do
     if t.name == name && !(← get).rows.contains name then
       if let q :: _ := members g name then if q == (o,s) then placeRow g m name base
-  let old := fun i => byte g.x[o]!.bytes (t.offset+i)
+  let old := g.x[o]!.byteAt s
   let mut gone := false
   for (r,n) in g.x[o]!.relocs[s]!.zipIdx do
     if let some es := (← get).entries[(o,s)]? then if es[r.offset]? != some e then continue
     if gone then gone := false; continue
-    if r.kind == 0 then continue
     let some (t,kind) := g.refers o r.symbol | throw s!"undefined local symbol in {describe g (o,s)}"
     let p := base+(r.offset-e)
     let gap ← if (g.x.at_ (o,s)).code then pure (← get).gap else pure (threadSize b.heads)
@@ -559,7 +558,7 @@ def rest (c : Request) (guess tables : Bool) : Solve Unit := do
     if z.kept.contains (o,s) || !tables && (ascii ".gcc_except_table").isPrefixOf t.name then continue
     let free := open_ g o s
     let bytes := g.x[o]!.bytes
-    let fits := fun a => a % max 1 t.align == 0 && (access a &&& 2 == 2) == t.writes && (!t.code || access a &&& 1 == 1) &&
+    let fits := fun a => a % max 1 t.align == 0 && (if t.writes then access a &&& 2 == 2 else access a &&& 2 == 0 || t.zeros) && (!t.code || access a &&& 1 == 1) &&
       (!t.writes || t.settled || free_ relro a t.size) &&
       (List.range t.size).all (fun i => !z.used.contains (a+i)) && matches_ g m o s a && agrees g m z 1 o s a
     let key := if t.zeros then none else (List.range (t.size-3)).find? fun i =>
@@ -828,7 +827,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
         gone := false
         test (l.gone x o s n) s!"{where_}: not in the replaced code"
         continue
-      if r.kind == 0 || (t.merges || t.frames) && l.omits o s r.offset then continue
+      if (t.merges || t.frames) && l.omits o s r.offset then continue
       gone := c.any (·.call)
       let some (t,kind) := g.refers o r.symbol | throw s!"{where_}: no symbol"
       if let .open_ n weak := t then
@@ -874,7 +873,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
       unless relocated[i]! || m p == some (.byte (if t.zeros then 0 else byte x[o]!.bytes (t.offset+t.source i))) do
         throw s!"{name}: contents at byte {i}"
       let f := access p
-      unless f &&& 4 == 4 && (f &&& 2 == 2) == t.writes && (!t.code || f &&& 1 == 1) && (!t.writes || f &&& 1 == 0) do
+      unless f &&& 4 == 4 && (if t.writes then f &&& 2 == 2 else f &&& 2 == 0 || t.zeros) && (!t.code || f &&& 1 == 1) && (!t.writes || f &&& 1 == 0) do
         throw s!"{name}: permissions {f}"
     test (t.merges || t.frames || !(List.range (t.size+1)).any (l.omits o s)) s!"{name}: missing part"
     let start := l.start q

@@ -1860,8 +1860,11 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 880 lines.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 884 lines.
 It is proved that it reads objects and selects files as the reference does ([details](short-program.md#what-is-proved)).
+The proof that the detailed description implies it has reached the relocated fields and single sections of programs at a fixed address.
+It found gaps in the detailed description, such as two copies of one string or segments that share a page. The
+[conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
 **Next**, in this order:
@@ -1880,8 +1883,6 @@ Kevin Heavey has seen its plain words and wants the full version in this form.
 - **Last:** placement scripts, `-r` and other machines. Until then the description says that it doesn't cover them.
 
 Count the lines that it reaches with [ClaimSize](../verification/ClaimSize.lean) after each change, and stay below 4,000.
-
-The detailed description has to say that no two segments share a page. The present file check only separates their bytes, but the kernel maps whole pages.
 
 118 owns the detailed description. Agree on the names that both use, and tell 118 when a proof here needs a fact that is missing there.
 Prove nothing about Bald's Rust here, and don't change `BaldStages` or `BaldJoin`.

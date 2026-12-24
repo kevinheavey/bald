@@ -420,7 +420,7 @@ Zero-filled thread-local data is only a size. -/
 def Layout.data : List (Nat × Nat × Bool) :=
   (l.kept.filterMap fun q => let s := x.at_ q
     if s.size == 0 || s.merges || s.frames || s.threads && s.zeros then none else some (l.start q,s.size,s.writes)) ++
-  l.commons.map fun n => (l.common n,(commonSize x n).1,true)
+  (l.commons.filter fun n => (commonSize x n).1 != 0).map fun n => (l.common n,(commonSize x n).1,true)
 
 /-- The program doesn't write the 8 bytes at `a`, which hold an address for its code. -/
 def Layout.Quiet (a : Nat) : Prop := ∀ d ∈ l.data x, d.2.2 = true → a+8 ≤ d.1 ∨ d.1+d.2.1 ≤ a
@@ -570,7 +570,7 @@ def spot (t : Target) (symbolKind : Nat) (addend : Int) : Target × Int :=
 def Layout.change (o s n : Nat) : Option Change := do
   let c ← l.changed o s n
   let r ← x[o]!.relocs[s]![n]?
-  (changes (l.gap o s) r.kind (fun i => byte x[o]!.bytes ((x.at_ (o,s)).offset+i)) r.offset)[c]?
+  (changes (l.gap o s) r.kind (x[o]!.byteAt s) r.offset)[c]?
 
 /-- Relocation `n` belongs to a call that the linker replaced together with the relocation before it. -/
 def Layout.gone (o s n : Nat) : Bool :=
@@ -579,7 +579,7 @@ def Layout.gone (o s n : Nat) : Bool :=
 
 /-- Relocation `n` of a kept section: its field, or the code that replaces it, leads to the definition of its symbol. -/
 def Linked (o s n : Nat) (r : Reloc) : Prop :=
-  r.kind = 0 ∨ l.gone x o s n = true ∨
+  l.gone x o s n = true ∨
   ∃ t kind size, Refers x o r.symbol t kind ∧ Sized x o r.symbol size ∧ l.Has x g (spot x t kind r.addend).1 ∧
     let means := fun k p addend => let u := spot x t kind addend; Means x g l (l.gap o s) u.1 kind size k u.2 p
     match l.changed o s n with
@@ -647,7 +647,7 @@ def Section.replaced (s : Section) : Bool := [".note.gnu.property",".note.gnu.bu
 
 /-- Data that nothing writes once the program runs. -/
 def Section.settled (s : Section) : Bool :=
-  s.threads || (families ++ [".data.rel.ro",".ctors",".dtors",".jcr",".dynamic",".got"].map ascii).any fun n =>
+  s.threads || (families ++ [".data.rel.ro",".bss.rel.ro",".gnu.linkonce.d.rel.ro",".ctors",".dtors",".jcr",".dynamic",".got"].map ascii).any fun n =>
     s.name == n || (n ++ [46]).isPrefixOf s.name
 
 /-- `b` is the program that these files make, with its parts at the places in `l`. -/
@@ -665,20 +665,21 @@ structure Program (c : Request) : Prop where
   /-- Its bytes are those of its file, or zeros, apart from the relocated ones. -/
   copied : ∀ q ∈ l.kept, let s := x.at_ q
     ¬(s.threads ∧ s.zeros) → ∀ i < s.size, l.omits q.1 q.2 i = false → ¬l.relocated x q.1 q.2 i →
-      g.memory (l.place q.1 q.2 i) = some (.byte (if s.zeros then 0 else byte x[q.1]!.bytes (s.offset+s.source i)))
+      g.memory (l.place q.1 q.2 i) = some (.byte (if s.zeros then 0 else x[q.1]!.byteAt q.2 i))
   cleared : ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, g.memory (l.common n+i) = some (.byte 0)
   /-- Every reference leads to its definition. -/
   linked : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, l.omits q.1 q.2 r.1.offset = true ∨ Linked x g l q.1 q.2 r.2 r.1
-  /-- The program can write exactly its writable data and run its code, and it can't write code. -/
+  /-- The program can write its writable data and run its code, and it can't write anything else except zeros. -/
   allowed : (∀ q ∈ l.kept, let s := x.at_ q
       ¬(s.threads ∧ s.zeros) → ∀ i < s.size, l.omits q.1 q.2 i = false → let f := g.access (l.place q.1 q.2 i)
-        f &&& 4 = 4 ∧ (f &&& 2 = 2 ↔ s.writes = true) ∧ (s.code = true → f &&& 1 = 1) ∧ (s.writes = true → f &&& 1 = 0)) ∧
-    ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, g.access (l.common n+i) = 6
+        f &&& 4 = 4 ∧ (s.writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → s.writes = true ∨ s.zeros = true) ∧ (s.code = true → f &&& 1 = 1) ∧
+          (s.writes = true → f &&& 1 = 0)) ∧
+    ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, g.access (l.common n+i) % 8 = 6
   /-- After startup the C library protects these pages, so nothing else that is writable is there. -/
   protected_ : ∀ h ∈ g.headers, h.kind = 0x6474e552 →
     let first := h.address/page*page
     let last := (h.address+h.size)/page*page
-    let free := fun a n => last ≤ first ∨ a+n ≤ first ∨ last ≤ a
+    let free := fun a n => n = 0 ∨ last ≤ first ∨ a+n ≤ first ∨ last ≤ a
     (∀ q ∈ l.kept, let s := x.at_ q
       s.writes = true → s.settled = false → free (l.start q) s.size) ∧ ∀ n ∈ l.commons, free (l.common n) (commonSize x n).1
   /-- Different things have different addresses. Only equal entries of mergeable sections
