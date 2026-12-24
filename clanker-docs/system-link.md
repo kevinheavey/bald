@@ -985,6 +985,9 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
 - A definition in a section that is not loaded counts, but no code can refer to it. One in a section with SHF_EXCLUDE does not count.
 - For GNU ld, `--dynamic-list-data` and `-Bsymbolic-functions` only look at the symbols that have a type for data, and thread-local
   names stay open to other modules if a dynamic list names others.
+- A section with `SHF_LINK_ORDER` that describes a section of a dropped COMDAT group leaves the link with it, as in Bald, and
+  so do its definitions. LLD refuses the link. GNU ld lets such a definition win, exports it with a meaningless address and
+  refuses references to it.
 - GNU ld leaves an exported indirect function of a shared object to other modules with any `-Bsymbolic` option or dynamic list, unless it is
   protected. LLD does so for `-Bsymbolic-functions`.
 - `--flavor ld.lld` searches [in LLD's order](../verification/SystemLinkLazy.lean).
