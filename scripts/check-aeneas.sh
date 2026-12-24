@@ -174,6 +174,25 @@ driver_routes() (
     "$lean" -DwarningAsError=true --run DriverPaths.lean
 )
 
+# The calls that section GC makes to its proved parts.
+gc_calls() (
+    mkdir "$out/gc-calls"
+    cd "$out/gc-calls"
+    export LEAN_PATH="$PWD:$out:$libs"
+    local manifest="$src/control/gc.manifest" crate
+    local -a packages=() args=() modules=(Observe)
+    mapfile -t packages < <(awk 'NF && !/^#/ { print "bald-" $1 }' "$manifest" | LC_ALL=C sort -u)
+    for crate in "${packages[@]}"; do args+=(-p "$crate"); done
+    frontend --ullbc --dest "$PWD" -- --locked --no-default-features --lib "${args[@]}"
+    printf '%s\n' "${packages[@]}" |
+        xargs -P "$jobs" -n 1 bash -ec 'control_program "$@"' _ "$aeneas" "$manifest"
+    cp "$src"/control/{Observe,GcCalls}.lean .
+    for crate in "${packages[@]}"; do modules+=("Control_${crate//-/_}"); done
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}"
+    "$lean" -DwarningAsError=true --run GcCalls.lean
+)
+
 translate() {
     local file=$1 package=$2
     shift 2
@@ -1885,7 +1904,7 @@ fi
 # The reference suite supplies its own placement, archive and COMDAT prerequisites.
 proofs=(wire_and_backend plt_arch requirements placement merge_sections
     archive_selection hash_index spans_proofs tls_layout provider_order
-    retention selection movement script_parser driver_routes)
+    retention selection movement script_parser driver_routes gc_calls)
 if [[ ${2-} == --control ]]; then
     run_wave "${proofs[@]}"
 else
