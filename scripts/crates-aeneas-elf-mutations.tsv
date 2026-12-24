@@ -686,3 +686,8 @@ VersionDefinitions	output-dyn-meta	src/lib.rs	let more = if parents.is_empty() {
 TablePlace	output-dyn-meta	src/lib.rs	if end > image_len {	if end > image_len + 1 {	[some 20, none, none]	[some 20, none, some 21]	SectionStart	placed
 FrameSourceOwn	eh-frame	src/lib.rs	Some(self.file_placements.get(target.index()).is_some_and(|p| p.out_sec == DROPPED))	Some(self.file_placements.get(target.index()).is_some_and(|p| p.out_sec != DROPPED))	some [true, false]	some [false, true]	FrameSource	asks
 FrameSectionPlan	eh-frame	src/lib.rs	let (walked, proof) = if HEADER {	let (walked, proof) = if !HEADER {	some [true, false]	some [false, true]	FrameSection	parse_exact
+FrameOutputPlaces	eh-frame	src/lib.rs	placement.out_sec == EH_FRAME_SEC	placement.out_sec != EH_FRAME_SEC	some [(0, 0), (1, 1)]	some [(0, 1), (1, 0)]	FrameOutput	inputs
+FrameOutputCount	eh-frame	src/lib.rs	records += recs.len();	records = recs.len();	some 3	some 1	FrameOutput	gathering
+FrameOutputSize	eh-frame	src/lib.rs	.is_ok_and(|b| b.starts_with(&[0; 4])))	.is_ok_and(|b| !b.starts_with(&[0; 4])))	some 0	some 4	FrameOutput	described
+FrameOutputPlan	eh-frame	src/lib.rs	let track = policy.header && !policy.lld;	let track = policy.header && policy.lld;	some [7, 0]	some [0, 7]	FrameOutput	collected
+FrameSmallLinkTrack	eh-frame	src/lib.rs	    if track {	    if !track {	some [true, false]	some [false, true]	FrameSmallLink	small_link

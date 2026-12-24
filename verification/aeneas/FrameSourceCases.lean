@@ -5,11 +5,7 @@ open Aeneas Aeneas.Std Result bald_eh_frame
 namespace FrameSourceCases
 set_option linter.unusedVariables false
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
-/-- The walk finds no record, and every section is empty. -/
-instance : Calls Unit := ⟨fun d => d.default,ok ⟨false,false,false,false,false⟩,fun _ _ _ => ok (),
-  fun _ _ _ _ o _ _ f => ok (.Ok (some ⟨.new _,.new _,0#usize⟩),o,f),fun _ _ _ _ _ _ _ => ok (),ok (),fun t _ _ _ _ _ _ _ _ => ok t,
-  fun _ => ok (),fun _ _ => ok (.Ok (.new _)),fun _ _ => ok (.Ok (.Full (.new _))),fun _ _ => fail .panic,fun _ _ => fail .panic⟩
+instance : Foreign Unit := by constructor <;> exact Unit
 
 deriving instance Inhabited for bald_resolve_types.ProvideActivation
 
@@ -29,6 +25,34 @@ macro "nothing" : tactic => `(tactic| first
   | exact toStr ""
   | exact Array.repeat _ 0#u32
   | exact default)
+
+/-- The placement of a section in `.eh_frame`, and that of a dropped one. -/
+def table : bald_layout_placement.Placement := ⟨bald_layout_placement.EH_FRAME_SEC,0#u64⟩
+def gone : bald_layout_placement.Placement := ⟨bald_layout_placement.DROPPED,0#u64⟩
+
+/-- An output section without records. -/
+def empty : bald_layout_script_types.EhFrames := by
+  constructor
+  case table => exact .Unique
+  case input => exact .None
+  all_goals nothing
+
+/-- The walk finds no record, every section is empty, and the plan of the header is a count of 7. -/
+instance : Calls Unit := by
+  constructor
+  case function17 => exact fun d => d.default
+  case function18 => exact fun _ x _ => x
+  case function23 => exact ok ⟨false,false,false,false,false⟩
+  case function24 => exact fun _ _ _ _ => ok (.Ok empty)
+  case function25 => exact fun _ _ _ => ok ()
+  case function26 => exact fun _ _ _ _ o _ _ f => ok (.Ok (some ⟨.new _,.new _,0#usize⟩),o,f)
+  case function28 => exact fun _ _ _ _ _ _ _ => ok ()
+  case function29 => exact ok ()
+  case function32 => exact fun _ eh _ => ok {eh with fde_count := 7#usize}
+  case function36 => exact fun _ _ => ok (.Ok (.new _))
+  case function37 => exact fun _ _ => ok (.Ok (.Full (.new _)))
+  case function38 => exact fun _ parts => if h : (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max then ok (.from _ h) else fail .panic
+  all_goals intros; exact fail .panic
 
 def names : bald_resolve_types.Resolution := by
   constructor
@@ -54,6 +78,42 @@ def FrameSourceOwn : Option (List Bool) := [0#u32,1#u32].mapM dropped
 /-- Whether the link gets a plan of the header, if it asks for one and if it does not. -/
 def FrameSectionPlan : Option (List Bool) := [true,false].mapM fun header =>
   match (parse_section header (.from [object] (by scalar_tac)) names (.from [.new _] (by scalar_tac)) ⟨0#u32,0#u32⟩ object ⟨true,false,true,false⟩).match with
+  | .ok (.Ok (_,_,_,proof)) => some proof.isSome
+  | _ => none
+
+/-- Where the `.eh_frame` input sections of two files are. -/
+def FrameOutputPlaces : Option (List (Nat × Nat)) :=
+  match (input_sections .alone (.from [.from [table,gone] (by scalar_tac),.from [gone,table] (by scalar_tac)] (by scalar_tac))).match with
+  | .ok v => some (v.val.map fun s => (s.file.val,s.section.val))
+  | _ => none
+
+def record : bald_eh_frame_collect.Rec := ⟨0#u32,24#u32,0#u32,27#u8,.Cie⟩
+
+/-- How many records two sections have. -/
+def FrameOutputCount : Option Nat :=
+  match (gather (.from [⟨0#u32,0#u32⟩,⟨0#u32,1#u32⟩] (by scalar_tac)) (.from [
+      .Ok (.from [record,record] (by scalar_tac),.new _,⟨false,false,false,false,false⟩,none),
+      .Ok (.from [record] (by scalar_tac),.new _,⟨false,false,false,false,false⟩,none)] (by scalar_tac)) false).match with
+  | .ok (.Ok g) => some g.records.val
+  | _ => none
+
+def header : bald_elf_abi.Shdr := by constructor <;> nothing
+
+/-- The size of an output section without records, whose one input has no terminator. -/
+def FrameOutputSize : Option Nat :=
+  match (describe .alone () (.from [{object with sections := .from [header] (by scalar_tac)}] (by scalar_tac)) (.from [⟨0#u32,0#u32⟩] (by scalar_tac)) ⟨true,false,false,false⟩ ⟨false,false,false,false,false⟩ none empty).match with
+  | .ok (.Ok (),eh) => some eh.size.val
+  | _ => none
+
+/-- What a link without inputs counts, as GNU ld and as LLD. Only the first plans the header. -/
+def FrameOutputPlan : Option (List Nat) := [false,true].mapM fun lld =>
+  match (collect_with_policy .alone () (.new _) names (.new _) ⟨lld,false,true,false⟩).match with
+  | .ok (.Ok eh) => some eh.fde_count.val
+  | _ => none
+
+/-- Whether a section gets a plan of the header, if the link tracks one and if it does not. -/
+def FrameSmallLinkTrack : Option (List Bool) := [true,false].mapM fun track =>
+  match (parse_tracked track (.from [object] (by scalar_tac)) names (.from [.new _] (by scalar_tac)) ⟨0#u32,0#u32⟩ object ⟨false,false,true,false⟩).match with
   | .ok (.Ok (_,_,_,proof)) => some proof.isSome
   | _ => none
 

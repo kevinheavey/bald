@@ -565,6 +565,20 @@ def count.default {Self Item : Type} (inst : rayon.iter.ParallelIterator Self It
   let items ← inst.drive i
   index items.all.length
 
+/-- The larger of two items, and the second if they are equal. -/
+def larger {Item : Type} (ord : core.cmp.Ord Item) (a b : Item) : Result Item := do
+  let order ← ord.cmp a b
+  ok (if order = .gt then a else b)
+
+def max.default {Self Item : Type} (inst : rayon.iter.ParallelIterator Self Item) (ord : core.cmp.Ord Item) (i : Self) :
+    Result (Option Item) := do
+  let items ← inst.drive i
+  match items.all with
+  | [] => ok none
+  | x :: xs => do
+    let most ← xs.foldlM (larger ord) x
+    ok (some most)
+
 def find_first.default {Self P Item : Type} (inst : rayon.iter.ParallelIterator Self Item)
     (fn : core.ops.function.Fn P Item Bool) (i : Self) (p : P) : Result (Option Item) := do
   let items ← inst.drive i

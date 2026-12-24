@@ -41,84 +41,79 @@ pub fn collect_with_policy<'link>(
     placements: &[&'link mut [Placement]],
     policy: bald_eh_frame_policy::Policy,
 ) -> Result<EhFrames> {
-    let sections: Vec<InputSectionId> = bald_parallel_write::par_flatten(
-        par,
-        par.iter(placements)
-            .enumerate()
-            .map(|(file_idx, pl)| {
-                pl.iter()
-                    .enumerate()
-                    .filter(|(_, placement)| placement.out_sec == EH_FRAME_SEC)
-                    .map(|(shndx, _)| InputSectionId::from_usize_unchecked(file_idx, shndx))
-                    .collect()
-            })
-            .collect(),
-    );
+    let sections = input_sections(par, placements);
     // LLD's `.eh_frame_hdr` reserves a row for every FDE and its writer drops
     // repeated addresses, so it needs no layout proof of distinct addresses:
     // only GNU tables track their FDE coordinates while parsing.
     let track = policy.header && !policy.lld;
     let parsed: Vec<Result<Parsed<'link>>> = par
         .iter(&sections)
-        .map(|&section| {
-            let obj = &files[section.file().index()];
-            let parsed = if track {
-                parse_section::<true>(files, resolution, placements, section, obj, policy)
-            } else {
-                parse_section::<false>(files, resolution, placements, section, obj, policy)
-            };
-            match parsed {
-                Err(_) if !policy.lld => {
-                    if policy.header && !policy.implied {
-                        diagnostics.warn(format_args!(
-                            "error in {}(.eh_frame); no .eh_frame_hdr table will be created",
-                            obj.name
-                        ));
-                    }
-                    let bytes = obj.section_bytes(section.section().index())?;
-                    Ok((
-                        vec![Rec {
-                            in_off: 0,
-                            len: u32::try_from(bytes.len())?,
-                            payload: CieIndex(0),
-                            pc_enc: 0,
-                            kind: RecKind::Cie,
-                        }],
-                        vec![CieKey { bytes, relocs: Vec::new(), opaque: Some(section) }],
-                        Found { opaque: true, ..Found::default() },
-                        None,
-                    ))
-                }
-                other => other.map_err(|e| context_error(e, format!("{}: bad .eh_frame", obj.name))),
-            }
-        })
+        .map(|&section| parse_input(track, diagnostics, files, resolution, placements, section, policy))
         .collect();
-    let parsed = parsed.into_iter().collect::<Result<Vec<_>>>()?;
-    let unsorted = (sections.iter().zip(&parsed))
-        .filter(|(_, (_, _, found, _))| found.unsorted)
-        .map(|(&section, _)| section)
-        .collect();
+    let Gathered { kept, records, unsorted, input, header } = gather(&sections, parsed, track)?;
+    let mut eh = if !bald_performance_policy::unwind::PRODUCTION.parallel_fragments(records) {
+        collect_serial(&sections, kept)?
+    } else {
+        collect_parallel(par, &sections, kept)?
+    };
+    describe(par, diagnostics, files, &sections, policy, input, header, &mut eh)?;
+    eh.unsorted = unsorted;
+    Ok(eh)
+}
+
+/// What the input sections have together.
+struct Gathered<'link> {
+    /// The records of each section.
+    kept: Vec<(Vec<Rec>, Vec<CieKey<'link>>)>,
+    /// Their number.
+    records: usize,
+    /// The sections whose relocations were out of order.
+    unsorted: Vec<InputSectionId>,
+    input: Found,
+    /// The plan of the header, if the link tracks it.
+    header: Option<Box<bald_eh_frame_policy::HeaderPlanBuilder>>,
+}
+
+fn gather<'link>(
+    sections: &[InputSectionId],
+    parsed: Vec<Result<Parsed<'link>>>,
+    track: bool,
+) -> Result<Gathered<'link>> {
     let mut header = track.then(Box::<bald_eh_frame_policy::HeaderPlanBuilder>::default);
     let mut input = Found::default();
-    let parsed: Vec<_> = parsed
-        .into_iter()
-        .map(|(recs, keys, found, proof)| {
-            input.cfi |= found.cfi;
-            input.relative |= found.relative;
-            input.opaque |= found.opaque;
-            input.empty_target |= found.empty_target;
-            if let Some(proof) = proof {
-                header.as_mut().unwrap().append((*proof).finish());
-            }
-            (recs, keys)
-        })
-        .collect();
-    let records: usize = parsed.iter().map(|(recs, _)| recs.len()).sum();
-    let mut eh = if !bald_performance_policy::unwind::PRODUCTION.parallel_fragments(records) {
-        collect_serial(&sections, parsed)?
-    } else {
-        collect_parallel(par, &sections, parsed)?
-    };
+    let mut unsorted = Vec::new();
+    let mut records = 0;
+    let mut kept = Vec::with_capacity(parsed.len());
+    for (&section, parsed) in sections.iter().zip(parsed) {
+        let (recs, keys, found, proof) = parsed?;
+        if found.unsorted {
+            unsorted.push(section);
+        }
+        input.cfi |= found.cfi;
+        input.relative |= found.relative;
+        input.opaque |= found.opaque;
+        input.empty_target |= found.empty_target;
+        if let (Some(header), Some(proof)) = (&mut header, proof) {
+            header.append((*proof).finish());
+        }
+        records += recs.len();
+        kept.push((recs, keys));
+    }
+    Ok(Gathered { kept, records, unsorted, input, header })
+}
+
+/// Everything about the output section but its records.
+#[expect(clippy::too_many_arguments)]
+fn describe(
+    par: &bald_par::Par,
+    diagnostics: &Diagnostics,
+    files: &[FileRef<'_>],
+    sections: &[InputSectionId],
+    policy: bald_eh_frame_policy::Policy,
+    input: Found,
+    header: Option<Box<bald_eh_frame_policy::HeaderPlanBuilder>>,
+    eh: &mut EhFrames,
+) -> Result<()> {
     if eh.size == 0
         && sections
             .iter()
@@ -128,7 +123,7 @@ pub fn collect_with_policy<'link>(
     }
     // One cold header per input section: read them in parallel.
     eh.input_align_power = par
-        .iter(&sections)
+        .iter(sections)
         .map(|section| {
             files[section.file().index()].sections[section.section().index()].sh_addralign.max(1).trailing_zeros() as u8
         })
@@ -141,19 +136,18 @@ pub fn collect_with_policy<'link>(
             .first()
             .map_or(bald_elf_types::SHT_PROGBITS, |s| files[s.file().index()].sections[s.section().index()].sh_type)
     };
-    eh.unsorted = unsorted;
     eh.header_implied = policy.implied;
     eh.input = bald_eh_frame_policy::input(usize::from(input.cfi), policy.lld);
     if input.opaque {
         eh.table = bald_eh_frame_policy::Table::Omit;
-    } else if track {
-        bald_eh_frame_plan::plan(diagnostics, &mut eh, *header.unwrap());
+    } else if let Some(header) = header {
+        bald_eh_frame_plan::plan(diagnostics, eh, *header);
     } else if policy.header {
         eh.count_estimated = true;
         eh.table = bald_eh_frame_policy::Table::Unique;
     }
     if input.relative {
-        bald_eh_frame_convert::prepare(files, &mut eh)?;
+        bald_eh_frame_convert::prepare(files, eh)?;
     }
     // The plan could not prove every FDE address distinct.
     let unproven = policy.header
@@ -168,7 +162,7 @@ pub fn collect_with_policy<'link>(
         eh.count_estimated = true;
         eh.table = bald_eh_frame_policy::Table::Unique;
     }
-    Ok(eh)
+    Ok(())
 }
 type FragmentBuffer = Vec<Frag>;
 // Inline the writer in the planner's scope. The proof captures the
@@ -345,7 +339,74 @@ fn collect_parallel<'link>(
         Ok(eh)
     })
 }
-/// Parse one .eh_frame section into records, in input order. Pure: touches
+/// The `.eh_frame` input sections of the link, in order.
+fn input_sections(par: &bald_par::Par, placements: &[&mut [Placement]]) -> Vec<InputSectionId> {
+    bald_parallel_write::par_flatten(
+        par,
+        par.into_iter(0..placements.len())
+            .map(|file| {
+                (placements[file].iter().enumerate())
+                    .filter(|(_, placement)| placement.out_sec == EH_FRAME_SEC)
+                    .map(|(shndx, _)| InputSectionId::from_usize_unchecked(file, shndx))
+                    .collect()
+            })
+            .collect(),
+    )
+}
+
+/// The records of one input section that stay. GNU ld keeps a section that it cannot parse whole.
+fn parse_input<'link>(
+    track: bool,
+    diagnostics: &Diagnostics,
+    files: &[FileRef<'link>],
+    resolution: &Resolution<'link>,
+    placements: &[&'link mut [Placement]],
+    section: InputSectionId,
+    policy: bald_eh_frame_policy::Policy,
+) -> Result<Parsed<'link>> {
+    let obj = files[section.file().index()];
+    match parse_tracked(track, files, resolution, placements, section, obj, policy) {
+        Err(_) if !policy.lld => whole_section(diagnostics, obj, section, policy),
+        other => other.map_err(|e| context_error(e, format!("{}: bad .eh_frame", obj.name))),
+    }
+}
+
+#[cold]
+fn whole_section<'link>(
+    diagnostics: &Diagnostics,
+    obj: &ObjectFile<'link>,
+    section: InputSectionId,
+    policy: bald_eh_frame_policy::Policy,
+) -> Result<Parsed<'link>> {
+    if policy.header && !policy.implied {
+        diagnostics.warn(format_args!("error in {}(.eh_frame); no .eh_frame_hdr table will be created", obj.name));
+    }
+    let bytes = obj.section_bytes(section.section().index())?;
+    Ok((
+        vec![Rec { in_off: 0, len: u32::try_from(bytes.len())?, payload: CieIndex(0), pc_enc: 0, kind: RecKind::Cie }],
+        vec![CieKey { bytes, relocs: Vec::new(), opaque: Some(section) }],
+        Found { opaque: true, ..Found::default() },
+        None,
+    ))
+}
+
+/// [`parse_section`], with the plan of the header if the link tracks it.
+fn parse_tracked<'link>(
+    track: bool,
+    files: &[FileRef<'link>],
+    resolution: &Resolution<'link>,
+    placements: &[&'link mut [Placement]],
+    section: InputSectionId,
+    obj: &ObjectFile<'link>,
+    policy: bald_eh_frame_policy::Policy,
+) -> Result<Parsed<'link>> {
+    if track {
+        return parse_section::<true>(files, resolution, placements, section, obj, policy);
+    }
+    parse_section::<false>(files, resolution, placements, section, obj, policy)
+}
+
+/// Parse one `.eh_frame` section into records, in input order. Pure: touches
 /// only this section, so sections can be parsed in parallel.
 fn parse_section<'link, const HEADER: bool>(
     files: &[FileRef<'link>],

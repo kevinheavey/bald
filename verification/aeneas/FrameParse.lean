@@ -84,6 +84,12 @@ theorem own (pos pointer : Std.U32) (h : pointer.val = pos.val+4) : bald_eh_fram
   have yes : (UScalar.cast .U64 pointer : Std.U64) ≤ field := by rw [UScalar.le_equiv,wide]; omega
   simp only [bald_eh_frame_runs.cies.owner,both,bind_ok,yes,ite_true]
 
+/-- The walk leaves what `found` says about broken order, converted pointers and sections kept whole. -/
+def Same (before after : Found) : Prop :=
+  after.unsorted = before.unsorted ∧ after.relative = before.relative ∧ after.opaque = before.opaque
+
+theorem Same.trans {a b c : Found} (x : Same a b) (y : Same b c) : Same a c := ⟨y.1.trans x.1,y.2.1.trans x.2.1,y.2.2.trans x.2.2⟩
+
 theorem round {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next at_ : Std.Usize} {k : Bool}
     {live live' : bald_eh_frame_runs.live.Last} (read : walk.step e = ok (.Ok (some s),e')) (names : s.id.val = s.start.val+4)
     (order : s.start.val+8 ≤ s.end.val) (small : s.end.val < 2^32-16)
@@ -96,7 +102,7 @@ theorem round {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next at_ 
     ∃ o' found' out', walk.records_loop.body inst watch input ctx fmt.elf32 fmt.big_endian fmt.first_global p.lld p.pic p.header p.implied
         data o found at_ out keys table near row live dropped e =
           ok (cont (o',found',s.end,out',keys,table,near,next,live',dropped || !k,e')) ∧
-      out'.val = out.val ++ (if k then [record s.start s.end c.key c.encoding .Fde] else []) := by
+      out'.val = out.val ++ (if k then [record s.start s.end c.key c.encoding .Fde] else []) ∧ Same found found' := by
   obtain ⟨elf32,big,glob⟩ := fmt
   obtain ⟨lld,pic,header,implied⟩ := p
   obtain ⟨start,stop,id⟩ := s
@@ -127,7 +133,7 @@ theorem round {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next at_ 
   cases verdict with
   | empty ext gone =>
     simp only [ext,gone,bind_ok,ite_true]
-    exact ⟨o,found,out,by simp,by simp⟩
+    exact ⟨o,found,out,by simp,by simp,rfl,rfl,rfl⟩
   | @target x r at_ k live' ext gone here named stays code =>
     obtain ⟨b,code⟩ := code
     have eight : Std.Usize.checked_add start 8#usize = some at_ := by
@@ -137,7 +143,7 @@ theorem round {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next at_ 
       | some z => rw [h] at sum; exact congrArg some (UScalar.eq_of_val_eq (by have : z.val = start.val+8 := sum.2.1; omega))
     simp only [ext,gone,bind_ok,Bool.false_eq_true,ite_false,eight,core.option.Option.ok_or_else,named,stays,uncurry_apply_pair]
     cases k with
-    | false => exact ⟨o,found,out,by simp,by simp⟩
+    | false => exact ⟨o,found,out,by simp,by simp,rfl,rfl,rfl⟩
     | true =>
       obtain ⟨o',tells⟩ := seen o ⟨at_,c.encoding,c.relative,some r,row,next,x⟩
       obtain ⟨out',push,is⟩ := pushed out (record start stop c.key c.encoding .Fde) room
@@ -145,7 +151,7 @@ theorem round {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next at_ 
       simp only [tells,push,ite_true]
       cases empty_ : found.empty_target <;> cases lld <;> cases header <;>
         simp only [code,bind_ok,uncurry_apply_pair,Bool.false_eq_true,ite_true,ite_false] <;>
-        exact ⟨_,_,_,by simp; exact ⟨rfl,rfl,rfl⟩,by simpa using is⟩
+        refine ⟨_,_,_,by simp; exact ⟨rfl,rfl,rfl⟩,by simpa using is,?_⟩ <;> exact ⟨rfl,rfl,rfl⟩
 
 open FrameGather (isFde)
 
@@ -176,7 +182,7 @@ theorem walked (seen : ∀ o x, ∃ o', watch.fde o ctx x = ok o') : ∀ {e : ba
         p.lld p.pic p.header p.implied found data at_ out keys table near row live dropped e = ok (.Ok (some w),o',found') ∧
       let all := out.val ++ kept c is
       let gone := dropped || is.any (!·.stays)
-      w.records.val = left gone all all ∧ w.keys.val = left gone all keys.val ∧ w.rows = rows := by
+      w.records.val = left gone all all ∧ w.keys.val = left gone all keys.val ∧ w.rows = rows ∧ Same found found' := by
   intro e row at_ last rows live is fdes
   induction fdes with
   | @done e e' at_ row live read =>
@@ -186,30 +192,30 @@ theorem walked (seen : ∀ o x, ∃ o', watch.fde o ctx x = ok o') : ∀ {e : ba
     cases dropped with
     | false =>
       have last : ∃ f, walk.records_loop.body inst watch input ctx fmt.elf32 fmt.big_endian fmt.first_global p.lld p.pic p.header p.implied
-          data o found at_ out keys table near row live false e = ok (done (.Ok (some ⟨out,keys,row⟩),o,f)) := by
+          data o found at_ out keys table near row live false e = ok (done (.Ok (some ⟨out,keys,row⟩),o,f)) ∧ Same found f := by
         simp only [walk.records_loop.body,read,bind_ok,uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch,order,ite_true,empty_,Bool.false_eq_true,ite_false]
-        exact ⟨_,rfl⟩
-      obtain ⟨f,last⟩ := last
-      exact ⟨⟨out,keys,row⟩,o,f,LoopRounds.last last,by simp [left,kept],by simp [left],rfl⟩
+        exact ⟨_,rfl,rfl,rfl,rfl⟩
+      obtain ⟨f,last,same⟩ := last
+      exact ⟨⟨out,keys,row⟩,o,f,LoopRounds.last last,by simp [left,kept],by simp [left],rfl,same⟩
     | true =>
       obtain ⟨rs,ks,run,a,b_⟩ := prune_exact (p := p) out keys one
       have last : ∃ f, walk.records_loop.body inst watch input ctx fmt.elf32 fmt.big_endian fmt.first_global p.lld p.pic p.header p.implied
-          data o found at_ out keys table near row live true e = ok (done (.Ok (some ⟨rs,ks,row⟩),o,f)) := by
+          data o found at_ out keys table near row live true e = ok (done (.Ok (some ⟨rs,ks,row⟩),o,f)) ∧ Same found f := by
         simp only [walk.records_loop.body,read,bind_ok,uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch,order,ite_true,empty_,run]
-        exact ⟨_,rfl⟩
-      obtain ⟨f,last⟩ := last
-      exact ⟨⟨rs,ks,row⟩,o,f,LoopRounds.last last,by simpa [kept] using a,by simpa [kept] using b_,rfl⟩
+        exact ⟨_,rfl,rfl,rfl,rfl⟩
+      obtain ⟨f,last,same⟩ := last
+      exact ⟨⟨rs,ks,row⟩,o,f,LoopRounds.last last,by simpa [kept] using a,by simpa [kept] using b_,rfl,same⟩
   | @more e e' at_ row live s next k live' is last rows read names order small inside fetch verdict _ ih =>
     intro ends o found out keys table near dropped first one room
     simp only [List.length_cons] at room
-    obtain ⟨o',found',out',run,is_⟩ := round (at_ := at_) read names order small inside fetch verdict seen o found out keys table near first dropped (by omega)
+    obtain ⟨o',found',out',run,is_,same⟩ := round (at_ := at_) read names order small inside fetch verdict seen o found out keys table near first dropped (by omega)
     have grown : out'.val.length ≤ out.val.length+1 := by rw [is_]; cases k <;> simp
-    obtain ⟨w,o2,found2,rest,a,b,c_⟩ := ih ends o' found' out' keys table near (dropped || !k) first one (by omega)
+    obtain ⟨w,o2,found2,rest,a,b,c_,same'⟩ := ih ends o' found' out' keys table near (dropped || !k) first one (by omega)
     have all : out'.val ++ kept c is = out.val ++ kept c (⟨s.start,s.end,k⟩ :: is) := by
       rw [is_]; cases k <;> simp [kept]
     have gone : (dropped || !k || is.any (!·.stays)) = (dropped || (⟨s.start,s.end,k⟩ :: is : List Item).any (!·.stays)) := by
       simp [Bool.or_assoc]
-    refine ⟨w,o2,found2,(LoopRounds.more run).trans rest,?_,?_,c_⟩
+    refine ⟨w,o2,found2,(LoopRounds.more run).trans rest,?_,?_,c_,same.trans same'⟩
     · rw [a,all,gone]
     · rw [b,all,gone]
 
@@ -223,7 +229,7 @@ structure Starts (inst : walk.Input I K) (input : I) (data : Slice Std.U8) (fmt 
   fetch : inst.prefetch input row = ok ()
   number : c.key = 0#u32
   /-- What it says about the code addresses of its FDEs. -/
-  encoding : ∀ b : Slice Std.U8, b.val = data.val.take stop.val → ∀ found, ∃ found', walk.pointers b fmt p found = ok (.Ok (c.encoding,c.relative),found')
+  encoding : ∀ b : Slice Std.U8, b.val = data.val.take stop.val → ∀ found, ∃ found', walk.pointers b fmt p found = ok (.Ok (c.encoding,c.relative),found') ∧ Same found found'
   key : inst.key input 0#usize stop 0#usize row = ok (.Ok key)
 
 /-- The record of the CIE. -/
@@ -235,7 +241,7 @@ theorem begins {key : K} {stop row : Std.Usize} {after e : bald_eh_frame_read.Re
       walk.records_loop.body inst watch input ctx fmt.elf32 fmt.big_endian fmt.first_global p.lld p.pic p.header p.implied
         data o found 0#usize (alloc.vec.Vec.new Rec) (alloc.vec.Vec.new K) ⟨[]⟩ ⟨none,none⟩ 0#usize none false e =
           ok (cont (o,found',stop,out,keys,table,near,row,none,false,after)) ∧
-      out.val = [cie c stop] ∧ keys.val = [key] ∧ near.first = some (0#u32,c) := by
+      out.val = [cie c stop] ∧ keys.val = [key] ∧ near.first = some (0#u32,c) ∧ Same found found' := by
   obtain ⟨small,within⟩ := starts.size
   have zero : core.convert.num.ptr_try_from_impls.TryFromU32Usize.try_from 0#usize = ok (.Ok 0#u32) := by
     obtain ⟨a,b⟩ := thin (v := 0#usize) (by simp)
@@ -249,7 +255,7 @@ theorem begins {key : K} {stop row : Std.Usize} {after e : bald_eh_frame_read.Re
       b.val = data.val.take stop.val := by
     obtain ⟨b,run,is,_⟩ := Straight.result (core.slice.index.SliceIndexRangeUsizeSlice.index.step_spec ⟨0#usize,stop⟩ data (by simp) (by simpa using within))
     exact ⟨b,run,by simpa [List.slice] using is⟩
-  obtain ⟨found',tells⟩ := starts.encoding b bytes found
+  obtain ⟨found',tells,same_⟩ := starts.encoding b bytes found
   obtain ⟨keys,push,ks⟩ := pushed (alloc.vec.Vec.new K) key (by simp)
   obtain ⟨out,push',rs⟩ := pushed (alloc.vec.Vec.new Rec) (cie c stop) (by simp)
   have none_ : alloc.vec.Vec.len (alloc.vec.Vec.new K) = 0#usize ∧ alloc.vec.Vec.len (alloc.vec.Vec.new Rec) = 0#usize := ⟨rfl,rfl⟩
@@ -275,7 +281,7 @@ theorem begins {key : K} {stop row : Std.Usize} {after e : bald_eh_frame_read.Re
       rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher (⟨[]⟩ : std.collections.hash.map.HashMap Std.U32 RecordIndex) 0#u32 0#u32 = ok (old,table) :=
     ⟨none,⟨[(0#u32,0#u32)]⟩,by simp only [std.collections.hash.map.HashMap.insert,std.collections.hash.map.search,bind_ok]⟩
   simp only [kind,bind_ok,same,push',insert,uncurry_apply_pair,bald_eh_frame_runs.cies.Near.add]
-  exact ⟨found',out,keys,table,⟨some (0#u32,⟨0#u32,enc,rel⟩),some (0#u32,⟨0#u32,enc,rel⟩)⟩,by simp,by simpa using rs,by simpa using ks,rfl⟩
+  exact ⟨found',out,keys,table,⟨some (0#u32,⟨0#u32,enc,rel⟩),some (0#u32,⟨0#u32,enc,rel⟩)⟩,by simp,by simpa using rs,by simpa using ks,rfl,same_⟩
 
 /-- **The collector gets the section's CIE and, in order, exactly the FDEs that stay**, and nothing if none of its FDEs stays. -/
 theorem parsed (seen : ∀ o x, ∃ o', watch.fde o ctx x = ok o') {key : K} {stop row last rows : Std.Usize} {after : bald_eh_frame_read.Records}
@@ -283,7 +289,7 @@ theorem parsed (seen : ∀ o x, ∃ o', watch.fde o ctx x = ok o') {key : K} {st
     (fdes : Fdes inst input data fmt p c after stop row none is last rows)
     (order : bald_eh_frame_runs.relocs.ordered_after inst.bald_eh_frame_runsrelocsOffsetsInst input rows last = ok true)
     (few : is.length < 4294967294) (o : O) (found : Found) :
-    ∃ w o' found', walk.records inst watch input ctx o fmt p found = ok (.Ok (some w),o',found') ∧ w.rows = rows ∧
+    ∃ w o' found', walk.records inst watch input ctx o fmt p found = ok (.Ok (some w),o',found') ∧ w.rows = rows ∧ Same found found' ∧
       if is ≠ [] ∧ kept c is = [] then w.records.val = [] ∧ w.keys.val = [] else w.records.val = cie c stop :: kept c is ∧ w.keys.val = [key] := by
   obtain ⟨e,made,read⟩ := starts.read
   obtain ⟨small,within⟩ := starts.size
@@ -296,8 +302,8 @@ theorem parsed (seen : ∀ o x, ∃ o', watch.fde o ctx x = ok o') {key : K} {st
   obtain ⟨b,add,wrap,_⟩ := Straight.plusSize a 1#usize (by simp at third; scalar_tac)
   have pure_ {α : Type} (x : α) : lift x = ok x := rfl
   have both := And.intro (And.intro add wrap) @pure_
-  obtain ⟨found1,out,keys,table,near,run,rs,ks,first⟩ := begins (watch := watch) (ctx := ctx) starts read o { found with cfi := found.cfi || g }
-  obtain ⟨w,o',found2,rest,x,y,z⟩ := walked seen fdes order o found1 out keys table near false first (by simp [ks]) (by simp [rs]; omega)
+  obtain ⟨found1,out,keys,table,near,run,rs,ks,first,same⟩ := begins (watch := watch) (ctx := ctx) starts read o { found with cfi := found.cfi || g }
+  obtain ⟨w,o',found2,rest,x,y,z,same'⟩ := walked seen fdes order o found1 out keys table near false first (by simp [ks]) (by simp [rs]; omega)
   have all : walk.records inst watch input ctx o fmt p found = ok (.Ok (some w),o',found2) := by
     have table_ : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default Std.U32 RecordIndex
         rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault = ok ⟨[]⟩ := rfl
@@ -307,7 +313,7 @@ theorem parsed (seen : ∀ o x, ∃ o', watch.fde o ctx x = ok o') {key : K} {st
     unfold walk.records_loop at rest ⊢
     refine Eq.trans (LoopRounds.more ?_) rest
     exact run
-  refine ⟨w,o',found2,all,z,?_⟩
+  refine ⟨w,o',found2,all,z,Same.trans same same',?_⟩
   have head : isFde (cie c stop) = false := by unfold cie record isFde; cases c.relative <;> rfl
   have rest_ : (∀ r ∈ cie c stop :: kept c is, isFde r = false) ↔ kept c is = [] := by
     refine ⟨fun h => ?_,fun h => by simp [h,head]⟩

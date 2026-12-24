@@ -143,7 +143,7 @@ theorem kind_exact (r : bald_elf_abi.Rela) : ∃ k, bald_eh_frame_collect.bald_e
 /-- This CIE's encoding, whatever the policy. -/
 theorem encoding (l : Slice Std.U8) (is : l.val.map (·.val) = LinkObjects.Cfi.cie) (big : Bool) (glob : Std.Usize)
     (p : bald_eh_frame_policy.Policy) (found : Found) :
-    ∃ found', walk.pointers (σ := Shipped) l ⟨false,big,glob⟩ p found = ok (.Ok (27#u8,false),found') := by
+    ∃ found', walk.pointers (σ := Shipped) l ⟨false,big,glob⟩ p found = ok (.Ok (27#u8,false),found') ∧ FrameParse.Same found found' := by
   have bytes : l.val = [20#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,1#u8,122#u8,82#u8,0#u8,1#u8,120#u8,16#u8,1#u8,27#u8,12#u8,7#u8,8#u8,144#u8,1#u8,0#u8,0#u8] := by
     refine List.map_injective_iff.mpr (fun a b h => UScalar.eq_of_val_eq h) (is.trans ?_)
     decide
@@ -160,7 +160,7 @@ theorem encoding (l : Slice Std.U8) (is : l.val.map (·.val) = LinkObjects.Cfi.c
   obtain ⟨lld,pic,header,implied⟩ := p
   have a : (27#u8 &&& 15#u8 : Std.U8) = ⟨11#8⟩ := by decide
   have b : (27#u8 &&& 112#u8 : Std.U8) = ⟨16#8⟩ := by decide
-  refine ⟨{ found with relative := found.relative || false },?_⟩
+  refine ⟨{ found with relative := found.relative || false },?_,rfl,by simp,rfl⟩
   cases lld <;> cases pic <;>
     simp [walk.pointers,bald_eh_frame_collect.bald_eh_frame_read.augmentation.fde_encoding,ForeignCalls.function9,scans,lift,a,b]
 
@@ -330,7 +330,7 @@ theorem records_exact {f : FileInfo} {ps : List Nat} (holds : EhFrame.Holds file
     (rows : List.Forall₂ (Row (LinkBytes.bytes file)) relas ps)
     (valid : LinkObjects.Cfi.valid (LinkBytes.bytes file) f s ps = true)
     (seen : ∀ o x, ∃ o', watch.fde o ctx x = ok o') (o : O) (found : Found) :
-    ∃ w o' found' is, walk.records (σ := Shipped) inst watch input ctx o ⟨false,false,glob⟩ p found = ok (.Ok (some w),o',found') ∧
+    ∃ w o' found' is, walk.records (σ := Shipped) inst watch input ctx o ⟨false,false,glob⟩ p found = ok (.Ok (some w),o',found') ∧ FrameParse.Same found found' ∧
       Told (LinkBytes.bytes file) f s dropped 24 ps is ∧ w.rows.val = relas.length ∧
       if FrameParse.kept ⟨0#u32,27#u8,false⟩ is = [] then w.records.val = [] ∧ w.keys.val = []
       else w.records.val = FrameParse.cie ⟨0#u32,27#u8,false⟩ 24#usize :: FrameParse.kept ⟨0#u32,27#u8,false⟩ is ∧ w.keys.val = [key] := by
@@ -374,11 +374,11 @@ theorem records_exact {f : FileInfo} {ps : List Nat} (holds : EhFrame.Holds file
         rw [is]
         exact (first_bytes holds 24 room).trans (beq_iff_eq.mp cie)) false glob p found
       key := asks.key }
-  obtain ⟨w,o',found',runs,rows_,holds_⟩ := FrameParse.parsed (watch := watch) (ctx := ctx) seen starts fdes_ (by
+  obtain ⟨w,o',found',runs,rows_,same,holds_⟩ := FrameParse.parsed (watch := watch) (ctx := ctx) seen starts fdes_ (by
     rw [ordered_same,FrameRelocs.ordered_exact asks.rows,List.drop_eq_nil_of_le (by simp; omega)]
     exact congrArg ok (decide_eq_true trivial)) (by omega) o found
   have more : is ≠ [] := by obtain ⟨_,_,rfl,_⟩ := told; simp
-  exact ⟨w,o',found',is,runs,told,by rw [rows_]; exact ends,by simpa [more] using holds_⟩
+  exact ⟨w,o',found',is,runs,same,told,by rw [rows_]; exact ends,by simpa [more] using holds_⟩
 
 #print axioms records_exact
 end FrameParsed

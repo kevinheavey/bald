@@ -1379,6 +1379,10 @@ What Aeneas says about the functions behind these assumptions, with the pin `3f1
   observer of the walk holds only what it changes and gets the rest through a shared borrow: Aeneas cannot give back a
   `&mut` of a struct that also holds the placements. `ObjectFile::section_name` uses a raw pointer, so `section_bytes` and
   `relas_for` stay foreign.
+- `collect_with_policy` translates, and `FrameSmallLink.small_link` proves it for links with fewer than 65,536 records. Its
+  loop over the parsed sections (`gather`) and the facts about the output section (`describe`) are their own functions,
+  because Aeneas cannot join branches in a closure that hold borrowed results. `whole_section` crashes Aeneas
+  ("ty_regions shouldn't be called on erased or body regions"). GNU ld alone reaches it, for a section that it cannot parse.
 - `write_run`: joins of borrows in `Renderer::new`, `Fields::store` and `Renderer::render`, and "Mutable borrows inside shared
   borrows are not supported yet" in `Fields::imported`. `write_eh_frame` has these and one of its own.
 - `sort_by_position`: mixed groups of types and traits.

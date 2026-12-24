@@ -75,6 +75,10 @@ theorem gives_range (par : Par) (r : core.ops.range.Range Std.Usize) :
     Gives rayon.range.IterUsize.Insts.RayonIterParallelIteratorUsize ⟨par,r⟩ (rayon.range.IterUsize.items r) :=
   ⟨_,rfl,of_all _ _⟩
 
+theorem gives_numbers (par : Par) (r : core.ops.range.Range Std.Usize) :
+    Gives (rayon.range.Iter.Insts.RayonIterParallelIterator Usize.Insts.RayonRangePrivateRangeInteger) ⟨par,r⟩
+      (rayon.range.IterUsize.items r) := ⟨_,rfl,of_all _ _⟩
+
 theorem gives_chunks (par : Par) (s : Slice α) (n : Std.Usize) :
     Gives (rayon.slice.chunks.Chunks.Insts.RayonIterParallelIteratorSharedDataSlice α) ⟨par,s,n⟩ (pieces n.val s) :=
   ⟨_,rfl,of_all _ _⟩

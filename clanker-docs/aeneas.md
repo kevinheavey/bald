@@ -1612,6 +1612,13 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `ObjectFile` returns for the section, that each relocation names a symbol with a section (`Sound`), and that the plan of the
   header (`Tracker::observe`) returns. Two functions stay foreign because such a section never reaches them:
   `sorted_relas` and `relocations_outside_records`.
+- [FrameOutput](../verification/aeneas/FrameOutput.lean) and [FrameSmallLink](../verification/aeneas/FrameSmallLink.lean)
+  check `collect_with_policy`, which calls `parse_section` for each input section in parallel. By `inputs`, these are the
+  sections that the layout placed in `.eh_frame`, in the order of the link. By `small_link`, if they have fewer than 65,536
+  records, it returns what `collect_serial` makes of the CIE and the kept FDEs of each, and `finds` gets these from
+  `parse_exact`. With 65,536 records or more Bald calls `collect_parallel`, which has no proof. Assumed: `par_flatten`
+  joins its lists, and `bald_eh_frame_plan::plan` leaves the records alone. A GNU link with `.eh_frame_hdr` also needs
+  `HeaderPlanBuilder::append` and `Tracker::finish` to return (the hypothesis `plan`). By `no_plan`, other links do not.
 - [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
   (`Frames.read`). By `reads`, they match one for one in each accepted section. By `link_live`, the FDEs that stay in all
   sections together are the reference's records whose code the link keeps, in the same order and with the same bytes.
