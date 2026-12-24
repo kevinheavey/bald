@@ -136,13 +136,13 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. [120](#proposed-streams) and [129](#proposed-streams) follow it now |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [120](#stream-120-stages-for-all-kinds) | One statement for each stage of the links that stream 118 added, tested on what Bald returns | Now |
+| [124](#stream-124-dynamic-tables) | The dynamic tables that Bald writes say what the claim about whole links asks for | Now |
 | [125](#stream-125-layout-for-all-kinds) | Bald lays out every kind of x86-64 output as the claim asks | Now |
 | [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 | [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
 | [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
-| [124](#proposed-streams) | Prove Bald's dynamic tables | Approved. It starts when 120 has pushed its statement |
 | [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
 
 Streams 10 and 11 join
@@ -2235,6 +2235,26 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
 4. The functions in the table above, first with rewrites that cost nothing.
 5. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
+
+## Stream 124: dynamic tables
+
+The tables that Bald writes for the loader (dynamic symbols and strings, hash tables, symbol versions, the dynamic section) say what
+[the claim](link-claim.md) asks for.
+
+- **Stated and tested:** `TablesClaim` in [TablesStage](../verification/TablesStage.lean). [What it says, what it takes from other stages and how it was
+  tested](claim-stages.md#dynamic-tables). It is proved that it delivers what [the join](claim-stages.md#the-join) asks of this stream
+  ([TablesStageProofs](../verification/TablesStageProofs.lean)), from hypotheses about the other stages.
+- **Proved about Bald's Rust:** only what earlier streams did: [the hash of a name](dyn-index.md), [the order of the exports by bucket and the lookup
+  in a library's table](aeneas.md#small-crates-from-one-catalog), and `par_copy`.
+
+**Next**
+- 120 checks that the statement fits the join. That `LoadedTables.read` and `View.read` find the same tags and versions is not proved.
+- Try the translation of all writers and list what Aeneas rejects. Then prove `write_hash_tables` and `write_version_tables` in `bald-output-dyn-meta`,
+  the choice of tags in `bald-output-dyn-tables`, and the rows in `bald-output-dyn-symbols`.
+
+**For stream 129.** Three differences between the reference and Bald, where GNU ld 2.42 does what Bald does:
+- With `-Bsymbolic-functions` or a dynamic list, a shared object calls its own exported indirect function through a JUMP_SLOT with its name. The reference binds it to the file.
+- Seeds 2001 and 2547 of `system_link_meaning_random.py`: `--export-dynamic-symbol` for a function that a library also defines, and `-Bsymbolic-functions` with a tentative definition.
 
 ## Stream 125: layout for all kinds
 
