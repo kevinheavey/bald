@@ -34,6 +34,9 @@ signatures in the cache do (`bald-elf-replace-winners/src/nameless.rs`): an
 edited object's copy is dropped where an unchanged object before it has the
 group. If the copy to keep is an unchanged object's that the image leaves out,
 or a patch has laid out one that may share the group, the link runs in full.
+So it does where one of several objects edited together gains a group that
+another has: the signatures are the full link's, and would not tell a later
+patch that the object had it.
 
 **An entry with a priority keeps its place** (`.init_array.00200`, also the
 module constructors of GCC's ASan, TSan and `--coverage`). A full link orders

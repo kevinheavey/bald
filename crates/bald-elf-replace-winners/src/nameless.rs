@@ -65,6 +65,11 @@ pub fn settle(order: &Order<'_, '_, '_, '_>, changed: &mut [Changed<'_>], asked:
     if wanted.is_empty() && gone.is_empty() {
         return Ok(());
     }
+    let holders = |name: &[u8]| {
+        let groups = asked.iter().map(|&k| &changed[k].object.groups);
+        groups.filter(|groups| groups.iter().any(|group| group.comdat && group.signature == name)).count()
+    };
+    let several: FxHashSet<&[u8]> = has.iter().flatten().copied().filter(|name| holders(name) > 1).collect();
     let sharers = sharers(par, shelf, changed, (&wanted, &gone))?;
     for ((&k, has), (all, gone)) in asked.iter().zip(&has).zip(&had) {
         let place = |sharer: &Sharer| order.before(&sharer.key, &changed[k].key).ok_or(UNKNOWN);
@@ -78,7 +83,10 @@ pub fn settle(order: &Order<'_, '_, '_, '_>, changed: &mut [Changed<'_>], asked:
         let mut beaten = Vec::new();
         for &name in has {
             let shared = sharers.get(&key(name)).map_or(&[][..], Vec::as_slice);
-            if shared.is_empty() {
+            // Of two edited objects one keeps the group. If that gained it
+            // now, no record would say so when another edit takes it away.
+            let gained = !all.contains(&key(name));
+            if shared.is_empty() && !(gained && several.contains(name)) {
                 continue;
             }
             // One a patch laid out may have come to share the group since.
@@ -86,7 +94,7 @@ pub fn settle(order: &Order<'_, '_, '_, '_>, changed: &mut [Changed<'_>], asked:
             let first = first.collect::<Result<Vec<_>, &str>>()?;
             if first.contains(&(true, true)) {
                 beaten.push(name.to_vec());
-            } else if !all.contains(&key(name)) || first.iter().any(|&(recorded, _)| !recorded) {
+            } else if gained || first.iter().any(|&(recorded, _)| !recorded) {
                 return Err(UNKNOWN.into());
             }
         }

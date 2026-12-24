@@ -187,6 +187,10 @@ fn an_initializer_that_objects_share_runs_once() {
     h.step("c", &once("c", 6), "patch");
     h.step("d", &unit("d", 1, 0, 7), "replace");
     h.step("a", &unit("a", 0, 0, 8), "full");
+    // One gains it as another that has it is edited too, and loses it.
+    h.t.pie("a.c", &once("a", 10));
+    h.step("c", &once("c", 10), "full");
+    h.step("a", &unit("a", 0, 0, 11), "full");
 }
 
 /// The loader moves a name with the image if the name is a section's.
