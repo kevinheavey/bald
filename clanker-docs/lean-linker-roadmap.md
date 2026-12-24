@@ -104,7 +104,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9, 73 and 108 found | Finished |
 | [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Finished |
 | [115](#stream-115-differences-in-balds-dynamic-names) | Fix Bald's dynamic symbols where streams 74 and 114 found differences | Finished |
-| [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Now |
+| [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Finished |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -1461,14 +1461,15 @@ In the comparison, one difference is left. A GNU ld that writes DT_RPATH by defa
 
 ## Stream 116: a faster Lean checker
 
-[All seven Mold workloads](translation-validation.md#the-seven-mold-workloads) are checked within 16 GB, the largest with 17 million
+**Finished.** [All seven Mold workloads](translation-validation.md#the-seven-mold-workloads) are checked within 16 GB, the largest with 17 million
 references in 380 s. The checks of symbols, debug information and `--emit-relocs` records
-[work with `--icf`](link-debug-check.md) again. A debug link of Bald takes 117 s and 7 GB instead of 260 s and 12.7 GB.
+[work with `--icf`](link-debug-check.md#folded-functions) again. A debug link of Bald takes 117 s and 7 GB instead of 260 s and 12.7 GB.
+Most options that Lean had stopped supporting work again, and [the document](translation-validation.md#what-is-no-longer-rejected) lists the rest.
 
-**Next**
-- The options that Lean [no longer supports](translation-validation.md#what-is-no-longer-rejected), most common first.
+**Left open**
 - Comparing in parallel takes three times the processor time of comparing in turn, as all tasks count references to the same objects.
 - [Replays of recorded links](link-capture.md) keep all inputs in memory, so the debug builds of Firefox and Clang do not fit there.
+- zstd debug sections need a decompressor in Lean.
 
 ## Not planned
 
