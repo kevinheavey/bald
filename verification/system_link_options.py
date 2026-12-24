@@ -297,6 +297,41 @@ def resolvers(bench):
             require(("JUMP_SLO" in text) != (bound and lld), (option, who, mode, text))
 
 
+def describing(bench):
+    """A section with SHF_LINK_ORDER leaves with the group of the section that it describes, and so does one that describes it."""
+    where = Path("describing")
+    where.mkdir()
+    group = '.section .text.g,"axG",@progbits,grp,comdat\n'
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    files = {
+        "first": group+".globl g\n.type g,@function\ng: ret\n",
+        "second": group+""".Lg: ret
+            .section .text.near,"axo",@progbits,.text.g
+            .globl value
+            .type value,@function
+            value: mov $3,%eax
+            ret
+            .section .text.far,"axo",@progbits,.text.near
+            .globl far
+            .type far,@function
+            far: ret
+            """,
+        "other": ".text\n.weak value\n.type value,@function\nvalue: mov $2,%eax\nret\n"}
+    for name, text in files.items():
+        run("as", "-o", where/f"{name}.o", source=text+note)
+    run("gcc", "-xc", "-c", "-", "-o", where/"main.o", source="int value(void); int main(void) { return value(); }\n")
+    first, second, other = (where/f"{name}.o" for name in files)
+    for who in ("reference", "bald"):
+        out = where/who
+        for inputs, value in ([first, second, other], 2), ([second, first, other], 3):
+            bench.link(who, out, where/"main.o", *inputs)
+            code = subprocess.run([out.resolve()]).returncode
+            require(code == value, (who, inputs, code))
+        run(bench.linkers[who], "-shared", first, second, other, "-o", out)
+        names = {r.split()[-1]: r.split()[-2] for r in run("nm", "-D", out).splitlines()}
+        require(names.get("value") == "W" and "far" not in names, (who, names))
+
+
 def unloaded(bench):
     """Hidden names, tool notes and metadata behind the loaded image."""
     where = Path("unloaded")
@@ -793,7 +828,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

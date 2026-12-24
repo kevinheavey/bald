@@ -86,7 +86,7 @@ structure ObjectFile where
   flags : Nat
   sections : Array Contribution
   symbols : Array InputSymbol
-  /-- Groups with GRP_COMDAT compete by signature. -/
+  /-- Groups with GRP_COMDAT compete by signature. A section that describes a member counts as one. -/
   comdats : List Comdat
   /-- Every SHT_GROUP is kept or collected as a unit. -/
   groups : List (List Nat)
@@ -215,6 +215,15 @@ private def readSymbol' (m : Machine) (sections : Array Contribution) (i : Nat) 
   -- A section symbol takes the place of its section.
   return ⟨name,s.binding,s.kind,s.other%4,place,s.value,s.size,s.other/4*4⟩
 
+/-- Sections with SHF_LINK_ORDER: their numbers, and those of the sections that they describe. -/
+def linkedSections (sections : List Section) : List (Nat × Nat) :=
+  sections.zipIdx.filterMap fun (s,i) => if s.flags &&& 0x80 != 0 then some (i,s.link) else none
+
+/-- A section that describes a member of a group goes with it. LLD refuses the link instead, and GNU ld exports a
+definition in such a section with a meaningless address, or refuses a reference to it. -/
+def follow (links : List (Nat × Nat)) (members : List Nat) : List Nat :=
+  links.foldl (fun ms (i,owner) => if ms.contains owner then ms++[i] else ms) members
+
 /-- Read an object. The path is added later. -/
 def ObjectFile.decode (b : ByteArray) : Result ObjectFile := do
   let some machine := Machine.ofFile b | throw "unsupported ELF machine"
@@ -226,7 +235,7 @@ def ObjectFile.decode (b : ByteArray) : Result ObjectFile := do
   if sections.any (·.name.startsWith ".gnu.lto_") then
     -- A fat object also has ordinary code. Only slim ones need the compiler.
     require (!symbols.any fun s => s.name == "__gnu_lto_slim") "LTO input needs compiling first"
-  let mut comdats := []
+  let mut comdats : List Comdat := []
   let mut groups := []
   for s in f.sections do
     if s.kind != 17 then continue
@@ -254,7 +263,9 @@ def ObjectFile.decode (b : ByteArray) : Result ObjectFile := do
   let execStack := match sections.find? (·.name == ".note.GNU-stack") with
     | some s => s.code
     | none => false
-  return ⟨"",machine,machine.format.flags b,sections,symbols,comdats.reverse,groups,features,markers,execStack,b,#[],false⟩
+  let links := linkedSections f.sections.toList
+  let competing := comdats.reverse.map fun g => {g with members := follow links g.members}
+  return ⟨"",machine,machine.format.flags b,sections,symbols,competing,groups,features,markers,execStack,b,#[],false⟩
 
 def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile :=
   label path ((decode b).map fun f => {f with path, bytes := b})

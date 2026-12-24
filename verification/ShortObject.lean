@@ -158,12 +158,21 @@ def readRelocs (b : ByteArray) (sections : Array Section) (s : Nat) : List Reloc
       readCompact b (head / 4 % 2 == 1) (head % 4) (head/8) p 0 0 0 0
     else []
 
+/-- Sections that only describe another one, flag SHF_LINK_ORDER: their numbers, and those of the sections they describe. -/
+def describing (sections : Array Section) : List (Nat × Nat) :=
+  sections.toList.zipIdx.filterMap fun (s,i) => if s.flags &&& 0x80 != 0 then some (i,s.link) else none
+
+/-- A section that describes a member of a group belongs to it too. -/
+def withThose (links : List (Nat × Nat)) (members : List Nat) : List Nat :=
+  links.foldl (fun ms (i,owner) => if ms.contains owner then ms++[i] else ms) members
+
 /-- A group is named after its symbol. A symbol without a name stands for that of its section. -/
 def readGroups (b : ByteArray) (sections : Array Section) (symbols : Array Symbol) : List (List Nat × List Nat) :=
+  let links := describing sections
   (sections.toList.filter fun t => t.kind == 17 && num b t.offset 4 % 2 == 1).map fun t =>
     let s := symbols[t.info]!
     (if s.name = [] then sections[s.place]!.name else s.name,
-      (List.range (t.size/4-1)).map fun i => num b (t.offset+4+4*i) 4)
+      withThose links ((List.range (t.size/4-1)).map fun i => num b (t.offset+4+4*i) 4))
 
 def readObject (b : ByteArray) (member : Bool) : Object :=
   let sections := readSections b
