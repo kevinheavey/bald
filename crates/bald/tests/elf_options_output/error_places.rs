@@ -57,3 +57,14 @@ fn damaged_bitcode_is_named() {
         }
     }
 }
+
+/// Only one input need disagree with `-m`: it is the one to name.
+#[test]
+fn an_input_the_emulation_rules_out_is_named() {
+    let Some(t) = TestDir::x86_64() else { return };
+    compile(&t, "cc", "start", "void _start(void) {}\n", &[]);
+    for flavor in ["ld.lld", "ld.bfd"] {
+        let stderr = refused(&t, flavor, &["-m", "elf_i386", "start.o"]);
+        assert!(stderr.contains("the -m emulation names X86, but start.o is X86_64"), "{stderr}");
+    }
+}

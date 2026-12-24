@@ -148,15 +148,21 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         // When only the byte order differs, say so, as GNU ld does ("compiled
         // for a big endian system and target is little endian").
         let order = |big: bool| if big { "big-endian" } else { "little-endian" };
+        // The input `arch` came from.
+        let object = files.iter().find(|f| Arch::from_ident(f.e_machine, f.elf32, f.big_endian).is_some());
+        let input = object.map(|f| f.name).or_else(|| {
+            dsos.iter().find(|d| Arch::from_ident(d.e_machine, d.elf32, d.big_endian).is_some()).map(|d| &*d.name)
+        });
+        let input = input.unwrap_or("an archive member");
         return Err(bald_error::invalid_invocation(
             if (want.e_machine(), want.is_32bit()) == (arch.e_machine(), arch.is_32bit()) {
                 format!(
-                    "the -m emulation names {want:?}, a {} target, but the inputs are {} ({arch:?})",
+                    "the -m emulation names {want:?}, a {} target, but {input} is {} ({arch:?})",
                     order(want.big_endian()),
                     order(arch.big_endian()),
                 )
             } else {
-                format!("the -m emulation names {want:?}, but the inputs are {arch:?}")
+                format!("the -m emulation names {want:?}, but {input} is {arch:?}")
             },
         ));
     }
