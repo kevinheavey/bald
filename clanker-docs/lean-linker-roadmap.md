@@ -453,8 +453,14 @@ given. Stream 85 should prove the first three:
 `.eh_frame`. They leave open the functions that build symbol table rows, and `linker_value`, which reads a table of names.
 [GlobalStage](../verification/aeneas/GlobalStage.lean) also takes these as given:
 
-- `Assigned`: the driver calls `resolve_general` once for each global and copies its value to the symbols of each file.
-  Before that, `prepare_globals` gives each COMMON symbol in the table `commons` the address of its place.
+- `Assigned`: each symbol of a file has the value that `resolve_general` gives its global, unless section GC swept the global.
+  `GlobalStage.assigned` derives this from the following, which is about code that Aeneas does not translate. `collect_global_records` calls
+  `resolve_general` once for each global that is not swept, with its old value, and changes no other value (`Driven`).
+  [A control check](../verification/aeneas/control/GlobalRecordInputs.lean) covers this loop, but no theorem joins the two.
+  `SymbolLayout::values` then finds a value by the number of the global. Before the loop, `prepare_globals` gives each COMMON symbol
+  in the table `commons` the address of its place. Stream 85.
+- `Live`: section GC sweeps no global that a field or the entry uses. It holds because the definition of such a name lies in a section
+  that is kept. Stage 82 should prove it about `gc_dead_globals`.
 - `Interned`: no two globals share a name, and each symbol of a file has the global of its name. Stream 81.
 - `Numbered`: section numbers fit in 32 bits, no two sections with contents share a new number (`Moved.own`), and the
   reference defines no name of `commons` in an input section. Stream 83.
