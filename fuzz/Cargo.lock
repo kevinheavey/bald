@@ -2328,6 +2328,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-input-cache-image"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-input-cache-format",
+ "bald-input-cache-records",
+ "bytemuck",
+]
+
+[[package]]
 name = "bald-input-cache-index"
 version = "2.1.0"
 dependencies = [
@@ -2501,7 +2511,6 @@ name = "bald-input-cache-store"
 version = "9.0.0"
 dependencies = [
  "bald-atomic-write",
- "bald-binary-read",
  "bald-cache-gc-codec",
  "bald-cache-output-identity",
  "bald-chroot",
@@ -2510,6 +2519,7 @@ dependencies = [
  "bald-input-cache-check",
  "bald-input-cache-fingerprint",
  "bald-input-cache-format",
+ "bald-input-cache-image",
  "bald-input-cache-io",
  "bald-input-cache-lookup",
  "bald-input-cache-merge-scan",
@@ -2529,7 +2539,6 @@ dependencies = [
  "bald-output-stage",
  "bald-output-stat",
  "bald-par",
- "bytemuck",
  "memmap2",
 ]
 

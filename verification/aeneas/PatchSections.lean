@@ -3,7 +3,7 @@ import PatchWrite
 /-! What a patch blob keeps of each section, and the writer's loop over the sections. -/
 open Aeneas Aeneas.Std Result
 namespace PatchSections
-open CacheImage CacheFields CacheWrites CacheEncode PatchRows PatchTables PatchWrite bald_input_cache_fingerprint
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchRows PatchTables PatchWrite bald_input_cache_fingerprint
 set_option linter.unusedSimpArgs false
 
 abbrev Section := bald_input_fingerprint.SecFp

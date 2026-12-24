@@ -3,27 +3,8 @@ import PatchSnapshots
 /-! The plan of a patch blob: what holds once it is made. -/
 open Aeneas Aeneas.Std Result
 namespace PatchLayout
-open CacheImage CacheFields CacheWrites CacheEncode PatchRows PatchTables PatchWrite PatchSections PatchSnapshots bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchRows PatchTables PatchWrite PatchSections PatchSnapshots bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
 set_option linter.unusedSimpArgs false
-
-/-- A run that gave a value went through each `?` with one. -/
-theorem went {α β : Type} {o : Option α} {K : core.ops.control_flow.ControlFlow (Option Never) α → Result (Option β)} {y : β}
-    (run : (core.option.Try.branch o >>= K) = ok (some y)) (stop : K (.Break none) = ok none) : ∃ v, o = some v ∧ K (.Continue v) = ok (some y) := by
-  cases o with
-  | none => rw [none_try,bind_tc_ok,stop] at run; simp at run
-  | some v => exact ⟨v,rfl,by rwa [some_try,bind_tc_ok] at run⟩
-
-theorem sum_exact {a b c : Std.Usize} (h : Std.Usize.checked_add a b = some c) : c.val = a.val + b.val := by
-  have spec := Std.Usize.checked_add_bv_spec a b
-  rw [h] at spec; exact spec.2.1
-theorem product_exact {a b c : Std.Usize} (h : Std.Usize.checked_mul a b = some c) : c.val = a.val * b.val := by
-  have spec := Std.Usize.checked_mul_bv_spec a b
-  rw [h] at spec; exact spec.2.1
-theorem next_exact {a c : Std.Usize} (h : Std.Usize.checked_next_multiple_of a 8#usize = some c) : c.val = up a.val := by
-  have spec := UScalar.checked_next_multiple_of_spec a 8#usize
-  have h : UScalar.checked_next_multiple_of a 8#usize = some c := h
-  rw [h] at spec
-  exact spec.2.trans (by simp [UScalar.roundUp,up,Nat.mul_comm])
 
 theorem took {β : Type} {k n : Std.Usize} {K : Option Std.Usize × Std.Usize → Result (Option β)} {y : β}
     (run : (PatchBlobLayout.new.take k n >>= K) = ok (some y)) (stop : K (none,k) = ok none) : ∃ e, e.val = k.val + n.val ∧ K (some k,e) = ok (some y) := by

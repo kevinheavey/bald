@@ -3,7 +3,7 @@ import PatchFront
 /-! **What a patch blob stores of its input**, and that its reader gets that back. -/
 open Aeneas Aeneas.Std Result
 namespace PatchSaved
-open CacheImage CacheFields CacheWrites CacheEncode PatchHead PatchRows PatchTables PatchWrite PatchSections PatchSnapshots PatchLayout PatchCounts PatchJobs PatchPlan PatchFront
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchHead PatchRows PatchTables PatchWrite PatchSections PatchSnapshots PatchLayout PatchCounts PatchJobs PatchPlan PatchFront
 open bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ]
@@ -74,11 +74,6 @@ theorem in_order (i : Input σ) : let t := tablesOf i
   refine ⟨?_,up_le _,rfl,rfl,up_le _,up_le _,up_le _,rfl,rfl,rfl,?_,finish_le _ _⟩
   · rw [← flags_length (recordsAt i) i]; exact up_le _
   · rw [stop_up]; exact up_le _
-
-theorem get_to {T : Type} (s : Slice T) (n : Std.Usize) (i : n ≤ s.length) :
-    ∃ r, core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice T) s ⟨n⟩ = ok (some r) ∧ r.val = s.val.take n.val := by
-  simp only [core.slice.Slice.get,core.slice.index.SliceIndexRangeToUsizeSlice.get,i,ite_true]
-  exact ⟨_,rfl,by simp [List.slice]⟩
 
 theorem symbols_taken {i : Input σ} {h : PatchBlobHeader} (head : Heads i h) :
     ∃ s : Slice Std.U32, core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice Std.U32) (alloc.vec.Vec.deref i.fingerprint.sym_sizes) ⟨h.symbol_size_count⟩ = ok (some s) ∧

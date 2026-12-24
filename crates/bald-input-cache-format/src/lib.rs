@@ -348,16 +348,15 @@ impl CacheHeader {
 /// Write the notes check of `data`, a whole cache image with its notes in
 /// place.
 pub fn seal_notes(data: &mut [u8]) -> Option<()> {
-    seal_notes_with(data, |_, field, bytes| field.copy_from_slice(bytes))
+    let patch = notes_seal(data)?;
+    data.get_mut(patch.offset()..patch.offset() + 4)?.copy_from_slice(patch.bytes());
+    Some(())
 }
 
-/// Write the notes check through the caller's mapped store operation.
-#[inline]
-pub fn seal_notes_with(data: &mut [u8], store: impl FnOnce(usize, &mut [u8], &[u8])) -> Option<()> {
+/// The notes check of `data`, for a caller that stores it itself.
+pub fn notes_seal(data: &[u8]) -> Option<CacheHeaderPatch<4>> {
     let (offset, len) = CacheHeader::notes_span(data)?;
-    let patch = CacheHeader::notes_check_patch(data.get(offset..offset.checked_add(len)?)?);
-    store(patch.offset(), data.get_mut(patch.offset()..patch.offset() + 4)?, patch.bytes());
-    Some(())
+    Some(CacheHeader::notes_check_patch(data.get(offset..offset.checked_add(len)?)?))
 }
 
 pub struct CacheHeaderPatch<const N: usize> {

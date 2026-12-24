@@ -2,6 +2,7 @@ use bald_cache_gc_codec::{GcPreEncodePlan, GcPreParts};
 use bald_cache_output_identity::{CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
 use bald_input_cache_fingerprint::decode_patch_blob;
 use bald_input_cache_format::{CacheEntryRecord, CacheHeader, CachedTables, Key, MergeScanSec};
+use bald_input_cache_image::{Encoded, fill, patch_check, place, range_mut, write_entries};
 use bald_input_cache_io::output_digest::{confirm, seal, take};
 use bald_input_cache_io::time_now;
 use bald_input_cache_io::{
@@ -24,7 +25,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 mod parallel;
 mod refresh;
-use bald_input_cache_types::layout::{CacheLayout, cache_range_mut};
 use parallel::parallel_map;
 
 /// Settle a full link's output and note its identity while the build system
@@ -327,17 +327,8 @@ const FOREGROUND_HASH_LIMIT: usize = 4 << 20;
 /// hashes for the first patch: more is left to that patch's proofs.
 const FOREGROUND_MEMBER_BYTES: usize = 64 << 20;
 struct EntryPlan<'r, 'link> {
-    meta: usize,
-    sig: usize,
-    seclens: usize,
-    gc: usize,
-    gc_len: usize,
-    gc_plan: Option<GcPreEncodePlan<'link>>,
-    mergescan: usize,
-    mergescan_len: usize,
-    mergescan_plan: MergeScanEncodePlan<'r, 'link>,
-    patch: usize,
-    patch_len: usize,
+    gc: Option<GcPreEncodePlan<'link>>,
+    mergescan: MergeScanEncodePlan<'r, 'link>,
 }
 
 fn try_persist(
@@ -421,12 +412,6 @@ fn try_persist(
     let geometry = OutputGeometry { incremental, slots: output_metadata.text_slots(), symtab_off, dynsym_off };
     let paths_off =
         CacheHeader::data_offset(count).ok_or_else(|| std::io::Error::other("cache entry table size overflow"))?;
-    let paths_len = records.iter().try_fold(0usize, |total, record| {
-        total.checked_add(record.path.len()).ok_or_else(|| std::io::Error::other("cache path table size overflow"))
-    })?;
-    let mut layout = CacheLayout::new(paths_off);
-    layout.take(paths_len)?;
-    layout.align(align_of::<GsymMeta>())?;
     let archives = bald_elf_archive_patch::ArchiveInputs::new(&notes, &records);
     // Large stable inputs can retain a digest; do not rehash them merely to share a stat.
     let memo = bald_input_cache_types::note_hash::HashMemo::<{ 64 << 10 }>::new(&notes);
@@ -561,50 +546,28 @@ fn try_persist(
     if let Some(shared) = shared {
         shared.publish();
     }
-    let mut plans = Vec::with_capacity(count);
-    for (r, blob) in records.iter().zip(&blobs) {
-        let meta = layout.take(std::mem::size_of_val(r.meta))?;
-        let sig = layout.take(std::mem::size_of_val(r.sig))?;
-        let seclens = layout.take(std::mem::size_of_val(r.seclens))?;
-        layout.align(8)?;
-        let gc_plan = r
-            .gcpre
-            .map(|parts| parts.encode_plan().ok_or_else(|| std::io::Error::other("invalid GC cache record layout")))
-            .transpose()?;
-        let gc_len = gc_plan.map_or(0, |plan| plan.encoded_len());
-        let gc = layout.take(gc_len)?;
-        layout.align(8)?;
-        let mergescan_plan = MergeScanEncodePlan::new(&r.mergescan)
-            .ok_or_else(|| std::io::Error::other("invalid merge-scan cache record layout"))?;
-        let mergescan_len = mergescan_plan.encoded_len();
-        let mergescan = layout.take(mergescan_len)?;
-        layout.align(8)?;
-        let patch_len = blob.as_ref().map_or(0, Prepared::encoded_len);
-        let patch = layout.take(patch_len)?;
-        plans.push(EntryPlan {
-            meta,
-            sig,
-            seclens,
-            gc,
-            gc_len,
-            gc_plan,
-            mergescan,
-            mergescan_len,
-            mergescan_plan,
-            patch,
-            patch_len,
-        });
-        layout.align(8)?;
-    }
-    let notes_off = layout.position();
+    let mut each_blob = blobs.iter();
+    let (rows, notes_off) = place(&records, paths_off, |r| {
+        let gc = match r.gcpre {
+            Some(parts) => Some(parts.encode_plan()?),
+            None => None,
+        };
+        let mergescan = MergeScanEncodePlan::new(&r.mergescan)?;
+        Some(Encoded {
+            gc: gc.map_or(0, |plan| plan.encoded_len()),
+            mergescan: mergescan.encoded_len(),
+            patch: each_blob.next()?.as_ref().map_or(0, Prepared::encoded_len),
+            plan: EntryPlan { gc, mergescan },
+        })
+    })
+    .ok_or_else(|| std::io::Error::other("invalid cache record layout"))?;
     let notes_len = cache_notes_encoded_len(
         notes.iter().map(|note| note.path.as_str()),
         misses.iter().map(String::as_str),
         direct_inputs.iter().copied(),
     )
     .ok_or_else(|| std::io::Error::other("cache notes size overflow"))?;
-    layout.take(notes_len)?;
-    let total = layout.position();
+    let total = notes_off.checked_add(notes_len).ok_or_else(|| std::io::Error::other("cache size overflow"))?;
     let output = out_stat.map(|captured| captured.0).unwrap_or_default();
     let mut checks: Vec<u32> = Vec::new(); // Each entry's patch blob checksum.
     // Built where it is written: in the new cache file's own pages, not an
@@ -646,88 +609,44 @@ fn try_persist(
             }),
             misses.iter().map(String::as_str),
             direct_inputs.iter().copied(),
-            cache_range_mut(&mut *buf, notes_off, notes_len)?,
+            range_mut(&mut *buf, notes_off, notes_len)
+                .ok_or_else(|| std::io::Error::other("cache write range exceeds planned buffer"))?,
         )
         .ok_or_else(|| std::io::Error::other("cache notes exceed their wire representation"))?;
         bald_input_cache_format::seal_notes(&mut *buf)
             .ok_or_else(|| std::io::Error::other("cache notes cannot be sealed"))?;
-        let mut path_cursor = paths_off;
-        let mut check_at = Vec::with_capacity(count);
-        for (i, (r, plan)) in records.iter().zip(&plans).enumerate() {
-            CacheEntryRecord {
-                path_offset: path_cursor,
-                path_len: r.path.len(),
-                size: r.size,
-                mtime_ns: r.mtime_ns,
-                stamp: r.stamp,
-                symbol_count: r.nsyms,
-                first_global: r.first_global,
-                string_table_len: r.strtab_len,
-                metadata_offset: plan.meta,
-                symbol_table_hash: r.symtab_hash,
-                metadata_count: r.meta.len(),
-                signature_offset: plan.sig,
-                signature_count: r.sig.len(),
-                section_lengths_offset: plan.seclens,
-                section_lengths_count: r.seclens.len(),
-                gc_precompute_offset: plan.gc,
-                gc_precompute_len: plan.gc_len,
-                merge_scan_offset: plan.mergescan,
-                merge_scan_len: plan.mergescan_len,
-                patch_offset: plan.patch,
-                patch_len: plan.patch_len,
-            }
-            .encode_at(&mut *buf, i)
-            .and_then(CacheEntryRecord::mtime_field_offset)
-            .map(|mtime| check_at.push(CacheEntryRecord::patch_check_field_offset(mtime)))
+        write_entries(&mut *buf, &records, &rows, paths_off)
             .ok_or_else(|| std::io::Error::other("cache entry fields exceed their wire representation"))?;
-            cache_range_mut(&mut *buf, path_cursor, r.path.len())?.copy_from_slice(r.path.as_bytes());
-            path_cursor = path_cursor
-                .checked_add(r.path.len())
-                .ok_or_else(|| std::io::Error::other("cache path cursor overflow"))?;
-        }
         // Each record's tables fill their own stretch of the image, copied in
         // parallel: a debug link has gigabytes of them.
         let mut stretches = Vec::with_capacity(count);
-        let mut rest = cache_range_mut(&mut *buf, 0, notes_off)?;
-        for (i, plan) in plans.iter().enumerate().rev() {
+        let mut rest = range_mut(&mut *buf, 0, notes_off)
+            .ok_or_else(|| std::io::Error::other("cache write range exceeds planned buffer"))?;
+        for (i, row) in rows.iter().enumerate().rev() {
             let (head, stretch) = rest
-                .split_at_mut_checked(plan.meta)
+                .split_at_mut_checked(row.tables())
                 .ok_or_else(|| std::io::Error::other("cache record tables out of order"))?;
             rest = head;
-            stretches.push((i, plan.meta, bald_par::Mutex::new(Some(stretch))));
+            stretches.push((i, row.tables(), bald_par::Mutex::new(Some(stretch))));
         }
         let filled = parallel_map(
             threads,
             &stretches,
-            |&(i, _, _)| plans[i].patch_len + plans[i].mergescan_len,
+            |&(i, _, _)| rows[i].encoded(),
             |(i, base, stretch)| -> std::io::Result<()> {
-                let (r, plan, blob) = (&records[*i], &plans[*i], &blobs[*i]);
+                let (r, row, blob) = (&records[*i], &rows[*i], &blobs[*i]);
                 let stretch =
                     stretch.with(Option::take).ok_or_else(|| std::io::Error::other("cache record filled twice"))?;
-                let at = |offset: usize| {
-                    offset.checked_sub(*base).ok_or_else(|| std::io::Error::other("cache table before its record"))
-                };
-                for (offset, bytes) in [
-                    (plan.meta, bytemuck::cast_slice::<_, u8>(r.meta)),
-                    (plan.sig, bytemuck::cast_slice(r.sig)),
-                    (plan.seclens, bytemuck::cast_slice(r.seclens)),
-                ] {
-                    cache_range_mut(&mut *stretch, at(offset)?, bytes.len())?.copy_from_slice(bytes);
-                }
-                if let Some(gc_plan) = plan.gc_plan {
-                    gc_plan
-                        .encode_into(cache_range_mut(&mut *stretch, at(plan.gc)?, plan.gc_len)?)
-                        .ok_or_else(|| std::io::Error::other("GC cache write diverged from its plan"))?;
-                }
-                plan.mergescan_plan
-                    .encode_into(cache_range_mut(&mut *stretch, at(plan.mergescan)?, plan.mergescan_len)?)
-                    .ok_or_else(|| std::io::Error::other("merge-scan cache write diverged from its plan"))?;
-                if let Some(blob) = blob {
-                    blob.encode_into(r, geometry, cache_range_mut(&mut *stretch, at(plan.patch)?, plan.patch_len)?)
-                        .ok_or_else(|| std::io::Error::other("patch cache write diverged from its plan"))?;
-                }
-                Ok(())
+                fill(
+                    stretch,
+                    *base,
+                    r,
+                    row,
+                    |out| row.plan.gc.map_or(Some(()), |gc| gc.encode_into(out)),
+                    |out| row.plan.mergescan.encode_into(out),
+                    |out| blob.as_ref().map_or(Some(()), |blob| blob.encode_into(r, geometry, out)),
+                )
+                .ok_or_else(|| std::io::Error::other("cache write diverged from its plan"))
             },
         )?;
         filled.into_iter().collect::<std::io::Result<()>>()?;
@@ -736,7 +655,7 @@ fn try_persist(
             CacheEntryRecord::seal_at(&mut *buf, i, Some(key_seed))
                 .ok_or_else(|| std::io::Error::other("cache entry regions out of bounds"))?;
         }
-        checks = check_at.iter().map(|&at| bald_binary_read::read_u32_le(buf, at).unwrap_or_default()).collect();
+        checks = (0..count).map(|i| patch_check(buf, i)).collect();
         Ok(())
     })?;
     // What each archive member the link read hashes to, for the first

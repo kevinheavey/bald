@@ -4,7 +4,7 @@ import PatchSplit
 is the object's fingerprint and its place in the output, table by table. -/
 open Aeneas Aeneas.Std Result
 namespace PatchBack
-open CacheImage CacheFields CacheWrites CacheEncode PatchHead PatchRows PatchTables PatchWrite PatchSections PatchSnapshots PatchLayout PatchCounts PatchJobs PatchPlan PatchSaved PatchSplit
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchHead PatchRows PatchTables PatchWrite PatchSections PatchSnapshots PatchLayout PatchCounts PatchJobs PatchPlan PatchSaved PatchSplit
 open bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header bald_input_cache_fingerprint.bald_input_window_proof
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ]

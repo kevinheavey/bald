@@ -1,10 +1,11 @@
 import InputCacheFingerprint
 import CacheEncode
+import CacheBytes
 
 /-! The first 112 bytes of what a patch has to know of an object: counts, hashes and places. -/
 open Aeneas Aeneas.Std Result
 namespace PatchHead
-open CacheImage CacheFields CacheWrites bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
+open CacheImage CacheFields CacheWrites CacheBytes bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
 set_option linter.unusedSimpArgs false
 
 def bit (b : Bool) : Nat := if b then 1 else 0

@@ -3,30 +3,8 @@ import PatchTables
 /-! The writer of the tables in a patch blob. -/
 open Aeneas Aeneas.Std Result
 namespace PatchWrite
-open CacheImage CacheFields CacheWrites CacheEncode PatchHead PatchRows PatchTables bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchHead PatchRows PatchTables bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
 set_option linter.unusedSimpArgs false
-
-/-- `e` is `d` but for the bytes at the places `P`. -/
-def Only (P : Nat → Prop) (d e : Bytes) : Prop := e.length = d.length ∧ ∀ i, ¬ P i → e[i]? = d[i]?
-
-theorem Only.refl (P : Nat → Prop) (d : Bytes) : Only P d d := ⟨rfl,fun _ _ => rfl⟩
-theorem Only.trans {P : Nat → Prop} {c d e : Bytes} (x : Only P c d) (y : Only P d e) : Only P c e :=
-  ⟨y.1.trans x.1,fun i no => (y.2 i no).trans (x.2 i no)⟩
-theorem Only.more {P Q : Nat → Prop} {d e : Bytes} (x : Only P d e) (sub : ∀ i, P i → Q i) : Only Q d e := ⟨x.1,fun i no => x.2 i fun p => no (sub i p)⟩
-theorem Only.at {P : Nat → Prop} {d e : Bytes} (x : Only P d e) {p : Nat} {b : Bytes} (h : At d p b) (apart : ∀ i, p ≤ i → i < p + b.length → ¬ P i) : At e p b := by
-  refine ⟨?_,by rw [x.1]; exact h.2⟩
-  conv => rhs; rw [← h.1]
-  apply List.ext_getElem?
-  intro i
-  simp only [part,Stub.field,List.getElem?_take,List.getElem?_drop]
-  split
-  · exact x.2 _ (apart _ (by omega) (by omega))
-  · rfl
-
-theorem put_only (d : Bytes) (k : Nat) (x : Bytes) (room : k + x.length ≤ d.length) : Only (fun i => k ≤ i ∧ i < k + x.length) d (put d k x) := by
-  refine ⟨put_length _ _ _,fun i no => ?_⟩
-  rw [put_get d k x room i,ite_eq_right no]
-theorem put_at (d : Bytes) (k : Nat) (x : Bytes) (room : k + x.length ≤ d.length) : At (put d k x) k x := ⟨part_self d k x room,by rw [put_length]; exact room⟩
 
 /-- **One step of the writer.** -/
 theorem append_ok (buf : Slice Std.U8) (k : Std.Usize) (x : Slice Std.U8) (room : k.val + x.val.length ≤ buf.val.length) :
@@ -43,8 +21,6 @@ theorem append_ok (buf : Slice Std.U8) (k : Std.Usize) (x : Slice Std.U8) (room 
   refine ⟨back (some c),m,?_,by omega,by rw [ev]; exact put_at _ _ _ room,by rw [ev]; exact put_only _ _ _ room⟩
   unfold append
   follow [↓known sum,↓known (some_try m),↓known cut,↓known (branch_some t),↓known copy]
-
-theorem as_slice {n : Std.Usize} (a : Std.Array Std.U8 n) : (Std.Array.to_slice a).val = a.val := by simp [Std.Array.to_slice]
 
 /-! ### Rows after one another -/
 

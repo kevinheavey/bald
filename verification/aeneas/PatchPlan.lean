@@ -4,7 +4,7 @@ import PatchFrames
 /-! What a plan for a patch blob says of its input. -/
 open Aeneas Aeneas.Std Result
 namespace PatchPlan
-open CacheImage CacheFields CacheWrites CacheEncode PatchHead PatchRows PatchTables PatchWrite PatchSections PatchSnapshots PatchLayout PatchCounts PatchJobs
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchHead PatchRows PatchTables PatchWrite PatchSections PatchSnapshots PatchLayout PatchCounts PatchJobs
 open bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
 set_option linter.unusedSimpArgs false
 
@@ -85,13 +85,6 @@ theorem kept_some {c v : Std.Usize} (h : (if c.val ≤ Std.U32.max then some c e
   split at h
   · exact ⟨(Option.some.inj h).symm,by assumption⟩
   · simp at h
-theorem bound {A B : Type} {x : Result A} {f : A → Result B} {y : B} (h : (x >>= f) = ok y) : ∃ a, x = ok a ∧ f a = ok y := by
-  cases x <;> simp_all
-theorem was {α β : Type} {x : Result (Option α)} {K : core.ops.control_flow.ControlFlow (Option Never) α → Result (Option β)} {y : β}
-    (run : (x >>= fun o => core.option.Try.branch o >>= K) = ok (some y)) (stop : K (.Break none) = ok none) : ∃ v, x = ok (some v) ∧ K (.Continue v) = ok (some y) := by
-  obtain ⟨o,here,run⟩ := bound run
-  obtain ⟨v,rfl,there⟩ := went (o := o) run stop
-  exact ⟨v,here,there⟩
 theorem none_proofs (v : alloc.vec.Vec Std.U8) : alloc.vec.Vec.is_empty v = ok (decide (v.val = [])) := by
   simp [alloc.vec.Vec.is_empty,List.isEmpty_iff]
 

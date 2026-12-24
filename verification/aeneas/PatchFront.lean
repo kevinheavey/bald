@@ -3,7 +3,7 @@ import PatchPlan
 /-! The header of a patch blob, as its plan writes it. -/
 open Aeneas Aeneas.Std Result
 namespace PatchFront
-open CacheImage CacheFields CacheWrites CacheEncode PatchHead PatchRows PatchTables PatchWrite PatchSections PatchPlan
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchHead PatchRows PatchTables PatchWrite PatchSections PatchPlan
 open bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
 set_option linter.unusedSimpArgs false
 

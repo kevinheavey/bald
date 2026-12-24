@@ -488,6 +488,7 @@ bald-input-cache-check = { path = "crates/bald-input-cache-check", version = "2.
 bald-input-cache-fingerprint = { path = "crates/bald-input-cache-fingerprint", version = "18.0.0" }
 bald-input-cache-format = { path = "crates/bald-input-cache-format", version = "25.0.0" }
 bald-input-cache-index = { path = "crates/bald-input-cache-index", version = "2.1.0" }
+bald-input-cache-image = { path = "crates/bald-input-cache-image", version = "1.0.0" }
 bald-input-cache-io = { path = "crates/bald-input-cache-io", version = "24.0.0" }
 bald-input-cache-lookup = { path = "crates/bald-input-cache-lookup", version = "2.0.0" }
 bald-input-cache-manifest = { path = "crates/bald-input-cache-manifest", version = "12.0.0" }

@@ -1141,14 +1141,13 @@ static links don't need that crate.
 91 and 92 are about Bald's own checks and cache, so they do not wait for 79 to 90. Each has a Lean
 statement that [stream 11](#stream-11-incremental-equivalence) can use. For 91 it is
 [what is known when a patch is tried](link-cache.md#when-a-patch-may-be-tried). For 92 it is
-[what a link gets from a cache](cache-wire.md#what-a-link-gets-from-a-cache), proved for the header,
-entries, notes and checksums, and for the patch inside an entry. Still open is that the store
-puts each table in its place (`Filled`).
+[what a link gets from a cache](cache-wire.md#what-a-link-gets-from-a-cache), proved about the shipped
+writer and reader.
 
 | Stream | Claim | Start with |
 | --- | --- | --- |
 | 91 | A patch is only tried when the old file, cache, command and inputs allow it | `RelinkAllowed` [states it](link-cache.md#when-a-patch-may-be-tried). **In progress:** `churned_paths`, `rename_records` and `prepare` are still to be proved. Proved about the shipped Rust: if `prove_inputs` succeeds, `Allowed` holds, for an unchanged command, for new names of inputs and for codegen units that come and go. [What this assumes and what is left out](link-cache.md#when-a-patch-may-be-tried) is a few functions of glue and the parallel loops |
-| 92 | The cache reads back as it was written, and a damaged or stale one is refused | `bald-cache-codec`, `bald-input-cache-records` |
+| 92 | The cache reads back as it was written, and a damaged or stale one is refused | **Finished.** [What a link gets from a cache](cache-wire.md#what-a-link-gets-from-a-cache): the store makes an `Image` (`store_fills`, `sealed_image`), which opens whole (`written_opens`). Any other bytes are refused or give the same values, unless a checksum of 32 bits fits by chance (`opened`, `damaged`). Assumed are the parallel copy, the memory map and `bytemuck` |
 | 93 | Edits that keep the layout give the bytes of a full link at that layout | `bald-input-patch-relocs`, `bald-output-patch` |
 | 94 | Moved and added sections get free room, and every table that names them follows | `bald-elf-replace-room`, `bald-elf-replace-symtab` |
 | 95 | Changed definitions and live sections reach every object that needs repair | `bald-elf-replace-reach`, `bald-elf-replace-resolve` |

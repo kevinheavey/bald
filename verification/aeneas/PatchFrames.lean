@@ -3,7 +3,7 @@ import PatchWrite
 /-! The unwind records in a patch blob: each one keeps the place that the first output slot for it names. -/
 open Aeneas Aeneas.Std Result
 namespace PatchFrames
-open CacheImage CacheFields CacheWrites CacheEncode PatchRows PatchTables PatchWrite bald_input_cache_fingerprint
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchRows PatchTables PatchWrite bald_input_cache_fingerprint
 set_option linter.unusedSimpArgs false
 
 abbrev Slot := bald_input_cache_types.FdeOutputSlot

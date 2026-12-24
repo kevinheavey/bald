@@ -147,11 +147,11 @@ modules = { Straight = [], CacheLookup = ["belongs_exact", "bounds_exact"] }
 [input-cache-format]
 seconds = 590
 uses = ["input-cache-check"]
-roots = ["crate::recorded::StrictChurn::from_hashes", "crate::recorded::StrictChurn::for_command", "crate::_::decode_prefix", "crate::_::encode_prefix", "crate::_::decode_at", "crate::_::encode_at", "crate::_::seal_at", "crate::sealed_notes", "crate::_::notes_check_patch", "crate::row_at", "crate::_::tables_intact", "crate::_::patch_intact", "bald_input_cache_notes::_::decode", "bald_input_cache_notes::_::next_note", "bald_input_cache_notes::_::next_path", "bald_input_cache_notes::_::is_finished", "bald_input_cache_notes::cache_notes_encoded_len", "bald_input_cache_notes::encode_cache_notes"]
+roots = ["crate::recorded::StrictChurn::from_hashes", "crate::recorded::StrictChurn::for_command", "crate::_::decode_prefix", "crate::_::encode_prefix", "crate::_::decode_at", "crate::_::encode_at", "crate::_::seal_at", "crate::sealed_notes", "crate::seal_notes", "crate::_::notes_check_patch", "crate::row_at", "crate::_::tables_intact", "crate::_::patch_intact", "bald_input_cache_notes::_::decode", "bald_input_cache_notes::_::next_note", "bald_input_cache_notes::_::next_path", "bald_input_cache_notes::_::is_finished", "bald_input_cache_notes::cache_notes_encoded_len", "bald_input_cache_notes::encode_cache_notes"]
 include = ["bald_input_cache_check::_", "bald_input_cache_notes::_", "bald_cache_output_identity::_", "bald_binary_read::_", "bald_input_name::NH_KEY_WORDS", "bald_input_name::NH_CHUNK_WORDS", "bald_input_name::NameHashKeys", "bald_input_name::_::words"]
 arbitrary = true
 cases = "CacheStageCases"
-modules = { CommandStamp = ["stamp_belongs_to_recorded_command"], CacheImage = [], CacheClaims = ["reads_back", "damaged"], CacheFields = [], CacheWrites = [], CacheRows = ["entry_read"], CacheChecks = ["tables_exact", "header_exact"], CacheFound = ["key_exact", "row_exact"], CacheEncode = ["entry_written"], CacheDigest = ["digest_written", "digest_read"], CacheHead = ["header_read"], CacheKeys = ["output_exact", "keys_exact"], CacheHeadEncode = ["header_written"], CacheSeal = ["seal_exact"], CacheWritten = ["sealed_image"], CacheStage = ["notes_exact", "opened", "written_opens"], NotesImage = ["notes_unique"], NotesRead = ["note_exact", "path_exact", "open_exact", "notes_read", "notes_said"], NotesWrite = ["notes_written", "length_exact"] }
+modules = { CommandStamp = ["stamp_belongs_to_recorded_command"], CacheImage = [], CacheClaims = ["reads_back", "damaged"], CacheFields = [], CacheWrites = [], CacheBytes = [], CacheRows = ["entry_read"], CacheChecks = ["tables_exact", "header_exact"], CacheFound = ["key_exact", "row_exact"], CacheEncode = ["entry_written"], CacheDigest = ["digest_written", "digest_read"], CacheHead = ["header_read"], CacheKeys = ["output_exact", "keys_exact"], CacheHeadEncode = ["header_written"], CacheSeal = ["seal_exact"], CacheWritten = ["sealed_image"], CacheStage = ["notes_exact", "opened", "written_opens"], NotesImage = ["notes_unique"], NotesRead = ["note_exact", "path_exact", "open_exact", "notes_read", "notes_said"], NotesWrite = ["notes_written", "length_exact"], CacheFront = ["front_sealed", "front_written"] }
 
 [input-cache-format.models]
 "core.str.error.Utf8Error" = "Unit"
@@ -185,6 +185,15 @@ modules = { PatchHead = ["stores_unique", "header_decoded", "header_encoded"], P
 "Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.new T)"
 # The newest entry of a key comes first, and that is the one that `get` finds.
 "std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
+
+# Where the file keeps the tables of each input, and the copy into the file.
+[input-cache-image]
+uses = ["input-cache-check", "input-cache-format"]
+roots = ["crate::place", "crate::write_entries", "crate::fill"]
+include = ["bald_binary_read::_", "bald_input_cache_format::CacheEntryRecord", "bald_input_cache_format::_::encode_at", "bald_input_cache_format::entry_offset", "bald_input_cache_format::HEADER_LEN", "bald_input_cache_format::KEYS_LEN", "bald_input_cache_format::ENTRY_LEN", "bald_input_cache_format::ENTRIES_OFFSET", "bald_input_cache_format::ENTRY_PATH_OFF", "bald_input_cache_format::ENTRY_PATH_LEN", "bald_input_cache_format::ENTRY_STAMP", "bald_input_cache_format::ENTRY_SIZE", "bald_input_cache_format::ENTRY_MTIME", "bald_input_cache_format::ENTRY_NSYMS", "bald_input_cache_format::ENTRY_FIRST_GLOBAL", "bald_input_cache_format::ENTRY_STRTAB_LEN", "bald_input_cache_format::ENTRY_META_OFF", "bald_input_cache_format::ENTRY_SYMTAB_HASH", "bald_input_cache_format::ENTRY_META_COUNT", "bald_input_cache_format::ENTRY_SIG_OFF", "bald_input_cache_format::ENTRY_SIG_COUNT", "bald_input_cache_format::ENTRY_SECLENS_OFF", "bald_input_cache_format::ENTRY_SECLENS_COUNT", "bald_input_cache_format::ENTRY_GCPRE_OFF", "bald_input_cache_format::ENTRY_GCPRE_LEN", "bald_input_cache_format::ENTRY_MERGESCAN_OFF", "bald_input_cache_format::ENTRY_MERGESCAN_LEN", "bald_input_cache_format::ENTRY_PATCH_OFF", "bald_input_cache_format::ENTRY_PATCH_LEN", "bald_input_name::NH_CHUNK_WORDS", "bald_input_name::NH_KEY_WORDS", "bald_input_cache_records::Record"]
+arbitrary = true
+cases = "ImagePlaceCases"
+modules = { ImagePlace = ["placed"], ImageEntries = ["entries_written"], ImageTables = ["tables_stored"], ImageFilled = ["store_fills"] }
 
 # When a patch may be tried (RelinkAllowed). What these read of the filesystem stays arbitrary.
 [fast-relink-cache]

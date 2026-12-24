@@ -3,7 +3,7 @@ import PatchJobs
 /-! The relocation records that a patch blob keeps for its loaded sections, and the two tables that say where they are. -/
 open Aeneas Aeneas.Std Result
 namespace PatchSnapshots
-open CacheImage CacheFields CacheWrites CacheEncode PatchRows PatchTables PatchWrite PatchSections bald_input_cache_fingerprint
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchRows PatchTables PatchWrite PatchSections bald_input_cache_fingerprint
 set_option linter.unusedSimpArgs false
 
 /-- A section's records are kept when it is one that a patch can place and is loaded. -/
@@ -17,12 +17,6 @@ def kept (data : Slice Std.U8) (s : Section) : Option Bytes := if keeps s then s
 /-- The records are inside of the object. -/
 def Readable (data : Slice Std.U8) (s : Section) : Prop := ∀ span, s.rela = some (.File span) → keeps s = true → span.offset.val + span.len.val ≤ data.val.length
 
-theorem range_get (s : Slice Std.U8) (a b : Std.Usize) (order : a.val ≤ b.val) (room : b.val ≤ s.val.length) :
-    ∃ t, core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) s ⟨a,b⟩ = ok (some t) ∧ t.val = part s.val a.val (b.val - a.val) := by
-  obtain ⟨o,run,spec⟩ := get_exact s a b
-  rw [ite_eq_left ⟨order,room⟩] at spec
-  obtain ⟨t,rfl,tv⟩ := spec
-  exact ⟨t,run,tv⟩
 theorem content_ok (data : Slice Std.U8) (r : bald_input_fingerprint.RelaRecords) (can : ∀ span, r = .File span → span.offset.val + span.len.val ≤ data.val.length) :
     ∃ v, bald_input_fingerprint.RelaRecords.bytes r data = ok (some v) ∧ v.val = content data.val r := by
   cases r with
@@ -94,21 +88,6 @@ theorem Saved.still {P : Nat → Prop} {d e : Bytes} (x : Only P d e) : ∀ (l :
   | some r :: l, p, no, h => by
     have a := finish_le l (up (p + r.length)); have b := up_le (p + r.length)
     exact ⟨x.at h.1 fun n lo hi => no n lo (by simp only [finish]; omega),Saved.still x l _ (fun n lo hi => no n (by omega) hi) h.2⟩
-
-theorem up_ok (k : Std.Usize) (room : up k.val ≤ Std.Usize.max) : ∃ n, Std.Usize.checked_next_multiple_of k 8#usize = some n ∧ n.val = up k.val := by
-  have spec := UScalar.checked_next_multiple_of_spec k 8#usize
-  have same : UScalar.roundUp k.val (8#usize : Std.Usize).val = up k.val := by simp [UScalar.roundUp,up,Nat.mul_comm]
-  rw [same] at spec
-  cases e : UScalar.checked_next_multiple_of k 8#usize with
-  | none =>
-    rw [e] at spec
-    rcases spec with spec | spec
-    · simp at spec
-    · have : UScalar.max .Usize = Std.Usize.max := by simp [UScalar.max,Std.Usize.max,Std.Usize.numBits]
-      omega
-  | some n =>
-    rw [e] at spec
-    exact ⟨n,e,spec.2⟩
 
 theorem asked (s : Section) : snapshotted s = ok (keeps s) := by unfold snapshotted keeps; cases s.eligible <;> rfl
 

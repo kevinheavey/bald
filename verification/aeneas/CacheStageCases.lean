@@ -85,6 +85,12 @@ def DigestKind := got do
 
 /-! ### Notes -/
 
+/-- The checksum that `seal_notes` puts at 40 for the notes 1, 2, 3 at the end of a file. -/
+def NotesSealed := got do
+  let d := [(72,8456 % 256),(73,8456 / 256),(80,3),(8456,1),(8457,2),(8458,3)].foldl set (bytes 8459)
+  let (o,e) ← seal_notes (σ := Unit) d
+  ok (o.map fun _ => (List.range 4).map fun i => (e.val.getD (40 + i) 0#u8).val)
+
 /-- A file note whose path is the byte 65, in 40 bytes after the counts. -/
 def note : Result (Slice Std.U8) := do
   let (_,d) ← bald_input_cache_notes.encode_note (edit (bytes 56) 0 1#u8) 16#usize ⟨.from [65#u8] (by simp; scalar_tac),4#u64,⟨5#u64,3#u32⟩,6#u64⟩

@@ -4,31 +4,12 @@ import CacheGc
 /-! The rows of the tables in a patch blob, and the loops of the reader that take them apart. -/
 open Aeneas Aeneas.Std Result
 namespace PatchRows
-open CacheImage CacheFields CacheWrites CacheEncode bald_input_cache_fingerprint
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode bald_input_cache_fingerprint
 set_option linter.unusedSimpArgs false
-
-/-- `d` has the bytes `x` at `p`. -/
-def At (d : Bytes) (p : Nat) (x : Bytes) : Prop := part d p x.length = x ∧ p + x.length ≤ d.length
-
-theorem at_append {d : Bytes} {p : Nat} {x y : Bytes} : At d p (x ++ y) ↔ At d p x ∧ At d (p + x.length) y := by
-  unfold At
-  rw [List.length_append,← part_join]
-  constructor
-  · rintro ⟨same,room⟩
-    obtain ⟨a,b⟩ := List.append_inj same (part_length _ _ _ (by omega))
-    exact ⟨⟨a,by omega⟩,b,by omega⟩
-  · rintro ⟨⟨a,_⟩,b,room⟩
-    exact ⟨by rw [a,b],by omega⟩
 
 /-! ### The cursor -/
 
 abbrev Cursor := bald_binary_read.Cursor
-
-theorem add_ok (a b : Std.Usize) (h : a.val + b.val ≤ Std.Usize.max) : ∃ m, Std.Usize.checked_add a b = some m ∧ m.val = a.val + b.val := by
-  have sum := Std.Usize.checked_add_bv_spec a b
-  cases e : Std.Usize.checked_add a b with
-  | none => rw [e] at sum; have : Std.Usize.max < a.val + b.val := sum; omega
-  | some m => rw [e] at sum; exact ⟨m,rfl,sum.2.1⟩
 
 theorem range_ok (s : Slice Std.U8) (p n : Std.Usize) (room : p.val + n.val ≤ s.val.length) :
     ∃ m, bald_binary_read.range_end s p n = ok (some m) ∧ m.val = p.val + n.val := by
@@ -136,10 +117,6 @@ theorem records_ok {N : Std.Usize} (wide : N ≠ 0#usize) (c : Cursor) (count : 
   simp only [ite_eq_right wide]
   follow [core.slice.index.Slice.index,times,lift,↓known (some_try m),↓known range,↓known (some_try z),↓known cut,↓known (some_try _),↓known skip]
 
-theorem at_get {d : Bytes} {p : Nat} {x : Bytes} (h : At d p x) {j : Nat} (lt : j < x.length) : d[p + j]? = x[j]? := by
-  conv => rhs; rw [← h.1]
-  rw [part,Stub.field,List.getElem?_take,ite_eq_left lt,List.getElem?_drop]
-
 private theorem index_ok {N : Std.Usize} (a : Std.Array Std.U8 N) (k : Std.Usize) {v : Std.U8} (h : a.val[k.val]? = some v) :
     Std.Array.index_usize a k = ok v := by
   have lt : k.val < a.val.length := (List.getElem?_eq_some_iff.mp h).1
@@ -218,10 +195,6 @@ theorem row_none {N : Std.Usize} (wide : N.val ≠ 0) (i : Rows N) (h : i.bytes.
   have cut : core.slice.Slice.split_first_chunk N i.bytes = ok none := by simp [core.slice.Slice.split_first_chunk,short]
   unfold bald_binary_read.FixedRecordIter.Insts.CoreIterTraitsIteratorIteratorFixedRecord.next
   follow [↓known cut,core.option.Try.branch,core.option.FromResidual.from_residual]
-
-/-- One more round of a loop. -/
-theorem round {α β : Type} {body : α → Result (ControlFlow α β)} {x y : α} (h : body x = ok (.cont y)) : loop body x = loop body y := by
-  rw [loop.eq_1,h]; simp only [bind_ok,bind_tc_ok]
 
 /-! ### Sparse tables -/
 

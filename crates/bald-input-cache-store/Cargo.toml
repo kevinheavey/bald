@@ -11,7 +11,6 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-atomic-write.workspace = true
-bald-binary-read.workspace = true
 bald-cache-gc-codec.workspace = true
 bald-chroot.workspace = true
 bald-elf-archive-patch.workspace = true
@@ -20,6 +19,7 @@ bald-input-cache-check.workspace = true
 bald-input-cache-fingerprint.workspace = true
 bald-input-cache-format.workspace = true
 bald-cache-output-identity.workspace = true
+bald-input-cache-image.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-cache-lookup.workspace = true
 bald-input-cache-merge-scan.workspace = true
@@ -27,8 +27,8 @@ bald-input-cache-notes.workspace = true
 bald-input-cache-prepare.workspace = true
 bald-input-cache-refresh.workspace = true
 bald-input-cache-records.workspace = true
-bald-input-cache-state.workspace = true
 bald-input-cache-types.workspace = true
+bald-input-cache-state.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-member-hashes.workspace = true
 bald-input-name.workspace = true
@@ -36,7 +36,6 @@ bald-input-shared-digests.workspace = true
 bald-input-snapshots.workspace = true
 bald-input-types.workspace = true
 bald-output-stat.workspace = true
-bytemuck.workspace = true
 memmap2.workspace = true
 
 [dev-dependencies]

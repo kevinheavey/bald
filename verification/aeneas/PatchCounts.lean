@@ -3,12 +3,8 @@ import PatchLayout
 /-! What a plan counted of an object's sections. -/
 open Aeneas Aeneas.Std Result
 namespace PatchCounts
-open CacheImage CacheFields CacheWrites CacheEncode PatchRows PatchTables PatchWrite PatchSections PatchSnapshots PatchLayout bald_input_cache_fingerprint
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchRows PatchTables PatchWrite PatchSections PatchSnapshots PatchLayout bald_input_cache_fingerprint
 set_option linter.unusedSimpArgs false
-
-theorem fat {v : Std.Usize} (h : ¬ v.val ≤ Std.U32.max) : core.convert.num.ptr_try_from_impls.TryFromU32Usize.try_from v = ok (.Err ()) := by
-  simp only [core.convert.num.ptr_try_from_impls.TryFromU32Usize.try_from,core.num.tryFromUScalar]
-  rw [ite_eq_right (show ¬ v.val ≤ UScalar.max .U32 by scalar_tac)]
 
 theorem finish_add : ∀ (l : List (Option Bytes)) (p : Nat), p % 8 = 0 → finish p l = p + finish 0 l
   | [], p, _ => by simp [finish]

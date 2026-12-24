@@ -3,7 +3,7 @@ import PatchSections
 /-! The jobs in a patch blob, with the marks that they leave in the flags of their sections. -/
 open Aeneas Aeneas.Std Result
 namespace PatchJobs
-open CacheImage CacheFields CacheWrites CacheEncode PatchRows PatchTables PatchWrite PatchSections bald_input_cache_fingerprint
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchRows PatchTables PatchWrite PatchSections bald_input_cache_fingerprint
 set_option linter.unusedSimpArgs false
 
 abbrev Job := bald_input_cache_types.SectionCopyRecord

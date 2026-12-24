@@ -3,7 +3,7 @@ import PatchSaved
 /-! The window proofs behind a patch blob: they are found from its end, whatever is in front. -/
 open Aeneas Aeneas.Std Result
 namespace PatchSplit
-open CacheImage CacheFields CacheWrites CacheEncode PatchRows PatchSnapshots PatchLayout PatchPlan PatchSaved
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchRows PatchSnapshots PatchLayout PatchPlan PatchSaved
 open bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_window_proof
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]

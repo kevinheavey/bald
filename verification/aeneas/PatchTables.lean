@@ -3,12 +3,8 @@ import PatchRows
 /-! The tables of a patch blob, as they follow its header, and the reader that takes them apart. -/
 open Aeneas Aeneas.Std Result
 namespace PatchTables
-open CacheImage CacheFields CacheWrites CacheEncode PatchHead PatchRows bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
+open CacheImage CacheFields CacheWrites CacheBytes CacheEncode PatchHead PatchRows bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
 set_option linter.unusedSimpArgs false
-
-/-- The next multiple of eight. -/
-def up (n : Nat) : Nat := (n + 7) / 8 * 8
-theorem up_le (n : Nat) : n ≤ up n := by unfold up; omega
 
 /-- What a blob keeps of an object behind its header, table by table. Sizes and hashes are only there for some sections. -/
 structure Tables where
