@@ -88,6 +88,35 @@ fn an_import_goes_with_its_last_use() {
     });
 }
 
+/// An edit takes away the copy of an inline function the image had, and its
+/// object's last use of an import. The patch adds another object's copy, and
+/// that object's older code still calls the import.
+#[test]
+fn an_import_stays_for_the_object_whose_inline_function_a_patch_adds() {
+    skip_unless!(available("g++") && available("readelf"), "skipping: g++ or readelf not available");
+    for collects in ["-Wl,--no-gc-sections", "-Wl,--gc-sections"] {
+        let temp = gnu_dir();
+        let dir = temp.path();
+        bald_as(dir, "ld.lld");
+        let flags = ["-fPIE", "-pie", "-fno-builtin", "-U_FORTIFY_SOURCE", "-ffunction-sections", collects];
+        let session = Session { dir, driver: "g++", flags: &flags, objects: &["main.o", "value.o", "other.o"] };
+        let shared = "#include <stdlib.h>\ninline __attribute__((noinline)) int shared(int x) { return x + 1; }\n";
+        let other = format!("{shared}int other(int x) {{ return shared(x) + atoi(\"30\"); }}\n");
+        for (name, text) in [("main.c", MAIN), ("other.c", other.as_str())] {
+            std::fs::write(dir.join(name), text).unwrap();
+            let output = Command::new("g++").current_dir(dir).args(["-O1", "-c", name]).args(flags).status().unwrap();
+            assert!(output.success());
+        }
+        let value = |uses: &str| format!("{shared}int other(int);\nint value(int x) {{ return other(x) + {uses}; }}\n");
+        session.step("value.c", &value("shared(5) + atoi(\"4\")"), "44\n");
+        session.step("value.c", &value("shared(5) + atoi(\"5\")"), "45\n");
+        let stats = session.step("value.c", &value("7"), "41\n");
+        patched(&stats);
+        assert!(stats.contains("1 added from unchanged inputs"), "{stats}");
+        assert_eq!(asked(&dir.join("out")), asked(&dir.join("fresh")), "{collects}\n{stats}");
+    }
+}
+
 /// A library taken only as needed goes with the last import it defines:
 /// the image would still load it, so the link runs in full. What a patch
 /// added does not keep the library in place of what the link had.
