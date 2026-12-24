@@ -10980,10 +10980,12 @@ dependencies = [
  "bald-layout-types",
  "bald-layout-user-placement",
  "bald-output-section-bits",
+ "bald-script-decls",
  "bald-script-empty-policy",
  "bald-script-expr",
  "bald-script-sections",
  "bald-test-support-output-section",
+ "rustc-hash",
 ]
 
 [[package]]
