@@ -27,9 +27,9 @@ private def shard (t : Table) := writes t [
   (0,"_5",.use (.move "_3.1.0.0.2" .other)),(0,"_6",.use (.move "_3.1.0.1" .other)),(0,"_9",.use (.copy "_4" .usize)),
   (0,"_8",.use (.copy "(*(*_1)._0)[copy _9]" .u32)),(0,"_12",.other "&two-phase-mut _5"),
   (0,"_11",.call "hashbrown#1::table::{hashbrown#1::table::HashTable<T, A>}::iter_mut" [.move "_12" .other]),
-  (78,"_17",.use (.move "(_14 as variant core::option::Option::Some)._0" .other)),
-  (78,"_19",.other "&two-phase-mut (*_17)"),(78,"_20",.use (.copy "_8" .u32)),
-  (78,"_18",.call "bald_resolve_names::{bald_resolve_names::ShardEntry}::rebase"
+  (89,"_17",.use (.move "(_14 as variant core::option::Option::Some)._0" .other)),
+  (89,"_19",.other "&two-phase-mut (*_17)"),(89,"_20",.use (.copy "_8" .u32)),
+  (89,"_18",.call "bald_resolve_names::{bald_resolve_names::ShardEntry}::rebase"
     [.move "_19" .other,.move "_20" .u32]),
   (5,"_23",.use (.copy "_4" .usize)),(5,"_24",.use (.copy "_8" .u32)),
   (5,"_26",.other "&two-phase-mut (*_6) with_metadata(read _6.metadata)"),
@@ -80,7 +80,7 @@ open Control_bald_resolve_walk Control_bald_resolve_shards in
 def checkFlow : IO Unit := do
   sequences "map entries" fn_publish 1 (fun b => [(4,arm (b 0) "Some" "None")])
     (fun b => if b 0 then ["rebase"] else ["region"])
-    [(78,"::rebase","rebase"),(6,"::new","region")] {entry := 4,stop := [3,7]} [4]
+    [(89,"::rebase","rebase"),(6,"::new","region")] {entry := 4,stop := [3,7]} [4]
   sequences "number" fn_number 3
     (fun b => [(0,arm (b 0) "Some" "*"),(5,bit (b 1)),(16,arm (b 2) "Wrapped" "*")])
     (fun b => (if b 0 then ["ahead"] else []) ++ ["keyed"] ++ (if b 1 then ["load","rank"] else ["local"]) ++
@@ -93,8 +93,8 @@ def checkFlow : IO Unit := do
 open Control_bald_resolve_walk Control_bald_resolve_shards in
 def checkInputs : IO Unit := do
   rejectChanges data_fn_publish shard [
-    (0,"_9",.use (.int .usize 0)),(0,"_8",.use (.int .u32 0)),(78,"_19",.other "&two-phase-mut _5"),
-    (78,"_20",.use (.int .u32 0)),(5,"_23",.use (.int .usize 0)),(5,"_24",.use (.int .u32 0)),
+    (0,"_9",.use (.int .usize 0)),(0,"_8",.use (.int .u32 0)),(89,"_19",.other "&two-phase-mut _5"),
+    (89,"_20",.use (.int .u32 0)),(5,"_23",.use (.int .usize 0)),(5,"_24",.use (.int .u32 0)),
     (5,"_26",.other "&two-phase-mut (*_7) with_metadata(read _7.metadata)")]
   rejectChanges data_fn_enter enter [
     (0,"_5",.use (.copy "(*_1).shard" .usize)),(0,"_9",.use (.copy "(*_1).shard" .usize)),

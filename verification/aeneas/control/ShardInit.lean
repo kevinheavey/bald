@@ -61,18 +61,22 @@ private def expose (t : Table) : Bool := Id.run do
     (7,"_24",.call "core::mem::maybe_uninit::{[core::mem::maybe_uninit::MaybeUninit<T>]}::assume_init_mut"
       [.move "_25" .other])]
 
-/-- The region that the walk fills is the one that `finish` exposes. -/
+/-- The region that the walk fills is the one that `finish` exposes. The places of names
+defined twice leave the shard in between, and its errors after it. -/
 private def caller (t : Table) := writes t [
-  (13,"_43",.other "&(*(*_1)._3)"),(13,"_42",.other "&(*_43)"),(13,"_45",.other "&mut _21"),
-  (13,"_44",.other "&two-phase-mut (*_45)"),(13,"_46",.other "&two-phase-mut (*_7) with_metadata(read _7.metadata)"),
-  (13,"_48",.other "&mut _28"),(13,"_47",.other "&two-phase-mut (*_48)"),(13,"_50",.other "&mut _29"),
-  (13,"_49",.other "&two-phase-mut (*_50)"),
-  (13,"_41",.call "bald_resolve_walk::walk_shard" [
-    .move "_42" .other,.move "_44" .other,.move "_46" .other,.move "_47" .other,.move "_49" .other]),
-  (14,"_55",.use (.move "_21" .other)),
-  (14,"_54",.call "bald_resolve_walk::region::{bald_resolve_walk::region::Region<'a, 'link, EXCLUDE>}::finish"
-    [.move "_55" .other]),
-  (20,"_70",.use (.move "_29.errors" .other))]
+  (13,"_42",.other "&(*(*_1)._3)"),(13,"_41",.other "&(*_42)"),(13,"_44",.other "&mut _21"),
+  (13,"_43",.other "&two-phase-mut (*_44)"),(13,"_45",.other "&two-phase-mut (*_7) with_metadata(read _7.metadata)"),
+  (13,"_47",.other "&mut _28"),(13,"_46",.other "&two-phase-mut (*_47)"),(13,"_49",.other "&mut _29"),
+  (13,"_48",.other "&two-phase-mut (*_49)"),
+  (13,"_40",.call "bald_resolve_walk::walk_shard" [
+    .move "_41" .other,.move "_43" .other,.move "_45" .other,.move "_46" .other,.move "_48" .other]),
+  (14,"_51",.other "&_29.places"),(14,"_50",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_51" .other]),
+  (17,"_54",.other "&mut _29.places"),(17,"_53",.other "&two-phase-mut (*_54)"),
+  (17,"_52",.call "core::mem::take" [.move "_53" .other]),
+  (21,"_63",.use (.move "_21" .other)),
+  (21,"_62",.call "bald_resolve_walk::region::{bald_resolve_walk::region::Region<'a, 'link, EXCLUDE>}::finish"
+    [.move "_63" .other]),
+  (27,"_78",.use (.move "_29.errors" .other))]
 
 open Control_bald_resolve_walk Control_bald_resolve_shards in
 def checkFlow : IO Unit := do
@@ -85,8 +89,10 @@ def checkFlow : IO Unit := do
       if b 0 && !b 1 then ["panic"] else ["slice","borrow"])
     [(0,"::count","count"),(3,"_13 =","compare"),(5,"_16 =","panic"),(6,"::index_mut","slice"),
       (7,"::assume_init_mut","borrow")] {stop := [5,8]} [1,3]
-  check "walk" fn_publish [["region","walk","finish"]]
-    [(6,"::new","region"),(13,"::walk_shard","walk"),(14,"::finish","finish")] [] {entry := 5,stop := [15]}
+  sequences "walk" fn_publish 1 (fun b => [(15,bit (b 0))])
+    (fun b => ["region","walk"] ++ (if b 0 then [] else ["places"]) ++ ["finish"])
+    [(6,"::new","region"),(13,"::walk_shard","walk"),(18,"::with<","places"),(21,"::finish","finish")]
+    {entry := 5,stop := [22]} [15]
 
 open Control_bald_resolve_walk Control_bald_resolve_shards in
 def checkInputs : IO Unit := do
@@ -101,8 +107,8 @@ def checkInputs : IO Unit := do
     (2,"_7",.other "&_9"),(3,"_13",.binary .ne (.move "_14" .usize) (.move "_15" .usize)),
     (6,"_29",.use (.copy "_9" .usize)),(7,"_25",.other "&two-phase-mut (*_1.globals)")]
   rejectChanges data_fn_publish caller [
-    (13,"_45",.other "&mut _28"),(13,"_46",.other "&two-phase-mut (*_6) with_metadata(read _6.metadata)"),
-    (13,"_50",.other "&mut _28"),(14,"_55",.use (.move "_28" .other))]
+    (13,"_44",.other "&mut _28"),(13,"_45",.other "&two-phase-mut (*_6) with_metadata(read _6.metadata)"),
+    (13,"_49",.other "&mut _28"),(17,"_54",.other "&mut _29.errors"),(21,"_63",.use (.move "_28" .other))]
 
 end ShardInit
 
