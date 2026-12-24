@@ -183,6 +183,8 @@ relocation meets `Case.field` or `Case.access`. `Before` stands for what the lay
 
 [The test](../verification/contents_stage.py) looks at every word of the GOT and every PLT entry of a file and asks for a name of the program that explains it, and it does the same for the symbols that relocations name. On 2026-12-24 it
 explained all of them in 583 files of Bald. It also noticed each of 73 changed words. GNU ld leaves unused jump slots, so its files are not part of the test.
+Its search for places follows the code from the entry point, but without `--gc-sections` the file also has sections that no code reaches. A word that only they use has to hold exactly the address that
+the symbol table gives for a name defined in such a section. The test counts these words: three in a static PIE in C++, for example.
 
 ## Unwinding
 
