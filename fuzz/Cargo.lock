@@ -2822,6 +2822,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-input-library-script"
+version = "1.0.0"
+dependencies = [
+ "bald-library-script",
+ "bald-script-types",
+]
+
+[[package]]
 name = "bald-input-load"
 version = "15.0.0"
 dependencies = [
@@ -3124,7 +3132,7 @@ dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-error-core",
- "bald-library-script",
+ "bald-input-library-script",
  "bald-memory-advice",
  "bald-script-expr",
  "bald-script-linker-made",

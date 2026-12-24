@@ -67,7 +67,10 @@ inductive Command where
   | arch (name : String)
   | target (name : String)
   | dir (path : String)
-  | assert (value : Nat) (message : String)
+  /-- Whether the number of an ASSERT is not zero. -/
+  | assert (holds : Bool) (message : String)
+  /-- The commands of another file. -/
+  | «include» (name : String)
   deriving Repr, DecidableEq
 
 def spell (bytes : List UInt8) : Option String := String.fromUTF8? ⟨bytes.toArray⟩
@@ -100,10 +103,21 @@ def list (needed want : Bool) : List Token → Option (List Name × List Token)
       if isFile w then some (⟨text,false,needed⟩ :: ns,r) else none
   | _ => none
 
-/-- A name that is no file. -/
+/-- The name of a machine. -/
 def value : Token → Option String
   | .plain w | .quoted w => spell w
   | .mark _ => none
+
+/-- The path of a directory or of a script. GNU ld wants quotes around one that starts with `=`. -/
+def path : Token → Option String
+  | .quoted w => if w.isEmpty then none else spell w
+  | .plain w => if isFile w && !([45,61,36].contains (w.headD 0)) then spell w else none
+  | .mark _ => none
+
+/-- Whether a number is not zero. GNU ld keeps only 64 bits of one, and reads one that starts with 0 as octal. -/
+def nonzero : Token → Option Bool
+  | .plain w => if w == [48] then some false else if w.all digit && w.length ≤ 19 && w.headD 48 != 48 then some true else none
+  | _ => none
 
 /-- The name of a format. -/
 def formatName : Token → Option String
@@ -117,17 +131,17 @@ def command : List Token → Option (Command × List Token)
     else if t == word "GROUP" then (list false true ts).map fun (ns,r) => (.files true ns,r)
     else match ts with
     | a :: .mark 41 :: ts =>
-      if t == word "OUTPUT_FORMAT" then (formatName a).map fun a => (.format [a],ts) else do
-      let a ← value a
-      if t == word "OUTPUT_ARCH" then some (.arch a,ts)
-      else if t == word "TARGET" then some (.target a,ts)
-      else if t == word "SEARCH_DIR" then some (.dir a,ts)
+      if t == word "OUTPUT_FORMAT" then (formatName a).map fun a => (.format [a],ts)
+      else if t == word "OUTPUT_ARCH" then (value a).map fun a => (.arch a,ts)
+      else if t == word "TARGET" then (value a).map fun a => (.target a,ts)
+      else if t == word "SEARCH_DIR" then (path a).map fun a => (.dir a,ts)
       else none
     | a :: .mark 44 :: .quoted m :: .mark 41 :: ts => do
-      if t == word "ASSERT" then some (.assert (← (← value a).toNat?) (← spell m),ts) else none
+      if t == word "ASSERT" then some (.assert (← nonzero a) (← spell m),ts) else none
     | a :: .mark 44 :: b :: .mark 44 :: c :: .mark 41 :: ts => do
       if t == word "OUTPUT_FORMAT" then some (.format [← formatName a,← formatName b,← formatName c],ts) else none
     | _ => none
+  | t :: a :: ts => if t == word "INCLUDE" then (path a).map fun a => (.include a,ts) else none
   | _ => none
 
 /-- Read at most so many commands. -/

@@ -15,7 +15,7 @@ def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError synopsis)
   if prior.isSome && mode != "-o" then throw (IO.userError synopsis)
   let tail := tail.map fun a => if a == "--runtime" then "--eh-frame-hdr" else a
-  let s ← IO.ofExcept (parse {flags.static := true, job.systemDirs := false} tail)
+  let s ← IO.ofExcept (parse {flags.static := true} tail)
   let finish ← IO.ofExcept s.job.finish.settle
   let s := s.link ({· with finish})
   match mode with

@@ -5,22 +5,36 @@ open Aeneas Aeneas.Std Result
 open bald_library_script
 namespace LibraryScriptCases
 
-/-- How many files stand in front of each format, and each file with its quotes, its AS_NEEDED and its GROUP. -/
-def files (script : Std.Str) : Option (Option (List Nat × List (String × Bool × Bool × Nat))) :=
+def spelled (script : Std.Str) (w : Word) : String :=
+  String.ofList (((script.val.drop w.start.val).take (w.end.val - w.start.val)).map (Char.ofNat ·.val))
+
+def shown (script : Std.Str) : Item → String
+  | .Group => "group"
+  | .File e => s!"file {spelled script e.name} {e.quoted} {e.as_needed} {e.grouped}"
+  | .Format none => "format"
+  | .Format (some (a,b)) => s!"format {spelled script a} {spelled script b}"
+  | .Arch => "arch"
+  | .Target => "target"
+  | .Dir w => s!"dir {spelled script w}"
+  | .Include w => s!"include {spelled script w}"
+
+/-- What the script says. Each file comes with its quotes, its AS_NEEDED and whether a GROUP holds it. -/
+def items (script : Std.Str) : Option (Option (List String)) :=
   match (read script).match with
-  | .ok r => some (r.map fun s => (s.formats.val.map (·.before.val),s.entries.val.map fun e =>
-      (String.ofList (((script.val.drop e.name.start.val).take (e.name.end.val - e.name.start.val)).map (Char.ofNat ·.val)),
-        e.quoted,e.as_needed,e.group.val)))
+  | .ok r => some (r.map fun s => s.val.map (shown script))
   | _ => none
 
-def ScriptNeeded := files (toStr "OUTPUT_FORMAT(elf64-x86-64) GROUP ( /lib/c.so.6 AS_NEEDED ( /lib/ld.so ) c.a )")
-def ScriptGroup := files (toStr "GROUP(a.o) INPUT(b.o); GROUP(-lm)")
-def ScriptComment := files (toStr "/* a */INPUT(b.o)")
-def ScriptEmpty := files (toStr "INPUT() INPUT(b.o)")
-def ScriptName := files (toStr "INPUT(1)")
-def ScriptQuote := files (toStr "INPUT(\"-l b\")")
-def ScriptComma := files (toStr "INPUT(a.o , b.o)")
-def ScriptGlued := files (toStr "INPUT(a.o,b.o)")
-def ScriptFormat := files (toStr "INPUT(a.o) OUTPUT_FORMAT(\"elf64-x86-64\", x , y)")
+def ScriptNeeded := items (toStr "OUTPUT_FORMAT(elf64-x86-64) GROUP ( /lib/c.so.6 AS_NEEDED ( /lib/ld.so ) c.a )")
+def ScriptGroup := items (toStr "GROUP(a.o) INPUT(b.o); GROUP(-lm)")
+def ScriptComment := items (toStr "/* a */INPUT(b.o)")
+def ScriptEmpty := items (toStr "INPUT() INPUT(b.o)")
+def ScriptName := items (toStr "INPUT(1)")
+def ScriptQuote := items (toStr "INPUT(\"-l b\")")
+def ScriptComma := items (toStr "INPUT(a.o , b.o)")
+def ScriptGlued := items (toStr "INPUT(a.o,b.o)")
+def ScriptFormat := items (toStr "INPUT(a.o) OUTPUT_FORMAT(\"elf64-x86-64\", x , y)")
+def ScriptDir := items (toStr "SEARCH_DIR(\"1x\") INPUT(b.o)")
+def ScriptInclude := items (toStr "TARGET(elf64-x86-64) INCLUDE \"a b\"; OUTPUT_ARCH(i386:x86-64)")
+def ScriptAssert := items (toStr "ASSERT(0, \"no\") INPUT(b.o)")
 
 end LibraryScriptCases

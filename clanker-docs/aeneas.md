@@ -2997,7 +2997,9 @@ do for a covered line.
   for another script. Bald finds a
   file for every name that the reference reads, and never another one (`Opened.unique`). `Search` says what the theorems need
   to know about the caller of `find` and `find_script_input`: its directories, and that its lookups take what
-  [CommandLookup](../verification/aeneas/CommandLookup.lean) says. Inside `--whole-archive` a GROUP is no bracket: every member is loaded at once, so a second pass finds nothing. Like GNU ld, the reference passes over files for another machine
+  [CommandLookup](../verification/aeneas/CommandLookup.lean) says. A script can add directories with `SEARCH_DIR`. They come after the usual ones
+  and count for the script itself, the scripts that it names and all later inputs, so `Searches` has a search for each list of added directories, and
+  `Chain` hands the list from one input to the next. With `-nostdlib`, scripts add none. Inside `--whole-archive` a GROUP is no bracket: every member is loaded at once, so a second pass finds nothing. Like GNU ld, the reference passes over files for another machine
   ([LinkReferenceSuits](../verification/LinkReferenceSuits.lean)): an object, an archive by its first member, a script by its
   `OUTPUT_FORMAT`. The driver test compares 284 searches with GNU ld and Bald, and 195 with
   `--sysroot` or an unusual name after `-l`. `--sysroot` is any directory: marked names, the usual directories and absolute names in
@@ -3008,22 +3010,25 @@ do for a covered line.
   file has to do, and `Beside` which file it opens for a member. `Lookup` in `CommandLookup` adds what `bald-input-libsearch`
   does around it: a file with fewer than 20 bytes is taken.
 - [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines.
-  `tree` makes the groups from the numbers in Bald's list. An input must be `Readable`: every library script that it
-  leads to has no commands other than `INPUT`, `GROUP` and `OUTPUT_FORMAT`, is smaller than 4 GiB, and has names that fit into memory (`Covered`).
+  `tree` makes the groups from the numbers in Bald's list. Every library script that the reference reads is covered.
   A script with a GROUP inside `--start-group` is left out (`Flat`).
 - [CommandClaim](../verification/aeneas/CommandClaim.lean): `arguments` is stage 90 of Bald as one function, and `claim` is
-  `ArgumentsClaim` for the commands that `Handled` allows: covered words and inputs that are `Readable`. That the machine is x86-64 follows from the link of the
+  `ArgumentsClaim` for the commands that `Handled` allows: those with covered words. All claims are about links of a size that Linux and the memory allow
+  (`BaldStage.Sized`): paths have at most 4096 bytes, and each file and the command fit into memory. That the machine is x86-64 follows from the link of the
   reference (`Equivalence.native`). The reference puts
   the objects between `--start-lib` and `--end-lib` into an archive before it edits them (`StaticLink.gathered`), so a command that
   it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
-- `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld,
-  and `parse_with_memory_and_dirs` sends all others to the general parser. The reference reads a library script
+- `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld.
+  `bald-input-library-script` calls it for a script and the files of each `INCLUDE`, and `parse_with_memory_and_dirs` sends all others to the general parser. The reference reads a library script
   with a small grammar of its own ([LinkReferenceLibraryScript](../verification/LinkReferenceLibraryScript.lean)) and refuses what GNU ld reads in
   odd ways, such as `a.o,b.o` (one name) or a name that starts with a digit (GNU ld drops the digit). `ScriptLists.read_run` shows that Bald reads
-  each script of `INPUT`, `GROUP` and `OUTPUT_FORMAT` that the reference reads, with the same names, quotes, `AS_NEEDED`, groups and formats.
+  each script for x86-64 that the reference reads, with the same commands in the same order: `INPUT`, `GROUP`, `OUTPUT_FORMAT`, `OUTPUT_ARCH`, `TARGET`,
+  `SEARCH_DIR`, `INCLUDE` and an `ASSERT` of a number other than zero.
   [ScriptWords](../verification/aeneas/ScriptWords.lean) has the words, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) says which files
-  `ScriptSource.resolve` opens for them. The Rust test `library_scripts` compares `read`
-  with the general parser on 200,000 texts, and the driver test compares random scripts with GNU ld and Bald.
+  `ScriptSource.resolve` opens for them. GNU ld reads a script with all files of `INCLUDE` before it opens the files that they name.
+  [ScriptGather](../verification/aeneas/ScriptGather.lean) shows that Bald comes to the same commands and directories then (`gathers`, `told`).
+  The Rust test `library_scripts` compares `bald-input-library-script`
+  with the general parser on 400,000 texts, and the driver test compares random scripts with GNU ld and Bald.
 - [ScriptRanks](../verification/aeneas/ScriptRanks.lean) in the shared entry `input-rank`: `EntryRanks::next` gives the names in a script their
   ranks. Neighbours share a rank exactly if they are in one GROUP (`ranks_alike`), and a script inside a group passes
   its own rank on (`next_outer`). For the inputs of the command, `scan_ranks_count` in

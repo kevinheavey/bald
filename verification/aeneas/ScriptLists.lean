@@ -1,6 +1,6 @@
 import ScriptWords
 
-/-! Bald's reader of library scripts finds the files and formats that the reference finds. -/
+/-! Bald's reader of library scripts reads the commands that the reference reads. -/
 open Aeneas Aeneas.Std Result ControlFlow
 open bald_library_script ScriptWords
 open LinkReference.LibraryScript (Token Name Command spell isFile formatName named marks word)
@@ -252,35 +252,51 @@ theorem file_run {w : Word} {bs : List UInt8} (h : Is text w (.plain bs)) : is_f
 
 /-! ## One list -/
 
-/-- What Bald has for a file: its name, as far as it is text, and the number of its GROUP. -/
-def view (text : Slice Std.U8) (e : Entry) : Option Name × Nat :=
-  ((spell (bytes text e.name)).map (⟨·,e.quoted,e.as_needed⟩),e.group.val)
+/-- What a script saying, with its words as far as they are text. -/
+inductive Shown where
+  | group
+  | file (n : Option Name) (grouped : Bool)
+  | format (others : Option (Option String × Option String))
+  | arch
+  | target
+  | dir (path : Option String)
+  | «include» (path : Option String)
 
-/-- What Bald has to have for the names of a command. -/
-def numbered (group : Nat) (ns : List Name) : List (Option Name × Nat) := ns.map fun n => (some n,group)
+/-- What Bald has for a part of a script. -/
+def view (text : Slice Std.U8) : Item → Shown
+  | .Group => .group
+  | .File e => .file ((spell (bytes text e.name)).map (⟨·,e.quoted,e.as_needed⟩)) e.grouped
+  | .Format o => .format (o.map fun (b,l) => (spell (bytes text b),spell (bytes text l)))
+  | .Arch => .arch
+  | .Target => .target
+  | .Dir w => .dir (spell (bytes text w))
+  | .Include w => .include (spell (bytes text w))
 
-theorem add_run (entries : alloc.vec.Vec Entry) (e : Entry) (i : Std.Usize) (few : entries.val.length ≤ i.val) (lt : i.val < ws.val.length) :
-    ∃ es, alloc.vec.Vec.push entries e = ok es ∧ es.val = entries.val ++ [e] :=
-  Straight.result (alloc.vec.Vec.push_spec entries e (by have := ws.property; scalar_tac))
+/-- What Bald has to have for the names of a list. -/
+def numbered (grouped : Bool) (ns : List Name) : List Shown := ns.map fun n => .file (some n) grouped
 
-theorem list_loop_run (each : List.Forall₂ (Is text) ws.val ts) (group : Std.U32) (k : Nat) (entries : alloc.vec.Vec Entry) (p : Std.Usize)
+theorem add_run (items : alloc.vec.Vec Item) (e : Item) (i : Std.Usize) (few : items.val.length ≤ i.val) (lt : i.val < ws.val.length) :
+    ∃ es, alloc.vec.Vec.push items e = ok es ∧ es.val = items.val ++ [e] :=
+  Straight.result (alloc.vec.Vec.push_spec items e (by have := ws.property; scalar_tac))
+
+theorem list_loop_run (each : List.Forall₂ (Is text) ws.val ts) (group : Bool) (k : Nat) (entries : alloc.vec.Vec Item) (p : Std.Usize)
     (needed want : Bool) (few : entries.val.length ≤ p.val) (le : p.val ≤ ws.val.length) (size : ts.length ≤ p.val + k) {ns : List Name}
     {r : List Token} (reads : LinkReference.LibraryScript.list needed want (ts.drop p.val) = some (ns,r)) :
     ∃ e es, list_loop text ws group entries p needed want = ok (some e,es) ∧ ts.drop e.val = r ∧ p.val < e.val ∧ e.val ≤ ws.val.length ∧
-      es.val.length ≤ e.val ∧ es.val.map (view text) = entries.val.map (view text) ++ numbered group.val ns := by
+      es.val.length ≤ e.val ∧ es.val.map (view text) = entries.val.map (view text) ++ numbered group ns := by
   induction k generalizing entries p needed want ns with
   | zero =>
     rw [List.drop_eq_nil_of_le (by omega)] at reads
     simp [LinkReference.LibraryScript.list] at reads
   | succ k ih =>
   -- One step of the loop.
-  have go (entries' : alloc.vec.Vec Entry) (q : Std.Usize) (needed' want' : Bool) (ns' : List Name) (fresh : List Name)
+  have go (entries' : alloc.vec.Vec Item) (q : Std.Usize) (needed' want' : Bool) (ns' : List Name) (fresh : List Name)
       (few' : entries'.val.length ≤ q.val) (le' : q.val ≤ ws.val.length) (lt : p.val < q.val)
       (reads' : LinkReference.LibraryScript.list needed' want' (ts.drop q.val) = some (ns',r))
-      (views : entries'.val.map (view text) = entries.val.map (view text) ++ numbered group.val fresh) (all : ns = fresh ++ ns')
+      (views : entries'.val.map (view text) = entries.val.map (view text) ++ numbered group fresh) (all : ns = fresh ++ ns')
       (one : list_loop.body text ws group entries p needed want = ok (cont (entries',q,needed',want'))) :
       ∃ e es, list_loop text ws group entries p needed want = ok (some e,es) ∧ ts.drop e.val = r ∧ p.val < e.val ∧ e.val ≤ ws.val.length ∧
-        es.val.length ≤ e.val ∧ es.val.map (view text) = entries.val.map (view text) ++ numbered group.val ns := by
+        es.val.length ≤ e.val ∧ es.val.map (view text) = entries.val.map (view text) ++ numbered group ns := by
     obtain ⟨e,es,run,rest,lo,hi,few',views'⟩ := ih entries' q needed' want' few' le' (by omega) reads'
     refine ⟨e,es,?_,rest,by omega,hi,few',by rw [views',views,all]; simp [numbered]⟩
     unfold list_loop at run ⊢
@@ -307,13 +323,13 @@ theorem list_loop_run (each : List.Forall₂ (Is text) ws.val ts) (group : Std.U
       (file : quoted = false → isFile w' = true) (filled : w' ≠ []) (s : String) (spelled : spell w' = some s) (ns' : List Name)
       (reads' : LinkReference.LibraryScript.list needed false rest = some (ns',r)) (all : ns = ⟨s,quoted,needed⟩ :: ns') :
       ∃ e es, list_loop text ws group entries p needed want = ok (some e,es) ∧ ts.drop e.val = r ∧ p.val < e.val ∧ e.val ≤ ws.val.length ∧
-        es.val.length ≤ e.val ∧ es.val.map (view text) = entries.val.map (view text) ++ numbered group.val ns := by
+        es.val.length ≤ e.val ∧ es.val.map (view text) = entries.val.map (view text) ++ numbered group ns := by
     obtain ⟨n,inside_is,text_is,nle,nlen⟩ := inside_run is_
     obtain ⟨b,first,head⟩ := first_byte is_
     have quote := quote_first is_.code.1 head
     rw [is_name.1] at text_is
     have some_ : (n.start = n.end) = False := by rw [empty_run text_is nle nlen]; exact eq_false filled
-    obtain ⟨es,push,es_is⟩ := add_run (ws := ws) entries { «name» := n, quoted := quoted, as_needed := needed, group := group } p few lt
+    obtain ⟨es,push,es_is⟩ := add_run (ws := ws) entries (.File { «name» := n, quoted := quoted, as_needed := needed, grouped := group }) p few lt
     refine go es q needed false ns' [⟨s,quoted,needed⟩] (by rw [es_is]; simp; omega) (by omega) (by omega) (by rw [next]; exact reads')
       (by rw [es_is]; simp [view,text_is,spelled,numbered]) all ?_
     have closed : (some t = some (Token.mark 41)) = False := eq_false fun h => no _ (Option.some.inj h)
@@ -416,11 +432,11 @@ theorem list_loop_run (each : List.Forall₂ (Is text) ws.val ts) (group : Std.U
   · cases reads
 
 /-- **One list.** -/
-theorem list_run (each : List.Forall₂ (Is text) ws.val ts) (group : Std.U32) (entries : alloc.vec.Vec Entry) (p : Std.Usize)
+theorem list_run (each : List.Forall₂ (Is text) ws.val ts) (group : Bool) (entries : alloc.vec.Vec Item) (p : Std.Usize)
     (few : entries.val.length ≤ p.val) {ns : List Name} {rest r : List Token} (here : ts.drop p.val = .mark 40 :: rest)
     (reads : LinkReference.LibraryScript.list false true rest = some (ns,r)) :
     ∃ e es, list text ws p group entries = ok (some e,es) ∧ ts.drop e.val = r ∧ p.val < e.val ∧ e.val ≤ ws.val.length ∧
-      es.val.length ≤ e.val ∧ es.val.map (view text) = entries.val.map (view text) ++ numbered group.val ns := by
+      es.val.length ≤ e.val ∧ es.val.map (view text) = entries.val.map (view text) ++ numbered group ns := by
   obtain ⟨_,lt,_,_,next⟩ := at_word each here
   obtain ⟨q,add,wrap,qv⟩ := next_word (ws := ws) p 1#usize (by simpa using lt)
   have qv : q.val = p.val + 1 := by simpa using qv
@@ -434,10 +450,6 @@ theorem list_run (each : List.Forall₂ (Is text) ws.val ts) (group : Std.U32) (
   simp only [lift,bind_ok,«open»,decide_true,ite_true,add,wrap,run]
 
 /-! ## The names of the formats -/
-
-/-- What Bald has for a format: the names of the other formats, and how many files the script named before. -/
-def formatView (text : Slice Std.U8) (f : Format) : Option (Option String × Option String) × Nat :=
-  (f.others.map fun (b,l) => (spell (bytes text b),spell (bytes text l)),f.before.val)
 
 theorem takeWhile_all (bs rest : List UInt8) (all : bs.all named = true) (stop : rest.head?.all (!named ·) = true) :
     (bs ++ rest).takeWhile named = bs := by
@@ -541,50 +553,45 @@ theorem next_name_run (each : List.Forall₂ (Is text) ws.val ts) {p : Std.Usize
 
 def x86 : String := "elf64-x86-64"
 
-/-- The commands that Bald's small reader knows. -/
+def x64 : String := "i386:x86-64"
+
+/-- The commands of a script for x86-64 that the reference takes. -/
 def known : Command → Bool
-  | .files _ _ => true
-  | .format (n :: _) => n == x86
-  | _ => false
-
-/-- The lists of files. -/
-def lists (cs : List Command) : List (Bool × List Name) := cs.filterMap fun
-  | .files g ns => some (g,ns)
-  | _ => none
-
-/-- Bald's list: the groups have numbers from one. -/
-def number : Nat → List (Bool × List Name) → List (Name × Nat)
-  | _,[] => []
-  | k,(true,ns)::cs => ns.map (·,k+1) ++ number (k+1) cs
-  | k,(false,ns)::cs => ns.map (·,0) ++ number k cs
+  | .format (n :: _) | .target n => n == x86
+  | .format [] => false
+  | .arch n => n == x64
+  | .assert holds _ => holds
+  | .files _ _ | .dir _ | .include _ => true
 
 /-- The names of a format for big and little endian. -/
 def others : List String → Option (Option String × Option String)
   | [_,b,l] => some (some b,some l)
   | _ => none
 
-/-- Bald's formats. So many files stand before the first command. -/
-def formats : Nat → List Command → List (Option (Option String × Option String) × Nat)
-  | _,[] => []
-  | k,.files _ ns :: cs => formats (k+ns.length) cs
-  | k,.format ns :: cs => (others ns,k) :: formats k cs
-  | k,_ :: cs => formats k cs
+/-- What Bald has to have for a command. -/
+def saying : Command → List Shown
+  | .files g ns => (if g then [.group] else []) ++ numbered g ns
+  | .format ns => [.format (others ns)]
+  | .arch _ => [.arch]
+  | .target _ => [.target]
+  | .dir p => [.dir (some p)]
+  | .include p => [.include (some p)]
+  | .assert _ _ => []
 
-/-- Bald's script is that of the reference. -/
-structure Reads (text : Slice Std.U8) (s : Script) (cs : List Command) : Prop where
-  entries : s.entries.val.map (view text) = (number 0 (lists cs)).map fun n => (some n.1,n.2)
-  formats : s.formats.val.map (formatView text) = formats 0 cs
-
-theorem spell_x86 {bs : List UInt8} (h : spell bs = some x86) : bs = raw FORMAT.val := by
+theorem spell_bytes {bs : List UInt8} {s : String} (h : spell bs = some s) : bs = s.toByteArray.data.toList := by
   unfold spell String.fromUTF8? at h
   split at h
-  · rename_i valid
-    have e : (⟨bs.toArray⟩ : ByteArray) = x86.toByteArray := by rw [← Option.some.inj h]; rfl
-    have := congrArg (fun b : ByteArray => b.data.toList) e
-    simp only at this
-    rw [this,FORMAT]
-    decide +kernel
+  · have e : (⟨bs.toArray⟩ : ByteArray) = s.toByteArray := by rw [← Option.some.inj h]; rfl
+    exact congrArg (fun b : ByteArray => b.data.toList) e
   · cases h
+
+theorem spell_x86 {bs : List UInt8} (h : spell bs = some x86) : bs = raw FORMAT.val := by
+  rw [spell_bytes h,FORMAT]
+  decide +kernel
+
+theorem spell_x64 {bs : List UInt8} (h : spell bs = some x64) : bs = raw ARCH.val := by
+  rw [spell_bytes h,ARCH]
+  decide +kernel
 
 /-- The names of one format. -/
 theorem format_run (each : List.Forall₂ (Is text) ws.val ts) {p : Std.Usize} {rest r : List Token} {ns : List String}
@@ -678,72 +685,405 @@ theorem format_run (each : List.Forall₂ (Is text) ws.val ts) {p : Std.Usize} {
 
 
 
+/-! ## The other commands -/
+
+/-- The words of each command. -/
+inductive Shape : List Token → Command → List Token → Prop
+  | files {g ns rest r} : LinkReference.LibraryScript.list false true rest = some (ns,r) →
+      Shape (word (if g then "GROUP" else "INPUT") :: .mark 40 :: rest) (.files g ns) r
+  | format {ns rest r} : LinkReference.LibraryScript.command (word "OUTPUT_FORMAT" :: .mark 40 :: rest) = some (.format ns,r) →
+      Shape (word "OUTPUT_FORMAT" :: .mark 40 :: rest) (.format ns) r
+  | arch {a n r} : LinkReference.LibraryScript.value a = some n → Shape (word "OUTPUT_ARCH" :: .mark 40 :: a :: .mark 41 :: r) (.arch n) r
+  | target {a n r} : LinkReference.LibraryScript.value a = some n → Shape (word "TARGET" :: .mark 40 :: a :: .mark 41 :: r) (.target n) r
+  | dir {a n r} : LinkReference.LibraryScript.path a = some n → Shape (word "SEARCH_DIR" :: .mark 40 :: a :: .mark 41 :: r) (.dir n) r
+  | assertion {a h m s r} : LinkReference.LibraryScript.nonzero a = some h →
+      Shape (word "ASSERT" :: .mark 40 :: a :: .mark 44 :: .quoted m :: .mark 41 :: r) (.assert h s) r
+  | «include» {a n r} : LinkReference.LibraryScript.path a = some n → Shape (word "INCLUDE" :: a :: r) (.include n) r
+
+theorem shape {ts r : List Token} {c : Command} (h : LinkReference.LibraryScript.command ts = some (c,r)) : Shape ts c r := by
+  have whole := h
+  unfold LinkReference.LibraryScript.command at h
+  split at h
+  · split at h
+    · rename_i e
+      obtain ⟨⟨ns,r'⟩,h',e'⟩ := Option.map_eq_some_iff.mp h
+      cases e'
+      rw [beq_iff_eq.mp e]
+      exact .files (g := false) h'
+    split at h
+    · rename_i e
+      obtain ⟨⟨ns,r'⟩,h',e'⟩ := Option.map_eq_some_iff.mp h
+      cases e'
+      rw [beq_iff_eq.mp e]
+      exact .files (g := true) h'
+    split at h
+    · split at h
+      · rename_i e
+        obtain ⟨n,h',e'⟩ := Option.map_eq_some_iff.mp h
+        cases e'
+        rw [beq_iff_eq.mp e] at whole ⊢
+        exact .format whole
+      split at h
+      · rename_i e
+        obtain ⟨n,h',e'⟩ := Option.map_eq_some_iff.mp h
+        cases e'
+        rw [beq_iff_eq.mp e]
+        exact .arch h'
+      split at h
+      · rename_i e
+        obtain ⟨n,h',e'⟩ := Option.map_eq_some_iff.mp h
+        cases e'
+        rw [beq_iff_eq.mp e]
+        exact .target h'
+      split at h
+      · rename_i e
+        obtain ⟨n,h',e'⟩ := Option.map_eq_some_iff.mp h
+        cases e'
+        rw [beq_iff_eq.mp e]
+        exact .dir h'
+      · cases h
+    · split at h
+      · rename_i e
+        simp only [Option.bind_eq_bind,Option.bind_eq_some_iff,Option.some.injEq,Prod.mk.injEq] at h
+        obtain ⟨v,h,s,_,rfl,rfl⟩ := h
+        rw [beq_iff_eq.mp e]
+        exact .assertion h
+      · cases h
+    · split at h
+      · rename_i e
+        rw [beq_iff_eq.mp e] at whole ⊢
+        simp only [Option.bind_eq_bind,Option.bind_eq_some_iff,Option.some.injEq,Prod.mk.injEq] at h
+        obtain ⟨_,_,_,_,_,_,rfl,rfl⟩ := h
+        exact .format whole
+      · cases h
+    · cases h
+  · split at h
+    · rename_i e
+      obtain ⟨n,h',e'⟩ := Option.map_eq_some_iff.mp h
+      cases e'
+      rw [beq_iff_eq.mp e]
+      exact .include h'
+    · cases h
+  · cases h
+
+/-- The word itself, if it has no quotes. -/
+theorem inside_plain {w : Word} {bs : List UInt8} (h : Is text w (.plain bs)) : inside text w = ok w := by
+  obtain ⟨b,first,head⟩ := first_byte h
+  have quote := quote_first h.code.1 head
+  unfold inside
+  simp only [first,bind_ok,quote,quotes,Bool.false_eq_true,ite_false]
+
+theorem name_run (each : List.Forall₂ (Is text) ws.val ts) {p : Std.Usize} {a : Token} {r : List Token}
+    (here : ts.drop p.val = .mark 40 :: a :: .mark 41 :: r) {n : String} (reads : LinkReference.LibraryScript.value a = some n) (lit : Slice Std.U8)
+    (same : ∀ bs, spell bs = some n → bs = raw lit.val) :
+    ∃ e, name_in_parens text ws p lit = ok (some e) ∧ ts.drop e.val = r ∧ p.val < e.val ∧ e.val ≤ ws.val.length := by
+  obtain ⟨_,lt,_,_,next⟩ := at_word each here
+  obtain ⟨q,add,wrap,qv⟩ := next_word (ws := ws) p 1#usize (by simpa using lt)
+  have qv : q.val = p.val + 1 := by simpa using qv
+  rw [← qv] at next
+  obtain ⟨w,lt1,index,is_,next1⟩ := at_word each next
+  obtain ⟨q2,add2,wrap2,qv2⟩ := next_word (ws := ws) p 2#usize (by simp; omega)
+  have qv2 : q2.val = p.val + 2 := by simpa using qv2
+  rw [show q.val + 1 = q2.val by omega] at next1
+  obtain ⟨_,lt2,_,_,next2⟩ := at_word each next1
+  obtain ⟨e,add3,wrap3,ev⟩ := next_word (ws := ws) p 3#usize (by simp; omega)
+  have ev : e.val = p.val + 3 := by simpa using ev
+  rw [show q2.val + 1 = e.val by omega] at next2
+  obtain ⟨m,inside_is,text_is,nle,nlen⟩ := inside_run is_
+  have content_is : content a = raw lit.val := by
+    cases a with
+    | mark => cases reads
+    | plain => exact same _ reads
+    | quoted => exact same _ reads
+  obtain ⟨s,cut,s_is⟩ : ∃ s : Slice Std.U8, core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) text
+      { start := m.start, «end» := m.end } = ok s ∧ s.val = (text.val.drop m.start.val).take (m.end.val - m.start.val) := by
+    simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeUsizeSlice.index]
+    rw [ite_eq_left ⟨by scalar_tac,nlen⟩]
+    exact ⟨_,rfl,by simp [List.slice]⟩
+  have equal : s.val = lit.val := raw_injective (by rw [s_is,← content_is,← text_is]; rfl)
+  have «open» := is_literal each p (Std.Array.make 1#usize [40#u8]) (.mark 40) (by decide) (by decide +kernel)
+  rw [show ts[p.val]? = some (.mark 40) by rw [← List.head?_drop,here]; rfl] at «open»
+  have close := is_literal each q2 (Std.Array.make 1#usize [41#u8]) (.mark 41) (by decide) (by decide +kernel)
+  rw [show ts[q2.val]? = some (.mark 41) by rw [← List.head?_drop,next1]; rfl] at close
+  have c : ¬ q ≥ Slice.len ws := by simpa using lt1
+  refine ⟨e,?_,next2,by omega,by omega⟩
+  unfold name_in_parens
+  simp only [lift,bind_ok,«open»,decide_true,ite_true,add,wrap,c,ite_false,index,inside_is,cut,core.slice.cmp.PartialEqSlice.eq_u8,equal,
+    beq_self_eq_true,add2,wrap2,close,add3,wrap3]
+
+theorem path_run (each : List.Forall₂ (Is text) ws.val ts) {p : Std.Usize} {a : Token} {r : List Token} (here : ts.drop p.val = a :: r)
+    {n : String} (reads : LinkReference.LibraryScript.path a = some n) : ∃ w, path_at text ws p = ok (some w) ∧ spell (bytes text w) = some n := by
+  obtain ⟨w,lt,index,is_,_⟩ := at_word each here
+  have c : ¬ p ≥ Slice.len ws := by simpa using lt
+  obtain ⟨b,first,head⟩ := first_byte is_
+  have quote := quote_first is_.code.1 head
+  unfold path_at
+  cases a with
+  | mark => cases reads
+  | quoted bs =>
+    by_cases empty : bs = []
+    · simp [LinkReference.LibraryScript.path,empty] at reads
+    have empty' : bs.isEmpty = false := by simpa using empty
+    simp only [LinkReference.LibraryScript.path,empty',Bool.false_eq_true,ite_false] at reads
+    obtain ⟨m,inside_is,text_is,nle,nlen⟩ := inside_run is_
+    have some_ : (m.start = m.end) = False := by rw [empty_run text_is nle nlen]; exact eq_false empty
+    have quote : b = 34#u8 := by rw [quote]; rfl
+    exact ⟨m,by simp only [c,ite_false,index,inside_is,bind_ok,some_,first,quote,ite_true],by rw [text_is]; exact reads⟩
+  | plain bs =>
+    simp only [LinkReference.LibraryScript.path] at reads
+    split at reads
+    swap
+    · cases reads
+    rename_i good
+    rw [Bool.and_eq_true] at good
+    have bare : (b = 34#u8) = False := by rw [quote]; simp [quotes]
+    have text_is : bytes text w = bs := is_.code.2
+    have some_ : (w.start = w.end) = False := eq_false fun e => by have := is_.lt; rw [e] at this; omega
+    obtain ⟨c0,rest,rfl⟩ : ∃ c rest, bs = c :: rest := by
+      cases bs with
+      | nil => cases good.1
+      | cons c rest => exact ⟨c,rest,rfl⟩
+    have e : c0 = u b := by simpa [code] using head
+    subst e
+    have odd : u b ≠ 45 ∧ u b ≠ 61 ∧ u b ≠ 36 := by simpa using good.2
+    have n1 : (b != 45#u8) = true := by rw [lit_ne]; exact bne_iff_ne.mpr odd.1
+    have n2 : (b != 61#u8) = true := by rw [lit_ne]; exact bne_iff_ne.mpr odd.2.1
+    have n3 : (b != 36#u8) = true := by rw [lit_ne]; exact bne_iff_ne.mpr odd.2.2
+    exact ⟨w,by simp only [c,ite_false,index,inside_plain is_,bind_ok,some_,first,bare,n1,n2,n3,ite_true,file_run is_,good.1],by rw [text_is]; exact reads⟩
+
+theorem digits_run (e : Std.Usize) (le : e.val ≤ text.val.length) (k : Nat) (i : Std.Usize) (size : e.val ≤ i.val + k)
+    (all : ∀ j (h : j < text.val.length), i.val ≤ j → j < e.val → LinkReference.LibraryScript.digit (u text.val[j]) = true) :
+    is_positive_loop text e i = ok true := by
+  induction k generalizing i with
+  | zero =>
+    have c : ¬ i < e := by simp; omega
+    unfold is_positive_loop
+    rw [loop.eq_def]
+    simp only [is_positive_loop.body,c,ite_false,Std.bind_ok]
+  | succ k ih =>
+    unfold is_positive_loop
+    rw [loop.eq_def]
+    by_cases c : i < e
+    swap
+    · simp only [is_positive_loop.body,c,ite_false,Std.bind_ok]
+    have lt : i.val < e.val := by simpa using c
+    obtain ⟨b,read,b_is,_⟩ := byte text i (by omega)
+    obtain ⟨q,add,wrap,qv⟩ := after i 1#usize text (by simp; omega)
+    have qv : q.val = i.val + 1 := by simpa using qv
+    have good : LinkReference.LibraryScript.digit (u b) = true := by
+      have := all i.val (by omega) (by omega) lt
+      rwa [b_is] at this
+    have again := ih q (by omega) fun j h lo hi => all j h (by omega) hi
+    unfold is_positive_loop at again
+    have one : is_positive_loop.body text e i = ok (cont q) := by
+      simp only [is_positive_loop.body,c,ite_true,read,bind_ok,digit_run,good,lift,add,wrap]
+    simp only [one,Std.bind_ok]
+    exact again
+
+theorem positive_run {w : Word} {a : Token} (h : Is text w a) (reads : LinkReference.LibraryScript.nonzero a = some true) : is_positive text w = ok true := by
+  cases a with
+  | mark => cases reads
+  | quoted => cases reads
+  | plain bs =>
+  simp only [LinkReference.LibraryScript.nonzero] at reads
+  split at reads
+  · cases reads
+  split at reads
+  swap
+  · cases reads
+  rename_i good
+  simp only [Bool.and_eq_true,decide_eq_true_eq,bne_iff_ne,ne_eq] at good
+  obtain ⟨⟨all,few⟩,start⟩ := good
+  obtain ⟨b,first,head⟩ := first_byte h
+  have lt := h.lt
+  have le := h.le
+  have long := h.length
+  simp only [code] at head long
+  have n0 : (b = 48#u8) = False := eq_false fun e => start (by
+    cases bs with
+    | nil => cases head
+    | cons c bs =>
+      have : c = u b := by simpa using head
+      rw [List.headD_cons,this]
+      exact (lit b 48#u8).mp e)
+  obtain ⟨n,sub,sub_wrap,nv⟩ := Straight.minusSize w.end w.start (by omega)
+  have short : ¬ n > 19#usize := by simp; omega
+  unfold is_positive
+  simp only [first,bind_ok,n0,ite_false,sub,sub_wrap,lift,short]
+  refine digits_run w.end le (w.end.val - w.start.val) w.start (by omega) fun j hj lo hi => ?_
+  have whole : bytes text w = bs := h.code.2
+  have at_ : bs[j - w.start.val]? = some (u text.val[j]) := by
+    rw [← whole,bytes,raw,List.getElem?_map,List.getElem?_take_of_lt (by omega),List.getElem?_drop,show w.start.val + (j - w.start.val) = j by omega,
+      List.getElem?_eq_getElem hj]
+    rfl
+  exact List.all_eq_true.mp all _ (List.mem_of_getElem? at_)
+
+theorem assertion_run (each : List.Forall₂ (Is text) ws.val ts) {p : Std.Usize} {a : Token} {m : List UInt8} {r : List Token}
+    (here : ts.drop p.val = .mark 40 :: a :: .mark 44 :: .quoted m :: .mark 41 :: r) (reads : LinkReference.LibraryScript.nonzero a = some true) :
+    ∃ e, assertion text ws p = ok (some e) ∧ ts.drop e.val = r ∧ p.val < e.val ∧ e.val ≤ ws.val.length := by
+  obtain ⟨_,lt,_,_,next⟩ := at_word each here
+  obtain ⟨q1,add1,wrap1,v1⟩ := next_word (ws := ws) p 1#usize (by simpa using lt)
+  have v1 : q1.val = p.val + 1 := by simpa using v1
+  rw [← v1] at next
+  obtain ⟨w,lt1,index,is_,next⟩ := at_word each next
+  obtain ⟨q2,add2,wrap2,v2⟩ := next_word (ws := ws) p 2#usize (by simp; omega)
+  have v2 : q2.val = p.val + 2 := by simpa using v2
+  rw [show q1.val + 1 = q2.val by omega] at next
+  have t2 : ts[q2.val]? = some (.mark 44) := by rw [← List.head?_drop,next]; rfl
+  obtain ⟨_,lt2,_,_,next⟩ := at_word each next
+  obtain ⟨q3,add3,wrap3,v3⟩ := next_word (ws := ws) p 3#usize (by simp; omega)
+  have v3 : q3.val = p.val + 3 := by simpa using v3
+  rw [show q2.val + 1 = q3.val by omega] at next
+  obtain ⟨w3,lt3,index3,is3,next⟩ := at_word each next
+  obtain ⟨q4,add4,wrap4,v4⟩ := next_word (ws := ws) p 4#usize (by simp; omega)
+  have v4 : q4.val = p.val + 4 := by simpa using v4
+  rw [show q3.val + 1 = q4.val by omega] at next
+  have t4 : ts[q4.val]? = some (.mark 41) := by rw [← List.head?_drop,next]; rfl
+  obtain ⟨_,lt4,_,_,next⟩ := at_word each next
+  obtain ⟨e,add5,wrap5,v5⟩ := next_word (ws := ws) p 5#usize (by simp; omega)
+  have v5 : e.val = p.val + 5 := by simpa using v5
+  rw [show q4.val + 1 = e.val by omega] at next
+  obtain ⟨b,first,head⟩ := first_byte is3
+  have quote : b = 34#u8 := by rw [quote_first is3.code.1 head]; rfl
+  have «open» := is_literal each p (Std.Array.make 1#usize [40#u8]) (.mark 40) (by decide) (by decide +kernel)
+  rw [show ts[p.val]? = some (.mark 40) by rw [← List.head?_drop,here]; rfl] at «open»
+  have comma := is_literal each q2 (Std.Array.make 1#usize [44#u8]) (.mark 44) (by decide) (by decide +kernel)
+  have close := is_literal each q4 (Std.Array.make 1#usize [41#u8]) (.mark 41) (by decide) (by decide +kernel)
+  rw [t2] at comma
+  rw [t4] at close
+  have c : q3 < Slice.len ws := by simpa using lt3
+  refine ⟨e,?_,next,by omega,by omega⟩
+  unfold assertion
+  simp only [lift,bind_ok,«open»,decide_true,ite_true,add1,wrap1,add2,wrap2,add3,wrap3,c,index,positive_run is_ reads,comma,index3,first,quote,
+    add4,wrap4,close,add5,wrap5]
+
+/-- **The commands without a list.** -/
+theorem other_run (each : List.Forall₂ (Is text) ws.val ts) (items : alloc.vec.Vec Item) (p : Std.Usize) (few : items.val.length ≤ p.val)
+    {c : Command} {r : List Token} (h : Shape (ts.drop p.val) c r) (good : known c = true) (no : ∀ g ns, c ≠ .files g ns) :
+    ∃ e items', other text ws p items = ok (some e,items') ∧ ts.drop e.val = r ∧ p.val < e.val ∧ e.val ≤ ws.val.length ∧
+      items'.val.length ≤ e.val ∧ items'.val.map (view text) = items.val.map (view text) ++ saying c := by
+  have o1 := is_literal each p (Std.Array.make 13#usize [79#u8,85#u8,84#u8,80#u8,85#u8,84#u8,95#u8,70#u8,79#u8,82#u8,77#u8,65#u8,84#u8])
+    (word "OUTPUT_FORMAT") (by decide +kernel) (by decide +kernel)
+  have o2 := is_literal each p (Std.Array.make 11#usize [79#u8,85#u8,84#u8,80#u8,85#u8,84#u8,95#u8,65#u8,82#u8,67#u8,72#u8])
+    (word "OUTPUT_ARCH") (by decide +kernel) (by decide +kernel)
+  have o3 := is_literal each p (Std.Array.make 6#usize [84#u8,65#u8,82#u8,71#u8,69#u8,84#u8]) (word "TARGET") (by decide +kernel) (by decide +kernel)
+  have o4 := is_literal each p (Std.Array.make 10#usize [83#u8,69#u8,65#u8,82#u8,67#u8,72#u8,95#u8,68#u8,73#u8,82#u8])
+    (word "SEARCH_DIR") (by decide +kernel) (by decide +kernel)
+  have o5 := is_literal each p (Std.Array.make 7#usize [73#u8,78#u8,67#u8,76#u8,85#u8,68#u8,69#u8]) (word "INCLUDE") (by decide +kernel) (by decide +kernel)
+  have o6 := is_literal each p (Std.Array.make 6#usize [65#u8,83#u8,83#u8,69#u8,82#u8,84#u8]) (word "ASSERT") (by decide +kernel) (by decide +kernel)
+  -- The word behind the name of the command.
+  have start {t : Token} {rest : List Token} (split_ : ts.drop p.val = t :: rest) : ts[p.val]? = some t ∧ p.val < ws.val.length ∧
+      ∃ q, p + 1#usize = ok q ∧ Std.Usize.wrapping_add p 1#usize = q ∧ q.val = p.val + 1 ∧ ts.drop q.val = rest := by
+    obtain ⟨_,lt,_,_,next⟩ := at_word each split_
+    obtain ⟨q,add,wrap,qv⟩ := next_word (ws := ws) p 1#usize (by simpa using lt)
+    have qv : q.val = p.val + 1 := by simpa using qv
+    exact ⟨by rw [← List.head?_drop,split_]; rfl,lt,q,add,wrap,qv,by rw [qv]; exact next⟩
+  generalize split_ : ts.drop p.val = all at h
+  cases h with
+  | files => exact (no _ _ rfl).elim
+  | format reads =>
+    obtain ⟨here,lt,q,add,wrap,qv,next⟩ := start split_
+    obtain ⟨o,e,ran,rest_,lo,hi,names⟩ := format_run each next reads good
+    obtain ⟨es,push,es_is⟩ := add_run (ws := ws) items (.Format o) p few lt
+    refine ⟨e,es,?_,rest_,by omega,hi,by rw [es_is]; simp; omega,by rw [es_is]; simp [view,saying,names]⟩
+    rw [here] at o1
+    unfold other
+    simp only [lift,bind_ok,o1,decide_true,ite_true,add,wrap,ran,core.option.Try.branch,uncurry,push]
+  | @arch a n r reads =>
+    have same : n = x64 := by simpa [known] using good
+    obtain ⟨here,lt,q,add,wrap,qv,next⟩ := start split_
+    obtain ⟨e,ran,rest_,lo,hi⟩ := name_run each next reads ARCH fun bs h => spell_x64 (by rw [h,same])
+    obtain ⟨es,push,es_is⟩ := add_run (ws := ws) items .Arch p few lt
+    refine ⟨e,es,?_,rest_,by omega,hi,by rw [es_is]; simp; omega,by rw [es_is]; simp [view,saying]⟩
+    rw [here] at o1 o2
+    rw [show decide (some (word "OUTPUT_ARCH") = some (word "OUTPUT_FORMAT")) = false by decide +kernel] at o1
+    unfold other
+    simp only [lift,bind_ok,o1,o2,decide_true,Bool.false_eq_true,ite_false,ite_true,add,wrap,ran,core.option.Try.branch,push]
+  | @target a n r reads =>
+    have same : n = x86 := by simpa [known] using good
+    obtain ⟨here,lt,q,add,wrap,qv,next⟩ := start split_
+    obtain ⟨e,ran,rest_,lo,hi⟩ := name_run each next reads FORMAT fun bs h => spell_x86 (by rw [h,same])
+    obtain ⟨es,push,es_is⟩ := add_run (ws := ws) items .Target p few lt
+    refine ⟨e,es,?_,rest_,by omega,hi,by rw [es_is]; simp; omega,by rw [es_is]; simp [view,saying]⟩
+    rw [here] at o1 o2 o3
+    rw [show decide (some (word "TARGET") = some (word "OUTPUT_FORMAT")) = false by decide +kernel] at o1
+    rw [show decide (some (word "TARGET") = some (word "OUTPUT_ARCH")) = false by decide +kernel] at o2
+    unfold other
+    simp only [lift,bind_ok,o1,o2,o3,decide_true,Bool.false_eq_true,ite_false,ite_true,add,wrap,ran,core.option.Try.branch,push]
+  | dir reads =>
+    obtain ⟨here,lt,q,add,wrap,qv,next⟩ := start split_
+    obtain ⟨_,lt1,_,_,next1⟩ := at_word each next
+    obtain ⟨q1,add1,wrap1,v1⟩ := next_word (ws := ws) q 1#usize (by simp; omega)
+    have v1 : q1.val = q.val + 1 := by simpa using v1
+    rw [← v1] at next1
+    obtain ⟨w,ran,spelled⟩ := path_run each next1 reads
+    obtain ⟨_,lt2,_,_,next2⟩ := at_word each next1
+    obtain ⟨q2,add2,wrap2,v2⟩ := next_word (ws := ws) q 2#usize (by simp; omega)
+    have v2 : q2.val = q.val + 2 := by simpa using v2
+    rw [show q1.val + 1 = q2.val by omega] at next2
+    obtain ⟨_,lt3,_,_,next3⟩ := at_word each next2
+    obtain ⟨e,add3,wrap3,v3⟩ := next_word (ws := ws) q 3#usize (by simp; omega)
+    have v3 : e.val = q.val + 3 := by simpa using v3
+    rw [show q2.val + 1 = e.val by omega] at next3
+    have «open» := is_literal each q (Std.Array.make 1#usize [40#u8]) (.mark 40) (by decide) (by decide +kernel)
+    rw [show ts[q.val]? = some (.mark 40) by rw [← List.head?_drop,next]; rfl] at «open»
+    have close := is_literal each q2 (Std.Array.make 1#usize [41#u8]) (.mark 41) (by decide) (by decide +kernel)
+    rw [show ts[q2.val]? = some (.mark 41) by rw [← List.head?_drop,next2]; rfl] at close
+    have whole : path_in_parens text ws q = ok (some (w,e)) := by
+      unfold path_in_parens
+      simp only [lift,bind_ok,«open»,decide_true,ite_true,add1,wrap1,ran,core.option.Try.branch,add2,wrap2,close,add3,wrap3]
+    obtain ⟨es,push,es_is⟩ := add_run (ws := ws) items (.Dir w) p few lt
+    refine ⟨e,es,?_,next3,by omega,by omega,by rw [es_is]; simp; omega,by rw [es_is]; simp [view,saying,spelled]⟩
+    rw [here] at o1 o2 o3 o4
+    rw [show decide (some (word "SEARCH_DIR") = some (word "OUTPUT_FORMAT")) = false by decide +kernel] at o1
+    rw [show decide (some (word "SEARCH_DIR") = some (word "OUTPUT_ARCH")) = false by decide +kernel] at o2
+    rw [show decide (some (word "SEARCH_DIR") = some (word "TARGET")) = false by decide +kernel] at o3
+    unfold other
+    simp only [lift,bind_ok,o1,o2,o3,o4,decide_true,Bool.false_eq_true,ite_false,ite_true,add,wrap,whole,core.option.Try.branch,uncurry,push]
+  | «include» reads =>
+    obtain ⟨here,lt,q,add,wrap,qv,next⟩ := start split_
+    obtain ⟨w,ran,spelled⟩ := path_run each next reads
+    obtain ⟨_,lt1,_,_,next1⟩ := at_word each next
+    obtain ⟨e,add2,wrap2,v2⟩ := next_word (ws := ws) p 2#usize (by simp; omega)
+    have v2 : e.val = p.val + 2 := by simpa using v2
+    rw [show q.val + 1 = e.val by omega] at next1
+    obtain ⟨es,push,es_is⟩ := add_run (ws := ws) items (.Include w) p few lt
+    refine ⟨e,es,?_,next1,by omega,by omega,by rw [es_is]; simp; omega,by rw [es_is]; simp [view,saying,spelled]⟩
+    rw [here] at o1 o2 o3 o4 o5
+    rw [show decide (some (word "INCLUDE") = some (word "OUTPUT_FORMAT")) = false by decide +kernel] at o1
+    rw [show decide (some (word "INCLUDE") = some (word "OUTPUT_ARCH")) = false by decide +kernel] at o2
+    rw [show decide (some (word "INCLUDE") = some (word "TARGET")) = false by decide +kernel] at o3
+    rw [show decide (some (word "INCLUDE") = some (word "SEARCH_DIR")) = false by decide +kernel] at o4
+    unfold other
+    simp only [lift,bind_ok,o1,o2,o3,o4,o5,decide_true,Bool.false_eq_true,ite_false,ite_true,add,wrap,ran,core.option.Try.branch,push,add2,wrap2]
+  | @assertion a holds m s r reads =>
+    obtain ⟨here,lt,q,add,wrap,qv,next⟩ := start split_
+    have holds_ : holds = true := by simpa [known] using good
+    subst holds_
+    obtain ⟨e,ran,rest_,lo,hi⟩ := assertion_run each next reads
+    refine ⟨e,items,?_,rest_,by omega,hi,by omega,by simp [saying]⟩
+    rw [here] at o1 o2 o3 o4 o5 o6
+    rw [show decide (some (word "ASSERT") = some (word "OUTPUT_FORMAT")) = false by decide +kernel] at o1
+    rw [show decide (some (word "ASSERT") = some (word "OUTPUT_ARCH")) = false by decide +kernel] at o2
+    rw [show decide (some (word "ASSERT") = some (word "TARGET")) = false by decide +kernel] at o3
+    rw [show decide (some (word "ASSERT") = some (word "SEARCH_DIR")) = false by decide +kernel] at o4
+    rw [show decide (some (word "ASSERT") = some (word "INCLUDE")) = false by decide +kernel] at o5
+    unfold other
+    simp only [lift,bind_ok,o1,o2,o3,o4,o5,o6,decide_true,Bool.false_eq_true,ite_false,ite_true,add,wrap,ran]
+
 /-! ## The whole script -/
 
-theorem command_files {ts r : List Token} {g : Bool} {ns : List Name} (h : LinkReference.LibraryScript.command ts = some (.files g ns,r)) :
-    ∃ rest, ts = word (if g then "GROUP" else "INPUT") :: .mark 40 :: rest ∧ LinkReference.LibraryScript.list false true rest = some (ns,r) := by
-  unfold LinkReference.LibraryScript.command at h
-  split at h
-  swap
-  · cases h
-  split at h
-  · rename_i e
-    simp only [Option.map_eq_some_iff,Prod.mk.injEq,Command.files.injEq] at h
-    obtain ⟨x,h,⟨rfl,rfl⟩,rfl⟩ := h
-    exact ⟨_,by rw [beq_iff_eq.mp e]; rfl,h⟩
-  split at h
-  · rename_i e
-    simp only [Option.map_eq_some_iff,Prod.mk.injEq,Command.files.injEq] at h
-    obtain ⟨x,h,⟨rfl,rfl⟩,rfl⟩ := h
-    exact ⟨_,by rw [beq_iff_eq.mp e]; rfl,h⟩
-  split at h
-  · split at h
-    · simp at h
-    · simp only [Option.bind_eq_bind,Option.bind_eq_some_iff] at h
-      obtain ⟨_,_,h⟩ := h
-      repeat' split at h
-      all_goals simp at h
-  · split at h
-    · simp [Option.bind_eq_some_iff] at h
-    · cases h
-  · split at h
-    · simp [Option.bind_eq_some_iff] at h
-    · cases h
-  · cases h
-
-theorem command_format {ts r : List Token} {ns : List String} (h : LinkReference.LibraryScript.command ts = some (.format ns,r)) :
-    ∃ rest, ts = word "OUTPUT_FORMAT" :: .mark 40 :: rest := by
-  unfold LinkReference.LibraryScript.command at h
-  split at h
-  swap
-  · cases h
-  split at h
-  · simp at h
-  split at h
-  · simp at h
-  split at h
-  · split at h
-    · rename_i e
-      exact ⟨_,by rw [beq_iff_eq.mp e]⟩
-    · simp only [Option.bind_eq_bind,Option.bind_eq_some_iff] at h
-      obtain ⟨_,_,h⟩ := h
-      repeat' split at h
-      all_goals simp at h
-  · split at h
-    · simp [Option.bind_eq_some_iff] at h
-    · cases h
-  · split at h
-    · rename_i e
-      exact ⟨_,by rw [beq_iff_eq.mp e]⟩
-    · cases h
-  · cases h
+/-- Only these commands start with a name other than INPUT and GROUP. -/
+theorem Shape.apart {all r : List Token} {c : Command} (h : Shape all c r) (no : ∀ g ns, c ≠ .files g ns) :
+    ∃ t rest, all = t :: rest ∧ t ≠ .mark 59 ∧ t ≠ word "GROUP" ∧ t ≠ word "INPUT" := by
+  cases h with
+  | files => exact (no _ _ rfl).elim
+  | format | arch | target | dir | assertion | «include» => exact ⟨_,_,rfl,by decide +kernel,by decide +kernel,by decide +kernel⟩
 
 theorem commands_end (each : List.Forall₂ (Is text) ws.val ts) (words1 : alloc.vec.Vec Word) (len_ : alloc.vec.Vec.len words1 = Slice.len ws)
-    {k : Nat} (fs : alloc.vec.Vec Format) (es : alloc.vec.Vec Entry) (g : Std.U32) (p : Std.Usize) (split_ : ts.drop p.val = []) {cs : List Command}
+    {k : Nat} (es : alloc.vec.Vec Item) (p : Std.Usize) (split_ : ts.drop p.val = []) {cs : List Command}
     (reads : LinkReference.LibraryScript.commands k (ts.drop p.val) = some cs) :
-    ∃ s, read_loop text words1 fs es g p = ok (some s) ∧
-      s.entries.val.map (view text) = es.val.map (view text) ++ (number g.val (lists cs)).map (fun n => (some n.1,n.2)) ∧
-      s.formats.val.map (formatView text) = fs.val.map (formatView text) ++ formats es.val.length cs := by
+    ∃ s, read_loop text words1 es p = ok (some s) ∧ s.val.map (view text) = es.val.map (view text) ++ cs.flatMap saying := by
   rw [split_] at reads
   have : cs = [] := by cases k <;> simpa [LinkReference.LibraryScript.commands] using reads.symm
   subst this
@@ -751,27 +1091,24 @@ theorem commands_end (each : List.Forall₂ (Is text) ws.val ts) (words1 : alloc
     have := List.drop_eq_nil_iff.mp split_
     rw [each.length_eq]; omega
   have c : ¬ p < Slice.len ws := by simpa using stop
-  refine ⟨⟨fs,es⟩,?_,by simp [lists,number],by simp [formats]⟩
+  refine ⟨es,?_,by simp⟩
   unfold read_loop
   rw [loop.eq_def]
   simp only [read_loop.body,len_,c,ite_false,Std.bind_ok]
 
 theorem commands_run (each : List.Forall₂ (Is text) ws.val ts) (words1 : alloc.vec.Vec Word) (deref : alloc.vec.Vec.deref words1 = ws)
-    (len_ : alloc.vec.Vec.len words1 = Slice.len ws)
-    (short : ws.val.length ≤ 4294967295) (k : Nat) (fs : alloc.vec.Vec Format) (es : alloc.vec.Vec Entry) (g : Std.U32) (p : Std.Usize)
-    (le : p.val ≤ ws.val.length) (few : es.val.length ≤ p.val) (few' : fs.val.length ≤ p.val) (low : g.val ≤ p.val) {cs : List Command}
+    (len_ : alloc.vec.Vec.len words1 = Slice.len ws) (k : Nat) (es : alloc.vec.Vec Item) (p : Std.Usize)
+    (le : p.val ≤ ws.val.length) (few : es.val.length ≤ p.val) {cs : List Command}
     (all : ∀ c ∈ cs, known c = true) (reads : LinkReference.LibraryScript.commands k (ts.drop p.val) = some cs) :
-    ∃ s, read_loop text words1 fs es g p = ok (some s) ∧
-      s.entries.val.map (view text) = es.val.map (view text) ++ (number g.val (lists cs)).map (fun n => (some n.1,n.2)) ∧
-      s.formats.val.map (formatView text) = fs.val.map (formatView text) ++ formats es.val.length cs := by
-  induction k generalizing fs es g p cs with
+    ∃ s, read_loop text words1 es p = ok (some s) ∧ s.val.map (view text) = es.val.map (view text) ++ cs.flatMap saying := by
+  induction k generalizing es p cs with
   | zero =>
     cases split_ : ts.drop p.val with
-    | nil => exact commands_end each words1 len_ fs es g p split_ reads
+    | nil => exact commands_end each words1 len_ es p split_ reads
     | cons => rw [split_] at reads; cases reads
   | succ k ih =>
     cases split_ : ts.drop p.val with
-    | nil => exact commands_end each words1 len_ fs es g p split_ reads
+    | nil => exact commands_end each words1 len_ es p split_ reads
     | cons t rest =>
     rw [split_] at reads
     obtain ⟨w,lt,index,is_,next⟩ := at_word each split_
@@ -781,14 +1118,11 @@ theorem commands_run (each : List.Forall₂ (Is text) ws.val ts) (words1 : alloc
     have qv : q.val = p.val + 1 := by simpa using qv
     rw [← qv] at next
     have semi := is_literal each p (Std.Array.make 1#usize [59#u8]) (.mark 59) (by decide) (by decide +kernel)
-    have format_ := is_literal each p (Std.Array.make 13#usize [79#u8,85#u8,84#u8,80#u8,85#u8,84#u8,95#u8,70#u8,79#u8,82#u8,77#u8,65#u8,84#u8])
-      (word "OUTPUT_FORMAT") (by decide +kernel) (by decide +kernel)
     have group_ := is_literal each p (Std.Array.make 5#usize [71#u8,82#u8,79#u8,85#u8,80#u8]) (word "GROUP") (by decide +kernel) (by decide +kernel)
     have input_ := is_literal each p (Std.Array.make 5#usize [73#u8,78#u8,80#u8,85#u8,84#u8]) (word "INPUT") (by decide +kernel) (by decide +kernel)
-    rw [here] at semi format_ group_ input_
-    have loop_ (fs' : alloc.vec.Vec Format) (es' : alloc.vec.Vec Entry) (g' : Std.U32) (p' : Std.Usize)
-        (one : read_loop.body text words1 fs es g p = ok (cont (fs',es',g',p'))) (s : Script)
-        (run : read_loop text words1 fs' es' g' p' = ok (some s)) : read_loop text words1 fs es g p = ok (some s) := by
+    rw [here] at semi group_ input_
+    have loop_ (es' : alloc.vec.Vec Item) (p' : Std.Usize) (one : read_loop.body text words1 es p = ok (cont (es',p'))) (s : alloc.vec.Vec Item)
+        (run : read_loop text words1 es' p' = ok (some s)) : read_loop text words1 es p = ok (some s) := by
       unfold read_loop at run ⊢
       rw [loop.eq_def]
       simp only [one,Std.bind_ok]
@@ -800,8 +1134,8 @@ theorem commands_run (each : List.Forall₂ (Is text) ws.val ts) (words1 : alloc
     · rename_i k' ts' e1 e2
       cases e1
       obtain ⟨rfl,rfl⟩ := List.cons.inj e2
-      obtain ⟨s,run,views,forms⟩ := ih fs es g q (by omega) (by omega) (by omega) (by omega) all (by rw [next]; exact reads)
-      refine ⟨s,loop_ fs es g q ?_ s run,views,forms⟩
+      obtain ⟨s,run,views⟩ := ih es q (by omega) (by omega) all (by rw [next]; exact reads)
+      refine ⟨s,loop_ es q ?_ s run,views⟩
       unfold read_loop.body
       simp only [len_,c,ite_true,lift,bind_ok,deref,semi,decide_true,add,wrap]
     · rename_i k' e1 _ _
@@ -810,78 +1144,59 @@ theorem commands_run (each : List.Forall₂ (Is text) ws.val ts) (words1 : alloc
       obtain ⟨⟨c1,r⟩,one,cs',more,rfl⟩ := reads
       have here_known := all c1 (by simp)
       have all' : ∀ c ∈ cs', known c = true := fun c m => all c (by simp [m])
-      cases c1 with
-      | files gr ns =>
-        obtain ⟨rest',e,names⟩ := command_files one
-        obtain ⟨rfl,rfl⟩ := List.cons.inj e
-        cases gr with
+      have form := shape one
+      by_cases no : ∀ g ns, c1 ≠ .files g ns
+      · obtain ⟨t',rest',e',n1,n2,n3⟩ := form.apart no
+        obtain ⟨rfl,rfl⟩ := List.cons.inj e'
+        rw [← split_] at form
+        obtain ⟨e,es',ran,rest_,lo,hi,few1,views1⟩ := other_run each es p few form here_known no
+        obtain ⟨s,run,views⟩ := ih es' e hi few1 all' (by rw [rest_]; exact more)
+        refine ⟨s,loop_ es' e ?_ s run,by rw [views,views1]; simp⟩
+        rw [show decide (some t = some (Token.mark 59)) = false by simpa using n1] at semi
+        rw [show decide (some t = some (word "GROUP")) = false by simpa using n2] at group_
+        rw [show decide (some t = some (word "INPUT")) = false by simpa using n3] at input_
+        unfold read_loop.body
+        simp only [len_,c,ite_true,lift,bind_ok,deref,semi,group_,input_,Bool.false_eq_true,ite_false,ran,uncurry,core.option.Try.branch]
+      · simp only [not_forall,not_not] at no
+        obtain ⟨g,ns,rfl⟩ := no
+        cases form with
+        | files names =>
+        cases g with
         | true =>
-          obtain ⟨g1,inc,inc_wrap,g1v⟩ := Straight.plus32 g 1#u32 (by simp; scalar_tac)
-          have g1v : g1.val = g.val + 1 := by simpa using g1v
-          obtain ⟨e,es',ran,rest_,lo,hi,few1,views1⟩ := list_run each g1 es q (by omega) next names
-          obtain ⟨s,run,views,forms⟩ := ih fs es' g1 e hi few1 (by omega) (by omega) all' (by rw [rest_]; exact more)
-          have size : es'.val.length = es.val.length + ns.length := by
-            have := congrArg List.length views1
-            simpa [numbered] using this
-          refine ⟨s,loop_ fs es' g1 e ?_ s run,?_,by rw [forms,size]; rfl⟩
-          · simp only [ite_true] at semi format_ group_
-            rw [show decide (some (word "GROUP") = some (Token.mark 59)) = false by decide +kernel] at semi
-            rw [show decide (some (word "GROUP") = some (word "OUTPUT_FORMAT")) = false by decide +kernel] at format_
-            unfold read_loop.body
-            simp only [len_,c,ite_true,lift,bind_ok,deref,semi,format_,group_,decide_true,Bool.false_eq_true,ite_false,inc,inc_wrap,add,wrap,ran,
-              uncurry,core.option.Try.branch]
-          · rw [views,views1,g1v]
-            simp [lists,number,numbered]
-        | false =>
-          obtain ⟨e,es',ran,rest_,lo,hi,few1,views1⟩ := list_run each 0#u32 es q (by omega) next names
-          obtain ⟨s,run,views,forms⟩ := ih fs es' g e hi few1 (by omega) (by omega) all' (by rw [rest_]; exact more)
-          have size : es'.val.length = es.val.length + ns.length := by
-            have := congrArg List.length views1
-            simpa [numbered] using this
-          refine ⟨s,loop_ fs es' g e ?_ s run,?_,by rw [forms,size]; rfl⟩
-          · simp only [Bool.false_eq_true,ite_false] at semi format_ group_ input_
-            rw [show decide (some (word "INPUT") = some (Token.mark 59)) = false by decide +kernel] at semi
-            rw [show decide (some (word "INPUT") = some (word "OUTPUT_FORMAT")) = false by decide +kernel] at format_
-            rw [show decide (some (word "INPUT") = some (word "GROUP")) = false by decide +kernel] at group_
-            unfold read_loop.body
-            simp only [len_,c,ite_true,lift,bind_ok,deref,semi,format_,group_,input_,decide_true,Bool.false_eq_true,ite_false,add,wrap,ran,
-              uncurry,core.option.Try.branch]
-          · rw [views,views1]
-            simp [lists,number,numbered]
-      | format ns =>
-        obtain ⟨rest',e⟩ := command_format one
-        rw [e] at one
-        obtain ⟨rfl,rfl⟩ := List.cons.inj e
-        obtain ⟨o,e,ran,rest_,lo,hi,names⟩ := format_run each next one here_known
-        obtain ⟨fs',push,fs_is⟩ := Straight.result (alloc.vec.Vec.push_spec fs ({ others := o, before := alloc.vec.Vec.len es } : Format)
-          (by have := ws.property; scalar_tac))
-        obtain ⟨s,run,views,forms⟩ := ih fs' es g e hi (by omega) (by rw [fs_is]; simp; omega) (by omega) all' (by rw [rest_]; exact more)
-        refine ⟨s,loop_ fs' es g e ?_ s run,by rw [views]; rfl,?_⟩
-        · rw [show decide (some (word "OUTPUT_FORMAT") = some (Token.mark 59)) = false by decide +kernel] at semi
+          obtain ⟨es1,push,es1_is⟩ := add_run (ws := ws) es .Group p few lt
+          obtain ⟨e,es',ran,rest_,lo,hi,few1,views1⟩ := list_run each true es1 q (by rw [es1_is]; simp; omega) next names
+          obtain ⟨s,run,views⟩ := ih es' e hi few1 all' (by rw [rest_]; exact more)
+          refine ⟨s,loop_ es' e ?_ s run,by rw [views,views1,es1_is]; simp [saying,view]⟩
+          simp only [ite_true] at semi group_
+          rw [show decide (some (word "GROUP") = some (Token.mark 59)) = false by decide +kernel] at semi
           unfold read_loop.body
-          simp only [len_,c,ite_true,lift,bind_ok,deref,semi,format_,decide_true,Bool.false_eq_true,ite_false,add,wrap,ran,uncurry,
-            core.option.Try.branch,push]
-        · rw [forms,fs_is]
-          simp [formats,formatView,names]
-      | arch | target | dir | assert => cases here_known
+          simp only [len_,c,ite_true,lift,bind_ok,deref,semi,group_,decide_true,Bool.false_eq_true,ite_false,push,add,wrap,ran,
+            uncurry,core.option.Try.branch]
+        | false =>
+          obtain ⟨e,es',ran,rest_,lo,hi,few1,views1⟩ := list_run each false es q (by omega) next names
+          obtain ⟨s,run,views⟩ := ih es' e hi few1 all' (by rw [rest_]; exact more)
+          refine ⟨s,loop_ es' e ?_ s run,by rw [views,views1]; simp [saying]⟩
+          simp only [Bool.false_eq_true,ite_false] at semi group_ input_
+          rw [show decide (some (word "INPUT") = some (Token.mark 59)) = false by decide +kernel] at semi
+          rw [show decide (some (word "INPUT") = some (word "GROUP")) = false by decide +kernel] at group_
+          unfold read_loop.body
+          simp only [len_,c,ite_true,lift,bind_ok,deref,semi,group_,input_,decide_true,Bool.false_eq_true,ite_false,add,wrap,ran,
+            uncurry,core.option.Try.branch]
 
-/-- **Bald's reader of library scripts.** It reads each script of INPUT, GROUP and OUTPUT_FORMAT that the reference reads, and finds the same files
-in the same groups, and the same formats. -/
-theorem read_run (text : Slice Std.U8) (short : text.val.length ≤ 4294967295) {j d k : Nat} {ts : List Token} {cs : List Command}
+/-- **Bald's reader of library scripts.** It reads each script that the reference reads for x86-64, and finds the same commands with the same
+names. An ASSERT that holds saying nothing. -/
+theorem read_run (text : Slice Std.U8) {j d k : Nat} {ts : List Token} {cs : List Command}
     (words_ : LinkReference.LibraryScript.tokens j d (raw text.val) = some ts) (commands_ : LinkReference.LibraryScript.commands k ts = some cs)
-    (all : ∀ c ∈ cs, known c = true) : ∃ s, bald_library_script.read text = ok (some s) ∧ Reads text s cs := by
+    (all : ∀ c ∈ cs, known c = true) : ∃ s, bald_library_script.read text = ok (some s) ∧ s.val.map (view text) = cs.flatMap saying := by
   obtain ⟨ws,run,few,each⟩ := words_run text words_
-  obtain ⟨s,ran,views,forms⟩ := commands_run (ws := alloc.vec.Vec.deref ws) (by simpa [alloc.vec.Vec.deref] using each) ws rfl
-    (UScalar.eq_of_val_eq (by simp [alloc.vec.Vec.deref])) (by simp [alloc.vec.Vec.deref]; omega) k (alloc.vec.Vec.new Format) (alloc.vec.Vec.new Entry) 0#u32
-    0#usize (by simp) (by simp) (by simp) (by simp) all (by simpa using commands_)
-  refine ⟨s,?_,by simpa using views,by simpa using forms⟩
+  obtain ⟨s,ran,views⟩ := commands_run (ws := alloc.vec.Vec.deref ws) (by simpa [alloc.vec.Vec.deref] using each) ws rfl
+    (UScalar.eq_of_val_eq (by simp [alloc.vec.Vec.deref])) k (alloc.vec.Vec.new Item) 0#usize (by simp) (by simp) all (by simpa using commands_)
+  refine ⟨s,?_,by simpa using views⟩
   unfold bald_library_script.read
-  have long : ¬ Slice.len text > LONGEST := by
-    rw [LONGEST]
-    simpa using short
-  simp only [long,ite_false,run,bind_ok,core.option.Try.branch,ran]
+  simp only [run,bind_ok,core.option.Try.branch,ran]
 
 #print axioms list_run
 #print axioms file_run
+#print axioms other_run
 #print axioms read_run
 end ScriptLists

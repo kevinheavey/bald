@@ -7145,6 +7145,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-input-library-script"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-error-core",
+ "bald-library-script",
+ "bald-script-parse",
+ "bald-script-sections",
+ "bald-script-types",
+]
+
+[[package]]
 name = "bald-input-libsearch"
 version = "13.0.0"
 dependencies = [
@@ -7572,7 +7584,7 @@ dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-error-core",
- "bald-library-script",
+ "bald-input-library-script",
  "bald-memory-advice",
  "bald-script",
  "bald-script-expr",

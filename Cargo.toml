@@ -1588,6 +1588,7 @@ bald-resolve-extract-pipeline = { path = "crates/bald-resolve-extract-pipeline",
 bald-elf-gc-report = { path = "crates/bald-elf-gc-report", version = "32.0.0" }
 bald-library-script = { path = "crates/bald-library-script", version = "2.0.0" }
 bald-library-target = { path = "crates/bald-library-target", version = "1.0.0" }
+bald-input-library-script = { path = "crates/bald-input-library-script", version = "1.0.0" }
 bald-pe-locations = { path = "crates/bald-pe-locations", version = "5.0.0" }
 bald-version-codes = { path = "crates/bald-version-codes", version = "22.0.0" }
 bald-version-script-quoted = { path = "crates/bald-version-script-quoted", version = "3.0.0" }
