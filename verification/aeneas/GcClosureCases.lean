@@ -288,6 +288,20 @@ def ExportedSections : Option (List (Option Nat)) :=
     | .ok o => some (o.map (·.section.val))
     | _ => none
 
+/-- The serial scan of both sections into tables with room for them: where the edges start, the edges, the bits and the words. -/
+def SerialScan : Option (List Nat × List Nat × List Nat × List Nat) :=
+  let sink : bald_gc_section_scan.Sink bald_gc_pre.Writers := open bald_gc_pre.Writers.Insts.Bald_gc_section_scanSink in
+    ⟨fun w => do let (w,_) ← begin w; ok w,fun w e => do let (w,_) ← edge w e; ok w,fun w n => do let (w,_) ← referenced w n; ok w,
+      fun w n => do let (w,_) ← collectable w n; ok w,fun w n => do let (w,_) ← pin w n; ok w,fun w n => do let (w,_) ← fde w n; ok w,
+      fun w n => do let (w,_) ← fdes w n; ok w,fun w n => do let (w,_) ← personality w n; ok w⟩
+  let tables : bald_gc_pre.Writers :=
+    ⟨⟨.from [9#u32,9#u32,9#u32] (by simp; scalar_tac),0#usize⟩,⟨.from [(9#u32 : Std.U32),9#u32,9#u32] (by simp; scalar_tac),0#usize⟩,
+      ⟨.from [0#u64] (by simp; scalar_tac),4#usize⟩,⟨.from [0#u64] (by simp; scalar_tac),2#usize⟩,.new _,.new _,.new _⟩
+  match (bald_gc_section_scan.scan_sections sink scanned ⟨0#usize,2#usize⟩ tables).match with
+  | .ok (.Ok _,w) => some (w.offsets.offsets.val.map (·.val),w.edges.edges.val.map (UScalar.val (ty := .U32)),
+      [w.referenced.words,w.collectable.words].flatMap fun b => b.val.map (·.val),w.fdes.val.map (·.val))
+  | _ => none
+
 /-- The roots of two names: section 1 defines the first, and the second is a marker of sections 2 and 3. -/
 def NamedSections : Option (List Nat) :=
   let link : bald_gc_unwind.roots.Named Unit := ⟨fun _ n => ok (if n.val.length = 1 then some ⟨0#u32,1#u32⟩ else none),
