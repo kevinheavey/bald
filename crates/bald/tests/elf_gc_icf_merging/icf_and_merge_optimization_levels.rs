@@ -1,7 +1,8 @@
 #![cfg(target_os = "linux")]
 //! `--icf` leaves merging to the optimization level: under bald's ld.lld,
 //! duplicate strings and constants stay at `-O0` and merge at `-O1` and up,
-//! with and without `--gc-sections`.
+//! with and without `--gc-sections`. What stays unmerged is not checked for
+//! merging either.
 
 use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
@@ -32,5 +33,27 @@ fn icf_merges_constants_only_above_o0() {
                 }
             }
         }
+    }
+}
+
+/// LLD leaves SHF_MERGE sections alone at `-O0`, so one whose last string has
+/// no terminator (as `objcopy --update-section .comment=FILE` leaves it) links
+/// there. `-r` still merges at `-O0`, and still refuses it.
+#[test]
+fn unterminated_merge_strings_link_at_o0() {
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["clang"]),
+        "skipping: needs clang on an x86-64 Linux ELF host"
+    );
+    let t = AsmLinks::new();
+    let lld = t.bald("ld.lld");
+    let obj = t.obj(
+        "open",
+        ".globl _start\n_start: ret\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.ascii \"abc\"\n\
+         .section .rodata.cst8,\"aM\",@progbits,8\n.long 7\n",
+    );
+    t.link_ok(&lld, &["-O0", &obj]);
+    for args in [&["-O1"][..], &["-O0", "-r"]] {
+        t.link_fails(&lld, &[args, &[&obj]].concat(), ".rodata.str1.1 is not null terminated");
     }
 }

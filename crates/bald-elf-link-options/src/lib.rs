@@ -78,7 +78,8 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         args.elf.linking.ld_lld.then_some(args.elf.diagnostics.error_limit),
     )
     .map_err(bald_error::invalid_invocation)?;
-    if args.elf.linking.ld_lld && !merge_strings_checked {
+    let merges = args.elf.optimization.merge_sections || args.elf.output_kind.is_relocatable();
+    if args.elf.linking.ld_lld && !merge_strings_checked && merges {
         validate_merge_strings(par, files)?;
     }
     // Explicit symbol order overrides profiles, but the two ordering files are mutually exclusive in LLD.
@@ -745,11 +746,10 @@ pub fn output_rpath(args: &LinkArgs<'_, '_>) -> Option<String> {
         .filter(|path| !lld || !path.is_empty())
 }
 
-/// LLD validates merge-string terminators even if deduplication declines them.
+/// LLD validates merge-string terminators even if deduplication declines them, but not at `-O0`.
 fn validate_merge_strings(par: &bald_par::Par, files: &[FileRef<'_>]) -> Result<()> {
     use rayon::prelude::*;
-    // Inputs are checked in parallel; the first failing input in order
-    // reports, as a serial walk would.
+    // Checked in parallel; the first failing input reports, as in a serial walk.
     par.iter(files).find_map_first(|&file| validate_file_merge_strings(file).err()).map_or(Ok(()), Err)
 }
 
