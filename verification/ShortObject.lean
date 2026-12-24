@@ -49,15 +49,21 @@ structure Symbol where
   name : List Nat
   bind : Nat
   kind : Nat
-  /-- The number of its section, or zero for none, 0xfff1 for a plain number and 0xfff2 for COMMON storage. -/
+  /-- The number of its section, or zero if the file doesn't define it. -/
   place : Nat
-  /-- Extended numbers do not have these meanings. -/
+  /-- The number comes from another table, since it is large. Other large numbers have a meaning of their own. -/
   extended : Bool
   value : Nat
   size : Nat
   /-- `--defsym` gave the name the address of another one, plus a number. -/
   same : Option (List Nat × Int) := none
   deriving Inhabited, Repr
+
+/-- Storage without a section: SHN_COMMON, or SHN_X86_64_LCOMMON for the large code model. -/
+def Symbol.common (s : Symbol) : Bool := !s.extended && (s.place == 0xfff2 || s.place == 0xff02)
+
+/-- Its value is a plain number: SHN_ABS. -/
+def Symbol.absolute (s : Symbol) : Bool := !s.extended && s.place == 0xfff1
 
 structure Reloc where
   offset : Nat
@@ -187,8 +193,8 @@ def dropped (x : Inputs) (o s : Nat) : Bool :=
 def strength (x : Inputs) (o : Nat) (s : Symbol) : Nat :=
   if s.same.isSome then 4
   else if s.bind = 0 ∨ s.place = 0 then 0
-  else if !s.extended ∧ s.place = 0xfff2 then 2
-  else if (s.extended ∨ s.place ≠ 0xfff1) ∧ dropped x o s.place then 0
+  else if s.common then 2
+  else if !s.absolute ∧ dropped x o s.place then 0
   else if s.bind = 2 then 1 else 3
 
 /-- What a reference is to. -/
@@ -208,9 +214,8 @@ inductive Target where
 /-- Where a symbol that has a definition points. -/
 def Symbol.target (o : Nat) (s : Symbol) : Target :=
   if let some (n,plus) := s.same then .same s.name n plus
-  else if s.extended then .inside o s.place s.value
-  else if s.place = 0xfff1 then .number s.value
-  else if s.place = 0xfff2 then .common s.name
+  else if s.absolute then .number s.value
+  else if s.common then .common s.name
   else .inside o s.place s.value
 
 /-- The definition number `i` of file `o` is the one that its name has in the program: none is stronger,

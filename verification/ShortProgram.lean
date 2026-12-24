@@ -184,7 +184,7 @@ def cut (o : Object) (s : Section) (i : Nat) : Bool :=
 /-- The size and alignment of COMMON storage: the largest that any file asks for. -/
 def commonSize (x : Inputs) (name : List Nat) : Nat × Nat :=
   x.foldl (fun n o => o.symbols.foldl (fun n s =>
-    if s.name == name && s.bind != 0 && s.place == 0xfff2 && !s.extended then (max n.1 s.size,max n.2 s.value) else n) n) (0,1)
+    if s.name == name && s.bind != 0 && s.common then (max n.1 s.size,max n.2 s.value) else n) n) (0,1)
 
 def Layout.address (l : Layout) (x : Inputs) : Target → Nat
   | .inside o s i => l.place o s i

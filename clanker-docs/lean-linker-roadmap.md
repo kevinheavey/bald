@@ -1760,13 +1760,15 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs at a fixed address, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 792 lines. Nothing is proved about it yet.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 793 lines.
+Proofs have begun: it reads the sections and symbols of an object as the reference does.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
 **Next**, in this order:
 - **The command.** Prove that the reference selects the files and definitions that the short rules select
   ([ShortSelect](../verification/ShortSelect.lean)). `Choosing.Reason` and `Settles` say most of it already.
-- **Static programs.** Test the replacements for APX instructions, which need a newer assembler.
+- **Static programs.** Add LLD's rule for searching archives as a second mode, chosen as Bald chooses its LLD mode. Then `--icf`.
+  Test the replacements for APX instructions, which need a newer assembler.
 - **Other output.** Static PIEs and PIEs, dynamic programs and shared libraries: imports as the loader finds them, exports and versions,
   copies, lazy calls, indirect functions, thread-local storage, constructors and destructors. The model of the dynamic loader has to be
   short enough to compare with the ABI by eye, and tested against real processes.

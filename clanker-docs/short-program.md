@@ -5,7 +5,8 @@ loaded. It is meant to be read. Another stream describes the file in detail, wit
 ([equivalence with Bald](link-reference.md#equivalence-with-bald)), and Lean is to prove that the detailed description
 implies this one ([stream 119](lean-linker-roadmap.md#stream-119-a-short-description-of-a-correct-program)).
 
-So far it covers static x86-64 programs at a fixed address, with or without a C library. **It is tested, but nothing is proved about it.**
+So far it covers static x86-64 programs at a fixed address, with or without a C library. **It is
+tested. [Proofs](#what-is-proved) have only begun**, and none is about an output file yet.
 
 ## In plain words
 
@@ -41,6 +42,24 @@ The files of a command are selected like this:
   A member is also loaded for the ordinary definition of a variable that only has COMMON storage so far.
 - `--defsym` defines a name before all files. With `--wrap f`, files that only refer to `f` mean `__wrap_f`, and `__real_f` means `f`.
 
+### Names of the linker
+
+A program can use some names that no input defines. The linker chooses their values, and linkers differ. These are right:
+
+| Names | Any address that is |
+| --- | --- |
+| `__ehdr_start`, `__executable_start` | where the ELF header and the program headers are in memory |
+| `etext`, `_etext`, `__etext` | at or behind the end of all code |
+| `edata`, `_edata`, `__bss_start` | behind all initialized writable data and before all zero-filled data. Thread-local data doesn't count |
+| `end`, `_end` | at or behind the end of all data |
+| `__preinit_array_start`, `__init_array_start`, `__fini_array_start` and their `_end` | the start and the end of the row of these constructors or destructors |
+| `__start_x`, `__stop_x` | the start and the end of a row of all sections named `x`, in any order, if some input has one |
+| `__rela_iplt_start`, `__rela_iplt_end` | the start and the end of the list of resolvers |
+| `_GLOBAL_OFFSET_TABLE_` | anything, as long as all code that counts from it uses the same |
+| `_TLS_MODULE_BASE_` | the start of the template for thread-local storage |
+
+Any other undefined name has to be weak, and its address is zero.
+
 ## How to read it
 
 - [ShortObject](../verification/ShortObject.lean) reads object files from their bytes and says which definition a name has.
@@ -49,7 +68,7 @@ The files of a command are selected like this:
   the C library (`Choices`, `started`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 792 lines of code and 225 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 793 lines of code and 227 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## What was tested
@@ -76,6 +95,12 @@ for it, and the program crashes. GNU ld and Bald ignore that loader in a static 
 [ShortCheck](../verification/ShortCheck.lean) tests the clauses. It uses tables where the description quantifies over all symbols, and no theorem says
 yet that both agree. Its search for a placement follows the references from the entry point. If the search fails, the
 file can still be right.
+
+## What is proved
+
+[ShortObjectProofs](../verification/ShortObjectProofs.lean): if the reference accepts an object file for x86-64, then `readObject` finds the
+same sections (`section_same`) and symbols (`ours_symbols`) in its bytes. Relocations and groups are not proved yet. This says that
+both read alike, so a mistake that both make would stay unnoticed.
 
 ## What it leaves open
 

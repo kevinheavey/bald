@@ -30,8 +30,8 @@ def bind (x : Inputs) : Bound := Id.run do
       let s := x[o]!.symbols[i]!
       if s.same.isSome then globals := globals.insert s.name (4,o,i); continue
       if s.bind == 0 || s.place == 0 then continue
-      let gone := (s.extended || s.place < 0xff00) && drops[o]![s.place]!
-      let n := if !s.extended && s.place == 0xfff2 then 2 else if gone then 0 else if s.bind == 2 then 1 else 3
+      let gone := !s.common && !s.absolute && drops[o]![s.place]!
+      let n := if s.common then 2 else if gone then 0 else if s.bind == 2 then 1 else 3
       if n == 0 then continue
       if (globals[s.name]?).all (·.1 < n) then globals := globals.insert s.name (n,o,i)
   return ⟨x,globals,drops⟩
@@ -59,7 +59,7 @@ def Picked.add (p : Picked) (o : Object) : Picked := Id.run do
     if s.place == 0 then
       if s.bind != 2 then needs := needs.insert s.name ()
     else
-      let k := if s.same.isSome then 4 else if !s.extended && s.place == 0xfff2 then 2 else if (s.extended || s.place != 0xfff1) && lost.contains s.place then 0
+      let k := if s.same.isSome then 4 else if s.common then 2 else if !s.absolute && lost.contains s.place then 0
         else if s.bind == 2 then 1 else 3
       if k > has.getD s.name 0 then has := has.insert s.name k
   return ⟨p.x.push o,groups,needs,has⟩
@@ -67,7 +67,7 @@ def Picked.add (p : Picked) (o : Object) : Picked := Id.run do
 def Picked.wants (p : Picked) (m : Candidate) : Bool :=
   m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 &&
     let k := p.has.getD s.name 0
-    (k == 0 && p.needs.contains s.name || k == 2 && s.bind != 2 && (s.extended || s.place != 0xfff2) && s.kind != 2)
+    (k == 0 && p.needs.contains s.name || k == 2 && s.bind != 2 && !s.common && s.kind != 2)
 
 def Picked.settle (p : Picked) (g : Group) : Picked := Id.run do
   let mut p := p
@@ -746,8 +746,8 @@ def check (l : Layout) (c : Request) : Except String Unit := do
   let mut strong : HashMap (List Nat) Unit := {}
   for o in [:x.size] do for i in [:x[o]!.symbols.size] do
     let s := x[o]!.symbols[i]!
-    if s.same.isNone && (s.bind == 1 || s.bind == 10) && s.place != 0 && (s.extended || s.place != 0xfff2) &&
-        !((s.extended || s.place < 0xff00) && g.drops[o]![s.place]!) then
+    if s.same.isNone && (s.bind == 1 || s.bind == 10) && s.place != 0 && !s.common &&
+        !(!s.common && !s.absolute && g.drops[o]![s.place]!) then
       if strong.contains s.name then throw s!"two definitions of {show_ s.name}"
       strong := strong.insert s.name ()
   let kept : HashMap (Nat × Nat) Unit := HashMap.ofList (l.kept.map (·,()))

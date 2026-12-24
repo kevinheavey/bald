@@ -172,7 +172,7 @@ def tentative (x : Inputs) (n : Name) : Bool :=
 only has COMMON storage so far. -/
 def wanted (asked : List Name) (x : Inputs) (m : Candidate) : Bool :=
   m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 &&
-    (missing asked x s.name || s.bind != 2 && (s.extended || s.place != 0xfff2) && s.kind != 2 && tentative x s.name)
+    (missing asked x s.name || s.bind != 2 && !s.common && s.kind != 2 && tentative x s.name)
 
 /-- The loaded files, and those left. -/
 abbrev Search := Inputs × Pool
