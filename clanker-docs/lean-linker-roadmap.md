@@ -562,8 +562,11 @@ shows. It has a copy of the conditions, so change both together:
   closure `classify` of the serial binner are assumed.
   Names in `OutputNames.Odd` and SHF_GNU_MBIND are left out.
 - Merged sections, COMMON symbols and the note for a build ID go to the output section where GNU ld puts them (`others`, `added`).
-- The inputs agree as `Separate` says. Only pieces of the routine
-  have bytes in `.init` and `.fini`, and no constructor is merged (`whole`).
+- The binners go through the files in order, and through the sections of each file (`visited`). [CommandOrder](../verification/aeneas/CommandOrder.lean)
+  derives from it that constructors and the pieces of `.init` and `.fini` keep the order of the command line. For the serial binner these are
+  the loops in `run` and `classify`, for the parallel one `ChunkPlaces.in_order` and the loop over `file_bins`.
+- The inputs agree as `Separate` says. The pieces of `.init` meet in one section, only they have bytes there, and nothing sorts
+  them, as `place` in [lib.rs](../crates/bald-layout-bin-order/src/lib.rs) skips these names (`routine`). The same holds for `.fini`. No constructor is merged (`whole`).
 - Merged sections and COMMON symbols do not go to an output section with thread-local data (`Ran.others`).
   [ThreadSections](../verification/aeneas/ThreadSections.lean) proves for the serial binner that no output section has inputs of both
   kinds, and [RunKinds](../verification/aeneas/RunKinds.lean) for the parallel one, since `store`, `fill` and `store_run` refuse them.
