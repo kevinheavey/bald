@@ -336,6 +336,76 @@ def tags(bench):
     run("make", "-f", "deps.d", "deps")
 
 
+# Texts for --package-metadata, and what GNU ld and LLD put into the note. None: no note. False: an error.
+PACKAGES = [
+    ('{"a":"b"}', b'{"a":"b"}', b'{"a":"b"}'), ('[1,-2.5e+3,"\u00e9\\u00e9"]', *['[1,-2.5e+3,"\u00e9\\u00e9"]'.encode()]*2), ("", None, None),
+    ("%7b%22a%22:1%7D", b'{"a":1}', b'{"a":1}'), ('{"a":"%zz%4"}', b'{"a":"%zz%4"}', False),
+    ("%[lbrace]%[quot]a%[quot]:[1%[comma]%[space]2]%[rbrace]", b'{"a":[1, 2]}', False), ("[1]%00x", b"[1]", b"[1]\0x"),
+    ("42", None, b"42"), ("[1,]", None, b"[1,]"), ("%[COMMA]", None, False), ('["%ff"]', None, b'["\xff"]')]
+
+
+def packages(path):
+    """The contents of each package note, without the zero bytes at the end."""
+    rows = re.findall(r"\] \.note\.package +NOTE +\w+ (\w+) (\w+)", run("readelf", "-SW", path))
+    data, found = b"".join(path.read_bytes()[int(at, 16):int(at, 16)+int(size, 16)] for at, size in rows), []
+    while data:
+        size = int.from_bytes(data[4:8], "little")
+        require(data[:4]+data[8:16] == b"\4\0\0\0\x7e\x1a\xfe\xcaFDO\0" and data[15+size] == 0, data)
+        found.append(data[16:16+size].rstrip(b"\0"))
+        data = data[16+(size+3)//4*4:]
+    return sorted(found)
+
+
+def metadata(bench):
+    where = Path("metadata")
+    where.mkdir()
+    linkers = {("reference", False): [bench.linkers["reference"]], ("reference", True): [bench.linkers["reference"], "--flavor", "ld.lld"]}
+    for name in ("ld.bfd", "ld.lld"):
+        (where/name).symlink_to(bench.linkers["bald"])
+        linkers["bald", name == "ld.lld"] = [where.resolve()/name]
+    # Before 2.44, GNU ld knows no escapes, and it only checks the text if it was built with a JSON library.
+    # LLD knows them since version 20.
+    others = {("gnu", False): [bench.linkers["gnu"]], ("lld", True): [bench.linkers["lld"]]}
+    Path("metadata/start.s").write_text(".globl _start\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n"
+                                        '.section .note.GNU-stack,"",@progbits\n')
+    Path("metadata/own.s").write_text('.section .note.package,"a",@note\n.balign 4\n.long 4,3,0xcafe1a7e\n.asciz "FDO"\n.asciz "{}"\n.balign 4\n'
+                                      '.section .note.GNU-stack,"",@progbits\n')
+    for name in ("start", "own"):
+        run("as", f"metadata/{name}.s", "-o", f"metadata/{name}.o")
+    out, start, own = where/"out", where/"start.o", where/"own.o"
+
+    def check(key, command, args, expect):
+        out.unlink(missing_ok=True)
+        p = subprocess.run([*command, start, "-o", out, *args], text=True, capture_output=True, timeout=30)
+        require((p.returncode != 0) == (expect is False), (key, args, p.stderr))
+        if expect is not False:
+            require(packages(out) == expect, (key, args, packages(out), p.stderr))
+            if not {"-r", "-shared", "-pie"} & set(args):
+                require(observe(out.resolve())[0] == 0, (key, args))
+
+    for (who, lld), command in (linkers | others).items():
+        for text, gnu, other in PACKAGES:
+            expect = other if lld else gnu
+            if (who, lld) in others and ("%" in text or expect is None and text):
+                continue
+            check((who, lld), command, [f"--package-metadata={text}"], [] if expect is None else expect and [expect])
+        kinds = [["-pie"], ["-shared"], ["--gc-sections"], ["--build-id"]]
+        for more in kinds:
+            check((who, lld), command, ["--package-metadata=[1]", *more], [b"[1]"])
+        check((who, lld), command, ["--package-metadata=[1]", own], [b"[1]", b"{}"])
+        check((who, lld), command, ["--package-metadata=[1]", "--package-metadata=[2]"], [b"[2]"])
+        check((who, lld), command, ["--package-metadata=[1]", "--package-metadata="], [])
+        check((who, lld), command, ["--package-metadata=[1]", "--package-metadata"], False if lld else [])
+        # LLD leaves the note to the final link, since version 20.
+        if who != "lld":
+            check((who, lld), command, ["-r", "--package-metadata=[1]", own], [b"{}"] if lld else [b"[1]", b"{}"])
+        if (who, lld) not in others:
+            check((who, lld), command, ["--fatal-warnings", "--package-metadata=1"], [b"1"] if lld else False)
+        check((who, lld), command, ["--fatal-warnings", "--package-metadata="], [])
+        Path("discard.ld").write_text("SECTIONS { .text 0x10000 : { *(.text) } /DISCARD/ : { *(.note.*) } }")
+        check((who, lld), command, ["--package-metadata=[1]", "-T", "discard.ld"], [])
+
+
 # Options, and whether an undefined name is then allowed. The last word about it counts.
 UNDEFINED = [
     ("", False), ("-z undefs", True), ("-z undefs -z defs", False), ("--unresolved-symbols=ignore-all", True),
@@ -431,7 +501,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, undefined, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, undefined, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

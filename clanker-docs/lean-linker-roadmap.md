@@ -1148,8 +1148,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   move its choice of files into pure functions.
 - Library scripts that `bald_library_script::read` leaves to the general parser are not covered, such as those with quoted names, commas or
   `INCLUDE`, and no command with `--sysroot`, or with `-m` for another machine.
-- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 223 are proved. For 142 the
-  reference gives an error, so the claim says nothing, and 44 are outside the claim: `-T`, and those in `unshared`, which
+- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 223 are proved. For 124 the
+  reference gives an error, so the claim says nothing, and 62 are outside the claim: `-T`, and those in `unshared`, which
   GNU ld for x86-64 refuses or whose values the reference ignores. The other 46 are not proved. (Counted on 2026-12-24
   with a link for each of the 553 names in Bald's catalogs. 98 names failed with every value that was tried, so they
   are not counted.) LLD mode is not covered. Left are:
@@ -1176,9 +1176,9 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 
 ### Options that the reference refuses
 
-Bald accepts 142 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
+Bald accepts 141 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
 reference should support, the most useful first. [Stream 117](#stream-117-common-options-that-the-reference-refuses)
-adds the first five rows. The others are not decided or started. A search for the
+adds the first four rows, and has added `--package-metadata`. The others are not decided or started. A search for the
 long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,
 `debug`, `dll`, `export`, `fuse-ld`, `help`, `help-all`, `help-hidden`, `out-implib`, `pic-veneer`, `print-sysroot`,
 `reproduce`, `target-help` and `trace`, some of them certainly for other programs. The order and the users below are
@@ -1186,7 +1186,6 @@ therefore a judgement about projects' own flags and distributions, not a count.
 
 | Options | Who uses them | Stage it touches |
 | --- | --- | --- |
-| `--package-metadata` | Default flags of Fedora, and optional in Debian and Ubuntu | 89, one more note |
 | `-Ttext`, `-Tdata`, `-Tbss`, `--section-start` | Kernels, boot code, firmware | 85. The comparison with other linkers' files already reads them |
 | `-n`, `-N`, `--nmagic`, `--omagic` | Boot loaders, vDSOs and firmware | 85, with the exact permissions of a LOAD |
 | `--print-memory-usage`, `--cref`, `--print-gc-sections`, `-t`, `-y`, `--trace`, `--trace-symbol` | Firmware projects, and people looking for a problem | Reports only, like `-Map` |
@@ -1698,7 +1697,7 @@ Most options that Lean had stopped supporting work again, and [the document](tra
 
 ## Stream 117: common options that the reference refuses
 
-Add the first five rows of [the list](#options-that-the-reference-refuses) to the reference, in GNU and LLD mode, so that it
+Add the first four rows of [the list](#options-that-the-reference-refuses) to the reference, in GNU and LLD mode, so that it
 takes the default flags of distributions and the usual flags of kernels, boot code and firmware. Own these options
 in the parser and the code for them in the stages of the reference.
 
@@ -1707,7 +1706,6 @@ the text that programs may read. Follow the linker that `--flavor` names. If Bal
 fix Bald in a separate commit, or record why the difference is right.
 
 **Next**
-- `--package-metadata`: the note `.note.package`, with the escapes that GNU ld and LLD accept in its text.
 - `-Ttext`, `-Tdata`, `-Tbss` and `--section-start`: the addresses, the segments they give and where the headers go. Include
   sections that no input has, addresses that are not aligned to a page, and overlaps.
 - `-n`, `-N`, `--nmagic` and `--omagic`: alignment and permissions of the segments, whether headers are loaded, and what

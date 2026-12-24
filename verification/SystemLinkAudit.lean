@@ -599,11 +599,11 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   /-- Symbols of a section count from where it is. -/
   located : ∀ i ∈ List.range x.plan.atoms.size, let a := x.plan.atoms[i]!
     x.layout.located[(a.file,a.data.index)]? = some x.layout.atoms[i]!
-  /-- Contents have at least the access and alignment that they ask for. -/
+  /-- Contents have at least the access and alignment that they ask for. An empty section can lie outside of every load. -/
   access : ∀ i ∈ List.range x.plan.atoms.size,
     let c := x.plan.atoms[i]!.data
     let a := x.layout.atoms[i]!
-    a % c.align = 0 ∧ (c.tls && c.zero || v.allows (x.access a c) a c.size) = true
+    a % c.align = 0 ∧ (c.size == 0 || c.tls && c.zero || v.allows (x.access a c) a c.size) = true
   /-- Each section has the load address that a script gives it. -/
   physical : ∀ s ∈ x.layout.sections.toList, s.solid = true → s.size ≠ 0 → v.loadedAt s.addr s.size s.load = true
   /-- The placement script ran to its end on this layout, and the values

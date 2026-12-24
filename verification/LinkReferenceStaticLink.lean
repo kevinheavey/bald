@@ -394,7 +394,7 @@ unless it was named. `pick` can choose the members in place of the usual search.
 def _root_.LinkReference.Command.Job.members [Disk m] (job : Command.Job)
     (pick : Option (LinkOptions → List (Sequence.Tree Sequence.Item) → ResultOf (List ByteArray)) := none) :
     m (List ByteArray × (ByteArray → String) × Notes) := do
-  Disk.lift (job.refuse Command.loaderSettings)
+  Disk.lift (job.refuse (Command.loaderSettings.filter (· != "--package-metadata")))
   let (src,source) ← job.read
   if source.isSome then Disk.fail "linker scripts are unsupported with -r"
   if job.kind != .executable then Disk.fail "-r and -static-pie may not be used together"
@@ -414,7 +414,9 @@ def _root_.LinkReference.Command.Job.members [Disk m] (job : Command.Job)
 /-- `-r` writes an object. -/
 def join [Disk m] (job : Command.Job) : m (Target × Notes) := do
   let (files,name,notes) ← job.members
-  return (.object (← Disk.lift (LinkRelocatable.run job.finish name files)),notes)
+  -- LLD leaves the note to the final link.
+  let o := if job.options.flavor == some .lld then {job.finish with package := none} else job.finish
+  return (.object (← Disk.lift (LinkRelocatable.run o name files)),notes)
 
 /-- The note for the build ID is still the last input. The claims about Bald tell it from the inputs of the command by this place. -/
 def Target.noted (o : LinkFinish.Options) : Target → ResultOf Unit

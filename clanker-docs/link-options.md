@@ -40,7 +40,7 @@ they are an error here, because reading only the symbols of a file is not suppor
 
 [Metadata](link-output.md): `s` `strip-all` `S` `strip-debug` `x` `discard-all` `X` `discard-locals`
 `discard-none` `build-id` `no-build-id` `compress-debug-sections` `M` `print-map` `Map` `q` `emit-relocs` `icf`
-`no-icf` `keep-unique` `print-icf-sections` `no-print-icf-sections` `dependency-file`
+`no-icf` `keep-unique` `print-icf-sections` `no-print-icf-sections` `dependency-file` `package-metadata`
 
 For AArch64, and an error elsewhere: `fix-cortex-a53-843419` `no-fix-cortex-a53-843419`
 
@@ -54,12 +54,13 @@ Details that differ from GNU ld or LLD:
   static executables, `--orphan-handling` needs a script.
 - `--image-base` and `-Ttext-segment` only apply to an executable that cannot move
   and has no script.
-- `--fatal-warnings` turns `--warn-unresolved-symbols` back into an error, unless `-w` hides
-  the warning. No other warning exists. In GNU ld `-w` also writes a file in spite of undefined names.
+- `--fatal-warnings` turns `--warn-unresolved-symbols` and the warning about `--package-metadata` into errors, unless `-w`
+  hides the warning. No other warning exists. In GNU ld `-w` also writes a file in spite of undefined names.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, missing names count as
   weak ones. Their address is zero, unless the loader finds a definition.
 - `--flavor ld.lld` searches archives [in LLD's order](system-link.md).
+- `--package-metadata` reads its text [as GNU ld 2.44 or LLD 22 does](link-output.md#package-metadata).
 
 ## Accepted without effect
 
@@ -154,7 +155,7 @@ Errors on request: `error-execstack` `error-rwx-segments` `error-handling-script
 Output in spite of errors: `noinhibit-exec` `noinhibit_exec`
 
 Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap-inputs` `remap-inputs-file`
-`separate-debug-file` `package-metadata` `enable-linker-version` `out-implib` `in-implib` `cmse-implib`
+`separate-debug-file` `enable-linker-version` `out-implib` `in-implib` `cmse-implib`
 `thinlto-emit-imports-files` `thinlto-emit-index-files` `thinlto-index-only` `thinlto-object-suffix-replace`
 `thinlto-prefix-replace` `lto-emit-asm` `lto-emit-llvm`
 
