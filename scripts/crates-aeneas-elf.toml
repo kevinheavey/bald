@@ -1409,7 +1409,7 @@ types = [
 ]
 functions = ["copied_object"]
 cases = "CopyRoomsCases"
-modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], MapLooks = [], CopyRooms = ["assigned"] }
+modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], MapLooks = [], CopyRooms = ["assigned", "aliased"] }
 
 [layout-dyn-copies.models]
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
