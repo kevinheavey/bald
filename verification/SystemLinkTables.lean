@@ -237,7 +237,8 @@ def tables (p : Plan) : Result Tables := do
       | some v => number.getD v 1
       | none => match row.tag with
         | some ("",_) => 0x8001
-        | some (v,hidden) => (nodes.findIdx fun d => d.1 == v) + 1 + if hidden then 0x8000 else 0
+        -- The first node has the name of the file, which a version can share.
+        | some (v,hidden) => (nodes.tail.findIdx fun d => d.1 == v) + 2 + if hidden then 0x8000 else 0
         | none => 1))
   return ⟨rows,rowOf,first,buckets,strings,stringAt,if needs.isEmpty && nodes.isEmpty then .empty else versions,
     wire,needs.length,defs,nodes.length⟩
