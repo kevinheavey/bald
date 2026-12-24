@@ -262,7 +262,7 @@ fn bind<'link>(map: &mut Map<'link>, key: &'link [u8], versioned: bool, entry: &
 }
 
 /// Every key of a library with `count` symbols, and the definition that it names.
-fn build_map<'link>(list: &KeyList<'link>, count: usize, record: impl Fn(usize) -> &'link DsoSym<'link>) -> Map<'link> {
+fn bind_all<'link>(list: &KeyList<'link>, count: usize, record: impl Fn(usize) -> &'link DsoSym<'link>) -> Map<'link> {
     let mut map = Map::default();
     map.reserve(2 * count);
     for at in 0..list.keys.len() {
@@ -312,7 +312,7 @@ impl<'link> Source<'link> {
     }
 
     fn build_map(&self) -> Map<'link> {
-        build_map(&self.list, self.lookup.symbols().len(), |index| *self.record(index))
+        bind_all(&self.list, self.lookup.symbols().len(), |index| *self.record(index))
     }
 }
 

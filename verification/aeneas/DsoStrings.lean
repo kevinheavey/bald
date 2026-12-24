@@ -1,10 +1,10 @@
-import DsoTables
+import Dynamic
 import ParseRun
 import LinkFields
 
 /-! Records, string tables and names in the file of a shared library. -/
 open Aeneas Aeneas.Std Result ParseRun
-namespace bald_dso_tables
+namespace bald_dynamic.bald_dso_tables
 open Stub (field unsigned)
 open bald_elf_abi (Shdr)
 variable {σ : Type} [Foreign σ] [Calls σ]
@@ -268,4 +268,4 @@ theorem name_ok (host : Host σ) {t s : Slice Std.U8} {off : Std.U64} (h : bald_
 #print axioms name_ok
 #print axioms cast_ok
 #print axioms record_ok
-end bald_dso_tables
+end bald_dynamic.bald_dso_tables

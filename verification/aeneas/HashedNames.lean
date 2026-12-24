@@ -1,15 +1,15 @@
-import DsoGnuHash
+import Dynamic
 import LoopRounds
 import Straight
 
 /-! A shared library's `.gnu.hash` table finds the definition of a name that a scan of its whole symbol table would choose:
 the first strong one with a default version, or else the first weak one. The table only skips symbols. -/
 open Aeneas Aeneas.Std Result
-open bald_dso_gnu_hash
-open bald_elf_abi (Sym)
+open bald_dynamic bald_dynamic.bald_dso_gnu_hash
+open bald_dynamic.bald_elf_abi (Sym)
 open core.iter.traits.iterator (Iterator)
 namespace HashedNames
-variable {σ : Type} [Foreign σ]
+variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-! # One bucket's chain -/
 
@@ -22,7 +22,7 @@ def chain : Nat → List Std.U32 → List (Nat × Std.U32)
 def matching (hash : Std.U32) (c : List (Nat × Std.U32)) : List Nat :=
   (c.filter fun p => p.2 ||| 1#u32 = hash ||| 1#u32).map (·.1)
 
-private theorem get_index {α : Type} (s : Slice α) (i : Std.Usize) :
+theorem get_index {α : Type} (s : Slice α) (i : Std.Usize) :
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice α) s i = ok s.val[i.val]? := by
   simp [core.slice.Slice.get]
 
@@ -114,7 +114,7 @@ noncomputable def entry (l : Lookup) (text : List Std.U8) (i : Nat) : Option Std
 
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
-private theorem binding_exact (s : Sym) : ∃ b, s.binding = ok b ∧ b.val = s.st_info.val / 16 := by
+theorem binding_exact (s : Sym) : ∃ b, s.binding = ok b ∧ b.val = s.st_info.val / 16 := by
   refine ⟨⟨s.st_info.bv >>> 4⟩,?_,?_⟩
   · unfold bald_elf_abi.Sym.binding
     first
@@ -166,7 +166,7 @@ private theorem eligible_exact (l : Lookup) (i : Std.Usize) (s : Sym) :
   · simp [d,c,Eligible]
   · rw [ite_eq_right d]; exact rest.trans (by simp [Eligible,a,d])
 
-private theorem versym_exact (l : Lookup) (i : Std.Usize) : Lookup.impl.versym l i = ok (version l i.val) := by
+theorem versym_exact (l : Lookup) (i : Std.Usize) : Lookup.impl.versym l i = ok (version l i.val) := by
   unfold Lookup.impl.versym version
   cases l.versym with
   | none => simp [core.option.Option.and_then,core.option.Option.unwrap_or]
@@ -175,7 +175,7 @@ private theorem versym_exact (l : Lookup) (i : Std.Usize) : Lookup.impl.versym l
       get_index,bind_ok,core.option.Option.copied,Option.bind_some]
     cases v.val[i.val]? <;> simp [core.option.Option.unwrap_or]
 
-private theorem u8_ne (x y : Slice Std.U8) :
+theorem u8_ne (x y : Slice Std.U8) :
     core.cmp.impls.PartialEqShared.ne (Slice.Insts.CoreCmpPartialEqSlice core.cmp.PartialEqU8) x y = ok (decide (x.val ≠ y.val)) := by
   have same : (x.val.map UScalar.val = y.val.map UScalar.val) ↔ x.val = y.val :=
     (List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h)).eq_iff
@@ -520,7 +520,7 @@ noncomputable def resolve (l : Lookup) (offers : List Std.U8 → List Nat) (text
     | none => none
     | some at_ => (offers (text.take at_)).find? (versioned l (text.take at_) (text.drop (at_+1))))
 
-private theorem name_exact (l : Lookup) (n : Std.U16) : ∃ o, l.version_name n = ok o ∧ o.map (·.val) = called l n.val := by
+theorem name_exact (l : Lookup) (n : Std.U16) : ∃ o, l.version_name n = ok o ∧ o.map (·.val) = called l n.val := by
   unfold Lookup.version_name called
   have wide : (core.convert.num.FromUsizeU16.from n).val = n.val := by
     show (n.bv.setWidth _).toNat = n.bv.toNat

@@ -1434,7 +1434,7 @@ Counts are from 2026-12-23. Count again with
 | 102 | **Finished.** [Mach-O and WebAssembly](aeneas.md#small-crates-from-one-catalog) | `macho` or `wasm` | 0 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-linkedit`, `macho-patch-saved`, `wasm-compress` and others |
 | 103 | ELF patches: relocations and unwind records | `relink` | 0 | Finished |
 | 104 | **Finished.** [ELF patches: symbols, imports and tables](aeneas.md#small-crates-from-one-catalog) | `relink` | 0 | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-symtab` |
-| 105 | **Finished.** [ELF layout, scripts and dynamic tables](aeneas.md#small-crates-from-one-catalog) | `elf` | 0 | `dso-gnu-hash`, `dso-selection-policy`, `elf-map`, `elf-stack-policy`, `gc-edges`, `gc-unwind`, `icf-refine`, `input-elf32`, `layout-assign-symbols`, `layout-bin-chunks`, `layout-bin-hinted`, `layout-bin-sframe`, `layout-dyn-gnu-order`, `layout-dyn-strings`, `script-dot-offset`, `script-number` |
+| 105 | **Finished.** [ELF layout, scripts and dynamic tables](aeneas.md#small-crates-from-one-catalog) | `elf` | 0 | `dynamic` (once `dso-gnu-hash`), `dso-selection-policy`, `elf-map`, `elf-stack-policy`, `gc-edges`, `gc-unwind`, `icf-refine`, `input-elf32`, `layout-assign-symbols`, `layout-bin-chunks`, `layout-bin-hinted`, `layout-bin-sframe`, `layout-dyn-gnu-order`, `layout-dyn-strings`, `script-dot-offset`, `script-number` |
 | 106 | **Finished.** [ELF relocations and unwind records](aeneas.md#small-crates-from-one-catalog) | `elf` | 0 | `aarch64-errata`, `android-relocs`, `arm-be8`, `arm-exidx`, `binary-write`, `eh-frame-read`, `eh-frame-rewrite`, `output-apply-i386`, `output-apply-x86-64`, `output-patch` |
 
 - **Only your own crates.** If a theorem needs a change in another stream's crate, tell that
@@ -1935,37 +1935,68 @@ apart from the differences in `System.beyond`.
 
 Prove `LibraryClaim` of stream 120 about `SharedObject::parse_with_policy` in `bald-dynamic`. Aeneas translates the parser as it ships, with
 `definition`, `copy_alignment`, `enlarges_common` and `displaces_common`, and Lean accepts the result. These parts stay outside:
-- `records.rs` and `cell.rs` in `bald-dso-definitions`, which need a model.
+- `records.rs` and `cell.rs` in `bald-dso-definitions`, for which `Cells` below is the model.
 - `join_runs` there, which writes the lists of keys in parallel. Aeneas makes ill-typed Lean of its closure.
 - `tables_trusted` and `several_workers`, which read the state of the process. A proof has to hold for both answers.
 - `property_features` and `any_variant_cc`, which matter only for other processors.
+- `Lookup::distinct`, which decides the order in which Bald walks the names.
 - `Definitions::keys`, which Aeneas rejects. The parser does not call it, but the claim uses it.
 
-**Proved** for `bald-dso-tables`, with both settings of overflow checks. Each theorem is about what a reader returns without an error:
+All proofs are about one translation, the catalog entry `dynamic`, with both settings of overflow checks.
+
+**Proved** for the parser in GNU mode. [parse_ok](../verification/aeneas/DsoParse.lean): if it accepts a file with one symbol table and one dynamic section, `Comes`
+says where each part of the result is from: the headers, the version tables, the symbols with the definitions that a lookup uses, the last DT_SONAME
+that is not empty or else the given name, the needed libraries, and the folders of DT_RUNPATH or else those of DT_RPATH.
+The parts are proved on their own: [headers_ok](../verification/aeneas/DsoHeaders.lean), [read_symbols_ok](../verification/aeneas/DsoLibrary.lean),
+[read_dynamic_ok](../verification/aeneas/DsoDynamic.lean) and [tables_ok](../verification/aeneas/DsoTableLoop.lean). The names that the library asks others for are not covered yet.
+
+**Proved** for a name. [definition_ok](../verification/aeneas/DsoLookup.lean): `SharedObject::definition` returns the record of the symbol that `answer`
+names, for any name without a zero byte, and never panics. It takes the first strong definition with a default version, or else the first weak one. For `a@V` it takes
+the first definition with the name `a` and the version `V`, and for `a@@V` the default definition of `a` if that has the version `V`. The answer is the same from
+`.gnu.hash`, from the map, and after another thread built the map. The record has the fields that the symbol table gives it
+([filled_ok](../verification/aeneas/DsoRecords.lean)). The theorem needs `Parsed`: the key list has the visible definitions, and the hash table leads
+to each of them. Bald uses the hash table only if no name has an `@`, and the theorem relies on that.
+
+**Proved** for the key list. If the parser accepts a symbol, it adds the name of a visible definition, unless that is hidden, and the name with the
+version ([symbol_ok](../verification/aeneas/DsoSymbols.lean)). Other symbols add nothing. The parser reads long tables in runs of 4,096 symbols on several
+threads. The runs cover all symbols but the first in order ([in_runs_ok](../verification/aeneas/DsoScan.lean)), and the finished list has the names of all
+runs in order, and behind them the names with versions ([finish_ok](../verification/aeneas/DsoKeys.lean)). This is the list that `Parsed` asks for
+([listed_ok](../verification/aeneas/DsoListed.lean)) if the string table ends with a zero byte and the first symbol is no definition.
+
+**Proved** for the readers in `bald-dso-tables`. Each theorem is about what a reader returns without an error:
 
 | Reader | Theorem | What it says |
 | --- | --- | --- |
 | `cast_slice` | [cast_ok](../verification/aeneas/DsoStrings.lean) | The records at this place of the file, as many as asked for |
 | `linked_strtab` | [linked_ok](../verification/aeneas/DsoStrings.lean) | The bytes of the string table that the section links to |
 | `c_str` | [name_ok](../verification/aeneas/DsoStrings.lean) | The name at the offset, up to its zero byte |
+| `dynsym` | [dynsym_ok](../verification/aeneas/DsoSymtab.lean) | The symbols of the section, all of them, with a string table that ends with a zero byte |
 | `parse_verdef` | [parse_verdef_ok](../verification/aeneas/DsoVerdef.lean) | It follows the chain of records to its end. An index has the name of the last record with it |
 | `parse_versym` | [parse_versym_ok](../verification/aeneas/DsoVersym.lean) | An entry for each two bytes of the section, which is the number there |
 
-[HashedNames](../verification/aeneas/HashedNames.lean) already proves that a lookup by `.gnu.hash` finds what a scan of all symbols finds, if the table covers them.
+**Left out**: `LibraryClaim` says nothing about a library whose hash table misses one of its definitions. Among 686 system libraries of Ubuntu 24.04 these are
+`libpycrypto.so` and `libpyssl.so`. Someone renamed their version markers to `OPENTCL_3.0.0` and `OPENTCL_3.2.0` after the link, and the table keeps the
+hashes of the old names. The loader does not find these names either.
 
 **Assumed**
+- `Cells`, for code that fills memory behind a shared reference: `Records::get` returns what its closure makes, a cell holds a map or none, and
+  `get_or_init` returns the map that is there or else the one that its closure makes. Both closures give the same result for each caller. Tests with
+  several threads cover the two modules, also under Miri. `Cells` also says that an `Arc` gives its value, that a new map is empty, and that
+  the option that reports each built map is off.
+- `Allocates` and `held`: a new cell is empty, and copies in the arena of the link have the same values.
+- `Joins`: `retain` keeps the bytes that it gets, and `join_runs` puts the keys and symbols of all runs behind each other.
 - `Host`: Bald runs on a 64-bit computer, and `nul_len` finds the first zero byte.
 - `Casts` and `DefinedLayouts`: rustc gives the version records the layout of the C structures, and `bytemuck` casts bytes to them only
   if they hold whole records. The host is little-endian.
+- The file of the library is smaller than 96 GiB, so that the number of a symbol fits 32 bits.
 
 **Next**
-1. `parse_verneed`. It stops at damage without an error, so its theorem has to start from what the reference reads.
-2. The headers, the symbol table, `Dynsyms::symbol` and `DynamicEntries::read`, then the joins `read_symbols`, `read_tables` and `parse_with_policy`.
-3. `build_map` and `KeyListBuilder::finish` in `bald-dso-definitions`. The model is for two private modules only: `records.rs` returns the record that its
-   closure makes for an index, and `cell.rs` holds the map that was stored first. `finish` also needs one of `join_runs` or of `bald_fill_regions::append_pair`.
-   [ParModel](../verification/aeneas/ParModel.lean) has no `Once` and `RaceOnce` of `bald-par` yet.
-4. The comparison with `SharedFile.read`. `LibraryClaim` is false for files with one odd field, such as an empty DT_SONAME, two DT_RUNPATH, or an
-   `e_phentsize` that is not 56. Stream 120 has the list of 14 and decides how the statement changes. Bald is not clearly wrong in any of them.
+1. `parse_verneed`, which has a proof on the branch `claude/stream-121`. It stops at damage without an error, so its theorem starts from what the
+   reference reads. The proof needs a small change to the reference, which waits for stream 120.
+2. The names that a library asks others for, which `Dynsyms::symbol` collects.
+3. The comparison with `SharedFile.read`: the symbol that `answer` names is the one in `firsts`, or the definition of a version. The proof on the branch still assumes
+   that both read the same tables.
+4. `complete`: the parser accepts what the reference reads. Nothing is proved for it yet.
 
 ## Stream 119: a short description of a correct program
 

@@ -758,6 +758,24 @@ def Par.join {A B F G : Type} (first : core.ops.function.FnOnce F Par A) (second
   let b ← second.call_once g (par.child 1)
   ok (a,b)
 
+/-- A cell that is filled once. A reader sees the value that is there, or the one that its own closure makes: another
+thread can only have stored what the same closure makes. -/
+structure Once (T : Type) where
+  value : Option T
+
+def Once.new (T : Type) : Result (Once T) := ok ⟨none⟩
+
+def Once.get_or_init {T F : Type} (init : core.ops.function.FnOnce F Unit T) (cell : Once T) (f : F) : Result T :=
+  match cell.value with
+  | some x => ok x
+  | none => init.call_once f ()
+
+/-- The same for a cell that several threads may fill at once, of which one wins. -/
+structure RaceOnce (T : Type) where
+  value : Option T
+
+def RaceOnce.new (T : Type) : Result (RaceOnce T) := ok ⟨none⟩
+
 end bald_par
 
 /-- A pool only decides who does the work. -/

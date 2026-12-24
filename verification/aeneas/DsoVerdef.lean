@@ -5,7 +5,7 @@ import ParseLoops
 
 /-! `.gnu.version_d`: the versions that a library defines. -/
 open Aeneas Aeneas.Std Result ParseRun LinkBytes
-namespace bald_dso_tables
+namespace bald_dynamic.bald_dso_tables
 open Stub (field unsigned)
 open Relr.Elf (number)
 variable {σ : Type} [Foreign σ] [Calls σ]
@@ -391,4 +391,4 @@ theorem parse_verdef_ok (host : Host σ) (layouts : DefinedLayouts σ) {nm : Str
 #print axioms verdef_at_ok
 #print axioms verdef_loop_ok
 #print axioms parse_verdef_ok
-end bald_dso_tables
+end bald_dynamic.bald_dso_tables

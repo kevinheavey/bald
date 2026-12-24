@@ -2,7 +2,7 @@ import DsoVerdef
 
 /-! `.gnu.version`: the version index of each symbol. -/
 open Aeneas Aeneas.Std Result ParseRun LinkBytes
-namespace bald_dso_tables
+namespace bald_dynamic.bald_dso_tables
 open Stub (field unsigned)
 open Relr.Elf (number)
 variable {σ : Type} [Foreign σ] [Calls σ]
@@ -66,4 +66,4 @@ theorem parse_versym_ok (host : Host σ) (half : Casts σ U16.Insts.BytemuckPodP
     rw [row,LinkFields.number_unsigned _ _ _ (by omega),Nat.mul_comm 2 i]
 
 #print axioms parse_versym_ok
-end bald_dso_tables
+end bald_dynamic.bald_dso_tables

@@ -1,9 +1,9 @@
-import DsoTables
+import Dynamic
 import ParseRun
 
 /-! The tables of versions by index. -/
 open Aeneas Aeneas.Std Result ParseRun
-namespace bald_dso_tables
+namespace bald_dynamic.bald_dso_tables
 
 /-- The value of an index. -/
 def held {T : Type} (l : List (Option T)) (i : Nat) : Option T := l[i]?.join
@@ -75,4 +75,4 @@ theorem put_exact {T : Type} (copy : core.marker.Copy T) {l m : alloc.vec.Vec (O
   · rw [same room]
 
 #print axioms put_exact
-end bald_dso_tables
+end bald_dynamic.bald_dso_tables

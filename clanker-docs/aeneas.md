@@ -1167,7 +1167,9 @@ The suite replaced 379 Kani harnesses:
 - [HashedNames](../verification/aeneas/HashedNames.lean): a name's lookup in a library's `.gnu.hash`,
   for any table: its filter, chain, the first strong or else weak definition, and explicit versions.
   If the chains hold every visible definition, the answer is that of a scan of all symbols
-  (Kani checked a chain of three). The hash itself is a parameter.
+  (Kani checked a chain of three). The hash itself is a parameter. Its catalog entry is `dynamic`, which has
+  [all that Bald reads from a shared library](lean-linker-roadmap.md#stream-121-shared-libraries-as-inputs):
+  a proof about one translation does not fit another, even of the same code.
 - [ExportOrder](../verification/aeneas/ExportOrder.lean): the parallel sort of exported symbols by
   hash bucket gives the stable order, for any symbols, runs and buckets (Kani checked four in two runs).
   The closure that stores a position is a parameter, and `par` itself is not translated.

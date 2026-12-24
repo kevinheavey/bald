@@ -30,6 +30,6 @@ modes, and compare 3,584 lookups with a scan of the original definitions.
 They also compare the bytes of symbols and strings with the ABI offsets.
 
 ```sh
-scripts/check-crates-aeneas.py --format elf /path/to/aeneas layout-dyn-gnu-order input-elf32 dso-gnu-hash
+scripts/check-crates-aeneas.py --format elf /path/to/aeneas layout-dyn-gnu-order input-elf32 dynamic
 cargo test -p bald-layout-dyn-gnu-order
 ```
