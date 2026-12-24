@@ -623,6 +623,21 @@ The suite replaced 379 Kani harnesses:
   archive members that were loaded out of order.
   [ShardWinner](../verification/aeneas/ShardWinner.lean): every global then has the definition that
   the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)).
+- [BindGroups](../verification/aeneas/BindGroups.lean): Bald's masks mark the sections that the reference drops with COMDAT
+  groups that lost (`masks_exact`), for groups that are parsed as stage 79 proves (`same_groups`).
+  [LinkReferenceGroupRows](../verification/LinkReferenceGroupRows.lean) says which groups the reference reads (`group_rows`).
+- [BindDefinition](../verification/aeneas/BindDefinition.lean): the definition that the walk gives a name is the
+  `SameDefinition` that stage 81 has to deliver, with its value, section and size, or the storage of a COMMON symbol
+  (`Together.definition`). The steps after the walk are the subject of OrderedNames.
+- [BindVisits](../verification/aeneas/BindVisits.lean): the same for all names of a shard at once (`Files.winners`), if the
+  occurrences of the shard list the global symbols of its names in order and numbers agree exactly for equal names (`Occurs`).
+- [BindObjects](../verification/aeneas/BindObjects.lean): after the walk over a shard, the global of a name has the definition
+  that the reference picks from the same objects, and Bald reports a name exactly if the reference has two strong
+  definitions of it (`Objects.winner`). It starts from what the [parser](../verification/aeneas/ParseReads.lean) is proved to
+  deliver, and `Objects` lists what is still assumed about each file. [BindRows](../verification/aeneas/BindRows.lean) puts
+  the files together, which Bald takes in the order of the command and the reference in the order of loading.
+  [LinkReferenceNameRows](../verification/LinkReferenceNameRows.lean) says what the reference reads: the command's own
+  definitions, then one for each global symbol with a section of each selected file (`name_rows`).
 - [UndefinedNames](../verification/aeneas/UndefinedNames.lean): what Bald binds a name to if no object defines it, for a
   static x86-64 link without libraries. `pending` lists exactly the candidates that nothing has defined. For each of them
   `bind_all` takes one step and changes no other global. The name then stays undefined, is left to TLS relaxation, or is
@@ -637,6 +652,15 @@ The suite replaced 379 Kani harnesses:
   last `--defsym` counts, then the definition of an object. Any other name stays undefined, is left to TLS relaxation, or is
   one that the linker makes itself. The [steps for scripts, libraries, versions and aliases](lean-linker-roadmap.md) are
   assumed to change nothing.
+- [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
+  first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
+  names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols
+  anywhere in the link have one global exactly if their names agree (`one_global`). That the hash table finds what was added, and that the
+  numbers fit in 32 bits, are assumptions. The numbers of names with a key are only proved for
+  [a model](../verification/aeneas/LinkKeyIntern.lean).
+- [ScatteredNames](../verification/aeneas/ScatteredNames.lean): the first pass sorts the global names of a file by shard. Each
+  shard gets the names that belong to it, in the order of the file (`scattered`, `listed`). Bald uses the same loops with
+  --wrap, where the names of some symbols change first.
 - [ShardLists](../verification/aeneas/ShardLists.lean): Bald resolves names in shards. The joined lists of undefined names, TLS
   candidates and positional history have the entries of every shard, in shard order. `candidates_exact`: if the numbers of
   each shard follow those of the shard before it, the joined undefined names are exactly the globals of rank 0, ascending.

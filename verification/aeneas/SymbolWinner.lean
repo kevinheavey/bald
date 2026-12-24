@@ -23,11 +23,13 @@ structure Lists (turn : Visit σ → Nat) (row : Visit σ → Defn) (os : List (
   binding : ∀ o ∈ os, (row o).weak = (o.sym.st_info.val / 16 == 2)
 
 /-- Bald's choice for a name and the definition that the reference picks. -/
-inductive Agree (row : Visit σ → Defn) (os : List (Visit σ)) (k : Nat) : Choice → Option Defn → Prop
-  | none : Agree row os k start none
-  | weak {o} : o ∈ os → o.weak = true → Agree row os k ⟨1,.Section o.source⟩ (some (row o))
-  | common {size align} : Agree row os k ⟨2,.Common size align⟩ (some (LinkResolve.Common.defn ⟨k,[],size.val,align.val,false⟩))
-  | strong {o} : o ∈ os → o.strong = true → Agree row os k ⟨3,.Section o.source⟩ (some (row o))
+inductive Agree (row : Visit σ → Defn) (os : List (Visit σ)) (ds : List Defn) (k : Nat) : Choice → Option Defn → Prop
+  | none : Agree row os ds k start none
+  | weak {o} : o ∈ os → o.weak = true → Agree row os ds k ⟨1,.Section o.source⟩ (some (row o))
+  /-- The reference gives this name the same storage. -/
+  | common {size align} : (summary ds k).pending → (summary ds k).size = size.val → (summary ds k).alignment = align.val →
+      Agree row os ds k ⟨2,.Common size align⟩ (some (LinkResolve.Common.defn ⟨k,[],size.val,align.val,false⟩))
+  | strong {o} : o ∈ os → o.strong = true → Agree row os ds k ⟨3,.Section o.source⟩ (some (row o))
 
 private theorem largest_perm {xs ys : List Nat} (h : xs.Perm ys) : largest xs = largest ys := by
   unfold largest
@@ -47,7 +49,7 @@ theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (t
     (powers : ∀ o ∈ os, o.tentative = true → ∃ k < 64, o.sym.st_value.val = 2^k)
     (i : LinkResolve.Input) (k : Nat) (lists : Lists turn row os (unmasked i) k) :
     (clash = true ↔ 2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length) ∧
-      (clash = false → Agree row os k c (LinkPlan.oracle i k)) := by
+      (clash = false → Agree row os (unmasked i) k c (LinkPlan.oracle i k)) := by
   obtain ⟨settled,report⟩ := settled files turn walk own order powers
   obtain ⟨⟨loaded,perm,sorted,same⟩,sizes,alignments,binding⟩ := lists
   have inside {o : Visit σ} (m : o ∈ loaded) : o ∈ os ∧ (o.weak = true ∨ o.strong = true) := by
@@ -116,8 +118,13 @@ theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (t
       rw [outcome.tentative weak (some_.mpr pending)]
       have hs : (summary (unmasked i) k).size = size.val := by rw [hs,← largest_perm sizes]; rfl
       have ha : (summary (unmasked i) k).alignment = align.val := by rw [ha,← largest_perm alignments]; rfl
+      have open_ : (summary (unmasked i) k).pending := by
+        refine LinkReference.Selector.pending_iff.mpr ⟨some_.mpr pending,?_⟩
+        rintro ⟨d,md,plain_,own_,key_⟩
+        have := weak d (List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨md,by simp [plain_]⟩,by simp [key_]⟩)
+        simp_all
       rw [LinkReference.Selector.Summary.storage,hs,ha]
-      exact .common
+      exact .common open_ hs ha
     · next none_ =>
       rw [outcome.weak weak (Classical.not_not.mp (mt some_.mp none_)),same]
       have all : loaded.Perm (os.filter (·.weak)) := by

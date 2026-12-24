@@ -5,8 +5,10 @@ use bald_elf_types::STB_WEAK;
 use bald_error::implementation::integer_context_message as int_context_message;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
-use bald_input_types::{FileRef, GlobalId};
+use bald_input_types::{FileRef, GlobalId, GsymMeta};
 use bald_parallel_write::{atomic_u32s, prefetch_ahead};
+use bald_resolve_names::number::{Numbers, Symbols, number_names};
+use bald_resolve_names::scatter::{Rows, count_shards, scatter};
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardOut, UnrebasedPositionalHistory, undefined_globals};
 use bald_resolve_types::{
@@ -37,40 +39,6 @@ type KeyWords<'a> = Vec<(usize, &'a mut [u32], &'a mut [u64])>;
 struct KeyedNames<'link> {
     ranges: &'link [usize],
     seen: Vec<u8>,
-}
-// Keep allocation between the counting and scatter walks. Expanding
-// both in the caller preserves the hot loop and lets the proof supply
-// fixed storage with a sentinel in every slot.
-macro_rules! original_rows {
-    ($metas:ident, $sketches:ident, $fg:ident, $slots:ident, $key_of:ident, $keys:ident, $storage:expr) => {{
-        let mut counts = [0u32; NSHARDS];
-        if let Some(sketch) = $sketches {
-            for m in $metas {
-                let shard = shard_of_hash(m.h);
-                counts[shard] += 1;
-                sketch.insert(shard, m.c);
-            }
-        } else {
-            for m in $metas {
-                counts[shard_of_hash(m.h)] += 1;
-            }
-        }
-        let offsets = shard_offsets(&counts);
-        let mut cursor = offsets;
-        let sorted = $storage;
-        let mut unkeyed = 0u16;
-        for (i, m) in $metas.iter().enumerate() {
-            let p = cursor[shard_of_hash(m.h)] as usize;
-            cursor[shard_of_hash(m.h)] += 1;
-            let key = $key_of($keys, i, (m.h, m.c, m.len as usize));
-            unkeyed |= u16::from(key == 0) << shard_of_hash(m.h);
-            if key != 0 {
-                $slots[i] = encode_key(key);
-            }
-            sorted[p] = Occ::original(($fg + i) as u32, m.len, m.c, key != 0);
-        }
-        (sorted, offsets, unkeyed)
-    }};
 }
 /// Each file's occurrences are stably counting-sorted into shard buckets
 /// `offsets[s]..offsets[s+1]`. Visiting files in command-line order thus
@@ -165,70 +133,43 @@ pub fn resolve_phase1<'link>(
             let n = obj.symbols.len() - fg;
             let metas = obj.gsym_meta_all();
             let slots = arena.slice_zeroed::<u32>(n);
+            let key_of = |row: Option<usize>, name: (u64, u64, usize)| key_of(row.and(keys), row.unwrap_or(0), name);
             // The arena supplies zeroed storage. An unwritten slot would
             // look like a record for symbol zero, so every cursor still
             // needs to reach the next shard's offset.
             if wrap_rename.is_empty() {
-                let (sorted, offsets, unkeyed) =
-                    original_rows!(metas, sketches, fg, slots, key_of, keys, arena.slice_sparse_prefault::<Occ>(n));
+                let mut rows = FileRows { metas, sketches, first: fg, slots, key_of, sorted: &mut [], unkeyed: 0 };
+                let offsets = shard_offsets(&count_shards(&mut rows, metas.len()));
+                rows.sorted = arena.slice_sparse_prefault(n);
+                scatter(&mut rows, metas.len(), &offsets);
+                let FileRows { slots, sorted, unkeyed, .. } = rows;
                 return ((&*sorted, &*arena.boxed(offsets)), (Vec::new(), unkeyed, slots));
             }
             // --wrap is the only case whose final route differs from the
             // parse-time metadata. Record just those exceptional rows while
             // counting; the ordinary rows still scatter directly from
             // `metas`, so this path also needs no all-symbol scratch table.
-            let mut wrapped = Vec::new();
-            let mut counts = [0u32; NSHARDS];
-            for (i, m) in metas.iter().enumerate() {
-                let sym_idx = fg + i;
-                let mut hash = m.h;
-                let mut confirm = m.c;
+            let rename = |row: usize, m: &GsymMeta| {
                 // The parse-time length and route sample reject nearly every
                 // name before its symbol or strtab line is read.
-                if m.len != 0 && renamed.sampled(m.len, m.h) && obj.symbols[sym_idx].is_undef() {
-                    let sym = &obj.symbols[sym_idx];
-                    let start = sym.st_name as usize;
-                    let name = &obj.strtab[start..start + m.len as usize];
-                    if let Some(&renamed) = wrap_rename.get(name) {
-                        hash = name_hash(renamed);
-                        confirm = name_confirm(name_hash_keys, renamed);
-                        wrapped.push(WrappedOccurrence { sym: sym_idx as u32, name: renamed, hash, confirm });
-                    }
+                let sym = &obj.symbols[fg + row];
+                if m.len == 0 || !renamed.sampled(m.len, m.h) || !sym.is_undef() {
+                    return None;
                 }
-                counts[shard_of_hash(hash)] += 1;
-                if let Some(sketches) = sketches {
-                    sketches.insert(shard_of_hash(hash), confirm);
-                }
-            }
-            let offsets = shard_offsets(&counts);
-            let mut cursor = offsets;
-            let sorted = arena.slice_sparse_prefault::<Occ>(n);
-            // Replay renames in symbol order so each row reaches the
-            // shard counted for its final name, even if wrapping moved it.
-            let mut next_wrapped = wrapped.iter().enumerate().peekable();
-            let mut unkeyed = 0u16;
-            for (i, m) in metas.iter().enumerate() {
-                let sym = (fg + i) as u32;
-                let (occ, hash, key) = match next_wrapped.peek().copied() {
-                    Some((wrapped_index, wrapped)) if wrapped.sym == sym => {
-                        // `peek` just proved that advancing yields this row.
-                        let _ = next_wrapped.next();
-                        let key = key_of(None, 0, (wrapped.hash, wrapped.confirm, wrapped.name.len()));
-                        (Occ::wrapped(sym, wrapped_index as u32, key != 0), wrapped.hash, key)
-                    }
-                    _ => {
-                        let key = key_of(keys, i, (m.h, m.c, m.len as usize));
-                        (Occ::original(sym, m.len, m.c, key != 0), m.h, key)
-                    }
-                };
-                let p = cursor[shard_of_hash(hash)] as usize;
-                cursor[shard_of_hash(hash)] += 1;
-                unkeyed |= u16::from(key == 0) << shard_of_hash(hash);
-                if key != 0 {
-                    slots[i] = encode_key(key);
-                }
-                sorted[p] = occ;
-            }
+                let start = sym.st_name as usize;
+                wrap_rename.get(&obj.strtab[start..start + m.len as usize]).copied()
+            };
+            let mut rows = WrappedRows {
+                file: FileRows { metas, sketches, first: fg, slots, key_of, sorted: &mut [], unkeyed: 0 },
+                rename,
+                keys: name_hash_keys,
+                wrapped: Vec::new(),
+                next: 0,
+            };
+            let offsets = shard_offsets(&count_shards(&mut rows, metas.len()));
+            rows.file.sorted = arena.slice_sparse_prefault(n);
+            scatter(&mut rows, metas.len(), &offsets);
+            let WrappedRows { file: FileRows { slots, sorted, unkeyed, .. }, wrapped, .. } = rows;
             ((&*sorted, &*arena.boxed(offsets)), (wrapped, unkeyed, slots))
         })
     };
@@ -410,16 +351,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     }
     let seen: &[u8] = keyed.as_ref().map_or(&[], |keyed| &keyed.seen);
     let seen = bald_resolve_names::key_words(seen);
-    // A name's identity without reading its symbol: confirm hash and length.
-    let identity_of = |file_idx: usize, occ: &Occ| -> (u64, u32) {
-        match occ.name() {
-            OccName::Wrapped { index } => {
-                let wrapped = &wrapped[file_idx][index];
-                (wrapped.confirm, wrapped.name.len() as u32)
-            }
-            OccName::Original { len, confirm } => (confirm, len as u32),
-        }
-    };
     // Number the shard's keyed names, then its unkeyed ones in the order
     // they first occur (file, symbol), after them.
     let number_shard = |(s, owned): (usize, KeyWords<'_>)| -> (u32, u32, Shard) {
@@ -429,37 +360,16 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         }
         let reserve = distinct.map_or(0, |distinct| distinct[s]);
         let mut extra: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
-        let mut unkeyed_count = 0u32;
-        let ahead = prefetch_ahead();
-        for file_idx in 0..files.len() {
-            // Each file's offsets row and first occurrence are scattered.
-            if ahead {
-                if let Some((_, far)) = per_file.get(file_idx + 16) {
-                    bald_parallel_write::prefetch_read(&far[s]);
-                }
-                if let Some((occs, near)) = per_file.get(file_idx + 8)
-                    && let Some(first) = occs.get(near[s] as usize)
-                {
-                    bald_parallel_write::prefetch_read(first);
-                }
-            }
-            if unkeyed[file_idx] & (1 << s) == 0 {
-                continue;
-            }
-            let (occs, offsets) = &per_file[file_idx];
-            for occ in &occs[offsets[s] as usize..offsets[s + 1] as usize] {
-                if occ.keyed() {
-                    continue;
-                }
-                let (confirm, len) = identity_of(file_idx, occ);
-                let local = extra
-                    .entry(confirm, |entry| entry.matches(confirm, len as usize), |entry| entry.table_hash())
-                    .or_insert_with(|| fresh_entry(keyed_count, &mut unkeyed_count, confirm, len))
-                    .get()
-                    .global_index();
-                occ.set_local(local);
-            }
-        }
+        let mut symbols = ShardSymbols {
+            shard: s,
+            per_file: &per_file,
+            wrapped: &wrapped,
+            unkeyed: &unkeyed,
+            file: 0,
+            occurrences: &[],
+            ahead: prefetch_ahead(),
+        };
+        let unkeyed_count = number_names(&mut symbols, &mut ShardNames(&mut extra), files.len(), keyed_count);
         assert!(
             keyed_count as usize + unkeyed_count as usize <= LOCAL_MASK as usize + 1,
             "too many global symbols in one resolution shard"
@@ -604,6 +514,183 @@ fn occurrence_key<'a, T>(
 #[inline(always)]
 fn encode_key(key: u32) -> u32 {
     key | KEYED
+}
+
+/// The global names of one file, while they go to their shards.
+struct FileRows<'a, 'link, K> {
+    metas: &'link [GsymMeta],
+    sketches: Option<&'a AtomicSketches>,
+    /// The index of the first global symbol.
+    first: usize,
+    slots: &'link mut [u32],
+    /// The key of a name, in the row of a symbol or in none.
+    key_of: K,
+    sorted: &'link mut [Occ],
+    /// The shards with a name that has no key.
+    unkeyed: u16,
+}
+
+impl<K: Fn(Option<usize>, (u64, u64, usize)) -> u32> FileRows<'_, '_, K> {
+    #[inline(always)]
+    fn count(&self, (hash, confirm): (u64, u64)) -> usize {
+        let shard = shard_of_hash(hash);
+        if let Some(sketches) = self.sketches {
+            sketches.insert(shard, confirm);
+        }
+        shard
+    }
+
+    #[inline(always)]
+    fn put(&mut self, row: usize, at: usize, hash: u64, key: u32, occ: Occ) {
+        self.unkeyed |= u16::from(key == 0) << shard_of_hash(hash);
+        if key != 0 {
+            self.slots[row] = encode_key(key);
+        }
+        self.sorted[at] = occ;
+    }
+}
+
+impl<K: Fn(Option<usize>, (u64, u64, usize)) -> u32> Rows for FileRows<'_, '_, K> {
+    #[inline(always)]
+    fn counted(&mut self, row: usize) -> usize {
+        let m = &self.metas[row];
+        self.count((m.h, m.c))
+    }
+
+    #[inline(always)]
+    fn shard(&self, row: usize) -> usize {
+        shard_of_hash(self.metas[row].h)
+    }
+
+    #[inline(always)]
+    fn place(&mut self, row: usize, at: usize) {
+        let m = &self.metas[row];
+        let key = (self.key_of)(Some(row), (m.h, m.c, m.len as usize));
+        self.put(row, at, m.h, key, Occ::original((self.first + row) as u32, m.len, m.c, key != 0));
+    }
+}
+
+/// The same if --wrap renames some of them.
+struct WrappedRows<'a, 'link, K, F> {
+    file: FileRows<'a, 'link, K>,
+    /// The new name of a symbol, if it has one.
+    rename: F,
+    keys: &'link NameHashKeys,
+    /// The renamed symbols in their order, and which of them comes next.
+    wrapped: Vec<WrappedOccurrence<'link>>,
+    next: usize,
+}
+
+impl<'link, K, F> WrappedRows<'_, 'link, K, F> {
+    #[inline(always)]
+    fn renamed(&self, row: usize) -> Option<&WrappedOccurrence<'link>> {
+        self.wrapped.get(self.next).filter(|wrapped| wrapped.sym as usize == self.file.first + row)
+    }
+}
+
+impl<'link, K, F> Rows for WrappedRows<'_, 'link, K, F>
+where
+    K: Fn(Option<usize>, (u64, u64, usize)) -> u32,
+    F: Fn(usize, &GsymMeta) -> Option<&'link [u8]>,
+{
+    #[inline(always)]
+    fn counted(&mut self, row: usize) -> usize {
+        let m = &self.file.metas[row];
+        let mut name = (m.h, m.c);
+        if let Some(renamed) = (self.rename)(row, m) {
+            let (hash, confirm) = (name_hash(renamed), name_confirm(self.keys, renamed));
+            let sym = (self.file.first + row) as u32;
+            self.wrapped.push(WrappedOccurrence { sym, name: renamed, hash, confirm });
+            name = (hash, confirm);
+        }
+        self.file.count(name)
+    }
+
+    #[inline(always)]
+    fn shard(&self, row: usize) -> usize {
+        self.renamed(row).map_or_else(|| self.file.shard(row), |wrapped| shard_of_hash(wrapped.hash))
+    }
+
+    #[inline(always)]
+    fn place(&mut self, row: usize, at: usize) {
+        let Some(&WrappedOccurrence { sym, name, hash, confirm }) = self.renamed(row) else {
+            return self.file.place(row, at);
+        };
+        let key = (self.file.key_of)(None, (hash, confirm, name.len()));
+        self.file.put(row, at, hash, key, Occ::wrapped(sym, self.next as u32, key != 0));
+        self.next += 1;
+    }
+}
+
+/// The symbols of one shard, while its names get their numbers.
+struct ShardSymbols<'a, 'link> {
+    shard: usize,
+    per_file: &'a [FileOccurrences<'link>],
+    wrapped: &'a [Vec<WrappedOccurrence<'link>>],
+    /// For each file, the shards with a name that has no key.
+    unkeyed: &'a [u16],
+    file: usize,
+    occurrences: &'link [Occ],
+    ahead: bool,
+}
+
+impl Symbols for ShardSymbols<'_, '_> {
+    #[inline(always)]
+    fn enter(&mut self, file: usize) -> (usize, usize) {
+        let shard = self.shard;
+        // Each file's offsets row and first occurrence are scattered.
+        if self.ahead {
+            if let Some((_, far)) = self.per_file.get(file + 16) {
+                bald_parallel_write::prefetch_read(&far[shard]);
+            }
+            if let Some((occs, near)) = self.per_file.get(file + 8)
+                && let Some(first) = occs.get(near[shard] as usize)
+            {
+                bald_parallel_write::prefetch_read(first);
+            }
+        }
+        if self.unkeyed[file] & (1 << shard) == 0 {
+            return (0, 0);
+        }
+        let (occurrences, offsets) = self.per_file[file];
+        // A slice of its own, so that no access needs a bounds check.
+        (self.file, self.occurrences) = (file, &occurrences[offsets[shard] as usize..offsets[shard + 1] as usize]);
+        (0, self.occurrences.len())
+    }
+
+    /// A name's identity without reading its symbol.
+    #[inline(always)]
+    fn identity(&self, at: usize) -> Option<(u64, u32)> {
+        let occ = &self.occurrences[at];
+        if occ.keyed() {
+            return None;
+        }
+        Some(match occ.name() {
+            OccName::Wrapped { index } => {
+                let wrapped = &self.wrapped[self.file][index];
+                (wrapped.confirm, wrapped.name.len() as u32)
+            }
+            OccName::Original { len, confirm } => (confirm, len as u32),
+        })
+    }
+
+    #[inline(always)]
+    fn number(&mut self, at: usize, local: u32) {
+        self.occurrences[at].set_local(local);
+    }
+}
+
+struct ShardNames<'a>(&'a mut Shard);
+
+impl Numbers for ShardNames<'_> {
+    #[inline(always)]
+    fn find_or_add(&mut self, confirm: u64, len: u32, keyed: u32, added: &mut u32) -> u32 {
+        self.0
+            .entry(confirm, |entry| entry.matches(confirm, len as usize), |entry| entry.table_hash())
+            .or_insert_with(|| fresh_entry(keyed, added, confirm, len))
+            .get()
+            .global_index()
+    }
 }
 
 /// A vacant hash entry follows all keys and the earlier distinct names.

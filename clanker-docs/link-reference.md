@@ -3910,14 +3910,10 @@ placements from the entry and relocation graph alone.
    wrapping. The count and scatter walks are replays over the rows,
    with the Rust offset loop and name lookup translated directly.
 
-   A [compiler check](../verification/aeneas/control/Scatter.lean)
-   follows the two counting loops with and without a distinct-name
-   sketch. It checks the cursor source, pre-increment position,
-   keyed slot index, mask update and the direct write of each
-   occurrence at the saved cursor. The returned slice takes its data
-   and length from the same typed buffer and travels with the original
-   boundaries. The check reverses branch successors and mutates
-   operands, including the destination index and slice length.
+   [ScatteredNames](../verification/aeneas/ScatteredNames.lean) proves the
+   two loops themselves, as Aeneas translates them. Each name gets a place
+   of its own in the range of its shard, in the order of the file. The
+   offsets between the two loops come from the sums proved above.
 
    Rust's [occurrence constructors](../verification/aeneas/LinkOccIdentity.lean)
    keep the key flag separate from a 31-bit length. All ones in the
