@@ -12488,6 +12488,7 @@ dependencies = [
  "bald-macho-names",
  "bald-macho-reloc",
  "bald-macho-reloc-target",
+ "bald-macho-symbol-errors",
  "bald-macho-thunks",
  "bald-macho-types",
  "bald-macho-unwind",
@@ -13909,7 +13910,6 @@ name = "bald-macho-rel-symbols"
 version = "6.0.0"
 dependencies = [
  "anyhow",
- "bald-error",
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-input",
@@ -13917,6 +13917,7 @@ dependencies = [
  "bald-macho-rel-strtab",
  "bald-macho-rel-support",
  "bald-macho-section-name",
+ "bald-macho-symbol-errors",
  "bald-macho-types",
  "bald-ragged-table",
  "rustc-hash",

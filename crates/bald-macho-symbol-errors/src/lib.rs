@@ -15,7 +15,8 @@ use rustc_hash::FxHashMap;
 const LISTED: usize = 3;
 
 /// An undefined name something other than a relocation asks for, and what
-/// asks for it (`-u`, the entry point).
+/// asks for it (`-u`, the entry point), or "" for a name only its
+/// relocations place.
 pub type Root = (Vec<u8>, &'static str);
 
 pub struct Undefined<'a> {
@@ -33,6 +34,54 @@ pub struct Undefined<'a> {
     pub personalities: &'a [(NameId, ObjectId)],
     pub demangle: bool,
     pub error_limit: usize,
+}
+
+/// The errors about some symbols: the first `--error-limit` of them, and
+/// how many there are.
+pub struct Report {
+    messages: Vec<String>,
+    total: usize,
+}
+
+/// The report on names defined more than once, until it is made and printed.
+pub type Duplicates = bald_par::Mutex<Option<Report>>;
+
+impl Report {
+    /// `message` of the first `limit` items (0 for all). None without items.
+    fn new<T>(items: impl ExactSizeIterator<Item = T>, limit: usize, message: impl FnMut(T) -> String) -> Option<Self> {
+        let total = items.len();
+        let limit = if limit == 0 { usize::MAX } else { limit };
+        (total != 0).then(|| Self { messages: items.take(limit).map(message).collect(), total })
+    }
+
+    pub fn into_messages(self) -> Vec<String> {
+        self.messages
+    }
+}
+
+/// One error for all of `reports`, up to `limit` (0 for all) of their
+/// messages and a line for the rest. None without reports.
+pub fn error(reports: impl IntoIterator<Item = Report>, limit: usize) -> Option<anyhow::Error> {
+    let (mut messages, mut total) = (Vec::new(), 0);
+    for report in reports {
+        messages.extend(report.messages);
+        total += report.total;
+    }
+    if total == 0 {
+        return None;
+    }
+    if limit != 0 && total > limit {
+        messages.truncate(limit);
+        let dropped = total - limit;
+        messages.push(format!("too many errors emitted, stopping now (use --error-limit=0 to see all {dropped} more)"));
+    }
+    Some(bald_error::resolution(messages.join("\n\n")))
+}
+
+/// `linked`, unless `duplicates` still holds a report: an error before the
+/// undefined symbols were looked for may come of the names defined twice.
+pub fn unless_duplicates<T>(duplicates: Duplicates, limit: usize, linked: anyhow::Result<T>) -> anyhow::Result<T> {
+    error(duplicates.into_inner(), limit).map_or(linked, Err)
 }
 
 /// One object's references to an undefined name: the first `LISTED` as
@@ -63,14 +112,14 @@ fn entry<'a>(symbols: &mut Vec<Symbol<'a>>, known: &mut FxHashMap<&'a [u8], usiz
 /// The undefined symbols of a link: roots first, then in the order the
 /// inputs first refer to them. None if every reference is provided for.
 #[cold]
-pub fn undefined(par: &bald_par::Par, inputs: Undefined<'_>) -> Option<anyhow::Error> {
+pub fn undefined(par: &bald_par::Par, inputs: Undefined<'_>) -> Option<Report> {
     let found: Vec<Vec<Found>> =
         par.iter(inputs.objects).enumerate().map(|(index, object)| references(&inputs, index, object)).collect();
     let mut symbols: Vec<Symbol<'_>> = Vec::new();
     let mut known: FxHashMap<&[u8], usize> = FxHashMap::default();
     for (name, source) in inputs.roots {
         let at = entry(&mut symbols, &mut known, name);
-        if !symbols[at].roots.contains(source) {
+        if !source.is_empty() && !symbols[at].roots.contains(source) {
             symbols[at].roots.push(source);
         }
     }
@@ -88,7 +137,7 @@ pub fn undefined(par: &bald_par::Par, inputs: Undefined<'_>) -> Option<anyhow::E
         symbols[at].personality.get_or_insert(object.index());
     }
     let mut places = Places::new(inputs.objects, inputs.demangle);
-    let messages = limited(symbols.iter(), inputs.error_limit, |symbol| {
+    Report::new(symbols.iter(), inputs.error_limit, |symbol| {
         let mut text = format!("undefined symbol: {}", diagnostic_symbol(symbol.name, inputs.demangle));
         for root in &symbol.roots {
             text.push_str(&format!("\n>>> referenced by {root}"));
@@ -103,11 +152,7 @@ pub fn undefined(par: &bald_par::Par, inputs: Undefined<'_>) -> Option<anyhow::E
             text.push_str(&format!("\n>>> referenced {} more times", symbol.count - symbol.sites.len()));
         }
         text
-    });
-    if messages.is_empty() {
-        return None;
-    }
-    Some(bald_error::resolution(messages.join("\n\n")))
+    })
 }
 
 /// The undefined names the live sections of `object` refer to, in order.
@@ -159,21 +204,22 @@ fn references(inputs: &Undefined<'_>, index: usize, object: &MachoObject<'_>) ->
 }
 
 /// The names two of `definitions` (each object's external definitions, by
-/// symbol index) define strongly, with every place that does.
+/// symbol index) define strongly, with every place that does. `name` is
+/// that of an object's symbol, to tell names apart by.
 #[cold]
-pub fn duplicates(
+pub fn duplicates<K: Copy + Eq + std::hash::Hash>(
     objects: &[MachoObject<'_>],
-    object_names: &ObjectNames,
+    name: impl Fn(usize, usize) -> K,
     definitions: &[Vec<usize>],
     demangle: bool,
     error_limit: usize,
-) -> anyhow::Error {
-    let mut first: FxHashMap<NameId, (usize, usize)> = FxHashMap::default();
-    let mut repeated: FxHashMap<NameId, usize> = FxHashMap::default();
+) -> Option<Report> {
+    let mut first: FxHashMap<K, (usize, usize)> = FxHashMap::default();
+    let mut repeated: FxHashMap<K, usize> = FxHashMap::default();
     let mut symbols: Vec<Vec<(usize, usize)>> = Vec::new();
     for (index, (object, definitions)) in objects.iter().zip(definitions).enumerate() {
         for &symbol in definitions.iter().filter(|&&symbol| !object.symbols[symbol].is_weak_def()) {
-            let name = object_names.get(InputSymbolId::from_indices_unchecked(index, symbol));
+            let name = name(index, symbol);
             let Some(&original) = first.get(&name) else {
                 first.insert(name, (index, symbol));
                 continue;
@@ -186,7 +232,7 @@ pub fn duplicates(
         }
     }
     let mut places = Places::new(objects, demangle);
-    let messages = limited(symbols.iter(), error_limit, |places_defining| {
+    Report::new(symbols.iter(), error_limit, |places_defining| {
         let (object, symbol) = places_defining[0];
         let name = objects[object].sym_name(&objects[object].symbols[symbol]);
         let mut text = format!("duplicate symbol: {}", diagnostic_symbol(name, demangle));
@@ -194,8 +240,7 @@ pub fn duplicates(
             text.push_str(&format!("\n>>> defined in {}", places.definition(object, symbol)));
         }
         text
-    });
-    bald_error::resolution(messages.join("\n\n"))
+    })
 }
 
 /// The names two bitcode inputs define strongly. Each input is its name and
@@ -218,20 +263,9 @@ pub fn bitcode_duplicates<'a>(
         }
     }
     symbols.retain(|(_, files)| files.len() > 1);
-    let messages = limited(symbols.iter(), error_limit, |(name, files)| {
+    let report = Report::new(symbols.iter(), error_limit, |(name, files)| {
         let name = diagnostic_symbol(name, demangle);
         format!("duplicate symbol: {name}\n>>> defined in {}", files.join("\n>>> defined in "))
     });
-    (!messages.is_empty()).then(|| bald_error::resolution(messages.join("\n\n")))
-}
-
-/// `message` of the first `limit` items (0 for all), and a line for the rest.
-fn limited<T>(items: impl ExactSizeIterator<Item = T>, limit: usize, message: impl FnMut(T) -> String) -> Vec<String> {
-    let limit = if limit == 0 { usize::MAX } else { limit };
-    let dropped = items.len().saturating_sub(limit);
-    let mut messages: Vec<String> = items.take(limit).map(message).collect();
-    if dropped != 0 {
-        messages.push(format!("too many errors emitted, stopping now (use --error-limit=0 to see all {dropped} more)"));
-    }
-    messages
+    error(report, error_limit)
 }

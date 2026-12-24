@@ -14,7 +14,7 @@ use bald_macho_reloc_field::{Failure, Fixup, Names, arm64, difference, x86_64};
 use bald_macho_reloc_target::{
     RelocTargetContext, check_literal_target, difference_ends, got_extern, reloc_target, section_in_addr,
 };
-use bald_macho_symbol_errors::places::out_of_range;
+use bald_macho_symbol_errors::places::Overflows;
 use bald_macho_types::{
     ARM64_RELOC_BRANCH26, ARM64_RELOC_POINTER_TO_GOT, ARM64_RELOC_SUBTRACTOR, CPU_TYPE_ARM64, CPU_TYPE_X86_64,
     RelocationInfo, X86_64_RELOC_BRANCH, X86_64_RELOC_SUBTRACTOR, X86_64_RELOC_TLV, X86_64_RELOC_UNSIGNED,
@@ -30,6 +30,7 @@ pub struct RelocContext<'a> {
     pub globals: &'a FxHashMap<NameId, Def>,
     pub imports: &'a Imports,
     pub demangle: bool,
+    pub overflows: &'a Overflows,
     pub sections: &'a bald_macho_reloc_target::SectionIndex<'a>,
     pub thunks: &'a bald_macho_thunks::BranchThunks,
 }
@@ -275,25 +276,30 @@ fn apply_difference(
     let behind = if (0..i128::from(sec.size)).contains(&behind) { behind } else { 0 };
     let (len, names) = (out.len(), Site::new(context, oi, to));
     difference::store(out, from.r_address as usize, from.field_width(), ends, explicit, behind, &names)
-        .map_err(|failure| refusal(failure, (obj, si), from, 0, len, context.demangle))
+        .or_else(|failure| refusal(failure, context, (oi, si), from, 0, len))
 }
 
 /// Say why the relocation `r` of a `len`-byte section was refused. Its field
-/// is at `place` in the output.
+/// is at `place` in the output. One that does not reach its target is left
+/// in `context`, for the others to be found.
 #[cold]
 #[inline(never)]
 fn refusal(
     failure: Failure<anyhow::Error>,
-    (object, section): (&MachoObject<'_>, InputSectionId),
+    context: &RelocContext<'_>,
+    section: (ObjectId, InputSectionId),
     r: RelocationInfo,
     place: u64,
     len: usize,
-    demangle: bool,
-) -> anyhow::Error {
+) -> Result<()> {
+    let object = &context.objects[section.0.index()];
     let (name, kind) = (&object.name, r.r_type());
     let arm64 = object.cputype == CPU_TYPE_ARM64;
-    let overflow = |what: &str| out_of_range((object, section), r, demangle, what);
-    match failure {
+    let overflow = |what: std::borrow::Cow<'static, str>| {
+        context.overflows.add(section, r, what);
+        Ok(())
+    };
+    Err(match failure {
         Failure::Name(error) => error,
         Failure::Outside(width) => anyhow!(
             "{name}: relocation field at {:#x} (+{width} bytes) is outside the {len:#x}-byte output",
@@ -304,16 +310,18 @@ fn refusal(
             r.r_address
         ),
         Failure::Overflow(_) if kind == if arm64 { ARM64_RELOC_SUBTRACTOR } else { X86_64_RELOC_SUBTRACTOR } => {
-            overflow("SUBTRACTOR difference")
+            return overflow("SUBTRACTOR difference".into());
         }
         // Both architectures give UNSIGNED the same number.
         Failure::Overflow(value) if kind == X86_64_RELOC_UNSIGNED => {
-            overflow(&format!("relocation UNSIGNED to {value:#x} is"))
+            return overflow(format!("relocation UNSIGNED to {value:#x} is").into());
         }
-        Failure::Overflow(_) if !arm64 => overflow("x86-64 pc-relative relocation"),
-        Failure::Overflow(_) | Failure::Misaligned(_) if kind == ARM64_RELOC_BRANCH26 => overflow("BRANCH26"),
-        Failure::Overflow(_) if kind == ARM64_RELOC_POINTER_TO_GOT => overflow("POINTER_TO_GOT"),
-        Failure::Overflow(_) => overflow("ADRP target"),
+        Failure::Overflow(_) if !arm64 => return overflow("x86-64 pc-relative relocation".into()),
+        Failure::Overflow(_) | Failure::Misaligned(_) if kind == ARM64_RELOC_BRANCH26 => {
+            return overflow("BRANCH26".into());
+        }
+        Failure::Overflow(_) if kind == ARM64_RELOC_POINTER_TO_GOT => return overflow("POINTER_TO_GOT".into()),
+        Failure::Overflow(_) => return overflow("ADRP target".into()),
         Failure::Misaligned(unit) => {
             anyhow!("{name}: {}-bit LDR/STR at {place:#x} is not {unit}-byte aligned", 8 * unit)
         }
@@ -325,7 +333,7 @@ fn refusal(
             let machine = if arm64 { "arm64" } else { "x86-64" };
             bald_error::unsupported(format!("{name}: unsupported {machine} reloc type {kind}"))
         }
-    }
+    })
 }
 
 /// Relocate section `si`, whose output bytes are `out`. `image` stores the
@@ -375,7 +383,7 @@ pub fn apply_relocs_arm64(
         let route =
             |target| bald_macho_thunks::route(image, out_secs, context.thunks, (atom, idx), fixup.place, target);
         arm64::apply(out, fixup, &names, route)
-            .map_err(|failure| refusal(failure, (obj, si), r, fixup.place, out_len, context.demangle))?;
+            .or_else(|failure| refusal(failure, context, (oi, si), r, fixup.place, out_len))?;
     }
     Ok(())
 }
@@ -419,7 +427,7 @@ pub fn apply_relocs_x86_64(
         let names = Site::new(context, oi, r);
         let fixup = names.fixup(out_addr, sec.addr, 0);
         x86_64::apply(out, fixup, &names)
-            .map_err(|failure| refusal(failure, (obj, si), r, fixup.place, out_len, context.demangle))?;
+            .or_else(|failure| refusal(failure, context, (oi, si), r, fixup.place, out_len))?;
     }
     Ok(())
 }

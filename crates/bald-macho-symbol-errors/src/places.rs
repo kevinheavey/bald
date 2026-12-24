@@ -1,10 +1,11 @@
 //! Where in an object an address is, for a diagnostic: the source line or
 //! file its DWARF gives, and the symbol around it.
-use bald_macho_ids::InputSectionId;
+use bald_macho_ids::{InputSectionId, ObjectId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::diagnostic_symbol;
 use bald_macho_types::{RelocationInfo, Segment};
 use rustc_hash::FxHashMap;
+use std::borrow::Cow;
 
 /// A line table's rows by address in the object, `None` past a sequence's end.
 type Rows = Vec<(u64, Option<String>)>;
@@ -88,21 +89,73 @@ fn shown(path: &str, line: &str) -> String {
     }
 }
 
-/// The error for a relocation whose target its field cannot reach: the
-/// function it is in, and the symbol it refers to.
-#[cold]
-pub fn out_of_range(
-    (object, section): (&MachoObject<'_>, InputSectionId),
+/// The relocations of a link whose target their field cannot reach. Several
+/// threads relocate sections and add to it, each section's in order.
+#[derive(Default)]
+pub struct Overflows(bald_par::Mutex<Vec<Overflow>>);
+
+struct Overflow {
+    section: (ObjectId, InputSectionId),
     relocation: RelocationInfo,
-    demangle: bool,
-    what: &str,
-) -> anyhow::Error {
-    let place = location(object, section.index(), relocation.r_address as u64, demangle);
-    let target = object.symbols.get(relocation.symbolnum() as usize).filter(|_| relocation.is_extern());
-    let target = target
-        .map(|symbol| format!("; references {}", diagnostic_symbol(object.sym_name(symbol), demangle)))
-        .unwrap_or_default();
-    anyhow::anyhow!("{place}: {what} out of range{target}")
+    what: Cow<'static, str>,
+}
+
+impl Overflows {
+    #[cold]
+    pub fn add(
+        &self,
+        section: (ObjectId, InputSectionId),
+        relocation: RelocationInfo,
+        what: impl Into<Cow<'static, str>>,
+    ) {
+        let overflow = Overflow { section, relocation, what: what.into() };
+        self.0.with(|all| all.push(overflow));
+    }
+
+    /// The error for them in input order, up to `limit` (0 for all), and for
+    /// `failure`, which ended the relocation of a section and of any after it.
+    pub fn into_error(
+        self,
+        failure: Option<((ObjectId, InputSectionId), anyhow::Error)>,
+        objects: &[MachoObject<'_>],
+        demangle: bool,
+        limit: usize,
+    ) -> Option<anyhow::Error> {
+        let mut overflows = self.0.into_inner();
+        if let Some((last, _)) = &failure {
+            // Whether a later section was relocated depends on the threads.
+            overflows.retain(|overflow| overflow.section <= *last);
+        }
+        let failure = failure.map(|(_, error)| error);
+        if overflows.is_empty() {
+            return failure;
+        }
+        overflows.sort_by_key(|overflow| overflow.section);
+        let total = overflows.len() + usize::from(failure.is_some());
+        let limit = if limit == 0 { usize::MAX } else { limit };
+        let messages = overflows.iter().map(|overflow| overflow.message(objects, demangle));
+        let mut messages: Vec<String> = messages.chain(failure.map(|error| format!("{error:#}"))).take(limit).collect();
+        if total > limit {
+            let dropped = total - limit;
+            messages
+                .push(format!("too many errors emitted, stopping now (use --error-limit=0 to see all {dropped} more)"));
+        }
+        Some(anyhow::Error::msg(messages.join("\n")))
+    }
+}
+
+impl Overflow {
+    /// The function the relocation is in, and the symbol it refers to.
+    fn message(&self, objects: &[MachoObject<'_>], demangle: bool) -> String {
+        let Self { section: (object, section), relocation, what } = self;
+        let object = &objects[object.index()];
+        let place = location(object, section.index(), relocation.r_address as u64, demangle);
+        let target = object.symbols.get(relocation.symbolnum() as usize).filter(|_| relocation.is_extern());
+        let target = target
+            .map(|symbol| format!("; references {}", diagnostic_symbol(object.sym_name(symbol), demangle)))
+            .unwrap_or_default();
+        format!("{place}: {what} out of range{target}")
+    }
 }
 
 fn dwarf_section<'a>(object: &'a MachoObject<'_>, name: &str) -> Option<&'a [u8]> {

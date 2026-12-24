@@ -539,7 +539,7 @@ fn undefined_warnings_follow_live_imports_and_explicit_exemptions() {
             .unwrap();
         let stderr = String::from_utf8_lossy(&result.stderr);
         assert_eq!((result.status.success(), out.exists()), (ok, ok), "{flags:?}: {stderr}");
-        assert_eq!(stderr.matches("undefined symbol _missing").count(), usize::from(warned), "{flags:?}: {stderr}");
+        assert_eq!(stderr.matches("undefined symbol: _missing").count(), usize::from(warned), "{flags:?}: {stderr}");
     }
     // ld64.lld synthesizes boundary symbols and ignores DTrace probe names,
     // so neither is reported as undefined, even when fatal.

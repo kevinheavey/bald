@@ -37,6 +37,9 @@ pub struct ResolveInputs<'a, 'n> {
     pub object_names: &'a ObjectNames,
     pub demangle: bool,
     pub error_limit: usize,
+    /// Takes the errors for names defined more than once. The first
+    /// definition stands meanwhile, for the undefined symbols to be found.
+    pub duplicates: &'a bald_macho_symbol_errors::Duplicates,
     /// Dead-strip liveness, which drops commons nothing live names.
     pub live: Option<&'a bald_macho_live_state::LiveSections>,
     pub track_resolved_imports: bool,
@@ -57,6 +60,7 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
         object_names,
         demangle,
         error_limit,
+        duplicates,
         live,
         track_resolved_imports,
         max_default_common_align,
@@ -64,7 +68,7 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
     // Weak imports read only the objects' references, so they are found
     // while definitions resolve.
     let (globals, ImportFacts { weak_imports, mut resolved_imports }) = par.join(
-        |par| defined_symbols(par, objects, object_names, demangle, error_limit),
+        |par| defined_symbols(par, objects, object_names),
         |par| {
             import_facts(
                 par,
@@ -76,7 +80,12 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
             )
         },
     );
-    let Definitions { mut globals, weak_defs: mut weak, absolute } = globals?;
+    let Definitions { mut globals, weak_defs: mut weak, absolute, repeated } = globals;
+    if let Some(definitions) = repeated {
+        let name = |object, symbol| object_names.get(InputSymbolId::from_indices_unchecked(object, symbol));
+        let report = bald_macho_symbol_errors::duplicates(objects, name, &definitions, demangle, error_limit);
+        duplicates.with(|duplicates| *duplicates = report);
+    }
     // Canonical aliases were chosen before liveness. A selected strong alias
     // replaces an original weak definition just as an ordinary strong one does.
     for (_, alias) in aliases {
@@ -149,15 +158,11 @@ struct Definitions {
     weak_defs: FxHashMap<NameId, u8>,
     /// Every name an absolute definition was recorded for.
     absolute: Vec<NameId>,
+    /// Each object's external definitions, if a name has two strong ones.
+    repeated: Option<Vec<Vec<usize>>>,
 }
 
-fn defined_symbols(
-    par: &bald_par::Par,
-    objects: &[MachoObject],
-    object_names: &ObjectNames,
-    demangle: bool,
-    error_limit: usize,
-) -> Result<Definitions> {
+fn defined_symbols(par: &bald_par::Par, objects: &[MachoObject], object_names: &ObjectNames) -> Definitions {
     use rayon::prelude::*;
     // Filter in parallel but keep only symbol indices. Each object already
     // owns the values and section references. Resolving them in input order
@@ -187,6 +192,7 @@ fn defined_symbols(
     let mut globals = FxHashMap::with_capacity_and_hasher(definitions, Default::default());
     let mut weak_defs: FxHashMap<NameId, u8> = FxHashMap::default();
     let mut absolute = Vec::new();
+    let mut repeated = false;
     for (object_index, (object, list)) in objects.iter().zip(&per_object).enumerate() {
         for &symbol_index in list {
             let symbol = &object.symbols[symbol_index];
@@ -224,15 +230,7 @@ fn defined_symbols(
                         absolute.push(name);
                     }
                 }
-                Entry::Occupied(_) => {
-                    return Err(bald_macho_symbol_errors::duplicates(
-                        objects,
-                        object_names,
-                        &per_object,
-                        demangle,
-                        error_limit,
-                    ));
-                }
+                Entry::Occupied(_) => repeated = true,
                 Entry::Vacant(entry) => {
                     if let Some(hidden) = weak {
                         weak_defs.insert(name, hidden);
@@ -245,7 +243,7 @@ fn defined_symbols(
             }
         }
     }
-    Ok(Definitions { globals, weak_defs, absolute })
+    Definitions { globals, weak_defs, absolute, repeated: repeated.then_some(per_object) }
 }
 
 // Linker-discarded metadata and ld64's temporary literal labels never define
@@ -470,7 +468,7 @@ fn strong_definitions_replace_weak_values_in_object_order() {
     }
     let names = inputs.finish();
     bald_test_support_par::par(|par| {
-        let defs = defined_symbols(par, &objects, &names, false, 20).unwrap();
+        let defs = defined_symbols(par, &objects, &names);
         assert!(defs.weak_defs.is_empty());
         assert_eq!(defs.absolute, [b]);
         assert!(

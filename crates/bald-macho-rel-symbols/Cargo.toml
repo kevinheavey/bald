@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-macho-section-name.workspace = true
-bald-error.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-macho-types.workspace = true
@@ -18,6 +17,7 @@ bald-macho-core.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 bald-macho-names.workspace = true
+bald-macho-symbol-errors.workspace = true
 bald-macho-rel-support.workspace = true
 bald-macho-rel-strtab.workspace = true
 bald-ragged-table.workspace = true
