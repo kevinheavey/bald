@@ -186,6 +186,7 @@ where
                     live,
                     *head,
                     on_extract,
+                    None,
                     (None, None),
                 )?;
                 *head += 1;
@@ -314,7 +315,8 @@ where
             live,
             position,
             on_extract,
-            (Some((&mut defined.1, listed)), None),
+            Some(&mut defined.1),
+            (listed, None),
         )?;
         let Some(extracted) = extracted else {
             continue;
@@ -384,30 +386,35 @@ fn pass_over(lazy: &LazyTable, chosen: &mut Chosen<'_>, passed: &mut BTreeSet<u1
     }
 }
 /// Claims and records what `member` defines, in the ordered GNU walk.
-struct OrderedRecord<'s, 'link> {
-    chosen: &'s mut Chosen<'link>,
-    recorded: &'s mut DefinitionSet,
+struct OrderedRecord<'s> {
     order: &'s ScanOrder,
     member: usize,
     archive: usize,
     claim: OrderedClaim,
 }
-impl Record<'_> for OrderedRecord<'_, '_> {
+impl<'link> Record<'_, Chosen<'link>, DefinitionSet> for OrderedRecord<'_> {
     #[inline]
-    fn record(&mut self, definition: EntryRef<'_>, state: Definition) {
+    fn record(
+        &self,
+        chosen: &mut Chosen<'link>,
+        recorded: &mut DefinitionSet,
+        definition: EntryRef<'_>,
+        state: Definition,
+    ) {
         let key = definition.key();
         let duplicate = definition.dup();
         if definition.multi() || (duplicate && state == Definition::Weak) {
-            self.chosen.claim_ordered_name(self.order, self.member, key, self.claim);
+            chosen.claim_ordered_name(self.order, self.member, key, self.claim);
         }
-        self.recorded.insert(key);
+        recorded.insert(key);
         if duplicate {
-            self.chosen.walked.insert((key, self.archive));
+            chosen.walked.insert((key, self.archive));
         }
     }
 }
-/// Where the ordered GNU walk records a member's definitions, and their list.
-type Recorded<'s, 'table> = Option<(&'s mut DefinitionSet, Option<&'s MemberLists<'table>>)>;
+/// The members' definitions the ordered GNU walk may use instead of their
+/// symbols, and LLD's walks.
+type Walked<'s, 'table> = (Option<&'s MemberLists<'table>>, Option<&'s bald_resolve_extract_walks::Walks<'table>>);
 /// Decide the reference at `position`, and return the member it extracts.
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn serial_step<'a, 'link, 'table, const LLD: bool, M, R, E>(
@@ -421,7 +428,10 @@ pub(crate) fn serial_step<'a, 'link, 'table, const LLD: bool, M, R, E>(
     live: &mut [bool],
     position: usize,
     on_extract: &mut E,
-    (record_definitions, walks): (Recorded<'_, 'table>, Option<&bald_resolve_extract_walks::Walks<'table>>),
+    // Not in the tuple below: Aeneas cannot give back a tuple of both kinds of
+    // borrows.
+    record_definitions: Option<&mut DefinitionSet>,
+    (lists, walks): Walked<'_, 'table>,
 ) -> Result<Option<usize>>
 where
     'link: 'a,
@@ -455,7 +465,7 @@ where
             }
             return none;
         }
-        entry.member.map(MemberIndex::index).filter(|&member| !live[member])
+        entry.member.map(|member| member.index()).filter(|&member| !live[member])
     } else {
         entry.wanted(lazy, live)
     };
@@ -478,7 +488,7 @@ where
     let cause = chosen.extraction_cause(lazy, member, members, (queue, causes), position);
     on_extract(member, cause);
     if let Some(symbols) = members(member) {
-        let listed = record_definitions.as_ref().and_then(|(_, listed)| listed.as_ref()?.member(member));
+        let listed = lists.and_then(|lists| lists.member(member));
         let references = listed.map(|(_, references)| references);
         if claims {
             chosen.note_lld_definitions(member, symbols);
@@ -487,14 +497,14 @@ where
             }
         }
         if !LLD {
-            if let Some((recorded, _)) = record_definitions {
+            if let Some(recorded) = record_definitions {
                 let order = lazy.order();
                 let archive = order.archive_start(member);
                 let claim = chosen.ordered_claim(lazy, &entry, member);
-                let mut record = OrderedRecord { chosen, recorded, order, member, archive, claim };
+                let record = OrderedRecord { order, member, archive, claim };
                 match listed {
-                    Some((definitions, _)) => raise_and_record_listed(lazy, definitions, &mut record),
-                    None => raise_and_record_definitions(lazy, symbols, &mut record)?,
+                    Some((definitions, _)) => raise_and_record_listed(lazy, definitions, &record, chosen, recorded),
+                    None => raise_and_record_definitions(lazy, symbols, &record, chosen, recorded)?,
                 }
             } else {
                 raise_definitions(lazy, symbols)?;

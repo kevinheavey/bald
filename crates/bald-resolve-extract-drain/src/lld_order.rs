@@ -212,6 +212,7 @@ where
                     live,
                     position,
                     on_extract,
+                    None,
                     (None, Some(&walks)),
                 )?;
                 let Some(member) = extracted else {
