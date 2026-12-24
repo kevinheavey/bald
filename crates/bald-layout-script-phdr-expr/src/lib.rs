@@ -567,8 +567,12 @@ mod partial_tests {
             (name == b"FLASH").then_some((0x800000, 65536))
         }
     }
+    /// An unoptimized build needs more than a test thread's 2 MiB for all levels.
     #[test]
     fn region_chains_that_read_each_region_twice() {
+        std::thread::Builder::new().stack_size(16 << 20).spawn(check_region_chains).unwrap().join().unwrap();
+    }
+    fn check_region_chains() {
         use bald_script_decls::MemoryRegion;
         let read = |index: usize| Expr::Origin(format!("r{index}").into());
         let sum = |a, b| Expr::Bin(bald_script_operators::BinOp::Or, Box::new(a), Box::new(b));
