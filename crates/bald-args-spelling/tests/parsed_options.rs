@@ -51,6 +51,7 @@ fn scanned() -> String {
         "bald-args-parse-c",
         "bald-args-plain",
         "bald-args-lto",
+        "bald-args-tables",
         "bald-args-threads",
         "bald-lld-lto-options",
     ] {

@@ -67,7 +67,7 @@ void Dynlib::staticMethod() { Hidden::staticData = 42; }
         &f.gold(&["-shared", "-m", "elf_i386", "-soname", "libdynlib.so.1", "Dynlib.o", "-o", "libdynlib.so"]),
         "GOTOFF to an undefined symbol",
     );
-    assert!(text.contains("_ZN12_GLOBAL__N_16Hidden10staticDataE"), "{text}");
+    assert!(text.contains("(anonymous namespace)::Hidden::staticData"), "{text}");
 }
 
 /// Gold PR 16728: a hidden `__thread` variable of a shared library kept its
