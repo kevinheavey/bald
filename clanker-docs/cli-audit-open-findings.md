@@ -54,7 +54,7 @@ not only a fix.
 - GNU `-q` drops an empty `.note.GNU-stack`.
 - ld.lld mode accepts `/DISCARD/ : { *(*) }`; LLD refuses it.
   It does not warn about `-z force-ibt` on AArch64.
-- GNU mode accepts a script holding only `INSERT AFTER .nosuch;`, a positional
+- GNU mode accepts a positional
   script whose `OUTPUT_ARCH` is another machine, forward references in
   `SUBALIGN(LOADADDR(.data))` and `.text ADDR(.text) :`, and `-T` of a file that
   an earlier `-T` script INCLUDEs; GNU ld refuses each.

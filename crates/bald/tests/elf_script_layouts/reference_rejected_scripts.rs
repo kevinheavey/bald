@@ -23,6 +23,15 @@ fn gnu_insert_needs_a_described_anchor() {
     // ld.lld inserts beside an orphan.
     let (linked, stderr) = link(&case, "ld.lld", &["-T", "s.ld"]);
     assert!(linked, "{stderr}");
+    // An INSERT without SECTIONS moves nothing, but keeps the default script.
+    for kind in ["-r", "-static"] {
+        case.write("s.ld", "INSERT AFTER .missing;\n");
+        let (linked, stderr) = link(&case, "ld", &[kind, "-T", "s.ld"]);
+        assert!(!linked && stderr.contains(".missing not found"), "{kind}: {stderr}");
+        case.write("s.ld", "INSERT AFTER .text;\n");
+        let (linked, stderr) = link(&case, "ld", &[kind, "-T", "s.ld"]);
+        assert!(linked, "{kind}: {stderr}");
+    }
     // The default script for -r also describes relocation sections.
     for anchor in [".data", ".rela.text", ".rela.data.rel.ro", ".rela.ifunc", ".rela.lbss", ".rela.plt"] {
         case.write("s.ld", &format!("SECTIONS {{ .x : {{ BYTE(1) }} }} INSERT AFTER {anchor};\n"));
