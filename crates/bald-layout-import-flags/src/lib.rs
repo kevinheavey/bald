@@ -4,6 +4,7 @@ pub mod order;
 use bald_input_types::GlobalId;
 use bald_layout_dyn_select::{ImportFlags, RefFlags};
 use bald_layout_types::ImportKind;
+use rustc_hash::FxHashMap;
 #[inline]
 pub fn bit(kind: ImportKind) -> u16 {
     match kind {
@@ -20,8 +21,23 @@ pub fn bit(kind: ImportKind) -> u16 {
     }
 }
 
-/// Import flags by global and the order of each import's first reference,
-/// for links with many import references; `None` for the rest.
+/// Import flags by global and the order of each import's first reference.
+pub fn sparse_imports(per_file: &[bald_reloc_scan::ScanResult]) -> (ImportFlags, Vec<GlobalId>) {
+    let mut flags: FxHashMap<GlobalId, RefFlags> = FxHashMap::default();
+    let mut order = Vec::new();
+    for scan in per_file {
+        for &(gidx, kind) in &scan.imports {
+            let flags = flags.entry(gidx).or_insert_with(|| {
+                order.push(gidx);
+                RefFlags::default()
+            });
+            flags.set(bit(kind));
+        }
+    }
+    (ImportFlags::Sparse(flags), order)
+}
+
+/// [`sparse_imports`], for links with many import references; `None` for the rest.
 pub fn dense_imports(
     par: &bald_par::Par,
     per_file: &[bald_reloc_scan::ScanResult],
