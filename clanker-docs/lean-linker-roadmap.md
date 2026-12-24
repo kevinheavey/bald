@@ -1808,7 +1808,7 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 878 lines.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 880 lines.
 It is proved that it reads objects and selects files as the reference does ([details](short-program.md#what-is-proved)).
 Kevin Heavey has seen its plain words and wants the full version in this form.
 

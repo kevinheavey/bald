@@ -616,7 +616,7 @@ def once (gap : Nat) (c : Request) : Except String State := do
     leaveFrames g m
     fill g b m
     run g b m 1000000
-  return (← act.run {gap, expected := expect g b}).2
+  return (← act.run {gap, expected := expect g b, names := {(ascii "_TLS_MODULE_BASE_",threadPointer b.heads-gap)}}).2
 
 /-- The section headers only help to guess where the list of resolvers is. The check compares it with the names. -/
 def lists (b : ByteArray) : List Choice :=
@@ -734,7 +734,7 @@ def serves (kept : HashMap (Nat × Nat) Unit) (a : Option Nat) : Purpose → Boo
     l.commons.all fun n => p ≤ l.common n
   | .end_ => a.any fun p => (l.data g.x).all fun d => d.1+d.2.1 ≤ p
   | .table => true
-  | .threads => (template b.heads).any fun h => a == some h.address
+  | .threads => a.isSome
   | .dynamic => a == (b.heads.find? (·.kind == 2)).map (·.address)
   | .choices last => match l.names (ascii "__rela_iplt_start"), l.names (ascii "__rela_iplt_end") with
     | some p, some q =>
@@ -894,7 +894,11 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
     if l.kept.any fun q => (x.at_ q).name == name then test (row g m l kept name true).isSome s!"routine {show_ name}"
   test ((b.heads.any fun h => h.kind == 0x6474e551 && h.flags % 2 == 0) ||
     x.any fun o => o.sections.all fun t => t.name != ascii ".note.GNU-stack" || t.code) "stack"
-  test (l.kept.all fun q => l.gap q.1 q.2 == threadSize b.heads || (x.at_ q).code && l.gap q.1 q.2 == 0) "start of the block"
+  let base := ascii "_TLS_MODULE_BASE_"
+  test (l.kept.all fun q => (l.gap q.1 q.2 == threadSize b.heads || (x.at_ q).code && l.gap q.1 q.2 == 0) &&
+    (l.names base == some (tp-l.gap q.1 q.2) || g.globals.contains base || x[q.1]!.relocs[q.2]!.all fun r =>
+      let s := x[q.1]!.symbols[r.symbol]!
+      s.bind == 0 || s.name != base)) "start of the block"
   test (l.choices.isEmpty || l.kept.any fun q => x[q.1]!.relocs[q.2]!.any fun r =>
     match g.refers q.1 r.symbol with
     | some (.open_ n _,_) => n == ascii "__rela_iplt_start"

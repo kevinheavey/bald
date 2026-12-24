@@ -60,7 +60,7 @@ A program can use some names that no input defines. The linker chooses their val
 | `__start_x`, `__stop_x` | the start and the end of a row of all sections named `x`, in any order, if some input has one |
 | `__rela_iplt_start`, `__rela_iplt_end` | the start and the end of the list of resolvers |
 | `_GLOBAL_OFFSET_TABLE_` | anything, as long as all code that counts from it uses the same |
-| `_TLS_MODULE_BASE_` | the start of the template for thread-local storage |
+| `_TLS_MODULE_BASE_` | the place from which the code that uses it counts the offsets of thread-local variables: the start or the end of the block |
 | `_DYNAMIC` | the start of the dynamic section, or zero without one |
 
 Any other undefined name has to be weak, and its address is zero.
@@ -73,7 +73,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 878 lines of code and 253 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 880 lines of code and 253 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## What was tested
@@ -85,6 +85,7 @@ another rule, so its files are checked for the objects that its `--trace` names.
   program with exceptions and thread-local strings, with and without a search table, and a small one without libraries. Also a
   C program with `--defsym`, `--wrap`, `.ctors`, thread-local variables of the large code model, `@size`, a negative absolute symbol and CREL relocations, as
   far as each linker supports them.
+- Programs that find thread-local variables by calls, by TLS descriptors and by the calls of the large code model, also as static PIEs.
 - The same for static PIEs, with and without packed relocations (`-z pack-relative-relocs`), and with up to 6 faults in the tables
   that the startup code reads. The checker tries two load addresses, while the description speaks about all of them.
 - 150 random commands with archives, thin archives, groups, weak and COMMON definitions and COMDAT groups select the same files in the same

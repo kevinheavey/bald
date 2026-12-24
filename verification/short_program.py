@@ -140,6 +140,14 @@ int main(void) {
   return get_thread() == 11 ? 7 : 4;
 }
 """
+# Code can look up the start of the block once and count from there, which linkers replace in several ways.
+THREADS = """
+static __thread int a = 3, b = 5; static __thread int z[8]; __thread int shared_one = 9;
+__attribute__((noinline)) int set(int i) { a += i; b += i; z[i] = a + b; return z[i]; }
+__attribute__((noinline)) int get(int i) { return z[i] + a + b; }
+__attribute__((noinline)) int other(void) { return shared_one; }
+int main(void) { return set(1) == 10 && get(1) == 20 && other() == 9 ? 7 : 1; }
+"""
 LARGE = """
 __thread int far_thread = 5; static __thread int near_thread = 6; extern int target;
 __attribute__((common)) char common_table[30];
@@ -630,7 +638,20 @@ def part_select(test, d):
     print(f"  {compared} random commands select the same {members} files in the same order as GNU ld")
 
 
-PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "table": part_table}
+def part_threads(test, d):
+    """The ways of code to find thread-local variables, in a fixed program and one that can move."""
+    (d / "threads.c").write_text(THREADS)
+    linkers = test.linkers
+    for name, options in (("pair", []), ("descriptor", ["-mtls-dialect=gnu2"]), ("large", ["-mcmodel=large"])):
+        run("gcc", "-O1", "-fPIC", *options, "-c", "threads.c", "-o", f"{name}.o", cwd=d)
+        # LLD doesn't link the accesses of the large model.
+        test.linkers = {k: v for k, v in linkers.items() if name != "large" or k != "lld"}
+        test.accept(name, "gcc", "-static", f"{name}.o", status=7)
+        test.accept(f"{name}-pie", "gcc", "-static-pie", f"{name}.o", status=7, request="_start,index,pie")
+    test.linkers = linkers
+
+
+PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "threads": part_threads, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "table": part_table}
 
 
 def main():
