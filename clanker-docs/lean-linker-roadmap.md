@@ -494,7 +494,8 @@ functions that they prove. Aeneas does not translate that code, which holds borr
 inputs in tables or across a loop:
 
 - `parse_records` and `retain_live_cies` in `bald-eh-frame` pass on the live FDEs, and with each one the
-  number of its CIE in the section. Proved parts of them are [FrameRelocs](../verification/aeneas/FrameRelocs.lean)
+  number of its CIE in the section. Proved parts of them are [EhFrameWalk](../verification/aeneas/EhFrameWalk.lean)
+  (the reader gives the reference's records, without gaps), [FrameRelocs](../verification/aeneas/FrameRelocs.lean)
   and [FrameCies](../verification/aeneas/FrameCies.lean).
 - `collect_serial` calls the proved steps in the order of the records. Its hash map returns
   the number of the CIE that has the same bytes and relocations. `collect_parallel`, for large links, gives the same

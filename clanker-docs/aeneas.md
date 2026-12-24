@@ -918,6 +918,8 @@ The suite replaced 379 Kani harnesses:
 - [EhFrameRecords](../verification/aeneas/EhFrameRecords.lean): every item of an
   unwind section, in both DWARF formats and byte orders, for sections of any
   length (Kani checked 36 bytes).
+- [EhFrameWalk](../verification/aeneas/EhFrameWalk.lean): in a section that the reference linker accepts, these items
+  are its records: one CIE, then an FDE for each relocation, without gaps up to the end.
 - [IndexRows](../verification/aeneas/IndexRows.lean) and
   [LinkClosureRefines](../verification/aeneas/LinkClosureRefines.lean): which rows
   of a symbol table the relinker indexes, that its keys sort by hash, table and

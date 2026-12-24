@@ -230,7 +230,7 @@ modules = { IteratorStream = [], CliText = [], Straight = [], CliTrieEdge = [], 
 roots = ["crate::records", "{impl core::iter::traits::iterator::Iterator for crate::Records}::next", "crate::Record::body", "crate::Record::end"]
 include = ["bald_binary_read::_", "core::convert::num::{impl core::convert::From<_> for _}::{impl core::ops::function::FnOnce<_> for _}::call_once"]
 cases = "EhFrameCases"
-modules = { Straight = [], StubBytes = [], EhFrameWords = [], EhFrameRecords = ["step", "contents", "final", "start"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], EhFrameWords = [], EhFrameRecords = ["step", "contents", "final", "start"], EhFrameWalk = ["walks", "ordered"] }
 
 [elf-replace-spans]
 roots = ["crate::Spans::new", "crate::Spans::contains", "crate::before_end", "crate::Occupied::union", "crate::owner_conflict", "crate::holds_from", "crate::holding", "crate::last_eligible"]
