@@ -268,8 +268,13 @@ pub(crate) fn follows(
     });
     let align = between(commands, &placed(commands, outsecs), first, last);
     let align = orphans.map(|s| s.align).max().unwrap_or(0).max(align);
-    // Both start on what the first one's start is a multiple of before and after.
-    let start = commands[first].output().map_or(1, |output| start_align(output, a.align));
+    // Both start on what the first one's start is a multiple of before and after,
+    // unless gp is set behind code, which shrinks by any number of instructions.
+    let code = outsecs.iter().any(|s| {
+        let flags = bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_EXECINSTR;
+        s.flags & flags == flags && s.size != 0 && s.addr >= a.addr && s.addr < b.addr
+    });
+    let start = commands[first].output().filter(|_| !code).map_or(1, |output| start_align(output, a.align));
     Some(if align > start { align } else { 0 })
 }
 

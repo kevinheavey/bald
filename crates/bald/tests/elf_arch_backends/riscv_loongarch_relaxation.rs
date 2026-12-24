@@ -462,6 +462,38 @@ fn riscv_gp_holds_back_where_the_script_starts_its_anchor_unaligned() {
     }
 }
 
+/// Firmware keeps fast code in RAM beside the data. gp set behind that code
+/// moves by any number of instructions, `.bss` only by its alignment.
+#[test]
+fn riscv_gp_holds_back_where_the_script_sets_it_behind_code() {
+    let dir = &scratch_dir();
+    let own = ".data : { *(.data) } .fast : { *(.fast) } GP .bss : { *(.bss) }";
+    let shared = ".data : { *(.data) *(.fast) GP } .bss : { *(.bss) }";
+    for (name, script) in [("own", own), ("shared", shared)] {
+        let script = script.replace("GP", "__global_pointer$ = . + 0x800;");
+        let script = format!("SECTIONS {{ . = 0x10000; .text : {{ *(.text) }} {script} }}");
+        std::fs::write(dir.join(format!("{name}.ld")), script).unwrap();
+    }
+    for calls in 1..5 {
+        for space in (4040..4092).step_by(2) {
+            let source = format!(
+                ".globl _start\n_start: call fast\n lla a0, last\n ret\n.data\n.p2align 4\n.dword 1\n\
+                 .section .fast,\"ax\"\n.p2align 4\nfast:\n.rept {calls}\n call f\n.endr\n ret\nf: ret\n\
+                 .bss\n.p2align 4\n.space {space}\nlast: .byte 0\n"
+            );
+            let object = assemble(dir, "riscv64", "+c,+relax", "behind", &source);
+            for name in ["own", "shared"] {
+                let map = format!("{name}.ld");
+                linked(dir, "ld", &["-T", &map, object.to_str().unwrap(), "-o", "behind"]);
+                if space == 4040 {
+                    let code = disassemble(&dir.join("behind"));
+                    assert!(code.contains("a0, gp, "), "{name} {calls}: {code}");
+                }
+            }
+        }
+    }
+}
+
 /// The same for calls from one output section to another: embedded scripts
 /// give the vectors, the startup code and the rest one each.
 #[test]
