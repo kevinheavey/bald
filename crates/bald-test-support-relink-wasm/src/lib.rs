@@ -2,9 +2,9 @@
 //! wasm32 and wasm64, how to link each kind of module from them, how to run
 //! one, and the Lean checkers to hold every relink against.
 //!
-//! Null links, patches and full links must all write the scratch link's bytes.
-//! Objects named as rustc's codegen units (`*.rcgu.o`) may also take a
-//! re-placing patch, which lays them out anew: those match the scratch link in
+//! Null links, in-place patches and full links must all write the scratch
+//! link's bytes. A re-placing patch, which `--incremental` links take, lays the
+//! changed objects out anew: from then on the module matches the scratch link in
 //! what the program returns and exports. `BALD_RELINK_FUZZ_LEAN` names the
 //! checkers' directory. See `scripts/README.md`.
 
@@ -24,8 +24,10 @@ pub struct Variant {
     link: &'static [&'static str],
     /// How `run.mjs` has to load the module.
     run: &'static [&'static str],
-    /// Objects named `*.rcgu.o`, in an rlib if archived, and always
-    /// `--incremental`: rustc's codegen units, which a re-placing patch takes.
+    /// Always `--incremental`, and never `--emit-relocs`, which gives up the
+    /// room a re-placing patch needs.
+    roomy: bool,
+    /// Objects named `*.rcgu.o`, in an rlib if archived: rustc's codegen units, which may also come and go.
     units: bool,
     /// Units as rustc's mostly are: each name defined once, no constructors
     /// and only `run` exported. The rest makes most changes of size link in full.
@@ -37,10 +39,13 @@ pub const STATIC: Variant = Variant {
     compile: &["--target=wasm32"],
     link: &["-mwasm32"],
     run: &[],
+    roomy: false,
     units: false,
     plain: false,
 };
-pub const UNITS: Variant = Variant { name: "units", units: true, ..STATIC };
+pub const ROOMY: Variant = Variant { name: "roomy", roomy: true, ..STATIC };
+pub const PLAIN: Variant = Variant { name: "plain", plain: true, ..ROOMY };
+pub const UNITS: Variant = Variant { name: "units", units: true, ..ROOMY };
 pub const RUST: Variant = Variant { name: "rust", plain: true, ..UNITS };
 pub const SHARED: Variant = Variant {
     name: "shared",
@@ -146,11 +151,9 @@ impl Wasm {
         let mut flags = vec!["--no-entry", "--allow-undefined"];
         flags.extend(self.variant.link);
         flags.extend(spec.flags(FLAGS));
-        // A re-placing patch needs the room an `--incremental` link keeps,
-        // which `--emit-relocs` gives up.
-        flags.retain(|f| !self.variant.units || *f != "--emit-relocs");
+        flags.retain(|f| !self.variant.roomy || *f != "--emit-relocs");
         flags.retain(|f| !self.variant.plain || !["--export-dynamic", "--export-all"].contains(f));
-        if self.variant.units && !flags.contains(&"--incremental") {
+        if self.variant.roomy && !flags.contains(&"--incremental") {
             flags.push("--incremental");
         }
         let files = std::iter::once(spec.hub)

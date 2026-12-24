@@ -1572,7 +1572,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-path-policy"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -3758,6 +3758,7 @@ dependencies = [
  "bald-code-rewrite",
  "bald-elf-reloc-names",
  "bald-elf-replace-arch",
+ "bald-elf-replace-arrays",
  "bald-elf-replace-copies",
  "bald-elf-replace-debug",
  "bald-elf-replace-dynsym",
@@ -3765,6 +3766,7 @@ dependencies = [
  "bald-elf-replace-first",
  "bald-elf-replace-headers",
  "bald-elf-replace-image",
+ "bald-elf-replace-notes",
  "bald-elf-replace-object",
  "bald-elf-replace-own",
  "bald-elf-replace-pads",
@@ -3779,6 +3781,7 @@ dependencies = [
  "bald-elf-replace-routes",
  "bald-elf-replace-spans",
  "bald-elf-replace-state",
+ "bald-elf-replace-state-words",
  "bald-elf-replace-symtab",
  "bald-elf-replace-tables",
  "bald-elf-replace-tls",
@@ -3852,6 +3855,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-arrays"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-elf",
+ "bald-elf-replace-headers",
+ "bald-elf-replace-image",
+ "bald-elf-replace-object",
+ "bald-elf-replace-own",
+ "bald-elf-replace-relr",
+ "bald-elf-replace-state",
+ "bald-elf-replace-state-words",
+ "bald-elf-types",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-elf-replace-budget"
 version = "8.0.0"
 dependencies = [
@@ -3911,7 +3932,7 @@ dependencies = [
  "bald-args-elf",
  "bald-elf-replace",
  "bald-elf-replace-admit",
- "bald-elf-replace-budget",
+ "bald-elf-replace-arrays",
  "bald-elf-replace-demand",
  "bald-elf-replace-dynsym",
  "bald-elf-replace-elf",
@@ -3919,7 +3940,6 @@ dependencies = [
  "bald-elf-replace-imports",
  "bald-elf-replace-inputs",
  "bald-elf-replace-inputs-tables",
- "bald-elf-replace-live",
  "bald-elf-replace-missing",
  "bald-elf-replace-moves",
  "bald-elf-replace-object",
@@ -3930,16 +3950,14 @@ dependencies = [
  "bald-elf-replace-relay",
  "bald-elf-replace-spaced",
  "bald-elf-replace-state",
+ "bald-elf-replace-template",
  "bald-elf-replace-tls",
  "bald-elf-replace-weak",
  "bald-elf-replace-winners",
  "bald-elf-types",
- "bald-input-cache-format",
- "bald-input-cache-types",
  "bald-input-fingerprint",
  "bald-input-name",
  "bald-par",
- "bald-performance-policy",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -4078,6 +4096,7 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-spans",
  "bald-elf-replace-state",
+ "bald-elf-replace-unbind",
  "bald-elf-types",
  "bald-par",
  "rustc-hash",
@@ -4125,6 +4144,7 @@ dependencies = [
  "bald-elf-replace-room",
  "bald-elf-replace-spans",
  "bald-elf-replace-state",
+ "bald-elf-replace-state-words",
  "bald-elf-types",
 ]
 
@@ -4194,6 +4214,7 @@ dependencies = [
  "bald-elf-replace-inputs-tables",
  "bald-elf-replace-object",
  "bald-elf-replace-old",
+ "bald-elf-replace-unbind",
  "bald-elf-types",
  "bald-input-cache-format",
  "bald-input-name",
@@ -4222,6 +4243,7 @@ dependencies = [
  "bald-elf-replace-resolve-kept",
  "bald-elf-replace-spans",
  "bald-elf-replace-state",
+ "bald-elf-replace-unbind",
  "bald-elf-types",
  "bald-gc-edges",
  "bald-input-cache-fingerprint",
@@ -4468,6 +4490,7 @@ dependencies = [
  "bald-elf-replace-plan",
  "bald-elf-replace-spaced",
  "bald-elf-replace-state",
+ "bald-elf-replace-state-words",
  "bald-elf-replace-tls",
  "bald-elf-replace-zeroed",
  "bald-elf-types",
@@ -4530,6 +4553,7 @@ dependencies = [
 name = "bald-elf-replace-plan"
 version = "11.0.0"
 dependencies = [
+ "bald-elf-replace-arrays",
  "bald-elf-replace-copies",
  "bald-elf-replace-eh",
  "bald-elf-replace-elf",
@@ -4572,6 +4596,7 @@ version = "1.0.0"
 dependencies = [
  "bald-elf-replace",
  "bald-elf-replace-arch",
+ "bald-elf-replace-arrays",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
@@ -4941,11 +4966,19 @@ version = "10.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-spans",
+ "bald-elf-replace-state-words",
  "bald-input-cache-check",
  "bald-input-cache-io",
  "bald-par",
  "memmap2",
  "tempfile",
+]
+
+[[package]]
+name = "bald-elf-replace-state-words"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-spans",
 ]
 
 [[package]]
@@ -4973,6 +5006,7 @@ name = "bald-elf-replace-tables"
 version = "3.0.0"
 dependencies = [
  "bald-elf-replace-arch",
+ "bald-elf-replace-arrays",
  "bald-elf-replace-dynsym",
  "bald-elf-replace-elf",
  "bald-elf-replace-headers",
@@ -4984,11 +5018,36 @@ dependencies = [
  "bald-elf-replace-stage",
  "bald-elf-replace-state",
  "bald-elf-replace-tls",
+ "bald-elf-replace-unbind",
  "bald-elf-replace-unwind",
  "bald-elf-types",
  "bald-input-name",
  "bald-par",
  "bald-rayon",
+]
+
+[[package]]
+name = "bald-elf-replace-template"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace",
+ "bald-elf-replace-budget",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-image",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-inputs-tables",
+ "bald-elf-replace-moves",
+ "bald-elf-replace-old",
+ "bald-elf-replace-spaced",
+ "bald-elf-replace-state",
+ "bald-elf-replace-tls",
+ "bald-elf-types",
+ "bald-input-cache-format",
+ "bald-input-cache-types",
+ "bald-input-fingerprint",
+ "bald-par",
+ "bald-performance-policy",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -5015,6 +5074,16 @@ dependencies = [
  "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-types",
+]
+
+[[package]]
+name = "bald-elf-replace-unbind"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-elf",
+ "bald-elf-replace-image",
+ "bald-elf-types",
+ "bald-par",
 ]
 
 [[package]]
@@ -9861,7 +9930,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-bounds"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-elf-reserved-symbols",
  "bald-elf-types",
@@ -10673,7 +10742,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-user-placement"
-version = "26.0.0"
+version = "26.1.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -12181,6 +12250,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-dylib-interface"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-input-fingerprint",
+ "bald-macho-dylib",
+ "bald-macho-read",
+ "bald-macho-types",
+]
+
+[[package]]
 name = "bald-macho-dylib-merge"
 version = "6.0.0"
 dependencies = [
@@ -12494,12 +12574,14 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-incr-body",
+ "bald-macho-incr-chain-imports",
  "bald-macho-incr-changed",
  "bald-macho-incr-churn",
  "bald-macho-incr-clear",
  "bald-macho-incr-data",
  "bald-macho-incr-exports",
  "bald-macho-incr-image",
+ "bald-macho-incr-import-release",
  "bald-macho-incr-imports",
  "bald-macho-incr-linkedit",
  "bald-macho-incr-next",
@@ -12577,6 +12659,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-macho-driver-ld64",
+ "bald-macho-dylib-interface",
  "bald-macho-incr-retention",
  "bald-macho-incr-state",
  "bald-macho-input",
@@ -12686,6 +12769,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-incr-import-release"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-incr-image",
+ "bald-macho-incr-state",
+ "bald-macho-types",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-macho-incr-import-strength"
 version = "8.0.0"
 dependencies = [
@@ -12712,6 +12805,7 @@ dependencies = [
  "bald-macho-dylib-search",
  "bald-macho-incr-image",
  "bald-macho-incr-import-declarations",
+ "bald-macho-incr-import-release",
  "bald-macho-incr-objc",
  "bald-macho-incr-place",
  "bald-macho-incr-slots",
@@ -12739,6 +12833,7 @@ dependencies = [
  "bald-macho-finish-emit",
  "bald-macho-ids",
  "bald-macho-incr-image",
+ "bald-macho-incr-import-release",
  "bald-macho-incr-place",
  "bald-macho-incr-ranges",
  "bald-macho-incr-refs",
@@ -13561,6 +13656,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-macho-debug",
+ "bald-macho-dylib-interface",
  "bald-macho-input",
  "bald-macho-patch-pages",
  "bald-macho-patch-saved",
@@ -13596,6 +13692,7 @@ dependencies = [
  "bald-macho-atoms",
  "bald-macho-core",
  "bald-macho-debug",
+ "bald-macho-dylib-interface",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-names",
@@ -19237,6 +19334,7 @@ dependencies = [
  "bald-pe-write-headers",
  "bald-rayon",
  "bald-relink-reason",
+ "bald-rustc-unit-name",
  "rustc-hash",
  "twox-hash",
 ]
@@ -19359,6 +19457,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-rayon",
  "bald-relink-reason",
+ "bald-rustc-unit-name",
  "rustc-hash",
 ]
 
@@ -19641,7 +19740,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-roots"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-codec",
@@ -19703,6 +19802,7 @@ dependencies = [
  "bald-pe-incr-state",
  "bald-pe-write-plan",
  "bald-rayon",
+ "bald-rustc-unit-name",
  "bald-test-support-par",
 ]
 
@@ -19747,6 +19847,7 @@ dependencies = [
  "bald-relink-reason",
  "bald-relink-reuse",
  "bald-relink-state-map",
+ "bald-rustc-unit-name",
  "tempfile",
 ]
 
@@ -21593,7 +21694,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-lazy-layout"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -26729,7 +26830,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replace-selection"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-input-name",
  "bald-wasm-object",

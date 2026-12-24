@@ -41,12 +41,15 @@ pub enum Stale {
 
 /// The first stale name, by byte order, or else the definers to place to
 /// tell. `symbols_by_atom` is from `bald_macho_incr_live::atom_symbols`.
+/// `lost` gets the recorded imports a fresh link would not bind any more:
+/// the patch must take out each of them.
 pub fn stale_name(
     objects: &[MachoObject<'_>],
     symbols_by_atom: &[Vec<Vec<usize>>],
     live: &[Vec<bool>],
     fresh: &[Vec<bool>],
     outside: &Outside<'_>,
+    lost: &mut Vec<usize>,
 ) -> Option<Stale> {
     let Outside { state, old, old_set, used, rooted, resolved } = *outside;
     // Recorded names go by their index, which orders them by their bytes;
@@ -78,7 +81,9 @@ pub fn stale_name(
             }
             for reloc in section.relocs.iter().filter(|reloc| reloc.is_extern()) {
                 let at = reloc.symbolnum() as usize;
-                let Some(symbol) = object.symbols.get(at) else {
+                // A local definition is judged by its own atom: no image
+                // exports or binds it, nor is it a global of the same name.
+                let Some(symbol) = object.symbols.get(at).filter(|symbol| symbol.is_ext()) else {
                     continue;
                 };
                 if !stale && std::mem::replace(&mut seen[at], true) {
@@ -171,10 +176,14 @@ pub fn stale_name(
             continue;
         }
         let import = std::str::from_utf8(name).ok().and_then(|name| state.import_index(name));
-        // One the image lacks would come in for code nothing reaches.
-        if import.is_none_or(|index| state.import_users(index) <= old_import_users.get(&index).copied().unwrap_or(0)) {
-            first = Some(name);
-            break;
+        match import {
+            Some(index) if state.import_users(index) > old_import_users.get(&index).copied().unwrap_or(0) => {}
+            Some(index) if old_import_users.contains_key(&index) => lost.push(index),
+            // One the image lacks would come in for code nothing reaches.
+            _ => {
+                first = Some(name);
+                break;
+            }
         }
     }
     if let Some(name) = first {

@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-notes.workspace = true
+bald-elf-replace-arrays.workspace = true
 bald-par.workspace = true
 bald-code-rewrite.workspace = true
 bald-elf-replace-copies.workspace = true
@@ -39,6 +41,7 @@ bald-elf-replace-riscv.workspace = true
 bald-elf-replace-first.workspace = true
 bald-elf-replace-spans.workspace = true
 bald-elf-replace-state.workspace = true
+bald-elf-replace-state-words.workspace = true
 bald-elf-replace-tables.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true

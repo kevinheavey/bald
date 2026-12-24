@@ -15,7 +15,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::io::Write as _;
 pub mod gc;
 pub mod sooner;
-pub mod template;
 use bald_elf_replace_moves::MOST_OBJECTS;
 fn lossy(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
@@ -49,6 +48,9 @@ pub struct Completed<'a> {
     pub unused: FxHashSet<Vec<u8>>,
     /// The names they use that no object of the link defines.
     pub wanted: FxHashSet<Vec<u8>>,
+    /// The names only sections the patch does not lay out use, each with the
+    /// object whose definition of it a full link collects too.
+    pub dead: FxHashMap<Vec<u8>, &'a [u8]>,
 }
 /// Add unchanged objects needed by new references: with `live_only`, those
 /// that sections the patch lays out use ([`bald_elf_replace_missing::Reach::live_only`]).
@@ -64,10 +66,15 @@ pub fn complete<'a>(
     live_only: bool,
 ) -> Result<Completed<'a>, String> {
     let (loaded, state) = (shelf.loaded, shelf.state);
-    sooner::check_arrays(image, &changed)?;
+    sooner::check_arrays(par, image, &changed)?;
     if let gc::Collection::Archive(selection) = gc {
         let unused = selection.apply(par, image, shelf, &mut changed)?;
-        return Ok(Completed { changed: sooner::TemplateChecked(changed), unused, wanted: FxHashSet::default() });
+        return Ok(Completed {
+            changed: sooner::TemplateChecked(changed),
+            unused,
+            wanted: FxHashSet::default(),
+            dead: FxHashMap::default(),
+        });
     }
     bald_elf_replace_demand::archive::transitions(par, shelf, image, &changed, tables)?;
     // The unchanged objects' symbols, read once, when first needed.
@@ -75,6 +82,7 @@ pub fn complete<'a>(
     let mut wanted = FxHashSet::default();
     let mut asked: FxHashSet<Vec<u8>> = FxHashSet::default();
     let mut asked_dead: FxHashSet<Vec<u8>> = FxHashSet::default();
+    let mut dead: FxHashMap<Vec<u8>, &'a [u8]> = FxHashMap::default();
     let mut reach = match gc {
         gc::Collection::Unknown if live_only => bald_elf_replace_missing::Reach::live_only(),
         gc::Collection::Unknown | gc::Collection::Direct(_) | gc::Collection::Archive(_) => {
@@ -89,7 +97,9 @@ pub fn complete<'a>(
             .cloned()
             .collect();
         if fresh.is_empty() {
-            return Ok(Completed { changed: sooner::TemplateChecked(changed), unused, wanted });
+            // A live section may have named one since.
+            dead.retain(|name, _| !asked.contains(name));
+            return Ok(Completed { changed: sooner::TemplateChecked(changed), unused, wanted, dead });
         }
         // A patch that rebuilds the dynamic symbol table drops them there.
         let exported = if unexports {
@@ -200,9 +210,10 @@ pub fn complete<'a>(
             // Only sections the patch does not lay out name it, and an
             // object the link holds defines it: a full link collects that
             // definition again. A live section that names it later asks again.
-            if !live && seen.defined.get(name).is_some_and(|&i| held[i].selected) {
+            if !live && let Some(held) = seen.defined.get(name).map(|&i| &held[i]).filter(|held| held.selected) {
                 asked.remove(name);
                 asked_dead.insert(name.clone());
+                dead.insert(name.clone(), held.data);
                 continue;
             }
             // No object defines it: a shared library must, which
@@ -219,7 +230,7 @@ pub fn complete<'a>(
             }
         }
         if pulled.is_empty() {
-            return Ok(Completed { changed: sooner::TemplateChecked(changed), unused, wanted });
+            return Ok(Completed { changed: sooner::TemplateChecked(changed), unused, wanted, dead });
         }
         // Past this, laying out what an edit reaches costs more than a full
         // link (scripts/bench-replace-sessions.py measures where).
@@ -252,6 +263,9 @@ pub fn complete<'a>(
                 None => Old::default(),
             };
             old.takes = takes;
+            if held.selected {
+                bald_elf_replace_old::note_zeroed(par, loaded, &held.key, &mut old);
+            }
             changed.push(Changed { key, hash: bald_input_fingerprint::probe_hash(held.data), object, old });
         }
     }
@@ -282,7 +296,7 @@ pub fn transitions<'s>(
     gc: &gc::Collection<'_>,
 ) -> Result<Bindings, String> {
     let bounds_unused = shelf.state.map(|s| s.bounds_unused);
-    let removable = shelf.state.map_or(&[][..], |s| &s.imports);
+    let patched = shelf.state.map_or(&[][..], |s| &s.imports);
     let old_names = changed.iter().flat_map(|c| c.old.globals.keys().map(Vec::as_slice)).collect();
     if image.globals(par, &old_names).values().any(|s| s.is_some_and(|s| s.kind() == bald_elf_types::STT_GNU_IFUNC)) {
         return Err("an old indirect function needs a full link".into());
@@ -327,7 +341,7 @@ pub fn transitions<'s>(
         }
     }
     named.extend(undefined.iter().cloned());
-    let unimported = bald_elf_replace_imports::prove(par, image, changed, shelf, tables, &named, removable)?;
+    let unimported = bald_elf_replace_imports::prove(par, image, changed, shelf, tables, &named, patched)?;
     let named_before = |key: &str, name: &[u8]| previously_named(par, shelf, key, name);
     let others = |name: &[u8]| bald_elf_replace_weak::read_directly(par, image, shelf, changed, name);
     bald_elf_replace_weak::copies_still_read(par, image, changed, &named_before, &others)?;

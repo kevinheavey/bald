@@ -30,6 +30,29 @@ pub fn key_names(section: &MachoSection) -> (&str, &str) {
     (if segment == "__DATA_CONST" { "__DATA" } else { segment }, name)
 }
 
+/// Adds to an unnamed atom's `key` what its relocations refer to. The bytes of
+/// a vtable or a table of pointers are mostly zeros, and only these tell it from
+/// another: taken for a live one, a dead vtable would keep all its methods.
+pub fn name_targets(object: &MachoObject<'_>, section: &MachoSection, key: &mut Vec<u8>) {
+    // Pruning an `__eh_frame` may respell its relocations.
+    if section.sectname == "__eh_frame" {
+        return;
+    }
+    for (index, reloc) in section.relocs.iter().enumerate() {
+        key.extend(reloc.r_address.to_le_bytes());
+        key.extend([reloc.r_type(), reloc.length(), u8::from(reloc.pcrel()), u8::from(reloc.is_extern())]);
+        key.extend(section.reloc_value(index).to_le_bytes());
+        // Section ordinals and the compiler's temporary names change with any
+        // edit, so those targets stay unnamed.
+        let target = reloc.is_extern().then(|| object.symbols.get(reloc.symbolnum() as usize)).flatten();
+        let name = target.map_or(&b""[..], |symbol| object.sym_name(symbol));
+        if !(name.starts_with(b"l") || name.starts_with(b"L")) {
+            key.extend(name);
+        }
+        key.push(0);
+    }
+}
+
 /// Explicit input renames also change the namespace used for sharing literals.
 ///
 /// With `candidates`, per object, only those atoms may fold: the others

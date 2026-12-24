@@ -159,24 +159,23 @@ def digests(check, where):
     """Bald's hashes, computed by another program."""
     data = bytes((17*i+(i >> 5)+19) & 255 for i in range((1 << 20)+1))
     file = where/"bytes"
-    for size, value in ((0, "32a65decde2ca5699fba3ccceba7cc2b95219ecf"), (15, "502b1fc14f5840e4352442dd300a2fe2fbadad65"),
-                        (16, "1bc2470c7a9b8f61cfeae8872c818b99b3f99044"), (17, "ee6f77cce1c70fa4a0d35f3d7064fdf3231b02bb"),
-                        (127, "a7553d92c7c2d7e9c30d8aa0c57aeadebbdea11e"), (128, "d55f1597593f402d7ed62cd3fd099ae681709dd1"),
-                        (129, "c41d0c7142fe3fbe8dabd99f5ccd4c37dd4c5b58"), (1048577, "e09a62c4081a307bc76e10b095bc501d432f8c5d")):
+    for size, value in ((0, "666c2ca195b935c71273c2395811500f6d1fa818"), (15, "9d3a9a47292beb8334e2f73a5486cb01e7065b96"),
+                        (16, "02b7282876cee4df2cef31a241975e461501ed13"), (17, "9065e2d39c6bf621854fc4eb57e6da28b338efbd"),
+                        (127, "ebec07d6e37b07a79033afbd6049eb1e90d0a856"), (128, "8a99f5810fb4f70489a201efa94a38dd2a36c776"),
+                        (129, "96b78bf22b0493f8c6577508bbe2e5e49c2653db"), (1048577, "cd113823705bca0b032eb0d79c1ef641f051f276")):
         file.write_bytes(data[:size])
         require(run(check.tool, "--content-id", str(file)).strip() == value, size)
         require(run(check.tool, "--crc", str(file)).strip() == str(binascii.crc32(data[:size])), size)
     # The bytes around a note count, and the note's own value does not.
-    for option, value in (("--content-id", "d70c07e5e43923194add3df59e018d374c1681ca"), ("--content-id", "d1e86e90abda7e2a7a30ae1b4fb8cd09"),
-                          ("--content-id", "f585af809d2cb8d4"),
+    for option, value in (("--content-id", "659e0e09081936a944f861ae6516e0f2b446248e"), ("--content-id", "d6b8d5d3b230bc975c8b1392263a480a"),
+                          ("--content-id", "7f4424e58a2ce941"),
                           ("--tree-id", "3871e2fdbd0ef9bd5dee48f84c0f55f9528f14d5f629e97b3196c1c07f39d7f8")):
         size = len(value)//2
         image = b"\x55"*64 + struct.pack("<III", 4, size, 3) + b"GNU\0" + bytes(size) + b"\x3c"*70
         file.write_bytes(image)
         require(run(check.tool, option, str(file)).strip()[:2*size] == value, value)
         file.write_bytes(flipped(image, 3))
-        # Eight bytes of the hash can stay the same.
-        require(size == 8 or run(check.tool, option, str(file)).strip()[:2*size] != value, value)
+        require(run(check.tool, option, str(file)).strip()[:2*size] != value, value)
     file.write_bytes(data[:1000])
     require(run(check.tool, "--tree-id", str(file)).strip() == hashlib.sha256(data[:1000]).hexdigest(), "SHA-256")
 
@@ -206,7 +205,7 @@ def identities(check, where):
         # A UUID has any value of the right length, and a given value does not depend on the file.
         for at in range(start, start+16 if style == "=uuid" else stop):
             check.damaged(flipped(data, at), argv, wrong="")
-        if style not in ("=uuid", "=fast") and "0x" not in style:
+        if style != "=uuid" and "0x" not in style:
             for at in range(64, len(data), 1009):
                 check.damaged(flipped(data, at), argv, wrong="")
             check.damaged(flipped(data, start+16), argv, wrong="build ID")

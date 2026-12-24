@@ -8,6 +8,7 @@ use bald_macho_patch_saved::{Edit, Saved};
 use bald_macho_patch_snapshot::fingerprint::{
     can_omit_member_hash, content, raw_bytes, structure, supported, window_bytes, windows,
 };
+use bald_macho_patch_snapshot::loading::Loading;
 use bald_macho_patch_snapshot::record::{member_name, selection_digest};
 use bald_macho_patch_snapshot::{DebugName, FileRecord, MemberRecord, ObjectRecord, Snapshot, path_beside};
 use rayon::prelude::*;
@@ -209,7 +210,14 @@ fn patch_file<'link>(
         if members.len() != 1 {
             return Err("a changed object has no record".into());
         }
-        let member = members.next().expect("one member");
+        let mut member = members.next().expect("one member");
+        if bald_macho_dylib_interface::is_dylib(changed.data) {
+            if Loading::of(changed.data) != Some(member.loading) {
+                return Err(bald_macho_dylib_interface::DYLIB_CHANGED.into());
+            }
+            member.set_content(changed.content_hash);
+            return Ok(());
+        }
         return patch_member(member, &changed.path, changed.data, changed.content_hash, pages, literals);
     }
     if !changed.data.starts_with(bald_ar::ARCHIVE_MAGIC) {
@@ -270,7 +278,7 @@ fn patch_member<'input>(
     if content != UNKNOWN_CONTENT_HASH && content == record.content {
         return Ok(());
     }
-    if bald_macho_patch_snapshot::loading::Loading::of(data) != Some(record.loading) {
+    if Loading::of(data) != Some(record.loading) {
         return Err("a changed input's architecture, Objective-C roots or autolink commands changed".into());
     }
     match record.object() {

@@ -1,12 +1,13 @@
 //! Repeated localized updates of Wasm type and runtime-segment operands,
 //! checked against a scratch link and by running the output under Node.
 
+use crate::wasm_relinked::Relinked;
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_wasm_objects::execute;
 use bald_test_support_wasm_objects::gc_objects::{
     ARRAY, Body, GcObject, I32, STRUCT, Target, func, gc_object, reference, signed,
 };
+use bald_test_support_wasm_objects::{NO_REPLACE, execute};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -245,8 +246,32 @@ fn type_metadata_change_replans_then_patches_the_new_generation() {
             ..GcObject::default()
         };
         let edit = gc_object(dir, "edit", &spec);
-        check_link(dir, &[edit], value, step == 2, &[], &[]);
+        check_link(dir, &[edit], value, step == 2, &[NO_REPLACE], &[]);
     }
+}
+
+/// Without `--wrap` those edits, and the body edit after them, re-place.
+#[test]
+fn type_metadata_changes_re_place() {
+    let Some(temp) = scratch() else { return };
+    let dir = temp.path();
+    let flags = ["--threads=1", "--stats", "--incremental", "--no-entry", "--export=result"];
+    let mut relinked = Relinked::default();
+    for (mutable, value) in [(0, 42), (1, 43), (1, 44), (0, 42), (1, 45)] {
+        let spec = GcObject {
+            types: vec![vec![0x5f, 0x01, 0x7f, mutable], func(&[], &[I32])],
+            functions: vec![("result", 1, struct_body(&[], value))],
+            ..GcObject::default()
+        };
+        let edit = [gc_object(dir, "edit", &spec)];
+        let (live, fresh) = (dir.join("out.wasm"), dir.join("scratch/out.wasm"));
+        let link = run(&flags, &edit, &live, dir.join("cache").as_os_str());
+        assert!(link.status.success(), "{}", stderr(&link));
+        assert!(run(&flags, &edit, &fresh, OsStr::new("0")).status.success());
+        relinked.check(&live, &fresh, &stderr(&link), "e.result()");
+        assert_eq!(execute(&live, "e.result()", "{}").as_i64(), Some(value));
+    }
+    assert!(relinked.replaced > 0);
 }
 
 #[test]

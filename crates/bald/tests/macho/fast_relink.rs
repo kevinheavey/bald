@@ -647,10 +647,9 @@ fn incremental_edits_patch(chained: bool) {
     check_incremental(&p, &[&main, &scale_o, &lib], chained, "new import\n!\n124\n", true);
     // A first mutable static, initialised data and a float constant, in
     // sections the incremental image keeps even when no input had them.
-    // Leaving puts and putchar unused links in full first, as a full link
-    // drops their imports.
+    // This leaves puts and putchar unused, whose imports go.
     let scale_o = p.rebuild("scale.c", "static int calls; int scale(int x) { calls += 2; return x + calls; }\n");
-    check_incremental(&p, &[&main, &scale_o, &lib], chained, "43\n", false);
+    check_incremental(&p, &[&main, &scale_o, &lib], chained, "43\n", true);
     let scale_o = p.rebuild("scale.c", "static int calls; int scale(int x) { calls += 3; return x + calls; }\n");
     check_incremental(&p, &[&main, &scale_o, &lib], chained, "44\n", true);
     let scale_o = p.rebuild(
@@ -1834,10 +1833,10 @@ fn incremental_room_keeps_a_large_functions_calls_in_reach() {
 }
 
 /// An import a patch binds only from data gets an undefined symbol, as a
-/// full link gives it; one nothing uses any more is dropped by a full link,
-/// which a patch cannot do, so the edit links in full.
+/// full link gives it; one nothing uses any more is dropped, as a full link
+/// drops it.
 #[test]
-fn incremental_patches_name_new_imports_and_drop_unused_ones_in_full() {
+fn incremental_patches_name_new_imports_and_drop_unused_ones() {
     let Some(p) = Project::new() else { return };
     let main = p.object("main.c", CALL_F);
     let plain = "int f(int x) { return x + 1; }\n";
@@ -1851,7 +1850,7 @@ fn incremental_patches_name_new_imports_and_drop_unused_ones_in_full() {
     let undefined = nm_with(&["-u"], &out);
     assert!(undefined.contains("_puts"), "{undefined}");
     p.settle();
-    let out = p.expect_no_patch(&[&main, &p.object("a.c", plain)], false);
+    let out = p.expect_patch(&[&main, &p.object("a.c", plain)], false);
     let undefined = nm_with(&["-u"], &out);
     assert!(!undefined.contains("_puts"), "{undefined}");
 }

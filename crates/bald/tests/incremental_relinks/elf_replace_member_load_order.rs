@@ -138,3 +138,90 @@ fn lld_icf_patch_repoints_a_table_at_a_changed_function_others_were_folded_into(
         "the patched program calls the old body of five through b.o's table\n{stats}"
     );
 }
+
+/// Edits `main.c` in turn, each linked through one cache and afresh: the
+/// programs must print the same. `linker` picks the personality. Returns the statistics of each relink.
+fn follow(linker: &str, eager: &str, members: &[(&str, &str)], edits: &[(&str, &str)]) -> Vec<String> {
+    let temp = scratch(&["ld", "ld.bfd"]);
+    let dir = temp.path();
+    let cache = dir.join("cache");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let compile = |name: &str| checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+    write("eager.c", eager);
+    compile("eager.c");
+    let mut archive = vec!["rcs".to_owned(), "libreg.a".to_owned()];
+    for (name, text) in members {
+        write(name, text);
+        compile(name);
+        archive.push(name.replace(".c", ".o"));
+    }
+    checked(dir, "ar", "0", &archive.iter().map(String::as_str).collect::<Vec<_>>());
+    let path = format!("-B{}", dir.display());
+    let link = |out: &str, cache: &str, extra: &str| {
+        let args = [&path, linker, "-pie", "-Wl,--gc-sections", "eager.o", "main.o", "libreg.a", "-o", out, extra];
+        checked(dir, "gcc", cache, &args)
+    };
+    let mut stats = Vec::new();
+    for (body, expected) in edits {
+        write("main.c", &format!("#include <stdio.h>\nint base(int), extra(int), more(int), other(int);\n{body}\n"));
+        compile("main.c");
+        stats.push(link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats"));
+        link("fresh", "0", "-Wl,--no-fork");
+        assert_eq!(stdout_of(&dir.join("fresh")), *expected, "the fresh link of {body}");
+        assert_eq!(stdout_of(&dir.join("prog")), *expected, "the relink of {body}\n{}", stats.last().unwrap());
+    }
+    stats
+}
+
+const REGISTERS: &str = "#include <stdio.h>\nint base(int x) { return x + 1; }\nint extra(int x) { return x * 10; }\n\
+    int more(int x) { return x * 100; }\n__attribute__((constructor)) static void init(void) { puts(\"init reg\"); }\n";
+
+/// A member with a constructor, some functions of which nothing used, as
+/// Rust's standard library is. A patch adds one of them; the next edit asks
+/// for another. The member loads where it did, for an object before the
+/// archive asks for it whatever the edited one does.
+#[test]
+fn a_member_with_a_constructor_gives_one_function_after_another_to_patches() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        let stats = follow(
+            linker,
+            "int base(int);\nint first(int x) { return base(x); }\n",
+            &[("reg.c", REGISTERS)],
+            &[
+                ("int main(void) { printf(\"%d\\n\", base(1)); }", "init reg\n2\n"),
+                ("int main(void) { printf(\"%d\\n\", base(2)); }", "init reg\n3\n"),
+                ("int main(void) { printf(\"%d\\n\", base(2) + extra(1)); }", "init reg\n13\n"),
+                ("int main(void) { printf(\"%d\\n\", base(2) + extra(1) + more(1)); }", "init reg\n113\n"),
+                ("int main(void) { printf(\"%d\\n\", base(2) + more(2)); }", "init reg\n203\n"),
+            ],
+        );
+        for relink in &stats[2..] {
+            assert!(relink.contains("replace-link"), "the relink did not patch\n{relink}");
+        }
+    }
+}
+
+/// Of two members with constructors, a patch has added a function of the one
+/// loaded first when an edit asks only for the other, which asks for it.
+#[test]
+fn a_member_a_patch_added_to_loads_after_another_the_edit_asks_for_first() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let other = "#include <stdio.h>\nint base(int);\nint other(int x) { return base(x) * 1000; }\n\
+        __attribute__((constructor)) static void init(void) { puts(\"init other\"); }\n";
+    let main = |sum: &str| format!("int main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}");
+    let bodies = [
+        main("base(1)") + "\nint tail(void) { return other(1); }",
+        main("base(2)") + "\nint tail(void) { return other(1); }",
+        main("base(2) + extra(1)") + "\nint tail(void) { return other(1); }",
+        main("113") + "\nint tail(void) { return other(1); }",
+        main("base(2) + more(1)") + "\nint tail(void) { return other(1); }",
+    ];
+    let outputs = ["2\n", "3\n", "13\n", "113\n", "103\n"];
+    let orders = ["init reg\ninit other\n", "init other\ninit reg\n"];
+    let expected: Vec<String> =
+        outputs.iter().enumerate().map(|(i, n)| orders[usize::from(i == 3)].to_owned() + n).collect();
+    let edits: Vec<(&str, &str)> = bodies.iter().map(String::as_str).zip(expected.iter().map(String::as_str)).collect();
+    // (Only GNU ld's driver promises an order between members.)
+    follow("-fuse-ld=bfd", "int unrelated;\n", &[("reg.c", REGISTERS), ("other.c", other)], &edits);
+}

@@ -68,8 +68,11 @@ assume the site's role as a call or pointer and the supplied placement.
   Bald starts again and takes the references in the order in which GNU ld visits
   their providers (`settle_in_scan_order`).
   [Replay.exact](../verification/LinkResolveReplay.lean) proves that such a run
-  loads the reference's members, in the same order. All three leave
-  out tentative (COMMON) definitions, and archives with a name in two members.
+  loads the reference's members, in the same order. The first two leave
+  out tentative (COMMON) definitions, and archives with a name in two members. The replay has both. A name in two
+  members goes to the next one behind the member that wants it, and then around, as in `later_provider`. The model has
+  no record of names that were already defined when the scan passed them (`skipped`), which in random links mattered only for a name with a weak, a COMMON
+  and a strong definition. The claims leave such links out (`Overtaken`).
   [finish_passes](../verification/LinkReferenceArchives.lean) says that
   `finish` makes these searches, if the group has no group in it. The
   reference reads the files again for each stage and numbers them anew.

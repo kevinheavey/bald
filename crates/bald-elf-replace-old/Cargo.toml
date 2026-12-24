@@ -20,6 +20,7 @@ bald-elf-replace-object.workspace = true
 bald-elf-replace-plan.workspace = true
 bald-elf-replace-spaced.workspace = true
 bald-elf-replace-state.workspace = true
+bald-elf-replace-state-words.workspace = true
 bald-elf-replace-tls.workspace = true
 bald-elf-types.workspace = true
 bald-elf-replace-folds.workspace = true

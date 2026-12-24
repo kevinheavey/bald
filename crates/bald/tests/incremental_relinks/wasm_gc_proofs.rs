@@ -1,4 +1,6 @@
+use crate::wasm_relinked::Relinked;
 use bald_test_support_incremental::{cache, checked};
+use bald_test_support_wasm_objects::NO_REPLACE;
 use std::path::Path;
 use std::process::Command;
 fn compile(dir: &Path, wide: bool, name: &str, source: &str, c: bool) {
@@ -15,12 +17,16 @@ fn compile(dir: &Path, wide: bool, name: &str, source: &str, c: bool) {
     ]));
 }
 fn link(dir: &Path, wide: bool, fresh: bool, partial: bool) -> String {
+    link_with(dir, wide, fresh, partial, &[])
+}
+fn link_with(dir: &Path, wide: bool, fresh: bool, partial: bool, extra: &[&str]) -> String {
     let mut command = crate::support::bald_in(dir);
     command.args(["-flavor", "wasm", "--threads=1", "--incremental", "--stats", "--no-entry", "--export=run"]);
     command.args(["-m", if wide { "wasm64" } else { "wasm32" }]);
     if partial {
         command.arg("-r");
     }
+    command.args(extra);
     checked(
         command
             .args(["fixed.o", "edit.o", "-o", if fresh { "scratch/out" } else { "out" }])
@@ -31,16 +37,33 @@ fn data_geometry(wide: bool, partial: bool) {
     let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
     compile(dir, wide, "fixed", "extern int values[]; int run(void){return values[0];}", true);
+    // A partial link refuses --wrap, and is never re-placed.
+    let extra: &[&str] = if partial { &[] } else { &[NO_REPLACE] };
     for size in [2, 32, 64, 2] {
         compile(dir, wide, "edit", &format!("int values[{size}]={{7,9}};"), true);
-        link(dir, wide, false, partial);
-        link(dir, wide, true, partial);
+        link_with(dir, wide, false, partial, extra);
+        link_with(dir, wide, true, partial, extra);
         bald_test_support_incremental::assert_scratch(dir);
     }
 }
 #[test]
 fn wasm32_data_growth_retains_the_gc_closure() {
     data_geometry(false, false);
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("skipping: node not available");
+        return;
+    }
+    let temp = bald_test_support_incremental::fixture();
+    let dir = temp.path();
+    compile(dir, false, "fixed", "extern int values[]; int run(void){return values[0]*10+values[1];}", true);
+    let mut relinked = Relinked::default();
+    for (size, first) in [(2, 7), (32, 7), (64, 5), (2, 6), (1, 4), (2, 7)] {
+        compile(dir, false, "edit", &format!("int values[{size}]={{{first}}};int spare={size};"), true);
+        let log = link(dir, false, false, false);
+        link(dir, false, true, false);
+        relinked.check(&dir.join("out"), &dir.join("scratch/out"), &log, "e.run()");
+    }
+    assert!(relinked.replaced > 0);
 }
 #[test]
 fn wasm64_data_growth_retains_the_gc_closure() {

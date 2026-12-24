@@ -2,6 +2,7 @@
 //! its segments, the tables it moved, and where each object it re-placed is.
 pub mod calls;
 use bald_elf_replace_spans::cursor::Area;
+use bald_elf_replace_state_words::{Array, Reader, Writer};
 
 /// The debug sections whose old contributions a patch empties: the state
 /// records where each object's are.
@@ -141,6 +142,8 @@ pub struct State {
     /// `.relr.dyn`, the packed relative relocations: where the link left
     /// room after it, or moved to `rodata`; no capacity where none is.
     pub relr: Area,
+    /// `.init_array` and `.fini_array`.
+    pub arrays: [Array; 2],
     /// Room in `rodata` for `.dynsym`, `.dynstr`, `.gnu.hash`,
     /// `.gnu.version` and `.gnu.version_r`, each of which moves there
     /// (`used` is then not zero) once a patch changes it: what the image
@@ -267,7 +270,7 @@ impl State {
     }
 }
 
-const MAGIC: &[u8; 8] = b"BALDERPV";
+const MAGIC: &[u8; 8] = b"BALDERPW";
 /// The encoding ends with a checksum of all that precedes it: a patch
 /// calls and loads through the addresses the state names, so one damaged
 /// on disk (a zeroed byte moved a function 256 KiB) takes a full link.
@@ -276,23 +279,6 @@ const CHECK: usize = 4;
 /// Where the state of the output that the cache at `cache` records is kept.
 pub fn beside(cache: &std::path::Path) -> std::path::PathBuf {
     bald_input_cache_io::side_file(cache, ".elf-replace")
-}
-
-struct Writer(Vec<u8>);
-
-impl Writer {
-    fn u64(&mut self, value: u64) {
-        self.0.extend_from_slice(&value.to_le_bytes());
-    }
-    fn bytes(&mut self, bytes: &[u8]) {
-        self.u64(bytes.len() as u64);
-        self.0.extend_from_slice(bytes);
-    }
-    fn area(&mut self, area: Area) {
-        for value in [area.vaddr(), area.offset(), area.used(), area.capacity()] {
-            self.u64(value);
-        }
-    }
 }
 
 /// The absence of the entire trailer denotes a legacy state. A known
@@ -319,30 +305,6 @@ pub fn read_members<'a>(trailer: &'a [u8], key: &mut impl FnMut(&'a [u8]) -> Opt
         key(r.bytes()?)?;
     }
     r.0.is_empty().then_some(true)
-}
-
-struct Reader<'a>(&'a [u8]);
-
-impl<'a> Reader<'a> {
-    fn u64(&mut self) -> Option<u64> {
-        let (head, tail) = self.0.split_at_checked(8)?;
-        self.0 = tail;
-        Some(u64::from_le_bytes(head.try_into().ok()?))
-    }
-    fn bytes(&mut self) -> Option<&'a [u8]> {
-        let len = usize::try_from(self.u64()?).ok()?;
-        let (head, tail) = self.0.split_at_checked(len)?;
-        self.0 = tail;
-        Some(head)
-    }
-    fn count(&mut self) -> Option<usize> {
-        let count = usize::try_from(self.u64()?).ok()?;
-        // Every counted record takes at least eight bytes.
-        (count <= self.0.len() / 8).then_some(count)
-    }
-    fn area(&mut self) -> Option<Area> {
-        Area::new(self.u64()?, self.u64()?, self.u64()?, self.u64()?)
-    }
 }
 
 impl State {
@@ -544,6 +506,9 @@ impl State {
         for area in fixed.into_iter().chain([self.relr]).chain(self.dynamic) {
             w.area(area);
         }
+        for array in &self.arrays {
+            array.write(&mut w);
+        }
         for value in self.original_symbols {
             w.u64(value);
         }
@@ -675,6 +640,7 @@ impl State {
             rela_dyn: r.area()?,
             relr: r.area()?,
             dynamic: [r.area()?, r.area()?, r.area()?, r.area()?, r.area()?],
+            arrays: [Array::read(&mut r)?, Array::read(&mut r)?],
             original_symbols: [r.u64()?, r.u64()?, r.u64()?, r.u64()?, r.u64()?],
             empty_abbreviations: Some(r.u64()?).filter(|&at| at != u64::MAX),
             bounds_unused: r.u64()? == 1,

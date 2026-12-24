@@ -1,0 +1,156 @@
+//! Edits that give an object its first initializer, or take its last one.
+
+use super::*;
+
+/// An object whose initializers and finalizers print its name and `version`.
+fn unit(name: &str, initializers: usize, finalizers: usize, version: usize) -> String {
+    let mut source = String::from("#include <stdio.h>\n");
+    for (count, kind) in [(initializers, "constructor"), (finalizers, "destructor")] {
+        for i in 0..count {
+            source += &format!(
+                "__attribute__(({kind})) static void {kind}{i}(void) {{ puts(\"{kind} {name}{i} {version}\"); }}\n"
+            );
+        }
+    }
+    source + &format!("int {name}(void) {{ return {version}; }}\n")
+}
+
+const MAIN: &str = "#include <stdio.h>\nint a(void); int b(void); int c(void); int d(void);\n\
+                    int main(void) { printf(\"%d %d %d %d\\n\", a(), b(), c(), d()); return 0; }\n";
+
+/// The image's `.init_array` and `.fini_array` sizes, by the header and by the loader's tag.
+fn arrays(image: &Path) -> [(u64, u64); 2] {
+    let data = std::fs::read(image).unwrap();
+    let elf = Elf64View::parse(&data).unwrap();
+    let section = |name: &[u8]| elf.sections().find(|&section| elf.section_name_eq(section, name));
+    let bytes = |name: &[u8]| section(name).map_or(&[][..], |section| &data[section.file_range(data.len()).unwrap()]);
+    let word = |entry: &[u8], at: usize| u64::from_le_bytes(entry[at..at + 8].try_into().unwrap());
+    let tag = |wanted: u64| {
+        let entry = bytes(b".dynamic").as_chunks::<16>().0.iter().find(|entry| word(*entry, 0) == wanted);
+        entry.map_or(0, |entry| word(entry, 8))
+    };
+    let size = |name: &[u8]| section(name).map_or(0, |section| section.size());
+    [(size(b".init_array"), tag(27)), (size(b".fini_array"), tag(28))]
+}
+
+struct History {
+    t: TestDir,
+    inputs: Vec<PathBuf>,
+    extra: Vec<&'static str>,
+}
+
+impl History {
+    #[track_caller]
+    fn step(&mut self, name: &str, source: &str, expected: &str) {
+        self.t.pie(&format!("{name}.c"), source);
+        self.link(expected);
+    }
+
+    /// The patched program runs what a full link's runs, in its order.
+    #[track_caller]
+    fn link(&mut self, expected: &str) {
+        let link = |image: &str| {
+            let mut command = pie_command(&self.t, image, &self.extra, &self.inputs);
+            checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0"))
+        };
+        let log = expect_route(link("out"), expected);
+        link("fresh");
+        let (out, fresh) = (self.t.path("out"), self.t.path("fresh"));
+        assert_eq!(stdout(&out, &[]), stdout(&fresh, &[]), "{log}");
+        assert_eq!(arrays(&out), arrays(&fresh), "{log}");
+    }
+}
+
+/// Four units about `main.o`, `a` and `c` with initializers of their own.
+fn history(extra: &[&'static str]) -> Option<History> {
+    let mut t = TestDir::x86_64()?;
+    let mut inputs = vec![t.pie("a.c", &unit("a", 1, 1, 1)), t.pie("main.c", MAIN)];
+    inputs.extend([("b", 0), ("c", 1), ("d", 0)].map(|(name, n)| t.pie(&format!("{name}.c"), &unit(name, n, n, 1))));
+    let mut history = History { t, inputs, extra: extra.to_vec() };
+    history.link("full");
+    Some(history)
+}
+
+fn edits(h: &mut History) {
+    // The first of an object between two others, and after them all.
+    h.step("b", &unit("b", 1, 0, 2), "replace");
+    h.step("d", &unit("d", 2, 1, 2), "replace");
+    // Objects whose entries moved, which no patch placed until now.
+    h.step("c", &unit("c", 1, 1, 100), "replace");
+    h.step("c", &unit("c", 3, 0, 3), "replace");
+    h.step("a", &unit("a", 0, 1, 4), "replace");
+    h.step("b", &unit("b", 0, 2, 5), "replace");
+    h.step("a", &unit("a", 1, 0, 6), "replace");
+    h.step("d", &unit("d", 0, 0, 7), "replace");
+    h.step("b", &unit("b", 1, 1, 8), "replace");
+}
+
+#[test]
+fn a_first_or_last_initializer_is_patched_in_the_links_order() {
+    let Some(mut h) = history(&[]) else { return };
+    edits(&mut h);
+    // More than the array has room for link in full, which leaves new room.
+    h.step("d", &unit("d", 40, 0, 9), "full");
+    h.step("c", &unit("c", 0, 0, 10), "replace");
+    h.step("a", &unit("a", 2, 2, 11), "replace");
+}
+
+#[test]
+fn a_first_or_last_initializer_is_patched_with_packed_relocations() {
+    let Some(mut h) = history(&["-Wl,-z,pack-relative-relocs,-z,now"]) else { return };
+    edits(&mut h);
+}
+
+/// An unchanged object's entry moves in each link that follows, though its
+/// record is the full link's.
+#[test]
+fn an_unplaced_initializer_moves_with_each_patch() {
+    let Some(mut h) = history(&[]) else { return };
+    for version in 2..6 {
+        h.step("b", &unit("b", version % 2, 1, version), "replace");
+    }
+    h.step("a", &unit("a", 0, 0, 7), "replace");
+    // Only code changes, which is where it was: its entries are not.
+    h.step("c", &unit("c", 1, 1, 8), "patch");
+}
+
+/// Code that has the end of the array in it would go on using the old one.
+#[test]
+fn a_program_that_reads_the_arrays_bounds_links_in_full() {
+    let Some(mut h) = history(&[]) else { return };
+    let bounds = "#include <stdio.h>\nint a(void); int b(void); int c(void); int d(void);\n\
+         extern void (*__init_array_start[])(void) __attribute__((visibility(\"hidden\")));\n\
+         extern void (*__init_array_end[])(void) __attribute__((visibility(\"hidden\")));\n\
+         int main(void) { printf(\"%d\\n\", (int)(__init_array_end - __init_array_start)); return a() + b() + c() + d() - 4; }\n";
+    h.step("main", bounds, "full");
+    h.step("b", &unit("b", 1, 0, 1), "full");
+}
+
+/// Archive members load, and so initialize, in the order they are first
+/// asked for: the records of those say where the full link put them, also
+/// once a patch has moved the array or given one its first initializer.
+#[test]
+fn members_with_initializers_that_load_in_another_order_link_in_full() {
+    let user = |calls: &str, add: i32| {
+        format!("int p(void); int q(void); int r(void); int s(void);\nint d(void) {{ return {calls} + {add}; }}\n")
+    };
+    let Some(mut h) = history(&[]) else { return };
+    let members = |h: &mut History, r: &str| {
+        let sources =
+            [("p", unit("p", 1, 1, 1)), ("q", unit("q", 1, 0, 1)), ("r", r.into()), ("s", unit("s", 0, 0, 1))];
+        let objects = sources.map(|(name, source)| h.t.pie(&format!("{name}.c"), &source));
+        pack_archive(&h.t, "libunits.a", &objects, "pack the units")
+    };
+    let archive = members(&mut h, &unit("r", 0, 0, 1));
+    h.inputs.push(archive);
+    h.step("d", &user("p() + q() + r() + s()", 0), "full");
+    h.step("b", &unit("b", 1, 1, 2), "replace");
+    h.step("d", &user("q() + p() + r() + s()", 0), "full");
+    h.step("d", &user("q() + p() + r() + s()", 1), "replace");
+    // A member's first, which goes where the member is.
+    members(&mut h, &unit("r", 1, 1, 2));
+    h.link("replace");
+    // The member edited again, as what is asked for first changes.
+    members(&mut h, &unit("r", 1, 1, 300));
+    h.step("d", &user("r() + q() + p() + s()", 1), "full");
+}

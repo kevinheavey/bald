@@ -1,3 +1,4 @@
+//! The objects a patch lays out again with the thread-local template.
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
@@ -41,7 +42,7 @@ fn had<'a>(loaded: &'a Loaded<'_>, state: Option<&'a State>) -> impl Fn(&str) ->
 /// out afresh for: past a few dozen a full link is sooner, and is not kept
 /// waiting. The cache's records say how many have such data before any
 /// input is read.
-pub(crate) fn few(loaded: &Loaded<'_>, state: Option<&State>) -> Result<(), String> {
+pub fn few(loaded: &Loaded<'_>, state: Option<&State>) -> Result<(), String> {
     let has = had(loaded, state);
     match loaded.index.keys().filter(|key| std::str::from_utf8(key).is_ok_and(&has)).count() {
         having if having > MOST => {

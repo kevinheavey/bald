@@ -152,8 +152,8 @@ pub struct ObjectState {
 /// A live atom: where it is, and how far it may grow there.
 #[derive(Clone, Copy)]
 pub struct AtomState {
-    /// A hash of the first symbol naming its start, else of its section and
-    /// position, which matches a changed object's atom to its old place.
+    /// A hash of the first symbol naming its start, else of its contents and
+    /// relocations or position, to match a changed object's atom to its place.
     pub key: u64,
     pub addr: u64,
     pub size: u64,
@@ -169,7 +169,7 @@ pub struct AtomState {
     pub shared: bool,
 }
 
-const MAGIC: &[u8; 8] = b"BMOINCS7";
+const MAGIC: &[u8; 8] = b"BMOINCS8";
 /// A reference only dead-stripped atoms make, in an object's global refs.
 const DEAD_REF: u32 = 1 << 31;
 /// Marks a reference that is a tentative definition.

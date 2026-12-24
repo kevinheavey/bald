@@ -160,6 +160,14 @@ def Passed (files : Files) (xs : List ScriptSource.Argument) (opt : LinkOptions)
     ∃ f ∈ ScriptSource.filesOf xs, ∃ b m rm j ps a, files.read f.1 = some b ∧ Stored b m ∧
       decodeWith [] [m] opt rm = .ok (j,ps,a) ∧ ∃ x ∈ j.archive, LinkResolve.provides r.key x = true
 
+/-- The selected files have a weak, a tentative (COMMON) and a strong definition
+of one name. GNU ld skips a strong one that it passes while the weak one is
+in force, also if a tentative one comes later. So does Bald if it
+takes the references in scan order. The reference can load it then. -/
+def Overtaken (i : LinkResolve.Input) : Prop :=
+  ∃ a ∈ LinkResolve.select i, ∃ x ∈ a.defs, ∃ b ∈ LinkResolve.select i, ∃ y ∈ b.defs, ∃ c ∈ LinkResolve.select i, ∃ z ∈ c.defs,
+    x.key = z.key ∧ y.key = z.key ∧ x.weak = true ∧ y.common.isSome = true ∧ z.weak = false ∧ z.common = none
+
 /-- What one command asks for. -/
 structure Demand where
   mode : LinkDelta.Frontend.Mode
@@ -191,7 +199,7 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       p.image = .static (.image (.regular r mode)) → r.options.script = none →
       (∀ ms rm i ps a, decodeWith r.regular ms r.options rm = .ok (i,ps,a) →
         (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate (r.regular ++ ms) i ∧ Unread i ps ∧
-          Unpooled r.options i ps ∧ ¬Passed files src.files r.options i ∧ Unassigned r.options i) →
+          Unpooled r.options i ps ∧ ¬Passed files src.files r.options i ∧ ¬Overtaken i ∧ Unassigned r.options i) →
       Asks files args ⟨mode,r,s.job.frameHeader,p.notes.named⟩
 
 /-- The last stage can move the section headers, add symbols and debug

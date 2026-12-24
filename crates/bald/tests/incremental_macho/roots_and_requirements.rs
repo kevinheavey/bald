@@ -307,6 +307,86 @@ fn dead_strip_patches_keep_names_their_own_object_still_reaches() {
     assert_eq!((anchors(false), anchors(true)), (1, 1), "{log}");
 }
 
+/// The assembler's and rustc's names for a vtable (`l_vtable`) change with any
+/// edit, so a patch finds one by its contents. Those of two vtables are often
+/// equal but for the functions they point at: a dead one is not the live one,
+/// and what only its methods import is not needed.
+#[test]
+fn a_dead_table_of_functions_is_not_taken_for_a_live_one() {
+    let sdk = bald_test_support_macho::macho::Sdk::stand_in();
+    let flags = ["-dead_strip", "-L", sdk.lib_dir(), "-lSystem"];
+    let p = Project::new();
+    let edit = |table: &str, body: &str| {
+        p.compile(
+            "edit",
+            &format!(
+                ".text\n.globl _main\n_main: {body}adrp x8,{table}@PAGE\nadd x8,x8,{table}@PAGEOFF\nret\n\
+                 _used: mov w0,#7\nret\n_unused: b _puts\n\
+                 .section __DATA,__const\n.p2align 3\nl_live: .quad _used\n.quad 8\n\
+                 .p2align 3\nl_dead: .quad _unused\n.quad 8\n.subsections_via_symbols\n"
+            ),
+        );
+    };
+    let names = |fresh: bool| -> Vec<String> {
+        let image = std::fs::read(p.dir().join(if fresh { "fresh" } else { "out" })).unwrap();
+        let wanted = ["_main", "_used", "_unused", "_puts"];
+        let mut names: Vec<_> =
+            symbol_table(&image).into_iter().map(|s| s.name).filter(|name| wanted.contains(&&**name)).collect();
+        names.sort();
+        names
+    };
+    edit("l_live", "");
+    p.ok(&flags, false);
+    for (table, body, patches) in [
+        ("l_live", "mov w0,#1\n", true),
+        ("l_live", "mov w0,#2\nadd w0,w0,#1\n", true),
+        // Now the other table is the live one, and `_puts` is imported.
+        ("l_dead", "mov w0,#3\n", true),
+        ("l_dead", "", true),
+        // Nothing needs `_puts` any more.
+        ("l_live", "", false),
+        ("l_live", "mov w0,#4\n", true),
+    ] {
+        edit(table, body);
+        let log = p.ok(&flags, false);
+        assert_eq!(log.contains("patch-link:"), patches, "{table} {body}: {log}");
+        p.ok(&flags, true);
+        assert_eq!(names(false).contains(&"_puts".into()), names(true).contains(&"_puts".into()), "{log}");
+        assert!(names(true).iter().all(|name| names(false).contains(name)), "{log}");
+    }
+}
+
+/// A function no longer called may stay in the image as dead bytes. So may
+/// what it refers to by a local name, which nothing outside can see.
+#[test]
+fn dead_code_may_keep_the_local_definitions_it_refers_to() {
+    let sdk = bald_test_support_macho::macho::Sdk::stand_in();
+    let flags = ["-dead_strip", "-L", sdk.lib_dir(), "-lSystem"];
+    let p = Project::new();
+    let edit = |body: &str| {
+        p.compile(
+            "edit",
+            &format!(
+                ".text\n.globl _main\n_main: {body}ret\n_helper: b _inner\n_inner: mov w0,#5\nret\n\
+                 .subsections_via_symbols\n"
+            ),
+        );
+    };
+    let code = |fresh: bool| p.value(fresh, "_main").unwrap();
+    edit("bl _helper\n");
+    p.ok(&flags, false);
+    for body in ["mov w0,#1\n", "mov w0,#2\nnop\n", "bl _helper\nnop\n"] {
+        edit(body);
+        let log = p.ok(&flags, false);
+        assert!(log.contains("patch-link:"), "{body}: {log}");
+        p.ok(&flags, true);
+        if !body.starts_with("bl") {
+            assert_eq!(code(false), code(true), "{body}: {log}");
+        }
+    }
+    assert!(p.value(false, "_inner").is_some());
+}
+
 /// A patch replays the cached link's warnings. An edit that brings a new one
 /// (an object built for a newer OS than the target) must reach a full link,
 /// which reports it, and with `-fatal_warnings` fails, as a fresh link does.

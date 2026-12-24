@@ -19,6 +19,12 @@ pub fn unit_name(file: &str) -> Cow<'_, str> {
     format!("{head}.rcgu.o").into()
 }
 
+/// Whether an object's name, a path or `archive(member)`, is that of a
+/// codegen unit's object: one on the command line, or an rlib's member.
+pub fn is_unit(object: &str) -> bool {
+    object.strip_suffix(')').unwrap_or(object).ends_with(".rcgu.o")
+}
+
 fn session_head(stem: &str) -> Option<&str> {
     let (head, session) = stem.rsplit_once('.')?;
     (session.len() == 7 && session.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase()) && head.contains('.'))

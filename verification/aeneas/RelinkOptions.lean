@@ -40,6 +40,16 @@ private theorem icf_eq (a b) :
 private theorem empty {T : Type} (v : alloc.vec.Vec T) : alloc.vec.Vec.is_empty v = ok (decide (v.val = [])) := by
   simp [alloc.vec.Vec.is_empty]
 
+/-- A check whose first branch refuses. The rule keeps `simp` from looking inside the message. -/
+theorem refuses_first {β} {c : Prop} [Decidable c] {m : β} {rest : Result (Option β)} :
+    ((if c then ok (some m) else rest) = ok none) = (¬c ∧ rest = ok none) := by
+  by_cases h : c <;> simp [h]
+
+/-- A check whose last branch refuses. -/
+theorem refuses_last {β} {c : Prop} [Decidable c] {m : β} {rest : Result (Option β)} :
+    ((if c then rest else ok (some m)) = ok none) = (c ∧ rest = ok none) := by
+  by_cases h : c <;> simp [h]
+
 omit [Calls σ] in
 /-- No image is laid out again whose link had an option that this kind of patch cannot follow. -/
 theorem refusal_known {args} (run : bald_elf_replace_admit.refusal args = ok none) :
@@ -52,12 +62,17 @@ theorem refusal_known {args} (run : bald_elf_replace_admit.refusal args = ok non
   simp only [kind_eq,empty,
     ne_of (eq := bald_args_elf.Bsymbolic.Insts.CoreCmpPartialEqBsymbolic) (symbolic_eq _ _),
     ne_of (eq := bald_args_elf.CetReport.Insts.CoreCmpPartialEqCetReport) (report_eq _ _)] at run
-  cases kind : args.elf.output_kind <;> simp only [kind] at run <;> simp at run ⊢
-  all_goals repeat' (split at run)
-  all_goals try (simp only [ok.injEq,reduceCtorEq] at run; done)
-  all_goals
-    clear run
-    simp_all
+  -- The structure of all options is large. Only these values matter.
+  generalize args.elf.output_kind = kind, args.elf.script.script_sections = script,
+    args.elf.dynamic.wrap = wrap, args.elf.optimization.emit_relocs = emitted,
+    args.elf.layout.content.zero_to_bss = zeroed, args.common.map_file = map,
+    args.elf.optimization.fix_cortex_a53_835769 = fixed, args.elf.linking.retain_symbols = kept,
+    args.elf.dynamic.bsymbolic = symbolic, args.elf.dynamic.dynamic_list = listed,
+    args.elf.linking.z_flags.unique_locals = unique,
+    args.elf.linking.z_flags.cet.execute_only_report = report at run ⊢
+  clear args
+  cases kind <;> simp [refuses_first,refuses_last] at run ⊢
+  all_goals simp [run]
 
 /-- A search that finds nothing has asked about every element. -/
 private theorem none_found {T P : Type} {pred : core.ops.function.FnMut P T Bool} {p : P}

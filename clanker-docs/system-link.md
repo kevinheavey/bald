@@ -75,6 +75,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkSight`, `SystemLinkUnwindInput`, `SystemLinkUnwindFile`, `SystemLinkClasses`, `SystemLinkUnwindBoth` | Find the [unwind information](#in-memory) of the inputs in both files |
 | `SystemLinkCompareNear`, `SystemLinkCompareFold` | Its searches in ordered tables, and which sections `--icf` may join |
 | `SystemLinkCompareOrder` | Bald's order of archive members in LLD's mode |
+| `SystemLinkComparePart` | Which part of a file the command reads |
 | `SystemLinkCompareStarts` | The addresses that `-Ttext` and `--section-start` give to sections |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
@@ -415,7 +416,9 @@ others. Records that a linker makes for its PLT must describe the code there.
 
 Constructors, and tables between `__start_` and `__stop_`, must have the order of our link. With `--flavor=ld.lld` they can also
 have [Bald's order of archive members](../verification/SystemLinkCompareOrder.lean), which [differs from LLD's](output-order-policy.md#requirements).
-A file must have one of the two throughout. The command compares with Bald's only after LLD's has failed, and then reports both errors.
+LLD and Bald join sections of one name even if only some are writable, and so does the comparison there.
+A file must have one of the two orders throughout. The pieces of a table with `SHF_LINK_ORDER` instead have the order in which
+the file has the sections that they belong to. The command compares with Bald's only after LLD's has failed, and then reports both errors.
 
 Our linker does not support `-Ttext`, `-Tdata`, `-Tbss` and `--section-start`, but [the comparison](../verification/SystemLinkCompareStarts.lean) does.
 The section headers must give the section that address, and it must hold the input sections that were compared.
@@ -542,7 +545,9 @@ plan of the link. On four cores of a cloud machine, one comparison took:
 | Ninja 1.12.1, C++ release | 9 thousand | 1 s | 80 MB |
 | ripgrep 14.1.1, release | 99 thousand | 3 s | 270 MB |
 | ripgrep 14.1.1, debug | 209 thousand | 7 s | 400 MB |
-| Bald, development build | 5.1 million | 270 s | 10 GB |
+| Bald, development build | 4.4 million | 117 s | 7.0 GB |
+
+Larger ones are among [the seven Mold workloads](translation-validation.md#the-seven-mold-workloads).
 
 ### Static files
 

@@ -102,8 +102,8 @@ pub fn owned(changed: &[Changed<'_>]) -> impl Fn(u64) -> bool {
     move |at| taken[..taken.partition_point(|&(start, _)| start <= at)].last().is_some_and(|&(_, end)| at < end)
 }
 
-/// Returns the imports among `removable` (those earlier patches added,
-/// which a patch can take out again) that nothing refers to any more.
+/// Returns the imports a patch can take out
+/// (`bald_elf_replace_unbind::removable`, with those earlier patches `added`) that nothing refers to any more.
 pub fn prove<'s>(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -111,7 +111,7 @@ pub fn prove<'s>(
     shelf: &'s Shelf<'_, '_, '_>,
     tables: &OnceCell<Tables<'s>>,
     undefined: &FxHashSet<Vec<u8>>,
-    removable: &[Vec<u8>],
+    added: &[Vec<u8>],
 ) -> Result<Vec<Vec<u8>>, String> {
     // A surviving strong changed reference proves the binding without scanning inputs.
     let strong: FxHashSet<&[u8]> = changed.iter().flat_map(|c| strong_names(&c.object)).collect();
@@ -149,7 +149,7 @@ pub fn prove<'s>(
         // One a patch can take out goes if no reference is left at all,
         // which the next proof finds.
         weakened.extend(candidates.into_iter().filter(|name| !remains(name)));
-        if weakened.iter().any(|name| !removable.contains(name)) {
+        if weakened.iter().any(|name| !bald_elf_replace_unbind::removable(par, image, added, name)) {
             return Err("an import lost its last strong reference".into());
         }
     }
@@ -207,7 +207,8 @@ pub fn prove<'s>(
             bald_elf_replace_drops::refers(par, shelf, &unchanged, name)
         };
         let lost = possibly_lost.into_iter().filter(|name| !uses(name) && !defined(name));
-        let (taken, kept): (Vec<_>, Vec<_>) = lost.partition(|name| removable.contains(name));
+        let (taken, kept): (Vec<_>, Vec<_>) =
+            lost.partition(|name| bald_elf_replace_unbind::removable(par, image, added, name));
         if let Some(name) = kept.first() {
             return Err(format!("{} loses its last import reference", String::from_utf8_lossy(name)));
         }
@@ -647,21 +648,37 @@ fn unproved(name: &[u8]) -> String {
 }
 
 /// Settle what [`Visibility::prove`] left: each name must be one an object
-/// the patch lays out defines at that visibility.
-pub fn defined(pending: &[(Vec<u8>, u8)], changed: &[Changed<'_>]) -> Result<(), String> {
+/// the patch lays out defines at that visibility, or one of `dead`: only
+/// code the link discards names it, and the object given defines it at that
+/// visibility in a section the link discards too, so the output holds
+/// nothing the reference could hide.
+pub fn defined(
+    par: &bald_par::Par,
+    pending: &[(Vec<u8>, u8)],
+    changed: &[Changed<'_>],
+    dead: &rustc_hash::FxHashMap<Vec<u8>, &[u8]>,
+) -> Result<(), String> {
     let mut wanted: rustc_hash::FxHashMap<&[u8], u8> = pending.iter().map(|(name, v)| (name.as_slice(), *v)).collect();
-    for c in changed {
-        if wanted.is_empty() {
-            break;
-        }
-        for (i, symbol) in c.object.symbols.iter().enumerate() {
+    let settle = |object: &bald_elf_replace_object::Object<'_>, wanted: &mut rustc_hash::FxHashMap<&[u8], u8>| {
+        for (i, symbol) in object.symbols.iter().enumerate() {
             if symbol.binding() != STB_LOCAL
                 && symbol.in_section()
-                && wanted.get(c.object.symbol_name(i)).is_some_and(|&v| v == symbol.visibility())
+                && wanted.get(object.symbol_name(i)).is_some_and(|&v| v == symbol.visibility())
             {
-                wanted.remove(c.object.symbol_name(i));
+                wanted.remove(object.symbol_name(i));
             }
         }
+    };
+    for c in changed {
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        settle(&c.object, &mut wanted);
+    }
+    let discarded: Vec<&[u8]> = wanted.keys().filter_map(|name| dead.get(*name).copied()).collect();
+    let mut read = FxHashSet::default();
+    for data in discarded.into_iter().filter(|data| read.insert(data.as_ptr() as usize)) {
+        settle(&bald_elf_replace_object::Object::parse(par, data)?, &mut wanted);
     }
     wanted.keys().next().map_or(Ok(()), |name| Err(unproved(name)))
 }

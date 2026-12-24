@@ -2,6 +2,7 @@
 
 mod replace_copies;
 mod replace_imports;
+mod replace_initializers;
 mod replace_leftovers;
 mod replace_pointers;
 mod replace_tls;
@@ -315,6 +316,13 @@ fn relink_and_compare(t: &TestDir, inputs: &[PathBuf], verdict: &str) -> String 
     let (_, log) = link(t, inputs, false);
     assert_runs_like_fresh(t, inputs, &log, verdict);
     log
+}
+
+/// Whether the image has the dynamic symbol `name`.
+fn imports(t: &TestDir, name: &str) -> bool {
+    let out = Command::new("readelf").args(["-W", "--dyn-syms"]).arg(t.path("out")).output().unwrap();
+    let symbols = String::from_utf8_lossy(&out.stdout).into_owned();
+    symbols.lines().any(|line| line.split_whitespace().nth(7).is_some_and(|n| n.split('@').next() == Some(name)))
 }
 
 #[track_caller]
@@ -1001,6 +1009,29 @@ fn numbered_local_symbols_keep_their_numbers_after_an_edit() {
     assert_eq!(helpers(&t, "out"), helpers(&t, "fresh"));
 }
 
+/// `--discard-none` lists assembler labels too, also those of an edited object.
+#[test]
+fn a_link_that_discards_nothing_lists_the_labels_of_an_edited_object() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let b = |nops: usize| {
+        format!(
+            "int value(int x) {{ __asm__ volatile(\".Lkept: .rept {nops}; nop; .endr\"); return x * 5; }}\n\
+             const char *greet(void) {{ return \"hi\"; }}\n"
+        )
+    };
+    let flags: Vec<&str> = FLAGS.iter().copied().chain(["-Wa,-L"]).collect();
+    let inputs = [main, t.obj("b.c", &b(1), &flags)];
+    let listed = |t: &TestDir, image: &str| {
+        let mut command = pie_command(t, image, &["-Wl,--discard-none"], &inputs);
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0"));
+        bald_test_support_base::elf_tools::readelf_stdout(&["-sW"], &t.path(image)).contains(" .Lkept")
+    };
+    assert!(listed(&t, "out"));
+    t.obj("b.c", &b(1024), &flags);
+    assert!(listed(&t, "out") && listed(&t, "fresh"));
+    assert_eq!(stdout(&t.path("out"), &[]), stdout(&t.path("fresh"), &[]));
+}
+
 /// A static image exports nothing, so `--export-dynamic` keeps no unused
 /// function of an edited object either.
 #[test]
@@ -1673,10 +1704,25 @@ fn newly_reached_providers_form_a_transitive_closure() {
     relink_and_compare(&t, &inputs, "replace");
 }
 
+/// Links the `lib.c` of [`an_unchanged_objects_dropped_data_is_added`] as it
+/// was before it used zero-filled data, loses the record of where that is,
+/// and relinks with the use. Returns the relink's log.
+fn inputs_without_zeroed_record(t: &mut TestDir, inputs: &[PathBuf]) -> String {
+    let library = |body: &str| format!("int tally(int);\nint value(int x) {{ return {body}; }}\n{GREET}");
+    std::fs::remove_file(t.path("cache")).unwrap();
+    for body in ["x", "x + 1"] {
+        t.pie("lib.c", &library(body));
+        link(t, inputs, false);
+    }
+    std::fs::remove_file(t.path("cache.elf-zeroed")).unwrap();
+    t.pie("lib.c", &library("tally(x)"));
+    link(t, inputs, false).1
+}
+
 /// An edit first calls a function of an unchanged object the full link
-/// dropped, whose initialized data the image lacks too: it is added. Its
-/// zero-filled data may be in the image without a record of where, so a
-/// function using that links in full.
+/// dropped, whose data the image lacks too: it is added. So is zero-filled
+/// data, which the link's own record shows the image lacks; without that
+/// record the image may hold it unseen, and the edit links in full.
 #[test]
 fn an_unchanged_objects_dropped_data_is_added() {
     let Some((mut t, main)) = replacement_main() else { return };
@@ -1696,10 +1742,11 @@ fn an_unchanged_objects_dropped_data_is_added() {
         "lib.c",
         &format!("int bump(int);\nint tally(int);\nint value(int x) {{ return bump(x) + tally(x); }}\n{GREET}"),
     );
-    let (_, log) = link(&t, &inputs, false);
-    assert!(log.contains("zero-filled") || log.contains("writable data would be added"), "{log}");
-    assert!(log.contains("early writable-data refusal"), "{log}");
-    assert_runs_like_fresh(&t, &inputs, &log, "full");
+    relink_and_compare(&t, &inputs, "replace");
+    let lost = inputs_without_zeroed_record(&mut t, &inputs);
+    assert!(lost.contains("writable data would be added"), "{lost}");
+    assert!(lost.contains("early writable-data refusal"), "{lost}");
+    assert_runs_like_fresh(&t, &inputs, &lost, "full");
 }
 
 fn value_library(declarations: &str, body: &str) -> String {
@@ -2696,31 +2743,24 @@ fn shared_mapping_aliases_defer_occurrence_sensitive_replacement_proofs() {
     }
 }
 
-/// A new shared-library import requires a full link whether the edit also
-/// makes previously dropped writable data live or only changes code.
+/// An edit takes away an import's last use, whether or not it also makes
+/// zero-filled data live that the link dropped: the import goes.
 #[test]
-fn writable_additions_do_not_bypass_new_binding_checks() {
+fn an_import_goes_while_dropped_data_comes_back() {
     bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for writable in [true, false] {
         let mut t = TestDir::new();
         let main = t.pie("main.c", MAIN);
         let util =
             t.pie("util.c", "static int zeros[4]; int tally(int x) { zeros[x & 3] += x; return zeros[x & 3]; }\n");
-        // A patch adds an import, but does not drop the image's last use
-        // of one: the binding check an edit must still meet here.
         let uses = "#include <stdlib.h>\nint value(int x) { return x + (getenv(\"BALD_REFUSAL_UNSET\") != 0); }\n";
         let lib = t.pie("lib.c", &format!("{uses}{GREET}"));
         let inputs = initial_link([main, lib, util], &t);
+        assert!(imports(&t, "getenv"));
         let extra = if writable { " + tally(x)" } else { "" };
         t.pie("lib.c", &format!("int tally(int); int value(int x) {{ return x{extra}; }}\n{GREET}"));
-        let (_, log) = link(&t, &inputs, false);
-        assert!(
-            log.contains("an import lost its last strong reference")
-                || log.contains("getenv loses its last import reference")
-                || writable && log.contains("early writable-data refusal"),
-            "{log}"
-        );
-        assert_runs_like_fresh(&t, &inputs, &log, "full");
+        relink_and_compare(&t, &inputs, "replace");
+        assert!(!imports(&t, "getenv"));
     }
 }
 
@@ -3063,12 +3103,12 @@ fn an_objects_initializers_keep_their_place_among_the_others() {
         check(&t, "replace", "100 101\n");
         t.obj("lib.c", &lib(&second(7), "x + 2"), &flags);
         check(&t, "replace", "140 3\n");
-        // One more or one fewer takes a full link to order.
+        // One more or one fewer goes among them in the link's order.
         let two = format!("{}\n__attribute__((constructor)) static void extra(void) {{ state += 4; }}", second(7));
         t.obj("lib.c", &lib(&two, "x + 2"), &flags);
-        check(&t, "full", "180 3\n");
+        check(&t, "replace", "180 3\n");
         t.obj("lib.c", &lib("", "x + 2"), &flags);
-        check(&t, "full", "20 3\n");
+        check(&t, "replace", "20 3\n");
     }
 }
 
@@ -4474,8 +4514,9 @@ fn a_lazily_loaded_objects_uses_are_known_to_a_patch() {
 /// it keeps, and gives each thread a block for the thread-local data it
 /// keeps. A patch keeps every definition the image has, used or not: what
 /// only code a full link drops refers to is not imported for it, and an
-/// edit that leaves an import or thread-local data with no other use links
-/// in full.
+/// import the edit leaves with no other use goes, unless code the patch
+/// keeps and a full link drops still names it. Thread-local data with no
+/// other use links in full.
 #[test]
 fn a_collecting_links_imports_follow_the_sections_it_keeps() {
     bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
@@ -4502,7 +4543,7 @@ fn a_collecting_links_imports_follow_the_sections_it_keeps() {
             "int value(int x) { return x * 3 + (getpgrp() > 0); }\n",
             PLAIN,
             "int other(void) { return 1; }\nint dropped(void) { return getpgrp(); }\n",
-            "full",
+            "replace",
         ),
         // An unchanged object's kept code still uses it.
         (
@@ -4585,13 +4626,13 @@ fn an_edit_that_drops_unwound_code_and_relocated_data_is_laid_out_as_a_full_link
 
 /// A link that collects unused sections keeps a definition for what uses
 /// it. An edit that leaves an unchanged object's definition with no use in
-/// a section the link keeps links in full, where it would drop the
-/// definition and what only that uses (here an import): whether the
-/// changed object is as the full link had it or as an earlier patch placed
-/// it. A definition its own object still uses stays, and the edit is
-/// re-placed. Code a full link would drop has unwind records the loader
-/// finds, which a full link drops with it: its object is laid out again
-/// without it, and the image has what a full link's has.
+/// a section the link keeps takes the definition out and what only that
+/// uses (here an import): whether the changed object is as the full link
+/// had it or as an earlier patch placed it. A definition its own object
+/// still uses stays, with its import. Code a full link would drop has
+/// unwind records the loader finds, which a full link drops with it: its
+/// object is laid out again without it, and the image has what a full
+/// link's has.
 #[test]
 fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
     bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
@@ -4603,23 +4644,22 @@ fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
     const KEPT: &str =
         "#include <unistd.h>\nint deep(void) { return getpgrp() > 0; }\nint other(void) { return deep(); }\n";
     const PLAIN: &str = "int deep(void) { return 1; }\nint other(void) { return 1; }\n";
-    for (steps, other, flags, verdict) in [
-        (&[CALLS, DROPS][..], DEEP, FLAGS, "full"),
-        (&[CALLS, GROWN, DROPS], DEEP, FLAGS, "full"),
-        (&[CALLS, DROPS], KEPT, FLAGS, "replace"),
-        (&[CALLS, DROPS], PLAIN, FLAGS, "replace"),
-        (&[CALLS, DROPS], PLAIN, NO_UNWIND, "replace"),
+    for (steps, other, flags) in [
+        (&[CALLS, DROPS][..], DEEP, FLAGS),
+        (&[CALLS, GROWN, DROPS], DEEP, FLAGS),
+        (&[CALLS, DROPS], KEPT, FLAGS),
+        (&[CALLS, DROPS], PLAIN, FLAGS),
+        (&[CALLS, DROPS], PLAIN, NO_UNWIND),
     ] {
         let mut t = TestDir::new();
         let main = t.pie("main.c",
             "#include <stdio.h>\nint value(int); int other(void);\nint main(void) { printf(\"%d %d\\n\", value(2), other()); return 0; }\n");
         let inputs = initial_link([main, t.pie("lib.c", steps[0]), t.obj("other.c", other, flags)], &t);
-        for (step, text) in steps.iter().enumerate().skip(1) {
+        for text in &steps[1..] {
             t.pie("lib.c", text);
-            let (_, log) = link(&t, &inputs, false);
-            let last = step + 1 == steps.len();
-            assert_runs_like_fresh(&t, &inputs, &log, if last { verdict } else { "replace" });
+            relink_and_compare(&t, &inputs, "replace");
         }
+        assert_eq!(imports(&t, "getpgrp"), other == KEPT);
     }
 }
 
@@ -4662,7 +4702,7 @@ fn a_static_program_is_re_placed_with_its_unwind_records() {
 /// unused sections drops both once their one outside caller goes, with
 /// the import one of them uses. A patch takes an unchanged section for a
 /// use only while the chain of references that kept it holds, so it sees
-/// that each was kept through the object that changes, and links in full.
+/// that each was kept through the object that changes, and drops them too.
 #[test]
 fn sections_that_keep_only_each_other_are_no_use() {
     let Some(mut t) = TestDir::x86_64() else { return };
@@ -4676,7 +4716,8 @@ fn sections_that_keep_only_each_other_are_no_use() {
     let lib = t.pie("lib.c", "int ping(int);\nint value(int x) { return x * 3 + ping(1); }\n");
     let inputs = initial_link([main, lib, ping, pong], &t);
     t.pie("lib.c", "int value(int x) { return x * 3 + 1; }\nint more(int x) { return x + 5; }\n");
-    relink_and_compare(&t, &inputs, "full");
+    relink_and_compare(&t, &inputs, "replace");
+    assert!(!imports(&t, "getpgrp"));
 }
 
 /// A link loads an archive's member where something first asks for a name

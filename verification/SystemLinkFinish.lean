@@ -114,7 +114,7 @@ def slim (f : LinkFinish.Options) (o : ObjectFile) : ObjectFile :=
 
 /-- Apply the options that change the names of an input. -/
 def edit (f : LinkFinish.Options) (o : Options) (name : String) (hide : Bool) (b : ByteArray) : Result ObjectFile := do
-  let changed ← if f.wrap.isEmpty && !hide then pure none else f.plain name hide b
+  let changed ← if f.wrap.isEmpty && !hide then pure none else LinkFinish.Options.plain {f with wrapOwn := o.lazy} name hide b
   slim f <$> Resolved.plain o <$> ObjectFile.read name (changed.getD b)
 
 /-- Put the selected files in place of the inputs, in their folded form. The

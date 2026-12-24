@@ -19,6 +19,12 @@ A cache that opens is assumed to say what the earlier link wrote (`Describes`). 
 The recorded hashes of the command and the identity and digest of the output have no checksum of their own.
 Damage there is noticed only because the exact comparisons fail.
 
+A cache can have a file beside it that says where earlier patches put objects. `Follows` is a separate
+assumption about it: it names each object as the cache does, and no two alike. Then a lookup by name finds
+the right object (`placed_found`), and an object that it does not find was never moved (`placed_missing`).
+[Until 2026-12-24 a renamed input broke this](cache-wire.md#objects-that-a-link-names-anew). `Renames::follow`
+keeps it now, which is tested and not proved.
+
 **Proved about the shipped Rust** (catalog `relink`), with reads of the filesystem as arbitrary functions:
 
 | Module | About | Says |

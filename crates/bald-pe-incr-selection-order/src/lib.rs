@@ -265,9 +265,10 @@ fn dirty_owners(
 /// Native append paths prove new CGU/member bytes and bindings. Only new
 /// slots beyond the authenticated old owner ceiling may initialize rows.
 /// Keep all old dependency checks: a missing historical row is an error.
-/// A codegen unit a rebuilt rlib gained (rustc repartitioning its units) is
-/// admitted only under a current, proven selection (`selection_proven`),
-/// which places it where a full link selects it.
+/// A current, proven selection (`selection_proven`) places a codegen unit
+/// rustc's repartitioning added where a full link selects it: one a rebuilt
+/// rlib gained is admitted only under such a selection, one of the binary's
+/// own also where order selects nothing.
 fn admit_owner(
     state: &State<'_>,
     (oi, object): (usize, &CoffObject<'_>),
@@ -276,20 +277,21 @@ fn admit_owner(
     (needs_guid_order, selection_proven): (bool, bool),
 ) -> Result<(), String> {
     let unrecorded = state.objects[oi].is_unrecorded();
-    let new_cgu = unrecorded && object.name.ends_with(".rcgu.o");
+    let new_unit = unrecorded && bald_rustc_unit_name::is_unit(&object.name);
+    let direct = new_unit && !object.name.ends_with(')');
     let new_member = archive(&object.name, state).is_some() && state.objects[oi].digest == digest;
     let ordered = state.roots.as_ref().unwrap().selection_order.as_ref().unwrap().owners.is_some();
-    let rlib_unit =
-        selection_proven && unrecorded && object.name.ends_with(".rcgu.o)") && archive(&object.name, state).is_some();
-    if (oi as u64) < ceiling || !(rlib_unit || (new_cgu || new_member) && !ordered && !needs_guid_order) {
+    let selected = selection_proven && new_unit && (direct || archive(&object.name, state).is_some());
+    if (oi as u64) < ceiling || !(selected || (direct || new_member) && !ordered && !needs_guid_order) {
         return Err("selected namespace owner is absent".into());
     }
     Ok(())
 }
 /// What `begin` admitted that the patch must still bear out: the codegen
-/// units the selection dropped (each must have left its rebuilt archive),
-/// and whether it took the order of a namespace that is not commutative
-/// from the current selection alone (expansion must prove that selection).
+/// units the selection dropped (each must have left its rebuilt archive or
+/// the command line), and whether it took the order of a namespace that is
+/// not commutative from the current selection alone (expansion must prove
+/// that selection).
 #[derive(Default)]
 pub struct Admitted {
     pub dropped: Vec<usize>,
@@ -360,10 +362,11 @@ fn begin_present(
             return Err("selected member membership changed".into());
         }
         if current_set != prior_set {
-            // rustc repartitioned a rebuilt archive's codegen units after an
-            // edit: the patch adds the new units (unrecorded objects) and
-            // removes those that left their archive (checked once expansion
-            // knows which did). Their order is the current selection's.
+            // rustc repartitioned a crate's codegen units after an edit, those
+            // of a rebuilt archive or the binary's own on the command line:
+            // the patch adds the new units (unrecorded objects) and removes
+            // those that left (checked once expansion knows which did).
+            // Their order is the current selection's.
             let name = |owner: u32| state.objects[owner as usize].name.as_str();
             let added = current_set.difference(&prior_set).copied().collect::<Vec<_>>();
             let removed: Vec<u32> = prior_set.difference(&current_set).copied().collect();
@@ -374,8 +377,10 @@ fn begin_present(
             if let Some(&owner) = added.iter().find(|&&owner| !state.objects[owner as usize].is_unrecorded()) {
                 return Err(format!("selected member membership changed: {} was linked out", name(owner)));
             }
-            if let Some(&owner) = added.iter().chain(&removed).find(|&&owner| !name(owner).ends_with(".rcgu.o)")) {
-                return Err(format!("selected member membership changed: {} is no archive codegen unit", name(owner)));
+            if let Some(&owner) =
+                added.iter().chain(&removed).find(|&&owner| !bald_rustc_unit_name::is_unit(name(owner)))
+            {
+                return Err(format!("selected member membership changed: {} is no codegen unit", name(owner)));
             }
             admitted.dropped.extend(removed.into_iter().map(|owner| owner as usize));
             admitted.needs_current_selection |= !commutative;

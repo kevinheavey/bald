@@ -92,4 +92,31 @@ private theorem correct (xs : List Char) (as : List Atom) : Correct as xs (row x
 theorem accept_iff (as : List Atom) (xs : List Char) :
     accept as xs ↔ Language as xs := first (correct xs as)
 
+/-! Most patterns of a version script are plain names or a prefix with a star. -/
+
+/-- Compare up to the first star, and stop at the first difference. -/
+def acceptPrefix : List Atom → List Char → Bool
+  | [],xs => xs.isEmpty
+  | [.star],_ => true
+  | .star::as,xs => bit (row xs (.star::as))
+  | _::_,[] => false
+  | a::as,c::cs => a.accepts c && acceptPrefix as cs
+
+private theorem prefix_iff (as : List Atom) (xs : List Char) : acceptPrefix as xs ↔ Language as xs := by
+  fun_induction acceptPrefix as xs with
+  | case1 xs => simp [Language]
+  | case2 xs => simp only [Language,ite_true,true_iff]; exact ⟨xs,[],by simp,rfl⟩
+  | case3 as xs _ => exact accept_iff (.star::as) xs
+  | case4 a as no other =>
+    have : a ≠ .star := fun e => by cases as <;> simp_all
+    simp [Language,this]
+  | case5 a as c cs no other ih =>
+    have : a ≠ .star := fun e => by cases as <;> simp_all
+    simp only [Language,this,ite_false,Bool.and_eq_true,ih,List.cons.injEq]
+    exact ⟨fun ⟨h,l⟩ => ⟨c,cs,⟨rfl,rfl⟩,h,l⟩,by rintro ⟨_,_,⟨rfl,rfl⟩,h,l⟩; exact ⟨h,l⟩⟩
+
+@[csimp] theorem accept_prefix : @accept = @acceptPrefix := by
+  funext as xs
+  exact Bool.eq_iff_iff.mpr ((accept_iff as xs).trans (prefix_iff as xs).symm)
+
 end Relr.Dynamic.Script.Glob

@@ -26,8 +26,70 @@ what the program prints. Other links must match byte for byte.
 
 About a quarter of the links are patches. The runs left out `--no-incremental`,
 `-export_dynamic`, order files and changes of the compiler's flags, which make
-every link full. Editing an object with an Objective-C class also links in full,
-as does a program when its dylib changed.
+every link full.
+
+## Dylibs that change
+
+A program holds nothing of a dylib's code or data. When a dylib named on the
+command line changes, the relink compares what a link reads of it: its exports
+and their kinds, its header flags, and every load command that does not just say
+where its own contents lie (`bald-macho-dylib-interface`). If those are equal, the
+dylib is no change to the program. If not, the program links in full.
+
+Text stubs and universal files are not compared: a change of one links in full.
+
+## Edits that still link in full
+
+Editing the body of an Objective-C method is patched, on arm64 and x86-64. These
+edits are not, and for a reason:
+
+- **Fixed runtime arrays.** The Objective-C runtime and dyld walk class,
+  category and initializer lists and selector references to their advertised end.
+  They have no spare room, and a gap would be read as an entry. So a new class,
+  category, method or selector links in full, as does dropping an entry
+  ("a section that keeps no room", "would contain an internal gap").
+- **Several weak copies.** Which copy of a weak name wins depends on the order in
+  which objects load. The state does not record the order of the losing copies,
+  so an edit after which another copy may win links in full.
+- **An import that lost its last use.** The patch takes out its GOT entry and its
+  undefined symbol, and turns its chained-fixup record into a copy of another
+  import's: dyld looks up every record, so the name may be missing at run time.
+  It links in full when a fresh link may treat the library differently (this was
+  the last strong import from it, or the import is weak or found by a flat
+  lookup), when the image also defines the name, and for thread-locals. It also
+  does when an edited object names an imported personality routine, as C++ with a
+  `catch` does: a fresh link may drop that routine too, and only the unwind table
+  tells. With `-dead_strip`, it also does when dead code that the
+  patch keeps still names the import ("is no longer reached").
+- **A dead function that other objects could name.** With `-dead_strip`, a patch
+  refuses when the edit leaves a non-local definition without a use ("is no longer
+  reached"). For one the image exports, a fresh link would export less. An
+  executable does not export Rust's mangled names, so there the dead code would
+  do no harm, and most debug builds of Rust programs that still link in full do so
+  for this. It could be allowed for strong names that no export list, order of
+  weak lookups or trie entry mentions; that has not been shown.
+- **A weak definition that comes or goes in C++.** ("defines weak", "loses its weak
+  export".) A new one needs an export, a weak bind for every use and the image's
+  weak flags, all of which agree with what dyld merges between images. When one
+  goes, other images may still have bound to it. This was not shown right for a
+  patch.
+- **A data pointer to a weak name in a classic image.** ("a changed object's old
+  pointer is weak-bound".) Classic images list these pointers in a weak-bind
+  stream. A patch writes the entries of imported names again, but not those of
+  names the image defines itself. Writing those again too was not tried.
+- **Another command line.** rustc passes the objects by name, so an edit that
+  changes the number of codegen units or drops a library changes it.
+- **An edit too large for its program.** `bald-performance-policy` weighs the
+  changed objects against the whole link ("performance policy"). That is about
+  time, not about what a patch can do. A release build with one codegen unit
+  meets it at every edit; without the limit, most such edits of one program ran
+  out of room in `__unwind_info` instead.
+- **A new output path.** Cargo names a program's file after its dependencies, so
+  adding one starts a new cache. The next edit is patched.
+- **An archive member that comes or goes.** This needs a new selection. An edit
+  that only drops one of several references to a member is patched, also when
+  rustc replaced codegen units: a proof from the link's roots shows that the same
+  members load.
 
 ## What it found
 

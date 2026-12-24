@@ -219,7 +219,7 @@ fn empty_plan(par: &Par, image: &Image<'_>) -> Plan {
     };
     let none = Cursor::new(0, 0, 0).unwrap();
     let mut areas = Areas { code: none, rodata: none, data: none, relro: none, room: 0 };
-    bald_elf_replace_plan::plan(par, image, &[], &mut areas, &options).unwrap_or_else(|_| panic!("empty plan"))
+    bald_elf_replace_plan::plan(par, image, &[], &mut areas, &options, None).unwrap_or_else(|_| panic!("empty plan"))
 }
 
 fn attempt(

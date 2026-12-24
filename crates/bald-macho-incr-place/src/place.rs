@@ -53,6 +53,8 @@ pub struct Mini {
     pub weak_imports: FxHashSet<NameId>,
     /// Source declarations, before dead stripping; true means all are weak.
     pub declared_imports: FxHashMap<NameId, bool>,
+    /// Recorded imports that a full `-dead_strip` link would not bind.
+    pub lost_imports: Vec<usize>,
     /// The weak names a changed object's copy defines, and those of them
     /// the full link made local.
     pub weak_defs: FxHashSet<NameId>,
@@ -509,6 +511,7 @@ pub fn prepare(
     }
     // A patch keeps what the image kept; a fresh link would strip what is
     // no longer reached, and with it exports and binds others can see.
+    let mut lost_imports = Vec::new();
     if split.dead_strip {
         let (exported, unexported) = (
             visibility.0.map(bald_symbol_pattern::bytes::PatternSet::new),
@@ -567,7 +570,7 @@ pub fn prepare(
             resolved: &|object, symbol| global_index(name_of(object, symbol)),
         };
         use bald_macho_incr_stale::{Stale, stale_name};
-        match stale_name(&objects, &symbols_by_atom, &live, &fresh, &outside) {
+        match stale_name(&objects, &symbols_by_atom, &live, &fresh, &outside, &mut lost_imports) {
             Some(Stale::Name(name)) => {
                 return fail(format!("{name} is no longer reached, and a full link strips it with -dead_strip"));
             }
@@ -962,6 +965,7 @@ pub fn prepare(
         return fail("two moved functions are too close for their thunks");
     }
     Ok(Mini {
+        lost_imports,
         dead_strip: split.dead_strip,
         arch,
         objects,

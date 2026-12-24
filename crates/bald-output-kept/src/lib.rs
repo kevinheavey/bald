@@ -197,7 +197,8 @@ fn available_room(layout: &Layout<'_>) -> bald_elf_replace_room::Room {
     let unwind = capacity(b".eh_frame").zip(capacity(b".eh_frame_hdr")).map(|(frame, header)| Unwind { frame, header });
     let relocations = capacity(b".rela.dyn").and_then(std::num::NonZeroU64::new).map(RelaCapacity);
     let packed = capacity(b".relr.dyn").and_then(std::num::NonZeroU64::new).map(RelrCapacity);
-    bald_elf_replace_room::Room { protected: room, unwind, relocations, packed }
+    let arrays = [b".init_array".as_slice(), b".fini_array"].map(|name| capacity(name).unwrap_or_default());
+    bald_elf_replace_room::Room { protected: room, unwind, relocations, packed, arrays }
 }
 
 fn zeroed_placements(

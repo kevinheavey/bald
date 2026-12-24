@@ -82,7 +82,7 @@ theorem loads_grow {ms : List Candidate} (h : search.Loads c ms d) :
     rw [ih]
     cases m with
     | object =>
-      simp only [search,load,split_exact,bind_ok,CoreLink.require_ok,pure,Except.pure,Except.ok.injEq] at loaded
+      simp only [search,load,split_exact,release_exact,bind_ok,CoreLink.require_ok,pure,Except.pure,Except.ok.injEq] at loaded
       obtain ⟨_,_,_,_,_,_,_,_,rfl⟩ := loaded
       rw [List.filterMap_cons_none rfl]
     | shared =>

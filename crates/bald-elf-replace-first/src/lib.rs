@@ -2,6 +2,7 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_room::Room;
 use bald_elf_replace_spans::cursor::Area;
 use bald_elf_replace_state::{Region, State};
+use bald_elf_replace_state_words::Array;
 use bald_elf_types::{PT_LOAD, SHF_ALLOC, SHT_NOBITS, SHT_NULL};
 
 const MIB: u64 = 1 << 20;
@@ -77,6 +78,13 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
         Some(area) => area,
         None => at.take(if packed == 0 { 0 } else { doubled(packed, MIB / 16)? }, 16)?,
     };
+    // An array of initializers with no room can still lose entries, and
+    // have them again.
+    let array = |name: &[u8], capacity: u64| {
+        let area = in_room(image, name, capacity.max(section_size(image, name))).unwrap_or_default();
+        Array { area, origin_size: area.used(), contributions: None }
+    };
+    let arrays = [array(b".init_array", room.arrays[0]), array(b".fini_array", room.arrays[1])];
     // A later dynamic-table rewrite takes room from the constants' tail.
     // Ordinary patches keep the original segment sizes and file geometry.
     let dynamic = [at.take(0, 16)?; bald_elf_replace_dynsym::NAMES.len()];
@@ -108,6 +116,7 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
         eh_frame_hdr,
         rela_dyn,
         relr,
+        arrays,
         dynamic,
         regions: names.into_iter().collect(),
         original_symbols: original_symbols(image),

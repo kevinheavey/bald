@@ -1,10 +1,11 @@
-//! rustc rebuilds a dependency's rlib with its codegen units repartitioned
-//! after an edit: units come and go and functions move between them, every
+//! rustc rebuilds a crate, a dependency's rlib or the binary's own units on
+//! the command line, with its codegen units repartitioned after an edit: units come and go and functions move between them, every
 //! unit's name carries a fresh per-invocation token, and generic instances
 //! are COMDATs that several units define. A patch adds the new units and
 //! removes the gone ones, as a full link would select them.
 use bald_test_support_base::bald_executable;
-use bald_test_support_pe::pe::{P, has, run, tools};
+use bald_test_support_pe::pe::{P, assert_exit_in_prefix, has, run, tools};
+use std::path::PathBuf;
 use std::process::Command;
 
 /// An rlib's codegen units: each (unit, its functions: (name, value, shared)).
@@ -56,6 +57,12 @@ fn archive<'a>(t: &P, krate: &str, token: &str, units: impl IntoIterator<Item = 
 /// An incremental link to `<tag>.exe`, with `<tag>`'s own relink cache: a
 /// fresh tag links in full. Without a PDB, the GUID hashes the selection.
 fn link(t: &P, tag: &str, pdb: bool) -> String {
+    let dep2 = Some(t.path("libdep2.rlib")).filter(|path| path.exists());
+    link_inputs(t, tag, pdb, [t.path("bin.0.rcgu.o"), t.path("libdep.rlib")].into_iter().chain(dep2))
+}
+
+/// `link`, of `inputs` in their order.
+fn link_inputs(t: &P, tag: &str, pdb: bool, inputs: impl IntoIterator<Item = PathBuf>) -> String {
     let mut command = Command::new(bald_executable());
     command
         .args(["--no-fork", "--stats", "/nodefaultlib", "/entry:entry", "/subsystem:console", "/machine:x64"])
@@ -67,9 +74,7 @@ fn link(t: &P, tag: &str, pdb: bool) -> String {
     }
     let output = command
         .arg(format!("/out:{}", t.path(&format!("{tag}.exe")).display()))
-        .arg(t.path("bin.0.rcgu.o"))
-        .arg(t.path("libdep.rlib"))
-        .args(Some(t.path("libdep2.rlib")).filter(|path| path.exists()))
+        .args(inputs)
         .env("BALD_CACHE", t.path(&format!("{tag}.cache")))
         .output()
         .unwrap();
@@ -163,16 +168,20 @@ fn repartition(pdb: bool) {
     }
 }
 
+/// Unit `unit`'s static initializer, a `.CRT$XCU` entry that appends `digit`
+/// to `acc` in `base`.
+fn initializer(unit: &str, base: u32, digit: u32) -> String {
+    format!(
+        ".text\ninit_{unit}: movl acc(%rip), %eax\nimull ${base}, %eax\naddl ${digit}, %eax\nmovl %eax, acc(%rip)\n\
+         ret\n.section .CRT$XCU,\"dr\"\n.quad init_{unit}\n"
+    )
+}
+
 /// A unit of crate `krate` defining `name` (returning `value`, and calling
 /// `calls` first if any) and, with a `digit`, a static initializer appending
 /// it to `acc`, as a `.CRT$XCU` entry.
 fn initialized(name: &str, value: u32, calls: Option<&str>, digit: Option<u32>) -> String {
-    let initializer = digit.map_or(String::new(), |digit| {
-        format!(
-            ".text\ninit_{name}: movl acc(%rip), %eax\nimull $10, %eax\naddl ${digit}, %eax\nmovl %eax, acc(%rip)\n\
-             ret\n.section .CRT$XCU,\"dr\"\n.quad init_{name}\n"
-        )
-    });
+    let initializer = digit.map_or(String::new(), |digit| initializer(name, 10, digit));
     let call = calls.map_or(String::new(), |callee| format!("subq $40, %rsp\ncall {callee}\naddq $40, %rsp\n"));
     function(name, value, false)
         .replace(&format!("{name}: movl ${value}, %eax\n"), &format!("{name}: {call}movl ${value}, %eax\n"))
@@ -297,4 +306,130 @@ fn units_the_reorder_moved_nothing_across_patch_without_selecting_again() {
     dep(2, 10);
     let log = step("fresh3");
     assert!(log.contains("patch-link:"), "{log}");
+}
+
+/// The binary's own units are on the command line, not in an archive. When
+/// an edit moves functions between them, units come and go there, at any
+/// place in the order, and a dependency's may in the same build.
+#[test]
+fn repartitioned_units_on_the_command_line_patch_as_a_full_link_orders_them() {
+    bald_test_support_host_tools::skip_unless!(tools() && has("llvm-ar"));
+    for pdb in [true, false] {
+        repartition_direct(pdb);
+    }
+}
+
+/// A unit's functions, and the digit its static initializer appends, if any.
+type Direct<'a> = (&'a str, &'a [(&'a str, u32, bool)], Option<u32>);
+/// The names' token, the units in order, `f_d`'s unit and value in the rlib, and the exit status.
+type Step<'a> = (&'a str, &'a [Direct<'a>], (&'a str, u32), i32);
+
+fn repartition_direct(pdb: bool) {
+    let t = P::new();
+    // Runs the initializers between its `.CRT$XCA` and `.CRT$XCZ` markers,
+    // which append base-4 digits to `acc`, then returns ten times the sum of
+    // what the functions return, plus `acc`: the exit status shows every
+    // definition the image holds and the initializers' order.
+    let main = ".section .CRT$XCA,\"dr\"\nxc_a: .quad 0\n.section .CRT$XCZ,\"dr\"\nxc_z: .quad 0\n\
+         .data\n.globl acc\nacc: .long 0\n.text\n.globl entry\n\
+         entry: pushq %rbx\npushq %rsi\nsubq $40, %rsp\nleaq xc_a(%rip), %rbx\nleaq xc_z(%rip), %rsi\n\
+         next: addq $8, %rbx\ncmpq %rsi, %rbx\njae done\nmovq (%rbx), %rax\ntestq %rax, %rax\nje next\n\
+         call *%rax\njmp next\n\
+         done: call f_a\nmovl %eax, %ebx\ncall f_b\naddl %eax, %ebx\ncall f_d\n\
+         addl %ebx, %eax\nimull $10, %eax\naddl acc(%rip), %eax\naddq $40, %rsp\npopq %rsi\npopq %rbx\nret\n";
+    let g = ("g", 1, true);
+    // A function of a unit that instantiates `g` adds what `g` returns.
+    let body = |functions: &[(&str, u32, bool)], (name, value, shared): (&str, u32, bool)| {
+        let calls = !shared && functions.contains(&g);
+        let source = function(name, value, shared);
+        if calls { source.replace("movl", "call g\naddl") } else { source }
+    };
+    let steps: &[Step<'_>] = &[
+        (
+            "1111111",
+            &[
+                ("main", &[], None),
+                ("bbbb", &[("f_b", 2, false), g], Some(1)),
+                ("dddd", &[("f_a", 3, false), g], Some(2)),
+            ],
+            ("aaaa", 4),
+            110 + 6,
+        ),
+        // `f_b` moves to a new unit before every other, and its old unit leaves
+        // with its initializer.
+        (
+            "2222222",
+            &[("aaaa", &[("f_b", 5, false), g], None), ("main", &[], None), ("dddd", &[("f_a", 3, false), g], Some(2))],
+            ("aaaa", 4),
+            140 + 2,
+        ),
+        // A new unit comes between the others, and the rlib is repartitioned too.
+        (
+            "3333333",
+            &[
+                ("aaaa", &[("f_b", 5, false), g], None),
+                ("main", &[], None),
+                ("cccc", &[g], None),
+                ("dddd", &[("f_a", 6, false)], Some(2)),
+            ],
+            ("bbbb", 7),
+            190 + 2,
+        ),
+        // The same units again, one edited.
+        (
+            "4444444",
+            &[
+                ("aaaa", &[("f_b", 4, false), g], None),
+                ("main", &[], None),
+                ("cccc", &[g], None),
+                ("dddd", &[("f_a", 6, false)], Some(2)),
+            ],
+            ("bbbb", 7),
+            180 + 2,
+        ),
+        // The first units come back.
+        (
+            "5555555",
+            &[("main", &[], None), ("bbbb", &[("f_b", 2, false), g], None), ("dddd", &[("f_a", 3, false), g], Some(2))],
+            ("aaaa", 4),
+            110 + 2,
+        ),
+        // One unit takes both functions and leaves nothing to the others.
+        (
+            "6666666",
+            &[("main", &[], None), ("eeee", &[("f_a", 9, false), ("f_b", 8, false), g], None)],
+            ("aaaa", 4),
+            230,
+        ),
+    ];
+    for (step, (token, units, (dep, value), expected)) in steps.iter().enumerate() {
+        archive(&t, "dep", token, [(*dep, function("f_d", *value, false))]);
+        let mut inputs = Vec::new();
+        for &(unit, functions, digit) in *units {
+            let file = format!("bin-0123456789abcdef.{unit}.{token}.rcgu.o");
+            let source = if unit == "main" {
+                main.to_owned() + &function("g", 1, true)
+            } else {
+                functions.iter().map(|&f| body(functions, f)).collect::<String>()
+                    + &digit.map_or(String::new(), |digit| initializer(unit, 4, digit))
+            };
+            compile(&t, &file, &source);
+            inputs.push(t.path(&file));
+        }
+        inputs.push(t.path("libdep.rlib"));
+        let log = link_inputs(&t, "warm", pdb, inputs.clone());
+        if step > 0 {
+            assert!(log.contains("patch-link:"), "pdb={pdb} step {step}: {log}");
+        }
+        if !pdb {
+            let fresh = format!("fresh{step}");
+            link_inputs(&t, &fresh, pdb, inputs.clone());
+            assert_eq!(guid(&t, "warm"), guid(&t, &fresh), "step {step}: {log}");
+        }
+        assert_exit_in_prefix(&t.path("warm.exe"), &t.path("wineprefix"), *expected);
+        // rustc deletes a build's objects before the next.
+        for input in &inputs {
+            std::fs::remove_file(input).unwrap();
+        }
+    }
 }

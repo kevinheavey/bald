@@ -171,6 +171,12 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   unselected file or member defines (`Passed`). On 2026-12-23, 1,600 random
   links with weak and COMDAT copies of six names, archives and groups gave the same winners
   in Bald and GNU ld, or were refused by GNU ld for this reason alone.
+* A strong definition of `f` in an archive can come behind a weak one and before a COMMON one, in members that other
+  names load. GNU ld skips the strong one, because `f` was defined when it passed, and so does Bald. The reference
+  keeps no such record and loads it. It also searches an archive again where GNU ld does not
+  ([stream 115](lean-linker-roadmap.md)). `Asks` leaves out links that select all three kinds (`Overtaken`) until the
+  reference follows GNU ld. On 2026-12-24, 30 of about 8,700 random links with many such names
+  loaded different members in the reference, Bald and GNU ld, and all 30 were of this kind.
 * Nested groups are left out (`Flat`). Bald joins a group to the one around it, both
   on the command line and in a library script.
 * Sections of one [output section](../verification/LinkReferenceNamed.lean), such as

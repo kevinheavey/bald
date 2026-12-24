@@ -434,6 +434,14 @@ impl Scratch {
     /// Links with bald's cache in `label.cache`, then again uncached; both
     /// outputs must match. Returns the cached output and its `--stats` log.
     pub fn warm(&self, objects: &[PathBuf], flags: &[&str], label: &str) -> (PathBuf, String) {
+        let (out, fresh, log) = self.warm_and_fresh(objects, flags, label);
+        assert!(std::fs::read(&out).unwrap() == std::fs::read(&fresh).unwrap(), "{log}");
+        (out, log)
+    }
+
+    /// The outputs of a link with bald's cache in `label.cache` and of one
+    /// without, and the cached link's `--stats` log.
+    pub fn warm_and_fresh(&self, objects: &[PathBuf], flags: &[&str], label: &str) -> (PathBuf, PathBuf, String) {
         let out = self.path(&format!("{label}.wasm"));
         let fresh = self.path("scratch").join(format!("{label}.wasm"));
         std::fs::create_dir_all(fresh.parent().unwrap()).unwrap();
@@ -448,10 +456,14 @@ impl Scratch {
                 log = stderr;
             }
         }
-        assert!(std::fs::read(&out).unwrap() == std::fs::read(&fresh).unwrap(), "{log}");
-        (out, log)
+        (out, fresh, log)
     }
 }
+
+/// An unused `--wrap`, with which bald never re-places objects: a test of the
+/// in-place patches or of a full link's layout keeps to those two routes,
+/// whose images are a fresh link's byte for byte.
+pub const NO_REPLACE: &str = "--wrap=no_symbol_has_this_name";
 
 /// Instantiates `path` with `imports` (JS) under Node and returns the JSON
 /// value of `expression`, which sees the module as `m` and exports as `e`.

@@ -173,8 +173,8 @@ pub type Imports<'a> = (&'a [Vec<u8>], &'a [Vec<u8>], &'a [Vec<u8>]);
 /// uses is left out. A name such a section of a changed object used before
 /// the edit and none uses now has lost a use: an import of the image's
 /// (without those the patch takes out already, `gone`) then stays for an
-/// unchanged object's kept section, goes if an earlier patch added it
-/// (`removable`), and takes a full link otherwise; and what an unchanged
+/// unchanged object's kept section, goes if a patch can take it out
+/// (`bald_elf_replace_unbind::removable`), and takes a full link otherwise; and what an unchanged
 /// object defines takes a full link unless another kept section uses it,
 /// for a full link may drop it, with what only it uses. Any import that
 /// goes while a section only the patch keeps uses it takes a full link.
@@ -184,7 +184,7 @@ pub fn settle(
     changed: &[Changed<'_>],
     shelf: &Shelf<'_, '_, '_>,
     (kept, reach): (&bald_elf_replace_resolve_kept::Names<'_>, Option<&bald_elf_replace_reach::Reach>),
-    (added, removable, gone): Imports<'_>,
+    (added, patched, gone): Imports<'_>,
 ) -> Result<Settled, String> {
     if kept.thread_local {
         return Err("thread-local data nothing uses any more shapes each thread's block".into());
@@ -373,16 +373,25 @@ pub fn settle(
     let live = shelf.live_users(par, &asked, users).ok_or("the sections that still use a name are not told")?;
     // A full link drops what defines the others, and what only that keeps.
     let unused = defined.into_iter().filter(|name| !live.contains(name)).collect();
-    let mut relay = bald_elf_replace_drops::harmless(par, image, shelf, unused, (&bound, used), users)?;
+    let goes = |name: &[u8]| bald_elf_replace_unbind::removable(par, image, patched, name);
+    let (again, names, unimported) =
+        bald_elf_replace_drops::harmless(par, image, shelf, unused, (&bound, used), users, &goes)?;
+    let mut relay = (again, names);
     if incomplete.get() {
         return Err("could not finish tracing the callers of a section".into());
     }
     relay.1.extend(own_defined.into_iter().filter(|name| !live.contains(name)));
-    let lost: Vec<Vec<u8>> = unsure.into_iter().filter(|name| !either(&|name| live.contains(name), name)).collect();
+    let mut lost: Vec<Vec<u8>> = unsure.into_iter().filter(|name| !either(&|name| live.contains(name), name)).collect();
     lost.iter().try_for_each(stays)?;
-    if let Some(name) = lost.iter().find(|name| !removable.contains(name)) {
+    if let Some(name) = lost.iter().find(|name| !goes(name)) {
         let name = String::from_utf8_lossy(name);
         return Err(format!("{name} loses its last use in a section the link keeps"));
+    }
+    for name in unimported {
+        if !gone.contains(&name) && !lost.contains(&name) {
+            stays(&name)?;
+            lost.push(name);
+        }
     }
     Ok(Settled { dead, lost, used: used_by, relay })
 }

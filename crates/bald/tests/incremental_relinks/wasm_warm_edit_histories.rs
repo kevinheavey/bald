@@ -1,6 +1,9 @@
 //! Warm Wasm relinks across edit histories, each matching an uncached link.
 
-use bald_test_support_wasm_objects::{I32_RESULT, Import, Linker, Object, Scratch, blob, execute, relocate, traps, u};
+use crate::wasm_relinked::Relinked;
+use bald_test_support_wasm_objects::{
+    I32_RESULT, Import, Linker, NO_REPLACE, Object, Scratch, blob, execute, relocate, traps, u,
+};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -21,14 +24,18 @@ fn pooled_string_owners_survive_edits_removals_and_archives() {
         ["prefixsuffix", "prefixsuffix", "suffix"],
     ];
     for shared in [false, true] {
-        for archive in [false, true] {
+        for (archive, replace) in [(false, false), (true, false), (false, true), (true, true)] {
             let cc: &[&str] = if shared { &["-matomics", "-mbulk-memory"] } else { &[] };
             let mut flags =
                 vec!["--incremental", "-O2", "--export=a", "--export=b", "--export=c", "--export=d", "--export=e"];
             if shared {
                 flags.extend(["--shared-memory", "--max-memory=262144"]);
             }
-            let label = format!("pool-{shared}-{archive}");
+            if !replace {
+                flags.push(NO_REPLACE);
+            }
+            let mut relinked = Relinked::default();
+            let label = format!("pool-{shared}-{archive}-{replace}");
             for (step, strings) in states.iter().enumerate() {
                 let context = format!("shared {shared}, archive {archive}, step {step}");
                 let mut objects: Vec<_> = ["a", "b", "c"]
@@ -41,7 +48,8 @@ fn pooled_string_owners_survive_edits_removals_and_archives() {
                 if archive {
                     objects = vec![t.archive("strings.a", &objects)];
                 }
-                let (out, log) = t.warm(&objects, &flags, &label);
+                let (out, fresh, log) = t.warm_and_fresh(&objects, &flags, &label);
+                relinked.check(&out, &fresh, &log, STRINGS);
                 let expected = serde_json::json!([strings[0], strings[1], strings[2], "suffix", ""]);
                 assert_eq!(execute(&out, STRINGS, "{}"), expected, "{context}: {log}");
                 if step == 0 {
@@ -52,6 +60,8 @@ fn pooled_string_owners_survive_edits_removals_and_archives() {
                 let reference = t.link_with(Linker::Lld, &objects, &reference_flags, "reference.wasm");
                 assert_eq!(execute(&reference, STRINGS, "{}"), expected, "{context}: wasm-ld");
             }
+            // Shared memory is never re-placed.
+            assert_eq!(relinked.replaced > 0, replace && !shared, "shared {shared}, archive {archive}");
             flags.retain(|f| *f != "--export=b");
             let objects: Vec<_> = ["a", "c", "d", "e"].iter().map(|n| t.path(&format!("{n}.o"))).collect();
             let (out, _) = t.warm(&objects, &flags, &label);

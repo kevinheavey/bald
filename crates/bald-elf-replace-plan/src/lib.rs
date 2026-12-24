@@ -1,3 +1,4 @@
+use bald_elf_replace_arrays as arrays;
 use bald_elf_replace_copies::{Incumbent, LinkOrder, ObjectIndex, Told};
 use bald_elf_replace_eh::Selected;
 use bald_elf_replace_image::Image;
@@ -5,8 +6,7 @@ use bald_elf_replace_object::Object;
 use bald_elf_replace_plan_definitions::Definitions;
 use bald_elf_replace_refused::{Movement, Refused};
 use bald_elf_replace_reloc::Target;
-use bald_elf_replace_spans::Spans;
-use bald_elf_replace_spans::cursor::Cursor;
+use bald_elf_replace_spans::{Spans, cursor::Cursor};
 use bald_elf_types::{
     SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_GNU_UNIQUE, STB_WEAK, STT_GNU_IFUNC,
 };
@@ -34,6 +34,9 @@ pub struct Old {
     pub debug: Vec<(Vec<u8>, u64, u64)>,
     /// Unchanged objects' existing sections; patches only add sections to them.
     pub present: Option<FxHashMap<usize, u64>>,
+    /// `present` names every zero-filled section of it that the image has. Without
+    /// this the image may hold one it does not name, which a patch must not add again.
+    pub zeroed: bool,
     /// Zero-filled TLS ranges in the template, possibly sharing other sections' addresses.
     pub tls: Vec<(u64, u64)>,
     /// Where it has entries in an initializer array that a priority, or a
@@ -47,9 +50,8 @@ pub struct Old {
     pub tls_read: Option<Vec<bald_elf_replace_tls::Used>>,
     /// Its loaded note sections' hash, likewise.
     pub notes: Option<u64>,
-    /// For an object laid out again though nothing in it changed: where
-    /// each of its sections is, by index. One whose place in the image is
-    /// its meaning is written there again.
+    /// For an object laid out again though nothing in it changed: where each of its sections is, by index. One whose
+    /// place in the image is its meaning is written there again.
     pub was: Option<FxHashMap<usize, u64>>,
     /// The loaded ranges of its sections that other sections were folded
     /// into: they are not among `ranges`, and stay as they are.
@@ -57,12 +59,10 @@ pub struct Old {
     /// For an unchanged object: its sections that were folded into
     /// another's, each with that one's address. They stay folded.
     pub folded: FxHashMap<usize, u64>,
-    /// For an unchanged object: its sections the link's relaxation made
-    /// shorter than a patch lays them out.
+    /// For an unchanged object: its sections the link's relaxation made shorter than a patch lays them out.
     pub shrunk: Vec<usize>,
-    /// For an object laid out whole: the signatures of its COMDAT groups
-    /// whose kept copy is an unchanged, earlier object's
-    /// (`bald_elf_replace_winners::settle`); none until that is asked.
+    /// For an object laid out whole: the signatures of its COMDAT groups whose kept copy is an unchanged, earlier
+    /// object's (`bald_elf_replace_winners::settle`); none until that is asked.
     pub beaten: Option<FxHashSet<Vec<u8>>>,
     /// The names of `beaten` groups whose copy here comes before the image's
     /// and is the same (`bald_elf_replace_state::Object::ahead`).
@@ -117,9 +117,8 @@ pub struct Options<'a> {
     pub gc: bool,
     pub relax: bool,
     pub lld: bool,
-    /// When the patch rebuilds the dynamic symbol table for the names the
-    /// changed objects define more or fewer: the ones it adds, which section
-    /// GC keeps as it keeps every export.
+    /// When the patch rebuilds the dynamic symbol table for the names the changed objects define more or fewer: the
+    /// ones it adds, which section GC keeps as it keeps every export.
     pub exports: Option<&'a FxHashSet<Vec<u8>>>,
     /// An object's sections are in the image in the order it has them: the
     /// link neither sorts nor shuffles them.
@@ -128,9 +127,8 @@ pub struct Options<'a> {
     pub imports: Vec<(Vec<u8>, bald_elf_replace_image::Import)>,
     /// Globals the changed objects may stop defining: nothing else uses them.
     pub unused: &'a FxHashSet<Vec<u8>>,
-    /// The output is a shared library: its default-visibility exports may
-    /// be defined by whatever is loaded before it. With the names the
-    /// patch newly exports, as it numbers them.
+    /// The output is a shared library: its default-visibility exports may be defined by whatever is loaded before it.
+    /// With the names the patch newly exports, as it numbers them.
     pub shared: Option<Vec<(Vec<u8>, bald_elf_replace_image::Import)>>,
     /// Names at addresses folding made other sections' too whose
     /// definitions are known to differ from what is there: they move.
@@ -140,9 +138,8 @@ pub struct Options<'a> {
     /// it: comparable only with another such place.
     pub recorded_order: &'a (dyn Fn(ObjectIndex) -> Option<u64> + Sync),
     pub promotions: &'a [Vec<u8>],
-    /// Set to lay the thread-local template out afresh: each object's place
-    /// in the link's order, for those that have thread-local data. Every
-    /// object of the link that has or reads such data is among `objects`.
+    /// Set to lay the thread-local template out afresh: each object's place in the link's order, for those that have
+    /// thread-local data. Every object of the link that has or reads such data is among `objects`.
     pub template: Option<Vec<Option<u64>>>,
     /// The ends of the text, data and BSS ranges that the image exports, in
     /// order: whatever reads them misses code or data placed past them.
@@ -189,9 +186,8 @@ pub struct Laid {
     pub targets: Vec<Option<Target>>,
     /// A present section may have no selected records.
     pub eh: Option<UnwindSection>,
-    /// Sections at an address folding made other sections' too, taken to be
-    /// what they were: nothing is written there, and the patch holds only
-    /// if their bytes, relocated, are the image's.
+    /// Sections at an address folding made other sections' too, taken to be what they were: nothing is written there,
+    /// and the patch holds only if their bytes, relocated, are the image's.
     pub verify: Vec<usize>,
 }
 /// A GOT slot a patch adds, and what it holds.
@@ -209,6 +205,8 @@ pub struct Plan {
     /// A pinned name changed objects: later edits must prove storage ownership.
     pub shared_ownership: bool,
     pub objects: Vec<Laid>,
+    /// The arrays of initializers the patch lays out again.
+    pub arrays: Vec<arrays::Relaid>,
     /// `jmp rel32`s at pinned addresses whose functions moved: (at, to).
     pub thunks: Vec<(u64, u64)>,
     /// `jmp *slot(%rip)` stubs for direct calls to imports: (at, slot).
@@ -252,6 +250,7 @@ pub fn plan(
     objects: &[(&Object<'_>, &Old)],
     areas: &mut Areas,
     options: &Options,
+    initializers: Option<&arrays::Source<'_>>,
 ) -> Result<Plan, Refused> {
     // Patches recognize only exact .eh_frame, unlike full links.
     for (object, old) in objects {
@@ -412,22 +411,16 @@ pub fn plan(
         let kept: Kept<'_> = (&|i: usize| !discarded[i], options.several);
         for (i, section) in image.elf.sections.iter().enumerate() {
             // One that is not loaded has no address: `.symtab`'s size would
-            // be taken for the end of a range from 0.
-            if section.flags & bald_elf_types::SHF_ALLOC == 0 {
+            // be taken for the end of a range from 0. `arrays` lays its out again.
+            if section.flags & bald_elf_types::SHF_ALLOC == 0 || arrays::SECTIONS.contains(&section.kind) {
                 continue;
             }
             let name = image.elf.section_name(i).unwrap_or_default();
-            let identifier = bald_elf_types::is_c_identifier(name);
-            let ordered = matches!(
-                section.kind,
-                bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY | bald_elf_types::SHT_PREINIT_ARRAY
-            ) || name.starts_with(b".ctors")
-                || name.starts_with(b".dtors")
-                || name.starts_with(b".init")
-                || name.starts_with(b".fini")
-                || section.kind == SHT_NOTE
-                || section.flags & bald_elf_types::SHF_LINK_ORDER != 0;
-            if (ordered || identifier || bald_elf_replace_elf::custom::is_custom(name, section.flags))
+            let ordered = matches!(section.kind, bald_elf_types::SHT_PREINIT_ARRAY | SHT_NOTE)
+                || [".ctors", ".dtors", ".init", ".fini"].iter().any(|prefix| name.starts_with(prefix.as_bytes()))
+                || section.flags & bald_elf_types::SHF_LINK_ORDER != 0
+                || bald_elf_types::is_c_identifier(name);
+            if (ordered || bald_elf_replace_elf::custom::is_custom(name, section.flags))
                 && old.was.is_none()
                 && slots(image, object, old, section.kind, kept).is_empty()
                 && old.replaced().iter().any(|&(at, size, _)| {
@@ -501,6 +494,7 @@ pub fn plan(
         gnu_calls: Vec::new(),
         gnu_called: Vec::new(),
         objects: Vec::new(),
+        arrays: Vec::new(),
         thunks: Vec::new(),
         stubs: Vec::new(),
         slots: Vec::new(),
@@ -543,6 +537,10 @@ pub fn plan(
         )?);
     }
     let lives = liveness(par, objects, discarded_sections, &definitions, options, image)?;
+    let owners = objects.iter().zip(&lives).map(|(&(object, old), (live, _))| {
+        arrays::Owner::new(object, (old.replaced(), &old.prioritized), [&old.was, &old.present], live)
+    });
+    plan.arrays = arrays::relay(par, image, owners.collect(), initializers)?;
     let mut reused = bald_elf_replace_spans::Taken::default();
     if let Some(order) = &options.template {
         template(image, objects, order, &lives, areas, &mut plan, options.lld)?;
@@ -579,7 +577,7 @@ pub fn plan(
     let reused = reused.holds();
     for (_, old) in objects {
         for &(start, size, executable) in old.replaced() {
-            if !reused(start, size) {
+            if !reused(start, size) && !arrays::holds(&plan.arrays, start) {
                 if executable && bald_elf_replace_notes::runs_into(&image.elf, start) {
                     return Err("the code before a moved function runs on into it".into());
                 }
@@ -797,7 +795,7 @@ fn lay_out(
     for i in 0..sections {
         // What an unchanged object has in the image stays as it is.
         if let Some(&at) = old.present.as_ref().and_then(|p| p.get(&i)) {
-            address[i] = Some(at);
+            address[i] = Some(arrays::now(&plan.arrays, at));
             live[i] = false;
             continue;
         }
@@ -841,7 +839,8 @@ fn lay_out(
         // So does a section others were folded into: the bytes are theirs.
         let held = |at: u64| old.held.iter().any(|&(start, size)| start <= at && at - start < size.max(1));
         let named = identifier || bald_elf_replace_elf::custom::is_custom(name, section.flags);
-        if let Some(at) = was.filter(|&at| arrayed || object.ordered(i) || named || held(at)) {
+        let relaid = arrays::placed(&plan.arrays, k, i);
+        if let Some(at) = relaid.or(was.filter(|&at| arrayed || object.ordered(i) || named || held(at))) {
             address[i] = Some(at);
             reused.push((at, section.size));
             continue;
@@ -860,7 +859,8 @@ fn lay_out(
             ));
         }
         let zeroed = section.kind == SHT_NOBITS || object.section_name(i).starts_with(b".bss");
-        if old.present.is_some() && section.flags & SHF_WRITE != 0 && zeroed {
+        let told = old.zeroed && section.kind == SHT_NOBITS && section.size != 0;
+        if old.present.is_some() && section.flags & SHF_WRITE != 0 && zeroed && !told {
             return Err(format!(
                 "an unchanged object's writable data would be added: {}",
                 String::from_utf8_lossy(object.section_name(i))

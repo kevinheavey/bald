@@ -842,10 +842,11 @@ seed, `BALD_RELINK_FUZZ_STEPS=300`.
 
 WebAssembly's tests, in `crates/bald-test-support-relink-wasm`, compile the
 programs as C++ and link a static, shared, position-independent, threaded and
-wasm64 module, and one whose objects are named as rustc's codegen units
-(`*.rcgu.o`). The last takes re-placing patches as well as in-place ones, and the
-`rust` variant takes more of them: its units have no COMDATs, weak symbols or
-constructors, which make most edits link in full.
+wasm64 module. The `roomy` and `units` variants always keep the room that a
+re-placing patch needs, so they take those as well as in-place ones; the objects of `units`
+are named as rustc's codegen units (`*.rcgu.o`). The `plain` and `rust`
+variants are the same without COMDATs, weak symbols or constructors, which
+make most edits link in full.
 Re-placed modules are compared by what the program returns and exports rather
 than byte for byte.
 

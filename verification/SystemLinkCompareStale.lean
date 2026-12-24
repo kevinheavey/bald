@@ -102,6 +102,17 @@ def tableStart (name : String) : Option (String × Bool) :=
   | some s => some (s.toString,true)
   | none => (name.dropPrefix? "__stop_").map fun s => (s.toString,false)
 
+/-- The output section of this name. LLD joins sections by name alone, also those that our own plan keeps apart
+because only some of them are writable. -/
+def gathered (x : Image) (name : String) : Option OutputSection := do
+  let first ← x.layout.sections[← x.layout.at_[name]?]?
+  let all := x.layout.sections.toList.filter (·.name == name)
+  if !x.plan.options.lazy || all.length == 1 then return first
+  guard (all.all fun s => s.made.isEmpty && s.data.isEmpty)
+  let order := (all.flatMap fun s => s.pieces.toList.map (·.1)).mergeSort
+  let spans := CoreLink.Layout.place 0 (order.map fun i => (x.plan.atoms[i]!.data.size,x.plan.atoms[i]!.data.align))
+  return {first with pieces := (order.zipWith (fun i span => (i,span.1)) spans).toArray, size := CoreLink.Layout.stop 0 spans}
+
 /-- Compare the address of a name that the linker defines. The names around a
 section also say where its input sections are. A program can walk such a
 section, so all of it has to be there. In a static program that includes the arrays,
@@ -111,7 +122,7 @@ def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false
   let expect := fun ok => require ok s!"reference to `{name}' differs"
   if (scripted x name).isSome then return landmark x name a
   let within := fun (name : String) (start : Nat) => ((do
-    let s := l.sections[← l.at_[name]?]!
+    let s ← gathered x name
     guard (s.made.isEmpty && s.data.isEmpty)
     -- Linkers join the entries of merged sections, and TLS has other addresses.
     return (s.pieces.toList.filter fun (i,_) =>
@@ -119,8 +130,9 @@ def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false
       d.flags &&& 0x10 == 0 && !d.tls).map fun (i,off) => (i,start+off)) : Option (List (Nat × Nat))).getD []
   let table := fun (part : String) (start : Bool) => do
     if start then return within part a
-    expect (l.size part ≤ a)
-    return within part (a-l.size part)
+    let size := ((gathered x part).map (·.size)).getD 0
+    expect (size ≤ a)
+    return within part (a-size)
   if let some (part,start) := tableStart name then return ← table part start
   for (array,start,size) in arrays do
     -- Without the array, any two equal places will do.

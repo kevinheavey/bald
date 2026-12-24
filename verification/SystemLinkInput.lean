@@ -1,6 +1,7 @@
 import SystemLinkRules
 import LinkProperty
 import RelrObjects
+import LinkCrel
 import RelrNumber
 
 /-! Relocatable objects and shared libraries as the linker sees them.
@@ -130,11 +131,26 @@ def relocTables (f : FileInfo) : Std.HashMap Nat (Array Section) :=
   f.sections.foldl (init := {}) fun m t =>
     if t.relocations then m.alter t.info fun ts => some ((ts.getD #[]).push t) else m
 
+/-- A record of a compact table, which Clang writes with `--crel`. -/
+def Reloc.ofCrel (x : LinkCrel.Record) : Reloc := {offset := x.offset, code := x.code, symbol := x.symbol, addend := CoreLink.signed 8 x.addend}
+
+/-- Read a compact table. -/
+def readCrel (m : Machine) (b : ByteArray) (f : FileInfo) (t : Section) : Result (List Reloc) := do
+  require (m == .x86 && t.link == f.table) "unsupported compact relocations"
+  let table ← LinkCrel.decode (b.extract t.start (t.start+t.size))
+  require table.hasAddends "unsupported compact relocations without addends"
+  table.rows.mapM fun x => do
+    require (x.symbol < f.symbols.size || x.code == 0) "invalid relocation symbol"
+    return .ofCrel x
+
 def readRelocs (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Array Section) (s : Section) : Result (Array Reloc) := do
   let form := m.format
   let mut out := #[]
   let row := m.relocation
   for t in tables do
+    if t.kind == crelKind then
+      out := out ++ ((← readCrel m b f t).filter (·.code != 0)).toArray
+      continue
     require (t.kind == (if m.inPlace then 9 else 4) && t.stride == row && t.size % row == 0 && t.link == f.table)
       s!"expected {if m.inPlace then "REL" else "RELA"} relocations"
     for i in [:t.size/row] do

@@ -26,6 +26,8 @@ structure Options where
   compress : Bool := false
   buildId : Option BuildId := none
   wrap : List Name := []
+  /-- Also wrap references in the file that defines the name, as LLD does. -/
+  wrapOwn : Bool := false
   /-- Archive names without a directory, or `ALL`. -/
   excludeLibs : List String := []
   /-- The file for the link map. `-` stands for standard output. -/

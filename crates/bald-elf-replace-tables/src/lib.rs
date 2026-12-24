@@ -40,13 +40,16 @@ pub fn rewrite(
         align: 4,
     };
     writes.put(segment_at(image, index), hdr.encode().to_vec());
+    let (entries, arrays) = bald_elf_replace_arrays::commit(par, image, state, &plan.arrays, writes)?;
+    let dynamic_relas = [dynamic_relas, &entries].concat();
     // The words that are `repointed` have new entries, as what is laid out again has.
     let renewed: Vec<_> = objects.iter().copied().chain(objects.first().map(|o| (o.0, repointed))).collect();
     let (rela_dyn, relr) =
-        rela_dyn(par, image, state, &renewed, (plan, dynamic_relas), (exports, packs_relative), writes)?;
+        rela_dyn(par, image, state, &renewed, (plan, &dynamic_relas), (exports, packs_relative), writes)?;
     // A thread-local template laid out afresh: the loader's segment, and
     // the two sections that are its parts.
     let mut moved = exports.map(|e| e.sections.clone()).unwrap_or_default();
+    moved.extend(arrays);
     if let Some(template) = plan.template {
         let index = (0..image.elf.segments.len()).find(|&i| image.elf.segments[i].kind == bald_elf_types::PT_TLS);
         let index = index.ok_or("the image has no thread-local segment")?;
@@ -83,11 +86,8 @@ pub fn rewrite(
         // The segments are laid out on the image's own page size, which an
         // AArch64 loader may hold them to.
         let pages = image.elf.segments.iter().filter(|s| s.kind == PT_LOAD).map(|s| s.align).max();
-        let align = if image.machine == Some(bald_elf_replace_arch::Machine::X86_64) {
-            0x1000
-        } else {
-            pages.unwrap_or(0).max(0x1000)
-        };
+        let x86_64 = image.machine == Some(bald_elf_replace_arch::Machine::X86_64);
+        let align = if x86_64 { 0x1000 } else { pages.unwrap_or(0).max(0x1000) };
         let spare = image.spare_segments();
         for (n, (area, flags)) in
             [(state.code, PF_R | PF_X), (state.rodata, PF_R), (state.data, PF_R | PF_W)].into_iter().enumerate()
@@ -134,7 +134,7 @@ fn rela_dyn(
         Ok(())
     };
     let old = replaced::<false>(objects);
-    let in_old = |address: u64| old.contains(address);
+    let in_old = |address: u64| old.contains(address) || bald_elf_replace_arrays::gone(&plan.arrays, address);
     // The relative ones a link packs are in a table of their own.
     let relative = image.machine.ok_or("the image's machine is not re-placed")?.kinds().relative;
     let (new, relr) =
@@ -231,10 +231,10 @@ fn rela_dyn(
     // A slot that bound an export the patch removes goes with it: nothing
     // refers to the name any more.
     let removed =
-        |sym: u32| renumbered.and_then(|index| index.get(sym as usize).copied()) == Some(bald_elf_replace_dynsym::GONE);
+        |sym: u32| renumbered.and_then(|index| index.get(sym as usize).copied()) == Some(bald_elf_replace_unbind::GONE);
     records.retain(|record| !removed(record.sym));
     for record in records.iter_mut().filter(|_| renumbered.is_some()) {
-        record.sym = bald_elf_replace_dynsym::renumbered(renumbered.unwrap_or_default(), record.sym)?;
+        record.sym = bald_elf_replace_unbind::renumbered(renumbered.unwrap_or_default(), record.sym)?;
     }
     let ordered = Ordered::new(&mut records, kinds.relative);
     let bytes = encode(par, ordered.records);

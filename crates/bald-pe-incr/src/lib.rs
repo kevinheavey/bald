@@ -128,10 +128,9 @@ fn once<'d, D: AsRef<[u8]>>(
         bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
     let (mut found, archives, gone, selection_proven, moved) =
         expand::changed_objects(par, &state, changed, source.selected.as_ref(), (&source.proved, source.budget))?;
-    // A unit the selection dropped must have left its archive, which the
-    // patch removes; one still there but unselected would stay linked.
-    if !admitted.dropped.iter().all(|owner| gone.contains(owner)) {
-        return Err(Miss::proof("a codegen unit left the selection but not its archive".into(), Vec::new()));
+    // A unit the selection dropped though its archive still has it would stay linked.
+    if !admitted.dropped.iter().all(|owner| gone.contains(owner) || removed.contains(&state.objects[*owner].name)) {
+        return Err(Miss::proof("a codegen unit left the selection but not the link's inputs".into(), Vec::new()));
     }
     if admitted.needs_current_selection && !selection_proven {
         return Err(Miss::proof("a reordered namespace needs a current selection".into(), Vec::new()));
@@ -390,10 +389,11 @@ fn once<'d, D: AsRef<[u8]>>(
             state.moved.insert(key, pin);
         }
     }
-    // A current, proven selection orders the new objects as a full link
-    // does, and the GUID is hashed in that order (`guid::hashed`).
+    // A current, proven selection orders the new objects as a full link does, and
+    // the GUID is hashed in that order (`guid::hashed`): a retry may have one.
     if needs_guid_order && state.objects.len() > known && !selection_proven {
-        return Err(Miss::proof("a new object changes the build ID a full link hashes".into(), cold));
+        let cause = bald_relink_reason::Cause::ArchiveSelectionChanged;
+        return Err(Miss { cause, ..Miss::proof("a new object changes the build ID a full link hashes".into(), cold) });
     }
     bald_pe_incr_pull_source::keeps_linker_names(&state, &objects)?;
     let mut binding_plan =

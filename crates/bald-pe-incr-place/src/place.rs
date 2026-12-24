@@ -329,7 +329,7 @@ pub fn place(
     {
         return Err(format!("{} defines the entry point the image lacks", object.name).into());
     }
-    let born = state.objects[oi].is_unrecorded() && object.name.ends_with(".rcgu.o)");
+    let born = state.objects[oi].is_unrecorded() && bald_rustc_unit_name::is_unit(&object.name);
     let keep =
         bald_pe_incr_select::selection(par, (object, born), &roles, &keys, &old, &own, state, Some(&leader_keys))?;
     if let Some(name) =

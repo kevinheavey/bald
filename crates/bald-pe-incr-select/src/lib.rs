@@ -20,8 +20,8 @@ fn skipped(object: &CoffObject<'_>, si: usize) -> bool {
 
 /// Whether the section at `si` goes in this link: `Some(true)` placed,
 /// `Some(false)` a COMDAT another object provides, `None` not linked.
-/// `born`: the object is a codegen unit a rebuilt rlib gained, whose names
-/// moved to it from units that left (it has no previous sections).
+/// `born`: the object is a codegen unit a rebuilt crate gained, whose names
+/// moved to it from units that changed or left (it has no previous sections).
 #[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's facts")]
 pub fn selection(
     par: &bald_par::Par,
@@ -59,7 +59,7 @@ pub fn selection(
         }
         // Becoming a unique COMDAT changes duplicate policy. Revalidate even
         // if the definition's canonical entry is now a thunk to a moved body.
-        // A new rustc unit's unique function moved from a unit that left,
+        // A new rustc unit's unique function moved from another unit,
         // where it was unique too: rustc makes only unique and ANY COMDATs,
         // and the name was no ANY one. So is a name this patch moved here
         // from an object that gave it up (`State::moved`), among loose
