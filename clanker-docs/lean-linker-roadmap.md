@@ -2020,7 +2020,7 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - The table of the GOT has exactly the words that the files ask for, one slot for each, in order and without gaps or overlap.
 - An import has the bit of a use if and only if some file uses it so, and the slot that it gets serves all its uses. It enters the tables that its
   slot needs.
-- Two IFUNC names whose addresses are used get two slots (`split_direct_slots`).
+- Each IFUNC that is used has a slot. GNU names with one resolver share it, until `split_direct_slots` separates names whose addresses are used.
 
 **Assumed**
 - `classify` maps `outcome` over the imports in parallel, and `collect` calls the functions above for each file in turn. Both are not translated yet.
@@ -2028,7 +2028,7 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - The flags of the globals cover all of them (`flagged` in `merged`).
 
 **Next**
-1. The rest of the table of IFUNCs (`canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
+1. The rest of the table of IFUNCs (`resolver_place`, `canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
 2. The sizes of the sections, the places of copies, and which words the loader fills (`base_relative_site`, `symbolic_word_gidx`, `irelative_site`).
 3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
 

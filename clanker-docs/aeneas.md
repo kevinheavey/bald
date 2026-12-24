@@ -535,9 +535,10 @@ The suite replaced 379 Kani harnesses:
   - [GotMerge](../verification/aeneas/GotMerge.lean): `got::merge` leaves the table of the GOT with the old demands and those of the file, whichever of
     its three ways it takes. It leaves out only IFUNCs that have a slot of their own. [GotRows](../verification/aeneas/GotRows.lean) says what the table
     holds: one slot for each key, in the order of first use, and `get` finds it.
+  - [IfuncPlaces](../verification/aeneas/IfuncPlaces.lean): `add_targets` gives each IFUNC that the files use a slot, and in GNU mode two global names have
+    the same slot if their resolvers have one place. It takes the place as an assumption (`resolver_place`), since Aeneas rejects the loop over aliases.
   - [IfuncSlots](../verification/aeneas/IfuncSlots.lean): after `split_direct_slots`, two IFUNC names whose addresses are used have two slots, each slot
-    still has a name of its own, and a name shares a slot only with names of the same IFUNC. The notes on which names are one IFUNC are an
-    assumption: `canonicalize` is not translated yet.
+    still has a name of its own, and a name shares a slot only with names of the same IFUNC.
   - [ImportLists](../verification/aeneas/ImportLists.lean): `sparse_imports` sets the bit of a use if and only if some file notes it.
   - [ImportKinds](../verification/aeneas/ImportKinds.lean): on x86-64, the slot that `outcome` gives an import serves all of its uses (`answered`): a copy
     or a PLT entry that is the address for code that uses the address, a PLT entry for a call, and a word in the GOT for a load.

@@ -99,43 +99,58 @@ theorem slot_searched {V : Type} (m : std.collections.hash.map.HashMap IpltSlotI
     std.collections.hash.map.search (core.borrow.Borrow.Blanket IpltSlotId) bald_iplt_table.IpltSlotId.Insts.CoreCmpEq k m.entries = ok (look m k) :=
   std.collections.hash.map.HashMap.get.spec _ _ m k id (fun _ _ => rfl) (slot_eq k)
 
+/-- Taking the entries of a key out of a map. -/
+theorem look_without {K V : Type} [DecidableEq K] (m : std.collections.hash.map.HashMap K V) (k j : K) :
+    look ⟨m.entries.filter fun e => decide (k ≠ e.1)⟩ j = if j = k then none else look m j := by
+  unfold look
+  rw [List.find?_filter]
+  by_cases x : j = k
+  · subst x
+    simp only [ite_true,Option.map_eq_none_iff,List.find?_eq_none]
+    intro e _
+    by_cases y : j = e.1 <;> simp [y]
+  · simp only [x,ite_false]
+    congr 2
+    funext e
+    by_cases y : j = e.1
+    · subst y; simp [Ne.symm x]
+    · simp [y]
+
+private theorem filtered {K V : Type} [DecidableEq K] (eq : K → K → Result Bool) (k : K) (same : ∀ x, eq k x = ok (decide (k = x))) (l : List (K × V)) :
+    l.foldrM (fun e es => do let b ← eq k e.1; ok (if b then es else e :: es)) [] = ok (l.filter fun e => decide (k ≠ e.1)) := by
+  induction l with
+  | nil => rfl
+  | cons e l ih =>
+    rw [List.foldrM_cons,ih]
+    by_cases x : k = e.1
+    · rw [List.filter_cons_of_neg (by simp [x])]
+      simp only [bind_ok,same]
+      simp [x]
+    · rw [List.filter_cons_of_pos (by simp [x])]
+      simp only [bind_ok,same]
+      simp [x]
+
 theorem removed (m : std.collections.hash.map.HashMap GotTarget IpltSlotId) (k : GotTarget) {S H : Type} {a b c d} :
     ∃ m', std.collections.hash.map.HashMap.remove (S := S) (Clause2_Hasher := H) a b c (core.borrow.Borrow.Blanket GotTarget) d bald_got_key.GotTarget.Insts.CoreCmpEq m k = ok (look m k,m') ∧
       ∀ j, look m' j = if j = k then none else look m j := by
-  have raw (a b : GotTarget) : bald_got_key.GotTarget.Insts.CoreCmpPartialEqGotTarget.eq a b = ok (decide (a = b)) := target_eq a b
-  have go : ∀ l : List (GotTarget × IpltSlotId), l.foldrM (fun (e : GotTarget × IpltSlotId) (es : List (GotTarget × IpltSlotId)) => do
-      let k' ← (core.borrow.Borrow.Blanket GotTarget).borrow e.1
-      let b ← bald_got_key.GotTarget.Insts.CoreCmpEq.partialEqInst.eq k k'
-      ok (if b then es else e :: es)) [] = ok (l.filter fun e => decide (k ≠ e.1)) := by
-    intro l
-    induction l with
-    | nil => rfl
-    | cons e l ih =>
-      rw [List.foldrM_cons,ih]
-      have same : bald_got_key.GotTarget.Insts.CoreCmpEq.partialEqInst.eq k e.1 = ok (decide (k = e.1)) := target_eq k e.1
-      simp only [bind_ok,core.borrow.Borrow.Blanket,core.borrow.Borrow.Blanket.borrow,same]
-      by_cases x : k = e.1
-      · rw [List.filter_cons_of_neg (by simp [x])]
-        simp [x,raw]
-      · rw [List.filter_cons_of_pos (by simp [x])]
-        simp [x,raw]
-  refine ⟨⟨m.entries.filter fun e => decide (k ≠ e.1)⟩,?_,fun j => ?_⟩
-  · simp only [std.collections.hash.map.HashMap.remove,searched,bind_ok]
-    erw [go m.entries]
-    simp
-  · unfold look
-    rw [List.find?_filter]
-    by_cases x : j = k
-    · subst x
-      simp only [ite_true,Option.map_eq_none_iff,List.find?_eq_none]
-      intro e _
-      by_cases y : j = e.1 <;> simp [y]
-    · simp only [x,ite_false]
-      congr 2
-      funext e
-      by_cases y : j = e.1
-      · subst y; simp [Ne.symm x]
-      · simp [y]
+  refine ⟨_,?_,look_without m k⟩
+  simp only [std.collections.hash.map.HashMap.remove,searched,bind_ok,core.borrow.Borrow.Blanket,core.borrow.Borrow.Blanket.borrow]
+  erw [filtered bald_got_key.GotTarget.Insts.CoreCmpPartialEqGotTarget.eq k (target_eq k) m.entries]
+  simp only [bind_ok]
+
+theorem inserted {K V : Type} [DecidableEq K] (eq : core.cmp.Eq K) (m : std.collections.hash.map.HashMap K V) (k : K) (v : V)
+    (same : ∀ x, eq.partialEqInst.eq k x = ok (decide (k = x))) {S H : Type} {b c} :
+    ∃ m', std.collections.hash.map.HashMap.insert (S := S) (Clause2_Hasher := H) eq b c m k v = ok (look m k,m') ∧
+      ∀ j, look m' j = if j = k then some v else look m j := by
+  refine ⟨⟨(k,v) :: m.entries.filter fun e => decide (k ≠ e.1)⟩,?_,fun j => ?_⟩
+  · have old : std.collections.hash.map.search (core.borrow.Borrow.Blanket K) eq k m.entries = ok (look m k) :=
+      std.collections.hash.map.HashMap.get.spec _ _ m k id (fun _ _ => rfl) same
+    simp only [std.collections.hash.map.HashMap.insert,old,bind_ok]
+    erw [filtered _ k same m.entries]
+    simp only [bind_ok]
+  · have := look_push ⟨m.entries.filter fun e => decide (k ≠ e.1)⟩ k j v
+    rw [this,look_without]
+    split <;> rfl
 
 /-- What `split_direct_slots` knows after some names: each has a slot, which is its own among them. -/
 structure Split (Same : GotTarget → GotTarget → Prop) (t : IpltTable) (owners : std.collections.hash.map.HashMap IpltSlotId GotTarget) (done : List GotTarget) : Prop where
@@ -161,20 +176,21 @@ private theorem round {Same : GotTarget → GotTarget → Prop} (refl : ∀ k, S
       ∀ k, look u.slots k = none ↔ look t.slots k = none := by
   obtain ⟨slot,at_⟩ := Option.ne_none_iff_exists'.1 has
   unfold split_direct_slots_loop.body
-  simp only [next,bind_ok,uncurry,std.collections.hash.map.HashMap.Insts.CoreOpsIndexIndexShared0QV.index,searched,at_,std.collections.hash.map.HashMap.get,slot_searched,
-    std.collections.hash.map.HashMap.insert]
+  simp only [next,bind_ok,uncurry,std.collections.hash.map.HashMap.Insts.CoreOpsIndexIndexShared0QV.index,searched,at_,std.collections.hash.map.HashMap.get,slot_searched]
   cases own : look owners slot with
   | none =>
-    refine ⟨t,_,rfl,⟨h.stubs,?_,?_⟩,rfl,rfl,by omega,fun _ => .rfl⟩
+    obtain ⟨more,put,now⟩ := inserted bald_iplt_table.IpltSlotId.Insts.CoreCmpEq owners slot target (slot_eq slot) (S := rustc_hash.FxBuildHasher) (H := rustc_hash.FxHasher)
+      (b := bald_iplt_table.IpltSlotId.Insts.CoreHashHash) (c := rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher)
+    refine ⟨t,more,by simp only [put,bind_ok,uncurry],⟨h.stubs,?_,?_⟩,rfl,rfl,by omega,fun _ => .rfl⟩
     · intro k mem
       rcases List.mem_append.1 mem with mem | mem
       · obtain ⟨s,a,b⟩ := h.seen k mem
         have : s ≠ slot := by rintro rfl; rw [own] at b; cases b
-        exact ⟨s,a,by rw [look_push]; simp [this,b]⟩
+        exact ⟨s,a,by rw [now]; simp [this,b]⟩
       · obtain rfl := List.mem_singleton.1 mem
-        exact ⟨slot,at_,by rw [look_push]; simp⟩
+        exact ⟨slot,at_,by rw [now]; simp⟩
     · intro s k
-      rw [look_push]
+      rw [now]
       split
       · rename_i e; subst e; rintro ⟨⟩; exact at_
       · exact h.back s k
@@ -239,21 +255,23 @@ private theorem round {Same : GotTarget → GotTarget → Prop} (refl : ∀ k, S
         rw [BitVec.toNat_ofNat,size]; exact Nat.mod_eq_of_lt (by omega)
       have fresh : look u.slots target = some ⟨BitVec.ofNat 32 mid.keys.val.length⟩ := by rw [now]; simp [gone]
       have old : ∀ k, k ≠ target → look u.slots k = look t.slots k := fun k ne => by rw [now]; simp [ne,mid,left]
-      refine ⟨u,⟨(⟨BitVec.ofNat 32 mid.keys.val.length⟩,target) :: owners.entries⟩,?_,⟨good,?_,?_⟩,ca,re,by rw [new]; simp [gone,size],?_⟩
+      obtain ⟨more,insert,then_⟩ := inserted bald_iplt_table.IpltSlotId.Insts.CoreCmpEq owners ⟨BitVec.ofNat 32 mid.keys.val.length⟩ target (slot_eq _)
+        (S := rustc_hash.FxBuildHasher) (H := rustc_hash.FxHasher) (b := bald_iplt_table.IpltSlotId.Insts.CoreHashHash) (c := rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher)
+      refine ⟨u,more,?_,⟨good,?_,?_⟩,ca,re,by rw [new]; simp [gone,size],?_⟩
       · have add' : IpltTable.try_add ⟨m,put owner,t.canonical,t.resolver_words⟩ target = ok (true,u) := add
-        simp only [same,decide_false,index,write,drop,bind_ok,Bool.false_eq_true,ite_false,uncurry,add',ite_true,fresh]
+        simp only [same,decide_false,index,write,drop,bind_ok,Bool.false_eq_true,ite_false,uncurry,add',ite_true,fresh,insert]
       · intro k mem
         by_cases e : k = target
         · subst e
-          exact ⟨_,fresh,by rw [look_push]; simp⟩
+          exact ⟨_,fresh,by rw [then_]; simp⟩
         · have mem : k ∈ done := by simpa [e] using mem
           obtain ⟨s,a,b⟩ := h.seen k mem
           obtain ⟨_,c,_⟩ := h.stubs.right _ _ a
           have small := (List.getElem?_eq_some_iff.1 c).1
           have : s ≠ ⟨BitVec.ofNat 32 mid.keys.val.length⟩ := by rintro rfl; omega
-          exact ⟨s,by rw [old k e,a],by rw [look_push]; simp [this,b]⟩
+          exact ⟨s,by rw [old k e,a],by rw [then_]; simp [this,b]⟩
       · intro s k
-        rw [look_push]
+        rw [then_]
         split
         · rename_i e; subst e; rintro ⟨⟩; exact fresh
         · intro a

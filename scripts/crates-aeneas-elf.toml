@@ -736,7 +736,7 @@ cases = "SframeRetiredCases"
 modules = { Straight = [], LoopRounds = [], SframeRetired = ["retire_exact"] }
 
 [script-dot-offset]
-roots = ["crate::is_section_assert", "crate::place"]
+roots = ["crate::is_section_assert", "crate::resolver_place"]
 include = ["bald_script_expr::Expr", "bald_script_operators::_"]
 types = ["bald_script_name.Name"]
 cases = "SectionAssertCases"
@@ -1161,9 +1161,9 @@ modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "
 # The table of the GOT: which words it has, in which order and where, and what each file adds to it. Box and allocator are left out.
 [layout-ifunc-aliases]
 labels = true
-roots = ["crate::got::merge", "crate::split_direct_slots", "crate::retain_direct", "bald_iplt_table::_::try_add", "bald_got_types::_::add", "bald_got_types::_::get", "bald_got_types::_::extend_global_addresses", "bald_got_types::_::address_entry"]
+roots = ["crate::got::merge", "crate::add_targets", "crate::split_direct_slots", "crate::retain_direct", "bald_iplt_table::_::try_add", "bald_got_types::_::add", "bald_got_types::_::get", "bald_got_types::_::extend_global_addresses", "bald_got_types::_::address_entry"]
 include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_iplt_table::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_got_types::_", "bald_reloc_scan::GF_IFUNC", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type"]
-opaque = ["bald_got_key::_::hash", "crate::got::add_site"]
+opaque = ["bald_got_key::_::hash", "crate::got::add_site", "crate::resolver_place"]
 types = [
     "bald_gc_edges.parent.ParentWord",
     "bald_input_decompress.sections.Overrides",
@@ -1181,15 +1181,19 @@ types = [
     "bald_resolve_names.KeyedNames",
     "bald_resolve_names.ShardEntry",
 ]
-functions = ["got.add_site"]
+functions = ["got.add_site", "resolver_place"]
 cases = "GotTableCases"
-modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], IfuncSlots = ["added", "split", "retained"] }
+modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], IfuncSlots = ["added", "split", "retained"], IfuncPlaces = ["shared"] }
 
 [layout-ifunc-aliases.models]
 "bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
 "bald_got_key.GotEntry.Insts.CoreHashHash.hash" = "fail"
 "Isize.Insts.CoreHashHash.hash" = "fail"
 "U32.Insts.CoreHashHash.hash" = "fail"
+"U64.Insts.CoreHashHash.hash" = "fail"
+"TupleTBC.Insts.CoreHashHash.hash" = "fail"
+"core.option.Option.Insts.CoreHashHash.hash" = "fail"
+"core.option.Option.Insts.CoreCmpEq.assert_fields_are_eq" = "fun _ => ok ()"
 "anyhow.Error" = "Unit"
 "bald_global_name.ShortBytes" = "Slice Std.U8"
 "core.option.Option.as_deref_mut" = "fun o => match o with | none => ok (none, fun _ => none) | some x => do let (y, back) ← opsderefDerefMutInst.deref_mut x; ok (some y, fun o => o.map back)"
@@ -1205,10 +1209,11 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], Loo
 "rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
 "rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
 "rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
-# The newest entry of a key comes first, and a removed key has none.
-"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
+# A key has one entry, which `insert` replaces, and a removed key has none.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
 "std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
 "std.collections.hash.map.HashMap.Insts.CoreOpsIndexIndexShared0QV.index" = "fun m q => do let o ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; match o with | some v => ok v | none => fail .panic"
+"std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
 "std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
 
 # The imports of all files: how each is used, and in which order they come.
