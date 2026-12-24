@@ -428,4 +428,11 @@ def OwnedRuns : Option (List (Nat × Nat × Nat) × List Nat) :=
   | _ => none
 def OwnerOfNone := OwnedRuns
 
+/-- Section 1 is dropped. Section 2 describes it, and section 3 describes section 2. -/
+def SweptOwners : Option (List Bool) :=
+  match (bald_gc_state.drop_followers 7#u32 (.from [orderedHeader 0#u64 0#u32,orderedHeader 0#u64 0#u32,orderedHeader 128#u64 1#u32,
+      orderedHeader 128#u64 2#u32] (by simp; scalar_tac)) (.from [false,true,false,false] (by simp; scalar_tac)) live).match with
+  | .ok (_,mask) => some mask.val
+  | _ => none
+
 end GcClosureCases

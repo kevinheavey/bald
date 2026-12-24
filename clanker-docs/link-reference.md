@@ -425,6 +425,7 @@ These functions of Bald have a theorem, for any input:
 | `named_roots` | [names_exact](../verification/aeneas/NamedRoots.lean) | The names of the entry, of `-u` and of `DT_INIT` and `DT_FINI` add the section that defines each and what a marker of this name selects, and nothing else. That `NamedSections` looks these up is by reading |
 | `marker_group` | [marker_exact, armed_exact](../verification/aeneas/MarkerGroup.lean) | A section keeps another one for a marker exactly if it refers to the marker and the marker selects the other. With the groups of the unwind records this meets what the fixpoint assumes (`Armed`) |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
+| `drop_followers`, for each file in `sweep_link_order` | [drop_followers_exact](../verification/aeneas/LinkOrderSweep.lean) | A section with `SHF_LINK_ORDER` is dropped exactly if its chain of owners reaches a dropped section |
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
@@ -454,7 +455,8 @@ These functions of Bald have a theorem, for any input:
     one that `link_order_group` gives for each file, then the one of the markers. Missing is `Referred`: which sections refer to `__start_x`
     (`marked_exact`, `referring_exact`) and what it selects (`chosen`).
   * The roots: names of the command and pinned sections, and nothing that GNU ld does not keep (`Origin`).
-  * The sweep drops what has no mark, what lost its group, and the followers of these (`Dead`).
+  * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
+    what the sweep drops of the loaded sections: what has no mark, what lost its group, and what describes one of these (`Dead`).
   * No relocation changes a table of relocations, symbols or names (`Fixed`). The reference refuses such an object, but no theorem says so yet.
 * What `Aside` lists. A global that Bald takes from a file has the same definition in the reference even if the program does not
   contain it (`Firm`; stage 81 says this only for definitions in the program). This is false for a link with a strong definition in a section

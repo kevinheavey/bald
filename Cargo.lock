@@ -6055,6 +6055,7 @@ name = "bald-gc-state"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-gc-edges",
  "bald-gc-pre",

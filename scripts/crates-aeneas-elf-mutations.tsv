@@ -29,6 +29,7 @@ CollidingEdges	gc-closure	gc-section-scan:src/lib.rs	if *key == edge {	if key.wo
 GroupMembers	gc-closure	gc-state:src/lib.rs	members[(index + 1) % members.len()].get()	members[index].get()	some [none,some 3,none,some 4,some 1]	some [none,some 1,none,some 3,some 4]	GroupRing	members_exact
 OwnedRuns	gc-closure	gc-unwind:src/lib.rs	last.func == func	last.func != func	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,1),(1,1,2)],[2,3,4])	OwnedSections	pair_added
 OwnerOfNone	gc-closure	gc-unwind:src/lib.rs	if link == 0 || link >=	if link >=	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,2),(2,2,1),(0,3,1)],[2,3,4,5])	OwnedSections	add_section_exact
+SweptOwners	gc-closure	gc-state:src/lib.rs	sections[at].sh_flags & SHF_LINK_ORDER == 0 || owner	sections[at].sh_flags & SHF_LINK_ORDER != 0 || owner	some [false,true,true,true]	some [false,true,false,false]	LinkOrderSweep	drop_followers_exact
 EachLibrary	resolve-demand-state	src/lib.rs	par.iter(slots).map(|slots| (never	par.iter(&slots[1..]).map(|slots| (never	some (2, 2)	some (1, 1)	FocusLibraries	in_order
 OnPool	resolve-extract-speculate	src/lib.rs	Some(pool) => par.install_in(pool, work),	Some(_pool) => unreachable!(),	some 7	none	DrainPool	same_result
 BothFiles	resolve-dso-types	src/lib.rs	.reduce(|| 0, |a, b| a | b)	.reduce(|| 0, |a, b| a & b)	some 6	some 0	DefinedTypes	all_types
