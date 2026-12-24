@@ -34,8 +34,9 @@ pub const DT_AARCH64_MEMTAG: [i64; 3] = [0x7000_0009, 0x7000_000b, 0x7000_000c];
 /// A memory-tagging request, in either spelling. LLD 23's `-z memtag-mode=`,
 /// `-z memtag-heap` and `-z memtag-stack` give a dynamic AArch64 output its
 /// DT_AARCH64_MEMTAG_* tags and, with `--android-memtag-note`, Android's
-/// `.note.android.memtag`. Bald's older `--android-memtag-mode` family writes
-/// the note on its own, on any target, and no tags.
+/// `.note.android.memtag`. LLD's older `--android-memtag-mode` family, which
+/// Clang up to 22 passes, asks for the note as well (Bald writes it on any
+/// target).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Memtag {
     mode: Option<MemtagMode>,
@@ -123,13 +124,13 @@ impl Memtag {
 
     /// The note's descriptor word, when the output carries the note.
     pub fn note_bits(&self, aarch64: bool) -> Option<u32> {
-        let mode = if self.legacy { self.mode? } else { self.tags().filter(|_| self.note && aarch64)? };
+        let mode = self.tags().filter(|_| self.legacy || self.note && aarch64)?;
         Some(mode.bits() | u32::from(self.heap) << 2 | u32::from(self.stack) << 3)
     }
 
     /// The values of [`DT_AARCH64_MEMTAG`], when a dynamic output takes them.
     pub fn dynamic_tags(&self, aarch64: bool) -> Option<[bool; 3]> {
-        let mode = self.tags().filter(|_| aarch64 && !self.legacy)?;
+        let mode = self.tags().filter(|_| aarch64)?;
         Some([mode == MemtagMode::Async, self.heap, self.stack])
     }
 }

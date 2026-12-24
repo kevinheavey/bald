@@ -503,6 +503,13 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `-z mark-plt` are refused with it.
 - `-z pack-relative-relocs` sizes `.relr.dyn` as lld does (it never shrinks
   during layout; spare words are padding).
+- LLD mode writes `PT_DYNAMIC` before `PT_TLS`, as GNU ld does and LLD does
+  not. uClibc-ng's loader reads `PT_TLS` with the load bias that it learns from
+  `PT_DYNAMIC`, so a program with thread-locals crashes in LLD's order.
+- LLD before 23 spelled memory tagging `--android-memtag-mode=`,
+  `--android-memtag-heap` and `--android-memtag-stack`, which Clang up to 22
+  and Android's NDK r30 pass. Both modes take them, and give a dynamic AArch64
+  output the tags and any output the note, as LLD 21 does.
 - LLD 23's `-z memtag-*` options work in LLD mode (LLD 23 itself crashes
   writing a dynamic executable's tags); GNU mode ignores them. As in LLD, a
   global is tagged only if every object that mentions it records it: code
@@ -1429,6 +1436,9 @@ prefix and takes three bytes when replaced by a NOP.
   (it is a PIE only for its dynamic symbols). An interposable or
   shared-library symbol stays refused in both modes.
   `R_386_32` in read-only sections of PIC output needs `-z notext`.
+- General-dynamic access to an imported thread-local, relaxed to initial-exec,
+  uses an `R_386_TLS_TPOFF` slot in LLD mode, as LLD does (Android's loader
+  refuses `R_386_TLS_TPOFF32`), and an `R_386_TLS_TPOFF32` one in GNU mode.
 - Both modes put `DT_JMPREL` after `DT_PLTREL`, following GNU ld. The i386
   and x86-64 module loaders in Syslinux 6.04 fall through from `DT_PLTREL`
   to `DT_JMPREL` and store both values as the PLT relocation address. In
