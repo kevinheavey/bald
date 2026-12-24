@@ -70,6 +70,8 @@ structure Options where
   /-- Avoid erratum 843419 of the Cortex-A53. -/
   erratum : Bool := false
   exportDynamic : Bool := false
+  /-- Section collection keeps every definition that other modules could use, even in a static program. -/
+  keepExported : Bool := false
   symbolic : Symbolic := .none
   defs : Bool := false
   versions : VersionScript := {}

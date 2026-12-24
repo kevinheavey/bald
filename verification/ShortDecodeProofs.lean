@@ -213,11 +213,11 @@ theorem sect_inside {b : ByteArray} {i : FileInfo} (t : Tables b i) {n : Nat} {z
     · omega
 
 /-- An object that the reference accepts is the one that the short description reads from the same bytes. The conditions leave out
-damaged tables, symbol versions, and definitions in sections that aren't loaded. -/
+damaged tables, symbol versions, and definitions in sections that no linker puts in its output. -/
 theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b = .ok f) (x86 : f.machine = .x86) (member : Bool)
     (first : ∀ s, (readObject b member).symbols[0]? = some s → s.bind = 0)
     (plain : ∀ (n : Nat), n < f.symbols.size → f.symbols[n]!.name.splitOn "@" = [f.symbols[n]!.name])
-    (loaded : ∀ (n : Nat), n < f.symbols.size → f.symbols[n]!.binding ≠ 0 → ∀ k, f.symbols[n]!.location = .inside k → f.sections[k]!.alloc = true) :
+    (stays : ∀ (n : Nat), n < f.symbols.size → f.symbols[n]!.binding ≠ 0 → ∀ k, f.symbols[n]!.location = .inside k → f.sections[k]!.flags &&& 0x80000000 = 0) :
     SameObject (readObject b member) f := by
   obtain ⟨i,d⟩ := decoded ok x86
   obtain ⟨size,each⟩ := ours_symbols d.tables
@@ -230,7 +230,7 @@ theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b 
   have spelt : ∀ {n : Nat} {s : Symbol} {z}, (readSymbols b (readSections b))[n]? = some s → SameRow s z → letters (ofLetters z.name) = s.name := fun hs row => by
     rw [← row.name]
     exact CoreLink.letters_exact (name_small (Array.mem_of_getElem? hs))
-  refine ⟨by rw [d.count]; exact size.symm,fun s hs => ?_,x86,fun n s hs ne => ?_,?_,plain,loaded⟩
+  refine ⟨by rw [d.count]; exact size.symm,fun s hs => ?_,x86,fun n s hs ne => ?_,?_,plain,stays⟩
   · obtain ⟨z,_,row⟩ := both 0 s hs
     exact ⟨first s hs,row.same⟩
   · obtain ⟨z,hz,row⟩ := both n s hs

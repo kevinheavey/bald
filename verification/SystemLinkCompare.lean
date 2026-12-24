@@ -1319,11 +1319,12 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     out := out ++ (c.arranged s at_).map (section_ 0)
   for (name,tag,symbol) in [(".init",12,x.plan.options.init),(".fini",13,x.plan.options.fini)] do
     require ((x.dynamic.lookup tag).isSome == (c.v.tags.lookup tag).isSome) s!"missing or unexpected {symbol}"
-    let some i := x.layout.at_[name]? | continue
     let some k := x.plan.link.source.index[symbol]? | continue
-    let s := x.layout.sections[i]!
-    if x.defined k != s.addr then continue
-    let some at_ := c.v.tags.lookup tag | throw s!"missing {symbol}"
+    let some at_ := c.v.tags.lookup tag | continue
+    let some s := (x.layout.at_[name]?.map (x.layout.sections[·]!)).filter (x.defined k == ·.addr) | do
+      -- A function that the command names instead.
+      out := out ++ (start k at_ false false).toArray
+      continue
     out := out ++ (← c.pieces symbol s at_).toArray.map fun (i,a) => .section_ i a
   return out
 
@@ -1397,10 +1398,12 @@ private def Context.whole (c : Context) : Result Unit := do
   require (c.v.interp == o.interp.map path || named) "different interpreter"
   -- Our plan leaves a weak name to the loader. Without one it is null.
   require (c.v.interp.isSome || o.interp.isNone || c.x.asked.isEmpty) s!"{noRule}weak names without an interpreter"
-  require (theirs 1 == c.x.plan.link.source.libraries.toList.map fun l => some (letters l.soname)) "different libraries"
-  require (theirs 14 == o.soname.toList.map fun s => some (letters s)) "different name of the library"
+  -- Nothing reads the settings for a loader in a program that has none.
+  let silent := o.static && c.v.tags.isEmpty
+  require (silent || c.x.plan.link.source.loads (theirs 1)) "different libraries"
+  require (silent || theirs 14 == o.soname.toList.map fun s => some (letters s)) "different name of the library"
   let path := fun new => if o.runpaths.isEmpty || o.newTags != new then [] else [some (letters (":".intercalate o.runpaths))]
-  require (theirs 15 == path false && theirs 29 == path true) "dynamic search paths differ"
+  require (silent || theirs 15 == path false && theirs 29 == path true) "dynamic search paths differ"
   let symbolic := fun (ts : List (Nat × Nat)) => (ts.lookup 16).isSome || (ts.lookup 30).getD 0 &&& 2 == 2
   require (symbolic own == symbolic c.v.tags) "symbolic binding differs"
   -- Only a loader binds functions.

@@ -77,7 +77,8 @@ structure Checked (base : Files) (xs : History) (s : Step) where
   sameNeeded : names made.image = names other.image
   /-- Every library is an output of an earlier command. -/
   provided : ∀ n ∈ names made.image, ∃ p ∈ xs, p.soname = some n
-  dynamic : made.image.plan.options.machine = .x86 ∧ made.image.plan.options.alone = false
+  dynamic : made.image.plan.options.machine = .x86 ∧ made.image.plan.options.alone = false ∧
+    made.image.plan.link.sheds made.image.plan.options = false
   ours : ByteArray
   linked : made.fresh = .ok ours
   programs : Programs made.image ours s.bytes state.job.folding ((libraries xs made.image).map Pair.ours) ((libraries xs made.image).map Pair.theirs)
@@ -95,7 +96,7 @@ def check (base : Files) (xs : History) (s : Step) : CoreLink.Result (Checked ba
   let named ← CoreLink.need (state.job.output = s.output) "the command has another output"
   let same ← CoreLink.need (names made.image = names other.image) "the two sets of libraries lead to different choices of libraries"
   let provided ← CoreLink.need _ "a library does not come from an earlier command"
-  let dynamic ← CoreLink.need _ "expected a dynamic link for x86-64"
+  let dynamic ← CoreLink.need _ "expected a dynamic link for x86-64 with __tls_get_addr, if any code calls it"
   let ⟨ours,linked⟩ ← witness made.fresh
   let p ← SystemLink.Compare.programs made.image ours s.bytes ⟨state.job.folding,false⟩ ((libraries xs made.image).map Pair.ours)
     ((libraries xs made.image).map Pair.theirs)
@@ -165,7 +166,7 @@ theorem asked : ∃ o, ∀ {v b}, (v,b) = (c.programs.first.view,c.ours) ∨ (v,
       ∀ {i r rule k}, c.made.image.plan.Uses i r rule k → ∃ q : SystemLink.Reloc, q.Moved r ∧
         Nonempty (Relocation (disk base xs Pair.ours) ⟨c.state.job.separate.finish,o⟩ q) := by
   obtain ⟨_,planned⟩ := link_planned c.planned
-  obtain ⟨traced,o,found⟩ := uses_disk planned rfl c.dynamic.1 c.dynamic.2
+  obtain ⟨traced,o,found⟩ := uses_disk planned rfl c.dynamic.1 c.dynamic.2.1 c.dynamic.2.2
   obtain ⟨left,right⟩ := c.programs.asked traced
   refine ⟨o,fun {v b} which e mem named => ?_⟩
   rcases which with eq | eq <;> cases eq

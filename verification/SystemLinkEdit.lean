@@ -275,9 +275,11 @@ def run (c : Contribution) : Contribution := Id.run do
 
 end Sparc
 
-def run (m : Machine) (alone shared moves : Bool) (c : Contribution) (target : Nat → Target) : Result Contribution := do
+/-- `sheds` says that the program has to do without `__tls_get_addr`. -/
+def run (m : Machine) (alone shared moves sheds : Bool) (c : Contribution) (target : Nat → Target) : Result Contribution := do
   if m == .x86 then
-    if alone then Lower.run c fun i => ⟨(target i).name,(target i).near⟩ else return c
+    let target' := fun i => (⟨(target i).name,(target i).near⟩ : Lower.Target)
+    if alone then Lower.run c target' else if sheds then Lower.runShed c target' fun i => (target i).leaves else return c
   else if m == .i386 then
     if alone && !shared then I386.run c fun i => ⟨(target i).name,(target i).near⟩ else return c
   else if m == .arm then

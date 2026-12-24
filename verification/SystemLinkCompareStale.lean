@@ -72,6 +72,8 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
       continue
     -- Without a loader, nobody looks for it.
     if x.plan.options.alone || !asked.contains i || provided x s.name s.version || exports.contains s.name && s.version.isNone then continue
+    -- GNU ld can keep a request for `__tls_get_addr` that a library makes as well.
+    if s.version.isNone && (x.plan.link.source.index[show_ s.name]?).any fun k => x.plan.link.source.globals[k]!.wanted then continue
     let some p := (v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24 | throw "missing symbol table"
     require (bytes b (p+4) / 16 == 2) s!"nothing provides `{show_ s.name}'"
   -- An input can also give a version to a symbol.

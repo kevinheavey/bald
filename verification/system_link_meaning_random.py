@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,13 @@ from link_reference_tools import require
 # GNU ld 2.42 leaves thread offsets for the loader in a static PIE that exports the variables. No loader runs, and the
 # startup code of glibc computes them before it knows the thread block, so such a program crashes.
 GNU_FAULT = "differs gnu: dynamic symbols"
+# An alias with an offset has SHN_ABS, so the loader does not add the load address, and a word that names it has no
+# relocation (Bald's test `exports_of_moving_and_static_programs`).
+GNU_ALIAS = re.compile("differs gnu: exports$|unknown gnu: .*missing relocation for `moved'")
+# With --gc-sections it doesn't export a tentative definition if a library before it has the name too.
+GNU_EXPORT = "unknown gnu: missing or ambiguous export "
+# It also keeps a PLT entry that nothing uses, whose name nothing in the link defines.
+GNU_REQUEST = "unknown gnu: nothing provides `__tls_get_addr'"
 KINDS = ["function", "data", "common", "comdat", "thread", "bss"]
 
 
@@ -65,6 +73,8 @@ def module(rng, unit, names):
             out.append(f"movq {name}@GOTPCREL(%rip),%rax")
         if kind != "thread" and rng.random() < 0.4:
             out.append(f".section .data.rel,\"aw\"\n.balign 8\n.quad {name}+{rng.choice([0, 0, 4])}\n.text")
+    if rng.random() < 0.1:
+        out.append(".weak moved\n.section .data.rel,\"aw\"\n.balign 8\n.quad moved\n.text")
     out.append(f"addq $8,%rsp\nret\n.size run{unit},.-run{unit}\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.string \"{rng.choice(['one', 'two', 'three'])}\"")
     out.append(".section .note.GNU-stack,\"\",@progbits")
     return "\n".join(out)+"\n"
@@ -110,7 +120,38 @@ def scenario(seed, folder):
     more = [o for o in ("--gc-sections", "--eh-frame-hdr", "--as-needed", "--export-dynamic", "-Bsymbolic", "--build-id", "--hash-style=gnu")
             if rng.random() < 0.25]
     more += rng.choice([[], ["-z", "now"], ["-z", "norelro"], ["-z", "relro"]])
-    return [*mode, *more, *inputs]
+    if rng.random() < 0.5:
+        return [*mode, *more, *inputs]
+    return [*mode, *more, *unusual(rng, names, folder, mode), *grouped(rng, inputs, folder)]
+
+
+def unusual(rng, names, folder, mode):
+    """Options that fewer commands use, some with one of the names."""
+    name = rng.choice(sorted(names))
+    (folder/"versions").write_text(rng.choice(["{ global: %s; run*; local: *; };\n", "V1 { global: %s; };\n", "{ local: %s; };\n"]) % name)
+    (folder/"list").write_text("{ %s; };\n" % name)
+    every = [["-z", "defs"], ["--allow-multiple-definition"], ["--unresolved-symbols=ignore-all"], ["-Bsymbolic-functions"], ["-u", name],
+             ["--defsym", f"extra={name}"], ["--defsym", "n9=0x1234"], ["--defsym", f"moved={name}+4"], ["--exclude-libs", "ALL"], ["--version-script", "versions"],
+             ["--dynamic-list", "list"], [f"--export-dynamic-symbol={name}"], ["-z", "nocopyreloc"], ["-rpath", "/a:/b"], ["--hash-style=both"],
+             ["-e", "run0"], ["-z", "pack-relative-relocs"], ["--wrap", name], ["-z", "noexecstack"], ["-init", "run0"], ["-z", "nodelete"],
+             ["--no-allow-shlib-undefined"], ["-z", "origin"], ["--gc-sections", "--gc-keep-exported"], ["-z", "separate-code"]]
+    if mode[0] == "-shared":
+        every += [["-soname", "own.so"], ["--no-undefined"], ["-z", "nodlopen"]]
+    return [word for option in rng.sample(every, rng.randint(1, 3)) for word in option]
+
+
+def grouped(rng, inputs, folder):
+    """Some archives in full, or some files behind a script like libc.so."""
+    if "--start-group" not in inputs and rng.random() < 0.3 and len(inputs) > 2:
+        first = rng.randint(1, len(inputs)-1)
+        last = rng.randint(first+1, len(inputs))
+        (folder/"libscript.so").write_text(f"{rng.choice(['GROUP', 'INPUT'])} ( {' '.join(inputs[first:last])} )\n")
+        inputs = [*inputs[:first], "libscript.so", *inputs[last:]]
+        if rng.random() < 0.3:
+            inputs = ["--start-group", *inputs, "--end-group"]
+    if rng.random() < 0.2:
+        inputs = [word for i in inputs for word in (["--whole-archive", i, "--no-whole-archive"] if i.endswith(".a") else [i])]
+    return inputs
 
 
 def check(job):
@@ -132,8 +173,14 @@ def check(job):
         rows = [] if p.returncode == 3 else p.stdout.splitlines()
         if p.returncode == 3:
             accepted, files = ["outside"], []
-        if "--no-dynamic-linker" in args and "--export-dynamic" in args and GNU_FAULT in rows:
+        if "--no-dynamic-linker" in args and any(a.startswith("--export-dynamic") for a in args) and GNU_FAULT in rows:
             rows.remove(GNU_FAULT)
+            files.remove("gnu")
+            accepted.append("(gnu wrong)")
+        # For a name that an option lets it leave undefined, GNU ld can compute an address that moves with the image.
+        wrong = [r for r in rows if r == GNU_REQUEST or "--gc-sections" in args and r.startswith(GNU_EXPORT) or GNU_ALIAS.match(r) and any(a.startswith("moved=") for a in args) or "--unresolved-symbols=ignore-all" in args and re.match("(differs|unknown) gnu:", r)]
+        if wrong:
+            rows.remove(wrong[0])
             files.remove("gnu")
             accepted.append("(gnu wrong)")
         problems += [row for row in rows if not row.startswith("means")] if len(rows) == len(files) else [p.stderr.strip()[:200]]

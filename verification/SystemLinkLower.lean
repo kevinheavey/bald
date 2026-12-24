@@ -130,4 +130,29 @@ def run (target : Nat → Target) : Result Contribution :=
 where
   codes : List Nat := [17,19,20,21,22,34,35,41,42,44,45,48,50,51]
 
+/-- Do without the calls of `__tls_get_addr` in a program that a loader starts. A variable of the program has a fixed distance
+from the thread pointer, and that of another module (`foreign`) is in the GOT. Offsets then count from the thread pointer. -/
+def shed (target : Nat → Target) (foreign : Nat → Bool) : List Reloc → List Change → Array Reloc → Result (List Change × Array Reloc)
+  | r::s::rest, cs, out => match pair c target r s with
+    | some x =>
+      let x := if foreign r.symbol then
+        -- mov %fs:0,%rax and add x@gottpoff(%rip),%rax
+        {x with code := loadTP ++ [0x48,0x03,0x05,0,0,0,0] ++ x.code.drop 16
+                relocs := [{offset := x.start+12, code := 22, symbol := r.symbol, addend := -4}]} else x
+      shed target foreign rest (x::cs) (out ++ x.relocs.toArray)
+    | none => shed target foreign (s::rest) cs (out.push (moved r))
+  | [r], cs, out => .ok (cs,out.push (moved r))
+  | [], cs, out => .ok (cs,out)
+where
+  local_ : Bool := c.relocs.any (·.code == 20)
+  moved (r : Reloc) : Reloc :=
+    if local_ && r.code == 21 then {r with code := 23} else if local_ && r.code == 17 then {r with code := 18} else r
+
+def runShed (target : Nat → Target) (foreign : Nat → Bool) : Result Contribution :=
+  if !(c.code && c.relocs.any fun r => r.code == 19 || r.code == 20) then .ok c else do
+    let (cs,relocs) ← shed c target foreign c.relocs.toList [] #[]
+    require (relocs.all (·.code != 20)) s!"unrecognized TLS instruction sequence for relocation type 20 in {c.name}"
+    require (separate c.data.size cs) s!"overlapping TLS instructions in {c.name}"
+    return {c with data := cs.foldl patch c.data, relocs}
+
 end SystemLink.Lower

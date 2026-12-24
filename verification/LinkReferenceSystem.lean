@@ -109,6 +109,7 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     gc := j.gc
     erratum := l.erratum843419
     exportDynamic := l.exportDynamic
+    keepExported := l.keepExported
     symbolic := match l.binding with
       -- A dynamic list binds all other names.
       | .ordinary => if listed then .all else .none
@@ -127,7 +128,8 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     tags := (auditors l.tags).map fun (n,s) => (n,SystemLink.named s)
     stack := l.stack, forced := l.properties, base := l.base, starts := l.starts
     copies := l.copies, weakNull := l.weakNull, retpoline := l.retpoline, multiple := l.multiple, unique := l.unique
-    definitions := l.definitions.map fun d => ⟨SystemLink.named d.name,d.target.map SystemLink.named,d.value⟩
+    definitions := l.definitions.map fun d => ⟨SystemLink.named d.name,
+      d.target.map fun t => SystemLink.Finish.wrapped j.finish (j.options.flavor == some .lld) (SystemLink.named t),d.value⟩
     required := l.required.map SystemLink.named
     tolerant := !shared && (l.missing.ignore || l.missing.report)
     report := l.missing.report && !l.missing.ignore && !l.missing.quiet && (!shared || l.noUndefined)
@@ -170,7 +172,8 @@ def openInput [Disk m] (r : Reader) : ScriptSource.Argument → m Input
         if mode.static then Disk.fail s!"{path}: shared library in a static part of the link"
         if r.options.fixed then Disk.fail s!"{path}: shared library after -static, which came first"
         let name := if mode.searched then (System.FilePath.mk path).fileName.getD path else path
-        return .shared (← Disk.lift (SystemLink.SharedFile.read path (SystemLink.named name) b)) mode.asNeeded
+        let lib ← Disk.lift (SystemLink.SharedFile.read path (SystemLink.named name) b)
+        return .shared (SystemLink.Finish.library r.finish r.options.lazy lib) mode.asNeeded
       return .object (← r.object path false b)
     if CoreLink.Archive.recognizes b then return ← openArchive r path b mode.whole
     Disk.fail s!"{path}: unknown file format"
@@ -194,28 +197,37 @@ private def objects [Disk m] (path : String) : m (List ByteArray) := do
     return ((← CoreLink.Archive.read b).filterMap (·.data)).filter SystemLink.isElf
   else return if SystemLink.isElf b then [b] else []
 
+/-- The freestanding stages know default and hidden thread-local names, and look for each definition even if only dead code uses it.
+They also keep a definition of a name that GNU ld's default script assigns. -/
+private def odd (lld : Bool) (files : List ByteArray) : Bool :=
+  let infos := files.filterMap fun b => (Relr.Elf.Objects.readInfoAs 8 1 b).toOption
+  let names := infos.flatMap fun f => f.symbols.toList.filter fun s => s.kind == 6 && s.binding != 0
+  let assigned := SystemLink.Resolved.assignedNames.map SystemLink.letters
+  let defined := Std.HashSet.ofList ((names.filter (·.sect != 0)).map (·.name))
+  (names.any fun s => !LinkObjects.tlsBinding s || s.sect == 0 && !defined.contains s.name) ||
+    !lld && infos.any fun f => f.symbols.any fun s => s.binding != 0 && s.sect != 0 && assigned.contains s.name
+
 /-- Whether a static executable has the startup files or library of a
 real system among its inputs, or a script written for one. SystemLink handles
 their indirect functions, unwind records and weak thread-local names, and the
-whole script language. Other static links keep the stages that know ROM
-overlays and every architecture, unless
-an option asks for what only SystemLink can do. -/
+whole script language, and links with a GOT. Other static links keep the stages that know ROM
+overlays and every architecture, unless an option asks for what only SystemLink can do. -/
 def suits [Disk m] (j : Job) : m Bool := do
   if j.finish.relocatable || (j.refuse unsupported).toOption.isNone then return false
   let (src,text) ← j.read
   if text.isNone && j.options.orphanPolicy.any (· != .place) then return false
   if (j.refuse Command.loaderSettings).toOption.isNone || j.loading.definitions.any (·.target.isSome) then return true
   -- The freestanding stages only place notes that end at a multiple of four bytes.
-  if j.finish.buildId.any (·.size % 4 != 0) then return true
+  if j.finish.buildId.any (·.size % 4 != 0) || j.gc && j.loading.keepExported then return true
   let foreign := text.any (!freestanding ·)
-  -- The freestanding stages cannot give a GOT to PHDRS.
-  let table := text.any segmented
+  let mut all := []
   for (path,_) in ScriptSource.filesOf src.files do
     let files ← objects path
     let (native,others) := files.partition fun b => SystemLink.Machine.ofFile b == some .x86
-    if native.any fun b => foreign || table && Pic.usesGot b || StaticLower.needed [b] true then return true
+    if native.any fun b => foreign || Pic.usesGot b || StaticLower.needed [b] true then return true
     if others.any fun b => foreign || general b then return true
-  return false
+    all := all ++ native
+  return odd (j.options.flavor == some .lld) all
 
 /-- The machine that `-m` or a script names, or else that of the first file. -/
 def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
@@ -255,7 +267,7 @@ def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) 
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
   let more ← behind j src o inputs
-  return (src,o,inputs ++ more.map .behind)
+  return (src,o,(Input.placeAll 0 inputs).2 ++ more.map .behind)
 
 /-- The options that depend on the inputs. GNU ld makes the stack executable for an object that asks. -/
 def informed (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Options := do

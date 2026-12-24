@@ -265,6 +265,7 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "undefined-version" => flag (·.loading ({· with strictVersions := false}))
   | "no-undefined-version" => flag (·.loading ({· with strictVersions := true}))
   | "export-dynamic" => flag (·.loading ({· with exportDynamic := true}))
+  | "gc-keep-exported" => flag (·.loading ({· with keepExported := true}))
   | "no-export-dynamic" => flag (·.loading ({· with exportDynamic := false}))
   | "enable-new-dtags" => flag (·.output' ({· with newDtags := true}))
   | "disable-new-dtags" => flag (·.output' ({· with newDtags := false}))

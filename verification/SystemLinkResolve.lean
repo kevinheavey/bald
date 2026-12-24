@@ -21,6 +21,17 @@ inductive Input where
   | behind (file : SharedFile)
   deriving Inhabited
 
+mutual
+/-- Number the libraries, from `n`. -/
+def Input.place (n : Nat) : Input → Nat × Input
+  | .shared lib asNeeded => (n+1,.shared {lib with place := n, optional := asNeeded} asNeeded)
+  | .group items => let (n,items) := Input.placeAll n items; (n,.group items)
+  | x => (n,x)
+def Input.placeAll (n : Nat) : List Input → Nat × List Input
+  | [] => (n,[])
+  | x::xs => let (n,x) := x.place n; let (n,xs) := Input.placeAll n xs; (n,x::xs)
+end
+
 inductive Owner where
   | undefined
   | regular (file symbol : Nat)
@@ -37,7 +48,7 @@ structure Global where
   owner : Owner := .undefined
   /-- The chosen definition is weak. -/
   weak : Bool := false
-  /-- Some object has a strong reference. -/
+  /-- Some object has a strong reference, or tentative storage, which a library's definition can replace. -/
   strong : Bool := false
   /-- Some object mentions the name. Otherwise only libraries do. -/
   regular : Bool := false
@@ -46,7 +57,12 @@ structure Global where
   /-- Some object says that calls need more than the usual registers. -/
   variant : Bool := false
   visibility : Nat := 0
+  /-- An option lets the link do without a definition. The loader still has to find one if it is asked. -/
+  excused : Bool := false
   deriving Inhabited
+
+/-- The loader stops the program without a definition. -/
+def Global.firm (g : Global) : Bool := g.strong || g.excused
 
 structure Resolved where
   machine : Machine := .x86
@@ -109,20 +125,30 @@ def registerNames : Machine → List String
 /-- The more restrictive of two ELF visibilities. -/
 def strict (a b : Nat) : Nat := if a == 0 then b else if b == 0 then a else min a b
 
+/-- What a definition in a library does to tentative storage in the objects. -/
+inductive Meets where
+  /-- Nothing: it is weak, a function or thread-local. -/
+  | yields
+  /-- It has only zeros, so the storage grows to its size and alignment. -/
+  | grows (size align : Nat)
+  /-- Its initial value counts, so the program uses the library's variable. -/
+  | replaces
+  deriving DecidableEq, Repr, Inhabited
+
 /-- What competes for a name. -/
 inductive Claim where
   | regular (weak : Bool)
-  /-- Tentative storage of this size and alignment. -/
-  | common (size align : Nat)
-  | shared
+  /-- Tentative storage of this size and alignment. Other modules cannot define it if it is hidden. -/
+  | common (size align : Nat) (hidden : Bool)
+  | shared (meets : Meets)
   /-- An assignment in a script, which comes before every file. -/
   | assigned
   deriving DecidableEq, Repr, Inhabited
 
 /-- Two strong definitions conflict. Tentative storage grows to fit every
 request, and beats a weak definition. A shared definition gives way to any
-other, and the first library that has a name supplies it. With `multiple`,
-the first strong definition wins instead. -/
+other, apart from tentative storage that it replaces, and the first library
+that has a name supplies it. With `multiple`, the first strong definition wins instead. -/
 def Claim.join (multiple : Bool) : CoreLink.Join Claim := fun name old new =>
   match old, new with
   | .assigned, _ => .ok (false,old)
@@ -132,15 +158,20 @@ def Claim.join (multiple : Bool) : CoreLink.Join Claim := fun name old new =>
     if multiple then .ok (false,old) else .error s!"multiple definition of `{name}'"
   | .regular weak, .common .. => .ok (weak,if weak then new else old)
   | .common .., .regular weak => .ok (!weak,if weak then old else new)
-  | .common n a, .common m b => .ok (false,.common (max n m) (max a b))
-  | _, .shared => .ok (false,old)
+  | .common n a h, .common m b k => .ok (false,.common (max n m) (max a b) (h || k))
+  | .common n a false, .shared (.grows m b) => .ok (false,.common (max n m) (max a b) false)
+  | .shared (.grows n a), .common m b false => .ok (true,.common (max n m) (max a b) false)
+  | .common _ _ false, .shared .replaces => .ok (true,new)
+  | .shared .replaces, .common _ _ false => .ok (false,old)
+  | _, .shared _ => .ok (false,old)
   | _, _ => .ok (true,new)
 
 /-- Whether a definition is not used, because its section lost to an earlier
-group of the same signature or is never loaded. -/
+group of the same signature or never enters the output (SHF_EXCLUDE). A definition in a section that
+the loader ignores counts, although no code can use it. -/
 def ObjectFile.loses (file : ObjectFile) (dropped : HashSet Nat) (s : InputSymbol) : Bool :=
   match s.location with
-  | .inside n => dropped.contains n || !file.sections[n]!.alloc
+  | .inside n => dropped.contains n || file.sections[n]!.flags &&& 0x80000000 != 0
   | _ => false
 
 def ObjectFile.summary (file : ObjectFile) (dropped : HashSet Nat) : Summary Claim := Id.run do
@@ -152,13 +183,26 @@ def ObjectFile.summary (file : ObjectFile) (dropped : HashSet Nat) : Summary Cla
     if s.location == .undefined then
       demands := demands.push ⟨referenceName s.name,i,s.binding != 2,s.binding != 2⟩
     else if !file.loses dropped s then
-      let claim := if s.location == .common then .common s.size s.value else .regular (s.binding == 2)
+      let claim := if s.location == .common then .common s.size s.value (s.visibility != 0) else .regular (s.binding == 2)
       for name in definedNames s.name do offers := offers.push ⟨name,i,claim⟩
   return ⟨file.path,offers,demands⟩
 
+/-- How a link looks at the definitions of its libraries. -/
+structure Outlook where
+  /-- Names that no library supplies, because the layout gives them. -/
+  supplied : HashSet String := {}
+  /-- For LLD, tentative storage only grows, whatever the library has. -/
+  lld : Bool := false
+
+def SharedSymbol.meets (lld : Bool) (s : SharedSymbol) : Meets :=
+  if lld then .grows s.size 1
+  -- Functions, thread-local variables and indirect functions.
+  else if s.binding == 2 || [2,6,10].contains s.kind then .yields
+  else if s.zeros then .grows s.size s.align else .replaces
+
 /-- Only the default version answers to the plain name. A library does not
 supply the names that the layout gives. -/
-def SharedFile.summary (supplied : HashSet String) (lib : SharedFile) : Summary Claim := Id.run do
+def SharedFile.summary (outlook : Outlook) (lib : SharedFile) : Summary Claim := Id.run do
   let mut offers := #[]
   let mut demands := #[]
   for i in [:lib.symbols.size] do
@@ -166,8 +210,8 @@ def SharedFile.summary (supplied : HashSet String) (lib : SharedFile) : Summary 
     if !s.defined then
       if s.binding != 2 then demands := demands.push ⟨s.wanted,i,true,false⟩
     else
-      if !s.hidden && !supplied.contains s.name then offers := offers.push ⟨s.name,i,.shared⟩
-      if let some v := s.version then offers := offers.push ⟨s.name ++ "@" ++ v,i,.shared⟩
+      if !s.hidden && !outlook.supplied.contains s.name then offers := offers.push ⟨s.name,i,.shared (s.meets outlook.lld)⟩
+      if let some v := s.version then offers := offers.push ⟨s.name ++ "@" ++ v,i,.shared (s.meets outlook.lld)⟩
   return ⟨lib.path,offers,demands⟩
 
 inductive Candidate where
@@ -175,15 +219,15 @@ inductive Candidate where
   | shared (file : SharedFile) (always : Bool) (summary : Summary Claim)
 
 /-- Everything one input adds to its group. Groups do not nest. -/
-def Input.pools (supplied : HashSet String) : Input → List (List Candidate)
+def Input.pools (outlook : Outlook) : Input → List (List Candidate)
   | .object f => [[.object f true (f.summary {})]]
-  | .shared lib asNeeded => [[.shared lib (!asNeeded) (lib.summary supplied)]]
+  | .shared lib asNeeded => [[.shared lib (!asNeeded) (lib.summary outlook)]]
   | .archive members whole => [members.toList.map fun f => .object f whole (f.summary {})]
   | .group items => go items
   | .behind _ => []
 where go : List Input → List (List Candidate)
   | [] => []
-  | x::xs => x.pools supplied ++ go xs
+  | x::xs => x.pools outlook ++ go xs
 
 /-- A file of the link, by its position among the objects or libraries. -/
 inductive Loaded where
@@ -256,12 +300,13 @@ def load (c : Choosing) : Candidate → Result Choosing
     return {c with table := ← table.add (Claim.join c.multiple) summary, order := c.order.push (.shared c.libraries.size)
                    libraries := c.libraries.push lib}
 
-/-- GNU ld also loads an archive member that initializes a tentative
-definition. A weak definition or a function does not count. -/
+/-- GNU ld also loads an archive member or an --as-needed library that initializes
+a tentative definition. A weak definition or a function does not count. -/
 def initializes (c : Choosing) : Candidate → Bool
   | .object f _ s => s.offers.any fun o => o.claim == .regular false && f.symbols[o.symbol]!.kind != 2 &&
     ((c.table.find? o.name).bind (·.chosen)).any (·.claim matches .common ..)
-  | .shared .. => false
+  | .shared lib _ s => !c.libraries.any (·.soname == lib.soname) && s.offers.any fun o => o.claim == .shared .replaces &&
+    ((c.table.find? o.name).bind (·.chosen)).any (·.claim matches .common _ _ false)
 
 def search : Search Choosing Candidate := ⟨fun c x => c.initializes x || c.wants x,load⟩
 
@@ -271,10 +316,21 @@ def owner (c : Choosing) (name : String) : Owner × Bool :=
   | none => (.undefined,false)
   | some d =>
     match d.claim, c.order[d.file]! with
-    | .common n a, _ => (.common n a,false)
+    | .common n a _, _ => (.common n a,false)
     | claim, .object f => (.regular f d.symbol,claim == .regular true)
     | _, .shared l => (.shared l d.symbol,false)
     | _, .script => (.layout true,false)
+
+/-- The places of the libraries in the order of the command. A group can load a library after one that follows it. -/
+def places (c : Choosing) : List Nat :=
+  (List.range c.libraries.size).mergeSort fun i j => c.libraries[i]!.place ≤ c.libraries[j]!.place
+
+/-- Number the libraries in the order of the command, in which the output names them. -/
+def arrange (c : Choosing) : Choosing :=
+  if c.places == List.range c.libraries.size then c else
+    {c with
+      libraries := (c.places.map (c.libraries[·]!)).toArray
+      order := c.order.map fun | .shared l => .shared (c.places.idxOf l) | x => x}
 
 end Choosing
 
@@ -299,7 +355,7 @@ def InputSymbol.notes (m : Machine) (file : ObjectFile) (dropped : HashSet Nat) 
   if s.binding == 0 then [] else
     let undefined := s.location == .undefined
     let answers := if undefined then [referenceName s.name] else definedNames s.name
-    ⟨answers.headD s.name,undefined && s.binding != 2,true,false,m.variant s.other,s.visibility⟩ ::
+    ⟨answers.headD s.name,undefined && s.binding != 2 || s.location == .common,true,false,m.variant s.other,s.visibility⟩ ::
       if file.loses dropped s then [] else (answers.drop 1).map fun name => {name, visibility := s.visibility}
 
 /-- The names that a library cannot do without. -/
@@ -379,8 +435,10 @@ def surround (r : Resolved) (lld : Bool) (inputs : List Input) : Resolved := {r 
 /-- References that a library leaves open must be satisfied by this link
 or by what is around it. A library with a dependency that is not at hand
 is not checked, since that dependency can define the name. LLD uses the same rule for every library of
-the command, even if the link leaves it out. A library behind others can have an old version of a name without a version. -/
-def complete (r : Resolved) (lld : Bool) (inputs : List Input) (ignored : List String := []) : Result Unit :=
+the command, even if the link leaves it out. A library behind others can have an old version of a name without a version.
+Without --gc-sections, GNU ld leaves a name that an object needs to the check of the object's relocations (`checked`). So a library can
+call `__tls_get_addr` if an object did before its code changed. -/
+def complete (r : Resolved) (lld checked : Bool) (inputs : List Input) (ignored : List String := []) : Result Unit :=
   let others := r.around lld inputs
   let known := r.libraries.toList ++ others
   let offers := fun (old : Bool) (l : SharedFile) => (l.symbols.filter (·.defined)).toList.flatMap fun s =>
@@ -388,7 +446,7 @@ def complete (r : Resolved) (lld : Bool) (inputs : List Input) (ignored : List S
   let later : HashSet String := .ofList (r.libraries.toList.flatMap (offers false) ++ others.flatMap (offers !lld))
   let missing := (known.filter fun lib => lib.needed.all fun n => known.any (·.soname == n)).flatMap fun lib =>
     (lib.symbols.toList.filter fun s => !(s.defined || s.binding == 2 || ignored.contains s.name || later.contains s.wanted ||
-      (r.index[s.wanted]?).any (r.globals[·]!.own) || layoutNames.contains s.name)).map (lib,·)
+      (r.index[s.wanted]?).any (fun k => r.globals[k]!.own || checked && r.globals[k]!.firm) || layoutNames.contains s.name)).map (lib,·)
   match missing with
   | [] => .ok ()
   | (lib,s)::_ => .error s!"{lib.path}: undefined reference to `{s.wanted}'"
@@ -431,6 +489,14 @@ def longest (r : Resolved) : List String := Id.run do
       let s := r.libraries[l]!.symbols[i]!
       (best[l]![s.value]?).bind fun t => if s.kind ≤ 1 && s.size < t.size then some t.request else none
     | _ => none
+
+/-- Whether a file names the right libraries, in the order of the link. One after `--as-needed` that defines nothing for the link
+can be left out. GNU ld names it if a later object replaced its definition, and Bald does not. -/
+def loads (r : Resolved) (names : List (Option (List Nat))) : Bool :=
+  let used := HashSet.ofList <| r.globals.toList.filterMap fun g => match g.owner with | .shared l _ => some l | _ => none
+  let named := fun (ls : List Nat) => ls.map fun l => some (letters r.libraries[l]!.soname)
+  let all := List.range r.libraries.size
+  (named (all.filter fun l => used.contains l || !r.libraries[l]!.optional)).isSublist names && names.isSublist (named all)
 
 /-- Hide the definitions that a version script makes local. For a name
 with a version, only the node of that version counts, as in GNU ld. -/
@@ -533,6 +599,8 @@ structure Request where
   defined : List String := []
   /-- Keep the first of several definitions. -/
   multiple : Bool := false
+  /-- Follow LLD where the linkers treat tentative definitions differently. -/
+  lld : Bool := false
 
 namespace Request
 variable (q : Request)
@@ -552,7 +620,7 @@ private def boundaries : List String :=
   registerNames q.machine ++ if q.source.isSome then Resolved.scriptNames else layoutNames
 
 /-- Names that no library supplies, because the layout gives them. -/
-def supplied : HashSet String := HashSet.ofList (q.boundaries ++ q.assigned ++ q.offers)
+def supplied : Outlook := ⟨HashSet.ofList (q.boundaries ++ q.assigned ++ q.offers),q.lld⟩
 
 /-- Names to look for: those of the command, and those that a script reads. -/
 def wanted : List String :=
@@ -593,7 +661,7 @@ end Request
 def Request.choose (q : Request) (inputs : List Input) : Result Choosing := do
   let c ← q.begin_
   let table ← c.table.need (q.wanted.map fun name => ⟨name,0,true,true⟩)
-  Choosing.search.run {c with table} (inputs.map (Input.pools q.supplied))
+  return (← Choosing.search.run {c with table} (inputs.map (Input.pools q.supplied))).arrange
 
 /-- Resolve in that order. -/
 def Resolved.run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripted.Source) := do

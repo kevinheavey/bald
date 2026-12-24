@@ -715,7 +715,7 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   cleared : ∀ s ∈ x.cleared, ∀ w ∈ v.writes b, w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1
   /-- An import is weak if no object needs it, and has no restricted visibility. -/
   imports : ∀ r ∈ x.tables.rowOf.toList, (x.wantedSymbol r.1).defined = false → let row := x.tables.rows[r.2]!
-    row.binding = (if x.plan.link.source.globals[r.1]!.strong then 1 else 2) ∧ row.visibility = 0
+    row.binding = (if x.plan.link.source.globals[r.1]!.firm then 1 else 2) ∧ row.visibility = 0
   /-- The file publishes its exports and copies of library data, and defines nothing else. -/
   exports : (∀ k ∈ exported x.plan.options x.plan.link, (x.tables.rowOf[k]?).isSome = true) ∧
     ∀ row ∈ x.tables.rows.toList, row.defined = true → x.publishes x.exports row = true

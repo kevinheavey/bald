@@ -57,8 +57,8 @@ Details that differ from GNU ld or LLD:
 - `--fatal-warnings` turns `--warn-unresolved-symbols` back into an error, unless `-w` hides
   the warning. No other warning exists. In GNU ld `-w` also writes a file in spite of undefined names.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
-- With `--unresolved-symbols=ignore-all` and similar options, missing names count as
-  weak ones. Their address is zero, unless the loader finds a definition.
+- With `--unresolved-symbols=ignore-all` and similar options, the address of a missing name is zero,
+  unless the loader is asked for it. The loader then has to find it.
 - `--flavor ld.lld` searches archives [in LLD's order](system-link.md).
 
 ## Accepted without effect
