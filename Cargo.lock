@@ -2095,6 +2095,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-dso-interface"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "rustc-hash",
+ "twox-hash",
+]
+
+[[package]]
 name = "bald-dso-selection-policy"
 version = "28.0.0"
 dependencies = [
