@@ -62,6 +62,7 @@ RoomFileAlias	elf-replace-first	src/lib.rs	s.kind != SHT_NOBITS && overlaps(	s.k
 RoomFilePart	elf-replace-first	src/lib.rs	s.filesz.min(s.memsz)	s.filesz.max(s.memsz)	some false	some true	ReservedRoom	room_exact
 RowLoser	elf-replace-symtab	src/definition.rs	let Some(value) = pin(name) else { return Ok(None) };	let value = pin(name).unwrap_or(base);	[]	[258, 5, 256, 9]	DefinitionRows	located
 RowMoved	elf-replace-symtab	src/definition.rs	            if value != body {	            if value == body {	[258, 5, 128, 9]	[128, 5, 128, 5]	DefinitionRows	rows_exact
+RowKept	elf-replace-symtab	src/retained.rs	filter_map(|symbol| keep(symbol, global)	filter_map(|symbol| keep(symbol, !global)	some true	some false	KeptRows	kept_rows
 JumpStub	elf-replace-arch	src/lib.rs	at.wrapping_add(6)	at.wrapping_add(8)	[255, 37, 250, 31, 0, 0, 204, 204]	[255, 37, 248, 31, 0, 0, 204, 204]	PatchJumps	stub_exact
 JumpThunk	elf-replace-arch	src/lib.rs	Machine::X86_64 if guarded => 9,	Machine::X86_64 if guarded => 5,	[243, 15, 30, 250, 233, 247, 15, 0, 0]	[243, 15, 30, 250, 233, 251, 15, 0, 0]	PatchJumps	thunk_exact
 JumpEntry	elf-replace-arch	src/lib.rs	at.wrapping_add((jump + 6) as u64)	at.wrapping_add((jump + 2) as u64)	some 4122	some 4118	PatchJumps	entry_slot_exact

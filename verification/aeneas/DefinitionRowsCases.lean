@@ -1,6 +1,6 @@
 import ElfReplaceSymtab
 
-/-! A weak function of 5 bytes, 2 bytes into a section at 0x100. -/
+/-! A weak function of 5 bytes, 2 bytes into a section at 0x100, and an old row that only goes if it is global. -/
 open Aeneas Aeneas.Std Result bald_elf_replace_symtab
 namespace DefinitionRowsCases
 
@@ -30,5 +30,17 @@ def published (owner : Option Std.U64) : List Nat :=
 def RowLoser := published none
 /-- The function has moved away from 0x80. -/
 def RowMoved := published (some 128#u64)
+
+/-- Whether a share keeps an old local row. -/
+def RowKept : Option Bool :=
+  let row : bald_elf_replace_elf.Symbol := ⟨1#u32,2#u8,0#u8,1#u32,0#u64,8#u64⟩
+  let answer (global : Bool) : core.result.Result (Option bald_elf_replace_elf.Symbol) String := .Ok (if global then none else some row)
+  let keep : core.ops.function.Fn Unit (bald_elf_replace_elf.Symbol × Bool)
+      (core.result.Result (Option bald_elf_replace_elf.Symbol) String) :=
+    ⟨⟨⟨fun _ a => ok (answer a.2)⟩,fun _ a => ok (answer a.2,())⟩,fun _ a => ok (answer a.2)⟩
+  match (retained.retained.closure.closure.Insts.CoreOpsFunctionFnMutTupleShared6SymbolOptionResultSymbolString.call_mut
+      keep ((),false) row).match with
+  | .ok (kept,_) => some kept.isSome
+  | _ => none
 
 end DefinitionRowsCases
