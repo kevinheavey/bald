@@ -50,6 +50,34 @@ fn environment_and_nested_responses_preserve_literal_argv_order() {
     assert!(String::from_utf8_lossy(&output.stdout).contains(&format!("EXPANDED={expected:?}")));
 }
 
+/// lld-link ignores `/lib` after its first argument (LLD 23 warns). The
+/// automatic driver used to read the directory `/lib` or the library `ib`.
+#[test]
+fn a_librarian_switch_in_the_environment_does_not_reach_the_automatic_driver() {
+    for (program, switch, kept) in [
+        ("bald", "/lib", false),
+        ("bald", "/LIB", false),
+        ("bald", "-lib", false),
+        ("lld-link", "/lib", true), // its parser warns
+    ] {
+        for variable in ["LINK", "_LINK_"] {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .arg0(program)
+                .args(["--exact", "child_dump", "--nocapture", "/out:x.exe"])
+                .env("BALD_RESPONSE_ENV_CHILD", "1")
+                .env_remove("LINK")
+                .env_remove("_LINK_")
+                .env(variable, format!("/nologo {switch}"))
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(stdout.contains("\"/nologo\""), "{stdout}");
+            assert_eq!(stdout.contains(&format!("{switch:?}")), kept, "{program} {variable}={switch}: {stdout}");
+        }
+    }
+}
+
 /// A response file's text, and its word under POSIX and Windows quoting.
 /// Each holds backslashes that the two quotings read differently.
 #[derive(Clone, Copy, PartialEq)]
