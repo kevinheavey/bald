@@ -200,6 +200,12 @@ fn gnu_warning_name(tail: &[u8]) -> bool {
     tail.starts_with(b".gnu.warning.") || tail.starts_with(b".gnu.warning\0")
 }
 
+/// `.debug_info.dwo` and the like, which `-gsplit-dwarf=single` leaves in objects.
+fn split_dwarf(tail: &[u8]) -> bool {
+    (tail.starts_with(b".debug_") || tail.starts_with(b".zdebug_"))
+        && tail.split(|&byte| byte == 0).next().is_some_and(|name| name.ends_with(b".dwo"))
+}
+
 /// The exclusion modes of a section, plus the stack-note bits for an
 /// unallocated `.note.GNU-stack`, found on the path unallocated sections
 /// already take so allocated ones pay nothing for it.
@@ -213,7 +219,7 @@ fn excluded_modes(header: &Shdr, tail: &[u8]) -> u16 {
         return 0;
     }
     if header.sh_flags & SHF_EXCLUDE != 0 {
-        return if tail.starts_with(b".debug_") || tail.starts_with(b".zdebug_") { 0 } else { both };
+        return if split_dwarf(tail) { 0 } else { both };
     }
     if tail.starts_with(b".gnu.lto_") {
         return both;
@@ -294,7 +300,8 @@ mod tests {
         header.sh_size = 0;
         assert!(!excluded(&header, b".note.GNU-stack\0", false));
         header.sh_flags = SHF_EXCLUDE;
-        assert!(!excluded(&header, b".debug_info\0", false));
+        assert!(!excluded(&header, b".debug_info.dwo\0.text", false));
+        assert!(excluded(&header, b".debug_info\0.dwo", false));
         assert!(excluded(&header, b".text\0", true));
         header.sh_type = SHT_RELA;
         assert!(!excluded(&header, b".text\0", true));

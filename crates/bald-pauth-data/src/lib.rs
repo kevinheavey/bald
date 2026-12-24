@@ -52,7 +52,10 @@ impl Binding<'_, '_> {
                 Definition::WeakUndef | Definition::DeferredUndef => return Kind::Null,
                 Definition::Absolute { .. } => return Kind::Absolute,
                 Definition::Section(origin) => origin,
-                Definition::LinkerDefined if self.resolution.absolute_assigned.binary_search(&global).is_ok() => {
+                Definition::LinkerDefined
+                    if self.resolution.absolute_assigned.binary_search(&global).is_ok()
+                        && self.resolution.rebased_assigned.binary_search(&global).is_err() =>
+                {
                     return Kind::Absolute;
                 }
                 Definition::LinkerDefined

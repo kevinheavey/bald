@@ -408,6 +408,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   not, so `dlsym` finds no `_end` there. Neither exports it with `-E` alone.
 - An executable's writable pointer to a library object is a symbolic dynamic
   relocation, not a copy; code reaching an object directly still copies it.
+- Deliberate difference: after `--defsym g=v+8`, or `g = v + 8` in a script, `g` moves with a PIE
+  or shared object, as in LLD. GNU ld 2.42 exports it as SHN_ABS, to which glibc doesn't add the load
+  address, and writes a data word that names `g` without a relocation, so programs that use `g` crash.
+  `.symtab` says SHN_ABS, as GNU ld's does. A number (`--defsym g=0x1000`) and `ABSOLUTE(v)` stay absolute.
 - Deliberate difference: copy relocations give each library address one slot
   in both drivers, and every name the library defines there binds to it (and
   is exported). GNU ld gives two strong names at one address separate copies

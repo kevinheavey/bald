@@ -28,6 +28,7 @@ pub fn empty_resolution<'a>(keys: &'a NameHashKeys, globals: Vec<Global<'a>>) ->
         absolute_assigned: Vec::new(),
         fixed_assigned: Vec::new(),
         moving_absolute_assigned: Vec::new(),
+        rebased_assigned: Vec::new(),
         script_symbols: Vec::new(),
         dso_name_globals: Vec::new(),
         rejected_symbols: Default::default(),

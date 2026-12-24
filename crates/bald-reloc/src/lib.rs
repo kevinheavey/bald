@@ -263,9 +263,11 @@ pub fn base_relative_site(
         }
         flags & GF_BASE_REL != 0
             && (flags & GF_INTERPOSABLE == 0 || flags & GF_DYNAMIC != 0)
-            // GNU SHN_ABS expression results keep absolute *data words*,
-            // while a GOT slot still holds their moving address.
-            && (resolution.absolute_assigned.is_empty() || !absolute_assigned(resolution, gidx.index()))
+            // Data words of `ABSOLUTE(v)` stay absolute, while a GOT slot
+            // still holds the moving address.
+            && (resolution.absolute_assigned.is_empty()
+                || !absolute_assigned(resolution, gidx.index())
+                || resolution.rebased_assigned.binary_search(&gidx).is_ok())
             && (flags & GF_DYNAMIC == 0 || !loader_type_site(arch, rtype))
     } else {
         let sym = &obj.symbols[i];

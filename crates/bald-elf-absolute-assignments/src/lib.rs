@@ -39,6 +39,21 @@ impl AssignmentKinds {
         }
     }
 }
+/// The addresses with an offset among `moving`: LLD's evaluation keeps the
+/// section of `v + 8` and drops that of `ABSOLUTE(v)`.
+pub fn rebased(
+    moving: &[GlobalId],
+    script: &Sections,
+    files: &[FileRef<'_>],
+    resolution: &Resolution<'_>,
+    dsos: &[bald_dynamic::SharedObject<'_>],
+) -> Vec<GlobalId> {
+    if moving.is_empty() {
+        return Vec::new();
+    }
+    let kept = absolute_assignments(script, files, resolution, dsos, true).absolute;
+    moving.iter().copied().filter(|id| kept.binary_search(id).is_err()).collect()
+}
 /// Numeric CLI definitions bypass the script evaluator but have the same
 /// GNU provenance: absolute, and a constant, which does not move with the
 /// image. Keep native assembler absolute definitions distinct.

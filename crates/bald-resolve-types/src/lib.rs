@@ -598,13 +598,20 @@ pub struct Resolution<'link> {
     /// relocation scan cannot discover those potential imports on its own.
     pub strong_dynamic_references: Vec<GlobalId>,
     /// Script-assigned globals with SHN_ABS symbol-table provenance, ascending.
-    /// GNU absolute data words follow it; moving_absolute_assigned preserves
-    /// GOT address movement independently of this symbol-table classification.
+    /// Data words and `.dynsym` follow it, except for `rebased_assigned`;
+    /// moving_absolute_assigned preserves GOT address movement independently
+    /// of this symbol-table classification.
     pub absolute_assigned: Vec<GlobalId>,
     /// Script values invariant under address movement, independently of SHN_ABS provenance.
     pub fixed_assigned: Vec<GlobalId>,
     /// GNU SHN_ABS expressions whose GOT addresses still move with the image.
     pub moving_absolute_assigned: Vec<GlobalId>,
+    /// Those of `moving_absolute_assigned` that are addresses with an offset
+    /// (`g = v + 8`), ascending. GNU ld doesn't relocate a data word that
+    /// names one, and exports it as SHN_ABS: both are wrong once the image
+    /// moves. Bald treats them as LLD does. `ABSOLUTE()` and thread-local
+    /// names are not among them.
+    pub rebased_assigned: Vec<GlobalId>,
     /// The type and section of the globals a script assigns outside
     /// SECTIONS (`--defsym x=f+1` among them) where the reference linker
     /// gives them other than a plain script symbol's, ascending by global.

@@ -422,6 +422,7 @@ pub fn resolve_finish<'link>(
         },
         fixed_assigned: absolute_defined,
         moving_absolute_assigned: Vec::new(),
+        rebased_assigned: Vec::new(),
         script_symbols: Vec::new(),
         dso_name_globals: Vec::new(),
         globals,
