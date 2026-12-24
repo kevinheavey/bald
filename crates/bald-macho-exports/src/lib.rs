@@ -1,6 +1,6 @@
 use bald_macho_core::{Def, MachoPlacements, OutSec, OutputMode};
 use bald_macho_dyld::Export;
-use bald_macho_ids::{AtomId, InputSymbolId};
+use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
 use bald_macho_names::{NameId, NameTable, ObjectNames};
@@ -186,6 +186,7 @@ fn collect_exports<'a>(
         // symbols or `-alias_list` entries can be tens of thousands long.
         let mut waiting: FxHashMap<&[u8], Vec<usize>> = FxHashMap::default();
         let mut queue: std::collections::VecDeque<usize> = (0..aliases.len()).collect();
+        let mut hidden: FxHashMap<ObjectId, Definitions<'_>> = FxHashMap::default();
         while let Some(index) = queue.pop_front() {
             let (real, alias) = &aliases[index];
             if by_name.contains_key(alias.as_bytes()) {
@@ -214,13 +215,8 @@ fn collect_exports<'a>(
                         // A hidden definition, which has no export of its own.
                         Some(&Def::Section { obj, sect, value }) => {
                             let object = &objects[obj.index()];
-                            let Some(symbol_index) = object.symbols.iter().enumerate().position(|(index, symbol)| {
-                                symbol.is_defined_sect()
-                                    && symbol.is_ext()
-                                    && object.sym_sect[index] == sect
-                                    && symbol.n_value == value
-                                    && object.sym_name(symbol) == real.as_bytes()
-                            }) else {
+                            let target = (sect, value, real.as_bytes());
+                            let Some(symbol_index) = hidden.entry(obj).or_default().find(object, target) else {
                                 break 'resolve None;
                             };
                             let Some(export) = section_export(input, obj.index(), symbol_index, alias.as_bytes())
@@ -252,6 +248,41 @@ fn collect_exports<'a>(
         exports.retain(|export| kept(export));
     }
     exports
+}
+
+/// Lookups in an object's symbol table before they get an index.
+const SCANS: usize = 32;
+
+/// A definition's section, value and name.
+type Target<'a> = (InputSectionId, u64, &'a [u8]);
+
+/// An object's external definitions, for the aliases of hidden ones.
+#[derive(Default)]
+struct Definitions<'a> {
+    scans: usize,
+    /// The first symbol of each, filled after [`SCANS`] lookups.
+    index: FxHashMap<Target<'a>, usize>,
+}
+
+impl<'a> Definitions<'a> {
+    /// The first symbol of `object` that defines `target`.
+    fn find(&mut self, object: &'a MachoObject<'_>, target: Target<'_>) -> Option<usize> {
+        let mut definitions = (object.symbols.iter().enumerate())
+            .filter(|(_, symbol)| symbol.is_defined_sect() && symbol.is_ext())
+            .map(|(index, symbol)| (index, (object.sym_sect[index], symbol.n_value, symbol)));
+        if self.scans < SCANS {
+            self.scans += 1;
+            return definitions
+                .find(|&(_, (section, value, symbol))| (section, value, object.sym_name(symbol)) == target)
+                .map(|(index, _)| index);
+        }
+        if self.index.is_empty() {
+            for (index, (section, value, symbol)) in definitions {
+                self.index.entry((section, value, object.sym_name(symbol))).or_insert(index);
+            }
+        }
+        self.index.get(&target).copied()
+    }
 }
 
 /// The export of a definition in a section, under `name`.
