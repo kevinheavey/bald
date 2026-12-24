@@ -135,6 +135,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference refused | Finished |
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. [120](#proposed-streams) and [129](#proposed-streams) follow it now |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
+| [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 | [121](#proposed-streams) | Prove that Bald reads shared libraries as the claim says | Now |
 | [123](#proposed-streams), [124](#proposed-streams), [125](#proposed-streams) | Prove Bald's GOT, PLT and copies, its dynamic tables, and the layout of every kind of output | Approved. Each starts when 120 has pushed its statement |
@@ -1851,14 +1852,10 @@ is about [the system stages](system-link.md#stages): static programs with a C li
 [The guide](link-claim.md) says what to read, what is assumed, how long both halves are and how they were tested. Nothing about Bald is proved for the second half.
 
 [The survey](../verification/link_reference_covered.py) asks which half covers a real link. Of 280 links that `gcc`, `g++`, `clang`,
-`clang++` and `rustc` made on 2026-12-24, the first half covers 18: freestanding ones of `clang -static`. With the second half it is 252, among them all 66 with a
-C library. The other 28:
-
-- 18 are freestanding links of `gcc -static`. `gcc` always passes `--plugin-opt`, which `unshared` lists because Bald checks some of its values.
-  The second half only asks that the option names a file or starts with a dash (`plugins`). If streams 90a and 90b do the same in
-  `Asks`, all 18 are covered.
-- 4 need a GOT in a freestanding static program. `Asks` leaves out those stages.
-- 6 use `__tls_get_addr` in a freestanding PIE, which the reference refuses and GNU ld, LLD and Bald link.
+`clang++` and `rustc` made on 2026-12-24, the first half covers 17: freestanding ones of `clang -static`. With the second half it is 262, among them all 66 with a
+C library. The other 18 are freestanding links of `gcc -static`. `gcc` always passes `--plugin-opt`, which `unshared` lists because Bald checks some of its values.
+The second half only asks that the option names a file or starts with a dash (`plugins`). If streams 90a and 90b do the same in
+`Asks`, all 18 are covered.
 
 **To agree with other streams**
 - 90a and 90b: whether `Asks` can take the condition `plugins` in place of `--plugin-opt` in `unshared`.
@@ -1900,9 +1897,8 @@ need a new session, which Kevin Heavey has to approve. "After" says what has to 
 | 126 Contents | Fields, GOT words, PLT code and dynamic relocations | `bald-output-apply-x86-64`, `bald-x86-got-relax`, `bald-output-plt`, `bald-output-dyn-relocs`, `bald-elf-relr` | 123, 87 |
 | 127 Unwinding and startup | Records in position-independent output, and what `libc.a` runs before `main` | `bald-eh-frame-rewrite`, `bald-plt-unwind`, `bald-iplt-table` | 120, 88 |
 | 128 Arguments | The options of `gcc`, `clang` and `rustc` for all kinds | The proofs of 90 | 120, 90 |
-| 129 The reference's limits | Remove the entries of `System.beyond` and the faults below, so that the claim covers these links | `LinkReferenceSystemLimits`, `system_link_meaning_random.py --verbose` | Nothing |
 
-Order: 120 and 129 first, side by side. Then 121, 123, 124 and 125 at once, as soon as their stage has a statement. 122, 126, 127 and
+Order: 120 first, beside [129](#stream-129-the-limits-of-the-reference), which has started. Then 121, 123, 124 and 125 at once, as soon as their stage has a statement. 122, 126, 127 and
 128 follow the present streams that they build on. The work that is really new is in 121, 123, 124 and the PLT and dynamic relocations of 126.
 
 [Stream 119](#stream-119-a-short-description-of-a-correct-program) can start from `Means` and `Shows`, which it has to derive its description from,
@@ -1917,20 +1913,13 @@ In the reference:
 - **Fixed.** It failed with "invalid output segment extent" if the writable data has only zeros.
 - **Fixed.** The comparison never ended for a file with a huge version count or a huge interpreter, and it did not follow the resolver
   of an indirect function that nothing else leads to.
-- **Open (129).** It refuses `__tls_get_addr` in a dynamic program without libc whose own accesses don't need it once they are relaxed.
-- **Open (129).** If an object has a tentative definition and a library a strong one, GNU ld and Bald use the library's variable and its
-  initial value. The reference uses the object's, which is zero.
-- **Open (129).** If only a second pass over a group needs a library after `--as-needed`, GNU ld and Bald still list the libraries in
-  command order. The reference lists them in the order of loading, so the loader can search them in another order.
-- **Open (129).** The freestanding stages refuse one random link with `--gc-sections` and thread-local variables ("unresolved or inconsistent TLS symbol")
-  that GNU ld and Bald link.
+- The others are fixed too, by [stream 129](#stream-129-the-limits-of-the-reference).
 
 In GNU ld 2.42: with `-static-pie --export-dynamic`, a program with thread-local variables crashes. It leaves thread offsets for a loader that does
 not run. Bald and the reference are right.
 
 In Bald, nothing that breaks the claim. With 1,500 random links it linked everything that the reference linked, and each file was right,
-apart from the differences in `System.beyond`. One of these can make Bald refuse a link that GNU ld accepts: because it goes back to an
-archive, it can load a member with a second strong definition of a name (seed 10145 of `system_link_meaning_random.py`).
+apart from the differences in `System.beyond`.
 
 ## Stream 119: a short description of a correct program
 
@@ -1972,6 +1961,38 @@ Prove nothing about Bald's Rust here, and don't change `BaldStages` or `BaldJoin
 **Done when** the detailed claim implies the short one for every kind of output that 118 covers, the tests pass on files of all three linkers, and the
 guide for auditors starts from the short one.
 
+## Stream 129: the limits of the reference
+
+The claim about whole links leaves out what `System.beyond` lists. This stream removes the entries where GNU ld and Bald agree, and looks for
+more differences with real programs and random links.
+
+**Done so far.** The reference follows GNU ld in GNU mode and LLD in LLD mode
+[for all that stream 118 listed](system-link.md#where-linkers-differ). The larger survey (`link_reference_covered.py --larger`)
+has 127 links that GNU ld accepts, in C, C++, Rust and Go, also with sanitizers, OpenMP and musl, and the claim covers all of them. In the random links,
+which now use 25 more options, every file of the reference and of Bald is right.
+
+**What stays in `System.beyond`**
+- **Bald goes back to an archive** for a name that is still open at the end, as LLD does. It can then load a member with a second strong definition
+  and refuse a link that GNU ld accepts. That takes a program, an archive in front of the object that needs it, a reference that only code
+  dropped by `--gc-sections` makes, and a member that also defines a name of another object. No link of either survey goes back.
+- **Weak, tentative and strong definitions of one name.** GNU ld searches a group again only if a new name is missing.
+- **A global definition in a `.debug_*.dwo` section** with SHF_EXCLUDE. Bald doesn't look for these, because every object of `-gsplit-dwarf=single`
+  has such sections. No compiler defines a symbol there.
+
+**Next**
+- Take `--gc-keep-exported` out of `unshared`, once stream 90b's commit that adds it is on `main`.
+- Agree with 90b which `--plugin-opt` values `Asks` can allow.
+- `--defsym` for the name of a tentative definition, which the reference refuses.
+- More random links with options that change the layout, and more kinds of real programs.
+
+### Faults in Bald that this stream found
+
+All were in GNU mode, and are fixed with tests in [exports_of_moving_and_static_programs](../crates/bald/tests/elf_dynamic_links/exports_of_moving_and_static_programs.rs)
+and `bald-section-class`:
+
+- A program at a fixed address read the wrong thread-local variable if `--as-needed` dropped its only libraries and it exported the variable.
+- `--defsym g=v+8` in an image that moves gave `g` the wrong address for data words and for other modules, as with GNU ld. [Bald now differs on purpose](compatibility.md#dynamic-linking-and-symbols).
+- A definition in an excluded section named `.debug_*` counted as a real one.
 ## Stream 130: proofs that survive edits
 
 The control proofs (`check-aeneas.sh --control`) and a few relatives copy the compiled code of functions, with the numbers of

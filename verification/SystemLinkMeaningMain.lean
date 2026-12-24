@@ -63,8 +63,8 @@ def main (args : List String) : IO UInt32 := do
     let freedom := ⟨s.job.folding,false⟩
     if let ["--flips",seed,count,path] := files then return ← flips x p freedom seed.toNat! count.toNat! path
     -- The claim leaves such a link out.
-    let (src,_,inputs) ← LinkReference.System.opened s.job
-    if let some why := LinkReference.System.beyond src inputs p then
+    let (_,_,inputs) ← LinkReference.System.opened s.job
+    if let some why := LinkReference.System.beyond inputs p then
       if files != ["own"] then IO.println s!"outside: {why}"; return 3
     let mut bad := 0
     for path in files do

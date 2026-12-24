@@ -43,7 +43,21 @@ private theorem objects_go : ∀ xs : List Input, Input.objects.go xs = xs.flatM
   | [] => rfl
   | x::xs => by simp only [Input.objects.go,List.flatMap_cons]; rw [objects_go xs]
 
-theorem Input.Has.listed {supplied : HashSet String} {i : Input} {f : ObjectFile} {always : Bool} {s : CoreLink.Summary Claim}
+mutual
+/-- The places of the libraries make no difference to the objects. -/
+private theorem place_objects : ∀ (n : Nat) (x : Input), (x.place n).2.objects = x.objects
+  | _, .object _ | _, .shared .. | _, .archive .. | _, .behind _ => rfl
+  | n, .group items => by
+    simp only [Input.place,Input.objects,objects_go]
+    exact Input.placeAll_objects n items
+theorem Input.placeAll_objects : ∀ (n : Nat) (xs : List Input), (Input.placeAll n xs).2.flatMap Input.objects = xs.flatMap Input.objects
+  | _, [] => rfl
+  | n, x::xs => by
+    simp only [Input.placeAll,List.flatMap_cons]
+    rw [place_objects n x,Input.placeAll_objects _ xs]
+end
+
+theorem Input.Has.listed {supplied : Outlook} {i : Input} {f : ObjectFile} {always : Bool} {s : CoreLink.Summary Claim}
     (h : i.Has supplied (.object f always s)) : f ∈ i.objects := by
   generalize eq : Candidate.object f always s = x at h
   induction h with
@@ -265,10 +279,10 @@ private theorem thunk_same {o : Options} (machine : o.machine = .x86) (l : Linka
   unfold Thunk.add
   simp [machine,Thunk.branches]
 
-private theorem edit_same {o : Options} (machine : o.machine = .x86) (dynamic : o.alone = false) (l : Linkage) (a : Atom) :
+private theorem edit_same {o : Options} (machine : o.machine = .x86) (dynamic : o.alone = false) (l : Linkage) (keeps : l.sheds o = false) (a : Atom) :
     edit o l a = .ok a := by
   unfold edit Edit.run
-  simp [machine,dynamic]
+  simp [machine,dynamic,keeps]
   rfl
 
 theorem settleNames_come {o : Options} {inputs : List Input} {fate : Fate} {index : HashMap String Nat} (machine : o.machine = .x86)
@@ -282,12 +296,12 @@ theorem settleNames_come {o : Options} {inputs : List Input} {fate : Fate} {inde
   cases ok
   have h := resolve_come chosen
   rw [machine,show supplied o inputs = inputs by unfold supplied; simp [machine]] at h
-  rw [thunk_same (o := {o with script}) machine]
+  rw [thunk_same (o := {o with script, interp := o.loader r}) machine]
   exact (Fate.make_come (Linkage.make_come (by rw [(Resolved.localize_same two).1]; change AllCome .x86 _ r1.files; exact Resolved.adjust_come (r := r) h one))).1
 
 /-- The machine and the kind of output are what the options say. -/
 theorem prepare_options {o : Options} {inputs : List Input} {x : Image} (ok : prepare o inputs = .ok x) :
-    x.plan.options.machine = o.machine ∧ x.plan.options.kind = o.kind ∧ x.plan.options.interp = o.interp := by
+    x.plan.options.machine = o.machine ∧ x.plan.options.kind = o.kind := by
   obtain ⟨fate,index,last,_,_,settled,trimmed,_,eq,_⟩ := prepare_steps ok
   rw [eq,trimmed.options]
   unfold settleNames at settled
@@ -299,8 +313,8 @@ theorem prepare_options {o : Options} {inputs : List Input} {x : Image} (ok : pr
   unfold Fate.make
   split
   · simp only [Id.run_bind]
-    split <;> exact ⟨rfl,rfl,rfl⟩
-  · exact ⟨rfl,rfl,rfl⟩
+    split <;> exact ⟨rfl,rfl⟩
+  · exact ⟨rfl,rfl⟩
 
 /-- Where a section of the plan comes from. -/
 structure Rooted (gs : List ObjectFile) (x : Image) (a : Atom) where
@@ -316,10 +330,10 @@ structure Rooted (gs : List ObjectFile) (x : Image) (a : Atom) where
     kept = Frames.rebuild section_ rs keep x.plan.link.source.machine
   adapts : Adapts 8 kept a.data
 
-/-- Each section in the plan of a dynamic link for x86-64 is one of an input. -/
+/-- Each section in the plan of a dynamic link for x86-64 is one of an input, if no code has to do without `__tls_get_addr`. -/
 theorem prepare_rooted {o : Options} {inputs : List Input} {x : Image} (ok : prepare o inputs = .ok x)
-    (machine : x.plan.options.machine = .x86) (dynamic : x.plan.options.alone = false) :
-    ∀ a ∈ x.plan.atoms, Nonempty (Rooted (inputs.flatMap Input.objects) x a) := by
+    (machine : x.plan.options.machine = .x86) (dynamic : x.plan.options.alone = false)
+    (keeps : x.plan.link.sheds x.plan.options = false) : ∀ a ∈ x.plan.atoms, Nonempty (Rooted (inputs.flatMap Input.objects) x a) := by
   obtain ⟨whole,index,fate,atoms,_,settled,trimmed,gathered,options,link,own⟩ := prepare_steps ok
   have come := settleNames_come ((prepare_options ok).1.symm.trans machine) settled
   rw [← trimmed.files] at come
@@ -330,7 +344,7 @@ theorem prepare_rooted {o : Options} {inputs : List Input} {x : Image} (ok : pre
   intro a mem
   rw [own] at mem
   obtain ⟨b,hb,edited⟩ := list_mapM he a (by simpa using mem)
-  cases Except.ok.inj ((edit_same (options ▸ machine) (options ▸ dynamic) _ _).symm.trans edited)
+  cases Except.ok.inj ((edit_same (options ▸ machine) (options ▸ dynamic) _ (options ▸ link ▸ keeps) _).symm.trans edited)
   obtain ⟨c,hc,changed⟩ := list_mapM ha _ hb
   obtain ⟨file,adapts⟩ := Fate.adapt_adapts changed
   rw [list] at hc

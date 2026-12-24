@@ -854,10 +854,11 @@ def directory : Bool :=
   -- A command that names no loader gets one that exists. If there is nothing to load, a program at a fixed address needs none.
   (c.view.interp == o.interp.map text || o.interp == some nominalLoader && c.view.interp == some (text "/lib64/ld-linux-x86-64.so.2") ||
     c.view.interp.isNone && c.link.source.libraries.isEmpty && (o.kind == .exec || o.interp == some nominalLoader)) &&
-  c.strings 1 == c.link.source.libraries.toList.map (fun l => some (letters l.soname)) &&
+  -- Nothing reads the settings for a loader in a program that has none.
+  (o.static && c.view.tags.isEmpty || c.link.source.loads (c.strings 1) &&
   c.strings 14 == o.soname.toList.map (fun s => some (letters s)) &&
   c.strings 15 == paths false && c.strings 29 == paths true &&
-  o.tags.all fun (tag,s) => (c.strings tag).contains (some (letters s))
+  o.tags.all fun (tag,s) => (c.strings tag).contains (some (letters s)))
 
 /-- When functions are bound, and flags for the file as a whole. Nothing can unload or reopen a program, so two of
 them only count for a shared object. -/
@@ -918,6 +919,9 @@ def exportsName (k : Key) (row : Nat) : Bool := (do
     return c.home (g,n) off == some s.value
   guard (size == extent || own && size == 0)
   guard (info%16 == kind || own && info%16 == 2)
+  -- The loader adds no load address to a symbol with SHN_ABS, unless it is thread-local. For `--defsym g=v+8`, GNU ld uses
+  -- it although `v` moves.
+  guard (c.view.kind == 2 || info%16 == 6 || (c.place k matches .absolute _) || (← c.view.tags.lookup 6 >>= fun t => c.number (t+24*row+6) 2) != 0xfff1)
   match c.place k with
   | .inside g n off =>
     let d := c.link.source.files[g]!.sections[n]!
@@ -961,7 +965,7 @@ def alias (row : Nat) (s : View.Symbol) : Bool := (c.view.sites[s.value]?).any f
         | none => (c.view.tags.lookup 0x6ffffff0).all fun a => c.number (a+2*row) 2 == some 1
 
 /-- The file defines nothing else. A name that it asks for is optional exactly if the inputs can do without it. Else a
-library has it, or a shared object leaves it to the program. Without a loader, the startup code can add the load
+library has it or asks for it too, an option lets the link do without it, or a shared object leaves it to the program. Without a loader, the startup code can add the load
 address and call resolvers, but not search for a name. -/
 def requests : Bool :=
   let nameless := fun (e : SystemLink.Entry) => [some .relative,some .indirect].contains (c.view.machine.request e.code)
@@ -982,9 +986,11 @@ def requests : Bool :=
         let name := ofLetters s.name
         -- An object can ask for it with its version or without.
         let strong := (name :: s.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n =>
-          (index[n]?).any fun k => c.link.source.globals[k]!.strong
+          (index[n]?).any fun k => c.link.source.globals[k]!.firm
         let optional := info/16 == 2
-        optional != strong && (optional || c.shared || provided.contains (s.name,s.version))
+        -- GNU ld can keep a request for `__tls_get_addr` that a library makes as well.
+        let common := s.version.isNone && (index[name]?).any fun k => c.link.source.globals[k]!.wanted || c.link.source.globals[k]!.excused
+        optional != strong && (optional || c.shared || common || provided.contains (s.name,s.version))
     | _, _ => false
 
 /-- Another definition of the link has the name. -/

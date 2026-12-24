@@ -8,6 +8,10 @@ import SystemLinkLazy
 namespace SystemLink
 open Std
 
+/-- An executable has no function `__tls_get_addr`, although some code calls it. Only programs without a C library do that. -/
+def Linkage.sheds (l : Linkage) (o : Options) : Bool :=
+  o.kind != .shared && !o.alone && (l.source.index["__tls_get_addr"]?).any (l.place · == .missing)
+
 /-- Fit the instructions of a section to where its symbols are. Only its bytes
 and relocations change. -/
 def edit (o : Options) (l : Linkage) (a : Atom) : Result Atom := do
@@ -23,7 +27,7 @@ def edit (o : Options) (l : Linkage) (a : Atom) : Result Atom := do
       | some (_,s) => if s.kind == 2 then some (s.value%2 == 1) else none
       | none => none,entry⟩
     ({name := file.symbols[i]!.name, near, leaves := plan.dynamic k || Thunk.forgets file.symbols[i]!.other, arm} : Edit.Target)
-  let new ← (Edit.run o.machine o.alone (o.kind == .shared) o.kind.pic a.data target).mapError fun e => s!"{file.path}: {e}"
+  let new ← (Edit.run o.machine o.alone (o.kind == .shared) o.kind.pic (l.sheds o) a.data target).mapError fun e => s!"{file.path}: {e}"
   return {a with data := {a.data with data := new.data, relocs := new.relocs}}
 
 /-- Names that the command itself refers to. -/
@@ -33,7 +37,7 @@ def roots (o : Options) : List String :=
 
 /-- What the options ask of the choice of files. -/
 def request (o : Options) : Request := {
-  machine := o.machine, roots := roots o, source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple}
+  machine := o.machine, roots := roots o, source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple, lld := o.lazy}
 
 /-- Choose the files and definitions of the link, and the PROVIDE
 assignments of a script that it uses. -/
@@ -93,23 +97,34 @@ def Fate.keeps (x : Fate) (file : Nat) (c : Contribution) : Bool :=
     let (file,name) := Scripted.nameOf x.link.source.files file c
     t.keeps file name
 
+/-- The definitions that no visibility hides from other modules. -/
+def Linkage.visible (l : Linkage) : List Key :=
+  (List.range l.source.globals.size).filter fun k =>
+    let g := l.source.globals[k]!
+    g.own && (g.visibility == 0 || g.visibility == 3)
+
 /-- The names whose definitions stay, whatever refers to them: those of the
 command and the script, and what other modules can see. -/
 def Fate.kept (x : Fate) (index : HashMap String Nat) : List Key :=
   let read := (x.options.script.map fun s => s.expressions.flatMap Scripted.references).getD []
-  (roots x.options ++ [x.options.init,x.options.fini] ++ read).filterMap (index[·]?) ++ exported x.options x.link
+  (roots x.options ++ [x.options.init,x.options.fini] ++ read).filterMap (index[·]?) ++ exported x.options x.link ++
+    if x.options.keepExported then x.link.visible else []
 
 /-- Checks of the chosen files that need no layout. -/
 def closed (o : Options) (inputs : List Input) (r : Resolved) : Result Unit := do
-  if !o.loose.getD (o.kind == .shared) then r.complete o.lazy inputs o.ignored
+  if !o.loose.getD (o.kind == .shared) then r.complete o.lazy (!o.lazy && !o.gc) inputs o.ignored
   if !o.lazy then r.consistent
   if o.alone then
     if let some lib := r.libraries[0]? then throw s!"{lib.path}: shared library in a static link"
 
+/-- GNU ld gives a program at a fixed address no loader if it needs no library. -/
+def Options.loader (o : Options) (r : Resolved) : Option String :=
+  if !o.lazy && o.kind == .exec && r.libraries.isEmpty then none else o.interp
+
 /-- The files, names and options that the rest of the link works with. -/
 def settleNames (o : Options) (inputs : List Input) : Result (Fate × HashMap String Nat) := do
   let (r,script) ← resolve o (supplied o inputs)
-  let o := {o with script}
+  let o := {o with script, interp := o.loader r}
   let r ← r.adjust o
   let _ ← closed o inputs r
   let r ← (r.surround o.lazy inputs).localize o

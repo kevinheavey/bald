@@ -98,6 +98,8 @@ structure Loading where
   /-- Where to look for the libraries that other libraries need. -/
   nearby : List String := []
   exportDynamic : Bool := false
+  /-- Section collection keeps what other modules could use. -/
+  keepExported : Bool := false
   noUndefined : Bool := false
   /-- Whether libraries may keep unresolved references. By default only
   a shared object allows them. -/

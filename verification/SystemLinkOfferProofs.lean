@@ -8,7 +8,7 @@ open CoreLink (Offer Demand)
 
 /-- What the symbol of an object contributes to the contest for its names. -/
 def InputSymbol.claim (s : InputSymbol) : Claim :=
-  if s.location == .common then .common s.size s.value else .regular (s.binding == 2)
+  if s.location == .common then .common s.size s.value (s.visibility != 0) else .regular (s.binding == 2)
 
 /-- An object offers each global definition in a section that stays, under
 every name that it answers to. -/
@@ -24,10 +24,10 @@ def ObjectFile.Asks (file : ObjectFile) (i : Nat) (d : Demand) : Prop :=
 /-- A library offers each definition under its name, unless only a reference
 with the version can use it or the layout gives the name, and under its name
 with the version. -/
-def SharedFile.Offers (supplied : HashSet String) (lib : SharedFile) (i : Nat) (o : Offer Claim) : Prop :=
+def SharedFile.Offers (supplied : Outlook) (lib : SharedFile) (i : Nat) (o : Offer Claim) : Prop :=
   let s := lib.symbols[i]!
-  s.defined = true ∧ o.symbol = i ∧ o.claim = .shared ∧
-    ((s.hidden = false ∧ s.name ∉ supplied ∧ o.name = s.name) ∨ ∃ v, s.version = some v ∧ o.name = s.name ++ "@" ++ v)
+  s.defined = true ∧ o.symbol = i ∧ o.claim = .shared (s.meets supplied.lld) ∧
+    ((s.hidden = false ∧ s.name ∉ supplied.supplied ∧ o.name = s.name) ∨ ∃ v, s.version = some v ∧ o.name = s.name ++ "@" ++ v)
 
 /-- It asks for its undefined names, each at its version if it has one, but the link does without them. -/
 def SharedFile.Asks (lib : SharedFile) (i : Nat) (d : Demand) : Prop :=
@@ -69,7 +69,7 @@ theorem ObjectFile.summary_exact (file : ObjectFile) (lost : HashSet Nat) :
     · simp only [h.1,List.mem_append,List.mem_singleton]; grind [ObjectFile.Offers,ObjectFile.Asks]
     · simp only [h.2,List.mem_append,List.mem_singleton]; grind [ObjectFile.Offers,ObjectFile.Asks]
 
-theorem SharedFile.summary_exact (supplied : HashSet String) (lib : SharedFile) :
+theorem SharedFile.summary_exact (supplied : Outlook) (lib : SharedFile) :
     (∀ o, o ∈ (lib.summary supplied).offers ↔ ∃ i ∈ List.range' 0 lib.symbols.size, lib.Offers supplied i o) ∧
     ∀ d, d ∈ (lib.summary supplied).demands ↔ ∃ i ∈ List.range' 0 lib.symbols.size, lib.Asks i d := by
   unfold SharedFile.summary
@@ -87,14 +87,15 @@ theorem SharedFile.summary_exact (supplied : HashSet String) (lib : SharedFile) 
       · simp only [h.1,List.mem_append,List.mem_singleton]; grind [SharedFile.Offers,SharedFile.Asks]
       · simp only [Array.mem_push,h.2,List.mem_append,List.mem_singleton]; grind [SharedFile.Offers,SharedFile.Asks]
   have h0 : lib.symbols[i]!.defined = true := by simpa using h0
-  let bare := if lib.symbols[i]!.hidden = false ∧ lib.symbols[i]!.name ∉ supplied then #[Offer.mk lib.symbols[i]!.name i Claim.shared] else #[]
-  let exact_ := (lib.symbols[i]!.version.map fun v => Offer.mk (lib.symbols[i]!.name ++ "@" ++ v) i Claim.shared).toArray
+  let claim := Claim.shared (lib.symbols[i]!.meets supplied.lld)
+  let bare := if lib.symbols[i]!.hidden = false ∧ lib.symbols[i]!.name ∉ supplied.supplied then #[Offer.mk lib.symbols[i]!.name i claim] else #[]
+  let exact_ := (lib.symbols[i]!.version.map fun v => Offer.mk (lib.symbols[i]!.name ++ "@" ++ v) i claim).toArray
   refine ⟨(r.1++bare++exact_,r.2),?_,fun o => ?_,fun d => ?_⟩
-  · by_cases h1 : lib.symbols[i]!.hidden = false ∧ lib.symbols[i]!.name ∉ supplied <;>
-      cases h2 : lib.symbols[i]!.version <;> simp [h0,h1,h2,bare,exact_]
-  · have one : o ∈ bare ↔ lib.symbols[i]!.hidden = false ∧ lib.symbols[i]!.name ∉ supplied ∧ o = ⟨lib.symbols[i]!.name,i,.shared⟩ := by
+  · by_cases h1 : lib.symbols[i]!.hidden = false ∧ lib.symbols[i]!.name ∉ supplied.supplied <;>
+      cases h2 : lib.symbols[i]!.version <;> simp [h0,h1,h2,bare,exact_,claim]
+  · have one : o ∈ bare ↔ lib.symbols[i]!.hidden = false ∧ lib.symbols[i]!.name ∉ supplied.supplied ∧ o = ⟨lib.symbols[i]!.name,i,claim⟩ := by
       unfold bare; split <;> simp_all
-    have two : o ∈ exact_ ↔ ∃ v, lib.symbols[i]!.version = some v ∧ o = ⟨lib.symbols[i]!.name ++ "@" ++ v,i,.shared⟩ := by
+    have two : o ∈ exact_ ↔ ∃ v, lib.symbols[i]!.version = some v ∧ o = ⟨lib.symbols[i]!.name ++ "@" ++ v,i,claim⟩ := by
       unfold exact_; cases lib.symbols[i]!.version <;> simp
     simp only [Array.mem_append,h.1,one,two,List.mem_append,List.mem_singleton]
     cases o

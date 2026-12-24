@@ -271,6 +271,10 @@ structure SharedSymbol where
   absolute : Bool
   value : Nat
   size : Nat
+  /-- The file has no bytes for it, only zeros in memory. -/
+  zeros : Bool := false
+  /-- The alignment that its address and section give it, a power of two. -/
+  align : Nat := 1
   deriving Inhabited, Repr, DecidableEq
 
 /-- The name that an undefined symbol asks for. One with a version only wants that version. -/
@@ -291,6 +295,10 @@ structure SharedFile where
   readonly : List (Nat × Nat)
   /-- Where the loader looks for the needed libraries, with entries separated by colons. -/
   runpath : Option String
+  /-- Its place among the inputs of the command. -/
+  place : Nat := 0
+  /-- The command only wants it if something uses it. -/
+  optional : Bool := false
   deriving Inhabited
 
 private def text (b : ByteArray) (table : Section) (at_ : Nat) : Result String := do
@@ -368,8 +376,10 @@ def SharedFile.contents (machine : Machine) (b : ByteArray) (f : FileInfo) : Res
     require (idx ≤ 1 || version.isSome || !defined) s!"unknown version of {ofLetters s.name}"
     -- The definition of a version is not a symbol of the program.
     if defined && s.sect == 0xfff1 && s.kind == 1 && s.size == 0 && version == some (ofLetters s.name) then continue
+    let own := if s.sect < f.sections.size then machine.format.sectionAlign b (machine.format.sections b + machine.format.section_*s.sect) else 1
     symbols := symbols.push ⟨ofLetters s.name,version,raw ≥ 0x8000,s.binding,s.kind,s.other%4,
-      defined,s.sect == 0xfff1,s.value,s.size⟩
+      defined,s.sect == 0xfff1,s.value,s.size,s.sect == 0xfff2 || s.size != 0 && f.sections[s.sect]?.any (·.kind == 8),
+      Nat.gcd (Nat.gcd s.value own) (2^30)⟩
   return (symbols,defs.map (·.2))
 
 /-- What the loader protects, from the program headers. -/
@@ -383,7 +393,7 @@ def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := 
   let f ← machine.format.readInfo 3 machine.code b 11
   let (soname,needed,runpath) ← identity machine name b f
   let (symbols,versions) ← contents machine b f
-  return ⟨path,machine,soname,needed,symbols,versions,protected_ machine b,runpath⟩
+  return ⟨path,machine,soname,needed,symbols,versions,protected_ machine b,runpath,0,false⟩
 
 def isElf (b : ByteArray) : Bool := Relr.Elf.number b 0 4 == 0x464c457f
 
