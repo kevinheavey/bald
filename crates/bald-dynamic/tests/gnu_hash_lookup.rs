@@ -1,5 +1,6 @@
 //! `.gnu.hash` lookups answer as the eager `defs` map does, for every key of
 //! every shared library on this host, and find nothing the map lacks.
+use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::SharedObject;
 use bald_input_storage::LinkStorage;
 use std::path::PathBuf;
@@ -18,6 +19,30 @@ fn host_libraries() -> Vec<PathBuf> {
     }
     found.sort();
     found
+}
+
+/// The names that a tool has changed after the link: the hash which the table keeps for the symbol is not theirs.
+/// The loader does not find them either, and Bald scans the symbols if a link needs one.
+fn renamed(data: &[u8]) -> Vec<&[u8]> {
+    let word = |at: usize| Le::read::<u32>(data, at).unwrap() as usize;
+    let long = |at: usize| Le::read::<u64>(data, at).unwrap() as usize;
+    let count = usize::from(Le::read::<u16>(data, 60).unwrap());
+    let header = |index: usize| long(40) + 64 * index;
+    let of_type = |kind| (0..count).map(header).find(|at| word(at + 4) == kind).unwrap();
+    let (table, symbols) = (of_type(0x6fff_fff6), of_type(11));
+    let names = long(header(word(symbols + 40)) + 24);
+    let (table, first) = (long(table + 24), word(long(table + 24) + 4));
+    let chains = table + 16 + 8 * word(table + 8) + 4 * word(table);
+    let symbol = |index| {
+        let name = &data[names + word(long(symbols + 24) + 24 * index)..];
+        let name = &name[..name.iter().position(|&byte| byte == 0).unwrap()];
+        (name, word(chains + 4 * (index - first)))
+    };
+    (first..long(symbols + 32) / 24)
+        .map(symbol)
+        .filter(|&(name, hash)| hash | 1 != bald_dso_definitions::name_hash(name) as usize | 1)
+        .map(|(name, _)| name)
+        .collect()
 }
 
 #[test]
@@ -50,7 +75,9 @@ fn hashed_lookups_match_the_eager_map() {
         for (key, symbol) in &walked {
             assert_eq!(map.get(key).map(|&found| std::ptr::from_ref(found)), Some(*symbol), "{name}: {key:?}");
         }
-        for (&key, &symbol) in map {
+        let renamed = renamed(data);
+        let found = |key: &[u8]| !renamed.contains(&key.split(|&byte| byte == b'@').next().unwrap());
+        for (&key, &symbol) in map.iter().filter(|(key, _)| found(key)) {
             keys += 1;
             assert_eq!(dso.hashed_definition(key), Some(Some(dso.definition_index(symbol))), "{name}: {key:?}");
         }
