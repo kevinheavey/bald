@@ -117,7 +117,6 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. 120 and 129 follow it, and 121 to 128 are proposed |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [120](#stream-120-stages-for-all-kinds) | One statement for each stage of the links that stream 118 added, tested on what Bald returns | Now |
-| [129](#proposed-streams) | Remove the limits of the reference that the claim has to leave out | Now |
 | [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 
 Streams 10 and 11 join
@@ -1815,7 +1814,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 
 ### Proposed streams
 
-120 and 129 are running. The others are not started. Each needs a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
+120, 121, 123, 124, 125 and 129 are running. The others are not started. Each needs a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
 
 | Stream | Claim | Start with | After |
 | --- | --- | --- | --- |
