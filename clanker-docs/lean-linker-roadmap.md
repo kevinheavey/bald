@@ -1217,7 +1217,7 @@ Two sessions share what is left:
   layout facts that [the header proof assumes](#stream-10-rust-equivalence). `RelroPlace` proves those about the start of
   PT_GNU_RELRO, but it assumes `Ahead`: protected sections come before other writable ones. `RelroOrder` derives that from the
   key by which Bald sorts, and `RankFits` proves that each section's rank fits its protection. `OrderNotes.ahead`
-  derives `Ahead` for the order after the notes move. Open: `RankFits.Ordinary` from the inputs of a link, and
+  derives `Ahead` for the order after the notes move. Open: `DefaultOrder.Inputs` from the inputs of a link, and
   that at most one section has the rank of `.got.plt`.
 - **85b, symbol values:** definitions and the thread-local block, so `resolve_general` first.
 
@@ -1226,11 +1226,12 @@ These parts have no proof about Rust yet:
 - **Glue.** `DefaultStage.assigned` covers the address stage, from the groups of sections to the sections that a link does
   not load, and `NoteStage` composes the calls for PT_NOTE. Not translated are the choice of this stage
   (`ordinary::options` in `bald-layout-assign-addresses`) and the drivers around it, `bald-layout-assign`,
-  `bald-layout-assign-sections`, `bald-layout-assign-section-order` and `bald-layout-assign-finish`. `LayoutRows.relro` has the same content as
+  `bald-layout-assign-sections` and `bald-layout-assign-finish`. `DefaultOrder` covers the order, but
+  `bald-layout-assign-section-order` chooses when to use it. `LayoutRows.relro` has the same content as
   `Fenced`, for the types of the header writer, and nothing joins them yet.
-- **Order.** `OrderStage` derives `LoadStage.Usual` from the order that `SectionOrder` proves for x86-64. It still assumes
-  that the alignments are powers of two and the facts about the inputs in `SectionOrder.Ready`. `OrderNotes.arranged` covers the
-  moves of notes in GNU mode. A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
+- **Order.** `DefaultOrder` covers the whole order of an ordinary link, and its `usable` gives what `DefaultStage.Ready` asks of
+  it. Open are its assumptions about the sections (`Inputs`), which stages 83 and 84 make, and that at most one section has the
+  rank of `.got.plt`. A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
 - **Other layouts.** The general loop: scripts, chosen addresses, `-z noseparate-code`, a writable
   first LOAD, and large-model data after `.bss`.
 - **Read-only data in an executable LOAD.** `Carries` and the reference (`h.flags = partPermissions p`) ask each LOAD for
