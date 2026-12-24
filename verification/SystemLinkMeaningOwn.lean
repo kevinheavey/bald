@@ -41,7 +41,14 @@ def ofLayout (x : Image) (p : Selection) (v : View) (b : ByteArray) : Places :=
   let names := x.plan.link.source.globals.toList.filterMap fun g => match g.owner with
     | .layout _ => some (g.name,x.boundary g.name)
     | _ => none
-  { base := (List.range x.plan.atoms.size).foldl (init := {}) fun m i =>
+  { -- We merge nothing, so only indirect functions have another address.
+    spot := (List.range x.plan.link.source.files.size).foldl (init := {}) fun m f =>
+      (List.range x.plan.link.source.files[f]!.symbols.size).foldl (init := m) fun m j =>
+        let k := x.plan.link.key f j
+        match x.resolverAt[k]?, x.plan.place k with
+        | some _, .inside g n off => m.insert ((g,n),off) (x.symbol k)
+        | _, _ => m
+    base := (List.range x.plan.atoms.size).foldl (init := {}) fun m i =>
       let a := x.plan.atoms[i]!
       -- Code only refers to an empty part of `.eh_frame`, to mark where the records start.
       if Frames.named a.data && a.data.size != 0 then m else m.insert (a.file,a.data.index) x.layout.atoms[i]!

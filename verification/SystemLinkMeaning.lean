@@ -41,6 +41,9 @@ structure Places where
   row : HashMap Key Nat := {}
   /-- How many dynamic symbols there are. -/
   count : Nat := 0
+  /-- Where a string or constant is that starts at an offset of a mergeable section, if the section is not in one piece, and the
+  PLT entry that is the address of an indirect function in this file. -/
+  spot : HashMap (Section × Nat) Nat := {}
   /-- The relocations that a program without a dynamic section applies itself. -/
   startup : Option (Nat × Nat) := none
   deriving Inhabited
@@ -177,16 +180,31 @@ def stringSize (data : ByteArray) (first step : Nat) : Option Nat := Id.run do
     if (List.range step).all fun j => data[first+i*step+j]? == some 0 then return some (step*(i+1))
   return none
 
-/-- The image has the string or constant of the input at `offset` around address `a`, for good. -/
-def equal (d : Contribution) (offset a : Nat) : Bool := (do
+/-- The string that has character `n` starts at this one. -/
+def stringStart (data : ByteArray) (step : Nat) : Nat → Nat
+  | 0 => 0
+  | n+1 => if (List.range step).all fun j => data[n*step+j]? == some 0 then n+1 else stringStart data step n
+
+/-- Where the string or constant around `offset` starts. -/
+def entryStart (d : Contribution) (offset : Nat) : Nat :=
   let step := max d.stride 1
-  let first := offset/step*step
-  guard (offset-first ≤ a && offset < d.size)
-  let a := a-(offset-first)
+  (if d.flags &&& 0x20 == 0 then offset/step else stringStart d.data step (offset/step))*step
+
+/-- The image has the string or constant of the input that starts at `first` at address `a`, for good, and aligned like the
+section if it is there. -/
+def keeps (d : Contribution) (first a : Nat) : Bool := (do
+  let step := max d.stride 1
+  guard (first % d.align != 0 || a % d.align == 0)
   let size ← if d.flags &&& 0x20 == 0 then some step else stringSize d.data first step
   let p ← c.near a size
   guard (if d.writes then c.view.allows 6 a size && c.file.still a size else c.constant a size 4)
   return (c.bytes.extract p (p+size)).data == (d.data.extract first (first+size)).data).getD false
+
+/-- Address `a` is `offset` in the input. All references to a string or constant lead to the same one. -/
+def equal (s : Section) (d : Contribution) (offset a : Nat) : Bool :=
+  let first := entryStart d offset
+  let start := a-(offset-first)
+  offset < d.size && offset-first ≤ a && (c.places.spot[(s,first)]?).or (c.home s first) == some start && c.keeps d first start
 
 /-! ## Calls through the PLT -/
 
@@ -218,8 +236,9 @@ def lazily (site : Nat) : Bool := (do
 /-- The word that a PLT entry jumps through. If the program can see the address, an indirect jump goes there, which a
 processor with IBT only allows to ENDBR64. -/
 def entry (a : Nat) (seen : Bool) : Option Nat := do
-  guard (c.constant a 6 5 && (!seen || features c.plan &&& 1 == 0 || c.has a endbr))
-  let site ← c.jump (c.skip a)
+  let start := c.skip a
+  guard (c.constant a (start-a+if c.has start [0xf2] then 7 else 6) 5 && (!seen || features c.plan &&& 1 == 0 || c.has a endbr))
+  let site ← c.jump start
   let late := (c.view.sites[site]?).any fun e => c.view.machine.request e.code == some .jump
   guard (!late || c.view.eager || c.lazily site)
   return site
@@ -268,13 +287,14 @@ def stands (k : Key) (a : Nat) (addend : Int) (seen : Bool) : Bool :=
   | .inside g n off =>
     let d := c.link.source.files[g]!.sections[n]!
     if c.dynamic k then false else
-    if c.indirect k then c.calls a k seen else
+    -- All that compare its address have to get the same one.
+    if c.indirect k then c.calls a k seen && (!seen || c.places.spot[((g,n),off)]? == some a) else
     if mergeable d then
       -- A named constant is the one at the symbol. Only for a section does the addend choose.
       let addend := if c.plan.kind k == 3 then max 0 addend else 0
       let (offset,a) := ((off+addend).toNat,(((a : Int)+addend) % 2^64).toNat)
       -- A loop over a constant can also refer to its end.
-      c.equal d offset a || offset == d.size && 0 < offset && 0 < a && c.equal d (offset-1) (a-1)
+      c.equal (g,n) d offset a || offset == d.size && 0 < offset && 0 < a && c.equal (g,n) d (offset-1) (a-1)
     else c.home (g,n) off == some a
   | .shared l i => if c.plan.function k then c.publishes k a && c.calls a k seen else c.copied l i a
   | .absolute n => a == n
@@ -298,7 +318,9 @@ def points (site : Nat) (k : Key) (addend : Int) : Bool :=
     | .absolute _ => true
     | .layout _ => c.view.kind == 2 || c.vacant k && less n == 0
     | _ => c.view.kind == 2
-  | _ => addend == 0 && c.indirect k && c.bound site k
+  | _ => addend == 0 && c.indirect k && c.bound site k && match c.place k with
+    | .inside g n off => !c.places.spot.contains ((g,n),off)
+    | _ => false
 
 /-- Code that goes to `a` runs the function, itself or through the PLT. -/
 def reaches (k : Key) (a : Nat) (addend : Int := 0) : Bool :=
@@ -585,7 +607,7 @@ def holds (i base : Nat) : Bool :=
   base % d.align == 0 && (d.size == 0 || c.noted d base && (!d.tls || c.threaded d base) &&
     if d.zero then d.tls || c.view.zeros c.bytes base d.size && c.view.allows 6 base d.size && c.file.still base d.size else
       c.view.allows (4 ||| (if d.writes then 2 else 0) ||| if d.code then 1 else 0) base d.size &&
-      (d.writes || !d.code || !c.writable base d.size) &&
+      (d.writes || !c.writable base d.size) &&
       match c.changes base c.program.atoms[i]!.file d, c.near base d.size with
       | some changes, some p => c.copies d p changes &&
         (Compare.beside c.file.spans base d.size).all fun w => w.1+w.2 ≤ base || base+d.size ≤ w.1 ||
@@ -754,10 +776,32 @@ def edges : Bool := c.places.edge.toList.all fun (name,a) =>
   | "__rela_iplt_end" => (c.places.edge["__rela_iplt_start"]?).any fun b => (c.places.startup.getD (a,a)).2 == a || a == b && c.view.entries.isEmpty
   | _ => true
 
-/-- A static program applies its relocations, if it has any. -/
-def applied : Bool := match c.places.startup with
-  | none => true
-  | some (a,b) => a == b || c.places.edge["__rela_iplt_start"]? == some a && c.places.edge["__rela_iplt_end"]? == some b
+/-- A static program applies its relocations, if it has any. At a fixed address, it only knows how to call resolvers. -/
+def applied : Bool := (c.places.startup.all fun (a,b) =>
+    a == b || c.places.edge["__rela_iplt_start"]? == some a && c.places.edge["__rela_iplt_end"]? == some b) &&
+  (c.loaded || c.view.kind != 2 || c.view.entries.isEmpty || c.places.startup.any fun (a,b) => b-a == 24*c.view.entries.length &&
+    c.view.entries.all fun e => c.view.machine.request e.code == some .indirect)
+
+/-- Whoever applies the relocations can write there. -/
+def fillable : Bool := (c.view.tags.lookup 22).isSome || (c.view.tags.lookup 30).getD 0 &&& 4 != 0 ||
+  c.view.entries.all fun e => c.view.allows 2 e.site (c.view.written c.bytes e)
+
+/-- No word of the GOT that code uses is also a variable of the program, which could change it. -/
+def slots : Bool :=
+  let used := c.present.flatMap fun (i,base) => let d := c.data i
+    d.relocs.toList.filterMap fun r => do
+      let a := base+r.offset
+      -- Another instruction no longer uses the word.
+      guard ([9,22,41,42,43,44,46,47,49,50].contains r.code && r.offset ≥ 2 &&
+        c.has (a-2) ((List.range 2).map fun n => Elf.bytes d.data (r.offset-2+n)))
+      return ((((a : Nat)+(← c.displacement a 4)-r.addend) % 2^64).toNat,8,false)
+  let own := c.present.filterMap fun (i,base) => let d := c.data i
+    if d.writes && !(d.zero && d.tls) && d.size != 0 then some (base,d.size,true) else none
+  -- By address, with the ends of the variables and of the words so far.
+  (((used ++ own).mergeSort fun x y => x.1 ≤ y.1).foldl (init := some (0,0)) fun ends (a,n,mine) => do
+    let (variables,words) ← ends
+    guard ((if mine then words else variables) ≤ a)
+    return if mine then (max variables (a+n),words) else (variables,max words (a+n))).isSome
 
 /-! ## Unwinding -/
 
@@ -826,14 +870,14 @@ def listing (start : Nat) : Option (Array Unwind.Row) := do
   guard ((List.range (rows.size-1)).all fun i => rows[i]!.code+rows[i]!.size ≤ rows[i+1]!.code)
   return rows.map fun r => (r.code,r.record)
 
-/-- `--eh-frame-hdr` asks for a table. Without one, GCC's startup file of a static program registers all records from its
-own place in `.eh_frame` on. -/
+/-- `--eh-frame-hdr` asks for a table. GCC's startup file of a static program registers all records from its
+own place in `.eh_frame` on, and the unwinder looks at those first. -/
 def unwinds : Bool :=
-  if c.options.frameHeader then match c.view.unwind c.bytes with
+  (!c.options.frameHeader || match c.view.unwind c.bytes with
     | some (_,rows) => c.frames rows
-    | none => c.frames #[]
-  else !c.options.static || c.present.all fun (i,start) => !Frames.named (c.data i) ||
-    (c.listing start).any (c.frames · c.program.atoms[i]!.file)
+    | none => c.frames #[]) &&
+  (!c.options.static || c.present.all fun (i,start) => !Frames.named (c.data i) ||
+    (c.listing start).any (c.frames · c.program.atoms[i]!.file))
 
 /-! ## What the loader is told -/
 
@@ -1059,19 +1103,24 @@ def guarded : Bool :=
 /-- An object says nothing about the stack. -/
 def silent : Bool := c.link.source.files.any fun f => !f.path.startsWith "<" && !f.sections.any (·.name == ".note.GNU-stack")
 
-/-- The kernel maps whole pages, so no two segments have a part of the same one. -/
-def paged : Bool :=
-  let loads := c.view.segments.filter fun s => s.kind == 1 && s.memsz != 0
-  (loads.zip (loads.drop 1)).all fun (s,t) => (s.vaddr+s.memsz+4095)/4096 ≤ t.vaddr/4096
+/-- Segments are mapped in whole pages, and in order. Some kinds can only be there once. -/
+def pages : Bool :=
+  let loads := c.view.segments.filter (·.kind == 1)
+  loads.all (fun s => s.offset % 4096 == s.vaddr % 4096 && s.vaddr+s.memsz ≤ 2^47) &&
+  ((loads.zip (loads.drop 1)).all fun (s,t) => alignUp (s.vaddr+s.memsz) 4096 ≤ t.vaddr/4096*4096) &&
+  [2,7,0x6474e552].all fun kind => (c.view.segments.filter (·.kind == kind)).length ≤ 1
 
-/-- What the kernel and the startup code read in the program headers. -/
+/-- What the kernel and the startup code read in the program headers. A program finds them in its own memory. -/
 def headers : Bool :=
   let o := c.options
-  c.view.access.all fun (s,f,_) =>
+  (c.shared || c.view.segments.any fun s => s.kind == 1 && s.offset ≤ Elf.number c.bytes 32 8 &&
+    Elf.number c.bytes 32 8 + 56*Elf.number c.bytes 56 2 ≤ s.offset+s.filesz) &&
+  (c.silent || c.view.access.any (·.1.kind == 0x6474e551)) &&
+  c.view.access.all fun (s,f,align) =>
     (s.kind != 1 || s.memsz == 0 || f &&& 3 != 3 && f &&& 4 != 0) &&
     (s.filesz == 0 || ![2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains s.kind || c.near s.vaddr s.filesz == some s.offset) &&
     (s.kind != 6 || s.offset == Elf.number c.bytes 32 8 && 56*Elf.number c.bytes 56 2 ≤ s.filesz) &&
-    (s.kind != 7 || s.filesz ≤ s.memsz) &&
+    (s.kind != 7 || s.filesz ≤ s.memsz && align != 0 && s.vaddr % align == 0) &&
     (s.kind != 0x6474e551 || (f &&& 1 == 1) == o.execStack || f &&& 1 == 1 && c.silent) &&
     (s.kind != 0x6474e552 || c.view.access.any fun (t,g,_) => t.kind == 1 && g &&& 2 != 0 && t.vaddr ≤ s.vaddr && s.vaddr+s.memsz ≤ (t.vaddr+t.memsz+4095)/4096*4096)
 
@@ -1087,10 +1136,10 @@ def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?)
 def conditions : List (String × Bool) := [
   ("sections",c.sections),("addresses",c.listed),("overlaps",c.apart),("kept sections",c.required),
   ("entry point",c.enters),("constructors",c.startsAndStops),("startup routines",c.routines),("section ranges",c.ranges),
-  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("unwinding",c.unwinds),
+  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable),("GOT words",c.slots),("unwinding",c.unwinds),
   ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests),
   ("copied variables",c.aliases),("hash tables",c.hashed),("resolvers",c.resolvers),("protection",c.guarded),
-  ("pages",c.paged),("program headers",c.headers)]
+  ("program headers",c.headers),("pages",c.pages)]
 
 end Case
 

@@ -6,6 +6,7 @@ import LinkReferenceSystemLimits
 /-! Check that a file means what `Meaning.Means` says about a linker command. The arguments are files, `--` and those of the
 linker. `own` stands for our own link. The exit status is 0 if all files are right, and 3 if the claim is not about the command.
 
+`--copies` before a good file and damaged copies checks the copies at the places of the good one.
 `--flips SEED COUNT` before one file changes single bits of its loaded part and headers. For each change it asks the
 statement, at the places of the good file, and the comparison. It prints the changes on which they disagree. -/
 namespace SystemLink.Meaning
@@ -18,7 +19,14 @@ def judge (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String
       failures p (ofLayout x p (← View.read b x.machine x.startup) b) b
   let b ← IO.FS.readBinFile path
   let y := Compare.unloaded x b
-  return do failures p (ofAgreement (← Compare.run y b freedom) p) b
+  return do failures p (found (← Compare.run y b freedom) p) b
+
+/-- Copies of one file with some damage, at the places of that file, so that the statement itself has to refuse them. -/
+def judgeCopies (x : Image) (p : Selection) (freedom : Compare.Freedom) (good : String) (paths : List String) : IO (List (String × Result (List String))) := do
+  let b ← IO.FS.readBinFile good
+  match Compare.run (Compare.unloaded x b) b freedom with
+  | .error e => return paths.map (·,.error e)
+  | .ok a => paths.mapM fun (path : String) => return (path,failures p (found a p) (← IO.FS.readBinFile path))
 
 /-- A linear congruential generator is random enough here. -/
 def next (seed : Nat) : Nat := (seed*6364136223846793005+1442695040888963407) % 2^64
@@ -27,7 +35,7 @@ def flips (x : Image) (p : Selection) (freedom : Compare.Freedom) (seed count : 
   let b ← IO.FS.readBinFile path
   let x := Compare.unloaded x b
   let a ← IO.ofExcept (Compare.run x b freedom)
-  let w := ofAgreement a p
+  let w := found a p
   let some stop := (a.view.segments.map fun s => s.offset+s.filesz).max? | return 1
   let mut (seed,both,neither,odd) := (next seed,0,0,0)
   for _ in [:count] do
@@ -67,8 +75,11 @@ def main (args : List String) : IO UInt32 := do
     if let some why := LinkReference.System.beyond inputs p then
       if files != ["own"] then IO.println s!"outside: {why}"; return 3
     let mut bad := 0
-    for path in files do
-      match ← judge x p freedom path with
+    let results ← match files with
+      | "--copies" :: good :: paths => judgeCopies x p freedom good paths
+      | _ => files.mapM fun (path : String) => return (path,← judge x p freedom path)
+    for (path,result) in results do
+      match result with
       | .ok [] => IO.println s!"means {path}"
       | .ok failed => IO.println s!"differs {path}: {", ".intercalate failed}"; bad := 1
       | .error e => IO.println s!"unknown {path}: {e.replace "\n" " "}"; bad := 1
