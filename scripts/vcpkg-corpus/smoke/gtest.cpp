@@ -1,3 +1,6 @@
+#ifdef _DLL
+#define GTEST_LINKED_AS_SHARED_LIBRARY 1
+#endif
 #include <gtest/gtest.h>
 #include <stdexcept>
 struct P : testing::TestWithParam<int> {};

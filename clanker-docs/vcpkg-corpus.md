@@ -5,10 +5,15 @@ with Microsoft's compiler, with `link.exe` and with Bald, and compares the resul
 
 ## Differences that are not faults
 
-lld-link shares all of these. `settle` in `facts.py` leaves them out.
+lld-link shares all of these but the second. `settle` in `facts.py` leaves them out.
 
 - For `name @1` in a `.def` file, the import library of `link.exe` imports by number. Bald's
   imports by name, which works with the same DLL. Images that use the library differ alike.
+- Import libraries of Bald mark exported variables as data even if the export does not say `DATA`. A
+  program that names one without `dllimport` then gets an error instead of the bytes of a jump.
+- `link.exe` calls a DLL that contains a function `main` a console program (gtest_main).
+- The compiler names lambdas after the path of their source, so two builds of one package export
+  different names (abseil). Only the links of the same inputs compare those.
 - An incremental link of `link.exe` puts room between thread-locals, and lets exports point to jumps
   that have no line numbers.
 - The PDB of `link.exe` has public names for import descriptors, which nothing looks up, and

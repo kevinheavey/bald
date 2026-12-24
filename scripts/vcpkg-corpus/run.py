@@ -425,7 +425,8 @@ class Build:
         where.mkdir()
         crt = "/MT" if TRIPLETS[self.triplet][1] == "static" else "/MD"
         libraries = [f"/defaultlib:{p.name}" for p in sorted((top / "lib").glob("*.lib"))]
-        code, out = run(["cl", "/nologo", "/O2", "/Z7", crt, "/EHsc", "/std:c++20", "/utf-8", "/wd5105", f"/I{top / 'include'}", source,
+        code, out = run(["cl", "/nologo", "/O2", "/Z7", crt, "/EHsc", "/std:c++20", "/utf-8", "/wd5105", f"/I{top / 'include'}",
+                         *(f"/I{top / other}" for other in ("include/libxml2", "include/glib-2.0", "lib/glib-2.0/include")), source,
                          "/Fe:smoke.exe", "/link", "/debug", "/incremental:no", "/opt:ref,icf", f"/libpath:{top / 'lib'}", *libraries,
                          *(f"{s}.lib" for s in SYSTEM)], where)
         if code:
@@ -453,12 +454,12 @@ def compare_files(one, two):
         a, b = facts.import_library(one), facts.import_library(two)
         if a is None and b is None:
             return []
-        rows = facts.difference({"import library": a or []}, {"import library": b or []}, 20)
+        rows = facts.difference(facts.rebuilt({"import library": a or []}), facts.rebuilt({"import library": b or []}), 20)
         return [("import library", row["rows"]) for row in rows]
     if two.read_bytes()[:2] != b"MZ":
         return []
     found = [("broken image", problems)] if (problems := facts.broken(two)) and not facts.broken(one) else []
-    for row in facts.difference(facts.image(one), facts.image(two)):
+    for row in facts.difference(facts.rebuilt(facts.image(one)), facts.rebuilt(facts.image(two))):
         if row["what"] not in facts.LAYOUT:
             found.append((row["what"], row["rows"]))
     return found
