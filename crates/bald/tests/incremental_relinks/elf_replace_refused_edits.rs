@@ -35,7 +35,7 @@ fn refused(edit: &str, expected: &str) {
     bald_as(dir, "ld.bfd");
     compile(dir, "main.c", MAIN);
     compile(dir, "other.c", OTHER);
-    compile(dir, "fixed.c", "__asm__(\".globl fixed\\n.set fixed, 0x1234\");\n");
+    compile(dir, "fixed.c", "__asm__(\".globl fixed\\n.set fixed, 0x1234\");\n__thread int mine = 3;\n");
     std::fs::write(dir.join("shared.c"), SHARED).unwrap();
     assert!(gcc(dir, &["-shared", "-fPIC", "shared.c", "-o", "libshared.so"]).status.success());
     let bin = format!("-B{}", dir.display());
@@ -71,6 +71,10 @@ fn a_patch_refuses_what_a_full_link_refuses() {
         });
         scope.spawn(|| {
             refused("extern __thread int plain;\nint value(void) { return plain; }\n", "plain: TLS reference in");
+        });
+        scope.spawn(|| {
+            let weak = "__attribute__((weak)) int mine(void) { return 1; }\nint value(void) { return 6; }\n";
+            refused(weak, "mine: TLS definition in");
         });
     });
 }
@@ -197,4 +201,36 @@ fn an_edit_with_both_kinds_of_access_to_a_librarys_thread_local_runs() {
     assert_eq!(run("return same + 4;"), "8\n");
     assert_eq!(run("volatile int x = same; return x + 5;"), "9\n");
     assert_eq!(run("volatile int x = same; return x + counter + 6;"), "11\n");
+}
+
+/// `ld.lld` gives an ordinary reference to a thread-local its offset in the
+/// template, where GNU ld gives its address there.
+#[test]
+fn an_edit_with_the_address_of_a_thread_local_holds_what_a_full_link_gives() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.lld");
+    compile(dir, "main.c", MAIN);
+    compile(dir, "other.c", "__thread int first = 1, mine = 2;\nint other(void) { return first + mine; }\n");
+    let bin = format!("-B{}", dir.display());
+    let run = |held: &str| {
+        let text = format!(
+            "extern long held;\n__asm__(\".data\\n.balign 8\\nheld: .quad {held}\\n.type mine,@tls_object\\n.text\");\n\
+             int value(void) {{ return held; }}\n"
+        );
+        compile(dir, "value.c", &text);
+        let link = |more: &[&str], out: &str| {
+            let inputs = ["-no-pie", &bin, "-fuse-ld=lld", "main.o", "other.o", "value.o", "-o", out];
+            let output = gcc(dir, &[&inputs[..], more].concat());
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            Command::new(dir.join(out)).output().unwrap().stdout
+        };
+        let patched = link(&["-Wl,--incremental"], "out");
+        assert_eq!(patched, link(&[], "fresh"), "{held}");
+        String::from_utf8_lossy(&patched).into_owned()
+    };
+    assert_eq!(run("5"), "8\n");
+    assert_eq!(run("6"), "9\n");
+    assert!(run("mine").trim().parse::<u32>().unwrap() < 64);
 }
