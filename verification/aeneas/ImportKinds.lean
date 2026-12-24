@@ -208,34 +208,35 @@ theorem typed_reached {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x
     · exact absurd (own rfl).1 (by simp [p])
   have low : (~~~RefFlags.GOT : Std.U16).bv = 0xfffd#16 ∧ (~~~RefFlags.PLT_CALL : Std.U16).bv = 0xfff7#16 := by
     simp only [RefFlags.GOT,RefFlags.PLT_CALL]; exact ⟨rfl,rfl⟩
-  refine Every.step fun f2 h2 => ?_
-  have two : f2 = f ∨ b = true ∧ f2 = f &&& ~~~RefFlags.GOT := by
-    cases b <;> simp only [ite_true,ite_false,Bool.false_eq_true,family,bind_ok,lift] at h2
-    · exact .inl (by simpa using h2.symm)
-    · split at h2
-      · exact .inr ⟨rfl,by simpa using h2.symm⟩
-      · split at h2
-        · exact .inr ⟨rfl,by simpa using h2.symm⟩
-        · exact .inl (by simpa using h2.symm)
+  refine Every.step fun f3 h3 => ?_
+  obtain ⟨f2,two,three⟩ : ∃ f2 : RefFlags, (f2 = f ∨ b = true ∧ f2 = f &&& ~~~RefFlags.GOT) ∧ (f3 = f2 ∨ b = true ∧ f3 = f2 &&& ~~~RefFlags.PLT_CALL) := by
+    cases b
+    · exact ⟨f,.inl rfl,.inl (by simpa using h3.symm)⟩
+    · have all : Every (bound_here_flags i.policy.arch k.symbol_type f) fun f3 =>
+          ∃ f2 : RefFlags, (f2 = f ∨ true = true ∧ f2 = f &&& ~~~RefFlags.GOT) ∧ (f3 = f2 ∨ true = true ∧ f3 = f2 &&& ~~~RefFlags.PLT_CALL) := by
+        unfold bound_here_flags
+        simp only [family,bind_ok,lift,ite_true]
+        refine Every.step fun f2 h2 => ?_
+        have two : f2 = f ∨ True ∧ f2 = f &&& ~~~RefFlags.GOT := by
+          split at h2
+          · exact .inr ⟨trivial,by simpa using h2.symm⟩
+          · split at h2
+            · exact .inr ⟨trivial,by simpa using h2.symm⟩
+            · exact .inl (by simpa using h2.symm)
+        exact Every.either (fun _ => Every.value ⟨f2,two,.inr ⟨trivial,rfl⟩⟩) fun _ => Every.value ⟨f2,two,.inl rfl⟩
+      simpa only [true_and] using all f3 h3
   have same2 : has f2 1#u16 = has f 1#u16 ∧ has f2 4#u16 = has f 4#u16 ∧ has f2 8#u16 = has f 8#u16 ∧ (has f2 2#u16 = has f 2#u16 ∨ Own i g) := by
     rcases two with rfl | ⟨yes,rfl⟩
     · exact ⟨rfl,rfl,rfl,.inl rfl⟩
     · exact ⟨has_and _ _ _ (by rw [low.1]; rfl),has_and _ _ _ (by rw [low.1]; rfl),has_and _ _ _ (by rw [low.1]; rfl),.inr (own yes)⟩
-  simp only [tls_,bind_ok]
-  refine Every.either (fun skip => Every.value ?_) fun _ => ?_
-  · rintro o ⟨⟩
-    exact same2.2.1.symm.trans skip
-  refine Every.step fun f3 h3 => ?_
-  have three : f3 = f2 ∨ b = true ∧ f3 = f2 &&& ~~~RefFlags.PLT_CALL := by
-    cases b <;> simp only [ite_true,ite_false,Bool.false_eq_true,bind_ok,lift] at h3
-    · exact .inl (by simpa using h3.symm)
-    · split at h3
-      · exact .inr ⟨rfl,by simpa using h3.symm⟩
-      · exact .inl (by simpa using h3.symm)
   have same3 : has f3 1#u16 = has f2 1#u16 ∧ has f3 4#u16 = has f2 4#u16 ∧ has f3 2#u16 = has f2 2#u16 ∧ (has f3 8#u16 = has f2 8#u16 ∨ Own i g) := by
     rcases three with rfl | ⟨yes,rfl⟩
     · exact ⟨rfl,rfl,rfl,.inl rfl⟩
     · exact ⟨has_and _ _ _ (by rw [low.2]; rfl),has_and _ _ _ (by rw [low.2]; rfl),has_and _ _ _ (by rw [low.2]; rfl),.inr (own yes)⟩
+  simp only [tls_,bind_ok]
+  refine Every.either (fun skip => Every.value ?_) fun _ => ?_
+  · rintro o ⟨⟩
+    exact same2.2.1.symm.trans (same3.2.1.symm.trans skip)
   refine Every.step fun r run => Every.step fun cf go => ?_
   cases cf with
   | Break x => exact refuses

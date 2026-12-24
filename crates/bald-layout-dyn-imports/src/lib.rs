@@ -238,22 +238,29 @@ fn typed_outcome(
     if inputs.canonical_function_word && is_import && symbol_type == STT_FUNC && flags.abs_ref() {
         flags.set(RefFlags::DIRECT);
     }
-    // GNU ld binds a protected symbol of a shared library in the library itself.
     let bound_here = inputs.policy.shared
         && !inputs.policy.lld
         && !is_import
         && resolution.globals[global_index.index()].visibility() == 3;
-    if bound_here && (symbol_type == STT_OBJECT || symbol_type == STT_FUNC && inputs.policy.arch.is_x86_family()) {
-        flags.0 &= !RefFlags::GOT;
+    if bound_here {
+        flags = bound_here_flags(inputs.policy.arch, symbol_type, flags);
     }
     if flags.tls() {
         return Ok(Outcome::Skip);
     }
-    if bound_here && symbol_type == STT_FUNC {
-        flags.0 &= !RefFlags::PLT_CALL;
-    }
     let slot = import_slot(par, inputs, global_index, kind, flags, word_only)?;
     Ok(if untyped { Outcome::Untyped { got: flags.got(), slot } } else { Outcome::Import { got: flags.got(), slot } })
+}
+
+/// GNU ld binds a protected symbol of a shared library in the library itself.
+fn bound_here_flags(arch: Arch, symbol_type: u8, mut flags: RefFlags) -> RefFlags {
+    if symbol_type == STT_OBJECT || symbol_type == STT_FUNC && arch.is_x86_family() {
+        flags.0 &= !RefFlags::GOT;
+    }
+    if symbol_type == STT_FUNC {
+        flags.0 &= !RefFlags::PLT_CALL;
+    }
+    flags
 }
 
 /// The slot that these uses of an import need, apart from its word in the GOT.
