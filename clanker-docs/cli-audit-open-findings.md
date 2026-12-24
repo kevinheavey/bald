@@ -31,8 +31,6 @@ not only a fix.
 - Mach-O `-dyld_env =x` is refused.
 - `-T` script plus a `-b binary` input under `-r` is refused; GNU ld writes
   the raw bytes.
-- Two reports naming the same file (`--why-extract` and a map) fail the link;
-  LLD appends to the file. *Policy*: looks deliberate.
 
 ## Behaviour that differs silently
 
@@ -78,9 +76,6 @@ not only a fix.
   rule where the reference writes none, or the reverse.
 - ld.lld `--reproduce` writes nothing when a later option or script is
   invalid, which is when a reproducer is wanted. Needs a restructure.
-- ld64.lld `-object_path_lto` names ThinLTO objects `DIR/0.o`, where ld64.lld
-  writes `DIR/<task>.arm64.lto.o`.
-- `--print-dylib-search` drops lines silently when stdout fails.
 
 ## Diagnostics: wording, order and completeness
 
@@ -125,6 +120,17 @@ leave it.
 - Mach-O `-dependency_info` records absolute input paths, where ld64.lld
   repeats the command line's. A reader need not know the link's directory, and
   both name the same file.
+- `-object_path_lto` names ThinLTO objects `DIR/0.o`, where ld64.lld writes
+  `DIR/<task>.arm64.lto.o`. The image's debug map names the files, and nothing
+  else should depend on them. ld64.lld's number counts a combined module that
+  is empty in a pure ThinLTO link, and that Bald does not write.
+- `--print-dylib-search` loses its lines without an error when standard output
+  cannot be written. So does ld64.lld, which exits with status 0.
+- Two reports naming the same file (`--why-extract` and a map) fail the link.
+  LLD opens the file twice. If the map comes second it is appended, but with
+  other pairs (a map and `--dependency-file`) the result depends on the order
+  in which LLD writes them. Either way, whoever reads one report meets the
+  other's text, so an error is more help.
 
 ## Policy questions
 
