@@ -16,7 +16,8 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 structure Agree (l : List Shdr) (f : FileInfo) : Prop where
   count : l.length = f.sections.size
   rows : ∀ (i : Nat) x, l[i]? = some x → ∃ s, f.sections[i]? = some s ∧ s.index = i ∧ x.sh_type.val = s.kind ∧
-    x.sh_offset.val = s.start ∧ x.sh_size.val = s.size ∧ x.sh_link.val = s.link ∧ x.sh_info.val = s.info ∧ x.sh_entsize.val = s.stride
+    x.sh_offset.val = s.start ∧ x.sh_size.val = s.size ∧ x.sh_link.val = s.link ∧ x.sh_info.val = s.info ∧ x.sh_entsize.val = s.stride ∧
+    x.sh_flags.val = s.flags
 
 omit [Foreign σ] [Calls σ] in
 theorem agree_of {d : Slice Std.U8} {hs f} {l : List Shdr} (headers : HeadersOf d hs) (tables : LinkObjects.Tables (bytes d.val) f)
@@ -28,9 +29,9 @@ theorem agree_of {d : Slice Std.U8} {hs f} {l : List Shdr} (headers : HeadersOf 
   obtain ⟨s,get,index,row⟩ := rows i _ (List.getElem?_eq_getElem lt')
   have same_ := same_kind ((List.forall₂_iff_get.mp repaired).2 i lt' lt)
   simp only [List.get_eq_getElem] at same_
-  obtain ⟨_,b,_,d,e,g,h,k⟩ := same_
+  obtain ⟨_,b,c,d,e,g,h,k⟩ := same_
   exact ⟨s,get,index,by rw [b]; exact row.kind,by rw [d]; exact row.start,by rw [e]; exact row.size,
-    by rw [g]; exact row.link,by rw [h]; exact row.info,by rw [k]; exact row.stride⟩
+    by rw [g]; exact row.link,by rw [h]; exact row.info,by rw [k]; exact row.stride,by rw [c]; exact row.flags⟩
 
 /-- A string table that the file holds is refused only if it has contents that do not start and end with a zero byte. -/
 theorem names_refuse {nm : Str} {hs : Headers} {i e} {f : FileInfo} {s : Section} (agree : Agree hs.sections.val f)
@@ -419,7 +420,7 @@ theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Head
     have here := at_ok at_
     obtain ⟨_,z,get,kind⟩ := seen.table i table
     cases here.symm.trans get
-    obtain ⟨st,slot,index,kind_,from_,size_,link_,info_,stride_⟩ := agree.rows _ _ here
+    obtain ⟨st,slot,index,kind_,from_,size_,link_,info_,stride_,_⟩ := agree.rows _ _ here
     have kind2 : st.kind = 2 := by rw [← kind_]; exact kind
     -- It is the table that the reference chose.
     obtain ⟨st',only_,chosen_,extra,more⟩ | ⟨free,_⟩ := chosen
@@ -566,7 +567,7 @@ theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Head
       have there := at_ok at_
       obtain ⟨_,z',get,kind18,_⟩ := seen.extra j link ext
       cases there.symm.trans get
-      obtain ⟨t,slot2,_,k2,s2,z2,_,_,e2⟩ := agree.rows _ _ there
+      obtain ⟨t,slot2,_,k2,s2,z2,_,_,e2,_⟩ := agree.rows _ _ there
       have k18 : t.kind = 18 := by rw [← k2]; exact kind18
       have member : t ∈ f.sections.toList.filter (·.kind == 18) :=
         List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr (Array.mem_of_getElem? slot2),by simp [k18]⟩

@@ -444,8 +444,12 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
 * `complete` allows a file to be malformed. [object_accepts](../verification/aeneas/ObjectParses.lean): in GNU mode, `object_file`
   returns a result, not an error, for every file that the reference reads and that is not in the list. It joins two theorems.
   [object_refuses](../verification/aeneas/ObjectErrors.lean): an error means that the object is in the list. This covers the
-  header, the walk over the sections, the symbols, the groups and slim LTO objects. `Rest` assumes the same of relocations,
-  compressed sections and `classify_object`, and `Texts` that `nul_len` finds the first zero byte.
+  header, the walk over the sections, the symbols, the relocations, the groups and slim LTO objects.
+  [ReaderErrors](../verification/aeneas/ReaderErrors.lean) collects the reasons of the relocation reader, and
+  [ReaderRefuses](../verification/aeneas/ReaderRefuses.lean) finds each in the list. Of the functions behind it, `Blames` assumes: a check
+  of the rows fails only for a row behind the section or with a symbol that does not exist, and a CREL decoder only for a table that the
+  reference refuses too. `Rest` assumes the claim of compressed sections and `classify_object`, and `Texts` that `nul_len` finds
+  the first zero byte.
   [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB the parser does not panic and its loops end.
   Functions that are not translated are assumed to return too. `Quiet` lists 22 facts about them, for all arguments or for a name
   inside the table; this was checked by reading them. They are about reading flags and caches of the link, name hashes, the `@`

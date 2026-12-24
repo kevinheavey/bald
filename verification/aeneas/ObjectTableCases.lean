@@ -100,10 +100,10 @@ def CachedRow : Option (Option Nat) := (value (known_signature object 1#usize 0#
 /-- A signature behind the last symbol is an error, not a panic. -/
 def MissingSignature : Option Bool := (value (signature object 0#usize 0#usize)).map fun | .Ok _ => true | .Err _ => false
 
-/-- An object with one symbol and no section of GCC's intermediate code is not refused. -/
+/-- An object with GCC's mark and no section of intermediate code is not refused. -/
 def SlimMarker : Option Bool :=
   let tables : bald_input_parse_tables.SymbolTables :=
-    { symbols := (Array.make 1#usize [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩]).to_slice, strtab := (Std.Array.empty Std.U8).to_slice,
+    { symbols := (Array.make 1#usize [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩]).to_slice, strtab := (Array.make 15#usize [95#u8,95#u8,103#u8,110#u8,117#u8,95#u8,108#u8,116#u8,111#u8,95#u8,115#u8,108#u8,105#u8,109#u8,0#u8]).to_slice,
       shndx_ext := (Std.Array.empty Std.U32).to_slice, first_global := 1#usize, symbol_features := 0#u16, has_merge_symbol := false,
       has_large_common := false, renamed_references := false, versioned_globals := false }
   (value (reject_slim_lto () (toStr "a.o") tables false false)).map fun | .Ok _ => true | .Err _ => false
@@ -130,6 +130,10 @@ def TableOf : List (Option Nat) :=
 def SecondTable : Option (Nat × List Nat) :=
   (value (bald_input_relocations.install (Array.make 2#usize [some (table 1#usize),none]).to_slice 1#usize
     (Array.make 3#usize [0#u32,1#u32,0#u32]).to_slice 2#usize (table 3#usize))).map fun (_,n,slots) => (n.val,slots.val.map (·.val))
+
+/-- Relocations may apply to the first section, but not to the null section. -/
+def FirstTarget := [0#usize,1#usize].map fun i =>
+  value (bald_input_relocations.read_table.closure.Insts.CoreOpsFunctionFnOnceTupleShared7Shared5ShdrBool.call_once false i (section_ 0#u64))
 
 /-- Only the whole mark stands for a missing member of a thin archive. -/
 def MissingThin := [value (bald_input_storage.is_missing_thin_member bald_input_storage.MISSING_THIN_MEMBER.to_slice),

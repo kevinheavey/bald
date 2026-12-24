@@ -51,6 +51,21 @@ macro "decoded_ " h:ident " with " made:ident : tactic =>
              subst kept
              cases kept_ok ctx))
 
+theorem not_wide {d : Slice Std.U8} {o elf32} (wide : Wide d)
+    (mark : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) d bald_elf_types.EI_WIDENED_ELF32 = ok o)
+    (marked : core.option.PartialEqOption.eq (core.cmp.PartialEqShared core.cmp.PartialEqU8) o (some bald_elf_types.ELFCLASS32) = ok elf32) :
+    elf32 = false := by
+  have here := got mark
+  have fifteen : bald_elf_types.EI_WIDENED_ELF32.val = 15 := by simp [bald_elf_types.EI_WIDENED_ELF32]
+  rw [fifteen] at here
+  cases o with
+  | none => simpa [core.option.PartialEqOption.eq] using (same marked).symm
+  | some x =>
+    have other := wide x here.symm
+    have := same marked
+    rw [← same marked]
+    simpa [core.cmp.impls.PartialEqU8.eq,bald_elf_types.ELFCLASS32] using other
+
 theorem crel_table_gives {q : Inputs (σ := σ)} {t : bald_input_relocations.Table} {f : Found} {l : Later (σ := σ)} {r rows}
     (wide : Wide q.data) (scanned : t.graph_source = true)
     (h : crel_table (σ := σ) false q t f l = ok (.Ok rows,r)) : Decoded q t rows := by
@@ -74,17 +89,7 @@ theorem crel_table_gives {q : Inputs (σ := σ)} {t : bald_input_relocations.Tab
   peel h with count _c
   peel h with o1 mark
   peel h with elf32 marked
-  have no : elf32 = false := by
-    have here := got mark
-    have fifteen : bald_elf_types.EI_WIDENED_ELF32.val = 15 := by simp [bald_elf_types.EI_WIDENED_ELF32]
-    rw [fifteen] at here
-    cases o1 with
-    | none => simpa [core.option.PartialEqOption.eq] using (same marked).symm
-    | some x =>
-      have other := wide x here.symm
-      have := same marked
-      rw [← same marked]
-      simpa [core.cmp.impls.PartialEqU8.eq,bald_elf_types.ELFCLASS32] using other
+  have no := not_wide wide mark marked
   subst no
   replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
   obtain ⟨_,h⟩ := h
