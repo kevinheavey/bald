@@ -78,8 +78,18 @@ have all passed on a recent `proofs`, fetch and see what changed since:
   - `scripts/check-before-commit.sh --quick` passes on the rebased tree, and so do the tests of the crates that you changed.
   - If `check-aeneas.sh --control` is on your list, the control programs of the rebased tree match `control.sha256`.
 
-  Right after the push, run the suites that the script named once more, on `proofs` with your commits. If one fails, fix it at once,
+  Right after the push, run the suites that the script named once more, now with their mutants, on `proofs` with your commits. If one fails, fix it at once,
   or revert your commits if that takes more than about an hour. Tell stream 107 either way.
+
+**Mutants run after the push.** The check that a proof fails for deliberately broken code doesn't hold up a push.
+Add `--clean-only` to the commands that `changed-proofs.py` prints to leave the mutants out:
+
+- Before the push, every proof on your list passes in both overflow modes without its mutants, and all other checks above pass.
+- Start the mutants of your list right after the push, on `proofs` with your commits, before you begin other work. A mutant
+  that was already rejected with the same code and proofs needs no second run.
+- A mutant that isn't rejected means that a proof is too weak. Fix that at once, or revert your commits if it takes more
+  than about an hour. Tell stream 107 either way.
+- Report an item as landed after the push, but say that its mutants are still running until they have all been rejected.
 
 Push finished work to your session's own branch before you start, so that it is not lost
 with the container. After three failed tries, leave it there and tell stream 107,
