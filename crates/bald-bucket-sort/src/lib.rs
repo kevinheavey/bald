@@ -6,6 +6,7 @@
 //! distributing the items into position ranges is parallel throughout, and
 //! the small ranges then sort independently.
 use bald_par::{Par, ParIteratorExt};
+use bald_parallel_write::{SharedInit, UninitVec};
 use rayon::prelude::*;
 
 /// Below this, rayon's own sort is faster than distributing.
@@ -34,9 +35,7 @@ pub fn sort_by_position<T: Ord + Copy + Send + Sync>(
         par.sort_unstable(items);
         return;
     }
-    let sorted =
-        distribute(par, items, &position, |range| range.sort_unstable(), |par, range| par.sort_unstable(range));
-    *items = sorted;
+    *items = distribute(par, items, &position, &Ascending);
 }
 
 /// Layout groups preserve local order but interleave widely separated addresses.
@@ -56,41 +55,45 @@ fn serial_ranges<T: Ord + Copy>(items: &[T], position: &impl Fn(&T) -> u64) -> O
     let bucket = |item: &T| ((position(item) >> shift) - base) as usize;
     let mut next = vec![0usize; buckets];
     for item in items {
-        next[bucket(item)] += 1;
+        advance(&mut next, bucket(item));
     }
-    if next.iter().copied().max().unwrap_or(0) > items.len() * 7 / 8 {
-        return None;
-    }
-    let mut starts = Vec::with_capacity(buckets + 1);
-    let mut at = 0;
-    for count in &mut next {
-        starts.push(at);
-        let length = *count;
-        *count = at;
-        at += length;
-    }
-    starts.push(items.len());
-    let mut sorted = Vec::with_capacity(items.len());
-    let slots = &mut sorted.spare_capacity_mut()[..items.len()];
+    let starts = starts(&next, items.len())?;
+    next.copy_from_slice(&starts[..buckets]);
+    let mut sorted = UninitVec::new(items.len());
+    let slots = sorted.slots_mut();
     for item in items {
-        let slot = &mut next[bucket(item)];
-        slots[*slot].write(*item);
-        *slot += 1;
+        slots[advance(&mut next, bucket(item))].write(*item);
     }
     // A safe key closure can change its answers between passes. Only matched
     // bucket totals prove the scatter initialized every prefix-sum range.
-    if next.iter().zip(&starts[1..]).any(|(end, wanted)| end != wanted) {
+    if next != starts[1..] {
         return None;
     }
     // SAFETY: matching final cursors prove every slot was initialized once.
-    unsafe { sorted.set_len(items.len()) };
-    for range in starts.windows(2) {
-        let range = &mut sorted[range[0]..range[1]];
+    let mut sorted = unsafe { sorted.assume_init() };
+    for b in 0..buckets {
+        let range = &mut sorted[starts[b]..starts[b + 1]];
         if !range.is_sorted() {
             range.sort_unstable();
         }
     }
     Some(sorted)
+}
+
+/// The start of each bucket, with `total` last, from their lengths. `None` if
+/// one bucket has nearly all items.
+fn starts(lengths: &[usize], total: usize) -> Option<Vec<usize>> {
+    let mut starts = Vec::with_capacity(lengths.len() + 1);
+    let mut at = 0;
+    for &length in lengths {
+        if length > total * 7 / 8 {
+            return None;
+        }
+        starts.push(at);
+        at += length;
+    }
+    starts.push(total);
+    Some(starts)
 }
 
 /// Sort `items` ascending by `key`, whose values order them completely.
@@ -99,13 +102,7 @@ pub fn sort_slice_by_key<T: Copy + Send + Sync>(par: &Par, items: &mut [T], key:
         par.sort_unstable_by_key(items, &key);
         return;
     }
-    let sorted = distribute(
-        par,
-        items,
-        &key,
-        |range| range.sort_unstable_by_key(&key),
-        |par, range| par.sort_unstable_by_key(range, &key),
-    );
+    let sorted = distribute(par, items, &key, &ByKey(&key));
     let chunk = items.len().div_ceil(rayon::current_num_threads() * 4);
     par.chunks_mut(items, chunk)
         .zip(par.chunks(&sorted, chunk))
@@ -125,60 +122,125 @@ pub fn stable_sort_slice_by_key<T: Copy + Send + Sync, K: Ord>(
         par.sort_by_key(items, &key);
         return;
     }
-    let sorted =
-        distribute(par, items, &position, |range| range.sort_by_key(&key), |par, range| par.sort_by_key(range, &key));
+    let sorted = distribute(par, items, &position, &StableByKey(&key));
     let chunk = items.len().div_ceil(rayon::current_num_threads() * 4);
     par.chunks_mut(items, chunk)
         .zip(par.chunks(&sorted, chunk))
         .for_each(|(items, sorted)| items.copy_from_slice(sorted));
 }
 
-/// `items` distributed into position ranges, each then sorted by `sort`,
-/// or by `large_sort` if it is much larger than the rest.
+/// How to sort the items of one position range.
+trait SortRange<T>: Sync {
+    fn sort(&self, range: &mut [T]);
+    /// The same for a range that is much larger than the rest.
+    fn sort_large(&self, par: &Par, range: &mut [T]);
+}
+
+struct Ascending;
+struct ByKey<'a, F>(&'a F);
+struct StableByKey<'a, F>(&'a F);
+
+impl<T: Ord + Send> SortRange<T> for Ascending {
+    #[inline]
+    fn sort(&self, range: &mut [T]) {
+        range.sort_unstable();
+    }
+
+    #[inline]
+    fn sort_large(&self, par: &Par, range: &mut [T]) {
+        par.sort_unstable(range);
+    }
+}
+
+impl<T: Send, F: Fn(&T) -> u64 + Sync> SortRange<T> for ByKey<'_, F> {
+    #[inline]
+    fn sort(&self, range: &mut [T]) {
+        range.sort_unstable_by_key(self.0);
+    }
+
+    #[inline]
+    fn sort_large(&self, par: &Par, range: &mut [T]) {
+        par.sort_unstable_by_key(range, self.0);
+    }
+}
+
+impl<T: Send, K: Ord, F: Fn(&T) -> K + Sync> SortRange<T> for StableByKey<'_, F> {
+    #[inline]
+    fn sort(&self, range: &mut [T]) {
+        range.sort_by_key(self.0);
+    }
+
+    #[inline]
+    fn sort_large(&self, par: &Par, range: &mut [T]) {
+        par.sort_by_key(range, self.0);
+    }
+}
+
+/// `items` distributed into position ranges, each then sorted by `sort`.
 fn distribute<T: Copy + Send + Sync>(
     par: &Par,
     items: &[T],
     position: &(impl Fn(&T) -> u64 + Sync),
-    sort: impl Fn(&mut [T]) + Sync,
-    large_sort: impl Fn(&Par, &mut [T]) + Sync,
+    sort: &impl SortRange<T>,
 ) -> Vec<T> {
     let n = items.len();
     // About a thousand items per bucket, split at sampled positions: a few
     // outlying positions would otherwise put nearly every item in one
     // bucket of an even split (Chrome debug's .eh_frame_hdr table).
     let buckets = (n >> 10).next_power_of_two();
-    let mut sample: Vec<u64> = (0..buckets * 8).map(|index| position(&items[index * n / (buckets * 8)])).collect();
-    sample.sort_unstable();
-    let splitters: Vec<u64> = (1..buckets).map(|bucket| sample[bucket * 8]).collect();
-    let bucket = |item: &T| {
-        let at = position(item);
-        splitters.partition_point(|&splitter| splitter <= at)
-    };
+    let splitters = splitters(items, buckets, position);
     // Cache the bucket decision, not the key. A safe callback can change
     // its answer, and repeating the splitter search also costs more.
     let (mut sorted, starts) = if u16::try_from(buckets - 1).is_ok() {
-        scatter(par, items, buckets, |_, item| bucket(item) as u16)
+        scatter(par, items, buckets, |_, item| bucket_of(&splitters, position(item)) as u16)
     } else {
-        scatter(par, items, buckets, |_, item| bucket(item))
+        scatter(par, items, buckets, |_, item| bucket_of(&splitters, position(item)))
     };
-    let mut ranges = Vec::with_capacity(buckets);
-    let mut rest = sorted.as_mut_slice();
-    for b in 0..buckets {
-        let (range, tail) = rest.split_at_mut(starts[b + 1] - starts[b]);
-        ranges.push(range);
-        rest = tail;
-    }
+    let ranges = ranges(&mut sorted, &starts, buckets);
     // A bucket of many equal positions can still be large: sort those with
     // rayon's own parallel sort instead.
     let large = 8 * n / buckets;
     par.into_iter(ranges).for_each_par(|par, range| {
         if range.len() > large {
-            large_sort(par, range);
+            sort.sort_large(par, range);
         } else {
-            sort(range);
+            sort.sort(range);
         }
     });
     sorted
+}
+
+/// The positions at which all buckets but the first start, from a sample of
+/// eight items per bucket.
+fn splitters<T>(items: &[T], buckets: usize, position: &impl Fn(&T) -> u64) -> Vec<u64> {
+    let mut sample = Vec::with_capacity(buckets * 8);
+    for index in 0..buckets * 8 {
+        sample.push(position(&items[index * items.len() / (buckets * 8)]));
+    }
+    sample.sort_unstable();
+    let mut splitters = Vec::with_capacity(buckets - 1);
+    for bucket in 1..buckets {
+        splitters.push(sample[bucket * 8]);
+    }
+    splitters
+}
+
+/// How many splitters are at or below `at`.
+#[inline]
+fn bucket_of(splitters: &[u64], at: u64) -> usize {
+    splitters.partition_point(|&splitter| splitter <= at)
+}
+
+/// The range of each bucket.
+fn ranges<'a, T>(sorted: &'a mut [T], starts: &[usize], buckets: usize) -> Vec<&'a mut [T]> {
+    let mut ranges = Vec::with_capacity(buckets);
+    let mut rest = sorted;
+    for b in 0..buckets {
+        let (range, tail) = rest.split_at_mut(starts[b + 1] - starts[b]);
+        ranges.push(range);
+        rest = tail;
+    }
+    ranges
 }
 
 /// `items` in ascending order of `bucket`, which is given each item's index
@@ -250,12 +312,34 @@ impl<'a, B: BucketId> Positioned<'a, B> {
     }
 }
 
-impl<'a, B: BucketId> PositionedRow<'a, B> {
+impl<B: BucketId> PositionedRow<'_, B> {
+    /// Write each item of `part`, the row's chunk, to its slot.
     #[inline]
-    fn destinations(self) -> impl Iterator<Item = usize> + 'a {
-        let plan = self.0;
-        plan.ids.iter().map(|&id| advance(&mut plan.cursors, id.into()))
+    fn place<T: Copy>(self, part: &[T], sorted: SharedInit<'_, T>) {
+        let Plan { cursors, ids } = self.0;
+        for (item, &id) in part.iter().zip(ids.iter()) {
+            let at = advance(cursors, id.into());
+            // SAFETY: the prefix sums partition the slots by bucket and
+            // chunk. The saved integer IDs advance each cursor exactly as
+            // many times as counted, so no two writes can share a slot.
+            unsafe { sorted.write(at, *item) };
+        }
     }
+}
+
+/// The items at the slots that the prefix sums give them, from rows counted
+/// over the same chunks.
+fn place<T: Copy + Send + Sync, B: BucketId>(
+    par: &Par,
+    items: &[T],
+    chunk: usize,
+    positioned: Positioned<'_, B>,
+) -> Vec<T> {
+    let mut sorted = UninitVec::new(items.len());
+    let writer = sorted.writer();
+    par.chunks(items, chunk).zip(positioned.rows(par)).for_each(|(part, row)| row.place(part, writer));
+    // SAFETY: each input contributed one ID and one disjoint write.
+    unsafe { sorted.assume_init() }
 }
 
 fn scatter<T: Copy + Send + Sync, B: BucketId>(
@@ -263,26 +347,13 @@ fn scatter<T: Copy + Send + Sync, B: BucketId>(
     items: &[T],
     buckets: usize,
     bucket: impl Fn(usize, &T) -> B + Sync,
-) -> (std::vec::Vec<T>, Vec<usize>) {
-    let n = items.len();
-    let chunk = n.div_ceil(rayon::current_num_threads() * 4).max(1);
+) -> (Vec<T>, Vec<usize>) {
+    let chunk = items.len().div_ceil(rayon::current_num_threads() * 4).max(1);
     let mut plans: Vec<_> = (par.chunks(items, chunk).enumerate())
         .map(|(index, part)| Plan::count(part, index * chunk, buckets, &bucket))
         .collect();
     let (starts, positioned) = prefixes(&mut plans, buckets);
-    let mut sorted = std::vec::Vec::<T>::with_capacity(n);
-    let destination = sorted.as_mut_ptr() as usize;
-    par.chunks(items, chunk).zip(positioned.rows(par)).for_each(|(part, row)| {
-        for (item, at) in part.iter().zip(row.destinations()) {
-            // SAFETY: the prefix sums partition 0..n by bucket and chunk.
-            // The saved integer IDs advance each cursor exactly as many
-            // times as counted, so no two writes can share a slot.
-            unsafe { (destination as *mut T).add(at).write(*item) };
-        }
-    });
-    // SAFETY: each input contributed one ID and one disjoint write.
-    unsafe { sorted.set_len(n) };
-    (sorted, starts)
+    (place(par, items, chunk, positioned), starts)
 }
 
 #[inline(always)]

@@ -479,7 +479,8 @@ def bind_parallel(path):
             return match[0]
         if "function::Fn<" not in match[0]:
             return ""
-        block, count = re.subn(r":\s+core\.ops\.function\.Fn\s.*?\scall :=\s+(.+?)\n\}", r":= bald_par.Writes.mk (\n    \1)",
+        # The type of the instance, not that of an `Fn` among its parameters.
+        block, count = re.subn(r":\s+core\.ops\.function\.Fn\s[^:]*:=.*?\scall :=\s+(.+?)\n\}", r":= bald_par.Writes.mk (\n    \1)",
                                match[0], flags=re.S)
         if count != 1:
             raise ValueError(f"unexpected closure instance in {path.name}\n{match[0]}")
@@ -489,6 +490,8 @@ def bind_parallel(path):
     text = re.sub(r"(let \(\w+, \w+_back\) ←\s+)(bald_par\.Par\.into_iter|rayon\.iter\.ParallelIterator\.map)(?:\.default)?\s", r"\1\2.lent ", text)
     text = re.sub(r"(let \(\w+, \w+\) ←\s+rayon\.iter\.ParallelIterator\.collect)\.default(\s+\()"
                   r"rayon\.iter\.map\.Map\.Insts\.RayonIterParallelIterator\s", r"\1.lent\2bald_par.Lent.mk ", text)
+    if re.search(r"\bfor_each(?:_par)?\.default\s+\((?:bald_par\.ParIteratorExt\.Blanket\s+\()?rayon\.vec\.IntoIter\.", text) and ".into_iter.lent " in text:
+        text = re.sub(r"(?=^namespace )", "attribute [local instance] bald_par.lendsVec\n\n", text, count=1, flags=re.M)
     path.write_text(text.replace("public import Aeneas\n", "public import Aeneas\npublic import ParModel\n", 1))
 
 

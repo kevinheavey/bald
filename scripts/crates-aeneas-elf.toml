@@ -248,9 +248,48 @@ fun pieces piece width =>
 "U8.Insts.CoreFmtLowerHex.fmt" = "fun _ f => ok (.Ok (), f)"
 
 [bucket-sort]
-roots = ["crate::prefixes", "crate::advance"]
+roots = ["crate::prefixes", "crate::advance", "crate::sort_by_position", "crate::_::place"]
+opaque = ["crate::place"]
+functions = ["rayon_core.current_num_threads"]
+parallel = true
 cases = "ScatterSlotsCases"
-modules = { Straight = [], ScatterSlots = ["slot_order", "slots_perm", "walk_exact", "prefixes_exact", "scatter_exact"] }
+modules = { Straight = [], LoopRounds = [], PairSort = [], ScatterSlots = ["slot_order", "slots_perm", "walk_exact", "prefixes_exact", "scatter_exact"], SortedLists = [], SortScatter = ["scatter_ok"], SortParallel = ["bucket_ok", "ranges_run"], SortDistribute = ["distribute_ok"], SortSerial = ["starts_run", "sorts_run"], SortedItems = ["sort_ok", "rows_sorted", "witness"] }
+
+[bucket-sort.models]
+"U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 16 then .Ok (UScalar.ofNatCore x.val h) else .Err ())"
+"core.slice.Slice.is_sorted" = """
+fun s => go s.val
+where
+  go : List T → Result Bool
+  | a :: b :: rest => do
+    let found ← cmpPartialOrdInst.partial_cmp a b
+    if found = some .lt ∨ found = some .eq then go (b :: rest) else ok false
+  | _ => ok true"""
+"alloc.vec.Vec.Insts.CoreCmpPartialEqSlice.ne" = """
+fun a b => if a.val.length = b.val.length then go a.val b.val else ok true
+where
+  go : List T → List U → Result Bool
+  | x :: xs, y :: ys => do
+    let other ← corecmpPartialEqInst.ne x y
+    if other then ok true else go xs ys
+  | _, _ => ok false"""
+"core.mem.maybe_uninit.MaybeUninit" = "Option T"
+"core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
+"bald_parallel_write.UninitVec" = "Slice (Option T)"
+"bald_parallel_write.UninitVec.new" = "fun n => ok (.from (List.replicate n.val none) (by simp; scalar_tac))"
+"bald_parallel_write.UninitVec.slots_mut" = "fun v => ok (v, id)"
+"bald_parallel_write.UninitVec.assume_init" = "fun v => if v.val.all (·.isSome) then ok ⟨.from (v.val.filterMap id) (Nat.le_trans (List.length_filterMap_le _ _) v.property)⟩ else fail .undef"
+# The writer says which item each slot holds after the join, so a write returns only if no other one replaces it.
+"bald_parallel_write.SharedInit" = "Std.Usize → T → Bool"
+"bald_parallel_write.SharedInit.write" = "fun final slot x => if final slot x then ok () else fail .undef"
+# The items after the join: each row has placed its own chunk.
+"place" = """
+fun _ items chunk positioned => bald_par.settled fun r =>
+    r.1.val.length = items.val.length ∧ r.2.val.length = positioned.val.length ∧
+      ∀ (p : Nat) (part : Slice T) (row : Plan B), (bald_par.pieces chunk.val items)[p]? = some part → positioned.val[p]? = some row →
+        ∃ after, r.2.val[p]? = some after ∧
+          PositionedRow.place BucketIdInst coremarkerCopyInst row part (fun slot x => @decide _ (Classical.propDecidable (r.1.val[slot.val]? = some x))) =
+            ok (after, fun slot x => @decide _ (Classical.propDecidable (r.1.val[slot.val]? = some x)))"""
 
 [binary-read]
 roots = ["crate::leb128::read_uleb128", "crate::leb128::read_sleb128", "crate::leb128::uleb128_2_or_3", "crate::lookup::ForwardLookup::new", "crate::lookup::ForwardLookup::find"]

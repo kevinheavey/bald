@@ -95,8 +95,8 @@ def runs : IO Unit := do
   decisions "direct stable sort" Control_bald_bucket_sort.fn_stable 2
       (fun b => [(1,bit (b 0)),(4,bit (b 1))]) (fun b => b 0 || b 1)
       [(6,"::sort_by_key",true),(9,"::distribute",false)] {} [1,4]
-  require Control_bald_bucket_sort.fn_distribute [(11,"::scatter"),(13,"::scatter")]
-  require Control_bald_bucket_sort.fn_stableSortSliceByKey2Ref [(0,"::copy_from_slice")]
+  require Control_bald_bucket_sort.fn_distribute [(6,"::scatter"),(8,"::scatter")]
+  require Control_bald_bucket_sort.fn_stableSortSliceByKeyRef [(0,"::copy_from_slice")]
 
 private def sortArgs (pc : Nat) (p : String) (lld combine : Arg) := Id.run do
   let some (.call "bald_output_reloc_order::sort" [_,_,_,_,x,y]) := at? data_fn_writeDynamic pc p

@@ -23,7 +23,7 @@ output-reloc-order +width8 {impl bald_output_reloc_order::Layout for [u8; 8usize
 bucket-sort +distribute bald_bucket_sort::distribute
 bucket-sort +scatter bald_bucket_sort::scatter
 bucket-sort +stable bald_bucket_sort::stable_sort_slice_by_key
-bucket-sort stableSortSliceByKey2Ref stable_sort_slice_by_key::{impl * for *::{closure#2}<*>}::call
+bucket-sort stableSortSliceByKeyRef stable_sort_slice_by_key::{impl * for *::{closure}<*>}::call
 output-dyn-relocs +runs bald_output_dyn_relocs::put_relocation_runs
 output-dyn-relocs +copyRuns put_relocation_runs::{impl * for *::{closure#3}<*>}::call_once
 output-dyn-relocs +relative bald_output_dyn_relocs::write_pie_relative
