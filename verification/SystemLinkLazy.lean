@@ -165,8 +165,8 @@ def State.weak (s : State) (w : Waits) (name : String) : Bool :=
     | some (strong,true) => !strong
     | _ => (s.mentioned name).any (·.binding == 2)
 
-/-- What `--wrap name` looks for: `__wrap_name`, and `name` itself if anything has the name `__real_name`. Those are weak like `name`. At last
-LLD asks for `__real_name`, although no reference keeps this name. If nothing knows the name, the option does nothing. `used` are the other names,
+/-- What `--wrap name` looks for: `__wrap_name`, and `name` itself if a loaded object refers to `__real_name`. Those are weak like `name`.
+LLD also loads members that nothing refers to in the end, for `name` and `__real_name`. Bald doesn't, and neither does this linker. If nothing knows the name, the option does nothing. `used` are the other names,
 and whether `__wrap_name` is strong if nothing defines it. -/
 def wrap (q : Request) (fuel : Nat) : State × Waits × List (String × Bool) → String → Result (State × Waits × List (String × Bool)) := fun (s,w,used) name => do
   if !s.knows name then return (s,w,used)
@@ -175,8 +175,7 @@ def wrap (q : Request) (fuel : Nat) : State × Waits × List (String × Bool) �
   let s ← ask fuel s ("__wrap_" ++ name) !strong
   let w := w.follow q before s
   let before := s.chosen.order.size
-  let s ← if s.knows ("__real_" ++ name) then ask fuel s name (s.weak w name) else pure s
-  let s ← ask fuel s ("__real_" ++ name) false
+  let s ← if (w["__real_" ++ name]?).any (·.2) then ask fuel s name (s.weak w name) else pure s
   return (s,w.follow q before s,used ++ [(name,strong)])
 
 /-- Read the next file. A member of an archive is loaded at once for a name that waits. -/
@@ -220,11 +219,34 @@ def single : Input → List Input
   | .archive members _ => members.toList.map fun f => .archive #[f] true
   | _ => []
 
+/-! ## Tentative storage
+
+LLD keeps it even if a library has a variable of the name with initial values, so the program and the library start with different values
+(LLD #73693). Bald takes the variable of the library then, and so does this linker. -/
+
+/-- Names whose tentative storage gives way to the first library that has them: a variable with initial values that is large enough. The storage
+stays if a weak definition stands before it, if a file asks for any visibility, or if the version script spells the name out or hides it. -/
+def displaced (v : LinkReference.Dynamic.VersionScript) (files : List ObjectFile) (libs : List SharedFile) : List String :=
+  let commons := files.flatMap fun f => (f.symbols.toList.filter fun s => s.binding != 0 && s.location == .common).map (·.name)
+  commons.eraseDups.filter fun n =>
+    let mine := files.flatMap fun f => f.symbols.toList.filter fun s => s.binding != 0 &&
+      (if s.location == .undefined then [referenceName s.name] else definedNames s.name).contains n
+    let ruled := v.rules.any (·.pattern == .literal (letters n)) || (v.select (letters n) none).any (·.hidden)
+    !ruled && mine.all (·.visibility == 0) && !(mine.find? (·.location != .undefined)).any (·.binding == 2) &&
+      (libs.findSome? fun l => l.symbols.find? fun s => s.defined && !s.hidden && s.name == n).any fun s =>
+        s.meets false == .replaces && mine.all fun m => m.location != .common || m.size ≤ s.size
+
+/-- Mark the variables of libraries that take the place of tentative storage. Only the first library with a name counts. -/
+def marked (v : LinkReference.Dynamic.VersionScript) (inputs : List Input) : List Input :=
+  let libs := inputs.filterMap fun | .shared l _ => some l | _ => none
+  let files := inputs.flatMap fun | .object f => [f] | .archive members _ => members.toList | _ => []
+  let names := displaced v files libs
+  if names.isEmpty then inputs else inputs.map fun
+    | .shared l asNeeded => .shared {l with symbols := l.symbols.map fun s => {s with takes := !s.hidden && names.contains s.name}} asNeeded
+    | x => x
+
 /-- There is a library. -/
 def libraries (x : Input) : Bool := (flatten x).any (· matches .shared ..)
-
-/-- There is an archive that isn't linked as a whole. -/
-def offers (x : Input) : Bool := (flatten x).any (· matches .archive _ false)
 
 /-- The chosen objects in LLD's order, and the libraries. -/
 def picked (chosen : List Nat) (inputs : List Input) : List Input :=

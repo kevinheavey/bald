@@ -34,8 +34,8 @@ theorem gathers : go (System.gathered j1 src o1) files = .ok inputs := by
   simp only [l,Bool.false_eq_true,ite_false,go_bind,named]
   unfold System.openInputs System.openInputs
   simp only [go_bind,opens_file,ok_bind,go_pure]
-  have m : (o1.lazy && inputs.any SystemLink.Lazy.libraries && inputs.any SystemLink.Lazy.offers) = false := by kernel_rfl
-  change go (if (o1.lazy && inputs.any SystemLink.Lazy.libraries && inputs.any SystemLink.Lazy.offers) = true then _ else _) files = _
+  have m : (o1.lazy && inputs.any SystemLink.Lazy.libraries) = false := by kernel_rfl
+  change go (if (o1.lazy && inputs.any SystemLink.Lazy.libraries) = true then _ else _) files = _
   simp only [m,Bool.false_eq_true,ite_false]
   unfold System.asking
   change go (if (o1.lazy || o1.script.isSome || j1.loading.asks.isEmpty || inputs.isEmpty) = true then _ else _) files = _
