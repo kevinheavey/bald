@@ -33,22 +33,22 @@ structure Renews (fields : bald_input_cache_fingerprint.PatchHashFieldOffsets) (
   hash : renewed fields.section hash_ sec.sechash blob (part.section_hash.map fun h => (h.offset,h.value))
   windows : renewed fields.relocation_window windows_ sec.winhash blob (part.window_hash.map fun h => (h.offset,h.value))
 
-/-- What each outcome guarantees. `made` are the parts that the step added, `seen` is the comparison with the old file and `kind` the table that the
+/-- What each outcome guarantees. A section of its old size that gets a part is no table. `made` are the parts that the step added, `seen` is the comparison with the old file and `kind` the table that the
 section is, if any, as in `Asked`. -/
 def Planned.Good (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data output : Slice Std.U8) (i : Std.Usize) (s : Id) (sec : Fresh)
     (w : bald_input_patch_spans.union.WindowUnion) (blob : Std.Usize) (incremental : Bool) (old : Previous) (seen : Comparison) (kind : Option Table)
     (made : List PatchSec) : Planned → Prop
   | .Nothing => made = [] ∧ Alone old sec seen
   | .Defer k => made = [] ∧ Sized old sec ∧ kind = some k
-  | .Unplaced => ∃ part, made = [part] ∧ part.output = none ∧ job pb s = ok none ∧ Renewed part
+  | .Unplaced => ∃ part, made = [part] ∧ part.output = none ∧ job pb s = ok none ∧ Renewed part ∧ (Sized old sec → kind = none)
   -- Same size and same relocation windows, and the part that `restored` makes.
   | .Kept => ∃ part out_off size how o, made = [part] ∧ job pb s = ok (some (out_off,size)) ∧ Windowed old sec ∧
       (how = .Changed ∨ old.check = .Output ∧ how = seen) ∧
-      restored pb s sec (out_off,size) (w,how) incremental = ok (some o) ∧ part.output = some o ∧ Renewed part
+      restored pb s sec (out_off,size) (w,how) incremental = ok (some o) ∧ part.output = some o ∧ Renewed part ∧ (Sized old sec → kind = none)
   -- The size or the windows changed, and the part is that of `grown`.
   | .Grown tail routes => ∃ part out_off size g, made = [part] ∧ job pb s = ok (some (out_off,size)) ∧ ¬ Windowed old sec ∧ incremental = true ∧
       grown pb fp data (i,s,sec) (out_off,size) blob output = ok (some g) ∧ part.output = some g.output ∧ tail = g.tail ∧ routes = g.route_changes ∧
-      Renewed part
+      Renewed part ∧ (Sized old sec → kind = none)
 where Renewed (part : PatchSec) : Prop :=
   ∃ fields, bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s = ok (some fields) ∧ Renews fields sec blob old.sechash old.winhash part
 
@@ -216,13 +216,13 @@ theorem planned_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {d
       dsimp only at run
       step_ run as v ev
       obtain ⟨rfl,rfl⟩ := done run
-      exact ⟨_,was,asks,pushed ev,_,rfl,rfl,ep,fields,ef,hashes_sound was.hashed eh⟩
+      exact ⟨_,was,asks,pushed ev,_,rfl,rfl,ep,⟨fields,ef,hashes_sound was.hashed eh⟩,fun _ => good.2.2.1⟩
     | some place =>
       dsimp only at run
       wanted run as o eo
       step_ run as v ev
       obtain ⟨rfl,rfl⟩ := done run
-      exact ⟨_,was,asks,pushed ev,_,place.1,place.2,how,o,rfl,ep,good.1,good.2.2.2,eo,rfl,fields,ef,hashes_sound was.hashed eh⟩
+      exact ⟨_,was,asks,pushed ev,_,place.1,place.2,how,o,rfl,ep,good.1,good.2.2.2,eo,rfl,⟨fields,ef,hashes_sound was.hashed eh⟩,fun _ => good.2.2.1⟩
   | Resize =>
     dsimp only at run
     wanted run as fields ef
@@ -233,7 +233,7 @@ theorem planned_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {d
       dsimp only at run
       step_ run as v ev
       obtain ⟨rfl,rfl⟩ := done run
-      exact ⟨_,was,asks,pushed ev,_,rfl,rfl,ep,fields,ef,hashes_sound was.hashed eh⟩
+      exact ⟨_,was,asks,pushed ev,_,rfl,rfl,ep,⟨fields,ef,hashes_sound was.hashed eh⟩,good.2.2⟩
     | some place =>
       dsimp only at run
       split at run
@@ -241,7 +241,7 @@ theorem planned_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {d
         wanted run as g eg
         step_ run as v ev
         obtain ⟨rfl,rfl⟩ := done run
-        exact ⟨_,was,asks,pushed ev,_,place.1,place.2,g,rfl,ep,good.1,inc,eg,rfl,rfl,rfl,fields,ef,hashes_sound was.hashed eh⟩
+        exact ⟨_,was,asks,pushed ev,_,place.1,place.2,g,rfl,ep,good.1,inc,eg,rfl,rfl,rfl,⟨fields,ef,hashes_sound was.hashed eh⟩,good.2.2⟩
       · simp at run
 
 #print axioms hashes_sound

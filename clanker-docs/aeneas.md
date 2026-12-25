@@ -3469,6 +3469,8 @@ functions of nine crates together, since one table passes through all of them.
   are scheduled (`named_returns`). It assumes at least two shards, fewer than 2^64 / 96 fragments, and a scan that estimates every shard or none.
   They need limits on the number of fragments and on the end of a shard. Bald checks these once per link: `countable` refuses merged sections whose
   shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
+  [MergeBudget](../verification/aeneas/MergeBudget.lean) derives that the regions of a name in all shards need less than 3 · 2^62 bytes, with their
+  alignments (`budgeted`): only a shard with a fragment has a region, so its alignment is paid for by that fragment.
 - [FinishWhole](../verification/aeneas/FinishWhole.lean): `finish_merge_dedup` as a whole (`finish_gives`). Every merged name gets a section of its own with its name, alignment
   and flags, its shards lie one after another there, and every input gets the section of its name and the rows of its table with the bases of their shards.
   The steps are in [NameSections](../verification/aeneas/NameSections.lean), [FinishSteps](../verification/aeneas/FinishSteps.lean),

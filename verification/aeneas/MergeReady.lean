@@ -23,17 +23,26 @@ theorem span_of {long : Slice LongFrag} {r : FragScan} {l : Std.U32} (ran : Frag
   simp only [spanOf,dite_eq_left h]
   exact congrArg UScalar.val (by simpa using same.symm)
 
+/-- The fragments of shard `s`, weighed by `w`. -/
+def partOf (g w : FragStage → Nat) (st : List FragStage) (s : Nat) : Nat := (st.map fun f => if g f = s then w f else 0).sum
+
+/-- What the share of each table may cost a shard. -/
+noncomputable def costs (share : Nat → Share) (j : Nat) : Nat := left_over (spanOf (share j).long) (share j).align.val (share j).own.val 0
+
 /-- The records of a shard among the first m fragments. -/
 theorem run_records {n : Std.Usize} {sec : ScanSec n} {st : List FragStage} {g : FragStage → Nat} (good : GoodScan sec st g)
     (filled : ∀ f ∈ st, 0 < f.len.val) {s : Nat} {a : Std.U32} (first : sec.offsets.val[s]? = some a) : ∀ m ≤ st.length,
     (∀ r ∈ (sec.frags.val.drop a.val).take (before g st s m), ∃ k f start, st[k]? = some f ∧ FragScan.new f.h f.h2 start f.len = ok r ∧
       start.val = startOf st k ∧ f.len.val ≤ spanOf sec.long r) ∧
-    (((sec.frags.val.drop a.val).take (before g st s m)).map (spanOf sec.long)).sum ≤ startOf st m
+    (((sec.frags.val.drop a.val).take (before g st s m)).map (spanOf sec.long)).sum ≤ startOf st m ∧
+    ∀ p, (((sec.frags.val.drop a.val).take (before g st s m)).map (spanOf sec.long)).sum + before g st s m * p ≤ partOf g (fun f => f.len.val + p) (st.take m) s
   | 0, _ => by simp [before]
   | m+1, le => by
     have at_ : st[m]? = some st[m] := List.getElem?_eq_getElem le
     generalize st[m] = f at at_
-    obtain ⟨records,bytes⟩ := run_records good filled first m (by omega)
+    obtain ⟨records,bytes,parts⟩ := run_records good filled first m (by omega)
+    have grown (p : Nat) : partOf g (fun f => f.len.val + p) (st.take (m+1)) s = partOf g (fun f => f.len.val + p) (st.take m) s + if g f = s then f.len.val + p else 0 := by
+      rw [List.take_add_one,at_]; simp [partOf]
     rw [before_step at_,start_step at_]
     by_cases mine : g f = s
     · subst mine
@@ -41,7 +50,7 @@ theorem run_records {n : Std.Usize} {sec : ScanSec n} {st : List FragStage} {g :
       rw [first] at here; cases here
       have span : spanOf sec.long r = f.len.val := span_of (length_ends good filled at_ made begins)
       rw [ite_eq_left rfl,List.take_add_one,List.getElem?_drop,record]
-      refine ⟨fun x mx => ?_,?_⟩
+      refine ⟨fun x mx => ?_,?_,fun p => ?_⟩
       · rcases List.mem_append.mp mx with old | new
         · exact records x old
         · have : x = r := by simpa using new
@@ -49,8 +58,12 @@ theorem run_records {n : Std.Usize} {sec : ScanSec n} {st : List FragStage} {g :
           exact ⟨m,f,start,at_,made,begins,span.ge⟩
       · simp only [Option.toList,List.map_append,List.sum_append,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,span]
         omega
+      · rw [grown,ite_eq_left rfl]
+        have := parts p
+        simp only [Option.toList,List.map_append,List.sum_append,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,span,Nat.succ_mul]
+        omega
     · rw [ite_eq_right mine,Nat.add_zero]
-      exact ⟨records,by omega⟩
+      exact ⟨records,by omega,fun p => by rw [grown,ite_eq_right mine]; exact parts p⟩
 
 theorem sum_most {f h : Nat → Nat} : ∀ {l : List Nat}, (∀ j ∈ l, f j ≤ h j) → (l.map f).sum ≤ (l.map h).sum
   | [], _ => le_refl _
@@ -82,7 +95,7 @@ theorem shares_fit {n : Std.Usize} {i : ShardInputs n} {g : FragStage → Nat} {
     (w : Within i g data fragments bytes most) {sh : Std.Usize} (one : sh.val + 1 < n.val) {share : Nat → Share}
     (takes : ∀ j < i.tables.val.length, Takes i sh j (share j)) : ∃ cost : Nat → Nat,
       (∀ j < i.tables.val.length, Whole data (share j) (cost j)) ∧ later (fun j => (share j).own.val.length) i.tables.val.length 0 ≤ fragments ∧
-      later cost i.tables.val.length 0 < 2^63 := by
+      later cost i.tables.val.length 0 < 2^63 ∧ cost = costs share := by
   have part (j : Nat) (lt : j < i.tables.val.length) : ∃ id, i.tables.val[j]? = some id ∧ (share j).own.val.length ≤ slotsOf i.scans.val id ∧
       ((share j).own.val.map (spanOf (share j).long)).sum ≤ (data (place id)).val.length ∧ (share j).align.val ≤ most ∧
       (∃ k, (share j).align.val = 2^k) ∧ Cuts (data (share j).section.val) (share j).long (spanOf (share j).long) (share j).own.val := by
@@ -96,7 +109,7 @@ theorem shares_fit {n : Std.Usize} {i : ShardInputs n} {g : FragStage → Nat} {
     rw [p2] at ha; cases ha
     rw [p3] at hb; cases hb
     have size : b.val - a.val = before g st sh.val st.length := by omega
-    obtain ⟨records,spans⟩ := run_records good filled p2 st.length (le_refl _)
+    obtain ⟨records,spans,_⟩ := run_records good filled p2 st.length (le_refl _)
     rw [size] at own
     rw [← own,← long] at records spans
     refine ⟨id,h1,?_,spans.trans whole,le,pow,?_⟩
@@ -135,7 +148,7 @@ theorem shares_fit {n : Std.Usize} {i : ShardInputs n} {g : FragStage → Nat} {
   have := Nat.mul_le_mul_right most (lens.trans slots_)
   have top : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
   have all (f : Nat → Nat) (c : Nat) : later f c 0 = ((List.range c).map f).sum := by simp [later]
-  refine ⟨cost,fun j lt => ?_,by rw [all]; exact lens.trans slots_,by rw [all]; omega⟩
+  refine ⟨cost,fun j lt => ?_,by rw [all]; exact lens.trans slots_,by rw [all]; omega,rfl⟩
   obtain ⟨id,at_,le,_,_,pow,cuts⟩ := part j lt
   have mine : slotsOf i.scans.val id ≤ (i.tables.val.map (slotsOf i.scans.val)).sum :=
     List.le_sum_of_mem (List.mem_map_of_mem (List.mem_of_getElem? at_))
@@ -190,7 +203,8 @@ theorem every_shard_ends {T S α : Type} (blank : α) {make : Slice α → Secti
   have fit (sh : Nat) (lt : sh < shards) : ∃ cost : Nat → Nat, (∀ j < i.tables.val.length, Whole data (share sh j) (cost j)) ∧
       later (fun j => (share sh j).own.val.length) i.tables.val.length 0 ≤ fragments ∧ later cost i.tables.val.length 0 < 2^63 := by
     obtain ⟨us,rfl⟩ : ∃ us : Std.Usize, us.val = sh := ⟨Usize.ofNatCore sh (by scalar_tac),by simp⟩
-    exact shares_fit w (by omega) (takes us lt)
+    obtain ⟨cost,a,b,c,_⟩ := shares_fit w (by omega) (takes us lt)
+    exact ⟨cost,a,b,c⟩
   choose! cost whole few cheap using fit
   obtain ⟨results,size,ran⟩ := shards_end blank (make := make) (share := share) (total := (i.tables.val.map (slotsOf i.scans.val)).sum)
     (good := fun sh => Unspent able open_ names i.tables.val.length (fun k => (share sh k).own.val.length) (cost sh))

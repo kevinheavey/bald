@@ -693,8 +693,10 @@ shows. It has a copy of the conditions, so change both together:
     mode, `--sort-section` and the like) give each input of their list the offset of `offsets::assign` and change no other row.
     [SortedRows](../verification/aeneas/SortedRows.lean) derives from it that these are the slots (`rows_sorted`). [GnuTextSort](../verification/aeneas/GnuTextSort.lean)
     proves that the list for `.text` has all inputs of the output section, each once with its offset, in ascending order, before the sort by
-    name (`inputs_exact`, `held_iff`, `held_once`). Its model of `par_flatten` joins the lists of the files. Assumed: `sort_by_name`
-    only changes the order, and the lists of the other callers are complete, too. `geometry_exact` proves that the size and alignment are those of the section's header, for
+    name (`inputs_exact`, `held_iff`, `held_once`). Its model of `par_flatten` joins the lists of the files. [TextNames](../verification/aeneas/TextNames.lean) proves that
+    `sort_by_name` keeps these inputs and orders them by a key of the name, and inputs with one key by offset, file and section
+    (`names_exact`). Assumed: `gnu_text::sort` passes the lists on, and the lists of the other callers are complete, too. Aeneas can't
+    translate `sort` before a pin with 3da21a03. `geometry_exact` proves that the size and alignment are those of the section's header, for
     links that delete no bytes from sections and inputs that were not compressed. `place`, for ordering files, and `apply_link_order`
     pair the inputs themselves, and this is assumed.
   - 4,096 or more offsets of SHF_LINK_ORDER sections: the parallel loop with `rows[section.section().index()].offset = offset` in
@@ -784,7 +786,7 @@ are about single functions. Stream 84 should remove the last of these:
   - no table is left for later (`Handed.now`). Bald leaves the debug strings of a giant link for later, so such a link is not covered;
   - `rebased_tables` is `rebase_tables` on a table that the caller gives away. Its model says so, and its body is that call;
   - what `dedup_named` and `merge_names` return is as `Handed` says. `handed_of_deduped` in [MergeHanded](../verification/aeneas/MergeHanded.lean) derives this from
-    their theorems, except that the shards of a name have room in 63 bits (`fits`), which `countable` checks. The translations of the three functions have a
+    their theorems, if no output section has 2^62 bytes of ordinary contents. The translations of the three functions have a
     `PreDedupN` or `MergeNames` each, and `SameHanded` and `SameNames` say that these are the same. No section is GNU MBIND.
 
   It says nothing about the writes that are recorded for the output (`plan_writes`), and nothing about where ordinary contents go that don't fit below 4 GiB
@@ -1413,7 +1415,7 @@ One session has everything that is left. Bald never removes single fragments.
   of every table that `dedup_named` makes. `fit_of_named` in [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives what it needs of the names from the result of `merge_names`.
   `finish_gives` in [FinishWhole](../verification/aeneas/FinishWhole.lean) says what `finish_merge_dedup` leaves, and `names_of_whole` in
   [MergeStageFinish](../verification/aeneas/MergeStageFinish.lean) makes the `Names` of `rests_of_names` from it. `handed_of_deduped` in
-  [MergeHanded](../verification/aeneas/MergeHanded.lean) derives its hypothesis `Handed`. What is left is the room of the shards in 63 bits, the calls of the three functions one
+  [MergeHanded](../verification/aeneas/MergeHanded.lean) derives its hypothesis `Handed`. What is left is that `finish_merge_dedup` returns, the calls of the three functions one
   after another, and the pools of the finished layout.
 - For `tables`, `tables_of_accepted` needs only that a row names a table of the list, and that the section has the flags of an accepted one. For
   `cut`, `cut_of_scan` in [MergeStageCut](../verification/aeneas/MergeStageCut.lean) leads from the scan of a section in Bald's file to
@@ -2502,6 +2504,14 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
 - `Means` could cover freestanding links as well, so that one claim is enough. **Decided: not before the second half is proved.** It would save reading, 23,076 lines of definitions for the conditions
   of the first half beside 9,686 for those of the second, but no proofs. It costs a theorem from `Realizes` to `Means`, the check of `Means` in the freestanding stages, and one way to choose files and
   sections in place of two. ROM overlays, scripts and other processors would stay with the first half. [Details](claim-stages.md#freestanding-links).
+
+**An example.** [One link](claim-stages.md#one-link-from-the-command-to-the-file) of two small objects is proved to be one that the claim is about, with a file that meets `Means`. It has no relocations, so many conditions hold there without saying
+much. Bald has no part in it.
+
+**Next**
+1. A second link with relocations, a call into a library and a GOT word. Only that shows that the conditions about the loader can be met.
+2. That the last stage of the Lean linker succeeds for the first link, and `Faithful` and `Drives` for it.
+3. Links in LLD mode, with the mode as a parameter of the claim. Only `Hands` leaves them out, and `Means` never reads the mode.
 
 **Done when** each stage has a tested statement, and the join is proved from them.
 

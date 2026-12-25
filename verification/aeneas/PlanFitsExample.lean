@@ -6,18 +6,6 @@ open Aeneas Aeneas.Std Result WindowGaps bald_input_cache_patch_plan bald_input_
 open PatchedLink (Piece)
 namespace PlanFitsExample
 
-/-- The planner's form of an answer. -/
-def answer : bald_input_patch_compare.Comparison → bald_input_cache_patch_plan.bald_input_patch_compare.Comparison
-  | .Unchanged => .Unchanged | .Changed => .Changed
-  | .Gaps v => .Gaps (PlanFits.each (fun c => ⟨c.input_start,c.input_end,c.output_start⟩) v)
-
-theorem answered (x) : PlanFits.C.ofAnswer (answer x) = x := by
-  cases x with
-  | Gaps v =>
-    simp only [answer,PlanFits.C.ofAnswer,bald_input_patch_compare.Comparison.Gaps.injEq]
-    apply alloc.vec.Vec.ext; simp [PlanFits.each,PlanFits.C.ofCopy,Function.comp_def]
-  | _ => rfl
-
 theorem room {T : Type} (l : List T) (h : l.length ≤ 12) : l.length ≤ Std.Usize.max := by scalar_tac
 def vec {T : Type} (l : List T) (h : l.length ≤ 12 := by simp) : alloc.vec.Vec T := .from l (room _ h)
 
@@ -49,7 +37,7 @@ instance calls : Calls Unit where
   function22 _ := fail .panic
   function23 v sec data place dels output := do
     let x ← bald_input_patch_compare.compare_output (PlanFits.C.ofView v) (PlanFits.C.ofSec sec) data place dels output
-    ok (answer x)
+    ok (PlanFits.answer x)
   function24 _ _ _ _ := fail .panic
   function25 _ _ := fail .panic
   function26 _ _ := fail .panic
@@ -64,10 +52,10 @@ theorem called : @PlanFits.Called Unit _ calls := by
   intro v sec data place dels output x run
   change (do
     let x ← bald_input_patch_compare.compare_output (PlanFits.C.ofView v) (PlanFits.C.ofSec sec) data place dels output
-    ok (answer x)) = ok x at run
+    ok (PlanFits.answer x)) = ok x at run
   obtain ⟨y,e,run⟩ := PlanSections.got run
   obtain rfl := ok_injective run
-  rw [e,answered]
+  rw [e,PlanFits.answered]
 
 def list (l : List Std.U8) (h : l.length ≤ 12 := by simp) : Slice Std.U8 := .from l (room _ h)
 def data : Slice Std.U8 := list [0#u8,0#u8,1#u8,0#u8,3#u8,5#u8]
