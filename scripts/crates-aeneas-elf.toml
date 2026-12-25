@@ -1167,7 +1167,7 @@ include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_elf_types::
 opaque = ["crate::Signatures", "crate::_::repeats", "crate::Ahead", "crate::_::step"]
 types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 cases = "ComdatWalkCases"
-modules = { Straight = [], ComdatWalk = ["walk_exact", "mask_exact"], ComdatOwners = ["discarded_exact"], BindGroups = ["masks_exact", "same_groups"], BindEdits = ["losers_alike", "edited_groups"], TurnGroups = ["competing_turns"], BindDiscards = ["discards_exact"] }
+modules = { Straight = [], ComdatWalk = ["walk_exact", "mask_exact"], ComdatOwners = ["discarded_exact"], BindGroups = ["masks_exact", "same_groups"], BindEdits = ["losers_alike", "edited_groups"], TurnGroups = ["competing_turns"], BindDiscards = ["discards_exact"], BindLost = ["part_lasts", "groups_exact"] }
 
 [resolve-walk]
 uses = ["output-apply-types"]
@@ -1202,7 +1202,7 @@ include = ["bald_resolve_types::_", "bald_elf_reserved_symbols::_", "bald_elf_ty
 types = ["bald_global_name.ShortBytes"]
 functions = ["bald_global_name.ShortBytes.get", "bald_byte_search.find", "core.num.U8.is_ascii_alphabetic", "core.num.U8.is_ascii_alphanumeric"]
 cases = "UndefinedNamesCases"
-modules = { Straight = [], LoopRounds = [], NameBytes = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"], BindFinish = ["binds", "inputs", "once", "finished"], BindLast = ["definition", "defsym", "bound"], BindJoined = ["Joined.merged", "spelt", "symbol"], BindNames = ["Whole.names", "Whole.single", "Whole.undefined"] }
+modules = { Straight = [], LoopRounds = [], NameBytes = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"], BindFinish = ["binds", "inputs", "once", "finished"], BindLast = ["definition", "defsym", "bound"], BindJoined = ["Joined.merged", "spelt", "symbol"], BindNames = ["Whole.names", "Whole.single", "Whole.undefined", "Whole.claimed"] }
 
 [layout-bin-constructors]
 roots = ["crate::sort_gnu_inits"]
