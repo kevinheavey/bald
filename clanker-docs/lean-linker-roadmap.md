@@ -2608,7 +2608,7 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `x86_64_iplt_jump` and `disp32` | Translated since the first is a function of its own (same output), with theorems (`IpltJump`, `StubReach`) |
 | `Plan::hints` and the bytes, place and table row of the PLT record (`describe`, `relocate`, `place`) | Translated, with theorems (`PltRecord`) |
 | `IpltTable::address_taken` (only i386 uses it) | Translated, no theorem |
-| `attach_eh_frame` | Translated, with theorems: it keeps the records and gives both sections their sizes (`FrameAttach`, `FrameRoom`) |
+| `attach_eh_frame` | Translated, with theorems: it keeps the records (`FrameAttach`) and makes both sections as the claim about the layout asks (`FrameRooms`, `FrameRoom`) |
 | `Tracker` and `classify` in `bald-eh-frame-plan` | Translated since `observe` is split in two (no more instructions in C++ links), no theorem |
 | `parse_section`, `collect_with_policy`, `write_run` | Translated, with theorems of 88. Those about `write_run` hold for every kind of output |
 | `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |
@@ -2702,7 +2702,8 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 - [LayoutEdges](../verification/aeneas/LayoutEdges.lean), from the theorems of 85b: `_etext`, `_edata`, `__bss_start` and `_end` are on the right side of every output section of an ordinary image. For a `.bss` that the file stores it only gives `_end`, as `__bss_start` lies before it.
 - [LayoutSeats](../verification/aeneas/LayoutSeats.lean), from the theorems of 123: `.got`, `.rela.plt`, `.plt`, `.plt.sec`, `.got.plt`, `.iplt`, `.igot` and `.rela.iplt` are rooms as the claim asks for these tables, if no
   input has a section of the same name (`Makes.seats`). [DynTables](../verification/aeneas/DynTables.lean): so are `.dynsym`, `.dynstr`, `.hash`, `.gnu.hash`, the three version tables, `.rela.dyn`, `.relr.dyn`, `.interp` and `.dynamic`. Copies lie in rooms of the right kind, behind the inputs and apart from each other (`copies`).
-  [NoteSeats](../verification/aeneas/NoteSeats.lean): so are the notes that Bald writes itself, `.note.gnu.property` with the merged properties and `.note.gnu.build-id`.
+  [OwnSeats](../verification/aeneas/OwnSeats.lean): so are the notes that Bald writes itself, `.note.gnu.property` with the merged properties and `.note.gnu.build-id`,
+  and `.eh_frame` with `.eh_frame_hdr`, which `attach_eh_frame` makes ([FrameRooms](../verification/aeneas/FrameRooms.lean)`.rooms`).
 - [LayoutOrdinary](../verification/aeneas/LayoutOrdinary.lean)`.claimed`: for an ordinary GNU link, what `bald_layout_default_order::arrange` and `bald_layout_default_addresses::assign` make of its sections, with the headers of
   `bald_output_program_headers`, satisfies all 17 conditions of the claim about places and headers, for programs, PIEs and shared libraries.
   - Assumed of the inputs: `Ready` (for example valid alignments, and one `.got.plt`), `Plain` (what RELRO protects has bytes in the file, apart from `.tbss`), `Threaded`, and `Uses` (names like `.ctors` are not for data that
@@ -2730,7 +2731,7 @@ Still to be joined: the notes, the unwind tables and an image without large data
   scripts turn it on) and that counts stay far below 2^32. [DynDriverExample](../verification/aeneas/DynDriverExample.lean) proves
   these assumptions for a small PIE with a loader and one function of a library, and runs the function on it, which succeeds. What the later drivers make of them is still open.
   `claimed` proves the rest ([LayoutLeads](../verification/aeneas/LayoutLeads.lean)`.leads`): each of these headers has the place of its section, and a PT_NOTE with the right alignment holds the processor features.
-- That the binners leave no output section named like Bald's own notes (`NoteSeats` assumes `Fresh`), the rooms of the unwind tables, `.plt` with a TLS descriptor (`bald-tlsdesc` changes it later), and that the steps between the binners and `arrange` only add to a section (`BinRooms.Later`).
+- That the binners leave no output section named like Bald's own notes or `.eh_frame` (`OwnSeats` assumes `Fresh`), `.plt` with a TLS descriptor (`bald-tlsdesc` changes it later), and that the steps between the binners and `arrange` only add to a section (`BinRooms.Later`).
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It also translates `build_load_segments` of
   `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start`, since the pin of 25 December. It rejects `prepare` of `bald-layout-assign-sections` (types without
   `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign` (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of
