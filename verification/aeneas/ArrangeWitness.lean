@@ -739,6 +739,10 @@ theorem bound : Bound demand [first,second] files match_ binding demand.request.
   undefined _ g mem weak := by
     simp only [binding,List.mem_cons,List.not_mem_nil,or_false] at mem
     rcases mem with rfl | rfl | rfl <;> rcases weak with h | h <;> cases h
+  own _ is := by
+    obtain ⟨g,here,def_,_⟩ := is
+    simp only [binding,List.mem_cons,List.not_mem_nil,or_false] at here
+    rcases here with rfl | rfl | rfl <;> cases def_
   groups f sec _ _ := by rw [unlost]; simp [binding]
 
 theorem live_ : Live demand files demand.request.options match_ (fun _ _ => true) decoded.1 decoded.2.1 where
