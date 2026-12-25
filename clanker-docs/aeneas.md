@@ -3690,8 +3690,8 @@ the two options for the address of the output. To cover another option without a
 add a row to `Setting` or `Named` in Rust and to its table, and a case to the four theorems about it. `Choice` is for options
 that take one of a few words. `--build-id=uuid` only notes that the ID is random, and `Selection::resolve` draws it. An empty `-soname` keeps
 an earlier name in GNU mode, and `name_library` notes the warning for `settle_front`.
-`--icf` with its mode in the next word still goes to the other handlers. `levels` has `-O0` to `-O3`, which
-the reference ignores, like GCC's `-plugin` and `-plugin-opt=`. Bald notes the plugin, for inputs that need LTO. The theorems do
+`--icf` with its mode in the next word still goes to the other handlers. `level` has the numbers after `-O`, which
+the reference only reads and ignores, like GCC's `-plugin` and `-plugin-opt=`. Bald notes the plugin, for inputs that need LTO. The theorems do
 not say that it leaves the plugin alone without such inputs. After `-O0`, Bald merges strings only in GNU mode, which is the one covered here. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
 the theorems to a whole command.
 

@@ -9,7 +9,6 @@ open LinkObjects Command
 private theorem some_all {α} {o : Option α} {P : α → Prop} : (∀ t, o = some t → P t) ↔ ∀ t ∈ o.toList, P t := by
   cases o <;> simp
 
-instance (words) : Decidable (levels words) := by unfold levels; infer_instance
 instance (words) : Decidable (plugins words) := by unfold plugins; infer_instance
 
 /-! ## Names -/
