@@ -271,7 +271,7 @@ theorem position {T P : Type} (pred : core.ops.function.FnMut P T Bool) (p : P) 
       · obtain ⟨m,plus,three⟩ := ParseRun.bind_ok.1 two
         cases ParseRun.same three
 
-private theorem slice_eq (a b : Slice Std.U8) : core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a b = ok (decide (a = b)) := by
+theorem slice_eq (a b : Slice Std.U8) : core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a b = ok (decide (a = b)) := by
   rw [core.slice.cmp.PartialEqSlice.eq_u8]
   congr 1
   rw [Bool.eq_iff_iff,beq_iff_eq,decide_eq_true_iff]

@@ -2,7 +2,7 @@ use bald_elf_types::{SHF_ALLOC, SHT_PROGBITS};
 use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::{EH_FRAME_SEC, Placement};
-use bald_layout_script_types::{EhFrames, OutSecs};
+use bald_layout_script_types::{EhFrames, OutSecs, own_sections};
 /// Whether an input asks for the address of the search table.
 fn names_table(resolution: &bald_resolve_types::Resolution<'_>) -> bool {
     resolution
@@ -46,22 +46,13 @@ pub fn attach_eh_frame(
         return (None, None);
     }
     let sh_type = if eh.input_type == 0 { SHT_PROGBITS } else { eh.input_type };
-    let sec = outsecs.get_default_sec(b".eh_frame", SHF_ALLOC, sh_type);
-    let osec = &mut outsecs.secs[sec.index()];
-    osec.sh_type = sh_type;
-    let payload_alignment =
-        (1u64 << eh.input_align_power).max(eh.generated.as_ref().map_or(1, |p| if p.x64 { 8 } else { 4 }));
-    osec.size = eh.size;
-    osec.set_generated_alignment(payload_alignment);
-    let hdr = hdr && (lld || osec.name.as_ref() == b".eh_frame");
+    let alignment = (1u64 << eh.input_align_power).max(eh.generated.as_ref().map_or(1, |p| if p.x64 { 8 } else { 4 }));
+    let (sec, named) = own_sections::frames(outsecs, sh_type, eh.size, alignment);
+    let hdr = hdr && (lld || named);
     if !hdr || (!lld && eh.frags.is_empty() && eh.generated.is_none() && !empty_header) {
         return (Some(sec), None);
     }
-    let table = outsecs.get_default_sec(b".eh_frame_hdr", SHF_ALLOC, SHT_PROGBITS);
-    let osec = &mut outsecs.secs[table.index()];
-    let payload_alignment = 4;
-    osec.size = table_size(eh);
-    osec.set_generated_alignment(payload_alignment);
+    let table = own_sections::frame_index(outsecs, table_size(eh));
     (Some(sec), Some(table))
 }
 
