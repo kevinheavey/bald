@@ -7,12 +7,12 @@ open SystemLink.Meaning
 open LinkReference.TlsLower (Form gdForm)
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {common : Nat × Nat → Option Name} {changed : Nat → Nat → Nat → Option Nat}
+variable {c : Case} {β : Nat} {x : Inputs} {common : Nat × Nat → Option Name} {changed : Nat → Nat → Nat → Option Nat}
 
 /-! ## The block of thread-local variables -/
 
-theorem block_start (h : Fixed c first last) (pages : c.pages = true) : c.block.1 = (template (image c).headers).elim 0 (·.address) := by
-  change _ = (template (headers c.bytes)).elim 0 _
+theorem block_start (h : Alone c β) (pages : c.pages = true) : c.block.1 = (template (image c β).headers).elim 0 (·.address) := by
+  rw [image_headers]
   unfold Case.block View.template
   rw [h.reads.access]
   cases found : ((headers c.bytes).map fun h => (h.segment,h.flags,h.align)).find? (·.1.kind == 7) with
@@ -32,14 +32,17 @@ theorem block_start (h : Fixed c first last) (pages : c.pages = true) : c.block.
     rw [one]
     rfl
 
-theorem block_size (k : Checked c first last) : threadSize (image c).headers = c.block.2-c.block.1 := by
+theorem block_size (k : Checked c) : threadSize (headers c.bytes) = c.block.2-c.block.1 := by
+  have a := block_pointer (k.alone 0 fit_zero) k.pages k.headers
+  have b := block_start (k.alone 0 fit_zero) k.pages
+  rw [image_headers] at a b
   unfold threadSize
-  rw [block_pointer k.fixed k.pages k.headers,block_start k.fixed k.pages]
+  rw [a,b]
 
-theorem block_order (k : Checked c first last) : c.block.1 ≤ c.block.2 := by
-  rw [block_pointer k.fixed k.pages k.headers,block_start k.fixed k.pages]
+theorem block_order (k : Checked c) : c.block.1 ≤ c.block.2 := by
+  rw [block_pointer (k.alone 0 fit_zero) k.pages k.headers,block_start (k.alone 0 fit_zero) k.pages]
   unfold threadPointer
-  cases template (image c).headers with
+  cases template (image c 0).headers with
   | none => exact Nat.le_refl _
   | some g =>
     simp only [Option.elim_some]
@@ -50,7 +53,7 @@ theorem block_order (k : Checked c first last) : c.block.1 ≤ c.block.2 := by
 
 /-! ## What the checker tests about one section -/
 
-theorem replaces_of {i base : Nat} (k : Checked c first last) (mem : (i,base) ∈ c.present) (whole : Case.whole (c.data i) = true) :
+theorem replaces_of {i base : Nat} (k : Checked c) (mem : (i,base) ∈ c.present) (whole : Case.whole (c.data i) = true) :
     c.replaces base (c.data i) = true ∧ c.counts base c.program.atoms[i]!.file (c.data i) = true := by
   have := List.all_eq_true.mp k.replacing _ mem
   dsimp only at this
@@ -115,8 +118,8 @@ theorem replacing_of {base : Nat} {d : SystemLink.Contribution} (ok : c.replaces
 
 /-- Where the offsets of a section count from. -/
 theorem counts_of {base file : Nat} {d : SystemLink.Contribution} (ok : c.counts base file d = true) : ∃ all, c.starts base file d = some all ∧
-    (all.headD none = none ∨ d.code = true ∧ (all.headD none = some c.block.1 ∨ all.headD none = some c.block.2)) ∧
-    ∀ r ∈ d.relocs, c.label (c.link.key file r.symbol) = Case.moduleBase → (∃ moves, c.place (c.link.key file r.symbol) = .layout moves) ∧
+    (all.headD none = none ∨ (d.code = true ∧ c.view.template.isSome = true) ∧ (all.headD none = some c.block.1 ∨ all.headD none = some c.block.2)) ∧
+    ∀ r ∈ d.relocs, c.label (c.link.key file r.symbol) = Case.moduleBase → c.view.template.isSome = true ∧ (∃ moves, c.place (c.link.key file r.symbol) = .layout moves) ∧
       c.places.edge[Case.moduleBase]? = some (if d.code then (all.headD none).getD c.block.2 else c.block.1) := by
   unfold Case.counts at ok
   obtain ⟨all,starts,ok⟩ := any_some ok
@@ -128,14 +131,14 @@ theorem counts_of {base file : Nat} {d : SystemLink.Contribution} (ok : c.counts
     | none => exact .inl rfl
     | some a =>
       rw [e] at from_ code
-      simp only [Option.all_some,Bool.or_eq_true,beq_iff_eq] at from_
-      refine .inr ⟨code.resolve_right (by simp),?_⟩
-      exact from_.imp (congrArg some) (congrArg some)
+      simp only [Option.all_some,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at from_
+      refine .inr ⟨⟨code.resolve_right (by simp),from_.1⟩,?_⟩
+      exact from_.2.imp (congrArg some) (congrArg some)
   · have := Array.all_eq_true_iff_forall_mem.mp names r mr
     rw [is] at this
     simp only [bne_self_eq_false,Bool.false_or,Bool.and_eq_true,beq_iff_eq] at this
-    refine ⟨?_,this.2⟩
-    have place := this.1
+    refine ⟨this.1.1,?_,this.2⟩
+    have place := this.1.2
     split at place
     · rename_i moves e; exact ⟨moves,e⟩
     · cases place
@@ -168,7 +171,7 @@ theorem starts_from {base file : Nat} {d : SystemLink.Contribution} {all : List 
 /-! ## One section -/
 
 /-- What the reference of a relocation is, and that the section may have it. -/
-theorem refers_at (k : Checked c first last) {i base : Nat} (mem : (i,base) ∈ c.present) {n : Nat} (lt : n < (c.data i).relocs.size) (free : Case.follows (c.data i) n = false) :
+theorem refers_at (k : Checked c) {i base : Nat} (mem : (i,base) ∈ c.present) {n : Nat} (lt : n < (c.data i).relocs.size) (free : Case.follows (c.data i) n = false) :
     Referring c c.program.atoms[i]!.file (c.data i) (c.data i).relocs[n]! ∧ (SystemLink.Frames.named c.program.atoms[i]!.data = true ∨
       c.targets (c.link.key c.program.atoms[i]!.file (c.data i).relocs[n]!.symbol) (c.data i).relocs[n]!.addend = true) := by
   obtain ⟨li,at_⟩ := mem_present.mp mem
@@ -185,13 +188,13 @@ theorem refers_at (k : Checked c first last) {i base : Nat} (mem : (i,base) ∈ 
 def Coded (x : Inputs) (q : Nat × Nat) : Prop := (x.at_ q).merges = false ∧ (x.at_ q).frames = false ∧ (x.at_ q).zeros = false ∧ (x.at_ q).size ≠ 0
 
 /-- All references of a section in one piece are right, for some replacements. -/
-theorem sound_at (src : Sources x c common) (def_ : Defined x c common) (k : Checked c first last) {q : Nat × Nat} (mq : q ∈ keptIn x c) (coded : Coded x q) :
-    ∃ pick : Nat → Option Nat, ∀ i cs p, (i,(layoutOf x c common changed).start q) ∈ c.present → from_ c i = q → Stored c i ((layoutOf x c common changed).start q) cs p →
+theorem sound_at (src : Sources x c common) (def_ : Defined x c common) (k : Checked c) {q : Nat × Nat} (mq : q ∈ keptIn x c) (coded : Coded x q) :
+    ∃ pick : Nat → Option Nat, ∀ β, Fit c β → ∀ i cs p, (i,(layoutOf x c common changed).start q) ∈ c.present → from_ c i = q → Stored c i ((layoutOf x c common changed).start q) cs p →
       let l := layoutOf x c common changed
-      ((∀ n r, x[q.1]!.relocs[q.2]![n]? = some r → Case.follows (c.data i) n = false ∧ LinkedAt x l c (l.start q) q.1 q.2 (l.gap q.1 q.2) (pick n) r ∨
+      ((∀ n r, x[q.1]!.relocs[q.2]![n]? = some r → Case.follows (c.data i) n = false ∧ LinkedAt x l β c (l.start q) q.1 q.2 (l.gap q.1 q.2) (pick n) r ∨
           n ≠ 0 ∧ pick n = none ∧ ∃ q' e, x[q.1]!.relocs[q.2]![n-1]? = some q' ∧ swapAt x[q.1]! q.2 (l.gap q.1 q.2) (pick (n-1)) q' = some e ∧ e.call = true ∧ q'.offset < r.offset ∧
             r.offset+e.back < q'.offset+e.code.length) ∧
-        ∀ ch ∈ cs, ∃ n r, x[q.1]!.relocs[q.2]![n]? = some r ∧ LinkedAt x l c (l.start q) q.1 q.2 (l.gap q.1 q.2) (pick n) r ∧
+        ∀ ch ∈ cs, ∃ n r, x[q.1]!.relocs[q.2]![n]? = some r ∧ LinkedAt x l β c (l.start q) q.1 q.2 (l.gap q.1 q.2) (pick n) r ∧
           ∀ j, ch.1 ≤ j ∧ j < ch.1+ch.2 → coversAt x[q.1]! q.2 (l.gap q.1 q.2) (pick n) r j) ∧
       ∀ n r, x[q.1]!.relocs[q.2]![n]? = some r → r.kind ∈ [34,35,45] → (pick n).isSome = true := by
   obtain ⟨merges,frames,zeros,some_⟩ := coded
@@ -200,7 +203,7 @@ theorem sound_at (src : Sources x c common) (def_ : Defined x c common) (k : Che
   have hf := (mem_kept.mp mq).1
   obtain ⟨replaces,counts⟩ := replaces_of k mem one
   have pl := places (changed := changed) src k.complete k.listed k.sections k.stems
-  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries
+  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds
   have plain := fun q mq (yes : (x.at_ q).writes = true) => plain_of (q := q) src k mq (.inl yes)
   obtain ⟨all,starts,from_all,names⟩ := counts_of counts
   -- The start of the block for this section.
@@ -214,9 +217,10 @@ theorem sound_at (src : Sources x c common) (def_ : Defined x c common) (k : Che
     rw [w.code,← count]
     rfl
   have order := block_order k
-  have pointer := block_pointer k.fixed k.pages k.headers
-  obtain ⟨cs,p,st⟩ := w.stored k.fixed some_ zeros
-  obtain ⟨pick,linked,made,both⟩ := stored_links (l := layoutOf x c common changed) (gap := (layoutOf x c common changed).gap (from_ c i).1 (from_ c i).2) k.fixed st rfl w.contents zeros
+  have pointer := block_pointer (k.alone 0 fit_zero) k.pages k.headers
+  rw [image_headers] at pointer
+  obtain ⟨cs,p,st⟩ := w.stored (k.alone 0 fit_zero) some_ zeros
+  obtain ⟨pick,linked,both⟩ := stored_links (l := layoutOf x c common changed) (gap := (layoutOf x c common changed).gap (from_ c i).1 (from_ c i).2) fit_zero k.alone st rfl w.contents zeros
     (by
       intro from_ anchors none_
       obtain rfl := starts_from starts anchors none_
@@ -230,7 +234,8 @@ theorem sound_at (src : Sources x c common) (def_ : Defined x c common) (k : Che
             · exact Nat.le_refl _
           · exact order
         omega
-      · refine known_all k.fixed ad pl k.pages k.headers k.slots plain mem ?_ ?_
+      · intro β fit
+        refine known_all (k.alone β fit) ad pl k.pages k.headers k.slots k.movable plain mem ?_ ?_
         · intro r mr which
           obtain ⟨n,lt,rfl⟩ := Array.getElem_of_mem mr
           have := (replacing_of replaces lt).code
@@ -244,8 +249,8 @@ theorem sound_at (src : Sources x c common) (def_ : Defined x c common) (k : Che
           refine ⟨t,kind,size,⟨refers,sized,refer,thread,fun which => ⟨(rep.code which).1,(rep.code which).2.2⟩⟩,?_⟩
           refine ⟨fun e => ⟨rep.kept (.inl e),rep.general e⟩,fun e => rep.kept (.inr e),fun which => ⟨rep.descriptor,?_⟩,rep.marker⟩
           intro label m hm
-          obtain ⟨⟨moves,place⟩,edge⟩ := names _ (by rw [getElem!_pos _ n lt]; exact Array.getElem_mem lt) label
-          rcases from_all with e | ⟨code,_⟩
+          obtain ⟨some__,⟨moves,place⟩,edge⟩ := names _ (by rw [getElem!_pos _ n lt]; exact Array.getElem_mem lt) label
+          rcases from_all with e | ⟨⟨code,_⟩,_⟩
           · rw [e] at hm; cases hm
           rw [code,ite_eq_left rfl,hm,Option.getD_some] at edge
           obtain ⟨_,_,refer⟩ := refer
@@ -259,16 +264,16 @@ theorem sound_at (src : Sources x c common) (def_ : Defined x c common) (k : Che
             rw [label] at some_ ⊢
             rw [show (purpose x (ascii Case.moduleBase)).isNone = false by cases h : purpose x (ascii Case.moduleBase) <;> simp_all]
             simp only [Bool.false_and,Bool.false_eq_true,ite_false]
-            exact ad.address edge)
+            exact ⟨ad.moved edge (by simp [Case.nowhere,Case.moduleBase]),some__⟩)
     (by
       intro n lt follows mem
       have code : (c.data i).relocs[n]!.code = 19 ∨ (c.data i).relocs[n]!.code = 20 := by simpa [Case.follows] using follows
       exact (replacing_of replaces (by omega : n < (c.data i).relocs.size)).next code _ (by rw [getElem!_pos _ (n+1) lt]; exact Array.getElem?_eq_getElem lt) mem)
   refine ⟨pick,?_⟩
-  intro j cs' p' mj same st'
+  intro β fit j cs' p' mj same st'
   cases atom_once k.complete (mem_present.mp mj).1 li same
   have e := st'.changes.symm.trans st.changes
   cases e
-  exact ⟨⟨linked,made⟩,both⟩
+  exact ⟨linked β fit,both⟩
 
 end Short

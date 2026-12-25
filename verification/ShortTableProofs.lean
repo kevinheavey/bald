@@ -6,12 +6,18 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {common : Nat × Nat → Option Name} {changed : Nat → Nat → Nat → Option Nat}
+variable {c : Case} {β : Nat} {x : Inputs} {common : Nat × Nat → Option Name} {changed : Nat → Nat → Nat → Option Nat}
 
-/-- What the checker tests for a program at a fixed address, as far as the proof needs it. -/
-structure Checked (c : Case) (first last : Nat) : Prop where
-  fixed : Fixed c first last
-  startup : c.places.startup = some (first,last)
+/-- How far a program can be from the addresses of its file. -/
+def Fit (c : Case) (β : Nat) : Prop := (c.view.kind = 2 → β = 0) ∧ β ≤ 2^46 ∧ 2^21 ∣ β
+
+theorem fit_zero : Fit c 0 := ⟨fun _ => rfl,Nat.zero_le _,Nat.dvd_zero _⟩
+
+/-- What the checker tests for a program without a loader, as far as the proof needs it. -/
+structure Checked (c : Case) : Prop where
+  alone : ∀ β, Fit c β → Alone c β
+  movable : c.movable = true
+  bounds : Bounded c
   -- The detailed description.
   sections : c.sections = true
   listed : c.listed = true
@@ -137,7 +143,7 @@ theorem tabled_routine (src : Sources x c common) {name : String} (hf : name ∈
   rcases hf with rfl | rfl <;> simp
 
 /-- The facts about the inputs that the tables need. -/
-theorem same_of (src : Sources x c common) (k : Checked c first last)
+theorem same_of (src : Sources x c common) (k : Checked c)
     (members : ∀ i < c.program.atoms.size, common (from_ c i) = none → x[(from_ c i).1]!.member = false → c.program.named.contains c.program.atoms[i]!.file = true) : Same x c common := by
   have lined := k.lined
   unfold Case.lined at lined
@@ -175,7 +181,7 @@ theorem same_of (src : Sources x c common) (k : Checked c first last)
     rfl
 
 /-- The sections in tables are in one piece. -/
-theorem lined_flat (src : Sources x c common) (k : Checked c first last) {i : Nat} (li : i < c.program.atoms.size) (own : common (from_ c i) = none)
+theorem lined_flat (src : Sources x c common) (k : Checked c) {i : Nat} (li : i < c.program.atoms.size) (own : common (from_ c i) = none)
     (tabled : c.tabled (origin_ c (from_ c i)) = true) : Case.mergeable (c.data i) = false ∧ Case.mergeable (origin_ c (from_ c i)) = false := by
   have lined := k.lined
   unfold Case.lined at lined
@@ -202,9 +208,9 @@ theorem parts_own (src : Sources x c common) {keep : SystemLink.Contribution →
   | none => rfl
   | some n => rw [away _ (src.storage i li n own).1] at yes; cases yes
 
-theorem routine_there (src : Sources x c common) (k : Checked c first last) (same : Same x c common) {name : String} (hf : name ∈ [".init",".fini"]) :
-    ∃ stop, Row x (image c) (layoutOf x c common changed) (ascii name) true stop := by
-  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries
+theorem routine_there (src : Sources x c common) (k : Checked c) (fit : Fit c β) (same : Same x c common) {name : String} (hf : name ∈ [".init",".fini"]) :
+    ∃ stop, Row x (image c β) (layoutOf x c common changed) (ascii name) true stop := by
+  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds
   have mine : ∃ tag symbol, (name,tag,symbol) ∈ [(".init",12,c.options.init),(".fini",13,c.options.fini)] := by
     simp only [List.mem_cons,List.not_mem_nil,or_false] at hf
     rcases hf with rfl | rfl
@@ -225,13 +231,13 @@ theorem routine_there (src : Sources x c common) (k : Checked c first last) (sam
     rfl
   have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp k.untouched).1 name hf
   rw [parts,Option.all_some] at quiet
-  refine routine_row k.fixed ad same hf (tabled_routine src hf) parts order ?_ (by rw [row_at,here]) (by rw [first_at]; unfold startOf; rw [ite_eq_left special,here]) ?_
+  refine routine_row (k.alone β fit) ad same hf (tabled_routine src hf) parts order ?_ (by rw [row_at,here]) (by rw [first_at]; unfold startOf; rw [ite_eq_left special,here]) ?_
   · intro r mr
     have one := List.all_eq_true.mp follow r mr
     have two := List.all_eq_true.mp quiet r mr
     simp only [Bool.and_eq_true,decide_eq_true_eq] at one two
     obtain ⟨p,near,idle⟩ := any_some one.2
-    exact ⟨⟨one.1,p,near,idle⟩,k.fixed.still two⟩
+    exact ⟨⟨one.1,p,near,idle⟩,(k.alone β fit).still two⟩
   · intro i base mem
     have away : ∀ d : SystemLink.Contribution, d.name = ".bss" → (d.name == name) = false := by
       intro d e
@@ -250,11 +256,11 @@ theorem routine_there (src : Sources x c common) (k : Checked c first last) (sam
     simp
 
 /-- One of the pairs of names around a family of constructors. -/
-theorem family_there (src : Sources x c common) (k : Checked c first last) (same : Same x c common) {name start stop : String}
+theorem family_there (src : Sources x c common) (k : Checked c) (same : Same x c common) {name start stop : String}
     (which : (name,start,stop) ∈ [(".preinit_array","__preinit_array_start","__preinit_array_end"),(".init_array","__init_array_start","__init_array_end"),
       (".fini_array","__fini_array_start","__fini_array_end")]) {end_ : Bool} {a : Nat} (at_ : c.places.edge[if end_ then stop else start]? = some a) :
-    ∃ b, Row x (image c) (layoutOf x c common changed) (ascii name) false b ∧ some a = some (if end_ then b else (layoutOf x c common changed).first (ascii name)) := by
-  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries
+    ∃ b, Row x (image c β) (layoutOf x c common changed) (ascii name) false b ∧ some a = some (if end_ then b else (layoutOf x c common changed).first (ascii name)) := by
+  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds
   have hf : name ∈ [".init_array",".fini_array",".preinit_array"] := by
     simp only [List.mem_cons,List.not_mem_nil,or_false,Prod.mk.injEq] at which ⊢
     rcases which with h | h | h <;> simp [h.1]
@@ -320,10 +326,10 @@ theorem family_there (src : Sources x c common) (k : Checked c first last) (same
   simpa using named
 
 /-- The two names around all sections with a name. -/
-theorem range_there (src : Sources x c common) (k : Checked c first last) (same : Same x c common) {s : String} {end_ : Bool} {a : Nat}
+theorem range_there (src : Sources x c common) (k : Checked c) (same : Same x c common) {s : String} {end_ : Bool} {a : Nat}
     (at_ : c.places.edge[(if end_ then "__stop_" else "__start_")++s]? = some a) (bound : SystemLink.Live.Graph.bounds ((if end_ then "__stop_" else "__start_")++s) = some s) :
-    ∃ b, Row x (image c) (layoutOf x c common changed) (ascii s) false b ∧ some a = some (if end_ then b else (layoutOf x c common changed).first (ascii s)) := by
-  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries
+    ∃ b, Row x (image c β) (layoutOf x c common changed) (ascii s) false b ∧ some a = some (if end_ then b else (layoutOf x c common changed).first (ascii s)) := by
+  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds
   have ends := List.all_eq_true.mp (Bool.and_eq_true_iff.mp k.paired).2 _ (Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr at_)
   dsimp only at ends
   rw [bound,Option.all_some] at ends
@@ -410,5 +416,35 @@ theorem range_there (src : Sources x c common) (k : Checked c first last) (same 
   · cases end_ with
     | false => exact at_.symm.trans (hp.trans (congrArg some begin_.symm))
     | true => exact at_.symm.trans hq
+
+/-- The alignments allow every address that the program can have. -/
+theorem rounds (src : Sources x c common) (k : Checked c) (fit : Fit c β) : ∀ q ∈ (layoutOf x c common changed).kept, max 1 (x.at_ q).align ∣ β := by
+  intro q mq
+  by_cases two : c.view.kind = 2
+  · rw [fit.1 two]; exact Nat.dvd_zero _
+  obtain ⟨h1,h2,h3,_⟩ := mem_kept.mp mq
+  have ok := k.movable
+  unfold Case.movable at ok
+  simp only [Bool.or_eq_true,beq_iff_eq,two,false_or,Bool.and_eq_true] at ok
+  have inside : q.1 < c.link.source.files.size := Nat.lt_of_lt_of_le h1 src.small
+  have count := (src.objects q.1 h1).sections.1
+  have mine := Array.all_eq_true_iff_forall_mem.mp (Array.all_eq_true_iff_forall_mem.mp ok.1.1.1.2 c.link.source.files[q.1]! (by rw [getElem!_pos _ q.1 inside]; exact Array.getElem_mem inside))
+    (origin_ c q) (by show c.link.source.files[q.1]!.sections[q.2]! ∈ _; rw [getElem!_pos c.link.source.files[q.1]!.sections q.2 (by omega)]; exact Array.getElem_mem (by omega))
+  have same := src.at_ h1 h2
+  rw [same.loaded,h3] at mine
+  simp only [Bool.not_true,Bool.false_or,beq_iff_eq] at mine
+  have : max 1 (origin_ c q).align = max 1 (x.at_ q).align := by rw [same.align]; omega
+  rw [← this]
+  exact Nat.dvd_trans (Nat.dvd_of_mod_eq_zero mine) fit.2.2
+
+theorem common_rounds (k : Checked c) (fit : Fit c β) {i base : Nat} (mem : (i,base) ∈ c.present) : max 1 (c.data i).align ∣ β := by
+  by_cases two : c.view.kind = 2
+  · rw [fit.1 two]; exact Nat.dvd_zero _
+  have ok := k.movable
+  unfold Case.movable at ok
+  simp only [Bool.or_eq_true,beq_iff_eq,two,false_or,Bool.and_eq_true] at ok
+  have := List.all_eq_true.mp ok.1.1.2 _ mem
+  simp only [beq_iff_eq] at this
+  exact Nat.dvd_trans (Nat.dvd_of_mod_eq_zero this) fit.2.2
 
 end Short
