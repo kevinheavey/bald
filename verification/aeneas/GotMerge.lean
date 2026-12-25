@@ -29,7 +29,7 @@ theorem looped {α β : Type} {body : α → Result (ControlFlow α β)} {x : α
     | cont y => exact this
     | done z => exact Every.value this
 
-private abbrev again {T : Type} (inst : core.ops.function.Fn T GotTarget Bool) (files : Slice (bald_input_types.ObjectFile (σ := σ)))
+abbrev again {T : Type} (inst : core.ops.function.Fn T GotTarget Bool) (files : Slice (bald_input_types.ObjectFile (σ := σ)))
     (r : bald_resolve_types.Resolution (σ := σ)) (retain : T) (it : core.slice.iter.Iter GotEntry) (t : GotTable) :=
   got.add_each_loop (σ := σ) inst r it t retain files r.lld_symbol_ranks r.lazy_definitions r.lazy_default_versions r.globals r.values r.file_globals r.shards.maps r.shards.keyed r.start_stop_defined r.start_stop_renamed r.linker_aliases r.defsym_aliases r.has_common r.mixed_tls r.undefined r.undefined_tail r.positional_history r.strong_dynamic_references r.absolute_assigned r.fixed_assigned r.moving_absolute_assigned r.script_symbols r.dso_name_globals r.rejected_symbols r.active_script_provides r.script_locals r.inherited_version_nodes r.original_script_defs r.discarded_dynamic_sizes r.excluded_visibility r.gc_parents r.gc_dead_globals r.undefined_assigned r.script_sections r.cross_ref_sections r.debug_unwraps
 
