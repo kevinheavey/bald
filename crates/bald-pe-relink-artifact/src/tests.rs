@@ -296,10 +296,12 @@ fn unavailable_cache_proof_reports_the_pdb_hard_link() {
     let check = |expected: &str| {
         let proof = bald_test_support_par::par(|par| Proof::read(par, cache.read(), request));
         assert!(proof.is_none());
-        assert_eq!(super::declined(request), expected);
+        assert_eq!(super::declined(cache.read(), request), expected);
     };
     assert!(!path.exists());
-    check("bald: fast relink declined: PE side outputs changed or proof unavailable");
+    check("bald: fast relink declined: no link has recorded the PE side outputs, or one is still recording them");
+    std::fs::write(&path, b"of other files").unwrap();
+    check("bald: fast relink declined: PE side outputs changed since the last link");
     std::fs::hard_link(&pdb, dir.path().join("uplift.pdb")).unwrap();
     let linked = "bald: fast relink declined: the output or PDB has other hard links";
     check(linked);

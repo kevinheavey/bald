@@ -92,7 +92,7 @@ fn attempt(
     }
     let Some(proof) = Proof::read(par, cache.read(), request) else {
         if stats {
-            let _ = writeln!(std::io::stderr(), "{}", bald_pe_relink_artifact::declined(request));
+            let _ = writeln!(std::io::stderr(), "{}", bald_pe_relink_artifact::declined(cache.read(), request));
         }
         return None;
     };

@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_cache_io::stat_path;
+use bald_input_name::MetadataIdentity;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
@@ -7,6 +8,45 @@ use std::path::{Path, PathBuf};
 /// cannot make a different side output pass an old proof.
 pub fn output_proof(paths: &[PathBuf]) -> Option<Vec<u8>> {
     Some(SideOutputs::read(paths)?.proof())
+}
+
+/// How many hard links each of `paths` has.
+#[cfg(unix)]
+fn links(paths: &[PathBuf]) -> Vec<Option<u64>> {
+    use std::os::unix::fs::MetadataExt as _;
+    paths.iter().map(|path| path.metadata().ok().map(|meta| meta.nlink())).collect()
+}
+/// Metadata has no change time here, so a hard link does not alter [`output_proof`].
+#[cfg(not(unix))]
+fn links(_paths: &[PathBuf]) -> Vec<Option<u64>> {
+    Vec::new()
+}
+
+/// The proof of `paths`, the files a link wrote as `written`, and what
+/// `capture` read of them. `None` if one changed meanwhile, but Cargo
+/// hard-links the outputs as soon as the link releases it. That moves their
+/// change times and no byte: then this starts again.
+pub fn prove<T>(
+    paths: &[PathBuf],
+    written: &[Option<MetadataIdentity>],
+    mut capture: impl FnMut() -> T,
+) -> Option<(Vec<u8>, T)> {
+    // Cargo makes one link of each output.
+    for _ in 0..=paths.len() {
+        let linked = links(paths);
+        let proof = output_proof(paths)?;
+        if !paths.iter().map(|path| stat_path(path).map(|(_, identity)| identity)).eq(written.iter().copied()) {
+            return None;
+        }
+        let captured = capture();
+        if output_proof(paths)? == proof {
+            return Some((proof, captured));
+        }
+        if links(paths) == linked {
+            return None;
+        }
+    }
+    None
 }
 
 /// Identities a patch read and verified. Refresh only outputs it deliberately

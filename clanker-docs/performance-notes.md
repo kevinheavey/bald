@@ -6020,9 +6020,15 @@ Still open:
 - After a fresh `/INCREMENTAL` ruff link (1.0 s) the worker records the
   next patch's state for another 1.9 s (3.3-3.5 s before 5d796f62f0, whose
   boundary shapes keyed one section at a time); a link started meanwhile,
-  as in a fast edit loop, declines with "PE side outputs changed or proof
-  unavailable". Patches themselves take 0.10-0.15 s against a 1.0-1.1 s
-  full link.
+  as in a fast edit loop, declines with "no link has recorded the PE side
+  outputs, or one is still recording them" (until 2026-12-25 "PE side
+  outputs changed or proof unavailable", which an output's first link also
+  said). Patches themselves take 0.10-0.15 s against a 1.0-1.1 s full link.
+  Waiting for the worker is no clear gain: on Linux, from 1 to 25 MB of
+  image, the worker ran 18-780 ms after a full link of 32-890 ms, so
+  waiting from its start and then patching took as long as a full link or
+  longer. Only outputs of 32 MiB or more are waited for
+  (`bald-teardown-marker`), and none on Windows.
 - Check that a patched image runs, not just that `patch-link` appears:
   31a905b68e's suffix-group reflow made every ruff patch crash at start
   (reverted in 62b57e6568; `D:ald-logs91

@@ -2,7 +2,7 @@ use bald_file_ranges::{FileRanges, Ranges as _};
 use bald_input_cache_io::{settle_staged, stat_path};
 use bald_input_cache_state::{CacheCommit, CacheRead};
 use bald_input_name::MetadataIdentity;
-use bald_output_side::{SideOutputs, output_proof, read_bounded, save_bytes};
+use bald_output_side::{SideOutputs, output_proof, prove, read_bounded, save_bytes};
 use bald_pe_driver_types::LinkRequest;
 use std::path::{Path, PathBuf};
 
@@ -54,7 +54,7 @@ pub struct Proof {
     rewritten: bool,
 }
 /// Why `Proof::read` declined, as `--stats` reports it.
-pub fn declined(request: &LinkRequest<'_, '_>) -> &'static str {
+pub fn declined(cache: CacheRead<'_>, request: &LinkRequest<'_, '_>) -> &'static str {
     #[cfg(not(unix))]
     let _ = request;
     // Creating a Cargo uplift changes the PDB ctime, so the side proof
@@ -67,7 +67,10 @@ pub fn declined(request: &LinkRequest<'_, '_>) -> &'static str {
             return "bald: fast relink declined: the output or PDB has other hard links";
         }
     }
-    "bald: fast relink declined: PE side outputs changed or proof unavailable"
+    if proof_path(cache).is_none_or(|path| !path.exists()) {
+        return "bald: fast relink declined: no link has recorded the PE side outputs, or one is still recording them";
+    }
+    "bald: fast relink declined: PE side outputs changed since the last link"
 }
 pub enum Update {
     /// Neither image bytes nor input paths changed.
@@ -405,22 +408,17 @@ pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_
     // input notes the manifest is made of.
     context.defer_before_cache(move |par, context| {
         let record = || -> Option<()> {
-            let proof = output_proof(&paths)?;
-            if !paths.iter().map(|path| identity(path)).eq(before) {
-                return None;
-            }
-            let payload = args_hash.and_then(|args| {
-                cache_path
-                    .as_deref()
-                    .and_then(|base| capture(&paths, base, &maps, &optional))
-                    // Without side outputs to restore, a payload tells a later
-                    // link nothing, and sealing it hashes every input and the image.
-                    .filter(|m| !m.is_empty())
-                    .and_then(|m| encode(&m, args))
-            });
-            if output_proof(&paths)? != proof {
-                return None;
-            }
+            let (proof, payload) = prove(&paths, &before, || {
+                args_hash.and_then(|args| {
+                    cache_path
+                        .as_deref()
+                        .and_then(|base| capture(&paths, base, &maps, &optional))
+                        // Without side outputs to restore, a payload tells a later
+                        // link nothing, and sealing it hashes every input and the image.
+                        .filter(|m| !m.is_empty())
+                        .and_then(|m| encode(&m, args))
+                })
+            })?;
             save_bytes(&path, &proof)?;
             if let (Some(cache), Some(payload)) = (cache_path, payload)
                 && let Some(manifest) = bald_relink_artifact::record_manifest(par, context)

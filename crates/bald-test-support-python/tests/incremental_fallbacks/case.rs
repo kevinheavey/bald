@@ -104,7 +104,7 @@ impl Outcome {
         if scenario.policy_boundary {
             return "performance-boundary-probe";
         }
-        if includes(&["side-output contract:", "PE side outputs changed", "map or base file", "a link map requires"]) {
+        if includes(&["side-output contract:", "PE side outputs", "map or base file", "a link map requires"]) {
             return "side-output-contract";
         }
         if includes(&["reserve", "slot", "room", "fit"]) {
