@@ -12,7 +12,7 @@ open bald_reloc_records (Relocations)
 open bald_got_key (GotEntry GotTarget)
 open bald_layout_types (ImportKind)
 open SystemLink (Reloc Rule X86.rule Key Slot Atom Contribution)
-open SystemLink.Stages.Slots (serves source bound absent indirect near reached addressed changeable simpler program)
+open SystemLink.Stages.Slots (serves source bound absent indirect near reached stands addressed changeable simpler program)
 open SystemLink.Stages (Slots)
 open SystemLink.Meaning (Selection)
 
@@ -30,7 +30,7 @@ def way (p : Selection) (s : Slots) (changed filled : Bool) (d : Contribution) (
   | .slotRelative .address => s.words.contains (.address,k) || changed && changeable d r && addressed p s k
   | .slotOffset .address => s.words.contains (.address,k)
   | .address => filled || (if bound p k && !absent p k then !p.options.kind.pic && s.fixed.contains k
-      else if indirect p k then !p.options.kind.pic && s.calls.contains k else !p.plan.moves k)
+      else if indirect p k then !p.options.kind.pic && stands p s k else !p.plan.moves k)
   | .relative | .fromTable => if d.code && r.offset > 0 && r.addend == -4 && [0xe8,0xe9].contains (Relr.Elf.bytes d.data (r.offset-1))
       then reached p s k else addressed p s k
   | .branch | .branchFromTable => reached p s k
@@ -159,7 +159,8 @@ structure Holds (p : Selection) (s : Slots) (k : Key) (filled : Bool) (r : bald_
   word : (row r).code = 1 → (∃ g, (g,.AbsRef) ∈ uses) ∨ p.plan.moves k = true ∨ indirect p k = true ∧ p.options.kind.pic = true →
     filled = true ∨ p.options.kind.pic = false ∧ s.fixed.contains k = true
   slots : ∀ e ∈ new, ∀ q, slotKind e = some q → s.words.contains (q,if q = .module then 0 else k) = true
-  ifuncs : named ≠ [] → s.calls.contains k = true
+  /-- An IFUNC has a PLT entry that is its address, the same one for all of its names in a program. -/
+  ifuncs : named ≠ [] → stands p s k = true
 
 theorem reached_by {k : Key} (h : s.calls.contains k = true ∨ s.fixed.contains k = true) : reached p s k = true := by
   unfold reached
@@ -167,7 +168,7 @@ theorem reached_by {k : Key} (h : s.calls.contains k = true ∨ s.fixed.contains
 
 private theorem ifunc_named {cx : FileCx} {k : Key} {filled : Bool} {uses : List (Id × ImportKind)} {new : List GotEntry} (agree : Agree p cx r k) (home : Home cx (row r).symbol)
     (holds : Holds p s k filled r uses new (if cx.has_ifuncs then ifuncsOf cx r else [])) (i : indirect p k = true) (free : (row r).code = 1 → cx.common.pic = false) :
-    s.calls.contains k = true := by
+    stands p s k = true := by
   obtain ⟨has,some_⟩ := agree.ifunc i
   refine holds.ifuncs ?_
   rw [ite_eq_left has]
@@ -198,8 +199,13 @@ private theorem ifunc_named {cx : FileCx} {k : Key} {filled : Bool} {uses : List
     · simp [free one]
     · simp [one]
 
+/-- In a library, a PLT entry of the function stands for it. -/
+theorem stands_library {k : Key} (library : program p = false) (h : s.calls.contains k = true) : stands p s k = true := by
+  unfold stands
+  split <;> simp [library,h]
+
 /-- An address of the image's own, or of its IFUNC, is within reach of an instruction. -/
-private theorem within {cx : FileCx} {k : Key} (agree : Agree p cx r k) (home : Home cx (row r).symbol) (calls : indirect p k = true → s.calls.contains k = true) :
+private theorem within {cx : FileCx} {k : Key} (agree : Agree p cx r k) (home : Home cx (row r).symbol) (calls : indirect p k = true → stands p s k = true) :
     addressed p s k = true ∧ reached p s k = true := by
   have free := agree.home home
   unfold addressed reached near
@@ -366,7 +372,7 @@ theorem program_served (same : Same p a n text r) (is : program p = true) {cx : 
            simp only [way,q])
         | (have q := direct (by rw [h]; decide)
            have q' := reached_by (p := p) (.inr q)
-           simp only [way,reached,addressed,noind,q,q',Bool.or_true,Bool.false_eq_true,ite_false,ite_self]; done)
+           simp only [way,reached,addressed,noind,q,q',Bool.or_true,Bool.false_and,Bool.or_false,Bool.false_eq_true,ite_false,ite_self]; done)
         | (have q := direct (by rw [h]; decide)
            have fixed_ : p.options.kind.pic = false := by
              cases pc : p.options.kind.pic with
@@ -502,7 +508,7 @@ library binds itself (`near`). -/
 theorem resolves_served (same : Same p a n text r) {x : X86} {cx : FileCx} {uses new late}
     (holds : Holds p s (p.link.key a.file (source p a).relocs[n]!.symbol) (s.filled.contains ((a.file,a.data.index),(source p a).relocs[n]!.offset)) r uses new [])
     (calls : ∀ g, (g,ImportKind.PltCall) ∈ uses → s.calls.contains (p.link.key a.file (source p a).relocs[n]!.symbol) = true)
-    (pic : p.options.kind.pic = true) (near : (row r).code ∈ distances → indirect p (p.link.key a.file (source p a).relocs[n]!.symbol) = true ∧ late = false)
+    (library : program p = false) (pic : p.options.kind.pic = true) (near : (row r).code ∈ distances → indirect p (p.link.key a.file (source p a).relocs[n]!.symbol) = true ∧ late = false)
     (asked : Resolves x cx text r uses new late) : serves p s changes a n = true := by
   have way_ (v : SystemLink.Value) (h : (X86.rule (row r).code).map (·.value) = some v) := serves_way (p := p) (s := s) (changes := changes) (a := a) (n := n) (v := v) (by rw [same.code]; exact h)
   generalize kv : p.link.key a.file (source p a).relocs[n]!.symbol = k at *
@@ -510,7 +516,7 @@ theorem resolves_served (same : Same p a n text r) {x : X86} {cx : FileCx} {uses
   generalize hv : changes (a.file,a.data.index) n = ch at *
   have through (g) (h : (g,ImportKind.PltCall) ∈ uses) (i : indirect p k = true) : reached p s k = true ∧ addressed p s k = true := by
     have c := calls g h
-    exact ⟨by simp [reached,c],by simp [addressed,i,c]⟩
+    exact ⟨by simp [reached,c],by simp [addressed,i,stands_library library c]⟩
   cases asked with
   | @address g _ _ type_ =>
     simp only [List.mem_cons,List.not_mem_nil,or_false] at type_
