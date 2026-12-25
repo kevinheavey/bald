@@ -6,7 +6,12 @@ open bald_layout_builtin_order
 open bald_layout_merge_types (OutputSection OutputSectionId)
 namespace SectionOrderCases
 
-private instance : Foreign Unit := ⟨fun _ => fail .undef⟩
+private def word (s : String) : Slice Std.U8 :=
+  let bytes := (s.toUTF8.toList.take 20).map fun b => UScalar.ofNatCore (ty := .U8) (b.toNat % 256) (Nat.mod_lt _ (by decide))
+  if h : bytes.length ≤ Std.Usize.max then Slice.from bytes h else Slice.new _
+private def script : List (Slice Std.U8) := [word ".comment",word ".debug"] ++ List.replicate 92 (word ".x")
+private instance : Foreign Unit where
+  function0 := ok (Array.make 94#usize script (by simp [script]))
 
 private def part (word : Slice Std.U8) (flags : Std.U64) (rank : Std.U16) : OutputSection :=
   ⟨word,flags,1#u32,none,1#u64,0#u64,0#u64,0#u64,0#u64,0#u64,rank,0#u16,0#u8,true,0#u8,0#u8⟩
@@ -35,5 +40,12 @@ def TailsLast : Option (List Nat) :=
   match (sort false parts (Array.make 2#usize [1#u32,0#u32]).to_slice none 62#u16).match with
   | .ok a => some (a.val.map (·.val))
   | _ => none
+
+private def tie (s : String) : Option Nat := match (bald_gnu_default_order.nonalloc_tie (σ := Unit) (word s)).match with
+  | .ok v => some v.val
+  | _ => none
+
+/-- The places of four names in a script that lists `.comment` first and `.debug` second. -/
+def StatementPlaces : List (Option Nat) := [tie ".comment",tie ".debug",tie ".x",tie ".other"]
 
 end SectionOrderCases
