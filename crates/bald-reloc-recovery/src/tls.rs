@@ -46,19 +46,29 @@ pub fn retain(
 ) {
     let object = files[file];
     let arch = bald_elf_types::Arch::from_machine(object.e_machine);
-    sites.retain(|site| {
-        let relocation = object.relas_for(site.section().index()).unwrap().at(site.relocation().index());
-        // Absolute IE operands name the GOT slot and still need load bias.
-        if arch.is_some_and(|arch| bald_reloc::got_address_site(arch, relocation.rtype())) {
-            return true;
-        }
-        let symbol = relocation.sym() as usize;
-        let tls = if symbol < object.first_global {
-            object.symbols[symbol].sym_type() == bald_elf_types::STT_TLS
-        } else {
-            let global = resolution.file_globals[file][symbol - object.first_global];
-            tls_global(files, resolution, global_flags, global.index())
-        };
-        !tls
-    });
+    sites.retain(|&site| !names_offset(files, resolution, global_flags, (file, object), arch, site));
+}
+
+/// Whether the word at `site` holds the offset of a non-interposable TLS symbol.
+#[inline(always)]
+fn names_offset(
+    files: &[FileRef],
+    resolution: &Resolution,
+    global_flags: &[u8],
+    (file, object): (usize, FileRef),
+    arch: Option<bald_elf_types::Arch>,
+    site: SectionRelocationId,
+) -> bool {
+    let relocation = object.relas_for(site.section().index()).unwrap().at(site.relocation().index());
+    // Absolute IE operands name the GOT slot and still need load bias.
+    if arch.is_some_and(|arch| bald_reloc::got_address_site(arch, relocation.rtype())) {
+        return false;
+    }
+    let symbol = relocation.sym() as usize;
+    if symbol < object.first_global {
+        object.symbols[symbol].sym_type() == bald_elf_types::STT_TLS
+    } else {
+        let global = resolution.file_globals[file][symbol - object.first_global];
+        tls_global(files, resolution, global_flags, global.index())
+    }
 }
