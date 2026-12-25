@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -1332,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-index"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff-types",
@@ -1343,7 +1343,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-types"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1777,7 +1777,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-estimate"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "bald-ar",
  "bald-args-common",
@@ -3180,7 +3180,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-facts"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -4527,7 +4527,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-read"
-version = "5.2.0"
+version = "5.3.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5311,7 +5311,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "27.0.0"
+version = "28.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -5329,7 +5329,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "27.0.0"
+version = "28.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -5337,7 +5337,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export-request"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -5498,7 +5498,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-policy"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "bald-env",
 ]
@@ -6341,7 +6341,7 @@ dependencies = [
 
 [[package]]
 name = "bald-sha256"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-x86-features",
  "bytemuck",
