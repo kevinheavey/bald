@@ -223,7 +223,7 @@ def unusual(rng, names, folder, mode):
              ["--defsym", f"extra={name}"], ["--defsym", "n9=0x1234"], ["--defsym", "n8=0" if names[name] == "indirect" else f"moved={name}+4"], ["--exclude-libs", "ALL"], ["--version-script", "versions"],
              ["--dynamic-list", "list"], [f"--export-dynamic-symbol={name}"], ["-z", "nocopyreloc"], ["-rpath", "/a:/b"], ["--hash-style=both"],
              ["-e", "run0"], ["-z", "pack-relative-relocs"], ["--wrap", name], ["-z", "noexecstack"], ["-init", "run0"], ["-z", "nodelete"],
-             ["--no-allow-shlib-undefined"], ["-z", "origin"], ["--gc-sections", "--gc-keep-exported"], ["-z", "separate-code"]]
+             ["--no-allow-shlib-undefined"], ["-z", "origin"], ["--gc-sections", "--gc-keep-exported"], ["-z", "separate-code"], ["-z", "unique"]]
     if mode[0] == "-shared":
         every += [["-soname", "own.so"], ["--no-undefined"], ["-z", "nodlopen"]]
     return [word for option in rng.sample(every, rng.randint(1, 3)) for word in option]

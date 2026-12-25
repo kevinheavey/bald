@@ -156,6 +156,8 @@ def keyword (s : State) (word : String) : ResultOf State := do
   | "nodefaultlib" => return s.mark 0x800
   | "nodump" => return s.mark 0x1000
   | "globalaudit" => return s.mark 0x1000000
+  -- LLD warns and goes on.
+  | "unique" | "nounique" => if s.job.options.flavor == some .lld then return s else return s.loading ({· with lone := word == "unique"})
   | "dynamic-undefined-weak" => return s.loading ({· with weakNull := false})
   | "nodynamic-undefined-weak" => return s.loading ({· with weakNull := true})
   | "retpolineplt" => return s.loading ({· with retpoline := true})
