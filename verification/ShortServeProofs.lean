@@ -116,7 +116,7 @@ theorem serves_data (ok : c.edges = true) {origin : Nat → (Nat × Nat) ⊕ Nam
     (which : name = "_edata" ∨ name = "edata" ∨ name = "__bss_start") {a : Nat} (at_ : c.places.edge[name]? = some a)
     (plain : ∀ q ∈ l.kept, (x.at_ q).writes = true → (x.at_ q).merges = false ∧ (x.at_ q).frames = false) {g : Image} : Serves x g l (some a) .dataEnd := by
   have mine := List.all_eq_true.mp (by unfold Case.edges at ok; exact ok) _ (edge_of at_)
-  have bound := @bounds_of c (fun d => d.writes && !d.zero && !d.tls) (fun d => d.writes && d.zero && !d.tls && SystemLink.outputName d.name == ".bss") a
+  have bound := @bounds_of c (fun d => d.writes && !d.zero && !d.tls && d.flags &&& 0x10000000 == 0) (fun d => d.writes && d.zero && !d.tls && SystemLink.outputName d.name == ".bss") a
     (by rcases which with rfl | rfl | rfl <;> exact mine)
   refine ⟨a,rfl,fun q mq => ?_,fun n mn some_ => ?_⟩
   · dsimp only
@@ -131,7 +131,9 @@ theorem serves_data (ok : c.edges = true) {origin : Nat → (Nat × Nat) ⊕ Nam
       rw [zeros,cleared_output w.contents cleared]
       rfl
     · rename_i zeros
-      exact this.1 (by simp [zeros])
+      intro small
+      have zeros := Bool.eq_false_iff.mpr zeros
+      exact this.1 (by rw [zeros,w.contents.flags]; simpa [Section.large] using small)
   · obtain ⟨i,mem,_,s⟩ := p.common n mn
     exact (bound mem (by rw [s.size]; exact some_) s.whole).2 (by rw [s.writes,s.zero,s.tls,s.output]; rfl)
 
