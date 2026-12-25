@@ -28,7 +28,7 @@ edges to what `__start_x` selects. The theorems about the functions that fill th
 structure Starts (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (words : List (List Nat)) (roots : Set Place)
     (edges : Place → Place → Prop) : Prop where
   named : ∀ file old f sym y n, Holds raw file old f → f.symbols[sym]? = some y → y.binding ≠ 0 →
-    (∃ w ∈ words, Edited.base y.name = Edited.base w) → Leads us b file sym n → Real us n → b.dropped n.1 n.2 ≠ true → n ∈ roots
+    (∃ w ∈ words, Edited.base y.name = Edited.base w) → Leads us b file sym n → Real us n → n.2 ≠ 0 → b.dropped n.1 n.2 ≠ true → n ∈ roots
   pinned : ∀ n old f s called, Shows raw n old f s called → b.dropped n.1 n.2 ≠ true →
     (s.flags &&& 0x200000 ≠ 0 ∨ s.kind = 7 ∧ s.flags = 2 ∨ (LinkArrays.family called).isSome ∨ startup called s.flags = true) → n ∈ roots
   marked : ∀ file old f q s sym y g x stop n old' f' s', Holds raw file old f → q ∈ f.sections.toList → q.relocations = true →
@@ -105,7 +105,7 @@ theorem Linking.word (h : Linking x d raw us m b opt i ps) {words : List (List N
   have lead := h.leads members made seat.copy there seat.from_.sorted (Array.getElem?_eq_some_iff.mp origin.1).choose row
     (by rw [ite_eq_right global,spelled]) win mem whole same real here
   exact starts.named _ _ _ _ _ _ seat.copy.holds origin.1 origin.2
-    ⟨_,word,by rw [← seat.copy.moved.names rfl sym z y origin row,spelled]⟩ lead real (h.kept_group mem whole real here)
+    ⟨_,word,by rw [← seat.copy.moved.names rfl sym z y origin row,spelled]⟩ lead real seat.nonzero (h.kept_group mem whole real here)
 
 /-- What the reference keeps for itself is a root, but for names like `__start_x` that the command asks for. -/
 theorem Linking.rooted (h : Linking x d raw us m b opt i ps) {words : List (List Nat)} {roots : Set Place} {edges : Place → Place → Prop}

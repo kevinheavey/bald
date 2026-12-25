@@ -172,10 +172,12 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
     have shows := seat.shows.1
     exact tables.loaded _ _ _ _ _ shows (seat.unread code) (bare _ _ _ _ shows.holds shows.here seat.kept shows.loaded _ shows.named)
 
-/-- What is left to prove about the stage that finds live sections. The tables are one description of what it computes. -/
+/-- What is left to prove about the stage that finds live sections. The tables are one description of what it computes. It is about the links
+for which stages 80 and 81 have done their part, without `--wrap`: only then is a file as tidy as the copy that the reference checks. -/
 def Marks (s : Stages σ) : Prop :=
   ∀ files args d x xs raw m us b live, Equivalence.Asks files args d → Readable d → Read s files args x raw us → s.bind x us = some b →
-    Arguments files args x xs → Extracted d x raw m → SameReading us raw → s.live x us b = some live →
+    Arguments files args x xs → Extracted d x raw m → SameReading us raw → x.finish.wrap = [] →
+    (∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → SameFiles x d raw m i ∧ Bound d raw us m b opt i ps) → s.live x us b = some live →
       if d.request.gc then ∃ roots edges collectable, Marking raw us b (Spared.words d.request.options) roots edges collectable live
       else Swept (Loaded raw) (fun n => b.dropped n.1 n.2 = true) us live
 
@@ -210,7 +212,7 @@ theorem live_sound {s : Stages σ} (marks : Marks s) : ∀ files args d x xs raw
     (∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → SameFiles x d raw m i ∧ Bound d raw us m b opt i ps) → s.live x us b = some live →
     Aside files args d x raw us m b → ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Live d us opt m live i ps := by
   intro files args d x xs raw m us b live asks readable read bind args_ extracted reading bound ran aside
-  have made := marks files args d x xs raw m us b live asks readable read bind args_ extracted reading ran
+  have made := marks files args d x xs raw m us b live asks readable read bind args_ extracted reading aside.unwrapped bound ran
   have worlds : ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Linking x d raw us m b opt i ps := fun opt i ps offer decoded =>
     ⟨(bound opt i ps offer decoded).1,reading,by rw [aside.unwrapped]; rfl,decoded,(bound opt i ps offer decoded).2⟩
   cases gc : d.request.gc with
