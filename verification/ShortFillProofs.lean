@@ -222,4 +222,180 @@ theorem still_word (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) (
   rw [still_number here k ok rowed still at_]
   rfl
 
+omit here in
+/-- The entry behind a symbolic value of a word. -/
+def Stores (e : Fixup) : View.Word → Prop
+  | .fixed _ | .distance _ _ => False
+  | .moved n => e.kind = 8 ∧ e.addend = n
+  | .found row a => e.symbol = row ∧ (e.kind = 1 ∧ e.addend = a ∨ (e.kind = 6 ∨ e.kind = 7) ∧ a = 0)
+  | .module row => e.symbol = row ∧ e.kind = 16
+  | .block row a => e.symbol = row ∧ e.kind = 17 ∧ e.addend = a
+  | .thread row a => e.symbol = row ∧ e.kind = 18 ∧ e.addend = a
+
+omit here in
+/-- A word with a symbolic value is one that no entry starts at, or that of an entry for this value. -/
+theorem word_entry (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) {site : Nat} {w : View.Word} (at_ : v.word b site = some w) :
+    (∃ p, v.offset b site 8 = some p ∧ w = .fixed (num b p 8)) ∨ ∃ e ∈ entries b, e.site = site ∧ e.width b = 8 ∧ Stores e w := by
+  have r := linked_reads ok
+  unfold View.word at at_
+  cases hit : v.sites[site]? with
+  | none =>
+    simp only [hit,r.machine,Option.map_eq_some_iff] at at_
+    obtain ⟨p,off,rfl⟩ := at_
+    exact .inl ⟨p,off,by rw [show SystemLink.Machine.x86.format.address b p = num b p 8 from machine_read b p 8]⟩
+  | some e =>
+    obtain ⟨mem,rfl⟩ := (View.read_sound ok).1.listed hit
+    refine .inr ⟨asFixup e,(linked_entries k ok).mem_iff.mp (List.mem_map_of_mem mem),rfl,?_⟩
+    simp only [hit,r.machine,request_known] at at_
+    unfold Fixup.width asFixup Stores
+    by_cases c1 : e.code = 1
+    · simp only [c1,ite_true,Option.some.injEq] at at_; subst at_; simp [c1]
+    by_cases c5 : e.code = 5
+    · simp [c5] at at_
+    by_cases c6 : e.code = 6
+    · simp [c6] at at_; subst at_; simp [c6]
+    by_cases c7 : e.code = 7
+    · simp [c7,show SystemLink.Machine.x86.distant = false by decide] at at_; subst at_; simp [c7]
+    by_cases c8 : e.code = 8
+    · simp [c8] at at_; subst at_; simp [c8]
+    by_cases c16 : e.code = 16
+    · simp [c16] at at_; subst at_; simp [c16]
+    by_cases c17 : e.code = 17
+    · simp [c17] at at_; subst at_; simp [c17]
+    by_cases c18 : e.code = 18
+    · simp [c18] at at_; subst at_; simp [c18]
+    by_cases c36 : e.code = 36
+    · simp [c36] at at_
+    by_cases c37 : e.code = 37 <;> simp [*] at at_
+
+/-- What the word of a symbolic value holds, if the loader finds what the entry needs. -/
+theorem entry_word (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) (rowed : Rowed b v) {e : Fixup} (mem : e ∈ entries b) (one : e.width b = 8)
+    (serves : (m.filled find e).isSome = true) : ∃ w, m.filled find e = some w ∧ (m.memory find).word (m.bias+e.site) = some w.short := by
+  obtain ⟨w,filled⟩ := Option.isSome_iff_exists.mp serves
+  exact ⟨w,filled,filled_word here (linked_apart k ok rowed) mem one filled⟩
+
+/-- A word that only moves with the file. -/
+theorem moved_word (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) (rowed : Rowed b v) {site n : Nat} (at_ : v.word b site = some (.moved n)) :
+    (m.memory find).word (m.bias+site) = some (.number ((m.bias+n) % 2^64)) := by
+  rcases word_entry k ok at_ with ⟨_,_,no⟩ | ⟨e,mem,rfl,one,kind,rfl⟩
+  · cases no
+  · have filled : m.filled find e = some (.number ((m.bias+e.addend) % 2^64)) := by unfold Module.filled; simp [kind]
+    rw [filled_word here (linked_apart k ok rowed) mem one filled]
+    simp [Word.short]
+
+/-- A word for a name: it holds the definition that the loader finds, plus the addend, or zero for an optional name without one. -/
+theorem found_word (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) (rowed : Rowed b v) {site row a : Nat} (at_ : v.word b site = some (.found row a))
+    (served : ∀ e ∈ entries b, e.site = site → e.kind ≠ 5 → e.kind ≠ 36 → (m.filled find e).isSome = true) :
+    ∃ e ∈ entries b, e.site = site ∧ e.symbol = row ∧ (e.kind = 1 ∨ (e.kind = 6 ∨ e.kind = 7) ∧ a = 0) ∧
+      ((∃ f, m.target find e = some f ∧ ((∃ n, f.word = .number n ∧ (m.memory find).word (m.bias+site) = some (.number ((n+a) % 2^64))) ∨
+          a = 0 ∧ ∃ n, f.word = .chosen n ∧ (m.memory find).word (m.bias+site) = some (.chosen n))) ∨
+        m.target find e = none ∧ (nameRow b row).bind = 2 ∧ (m.memory find).word (m.bias+site) = some (.number (a % 2^64))) := by
+  rcases word_entry k ok at_ with ⟨_,_,no⟩ | ⟨e,mem,rfl,one,rfl,kind⟩
+  · cases no
+  · have five : e.kind ≠ 5 ∧ e.kind ≠ 36 := by omega
+    obtain ⟨w,filled,holds⟩ := entry_word here k ok rowed mem one (served e mem rfl five.1 five.2)
+    refine ⟨e,mem,rfl,rfl,by rcases kind with h | h <;> simp [h],?_⟩
+    rw [holds]
+    unfold Module.filled at filled
+    rw [here] at filled
+    cases target : m.target find e with
+    | none =>
+      refine .inr ⟨rfl,?_⟩
+      by_cases weak : (nameRow b e.symbol).bind = 2
+      · refine ⟨weak,?_⟩
+        rcases kind with ⟨kind,rfl⟩ | ⟨kind | kind,rfl⟩ <;> simp [kind,target,weak] at filled <;> subst filled <;> rfl
+      · rcases kind with ⟨kind,rfl⟩ | ⟨kind | kind,rfl⟩ <;> simp [kind,target,weak] at filled
+    | some f =>
+      refine .inl ⟨f,rfl,?_⟩
+      cases word : f.word with
+      | number n =>
+        refine .inl ⟨n,rfl,?_⟩
+        rcases kind with ⟨kind,rfl⟩ | ⟨kind | kind,rfl⟩ <;> simp [kind,target,word] at filled <;> subst filled <;> simp [Word.short]
+      | chosen n =>
+        rcases kind with ⟨kind,rfl⟩ | ⟨kind | kind,rfl⟩ <;> simp [kind,target,word] at filled
+        · obtain ⟨zero,rfl⟩ := filled
+          exact .inr ⟨zero,n,rfl,rfl⟩
+        all_goals subst filled; exact .inr ⟨rfl,n,rfl,rfl⟩
+
+/-- The number of a file, for `__tls_get_addr`. -/
+theorem module_word (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) (rowed : Rowed b v) {site row : Nat} (at_ : v.word b site = some (.module row))
+    (served : ∀ e ∈ entries b, e.site = site → e.kind ≠ 5 → e.kind ≠ 36 → (m.filled find e).isSome = true) :
+    ∃ e ∈ entries b, e.site = site ∧ e.symbol = row ∧ e.kind = 16 ∧ ((∃ f, m.target find e = some f ∧
+        (m.memory find).word (m.bias+site) = some (.number (f.1.number % 2^64))) ∨
+      m.target find e = none ∧ (nameRow b row).bind = 2 ∧ (m.memory find).word (m.bias+site) = some (.number 0)) := by
+  rcases word_entry k ok at_ with ⟨_,_,no⟩ | ⟨e,mem,rfl,one,rfl,kind⟩
+  · cases no
+  · obtain ⟨w,filled,holds⟩ := entry_word here k ok rowed mem one (served e mem rfl (by omega) (by omega))
+    refine ⟨e,mem,rfl,rfl,kind,?_⟩
+    rw [holds]
+    unfold Module.filled at filled
+    rw [here] at filled
+    cases target : m.target find e with
+    | none =>
+      by_cases weak : (nameRow b e.symbol).bind = 2 <;> simp [kind,target,weak] at filled
+      subst filled
+      exact .inr ⟨rfl,weak,rfl⟩
+    | some f =>
+      simp [kind,target] at filled
+      subst filled
+      exact .inl ⟨f,rfl,rfl⟩
+
+/-- The offset of a variable in the block of its file. -/
+theorem block_word (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) (rowed : Rowed b v) {site row a : Nat} (at_ : v.word b site = some (.block row a))
+    (served : ∀ e ∈ entries b, e.site = site → e.kind ≠ 5 → e.kind ≠ 36 → (m.filled find e).isSome = true) :
+    ∃ e ∈ entries b, e.site = site ∧ e.symbol = row ∧ e.kind = 17 ∧ ((∃ f, m.target find e = some f ∧
+        (m.memory find).word (m.bias+site) = some (.number ((f.2.value+a) % 2^64))) ∨
+      m.target find e = none ∧ (nameRow b row).bind = 2 ∧ (m.memory find).word (m.bias+site) = some (.number 0)) := by
+  rcases word_entry k ok at_ with ⟨_,_,no⟩ | ⟨e,mem,rfl,one,rfl,kind,rfl⟩
+  · cases no
+  · obtain ⟨w,filled,holds⟩ := entry_word here k ok rowed mem one (served e mem rfl (by omega) (by omega))
+    refine ⟨e,mem,rfl,rfl,kind,?_⟩
+    rw [holds]
+    unfold Module.filled at filled
+    rw [here] at filled
+    cases target : m.target find e with
+    | none =>
+      by_cases weak : (nameRow b e.symbol).bind = 2 <;> simp [kind,target,weak] at filled
+      subst filled
+      exact .inr ⟨rfl,weak,rfl⟩
+    | some f =>
+      simp [kind,target] at filled
+      subst filled
+      exact .inl ⟨f,rfl,by simp [Word.short]⟩
+
+/-- The distance of a variable from the thread pointer. -/
+theorem thread_word (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) (rowed : Rowed b v) {site row a : Nat} (at_ : v.word b site = some (.thread row a))
+    (served : ∀ e ∈ entries b, e.site = site → e.kind ≠ 5 → e.kind ≠ 36 → (m.filled find e).isSome = true) :
+    ∃ e ∈ entries b, e.site = site ∧ e.symbol = row ∧ e.kind = 18 ∧ ((∃ f, m.target find e = some f ∧
+        (m.memory find).word (m.bias+site) = some (.number ((((f.2.value+a : Nat) : Int)-f.1.below) % 2^64).toNat)) ∨
+      m.target find e = none ∧ (nameRow b row).bind = 2 ∧ (m.memory find).word (m.bias+site) = some (.number 0)) := by
+  rcases word_entry k ok at_ with ⟨_,_,no⟩ | ⟨e,mem,rfl,one,rfl,kind,rfl⟩
+  · cases no
+  · obtain ⟨w,filled,holds⟩ := entry_word here k ok rowed mem one (served e mem rfl (by omega) (by omega))
+    refine ⟨e,mem,rfl,rfl,kind,?_⟩
+    rw [holds]
+    unfold Module.filled at filled
+    rw [here] at filled
+    cases target : m.target find e with
+    | none =>
+      by_cases weak : (nameRow b e.symbol).bind = 2 <;> simp [kind,target,weak] at filled
+      subst filled
+      exact .inr ⟨rfl,weak,rfl⟩
+    | some f =>
+      simp only [kind,target,Option.elim,Option.some.injEq] at filled
+      subst filled
+      refine .inl ⟨f,rfl,?_⟩
+      simp only [Word.short,Option.some.injEq,Word.number.injEq]
+      omega
+
+/-- The word for an indirect function of the file: what its resolver returns. -/
+theorem indirect_word (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) (rowed : Rowed b v) {e : SystemLink.Entry} (mem : e ∈ v.entries)
+    (kind : v.machine.request e.code = some .indirect) : (m.memory find).word (m.bias+e.site) = some (.chosen ((m.bias+e.addend) % 2^64)) := by
+  have code : e.code = 37 := by
+    rw [(linked_reads ok).machine,request_known] at kind
+    repeat' split at kind
+    all_goals first | assumption | cases kind
+  exact filled_word here (linked_apart k ok rowed) (e := asFixup e) ((linked_entries k ok).mem_iff.mp (List.mem_map_of_mem mem)) (by simp [Fixup.width,asFixup,code])
+    (w := .chosen ((m.bias+e.addend) % 2^64)) (by simp [Module.filled,asFixup,code])
+
 end Short
