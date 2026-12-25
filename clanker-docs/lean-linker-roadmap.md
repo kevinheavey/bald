@@ -1563,10 +1563,11 @@ These parts have no proof about Rust yet:
   [FinishPages](../verification/aeneas/FinishPages.lean) proves which page the headers state, and when that raises the alignment of segments.
   [LayoutHanded](../verification/aeneas/LayoutHanded.lean) joins these three, and gives the assumptions of `LayoutOrdinary.claimed` about segments, the page,
   the room for the headers and the groups of notes.
-  Open: the drivers around them,
-  `bald-layout-assign`, `bald-layout-assign-sections` and
-  `bald-layout-assign-finish`. They have to carry the results of the proved functions into the finished `Layout` unchanged.
-  From there `HeaderHandover` covers the way to the header writer.
+  The drivers around them, `bald-layout-assign`, `bald-layout-assign-sections` and `bald-layout-assign-finish`, are not translated. They have to carry the
+  results of the proved functions into the finished `Layout` unchanged. [LayoutFinished](../verification/aeneas/LayoutFinished.lean) lists these values
+  (`Carried`) and proves `LayoutOrdinary.Passed` from them. Open are its other assumptions (`Fits`): limits of addresses and counts from what
+  `OrdinaryStage.placed` proves, the number of headers from `HeaderCount`, and the sections of the special headers. An example that meets all of them is missing too,
+  and a proof that the size of RELRO is zero whenever `has_relro` finds nothing to protect, as `prepare` then stores zero.
 - **Where LOADs end.** A LOAD can end later than its contents: at the end of the page if RELRO protects all writable data, and at the alignment
   of a section without contents. Bald then gives `_end` and `etext` the end of the contents, as GNU ld does. `Named.Serves` asked for the end of the
   LOAD, which was false for such links. It now asks that all contents end before the name, and the name not after the LOAD (`Past`). 1200 links with
@@ -2748,7 +2749,7 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 Still to be joined: the notes, the unwind tables and an image without large data.
 
 **Next**
-- The rest of `Passed`: that the special headers are for the sections that the claim names (`named`, `live`, `property`). [HeaderSections](../verification/aeneas/HeaderSections.lean)`.all` proves which sections of the finished
+- The rest of `Passed`, which [LayoutFinished](../verification/aeneas/LayoutFinished.lean) keeps as `Fits`: that the special headers are for the sections that the claim names (`named`, `live`, `property`). [HeaderSections](../verification/aeneas/HeaderSections.lean)`.all` proves which sections of the finished
   layout `bald_output_header_layout::of` hands to the header writer, for every link without a script. [DynDriver](../verification/aeneas/DynDriver.lean)`.named` proves for x86-64 links that
   `configure_dynamic_sections` hands on the section `.interp`, generated or from inputs, and the loaded section `.dynamic`. It assumes that `append_descriptions` is off (only some linker
   scripts turn it on) and that counts stay far below 2^32. [DynDriverExample](../verification/aeneas/DynDriverExample.lean) proves
