@@ -359,12 +359,12 @@ private theorem across {xs : List (Seen σ)} (same : List.Forall₂ Alike xs ima
     have h : n < xs.length := same.length_eq ▸ h'
     exact ⟨_,List.getElem?_eq_getElem h,pair h h'⟩
 
-/-- **`image` finds the image** that `prepare_globals` passes on. No option chose the address of a section (`kept`). -/
-theorem image_taken {outsecs : Slice (Seen σ)} {order : Slice bald_layout_symbol_range.bald_layout_merge_types.OutputSectionId} {picked : List (Seen σ)}
+/-- **`placed` finds the image** in `prepare_globals`. No option chose the address of a section (`kept`). -/
+theorem image_taken [bald_layout_symbol_range.Calls σ] {outsecs : Slice (Seen σ)} {order : Slice bald_layout_symbol_range.bald_layout_merge_types.OutputSectionId} {picked : List (Seen σ)}
     (picks : ImageSections.Picks outsecs.val order.val picked) (same : List.Forall₂ Alike picked after) (kept : ∀ s ∈ picked, s.rank ≠ 99#u16) :
-    ∃ v image, bald_layout_symbol_range.edges.image outsecs order = ok v ∧ List.Forall₂ Alike v.val image ∧ Image after image ∧
+    ∃ v image, bald_layout_symbol_range.edges.placed outsecs order false none = ok v ∧ List.Forall₂ Alike v.val image ∧ Image after image ∧
       ∀ o ∈ image, o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) ∧ 0 < o.size.val := by
-  obtain ⟨v,run,is⟩ := ImageSections.image_exact picks
+  obtain ⟨v,run,is⟩ := ImageSections.placed_exact picks
   obtain ⟨image,both,sub,all,from_⟩ := ImageSections.rows same
   refine ⟨v,image,run,by rw [is]; exact both,⟨sub,fun o mem one two three => all o mem fun s m r => ?_⟩,fun o mem => ?_⟩
   · refine (ImageSections.counted_iff s).mpr ?_
@@ -582,6 +582,40 @@ theorem stocked_split (laid : LoadStage.Laid before after a start) (is : Image a
       · exact ⟨by rw [zv],by rw [zv]; exact self⟩
       · rw [whole none_]; exact bounds
 
+/-- **The four values that `prepare_globals` takes from `proved`** are the edges that `edges` asks for, up to the rounding of `_end`. `general` are the values
+of the code for all other links. -/
+theorem proved_split (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image)
+    {l : ImageEnds.Image σ} (same : List.Forall₂ Alike l.val image) {relro : Std.U64 × Std.U64}
+    (stocked : Stocked image (relro.1.val,relro.2.val)) (some_ : ∃ o ∈ image, code o)
+    (writes : ∀ (k : Nat) o, LastData image (relro.1.val,relro.2.val) k → image[k]? = some o → o.flags &&& 1#u64 ≠ 0#u64)
+    {b : Option (Seen σ)} (described : ∀ (k : Nat) o, LastData image (relro.1.val,relro.2.val) k → image[k]? = some o →
+      Described image (fin o) b) (filled : ∀ s, b = some s → s.size = 0#u64 ∨ s.sh_type = 8#u32) (general : Std.U64 × Std.U64 × Std.U64 × Std.U64) :
+    ∃ code_ data_ bss_ end_, bald_layout_symbol_range.edges.proved general l b relro = ok (code_,data_,bss_,end_) ∧ ∀ e : bald_layout_linker_names.ImageEdges,
+      e.exec_end = code_ → e.file_backed_end = data_ → e.bss_start = bss_ → e.end.val = (end_.val + 7) / 8 * 8 →
+        (∃ k o, LastCode image k ∧ image[k]? = some o ∧ e.exec_end.val = fin o) ∧ ∀ j top, Split e image j top := by
+  obtain ⟨x,run,rest⟩ := stocked_split laid is u same stocked some_ writes described
+  exact ⟨_,_,_,_,ImageEnds.proved_exact general run filled,rest⟩
+
+theorem writes_iff (o : Out) : writes o ↔ o.flags &&& 1#u64 ≠ 0#u64 := by
+  unfold writes
+  rw [ne_eq,UScalar.eq_equiv,UScalar.val_and]
+  have e : o.flags.val &&& 1 = if o.flags.val.testBit 0 then 1 else 0 := by simpa using Nat.and_two_pow o.flags.val 0
+  show _ ↔ ¬ o.flags.val &&& 1 = 0
+  rw [e]; cases o.flags.val.testBit 0 <;> simp
+
+/-- `writes` of `proved_split`: after a writable section all are writable, so the last initialized one is if any is. -/
+theorem last_written (late : ∀ (i j : Nat) o p, i < j → image[i]? = some o → image[j]? = some p → writes o → writes p)
+    (some_ : ∃ o ∈ image, writes o ∧ ¬zero o ∧ ¬protected_ relro o) {k : Nat} {o : Out} (ends : LastData image relro k) (at_ : image[k]? = some o) : o.flags &&& 1#u64 ≠ 0#u64 := by
+  rw [← writes_iff]
+  obtain ⟨p,mem,w,nz,free⟩ := some_
+  obtain ⟨n,f⟩ := List.mem_iff_getElem?.mp mem
+  rcases Nat.lt_trichotomy n k with l|rfl|g
+  · exact late n k p o l f at_ w
+  · rw [f] at at_; cases at_; exact w
+  · exact absurd (ends.2 n p g f) (not_or.mpr ⟨nz,free⟩)
+
+#print axioms last_written
+#print axioms proved_split
 #print axioms memory
 #print axioms text
 #print axioms last_code
