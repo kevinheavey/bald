@@ -24459,6 +24459,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-lazy-shard"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-resolve-extract-types",
+ "bald-resolve-lazy-buffers",
+ "bald-resolve-lazy-providers",
+ "bald-resolve-scan-order",
+ "bald-resolve-types",
+ "hashbrown 0.15.5",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-resolve-lazy-table"
 version = "19.0.0"
 dependencies = [
@@ -24472,6 +24486,7 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-resolve-lazy-buffers",
  "bald-resolve-lazy-providers",
+ "bald-resolve-lazy-shard",
  "bald-resolve-names",
  "bald-resolve-queries",
  "bald-resolve-scan-order",

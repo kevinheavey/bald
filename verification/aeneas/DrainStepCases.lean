@@ -400,6 +400,12 @@ def Index : Option (Option Nat) :=
   | .ok r => some (r.map fun m => m.inner.val.val - 1)
   | _ => none
 
+/-- Whether two members of one archive have the name that several archives have. -/
+def Twice : Option Bool :=
+  match Providers.shared.dup.match with
+  | .ok b => some b
+  | _ => none
+
 end Queue
 
 abbrev PickFirst := Providers.PickFirst
@@ -438,5 +444,6 @@ abbrev ShadowNone := Queue.Shadow
 abbrev PickLate := Queue.Pick
 abbrev LaterNext := Queue.Behind
 abbrev MemberNew := Queue.Index
+abbrev EntryDup := Queue.Twice
 
 end DrainStepCases

@@ -1458,6 +1458,7 @@ bald-resolve-group-prepared = { path = "crates/bald-resolve-group-prepared", ver
 bald-resolve-group-queries = { path = "crates/bald-resolve-group-queries", version = "18.0.0" }
 bald-resolve-lazy-buffers = { path = "crates/bald-resolve-lazy-buffers", version = "4.1.0" }
 bald-resolve-lazy-providers = { path = "crates/bald-resolve-lazy-providers", version = "20.0.0" }
+bald-resolve-lazy-shard = { path = "crates/bald-resolve-lazy-shard", version = "1.0.0" }
 bald-resolve-lazy-table = { path = "crates/bald-resolve-lazy-table", version = "19.0.0" }
 bald-resolve-load-order = { path = "crates/bald-resolve-load-order", version = "18.0.0" }
 bald-resolve-map-walk = { path = "crates/bald-resolve-map-walk", version = "15.0.0" }

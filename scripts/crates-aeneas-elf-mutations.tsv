@@ -664,8 +664,21 @@ ScriptOpens	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return f
 ScriptHolds	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return true };	else { return false };	some (false, true)	some (false, false)	ScanScript	allows_plain
 ShadowNone	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	if self.group_shadows.is_empty() {	if !self.group_shadows.is_empty() {	some false	none	PickNotes	unshadowed
 PickLate	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	self.last_lld_load = Some(member);	self.last_lld_load = Some(member); self.released_late = true;	some (some 1, false)	some (some 1, true)	PickNotes	noted_only
+ShardArchive	resolve-lazy-shard	src/lib.rs	first.any_member.index() < archive	first.any_member.index() <= archive	some []	some [[(0, some 1)]]	NameShard	add_exact
+ShardReal	resolve-lazy-shard	src/lib.rs	if real && first.real_member.is_none()	if real	some ([15, 16], [some (0, some 1), some (0, some 0), none])	some ([15, 16], [some (0, some 4), some (0, some 0), none])	NameShard	add_exact
+ShardUsed	resolve-lazy-shard	src/lib.rs	used: 0	used: 1	some ([12], [some (0, none), none, none])	some ([16], [none, some (0, none), none])	NameShard	whole_exact
+ShardLater	resolve-lazy-shard	src/lib.rs	list.len() < self.limit	list.len() <= self.limit	some none	some (some [(3, 1), (3, 3), (3, 4)])	NameShard	note_exact
+ShardFlags	resolve-lazy-shard	resolve-lazy-buffers:src/lib.rs	usize::from(multi) | (usize::from(dup) << 1)	usize::from(dup) | (usize::from(multi) << 1)	some ([14], [some (0, none), none, none])	some ([13], [some (0, none), none, none])	NameOrdinals	flags_exact
+ShardFirst	resolve-lazy-shard	resolve-lazy-providers:src/lib.rs	order.archive_start(real.index()) == order	order.archive_start(real.index()) != order	some [[(0, some 0), (3, none)]]	some [[(0, none), (3, none)]]	NameProviders	first_exact
+ShardInsert	resolve-lazy-shard	resolve-lazy-providers:src/lib.rs	member.index() < old.index()	member.index() > old.index()	some [[(0, none), (3, some 3)]]	some [[(0, none), (3, some 4)]]	NameProviders	insert_exact
+RowsReal	resolve-lazy-shard	resolve-extract-types:src/lib.rs	flags & GsymMeta::NON_DATA_DEFINITION == 0	flags & GsymMeta::NON_DATA_DEFINITION != 0	some ([(4, none), (4, none)], [(4, 1, false)])	some ([(4, none), (4, some 4)], [(4, 1, false)])	NameMember	rows_exact
+RowsNote	resolve-lazy-shard	src/lib.rs	if versioned {	if !versioned {	some ([(4, none), (4, some 4)], [(4, 1, false)])	some ([(4, none), (4, some 4)], [(4, 2, true)])	NameMember	rows_exact
+RouteReal	resolve-lazy-shard	src/lib.rs	let real = record.real();	let real = !record.real();	some ([(4, some 4), (4, none)], [(4, 5, true)])	some ([(4, none), (4, some 4)], [(4, 5, false)])	NameMember	routes_exact
+ListsKey	resolve-lazy-shard	src/lib.rs	lists.push((entry.ordinal.key()	lists.push((entry.ordinal.index()	some [(3, [0, 3])]	some [(2, [0, 3])]	NameLists	lists_exact
+ListsJoin	resolve-lazy-shard	src/lib.rs	joined.insert(key, list)	joined.insert(key + 1, list)	some [(3, [0, 3])]	some [(4, [0, 3])]	NameLists	joined_exact
 LaterNext	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	.find(|&member| provides(members, member, entry))	.find(|&member| !provides(members, member, entry))	some (some 3)	some (some 2)	ScanBehind	later_exact
 MemberNew	resolve-extract-pipeline	resolve-lazy-providers:src/lib.rs	checked_add(u32::try_from(index).ok()?)	checked_add(u32::try_from(index / 2).ok()?)	some (some 3)	some (some 1)	ScanTwins	index_new
+EntryDup	resolve-extract-pipeline	resolve-lazy-buffers:src/lib.rs	self.0.get() & 2 != 0	self.0.get() & 1 != 0	some false	some true	TableBuilt	table_lists
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
 Bindings	resolve-bind-undefined	src/bind.rs	global.def = Definition::DeferredUndef;	global.def = Definition::DiscardedCommon { size: 0 };	some [2, 0, 1]	some [2, 0, 3]	UndefinedNames	bind_exact
 EachName	resolve-bind-undefined	src/bind.rs	undefined[at], globals, out	undefined[0], globals, out	some [2, 0, 1]	some [2, 0, 0]	UndefinedNames	all_exact

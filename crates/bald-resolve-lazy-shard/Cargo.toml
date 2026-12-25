@@ -1,0 +1,22 @@
+[package]
+name = "bald-resolve-lazy-shard"
+version = "1.0.0"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-input-types.workspace = true
+bald-resolve-extract-types.workspace = true
+bald-resolve-lazy-buffers.workspace = true
+bald-resolve-lazy-providers.workspace = true
+bald-resolve-scan-order.workspace = true
+bald-resolve-types.workspace = true
+hashbrown.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

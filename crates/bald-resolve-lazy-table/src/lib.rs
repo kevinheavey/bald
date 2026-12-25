@@ -2,12 +2,13 @@
 use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym};
 use bald_parallel_write::prefetch_read;
-use bald_resolve_extract_types::{ExtractionInput, ExtractionView, Route, Routes};
+use bald_resolve_extract_types::{ExtractionInput, ExtractionView, Routes};
 use bald_resolve_lazy_buffers::{NameOrdinal, Slots};
 use bald_resolve_lazy_providers::{MemberIndex, Metadata as ProviderMetadata, Provider};
+use bald_resolve_lazy_shard::{LazyEntry, Shard, joined, lists};
 use bald_resolve_queries::NameQueries;
 use bald_resolve_scan_order::ScanOrder;
-use bald_resolve_types::{NSHARDS, name_confirm, name_hash, same_name};
+use bald_resolve_types::{NSHARDS, name_confirm, name_hash};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::marker::PhantomData;
@@ -70,25 +71,7 @@ pub fn raise_definition_state(target: &AtomicU8, state: Definition) {
 }
 /// The alignment of each hash shard's index range in a partitioned table.
 pub const KEY_WORD: usize = bald_resolve_names::KEY_WORD;
-struct LazyEntry {
-    confirm: u64,
-    ordinal: NameOrdinal,
-    name_len: u32,
-}
-impl LazyEntry {
-    #[inline]
-    fn matches(&self, confirm: u64, len: usize) -> bool {
-        same_name(self.confirm, self.name_len as usize, confirm, len)
-    }
-    #[inline]
-    fn fresh(confirm: u64, name_len: u32, start: usize, used: &mut usize) -> Self {
-        let ordinal = NameOrdinal::new(start + *used).expect("archive-name ordinal fits allocated slots");
-        *used += 1;
-        Self { confirm, ordinal, name_len }
-    }
-}
-const _: [(); 24] = [(); std::mem::size_of::<LazyEntry>()];
-type ProviderShard = FxHashMap<(u64, u32), Vec<Provider>>;
+type ProviderShard = bald_resolve_lazy_shard::Providers;
 /// Later definers a table build records for order-free extraction: Rust
 /// links have tens of thousands (Zed: 25k); C++ links' repeated inline
 /// definitions run to millions, which cost the build more than the walk
@@ -548,83 +531,20 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
         .into_iter(slots.metadata_parts(&capacities))
         .enumerate()
         .map(|(shard, (start, metadata_slots))| {
-            let mut used = 0;
             let reserve = if FILTER { capacities[shard] + 1 } else { definition_count / shard_count + 1 };
-            let mut table = hashbrown::HashTable::with_capacity(reserve);
-            // `foo@@V` definitions, (file, symbol, strong): rare.
-            let mut versioned_list = Vec::new();
-            // Names more than one archive provides: rare too.
-            let mut providers = FxHashMap::default();
-            let mut later_definers = Some(Vec::new());
-            let later_limit = LATER_DEFINERS / shard_count + 1;
+            let mut names = Shard::new(reserve, start, LATER_DEFINERS / shard_count + 1);
             for (file_index, &(metadata, _)) in lazy_metadata.iter().enumerate() {
-                let records: &[Route] = if PARTITION { routes[file_index].shard(shard) } else { &[] };
-                if PARTITION && records.is_empty() {
-                    continue;
-                }
-                let ExtractionView::Summary { syms, lazy: true, .. } = files[file_index].extraction_view() else {
-                    continue;
-                };
-                let member = MemberIndex::new(file_index).expect("archive member index out of range");
-                let archive = order.archive_start(file_index);
-                let count = if PARTITION { records.len() } else { syms.len().min(metadata.len()) };
-                for position in 0..count {
-                    let (index, confirm, len, real, versioned) = if PARTITION {
-                        let record = records[position];
-                        (record.index(), record.confirm, record.len, record.real(), record.versioned())
-                    } else {
-                        let meta = &metadata[position];
-                        let real = match bald_input_types::LazyKind::of(syms, metadata, position) {
-                            Some(bald_input_types::LazyKind::StrongUndef | bald_input_types::LazyKind::WeakUndef)
-                            | None => continue,
-                            Some(bald_input_types::LazyKind::Def | bald_input_types::LazyKind::Common) => false,
-                            Some(bald_input_types::LazyKind::StrongDef) => true,
-                        };
-                        // Only a strong data definition upgrades COMMON. A
-                        // plugin claim of weak/common IR is not extraction.
-                        let real = real && (lld || meta.flags & GsymMeta::NON_DATA_DEFINITION == 0);
-                        LazyTable::mark_bloom(&bloom, meta.h);
-                        (position, meta.c, meta.len, real, meta.flags & GsymMeta::DEFAULT_VERSION != 0)
-                    };
-                    if versioned {
-                        versioned_list.push((member, index, real));
+                if PARTITION {
+                    let records = routes[file_index].shard(shard);
+                    if !records.is_empty() {
+                        names.add_routes(&order, metadata_slots, file_index, records);
                     }
-                    match table.entry(
-                        confirm,
-                        |entry: &LazyEntry| entry.matches(confirm, len as usize),
-                        |entry| entry.confirm,
-                    ) {
-                        hashbrown::hash_table::Entry::Occupied(mut occupied) => {
-                            let entry = occupied.get_mut();
-                            let provider = metadata_slots[entry.ordinal.index() - start].as_mut().unwrap();
-                            if provider.any_member.index() != file_index
-                                && let Some(list) = &mut later_definers
-                            {
-                                if list.len() < later_limit {
-                                    list.push((entry.ordinal.key(), file_index));
-                                } else {
-                                    later_definers = None;
-                                }
-                            }
-                            if real && provider.real_member.is_none() {
-                                provider.real_member = Some(member);
-                            }
-                            if entry.ordinal.multi() || provider.any_member.index() < archive {
-                                note_provider(&order, &mut providers, entry, provider, member, real);
-                            } else {
-                                entry.ordinal =
-                                    entry.ordinal.with_flags(false, provider.any_member.index() != file_index);
-                            }
-                        }
-                        hashbrown::hash_table::Entry::Vacant(vacant) => {
-                            metadata_slots[used] =
-                                Some(ProviderMetadata { any_member: member, real_member: real.then_some(member) });
-                            vacant.insert(LazyEntry::fresh(confirm, len, start, &mut used));
-                        }
-                    }
+                } else if let ExtractionView::Summary { syms, lazy: true, .. } = files[file_index].extraction_view() {
+                    let mark = |hash| LazyTable::mark_bloom(&bloom, hash);
+                    names.add_rows(&order, metadata_slots, file_index, (syms, metadata), &mark);
                 }
             }
-            (table, ((versioned_list, providers), later_definers))
+            (names.names, ((names.versioned, names.providers), names.later.list))
         })
         .collect::<Vec<_>>();
     let (mut shards, rare): (Vec<_>, Vec<_>) = shards.into_iter().unzip();
@@ -639,17 +559,9 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
     }
     // Entries stay where they are from here on: key the lists by them.
     // Find and box each shard's in parallel.
-    let lists: Vec<Vec<(usize, Box<[Provider]>)>> = (par.iter(&shards).zip(providers))
-        .map(|(shard, providers)| {
-            let keyed = providers.into_iter().filter_map(|((confirm, name_len), list)| {
-                let entry = shard.find(confirm, |entry| entry.matches(confirm, name_len as usize))?;
-                Some((EntryRef::new(entry).key(), list.into_boxed_slice()))
-            });
-            keyed.collect()
-        })
-        .collect();
-    let mut providers = FxHashMap::with_capacity_and_hasher(lists.iter().map(Vec::len).sum(), Default::default());
-    providers.extend(lists.into_iter().flatten());
+    let lists: Vec<_> = (par.iter(&shards).zip(providers)).map(|(shard, providers)| lists(shard, providers)).collect();
+    let count = lists.iter().map(Vec::len).sum();
+    let providers = joined(lists, count);
     let mut table = LazyTable {
         default_guards: FxHashMap::default(),
         default_plain: FxHashMap::default(),
@@ -703,25 +615,6 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
         }
     }
     table
-}
-
-/// Record a provider of `entry`'s name in another archive than the ones
-/// before it, with the first archive's when it is the second.
-#[cold]
-#[inline(never)]
-fn note_provider(
-    order: &ScanOrder,
-    providers: &mut FxHashMap<(u64, u32), Vec<Provider>>,
-    entry: &mut LazyEntry,
-    metadata: &ProviderMetadata,
-    member: MemberIndex,
-    real: bool,
-) {
-    let list = providers
-        .entry((entry.confirm, entry.name_len))
-        .or_insert_with(|| vec![bald_resolve_lazy_providers::first(order, *metadata)]);
-    let duplicate = bald_resolve_lazy_providers::insert(order, list, member, real);
-    entry.ordinal = entry.ordinal.with_flags(list.len() > 1, duplicate);
 }
 
 /// Let a member's `foo@@V` answer for `foo` and `foo@V` as well, as GNU
