@@ -487,7 +487,10 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
   * `Waits`: [waits_exact](../verification/aeneas/GcRings.lean) gives it if the list of groups holds those of the unwind records, then the
     one that `link_order_group` gives for each file, then the one of the markers. [Referrers.referred](../verification/aeneas/GcMarkers.lean)
     says which sections refer to `__start_x`, if the list holds what `referring_sections` finds in each file. What `__start_x` selects comes
-    from [Selected.picks and Selected.picked](../verification/aeneas/GcSelected.lean), if `selected_by_name` joins the walks over all files.
+    from [Selected.picks and Selected.picked](../verification/aeneas/GcSelected.lean), if `selected_by_name` joins the walks over all files and
+    `may_select` skips only files without such a section. [numbered_answers and Started.called](../verification/aeneas/GcCalled.lean) give the
+    numbers of names and symbols from what `defined_markers` returns. They assume that the driver sorts this list, that a global has the name of
+    its symbols, and that the link defines `__start_x` if nothing else does and there is a section `x` (`Started`).
   * The roots of a program: the scan lists each pinned section and `Pins::is_root` asks what its theorem assumes (`Pinned`), and a name of the
     command leads to the section of the global that the files' symbols of this name are bound to (`Worded`). No unwind record adds a root.
   * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
@@ -504,7 +507,8 @@ asked for an edge and `Edge` allowed none, so `live_sound` said nothing about ob
 symbols or names. The reference refuses these now (`Edited.steady`). None of 28,079 objects from Ubuntu's libraries and Rust's has any.
 A comparison with Bald's functions found two more. `Agrees` wanted an unloaded section named `.eh_frame` to be read like a loaded one, but Bald
 follows its relocations if it has `SHF_GNU_RETAIN`, which GNU ld does not do. The reference refuses such an object (`tablesLoaded`). And `Starts`
-wanted both `foo@V1` and `foo@@V2` as roots for `-e foo`. It is now about names that an edit can turn into the word (`Edited.Renames`).
+wanted both `foo@V1` and `foo@@V2` as roots for `-e foo`. It is now about names that an edit can turn into the word (`Edited.Renames`). `Waits` had the same gap: a weak `__start_x@V1` without a
+definition had to keep the sections `x`, though GNU ld and Bald define only `__start_x`.
 [marks_met](../verification/aeneas/LiveWitness.lean) shows the same for `Marks`, which asks this of the stage: under all of its conditions there is such an answer.
 `Marks` used to ask for it with `--wrap` too, where nothing says that Bald's file is as tidy as the copy that the reference checks. `live_sound` never
 covered these links, but one of them could have made its assumption false.
