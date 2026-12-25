@@ -229,10 +229,10 @@ fn name_in_parallel(
 /// Where each name goes, with a NUL behind it, and where the last one ends.
 #[inline(always)]
 fn place_names(names: &[&[u8]], start: usize) -> (Vec<DynStringOffset>, usize) {
-    let mut offsets = Vec::with_capacity(names.len());
+    let mut offsets = vec![DynStringOffset::from_usize_unchecked(0); names.len()];
     let mut next = start;
-    for name in names {
-        offsets.push(DynStringOffset::from_usize_unchecked(next));
+    for (offset, name) in offsets.iter_mut().zip(names) {
+        *offset = DynStringOffset::from_usize_unchecked(next);
         next += name.len() + 1;
     }
     (offsets, next)
