@@ -208,7 +208,7 @@ theorem input_serves {cached : CachedPatch} {c : PatchCandidate} {chash time dat
     · exact .nothing file output (by simp)
   have fourth : Serves file output frames (recordsOf record pb frames) := by
     rcases built.frames with ⟨_,h⟩ | ⟨_,rfl⟩
-    · obtain ⟨s,i,eh,sec,fields,_,_,relas,made,last,place,index,has,_,_,at_,_,_,relocated,rfl,none_,_,len,each⟩ := h.parts
+    · obtain ⟨s,i,eh,sec,fields,_,_,relas,made,last,place,index,has,_,_,at_,_,_,_,relocated,rfl,none_,_,len,each⟩ := h.parts
       have : recordsOf record pb (made.flatten ++ [last]) = (List.range made.length).flatMap (fun k => if (pb.fdes.val[k]?.bind (·.out_off)).isSome then [record k] else []) ++ [] := by
         simp [recordsOf,len]
       rw [this]
