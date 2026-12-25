@@ -176,7 +176,7 @@ bald-hash-groups = { version = "1.0.0", path = "crates/bald-hash-groups" }
 bald-hash-slots = { path = "crates/bald-hash-slots", version = "1.1.0" }
 bald-coff = { path = "crates/bald-coff", version = "12.0.0" }
 bald-coff-archive = { path = "crates/bald-coff-archive", version = "5.1.0" }
-bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "3.3.0" }
+bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "4.0.0" }
 bald-par-in-order = { path = "crates/bald-par-in-order", version = "1.0.0" }
 bald-pdb-msf-copy = { path = "crates/bald-pdb-msf-copy", version = "1.0.0" }
 bald-pdb-msf-file = { path = "crates/bald-pdb-msf-file", version = "2.0.0" }
@@ -211,14 +211,14 @@ bald-ctf-validate = { path = "crates/bald-ctf-validate", version = "1.0.0" }
 bald-ctf-wire = { path = "crates/bald-ctf-wire", version = "2.0.0" }
 bald-ctf-write = { path = "crates/bald-ctf-write", version = "1.0.0" }
 bald-debug-compress = { path = "crates/bald-debug-compress", version = "12.0.0" }
-bald-debug-probe = { path = "crates/bald-debug-probe", version = "1.2.0" }
+bald-debug-probe = { path = "crates/bald-debug-probe", version = "2.0.0" }
 bald-demangle = { path = "crates/bald-demangle", version = "1.0.0" }
 bald-driver-options = { path = "crates/bald-driver-options", version = "7.0.0" }
 bald-driver-option-bounds = { path = "crates/bald-driver-option-bounds", version = "2.0.0" }
 bald-driver-options-trie = { path = "crates/bald-driver-options-trie", version = "2.0.0" }
 bald-driver-reports = { path = "crates/bald-driver-reports", version = "8.0.0" }
 bald-dso-aliases = { path = "crates/bald-dso-aliases", version = "19.0.0" }
-bald-dso-definitions = { path = "crates/bald-dso-definitions", version = "14.0.0" }
+bald-dso-definitions = { path = "crates/bald-dso-definitions", version = "14.1.0" }
 bald-dso-first-definition = { path = "crates/bald-dso-first-definition", version = "2.0.0" }
 bald-dso-gnu-hash = { path = "crates/bald-dso-gnu-hash", version = "3.3.0" }
 bald-dso-group-rescan = { path = "crates/bald-dso-group-rescan", version = "26.0.0" }
@@ -471,7 +471,7 @@ bald-pe-thin-inputs = { version = "1.0.0", path = "crates/bald-pe-thin-inputs" }
 bald-pe-traditional-import = { path = "crates/bald-pe-traditional-import", version = "1.0.0" }
 bald-reloc-scan-amdgpu = { path = "crates/bald-reloc-scan-amdgpu", version = "3.0.0" }
 bald-relr-collect = { path = "crates/bald-relr-collect", version = "2.0.0" }
-bald-riscv-pcrel-pairs = { path = "crates/bald-riscv-pcrel-pairs", version = "9.0.0" }
+bald-riscv-pcrel-pairs = { path = "crates/bald-riscv-pcrel-pairs", version = "10.0.0" }
 bald-veneer-islands = { path = "crates/bald-veneer-islands", version = "1.0.0" }
 bald-version-script-parse = { path = "crates/bald-version-script-parse", version = "2.1.0" }
 bald-wasm-got-module = { path = "crates/bald-wasm-got-module", version = "1.0.0" }
@@ -741,7 +741,7 @@ bald-layout-script-state = { path = "crates/bald-layout-script-state", version =
 bald-layout-script-types = { path = "crates/bald-layout-script-types", version = "22.0.0" }
 bald-layout-script-walk = { path = "crates/bald-layout-script-walk", version = "2.0.0" }
 bald-layout-section-init = { path = "crates/bald-layout-section-init", version = "28.0.0" }
-bald-layout-segment-numbers = { path = "crates/bald-layout-segment-numbers", version = "6.0.0" }
+bald-layout-segment-numbers = { path = "crates/bald-layout-segment-numbers", version = "7.0.0" }
 bald-layout-segments = { path = "crates/bald-layout-segments", version = "13.0.0" }
 bald-layout-sequence = { path = "crates/bald-layout-sequence", version = "12.0.0" }
 bald-layout-settle = { path = "crates/bald-layout-settle", version = "2.0.0" }
@@ -749,7 +749,7 @@ bald-layout-shape = { path = "crates/bald-layout-shape", version = "1.0.0" }
 bald-layout-string-gc = { path = "crates/bald-layout-string-gc", version = "1.0.0" }
 bald-layout-symbol-range = { path = "crates/bald-layout-symbol-range", version = "5.0.0" }
 bald-layout-address-dependence = { path = "crates/bald-layout-address-dependence", version = "1.0.0" }
-bald-layout-shared-pages = { path = "crates/bald-layout-shared-pages", version = "7.0.0" }
+bald-layout-shared-pages = { path = "crates/bald-layout-shared-pages", version = "8.0.0" }
 bald-layout-types = { path = "crates/bald-layout-types", version = "23.0.0" }
 bald-layout-unloaded = { path = "crates/bald-layout-unloaded", version = "15.0.0" }
 bald-layout-unwind = { path = "crates/bald-layout-unwind", version = "20.0.0" }

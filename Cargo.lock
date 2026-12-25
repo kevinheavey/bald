@@ -1822,7 +1822,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-directive-option"
-version = "3.3.0"
+version = "4.0.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -2009,7 +2009,7 @@ dependencies = [
 
 [[package]]
 name = "bald-debug-probe"
-version = "1.2.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -2106,7 +2106,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-definitions"
-version = "14.0.0"
+version = "14.1.0"
 dependencies = [
  "bald-dso-gnu-hash",
  "bald-elf-abi",
@@ -11138,7 +11138,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-segment-numbers"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -11265,7 +11265,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-shared-pages"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -25087,7 +25087,7 @@ version = "2.1.0"
 
 [[package]]
 name = "bald-riscv-pcrel-pairs"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
