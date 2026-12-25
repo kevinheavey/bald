@@ -236,6 +236,26 @@ private def odd (lld : Bool) (files : List ByteArray) : Bool :=
   (names.any fun s => !LinkObjects.tlsBinding s || s.sect == 0 && !defined.contains s.name) ||
     !lld && infos.any fun f => f.symbols.any fun s => s.binding != 0 && s.sect != 0 && assigned.contains s.name
 
+/-- The names of the linker that the freestanding stages supply, except beside thread-local data. -/
+private def supplied (name : String) : Bool :=
+  (LinkReference.Boundaries.names.map fun s => SystemLink.ofLetters s.name.bytes).contains name ||
+    ["__rela_iplt_start","__rela_iplt_end","__preinit_array_start","__preinit_array_end","__init_array_start","__init_array_end",
+     "__fini_array_start","__fini_array_end"].contains name || name.startsWith "__start_" || name.startsWith "__stop_"
+
+/-- Whether the files want a name of the linker, or one that is reserved for the implementation, which
+no file defines and the freestanding stages don't supply. -/
+private def wanting (files : List ByteArray) : Bool :=
+  let infos := files.filterMap fun b => (Relr.Elf.Objects.readInfoAs 8 1 b).toOption
+  let names := (infos.flatMap fun f => f.symbols.toList).filter fun s => s.binding != 0
+  let defined := Std.HashSet.ofList ((names.filter (·.sect != 0)).map (·.name))
+  let threads := files.any fun b => match SystemLink.ObjectFile.read "" b with
+    | .error _ => false
+    | .ok f => f.sections.any fun c => c.alloc && c.tls
+  names.any fun s =>
+    let name := SystemLink.ofLetters s.name
+    s.sect == 0 && !defined.contains s.name && !["_GLOBAL_OFFSET_TABLE_","_DYNAMIC"].contains name &&
+      if supplied name then threads else name.startsWith "_"
+
 /-- Whether a static executable has the startup files or library of a
 real system among its inputs, or a script written for one. SystemLink handles
 their indirect functions, unwind records and weak thread-local names, and the
@@ -256,7 +276,7 @@ def suits [Disk m] (j : Job) : m Bool := do
     if native.any fun b => foreign || Pic.usesGot b || StaticLower.needed [b] true then return true
     if others.any fun b => foreign || general b then return true
     all := all ++ native
-  return odd (j.options.flavor == some .lld) all
+  return odd (j.options.flavor == some .lld) all || text.isNone && wanting all
 
 /-- The machine that `-m` or a script names, or else that of the first file. -/
 def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
