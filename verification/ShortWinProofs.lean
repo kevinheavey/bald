@@ -47,8 +47,10 @@ theorem offers_sorted (f : ObjectFile) (lost : HashSet Nat) : (f.summary lost).o
           · exact Nat.le_refl _
     · exact ⟨_,rfl,order,low'⟩
 
+variable [Tag]
 variable {o : Object} {f : ObjectFile} {x : Inputs} {es : List Entered}
 
+omit [Tag] in
 theorem SameObject.offer_at (h : SameObject o f) {lost : HashSet Nat} {gone : Nat → Bool} (same : ∀ n, lost.contains n = gone n) {a : Offer Claim}
     (mem : a ∈ (f.summary lost).offers) : a.symbol < o.symbols.size ∧ o.symbols[a.symbol]!.name = letters a.name ∧ strong gone o.symbols[a.symbol]! = a.claim.rank ∧
       a.claim = f.symbols[a.symbol]!.claim ∧ a.symbol ≠ 0 := by
@@ -65,6 +67,7 @@ theorem SameObject.offer_at (h : SameObject o f) {lost : HashSet Nat} {gone : Na
   · rw [claim]
     exact (rank (iff_.mpr ⟨bound,placed,kept⟩)).symm
 
+omit [Tag] in
 theorem SameObject.offer_of (h : SameObject o f) {lost : HashSet Nat} {gone : Nat → Bool} (same : ∀ n, lost.contains n = gone n) {i : Nat} (lt : i < o.symbols.size)
     {n : String} (name : o.symbols[i]!.name = letters n) (some_ : strong gone o.symbols[i]! ≠ 0) :
     ∃ a ∈ (f.summary lost).offers, a.symbol = i ∧ a.name = n ∧ a.claim.rank = strong gone o.symbols[i]! := by
@@ -102,7 +105,7 @@ theorem Like.definition (like : Like x es) {base : Summary Claim} (script : base
     rw [at_] at at'
     cases at'
     obtain ⟨a1,a2,a3,a4,a5⟩ := same.offer_at gone ha
-    exact ⟨p,f,lost,rfl,lt,at_,same,a1,a2,a3,a4,a5⟩
+    exact ⟨p,f,lost,rfl,lt,at_,same.toSameObject,a1,a2,a3,a4,a5⟩
 
 theorem Like.defines (like : Like x es) {base : Summary Claim} {n : String} {p i : Nat} (lt : p < x.size) (li : i < x[p]!.symbols.size)
     (name : x[p]!.symbols[i]!.name = letters n) (some_ : strength x p x[p]!.symbols[i]! ≠ 0) :

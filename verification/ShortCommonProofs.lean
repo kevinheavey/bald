@@ -4,6 +4,7 @@ import ShortDefinedProofs
 namespace Short
 open SystemLink (InputSymbol Owner Choosing Claim letters)
 
+variable [Tag]
 variable {x : Inputs} {es : List SystemLink.Entered} {ch : Choosing}
 
 /-- This symbol asks for storage under the name. -/
@@ -16,6 +17,7 @@ structure Largest (name : Name) (all : Symbol → Prop) (n r : Nat × Nat) : Pro
   size : r.1 = n.1 ∨ ∃ s, all s ∧ Asks name s ∧ s.size = r.1
   align : r.2 = n.2 ∨ ∃ s, all s ∧ Asks name s ∧ s.value = r.2
 
+omit [Tag] in
 theorem Largest.trans {name : Name} {a b d : Symbol → Prop} {n m r : Nat × Nat} (h : Largest name a n m) (k : Largest name b m r) (both : ∀ s, d s ↔ a s ∨ b s) :
     Largest name d n r := by
   refine ⟨⟨by have := h.low.1; have := k.low.1; omega,by have := h.low.2; have := k.low.2; omega⟩,fun s is asks => ?_,?_,?_⟩
@@ -33,9 +35,11 @@ theorem Largest.trans {name : Name} {a b d : Symbol → Prop} {n m r : Nat × Na
       · exact .inr ⟨s,(both s).mpr (.inl is),asks,e'.trans e.symm⟩
     · exact .inr ⟨s,(both s).mpr (.inr is),asks,e⟩
 
+omit [Tag] in
 theorem Largest.refl {name : Name} {all : Symbol → Prop} (none_ : ∀ s, ¬all s) (n : Nat × Nat) : Largest name all n n :=
   ⟨⟨Nat.le_refl _,Nat.le_refl _⟩,fun s is => absurd is (none_ s),.inl rfl,.inl rfl⟩
 
+omit [Tag] in
 theorem largest_symbols (name : Name) : ∀ (l : List Symbol) (n : Nat × Nat),
     Largest name (· ∈ l) n (l.foldl (fun n s => if s.name == name && s.bind != 0 && s.common then (max n.1 s.size,max n.2 s.value) else n) n)
   | [], n => .refl (by simp) n
@@ -58,6 +62,7 @@ theorem largest_symbols (name : Name) : ∀ (l : List Symbol) (n : Nat × Nat),
       refine ⟨⟨Nat.le_refl _,Nat.le_refl _⟩,?_,.inl rfl,.inl rfl⟩
       rintro _ rfl asks; exact absurd asks no
 
+omit [Tag] in
 theorem largest_objects (name : Name) : ∀ (l : List Object) (n : Nat × Nat),
     Largest name (fun s => ∃ o ∈ l, s ∈ o.symbols) n (l.foldl (fun n o => o.symbols.foldl (fun n s => if s.name == name && s.bind != 0 && s.common then (max n.1 s.size,max n.2 s.value) else n) n) n)
   | [], n => .refl (by simp) n
@@ -65,6 +70,7 @@ theorem largest_objects (name : Name) : ∀ (l : List Object) (n : Nat × Nat),
     rw [List.foldl_cons,← Array.foldl_toList]
     exact Largest.trans (largest_symbols name o.symbols.toList n) (largest_objects name l _) fun t => by simp
 
+omit [Tag] in
 theorem common_largest (name : Name) : Largest name (fun s => ∃ o ∈ x, s ∈ o.symbols) (0,1) (commonSize x name) := by
   unfold commonSize
   rw [← Array.foldl_toList]
