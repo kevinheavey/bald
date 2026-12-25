@@ -10,7 +10,8 @@ open Relr
 variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
 
 /-- The section of a record without the flag for code, since nothing in a record is an instruction. -/
-abbrev plainly (d : SystemLink.Contribution) : SystemLink.Contribution := {d with flags := d.flags &&& (0xffffffff-4)}
+abbrev plainly (d : SystemLink.Contribution) (r : SystemLink.Frames.Record) : SystemLink.Contribution :=
+  {d with flags := d.flags &&& (0xffffffff-4), data := d.data.extract r.start (r.start+r.size)}
 
 /-- A part of some stored bytes is at the same distance in the file. -/
 theorem near_part {a n p d m : Nat} (near : c.near a n = some p) (fits : d+m ≤ n) (some_ : 0 < m) : c.near (a+d) m = some (p+d) := by
@@ -29,9 +30,9 @@ structure Recorded (c : Case) (i : Nat) (r : SystemLink.Frames.Record) (at_ size
   solid : c.constant at_ size 4 = true
   near : c.near at_ size = some p
   fields : ∀ s ∈ r.relocs.toList, ∃ rule, ∃ ch ∈ cs, SystemLink.X86.rule s.code = some rule ∧
-    c.field at_ c.program.atoms[i]!.file (plainly (c.data i)) {s with offset := s.offset-r.start} rule = some ch
+    c.field at_ c.program.atoms[i]!.file (plainly (c.data i) r) {s with offset := s.offset-r.start} rule = some ch
   made : ∀ ch ∈ cs, ∃ s ∈ r.relocs.toList, ∃ rule, SystemLink.X86.rule s.code = some rule ∧
-    c.field at_ c.program.atoms[i]!.file (plainly (c.data i)) {s with offset := s.offset-r.start} rule = some ch
+    c.field at_ c.program.atoms[i]!.file (plainly (c.data i) r) {s with offset := s.offset-r.start} rule = some ch
   same : ∀ q, 8 ≤ q → q < size → q < r.size → (∃ ch ∈ cs, ch.1 ≤ q ∧ q < ch.1+ch.2) ∨ Elf.bytes c.bytes (p+q) = Elf.bytes (c.data i).data (r.start+q)
   added : ∀ q, r.size ≤ q → q < size → Elf.bytes c.bytes (p+q) = 0
   removed : ∀ q, size ≤ q → q < r.size → Elf.bytes (c.data i).data (r.start+q) = 0
@@ -343,21 +344,21 @@ def Named (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) (q : Nat
 /-- A relocation of a record leads to its definition, in the record at `a`. -/
 theorem linked_at (h : Fixed c first last) (w : Laid x l c q i rs at_) {common : Nat × Nat → Option Name} (ad : Addressed x l c common)
     (named : Named x c common q (c.data i)) (alone : ∀ s, c.foreign s = true → l.Quiet x s) {r : SystemLink.Frames.Record} (mr : r ∈ rs) {a : Nat} {s : SystemLink.Reloc} (ms : s ∈ r.relocs.toList) {rule : SystemLink.Rule} {ch : Case.Change}
-    (known : SystemLink.X86.rule s.code = some rule) (ok : c.field a c.program.atoms[i]!.file (plainly (c.data i)) {s with offset := s.offset-r.start} rule = some ch) (gap : Nat) :
+    (known : SystemLink.X86.rule s.code = some rule) (ok : c.field a c.program.atoms[i]!.file (plainly (c.data i) r) {s with offset := s.offset-r.start} rule = some ch) (gap : Nat) :
     ch = (s.offset-r.start,rule.width) ∧ (∃ f range, formula s.code = some (f,rule.width,range)) ∧ ∃ t kind size, Refers x q.1 s.symbol t kind ∧ Sized x q.1 s.symbol size ∧
       Means x (image c) l gap (spot x t kind s.addend).1 kind size s.code (spot x t kind s.addend).2 (a+(s.offset-r.start)) := by
   obtain ⟨md,low,high⟩ := w.alike.inside r mr s ms
   obtain ⟨t,kind,size',width,refers,sized,widths,refer⟩ := named s md
   have code := w.alike.codes s md
-  have plain : (plainly (c.data i)).code = false := by
+  have plain : (plainly (c.data i) r).code = false := by
     unfold SystemLink.Contribution.code
     dsimp only
     rw [Nat.and_assoc,show (0xffffffff-4 : Nat) &&& 4 = 0 by decide,Nat.and_zero]
     rfl
   -- The relocation counts from the record, and nothing in the record is an instruction.
-  have refer' : Refer x c common q.1 (plainly (c.data i)) {s with offset := s.offset-r.start} width t kind size' :=
+  have refer' : Refer x c common q.1 (plainly (c.data i) r) {s with offset := s.offset-r.start} width t kind size' :=
     ⟨refer.inside,refer.meets,refer.sort_,refer.function,refer.extent,fun _ _ => by unfold calling; rw [plain]; simp,refer.slot,(fun _ yes => by rw [plain] at yes; cases yes),refer.positive⟩
-  have quiet : ∀ g, slotAt c a q.1 (plainly (c.data i)) {s with offset := s.offset-r.start} = some g → l.Quiet x g := by
+  have quiet : ∀ g, slotAt c a q.1 (plainly (c.data i) r) {s with offset := s.offset-r.start} = some g → l.Quiet x g := by
     intro g yes
     unfold slotAt at yes
     simp only [List.mem_cons,List.not_mem_nil,or_false] at code
