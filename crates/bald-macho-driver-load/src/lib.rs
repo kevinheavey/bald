@@ -258,7 +258,10 @@ pub fn load<'link>(
             )
         };
         let remaining = extract(objects, std::mem::take(&mut state.archive_members))?;
-        state.archive_members = bald_macho_archive_tentative::load_overrides(par, objects, remaining, &mut extract)?;
+        // `shadowed` goes by a member's position among those still left.
+        let fixed = preceding.as_ref().is_none_or(|p| p.iter().all(|dylibs| *dylibs == p[0]));
+        state.archive_members =
+            bald_macho_archive_tentative::load_overrides(par, objects, remaining, (order, fixed), &mut extract)?;
         // The members just loaded may name libraries of their own. What
         // those archives or force-loaded objects add is then resolved too.
         let before =

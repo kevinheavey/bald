@@ -12715,11 +12715,13 @@ dependencies = [
  "anyhow",
  "bald-error-core",
  "bald-input-file-name",
+ "bald-macho-driver-archive",
  "bald-macho-input",
  "bald-macho-load-types",
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
