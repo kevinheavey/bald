@@ -450,6 +450,11 @@ where
         let prepared = &prepared;
         symbols.definitions.for_each_value(par, |definition| definition.out = prepared.canonical(definition.out));
     }
+    // Only a GNU-style link reads what planning gathered of the external
+    // symbols again, to explain a relocation it cannot apply.
+    if !opts.gnu_symbols {
+        drop(std::mem::take(&mut prepared.externals));
+    }
     phase("pe-symbols");
     let entry_definition = symbols.definitions.get(opts.image.entry.as_bytes());
     if let Some((object, symbol)) = entry_definition.and_then(|definition| definition.source()) {
