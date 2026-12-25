@@ -330,8 +330,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 
 - `drain_with_threshold`, `serial_step`, `append_rows` and the claims of `Chosen` (`admits`, `claim_names`, `note_defined`) take the
   steps of `Drain`. [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves this where no COMMON symbol waits for a definition, except for
-  `note_defined`, which reports through an atomic. It assumes that no input in a group defines a name after its first provider
-  (`group_shadows` is empty), and that the member in a name's own entry is its first in the command.
+  `note_defined`, which reports through an atomic. It assumes that no name is contested at the end, that no input in a group defines a name after its first provider
+  (`group_shadows` is empty at the start), and that the member in a name's own entry is its first in the command.
 - After a member is loaded, each name's byte in the table holds its strongest definition in the loaded files, and the
   member's flag is set (`At`). [TableWrites](../verification/aeneas/TableWrites.lean) proves this for the byte if each write
   stores what `Definition::promotion` returns. The write goes through an atomic, which the translation does not show.
@@ -371,7 +371,24 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   leads back to an archive that GNU ld has passed for good. It says nothing about the references that `take_late_references` puts aside.
   Without a script the archive walk (`MapWalk`) then [holds back nothing](../verification/aeneas/ScanScript.lean), and what `Chosen` notes
   for LLD and for messages [changes no choice](../verification/aeneas/PickNotes.lean).
-  It needs no assumption that a name is uncontested: `Replay` says what `admits` and `after_provider` check, and
+- For one small link all assumptions of these theorems are proved together, so they do not exclude each other: a named file, and an
+  archive of two members in its group. The example of [`scan_loads`](../verification/aeneas/ScanWitnessEnd.lean) runs the translated start
+  of the loop and one round, and that of [`members_exact`](../verification/aeneas/DrainWitness.lean) one step of the drain. The second
+  found that `members_exact` had said nothing: `Calm` asked for something of every state that a step can reach, and `Batch` could
+  reach states that the Rust never makes. [DrainKeeps](../verification/aeneas/DrainKeeps.lean) now proves what a step keeps. The
+  examples have no name in several archives, no late reference, and no reference in a member. `Made` has no example.
+- How many links of the survey meet the assumptions of `scan_loads` was counted on 25 December 2026 in GNU mode, with tests put into the Rust
+  for this and not kept. `settle_in_scan_order` ran in the 66 links with a C library. All that was tested holds in 54 of them: the 24
+  static ones, which load 423 to 767 members, and 30 that load none. The other 12 fail:
+  - The six Rust links without a static C library fail because a group defines a name after its first provider (`group_shadows`). It is
+    empty in their first run of the scan and not in the last, which decides.
+  - All eight links that write a shared library, two of them among those six, fail because `skip_backward` is set. No reference was `blocked`
+    in them, so `Built.free` asks for more than the proof should need.
+
+  The tests looked at the table (default versions, `skip_backward`, a plugin), a linker script, `read_definitions`, COMMON symbols in members,
+  each queued reference (`upgrade_common`, `blocked`, `expression`, late, not from a file), an open reference that leads back to an earlier
+  archive, and a turn that `GroupPasses` skips. They did not look at `Command`, `Seated`, `Leads`, `cover` or what the table says (`At`, `Built.listed`).
+- `scan_loads` needs no assumption that a name is uncontested: `Replay` says what `admits` and `after_provider` check, and
   [its proof](../verification/LinkResolveReplay.lean) shows that this is enough.
   The queue gives each reference its turn when the scan
   comes to its member ([ScanTurn](../verification/aeneas/ScanTurn.lean), with a model of `BinaryHeap`), if the table orders the

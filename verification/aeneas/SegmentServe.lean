@@ -344,7 +344,7 @@ theorem claiming_stays {t : Table} {seg : List Entry} (flat : ∀ q ∈ seg, q.u
   | again _ _ ih => exact ih
   | refuse _ at_ ad _ ih => exact fun x => ih (admits_ (List.mem_of_getElem? at_) ad x)
   | claim _ at_ ad _ re note _ _ stays _ ih =>
-    exact fun x => ih (stays (by rw [(noted_same note).2,re]; exact admits_ (List.mem_of_getElem? at_) ad x))
+    exact fun x => ih (stays (by rw [(noted_same note).2,re.1]; exact admits_ (List.mem_of_getElem? at_) ad x))
 
 /-- **The references of a segment, one after the other, in the model.** `t`, `live` and `flags` are the state at the start, `done` what the
 segment has loaded so far. -/
@@ -490,7 +490,7 @@ theorem serve_exact (w : World (σ := σ) members m raise a us place) {t : Table
           rw [num,off'] at this; cases this
         obtain ⟨p2,r2⟩ := noted_same note
         obtain ⟨known',own1,own2,taken',owned⟩ := owns_exact (after := claimed) w.seated w.base w.distinct (w.leads _ _ _ at0) at0.order unloaded known stands.entry stands.kind obj gives admits
-          (p2.trans p1) (r2.trans r1) (defs t rs ks rows_ keys_) done_ stays quiet_ fun _ => rfl
+          (p2.trans p1) (r2.trans r1.1) (defs t rs ks rows_ keys_) done_ stays quiet_ fun _ => rfl
         cases raised with
         | without none_ _ => rw [symbols] at none_; cases ok_inj none_
         | @row _ next _ _ _ row' some_ up raised =>
@@ -725,7 +725,7 @@ theorem batch_exact (w : World (σ := σ) members m raise a us place) {t later :
     ∃ live' new, At a later live' flags' ∧ Known a live' c' ∧ new.map Slot.entry = added.flatten ∧ (∀ s ∈ new, s.entry.after_provider = false) ∧
       List.Forall₂ (Ready a start place) (List.zipWith (fun (x : Std.Usize × Std.Usize) es => List.replicate es.length (some x.2)) claimed added).flatten new ∧ ∀ others result,
         Drain a start live' (slots.drop (head'.val - head.val) ++ others ++ new) (ownOf a c') result → Drain a start live (slots ++ others) (ownOf a c) result := by
-  obtain ⟨onward,inside,⟨picks,last,picked,claims,same,reports⟩,marks,⟨found,finds,rfl⟩,_⟩ := batch
+  obtain ⟨onward,inside,⟨picks,last,picked,claims,same,reports,_⟩,marks,⟨found,finds,rfl⟩,_⟩ := batch
   have own_ : ownOf a c' = ownOf a last := own_same same
   have marks : flags'.val = (claimed.map Prod.snd).foldl (fun l i => l.set i.val true) flags.val := by rw [marks,List.foldl_map]
   have size : flags'.val.length = flags.val.length := by rw [marks,marked_length]

@@ -79,9 +79,19 @@ theorem claim_exact {c c' : Chosen (σ := σ)} {order} {i k : Std.Usize} {claim 
       cases ok_inj run
       exact ⟨names _ rfl,.inl ⟨fun j' g => .inl (by rw [(mine g).1]; exact (UScalar.eq_equiv _ _).2 (by simpa using eq)),rfl⟩⟩
 
+omit [Calls σ] in
+/-- Claiming a name does not touch the names that a group defines later. -/
+theorem claim_shadows {c c' : Chosen (σ := σ)} {order} {i k : Std.Usize} {claim : Claim} (run : Chosen.claim_name c order i claim k = ok c') :
+    c'.group_shadows = c.group_shadows := by
+  unfold Chosen.claim_name at run
+  repeat' first
+    | (cases ok_inj run; rfl)
+    | (replace run := bound run; obtain ⟨_,_,run⟩ := run)
+    | split at run
+
 /-- `note_redefined` changes no provider. It may report through an atomic, which the translation does not show. -/
 theorem redefined_same {c c' : Chosen (σ := σ)} {order} {i : Std.Usize} (run : Chosen.note_redefined c order i = ok c') :
-    c'.providers = c.providers ∧ c'.contested = c.contested := by
+    c'.providers = c.providers ∧ c'.contested = c.contested ∧ c'.group_shadows = c.group_shadows := by
   unfold Chosen.note_redefined at run
   obtain ⟨b,_,run⟩ := bound run
   cases b with
@@ -89,17 +99,17 @@ theorem redefined_same {c c' : Chosen (σ := σ)} {order} {i : Std.Usize} (run :
     simp only [ite_true] at run
     obtain ⟨_,_,run⟩ := bound run
     cases ok_inj run
-    exact ⟨rfl,rfl⟩
+    exact ⟨rfl,rfl,rfl⟩
   | false =>
     simp only [Bool.false_eq_true,ite_false] at run
     obtain ⟨b1,_,run⟩ := bound run
     cases b1 with
-    | true => cases ok_inj run; exact ⟨rfl,rfl⟩
+    | true => cases ok_inj run; exact ⟨rfl,rfl,rfl⟩
     | false =>
       simp only [Bool.false_eq_true,ite_false] at run
       obtain ⟨v,_,run⟩ := bound run
       cases ok_inj run
-      exact ⟨rfl,rfl⟩
+      exact ⟨rfl,rfl,rfl⟩
 
 /-- What `admits` answers and records, for a plain reference. A name of one archive is not in the map. -/
 theorem admits_exact {c c' : Chosen (σ := σ)} {t : Table} {q : Entry} {i : Std.Usize} {b : Bool} (plain : q.upgrade_common = false)
@@ -142,7 +152,7 @@ theorem admits_exact {c c' : Chosen (σ := σ)} {t : Table} {q : Entry} {i : Std
         simp only [ite_true] at first
         replace first := bound first
         obtain ⟨c1,noted,first⟩ := first
-        exact ⟨c1,(ok_inj first).symm,redefined_same noted⟩
+        exact ⟨c1,(ok_inj first).symm,(redefined_same noted).imp_right And.left⟩
   clear first
   obtain ⟨x,rfl,providers,contested⟩ := start
   have old n : got x n = got c n := by unfold got; rw [providers]

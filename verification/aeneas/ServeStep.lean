@@ -30,7 +30,9 @@ structure Takes (t later : Table) (m : M) (rename : R) (why : Bool) (q : Entry) 
     (queue' : alloc.vec.Vec Entry) (flags' : Slice Bool) : Prop where
   inside : i.val < flags.val.length
   flag : flags'.val = flags.val.set i.val true
-  what : (members.call m i = ok none ∧ res = .Ok (some i) ∧ queue' = queue) ∨
+  what : (members.call m i = ok none ∧ res = .Ok (some i) ∧ queue' = queue ∧ ∃ marks noted cause,
+      bald_resolve_extract_chosen.Chosen.note_lld_pick { admitted with triggers := marks } t q i = ok noted ∧
+      bald_resolve_extract_chosen.reasons.Chosen.extraction_cause members noted t i m (queue.deref,causes.deref) position = ok (cause,after)) ∨
     ∃ s : Member, members.call m i = ok (some s) ∧ ∃ marks noted cause before claimed raised,
       bald_resolve_extract_chosen.Chosen.note_lld_pick { admitted with triggers := marks } t q i = ok noted ∧
       bald_resolve_extract_chosen.reasons.Chosen.extraction_cause members noted t i m (queue.deref,causes.deref) position = ok (cause,before) ∧
@@ -140,7 +142,7 @@ theorem step_exact {t : Table} {chosen : Claimed (σ := σ)} {m : M} {rename : R
       replace run := bound run
       obtain ⟨o,symbols,run⟩ := run
       cases o with
-      | none => exact ⟨_,_,_,_,_,_,(ok_inj run).symm,inside,flag,.inl ⟨symbols,rfl,rfl⟩⟩
+      | none => exact ⟨_,_,_,_,_,_,(ok_inj run).symm,inside,flag,.inl ⟨symbols,rfl,rfl,_,_,_,note,why_⟩⟩
       | some s =>
         replace run := bound run
         obtain ⟨listed,hl,run⟩ := run

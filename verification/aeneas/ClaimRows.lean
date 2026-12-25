@@ -17,15 +17,16 @@ structure After (order : Order) (i : Std.Usize) (claim : Claim) (ks : List Std.U
   keeps : ∀ n, n ∉ ks → got c' n = got c n
   first : ∀ n ∈ ks, got c' n = some ((got c n).getD (i,claim))
   report : c'.contested.1 = true ∨ c'.contested = c.contested ∧ ∀ n ∈ ks, ∀ j, got c n = some (j,.Picked) → j = i ∨ order.backward j i = ok true
+  shadows : c'.group_shadows = c.group_shadows
 
 omit [Calls σ] in
 theorem After.none {order} {i : Std.Usize} {claim : Claim} (c : Chosen (σ := σ)) : After order i claim [] c c :=
-  ⟨fun _ _ => rfl,by simp,.inr ⟨rfl,by simp⟩⟩
+  ⟨fun _ _ => rfl,by simp,.inr ⟨rfl,by simp⟩,rfl⟩
 
 omit [Calls σ] in
 theorem After.trans {order} {i : Std.Usize} {claim : Claim} {ks ls : List Std.Usize} {a b c : Chosen (σ := σ)} (h : After order i claim ks a b)
     (g : After order i claim ls b c) (stays : b.contested.1 = true → c.contested.1 = true) : After order i claim (ks ++ ls) a c := by
-  refine ⟨fun n m => ?_,fun n m => ?_,?_⟩
+  refine ⟨fun n m => ?_,fun n m => ?_,?_,g.shadows.trans h.shadows⟩
   · simp only [List.mem_append,not_or] at m
     rw [g.keeps n m.2,h.keeps n m.1]
   · by_cases k : n ∈ ks
@@ -52,7 +53,7 @@ theorem name_exact {c c' : Chosen (σ := σ)} {order} {i k : Std.Usize} {w : Std
   obtain ⟨names,report⟩ := claim_exact run
   have same n : got ({ c with weak_definers := hm, weak_pairs := v, lld_conflict := a } : Chosen (σ := σ)) n = got c n := rfl
   simp only [same] at names report
-  refine ⟨⟨fun n m => ?_,fun n m => ?_,?_⟩,?_⟩
+  refine ⟨⟨fun n m => ?_,fun n m => ?_,?_,(claim_shadows run :)⟩,?_⟩
   · rw [names n,ite_eq_right (by simpa using m)]
   · have e : n = k := List.mem_singleton.1 m
     subst e

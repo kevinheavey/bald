@@ -660,6 +660,9 @@ ScanSeen	resolve-extract-pipeline	resolve-lazy-buffers:src/seen.rs	*word |= bit;
 ScanClear	resolve-extract-pipeline	resolve-lazy-buffers:src/seen.rs	words[index] = 0;	words[index] = 1;	some ([true, true, true], [false, false])	some ([true, true, true], [true, false])	ScanNames	clear_exact
 ScanPass	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	archive < from.archive	archive <= from.archive	some [(4, 1, 0), (4, 0, 0), (10, 0, 0)]	some [(4, 1, 0), (4, 1, 0), (10, 0, 0)]	ScanVisits	visit_exact
 ScanSweep	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	input < extracted	input > extracted	some [1, 0]	some [0, 1]	ScanVisits	sweep_exact
+DrainContest	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	if entry.upgrade_common || !entry.entry.multi() {	if entry.upgrade_common { *self.contested.get_mut() = false; return true; } if !entry.entry.multi() {	some true	some false	DrainKeeps	step_kept
+WitnessRound	resolve-extract-pipeline	resolve-extract-chosen:src/reasons.rs	let cause = causes.get(position).copied();	let cause = causes.get(member).copied();	some (some 5)	some (some 6)	ScanWitness	round_takes
+WitnessDrain	resolve-extract-pipeline	resolve-extract-chosen:src/reasons.rs	let cause = causes.get(position).copied();	let cause = causes.get(member).copied();	some (some 5)	some (some 6)	DrainWitness	drains_loads
 ScanList	resolve-extract-pipeline	resolve-extract-symbols:src/lib.rs	for (index, &(entry, state)) in definitions.iter().enumerate() {	for (index, &(entry, _)) in definitions.iter().enumerate() { let state = Definition::Weak;	some [(5, true), (6, false)]	some [(5, false), (6, false)]	ScanListed	listed_exact
 ScanFirstly	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	(next, 0), target, position)	(next, 0), target, offset)	some [2, 1]	some [1, 0]	ScanFirst	first_exact
 ScanPlace	resolve-extract-pipeline	resolve-extract-walks:src/lib.rs	row as usize	at.min(row as usize)	some 1	some 0	ScanAppend	append_exact

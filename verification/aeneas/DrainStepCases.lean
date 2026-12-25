@@ -406,6 +406,25 @@ def Twice : Option Bool :=
   | .ok b => some b
   | _ => none
 
+/-- A contested name stays on record when the member that a tentative definition loads is let through. -/
+def Contest : Option Bool :=
+  letI := quiet
+  match (bald_resolve_extract_chosen.Chosen.admits (σ := Unit) { claims with contested := (true,id) } Providers.table
+      { References.entry 4#usize false false with upgrade_common := true } 1#usize).match with
+  | .ok (_,c) => some c.contested.1
+  | _ => none
+
+/-- The file that is named as the cause when the first of two references loads member 1. -/
+def Cause : Option (Option Nat) :=
+  letI := quiet
+  let spelt : Slice Std.U8 := Slice.from [] (by scalar_tac)
+  let members : core.ops.function.Fn Unit Std.Usize (Option (Slice bald_input_facts.member.LazySym × Slice bald_input_facts.member.GsymMeta × Slice (Option bald_resolve_lazy_table.EntryRef))) :=
+    ⟨⟨⟨fun _ _ => ok none⟩,fun f _ => ok (none,f)⟩,fun _ _ => ok none⟩
+  match (bald_resolve_extract_chosen.reasons.Chosen.extraction_cause (σ := Unit) members { claims with causal_only := true } Providers.table 1#usize ()
+      (Slice.from [] (by scalar_tac),Slice.from [(spelt,.File 5#u32),(spelt,.File 6#u32)] (by scalar_tac)) 0#usize).match with
+  | .ok (o,_) => some (o.bind fun c => match c.2 with | .File f => some f.val | _ => none)
+  | _ => none
+
 end Queue
 
 abbrev PickFirst := Providers.PickFirst
@@ -445,5 +464,8 @@ abbrev PickLate := Queue.Pick
 abbrev LaterNext := Queue.Behind
 abbrev MemberNew := Queue.Index
 abbrev EntryDup := Queue.Twice
+abbrev DrainContest := Queue.Contest
+abbrev WitnessRound := Queue.Cause
+abbrev WitnessDrain := Queue.Cause
 
 end DrainStepCases
