@@ -302,14 +302,14 @@ private partial def asksForStack : Input → Bool
   | .object f => f.execStack
   | .archive files _ => files.any (·.execStack)
   | .group xs => xs.any asksForStack
-  | .shared .. | .behind _ => false
+  | .shared .. | .behind _ | .asks _ => false
 
 /-- The objects of the command and of its archives, and whether only a reference loads them. -/
 private partial def listed : Input → List (String × Bool)
   | .object f => [(f.path,false)]
   | .archive files whole => files.toList.map (·.path,!whole)
   | .group xs => xs.flatMap listed
-  | .shared .. | .behind _ => []
+  | .shared .. | .behind _ | .asks _ => []
 
 /-- The name of the object that the linker itself adds. -/
 private def packagePath : String := "<package metadata>"
@@ -379,12 +379,49 @@ def clash (j : Job) (o : Options) (inputs : List Input) : List String :=
     | .ok _ => []
     | .error e => [e]
 
+/-- Put the names between the inputs, each behind as many as its number says. -/
+def between (places : List (String × Nat)) (i : Nat) : List Input → List Input
+  | [] => (places.filter (i ≤ ·.2)).map (.asks ·.1)
+  | x::xs => (places.filter (·.2 == i)).map (.asks ·.1) ++ x::between places (i+1) xs
+
+/-- Put names between the items of a group. -/
+def within (places : List (String × Nat)) : Input → Input
+  | .group items => .group (between places 0 items)
+  | x => x
+
+/-- The number of inputs before a place on the command, and of items before it in the group where it is. An item of the command can be a script that
+names several files, so this reads the command up to there. -/
+def placed [Disk m] (j : Job) (n : Nat) (inner : Option Nat) : m (Nat × Option Nat) := do
+  let before := j.inputs.take n
+  let read := fun items => ScriptSource.read j.wanted j.searchDirs j.sysroot (!j.systemDirs) items
+  match inner,j.inputs[n]? with
+  | some k,some (.input (.group items)) =>
+    let (s,_) ← read (before ++ [.input (.group (items.take k))])
+    match s.files.getLast? with
+    | some (.group own) => return (s.files.length-1,some own.length)
+    | _ => return (s.files.length,none)
+  | _,_ => return ((← read before).1.files.length,none)
+
+/-- GNU ld asks for `y` of `--defsym x=y` where the option stands, unless the command also asks for it from the start. LLD asks for it after all
+files. With a placement script, all of these names count from the start here. -/
+def asking [Disk m] (j : Job) (o : Options) (inputs : List Input) : m (List Input) := do
+  if o.lazy || o.script.isSome || j.loading.asks.isEmpty || inputs.isEmpty then return inputs
+  let own := SystemLink.roots {o with definitions := []}
+  let places ← j.loading.asks.mapM fun (name,n,inner) => return (SystemLink.Finish.wrapped j.finish false (SystemLink.named name),← placed j n inner)
+  let places := places.filter (!own.contains ·.1)
+  let inputs := inputs.zipIdx.map fun (x,i) => within (places.filterMap fun (name,n,inner) => if n == i then inner.map (name,·) else none) x
+  return between (places.filterMap fun (name,n,inner) => if inner.isNone then some (name,n) else none) 0 inputs
+
+/-- The inputs of the command, and between them the names that it asks for there. -/
+def gathered [Disk m] (j : Job) (src : ScriptSource.State) (o : Options) : m (List Input) := do
+  asking j o (← openInputs ⟨j.finish,o⟩ src.files)
+
 /-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last,
 and then the note about the package. -/
 def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) := do
   let (src,text) ← j.read
   let o ← settings (yielding j) (← target src) text
-  let inputs ← openInputs ⟨j.finish,o⟩ src.files
+  let inputs ← gathered j src o
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
   let more ← behind j src o inputs
   let more ← Disk.lift (copied (copying j src) o inputs more)
@@ -403,7 +440,7 @@ def informed (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result O
 private partial def direct : Input → List String
   | .object f => [f.path]
   | .group xs => xs.flatMap direct
-  | .archive .. | .shared .. | .behind _ => []
+  | .archive .. | .shared .. | .behind _ | .asks _ => []
 
 /-- Their places among the files of a link. -/
 def named (inputs : List Input) (l : SystemLink.Linkage) : List Nat :=

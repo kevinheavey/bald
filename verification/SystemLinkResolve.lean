@@ -19,6 +19,8 @@ inductive Input where
   | group (items : List Input)
   /-- A library that is not in the command, but which other libraries need. -/
   | behind (file : SharedFile)
+  /-- Not a file: from here on, the command asks for this name, as with `--defsym x=name`. -/
+  | asks (name : String)
   deriving Inhabited
 
 mutual
@@ -245,7 +247,7 @@ def Input.pools (outlook : Outlook) : Input → List (List Candidate)
   | .shared lib asNeeded => [[.shared lib (!asNeeded) (lib.summary outlook)]]
   | .archive members whole => [members.toList.map fun f => .object f whole (f.summary {})]
   | .group items => go items
-  | .behind _ => []
+  | .behind _ | .asks _ => []
 where go : List Input → List (List Candidate)
   | [] => []
   | x::xs => x.pools outlook ++ go xs
@@ -722,11 +724,64 @@ def finish (r : Resolved) : Resolved × Option Scripted.Source := Id.run do
 
 end Request
 
-/-- Choose the files in GNU ld's order: search an archive once, where it stands. -/
+/-- The name that the command asks for at this place. -/
+def Input.asked : Input → Option String
+  | .asks name => some name
+  | _ => none
+
+/-- All names that it asks for, also between the items of a group. -/
+def Input.names : Input → List String
+  | .asks name => [name]
+  | .group items => items.filterMap Input.asked
+  | _ => []
+
+/-- Ask for a name between the inputs. It only counts if nothing before mentions it, not even with a weak reference. -/
+def Request.ask (q : Request) (c : Choosing) (name : String) : Result Choosing :=
+  if !q.wanted.contains name || (c.table.find? name).isSome then .ok c
+  else match c.table.need [⟨name,0,true,true⟩] with
+    | .error e => .error e
+    | .ok table => .ok {c with table}
+
+/-- The first round over a group with such names: the files so far, and the candidates that are left. -/
+def Request.round (q : Request) : Choosing → List Input → Result (Choosing × List (List Candidate))
+  | c, [] => .ok (c,[])
+  | c, x::xs => match x.asked with
+    | some name => match q.ask c name with
+      | .error e => .error e
+      | .ok c => q.round c xs
+    | none => match Choosing.search.round c (x.pools q.supplied) with
+      | .error e => .error e
+      | .ok (c,left) => match q.round c xs with
+        | .error e => .error e
+        | .ok (c,more) => .ok (c,left ++ more)
+
+/-- What happens to an input before the ordinary search. -/
+def Request.enter (q : Request) (c : Choosing) (x : Input) : Result (Choosing × List (List Candidate)) :=
+  match x with
+  | .group items => if x.names.isEmpty then .ok (c,x.pools q.supplied) else q.round c items
+  | x => .ok (c,x.pools q.supplied)
+
+/-- Go through the inputs in GNU ld's order. -/
+def Request.walk (q : Request) : Choosing → List Input → Result Choosing
+  | c, [] => .ok c
+  | c, x::xs => match x.asked with
+    | some name => match q.ask c name with
+      | .error e => .error e
+      | .ok c => q.walk c xs
+    | none => match q.enter c x with
+      | .error e => .error e
+      | .ok (c,pools) => match Choosing.search.settle c pools with
+        | .error e => .error e
+        | .ok (c,_) => q.walk c xs
+
+/-- Choose the files in GNU ld's order: search an archive once, where it stands. In the end, all names count that the command asks for. -/
 def Request.choose (q : Request) (inputs : List Input) : Result Choosing := do
   let c ← q.begin_
-  let table ← c.table.need (q.wanted.map fun name => ⟨name,0,true,true⟩)
-  return (← Choosing.search.run {c with table} (inputs.map (Input.pools q.supplied))).arrange
+  let (later,first) := q.wanted.partition (inputs.flatMap Input.names).contains
+  let table ← c.table.need (first.map fun name => ⟨name,0,true,true⟩)
+  let c ← q.walk {c with table} inputs
+  let table ← c.table.need (later.map fun name => ⟨name,0,true,true⟩)
+  return ({c with table} : Choosing).arrange
 
 /-- Resolve in that order. -/
 def Resolved.run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripted.Source) := do

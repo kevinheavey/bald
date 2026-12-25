@@ -433,7 +433,7 @@ private theorem pools_has (supplied : Outlook) : ∀ (i : Input) (x : Candidate)
   | .group items, x => by
     rw [Input.pools,go_has supplied items x]
     exact ⟨fun ⟨i,m,h⟩ => .group m h,fun h => by cases h with | group m h => exact ⟨_,m,h⟩⟩
-  | .behind _, x => ⟨fun h => by simp [Input.pools] at h,fun h => by cases h⟩
+  | .behind _, x | .asks _, x => ⟨fun h => by simp [Input.pools] at h,fun h => by cases h⟩
 private theorem go_has (supplied : Outlook) : ∀ (is : List Input) (x : Candidate),
     x ∈ (Input.pools.go supplied is).flatten ↔ ∃ i ∈ is, i.Has supplied x
   | [], x => by simp [Input.pools.go]
@@ -480,34 +480,287 @@ structure Request.Chooses (q : Request) (inputs : List Input) (c : Choosing) (es
   why : ∀ before e after, es = before ++ e::after → ∃ i ∈ inputs, ∃ x, i.Has q.supplied x ∧ Choosing.Enters x e ∧
     (Choosing.Initializes q.multiple q.base before x ∨ Choosing.Reason q.base q.needs before x)
 
-theorem Request.choose_chooses {q : Request} {inputs : List Input} {c : Choosing} (ok : q.choose inputs = .ok c) :
-    ∃ es, q.Chooses inputs c es ∧
-      ∃ s d parts, s.History q.base q.needs [] ∧ Visits Choosing.search s parts.flatten d ∧ c = d.arrange ∧
-        CoreLink.Search.Parts parts (inputs.map (Input.pools q.supplied)) ∧ Choosing.Pairs Choosing.Enters (taken parts.flatten) es := by
-  simp only [Request.choose,bind_ok] at ok
-  obtain ⟨b,start,t,asked,d,ran,eq⟩ := ok
-  cases eq
-  obtain ⟨h,m1,m2⟩ := Request.begin_history start
-  have h : Choosing.History q.base q.needs _ [] := h.need asked
-  obtain ⟨parts,visits,all⟩ := CoreLink.Search.run_visits ran
-  have from_ : ∀ m ∈ taken parts.flatten, ∃ i ∈ inputs, i.Has q.supplied m := fun m hm => by
+/-- A name of the command between the inputs. If it is mentioned already, it isn't asked for before the end. -/
+inductive Request.Asks (q : Request) (c : Choosing) (name : String) : Choosing → Prop
+  | known (old : name ∉ q.wanted ∨ (c.table.find? name).isSome = true) : Asks q c name c
+  | new {t : Table Claim} (wanted : name ∈ q.wanted) (new : c.table.find? name = none) (added : c.table.need [⟨name,0,true,true⟩] = .ok t) :
+      Asks q c name {c with table := t}
+
+/-- The first round over a group with such names: each archive is searched in turn, and a name is asked for where it stands. -/
+inductive Request.Round (q : Request) : Choosing → List Input → Choosing → List (List Candidate) → Prop
+  | done (c : Choosing) : Round q c [] c []
+  | ask {c d e : Choosing} {x : Input} {xs : List Input} {name : String} {left : List (List Candidate)} (asked : x.asked = some name) (asks : q.Asks c name d)
+      (next : Round q d xs e left) : Round q c (x::xs) e left
+  | search {c d e : Choosing} {x : Input} {xs : List Input} {left more : List (List Candidate)} (file : x.asked = none)
+      (once : CoreLink.Search.Rounds Choosing.search c (x.pools q.supplied) d left) (next : Round q d xs e more) : Round q c (x::xs) e (left++more)
+
+/-- What happens to an input before the ordinary search. Only a group with such names has a round of its own. -/
+inductive Request.Enters (q : Request) (c : Choosing) : Input → Choosing → List (List Candidate) → Prop
+  | plain {x : Input} (names : x.names = []) : Enters q c x c (x.pools q.supplied)
+  | group {items : List Input} {d : Choosing} {left : List (List Candidate)} (names : (Input.group items).names ≠ []) (first : q.Round c items d left) :
+      Enters q c (.group items) d left
+
+/-- The order in which GNU ld goes through the inputs. The rules leave no choice. -/
+inductive Request.Walks (q : Request) : Choosing → List Input → Choosing → Prop
+  | done (c : Choosing) : Walks q c [] c
+  | ask {c d e : Choosing} {x : Input} {xs : List Input} {name : String} (asked : x.asked = some name) (asks : q.Asks c name d) (next : Walks q d xs e) :
+      Walks q c (x::xs) e
+  /-- An input is searched where it stands. -/
+  | search {c d e f : Choosing} {x : Input} {xs : List Input} {pools rest : List (List Candidate)} (file : x.asked = none) (enters : q.Enters c x d pools)
+      (settled : CoreLink.Search.Settles Choosing.search d pools e rest) (next : Walks q e xs f) : Walks q c (x::xs) f
+
+theorem Request.ask_iff {q : Request} {c d : Choosing} {name : String} : q.ask c name = .ok d ↔ q.Asks c name d := by
+  unfold ask
+  constructor
+  · intro ok
+    split at ok
+    · rename_i old; cases ok; exact .known (by simpa using old)
+    · rename_i old
+      simp only [Bool.or_eq_true,Bool.not_eq_true',List.contains_eq_mem,decide_eq_false_iff_not,not_or,Classical.not_not,Option.not_isSome_iff_eq_none] at old
+      split at ok
+      · cases ok
+      · rename_i added; cases ok; exact .new old.1 old.2 added
+  · intro h
+    cases h with
+    | known old => rw [ite_eq_left (by simpa using old)]
+    | new wanted new added => rw [ite_eq_right (by simp [wanted,new])]; simp only [added]
+
+theorem Request.round_iff {q : Request} {inputs : List Input} {c d : Choosing} {left : List (List Candidate)} :
+    q.round c inputs = .ok (d,left) ↔ q.Round c inputs d left := by
+  constructor
+  · intro ok
+    induction inputs generalizing c left with
+    | nil => cases ok; exact .done _
+    | cons x xs ih =>
+      unfold round at ok
+      split at ok
+      · rename_i asked
+        split at ok
+        · cases ok
+        · rename_i asks; exact .ask asked (ask_iff.mp asks) (ih ok)
+      · rename_i file
+        split at ok
+        · cases ok
+        · rename_i once
+          split at ok
+          · cases ok
+          · rename_i more; cases ok; exact .search file (CoreLink.Search.rounds_iff.mp once) (ih more)
+  · intro h
+    induction h with
+    | done => rfl
+    | ask asked asks _ ih => unfold round; simp only [asked,ask_iff.mpr asks]; exact ih
+    | search file once _ ih => unfold round; simp only [file,CoreLink.Search.rounds_iff.mpr once,ih]
+
+theorem Request.enter_iff {q : Request} {x : Input} {c d : Choosing} {pools : List (List Candidate)} (file : x.asked = none) : q.enter c x = .ok (d,pools) ↔ q.Enters c x d pools := by
+  constructor
+  · intro ok
+    unfold enter at ok
+    split at ok
+    · split at ok
+      · rename_i names; cases ok; exact .plain (List.isEmpty_iff.mp names)
+      · rename_i names; exact .group (by simpa using names) (round_iff.mp ok)
+    · rename_i other
+      cases ok
+      cases x with
+      | group items => exact absurd rfl (other items)
+      | asks name => cases file
+      | _ => exact .plain rfl
+  · intro h
+    cases h with
+    | plain names => unfold enter; split <;> simp [names]
+    | group names first => unfold enter; simp only [List.isEmpty_iff,names,ite_false]; exact round_iff.mpr first
+
+theorem Request.walk_iff {q : Request} {inputs : List Input} {c d : Choosing} : q.walk c inputs = .ok d ↔ q.Walks c inputs d := by
+  constructor
+  · intro ok
+    induction inputs generalizing c with
+    | nil => cases ok; exact .done _
+    | cons x xs ih =>
+      unfold walk at ok
+      split at ok
+      · rename_i asked
+        split at ok
+        · cases ok
+        · rename_i asks; exact .ask asked (ask_iff.mp asks) (ih ok)
+      · rename_i file
+        split at ok
+        · cases ok
+        · rename_i enters
+          split at ok
+          · cases ok
+          · rename_i settled; exact .search file (enter_iff file |>.mp enters) (CoreLink.Search.settles_iff.mp settled) (ih ok)
+  · intro h
+    induction h with
+    | done => rfl
+    | ask asked asks _ ih => unfold walk; simp only [asked,ask_iff.mpr asks]; exact ih
+    | search file enters settled _ ih => unfold walk; simp only [file,(enter_iff file).mpr enters,CoreLink.Search.settles_iff.mpr settled]; exact ih
+
+theorem Input.unasked {x : Input} (plain : x.names = []) : x.asked = none := by
+  cases x <;> first | rfl | cases plain
+
+/-- Without such names, this is the search of all inputs. -/
+theorem Request.walk_plain {q : Request} {inputs : List Input} (plain : ∀ x ∈ inputs, x.names = []) (c : Choosing) :
+    q.walk c inputs = Choosing.search.run c (inputs.map (Input.pools q.supplied)) := by
+  induction inputs generalizing c with
+  | nil => rfl
+  | cons x xs ih =>
+    have none_ := plain x List.mem_cons_self
+    unfold walk
+    simp only [Input.unasked none_,(enter_iff (Input.unasked none_)).mpr (.plain none_),CoreLink.Search.run,List.map_cons,List.foldlM_cons]
+    cases Choosing.search.settle c (x.pools q.supplied) with
+    | error => rfl
+    | ok r => exact ih (fun y hy => plain y (List.mem_cons_of_mem _ hy)) r.1
+
+theorem Request.choose_plain {q : Request} {inputs : List Input} (plain : ∀ x ∈ inputs, x.names = []) : q.choose inputs = (do
+    let c ← q.begin_
+    let table ← c.table.need q.needs
+    return (← Choosing.search.run {c with table} (inputs.map (Input.pools q.supplied))).arrange) := by
+  have none_ : inputs.flatMap Input.names = [] := List.flatMap_eq_nil_iff.mpr plain
+  have split : q.wanted.partition ([] : List String).contains = ([],q.wanted) := by
+    rw [List.partition_eq_filter_filter]; simp
+  unfold choose
+  simp only [none_,split,walk_plain plain]
+  refine bind_congr fun c => bind_congr fun t => ?_
+  cases Choosing.search.run {c with table := t} (inputs.map (Input.pools q.supplied)) <;> rfl
+
+namespace Choosing
+
+/-- What somebody asks for stays a reason if more is asked for. -/
+theorem Reason.more {base : Summary Claim} {needs more : List Demand} (sub : ∀ d ∈ needs, d ∈ more) {es : List Entered} {x : Candidate} (h : Reason base needs es x) :
+    Reason base more es x := by
+  have wider : ∀ {n : String} {p : Demand → Prop}, (∃ d, (d ∈ needs ∨ ∃ e ∈ es, d ∈ e.summary.demands) ∧ d.name = n ∧ p d) →
+      ∃ d, (d ∈ more ∨ ∃ e ∈ es, d ∈ e.summary.demands) ∧ d.name = n ∧ p d := fun ⟨d,h,rest⟩ => ⟨d,h.imp_left (sub d),rest⟩
+  cases x with
+  | object => exact h.imp_right fun ⟨o,ho,free,asked⟩ => ⟨o,ho,free,wider asked⟩
+  | shared => exact ⟨h.1,h.2.imp_right fun ⟨o,ho,⟨free,asked⟩,why⟩ => ⟨o,ho,⟨free,wider asked⟩,why.imp_left wider⟩⟩
+
+/-- What a part of the walk adds: files for which `P` holds, each with its reason, and names that the command asks for. -/
+structure Gains (q : Request) (P : Candidate → Prop) (c d : Choosing) : Prop where
+  adds : ∀ {es : List Entered} {ns : List Demand}, c.History q.base ns es → (∀ n ∈ ns, n ∈ q.needs) → ∃ more ms, d.History q.base ms (es++more) ∧ (∀ n ∈ ns, n ∈ ms) ∧ (∀ n ∈ ms, n ∈ q.needs) ∧
+    d.multiple = c.multiple ∧ d.machine = c.machine ∧ ∀ before e after, more = before ++ e::after → ∃ x, P x ∧ Enters x e ∧
+      (Initializes c.multiple q.base (es++before) x ∨ Reason q.base q.needs (es++before) x)
+
+variable {q : Request} {P Q : Candidate → Prop} {d e : Choosing}
+
+theorem Gains.refl (c : Choosing) : Gains q P c c :=
+  ⟨fun {_ ns} past sub => ⟨[],ns,by simpa using past,fun _ h => h,sub,rfl,rfl,by simp⟩⟩
+
+theorem Gains.mono (h : Gains q P c d) (sub : ∀ x, P x → Q x) : Gains q Q c d := ⟨fun past asked => by
+  obtain ⟨more,ms,a,b,c,d,e,why⟩ := h.adds past asked
+  exact ⟨more,ms,a,b,c,d,e,fun x y z eq => by obtain ⟨i,hi,r⟩ := why x y z eq; exact ⟨i,sub i hi,r⟩⟩⟩
+
+theorem Gains.trans (h : Gains q P c d) (k : Gains q P d e) : Gains q P c e := by
+  constructor
+  intro es ns past sub
+  obtain ⟨one,ks,mid,b1,s1,m1,m2,why⟩ := h.adds past sub
+  obtain ⟨more,ms,a,b,c',m3,m4,later⟩ := k.adds mid s1
+  refine ⟨one++more,ms,by simpa using a,fun n hn => b n (b1 n hn),c',m3.trans m1,m4.trans m2,fun before e after eq => ?_⟩
+  rcases List.append_eq_append_iff.mp eq with ⟨gap,rfl,tail⟩ | ⟨gap,rfl,tail⟩
+  · obtain ⟨y,has,enters,reason⟩ := later gap e after tail
+    exact ⟨y,has,enters,by rw [m1] at reason; simpa using reason⟩
+  · cases gap with
+    | nil =>
+      obtain ⟨y,has,enters,reason⟩ := later [] e after (by simpa using tail.symm)
+      exact ⟨y,has,enters,by rw [m1] at reason; simpa using reason⟩
+    | cons f gap =>
+      obtain ⟨rfl,_⟩ := List.cons.inj tail
+      exact why before e gap rfl
+
+theorem Gains.ask {name : String} (h : q.Asks c name d) : Gains q P c d := by
+  cases h with
+  | known => exact .refl _
+  | new wanted _ added =>
+    constructor
+    intro es ns past sub
+    refine ⟨[],_,by simpa using past.need added,fun n hn => List.mem_append_left _ hn,fun n hn => ?_,rfl,rfl,by simp⟩
+    rcases List.mem_append.mp hn with hn | hn
+    · exact sub n hn
+    · rw [List.mem_singleton.mp hn]; exact List.mem_map_of_mem (f := fun name => (⟨name,0,true,true⟩ : Demand)) wanted
+
+theorem Gains.visits {vs : List (Candidate × Bool)} (h : Visits search c vs d) (from_ : ∀ v ∈ vs, P v.1) (honest : ∀ x, P x → x.Honest q.supplied) :
+    Gains q P c d := by
+  constructor
+  intro es ns past sub
+  have from_ : ∀ m ∈ taken vs, P m := fun m hm => by
     obtain ⟨v,hv,rfl⟩ := List.mem_map.mp hm
-    obtain ⟨g,hg,mem⟩ := all.within v (List.mem_filter.mp hv).1
-    obtain ⟨i,hi,rfl⟩ := List.mem_map.mp hg
-    exact ⟨i,hi,Input.mem_pools.mp mem⟩
-  obtain ⟨es,done,pairs,m3,m4,why⟩ := Choosing.loads_history h (fun m hm => by
-    obtain ⟨i,_,has⟩ := from_ m hm; exact has.honest) visits.loads
-  refine ⟨es,⟨Choosing.arrange_history (by simpa using done),⟨d.arrange_same.2.2.2.1.trans (m3.trans m1),d.arrange_same.2.2.2.2.1.trans (m4.trans m2)⟩,
-    fun before e after eq => ?_⟩,_,_,parts,h,visits,rfl,all,pairs⟩
-  obtain ⟨m,hm,enters,reason⟩ := why before e after eq
-  obtain ⟨i,hi,has⟩ := from_ m hm
-  exact ⟨i,hi,m,has,enters,by rw [m1] at reason; simpa using reason⟩
+    exact from_ v (List.mem_filter.mp hv).1
+  obtain ⟨one,mid,_,m1,m2,why⟩ := loads_history past (fun m hm => honest m (from_ m hm)) h.loads
+  exact ⟨one,ns,mid,fun _ h => h,sub,m1,m2,fun before e after eq => by
+    obtain ⟨m,hm,enters,reason⟩ := why before e after eq
+    exact ⟨m,from_ m hm,enters,reason.imp_right (Reason.more sub)⟩⟩
+
+end Choosing
+
+/-- What the first round over a group loads, and that the rest comes from the group. -/
+theorem Request.Round.gains {q : Request} {inputs : List Input} {c d : Choosing} {left : List (List Candidate)} (h : q.Round c inputs d left) :
+    Choosing.Gains q (fun x => ∃ i ∈ inputs, i.Has q.supplied x) c d ∧ ∀ x ∈ left.flatten, ∃ i ∈ inputs, i.Has q.supplied x := by
+  have wider : ∀ {i : Input} {is : List Input} (x : Candidate), (∃ j ∈ is, j.Has q.supplied x) → ∃ j ∈ i::is, j.Has q.supplied x :=
+    fun _ ⟨j,hj,has⟩ => ⟨j,List.mem_cons_of_mem _ hj,has⟩
+  induction h with
+  | done c => exact ⟨.refl c,by simp⟩
+  | ask _ asks _ ih => exact ⟨(Choosing.Gains.ask asks).trans (ih.1.mono wider),fun x hx => wider x (ih.2 x hx)⟩
+  | search _ once _ ih =>
+    obtain ⟨vs,visits,_,within,rest⟩ := once.looks
+    refine ⟨(Choosing.Gains.visits visits (fun v hv => ⟨_,List.mem_cons_self,Input.mem_pools.mp (within v hv)⟩) fun _ ⟨_,_,has⟩ => has.honest).trans
+      (ih.1.mono wider),fun x hx => ?_⟩
+    rw [List.flatten_append] at hx
+    rcases List.mem_append.mp hx with hx | hx
+    · exact ⟨_,List.mem_cons_self,Input.mem_pools.mp (within _ (rest x hx))⟩
+    · exact wider x (ih.2 x hx)
+
+/-- What a walk through the inputs loads. -/
+theorem Request.Walks.gains {q : Request} {inputs : List Input} {c d : Choosing} (h : q.Walks c inputs d) :
+    Choosing.Gains q (fun x => ∃ i ∈ inputs, i.Has q.supplied x) c d := by
+  have wider : ∀ {i : Input} {is : List Input} (x : Candidate), (∃ j ∈ is, j.Has q.supplied x) → ∃ j ∈ i::is, j.Has q.supplied x :=
+    fun _ ⟨j,hj,has⟩ => ⟨j,List.mem_cons_of_mem _ hj,has⟩
+  induction h with
+  | done c => exact .refl c
+  | ask _ asks _ ih => exact (Choosing.Gains.ask asks).trans (ih.mono wider)
+  | @search c d _ _ x _ pools _ _ enters settled _ ih =>
+    have first : Choosing.Gains q (fun y => x.Has q.supplied y) c d ∧ ∀ y ∈ pools.flatten, x.Has q.supplied y := by
+      cases enters with
+      | plain => exact ⟨.refl c,fun y hy => Input.mem_pools.mp hy⟩
+      | group _ first => exact ⟨first.gains.1.mono fun y ⟨i,hi,has⟩ => .group hi has,fun y hy => by obtain ⟨i,hi,has⟩ := first.gains.2 y hy; exact .group hi has⟩
+    obtain ⟨vs,visits,_,within,_⟩ := settled.looks
+    exact ((first.1.trans (.visits visits (fun v hv => first.2 _ (within v hv)) fun _ has => has.honest)).mono fun y has => ⟨x,List.mem_cons_self,has⟩).trans (ih.mono wider)
+
+theorem Request.choose_chooses {q : Request} {inputs : List Input} {c : Choosing} (ok : q.choose inputs = .ok c) :
+    ∃ es, q.Chooses inputs c es ∧ ∃ s d t first, s.History q.base first [] ∧ (∀ n ∈ first, n ∈ q.needs) ∧ q.Walks s inputs d ∧ c = ({d with table := t} : Choosing).arrange := by
+  simp only [Request.choose,bind_ok] at ok
+  obtain ⟨b,start,t,asked,d,ran,u,all,eq⟩ := ok
+  cases eq
+  rw [List.partition_eq_filter_filter] at asked all
+  have walks := Request.walk_iff.mp ran
+  obtain ⟨h,m1,m2⟩ := Request.begin_history start
+  have h := h.need asked
+  rw [List.nil_append] at h
+  have early : ∀ (p : String → Bool), ∀ n ∈ (q.wanted.filter p).map (fun name => (⟨name,0,true,true⟩ : Demand)), n ∈ q.needs := fun p n hn => by
+    obtain ⟨m,hm,rfl⟩ := List.mem_map.mp hn
+    exact List.mem_map_of_mem (f := fun name => (⟨name,0,true,true⟩ : Demand)) (List.mem_filter.mp hm).1
+  obtain ⟨es,ms,past,more,sub,m3,m4,why⟩ := walks.gains.adds h (early _)
+  have done := (past.need all).same (others := q.needs) fun n => by
+    constructor
+    · intro hn
+      rcases List.mem_append.mp hn with hn | hn
+      · exact sub n hn
+      · exact early _ n hn
+    · intro hn
+      obtain ⟨m,hm,rfl⟩ := List.mem_map.mp hn
+      by_cases l : (inputs.flatMap Input.names).contains m = true
+      · exact List.mem_append_right _ (List.mem_map_of_mem (f := fun name => (⟨name,0,true,true⟩ : Demand)) (List.mem_filter.mpr ⟨hm,l⟩))
+      · exact List.mem_append_left _ (more _
+          (List.mem_map_of_mem (f := fun name => (⟨name,0,true,true⟩ : Demand)) (List.mem_filter.mpr ⟨hm,by simpa using l⟩)))
+  have same := ({d with table := u} : Choosing).arrange_same
+  exact ⟨es,⟨Choosing.arrange_history (by simpa using done),⟨same.2.2.2.1.trans (m3.trans m1),same.2.2.2.2.1.trans (m4.trans m2)⟩,
+    fun before e after eq => by
+      obtain ⟨x,⟨i,hi,has⟩,enters,reason⟩ := why before e after eq
+      rw [show Choosing.multiple _ = q.multiple from m1] at reason
+      exact ⟨i,hi,x,has,enters,by simpa using reason⟩⟩,_,d,u,_,h,early _,walks,rfl⟩
 
 theorem Resolved.run_chooses {q : Request} {inputs : List Input} {out : Resolved × Option Scripted.Source}
     (ok : Resolved.run q inputs = .ok out) :
     ∃ c es, q.Chooses inputs c es ∧ out = q.finish (q.collect c) ∧
-      ∃ s d parts, s.History q.base q.needs [] ∧ Visits Choosing.search s parts.flatten d ∧ c = d.arrange ∧
-        CoreLink.Search.Parts parts (inputs.map (Input.pools q.supplied)) ∧ Choosing.Pairs Choosing.Enters (taken parts.flatten) es := by
+      ∃ s d t first, s.History q.base first [] ∧ (∀ n ∈ first, n ∈ q.needs) ∧ q.Walks s inputs d ∧ c = ({d with table := t} : Choosing).arrange := by
   simp only [Resolved.run,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
   obtain ⟨c,ran,rfl⟩ := ok
   obtain ⟨es,h,rest⟩ := Request.choose_chooses ran
