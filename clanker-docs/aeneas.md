@@ -1427,7 +1427,15 @@ Streams 75 and 76 fixed what they could in the fork, with a small Rust test for 
 
 To move the pin, first translate every catalog crate with the old and the new Aeneas and compare
 the Lean. Proofs of a crate whose translation is the same still hold, unless the Lean library
-changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--cli` and `--reference`.
+changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--cli` and `--reference`, `check-relr-aeneas.sh` and
+`check-simd-aeneas.sh`.
+
+Lean can't notice a translation that is wrong but has the right type. So before each move, also run the fork's
+`tests/random_borrows.py` (on `lean-fixes`) with `AENEAS_EXE` set to the new Aeneas and seeds that nobody used, for about an hour.
+It generates Rust functions that write through mutable borrows, runs them, and compares the results with those of the evaluated
+translations. For the pin 4cd36cba, 1,366 programs with nested tables gave equal results, 690 were rejected and none differed. The test
+finds the [swapped values](#swapped-values-after-a-loop) in a version without that fix. It covers slices, tables, structs, closures, traits and
+loops, but not `dyn` or parallel iterators.
 
 **Fixed in the fork:**
 
@@ -1450,12 +1458,21 @@ changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--
 - **Joins of nested shared borrows.** These work since the pin 6cd9c977: a loop or branch that keeps a value borrowed from inside
   another shared borrow, such as `files[file].sections[section].size` in a loop; a loop that pushes borrowed names into a vector; one
   that updates a structure with shared borrows behind `&mut`; and `&mut [T]` for a `T` with borrows as an argument.
+- **Elements that are matched.** These work since the pin 4cd36cba: `match rows[i] { Some(x) => .. }`, also with a guard and for arrays,
+  and slice patterns that look into an enum, such as `let [E::A(x), rest @ ..] = rows else { .. }`. Charon indexes again for each use of
+  `rows[i]`; the fork reuses the matched element if nothing in between can change the slice or the index.
+- **Constructors as functions and `zip`.** These work since the same pin: `x.map(Some)`, `x.map(Ok)`, `x.map(Err)` and
+  `rows.iter_mut().zip(other)`, where the items of `other` hold no mutable borrow.
+- **Loops in a row** over a structure with several `&mut` fields, such as `replay` in `bald-gc-pre`, work since the same pin.
+- **Closures that capture closures** by mutable borrow, and generic functions that get a closure by value and only call it, work since
+  the same pin.
+- **Swapped results of a loop**, which Lean accepted: [see below](#swapped-values-after-a-loop).
 - **A wrong translation.** After a loop over `iter_mut()`, an `if` made Aeneas drop the
   iterator's final value. Lean rejected the result as ill-typed.
 - **Methods that return `impl Fn`**, such as those of `bald_par::ParIteratorExt`, on a type that is known at the call (fork commit b28a7185).
 - **Many conditions with `continue` or `?` in one loop**, with `labels`, and **a type that holds a `&'static [u8]`**, read through a
   shared borrow in a nested loop (fork commit 66213d81).
-- **On the fork's branch `lean-fixes`, for a pin after 66213d81:**
+- **Since the pin 4cd36cba:**
   - Vectors of mutable borrows in one function: `Vec<&mut [T]>` or a vector of structs with such a field, with `push`, `pop`,
     `mem::take` and a `for` loop that takes the vector. A tuple with a `&mut` field is still ill-typed, so use a struct.
   - `vec![..]` of shared borrows, `Option::as_deref_mut`, and `LazyCell` with a closure that changes no captured variable.
@@ -1505,25 +1522,35 @@ Its callers may pass closures that change captured variables. Four limits remain
   type-check (mostly "expected a product type"). Write a `match`, or return the values and
   let the caller store them.
 
-**Borrows as the elements of a mutable slice.** `&mut &mut T` translates, also in a loop. A write through
-`&mut [&mut [T]]` or `Vec<&mut [T]>` does not, because `index_mut` is then a generic call whose elements are mutable borrows:
+**Borrows as the elements of a mutable slice.** A function that gets `&mut [&mut [T]]` or `&mut Vec<&mut [T]>` and only writes through the
+inner borrows translates, also in loops, with `iter_mut`, `get_mut` and `?`, and in a dependency:
 
 ```rust
-pub fn put(rows: &mut [&mut [u32]], file: usize, at: usize) { rows[file][at] = 1; }
 pub fn store(rows: &mut [&mut [u32]], places: &[(usize, usize)]) {
     for &(file, at) in places { rows[file][at] = 1; }
 }
 ```
 
-- `put` fails with "Unreachable" (`abs_to_given_back` in `SymbolicToPureValues.ml`). Letting it pass is not enough: Aeneas then expects
-  `index_mut` to return a second backward function, for the lifetime inside the elements, and the models in the Lean library have
-  none. The type of a function does not say what the second one does (`swap` also moves the inner borrows), so each library function
-  would need its own model.
-- `store` fails with "Found a case of unsupported nested borrows" (`destructure_abs` in `InterpBorrows.ml`, called from
-  `loop_join_origin_with_continue_ctxs` in `InterpJoin.ml`). `src/interp` treats nested borrows in about 30 places, and upstream skips
-  its own tests of functions that take them.
+In Lean `rows` is a `Slice (Slice U32)`, and `store` returns the new one. `src/OwnNestedBorrows.ml` in the fork does this by treating
+the table as if it owned its rows (`&mut [[u32]]`). That means the same, for these reasons:
 
-Both were left on 2026-12-24. Judge them again if more code needs them. Until then, write through a private trait:
+- Rust doesn't let a function move an inner borrow out of a borrowed table, and the pass gives up on a function that swaps, replaces,
+  takes or stores one, or that passes the table to a function which might. So each place in the table holds the same borrow at the end
+  as at the start, and only the values behind the borrows can have changed.
+- The rows are mutable borrows, so no two of them overlap, and nothing else can reach them during the call.
+
+The table may also be the `Self` type of a trait, such as `Rows for [&mut [Placement]]` in `bald-layout-bin-order`, and a generic
+function may get it as `R: Rows + ?Sized`: since `R` is unsized, such a function can only change the table through the trait. A closure
+that gets rows, as in `rows.iter_mut().for_each(|row| ..)` or `par.iter_mut(rows).zip(..).for_each(..)`, becomes one on the rows
+themselves. In both cases every use of the implementation or closure has to be in a function that owns its table in this way.
+
+Calls into the standard library need an entry in the list `keeps_places` of that file: add a function only if it can't move the elements.
+`tests/lean_control/moved_borrows.rs` has a function for each forbidden case, and all of them have to be rejected.
+`tests/lean_control/written_values.rs` runs functions that write through borrows and compares the result with the evaluated
+translation. Add each new form there.
+
+Still rejected: a function that makes the table itself, for example a local array of `&mut` slices or a `Vec` filled with them, and a
+closure that captures the table. For those, write through a private trait:
 
 ```rust
 trait Rows { fn put(&mut self, file: usize, at: usize); }
@@ -1533,6 +1560,8 @@ fn walk<R: Rows + ?Sized>(rows: &mut R, places: &[(usize, usize)]) {
 ```
 
 `walk` translates, and a theorem about it can state what `put` does as a law. The implementation for `[&mut [u32]]` stays outside.
+
+A method that returns part of a slice which its struct borrows (`&mut self.items[..i]` with `items: &'a mut [T]`) is rejected too.
 
 `group` translates since the pin 3f1ae8db, but Lean rejects the result: the generated closure
 over `impl Fn(&T) -> usize` has the parameters of its type in the wrong places.
@@ -1588,8 +1617,8 @@ functions, so a theorem can state the laws that it needs and hold for every impl
 
 ### Swapped values after a loop
 
-The pin 6cd9c977 and upstream Aeneas since October 2025 can give a wrong translation that Lean accepts. If a loop updates two `&mut`
-places of the same type and its function also uses a plain value from the loop, such as a count, the two final values can be swapped:
+Before the pin 4cd36cba, and in upstream Aeneas since October 2025, a wrong translation could pass Lean. If a loop updates two `&mut`
+places of the same type and its function also uses a plain value from the loop, such as a count, the two final values could be swapped:
 
 ```rust
 fn fill(a: &mut [u64], d: &mut [u64]) -> usize {
@@ -1603,8 +1632,8 @@ fn fill(a: &mut [u64], d: &mut [u64]) -> usize {
 ```
 
 The pass that simplifies the outputs of a loop put them in one order inside the loop and in another one after it. Fork commit 4083f1ab
-builds both lists in the same order. No proof about a catalog crate was affected: all 303 entries of 24 December translate the same with the
-pin and with the pin plus this fix. `tests/lean_control/written_values.rs` in the fork runs functions that write through borrows in Rust, evaluates their
+builds both lists in the same order. No proof about a catalog crate was affected: all 303 entries of 24 December translate the same with
+6cd9c977 and with 6cd9c977 plus this fix. `tests/lean_control/written_values.rs` in the fork runs functions that write through borrows in Rust, evaluates their
 translations, and compares. Add a case there with each change that concerns mutable borrows.
 
 ### Why changes to the fork keep the meaning

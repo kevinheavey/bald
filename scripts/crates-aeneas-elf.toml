@@ -534,8 +534,6 @@ modules = { Straight = [], LinkBytes = [], StubBytes = [], LeFields = [], LinkFi
 "core.mem.maybe_uninit.MaybeUninit" = "Option T"
 "core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
 "core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref" = "fun s => if s.val.all (·.isSome) then ok (.from (s.val.filterMap id) (Nat.le_trans (List.length_filterMap_le _ _) s.property)) else fail .undef"
-"core.result.Result.Ok.constructor" = "fun x => ok (.Ok x)"
-"P.Insts.CoreOpsFunctionFnOnceTupleTResult.call_once" = ": (T → Result (core.result.Result T E)) → T → Result (core.result.Result T E) := fun f x => f x"
 "P.Insts.CoreOpsFunctionFnMutTupleTResult.call_mut" = ": (T → Result (core.result.Result T E)) → T → Result ((core.result.Result T E) × (T → Result (core.result.Result T E))) := fun f x => do let r ← f x; ok (r, f)"
 "anyhow.Error.Insts.CoreConvertFrom.from" = "fun _ => ok ()"
 "bald_error.implementation.integer_context" = "fun _ _ => ok ()"
@@ -1265,7 +1263,6 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], Loo
 "core.option.Option.Insts.CoreCmpEq.assert_fields_are_eq" = "fun _ => ok ()"
 "anyhow.Error" = "Unit"
 "bald_global_name.ShortBytes" = "Slice Std.U8"
-"core.option.Option.as_deref_mut" = "fun o => match o with | none => ok (none, fun _ => none) | some x => do let (y, back) ← opsderefDerefMutInst.deref_mut x; ok (some y, fun o => o.map back)"
 "core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
 # The new key is in the map when the entry goes back to it.
 "std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
