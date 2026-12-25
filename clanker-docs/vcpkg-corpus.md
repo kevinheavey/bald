@@ -37,7 +37,7 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
 - MSBuild names `odbccp32.lib` on every link, and that library has old copies of four objects of the C runtime
   (`guard_support.obj` and others). `link.exe` looks for what a library's member needs in that library first, and so
   takes them from `msvcrt.lib`. Bald reads libraries in LLD's order, and like LLD takes the old copies (`_wmi.pyd`,
-  libusb). The programs run the same.
+  libusb). The DLLs load and work. Kevin decided on 2026-12-25 to keep LLD's order.
 - With `/guard:cf` (Qt, ICU), `link.exe` also sets the flags for a protected table of delayed imports and for
   export suppression, and lists a few functions fewer as targets of indirect calls. LLD's table is as Bald's.
 - The PDBs of the others list functions whose code was discarded, at address 0 (`_InterlockedAdd` on ARM64). Bald's do not.
