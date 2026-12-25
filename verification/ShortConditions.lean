@@ -234,7 +234,7 @@ def titled : Bool :=
   let all := c.titles
   c.link.source.files.all fun f => f.symbols.all fun y =>
     (y.location != .common || y.kind == 1 && y.value != 0) && (y.binding == 0 || !(y.location != .undefined && (Resolved.assignedNames).contains y.name) &&
-      !["__GNU_EH_FRAME_HDR","__rel_iplt_start","__rel_iplt_end"].contains y.name && (Live.Graph.bounds y.name).all fun s => !all.contains s || Resolved.identifier s)
+      !["__GNU_EH_FRAME_HDR","__rel_iplt_start","__rel_iplt_end","__tdata_start"].contains y.name && (Live.Graph.bounds y.name).all fun s => !all.contains s || Resolved.identifier s)
 
 /-- Sections with constants that linkers merge are ordinary data without references. -/
 def flat : Bool := c.link.source.files.all fun f => f.sections.all fun s =>

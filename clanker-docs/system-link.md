@@ -984,6 +984,10 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   With `--flavor ld.lld` it does.
 - `_end`, `_edata` and `__bss_start` are the ends of the image even if an object or `--defsym` defines them, as in GNU ld.
   With `--flavor ld.lld` the definition stays.
+- [Names of the layout](../verification/SystemLinkResolve.lean) (`OutputForm.names`) win over a library that defines them too. `__start_x` and `__stop_x`
+  are then exported as protected, and `_end`, `etext` and the like as ordinary names. In a shared object of GNU ld, the names of the startup
+  tables and `__executable_start` are ordinary ones, which a library can define, and so is `__rela_iplt_start` in all that moves.
+  `__GNU_EH_FRAME_HDR` is always the linker's, as in Bald if there are unwind records.
 - A definition in a section that is not loaded counts, but no code can refer to it. One in a section with SHF_EXCLUDE does not count.
 - For GNU ld, `--dynamic-list-data` and `-Bsymbolic-functions` only look at the symbols that have a type for data, and thread-local
   names stay open to other modules if a dynamic list names others.
