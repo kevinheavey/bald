@@ -1324,6 +1324,15 @@ arbitrary = true
 cases = "OrdinaryRouteCases"
 modules = { Straight = [], OrdinaryRoute = ["options_route", "addresses_route", "link_route"] }
 
+[layout-bin-ordering]
+parallel = true
+roots = ["crate::gnu_text::sort_by_name"]
+include = ["bald_input_types::ObjectFile", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::cmp", "bald_input_types::_::eq", "bald_input_types::_::partial_cmp", "bald_input_types::_::file", "bald_input_types::_::section", "bald_input_types::_::index"]
+types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_origin.Origin", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_input_types.ComdatGroupId", "bald_input_types.SectionNameLength", "bald_input_types.CacheRecordId", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
+functions = ["bald_input_types.ObjectFile.section_name"]
+cases = "GnuTextCases"
+modules = { TextNames = ["names_exact"] }
+
 [layout-common-storage]
 roots = ["crate::pack_checked", "crate::append_block"]
 include = ["bald_arithmetic::_", "bald_input_types::GlobalId", "bald_layout_merge_types::OutputSection", "bald_address_domains::_", "bald_output_section_bits::_"]
