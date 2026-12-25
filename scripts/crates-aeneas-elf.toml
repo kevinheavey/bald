@@ -591,8 +591,8 @@ include = ["bald_layout_types::_", "bald_layout_merge_types::_", "bald_output_pr
 # The rest of `Layout`, which `of` does not read.
 arbitrary = true
 cases = "HeaderHandoverCases"
-uses = ["output-notes"]
-modules = { Straight = [], LoopRun = [], NameBytes = [], RelrOctets = [], HeaderHandover = ["handed", "fenced", "merged"] }
+uses = ["output-notes", "layout-default-addresses"]
+modules = { Straight = [], LoopRun = [], NameBytes = [], RelrOctets = [], HeaderHandover = ["handed", "fenced", "merged"], LayoutOrdinary = ["claimed"] }
 
 [layout-assign-symbols]
 seconds = 120

@@ -141,7 +141,8 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     {g : alloc.vec.Vec Given.Segment} (is : g.val = v.val.map back) {A : Addresses} {outs₂ : Slice Given.Section}
     (run : assign (σ := Unit) (over given outs) order g o = ok (.Ok A,outs₂)) (low : A.memory.val < 2^47) :
     ∃ (outs' final_ : Slice Step.Section) (finish : Std.U64) (bss : Option Std.Usize) (ss' : List Step.Section), outs₂ = over given final_ ∧
-      Loads outs outs' order o bss T v.val.length A.memory.val ss ss' ∧ Protected (ruled o bss) T order ss ss' (A.segments.val.map fun g => final (mapped g)) A.relro ∧
+      Loads outs outs' order o bss T v.val.length A.memory.val ss ss' ∧ (o.relro = false → A.relro.size.val = 0) ∧
+      Protected (ruled o bss) T order ss ss' (A.segments.val.map fun g => final (mapped g)) A.relro ∧
       FilePlaces.Placed (over filed outs') (over filed final_) order finish.val A.file.val ∧
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
@@ -262,7 +263,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   have placed := placed rfl
   have there : over filed (over unfiled outs₅) = outs₅ := over_over (fun _ => rfl) outs₅
   -- What `protected` answers.
-  have range_ : (start.val = 0 ∧ length.val = 0 ∧ (c'.relro_start = none ∨ o.relro = false)) ∨ (c'.relro_start = some start ∧
+  have range_ : (start.val = 0 ∧ length.val = 0 ∧ (c'.relro_start = none ∨ o.relro = false)) ∨ (c'.relro_start = some start ∧ o.relro = true ∧
       ((∀ a, c'.relro_start = some a → a.val ≤ c'.relro_end.val) → start.val + length.val = Mir.up c'.relro_end.val (UScalar.val (ty := .U64) o.pages.relro))) := by
     unfold «protected» at runP
     cases h : c'.relro_start with
@@ -295,7 +296,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
         first
         | obtain ⟨d,sub_,runP⟩ := bound runP
           obtain ⟨rfl,rfl⟩ : x = start ∧ d = length := by simpa using runP
-          refine ⟨rfl,fun le => ?_⟩
+          refine ⟨rfl,asked,fun le => ?_⟩
           have le := le x rfl
           obtain ⟨z,a,b,e⟩ := Straight.minus64 up x (by omega)
           rw [a] at sub_
@@ -303,7 +304,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
           omega
         | simp only [lift,bind_ok] at runP
           obtain ⟨rfl,rfl⟩ : x = start ∧ _ = length := by simpa using runP
-          refine ⟨rfl,fun le => ?_⟩
+          refine ⟨rfl,asked,fun le => ?_⟩
           have le := le x rfl
           obtain ⟨z,a,b,e⟩ := Straight.minus64 up x (by omega)
           rw [b]; omega
@@ -317,7 +318,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       obtain ⟨fl,ty,big⟩ := keeps.2 k s s' f f'
       refine ⟨(allocated_bit s').mp l,(overlay_bits s').mp ?_,by have := h.2.1; show 0 < s'.size.val; omega⟩
       rw [← h.1]; unfold LoadPlace.overlay LoadPlace.zero; rw [fl,ty]
-    rcases range_ with ⟨z,z',off⟩|⟨is,stop⟩
+    rcases range_ with ⟨z,z',off⟩|⟨is,-,stop⟩
     · refine ⟨⟨fun h => absurd z' h,fun i s s' f f' l h => ?_,fun _ _ _ _ _ _ _ _ h => absurd z' h⟩,fun h => absurd z' h⟩
       exfalso
       rcases off with off|off
@@ -348,7 +349,12 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     · exact le_trans (r.covers i s s' ⟨s',f',l⟩ f f' h).2 reach
     · obtain ⟨-,n,small,lazy_,far⟩ := r.leaves i s s' start ⟨s',f',l⟩ f f' h live is le
       exact ⟨n,small,lazy_,by show start.val + length.val ≤ _; rw [stop]; exact far⟩
-  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded,keeps,aligns_,isA ▸ near⟩,?shields,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
+  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded,keeps,aligns_,isA ▸ near⟩,?off,?shields,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
+  case off =>
+    intro no
+    rcases range_ with ⟨-,z,-⟩|⟨-,yes,-⟩
+    · exact z
+    · rw [no] at yes; cases yes
   case shields =>
     refine (congrArg (fun l => Protected (ruled o bss) T order ss ss' l ⟨start,spot,length⟩) ?_).mpr shields
     rw [vec_val,List.map_map]; rfl

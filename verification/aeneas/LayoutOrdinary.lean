@@ -1,0 +1,125 @@
+import LayoutImages
+import LayoutUse
+import OrdinaryStage
+
+/-! **The layout of an ordinary link in GNU mode:** what `bald_layout_default_order::arrange` and `bald_layout_default_addresses::assign` make of its sections, with
+the program headers of `bald_output_program_headers`, satisfies every condition of the claim about places and headers. -/
+open Aeneas Aeneas.Std Result
+open Relr.Dynamic Relr.Dynamic.Place Relr.Dynamic.Merge NameTests
+namespace LayoutOrdinary
+open LoadStage LayoutStage LayoutImages OrdinaryStage
+open LayoutPlaces (Use rooms Suits)
+open LayoutHeaders (Leads Loads)
+open SystemLink.Stages (LayoutImage Setting)
+variable {σ : Type} [bald_layout_builtin_order.Foreign σ]
+
+/-- What an ordinary link has besides `Ready`: the tests that decide about RELRO agree with what the sections are for. -/
+structure Uses (now : Bool) (o : bald_layout_default_addresses.Options) (uses : Nat → Use) (outs : Slice Step.Section) : Prop where
+  known : ∀ (k : Nat) s, outs.val[k]? = some s → loaded s → LoadPlace.overlay s = false → ∃ lazy,
+    bald_layout_builtin_step.bald_output_section_bits.HostedInputs.lazy_binding_slots s.inputs = ok lazy ∧ LayoutUse.Known now lazy o.lazy.val s (uses k)
+  suits : Suits uses (outs.val.map staged)
+  /-- A `.bss` with bytes in the file would grow in the file too. -/
+  bss : ∀ s ∈ outs.val, bytes s.name = str ".bss" → s.sh_type.val = 8
+
+/-- What the drivers pass on: the writer of the headers gets the layout that `assign` made, and the rows of the special headers are those of the image. -/
+structure Passed (q : Setting) (o : bald_layout_default_addresses.Options) (r : bald_layout_default_addresses.Relro) (l : bald_output_program_headers.ElfHeaderLayout)
+    (a : BaldStage.Addresses) (rows : List HeaderRows.Phdr) (i : LayoutImage) (lead : List (Nat × Nat)) : Prop where
+  written : Written l a rows i
+  relro : l.relro = if r.size.val = 0 then none else some ⟨r.offset,r.address,r.size⟩
+  asked : q.relro = o.relro
+  heads : 64 + 56 * i.headers.length ≤ a.headers
+  /-- `DynTlsRefines.segment` proves it for `tls_layout_in`. -/
+  own : a.block = TlsLayout.Mir.layout false (a.outputs.map TlsStage.view)
+  pointer : q.shared = false → ∀ t ∈ a.block, i.pointer = TlsLayout.Mir.threadPointer t
+  /-- The loader chooses the address of a PIE and of a library, which start at zero. -/
+  free : q.moves = true → (l.pie = true ∨ l.lld = true) ∧ ∀ g ∈ a.segments, UScalar.val (ty := .U64) g.offset = 0 → g.vaddr.val = 0
+  /-- `NoteStage.gathered` proves the two parts about notes. -/
+  notes : ∀ (k : Nat) o', a.outputs[k]? = some o' → Takes o' → 0 < o'.size.val → o'.sh_type.val = 7 → ∃ n ∈ l.note_segments.val,
+    n.address.val ≤ o'.addr.val ∧ o'.addr.val + o'.size.val ≤ n.address.val + n.size.val
+  stored : ∀ n ∈ l.note_segments.val, n.size.val ≠ 0 → Loads l n.address.val n.offset.val n.size.val
+  leads : Leads l i lead
+  stack : ∀ code, q.stack = some code → l.gnu_stack.isSome ∧ l.stack_exec = code
+  /-- A program finds its headers in memory. -/
+  table : q.shared = false → ∃ s ∈ l.segments.val, s.offset.val ≤ 64 ∧ 64 + 56 * l.phnum.val ≤ s.offset.val + s.filesz.val
+  size : rows.length = l.phnum.val
+
+theorem claimed (total : SectionKeys.Total σ)
+    {now : Bool} {link : OrderCalls.Given.Rules} (native : RankLink.Native now (OrderCalls.rules link))
+    {T : Step.Section → bald_layout_builtin_step.plain.Traits}
+    (tests : ∀ s, bald_layout_builtin_step.relro.in_relro_for s now false = ok (T s).relro ∧
+      bald_layout_builtin_step.relro.has_lazy_header s = ok (T s).lazy)
+    {outs : Slice Step.Section} {o : bald_layout_default_addresses.Options} {r : bald_layout_segments.Grouping} (R : Ready now outs o r)
+    {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.vec.Vec Std.Usize)) (inputs : F)
+    (ranks : NotePlaces.Total (inst.call_once inputs ())) (shared : Bool) (own : 4096 ∣ UScalar.val (ty := .U64) o.pages.relro)
+    {uses : Nat → Use} (U : Uses now o uses outs) :
+    ∃ (order : alloc.vec.Vec OrderCalls.Given.Id) (outs' : Slice Step.Section),
+      bald_layout_default_order.arrange (σ := Unit) inst (over OrderCalls.given outs) link 62#u16 shared inputs =
+        ok (order,over OrderCalls.given outs') ∧
+      ∀ (v : alloc.vec.Vec Seg.Segment) (g : alloc.vec.Vec DefaultCalls.Given.Segment) A outs₂,
+        bald_layout_segments.default_segments (over grouped outs') order.slice r = ok v → g.val = v.val.map DefaultCalls.back →
+        bald_layout_default_addresses.assign (σ := Unit) (over DefaultCalls.given outs') order.slice g o = ok (.Ok A,outs₂) →
+        A.memory.val < 2^47 →
+        ∃ (final_ : Slice Step.Section) (finish : Std.U64) (ss : List Step.Section),
+          outs₂ = over DefaultCalls.given final_ ∧ (∀ s ∈ ss, ∃ x ∈ outs.val, DefaultOrder.Kept now x s) ∧
+          (Plain o T ss → Threaded outs ss (A.memory.val + ((ss.map LoadCosts.hang).sum + o.word.val)) →
+          ∀ (a : BaldStage.Addresses) l rows i q lead, a.outputs = final_.val.map staged →
+            a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
+            Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val → Passed q o A.relro l a rows i lead →
+            ∀ c ∈ i.parts q (rooms uses (outs.val.map staged)) lead, c.2 = true) := by
+  obtain ⟨order,outs',run,spec⟩ := placed total native tests R inst inputs ranks shared
+  refine ⟨order,outs',run,fun v g A outs₂ groups is go low => ?_⟩
+  obtain ⟨loaded_,final_,finish,bss,ss,ss',out,-,from_,-,none_,-,-,all_⟩ := spec v g A outs₂ groups is go low
+  refine ⟨final_,finish,ss,out,from_,fun plain threaded a l rows i q lead outputs segments ends paged heads P => ?_⟩
+  obtain ⟨sited,alone,sizes,threads,covers,lodged,-,-,fenced,-,-⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨t₁,t₂,t₃⟩ := threads threaded
+  have some_ {x} (h : l.relro = some x) : A.relro.size.val ≠ 0 ∧ x = ⟨A.relro.offset,A.relro.address,A.relro.size⟩ ∧ o.relro = true := by
+    rw [P.relro] at h
+    split at h
+    · cases h
+    · rename_i z
+      refine ⟨z,(Option.some.inj h).symm,?_⟩
+      by_contra no
+      exact z (none_ (by simpa using no))
+  refine good P.written (q := q) (uses := uses) (before := outs.val.map staged) (lead := lead) {
+    sited, alone, threads := t₁, leading := t₂, discrete := t₃, heads := P.heads, suits := U.suits, own := P.own, pointer := P.pointer
+    free := P.free, notes := P.notes, leads := P.leads, stack := P.stack, table := P.table, stored := P.stored, size := P.size
+    sizes := fun k x y f f' on z => ?_
+    fence := fun x h => ?_
+    off := fun no => ?_
+    covers := fun yes => ?_
+    lodged := fun x h => ?_ }
+  · obtain ⟨s,h,rfl⟩ : ∃ s, outs.val[k]? = some s ∧ staged s = x := by simpa using f
+    exact sizes k s y h f' on fun n => z (U.bss s (List.mem_of_getElem? h) n)
+  · obtain ⟨z,rfl,yes⟩ := some_ h
+    exact fenced yes z
+  · cases e : l.relro with
+    | none => rfl
+    | some x => have := (some_ e).2.2; rw [← P.asked,no] at this; cases this
+  · have yes : o.relro = true := by rw [← P.asked]; exact yes
+    have same : range l = LayoutRelro.range A.relro := by
+      unfold range LayoutRelro.range
+      rw [P.relro]
+      split <;> rfl
+    rw [same]
+    refine covers yes own plain uses fun k s s' f kept l' own' => ?_
+    have fl : s'.flags = s.flags := by rw [kept.same]
+    have ty : s'.sh_type = s.sh_type := by rw [kept.same]
+    have nm : s'.name = s.name := by rw [kept.same]
+    have inp : s'.inputs = s.inputs := by rw [kept.same]
+    have cmd : s'.script_command = s.script_command := by rw [kept.same]
+    obtain ⟨lazy,slots,known⟩ := U.known k s f (by rw [allocated_bit,← fl,← allocated_bit]; exact l') (by
+      unfold LoadPlace.overlay LoadPlace.zero at own' ⊢; rw [← fl,← ty]; exact own')
+    have script : s.script_command = none := by
+      have p := (R.sections.plain s (List.mem_of_getElem? f) s'.rank kept.rank).linker
+      exact p
+    refine LayoutUse.fits (now := now) (lazy := lazy) (tests s') (by rw [inp]; exact slots) (cmd.trans script) own' ?_
+    cases known with
+    | still h => exact .still h
+    | early h w settled is => exact .early h (by rw [fl]; exact w) settled (by rw [fl,nm]; exact is)
+    | data h t no => exact .data h (by rw [fl]; exact t) (by rw [nm]; exact no)
+    | slots h n z le => exact .slots h n z le
+  · obtain ⟨z,rfl,yes⟩ := some_ h
+    exact lodged yes plain z
+
+#print axioms claimed
+end LayoutOrdinary

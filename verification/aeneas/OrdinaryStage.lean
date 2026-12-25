@@ -70,9 +70,9 @@ theorem placed (total : SectionKeys.Total σ)
         bald_layout_default_addresses.assign (σ := Unit) (over DefaultCalls.given outs') order.slice g o = ok (.Ok A,outs₂) →
         A.memory.val < 2^47 →
         ∃ (loaded_ final_ : Slice Step.Section) (finish : Std.U64) (bss : Option Std.Usize) (ss ss' : List Step.Section),
-          outs₂ = over DefaultCalls.given final_ ∧ LoadBody.Ordered outs' order.slice ss ∧
+          outs₂ = over DefaultCalls.given final_ ∧ LoadBody.Ordered outs' order.slice ss ∧ (∀ s ∈ ss, ∃ x ∈ outs.val, DefaultOrder.Kept now x s) ∧
           DefaultStage.Loads outs' loaded_ order.slice o bss T v.val.length A.memory.val ss ss' ∧
-          (Plain o T ss → DefaultStage.Shields (DefaultStage.ruled o bss) T ss ss' A.relro) ∧
+          (o.relro = false → A.relro.size.val = 0) ∧ (Plain o T ss → DefaultStage.Shields (DefaultStage.ruled o bss) T ss ss' A.relro) ∧
           FilePlaces.Placed (over DefaultCalls.filed loaded_) (over DefaultCalls.filed final_) order.slice finish.val A.file.val ∧
           ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
@@ -107,7 +107,7 @@ theorem placed (total : SectionKeys.Total σ)
     { row, usual, grouping := R.grouping, pages := R.pages, small := R.small, room := by omega
       whole := fun k s f _ => whole k (by rw [← len]; exact (List.getElem?_eq_some_iff.mp f).1)
       some_ := fun e => R.some_ (List.eq_nil_of_length_eq_zero (by rw [← count,e]; rfl)) }
-  obtain ⟨loaded_,last,finish,bss,ss',out,loads,protected_,filed,all_⟩ := DefaultStage.assigned ready T (fun s => by rw [R.now_]; exact tests s) groups is go low
+  obtain ⟨loaded_,last,finish,bss,ss',out,loads,off,protected_,filed,all_⟩ := DefaultStage.assigned ready T (fun s => by rw [R.now_]; exact tests s) groups is go low
   -- The section before the order that a section after it comes from.
   have back {k : Nat} {s' : Step.Section} (f : outs'.val[k]? = some s') : ∃ s, outs.val[k]? = some s ∧ DefaultOrder.Kept now s s' := by
     have lt : k < outs.val.length := by rw [← len]; exact (List.getElem?_eq_some_iff.mp f).1
@@ -251,7 +251,11 @@ theorem placed (total : SectionKeys.Total σ)
           · exact ((Bool.and_eq_true _ _).mp ((ahead relro).before m j x t lt' h f' lx own wx (.inl shut.2.2))).2
         have := plain.stored x (List.mem_of_getElem? h) kept zero
         rw [own] at this; cases this
-  refine ⟨loaded_,last,finish,bss,ss,ss',out,row,loads,fun p => (both p).1,filed,fun a outputs segments ends paged heads => ?_⟩
+  refine ⟨loaded_,last,finish,bss,ss,ss',out,row,fun s m => (by
+    obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
+    obtain ⟨n,-,g⟩ := fetch f
+    obtain ⟨x,h,kept⟩ := back g
+    exact ⟨x,List.mem_of_getElem? h,kept⟩),loads,off,fun p => (both p).1,filed,fun a outputs segments ends paged heads => ?_⟩
   obtain ⟨sited,covers,alone,runs,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
   -- There are at most 20 LOADs.
   have few : v.val.length ≤ 20 := by
