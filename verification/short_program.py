@@ -6,7 +6,6 @@ SHORT_MAIN is the program made from ShortMain.lean. Each PATH is a linker that t
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import chdir
 import ctypes
 import os
 from pathlib import Path
@@ -253,8 +252,7 @@ class Test:
 
     def words(self, *command):
         """The words that a compiler driver passes to its linker."""
-        with chdir(self.directory):
-            return driver_arguments(*command)
+        return driver_arguments(*command, cwd=self.directory)
 
     def link(self, name, linker, *command):
         """Link with a compiler driver. The Lean linker has no --trace."""

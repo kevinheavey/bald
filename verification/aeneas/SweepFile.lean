@@ -249,5 +249,56 @@ theorem sweep_exact (live : Live) (file : FileId) (sections : Std.Usize) (candid
           exact set
         · exact .inr ⟨by omega,set,dead⟩
 
+/-- What marks a global as swept: its section is a candidate without a mark, so `sweep_file` drops it. -/
+theorem sweeps_exact (live : Live) (candidates : Slice Std.U64) (s : InputSectionId) (seen now : Set Nat) (v : Views live seen now)
+    (known : bit candidates.val s.«section».val = true → Valid live s) :
+    ∃ b, sweeps live candidates s = ok b ∧ (b = true ↔ bit candidates.val s.«section».val = true ∧ place live s ∉ seen) := by
+  have wide : (UScalar.cast .Usize s.«section» : Std.Usize).val = s.«section».val := by simp
+  obtain ⟨w,div,w_is⟩ := Straight.result (Usize.div_spec (UScalar.cast .Usize s.«section») (y := 64#usize) (by decide))
+  obtain ⟨k,rem,k_is⟩ := Straight.result (Usize.rem_spec (UScalar.cast .Usize s.«section») (y := 64#usize) (by decide))
+  have w_is : w.val = s.«section».val / 64 := by rw [w_is,wide]; rfl
+  have k_is : k.val = s.«section».val % 64 := by rw [k_is,wide]; rfl
+  have low : k.val < 64 := by rw [k_is]; exact Nat.mod_lt _ (by decide)
+  have up : (1#u64 <<< k : Result Std.U64) = ok ⟨1#64 <<< k.val⟩ := by
+    change UScalar.shiftLeft 1#u64 _ = _
+    simp only [UScalar.shiftLeft,UScalarTy.numBits,low,ite_true]
+    rfl
+  have up_wraps : Std.U64.wrapping_shl 1#u64 (UScalar.cast .U32 k) = ⟨1#64 <<< k.val⟩ := by
+    have same : (UScalar.cast .U32 k : Std.U32).val = k.val := by
+      rw [UScalar.cast_val_eq]
+      exact Nat.mod_eq_of_lt (low.trans (by decide))
+    rw [Straight.shlU64By _ _ (by rw [same]; exact low),same]
+    rfl
+  unfold sweeps
+  simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok,lift,div,rem]
+  by_cases inside : w.val < candidates.val.length
+  · have at_ : candidates.val[s.«section».val / 64]? = some candidates.val[w.val] := by rw [← w_is]; exact List.getElem?_eq_getElem inside
+    obtain ⟨_,word,rfl⟩ := Straight.result (Slice.index_usize_spec candidates w inside)
+    have less : w < Slice.len candidates := by scalar_tac
+    have on : bit candidates.val s.«section».val = candidates.val[w.val].bv.getLsbD k.val := by simp only [bit,at_,Option.any_some,k_is]; rfl
+    simp only [less,ite_true,word,bind_ok,up,up_wraps]
+    by_cases set : bit candidates.val s.«section».val = true
+    · obtain ⟨alive,get,sees⟩ := LiveMark.get_sees live s (known set) seen now v
+      have some_ : (candidates.val[w.val] &&& ⟨1#64 <<< k.val⟩ != 0#u64) = true := by
+        rw [bne_iff_ne,ne_eq,LiveMark.bit_zero _ _ low,← on,set]; decide
+      refine ⟨!alive,?_,?_⟩
+      · split
+        · simp only [get,bind_ok]; cases alive <;> rfl
+        · rename_i no; exact absurd some_ no
+      · simp only [set,true_and]
+        cases alive <;> simp_all
+    · have none_ : (candidates.val[w.val] &&& ⟨1#64 <<< k.val⟩ != 0#u64) = false := by
+        rw [bne_eq_false_iff_eq,LiveMark.bit_zero _ _ low,← on]; simpa using set
+      refine ⟨false,?_,by simp [set]⟩
+      split
+      · rename_i yes; exact absurd (none_.symm.trans yes) (by decide)
+      · rfl
+  · have less : ¬ w < Slice.len candidates := by scalar_tac
+    have out : bit candidates.val s.«section».val = false := by
+      simp only [bit,← w_is,List.getElem?_eq_none (Nat.le_of_not_lt inside),Option.any_none]
+    simp only [less,ite_false]
+    exact ⟨_,rfl,by simp [out]⟩
+
 #print axioms sweep_exact
+#print axioms sweeps_exact
 end SweepFile
