@@ -17,6 +17,11 @@ Without an error, it then prints a line `unused C:theorem FILE FIRST LAST` for e
 theorem of these files that the named one uses neither directly nor through
 another one, with the lines of its declaration. With `#unused`, a file may also
 use only declarations of the files that it imports.
+
+`#returns "Gen" #models "f"` after that is about the translations `Gen` with models of foreign functions. A model can say that
+its function always fails, for one that no proved call reaches. If one reaches it after all, then a theorem about the caller
+that assumes that it returns says nothing. This prints `never FILE:THEOREM FUNCTION MODEL` for each theorem of the files whose
+statement mentions a function that fails on every path because of a model, and `partly` for one that can reach such a model.
 -/
 
 open Lean Elab Command
@@ -58,7 +63,146 @@ def forget (env : Environment) : Environment :=
   let env := Meta.sparseCasesOnCacheExt.setState (log := .unlogged) env {}
   Meta.auxLemmasExt.setState env {}
 
-syntax (name := checkFiles) "#check_files " str+ (" #unused " str*)? : command
+section Returns
+open Meta
+
+/-- The translations, the models by name, and for each constant that was looked at the model for which it always fails.
+A function that always panics by itself has the anonymous name. -/
+structure Known where
+  translated : NameSet
+  models : NameSet
+  seen : NameMap (Option Name) := {}
+
+abbrev M := StateT Known MetaM
+
+/-- The field of an instance that a method call names. -/
+def field? (e : Expr) : MetaM (Option Expr) := do
+  let e := e.headBeta
+  let get (struct : Expr) (i : Nat) (rest : Array Expr) : MetaM (Option Expr) := do
+    let s ← whnf struct
+    let .const c _ := s.getAppFn | return none
+    let some (.ctorInfo info) := (← getEnv).find? c | return none
+    let some value := s.getAppArgs[info.numParams + i]? | return none
+    return some (value.beta rest)
+  match e.getAppFn with
+  | .proj _ i s => get s i e.getAppArgs
+  | .const c _ =>
+    let some info ← getProjectionFnInfo? c | return none
+    let args := e.getAppArgs
+    let some s := args[info.numParams]? | return none
+    get s info.i (args.extract (info.numParams + 1) args.size)
+  | _ => return none
+
+/-- The first model among the reasons, if there is one for each branch. -/
+def every (found : Array (Option Name)) : Option Name :=
+  if found.isEmpty || found.any (·.isNone) then none else
+    some ((found.filterMap id |>.find? (!·.isAnonymous)).getD .anonymous)
+
+mutual
+/-- Why this computation never returns a value. -/
+partial def fails (e : Expr) : M (Option Name) := do
+  let e := e.consumeMData.headBeta
+  match e with
+  | .lam .. => lambdaTelescope e fun _ b => fails b
+  | .letE _ _ v b _ => fails (b.instantiate1 v)
+  | _ =>
+  let args := e.getAppArgs
+  let at_ (i : Nat) : M (Option Name) := match args[i]? with
+    | some a => fails a
+    | none => return none
+  if let .const c _ := e.getAppFn then
+    match c with
+    | `Aeneas.Std.Result.fail | `Aeneas.Std.Result.div => return some .anonymous
+    | `Bind.bind => return (← at_ 4) <|> (← at_ 5)
+    | `Aeneas.Std.bind => return (← at_ 2) <|> (← at_ 3)
+    | `Aeneas.Std.uncurry => return ← at_ 3
+    | `Aeneas.Std.loop => return ← at_ 2
+    | `ite | `dite => return every #[← at_ 3,← at_ 4]
+    | _ => pure ()
+    if let some m ← matchMatcherApp? e (alsoCasesOn := true) then
+      return every (← m.alts.mapM fails)
+  if let some value ← field? e then return ← fails value
+  if let .const c _ := e.getAppFn then if (← get).translated.contains c then return ← never c
+  return none
+
+/-- The same for a function of a translation. -/
+partial def never (c : Name) : M (Option Name) := do
+  if let some known := (← get).seen.find? c then return known
+  modify fun s => { s with seen := s.seen.insert c none }
+  let some info := (← getEnv).find? c | return none
+  let some value := info.value? | return none
+  let value ← if value.getUsedConstants.any (`Lean.Order).isPrefixOf then
+      match ← getUnfoldEqnFor? c (nonRec := true) with
+      | some eqn => pure <| (← forallTelescope (← getConstInfo eqn).type fun xs t => do
+          let some (_,_,r) := t.eq? | return value
+          mkLambdaFVars xs r)
+      | none => pure value
+    else pure value
+  let mut why ← try fails value catch _ => pure none
+  if why.isSome && (← get).models.contains c then why := some c
+  modify fun s => { s with seen := s.seen.insert c why }
+  return why
+end
+
+/-- The constants of `home` that a statement rests on, through the definitions of the proofs. -/
+partial def mentions (env : Environment) (translated : NameSet) (home : NameSet) (type : Expr) : NameSet := Id.run do
+  let mut seen : NameSet := {}
+  let mut todo := type.getUsedConstants
+  while !todo.isEmpty do
+    let n := todo.back!
+    todo := todo.pop
+    if seen.contains n || !(translated.contains n || home.contains n) then continue
+    seen := seen.insert n
+    if translated.contains n then continue
+    match env.find? n with
+    | some (.inductInfo i) =>
+      todo := todo ++ i.type.getUsedConstants
+      for c in i.ctors do if let some info := env.find? c then todo := todo ++ info.type.getUsedConstants
+    | some (.defnInfo d) => todo := todo ++ d.type.getUsedConstants ++ d.value.getUsedConstants
+    | _ => pure ()
+  return seen
+
+/-- The models with which one of these functions can fail, on some path. This also follows the instances and closures that it hands on. -/
+partial def reached (env : Environment) (translated stop : NameSet) (from_ : Name) : NameSet := Id.run do
+  let mut seen : NameSet := {}
+  let mut found : NameSet := {}
+  let mut todo := #[from_]
+  while !todo.isEmpty do
+    let n := todo.back!
+    todo := todo.pop
+    if seen.contains n || !translated.contains n then continue
+    seen := seen.insert n
+    if stop.contains n then found := found.insert n else
+      if let some value := (env.find? n).bind (·.value?) then todo := todo ++ value.getUsedConstants
+  return found
+
+/-- Print the theorems of `proofs` that mention a function of `translated` which never returns because of one of these models. -/
+def reportReturns (translated : Array Name) (proofs : Array (Name × Name)) (items : Array String) : MetaM Unit := do
+  let env ← getEnv
+  let items := NameSet.ofArray (items.map String.toName)
+  -- The first part of a name is the namespace of the translated crate.
+  let models := translated.filter fun n => items.contains (n.components.drop 1 |>.foldl (· ++ ·) .anonymous)
+  let isTranslated := NameSet.ofArray translated
+  let mut known : Known := { translated := isTranslated, models := NameSet.ofArray models }
+  let mut bad : NameMap Name := {}
+  for n in translated do
+    if n.isInternalDetail || !(env.find? n matches some (.defnInfo _)) then continue
+    let (why, next) ← (never n).run known
+    known := next
+    if let some m := why then unless m.isAnonymous do bad := bad.insert n m
+  -- Nothing calls a hash function: the models of hash maps are lists.
+  let stop := NameSet.ofArray <| models.filter fun m => bad.contains m && !(m.toString.splitOn "Hash").length > 1 && !(m.toString.splitOn "Fmt").length > 1
+  let home := NameSet.ofArray (proofs.map (·.1))
+  for (n, file) in proofs do
+    let some (.thmInfo t) := env.find? n | continue
+    if n.isInternalDetail then continue
+    for f in mentions env isTranslated home t.type do
+      if let some m := bad.find? f then IO.println s!"never {file}:{privateToUserName n} {f} {m}"
+      else for m in reached env isTranslated stop f do IO.println s!"partly {file}:{privateToUserName n} {f} {m}"
+
+end Returns
+
+syntax (name := checkFiles) "#check_files " str+ (" #unused " str*)? (" #returns " str+ " #models " str+)? : command
 
 @[command_elab checkFiles]
 def elabCheckFiles : CommandElab := fun stx => do
@@ -115,5 +259,12 @@ def elabCheckFiles : CommandElab := fun stx => do
       | throwError "expected one theorem {spec}"
     for (m, first, last) in ← unusedBy env home own root do
       IO.println s!"unused {spec} {m} {first} {last}"
+  unless stx[3].isNone do
+    let generated := NameSet.ofArray ((strings stx[3][1]).map String.toName)
+    let mut translated := own.filterMap fun (n, file) => if generated.contains file then some n else none
+    for name in generated do
+      if let some i := env.getModuleIdx? name then translated := translated ++ env.header.moduleData[i]!.constNames
+    let proofs := own.filter fun (_, file) => !generated.contains file
+    liftTermElabM <| reportReturns translated proofs (strings stx[3][3])
 
 end
