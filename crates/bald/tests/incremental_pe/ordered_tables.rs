@@ -173,3 +173,39 @@ fn losing_the_last_thread_local_leaves_no_empty_section() {
         assert_eq!(image.windows(8).any(|name| name == b".tls\0\0\0\0"), !held.is_empty(), "{generation}");
     }
 }
+
+/// Windows loads no image whose sections leave pages between them. A TLS
+/// template that loses pages keeps its last one, zeroed, until a full link.
+#[test]
+fn a_shrinking_tls_template_leaves_no_gap_before_the_next_section() {
+    skip_unless!(tools());
+    for section in [".tls$", ".tls"] {
+        let t = P::new();
+        let target = "x86_64-pc-windows-msvc";
+        let entry = t.cc_target(target, "entry.s", ".text\n.globl entry\nentry: ret\n.data\n.quad entry\n");
+        for (step, size) in [9000, 100, 5000, 200, 9000].into_iter().enumerate() {
+            let source = format!(".section {section},\"dw\"\n.globl v\nv: .fill {size},1,{}\n", step + 1);
+            let edited = t.cc_target(target, "edited.s", &source);
+            let output = link_retained(&t, &[&entry, &edited], false);
+            let log = stderr(&output);
+            assert!(output.status.success(), "{section} {step}: {log}");
+            assert!(step == 0 || log.contains("patch-link"), "{section} {step}: {log}");
+            let image = std::fs::read(t.path("warm.exe")).unwrap();
+            let word = |at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap()) as usize;
+            let header = word(0x3c);
+            let sections = (word(header + 6) & 0xffff, header + 24 + (word(header + 20) & 0xffff));
+            let extents: Vec<_> =
+                (0..sections.0).map(|i| sections.1 + i * 40).map(|at| (word(at + 12), word(at + 8))).collect();
+            for pair in extents.windows(2) {
+                assert_eq!(
+                    (pair[0].0 + pair[0].1).next_multiple_of(0x1000),
+                    pair[1].0,
+                    "{section} {step}: {extents:x?}"
+                );
+            }
+            let template = pe_section_bytes(&t.path("warm.exe"), b".tls");
+            let expected: Vec<_> = (0..template.len()).map(|at| if at < size { step as u8 + 1 } else { 0 }).collect();
+            assert!(template.len() >= size && template == expected, "{section} {step}");
+        }
+    }
+}
