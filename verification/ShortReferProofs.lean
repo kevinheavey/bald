@@ -48,8 +48,10 @@ structure Usable (x : Inputs) (f i : Nat) : Prop where
   /-- COMMON storage is for data. -/
   data : ∀ p < x.size, ∀ j < x[p]!.symbols.size, x[p]!.symbols[j]!.bind ≠ 0 → x[p]!.symbols[j]!.common = true → x[p]!.symbols[j]!.kind = 1
 
+variable [Tag]
 variable {x : Inputs} {es : List SystemLink.Entered} {c : Case}
 
+omit [Tag] in
 theorem common_strength {s : Symbol} {p : Nat} (two : strength x p s = 2) : s.common = true ∧ s.same = none := by
   unfold strength at two
   repeat' split at two

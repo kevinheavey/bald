@@ -31,6 +31,16 @@ structure SameObject (o : Object) (f : ObjectFile) : Prop where
   relocs : ∀ (n : Nat) (s : Section), o.sections[n]? = some s → s.loaded = true →
     o.relocs[n]! = f.sections[n]!.relocs.toList.map fun r => ⟨s.source r.offset,r.code,r.symbol,r.addend⟩
 
+/-- What else has to hold for an object and its file, such as that a file of the command has its name. The choice of files keeps it. -/
+class Tag where
+  tag : Object → ObjectFile → Prop
+
+structure Labelled [Tag] (o : Object) (f : ObjectFile) : Prop extends SameObject o f where
+  tag : Tag.tag o f
+
+variable [Tag]
+
+omit [Tag] in
 theorem letters_eq {s t : String} : letters s = letters t ↔ s = t := ⟨SystemLink.letters_injective,fun h => h ▸ rfl⟩
 
 /-- How strong a definition of a file is, if `lost` are its sections in the copies of COMDAT groups that are left out. -/
@@ -38,10 +48,12 @@ def strong (lost : Nat → Bool) (s : Symbol) : Nat :=
   if s.same.isSome then 4 else if s.bind = 0 ∨ s.place = 0 then 0 else if s.common then 2
   else if !s.absolute ∧ lost s.place then 0 else if s.bind = 2 then 1 else 3
 
+omit [Tag] in
 theorem strength_strong (x : Inputs) (o : Nat) (s : Symbol) : strength x o s = strong (dropped x o) s := rfl
 
 variable {o : Object} {f : ObjectFile}
 
+omit [Tag] in
 /-- One row: it is a definition for both or for neither, with the same strength. -/
 theorem SameObject.row (h : SameObject o f) {lost : HashSet Nat} {gone : Nat → Bool} (same : ∀ n, lost.contains n = gone n) {i : Nat} {s : Symbol}
     (at_ : o.symbols[i]? = some s) (ne : i ≠ 0) : let y := f.symbols[i]!
@@ -71,6 +83,7 @@ theorem SameObject.row (h : SameObject o f) {lost : HashSet Nat} {gone : Nat →
       · simp [g,p,c,a,← bind,weak,Claim.rank]
       · simp [g,p,c,a,← bind,zero,weak,beq_eq_false_iff_ne.mpr weak,Claim.rank]
 
+omit [Tag] in
 /-- What a file offers under a name are its definitions of that name, with the same strength. -/
 theorem SameObject.offers (h : SameObject o f) {lost : HashSet Nat} {gone : Nat → Bool} (same : ∀ n, lost.contains n = gone n) (n : String) (k : Nat) (some_ : k ≠ 0) :
     (∃ a ∈ (f.summary lost).offers, a.name = n ∧ a.claim.rank = k) ↔ ∃ s ∈ o.symbols, s.name = letters n ∧ strong gone s = k := by
@@ -104,6 +117,7 @@ theorem SameObject.offers (h : SameObject o f) {lost : HashSet Nat} {gone : Nat 
     simp only [List.mem_singleton]
     exact letters_eq.mp (name.symm.trans spelt.symm)
 
+omit [Tag] in
 /-- What a file needs are its undefined names, unless the reference is weak. -/
 theorem SameObject.asks (h : SameObject o f) (lost : HashSet Nat) (n : String) :
     (∃ d ∈ (f.summary lost).demands, d.name = n ∧ d.pulls = true) ↔
@@ -140,7 +154,7 @@ theorem SameObject.asks (h : SameObject o f) (lost : HashSet Nat) (n : String) :
 /-- The files that the short rules have loaded are those that entered the Lean linker's link, in the same order. -/
 structure Like (x : Inputs) (es : List Entered) : Prop where
   size : x.size = es.length
-  each : ∀ i < x.size, ∃ f lost, es[i]? = some (.object f f lost) ∧ SameObject x[i]! f ∧ ∀ n, lost.contains n = dropped x i n
+  each : ∀ i < x.size, ∃ f lost, es[i]? = some (.object f f lost) ∧ Labelled x[i]! f ∧ ∀ n, lost.contains n = dropped x i n
 
 variable {x : Inputs} {es : List Entered}
 
@@ -316,8 +330,9 @@ theorem tentative_iff (h : Like x es) (q : Asked asked base needs) {m : Bool} {n
 
 /-- A candidate of the Lean linker for the same file. -/
 structure Fits (m : Candidate) (c : SystemLink.Candidate) : Prop where
-  shape : ∃ f, c = .object f m.2 (f.summary {}) ∧ SameObject m.1 f
+  shape : ∃ f, c = .object f m.2 (f.summary {}) ∧ Labelled m.1 f
 
+omit [Tag] in
 /-- Before it is loaded, a file offers each of its global definitions. -/
 theorem SameObject.offer_each (h : SameObject o f) (P : Offer Claim → Prop) :
     (∃ a ∈ (f.summary {}).offers, P a) ↔ ∃ (i : Nat) (s : Symbol), o.symbols[i]? = some s ∧ i ≠ 0 ∧ s.bind ≠ 0 ∧ s.place ≠ 0 ∧
@@ -399,12 +414,13 @@ theorem wanted_iff {c : Choosing} (h : Like x es) (q : Asked asked base needs) (
 
 /-! ## Loading a file -/
 
+omit [Tag] in
 theorem tidy_x86 {f : ObjectFile} (m : f.machine = .x86) : SystemLink.Tidy.run f = .ok f := by
   unfold SystemLink.Tidy.run
   simp only [m]
   rfl
 
-theorem Like.push (h : Like x es) {o : Object} {f : ObjectFile} {lost : HashSet Nat} (same : SameObject o f)
+theorem Like.push (h : Like x es) {o : Object} {f : ObjectFile} {lost : HashSet Nat} (same : Labelled o f)
     (gone : ∀ n, n ∈ lost ↔ Choosing.Lost (fun s => ∃ e ∈ es, s ∈ e.signatures) f.comdats n) :
     Like (x.push o) (es ++ [.object f f lost]) := by
   have before : ∀ i < x.size, (x.push o)[i]! = x[i]! := fun i lt => by
@@ -493,6 +509,7 @@ theorem Like.objects (like : Like x es) : (es.filterMap Entered.object?).length 
 /-- Without libraries, the files have the numbers in which they came. -/
 def Numbered (c : Choosing) : Prop := ∀ i f, c.order[i+1]? = some (.object f) → f = i
 
+omit [Tag] in
 theorem load_numbered {c c' : Choosing} {base : Summary Claim} {needs : List Demand} {es : List Entered} (past : c.History base needs es) (size : c.files.size = es.length)
     (h : Numbered c) {f : ObjectFile} {always : Bool} {s : Summary Claim} (ok : c.load (.object f always s) = .ok c') : Numbered c' := by
   unfold Choosing.load at ok
@@ -561,6 +578,7 @@ theorem pass_stands (q : Asked asked base needs) {ds rest : List SystemLink.Cand
       obtain ⟨a,b⟩ := ih ⟨es,like,past,numbered⟩ more
       exact ⟨a,.cons fits b⟩
 
+omit [Tag] in
 theorem pass_shorter (x : Inputs) : ∀ ms : Pool, (pass asked x ms).2.length ≤ ms.length
   | [] => Nat.le_refl _
   | m::ms => by
@@ -569,6 +587,7 @@ theorem pass_shorter (x : Inputs) : ∀ ms : Pool, (pass asked x ms).2.length �
     · exact Nat.le_succ_of_le (pass_shorter _ ms)
     · exact Nat.succ_le_succ (pass_shorter _ ms)
 
+omit [Tag] in
 /-- A pass that loads nothing changes nothing. -/
 theorem pass_still (x : Inputs) : ∀ ms : Pool, ms.length ≤ (pass asked x ms).2.length → pass asked x ms = (x,ms)
   | [], _ => rfl
@@ -582,10 +601,12 @@ theorem pass_still (x : Inputs) : ∀ ms : Pool, ms.length ≤ (pass asked x ms)
       simp only [List.length_cons,Nat.add_le_add_iff_right] at le
       rw [pass_still x ms le]
 
+omit [Tag] in
 theorem often_succ (n : Nat) (f : α → α) (a : α) : often (n+1) f a = often n f (f a) := by
   unfold often
   rw [List.range_succ_eq_map,List.foldl_cons,List.foldl_map]
 
+omit [Tag] in
 theorem often_still {f : α → α} {a : α} (h : f a = a) : ∀ n, often n f a = a
   | 0 => rfl
   | n+1 => by rw [often_succ,h,often_still h n]
@@ -629,12 +650,14 @@ theorem turn_stands (q : Asked asked base needs) {c c' : Choosing} {ds rest : Li
       obtain ⟨u,v⟩ := ih a more
       exact ⟨u,.cons b v⟩
 
+omit [Tag] in
 theorem often_shorter (p : Pool) : ∀ (n : Nat) (x : Inputs), (often n (fun s : Search => pass asked s.1 s.2) (x,p)).2.length ≤ p.length := by
   intro n
   induction n generalizing p with
   | zero => intro x; exact Nat.le_refl _
   | succ n ih => intro x; rw [often_succ]; exact Nat.le_trans (ih _ _) (pass_shorter x p)
 
+omit [Tag] in
 theorem often_kept (p : Pool) : ∀ (n : Nat) (x : Inputs), p.length ≤ (often n (fun s : Search => pass asked s.1 s.2) (x,p)).2.length →
     often n (fun s : Search => pass asked s.1 s.2) (x,p) = (x,p) := by
   intro n
@@ -651,6 +674,7 @@ theorem often_kept (p : Pool) : ∀ (n : Nat) (x : Inputs), p.length ≤ (often 
 /-- The number of files that are left. -/
 def left (g : Group) : Nat := (g.map List.length).sum
 
+omit [Tag] in
 theorem turn_shorter : ∀ (g : Group) (x : Inputs), left (turn asked x g).2 ≤ left g
   | [], _ => Nat.le_refl _
   | p::g, x => by
@@ -660,6 +684,7 @@ theorem turn_shorter : ∀ (g : Group) (x : Inputs), left (turn asked x g).2 ≤
     simp only [turn,List.map_cons,List.sum_cons]
     exact Nat.add_le_add a b
 
+omit [Tag] in
 theorem turn_still : ∀ (g : Group) (x : Inputs), left g ≤ left (turn asked x g).2 → turn asked x g = (x,g)
   | [], _, _ => rfl
   | p::g, x, le => by
@@ -720,9 +745,9 @@ theorem select_stands (q : Asked asked base needs) {gs : List Group} {ds : List 
 mutual
 /-- An input of the Lean linker and the group that stands for it. -/
 inductive SameInput : Group → SystemLink.Input → Prop
-  | object {o : Object} {f : ObjectFile} : SameObject o f → SameInput [[(o,true)]] (.object f)
+  | object {o : Object} {f : ObjectFile} : Labelled o f → SameInput [[(o,true)]] (.object f)
   | archive {p : Pool} {ms : Array ObjectFile} {whole : Bool} :
-      Choosing.Pairs (fun (m : Candidate) f => m.2 = whole ∧ SameObject m.1 f) p ms.toList → SameInput [p] (.archive ms whole)
+      Choosing.Pairs (fun (m : Candidate) f => m.2 = whole ∧ Labelled m.1 f) p ms.toList → SameInput [p] (.archive ms whole)
   | group {g : Group} {items : List SystemLink.Input} : Items g items → SameInput g (.group items)
 /-- The pools of a group's items, one after the other. -/
 inductive Items : Group → List SystemLink.Input → Prop
@@ -730,6 +755,7 @@ inductive Items : Group → List SystemLink.Input → Prop
   | cons {g h : Group} {i : SystemLink.Input} {items : List SystemLink.Input} : SameInput g i → Items h items → Items (g++h) (i::items)
 end
 
+omit [Tag] in
 theorem pairs_append {r : α → β → Prop} {as cs : List α} {bs ds : List β} (h : Choosing.Pairs r as bs) (k : Choosing.Pairs r cs ds) :
     Choosing.Pairs r (as++cs) (bs++ds) := by
   induction h with
@@ -758,7 +784,7 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
     {out : SystemLink.Resolved × Option SystemLink.Scripted.Source} (ok : SystemLink.Resolved.run r inputs = .ok out) :
     let x := select #[] asked gs
     ∃ c es, c.History r.base r.needs es ∧ Numbered c ∧ out = r.finish (r.collect c) ∧ Like x es ∧
-      c.files.size = x.size ∧ (∀ i < x.size, SameObject x[i]! c.files[i]!) ∧ c.multiple = r.multiple := by
+      c.files.size = x.size ∧ (∀ i < x.size, Labelled x[i]! c.files[i]!) ∧ c.multiple = r.multiple := by
   simp only [SystemLink.Resolved.run,SystemLink.Request.choose,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
   obtain ⟨_,⟨b,start,t,needed,c,ran,rfl⟩,rfl⟩ := ok
   obtain ⟨past,_,_⟩ := SystemLink.Request.begin_history start
@@ -781,9 +807,9 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
     simp only [List.length_nil] at one
     omega
   obtain ⟨es,like,done,numbered⟩ := select_stands (x := #[]) q all ⟨[],⟨rfl,fun i lt => absurd lt (Nat.not_lt_zero i)⟩,past,first past⟩ ran
-  have files : c.files.size = (select #[] asked gs).size ∧ ∀ i < (select #[] asked gs).size, SameObject (select #[] asked gs)[i]! c.files[i]! := by
+  have files : c.files.size = (select #[] asked gs).size ∧ ∀ i < (select #[] asked gs).size, Labelled (select #[] asked gs)[i]! c.files[i]! := by
     have all : ∀ {es : List Entered} {x : Inputs}, Like x es → (es.filterMap Entered.object?).length = x.size ∧
-        ∀ i < x.size, ∃ f, ((es.filterMap Entered.object?).map (·.2.1))[i]? = some f ∧ SameObject x[i]! f := fun {es x} h => by
+        ∀ i < x.size, ∃ f, ((es.filterMap Entered.object?).map (·.2.1))[i]? = some f ∧ Labelled x[i]! f := fun {es x} h => by
       have only : ∀ e ∈ es, (Entered.object? e).isSome = true := fun e he => by
         obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem he
         obtain ⟨f,l,at_,_⟩ := h.each i (by have := h.size; omega)

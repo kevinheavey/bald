@@ -606,7 +606,7 @@ def random_object(rng, name, names):
 
 def part_select(test, d):
     """Random commands load the same files in the same order as GNU ld, whose trace names them."""
-    rng, compared, members, early = random.Random(5), 0, 0, 0
+    rng, compared, members, early, alike = random.Random(5), 0, 0, 0, 0
     names = [f"n{i}" for i in range(9)]
     (d / "start.s").write_text(".globl _start\n_start: .long n0, n1\n")
     run("gcc", "-c", "start.s", cwd=d)
@@ -646,8 +646,15 @@ def part_select(test, d):
             early += 1
         assert ours == theirs, (words, ours, theirs, p.stderr)
         compared, members = compared+1, members+len(theirs)
+        if test.agree:
+            # `asked_correct` needs that the Lean linker reads the command alike. The names here can be missing, and some have two definitions.
+            answer = run(test.agree, "-static", *words, "-o", "out", cwd=d, ok=False).stdout
+            assert answer == "alike\n" or answer.startswith("unknown") and ("undefined reference" in answer or "multiple definition" in answer), (words, answer)
+            alike += answer == "alike\n"
     assert early <= 3, early
     print(f"  {compared} random commands select the same {members} files in the same order as GNU ld, {early} of them only if it searches a group twice")
+    if test.agree:
+        print(f"  the Lean linker reads {alike} of them alike, and refuses the others")
 
 
 def part_threads(test, d):
@@ -671,6 +678,8 @@ def part_proved(test, d):
             ("c", ["gcc", "-static", "first.o", "second.o"], 224, damaged), ("gc", ["gcc", "-static", "-Wl,--gc-sections", "first.o", "second.o"], 224, None),
             ("table", ["g++", "-static", "-Wl,--eh-frame-hdr", "main.o"], 0, unwinding), ("bare", ["gcc", "-static", "-nostdlib", "-Wl,--build-id=none", "bare.o"], 40, None)):
         words = test.words(*command)
+        if test.agree:
+            assert run(test.agree, *words, cwd=d, ok=False).stdout == "alike\n", command
         for linker in test.linkers:
             # LLD takes the members of libstdc++ in another order.
             if (name, linker) == ("table", "lld"):
@@ -683,8 +692,19 @@ def part_proved(test, d):
                 paths[-1].write_bytes(b)
             good, *bad = run(test.proved, ",".join(map(str, paths)), *words, cwd=d, ok=False).stdout.splitlines()
             assert good == f"correct {path}", good
-            assert len(bad) == len(paths)-1 and not any(line.startswith("correct ") for line in bad), bad
-            print(f"  {path.name}: accepted, and {len(bad)} copies with a fault are not")
+            assert len(bad) == len(paths)-1 and all(line.startswith(("wrong ", "no answer ")) for line in bad), bad
+            print(f"  {path.name}: correct, and none of {len(bad)} copies with a fault is")
+    # The script says the same with one line and its exit status.
+    script = Path(__file__).resolve().parent.parent / "scripts" / "check-linked-program.py"
+    command = ["gcc", "-static", "first.o", "second.o", "-o"]
+    run("gcc", *command[1:], "good", cwd=d)
+    late = bytearray((d / "good").read_bytes())
+    late[24:32] = struct.pack("<Q", struct.unpack_from("<Q", late, 24)[0]+4)
+    (d / "late").write_bytes(late)
+    for words, status, answer in (("--driver", *command, "good"), 0, "correct "), (("--driver", *command, "late"), 2, "no answer late: no places found: "), \
+            (("--driver", "gcc", "-static-pie", "first.o", "second.o", "-o", "good"), 2, "no answer "), (("-static", "absent.o", "-o", "good"), 2, "no answer "):
+        p = run(script, "--checker", test.proved, *words, cwd=d, ok=False)
+        assert p.returncode == status and p.stdout.startswith(answer) and p.stdout.count("\n") == 1, (words, p.returncode, p.stdout)
 
 
 PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "threads": part_threads, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "table": part_table, "proved": part_proved}
@@ -698,6 +718,7 @@ def main():
     parser.add_argument("main", type=Path)
     parser.add_argument("--linker", action="append", required=True, metavar="NAME=PATH")
     parser.add_argument("--proved", type=Path, help="the compiled ShortVerdictMain")
+    parser.add_argument("--agree", type=Path, help="the compiled ShortAgreeMain")
     parser.add_argument("--part", action="append", choices=parts, help="run only this part")
     args = parser.parse_args()
     linkers = dict(x.split("=", 1) for x in args.linker)
@@ -710,7 +731,7 @@ def main():
             run("gcc", *flags, "first.c", "second.c", "bare.s", cwd=d)
             run("g++", *flags, "main.cc", cwd=d)
             test = Test(args.main.resolve(), linkers, d)
-            test.proved = args.proved and args.proved.resolve()
+            test.proved, test.agree = args.proved and args.proved.resolve(), args.agree and args.agree.resolve()
             parts[part](test, d)
             print(f"{part}: right for {', '.join(linkers)}", flush=True)
 
