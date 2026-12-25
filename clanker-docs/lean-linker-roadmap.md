@@ -2593,7 +2593,8 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   and version number in one link (`SymbolPlaces`, `SymbolNames`, `SymbolVersions`) is still to be joined with this.
 
 **Next**
-- About Bald: each version number that a symbol asks for has a record, packed relocations come with GLIBC_ABI_DT_RELR, and symbol 0 is local. `TablesClaim` asks for these.
+- About Bald: only a symbol that the file defines has one of the file's own versions, packed relocations come with GLIBC_ABI_DT_RELR, and symbol 0 is local. `TablesClaim` asks for these.
+  That each version number has a record is proved (`WantedVersions.numbers_recorded`).
 - The remaining parts of `.dynsym`'s rows: LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
 - The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). In links with few symbols, names that
   share bytes stay readable (`CompactNames`). In links with many, `name_in_parallel` gives the same table (`ParallelNames`).

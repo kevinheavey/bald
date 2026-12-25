@@ -295,6 +295,137 @@ theorem read_right {b : ByteArray} {ss : List Mapping.Segment} {tags : List (Nat
   · rintro w r t rfl rfl rfl needs owns
     exact ⟨needed_right is r needs loaded libraries solid,defined_right own keys r owns named owned only_⟩
 
+section
+variable {script : Option (bald_version_script.VersionScript (σ := σ))} {base : Slice Std.U8} {explicit : DefinedVersions.Versions} {undeclared : Bool}
+
+omit [Calls σ] in
+/-- The number of a node is that of the file, or belongs to a version. -/
+theorem node_belongs {table : List Std.U8} {out : versions.Definitions} (is : Defined script base explicit undeclared table out) :
+    ∀ (i : Nat) v, out.node_versions.val[i]? = some v → v = 1#u16 ∨ ∃ text, Named script explicit undeclared text ∧ Belongs out.records.val table v text := by
+  intro i
+  induction i using Nat.strongRecOn with
+  | _ i ih =>
+    intro v at_
+    cases script_ : script with
+    | none => rw [is.bare script_] at at_; cases at_
+    | some s =>
+      obtain ⟨long,each⟩ := is.nodes s script_
+      have lt := (List.getElem?_eq_some_iff.1 at_).1
+      have at_n := List.getElem?_eq_getElem (show i < s.nodes.val.length by omega)
+      have stands := each i _ v at_n at_
+      cases name_ : DefinedVersions.nameOf s.nodes.val[i] with
+      | some text =>
+        rw [name_] at stands
+        exact .inr ⟨text,.inl ⟨s,_,rfl,List.mem_of_getElem? at_n,name_⟩,stands⟩
+      | none =>
+        rw [name_] at stands
+        change v = _ at stands
+        cases d_ : s.default_node with
+        | none => rw [d_] at stands; exact .inl stands
+        | some d =>
+          rw [d_] at stands
+          simp only [Option.bind_some] at stands
+          cases w_ : (out.node_versions.val.take i)[d.val]? with
+          | none => rw [w_] at stands; exact .inl stands
+          | some w =>
+            rw [w_] at stands
+            obtain rfl : v = w := stands
+            rw [List.getElem?_take] at w_
+            split at w_
+            · rename_i less
+              have := ih d.val less v w_
+              rwa [script_] at this
+            · cases w_
+
+/-- Each number in the table of the symbols is 0 or 1, or has a record: that of a library's version or of one of the file's own. A mark for hidden versions
+is no part of the number. -/
+theorem numbers_recorded {table own_table : List Std.U8} {dsos : Slice (bald_dynamic.SharedObject (σ := σ))} {s : symbols.Symbols (σ := σ)} {inputs : versions.RequirementInputs}
+    {out : versions.Requirements} (is : Versioned table dsos s inputs out) (own : Defined script base explicit undeclared own_table s.definitions)
+    {versions : List (Nat × List Nat × List Nat)} {optional : List Nat} {mine : List (Nat × List Nat)} (loaded : Loaded dsos.val s inputs table out versions optional)
+    (owned : LoadedVersions.Owned mine s.definitions.records.val own_table) (solid : ∀ a, Asks dsos.val s inputs a → Solid a.2)
+    (plain : ∀ text, Named script explicit undeclared text → Solid text) (ties : ∀ p ∈ explicit.entries, 0#u8 ∉ p.2.1.val) {i : Nat} {n : Std.U16} (at_ : out.symbols.val[i]? = some n) :
+    n.val % 0x8000 ≤ 1 ∨ (versions.lookup (n.val % 0x8000)).isSome ∨ (mine.lookup (n.val % 0x8000)).isSome := by
+  have some_ : ¬SymbolVersions.Bare inputs out := fun bare => by rw [is.bare bare] at at_; cases at_
+  have library : ∀ d v, Solid v → Finds table dsos.val out.needed.val n d v → (versions.lookup (n.val % 0x8000)).isSome := by
+    rintro d v solid_ finds
+    have found := loaded.found n d v
+    obtain ⟨need,hn,q,hq,same,tells,l,at_l,name_⟩ := finds
+    have small := (is.single need hn q hq).2.1
+    rw [show n.val % 0x8000 = n.val by rw [← same]; omega,found l solid_ ⟨need,hn,q,hq,same,tells,l,at_l,name_⟩ at_l]; rfl
+  have belongs : ∀ v text, Solid text → Belongs s.definitions.records.val own_table v text →
+      ∀ default : Bool, n = (if default then v else v ||| 32768#u16) → (mine.lookup (n.val % 0x8000)).isSome := by
+    intro v text named here default n_
+    have found := owned.1 v text named here
+    obtain ⟨k,d,at_d,-,num,-⟩ := here
+    have := (List.getElem?_eq_some_iff.1 at_d).1
+    have := own.few
+    have low : n.val % 0x8000 = v.val := by
+      rw [n_]
+      cases default with
+      | true => simp only [ite_true]; omega
+      | false =>
+        simp only [Bool.false_eq_true,ite_false]
+        rw [LoadedVersions.hidden_val v (by omega)]; omega
+    rw [low,found]; rfl
+  obtain ⟨first,long⟩ := is.rows some_
+  cases i with
+  | zero =>
+    obtain rfl := Option.some.inj (at_.symm.trans first)
+    exact .inl (by decide)
+  | succ i =>
+    have lt := (List.getElem?_eq_some_iff.1 at_).1
+    by_cases inside : i < inputs.dynsyms.val.length
+    · have at_g := List.getElem?_eq_getElem inside
+      generalize inputs.dynsyms.val[i] = g at at_g
+      by_cases given : ∃ d v, Provided s g d v
+      · obtain ⟨d,v,here⟩ := given
+        obtain ⟨m,at_m,-,finds,-⟩ := is.provided i g d v at_g here
+        obtain rfl := Option.some.inj (at_.symm.trans at_m)
+        exact .inr (.inl (library d v (solid (d,v) (.inl ⟨g,List.mem_of_getElem? at_g,here⟩)) finds))
+      · have n_ := Option.some.inj (at_.symm.trans (is.own i g at_g (fun d v h => given ⟨d,v,h⟩) some_))
+        split at n_
+        · rw [n_]; exact .inl (by decide)
+        unfold ProvidedVersions.ownNumber at n_
+        cases look_ : MapLooks.look s.definitions.explicit_versions g with
+        | some v =>
+          rw [look_] at n_
+          obtain rfl : n = v := n_
+          obtain ⟨text,default,mem,bound_⟩ := own.explicit_ g n look_
+          unfold DefinedVersions.Bound at bound_
+          split at bound_
+          · rw [bound_.2]; exact .inl (by decide)
+          · obtain ⟨m,here,n_⟩ := bound_
+            have solid_ : Solid (alloc.vec.Vec.deref text) := by
+              have := ties _ mem
+              unfold Solid alloc.vec.Vec.deref
+              rwa [Slice.from_val]
+            exact .inr (.inr (belongs m _ solid_ here default n_))
+        | none =>
+          rw [look_] at n_
+          simp only [Option.getD_none] at n_
+          cases node_ : ((s.nodes.nodes.val[g.val]?).filter (· ≠ core.num.U32.MAX)).bind fun n => s.definitions.node_versions.val[n.val]? with
+          | none => rw [node_] at n_; rw [n_]; exact .inl (by decide)
+          | some v =>
+            rw [node_] at n_
+            obtain rfl : n = v := n_
+            obtain ⟨k,-,at_k⟩ := Option.bind_eq_some_iff.1 node_
+            rcases node_belongs own _ _ at_k with one | ⟨text,named,here⟩
+            · rw [one]; exact .inl (by decide)
+            · exact .inr (.inr (belongs n text (plain _ named) here true rfl))
+    · obtain ⟨k,rfl⟩ : ∃ k, i = inputs.dynsyms.val.length + k := ⟨i - inputs.dynsyms.val.length,by omega⟩
+      have at_o := List.getElem?_eq_getElem (show k < inputs.aliases.versions.val.length by omega)
+      generalize inputs.aliases.versions.val[k] = o at at_o
+      obtain ⟨m,at_m,right⟩ := is.copied k o at_o (.inl some_)
+      rw [show 1 + inputs.dynsyms.val.length + k = inputs.dynsyms.val.length + k + 1 by omega] at at_m
+      obtain rfl := Option.some.inj (at_.symm.trans at_m)
+      cases asked_ : heeded dsos.val inputs.lld o with
+      | none => rw [asked_] at right; rw [show n = 1#u16 from right]; exact .inl (by decide)
+      | some a =>
+        rw [asked_] at right
+        exact .inr (.inl (library a.1 a.2 (solid a (.inr ⟨o,List.mem_of_getElem? at_o,asked_⟩)) right.2.1))
+end
+
+#print axioms numbers_recorded
 #print axioms needed_right
 #print axioms defined_right
 #print axioms read_right

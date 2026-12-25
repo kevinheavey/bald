@@ -130,6 +130,8 @@ structure Defined (script : Option (bald_version_script.VersionScript (σ := σ)
   /-- A node of the script leads to the record with its name. One without a name leads to that of the default node, or to the file. -/
   nodes : ∀ s, script = some s → out.node_versions.val.length = s.nodes.val.length ∧
     ∀ (i : Nat) n v, s.nodes.val[i]? = some n → out.node_versions.val[i]? = some v → Stands out.records.val table id s.default_node (out.node_versions.val.take i) (nameOf n) v
+  /-- Without a script there are no nodes. -/
+  bare : script = none → out.node_versions.val = []
   /-- A symbol that `.symver` binds leads to the record with the name of its version. The symbol `foo@` has the version of the file, and is hidden. -/
   explicit_ : ∀ g v, look out.explicit_versions g = some v → ∃ text default, (g,(text,default)) ∈ explicit.entries ∧ Bound out.records.val table text default v
   /-- If undeclared versions are defined, every name gets a record. -/
@@ -481,21 +483,21 @@ theorem definitions_right (table : alloc.vec.Vec Std.U8) (script : Option (bald_
       (∀ s, script = some s → nodes.val.length = s.nodes.val.length ∧
         ∀ (i : Nat) n v, s.nodes.val[i]? = some n → nodes.val[i]? = some v → Stands has.records.val table1.val id s.default_node (nodes.val.take i) (nameOf n) v) →
       (undeclared = true → ∀ p ∈ explicit.entries, p.2.1.val ≠ [] → (look has.numbers (alloc.vec.Vec.deref p.2.1)).isSome) →
-      (∀ m, (look has.numbers m).isSome → Named script explicit undeclared m) →
+      (∀ m, (look has.numbers m).isSome → Named script explicit undeclared m) → (script = none → nodes.val = []) →
       Gives (do
         let numbers ← versions.explicit_numbers has explicit
         ok (core.result.Result.Ok (E := anyhow.Error) (⟨exports,has.records,nodes,numbers⟩ : versions.Definitions),table1))
         fun r => ∀ out, r.1 = .Ok out → table.val <+: r.2.val ∧ out.exports = exports ∧ Defined script text explicit undeclared r.2.val out := by
-    intro has table1 nodes known grown headed stands all named
+    intro has table1 nodes known grown headed stands all named bare
     refine Gives.step fun m ran => Gives.ret fun out eq => ?_
     obtain rfl := core.result.Result.Ok.inj eq
     obtain ⟨right,every⟩ := numbers_right known explicit _ ran
-    exact ⟨grown,rfl,known.numbered,known.few,headed,fun i d at_ => (known.each i d at_).imp_right fun ⟨n,mem,reads⟩ => ⟨n,reads,named n mem⟩,stands,right,fun u g t d h some_ => every g t d h some_ (all u _ h some_)⟩
+    exact ⟨grown,rfl,known.numbered,known.few,headed,fun i d at_ => (known.each i d at_).imp_right fun ⟨n,mem,reads⟩ => ⟨n,reads,named n mem⟩,stands,bare,right,fun u g t d h some_ => every g t d h some_ (all u _ h some_)⟩
   have finish : ∀ (has : own.Own Text) (table1 : alloc.vec.Vec Std.U8) (nodes : alloc.vec.Vec Std.U16), Known id has table1.val → table.val <+: table1.val →
       (has.records.val ≠ [] → Headed has table1.val text) →
       (∀ s, script = some s → nodes.val.length = s.nodes.val.length ∧
         ∀ (i : Nat) n v, s.nodes.val[i]? = some n → nodes.val[i]? = some v → Stands has.records.val table1.val id s.default_node (nodes.val.take i) (nameOf n) v) →
-      (∀ m, (look has.numbers m).isSome → ∃ s n, script = some s ∧ n ∈ s.nodes.val ∧ nameOf n = some m) →
+      (∀ m, (look has.numbers m).isSome → ∃ s n, script = some s ∧ n ∈ s.nodes.val ∧ nameOf n = some m) → (script = none → nodes.val = []) →
       Gives (if undeclared = true then do
           let (r,has2,table2) ← versions.define_undeclared_versions table1 base explicit has
           let cf ← core.result.Result.Insts.CoreOpsTry.branch r
@@ -510,16 +512,16 @@ theorem definitions_right (table : alloc.vec.Vec Std.U8) (script : Option (bald_
           let numbers ← versions.explicit_numbers has explicit
           ok (core.result.Result.Ok (⟨exports,has.records,nodes,numbers⟩ : versions.Definitions),table1))
         fun r => ∀ out, r.1 = .Ok out → table.val <+: r.2.val ∧ out.exports = exports ∧ Defined script text explicit undeclared r.2.val out := by
-    intro has table1 nodes known grown headed stands named
+    intro has table1 nodes known grown headed stands named bare
     split
     · refine Gives.step fun ⟨r,has2,table2⟩ ran => passed (fun u good => ?_) fun e _ => Gives.step fun r2 err => Gives.ret fun j h => absurd h (failed _ _ err j)
       obtain ⟨known2,keeps,headed2,all,among⟩ := undeclared_ table1 base text spelled explicit known headed _ ran u good
-      refine last has2 table2 nodes known2 (grown.trans keeps.grown) headed2 (fun s h => ⟨(stands s h).1,fun i n v a b => ((stands s h).2 i n v a b).kept keeps⟩) (fun _ => all) fun m h => ?_
+      refine last has2 table2 nodes known2 (grown.trans keeps.grown) headed2 (fun s h => ⟨(stands s h).1,fun i n v a b => ((stands s h).2 i n v a b).kept keeps⟩) (fun _ => all) (fun m h => ?_) bare
       rcases among m h with h | h
       · exact .inr ⟨by assumption,h⟩
       · exact .inl (named m h)
     · rename_i no
-      exact last has table1 nodes known grown headed stands (fun yes => absurd yes no) fun m h => .inl (named m h)
+      exact last has table1 nodes known grown headed stands (fun yes => absurd yes no) (fun m h => .inl (named m h)) bare
   unfold versions.build_definitions
   refine Gives.step fun has make => ?_
   obtain rfl : (⟨alloc.vec.Vec.new _,⟨[]⟩⟩ : own.Own Text) = has := by
@@ -527,11 +529,11 @@ theorem definitions_right (table : alloc.vec.Vec Std.U8) (script : Option (bald_
   cases script with
   | none =>
     exact finish _ table (alloc.vec.Vec.new _) ⟨fun i d h => by simp at h,fun n v h => by simp [look] at h,by simp,fun i d h => by simp at h⟩ List.prefix_rfl (fun h => absurd rfl h)
-      (fun s h => by cases h) fun m h => by simp [look] at h
+      (fun s h => by cases h) (fun m h => by simp [look] at h) fun _ => rfl
   | some script =>
     refine Gives.step fun ⟨r,has1,table1⟩ ran => passed (fun nodes good => ?_) fun e _ => Gives.step fun r2 err => Gives.ret fun j h => absurd h (failed _ _ err j)
     obtain ⟨known,grown,headed,long,stands,named⟩ := scripted table script base text spelled _ rfl _ ran nodes good
-    refine finish has1 table1 nodes known grown headed (fun s h => ?_) fun m h => (let ⟨n,a,b⟩ := named m h; ⟨script,n,rfl,a,b⟩)
+    refine finish has1 table1 nodes known grown headed (fun s h => ?_) (fun m h => (let ⟨n,a,b⟩ := named m h; ⟨script,n,rfl,a,b⟩)) fun h => by cases h
     obtain rfl := Option.some.inj h
     exact ⟨long,stands⟩
 

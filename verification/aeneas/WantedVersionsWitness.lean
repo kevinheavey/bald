@@ -141,7 +141,7 @@ theorem holds (par : bald_par.Par) : Gives (versions.build_requirements par tabl
     have hit_ : hit p ⟨1,0,0,b.size,b.size⟩ = true := by simp [hit,limit]; omega
     simp [ss,mapRange,hit_,well,translate,limit]; omega
   have none_ : DefinedVersions.Defined (σ := World) none version ⟨[]⟩ false r.2.val ⟨.from [] (by simp),.from [] (by simp),.from [] (by simp),⟨[]⟩⟩ :=
-    ⟨by simp,by simp,by simp,by simp,by simp,by simp [MapLooks.look],by simp⟩
+    ⟨by simp,by simp,by simp,by simp,by simp,fun _ => rfl,by simp [MapLooks.look],by simp⟩
   have nobody : ∀ text, ¬DefinedVersions.Named (σ := World) none ⟨[]⟩ false text := by simp [DefinedVersions.Named]
   obtain ⟨versions,optional,mine,run,loaded,-,both⟩ := WantedVersions.read_right (first := 0) (strings := 0)
     (tags := [(5,0),(0x6ffffffe,r.2.val.length),(0x6fffffff,out.needed.val.length)]) is

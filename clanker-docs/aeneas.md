@@ -1394,7 +1394,7 @@ The suite replaced 379 Kani harnesses:
   A symbol that `.symver` binds has this version, hidden for `foo@V` (`explicit_tag`), and one that a named node of the script exports has the node's version (`node_tag`).
   The texts in the link must have no NUL, and no library may have 65,536 versions, which `needs_size` checks.
 - [WantedVersions](../verification/aeneas/WantedVersions.lean): the conditions "needed versions" and "defined versions" of `TablesClaim` hold for these tables (`read_right`),
-  if the versions in `Wanted` are those of Bald's symbols and copied variables. It assumes that no two libraries have the same name, that a GNU link has one glibc, and that a map has one entry for a key.
+  if the versions in `Wanted` are those of Bald's symbols and copied variables. Each number in the table of the symbols is 0 or 1 or has a record (`numbers_recorded`). It assumes that no two libraries have the same name, that a GNU link has one glibc, and that a map has one entry for a key.
   [WantedVersionsWitness](../verification/aeneas/WantedVersionsWitness.lean) has a file for which all assumptions hold together.
 - The parser's state after any options in any order:
   [OrderRequests](../verification/aeneas/OrderRequests.lean) (symbol order files and call graphs),
