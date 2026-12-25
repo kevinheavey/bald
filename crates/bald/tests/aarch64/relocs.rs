@@ -502,11 +502,14 @@ fn local_dynamic_code_reaches_a_page_aligned_block() {
     let t = A::new();
     let linkers = both_linkers(&t);
     for align in [64, 4096, 65536] {
+        // LLVM 22 puts the relocations of `.reloc` after all others, so the
+        // call, which must follow its address's, is written that way too.
         // No thread pointer is set up: compare the block with local-exec's.
         let source = format!(
             ".section .tdata,\"awT\",%progbits\n.balign {align}\nv: .word 7\n.text\n.globl _start\n\
              _start: .reloc ., R_AARCH64_TLSLD_ADR_PAGE21, v\n adrp x0, 0\n\
-             .reloc ., R_AARCH64_TLSLD_ADD_LO12_NC, v\n add x0, x0, #0\n bl __tls_get_addr\n nop\n\
+             .reloc ., R_AARCH64_TLSLD_ADD_LO12_NC, v\n add x0, x0, #0\n\
+             .reloc ., R_AARCH64_CALL26, __tls_get_addr\n bl 0\n nop\n\
              add x0, x0, :dtprel_hi12:v\n add x0, x0, :dtprel_lo12_nc:v\n mrs x1, tpidr_el0\n\
              add x1, x1, :tprel_hi12:v\n add x1, x1, :tprel_lo12_nc:v\n cmp x0, x1\n cset x0, ne\n\
              mov x8, #93\n svc #0\n"

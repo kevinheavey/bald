@@ -174,6 +174,8 @@ structure Job where
   inputs : List ScriptSource.Item := []
   dirs : List String := []
   sysroot : String := ""
+  /-- LLD's `--chroot`: what stands in front of the absolute path of each file that the link reads. -/
+  chroot : String := ""
   /-- Whether -l also searches the directories of the installed system. -/
   systemDirs : Bool := true
   /-- Where the image goes. GNU ld names the base version of a shared
@@ -224,8 +226,9 @@ def standardDirs (machine : SystemLink.Machine) : List String :=
 /-- The machine that -m names, or else the one of these programs. -/
 def Job.wanted (j : Job) : SystemLink.Machine := (j.machine.bind SystemLink.Machine.ofCode).getD .x86
 
+/-- LLD has no directories of its own. Those of this system are not the ones of a link below another root. -/
 def Job.searchDirs (j : Job) : List String :=
-  (j.dirs ++ if j.systemDirs then standardDirs j.wanted else []).map (ScriptSource.rooted j.sysroot)
+  (j.dirs ++ if j.systemDirs && j.chroot.isEmpty then standardDirs j.wanted else []).map (ScriptSource.rooted j.sysroot)
 
 /-- The last of these options that was present. -/
 def Job.last (j : Job) (names : List String) : Option String := j.given.reverse.find? names.contains

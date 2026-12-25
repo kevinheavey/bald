@@ -91,11 +91,11 @@ Reports retain digests and diagnostics. Temporary snapshots disappear after
 the check. The miniature integration test below exercises the same gate
 with synthetic pins and supplies no benchmark coverage.
 
-The [corpus workflow](../.github/workflows/validator-corpus.yml) runs on
-a dedicated Linux x86-64 runner labeled `bald-validator-corpus`. Set
-the repository variable `BALD_VALIDATOR_CORPUS` to the prepared, read-only
-`bench` directory on that runner to enable its weekly schedule. Dispatch
-manually only on main. Provide the Rust build dependencies, Python 3.11
+The [corpus workflow](../.github/workflows/validator-corpus.yml) has no
+schedule. Dispatch it on main. It runs on a dedicated Linux x86-64 runner
+labeled `bald-validator-corpus`. Set the repository variable
+`BALD_VALIDATOR_CORPUS` to the prepared, read-only `bench` directory on that
+runner. Provide the Rust build dependencies, Python 3.11
 or newer, GNU time and writable temporary space for the largest workload,
 its output and the sealed copy. The workflow retains the JSON report
 including completed rows on interruption. An unconfigured or skipped

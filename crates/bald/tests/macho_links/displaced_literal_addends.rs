@@ -1,6 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_incremental::PATCHES_MACHO;
 use bald_test_support_macho::image::{read_at_vmaddr, section, segments};
 use bald_test_support_macho::macho::{Md, sym_addr};
 use std::path::{Path, PathBuf};
@@ -76,7 +77,7 @@ fn edited_implicit_addends_invalidate_retained_liveness() {
         t.cc("pointer.s", &pointer_source(8));
         let (image, stats) = link_with(&t, &object, true, extra);
         assert_eq!(pointer_target(&image), b"def\0", "{stats}");
-        assert_eq!(stats.contains("patch-link"), patched, "{stats}");
+        assert_eq!(stats.contains("patch-link"), patched && PATCHES_MACHO, "{stats}");
         let (fresh, _) = link_with(&t, &object, false, extra);
         if !patched {
             let same = std::fs::read(&image).unwrap() == std::fs::read(fresh).unwrap();

@@ -41,6 +41,25 @@ no difference. This follows from the type `CoreLink.Snapshot`: whatever it compu
 fails when it needs a file of which nothing is known. In this statement, paths are compared by
 their spelling, apart from `.` and repeated slashes, so an `INCLUDE` cycle through a symbolic link is not seen as one.
 
+## Links from `--reproduce`
+
+LLD's `--reproduce` writes an archive with the inputs and a `response.txt`, which starts with `--chroot .`. The names in it are
+relative, but a linker script in the archive, such as glibc's `libc.so`, still has absolute ones. So in LLD's mode, the checkers put
+the directory after `--chroot` in front of each absolute path that they read, as LLD does (`readFile`):
+
+- This holds for objects, archives, libraries and scripts, and for the files of `--version-script` and `--dynamic-list`. The last `--chroot` counts, wherever it stands.
+- It does not hold for looking a name up. LLD looks for `-lx` in an absolute `-L` directory without the root, and then reads
+  the file below the root. Bald looks below the root too.
+- `..` is not resolved first. Bald stops at the root instead.
+- The directories of this system, such as `/usr/lib`, are not searched.
+- The name of a file has the root in it, also where a program needs a library without DT_SONAME.
+
+GNU ld has no such option, so it is an error in its mode.
+
+The recorder refuses some options that LLD writes as two words there, such as `--hash-style gnu`, so use `LinkReferenceCompare` for
+these links. [The test](../verification/link_reference_capture.py) does, with files that are only right below the root. So does
+[the LLVM part](../scripts/upstream-elf/llvm.py) of the upstream programs.
+
 ## The JSON record
 
 `--json` prints the fields that [the scripts](../scripts/validator-corpus.py) read.
@@ -62,7 +81,7 @@ the Lean linker does its own search, and fails if the two differ on a name that 
 ## Limits
 
 - `-r` and other machines are unsupported.
-- `--chroot` is unsupported, and so are `INCLUDE` and `ASSERT` in a script found by `-l`.
+- `INCLUDE` and `ASSERT` in a script found by `-l` are unsupported.
 - Each output of an incremental link is compared with a new link of its current inputs. A function that Bald moved
   may leave [a jump at its old address](system-link.md#moved-functions).
 

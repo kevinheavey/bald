@@ -263,16 +263,16 @@ fn check(object: &bald_coff::CoffObject<'_>, expected: &Expected) {
     assert_eq!(object.symbols.len(), records);
     let mut defined = 0;
     for wanted in &expected.symbols {
-        let symbol = &object.symbols[wanted.index];
-        assert_eq!(object.symbol_name(symbol), wanted.name);
+        let symbol = object.symbols.at(wanted.index);
+        assert_eq!(object.symbol_name(&symbol), wanted.name);
         let found = (symbol.value, symbol.section_number, symbol.sym_type, symbol.storage_class);
         assert_eq!(found, (wanted.value, wanted.section, wanted.kind, wanted.class));
         assert_eq!(usize::from(symbol.aux_count), wanted.aux.len());
         let aux = object.first_aux_record(wanted.index).map(|record| &record[..18]);
         assert_eq!(aux, wanted.aux.first().map(|record| &record[..]));
         // Auxiliary records are no symbols.
-        for padding in &object.symbols[wanted.index + 1..][..wanted.aux.len()] {
-            assert_eq!((padding.name_len, padding.storage_class, padding.section_number), (0, 0, 0));
+        for padding in (wanted.index + 1..).take(wanted.aux.len()).map(|at| object.symbols.at(at)) {
+            assert_eq!((padding.name_raw, padding.storage_class, padding.section_number), ([0; 8], 0, 0));
         }
         defined += usize::from(wanted.class == EXTERNAL && wanted.section > 0);
     }

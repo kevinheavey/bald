@@ -330,8 +330,10 @@ fn an_unusable_reexport_override_is_an_ordinary_warning() {
     bald_test_support_host_tools::skip_unless!(have_arm64_clang(), "skipping: ARM64 clang unavailable");
     let t = Md::new();
     let object = t.cc("main.c", "int selected(void); int main(void) { return selected(); }");
-    let install = t.path("libnested.dylib");
-    let install = install.display();
+    // -dylib_file splits at the first colon, which a Windows path has early,
+    // so the library is found below -syslibroot instead.
+    let install = "/example/libnested.dylib";
+    std::fs::create_dir(t.path("example")).unwrap();
     let stub = |name: &str, exports: &str| {
         format!(
             "--- !tapi-tbd-v3\narchs: [ arm64 ]\nplatform: macosx\ninstall-name: {name}\nexports:\n  - archs: [ arm64 ]\n    {exports}\n...\n"
@@ -339,13 +341,15 @@ fn an_unusable_reexport_override_is_an_ordinary_warning() {
     };
     let umbrella = t.path("umbrella.tbd");
     std::fs::write(&umbrella, stub("/example/libumbrella.dylib", &format!("re-exports: [ '{install}' ]"))).unwrap();
-    std::fs::write(t.path("libnested.tbd"), stub(&install.to_string(), "symbols: [ _selected ]")).unwrap();
+    std::fs::write(t.path("example/libnested.tbd"), stub(install, "symbols: [ _selected ]")).unwrap();
     let link = |extra: &[&str]| {
         let output = bald_test_support_macho::macho::link_command()
             .env("BALD_CACHE", t.path("cache"))
             .arg("-o")
             .arg(t.path("out"))
             .args([&object, &umbrella])
+            .arg("-syslibroot")
+            .arg(t.path(""))
             .arg("-dylib_file")
             .arg(format!("{install}:{}", t.path("missing").display()))
             .args(extra)

@@ -4,6 +4,7 @@ use bald_test_support_base::elf_core::default_cache_dir;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
+use bald_test_support_incremental::working_directory;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -327,9 +328,7 @@ fn wasm_save_temps_cannot_replace_a_report() {
 #[test]
 fn wasm_dependency_file_tracks_thin_archive_members_and_replays() {
     let temp = tempfile::tempdir().unwrap();
-    // A relative output's cache is named after the working directory, which
-    // the system reports without the symbolic link in macOS's temporary path.
-    let dir = &temp.path().canonicalize().unwrap();
+    let dir = &working_directory(temp.path());
     compile(dir, "z-entry", "int helper(void); int f(void) { return helper(); }", &[]);
     compile(dir, "a-member", "int helper(void) { return 42; }", &[]);
     assert!(
@@ -376,7 +375,8 @@ fn wasm_dependency_file_tracks_thin_archive_members_and_replays() {
     let cache_collision =
         run_with_cache(None, &[&format!("--dependency-file={}", cache_side.display()), "-o", "default.wasm"]);
     assert!(!cache_collision.status.success());
-    assert!(String::from_utf8_lossy(&cache_collision.stderr).contains("BALD_CACHE namespace conflicts"));
+    let stderr = String::from_utf8_lossy(&cache_collision.stderr);
+    assert!(stderr.contains("BALD_CACHE namespace conflicts"), "{stderr}");
 
     std::fs::create_dir(dir.join("directory.wasm")).unwrap();
     let failed_link = run(&["--dependency-file=out.d", "-o", "directory.wasm"]);
