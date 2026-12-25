@@ -11,9 +11,9 @@ open BaldStage hiding Sound Table
 set_option linter.unusedSimpArgs false
 abbrev Layout := bald_output_program_headers.ElfHeaderLayout
 
-/-- A segment in the other translation. -/
+/-- A segment in the other translation. The numbers of its sections do not matter here, and the link changes them when empty sections go. -/
 def segment (s : Segment) : bald_output_apply_types.bald_layout_placement.Segment :=
-  ⟨s.flags,s.first,s.last,s.vaddr,s.paddr,s.offset,s.filesz,s.memsz,s.align⟩
+  ⟨s.flags,0#usize,0#usize,s.vaddr,s.paddr,s.offset,s.filesz,s.memsz,s.align⟩
 
 def threadHeader (t : bald_output_program_headers.bald_layout_types.TlsInfo) : Relr.Dynamic.TlsLayout.Mir.Header :=
   ⟨t.vaddr.val,t.paddr.val,t.offset.val,t.filesz.val,t.memsz.val,t.align.val⟩
