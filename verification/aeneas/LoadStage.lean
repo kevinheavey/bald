@@ -104,6 +104,18 @@ def Starts (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section → 
   c.relro_start = none → ∀ x, c'.relro_start = some x → ∃ (k : Nat) (s s' : Step.Section), ss[k]? = some s ∧ ss'[k]? = some s' ∧ Lives (staged s') ∧
     x = s'.addr ∧ LoadPlace.Guarded rules (T s) ∧ ∀ (j : Nat) (t : Step.Section), j < k → ss[j]? = some t → loaded t → ¬LoadBody.shielded rules T t
 
+/-- What RELRO protects lies in one LOAD: from the first section that it protects, at least in part, to a later one with memory, all sections have
+the same permissions, and no zero-filled one comes before another. -/
+def Sealed (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (ss : List Step.Section) : Prop :=
+  ∀ (i j : Nat) s t, i < j → ss[i]? = some s → ss[j]? = some t → loaded t → LoadPlace.Guarded rules (T s) → LoadBody.shielded rules T t →
+    ∀ k, i ≤ k → k ≤ j → ∃ x, ss[k]? = some x ∧ BaldStage.access x.flags.val = BaldStage.access s.flags.val ∧ SectionLoads.zeroTail (grouped x) = false
+
+/-- The RELRO range covers all that it should, and ends on a page before the first section that stays writable. -/
+def Protects (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (order : Slice LoadBody.Id)
+    (ss ss' : List Step.Section) (c c' : bald_layout_builtin_step.plain.Cursor) : Prop :=
+  c.relro_start = none → RelroRange.OneRun rules T order ss (fun k => ∃ s, ss[k]? = some s ∧ loaded s) → Sealed rules T ss →
+    RelroRange.Ranged rules T ss ss' (fun k => ∃ s, ss'[k]? = some s ∧ loaded s) false c'
+
 /-- Only the section that GNU ld pads changes its size. -/
 def Padded (rules : bald_layout_builtin_step.plain.Rules) (order : Slice LoadBody.Id) (ss ss' : List Step.Section) : Prop :=
   ∀ (i : Nat) (s s' : Step.Section), ss[i]? = some s → ss'[i]? = some s' → ¬LoadBody.grows rules order i → s'.size = s.size
@@ -472,7 +484,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       (res = .Ok () → c'.address.val < 2^47 → ∀ (w : alloc.vec.Vec Seg.Segment) lead,
         Lead rules base c.offset lead → w.val = lead ++ segs'.val.map closed →
         ∃ v₂ finish ss', bald_layout_segments.omit_empty_loads w (over grouped outs') order c'.offset headers = ok (v₂,finish) ∧
-          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Padded rules order ss ss' ∧ Near rules T order ss ss' v.val.length c.address.val c'.address.val ∧
+          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Protects rules T order ss ss' c c' ∧ Padded rules order ss ss' ∧ Near rules T order ss ss' v.val.length c.address.val c'.address.val ∧
           ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
             Laid (ss.map staged) (ss'.map staged) a c.offset.val ∧ Ends rules T ss ss' a ∧
               (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧
@@ -570,6 +582,20 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       rw [Std.U64.max_eq]
       have : c'.offset.val < 2^64 := by simpa using this
       omega)
+  -- The last section of a LOAD has memory, so those before it have too.
+  have owned {k : Nat} (h : LoadLayout.Covered (v.val.map opened) (v.val.map opened).length k) : ∃ s, ss[k]? = some s ∧ loaded s := by
+    obtain ⟨n,g,-,at_,-,hi⟩ := h
+    obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? at_)
+    obtain ⟨x,-,-,there,live⟩ := (loads.each g₀ mem).1.ends
+    obtain ⟨z,q,rfl⟩ : ∃ z, ss[g₀.last.val]? = some z ∧ grouped z = x := by simpa using there
+    have hi : k < g₀.last.val + 1 := hi
+    obtain ⟨s,f₀⟩ : ∃ s, ss[k]? = some s := ⟨_,List.getElem?_eq_getElem (by have := (List.getElem?_eq_some_iff.mp q).1; omega)⟩
+    refine ⟨s,f₀,?_⟩
+    by_cases e : k = g₀.last.val
+    · subst e
+      obtain rfl := Option.some.inj (q.symm.trans f₀)
+      exact live
+    · exact u.front k _ s z (by omega) f₀ q live
   have starts_ : Starts rules T ss ss' c c' := by
     intro none_ x is
     obtain ⟨_,began⟩ := L.starts
@@ -580,18 +606,47 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       obtain ⟨u',h'⟩ : ∃ u', ss'[j]? = some u' :=
         ⟨_,List.getElem?_eq_getElem (by rw [len]; exact (List.getElem?_eq_some_iff.mp h).1)⟩
       exact covered h' ((alive h h').mpr l)
-    -- The last section of the LOAD has memory, so those before it have too.
-    obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? at_)
-    obtain ⟨x,-,-,there,live⟩ := (loads.each g₀ mem).1.ends
-    obtain ⟨z,q,rfl⟩ : ∃ z, ss[g₀.last.val]? = some z ∧ grouped z = x := by simpa using there
-    obtain ⟨s,f₀,-⟩ := kinds k t f
-    refine (alive f₀ f).mpr ?_
-    have hi : k < g₀.last.val + 1 := hi
-    by_cases e : k = g₀.last.val
-    · subst e
-      obtain rfl := Option.some.inj (q.symm.trans f₀)
-      exact live
-    · exact u.front k _ s z (by omega) f₀ q live
+    obtain ⟨s,f₀,l⟩ := owned ⟨n,g,lt,at_,lo,hi⟩
+    exact (alive f₀ f).mpr l
+  have protects_ : Protects rules T order ss ss' c c' := by
+    intro none_ one sealed
+    have r := L.range none_ (one.mono fun i h => owned h) (fun m n g h i j s t lt gm hn wi wj f f' guard mark => by
+      -- Otherwise both sections would be in one LOAD.
+      have back {n : Nat} {g : Step.Segment} (f : (v.val.map opened)[n]? = some g) : ∃ x, v.val[n]? = some x ∧ g = opened x := by
+        rw [List.getElem?_map,Option.map_eq_some_iff] at f
+        obtain ⟨x,p,q⟩ := f
+        exact ⟨x,p,q.symm⟩
+      have later {p q : Nat} {x y : Seg.Segment} (lt : p < q) (f : v.val[p]? = some x) (f' : v.val[q]? = some y) : x.last.val < y.first.val := by
+        obtain ⟨a,rfl⟩ := List.getElem?_eq_some_iff.mp f
+        obtain ⟨b,rfl⟩ := List.getElem?_eq_some_iff.mp f'
+        exact List.pairwise_iff_getElem.mp loads.order p q a b lt
+      have size := (List.getElem?_eq_some_iff.mp hn).1
+      obtain ⟨t₀,q₀,l⟩ := owned ⟨n,h,size,hn,wj⟩
+      obtain rfl := Option.some.inj (f'.symm.trans q₀)
+      obtain ⟨g₀,gv,rfl⟩ := back gm
+      obtain ⟨h₀,hv,rfl⟩ := back hn
+      have between := later lt gv hv
+      have wi : g₀.first.val ≤ i ∧ i < g₀.last.val + 1 := wi
+      have wj : h₀.first.val ≤ j ∧ j < h₀.last.val + 1 := wj
+      have run_ := sealed i j s t (by omega) f f' l guard mark
+      obtain ⟨e,me,a',b'⟩ := loads.run (p := SectionLoads.perm (grouped s)) (show i ≤ j by omega)
+        (by have := (List.getElem?_eq_some_iff.mp f').1; simpa using this) fun k a' b' => by
+          obtain ⟨x,q,same,tail⟩ := run_ k a' b'
+          refine ⟨grouped x,by simp [q],?_,?_,tail⟩
+          · by_cases z : k = j
+            · subst z; obtain rfl := Option.some.inj (q.symm.trans f'); exact l
+            · exact u.front k j x t (by omega) q f' l
+          · apply UScalar.eq_of_val_eq
+            rw [perm_access,perm_access]; exact same
+      obtain ⟨p,ae⟩ := List.mem_iff_getElem?.mp me
+      rcases Nat.lt_trichotomy p m with w'|w'|w'
+      · have := later w' ae gv; omega
+      · subst w'
+        obtain rfl := Option.some.inj (gv.symm.trans ae)
+        omega
+      · have := later w' gv ae; omega)
+    exact ⟨r.ending,fun i s s' h f f' => r.covers i s s' (h.elim fun _ p => covered p.1 p.2) f f',
+      fun i s s' a h f f' => r.leaves i s s' a (h.elim fun _ p => covered p.1 p.2) f f'⟩
   have padded : Padded rules order ss ss' := fun k s s' f f' no => by
     by_cases h : LoadLayout.Covered (v.val.map opened) (v.val.map opened).length k
     · obtain ⟨s₀,f₀,m,-⟩ := spread.back h f'
@@ -630,7 +685,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       obtain ⟨n,at_⟩ := List.mem_iff_getElem?.mp mem
       exact L.strand n (opened g) (by rw [List.length_map]; exact (List.getElem?_eq_some_iff.mp at_).1) (by simp [at_]) i j s t
         ⟨a',by show i < g.last.val + 1; omega⟩ ⟨by show g.first.val ≤ j; omega,Nat.lt_succ_of_le b'⟩ lt f f' own (first_.imp id fun h k u _ lt g => h k u lt g)
-  refine ⟨v₂,finish,ss',run₃,o',others,starts_,padded,near,fun a segs top paged => ?_⟩
+  refine ⟨v₂,finish,ss',run₃,o',others,starts_,protects_,padded,near,fun a segs top paged => ?_⟩
   have wide := valid_pos fit.load
   have kept {x : Seg.Segment} (mem : x ∈ v₂.val) : x ∈ lead ∨ ∃ (n : Nat) (g' : Step.Segment), segs'.val[n]? = some g' ∧ x = closed g' := by
     rw [left_,is] at mem
