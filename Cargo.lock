@@ -12767,6 +12767,7 @@ dependencies = [
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
+ "bald-repeats",
  "bald-test-support-par",
  "memchr",
  "rustc-hash",
@@ -13532,6 +13533,7 @@ dependencies = [
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
+ "bald-repeats",
  "rustc-hash",
 ]
 
@@ -24401,6 +24403,15 @@ dependencies = [
  "bald-reloc-scan",
  "bald-resolve-types",
  "bald-test-support-output-section",
+]
+
+[[package]]
+name = "bald-repeats"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]

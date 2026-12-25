@@ -274,18 +274,14 @@ fn shared_strings(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<Vec<Vec<b
                 .collect()
         })
         .collect();
-    let mut sorted: Vec<u64> = hashes.iter().flatten().flatten().copied().collect();
-    par.sort_unstable(&mut sorted);
-    let twice = |hash: u64| {
-        let at = sorted.partition_point(|&other| other < hash);
-        sorted.get(at + 1) == Some(&hash)
-    };
+    let seen = bald_repeats::Hashes::new(par, hashes.iter().flatten().map(Vec::len).sum());
+    let places: Vec<Vec<Vec<u32>>> = (par.iter(&hashes))
+        .map(|sections| (sections.iter()).map(|hashes| hashes.iter().map(|&hash| seen.add(hash)).collect()).collect())
+        .collect();
     // Every C string counts, but only a byte-aligned section keeps runs.
-    (par.iter(objects).zip(&hashes))
-        .map(|(object, sections)| {
-            (object.sections.iter().zip(sections))
-                .map(|(_, strings)| strings.iter().map(|&hash| twice(hash)).collect())
-                .collect()
+    (par.iter(&places))
+        .map(|sections| {
+            (sections.iter()).map(|places| places.iter().map(|&place| seen.repeats(place)).collect()).collect()
         })
         .collect()
 }

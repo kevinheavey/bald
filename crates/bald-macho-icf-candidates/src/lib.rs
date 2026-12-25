@@ -230,22 +230,6 @@ fn outline(obj: &MachoObject, sec: &MachoSection) -> u64 {
         .fold(h, |h, r| hash(h, u64::from(r.r_info & 0xff00_0000) | (u64::from(r.r_address as u32) << 32)))
 }
 
-/// Which of `count` hashes occur more than once, and whether any does: by
-/// sorting them, on all threads, rather than through a set on one.
-fn repeated(par: &bald_par::Par, count: usize, hash_at: impl Fn(usize) -> u64 + Sync) -> (Vec<bool>, bool) {
-    let mut hashes: Vec<(u64, u32)> = par.into_iter(0..count).map(|index| (hash_at(index), index as u32)).collect();
-    par.sort_unstable(&mut hashes);
-    let mut shared = vec![false; count];
-    let mut any = false;
-    for run in hashes.chunk_by(|a, b| a.0 == b.0).filter(|run| run.len() > 1) {
-        any = true;
-        for &(_, index) in run {
-            shared[index as usize] = true;
-        }
-    }
-    (shared, any)
-}
-
 /// Frozen output of candidate discovery. The two candidate columns have
 /// the same order, while unwind records are indexed by input object.
 ///
@@ -394,7 +378,7 @@ pub fn build(
             outline(object, &object.sections[atom.section().index()])
         })
         .collect();
-    let (shared, _) = repeated(par, outlines.len(), |index| outlines[index]);
+    let shared = bald_repeats::repeated(par, outlines.len(), |index| outlines[index]);
     // Resolve relocation identities once. Refinement then visits dense class
     // arrays, as on ELF, without rehashing names or probing an atom map.
     let mut prepared: Vec<_> = (par.iter(&atoms).zip(&shared).zip(&outlines))
@@ -418,11 +402,11 @@ pub fn build(
     // the final partition still compares code and metadata exactly.
     let unwind = if has_metadata {
         let uniform = prepared.windows(2).all(|pair| pair[0].0 == pair[1].0);
-        let (shared, any) =
-            if uniform { (Vec::new(), true) } else { repeated(par, prepared.len(), |index| prepared[index].0) };
+        let shared =
+            if uniform { Vec::new() } else { bald_repeats::repeated(par, prepared.len(), |index| prepared[index].0) };
         // Metadata can only split code classes. With no repeated code
         // hash, neither unwind scanning nor exact partitioning can fold.
-        if !any {
+        if !uniform && !shared.contains(&true) {
             return None;
         }
         let scan = |oi: usize, object: &MachoObject| {

@@ -965,6 +965,7 @@ bald-macho-rel-debug = { path = "crates/bald-macho-rel-debug", version = "6.0.0"
 bald-macho-rel-support = { path = "crates/bald-macho-rel-support", version = "8.0.0" }
 bald-macho-rel-symbols = { path = "crates/bald-macho-rel-symbols", version = "6.0.0" }
 bald-macho-relink-probe = { path = "crates/bald-macho-relink-probe", version = "2.0.0" }
+bald-repeats = { path = "crates/bald-repeats", version = "1.0.0" }
 bald-macho-references = { path = "crates/bald-macho-references", version = "1.0.0" }
 bald-macho-reloc = { path = "crates/bald-macho-reloc", version = "6.0.0" }
 bald-macho-reloc-field = { path = "crates/bald-macho-reloc-field", version = "1.0.0" }
