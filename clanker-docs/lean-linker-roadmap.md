@@ -1296,8 +1296,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
-- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 236 are proved. For 124 the
-  reference gives an error, so the claim says nothing, and 63 are outside the claim: `-T`, `--gc-keep-exported`, and those in `unshared`, which
+- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 236 are proved. For 114 the
+  reference gives an error, so the claim says nothing, and 73 are outside the claim: `-T`, `--gc-keep-exported`, and those in `unshared`, which
   GNU ld for x86-64 refuses, whose values the reference ignores, or which stream 117 added. The other 32 are not proved. (Counted on 2026-12-24
   with a link for each of the 553 names in Bald's catalogs. 98 names failed with every value that was tried, so they
   are not counted.) LLD mode is not covered. Left are:
