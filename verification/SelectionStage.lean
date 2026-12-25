@@ -125,7 +125,10 @@ def exportOf (k : Key) : Export :=
 /-- Linkers export these without being asked. Nobody relies on them. -/
 def incidental (x : Export) : Bool :=
   limits.contains x.1 || x.1.startsWith "__start_" || x.1.startsWith "__stop_" ||
-    x.2.any (·.1 == x.1) || p.link.source.files.any fun f => f.symbols.any fun y => (splitVersion y.name).1 == x.1 && y.binding != 0 && match y.location with
+    x.2.any (·.1 == x.1) ||
+    -- Another name of a library's variable that the program has a copy of. `Case.alias` says that it is one.
+    p.link.source.libraries.any (·.symbols.any fun y => y.defined && y.kind == 1 && y.name == x.1 && x.2.all fun v => y.version == some v.1) ||
+    p.link.source.files.any fun f => f.symbols.any fun y => (splitVersion y.name).1 == x.1 && y.binding != 0 && match y.location with
       | .inside j => !f.sections[j]!.alloc
       | _ => false
 
