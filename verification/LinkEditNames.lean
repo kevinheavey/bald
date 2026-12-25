@@ -66,11 +66,13 @@ def Object.detach (names : List Name) (o : Object) : Object := Id.run do
   return {o with symbols, sections := o.sections.map fun s =>
     {s with relocs := s.relocs.map fun r => {r with sym := moved.getD r.sym r.sym}}}
 
-/-- In LLD a renamed reference also loses its visibility. -/
+/-- In LLD the visibility of a renamed reference stays with the old name. A weak reference to that name keeps it. -/
 def Object.wrap (names : List Name) (o : Object) (lld : Bool := false) : Object :=
-  let o' := {o with symbols := o.symbols.map fun s : Symbol =>
+  let left := if !lld then #[] else (o.symbols.filter fun s => s.other%4 != 0 && (s.wrap names).name != s.name).map fun s =>
+    {name := s.name, info := 32, sect := 0, other := s.other%4}
+  let o' := {o with symbols := (o.symbols.map fun s : Symbol =>
     let t := s.wrap names
-    if lld && t.name != s.name then {t with other := t.other/4*4} else t}
+    if lld && t.name != s.name then {t with other := t.other/4*4} else t) ++ left}
   if o'.symbols == o.symbols then o else o'.unify
 
 /-- Hidden definitions bind inside the output and are never exported.
