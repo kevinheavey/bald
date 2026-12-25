@@ -22,8 +22,8 @@ pub fn pe_route(
     if cfg!(windows) {
         return PeRoute::for_any_fan_in(inputs.len(), threads(environment, requested));
     }
-    let large = bald_elf_estimate::is_large_link(inputs);
-    PeRoute::large_for_capacity(bald_execution::allowed_cpus()).filter(|_| large)
+    // Price the inputs last: on few CPUs their size does not matter.
+    PeRoute::large_for_capacity(bald_execution::allowed_cpus()).filter(|_| bald_elf_estimate::is_large_link(inputs))
 }
 
 /// Route small cold PE links without overriding invocation-level controls.
