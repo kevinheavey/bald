@@ -2341,11 +2341,15 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   Assumed: the notes come in the order of their files, and say what the claim reads in each file. Not translated: `merge` in `bald-gnu-properties`, which reads and sorts the notes and
   counts the inputs with code.
 - [GotEntries](../verification/aeneas/GotEntries.lean) is about the words of the GOT for thread-local variables (`bald_got_types::words`). For each kind of entry this decides whether the
-  linker stores a number or the loader writes one, and which. The writer of the GOT asks it. The one of the relocations (`tls::write_impl`) still decides by itself, and only tests show that it agrees. By `thread_offset`, `index`, `own_index`
+  linker stores a number or the loader writes one, and which. The writer of the GOT and the one of the relocations both ask it, so they can't disagree. By `thread_offset`, `index`, `own_index`
   and `descriptor`, the words then hold what the claim asks of such a slot (`Spots.holds`), in programs and shared libraries. Assumed: the file has these numbers and relocations, and the start of the
   block and the thread pointer are those of its thread-local segment. An optional name that nothing defines counts as address 0 in the code for the relocations and as missing in the code for the
   stored words; both give the same word. [GotWords](../verification/aeneas/GotWords.lean) has the claim's side, also for addresses: which relocation or number makes a word right. By `listed`,
   a relocation of the file fills its word unless a copy goes to the same address.
+- [TlsRecords](../verification/aeneas/TlsRecords.lean) is about the relocations for thread-local entries of the GOT (`tls::Slots::records` in `bald-output-dyn-records`), on every architecture.
+  For each kind of entry it says which of the two words get one, with which symbol, type and addend: `offset`, `negated`, `block`, `pair`, `single`, `descriptor`, `signed` and `nothing`. By `later`,
+  a descriptor is left out of one round only if it is in the other. Assumed: the lookups of symbol and address return. The loop that writes them is not translated;
+  [FlowSlots](../verification/aeneas/control/FlowSlots.lean) checks its compiled code.
 - [GotRecords](../verification/aeneas/GotRecords.lean) is about words of the GOT with addresses in the file on x86-64 (`got::Slots::recorded` in `bald-output-dyn-records`). By `recorded`, a
   word gets a relocation of its own exactly if its target's address moves with the file, no relocation by name sets the word and it is not in the packed table; the addend is the target's
   address. By `moved`, the word then holds what the claim asks for (`Spots.holds`), if the file has this relocation or the packed table has the word. Not shown: that the scan sets the

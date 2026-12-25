@@ -1,5 +1,5 @@
 //! What the words of a GOT entry for a thread-local variable get: a number that the linker stores, or one that the loader
-//! writes. The writer of the GOT asks here. The one of the loader's records decides by itself and has to agree.
+//! writes. The writer of the GOT and the one of the loader's records both ask here.
 
 /// The module that the linker makes.
 #[derive(Clone, Copy)]
