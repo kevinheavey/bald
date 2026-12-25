@@ -135,6 +135,7 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         (common.args.trace, optimization.print_memory_usage, matches!(link.args.gc_report, GcReport::DefaultStream)),
         (common.print_version, common.args.stats, link.args.incremental, link.args.incremental_requested),
         (layout.args.magic == Magic::OMagic, layout.args.magic == Magic::NMagic, layout.lld_nmagic),
+        &link.reports.traced,
         (starts, layout.args.control.short_segment_starts),
     );
     let macho = &state.macho;
@@ -419,7 +420,7 @@ fn both_routes_read_every_hint_alike() {
         --enable-linker-version --copy-dt-needed-entries --error-execstack --error-rwx-segments --cref --execute-only \
         --apply-dynamic-relocs --print-gc-sections --no-threads --threads=3 --threads --no-color-diagnostics \
         --color-diagnostics --color-diagnostics=always --force-exe-suffix --gc-keep-exported --no-omagic --no-nmagic \
-        -t --trace --print-memory-usage -n -N -Ttext=1000 -Ttext=0X20 -Tdata=0x3000 -Tbss=5 -Tbss=0x -Tdata=bad --Ttext=1 \
+        -t --trace -cref --trace-symbol=x -trace-symbol=y -yz --print-memory-usage -n -N -Ttext=1000 -Ttext=0X20 -Tdata=0x3000 -Tbss=5 -Tbss=0x -Tdata=bad --Ttext=1 \
         -v -V --incremental --no-incremental --sort-common --sort_common --sort-common=ascending -sort-common \
         --package-metadata --package-metadata={} --package-metadata=bad --package-metadata= -package-metadata=[] -package-metadata -w \
         --fatal-warnings \

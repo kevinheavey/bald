@@ -105,6 +105,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
             common: &mut *state.common,
             diagnostics: &mut *state.diagnostics,
             optimization: &mut *state.optimization,
+            traced: &mut state.elf_link.reports.traced,
         },
     )? {
         return Ok(true);
