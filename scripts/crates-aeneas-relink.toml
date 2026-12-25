@@ -204,7 +204,7 @@ roots = ["crate::symbol_indices", "crate::hash::_::build", "crate::symbol_versio
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_unbind::GONE"]
 labels = true
 cases = "RenumberedCases"
-modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Renumbered = ["numbers_exact"], HashTable = ["built", "finds"], RowVersions = ["versions_exact", "keeps_version"], DynImportsMir = [], RequiredVersions = ["require_exact", "keep_exact", "stays_rule"], WeakVersions = ["weaken_exact", "flags_rule"] }
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Renumbered = ["numbers_exact"], HashTable = ["built", "finds"], RowVersions = ["versions_exact", "keeps_version"], RequiredVersions = ["require_exact", "keep_exact", "stays_rule"], WeakVersions = ["weaken_exact", "flags_rule"] }
 
 [elf-replace-dynsym.models]
 "core.iter.adapters.chain.Chain.Insts.CoreIterTraitsIteratorIterator.find" = "fail"
