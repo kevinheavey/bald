@@ -147,3 +147,58 @@ fn names_of_one_ifunc_are_equal_in_a_program_at_a_fixed_address() {
         }
     }
 }
+
+/// A library can ask for a name that no file of the program mentions. It gets the address of
+/// the names that the program uses. GNU ld and LLD export such a name with its resolver, and
+/// then glibc refuses to start the program.
+#[test]
+fn a_library_finds_an_ifunc_name_that_the_program_does_not_use() {
+    skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
+    let t = AsmLinks::new();
+    t.write(
+        "names.c",
+        "static int implementation(int n) { return n + 1; }\n\
+         static void *pick(void) { return implementation; }\n\
+         int f(int) __attribute__((ifunc(\"pick\")));\n\
+         extern int g(int) __attribute__((alias(\"f\")));\n",
+    );
+    t.write("library.c", "int f(int), g(int);\nvoid *from_f(void) { return f; }\nvoid *from_g(void) { return g; }\n");
+    t.tool("cc", &["-shared", "-fPIC", "library.c", "-o", "library.so"]);
+    t.write(
+        "main.c",
+        "int f(int); void *from_f(void), *from_g(void);\n\
+         int main(void) { int (*g)(int) = (int (*)(int))from_g();\n\
+           return f(1) != 2 || g(1) != 2 ? 2 : from_f() != from_g(); }\n",
+    );
+    let tools = format!("-B{}", t.bald("ld").parent().unwrap().display());
+    for code in ["-fPIC", "-fno-pic"] {
+        for script in [None, Some("-Wl,--defsym=h=f")] {
+            let mut words = vec![
+                "-O2",
+                code,
+                &tools,
+                "-no-pie",
+                "main.c",
+                "names.c",
+                "library.so",
+                "-Wl,-rpath,$ORIGIN",
+                "-Wl,-E",
+                "-o",
+                "program",
+            ];
+            words.extend(script);
+            t.tool("cc", &words);
+            assert_eq!(Command::new(t.path("program")).status().unwrap().code(), Some(0), "{words:?}");
+            let symbols = readelf_stdout(&["--dyn-syms", "-W"], &t.path("program"));
+            let row = |name: &str| {
+                let row = symbols.lines().map(|line| line.split_whitespace().collect::<Vec<_>>());
+                row.filter(|row| row.last() == Some(&name)).map(|row| (row[1].to_owned(), row[3].to_owned())).next()
+            };
+            assert_eq!(row("f").unwrap().1, "FUNC", "{symbols}");
+            assert_eq!(row("f"), row("g"), "{symbols}");
+            if script.is_some() {
+                assert_eq!(row("f"), row("h"), "{symbols}");
+            }
+        }
+    }
+}
