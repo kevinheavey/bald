@@ -5,18 +5,33 @@ reader of the claim finds it too. Nothing here depends on the kind of output or 
 namespace SystemLink.Stages
 open Std Relr Meaning
 
+/-- The rows are in order, none is for the same address as another, and each leads to a record that starts with that address. That
+goes for the linker's own records, too, which `Lists` doesn't mention. -/
+def Listing.ordered (c : Case) (rows : Array Unwind.Row) : Bool :=
+  (List.range (rows.size-1)).all (fun i => rows[i]!.1 < rows[i+1]!.1) && rows.all fun (code,at_) => c.subject at_ == some code
+
+/-- The record at `a` leads back to a header, which has a zero in the place of such a distance. -/
+def Listing.headed (c : Case) (a : Nat) : Bool := (c.number (a+4) 4).any fun back => back ≤ a+4 && c.number (a+4-back+4) 4 == some 0
+
+/-- What `Case.unwinds` asks for besides `Lists`. The writer of the records owes this, too. -/
+structure Listing.Tidy (c : Case) (l : Listing) : Prop where
+  table : ∀ a rows, c.options.frameHeader = true → c.view.unwind c.bytes = some (a,rows) → Listing.ordered c rows = true
+  registered : ∀ start rows, c.options.static = true → c.listing start = some rows → Listing.ordered c rows = true
+  headers : ∀ a ∈ l, Listing.headed c a = true
+
 /-- A search leads to the record at `a`, and that is the one of the inputs. -/
-def Good (c : Case) (rows : Array Unwind.Row) (d : Described) : Prop := ∃ a code, Listing.written c d a = true ∧ Listing.codeOf c d = some code ∧
+def Good (c : Case) (rows : Array Unwind.Row) (d : Described) : Prop := ∃ a code, Listing.written c d a = true ∧ Listing.headed c a = true ∧
+  Listing.codeOf c d = some code ∧
   rows.size ≠ 0 ∧ Unwind.lookup rows code = (code,a) ∧ Compare.alone rows code d.size = true
 
 theorem good_of_found {c : Case} {rows : Array Unwind.Row} {ds : List (Described × Nat)} (found : Listing.found c rows ds = true)
-    (written : ∀ x ∈ ds, Listing.written c x.1 x.2 = true) : ∀ x ∈ ds, Good c rows x.1 := by
+    (written : ∀ x ∈ ds, Listing.written c x.1 x.2 = true) (headed : ∀ x ∈ ds, Listing.headed c x.2 = true) : ∀ x ∈ ds, Good c rows x.1 := by
   intro ⟨d,a⟩ mem
   simp only [Listing.found,Bool.and_eq_true,List.all_eq_true] at found
   have := found.2 _ mem
   simp only [Option.any_eq_true,Bool.and_eq_true,bne_iff_ne,beq_iff_eq] at this
   obtain ⟨code,is,⟨some_,hit⟩,alone⟩ := this
-  exact ⟨a,code,written _ mem,is,some_,hit,alone⟩
+  exact ⟨a,code,written _ mem,headed _ mem,is,some_,hit,alone⟩
 
 variable {p : Selection} {kept : Section → Bool} {i : Nat}
 
@@ -128,10 +143,11 @@ theorem describedIn_atom : ∀ (rs : List Frames.Record) (hs : HashMap Nat Frame
       · exact describedIn_atom rest _ others later d mem
 
 theorem frames_of_good {c : Case} {rows : Array Unwind.Row} {kept : Section → Bool} (keeps : ∀ s, c.places.base.contains s = true → kept s = true)
-    (from_ : Nat) (sorted : Unwind.sorted rows = true) {ds : List Described} (all : described c.program kept = .ok ds)
+    (from_ : Nat) (ordered : Listing.ordered c rows = true) {ds : List Described} (all : described c.program kept = .ok ds)
     (good : ∀ d ∈ ds, from_ ≤ c.program.atoms[d.atom]!.file → Good c rows d) : c.frames rows from_ = true := by
+  simp only [Listing.ordered,Bool.and_eq_true] at ordered
   unfold Case.frames
-  simp only [Std.Legacy.Range.forIn_eq_forIn_range',← Array.forIn_toList,sorted,guard,ite_true]
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range',← Array.forIn_toList,ordered.1,ordered.2,guard,ite_true]
   have loop : ∀ {f : Nat → PUnit → Option (ForInStep PUnit)} (is : List Nat), (∀ i ∈ is, f i ⟨⟩ = some (.yield ⟨⟩)) →
       (forIn is PUnit.unit f : Option _) = some ⟨⟩ := by
     intro f is h
@@ -190,7 +206,7 @@ theorem frames_of_good {c : Case} {rows : Array Unwind.Row} {kept : Section → 
                 · simp only [z,ite_true]; rfl
                 · simp only [z,Bool.false_eq_true,ite_false] at part ⊢
                   cases part
-                  obtain ⟨a,code,written,at_,some_,hit,alone⟩ := ok _ (List.mem_singleton.mpr rfl)
+                  obtain ⟨a,code,written,headed,at_,some_,hit,alone⟩ := ok _ (List.mem_singleton.mpr rfl)
                   have same : (((start_+off : Nat) : Int)+subject.addend).toNat = code := by
                     unfold Listing.codeOf at at_
                     simp only [is] at at_
@@ -199,24 +215,22 @@ theorem frames_of_good {c : Case} {rows : Array Unwind.Row} {kept : Section → 
                     omega
                   have table : (rows.size != 0) = true := by simpa using some_
                   simp only [Listing.written,Except.toOption,fde,bind,guard,Option.isSome_iff_exists,Option.bind_eq_some_iff] at written
-                  obtain ⟨_,_,start',first,rules,_,one_,back,far,_,two_,q,near,three_⟩ := written
+                  obtain ⟨_,_,start',first,rules,_,one_,back,far,_,two_,_⟩ := written
                   cases Option.some.inj start'
                   have passes : ∀ {b : Bool} {u : Unit}, (if b = true then pure () else failure : Option Unit) = some u → b = true := by
                     intro b _ h; cases b <;> first | rfl | cases h
-                  simp only [same,hit,alone,table,rules,passes one_,far,passes two_,near,beq_self_eq_true,Bool.and_self,ite_true,
+                  simp only [Listing.headed,far,Option.any_some] at headed
+                  simp only [same,hit,alone,table,rules,passes one_,far,passes two_,headed,beq_self_eq_true,Bool.and_self,ite_true,
                     Option.bind_some,pure]
-                  have last := passes three_
-                  rw [at_] at last
-                  simp only [last,ite_true,Option.bind_some]
         next no =>
           split
           next f n off place => exact absurd place (no f n off)
           next => rfl
     next => cases part
 
-/-- What 127 owes about a file follows from `Lists`. -/
+/-- What 127 owes about a file follows from `Lists` and `Tidy`. -/
 theorem delivers_of_lists {c : Case} {kept : Section → Bool} (keeps : ∀ s, c.places.base.contains s = true → kept s = true) {ds : List Described}
-    (all : described c.program kept = .ok ds) {l : Listing} (lists : l.Lists c ds) : LinkReference.Equivalence.Delivers .unwinding c := by
+    (all : described c.program kept = .ok ds) {l : Listing} (lists : l.Lists c ds) (tidy : l.Tidy c) : LinkReference.Equivalence.Delivers .unwinding c := by
   simp only [Listing.Lists,Listing.conditions,List.forall_mem_cons] at lists
   obtain ⟨places,records,indexed,registered,_⟩ := lists
   replace places : l.length = ds.length := by simpa using places
@@ -225,31 +239,34 @@ theorem delivers_of_lists {c : Case} {kept : Section → Bool} (keeps : ∀ s, c
     intro d mem
     obtain ⟨n,lt,rfl⟩ := List.getElem_of_mem mem
     exact ⟨l[n]'(by omega),List.mem_iff_getElem.mpr ⟨n,by simp; omega,by simp⟩⟩
-  have order : ∀ {rows : Array Unwind.Row} {xs}, Listing.found c rows xs = true → Unwind.sorted rows = true := fun h => by
-    simp only [Listing.found,Bool.and_eq_true] at h; exact h.1
+  have headed : ∀ x ∈ ds.zip l, Listing.headed c x.2 = true := fun x mem => tidy.headers _ (List.of_mem_zip mem).2
   have unwinds : c.unwinds = true := by
     simp only [Case.unwinds,Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true']
     simp only [Listing.indexed,Listing.registered,Bool.or_eq_true,Bool.not_eq_true'] at indexed registered
-    refine ⟨indexed.imp id fun h => ?_,registered.imp id fun h => ?_⟩
-    · split at h
+    refine ⟨?_,?_⟩
+    · refine (Decidable.em (c.options.frameHeader = true)).elim (fun asks => ?_) fun no => .inl (by simpa using no)
+      refine indexed.imp id fun h => ?_
+      split at h
       next a rows table =>
         simp only [table]
-        refine frames_of_good keeps 0 (order h) all fun d mem _ => ?_
+        refine frames_of_good keeps 0 (tidy.table a rows asks table) all fun d mem _ => ?_
         obtain ⟨a,both⟩ := paired d mem
-        exact good_of_found h records _ both
+        exact good_of_found h records headed _ both
       next table =>
         simp only [table]
-        refine frames_of_good keeps 0 (by decide) all fun d mem _ => ?_
+        refine frames_of_good keeps 0 (by simp [Listing.ordered]) all fun d mem _ => ?_
         obtain ⟨a,both⟩ := paired d mem
         rw [List.isEmpty_iff.mp h] at both
         cases both
-    · rw [List.all_eq_true] at h ⊢
+    · refine (Decidable.em (c.options.static = true)).elim (fun asks => ?_) fun no => .inl (by simpa using no)
+      refine registered.imp id fun h => ?_
+      rw [List.all_eq_true] at h ⊢
       intro x mem
       have := h x mem
       simp only [Bool.or_eq_true,Bool.not_eq_true',Option.any_eq_true] at this ⊢
-      refine this.imp id fun ⟨rows,listing,found⟩ => ⟨rows,listing,frames_of_good keeps _ (order found) all fun d mem from_ => ?_⟩
+      refine this.imp id fun ⟨rows,listing,found⟩ => ⟨rows,listing,frames_of_good keeps _ (tidy.registered _ rows asks listing) all fun d mem from_ => ?_⟩
       obtain ⟨a,both⟩ := paired d mem
-      exact good_of_found found (fun x h => records x (List.mem_filter.mp h).1) _ (List.mem_filter.mpr ⟨both,by simpa using from_⟩)
+      exact good_of_found found (fun x h => records x (List.mem_filter.mp h).1) (fun x h => headed x (List.mem_filter.mp h).1) _ (List.mem_filter.mpr ⟨both,by simpa using from_⟩)
   intro x mem own
   simp only [Case.conditions,List.mem_cons,List.not_mem_nil,or_false] at mem
   repeat' rcases mem with rfl | mem
@@ -258,15 +275,15 @@ theorem delivers_of_lists {c : Case} {kept : Section → Bool} (keeps : ∀ s, c
     | (simp [LinkReference.Equivalence.owner,LinkReference.Equivalence.owners,List.lookup] at own; done)
 
 /-- The same for the claim. The layout gives an address only to sections that are kept. The inputs can be read,
-and no two records are for the same code. -/
+and no two records are for the same code. `tidy` is not part of `UnwindClaim` yet. -/
 theorem UnwindClaim.delivers {γ : Type} {measure zone Before Rest write listing} (claim : @UnwindClaim γ measure zone Before Rest write listing)
     (reads : ∀ p kept own sizes w s, Before p kept own sizes w s → (∃ ds, described p kept = .ok ds ∧ separate ds = true) ∧ ∀ s, w.base.contains s = true → kept s = true)
     {p : Selection} {kept : Section → Bool} {own : γ} {sizes : Nat × Nat} {w : Places} {s : Spots} {old new : ByteArray} {f : File}
     (size : measure p kept own = some sizes) (before : Before p kept own sizes w s) (wrote : write p kept own w s old = some new)
-    (same : Same (zone p own w) new f.bytes) (rest : Rest p w f.bytes) (opened : File.open f.bytes w.startup = .ok f) :
-    LinkReference.Equivalence.Delivers .unwinding ⟨p,w,f⟩ := by
+    (same : Same (zone p own w) new f.bytes) (rest : Rest p w f.bytes) (opened : File.open f.bytes w.startup = .ok f)
+    (tidy : (listing p kept w).Tidy ⟨p,w,f⟩) : LinkReference.Equivalence.Delivers .unwinding ⟨p,w,f⟩ := by
   obtain ⟨⟨ds,all,apart⟩,keeps⟩ := reads _ _ _ _ _ _ before
-  exact delivers_of_lists (c := ⟨p,w,f⟩) keeps all (claim.lists _ _ _ _ _ _ _ _ _ _ size before wrote same rest opened all apart)
+  exact delivers_of_lists (c := ⟨p,w,f⟩) keeps all (claim.lists _ _ _ _ _ _ _ _ _ _ size before wrote same rest opened all apart) tidy
 
 #print axioms delivers_of_lists
 #print axioms UnwindClaim.delivers
