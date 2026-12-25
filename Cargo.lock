@@ -4611,7 +4611,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-kept-loaded"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-input-types",
@@ -12537,7 +12537,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-atoms"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-ids",
@@ -13282,7 +13282,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-icf-candidates"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-atoms",
@@ -20324,7 +20324,7 @@ version = "1.2.0"
 
 [[package]]
 name = "bald-pe-incr-dependencies"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-binary-read",
 ]
@@ -25450,7 +25450,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-expr"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
