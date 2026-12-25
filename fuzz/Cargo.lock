@@ -2444,6 +2444,7 @@ dependencies = [
  "bald-input-name",
  "bald-output-digest",
  "bald-output-stat",
+ "bald-output-windows-map",
  "bald-par",
  "bald-parallel-reads",
  "bald-relink-args",
@@ -5207,6 +5208,7 @@ dependencies = [
  "bald-error-core",
  "bald-native-argv",
  "bald-response-bytes",
+ "bald-wildcards",
 ]
 
 [[package]]
@@ -7786,6 +7788,10 @@ dependencies = [
  "bald-wasm-resolution",
  "hashbrown 0.15.5",
 ]
+
+[[package]]
+name = "bald-wildcards"
+version = "1.0.0"
 
 [[package]]
 name = "bald-wrap-rename"

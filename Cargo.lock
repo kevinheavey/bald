@@ -24519,6 +24519,7 @@ dependencies = [
  "bald-native-argv",
  "bald-response-bytes",
  "bald-test-support-alloc",
+ "bald-wildcards",
  "libc",
 ]
 
@@ -28242,6 +28243,13 @@ dependencies = [
  "bald-wasm-parse",
  "bald-wasm-resolution",
  "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wildcards"
+version = "1.0.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]

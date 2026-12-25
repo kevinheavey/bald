@@ -21,10 +21,14 @@ pub struct OptNamed {
 /// reads it.
 pub fn opt(options: &str, state: &mut ParseState<'_>) -> Result<OptNamed> {
     let mut named = OptNamed::default();
+    let mut after_icf = false;
     for option in options.split(',') {
         let lower = option.to_ascii_lowercase();
         let number = |value: &str| value.bytes().all(|b| b.is_ascii_digit()) && !value.is_empty();
+        let after_icf = std::mem::replace(&mut after_icf, lower == "icf");
         match lower.as_str() {
+            // link.exe still reads its older ICF,N too, which Tcl's build uses.
+            _ if after_icf && number(&lower) => {}
             "ref" | "noref" => {
                 state.elf_layout.args.gc_sections = lower == "ref";
                 named.reference = true;
