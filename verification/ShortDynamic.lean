@@ -299,7 +299,7 @@ def Unprotected (a n : Nat) : Prop := ∀ h ∈ headers b, h.kind = 0x6474e552 �
 /-- The tags that this description knows. Others could tell the loader something, such as DT_REL, DT_TEXTREL or DT_FILTER. DT_DEBUG (21) is for debuggers, and
 the last two are for the code by which older versions of glibc fill in a descriptor late. -/
 def knownTags : List Nat := List.range' 1 16 ++ [20,21] ++ List.range' 23 8 ++ [32,33,35,36,37,0x6ffffef5,0x6ffffff0,0x6ffffff9,0x6ffffffb,0x6ffffffc,0x6ffffffd,
-  0x6ffffffe,0x6fffffff,0x6ffffef6,0x6ffffef7]
+  0x6ffffffe,0x6fffffff,0x6ffffef6,0x6ffffef7,0x6ffffdf4]
 
 /-- The file has all of these bytes, and they are in memory together. -/
 def Present (a n : Nat) : Prop := n = 0 ∨ ∃ h ∈ loads b, h.address ≤ a ∧ a+n ≤ h.address+h.stored
@@ -384,7 +384,7 @@ def loaderFlags : List (String × Nat) := [("global",2),("nodelete",8),("loadflt
 
 /-- Settings that this description needs no words for: they are about protection, the layout or errors. -/
 def settings : List String := ["now","lazy","defs","undefs","relro","norelro","text","nocopyreloc","noexecstack","combreloc","separate-code","noseparate-code",
-  "pack-relative-relocs","nopack-relative-relocs"] ++ loaderFlags.map (·.1)
+  "pack-relative-relocs","nopack-relative-relocs","unique","nounique"] ++ loaderFlags.map (·.1)
 
 /-- A program refers to the name, but nothing in the link defines it, and no object insists on it. -/
 def Optional (n : Name) : Prop := c.shared = false ∧ supplied x n = none ∧ ownDefinition x n = none ∧
@@ -426,6 +426,8 @@ structure Requests (w : Decisions) : Prop where
   flags : (∀ s ∈ c.settings, s ∈ settings ∨ s.startsWith "max-page-size=" = true ∨ s.startsWith "common-page-size=" = true) ∧
     (itselfFirst b = true → c.symbolic = true) ∧
     (eager b = true ↔ (c.settings.filter fun s => s == "now" || s == "lazy").getLast? = some "now") ∧
+    -- DT_GNU_FLAGS_1: `dlmopen` shares this file between all namespaces.
+    (tag b 0x6ffffdf4).getD 0 = (if (c.settings.filter fun s => s == "unique" || s == "nounique").getLast? = some "unique" then 1 else 0) ∧
     (c.shared = true → (∀ f ∈ loaderFlags, (tag b 0x6ffffffb).getD 0 &&& f.2 ≠ 0 ↔ f.1 ∈ c.settings) ∧
       -- DF_1_PIE marks a program, which the loader doesn't take for a library.
       (tag b 0x6ffffffb).getD 0 &&& 0x08000000 = 0 ∧
