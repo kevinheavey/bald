@@ -375,11 +375,17 @@ def describing(bench):
             .type far,@function
             far: ret
             """,
+        # A follower may stand in front of the section that it follows.
+        "early": """.section .follows.last,"ao",@progbits,.Lnext
+            .quad 1
+            .section .follows.next,"ao",@progbits,.Lg
+            .Lnext: .quad 2
+            """+group+".globl g\n.type g,@function\ng: .Lg: ret\n",
         "other": ".text\n.weak value\n.type value,@function\nvalue: mov $2,%eax\nret\n"}
     for name, text in files.items():
         run("as", "-o", where/f"{name}.o", source=text+note)
     run("gcc", "-xc", "-c", "-", "-o", where/"main.o", source="int value(void); int main(void) { return value(); }\n")
-    first, second, other = (where/f"{name}.o" for name in files)
+    first, second, early, other = (where/f"{name}.o" for name in files)
     for who in ("reference", "bald"):
         out = where/who
         for inputs, value in ([first, second, other], 2), ([second, first, other], 3):
@@ -389,6 +395,10 @@ def describing(bench):
         run(bench.linkers[who], "-shared", first, second, other, "-o", out)
         names = {r.split()[-1]: r.split()[-2] for r in run("nm", "-D", out).splitlines()}
         require(names.get("value") == "W" and names.get("far", "U") == "U", (who, names))
+        for inputs, kept in ([first, early], False), ([early, first], True):
+            bench.link(who, out, "gcc", where/"main.o", other, *inputs)
+            sections = run("readelf", "-SW", out)
+            require((".follows.last" in sections) is kept and (".follows.next" in sections) is kept, (who, inputs, sections))
 
 
 def unloaded(bench):
