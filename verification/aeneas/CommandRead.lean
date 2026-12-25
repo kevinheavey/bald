@@ -328,6 +328,7 @@ theorem read_keyword {w k} (known : Keyword w k) (s : State) (rest : List String
     have few {b : Bool} : (decide (n < 2^63) || b) = true := by simp only [top]; simp
     simp only [apply,keyword,cut_stack,keyed,size,go,few,↓reduceIte,pure_bind,told]
     rfl
+  | hidden => rfl
   | listed known =>
   have split_ : cut w = (w,none) := by
     have all : keywords.all (fun r => cut r.1 = (r.1,none)) = true := by decide +kernel
@@ -340,11 +341,11 @@ theorem read_keyword {w k} (known : Keyword w k) (s : State) (rest : List String
     ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
     ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
     ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known
   all_goals first
     | rfl
     | (simp only [told,noted,State.link,State.loading]
-       by_cases f : (s.job.options.flavor == some LinkObjects.Flavor.lld) = true <;> simp only [f,↓reduceIte,Bool.false_eq_true] <;> rfl)
+       by_cases f : (s.job.options.flavor == some LinkObjects.Flavor.lld) = true <;> simp only [f,bne,Bool.not_true,Bool.not_false,Bool.and_true,Bool.and_false,↓reduceIte,Bool.false_eq_true] <;> rfl)
 
 theorem read_machine {w : String} {arch bare} (known : (w,arch,bare) ∈ CommandTables.targets) (s : State)
     (rest : List String) : parse s ("-m"::w::rest) =

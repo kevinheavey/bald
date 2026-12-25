@@ -268,6 +268,7 @@ fn valued(arg: &str) -> Option<&'static str> {
         "-orphan-handling" => "--orphan-handling",
         "-pack-dyn-relocs" => "--pack-dyn-relocs",
         "-require-defined" => "--require-defined",
+        "-sort-section" => "--sort-section",
         "-sysroot" => "--sysroot",
         "-trace-symbol" => "--trace-symbol",
         "-undefined" => "--undefined",

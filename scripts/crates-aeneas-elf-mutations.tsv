@@ -350,6 +350,9 @@ MarkersHidden	args	args-z-words:src/feature.rs	start_stop_visibility = Some(2)	s
 IdentityRandom	args	args-build-id:src/lib.rs	"uuid" => Style::Random	"uuid" => Style::Off	some (1, false, true)	some (1, false, false)	CommandTables	parse_choice
 VersionsKept	args	args-tables:src/request.rs	Export::Versions(Source {	Export::List(Source {	some (2, false, [[99]])	some (2, false, [[]])	CommandRequests	set_asked
 NumberDefined	args	args-tables:src/request.rs	name: name.into(), value,	name: name.into(), value: value & 1,	some (1, false, [([99], 6)])	some (1, false, [([99], 0)])	CommandRequests	set_defined
+ThunkRow	args	args-z-words:src/feature.rs	"retpolineplt" => Self::Retpoline	"retpolineplt" => Self::PlainPlt	some (2, false, true)	some (2, false, false)	CommandTables	parse_feature
+WordIgnored	args	args-z-words:src/lib.rs	link.ignored_z.push(word.into());	let _ = &link.ignored_z;	some (2, false, 1)	some (2, false, 0)	CommandKeywords	set_keyword
+SectionSort	args	args-words:src/keyword.rs	"name" => Some(true)	"name" => Some(false)	some (2, false, true)	some (2, false, false)	CommandTables	parse_choice
 IdentityBytes	args	args-words:src/identity.rs	bytes.push(high | low)	bytes.push(high & low)	some (1, false, [28])	some (1, false, [0])	CommandIdentity	bytes_ok
 StartGnu	args	args-plain:src/words.rs	if before.gnu {	if before.lld {	some (1, true, true)	some (0, false, true)	BaldStageCommand	readied
 StartMode	args	args-plain:src/words.rs	set_lld(before.lld,	set_lld(before.gnu,	some (1, true, true)	some (1, true, false)	BaldStageCommand	readied

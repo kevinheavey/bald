@@ -188,6 +188,9 @@ def MapLast := seen [toStr "--print-map",toStr "-Map",word] (·.common.print_map
 def GroupMark := line [toStr "-z",toStr "nodump",toStr "-Bgroup"] (·.link.z.flags.dt_flags_1.val)
 def FeatureRow := line [toStr "-z",toStr "shstk"] (·.link.z.flags.cet.shstk)
 def FeatureSet := FeatureRow
+def ThunkRow := line [toStr "-z",toStr "retpolineplt"] (·.link.z.flags.cet.retpoline_plt)
+def WordIgnored := line [toStr "-z",toStr "copyreloc"] (·.link.ignored_z.val.length)
+def SectionSort := line [toStr "--sort-section",toStr "name"] (·.layout.args.section_order matches .SortByName)
 def HexNumber := line [toStr "-z",toStr "stack-size=0x10"] (·.link.z.flags.stack_size.map (·.val))
 def StackSize := line [toStr "-z",toStr "stack-size=16"] (·.link.z.flags.stack_size.map (·.val))
 def BaseAddress := line [toStr "--image-base=10"] (·.common.args.image_base.map (·.val))
