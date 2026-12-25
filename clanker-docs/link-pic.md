@@ -178,7 +178,11 @@ replacement and show that it leaves the variable's address or offset in
 the register the original sequence used. For the REX2 and EVEX forms they
 cover the register encoding only. `lowered` shows that no byte outside the
 planned replacements changes. The pass itself rejects a result with a
-different section table or symbols.
+different section table or symbols, or whose relocations of loaded sections
+are not the planned ones, which takes an object with overlapping sections.
+So [LinkTlsRows](../verification/LinkTlsRows.lean) can say what the original
+rows were (`lower_rows`, `handled`): each has a type that the result still
+has, or belongs to a rewritten access.
 [tls_slot](../verification/LinkPicRuntimeProofs.lean) covers the kept slots.
 The [tests](../verification/link_pic_tls.py) compare every register form with
 GNU ld, LLD and Bald, and run each GCC and Clang access model.
