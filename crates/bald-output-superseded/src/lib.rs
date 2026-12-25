@@ -28,7 +28,13 @@ fn is_hash(hash: &str) -> bool {
     hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// `<name>` and `<hash>` of a file name cargo gave a binary.
+/// What ends the names of a Windows target's binaries, after the hash.
+fn extension(name: &str) -> &'static str {
+    [".exe", ".dll"].into_iter().find(|extension| name.ends_with(extension)).unwrap_or("")
+}
+
+/// `<name>` and `<hash>` of a file name cargo gave a binary, less its
+/// [`extension`].
 fn parts(name: &str) -> Option<(&str, &str)> {
     name.rsplit_once('-').filter(|(stem, hash)| !stem.is_empty() && is_hash(hash))
 }
@@ -46,14 +52,16 @@ fn sweep_at(output: &Path, cache: &Path, now: SystemTime) -> Option<()> {
     if default && cache.ancestors().nth(2) != output.parent() {
         return sweep_units(name, cache.ancestors().nth(2)?, now);
     }
-    let (stem, hash) = parts(name)?;
+    let extension = extension(name);
+    let (stem, hash) = parts(name.strip_suffix(extension)?)?;
     if default {
-        return sweep_directories(cache.parent()?, stem, hash, now);
+        return sweep_directories(cache.parent()?, (stem, hash, extension), now);
     }
     let directory = output.parent().filter(|_| cache.parent() == output.parent())?;
     let directory = if directory.as_os_str().is_empty() { Path::new(".") } else { directory };
     // What the cache's name adds to the output's: its side files add more.
     let suffix = cache.file_name()?.to_str()?.strip_prefix(name).filter(|suffix| !suffix.is_empty())?;
+    let suffix = &format!("{extension}{suffix}");
     let prefix = format!("{stem}-");
     let names: Vec<String> = (std::fs::read_dir(directory).ok()?)
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
@@ -81,13 +89,17 @@ fn sweep_at(output: &Path, cache: &Path, now: SystemTime) -> Option<()> {
 /// [`sweep_at`] for the default caches: each in a directory of its own
 /// beside its binary (`.<name>-<hash>.bald-cache.d`), last written when its
 /// cache file was.
-fn sweep_directories(cache_directory: &Path, stem: &str, hash: &str, now: SystemTime) -> Option<()> {
+fn sweep_directories(
+    cache_directory: &Path,
+    (stem, hash, extension): (&str, &str, &str),
+    now: SystemTime,
+) -> Option<()> {
     let directory = cache_directory.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let prefix = format!(".{stem}-");
     let other = |entry: std::fs::DirEntry| {
         let entry = entry.file_name().into_string().ok()?;
         let binary = bald_default_cache::cache_directory_output(&entry)?;
-        let (other_stem, other) = parts(binary)?;
+        let (other_stem, other) = parts(binary.strip_suffix(extension)?)?;
         (other_stem == stem && other != hash).then_some(())?;
         let cache = directory.join(&entry).join(format!("{binary}.bald-cache"));
         let written = std::fs::symlink_metadata(cache).ok().filter(|m| m.is_file())?.modified().ok()?;
@@ -132,6 +144,13 @@ fn remove_unused(mut caches: Vec<(SystemTime, PathBuf)>, now: SystemTime) {
 
 #[test]
 fn default_caches_of_other_hashes_go_but_the_last_used_and_the_recent() {
+    for extension in ["", ".exe", ".dll"] {
+        default_caches_go(extension);
+    }
+}
+
+#[cfg(test)]
+fn default_caches_go(extension: &str) {
     let directory = tempfile::tempdir().unwrap();
     // Cargo's target/ is a cache directory: the caches are beside the binaries.
     std::fs::write(directory.path().join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n").unwrap();
@@ -139,7 +158,7 @@ fn default_caches_of_other_hashes_go_but_the_last_used_and_the_recent() {
     let now = SystemTime::now();
     let hash = |n: u32| format!("{n:016x}");
     for n in 1..=6 {
-        let binary = format!("tool-{}", hash(n));
+        let binary = format!("tool-{}{extension}", hash(n));
         std::fs::write(at(&binary), b"x").unwrap();
         std::fs::create_dir(at(&format!(".{binary}.bald-cache.d"))).unwrap();
         for side in ["", ".output"] {
@@ -147,12 +166,16 @@ fn default_caches_of_other_hashes_go_but_the_last_used_and_the_recent() {
             file.set_modified(now - Duration::from_secs(3600 * u64::from(10 - n))).unwrap();
         }
     }
-    let output = at(&format!("tool-{}", hash(9)));
+    let output = at(&format!("tool-{}{extension}", hash(9)));
     let cache = bald_default_cache::default_cache_path(&output).unwrap();
+    // Another kind of binary with a hash of its own is not this one.
+    let other = at(&format!(".tool-{}.so.bald-cache.d", hash(1)));
+    std::fs::create_dir(&other).unwrap();
     sweep_at(&output, &cache, now);
+    assert!(other.exists());
     for n in 1..=6 {
-        assert!(at(&format!("tool-{}", hash(n))).exists());
-        assert_eq!(at(&format!(".tool-{}.bald-cache.d", hash(n))).exists(), n > 3, "{n}");
+        assert!(at(&format!("tool-{}{extension}", hash(n))).exists());
+        assert_eq!(at(&format!(".tool-{}{extension}.bald-cache.d", hash(n))).exists(), n > 3, "{n}{extension}");
     }
 }
 
@@ -175,7 +198,7 @@ fn caches_in_other_cargo_units_go_but_the_last_used_and_the_recent() {
         (output, cache)
     };
     let hash = |n: u64| format!("{n:016x}");
-    for name in [|_: &str| "tool".to_owned(), |hash: &str| format!("tests-{hash}")] {
+    for name in [|_: &str| "tool".to_owned(), |hash: &str| format!("tests-{hash}"), |_: &str| "tool.exe".to_owned()] {
         let links: Vec<_> = (1..=6).map(|n| link("tool", &hash(n), &name(&hash(n)), 60 * (10 - n))).collect();
         let kept = [
             link("tool", &hash(1), "helper", 6000),
@@ -245,4 +268,23 @@ fn caches_of_other_hashes_go_but_the_last_used_and_the_recent() {
     sweep_at(&output, &at(&format!("tool-{}.bald-cache", hash(9))), now);
     assert!(at(&format!("tool-{}.bald-cache", hash(8))).exists());
     assert!(!at(&format!("tool-{}.bald-cache", hash(4))).exists());
+}
+
+#[test]
+fn caches_beside_windows_binaries_of_other_hashes_go() {
+    let directory = tempfile::tempdir().unwrap();
+    let now = SystemTime::now();
+    let at = |n: u32, side: &str| directory.path().join(format!("tool-{n:016x}.exe{side}"));
+    for n in 1..=6 {
+        for side in ["", ".bald-cache", ".bald-cache.pe-incr"] {
+            let file = std::fs::File::create(at(n, side)).unwrap();
+            file.set_modified(now - Duration::from_secs(3600 * u64::from(10 - n))).unwrap();
+        }
+    }
+    sweep_at(&at(9, ""), &at(9, ".bald-cache"), now);
+    for n in 1..=6 {
+        assert!(at(n, "").exists());
+        assert_eq!(at(n, ".bald-cache").exists(), n > 3, "{n}");
+        assert_eq!(at(n, ".bald-cache.pe-incr").exists(), n > 3, "{n}");
+    }
 }

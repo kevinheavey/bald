@@ -894,6 +894,9 @@ pub fn finish<'link>(
     };
     let retained = (input_context.cache_read().cache_path())
         .map(|cache| (output.to_path_buf(), bald_pe_driver_relink_commit::kept_sides(request), cache.to_path_buf()));
+    // A new hash's links begin in full, so patches need not look for old ones.
+    let from_rustc = retained.is_some()
+        && paths.iter().any(|path| bald_output_retain::driven_by_rustc(std::iter::once(&*native_name(path))));
     let delay_load = &opts.delay_load;
     let late_archives = late_archive_sender
         .filter(|_| matches!(pending, Recording::Deferred(_)))
@@ -933,7 +936,12 @@ pub fn finish<'link>(
         if patch.is_some()
             && let Some((output, sides, cache)) = retained
         {
-            context.defer(move |par, _| bald_pe_driver_relink_commit::retain_outputs(par, &output, &sides, &cache));
+            context.defer(move |par, _| {
+                bald_pe_driver_relink_commit::retain_outputs(par, &output, &sides, &cache);
+                if from_rustc {
+                    bald_output_superseded::sweep(&output, &cache);
+                }
+            });
         }
     });
     timer.phase("pe-write");

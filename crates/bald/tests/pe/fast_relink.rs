@@ -3739,6 +3739,52 @@ fn data_moves_when_all_its_users_are_re_placed() {
     assert_full(&out, "data an unchanged object uses");
 }
 
+/// Each change of a crate's dependencies gives its binary another hash and
+/// so another cache. Those of the old hashes stayed for good: only ELF links
+/// removed them, and not those of names that end in `.exe`.
+#[test]
+fn caches_of_old_cargo_hashes_go() {
+    let Some(t) = P::with_tools() else { return };
+    keep_cache_beside(&t);
+    let object = t.cc("app.c", "int entry(void){return 42;}");
+    let unit = t.path("app.aaaa.1234567.rcgu.o");
+    fs::rename(object, &unit).unwrap();
+    // Cargo's older layout, and its newer one.
+    for old in [true, false] {
+        let output = |n: u64| {
+            let name = if old { format!("tool-{n:016x}.exe") } else { format!("build/tool/{n:016x}/out/tool.exe") };
+            t.path(&name)
+        };
+        let cache = |n: u64| {
+            let output = output(n);
+            let name = output.file_name().unwrap().to_str().unwrap();
+            let directory = output.parent().unwrap();
+            let beside = if old { directory } else { directory.parent().unwrap() };
+            beside.join(format!(".{name}.bald-cache.d")).join(format!("{name}.bald-cache"))
+        };
+        for n in 1..=6 {
+            fs::create_dir_all(output(n).parent().unwrap()).unwrap();
+            // The first link of an output leaves no cache.
+            for _ in 0..2 {
+                let mut link = Command::new(bald_executable());
+                link.args(["--no-fork", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"]);
+                run_link(link.arg(format!("/out:{}", output(n).display())).arg(&unit));
+                if cache(n).exists() {
+                    break;
+                }
+                fs::remove_file(output(n)).unwrap();
+            }
+            assert!(cache(n).exists(), "{n}: {old}");
+            let hours = std::time::Duration::from_secs(3600 * (20 - n));
+            fs::File::options().write(true).open(cache(n)).unwrap().set_modified(SystemTime::now() - hours).unwrap();
+        }
+        for n in 1..=6 {
+            assert!(output(n).exists(), "the binaries are Cargo's");
+            assert_eq!(cache(n).exists(), n > 2, "{n}: {old}");
+        }
+    }
+}
+
 /// rustc repartitioning a crate replaces codegen-unit objects with others
 /// of new names: the patch removes the old ones and adds the new, and a
 /// function that moved between them keeps its old address.
