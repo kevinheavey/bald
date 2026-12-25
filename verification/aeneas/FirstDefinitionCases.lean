@@ -34,7 +34,7 @@ instance : Calls Unit where
 def letter (c : Std.U8) : Slice Std.U8 := .from [c] (by simp; scalar_tac)
 
 /-- The first library has `a`, and the second one has `a` and `b`. -/
-def libraries : alloc.vec.Vec (bald_dynamic.SharedObject (σ := Unit)) :=
+def libraries : alloc.vec.Vec (bald_dso_first_definition.bald_dynamic.SharedObject (σ := Unit)) :=
   ⟨.from (α := Slice (Slice Std.U8)) [.from [letter 97#u8] (by simp; scalar_tac),.from [letter 97#u8,letter 98#u8] (by simp; scalar_tac)] (by simp; scalar_tac)⟩
 
 /-- The place of the library that is asked first. -/
