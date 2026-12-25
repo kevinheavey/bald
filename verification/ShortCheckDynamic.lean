@@ -209,6 +209,13 @@ def elsewhere (n : Name) (v : Option Version) (kind : Nat) : Definition :=
     {name := n, bind := 1, kind, visibility := 0, place := 1, value := if kind == 6 then key % 4093 * 4 else 64*(1+key % 2^30), size := 8+key % 1021,
      number := 0, hidden := false, version := v})
 
+/-- The name that a library of the command has for a request. -/
+def Names.source (r : NameRow) : Option (Nat × NameRow) := t.supplied[r.version.elim r.name fun v => versioned r.name v.2]?
+
+/-- `Idle`, for entry `e` with row `r`. -/
+def Names.idle (b : ByteArray) (e : Fixup) (r : NameRow) : Bool := (!t.c.shared || t.c.settings.contains "defs") && e.kind == 7 && !eager b && r.version.isNone && r.value == 0 && (t.source r).isNone &&
+  t.libraries.any fun (_,rows) => rows.any fun q => q.place == 0 && q.bind != 0 && q.bind != 2 && q.names.contains r.name
+
 def World.find (w : World) (r : Reading) (m : Module) (need : Need) (n : Name) (v : Option Version) : Option Definition :=
   let own := if need == .copy then none else (r.offers n v need).map (m,·)
   let full := match v with
@@ -223,7 +230,8 @@ def World.find (w : World) (r : Reading) (m : Module) (need : Need) (n : Name) (
       let kind := match t.own.globals[full]? <|> t.own.globals[n]? with
         | some (_,o,i) => t.own.x[o]!.symbols[i]!.kind
         | none => if t.own.x.any fun o => o.symbols.any fun s => s.name == n && s.kind == 6 then 6 else 0
-      if w.extra || t.strong.getD full false then some (elsewhere n v kind) else none
+      -- The loader finds what the file insists on, except for a late call that should be unused.
+      if w.extra || t.strong.getD full false && !(r.entries.any fun e => let q := r.row e.symbol; q.name == n && v.isNone && t.idle r.b e q) then some (elsewhere n v kind) else none
   if w.taken && t.c.shared && !itselfFirst r.b then other.or own else own.or other
 
 /-- What `Module.image` says, with tables for a quick look into the memory. -/
@@ -307,9 +315,6 @@ def orders (r : Reading) : Clauses :=
       h.offset+g.address == g.offset+h.address)) "a header for something that isn't in memory"),
    ("orders.directory",test (single.eraseDups.length == single.length) "the dynamic section")]
 
-/-- The name that a library of the command has for a request. -/
-def Names.source (r : NameRow) : Option (Nat × NameRow) := t.supplied[r.version.elim r.name fun v => versioned r.name v.2]?
-
 def Names.optional (n : Name) : Bool := !t.c.shared && !t.supplied.contains n && !t.own.globals.contains n && !t.strong.getD n false
 
 def requests (r : Reading) (unasked : List Name) : Clauses :=
@@ -318,10 +323,10 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
   let needed := neededNames b
   let all := t.libraries.toList.map (·.1.needed)
   let paths := if c.paths.isEmpty then none else some ([58].intercalate c.paths)
-  -- For each request that the inputs give a reason for, whether one of them insists on it.
-  let reasons : HashMap (Name × Option Version) Bool := t.strong.fold (fun out n strong =>
-    let firm := (strong || c.asked.contains n) && (t.supplied.contains n || t.own.globals.contains n || c.shared && !c.settings.contains "defs")
-    ((t.asked [] n).toList ++ ((t.shown n).map ((splitName n).1,·.1)).toList).foldl (fun out q => out.insert q (out.getD q false || firm)) out) {}
+  -- The names on which an object or the command insists: without their versions, and as the loader has to look for them.
+  let insisted := c.asked ++ (t.strong.toList.filter (·.2)).map (·.1)
+  let firm : HashMap Name Unit := .ofList (insisted.map fun n => ((splitName n).1,()))
+  let owed : HashMap (Name × Option Version) Unit := .ofList ((insisted.filterMap (t.asked [])).map (·,()))
   [("requests.loader",test (c.shared || ((headers b).find? (·.kind == 3)).any fun h => some (text b h.offset) == c.loader && h.stored == (text b h.offset).length+1) "the loader of the program"),
    ("requests.located",test (c.shared || (headers b).all (fun h => h.kind != 6 || stored b h.address == num b 32 8) &&
       (num b 16 2 != 3 || (headers b).any (·.kind == 6))) "PT_PHDR"),
@@ -332,7 +337,9 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
       for e in r.entries do
         let y := r.row e.symbol
         if e.symbol == 0 || e.kind == 5 then continue
-        test ((y.visibility == 0 || y.place != 0) && (reasons[(y.name,y.version)]?).any (y.bind == 2 || ·)) s!"no reason to ask for {show_ y.name}"),
+        test (if y.place != 0 then r.tables.any fun t => (t[y.name]?).any (·.contains e.symbol) else
+          y.visibility == 0 && (y.bind == 2 && !owed.contains (y.name,y.version) || y.bind != 2 && firm.contains y.name && ((t.source y).isSome || c.shared && !c.settings.contains "defs" && y.version.isNone || t.idle b e y)))
+          s!"no reason to ask for {show_ y.name}"),
    ("requests.versions",do
       for v in versions b do if let some lib := v.library then
         test (v.flags &&& 2 == 2 || t.libraries.any fun (o,_) => o.needed == lib && (versions o.bytes).any fun w => w.library.isNone && w.version == v.version)
@@ -540,7 +547,7 @@ def Names.solve (r : Reading) : Except String Layout := do
 def World.check (w : World) (r : Reading) (l : Layout) (d : Decisions) : Clauses :=
   let (g,m) := w.load t r
   if w.given && !t.c.shared then [] else
-  if r.entries.any fun e => e.kind != 36 && e.kind != 5 && (m.filled (w.find t r m) e).isNone then [] else
+  if r.entries.any fun e => e.kind != 36 && e.kind != 5 && (m.filled (w.find t r m) e).isNone && !t.idle r.b e (r.row e.symbol) then [] else
   let y := w.objects t r m d
   let l := l.shift w.bias
   let writable := (((l.data y).filter (·.2.2)).map fun d => (d.1,d.2.1)).mergeSort (fun a b => decide (a.1 ≤ b.1)) |>.toArray
@@ -565,7 +572,7 @@ def alone (r : Reading) : Except String Unit := do
     seen := seen.insert (e.kind,e.symbol) ()
     let q := r.row e.symbol
     let found := (p[0]!.target (p.find 0) e).isSome
-    test (found || q.bind == 2 || t.c.shared && (t.source q).isNone) s!"no library of the command has {show_ q.name}"
+    test (found || q.bind == 2 || t.c.shared && (t.source q).isNone || t.idle r.b e q) s!"no library of the command has {show_ q.name}"
 
 /-- All of `DynamicLinks`, with the processes that this tries. -/
 def Names.clauses (r : Reading) (l : Layout) : Clauses :=
