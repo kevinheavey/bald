@@ -997,13 +997,17 @@ private theorem word_of {old : Slice Std.U8} {x : Array Std.U8 4#usize}
   obtain rfl := ok_injective (go.symm.trans run)
   exact is.1
 
+/-- The byte order that the file's ELF header names. -/
+def Order (map : Slice Std.U8) (big : Bool) : Prop := ∃ o, core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) map 5#usize = ok o ∧
+  core.option.PartialEqOption.eq (core.cmp.PartialEqShared core.cmp.PartialEqU8) o (some bald_elf_types.ELFDATA2MSB) = ok big
+
 /-- **One relocated field**: it goes to its new place with the value that `Holds` describes, read from the output before earlier repairs. -/
 theorem transplant_sound {map input : Slice Std.U8} {first : Originals} {off : Std.Usize} {t : Move} {w : ValidatedWrite}
     (run : compile_transplant map first off t input = ok (.Ok w)) :
     ∃ (n : Std.U8) (a b : Std.Usize) (old : Slice Std.U8) (big : Bool) (rest : _), bald_input_patch_relocs.PatchReloc.width t.reloc = ok n ∧
       a.val = off.val + t.old_offset.val ∧ b.val = a.val + n.val ∧
       original_field map { start := a, «end» := b } first (Array.repeat 8#usize 0#u8) = ok (some old,rest) ∧
-      w.output.start.val = off.val + t.new_offset.val ∧ w.output.end.val = off.val + t.new_offset.val + n.val ∧ Holds t big old.val w := by
+      w.output.start.val = off.val + t.new_offset.val ∧ w.output.end.val = off.val + t.new_offset.val + n.val ∧ Holds t big old.val w ∧ Order map big := by
   have big32 (x : Std.U32) : (UScalar.cast .Usize x).val = x.val := by simp
   unfold compile_transplant at run
   one_step run as n en
@@ -1032,19 +1036,19 @@ theorem transplant_sound {map input : Slice Std.U8} {first : Originals} {off : S
   cases kind with
   | Abs field =>
     simp only [bind_ok,Bool.false_eq_true,ite_false] at run
-    one_step run as u _u
-    one_step run as big _u
+    one_step run as at5 e5
+    one_step run as big e6
     dsimp only at run
     one_step run as q cut
     obtain ⟨s0,back⟩ := q
     one_step run as s1 copy
     obtain ⟨p,q,is⟩ := tail_sound run
     rw [big32] at p q
-    exact ⟨big,rest,en,sa.2.1,by omega,eq_,p,by omega,by unfold Holds; dsimp only; rw [is]; exact copied_sound cut copy⟩
+    exact ⟨big,rest,en,sa.2.1,by omega,eq_,p,by omega,by unfold Holds; dsimp only; rw [is]; exact copied_sound cut copy,_,e5,e6⟩
   | Pc field =>
     simp only [bind_ok,Bool.false_eq_true,ite_false] at run
-    one_step run as u _u
-    one_step run as big _u
+    one_step run as at5 e5
+    one_step run as big e6
     dsimp only at run
     one_step run as o eo
     past run as v ev
@@ -1055,7 +1059,7 @@ theorem transplant_sound {map input : Slice Std.U8} {first : Originals} {off : S
       | none =>
         exfalso; simp [core.option.Option.Insts.AnyhowContextTNever.with_context] at ev
       | some _ => simpa [core.option.Option.Insts.AnyhowContextTNever.with_context] using ev
-    exact ⟨big,rest,en,sa.2.1,by omega,eq_,p,by omega,by unfold Holds; dsimp only; rw [is]; exact ⟨old,rfl,this ▸ eo⟩⟩
+    exact ⟨big,rest,en,sa.2.1,by omega,eq_,p,by omega,by unfold Holds; dsimp only; rw [is]; exact ⟨old,rfl,this ▸ eo⟩,_,e5,e6⟩
   | Fixed field =>
     simp only [bind_ok,ite_true] at run
     one_step run as g eg
@@ -1069,14 +1073,14 @@ theorem transplant_sound {map input : Slice Std.U8} {first : Originals} {off : S
     obtain rfl : false = g := by simpa [anyhow.__private.not,Bool.Insts.Anyhow__privateNotBool.not,fixed] using eg
     have stays : from_.val = to_.val := by rw [← big32 from_,← big32 to_,fixed]
     simp only [Bool.false_eq_true,ite_false] at run
-    one_step run as u _u
-    one_step run as big _u
+    one_step run as at5 e5
+    one_step run as big e6
     one_step run as q cut
     obtain ⟨s0,back⟩ := q
     one_step run as s1 copy
     obtain ⟨p,q,is⟩ := tail_sound run
     rw [big32] at p q
-    exact ⟨big,rest,en,sa.2.1,by omega,eq_,p,by omega,by unfold Holds; dsimp only; rw [is]; exact ⟨stays,copied_sound cut copy⟩⟩
+    exact ⟨big,rest,en,sa.2.1,by omega,eq_,p,by omega,by unfold Holds; dsimp only; rw [is]; exact ⟨stays,copied_sound cut copy⟩,_,e5,e6⟩
   | Branch26 link =>
     simp only [bind_ok,ite_true] at run
     one_step run as g eg
@@ -1090,8 +1094,8 @@ theorem transplant_sound {map input : Slice Std.U8} {first : Originals} {off : S
     obtain rfl : false = g := by simpa [anyhow.__private.not,Bool.Insts.Anyhow__privateNotBool.not,fixed] using eg
     have stays : from_.val = to_.val := by rw [← big32 from_,← big32 to_,fixed]
     simp only [Bool.false_eq_true,ite_false] at run
-    one_step run as u _u
-    one_step run as big _u
+    one_step run as at5 e5
+    one_step run as big e6
     one_step run as machine _u
     one_step run as u _u
     one_step run as u _u
@@ -1133,7 +1137,7 @@ theorem transplant_sound {map input : Slice Std.U8} {first : Originals} {off : S
         obtain ⟨p,q,is⟩ := tail_sound run
         rw [big32] at p q
         have four : old.val.length = 4 := by rw [← held]; exact x.property
-        exact ⟨big,rest,en,sa.2.1,by omega,eq_,p,by omega,by unfold Holds; dsimp only; rw [is,four,← held]; exact ⟨stays,word_kept x⟩⟩
+        exact ⟨big,rest,en,sa.2.1,by omega,eq_,p,by omega,by unfold Holds; dsimp only; rw [is,four,← held]; exact ⟨stays,word_kept x⟩,_,e5,e6⟩
 
 end
 

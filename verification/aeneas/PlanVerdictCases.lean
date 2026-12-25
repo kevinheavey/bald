@@ -39,10 +39,10 @@ def fresh : bald_input_fingerprint.Fingerprint :=
 def section_ (len : Std.Usize) : bald_input_fingerprint.SecFp :=
   { sechash := 2#u64, winhash := 1#u64, eligible := true, pad := true, executable := true, body := ⟨2#usize,len⟩, rela := none, alloc := true, relocated := false, check := .Hashed }
 
-/-- The other functions are not asked. The first relocation has the type 1 and the offset 20, and a record, a size and an offset are 0 otherwise. -/
+/-- The other functions are not asked. The first relocation has the type 1 and the offset 20, and a record and an offset are 0 otherwise. A size is the lowest byte that it has. -/
 instance : Calls Unit where
   function0 _ _ := ok (some 1#u32)
-  function1 _ at_ := ok (some (if at_ = 0#usize then 20#u64 else 0#u64))
+  function1 d at_ := ok (some (if at_ = 0#usize then 20#u64 else if at_ = 16#usize then UScalar.cast .U64 (d.val[16]?.getD 0#u8) else 0#u64))
   function2 _ := fail .panic
   function3 _ := fail .panic
   function4 _ _ := fail .panic
@@ -212,6 +212,22 @@ def SizeSection : Bool :=
       (.from (List.replicate 48 0#u8) (by rw [List.length_replicate]; scalar_tac)) 0#usize (.from [false] (room _ (by simp))) (bytes 12)).match with
   | .ok none => true
   | _ => false
+
+/-- What is written for the second symbol, whose size changed from 0 to 5 and whose section was written anew. Its byte for type and binding is `info`. Its entry in
+the symbol table is number 2 and the one in the dynamic table is number 1. Both tables start at 8 in the output. -/
+def entries (info : Std.U8) : Option (List (Nat × Nat)) :=
+  let pb := { record 10#u32 [] with
+    sym_sizes := vec [0#u32,0#u32], sym_slots := ⟨[((1#u32 : Std.U32),(2#u32 : Std.U32))]⟩, dynsym_slots := ⟨[((1#u32 : Std.U32),(1#u32 : Std.U32))]⟩,
+    has_dynsym := true, out_symtab_off := 8#u64, out_dynsym_off := 8#u64 }
+  let input := List.replicate 30 0#u8 ++ [info,0#u8,1#u8] ++ List.replicate 9 0#u8 ++ [5#u8] ++ List.replicate 7 0#u8
+  match (size_writes pb { fresh with sym_sizes := vec [0#u32,5#u32], secs := vec [section_ 48#usize,section_ 10#usize] }
+      (.from input (by simp [input]; scalar_tac)) 0#usize (.from [false,true] (room _ (by simp))) (.from (List.replicate 120 0#u8) (by rw [List.length_replicate]; scalar_tac))).match with
+  | .ok (some ws) => some (ws.val.map fun w => (w.output_offset.val,w.value.val))
+  | _ => none
+def SizeEntry : Bool := entries 16#u8 == some [(72,5),(48,5)]
+def ExportedEntry : Bool := entries 16#u8 == some [(72,5),(48,5)]
+/-- A local symbol. -/
+def LocalEntry : Bool := entries 0#u8 == some [(72,5)]
 
 /-- Other symbols, but for their sizes. -/
 def SymbolShape : Bool :=

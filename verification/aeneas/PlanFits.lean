@@ -16,11 +16,11 @@ theorem in_each {α β : Type} {f : α → β} {v : alloc.vec.Vec α} {y : β} :
 
 namespace P
 open bald_input_cache_patch_plan
-abbrev View := bald_input_patch_spans.union.WindowView
-abbrev Copy := bald_input_patch_spans.GapCopy
-abbrev Sec := bald_input_fingerprint.SecFp
-abbrev Part := bald_input_cache_patch.OutputPatch
-abbrev Move := bald_input_patch_relocs.RelocTransplant
+abbrev View := bald_input_cache_patch_plan.bald_input_patch_spans.union.WindowView
+abbrev Copy := bald_input_cache_patch_plan.bald_input_patch_spans.GapCopy
+abbrev Sec := bald_input_cache_patch_plan.bald_input_fingerprint.SecFp
+abbrev Part := bald_input_cache_patch_plan.bald_input_cache_patch.OutputPatch
+abbrev Move := bald_input_cache_patch_plan.bald_input_patch_relocs.RelocTransplant
 end P
 
 /-! To the types of the comparison. -/
@@ -59,13 +59,13 @@ def ofTarget : bald_input_cache_patch_plan.bald_input_cache_patch.FieldTarget �
   | .Section => .Section | .SymbolName => .SymbolName
 def ofField (w : bald_input_cache_patch_plan.bald_input_cache_patch.FieldWrite) : bald_input_cache_patch.FieldWrite :=
   ⟨w.output_offset,w.value,w.width,ofTarget w.target⟩
-def ofScalar : bald_input_cache_patch_plan.bald_input_patch_relocs.width.ScalarWidth → bald_input_patch_relocs.width.ScalarWidth
+def ofScalar : bald_input_cache_patch_plan.bald_input_patch_relocs.width.ScalarWidth → bald_output_patch_validate.bald_input_patch_relocs.width.ScalarWidth
   | .B2 => .B2 | .B4 => .B4 | .B8 => .B8
-def ofFixed : bald_input_cache_patch_plan.bald_input_patch_relocs.width.FixedWidth → bald_input_patch_relocs.width.FixedWidth
+def ofFixed : bald_input_cache_patch_plan.bald_input_patch_relocs.width.FixedWidth → bald_output_patch_validate.bald_input_patch_relocs.width.FixedWidth
   | .B1 => .B1 | .B2 => .B2 | .B4 => .B4 | .B8 => .B8
-def ofReloc : bald_input_cache_patch_plan.bald_input_patch_relocs.PatchReloc → bald_input_patch_relocs.PatchReloc
+def ofReloc : bald_input_cache_patch_plan.bald_input_patch_relocs.PatchReloc → bald_output_patch_validate.bald_input_patch_relocs.PatchReloc
   | .Abs w => .Abs (ofScalar w) | .Pc w => .Pc (ofScalar w) | .Fixed w => .Fixed (ofFixed w) | .Branch26 b => .Branch26 b
-def ofMove (t : P.Move) : bald_input_patch_relocs.RelocTransplant := ⟨t.old_offset,t.new_offset,ofReloc t.reloc⟩
+def ofMove (t : P.Move) : bald_output_patch_validate.bald_input_patch_relocs.RelocTransplant := ⟨t.old_offset,t.new_offset,ofReloc t.reloc⟩
 def ofMode : bald_input_cache_patch_plan.bald_input_cache_patch.PatchMode → bald_input_cache_patch.PatchMode
   | .Window w z => .Window (ofUnion w) z
   | .Gaps cs z => .Gaps (each ofCopy cs) z
@@ -243,7 +243,7 @@ variable {τ : Type} [bald_output_patch_validate.Foreign τ] [bald_output_patch_
 def image (output : Slice Std.U8) : WriteOperation.Image := (output.val[·]?)
 
 omit [Foreign σ] [Calls σ] in
-private theorem viewed {w : bald_input_cache_patch_plan.bald_input_patch_spans.union.WindowUnion} {v}
+theorem viewed {w : bald_input_cache_patch_plan.bald_input_patch_spans.union.WindowUnion} {v}
     (h : bald_input_cache_patch_plan.bald_input_patch_spans.union.WindowUnion.view w = ok v) :
     bald_output_patch_validate.bald_input_patch_spans.union.WindowUnion.view (V.ofUnion w) = ok (V.ofView v) := by
   cases w with

@@ -165,6 +165,20 @@ def Home (fp : bald_input_fingerprint.Fingerprint) (data : Slice Std.U8) (i k : 
         (data,alloc.vec.Vec.len fp.secs,i) () = ok table ∧
       core.option.Option.and_then size_writes.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared6SliceU8OptionU32 table k = ok wide)
 
+/-- The entry that the record has for symbol `id` in the symbol table. -/
+def static_entry (pb : Record) (id : bald_input_types.SymbolId) : Result (Option Std.Usize) := do
+  let o ← std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket bald_input_types.SymbolId) bald_input_types.SymbolId.Insts.CoreCmpEq pb.sym_slots id
+  core.option.Option.map size_writes.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared6SymbolTableIdUsize o ()
+/-- The one in the table of dynamic symbols. -/
+def dynamic_entry (pb : Record) (id : bald_input_types.SymbolId) : Result (Option Std.Usize) := do
+  let o ← std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket bald_input_types.SymbolId) bald_input_types.SymbolId.Insts.CoreCmpEq pb.dynsym_slots id
+  core.option.Option.map size_writes.closure_3.Insts.CoreOpsFunctionFnOnceTupleShared6DynamicSymbolIdUsize o ()
+
+/-- The entries that symbol `id` has, of the type and binding `info`. A local symbol has no dynamic one. -/
+def Entries (pb : Record) (id : bald_input_types.SymbolId) (info : Std.U8) (slot exported : Option Std.Usize) : Prop :=
+  static_entry pb id = ok slot ∧ ∃ bind : Std.U8, info >>> 4#i32 = ok bind ∧
+    ((bind ≠ 0#u8 ∧ pb.has_dynsym = true ∧ dynamic_entry pb id = ok exported) ∨ ((bind = 0#u8 ∨ pb.has_dynsym = false) ∧ exported = none))
+
 /-- **The new sizes of one symbol**, `k` in the input. `patched` has the sections with new bytes, and `sec` is the input's symbol table,
 its section `i`. -/
 def Resized (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data : Slice Std.U8) (i : Std.Usize) (sec : Fresh) (patched : Slice Bool) (output : Slice Std.U8)
@@ -178,7 +192,7 @@ def Resized (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data : Slic
         Home fp data i k e home ∧ Slice.index_usize patched home = ok true ∧
         bald_binary_read.read_u64_le e 8#usize = ok (some start) ∧ bald_binary_read.read_u64_le e 16#usize = ok (some size) ∧
         -- The sizes that the new link and the old one write.
-        linked_sizes rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher pb.deletions home start size (core.convert.num.FromU64U32.from was) = ok (new,old) ∧
+        linked_sizes rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher pb.deletions home start size (core.convert.num.FromU64U32.from was) = ok (new,old) ∧ Entries pb id info slot exported ∧
         Written output info pb.out_symtab_off slot old new w ∧ Written output info pb.out_dynsym_off exported old new v ∧ ws = w.toList ++ v.toList)
 
 /-- Go on behind the same place `off + base` once more. The build without overflow checks also has the product `off` once more. -/
@@ -302,8 +316,8 @@ theorem size_writes_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint
   step_ body as rec er
   obtain rfl := ok_injective er
   step_ body as ⟨new,old⟩ el
-  step_ body as _ _a
-  step_ body as slot _a
+  step_ body as o4 e4
+  step_ body as slot e5
   step_ body as w ew'
   rcases w with _ | w <;> (step_ body as c ec; have ec := ok_injective ec; subst ec; dsimp only at body)
   · step_ body as c ec
@@ -311,8 +325,17 @@ theorem size_writes_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint
     obtain rfl := ok_injective body
     rintro _ ⟨⟩
   step_ body as ws1 e1
-  step_ body as _ _a
-  step_ body as exported _a
+  step_ body as bind e6
+  step_ body as exported e7
+  have entries : Entries pb id_ info slot exported := by
+    refine ⟨by unfold static_entry; rw [e4,bind_ok]; exact e5,bind,e6,?_⟩
+    by_cases b : bind = 0#u8
+    · simp only [b,bne_self_eq_false,Bool.false_eq_true,ite_false] at e7
+      exact .inr ⟨.inl b,(ok_injective e7).symm⟩
+    · simp only [bne_iff_ne,ne_eq,b,not_false_eq_true,ite_true] at e7
+      cases d : pb.has_dynsym with
+      | false => rw [d] at e7; exact .inr ⟨.inr rfl,(ok_injective e7).symm⟩
+      | true => rw [d] at e7; exact .inl ⟨b,rfl,e7⟩
   have home_ : Home fp data i lo e home := by
     refine ⟨x,y,_,wide,ex,ey,rfl,eh,fun is => ?_⟩
     rw [ite_eq_left is] at ew
@@ -325,7 +348,7 @@ theorem size_writes_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint
       (core.iter.traits.collect.IntoIteratorOption FieldWrite) ws1 v = ok ws2) := on (m := w.toList ++ v.toList)
     (by rw [PlanLoop.extended rfl (.ofOption v) e2,PlanLoop.extended rfl (.ofOption w) e1,List.append_assoc])
     ⟨id_,now,was,ei,now_,was_,.inr ⟨differ,a,b,home,e,info,start,size,new,old,slot,exported,w,v,
-      a_,PlanStep.sum (a := a) (b := 24#usize) eb (by simp),ee,ei4,home_,en',es,ez,el,slot_write_sound ew',slot_write_sound h,rfl⟩⟩
+      a_,PlanStep.sum (a := a) (b := 24#usize) eb (by simp),ee,ei4,home_,en',es,ez,el,entries,slot_write_sound ew',slot_write_sound h,rfl⟩⟩
   split at body
   · split at body
     · obtain rfl := ok_injective body; rintro _ ⟨⟩

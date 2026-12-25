@@ -72,7 +72,7 @@ omit [Calls σ] in
 /-- A section with its old size and windows is `Steady`. -/
 theorem Recalls.steady (r : Recalls pb data output i s sec w old l p q) (same : PlanVerdict.Windowed old sec) : Steady p q (Inside l) := by
   obtain ⟨field,bytes⟩ := r.same_windows same.1 same.2
-  exact ⟨r.start,by rw [r.length,same.1,r.size],field,r.covers,bytes⟩
+  exact ⟨r.start,by rw [r.length,same.1,r.size],field,r.covers,fun k w _ => bytes k w⟩
 
 /-- The comparison that the step made, for windows `l`. -/
 private theorem compared (r : Recalls pb data output i s sec w old l p q) (asked : PlanStep.Asked pb fp data output i s sec w seen kind)
@@ -96,7 +96,7 @@ theorem alone_stands (r : Recalls pb data output i s sec w old l p q) (asked : P
   | elsewhere check => rcases own with h | h <;> rw [h] at check <;> simp at check
   | hash _ size same =>
     obtain ⟨bytes,field⟩ := r.same_bytes size same
-    refine ⟨fun k => (q.field k).isSome,⟨r.start,by rw [bytes],field,fun _ h => h,fun _ _ => by rw [bytes]⟩,fun k lt out => ?_⟩
+    refine ⟨fun k => (q.field k).isSome,⟨r.start,by rw [bytes],field,fun _ h => h,fun _ _ _ => by rw [bytes]⟩,fun k lt out => ?_⟩
     rw [r.start,r.file k (bytes ▸ lt),← field,bytes]
     cases h : q.field k with
     | none => rfl

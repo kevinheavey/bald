@@ -136,7 +136,7 @@ private theorem listed {f : List (Nat × Std.U8)} {k v} (h : f.lookup k = some v
 /-- Fields that are given as a list lie in a window. -/
 private theorem steady {start stop : Nat} {a b : List Std.U8} {f : List (Nat × Std.U8)} {window : Nat → Prop} (size : b.length = a.length)
     (covers : ∀ x ∈ f, window x.1) (same : ∀ k, window k → b[k]? = a[k]?) : Steady (at_ start a stop f) (at_ start b stop f) window := by
-  refine ⟨rfl,size,rfl,fun k some_ => ?_,same⟩
+  refine ⟨rfl,size,rfl,fun k some_ => ?_,fun k w _ => same k w⟩
   obtain ⟨v,h⟩ := Option.isSome_iff_exists.mp some_
   exact covers _ (listed h)
 
@@ -170,7 +170,7 @@ theorem grown_meant : PlanServes.Meant old.image map input PlanWhole.none_ grown
   refine .resize rfl (by simp [grown,at_]) (by simp [at_]) (by simp [grown,at_,input]) (by simp [at_]) ?_ ?_
   · intro t mt o x w here run
     obtain rfl : t = moved := by simpa [vec] using mt
-    obtain ⟨n,a,b,before,big,_,en,ea,eb,read,ws,we,holds⟩ := PlanSections.transplant_sound run
+    obtain ⟨n,a,b,before,big,_,en,ea,eb,read,ws,we,holds,_⟩ := PlanSections.transplant_sound run
     have two : n.val = 2 := by obtain rfl := ok_injective en; rfl
     have eight : o.val = 8 := here
     have from_ : a.val = 8 := by rw [ea,eight]; rfl

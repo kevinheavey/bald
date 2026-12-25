@@ -134,13 +134,13 @@ theorem sized {v : alloc.vec.Vec Std.U32} {i : Std.Usize} {x : Std.U32} (h : all
 theorem grown_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {data output : Slice Std.U8} {i : Std.Usize} {s : Id} {sec : Fresh}
     {out_off job : Std.U64} {blob : Std.Usize} {g : Grown} (run : grown pb fp data (i,s,sec) (out_off,job) blob output = ok (some g)) :
     ∃ (size : Std.U32) (slot : Std.U64) (old : bald_input_cache_fingerprint.PatchBlobSpan) (rela body : Slice Std.U8) (same : Bool)
-        (plan : bald_input_patch_relocs.Plan) (at_ : Std.Usize) (copy : alloc.vec.Vec Std.U8),
+        (plan : bald_input_cache_patch_plan.bald_input_patch_relocs.Plan) (at_ : Std.Usize) (copy : alloc.vec.Vec Std.U8),
       pb.incremental = true ∧ pb.sizes.val[i.val]? = some size ∧
       bald_incremental_slots.checked_incremental_slot (UScalar.cast .U64 size) = ok (some slot) ∧ bald_incremental_slots.checked_incremental_slot job = ok (some slot) ∧
       bald_incremental_slots.checked_incremental_slot (UScalar.cast .U64 sec.body.len) = ok (some slot) ∧
       bald_input_cache_fingerprint.PatchBlobView.relocation_snapshot pb s = ok (some old) ∧
       core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) data ⟨sec.body.offset,at_⟩ = ok (some body) ∧ at_.val = sec.body.offset.val + sec.body.len.val ∧
-      bald_input_patch_relocs.prepare_with_body ⟨fp.arch,UScalar.cast .U32 i,blob,UScalar.cast .U64 size,UScalar.cast .U64 sec.body.len,slot,same,sec.alloc⟩
+      bald_input_cache_patch_plan.bald_input_patch_relocs.prepare_with_body ⟨fp.arch,UScalar.cast .U32 i,blob,UScalar.cast .U64 size,UScalar.cast .U64 sec.body.len,slot,same,sec.alloc⟩
         old.bytes rela body = ok (some plan) ∧
       ∃ snap, g.output = ⟨some out_off,UScalar.cast .U64 size,sec.body.offset,.Resize (UScalar.cast .U64 sec.body.len) slot plan.transplants snap copy⟩ ∧
         g.route_changes = plan.route_changes := by
@@ -197,7 +197,7 @@ theorem grown_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {dat
         let cf11 ← core.option.Try.branch o11
         match cf11 with
         | core.ops.control_flow.ControlFlow.Continue val10 =>
-          let o12 ← bald_input_patch_relocs.prepare_with_body ⟨fp.arch,i12,blob,UScalar.cast .U64 size,i13,slot2,sec.winhash = i14,sec.alloc⟩ old.bytes rela val10
+          let o12 ← bald_input_cache_patch_plan.bald_input_patch_relocs.prepare_with_body ⟨fp.arch,i12,blob,UScalar.cast .U64 size,i13,slot2,sec.winhash = i14,sec.alloc⟩ old.bytes rela val10
           let cf12 ← core.option.Try.branch o12
           match cf12 with
           | core.ops.control_flow.ControlFlow.Continue val11 =>
@@ -208,9 +208,9 @@ theorem grown_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {dat
           | core.ops.control_flow.ControlFlow.Break r => core.option.FromResidual.from_residual Grown r
         | core.ops.control_flow.ControlFlow.Break r => core.option.FromResidual.from_residual Grown r
       | core.ops.control_flow.ControlFlow.Break r => core.option.FromResidual.from_residual Grown r) = ok (some g)) :
-      ∃ (body : Slice Std.U8) (same : Bool) (plan : bald_input_patch_relocs.Plan) (at_ : Std.Usize) (copy : alloc.vec.Vec Std.U8),
+      ∃ (body : Slice Std.U8) (same : Bool) (plan : bald_input_cache_patch_plan.bald_input_patch_relocs.Plan) (at_ : Std.Usize) (copy : alloc.vec.Vec Std.U8),
         core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) data ⟨sec.body.offset,at_⟩ = ok (some body) ∧ at_.val = sec.body.offset.val + sec.body.len.val ∧
-        bald_input_patch_relocs.prepare_with_body ⟨fp.arch,UScalar.cast .U32 i,blob,UScalar.cast .U64 size,UScalar.cast .U64 sec.body.len,slot2,same,sec.alloc⟩
+        bald_input_cache_patch_plan.bald_input_patch_relocs.prepare_with_body ⟨fp.arch,UScalar.cast .U32 i,blob,UScalar.cast .U64 size,UScalar.cast .U64 sec.body.len,slot2,same,sec.alloc⟩
           old.bytes rela body = ok (some plan) ∧
         ∃ snap, g.output = ⟨some out_off,UScalar.cast .U64 size,sec.body.offset,.Resize (UScalar.cast .U64 sec.body.len) slot2 plan.transplants snap copy⟩ ∧
           g.route_changes = plan.route_changes := by
