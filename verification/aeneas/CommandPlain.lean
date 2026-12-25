@@ -7,13 +7,13 @@ namespace CommandPlain
 /-- The tags that name something: DT_AUDIT, DT_DEPAUDIT, DT_FILTER and DT_AUXILIARY. -/
 def tagKinds : List Nat := [0x6ffffefc,0x6ffffefb,0x7fffffff,0x7ffffffd]
 
-/-- Only an entry option changes the start, and only `-z max-page-size` the page. No covered option moves sections
-or changes the calls through the PLT, and none is `--noinhibit-exec`. -/
+/-- Only an entry option changes the start, and only `-z max-page-size` the page. No covered option
+changes the calls through the PLT, and none is `--noinhibit-exec`. -/
 def Plain (s : State) : Prop :=
   (s.job.explicitEntry = false → s.job.options.start = defaults.job.options.start) ∧
   (s.job.given.contains "-z max-page-size" = false → s.job.loading.pageSize = 4096) ∧
   (∀ t ∈ s.job.loading.tags, t.1 ∈ tagKinds) ∧
-  s.job.loading.retpoline = false ∧ s.job.loading.magic = .demand ∧ s.job.loading.starts = [] ∧ s.job.loading.globs = [] ∧
+  s.job.loading.retpoline = false ∧ s.job.loading.globs = [] ∧
   s.job.loading.missing.force = false
 
 /-- More words change nothing here. -/
@@ -37,17 +37,21 @@ theorem plain_setting {o} {s : State} (h : Plain s) : Plain (applied o s) := by
 
 theorem plain_choice {c} {s t : State} (h : Plain s) (e : chose c s = .ok t) : Plain t := by
   unfold Plain at h
-  rcases c with _ | _ | _ | (_ | _ | _ | _ | _) | _ | (_ | _ | _) | _ | _ | (_ | _ | _) <;> cases e <;>
+  rcases c with _ | _ | _ | (_ | _ | _ | _ | _) | _ | (_ | _ | _) | _ | _ | _ | _ | _ | (_ | _ | _) <;> cases e <;>
     simp only [Plain,State.loading,State.link,State.undefined,State.missing,State.output',State.options,State.finishing] <;>
     exact h
 
 theorem plain_based {w x : String} {s t : State} (h : Plain s) (e : based w s x = .ok t) : Plain t := by
   unfold based at e
+  dsimp only at e
   split at e
   all_goals
     obtain ⟨_,_,e⟩ := then_ok e
     cases e
-    exact h
+    unfold Plain
+    simp only [State.loading,State.link]
+    repeat' split
+    all_goals exact h
 
 theorem plain_asked {w x : String} {s t : State} (h : Plain s) (e : CommandRequests.asked w s x = .ok t) : Plain t := by
   unfold CommandRequests.asked at e
@@ -250,9 +254,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     obtain rfl := CommandRequests.demanded_ok made
     refine ih e ?_
     cases o with
-    | WholePages nmagic =>
-      rcases CommandRequests.whole_pages nmagic (noted s n) with e | e <;> rw [e]
-      exacts [h,⟨h.1,h.2.1,h.2.2.1,h.2.2.2.1,rfl,h.2.2.2.2.2⟩]
+    | Pages omagic on => cases omagic <;> cases on <;> simp only [CommandRequests.answered] <;> (repeat' split) <;> exact h
     | Hint x => cases x <;> exact h
     | _ => exact h
   | asked named fine _ ih =>
@@ -289,7 +291,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
   | plugin _ ih => intro s t e h; rw [read_plugin] at e; exact ih e (note h _)
   | hint _ _ ih => intro s t e h; rw [read_hint] at e; exact ih e (note h _)
 
-theorem start_plain : Plain defaults := ⟨fun _ => rfl,fun _ => rfl,nofun,rfl,rfl,rfl,rfl,rfl⟩
+theorem start_plain : Plain defaults := ⟨fun _ => rfl,fun _ => rfl,nofun,rfl,rfl,rfl⟩
 
 /-- The kind of output after the last step. An executable for which the command names a dynamic linker uses it,
 unless the command has `-static`. A PIE without one relocates itself. -/

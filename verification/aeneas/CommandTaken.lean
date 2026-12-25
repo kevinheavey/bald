@@ -120,15 +120,17 @@ theorem ask_none {a : Str} (q : calm a = true) (next : Option Str) (b : Bald σ)
 
 theorem short_choices : ∀ r ∈ choices, r.1.toByteArray.size ≤ 64 ∧ ∀ v ∈ r.2, v.1.toByteArray.size ≤ 64 := by decide +kernel
 
-theorem based_lit (a : Str) : (a = str "--image-base" ∨ a = str "-Ttext-segment") ↔ bases.any (a = lit ·) = true := by
-  rw [str_lit (by decide +kernel),str_lit (by decide +kernel)]
-  simp [bases]
+theorem not_placing {a : Str} (h : bases.any (a = lit ·) = false) : placing a = none := by
+  simp only [bases,List.any_cons,List.any_nil,Bool.or_false,Bool.or_eq_false_iff,decide_eq_false_iff_not] at h
+  simp only [placing,str_lit (w := "--image-base") (by decide +kernel),str_lit (w := "-Ttext-segment") (by decide +kernel),
+    str_lit (w := "-Ttext") (by decide +kernel),str_lit (w := "-Tdata") (by decide +kernel),str_lit (w := "-Tbss") (by decide +kernel),
+    h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2,or_self,↓reduceIte]
 
 theorem unknown {n v : Str} (h : (!choices.any (n = lit ·.1) && !bases.any (n = lit ·)) = true) (b : Bald σ) :
     bald_args_tables.choice.set n v b.input b.common b.layout b.link = ok (false,b.input,b.common,b.layout,b.link) := by
   simp only [Bool.and_eq_true,Bool.not_eq_true'] at h
   obtain ⟨h,far⟩ := h
-  have far : ¬(n = str "--image-base" ∨ n = str "-Ttext-segment") := by rw [based_lit,far]; exact Bool.false_ne_true
+  have far := not_placing far
   have none_ : pick choices n = none := by
     rw [← Option.not_isSome_iff_eq_none,pick_lit fun r m => (short_choices r m).1]
     simpa using h
@@ -594,10 +596,9 @@ theorem chosen_value {w x : String} {c : Choice} (h : choice w x = some c) {v : 
   have found : (pick choices (lit w)).bind (pick · v) = some c := by
     rw [pick_text (fun r m => (short_choices r m).1.trans max) (text_lit small.1),option]
     exact (pick_text (fun r m => (small.2 r m).trans max) t).trans value
-  have far : ¬(lit w = str "--image-base" ∨ lit w = str "-Ttext-segment") := by
+  have far : placing (lit w) = none := by
     have all : ∀ r ∈ choices, bases.any (lit r.1 = lit ·) = false := by decide +kernel
-    rw [based_lit,all _ (lookup_mem option)]
-    exact Bool.false_ne_true
+    exact not_placing (all _ (lookup_mem option))
   have note : lit w ≠ str "--package-metadata" := by
     have all : ∀ r ∈ choices, r.2 ≠ [] → lit r.1 ≠ lit "--package-metadata" := by decide +kernel
     rw [str_lit (by decide +kernel)]
@@ -648,13 +649,20 @@ theorem set_package {v : Str} {x : String} (t : Text v x) {s u : State} {b : Bal
 /-- `choice::set` for an address. -/
 theorem based_value {w x : String} {n : Nat} (h : w ∈ bases) (read : hexadecimal x = .ok n) {v : Str} (t : Text v x) (b : Bald σ) :
     ∃ base : Std.U64, base.val = n ∧ ∀ {input common layout link},
-      Choice.set (.Base base) b.input b.common b.layout b.link = ok (input,common,layout,link) →
+      Choice.set (placement w base) b.input b.common b.layout b.link = ok (input,common,layout,link) →
       bald_args_tables.choice.set (lit w) v b.input b.common b.layout b.link = ok (true,input,common,layout,link) := by
   obtain ⟨base,made,is⟩ := CommandNumbers.address_ok t read
   refine ⟨base,is,fun set => ?_⟩
-  have near : lit w = str "--image-base" ∨ lit w = str "-Ttext-segment" := by
-    rw [based_lit,List.any_eq_true]
-    exact ⟨w,h,by simp⟩
+  have near : ∃ f, placing (lit w) = some f ∧ f base = placement w base := by
+    have other : ∀ a ∈ ["--image-base","-Ttext-segment","-Ttext","-Tdata","-Tbss"], ∀ b ∈ ["--image-base","-Ttext-segment","-Ttext","-Tdata","-Tbss"],
+        a ≠ b → lit a ≠ lit b := by decide +kernel
+    simp only [List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true,ne_eq,String.reduceEq,not_true_eq_false,
+      not_false_eq_true,forall_const] at other
+    simp only [bases,List.mem_cons,List.not_mem_nil,or_false] at h
+    simp only [placing,str_lit (w := "--image-base") (by decide +kernel),str_lit (w := "-Ttext-segment") (by decide +kernel),
+      str_lit (w := "-Ttext") (by decide +kernel),str_lit (w := "-Tdata") (by decide +kernel),str_lit (w := "-Tbss") (by decide +kernel)]
+    obtain rfl | rfl | rfl | rfl | rfl := h <;> simp only [other,placement,String.reduceEq,↓reduceIte,true_or,or_true,or_self] <;> exact ⟨_,rfl,rfl⟩
+  obtain ⟨f,near,chosen⟩ := near
   have other : lit w ≠ str "--build-id" := by
     have all : ∀ w ∈ bases, lit w ≠ lit "--build-id" := by decide +kernel
     rw [str_lit (by decide +kernel)]
@@ -664,7 +672,7 @@ theorem based_value {w x : String} {n : Nat} (h : w ∈ bases) (read : hexadecim
     rw [str_lit (by decide +kernel)]
     exact all w h
   simp only [bald_args_tables.choice.set,core.str.traits.PartialEqStr.eq,toStr_str,other,note,decide_false,Bool.false_eq_true,
-    parse_choice,near,↓reduceIte,made,bind_ok,Option.map_some,set]
+    parse_choice,near,made,bind_ok,Option.map_some,chosen,set]
   rfl
 
 /-! The loop. -/
@@ -1495,23 +1503,25 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     rintro _ s t b (_ | ⟨text,texts⟩) e h r
     obtain ⟨n,read⟩ := read_base named
     have from_ := noted_carries h n
-    rw [(read _ _ _).2,based_gnu from_.more.flavor read'] at e
+    rw [(read _ _ _).2] at e
+    obtain ⟨u,said,e⟩ := then_ok e
     obtain ⟨f1,f2,f3,ne⟩ := glue_facts.2.2.2.2.1 w named
     obtain ⟨free,single,v,cutting,value⟩ := glue_long f1 f2 text h
     rw [f3] at cutting
     obtain ⟨base,is,chosen⟩ := based_value named read' value b
-    obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice (.Base base) from_ rfl
-    rw [is] at same
+    obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice (placement w base) from_
+      ((based_gnu named from_.more.flavor read' is).symm.trans said)
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_choice ne (chosen made))) run,rest⟩
   | @away w x n' _ _ named read' _ ih =>
     rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
     obtain ⟨n,read⟩ := read_base named
     have from_ := noted_carries h n
-    rw [(read _ _ _).2,based_gnu from_.more.flavor read'] at e
+    rw [(read _ _ _).2] at e
+    obtain ⟨u,said,e⟩ := then_ok e
     obtain ⟨base,is,chosen⟩ := based_value named read' value b
-    obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice (.Base base) from_ rfl
-    rw [is] at same
+    obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice (placement w base) from_
+      ((based_gnu named from_.more.flavor read' is).symm.trans said)
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
     have facts : ∀ w ∈ bases, early (lit w) = true ∧ lit w ≠ lit "--build-id" ∧
         lit w ≠ lit "--icf" ∧ lit w ≠ lit "--sort-common" ∧ lit w ≠ lit "--package-metadata" ∧ w.toByteArray.size ≤ 64 := by decide +kernel

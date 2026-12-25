@@ -16,6 +16,10 @@ pub enum Choice {
     Compression(DebugCompress),
     /// The address of an executable that cannot move.
     Base(u64),
+    /// The addresses of `.text`, `.data` and `.bss`.
+    Text(u64),
+    Data(u64),
+    Bss(u64),
     /// Whether to pack relative relocations.
     Packing(bool),
     /// The order of common symbols by alignment.
@@ -46,6 +50,9 @@ impl Choice {
         Some(match option {
             // GNU ld reads both the same way.
             "--image-base" | "-Ttext-segment" => Self::Base(address(value)?),
+            "-Ttext" => Self::Text(address(value)?),
+            "-Tdata" => Self::Data(address(value)?),
+            "-Tbss" => Self::Bss(address(value)?),
             "--icf" => Self::Folding(folding(value)?),
             "--hash-style" => Self::Hash(bald_args_values::hash_style(value)?),
             "--orphan-handling" => Self::Orphans(bald_args_values::orphans(value)?),
@@ -75,6 +82,10 @@ impl Choice {
             Self::Identity(None) => layout.build_id = Selection::Disabled,
             Self::Identity(Some(hash)) => layout.build_id = Selection::Selected(BuildId::Hash(hash)),
             Self::Base(address) => common.args.image_base = Some(address),
+            // `settle_front` puts them into the list for all sections.
+            Self::Text(address) => layout.args.control.short_segment_starts[0] = Some(address),
+            Self::Data(address) => layout.args.control.short_segment_starts[1] = Some(address),
+            Self::Bss(address) => layout.args.control.short_segment_starts[2] = Some(address),
             Self::Commons(order) => link.args.sort_common = order,
             Self::Compression(style) => layout.args.compress_debug = style,
             // Only LLD has this one.
