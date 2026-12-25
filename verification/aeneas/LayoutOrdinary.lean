@@ -45,6 +45,8 @@ structure Passed (q : Setting) (o : bald_layout_default_addresses.Options) (r : 
       List.Forall₂ (fun g n => bald_layout_note_groups.note_segment (over grouped_ final_) order g = ok n) v.val ns ∧
       List.Forall₂ LayoutNotes.Same ns l.note_segments.val
   leads : Leads l i lead
+  /-- `has_phdr_header` asks for PT_PHDR if there is a loader. -/
+  told : q.shared = false → HeaderKinds.interpreter l ≠ none → l.phdr = true
   stack : ∀ code, q.stack = some code → l.gnu_stack.isSome ∧ l.stack_exec = code
   loaded : a.segments ≠ []
   size : rows.length = l.phnum.val
@@ -142,7 +144,7 @@ theorem claimed (total : SectionKeys.Total σ)
     free := fun m => ⟨(P.free m).1,fun g mg z => by
       have := low_ (by have := P.heads; omega) g mg z
       have := (P.free m).2
-      omega⟩, notes := notes.1, leads := P.leads, stack := P.stack, stored := notes.2, size := P.size
+      omega⟩, notes := notes.1, leads := P.leads, told := P.told, stack := P.stack, stored := notes.2, size := P.size
     table := fun _ => ?table
     sizes := fun k x y f f' on z => ?_
     fence := fun x h => ?_
