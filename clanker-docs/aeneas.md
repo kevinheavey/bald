@@ -1703,8 +1703,8 @@ the entry. Two entries that translate the same function now agree by `rfl`:
 [ScanReads](../verification/aeneas/ScanReads.lean) uses a theorem about `stored` from the stages of a link for the scan
 (`same_stored`), and shows that the scan reads the symbols, names and sections of the object that the stages pass on as the Lean linker does
 (`symbols_read`, which is the part of `Held` in [ScanHeard](../verification/aeneas/ScanHeard.lean) about symbols, and `bytes_read`).
-[ScanHeld](../verification/aeneas/ScanHeld.lean) derives all of `Held` from the claim of stage 79 about the object (`held_of`). For the relocations,
-[ExpandedRows](../verification/aeneas/ExpandedRows.lean) shows that a section has the same rows before and after the reference writes its packed tables out.
+[ScanHeld](../verification/aeneas/ScanHeld.lean) derives all of `Held` from the claim of stage 79 about the object (`held_of`), and
+[ScanLinked](../verification/aeneas/ScanLinked.lean) that the scan of each file of a link ends without an error (`linked_scanned`).
 
 - On every run, the script compares each shared declaration with the one that Aeneas wrote for the entry, and fails if they
   differ. It can't be told to skip that. The proofs are still about what Aeneas made of this Rust.

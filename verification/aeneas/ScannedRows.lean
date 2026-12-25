@@ -98,8 +98,8 @@ theorem Linking.scannable (h : Linking x d raw us m b opt i ps) : Scannable raw 
   obtain rfl := Option.some.inj (there.symm.trans at_)
   exact Edited.prepared_served h.unwrapped steps copy.holds.2 copy.read (Sources.selected_formed (reading_plain d) made there chosen copy.read)
 
-/-- The scan ends without an error if the files can be scanned. For one file `file_scanned` in [ScanHeard](ScanHeard.lean) proves this of the shipped
-code, if the object that it scans holds the file (`Held` there). That is what is left: the scan has a translation of `ObjectFile` of its own. -/
+/-- The scan ends without an error if the files can be scanned. For one file of a link `linked_scanned` in [ScanLinked](ScanLinked.lean) proves this of the
+shipped code. What is left is how the driver calls it for all files. -/
 def Scans (s : Stages σ) : Prop := ∀ files args d xs raw m p, Understood s files args d xs raw m p → Scannable raw → (s.scan p).isSome
 
 /-- **`ScanClaim.complete`, if Bald's scan refuses no such link.** `unwrapped` is what stage 90 says about links without `--wrap`. -/

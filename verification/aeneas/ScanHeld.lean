@@ -1,5 +1,5 @@
 import ScanReads
-import ExpandedRows
+import ParseReference
 open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_imports bald_reloc_scan_x86_64.bald_reloc_scan LinkReference.TlsLower
 /-! The object that the stages of a link pass on holds the file as the scan needs it. -/
 set_option linter.unusedSimpArgs false
@@ -119,16 +119,21 @@ private theorem shown {b : ByteArray} {f : Relr.Elf.Objects.FileInfo} {s : Relr.
   rw [Nat.add_assoc]
   exact each (p+k) (by omega)
 
+/-- The relocations that the scan reads for a section: those of a loaded one. -/
+def loads (u : Parsed σ) (f : Relr.Elf.Objects.FileInfo) (n : Nat) : Nat := match f.sections[n]? with
+  | some s => if s.flags &&& 2 = 0 then 0 else (u.rows n).length
+  | none => 0
+
 /-- **The scan holds the file**: what stage 79 proves about the parsed object is what `file_scanned` needs to know about it, if the object keeps no decompressed content,
 its rows are those that `relas_for` returns, and names section 0 as such. -/
-theorem held_of {u : Parsed σ} {b : ByteArray} {f} (read : BaldStage.Reads u b f) {c g} (expanded : LinkReference.StaticRelocations.expand b f = .ok (c,g))
+theorem held_of {u : Parsed σ} {b : ByteArray} {f} (read : BaldStage.Reads u b f)
     (beside : Beside u) (raw : u.file.decompressed = none)
     (extended : ∀ (n : Nat) y s, u.file.symbols.val[n]? = some y → f.symbols[n]? = some s → y.st_shndx.val = 0xffff → s.sect ≠ 0)
     (few : ∀ i < f.sections.size, (u.rows i).length < 2^32) (room : b.size + 32 ≤ Std.Usize.max)
-    (x : X86) (cx : FileCx) (obj : cx.obj = u.file) : ∃ rows text, Held x cx rows text b f := by
+    (x : X86) (cx : FileCx) (obj : cx.obj = u.file) : ∃ rows text, Held x cx rows text b f ∧ ∀ n, count (rows n) = loads u f n := by
   have data : u.file.data.val.length = b.size := by rw [← read.bytes]; simp [bytesOf,ByteArray.size]
   have shape := LinkReference.Edited.read_shape read.read
-  have one (n : Nat) : ∃ (r : Relocations) (t : X86Section), ∀ i : Std.Usize, i.val = n → n < f.sections.size → ∃ h s, cx.obj.sections.val[i.val]? = some h ∧
+  have one (n : Nat) : ∃ (r : Relocations) (t : X86Section), count r = loads u f n ∧ ∀ i : Std.Usize, i.val = n → n < f.sections.size → ∃ h s, cx.obj.sections.val[i.val]? = some h ∧
       f.sections[i.val]? = some s ∧ s.index = i.val ∧ h.sh_flags.val = s.flags ∧ h.sh_size.val = s.size ∧ t.bytes.val.length + 32 ≤ Std.Usize.max ∧ count r < 2^32 ∧
       (s.flags &&& 2 ≠ 0 → bald_input_types.ObjectFile.relas_for cx.obj i = ok (.Ok r) ∧
         X86.Insts.Bald_reloc_scan_loopRelocScanU8.section x cx i r = ok (.Ok t) ∧
@@ -137,7 +142,14 @@ theorem held_of {u : Parsed σ} {b : ByteArray} {f} (read : BaldStage.Reads u b 
           ∀ (k : Std.Usize) y, Relocations.get r k = ok (some y) → rs[k.val]? = some (row y))) := by
     by_cases inside : n < f.sections.size ∧ n ≤ Std.Usize.max
     swap
-    · exact ⟨.Full (Slice.new _),⟨Slice.new _,false,false⟩,fun i is lt => absurd ⟨lt,by have := i.hBounds; scalar_tac⟩ inside⟩
+    · refine ⟨.Full (Slice.new _),⟨Slice.new _,false,false⟩,?_,fun i is lt => absurd ⟨lt,by have := i.hBounds; scalar_tac⟩ inside⟩
+      have over : f.sections[n]? = none := by
+        refine Array.getElem?_eq_none ?_
+        have := u.file.sections.property
+        have : u.file.sections.val.length = f.sections.size := by rw [read.sections.length_eq,Array.length_toList]
+        have : u.file.sections.val.length ≤ Std.Usize.max := by scalar_tac
+        omega
+      simp [loads,over,count]
     obtain ⟨lt,small⟩ := inside
     let i : Std.Usize := Std.Usize.ofNatCore n (by scalar_tac)
     have is : i.val = n := by simp [i]
@@ -148,11 +160,12 @@ theorem held_of {u : Parsed σ} {b : ByteArray} {f} (read : BaldStage.Reads u b 
     have same : SameSection (u.file.sections.val[n]'(by omega)) f.sections[n] := by
       simpa using (List.forall₂_iff_get.mp read.sections).2 n (by omega) (by simpa using lt)
     have index := shape.1 _ _ here
+    have own : loads u f n = if f.sections[n].flags &&& 2 = 0 then 0 else (u.rows n).length := by simp [loads,Array.getElem?_eq_getElem lt]
     have mem : f.sections[n] ∈ f.sections.toList := by simp
     generalize u.file.sections.val[n]'(by omega) = h at there same
-    generalize f.sections[n] = s at here same index mem
+    generalize f.sections[n] = s at here same index mem own
     by_cases loaded : s.flags &&& 2 = 0
-    · refine ⟨.Full (Slice.new _),⟨Slice.new _,false,false⟩,fun j e _ => ?_⟩
+    · refine ⟨.Full (Slice.new _),⟨Slice.new _,false,false⟩,by rw [own,ite_eq_left loaded]; rfl,fun j e _ => ?_⟩
       cases alone j e
       exact ⟨h,s,by rw [obj]; exact there,here,index,same.flags,same.size,by simp; omega,by simp [count],fun on => absurd loaded on⟩
     · obtain ⟨r,returned,size,rows_⟩ := beside i h there (by rw [same.flags]; exact loaded)
@@ -162,21 +175,21 @@ theorem held_of {u : Parsed σ} {b : ByteArray} {f} (read : BaldStage.Reads u b 
         omega
       obtain ⟨t,run,most,bytes⟩ := section_run (x := x) (cx := cx) (i := i) (r := r) (n := b.size) (by rw [obj]; exact there)
         (by rw [obj,← data]; exact bytes_run raw there fun a z => by rw [same.start,same.size,data]; exact inside (same.kind ▸ a) (same.kind ▸ z))
-      refine ⟨r,t,fun j e _ => ?_⟩
+      refine ⟨r,t,by rw [own,ite_eq_right loaded,size,is],fun j e _ => ?_⟩
       cases alone j e
       refine ⟨h,s,by rw [obj]; exact there,here,index,same.flags,same.size,by omega,by rw [size,is]; exact few n lt,fun _ =>
         ⟨by rw [obj]; exact returned,run,fun full used some_ => ?_,fun plain rs is_ => ?_⟩⟩
       · have ran := bytes some_
         rw [obj] at ran
         exact shown (bytes_read read.toReadsTables raw here ⟨full,used⟩ (inside full used) ran) (inside full used)
-      · have eq := read.rows_are expanded (by rw [index]; exact here) loaded plain is_
+      · have eq := read.relocations s mem loaded plain rs is_
         rw [index] at eq
         subst eq
         refine ⟨by rw [size,List.length_map],fun k y got => ?_⟩
         rw [List.getElem?_map,rows_ k y got]
         rfl
-  choose rows text all using one
-  refine ⟨rows,text,fun i lt => all i.val i rfl lt,fun n s here => ?_⟩
+  choose rows text many all using one
+  refine ⟨rows,text,⟨fun i lt => all i.val i rfl lt,fun n s here => ?_⟩,many⟩
   rw [obj]
   exact symbols_read read.toReadsTables extended n s here
 

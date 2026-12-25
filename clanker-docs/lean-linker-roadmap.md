@@ -1443,11 +1443,10 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   that the reference makes shorter. This is about the files as Bald reads them, not the edited copies (`prepared_served` in
   [LinkPreparedRows](../verification/LinkPreparedRows.lean)). It leaves out links with `--wrap`, `.eh_frame`, and sections that no linker copies. The reference
   also checks that relocations start inside their section and that a thread-local access names a thread-local symbol, and `Served` says so of the original rows.
-  For the shipped code `file_scanned` in [ScanHeard](../verification/aeneas/ScanHeard.lean) proves `Scans` file by file. To join the two is left:
-  - `Held`, that the object holds the file: `held_of` in [ScanHeld](../verification/aeneas/ScanHeld.lean) derives it from what stage 79 proves
-    (`Reads`). It assumes that the object keeps no decompressed content, that no symbol gives section 0 through the table for large section numbers, that the rows
-    beside the object are those of `relas_for`, and that the reference can expand the file's own tables. The last one should go: the reference expands an edited
-    copy, so `Reads.relocations` has to speak of the rows of the file itself (`rowsFor`) instead.
+  For the shipped code `file_scanned` in [ScanHeard](../verification/aeneas/ScanHeard.lean) proves `Scans` file by file. What joins the two, and what is left:
+  - For each file of a link that the reference reads, `linked_scanned` in [ScanLinked](../verification/aeneas/ScanLinked.lean) joins them. It gets the object
+    from stage 79 (`held_of`), and assumes that the object keeps no decompressed content, that no symbol gives section 0 through the table for large section numbers
+    and that the rows beside the object are those of `relas_for`.
   - `Sent`: Bald places apart or leaves out what the reference does not read as a part, and the scan of `.eh_frame` ends without an error.
   - `Closed` and the options of the link, as listed under [stream 10](#stream-10-rust-equivalence), and that a large file is scanned in ranges.
 
