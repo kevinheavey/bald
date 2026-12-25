@@ -152,3 +152,51 @@ fn described_dynamic_keeps_its_type_beside_inputs_of_its_name() {
         assert!(error.contains("section type mismatch for .dynamic"), "{}: {error}", linker.display());
     }
 }
+
+/// A `(COPY)` section is not loaded, so the no-ops between its code ran over
+/// the tables a pattern put there while those were written: `.hash` always
+/// lost its zeros, and identical links gave different images.
+#[test]
+fn code_padding_keeps_off_the_tables_in_an_unloaded_section() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], false) else { return };
+    let bald = t.bald("ld.bfd");
+    for (name, kind) in [("copy.ld", " (COPY)"), ("load.ld", "")] {
+        t.write(
+            name,
+            &format!(
+                "SECTIONS {{ . = 0x1000; .data : {{ *(.data) }} .dynamic : {{ *(.dynamic) }}\n\
+                 .all{kind} : {{ *(.text) *(.dynsym .dynstr .hash .gnu.hash .rela.dyn) *(.last) }} }}"
+            ),
+        );
+    }
+    let object = |name: &str, byte: u8| {
+        let symbols: String = (0..64).map(|i| format!(".globl s{i}\ns{i}: .byte {byte}\n")).collect();
+        let last = format!(".section .last,\"ax\",@progbits\n.balign 16\n.byte {byte}\n");
+        t.obj(name, &format!(".text\n{symbols}.data\n.quad s1\n{last}{STACK}"))
+    };
+    let link = |script: &str, object: &str, cache: &std::path::Path| {
+        let args = ["-shared", "--hash-style=both", "-T", script, "entry.o", object, "-o", "out"];
+        let linked = t.run_cached(&bald, &args, cache);
+        assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
+        let mut found = contents(&t, ".all");
+        assert_eq!(found.len(), 1);
+        found.remove(0).1
+    };
+    let fresh = |script: &str, object: &str| {
+        let _ = std::fs::remove_file(t.path("out"));
+        link(script, object, "0".as_ref())
+    };
+    let objects = [object("one", 1), object("two", 2)];
+    let loaded = objects.each_ref().map(|object| fresh("load.ld", object));
+    assert_ne!(loaded[0], loaded[1]);
+    for (object, loaded) in objects.iter().zip(&loaded) {
+        assert_eq!(&fresh("copy.ld", object), loaded, "{object}");
+    }
+    // A link that writes over the output of the one before.
+    let cache = t.path("cache");
+    for round in 0..4 {
+        for (object, loaded) in objects.iter().zip(&loaded) {
+            assert_eq!(&link("copy.ld", object, &cache), loaded, "round {round}: {object}");
+        }
+    }
+}

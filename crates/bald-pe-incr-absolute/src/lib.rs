@@ -92,8 +92,9 @@ fn record_managed(
     }
     let mut definers = managed.iter().map(|&key| (key, Vec::new())).collect::<BTreeMap<_, _>>();
     let alignments = bald_pe_write_symbols::symbols::common_alignments(objects)
-        .ok()
-        .map(|map| map.into_iter().map(|(name, value)| (name_key(name), value)).collect::<BTreeMap<_, _>>());
+        .into_iter()
+        .map(|(name, value)| (name_key(name), value))
+        .collect::<BTreeMap<_, _>>();
     // Each object's facts are its own: scan them in parallel, then record
     // them in object order.
     let scans = par
@@ -128,7 +129,7 @@ fn record_managed(
         session.record_owned(
             key(generation, b"definers", name),
             codec::encode_selection(
-                alignments.as_ref().map_or(0, |map| map.get(&name).copied().unwrap_or(1)),
+                alignments.get(&name).copied().unwrap_or(1),
                 &rows,
                 alignment_owners.get(&name).map_or(&[], Vec::as_slice),
             ),

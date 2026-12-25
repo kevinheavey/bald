@@ -23,7 +23,7 @@ fn object(t: &Md, arch: &str, value: u32) -> PathBuf {
     )
 }
 
-fn link(t: &Md, arch: &str, input: &Path, incremental: bool, fresh: bool) -> (PathBuf, String) {
+fn link(t: &Md, arch: &str, inputs: &[&PathBuf], incremental: bool, fresh: bool) -> (PathBuf, String) {
     let output = t.path(if fresh { "fresh.dylib" } else { "cached.dylib" });
     let mut command = Command::new(bald_executable());
     command.args(bald_test_support_incremental::SERIAL_STATS).args(bald_test_support_incremental::dylib_args(
@@ -35,7 +35,7 @@ fn link(t: &Md, arch: &str, input: &Path, incremental: bool, fresh: bool) -> (Pa
         command.arg("--incremental");
     }
     let result = command
-        .arg(input)
+        .args(inputs)
         .arg("-o")
         .arg(&output)
         .env("ZERO_AR_DATE", "1")
@@ -68,6 +68,20 @@ fn verify(image: &Path, arch: &str, incremental: bool, expected: u32) {
     assert!(!sections().any(|section| section.name == "__mod_init_func"));
 }
 
+/// Check that a table of `image` holds pointers to `functions`, in order.
+fn assert_runs(image: &Path, table: &str, functions: &[&str]) {
+    let data = std::fs::read(image).unwrap();
+    let segments = segments(&data);
+    let section = segments.iter().flat_map(|segment| &segment.sections).find(|section| section.name == table).unwrap();
+    let at = section.file_offset as usize;
+    // A chained rebase holds its target in the low 36 bits.
+    let pointers = data[at..at + section.size as usize].as_chunks::<8>().0.iter();
+    let pointers = pointers.map(|word| u64::from_le_bytes(*word) & ((1 << 36) - 1));
+    let base = segments.iter().find(|segment| segment.name == "__TEXT").unwrap().vmaddr;
+    let expected: Vec<u64> = functions.iter().map(|name| sym_addr(image, name) - base).collect();
+    assert_eq!(pointers.collect::<Vec<_>>(), expected, "{}: {functions:?}", image.display());
+}
+
 #[test]
 fn chained_constructor_tables_keep_plain_body_patches() {
     bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O compiler or LLVM tools unavailable");
@@ -75,13 +89,13 @@ fn chained_constructor_tables_keep_plain_body_patches() {
         for incremental in [false, true] {
             let t = Md::new();
             let input = object(&t, arch, 1);
-            let (image, _) = link(&t, arch, &input, incremental, false);
+            let (image, _) = link(&t, arch, &[&input], incremental, false);
             verify(&image, arch, incremental, 1);
             for value in [2, 3] {
                 object(&t, arch, value);
-                let (cached, log) = link(&t, arch, &input, incremental, false);
+                let (cached, log) = link(&t, arch, &[&input], incremental, false);
                 assert!(log.contains("patch-link:"), "{arch} incremental={incremental}: {log}");
-                let (fresh, _) = link(&t, arch, &input, incremental, true);
+                let (fresh, _) = link(&t, arch, &[&input], incremental, true);
                 verify(&cached, arch, incremental, value);
                 verify(&fresh, arch, incremental, value);
             }
@@ -111,7 +125,7 @@ fn programs_with_constructors_take_structural_patches() {
             )
         };
         let input = source(&["_first"], 1);
-        link(&t, arch, &input, true, false);
+        link(&t, arch, &[&input], true, false);
         // Another table links in full, and the image it leaves is patched again.
         let edits: [(&[&str], usize, bool); 5] = [
             (&["_first"], 400, true),
@@ -122,19 +136,50 @@ fn programs_with_constructors_take_structural_patches() {
         ];
         for (constructors, padding, patched) in edits {
             source(constructors, padding);
-            let (cached, log) = link(&t, arch, &input, true, false);
+            let (cached, log) = link(&t, arch, &[&input], true, false);
             assert!(!patched || log.contains("patch-link:"), "{arch} {constructors:?} {padding}: {log}");
-            let data = std::fs::read(&cached).unwrap();
-            let segments = segments(&data);
-            let table = segments.iter().flat_map(|segment| &segment.sections);
-            let table = table.into_iter().find(|section| section.name == "__mod_init_func").unwrap();
-            let at = table.file_offset as usize;
-            // A chained rebase holds its target in the low 36 bits.
-            let pointers = data[at..at + table.size as usize].as_chunks::<8>().0.iter();
-            let pointers = pointers.map(|word| u64::from_le_bytes(*word) & ((1 << 36) - 1));
-            let base = segments.iter().find(|segment| segment.name == "__TEXT").unwrap().vmaddr;
-            let expected: Vec<u64> = constructors.iter().map(|name| sym_addr(&cached, name) - base).collect();
-            assert_eq!(pointers.collect::<Vec<_>>(), expected, "{arch} {constructors:?} {padding}");
+            assert_runs(&cached, "__mod_init_func", constructors);
+        }
+    }
+}
+
+/// Each pointer that has a name of its own is an atom, which a patch finds by
+/// its name. It put each back where it was, though the source had them in
+/// another order, or in an object that the link reads later.
+#[test]
+fn named_pointers_run_in_the_order_of_the_inputs() {
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O compiler or LLVM tools unavailable");
+    for arch in ["arm64", "x86_64"] {
+        for (table, kind) in [("__mod_init_func", "mod_init_funcs"), ("__mod_term_func", "mod_term_funcs")] {
+            let t = Md::new();
+            let object = |file: &str, functions: &[&str], padding: usize| {
+                let nops = "nop\n".repeat(padding);
+                let code: String =
+                    functions.iter().map(|name| format!(".globl {name}\n{name}:\n{nops}ret\n")).collect();
+                let pointers: String = (functions.iter())
+                    .map(|name| format!(".globl {name}_pointer\n{name}_pointer: .quad {name}\n"))
+                    .collect();
+                t.cc_for(
+                    &format!("{arch}-apple-macos14"),
+                    file,
+                    &format!(
+                        ".text\n{code}.section __DATA,{table},{kind}\n.p2align 3\n{pointers}.subsections_via_symbols\n"
+                    ),
+                )
+            };
+            let edits: [(&[&str], &[&str], bool); 5] = [
+                (&["_a", "_b"], &["_c"], false),
+                (&["_a", "_b"], &["_c"], true),
+                (&["_b", "_a"], &["_c"], false),
+                (&["_b"], &["_c", "_a"], false),
+                (&["_b"], &["_c", "_a"], true),
+            ];
+            for (step, (first, last, patched)) in edits.into_iter().enumerate() {
+                let inputs = [object("first.s", first, 1 + step * 400), object("last.s", last, 1)];
+                let (cached, log) = link(&t, arch, &[&inputs[0], &inputs[1]], true, false);
+                assert!(!patched || log.contains("patch-link:"), "{arch} {table} {step}: {log}");
+                assert_runs(&cached, table, &[first, last].concat());
+            }
         }
     }
 }

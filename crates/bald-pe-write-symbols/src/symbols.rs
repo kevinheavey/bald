@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::Result;
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
@@ -343,7 +343,7 @@ fn allocate_commons<'a>(
     if commons.is_empty() {
         return Ok(CommonLayout::default());
     }
-    let alignments = common_alignments(objects)?;
+    let alignments = common_alignments(objects);
     // lld-link aligns only a live DefinedCommon; a copy another definition
     // replaced keeps its own alignment.
     for (name, _, align, _) in commons.iter_mut().filter(|common| common.3) {
@@ -400,23 +400,17 @@ fn allocate_commons<'a>(
 }
 
 /// GNU tools record a common symbol's alignment as `-aligncomm:"name",log2`.
-pub fn common_alignments<'a>(objects: &'a [CoffObject<'a>]) -> Result<FxHashMap<&'a [u8], u64>> {
+pub fn common_alignments<'a>(objects: &'a [CoffObject<'a>]) -> FxHashMap<&'a [u8], u64> {
     let mut alignments = FxHashMap::default();
     for object in objects {
         for value in object.directive_values(bald_coff_directive_option::DirectiveOption::AlignComm) {
-            let parsed = bald_coff_directive_option::common_alignment(value);
             // GNU ld warned of what it cannot parse; lld-link refused it.
-            if parsed.is_none() && !bald_coff_directive_option::gnu_common_alignment(value) {
-                continue;
-            }
-            let Some((name, align)) = parsed else {
-                bail!("{}: invalid /ALIGNCOMM value `{}`", object.name, String::from_utf8_lossy(value));
-            };
+            let Some((name, align)) = bald_coff_directive_option::accepted_common_alignment(value) else { continue };
             let entry = alignments.entry(name).or_insert(align);
             *entry = (*entry).max(align);
         }
     }
-    Ok(alignments)
+    alignments
 }
 
 /// Looks up `name`, creating an empty output section if it does not exist.

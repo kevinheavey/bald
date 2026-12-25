@@ -302,7 +302,6 @@ pub fn plan(
     // Adopt competing owners and users together. Identical leaf copies
     // keep using the old address without opening the other inputs.
     let mut competing = Vec::new();
-    let absolute = image.machine.map_or(0, |machine| machine.kinds().symbolic);
     let address = |name: &[u8]| {
         let symbol = image.globals(par, &std::iter::once(name).collect()).remove(name).flatten()?;
         (symbol.in_section() && symbol.kind() != STT_GNU_IFUNC).then_some(symbol.value)
@@ -330,8 +329,7 @@ pub fn plan(
                         *section,
                         symbol,
                         other,
-                        &image.elf,
-                        (absolute, &address),
+                        (image, &address),
                     )
                 {
                     competing.push(name.to_vec());
@@ -528,8 +526,8 @@ pub fn plan(
             &pinned,
             &elsewhere,
             &mut claimed,
-            (&image_globals, &imports, &image.elf),
-            (&in_old, (absolute, &address)),
+            (&image_globals, &imports),
+            (&in_old, (image, &address)),
         )?);
     }
     let lives = liveness(par, objects, discarded_sections, &definitions, options, image)?;
@@ -786,6 +784,8 @@ fn lay_out(
     let owns = bald_elf_replace_spans::holding(old.ranges.iter().map(|&(at, size, _)| (at, size)));
     let load_align = image.elf.load_align();
     let mut verify = Vec::new();
+    // Those written again whose unwind records stay the image's.
+    let mut recorded = Vec::new();
     let mut moved = vec![false; sections];
     let mut left: FxHashSet<(usize, u64)> = FxHashSet::default();
     // Where the names are that move with what they name.
@@ -843,6 +843,9 @@ fn lay_out(
         let relaid = arrays::placed(&plan.arrays, k, i);
         if let Some(at) = relaid.or(was.filter(|&at| arrayed || object.ordered(i) || named || held(at))) {
             address[i] = Some(at);
+            if held(at) {
+                recorded.push(i);
+            }
             reused.push((at, section.size));
             continue;
         }
@@ -958,13 +961,14 @@ fn lay_out(
     }
     plan.defined.push(names);
     // Their unwind records are the image's already.
-    let eh = match eh_section.filter(|_| !verify.is_empty() && eh.is_some()) {
+    recorded.extend(&verify);
+    let eh = match eh_section.filter(|_| !recorded.is_empty() && eh.is_some()) {
         Some(index) => Some({
             bald_elf_replace_live::select(
                 par,
                 object,
                 index,
-                &|section| live[section] && !verify.contains(&section),
+                &|section| live[section] && !recorded.contains(&section),
                 image.pie,
             )
         }?),

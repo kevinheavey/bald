@@ -336,11 +336,11 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             mem_end = end.unwrap_or(mem_end);
         }
         if lld && let (Some(&first), Some(&last)) = (spanned.first(), spanned.last()) {
-            // LLD spans the first and last member offsets, including bytes
-            // of interleaved sections even when the last member is NOBITS.
+            // LLD spans the first to the last member, with the bytes of interleaved sections, which can
+            // leave a last NOBITS one an offset ahead of the data (LLD then refuses the link).
             offset = Some(outsecs[first].offset.get());
-            let last = &outsecs[last];
-            file_end = last.offset.get() + if last.is_nobits() { 0 } else { last.size };
+            let (last, filled) = (&outsecs[last], spanned.iter().map(|&si| &outsecs[si]).filter(|o| !o.is_nobits()));
+            file_end = filled.map(|o| (o.offset + o.size).get()).fold(last.offset.get(), u64::max);
             mem_end = mem_end.max(last.addr + last.size);
         }
         if lld

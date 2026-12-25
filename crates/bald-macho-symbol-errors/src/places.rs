@@ -168,7 +168,7 @@ impl Overflows {
             messages
                 .push(format!("too many errors emitted, stopping now (use --error-limit=0 to see all {dropped} more)"));
         }
-        Some(anyhow::Error::msg(messages.join("\n")))
+        Some(anyhow::Error::msg(messages.join("\n\n")))
     }
 }
 

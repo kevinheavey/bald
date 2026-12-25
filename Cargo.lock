@@ -2548,6 +2548,7 @@ dependencies = [
  "bald-input-generation-note",
  "bald-input-name",
  "bald-input-note",
+ "bald-input-parse-groups",
  "bald-input-patch-bytes",
  "bald-input-storage",
  "bald-input-types",
@@ -4168,6 +4169,7 @@ name = "bald-elf-replace-copies"
 version = "17.0.0"
 dependencies = [
  "bald-elf-replace-elf",
+ "bald-elf-replace-image",
  "bald-elf-replace-object",
  "bald-elf-types",
  "bald-par",
@@ -4226,6 +4228,7 @@ dependencies = [
  "bald-elf-replace-old",
  "bald-elf-replace-places",
  "bald-elf-replace-state",
+ "bald-elf-replace-thin-index",
  "bald-elf-types",
  "bald-fast-relink-plan",
  "bald-input-fingerprint",
@@ -4496,6 +4499,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-input-order"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-old",
+ "bald-par",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-elf-replace-inputs"
 version = "2.0.0"
 dependencies = [
@@ -4618,6 +4631,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-merged"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-elf",
+ "bald-elf-types",
+ "bald-par",
+]
+
+[[package]]
 name = "bald-elf-replace-missing"
 version = "1.0.0"
 dependencies = [
@@ -4720,6 +4742,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-folds",
  "bald-elf-replace-image",
+ "bald-elf-replace-merged",
  "bald-elf-replace-object",
  "bald-elf-replace-plan",
  "bald-elf-replace-spaced",
@@ -5335,6 +5358,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-thin-index"
+version = "1.0.0"
+dependencies = [
+ "bald-ar",
+ "bald-elf-replace",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-old",
+ "bald-elf-types",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-elf-replace-tls"
 version = "17.0.0"
 dependencies = [
@@ -5445,6 +5480,7 @@ dependencies = [
  "bald-elf-replace-drops",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
+ "bald-elf-replace-input-order",
  "bald-elf-replace-inputs",
  "bald-elf-replace-moves",
  "bald-elf-replace-object",
@@ -10271,7 +10307,6 @@ dependencies = [
  "bald-resolve-types",
  "bald-riscv-encoding",
  "bald-script-expr",
- "bald-script-name",
  "bald-script-operators",
  "bald-script-sections",
 ]
@@ -13480,6 +13515,7 @@ dependencies = [
  "bald-macho-incr-live",
  "bald-macho-incr-lto-roots",
  "bald-macho-incr-refs",
+ "bald-macho-incr-retention",
  "bald-macho-incr-stale",
  "bald-macho-incr-state",
  "bald-macho-incr-symtab-stale",

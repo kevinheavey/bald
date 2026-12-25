@@ -99,3 +99,57 @@ fn lld_patch_unbinds_a_weak_reference_when_a_lazy_object_is_no_longer_loaded() {
         "the patched program keeps the lazy object a full link no longer loads\n{stats}"
     );
 }
+
+/// An unchanged object that a patch lays out again, for a copy of an inline
+/// function that goes to another, may hold code others were folded into. That
+/// stays, and so does its unwind record: a second one would be a duplicate in
+/// `.eh_frame_hdr`, which GNU ld's mode refuses to write.
+#[test]
+fn a_patch_keeps_one_unwind_record_for_code_others_were_folded_into() {
+    skip_unless!(available("clang"), "skipping: clang not available");
+    for linker in ["ld.lld", "ld.bfd"] {
+        let temp = scratch(&[linker]);
+        let dir = temp.path();
+        let (cache, path) = (dir.join("cache"), dir.join(linker));
+        let cache = cache.to_str().unwrap();
+        let shared = |step: &str| {
+            format!(
+                "template<int K> struct T {{ __attribute__((noinline)) static long f(long x) {{ return {step} + K; }} }};\n"
+            )
+        };
+        let twin = |name: &str| format!("__attribute__((noinline)) long {name}(long x) {{ return x * x * 5 + 11; }}\n");
+        let compile = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            checked(dir, "clang++", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+        };
+        compile(
+            "main.cc",
+            "#include <stdio.h>\nlong a(long), b(long), c(long);\n\
+             int main() { printf(\"%ld %ld %ld\\n\", a(3), b(4), c(5)); }\n",
+        );
+        compile("a.cc", &format!("{}{}long a(long x) {{ return ta(x) + T<1>::f(x); }}\n", shared("x * 7"), twin("ta")));
+        compile("b.cc", &format!("{}long b(long x) {{ return tb(x) + 1; }}\n", twin("tb")));
+        compile("c.cc", "long c(long x) { return x; }\n");
+        let link = |cache: &str, out: &str| {
+            let ld_path = format!("--ld-path={}", path.display());
+            let objects = ["main.o", "c.o", "a.o", "b.o"];
+            let options = ["-pie", "-Wl,--icf=all", "-Wl,--incremental,--no-fork,--stats", "-o", out];
+            let mut args = vec![ld_path.as_str()];
+            args.extend(objects.iter().chain(&options));
+            checked(dir, "clang++", cache, &args)
+        };
+        link(cache, "prog");
+        assert_eq!(stdout_of(&dir.join("prog")), "78 92 5\n");
+        // `c.o` comes first with a copy of its own now.
+        compile("c.cc", &format!("{}long c(long x) {{ return T<1>::f(x); }}\n", shared("x * 9 * x * x")));
+        let stats = link(cache, "prog");
+        assert!(stats.contains("replace-link:"), "{linker}: {stats}");
+        assert_eq!(stdout_of(&dir.join("prog")), "300 92 1126\n", "{linker}: {stats}");
+        let bytes = std::fs::read(dir.join("prog")).unwrap();
+        let elf = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
+        let header = elf.sections().find(|&section| elf.section_name_eq(section, b".eh_frame_hdr")).unwrap();
+        let rows = bytes[header.file_range(bytes.len()).unwrap()][12..].as_chunks::<8>().0;
+        let starts: Vec<&[u8]> = rows.iter().map(|row| &row[..4]).collect();
+        assert!(starts.windows(2).all(|pair| pair[0] != pair[1]), "{linker}: two unwind records for one function");
+    }
+}

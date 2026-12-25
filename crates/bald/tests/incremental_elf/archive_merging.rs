@@ -164,3 +164,38 @@ fn a_newly_used_name_comes_from_the_member_its_archive_index_gives() {
         }
     }
 }
+
+/// GNU ld loads a member for a name that its archive's index gives. A thin
+/// archive's member can be compiled again without another `ar`: the name that
+/// it gained is not in the index, and no link may find it there.
+#[test]
+fn a_name_that_a_thin_member_gains_is_not_in_its_archive_index() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let function = |name: &str, body: &str| {
+        format!(
+            ".text\n.globl {name}\n{name}: .cfi_startproc\n{body}\n.cfi_endproc\n\
+             .section .note.GNU-stack,\"\",@progbits\n"
+        )
+    };
+    let start = |callee: &str| function("_start", &format!("call {callee}; mov %eax,%edi; mov $60,%eax; syscall"));
+    let member = |name: &str| function(name, "mov $42,%eax; ret");
+    t.compile("entry.s", &start("foo"), &[]);
+    let foo = t.obj("member.s", &member("foo"), &[]);
+    t.archive("lib.a", &[&foo], "rcsT");
+    let flags = ["--no-fork", "--stats", "--incremental"];
+    assert_eq!(run(&t.link_ok(&flags)).status.code(), Some(42));
+
+    t.obj("member.s", &member("bar"), &[]);
+    t.obj("entry.s", &start("bar"), &[]);
+    let (_, output) = t.link(&flags);
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && log.contains("undefined reference to `bar'"), "{log}");
+
+    // LLD asks the members themselves.
+    let lld = [&flags[..], &["-flavor", "ld.lld"]].concat();
+    for name in ["foo", "bar"] {
+        t.obj("member.s", &member(name), &[]);
+        t.obj("entry.s", &start(name), &[]);
+        assert_eq!(run(&t.link_ok(&lld)).status.code(), Some(42));
+    }
+}

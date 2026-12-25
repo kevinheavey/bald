@@ -53,7 +53,7 @@ pub fn report_executable_stacks(
     let messages = names.map(|name| format!("{name}: requires an executable stack, but -z execstack is not specified"));
     let messages = messages.collect();
     if !keep_output {
-        anyhow::bail!("{}", diagnostics.apply_error_limit(messages).join("\n"));
+        anyhow::bail!("{}", diagnostics.apply_error_limit(messages).join("\n\n"));
     }
     let messages = if diagnostics.warnings_are_errors() { diagnostics.apply_error_limit(messages) } else { messages };
     for message in messages {

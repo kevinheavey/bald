@@ -333,7 +333,7 @@ pub fn merge(
         let names = files.iter().map(|file| (file.name, has_code(file)));
         let names = names.chain(just_symbols.iter().map(|donor| (donor.name, true)));
         let inputs = (names.zip(feature_bits)).filter_map(|((name, code), bits)| code.then_some((name, bits)));
-        report_missing(diagnostics, inputs, &reports)?;
+        report_missing((diagnostics, lld), inputs, &reports)?;
     }
     let mut props: Vec<GnuProperty> = props
         .into_iter()
@@ -687,18 +687,18 @@ pub fn report_dynamic<'a>(
             }
         }
         if !errors.is_empty() {
-            bail!("{}", diagnostics.apply_error_limit(errors).join("\n"));
+            bail!("{}", diagnostics.apply_error_limit(errors).join("\n\n"));
         }
         return Ok(());
     }
     let name = "GNU_PROPERTY_AARCH64_FEATURE_1_GCS";
     let option = "gcs-report-dynamic";
-    report_missing(diagnostics, dsos, &[(GNU_PROPERTY_AARCH64_FEATURE_1_GCS, name, option, report)])
+    report_missing((diagnostics, lld), dsos, &[(GNU_PROPERTY_AARCH64_FEATURE_1_GCS, name, option, report)])
 }
 
 /// Name each input that lacks a reported feature bit, in input order.
 fn report_missing<'a>(
-    diagnostics: &bald_args_diagnostics::Diagnostics,
+    (diagnostics, lld): (&bald_args_diagnostics::Diagnostics, bool),
     inputs: impl IntoIterator<Item = (&'a str, u32)>,
     reports: &[FeatureReport],
 ) -> Result<()> {
@@ -719,7 +719,8 @@ fn report_missing<'a>(
         }
     }
     if !errors.is_empty() {
-        bail!("{}", diagnostics.apply_error_limit(errors).join("\n"));
+        let separator = if lld { "\n\n" } else { "\n" };
+        bail!("{}", diagnostics.apply_error_limit(errors).join(separator));
     }
     Ok(())
 }

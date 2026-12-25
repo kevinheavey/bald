@@ -543,7 +543,7 @@ fn record_enabled_members<'a>(
                 strtab_len: file.strtab.len() as u64,
                 symtab_hash: 0,
                 meta: file.gsym_meta,
-                sig: &[],
+                sig: bald_input_parse_groups::signatures(storage, file),
                 seclens: file.sec_name_lens,
                 gcpre: None,
                 mergescan: Vec::new(),

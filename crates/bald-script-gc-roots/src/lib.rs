@@ -1,12 +1,12 @@
 //! Script expression roots and section-relative alias edges follow the frontend.
-use bald_input_types::{FileRef, InputSectionId};
+use bald_input_types::{FileRef, InputSectionId, InputSymbolId};
 use bald_resolve_types::{Definition, Resolution};
 use bald_script_env::{BaseEnv, SectionRef, SymbolOrigin};
 use bald_script_expr::{Expr, eval::SymbolSection};
 use bald_script_name::Name;
 use bald_script_sections::{Command, SecCommand, Sections};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 pub mod cli;
 mod conditional;
 
@@ -70,7 +70,14 @@ fn assignment_refs<'a>(a: &'a bald_script_expr::Assign, resolution: &Resolution<
 
 type Value = Option<(u64, SymbolSection)>;
 struct AliasEnv<'a, 'link> {
-    assignments: FxHashMap<&'a [u8], &'a Expr>,
+    /// Each name's last assignment, and its place among them all.
+    assignments: FxHashMap<&'a [u8], (usize, &'a Expr)>,
+    /// The place of the first assignment of each name that an input section
+    /// defines too, if made from that definition: what it and any earlier
+    /// assignment read is the input's.
+    replaced: FxHashMap<&'a [u8], usize>,
+    /// The place of the assignment being evaluated.
+    reader: Cell<usize>,
     /// `ORIGIN()`/`LENGTH()` are known before layout (GNU ld PR 23648).
     script: &'a Sections,
     resolution: &'a Resolution<'link>,
@@ -78,6 +85,12 @@ struct AliasEnv<'a, 'link> {
     memo: RefCell<FxHashMap<Vec<u8>, Value>>,
 }
 impl AliasEnv<'_, '_> {
+    /// The input's symbol that the assignment at `reader` gets for `name`,
+    /// which only a later one, or that one itself, replaces.
+    fn original(&self, name: &[u8], reader: usize) -> Option<InputSymbolId> {
+        self.replaced.get(name).filter(|&&first| reader <= first)?;
+        original(self.resolution, name)
+    }
     fn alias(&self, name: &[u8]) -> Value {
         if let Some(value) = self.memo.borrow().get(name) {
             return value.clone();
@@ -88,9 +101,11 @@ impl AliasEnv<'_, '_> {
         // A pending entry, made when a name is entered, bounds cycles.
         let mut stack = vec![(name, expr, false)];
         let mut refs = Vec::new();
-        while let Some((current, expr, entered)) = stack.pop() {
+        while let Some((current, (place, expr), entered)) = stack.pop() {
             if entered {
+                let outer = self.reader.replace(place);
                 let value = bald_script_expr::eval::eval_in_section(expr, self, None).ok();
+                self.reader.set(outer);
                 self.memo.borrow_mut().insert(current.to_vec(), value);
                 continue;
             }
@@ -98,11 +113,12 @@ impl AliasEnv<'_, '_> {
                 continue;
             }
             self.memo.borrow_mut().insert(current.to_vec(), None);
-            stack.push((current, expr, true));
+            stack.push((current, (place, expr), true));
             refs.clear();
             expr.value_refs(&mut refs);
             for &dependency in refs.iter().rev() {
                 if self.memo.borrow().contains_key(dependency)
+                    || self.original(dependency, place).is_some()
                     || !self.resolution.lookup(dependency).is_some_and(|g| matches!(g.def, Definition::LinkerDefined))
                 {
                     continue;
@@ -123,7 +139,10 @@ impl BaseEnv for AliasEnv<'_, '_> {
         match self.resolution.lookup(name)?.def {
             Definition::Section(symbol) => Some(self.files[symbol.file.index()].symbols[symbol.sym.index()].st_value),
             Definition::Absolute { value, .. } => Some(value),
-            Definition::LinkerDefined => self.alias(name).map(|(value, _)| value),
+            Definition::LinkerDefined => match self.original(name, self.reader.get()) {
+                Some(symbol) => Some(self.files[symbol.file.index()].symbols[symbol.sym.index()].st_value),
+                None => self.alias(name).map(|(value, _)| value),
+            },
             Definition::Common { .. }
             | Definition::WeakUndef
             | Definition::DeferredUndef
@@ -139,6 +158,7 @@ impl BaseEnv for AliasEnv<'_, '_> {
             {
                 Some(global.name().into())
             }
+            Definition::LinkerDefined if self.original(name, self.reader.get()).is_some() => Some(global.name().into()),
             Definition::LinkerDefined => match self.alias(name)?.1 {
                 SymbolSection::Section(owner)
                 | SymbolSection::Input(owner)
@@ -158,6 +178,7 @@ impl BaseEnv for AliasEnv<'_, '_> {
     fn symbol_provenance(&self, name: &[u8]) -> (Option<SectionRef>, SymbolOrigin) {
         let input = self.resolution.lookup(name).is_some_and(|global| {
             matches!(global.def, Definition::Section(_))
+                || matches!(global.def, Definition::LinkerDefined) && self.original(name, self.reader.get()).is_some()
                 || matches!(global.def, Definition::LinkerDefined)
                     && self.alias(name).is_some_and(|(_, section)| matches!(section, SymbolSection::Input(_)))
         });
@@ -199,15 +220,29 @@ pub fn edges(
             let name = assignment.name.as_bytes();
             if assigned.insert(name)
                 && assignment.expr.reads_value(name)
-                && let Some(id) = resolution.lookup_idx(name)
-                && let Some(&Definition::Section(symbol)) = resolution.original_script_defs.get(&id)
+                && let Some(symbol) = original(resolution, name)
                 && let Some(section) = files[symbol.file.index()].sym_real_section(symbol.sym.index())
             {
                 edges.entry(name.to_vec()).or_insert(InputSectionId::new(symbol.file, section));
             }
+            // Another name for such a symbol keeps the section as well.
+            if !script.lld
+                && let Expr::Sym(target) = &assignment.expr
+                && let Some(&section) = edges.get(target.as_bytes())
+            {
+                edges.entry(name.to_vec()).or_insert(section);
+            }
         }
     }
     edges
+}
+
+/// The definition in an input section that assignments of `name` replace.
+fn original(resolution: &Resolution<'_>, name: &[u8]) -> Option<InputSymbolId> {
+    match resolution.original_script_defs.get(&resolution.lookup_idx(name)?) {
+        Some(&Definition::Section(symbol)) => Some(symbol),
+        _ => None,
+    }
 }
 
 /// GNU's script aliases are GC edges only when their typed result belongs
@@ -217,12 +252,26 @@ fn alias_edges(
     resolution: &Resolution<'_>,
     files: &[FileRef<'_>],
 ) -> FxHashMap<Vec<u8>, InputSectionId> {
-    let assignments = script
+    let made = script
         .effective_assignments()
-        .filter(|a| resolution.lookup(&a.name).is_some_and(|g| matches!(g.def, Definition::LinkerDefined)))
-        .map(|a| (a.name.as_bytes(), &a.expr))
-        .collect();
-    let env = AliasEnv { assignments, script, resolution, files, memo: RefCell::default() };
+        .enumerate()
+        .filter(|(_, a)| resolution.lookup(&a.name).is_some_and(|g| matches!(g.def, Definition::LinkerDefined)));
+    let mut assignments = FxHashMap::default();
+    let mut replaced = FxHashMap::default();
+    for (place, assignment) in made {
+        let name = assignment.name.as_bytes();
+        let first = assignments.insert(name, (place, &assignment.expr)).is_none();
+        if first
+            && assignment.expr.reads_value(name)
+            && !resolution.original_script_defs.is_empty()
+            && original(resolution, name)
+                .is_some_and(|symbol| files[symbol.file.index()].sym_real_section(symbol.sym.index()).is_some())
+        {
+            replaced.insert(name, place);
+        }
+    }
+    let env =
+        AliasEnv { assignments, replaced, reader: Cell::new(0), script, resolution, files, memo: RefCell::default() };
     env.assignments
         .keys()
         .filter_map(|&name| {
@@ -231,8 +280,15 @@ fn alias_edges(
             else {
                 return None;
             };
-            let Definition::Section(symbol) = resolution.lookup(&owner)?.def else {
-                return None;
+            let symbol = match resolution.lookup(&owner)?.def {
+                Definition::Section(symbol) => symbol,
+                Definition::LinkerDefined => original(resolution, &owner)?,
+                Definition::Absolute { .. }
+                | Definition::Common { .. }
+                | Definition::WeakUndef
+                | Definition::DeferredUndef
+                | Definition::Dynamic { .. }
+                | Definition::DiscardedCommon { .. } => return None,
             };
             let section = files[symbol.file.index()].sym_real_section(symbol.sym.index())?;
             Some((name.to_vec(), InputSectionId::new(symbol.file, section)))

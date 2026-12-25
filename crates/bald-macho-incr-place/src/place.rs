@@ -815,6 +815,13 @@ pub fn prepare(
     if bald_macho_incr_live::placement::frees_fixed_entry(&old_atoms, gone.taken(), &out_secs) {
         return fail("a changed object drops an entry of a section that keeps no room");
     }
+    if bald_macho_incr_retention::order::reordered(
+        state,
+        placed.iter().map(|(object, _, atom)| (*object, atom.out_sec, atom.addr)),
+        |object, section, addr| old_atoms[object].iter().any(|atom| atom.out_sec == section && atom.addr == addr),
+    ) {
+        return fail("a changed object's initializers, terminators or +load methods would run in another order");
+    }
     // Retained source users and synthetic tables keep public addresses.
     // A moved function normally leaves an entry jump, unless PC captures
     // or displaced references require its physical body instead, or data

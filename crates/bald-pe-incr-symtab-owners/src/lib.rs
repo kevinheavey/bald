@@ -15,11 +15,9 @@ pub fn old_owners(state: &State) -> Vec<(u64, u64, usize)> {
     let mut runs = vec![Vec::new(); state.outputs.len()];
     for (owner, object) in state.objects.iter().enumerate() {
         let mut add = |out: u32, off: u64, len: u64| {
-            // dlltool members can have section symbols even for empty
-            // contributions. They own just the start address.
             let out = (out & !bald_pe_incr_model::FIXED_RUN) as usize;
             let start = state.outputs[out].rva + off;
-            runs[out].push((start, start + len.max(1), owner));
+            runs[out].push((start, start + len, owner));
         };
         if let Some(detail) = &object.detail {
             for s in &detail.sections {
@@ -35,11 +33,15 @@ pub fn old_owners(state: &State) -> Vec<(u64, u64, usize)> {
     ranges.sort();
     ranges
 }
-/// The object whose contribution covers `rva`.
+/// The object whose contribution covers `rva`. dlltool members can have
+/// section symbols even for empty contributions, which own just the start
+/// address, where no other contribution covers it.
 pub fn old_owner(owners: &[(u64, u64, usize)], rva: u64) -> Option<usize> {
     let last = owners.partition_point(|r| r.0 <= rva).checked_sub(1)?;
     let first = owners[..last].partition_point(|r| r.0 < owners[last].0);
-    owners[first..=last].iter().filter(|r| rva < r.1).map(|r| (r.1 - r.0 == 1, r.2)).min().map(|r| r.1)
+    let empty = |r: &(u64, u64, usize)| r.0 == r.1;
+    let covering = owners[first..=last].iter().filter(|r| rva < r.1 || empty(r) && rva == r.0);
+    covering.map(|r| (empty(r), r.2)).min().map(|r| r.1)
 }
 
 /// Whether a contribution of `owner` starts at `rva`.

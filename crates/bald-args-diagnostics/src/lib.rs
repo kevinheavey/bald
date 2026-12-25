@@ -487,7 +487,8 @@ impl Diagnostics {
         if errors.iter().all(|e| e.kind == late) {
             self.set_error_dependencies(true);
         }
-        self.apply_error_limit(errors.into_iter().map(|error| error.message).collect()).join("\n")
+        let messages = self.apply_error_limit(errors.into_iter().map(|error| error.message).collect());
+        messages.join(error_separator(lld))
     }
 
     /// Both linkers emit the rule for an ordinary unresolved reference.
@@ -497,12 +498,8 @@ impl Diagnostics {
         if lld || errors.iter().all(|e| e.kind != ResolveErrorKind::UndefinedNonDefault) {
             self.set_error_dependencies(true);
         }
-        // LLD separates them by a blank line.
-        self.apply_error_limit(errors.into_iter().map(|error| error.message).collect()).join(if lld {
-            "\n\n"
-        } else {
-            "\n"
-        })
+        let messages = self.apply_error_limit(errors.into_iter().map(|error| error.message).collect());
+        messages.join(error_separator(lld))
     }
 
     /// Trim a list of diagnostics to the configured limit, adding the line
@@ -517,6 +514,13 @@ impl Diagnostics {
         messages.push(format!("too many errors emitted, stopping now (use --error-limit=0 to see all {dropped} more)"));
         messages
     }
+}
+
+/// What goes between the errors of one failure. LLD starts each with
+/// `NAME: error: `, which the driver writes after a blank line.
+#[cold]
+fn error_separator(lld: bool) -> &'static str {
+    if lld { "\n\n" } else { "\n" }
 }
 
 /// Which errors to finish before they are sorted and trimmed to `limit`, by

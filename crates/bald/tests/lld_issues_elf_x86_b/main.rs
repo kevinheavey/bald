@@ -366,6 +366,31 @@ fn a_common_symbol_the_version_script_makes_local_is_not_a_librarys() {
     }
 }
 
+/// A script that names the variable under `global:`, also among C++ names, was
+/// refused as naming an undefined symbol. LLD exports the output's own.
+#[test]
+fn a_common_symbol_the_version_script_names_is_exported() {
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
+    asm(&t, "lib1", ".data\n.globl obj\n.type obj,@object\n.size obj,8\nobj: .quad 5\n");
+    asm(&t, "c2", ".comm obj,8,8\n.text\n.globl get\nget: movq obj@GOTPCREL(%rip),%rax\n ret\n");
+    lld_ok(&t, &["-shared", "lib1.o", "-o", "libone.so"]);
+    for script in [
+        "{ global: get; obj; local: *; };",
+        "{ global: obj; };",
+        "V1 { global: get; obj; local: *; };",
+        "{ global: get; extern \"C++\" { obj; }; local: *; };",
+    ] {
+        std::fs::write(t.path("map"), script).unwrap();
+        for kind in ["-shared", "-pie"] {
+            lld_ok(&t, &[kind, "-e", "get", "c2.o", "libone.so", "--version-script=map", "-o", "two.so"]);
+            let symbols = readelf_stdout(&["--dyn-syms", "-W"], &t.path("two.so"));
+            let obj =
+                symbols.lines().find(|line| line.contains(" obj")).unwrap_or_else(|| panic!("{script}\n{symbols}"));
+            assert!(!obj.contains(" UND "), "{kind} {script}\n{symbols}");
+        }
+    }
+}
+
 /// LLD #85616: `-fsplit-stack -fpatchable-function-entry=1` code calling a
 /// function without split-stack (`puts`) failed with "couldn't adjust its
 /// prologue" because of the leading NOP; GNU ld links it.

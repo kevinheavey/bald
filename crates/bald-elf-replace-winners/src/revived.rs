@@ -31,7 +31,7 @@ pub fn check(
     }
     let hashed: FxHashMap<u64, &(&[u8], usize, bool)> =
         absent.iter().map(|&of| (bald_input_name::name_confirm(shelf.keys, of.0), of)).collect();
-    let order = crate::Order::new(par, shelf);
+    let order = bald_elf_replace_input_order::Order::new(par, shelf);
     let own: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let fail = |name: &[u8]| {
         let name = String::from_utf8_lossy(name);

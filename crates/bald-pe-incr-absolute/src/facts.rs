@@ -44,7 +44,7 @@ pub(crate) fn alignments(object: &CoffObject<'_>, managed: &BTreeSet<u128>) -> V
     let mut values = BTreeMap::<u128, u64>::new();
     for value in object.directive_values(bald_coff_directive_option::DirectiveOption::AlignComm) {
         if let Some((name, alignment)) =
-            bald_coff_directive_option::common_alignment(value).filter(|(name, _)| eligible(managed, name))
+            bald_coff_directive_option::accepted_common_alignment(value).filter(|(name, _)| eligible(managed, name))
         {
             values.entry(name_key(name)).and_modify(|old| *old = (*old).max(alignment)).or_insert(alignment);
         }
@@ -57,7 +57,7 @@ pub(crate) fn fixed(object: &CoffObject<'_>, managed: &BTreeSet<u128>) -> u64 {
         .filter(|(name, value)| {
             !(name.eq_ignore_ascii_case(b"aligncomm")
                 && value
-                    .and_then(bald_coff_directive_option::common_alignment)
+                    .and_then(bald_coff_directive_option::accepted_common_alignment)
                     .is_some_and(|(target, _)| eligible(managed, target)))
         })
         .collect();
