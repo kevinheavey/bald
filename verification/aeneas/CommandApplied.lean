@@ -10,18 +10,20 @@ namespace CommandApplied
 
 theorem small : ∀ p b, LinkArchive.files.read p = some b → p.utf8ByteSize ≤ 5 ∧ b.size ≤ 540 := by
   intro p b found
-  simp only [LinkArchive.files] at found
-  split at found
-  · rename_i e
-    cases e
-    cases found
-    exact ⟨by decide +kernel,by rw [← LinkArchive.obj_is,LinkArchive.obj_size]; decide⟩
-  · split at found
-    · rename_i e
-      cases e
-      cases found
-      exact ⟨by decide +kernel,by rw [← LinkArchive.lib_is,LinkArchive.lib_size]⟩
-    · cases found
+  have read : (if p = "c.o" then some LinkArchive.obj else if p = "lib.a" then some LinkArchive.lib else none) = some b := by
+    rw [LinkArchive.obj_is,LinkArchive.lib_is]
+    exact found
+  by_cases one : p = "c.o"
+  · rw [ite_eq_left one] at read
+    rw [one,← Option.some.inj read,LinkArchive.obj_size]
+    decide +kernel
+  · rw [ite_eq_right one] at read
+    by_cases two : p = "lib.a"
+    · rw [ite_eq_left two] at read
+      rw [two,← Option.some.inj read,LinkArchive.lib_size]
+      decide +kernel
+    · rw [ite_eq_right two] at read
+      cases read
 
 theorem sized : BaldStage.Sized LinkArchive.files LinkArchive.args where
   disk p b found := ⟨(small p b found).1.trans (by decide),(small p b found).2.trans (by scalar_tac)⟩
@@ -36,7 +38,7 @@ theorem sized : BaldStage.Sized LinkArchive.files LinkArchive.args where
 
 /-- Stages of which only the parser is Bald's. The others refuse every link. -/
 noncomputable def stages {σ : Type} [bald_args.Foreign σ] {ρ : Type} [bald_output_apply_types.Foreign ρ] (d : Driver σ) : BaldStage.Stages ρ where
-  look := fun _ _ => none
+  look := ⟨fun _ => 0,fun _ => 0⟩
   arguments := CommandClaim.arguments d
   extract _ _ _ := none
   parse _ := none
