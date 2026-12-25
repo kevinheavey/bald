@@ -281,8 +281,8 @@ def main():
     if args.since and not args.patch:
         parser.error('--since needs --patch: the digests identify the other programs')
     head = subprocess.run(['git', '-C', args.fork, 'rev-parse', 'HEAD'], check=True, capture_output=True, text=True).stdout.strip()
-    if f'pin={head}\n' not in (ROOT / 'scripts/check-aeneas.sh').read_text():
-        sys.exit(f'{args.fork} is not at the commit that check-aeneas.sh pins')
+    if f'pin={head}\n' not in (ROOT / 'scripts/check-relr-aeneas.sh').read_text():
+        sys.exit(f'{args.fork} is not at the commit that check-relr-aeneas.sh pins')
     paths = sources()
     new = CACHE / 'new'
     print('Generating the programs of the working tree', flush=True)
