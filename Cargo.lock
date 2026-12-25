@@ -24908,10 +24908,15 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-rayon",
+ "bald-resolve-symver-order",
  "bald-resolve-types",
  "bald-version-script",
  "rustc-hash",
 ]
+
+[[package]]
+name = "bald-resolve-symver-order"
+version = "1.0.0"
 
 [[package]]
 name = "bald-resolve-tls"

@@ -366,7 +366,8 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   reference to `foo@V'", as it does when another object also references
   or defines plain `foo`. Or it may write a program that crashes at
   startup (an executable that also defines `foo`). Bald takes the
-  executable's own `foo` when other modules can see it, as GNU ld does.
+  executable's own `foo` when other modules can see it, as GNU ld does,
+  but not a variable for the library's function or the reverse.
   Hidden, internal and protected definitions, and those that a version
   script or `--exclude-libs` makes local, do not answer it, and in a shared
   library no unversioned `foo` does (GNU ld refuses that link when `foo` is

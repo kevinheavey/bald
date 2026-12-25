@@ -422,3 +422,32 @@ fn a_private_definition_does_not_take_a_versioned_reference_from_its_library() {
     let exe = linked(&t, &inputs, &[&loader[..], &["-pie", "-z", "notext", "--exclude-libs", "libwrap"]].concat());
     assert_eq!(run(&exe).status.code(), Some(42));
 }
+
+/// A program's variable `foo` does not stand in for a library's function `foo@V1`, as in GNU ld. Bald made the call go to
+/// the variable.
+#[test]
+fn a_variable_does_not_take_a_versioned_reference_from_a_library_function() {
+    skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    let real = definition(&mut t, "real.s", "globl", "@@V1", 42);
+    let node = t.write("versions.map", "V1 {};\n");
+    let built = linked(&t, &[&real], &["-shared", "-soname", "libreal.so", "--version-script", node.to_str().unwrap()]);
+    let provider = t.path("libreal.so");
+    std::fs::rename(built, &provider).unwrap();
+    let start = entry(&mut t, true);
+    let common = t.object("common.s", ".comm foo,8,8\n");
+    let data = t.object("data.s", ".data\n.globl foo\n.type foo,@object\n.size foo,8\nfoo: .quad 0\n");
+    // A definition without a type does, as in GNU ld.
+    let bare = t.object("bare.s", ".text\n.globl foo\nfoo: mov $7,%eax; ret\n");
+    let loader =
+        ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-rpath", provider.parent().unwrap().to_str().unwrap()];
+    for (own, expected) in [(&common, 42), (&data, 42), (&bare, 7)] {
+        for flags in [&[][..], &["-pie"]] {
+            for inputs in [[start.as_path(), own, &provider], [&provider, own, &start]] {
+                let exe = linked(&t, &inputs, &[&loader[..], flags].concat());
+                assert_eq!(run(&exe).status.code(), Some(expected), "{own:?} {flags:?}");
+                assert_eq!(readelf_stdout(&["-rW"], &exe).contains("foo@V1"), expected == 42, "{own:?} {flags:?}");
+            }
+        }
+    }
+}

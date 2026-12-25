@@ -7,28 +7,15 @@ pub mod dynamic_defaults;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use bald_elf_types::{SHF_TLS, STT_NOTYPE, STT_TLS};
+use bald_elf_types::{SHF_TLS, STT_NOTYPE, STT_OBJECT, STT_TLS};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{ExcludedLibraries, FileRef, GlobalId, SymbolValue};
+use bald_resolve_symver_order::{Precedence, SymbolPosition};
 use bald_resolve_types::{
     Definition, Global, GlobalValues, NameIndex, PositionalHistory, RANK_STRONG, RANK_UNDEF, StrongReference,
     TLS_PLAIN_REFERENCE, TLS_REFERENCE, intern_alias, lookup_gidx, merge_visibility,
 };
 use bald_version_script::VersionScript;
-// A file alone cannot order two spellings in the same object.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct SymbolPosition(std::num::NonZeroUsize, usize);
-impl SymbolPosition {
-    fn new(file: usize, symbol: usize) -> Self {
-        Self(std::num::NonZeroUsize::new(file + 1).unwrap(), symbol)
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Precedence {
-    File(SymbolPosition),
-    Common,
-}
-const _: () = assert!(size_of::<Precedence>() == size_of::<(usize, usize)>());
 const STV_HIDDEN: u8 = 2;
 
 pub struct SymverInputs<'a, 'link> {
@@ -675,14 +662,26 @@ fn fold_undefined_versions<'link>(
             continue;
         }
         // Only the first provider matters, and only its default version
-        // redirects through the regular plain-name definition.
+        // redirects through the regular plain-name definition. As in GNU ld,
+        // a variable `time` is no stand-in for a library's function.
+        let own = match globals[target.index()].def {
+            Definition::Section(r) => files[r.file.index()].symbols[r.sym.index()].sym_type(),
+            Definition::Absolute { sym_type, .. } => sym_type,
+            Definition::Common { .. } => STT_OBJECT,
+            Definition::LinkerDefined
+            | Definition::WeakUndef
+            | Definition::DeferredUndef
+            | Definition::Dynamic { .. }
+            | Definition::DiscardedCommon { .. } => STT_NOTYPE,
+        };
         let default = dsos
             .iter()
             .find_map(|dso| {
                 let versioned = dso.definition(name)?;
                 Some(
                     dso.definition(base)
-                        .is_some_and(|plain| plain.version == versioned.version && plain.value == versioned.value),
+                        .is_some_and(|plain| plain.version == versioned.version && plain.value == versioned.value)
+                        && (assigned || versioned.stands_for(own)),
                 )
             })
             .unwrap_or(false);
@@ -903,10 +902,4 @@ impl Aliases {
             }
         });
     }
-}
-
-#[test]
-fn common_sorts_after_every_real_symbol() {
-    let at = |f, s| Precedence::File(SymbolPosition::new(f, s));
-    assert!(at(0, 1) < at(0, 2) && at(0, 2) < at(1, 0) && at(1, 0) < Precedence::Common);
 }
