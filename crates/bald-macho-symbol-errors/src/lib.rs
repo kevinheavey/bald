@@ -5,6 +5,7 @@ pub mod places;
 
 use bald_macho_ids::{AtomId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
+use bald_macho_name_map::NameMap;
 use bald_macho_names::{NameId, NameTable, ObjectNames, diagnostic_symbol};
 use bald_macho_types::{SectionKind, Segment};
 use places::Places;
@@ -163,7 +164,7 @@ fn references(inputs: &Undefined<'_>, index: usize, object: &MachoObject<'_>) ->
     // it is provided.
     let mut known: FxHashMap<u32, Option<usize>> = FxHashMap::default();
     // Two symbols of an object can share a name once aliases are followed.
-    let mut named: FxHashMap<NameId, usize> = FxHashMap::default();
+    let mut named: NameMap<usize> = NameMap::default();
     for (section_index, section) in object.sections.iter().enumerate() {
         let atom = AtomId::from_indices_unchecked(index, section_index);
         if section.is_section(SectionKind::CompactUnwind)

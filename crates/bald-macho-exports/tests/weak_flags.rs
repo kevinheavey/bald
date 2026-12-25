@@ -32,7 +32,7 @@ fn exported_weak_definitions_and_strong_dylib_overrides_remain_distinct() {
             let object = &objects[0];
             let mut names = NameTable::default();
             let mut object_names = ObjectNamesBuilder::default();
-            let mut globals = bald_macho_names::map::NameMap::default();
+            let mut globals = bald_macho_name_map::NameMap::default();
             let mut row = object_names.start_object();
             for (index, symbol) in object.symbols.iter().enumerate() {
                 let name = names.intern_unchecked(object.sym_name(symbol));
@@ -74,7 +74,7 @@ fn exported_weak_definitions_and_strong_dylib_overrides_remain_distinct() {
                     }
                 })
                 .collect();
-            let hidden_weak = FxHashSet::default();
+            let hidden_weak = bald_macho_name_map::NameSet::default();
             for dylib_weak in [false, true] {
                 let dylib_weak_exports: FxHashSet<_> =
                     if dylib_weak { [b"_api".as_slice()].into_iter().collect() } else { FxHashSet::default() };

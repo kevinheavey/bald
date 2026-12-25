@@ -108,11 +108,42 @@ pub fn code_page_hash(bytes: &[u8]) -> [u8; 32] {
     sha256(bytes)
 }
 
+/// `code_page_hash` of each of `pages`, two at a time.
+pub fn code_page_hashes<'a>(hashes: &mut [[u8; 32]], pages: impl IntoIterator<Item = &'a [u8]>) {
+    let mut waiting: Option<(&mut [u8; 32], &[u8])> = None;
+    for (hash, page) in hashes.iter_mut().zip(pages) {
+        // What may be padding is left to `code_page_hash`.
+        if page.len() != 4096 || [0, 2048, 4088].iter().all(|&at| page[at..at + 8] == [0; 8]) {
+            *hash = code_page_hash(page);
+        } else if let Some((other, first)) = waiting.take() {
+            [*other, *hash] = bald_sha256::sha256_pair([first, page]);
+        } else {
+            waiting = Some((hash, page));
+        }
+    }
+    if let Some((hash, page)) = waiting {
+        *hash = sha256(page);
+    }
+}
+
+/// How many pages a thread hashes at a time.
+pub const HASH_RUN: usize = 16;
+
 /// SHA-256 of each code-signature page of `file`, in slot order. The pages
 /// are independent, so they are hashed in parallel.
 pub fn page_hashes(par: &bald_par::Par, file: &[u8]) -> Vec<[u8; 32]> {
     let page = 1usize << CS_PAGE_SIZE_LOG2;
     par.chunks(file, page).map(code_page_hash).collect()
+}
+
+/// `page_hashes`, each thread hashing pages in pairs.
+pub fn paired_page_hashes(par: &bald_par::Par, file: &[u8]) -> Vec<[u8; 32]> {
+    let page = 1usize << CS_PAGE_SIZE_LOG2;
+    let mut hashes = vec![[0; 32]; file.len().div_ceil(page)];
+    par.chunks_mut(&mut hashes, HASH_RUN)
+        .zip(par.chunks(file, HASH_RUN * page))
+        .for_each(|(hashes, run)| code_page_hashes(hashes, run.chunks(page)));
+    hashes
 }
 
 /// Rehash the pages overlapping `range` after an in-place edit of `file`.
@@ -239,6 +270,21 @@ mod tests {
             let bytes = vec![0; size];
             assert_eq!(code_page_hash(&bytes), sha256(&bytes), "length {size}");
         }
+    }
+
+    #[test]
+    fn pairs_of_pages_hash_as_single_pages() {
+        // Runs of pages end after an odd number of them, with padding pages between.
+        let mut file: Vec<u8> = (0..4096 * 37 + 5).map(|i| (i * 31 / 7) as u8).collect();
+        for page in [0, 3, 4, 16, 36] {
+            file[page * 4096..][..4096].fill(0);
+        }
+        file[4096 * 16 + 9] = 1;
+        bald_test_support_par::par(|par| {
+            for len in [0, 5, 4096, 4096 * 16, 4096 * 17 + 1, file.len()] {
+                assert_eq!(paired_page_hashes(par, &file[..len]), page_hashes(par, &file[..len]), "{len}");
+            }
+        });
     }
 
     #[test]

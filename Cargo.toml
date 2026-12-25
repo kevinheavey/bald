@@ -939,6 +939,7 @@ bald-macho-load-types = { path = "crates/bald-macho-load-types", version = "10.0
 bald-macho-loh = { path = "crates/bald-macho-loh", version = "8.0.0" }
 bald-macho-map = { path = "crates/bald-macho-map", version = "7.0.0" }
 bald-macho-names-ahead = { path = "crates/bald-macho-names-ahead", version = "4.0.0" }
+bald-macho-name-map = { path = "crates/bald-macho-name-map", version = "1.0.0" }
 bald-macho-names = { path = "crates/bald-macho-names", version = "12.0.0" }
 bald-macho-opcodes = { path = "crates/bald-macho-opcodes", version = "1.0.0" }
 bald-macho-order-file = { path = "crates/bald-macho-order-file", version = "10.0.0" }

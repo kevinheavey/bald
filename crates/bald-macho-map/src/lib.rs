@@ -3,9 +3,9 @@ use bald_macho_dylib::MachoDylib;
 use bald_macho_ids::{AtomId, DylibOrdinal, OutputSectionId};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
+use bald_macho_name_map::NameMap;
 use bald_macho_names::{NameId, NameTable};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
 use std::path::Path;
 
 /// A symbol's address, size, file and name.
@@ -17,7 +17,7 @@ pub struct MapInputs<'a> {
     pub objects: &'a [MachoObject<'a>],
     pub dylibs: &'a [MachoDylib],
     /// The dylib each import is bound to, in `dylibs`' order.
-    pub import_ordinals: &'a FxHashMap<NameId, DylibOrdinal>,
+    pub import_ordinals: &'a NameMap<DylibOrdinal>,
     pub out_secs: &'a [OutSec],
     pub sec_order: &'a [OutputSectionId],
     pub placements: &'a MachoPlacements,

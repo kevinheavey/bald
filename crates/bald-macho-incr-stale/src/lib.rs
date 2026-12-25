@@ -8,7 +8,8 @@
 use bald_macho_ids::InputSymbolId;
 use bald_macho_incr_state::StateView;
 use bald_macho_input::{MachoObject, MachoSection};
-use bald_macho_names::{NameId, ObjectNames};
+use bald_macho_name_map::NameSet;
+use bald_macho_names::ObjectNames;
 use bald_macho_types::SectionKind;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -63,11 +64,7 @@ pub fn unreached(objects: &[MachoObject<'_>], live: &[Vec<bool>], fresh: &[Vec<b
 }
 
 /// The names that `atoms` refer to.
-pub fn names_of(
-    objects: &[MachoObject<'_>],
-    atoms: &FxHashSet<(usize, usize)>,
-    names: &ObjectNames,
-) -> FxHashSet<NameId> {
+pub fn names_of(objects: &[MachoObject<'_>], atoms: &FxHashSet<(usize, usize)>, names: &ObjectNames) -> NameSet {
     (atoms.iter())
         .flat_map(|&(oi, ai)| objects[oi].sections[ai].relocs.iter().map(move |reloc| (oi, reloc)))
         .filter(|(_, reloc)| reloc.is_extern())

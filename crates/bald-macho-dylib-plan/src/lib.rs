@@ -1,6 +1,7 @@
 use bald_macho_core::DylibUse;
 use bald_macho_dylib::MachoDylib;
 use bald_macho_ids::DylibOrdinal;
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -8,7 +9,7 @@ pub struct Plan {
     pub dylibs: Vec<MachoDylib>,
     pub uses: Vec<DylibUse>,
     pub previous: Vec<bald_macho_types::PreviousDylib>,
-    pub import_ordinal: FxHashMap<NameId, DylibOrdinal>,
+    pub import_ordinal: NameMap<DylibOrdinal>,
 }
 
 /// A `-bundle_loader` executable's exports bind to it, after any dylib's.
@@ -171,7 +172,7 @@ pub fn plan_with_previous(
     });
     // Implicit libraries take their re-exporter's place in lookup, without
     // disturbing load-command ordinals.
-    let mut import_ordinal = FxHashMap::default();
+    let mut import_ordinal = NameMap::default();
     let exports: Vec<Vec<Vec<u8>>> = (dylibs.iter_mut())
         .map(|dylib| {
             // Inlined libraries moved to separate load commands leave this set too.
@@ -194,7 +195,7 @@ pub fn plan_with_previous(
     // exports them weak.
     let weak_exports: Vec<FxHashSet<&[u8]>> =
         dylibs.iter().map(|dylib| dylib.weak_exports.iter().map(Vec::as_slice).collect()).collect();
-    let mut weak_choice: FxHashSet<NameId> = FxHashSet::default();
+    let mut weak_choice: NameSet = NameSet::default();
     for position in 0..exports.len() {
         let index = order.as_ref().map_or(position, |order| order[position]);
         let exports = &exports[index];
@@ -204,13 +205,13 @@ pub fn plan_with_previous(
             let id = names.intern_unchecked(name);
             let is_weak = !weak.is_empty() && weak.contains(name.as_slice());
             match import_ordinal.entry(id) {
-                std::collections::hash_map::Entry::Vacant(slot) => {
+                bald_macho_name_map::Entry::Vacant(slot) => {
                     slot.insert(ordinal);
                     if is_weak {
                         weak_choice.insert(id);
                     }
                 }
-                std::collections::hash_map::Entry::Occupied(mut slot) => {
+                bald_macho_name_map::Entry::Occupied(mut slot) => {
                     if !is_weak && weak_choice.remove(&id) {
                         slot.insert(ordinal);
                     }
@@ -270,34 +271,34 @@ pub fn prefer_own_exports(dylibs: &mut [MachoDylib]) {
 
 /// `-flat_namespace`: dyld finds every import by name in all images, so
 /// each binds with the flat-lookup ordinal, whichever dylib exports it.
-pub fn flatten(import_ordinal: &mut FxHashMap<NameId, DylibOrdinal>) {
+pub fn flatten(import_ordinal: &mut NameMap<DylibOrdinal>) {
     let flat = DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP));
     import_ordinal.values_mut().for_each(|ordinal| *ordinal = flat);
 }
 
 /// The indices of the dylibs none of `imports` comes from.
-pub fn unused<'a>(
+pub fn unused(
     count: usize,
-    imports: impl IntoIterator<Item = &'a NameId>,
-    import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
+    imports: impl IntoIterator<Item = NameId>,
+    import_ordinal: &NameMap<DylibOrdinal>,
 ) -> Vec<usize> {
     let used: FxHashSet<i64> =
-        (imports.into_iter()).filter_map(|name| import_ordinal.get(name).map(|ordinal| ordinal.raw())).collect();
+        (imports.into_iter()).filter_map(|name| import_ordinal.get(&name).map(|ordinal| ordinal.raw())).collect();
     (0..count).filter(|index| !used.contains(&(*index as i64 + 1))).collect()
 }
 
 /// A referenced previous provider fulfils its parent's explicit linkage.
-pub fn fulfil_previous<'a>(
+pub fn fulfil_previous(
     previous: &[bald_macho_types::PreviousDylib],
-    imports: impl Iterator<Item = &'a NameId>,
-    import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
+    imports: impl Iterator<Item = NameId>,
+    import_ordinal: &NameMap<DylibOrdinal>,
     names: &NameTable,
     uses: &mut [DylibUse],
 ) {
     if previous.is_empty() {
         return;
     }
-    let imported: FxHashSet<_> = imports.copied().collect();
+    let imported: NameSet = imports.collect();
     for edge in previous {
         if edge.symbols.iter().any(|symbol| {
             names.find(symbol).is_some_and(|id| {
@@ -332,8 +333,8 @@ pub fn strip(
     all: bool,
     dylibs: &mut Vec<MachoDylib>,
     uses: &mut Vec<DylibUse>,
-    import_ordinal: &mut FxHashMap<NameId, DylibOrdinal>,
-    left_out: &mut FxHashSet<NameId>,
+    import_ordinal: &mut NameMap<DylibOrdinal>,
+    left_out: &mut NameSet,
 ) -> Vec<Vec<u8>> {
     let dropped: Vec<bool> = (0..dylibs.len())
         .map(|index| {
@@ -412,21 +413,21 @@ fn keep<T>(rows: &mut Vec<T>, dropped: &[bool]) {
 /// Load weakly each dylib everything imported from which is a weak import,
 /// as Apple `ld` does: an image that can do without all of a library's
 /// symbols can launch without the library.
-pub fn weaken_optional<'a>(
+pub fn weaken_optional(
     uses: &mut [DylibUse],
-    imports: impl IntoIterator<Item = &'a NameId>,
-    import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
-    weak_imports: &FxHashSet<NameId>,
+    imports: impl IntoIterator<Item = NameId>,
+    import_ordinal: &NameMap<DylibOrdinal>,
+    weak_imports: &NameSet,
 ) {
     // Per dylib: whether it has an import, and whether one is strong.
     let mut imported = vec![(false, false); uses.len()];
     for name in imports {
-        let Some(ordinal) = import_ordinal.get(name).filter(|ordinal| ordinal.raw() > 0) else {
+        let Some(ordinal) = import_ordinal.get(&name).filter(|ordinal| ordinal.raw() > 0) else {
             continue;
         };
         if let Some(entry) = imported.get_mut(ordinal.raw() as usize - 1) {
             entry.0 = true;
-            entry.1 |= !weak_imports.contains(name);
+            entry.1 |= !weak_imports.contains(&name);
         }
     }
     for (dylib_use, (any, strong)) in uses.iter_mut().zip(imported) {
@@ -519,7 +520,7 @@ mod tests {
                     &mut result.dylibs,
                     &mut result.uses,
                     &mut result.import_ordinal,
-                    &mut FxHashSet::default(),
+                    &mut NameSet::default(),
                 );
                 assert_eq!(result.dylibs.len(), usize::from(requested.needed || requested.reexport));
             }
@@ -575,8 +576,7 @@ mod removed_metadata_tests {
             },
         ];
         let mut uses = vec![DylibUse { autolinked: true, ..Default::default() }, DylibUse::default()];
-        let removed =
-            strip(&[0, 1], false, &mut dylibs, &mut uses, &mut FxHashMap::default(), &mut FxHashSet::default());
+        let removed = strip(&[0, 1], false, &mut dylibs, &mut uses, &mut NameMap::default(), &mut NameSet::default());
         assert_eq!(removed, [b"_removed".to_vec()]);
         assert_eq!(dylibs.len(), 1);
         assert_eq!(dylibs[0].weak_exports, [b"_kept".to_vec()]);

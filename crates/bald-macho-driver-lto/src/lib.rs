@@ -1,4 +1,5 @@
 use bald_macho_driver_archive::{order, visibility};
+use bald_macho_name_map::{NameMap, NameSet};
 use std::io::Write as _;
 mod archive;
 #[cfg(test)]
@@ -606,7 +607,7 @@ fn select_bitcode_archive_members<'link>(
         .enumerate()
         .map(|(index, position)| (position, index))
         .collect();
-    let mut providers = FxHashMap::default();
+    let mut providers = NameMap::default();
     for (index, symbols) in symbols.iter().enumerate() {
         for &name in &symbols.defined {
             if exports.get(names.get(name)).is_some_and(|&dylib| dylib <= positions[index].0.0) {
@@ -688,7 +689,7 @@ impl LtoPreserveSet {
 fn demand_dispatcher(
     state: &LoadedState<'_>,
     names: &NameTable<'_>,
-    providers: &FxHashMap<NameId, usize>,
+    providers: &NameMap<usize>,
     symbols: &mut [LtoModuleSymbols],
     eager: &mut [archive::Eager],
 ) {
@@ -696,7 +697,7 @@ fn demand_dispatcher(
     let Some(dispatcher) = names.find(b"_objc_msgSend").filter(|name| providers.contains_key(name)) else {
         return;
     };
-    let local: FxHashSet<NameId> = (state.objects.iter())
+    let local: NameSet = (state.objects.iter())
         .flat_map(|object| {
             (object.symbols.iter())
                 .filter(|symbol| symbol.is_ext() && symbol.is_defined_sect())

@@ -338,8 +338,8 @@ pub fn rebuild(
         import_syms: &[],
         import_ordinal: &mini.import_ordinal,
         weak_imports: &mini.weak_imports,
-        weak_def_imports: &FxHashSet::default(),
-        objc_stubs: &FxHashMap::default(),
+        weak_def_imports: &Default::default(),
+        objc_stubs: &Default::default(),
         globals: &mini.globals,
         hidden_weak: &mini.hidden_weak,
         header_symbol: options.header_symbol,
@@ -450,7 +450,7 @@ pub fn rebuild(
     // Imports the changed objects use that may have no symbol: new ones,
     // bound only from data, and ones no object used before.
     let unnamed: Vec<(Vec<u8>, i64, bool)> = (mini.imports.names.iter())
-        .filter_map(|&name| {
+        .filter_map(|name| {
             if mini.imports.objc_stub.contains_key(&name) {
                 return None;
             }

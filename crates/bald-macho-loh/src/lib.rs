@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use bald_binary_read::endian::{ByteOrder, Le};
-use rustc_hash::{FxHashMap, FxHashSet};
+use bald_macho_name_map::NameMap;
+use rustc_hash::FxHashSet;
 
 use bald_macho_core::{MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, DylibOrdinal, InputSectionId, ObjectId, SymbolId};
@@ -45,7 +46,7 @@ pub fn import_ord(
     obj: &MachoObject,
     r: RelocationInfo,
     name: NameId,
-    imports: &FxHashMap<NameId, DylibOrdinal>,
+    imports: &NameMap<DylibOrdinal>,
 ) -> Option<DylibOrdinal> {
     if !r.is_extern() {
         return None;

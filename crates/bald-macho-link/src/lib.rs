@@ -158,7 +158,7 @@ fn link_unique<'link>(
     // As ld64, which names the first in its own order.
     if args.no_weak_imports
         && let Some(name) =
-            (weak_imports.iter()).filter(|name| import_ordinal.contains_key(name)).map(|&name| &names[name]).min()
+            (weak_imports.iter()).filter(|name| import_ordinal.contains_key(name)).map(|name| &names[name]).min()
     {
         let name = bald_macho_names::diagnostic_symbol(name, args.demangle);
         anyhow::bail!("weak import of symbol '{name}' not supported because of option: -no_weak_imports");
@@ -190,9 +190,9 @@ fn link_unique<'link>(
     let interposable = if args.flat_namespace {
         interposable_definitions(&weak_inputs, |name| commons.get(&name).is_some_and(|common| !common.private))
     } else {
-        FxHashSet::default()
+        bald_macho_name_map::NameSet::default()
     };
-    weak_defs.extend(interposable.iter().copied());
+    weak_defs.extend(&interposable);
     // Under flat lookup a selector stub's dispatcher is imported even when
     // no input names it, as ld64 makes it an undefined proxy.
     if flat_ok
@@ -339,10 +339,11 @@ fn link_unique<'link>(
     if warn_undefined {
         // Before flattening the ordinals, known dylib exports and explicit -U
         // exemptions have providers. Only live imports without one need a warning.
-        let mut missing: FxHashSet<_> = (import_all.iter().copied())
+        let mut missing: bald_macho_name_map::NameSet = import_all
+            .iter()
             .filter(|id| !import_ordinal.contains_key(id) && !bald_macho_names::unreported_undefined(&names[*id]))
             .collect();
-        let mut roots: Vec<_> = missing.iter().map(|&id| (names[id].to_vec(), "")).collect();
+        let mut roots: Vec<_> = missing.iter().map(|id| (names[id].to_vec(), "")).collect();
         roots.sort_unstable();
         missing.extend(warned_roots.iter().filter_map(|(name, _)| names.find(name)));
         roots.append(&mut warned_roots);
@@ -376,7 +377,7 @@ fn link_unique<'link>(
     init_offsets.finish_discovery(&mut objects);
     // Library load policy follows the references that resolution saw,
     // including dead atoms. Emitted symbol/bind tables stay live-only.
-    let dylib_imports = || import_all.iter().chain(&resolved_imports);
+    let dylib_imports = || import_all.iter().chain(resolved_imports.iter().copied());
     let unused = bald_macho_dylib_plan::unused(dylibs.len(), dylib_imports(), &import_ordinal);
     let unused_dylibs =
         (unused.iter()).filter(|_| args.warn_unused_dylibs).map(|&index| dylibs[index].install_name.clone()).collect();
@@ -384,7 +385,7 @@ fn link_unique<'link>(
     bald_macho_dylib_plan::fulfil_previous(&previous_dylibs, dylib_imports(), &import_ordinal, &names, &mut dylib_uses);
     let planned: Vec<String> =
         if opts.header.incremental { bald_macho_dylib_plan::named(&dylibs, &dylib_uses) } else { Vec::new() };
-    let mut left_out_exports = FxHashSet::default();
+    let mut left_out_exports = bald_macho_name_map::NameSet::default();
     let removed_weak = bald_macho_dylib_plan::strip(
         &unused,
         args.dead_strip_dylibs,
@@ -434,7 +435,7 @@ fn link_unique<'link>(
         reexports
             .iter()
             .filter_map(|&(_, target)| import_ordinal.get(&target).map(|&ordinal| (target, ordinal)))
-            .collect::<rustc_hash::FxHashMap<_, _>>()
+            .collect::<bald_macho_name_map::NameMap<_>>()
     });
     if args.flat_namespace {
         bald_macho_dylib_plan::flatten(&mut import_ordinal);

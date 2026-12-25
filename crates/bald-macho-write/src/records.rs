@@ -1,11 +1,11 @@
 use anyhow::{Context, Result};
+use bald_macho_name_map::NameMap;
 use bald_par::Par;
 use rayon::prelude::*;
 
 use bald_macho_core::{Def, is_temporary_name};
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
-use bald_macho_names::NameId;
 use bald_macho_types::{
     N_ABS, N_EXT, N_FUN, N_GSYM, N_OSO, N_PEXT, N_SECT, N_SO, N_STSYM, N_WEAK_DEF, Nlist64, REFERENCED_DYNAMICALLY,
     S_ATTR_PURE_INSTRUCTIONS, SectionKind,
@@ -13,7 +13,6 @@ use bald_macho_types::{
 
 use crate::{is_exported, output_section_number};
 use bald_macho_write_inputs::View;
-use rustc_hash::FxHashMap;
 
 use bald_macho_strtab::{Chunk, Claims};
 use bald_macho_symtab_events::{Event, Name, symbol};
@@ -37,7 +36,7 @@ pub(crate) fn per_object<'data, S: Send>(
 
 pub(crate) fn debug_map<'data>(
     input: &View<'_, 'data>,
-    common_owners: &FxHashMap<NameId, usize>,
+    common_owners: &NameMap<usize>,
     oso_paths: &mut bald_macho_debug::OsoPathResolver,
     object_id: ObjectId,
     object: &'data MachoObject<'data>,
@@ -152,7 +151,7 @@ fn forward_debug_map<'data>(
 
 fn debug_object<'data>(
     input: &View<'_, 'data>,
-    common_owners: &FxHashMap<NameId, usize>,
+    common_owners: &NameMap<usize>,
     object_id: ObjectId,
     object: &'data MachoObject<'data>,
     oso_paths: &mut bald_macho_debug::OsoPathResolver,

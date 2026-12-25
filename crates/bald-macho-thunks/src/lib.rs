@@ -8,6 +8,7 @@
 
 use anyhow::{Context, Result, bail};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_macho_name_map::NameMap;
 use bald_parallel_write::image::ImageMut;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -221,7 +222,7 @@ pub struct Stubs<'a> {
 pub struct Inputs<'a> {
     pub objects: &'a [MachoObject<'a>],
     pub object_names: &'a ObjectNames,
-    pub globals: &'a bald_macho_names::map::NameMap<Def>,
+    pub globals: &'a NameMap<Def>,
     pub stubs: [Stubs<'a>; 2],
 }
 
@@ -248,7 +249,7 @@ pub struct Planner {
 fn destination(
     target: Target,
     inputs: &Inputs<'_>,
-    stubs: &FxHashMap<NameId, u64>,
+    stubs: &NameMap<u64>,
     sections: &[OutSec],
     placements: &MachoPlacements,
 ) -> Option<u64> {
@@ -340,7 +341,7 @@ impl Planner {
         if high.saturating_sub(low) < REACH {
             return Ok(false);
         }
-        let mut stubs = FxHashMap::default();
+        let mut stubs = NameMap::default();
         for group in &inputs.stubs {
             if let Some(section) = group.section {
                 let base = out_secs[section.index()].addr + group.base;

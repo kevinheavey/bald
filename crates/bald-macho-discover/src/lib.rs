@@ -1,7 +1,8 @@
 pub mod far_got;
 use bald_macho_link_synthetics::common::Definition as CommonDefinition;
+use bald_macho_name_map::{NameMap, NameSet};
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use bald_macho_core::{Arch, Def, ImportRef, import_ref_kind, is_tlvp_reloc};
 use bald_macho_ids::{
@@ -18,13 +19,13 @@ pub struct DiscoveryInputs<'a> {
     pub live: Option<&'a bald_macho_live_state::LiveSections>,
     pub names: &'a NameTable<'a>,
     pub object_names: &'a ObjectNames,
-    pub globals: &'a bald_macho_names::map::NameMap<Def>,
-    pub commons: &'a FxHashMap<NameId, CommonDefinition>,
-    pub import_ordinal: &'a FxHashMap<NameId, DylibOrdinal>,
+    pub globals: &'a NameMap<Def>,
+    pub commons: &'a NameMap<CommonDefinition>,
+    pub import_ordinal: &'a NameMap<DylibOrdinal>,
     pub flat_ok: bool,
     /// Exported weak definitions dyld may coalesce with another image's
     /// copy. A call to one goes through a stub and a weak-bound slot.
-    pub weak_defs: &'a FxHashSet<NameId>,
+    pub weak_defs: &'a NameSet,
 }
 
 pub struct Discovery {
@@ -32,7 +33,7 @@ pub struct Discovery {
     pub objc_stub_names: Vec<NameId>,
     pub objc_msg_send: Option<NameId>,
     pub got_names: Vec<NameId>,
-    pub import_all: FxHashSet<NameId>,
+    pub import_all: NameSet,
     pub local_got: bald_macho_link_synthetics::LocalGot,
     pub pers_names: Vec<NameId>,
     pub pers_idx: FxHashMap<SymbolKey, PersonalityId>,
@@ -164,16 +165,16 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
     // and a bare 64-bit pointer is bound in place. Each stub target also gets
     // a GOT slot (that is what the stub loads).
     let mut stub_names: Vec<NameId> = Vec::new();
-    let mut seen_stubs: FxHashSet<NameId> = FxHashSet::default();
+    let mut seen_stubs: NameSet = NameSet::default();
     let mut objc_stub_names: Vec<NameId> = Vec::new();
-    let mut seen_objc_stubs: FxHashSet<NameId> = FxHashSet::default();
+    let mut seen_objc_stubs: NameSet = NameSet::default();
     let mut got_names: Vec<NameId> = Vec::new();
-    let mut seen_got: FxHashSet<NameId> = FxHashSet::default();
+    let mut seen_got: NameSet = NameSet::default();
     let objc_msg_send =
         names.find(b"_objc_msgSend").filter(|&name| globals.contains_key(&name) || import_ord_of(name).is_some());
     // Every referenced import (any ref kind), for the apply pass to recognize.
-    let mut import_all: FxHashSet<NameId> = FxHashSet::default();
-    let add_got = |name: NameId, got_names: &mut Vec<NameId>, seen_got: &mut FxHashSet<NameId>| {
+    let mut import_all: NameSet = NameSet::default();
+    let add_got = |name: NameId, got_names: &mut Vec<NameId>, seen_got: &mut NameSet| {
         if seen_got.insert(name) {
             got_names.push(name);
         }
@@ -199,7 +200,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
                 // Per name: eligibility, and the events already emitted. Only
                 // an object's first event of each kind for a name can change
                 // the merge below, whose order is that of first events.
-                let mut known: FxHashMap<NameId, (bool, bool, u8)> = FxHashMap::default();
+                let mut known: NameMap<(bool, bool, u8)> = NameMap::default();
                 let mut events = Vec::new();
                 for (section_index, sec) in obj.sections.iter().enumerate() {
                     if !ordinary_section_live(object_index, section_index, sec) {
@@ -622,10 +623,10 @@ mod tests {
                         names: &names,
                         object_names: &object_names,
                         globals: &globals,
-                        commons: &FxHashMap::default(),
-                        import_ordinal: &FxHashMap::default(),
+                        commons: &NameMap::default(),
+                        import_ordinal: &NameMap::default(),
                         flat_ok: true,
-                        weak_defs: &FxHashSet::default(),
+                        weak_defs: &NameSet::default(),
                     },
                 )
             })
@@ -720,7 +721,7 @@ mod tests {
                         commons: &commons,
                         import_ordinal: &import_ordinal,
                         flat_ok,
-                        weak_defs: &FxHashSet::default(),
+                        weak_defs: &NameSet::default(),
                     },
                 )
             })
@@ -809,11 +810,11 @@ mod tests {
                             live: filter,
                             names: &names,
                             object_names: &object_names,
-                            globals: &Default::default(),
-                            commons: &FxHashMap::default(),
-                            import_ordinal: &FxHashMap::default(),
+                            globals: &NameMap::default(),
+                            commons: &NameMap::default(),
+                            import_ordinal: &NameMap::default(),
                             flat_ok: false,
-                            weak_defs: &FxHashSet::default(),
+                            weak_defs: &NameSet::default(),
                         },
                     )
                 })

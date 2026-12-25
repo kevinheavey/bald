@@ -27,7 +27,7 @@ fn aliases_of_many_hidden_definitions() {
     let object = &objects[0];
     let mut names = NameTable::default();
     let mut object_names = ObjectNamesBuilder::default();
-    let mut globals = bald_macho_names::map::NameMap::default();
+    let mut globals = bald_macho_name_map::NameMap::default();
     let mut row = object_names.start_object();
     for (index, symbol) in object.symbols.iter().enumerate() {
         let name = names.intern_unchecked(object.sym_name(symbol));
@@ -60,7 +60,7 @@ fn aliases_of_many_hidden_definitions() {
         .collect();
     let mut aliases: Vec<_> = (0..MANY).rev().map(|i| (format!("_a{i}"), format!("_alias{i}"))).collect();
     aliases.push(("_absent".into(), "_none".into()));
-    let (hidden_weak, dylib_weak_exports) = (FxHashSet::default(), FxHashSet::default());
+    let (hidden_weak, dylib_weak_exports) = (bald_macho_name_map::NameSet::default(), FxHashSet::default());
     let result = bald_test_support_par::par(|par| {
         collect(
             par,

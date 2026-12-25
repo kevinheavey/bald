@@ -10,6 +10,7 @@
 use crate::section as output_section;
 use bald_macho_core::{Def, OutSec};
 use bald_macho_ids::OutputSectionId;
+use bald_macho_name_map::NameMap;
 use bald_macho_names::NameId;
 use bald_macho_types::{S_REGULAR, S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL};
 
@@ -115,7 +116,7 @@ pub fn parse(name: &[u8]) -> Option<(&str, &str, bool)> {
 pub fn plan(
     candidates: &[(NameId, &[u8])],
     out_secs: &mut Vec<OutSec>,
-    globals: &mut bald_macho_names::map::NameMap<Def>,
+    globals: &mut NameMap<Def>,
     routing: &bald_macho_section_renames::Routing<'_>,
 ) -> anyhow::Result<Boundaries> {
     let mut boundaries = Boundaries::default();
@@ -166,7 +167,7 @@ pub fn resolve(
     boundaries: &Boundaries,
     out_secs: &[OutSec],
     segments: &[(&str, u64, u64)],
-    globals: &mut bald_macho_names::map::NameMap<Def>,
+    globals: &mut NameMap<Def>,
 ) -> anyhow::Result<()> {
     for boundary in &boundaries.sections {
         let addr = boundary.address(out_secs);

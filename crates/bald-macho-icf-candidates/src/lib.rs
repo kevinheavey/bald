@@ -2,6 +2,7 @@ use bald_macho_atoms::{Folds, IcfMode, splittable};
 use bald_macho_coalesce::winners::Winners;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, Naming, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
+use bald_macho_name_map::NameSet;
 use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_types::{
     ARM64_RELOC_ADDEND, ARM64_RELOC_POINTER_TO_GOT, CPU_TYPE_ARM64, CPU_TYPE_X86_64, MH_SUBSECTIONS_VIA_SYMBOLS,
@@ -9,7 +10,6 @@ use bald_macho_types::{
     X86_64_RELOC_GOT,
 };
 use rayon::prelude::*;
-use rustc_hash::FxHashSet;
 
 use bald_macho_icf_taken::{Taken, auto_hidden};
 use bald_macho_icf_types::metadata::ObjectUnwind;
@@ -136,7 +136,7 @@ fn unobservable_atoms(
     obj: &MachoObject,
     oi: ObjectId,
     object_names: &ObjectNames,
-    exported_weak: &FxHashSet<NameId>,
+    exported_weak: &NameSet,
     taken: &Taken,
     winners: Option<&Winners>,
 ) -> Vec<bool> {
@@ -180,7 +180,7 @@ fn unobservable_atoms(
 
 /// The weak names some object defines exported: the output exports them,
 /// even where a hidden or auto-hidden copy wins.
-fn exported_weak_names(par: &bald_par::Par, objects: &[MachoObject], object_names: &ObjectNames) -> FxHashSet<NameId> {
+fn exported_weak_names(par: &bald_par::Par, objects: &[MachoObject], object_names: &ObjectNames) -> NameSet {
     use rayon::prelude::*;
     (par.iter(objects).enumerate())
         .flat_map_iter(|(oi, obj)| {
@@ -266,11 +266,8 @@ pub fn build(
     aliased: bool,
 ) -> Option<Candidates> {
     let significant = (mode == IcfMode::Safe).then(|| addrsig::significant_names(objects, object_names));
-    let exported_weak = if mode != IcfMode::Deduplicate {
-        FxHashSet::default()
-    } else {
-        exported_weak_names(par, objects, object_names)
-    };
+    let exported_weak =
+        if mode != IcfMode::Deduplicate { NameSet::default() } else { exported_weak_names(par, objects, object_names) };
     // An alias can bind a name to something other than its definition.
     let winners = (!aliased).then(|| Winners::new(par, objects, object_names, mode == IcfMode::Deduplicate));
     let taken = (mode == IcfMode::Deduplicate).then(|| bald_macho_icf_taken::find(par, objects, object_names));

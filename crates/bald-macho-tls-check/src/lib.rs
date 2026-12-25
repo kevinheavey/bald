@@ -5,8 +5,8 @@ use bald_macho_core::{Arch, Def, MachoPlacements, is_tlvp_reloc};
 use bald_macho_dylib::MachoDylib;
 use bald_macho_ids::{AtomId, DylibOrdinal, InputSymbolId};
 use bald_macho_input::MachoObject;
+use bald_macho_name_map::NameMap;
 use bald_macho_names::{NameId, NameTable, ObjectNames};
-use rustc_hash::FxHashMap;
 
 pub struct Inputs<'a> {
     pub arch: Arch,
@@ -14,11 +14,11 @@ pub struct Inputs<'a> {
     pub placements: &'a MachoPlacements,
     pub object_names: &'a ObjectNames,
     pub names: &'a NameTable<'a>,
-    pub globals: &'a bald_macho_names::map::NameMap<Def>,
+    pub globals: &'a NameMap<Def>,
     pub dylibs: &'a [MachoDylib],
     /// `-bundle_loader`'s thread-local exports, sorted.
     pub loader_thread_locals: &'a [Vec<u8>],
-    pub ordinals: &'a FxHashMap<NameId, DylibOrdinal>,
+    pub ordinals: &'a NameMap<DylibOrdinal>,
     pub tlvp: &'a [NameId],
 }
 

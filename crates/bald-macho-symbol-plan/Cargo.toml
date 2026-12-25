@@ -8,6 +8,7 @@ version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 [dependencies]
+bald-macho-name-map.workspace = true
 bald-error.workspace = true
 bald-symbol-pattern.workspace = true
 bald-macho-live-state.workspace = true

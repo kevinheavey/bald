@@ -14,8 +14,8 @@ fn library(name: &str, exports: &[&[u8]]) -> MachoDylib {
 }
 
 fn strip_unused(plan: &mut Plan, names: &NameTable, imports: &[NameId]) {
-    let unused = unused(plan.dylibs.len(), imports, &plan.import_ordinal);
-    fulfil_previous(&plan.previous, imports.iter(), &plan.import_ordinal, names, &mut plan.uses);
+    let unused = unused(plan.dylibs.len(), imports.iter().copied(), &plan.import_ordinal);
+    fulfil_previous(&plan.previous, imports.iter().copied(), &plan.import_ordinal, names, &mut plan.uses);
     strip(&unused, false, &mut plan.dylibs, &mut plan.uses, &mut plan.import_ordinal, &mut Default::default());
 }
 
