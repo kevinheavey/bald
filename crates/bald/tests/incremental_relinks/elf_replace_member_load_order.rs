@@ -1379,3 +1379,29 @@ fn a_thin_archives_member_goes_when_one_that_was_left_out_can_come_first() {
         &[("z(1) + x(0)", Some("101\n")), ("z(2) + 3 * x(0)", Some("102\n")), ("z(3)", Some("203\n"))],
     );
 }
+
+/// ld.lld loads a member for a name that only a shared library asks for, but not if a weak reference came before that.
+/// An edit that adds one leaves the name to the member that is loaded for another name.
+#[test]
+fn a_weak_reference_ahead_of_a_library_keeps_a_member_from_loading_for_it() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    relinks_as_fresh(
+        "-O1",
+        (
+            &[
+                ("asks.c", "int base(int);\nint z(int a) { return base(a); }\n"),
+                ("first.c", "__attribute__((weak)) int base(int a) { return a + 100; }\n"),
+                ("second.c", "__attribute__((weak)) int base(int a) { return a + 200; }\nint x(int a) { return a; }\n"),
+            ],
+            &[("libasks.so", &["asks.o"]), ("libreg.a", &["first.o", "second.o"])],
+            "",
+        ),
+        &["main.o", "./libasks.so", "libreg.a"],
+        &[
+            ("z(1) + x(0)", Some("101\n")),
+            ("z(2) + 3 * x(0)", Some("102\n")),
+            ("z(3) + x(0); extern int base(int) __attribute__((weak)); n += base ? 0 : 7", Some("203\n")),
+            ("z(4) + x(0)", Some("104\n")),
+        ],
+    );
+}

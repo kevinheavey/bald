@@ -717,6 +717,7 @@ fn place(
             return Err("a link that sorts sections by name places a changed object's thread-local data afresh".into());
         }
         bald_elf_replace_writable::preflight(par, changed, attempt.gc.enabled(), parsed.tls_calls)?;
+        bald_elf_replace_unloaded::weakened(par, &shelf, changed)?;
         bald_elf_replace_demand_order::unchanged(
             par,
             (loaded, &shelf),

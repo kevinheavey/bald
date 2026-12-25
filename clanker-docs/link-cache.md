@@ -345,6 +345,8 @@ Random edits of files in regular and thin archives, beside libraries and linker 
   full link takes that from a member that the link had left out. The patch kept the first one.
 - One edit gave a collected function to one object, and the next one gave it to a second. A full link reports both. The patch looked for the
   first definition only among those that earlier patches laid out.
+- ld.lld loads a member for a name that only a shared library asks for, unless a weak reference came first. An edit added or dropped such a
+  reference ahead of the library, and the patch kept the members.
 
 Comparing `Patch` with the Rust, and [changed_copies.py](../verification/changed_copies.py), which makes random edits of files that share
 inline functions, found three more on 2026-12-25. Two of them are about three files with copies of `f`: `a`, `b` and the holder `z`, where the

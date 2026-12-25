@@ -5128,6 +5128,7 @@ dependencies = [
  "bald-elf-replace-spaced",
  "bald-elf-replace-spans",
  "bald-elf-replace-state",
+ "bald-elf-replace-unloaded",
  "bald-elf-replace-verified",
  "bald-elf-replace-weak",
  "bald-elf-replace-winners",
@@ -5536,6 +5537,7 @@ dependencies = [
  "bald-elf-replace-places",
  "bald-elf-types",
  "bald-input-name",
+ "bald-input-types",
  "bald-par",
  "rustc-hash",
 ]
