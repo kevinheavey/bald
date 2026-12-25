@@ -3,6 +3,7 @@ use bald_elf_arch_dynamic::dtv_bias;
 use bald_elf_types::Arch;
 use bald_error::implementation::integer_context as int_context;
 use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::words::{Module, Variable, Word};
 use bald_input_types::{FileId, InputSymbolId};
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_types::GlobalSet;
@@ -43,10 +44,16 @@ pub fn write(
     if output_section.is_nobits() {
         return Ok(());
     }
-    let own_module = !bald_got_types::tls::own_module_dynamic(layout.arch, layout.lld, layout.shared, layout.pie);
     let tls_base = layout.tls_vaddr;
     let dynamic = layout.dynamic.as_ref();
-    let no_loader = dynamic.is_none_or(|dynamic| !dynamic.loader);
+    let module = Module {
+        shared: layout.shared,
+        numbered: dynamic.is_some_and(|dynamic| dynamic.loader)
+            && bald_got_types::tls::own_module_dynamic(layout.arch, layout.lld, layout.shared, layout.pie),
+        start: tls_base,
+        thread: layout.tp_addr,
+        bias: dtv_bias(layout.arch),
+    };
     let arm_plt = layout.arch.is_arm() && dynamic.is_some_and(|dynamic| dynamic.plt_sec.is_some());
     // Only PIC outputs emit base-relative GOT records. Fixed images
     // retain their absolute addresses when no loader record fills them.
@@ -85,6 +92,13 @@ pub fn write(
     let dtp_value = |target| -> Result<u64> {
         Ok(if weak_undefined(target) { 0 } else { target_value(target)?.wrapping_sub(tls_base) }
             .wrapping_sub(dtv_bias(layout.arch)))
+    };
+    let variable = |target| -> Result<Variable> {
+        Ok(match target {
+            _ if loader_bound(target) => Variable::Bound,
+            _ if weak_undefined(target) => Variable::Missing,
+            _ => Variable::Own(target_value(target)?),
+        })
     };
     let word =
         usize::try_from(layout.arch.got_entry_size()).map_err(|e| int_context(e, "ELF word size exceeds usize"))?;
@@ -258,35 +272,32 @@ pub fn write(
             }
             GotEntry::TpOff(_) | GotEntry::TpOffAt(..) => {
                 let (target, addend) = layout.got.tpoff_entry(entry).context("missing GOT TP-relative target")?;
-                if !(layout.shared || loader_bound(target)) {
-                    // Undefined weak TLS slots have TP offset zero, even unrelaxed.
-                    let value =
-                        if weak_undefined(target) { 0 } else { target_value(target)?.wrapping_sub(layout.tp_addr) };
+                // A shared library has records for all of these words.
+                if !layout.shared
+                    && let Word::Stored(value) = module.thread_offset(variable(target)?)
+                {
                     put(output, output_offset(), value.wrapping_add_signed(addend));
                 }
             }
             GotEntry::NegTpOff(target) => {
-                if !(layout.shared || loader_bound(target)) {
-                    put(
-                        output,
-                        output_offset(),
-                        if weak_undefined(target) { 0 } else { layout.tp_addr.wrapping_sub(target_value(target)?) },
-                    );
+                if !layout.shared
+                    && let Word::Stored(value) = module.thread_offset(variable(target)?)
+                {
+                    put(output, output_offset(), value.wrapping_neg());
                 }
             }
             GotEntry::TlsIndex(target) => {
-                if !loader_bound(target) {
-                    let value = dtp_value(target)?;
-                    put(output, output_offset() + word, value);
+                let [number, place] = module.index(variable(target)?);
+                if let Word::Stored(value) = number {
+                    put(output, output_offset(), value);
                 }
-                // Non-loader-bound executable TLS uses its known module ID.
-                if no_loader || own_module && !loader_bound(target) {
-                    put(output, output_offset(), 1);
+                if let Word::Stored(value) = place {
+                    put(output, output_offset() + word, value);
                 }
             }
             GotEntry::TlsLdIndex => {
-                if no_loader || own_module {
-                    put(output, output_offset(), 1);
+                if let Word::Stored(value) = module.number() {
+                    put(output, output_offset(), value);
                 }
             }
             GotEntry::TlsDesc(_) | GotEntry::AuthAddr(_) | GotEntry::AuthTlsDesc(_) => {}
