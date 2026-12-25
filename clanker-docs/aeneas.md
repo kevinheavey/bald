@@ -753,6 +753,9 @@ The suite replaced 379 Kani harnesses:
   [BindDiscards](../verification/aeneas/BindDiscards.lean) joins this for all objects of a link (`discards_exact`), with the
   [order of loading](link-comdat.md#from-rust-to-lean). [BindLost](../verification/aeneas/BindLost.lean) states it as
   `Bound.groups` needs it, for every section that is a part of the reference (`groups_exact`).
+  [Followers](../verification/aeneas/Followers.lean): `drop_followers` then drops exactly the sections that follow a lost one
+  (`SHF_LINK_ORDER`), in any order and through other followers (`followers_exact`), if the sizes of the sections of a file add up
+  to less than 2^64. All of them are lost for the reference too (`groups_dropped` in BindLost).
 - [BindDefinition](../verification/aeneas/BindDefinition.lean): the definition that the walk gives a name is the
   `SameDefinition` that stage 81 has to deliver, with its value, section and size, or the storage of a COMMON symbol
   (`Together.definition`). The steps after the walk are the subject of OrderedNames.

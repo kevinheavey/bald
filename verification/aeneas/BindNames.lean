@@ -247,8 +247,7 @@ theorem Whole.undefined {on : Nat → Contents} {d : BaldStage.Demand} {b : Bald
       exact nothing (by unfold Missing; rw [← is]; exact gone) t (by rw [spelled,← name_,eq]; exact win)
 
 /-- **Claim 81 about the result, `Bound`**, for one choice of the reference's own names. What it takes from the untranslated steps
-is in `Whole`. `defsym` holds by `Settled.defsym`. `groups` holds by `groups_exact` in BindLost for links without sections that
-follow others (SHF_LINK_ORDER). For the others it says that Bald drops the followers of lost sections, which is not proved. -/
+is in `Whole`. `defsym` holds by `Settled.defsym`. `groups` holds by `groups_dropped` in BindLost. -/
 theorem Whole.claimed {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
     (w : Whole spell inputs on infos after route d raw held us m lost b i ps) {opt : LinkObjects.LinkOptions} (decoded : BaldStage.Decoded d opt i ps)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot → n ∈ m.slots ∨ m.note = some n)
