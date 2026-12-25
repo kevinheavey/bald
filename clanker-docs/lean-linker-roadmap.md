@@ -2363,7 +2363,7 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 1,046 lines.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 1,064 lines.
 It is proved that it reads objects and selects files as the Lean linker does ([details](short-program.md#what-is-proved)).
 For static programs, also as PIEs, it is proved that the detailed description implies it, from the choice of the files on
 ([Short.links](short-program.md#the-output-file)). The checker tests all conditions of the proof that are about a file or its inputs.
@@ -2380,7 +2380,7 @@ indirect function with different addresses, in static Rust programs. It also fou
 **Next**, in this order:
 - **The command.** `asked_correct` leads from the program that a command asks for to the short description, if `agrees` holds for the command. The top theorem about Bald can ask for
   `agrees` next to `Covers`, which a program can test.
-- **Static programs.** The description has [LLD's rules for archives](short-program.md#in-plain-words) as a second mode (`--flavor ld.lld`). Add `--wrap` and shared libraries to it, and prove
+- **Static programs.** The description has [LLD's rules for archives](short-program.md#in-plain-words) as a second mode (`--flavor ld.lld`). Add shared libraries to it, and prove
   that the Lean linker selects the same files, as it does in random commands. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
