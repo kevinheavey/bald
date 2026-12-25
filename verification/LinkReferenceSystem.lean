@@ -395,7 +395,7 @@ def informed (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result O
   let asks := !decided && inputs.any asksForStack
   let asks ← if asks then (·.files.any (·.execStack)) <$> SystemLink.select o inputs else pure false
   return {o with execStack := o.execStack || asks,
-                 inputs := if o.lazy && j.finish.loadedOnly then (inputs.flatMap listed).filter (·.1 != packagePath) else []}
+                 inputs := if j.finish.loadedOnly then (inputs.flatMap listed).filter (·.1 != packagePath) else []}
 
 /-- The objects that the command names itself. -/
 private partial def direct : Input → List String
