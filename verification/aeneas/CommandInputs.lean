@@ -34,7 +34,7 @@ theorem entriesOf_append (lib : Bool) (xs ys : List Argument) :
 /-- Bald keeps this entry in the group with number `g`, or in none if that is 0. -/
 structure Is (g : Nat) (i : bald_args_common.Input) (e : Entry) : Prop where
   names : Names i.kind e.1
-  settings : e.2.1 = ⟨i.whole_archive,i.as_needed,i.link_static,false⟩
+  settings : e.2.1 = ⟨i.whole_archive,i.as_needed,i.link_static,false,false⟩
   lib : i.lazy = e.2.2
   group : i.group.val = g
   plain : i.copy_needed = false ∧ i.binary = false ∧ i.weak = false ∧ i.script_applied = false
@@ -217,13 +217,13 @@ end items
 
 /-- The settings that `--push-state` saved. -/
 structure Saved (f : Flags) (b : bald_args_state.SavedInputState) : Prop where
-  settings : f = ⟨b.whole_archive,b.as_needed,b.link_static,false⟩
+  settings : f = ⟨b.whole_archive,b.as_needed,b.link_static,false,false⟩
   plain : b.copy_needed = false
 
 structure Inputs (s : State) (i : bald_args_state.InputState) (stack : alloc.vec.Vec bald_args_state.SavedInputState) :
     Prop where
   argv : i.native_argv.active = false
-  settings : s.flags = ⟨i.whole_archive,i.as_needed,i.link_static,false⟩
+  settings : s.flags = ⟨i.whole_archive,i.as_needed,i.link_static,false,false⟩
   plain : i.copy_needed = false ∧ i.binary_format = false
   saved : List.Forall₂ Saved s.saved stack.val.reverse
   coff : i.groups.coff_lazy = none

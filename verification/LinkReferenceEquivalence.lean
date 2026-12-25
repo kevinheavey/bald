@@ -72,7 +72,9 @@ def unshared : List String :=
     "static-pie","no-pic-executable","no-fix-cortex-a53-843419","check-dynamic-relocations",
     "no-check-dynamic-relocations","no-apply-dynamic-relocs",
     "package-metadata","Ttext","Tdata","Tbss","section-start","nmagic","omagic","error-execstack","error-rwx-segments",
-    "trace","trace-symbol","cref","print-gc-sections","print-memory-usage",
+    "trace","trace-symbol","cref","print-gc-sections","print-memory-usage","d","dc","dp","Ur",
+    "unique","force-group-allocation","copy-dt-needed-entries","add-needed",
+    "retain-symbols-file","default-symver",
     -- It keeps sections that the reference removes.
     "gc-keep-exported"]).map ("--" ++ ·) ++
   -- Read-only data is then executable too, which the reference doesn't do yet.
@@ -349,18 +351,26 @@ abbrev Equivalent := EquivalentIf fun _ _ => True
 private theorem link_steps (files : Files) (args : List String) :
     (Command.link args : Snapshot ByteArray).run files =
       ((interpret args : Snapshot State).run files >>= fun s =>
-        (s.job.prepare : Snapshot Planned).run files >>= fun p =>
+        (s.job.retained : Snapshot Command.Job).run files >>= fun j => (j.prepare : Snapshot Planned).run files >>= fun p =>
           (Disk.lift (p.build fixedBytes) : Snapshot LinkFinish.Outcome).run files >>= fun x => .ok x.file) := rfl
+
+/-- Without --retain-symbols-file there is no list of names to read. -/
+theorem retained_same (files : Files) {j : Command.Job} (absent : "--retain-symbols-file" ∉ j.given) :
+    (j.retained : Snapshot Command.Job).run files = .ok j := by
+  have : j.given.contains "--retain-symbols-file" = false := by simpa using absent
+  unfold Job.retained
+  rw [this]; rfl
 
 /-- The output extends the image that the writers of stage 6 checked. -/
 theorem reference_link {files args d b} (asks : Asks files args d)
     (ok : reference files args = some b) :
     ∃ own, LinkDelta.Frontend.fresh (.regular d.request d.mode) = .ok own ∧ LinkFinish.Extends own b := by
-  obtain @⟨words,s,_,_,p,r,mode,_,_,_,read,_,_,_,_,planned,static,_,_⟩ := asks
+  obtain @⟨words,s,_,_,p,r,mode,_,_,_,read,shared,_,_,_,planned,static,_,_⟩ := asks
+  have same := retained_same files fun mem => shared _ mem (by decide +kernel)
   have built : ∃ x, p.build fixedBytes = .ok x ∧ x.file = b := by
     unfold reference at ok
     rw [link_steps,read] at ok
-    simp only [Bind.bind,Except.bind,planned] at ok
+    simp only [Bind.bind,Except.bind,same,planned] at ok
     cases h : p.build fixedBytes with
     | error => rw [h] at ok; cases ok
     | ok x => rw [h] at ok; cases ok; exact ⟨x,rfl,rfl⟩

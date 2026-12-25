@@ -65,12 +65,23 @@ def interpret [Disk m] (args : List String) : m State := do
   absent s.separate
   return s
 
+/-- Read the names of --retain-symbols-file, separated by white space. Of this option and -s or -S, the last one counts. -/
+def Job.retained [Disk m] (j : Job) : m Job := do
+  if !j.given.contains "--retain-symbols-file" then return j
+  if j.given.count "--retain-symbols-file" > 1 then Disk.fail "--retain-symbols-file is given twice"
+  if j.last ["--retain-symbols-file","--strip-all","--strip-debug"] != some "--retain-symbols-file" then return j
+  if j.finish.emitRelocs then Disk.fail "--retain-symbols-file is not supported with --emit-relocs, which needs the symbols"
+  let b ← Disk.read (j.finish.retain.getD "")
+  let words := (b.toList.splitOnP fun c => c == 32 || 9 ≤ c && c ≤ 13).filter (!·.isEmpty)
+  return {j with finish := {j.finish with strip := .nothing, retained := some (.ofList (words.map fun w => ⟨w.toArray⟩))}}
+
 /-- Stands for random bytes where a link has to be a function. -/
 def fixedBytes : ByteArray := ⟨Array.replicate 16 0⟩
 
 /-- The complete link: read, select, collect, place, relocate, write. -/
 def link [Disk m] (args : List String) (random : ByteArray := fixedBytes) : m ByteArray := do
-  let p ← (← interpret args).job.prepare
+  let j ← (← interpret args).job.retained
+  let p ← j.prepare
   return (← Disk.lift (p.build random)).file
 
 def warn (messages : List String) : IO Unit := do
@@ -103,6 +114,7 @@ def Job.build (j : Job) (prior : Option String) : IO ByteArray := do
   let s ← System.survey j
   s.print (j.options.flavor == some .lld)
   if j.finish.map.isNone then IO.print s.cross
+  let j ← j.retained
   let p ← j.prepare
   let x ← p.write (← IO.getRandomBytes 16) prior
   j.report p x s.cross

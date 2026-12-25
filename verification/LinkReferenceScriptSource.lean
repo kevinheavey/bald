@@ -17,6 +17,8 @@ structure Flags where
   static : Bool := false
   /-- The file was found by a -l search rather than named directly. -/
   searched : Bool := false
+  /-- The libraries that this one needs can define names for the program, which then needs them too. -/
+  copyNeeded : Bool := false
   deriving Repr, DecidableEq
 
 inductive Argument where

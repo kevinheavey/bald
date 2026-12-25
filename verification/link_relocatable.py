@@ -175,6 +175,112 @@ def options(ref, partial):
     require(not Path("bad.o").exists(), "wrote output after an error")
 
 
+COMMONS = """
+__asm__(".globl tls; .type tls,@tls_object; .comm tls,4,8");
+char one; double eight; extern __thread int tls; __attribute__((aligned(64))) int table[5];
+static int first = 1; int set, zero[3] = {0};
+int main(void) {
+  return one + eight + tls + table[4] + zero[2] + (long)table % 64 + (long)&eight % 8 + (&one == (char *)&set) + 41 + first;
+}
+"""
+
+
+def storage(path):
+    """The section of every global object with its size, for those that need no storage in a file."""
+    sections = dict(re.findall(r"^ *\[ *(\d+)\] (\S+) +NOBITS", run("readelf", "-SW", path), re.M))
+    rows = re.findall(r": ([0-9a-f]+) +(\d+) (?:OBJECT|TLS) +GLOBAL +\S+ +(\S+) (\w+)$", run("readelf", "-sW", path), re.M)
+    return {name: (int(value, 16), int(size), sections.get(place, place)) for value, size, place, name in rows}
+
+
+def commons(ref, partial):
+    """-d gives COMMON symbols storage in relocatable output."""
+    Path("common.c").write_text(COMMONS)
+    Path("other.c").write_text("extern int set; double eight; int table[9]; int get(void) { return set; }\n")
+    for model in ("small", "medium"):
+        for name in ("common", "other"):
+            run("gcc", "-fcommon", f"-mcmodel={model}", "-mlarge-data-threshold=30", "-c", name + ".c")
+        inputs = ["common.o", "other.o"]
+        combine(ref, "plain.o", *inputs)
+        require({p for _, _, p in storage("plain.o").values()} >= {"COM"}, storage("plain.o"))
+        for option in ("-d", "-dc", "-dp", "--dc"):
+            combine(ref, "lean.o", option, *inputs)
+            mine = storage("lean.o")
+            require(mine["table"][1] == 36 and mine["table"][0] % 64 == 0 and mine["eight"][0] % 8 == 0, mine)
+            for who, command in partial.items():
+                if "lld" in who:
+                    continue
+                run(*command, "-r", option, "-o", "other-d.o", *inputs)
+                theirs = storage("other-d.o")
+                # GNU ld 2.42 puts thread-local COMMON into .bss, where no final link can use it.
+                require({n: x[1:] for n, x in mine.items() if n != "tls"} ==
+                        {n: x[1:] for n, x in theirs.items() if n != "tls"}, (who, model, mine, theirs))
+            require(mine["tls"][1:] == (4, ".tbss"), mine)
+            places = sorted((p, v, v + s) for v, s, p in mine.values())
+            require(all(a[0] != b[0] or a[2] <= b[1] for a, b in zip(places, places[1:])), ("overlap", places))
+            run("gcc", "-o", "program", "lean.o")
+            require(observe("program") == (42, ""), (option, observe("program")))
+    # LLD ignores -d and has no other spelling.
+    flavor = ["--flavor", "ld.lld"]
+    combine(ref, "lean.o", *flavor, "-d", *inputs)
+    require(storage("lean.o") == storage("plain.o"), storage("lean.o"))
+    run(*static_link(ref), "-o", "bad.o", *flavor, "-r", "-dc", *inputs, failure="LLD has no option -dc")
+
+
+SECTIONS = """
+.section .text.shared,"axG",@progbits,shared,comdat
+.globl shared
+shared: ret
+.section .text.a,"ax"
+.La: call shared
+.section .data.x,"aw"; .long 1
+.section .data1,"aw"; .long 1
+.section .rodata.str,"aMS",@progbits,1; .string "abc"
+.section .init_array,"aw",@init_array; .quad .La
+.section .tdata.x,"awT"; .long 1
+.section .bss.x,"aw",@nobits; .zero 4
+.section .debug_line_str,"MS",@progbits,1; .string "x"
+.section .debug_other,""; .long 1
+.section plain,"aw"; .long 1
+.section .rodata,"a"; .long 1
+"""
+
+
+def table(path):
+    """Name, type and flags of every section with contents. LLD's strings are shorter, as it merges them."""
+    rows = re.findall(r"^ *\[ *\d+\] (\S+) +(\S+) +\S+ \S+ (\S+) \S+ +([A-Zlxo]*) ", run("readelf", "-SW", path), re.M)
+    return sorted((n, k, f) for n, k, size, f in rows if k not in ("RELA", "SYMTAB", "STRTAB") and int(size, 16))
+
+
+def separate(ref, partial):
+    """-Ur, --unique and --force-group-allocation decide which sections of the inputs join."""
+    Path("one.s").write_text(SECTIONS)
+    run("gcc", "-c", "one.s")
+    shutil.copy("one.o", "two.o")
+    inputs = ["one.o", "two.o"]
+    shapes = {}
+    for args in (["-r"], ["-Ur"], ["-r", "--force-group-allocation"], ["-r", "--unique"], ["-r", "--unique=.data.x", "--unique=pl?in"],
+                 ["-r", "--unique=.data*", "--unique=.rodata", "--force-group-allocation"], ["-r", "--unique", "--unique=.[dr][ao]*"]):
+        run(*static_link(ref), "-o", "lean.o", *args, *inputs)
+        run(ref, "--check", "lean.o", *args, *inputs)
+        mine = shapes[" ".join(args)] = table("lean.o")
+        for who, command in partial.items():
+            # LLD 18 lacks --force-group-allocation.
+            if who == "lld" and "--force-group-allocation" in args:
+                continue
+            lld = ["--flavor", "ld.lld"] if "lld" in who else []
+            if lld and ("-Ur" in args or any("=" in a for a in args)):
+                run(*command, "-o", "other-u.o", *args, *inputs, failure="unknown argument")
+                run(*static_link(ref), *lld, "-o", "bad.o", *args, *inputs, failure="LLD")
+                continue
+            run(*command, "-o", "other-u.o", *args, *inputs)
+            if lld:
+                run(*static_link(ref), *lld, "-o", "lean-lld.o", *args, *inputs)
+            require(table("other-u.o") == table("lean-lld.o" if lld else "lean.o"), (who, args, mine, table("other-u.o")))
+    require(shapes["-r"] == shapes["-Ur"], shapes)
+    require(len({str(s) for s in shapes.values()}) == len(shapes)-1, shapes)
+    run(*static_link(ref), "-o", "bad.o", "-e", "0", "--unique=plain", *inputs, failure="--unique")
+
+
 ARCH = """
 extern int counter;
 static int local[4] = {1, 2, 3, 4};
@@ -223,6 +329,8 @@ def main():
         programs(ref, partial, final)
         freestanding(ref, partial, statics)
         options(ref, partial)
+        commons(ref, partial)
+        separate(ref, partial)
         machines(ref, partial)
     print("Lean -r output, relinked by every linker, and options passed")
 
