@@ -188,9 +188,12 @@ class Build:
         text.parent.mkdir(parents=True, exist_ok=True)
         env = {**environment(), "VCPKG_ROOT": str(self.root), "VCPKG_DISABLE_METRICS": "1",
                "VCPKG_DEFAULT_HOST_TRIPLET": self.host}
+        if mode == "link":
+            # MSBuild deletes what its tracker wrote about each process of a link. The two that the shim adds confuse it.
+            env.update({"TrackFileAccess": "false", "VCPKG_KEEP_ENV_VARS": "TrackFileAccess"})
         started = time.monotonic()
         with text.open("wb") as log:
-            code, _ = run([self.root / "vcpkg.exe", "install", f"{port}:{self.triplet}", "--classic", "--no-binarycaching",
+            code, _ = run([self.root / "vcpkg.exe", "install", f"{port}:{self.triplet}", "--classic", "--no-binarycaching", "--recurse",
                            f"--overlay-triplets={self.work / 'triplets'}", f"--x-buildtrees-root={top / 'buildtrees'}",
                            f"--x-packages-root={top / 'packages'}", f"--x-install-root={top / 'installed'}",
                            f"--downloads-root={self.work / 'downloads'}", "--clean-packages-after-build"],
