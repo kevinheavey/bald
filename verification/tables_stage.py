@@ -244,16 +244,25 @@ def damages(data):
         if versions:
             yield "export for one version only", "exports", f.changed("<H", versions+2*i, version(i) ^ 0x8000)
             yield "export without a version" if version(i) > 1 else "local export", "exports", f.changed("<H", versions+2*i, version(i) > 1)
+    for at, name, info, other, place, value, size in f.symbols:
+        if f.text(name) == "fixed_one" and place == 0xfff1 and struct.unpack_from("<H", data, 16)[0] == 3:
+            yield "fixed export that moves", "exports", f.changed("<H", at+6, 1)
     for i in copied:
         at, name, info, other, place, value, size = f.symbols[i]
         yield "copy at another place", "copied variables", f.changed("<Q", at+8, value+8)
+        yield "hidden copy", "copied variables", f.changed("B", at+5, 2)
+        yield "local copy", "copied variables", f.changed("B", at+4, info & 15)
         yield "copy with another size", "copied variables", f.changed("<Q", at+16, size-1)
         if versions:
             yield "copy of another version", "copied variables", f.changed("<H", versions+2*i, 1)
+            yield "copy that only references with a version find", "copied variables", f.changed("<H", versions+2*i, version(i) | 0x8000)
     for i, (at, name, info, other, place, value, size) in enumerate(f.symbols):
         # GNU ld keeps some requests that no relocation makes.
         if i and not place and f.text(name) in ("call", "missing_one", "counter"):
             yield f"{f.text(name)} with another strength", "requests", f.changed("B", at+4, info ^ 0x30)
+            yield f"hidden {f.text(name)}", "requests", f.changed("B", at+5, 2)
+            yield f"local {f.text(name)}", "requests", f.changed("B", at+4, info & 15)
+            yield f"{f.text(name)} with an unknown binding", "requests", f.changed("B", at+4, info & 15 | 0x50)
             # A SysV table has the undefined names, too.
             yield f"{f.text(name)} with an address", "requests, hash tables" if f.value(0x6ffffef5) else "requests", f.changed("<Q", at+8, 0x1000)
             if versions and version(i) > 1:
@@ -319,6 +328,8 @@ def damages(data):
             yield f"another value for tag {tag}", "places of other tables", f.changed("<Q", f.place(tag)+8, f.value(tag)+24)
             if tag in (7, 12, 25):
                 yield f"no tag {tag}", "places of other tables", f.changed("<QQ", f.place(tag), 0x6ffffffa, 0)
+    if f.spare:
+        yield "a table of relocations without addends", "known tags", f.changed("<QQ", f.tags[-1][0], 17, 0x1000)
     if f.value(0x6ffffff9):
         yield "too many relative relocations", "places of other tables", f.changed("<Q", f.place(0x6ffffff9)+8, f.value(0x6ffffff9)+1)
 
