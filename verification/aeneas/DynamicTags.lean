@@ -602,6 +602,63 @@ theorem listed (s : Slice OutputSection) (shared android : Bool) (init fini : Op
       simp only [global_simps]; rfl
     simp only [n_,m_,j_,i_,h_,g_,f_,d_,c_,b_,a_,start_,tags,List.append_assoc,List.nil_append]; rfl
 
+/-- The tags that a loader knows besides the first ones: hash table, thread-local descriptors, versions, relocations, flags and the PLT of x86-64. -/
+def ordinary : List Int := [0x6ffffef5,0x6ffffef6,0x6ffffef7,0x6ffffff0,0x6ffffff9,0x6ffffffb,0x6ffffffc,0x6ffffffd,0x6ffffffe,0x6fffffff,0x70000000,0x70000001,0x70000003]
+
+/-- A tag that a loader knows, or the one of `-z unique`. The tags 17 to 19 are for relocations without addends, which x86-64 doesn't have. -/
+def Fine (d : DynInfo) (p : Row) : Prop := (0 ≤ p.1 ∧ p.1 ≤ 37 ∧ p.1 ∉ [17,18,19]) ∨ p.1 ∈ ordinary ∨ p.1 = 0x6ffffdf4 ∧ d.layout.gnu_flags_1.val ≠ 0
+
+private theorem fine_append {d : DynInfo} {a b : List Row} (x : ∀ p ∈ a, Fine d p) (y : ∀ p ∈ b, Fine d p) : ∀ p ∈ a ++ b, Fine d p :=
+  fun p m => (List.mem_append.mp m).elim (x p) (y p)
+
+private theorem fine_about {d : DynInfo} {s : Slice OutputSection} {id : OutputSectionId} {f : OutputSection → List Row} (each : ∀ t, ∀ p ∈ f t, Fine d p) :
+    ∀ p ∈ about s id f, Fine d p := by
+  intro p m
+  unfold about at m
+  cases h : s.val[number id]? with
+  | none => simp [h] at m
+  | some t => exact each t p (by simpa [h] using m)
+
+private theorem fine_perhaps {d : DynInfo} {s : Slice OutputSection} {id : Option OutputSectionId} {f : OutputSection → List Row} (each : ∀ t, ∀ p ∈ f t, Fine d p) :
+    ∀ p ∈ perhaps s id f, Fine d p := by
+  cases id with
+  | none => simp [perhaps]
+  | some id => exact fine_about each
+
+private theorem fine_option {α : Type} {d : DynInfo} {o : Option α} {f : α → List Row} (each : ∀ x, ∀ p ∈ f x, Fine d p) : ∀ p ∈ o.elim [] f, Fine d p := by
+  cases o with
+  | none => simp
+  | some x => exact each x
+
+private theorem fine_none {d : DynInfo} : ∀ p ∈ ([] : List Row), Fine d p := by simp
+
+private theorem fine_cons {d : DynInfo} {a : Int} {v : Nat} {l : List Row} (is : (0 ≤ a ∧ a ≤ 37 ∧ a ∉ [17,18,19]) ∨ a ∈ ordinary ∨ a = 0x6ffffdf4 ∧ d.layout.gnu_flags_1.val ≠ 0)
+    (rest : ∀ p ∈ l, Fine d p) : ∀ p ∈ (a,v) :: l, Fine d p :=
+  fun p m => (List.mem_cons.mp m).elim (fun h => h ▸ is) (rest p)
+
+/-- Bald writes no other tags, besides those that the command asks for by a name, that of `-z unique`, and the packed relocations of Android. -/
+theorem known (s : Slice OutputSection) (shared : Bool) (init fini : Option Std.U64) (l : bald_output_dyn_tags.TableLayout) (plain : l.packed_size = none) :
+    ∀ p ∈ tags s shared false init fini l, p ∈ names l.dynamic.metadata ∨ Fine l.dynamic p := by
+  have rest : ∀ p ∈ symbols s l.dynamic ++ debug s l.dynamic shared ++ relative l ++ hooks s l.dynamic.layout init fini ++ relocations s l false ++ plt s l ++
+      versions s l.dynamic ++ flags l.dynamic, Fine l.dynamic p := by
+    simp only [symbols,debug,relative,hooks,relocations,plt,versions,flags,pool,extent,plain,Bool.false_eq_true,ite_false]
+    repeat' first
+      | exact fine_none
+      | refine fine_append ?_ ?_
+      | refine fine_cons (.inl (by decide)) ?_
+      | refine fine_cons (.inr (.inl (by decide))) ?_
+      | refine fine_cons (.inr (.inr ⟨rfl,by assumption⟩)) ?_
+      | refine fine_about fun _ => ?_
+      | refine fine_perhaps fun _ => ?_
+      | refine fine_option fun _ => ?_
+      | split
+      | dsimp only [Option.elim]
+  intro p m
+  simp only [tags,List.append_assoc] at m
+  rcases List.mem_append.mp m with m | m
+  · exact .inl m
+  · exact .inr (rest p (by simpa only [List.append_assoc] using m))
+
 /-- Nothing in every table. -/
 macro "blank" : tactic => `(tactic| repeat' first
   | exact (none : Option _) | exact false | exact (0#u8) | exact (0#u16) | exact (0#u32) | exact (0#u64) | exact (0#usize) | exact ()
@@ -628,4 +685,5 @@ theorem plain_bare : Plain bare ∧ bare.dynamic.layout.dyn_count.val ≤ Std.Us
 
 #print axioms listed
 #print axioms plain_bare
+#print axioms known
 end DynamicTags
