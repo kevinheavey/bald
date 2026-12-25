@@ -1215,6 +1215,10 @@ The suite replaced 379 Kani harnesses:
   of the file's length (Kani checked two copies of a four-byte image). A copy is refused exactly if
   one of its ranges is outside its image, and every changed byte is in a recorded range. The model
   of `copy_within` reads the whole range first.
+- [StoredWrites](../verification/aeneas/StoredWrites.lean): a patch cuts the writes that meet no other into pieces for all cores and
+  then stores the rest in order. For any writes and any order of the pieces, the file has the bytes of all writes one after the other.
+  [AloneWrites](../verification/aeneas/AloneWrites.lean) proves that the sweep marks only writes that meet no other.
+  `sort_unstable_by_key` has a model only for a key function that always returns, so the sweep sorts pairs instead of looking places up.
 - [DefinitionRows](../verification/aeneas/DefinitionRows.lean): exactly a live definition with a name
   and an address gets rows in a relinked symbol table. The ordinary row describes the body, and the
   exported one keeps the address other objects use, with the size of the jump there if a function moved.

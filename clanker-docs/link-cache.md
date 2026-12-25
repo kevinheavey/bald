@@ -502,7 +502,7 @@ the same read-only bytes. That Bald only keeps copies like these two kinds is st
 | --- | --- | --- |
 | `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)), and the loop over the sections of an object makes only such claims, one after the other. Each section that it lays out has an address, and all of its bytes there are claimed ([ObjectPlaces](../verification/aeneas/ObjectPlaces.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([Settled](../verification/aeneas/Settled.lean)). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)). The patch's segments are above the image, and their areas follow each other ([AboveImage](../verification/aeneas/AboveImage.lean)). An old place is only used again if no global name is in it or at its end ([PlainPlaces](../verification/aeneas/PlainPlaces.lean)). Jumps at old addresses fit in the names' room, apart from each other and from what the patch placed before ([LeftJumps](../verification/aeneas/LeftJumps.lean)) |
 | `Follows` | What stays reads no name that moved, so every row of a table that names a moved place is written again | In `.symtab`, the rows of a definition ([DefinitionRows](../verification/aeneas/DefinitionRows.lean)), the section that a row names ([Holder](../verification/aeneas/Holder.lean)), which old rows go, and why ([RowsThatStay](../verification/aeneas/RowsThatStay.lean)), and that the other rows stay in order on any number of threads ([KeptRows](../verification/aeneas/KeptRows.lean)). When `.dynsym` is made again, each number that relocations use leads to the row that now has that symbol ([Renumbered](../verification/aeneas/Renumbered.lean)), the symbol keeps its version ([RowVersions](../verification/aeneas/RowVersions.lean)), and the new `.gnu.hash` finds every export by its hash ([HashTable](../verification/aeneas/HashTable.lean)). [The rows of `.rela.dyn`](relr-sparse.md) that a small edit changes in place. When all of that table is written again, it has the old rows but for those that go, and the patch's own, each with the new number of its symbol ([RelaWhole](../verification/aeneas/RelaWhole.lean)). The unwind records and their search table ([EhMove, EhRows and FdeTable](aeneas.md)). A function that moves leaves a jump for each of its names, or the name is reported, so that its users are laid out again ([LeftJumps](../verification/aeneas/LeftJumps.lean)). For other sections this is stream 95. The section headers have the new places ([HeaderPlaces](../verification/aeneas/HeaderPlaces.lean)) |
-| `Did` | The patch wrote the new pieces, cleared what they left, and wrote nothing else | Copies within the file ([CopyPlan](../verification/aeneas/CopyPlan.lean)) |
+| `Did` | The patch wrote the new pieces, cleared what they left, and wrote nothing else | Copies within the file ([CopyPlan](../verification/aeneas/CopyPlan.lean)). After them, the writes give each byte the value of the last write that covers it and leave the others, in whatever order the cores store the pieces ([StoredWrites](../verification/aeneas/StoredWrites.lean)) |
 
 **Assumed:**
 
@@ -516,6 +516,8 @@ the same read-only bytes. That Bald only keeps copies like these two kinds is st
   These places are assumed to be apart from each other and from all of the others (`Land.fixed`).
   Another throwaway build found all claims of 368 re-placed files apart, those of these places included, and each section that stays and each
   jump in a recorded range.
+- *The cores* store each piece of `pieces` whole and once, before the writes that overlap (`stored` in `StoredWrites`). This is what
+  rayon's `try_for_each` and `copy_nonoverlapping` promise.
 - *The calls of the loop* (`Rests` in `ObjectPlaces`) do what the theorems about them say. Those are about the same Rust functions, but in separate
   translations, so a reader compares the statements. A `LazyCell` gives what its function returns.
 
@@ -525,7 +527,7 @@ the same read-only bytes. That Bald only keeps copies like these two kinds is st
   the other. That the segment has the right permissions is proved for a section that stays, but not yet for one that goes to new room.
 - `Follows` for the versions that the image requires of its libraries (`.gnu.version_r`) and for `.dynamic`. In a `.rela.dyn` that is written whole, the slots of thread-local variables (`retell`)
   and that `resolvers_last` only reorders. In `.symtab`, which thread-local
-  rows go, and that `rewrite` gives `keep` the names and ranges of the objects. Then `Did` for the writes as a whole.
+  rows go, and that `rewrite` gives `keep` the names and ranges of the objects. For `Did`, that the patch asks for the right writes.
 
 **Tested** by [replaced_link.py](../verification/replaced_link.py), in CI with fixed seeds. It edits C and C++ programs: functions and data grow,
 shrink, come, go and move to another file. For each re-placed file it finds where the sections of the current objects are, from the symbol

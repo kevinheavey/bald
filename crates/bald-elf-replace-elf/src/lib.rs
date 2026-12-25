@@ -170,15 +170,15 @@ fn write_fits(length: usize, at: u64, size: usize) -> bool {
 /// Which of the `writes` meet no other one, or `None` if one ends after
 /// `length`, the length of the file.
 fn alone(writes: &[(u64, Vec<u8>)], length: usize) -> Option<Vec<bool>> {
-    let mut by_place: Vec<usize> = (0..writes.len()).collect();
-    by_place.sort_unstable_by_key(|&i| writes[i].0);
+    let mut by_place: Vec<(u64, usize)> = writes.iter().enumerate().map(|(i, write)| (write.0, i)).collect();
+    by_place.sort_unstable_by_key(|write| write.0);
     let mut alone = vec![true; writes.len()];
     // One that starts before the furthest end so far meets the write that
     // reached it. That is the only earlier one that may still have to be
     // marked: any other that ends after this start already met it.
     let (mut reach, mut furthest) = (0, 0);
-    for i in by_place {
-        let (at, size) = (writes[i].0, writes[i].1.len());
+    for (at, i) in by_place {
+        let size = writes[i].1.len();
         // Check the complete range before computing its end.
         if !write_fits(length, at, size) {
             return None;
@@ -193,6 +193,14 @@ fn alone(writes: &[(u64, Vec<u8>)], length: usize) -> Option<Vec<bool>> {
         }
     }
     Some(alone)
+}
+
+/// The `writes` that meet no other, cut into pieces.
+fn pieces<'a>(writes: &'a [(u64, Vec<u8>)], alone: &[bool]) -> Vec<(u64, &'a [u8])> {
+    let apart = writes.iter().zip(alone).filter(|(_, alone)| **alone).map(|(write, _)| write);
+    let cut =
+        apart.flat_map(|(at, bytes)| bytes.chunks(PIECE).enumerate().map(|(n, piece)| (piece_offset(*at, n), piece)));
+    cut.collect()
 }
 
 // Keep the admission check and the raw copy together. This macro
@@ -253,10 +261,7 @@ impl Writes {
         let Some(alone) = alone(&self.bytes, length) else {
             return Err(std::io::Error::other("a write is past the end of the output"));
         };
-        let apart = self.bytes.iter().zip(&alone).filter(|(_, alone)| **alone).map(|(write, _)| write);
-        let pieces: Vec<(u64, &[u8])> = apart
-            .flat_map(|(at, bytes)| bytes.chunks(PIECE).enumerate().map(|(n, piece)| (piece_offset(*at, n), piece)))
-            .collect();
+        let pieces = pieces(&self.bytes, &alone);
         if pieces.iter().map(|(_, piece)| piece.len()).sum::<usize>() < 2 * PIECE {
             pieces.iter().try_for_each(|(at, piece)| put(piece, *at))?;
         } else {

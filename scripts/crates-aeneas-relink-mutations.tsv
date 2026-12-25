@@ -69,6 +69,10 @@ CopyExchange	elf-replace-elf	src/copies.rs	src.start < prior.end && prior.start 
 CopyTruncated	elf-replace-elf	src/copies.rs	    src.end > length	    src.end > length + 1	[3, 4, 2]	[]	CopyPlan	copied
 CopyRange	elf-replace-elf	src/copies.rs	(end <= limit)	(end < limit)	some (2, 4)	none	CopyPlan	within_exact
 CopyInPlace	elf-replace-elf	src/lib.rs	(from.0 != to.0 || !self.copies.is_empty())	from.0 != to.0	some 2	some 1	CopyPlan	queued
+AloneBoth	elf-replace-elf	src/lib.rs	            alone[furthest] = false;	            alone[furthest] = true;	some [false, true, false]	some [true, true, false]	AloneWrites	alone_exact
+AloneReach	elf-replace-elf	src/lib.rs	if end > reach {	if end > 0 {	some [false, false, false]	some [false, false, true]	AloneWrites	alone_exact
+AloneRange	elf-replace-elf	src/lib.rs	end > length)	end > length + 1)	none	some [true, true, true]	AloneWrites	alone_exact
+PieceMarks	elf-replace-elf	src/lib.rs	.filter(|(_, alone)| **alone).map(	.filter(|(_, alone)| !**alone).map(	some [0]	some [8]	StoredWrites	stored_exact
 RoomTouching	elf-replace-first	src/lib.rs	start.saturating_sub(other) < size	start.saturating_sub(other) <= size	some true	some false	ReservedRoom	room_exact
 RoomFileAlias	elf-replace-first	src/lib.rs	s.kind != SHT_NOBITS && overlaps(	s.kind == SHT_NOBITS && overlaps(	some false	some true	ReservedRoom	room_exact
 RoomFilePart	elf-replace-first	src/lib.rs	s.filesz.min(s.memsz)	s.filesz.max(s.memsz)	some false	some true	ReservedRoom	room_exact
