@@ -70,7 +70,7 @@ theorem placed (total : SectionKeys.Total σ)
           ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
             Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-            Sited (outs.val.map staged) a ∧ Ends (DefaultStage.ruled o bss) T ss ss' a ∧
+            Sited (outs.val.map staged) a ∧ Runs (ss'.map staged) a ∧ Ends (DefaultStage.ruled o bss) T ss ss' a ∧
             (o.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧ (o.relro = true → DefaultStage.Fenced A.relro a) ∧
             (∃ low ≤ UScalar.val (ty := .U64) o.base, UScalar.val (ty := .U64) o.base < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a) ∧
             -- The end of all memory, from the sizes and alignments.
@@ -232,7 +232,7 @@ theorem placed (total : SectionKeys.Total σ)
           · exact ((Bool.and_eq_true _ _).mp ((ahead relro).before m j x t lt' h f' lx own wx (.inl shut.2.2))).2
         have := plain.stored x (List.mem_of_getElem? h) kept zero
         rw [own] at this; cases this
-  obtain ⟨sited,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨sited,runs,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
   -- There are at most 20 LOADs.
   have few : v.val.length ≤ 20 := by
     obtain ⟨v',run',loads_⟩ := LoadGroups.grouped r (over grouped outs') order.slice (ss.map grouped) (ordered row) R.grouping.1
@@ -273,7 +273,7 @@ theorem placed (total : SectionKeys.Total σ)
       unfold SectionLoads.perm
       rw [show SectionLoads.writable (grouped s) = SectionLoads.writable (grouped t) from w,
         show ((grouped s).flags &&& 4#u64 != 0#u64) = ((grouped t).flags &&& 4#u64 != 0#u64) from x]
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,runs,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
   · obtain ⟨s,g,rfl⟩ : ∃ s, outs.val[k]? = some s ∧ staged s = x := by simpa using f
     obtain ⟨t,g',rfl⟩ : ∃ t, outs'.val[k]? = some t ∧ staged t = y := by simpa using f'
     obtain ⟨u,h,kept⟩ := back g'

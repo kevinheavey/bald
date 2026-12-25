@@ -69,6 +69,13 @@ structure Usual (ss : List Step.Section) : Prop where
   threads : ∀ (i j : Nat) s t, i < j → ss[i]? = some s → ss[j]? = some t → loaded t → LoadPlace.zero s = true →
     LoadPlace.overlay s = false → LoadPlace.overlay t = false
 
+/-- Neighbors with bytes in the file and the same permissions share a LOAD. -/
+def Runs (after : List Out.Section) (a : BaldStage.Addresses) : Prop :=
+  ∀ (i j : Nat) o o', i ≤ j → after[i]? = some o → after[j]? = some o' → 0 < o.size.val → 0 < o'.size.val →
+    (∀ k, i ≤ k → k ≤ j → ∃ x, after[k]? = some x ∧ x.flags.val.testBit 1 ∧ x.sh_type.val ≠ 8 ∧
+      BaldStage.access x.flags.val = BaldStage.access o.flags.val) →
+    ∃ h ∈ a.loads, BaldStage.Carries o h ∧ BaldStage.Carries o' h
+
 /-- What stage 85 says about output sections and segments, for sections in
 their final order. `.tbss` has no memory of its own. -/
 structure Laid (before after : List Out.Section) (a : BaldStage.Addresses) (start : Nat) : Prop where
@@ -82,11 +89,7 @@ structure Laid (before after : List Out.Section) (a : BaldStage.Addresses) (star
     ¬(o'.flags.val.testBit 10 ∧ o'.sh_type.val = 8) → o.addr.val + o.size.val ≤ o'.addr.val
   files : ∀ o ∈ after, o.flags.val.testBit 1 → o.sh_type.val ≠ 8 → 0 < o.size.val →
     start ≤ o.offset.val ∧ o.offset.val + o.size.val ≤ a.finish
-  /-- Neighbors with bytes in the file and the same permissions share a LOAD. -/
-  runs : ∀ (i j : Nat) o o', i ≤ j → after[i]? = some o → after[j]? = some o' → 0 < o.size.val → 0 < o'.size.val →
-    (∀ k, i ≤ k → k ≤ j → ∃ x, after[k]? = some x ∧ x.flags.val.testBit 1 ∧ x.sh_type.val ≠ 8 ∧
-      BaldStage.access x.flags.val = BaldStage.access o.flags.val) →
-    ∃ h ∈ a.loads, BaldStage.Carries o h ∧ BaldStage.Carries o' h
+  runs : Runs after a
   separate : after.Pairwise fun o o' => o'.flags.val.testBit 1 → o.sh_type.val ≠ 8 → o'.sh_type.val ≠ 8 →
     o.offset.val + o.size.val ≤ o'.offset.val
   sound : ∀ h ∈ a.loads, BaldStage.Sound h

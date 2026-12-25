@@ -10,6 +10,19 @@ open SystemLink.Stages (LayoutImage LayoutRoom Place Setting)
 open LinkReference.Tls.Audit (Lanes Holds)
 open Relr.Dynamic.TlsLayout
 
+/-- What the layout of the thread-local sections gives, as in `Lanes`. -/
+structure Threads (ss : List Mir.Section) (loads : List LinkReference.Program) : Prop where
+  power : ∀ s ∈ ss, Holds s → s.align = 2^s.align.log2
+  low : ∀ s ∈ ss, Holds s → ∀ t ∈ ss, Holds t → s.addr + s.size + t.align ≤ 2^47
+  /-- One LOAD has all of the file bytes. -/
+  backed : ∀ s ∈ ss, Holds s → s.nobits = false → ∀ t ∈ ss, Holds t → t.nobits = false →
+    ∃ h ∈ loads, LinkReference.Tls.Audit.Backs h s ∧ LinkReference.Tls.Audit.Backs h t
+  /-- Zero-filled sections come last. -/
+  zeros : ∀ s ∈ ss, Holds s → s.nobits = false → ∀ t ∈ ss, Holds t → t.nobits = true → s.addr + s.size ≤ t.addr
+
+theorem threads_of_lanes {ss : List Mir.Section} {loads : List LinkReference.Program} (l : Lanes ss loads) : Threads ss loads :=
+  ⟨l.power,l.low,l.backed,l.zeros⟩
+
 /-- The section with the lowest address has the alignment of the whole block. -/
 def Leading (ss : List Mir.Section) : Prop := ∀ s ∈ ss, Holds s → (∀ t ∈ ss, Holds t → s.addr ≤ t.addr) → ∀ t ∈ ss, Holds t → s.addr % t.align = 0
 
@@ -31,7 +44,7 @@ theorem pointer_same (t : Mir.Header) {n : Nat} (pow : t.align = 2^n) (width : t
   omega
 
 theorem block {uses : Nat → Use} {before : List Out.Section} {a : BaldStage.Addresses} {i : LayoutImage} {q : Setting} (S : Sited before a) (D : Drawn a i)
-    (own : a.block = Mir.layout false (a.outputs.map TlsStage.view)) (lanes : Lanes (a.outputs.map TlsStage.view) a.loads)
+    (own : a.block = Mir.layout false (a.outputs.map TlsStage.view)) (lanes : Threads (a.outputs.map TlsStage.view) a.loads)
     (lead : Leading (a.outputs.map TlsStage.view))
     (rows : i.headers.filter (·.1.kind == 7) = a.block.toList.map threadHeader)
     (pointer : q.shared = false → ∀ t ∈ a.block, i.pointer = Mir.threadPointer t) : i.block q (rooms uses before) = true := by
