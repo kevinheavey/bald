@@ -16,10 +16,14 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   different names (abseil). Only the links of the same inputs compare those.
 - An incremental link of `link.exe` puts room between thread-locals, and lets exports point to jumps
   that have no line numbers.
-- The PDB of `link.exe` has public names for import descriptors, which nothing looks up, and
+- The PDB of `link.exe` has public names for import descriptors and delayed imports, which nothing looks up, and
   for `__volatile_metadata`, a table that lets ARM64 Windows run x64 code faster. Bald and LLD do not make it.
 - Equal functions from different source files are folded into one, and a debugger then shows the
   file of the one that the linker kept.
+- A DLL without code, such as `python3.dll`, has a load configuration only if Bald or LLD made it.
+- An image for ARM64 says by default that it needs Windows 6.2 if `link.exe` made it, and 6.0 otherwise.
+- The others fold a few more equal handlers of C++ exceptions on x86, so their tables of safe handlers are shorter.
+- `link.exe` leaves second names of a place in the C runtime (`memcpy_$fo$`) out of the PDB's public names.
 - CMake links debug builds twice, first with an empty manifest. `link.exe` leaves an empty manifest
   out of the image. The second link replaces that file.
 
@@ -35,9 +39,26 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   LLD always does the latter: its second link warns and loses the debug information. Test:
   [`pdb_can_replace_the_compiler_pdb_of_its_objects`](../crates/bald/tests/pe/options_debug.rs).
 - After a link with `/INCREMENTAL`, or a large one, Bald's worker process goes on to write its relink state. It
-  still had a PDB of 4 MiB or more open for writing, because `memmap2` keeps a file handle with each view, so CMake's
-  `file(INSTALL)` of the PDB failed now and then (Boost, SDL2). Test: `read_without_writers` in
-  [`windows_mapping.rs`](../crates/bald-output-io/tests/windows_mapping.rs); `probe:after_link` measures it.
+  still had a writable view of a PDB of 4 MiB or more. Until that is gone, Windows lets nobody open the file who
+  lets nobody else write to it, even if no handle is left. CMake's `file(INSTALL)` of the PDB failed so (Boost, SDL2).
+  Bald now unmaps such views before it reports the link done. Test: `a_committed_pdb_has_no_writer` in
+  [`windows_mapping.rs`](../crates/bald-output-io/tests/windows_mapping.rs); `probe:after_link` measures real links.
+- The same worker set the time of the image anew, up to 0.3 s after the link was reported done, as if Windows
+  moved times when it writes pages back (`probe:views` shows that NTFS does not). A file that the build made with
+  the image meanwhile was then older than its input, and Ninja makes it again next time. The time is now settled
+  before the link returns on local NTFS and ReFS volumes. Test: `outputs_are_final_when_the_link_returns` in
+  [`lld_link_options.rs`](../crates/bald/tests/pe/lld_link_options.rs).
 - Every link with a `.res` file made a temporary directory that only an external converter needs. Windows
   refused one once, and the link failed (SDL2). Test:
   [`resources_need_no_temporary_directory`](../crates/bald/tests/pe/lld_link_options.rs).
+- `link.exe` itself expands `*` and `?` in the names of inputs, and LuaJIT links `lj_*.obj`. Bald, like LLD, looked
+  for a file of that name. Test: `wildcards_name_inputs` in the same file; `probe:wildcards` shows the rules.
+- `MSVCRT.lib` has a `_tzname` that is only another name of `__imp__tzname`, which nothing defines. Bald made
+  that import point to `_tzname`, and so to itself. A program that uses it linked, but got the address of that
+  pointer instead of names; ICU's configure step believed that `_tzname` exists. Both other linkers report it as
+  undefined, and now Bald does.
+  Test: `local_imports_through_aliases_and_commons_match_lld` in
+  [`imports.rs`](../crates/bald/tests/pe/imports.rs).
+- Tcl links with `-opt:icf,3`, an older spelling of `/OPT:ICF=3` that `link.exe` still reads. Bald, like LLD, refused
+  the number. Test: `icf_takes_an_iteration_count_in_both_spellings` in
+  [`lld_link_options.rs`](../crates/bald/tests/pe/lld_link_options.rs).
