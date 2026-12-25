@@ -1,4 +1,4 @@
-const STATEMENTS: &[&[u8]] = &[
+const STATEMENTS: [&[u8]; 94] = [
     b".interp",
     b".note",
     b".hash",
@@ -98,13 +98,31 @@ const STATEMENTS: &[&[u8]] = &[
 /// statement's order, and an orphan after `.comment`, which ldelf.c holds
 /// for them, ahead of the debug sections.
 pub fn nonalloc_tie(name: &[u8]) -> u8 {
-    let position = |wanted: &[u8]| STATEMENTS.iter().position(|statement| *statement == wanted);
-    let index = position(name).map_or_else(|| 2 * position(b".comment").unwrap_or(0) + 1, |index| 2 * index);
-    u8::try_from(index).unwrap_or(u8::MAX)
+    match position(&STATEMENTS, name) {
+        Some(index) => 2 * index as u8,
+        None => match position(&STATEMENTS, b".comment") {
+            Some(index) => 2 * index as u8 + 1,
+            None => 1,
+        },
+    }
+}
+
+// `nonalloc_tie` doubles these positions in a `u8`.
+const _: () = assert!(STATEMENTS.len() < 128);
+
+fn position(statements: &[&[u8]], name: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    while at < statements.len() {
+        if *statements[at] == *name {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
 }
 /// Virtual descriptions used when a positional INSERT moves the default prefix.
 pub fn statements() -> &'static [&'static [u8]] {
-    STATEMENTS
+    &STATEMENTS
 }
 
 // Derive the hot boundary constants from the same statement vocabulary.
