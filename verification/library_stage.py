@@ -1,8 +1,9 @@
 """Check what Bald reads from shared libraries against `Stages.Library.Reads`.
 
 The `show_library` example of bald-dynamic prints what Bald's parser returns. The libraries are those of the system
-and random ones with versions, visibilities and tentative definitions. Then random bits of their tables change: Bald
-may refuse such a file, but if both read it, they have to read the same.
+and random ones with versions, visibilities and tentative definitions. The claim has to cover all of these. Then random bits
+of their tables change: Bald may refuse such a file, but if both read it, they have to read the same. Last, there are
+libraries with one odd field. The claim leaves most of them out, and `ODD` says why.
 """
 
 import argparse
@@ -60,6 +61,142 @@ def made(rng, folder, number):
     return folder/f"lib{number}.so" if p.returncode == 0 else None
 
 
+class Fields:
+    """A library whose fields can be changed."""
+
+    def __init__(self, data):
+        self.data = bytearray(data)
+        self.at, self.count = self.get("Q", 40), self.get("H", 60)
+        self.names = self.get("Q", self.header(self.get("H", 62))+24)
+
+    def get(self, form, at):
+        return struct.unpack_from("<"+form, self.data, at)[0]
+
+    def put(self, form, at, value):
+        struct.pack_into("<"+form, self.data, at, value)
+
+    def header(self, i):
+        return self.at+64*i
+
+    def text(self, at):
+        return bytes(self.data[at:self.data.index(0, at)])
+
+    def kind(self, kind):
+        """The number, place and size of the section of this kind."""
+        i = next(i for i in range(self.count) if self.get("I", self.header(i)+4) == kind)
+        return i, self.get("Q", self.header(i)+24), self.get("Q", self.header(i)+32)
+
+    def named(self, name):
+        return next(i for i in range(self.count) if self.text(self.names+self.get("I", self.header(i))) == name)
+
+    def tag(self, *kinds):
+        """The place of the first dynamic tag of one of these kinds."""
+        _, at, size = self.kind(6)
+        return next(p for p in range(at, at+size, 16) if self.get("Q", p) in kinds)
+
+    def spare(self, kind, value):
+        """Replace a tag that no linker reads."""
+        at = self.tag(0x6ffffffd)
+        self.put("Q", at, kind)
+        self.put("Q", at+8, value)
+
+    def symbol(self, name):
+        i, at, size = self.kind(11)
+        strings = self.get("Q", self.header(self.get("I", self.header(i)+40))+24)
+        return next((k, at+24*k) for k in range(size//24) if self.text(strings+self.get("I", at+24*k)) == name)
+
+    def version(self, name, value):
+        self.put("H", self.kind(0x6fffffff)[1]+2*self.symbol(name)[0], value)
+
+
+def shorter_chain(lib):
+    """The header counts two definitions, and the third has the index of the second."""
+    i, at, _ = lib.kind(0x6ffffffd)
+    for _ in range(2):
+        at += lib.get("I", at+16)
+    lib.put("H", at+4, 2)
+    lib.put("I", lib.header(i)+44, 2)
+    lib.version(b"g", 2)
+    lib.version(b"V2", 2)
+
+
+def second_dynamic(lib):
+    i, j = lib.kind(6)[0], lib.named(b".symtab")
+    lib.data[lib.header(j)+4:lib.header(j)+64] = lib.data[lib.header(i)+4:lib.header(i)+64]
+
+
+def unaligned_needs(lib):
+    i, at, size = lib.kind(0x6ffffffe)
+    rows = lib.data[at:at+size]
+    lib.data += bytes(1+-len(lib.data) % 8)
+    lib.put("Q", lib.header(i)+24, len(lib.data))
+    lib.data += rows
+
+
+def thread_common(lib):
+    _, at = lib.symbol(b"d")
+    lib.put("B", at+4, 0x16)
+    lib.put("H", at+6, 0xfff2)
+    lib.put("Q", at+8, 16)
+
+
+# What the checker says about a library with one change. `broken`: not `intact`, and the two read it differently.
+# `untidy`: Bald refuses it. `reads`: the claim covers it.
+ODD = {
+    "empty own name": ("reads", lambda lib: lib.put("Q", lib.tag(14)+8, 0)),
+    "alignment 0": ("reads", lambda lib: lib.put("Q", lib.header(lib.named(b".data"))+48, 0)),
+    "two run paths": ("broken", lambda lib: (lib.put("Q", lib.tag(15, 29), 29), lib.spare(29, lib.get("Q", lib.tag(1)+8)))),
+    "two dynamic sections": ("broken", second_dynamic),
+    "other strings of definitions": ("broken", lambda lib: lib.put("I", lib.header(lib.kind(0x6ffffffd)[0])+40, lib.named(b".strtab"))),
+    "other strings of needs": ("broken", lambda lib: lib.put("I", lib.header(lib.kind(0x6ffffffe)[0])+40, lib.named(b".strtab"))),
+    "shorter chain": ("broken", shorter_chain),
+    "thread-local common": ("broken", thread_common),
+    "writable code": ("broken", lambda lib: lib.put("Q", lib.header(lib.named(b".text"))+8, 7)),
+    "size of program headers": ("untidy", lambda lib: lib.put("H", 54, 57)),
+    "place of program headers": ("untidy", lambda lib: lib.put("Q", 32, len(lib.data)+8)),
+    "audit outside": ("untidy", lambda lib: lib.spare(0x6ffffefc, 1 << 30)),
+    "path outside": ("untidy", lambda lib: lib.spare(15 if lib.get("Q", lib.tag(15, 29)) == 29 else 29, 1 << 30)),
+    "unaligned needs": ("untidy", unaligned_needs),
+    "version without a need": ("untidy", lambda lib: lib.version(b"puts", 99)),
+}
+
+
+def odd(folder):
+    """A library for each entry of `ODD`."""
+    (folder/"odd.s").write_text(""".section .note.GNU-stack,"",@progbits
+.data
+.balign 64
+.zero 64
+.globl d, w
+.type d,@object
+.size d,8
+d: .quad 7
+.type w,@object
+.size w,8
+w: .quad puts
+.text
+.globl f_1, g_2
+.type f_1,@function
+f_1: ret
+.symver f_1,f@@V1
+.type g_2,@function
+g_2: ret
+.symver g_2,g@@V2
+""")
+    (folder/"odd.map").write_text("V1 {};\nV2 {};\n")
+    subprocess.run(["as", "-o", "odd.o", "odd.s"], cwd=folder, check=True)
+    subprocess.run(["ld.bfd", "-shared", "--version-script=odd.map", "-soname", "own.so", "-rpath", "/a:/b", "odd.o", "-lc",
+                    "-L/usr/lib/x86_64-linux-gnu", "-o", "odd.so"], cwd=folder, check=True)
+    data = (folder/"odd.so").read_bytes()
+    paths = []
+    for name, (_, change) in ODD.items():
+        lib = Fields(data)
+        change(lib)
+        paths.append(folder/f"{name}.odd.so")
+        paths[-1].write_bytes(lib.data)
+    return paths
+
+
 def tables(data):
     """The parts of the file that describe its symbols: section headers, and sections that have no code."""
     at, = struct.unpack_from("<Q", data, 40)
@@ -115,10 +252,20 @@ def main():
                     continue
                 word = line.split(" ", 1)[0]
                 totals[kind, word] += 1
-                fault = word in ("differs", "bald") or kind == "good" and word in ("untidy", "reference", "broken")
+                fault = word in ("differs", "bald") or kind == "good" and word in ("untidy", "reference", "broken", "loose")
                 bad += fault
                 if fault or args.verbose and word == "untidy":
                     print(line)
+        said = {}
+        for line in judge((show, checker, root, "odd", odd(root))):
+            name = next((name for name in ODD if f"/{name}.odd.so" in line), None)
+            if name and not line.startswith(" "):
+                said[name] = line.split(" ", 1)[0]
+        for name, (word, _) in ODD.items():
+            totals["odd", said.get(name)] += 1
+            if said.get(name) != word:
+                print(f"{name}: {said.get(name)} instead of {word}")
+                bad += 1
     print(", ".join(f"{n} {kind} {word}" for (kind, word), n in sorted(totals.items())))
     require(not bad, f"{bad} libraries differ")
 
