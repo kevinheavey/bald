@@ -1,4 +1,5 @@
 import DsoLookup
+import FindMap
 
 /-! The first of several shared libraries that defines a name. Bald computes the hash of the name once, and looks for a default
 version only if the name has an `@`. The answer is the one that `SharedObject::definition` gives, library by library. -/
@@ -10,32 +11,6 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 private theorem halved {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) : ∃ x, m = ok x ∧ f x = ok out := by
   cases m <;> simp_all
-
-/-- What a search with `find_map` returns, if its closure keeps its state. -/
-private theorem find_map_on {I T B P : Type} (it : core.iter.traits.iterator.Iterator I T) (ask : core.ops.function.FnMut P T (Option B)) (p : P)
-    (answer : T → Option B) {i : I} {xs : List T} (read : IteratorStream.Reads it.next i xs) (valid : ∀ x ∈ xs, ask.call_mut p x = ok (answer x,p)) :
-    ∃ j, core.iter.traits.iterator.Iterator.find_map.default it ask i p = ok (xs.findSome? answer,j) := by
-  induction read with
-  | @nil i j stop =>
-    refine ⟨j,?_⟩
-    unfold core.iter.traits.iterator.Iterator.find_map.default
-    rw [loop.eq_def]
-    simp [stop]
-  | @cons i j x xs step _ ih =>
-    have first := valid x (by simp)
-    cases got : answer x with
-    | some b =>
-      refine ⟨j,?_⟩
-      unfold core.iter.traits.iterator.Iterator.find_map.default
-      rw [loop.eq_def]
-      simp [step,first,got]
-    | none =>
-      obtain ⟨k,ran⟩ := ih fun y mem => valid y (List.mem_cons_of_mem _ mem)
-      refine ⟨k,?_⟩
-      unfold core.iter.traits.iterator.Iterator.find_map.default
-      rw [loop.eq_def]
-      simp [step,first,got]
-      exact ran
 
 /-- A lookup does not depend on where the hash comes from. -/
 private theorem get_same {T U : Type} (one : core.ops.function.FnOnce T Unit Std.U32) (two : core.ops.function.FnOnce U Unit Std.U32)
@@ -110,7 +85,7 @@ theorem first_exact {K T I : Type} (into : core.iter.traits.collect.IntoIterator
     | some d => exact (Straight.pass (show core.option.Try.branch (some d) = ok (.Continue d) from rfl) _).trans rfl
   unfold first_definition
   refine (Straight.pass hashes _).trans ((Straight.pass search _).trans ((Straight.pass start _).trans ?_))
-  obtain ⟨j,ran⟩ := find_map_on into.iteratorInst _ _ _ reads ask
+  obtain ⟨j,ran⟩ := FindMap.on into.iteratorInst _ _ _ reads ask
   exact (Straight.pass ran _).trans rfl
 
 /-- The same for libraries that the parser has read: the first one whose symbols answer to the name, as `definition_ok` says. -/

@@ -64,6 +64,35 @@ pub fn selected_metadata(
     (DynamicSource::UNRESOLVED, sym_type, 0)
 }
 
+/// The same where the first `skipped` libraries don't mention the name, except the one that the
+/// import is bound to. `reordered` says that the libraries are in another order than the one in
+/// which names were bound.
+#[inline]
+pub fn settled_metadata(
+    dsos: &[SharedObject<'_>],
+    global: &Global<'_>,
+    (retained, reordered): (&[DsoId], bool),
+    skipped: usize,
+    lld: bool,
+) -> (DynamicSource, u8, u64) {
+    let mut searched = retained;
+    if skipped != 0 {
+        let (front, rest) = retained.split_at(skipped);
+        // Usually the import is bound to the first library that the search would ask.
+        let behind = |id: DsoId| rest.first().is_none_or(|&first| first != id) && front.contains(&id);
+        if !matches!(global.def, Definition::Dynamic { source, .. } if source.dso().is_some_and(behind)) {
+            searched = rest;
+        }
+    }
+    if reordered && matches!(global.def, Definition::Dynamic { .. }) {
+        let loaded = searched.iter().map(|&id| (id, &dsos[id.index()]));
+        if let Some((dso, symbol)) = bald_dynamic::first_definition(loaded, global.name()) {
+            return (DynamicSource::provider(dso), symbol.import_type(), symbol.size);
+        }
+    }
+    selected_metadata(dsos, global, searched, lld)
+}
+
 /// Validate LLD patterns even when GC removes every matching import.
 /// Actual provider retention follows the regular forced-name demands.
 pub fn validate_undefined_globs(globs: &[String]) -> anyhow::Result<()> {

@@ -126,7 +126,7 @@ theorem searched {dsos : Slice (SharedObject (σ := σ))} {retained : Slice DsoI
       rw [split_,List.getElem?_append_left less] at here_
       simpa using early y (List.mem_of_getElem? here_)
 
-private theorem source_exact {id : DsoId} {s} (ran : bald_resolve_types.DynamicSource.provider id = ok s) (small : place id + 1 < 2^32) :
+theorem source_exact {id : DsoId} {s} (ran : bald_resolve_types.DynamicSource.provider id = ok s) (small : place id + 1 < 2^32) :
     (show Std.U32 from s).val = place id + 1 := by
   obtain ⟨z,run,is⟩ := Straight.result (Std.U32.add_spec (x := (show Std.U32 from id)) (y := 1#u32) (by
     simp only [place] at small
@@ -150,7 +150,7 @@ private theorem source_exact {id : DsoId} {s} (ran : bald_resolve_types.DynamicS
        rw [← at_,← equal (more.symm.trans add_)]
        exact is)
 
-private theorem type_exact {d : DsoSym} {t} (ran : bald_dso_definitions.DsoSym.import_type d = ok t) : t = importType d := by
+theorem type_exact {d : DsoSym} {t} (ran : bald_dso_definitions.DsoSym.import_type d = ok t) : t = importType d := by
   unfold bald_dso_definitions.DsoSym.import_type at ran
   unfold importType
   split at ran <;> (cases equal ran; simp [*])
@@ -178,7 +178,7 @@ private theorem down (x : Std.U32) (positive : 0 < x.val) : (Std.U32.wrapping_su
   have low : x.val < 4294967296 := x.hBounds
   omega
 
-private theorem retained_exact {source : bald_resolve_types.DynamicSource} {retained : Slice DsoId} {o b}
+theorem retained_exact {source : bald_resolve_types.DynamicSource} {retained : Slice DsoId} {o b}
     (own : bald_resolve_types.DynamicSource.dso source = ok o)
     (there : core.option.Option.is_some_and selected_metadata.closure.Insts.CoreOpsFunctionFnOnceTupleDsoIdBool o retained = ok b) :
     b = true ↔ ∃ id ∈ retained.val, Bound source id := by

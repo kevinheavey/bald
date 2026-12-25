@@ -775,11 +775,20 @@ The suite replaced 379 Kani harnesses:
 - [RetainedLibrary](../verification/aeneas/RetainedLibrary.lean): which library an import has after `--as-needed`, in GNU mode. `selected_metadata` keeps the library if it
   is still there, and otherwise takes the first one that is and has the name (`reselected`). If names were bound to the first library of the list, and those left are in
   the same order, the import gets the first of them that has the name (`settled`). What `first_definition` returns is an assumption here (`Searches`), which `first_exact` proves.
-  [RetainedWitness](../verification/aeneas/RetainedWitness.lean) is an example in which all assumptions of `settled` hold.
+  [SkippedLibraries](../verification/aeneas/SkippedLibraries.lean) goes on to `settled_metadata`: Bald may leave out the first libraries if they don't have the name (`skipping`), and if
+  the libraries are loaded in another order, the import goes to the first one in that order (`settles`).
+  [KeptLibraries](../verification/aeneas/KeptLibraries.lean) says that this is the first library that supplies the name in the reference (`kept_library`).
+  [RetainedWitness](../verification/aeneas/RetainedWitness.lean) is an example in which all assumptions of `settled` and of `skipping` hold.
 - [FirstLibrary](../verification/aeneas/FirstLibrary.lean): `FirstDefinitions::get` returns the first library of its list whose symbols answer to a name, with its
   place and the record of the symbol (`first_library`). This is the search without the index, which only very large links build. The model `Real` fills the open
   types and functions of the translation with those of the entry `dynamic`, so that its theorems apply.
   [FirstWitness](../verification/aeneas/FirstWitness.lean) has two libraries for which all assumptions hold, and Bald takes the second.
+- [IndexedNames](../verification/aeneas/IndexedNames.lean): the index, which `FirstDefinitions::new` builds in parallel. One key at a time, the first library with a name
+  keeps it (`add_key_ok`), a task does this for its run of libraries (`fill_ok`), and the maps of all tasks, asked in order, lead to the first library of the whole list
+  (`new_ok`). [IndexedSearch](../verification/aeneas/IndexedSearch.lean): so `get` returns the same with an index as without one (`index_same`). The number of threads is left open. Rayon's `sum` has its model in
+  [ParSum](../verification/aeneas/ParSum.lean), which the script imports only where a translation calls it, so that a change there doesn't touch the other parallel entries.
+- [MentionedLibraries](../verification/aeneas/MentionedLibraries.lean): how many libraries a search may skip (`FirstMentions::skip`). None of them defines the name, and if no library
+  does, none of them refers to it with a type (`skipped`).
 - [AssignedNames](../verification/aeneas/AssignedNames.lean): Bald finds the global of a name or adds one behind all others.
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
