@@ -43,26 +43,18 @@ theorem Selection.allows_nil {p : Selection} {extra : List Section} (ok : p.allo
   | nil => rfl
   | cons s l => exact absurd (allows_spare ok (List.mem_cons_self ..)).1 (by simp [all])
 
-theorem Selection.grown_whole {p : Selection} (extra : List Section) (all : p.options.gc = false) : p.grown extra = p := by
-  simp [grown,all]
-
 /-- Every section of the program is there, unwind records in one piece. -/
 theorem Selection.grown_has {p : Selection} (extra : List Section) {a : Atom} (mem : a ∈ p.atoms) :
     ∃ b ∈ (p.grown extra).atoms, b = a ∨ Frames.named a.data = true ∧
       b = ⟨a.file,p.link.source.files[a.file]!.sections[a.data.index]!⟩ := by
-  unfold grown
+  refine ⟨_,Array.mem_append_left _ (Array.mem_map_of_mem mem),?_⟩
   split
-  · exact ⟨a,mem,.inl rfl⟩
-  · refine ⟨_,Array.mem_append_left _ (Array.mem_map_of_mem mem),?_⟩
-    split
-    · rename_i h; exact .inr ⟨h,rfl⟩
-    · exact .inl rfl
+  · rename_i h; exact .inr ⟨h,rfl⟩
+  · exact .inl rfl
 
 /-- So is each of the others. -/
-theorem Selection.grown_extra {p : Selection} {extra : List Section} (gc : p.options.gc = true) {s : Section} (mem : s ∈ extra) :
+theorem Selection.grown_extra {p : Selection} {extra : List Section} {s : Section} (mem : s ∈ extra) :
     ⟨s.1,p.link.source.files[s.1]!.sections[s.2]!⟩ ∈ (p.grown extra).atoms := by
-  unfold grown
-  simp only [gc,Bool.not_true,Bool.false_eq_true,ite_false]
   refine Array.mem_append_right _ (List.mem_toArray.mpr (List.mem_map.mpr ⟨s,List.mem_append_right _ mem,rfl⟩))
 
 #print axioms Selection.allows_spare

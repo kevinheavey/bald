@@ -61,21 +61,18 @@ def Selection.allows (p : Selection) (extra : List Section) : Bool := extra.isEm
   let names := p.enclosed
   p.options.gc && all.size == extra.length && extra.all (p.spare known all names)
 
-/-- The program with more sections. All unwind records of its files come back, too: those for code that is not in the file say nothing. -/
+/-- The program with more sections, and with all unwind records of its files: those for code that is not in the file say nothing. -/
 def Selection.grown (p : Selection) (extra : List Section) : Selection :=
-  if !p.options.gc then p else
-    let source := p.link.source
-    let atom := fun (s : Section) => {file := s.1, data := source.files[s.1]!.sections[s.2]! : Atom}
-    let known := p.sections
-    let frames := (List.range source.files.size).flatMap fun f => (List.range source.files[f]!.sections.size).filterMap fun n =>
-      if Frames.named source.files[f]!.sections[n]! && Live.candidate source f n && !known.contains (f,n) then some (f,n) else none
-    {p with atoms := p.atoms.map (fun a => if Frames.named a.data then atom (a.file,a.data.index) else a) ++ ((frames ++ extra).map atom).toArray}
+  let source := p.link.source
+  let atom := fun (s : Section) => {file := s.1, data := source.files[s.1]!.sections[s.2]! : Atom}
+  let known := p.sections
+  let frames := (List.range source.files.size).flatMap fun f => (List.range source.files[f]!.sections.size).filterMap fun n =>
+    if Frames.named source.files[f]!.sections[n]! && Live.candidate source f n && !known.contains (f,n) then some (f,n) else none
+  {p with atoms := p.atoms.map (fun a => if Frames.named a.data then atom (a.file,a.data.index) else a) ++ ((frames ++ extra).map atom).toArray}
 
-@[simp] theorem Selection.grown_options (p : Selection) (extra : List Section) : (p.grown extra).options = p.options := by
-  unfold grown; split <;> rfl
+@[simp] theorem Selection.grown_options (p : Selection) (extra : List Section) : (p.grown extra).options = p.options := rfl
 
-@[simp] theorem Selection.grown_link (p : Selection) (extra : List Section) : (p.grown extra).link = p.link := by
-  unfold grown; split <;> rfl
+@[simp] theorem Selection.grown_link (p : Selection) (extra : List Section) : (p.grown extra).link = p.link := rfl
 
 /-- What a linker chooses. -/
 structure Places where
