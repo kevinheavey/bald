@@ -158,6 +158,13 @@ theorem Leaves.missing {i : LinkResolve.Input} {ps : List LinkObjects.Part} {mor
   · obtain rfl := Option.some.inj ((show LinkPlan.oracle i k = some x from win').symm.trans win)
     exact (left.exact_ _ mx).mp (by simpa using gone)
 
+/-- If the reference has no definition of a name, neither do the rest. -/
+theorem Leaves.unnamed {i : LinkResolve.Input} {ps : List LinkObjects.Part} {more : List Nat} (left : Leaves i ps more) {k : Nat}
+    (none_ : LinkPlan.oracle i k = none) : LinkResolve.Visit.winnerOf (rest i more) k = none := by
+  rcases LinkResolve.Visit.winner_kept (p := fun d => !more.contains d.sectionId) (fun d m c => by rw [left.shared d m c]; rfl) k with ⟨stays,_⟩ | ⟨x,win',_⟩
+  · exact stays.trans none_
+  · cases none_.symm.trans win'
+
 /-- The reference has every definition of a name that Bald counts. -/
 theorem Together.has (h : Together inputs on us m held lost_ infos after) (occurs : Occurs inputs on infos route sh)
     {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs} {more : List Nat}
