@@ -191,6 +191,14 @@ theorem zip_ok {Z Iter X Y Out : Type} [out : Adapts (Self × Iter) (rayon.iter.
   obtain ⟨r,drive,_⟩ := h
   exact ⟨r.par,by simp only [rayon.iter.IndexedParallelIterator.zip.default,drive,bind_ok,turn]⟩
 
+/-- `zip` with an iterator that is already parallel. -/
+theorem zip_parallel {Iter X Y Out : Type} [out : Adapts (Self × Iter) (rayon.iter.zip.Zip Self Iter) Out]
+    {left : rayon.iter.IndexedParallelIterator Self X} {into : rayon.iter.ParallelIterator Iter Y}
+    {right : rayon.iter.IndexedParallelIterator Iter Y} {a : Self} (b : Iter) {xs : List X} (h : Gives left.ParallelIteratorInst a xs) :
+    rayon.iter.IndexedParallelIterator.zip.default left (rayon.iter.IntoParallelIterator.Blanket into) right a b = ok (out.adapted ⟨a,b⟩) := by
+  obtain ⟨_,run⟩ := zip_ok (right := right) (into := rayon.iter.IntoParallelIterator.Blanket into) (fun _ => b) h fun _ => rfl
+  exact run
+
 theorem chunks_ok (par : Par) (s : Slice α) {n : Std.Usize} (pos : 0 < n.val) : par.chunks s n = ok ⟨par,s,n⟩ := by
   unfold Par.chunks
   rw [ite_eq_right (by omega)]
@@ -199,6 +207,11 @@ theorem chunks_mut_ok (par : Par) (s : Slice α) {n : Std.Usize} (pos : 0 < n.va
     par.chunks_mut s n = ok (⟨par,s,n⟩,rayon.slice.chunks.ChunksMut.slice) := by
   unfold Par.chunks_mut
   rw [ite_eq_right (by omega)]
+
+theorem iter_mut_ok (par : Par) (s : Slice α) : par.iter_mut (rayon.iter.IntoParallelRefMutIterator.Blanket
+    (MutDataSlice.Insts.RayonIterIntoParallelIteratorIterMutMutDataT α)) s = ok (⟨par,s⟩,rayon.slice.IterMut.slice) := by
+  unfold Par.iter_mut
+  exact bind_tc_ok _ _
 
 /-! ### Results -/
 
@@ -777,6 +790,60 @@ theorem try_for_each_ok {F R Back : Type} [lends : Lends Self Back] {inst : rayo
     try_for_each.default inst fn stops i f = ok (stops.from_output (),after) := by
   obtain ⟨r,drive,rfl⟩ := h
   simp only [try_for_each.default,TryEach.run,drive,bind_ok,run,List.all_eq_true.mpr pass,ite_true,put]
+
+/-- `for_each` over two kinds of `&mut` items. -/
+theorem for_each_two {F X Y : Type} [lends : LendsTwo Self X Y] {inst : rayon.iter.ParallelIterator Self Item}
+    {fn : Writes F Item (X × Y)} {i : Self} {xs : List Item} {out : List (X × Y)} {after : Self} (f : F) (h : Gives inst i xs)
+    (run : each (fn.call f) xs = ok out) (put : lends.put i out = ok after) : for_each.default inst fn i f = ok (after,after) := by
+  obtain ⟨r,drive,rfl⟩ := h
+  simp only [for_each.default,ForEach.run,drive,bind_ok,run,put]
+
+/-- `for_each` over three kinds of `&mut` items. -/
+theorem for_each_three {F X Y W : Type} [lends : LendsThree Self X Y W] {inst : rayon.iter.ParallelIterator Self Item}
+    {fn : Writes F Item (X × Y × W)} {i : Self} {xs : List Item} {out : List (X × Y × W)} {after : Self} (f : F) (h : Gives inst i xs)
+    (run : each (fn.call f) xs = ok out) (put : lends.put i out = ok after) : for_each.default inst fn i f = ok (after,after,after) := by
+  obtain ⟨r,drive,rfl⟩ := h
+  simp only [for_each.default,ForEach.run,drive,bind_ok,run,put]
+
+/-- Each result is that of some item. -/
+theorem each_from {f : α → Result β} : ∀ {xs : List α} {ys : List β}, each f xs = ok ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = ok y
+  | [], ys, h => by
+    obtain rfl : [] = ys := by simpa [each] using h
+    simp
+  | x :: xs, ys, h => by
+    simp only [each] at h
+    cases one : f x using Result.cases with
+    | ret y =>
+      cases rest : each f xs using Result.cases with
+      | ret ys' =>
+        simp only [one,rest,bind_ok] at h
+        obtain rfl : y :: ys' = ys := by simpa using h
+        intro z at_
+        obtain rfl | at_ := List.mem_cons.mp at_
+        · exact ⟨x,by simp,one⟩
+        · obtain ⟨w,here,run⟩ := each_from rest z at_
+          exact ⟨w,by simp [here],run⟩
+      | vis e k => simp [one,rest] at h
+      | div => simp [one,rest] at h
+    | vis e k => simp [one] at h
+    | div => simp [one] at h
+
+theorem chunks_mut_put {i j : rayon.slice.chunks.ChunksMut α} {out : List (Slice α)} (put : Lends.put i out = ok j) :
+    j.slice.val.length = i.slice.val.length := by
+  simp only [Lends.put] at put
+  split at put
+  · rename_i h
+    obtain rfl := show _ = j by simpa using put
+    rw [Slice.from_val]
+    exact h.2
+  · simp at put
+
+theorem iter_mut_put {i j : rayon.slice.IterMut α} {out : List α} (put : Lends.put i out = ok j) : j.slice.val = out := by
+  simp only [Lends.put] at put
+  split at put
+  · obtain rfl := show _ = j by simpa using put
+    exact Slice.from_val _ _
+  · simp at put
 
 /-! ### Sorts -/
 

@@ -543,7 +543,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   assumes: the zlib decoder fails only for a stream that the reference cannot expand to at most 4 GiB either, and a stream that is kept
   for later and fails is one of these too. The parallel path for large files is proved, for every way to divide its work (`groups_refuse`).
   Bald also refuses a size that a stream cannot reach. That the reference reaches no such size [is proved](../verification/LinkZlibBound.lean). [ClassRefuses](../verification/aeneas/ClassRefuses.lean): `classify_object` fails only for a link order past the
-  table. `Chunked` assumes the same of `classify_chunks`, which does it in parallel for objects with many sections.
+  table, also for objects with 8192 sections or more, which several workers classify ([ClassChunks](../verification/aeneas/ClassChunks.lean)).
   [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB without the marks of a converted file, the parser does not panic and its loops end.
   Functions that are not translated are assumed to return too. `Quiet` lists what is needed of them, for all arguments or for a name
   inside the table; this was checked by reading them. Every link meets these: reading flags and hash keys of the link, the byte search
@@ -554,7 +554,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
   [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
   it needs besides: one setting of the link and the constructor of a slot.
-  [ClassReturns](../verification/aeneas/ClassReturns.lean) proves it for `classify_object`. `QuietClasses` assumes it of `classify_chunks`,
+  [ClassReturns](../verification/aeneas/ClassReturns.lean) proves it for `classify_object`. `QuietClasses` assumes it
   of the function that guesses the output section, and that Rayon has at most 65,535 threads.
   [ContentsReturns](../verification/aeneas/ContentsReturns.lean) proves it for `parse_for_link`. `QuietContents` assumes it of the decoder,
   the table of new contents and the settings of the link. In the translation `with_context` keeps no message, so the code that

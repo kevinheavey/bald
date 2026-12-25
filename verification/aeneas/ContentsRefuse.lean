@@ -426,15 +426,6 @@ inductive Collected (r : Rewriter (σ := σ)) : Overrides (σ := σ) → Prop
   | none {o} : Overrides.Insts.CoreDefaultDefault.default = ok o → Collected r o
   | more {o o' par i p} : Collected r o → Rewriter.rewrite r par i = ok (.Ok (some p)) → Overrides.set o p = ok o' → Collected r o'
 
-theorem vec_next {T : Type} {it it' : alloc.vec.into_iter.IntoIter T} {o} (h : alloc.vec.into_iter.IteratorIntoIter.next it = ok (o,it')) :
-    o = none ∨ ∃ x, o = some x ∧ it.val = x :: it'.val := by
-  unfold alloc.vec.into_iter.IteratorIntoIter.next at h
-  split at h
-  · cases same h; exact .inl rfl
-  · rename_i x xs is
-    cases same h
-    exact .inr ⟨x,rfl,is.trans (by simp)⟩
-
 /-- The check of the streams that are kept for later fails for one that cannot be read. -/
 theorem check_tells {r : Rewriter (σ := σ)} {o} : Every (Rewriter.check_deferred r o) fun z => ∀ e, z = .Err e → ∃ i e, Overrides.bytes o i = ok (some (.Err e)) := by
   unfold Rewriter.check_deferred
