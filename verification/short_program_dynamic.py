@@ -397,6 +397,8 @@ def library_damage(path):
         yield "a library that stays", d.retag(0x6ffffff9, 0x6ffffffb, 8)
     if d.tag(23) == d.tag(7)+d.tag(8):
         yield "entries that count twice", d.change(d.number(d.at[8][0]+8, d.tag(8)+24))
+    address = d.entry(6, "taken")
+    yield "an address from an entry for calls", d.change(d.number(address[0]+8, 7, "<I"))
     yield "another name for itself", d.change(d.number(d.at[14][0]+8, d.tag(14)+3))
     optional = d.symbol(d.names.index("no_hook"))
     yield "a name that it insists on", d.change((optional+4, bytes([0x10 | b[optional+4] & 15])))
