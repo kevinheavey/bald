@@ -149,7 +149,7 @@ theorem OneObject.keeps (h : OneObject v u old new f g place symbol idx lost_ ma
       simp only [Relr.Elf.Objects.Symbol.binding,info]
     · simp [LinkReference.Edited.touches] at touched
   refine ⟨fun i s t at_ own there => ?_,fun j t at_ defines => ?_,fun i j s t at_ at' own own' lt => h.moved.rises rfl i j s t ⟨at_,own⟩ ⟨at',own'⟩ lt⟩
-  · have same := h.moved.names rfl i s t ⟨at_,own⟩ there
+  · have same := (h.moved.names rfl i s t ⟨at_,own⟩ there).1
     rwa [whole (h.unversioned.1 i s ⟨at_,own⟩),whole (h.unversioned.2 _ t ⟨there,by rw [binds at_ there]; exact own⟩)] at same
   · simp only [LinkReference.Targets.Defines,Bool.and_eq_true,bne_iff_ne] at defines
     obtain ⟨i,s,⟨at',own⟩,e⟩ := h.moved.onto_symbols rfl j t ⟨at_,defines.1⟩

@@ -342,7 +342,7 @@ versions were wrong, and the same cases can come up in the proofs:
   GCC object, and it passed for 2,240 objects of glibc and of C++ programs. A link takes 1% longer, and about 3% more with `Followed` below.
   With `--wrap` a reference gets another name, and if the file has an entry with that name already, one entry stands for both. `Moved.symbols` has a case for these names
   only, and [LinkMovedNames](../verification/LinkMovedNames.lean) finds the new numbers by name. For all other links `Moved` says that the global symbols
-  stay the same ones, in the same order and with their names, apart from symbol versions. COMDAT groups keep their signatures and members too.
+  stay the same ones, in the same order and with their names, but a name without a version can get one, and a version can become the default (`Renames`). COMDAT groups keep their signatures and members too.
   [Followed](../verification/LinkFollowed.lean) adds, for links without `--wrap`, what section GC follows: loaded sections use the same symbols as before,
   apart from those that a shorter TLS access does not need, and `SHF_LINK_ORDER` leads to the same section.
 * `Live.kept` asked Bald to keep a section with `SHF_LINK_ORDER` that the reference keeps although it dropped the section that this one describes. No linker does.
@@ -476,7 +476,9 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
   `marking_exact` describes and these facts. Each has a theorem above about the function that fills the table, but nothing yet
   joins them, since the parsed files are different types in the proofs about Bald's functions and in the claims:
   * `Graphed`: the graph has the rows that the scan left for each file, the parsed files say what the bytes say (`Agrees`; for the
-    relocations of loaded sections [Reads.uses](../verification/aeneas/GcRows.lean) has it from stage 79), and a symbol leads
+    relocations of loaded sections [Reads.uses](../verification/aeneas/GcRows.lean) has it from stage 79, and for the sections that GC reads and
+    those named `.eh_frame` or `.sframe` [Classed.readable and Classed.facts](../verification/aeneas/ClassStage.lean), if the parser notes each
+    class with `SectionClass::of` and then the name, as `classify_range` does), and a symbol leads
     where [the binding of names](link-resolve.md#connection-to-bald-and-limits) says. For the last one, [Twins.found and
     Twins.leads](../verification/aeneas/GcObject.lean) show it if both translations hold the same parsed files (`Twin`) and if the table of targets
     has the section of each global's definition (`Goes`, from `targets_exact`). The rings are done, if each file has the one that `group_ring`
@@ -499,6 +501,9 @@ file has more global numbers than symbols (`Short`). The first attempt failed. A
 asked for an edge and `Edge` allowed none, so `live_sound` said nothing about objects with such a local symbol in a relocation. `Follows`, `Starts`,
 `Graphed` and `Worded` now leave section 0 out. The other gaps were symbols, loaded sections and `SHF_LINK_ORDER` that lead to a table of relocations,
 symbols or names. The reference refuses these now (`Edited.steady`). None of 28,079 objects from Ubuntu's libraries and Rust's has any.
+A comparison with Bald's functions found two more. `Agrees` wanted an unloaded section named `.eh_frame` to be read like a loaded one, but Bald
+follows its relocations if it has `SHF_GNU_RETAIN`, which GNU ld does not do. The reference refuses such an object (`tablesLoaded`). And `Starts`
+wanted both `foo@V1` and `foo@@V2` as roots for `-e foo`. It is now about names that an edit can turn into the word (`Edited.Renames`).
 [marks_met](../verification/aeneas/LiveWitness.lean) shows the same for `Marks`, which asks this of the stage: under all of its conditions there is such an answer.
 `Marks` used to ask for it with `--wrap` too, where nothing says that Bald's file is as tidy as the copy that the reference checks. `live_sound` never
 covered these links, but one of them could have made its assumption false.
@@ -509,7 +514,11 @@ covered these links, but one of them could have made its assumption false.
 The assumptions of two theorems about Bald's functions hold together. [MarkWitness](../verification/aeneas/MarkWitness.lean) proves them all for
 a small link with a pinned section, an unwind record, metadata and a late root, for any marks and groups. Its marking returns what `marking_exact` says.
 [ReplayWitness](../verification/aeneas/ReplayWitness.lean) does the same for `parallel_exact` and an object with two loaded sections, without `.eh_frame`.
-Such a small link shows that the assumptions fit together, not that Bald meets them. Nobody has shown either yet for `Graphed`, `Waits` and `Worded`, nor
+Such a small link shows that the assumptions fit together, not that Bald meets them. `Graphed`, `Waits`, `Worded` and `Bound` have been compared
+with the code of Bald by reading, and with the theorems about its functions where there are any. `live_sound` needs `Bound`
+for all options that `Offers` lists. Stage 81 proves it for those of the command, and it is open for `supplied`.
+For `chosen` it is false for some links: GNU ld and Bald store 0 for a weak `__dso_handle` that nothing defines, and the reference stores an address.
+`live_sound` says nothing about these until `chosen` leaves such choices out. No example proves them all yet, nor
 that the reader of `.eh_frame` goes forward, as `Under` assumes.
 
 If the program cannot contain the winner of a name, for example because its section has `SHF_EXCLUDE`, Bald takes another definition of

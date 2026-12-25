@@ -580,8 +580,19 @@ theorem singleGroups_sound {b : ByteArray} {f : FileInfo} (h : singleGroups b f 
   · rfl
   · exact absurd rfl (apart j i hj hi lt n there n here)
 
-/-- No section is in two groups, and section GC meets only sections with contents. No compiler writes anything else. -/
-def tidy (b : ByteArray) (f : FileInfo) : Bool := singleGroups b f && LinkReference.Edited.steady f
+/-- An unloaded section that section GC scans does not have the name of a stack table. GNU ld goes by the name of `.eh_frame` and
+follows none of its relocations, and Bald follows those of a retained section. -/
+def tablesLoaded (b : ByteArray) (f : FileInfo) : Bool := f.sections.toList.all fun s =>
+  s.flags &&& 2 != 0 || !LinkReference.Edited.scanned s || match f.sections[sectionNames b]? with
+    | none => true
+    | some t => match nameAt b t (number b (number b 40 8 + 64*s.index) 4) with
+      | .ok n => n != ".eh_frame".toList.map Char.toNat && !(".eh_frame.".toList.map Char.toNat).isPrefixOf n &&
+          n != ".sframe".toList.map Char.toNat
+      | .error _ => true
+
+/-- No section is in two groups, and section GC meets only sections with contents and no unloaded stack table. No compiler writes
+anything else. -/
+def tidy (b : ByteArray) (f : FileInfo) : Bool := singleGroups b f && LinkReference.Edited.steady f && tablesLoaded b f
 
 def declarationTable (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (read : Nat × Symbol → ResultOf Declaration) : ResultOf Metadata := do
@@ -589,7 +600,7 @@ def declarationTable (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo
   need (strings.kind == 3) "expected section name table"
   let groups ← (groupHeaders b f true).mapM (readGroup idx b f)
   let ordinary ← (groupHeaders b f false).mapM (readGroupAs 0 idx b f)
-  need (decide (f.symbols.size ≤ 2^32) && tidy b f) "symbol table too large, a section in two groups, or a symbol or a loaded section that is a table"
+  need (decide (f.symbols.size ≤ 2^32) && tidy b f) "symbol table too large, a section in two groups, a symbol or a loaded section that is a table, or an unloaded stack table"
   need (if f.table == 0 then mode != .certificate && f.symbols.isEmpty &&
       f.sections.toList.all symbolIndependent
     else mode == .certificate || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
