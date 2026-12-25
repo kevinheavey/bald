@@ -408,9 +408,14 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
     (`inactive_skips` in [ScanDrop](../verification/aeneas/ScanDrop.lean)). `DensePasses` and `GrowingPasses`, for tables with several shards, have no proof.
   - Its list has the symbols of the named files in the order of the command (`Listed`). `eager::collect` makes such a list, on one thread and on several
     ([EagerTells](../verification/aeneas/EagerTells.lean)), if the global symbols of each named file say what its object in the reference needs and
-    defines (`Speaks`). It assumes that all inputs are objects and archive members, and no hash keys, which Bald does not pass for this tracker.
+    defines (`Speaks`, and `Exports` for a shared library). It assumes that `Definitions::keys` walks the names of a library, which
+    [DsoListedKeys](../verification/aeneas/DsoListedKeys.lean) proves for another translation of it, that no input is a summary of an object, that
+    no input waits for a later pass, and no hash keys, which Bald does not pass for this tracker.
     `par_flatten`, which joins the lists of several threads, is a definition in Lean and not the Rust.
   - The rows of a member spell its names (`Spelled`).
+  - A shared library is a named file that defines its exports. The table has a second byte for each name, for what libraries define, and the larger of
+    the two bytes counts (`Records`). Until 25 December 2026 `At` asked that this byte is zero, so these theorems said nothing about most links
+    with a shared library. No library may define a name that a member hides (`Hides` in `Reads`), because Bald then loads another definition.
   - A name that the tracker has from the command line alone has a definition in a named file or in no member (`Settled`). Every executable has one: the
     entry point. Until 25 December 2026 `tracked_loads` allowed none, so it said nothing about any executable, which `scripts/scan-assumptions.py` showed.
 

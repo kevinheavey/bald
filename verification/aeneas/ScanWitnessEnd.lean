@@ -111,7 +111,7 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members nam
         cases Option.some.inj (AppendRows.ok_inj (hr.symm.trans symbols))
         have at' := inputs.raises _ _ _ flags' _ _ _ _ starts_at at_j symbols (raised _ symbols) (by rw [← ef]; exact takes.flag)
         obtain ⟨entries', causes1, new, e, all, adds⟩ := rows_exact names rows (own := fun _ => none) given (reads _ hl _ vals)
-          (fun _ _ _ _ => PickNotes.unshadowed (track.2.1 ▸ no_shadow)) (fun _ _ _ _ _ _ _ h => by cases h) run_
+          (fun _ _ _ _ => PickNotes.unshadowed (track.2.1 ▸ no_shadow)) (fun _ _ e h => (at'.shared _ e h).mp) (fun _ _ _ _ _ _ _ h => by cases h) run_
         cases e
         have none_new : new = [] := by
           rw [hard_giver] at adds; cases adds; rfl

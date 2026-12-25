@@ -216,7 +216,7 @@ theorem built_exact {rank : Nat → Nat} {arch : Nat → Option Str} (m : Made a
     (within : ∀ i o, a.file i = some o → i < a.base.order.rank.val.length) (sub : ∀ i o, a.member i = some o → a.file i = some o) :
     Built a a.base :=
   have h := table_lists m (rowed_exact (by rw [m.start]; exact seat.same) seat.starts m.start)
-  ⟨plain, versions, ⟨gnu, rfl, seat.same⟩, within, sub, h.1, h.2.1, h.2.2.1, h.2.2.2, rfl, fun _ _ _ _ _ _ => rfl⟩
+  ⟨plain, versions, ⟨gnu, rfl, seat.same⟩, within, sub, h.1, h.2.1, h.2.2.1, h.2.2.2, rfl, fun _ _ _ => Iff.rfl, fun _ _ _ _ _ _ => rfl⟩
 
 #print axioms table_lists
 #print axioms built_exact

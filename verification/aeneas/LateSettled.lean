@@ -39,17 +39,15 @@ theorem defined_exact (n : Nat) (small : n ≤ 3) : (state n).is_defined = ok (d
   rcases this with h | h | h | h <;> subst h <;> simp [differs,state]
 
 theorem settled_exact {t : Table} {e : Entry} {live : List Object} {d : Demand} (records : Records t e live d.ref.key)
-    (plain : t.default_guards.entries = []) (ordinary : d.upgrade = false) (kind : e.upgrade_common = false) :
+    (plain : t.default_guards.entries = []) (ordinary : d.upgrade = false) (kind : e.upgrade_common = false) (visible : e.local = false) :
     ∃ b, e.settled t = ok b ∧
       (b = true ↔ e.blocked = true ∨ ((e.after_provider = true ∨ e.expression = true) ∧ Served live d)) := by
-  obtain ⟨regular,both⟩ := state_exact records
+  have both := (state_exact records).2
   have small := strongest_le live d.ref.key
   have known : bald_resolve_extract_queue.QueueEntry.definition_state e t = ok (state (strongest live d.ref.key)) := by
     unfold bald_resolve_extract_queue.QueueEntry.definition_state
-    rw [kind]
-    split
-    · exact regular
-    · exact both
+    rw [kind,visible]
+    exact both
   obtain ⟨u,target⟩ := target_exact e
   have serve := served_iff live d
   rw [ordinary] at serve

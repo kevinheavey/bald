@@ -28,7 +28,7 @@ structure World (a : Archives) (us : List (List Shelf)) (place : Object → Plac
   once : Once a
   plain : ∀ o, Lazy us o → ∀ d ∈ demands .gnu [o], d.upgrade = false
   rows : ∀ (i : Std.Usize) o, a.member i.val = some o → ∃ row, members.call m i = ok (some row) ∧ (∀ t, Built a t → Names (σ := σ) a t row o) ∧
-    ∀ rs : List Std.Usize, rs.map (·.val) = List.range (min row.1.val.length row.2.2.val.length) → Reads a row.1 row.2.2 rs (hard o)
+    ∀ rs : List Std.Usize, rs.map (·.val) = List.range (min row.1.val.length row.2.2.val.length) → Reads a row.1 row.2.1 row.2.2 rs (hard o)
   defs : ∀ (i : Std.Usize) o, a.member i.val = some o → ∀ k e (u : Std.Usize), a.entry k = some e → u.val = ProviderPick.label e → (Defines members m i u ↔ Provides k o)
   raises : ∀ t live (flags flags' : Slice Bool) (i : Std.Usize) o row later, At a t live flags → a.member i.val = some o → members.call m i = ok (some row) →
     raise t row later → flags'.val = flags.val.set i.val true → At a later (live ++ [o]) flags'
@@ -56,14 +56,14 @@ theorem new_ready (s : Seated a us place) (once : Once a) (base : Built a a.base
       | none => rw [e] at one; subst one; cases mem
       | some n =>
         rw [e] at one
-        obtain ⟨F,inst,hidden,b,_,rest⟩ := one
+        obtain ⟨F,inst,hidden,b,_,_,rest⟩ := one
         cases b with
         | false => rw [ite_eq_right (by decide)] at rest; rw [rest.1] at mem; cases mem
         | true =>
           rw [ite_eq_left rfl] at rest
-          obtain ⟨l,r,made,rfl⟩ := rest
+          obtain ⟨r,made,rfl⟩ := rest
           obtain ⟨m,p,pick,place_,offer,chose,_⟩ := at_.once s once e file
-          obtain ⟨r',made',shape⟩ := MemberReference.queued flags l pick (at_.inside _ p place_) fun j _ => MemberReference.blocks_free (by rw [at_.order]; exact free) j i
+          obtain ⟨r',made',shape⟩ := MemberReference.queued flags false pick (at_.inside _ p place_) fun j _ => MemberReference.blocks_free (by rw [at_.order]; exact free) j i
           cases ok_inj (made'.symm.trans made)
           rcases shape with ⟨_,rfl⟩ | ⟨_,q',rfl,new⟩
           · cases mem
@@ -78,7 +78,7 @@ theorem new_ready (s : Seated a us place) (once : Once a) (base : Built a a.base
 theorem wanted_slot {t : Table} {live : List Object} {flags : Slice Bool} (at_ : At a t live flags) {q : Slot} (st : Stands a start place q) {i : Std.Usize}
     (want : q.entry.wanted t flags = ok (some i)) : a.member i.val = some (chosen a q.user q.demand) := by
   obtain ⟨m,hm,place_⟩ := st.provider
-  obtain ⟨res,run,shape,_⟩ := DrainChoice.wanted_exact (at_.bytes _ q.entry st.entry) at_.plain st.plain st.kind hm flags (at_.inside _ _ place_)
+  obtain ⟨res,run,shape,_⟩ := DrainChoice.wanted_exact (at_.bytes _ q.entry st.entry) at_.plain st.plain st.kind st.visible hm flags (at_.inside _ _ place_)
   cases ok_inj (run.symm.trans want)
   obtain ⟨j,e,num⟩ := shape.resolve_left (by simp)
   cases e
@@ -184,7 +184,7 @@ theorem flag_none {t : Table} {live : List Object} {flags : Slice Bool} (at_ : A
     (member : s.entry.member = some k) (on : flags.val[number k]? = some true) : s.entry.wanted t flags = ok none := by
   obtain ⟨m,hm,place_⟩ := st.provider
   cases Option.some.inj (member.symm.trans hm)
-  obtain ⟨res,run,_,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind member flags (at_.inside _ _ place_)
+  obtain ⟨res,run,_,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind st.visible member flags (at_.inside _ _ place_)
   rw [run,why.2 (.inr on)]
 
 theorem flag_some {t : Table} {live : List Object} {flags : Slice Bool} (at_ : At a t live flags) {s : Slot} (st : Stands a start place s) {k} {i : Std.Usize}
@@ -192,7 +192,7 @@ theorem flag_some {t : Table} {live : List Object} {flags : Slice Bool} (at_ : A
     s.entry.wanted t flags = ok (some i) := by
   obtain ⟨m,hm,place_⟩ := st.provider
   cases Option.some.inj (member.symm.trans hm)
-  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind member flags (at_.inside _ _ place_)
+  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind st.visible member flags (at_.inside _ _ place_)
   rcases shape with none_ | ⟨j,e,nj⟩
   · rcases why.1 none_ with (h | ⟨h | h,_⟩) | h
     · rw [st.waits.1] at h; cases h
@@ -207,7 +207,7 @@ theorem stays_none {t t' : Table} {live live' : List Object} {flags flags' : Sli
     (st : Stands a start place s) (early : s.entry.after_provider = false) (more : ∀ n : Nat, flags.val[n]? = some true → flags'.val[n]? = some true)
     (gone : s.entry.wanted t flags = ok none) : s.entry.wanted t' flags' = ok none := by
   obtain ⟨m,hm,place_⟩ := st.provider
-  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind hm flags (at_.inside _ _ place_)
+  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind st.visible hm flags (at_.inside _ _ place_)
   cases ok_inj (run.symm.trans gone)
   rcases why.1 rfl with (h | ⟨h | h,_⟩) | h
   · rw [st.waits.1] at h; cases h
@@ -257,24 +257,25 @@ theorem one_more (s : Seated a us place) (free : a.base.order.skip_backward = fa
     exact ⟨[],rfl,rfl⟩
   | some n =>
     rw [e] at find
-    obtain ⟨F,inst,hidden,b,test,rest⟩ := find
+    obtain ⟨F,inst,hidden,b,own0,test,rest⟩ := find
+    have own1 : SeedNeeds.Unshared now_ n ∨ inst.call_once hidden () = ok false := own0.imp_left fun h => (at_.shared _ _ e).mp ((at0.shared _ _ e).mpr h)
     let q : Entry := ⟨n,none,⟨⟨1#u32,by scalar_tac⟩⟩,false,false,false,false,false,false,false,false⟩
-    obtain ⟨b0,test0,why0⟩ := DrainChoice.unmet_exact inst hidden (at0.bytes _ q e) plain
+    obtain ⟨b0,test0,why0⟩ := DrainChoice.unmet_exact inst hidden (at0.bytes _ q e) plain own0
     cases ok_inj (test0.symm.trans test)
-    obtain ⟨b1,test1,why1⟩ := DrainChoice.unmet_exact inst hidden (at_.bytes _ q e) plain
+    obtain ⟨b1,test1,why1⟩ := DrainChoice.unmet_exact inst hidden (at_.bytes _ q e) plain own1
     obtain ⟨k,p,pick,place_,_,_⟩ := at_.pick s e file
     have pick0 : t.pick n i = ok k := by rw [at0.steady _ _ _ _ e file,← at_.steady _ _ _ _ e file]; exact pick
     cases b1 with
     | false =>
       have served : Served (live ++ done) d := by by_contra h; cases why1.2 h
-      refine ⟨[],⟨F,inst,hidden,false,test1,?_⟩,?_⟩
+      refine ⟨[],⟨F,inst,hidden,false,own1,test1,?_⟩,?_⟩
       · rw [ite_eq_right (by decide)]
         exact ⟨rfl,fun many m c own_ => quiet served n e many m c own_⟩
       · cases b with
         | false => rw [ite_eq_right (by decide)] at rest; rw [rest.1]; rfl
         | true =>
           rw [ite_eq_left rfl] at rest
-          obtain ⟨l,r,_,rfl⟩ := rest
+          obtain ⟨r,_,rfl⟩ := rest
           have not_ := why0.1 rfl
           obtain ⟨o',mem,x,hx,ans⟩ := served
           have : o' ∈ done := (List.mem_append.1 mem).resolve_left fun h => not_ ⟨o',h,x,hx,ans⟩
@@ -285,13 +286,13 @@ theorem one_more (s : Seated a us place) (free : a.base.order.skip_backward = fa
       have not0 : ¬Served live d := fun ⟨o',m,x⟩ => not1 ⟨o',List.mem_append_left _ m,x⟩
       cases why0.2 not0
       rw [ite_eq_left rfl] at rest
-      obtain ⟨l,r,made,rfl⟩ := rest
-      rw [from_exact last l pick0 (by rw [same]; exact at_.inside _ p place_) (by rw [at0.order]; exact free)] at made
+      obtain ⟨r,made,rfl⟩ := rest
+      rw [from_exact last false pick0 (by rw [same]; exact at_.inside _ p place_) (by rw [at0.order]; exact free)] at made
       cases ok_inj made
       have unsup : ¬Supplied done d.ref.key := fun ⟨o',m,x,hx,ex⟩ => not1 ⟨o',List.mem_append_right _ m,x,hx,ex,.inl plain⟩
-      refine ⟨(if flags'.val[number k]? = some true then none else some (⟨n,some k,k,false,false,false,l,false,false,false,false⟩ : Entry)).toList.map (⟨o,d,·⟩),
-        ⟨F,inst,hidden,true,test1,?_⟩,?_⟩
-      · exact (ite_eq_left rfl).mpr ⟨l,_,from_exact flags' l pick (at_.inside _ p place_) (by rw [at_.order]; exact free),rfl⟩
+      refine ⟨(if flags'.val[number k]? = some true then none else some (⟨n,some k,k,false,false,false,false,false,false,false,false⟩ : Entry)).toList.map (⟨o,d,·⟩),
+        ⟨F,inst,hidden,true,own1,test1,?_⟩,?_⟩
+      · exact (ite_eq_left rfl).mpr ⟨_,from_exact flags' false pick (at_.inside _ p place_) (by rw [at_.order]; exact free),rfl⟩
       · by_cases on : flags'.val[number k]? = some true
         · rw [ite_eq_left on,ite_eq_left (more _ on)]; rfl
         · rw [ite_eq_right on]
@@ -589,7 +590,7 @@ theorem thin {t : Table} {live : List Object} {last : Slice Bool} (at_ : At a t 
 /-- What the references found are for. -/
 theorem found_slot (s : Seated a us place) (free : a.base.order.skip_backward = false) {t : Table} {live : List Object} {flags last : Slice Bool} (at0 : At a t live flags) (same : last.val.length = flags.val.length)
     {i : Std.Usize} {o : Object} (here : a.member i.val = some o) {ds : List Demand} {found : List Slot} (find : Appended a t last (fun _ => none) i o ds found) :
-    ∀ x ∈ found, a.entry x.demand.ref.key = some x.entry.entry ∧ x.demand ∈ ds ∧ x.entry.upgrade_common = false := by
+    ∀ x ∈ found, a.entry x.demand.ref.key = some x.entry.entry ∧ x.demand ∈ ds ∧ x.entry.upgrade_common = false ∧ x.entry.local = false := by
   induction find with
   | nil => intro x h; cases h
   | @cons d ds qs more one _ ih =>
@@ -600,19 +601,19 @@ theorem found_slot (s : Seated a us place) (free : a.base.order.skip_backward = 
       | none => rw [e] at one; subst one; cases h
       | some n =>
         rw [e] at one
-        obtain ⟨F,inst,hidden,b,_,rest⟩ := one
+        obtain ⟨F,inst,hidden,b,_,_,rest⟩ := one
         cases b with
         | false => rw [ite_eq_right (by decide)] at rest; rw [rest.1] at h; cases h
         | true =>
           rw [ite_eq_left rfl] at rest
-          obtain ⟨l,r,made,rfl⟩ := rest
+          obtain ⟨r,made,rfl⟩ := rest
           obtain ⟨k,p,pick,place_,_,_⟩ := at0.pick s e (at0.sub _ _ here)
-          rw [from_exact last l pick (by rw [same]; exact at0.inside _ p place_) (by rw [at0.order]; exact free)] at made
+          rw [from_exact last false pick (by rw [same]; exact at0.inside _ p place_) (by rw [at0.order]; exact free)] at made
           cases ok_inj made
           split at h
           · cases h
           · cases List.mem_singleton.1 h
-            exact ⟨e,by simp,rfl⟩
+            exact ⟨e,by simp,rfl,rfl⟩
     · obtain ⟨h1,h2,h3⟩ := ih x h
       exact ⟨h1,by simp [h2],h3⟩
 
@@ -620,9 +621,9 @@ section
 variable {M R : Type} (members : core.ops.function.Fn M Std.Usize (Option Member)) (m : M) (raise : Table → Member → Table → Prop)
 
 /-- A name that a loaded file defines has a definition in the table. -/
-theorem served_state {t : Table} {q : Entry} {live : List Object} {d : Demand} (records : SeedNeeds.Records t q live d.ref.key) (ordinary : d.upgrade = false) (kind : q.upgrade_common = false)
+theorem served_state {t : Table} {q : Entry} {live : List Object} {d : Demand} (records : SeedNeeds.Records t q live d.ref.key) (ordinary : d.upgrade = false) (kind : q.upgrade_common = false) (visible : q.local = false)
     (sup : Supplied live d.ref.key) : q.definition_state t ≠ ok .None := by
-  obtain ⟨regular,both⟩ := SeedNeeds.state_exact records
+  have both := (SeedNeeds.state_exact records).2
   have pos : 1 ≤ SeedNeeds.strongest live d.ref.key := by
     obtain ⟨o,mo,x,mx,key⟩ := sup
     have := (SeedNeeds.served_iff live d).1 ⟨o,mo,x,mx,key,.inl ordinary⟩
@@ -634,16 +635,11 @@ theorem served_state {t : Table} {q : Entry} {live : List Object} {d : Demand} (
     rcases this with h | h | h <;> rw [h] <;> simp [SeedNeeds.state]
   obtain ⟨e,member,fallback,upgrade,after,group,local_,early,blocked,expression,late⟩ := q
   cases kind
+  cases visible
   unfold bald_resolve_extract_queue.QueueEntry.definition_state
-  cases local_ with
-  | true =>
-    simp only [ite_true]
-    intro h
-    exact state_ (ok_inj (regular.symm.trans h))
-  | false =>
-    simp only [Bool.false_eq_true,ite_false]
-    intro h
-    exact state_ (ok_inj (both.symm.trans h))
+  simp only [Bool.false_eq_true,ite_false]
+  intro h
+  exact state_ (ok_inj (both.symm.trans h))
 
 open Classical in
 /-- `speculate` keeps what the serial drain adds, without the references to members that the segment loads. -/
@@ -672,7 +668,7 @@ theorem kept_exact (w : World (σ := σ) members m raise a us place) {t later : 
     refine congrArg₂ _ ?_ (ih finds (fun f h => inEvery f (by simp [h])) objs' loaded' fun x h => loads x (by simp [h]))
     rw [both,List.filter_map]
     refine congrArg _ (List.filter_congr fun s hs => ?_)
-    obtain ⟨entry,hard_,kind⟩ := found_slot w.seated w.free at0 same obj find s hs
+    obtain ⟨entry,hard_,kind,visible⟩ := found_slot w.seated w.free at0 same obj find s hs
     obtain ⟨u,hu,label_⟩ := ProviderPick.key_exact s.entry.entry
     simp only [Function.comp_apply,decide_not,Bool.not_eq_eq_eq_not,Bool.not_not]
     refine decide_eq_decide.2 ⟨?_,?_⟩
@@ -703,7 +699,7 @@ theorem kept_exact (w : World (σ := σ) members m raise a us place) {t later : 
           · obtain ⟨j,mj,hj⟩ := ih mp; exact ⟨j,by simp [mj],hj⟩
       obtain ⟨j,mj,hj⟩ := this
       refine ⟨u,hu,⟨_,inEvery found (by simp),_,List.mem_map_of_mem hs,hu,?_⟩,j,mj,(w.defs _ _ hj _ _ _ entry label_).2 provides⟩
-      exact served_state (at_.bytes _ s.entry entry) (w.plain _ ((w.seated.members _).2 ⟨_,obj⟩) _ (List.mem_filter.1 hard_).1) kind ⟨p,loaded' p mp,provides⟩
+      exact served_state (at_.bytes _ s.entry entry) (w.plain _ ((w.seated.members _).2 ⟨_,obj⟩) _ (List.mem_filter.1 hard_).1) kind visible ⟨p,loaded' p mp,provides⟩
 
 /-- What is assumed of a segment. No reference that loads a member leads back to an archive that GNU ld has passed. A reference of a loaded
 member to a name that is defined, at the start or by the segment up to that member, is quiet: otherwise the drain reports the name. -/
@@ -767,7 +763,7 @@ theorem batch_exact (w : World (σ := σ) members m raise a us place) {t later :
   -- The references that were read, as slots.
   obtain ⟨founds,foundAs,founds_⟩ : ∃ founds : List (List Slot), List.Forall₂ (fun (x : Std.Usize × Std.Usize) f => ∃ o, a.member x.2.val = some o ∧
       Appended a t flags' (fun _ => none) x.2 o (hard o) f) claimed founds ∧ found = founds.map fun f => f.map Slot.entry := by
-    clear * - finds loads w shadow
+    clear * - finds loads w shadow at0
     induction finds with
     | nil => exact ⟨[],.nil,rfl⟩
     | @cons x es out found one _ ih =>
@@ -783,7 +779,7 @@ theorem batch_exact (w : World (σ := σ) members m raise a us place) {t later :
         split <;> simp_all [Slice.len]; omega
       obtain ⟨ls,given,list⟩ := range_gives n (min row.1.val.length row.2.2.val.length) 0#usize (by rw [count]; simp)
       obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact (own := fun _ => none) names ServeStep.range given (reads ls (by rw [list,List.range_eq_range']; rfl))
-        (fun _ _ _ _ => PickNotes.unshadowed shadow) (fun _ _ _ _ _ _ _ h => by cases h) run
+        (fun _ _ _ _ => PickNotes.unshadowed shadow) (fun _ _ e h => (at0.shared _ e h).mp) (fun _ _ _ _ _ _ _ h => by cases h) run
       cases e
       refine ⟨new :: founds,.cons ⟨o,obj,adds⟩ h1,?_⟩
       rw [h2,all]; simp
@@ -830,7 +826,7 @@ theorem batch_exact (w : World (σ := σ) members m raise a us place) {t later :
       rcases h with served | ⟨i,mi,q,hq,provides⟩
       · refine .inl ⟨Bool,⟨fun b _ => ok b⟩,false,?_⟩
         obtain ⟨b,run,iff_⟩ := DrainChoice.unmet_exact (⟨fun b _ => ok b⟩ : core.ops.function.FnOnce Bool Unit Bool) false (at0.bytes _ (⟨n,none,⟨⟨1#u32,by scalar_tac⟩⟩,false,false,false,false,false,false,false,false⟩ : Entry) hn)
-          (w.plain _ ((w.seated.members _).2 ⟨_,obj⟩) d (List.mem_filter.1 md).1)
+          (w.plain _ ((w.seated.members _).2 ⟨_,obj⟩) d (List.mem_filter.1 md).1) (.inr rfl)
         cases b with
         | false => exact run
         | true => exact (iff_.1 rfl served).elim

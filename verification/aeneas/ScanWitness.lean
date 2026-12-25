@@ -219,6 +219,8 @@ theorem built (one two : Std.U8) : Built archives (table one two) where
   twins k e _ _ i j gi gj _ := by
     rcases (gives _ _).mp gi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases (gives _ _).mp gj with ⟨h, rfl⟩ | ⟨h, rfl⟩ <;> first | rfl | cases h
   order := rfl
+  shared k e he := by
+    refine iff_of_true (fun r s h => ?_) fun r s h => ?_ <;> rcases entries he with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [archives, table, vec, nameRef, pair] at h <;> omega
   steady _ e i _ _ _ := same_pick one two e i
 
 theorem distinct : Distinct archives := by
@@ -235,7 +237,7 @@ theorem starts_at : At archives (table 0#u8 0#u8) [user] (flags false false) whe
     all_goals
       unfold SeedNeeds.Records SeedNeeds.bytes
       rw [show SeedNeeds.label q = label q.entry from rfl, e]
-      refine ⟨by decide, ?_⟩
+      refine ⟨by decide, _, 0, ?_, Nat.max_eq_left (Nat.zero_le _)⟩
       simp [table, vec, label, nameRef, pair, SeedNeeds.strongest, user, object]
   inside i o h := by rcases members_ h with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [flags]
   flag i o h := by rcases members_ h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [flags, user, other, giver, object]
@@ -333,7 +335,7 @@ theorem plain_entry {k : Nat} {e : Name} (h : archives.entry k = some e) : sever
   · exact ⟨(single _ (.inr rfl) _).1, (single _ (.inr rfl) _).2.2.1⟩
 
 private theorem reads_row (n : Std.Usize) (z : n.val ≠ 0) (l : List Std.Usize) (h : l.map (·.val) = ScanAppend.rowsOf (row n z) none) :
-    AppendRows.Reads archives (row n z).1 (row n z).2.2 l [] := by
+    AppendRows.Reads archives (row n z).1 (row n z).2.1 (row n z).2.2 l [] := by
   have : ScanAppend.rowsOf (row n z) none = [0] := by simp [ScanAppend.rowsOf, row]
   rw [this] at h
   rcases l with - | ⟨r, - | ⟨r', l⟩⟩
@@ -713,7 +715,7 @@ theorem takes_turn (w : Waiting) (q : Slice SeedNeeds.Entry) (eq : q.val = [ask]
 theorem wants : ∃ i : Std.Usize, i.val = 2 ∧ ask.wanted (table 0#u8 0#u8) (flags false false) = ok (some i) := by
   have entry_ : archives.entry 1 = some ask.entry := rfl
   obtain ⟨res, run, some_, none_⟩ := DrainChoice.wanted_exact (e := ask) (live := [user]) (d := ⟨user, ⟨1, false⟩, false⟩) (m := mem 3#u32)
-    (starts_at.bytes 1 ask entry_) rfl rfl rfl rfl (flags false false) (by simp [flags, number, mem])
+    (starts_at.bytes 1 ask entry_) rfl rfl rfl rfl rfl (flags false false) (by simp [flags, number, mem])
   rcases some_ with rfl | ⟨i, rfl, ei⟩
   · have := none_.mp rfl
     rcases this with (h | ⟨h | h, -⟩) | h
@@ -752,20 +754,20 @@ theorem raises : raise (table 0#u8 0#u8) (row 4#usize) (table 3#u8 0#u8) := by
   rw [two] at ho hf
   cases ho
   have byte (k : Nat) (q : SeedNeeds.Entry) (h : archives.entry k = some q.entry) : SeedNeeds.strongest live k = 0 := by
-    obtain ⟨-, b⟩ := at_.bytes k q h
+    obtain ⟨-, r, s, b, most⟩ := at_.bytes k q h
     unfold SeedNeeds.bytes at b
     rcases entries h with ⟨rfl, e⟩ | ⟨rfl, e⟩
     all_goals
       rw [show SeedNeeds.label q = label q.entry from rfl, e] at b
       simp [table, vec, label, nameRef, pair] at b
-      exact b
+      omega
   refine { toBuilt := built _ _, bytes := fun k q h => ?_, inside := fun i o h => ?_, flag := fun i o h => ?_ }
   · have zero := byte k q h
     rcases entries h with ⟨rfl, e⟩ | ⟨rfl, e⟩
     all_goals
       unfold SeedNeeds.Records SeedNeeds.bytes
       rw [strongest_snoc, zero, show SeedNeeds.label q = label q.entry from rfl, e]
-      refine ⟨by decide, ?_⟩
+      refine ⟨by decide, _, 0, ?_, Nat.max_eq_left (Nat.zero_le _)⟩
       simp [table, vec, label, nameRef, pair, SeedNeeds.strongest, SeedNeeds.level, giver, object, define, Defn.weak]
   · rw [hf, List.length_set]; exact at_.inside i o h
   · rw [hf, List.mem_append, List.getElem?_set]
