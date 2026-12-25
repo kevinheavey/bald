@@ -208,7 +208,8 @@ def platforms : List Name := [`System.Platform.numBits,`Aeneas.Std.Usize.max,`Ae
 /-- Hypotheses that an example may keep, since Lean can neither prove nor refute them. A theorem that assumes nothing else counts as
 one without hypotheses. Each needs a reason here:
 - `Different` says that some types are not the same one, such as `Ehdr` and `Shdr`. They are declared separately, but Lean allows that two types with
-  equally many values are equal. The example needs it because its made-up `cast` reads bytes in a way that depends on the type. -/
+  equally many values are equal. The example needs it because its made-up `cast` reads bytes in a way that depends on the type.
+  Stream 121 replaces it after the next pin of Aeneas. -/
 def accepted : List Name := [`bald_dynamic.Different,`bald_input_parse.Sample.Different]
 
 /-- Whether values of this type carry proofs: then there may be none. -/
