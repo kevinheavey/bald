@@ -2,11 +2,10 @@
 use crate::context::{RelocationInfo, RelocationLayout};
 use anyhow::{Context, Result};
 use bald_elf_abi::Rela;
-use bald_elf_arch_dynamic::{dtv_bias, r_dtpmod, r_dtpoff, r_tlsdesc, r_tpoff64};
+use bald_elf_arch_dynamic::{r_dtpmod, r_dtpoff, r_tlsdesc, r_tpoff64};
 use bald_error::InternalErrorExt as _;
 use bald_got_key::{GotEntry, GotTarget};
 use bald_got_types::GotTable;
-use bald_got_types::words::{Base, Module, Variable, Word};
 use bald_input_types::GlobalId;
 use bald_layout_types::DynsymMap;
 use bald_parallel_write::image::ImageMut;
@@ -55,31 +54,7 @@ fn write_impl<const PLT: bool>(
     {
         return Ok(());
     }
-    let module = Module {
-        shared: layout.shared,
-        numbered: dynamic.loader
-            && bald_got_types::tls::own_module_dynamic(layout.arch, layout.lld, layout.shared, layout.pie),
-        start: layout.tls_base,
-        // Only stored words count from here.
-        thread: 0,
-        bias: dtv_bias(layout.arch),
-    };
-    let symbol_of = |target| {
-        bald_reloc::got_target_dynsym(target, layout.global_flags, dynamic.dynsym_map)
-            .map(|symbol| u64::from(symbol.get()) << 32)
-    };
-    let value_of = |target| bald_reloc::got_target_value(target, resolution, layout.values);
-    let variable = |target| match symbol_of(target) {
-        Some(symbol) => (symbol, Variable::Bound),
-        None => (0, Variable::Own(value_of(target))),
-    };
-    let [offset_kind, module_kind, block_kind] =
-        [r_tpoff64(layout.arch), r_dtpmod(layout.arch), r_dtpoff(layout.arch)].map(u64::from);
-    let kind = |base| match base {
-        Base::Thread => offset_kind,
-        Base::Module => module_kind,
-        Base::Block => block_kind,
-    };
+    let tls_base = layout.tls_base;
     for &(entry, got_offset) in &layout.got.entries {
         if PLT && !matches!(entry, GotEntry::TlsDesc(_)) {
             continue;
@@ -94,20 +69,31 @@ fn write_impl<const PLT: bool>(
                 };
                 // i386's negated slot adds this offset; other types subtract it.
                 let negated = matches!(entry, GotEntry::NegTpOff(_));
-                let kind = if negated { u64::from(bald_elf_types::R_386_TLS_TPOFF32) } else { kind(Base::Thread) };
-                let addend = |place: u64| {
-                    if negated { place.wrapping_neg() as i64 } else { (place as i64).wrapping_add(addend) }
-                };
-                // Each call has one kind of variable, so that no word is tested here.
-                match symbol_of(target) {
-                    Some(symbol) => {
-                        let word = module.thread_offset(Variable::Bound);
-                        put_offset(out, offset, layout, (address, symbol | kind), word, addend)?;
-                    }
-                    None => {
-                        let word = module.thread_offset(Variable::Own(value_of(target)));
-                        put_offset(out, offset, layout, (address, kind), word, addend)?;
-                    }
+                let relocation_type =
+                    if negated { u64::from(bald_elf_types::R_386_TLS_TPOFF32) } else { r_tpoff64(layout.arch) as u64 };
+                if let Some(symbol) = bald_reloc::got_target_dynsym(target, layout.global_flags, dynamic.dynsym_map) {
+                    layout.put(
+                        out,
+                        offset,
+                        Rela {
+                            r_offset: address,
+                            r_info: ((symbol.get() as u64) << 32) | relocation_type,
+                            r_addend: addend,
+                        },
+                    )?;
+                } else if layout.shared {
+                    layout.put(
+                        out,
+                        offset,
+                        Rela {
+                            r_offset: address,
+                            r_info: relocation_type,
+                            r_addend: (bald_reloc::got_target_value(target, resolution, layout.values)
+                                .wrapping_sub(tls_base) as i64)
+                                .wrapping_add(addend)
+                                .wrapping_mul(if negated { -1 } else { 1 }),
+                        },
+                    )?;
                 }
             }
             GotEntry::DtpOff(_) | GotEntry::DtpOffAt(..) => {
@@ -128,69 +114,68 @@ fn write_impl<const PLT: bool>(
                 }
             }
             GotEntry::TlsIndex(target) => {
-                let mut put = |symbol, words| put_index(out, offset, layout, kind, (address, symbol), words);
-                // Each call has one kind of variable, so that no word is tested here.
-                match symbol_of(target) {
-                    Some(symbol) => put(symbol, module.index(Variable::Bound))?,
-                    None => put(0, module.index(Variable::Own(value_of(target))))?,
+                let dtpmod = r_dtpmod(layout.arch) as u64;
+                if let Some(symbol) = bald_reloc::got_target_dynsym(target, layout.global_flags, dynamic.dynsym_map) {
+                    layout.put(
+                        out,
+                        offset,
+                        Rela { r_offset: address, r_info: ((symbol.get() as u64) << 32) | dtpmod, r_addend: 0 },
+                    )?;
+                    layout.put(
+                        out,
+                        offset,
+                        Rela {
+                            r_offset: address + layout.arch.got_entry_size(),
+                            r_info: ((symbol.get() as u64) << 32) | r_dtpoff(layout.arch) as u64,
+                            r_addend: 0,
+                        },
+                    )?;
+                } else if dynamic.loader
+                    && bald_got_types::tls::own_module_dynamic(layout.arch, layout.lld, layout.shared, layout.pie)
+                {
+                    // Only the module ID needs the loader; its offset is fixed.
+                    layout.put(out, offset, Rela { r_offset: address, r_info: dtpmod, r_addend: 0 })?;
                 }
             }
-            GotEntry::TlsLdIndex => {
-                if let Word::Loaded(base, place) = module.number() {
-                    layout.put(out, offset, Rela { r_offset: address, r_info: kind(base), r_addend: place as i64 })?;
-                }
+            GotEntry::TlsLdIndex
+                if !dynamic.loader
+                    || !bald_got_types::tls::own_module_dynamic(layout.arch, layout.lld, layout.shared, layout.pie) => {
             }
+            GotEntry::TlsLdIndex => layout.put(
+                out,
+                offset,
+                Rela { r_offset: address, r_info: r_dtpmod(layout.arch) as u64, r_addend: 0 },
+            )?,
             GotEntry::TlsDesc(target) | GotEntry::AuthTlsDesc(target) => {
                 if !PLT && matches!(entry, GotEntry::TlsDesc(_)) && dynamic.tlsdesc.is_some() {
                     continue;
                 }
-                let kind = if matches!(entry, GotEntry::AuthTlsDesc(_)) {
-                    bald_aarch64_pauth::R_AARCH64_AUTH_TLSDESC
-                } else {
-                    r_tlsdesc(layout.arch)
-                };
-                let (symbol, variable) = variable(target);
-                let r_info = symbol | u64::from(kind);
-                let r_addend = module.descriptor(variable) as i64;
-                layout.put(out, offset, Rela { r_offset: address, r_info, r_addend })?;
+                let (symbol, addend) =
+                    match bald_reloc::got_target_dynsym(target, layout.global_flags, dynamic.dynsym_map) {
+                        Some(symbol) => ((symbol.get() as u64) << 32, 0),
+                        None => (
+                            0,
+                            bald_reloc::got_target_value(target, resolution, layout.values).wrapping_sub(tls_base)
+                                as i64,
+                        ),
+                    };
+                layout.put(
+                    out,
+                    offset,
+                    Rela {
+                        r_offset: address,
+                        r_info: symbol
+                            | if matches!(entry, GotEntry::AuthTlsDesc(_)) {
+                                u64::from(bald_aarch64_pauth::R_AARCH64_AUTH_TLSDESC)
+                            } else {
+                                r_tlsdesc(layout.arch) as u64
+                            },
+                        r_addend: addend,
+                    },
+                )?;
             }
             GotEntry::Addr(_) | GotEntry::AddrAt(..) | GotEntry::AuthAddr(_) => {}
         }
-    }
-    Ok(())
-}
-
-/// The record for an offset from the thread pointer.
-#[inline(always)]
-fn put_offset(
-    out: &mut ImageMut<'_>,
-    offset: &mut usize,
-    layout: RelocationLayout<'_, '_>,
-    (r_offset, r_info): (u64, u64),
-    word: Word,
-    addend: impl Fn(u64) -> i64,
-) -> Result<()> {
-    let Word::Loaded(_, place) = word else { return Ok(()) };
-    layout.put(out, offset, Rela { r_offset, r_info, r_addend: addend(place) })
-}
-
-/// The records for a module and a place in its block.
-#[inline(always)]
-fn put_index(
-    out: &mut ImageMut<'_>,
-    offset: &mut usize,
-    layout: RelocationLayout<'_, '_>,
-    kind: impl Fn(Base) -> u64,
-    (address, symbol): (u64, u64),
-    [number, place]: [Word; 2],
-) -> Result<()> {
-    if let Word::Loaded(base, place) = number {
-        let r_info = symbol | kind(base);
-        layout.put(out, offset, Rela { r_offset: address, r_info, r_addend: place as i64 })?;
-    }
-    if let Word::Loaded(base, place) = place {
-        let r_offset = address + layout.arch.got_entry_size();
-        layout.put(out, offset, Rela { r_offset, r_info: symbol | kind(base), r_addend: place as i64 })?;
     }
     Ok(())
 }
