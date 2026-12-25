@@ -1,4 +1,5 @@
 import FrameServed
+import FrameThreads
 import FrameWrittenRun
 
 /-! The hypotheses of `FrameWrittenRun` can hold together: here is a link for which `write_run` writes a header and a frame description. -/
@@ -67,7 +68,7 @@ instance : Calls Modeled where
   function34 := fail .panic
   function35 := by intros; exact fail .panic
   function36 _ := ok true
-  function37 := by intros; exact fail .panic
+  function37 _ out _ := ok (.Ok none,out)
   function38 k at_ s a p z := do
     let r ← (down k).store at_ s a p z
     ok (r.map FrameRender.got)
@@ -75,7 +76,7 @@ instance : Calls Modeled where
   function40 := _root_.bald_output_eh_reloc.cie_pointer
   function41 := by intros; exact fail .panic
   function42 := fail .panic
-  function43 := fail .panic
+  function43 := ok 1#usize
   function44 := by intros; exact fail .panic
   function45 := by intros; exact fail .panic
   function46 := by intros; exact fail .panic
@@ -95,6 +96,9 @@ theorem linked : Stored Modeled where
   stored t k h := by
     unfold FrameFields.kinds at h
     split at h <;> cases h <;> exact fun _ _ _ _ => rfl
+
+/-- So can what `FrameThreads` assumes of the thread pool and of the comparison with an earlier output. -/
+theorem shared : FrameThreads.Shared Modeled := ⟨⟨_,rfl⟩,fun _ _ _ => .inl rfl⟩
 
 /-- The section that a compiler writes for one function: a header with `zR` and one frame description. -/
 def data : Slice Std.U8 := .from
@@ -263,4 +267,5 @@ theorem witness (clear : Bool) (out : Slice Std.U8) (size : out.val.length = 48)
   exact ⟨a,b 0 cie rfl,b 1 fde rfl⟩
 
 #print axioms witness
+#print axioms shared
 end FrameWrittenWitness

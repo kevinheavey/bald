@@ -48,14 +48,14 @@ theorem gathering : ∀ (xs : List (Parsed σ)) (ss : List InputSectionId) (all 
     n.val+(xs.map (·.1.val.length)).sum ≤ Std.Usize.max → kept.val.length+xs.length ≤ Std.Usize.max → unsorted.val.length+xs.length ≤ Std.Usize.max →
     ∃ g : Gathered, gather_loop (σ := σ) ⟨⟨all,i⟩,iter⟩ header input unsorted n kept = ok (.Ok g) ∧ g.kept.val = kept.val ++ xs.map keys ∧
       g.records.val = n.val+(xs.map (·.1.val.length)).sum ∧ g.header = last ∧
-      g.input.relative = input.relative ∧ g.input.opaque = input.opaque := by
+      g.input.relative = input.relative ∧ g.input.opaque = input.opaque ∧ ∀ s ∈ g.unsorted.val, s ∈ unsorted.val ∨ s ∈ ss := by
   intro xs
   induction xs with
   | nil =>
     intro ss all i iter header last input unsorted n kept at_ _ long _ folds _ _ _
     cases List.length_eq_zero_iff.mp long
     cases folds
-    refine ⟨⟨kept,n,unsorted,input,header⟩,LoopRounds.last ?_,by simp,by simp,rfl,rfl,rfl⟩
+    refine ⟨⟨kept,n,unsorted,input,header⟩,LoopRounds.last ?_,by simp,by simp,rfl,rfl,rfl,fun _ => .inl⟩
     simp only [gather_loop.body,core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next,LoopRounds.noItem _ _ at_,bind_ok,uncurry]
   | cons x xs ih =>
     intro ss all i iter header last input unsorted n kept at_ here long plain folds small room more
@@ -68,12 +68,13 @@ theorem gathering : ∀ (xs : List (Parsed σ)) (ss : List InputSectionId) (all 
       obtain ⟨b,c⟩ := plain _ List.mem_cons_self
       simp only at b c
       simp only [List.map_cons,List.sum_cons,List.length_cons] at small room more
-      obtain ⟨marked,marks,few⟩ : ∃ v, (if f.unsorted = true then alloc.vec.Vec.push unsorted s else ok unsorted) = ok v ∧ v.val.length ≤ unsorted.val.length+1 := by
+      obtain ⟨marked,marks,few,from_⟩ : ∃ v, (if f.unsorted = true then alloc.vec.Vec.push unsorted s else ok unsorted) = ok v ∧ v.val.length ≤ unsorted.val.length+1 ∧
+          ∀ y ∈ v.val, y ∈ unsorted.val ∨ y = s := by
         cases f.unsorted with
-        | false => exact ⟨unsorted,rfl,Nat.le_succ _⟩
+        | false => exact ⟨unsorted,rfl,Nat.le_succ _,fun _ => .inl⟩
         | true =>
           obtain ⟨v,run,is⟩ := Straight.result (alloc.vec.Vec.push_spec unsorted s (by omega))
-          exact ⟨v,run,by rw [is]; simp⟩
+          exact ⟨v,run,by rw [is]; simp,fun y h => by rw [is] at h; simpa using h⟩
       obtain ⟨m,add,wrap,sum⟩ := Straight.plusSize n (alloc.vec.Vec.len rs) (by simp; omega)
       obtain ⟨kept',push,is⟩ : ∃ v, alloc.vec.Vec.push kept (rs,ks) = ok v ∧ v.val = kept.val ++ [(rs,ks)] := by
         obtain ⟨v,run,is⟩ := Straight.result (alloc.vec.Vec.push_spec kept (rs,ks) (by omega))
@@ -81,9 +82,13 @@ theorem gathering : ∀ (xs : List (Parsed σ)) (ss : List InputSectionId) (all 
       cases folds with
       | @cons _ h _ _ _ one folds =>
         have sum : m.val = n.val+rs.val.length := by simpa using sum
-        obtain ⟨g,run,k,r,p,x,y⟩ := ih ss all (i+1) iter' h last ⟨input.unsorted,input.cfi || f.cfi,input.relative || f.relative,input.opaque || f.opaque,input.empty_target || f.empty_target⟩
+        obtain ⟨g,run,k,r,p,x,y,z⟩ := ih ss all (i+1) iter' h last ⟨input.unsorted,input.cfi || f.cfi,input.relative || f.relative,input.opaque || f.opaque,input.empty_target || f.empty_target⟩
           marked m kept' rest here' (by simpa using long) (fun x mem => plain x (List.mem_cons_of_mem _ mem)) folds (by omega) (by rw [is]; simp; omega) (by omega)
-        refine ⟨g,(LoopRounds.more ?_).trans run,by rw [k,is]; simp [keys],by rw [r,sum]; simp; omega,p,by rw [x]; simp [b],by rw [y]; simp [c]⟩
+        refine ⟨g,(LoopRounds.more ?_).trans run,by rw [k,is]; simp [keys],by rw [r,sum]; simp; omega,p,by rw [x]; simp [b],by rw [y]; simp [c],fun u h => ?_⟩
+        rotate_left
+        · rcases z u h with h | h
+          · exact (from_ u h).imp_right fun e => by simp [e]
+          · exact .inr (List.mem_cons_of_mem _ h)
         have pure_ {α : Type} (x : α) : lift x = ok x := rfl
         have both := And.intro (And.intro add wrap) @pure_
         simp only [gather_loop.body,core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next,step,step',bind_ok,uncurry,
@@ -150,12 +155,13 @@ def Sized (files : Slice bald_input_types.ObjectFile) (sections : List InputSect
   size' = size ∨ size.val = 0 ∧ size'.val = 4 ∧ ∃ s ∈ sections, Ends (σ := σ) files s
 
 /-- The functions of other crates that `collect_with_policy` calls once it has the records are the shipped ones: one joins lists,
-and the others print. The one that warns of records behind an end mark is Bald's own, and only has to return. -/
+and the others print. The one that warns of records behind an end mark is Bald's own, and only has to
+return. It panics for a section that is not in the files. -/
 structure Linked (σ : Type) [Foreign σ] [Calls σ] : Prop where
   flatten : ∀ {T : Type} par (parts : alloc.vec.Vec (alloc.vec.Vec T)), (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max →
     ∃ v, bald_parallel_write.par_flatten (σ := σ) par parts = ok v ∧ v.val = (parts.val.map (·.val)).flatten
   warn : ∀ d a, bald_args_diagnostics.Diagnostics.warn (σ := σ) d a = ok ()
-  hidden : ∀ d files sections, warn_about_hidden_records (σ := σ) d files sections = ok ()
+  hidden : ∀ d files (sections : Slice InputSectionId), (∀ s ∈ sections.val, There (σ := σ) files s) → warn_about_hidden_records (σ := σ) d files sections = ok ()
 
 /-- The plan of the header leaves the records alone. -/
 theorem plans (linked : Linked σ) (d : bald_args_diagnostics.Diagnostics) (eh : bald_layout_script_types.EhFrames) (b : bald_eh_frame_policy.HeaderPlanBuilder) :
@@ -481,7 +487,7 @@ theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_co
   obtain ⟨all,collects,vals⟩ := ParLaws.collect_ok (ParLaws.gives_map
     (collect_with_policy.closure.Insts.CoreOpsFunctionFnTupleShared5InputSectionIdResultTupleVecRecVecCieKeyFoundOptionBoxTrackerError (σ := σ))
     (p.header && !p.lld,d,files,resolution,placements,p) (ParLaws.gives_iter par sections.deref) runs) (by rw [← are.length_eq]; exact sections.deref.property)
-  obtain ⟨g,gathers,k,n,l,x,y⟩ := gathering (σ := σ) xs sections.val sections.deref 0 all header last ⟨false,false,false,false,false⟩ (.new _) 0#usize
+  obtain ⟨g,gathers,k,n,l,x,y,z⟩ := gathering (σ := σ) xs sections.val sections.deref 0 all header last ⟨false,false,false,false,false⟩ (.new _) 0#usize
     (.with_capacity Keys all.len) (by simp [here]) (by rw [vals,results]) parsed.length_eq (fun x m => by
       obtain ⟨i,h,rfl⟩ := List.getElem_of_mem m
       exact ((List.forall₂_iff_get.mp parsed).2 i (by rw [parsed.length_eq]; exact h) h).2) joins (by simp; scalar_tac) (by
@@ -511,8 +517,9 @@ theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_co
   unfold collect_with_policy
   simp only [inputs,bind_ok,track,bald_par.Par.iter,rayon.iter.IntoParallelRefIterator.Blanket,SharedDataVec.Insts.RayonIterIntoParallelIteratorIterSharedDataT,
     rayon.iter.ParallelIterator.map.default,slice,collects,gather_,core.result.Result.Insts.CoreOpsTry.branch,production,choice,is]
+  have hidden := linked.hidden d files g.unsorted.deref fun s h => there s ((z s (by simpa [alloc.vec.Vec.deref] using h)).resolve_left (by simp))
   unfold collector at made
-  split at made <;> rename_i many <;> simp [many,made,describes,uncurry,empty,linked.hidden]
+  split at made <;> rename_i many <;> simp [many,made,describes,uncurry,empty,hidden]
 
 #print axioms gathering
 #print axioms inputs

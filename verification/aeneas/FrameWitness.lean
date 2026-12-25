@@ -93,7 +93,7 @@ instance : Calls Modeled where
 theorem section_linked : FrameSection.Linked Modeled := ⟨fun _ _ _ _ _ _ _ _ => rfl,rfl,fun _ => rfl⟩
 
 theorem output_linked : FrameOutput.Linked Modeled :=
-  ⟨fun _ parts h => ⟨.from _ h,dite_eq_left h,by simp⟩,fun _ _ => rfl,fun _ _ _ => rfl⟩
+  ⟨fun _ parts h => ⟨.from _ h,dite_eq_left h,by simp⟩,fun _ _ => rfl,fun _ _ _ _ => rfl⟩
 
 theorem back_records {K : Type} (k : alloc.vec.Vec _root_.bald_eh_frame_collect.Rec × alloc.vec.Vec K) : back (FrameSection.records k.1,k.2) = k := by
   refine Prod.ext ((alloc.vec.Vec.eq_iff _ _).mpr ?_) rfl
