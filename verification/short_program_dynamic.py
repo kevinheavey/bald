@@ -1049,6 +1049,18 @@ def part_faults(test, d):
     single = [k for k in test.linkers if k in ("bfd", "bald")]
     refuse(test, links.make("unique", "gcc", "-shared", "other.o", "-Wl,-z,nounique,-z,unique", linkers=single), unique, alone)
     links.make("shared-again", "gcc", "-shared", "other.o", "-Wl,-z,unique,-z,nounique", linkers=single)
+    # Entries that nothing uses, from an object that the checked command doesn't have. glibc looks for their names all the same.
+    (d / "leftover.c").write_text("""extern int aligned __attribute__((weak)), gone __attribute__((weak));
+      __attribute__((visibility("hidden"))) int *left[] = {&aligned, &gone};\n""")
+    links.compile("leftover.o", "leftover.c", "-fPIC")
+    def leftover(path):
+        x = Dynamic(path)
+        aligned, gone = (x.symbol(x.names.index(n)) for n in ("aligned", "gone"))
+        strong = lambda p: (p+4, bytes([0x10 | x.b[p+4] & 15]))
+        yield "a version that the library has for other names", x.change(strong(aligned), (aligned, x.b[x.symbol(x.names.index("plain")):][:4]))
+        yield "a name that only the file insists on", x.change(strong(gone))
+    made = links.make("leftover", "gcc", "-shared", "other.o", "leftover.o", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"])
+    refuse(test, {k: (path, [w for w in words if w != "leftover.o"]) for k, (path, words) in made.items()}, leftover, alone)
     print("refused by one clause alone:", ", ".join(sorted(alone)))
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 

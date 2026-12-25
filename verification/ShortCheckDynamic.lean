@@ -318,10 +318,8 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
   let needed := neededNames b
   let all := t.libraries.toList.map (·.1.needed)
   let paths := if c.paths.isEmpty then none else some ([58].intercalate c.paths)
-  -- For each request that the inputs give a reason for, whether one of them insists on it.
-  let reasons : HashMap (Name × Option Version) Bool := t.strong.fold (fun out n strong =>
-    let firm := (strong || c.asked.contains n) && (t.supplied.contains n || t.own.globals.contains n || c.shared && !c.settings.contains "defs")
-    ((t.asked [] n).toList ++ ((t.shown n).map ((splitName n).1,·.1)).toList).foldl (fun out q => out.insert q (out.getD q false || firm)) out) {}
+  -- The names on which an object or the command insists, without their versions.
+  let firm : HashMap Name Unit := t.strong.fold (fun out n strong => if strong then out.insert (splitName n).1 () else out) (HashMap.ofList (c.asked.map fun n => ((splitName n).1,())))
   [("requests.loader",test (c.shared || ((headers b).find? (·.kind == 3)).any fun h => some (text b h.offset) == c.loader && h.stored == (text b h.offset).length+1) "the loader of the program"),
    ("requests.located",test (c.shared || (headers b).all (fun h => h.kind != 6 || stored b h.address == num b 32 8) &&
       (num b 16 2 != 3 || (headers b).any (·.kind == 6))) "PT_PHDR"),
@@ -332,7 +330,9 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
       for e in r.entries do
         let y := r.row e.symbol
         if e.symbol == 0 || e.kind == 5 then continue
-        test ((y.visibility == 0 || y.place != 0) && (reasons[(y.name,y.version)]?).any (y.bind == 2 || ·)) s!"no reason to ask for {show_ y.name}"),
+        test (if y.place != 0 then r.tables.any fun t => (t[y.name]?).any (·.contains e.symbol) else
+          y.visibility == 0 && (y.bind == 2 || firm.contains y.name && ((t.source y).isSome || c.shared && !c.settings.contains "defs" && y.version.isNone)))
+          s!"no reason to ask for {show_ y.name}"),
    ("requests.versions",do
       for v in versions b do if let some lib := v.library then
         test (v.flags &&& 2 == 2 || t.libraries.any fun (o,_) => o.needed == lib && (versions o.bytes).any fun w => w.library.isNone && w.version == v.version)

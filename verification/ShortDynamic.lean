@@ -454,13 +454,12 @@ structure Requests (w : Decisions) : Prop where
   /-- DT_SONAME, and DT_RUNPATH or DT_RPATH. -/
   named : (tag b 14).map (string b) = c.soname ∧ let paths := if c.paths = [] then none else some ([58].intercalate c.paths)
     (tag b 29).map (string b) = (if c.oldPaths then none else paths) ∧ (tag b 15).map (string b) = if c.oldPaths then paths else none
-  /-- The loader looks for no other names and versions than the inputs do. It only insists on one if an input or `-u` does. If no library of the command has it,
-  the program that loads this library has to. -/
+  /-- The loader has to find each name that it insists on: in this file, in a library of the command, or, if this is a library, in the program that loads it.
+  An object or `-u` insists on that name, too. -/
   names : ∀ e ∈ entries b, let r := nameRow b e.symbol
-    e.symbol = 0 ∨ e.kind = 5 ∨ (r.visibility = 0 ∨ r.place ≠ 0) ∧ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧
-      -- It can also ask for a name that others find in it.
-      (asked x c [] s.name = some (r.name,r.version) ∨ (offers x c s.name).map ((splitName s.name).1,·.1) = some (r.name,r.version)) ∧
-      (r.bind = 2 ∨ (s.bind ≠ 2 ∨ s.name ∈ c.asked) ∧ ((supplied x s.name).isSome = true ∨ (ownDefinition x s.name).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings))
+    e.symbol = 0 ∨ e.kind = 5 ∨ r.place ≠ 0 ∧ (∃ t ∈ tables b, e.symbol ∈ t r.name) ∨ r.place = 0 ∧ r.visibility = 0 ∧ (r.bind = 2 ∨
+      (∃ n, (splitName n).1 = r.name ∧ (n ∈ c.asked ∨ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.name = n ∧ s.bind ≠ 0 ∧ s.bind ≠ 2)) ∧
+      ((supplied x (r.version.elim r.name fun v => versioned r.name v.2)).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings ∧ r.version = none))
   /-- The loader follows the records of versions until one has no next. That is the last one by their number too. The format of all records is number 1. -/
   records : (∀ p ∈ versionTable b 0x6ffffffe 12 ++ versionTable b 0x6ffffffc 16, numberAt b p 2 = 1) ∧ let last := fun (next : Nat) (ps : List Nat) => ∀ p ∈ ps.getLast?, numberAt b (p+next) 4 = 0
     last 12 (versionTable b 0x6ffffffe 12) ∧ last 16 (versionTable b 0x6ffffffc 16) ∧ ∀ p ∈ versionTable b 0x6ffffffe 12, last 12 (neededBy b p)
