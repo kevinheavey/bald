@@ -494,8 +494,9 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
 * What the driver does between these functions. [GcDrives.sound](../verification/aeneas/GcDriven.lean) proves claim 82 for the links that `Aside`
   doesn't leave out, if the driver does what `GcDriven` lists. This is one list for a whole link: which files, tables, groups and roots the
   functions get, and that the marks are the least set that `marking_exact` describes. [driven](../verification/aeneas/GcDrivenWitness.lean) proves
-  the whole list for one object of 696 bytes with three loaded sections, so its parts fit together. That example has no marker, group, unwind record or
-  kept metadata, and doesn't show that the reference links the object.
+  the whole list for one object of 696 bytes with three loaded sections, so its parts fit together. The Lean linker reads this object, and Bald's tables agree with it
+  (`Linking`), so `GcDriven.marking` (`marked`) and `Graphed.uses` (`follows`) apply to it. The example has no marker, group, unwind record or kept
+  metadata, and no command: that a command links the object isn't proved. So `live_sound`, `GcDrives.marks` and `GcDrives.sound` have no example yet.
   `GcDriven` leaves out some odd links: those where a marker selects a section with `SHF_EXCLUDE`, where a loaded section
   with `SHF_LINK_ORDER` describes one that isn't loaded (the reference refuses this only for a section with contents), or where a symbol
   has `SHN_XINDEX` and 0 as its extended number. The theorems that `GcDriven.marking` joins:
