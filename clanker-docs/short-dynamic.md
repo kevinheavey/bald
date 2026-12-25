@@ -36,6 +36,7 @@ It reaches 1,530 lines of code and 496 of comments, static programs included.
 - [ShortNamedProofs](../verification/ShortNamedProofs.lean): the file asks the loader for the name and version of the library's definition (`requested_library`).
 - [ShortInsistProofs](../verification/ShortInsistProofs.lean): where the Lean linker takes a name for one that has to exist, a symbol of an object insists on it, or the command (`firm_from`).
   A name and version that the detailed description finds in a library, the short one finds, too (`given_supplied`).
+- [ShortSeenProofs](../verification/ShortSeenProofs.lean): both give a name the same visibility, the strictest one that any object asks for (`seen_same`).
 
 Still open are the clause `names` as a whole, the exported names as a whole, copies, and the step from there to `runs`.
 

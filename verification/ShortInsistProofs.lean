@@ -12,6 +12,8 @@ open CoreLink (letters)
 structure SameObjects (x : Inputs) (ch : Choosing) : Prop where
   size : ch.files.size = (plainObjects x).size
   same : ∀ f < (plainObjects x).size, SameObject (plainObjects x)[f]! ch.files[f]!
+  /-- Each file has its place in the order of the command. -/
+  listed : ∀ f < ch.files.size, SystemLink.Loaded.object f ∈ ch.order
 
 /-- An object insists on the name: it can't do without it. -/
 def Needs (x : Inputs) (n : Name) : Prop := ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.name = n ∧ s.bind ≠ 0 ∧ s.bind ≠ 2
@@ -38,7 +40,7 @@ theorem ordered_file {base : CoreLink.Summary SystemLink.Claim} {needs : List Co
       obtain ⟨k,here,_⟩ := entered
       rw [here] at at_; cases at_
 
-private theorem plain_names {n : String} (plain : n.splitOn "@" = [n]) : referenceName n = n ∧ (definedNames n).headD n = n := by
+theorem plain_names {n : String} (plain : n.splitOn "@" = [n]) : referenceName n = n ∧ (definedNames n).headD n = n := by
   unfold referenceName SystemLink.splitVersion definedNames
   rw [plain]
   exact ⟨rfl,rfl⟩
@@ -86,7 +88,7 @@ theorem firm_from {o : Options} {inputs : List SystemLink.Input} {fate : SystemL
   unfold SystemLink.Global.firm at firm
   rcases Bool.or_eq_true_iff.mp firm with strong | excused
   · obtain ⟨m,mem,name,strong⟩ := settled.strong strong
-    rcases strong_note.mp ⟨m,(marks m strong).mp mem,name,strong⟩ with root | ⟨f,i,there,insists⟩
+    rcases strong_note.mp ⟨m,(marks m fun e => by rw [e] at strong; cases strong).mp mem,name,strong⟩ with root | ⟨f,i,there,insists⟩
     · exact .inl root
     · exact .inr (needs_from same (ordered_file chosen.history there.file) there storage insists)
   · rcases settled.excused excused with no | no
