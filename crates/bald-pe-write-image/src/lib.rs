@@ -14,6 +14,10 @@ use rayon::prelude::*;
 use bald_pe_image_layout::symbols::ImportAddresses;
 use bald_pe_image_section_layout::ImageLayout;
 
+/// An image of this size or more with room for patches is built in memory of
+/// its own, where the room's untouched pages take none.
+const SPARSE_MIN: usize = 64 << 20;
+
 pub fn build(
     par: &bald_par::Par,
     prepared: &Prepared<'_>,
@@ -30,7 +34,14 @@ pub fn build(
     let room = file_size + file_size / 32 + (64 << 10) + extra_room;
     let mut file = match target.and_then(|target| target(par, file_size, room)) {
         Some(file) => file,
-        None => bald_pe_image_buf::ImageBuf::heap(bald_zeroed::bytes(par, file_size, room)),
+        None => {
+            // Elsewhere the allocator may back a large buffer with huge pages.
+            let sparse = cfg!(all(target_os = "linux", target_arch = "x86_64"))
+                && file_size >= SPARSE_MIN
+                && !prepared.reserves.is_empty();
+            (sparse.then(|| bald_pe_image_buf::ImageBuf::sparse(file_size, room)).flatten())
+                .unwrap_or_else(|| bald_pe_image_buf::ImageBuf::heap(bald_zeroed::bytes(par, file_size, room)))
+        }
     };
     fill_code_padding(par, &mut file, prepared)?;
     write_list_sentinels(&mut file, prepared)?;

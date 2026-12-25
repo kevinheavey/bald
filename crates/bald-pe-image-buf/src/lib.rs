@@ -59,6 +59,8 @@ enum Storage {
     /// A fresh file's mapping of `map.len()` bytes, of which `len` are the
     /// image; the rest is reserved room, never touched until the image grows.
     Mapped { map: memmap2::MmapMut, len: usize, file: std::fs::File },
+    /// Memory mapped for this image alone, as large as its room.
+    Sparse { map: memmap2::MmapMut, len: usize },
 }
 
 impl ImageBuf {
@@ -80,10 +82,17 @@ impl ImageBuf {
         Some(ImageBuf { storage: Storage::Mapped { map, len, file } })
     }
 
+    /// `len` zero bytes with room to grow to `capacity`, of which only the
+    /// pages written to take memory. None if they cannot be mapped.
+    pub fn sparse(len: usize, capacity: usize) -> Option<Self> {
+        let map = memmap2::MmapMut::map_anon(capacity.max(len).max(1)).ok()?;
+        Some(ImageBuf { storage: Storage::Sparse { map, len } })
+    }
+
     pub fn len(&self) -> usize {
         match &self.storage {
             Storage::Heap(bytes, _) => bytes.len(),
-            Storage::Mapped { len, .. } => *len,
+            Storage::Mapped { len, .. } | Storage::Sparse { len, .. } => *len,
         }
     }
 
@@ -94,7 +103,7 @@ impl ImageBuf {
     pub fn truncate(&mut self, new_len: usize) {
         match &mut self.storage {
             Storage::Heap(bytes, _) => bytes.truncate(new_len),
-            Storage::Mapped { len, .. } => *len = (*len).min(new_len),
+            Storage::Mapped { len, .. } | Storage::Sparse { len, .. } => *len = (*len).min(new_len),
         }
     }
 
@@ -140,13 +149,16 @@ impl ImageBuf {
     fn grow_to(&mut self, new_len: usize) {
         match &mut self.storage {
             Storage::Heap(bytes, _) => bytes.resize(new_len, 0),
-            Storage::Mapped { map, len, .. } if new_len <= map.len() => *len = new_len,
-            Storage::Mapped { map, len, file } => {
+            Storage::Mapped { map, len, .. } | Storage::Sparse { map, len } if new_len <= map.len() => *len = new_len,
+            Storage::Mapped { map, len, .. } | Storage::Sparse { map, len } => {
                 let mut bytes = Vec::with_capacity(new_len);
                 bytes.extend_from_slice(&map[..*len]);
                 bytes.resize(new_len, 0);
                 // The heap image is written over the file when published.
-                let file = file.try_clone().ok();
+                let file = match &self.storage {
+                    Storage::Mapped { file, .. } => file.try_clone().ok(),
+                    Storage::Heap(..) | Storage::Sparse { .. } => None,
+                };
                 self.storage = Storage::Heap(bytes, file);
             }
         }
@@ -169,10 +181,12 @@ impl ImageBuf {
             // Retain the image bytes for the caller, then release the view.
             self.storage = Storage::Heap(map[..*len].to_vec(), Some(file.try_clone()?));
         }
+        let bytes: &[u8] = self;
         let file = match &self.storage {
             Storage::Mapped { file, .. } => file,
-            Storage::Heap(bytes, own) => {
-                let Some(mut file) = own.as_ref().or(fallback) else { return Ok(false) };
+            Storage::Heap(..) | Storage::Sparse { .. } => {
+                let own = if let Storage::Heap(_, own) = &self.storage { own.as_ref() } else { None };
+                let Some(mut file) = own.or(fallback) else { return Ok(false) };
                 if !already_in_file {
                     file.rewind()?;
                     file.write_all(bytes)?;
@@ -200,7 +214,7 @@ impl Deref for ImageBuf {
     fn deref(&self) -> &[u8] {
         match &self.storage {
             Storage::Heap(bytes, _) => bytes,
-            Storage::Mapped { map, len, .. } => &map[..*len],
+            Storage::Mapped { map, len, .. } | Storage::Sparse { map, len } => &map[..*len],
         }
     }
 }
@@ -209,7 +223,7 @@ impl DerefMut for ImageBuf {
     fn deref_mut(&mut self) -> &mut [u8] {
         match &mut self.storage {
             Storage::Heap(bytes, _) => bytes,
-            Storage::Mapped { map, len, .. } => &mut map[..*len],
+            Storage::Mapped { map, len, .. } | Storage::Sparse { map, len } => &mut map[..*len],
         }
     }
 }
@@ -224,7 +238,8 @@ mod tests {
         let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&dir).unwrap();
         let mut mapped = ImageBuf::mapped(file, 8, 64).unwrap();
         let mut heap = ImageBuf::heap(vec![0; 8]);
-        for buf in [&mut mapped, &mut heap] {
+        let mut sparse = ImageBuf::sparse(8, 64).unwrap();
+        for buf in [&mut mapped, &mut heap, &mut sparse] {
             buf[2] = 7;
             buf.extend_from_slice(b"abc");
             buf.truncate(9);
@@ -235,6 +250,7 @@ mod tests {
         assert!(mapped.publish_to(None).unwrap(), "and is written into its own file");
         assert_eq!(std::fs::read(&dir).unwrap(), &*heap);
         assert_eq!(&*mapped, &*heap);
+        assert_eq!(&*sparse, &*heap);
         assert_eq!(mapped.len(), 72);
         let mut within = ImageBuf::mapped(std::fs::File::create(&dir).unwrap(), 4, 16);
         assert!(within.is_none(), "a write-only file cannot be mapped");
