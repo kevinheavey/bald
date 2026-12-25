@@ -130,7 +130,7 @@ fn transported_native_options_reach_the_driver_validator() {
         let mut words: Vec<_> = text.iter().map(String::as_str).collect();
         let mut state = bald_args_state::ParseState::default();
         state.input.native_argv = bald_native_argv::Parse::prepare(&mut words);
-        let result = super::native_option(driver, words[0], &mut state);
+        let result = bald_args_parse_b::native::option(driver, words[0], &mut state);
         state.input.native_argv.finish().unwrap();
         result.map(|()| state.input.lib_dirs)
     };

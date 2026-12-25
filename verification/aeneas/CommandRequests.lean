@@ -19,7 +19,22 @@ def answered : Request → State → State
   | .KeepExported, s => s.loading ({· with keepExported := true})
   | .WholePages true, s => if s.job.loading.magic == .nmagic then s.packed .demand else s
   | .WholePages false, s => if s.job.loading.magic == .omagic || s.job.options.flavor != some .lld then s.packed .demand else s
+  | .NoPackage, s => s.described none ""
   | .Hint _, s => s
+
+/-- LLD has no `--package-metadata` without a text. -/
+def demanded : Request → State → LinkObjects.ResultOf State
+  | .NoPackage, s => if s.job.options.flavor == some .lld then invalid "--package-metadata needs =JSON in the same word"
+    else pure (answered .NoPackage s)
+  | o, s => pure (answered o s)
+
+theorem demanded_ok {o : Request} {s t : State} (h : demanded o s = .ok t) : t = answered o s := by
+  cases o with
+  | NoPackage =>
+    simp only [demanded] at h
+    split at h <;> cases h
+    rfl
+  | _ => cases h; rfl
 
 theorem whole_pages (nmagic : Bool) (s : State) : answered (.WholePages nmagic) s = s ∨ answered (.WholePages nmagic) s = s.packed .demand := by
   cases nmagic
@@ -32,7 +47,7 @@ local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_swi
 set_option maxHeartbeats 4000000 in
 theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String), parse s (r.1::rest) = parse (noted s n) rest := by
   simp only [hints,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
-  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · long "Qy"
   · long "flto"
   · long "no-android-memtag-note"
@@ -136,16 +151,23 @@ theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String)
   · long "no-threads"
   · long "no-color-diagnostics"
   · long "force-exe-suffix"
+  · exact ⟨_,fun _ _ => read_short_switch (w := "-v") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
+  · long "stats"
+  · long "sort-common"
+  · long "sort_common"
+  · long "incremental"
+  · long "no-incremental"
 
 theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
-    ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (answered o (noted s n)) rest := by
+    ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = demanded o (noted s n) >>= (parse · rest) := by
   rcases List.mem_append.mp h with h | h
   rotate_left
   · obtain ⟨r,row,e⟩ := List.mem_map.mp h
     cases e
-    exact read_hint r row
+    obtain ⟨n,read⟩ := read_hint r row
+    exact ⟨n,fun s rest => (read s rest).trans rfl⟩
   simp only [demands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · exact ⟨_,fun _ _ => read_short_switch (w := "-w") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · long "no-warnings"
   · long "fatal-warnings"
@@ -156,6 +178,13 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
   · long "gc-keep-exported"
   · long "no-nmagic"
   · long "no-omagic"
+  · refine ⟨"package-metadata",fun s rest => (read_switch (n := "package-metadata") rest (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) rfl).trans ?_⟩
+    change ((do
+      if (noted s "package-metadata").job.options.flavor == some .lld then invalid "--package-metadata needs =JSON in the same word"
+      return (noted s "package-metadata").described none "" : LinkObjects.ResultOf State) >>= _) = _
+    simp only [demanded]
+    cases (noted s "package-metadata").job.options.flavor == some LinkObjects.Flavor.lld <;> rfl
 
 /-- A byte that a name after `--defsym` can have. -/
 def letter (b : Nat) : Bool := (97 ≤ b && b ≤ 122) || (65 ≤ b && b ≤ 90) || (48 ≤ b && b ≤ 57) || b == 95 || b == 46 || b == 36
@@ -267,7 +296,7 @@ theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
       ∀ k, Spare b k → Spare {b with input, common, layout, link, optimization} k := by
   have old := h.more
   rcases x with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | on | _ | _ | _ | _ | _ |
-    ⟨on,policy⟩ | _ | _ | _ | _ | _ | _ | _ | _ | _
+    ⟨on,policy⟩ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _
   case WarnTextRelocations =>
     have same (z) : Carries s {b with link := {b.link with
           z := {b.link.z with flags := {b.link.z.flags with notext := z}}, reports := {b.link.reports with text_relocations := some on}}} ∧
@@ -287,6 +316,8 @@ theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
       ⟨h.inputs.argv,h.inputs.settings,⟨rfl,h.inputs.plain.2⟩,h.inputs.saved,h.inputs.coff,h.inputs.lib,
         h.inputs.matched,h.inputs.depth,h.inputs.items⟩
       ⟨h.elf.1,h.elf.2.1,h.elf.2.2⟩ h.kind h.output h.entry h.dirs h.forced h.gc h.header h.finish h.switches h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+  case Incremental =>
+    exact ⟨_,_,_,_,_,go (m := bald_args_state.ElfLinkState.set_incremental _ _) rfl rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   all_goals exact ⟨_,_,_,_,_,rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
 
 set_option maxHeartbeats 1000000 in
@@ -349,6 +380,9 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
     refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
     more old
     rfl
+  | NoPackage =>
+    exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [answered,State.described,State.finishing,State.link,h.finish]; rfl) h.loader (kept% old),
+      ⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
   | WholePages nmagic =>
     have still (magic nmagic') : Carries s {b with layout := {b.layout with args := {b.layout.args with magic}, lld_nmagic := nmagic'}} ∧
         Carries (s.packed .demand) {b with layout := {b.layout with args := {b.layout.args with magic}, lld_nmagic := nmagic'}} :=

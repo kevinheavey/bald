@@ -1415,10 +1415,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
-- Cover the rest of the options. Of 459 names that Bald accepts for ELF in GNU mode on x86-64, 239 are proved and 9 are not.
-  [A table](claim-stages.md#arguments) has the other 211, which are outside the claim, and says which of these matter. LLD mode is not covered. Left are:
-  - names that Bald and the reference both take: `-R`, `--just-symbols`, `-b`, `-F`, `-v`, `--version`,
-    `--stats` and `--[no-]incremental`, some of which a relink leaves out of its hash;
+- Cover the rest of the options. Of 459 names that Bald accepts for ELF in GNU mode on x86-64, 249 are proved.
+  [A table](claim-stages.md#arguments) has the other 210, which are outside the claim, and says which of these matter. LLD mode is not covered. Left are:
   - some values: `--defsym` with a symbol or an expression, `--exclude-libs` with a list, `--build-id=uuid`, an empty `-soname`,
     `i386:x86-64` and `elf` for `--format` and `--oformat`, `-z start-stop-visibility=hidden` and `-plugin-opt=jobs=N`;
   - an interpreter named by `-I PATH`: after a leading `-static`, GNU ld still refuses shared libraries then, but not with
@@ -1434,13 +1432,14 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   `bald_args_tables` has the tables. The first word that `bald_args_plain::words` does not know sends the rest of the line to
   handlers without proofs, so each new option makes `Handled` hold for more commands.
 - The order for what is left of 90b, agreed on 2026-12-25:
-  1. the 9 open names;
-  2. `--sort-common` and `--package-metadata`, which distributions pass;
-  3. the step from the parser's state to `LinkArgs`, without which the option proofs don't reach the linker;
-  4. `--print-gc-sections`, `-t`, `--copy-dt-needed-entries`, `--error-execstack`, `--error-rwx-segments`, `--print-memory-usage` and
+  1. the step from the parser's state to `LinkArgs`, without which the option proofs don't reach the linker;
+  2. `--print-gc-sections`, `-t`, `--copy-dt-needed-entries`, `--error-execstack`, `--error-rwx-segments`, `--print-memory-usage` and
      `-z common-page-size=N`;
-  5. `-Ttext`, `-Tdata`, `-n` and `-N`, then `-z noseparate-code` with the owner of that behaviour in the Lean linker;
-  6. `-T`, only as far as reading the command goes, because the layout proofs don't cover scripts yet.
+  3. `-Ttext`, `-Tdata`, `-n` and `-N`, then `-z noseparate-code` with the owner of that behaviour in the Lean linker;
+  4. `-T`, only as far as reading the command goes, because the layout proofs don't cover scripts yet.
+
+  Both programs read `--package-metadata` alike, but the claims still leave it out. The reference adds an input with the note, while Bald writes the note
+  itself, so the stages after reading would need a word about it.
 
   Before a name comes into the claim, check that streams 83, 85, 86 and 124 don't assume that it is absent. If one does, tell that stream, and the name
   stays outside.
@@ -1450,7 +1449,7 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 
 ### Options that the reference refuses
 
-Bald accepts 117 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
+Bald accepts 115 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
 reference should support, the most useful first. [Stream 117](#stream-117-common-options-that-the-reference-refuses)
 has added the most common ones. These are not decided or started. A search for the
 long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,

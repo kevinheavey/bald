@@ -1,4 +1,4 @@
-//! Long names that GNU ld also takes with one dash.
+//! Long names that GNU ld also takes with one dash, and letters that are short for one.
 
 /// The spelling with two dashes that the other tables have. Names where GNU ld
 /// reads the first letter as a short option are left out.
@@ -13,7 +13,19 @@ pub fn double(arg: &str) -> Option<&'static str> {
     if let Some(long) = last(arg) {
         return Some(long);
     }
-    valued(arg)
+    if let Some(long) = valued(arg) {
+        return Some(long);
+    }
+    directory(arg)
+}
+
+/// These read the symbols of a file, or else name a directory. The caller
+/// leaves the names of files to the other handlers.
+fn directory(arg: &str) -> Option<&'static str> {
+    match arg {
+        "-R" | "-just-symbols" | "--just-symbols" => Some("--rpath"),
+        _ => None,
+    }
 }
 
 /// Flags up to `m`.
@@ -131,6 +143,7 @@ fn negative(arg: &str) -> Option<&'static str> {
 /// Flags from `p`.
 fn last(arg: &str) -> Option<&'static str> {
     Some(match arg {
+        "-package-metadata" => "--package-metadata",
         "-pic-executable" => "--pic-executable",
         "-pop-state" => "--pop-state",
         "-posix-fallocate" => "--posix-fallocate",
@@ -144,6 +157,7 @@ fn last(arg: &str) -> Option<&'static str> {
         "-relocatable" => "--relocatable",
         "-rosegment" => "--rosegment",
         "-secure-plt" => "--secure-plt",
+        "-sort-common" => "--sort-common",
         "-start-group" => "--start-group",
         "-start-lib" => "--start-lib",
         "-strip-all" => "--strip-all",
@@ -175,6 +189,8 @@ fn last(arg: &str) -> Option<&'static str> {
 /// Options with a value.
 fn valued(arg: &str) -> Option<&'static str> {
     Some(match arg {
+        "-b" => "--format",
+        "-F" => "--filter",
         "-audit" => "--audit",
         "-auxiliary" => "--auxiliary",
         "-compress-debug-sections" => "--compress-debug-sections",

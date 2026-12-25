@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-file-name.workspace = true
+bald-native-argv.workspace = true
 bald-args-tables.workspace = true
 bald-args-targets.workspace = true
 bald-lto-control.workspace = true

@@ -22,8 +22,10 @@ fn frontend_scalar_policy_and_replacement_order() {
         assert!(crate::support::driver("ld.lld", ["--package-metadata", payload, "a.o"]).is_err());
     }
     assert_eq!(selected("ld.bfd", &["--package-metadata={}", "--package-metadata=42", "a.o"]), (None, 1));
-    assert_eq!(selected("ld.bfd", &["--package-metadata=42", "--package-metadata=[]", "a.o"]), (Some("[]".into()), 1));
+    assert_eq!(selected("ld.bfd", &["--package-metadata=42", "--package-metadata=[]", "a.o"]), (Some("[]".into()), 0));
     assert_eq!(selected("ld.bfd", &["--package-metadata={}", "--package-metadata", "a.o"]), (None, 0));
+    // GNU ld judges the last text after the whole command.
+    assert_eq!(selected("ld.bfd", &["--package-metadata=42", "-w", "a.o"]), (None, 0));
     for program in ["ld.bfd", "ld.lld"] {
         for depth in [65, 100, 256] {
             let payload = format!("{}0{}", "{\"x\":".repeat(depth), "}".repeat(depth));

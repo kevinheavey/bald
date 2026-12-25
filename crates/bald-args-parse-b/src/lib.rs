@@ -1,6 +1,7 @@
 mod compat;
 mod core;
 mod layout;
+pub mod native;
 use anyhow::{Result, bail};
 use bald_args_macho::MachoArgs;
 use bald_args_package_metadata::parse_package_metadata;

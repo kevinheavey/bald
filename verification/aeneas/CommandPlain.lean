@@ -36,7 +36,7 @@ theorem plain_setting {o} {s : State} (h : Plain s) : Plain (applied o s) := by
 
 theorem plain_choice {c} {s t : State} (h : Plain s) (e : chose c s = .ok t) : Plain t := by
   unfold Plain at h
-  rcases c with _ | _ | _ | (_ | _ | _ | _ | _) | _ | (_ | _ | _) | _ <;> cases e <;>
+  rcases c with _ | _ | _ | (_ | _ | _ | _ | _) | _ | (_ | _ | _) | _ | _ | (_ | _ | _) <;> cases e <;>
     simp only [Plain,State.loading,State.link,State.undefined,State.missing,State.output',State.options,State.finishing] <;>
     exact h
 
@@ -244,6 +244,8 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     obtain ⟨n,read⟩ := CommandRequests.read_request (lookup_mem look)
     replace h := note h n
     rw [read] at e
+    obtain ⟨_,made,e⟩ := then_ok e
+    obtain rfl := CommandRequests.demanded_ok made
     refine ih e ?_
     cases o with
     | WholePages nmagic =>
@@ -257,6 +259,21 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     rw [(read _ _ _ fine).1] at e
     obtain ⟨u,made,e⟩ := then_ok e
     exact ih e (plain_asked h made)
+  | package _ ih =>
+    intro s t e h
+    rw [read_package] at e
+    obtain ⟨u,made,e⟩ := then_ok e
+    refine ih e ?_
+    obtain ⟨_,_,rfl⟩ := packaged_ok made
+    exact note h _
+  | runpath _ ih =>
+    intro s t e h
+    rw [read_runpath rfl] at e
+    obtain ⟨u,made,e⟩ := then_ok e
+    refine ih e ?_
+    unfold ran at made
+    simp only at made
+    split at made <;> cases made <;> exact note h _
   | identity made _ ih => intro s t e h; rw [CommandIdentity.read_identity _ _ _ made] at e; exact ih e (note h _)
   | base named _ _ ih =>
     intro s t e h

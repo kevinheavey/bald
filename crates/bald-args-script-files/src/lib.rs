@@ -1,4 +1,5 @@
 pub mod opening;
+pub mod symbols;
 use anyhow::{Context, Result};
 pub mod memory;
 use bald_args_values::{parse_remap_bytes, parse_remap_bytes_for};

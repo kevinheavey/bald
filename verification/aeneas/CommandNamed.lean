@@ -502,6 +502,12 @@ theorem set_choice (c : Choice) {s t : State} {b : Bald σ} (h : Carries s b) (e
     | Zlib =>
       cases e
       exact ⟨_,_,_,_,rfl,settled% h (by simp only [State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+  | Commons order =>
+    cases order with
+    | None => cases e
+    | _ =>
+      cases e
+      exact ⟨_,_,_,_,rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   | Base address =>
     cases e
     refine ⟨_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
