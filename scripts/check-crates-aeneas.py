@@ -25,6 +25,7 @@ the one of the commit REV. changed-proofs.py lists the crates for which that is 
 """
 
 import argparse
+from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
 import csv
 import os
@@ -78,6 +79,9 @@ def catalog(form):
             raise ValueError(f"no mutation for {name}")
         there = {module for other in crate["uses"] for module in crates[other]["modules"]} | {
             generated_name(other) for other in [name, *crate["uses"]]} | {*PARALLEL}
+        # The report about the axioms finds a theorem by its name alone.
+        if repeated := [theorem for theorem, times in Counter(sum(crate["modules"].values(), [])).items() if times > 1]:
+            raise ValueError(f"{name} has several theorems named {', '.join(repeated)}")
         for j, (module, theorems) in enumerate(crate["modules"].items()):
             if late := set(list(crate["modules"])[j:]) & set(imports(SRC / f"{module}.lean")):
                 raise ValueError(f"{name} lists {module} before {sorted(late)}, which it imports")
