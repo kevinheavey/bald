@@ -1,10 +1,10 @@
-import LayoutDynPlt
+import LayoutDyn
 import AllPaths
 import ParseLoops
 import Straight
 /-! The output section for a table that Bald makes itself: `get_payload_sec` finds or adds one of the right name and changes no size or
 alignment. This is for links without an INSERT script. -/
-open Aeneas Aeneas.Std Result bald_layout_dyn_plt bald_layout_dyn_plt.bald_layout_dyn_got AllPaths
+open Aeneas Aeneas.Std Result bald_layout_dyn bald_layout_dyn.bald_layout_dyn_plt bald_layout_dyn.bald_layout_dyn_got bald_layout_dyn.bald_layout_dyn_copies AllPaths
 set_option linter.unusedSimpArgs false
 -- The number of a section is checked or not, depending on the build.
 set_option linter.unusedTactic false
@@ -40,6 +40,7 @@ structure Found (out out' : OutSecs) (n : Slice Std.U8) (f : Std.U64) (ty : Std.
   here : ∃ t, out'.secs.val[i.val]? = some t ∧ t.name = n ∧ (out.secs.val.length ≤ i.val → t.size = 0#u64 ∧ t.align = 1#u64 ∧ t.flags &&& 7#u64 = f &&& 7#u64 ∧ t.sh_type = ty)
   kept : ∀ (k : Nat) s, out.secs.val[k]? = some s → ∃ t, out'.secs.val[k]? = some t ∧ Alike s t
   grows : out'.secs.val.length ≤ out.secs.val.length + 1
+  sole : ∀ j, out.secs.val.length ≤ j → j < out'.secs.val.length → j = i.val
 
 /-- Writing one section. -/
 theorem written (v : alloc.vec.Vec OutputSection) (k : Std.Usize) {r} (run : alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice OutputSection) v k = ok r) :
@@ -65,7 +66,7 @@ theorem written (v : alloc.vec.Vec OutputSection) (k : Std.Usize) {r} (run : all
     exact (ParseRun.failed no).elim
 
 theorem Found.stay {out : OutSecs} (names : Names out) {n f ty i s} (at_ : out.secs.val[i.val]? = some s) (named : s.name = n) : Found out out n f ty i :=
-  ⟨rfl,names,⟨s,at_,named,fun out_ => absurd (List.getElem?_eq_some_iff.1 at_).1 (by omega)⟩,fun _ s x => ⟨s,x,rfl,rfl,rfl,rfl⟩,by omega⟩
+  ⟨rfl,names,⟨s,at_,named,fun out_ => absurd (List.getElem?_eq_some_iff.1 at_).1 (by omega)⟩,fun _ s x => ⟨s,x,rfl,rfl,rfl,rfl⟩,by omega,fun j a b => by omega⟩
 
 /-- One section can get another type if the section with the name is an old one. -/
 theorem Found.retype {out out' : OutSecs} {n f ty i} (h : Found out out' n f ty i) (old : i.val < out.secs.val.length) {v : alloc.vec.Vec OutputSection} {j : Nat} {s t : OutputSection} (at_ : out'.secs.val[j]? = some s)
@@ -79,7 +80,8 @@ theorem Found.retype {out out' : OutSecs} {n f ty i} (h : Found out out' n f ty 
       obtain rfl := Option.some.inj y
       exact ⟨t,List.getElem?_set_self inside,alike⟩
     · exact ⟨x,by rw [List.getElem?_set_ne e]; exact y,rfl,rfl,rfl,rfl⟩
-  refine ⟨h.mode,fun m k b => ?_,?_,fun k x y => ?_,by show v.val.length ≤ _; rw [now,List.length_set]; exact h.grows⟩
+  refine ⟨h.mode,fun m k b => ?_,?_,fun k x y => ?_,by show v.val.length ≤ _; rw [now,List.length_set]; exact h.grows,
+    fun m a b => h.sole m a (by have b : m < v.val.length := b; rwa [now,List.length_set] at b)⟩
   · obtain ⟨x,y,z⟩ := h.names m k b
     obtain ⟨w,l,_,_,r,_⟩ := look _ _ y
     exact ⟨w,l,r.trans z⟩
@@ -123,7 +125,8 @@ theorem pushed {out : OutSecs} (names : Names out) {n : Slice Std.U8} {i : Outpu
   have old (k : Nat) (x) (y : out.secs.val[k]? = some x) : v.val[k]? = some x := by
     rw [now,List.getElem?_append_left (List.getElem?_eq_some_iff.1 y).1]; exact y
   have new : v.val[i.val]? = some s := by rw [now,i_]; simp
-  refine ⟨rfl,fun m k b => ?_,⟨s,new,named,fun _ => ⟨size,align,rights,kind⟩⟩,fun k x y => ⟨x,old k x y,rfl,rfl,rfl,rfl⟩,by show v.val.length ≤ _; rw [now]; simp⟩
+  refine ⟨rfl,fun m k b => ?_,⟨s,new,named,fun _ => ⟨size,align,rights,kind⟩⟩,fun k x y => ⟨x,old k x y,rfl,rfl,rfl,rfl⟩,by show v.val.length ≤ _; rw [now]; simp,
+    fun m a b => by have b : m < v.val.length := b; rw [now] at b; simp at b; omega⟩
   rcases bind with rfl | rfl
   · obtain ⟨x,y,z⟩ := names m k b
     exact ⟨x,old _ _ y,z⟩
@@ -341,9 +344,11 @@ structure Table (before after : OutSecs) (n : Slice Std.U8) (f : Std.U64) (ty : 
   names : Names after
   here : ∃ t, after.secs.val[k.val]? = some t ∧ t.name = n ∧ t.size = size ∧
     (before.secs.val.length ≤ k.val → t.align.val = max 1 align.val ∧ t.flags &&& 7#u64 = f &&& 7#u64 ∧ t.sh_type = ty) ∧
-    (∀ s, before.secs.val[k.val]? = some s → t.align.val = max s.align.val align.val ∧ s.flags &&& t.flags = s.flags)
+    (∀ s, before.secs.val[k.val]? = some s → t.align.val = max s.align.val align.val ∧ s.flags &&& t.flags = s.flags ∧ s.name = n)
   others : ∀ (j : Nat) s, j ≠ k.val → before.secs.val[j]? = some s → ∃ u, after.secs.val[j]? = some u ∧ Alike s u
   grows : after.secs.val.length ≤ before.secs.val.length + 1
+  /-- No other section is new. -/
+  sole : ∀ j, before.secs.val.length ≤ j → j < after.secs.val.length → j = k.val
 
 /-- Writing the size into the section that was found. -/
 theorem Found.table {before mid : OutSecs} {n f ty k} (h : Found before mid n f ty k) {old new : OutputSection} (at_ : mid.secs.val[k.val]? = some old) (named : new.name = old.name)
@@ -354,7 +359,7 @@ theorem Found.table {before mid : OutSecs} {n f ty k} (h : Found before mid n f 
   obtain rfl : t = old := Option.some.inj (x.symm.trans at_)
   have max_ : new.align.val = max t.align.val align.val := by
     rw [aligned]; simp
-  refine ⟨h.mode,fun m j b => ?_,⟨new,by show v.val[k.val]? = _; rw [now]; exact List.getElem?_set_self inside,named.trans name_,rfl,fun out => ?_,fun s y => ?_⟩,fun j s ne y => ?_,?_⟩
+  refine ⟨h.mode,fun m j b => ?_,⟨new,by show v.val[k.val]? = _; rw [now]; exact List.getElem?_set_self inside,named.trans name_,rfl,fun out => ?_,fun s y => ?_⟩,fun j s ne y => ?_,?_,fun j a b => h.sole j a (by have b : j < v.val.length := b; rwa [now,List.length_set] at b)⟩
   · obtain ⟨s,y,z⟩ := h.names m j b
     show ∃ s, v.val[j.val]? = _ ∧ _
     rw [now]
@@ -375,9 +380,9 @@ theorem Found.table {before mid : OutSecs} {n f ty k} (h : Found before mid n f 
       have := congrArg (·[i]) right
       simp only [BitVec.getElem_and,BitVec.getElem_or] at this ⊢
       revert this; cases t.flags.bv[i] <;> cases f.bv[i] <;> cases (7#64)[i] <;> simp
-  · obtain ⟨u,z,_,a,_,same⟩ := h.kept _ s y
+  · obtain ⟨u,z,_,a,named_,same⟩ := h.kept _ s y
     obtain rfl : u = t := Option.some.inj (z.symm.trans at_)
-    refine ⟨by rw [max_,a],?_⟩
+    refine ⟨by rw [max_,a],?_,named_.symm.trans name_⟩
     rw [← same]
     apply UScalar.eq_of_val_eq
     rcases rights with e | e <;> rw [e]

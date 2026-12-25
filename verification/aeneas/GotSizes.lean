@@ -1,6 +1,6 @@
 import PayloadSections
 /-! The section of the GOT is as large as its table, and the loader gets the records that the thread-local words need. -/
-open Aeneas Aeneas.Std Result bald_layout_dyn_plt bald_layout_dyn_plt.bald_layout_dyn_got AllPaths
+open Aeneas Aeneas.Std Result bald_layout_dyn bald_layout_dyn.bald_layout_dyn_plt bald_layout_dyn.bald_layout_dyn_got bald_layout_dyn.bald_layout_dyn_copies AllPaths
 set_option linter.unusedSimpArgs false
 -- The sum is checked or wraps, depending on the overflow checks.
 set_option linter.unusedTactic false

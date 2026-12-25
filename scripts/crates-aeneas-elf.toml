@@ -1122,7 +1122,7 @@ modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRo
 seconds = 230
 uses = ["layout-bin-chunks", "output-apply-types"]
 roots = ["crate::append", "crate::store", "bald_arithmetic::offsets::assign", "bald_layout_script_types::_::get_or_add", "bald_layout_script_types::_::get_sec_for", "crate::runs::gnu_section", "crate::runs::lld_section", "crate::runs::store_run", "crate::runs::placed", "crate::runs::place_class", "crate::runs::Recent::new", "bald_layout_bin_hinted::HintedSections::new"]
-include = ["bald_layout_bin_hinted::_", "bald_section_hints::HintedName", "bald_section_hints::_::index", "bald_layout_script_types::_::get_default_sec", "bald_arithmetic::_", "bald_elf_types::_", "bald_layout_merge_types::_", "bald_layout_placement::PlacementTarget", "bald_layout_placement::Placement", "bald_layout_placement::_::from", "bald_address_domains::_", "bald_output_section_bits::_", "bald_layout_bin_types::flags::_", "bald_layout_bin_chunks::PRIVATE_FLAGS", "bald_layout_bin_chunks::SecClass", "bald_layout_bin_chunks::PackedClass", "bald_layout_bin_chunks::FileMergeId", "bald_layout_bin_chunks::ChunkId", "bald_layout_bin_chunks::_::get", "bald_layout_bin_chunks::_::from_u32", "bald_layout_bin_chunks::_::index", "bald_layout_bin_chunks::_::NORMAL", "bald_layout_placement::_::merge", "bald_layout_placement::DROPPED", "bald_layout_placement::EH_FRAME_SEC", "bald_layout_placement::_::DROPPED", "bald_layout_placement::_::EH_FRAME", "bald_layout_placement::_::MERGE", "bald_layout_placement::MERGE_SEC", "bald_layout_script_types::OutSecs", "bald_layout_script_types::_::get_or_add", "bald_layout_script_types::_::get_sec_for", "bald_layout_script_types::_::get_lld_sec", "bald_layout_script_types::_::add_lld_sec", "bald_layout_script_types::_::bound_or_added", "bald_layout_script_types::_::orphan_class", "bald_layout_script_types::_::add_unique", "bald_layout_script_types::NAMED_FLAGS", "bald_layout_section_init::_", "bald_gnu_section_policy::array_type"]
+include = ["bald_layout_bin_hinted::_", "bald_section_hints::HintedName", "bald_section_hints::_::index", "bald_layout_script_types::_::get_default_sec", "bald_layout_script_types::_::appended_sec", "bald_arithmetic::_", "bald_elf_types::_", "bald_layout_merge_types::_", "bald_layout_placement::PlacementTarget", "bald_layout_placement::Placement", "bald_layout_placement::_::from", "bald_address_domains::_", "bald_output_section_bits::_", "bald_layout_bin_types::flags::_", "bald_layout_bin_chunks::PRIVATE_FLAGS", "bald_layout_bin_chunks::SecClass", "bald_layout_bin_chunks::PackedClass", "bald_layout_bin_chunks::FileMergeId", "bald_layout_bin_chunks::ChunkId", "bald_layout_bin_chunks::_::get", "bald_layout_bin_chunks::_::from_u32", "bald_layout_bin_chunks::_::index", "bald_layout_bin_chunks::_::NORMAL", "bald_layout_placement::_::merge", "bald_layout_placement::DROPPED", "bald_layout_placement::EH_FRAME_SEC", "bald_layout_placement::_::DROPPED", "bald_layout_placement::_::EH_FRAME", "bald_layout_placement::_::MERGE", "bald_layout_placement::MERGE_SEC", "bald_layout_script_types::OutSecs", "bald_layout_script_types::_::get_or_add", "bald_layout_script_types::_::get_sec_for", "bald_layout_script_types::_::get_lld_sec", "bald_layout_script_types::_::add_lld_sec", "bald_layout_script_types::_::bound_or_added", "bald_layout_script_types::_::orphan_class", "bald_layout_script_types::_::add_unique", "bald_layout_script_types::NAMED_FLAGS", "bald_layout_section_init::_", "bald_gnu_section_policy::array_type"]
 opaque = ["crate::runs::spot", "crate::runs::packed"]
 functions = ["runs.spot", "bald_section_hints.HintedName.from_output", "bald_section_hints.HintedName.bytes"]
 cases = "SectionAppendCases"
@@ -1373,13 +1373,15 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], Loo
 "std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
 "std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
 
-# The sections of the GOT, the PLT and the IFUNCs, and how many thread-local records the loader gets for its words.
-[layout-dyn-plt]
+# The sections of the GOT, the PLT, the IFUNCs and the copies, how many thread-local records the loader gets for its words, and which copies share
+# their room. What a copied name stands for in its library is an input of the theorem.
+[layout-dyn]
 labels = true
-roots = ["crate::configure_plt_relocations", "bald_layout_dyn_got::configure_got_section", "bald_layout_dyn_got::count_tls_relocations", "bald_layout_dyn_got::configure_ifunc_sections"]
-include = ["bald_layout_dyn_got::_", "bald_layout_dyn_got::configure_got_section", "bald_layout_dyn_got::count_tls_relocations", "bald_layout_dyn_got::configure_ifunc_sections", "bald_x86_retpoline::plt_geometry", "bald_elf_arch_dynamic::_", "bald_elf_amdgpu::_", "bald_elf_sh4::_", "bald_elf_loongarch::_", "bald_elf_ppc64_abi::_", "bald_elf_ppc64::_", "bald_elf_sparc64_plt::_", "bald_elf_sparc64::_", "bald_elf_m68k::_", "bald_elf_ppc32::_", "bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_got_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_script_types::OutSecs", "bald_layout_script_types::NAMED_FLAGS", "bald_layout_script_types::_::get_payload_sec", "bald_layout_script_types::_::get_sec", "bald_layout_script_types::_::get_sec_for", "bald_layout_script_types::_::get_lld_sec", "bald_layout_script_types::_::add_lld_sec", "bald_layout_script_types::_::bound_or_added", "bald_layout_script_types::_::get_or_add", "bald_layout_script_types::_::orphan_class", "bald_layout_script_types::_::add_unique", "bald_layout_section_init::_", "bald_iplt_table::_", "bald_x86_retpoline::IPLT_THUNK_SIZE", "bald_gnu_section_policy::array_type", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_"]
-opaque = ["bald_got_key::_::hash", "bald_resolve_types::_::lookup"]
+roots = ["bald_layout_dyn_plt::configure_plt_relocations", "bald_layout_dyn_got::configure_got_section", "bald_layout_dyn_got::count_tls_relocations", "bald_layout_dyn_got::configure_ifunc_sections", "bald_layout_dyn_copies::assign", "bald_layout_dyn_copies::share_with_aliases", "bald_layout_dyn_copies::finish", "bald_layout_dyn_copies::make_rooms"]
+include = ["bald_layout_dyn_plt::_", "bald_layout_dyn_copies::_", "bald_layout_dyn_select::_", "bald_dynamic::SharedObject", "bald_dso_definitions::DsoSym", "bald_arithmetic::align_up_pow2", "bald_layout_script_types::_::get_default_sec", "bald_layout_dyn_got::_", "bald_layout_dyn_got::configure_got_section", "bald_layout_dyn_got::count_tls_relocations", "bald_layout_dyn_got::configure_ifunc_sections", "bald_x86_retpoline::plt_geometry", "bald_elf_arch_dynamic::_", "bald_elf_amdgpu::_", "bald_elf_sh4::_", "bald_elf_loongarch::_", "bald_elf_ppc64_abi::_", "bald_elf_ppc64::_", "bald_elf_sparc64_plt::_", "bald_elf_sparc64::_", "bald_elf_m68k::_", "bald_elf_ppc32::_", "bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_got_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_script_types::OutSecs", "bald_layout_script_types::NAMED_FLAGS", "bald_layout_script_types::_::get_payload_sec", "bald_layout_script_types::_::get_sec", "bald_layout_script_types::_::get_sec_for", "bald_layout_script_types::_::get_lld_sec", "bald_layout_script_types::_::add_lld_sec", "bald_layout_script_types::_::bound_or_added", "bald_layout_script_types::_::get_or_add", "bald_layout_script_types::_::orphan_class", "bald_layout_script_types::_::add_unique", "bald_layout_section_init::_", "bald_iplt_table::_", "bald_x86_retpoline::IPLT_THUNK_SIZE", "bald_gnu_section_policy::array_type", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_"]
+opaque = ["bald_layout_dyn_copies::copied_object", "bald_got_key::_::hash", "bald_resolve_types::_::lookup"]
 types = [
+    "bald_dso_definitions.Definitions",
     "bald_reloc_recovery_records.DirectSites",
     "bald_gc_edges.parent.ParentWord",
     "bald_input_name.NameHashKeys",
@@ -1387,11 +1389,14 @@ types = [
     "bald_resolve_names.KeyedNames",
     "bald_resolve_names.ShardEntry",
 ]
-functions = ["bald_resolve_types.Resolution.lookup"]
+functions = ["bald_layout_dyn_copies.copied_object", "bald_resolve_types.Resolution.lookup"]
 cases = "GotSizesCases"
-modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], PayloadSections = ["payload"], GotSizes = ["got_section", "ifunc_sections", "thread_records"], PltSizes = ["plt_sections"] }
+modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], PayloadSections = ["payload"], GotSizes = ["got_section", "ifunc_sections", "thread_records"], PltSizes = ["plt_sections"], MapLooks = [], CopyRooms = ["assigned", "aliased", "finished", "placed", "one_record"], CopyPlaces = ["rooms"] }
 
-[layout-dyn-plt.models]
+[layout-dyn.models]
+# Nothing calls them.
+"core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.position" = "fun _ _ => fail .undef"
+"core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.all" = "fun _ _ => fail .undef"
 "alloc.rcs.arc.Arc" = "T"
 "alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
 "bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
@@ -1423,6 +1428,9 @@ modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], Payloa
 "std.collections.hash.map.HashMap.Insts.CoreOpsIndexIndexShared0QV.index" = "fun m q => do let o ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; match o with | some v => ok v | none => fail .panic"
 "std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
 "std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.OccupiedEntry.get" = "fun e => match e.entries[e.place]? with | none => fail .panic | some (_, v) => ok v"
+"hashbrown_1.table.HashTable" = "List T"
 
 # The imports of all files: how each is used, and in which order they come.
 [layout-import-flags]
@@ -1525,35 +1533,6 @@ modules = { Straight = [], AllPaths = [], GlobalFlags = ["global_flags"], WordKi
 "alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
 "hashbrown_1.table.HashTable" = "List T"
 "bald_global_name.ShortBytes" = "Slice Std.U8"
-
-# Which copies share their room, and how large it is. What a name stands for in its library is an input of the theorem.
-[layout-dyn-copies]
-labels = true
-roots = ["crate::assign", "crate::share_with_aliases", "crate::finish", "crate::_::place_after"]
-include = ["bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_dyn_select::_", "bald_dynamic::SharedObject", "bald_dso_definitions::DsoSym", "bald_arithmetic::align_up_pow2"]
-opaque = ["crate::copied_object"]
-types = [
-    "bald_dso_definitions.Definitions",
-    "bald_gc_edges.parent.ParentWord",
-    "bald_input_name.NameHashKeys",
-    "bald_input_storage.ArenaAlloc",
-    "bald_resolve_names.KeyedNames",
-    "bald_resolve_names.ShardEntry",
-]
-functions = ["copied_object"]
-cases = "CopyRoomsCases"
-modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], MapLooks = [], CopyRooms = ["assigned", "aliased", "finished", "placed", "one_record"] }
-
-[layout-dyn-copies.models]
-"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
-"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
-"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
-"std.collections.hash.map.OccupiedEntry.get" = "fun e => match e.entries[e.place]? with | none => fail .panic | some (_, v) => ok v"
-"core.option.Option.Insts.CoreCmpEq.assert_fields_are_eq" = "fun _ => ok ()"
-"alloc.rcs.arc.Arc" = "T"
-"bald_global_name.ShortBytes" = "Slice Std.U8"
-"anyhow.Error" = "Unit"
-"hashbrown_1.table.HashTable" = "List T"
 
 # What the scan of a file returns: its lists without repeats. The hash of a key only decides where a set stores it.
 [reloc-scan-loop]

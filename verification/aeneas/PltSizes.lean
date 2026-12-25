@@ -1,6 +1,6 @@
 import GotSizes
 /-! The sections for calls through the PLT on x86-64: the code of the entries, the words that the loader fills, and the loader's relocations for them. -/
-open Aeneas Aeneas.Std Result bald_layout_dyn_plt AllPaths
+open Aeneas Aeneas.Std Result bald_layout_dyn bald_layout_dyn.bald_layout_dyn_plt bald_layout_dyn.bald_layout_dyn_got bald_layout_dyn.bald_layout_dyn_copies AllPaths
 set_option linter.unusedSimpArgs false
 -- Sums and products are checked or wrap, depending on the overflow checks.
 set_option linter.unusedTactic false

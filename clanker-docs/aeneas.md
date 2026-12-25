@@ -564,7 +564,8 @@ The suite replaced 379 Kani harnesses:
     [WordKinds](../verification/aeneas/WordKinds.lean): the same three functions for every architecture and every type of relocation.
   - [CopyRooms](../verification/aeneas/CopyRooms.lean): copies of library variables share a room exactly if they are at one address in one library. A room is
     large enough for all names of its address, and the loader copies one object into it, which fills it (`one_record`). What a name stands for in its library
-    (`copied_object`) is an assumption.
+    (`copied_object`) is an assumption. [CopyPlaces](../verification/aeneas/CopyPlaces.lean): each room lies in its section, behind what the section had, and
+    rooms do not overlap (`rooms`).
 
   [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
   [MapLooks](../verification/aeneas/MapLooks.lean) says what a hash map holds after an insertion or a removal.
