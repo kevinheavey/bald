@@ -336,6 +336,8 @@ NumberDefined	args	args-tables:src/request.rs	name: name.into(), value,	name: na
 IdentityBytes	args	args-words:src/identity.rs	bytes.push(high | low)	bytes.push(high & low)	some (1, false, [28])	some (1, false, [0])	CommandIdentity	bytes_ok
 StartGnu	args	args-plain:src/words.rs	if before.gnu {	if before.lld {	some (1, true, true)	some (0, false, true)	BaldStageCommand	readied
 StartMode	args	args-plain:src/words.rs	set_lld(before.lld,	set_lld(before.gnu,	some (1, true, true)	some (1, true, false)	BaldStageCommand	readied
+EntryJoined	args	args-plain:src/finish.rs	if address ||	if !address ||	some [[95, 115, 116, 97, 114, 116]]	some []	CommandFinish	entry_added
+MultipleHanded	args	args-plain:src/finish.rs	allow_multiple_def: z.multiple_definitions.allowed()	allow_multiple_def: !z.multiple_definitions.allowed()	some true	some false	CommandFinish	finished_agrees
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact
