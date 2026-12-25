@@ -127,7 +127,8 @@ pub fn ignores_significance(object: &CoffObject<'_>, si: usize, role: &Option<Co
         || matches!(role, Some(Comdat::Leader { key, .. }) if key.starts_with(b"??_7") || key.starts_with(b"_ZTV"))
 }
 
+/// Unwind metadata has a `$` and more in its name on i386: `.xdata$x`.
 pub fn is_code_or_unwind(object: &CoffObject<'_>, si: usize) -> bool {
     object.sections[si].characteristics & IMAGE_SCN_MEM_EXECUTE != 0
-        || matches!(object.section_name_at(si), b".pdata" | b".xdata")
+        || matches!(object.section_name_at(si).split(|&byte| byte == b'$').next(), Some(b".pdata" | b".xdata"))
 }
