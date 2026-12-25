@@ -75,4 +75,16 @@ def TableRebased : Option (List Nat) :=
   | .ok rows => some (rows.val.map fun r : bald_layout_merge_types.MergeFrag => r.out_off.val)
   | _ => none
 
+/-- Two tables with a row each, of which the second is deferred. Both are of an output section with the name whose shards start at 10 and 20. -/
+def TablesRebased : Option (List (List Nat)) :=
+  let table (off : Std.U32) : Slice bald_layout_merge_types.MergeFrag := .from [⟨0#u32,off,3#u32,true,1#u8⟩] (by simp; scalar_tac)
+  -- Input 0, whose number is stored plus one.
+  let a : bald_layout_bin_merge_core.MergeInputId := ⟨⟨1#u32,by decide⟩⟩
+  let moved : Result (Slice (Slice bald_layout_merge_types.MergeFrag)) :=
+    rebase_tables .alone (.from [table 7#u32,table 8#u32] (by simp; scalar_tac)) (.from [a,a] (by simp; scalar_tac)) (.from [false,true] (by simp; scalar_tac))
+      (.from [0#u32] (by simp; scalar_tac)) (⟨.from [some 0#u32] (by simp; scalar_tac),.from [Array.make 2#usize [10#u64,20#u64]] (by simp; scalar_tac)⟩ : ShardPlaces 2#usize)
+  match moved.match with
+  | .ok tables => some (tables.val.map fun t : Slice bald_layout_merge_types.MergeFrag => t.val.map fun r : bald_layout_merge_types.MergeFrag => r.out_off.val)
+  | _ => none
+
 end ShardRegionsCases

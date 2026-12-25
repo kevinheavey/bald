@@ -407,6 +407,14 @@ structure rayon.iter.len.MaxLen (I : Type) where
 def rayon.iter.ParallelIterator.map.default {Self F R Item : Type} (_ : rayon.iter.ParallelIterator Self Item)
     (_ : core.ops.function.Fn F Item R) (i : Self) (f : F) : Result (rayon.iter.map.Map Self F) := ok ⟨i,f⟩
 
+/-- `f` on every item, in order, with the number of items before each. -/
+def bald_par.eachAt {α β : Type} (f : Nat → α → Result β) : Nat → List α → Result (List β)
+  | _, [] => ok []
+  | n, x :: xs => do
+    let y ← f n x
+    let ys ← bald_par.eachAt f (n+1) xs
+    ok (y :: ys)
+
 def rayon.iter.map.Map.Insts.RayonIterParallelIterator {I F R Item : Type} (inst : rayon.iter.ParallelIterator I Item)
     (fn : core.ops.function.Fn F Item R) : rayon.iter.ParallelIterator (rayon.iter.map.Map I F) R where
   drive i := do
@@ -768,6 +776,19 @@ def unzip.default {Self A B FromA FromB : Type} (inst : rayon.iter.ParallelItera
   ok (a,b)
 
 end rayon.iter.ParallelIterator
+
+structure bald_par.ParIteratorExt (Self Item : Type) where
+  ParallelIteratorInst : rayon.iter.ParallelIterator Self Item
+
+def bald_par.ParIteratorExt.Blanket {Self Item : Type} (inst : rayon.iter.ParallelIterator Self Item) :
+    bald_par.ParIteratorExt Self Item := ⟨inst⟩
+
+/-- `for_each` for a closure that writes its items and has its own way to run the work nested in each call. -/
+def bald_par.ParIteratorExt.for_each_par.default {Self F Item Back : Type} [lends : Lends Self Back] (ext : bald_par.ParIteratorExt Self Item)
+    (fn : Writes F (bald_par.Par × Item) Back) (i : Self) (f : F) : Result Self := do
+  let items ← ext.ParallelIteratorInst.drive i
+  let out ← bald_par.eachAt (fun k x => fn.call f (items.par.child k,x)) 0 items.all
+  lends.put i out
 
 def bald_par.Par.extend {T C I Iter : Type} (into : rayon.iter.ParallelExtend C T)
     (items : rayon.iter.IntoParallelIterator I Iter T) (par : Par) (c : C) (i : I) : Result C := do

@@ -432,10 +432,13 @@ def bind_parallel(path):
     text = path.read_text()
     foreign = r"\[(?:bald_par|rayon|rayon_core)::(?!current_num_threads\])"
     text = re.sub(rf"^/-- (?:Trait \w+: )?{foreign}(?:.+\n)+\n", "", text, flags=re.M)
+    # The accessors of what a closure captures have no such heading.
+    text = re.sub(r"^(?:@\[simp\]\n)?(?:def|theorem) bald_par\.\S+\.closure\._\d+(?:\._simpLemma_)? (?:.+\n)+\n", "", text, flags=re.M)
 
     # A call on `&mut` items returns what it leaves in them, which the
     # instances of Fn cannot say. A sequential call has no instance of Fn itself.
-    instance = r"^/-- Trait implementation: \[(.*)::\{impl core::ops::function::%s<\((.*&'\w+ mut .*),\), .*\n(?:.+\n)+\n"
+    # The closures of `for_each_par` and the like take a `Par` before the item.
+    instance = r"^/-- Trait implementation: \[(.*)::\{impl core::ops::function::%s<\((.*&'\w+ mut .*,|&'\w+ bald_par::Par, .*&'\w+ mut .*)\), .*\n(?:.+\n)+\n"
     writers = {match.groups() for match in re.finditer(instance % "Fn", text, re.M)}
 
     def retype(match):

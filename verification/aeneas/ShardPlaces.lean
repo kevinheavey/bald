@@ -7,6 +7,8 @@ open Aeneas Aeneas.Std Result ControlFlow PartialLoop
 namespace bald_layout_bin_merge_finish
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 open bald_layout_bin_merge_names bald_layout_merge_types
 
 private theorem same {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
@@ -94,9 +96,12 @@ theorem rebase_table_sound {shards : Std.Usize} (par : bald_par.Par) (frags : Sl
     rfl,rfl⟩ fun _ eq => ?_
   subst eq
   dsimp only [uncurry]
-  refine Ends.step (mid := fun _ => True) ⟨_,Straight.shl _ _ ⟨by decide,by
-    have : (UScalarTy.Usize).numBits = System.Platform.numBits := rfl
-    rcases System.Platform.numBits_eq with h | h <;> rw [this,h] <;> decide⟩,trivial⟩ fun _ _ => ?_
+  refine Ends.step (mid := fun _ => True) (by
+    first
+      | exact ⟨_,rfl,trivial⟩
+      | exact ⟨_,Straight.shl _ _ ⟨by decide,by
+          have : (UScalarTy.Usize).numBits = System.Platform.numBits := rfl
+          rcases System.Platform.numBits_eq with h | h <;> rw [this,h] <;> decide⟩,trivial⟩) fun _ _ => ?_
   refine Ends.step (mid := fun p => p = (⟨⟨par,frags⟩⟩,rayon.iter.len.MinLen.base)) ⟨_,rfl,rfl⟩ fun _ eq => ?_
   subst eq
   dsimp only [uncurry]
@@ -107,6 +112,96 @@ theorem rebase_table_sound {shards : Std.Usize} (par : bald_par.Par) (frags : Sl
   rw [slice_]
   exact ⟨len,all_⟩
 
+/-- What the table `new` is, if `old` was table `t`: moved by the bases of its section, or left as it was because it is deferred. -/
+def Moved {shards : Std.Usize} (sections : List bald_layout_bin_merge_core.MergeInputId) (deferred : List Bool) (sec_out : List OutputSectionId)
+    (places : ShardPlaces shards) (t : Nat) (old new : Slice MergeFrag) : Prop :=
+  ∃ late, deferred[t]? = some late ∧ (late = true → new = old) ∧ (late = false → ∃ si i o bases, sections[t]? = some si ∧
+    bald_layout_bin_merge_core.MergeInputId.index si = ok i ∧ sec_out[i.val]? = some o ∧ places.bases o = ok bases ∧ new.val.length = old.val.length ∧
+      ∀ (k : Nat) (row : MergeFrag), old.val[k]? = some row → ∃ row', new.val[k]? = some row' ∧ rebase row bases = ok row')
+
+/-- On any schedule, every table is moved once by the bases of its own section, except the deferred ones. -/
+theorem rebase_tables_sound {shards : Std.Usize} (par : bald_par.Par) (tables : Slice (Slice MergeFrag)) (sections : Slice bald_layout_bin_merge_core.MergeInputId)
+    (deferred : Slice Bool) (sec_out : Slice OutputSectionId) (places : ShardPlaces shards) (named : sections.val.length = tables.val.length)
+    (known : ∀ (t : Nat) (table : Slice MergeFrag), tables.val[t]? = some table → ∃ late, deferred.val[t]? = some late ∧ (late = false →
+      ∃ si i o bases, sections.val[t]? = some si ∧ bald_layout_bin_merge_core.MergeInputId.index si = ok i ∧ sec_out.val[i.val]? = some o ∧ places.bases o = ok bases ∧
+        ∀ row ∈ table.val, ∃ base : Std.U32, bases.val[row.shard.val]? = some base ∧ row.out_off.val + base.val < 2^32)) :
+    Ends (rebase_tables par tables sections deferred sec_out places) fun r => r.val.length = tables.val.length ∧
+      ∀ (t : Nat) (table : Slice MergeFrag), tables.val[t]? = some table → ∃ new, r.val[t]? = some new ∧ Moved sections.val deferred.val sec_out.val places t table new := by
+  have zipped : (tables.val.zip sections.val).length = tables.val.length := by rw [List.length_zip,named,Nat.min_self]
+  obtain ⟨items,numbers,values,places_⟩ := ParLaws.numbered_ok (tables.val.zip sections.val) 0 (by rw [zipped]; have := tables.property; omega)
+  have count : items.length = tables.val.length := by rw [← zipped,← values,List.length_map]
+  have at_ (n : Nat) (x : Std.Usize × Slice MergeFrag × bald_layout_bin_merge_core.MergeInputId) (h : items[n]? = some x) :
+      x.1.val = n ∧ tables.val[n]? = some x.2.1 ∧ sections.val[n]? = some x.2.2 := by
+    have lt := (List.getElem?_eq_some_iff.mp h).1
+    have one := congrArg (·[n]?) values
+    have two := congrArg (·[n]?) places_
+    simp only [List.getElem?_map,h,Option.map_some] at one two
+    rw [List.getElem?_range' (by rw [zipped]; omega)] at two
+    have both := List.getElem?_zip_eq_some.mp one.symm
+    exact ⟨by have := Option.some.inj two; omega,both.1,both.2⟩
+  let start : rayon.iter.enumerate.Enumerate (rayon.iter.zip.Zip (rayon.slice.IterMut (Slice MergeFrag)) (rayon.slice.Iter bald_layout_bin_merge_core.MergeInputId)) :=
+    ⟨⟨⟨par,tables⟩,⟨par,sections⟩⟩⟩
+  have given : ParLaws.Gives (rayon.iter.enumerate.Enumerate.Insts.RayonIterParallelIteratorPairUsizeClause0_Clause0_Item
+      (rayon.iter.zip.Zip.Insts.RayonIterIndexedParallelIteratorPair (rayon.slice.IterMut.Insts.RayonIterIndexedParallelIteratorMutT (Slice MergeFrag))
+        (rayon.slice.Iter.Insts.RayonIterIndexedParallelIteratorSharedT bald_layout_bin_merge_core.MergeInputId))) start items :=
+    ParLaws.gives_enumerate (ParLaws.gives_zip (ParLaws.gives_iter_mut par tables) (ParLaws.gives_iter par sections)) numbers
+  obtain ⟨after,ran,size,all_⟩ := ParLaws.for_each_par_ok
+    (fn := rebase_tables.closure.Insts.CoreOpsFunctionFnPairShared13ParPairUsizePairMut7SliceMergeFragShared9MergeInputIdTuple shards) (deferred,places,sec_out) given
+    (post := fun n x new => Moved sections.val deferred.val sec_out.val places n x.2.1 new)
+    (after := fun a => a.base.a.slice.val.length = tables.val.length ∧ ∀ (t : Nat) (table : Slice MergeFrag), tables.val[t]? = some table →
+      ∃ new, a.base.a.slice.val[t]? = some new ∧ Moved sections.val deferred.val sec_out.val places t table new)
+    (fun own n x h => by
+      obtain ⟨number,table_,section_⟩ := at_ n x h
+      obtain ⟨num,table,si⟩ := x
+      dsimp only at number table_ section_
+      obtain ⟨late,late_,bases_⟩ := known n table table_
+      have get1 : Slice.index_usize deferred num = ok late := by simp [Slice.index_usize,number,late_]
+      show ∃ y, rebase_tables.closure.Insts.CoreOpsFunctionFnPairShared13ParPairUsizePairMut7SliceMergeFragShared9MergeInputIdTuple.call shards
+        (deferred,places,sec_out) (own,(num,(table,si))) = ok y ∧ _
+      unfold rebase_tables.closure.Insts.CoreOpsFunctionFnPairShared13ParPairUsizePairMut7SliceMergeFragShared9MergeInputIdTuple.call
+      simp only [uncurry,get1,bind_ok]
+      cases late with
+      | true => exact ⟨table,rfl,true,late_,fun _ => rfl,fun no => by cases no⟩
+      | false =>
+        obtain ⟨si',i,o,bases,hs,index_,out_,ran,fits⟩ := bases_ rfl
+        rw [section_] at hs
+        cases hs
+        have get2 : Slice.index_usize sec_out i = ok o := by simp [Slice.index_usize,out_]
+        obtain ⟨new,done_,len,rows⟩ := rebase_table_sound own table bases fits
+        simp only [Bool.false_eq_true,ite_false,index_,get2,ran,bind_ok]
+        exact ⟨new,done_,false,late_,fun no => (by cases no),fun _ => ⟨si,i,o,bases,section_,index_,out_,ran,len,rows⟩⟩)
+    (fun out len all_ => by
+      obtain ⟨a,put,slice_⟩ := ParLaws.lends_iter_mut par tables out (by rw [len,count])
+      refine ⟨⟨⟨a,⟨par,sections⟩⟩⟩,?_,by dsimp only; rw [slice_,len,count],fun t table h => ?_⟩
+      · show (do let base ← (do let x ← bald_par.Lends.put (⟨par,tables⟩ : rayon.slice.IterMut (Slice MergeFrag)) out; ok _); ok _) = _
+        rw [put]; simp; rfl
+      · have lt := (List.getElem?_eq_some_iff.mp h).1
+        obtain ⟨new,here,moved⟩ := all_ t items[t] (List.getElem?_eq_getElem (by omega))
+        have same_ := (at_ t _ (List.getElem?_eq_getElem (by omega))).2.1
+        rw [h] at same_
+        dsimp only
+        rw [slice_]
+        exact ⟨new,here,by rw [Option.some.inj same_]; exact moved⟩)
+  unfold rebase_tables
+  refine Ends.step (mid := fun p => p = (⟨par,tables⟩,rayon.slice.IterMut.slice)) ⟨_,by
+    simp only [bald_par.Par.iter_mut,rayon.iter.IntoParallelRefMutIterator.Blanket,MutDataSlice.Insts.RayonIterIntoParallelIteratorIterMutMutDataT,bind_ok]
+    rfl,rfl⟩ fun _ eq => ?_
+  subst eq
+  dsimp only [uncurry]
+  refine Ends.step (mid := fun p => p = (start.base,rayon.iter.zip.Zip.a)) ⟨_,by
+    simp only [rayon.iter.IndexedParallelIterator.zip.default,rayon.slice.IterMut.Insts.RayonIterIndexedParallelIteratorMutT,
+      rayon.slice.IterMut.Insts.RayonIterParallelIteratorMutDataT,SharedDataSlice.Insts.RayonIterIntoParallelIteratorIterSharedDataT,bind_ok]
+    rfl,rfl⟩ fun _ eq => ?_
+  subst eq
+  dsimp only [uncurry]
+  refine Ends.step (mid := fun p => p = (start,rayon.iter.enumerate.Enumerate.base)) ⟨_,rfl,rfl⟩ fun _ eq => ?_
+  subst eq
+  dsimp only [uncurry]
+  refine Ends.step (mid := fun a => a = after) ⟨_,ran,rfl⟩ fun _ eq => ?_
+  subst eq
+  exact Ends.ret ⟨size,all_⟩
+
 #print axioms place_shards_sound
 #print axioms rebase_table_sound
+#print axioms rebase_tables_sound
 end bald_layout_bin_merge_finish

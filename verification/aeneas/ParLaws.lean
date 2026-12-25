@@ -633,6 +633,32 @@ theorem for_each_ok {F Back : Type} [lends : Lends Self Back] {inst : rayon.iter
   obtain ⟨r,drive,rfl⟩ := h
   simp only [for_each.default,ForEach.run,drive,bind_ok,run,put]
 
+/-- What `eachAt` returns, if the function does on every item. -/
+theorem eachAt_ok {β : Type} {f : Nat → α → Result β} {post : Nat → α → β → Prop} : ∀ (xs : List α) (m : Nat),
+    (∀ (n : Nat) (x : α), xs[n]? = some x → ∃ y, f (m + n) x = ok y ∧ post n x y) →
+    ∃ out, eachAt f m xs = ok out ∧ out.length = xs.length ∧ ∀ (n : Nat) (x : α), xs[n]? = some x → ∃ y, out[n]? = some y ∧ post n x y
+  | [], _, _ => ⟨[],rfl,rfl,fun n x no => by simp at no⟩
+  | x :: xs, m, run => by
+    obtain ⟨y,ran,here⟩ := run 0 x rfl
+    obtain ⟨out,rest,len,all_⟩ := eachAt_ok (post := fun n => post (n+1)) xs (m+1) fun n z at_ => by
+      obtain ⟨w,ran,h⟩ := run (n+1) z (by simpa using at_)
+      exact ⟨w,by rw [show m + 1 + n = m + (n + 1) by omega]; exact ran,h⟩
+    refine ⟨y :: out,by simp only [eachAt,Nat.add_zero] at ran ⊢; simp only [ran,rest,bind_ok],by simp [len],fun n z at_ => ?_⟩
+    cases n with
+    | zero => cases at_; exact ⟨y,rfl,here⟩
+    | succ n => simpa using all_ n z (by simpa using at_)
+
+/-- `for_each_par` calls the closure once for each item, with some `Par` of its own. -/
+theorem for_each_par_ok {F Back : Type} [lends : Lends Self Back] {inst : rayon.iter.ParallelIterator Self Item}
+    {fn : Writes F (Par × Item) Back} {i : Self} {xs : List Item} (f : F) (h : Gives inst i xs) {post : Nat → Item → Back → Prop} {after : Self → Prop}
+    (run : ∀ (par : Par) (n : Nat) (x : Item), xs[n]? = some x → ∃ y, fn.call f (par,x) = ok y ∧ post n x y)
+    (put : ∀ out : List Back, out.length = xs.length → (∀ (n : Nat) (x : Item), xs[n]? = some x → ∃ y, out[n]? = some y ∧ post n x y) →
+      ∃ r, lends.put i out = ok r ∧ after r) : ∃ r, bald_par.ParIteratorExt.for_each_par.default ⟨inst⟩ fn i f = ok r ∧ after r := by
+  obtain ⟨items,drive,rfl⟩ := h
+  obtain ⟨out,ran,len,all_⟩ := eachAt_ok (f := fun k x => fn.call f (items.par.child k,x)) items.all 0 fun n x at_ => run _ n x at_
+  obtain ⟨r,done_,h⟩ := put out len all_
+  exact ⟨r,by simp only [bald_par.ParIteratorExt.for_each_par.default,drive,ran,bind_ok]; exact done_,h⟩
+
 /-- `try_for_each` over `&mut` items does the same if no call stops it. -/
 theorem try_for_each_ok {F R Back : Type} [lends : Lends Self Back] {inst : rayon.iter.ParallelIterator Self Item}
     {fn : Writes F Item (R × Back)} {stops : rayon.iter.private.Try R Unit} {i : Self} {xs : List Item} {out : List (R × Back)}
