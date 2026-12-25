@@ -153,11 +153,11 @@ theorem whole_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bal
     (resolution : bald_resolve_types.Resolution) (placements : Slice (Slice bald_layout_placement.Placement)) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
     {Held : Nat → bald_eh_frame_plan.Tracker → Prop} (ends : (p.header && !p.lld) = true → FramePlan.Ends Held)
     {sections : alloc.vec.Vec InputSectionId} (inputs : input_sections (σ := σ) par placements = ok sections)
-    (starts : ∀ s ∈ sections.val, FrameOutput.Starts (σ := σ) files s) {xs : List (FrameSerial.Input CieKey)}
+    (there : ∀ s ∈ sections.val, FrameOutput.There (σ := σ) files s) {xs : List (FrameSerial.Input CieKey)}
     (finds : List.Forall₂ (Finds (σ := σ) Held (p.header && !p.lld) files resolution placements p) sections.val xs)
     (few : count xs < 4294967295) (room : sections.val.length < Std.Usize.max) :
     ∃ eh by_, collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh) ∧ FrameSerial.Made (σ := FrameParsed.Shipped) by_ xs ∧
-      eh.frags.val = by_.frags.val.map frag ∧ eh.size = by_.size ∧ (eh.table ≠ .Omit → eh.fde_count = by_.fde_count) := by
+      eh.frags.val = by_.frags.val.map frag ∧ FrameOutput.Sized (σ := σ) files sections.val by_.size eh.size ∧ (eh.table ≠ .Omit → eh.fde_count = by_.fde_count) := by
   obtain ⟨zs,ys,parsed,keys_,gives,sum,told⟩ := lists finds
   obtain ⟨header,last,begins,joins⟩ := FramePlan.planned ends ys told (by omega)
   have len : sections.val.length = zs.length := by
@@ -197,9 +197,9 @@ theorem whole_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bal
         long xs gives few_ small
       obtain ⟨eh,run,same⟩ := serial sections.deref ids kept given by_ (by rw [i,here]) (by rw [k,g]) run
       exact ⟨eh,by_,run,made,same⟩
-  obtain ⟨eh',all,a',b',c'⟩ := FrameOutput.collected linked nothing par d files resolution placements p inputs starts parsed begins joins (by rw [sum]; omega)
+  obtain ⟨eh',all,a',b',c'⟩ := FrameOutput.collected linked nothing par d files resolution placements p inputs there parsed begins joins (by rw [sum]; omega)
     kept (by rw [k,keys_]) run
-  exact ⟨eh',by_,all,made,by rw [a',a],b'.trans b,fun h => (c' h).trans c⟩
+  exact ⟨eh',by_,all,made,by rw [a',a],b ▸ b',fun h => (c' h).trans c⟩
 
 open Relr.Elf.Objects (Section FileInfo) in
 /-- What `parse_section` finds in a section that the reference accepts: the FDEs are those of the reference, and one stays exactly if its

@@ -87,7 +87,7 @@ theorem found (linked : FrameSection.Linked σ) (boxes : FrameTrack.Boxes σ) (c
     {placements : Slice (Slice bald_layout_placement.Placement)} {link : List ByteArray} {kept : Nat → Bool}
     {id : Part → _root_.bald_eh_frame_collect.bald_input_types.InputSectionId} {p : Part} {at_ : InputSectionId}
     (read : Read (σ := σ) files resolution placements link kept id p at_) {rs : List Frames.Record} (ok_ : Frames.read link p = .ok rs) :
-    FrameOutput.Starts (σ := σ) files at_ ∧
+    (FrameOutput.There (σ := σ) files at_ ∧ ¬FrameOutput.Ends (σ := σ) files at_) ∧
       ∃ x, Finds (σ := σ) FrameTrack.Counts (policy.header && !policy.lld) files resolution placements policy at_ x ∧ FrameRecords.Parsed link kept id key p x := by
   obtain ⟨b,f,s,file_,info,section_,valid,same⟩ := FrameReads.reads ok_
   obtain ⟨obj,placed,data,relas,file,rs',home,head,reads,wide,little,head_,sound,rfl,holds,big,locals,rows,all⟩ := read.opened b f s file_ info section_
@@ -107,8 +107,11 @@ theorem found (linked : FrameSection.Linked σ) (boxes : FrameTrack.Boxes σ) (c
     have := (all.2 n lt (all.1 ▸ lt)).inside
     simp only [List.get_eq_getElem] at this
     omega
-  refine ⟨⟨obj,head,data,reads.file,head_,reads.bytes,fun zero => ?_⟩,_,finds,?_,read.same.symm,same_key first,rfl,rfl,small⟩
-  · have : ((data.val.take 24).map (·.val)).take 4 = [0,0,0,0] := by
+  refine ⟨⟨⟨obj,head,data,reads.file,head_,reads.bytes⟩,?_⟩,_,finds,?_,read.same.symm,same_key first,rfl,rfl,small⟩
+  · rintro ⟨obj',data',file',bytes',zero⟩
+    obtain rfl : obj = obj' := by simpa using reads.file.symm.trans file'
+    obtain rfl : data = data' := by simpa using reads.bytes.symm.trans bytes'
+    have : ((data.val.take 24).map (·.val)).take 4 = [0,0,0,0] := by
       rw [← List.map_take,List.take_take]; simp [zero]
     rw [first] at this
     simp [Cfi.cie] at this
@@ -125,7 +128,7 @@ theorem all_found (linked : FrameSection.Linked σ) (boxes : FrameTrack.Boxes σ
     {id : Part → _root_.bald_eh_frame_collect.bald_input_types.InputSectionId} :
     ∀ {ps : List Part} {ats : List InputSectionId} {rss : List (List Frames.Record)}, ps.mapM (Frames.read link) = .ok rss →
       List.Forall₂ (Read (σ := σ) files resolution placements link kept id) ps ats →
-      (∀ s ∈ ats, FrameOutput.Starts (σ := σ) files s) ∧ ∃ xs, List.Forall₂ (Finds (σ := σ) FrameTrack.Counts (policy.header && !policy.lld) files resolution placements policy) ats xs ∧
+      (∀ s ∈ ats, FrameOutput.There (σ := σ) files s ∧ ¬FrameOutput.Ends (σ := σ) files s) ∧ ∃ xs, List.Forall₂ (Finds (σ := σ) FrameTrack.Counts (policy.header && !policy.lld) files resolution placements policy) ats xs ∧
         List.Forall₂ (FrameRecords.Parsed link kept id key) ps xs
   | [], _, _, _, .nil => ⟨by simp,[],.nil,.nil⟩
   | p :: ps, at_ :: ats, _, ok_, .cons one more => by
@@ -134,7 +137,7 @@ theorem all_found (linked : FrameSection.Linked σ) (boxes : FrameTrack.Boxes σ
     obtain ⟨rss,rest,_⟩ := FrameCells.ok_bind ok_
     obtain ⟨starts,x,a,b⟩ := found linked boxes collects one first
     obtain ⟨starts',xs,as_,bs⟩ := all_found linked boxes collects rest more
-    exact ⟨by simpa using ⟨starts,starts'⟩,x :: xs,.cons a as_,.cons b bs⟩
+    exact ⟨List.forall_mem_cons.mpr ⟨starts,starts'⟩,x :: xs,.cons a as_,.cons b bs⟩
 
 /-- **`collect_with_policy` returns the records of the reference**: one CIE and then each record whose code the
 link keeps, in order and without gaps, and nothing if there is none. -/
@@ -169,8 +172,9 @@ theorem reference_records (sections_ : FrameSection.Linked σ) (outputs : FrameO
         split <;> omega
     have := this xs
     omega
-  obtain ⟨eh,by_,run,made,frags,size,number⟩ :=
-    FrameWholeLink.whole_link outputs nothing serial parallel par d files resolution placements p (fun _ => FrameTrack.ends boxes collects) inputs starts finds small (by rw [← same.length_eq]; exact room)
+  obtain ⟨eh,by_,run,made,frags,sized,number⟩ :=
+    FrameWholeLink.whole_link outputs nothing serial parallel par d files resolution placements p (fun _ => FrameTrack.ends boxes collects) inputs (fun s m => (starts s m).1) finds small (by rw [← same.length_eq]; exact room)
+  have size : eh.size = by_.size := sized.resolve_right fun ⟨_,_,s,m,ends⟩ => (starts s m).2 ends
   refine ⟨eh,run,?_⟩
   have is := FrameRecords.gathered (σ := FrameParsed.Shipped) read parsed made l
   intro rs
