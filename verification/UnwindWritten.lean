@@ -74,7 +74,7 @@ theorem written_of_copied {c : Case} {d : Described} {start first a p n p' q cod
 the personality routine. `place` is where the field is, and `symbol` where the symbol is. -/
 theorem fine_distance {c : Case} {i start size a place raw symbol : Nat} {s : Reloc} (kind : s.code = 2) (at_ : a+(s.offset-start) = place) (value : c.number place 4 = some raw)
     (still : c.file.still place 4 = true) (reaches : (Case.signed 4 raw-((symbol : Int)+s.addend-place)) % 2^64 = 0) (small : symbol < 2^64)
-    (stands : c.stands (c.link.key c.program.atoms[i]!.file s.symbol) symbol s.addend (c.plan.kind (c.link.key c.program.atoms[i]!.file s.symbol) != 3) = true) :
+    (mobile : c.immobile (c.link.key c.program.atoms[i]!.file s.symbol) = false) (stands : c.stands (c.link.key c.program.atoms[i]!.file s.symbol) symbol s.addend (c.plan.kind (c.link.key c.program.atoms[i]!.file s.symbol) != 3) = true) :
     ∃ rule, Fine c i start size a s rule := by
   refine ⟨_,by rw [kind]; rfl,?_⟩
   have plain : ((c.data i).flags &&& (0xffffffff-4)) &&& 4 = 0 := by
@@ -83,17 +83,18 @@ theorem fine_distance {c : Case} {i start size a place raw symbol : Nat} {s : Re
   have data_ : (part c i start size).code = false := by
     simp [part,Contribution.code,plain]
   unfold Case.field
-  simp only [at_,Rule.whole,value,bind,Option.bind_some,target,data_,Bool.and_false,Bool.false_and,Bool.false_eq_true,ite_false,still,Bool.true_and,Bool.false_or,stands,ite_true]
+  simp only [at_,Rule.whole,value,bind,Option.bind_some,target,data_,Bool.and_false,Bool.false_and,Bool.false_eq_true,ite_false,still,Bool.true_and,Bool.false_or,mobile,Bool.not_false,stands,ite_true]
 
 /-- **A field with the address of a symbol satisfies its relocation** (`R_X86_64_32`). Compilers use it for programs at fixed addresses, for an exception table
 or the personality routine. -/
 theorem fine_address {c : Case} {i start size a place raw symbol : Nat} {s : Reloc} (kind : s.code = 10) (at_ : a+(s.offset-start) = place) (value : c.number place 4 = some raw)
     (still : c.file.still place 4 = true) (reaches : ((raw : Int)-((symbol : Int)+s.addend)) % 2^64 = 0) (small : symbol < 2^64)
+    (fixed : (c.view.kind == 2 || c.immobile (c.link.key c.program.atoms[i]!.file s.symbol)) = true)
     (stands : c.stands (c.link.key c.program.atoms[i]!.file s.symbol) symbol s.addend true = true) : ∃ rule, Fine c i start size a s rule := by
   refine ⟨_,by rw [kind]; rfl,?_⟩
   have target : (((raw : Int)-s.addend) % 2^64).toNat = symbol := by omega
   unfold Case.field
-  simp [at_,Rule.whole,value,still]
+  simp [at_,Rule.whole,value,still,fixed]
   exact target.symm ▸ stands
 
 #print axioms recorded_of_copied
