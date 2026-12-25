@@ -52,6 +52,22 @@ pub fn placed_inputs(placements: &[&mut [Placement]]) -> impl Iterator<Item = (O
     })
 }
 
+/// The inputs of an output section with their offsets, in ascending order.
+#[inline(always)]
+pub fn inputs_of(par: &Par, placements: &[&mut [Placement]], output: OutputSectionId) -> Vec<(u64, InputSectionId)> {
+    let placed = (par.iter(placements).enumerate())
+        .map(|(fi, placed)| {
+            (placed.iter().enumerate())
+                .filter(|(_, place)| place.out_sec.output_section() == Some(output))
+                .map(|(si, place)| (place.offset, InputSectionId::from_usize_unchecked(fi, si)))
+                .collect()
+        })
+        .collect();
+    let mut list: Vec<(u64, InputSectionId)> = bald_parallel_write::par_flatten(par, placed);
+    par.sort_unstable(&mut list);
+    list
+}
+
 /// Script replay places planned outputs. Preserve the requested rank only
 /// for inputs that still need ordinary placement.
 pub fn ranked_orphans(

@@ -553,6 +553,7 @@ RowWrite	layout-bin-order	src/lib.rs	self[input.file().index()][input.section().
 LaidRows	layout-bin-order	src/lib.rs	store(placements, inputs.iter().zip(&geometry).map(|(&input, &(offset, _))|	store(placements, inputs.iter().zip(&geometry).map(|(&input, &(_, offset))|	some ([4, 0], 9)	some ([4, 8], 9)	LaidOut	lay_out_exact
 LaidReordered	layout-bin-order	src/lib.rs	.map(|(&(_, input), &(offset, _))| (input, offset))	.map(|(&(offset, input), _)| (input, offset))	some ([4, 0], 9)	some ([0, 8], 9)	LaidOut	lay_out_reordered_exact
 InputGeometry	layout-bin-order	input-types:src/lib.rs	shdr.sh_addralign.max(1)	shdr.sh_addralign.max(8)	some (5, 4)	some (5, 8)	LaidOut	geometry_exact
+TextInputs	layout-bin-order	src/lib.rs	place.out_sec.output_section() == Some(output)	place.out_sec.output_section() != Some(output)	some [(0, 0, 2), (16, 1, 0), (32, 0, 0)]	some [(0, 0, 1)]	GnuTextSort	inputs_exact
 AssignOffset	layout-bin-serial	arithmetic:src/offsets.rs	input.0 = offset;	input.0 = offset + input.0;	some ([0, 8, 8, 13], 14)	some ([3, 8, 13, 14], 14)	OffsetAssign	assign_exact
 CommonStep	layout-common-storage	src/lib.rs	offsets.push((global, offset));	offsets.push((global, end));	some ([64, 128, 172], 174, 128)	some ([17, 95, 171], 174, 128)	CommonPack	pack_exact
 CommonAlign	layout-common-storage	src/lib.rs	max_align = max_align.max(align);	max_align = align;	some ([64, 128, 172], 174, 128)	some ([64, 128, 172], 174, 4)	CommonPack	pack_exact
