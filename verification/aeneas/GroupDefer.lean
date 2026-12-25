@@ -197,6 +197,33 @@ theorem bound_exact {E : alloc.vec.Vec Eager} (o : Ordered E) (v : Visit) {f : S
     exact ite_eq_right (by simp)
 #print axioms bound_exact
 
+/-- What `defer_until_rescan` does once it knows how far the named files are read. -/
+def bounded (g : GroupPasses) (d : deferred.Deferred) (v : Visit) (sum : Std.Usize → Std.Usize → Result Std.Usize) (i : Std.Usize) : Result (Bool × GroupPasses) := do
+  let (_, i1) ← bald_resolve_scan_order.Visit.group_pass v
+  if i1 = 0#u32 then ok (true, { g with deferred := (some { d with frontier := i }) })
+  else
+    let (o1, o2) := core.option.Option.take (some { d with frontier := i })
+    let deferred1 ← core.option.Option.unwrap o1
+    let i2 := alloc.vec.Vec.len deferred1.events
+    let i3 ← sum deferred1.frontier i2
+    let hm ← std.collections.hash.map.HashMap.reserve (alloc.borrow.Cow.Insts.CoreCmpEq (Slice.Insts.CoreCmpEq core.cmp.EqU8) (Slice.Insts.AllocBorrowToOwnedVec (σ := σ) core.clone.CloneU8))
+      (alloc.borrow.Cow.Insts.CoreHashHash (σ := σ) (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash) (Slice.Insts.AllocBorrowToOwnedVec core.clone.CloneU8))
+      rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher g.flags i3
+    let iter ← alloc.vec.IntoIteratorVec.into_iter deferred1.events
+    let (hm1, v, i4, hs, o3) ← deferred.GroupPasses.defer_until_rescan_loop iter hm g.eager g.read g.changed o2
+    let self1 ← deferred.GroupPasses.consume_eager { flags := hm1, eager := v, read := i4, changed := hs, deferred := o3 } deferred1.frontier
+    ok (false, self1)
+
+theorem defer_bounded {g : GroupPasses} {d : deferred.Deferred} (o : Ordered g.eager) (hd : g.deferred = some d) (small : d.frontier.val ≤ g.eager.val.length) (v : Visit) :
+    ∃ sum, ∃ f' : Std.Usize, f'.val = max d.frontier.val (cut g.eager v) ∧ deferred.GroupPasses.defer_until_rescan (σ := σ) g v = bounded (σ := σ) g d v sum f' := by
+  unfold deferred.GroupPasses.defer_until_rescan
+  rw [hd]
+  first
+    | obtain ⟨f', vf, eq⟩ := bound_exact o v small (bounded (σ := σ) g d v fun a b => a + b) (fun a b => a + b) fun a b h => by obtain ⟨z, h1, _, h2⟩ := Straight.plusSize a b h; exact ⟨z, h1, h2⟩
+      exact ⟨fun a b => a + b, f', vf, eq⟩
+    | obtain ⟨f', vf, eq⟩ := bound_exact o v small (bounded (σ := σ) g d v fun a b => ok (Std.Usize.wrapping_add a b)) (fun a b => ok (Std.Usize.wrapping_add a b)) fun a b h => by obtain ⟨z, _, h1, h2⟩ := Straight.plusSize a b h; exact ⟨z, congrArg ok h1, h2⟩
+      exact ⟨fun a b => ok (Std.Usize.wrapping_add a b), f', vf, eq⟩
+
 /-! ### The answer -/
 /-- `g` has the notes `s`, once what waits is replayed. It has read the symbols of named files up to the `f`th. -/
 structure Tells (num : List Std.U8 → Nat) (E : alloc.vec.Vec Eager) (g : GroupPasses) (s : Notes) (f : Nat) : Prop where
@@ -219,38 +246,19 @@ variable {num : List Std.U8 → Nat}
 theorem defer_exact (inj : ∀ a b, num a = num b → a = b) {E : alloc.vec.Vec Eager} (o : Ordered E) {g g' : GroupPasses} {s : Notes} {f : Nat} {v : Visit} {b : Bool} (h : Tells (σ := σ) num E g s f) (run : deferred.GroupPasses.defer_until_rescan (σ := σ) g v = ok (b, g')) :
     ∃ s' f', f ≤ f' ∧ f' ≤ max f (cut E v) ∧ Runs num (part E f f') s s' ∧ Tells (σ := σ) num E g' s' f' ∧ (b = true → v.pass.val = 0 ∧ f' = max f (cut E v)) ∧ (b = false → g'.deferred = none) := by
   obtain ⟨ee, small, notes⟩ := h
-  unfold deferred.GroupPasses.defer_until_rescan at run
   cases hd : g.deferred with
   | none =>
+    unfold deferred.GroupPasses.defer_until_rescan at run
     rw [hd] at notes run
     cases ParseRun.same run
     refine ⟨s, f, Nat.le_refl _, by omega, ?_, ⟨ee, small, by rw [hd]; exact notes⟩, by simp, fun _ => hd⟩
     rw [part_none E (Nat.le_refl _)]; exact .nil
   | some d =>
-    rw [hd] at notes run
+    rw [hd] at notes
     obtain ⟨rfl, up, g1, again, holds⟩ := notes
     subst ee
-    let next := (fun (sum : Std.Usize → Std.Usize → Result Std.Usize) (i : Std.Usize) => do
-      let (_, i1) ← bald_resolve_scan_order.Visit.group_pass v
-      if i1 = 0#u32 then ok (true, { g with deferred := (some { d with frontier := i }) })
-      else
-        let (o1, o2) := core.option.Option.take (some { d with frontier := i })
-        let deferred1 ← core.option.Option.unwrap o1
-        let i2 := alloc.vec.Vec.len deferred1.events
-        let i3 ← sum deferred1.frontier i2
-        let hm ← std.collections.hash.map.HashMap.reserve (alloc.borrow.Cow.Insts.CoreCmpEq (Slice.Insts.CoreCmpEq core.cmp.EqU8) (Slice.Insts.AllocBorrowToOwnedVec (σ := σ) core.clone.CloneU8))
-          (alloc.borrow.Cow.Insts.CoreHashHash (σ := σ) (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash) (Slice.Insts.AllocBorrowToOwnedVec core.clone.CloneU8))
-          rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher g.flags i3
-        let iter ← alloc.vec.IntoIteratorVec.into_iter deferred1.events
-        let (hm1, v, i4, hs, o3) ← deferred.GroupPasses.defer_until_rescan_loop iter hm g.eager g.read g.changed o2
-        let self1 ← deferred.GroupPasses.consume_eager { flags := hm1, eager := v, read := i4, changed := hs, deferred := o3 } deferred1.frontier
-        ok (false, self1))
-    obtain ⟨_, f', vf, run⟩ : ∃ sum, ∃ f' : Std.Usize, f'.val = max d.frontier.val (cut g.eager v) ∧ next sum f' = ok (b, g') := by
-      first
-        | obtain ⟨f', vf, eq⟩ := bound_exact o v small (next fun a b => a + b) (fun a b => a + b) fun a b h => by obtain ⟨z, h1, _, h2⟩ := Straight.plusSize a b h; exact ⟨z, h1, h2⟩
-          exact ⟨fun a b => a + b, f', vf, eq.symm.trans run⟩
-        | obtain ⟨f', vf, eq⟩ := bound_exact o v small (next fun a b => ok (Std.Usize.wrapping_add a b)) (fun a b => ok (Std.Usize.wrapping_add a b)) fun a b h => by obtain ⟨z, _, h1, h2⟩ := Straight.plusSize a b h; exact ⟨z, congrArg ok h1, h2⟩
-          exact ⟨fun a b => ok (Std.Usize.wrapping_add a b), f', vf, eq.symm.trans run⟩
+    obtain ⟨_, f', vf, eq⟩ := defer_bounded (σ := σ) o hd small v
+    have run := eq.symm.trans run
     have cl := cut_le g.eager v
     have run := (Straight.pass (x := (v.rank, v.pass)) rfl _).symm.trans run
     -- The new symbols of named files follow all that waits.
