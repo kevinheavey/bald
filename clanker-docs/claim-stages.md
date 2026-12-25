@@ -512,7 +512,11 @@ relocation meets `Case.field` or `Case.access`. `Before` stands for what the lay
 [SectionMeans](../verification/SectionMeans.lean) has this way for one section, about any linker. By `holds`, a section with bytes in the file is right (`Case.holds`) if each of its
 relocations is right by itself, its other bytes are those of the input, and the loader writes only fields of relocations in it. These files say when a relocation is right:
 
-- [FieldMeans](../verification/FieldMeans.lean): a field has the value of its rule, for an address that the claim allows for the symbol (`plain`).
+- [FieldMeans](../verification/FieldMeans.lean): a field has the value of its rule, for an address that the claim allows for the symbol (`plain`). By `field_written` in
+  [FieldsWritten](../verification/aeneas/FieldsWritten.lean), Bald writes such a field for each relocation whose instruction stays. Assumed: the addresses that Bald
+  looked up are ones that the claim allows (`Meant`), the value fits, and nothing changes the field later. An example of two
+  halves shows that all of this can hold together, for one `call`: `call_written` in [FieldsExample](../verification/aeneas/FieldsExample.lean) has the part about Bald,
+  in a static program, and `call_meant` in ContentsExample the part about the file, with the same addresses and bytes.
 - [RelaxMeans](../verification/RelaxMeans.lean): a use of a word in the GOT becomes `lea`, a direct call or jump, or an operation with a number.
 - [ThreadMeans](../verification/ThreadMeans.lean): an access to a thread-local variable keeps its form, and the word in the GOT holds what it is for.
 - [ThreadRelax](../verification/ThreadRelax.lean): a program changes such an access into a cheaper one.

@@ -2565,8 +2565,9 @@ The same for one stub of an indirect function, if its word has the right relocat
    [GotFilled](../verification/aeneas/GotFilled.lean) joins both parts, for thread-local entries of every kind of output and for addresses that move with the file, also by the packed table.
    Next: that the packed table has these words (`bald-elf-relr`), and the relocations by name (`R_X86_64_GLOB_DAT`). The loops that write the words are not translated. Of the crates that call `got::write`, `bald-output-content-gate` only counts writes and hashes finished pieces, and `bald-output` maps the
    file and starts the writers. `bald-output-content` decides the order of the writers and copies the input sections, so it needs a proof that no later writer changes a word.
-3. The fields of relocations. It is proved [what a section needs](claim-stages.md#contents), for unchanged and changed instructions. Next, the proofs of 87 have to give the bytes that
-   Bald writes, and `Slots.Enough` of 123 the addresses.
+3. The fields of relocations. It is proved [what a section needs](claim-stages.md#contents), for unchanged and changed instructions, and
+   that Bald writes the fields whose instruction stays (`FieldsWritten`). Next, the same for changed instructions, from the proofs of 87, and the addresses from
+   `Slots.Enough` of 123.
 4. The hypotheses of `PltCalls.delivers`: the places of the sections (125), the dynamic section and the rows of the symbols (124), and that later writers leave the PLT alone.
 5. More examples. [ContentsExample](../verification/aeneas/ContentsExample.lean) has one small file that meets all that `ContentsClaim` says about a file. `GotStoresExample` and
    `GotFilledExample` have thread-local variables, but only a GOT. None has IBT or indirect functions, and nothing shows yet that Bald writes them.
