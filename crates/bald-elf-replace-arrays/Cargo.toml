@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-headers.workspace = true
 bald-elf-replace-image.workspace = true
+bald-elf-replace-image-dynamic.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-own.workspace = true
 bald-elf-replace-relr.workspace = true

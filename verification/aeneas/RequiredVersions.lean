@@ -109,7 +109,7 @@ theorem require_exact (t : Table) (names : Std.Usize) (libraries : Slice (Slice 
       ∃ first rest, libraries.val = first :: rest ∧
         (∃ l ∈ r.2.1.libraries.val, l.text.val = first.1.val ∧ ∃ v ∈ l.versions.val, v.text.val = version.val ∧ number v = i.val) ∧
         Extends t.libraries.val r.2.1.libraries.val ∧ (Below t → Below r.2.1) ∧
-        (r.2.1 = t ∨ Mir.allocate t.next.val = some (i.val,r.2.1.next.val,0)) ∧
+        (r.2.1 = t ∨ r.2.1.changed = true ∧ Mir.allocate t.next.val = some (i.val,r.2.1.next.val,0)) ∧
         ∀ l ∈ r.2.1.libraries.val, ∀ v ∈ l.versions.val, (∃ m ∈ t.libraries.val, m.text = l.text ∧ v ∈ m.versions.val) ∨
           l.text.val = first.1.val ∧ New t names.val appended.val r.2.2.val version.val v := by
   unfold imports.Requirements.require
@@ -219,7 +219,7 @@ theorem require_exact (t : Table) (names : Std.Usize) (libraries : Slice (Slice 
               have single : (alloc.slice.Slice.into_vec (Std.Array.to_slice (Array.make 1#usize [row]))).val = [row] := by
                 simp only [alloc.slice.Slice.into_vec]; simp [Array.to_slice]; rfl
               obtain rfl := Option.some.inj h
-              refine ⟨_,_,rfl,⟨_,by dsimp only; rw [push]; exact List.mem_append_right _ List.mem_cons_self,named,row,?_,copy,num⟩,fun l m => ⟨l,?_,rfl,rfl,fun _ m => m⟩,?_,.inr given,?_⟩
+              refine ⟨_,_,rfl,⟨_,by dsimp only; rw [push]; exact List.mem_append_right _ List.mem_cons_self,named,row,?_,copy,num⟩,fun l m => ⟨l,?_,rfl,rfl,fun _ m => m⟩,?_,.inr ⟨rfl,given⟩,?_⟩
               · dsimp only; rw [single]; exact List.mem_cons_self
               · dsimp only; rw [push]; exact List.mem_append_left _ m
               · intro below l m w mw
@@ -252,7 +252,7 @@ theorem require_exact (t : Table) (names : Std.Usize) (libraries : Slice (Slice 
               have here' := (List.getElem?_eq_some_iff.mp here).2
               have ml := List.mem_of_getElem? here
               have put : ({l with versions := vs} : Library) ∈ t.libraries.val.set at_.val {l with versions := vs} := List.mem_set lt _
-              refine ⟨_,_,rfl,⟨_,put,is,row,by dsimp only; rw [push]; simp,copy,num⟩,?_,?_,.inr given,?_⟩
+              refine ⟨_,_,rfl,⟨_,put,is,row,by dsimp only; rw [push]; simp,copy,num⟩,?_,?_,.inr ⟨rfl,given⟩,?_⟩
               · intro m mm
                 obtain ⟨k,lk,rfl⟩ := List.getElem_of_mem mm
                 by_cases same : at_.val = k
@@ -352,12 +352,58 @@ private theorem trims (used bare : std.collections.hash.set.HashSet Std.U16) (ls
     dsimp only
     rw [known _ rfl,List.take_of_length_le (by omega),List.drop_eq_nil_of_le (by omega),List.append_nil]
 
+/-- How many versions the image requires. -/
+def total (ls : List Library) : Nat := (ls.map (·.versions.val.length)).sum
+
+private theorem counted {F : Type} (fn : core.ops.function.FnMut F Library Std.Usize) (f : F) (is : ∀ l, fn.call_mut f l = ok (alloc.vec.Vec.len l.versions,f))
+    (ls : Slice Library) (few : total ls.val ≤ Std.Usize.max) {i m n}
+    (one : core.slice.Slice.iter ls = ok i) (two : core.iter.traits.iterator.Iterator.map.default (core.iter.traits.iterator.IteratorSliceIter Library) fn i f = ok m)
+    (three : (core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorSliceIter Library) fn).sum core.iter.traits.accum.checked.SumUsize m = ok n ∨
+      (core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorSliceIter Library) fn).sum core.iter.traits.accum.wrapping.SumUsize m = ok n) :
+    n.val = total ls.val := by
+  obtain rfl : (⟨ls,0⟩ : core.slice.iter.Iter Library) = i := by simpa [core.slice.Slice.iter] using one
+  obtain rfl := YieldLoop.same_value (show ok _ = _ from two)
+  have yields := (core.iter.traits.iterator.Iterator.Yields.ofSlice ls 0).map fn f (fun l => alloc.vec.Vec.len l.versions) fun l _ => is l
+  have sums : (((ls.val.drop 0).map fun l => alloc.vec.Vec.len l.versions).map UScalar.val).sum = total ls.val := by
+    simp [total,Function.comp_def]
+  obtain ⟨r,a,b,val⟩ := yields.sumUsize (by rw [sums]; exact few)
+  have : n = r := by
+    rcases three with h | h
+    · exact YieldLoop.same_value (h.symm.trans a)
+    · exact YieldLoop.same_value (h.symm.trans b)
+  rw [this,val,sums]
+
+private theorem total_filter (ls : List Library) : total (ls.filter fun l => !l.versions.val.isEmpty) = total ls := by
+  induction ls with
+  | nil => rfl
+  | cons l ls ih =>
+    unfold total at *
+    cases e : l.versions.val with
+    | nil => simp [e,ih]
+    | cons v vs => simp [e,ih]
+
+private theorem trims_less (used bare : std.collections.hash.set.HashSet Std.U16) (ls : List Library) : total (ls.map (trim used bare)) ≤ total ls ∧
+    (total (ls.map (trim used bare)) = total ls → ∀ l ∈ ls, ∀ v ∈ l.versions.val, stays used bare v = true) := by
+  induction ls with
+  | nil => simp [total]
+  | cons l ls ih =>
+    have len : (trim used bare l).versions.val.length = (l.versions.val.filter (stays used bare)).length := by
+      simp only [trim]; rw [alloc.vec.Vec.from_val]
+    have le := List.length_filter_le (stays used bare) l.versions.val
+    unfold total at *
+    simp only [List.map_cons,List.sum_cons,len]
+    refine ⟨by omega,fun eq m hm v hv => ?_⟩
+    rcases List.mem_cons.mp hm with rfl | hm
+    · exact List.length_filter_eq_length_iff.mp (by omega) v hv
+    · exact ih.2 (by omega) m hm v hv
+
 /-- **What stays.** Exactly the versions that a symbol has or that the link requires of itself stay, in their order, and the
 libraries that still have one. -/
-theorem keep_exact (t : Table) (used : std.collections.hash.set.HashSet Std.U16) : Gives (t.keep used) fun after =>
-    after.next = t.next ∧ after.libraries.val = (t.libraries.val.map (trim used t.bare)).filter fun l => !l.versions.val.isEmpty := by
+theorem keep_exact (t : Table) (used : std.collections.hash.set.HashSet Std.U16) (few : total t.libraries.val ≤ Std.Usize.max) : Gives (t.keep used) fun after =>
+    after.next = t.next ∧ after.libraries.val = ((t.libraries.val.map (trim used t.bare)).filter fun l => !l.versions.val.isEmpty) ∧
+      (after.changed = false → t.changed = false ∧ ∀ l ∈ t.libraries.val, ∀ v ∈ l.versions.val, stays used t.bare v = true) := by
   unfold imports.Requirements.keep
-  refine Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun ⟨it,back⟩ e => ?_
+  refine Gives.step fun _ a1 => Gives.step fun _ a2 => Gives.step fun before a3 => Gives.step fun ⟨it,back⟩ e => ?_
   obtain ⟨rfl,rfl⟩ := Prod.mk.inj (YieldLoop.same_value (show ok _ = _ from e))
   refine Gives.step fun out loop => ?_
   have loop := trims _ _ _ _ loop
@@ -367,10 +413,21 @@ theorem keep_exact (t : Table) (used : std.collections.hash.set.HashSet Std.U16)
     unfold imports.Requirements.keep.closure_3.Insts.CoreOpsFunctionFnMutTupleShared2LibraryBool.call_mut
     cases e : l.versions.val <;> simp [alloc.vec.Vec.is_empty,e])).symm.trans kept
   obtain rfl := YieldLoop.same_value kept
-  refine Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ _ => Gives.ret ⟨rfl,?_⟩
-  dsimp only
-  rw [alloc.vec.Vec.from_val]
-  exact congrArg _ loop
+  refine Gives.step fun _ b1 => Gives.step fun _ b2 => Gives.step fun now b3 => ?_
+  have view (v : alloc.vec.Vec Library) : (alloc.vec.Vec.deref v).val = v.val := by rw [alloc.vec.Vec.deref,Slice.from_val]
+  have left : (alloc.vec.Vec.from (out.slice.val.filter fun l => !l.versions.val.isEmpty) (by exact (List.length_filter_le _ _).trans out.slice.property)).val =
+      (t.libraries.val.map (trim used t.bare)).filter fun l => !l.versions.val.isEmpty := by
+    rw [alloc.vec.Vec.from_val]; exact congrArg _ loop
+  have less := trims_less used t.bare t.libraries.val
+  have one := counted _ () (fun _ => rfl) _ (by rw [view]; exact few) a1 a2 (by first | exact .inl a3 | exact .inr a3)
+  have two := counted _ () (fun _ => rfl) _ (by rw [view]; refine Nat.le_trans ?_ few; exact (congrArg total left).trans (total_filter _) ▸ less.1) b1 b2 (by first | exact .inl b3 | exact .inr b3)
+  rw [view] at one two
+  have two : now.val = total (t.libraries.val.map (trim used t.bare)) := two.trans ((congrArg total left).trans (total_filter _))
+  refine Gives.ret ⟨rfl,left,fun quiet => ?_⟩
+  have quiet : (t.changed || before != now) = false := quiet
+  rw [Bool.or_eq_false_iff] at quiet
+  exact ⟨quiet.1,less.2 (by rw [← one,← two]; have : before = now := by simpa using quiet.2
+                            rw [this])⟩
 
 #print axioms require_exact
 #print axioms keep_exact

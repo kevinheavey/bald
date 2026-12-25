@@ -60,9 +60,10 @@ inductive Claims (l : Land) : State → Span → State → Prop
   | again (s c) (r) (free' : List Span) (old : r ∈ s.free) (within : Within c r)
       (cut : ∀ x ∈ free', (x ∈ s.free ∧ Apart x r) ∨ (Within x r ∧ c.stop ≤ x.start)) (apart : free'.Pairwise Apart) :
       Claims l s c { s with claimed := c :: s.claimed, free := free' }
-  /-- The section goes to the unused end of a segment, which starts behind it then (`LinkAllocation.Extracted.appendExact`). -/
-  | fresh (s c) (before after : List Span) (r) (is : s.unused = before ++ r :: after) (within : Within c r) (order : c.start ≤ c.stop) :
-      Claims l s c { s with claimed := c :: s.claimed, unused := before ++ ⟨c.stop,r.stop⟩ :: after }
+  /-- The section goes to the unused end of a segment, which starts behind it then (`LinkAllocation.Extracted.appendExact`). The
+  thread-local block goes to the last bytes there, and `left` ends before it (`LinkAllocation.Extracted.tail`). -/
+  | fresh (s c) (before after : List Span) (r left) (is : s.unused = before ++ r :: after) (within : Within c r) (less : Within left r)
+      (clear : Apart left c) : Claims l s c { s with claimed := c :: s.claimed, unused := before ++ left :: after }
   /-- The section has a place that means something (`ordered` in `bald-elf-replace-plan`). The sections come in order. -/
   | fixed (s c i) (mine : l.fixed s.object i = some c) (order : s.next ≤ i) :
       Claims l s c { s with claimed := c :: s.claimed, next := i + 1 }
@@ -134,10 +135,9 @@ theorem Claims.tidy {l : Land} {s t : State} {c : Span} (h : Tidy l s) (one : Cl
       · obtain ⟨p,hp,wp⟩ := h.spare x hx
         exact (((l.beyond p hp).2 _ q hq).within (within.trans wq) wp).symm
       · exact h.unused x hx u hu
-  | fresh before after r is within order =>
+  | fresh before after r left is within less clear =>
     have mem : r ∈ s.unused := by rw [is]; simp
-    have less : Within ⟨c.stop,r.stop⟩ r := by unfold Within at *; simp only; omega
-    have there : ∀ x ∈ before ++ (⟨c.stop,r.stop⟩ : Span) :: after, x = ⟨c.stop,r.stop⟩ ∨ (x ∈ s.unused ∧ Apart x r) := by
+    have there : ∀ x ∈ before ++ left :: after, x = left ∨ (x ∈ s.unused ∧ Apart x r) := by
       intro x hx
       have ends := h.ends
       rw [is,List.pairwise_append,List.pairwise_cons] at ends
@@ -171,10 +171,10 @@ theorem Claims.tidy {l : Land} {s t : State} {c : Span} (h : Tidy l s) (one : Cl
     · intro x hx u hu
       rcases List.mem_cons.mp hu with rfl | hu
       · rcases there x hx with rfl | ⟨_,a⟩
-        · exact .inr (Nat.le_refl _)
+        · exact clear
         · exact a.within (within_refl x) within
-      · rcases there x hx with rfl | ⟨m,_⟩
-        · exact (h.unused r mem u hu).within less (within_refl u)
+      · rcases there x hx with e | ⟨m,_⟩
+        · exact e ▸ (h.unused r mem u hu).within less (within_refl u)
         · exact h.unused x m u hu
   | fixed i mine order =>
     obtain ⟨names,plains,spares⟩ := l.aside _ _ _ mine
