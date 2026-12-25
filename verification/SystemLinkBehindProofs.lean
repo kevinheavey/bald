@@ -114,7 +114,7 @@ theorem Resolved.complete_exact {r : Resolved} {lld checked : Bool} {inputs : Li
     {s : SharedSymbol} (hs : s ∈ lib.symbols) (open_ : s.defined = false) (strong : s.binding ≠ 2) (counts : s.name ∉ ignored) :
     (∃ l ∈ r.libraries, ∃ d ∈ l.symbols, d.Answers false s.wanted) ∨
     (∃ l, r.Beside lld inputs l ∧ ∃ d ∈ l.symbols, d.Answers (!lld) s.wanted) ∨
-    (∃ k, r.index[s.wanted]? = some k ∧ ((r.globals[k]!).own = true ∨ checked = true ∧ (r.globals[k]!).firm = true)) ∨ s.name ∈ layoutNames := by
+    (∃ k, r.index[s.wanted]? = some k ∧ ((r.globals[k]!).own = true ∨ checked = true ∧ (r.globals[k]!).firm = true)) := by
   unfold complete at ok
   dsimp only at ok
   split at ok
@@ -132,13 +132,12 @@ theorem Resolved.complete_exact {r : Resolved} {lld checked : Bool} {inputs : Li
       exact List.any_eq_true.mpr ⟨l,(known l).mpr hl,beq_iff_eq.mpr eq⟩⟩))) s (Array.mem_toList_iff.mpr hs)
   simp only [Bool.not_eq_true',Bool.not_eq_false,Bool.or_eq_true,open_,Bool.false_eq_true,false_or,beq_iff_eq,strong,List.contains_iff_mem,
     counts,HashSet.contains_iff_mem,HashSet.mem_ofList,List.mem_append,List.mem_flatMap,Array.mem_toList_iff,Array.mem_filter] at pass
-  rcases pass with ((⟨l,hl,d,⟨hd,defined⟩,name⟩ | ⟨l,hl,d,⟨hd,defined⟩,name⟩) | own) | layout
+  rcases pass with (⟨l,hl,d,⟨hd,defined⟩,name⟩ | ⟨l,hl,d,⟨hd,defined⟩,name⟩) | own
   · refine absurd (.inl ⟨l,hl,d,hd,defined,?_⟩) found
     cases h : d.hidden <;> simp [h] at name ⊢ <;> grind
   · refine absurd (.inr ⟨l,around_iff.mp hl,d,hd,defined,?_⟩) found
     cases lld <;> cases h : d.hidden <;> simp [h] at name ⊢ <;> grind
   · obtain ⟨k,at_,own⟩ := (Option.any_eq_true _ _).mp own
-    exact .inl ⟨k,at_,by simpa using own⟩
-  · exact .inr layout
+    exact ⟨k,at_,by simpa using own⟩
 
 end SystemLink
