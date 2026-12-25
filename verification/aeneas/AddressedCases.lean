@@ -37,4 +37,11 @@ def AddressedCheck : List Nat :=
   | .ok (_,outs) => outs.val.map (·.addr.val)
   | _ => []
 
+/-- The headers end at 0x120. The LOADs begin at 0 and 0x1000. The first one maps the headers, then it does not. -/
+def AddressedHeaders : List (Option (Bool × Nat)) := [0x200#u64,0x100#u64].map fun size =>
+  let load (offset size : Std.U64) : bald_layout_placement.Segment := ⟨4#u32,0#usize,0#usize,offset,offset,offset,size,size,4096#u64⟩
+  match (header_table (.from [load 0#u64 size,load 0x1000#u64 0x100#u64] (by scalar_tac)) (64#u64,0x120#u64) (true,false) 4#u64).match with
+  | .ok (kept,count) => some (kept,count.val)
+  | _ => none
+
 end AddressedCases
