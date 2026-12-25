@@ -190,3 +190,6 @@ SingleTwice	size-readers	src/lib.rs	            found.insert(name, None);	      
 TablesOnce	size-readers	src/lib.rs	tables.dedup();	tables.reverse();	some (some [2, 4])	some (some [4, 4, 2])	ReadersOfSize	tables_exact
 TablesSpelled	size-readers	src/lib.rs	spelled(table, entry)? == name	spelled(table, entry)? != name	some (some [4])	some (some [2])	ReadersOfSize	tables_exact
 TablesUnread	size-readers	src/lib.rs	spelled(table, entry)? == name	spelled(table, entry) == Some(name)	some none	some (some [4])	ReadersOfSize	tables_exact
+WriterSeals	input-cache-writer	src/lib.rs	    for i in 0..count {	    for i in 1..count {	some (some [21, 0, 0, 0])	some (some [0, 0, 0, 0])	ImageWritten	written
+WriterStamp	input-cache-writer	src/lib.rs	stamp: if note.racy { 0 } else { note.time.stamp }	stamp: note.time.stamp	some 0	some 3	ImageWritten	written
+WriterTables	input-cache-writer	src/lib.rs	        self.rows[i].tables()	        self.rows[i].encoded()	some (some 32)	some (some 104)	ImageWriter	tables_copied
