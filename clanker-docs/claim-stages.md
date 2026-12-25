@@ -67,6 +67,7 @@ The claims of 122 to 127 are not proved yet. For them, the question is whether B
 
 | Theorem | State | Witness and limits |
 | --- | --- | --- |
+| Freestanding static links (`bald_correct`) | not shown | No single link for which all assumptions hold. **The claim says nothing about a link whose last input is an archive that the link needs**, such as `ld a.o lib.a`. The last condition of `Asks` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean) ranges over all lists of members, not only those of the archive. So a member that has nothing to do with the command can break it, and an evaluated example does. Stream 88 repairs the condition |
 | `join`, `driver_system` | not shown | A small real link for which `Correct`, `Faithful`, `Threads` and `Drives` hold at once is still missing. `Faithful.apart` asks for too much: that no two writers touch one byte for every layout, also for one in which sections overlap. Bald's writers can't meet that. 130 has the repair: only the layout of the link counts |
 | `Chosen.Claim` (122) | not shown | |
 | Live sections (82), `live_sound` | not shown | 82 has a witness of `Marking` that has not landed yet. [MarkWitness](../verification/aeneas/MarkWitness.lean) has a small link for `marking_exact`, [ScanWitness](../verification/aeneas/ScanWitness.lean) an object without `.eh_frame` for `parallel_exact`. `Graphed`, `Waits`, `Worded` and `sections_stay` have none. `Bound` is false for Bald if a link has a weak `__dso_handle` that nothing defines (81 is repairing that), and `Marks` is open |
