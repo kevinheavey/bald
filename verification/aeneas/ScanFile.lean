@@ -53,7 +53,7 @@ theorem section_scan (x : X86) (first_ : x.options.initial_exec = none) (symbols
     (rows : Relocations) (text : X86Section) (i : Std.Usize) (place : PlacementTarget) (head : bald_elf_abi.Shdr)
     (at_ : Placed x cx places rows text i place head) (small : i.val < 2^32 ∧ count rows < 2^32)
     (room : text.bytes.val.length + 32 ≤ Std.Usize.max) (filled : head.sh_size ≠ 0#u64 ∨ count rows = 0)
-    (accepted : head.sh_flags &&& 2#u64 ≠ 0#u64 → ∀ (k : Std.Usize) r, Relocations.get rows k = ok (some r) → Row cx text rows k r)
+    (accepted : head.sh_flags &&& 2#u64 ≠ 0#u64 → Heard cx text rows 0)
     (a : demands.Demands) (space : a.absolute.val.length + count rows ≤ Std.Usize.max) (space' : noted a + count rows ≤ Std.Usize.max) :
     ∃ b, scan_section (target (σ := σ)) x cx places i a = ok (.Ok (),x,b) ∧ Within (count rows) a b := by
   have stay : Within (count rows) a a := ⟨rfl,Nat.le_add_right _ _,Nat.le_add_right _ _⟩
@@ -123,7 +123,7 @@ theorem file_slots (x : X86) (first_ : x.options.initial_exec = none) (symbols a
     (indices : ScanTargets.indices places = ok all) (range : first.val ≤ last.val ∧ last.val ≤ all.end.val)
     (placed : ∀ i : Std.Usize, first.val ≤ i.val → i.val < last.val → ∃ place head,
       Placed x cx places (rows i.val) (text i.val) i place head ∧ (head.sh_size ≠ 0#u64 ∨ count (rows i.val) = 0) ∧
-      (head.sh_flags &&& 2#u64 ≠ 0#u64 → ∀ (k : Std.Usize) r, Relocations.get (rows i.val) k = ok (some r) → Row cx (text i.val) (rows i.val) k r))
+      (head.sh_flags &&& 2#u64 ≠ 0#u64 → Heard cx (text i.val) (rows i.val) 0))
     (small : last.val ≤ 2^32 ∧ ∀ i < last.val, count (rows i) < 2^32) (room : ∀ i < last.val, (text i).bytes.val.length + 32 ≤ Std.Usize.max)
     (out : demands.Demands) (space : out.absolute.val.length + total rows last.val ≤ Std.Usize.max)
     (space' : noted out + total rows last.val ≤ Std.Usize.max) :

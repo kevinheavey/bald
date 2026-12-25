@@ -18,7 +18,8 @@ def file (called : String) (s : bald_macho_input.MachoSection) : bald_macho_inpu
     lto_mtime := 0#u32, lto_weak_losers := none, sections := vec 1#usize (Array.make 1#usize [s])
     symbols := vec 1#usize (Array.make 1#usize [⟨0#u32,0x0f#u8,1#u8,0x80#u16,0x104#u64⟩])
     has_indirect_symbols := false, sym_name_lens := none_, sym_name_hashes := none_, linker_options := none_, optimization_hints := none_
-    data_in_code := (0#u32,0#u32), sym_sect := vec 1#usize (Array.make 1#usize [0#u32]), strtab_off := 0#usize, strtab_len := 0#usize }
+    data_in_code := (0#u32,0#u32), sym_sect := vec 1#usize (Array.make 1#usize [0#u32]), strtab_off := 0#usize, strtab_len := 0#usize
+    references := () }
 
 /-- The section is 0x20 bytes into an output section at 0x4000. Its symbol was taken from elsewhere. -/
 def link (s : bald_macho_input.MachoSection) : Result RelocTargetContext := do
@@ -27,7 +28,8 @@ def link (s : bald_macho_input.MachoSection) : Result RelocTargetContext := do
        placements := ⟨⟨Array.to_slice (Array.make 2#usize [0#usize,1#usize]),vec 1#usize (Array.make 1#usize [some ⟨0#u32,0x20#u64⟩])⟩⟩
        objects := Array.to_slice (Array.make 1#usize [file text s])
        object_names := ⟨vec 2#usize (Array.make 2#usize [0#usize,1#usize]),vec 1#usize (Array.make 1#usize [7#u32])⟩
-       globals := ⟨[(7#u32,.Absolute 0x9000#u64)]⟩
+       globals := ⟨vec 8#usize (Array.make 8#usize [0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,1#u32]),
+         vec 1#usize (Array.make 1#usize [(7#u32,.Absolute 0x9000#u64)])⟩
        demangle := false }
 
 /-- A record that names the symbol. -/

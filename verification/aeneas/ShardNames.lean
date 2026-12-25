@@ -62,7 +62,7 @@ theorem place_names_ends {shards : Std.Usize} (all : Slice bald_layout_bin_merge
     (apart : ∀ (x y : Nat) (a b : MergeNameId), names.val[x]? = some (some a) → names.val[y]? = some (some b) → a.val = b.val → x = y)
     (pow : ∀ s ∈ all.val, ∀ a ∈ s.aligns.val, ∃ k, max a.val 1 = 2^k)
     (room : ∀ (x : Nat) (id : MergeNameId) (sec : OutputSection) (regions : Array Region shards), names.val[x]? = some (some id) →
-      sections.val[x]? = some sec → OfShards all.val id.val regions → sec.size.val + need regions.val 0 < 2^63) :
+      sections.val[x]? = some sec → OfShards all.val id.val regions → sec.size.val + need regions.val 0 < 2^64) :
     Ends (place_names all names sections bases behind) fun r => r.1 = none → ∀ (x : Nat) (id : MergeNameId) (sec : OutputSection),
       names.val[x]? = some (some id) → sections.val[x]? = some sec → PlacedName all.val id.val sec (r.2.1.val[x]?) (r.2.2.1.val[id.val]?) := by
   unfold place_names place_names_loop

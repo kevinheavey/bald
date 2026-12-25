@@ -64,8 +64,8 @@ instance : Calls Modeled where
   function30 := by intros; exact fail .panic
   function31 := by intros; exact fail .panic
   function32 := by intros; exact fail .panic
-  function33 _ _ := ok false
-  function34 := ok 0#u32
+  function33 a b := ok (a = b)
+  function34 := ok 2#u32
   function35 _ _ _ a _ := ok a
   function36 _ := ok true
   function37 _ out _ := ok (.Ok none,out)
@@ -149,7 +149,7 @@ def frames : bald_layout_script_types.EhFrames :=
 def layout : EhLayout :=
   { arch := .X86_64, lld := false, outsecs := .from [output] (by scalar_tac), sections := some ⟨0#u32,some 0#u32⟩, eh := frames, deletions := (),
     values := .from [.from [0#u64,0x1000#u64] (by scalar_tac)] (by scalar_tac), symbol_flags := .from [.from [0#u8,0#u8] (by scalar_tac)] (by scalar_tac),
-    placements := .from [.from [⟨0#u32,0#u64⟩,⟨0#u32,0#u64⟩,⟨0#u32,0#u64⟩] (by scalar_tac)] (by scalar_tac), merge := .from [] (by simp), global_flags := .from [] (by simp), resolution := names, got := (), got_addr := 0#u64, pic := false }
+    placements := .from [.from [⟨0#u32,0#u64⟩,⟨0xffffffff#u32,0#u64⟩,⟨1#u32,0#u64⟩] (by scalar_tac)] (by scalar_tac), merge := .from [] (by simp), global_flags := .from [] (by simp), resolution := names, got := (), got_addr := 0#u64, pic := false }
 
 def context : FragContext := ⟨files,layout,output,false⟩
 

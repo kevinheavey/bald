@@ -320,6 +320,7 @@ dependencies = [
  "bald-args-pe-defaults",
  "bald-args-pe-gnu",
  "bald-args-pe-options",
+ "bald-args-plain",
  "bald-args-remap",
  "bald-args-script",
  "bald-args-spelling",
@@ -915,6 +916,7 @@ dependencies = [
  "bald-args-z-words",
  "bald-input-script",
  "bald-native-argv",
+ "bald-script-name",
  "bald-version-script",
 ]
 
@@ -9220,6 +9222,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-output-io",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
  "bald-stable-buckets",
@@ -9255,7 +9258,6 @@ dependencies = [
  "bald-layout-script-types",
  "bald-output-io",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",

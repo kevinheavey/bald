@@ -183,9 +183,6 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   ([stream 115](lean-linker-roadmap.md)). `Asks` leaves out links that select all three kinds (`Overtaken`). Whether to
   follow GNU ld in both is deferred until after the main proof. On 2026-12-24, 30 of about 8,700 random links with many such names
   loaded different members in the reference, Bald and GNU ld, and all 30 were of this kind.
-* **By mistake, `Asks` also leaves out links whose last input is an archive that the link needs.** Its last condition
-  should hold for the members of the archive, but asks the same of every other list of members.
-  [Stream 88](claim-stages.md#do-the-assumptions-hold-together) repairs that.
 * Nested groups are left out (`Flat`). Bald joins a group to the one around it, both
   on the command line and in a library script.
 * Sections of one [output section](../verification/LinkReferenceNamed.lean), such as
@@ -236,7 +233,7 @@ other linkers check the same property on each input.
 into one claim for each stage of a static x86-64 link. `Stages` has a function for
 each stage and `Stages.link` runs them in order. [join](../verification/aeneas/BaldJoin.lean)
 proves that the link is `Equivalent` if every claim holds and no two names in
-its inputs share a length and a hash (`Clear`, which also asks that every object is `Unmarked` and that the files and the command have a size that Linux and the memory allow, `Sized`). Bald compares the 64-bit hash of a name, with
+its inputs share a length and a hash (`Clear`, which also asks that every object is `Unmarked` and smaller than 4 GiB, and that the files and the command have a size that Linux and the memory allow, `Sized`). Bald compares the 64-bit hash of a name, with
 random keys for each link, and never the name itself. Streams
 [79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims.
 
@@ -300,9 +297,9 @@ versions were wrong, and the same cases can come up in the proofs:
   tables, which the reference first expands into RELA records, so `Reads` compares the rows after that.
 * GNU ld's default script assigns `_end`, `_edata` and `__bss_start` even if an input defines them, and so does Bald
   in GNU mode. LLD keeps the input's definition. The system stages follow the linkers, and take the freestanding
-  links in which an input defines one of them. Both linkers and Bald use the last
-  of several `--defsym` for one name, which the reference refuses. `Asks` leaves
-  such links out (`Unassigned`).
+  links in which an input defines one of them. `Asks` leaves such links out (`Unassigned`).
+* The last of several `--defsym` for one name counts in both linkers and in Bald. So it does in the reference
+  (`StaticLink.lasting`), and `Asks.once` says that a static request has one value for each name.
 * Bald defines `.startof.X` and `.sizeof.X` itself, as GNU ld does. `Broken.Reserved` did not allow these names.
 * Equal weak definitions and COMDAT groups go to the file that was loaded first. The set of
   loaded files does not decide that, so extraction also has to give their order.
@@ -310,6 +307,11 @@ versions were wrong, and the same cases can come up in the proofs:
   (`SHF_LINK_ORDER`) with its owner. The reference counts both as definitions and refuses the link if live
   code needs one (`Unplaced`). Bald can then take a weak definition from another file, so claim 81 says which
   (`Passes`).
+* Until this was proved, Bald kept an associated section that comes before its owner in the file if the owner was itself
+  associated with a section of a group that lost. GNU ld drops both, and LLD refuses such a link. Bald now drops both.
+* `Spared.Lost` left out an associated section whose owner is no part of the reference's program, such as an empty note.
+  The reference refuses to keep one, so these count as lost.
+* An edit of the reference could make an associated section independent if its owner is a table of relocations. It now refuses that.
 * Bald accepts two absolute definitions of a name with the same value, as GNU ld does. The
   reference refuses them.
 * GNU ld leaves the `.ctors` of a file named `crtbegin.o` or `crtend.o` out of `.init_array`, and so does Bald.
@@ -361,6 +363,11 @@ versions were wrong, and the same cases can come up in the proofs:
 * `Live.extra` allowed Bald to keep more than the reference only for unwind records, markers and debug information. A shorter TLS access no longer calls `__tls_get_addr`,
   and the reference, which edits the accesses first, then drops this function if nothing else calls it. Bald and GNU ld decide on the
   relocations as written and keep it. `Spared.Next` allows this now. It also follows the files' own sections, so it sees empty sections, which are no part of the program.
+* `Broken.Contradicts` let the linker define names that the inputs define, such as `_start`. With `--gc-sections` no code was live then, so `refuses` left out
+  links with a live use of a name that nothing defines. Now the linker only defines names without a definition in the program (`Broken.Free`).
+  A lost section does not count: Bald drops one with `SHF_LINK_ORDER` if the group of its owner lost, and can then define the name itself.
+  [LinkRefused](../verification/LinkRefused.lean) shows it for one object file whose `_start` calls a missing function.
+  GNU ld and Bald also assign `_end`, `_edata` and `__bss_start` over a definition of an input, but `Asks` leaves such links out.
 * `Named.Resolves` let `__start_x` stand for any sections, and the names of the first round could change which files take part. Both are now conditions. The
   reference checks the second, and `Placed` demands the first.
 * An input can have a table for stack traces, `.sframe`. The system stages now join these tables, as GNU ld and Bald do, and leave out functions that section GC drops.
@@ -634,6 +641,8 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
 * `Unmarked`: Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of
   `e_ident`. It would misread the tables of a native file with these bytes set, but no reader requires them
   to be zero. `Stages.Clear` excludes such files.
+* `indexed` is only claimed for an object below 4 GiB, because Bald counts the bytes of a name and the members of a group with
+  32 bits. `Stages.Clear` asks this of each object that the link reads, members of archives included.
 
 ### Relocated contents
 
@@ -1108,8 +1117,9 @@ includes `STB_GNU_UNIQUE` for object definitions in ordinary sections,
 as used by GCC for C++17 inline variables. COMDAT selection happens
 first. Surviving unique definitions follow the strong definition rules,
 including duplicate errors. Like GNU ld, the reference replaces an
-earlier weak object with a unique definition. LLD can retain the earlier
-weak definition in this case.
+earlier weak object with a unique definition. LLD keeps the first of the
+two, so in LLD mode the reference refuses a name that has both
+(`LinkOptions.ranked`).
 
 The [ELF header proof](../verification/LinkReferenceReadback.lean)
 reads back the GNU OS ABI byte when the image publishes a unique symbol.
@@ -1573,6 +1583,12 @@ does not supply these symbols.
 | `__bss_start` | Start of the first writable zero-fill tail, or the initialized end if none exists |
 | `end`, `_end` | Highest end of a nonempty load in memory |
 
+With `--flavor` the reference leaves out the names that the linker of that mode doesn't define
+([Lacking](../verification/LinkReferenceLacking.lean)): `__dso_handle` in GNU mode, and `__etext`, `__tdata_start` and
+`__GNU_EH_FRAME_HDR` in LLD mode. A weak use of one is zero, and a strong one is an error. LLD also makes `__bss_start` zero if
+`--gc-sections` leaves no `.bss`, so the reference refuses that name in LLD mode with `--gc-sections`.
+[A test](../verification/link_reference_modes.py) uses each name weakly and strongly in both modes. The claim about Bald is in GNU mode.
+
 Ends are exclusive. They include any padding inside a load. A trial
 link establishes the layout. The final pass publishes absolute symbols
 and checks that boundary values and the selected input slots are stable.
@@ -1591,8 +1607,8 @@ check that such a mismatch fails the audit.
 
 GCC and Clang can register a static object's destructor with
 `__cxa_atexit` using the address of `__dso_handle`. A regular object
-or an extracted archive member can supply the handle. Otherwise the
-reference and LLD supply a hidden symbol at the ELF header. This
+or an extracted archive member can supply the handle. Otherwise LLD, and the
+reference without `--flavor=ld.bfd`, supply a hidden symbol at the ELF header. This
 provides an image identity without allocating storage. GNU ld requires
 the startup object for a strong reference.
 
@@ -4804,7 +4820,7 @@ available section slot. A missing slot is harmless. Later tentative
 definitions merge size and alignment without clearing another slot.
 The proof checks which displacement is reported, including propagation
 of callback failures, and protects a previously selected GNU unique
-definition. The reference models GNU unique under the GNU policy.
+definition. The reference treats a unique definition as a strong one.
 
 [The cache replay](../verification/aeneas/LinkCommonFold.lean)
 follows the same interleaved updates with a successful callback and

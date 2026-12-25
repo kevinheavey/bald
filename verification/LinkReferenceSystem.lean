@@ -24,7 +24,7 @@ private def unsupported := ["--extend-branches",
 private def scripts [Disk m] (l : Command.Loading) (lld : Bool) :
     m (SystemLink.VersionScript × List Dynamic.VersionPattern) := do
   let read := fun path => do
-    match Dynamic.VersionScript.parse (← Disk.text path) lld with
+    match Dynamic.VersionScript.read (← Disk.text path) lld with
     | .ok s => pure s
     | .error e => Disk.fail s!"{path}: {e}"
   let versions ← match l.versionScript with
@@ -66,7 +66,9 @@ def auditors (tags : List (Nat × String)) : List (Nat × String) :=
 def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option String) : m Options := do
   let movable := j.kind != .executable && j.kind != .dynamic
   let l := j.loading
-  let base := if movable then 0 else l.base.getD (if j.options.flavor == some .lld then 0x200000 else 0x400000)
+  let lld := j.options.flavor == some .lld
+  -- Without pages, GNU ld gives a file that can move an address, too.
+  let base := l.base.getD (if movable && (lld || l.magic == .demand) then 0 else if lld then 0x200000 else 0x400000)
   -- An address for one section moves those behind it, and -n moves them together, which only a script can say. A comparison looks at the sections of
   -- the other file instead.
   let text' := text.or (if l.starts.isEmpty && l.magic == .demand || j.finish.loadedOnly then none else some (standard base l.magic))
@@ -76,13 +78,14 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   if l.erratum843419 && machine != .aarch64 then Disk.fail "--fix-cortex-a53-843419 requires AArch64"
   if text.isNone && j.options.orphanPolicy.any (· != .place) then
     Disk.fail s!"--orphan-handling is not supported for {j.kind.describe}"
+  if l.order.isSome && text'.isSome then Disk.fail "--sort-section is not supported with a script, or with options that need one"
   let shared := j.kind == .shared
   -- LLD writes such a program, but it has no PT_INTERP, or the loader can't find its headers, so it crashes.
   if l.magic != .demand && !shared && l.interpreter.isSome then
     Disk.fail "-n and -N do not load the program headers, which a dynamic program needs"
   if !shared && l.tags.any (·.1 ≥ 0x70000000) then Disk.fail "-f and -F need -shared"
-  if l.base.isSome && ![.executable,.dynamic].contains j.kind then
-    Disk.fail s!"--image-base is not supported for {j.kind.describe}"
+  -- The startup code of a static PIE takes the address of its first byte for the distance that it moved, so such a program crashes.
+  if l.base.any (· != 0) && j.kind == .staticPie then Disk.fail s!"--image-base is not supported for {j.kind.describe}"
   if l.base.isSome && text.isSome then Disk.fail "--image-base is not supported with a script, which sets the addresses"
   let bit := fun (b : Bool) (n : Nat) => if b then n else 0
   let (versions,patterns) ← scripts l (j.options.flavor == some .lld)
@@ -123,6 +126,8 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     now := l.now
     relro := out.relro && l.magic == .demand
     magic := l.magic
+    -- LLD sorts only the sections that a script lists.
+    order := if j.options.flavor == some .lld then none else l.order
     protect := j.given.contains "-z relro"
     relr := out.packRelative || j.packRelative == some true
     gnuHash := out.hashStyle != .sysv
@@ -365,8 +370,22 @@ def described (j : Job) (x : SystemLink.Image) (n : Command.Notes) : Command.Not
     report := n.report ++ (if lld then String.join (gone.map (· ++ "\n")) else "") ++
       if j.reports.memory then SystemLink.memoryUsage x else ""}
 
+/-- With patterns in `extern "C++"`, each name that the link defines needs a C++ spelling here. -/
+def spellings (o : Options) (inputs : List Input) : SystemLink.Result Unit := do
+  if !(o.versions.cpp || o.patterns.any (·.cpp)) then return
+  let r ← SystemLink.select {o with tolerant := true} inputs
+  let own := (r.globals.toList.filter (·.own)).map fun g => (g.name,SystemLink.letters (SystemLink.splitVersion g.name).1)
+  if let some (name,_) := own.find? fun x => (CppDemangle.spelling x.2).isNone then
+    throw s!"cannot write {name} as C++ does, for the patterns of extern \"C++\""
+  if o.versionsDefined then
+    let names := own.map fun x => Dynamic.VersionPattern.spelled x.2
+    for rule in o.versions.rules do
+      if let .cppLiteral name := rule.pattern then
+        CoreLink.require (rule.hidden || names.contains name) s!"version script names {SystemLink.ofLetters name}, which is not defined"
+
 /-- For --version-exports-section: the version script with the names that the objects of the link list. -/
 def exporting (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Options := do
+  spellings o inputs
   let some version := j.finish.exports | return o
   let r ← SystemLink.select {o with tolerant := true} inputs
   return {o with versions := ← SystemLink.Finish.exporting o.versions version (r.files.toList.flatMap SystemLink.Finish.exportPatterns)}

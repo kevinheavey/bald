@@ -60,6 +60,10 @@ theorem candidate_settled {P : Type} {par loaded c can_patch count seen limit re
     (run : bald_fast_relink_inspect.inspect_candidate par loaded c can_patch count seen limit build read = ok (.Ok item)) :
     Settled limit.null_only build c item := by
   unfold bald_fast_relink_inspect.inspect_candidate at run
+  peel run with past over
+  cases past with
+  | some most => exact absurd (ParseRun.same run) nofun
+  | none => ?_
   peel run with early refused
   cases early with
   | some _ => simp at run
@@ -77,9 +81,9 @@ theorem candidate_settled {P : Type} {par loaded c can_patch count seen limit re
       exact known _ rfl
     | none =>
       simp only [core.option.Option.or_else,
-        bald_fast_relink_inspect.inspect_candidate.closure.Insts.CoreOpsFunctionFnOnceTupleOptionTupleInputBytesOptionNoteTimeOptionU64.call_once,
-        bald_fast_relink_inspect.inspect_candidate.closure.Insts.CoreOpsFunctionFnMutTupleOptionTupleInputBytesOptionNoteTimeOptionU64.call_mut,
-        bald_fast_relink_inspect.inspect_candidate.closure.Insts.CoreOpsFunctionFnTupleOptionTupleInputBytesOptionNoteTimeOptionU64.call] at reading
+        bald_fast_relink_inspect.inspect_candidate.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionTupleInputBytesOptionNoteTimeOptionU64.call_once,
+        bald_fast_relink_inspect.inspect_candidate.closure_1.Insts.CoreOpsFunctionFnMutTupleOptionTupleInputBytesOptionNoteTimeOptionU64.call_mut,
+        bald_fast_relink_inspect.inspect_candidate.closure_1.Insts.CoreOpsFunctionFnTupleOptionTupleInputBytesOptionNoteTimeOptionU64.call] at reading
       peel reading with inner outer
       obtain ⟨one,two,back⟩ := ParseRun.bind_ok.mp outer
       cases ParseRun.same back
@@ -104,7 +108,15 @@ theorem candidate_settled {P : Type} {par loaded c can_patch count seen limit re
     | some h =>
       cases ParseRun.same hashing
       exact fresh_known.2 _ rfl
-    | none => exact ⟨par,limit,hashing⟩
+    | none =>
+      obtain ⟨made,computed,rest⟩ := ParseRun.bind_ok.mp hashing
+      obtain rfl : made = digest := by
+        split at rest
+        · exact ParseRun.same rest
+        · peel rest with _bytes _view
+          peel rest with _u _added
+          exact ParseRun.same rest
+      exact ⟨par,limit,computed⟩
   peel run with _u noted
   peel run with len width
   peel run with verdict judged
@@ -376,11 +388,20 @@ structure InOrder (σ : Type) [Foreign σ] [Calls σ] : Prop where
 theorem read_known {par c limit read} (run : bald_fast_relink_inspect.read_hashed par c limit = ok (some read)) :
     Fresh c.check read := by
   unfold bald_fast_relink_inspect.read_hashed at run
+  peel run with past over
+  obtain ⟨_,run⟩ | ⟨_,run⟩ := tested run
+  · simp at run
   peel run with found look
   pick run with pair is
   subst is
   obtain ⟨data,time⟩ := pair
   peel run with hash hashing
+  replace run : ok (some (data,time,some hash)) = ok (some read) := by
+    split at run
+    · exact run
+    · peel run with _bytes _view
+      peel run with _u _added
+      exact run
   cases ParseRun.same run
   exact ⟨⟨_,_,_,look⟩,fun h eq => by cases eq; exact ⟨_,_,hashing⟩⟩
 

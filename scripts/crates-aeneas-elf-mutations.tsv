@@ -119,12 +119,15 @@ ScriptInclude	library-script	src/lib.rs	Item::Include(path_at(	Item::Dir(path_at
 ScriptAssert	library-script	src/lib.rs	text[word.start] == b'0' ||	text[word.start] == b'1' ||	some none	some (some ["file b.o false false false"])	ScriptLists	other_run
 GatherOrder	library-script	src/lib.rs	items, at + 1, depth, files)	items, at, depth, files)	some (some ["file in.o false false false", "file b.o false false false"])	some none	ScriptWalk	gather_run
 GatherFiles	library-script	src/lib.rs	depth == 0 || files == 0	depth == 0 || files > 0	some (some ["file b.o false false false", "file in.o false false false"])	some none	ScriptWalk	gather_run
+ReaderGroup	library-script	src/parts.rs	group: if entry.grouped { self.groups } else { 0 }	group: if entry.grouped { 0 } else { self.groups }	some ([("a.o", 1), ("b.o", 0), ("c.o", 2)], [])	some ([("a.o", 0), ("b.o", 1), ("c.o", 0)], [])	ScriptReader	keeps
+ReaderDir	library-script	src/parts.rs	if let Item::Dir(dir) = item {	if let Item::Include(dir) = item {	some ([("b.o", 0)], ["d"])	some ([("b.o", 0)], [])	ScriptReader	keeps
 TargetPad	library-target	src/lib.rs	.checked_add(size % 2)	.checked_add(0)	some false	some true	LibraryMember	member_run
 TargetQuote	library-target	src/lib.rs	if said == 2 && !fits(&text[at + 1..end], format, alias) {	if said == 1 && !fits(&text[at + 1..end], format, alias) {	some false	some true	LibraryFormats	formats_exact
 TargetSecond	library-target	src/lib.rs	if said == 2 && !fits(word, format, alias) {	if said == 1 && !fits(word, format, alias) {	some false	some true	LibraryFormats	formats_exact
 TargetField	library-target	src/lib.rs	first[19] == wanted[3]	first[19] == first[19]	some false	some true	LibraryJudge	judged
 TargetThin	library-target	src/lib.rs	object_at(wanted, &mut other, 0)	object_at(wanted, &mut other, 1)	some false	some true	LibraryJudge	judged
 TargetNested	library-target	src/lib.rs	if stop < 16 && header[stop] == b':'	if stop < 16 && header[stop] == b';'	some false	some true	LibraryThin	thin_run
+TargetUnread	library-target	src/lib.rs	Found::Unread => true	Found::Unread => false	some true	some false	LibraryJudge	takes_table
 GroupTail	reproduce	src/arguments.rs	if delimiter && head == "--" {	if !delimiter && head == "--" {	(some (some (true, 2), 0), some (some (false, 1), 1))	(some (some (false, 1), 1), some (some (true, 2), 0))	ArgumentGroups	next_exact
 GroupNext	reproduce	src/arguments.rs	rest.first().copied()	None	some (some (false, 1), 1)	some (some (false, 0), 2)	ArgumentGroups	next_exact
 GroupEnd	reproduce	src/arguments.rs	.min(rest.len())	.min(rest.len() / 2)	some (some (false, 2), 0)	some (some (false, 1), 1)	ArgumentGroups	next_exact
@@ -335,6 +338,8 @@ NumberDefined	args	args-tables:src/request.rs	name: name.into(), value,	name: na
 IdentityBytes	args	args-words:src/identity.rs	bytes.push(high | low)	bytes.push(high & low)	some (1, false, [28])	some (1, false, [0])	CommandIdentity	bytes_ok
 StartGnu	args	args-plain:src/words.rs	if before.gnu {	if before.lld {	some (1, true, true)	some (0, false, true)	BaldStageCommand	readied
 StartMode	args	args-plain:src/words.rs	set_lld(before.lld,	set_lld(before.gnu,	some (1, true, true)	some (1, true, false)	BaldStageCommand	readied
+EntryJoined	args	args-plain:src/finish.rs	if address ||	if !address ||	some [[95, 115, 116, 97, 114, 116]]	some []	CommandFinish	entry_added
+MultipleHanded	args	args-plain:src/finish.rs	allow_multiple_def: z.multiple_definitions.allowed()	allow_multiple_def: !z.multiple_definitions.allowed()	some true	some false	CommandFinish	finished_agrees
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact
@@ -553,7 +558,9 @@ RowWrite	layout-bin-order	src/lib.rs	self[input.file().index()][input.section().
 LaidRows	layout-bin-order	src/lib.rs	store(placements, inputs.iter().zip(&geometry).map(|(&input, &(offset, _))|	store(placements, inputs.iter().zip(&geometry).map(|(&input, &(_, offset))|	some ([4, 0], 9)	some ([4, 8], 9)	LaidOut	lay_out_exact
 LaidReordered	layout-bin-order	src/lib.rs	.map(|(&(_, input), &(offset, _))| (input, offset))	.map(|(&(offset, input), _)| (input, offset))	some ([4, 0], 9)	some ([0, 8], 9)	LaidOut	lay_out_reordered_exact
 InputGeometry	layout-bin-order	input-types:src/lib.rs	shdr.sh_addralign.max(1)	shdr.sh_addralign.max(8)	some (5, 4)	some (5, 8)	LaidOut	geometry_exact
+TextInputs	layout-bin-order	src/lib.rs	place.out_sec.output_section() == Some(output)	place.out_sec.output_section() != Some(output)	some [(0, 0, 2), (16, 1, 0), (32, 0, 0)]	some [(0, 0, 1)]	GnuTextSort	inputs_exact
 AssignOffset	layout-bin-serial	arithmetic:src/offsets.rs	input.0 = offset;	input.0 = offset + input.0;	some ([0, 8, 8, 13], 14)	some ([3, 8, 13, 14], 14)	OffsetAssign	assign_exact
+SortedNames	layout-bin-ordering	src/gnu_text.rs	|(_, offset, section)| (offset, section)	|(_, offset, section)| (offset | 1, section)	some [(1, 4), (0, 0), (2, 8)]	some [(1, 5), (0, 1), (2, 9)]	TextNames	names_exact
 CommonStep	layout-common-storage	src/lib.rs	offsets.push((global, offset));	offsets.push((global, end));	some ([64, 128, 172], 174, 128)	some ([17, 95, 171], 174, 128)	CommonPack	pack_exact
 CommonAlign	layout-common-storage	src/lib.rs	max_align = max_align.max(align);	max_align = align;	some ([64, 128, 172], 174, 128)	some ([64, 128, 172], 174, 4)	CommonPack	pack_exact
 CommonBlock	layout-common-storage	src/lib.rs	pack(commons, output.size, offsets)?;	pack(commons, 0, offsets)?;	some ([64, 128, 172], 174, 128)	some ([0, 128, 172], 174, 128)	CommonBlock	block_exact
@@ -578,6 +585,8 @@ ApplyFlip	output-apply-x86-64-section	src/row.rs	^= 1;	^= 2;	some [0x0f, 0x85, 0
 ApplyReach	output-apply-x86-64-section	src/scalar.rs	return Err(Error::Range);	return if off == 0 { Err(Error::Range) } else { Ok(()) };	some true	some false	ApplyDecide	short_refused
 LaterCopies	resolve-comdat	src/lib.rs	if g.comdat && seen.repeats(	if !g.comdat && seen.repeats(	some [(0, 1, 6), (2, 1, 6)]	some [(0, 0, 5), (2, 0, 5)]	ComdatWalk	walk_exact
 LostMembers	resolve-comdat	src/lib.rs	Some(vec![false; sections])	Some(vec![true; sections])	some (some (some [false, true, true, true, false], some 12))	some (some (some [true, true, true, true, true], some 12))	ComdatWalk	mask_exact
+LostFollowers	resolve-comdat	src/lib.rs	for at in 0..count {	for at in 1..count {	some ([false, true, true, true], some 18)	some ([false, false, true, true], some 13)	Followers	followers_exact
+WaitingOwners	resolve-comdat	src/lib.rs	.filter(|&owner| mask[owner])	.filter(|&owner| !mask[owner])	some ([false, true, true, true], some 18)	some ([false, false, true, true], some 13)	Followers	followers_exact
 RunStrict	layout-bin-chunks	src/lib.rs	if align.get() > run.align.get()	if align.get() < run.align.get()	[some (1, some (0, 16)), some (1, none)]	[some (1, none), some (1, some (0, 4))]	ChunkRuns	choose_exact
 RunRoom	layout-bin-chunks	src/lib.rs	self.size = start.checked_add(advance)	self.size = self.size.checked_add(advance)	some (some 8, 11)	some (some 8, 8)	ChunkRuns	reserve_exact
 InitNames	layout-bin-constructors	src/lib.rs	Some(Equal) if !sort_names && a == InitPriority::GNU_DEFAULT => Equal	Some(Equal) if !sort_names => Equal	some [4, 3, 1, 2]	some [3, 4, 1, 2]	ConstructorSort	sort_exact
@@ -607,7 +616,8 @@ RegionsNamed	layout-bin-merge-finish	layout-bin-merge-dedup:src/lib.rs	(shards[s
 NamesPlaced	layout-bin-merge-finish	src/lib.rs	sections[index].size = size;	sections[index].size = size - 1;	some ([22], [[10, 16], [0, 0]])	some ([21], [[10, 16], [0, 0]])	ShardNames	place_names_ends
 InputsRouted	layout-bin-merge-finish	src/lib.rs	sections[input] = osec_of[name];	sections[input] = osec_of[0];	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (1, some [3]), (0, some [12, 20])])	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (0, some [15]), (0, some [12, 20])])	FinishSteps	input_sections_gives
 NamesFound	layout-bin-merge-finish	src/lib.rs	outsecs.get_sec(names[name], flags, kind)	outsecs.get_sec(names[0], flags, kind)	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (1, some [3]), (0, some [12, 20])])	some ([([46, 114], 16)], [(0, some [10, 2]), (0, some [13]), (0, some [10, 2])])	NameSections	name_sections_ends
-WholeFinished	layout-bin-merge-finish	src/lib.rs	&frag_table_sections, &deferred, &sec_out, &places);	&frag_table_sections, &vec![true; deferred.len()], &sec_out, &places);	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (1, some [3]), (0, some [12, 20])])	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [0, 2]), (1, some [3]), (0, some [0, 2])])	FinishWhole	finish_gives
+TailMoved	layout-bin-merge-finish	layout-section-init:src/lib.rs	file[i].out_sec.output_section() == Some(id)	file[i].out_sec.output_section() != Some(id)	some ([38, 6], [[31, 4, 1]])	some ([38, 6], [[3, 32, 29]])	TailPlaces	append_tails_moves
+WholeFinished	layout-bin-merge-finish	src/lib.rs	&frag_table_sections, &deferred, &sec_out, &places);	&frag_table_sections, &vec![true; deferred.len()], &sec_out, &places);	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (1, some [3]), (0, some [12, 20])])	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [0, 2]), (1, some [3]), (0, some [0, 2])])	FinishWhole	finish_ends
 ShardsPlaced	layout-bin-merge-finish	src/lib.rs	names_of_outputs(osec_of, sections.len())	names_of_outputs(osec_of, sections.len() - 1)	some ([22], [[10, 16]])	none	ShardPlaces	place_shards_sound
 TableRebased	layout-bin-merge-finish	src/lib.rs	par.iter_mut(frags).with_min_len	par.iter_mut(&mut frags[1..]).with_min_len	some [207, 109]	some [7, 109]	ShardPlaces	rebase_table_sound
 TablesRebased	layout-bin-merge-finish	src/lib.rs	if !deferred[table] {	if deferred[table] {	some [[27], [8]]	some [[7], [28]]	ShardPlaces	rebase_tables_sound
@@ -746,6 +756,8 @@ PltRecordBack	plt-unwind	src/x86.rs	offset.checked_add(fde as u64 + 4)?	offset.c
 PltRecordPush	plt-unwind	src/x86.rs	{ 31 } else { 15 }	{ 31 } else { 31 }	[15, 11, 119, 8, 128, 0, 63, 26, 59]	[15, 11, 119, 8, 128, 0, 79, 26, 59]	PltRecord	described
 PltRecordRow	plt-unwind	src/x86.rs	(pc, record + u64::from(plan.fde))	(pc, record)	[1344, 4096, 8280]	[1344, 4096, 8256]	PltRecord	placed
 FrameRoomRows	layout-unwind	src/lib.rs	{ 4 + width } else { 8 + width	{ 4 + width } else { 4 + width	[36, 64, 8]	[32, 60, 8]	FrameRoom	table_size_exact
+FrameAttachSizes	layout-unwind	src/lib.rs	osec.size = table_size(eh);	osec.size = eh.size;	[96, 36]	[96, 96]	FrameAttach	room
+FrameAttachRecords	layout-unwind	src/lib.rs	settle(eh, count);	settle(eh, count); eh.size = 4;	96	4	FrameAttach	keeps
 IpltJumpNear	x86-retpoline	src/lib.rs	if endbr { 10 } else { 6 }	if endbr { 10 } else { 5 }	[255, 37, 2, 32, 0, 0, 144, 144]	[255, 37, 3, 32, 0, 0, 144, 144]	IpltJump	jump_exact
 IpltJumpBack	x86-retpoline	src/lib.rs	0x1e, 0xfa, 0xff, 0x25	0x1e, 0xfb, 0xff, 0x25	[243, 15, 30, 250, 255, 37, 246, 223, 255, 255, 144]	[243, 15, 30, 251, 255, 37, 246, 223, 255, 255, 144]	IpltJump	jump_exact
 PltEntryBack	x86-retpoline	src/plt.rs	at.wrapping_add(16)	at.wrapping_add(15)	[(288, [233, 208, 255, 255, 255])]	[(288, [233, 209, 255, 255, 255])]	PltWriter	entry_exact
@@ -801,6 +813,7 @@ EntryDup	resolve-extract-pipeline	resolve-lazy-buffers:src/lib.rs	self.0.get() &
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
 Bindings	resolve-bind-undefined	src/bind.rs	global.def = Definition::DeferredUndef;	global.def = Definition::DiscardedCommon { size: 0 };	some [2, 0, 1]	some [2, 0, 3]	UndefinedNames	bind_exact
 EachName	resolve-bind-undefined	src/bind.rs	undefined[at], globals, out	undefined[0], globals, out	some [2, 0, 1]	some [2, 0, 0]	UndefinedNames	all_exact
+OwnName	resolve-bind-undefined	elf-reserved-symbols:src/lib.rs	                b"_end",	                b"_and",	some [2, 0, 1]	some [0, 0, 1]	OwnNames	image_own
 LinkedName	resolve-bind-undefined	src/bind.rs	around.provided(at, global)	around.provided(at / 2, global)	some [0, 9, 2]	some [0, 9, 1]	LinkedNames	all_linked
 HiddenName	resolve-bind-undefined	src/bind.rs	global.visibility == 0 || rules.relocatable	global.visibility != 1 || rules.relocatable	some [0, 9, 2]	some [0, 1, 2]	LinkedNames	import_exact
 MarkedRows	gc-closure	gc-pre:src/markers.rs	1u64 << (global.get() % 64)	1u64 << (global.get() % 32)	some [6,7]	some []	MarkerRefs	name_exact
@@ -981,6 +994,9 @@ FrameSectionsTail	output-apply-eh	src/lib.rs	        .fill(0);	        .fill(1);
 FrameSectionsStart	output-apply-eh	src/lib.rs	usize::try_from(osec.offset + layout.eh.base)	usize::try_from(osec.offset)	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	some [(9, 6), (1, 8), (9, 10), (2, 20), (0, 8), (9, 12)]	FrameSections	placed
 FramePlanBytes	output-apply-eh	plt-unwind:src/lib.rs	&bytes[..usize::from(plan.len)]	&bytes[..usize::from(plan.len) + 1]	some ([(9, 3), (7, 4), (9, 57)], [(5, 6)])	some ([(9, 3), (7, 5), (9, 56)], [(5, 6)])	FramePlans	plan_stored
 FramePlanRow	output-apply-eh	plt-unwind:src/lib.rs	fdes.push(row);	fdes.push((row.1, row.0));	some ([(9, 3), (7, 4), (9, 57)], [(5, 6)])	some ([(9, 3), (7, 4), (9, 57)], [(6, 5)])	FramePlans	plan_stored
+FrameAddedSize	output-apply-eh	plt-unwind:src/lib.rs	.and_then(|n| n.checked_add(4))	.and_then(|n| n.checked_add(8))	some ([144, 2], [(120, 0), (100, 0)])	some ([152, 2], [(124, 0), (100, 0)])	FrameAdded	finished
+FrameAddedHeader	output-apply-eh	plt-unwind:src/lib.rs	if record == Some(standard.as_slice())	if record != Some(standard.as_slice())	some ([144, 2], [(120, 0), (100, 0)])	some ([144, 2], [(120, 120), (100, 100)])	FrameAdded	chosen
+FrameAddedNext	output-apply-eh	plt-unwind:src/lib.rs	plan.next = eh.generated.take();	plan.next = None;	some ([144, 2], [(120, 0), (100, 0)])	some ([144, 2], [(120, 0)])	FrameAdded	attached
 FrameCompleteRoom	output-apply-eh	src/lib.rs	if layout.eh.base.saturating_add(layout.eh.size) > osec.size {	if layout.eh.base.saturating_add(layout.eh.size) >= osec.size {	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	none	FrameComplete	complete
 FrameKeepFirst	output-apply-eh	src/lib.rs	|row, last| row.0 == last.0	|row, last| row.1 == last.1	[(1, 1), (2, 2)]	[(1, 1), (1, 2)]	FrameStored	keeps
 PropertyFoldNotes	gnu-property-fold	src/lib.rs	self.bits |= bits	self.bits &= bits	some 3	some 0	PropertyFold	shared
@@ -1000,6 +1016,9 @@ TraceTotal	sframe	src/lib.rs	(16, fre_bytes)	(16, fre_bytes + 1)	[6]	[7]	TraceHe
 TraceSorted	sframe	src/lib.rs	table[3] |= F_FDE_SORTED;	table[3] &= F_FDE_SORTED;	[3]	[1]	TraceJoined	written_ok
 TraceStart	sframe	src/lib.rs	starts.push((value.wrapping_add_signed(fde.addend), starts.len()));	starts.push((value.wrapping_add_signed(fde.addend + 1), starts.len()));	some [4100]	some [4101]	TraceStarts	functions_loop
 TraceBoth	sframe	src/lib.rs	plan.fdes.extend_from_slice(&input.fdes);	plan.fdes.extend_from_slice(&[]);	some 2	some 1	TraceJoin	join_loop_ok
+TraceAdded	sframe	src/lib.rs	                self.fre_bytes += fres.len() as u64;	                self.fre_bytes += 3;	some 12	some 6	TracePlan	lazy_adds
+TraceLastStep	sframe	src/lib.rs	const ENTRY: &[u8] = &[0, CFA_SP, 8, 9, CFA_SP, 16];	const ENTRY: &[u8] = &[0, CFA_SP, 8, 9, CFA_SP];	some [0, 3, 8, 9, 3, 16]	some [0, 3, 8, 9, 3]	TracePlan	known_proper
+TraceSize	sframe	src/lib.rs	(self.fdes.len() + self.synthetic.len()) * stride	(self.fdes.len() + 1 + self.synthetic.len()) * stride	some 77	some 97	TracePlan	size_ok
 GotWordsThread	got-types	src/words.rs	Variable::Own(address) if self.shared => Word::Loaded(Base::Thread, address.wrapping_sub(self.start))	Variable::Own(address) if self.shared => Word::Loaded(Base::Thread, address.wrapping_sub(self.thread))	[18, 16]	[18, 18446744073709551504]	GotEntries	thread_offset
 GotWordsStored	got-types	src/words.rs	Word::Stored(address.wrapping_sub(self.thread))	Word::Stored(address.wrapping_sub(self.start))	[16]	[144]	GotEntries	thread_offset
 GotWordsIndex	got-types	src/words.rs	else { Word::Stored(1) }	else { Word::Stored(0) }	[[1], [16]]	[[0], [16]]	GotEntries	number
@@ -1010,3 +1029,8 @@ GotRecordImport	output-dyn-records	src/got.rs	self.imports.contains(&global) ||	
 GotRecordFixed	output-dyn-records	src/got.rs	bald_reloc_scan::GF_BASE_REL == 0	bald_reloc_scan::GF_BASE_REL != 0	some 0	some 4096	GotRecords	recorded
 GotRecordAddend	output-dyn-records	src/got.rs	value.wrapping_add(addend as u64)	value.wrapping_sub(addend as u64)	some 4104	some 4088	GotRecords	recorded
 StatementPlaces	gnu-default-order	src/lib.rs	2 * index as u8 + 1,	2 * index as u8,	[some 0, some 2, some 4, some 1]	[some 0, some 2, some 4, some 0]	StatementOrder	tie_exact
+TlsRecordOwn	output-dyn-records	src/tls.rs	(place as i64).wrapping_add(addend)	(place as i64).wrapping_sub(addend).wrapping_neg()	some [[0, 18, 16]]	some [[0, 18, -16]]	TlsRecords	offset
+TlsRecordPair	output-dyn-records	src/tls.rs	[self.record(symbol, number, 0), self.record(symbol, place, 0)]	[self.record(symbol, place, 0), self.record(symbol, number, 0)]	some [[5, 16, 0], [5, 17, 0]]	some [[5, 17, 0], [5, 16, 0]]	TlsRecords	pair
+TlsRecordRound	output-dyn-records	src/tls.rs	if self.plt && !matches!	if !self.plt && !matches!	some []	some [[5, 16, 0], [5, 17, 0]]	TlsRecords	nothing
+TlsRecordLater	output-dyn-records	src/tls.rs	if !self.plt && self.apart {	if self.plt && self.apart {	some []	some [[5, 36, 0]]	TlsRecords	later
+TlsRecordNegated	output-dyn-records	src/tls.rs	addend: place.wrapping_neg() as i64	addend: place as i64	some [[0, 37, -16]]	some [[0, 37, 16]]	TlsRecords	negated

@@ -8,6 +8,7 @@ use bald_args_native::information::{LinkParse, short_version};
 use bald_args_native::rejected::{RejectedElfInputs, normalize_input_paths};
 use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_options::slash;
+use bald_args_plain::finish::{common_args, require_entry};
 use bald_args_spelling::{names_ld_bfd, names_lld_link_or_ld64};
 use bald_args_state::{InputState, ParseState, PrintRequest};
 use bald_args_types::Args;
@@ -732,21 +733,11 @@ fn finish_parse<'arg>(
     bald_args_incremental::finish(&mut state, hints);
     let FinalizedOptions { build_id, separate_debug_file, time_trace } = finalize_state(diagnostics, &mut state)?;
     state.finish_map_file();
-    // GNU lang_end adds an undefined entry except for -r and implicit -shared entries.
-    let elf_gnu = !state.common.mode.lld() && !pe_gnu && !state.pe.lld_link && !state.macho.ld64_syntax;
-    // Without ENTRY, a replacing script looks up `start` without adding an undefined symbol.
-    let fallback_entry = (state.script.script_sections.as_ref()).is_some_and(|sc| sc.insert().is_none());
-    let entry_listed = state.common.args.entry.requested() || !state.common.mode.shared() && !fallback_entry;
-    if elf_gnu
-        && entry_listed
-        && !state.common.mode.relocatable()
-        && !(state.common.args.entry.explicit()
-            && bald_args_elf_formats::gnu_entry_address(state.common.args.entry.text()).is_some())
-    {
-        let name = state.common.args.entry.as_bytes().to_vec();
-        if !name.is_empty() && !state.elf_dynamic.args.undefined.iter().any(|known| known.as_bytes() == name) {
-            state.elf_dynamic.args.undefined.push(name.into());
-        }
+    if !state.common.mode.lld() && !pe_gnu && !state.pe.lld_link && !state.macho.ld64_syntax {
+        let entry = &state.common.args.entry;
+        let address = entry.explicit() && bald_args_elf_formats::gnu_entry_address(entry.text()).is_some();
+        let replaced = state.script.script_sections.as_ref().is_some_and(|sc| sc.insert().is_none());
+        require_entry(&state.common, &mut state.elf_dynamic, address, replaced);
     }
     let no_standard_libraries = state.common.information.no_standard_libraries;
     let standard_library_dirs = !no_standard_libraries && !state.common.mode.lld() && !pe_gnu;
@@ -772,25 +763,14 @@ fn finish_parse<'arg>(
     optimization.opt_level = Some(macho.optimize);
     let InputState { inputs, lib_dirs, as_needed, link_static, groups, lld_options, .. } = input;
 
-    let no_section_headers = elf_link.z.no_section_headers;
     let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
     // LLD's MinGW driver passes it on as -force:multiple, which warns.
     pe.force_multiple |= allow_multiple_def && matches!(driver, bald_args_pe_gnu::ParserDriver::Mingw);
     let lld = common.mode.lld();
     let aux_hash = common.aux_hash;
-    let common = bald_args_common::CommonArgs {
-        inputs,
-        lib_dirs,
-        output_name: common.args.output.clone(),
-        strip_all: common.args.strip_all || no_section_headers,
-        icf: common.icf.mode(),
-        threads: common.threads.workers(),
-        time_trace,
-        shared: common.mode.shared(),
-        relocatable: common.mode.relocatable(),
-        allow_multiple_def,
-        ..common.args
-    };
+    let (icf, threads) = (common.icf.mode(), common.threads.workers());
+    let (files, names) = ((inputs, lib_dirs), (common.args.output.clone(), time_trace));
+    let common = common_args(common.args, &common.mode, &elf_link.z, files, names, icf, threads);
     let (plugins, llvm_options) = ((elf_link.args.plugin.as_deref(), &elf_link.args.plugins[..]), &common.llvm_options);
     let plugin_opts = &elf_link.args.plugin_opts;
     bald_args_pe_compat::mingw_lto(plugins, pe_gnu, plugin_opts, llvm_options, (&mut pe, warn))?;

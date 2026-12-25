@@ -62,7 +62,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkGuardDynamicReplay --exe LinkHistoryClientsReplay
         --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkUnwindMain --exe SystemLinkCompareDebugMain --exe SystemLinkThreadMain --exe LinkReferenceCaptureMain --exe ShortMain --exe ShortVerdictMain --exe ShortAgreeMain
-        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe TablesStageMain --exe SlotStageMain --exe ImageStageMain --exe ContentsStageMain --exe SelectionStageMain --exe UnwindStageMain --exe ArgumentStageMain --exe LinkReferenceCoveredMain
+        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe TablesStageMain --exe SlotStageMain --exe ImageStageMain --exe ContentsStageMain --exe SelectionStageMain --exe UnwindStageMain --exe ArgumentStageMain --exe LinkReferenceCoveredMain --exe CppDemangleMain
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
@@ -125,7 +125,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkHistoryPlannedGuard \
-        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages JoinWitness ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
+        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages JoinWitness SystemExampleLinked SystemExampleSlots SystemImportMeans SystemImportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -214,6 +214,8 @@ check_dynamic_programs() {
     cargo build --locked -p bald-args --example show_options && python3 verification/argument_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_options" "$out/ArgumentStageMain"
     python3 verification/selection_stage.py "$out/SelectionStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
     python3 verification/unwind_stage.py "$out/UnwindStageMain" --bald "$linker" --only sort-pie start-static start-pie start-shared aimed cxx-pie --random 60 --seed 2000000
+    python3 verification/link_reference_covered.py "$out/LinkReferenceCoveredMain" --minimum 100
+    python3 verification/link_reference_covered.py "$out/LinkReferenceCoveredMain" --dynamic --minimum 90
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 3000000
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 4000200
@@ -240,6 +242,7 @@ check_dynamic_programs() {
     python3 verification/link_libc_rust_archives.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_options.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_placed.py "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/cpp_demangle.py "$out/CppDemangleMain"
     python3 verification/system_link_reports.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/link_libc_virtual.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_tls_properties.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
@@ -633,6 +636,7 @@ check_static_images() (
     python3 verification/link_partial.py --linker "$linker"
     python3 verification/link_retained_history.py --linker "$linker"
     python3 verification/patched_link.py --linker "$linker"
+    python3 verification/patched_record.py --linker "$linker"
     python3 verification/replaced_link.py --linker "$linker" --jobs 2
     python3 verification/link_transaction.py --linker "$linker"
     python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"

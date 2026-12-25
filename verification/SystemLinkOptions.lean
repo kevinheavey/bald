@@ -34,6 +34,11 @@ inductive Orphans where
   | place | warn | refuse | discard
   deriving DecidableEq, Repr, Inhabited
 
+/-- By name, or the largest alignment first. -/
+inductive SortKey where
+  | name | alignment
+  deriving DecidableEq, Repr
+
 /-- How the parts of the image lie in memory. -/
 inductive Magic where
   /-- Parts with different permissions have pages of their own. The headers are loaded. -/
@@ -115,6 +120,8 @@ structure Options where
   them. A comparison without a script checks them in the other file. -/
   starts : List (String × Nat) := []
   magic : Magic := .demand
+  /-- `--sort-section`: the order of the input sections in an output section. -/
+  order : Option SortKey := none
   copies : Bool := true
   /-- A weak name that nothing defines is null, instead of left to the loader. -/
   weakNull : Bool := false
@@ -147,5 +154,9 @@ def Options.alone (o : Options) : Bool := o.kind != .shared && o.interp.isNone
 /-- Startup code at a fixed address has no use for a dynamic section. It
 finds its relocations between two symbols instead. -/
 def Options.static (o : Options) : Bool := o.kind == .exec && o.interp.isNone
+
+/-- The type of the file: 2 at a fixed address, and 3 if it can move. `starts` has the addresses of the loaded segments. If a script or an option
+gives a PIE another address than zero, GNU ld fixes it there, but LLD does not. -/
+def Options.fileType (o : Options) (starts : List Nat) : Nat := if o.kind == .exec || o.kind == .pie && !o.lazy && !starts.contains 0 then 2 else 3
 
 end SystemLink

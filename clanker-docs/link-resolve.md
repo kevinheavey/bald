@@ -150,15 +150,19 @@ The theorems say what the loop returns, not that it never panics. They assume:
   definition is a power of two.
 * **For the table** (`Lawful`): the loop is generic over a trait that numbers a symbol and
   finds the global of that number. The laws say that both results depend only on the place
-  of the symbol, and that a global changes only when the loop changes it. The
+  of the symbol, and that a global changes only when the loop changes it. A table that has to
+  know more about a visit can choose any relation that `resolve_symbol` is proved to keep
+  (`LawfulFor`, `Steady`). The
   [real table](../crates/bald-resolve-walk/src/region.rs) uses atomics and uninitialized
   memory, which do not translate. [ShardSlots](../verification/aeneas/control/ShardSlots.lean),
   [ShardInit](../verification/aeneas/control/ShardInit.lean) and
   [ShardSpelling](../verification/aeneas/control/ShardSpelling.lean) check its compiled code, and
   [these proofs](link-reference.md) cover a model of the numbering and of the first writes.
 
-GNU unique symbols are left out in LLD mode, which has rules of its own for them. In GNU mode they
-count as strong. What a report prints, and the cases in which `Clashes::report` stays silent, such as two equal absolute
+A GNU unique definition counts as a strong one. In LLD mode that is wrong if the name also has a weak
+definition: LLD keeps the first of the two. The reference refuses such a link in LLD mode, and the
+proofs leave it out (`Plain`), as they do unique symbols with `--allow-multiple-definition`. Bald
+follows LLD there. What a report prints, and the cases in which `Clashes::report` stays silent, such as two equal absolute
 definitions, are not proved either.
 
 ### Which code chooses the archive members

@@ -196,10 +196,10 @@ Bald drops a section whose group lost, a section with SHF_EXCLUDE and unwind rec
 theorem Understood.left {s : Stages σ} {files args xs p} (u : Understood s files args d xs raw m p) {t : Target} (chosen : Selects d t)
     {held : List ByteArray} (contents : Contents d held) {q : Part} (shows_ : SectionIn held t.job.source.input q) (loads : q.flags &&& 2 = 2)
     (keep : q.flags &&& 0x80000000 = 0) (code : isUnwind q.name = false)
-    (won : ∃ file sec, file < p.files.length ∧ q.block.id = m.section file sec ∧ p.binding.dropped file sec = false)
+    (won : ∃ file sec v, p.files[file]? = some v ∧ sec < v.file.sections.val.length ∧ q.block.id = m.section file sec ∧ p.binding.dropped file sec = false)
     (own : ∀ r ∈ t.job.parts ++ t.tls, r.block.id = q.block.id → q = r) (out : q ∉ t.job.parts ++ t.tls) :
     q.size = 0 ∨ q.flags &&& 5 = 0 ∨ d.request.gc = true ∧ startup q.name q.flags = false := by
-  obtain ⟨_,opt,i,ps,start,offers,decoded,input,_,_,parts⟩ := chosen.world (own := p.binding.Own) (script u.asks)
+  obtain ⟨_,opt,i,ps,start,offers,decoded,input,_,_,parts⟩ := chosen.world (own := p.binding.Own) (script u.asks) u.owns
   obtain ⟨_,bound⟩ := u.bound opt i ps offers decoded
   rw [input] at shows_
   obtain ⟨k,b,f,s,st,selected,at_,read,here,strings,number_,called,flags,size,_⟩ := shows_
@@ -212,8 +212,8 @@ theorem Understood.left {s : Stages σ} {files args xs p} (u : Understood s file
     (gc := d.request.gc) (start := start)
   have same : r.block.id = q.block.id := id_.trans number_.symm
   have wins : s.index + LinkIndex.stride * k ∉ discarded i := fun lost => by
-    obtain ⟨file,sec,lt,at',kept⟩ := won
-    have := (bound.groups file sec lt ⟨r,mr,same.trans at'⟩).1 (by rw [← at',number_]; exact lost)
+    obtain ⟨file,sec,v,there,inside,at',kept⟩ := won
+    have := (bound.groups file sec v there inside ⟨r,mr,same.trans at'⟩).1 (by rw [← at',number_]; exact lost)
     rw [kept] at this
     cases this
   have never : ¬(d.request.gc = false ∨ startup q.name s.flags = true) := fun why => by

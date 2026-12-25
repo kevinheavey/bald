@@ -527,3 +527,24 @@ fn an_import_goes_with_the_last_code_that_is_left() {
     let order = ["main.o", "u.o", "g.o", "h.o", "b.o"];
     patches(&["-Wl,--gc-sections"], &order, &[&start, &[("main.c", &none)], &[("u.c", &new)]], &[0, 2]);
 }
+
+/// A patch notes that `u` uses nothing, since nothing calls `a` then. The next edit makes `main` call `a` again and no
+/// longer use the import that `a` needs. The note is out of date, and the import must stay.
+#[test]
+fn an_import_stays_for_a_function_that_is_used_again_after_its_file_was_noted() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let needs = "strcoll(\"a\", \"a\")";
+    let main =
+        |defined: &str, number: &str| format!("{TOGETHER}{DECLARED}{defined}{}", &shows(number)[DECLARED.len()..]);
+    let begin = "static __attribute__((constructor)) void begin(void) { printf(\"(%d)\", f(3)); }\n";
+    let start = [
+        ("main.c", &main("", "5")[..]),
+        ("u.c", &format!("{TOGETHER}{DECLARED}{begin}int a(void) {{ return 1; }}\n")),
+        ("f.c", "__attribute__((weak)) int f(int x) { return x; }\n"),
+        ("h.c", &format!("{DECLARED}int h(int x) {{ return {needs} + x; }}\n")),
+    ];
+    let again = main("__attribute__((weak)) int f(int x) { return 7 + h(x); }\n", "6");
+    let noted = format!("{TOGETHER}{DECLARED}int a(void) {{ return {needs} + 2; }}\n");
+    let edits = [&start[..], &[("main.c", &again)], &[("u.c", &noted)], &[("main.c", &main("", "a()"))]];
+    patches(&["-Wl,--gc-sections"], &["h.o", "u.o", "f.o", "main.o"], &edits, &[0, 1]);
+}

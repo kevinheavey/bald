@@ -1,0 +1,259 @@
+import ScanFile
+import LinkPreparedRows
+open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_imports bald_reloc_scan_x86_64.bald_reloc_scan LinkReference.TlsLower
+/-! A section whose relocations the reference takes, after it made its thread-local accesses shorter, is one that Bald's scan takes. -/
+namespace Scan.Static
+open Scan.Forms bald_reloc_scan_loop bald_reloc_records bald_layout_placement
+variable {σ : Type} [Foreign σ] [Calls σ]
+
+private theorem before_length (l : List Nat) (p n : Nat) : (before l p n).length ≤ p := by
+  unfold before
+  split
+  · rw [List.length_take]; omega
+  · exact Nat.zero_le _
+
+private theorem gd_back {b a : List Nat} {f c} (h : gdForm b a = some (f,c)) : f.back ≤ b.length := by
+  unfold gdForm at h
+  dsimp only at h
+  repeat' split at h
+  · rename_i k; cases h; simp only [Bool.and_eq_true,beq_iff_eq] at k; rw [k.1]; exact Nat.le_refl _
+  · rename_i k; cases h; simp only [Bool.and_eq_true,beq_iff_eq] at k; rw [k.1]; exact Nat.le_refl _
+  · rename_i k; cases h; simp only [Bool.and_eq_true,beq_iff_eq] at k
+    have := congrArg List.length k.1
+    rw [List.length_drop] at this
+    change b.length - (b.length - 3) = 3 at this
+    change 3 ≤ b.length
+    omega
+  · cases h
+
+private theorem ld_back {b a : List Nat} {f c} (h : ldForm b a = some (f,c)) : f.back ≤ b.length := by
+  unfold ldForm at h
+  split at h
+  · cases h
+  · rename_i k
+    have : b = [0x48,0x8d,0x3d] := by simpa using k
+    rw [this]
+    repeat' split at h
+    all_goals first | (cases h; exact Nat.le_refl _) | cases h
+
+/-- The section in the file has these bytes. -/
+structure Shows (v : View) (l : List Nat) : Prop where
+  size : v.text.size = l.length
+  read : ∀ p n, p + n ≤ l.length → v.read p n = (l.drop p).take n
+
+theorem Shows.before {v : View} {l : List Nat} (h : Shows v l) {p : Nat} (fits : p ≤ l.length) (n : Nat) : v.before p n = Scan.Forms.before l p n := by
+  unfold View.before Scan.Forms.before
+  split
+  · exact h.read _ _ (by omega)
+  · rfl
+
+theorem Shows.after {v : View} {l : List Nat} (h : Shows v l) {p : Nat} (fits : p + 4 ≤ l.length) (n : Nat) : v.after p n = Scan.Forms.after l p n := by
+  unfold View.after Scan.Forms.after
+  rw [h.read _ _ (by rw [h.size]; omega),h.size]
+  by_cases le : n ≤ l.length - (p+4)
+  · rw [Nat.min_eq_left le]
+  · rw [Nat.min_eq_right (by omega),List.take_of_length_le (by simp),List.take_of_length_le (by simp; omega)]
+
+/-- An access that the reference changes alone. -/
+theorem single_heard {v : View} {l : List Nat} (h : Shows v l) {x : LinkReference.TlsLower.Row} {c : Change} (made : LinkReference.TlsLower.single none v x = some c)
+    (inside : x.record.offset ≤ l.length) : x.record.code ∈ plain ∨ Single l x.record := by
+  rcases single_needs made with e | e | ⟨e,bytes⟩ | ⟨addend,fits,forms⟩
+  · exact .inl (by rw [e]; decide)
+  · exact .inl (by rw [e]; decide)
+  · right; left
+    refine ⟨e,?_⟩
+    by_cases fits : x.record.offset + 2 ≤ l.length
+    · rw [← h.read _ _ fits]; exact bytes
+    · unfold View.read at bytes
+      rw [ite_eq_right (by rw [h.size]; exact fits)] at bytes
+      cases bytes
+  · rw [h.size] at fits
+    simp only [h.before inside] at forms
+    exact .inr (.inr ⟨addend,fits,forms⟩)
+
+private theorem not_calls {l : List Nat} {x : LinkCrel.Record} (h : x.code ∈ plain ∨ Single l x) : x.code ≠ 19 ∧ x.code ≠ 20 := by
+  rcases h with h | ⟨h,_⟩ | ⟨_,_,⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩⟩
+  · constructor <;> (intro e; rw [e] at h; revert h; decide)
+  all_goals rw [h]; decide
+
+/-- An access that the reference changes together with the call in the next row. -/
+theorem pair_heard {v : View} {l : List Nat} {obj : bald_input_types.ObjectFile} (h : Shows v l) {x y : LinkReference.TlsLower.Row} {c : Change}
+    (made : LinkReference.TlsLower.pair none v x y = some c)
+    (calls : v.symbol y.record resolver = true → Resolver obj y.record.symbol) (inside : x.record.offset + 4 ≤ l.length) : Call l obj x.record y.record := by
+  obtain ⟨f,c',form,at_,code,addend,call,fits⟩ := pair_needs made
+  simp only [h.before (Nat.le_trans (Nat.le_add_right _ 4) inside),h.after inside] at form
+  rw [h.size] at fits
+  refine ⟨f,c',?_,at_,code,addend,calls call⟩
+  refine form.imp (fun ⟨e,form⟩ => ⟨e,?_⟩) fun ⟨e,form⟩ => ⟨e,?_⟩
+  · unfold gd
+    refine Option.filter_eq_some_iff.mpr ⟨form,?_⟩
+    simp only [decide_eq_true_eq]
+    refine ⟨?_,fits⟩
+    rcases Option.or_eq_some_iff.mp form with form | ⟨_,form⟩ <;> exact Nat.le_trans (gd_back form) (before_length ..)
+  · unfold ld
+    refine Option.filter_eq_some_iff.mpr ⟨form,?_⟩
+    simp only [decide_eq_true_eq]
+    exact ⟨Nat.le_trans (ld_back form) (before_length ..),fits⟩
+
+/-- What the reference takes and what Bald reads about the section fit together. `own` is the condition of Bald that a relocation of a thread-local
+access names a thread-local symbol. -/
+structure Matches (cx : FileCx) (text : X86Section) (rows : Relocations) (v : View) (rs : List LinkCrel.Record) : Prop where
+  bytes : Shows v (nats text.bytes)
+  count : count rows = rs.length
+  get : ∀ (i : Std.Usize) r, Relocations.get rows i = ok (some r) → rs[i.val]? = some (row r)
+  calls : ∀ r ∈ rs, v.symbol r resolver = true → Resolver cx.obj r.symbol
+  own : ∀ r ∈ rs, r.code ∈ alone → ∀ n : Std.Usize, n.val = r.symbol → Local cx.obj n
+  inside : ∀ r ∈ rs, r.offset ≤ text.bytes.val.length ∧ (r.code = 19 ∨ r.code = 20 → r.offset + 4 ≤ text.bytes.val.length)
+
+/-- **What the reference takes after it made the thread-local accesses shorter, Bald's scan takes as it is.** -/
+theorem heard_of_handled {cx : FileCx} {text : X86Section} {rows : Relocations} {v : View} {rs : List LinkCrel.Record} (same : Matches cx text rows v rs)
+    {good : Nat → Prop} (easy : ∀ n, good n → n ∈ plain) (all : Handled none v good (rs.map (LinkReference.TlsLower.Row.mk 0))) : Heard cx text rows 0 := by
+  suffices go : ∀ qs : List LinkReference.TlsLower.Row, Handled none v good qs → ∀ i, qs = (rs.drop i).map (LinkReference.TlsLower.Row.mk 0) → Heard cx text rows i from go _ all 0 rfl
+  have take {i : Nat} {q : LinkReference.TlsLower.Row} {qs : List LinkReference.TlsLower.Row} (eq : q::qs = (rs.drop i).map (LinkReference.TlsLower.Row.mk 0)) :
+      ∃ (n : Std.Usize) (r : bald_elf_abi.Rela), n.val = i ∧ Relocations.get rows n = ok (some r) ∧ q.record = row r ∧ row r ∈ rs ∧ rs[i]? = some (row r) ∧
+        qs = (rs.drop (i+1)).map (LinkReference.TlsLower.Row.mk 0) := by
+    obtain ⟨r₀,rest,cut,rfl,rfl⟩ := List.map_eq_cons_iff.mp eq.symm
+    have at_ : rs[i]? = some r₀ := by have := congrArg (·[0]?) cut; simpa using this
+    have lt : i < Static.count rows := by rw [same.count]; exact (List.getElem?_eq_some_iff.mp at_).1
+    obtain ⟨n,vn⟩ : ∃ n : Std.Usize, n.val = i := by
+      obtain ⟨len,_,vl⟩ := len_exact rows
+      exact ⟨Std.Usize.ofNatCore i (by have := len.hBounds; scalar_tac),by simp⟩
+    obtain ⟨r,here,_⟩ := read rows n (by omega)
+    have is := same.get n r here
+    rw [vn,at_] at is
+    refine ⟨n,r,vn,here,Option.some.inj is,by rw [← Option.some.inj is]; exact List.mem_of_getElem? at_,by rw [at_]; exact is,?_⟩
+    rw [← List.tail_drop,cut]; rfl
+  have next {n : Std.Usize} {r : bald_elf_abi.Rela} (_ : rs[n.val]? = some (row r)) {o : Option bald_elf_abi.Rela}
+      (at_ : ∀ j : Std.Usize, j.val = n.val + 1 → Relocations.get rows j = ok o) {j : Std.Usize} {y} (vj : j.val = n.val + 1) (here : Relocations.get rows j = ok (some y)) : o = some y := by
+    have := (at_ j vj).symm.trans here
+    simpa using this
+  intro qs h
+  induction h with
+  | nil =>
+    intro i eq
+    refine .done ?_
+    have := List.map_eq_nil_iff.mp eq.symm
+    rw [List.drop_eq_nil_iff] at this
+    rw [same.count]; exact this
+  | @plain x rest ok _ ih =>
+    intro i eq
+    obtain ⟨n,r,rfl,here,is,mem,at_,tail_⟩ := take eq
+    have code := easy _ ok
+    rw [is] at code
+    refine .step here ⟨fun no => absurd code ((by decide : ∀ n ∈ alone, n ∉ plain) _ no),(same.inside _ mem).1,fun _ _ => .inl code⟩ (fun _ => ih _ tail_) fun ⟨_,_,_,_,_,_,kind,_⟩ => ?_
+    rcases kind with ⟨e,_⟩ | ⟨e,_⟩ <;> rw [e] at code <;> exact absurd code (by decide)
+  | @alone x rest c made _ ih =>
+    intro i eq
+    obtain ⟨n,r,rfl,here,is,mem,at_,tail_⟩ := take eq
+    have one := single_heard same.bytes made (by rw [is]; simpa using (same.inside _ mem).1)
+    rw [is] at one
+    refine .step here ⟨same.own _ mem,(same.inside _ mem).1,fun _ _ => one.elim .inl fun h => .inr (.inl h)⟩ (fun _ => ih _ tail_) fun ⟨_,_,_,_,_,_,kind,_⟩ => ?_
+    exact (kind.elim (fun k => (not_calls one).1 k.1) fun k => (not_calls one).2 k.1).elim
+  | @pair x y rest c made _ ih =>
+    intro i eq
+    obtain ⟨n,r,rfl,here,is,mem,at_,tail_⟩ := take eq
+    obtain ⟨j,q,vj,here',is',mem',at',tail'⟩ := take tail_
+    have kind : x.record.code = 19 ∨ x.record.code = 20 := by
+      obtain ⟨_,_,form,_⟩ := pair_needs made
+      exact form.imp (·.1) (·.1)
+    have call : Call (nats text.bytes) cx.obj (row r) (row q) := by
+      rw [← is,← is']
+      exact pair_heard same.bytes made (by rw [is']; exact same.calls _ mem') (by rw [is] at kind ⊢; simpa using (same.inside _ mem).2 kind)
+    refine .step here ⟨same.own _ mem,(same.inside _ mem).1,fun o get => .inr (.inr ⟨q,next at_ get vj here',call⟩)⟩ (fun one => ?_) fun _ => ih _ tail'
+    obtain ⟨_,_,kind,_⟩ := call
+    exact (kind.elim (fun k => (not_calls one).1 k.1) fun k => (not_calls one).2 k.1).elim
+
+/-! ## A whole file -/
+
+/-- **The scan's translation of an object holds this file.** Stage 79 proves the same about another translation of `ObjectFile` (`Reads` in
+[BaldStage](BaldStage.lean)), and nothing joins the two yet. `rows` and `text` are what the scan reads for each section. -/
+structure Held (x : X86) (cx : FileCx) (rows : Nat → Relocations) (text : Nat → X86Section) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop where
+  sections : ∀ (i : Std.Usize), i.val < f.sections.size → ∃ h s, cx.obj.sections.val[i.val]? = some h ∧ f.sections[i.val]? = some s ∧ s.index = i.val ∧
+    h.sh_flags.val = s.flags ∧ h.sh_size.val = s.size ∧
+    bald_input_types.ObjectFile.relas_for cx.obj i = ok (.Ok (rows i.val)) ∧
+    X86.Insts.Bald_reloc_scan_loopRelocScanU8.section x cx i (rows i.val) = ok (.Ok (text i.val)) ∧
+    (text i.val).bytes.val.length + 32 ≤ Std.Usize.max ∧ Static.count (rows i.val) < 2^32 ∧
+    -- The scan reads the bytes of a section only if it has relocations.
+    (Static.count (rows i.val) ≠ 0 → Shows ⟨b,f,s⟩ (nats (text i.val).bytes)) ∧
+    ∀ rs, LinkReference.Edited.rowsFor b f s = some rs → Static.count (rows i.val) = rs.length ∧
+      ∀ (k : Std.Usize) r, Relocations.get (rows i.val) k = ok (some r) → rs[k.val]? = some (row r)
+  symbols : ∀ (n : Nat) (s : Relr.Elf.Objects.Symbol), f.symbols[n]? = some s → ∃ y called, cx.obj.symbols.val[n]? = some y ∧ (s.kind = 6 → y.st_info &&& 15#u8 = 6#u8) ∧
+    (s.sect = 0 → y.st_shndx = 0#u16) ∧ bald_input_types.ObjectFile.sym_name cx.obj y = ok called ∧ nats called = s.name
+
+/-- A section that counts has rows that the loop takes. -/
+theorem Held.heard {x : X86} {cx : FileCx} {rows : Nat → Relocations} {text : Nat → X86Section} {b : ByteArray} {f : Relr.Elf.Objects.FileInfo}
+    (held : Held x cx rows text b f) {i : Std.Usize} {s : Relr.Elf.Objects.Section} (at_ : f.sections[i.val]? = some s) {good : Nat → Prop}
+    (easy : ∀ n, good n → n ∈ plain) (served : LinkReference.Edited.Served good b f s) : Heard cx (text i.val) (rows i.val) 0 := by
+  by_cases none_ : Static.count (rows i.val) = 0
+  · exact .done (by omega)
+  obtain ⟨rs,is,all,safe⟩ := served
+  obtain ⟨_,s',_,at',_,_,_,_,_,_,_,bytes,same⟩ := held.sections i (Array.getElem?_eq_some_iff.mp at_).choose
+  obtain rfl := Option.some.inj (at_.symm.trans at')
+  obtain ⟨len,get⟩ := same rs is
+  have shows := bytes none_
+  have size : s.size = (text i.val).bytes.val.length := by have := shows.size; simpa using this
+  refine heard_of_handled ⟨shows,len,get,fun r _ call => ?_,fun r mr code n vn => ?_,fun r mr => ?_⟩ easy all
+  · unfold View.symbol at call
+    rw [Option.any_eq_true] at call
+    obtain ⟨y,at_,h⟩ := call
+    simp only [Bool.and_eq_true,beq_iff_eq] at h
+    obtain ⟨z,letters,here,_,_,run,spelt⟩ := held.symbols _ _ at_
+    exact ⟨z,here,letters,run,spelt.trans h.2⟩
+  · have thread := (safe r mr).thread code
+    rw [Option.any_eq_true] at thread
+    obtain ⟨y,at_,h⟩ := thread
+    obtain ⟨z,_,here,kind,sect,_⟩ := held.symbols _ _ at_
+    intro w isw
+    rw [vn,here] at isw
+    obtain rfl := Option.some.inj isw
+    simp only [Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq] at h
+    exact h.elim (fun h => .inl (kind h)) fun h => .inr (.inl (sect h.1))
+  · have := safe r mr
+    exact ⟨size ▸ this.inside,fun c => size ▸ this.call c⟩
+
+/-- Where the sections of the file go. Bald leaves out (0) or places apart what does not count: unwind records (1), merged data (2), and what no linker copies. -/
+structure Sent (x : X86) (cx : FileCx) (places : ScanTargets) (rows : Nat → Relocations) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) (i : Std.Usize) : Prop where
+  place : ∃ place, ScanTargets.get places i = ok (some place) ∧
+    (place = 1#u32 → ∀ a, ∃ b, bald_reloc_scan_eh_x86_64.scan cx i a x.placements = ok (.Ok (),b) ∧ Within (Static.count (rows i.val)) a b) ∧
+    (place ≠ 0#u32 → place ≠ 1#u32 → place ≠ 2#u32 → ∃ index flags, PlacementTarget.output_index place = ok index ∧ cx.common.section_flags.val[index.val]? = some flags)
+  counts : ∀ s, f.sections[i.val]? = some s → s.flags &&& 2 ≠ 0 → LinkReference.Edited.Counts b f s ∨ Static.count (rows i.val) = 0
+  filled : ∀ s, f.sections[i.val]? = some s → s.size ≠ 0 ∨ Static.count (rows i.val) = 0
+
+/-- **Bald's scan of a file ends without an error** if the relocations that count can be scanned (`Served`, which `Linking.scannable` proves for
+every file of a link). For a static link at fixed addresses without IFUNCs. -/
+theorem file_scanned (x : X86) (first_ : x.options.initial_exec = none) (symbols absolute : Bool)
+    (table : bald_reloc_scan_x86_64_classes.build_rclass false false symbols false absolute = ok x.classes)
+    (cx : FileCx) (closed : Closed cx) (pic : cx.common.pic = false) (still : cx.has_ifuncs = false) (once : cx.common.all_errors = false)
+    {rows : Nat → Relocations} {text : Nat → X86Section} {b : ByteArray} {f : Relr.Elf.Objects.FileInfo} (held : Held x cx rows text b f)
+    {good : Nat → Prop} (easy : ∀ n, good n → n ∈ plain) (served : ∀ s ∈ f.sections.toList, LinkReference.Edited.Counts b f s → LinkReference.Edited.Served good b f s)
+    (places : ScanTargets) (first last : Std.Usize) (all : core.ops.range.Range Std.Usize)
+    (indices : ScanTargets.indices places = ok all) (range : first.val ≤ last.val ∧ last.val ≤ all.end.val)
+    (few : last.val ≤ f.sections.size ∧ f.sections.size ≤ 2^32) (sent : ∀ i : Std.Usize, i.val < last.val → Sent x cx places rows b f i)
+    (out : demands.Demands) (space : out.absolute.val.length + total rows last.val ≤ Std.Usize.max)
+    (space' : noted out + total rows last.val ≤ Std.Usize.max) :
+    ∃ d, scan_sections (target (σ := σ)) x cx places ⟨first,last⟩ out = ok (.Ok (),x,d) ∧ d.got = out.got := by
+  have number (i : Nat) (lt : i < last.val) : ∃ n : Std.Usize, n.val = i := ⟨Std.Usize.ofNatCore i (by scalar_tac),by simp⟩
+  refine file_slots x first_ symbols absolute table cx closed pic still once places rows text first last all indices range (fun i _ lt => ?_)
+    ⟨by omega,fun i lt => ?_⟩ (fun i lt => ?_) out space space'
+  · obtain ⟨h,s,head,at_,_,flags,size,relas,bytes,_⟩ := held.sections i (by omega)
+    have goes := sent i lt
+    obtain ⟨place,get,frames,output⟩ := goes.place
+    refine ⟨place,h,⟨get,head,frames,output,relas,bytes⟩,?_,fun loaded => ?_⟩
+    · refine (goes.filled s at_).imp (fun some_ zero => some_ ?_) id
+      rw [← size,zero]; rfl
+    · have on : s.flags &&& 2 ≠ 0 := fun zero => loaded (UScalar.eq_of_val_eq (by rw [UScalar.val_and,flags]; exact zero))
+      rcases goes.counts s at_ on with c | none_
+      · refine held.heard at_ easy (served s ?_ c)
+        rw [← Array.getElem?_toList] at at_
+        exact List.mem_of_getElem? at_
+      · exact .done (by omega)
+  · obtain ⟨n,rfl⟩ := number i lt
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,small,_⟩ := held.sections n (by omega)
+    exact small
+  · obtain ⟨n,rfl⟩ := number i lt
+    obtain ⟨_,_,_,_,_,_,_,_,_,room,_⟩ := held.sections n (by omega)
+    exact room
+
+#print axioms heard_of_handled
+#print axioms file_scanned
+end Scan.Static

@@ -227,7 +227,7 @@ theorem OneObject.fields (h : OneObject v u old new f g place symbol idx lost_ m
     (row (look v mask leaves a i)).common.isSome = ((look v mask leaves a i).sym.st_shndx.val == 0xfff2) ∧
       (row (look v mask leaves a i)).size = (look v mask leaves a i).sym.st_size.val ∧
       (row (look v mask leaves a i)).value = (look v mask leaves a i).sym.st_value.val ∧
-      (row (look v mask leaves a i)).weak = ((look v mask leaves a i).sym.st_info.val / 16 == 2) := by
+      (row (look v mask leaves a i)).binding = (look v mask leaves a i).sym.st_info.val / 16 := by
   rw [row_ i s m]
   obtain ⟨m,p⟩ := List.mem_filter.mp m
   rw [List.mk_mem_indexed_iff_getElem?,Array.getElem?_toList] at m
@@ -250,7 +250,7 @@ theorem OneObject.fields (h : OneObject v u old new f g place symbol idx lost_ m
     · have := low (by omega); omega
   · have : (LinkObjects.fromSymbol idx (symbol i) (renewed g symbol i)).binding = s.info / 16 := by
       simp only [LinkObjects.fromSymbol,Relr.Elf.Objects.Symbol.binding,info]
-    rw [LinkResolve.Defn.weak,this,← same_.info]; rfl
+    rw [this,← same_.info]; rfl
 
 #print axioms OneObject.same
 #print axioms OneObject.fields
@@ -300,7 +300,7 @@ theorem Objects.name (h : Objects τ inputs on nm held k lost_ slots note after 
     ⟨_,List.getElem?_eq_getElem (h.length ▸ (List.getElem?_eq_some_iff.mp at_).1)⟩
   have every {o} (m : o ∈ symbolsOf inputs on (places on inputs.files.val.length) nm) :
       (rowOf slots after symbols o).common.isSome = (o.sym.st_shndx.val == 0xfff2) ∧ (rowOf slots after symbols o).size = o.sym.st_size.val ∧
-        (rowOf slots after symbols o).value = o.sym.st_value.val ∧ (rowOf slots after symbols o).weak = (o.sym.st_info.val / 16 == 2) := by
+        (rowOf slots after symbols o).value = o.sym.st_value.val ∧ (rowOf slots after symbols o).binding = o.sym.st_info.val / 16 := by
     rw [by_file] at m
     obtain ⟨a,here,m⟩ := List.mem_flatMap.mp m
     have lt := List.mem_range.mp here
@@ -348,27 +348,28 @@ open LinkObjects in
 /-- After the walk over a shard, the global of a name has the definition that the reference picks from the same objects. If the
 reference has two strong ones, Bald reports the name instead, unless --allow-multiple-definition was given. -/
 theorem Objects.winner {T R : Type} {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {shows : T → Nat → Option (bald_resolve_types.Global (σ := σ))}
-    {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv) (plain : Plain inputs)
+    {Inv : T → Option Nat → List Place → Prop} {Does : Place → bald_resolve_types.Global (σ := σ) → bald_resolve_types.Global (σ := σ) → Prop}
+    (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (plain : Plain inputs on)
     (few : inputs.files.val.length ≤ 2^32) {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out)
-    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs}
+    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {more : List Nat} {ps : List LinkObjects.Part} {xs}
     (static : LinkReference.Targets.Static mode) (decoded : decodeWith reg arc opt mode = .ok (i,ps,xs))
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔ n ∈ slots ∨ note = some n)
     (single : ((LinkResolve.select i).map LinkResolve.Object.fileSlot).Nodup)
     (follows : ∀ files : List Nat, (LinkResolve.select i).map LinkResolve.Object.fileSlot = none :: files.map some → ∀ nm, Follows inputs on nm files slots) :
     ∃ ids, Heard hears r ids out.2.2.2 ∧ ∀ p ∈ places on inputs.files.val.length, ∀ k, external k = true →
-      (∀ a ∈ opt.definitions, key a.name.bytes ≠ k) → Objects τ inputs on (nameAt on p) (reg ++ arc) k (LinkResolve.discarded i) slots note after symbols →
+      (∀ a ∈ opt.definitions, key a.name.bytes ≠ k) → Objects τ inputs on (nameAt on p) (reg ++ arc) k (LinkResolve.discarded i ++ more) slots note after symbols →
       (∀ o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p), o.tentative = true → ∃ k < 64, o.sym.st_value.val = 2^k) →
       (nameAt on p ∈ ids ↔ inputs.policy.allow_multiple_def = false ∧
-        2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) k)).length) ∧
-      (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) k)).length →
+        2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (rest i more)) k)).length) ∧
+      (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (rest i more)) k)).length →
         ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
-          Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i) k c (LinkPlan.oracle i k)) := by
-  obtain ⟨ids,heard,all⟩ := shard_exact laws plain few inv empty ran
+          Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (rest i more) k c (LinkResolve.Visit.winnerOf (rest i more) k)) := by
+  obtain ⟨ids,heard,all⟩ := shard_exact laws steady plain few inv empty ran
   refine ⟨ids,heard,fun p here k public_ free objects powers => ?_⟩
   obtain ⟨turn,named⟩ := objects.name.exact static decoded public_ free selected single few objects.rising
     (fun files order => follows files order _) powers
-  exact all p here i turn _ k named
+  exact all p here _ turn _ k named
 
 #print axioms Objects.name
 #print axioms Objects.winner

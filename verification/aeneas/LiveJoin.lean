@@ -94,7 +94,7 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
   have words : Spared.words opt = Spared.words d.request.options := by
     cases offer with
     | plain => rfl
-    | chosen => rfl
+    | chosen _ _ _ => rfl
     | supplied given => obtain ⟨_,_,rfl,_⟩ := given; rfl
   -- The names of the reference, where they come from, and that they explain its roots.
   obtain ⟨es,bounds,reasons,stems⟩ : ∃ es, Bounds d opt es ∧ (∀ start, (winners i).find (key opt.start.bytes) = some start → ∀ x,
@@ -110,7 +110,7 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
     cases offer with
     | plain => exact bare script markers
     | supplied given => obtain ⟨_,_,rfl,_⟩ := given; exact bare script markers
-    | @chosen c j mode found =>
+    | @chosen c j mode found _ =>
       have reading : d.reading = .reference := by unfold Equivalence.Demand.reading; rw [mode]
       rw [reading] at members made
       refine ⟨_,.chosen mode found,fun start win x => ⟨fun h => ?_,Named.Reason.reached found.hints⟩,.inr ?_⟩
@@ -125,7 +125,7 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
         simp only [gc,Bool.not_true,Bool.false_eq_true,ite_false] at me
         exact stem_of_request (List.mem_filter.mp me).1
   refine live_of_tables (es := es) (roots := fun _ => roots) (edges := fun _ => edges) gc ?_ reasons ?_ (fun _ _ => tables.swept) (fun p mp code n real here => ?_) ?_
-    (fun n real there gone => (h.bound.groups n.1 n.2 (List.getElem?_eq_some_iff.mp real.choose_spec.1).choose there).2 gone) ?_ read.ids
+    (fun n real there gone => (h.bound.groups n.1 n.2 _ real.choose_spec.1 real.choose_spec.2 there).2 gone) ?_ read.ids
     (fun p mp a ma => ((read.parts p mp).2 a ma).2.owner) (lone_of_read decoded es)
   · intro start found
     have starts : Starts raw us b (Spared.words opt) roots edges := words ▸ tables.starts
@@ -224,7 +224,7 @@ theorem live_sound {s : Stages σ} (marks : Marks s) : ∀ files args d x xs raw
     exact live_of_groups gc made (fun p mp code n real here => by
       obtain ⟨_,_,_,_,_,_,_,_,_,seat⟩ := h.seat members made' mp real here
       exact ⟨_,_,_,_,seat.shows.1,seat.unread code⟩) (Targets.read (reading_plain d) made').ids
-      fun n real there gone => (h.bound.groups n.1 n.2 (List.getElem?_eq_some_iff.mp real.choose_spec.1).choose there).2 gone
+      fun n real there gone => (h.bound.groups n.1 n.2 _ real.choose_spec.1 real.choose_spec.2 there).2 gone
   | true =>
     rw [gc] at made
     obtain ⟨roots,edges,collectable,tables⟩ := made
@@ -233,7 +233,7 @@ theorem live_sound {s : Stages σ} (marks : Marks s) : ∀ files args d x xs raw
     obtain ⟨ms,xs,members,made'⟩ := first.read
     cases asks with
     | intro _ _ _ _ _ _ _ _ _ _ script markers rest =>
-      have traces := (rest ms _ _ _ _ made').2.1.traces
+      have traces := (rest ms _ _ _ members made').2.1.traces
       exact live_of_bald gc script markers worlds (fun a old f s holds ms_ ls loaded n named =>
         h.untraced members made' traces holds ms_ ls loaded named) aside.asked tables
 

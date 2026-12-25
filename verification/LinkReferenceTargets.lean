@@ -10,9 +10,6 @@ namespace LinkReference.Targets
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 set_option maxRecDepth 8192
 
-/-- The two ways in which the reference reads the objects of a static link. -/
-def Static (mode : ReadMode) : Prop := mode = .reference ∨ mode = .runtime
-
 /-- A site belongs to its section. Only bytes without a relocation have no name. -/
 structure Shaped (id size : Nat) (a : Site) : Prop where
   owner : a.owner = id
@@ -310,6 +307,68 @@ private theorem runtimed {idx f row d r} (small : f.sections.size < 0x100000000)
     have := (Array.getElem?_eq_some_iff.mp row).choose
     exact absurd c (LinkIndex.physical (show s.sect < 2^32 by omega))
 
+/-- An undefined global symbol. -/
+def Wanted (s : Objects.Symbol) (r : Ref) : Prop := s.binding ≠ 0 ∧ s.sect = 0 ∧ r.key = key s.name
+
+private theorem wants {mode idx f row d r} (ok : readDeclaration idx mode f row = .ok (d,some r)) : Wanted row.2 r := by
+  obtain ⟨i,s⟩ := row
+  unfold readDeclaration at ok
+  dsimp only at ok
+  split at ok
+  · repeat' first
+      | (cases ok; done)
+      | split at ok
+      | (obtain ⟨_,_,ok⟩ := bind_read ok)
+  rename_i bound
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  split at ok
+  · rename_i h
+    cases ok
+    exact ⟨by simpa using bound,by simpa using h,rfl⟩
+  repeat' first
+    | (cases ok; done)
+    | split at ok
+    | (obtain ⟨_,_,ok⟩ := bind_read ok)
+
+private theorem index_wants {idx f row d r} (ok : indexDeclaration idx f row = .ok (d,some r)) : Wanted row.2 r := by
+  obtain ⟨i,s⟩ := row
+  unfold indexDeclaration at ok
+  dsimp only at ok
+  split at ok
+  · exact wants ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  split at ok
+  · rename_i h
+    obtain ⟨_,bound,ok⟩ := bind_read ok
+    have bound := checked bound
+    simp only [Bool.and_eq_true,bne_iff_ne] at bound
+    cases ok
+    exact ⟨bound.1,by simpa using h,rfl⟩
+  repeat' first
+    | (cases ok; done)
+    | split at ok
+    | (obtain ⟨_,_,ok⟩ := bind_read ok)
+
+private theorem runtime_wants {idx f row d r} (ok : runtimeDeclaration idx f row = .ok (d,some r)) : Wanted row.2 r := by
+  obtain ⟨i,s⟩ := row
+  unfold runtimeDeclaration at ok
+  dsimp only at ok
+  split at ok
+  · cases ok
+  split at ok
+  · obtain ⟨_,_,ok⟩ := bind_read ok
+    exact wants ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  split at ok
+  · rename_i h
+    obtain ⟨_,bound,ok⟩ := bind_read ok
+    have bound := checked bound
+    simp only [Bool.and_eq_true,bne_iff_ne] at bound
+    cases ok
+    exact ⟨bound.1,by simpa using h,rfl⟩
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  cases ok
+
 /-- A definition from a file has storage in it, and storage that the linker
 allocates belongs to a name. -/
 structure Proper (d : Defn) : Prop where
@@ -389,22 +448,6 @@ private theorem defined_by {mode idx b f md} (static : Static mode) (file : read
   have row := List.mk_mem_indexed_iff_getElem?.mp at_
   rw [Array.getElem?_toList] at row
   exact ⟨i,s,row,stands⟩
-
-private theorem split {mode live pool os} (trace : Trace mode live pool os) :
-    ∃ rest, os = live ++ rest ∧ ∀ o ∈ rest, o ∈ pool := by
-  induction trace with
-  | stop => exact ⟨[],by simp⟩
-  | @step live pool o result pull _ ih =>
-    obtain ⟨xs,eq,pool⟩ := ih
-    refine ⟨o::xs,by simp [eq],?_⟩
-    intro a h
-    rcases List.mem_cons.mp h with rfl | tail
-    · exact pull.member
-    · exact List.mem_of_mem_erase ((remainder_perm ..).mem_iff.mp (pool a tail))
-
-/-- The files of the command come first, then the selected members of archives. -/
-theorem select_split (i : Input) : ∃ rest, select i = i.regular ++ rest ∧ ∀ o ∈ rest, o ∈ i.archive :=
-  split ((select_exact i _).mp rfl)
 
 private theorem select_subset {i : Input} {o : Object} (h : o ∈ select i) : o ∈ i.regular ++ i.archive := by
   obtain ⟨xs,eq,pool⟩ := select_split i
@@ -836,6 +879,26 @@ private theorem index_small {b : ByteArray} {f : FileInfo} {i : Nat} {s : Object
     exact done read (by omega)
   · omega
 
+/-- A name that leads to storage for a COMMON symbol leads to that of its own. -/
+theorem common_defn {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {k : Nat} {d : Defn}
+    (win : oracle i k = some d) (own : d.sectionId % LinkIndex.stride = inputCommon) : ∃ c ∈ allocations (unmasked i), d = c.defn := by
+  have mem : d ∈ candidates i k := by
+    unfold oracle at win
+    rcases Option.or_eq_some_iff.mp win with h | ⟨_,h⟩
+    · exact (List.mem_filter.mp (List.mem_of_mem_head? h)).1
+    · exact List.mem_of_mem_head? h
+  rcases List.mem_append.mp (List.mem_filter.mp mem).1 with h | h
+  · exfalso
+    have plain := (List.mem_filter.mp h).2
+    rcases stems static ok (List.mem_filter.mp (List.mem_filter.mp h).1).1 with ⟨a,_,rfl⟩ | ⟨idx,b,f,n,s,_,read,row,_,⟨_,rfl,_⟩,_⟩
+    · simp [Assignment.defn,inputCommon,LinkIndex.stride] at own
+    · have low := index_small read row
+      change (s.sect + LinkIndex.stride * idx) % LinkIndex.stride = inputCommon at own
+      rw [Nat.add_mul_mod_self_left,Nat.mod_eq_of_lt low] at own
+      simp [fromSymbol,own,isCommon,LinkIndex.isCommon] at plain
+  · obtain ⟨c,mc,rfl⟩ := List.mem_map.mp h
+    exact ⟨c,mc,rfl⟩
+
 /-- No name leads to the note for a build ID. -/
 theorem note_unnamed {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
     {n k b} (file : (reg ++ arc)[n]? = some b) (note : LinkFinish.noteReads b k = true) {key_ d} (win : oracle i key_ = some d) :
@@ -1009,6 +1072,48 @@ theorem same_order {reg arc opt opt' mode i i' ps ps' xs xs'} (static : Static m
     cases row.symm.trans row'
     rw [← block,← block',part_order made,part_order made']
 
+/-- A part of a file that is linked is there for all options. -/
+theorem same_place {reg arc opt opt' mode i ps ps' xs xs'} (static : Static mode)
+    (one : decodeWith reg arc opt mode = .ok (i,ps,xs)) (two : decodeWith reg arc opt' mode = .ok (i,ps',xs'))
+    {p} (mem : p ∈ ps') (live : p.block.object ∈ select i) (own : p.block.id % LinkIndex.stride ≠ inputCommon) :
+    ∃ q ∈ ps, q.block = p.block := by
+  obtain ⟨units,loaded,more⟩ := bind_read one
+  obtain ⟨_,mapped,active⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  obtain ⟨units',loaded',more'⟩ := bind_read two
+  obtain ⟨live',mapped',_⟩ := loaded_units loaded'
+  obtain ⟨_,_,assembled'⟩ := bind_read more'
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled'
+  rw [← assembled'.2.1] at mem
+  rcases List.mem_append.mp mem with h | h
+  case inr =>
+    obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
+    exact absurd (LinkIndex.split (by decide)).2 own
+  obtain ⟨q,here,rfl⟩ := List.mem_map.mp h
+  obtain ⟨u,unit,here⟩ := List.mem_flatMap.mp here
+  obtain ⟨⟨idx,b⟩,at_,parsed⟩ := (read_map mapped' _).mp unit
+  obtain ⟨f,md,file,info,obj,_,full,empty⟩ := input_facts parsed
+  have loadedHere := full (by
+    cases h : live' idx with
+    | true => rfl
+    | false => rw [empty h] at here; cases here)
+  have object := ((unit_made static loadedHere).1 q here).object
+  have slot : some idx ∈ (select i).map Object.fileSlot := by
+    refine List.mem_map.mpr ⟨_,live,?_⟩
+    change q.block.object.fileSlot = some idx
+    rw [object,obj]
+    exact (catalogued static file info).2
+  obtain ⟨v,there,parsed'⟩ := read_all mapped _ at_
+  rw [assembled.1] at active
+  obtain ⟨_,_,_,_,_,_,full',_⟩ := input_facts parsed'
+  have eq := full' (active idx slot)
+  rw [loadedHere] at eq
+  cases eq
+  refine ⟨Part.realign (opt.subRules i) q,?_,rfl⟩
+  rw [← assembled.2.1,assembled.1]
+  exact List.mem_append_left _ (List.mem_map_of_mem (List.mem_flatMap.mpr ⟨u,there,here⟩))
+
 /-- A name is not bound to a definition in a group that lost. -/
 theorem winner_survives {i : Input} {k d} (win : oracle i k = some d) (ordinary : d.sectionId % LinkIndex.stride ≠ inputCommon) :
     d.sectionId ∉ discarded i := by
@@ -1025,6 +1130,8 @@ theorem winner_survives {i : Input} {k d} (win : oracle i k = some d) (ordinary 
 /-- What selecting the live parts of an input checks. -/
 structure Chosen (opt : LinkOptions) (i : Input) (ps : List Part) (xs : List Absolute) (j : Job) : Prop where
   sound : Sound i
+  /-- In LLD mode no name has both a weak and a GNU unique definition. -/
+  ranked : opt.ranked i = true
   input : j.source.input = i
   options : j.options = opt
   absolute : j.absolute = xs
@@ -1047,7 +1154,8 @@ theorem chosen {gc opt mode i ps xs j} (ok : selectParts gc opt mode i ps xs = .
   obtain ⟨_,ready,ok⟩ := bind_read ok
   obtain ⟨_,_,ok⟩ := bind_read ok
   cases ok
-  refine ⟨(valid_exact i).mp (checked valid),rfl,rfl,rfl,?_,?_,?_,?_,?_⟩
+  obtain ⟨valid,ranked⟩ := (Bool.and_eq_true _ _).mp (checked valid)
+  refine ⟨(valid_exact i).mp valid,ranked,rfl,rfl,rfl,?_,?_,?_,?_,?_⟩
   · exact (List.filter_sublist).trans List.filter_sublist
   · intro p live
     exact (of_decide_eq_true (List.mem_filter.mp (List.mem_filter.mp live).1).2 : _ ∧ _ ∧ _).1
@@ -1178,229 +1286,147 @@ theorem contained {opt i ps xs} (made : Read opt i ps xs) {t : Job} {qs : List P
   · exact ⟨shape.owner.symm,stored,shape.inside⟩
   · exact ⟨shape.owner.symm,stored,shape.inside⟩
 
-/-! ## More names of the linker itself
+/-! ## More names of the linker itself -/
 
-A linker defines names such as _end once it knows that a program needs them. The
-files stay the same, so a name that leads to a section still does. -/
+/-- A reference of a file comes from one of its symbols. -/
+private theorem wanted_by {mode idx b f md} (static : Static mode)
+    (ok : catalogue idx b mode f = .ok md) : ∀ r ∈ md.object.refs, ∃ (i : Nat) (s : Objects.Symbol), f.symbols[i]? = some s ∧ Wanted s r := by
+  unfold catalogue declarationTable at ok
+  split at ok
+  case h_2 => cases ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨rows,read,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  cases ok
+  intro r mem
+  have mem : r ∈ rows.filterMap Prod.snd := by
+    simp only [Object.refs] at mem
+    rcases List.mem_append.mp mem with m | m <;> split at m <;> first | exact m | cases m
+  obtain ⟨⟨x,_⟩,here,some_⟩ := List.mem_filterMap.mp mem
+  cases some_
+  obtain ⟨⟨i,s⟩,at_,made⟩ := (read_map read _).mp here
+  have row := List.mk_mem_indexed_iff_getElem?.mp at_
+  rw [Array.getElem?_toList] at row
+  refine ⟨i,s,row,?_⟩
+  rcases static with rfl | rfl
+  · exact index_wants made
+  · dsimp only at made
+    split at made
+    · exact runtime_wants made
+    · exact index_wants made
 
-private def candidatesIn (ds : List Defn) (k : Nat) : List Defn := (normalizeDefs ds).filter fun d => d.key == k
+/-- **A reference of the link comes from the command or from an undefined symbol of a file that it takes.** -/
+theorem referred {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {r : Ref}
+    (mem : r ∈ (select i).flatMap Object.refs) :
+    (∃ n ∈ opt.start :: opt.forced, r.key = key n.bytes) ∨ ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (j : Nat) (s : Objects.Symbol),
+      some idx ∈ (select i).map Object.fileSlot ∧ (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
+        f.symbols[j]? = some s ∧ Wanted s r := by
+  obtain ⟨rest,eq,files⟩ := listed static ok
+  obtain ⟨o,here,mem⟩ := List.mem_flatMap.mp mem
+  rw [eq] at here
+  rcases List.mem_cons.mp here with rfl | here
+  · obtain ⟨n,m,rfl⟩ : ∃ n ∈ opt.start :: opt.forced, Ref.mk (key n.bytes) false = r := by
+      simpa only [LinkOptions.command,Object.refs,List.append_nil,List.mem_map] using mem
+    exact .inl ⟨n,m,rfl⟩
+  · obtain ⟨idx,b,f,md,at_,file,made,rfl,slot⟩ := files o here
+    obtain ⟨j,s,row,wanted⟩ := wanted_by static made r mem
+    exact .inr ⟨idx,b,f,j,s,by rw [eq,← slot]; exact List.mem_map_of_mem (List.mem_cons_of_mem _ here),at_,file,row,wanted⟩
 
-private theorem same_added {cs ds es : List Defn} {k : Nat} (loose : ∀ c ∈ ds, c.common = none ∧ c.key ≠ k) :
-    candidatesIn (cs ++ (ds ++ es)) k = candidatesIn (cs ++ es) k := by
-  have some_ : (ds.filter fun d => d.common.isNone).filter (fun d => d.key == k) = [] := by
-    simp only [List.filter_eq_nil_iff,List.mem_filter,beq_iff_eq]
-    exact fun d h => (loose d h.1).2
-  have names : (cs ++ (ds ++ es)).filterMap (fun d => d.common.map (d.key,·)) = (cs ++ es).filterMap fun d => d.common.map (d.key,·) := by
-    have none_ : ds.filterMap (fun d => d.common.map (d.key,·)) = [] := List.filterMap_eq_nil_iff.mpr fun d h => by simp [(loose d h).1]
-    rw [List.filterMap_append,List.filterMap_append,none_,List.nil_append,List.filterMap_append]
-  have uses (n : Nat) : requests (cs ++ (ds ++ es)) n = requests (cs ++ es) n := by
-    have none_ : ds.filter (fun d => d.common.isSome && d.key == n) = [] := List.filter_eq_nil_iff.mpr fun d h => by simp [(loose d h).1]
-    unfold requests
-    rw [List.filter_append,List.filter_append,none_,List.nil_append,List.filter_append]
-  have strong_ : (ordinaryDefs (cs ++ (ds ++ es))).any (fun d => !d.weak && d.key == k) =
-      (ordinaryDefs (cs ++ es)).any fun d => !d.weak && d.key == k := by
-    have none_ : (ds.filter fun d => d.common.isNone).any (fun d => !d.weak && d.key == k) = false :=
-      List.any_eq_false.mpr fun d h => by simp [(loose d (List.mem_filter.mp h).1).2]
-    unfold ordinaryDefs
-    rw [List.filter_append,List.filter_append,List.filter_append,List.any_append,List.any_append,none_,Bool.false_or,List.any_append]
-  unfold candidatesIn normalizeDefs
-  rw [List.filter_append,List.filter_append]
-  congr 1
-  · unfold ordinaryDefs
-    rw [List.filter_append,List.filter_append,List.filter_append,List.filter_append,some_,List.nil_append,List.filter_append,List.filter_append]
-  · unfold allocations
-    dsimp only
-    rw [names]
-    simp only [List.filter_map,List.filter_filter,List.map_map]
-    have make : (Common.defn ∘ fun (x : Nat × List Nat) => aggregate (cs ++ (ds ++ es)) x.1 x.2) =
-        Common.defn ∘ fun (x : Nat × List Nat) => aggregate (cs ++ es) x.1 x.2 := by
-      funext a
-      simp only [Function.comp_apply,aggregate,uses]
-    rw [make]
-    congr 2
-    funext a
-    change (a.1 == k && _) = (a.1 == k && _)
-    by_cases h : a.1 = k
-    · rw [h,strong_]
-    · rw [beq_eq_false_iff_ne.mpr h,Bool.false_and,Bool.false_and]
+section
+variable {reg arc : List ByteArray} {mode : ReadMode} {opt opt' : LinkOptions} {i i' : Input} {ps ps' : List Part} {xs xs' : List Absolute}
 
-private theorem same_common {ds es : List Defn} {k : Nat} (loose : ∀ c ∈ ds, c.common = none ∧ c.key ≠ k) :
-    candidatesIn (ds ++ es) k = candidatesIn es k := same_added (cs := []) loose
+/-- Only files that take part in the link have parts. -/
+theorem part_selected {opt i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {p} (mem : p ∈ ps)
+    (own : p.block.id % LinkIndex.stride ≠ inputCommon) : p.block.object ∈ select i := by
+  obtain ⟨rest,lists,filed⟩ := listed static ok
+  have whole := ok
+  obtain ⟨units,loaded,more⟩ := bind_read ok
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  rw [← assembled.2.1] at mem
+  rcases List.mem_append.mp mem with h | h
+  case inr =>
+    obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
+    exact absurd (LinkIndex.split (by decide)).2 own
+  obtain ⟨q,here,rfl⟩ := List.mem_map.mp h
+  change q.block.object ∈ _
+  obtain ⟨u,unit,here⟩ := List.mem_flatMap.mp here
+  have extra : opt.extra mode = [opt.command] := by rcases static with rfl | rfl <;> rfl
+  have front : i.regular = opt.command :: (units.map UnitFile.object).take reg.length := by
+    rw [← assembled.1]; simp only [unitInput,extra]; rfl
+  unfold loadUnits at loaded
+  dsimp only at loaded
+  split at loaded
+  · rename_i none_
+    have none_ : arc = [] := by
+      rcases static with rfl | rfl <;> exact List.isEmpty_iff.mp ((Bool.or_eq_true_iff.mp none_).resolve_right (by decide))
+    subst none_
+    obtain ⟨⟨idx,b⟩,at_,parsed⟩ := (read_map loaded _).mp unit
+    obtain ⟨f,md,file,info,obj,_,full,_⟩ := input_facts parsed
+    rw [((unit_made static (full rfl)).1 q here).object]
+    obtain ⟨rest',eq,_⟩ := select_split i
+    rw [eq,front]
+    refine List.mem_append_left _ (List.mem_cons_of_mem _ ?_)
+    have len : units.length = reg.length := by simpa using (read_slots loaded).1
+    rw [List.take_of_length_le (by rw [List.length_map,len]; exact Nat.le_refl _)]
+    exact List.mem_map_of_mem unit
+  · obtain ⟨rows,first,second⟩ := bind_read loaded
+    obtain ⟨⟨idx,b⟩,at_,parsed⟩ := (read_map second _).mp unit
+    obtain ⟨f,md,file,info,obj,_,full,empty⟩ := input_facts parsed
+    cases active : ((select (unitInput reg.length opt mode rows)).filterMap Object.fileSlot).contains idx with
+    | false => rw [empty active] at here; cases here
+    | true =>
+      rw [((unit_made static (full active)).1 q here).object,obj]
+      rw [List.contains_iff_mem,indexed_selection first whole] at active
+      obtain ⟨o,mo,slot⟩ := List.mem_filterMap.mp active
+      rw [lists] at mo
+      rcases List.mem_cons.mp mo with rfl | inside
+      · cases slot
+      have here' : Filed mode (reg ++ arc) md.object :=
+        ⟨idx,b,f,md,List.mk_mem_indexed_iff_getElem?.mp at_,file,info,rfl,(catalogued static file info).2⟩
+      rw [here'.same (filed o inside) ((catalogued static file info).2.trans slot.symm),lists]
+      exact List.mem_cons_of_mem _ inside
 
-private theorem same_groups {o : Object} {os : List Object} (none : o.groups = [] ∧ o.linkonce.entries = []) :
-    competing (o :: os) = competing os := by
-  have same : LinkOnceEntry.claims (o :: os) = LinkOnceEntry.claims os := by
-    funext x
-    simp [LinkOnceEntry.claims,LinkOnceEntry.shared,none.1,none.2]
-  unfold competing
-  rw [List.flatMap_cons,none.1,none.2,same]
-  rfl
-
-/-- One of the files, as the first pass reads it. -/
-private def Filed (files : List ByteArray) (o : Object) : Prop :=
-  ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (md : Metadata), files[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
-    catalogue idx b .reference f = .ok md ∧ o = md.object ∧ o.fileSlot = some idx
-
-private theorem Filed.same {files o p} (a : Filed files o) (b : Filed files p) (slot : o.fileSlot = p.fileSlot) : o = p := by
-  obtain ⟨i,x,f,md,at_,read,made,rfl,s⟩ := a
-  obtain ⟨j,y,g,me,at',read',made',rfl,s'⟩ := b
-  obtain rfl : i = j := by simpa [s,s'] using slot
-  cases at_.symm.trans at'
-  cases read.symm.trans read'
-  cases made.symm.trans made'
-  rfl
-
-private theorem same_files {files : List ByteArray} : ∀ {os ps : List Object}, (∀ o ∈ os, Filed files o) →
-    (∀ p ∈ ps, Filed files p) → os.map Object.fileSlot = ps.map Object.fileSlot → os = ps
-  | [],[],_,_,_ => rfl
-  | [],_::_,_,_,h => by cases h
-  | _::_,[],_,_,h => by cases h
-  | o::os,p::ps,a,b,h => by
-    rw [List.map_cons,List.map_cons,List.cons.injEq] at h
-    rw [(a o List.mem_cons_self).same (b p List.mem_cons_self) h.1,
-      same_files (fun x m => a x (List.mem_cons_of_mem _ m)) (fun x m => b x (List.mem_cons_of_mem _ m)) h.2]
-
-/-- The command comes first, then the selected files. -/
-private theorem listed {reg arc opt i ps xs} (ok : decodeWith reg arc opt .reference = .ok (i,ps,xs)) :
-    ∃ rest, select i = opt.command :: rest ∧ ∀ o ∈ rest, Filed (reg ++ arc) o := by
+/-- Storage for a COMMON symbol. -/
+theorem common_part {opt i ps xs} (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) (static : Static mode) {p : Part} :
+    (p ∈ ps ∧ p.block.id % LinkIndex.stride = inputCommon) ↔ ∃ c ∈ allocations (unmasked i), p = commonPart opt c := by
   obtain ⟨units,loaded,more⟩ := bind_read ok
   obtain ⟨live,mapped,_⟩ := loaded_units loaded
   obtain ⟨_,_,assembled⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
-  obtain ⟨input,_,_⟩ := assembled
-  obtain ⟨rest,eq,pool⟩ := select_split i
-  have front : i.regular = opt.command :: (units.map UnitFile.object).take reg.length := by rw [← input]; rfl
-  have back : i.archive = (units.map UnitFile.object).drop reg.length := by rw [← input]; rfl
-  refine ⟨_,by rw [eq,front,List.cons_append],?_⟩
-  intro o mem
-  have here : o ∈ units.map UnitFile.object := by
+  constructor
+  · rintro ⟨mem,common⟩
+    rw [← assembled.2.1] at mem
     rcases List.mem_append.mp mem with h | h
-    · exact List.mem_of_mem_take h
-    · have := pool o h
-      rw [back] at this
-      exact List.mem_of_mem_drop this
-  obtain ⟨u,unit,rfl⟩ := List.mem_map.mp here
-  obtain ⟨⟨idx,b⟩,at_,parsed⟩ := (read_map mapped _).mp unit
-  obtain ⟨f,md,file,info,obj,_⟩ := input_facts parsed
-  exact ⟨idx,b,f,md,List.mk_mem_indexed_iff_getElem?.mp at_,file,info,obj,obj ▸ (catalogued (.inl rfl) file info).2⟩
-
-section
-variable {reg arc : List ByteArray} {opt opt' : LinkOptions} {i i' : Input} {ps ps' : List Part} {xs xs' : List Absolute}
-
-theorem same_lists (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
-    (new : decodeWith reg arc opt' .reference = .ok (i',ps',xs'))
-    (slots : (select i').map Object.fileSlot = (select i).map Object.fileSlot) :
-    ∃ rest, select i = opt.command :: rest ∧ select i' = opt'.command :: rest := by
-  obtain ⟨rest,left,filed⟩ := listed old
-  obtain ⟨rest',right,filed'⟩ := listed new
-  have same : rest' = rest := by
-    rw [left,right,List.map_cons,List.map_cons,List.cons.injEq] at slots
-    exact same_files filed' filed slots.2
-  exact ⟨rest,left,same ▸ right⟩
-
-theorem same_discarded (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
-    (new : decodeWith reg arc opt' .reference = .ok (i',ps',xs'))
-    (slots : (select i').map Object.fileSlot = (select i).map Object.fileSlot) : discarded i' = discarded i := by
-  obtain ⟨rest,left,right⟩ := same_lists old new slots
-  unfold discarded
-  rw [left,right,same_groups ⟨rfl,rfl⟩,same_groups ⟨rfl,rfl⟩]
-
-/-- A name that the command gets no new definition for has the same winner. -/
-theorem same_found (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
-    (new : decodeWith reg arc opt' .reference = .ok (i',ps',xs'))
-    (slots : (select i').map Object.fileSlot = (select i).map Object.fileSlot) {added : List Assignment}
-    (more : opt'.definitions = opt.definitions ++ added) {k : Nat} (free : ∀ a ∈ added, a.defn.key ≠ k) : oracle i' k = oracle i k := by
-  obtain ⟨rest,left,right⟩ := same_lists old new slots
-  let keep := fun d : Defn => !((discarded i).contains d.sectionId)
-  have first : unmasked i = opt.command.defs.filter keep ++ (rest.flatMap Object.defs).filter keep := by
-    unfold unmasked
-    rw [left,List.flatMap_cons,List.filter_append]
-  have second : unmasked i' = opt.command.defs.filter keep ++
-      ((added.map Assignment.defn).filter keep ++ (rest.flatMap Object.defs).filter keep) := by
-    unfold unmasked
-    rw [right,same_discarded old new slots,List.flatMap_cons,List.filter_append,show opt'.command.defs = opt'.definitions.map Assignment.defn from rfl,more,
-      List.map_append,List.filter_append,List.append_assoc]
-    rfl
-  have loose {o : List Assignment} : ∀ c ∈ (o.map Assignment.defn).filter keep, c.common = none := by
-    intro c h
-    obtain ⟨a,_,rfl⟩ := List.mem_map.mp (List.mem_filter.mp h).1
-    rfl
-  have equal : candidates i' k = candidates i k := by
-    change candidatesIn (unmasked i') k = candidatesIn (unmasked i) k
-    rw [first,second]
-    exact same_added fun c h => ⟨loose c h,by
-      obtain ⟨a,here,rfl⟩ := List.mem_map.mp (List.mem_filter.mp h).1
-      exact free a here⟩
-  unfold oracle
-  rw [equal]
-
-/-- A name that leads to a file does so without the added names. -/
-theorem same_winner (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
-    (new : decodeWith reg arc opt' .reference = .ok (i',ps',xs')) (more : ∀ a ∈ opt.definitions, a ∈ opt'.definitions)
-    (slots : (select i').map Object.fileSlot = (select i).map Object.fileSlot) {k d}
-    (win : oracle i' k = some d) (file : d.sectionId ≠ 0) : oracle i k = some d := by
-  obtain ⟨rest,left,filed⟩ := listed old
-  obtain ⟨rest',right,filed'⟩ := listed new
-  have same : rest' = rest := by
-    rw [left,right,List.map_cons,List.map_cons,List.cons.injEq] at slots
-    exact same_files filed' filed slots.2
-  subst same
-  have masks : discarded i' = discarded i := by
-    unfold discarded
-    rw [left,right,same_groups ⟨rfl,rfl⟩,same_groups ⟨rfl,rfl⟩]
-  let keep := fun d : Defn => !((discarded i).contains d.sectionId)
-  have first : unmasked i = opt.command.defs.filter keep ++ (rest'.flatMap Object.defs).filter keep := by
-    unfold unmasked
-    rw [left,List.flatMap_cons,List.filter_append]
-  have second : unmasked i' = opt'.command.defs.filter keep ++ (rest'.flatMap Object.defs).filter keep := by
-    unfold unmasked
-    rw [right,masks,List.flatMap_cons,List.filter_append]
-  have own {o : LinkOptions} {c} (h : c ∈ o.command.defs) : c.common = none ∧ c.weak = false ∧ c.sectionId = 0 := by
-    obtain ⟨a,_,rfl⟩ := List.mem_map.mp h
-    exact ⟨rfl,rfl,rfl⟩
-  have free : ∀ c ∈ opt'.command.defs.filter keep, c.key ≠ k := by
-    intro c mem key
-    apply file
-    have here := (List.mem_filter.mp mem).1
-    let front := (strong ((ordinaryDefs (opt'.command.defs.filter keep)).filter fun d => d.key == k))
-    have split : ∃ tail, strong (candidates i' k) = front ++ tail := by
-      refine ⟨strong ((ordinaryDefs ((rest'.flatMap Object.defs).filter keep)).filter (fun d => d.key == k) ++
-        ((allocations (unmasked i')).map Common.defn).filter fun d => d.key == k),?_⟩
-      unfold candidates surviving normalizeDefs
-      rw [List.filter_append]
-      conv => lhs; arg 1; arg 1; rw [second]
-      simp only [front,strong,ordinaryDefs,List.filter_append,List.append_assoc]
-    obtain ⟨tail,split⟩ := split
-    have some_ : c ∈ front := by
-      simp only [front,strong,ordinaryDefs,List.mem_filter]
-      have := own here
-      exact ⟨⟨⟨List.mem_filter.mp mem,by simp [this.1]⟩,by simp [key]⟩,by simp [this.2.1]⟩
-    cases h : front with
-    | nil => rw [h] at some_; cases some_
-    | cons x tail' =>
-      have : x ∈ front := h ▸ List.mem_cons_self
-      unfold oracle at win
-      rw [split,h] at win
-      cases win
-      exact (own (List.mem_filter.mp (List.mem_filter.mp (List.mem_filter.mp (List.mem_filter.mp this).1).1).1).1).2.2
-  have equal : candidates i k = candidates i' k := by
-    change candidatesIn (unmasked i) k = candidatesIn (unmasked i') k
-    rw [first,second,same_common,same_common]
-    · exact fun c h => ⟨(own (List.mem_filter.mp h).1).1,free c h⟩
-    · intro c h
-      obtain ⟨mem,kept⟩ := List.mem_filter.mp h
-      refine ⟨(own mem).1,free c (List.mem_filter.mpr ⟨?_,kept⟩)⟩
-      obtain ⟨a,here,rfl⟩ := List.mem_map.mp mem
-      exact List.mem_map.mpr ⟨a,more a here,rfl⟩
-  unfold oracle at win ⊢
-  rw [equal]
-  exact win
+    · obtain ⟨q,here,rfl⟩ := List.mem_map.mp h
+      obtain ⟨u,unit,here⟩ := List.mem_flatMap.mp here
+      obtain ⟨⟨idx,b⟩,_,parsed⟩ := (read_map mapped _).mp unit
+      obtain ⟨_,_,_,_,_,_,full,empty⟩ := input_facts parsed
+      cases active : live idx with
+      | false => rw [empty active] at here; cases here
+      | true =>
+        obtain ⟨s,_,low,id⟩ := ((unit_made static (full active)).1 q here).id
+        change q.block.id % _ = _ at common
+        rw [id] at common
+        unfold LinkIndex.stride inputCommon at common
+        omega
+    · obtain ⟨c,mc,rfl⟩ := List.mem_map.mp h
+      exact ⟨c,assembled.1 ▸ mc,rfl⟩
+  · rintro ⟨c,mc,rfl⟩
+    refine ⟨?_,(LinkIndex.split (by decide)).2⟩
+    rw [← assembled.2.1,assembled.1]
+    exact List.mem_append_right _ (List.mem_map_of_mem mc)
 
 /-- The same files give the same sections. -/
-theorem same_part (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
-    (new : decodeWith reg arc opt' .reference = .ok (i',ps',xs'))
+theorem same_part (old : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    (new : decodeWith reg arc opt' mode = .ok (i',ps',xs'))
     (slots : (select i').map Object.fileSlot = (select i).map Object.fileSlot)
-    {p} (mem : p ∈ ps') (live : p.block.object ∈ select i') :
+    {p} (mem : p ∈ ps') (live : p.block.object ∈ select i') (static : Static mode := by first | exact .inl rfl | assumption) :
     (∃ q ∈ ps, q.block = p.block ∧ p.block.object ∈ select i) ∨ ∃ c, p.block = (commonPart opt' c).block := by
   obtain ⟨units,loaded,more⟩ := bind_read old
   obtain ⟨_,mapped,active⟩ := loaded_units loaded
@@ -1424,13 +1450,13 @@ theorem same_part (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
     cases h : live' idx with
     | true => rfl
     | false => rw [empty h] at here; cases here)
-  have object := ((unit_made (.inl rfl) loadedHere).1 q here).object
+  have object := ((unit_made static loadedHere).1 q here).object
   have slot : some idx ∈ (select i).map Object.fileSlot := by
     rw [← slots]
     refine List.mem_map.mpr ⟨_,live,?_⟩
     change q.block.object.fileSlot = some idx
     rw [object,obj]
-    exact (catalogued (.inl rfl) file info).2
+    exact (catalogued static file info).2
   obtain ⟨v,there,parsed'⟩ := read_all mapped _ at_
   rw [assembled.1] at active
   obtain ⟨_,_,_,_,_,_,full',_⟩ := input_facts parsed'
@@ -1442,7 +1468,7 @@ theorem same_part (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
     have live : q.block.object ∈ select i' := live
     rw [right] at live
     rcases List.mem_cons.mp live with no | here
-    · have := (catalogued (.inl rfl) file info).2
+    · have := (catalogued static file info).2
       rw [← obj,← object,no] at this
       cases this
     · rw [left]; exact List.mem_cons_of_mem _ here
@@ -1481,12 +1507,12 @@ all that decides whether a field has a target. -/
 def blank (j : Job) (parts : List Part) : Layout :=
   parts.map (fun p => ⟨p.block.id,0,0⟩) ++ j.absoluteBases
 
-/-- The reference reads the inputs in some way, and no field in them needs an unwind record. -/
-def Unread (r : Request) : Prop :=
-  ∀ ms rm i ps xs, decodeWith r.regular ms r.options rm = .ok (i,ps,xs) → Equivalence.Unread i ps
+/-- No field needs an unwind record, in the files of the request and the members of its archives. -/
+def Unread (r : Request) (mode : ReadMode) : Prop :=
+  ∀ ms i ps xs, archiveGroup r.regular.length r.archives mode = .ok ms → decodeWith r.regular ms r.options mode = .ok (i,ps,xs) → Equivalence.Unread i ps
 
 /-- An ordinary link, for any values of the names that the linker defines. -/
-theorem ordinary {r c j} (found : Named.Resolves r c j) (unread : Unread r) :
+theorem ordinary {r c j} (found : Named.Resolves r c j) (unread : Unread r .reference) :
     Sound j.source.input ∧
       covers (Named.unframed j).source (blank (Named.unframed j) (Named.unframed j).parts) (oracle j.source.input) = true := by
   obtain ⟨members,old,_,_,_,_,_,_,_,made,slots⟩ := found
@@ -1504,13 +1530,13 @@ theorem ordinary {r c j} (found : Named.Resolves r c j) (unread : Unread r) :
   refine ⟨pick.sound,?_⟩
   have apart := apart_of old new (fun a h => by
       simp [Named.Choice.request,Named.supply,Named.Choice.sections,SectionBounds.supply,WeakDynamic.supply,h])
-    slots (unread _ _ _ _ _ old) (qs := j.parts) fun q h => ⟨pick.parts.subset h,pick.objects q h⟩
+    slots (unread _ _ _ _ members old) (qs := j.parts) fun q h => ⟨pick.parts.subset h,pick.objects q h⟩
   have := covered (read (.inl rfl) new) pick apart (t := Named.unframed j) (qs := (Named.unframed j).parts)
     (rs := (Named.unframed j).parts) pick.input rfl (congrArg _ pick.options) pick.absolute (fun _ h => h) (.refl _)
   rwa [show (Named.unframed j).source.input = i' from pick.input] at this
 
 /-- A link with thread-local storage or unwind records. -/
-theorem runtime {r x} (found : Frames.Audit.prepare r = .ok x) (plain : r.options.script = none) (unread : Unread r) :
+theorem runtime {r x} (found : Frames.Audit.prepare r = .ok x) (plain : r.options.script = none) (unread : Unread r .runtime) :
     Sound x.job.source.input ∧
       covers {x.job.source with blocks := (x.job.parts ++ x.tls).map Part.block, gc := false}
         (blank x.job (x.job.parts ++ x.tls)) (oracle x.job.source.input) = true ∧
@@ -1534,7 +1560,7 @@ theorem runtime {r x} (found : Frames.Audit.prepare r = .ok x) (plain : r.option
   have pick := chosen pick
   have made := read (.inr rfl) decoded
   have apart : Apart i j.parts := fun p h code a site d key q h' unwind =>
-    unread _ _ _ _ _ decoded p (pick.parts.subset h) code a site d key q (pick.parts.subset h') unwind
+    unread _ _ _ _ members decoded p (pick.parts.subset h) code a site d key q (pick.parts.subset h') unwind
   have mine : x.job.source.input = i ∧ x.job.options.definitions = r.options.definitions ∧ x.job.absolute = xs ∧
       (x.job.parts ++ x.tls).Perm (j.parts.filter (!·.block.unwind)) := by
     obtain ⟨_,_,found⟩ := bind_read found

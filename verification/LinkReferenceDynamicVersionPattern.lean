@@ -1,3 +1,4 @@
+import CppDemangle
 import DynScriptGlob
 import LinkReferenceDynamicImports
 
@@ -10,22 +11,39 @@ open Relr.Elf Relr.Dynamic.Script
 inductive VersionPattern where
   | literal (name : Name)
   | glob (atoms : List Glob.Atom)
+  /-- In `extern "C++"`: a pattern for the C++ spelling of a name. -/
+  | cppLiteral (name : Name)
+  | cppGlob (atoms : List Glob.Atom)
   deriving DecidableEq
 
 namespace VersionPattern
 
 def chars (n : Name) := n.map Char.ofNat
 
-def test (n : Name) : VersionPattern → Bool
+def cpp : VersionPattern → Bool
+  | .cppLiteral _ | .cppGlob _ => true
+  | _ => false
+
+/-- The C++ spelling of a name. A link with such patterns refuses the names that have none here (`System.spellings`). -/
+def spelled (n : Name) : Name := (CppDemangle.spelling n).getD n
+
+/-- Whether a name with this C++ spelling matches. -/
+def testWith (n spelled : Name) : VersionPattern → Bool
   | .literal s => s == n
   | .glob atoms => Glob.accept atoms (chars n)
+  | .cppLiteral s => s == spelled
+  | .cppGlob atoms => Glob.accept atoms (chars spelled)
+
+def test (n : Name) (p : VersionPattern) : Bool := p.testWith n (if p.cpp then spelled n else n)
 
 def Matches (n : Name) : VersionPattern → Prop
   | .literal s => s = n
   | .glob atoms => Glob.Language atoms (chars n)
+  | .cppLiteral s => s = spelled n
+  | .cppGlob atoms => Glob.Language atoms (chars (spelled n))
 
 theorem test_iff (n : Name) (p : VersionPattern) : test n p ↔ Matches n p := by
-  cases p <;> simp [test,Matches,Glob.accept_iff]
+  cases p <;> simp [test,testWith,cpp,Matches,Glob.accept_iff]
 
 private def letter (lld : Bool) : List Char → Option (Char × List Char)
   | [] => none
@@ -75,6 +93,12 @@ def parse (lld quoted : Bool) (name : Name) : Except String VersionPattern := do
   if (quoted && !lld) || (!wildcard && (lld || !input.contains '\\')) then
     return .literal name
   return .glob (← atoms lld input.length input)
+
+/-- The same pattern in `extern "C++"`. -/
+def foreign : VersionPattern → VersionPattern
+  | .literal n => .cppLiteral n
+  | .glob atoms => .cppGlob atoms
+  | p => p
 
 end VersionPattern
 end LinkReference.Dynamic

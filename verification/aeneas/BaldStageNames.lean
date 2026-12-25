@@ -1,5 +1,6 @@
 import BaldStage
 import LinkReferenceTargets
+import LinkReferenceNamedLive
 
 /-! Stages 79 to 82, 86 and 90: which objects, definitions and sections
 take part in a link. The reference has several names of its own to choose
@@ -51,10 +52,13 @@ def Supplied (d : Demand) (own : List Nat → Prop) (opt : LinkOptions) : Prop :
   ∃ defs hidden, opt = {d.request.options with definitions := d.request.options.definitions ++ defs, hidden} ∧
     (∀ a ∈ defs, Broken.Reserved a.name) ∧ ∀ n, own n ↔ ∃ a ∈ defs, a.name.bytes = n
 
+/-- Bald defines each name itself that the choice places. The other names of a choice have the value zero. -/
+def Backed (own : List Nat → Prop) (c : Named.Choice) : Prop := ∀ a ∈ c.added, a.value ≠ 0 → own a.name.bytes
+
 /-- The options that the reference can end up with. -/
 inductive Offers (d : Demand) (own : List Nat → Prop) : LinkOptions → Prop
   | plain : Offers d own d.request.options
-  | chosen {c j} : d.mode = .ordinary → Named.Resolves d.request c j → Offers d own (c.request d.request).options
+  | chosen {c j} : d.mode = .ordinary → Named.Resolves d.request c j → Backed own c → Offers d own (c.request d.request).options
   | supplied {opt} : Supplied d own opt → Offers d own opt
 
 export LinkReference.Spared (Lost Unplaced)
@@ -116,8 +120,11 @@ structure Bound (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m :
   undefined : Supplied d b.Own opt → ∀ g ∈ b.globals, (g.def = .WeakUndef ∨ g.def = .DeferredUndef) →
     ∀ s, bald_resolve_types.Global.impl.name g = .ok s →
       ∀ t, oracle i (key (s.val.map (·.val))) = some t → Unplaced i ps t
-  /-- Tables of relocations have no part and no number of their own in the reference. -/
-  groups : ∀ file sec, file < us.length → (∃ p ∈ ps, p.block.id = m.section file sec) →
+  /-- Bald never defines a name itself if the program has a definition of it. It drops followers of lost sections. -/
+  own : ∀ n, b.Own n → ∀ t, oracle i (key n) = some t → Lost i ps t.sectionId ∨ ∀ p ∈ ps, p.block.id ≠ t.sectionId
+  /-- Tables of relocations have no part and no number of their own in the reference. A number that the file does not have
+  could stand for a section of another file. -/
+  groups : ∀ file sec u, us[file]? = some u → sec < u.file.sections.val.length → (∃ p ∈ ps, p.block.id = m.section file sec) →
     (m.section file sec ∈ discarded i → b.dropped file sec = true) ∧
     (b.dropped file sec = true → Lost i ps (m.section file sec))
 

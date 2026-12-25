@@ -5,7 +5,7 @@ import LinkReferenceCommanded
 /-! From the objects to the finished table, in the form in which stage 81 has to deliver it. -/
 open Aeneas Aeneas.Std Result
 namespace BindFinish
-open bald_resolve_walk (Holds Choice Agree Together Occurs Contents Inputs Place places nameAt symbolsOf rowOf spelling Visit)
+open bald_resolve_walk (Holds Choice Agree Leaves rest Together Occurs Contents Inputs Place places nameAt symbolsOf rowOf spelling Visit)
 open bald_resolve_assign (At Settled Three latest)
 open LinkObjects (key decodeWith ReadMode LinkOptions)
 open Relr.Elf.Objects (FileInfo)
@@ -35,7 +35,7 @@ variable {look : bald_resolve_assign.bald_resolve_names.NameIndex (σ := σ) →
   {spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat}
 
 /-- A name keeps its number to the end. -/
-theorem kept {may bounds xs shards gs shards' gs'} (s : Settled look spell may bounds xs shards gs shards' gs') {n : List Nat}
+theorem kept {may must bounds xs shards gs shards' gs'} (s : Settled look spell may must bounds xs shards gs shards' gs') {n : List Nat}
     {g : Assign.Global (σ := σ)} (here : At look shards gs n = some g) : ∃ g', At look shards' gs' n = some g' := by
   unfold At at here ⊢
   cases l : look shards n with
@@ -50,32 +50,37 @@ variable {inputs : Inputs (σ := ρ)} {on : Contents} {us : List (BaldStage.Pars
 
 /-- **The finished global of a name that an object uses has the definition of the reference.** `h` and `c` are what the walk
 over the shard made of it (`Files.winners`), and `g` is the same global in the table that `settle` starts with. Left out are
-names that --defsym defines, and GNU ld's default bounds. A name stays undefined only if the reference has nothing for it. -/
+names that --defsym defines, and GNU ld's default bounds. If the program cannot contain that definition, Bald takes one of the
+rest. A name stays undefined only if the reference has nothing for it that the program can contain. If the reference has nothing at
+all, the linker defines each name of `must`. -/
 theorem definition (t : Together inputs on us m held lost infos after) (occurs : Occurs inputs on infos route sh)
-    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {ys}
+    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {ys} {more : List Nat}
     (decoded : decodeWith reg arc opt mode = .ok (i,ps,ys)) {p : Place} (place : p ∈ places on inputs.files.val.length)
     {h : Walk.Global (σ := ρ)} {c : Choice} (holds : Holds h c)
-    (agree : Agree (rowOf m.slots after m.symbol) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i)
-      (key (spelling infos on p)) c (LinkPlan.oracle i (key (spelling infos on p))))
-    {may bounds xs shards gs shards' gs'} (s : Settled look spell may bounds xs shards gs shards' gs')
+    (agree : Agree (rowOf m.slots after m.symbol) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (rest i more)
+      (key (spelling infos on p)) c (LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p))))
+    (left : Leaves i ps more) (has : ∀ o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p), o.live = true →
+      rowOf m.slots after m.symbol o ∈ rest i more ∧ (rowOf m.slots after m.symbol o).key = key (spelling infos on p))
+    {may must bounds xs shards gs shards' gs'} (s : Settled look spell may must bounds xs shards gs shards' gs')
     {g : Assign.Global (σ := σ)} (here : At look shards gs (spelling infos on p) = some g) (same : Walked g.def h.def) (rank : g.rank = h.rank)
     (free : bounds = true → ¬ Three (spelling infos on p)) (undefined : latest xs (spelling infos on p) = none) :
-    ∃ g', At look shards' gs' (spelling infos on p) = some g' ∧ BaldStage.SameDefinition us m i ps (spelling infos on p) (last g'.def) ∧
-      (Missing g'.def → LinkPlan.oracle i (key (spelling infos on p)) = none) := by
-  have walk := t.definition occurs decoded place holds agree
+    ∃ g', At look shards' gs' (spelling infos on p) = some g' ∧
+      (BaldStage.SameDefinition us m i ps (spelling infos on p) (last g'.def) ∨ BaldStage.Passes us m i ps (spelling infos on p) (last g'.def)) ∧
+      (Missing g'.def → ∀ t, LinkPlan.oracle i (key (spelling infos on p)) = some t → BaldStage.Unplaced i ps t) ∧
+      (LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last g'.def = .LinkerDefined) := by
+  have walk := t.definition occurs decoded place holds agree left has
   obtain ⟨g',there⟩ := kept s here
   refine ⟨g',there,?_⟩
   by_cases zero : g.rank = 0#u8
   · -- No object defines the name, so the reference has nothing for it.
-    have none_ : LinkPlan.oracle i (key (spelling infos on p)) = none := by
-      have r := holds.1
-      rw [← rank,zero] at r
-      generalize LinkPlan.oracle i (key (spelling infos on p)) = w at agree
+    have none_ : LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = none := by
+      have r := holds.empty.mp (rank.symm.trans zero)
+      generalize LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = w at agree
       cases agree <;> first | rfl | (exfalso; simp at r)
     have open_ : ∀ x, At look shards gs (spelling infos on p) = some x → x.rank = 0#u8 := fun x f => by
       obtain rfl := Option.some.inj (here.symm.trans f); exact zero
     have empty : g.def = .WeakUndef := by
-      have d := holds.2.1
+      have d := holds.1
       rw [none_] at agree
       cases agree
       generalize g.def = e at same
@@ -88,28 +93,37 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
       · exact .inl e
       · exact .inr (.inl e)
       · exact .inr (.inr e)
-    refine ⟨?_,fun _ => none_⟩
-    rcases this with e | e | e <;> rw [e] <;> intro d some_ <;> rw [none_] at some_ <;> cases some_
+    refine ⟨?_,fun _ t win => left.missing none_ win,fun _ sure => by rw [s.sure _ g' free undefined open_ there sure]; rfl⟩
+    cases win : LinkPlan.oracle i (key (spelling infos on p)) with
+    | none =>
+      left
+      rcases this with e | e | e <;> rw [e] <;> intro d some_ <;> rw [win] at some_ <;> cases some_
+    | some t =>
+      refine .inr ⟨t,win,left.missing none_ win,fun s is => ?_⟩
+      rcases this with e | e | e <;> rw [e] at is <;> cases is
   · obtain ⟨x,f,e,-⟩ := s.object _ g free undefined here zero
     obtain rfl := Option.some.inj (there.symm.trans f)
     rw [e]
     have shows : last g.def = bald_resolve_walk.shown h.def := by
-      have d := holds.2.1
-      have r := holds.1
+      have d := holds.1
       refine same.shown ?_
       rw [d]
-      generalize LinkPlan.oracle i (key (spelling infos on p)) = w at agree
+      generalize LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = w at agree
       cases agree with
-      | none => exact absurd (UScalar.eq_of_val_eq (by rw [rank,r]; rfl)) zero
+      | none => exact absurd (rank.trans (holds.empty.mpr rfl)) zero
       | weak | strong => exact .inl ⟨_,rfl⟩
       | common => exact .inr ⟨_,_,rfl⟩
-    refine ⟨by rw [shows]; exact walk,fun gone => ?_⟩
-    have d := holds.2.1
-    have r := holds.1
+    refine ⟨by rw [shows]; exact walk,fun gone => ?_,fun nothing => ?_⟩
+    rotate_left
+    · have none_ := left.unnamed nothing
+      rw [none_] at agree
+      cases agree
+      exact absurd (rank.trans (holds.empty.mpr rfl)) zero
+    have d := holds.1
     generalize g.def = a at same gone
-    generalize LinkPlan.oracle i (key (spelling infos on p)) = w at agree ⊢
+    generalize LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = w at agree
     cases agree with
-    | none => rfl
+    | none => exact absurd (rank.trans (holds.empty.mpr rfl)) zero
     | weak | strong | common =>
       rw [d] at same
       cases same
@@ -128,24 +142,24 @@ private theorem constant {reg arc : List ByteArray} {opt : LinkOptions} {mode : 
 theorem defsym {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {ys}
     (static_ : LinkReference.Targets.Static mode) (decoded : decodeWith reg arc opt mode = .ok (i,ps,ys))
     (simple : ∀ o ∈ LinkResolve.select i, o.linkonce.entries = []) (once : (opt.definitions.map (·.name.bytes)).Nodup)
-    {may bounds xs shards gs shards' gs'} (s : Settled look spell may bounds xs shards gs shards' gs') {n : List Nat} {v : Std.U64}
+    {may must bounds xs shards gs shards' gs'} (s : Settled look spell may must bounds xs shards gs shards' gs') {n : List Nat} {v : Std.U64}
     (free : bounds = true → ¬ Three n) (given : latest xs n = some v) (same : ∃ a ∈ opt.definitions, a.name.bytes = n ∧ a.value = v.val) :
-    ∃ g', At look shards' gs' n = some g' ∧ BaldStage.SameDefinition us m i ps n (last g'.def) ∧ ¬Missing g'.def := by
+    ∃ g', At look shards' gs' n = some g' ∧ BaldStage.SameDefinition us m i ps n (last g'.def) ∧ ¬Missing g'.def ∧ LinkPlan.oracle i (key n) ≠ none := by
   obtain ⟨g,at_,def_,-⟩ := s.defsym n v free given
   obtain ⟨a,mem,rfl,value⟩ := same
   obtain ⟨win,out⟩ := constant static_ decoded simple mem once
-  exact ⟨g,at_,by rw [def_]; exact ⟨_,win,value,out⟩,by rw [def_]; simp [Missing,last]⟩
+  exact ⟨g,at_,by rw [def_]; exact ⟨_,win,value,out⟩,by rw [def_]; simp [Missing,last],by rw [win]; simp⟩
 
 /-- **GNU ld's default bounds are the linker's own names.** The reference has no object's definition of them: either it
 got the linker's own (`Supplied`), or nothing defines the name. -/
 theorem bound {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {ys}
     (static_ : LinkReference.Targets.Static mode) (decoded : decodeWith reg arc opt mode = .ok (i,ps,ys))
     (simple : ∀ o ∈ LinkResolve.select i, o.linkonce.entries = []) (once : (opt.definitions.map (·.name.bytes)).Nodup)
-    {may xs shards gs shards' gs'} (s : Settled look spell may true xs shards gs shards' gs') {n : List Nat} (three : Three n)
+    {may must xs shards gs shards' gs'} (s : Settled look spell may must true xs shards gs shards' gs') {n : List Nat} (three : Three n)
     (given : (∃ a ∈ opt.definitions, a.name.bytes = n) ∨ LinkPlan.oracle i (key n) = none) :
-    ∃ g', At look shards' gs' n = some g' ∧ BaldStage.SameDefinition us m i ps n (last g'.def) ∧ ¬Missing g'.def := by
+    ∃ g', At look shards' gs' n = some g' ∧ BaldStage.SameDefinition us m i ps n (last g'.def) ∧ last g'.def = .LinkerDefined := by
   obtain ⟨g,at_,def_,-⟩ := s.own rfl n three
-  refine ⟨g,at_,?_,by rw [def_]; simp [Missing,last]⟩
+  refine ⟨g,at_,?_,by rw [def_]; rfl⟩
   rw [def_]
   intro t some_
   rcases given with ⟨a,mem,rfl⟩ | none_

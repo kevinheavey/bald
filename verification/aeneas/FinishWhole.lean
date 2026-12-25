@@ -1,4 +1,4 @@
-import FinishRows
+import FinishReturns
 
 /-! `finish_merge_dedup` as a whole, for a link whose tables are all complete: where the shards of every name are in the end,
 and which rows every merged input gets. Tables that are left for later (the debug strings of a giant link) are not covered,
@@ -9,7 +9,7 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open _root_.bald_layout_bin_merge_dedup (small_size)
+open _root_.bald_layout_bin_merge_dedup (small_size got_returns Returns Returns.step Returns.of)
 open bald_layout_merge_types (OutputSectionId OutputSection MergeFrag)
 open bald_layout_bin_merge_core (MergeInputId)
 open bald_layout_script_types (OutSecs)
@@ -38,7 +38,7 @@ structure Handed (T : OutSecs → Prop) {offsets : Std.Usize} (shards : Std.Usiz
   powers : ∀ s ∈ pd.shards.val, ∀ a ∈ s.aligns.val, ∃ k, max a.val 1 = 2^k
   small : ∀ s ∈ out.secs.val, s.size.val ≤ most
   bound : most < 2^63
-  fits : ∀ i < pd.names.val.length, ∀ regions : Array Region shards, OfShards pd.shards.val i regions → most + need regions.val 0 < 2^63
+  fits : ∀ i < pd.names.val.length, ∀ regions : Array Region shards, OfShards pd.shards.val i regions → most + need regions.val 0 < 2^64
   /-- No table is left for later. -/
   now : ∀ d ∈ pd.deferred.val, d = false
   covered : pd.frag_tables.val.length ≤ pd.deferred.val.length
@@ -70,39 +70,57 @@ structure Whole {offsets shards : Std.Usize} (pd : bald_layout_bin_merge_dedup.P
     pd.frag_table_of.val[i]? = some t ∧ pd.frag_tables.val[t.val]? = some table ∧ pd.frag_table_sections.val[t.val]? = some si ∧ MergeInputId.index si = ok k ∧
     pd.sec_ni.val[k.val]? = some n' ∧ m.2.1 = some new' ∧ Based (bases n'.val) table.val new'.val
 
-theorem finish_gives {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : bald_par.Par) (pd : bald_layout_bin_merge_dedup.PreDedupN offsets)
+/-- What it needs to return. The parts that are not translated return too. -/
+structure Ready {offsets : Std.Usize} (shards : Std.Usize) (par : bald_par.Par) (pd : bald_layout_bin_merge_dedup.PreDedupN offsets) (context : MergeDedupContext (σ := σ))
+    (placements : Slice (Slice bald_layout_placement.Placement)) : Prop where
+  parts : offsets.val = shards.val + 1
+  large : Ends (oversized (alloc.vec.Vec.deref pd.shards)) fun r => ∀ n, r = some n → n.val < pd.names.val.length
+  refuse : ∀ what n, Returns (too_large what n)
+  script : Returns (follows_default context.script)
+  entry : ∀ s ∈ context.merge_inputs.val, Returns (entry_size context.files s)
+  writes : ∀ (osec : Slice OutputSectionId) (places : ShardPlaces shards) (sections : Slice OutputSection), osec.val.length = pd.names.val.length → (∀ o ∈ osec.val, o.val < sections.val.length ∧ Returns (places.bases o)) →
+    Returns (plan_writes par pd.shards osec places sections)
+  each : pd.sec_ni.val.length = context.merge_inputs.val.length
+  known : ∀ n ∈ pd.sec_ni.val, n.val < pd.names.val.length
+  /-- An input and its representative have the same name, and the table of the input has rows. -/
+  count : pd.representatives.val.length = context.merge_inputs.val.length
+  same : ∀ (i : Nat) (r : MergeInputId), pd.representatives.val[i]? = some r → ∃ k n, MergeInputId.index r = ok k ∧ pd.sec_ni.val[i]? = some n ∧ pd.sec_ni.val[k.val]? = some n
+  table : ∀ i < context.merge_inputs.val.length, ∃ t table, pd.frag_table_of.val[i]? = some t ∧ pd.frag_tables.val[t.val]? = some table ∧ table.val ≠ []
+  listed : Listed context.merge_inputs.val placements.val
+  offsets_ : ∀ file ∈ placements.val, ∀ p ∈ file.val, p.offset.val < 2^63
+
+theorem finish_ends {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : bald_par.Par) (pd : bald_layout_bin_merge_dedup.PreDedupN offsets)
     (context : MergeDedupContext (σ := σ)) (out : OutSecs) (placements : Slice (Slice bald_layout_placement.Placement)) {most : Nat}
     (plain : Finds T (bald_layout_script_types.OutSecs.get_sec (σ := σ))) (default_ : Finds T (bald_layout_script_types.OutSecs.get_default_sec (σ := σ)))
     -- Only RISC-V has contents to take out of `.sdata`.
-    (still : ∀ osec sections, Gives (take_small_data context.files context.naming osec sections) fun r => r = (none,sections))
-    (handed : Handed T shards pd out most) (each : pd.sec_ni.val.length = context.merge_inputs.val.length) :
-    Gives (finish_merge_dedup shards par pd context out placements) fun r => ∀ merge many plan, r.1 = .Ok (merge,many,plan) →
+    (still : ∀ osec sections, Ends (take_small_data context.files context.naming osec sections) fun r => r = (none,sections))
+    (handed : Handed T shards pd out most) (ready : Ready shards par pd context placements) :
+    Ends (finish_merge_dedup shards par pd context out placements) fun r => ∀ merge many plan, r.1 = .Ok (merge,many,plan) →
       merge.inputs = context.merge_inputs ∧ merge.maps.val.length = context.merge_inputs.val.length ∧
       ∃ osec regions bases first size, Whole pd out.secs.val r.2.2.2.secs.val merge.maps.val osec (shards := shards) regions bases first size := by
+  have each := ready.each
   unfold finish_merge_dedup
-  refine .step fun _ _ => .step fun _ _ => .step fun large _ => ?_
+  obtain ⟨z,run,wraps,sum⟩ := Straight.plusSize shards 1#usize (by have : (1#usize : Std.Usize).val = 1 := rfl; have := ready.parts; have := offsets.hBounds; scalar_tac)
+  have sure : massert (offsets = z) = ok () := by
+    have : offsets = z := UScalar.eq_of_val_eq (by rw [sum]; exact ready.parts)
+    simp [massert,this]
+  simp only [run,wraps,lift,bind_ok,sure]
+  refine Ends.step (mid := fun r => ∀ n, r = some n → n.val < pd.names.val.length) ?_ fun large low => ?_
+  · split
+    · exact ready.large
+    · exact Ends.ret fun _ no => by cases no
   cases large with
-  | some n => exact .step fun _ _ => .step fun _ _ => .ret fun _ _ _ no => by cases no
+  | some n => exact (got_returns (low n rfl)).step fun _ _ => (ready.refuse _ _).step fun _ _ => Ends.ret fun _ _ _ no => by cases no
   | none =>
   dsimp only
-  refine .step fun by_default _ => .step fun w named_ => ?_
-  obtain ⟨count,grown,fine,few,named_⟩ := gives_of_ends (name_sections_ends pd.names.deref pd.name_meta.deref pd.name_align.deref by_default out plain default_
+  refine ready.script.step fun by_default _ => ?_
+  have named_ := name_sections_ends pd.names.deref pd.name_meta.deref pd.name_align.deref by_default out plain default_
     (by simpa only [bare] using handed.metadata) (by simpa only [bare] using handed.aligns) handed.table (by have := handed.room; rw [bare]; omega)
-    (by simpa only [bare] using handed.nodes) (by simpa only [bare] using handed.pow) handed.fine) w named_
+    (by simpa only [bare] using handed.nodes) (by simpa only [bare] using handed.pow) handed.fine
+  refine Ends.step named_ fun w ⟨count,grown,fine,few,named_⟩ => ?_
   obtain ⟨osec,out1⟩ := w
   dsimp only [uncurry] at count grown fine few named_ ⊢
   simp only [bare] at count few named_
-  refine .step fun sizes _ => ?_
-  simp only [lift,bind_ok,alloc.vec.Vec.deref_mut,uncurry]
-  refine .step fun w routed => ?_
-  obtain ⟨many_,routed⟩ := input_sections_gives _ _ _ _ _ w routed
-  obtain ⟨sec_out,sizes1⟩ := w
-  dsimp only at many_ routed ⊢
-  refine .step fun s1 sized => ?_
-  have sized : Sized out1.secs.val s1.val := store_entry_sizes_gives _ _ _ s1 sized
-  refine .step fun w small => ?_
-  obtain rfl := still _ _ w small
-  refine .step fun w ran => ?_
   -- The sections of the names, before the shards get their room.
   have osec_ (i : Nat) (o : OutputSectionId) (io : osec.val[i]? = some o) : ∃ n s, pd.names.val[i]? = some n ∧ out1.secs.val[o.val]? = some s ∧ s.name = n := by
     have lt : i < pd.names.val.length := by rw [← count]; exact (List.getElem?_eq_some_iff.mp io).1
@@ -110,6 +128,26 @@ theorem finish_gives {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : 
     rw [io] at h1
     cases h1
     exact ⟨_,s,List.getElem?_eq_getElem lt,h2,h3⟩
+  have within : ∀ o ∈ osec.val, o.val < out1.secs.val.length := fun o mo => by
+    obtain ⟨i,io⟩ := List.mem_iff_getElem?.mp mo
+    obtain ⟨_,_,_,h,_⟩ := osec_ i o io
+    exact (List.getElem?_eq_some_iff.mp h).1
+  refine Ends.step (mid := fun v => v.val.length = pd.names.val.length) ?_ fun sizes sizes_ => ?_
+  · obtain ⟨v,run,_,size⟩ := Straight.result (alloc.vec.from_elem_global_spec (core.clone.CloneOption (core.clone.CloneTuple2 core.clone.CloneU64 core.clone.CloneU64)) none (alloc.vec.Vec.len pd.names) rfl)
+    exact ⟨v,run,by simpa using size⟩
+  simp only [lift,bind_ok,alloc.vec.Vec.deref_mut,uncurry]
+  have fills := input_sections_returns context.files (alloc.vec.Vec.deref context.merge_inputs) (alloc.vec.Vec.deref pd.sec_ni) (alloc.vec.Vec.deref osec) sizes.slice
+    (by rw [bare,bare,each]) (by rw [bare,bare,count]; exact ready.known) (by rw [bare,count]; exact sizes_) (by rw [bare]; exact ready.entry)
+  refine (Returns.of fills).step fun w routed => ?_
+  have filled := gives_of_ends fills w routed
+  obtain ⟨many_,routed⟩ := input_sections_gives _ _ _ _ _ w routed
+  obtain ⟨sec_out,sizes1⟩ := w
+  dsimp only at many_ routed filled ⊢
+  refine (store_entry_sizes_returns _ _ _ (by rw [bare] at filled; rw [bare,bare]; show osec.val.length ≤ sizes1.val.length; exact Nat.le_of_eq filled.symm) (by rw [bare]; exact within)).step fun s1 sized => ?_
+  have sized : Sized out1.secs.val s1.val := store_entry_sizes_gives _ _ _ s1 sized
+  refine Ends.step (still _ _) fun w small => ?_
+  subst small
+  dsimp only [uncurry]
   have apart : ∀ (i j : Nat) (a b : OutputSectionId), osec.val[i]? = some a → osec.val[j]? = some b → a.val = b.val → i = j := fun i j a b ia jb eq => by
     obtain ⟨n,s,h1,h2,h3⟩ := osec_ i a ia
     obtain ⟨m,t,g1,g2,g3⟩ := osec_ j b jb
@@ -138,19 +176,23 @@ theorem finish_gives {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : 
     · have hu := List.getElem?_eq_getElem (l := out1.secs.val) (i := x) (by rw [← len1]; exact (List.getElem?_eq_some_iff.mp hx).1)
       rw [later.size,grown.empty x _ (Nat.not_lt.mp old) hu]
       exact Nat.zero_le _
-  have placed := gives_of_ends (place_shards_sound pd.shards.deref osec.deref _ (alloc.vec.Vec.new Tail) (by rw [bare]; exact handed.enough)
+  have placed := place_shards_sound pd.shards.deref osec.deref s1 (alloc.vec.Vec.new Tail) (by rw [bare]; exact handed.enough)
     (by have := handed.room; simp [alloc.vec.Vec.new]; scalar_tac) (by simpa using few1) (by rw [bare,count]; have := handed.room; omega)
     (by simpa [bare] using inside) (by simpa only [bare] using apart) (by simpa only [bare,count] using handed.wide) (by simpa only [bare] using handed.powers)
     (fun i o sec regions io hs of_ => by
       simp only [bare] at io of_
       have := handed.fits i (by rw [← count]; exact (List.getElem?_eq_some_iff.mp io).1) regions of_
-      have := low o.val sec (by simpa using hs)
-      omega)) w ran
+      have := low o.val sec hs
+      omega)
+  refine (Returns.of placed).step fun w ran => ?_
+  have placed := gives_of_ends placed w ran
+  have refused := place_shards_refuses _ _ _ _ (by simpa using few1) (by rw [bare,count]; have := handed.room; omega)
+    (by simpa [bare] using inside) (by simpa only [bare] using apart) w ran
   have behind_ := place_shards_behind pd.shards.deref osec.deref _ (by simpa using few1) (by rw [bare,count]; have := handed.room; omega)
     (by simpa [bare] using inside) (by simpa only [bare] using apart) w ran
   obtain ⟨answer,s2,behind⟩ := w
   cases answer with
-  | Err e => exact .step fun _ _ => .step fun _ _ => .ret fun _ _ _ no => by cases no
+  | Err e => exact (got_returns (refused e rfl)).step fun _ _ => (ready.refuse _ _).step fun _ _ => Ends.ret fun _ _ _ no => by cases no
   | Ok places =>
   obtain ⟨resized,tails⟩ := behind_ places rfl
   obtain ⟨named,placed⟩ := placed places rfl
@@ -169,14 +211,12 @@ theorem finish_gives {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : 
       exact ⟨_,z,List.getElem?_eq_getElem lt,new_,rfl,below,eq ▸ made,eq ▸ b_,laid⟩
   choose regions bases first size placed_ using places_
   dsimp only [uncurry]
-  refine .step fun w ran1 => ?_
-  have raised := append_tails_gives behind.deref s2 placements (by simpa only [bare] using tails) (sized.aligned fine)
-    (fun s ms => by
+  have small_ : ∀ s ∈ s1.val, s.size.val < 2^63 := fun s ms => by
       obtain ⟨x,hx⟩ := List.mem_iff_getElem?.mp ms
       have := low x s hx
       have := handed.bound
-      omega)
-    (fun e me s hs => by
+      omega
+  have low_ : ∀ e ∈ (alloc.vec.Vec.deref behind).val, ∀ s, s2.val[e.1.val]? = some s → s.size.val < 2^32 := fun e me s hs => by
       rw [bare] at me
       obtain ⟨_,_,_,i,o,io,eq⟩ := tails.each e me
       obtain ⟨_,z,_,h2,h3,h4,_⟩ := placed_ i o io
@@ -184,20 +224,13 @@ theorem finish_gives {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : 
       rw [show s2.val[o.val]? = _ from hs] at h2
       cases h2
       show z.val < _
-      omega) resized.1 w ran1
+      omega
+  have moves := append_tails_moves behind.deref s2 placements (by simpa only [bare] using tails) (sized.aligned fine) small_ low_ resized.1 ready.offsets_
+  refine (Returns.of moves).step fun w ran1 => ?_
+  have moves := gives_of_ends moves w ran1
+  have raised := append_tails_gives behind.deref s2 placements (by simpa only [bare] using tails) (sized.aligned fine) small_ low_ resized.1 w ran1
   obtain ⟨secs,places1⟩ := w
-  dsimp only at raised ⊢
-  refine .step fun r1 _ => .step fun cf _ => ?_
-  cases cf with
-  | Break why =>
-    refine .step fun r2 back => .ret fun merge many plan is => ?_
-    obtain rfl : r2 = _ := is
-    cases why with
-    | Ok no => cases no
-    | Err e => simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame] at back
-  | Continue val =>
-  dsimp only
-  refine .step fun w moved_ => ?_
+  dsimp only at raised moves ⊢
   -- Every table has the bases of the name of its section.
   have small (n : Nat) (o : OutputSectionId) (no : osec.val[n]? = some o) : ∀ b ∈ (bases n).val, b.val < 2^32 := by
     intro b mb
@@ -215,6 +248,32 @@ theorem finish_gives {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : 
   have based (n : Nat) (o : OutputSectionId) (no : osec.val[n]? = some o) : ∃ bs, places.bases o = ok bs ∧ bs.val.map (·.val) = (bases n).val.map (·.val) := by
     obtain ⟨_,_,_,_,_,_,_,mine,_⟩ := placed_ n o no
     exact bases_ends places.name_of_output.deref places.shard_base.deref o n (by simpa only [bare] using named n o no) (bases n) (by simpa only [bare] using mine) (small n o no)
+  refine (ready.writes _ _ _ (by rw [bare]; exact count) fun o mo => ?_).step fun r1 _ => ?_
+  · rw [bare] at mo
+    obtain ⟨n,no⟩ := List.mem_iff_getElem?.mp mo
+    obtain ⟨bs,run,_⟩ := based n o no
+    refine ⟨?_,bs,run⟩
+    have a : secs.val.length = s2.val.length := raised.1
+    have b : s2.val.length = s1.val.length := resized.1
+    have := inside o mo
+    rw [bare]
+    show o.val < secs.val.length
+    omega
+  refine Returns.step (m := core.result.Result.Insts.CoreOpsTry.branch r1) (by cases r1 <;> exact ⟨_,rfl⟩) fun cf _ => ?_
+  cases cf with
+  | Break why =>
+    refine Returns.step (by
+        cases why with
+        | Ok no => cases no
+        | Err e =>
+          simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame]
+          exact Returns.of (p := fun _ => True) (Ends.step (mid := fun _ => True) ⟨_,rfl,trivial⟩ fun _ _ => Ends.ret trivial)) fun r2 back => Ends.ret fun merge many plan is => ?_
+    obtain rfl : r2 = _ := is
+    cases why with
+    | Ok no => cases no
+    | Err e => simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame] at back
+  | Continue val =>
+  dsimp only
   have reads {n : Nat} {bs : Array Std.U32 shards} (same : bs.val.map (·.val) = (bases n).val.map (·.val)) {sh : Nat} (lt : sh < shards.val) :
       ∃ (b : Std.U32) (c : Std.U64), bs.val[sh]? = some b ∧ (bases n).val[sh]? = some c ∧ b.val = c.val := by
     have here := congrArg (·[sh]?) same
@@ -268,6 +327,7 @@ theorem finish_gives {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : 
       dsimp only at this
       omega)
   obtain ⟨done_,ran2,len2,moved⟩ := table_sound
+  refine Returns.step (by unfold rebased_tables; rw [ran2]; simp only [bind_ok]; exact ⟨_,rfl⟩) fun w moved_ => ?_
   have made : w.1.val = done_.val := by
     unfold rebased_tables at moved_
     rw [ran2,bind_ok] at moved_
@@ -275,11 +335,28 @@ theorem finish_gives {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : 
     simp
   obtain ⟨tables1,back1⟩ := w
   dsimp only at made ⊢
-  refine .step fun w wrapped => ?_
+  refine (finish_tables_returns _ _ _ _ _ _ (by rw [bare]; exact handed.now)).step fun w wrapped => ?_
   have wrapped := finish_tables_gives _ _ _ _ _ _ (by rw [bare]; exact handed.now) w wrapped
   obtain ⟨all,tables2⟩ := w
   dsimp only at wrapped ⊢
-  refine .step fun _ _ => .step fun merge assigned => .ret fun merge' many plan is => ?_
+  refine Returns.step (⟨(),by
+    have : alloc.vec.Vec.len context.merge_inputs = alloc.vec.Vec.len pd.representatives := UScalar.eq_of_val_eq (by simpa using ready.count.symm)
+    simp [massert,this]⟩ : Returns _) fun _ _ => ?_
+  refine (from_assigned_returns _ _ _ (ready.listed.moved moves) fun i lt => ?_).step fun merge assigned => Ends.ret fun merge' many plan is => ?_
+  · obtain ⟨rep,hrep⟩ : ∃ rep, pd.representatives.val[i]? = some rep := ⟨_,List.getElem?_eq_getElem (by rw [ready.count]; exact lt)⟩
+    obtain ⟨k,n,h1,h2,h3⟩ := ready.same i rep hrep
+    obtain ⟨o,h4,h5⟩ := where_ h2
+    obtain ⟨o',h6,h7⟩ := where_ h3
+    rw [h4] at h6
+    cases h6
+    obtain ⟨t,table,g1,g2,g3⟩ := ready.table i lt
+    obtain ⟨new_,g4,late,_,g5,g6⟩ := moved t.val table g2
+    refine ⟨⟨rep,k,o,hrep,h1,h5,h7⟩,t,new_,g1,by show all.val[t.val]? = _; rw [wrapped,List.getElem?_map,made,g4]; rfl,fun none_ => g3 ?_⟩
+    cases late with
+    | true => rw [← g5 rfl]; exact none_
+    | false =>
+      obtain ⟨_,_,_,_,_,_,_,_,len_,_⟩ := g6 rfl
+      exact List.eq_nil_of_length_eq_zero (by rw [← len_,none_]; rfl)
   obtain ⟨inputs_,count_,maps_⟩ := from_assigned_gives _ _ _ merge assigned
   simp only [core.result.Result.Ok.injEq,Prod.mk.injEq] at is
   obtain ⟨rfl,-,-⟩ := is
@@ -361,5 +438,5 @@ theorem finish_gives {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : 
     obtain rfl := returned r2
     exact ⟨x,c,r1,hc,i1,i2,by rw [i3,eq]⟩
 
-#print axioms finish_gives
+#print axioms finish_ends
 end bald_layout_bin_merge_finish

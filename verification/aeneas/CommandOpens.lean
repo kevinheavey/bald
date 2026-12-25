@@ -365,12 +365,12 @@ def Grown (s : ScriptSource.State) (xs : List Argument) (t : ScriptSource.State)
 
 theorem Grown.add {s m n : ScriptSource.State} {xs ys : List Argument} (h : Grown s xs m) (kept : Kept m n) :
     Grown s (xs ++ ys) {n with inputs := n.inputs ++ ys.toArray} := by
-  obtain ⟨_,a,b,c,d,e⟩ := kept
+  obtain ⟨_,a,b,c,d,e,_⟩ := kept
   obtain ⟨a',b',c',d',e'⟩ := h
   exact ⟨a.trans a',by simp [show n.inputs = m.inputs from b,b'],c.trans c',d.trans d',e.trans e'⟩
 
 theorem _root_.CommandFiles.Usually.inputs {S : Searches files} {more : List String} {s : ScriptSource.State} (h : Usually S more s)
-    (xs : Array Argument) : Usually S more {s with inputs := xs} := ⟨⟨h.stands.dirs,h.stands.root,h.stands.shut⟩,h.wanted⟩
+    (xs : Array Argument) : Usually S more {s with inputs := xs} := ⟨⟨h.stands.dirs,h.stands.root,h.stands.shut⟩,h.wanted,h.few⟩
 
 theorem loads_grown {js : List Item} {is : List bald_args_common.Input} {n : Nat} (closed : Closed js is n)
     {s t : ScriptSource.State} (h : Loads files s js t) : ∃ xs : List Argument, Grown s xs t := by
@@ -470,7 +470,7 @@ theorem opens (fits : Fits files) {j : Job} (S : Searches files) (start : S.star
     have : t.startup = none := shape.2.2.1
     simp [ScriptSource.State.files,this]
   rw [list] at flat ⊢
-  obtain ⟨gs,xs,after,_,os,shape,exists_,made⟩ := loads fits S (more := []) closed ⟨⟨by simp [start],root,shut.symm⟩,rfl⟩ steps flat
+  obtain ⟨gs,xs,after,_,os,shape,exists_,made⟩ := loads fits S (more := []) closed ⟨⟨by simp [start],root,shut.symm⟩,rfl,by simp⟩ steps flat
   have list : t.inputs.toList = xs := by rw [shape.2.1]; simp
   rw [list]
   exact ⟨gs,after,os,exists_,made⟩

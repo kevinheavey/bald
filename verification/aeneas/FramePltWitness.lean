@@ -1,4 +1,4 @@
-import FramePlt
+import FrameBooked
 
 /-! A layout for which the hypotheses of `FramePlt.owns` hold together: a program with `.plt` and `.plt.sec`, each with a record of Bald. The first has a header of its own, and the
 second, as in most programs, uses one of the inputs'. -/
@@ -20,15 +20,51 @@ def place_ (p : FramePlans.Plan) (base file address code : Std.U64) : Result (co
   | core.result.Result.Ok r => ok (.Ok ⟨r.at,r.bytes,r.row⟩)
   | core.result.Result.Err _ => fail .panic
 
+/-- A plan of the shipped function, with `next` behind it. -/
+def back (next : Option FramePlans.Plan) : _root_.bald_plt_unwind.bald_plt_unwind_types.Plan → Result FramePlans.Plan
+  | .mk none offset section_ span code_offset bytes len wide x64 big cie fde phase mask bias =>
+    ok (.mk next offset section_ span code_offset bytes len wide x64 big cie fde phase mask (bias.map fun b => ⟨b.index⟩))
+  | _ => fail .panic
+
+theorem back_shipped {next : Option FramePlans.Plan} : ∀ {p q}, back next p = ok q → FramePlt.shipped q = p
+  | .mk none _ _ _ _ _ _ _ _ _ _ _ _ _ bias, q, h => by
+    obtain rfl := Result.ok_injective h
+    cases bias <;> rfl
+  | .mk (some _) .., q, h => by simp [back] at h
+
+def describe_ (p : FramePlans.Plan) (cie : Option Std.U64) (e : _root_.bald_output_apply_eh.bald_plt_unwind.x86.Entries) :
+    Result (core.result.Result Unit anyhow.Error × FramePlans.Plan) := do
+  let (r,q) ← _root_.bald_plt_unwind.x86.describe (FramePlt.shipped p) cie ⟨e.split,e.header,e.ibt,e.bias⟩
+  match r with
+  | core.result.Result.Ok _ => do
+    let q ← back p.next q
+    ok (.Ok (),q)
+  | core.result.Result.Err _ => fail .panic
+
 instance : Calls Model := by
   constructor
-  case function7 => exact place_
-  all_goals intros; exact fail .panic
+  all_goals first
+    | exact place_
+    | exact describe_
+    | intros; exact fail .panic
 
 theorem linked : FramePlt.Linked Model := ⟨fun p base file address code r ran => by
   show place_ p base file address code = _
   unfold place_
   rw [ran]; exact bind_ok _ _⟩
+
+theorem linked_describe : FrameBooked.Linked Model := ⟨fun p q cie e ran => by
+  have ran : describe_ p cie e = ok (.Ok (),q) := ran
+  unfold describe_ at ran
+  obtain ⟨⟨r,q'⟩,run,ran⟩ := FrameSections.unbind ran
+  cases r with
+  | Err => simp at ran
+  | Ok u =>
+    simp only [uncurry_apply_pair] at ran
+    obtain ⟨z,is,ran⟩ := FrameSections.unbind ran
+    simp only [ok.injEq,Prod.mk.injEq,true_and] at ran
+    subst ran
+    rw [run,back_shipped is]⟩
 
 macro "blank_" : tactic => `(tactic| repeat' first
   | exact () | exact false | exact 0#u64 | exact 0#u32 | exact 0#u16 | exact 0#u8 | exact 0#usize | exact none
@@ -93,5 +129,6 @@ theorem plt_witness : ∃ p q : FramePlans.Plan, let l := layout (some q)
     refine ⟨⟨_,_,_,_,ready⟩,0x401000#u64,⟨⟨_,by rw [section_]; exact index_ (by simp [layout]; rfl),by rw [zero]; rfl⟩,by omega,by rw [at_,base]; omega,by rw [addr,base]; omega,?_⟩⟩
     rw [addr,base,o,fde]; decide
 
+#print axioms linked_describe
 #print axioms plt_witness
 end FramePltWitness

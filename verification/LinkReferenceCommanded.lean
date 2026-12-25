@@ -77,5 +77,31 @@ theorem commanded {reg arc opt mode i ps xs} (static : Static mode) (ok : decode
   rw [parts,swap,rows_]
   simp [strong,Assignment.defn,Defn.weak]
 
+/-- The same without `once`: the winner is one of the command's definitions of the name. -/
+theorem commanded_some {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    (plain : ∀ o ∈ select i, o.linkonce.entries = []) {a : Assignment} (mem : a ∈ opt.definitions) :
+    ∃ b ∈ opt.definitions, b.name.bytes = a.name.bytes ∧ oracle i (key a.name.bytes) = some b.defn := by
+  obtain ⟨files,_,_,rows_⟩ := name_rows static ok (external_key a.name.small a.name.named)
+  have kept (b : Assignment) : (discarded i).contains (Assignment.defn b).sectionId = false := by
+    simpa [Assignment.defn] using command_kept static ok plain
+  have here : a.defn ∈ opt.command.defs.filter fun d => d.key == key a.name.bytes && !(discarded i).contains d.sectionId :=
+    List.mem_filter.mpr ⟨List.mem_map_of_mem mem,by rw [kept]; simp [Assignment.defn]⟩
+  obtain ⟨x,rest,eq⟩ := List.exists_cons_of_ne_nil (List.ne_nil_of_mem here)
+  obtain ⟨from_,named⟩ := List.mem_filter.mp (eq ▸ List.mem_cons_self : x ∈ opt.command.defs.filter _)
+  obtain ⟨b,mb,rfl⟩ := List.mem_map.mp from_
+  have named : key b.name.bytes = key a.name.bytes := beq_iff_eq.mp ((Bool.and_eq_true _ _).mp named).1
+  refine ⟨b,mb,key_unique b.name.small a.name.small named,?_⟩
+  rw [eq] at rows_
+  have parts : candidates i (key a.name.bytes) = LinkReference.Selector.rows (ordinaryDefs (unmasked i)) (key a.name.bytes) ++
+      LinkReference.Selector.rows ((allocations (unmasked i)).map Common.defn) (key a.name.bytes) := by
+    simp [candidates,surviving,normalizeDefs,LinkReference.Selector.rows]
+  have swap : LinkReference.Selector.rows (ordinaryDefs (unmasked i)) (key a.name.bytes) =
+      ((unmasked i).filter fun d => d.key == key a.name.bytes).filter fun d => d.common.isNone := by
+    simp [LinkReference.Selector.rows,ordinaryDefs,List.filter_filter,Bool.and_comm]
+  unfold oracle
+  rw [parts,swap,rows_]
+  simp [strong,Assignment.defn,Defn.weak]
+
 #print axioms commanded
+#print axioms commanded_some
 end LinkReference.Targets

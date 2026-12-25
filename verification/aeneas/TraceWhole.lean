@@ -1,8 +1,9 @@
 import TraceStage
+import TracePlan
 
 /-! The condition `stack traces` of the claim holds for the table that Bald joins. -/
 open Aeneas Aeneas.Std Result ControlFlow
-open bald_sframe TraceRead TraceSteps TraceTable TraceStore TraceWrite TraceLoop TraceKeep TraceStarts TraceJoin TraceStage
+open bald_sframe TraceRead TraceSteps TraceTable TraceStore TraceWrite TraceLoop TraceKeep TraceStarts TraceJoin TraceStage TracePlan
 open SystemLink (Machine)
 open SystemLink.Meaning (Case)
 namespace TraceWhole
@@ -72,37 +73,6 @@ theorem all_ok {c : Case} {files : Slice bald_input_types.ObjectFile} {version f
     · rcases List.mem_cons.mp mem with rfl | mem
       · exact ⟨sorted,big,fp,agree⟩
       · exact rest2 y mem
-
-/-- The bytes of all rows: those of the inputs, and those that Bald makes. -/
-theorem bytes_are {version front : Nat} {stride : Std.Usize} (shape : TraceTable.Shape version stride front) {plan : Plan} (isVer : plan.version = if version = 3 then .V3 else .V2)
-    (big64 : 2^40+2^39 ≤ Std.Usize.max) (few : plan.synthetic.val.length ≤ 2^32) (small : plan.fre_bytes.val < 2^63) {b : Std.U64} (ran : Plan.row_bytes plan = ok b) :
-    b.val = plan.fre_bytes.val+plan.synthetic.val.length*front := by
-  unfold Plan.row_bytes at ran
-  obtain ⟨q,isQ,ran⟩ := bound ran
-  obtain ⟨n,isN,ran⟩ := bound ran
-  replace ran := peel (m := lift _) rfl ran
-  have big : (UScalar.cast .U64 n).val = n.val := TraceKeep.size64 n
-  have five : V3_ATTR.val = 5 := by unfold V3_ATTR; rfl
-  have count : n.val = plan.synthetic.val.length*front := by
-    rcases shape with ⟨e1,_,e2⟩ | ⟨e1,_,e2⟩ <;> subst e1 e2 <;> rw [isVer] at isQ
-    · have : q = false := by rw [← ok_inj isQ]; rfl
-      subst this
-      rw [ite_eq_right (by decide)] at isN
-      rw [← ok_inj isN]; simp
-    · have : q = true := by rw [← ok_inj isQ]; rfl
-      subst this
-      rw [ite_eq_left rfl] at isN
-      dsimp only at isN
-      obtain ⟨z,s1,w1,v1⟩ := Straight.timesSize (alloc.vec.Vec.len plan.synthetic) V3_ATTR (by
-        rw [five]; have : (alloc.vec.Vec.len plan.synthetic).val = plan.synthetic.val.length := by simp
-        omega)
-      have : z = n := by first | exact ok_inj (s1.symm.trans isN) | exact w1.symm.trans (ok_inj isN)
-      rw [← this,v1,five]; simp
-  have front5 : front ≤ 5 := by rcases shape with ⟨_,_,e⟩ | ⟨_,_,e⟩ <;> omega
-  have : plan.synthetic.val.length*front ≤ 2^32*5 := Nat.mul_le_mul few front5
-  obtain ⟨z,s1,w1,v1⟩ := Straight.plus64 plan.fre_bytes (UScalar.cast .U64 n) (by rw [big,count]; scalar_tac)
-  have : z = b := by first | exact ok_inj (s1.symm.trans ran) | exact w1.symm.trans (ok_inj ran)
-  rw [← this,v1,big,count]
 
 /-- How far a function starts from zero, as the claim says it. -/
 def startOf (c : Case) (k : SystemLink.Traces.Kept) : Int :=
@@ -268,6 +238,15 @@ theorem inputs_are {P : bald_input_types.InputSectionId × (Nat × Nat) → Inpu
       · exact h3 x mem
 
 
+theorem bytes_sum {ins : List Input} {rs : List (core.result.Result Input String)} (is : rs = ins.map .Ok) :
+    bytesOf (ins.flatMap (·.fdes.val)) = (rs.map fun r => match r with | .Ok i => bytesOf i.fdes.val | .Err _ => 0).sum := by
+  subst is
+  induction ins with
+  | nil => rfl
+  | cons i ins ih =>
+    simp only [List.map_cons,List.sum_cons,List.flatMap_cons]
+    rw [← ih]; unfold bytesOf; simp
+
 /-- What the stage needs to know. The other stages, or the assemblers, provide it. -/
 structure Known (c : Case) (files : Slice bald_input_types.ObjectFile) (places : List (bald_input_types.InputSectionId × (Nat × Nat))) (version front : Nat) (stride : Std.Usize)
     (inputs : Slice bald_input_types.InputSectionId) (parsed : alloc.vec.Vec (core.result.Result Input String)) (joined plan : Plan)
@@ -277,16 +256,10 @@ structure Known (c : Case) (files : Slice bald_input_types.ObjectFile) (places :
   took : List.Forall₂ (fun x r => ∀ i, r = .Ok i → Took c files x.1 x.2 i) places parsed.val
   all_ : ∀ s, s ∈ places.map (·.2) ↔ s ∈ SystemLink.Live.places c.link.source ∧ c.takesPart s = true
   joins : join files inputs parsed = ok (.Ok joined)
-  /-- Bald adds rows for its own code. -/
   shape : TraceTable.Shape version stride front
   is_version : joined.version = if version = 3 then .V3 else .V2
-  same_rows : plan.fdes = joined.fdes
-  same_version : plan.version = joined.version
-  same_abi : plan.abi = joined.abi
-  same_pointer : plan.frame_pointer = joined.frame_pointer
-  same_order : plan.big_endian = joined.big_endian
-  more_bytes : plan.fre_bytes.val = joined.fre_bytes.val+(plan.synthetic.val.map fun f => f.fres.val.length).sum
-  proper : ∀ f ∈ plan.synthetic.val, TraceOwn.Proper version f
+  /-- Bald's functions add rows for its own code. -/
+  made : ∃ n ≤ 2^32, Made joined plan n
   /-- Each function gets its address. -/
   valued : ∀ x ∈ places, ∀ (sym n a : Nat), c.link.source.files[x.2.1]!.symbols[sym]!.location = .inside n → c.kept x.2.1 n = true →
     valueOf values flags x.1.file.val sym = some a → c.home (x.2.1,n) c.link.source.files[x.2.1]!.symbols[sym]!.value = some a
@@ -295,11 +268,12 @@ structure Known (c : Case) (files : Slice bald_input_types.ObjectFile) (places :
   /-- The rows are sorted, and written to the section, which has the size that Bald counts. -/
   perm : order.val.Perm out.val
   sorted : order.val.Pairwise fun a b => a.1.val ≤ b.1.val
-  size : t.val.length = 28+(plan.fdes.val.length+plan.synthetic.val.length)*stride.val+plan.fre_bytes.val+plan.synthetic.val.length*front
+  size : ∃ n, Plan.size plan = ok n ∧ t.val.length = n.val
   wrote : write_sorted stride t plan base files order = ok (.Ok (),t')
   /-- Numbers are in range. -/
   wide : 2^40+2^39 ≤ Std.Usize.max
-  few : (parsed.val.map fun r => match r with | .Ok i => bytesOf i.fdes.val | .Err _ => 0).sum < 2^64
+  few : (parsed.val.map fun r => match r with | .Ok i => bytesOf i.fdes.val | .Err _ => 0).sum < 2^62
+  many : joined.fdes.val.length ≤ 2^33
   small : t.val.length < 2^32
   high : base.val+t.val.length < 2^63
   /-- The file has the section, and the header that leads to it. -/
@@ -331,7 +305,15 @@ variable {c : Case} {files : Slice bald_input_types.ObjectFile} {places : List (
 
 theorem traceable (known : Known c files places version front stride inputs parsed joined plan outsecs values flags out order base t t' x p top)
     (functions : Functions c places version outsecs plan.synthetic.val) : c.traceable = true := by
-  obtain ⟨ins,some_,isIns,joins⟩ := join_ok known.few known.joins
+  obtain ⟨ins,some_,isIns,joins⟩ := join_ok (Nat.lt_trans known.few (by decide)) known.joins
+  obtain ⟨calls,fewCalls,made_⟩ := known.made
+  have fewBytes : joined.fre_bytes.val < 2^62 := by
+    rw [joins.bytes,joins.rows]; exact Nat.lt_of_le_of_lt (Nat.le_of_eq (bytes_sum isIns)) known.few
+  have more := made_more fewBytes made_ fewCalls
+  obtain ⟨new,newRows,newBytes,newFew,newShort,newProper⟩ := more.rows
+  rw [joins.own,List.nil_append] at newRows
+  subst newRows
+  have proper := newProper version
   obtain ⟨secs,h1,h2,h3⟩ := inputs_are (P := fun x i => Took c files x.1 x.2 i) isIns known.took
   have rowsIs : keptOf c secs = rowsOf c places := by
     unfold keptOf rowsOf; rw [← h2,List.flatMap_map]
@@ -340,7 +322,7 @@ theorem traceable (known : Known c files places version front stride inputs pars
     rcases known.shape with ⟨a,_,b⟩ | ⟨a,_,b⟩ <;> simp [a,b]
   obtain ⟨pairs,each⟩ := all_ok known.wide shape' known.is_version secs fun x mem =>
     ⟨h3 x mem,(joins.each _ (by rw [← h1]; exact List.mem_map_of_mem mem)).1⟩
-  have fdesIs : plan.fdes.val = secs.flatMap (·.2.2.fdes.val) := by rw [known.same_rows,joins.rows,← h1,List.flatMap_map]
+  have fdesIs : plan.fdes.val = secs.flatMap (·.2.2.fdes.val) := by rw [more.fdes,joins.rows,← h1,List.flatMap_map]
   rw [← fdesIs] at pairs
   have pos : 16 ≤ stride.val := by rcases known.shape with ⟨_,e,_⟩ | ⟨_,e,_⟩ <;> subst e <;> decide
   have little : plan.big_endian = false := by
@@ -348,8 +330,12 @@ theorem traceable (known : Known c files places version front stride inputs pars
     have same := (joins.each i mem).2.2
     rw [← h1] at mem
     obtain ⟨z,own_,is⟩ := List.mem_map.mp mem
-    rw [known.same_order,← same,← is]; exact (each z own_).2.1
-  have size := known.size
+    rw [more.order,← same,← is]; exact (each z own_).2.1
+  have size : t.val.length = 28+(plan.fdes.val.length+plan.synthetic.val.length)*stride.val+plan.fre_bytes.val+plan.synthetic.val.length*front := by
+    obtain ⟨n,ran,is⟩ := known.size
+    have many := known.many
+    rw [is]
+    exact size_ok known.shape (by rw [more.version]; exact known.is_version) known.wide (by rw [more.fdes]; omega) (by omega) (by omega) ran
   have small := known.small
   have count : plan.fdes.val.length+plan.synthetic.val.length ≤ (plan.fdes.val.length+plan.synthetic.val.length)*stride.val := Nat.le_mul_of_pos_right _ (by omega)
   have wide := known.wide
@@ -365,15 +351,15 @@ theorem traceable (known : Known c files places version front stride inputs pars
     · obtain ⟨_,_,_,h1,h2,_⟩ := made (j-plan.fdes.val.length) _ (List.getElem?_eq_getElem (by omega))
       rw [show plan.fdes.val.length+(j-plan.fdes.val.length) = j by omega] at h1 h2
       rw [h] at h1; cases h1; exact h2
-  have rows_ := rows_ok (m := .x86) rfl wide (Forall₂.imp' (fun f k h => by obtain ⟨x,_,row⟩ := h; exact ⟨x.1,x.2.1,row⟩) pairs) known.proper
+  have rows_ := rows_ok (m := .x86) rfl wide (Forall₂.imp' (fun f k h => by obtain ⟨x,_,row⟩ := h; exact ⟨x.1,x.2.1,row⟩) pairs) proper
   have total := before_all rows_ known.perm len nums
   have lenO : order.val.length = plan.fdes.val.length+plan.synthetic.val.length := by rw [known.perm.length_eq]; exact len
   have bytesIs : plan.fre_bytes.val = bytesOf plan.fdes.val+(plan.synthetic.val.map fun f => f.fres.val.length).sum := by
-    rw [known.more_bytes,joins.bytes,known.same_rows]
+    rw [newBytes,joins.bytes,more.fdes]; rfl
   have total' : before front (tellsOf c version (keptOf c secs) plan.synthetic.val) order.val order.val.length = plan.fre_bytes.val+plan.synthetic.val.length*front := by
     rw [total,bytesIs]
   obtain ⟨w,isW,v1,v2,v3,v4,v5,v6,v7,v8⟩ := TraceJoined.written_ok (m := .x86) known.shape (by rw [little]; rfl) (by rw [little]; exact rows_) (starts := order) lenO (by omega) known.high
-    (by rw [total',lenO]; omega) (fun b h => by rw [total']; exact bytes_are known.shape (by rw [known.same_version]; exact known.is_version) wide (by omega) (by omega) h)
+    (by rw [total',lenO]; omega) (fun b h => by rw [total']; exact bytes_are known.shape (by rw [more.version]; exact known.is_version) wide (by omega) (by omega) h)
     (by rw [total']; omega) (by rw [lenO]; omega) (fun s mem => far s (known.perm.mem_iff.mp mem)) known.wrote (by rw [little]; exact known.image) known.within known.most
   -- The rows of the joined table are those that Bald should write, in the order of their starts.
   have said : c.said base.val p w = order.val.map (fun s => traceOf s.1.val (tellsOf c version (keptOf c secs) plan.synthetic.val s.2.val)) := by
@@ -428,12 +414,12 @@ theorem traceable (known : Known c files places version front stride inputs pars
     obtain ⟨_,_,fp,agree⟩ := each z own_
     obtain ⟨a,b⟩ := agree s isT
     have known_ := joins.each z.2.2 (by rw [← h1]; exact List.mem_map_of_mem own_)
-    refine ⟨by rw [v1]; exact a,by rw [v2,b,known.same_abi,known_.2.1],?_⟩
+    refine ⟨by rw [v1]; exact a,by rw [v2,b,more.abi,known_.2.1],?_⟩
     cases h : w.pointers with
     | false => exact .inr rfl
     | true =>
       left
-      rw [v3,Bool.and_eq_true,known.same_pointer,joins.pointers,List.all_eq_true] at h
+      rw [v3,Bool.and_eq_true,more.pointer,joins.pointers,List.all_eq_true] at h
       have := h.2 z.2.2 (by rw [← h1]; exact List.mem_map_of_mem own_)
       rw [fp,List.all_eq_true] at this
       exact this s isT

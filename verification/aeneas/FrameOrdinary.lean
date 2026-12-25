@@ -127,7 +127,7 @@ theorem ordinary {s : Stages ρ} {files : CoreLink.Files} {args : List String} {
     {id fs} (got : FrameShipped.Collected (program t rss) (g.layout a t) layout c link parts id fs) : Nonempty (FrameClaims.Writer s d p o a t g) := by
   refine FrameHeadless.headless placed rfl (covers placed.planned.knows.selects ordinary taken read) unasked ?_ loose solid ship got
   obtain ⟨i,ps,ms,b,members,decoded,_,all⟩ := taken
-  refine ⟨_,ms,i,ps,b,members,decoded,?_⟩
+  refine ⟨ms,i,ps,b,members,decoded,?_⟩
   cases read with
   | nil => exact absurd rfl some_
   | @cons q => exact ⟨q,all q (by simp)⟩

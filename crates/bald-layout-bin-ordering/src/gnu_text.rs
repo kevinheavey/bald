@@ -1,9 +1,9 @@
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_bin_order::lay_out_reordered;
+use bald_layout_bin_order::{inputs_of, lay_out_reordered};
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::OutSecs;
 use bald_par::Par;
-use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+use rayon::iter::ParallelIterator;
 
 pub(crate) fn group(name: &[u8]) -> u8 {
     bald_layout_default_names::text_group(name)
@@ -65,16 +65,7 @@ pub fn sort(
         return Ok(());
     };
     let output = bald_layout_merge_types::OutputSectionId::from_usize_unchecked(output);
-    let placed = (par.iter(&*placements).enumerate())
-        .map(|(fi, placed)| {
-            (placed.iter().enumerate())
-                .filter(|(_, place)| place.out_sec.output_section() == Some(output))
-                .map(|(si, place)| (place.offset, InputSectionId::from_usize_unchecked(fi, si)))
-                .collect()
-        })
-        .collect();
-    let mut list: Vec<(u64, InputSectionId)> = bald_parallel_write::par_flatten(par, placed);
-    par.sort_unstable(&mut list);
+    let mut list = inputs_of(par, placements, output);
     sort_by_name(par, files, &mut list, |name| {
         let group = group(name);
         (group, if group == 4 { name } else { &[] })

@@ -10,6 +10,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf
 structure Regiven (v : Nat → Nat) (old new : LinkOptions) : Prop where
   command : new.command = old.command.give v
   mode : new.archiveMode = old.archiveMode
+  flavor : new.flavor = old.flavor
   start : new.start = old.start
   forced : new.forced = old.forced
   script : old.script = none ∧ new.script = none
@@ -325,7 +326,7 @@ private theorem ready_given (f : Fixed v old i) (ids : List Nat) (active : List 
   rfl
 
 private theorem selects {opt : LinkOptions} {gc : Bool} {i : Input} {ps : List Part} {xs : List Absolute} {j : Job} (script : opt.script = none) :
-    selectParts gc opt .reference i ps xs = .ok j ↔ ∃ d, lookup i (key opt.start.bytes) = some d ∧ valid i = true ∧
+    selectParts gc opt .reference i ps xs = .ok j ↔ ∃ d, lookup i (key opt.start.bytes) = some d ∧ (valid i && opt.ranked i) = true ∧
       ready i xs ((kept (full gc opt i ps d) (lookup i)).map Block.id) (keptBy (full gc opt i ps d) (lookup i) Part.block ps) (full gc opt i ps d).roots d = true ∧
       j = {source := full gc opt i ps d, parts := keptBy (full gc opt i ps d) (lookup i) Part.block ps, start := d, options := opt, absolute := xs} := by
   have none_ (ps : List Part) : (if (opt.orphanPolicy == some .error) = true then opt.orphans i ps else []) = [] := by
@@ -349,6 +350,17 @@ private theorem selects {opt : LinkOptions} {gc : Bool} {i : Input} {ps : List P
     simp only [winners,LinkOptions.excluded,LinkOptions.scriptRoots,script,Option.bind_none,List.append_nil]
     rw [win]
     exact pass valid_ (pass live_ (pass (List.isEmpty_iff.mpr (none_ _)) rfl))
+
+private theorem ranked_given (g : Regiven v old new) (rows : Fixed v old i) (ok : old.ranked i = true) : new.ranked (i.give v) = true := by
+  rw [LinkOptions.ranked_exact,g.flavor,unmasked_give rows.rows]
+  have all := LinkOptions.ranked_exact.mp ok
+  intro lld d md e me same ten
+  obtain ⟨d',md',rfl⟩ := List.mem_map.mp md
+  obtain ⟨e',me',rfl⟩ := List.mem_map.mp me
+  rw [Defn.give_weak]
+  refine all lld d' md' e' me' (by simpa using same) ?_
+  rw [← ten]
+  unfold Defn.give; split <;> rfl
 
 /-- **The same sections stay, and the same references find a target.** -/
 theorem parts_given {gc : Bool} {j : Job} (g : Regiven v old new) (f : Fixed v old i) (known : ∀ p ∈ ps, Known v old p.block.object)
@@ -379,7 +391,8 @@ theorem parts_given {gc : Bool} {j : Job} (g : Regiven v old new) (f : Fixed v o
       (kept (full gc old i ps d) (lookup i)).map Block.id := blocks_given a
   refine ⟨_,(selects g.script.2).mpr ⟨d.give v,?_,?_,?_,rfl⟩,rfl,active,rfl,rfl,rfl⟩
   · rw [look,g.start,win]; rfl
-  · rw [valid_give f.rows]; exact valid_
+  · obtain ⟨sound_,ranked_⟩ := (Bool.and_eq_true _ _).mp valid_
+    rw [valid_give f.rows,sound_,ranked_given g f ranked_]; rfl
   · rw [ids,active,ready_given f _ _ a.roots]; exact live_
 
 /-- The names of a choice with the values of `v`, and sections at the addresses of `place`. -/
@@ -469,6 +482,7 @@ private theorem sections_regiven (script : r.options.script = none) (leaves : Le
     Regiven v (c.sections r).options ((c.give v place).sections r).options where
   command := command_given (definitions_sections leaves) rfl rfl
   mode := rfl
+  flavor := rfl
   start := rfl
   forced := rfl
   script := ⟨script,script⟩
@@ -479,6 +493,7 @@ private theorem request_regiven (script : r.options.script = none) (leaves : Lea
     Regiven v (c.request r).options ((c.give v place).request r).options where
   command := command_given (definitions_request leaves) rfl rfl
   mode := rfl
+  flavor := rfl
   start := rfl
   forced := rfl
   script := ⟨script,script⟩
@@ -532,12 +547,15 @@ private theorem candidates_same {i : Input} (f : Fixed v old i) {ps : List Part}
   simp only [offset,funext absent]
 
 private theorem missing_given {i : Input} (f : Fixed v old i) {ps : List Part} (known : ∀ p ∈ ps, Known v old p.block.object) {q q' : Request}
-    (script : q.options.script = none ∧ q'.options.script = none) (anchor : q'.arrayAnchor = q.arrayAnchor) :
+    (script : q.options.script = none ∧ q'.options.script = none) (anchor : q'.arrayAnchor = q.arrayAnchor)
+    (mode : q'.options.flavor = q.options.flavor ∧ q'.gc = q.gc) :
     Boundaries.missing q' (i.give v) (ps.map (givePart v)) = Boundaries.missing q i ps := by
   have refs : (select (i.give v)).flatMap Object.refs = (select i).flatMap Object.refs := by
     rw [select_same f,List.flatMap_map]; rfl
+  have same : Boundaries.supplies q' = Boundaries.supplies q := by
+    funext s; unfold Boundaries.supplies; rw [mode.1,mode.2]
   unfold Boundaries.missing Boundaries.available Boundaries.ipltSymbols
-  rw [refs,candidates_same f known script anchor,script.1,script.2,anchor]
+  rw [refs,same,candidates_same f known script anchor,script.1,script.2,anchor]
   simp only [lookup_give f.rows,Option.isNone_map]
 
 private theorem index_given (xs : List Assignment) (k : Nat) :
@@ -578,7 +596,7 @@ theorem Resolves.revalue {j : Job} (found : Resolves r c j) (script : r.options.
   · intro x mem
     obtain ⟨y,_,rfl⟩ := List.mem_map.mp mem
     simp [Function.comp_def]
-  · rw [missing_given f₁ known (q := c.sections r) (q' := (c.give v place).sections r) ⟨script,script⟩ rfl]; exact symbols
+  · rw [missing_given f₁ known (q := c.sections r) (q' := (c.give v place).sections r) ⟨script,script⟩ rfl ⟨rfl,rfl⟩]; exact symbols
   · have rules : Packing.ScriptLayout.rules ((c.give v place).request r).options = Packing.ScriptLayout.rules (c.request r).options := by
       unfold Packing.ScriptLayout.rules
       rw [g₂.script.1,g₂.script.2]

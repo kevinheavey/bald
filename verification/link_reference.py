@@ -51,6 +51,7 @@ from link_reference_got_merge import check_got_merge
 from link_reference_init_anchor import check_init_anchor
 from link_reference_iplt import check_iplt
 from link_reference_handle import check_handle
+from link_reference_modes import check_modes
 from link_reference_sharing import check_sharing
 from link_reference_string_units import check_string_units
 from link_reference_pooling import check_pooling
@@ -1347,6 +1348,12 @@ def check(ref, producers):
             run(ref, "--audit", path, *changed, failure="stale absolute assignment")
             run(ref, "--check", path, *changed, failure="image does not satisfy")
             rejected += 2
+            # The last --defsym of a name counts.
+            run(ref, "-o", "last-defsym", "--defsym=base=23", *inputs)
+            require(data == Path("last-defsym").read_bytes(), "an earlier --defsym of the name counted")
+            run(ref, "--audit", path, "--defsym=base=23", *inputs)
+            run(ref, "--audit", path, *definitions, "--defsym=base=23", constants, failure="stale absolute assignment")
+            rejected += 1
         if case in {"repeated-weak", "repeated-constant"}:
             name, kind = ("choose", "FUNC") if case == "repeated-weak" else ("price", "OBJECT")
             rows = [r.split() for r in run("readelf", "-Ws", path).splitlines()
@@ -1796,7 +1803,6 @@ def check(ref, producers):
         (["--defsym=ceiling=0xfffffffffffffffff", archived], "assignment outside ELF64"),
         (["--defsym=increment=0x", archived], "usage"),
         (["--defsym=base=010", archived], "usage"),
-        (["--defsym=base=23", *definitions, constants], "duplicate definition"),
         (["--defsym=_start=1", archived], "duplicate definition"),
         (["--defsym=boot=2", "-e", "boot", archived], "missing live target"),
         (["-u", "absent", archived], "unresolved symbol"),
@@ -1891,6 +1897,7 @@ def main():
             check_init_anchor(ref, producers)
             check_iplt(ref, producers)
             check_handle(ref, producers)
+            check_modes(ref)
             check_sharing(ref, producers)
             check_string_units(ref, producers)
             check_pooling(ref)

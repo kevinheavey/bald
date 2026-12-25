@@ -20,7 +20,7 @@ Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-n
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `d` `dc` `dp` `Ur` `unique` `force-group-allocation` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
-`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `gc-keep-exported` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
+`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `gc-keep-exported` `sort-section` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
 
 Symbols: `u` `undefined` `undefined-glob` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
@@ -58,11 +58,14 @@ Details that differ from GNU ld or LLD:
 - `--defsym` takes a number, a symbol, or a symbol plus or minus a number. Other
   expressions are an error. The target has to be defined in an object.
 - `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list` read names
-  and glob patterns. Files with `extern "C++"` are an error.
+  and glob patterns. [Patterns in `extern "C++"`](#patterns-for-c-names) match the C++ spelling of a name, in GNU mode.
 - `-T` works for [every kind of output](system-link.md#placement-scripts). Outside of freestanding
   static executables, `--orphan-handling` needs a script.
 - `-Ttext`, `-Tdata`, `-Tbss` and `--section-start` [put a section at an address](system-link.md#addresses-on-the-command-line),
   with or without a script.
+- `--sort-section=name` and `--sort-section=alignment` order the input sections inside of `.text`, `.data`, `.rodata`, `.bss` and the like. Other sections keep the
+  order of the inputs, as in GNU ld, since code can walk them, such as constructors or what lies between `__start_x` and `__stop_x`. The reference doesn't put code such as `.text.hot` in front, so those sections are sorted together with the rest. A script or an option that needs one,
+  such as `-Ttext`, is an error with it. LLD only sorts what a script lists, so the option has no effect in its mode.
 - `-n` and `-N` [leave out pages and headers](system-link.md#without-pages). `-n` keeps code and data in separate segments, unlike GNU ld.
 - `--image-base` and `-Ttext-segment` only apply to an executable that cannot move
   and has no script.
@@ -176,7 +179,7 @@ linker's file does accept `--compress-debug-sections=zstd`, `-z retpolineplt`, a
 `--strip-all` with `--emit-relocs`.
 
 Placement, which a linker script can control: `Tldata-segment` `Trodata-segment`
-`dT` `default-script` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
+`dT` `default-script` `qmagic` `section-ordering-file` `section-order` `section-align`
 `physical-image-base` `filler` `rosegment-gap` `spare-program-headers` `split-by-file`
 `split-by-reloc` `split-stack-adjust-size` `enable-non-contiguous-regions` `discard-section`
 `no-discard-section` `shuffle-sections` `reverse-sections` `randomize-section-padding` `mri-script`
@@ -245,3 +248,17 @@ Out of scope: `rel` `retpolineplt` `mark-plt` `call-nop` `noreloc-overflow` `nos
 `x86-64-v3` `x86-64-v4` `rewrite-endbr` `lam-u48` `lam-u57` `memory-seal` `rodynamic` `indirect-extern-access`
 `noindirect-extern-access` `execute-only` `force-bti` `pac-plt` `gcs`
 `gcs-report` `gcs-report-dynamic` `bti-report` `dead-reloc-in-nonalloc` `memtag-mode`
+
+## Patterns for C++ names
+
+`extern "C++"` in a version script or dynamic list compares its patterns with the text that `c++filt -i` prints for a name, such as
+`shapes::Shape::name() const` or `typeinfo for shapes::Shape`. A name that isn't mangled stands for itself. The template functions among them start with their result type.
+
+[CppDemangle](../verification/CppDemangle.lean) writes that text. Nothing is proved about it, so [the claim about whole links](link-claim.md#what-it-does-not-say) leaves out every link
+with such patterns, even if they are plain names. The condition can go if somebody proves that the text is the one that the ABI describes. Every name of an object is compared with such patterns, not only those that a script means, so a reader of a few simple forms is not enough.
+[A test](../verification/cpp_demangle.py) compares it with `c++filt` for the names of the C++ library and of templates in C++20. By hand, it was compared with binutils 2.42 on 277,861 names, those of the C++ library, LLVM,
+Clang, Boost, protobuf, gRPC, Qt, OpenCV, WebKit, ICU and others, and of code that GCC 13, Clang 18 and Clang 23 didn't optimize. All agree, except one for which it gives no text.
+Names that binutils 2.42 can't read stay as they are: template arguments with their kind (`Tn`), and most requirements of C++20. A newer version may read them.
+
+The link fails if a name that it defines has no text: Rust's names, and rare forms such as vendor qualifiers with arguments. LLD writes C++ names in its own way (`>>` instead of `> >`), so these patterns are an error in its mode.
+The [short description](short-dynamic.md) has no meaning for scripts with `extern "C++"`.

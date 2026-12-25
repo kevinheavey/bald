@@ -13,11 +13,11 @@ open _root_.bald_layout_bin_merge_dedup (next_range at_array set_array align_up_
 
 abbrev Region := Std.U64 × Std.U64
 
-/-- Room for these regions wherever they start. -/
-def need (rs : List Region) (k : Nat) : Nat := ((rs.drop k).map fun r => r.1.val + max r.2.val 1).sum
+/-- Room for these regions wherever they start. An empty one takes none. -/
+def need (rs : List Region) (k : Nat) : Nat := ((rs.drop k).map fun r => if r.1.val = 0 then 0 else r.1.val + max r.2.val 1).sum
 
 theorem need_step {rs : List Region} {k : Nat} {r : Region} (at_ : rs[k]? = some r) :
-    need rs k = r.1.val + max r.2.val 1 + need rs (k+1) := by
+    need rs k = (if r.1.val = 0 then 0 else r.1.val + max r.2.val 1) + need rs (k+1) := by
   unfold need
   obtain ⟨lt,eq⟩ := List.getElem?_eq_some_iff.mp at_
   rw [List.drop_eq_getElem_cons lt,eq]
@@ -32,7 +32,7 @@ structure Laid (rs : List Region) (first : Nat) (bases : List Std.U64) (k size :
     0 < r.1.val → 0 < q.1.val → b.val + r.1.val ≤ c.val
 
 theorem lay_shards_sound {shards : Std.Usize} (first : Std.U64) (regions : Array Region shards)
-    (pow : ∀ r ∈ regions.val, ∃ k, max r.2.val 1 = 2^k) (room : first.val + need regions.val 0 < 2^63) :
+    (pow : ∀ r ∈ regions.val, ∃ k, max r.2.val 1 = 2^k) (room : first.val + need regions.val 0 < 2^64) :
     Ends (lay_shards first regions) fun r => Laid regions.val first.val r.1.val shards.val r.2.val := by
   unfold lay_shards lay_shards_loop
   dsimp only
@@ -76,6 +76,7 @@ theorem lay_shards_sound {shards : Std.Usize} (first : Std.U64) (regions : Array
         (split <;> simp_all); omega
       simp only [lift,bind_ok]
       generalize core.cmp.impls.OrdU64.max alignment 1#u64 = al at least
+      rw [ite_eq_right (Nat.ne_of_gt some_)] at cost
       obtain ⟨n,two⟩ := pow _ (List.mem_of_getElem? here)
       dsimp only at two
       refine (align_returns size al ⟨n,by rw [least,two]⟩).step fun base up => ?_
@@ -145,7 +146,7 @@ theorem lay_shards_sound {shards : Std.Usize} (first : Std.U64) (regions : Array
 
 /-- A name's shards behind the other contents of their output section, or before them if the section would pass 4 GiB. -/
 theorem place_name_ends {shards : Std.Usize} (ordinary : Std.U64) (regions : Array Region shards)
-    (pow : ∀ r ∈ regions.val, ∃ k, max r.2.val 1 = 2^k) (room : ordinary.val + need regions.val 0 < 2^63) :
+    (pow : ∀ r ∈ regions.val, ∃ k, max r.2.val 1 = 2^k) (room : ordinary.val + need regions.val 0 < 2^64) :
     Ends (place_name ordinary regions) fun o => ∀ bases size behind, o = some (bases,size,behind) →
       size.val < 2^32 ∧ Laid regions.val (if behind then 0 else ordinary.val) bases.val shards.val size.val := by
   have top : (UScalar.cast .U64 core.num.U32.MAX : Std.U64).val = 2^32 - 1 := by decide

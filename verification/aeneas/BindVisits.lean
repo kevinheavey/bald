@@ -118,12 +118,13 @@ open LinkObjects in
 has two strong ones. `BindObjects` has the statement for one name. -/
 theorem Files.winners (h : Files τ inputs on held lost_ slots note infos after symbols) (occurs : Occurs inputs on infos route sh)
     {T R : Type} {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {shows : T → Nat → Option (bald_resolve_types.Global (σ := σ))}
-    {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv) (plain : Plain inputs)
+    {Inv : T → Option Nat → List Place → Prop} {Does : Place → bald_resolve_types.Global (σ := σ) → bald_resolve_types.Global (σ := σ) → Prop}
+    (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (plain : Plain inputs on)
     {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out)
     {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs}
     (static : LinkReference.Targets.Static mode) (decoded : decodeWith reg arc opt mode = .ok (i,ps,xs))
-    (files : held = reg ++ arc) (dropped : lost_ = LinkResolve.discarded i)
+    (files : held = reg ++ arc) {more : List Nat} (dropped : lost_ = LinkResolve.discarded i ++ more)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔ n ∈ slots ∨ note = some n)
     (single : ((LinkResolve.select i).map LinkResolve.Object.fileSlot).Nodup)
     (follows : ∀ files : List Nat, (LinkResolve.select i).map LinkResolve.Object.fileSlot = none :: files.map some → ∀ nm, Follows inputs on nm files slots)
@@ -131,13 +132,13 @@ theorem Files.winners (h : Files τ inputs on held lost_ slots note infos after 
     ∃ ids, Heard hears r ids out.2.2.2 ∧ ∀ p ∈ places on inputs.files.val.length, ∀ n, spelling infos on p = n → n ≠ [] →
       (∀ a ∈ opt.definitions, a.name.bytes ≠ n) →
       (nameAt on p ∈ ids ↔ inputs.policy.allow_multiple_def = false ∧
-        2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) (key n))).length) ∧
-      (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) (key n))).length →
+        2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (rest i more)) (key n))).length) ∧
+      (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (rest i more)) (key n))).length →
         ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
-          Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i) (key n) c
-            (LinkPlan.oracle i (key n))) := by
+          Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (rest i more) (key n) c
+            (LinkResolve.Visit.winnerOf (rest i more) (key n))) := by
   subst files dropped
-  obtain ⟨ids,heard,all⟩ := Objects.winner (τ := τ) laws plain h.few inv empty ran static decoded selected single follows
+  obtain ⟨ids,heard,all⟩ := Objects.winner (τ := τ) laws steady plain h.few inv empty ran static decoded selected single follows
   refine ⟨ids,heard,fun p here n is full free => ?_⟩
   subst is
   obtain ⟨a,inside,mine⟩ := List.mem_flatMap.mp here
@@ -146,4 +147,43 @@ theorem Files.winners (h : Files τ inputs on held lost_ slots note infos after 
   exact all p here _ (external_key small full) (fun a m e => free a m (key_unique a.name.small small e)) (h.objects occurs here) (powers _)
 
 #print axioms Files.winners
+
+open LinkObjects in
+/-- The reference refuses a name with a weak and a GNU unique definition in LLD mode. So a link that both linkers accept has the
+names that the walk needs (`Plain`). -/
+theorem Files.plain (h : Files τ inputs on held lost_ slots note infos after symbols) (occurs : Occurs inputs on infos route sh)
+    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs}
+    (static : LinkReference.Targets.Static mode) (decoded : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    (files : held = reg ++ arc) {more : List Nat} (dropped : lost_ = LinkResolve.discarded i ++ more)
+    (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔ n ∈ slots ∨ note = some n)
+    (ranked : opt.ranked i = true) (flavor : inputs.policy.lld_duplicates = true → opt.flavor = some .lld)
+    (single : inputs.policy.allow_multiple_def = false) (full : ∀ p ∈ places on inputs.files.val.length, spelling infos on p ≠ []) :
+    Plain inputs on := by
+  subst files dropped
+  intro l n o m unique
+  refine ⟨single,fun p m' => ?_⟩
+  obtain ⟨q,listed,_⟩ := List.mem_filterMap.mp m
+  obtain ⟨here,named⟩ := List.mem_filter.mp listed
+  obtain rfl : nameAt on q = n := by simpa using named
+  obtain ⟨a,inside,mine⟩ := List.mem_flatMap.mp here
+  obtain ⟨_,s,at_,_,_,spelled⟩ := occurrence occurs (List.mem_range.mp inside) mine
+  have small : ∀ x ∈ spelling infos on q, x < 256 := by rw [spelled]; exact occurs.bytes a _ s (List.mem_range.mp inside) at_
+  have name_ := (h.objects occurs here).name
+  have has {v} (m : v ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on q)) (live : v.live = true) :=
+    name_.has static decoded (external_key small (full q here)) selected m live
+  by_contra weak
+  have weak : p.weak = true := by simpa using weak
+  have live : o.live = true ∧ o.sym.st_info.val / 16 = 10 := by
+    simp only [Visit.unique,Visit.strong,Bool.and_eq_true,beq_iff_eq] at unique
+    exact ⟨unique.1.1.1,unique.2⟩
+  have live' : p.live = true ∧ p.sym.st_info.val / 16 = 2 := by
+    simp only [Visit.weak,Bool.and_eq_true,beq_iff_eq] at weak
+    exact ⟨weak.1.1,weak.2⟩
+  obtain ⟨mo,ko⟩ := has m live.1
+  obtain ⟨mp,kp⟩ := has m' live'.1
+  have := LinkOptions.ranked_exact.mp ranked (flavor l) _ (List.mem_filter.mp mo).1 _ (List.mem_filter.mp mp).1 (ko.trans kp.symm) ((name_.binding o m).trans live.2)
+  rw [LinkResolve.Defn.weak,name_.binding p m',live'.2] at this
+  cases this
+
+#print axioms Files.plain
 end bald_resolve_walk

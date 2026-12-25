@@ -122,6 +122,35 @@ theorem interned (finds : Finds look spell keys) {shards shards' : NameIndex (σ
 
 #print axioms interned
 
+/-- **A search for a name finds its global**, or no global has the name. `Resolution::lookup_idx` is this function on the
+finished table. -/
+theorem looked_up (finds : Finds look spell keys) {shards : NameIndex (σ := σ)} {gs : List (Global (σ := σ))} (tabled : Tabled look spell shards gs)
+    {n : Slice Std.U8} {o : Option bald_input_types.GlobalId} (ran : bald_resolve_types.lookup_gidx shards keys n = ok o) :
+    match o with
+    | some id => ∃ g, gs[(show Std.U32 from id).val]? = some g ∧ spell g.name = bytes n
+    | none => ∀ g ∈ gs, spell g.name ≠ bytes n := by
+  obtain ⟨h,hash,ran⟩ := bound ran
+  obtain ⟨i,shard,ran⟩ := bound ran
+  obtain ⟨c,confirm,ran⟩ := bound ran
+  obtain ⟨x,found,ran⟩ := bound ran
+  have found := finds.find _ _ _ _ _ _ hash confirm shard found
+  cases x with
+  | none =>
+    have ran : (none : Option bald_input_types.GlobalId) = o := by simpa [core.option.Option.map] using ran
+    subst ran
+    intro g mem is
+    obtain ⟨j,at_⟩ := List.getElem?_of_mem mem
+    rw [(tabled _ _).mpr ⟨g,at_,is⟩] at found
+    cases found
+  | some g =>
+    obtain ⟨id,made,ran⟩ := bound ran
+    have ran := same ran
+    subst ran
+    have made : (show Std.U32 from id) = g := (same made).symm
+    exact (tabled _ _).mp (by rw [← found]; simp [made])
+
+#print axioms looked_up
+
 /-- The global of a name. -/
 def At (look : NameIndex (σ := σ) → List Nat → Option Nat) (shards : NameIndex (σ := σ)) (gs : List (Global (σ := σ))) (n : List Nat) :
     Option (Global (σ := σ)) := (look shards n).bind (gs[·]?)

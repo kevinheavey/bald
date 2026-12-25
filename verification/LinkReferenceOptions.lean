@@ -539,6 +539,10 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "version-exports-section" => some fun s x =>
     if s.job.options.flavor == some .lld then invalid "LLD has no option --version-exports-section"
     else pure (s.finishing ({· with exports := some x}))
+  | "sort-section" => some fun s x => match x with
+    | "name" => pure (s.loading ({· with order := some .name}))
+    | "alignment" => pure (s.loading ({· with order := some .alignment}))
+    | _ => invalid "expected name or alignment for --sort-section"
   | "undefined-glob" => some fun s x => pure (s.loading fun l => {l with globs := l.globs ++ [x]})
   | "trace-symbol" => some fun s x => pure (s.link fun j => {j with traced := j.traced ++ [x]})
   | "unique" => some fun s x =>

@@ -97,7 +97,7 @@ theorem beside {files : Files} (fits : Fits files) (p : String) (b : ByteArray) 
     have short : c.size ≤ Usize.max := by
       unfold neighbour at e
       obtain ⟨t,_,there⟩ := Option.bind_eq_some_iff.mp e
-      exact (fits _ _ there).2
+      exact (fits.disk _ _ there).2
     exact ⟨c,Of "" c,rfl,reads files "" c,⟨rfl,short⟩,short⟩
 
 /-- The bytes of a text. -/
@@ -111,26 +111,34 @@ theorem lookup_possible {files : Files} (fits : Fits files) : Nonempty (Lookup f
   obtain ⟨format,named_⟩ := slice_of "elf64-x86-64" (by
     have : "elf64-x86-64".toUTF8.size = 12 := by decide +kernel
     rw [this]; scalar_tac)
-  have small p b (h : files.read p = some b) := (fits p b h).2
+  have small p b (h : files.read p = some b) := (fits.disk p b h).2
   refine ⟨{
     reader := reader files, machine, machine_is := is_, format, alias_ := format, format_is := named_, alias_is := named_
     Of, reads := reads files, beside := beside fits, small
-    absent := fun p h => taken_absent h, short := fun p b h short => ?_, judged := fun p b h long => ?_}⟩
-  · rw [taken_verdict h]
-    unfold LibraryJudge.verdict judge
-    have : (b.extract 0 20).data.toList.length < 20 := by simp [ByteArray.size_data]; omega
-    simp only [this,ite_true]
-  · have twenty : (b.extract 0 20).data.toList.length = 20 := by
+    opens := fun p => ?_}⟩
+  obtain ⟨t1,t2,t3⟩ := LibraryJudge.takes_table (reader files) machine format format
+  cases h : files.read p with
+  | none => exact ⟨_,.nothing h,fun yes g run => by rw [t1] at run; rw [taken_absent h]; simp at run; exact run.1.symm⟩
+  | some b =>
+    by_cases long : b.size < 20
+    · refine ⟨_,.unread h long,fun yes g run => ?_⟩
+      rw [t2] at run
+      simp only [ok.injEq,Prod.mk.injEq] at run
+      rw [taken_verdict h,← run.1]
+      unfold LibraryJudge.verdict judge
+      have : (b.extract 0 20).data.toList.length < 20 := by simp [ByteArray.size_data]; omega
+      simp only [this,ite_true]
+    have twenty : (b.extract 0 20).data.toList.length = 20 := by
       change (b.extract 0 20).size = 20
       rw [ByteArray.size_extract]; omega
     obtain ⟨first,start⟩ := array_of (n := 20#usize) twenty
-    refine ⟨first,(p,b),start,⟨rfl,small p b h⟩,fun yes g run => ?_⟩
+    refine ⟨_,.file h (by omega) start ⟨rfl,small p b h⟩,fun yes g run => ?_⟩
     have names (w : List UInt8) : named format format w = LinkReference.ScriptSource.fits .x86 w := by
       unfold named
       rw [named_,Bool.or_self,LibraryJudge.names_x86]
     obtain ⟨g',run',_⟩ := LibraryJudge.judged .x86 files.read p machine (is_.trans LibraryJudge.bytes_x86.symm)
       format format names first start (reads files p b) (beside fits p b) (small p b h) small (p,b) ⟨rfl,small p b h⟩
-    rw [run'] at run
+    rw [t3 _ _ _ _ run'] at run
     rw [taken_verdict h]
     simp only [ok.injEq,Prod.mk.injEq] at run
     exact run.1

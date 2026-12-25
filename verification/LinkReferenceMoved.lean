@@ -66,10 +66,11 @@ theorem Moved.refl {wrap : List ByteArray} {b : ByteArray} {f : FileInfo} (read 
     fun r mr rel => ⟨r,mr,rel,rfl⟩,fun i s at_ => ⟨s,at_,.inl ⟨rfl,rfl,rfl,fun _ => rfl⟩⟩,
     fun _ i s t gi at_ => by rw [show f.symbols[id i]? = some s from gi.1] at at_; cases at_; rfl,fun _ _ _ _ _ _ _ lt => lt,fun _ k t gk => ⟨k,t,gk,rfl⟩,
     fun _ => ⟨rfl,fun _ => id,id,fun i s t at_ there => ?_,fun t mt at_ n mn some_ few => ⟨t,mt,at_,rfl,n,mn,some_,few,rfl⟩,
-      fun q mq aq m mm some_ _ _ => .inr ⟨q,mq,aq,rfl,mm,some_⟩,fun s ms _ t at_ => ?_,fun s ms _ _ t at_ j _ h => ?_⟩⟩
+      fun q mq aq m mm some_ _ _ => .inr ⟨q,mq,aq,rfl,mm,some_⟩,fun s ms _ t at_ => ?_,fun s ms _ _ some_ t at_ => ?_,fun s ms _ _ t at_ j _ h => ?_⟩⟩
   rotate_left
   · rw [show f.symbols[id i]? = some s from at_] at there; cases there; exact ⟨rfl,id⟩
   · rw [show f.sections[id s.index]? = some s from here s ms] at at_; cases at_; exact ⟨rfl,fun _ => rfl⟩
+  · rw [show f.sections[id s.index]? = some s from here s ms] at at_; cases at_; exact some_
   · rw [show f.sections[id s.index]? = some s from here s ms] at at_; cases at_; exact h
   unfold keeps
   simp [ls]
@@ -111,9 +112,9 @@ theorem Moved.grouped {b new : ByteArray} {f g : FileInfo} {place symbol : Nat �
 def Shown (o : LinkFinish.Options) (b c : ByteArray) : Prop := ∀ f g, readInfoAs 8 1 b = .ok f → readInfoAs 8 1 c = .ok g →
   ∃ place symbol, Moved o.wrap b c f g place symbol ∧ (o.wrap.isEmpty = false → Named o.wrap o.wrapOwn f g symbol)
 
-/-- What the check of an edit shows, and that it does not make a file readable. -/
+/-- What the check of an edit shows, and that it does not make a file readable. Without `--wrap` the edit also keeps the relocations. -/
 def Checked (o : LinkFinish.Options) (b c : ByteArray) : Prop :=
-  Shown o b c ∧ ∀ g, readInfoAs 8 1 c = .ok g → ∃ f, readInfoAs 8 1 b = .ok f
+  Shown o b c ∧ (∀ g, readInfoAs 8 1 c = .ok g → ∃ f, readInfoAs 8 1 b = .ok f) ∧ (o.wrap.isEmpty = true → moved b c = true ∧ keptRows b c = true)
 
 /-- An edit either leaves the file alone or ran the check. -/
 theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b : ByteArray} {s t : LinkFinish.Inputs} {new : Option ByteArray}
@@ -122,10 +123,10 @@ theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b :
     unfold LinkFinish.Options.edited at ran
     obtain ⟨c,_,ran⟩ := bind_read ran
     obtain ⟨_,ok,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
+    obtain ⟨_,rows,ran⟩ := bind_read ran
     cases ran
     have ok := checked ok
-    refine ⟨c,rfl,fun f g old read => ?_,fun g read => ?_⟩
+    refine ⟨c,rfl,fun f g old read => ?_,fun g read => ?_,fun plain => ⟨by simpa only [plain,ite_true] using ok,by simpa [plain] using checked rows⟩⟩
     rotate_left
     · cases plain : o.wrap.isEmpty with
       | true => simp only [plain,ite_true] at ok; exact moved_reads ok read
@@ -268,7 +269,7 @@ theorem prepared_reads {o : LinkFinish.Options} {old new : ByteArray} (steps : E
       ∃ f, readInfoAs 8 1 old = .ok f := by
     rcases object_moved ran with rfl | ⟨c,rfl,ok⟩
     · exact ⟨g,last⟩
-    · exact ok.2 g last
+    · exact ok.2.1 g last
   intro g last
   cases steps with
   | edited ran => exact finished ran last

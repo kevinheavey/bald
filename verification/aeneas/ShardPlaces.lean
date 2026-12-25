@@ -22,7 +22,7 @@ theorem place_shards_sound {shards : Std.Usize} (all : Slice bald_layout_bin_mer
     (wide : ∀ s ∈ all.val, s.sizes.val.length = osec.val.length ∧ s.aligns.val.length = osec.val.length)
     (pow : ∀ s ∈ all.val, ∀ a ∈ s.aligns.val, ∃ k, max a.val 1 = 2^k)
     (room : ∀ (i : Nat) (o : OutputSectionId) (sec : OutputSection) (regions : Array Region shards), osec.val[i]? = some o →
-      sections.val[o.val]? = some sec → OfShards all.val i regions → sec.size.val + need regions.val 0 < 2^63) :
+      sections.val[o.val]? = some sec → OfShards all.val i regions → sec.size.val + need regions.val 0 < 2^64) :
     Ends (place_shards shards all osec sections behind) fun r => ∀ places, r.1 = .Ok places →
       (∀ (i : Nat) (o : OutputSectionId), osec.val[i]? = some o → ∃ id : MergeNameId, id.val = i ∧ places.name_of_output.val[o.val]? = some (some id)) ∧
       ∀ (x : Nat) (id : MergeNameId) (sec : OutputSection), places.name_of_output.val[x]? = some (some id) → sections.val[x]? = some sec →

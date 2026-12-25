@@ -1,4 +1,5 @@
 import MergeJoined
+import MergeBudget
 import MapRun
 
 /-! `dedup_named` as a whole. If it returns, either the limits or the size of a shard stop the link, or each shard has merged
@@ -182,6 +183,9 @@ structure Deduped {SHARDS n : Std.Usize} (storage : bald_input_storage.LinkStora
   representatives : d.representatives = scans.representatives
   numbered : Numbered scans.representatives.val scans.representatives.val.length d.frag_table_of.val d.frag_table_sections.val
   tables : d.frag_tables.val.length = d.frag_table_sections.val.length
+  /-- So the regions of a name in all shards fit in 64 bits. -/
+  fits : ∃ budget : Nat → Nat, ((List.range SHARDS.val).map budget).sum < 3 * 2^62 ∧ ∀ (sh : Nat) (s : ShardDedup), d.shards.val[sh]? = some s → ∀ (v : Nat) (top a : Std.U64),
+    s.sizes.val[v]? = some top → s.aligns.val[v]? = some a → 0 < top.val → top.val + max a.val 1 ≤ budget sh
   /-- One of the two routes. -/
   route :
     (∃ exact : List ExactResult, Left d.shards.val (inputsOf scans names d.frag_table_sections starts) (exact.map (·.1.val)) (2^32)
@@ -262,17 +266,38 @@ theorem named_sound {SHARDS OFFSETS : Std.Usize} (par : bald_par.Par) (storage :
     have room : SHARDS.val ≤ Std.Usize.max := by scalar_tac
     obtain ⟨share,takes,_,inside⟩ := tabled_shares (tabled_of_within within wide named starts') room
     have slots : (i.tables.val.map (slotsOf i.scans.val)).sum ≤ Std.Usize.max := by simp only [i,inputsOf,read_vec]; omega
+    obtain ⟨budget,spare,spends⟩ := budgeted within wide
     -- What each shard gives, whichever words it writes.
     have each (sh : Std.Usize) (lt : sh.val < SHARDS.val) : ∃ cost : Nat → Nat, (∀ j x, Takes i sh j x → Sound x (cost j)) ∧
-        ((List.range owners.val.length).map cost).sum < 2^63 ∧ ∀ j x, Takes i sh j x → x.start ≤ Std.Usize.max := by
+        ((List.range owners.val.length).map cost).sum < 2^63 ∧ (∀ j x, Takes i sh j x → x.start ≤ Std.Usize.max) ∧ ∀ (v : Nat) (top a : Std.U64) (ends aligns : List Std.U64), ends[v]? = some top → aligns[v]? = some a →
+          (∀ (v : Nat) (top : Std.U64), ends[v]? = some top → top.val ≤ ((List.range owners.val.length).map cost).sum) →
+          (∀ a ∈ aligns, a = 1#u64 ∨ ∃ j < owners.val.length, ∃ x, Takes i sh j x ∧ x.align = a) → 0 < top.val → top.val + max a.val 1 ≤ budget sh.val := by
       have size : i.tables.val.length = owners.val.length := by simp only [i,inputsOf,read_vec]
-      obtain ⟨cost,whole,_,cheap⟩ := shares_fit within (by omega) (takes sh lt)
+      obtain ⟨cost,whole,_,cheap,same_⟩ := shares_fit within (by omega) (takes sh lt)
       have same {j : Nat} {x : Share} (t : Takes i sh j x) : j < i.tables.val.length ∧ x = share sh.val j := by
         have in_ : j < i.tables.val.length := by obtain ⟨_,_,_,_,h,_⟩ := t; exact (List.getElem?_eq_some_iff.mp h).1
         exact ⟨in_,takes_same t (takes sh lt j in_)⟩
-      refine ⟨cost,fun j x t => ?_,by rw [← size]; simpa [later] using cheap,fun j x t => ?_⟩
+      refine ⟨cost,fun j x t => ?_,by rw [← size]; simpa [later] using cheap,fun j x t => ?_,fun v top a ends aligns h1 h2 low given some_ => ?_⟩
       · obtain ⟨in_,rfl⟩ := same t; exact sound_of_whole (whole j in_)
       · obtain ⟨in_,rfl⟩ := same t; have := inside sh.val lt j in_; omega
+      · have low := low v top h1
+        have spent := spends sh lt (share sh.val) (takes sh lt) (by rw [size,← same_]; omega)
+        rw [size,← same_] at spent
+        have aligned {j : Nat} {x : Share} (t : Takes i sh j x) : 1 ≤ x.align.val ∧ x.align.val ≤ (core.option.Option.unwrap_or most 1#u64).val := by
+          obtain ⟨id,_,_,_,g1,g2,_,_,_,_,_,g8⟩ := t
+          obtain ⟨_,_,al,_,_,_,_,g9,⟨k,pow⟩,le⟩ := within.each id (List.mem_of_getElem? g1)
+          rw [g2,g9] at g8
+          cases g8
+          exact ⟨by rw [pow]; exact Nat.two_pow_pos k,le⟩
+        have : max a.val 1 ≤ (core.option.Option.unwrap_or most 1#u64).val := by
+          rcases given a (List.mem_of_getElem? h2) with rfl | ⟨j,_,x,t,rfl⟩
+          · have : 0 < owners.val.length := by
+              rcases Nat.eq_zero_or_pos owners.val.length with zero | pos
+              · rw [zero] at low; simp at low; omega
+              · exact pos
+            exact (aligned (takes sh lt 0 (by omega))).1.trans (aligned (takes sh lt 0 (by omega))).2
+          · have := aligned t; omega
+        omega
     refine Gives.step fun last _ => Gives.step fun total _ => Gives.step fun total1 _ => Gives.step fun results _ => Gives.step fun total2 _ => Gives.step fun exact_ _ =>
       Gives.step fun numbers numbers_ => ?_
     obtain rfl := (show (⟨par,⟨0#usize,SHARDS⟩⟩ : rayon.range.Iter Std.Usize) = numbers by
@@ -287,13 +312,27 @@ theorem named_sound {SHARDS OFFSETS : Std.Usize} (par : bald_par.Par) (storage :
           owners.val.length d.sizes.val d.aligns.val m) ∧
         (long = false → ∃ m, Upto i sh (exact_.val.map fun w => w.1.val) (2^32) cost
           (fun x => PlacedExact (bytesIn names.merge_data.deref x.section.val) x.long x.align.val) (ExactHolds names.merge_data.deref exact_.deref)
-          owners.val.length d.sizes.val d.aligns.val m) := by
-      obtain ⟨cost,ready,cheap,near⟩ := each sh lt
+          owners.val.length d.sizes.val d.aligns.val m) ∧
+        ∀ (v : Nat) (top a : Std.U64), d.sizes.val[v]? = some top → d.aligns.val[v]? = some a → 0 < top.val → top.val + max a.val 1 ≤ budget sh.val := by
+      obtain ⟨cost,ready,cheap,near,close⟩ := each sh lt
       obtain ⟨d,here,ran⟩ := all sh lt
       obtain ⟨a,b,c,e⟩ := shard_sound _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ sh cost ready cheap near d ran
       have size : (alloc.vec.Vec.len names.names).val = names.names.val.length := by simp
-      exact ⟨d,cost,here,a.trans size,b.trans size,c,e⟩
-    clear all each takes inside
+      refine ⟨d,cost,here,a.trans size,b.trans size,c,e,fun v top al h1 h2 some_ => ?_⟩
+      have same_ : i.tables.val.length = owners.val.length := by simp only [i,inputsOf,read_vec]
+      cases long with
+      | true => obtain ⟨m,up⟩ := c rfl; exact close v top al _ _ h1 h2 up.small up.given some_
+      | false => obtain ⟨m,up⟩ := e rfl; exact close v top al _ _ h1 h2 up.small up.given some_
+    have fits_ : ∃ budget : Nat → Nat, ((List.range SHARDS.val).map budget).sum < 3 * 2^62 ∧ ∀ (sh : Nat) (s : ShardDedup), shards.val[sh]? = some s → ∀ (v : Nat) (top a : Std.U64),
+        s.sizes.val[v]? = some top → s.aligns.val[v]? = some a → 0 < top.val → top.val + max a.val 1 ≤ budget sh := by
+      refine ⟨budget,spare,fun sh s h => ?_⟩
+      have lt : sh < SHARDS.val := by rw [← count]; exact (List.getElem?_eq_some_iff.mp h).1
+      obtain ⟨u,rfl⟩ : ∃ u : Std.Usize, u.val = sh := ⟨Usize.ofNatCore sh (by scalar_tac),by simp⟩
+      obtain ⟨d,_,here,_,_,_,_,close⟩ := left u lt
+      rw [h] at here
+      cases here
+      exact close
+    clear all each takes inside spends
     have tabled (j : Nat) (id : MergeInputId) (at_ : owners.val[j]? = some id) : j + 1 ≤ Std.Usize.max := by
       have := (List.getElem?_eq_some_iff.mp at_).1
       have : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
@@ -329,8 +368,8 @@ theorem named_sound {SHARDS OFFSETS : Std.Usize} (par : bald_par.Par) (storage :
         obtain ⟨tables,each⟩ := enumerated _ _ par owners.slice frag_tables_
         have marks := collected_at (fn := dedup_named.closure_4.Insts.CoreOpsFunctionFnMutTupleShared1MergeInputIdBool SHARDS OFFSETS) (fun {x o f'} ran => (marked_late _ _ _ _ ran).1) deferred_
         simp only [read_vec] at tables each marks
-        refine ⟨starts,made,⟨rfl,rfl,rfl,rfl,rfl,rfl,numbered,tables,.inr ⟨⟨count,fun sh lt => ?_⟩,rfl,limit,fun j id at_ => ?_⟩⟩⟩
-        · obtain ⟨s,cost,h1,h2,h3,h4,_⟩ := left sh lt
+        refine ⟨starts,made,⟨rfl,rfl,rfl,rfl,rfl,rfl,numbered,tables,fits_,.inr ⟨⟨count,fun sh lt => ?_⟩,rfl,limit,fun j id at_ => ?_⟩⟩⟩
+        · obtain ⟨s,cost,h1,h2,h3,h4,_,_⟩ := left sh lt
           obtain ⟨m,up⟩ := h4 hashed
           exact ⟨s,cost,h1,h2,h3,by dsimp only; rw [words']; exact width ▸ forget up⟩
         · obtain ⟨k,t,rfl,here,call⟩ := each j id at_
@@ -349,8 +388,8 @@ theorem named_sound {SHARDS OFFSETS : Std.Usize} (par : bald_par.Par) (storage :
       obtain rfl := core.result.Result.Ok.inj is
       obtain ⟨tables,each⟩ := enumerated _ _ par owners.slice frag_tables_
       simp only [read_vec] at tables each
-      refine ⟨starts,made,⟨rfl,rfl,rfl,rfl,rfl,rfl,numbered,tables,.inl ⟨exact_.val,⟨count,fun sh lt => ?_⟩,?_,fun j id at_ => ?_⟩⟩⟩
-      · obtain ⟨s,cost,h1,h2,h3,_,h4⟩ := left sh lt
+      refine ⟨starts,made,⟨rfl,rfl,rfl,rfl,rfl,rfl,numbered,tables,fits_,.inl ⟨exact_.val,⟨count,fun sh lt => ?_⟩,?_,fun j id at_ => ?_⟩⟩⟩
+      · obtain ⟨s,cost,h1,h2,h3,_,h4,_⟩ := left sh lt
         obtain ⟨m,up⟩ := h4 (by simpa using exact_route)
         exact ⟨s,cost,h1,h2,h3,width ▸ forget up⟩
       · obtain ⟨v,ran,is,_⟩ := Straight.result (alloc.vec.from_elem_global_spec core.clone.CloneBool false (alloc.vec.Vec.len owners) rfl)
