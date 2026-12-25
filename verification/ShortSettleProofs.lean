@@ -19,8 +19,10 @@ structure Simple (o : Options) : Prop where
   strict : o.tolerant = false ∧ o.ignored = []
   versions : o.versions.active = false
 
+variable [Tag]
 variable {x : Inputs} {es : List SystemLink.Entered} {c : Choosing}
 
+omit [Tag] in
 /-- More interned names change neither the numbers of the others nor those of the symbols. -/
 theorem interned (ns : List String) : ∀ {r : Resolved} {log : List Note}, Resolved.Noted c r log →
     ∃ log', Resolved.Noted c (ns.foldl (fun r n => (r.intern c n id).1) r) log' ∧ (ns.foldl (fun r n => (r.intern c n id).1) r).names = r.names ∧
@@ -100,6 +102,7 @@ theorem collected (like : Like x es) {base : CoreLink.Summary SystemLink.Claim} 
 def after (o : Options) (sections : HashSet String) (g : Global) : Global :=
   Resolved.overwrite o (Resolved.reserve ((SystemLink.registerNames .x86)++SystemLink.layoutNames) sections g)
 
+omit [Tag] in
 /-- The loop that collects the names of the sections. -/
 theorem titled_loop (files : Array ObjectFile) (s : String) : (forIn (m := Id) [:files.size] ({} : HashSet String) fun f sections => do
       let r ← forIn files[f]!.sections sections fun d sections =>
@@ -165,7 +168,7 @@ theorem titled_loop (files : Array ObjectFile) (s : String) : (forIn (m := Id) [
 theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : ∀ n : String, letters n ∈ asked ↔ n ∈ (SystemLink.request o).wanted) {gs : List Group}
     {inputs : List Input} (same : Choosing.Pairs SameInput gs inputs) {fate : SystemLink.Fate} {index : HashMap String Nat} (ok : SystemLink.settleNames o inputs = .ok (fate,index)) :
     let x := select #[] asked gs
-    ∃ c es sections r, c.History (SystemLink.request o).base (SystemLink.request o).needs es ∧ Numbered c ∧ Like x es ∧ (∀ i < x.size, SameObject x[i]! c.files[i]!) ∧
+    ∃ c es sections r, c.History (SystemLink.request o).base (SystemLink.request o).needs es ∧ Numbered c ∧ Like x es ∧ (∀ i < x.size, Labelled x[i]! c.files[i]!) ∧
       c.files.size = x.size ∧ fate.link = SystemLink.Linkage.make r ∧ fate.table = none ∧ r.files = c.files ∧ r.dropped = c.dropped ∧ r.names = ((SystemLink.request o).collect c).names ∧
       r.globals = ((SystemLink.request o).collect c).globals.map (after o sections) ∧
       (∀ s : String, sections.contains s = true ↔ ∃ f < c.files.size, ∃ d ∈ c.files[f]!.sections, d.alloc = true ∧ Resolved.identifier d.name = true ∧ d.name = s) ∧
@@ -245,18 +248,23 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
 
 /-! ## Numbers of symbols -/
 
+omit [Tag] in
 theorem push_old {α : Type} [Inhabited α] {xs : Array α} {y : α} {i : Nat} (lt : i < xs.size) : (xs.push y)[i]! = xs[i]! := by
   rw [getElem!_pos _ i (by simp; omega),getElem!_pos xs i lt,Array.getElem_push_lt lt]
 
+omit [Tag] in
 theorem push_new {α : Type} [Inhabited α] {xs : Array α} {y : α} : (xs.push y)[xs.size]! = y := by
   rw [getElem!_pos _ _ (by simp)]; simp
 
+omit [Tag] in
 theorem append_old {α : Type} [Inhabited α] {xs ys : List α} {i : Nat} (lt : i < xs.length) : (xs++ys)[i]! = xs[i]! := by
   rw [getElem!_pos _ i (by simp; omega),getElem!_pos xs i lt,List.getElem_append_left lt]
 
+omit [Tag] in
 theorem append_new {α : Type} [Inhabited α] {xs : List α} {y : α} : (xs++[y])[xs.length]! = y := by
   rw [getElem!_pos _ _ (by simp)]; simp
 
+omit [Tag] in
 /-- The bases ascend, and a search finds the last one at or before a number. -/
 theorem search_last (l : SystemLink.Linkage) {k : Nat} : ∀ {fuel low high : Nat}, high-low ≤ 2^fuel → low < high → high ≤ l.bases.size → l.bases[low]! ≤ k →
     (∀ j, high ≤ j → j < l.bases.size → k < l.bases[j]!) → (∀ i j, i ≤ j → j < l.bases.size → l.bases[i]! ≤ l.bases[j]!) →
@@ -283,6 +291,7 @@ theorem search_last (l : SystemLink.Linkage) {k : Nat} : ∀ {fuel low high : Na
         have := up ((low+high)/2) j a b
         omega
 
+omit [Tag] in
 /-- Where the numbers of each file start. -/
 theorem bases_spec (r : Resolved) : (SystemLink.Linkage.make r).bases.size = (SystemLink.Linkage.allocate r).files.size ∧
     (∀ f, f < (SystemLink.Linkage.allocate r).files.size → (SystemLink.Linkage.allocate r).globals.size ≤ (SystemLink.Linkage.make r).bases[f]!) ∧
@@ -319,6 +328,7 @@ theorem bases_spec (r : Resolved) : (SystemLink.Linkage.make r).bases.size = (Sy
         rw [← a,push_new]
         exact (c f (by omega)).2
 
+omit [Tag] in
 /-- The number of a local symbol leads back to it. -/
 theorem origin_back (r : Resolved) {f i : Nat} (hf : f < (SystemLink.Linkage.allocate r).files.size) (hi : i < (SystemLink.Linkage.allocate r).files[f]!.symbols.size) :
     (SystemLink.Linkage.make r).origin ((SystemLink.Linkage.make r).bases[f]!+i) = (f,i) := by
@@ -344,6 +354,7 @@ theorem origin_back (r : Resolved) {f i : Nat} (hf : f < (SystemLink.Linkage.all
   subst this
   rw [Nat.add_sub_cancel_left]
 
+omit [Tag] in
 theorem allocate_names (r : Resolved) {f : Nat} (lt : f < r.names.size) : (SystemLink.Linkage.allocate r).names[f]! = r.names[f]! := by
   unfold SystemLink.Linkage.allocate
   simp only [Id.run_bind]
@@ -353,6 +364,7 @@ theorem allocate_names (r : Resolved) {f : Nat} (lt : f < r.names.size) : (Syste
 
 /-! ## The finished link -/
 
+omit [Tag] in
 theorem stored_number {r : Resolved} {j size : Nat} {n : String}
     (symbol : (SystemLink.Linkage.allocate r).files[r.files.size]!.symbols[j]! = ⟨n,1,1,0,.inside j,0,size,0⟩) :
     j ≠ 0 ∧ j < (SystemLink.Linkage.allocate r).files[r.files.size]!.symbols.size := by
@@ -380,12 +392,14 @@ structure Supplied (x : Inputs) (o : Options) (ch : Choosing) (sections : HashSe
       ((name.dropPrefix? "__start_").any fun s => sections.contains s.toString) || (name.dropPrefix? "__stop_").any fun s => sections.contains s.toString) = true)
   own : (ch.owner name).1 = .undefined ∨ Resolved.assignedNames.contains name = false
 
+omit [Tag] in
 theorem after_name (o : Options) (sections : HashSet String) (g : Global) : (after o sections g).name = g.name := by
   unfold after Resolved.overwrite Resolved.reserve
   dsimp only
   repeat' split
   all_goals rfl
 
+omit [Tag] in
 /-- What the layout leaves of the choice of the search. -/
 theorem after_owner {o : Options} {ch : Choosing} {sections : HashSet String} {g : Global} (own : (g.owner,g.weak) = ch.owner g.name)
     (sup : Supplied x o ch sections g.name) : (after o sections g).owner =
@@ -431,6 +445,7 @@ theorem after_owner {o : Options} {ch : Choosing} {sections : HashSet String} {g
     · rw [name,e] at set; cases set.1.2
   · exact result
 
+omit [Tag] in
 theorem after_kinds (o : Options) (sections : HashSet String) (g : Global) : (after o sections g).owner = .layout true ∨ (after o sections g).owner = g.owner := by
   unfold after Resolved.overwrite Resolved.reserve
   dsimp only
@@ -611,6 +626,7 @@ theorem joined {o : Options} {ch : Choosing} {sections : HashSet String} {r : Re
           simp only [Option.map_some,Option.getD_some]
           cases y.2.location <;> rfl
 
+omit [Tag] in
 /-- A loaded section of a file has the contents that the short description reads, unless it is an old list of constructors, which gets turned around. -/
 theorem contents_same {o : Object} {f : ObjectFile} (same : SameObject o f) {n : Nat} {s : Section} (at_ : o.sections[n]? = some s) (live : s.loaded = true)
     (real : s.kind ≠ 0) (forward : s.backwards = false) : Contents o n f.sections[n]! := by
@@ -642,6 +658,7 @@ theorem contents_same {o : Object} {f : ObjectFile} (same : SameObject o f) {n :
     have := fits real
     omega
 
+omit [Tag] in
 theorem reversed_byte (d : SystemLink.Contribution) {i : Nat} (lt : i < d.size) :
     byte (SystemLink.reversed d 8).data i = (d.data.data[d.size-8-i/8*8+i%8]!).toNat := by
   have size : (SystemLink.reversed d 8).data.size = d.size := Array.size_ofFn
@@ -650,6 +667,7 @@ theorem reversed_byte (d : SystemLink.Contribution) {i : Nat} (lt : i < d.size) 
   unfold SystemLink.reversed
   exact congrArg UInt8.toNat (Array.getElem_ofFn _)
 
+omit [Tag] in
 /-- An old list of constructors has the words of the input from the last to the first. -/
 theorem contents_reversed {o : Object} {f : ObjectFile} (same : SameObject o f) {n : Nat} {s : Section} (at_ : o.sections[n]? = some s) (live : s.loaded = true)
     (real : s.kind ≠ 0) (stored : s.kind ≠ 8) (whole : s.size % 8 = 0) (turned : s.backwards = true) : Contents o n (SystemLink.reversed f.sections[n]! 8) := by

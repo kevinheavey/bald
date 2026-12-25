@@ -7,12 +7,15 @@ open SystemLink (InputSymbol Owner Choosing Place Key letters Resolved Atom Cont
 open SystemLink.Meaning
 open Relr
 
+variable [Tag]
 variable {c : Case} {x : Inputs} {ch : Choosing} {es : List SystemLink.Entered}
 
+omit [Tag] in
 theorem layout_purposes : (∀ p ∈ purposes, SystemLink.layoutNames.contains p.1 = true) ∧
     ∀ m ∈ SystemLink.layoutNames, ["__GNU_EH_FRAME_HDR","__rel_iplt_start","__rel_iplt_end"].contains m = true ∨ (purposes.find? (ascii ·.1 == ascii m)).isSome = true := by
   constructor <;> decide
 
+omit [Tag] in
 theorem not_start (s : String) : (ascii "__start_").isPrefixOf (ascii ("__stop_"++s)) = false := by
   rw [Bool.eq_false_iff]
   intro yes
@@ -21,6 +24,7 @@ theorem not_start (s : String) : (ascii "__start_").isPrefixOf (ascii ("__stop_"
   have := congrArg (·[4]?) e
   simp [ascii] at this
 
+omit [Tag] in
 /-- The purpose of a name around the sections `s`. -/
 theorem purpose_bound {n s : String} {o : Object} {t : Section} (mo : o ∈ x) (mt : t ∈ o.sections) (loaded : t.loaded = true) (name : t.name = ascii s)
     (which : n = "__start_"++s ∨ n = "__stop_"++s) : (purpose x (ascii n)).isSome = true := by
@@ -204,6 +208,7 @@ theorem supplied_names (like : Like x es) {base : CoreLink.Summary SystemLink.Cl
 
 open SystemLink.Live (candidate at')
 
+omit [Tag] in
 /-- **Each section that the file can have is one of the inputs.** -/
 theorem taken_grown {p : Selection} {extra : List SystemLink.Meaning.Section} (ok : p.allows extra = true)
     (index : ∀ f n, candidate p.link.source f n = true → (at' p.link.source f n).index = n)
