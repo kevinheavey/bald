@@ -142,6 +142,29 @@ theorem summary_kept {ds : List Defn} {p : Defn → Bool} (shared : ∀ d ∈ ds
     (summary (ds.filter p) k).size = (summary ds k).size ∧ (summary (ds.filter p) k).alignment = (summary ds k).alignment := by
   simp only [summary,asked shared,and_self]
 
+/-- A name has no winner only if nothing defines it. -/
+theorem winner_none {ds : List Defn} {k : Nat} (none_ : winnerOf ds k = none) {d : Defn} (mem : d ∈ ds) : d.key ≠ k := by
+  intro key
+  have out := winner ds k
+  rw [none_] at out
+  have weak : ∀ d ∈ rows (ordinaryDefs ds) k, d.weak = true := fun x mx => by
+    cases hard : x.weak with
+    | true => rfl
+    | false =>
+      have : x ∈ LinkResolve.strong (rows (ordinaryDefs ds) k) := List.mem_filter.mpr ⟨mx,by simp [hard]⟩
+      cases first : (LinkResolve.strong (rows (ordinaryDefs ds) k)).head? with
+      | none => rw [List.head?_eq_none_iff.mp first] at this; cases this
+      | some y => cases out.strong y first
+  have quiet : requests ds k = [] := Classical.byContradiction fun some_ => by cases out.tentative weak some_
+  cases plain : d.common with
+  | none =>
+    have : d ∈ rows (ordinaryDefs ds) k := by simp [rows,ordinaryDefs,mem,plain,key]
+    rw [List.head?_eq_none_iff.mp (out.weak weak quiet).symm] at this; cases this
+  | some c =>
+    unfold requests at quiet
+    simp only [List.filter_eq_nil_iff] at quiet
+    exact quiet d mem (by simp [plain,key])
+
 /-- What the winner becomes if some definitions are left out, but no tentative one. If the winner is not among them, it stays. -/
 theorem winner_kept {ds : List Defn} {p : Defn → Bool} (shared : ∀ d ∈ ds, d.common.isSome = true → p d = true) (k : Nat) :
     winnerOf (ds.filter p) k = winnerOf ds k ∧ ((summary (ds.filter p) k).pending → (summary ds k).pending) ∨
