@@ -115,6 +115,10 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   Bald's PDB lacked such names, which both other linkers' have (OpenEXR on ARM64). Now full links and patches
   write them. Test: `pdb_publics_name_aliases_of_imports` in
   [`lld_link_options.rs`](../crates/bald/tests/pe/lld_link_options.rs).
+- libusb links with `/ASSEMBLYRESOURCE:libusb-1.0.rc`, an option for .NET assemblies, which Bald and LLD did not know.
+  `link.exe` ignores this and its relatives for other images, and does not open the files (`probe:assembly`). Now Bald
+  does so too. Test: `link_exe_compatibility_options_are_ignored` in
+  [`lld_link_options.rs`](../crates/bald/tests/pe/lld_link_options.rs).
 
 ## Limits that remain
 
