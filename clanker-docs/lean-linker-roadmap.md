@@ -2076,7 +2076,9 @@ The most common options are done. In GNU ld's and in LLD's mode, the reference t
 - [`-d`, `-dc`, `-dp`, `-Ur`, `--unique` and `--force-group-allocation`](link-output.md#relocatable-output), for `-r`, and
 - [`--copy-dt-needed-entries`, `--add-needed`, `--retain-symbols-file`, `--default-symver`, `--version-exports-section`, `--undefined-glob` and `--noinhibit-exec`](link-options.md#supported).
 
-`unshared` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean) leaves all of them out of the claims. The tests are
+Version scripts and dynamic lists can have [patterns in `extern "C++"`](link-options.md#patterns-for-c-names) in GNU mode. The claim leaves them out, because nothing is proved about the text for a C++ name.
+
+`unshared` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean) leaves all of these options out of the claims. The tests are
 `system_link_options.py`, `system_link_placed.py`, `system_link_reports.py` and `link_relocatable.py`. They compare the files and texts with those of GNU ld, LLD and Bald.
 
 Bald lost the `.note.package` sections of the inputs with `-r --package-metadata`, and warned about an empty text. Of several `--unique=PATTERN`,
@@ -2425,6 +2427,8 @@ Seeds from 4,000,000 on have tables for stack traces, too.
 - **Weak, tentative and strong definitions of one name.** GNU ld searches a group again only if a new name is missing.
 - **A global definition in a `.debug_*.dwo` section** with SHF_EXCLUDE. Bald doesn't look for these, because every object of `-gsplit-dwarf=single`
   has such sections. No compiler defines a symbol there.
+- **Patterns in `extern "C++"`** in a version script or dynamic list (stream 117), until somebody proves
+  that [CppDemangle](../verification/CppDemangle.lean) writes the text that the ABI describes.
 
 Tables for stack traces (`.sframe`) are covered now: `traceable` in [Means](../verification/SystemLinkMeaning.lean) says what the joined table has to tell
 about each function. What it says about the PLT is not checked, only that it is not about other code.

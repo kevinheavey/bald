@@ -86,8 +86,8 @@ Code that nothing reaches is not checked.
 - The rules in unwind records for PLT code, section headers and debug information. The last two have [a checker](link-debug-check.md) of their own.
 - That a linker merges equal strings, or how much it relaxes.
 - Links with `--icf`, a placement script or another machine, and LLD mode. The system stages take them, and the comparison checks them.
-- What stands in `System.beyond`, four kinds of links that real commands hardly have. [The roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
-  explains each of them.
+- What stands in `System.beyond`, five kinds of links. Real commands hardly have the first four, which [the roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
+  explains. The fifth are links with a version script or dynamic list that has patterns in [`extern "C++"`](link-options.md#patterns-for-c-names). Some libraries have one.
 
 ## What is assumed
 
