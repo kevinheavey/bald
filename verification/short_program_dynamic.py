@@ -720,7 +720,7 @@ def part_missing(test, d, flavors):
 
 
 def part_named(test, d, flavors):
-    """By LLD's rules, `--defsym x=y` doesn't give x the visibility of y, and COMMON storage stays when a library has a variable of the name, but grows to its size."""
+    """By LLD's rules, `--defsym x=y` doesn't give x the visibility of y, and COMMON storage stays when a library has a variable of the name, but grows to its size. An undefined __wrap_f has the binding of f."""
     (d / "alias.s").write_text(""".globl hidden, protected
 .hidden hidden
 .protected protected
@@ -751,6 +751,16 @@ protected: .quad 2
     # GNU ld follows its own rule.
     run(test.directory / "bfd" / "ld", *words, "-o", "alias.bfd", cwd=d)
     assert judge([*(f"alias.{k}" for k in flavors), "alias.bfd"], words) == [True]*len(flavors) + [False]
+    # An undefined __wrap_n0 is weak if n0 was, whatever the reference is.
+    for name, text in (("uses", ".globl f\nf: call n0@PLT"), ("asks", ".globl f\n.weak n0\nf: call n0@PLT"), ("weak", ".weak n0\nn0: ret"), ("strong", ".globl n0\nn0: ret")):
+        (d / f"{name}.s").write_text(f"{text}\n.section .note.GNU-stack\n")
+        run("as", f"{name}.s", "-o", f"{name}.o", cwd=d)
+    for objects, bind in (("uses.o weak.o", "WEAK"), ("asks.o weak.o", "WEAK"), ("uses.o strong.o", "GLOBAL"), ("asks.o strong.o", "GLOBAL")):
+        words = ["-shared", "--wrap", "n0", *objects.split()]
+        for k in flavors:
+            run(test.directory / k / "ld", *flavors[k], *words, "-o", f"bound.{k}", cwd=d)
+            assert row(f"bound.{k}", "__wrap_n0")[2] == bind, (k, objects)
+        assert all(judge([f"bound.{k}" for k in flavors], words)), objects
     for bind in ("globl", "weak"):
         for section, value in (("data", ".quad 5, 6, 7, 8"), ("bss", ".skip 32")):
             (d / "own.s").write_text(f""".{bind} v
@@ -797,8 +807,6 @@ def part_renamed(test, d):
                 why.add("LLD drops __real_f and gives f its binding")
             elif "no hash table" in part:
                 why.add("a program of LLD without a dynamic section, which crashes in the loader")
-            elif "wrong value, not" in part or "no definition of" in part or part == "search: ":
-                why.add("LLD doesn't report a missing name")
             elif "two definitions of" in part:
                 why.add("LLD doesn't report a second definition of a weak name")
             elif "no reason to ask for" in part:

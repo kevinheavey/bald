@@ -463,7 +463,9 @@ def gathered [Disk m] (j : Job) (src : ScriptSource.State) (o : Options) : m (Li
     -- LLD chooses the files before `--wrap` changes their names.
     let plain ← openInputs ⟨{j.finish with wrap := []},o⟩ src.files
     let (chosen,used) ← Disk.lift (SystemLink.Lazy.wrapped (SystemLink.request o) (j.finish.wrap.map CoreLink.spell) plain)
-    let inputs ← openInputs ⟨{j.finish with wrap := j.finish.wrap.filter (used.contains <| CoreLink.spell ·)},o⟩ src.files
+    let wrap := j.finish.wrap.filter fun n => (used.lookup (CoreLink.spell n)).isSome
+    let wrapBinds := used.map fun (n,strong) => (SystemLink.Finish.raw ("__wrap_" ++ n),strong)
+    let inputs ← openInputs ⟨{j.finish with wrap, wrapBinds},o⟩ src.files
     return SystemLink.Lazy.picked chosen inputs
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if o.lazy && inputs.any SystemLink.Lazy.libraries && inputs.any SystemLink.Lazy.offers then
