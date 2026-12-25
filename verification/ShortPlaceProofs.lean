@@ -22,7 +22,7 @@ theorem complete_atom (src : Sources x c common) (ok : c.complete = true) {q : N
   dsimp only at ok
   simp only [Bool.and_eq_true] at ok
   have mine := List.all_eq_true.mp (List.all_eq_true.mp ok.2 q.1 (List.mem_range.mpr (Nat.lt_of_lt_of_le h1 src.small))) q.2 (List.mem_range.mpr h2')
-  have away : ∀ n ∈ [".note.gnu.property",".note.gnu.build-id"], (origin_ c q).name ≠ n := by
+  have away : ∀ n ∈ [".note.gnu.property",".note.gnu.build-id",".sframe"], (origin_ c q).name ≠ n := by
     intro n mem e
     have : (x.at_ q).replaced = true := by
       unfold Section.replaced
@@ -35,9 +35,12 @@ theorem complete_atom (src : Sources x c common) (ok : c.complete = true) {q : N
     have alloc : c.link.source.files[q.1]!.sections[q.2]!.alloc = true := same.loaded.trans h3
     have one : (c.link.source.files[q.1]!.sections[q.2]!.name == SystemLink.propertyName) = false := beq_eq_false_iff_ne.mpr (away _ (by simp [SystemLink.propertyName]))
     have two : (c.link.source.files[q.1]!.sections[q.2]!.name == ".note.gnu.build-id") = false := beq_eq_false_iff_ne.mpr (away _ (by simp))
-    rw [alloc,one,two,src.lost q.1 h1,h4]
+    have three : SystemLink.Traces.named c.link.source.files[q.1]!.sections[q.2]! = false := by
+      unfold SystemLink.Traces.named
+      rw [beq_eq_false_iff_ne.mpr (away _ (by simp)),Bool.false_and]
+    rw [alloc,one,two,three,src.lost q.1 h1,h4]
     simp
-  have names : [".note.gnu.property",".note.gnu.build-id"].contains (origin_ c q).name = false := by
+  have names : [".note.gnu.property",".note.gnu.build-id",".sframe"].contains (origin_ c q).name = false := by
     rw [Bool.eq_false_iff]
     intro yes
     exact away _ (List.contains_iff_mem.mp yes) rfl
@@ -48,7 +51,7 @@ theorem complete_atom (src : Sources x c common) (ok : c.complete = true) {q : N
   | true => rfl
   | false =>
   exfalso
-  rw [candidate,show [".note.gnu.property",".note.gnu.build-id"].contains c.link.source.files[q.1]!.sections[q.2]!.name = false from names,
+  rw [candidate,show [".note.gnu.property",".note.gnu.build-id",".sframe"].contains c.link.source.files[q.1]!.sections[q.2]!.name = false from names,
     show c.program.sections.contains (q.1,q.2) = false from no] at mine
   rcases why with ⟨some_,tabled⟩ | named
   · rw [tabled,show ((origin_ c q).size == 0) = false by rw [same.size]; simpa using some_] at mine

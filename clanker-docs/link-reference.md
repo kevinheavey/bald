@@ -358,10 +358,10 @@ versions were wrong, and the same cases can come up in the proofs:
   relocations as written and keep it. `Spared.Next` allows this now. It also follows the files' own sections, so it sees empty sections, which are no part of the program.
 * `Named.Resolves` let `__start_x` stand for any sections, and the names of the first round could change which files take part. Both are now conditions. The
   reference checks the second, and `Placed` demands the first.
-* An input can have a table for stack traces, `.sframe`. Bald merges these tables and leaves out functions that section GC drops, while the reference
-  copies them like data. With section GC, the reference, GNU ld 2.42 and GNU ld 2.44 drop such a table. Bald and a snapshot of GNU ld 2.47.50 (December 2026) keep the entries
-  of live functions. Bald also reads sections such as `.eh_frame.x` as unwind records. The claims are not about links with either (`Separate.traces`).
-  This exclusion should go one day, since a toolchain can turn these tables on by default (`as --gsframe`).
+* An input can have a table for stack traces, `.sframe`. The system stages now join these tables, as GNU ld and Bald do, and leave out functions that section GC drops.
+  Freestanding static programs with such a table take the system stages, too. With section GC, GNU ld 2.42 and 2.44 drop the whole table, which the claim allows.
+  The stages for other processors copy the tables like data, so the claims about these are not about links with such a table (`Separate.traces`), and not
+  about sections such as `.eh_frame.x`, which Bald also reads as unwind records.
 * The reference refuses a section in two groups, unwind records in a group or with a follower, and relocations that change a loaded table of relocations,
   symbols or names. No object of glibc or libstdc++ has any.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with

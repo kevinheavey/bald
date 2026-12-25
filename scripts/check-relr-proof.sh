@@ -205,7 +205,7 @@ check_dynamic_programs() {
     python3 verification/system_link_compare.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_contract.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_debug.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
-    python3 verification/system_link_meaning.py "$out/SystemLinkMeaningMain" --bald "$linker" --only start free provider
+    python3 verification/system_link_meaning.py "$out/SystemLinkMeaningMain" --bald "$linker" --only start free provider traced
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     cargo build --locked -p bald-dynamic --example show_library && python3 verification/library_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_library" "$out/LibraryStageMain"
     python3 verification/image_stage.py "$out/ImageStageMain" "$linker"
@@ -216,6 +216,7 @@ check_dynamic_programs() {
     python3 verification/unwind_stage.py "$out/UnwindStageMain" --bald "$linker" --only sort-pie start-static start-pie start-shared aimed cxx-pie --random 60 --seed 2000000
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 3000000
+    python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 4000200
     python3 verification/tables_stage.py "$out/TablesStageMain" --bald "$linker"
     python3 verification/system_link_threads.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"

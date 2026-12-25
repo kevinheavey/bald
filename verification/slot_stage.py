@@ -32,7 +32,7 @@ def commands(root, only, count, seed):
             objects = []
             for source, text in sources.items():
                 (folder/source).write_text(text)
-                subprocess.run([driver, "-w", *flags, "-c", source], cwd=folder, check=True)
+                subprocess.run([driver, "-w", *system_link_meaning.fitted(driver, flags), "-c", source], cwd=folder, check=True)
                 objects.append(str(folder/source.rsplit(".", 1)[0])+".o")
             args = driver_arguments(driver, *objects, *extra, "-o", "out")
             at = args.index("-o")
