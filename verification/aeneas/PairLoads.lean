@@ -1,0 +1,148 @@
+import PairTurns
+
+/-! Every assumption of `scan_loads` holds for the link in `PairWitness`, and it says that inputs 1 and 3 are loaded. -/
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
+open bald_resolve_extract_pipeline.bald_resolve_lazy_table bald_resolve_extract_pipeline.bald_resolve_lazy_providers
+open LinkResolve (Object Defn Demand Served Offers Provides Shelf Place Lazy demands)
+namespace PairWitness
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
+open DrainRun DrainStep ScanReplay AppendRows ScanStart
+open ProviderPick (number several label)
+open ScanWitness (vec mem nameRef spelt Visit Waiting Chosen unroll_loop)
+
+theorem ahead (a b : Visit) (h : a.archive ≠ b.archive) :
+    core.cmp.PartialEq.ne.trait_default bald_resolve_extract_pipeline.bald_resolve_scan_order.Visit.Insts.CoreCmpPartialEqVisit a b = ok true := by
+  have : bald_resolve_extract_pipeline.bald_resolve_scan_order.Visit.Insts.CoreCmpPartialEqVisit.eq a b = ok false := by
+    unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.Visit.Insts.CoreCmpPartialEqVisit.eq
+    simp [h]
+  exact (Straight.pass this _).trans rfl
+
+/-- The loop loads input 1, then input 3, and then nothing waits. -/
+theorem loop_ends {u : Waiting} (h : ScanTurn.Held order u [turn]) (few : u.buckets.val.length ≤ 1) :
+    ∃ s' z, Rounds members ScanWitness.names none () () nothing raise (table 0#u8 0#u8) (begins u) (table 3#u8 3#u8) s' ∧ s'.scan.pending.pop = ok (none, z) := by
+  have big : 2 < Usize.max := by scalar_tac
+  have own : (vec [ask]).val = [ask] := by simp [vec]
+  have own' : (vec [ask]).deref.val = [ask] := own
+  let vs : alloc.vec.Vec Visit := vec [⟨4#u32, 0#u32, 0#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩]
+  have four : vs.val.length = 4 := by simp [vs, vec]
+  -- The turn of the named file's reference.
+  obtain ⟨w, pop, held, len⟩ := pops h 0#usize rfl
+  have turn1 := takes_turn (table 0#u8 0#u8) rfl ⟨[]⟩ vs ⟨0#u32, 0#u32, 0#u32⟩ near_visit ⟨0#u32, 0#u32, 0#u32⟩ [] w (vec [ask]).deref causes.deref (flags false false false)
+    0#usize 1#usize ask (by rw [own']; rfl) rfl names_.1.2.2.1 targets.1 (by simp [flags]) (ahead _ _ (by decide))
+  obtain ⟨p1, admits1, mine⟩ := (admitted (table 0#u8 0#u8) vs near_visit).1
+  let fl1 := flags true false false
+  have at1 : At archives (table 3#u8 0#u8) [user, near] fl1 := raised_to starts_at (i := 1) (o := near) rfl (by simp [fl1, flags]) (by decide +kernel) (by decide +kernel)
+  obtain ⟨queue1, cs1, asks1, eq1⟩ := appended at1 vs near_visit (vec [ask]) causes (by rw [own]; decide) (by simp [causes, vec])
+  have eq1 : queue1.val = [ask, next] := by rw [eq1, own]; rfl
+  have same : queue1.deref.val = queue1.val := by simp [alloc.vec.Vec.deref]
+  have eqd := same.trans eq1
+  obtain ⟨p2, d2, takes1⟩ := takes (t := table 0#u8 0#u8) (later := table 3#u8 0#u8) (q := ask) (position := 0#usize) (call.1 rfl) p1 vs near_visit (.inl ⟨rfl, rfl, mine⟩)
+    (starts_in.1 1#usize rfl) (claims.1 _ _) (fl := flags false false false) (by simp [flags]) (show fl1.val = _ by simp [fl1, flags]) [0#usize, 1#usize]
+    (by simp [ScanAppend.rowsOf, row, List.range, List.range.loop]) asks1 (.some rfl (.some rfl (.none rfl)))
+  obtain ⟨vs1, len1, notes1⟩ := notes (table 3#u8 0#u8) p2 vs near_visit d2 w 1#usize (call.1 rfl) (by rw [four]; decide) (reads_visit.1 1#usize rfl) (.inl rfl)
+  obtain ⟨q1, u1, moves1, eq1', held1⟩ := moves_one (table 3#u8 0#u8) rfl queue1.deref eqd fl1 (last_apart at1) w held (by omega) (.Sparse ⟨d2⟩)
+  let mid : Kept := ⟨2#usize, state p2 vs1 near_visit, queue1, cs1, fl1, scanned u1 near_visit (.Sparse ⟨d2⟩)⟩
+  have round1 : Round members ScanWitness.names none () () nothing raise (table 0#u8 0#u8) (begins u) (table 3#u8 0#u8) mid := by
+    refine .load (s1 := ⟨1#usize, state ⟨[]⟩ vs near_visit, vec [ask], causes, flags false false false, scanned w near_visit (.Sparse ⟨[]⟩)⟩) (q := ask) (j := 1#usize)
+      (q2 := queue1.deref) (q3 := q1) ⟨⟨w, (vec [ask]).deref, (vec [ask]).deref, pop, rfl, rfl, turn1⟩, rfl, rfl, rfl⟩ (by show (vec [ask]).val[0]? = _; rw [own]; rfl)
+      (wants starts_at ask ⟨user, ⟨1, false⟩, false⟩ (mem 2#u32) 1#usize rfl rfl rfl rfl rfl ⟨rfl, rfl, rfl⟩ (by simp [flags])) admits1 takes1 ?_ notes1 same moves1
+      (eq1.trans eq1'.symm) (by show 2 = queue1.val.length; rw [eq1]; rfl) rfl rfl rfl
+    intro r hr
+    cases AppendRows.ok_inj (hr.symm.trans (call.1 rfl)); exact raises.1
+  -- The turn of the reference that input 1 has.
+  obtain ⟨w2, pop2, held2, _⟩ := pops held1 1#usize rfl
+  have turn2 := takes_turn (table 3#u8 0#u8) rfl p2 vs1 near_visit last_visit near_visit d2 w2 queue1.deref cs1.deref fl1
+    1#usize 3#usize next (by rw [eqd]; rfl) rfl names_.2.2.2.1 targets.2 (last_apart at1) (ahead _ _ (by decide))
+  let fl2 := flags true false true
+  have at2 : At archives (table 3#u8 3#u8) [user, near, last] fl2 := raised_to at1 (i := 3) (o := last) rfl (by simp [fl1, fl2, flags]) (by decide +kernel) (by decide +kernel)
+  obtain ⟨p3, d3, takes2⟩ := takes (t := table 3#u8 0#u8) (later := table 3#u8 3#u8) (q := next) (position := 1#usize) (call.2.2 rfl) p2 vs1 last_visit (.inr rfl)
+    (starts_in.2 3#usize rfl) (claims.2 _) (fl := fl1) (by simp [fl1, flags]) (show fl2.val = _ by simp [fl1, fl2, flags]) [0#usize]
+    (by simp [ScanAppend.rowsOf, row]) (fun _ => nothing_asked _ _ _ _ queue1 cs1 _) (.some rfl (.none rfl))
+  obtain ⟨vs2, _, notes2⟩ := notes (table 3#u8 3#u8) p3 vs1 last_visit d3 w2 3#usize (call.2.2 rfl) (by rw [len1, four]; decide) (reads_visit.2 3#usize rfl) (.inr rfl)
+  obtain ⟨q2, moves2, eq2⟩ := moves_none (table 3#u8 3#u8) queue1.deref fl2 (scanned w2 last_visit (.Sparse ⟨d3⟩)) last_visit 0#u32 1#usize 3#usize 2#usize
+    (by rw [eqd]; rfl)
+  let done_ : Kept := ⟨2#usize, state p3 vs2 last_visit, queue1, cs1, fl2, scanned w2 last_visit (.Sparse ⟨d3⟩)⟩
+  obtain ⟨z, stop⟩ := (ScanTurn.turn_exact seat.placed held2).1 rfl
+  refine ⟨done_, z, .cons round1 (.cons ?_ .nil), stop⟩
+  refine .load (s1 := ⟨2#usize, state p2 vs1 last_visit, queue1, cs1, fl1, scanned w2 last_visit (.Sparse ⟨[]⟩)⟩) (q := next) (j := 3#usize)
+    (q2 := queue1.deref) (q3 := q2) ⟨⟨w2, queue1.deref, queue1.deref, pop2, same, same.symm, turn2⟩, rfl, rfl, rfl⟩ (by show queue1.val[1]? = _; rw [eq1]; rfl)
+    (wants at1 next ⟨near, ⟨2, false⟩, false⟩ (mem 4#u32) 3#usize rfl rfl rfl rfl rfl ⟨rfl, rfl, rfl⟩ (last_apart at1)) ((admitted (table 3#u8 0#u8) vs1 last_visit).2 p2) takes2 ?_ notes2 same moves2
+    (eq2.trans same).symm (by show 2 = queue1.val.length; rw [eq1]; rfl) rfl rfl rfl
+  intro r hr
+  cases AppendRows.ok_inj (hr.symm.trans (call.2.2 rfl)); exact raises.2
+
+/-- The queue at the start, with the file and the demand of its entry. -/
+def slot : Slot := ⟨user, ⟨user, ⟨1, false⟩, false⟩, ask⟩
+
+theorem links : LinkResolve.Links [] units [user, near, last] :=
+  .unit (.more (live := []) (.stop (by decide +kernel))) .done
+
+theorem asked : bald_resolve_extract_queue.QueueEntry.reference_from (table 0#u8 0#u8) one 0#usize = ok ask := by
+  obtain ⟨i, index, ei⟩ := ProviderPick.index_exact (mem 2#u32)
+  have : i = 1#usize := UScalar.eq_of_val_eq ei
+  subst this
+  unfold bald_resolve_extract_queue.QueueEntry.reference_from
+  refine (Straight.pass (pick_one _ _ 0#usize (by decide)) _).trans ((Straight.pass index _).trans ?_)
+  have no : ¬ (0#usize > 1#usize) := by decide
+  simp only [no, ite_false, decide_false]
+  refine (Straight.pass (x := false) rfl _).trans ?_
+  refine (Straight.pass (x := order) rfl _).trans ?_
+  refine (Straight.pass (x := false) rfl _).trans ?_
+  exact (Straight.pass (x := ask) rfl _).trans rfl
+
+theorem no_provider (n : Std.Usize) : ClaimStep.got chosen n = none := by
+  simp [ClaimStep.got, chosen, ScanWitness.chosen]
+
+theorem first_visits : ∃ vs, chosen.visits = ok (some vs) ∧ ∀ (i : Std.Usize) v p, archives.file i.val = some p → vs.val[i.val]? = some v →
+    ScanVisits.To archives.base.order v i.val ∧ v.pass.val = 0 := by
+  refine ⟨(vec [(⟨4#u32, 0#u32, 0#u32⟩ : Visit), ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩]).deref, ?_, fun i v p file at_ => ?_⟩
+  · unfold bald_resolve_extract_chosen.Chosen.visits
+    rfl
+  · rcases files file with ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ <;> rw [e] at at_ ⊢ <;> cases at_
+    · exact ⟨⟨(ranks 0 (by decide)).symm, first.1.symm⟩, rfl⟩
+    · exact ⟨⟨(ranks 1 (by decide)).symm, first.2.1.symm⟩, rfl⟩
+    · exact ⟨⟨(ranks 2 (by decide)).symm, first.2.2.1.symm⟩, rfl⟩
+    · exact ⟨⟨(ranks 3 (by decide)).symm, first.2.2.2.symm⟩, rfl⟩
+
+theorem seed : Seed archives [] [user] causes.val 0 slot where
+  user := by simp [slot]
+  out := by simp
+  ask := by decide +kernel
+  hard := rfl
+  open_ := by
+    rintro ⟨o, ho, x, hx, -⟩
+    simp at ho; subst ho; cases hx
+  made := ⟨0#usize, 0#u32, spelt, one, by simp [archives, slot], by simp [archives, slot], asked, by simp [causes, vec], rfl⟩
+  kept := fun h => by cases h
+
+/-- **The assumptions of `scan_loads` hold together for a name that two archives have**, and for a member that asks for a name. It
+says that Bald loads input 1, which comes first, and input 3, but not input 2, which also has the name of input 1. -/
+theorem pair_loads : ∃ (w u : Waiting) (s' : Kept) (z : Waiting), ScanQueue.waits w = [] ∧
+    bald_resolve_extract_drain.wait_for_first_visits (table 0#u8 0#u8) chosen (vec [ask]).deref causes.deref (flags false false false) (scan w) 0#usize = ok (scan u) ∧
+      Rounds members ScanWitness.names none () () nothing raise (table 0#u8 0#u8) (begins u) (table 3#u8 3#u8) s' ∧ s'.scan.pending.pop = ok (none, z) ∧
+      At archives (table 3#u8 3#u8) [user, near, last] s'.flags := by
+  obtain ⟨w, good, none_, small⟩ := ScanWitness.no_turns
+  obtain ⟨u, first_, held, few⟩ := first_turn good none_ small
+  obtain ⟨s', z, rounds, end_⟩ := loop_ends held few
+  have own : (vec [ask]).val = [ask] := by simp [vec]
+  obtain ⟨ys, at_, same, sorted⟩ := scan_loads inputs seat command (calm held) starts_at no_provider rfl rfl rfl first_visits
+    (qs := [slot]) own (fun n q h => by
+      rcases n with - | n
+      · cases h; exact seed
+      · simp at h)
+    (fun p mp d md _ _ _ _ => by
+      simp at mp; subst mp
+      have : d = slot.demand := by
+        have e : demands .gnu [user] = [slot.demand] := by decide +kernel
+        rw [e] at md; simpa using md
+      exact ⟨slot, by simp, rfl, this.symm⟩)
+    ⟨good, by rw [show (scan w).pending = w from rfl, none_]; exact .refl _, by simp⟩
+    ⟨by simp [scan, ScanNames.Fine], fun n h => by obtain ⟨x, hx, -⟩ := h; cases hx⟩ rfl (by rw [own]; rfl) first_ (.inl ⟨rfl, rfl⟩) rounds end_ links
+  refine ⟨w, u, s', z, none_, first_, rounds, end_, ?_⟩
+  have e : ys = [near, last] := by
+    rw [← sorted]; simp [List.filter, show near ≠ user by decide, show last ≠ user by decide]
+  rw [e] at at_; exact at_
+
+#print axioms pair_loads
+end PairWitness

@@ -387,9 +387,15 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   archive of two members in its group. The example of [`scan_loads`](../verification/aeneas/ScanWitnessEnd.lean) runs the translated start
   of the loop and one round, and that of [`members_exact`](../verification/aeneas/DrainWitness.lean) one step of the drain. The second
   found that `members_exact` had said nothing: `Calm` asked for something of every state that a step can reach, and `Batch` could
-  reach states that the Rust never makes. [DrainKeeps](../verification/aeneas/DrainKeeps.lean) now proves what a step keeps. The
-  examples have no name in several archives, no late reference, and no reference in a member. The table
+  reach states that the Rust never makes. [DrainKeeps](../verification/aeneas/DrainKeeps.lean) now proves what a step keeps. The table
   of that link is also [made as `Made` says](../verification/aeneas/TableWitness.lean), from one shard written down by hand.
+- For `scan_loads` there is a [second example](../verification/aeneas/PairLoads.lean), with what every static C program has: a name that two
+  archives have, and a member that asks for a name. The translated loop makes two rounds. `members_exact` has no such example yet, and no
+  example has a late reference.
+- Each of the two theorems rests on a statement about Bald's own code that is not proved:
+  - `scan_loads` on `Calm.open_`: `GroupPasses::allows` skips no pass over a group in which an open reference has its turn.
+  - `members_exact` on `Helps`: `drop_defined_earlier` drops only references that the loaded members serve, and `append_runs` appends
+    what a loop over the runs would.
 - How many links of the survey meet all assumptions of `scan_loads` is not known. Tests that covered some of them, on 25 December 2026 in GNU mode,
   found these failures among the 66 links with a C library, which are those that run `settle_in_scan_order`:
   - In the six Rust links without a static C library, a group defines a name after its first provider (`group_shadows`). It is
