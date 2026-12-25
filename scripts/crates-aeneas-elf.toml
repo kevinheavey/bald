@@ -874,6 +874,15 @@ modules = { Straight = [], LoopRounds = [], ParLaws = [], LoaderNames = ["grown_
 "rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
 
+[sframe]
+roots = ["crate::parse", "crate::join", "crate::starts", "crate::write_sorted"]
+include = ["bald_input_types::_", "bald_layout_placement::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_reloc_records::_", "bald_layout_merge_types::_"]
+arbitrary = true
+parallel = true
+opaque = ["bald_input_types::_::section_bytes", "bald_input_types::_::relas_for"]
+cases = "TraceTableCases"
+modules = { Straight = [], LoopRounds = [], StubBytes = [], LinkBytes = [], LeFields = [], LinkFields = [], IteratorStream = [], TraceRead = [], TraceSteps = ["width_ok", "rows_end_ok"], TraceTable = ["table_ok"], TraceKeep = ["keep_round", "keep_ok"], TraceNext = ["next_ok"], TraceSection = ["section_loop", "tables_ok"], TraceStore = ["write_start_ok"], TraceRow = ["write_input_ok"], TraceMove = [], TraceWrite = [], TraceOwn = ["write_synthetic2_ok", "write_synthetic3_ok"], TraceLoop = ["written_round", "written_loop"], TraceHead = ["header_ok"], TraceJoined = ["written_ok"], TraceStarts = ["functions_loop", "starts_ok"], TraceJoin = ["join_loop_ok", "join_ok"], TraceStage = ["took_ok", "rows_ok"], TraceWhole = ["starts_are", "traceable", "delivers"], TraceTableCases = [], TraceWitness = ["example_delivers"] }
+
 [layout-bin-sframe]
 roots = ["crate::retire"]
 include = ["bald_layout_placement::_", "bald_layout_merge_types::_", "bald_input_types::_"]
