@@ -463,7 +463,8 @@ fn a_rust_dll_patches_after_cargo_deletes_its_import_library() {
         assert!(readobj(&["--coff-exports"], &t.path(outputs[0])).contains("Name: f"), "{body}");
     }
     delete();
-    assert!(stderr(&link(&object("return helper()+5;"))).contains("null-link"));
+    // Not compiled again: Clang writes the time into an object.
+    assert!(stderr(&link(&t.path("rustcAbC123/part.o"))).contains("null-link"));
     delete();
     assert_patched(&link(&object("return helper()+6;")), "after a null link");
 }
