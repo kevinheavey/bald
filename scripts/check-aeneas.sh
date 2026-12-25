@@ -457,8 +457,9 @@ archive_probe() {
         --include bald_resolve_names::KeyProbe \
         --start-from crate::LazyTable::entry --start-from crate::EntryRef::key \
         --include crate::LazyTable::probe --include crate::LazyTable::may_contain \
-        --start-from crate::LazyEntry::fresh --include crate::LazyEntry::matches \
-        --include crate::LazyTable::bloom_slot --include crate::LazyEntry --include crate::EntryRef::new \
+        --start-from 'bald_resolve_lazy_shard::_::fresh' --include 'bald_resolve_lazy_shard::_::fresh' \
+        --include 'bald_resolve_lazy_shard::_::matches' --include bald_resolve_lazy_shard::LazyEntry \
+        --include crate::LazyTable::bloom_slot --include crate::EntryRef::new \
         --include bald_resolve_types::same_name --include bald_resolve_lazy_buffers::NameOrdinal \
         --start-from bald_resolve_lazy_buffers::NameOrdinal::new \
         --start-from bald_resolve_lazy_buffers::NameOrdinal::with_flags \

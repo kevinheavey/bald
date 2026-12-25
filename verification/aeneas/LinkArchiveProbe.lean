@@ -4,7 +4,7 @@ import LinkKeyRoute
 
 /-! Model the order of the hash table's candidate visits separately
 from the Rust comparison. Other hashes may turn up in the scan. -/
-open Aeneas Aeneas.Std Result ArchiveProbe
+open Aeneas Aeneas.Std Result ArchiveProbe ArchiveProbe.bald_resolve_lazy_shard
 namespace LinkReference.Archive
 open hashbrown_1.table.HashTable
 set_option maxHeartbeats 3000000
