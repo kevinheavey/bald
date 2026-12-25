@@ -1,18 +1,18 @@
 import ArrangeClaims
-import LinkShared
+import SharedObjects
 
 /-! The assumptions of stage 83 can hold together. In the link of `LinkShared`, two objects share `.text`, `.data` and `.bss`, a COMMON symbol
 joins `.bss`, and the reference leaves out the empty `.bss` of the second object. -/
 open Aeneas Aeneas.Std Result
 namespace ArrangeWitness
 noncomputable section
-open LinkObjects LinkReference LinkPlan BaldStage LinkShared
+open LinkObjects LinkReference LinkPlan BaldStage LinkShared SharedObjects
 open LinkResolve hiding Common Demand
 open bald_output_apply_types
 set_option maxRecDepth 100000
 
 /-- The linker defines no name for this link. So the reference selects one program. -/
-theorem unasked {c : Named.Choice} {j : Job} (h : Named.Resolves demand.request c j) : decodedJob demand.request = .ok j := by
+theorem choiceless {c : Named.Choice} {j : Job} (h : Named.Resolves demand.request c j) : (c.symbols = [] ∧ c.bounds = [] ∧ c.request demand.request = demand.request) ∧ decodedJob demand.request = .ok j := by
   obtain ⟨members,read,dynamic,⟨bounds,omitted⟩,members',read',_,_,symbols,made,_⟩ := h
   cases members
   cases decodes.symm.trans read
@@ -30,7 +30,7 @@ theorem unasked {c : Named.Choice} {j : Job} (h : Named.Resolves demand.request 
   cases decodes.symm.trans read'
   have symbols : symbols_ = [] := symbols.trans plain
   subst symbols
-  exact made
+  exact ⟨⟨rfl,rfl,rfl⟩,made⟩
 
 section
 open StoreInput StoreLink StoreGnu
@@ -75,28 +75,31 @@ theorem laid : Laid gnu last all := by
 
 /-! ## The program -/
 
+theorem inner {c : Named.Choice} {j : Job} (resolves : Named.Resolves demand.request c j) : (∀ p ∈ j.parts, p ∈ decoded.2.1) ∧ j.source.input = decoded.1 := by
+  have made := (choiceless resolves).2
+  unfold decodedJob at made
+  obtain ⟨_,_,made⟩ := bind_read made
+  obtain ⟨ms,members,made⟩ := bind_read made
+  cases members
+  obtain ⟨_,_,made⟩ := bind_read made
+  obtain ⟨j,parsed,made⟩ := bind_read made
+  obtain ⟨_,_,made⟩ := bind_read made
+  cases made
+  have plan := parsed_plan parsed
+  obtain ⟨ps,read⟩ := plan.inputs
+  have same := Except.ok.inj (decodes.symm.trans read)
+  simp only [Prod.mk.injEq] at same
+  obtain ⟨input,rfl,absolute⟩ := same
+  refine ⟨fun p mp => ?_,input.symm⟩
+  rw [(plan.roots read).2] at mp
+  exact (List.mem_filter.mp (List.mem_filter.mp mp).1).1
+
 theorem program {t : Target} (h : Selects demand t) : (∀ p ∈ t.job.parts ++ t.tls, p ∈ decoded.2.1) ∧ t.tls = [] ∧ t.job.source.input = decoded.1 := by
   cases h with
   | runtime mode _ => cases mode
   | ordinary _ resolves =>
-    have made := unasked resolves
-    unfold decodedJob at made
-    obtain ⟨_,_,made⟩ := bind_read made
-    obtain ⟨ms,members,made⟩ := bind_read made
-    cases members
-    obtain ⟨_,_,made⟩ := bind_read made
-    obtain ⟨j,parsed,made⟩ := bind_read made
-    obtain ⟨_,_,made⟩ := bind_read made
-    cases made
-    have plan := parsed_plan parsed
-    obtain ⟨ps,read⟩ := plan.inputs
-    have same := Except.ok.inj (decodes.symm.trans read)
-    simp only [Prod.mk.injEq] at same
-    obtain ⟨input,rfl,absolute⟩ := same
-    refine ⟨fun p mp => ?_,rfl,input.symm⟩
-    have mp := (List.mem_filter.mp ((List.append_nil _ ▸ mp : p ∈ List.filter _ _))).1
-    rw [(plan.roots read).2] at mp
-    exact (List.mem_filter.mp (List.mem_filter.mp mp).1).1
+    obtain ⟨parts,input⟩ := inner resolves
+    exact ⟨fun p mp => parts p (List.mem_filter.mp ((List.append_nil _ ▸ mp : p ∈ List.filter _ _))).1,rfl,input⟩
 
 theorem six : decoded.2.1.length = 6 := by rw [← List.length_map (f := shape),listed]; rfl
 
@@ -138,12 +141,6 @@ def tail (k : Nat) : List Tail := if k = 2 then [.part (part 5)] else []
 def spot (p : Part) : Nat × Nat := (p.block.id / LinkIndex.stride,p.block.id % LinkIndex.stride)
 
 def match_ : Match := ⟨[0,1],none,fun _ s => s,fun _ s => s⟩
-
-instance : Foreign Unit := ⟨Slice Std.U8,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,ok⟩
-
-macro "blank" : tactic => `(tactic| repeat' first
-  | exact () | exact false | exact 0#u64 | exact 0#u32 | exact 0#u16 | exact 0#u8 | exact 0#usize | exact none
-  | exact alloc.vec.Vec.new _ | exact Slice.from [] (by simp) | exact Array.repeat _ 0#u32 | exact "" | exact id | constructor!)
 
 def global (n : Slice Std.U8) (d : bald_resolve_types.Definition) : bald_resolve_types.Global (σ := Unit) :=
   { (by blank : bald_resolve_types.Global (σ := Unit)) with «name» := n, «def» := d }
@@ -639,8 +636,6 @@ theorem selects : ∃ t, Selects demand t ∧ Scanned t ∧ t.job.source.input =
 
 /-! ## What the earlier stages say -/
 
-def settings : Settings := ⟨LinkReserved.ascii "_start",[],[],false,false,{},[]⟩
-
 theorem prepared {b : ByteArray} (h : still b = true) : Equivalence.Prepared {} b b := by
   unfold still at h
   split at h
@@ -674,16 +669,8 @@ theorem same_files : SameFiles settings demand [first,second] match_ decoded.1 w
 
 /-! ## Bald's symbol tables -/
 
-def symbol (n : Std.U32) (sect : Std.U16) (value size : Std.U64) : bald_output_apply_types.bald_elf_abi.Sym := ⟨n,16#u8,0#u8,sect,value,size⟩
-
-def object (syms : List bald_output_apply_types.bald_elf_abi.Sym) (few : syms.length ≤ 3 := by decide) : Parsed Unit :=
-  ⟨{ (by blank : bald_output_apply_types.bald_input_types.ObjectFile (σ := Unit)) with
-      symbols := .from syms (by scalar_tac), first_global := 1#usize },fun _ => []⟩
-
-/-- The symbols of the two objects, as Bald reads them. -/
-def files : List (Parsed Unit) := [
-  object [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,symbol 1#u32 1#u16 0#u64 0#u64,symbol 8#u32 0xfff2#u16 8#u64 8#u64],
-  object [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,symbol 1#u32 1#u16 0#u64 0#u64]]
+/-- The two objects, as Bald reads them. -/
+def files : List (Parsed Unit) := [one,two]
 
 private theorem global_row {xs : List (List Nat × Nat)} {f : Relr.Elf.Objects.FileInfo} (all_ : spelt f = xs) {k : Nat} {s} (at_ : f.symbols[k]? = some s) :
     xs[k]? = some (s.name,s.binding) := by
@@ -717,13 +704,10 @@ theorem winner {n : String} {id v z : Nat} (h : won decoded n = some (id,v,z)) :
   simp only [Prod.mk.injEq] at is
   exact ⟨d,found,is.1,is.2.1,is.2.2⟩
 
-private theorem number {syms few} {s} (at_ : syms[1]? = some s) (sect : s.st_shndx = 1#u16) :
-    bald_output_apply_types.bald_input_types.ObjectFile.sym_shndx (object syms few).file 1#usize = ok 1#u32 := by
-  have at_ : (object syms few).file.symbols.index_usize 1#usize = ok s := by simp [Slice.index_usize,object,at_]
-  unfold bald_output_apply_types.bald_input_types.ObjectFile.sym_shndx
-  rw [at_]
-  simp [bald_output_apply_types.bald_elf_types.SHN_XINDEX,sect]
-  rfl
+private theorem number {u : Parsed Unit} {s} (at_ : u.file.symbols.val[1]? = some s) (sect : s.st_shndx = 1#u16) :
+    bald_output_apply_types.bald_input_types.ObjectFile.sym_shndx u.file 1#usize = ok 1#u32 := by
+  obtain ⟨k,run,is⟩ := ReadsCheck.sect (u := u.file) (n := 1#usize) at_ (by rw [sect]; decide)
+  rw [run]; exact congrArg ok (UScalar.eq_of_val_eq (is.trans (by rw [sect]; rfl)))
 
 theorem bound : Bound demand [first,second] files match_ binding demand.request.options decoded.1 decoded.2.1 where
   names f k s use global_ := by
