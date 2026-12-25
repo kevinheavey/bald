@@ -39,9 +39,14 @@ def excluded (p : Selection) : Bool := p.link.source.files.any fun f => f.symbol
     s.flags &&& 0x80000000 != 0 && (s.name.startsWith ".debug_" || s.name.startsWith ".zdebug_") && s.name.endsWith ".dwo"
   | _ => false
 
+/-- A version script or dynamic list has patterns in `extern "C++"`. They are about the text that GNU ld writes for a C++ name. The
+reference has a program for that (CppDemangle), and nothing proves that it writes the same. -/
+def spelled (p : Selection) : Bool := p.options.versions.cpp || p.options.patterns.any (·.cpp)
+
 /-- Why the claim leaves a link out. -/
 def beyond (inputs : List Input) (p : Selection) : Option String :=
   ([("Bald goes back to an archive",passed inputs p),
-    ("weak, tentative and strong definitions of one name",overtaken p),("a definition in a section of split debug information",excluded p)].find? (·.2)).map (·.1)
+    ("weak, tentative and strong definitions of one name",overtaken p),("a definition in a section of split debug information",excluded p),
+    ("patterns for C++ names",spelled p)].find? (·.2)).map (·.1)
 
 end LinkReference.System
