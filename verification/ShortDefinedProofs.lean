@@ -6,6 +6,7 @@ open SystemLink (InputSymbol Owner Choosing Place Key letters)
 open SystemLink.Meaning
 open Relr
 
+variable [Tag]
 variable {c : Case} {x : Inputs} {common : Nat × Nat → Option Name} {es : List SystemLink.Entered} {ch : Choosing}
 
 /-- COMMON storage of the finished link is as large as the largest that any file asks for. -/
