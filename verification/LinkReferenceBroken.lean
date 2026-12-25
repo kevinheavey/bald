@@ -28,8 +28,16 @@ def Twice (i : Input) (ps : List Part) : Prop :=
   ∃ k d e, [d,e].Sublist (strong (candidates i k)) ∧
     (∃ p ∈ ps, p.block.id = d.sectionId) ∧ ∃ p ∈ ps, p.block.id = e.sectionId
 
+/-- Each kept section with SHF_LINK_ORDER describes a section that is kept, too. -/
+def Owned (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : Defn) : Prop :=
+  let live := keptBy (rooted gc opt i ps start) (winners i).find Part.block ps
+  ∀ p ∈ live, ∀ id, p.block.linkOrder = some id → ∃ q ∈ live, q.block.id = id
+
+/-- A live section uses a name that nothing defines. GNU ld and Bald drop a section with SHF_LINK_ORDER if they dropped the one that
+it describes, for example because its COMDAT group lost, and then nobody misses the names that only this section uses. So
+this says nothing about links with such a section, which the reference refuses. -/
 def Missing (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) : Prop :=
-  ∃ start k p a, (winners i).find (key opt.start.bytes) = some start ∧
+  ∃ start k p a, (winners i).find (key opt.start.bytes) = some start ∧ Owned gc opt i ps start ∧
     p ∈ keptBy (rooted gc opt i ps start) (winners i).find Part.block ps ∧ p.block.unwind = false ∧
     a ∈ p.block.sites ∧ a.key = some k ∧ a.weakUndef = false ∧ (winners i).find k = none
 
@@ -55,7 +63,7 @@ private theorem selected {gc opt mode i ps a j} (ok : selectParts gc opt mode i 
   rename_i start found
   obtain ⟨_,good,ok⟩ := bind_read ok
   obtain ⟨_,ready,_⟩ := bind_read ok
-  rintro (⟨k,d,e,two,_⟩ | ⟨first,k,p,a,here,live,code,site,use,strong,none⟩)
+  rintro (⟨k,d,e,two,_⟩ | ⟨first,k,p,a,here,_,live,code,site,use,strong,none⟩)
   · have one := ((valid_exact i).mp (checked good)).1 k
     have := two.length_le
     simp only [List.length_cons,List.length_nil] at this

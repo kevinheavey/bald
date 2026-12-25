@@ -137,8 +137,7 @@ def alive (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : 
   keptBy (Broken.rooted gc opt i ps start) (winners i).find Part.block ps
 
 /-- Each follower (SHF_LINK_ORDER) that the reference keeps has an owner that it keeps. The reference refuses any other link: `owned_of_select` in LiveTables derives this for every program that it accepts. -/
-def Owned (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : Defn) : Prop :=
-  ∀ p ∈ alive gc opt i ps start, ∀ id, p.block.linkOrder = some id → ∃ q ∈ alive gc opt i ps start, q.block.id = id
+abbrev Owned (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : Defn) : Prop := Broken.Owned gc opt i ps start
 
 /-- Stage 82. Bald keeps every section that the reference keeps, and the
 others that GNU ld keeps. Like GNU ld it drops a follower of a lost section, and so what only that follower refers to.

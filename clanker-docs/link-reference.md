@@ -117,6 +117,7 @@ in GNU mode (run as `ld` or with a leading `--flavor ld.bfd`):
 * `accepts`: Bald links what the reference links.
 * `refuses`: Bald refuses [inputs that contradict each other](../verification/LinkReferenceBroken.lean),
   such as two definitions of a name or a live use of a name without one.
+  Links in which a section with `SHF_LINK_ORDER` describes a dropped one are left out of the second part.
 * `agrees`: each output *realizes* the request. At some placement, a loader
   finds every live section in memory with its relocations resolved to the
   prescribed definitions, zeros in BSS, the right permissions and the
@@ -344,6 +345,8 @@ versions were wrong, and the same cases can come up in the proofs:
 * `Live.kept` asked Bald to keep a section with `SHF_LINK_ORDER` that the reference keeps although it dropped the section that this one describes. No linker does.
   It now holds for sections whose owner is in the output (`Owned`), which the layout of the reference demands anyway:
   [owned_of_select](../verification/aeneas/LiveTables.lean).
+* `Broken.Missing` asked Bald to refuse a link if only such a section uses a name that nothing defines. GNU ld and Bald link it, since the section goes
+  with the one that it describes ([test](../crates/bald/tests/elf_gc_icf_merging/link_order_owner_selection.rs)). It now asks for `Owned`, too.
 * `Live.extra` allowed Bald to keep more than the reference only for unwind records, markers and debug information. A shorter TLS access no longer calls `__tls_get_addr`,
   and the reference, which edits the accesses first, then drops this function if nothing else calls it. Bald and GNU ld decide on the
   relocations as written and keep it. `Spared.Next` allows this now. It also follows the files' own sections, so it sees empty sections, which are no part of the program.

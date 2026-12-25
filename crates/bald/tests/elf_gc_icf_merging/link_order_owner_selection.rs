@@ -90,7 +90,8 @@ fn live_link_order_record_cannot_lose_its_owner() {
 
 /// A section goes with a copy of a group that loses, if it follows a member
 /// (`SHF_LINK_ORDER`) or another follower, also if that one comes later in
-/// the file. LLD refuses such a link.
+/// the file. Nobody misses a name that only such a section uses. LLD refuses
+/// such a link.
 #[test]
 fn followers_of_a_lost_member_go_in_any_order() {
     // Clang wants the symbol of an owner before its follower.
@@ -101,7 +102,7 @@ fn followers_of_a_lost_member_go_in_any_order() {
     t.write(
         "second.s",
         &format!(
-            ".section .follows.last,\"ao\",@progbits,.Lnext\n.quad 1\n.section .follows.next,\"ao\",@progbits,.Lg\n.Lnext: .quad 2\n{member}"
+            ".section .follows.last,\"ao\",@progbits,.Lnext\n.quad missing\n.section .follows.next,\"ao\",@progbits,.Lg\n.Lnext: .quad 2\n{member}"
         ),
     );
     t.tool("as", &["second.s", "-o", "second.o"]);
