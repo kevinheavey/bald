@@ -310,7 +310,7 @@ LocalEntry	input-cache-patch-plan	src/lib.rs	if st_info >> 4 != 0 && has_dynsym 
 TableHash	input-cache-patch-plan	src/lib.rs	fp.secs[i].sechash,	fp.secs[i].winhash,	true	false	PlanTables	relocation_parts_sound
 TableWindows	input-cache-patch-plan	src/lib.rs	fp.secs[i].winhash,	fp.secs[i].sechash,	true	false	PlanTables	relocation_parts_sound
 SizeShrunk	input-cache-patch-plan	src/lib.rs	|&old| old != sz	|&old| old < sz	true	false	SymCommits	commits_sound
-SizePlace	input-cache-patch-plan	src/lib.rs	blob_file_off + pb.symbol_size_field_offset(symbol)?	pb.symbol_size_field_offset(symbol)?	true	false	SymCommits	commits_sound
+SizePlace	input-cache-patch-plan	src/lib.rs	blob_file_off + pb.symbol_size_field_offset(symbol)?	blob_file_off + blob_file_off + pb.symbol_size_field_offset(symbol)?	true	false	SymCommits	commits_sound
 RecordsPlace	input-cache-patch-plan	src/lib.rs	snapshot_file_off: blob_offset + snapshot.offset	snapshot_file_off: snapshot.offset	true	false	PlanParts	grown_sound
 RecordsCopy	input-cache-patch-plan	src/lib.rs	new_rela: new_rela.to_vec()	new_rela: old_rela.to_vec()	true	false	PlanParts	grown_sound
 RecordsLength	input-cache-patch-plan	src/lib.rs	if old_rela.len() != new_rela.len() {	if old_rela.len() < new_rela.len() {	true	false	PlanParts	grown_sound
