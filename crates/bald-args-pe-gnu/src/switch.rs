@@ -59,26 +59,27 @@ fn ignore_in_relink(arg: &str) -> bool {
         || arg.starts_with("-plugin-opt=-fresolution=")
 }
 
-/// Note the words among those `bald_args_plain` read into `args` that a relink
-/// ignores: `--stats`, and `-plugin-opt=-fresolution=FILE`, where GCC names a new
-/// temporary file in every link. That reader does not tell an option from
-/// another's value, so if some such word may be a value, none is left out of
-/// the relink's identity.
-pub fn note_ignored<'arg>(
-    read: &[&'arg str],
-    stats: bool,
-    args: &bald_args_elf::LinkingArgs,
-    ignored: &mut bald_args_common::IgnoredArgs<'arg>,
-) {
-    const FILE: &str = "-plugin-opt=-fresolution=";
-    let option = &FILE["-plugin-opt=".len()..];
-    let named = read.iter().filter(|word| word.starts_with(FILE)).count();
-    let options = args.plugins.iter().flat_map(|(_, options)| options).chain(&args.plugin_opts);
-    let files = named == options.filter(|read| read.starts_with(option)).count();
-    let stats = stats && read.iter().filter(|&&word| word == "--stats").count() == 1;
-    // In the order of the command, in which the identity leaves them out.
-    let ignore = |word: &&&str| stats && **word == "--stats" || files && word.starts_with(FILE);
-    read.iter().filter(ignore).for_each(|word| ignored.push(word));
+/// The words up to the first that a relink ignores as an option and that may be
+/// the value of the option before it instead, as in `-e --stats`. The reader in
+/// `bald_args_plain` does not tell which it was, but the parser's other handlers do.
+pub fn before_ambiguous<'words, 'arg>(words: &'words [&'arg str]) -> &'words [&'arg str] {
+    let mut takes_value = false;
+    for (at, word) in words.iter().enumerate() {
+        let ignored = ignore_in_relink(word);
+        if ignored && takes_value {
+            return &words[..at];
+        }
+        // No option takes the next word if it has a value in its own.
+        takes_value = !ignored && word.starts_with('-') && !word.contains('=');
+    }
+    words
+}
+
+/// Note the options that a relink ignores among words from `before_ambiguous`:
+/// `--stats`, and `-plugin-opt=-fresolution=FILE`, where GCC names a new temporary
+/// file in every link.
+pub fn note_ignored<'arg>(read: &[&'arg str], ignored: &mut bald_args_common::IgnoredArgs<'arg>) {
+    read.iter().filter(|word| ignore_in_relink(word)).for_each(|word| ignored.push(word));
 }
 
 /// Which extra names and emulation to use when resolving this word.

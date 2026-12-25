@@ -346,28 +346,44 @@ fn a_compiler_needs_no_other_handler() {
 /// GCC names a new resolution file in every link, which is no reason to link
 /// again. The same word as another option's value is.
 #[test]
-fn only_the_option_for_a_resolution_file_is_ignored_in_a_relink() {
+fn a_relink_ignores_options_but_not_equal_values() {
     const FILE: &str = "-plugin-opt=-fresolution=/tmp/ccA.res";
-    let ignored = |words: &[&str]| {
-        let mut state = ParseState::default();
-        assert_eq!(front(words, &mut state), words.len());
-        let (stats, args) = (state.common.args.stats, &state.elf_link.args);
-        bald_args_pe_gnu::switch::note_ignored(words, stats, args, &mut state.relink_ignored_args);
+    let ignored = |words: &[&str], expected: &[usize]| {
+        // Equal literals can share an address, unlike the words of a command.
+        let owned: Vec<_> = words.iter().map(|&word| word.to_owned()).collect();
+        let words = &owned.iter().map(String::as_str).collect::<Vec<_>>()[..];
+        let diagnostics = Diagnostics::default();
+        let selected = bald_args_pe_gnu::ParserDriver::select(Some("ld.bfd".as_ref()), &[], false, None);
+        let outcome = parse_options(
+            (&diagnostics, &mut Vec::new()),
+            (None, Default::default(), selected),
+            Default::default(),
+            None,
+            None,
+            None,
+            (words, bald_args_parse_macho::dylib_versions::Target::Options, None),
+        );
+        let Ok(ControlFlow::Continue(state)) = outcome else { panic!("{words:?}") };
         // The identity of a command passes over these words in the order of the command.
-        let mut rest = words.iter();
-        assert!(state.relink_ignored_args.iter().all(|word| rest.any(|other| std::ptr::eq(word, *other))));
-        state.relink_ignored_args.iter().count()
+        let mut rest = words.iter().enumerate();
+        let found: Vec<_> = (state.relink_ignored_args.iter())
+            .map(|word| rest.find(|(_, other)| std::ptr::eq(word, **other)).expect("in order").0)
+            .collect();
+        assert_eq!(found, expected, "{words:?}");
     };
-    assert_eq!(ignored(&["-plugin", "p.so", FILE, "main.o"]), 1);
-    assert_eq!(ignored(&["-plugin", "p.so", FILE, "-plugin", "q.so", FILE]), 2);
-    assert_eq!(ignored(&["-o", FILE, "main.o"]), 0);
-    assert_eq!(ignored(&["-plugin", "p.so", FILE, "-o", FILE]), 0);
-    assert_eq!(ignored(&["main.o", "--stats"]), 1);
-    assert_eq!(ignored(&["-plugin", "p.so", FILE, "main.o", "--stats"]), 2);
-    assert_eq!(ignored(&["--stats", "-plugin", "p.so", FILE, "main.o"]), 2);
-    assert_eq!(ignored(&["-o", "--stats", "main.o"]), 0);
-    // Either word may be the option.
-    assert_eq!(ignored(&["-o", "--stats", "--stats"]), 0);
+    ignored(&["-plugin", "p.so", FILE, "main.o"], &[2]);
+    ignored(&["-plugin", "p.so", FILE, "-plugin", "q.so", FILE], &[2, 5]);
+    ignored(&["-o", FILE, "main.o"], &[]);
+    ignored(&["-plugin", "p.so", FILE, "-o", FILE], &[2]);
+    ignored(&["main.o", "--stats"], &[1]);
+    ignored(&["-plugin", "p.so", FILE, "main.o", "--stats"], &[2, 4]);
+    ignored(&["--stats", "-plugin", "p.so", FILE, "main.o"], &[0, 3]);
+    ignored(&["-o", "--stats", "main.o"], &[]);
+    ignored(&["-o", "--stats", "--stats"], &[2]);
+    ignored(&["--stats", "-e", "--stats", "main.o"], &[0]);
+    ignored(&["--stats", "--stats", "--no-fork", "-e", "--stats"], &[0, 1, 2]);
+    ignored(&["-pie", "--stats", "-stats", "-e", "--no-fork", "--no-fork"], &[1, 2, 5]);
+    ignored(&["--entry=x", "--stats", "-z", "now", FILE], &[1, 4]);
 }
 
 /// Words that change no program. The second word shows which of two wins.
