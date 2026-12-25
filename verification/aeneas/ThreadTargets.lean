@@ -58,6 +58,34 @@ theorem drained {T : Type} {body : alloc.vec.Vec T × alloc.vec.Vec T → Result
         · rw [e1,says_]
         · exact h.2 s' m
 
+/-- Such a loop returns if the test does. -/
+theorem drained_returns {T : Type} {body : alloc.vec.Vec T × alloc.vec.Vec T → Result (ControlFlow (alloc.vec.Vec T × alloc.vec.Vec T) (alloc.vec.Vec T))} (drop : T → Result Bool)
+    (stop : ∀ v v' out, alloc.vec.Vec.take_first v = ok (none,v') → body (v,out) = ok (done out))
+    (go : ∀ v v' s out, alloc.vec.Vec.take_first v = ok (some s,v') → body (v,out) = (do
+      let b ← drop s
+      if ¬ b then
+        let out' ← alloc.vec.Vec.push out s
+        ok (cont (v',out'))
+      else ok (cont (v',out)))) : ∀ (left : List T) (v out : alloc.vec.Vec T), v.val = left → out.val.length + left.length ≤ Std.Usize.max → (∀ s ∈ left, ∃ b, drop s = ok b) →
+    ∃ r, loop body (v,out) = ok r := by
+  intro left
+  induction left with
+  | nil => intro v out e _ _; exact ⟨out,LoopRounds.last (stop v v out (alloc.vec.Vec.take_first_nil v e))⟩
+  | cons s left ih =>
+    intro v out e room each
+    obtain ⟨v',e',run⟩ := alloc.vec.Vec.take_first_cons v s left e
+    obtain ⟨b,e1⟩ := each s List.mem_cons_self
+    have more := fun s m => each s (List.mem_cons_of_mem _ m)
+    simp only [List.length_cons] at room
+    cases b with
+    | true =>
+      obtain ⟨r,rest⟩ := ih v' out e' (by omega) more
+      exact ⟨r,(LoopRounds.more (by rw [go v v' s out run,e1]; simp)).trans rest⟩
+    | false =>
+      obtain ⟨out',push,is⟩ := Straight.result (alloc.vec.Vec.push_spec out s (by omega))
+      obtain ⟨r,rest⟩ := ih v' out' e' (by rw [is]; simp; omega) more
+      exact ⟨r,(LoopRounds.more (by rw [go v v' s out run,e1]; simp [push])).trans rest⟩
+
 /-- Symbol `n` of the file is a thread-local variable that the link itself defines and that no other module can take over. -/
 def Own (files : Slice (ObjectFile (σ := σ))) (res : bald_resolve_types.Resolution (σ := σ)) (flags : Slice Std.U8) (file : Std.Usize) (o : ObjectFile (σ := σ)) (n : Std.Usize) : Prop :=
   if n < o.first_global then ∃ y, Slice.index_usize o.symbols n = ok y ∧ bald_elf_abi.Sym.sym_type y = ok bald_elf_types.STT_TLS
@@ -106,22 +134,34 @@ theorem offset_ (files : Slice (ObjectFile (σ := σ))) (res : bald_resolve_type
     rw [f4,ok.injEq] at d; subst d
     rw [f5,ok.injEq] at e; exact e
 
+/-- The loop of `tls::retain` with its test. -/
+theorem threads_loop (files : Slice (ObjectFile (σ := σ))) (res : bald_resolve_types.Resolution (σ := σ)) (flags : Slice Std.U8) (file : Std.Usize) (sites : alloc.vec.Vec SectionRelocationId)
+    (o : ObjectFile (σ := σ)) (is : Slice.index_usize files file = ok o) (machine : o.e_machine = 62#u16) :
+    (Every (bald_reloc_recovery.tls.retain files res flags file sites) fun left =>
+      left.val = sites.val.filter (fun s => !verdict (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64)) s) ∧
+        ∀ s ∈ sites.val, bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64) s = ok (verdict (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64)) s)) ∧
+      ((∀ s ∈ sites.val, ∃ b, bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64) s = ok b) → ∃ left, bald_reloc_recovery.tls.retain files res flags file sites = ok left) := by
+  have arch : bald_elf_types.Arch.from_machine o.e_machine = ok (some .X86_64) := by rw [machine]; rfl
+  unfold bald_reloc_recovery.tls.retain
+  simp only [is,arch,alloc.vec.Vec.take_all,bind_ok,uncurry]
+  unfold bald_reloc_recovery.tls.retain_loop
+  constructor
+  · refine (drained (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64))
+      (fun v v' out e => by simp only [bald_reloc_recovery.tls.retain_loop.body,e,bind_ok,bind_tc_ok,uncurry])
+      (fun v v' s out e => by simp only [bald_reloc_recovery.tls.retain_loop.body,e,bind_ok,bind_tc_ok,uncurry]) sites.val sites _ rfl).imp fun left h => ⟨by simpa using h.1,h.2⟩
+  · exact drained_returns (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64))
+      (fun v v' out e => by simp only [bald_reloc_recovery.tls.retain_loop.body,e,bind_ok,bind_tc_ok,uncurry])
+      (fun v v' s out e => by simp only [bald_reloc_recovery.tls.retain_loop.body,e,bind_ok,bind_tc_ok,uncurry]) sites.val sites _ rfl (by have := sites.property; simp)
+
 /-- **`tls::retain` leaves out exactly the sites that hold the offset of the link's own thread-local variables.** This is for x86-64. -/
 theorem thread_targets (files : Slice (ObjectFile (σ := σ))) (res : bald_resolve_types.Resolution (σ := σ)) (flags : Slice Std.U8) (file : Std.Usize) (sites : alloc.vec.Vec SectionRelocationId)
     (o : ObjectFile (σ := σ)) (is : Slice.index_usize files file = ok o) (machine : o.e_machine = 62#u16) :
     Every (bald_reloc_recovery.tls.retain files res flags file sites) fun left => Leaves o (Own files res flags file o) sites.val left.val := by
-  unfold bald_reloc_recovery.tls.retain
-  refine Every.known is ?_
-  have arch : bald_elf_types.Arch.from_machine o.e_machine = ok (some .X86_64) := by rw [machine]; rfl
-  refine Every.known arch (Every.known rfl ?_)
-  unfold bald_reloc_recovery.tls.retain_loop
-  refine (drained (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64)) 
-    (fun v v' out e => by simp only [bald_reloc_recovery.tls.retain_loop.body,e,bind_ok,bind_tc_ok,uncurry])
-    (fun v v' s out e => by simp only [bald_reloc_recovery.tls.retain_loop.body,e,bind_ok,bind_tc_ok,uncurry]) sites.val sites _ rfl).imp fun left h => ?_
+  refine (threads_loop files res flags file sites o is machine).1.imp fun left h => ?_
   have test : ∀ s ∈ sites.val, ∃ n, named o s = ok (some n) ∧ (verdict (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64)) s = true ↔ Own files res flags file o n) := by
     intro s m
     exact offset_ files res flags file o s _ (h.2 s m)
-  have is_ : left.val = sites.val.filter fun s => !verdict (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64)) s := by simpa using h.1
+  have is_ : left.val = sites.val.filter fun s => !verdict (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64)) s := h.1
   refine ⟨by rw [is_]; exact List.filter_sublist,fun s m no => ?_,fun s m n e => ?_⟩
   · obtain ⟨n,e1,e2⟩ := test s m
     refine ⟨n,e1,e2.1 ?_⟩

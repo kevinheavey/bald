@@ -1620,7 +1620,7 @@ types = [
 ]
 functions = ["bald_input_types.ObjectFile.relas_for", "bald_input_facts.symbol_features.SymbolFeatures.tls_symbols"]
 cases = "SiteCases"
-modules = { Straight = [], AllPaths = [], LoopRounds = [], DroppedSites = ["kept"] }
+modules = { Straight = [], AllPaths = [], LoopRounds = [], DroppedSites = ["kept", "leaves"], DroppedTargets = ["excluded"], LocalTargets = ["local_targets"], ThreadTargets = ["thread_targets", "kept_all"], SiteReturns = ["kept_returns"], SiteExample = [], SiteWitness = ["locals_hold", "excluded_hold", "threads_leave"] }
 
 [layout-dyn-inputs.models]
 "hashbrown_1.table.HashTable" = "List T"

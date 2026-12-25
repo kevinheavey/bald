@@ -184,4 +184,87 @@ theorem excluded_hold : ∃ l, bald_reloc_recovery.excluded.retain files (.from 
     simp only [bald_input_types.FileId.index,first,bind_ok,run,uncurry]
   · rw [(kept _ file sites _ (fun n => (excludes files _ 0#u32 names true file n).imp fun _ h => h.1) _ run rfl).is,is]
     rfl
+
+/-- What the third step says of each word. -/
+private theorem offset (i m : Std.U32) (n : Std.U64) (h : n.val / 2 ^ 32 = m.val) (at_ : rows.val[i.val]? = some (row n)) (from_ : 1 ≤ m.val) (small : m.val < 6) :
+    bald_reloc_recovery.tls.names_offset files names flags (0#usize,file) (some .X86_64) (site i) = ok (decide (m.val = 2 ∨ m.val = 4)) := by
+  have low : file.first_global = 3#usize := rfl
+  have kind : bald_elf_types.STT_TLS = 6#u8 := by unfold bald_elf_types.STT_TLS; rfl
+  have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_elf_abi.Rela) rows (UScalar.cast .Usize i) = ok (some (row n)) := by
+    simp [core.slice.Slice.get,core.slice.index.SliceIndexUsizeSlice,core.slice.index.Usize.get,at_]
+  have type_ : ∃ t, bald_elf_abi.Rela.rtype (row n) = ok t := by
+    unfold bald_elf_abi.Rela.rtype
+    have low_ : ((row n).r_info &&& core.convert.num.FromU64U32.from core.num.U32.MAX).val < 2^32 := by
+      have : ((row n).r_info &&& core.convert.num.FromU64U32.from core.num.U32.MAX).val = (row n).r_info.val % 2^32 := by
+        change (row n).r_info.val &&& (2^32-1) = _
+        exact Nat.and_two_pow_sub_one_eq_mod _ _
+      omega
+    obtain ⟨o,run,fits,_⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec ((row n).r_info &&& core.convert.num.FromU64U32.from core.num.U32.MAX))
+    obtain ⟨u,rfl,_⟩ := fits (by rw [U32.max_eq]; omega)
+    exact ⟨u,by simp only [lift,Std.bind_ok,Std.bind_tc_ok,run,core.result.Result.expect]⟩
+  obtain ⟨t,type_⟩ := type_
+  have row_ : names.file_globals.index_usize 0#usize =
+      ok (.from [0#u32,1#u32,2#u32] (by simp; scalar_tac)) := by simp [names,alloc.vec.Vec.index_usize]
+  have s1 : file.symbols.val[1]? = some (symbol 1#u8 1#u16) := by simp [file]
+  have s2 : file.symbols.val[2]? = some (symbol 6#u8 2#u16) := by simp [file]
+  have s4 : file.symbols.val[4]? = some (symbol 0x16#u8 2#u16) := by simp [file]
+  have f0 : files.val[0]? = some file := by simp [files]
+  have g0 : names.globals.index_usize (UScalar.cast .Usize (0#u32 : Std.U32)) = ok (name_ (.Section ⟨0#u32,3#u32⟩) 0#u8) := by simp [names,alloc.vec.Vec.index_usize]
+  have g1 : names.globals.index_usize (UScalar.cast .Usize (1#u32 : Std.U32)) = ok (name_ (.Section ⟨0#u32,4#u32⟩) 1#u8) := by simp [names,alloc.vec.Vec.index_usize]
+  have g2 : names.globals.index_usize (UScalar.cast .Usize (2#u32 : Std.U32)) = ok (name_ .WeakUndef 0#u8) := by simp [names,alloc.vec.Vec.index_usize]
+  have : m.val = 1 ∨ m.val = 2 ∨ m.val = 3 ∨ m.val = 4 ∨ m.val = 5 := by omega
+  have head : bald_reloc_recovery.tls.names_offset files names flags (0#usize,file) (some .X86_64) (site i) =
+      (if UScalar.cast .Usize m < file.first_global then do
+        let s ← Slice.index_usize file.symbols (UScalar.cast .Usize m)
+        let i3 ← bald_elf_abi.Sym.sym_type s
+        ok (decide (i3 = bald_elf_types.STT_TLS))
+      else do
+        let i3 ← UScalar.cast .Usize m - file.first_global
+        let global ← Slice.index_usize (.from [0#u32,1#u32,2#u32] (by simp; scalar_tac)) i3
+        let i4 ← bald_input_types.GlobalId.index global
+        bald_reloc_recovery.tls.tls_global files names flags i4) := by
+    unfold bald_reloc_recovery.tls.names_offset
+    simp [site,SectionRelocationId.impl.section,SectionRelocationId.impl.relocation,bald_input_types.SectionId.index,bald_input_types.RelocationId.index,ObjectFile.relas_for,
+      ForeignCalls.function0,bald_reloc_records.Relocations.at,bald_reloc_records.Relocations.get,get,core.option.Option.copied,core.option.Option.expect,ofOption,sym_ n m h,
+      core.result.Result.unwrap,core.option.Option.is_some_and,bald_reloc_recovery.tls.names_offset.closure.Insts.CoreOpsFunctionFnOnceTupleArchBool.call_once,type_,no_slot,lift,row_]
+  rw [head]
+  have tls_ : bald_resolve_types.TLS_REFERENCE = 1#u8 := by unfold bald_resolve_types.TLS_REFERENCE; rfl
+  have way : bald_reloc_scan.GF_INTERPOSABLE = ok 1#u8 := by simp only [bald_reloc_scan.GF_INTERPOSABLE]; rw [Straight.shl _ _ (by decide)]; rfl
+  have six : (6#u8 : Std.U8) &&& 15#u8 = 6#u8 := by decide
+  have six' : (0x16#u8 : Std.U8) &&& 15#u8 = 6#u8 := by decide
+  have one_ : (1#u8 : Std.U8) &&& 1#u8 ≠ 0#u8 := by decide
+  rcases this with v | v | v | v | v
+  · rw [ite_eq_left (by rw [low]; simp [v])]
+    simp [Slice.index_usize,v,s1,bald_elf_abi.Sym.sym_type,symbol,kind]
+  · rw [ite_eq_left (by rw [low]; simp [v])]
+    simp [Slice.index_usize,v,s2,bald_elf_abi.Sym.sym_type,symbol,kind,six]
+  all_goals
+    rw [ite_eq_right (by rw [low]; simp [v])]
+    obtain ⟨q,e,is⟩ := Straight.result (Std.Usize.sub_spec (x := UScalar.cast .Usize m) (y := file.first_global) (by rw [low]; simp [v]))
+    have is : q.val = m.val - 3 := by rw [low] at is; simp at is; omega
+    rw [e]
+    simp [Slice.index_usize,is,v,bald_input_types.GlobalId.index,bald_reloc_recovery.tls.tls_global,g0,g1,g2,name_,tls_,way,flags,f0,s4,symbol,bald_elf_abi.Sym.sym_type,kind,bald_input_types.FileId.index,
+      bald_input_types.SymbolId.index,lift,six',one_]
+
+/-- **The third step** leaves out the words with the offsets of the two thread-local variables, one local and one global. -/
+theorem threads_leave : ∃ l, bald_reloc_recovery.tls.retain files names flags 0#usize sites = ok l ∧ l.val = [site 0#u32,site 2#u32,site 4#u32] := by
+  have first : Slice.index_usize files 0#usize = ok file := by simp [Slice.index_usize,files]
+  have a := offset 0#u32 1#u32 0x100000001#u64 (by simp) (by simp [rows]) (by simp) (by simp)
+  have b := offset 1#u32 2#u32 0x200000001#u64 (by simp) (by simp [rows]) (by simp) (by simp)
+  have c := offset 2#u32 3#u32 0x300000001#u64 (by simp) (by simp [rows]) (by simp) (by simp)
+  have d := offset 3#u32 4#u32 0x400000001#u64 (by simp) (by simp [rows]) (by simp) (by simp)
+  have e := offset 4#u32 5#u32 0x500000001#u64 (by simp) (by simp [rows]) (by simp) (by simp)
+  obtain ⟨value_,returns_⟩ := threads_loop files names flags 0#usize sites file first rfl
+  obtain ⟨l,run⟩ := returns_ (by
+    intro s m
+    simp only [sites,alloc.vec.Vec.from_val,List.mem_cons,List.not_mem_nil,or_false] at m
+    rcases m with rfl | rfl | rfl | rfl | rfl
+    exacts [⟨_,a⟩,⟨_,b⟩,⟨_,c⟩,⟨_,d⟩,⟨_,e⟩])
+  refine ⟨l,run,?_⟩
+  rw [(value_ l run).1]
+  simp [sites,List.filter_cons,verdict,a,b,c,d,e]
+
+#print axioms locals_hold
+#print axioms excluded_hold
+#print axioms threads_leave
 end DroppedSites

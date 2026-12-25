@@ -11,6 +11,8 @@ private def shown (r : Result (core.result.Result Unit Unit × alloc.vec.Vec bal
 
 /-- The local symbol of a dropped section goes. -/
 def SiteLocals : Option (List Nat) := shown (eligibility.retain_local_targets file places 0#u32 folded sites)
+/-- The name in an excluded section goes. The rest stays in order. -/
+def SiteKept : Option (List Nat) := shown (bald_reloc_recovery.excluded.retain files (.from [places] (by simp; scalar_tac)) 0#u32 names true sites)
 /-- The name in an excluded section goes. -/
 def SiteExcluded : Option (List Nat) := shown (bald_reloc_recovery.excluded.retain files (.from [places] (by simp; scalar_tac)) 0#u32 names true sites)
 /-- The two thread-local variables go. -/

@@ -1029,4 +1029,7 @@ GotRecordImport	output-dyn-records	src/got.rs	self.imports.contains(&global) ||	
 GotRecordFixed	output-dyn-records	src/got.rs	bald_reloc_scan::GF_BASE_REL == 0	bald_reloc_scan::GF_BASE_REL != 0	some 0	some 4096	GotRecords	recorded
 GotRecordAddend	output-dyn-records	src/got.rs	value.wrapping_add(addend as u64)	value.wrapping_sub(addend as u64)	some 4104	some 4088	GotRecords	recorded
 StatementPlaces	gnu-default-order	src/lib.rs	2 * index as u8 + 1,	2 * index as u8,	[some 0, some 2, some 4, some 1]	[some 0, some 2, some 4, some 0]	StatementOrder	tie_exact
-SiteDropped	layout-dyn-inputs	reloc-recovery:src/excluded.rs	if keep(symbol) {	if !keep(symbol) {	x	y	DroppedSites	kept
+SiteKept	layout-dyn-inputs	reloc-recovery:src/excluded.rs	if keep(symbol) {	if !keep(symbol) {	some [0, 1, 3, 4]	some [2]	DroppedSites	kept
+SiteExcluded	layout-dyn-inputs	reloc-recovery:src/excluded.rs	.out_sec == DROPPED	.out_sec != DROPPED	some [0, 1, 3, 4]	some [0, 1, 2, 3, 4]	DroppedTargets	excluded
+SiteLocals	layout-dyn-inputs	src/eligibility.rs	placements[target.index()].out_sec != DROPPED	placements[target.index()].out_sec == DROPPED	some [1, 2, 3, 4]	some [0, 2, 3, 4]	LocalTargets	local_targets
+SiteThreads	layout-dyn-inputs	reloc-recovery:src/tls.rs	object.symbols[symbol].sym_type() == 	object.symbols[symbol].sym_type() != 	some [0, 2, 4]	some [1, 2, 4]	ThreadTargets	thread_targets
