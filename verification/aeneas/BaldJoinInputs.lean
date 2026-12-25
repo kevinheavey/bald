@@ -89,17 +89,18 @@ theorem script {files args d} (asks : Asks files args d) : d.request.options.scr
 /-- Every program that the reference selects has a target for each field. -/
 theorem Selects.scanned {files args d t} (asks : Asks files args d) (h : Selects d t) : Scanned t := by
   have plain := script asks
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,facts⟩ := asks
-  have unread : Targets.Unread _ := fun ms rm i ps xs ok => (facts ms rm i ps xs ok).2.2.1
+  have unread : Targets.Unread d.request d.reading := by
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,facts⟩ := asks
+    exact fun ms i ps xs members ok => (facts ms i ps xs members ok).2.2.1
   cases h with
-  | ordinary _ found =>
-    obtain ⟨sound,covered⟩ := Targets.ordinary found unread
+  | ordinary on found =>
+    obtain ⟨sound,covered⟩ := Targets.ordinary found ((show d.reading = .reference by simp [LinkReference.Equivalence.Demand.reading,on]) ▸ unread)
     refine ⟨sound,?_,fun _ none => nomatch none⟩
     change covers _ (blank _ (_ ++ [])) _ = true
     rw [List.append_nil]
     exact covered
-  | runtime _ found =>
-    obtain ⟨sound,covered,inside⟩ := Targets.runtime found plain unread
+  | runtime on found =>
+    obtain ⟨sound,covered,inside⟩ := Targets.runtime found plain ((show d.reading = .runtime by simp [LinkReference.Equivalence.Demand.reading,on]) ▸ unread)
     exact ⟨sound,covered,fun _ same block => by cases same; exact inside block⟩
 
 theorem Understood.knows {s : Stages σ} {files args d xs raw m p t}
