@@ -179,7 +179,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
     (heads : previous = none → rules.apart = false → Headers rules base c) :
     ∃ r outsecs' g' c', plain.load inst outsecs order g (base,previous) c rules f = ok (r,outsecs',g',c') ∧
       (r = .Ok () → ∃ ss', Ordered outsecs' order ss' ∧ Others order outsecs outsecs' ∧
-        Loaded rules T order (previous.isNone && !rules.apart) g g' c c' ss ss' ∧ (previous = none → rules.apart = false → g'.vaddr = base)) := by
+        Loaded rules T order (previous.isNone && !rules.apart) g g' c c' ss ss' ∧ (previous = none → rules.apart = false → g'.vaddr = base ∧ g'.offset.val = 0 ∧ c.offset.val ≤ g'.filesz.val)) := by
   have page := valid_pos fit.load
   obtain ⟨s,at_⟩ : ∃ s, ss[g.first.val]? = some s := ⟨_,List.getElem?_eq_getElem (by omega)⟩
   obtain ⟨id,j,get,-,index,-,there⟩ := o.fetch g.first at_
@@ -220,7 +220,12 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
   | some u =>
   refine ⟨.Ok (),outs,g',c₃,by simp only [found,bind_ok],fun _ => ⟨ss',o',others,?_,fun a b => ?_⟩⟩
   rotate_left
-  · rw [(spec₃ rfl).same]; exact l₂.1.trans (start.headers a b).1
+  · have h := start.headers a b
+    have o : g'.offset.val = 0 := by rw [(spec₃ rfl).same]; show w₂.offset.val = 0; rw [l₂.2.1]; exact congrArg UScalar.val h.2.1
+    have e := (spec₃ rfl).file.2
+    have z : w₂.offset.val = 0 := by rw [l₂.2.1]; exact congrArg UScalar.val h.2.1
+    refine ⟨by rw [(spec₃ rfl).same]; exact l₂.1.trans h.1,o,?_⟩
+    omega
   have x := spec₃ rfl
   have va : g'.vaddr = v := by rw [x.same,← l₂.1]
   have fa : g'.offset = p := by rw [x.same,← l₂.2.1]
@@ -555,7 +560,7 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
     ∃ r outsecs' segments' c', plain.layout inst outsecs order segments base c rules f = ok (r,outsecs',segments',c') ∧
       (r = .Ok () → ∃ ss', Ordered outsecs' order ss' ∧ Others order outsecs outsecs' ∧
         Laid rules T order segments.val.length segments.val segments'.val c c' ss ss' ∧
-        (rules.apart = false → ∀ g, segments'.val[0]? = some g → 0 < segments.val.length → g.vaddr = base)) := by
+        (rules.apart = false → ∀ g, segments'.val[0]? = some g → 0 < segments.val.length → g.vaddr = base ∧ g.offset.val = 0 ∧ c.offset.val ≤ g.filesz.val)) := by
   have fits := segments.property
   simp only [plain.layout,plain.layout_loop]
   have goal := LoopRun.run
@@ -564,10 +569,10 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
     (fun n a => a.2.2.2.2.val = n ∧ n ≤ segments.val.length ∧ a.2.2.2.1.isNone = (n == 0) ∧ (n = 0 → a.2.2.1 = c) ∧
       ∃ ss', Ordered a.1 order ss' ∧ Others order outsecs a.1 ∧
         Laid rules T order n segments.val a.2.1.val c a.2.2.1 ss ss' ∧
-        (rules.apart = false → ∀ g, a.2.1.val[0]? = some g → 0 < n → g.vaddr = base))
+        (rules.apart = false → ∀ g, a.2.1.val[0]? = some g → 0 < n → g.vaddr = base ∧ g.offset.val = 0 ∧ c.offset.val ≤ g.filesz.val))
     (fun b => b.1 = .Ok () → ∃ ss', Ordered b.2.1 order ss' ∧ Others order outsecs b.2.1 ∧
       Laid rules T order segments.val.length segments.val b.2.2.1.val c b.2.2.2 ss ss' ∧
-        (rules.apart = false → ∀ g, b.2.2.1.val[0]? = some g → 0 < segments.val.length → g.vaddr = base)) ?_ 0 (outsecs,segments,c,none,0#usize)
+        (rules.apart = false → ∀ g, b.2.2.1.val[0]? = some g → 0 < segments.val.length → g.vaddr = base ∧ g.offset.val = 0 ∧ c.offset.val ≤ g.filesz.val)) ?_ 0 (outsecs,segments,c,none,0#usize)
     ⟨rfl,Nat.zero_le _,rfl,fun _ => rfl,ss,o,⟨rfl,fun _ _ => rfl⟩,⟨
       Spread.none _ _ _ (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) _ _ _ _,
       ⟨fun _ i _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun i _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega⟩,
@@ -616,7 +621,9 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
     · have f : (segs.val.set k.val g')[0]? = some h := by simpa using f
       by_cases z : k.val = 0
       · rw [z,List.getElem?_set_self (by have := state.length; omega)] at f
-        rw [← Option.some.inj f]; exact based (by simpa [z] using first_) a
+        rw [← Option.some.inj f]
+        have b := based (by simpa [z] using first_) a
+        rwa [same z] at b
       · rw [List.getElem?_set_ne z] at f
         exact first_at a h f (by omega)
     have := state.next fit at_ (fun j h a b lt f p q => by

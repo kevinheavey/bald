@@ -146,7 +146,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       FilePlaces.Placed (over filed outs') (over filed final_) order finish.val A.file.val ∧
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-        Sited (outs.val.map staged) a ∧ Covers order ss' a ∧ Alone a ∧ Runs (ss'.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
+        Sited (outs.val.map staged) a ∧ (∃ start, Laid (ss.map staged) (ss'.map staged) a start) ∧ Covers order ss' a ∧ Alone a ∧ Runs (ss'.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
           (o.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧
           (RelroPlace.Ahead (ruled o bss) T ss ss' → Fenced A.relro a) ∧ ∃ low ≤ o.base.val, o.base.val < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a := by
   unfold assign at run
@@ -211,7 +211,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   | Ok u₂ =>
   simp only [uncurry_apply_pair,Result.ok.injEq,Prod.mk.injEq,core.result.Result.Ok.injEq] at run
   obtain ⟨rfl,rfl⟩ := run
-  obtain ⟨v₂,finish,ss',runO',row',others,starts,protects,padded,near,laid⟩ := spec rfl low (vec closed segs') (vec_val _ _)
+  obtain ⟨v₂,finish,ss',runO',fronted,row',others,starts,protects,padded,near,laid⟩ := spec rfl low (vec closed segs') (vec_val _ _)
   have joined : (w,file') = (v₂,finish) := by
     refine inj (runO.symm.trans (Eq.trans ?_ runO'))
     have a : vec mapped (vec (fun g => back (closed g)) segs') = vec closed segs' := vec_ext (by simp only [vec_val,List.map_map]; rfl)
@@ -397,7 +397,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
         have lt := (List.getElem?_eq_some_iff.mp e).1
         exact ⟨_,List.getElem?_eq_getElem (by rw [same.1,List.length_map]; exact lt)⟩
       exact ⟨o,List.mem_of_getElem? f,(same.2 _ (staged t) o (by simp [e]) f).1⟩
-  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,covers,⟨L.pages,L.extent,fun o mem on _ => by
+  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,⟨_,L⟩,covers,⟨L.pages,L.extent,fun some_ => ?front,fun o mem on _ => by
       obtain ⟨t,m,l,e,-⟩ := covers.listed o mem on
       have := near.level t m l
       rw [show o.addr = t.addr by rw [e]; rfl,show o.align = t.align by rw [e]; rfl]
@@ -410,6 +410,10 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       rw [is] at live ⊢
       exact L.wide (staged t) (List.mem_map_of_mem m) live.1 live.2.1 live.2.2⟩,L.runs,(laid a segments ends paged).2.1,
     fun e => (laid a segments ends paged).2.2.1 (by show DefaultCalls.separate o.separate = _; rw [e]; rfl),fun ahead some_ => ?_,base'.val,down,close,?_⟩
+  case front =>
+    have low : a.headers ≤ size.val := by omega
+    obtain ⟨g,m,z,big⟩ := fronted (by omega) (fun e => some_ (by rw [segments,e]; rfl))
+    exact ⟨final g,by rw [segments]; exact List.mem_map_of_mem m,z,Nat.le_trans low big⟩
   rotate_left
   · have both : ∀ x ∈ a.outputs, x.flags.val.testBit 1 → ∃ t ∈ ss', loaded t ∧ x = { staged t with offset := x.offset } := fun x mem on => by
       obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem

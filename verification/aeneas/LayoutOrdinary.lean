@@ -39,8 +39,7 @@ structure Passed (q : Setting) (o : bald_layout_default_addresses.Options) (r : 
   stored : ∀ n ∈ l.note_segments.val, n.size.val ≠ 0 → Loads l n.address.val n.offset.val n.size.val
   leads : Leads l i lead
   stack : ∀ code, q.stack = some code → l.gnu_stack.isSome ∧ l.stack_exec = code
-  /-- A program finds its headers in memory. -/
-  table : q.shared = false → ∃ s ∈ l.segments.val, s.offset.val ≤ 64 ∧ 64 + 56 * l.phnum.val ≤ s.offset.val + s.filesz.val
+  loaded : a.segments ≠ []
   size : rows.length = l.phnum.val
 
 theorem claimed (total : SectionKeys.Total σ)
@@ -70,7 +69,7 @@ theorem claimed (total : SectionKeys.Total σ)
   refine ⟨order,outs',run,fun v g A outs₂ groups is go low => ?_⟩
   obtain ⟨loaded_,final_,finish,bss,ss,ss',out,-,from_,-,none_,-,-,all_⟩ := spec v g A outs₂ groups is go low
   refine ⟨final_,finish,ss,out,from_,fun plain threaded a l rows i q lead outputs segments ends paged heads P => ?_⟩
-  obtain ⟨sited,alone,sizes,threads,covers,lodged,-,-,fenced,-,-⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨sited,alone,-,-,sizes,threads,covers,lodged,-,-,fenced,-,-⟩ := all_ a outputs segments ends paged heads
   obtain ⟨t₁,t₂,t₃⟩ := threads threaded
   have some_ {x} (h : l.relro = some x) : A.relro.size.val ≠ 0 ∧ x = ⟨A.relro.offset,A.relro.address,A.relro.size⟩ ∧ o.relro = true := by
     rw [P.relro] at h
@@ -82,12 +81,24 @@ theorem claimed (total : SectionKeys.Total σ)
       exact z (none_ (by simpa using no))
   refine good P.written (q := q) (uses := uses) (before := outs.val.map staged) (lead := lead) {
     sited, alone, threads := t₁, leading := t₂, discrete := t₃, heads := P.heads, suits := U.suits, own := P.own, pointer := P.pointer
-    free := P.free, notes := P.notes, leads := P.leads, stack := P.stack, table := P.table, stored := P.stored, size := P.size
+    free := P.free, notes := P.notes, leads := P.leads, stack := P.stack, stored := P.stored, size := P.size
+    table := fun _ => ?table
     sizes := fun k x y f f' on z => ?_
     fence := fun x h => ?_
     off := fun no => ?_
     covers := fun yes => ?_
     lodged := fun x h => ?_ }
+  case table =>
+    -- The headers are in the first LOAD.
+    obtain ⟨g,mg,z,big⟩ := alone.front P.loaded
+    rw [P.written.segments] at mg
+    obtain ⟨s,ms,rfl⟩ := List.mem_map.mp mg
+    have z : s.offset.val = 0 := z
+    have big : a.headers ≤ s.filesz.val := big
+    have fits := P.heads
+    have rows_ : i.headers = rows.map LayoutHeaders.shown := P.written.shows_
+    rw [rows_,List.length_map,P.size] at fits
+    exact ⟨s,ms,by omega,by omega⟩
   · obtain ⟨s,h,rfl⟩ : ∃ s, outs.val[k]? = some s ∧ staged s = x := by simpa using f
     exact sizes k s y h f' on fun n => z (U.bss s (List.mem_of_getElem? h) n)
   · obtain ⟨z,rfl,yes⟩ := some_ h

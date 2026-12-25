@@ -485,6 +485,9 @@ structure Near (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section 
     LoadPlace.overlay t = true → (LoadPlace.overlay s = true ∨ ∀ k u, k < i → ss'[k]? = some u → LoadPlace.overlay u = false) →
     LoadBody.fin s ≤ t.addr.val
 
+/-- The first `size` bytes of the file, the headers, are in a LOAD, if there is any. -/
+def Fronted (size : Nat) (segs : List Seg.Segment) : Prop := segs ≠ [] → ∃ g ∈ segs, UScalar.val (ty := .U64) g.offset = 0 ∧ size ≤ g.filesz.val
+
 /-- A default layout: group the sections into LOADs, give them addresses and
 leave out empty LOADs. The headers can have a LOAD of their own. If this succeeds below 2^47, stage 85 holds for its
 output sections and program headers. -/
@@ -501,7 +504,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       (res = .Ok () → c'.address.val < 2^47 → ∀ (w : alloc.vec.Vec Seg.Segment) lead,
         Lead rules base c.offset lead → w.val = lead ++ segs'.val.map closed →
         ∃ v₂ finish ss', bald_layout_segments.omit_empty_loads w (over grouped outs') order c'.offset headers = ok (v₂,finish) ∧
-          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Protects rules T order ss ss' c c' (v₂.val.map final) ∧ Padded rules order ss ss' ∧ Near rules T order ss ss' v.val.length c.address.val c'.address.val ∧
+          (headers.val ≤ c.offset.val → Fronted c.offset.val v₂.val) ∧ LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Protects rules T order ss ss' c c' (v₂.val.map final) ∧ Padded rules order ss ss' ∧ Near rules T order ss ss' v.val.length c.address.val c'.address.val ∧
           ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
             Laid (ss.map staged) (ss'.map staged) a c.offset.val ∧ Ends rules T ss ss' a ∧
               (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧
@@ -802,7 +805,39 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
     unfold LoadBody.fin at in_
     exact ⟨_,List.mem_map_of_mem there,i,s,s',q,q',guard,⟨(allocated_bit s').mp l',(overlay_bits s').mp live.1,live.2⟩,e,carries_.flags,
       by rw [← e]; exact in_.1,by rw [← e]; show s'.addr.val < g'.vaddr.val + g'.memsz.val; omega,far⟩
-  refine ⟨v₂,finish,ss',run₃,o',others,starts_,fun a b d => ⟨ranged a b d,lodged a b d⟩,padded,near,fun a segs top paged => ?_⟩
+  have fronted (le : headers.val ≤ c.offset.val) : Fronted c.offset.val v₂.val := by
+    intro some_
+    have pick {g : Seg.Segment} (mem : g ∈ w.val) (z : g.offset.val = 0) (big : c.offset.val ≤ g.filesz.val) :
+        ∃ g ∈ v₂.val, UScalar.val (ty := .U64) g.offset = 0 ∧ c.offset.val ≤ g.filesz.val := by
+      refine ⟨g,?_,z,big⟩
+      rw [left_]
+      refine List.mem_filter.mpr ⟨mem,?_⟩
+      unfold LoadCounts.kept
+      have a : g.offset = 0#u64 := UScalar.eq_of_val_eq z
+      have b : g.filesz ≥ headers := by show headers.val ≤ g.filesz.val; omega
+      simp [a,b]
+    by_cases own : rules.apart = true
+    · unfold Lead at leads
+      rw [ite_eq_left own] at leads
+      obtain ⟨h,run,rfl⟩ := leads
+      rw [header] at run
+      simp only [Result.ok.injEq] at run
+      subst run
+      exact pick (by rw [is]; exact List.mem_append_left _ (List.mem_singleton.mpr rfl)) rfl (Nat.le_refl _)
+    have own : rules.apart = false := by simpa using own
+    cases e : segs'.val with
+    | nil =>
+      exfalso
+      refine some_ (left_.trans ?_)
+      unfold Lead at leads
+      rw [own] at leads
+      have leads : lead = [] := by simpa using leads
+      rw [is,e,leads]; rfl
+    | cons g₀ rest =>
+      have number : segs'.val.length = (v.val.map opened).length := L.length
+      obtain ⟨-,z,big⟩ := first_at own g₀ (by simp [e]) (by rw [list,← number,e]; simp)
+      exact pick (g := closed g₀) (by rw [is,e]; exact List.mem_append_right _ (List.mem_map_of_mem List.mem_cons_self)) z big
+  refine ⟨v₂,finish,ss',run₃,fronted,o',others,starts_,fun a b d => ⟨ranged a b d,lodged a b d⟩,padded,near,fun a segs top paged => ?_⟩
   have before {x : Seg.Segment} (mem : x ∈ v₂.val) (t : Out.Segment) (at_ : t ∈ a.segments)
       (lt : t.vaddr.val < (final x).vaddr.val) :
       Mir.up (t.vaddr.val + t.filesz.val) rules.pages.load.val ≤ (final x).vaddr.val := by
@@ -861,7 +896,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       omega
     have own : rules.apart = false := by simpa using own
     obtain ⟨g₀,f₀⟩ : ∃ g₀, segs'.val[0]? = some g₀ := ⟨_,List.getElem?_eq_getElem (by omega)⟩
-    have first_ := first_at own g₀ (by simpa using f₀) (by rw [list]; omega)
+    have first_ := (first_at own g₀ (by simpa using f₀) (by rw [list]; omega)).1
     by_cases z : n = 0
     · subst z
       obtain rfl := Option.some.inj (f.symm.trans f₀)
