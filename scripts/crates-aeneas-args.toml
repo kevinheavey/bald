@@ -139,9 +139,10 @@ cases = "PeStateCases"
 modules = { Straight = [], CliText = [], LiteralText = [], PeEntry = ["entry_exact"], PeEmulation = ["known_exact", "first_refused"], PeOutputName = ["stem_cut", "stem_whole", "name_exact"], PeProtection = ["choice_exact", "choice_other"] }
 
 [args-parse-pe]
-roots = ["crate::next_exclusion", "crate::exclusion_separators"]
+roots = ["bald_args_words::list::next_name", "crate::exclusion_separators"]
+include = ["bald_args_words::list::_"]
 cases = "PeExclusionCases"
-modules = { CliText = [], PeExclusions = ["names_exact"] }
+modules = { CliText = [], NameFields = ["next_field"], PeExclusions = ["names_exact"] }
 
 [args-pe-gnu]
 roots = ["crate::header_switch", "crate::Emulation::named", "crate::ParserDriver::of", "crate::ParserDriver::grammar", "crate::ParserDriver::is_pe", "crate::ParserDriver::script_search", "crate::ParserDriver::elf_lld_syntax", "crate::ParserDriver::lld_semantics", "crate::ParserDriver::lld_macho", "crate::ParserDriver::gnu_pe_i386"]

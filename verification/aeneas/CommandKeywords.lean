@@ -332,6 +332,7 @@ def effect : Feature → bald_args_state.ZOptions → bald_args_state.ZOptions
   | .RepeatedLocals, z => {z with flags := {z.flags with unique_locals := false}}
   | .Unsealed, z => {z with flags := {z.flags with memory_seal := some false}}
   | .LocalProtected, z => z
+  | .HiddenMarkers, z => {z with flags := {z.flags with symbols := {z.flags.symbols with start_stop_visibility := some 2#u8}}}
 
 theorem set_effect (f : Feature) (link : bald_args_state.ElfLinkState) (plain : link.z.flags.cet.retpoline_plt = false)
     (room : link.args.target_options.val.length < U32.max) : ∃ v, Feature.set f link =
@@ -384,14 +385,14 @@ theorem sized {w x : String} (h : w = "max-page-size" ∨ w = "stack-size") :
     switches.lookup (w ++ "=" ++ x) = none ∧ marks.lookup (w ++ "=" ++ x) = none ∧ features.lookup (w ++ "=" ++ x) = none ∧
       ∀ y ∈ ["nognustack","defs","undefs","muldefs"], w ++ "=" ++ x ≠ y := by
   have cutting : cut (w ++ "=" ++ x) = (w,some x) := cut_joined x (by rcases h with rfl|rfl <;> decide +kernel)
-  have no {β} {l : List (String × β)} (all : l.all (fun r => (cut r.1).2.isNone) = true) : l.lookup (w ++ "=" ++ x) = none := by
+  have no {β} {l : List (String × β)} (all : l.all (fun r => (cut r.1).1 ≠ "max-page-size" ∧ (cut r.1).1 ≠ "stack-size") = true) : l.lookup (w ++ "=" ++ x) = none := by
     rw [List.lookup_eq_none_iff]
     intro r m
     have := List.all_eq_true.mp all r m
     rw [bne_iff_ne]
     intro e
     rw [← e,cutting] at this
-    cases this
+    rcases h with rfl | rfl <;> simp at this
   refine ⟨no (by decide +kernel),no (by decide +kernel),no (by decide +kernel),fun y m e => ?_⟩
   have := List.all_eq_true.mp (show ["nognustack","defs","undefs","muldefs"].all (fun r => (cut r).2.isNone) = true by decide +kernel) y m
   rw [← e,cutting] at this
@@ -453,8 +454,8 @@ theorem set_stack {x : String} {n : Nat} (read : numeral x = .ok n) (top : n < 2
 
 /-- Bald takes a covered keyword, and both programs then hold the same settings. -/
 theorem known_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State} {b : Bald σ} (h : Carries s b)
-    (here : ∀ on, k = .switch .ExecutableStack on → s.job.stacked = true) {j : Nat} (r : Spare b (j+1)) :
-    ∃ link, bald_args_z_words.known a b.link = ok (true,link) ∧ Carries (told k s) {b with link} ∧ Spare {b with link} j := by
+    (here : ∀ on, k = .switch .ExecutableStack on → s.job.stacked = true) {j free : Nat} (r : Spare b (j+1) free) :
+    ∃ link, bald_args_z_words.known a b.link = ok (true,link) ∧ Carries (told k s) {b with link} ∧ Spare {b with link} j free := by
   have less := r.less (Nat.le_succ j)
   have old := h.more
   cases m with
@@ -477,14 +478,14 @@ theorem known_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : Stat
   · simp only [ne_eq,not_forall,not_not] at plain
     obtain ⟨f,rfl⟩ := plain
     obtain ⟨other,k1,k2,k3⟩ := knows _ m
-    have room : b.link.args.target_options.val.length + (j+1) ≤ U32.max := r.names _ (by simp [lengths])
+    have room : b.link.args.target_options.val.length + (j+1) ≤ U32.max := r.names.1 _ (by simp [lengths])
     obtain ⟨v,made,le⟩ := set_effect f b.link h.more.retpoline (by omega)
     refine ⟨_,?_,feature_carries f h v,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
     · rw [set_steps t other,k1,k2,k3]
       exact made
-    · intro n is
+    · refine ⟨fun n is => ?_,less.names.2⟩
       simp only [lengths,List.mem_cons,List.not_mem_nil,or_false] at is
-      have all := less.names
+      have all := less.names.1
       simp only [lengths,List.forall_mem_cons] at all
       rcases is with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
       all_goals omega
@@ -492,10 +493,10 @@ theorem known_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : Stat
 /-- Bald takes a covered keyword, and both programs then hold the same settings. The words about text relocations also
 drop what an earlier `--warn-textrel` asked. -/
 theorem set_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State} {b : Bald σ} (h : Carries s b)
-    (here : ∀ on, k = .switch .ExecutableStack on → s.job.stacked = true) {j : Nat} (r : Spare b (j+1)) :
-    ∃ link, bald_args_z_words.set a b.link = ok (true,link) ∧ Carries (told k s) {b with link} ∧ Spare {b with link} j := by
+    (here : ∀ on, k = .switch .ExecutableStack on → s.job.stacked = true) {j free : Nat} (r : Spare b (j+1) free) :
+    ∃ link, bald_args_z_words.set a b.link = ok (true,link) ∧ Carries (told k s) {b with link} ∧ Spare {b with link} j free := by
   have main (z) : ∃ link, bald_args_z_words.known a {b.link with reports := {b.link.reports with text_relocations := z}} = ok (true,link) ∧
-      Carries (told k s) {b with link} ∧ Spare {b with link} j := by
+      Carries (told k s) {b with link} ∧ Spare {b with link} j free := by
     have old := h.more
     exact known_keyword (b := {b with link := {b.link with reports := {b.link.reports with text_relocations := z}}}) m t (carried% h h.switches (kept% old)) here
       ⟨r.inputs,r.dirs,r.forced,r.plugins,r.names⟩

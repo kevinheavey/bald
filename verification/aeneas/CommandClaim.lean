@@ -106,6 +106,54 @@ theorem spelled_length {raw words : List String} (h : CommandSpelled.Spelled raw
   | nil => simp
   | _ => simp only [List.length_cons] at *; omega
 
+/-- The words can hold no more names of archives than their text allows. -/
+theorem spelled_names {raw words : List String} (h : CommandSpelled.Spelled raw words) :
+    CommandTaken.weigh words ≤ (raw.map fun w => 2 + CommandArchives.parting w).sum := by
+  open CommandArchives in
+  have eq : parting "=" = 0 := by decide +kernel
+  have dashed_ : ∀ r ∈ CommandTables.dashes, parting r.2 = 0 := by decide +kernel
+  have short_ : ∀ w ∈ ["-y","-P","-F"], parting ((CommandTables.aliases.lookup w).getD w) = 0 := by decide +kernel
+  induction h with
+  | nil => exact Nat.le_refl 0
+  | dashed row _ _ ih =>
+    have := dashed_ _ (CommandRead.lookup_mem row)
+    simp only [List.map_cons,List.sum_cons] at *
+    omega
+  | joined row _ _ _ _ ih =>
+    have := dashed_ _ (CommandRead.lookup_mem row)
+    simp only [List.map_cons,List.sum_cons,parting_append] at *
+    omega
+  | tight kind _ _ _ _ _ _ ih =>
+    have := short_ _ kind
+    simp only [CommandTaken.weigh_cons,List.map_cons,List.sum_cons,parting_append] at *
+    omega
+  | _ =>
+    simp only [CommandTaken.weigh_cons,List.map_cons,List.sum_cons,parting_append,eq,show parting "-m" = 0 by decide +kernel,
+      show parting "--just-symbols" = 0 by decide +kernel] at *
+    omega
+
+/-- A command that fits into memory leaves room for its words and names. -/
+theorem spelled_short {raw words : List String} (h : CommandSpelled.Spelled raw words) (many : 2 * raw.length ≤ U32.max)
+    (size : (raw.map fun w => 2 + w.utf8ByteSize).sum ≤ Usize.max) :
+    words.length ≤ U32.max ∧ CommandTaken.weigh words ≤ Usize.max := by
+  refine ⟨(spelled_length h).trans many,(spelled_names h).trans (le_trans ?_ size)⟩
+  clear h many size
+  induction raw with
+  | nil => exact Nat.le_refl 0
+  | cons w raw ih =>
+    have := CommandArchives.parting_size w
+    simp only [List.map_cons,List.sum_cons]
+    omega
+
+/-- Each word fits, too. -/
+theorem each_small {raw : List String} (size : (raw.map fun w => 2 + w.utf8ByteSize).sum ≤ Usize.max) :
+    ∀ w ∈ raw, w.utf8ByteSize ≤ Usize.max := by
+  induction raw with
+  | nil => exact nofun
+  | cons v raw ih =>
+    simp only [List.map_cons,List.sum_cons] at size
+    exact List.forall_mem_cons.mpr ⟨by omega,ih (by omega)⟩
+
 /-- A word as Bald has it. -/
 theorem word_text {w : String} (small : w.utf8ByteSize ≤ Usize.max) : ∃ a : Str, Text a w := by
   obtain ⟨a,bytes⟩ := ScriptGather.text_bytes small
@@ -181,8 +229,9 @@ theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkRefer
   cases asks with
   | @intro raw s src script p r mode expanded _ _ accepted _ _ read flat prepared static _ _ =>
   obtain ⟨words,spelled⟩ := handled raw expanded
-  obtain ⟨many,small⟩ := sized.command raw expanded
-  have short : words.length ≤ U32.max := (spelled_length spelled).trans many
+  obtain ⟨many,size⟩ := sized.command raw expanded
+  have small := each_small size
+  have short := spelled_short spelled many size
   obtain ⟨rust,texts⟩ := command_texts (by scalar_tac) small
   obtain ⟨b,x86,run,dirs,places,opened⟩ := opened_arguments expanded spelled texts accepted short d.start read flat
     (LinkReference.Equivalence.native prepared static)

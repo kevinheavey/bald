@@ -153,11 +153,12 @@ pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> an
     if asked.traditional_format {
         diagnostics.warn(format_args!("{TRADITIONAL_FORMAT}"));
     }
+    let fatal = diagnostics.keep_names(&asked.kept_names);
     if state.common.args.no_warnings {
         diagnostics.silence();
         diagnostics.allow_recovered_errors();
     }
-    if state.common.args.fatal_warnings {
+    if state.common.args.fatal_warnings && !fatal {
         diagnostics.begin_fatal_warnings();
     }
     if let Some(mangled) = asked.mangled_names {
