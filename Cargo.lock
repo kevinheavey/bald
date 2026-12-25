@@ -901,6 +901,7 @@ dependencies = [
  "bald-args-build-id",
  "bald-args-common",
  "bald-args-elf",
+ "bald-args-exports",
  "bald-args-macho",
  "bald-args-output-mode",
  "bald-args-spelling",
@@ -909,7 +910,9 @@ dependencies = [
  "bald-args-threads",
  "bald-args-values",
  "bald-args-words",
+ "bald-input-script",
  "bald-native-argv",
+ "bald-version-script",
 ]
 
 [[package]]
@@ -1078,9 +1081,7 @@ dependencies = [
  "bald-args-z-switches",
  "bald-call-graph-types",
  "bald-elf-types",
- "bald-input-script",
  "bald-layout-control",
- "bald-version-script",
 ]
 
 [[package]]
