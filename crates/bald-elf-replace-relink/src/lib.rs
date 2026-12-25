@@ -807,7 +807,7 @@ fn place(
                     changed,
                     &shelf,
                     (&kept, reach.as_ref()),
-                    &attempt.required,
+                    (&attempt.required, attempt.elf.linking.gc_keep_exported),
                     names,
                 )?;
                 let mut settled = settled.borrow_mut();

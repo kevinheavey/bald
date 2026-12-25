@@ -194,13 +194,14 @@ pub type Imports<'a> = (&'a [Vec<u8>], &'a [Vec<u8>], &'a [Vec<u8>]);
 /// object defines takes a full link unless another kept section uses it,
 /// for a full link may drop it, with what only it uses. Any import that
 /// goes while a section only the patch keeps uses it takes a full link.
+/// `keeps_exported` says that the link keeps all definitions that a library could export.
 pub fn settle(
     par: &bald_par::Par,
     image: &Image<'_>,
     changed: &[Changed<'_>],
     shelf: &Shelf<'_, '_, '_>,
     (kept, reach): (&bald_elf_replace_resolve_kept::Names<'_>, Option<&bald_elf_replace_reach::Reach>),
-    required: &FxHashSet<Vec<u8>>,
+    (required, keeps_exported): (&FxHashSet<Vec<u8>>, bool),
     (added, patched, gone): Imports<'_>,
 ) -> Result<Settled, String> {
     if kept.thread_local {
@@ -213,6 +214,16 @@ pub fn settle(
     };
     let dead: Vec<Vec<u8>> = added.iter().filter(|name| !used.contains(name.as_slice())).cloned().collect();
     dead.iter().try_for_each(stays)?;
+    // An object that is laid out again can keep what was to go, such as a function in a section with an identifier for
+    // a name.
+    let still = |name: &&Vec<u8>| {
+        let name = name.as_slice();
+        (used.contains(name) || kept.unsure.contains(name)) && !kept.defined.contains(name)
+    };
+    if let Some(name) = gone.iter().find(still) {
+        let name = String::from_utf8_lossy(name);
+        return Err(format!("{name} loses its last use, and a section that the patch lays out refers to it"));
+    }
     let versioned = versioned(par, image);
     let either = |holds: &dyn Fn(&[u8]) -> bool, name: &[u8]| {
         holds(name) || versioned.get(name).is_some_and(|spelled| holds(spelled))
@@ -327,7 +338,8 @@ pub fn settle(
     let rooted = |name: &[u8]| {
         // (The table has a versioned name without the version.)
         let name = name.split(|&byte| byte == b'@').next().unwrap_or_default();
-        matches!(name, b"_init" | b"_fini")
+        keeps_exported
+            || matches!(name, b"_init" | b"_fini")
             || required.contains(name)
             || exports.get_or_init(|| export_names(image)).contains(name)
     };
@@ -440,7 +452,7 @@ pub fn settle(
     if incomplete.get() {
         return Err("could not finish tracing the callers of a section".into());
     }
-    relay.1.extend(own_defined.into_iter().filter(|name| !live.contains(name)));
+    relay.1.extend(own_defined.into_iter().filter(|name| !live.contains(name) && !rooted(name)));
     let mut lost: Vec<Vec<u8>> = unsure.into_iter().filter(|name| !either(&|name| live.contains(name), name)).collect();
     lost.iter().try_for_each(stays)?;
     if let Some(name) = lost.iter().find(|name| !goes(name)) {

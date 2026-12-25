@@ -35,6 +35,8 @@ class Program:
         self.bodies = [self.body(i) for i in range(FUNCTIONS)]
         self.uses, self.value = [self.used() for _ in range(FILES)], [0] * FILES
         self.table, self.constructor = [likely(.3) for _ in range(FILES)], [likely(.15) for _ in range(FILES)]
+        # Strong functions in a section with an identifier for a name. A link keeps the place of such sections.
+        self.named = [likely(.15) for _ in range(FUNCTIONS)]
         self.main = sample(range(FILES), 3)
 
     def body(self, i):
@@ -66,7 +68,8 @@ class Program:
     def definition(self, i):
         value, import_, callee, throws = self.bodies[i]
         result = f"{value}" + (f" + {import_}" if import_ else "") + (f" + 3 * f{callee}(x)" if callee is not None else "")
-        return f"{MARKS[self.kinds[i]]} int f{i}(int x) {{ {'if (x == 77) throw E{x}; ' * throws}return {result}; }}\n"
+        section = '__attribute__((section("named"))) ' * (self.named[i] and self.kinds[i] == "strong")
+        return f"{section}{MARKS[self.kinds[i]]} int f{i}(int x) {{ {'if (x == 77) throw E{x}; ' * throws}return {result}; }}\n"
 
     def source(self, file):
         needed = set(self.uses[file])

@@ -294,6 +294,11 @@ fn a_function_that_comes_back_has_its_imports() {
             let stats = histories((linker, unwind), &["-Wl,--gc-sections"], &order, &edits);
             assert!(stats[1].contains("replace-link"), "{linker} {unwind:?}\n{}", stats[1]);
         }
+        // An object laid out again keeps what is in a section with an identifier for a name.
+        let other = format!("__attribute__((section(\"named\"))) int other{COMPARES}");
+        let start = [start[0], start[1], ("other.c", &other)];
+        let edits = [&start[..], edits[1], edits[2], edits[3]];
+        histories((linker, &[]), &["-Wl,--gc-sections"], &["main.o", "calls.o", "other.o"], &edits);
     }
 }
 
