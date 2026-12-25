@@ -778,6 +778,7 @@ EntryDup	resolve-extract-pipeline	resolve-lazy-buffers:src/lib.rs	self.0.get() &
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
 Bindings	resolve-bind-undefined	src/bind.rs	global.def = Definition::DeferredUndef;	global.def = Definition::DiscardedCommon { size: 0 };	some [2, 0, 1]	some [2, 0, 3]	UndefinedNames	bind_exact
 EachName	resolve-bind-undefined	src/bind.rs	undefined[at], globals, out	undefined[0], globals, out	some [2, 0, 1]	some [2, 0, 0]	UndefinedNames	all_exact
+OwnName	resolve-bind-undefined	elf-reserved-symbols:src/lib.rs	b"_end",	b"_and",	some [2, 0, 1]	some [0, 0, 1]	OwnNames	image_own
 LinkedName	resolve-bind-undefined	src/bind.rs	around.provided(at, global)	around.provided(at / 2, global)	some [0, 9, 2]	some [0, 9, 1]	LinkedNames	all_linked
 HiddenName	resolve-bind-undefined	src/bind.rs	global.visibility == 0 || rules.relocatable	global.visibility != 1 || rules.relocatable	some [0, 9, 2]	some [0, 1, 2]	LinkedNames	import_exact
 MarkedRows	gc-closure	gc-pre:src/markers.rs	1u64 << (global.get() % 64)	1u64 << (global.get() % 32)	some [6,7]	some []	MarkerRefs	name_exact

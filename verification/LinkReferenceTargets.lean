@@ -310,6 +310,68 @@ private theorem runtimed {idx f row d r} (small : f.sections.size < 0x100000000)
     have := (Array.getElem?_eq_some_iff.mp row).choose
     exact absurd c (LinkIndex.physical (show s.sect < 2^32 by omega))
 
+/-- An undefined global symbol. -/
+def Wanted (s : Objects.Symbol) (r : Ref) : Prop := s.binding ≠ 0 ∧ s.sect = 0 ∧ r.key = key s.name
+
+private theorem wants {mode idx f row d r} (ok : readDeclaration idx mode f row = .ok (d,some r)) : Wanted row.2 r := by
+  obtain ⟨i,s⟩ := row
+  unfold readDeclaration at ok
+  dsimp only at ok
+  split at ok
+  · repeat' first
+      | (cases ok; done)
+      | split at ok
+      | (obtain ⟨_,_,ok⟩ := bind_read ok)
+  rename_i bound
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  split at ok
+  · rename_i h
+    cases ok
+    exact ⟨by simpa using bound,by simpa using h,rfl⟩
+  repeat' first
+    | (cases ok; done)
+    | split at ok
+    | (obtain ⟨_,_,ok⟩ := bind_read ok)
+
+private theorem index_wants {idx f row d r} (ok : indexDeclaration idx f row = .ok (d,some r)) : Wanted row.2 r := by
+  obtain ⟨i,s⟩ := row
+  unfold indexDeclaration at ok
+  dsimp only at ok
+  split at ok
+  · exact wants ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  split at ok
+  · rename_i h
+    obtain ⟨_,bound,ok⟩ := bind_read ok
+    have bound := checked bound
+    simp only [Bool.and_eq_true,bne_iff_ne] at bound
+    cases ok
+    exact ⟨bound.1,by simpa using h,rfl⟩
+  repeat' first
+    | (cases ok; done)
+    | split at ok
+    | (obtain ⟨_,_,ok⟩ := bind_read ok)
+
+private theorem runtime_wants {idx f row d r} (ok : runtimeDeclaration idx f row = .ok (d,some r)) : Wanted row.2 r := by
+  obtain ⟨i,s⟩ := row
+  unfold runtimeDeclaration at ok
+  dsimp only at ok
+  split at ok
+  · cases ok
+  split at ok
+  · obtain ⟨_,_,ok⟩ := bind_read ok
+    exact wants ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  split at ok
+  · rename_i h
+    obtain ⟨_,bound,ok⟩ := bind_read ok
+    have bound := checked bound
+    simp only [Bool.and_eq_true,bne_iff_ne] at bound
+    cases ok
+    exact ⟨bound.1,by simpa using h,rfl⟩
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  cases ok
+
 /-- A definition from a file has storage in it, and storage that the linker
 allocates belongs to a name. -/
 structure Proper (d : Defn) : Prop where
@@ -1350,6 +1412,55 @@ private theorem listed {reg arc opt mode i ps xs} (static : Static mode) (ok : d
   obtain ⟨⟨idx,b⟩,at_,parsed⟩ := (read_map mapped _).mp unit
   obtain ⟨f,md,file,info,obj,_⟩ := input_facts parsed
   exact ⟨idx,b,f,md,List.mk_mem_indexed_iff_getElem?.mp at_,file,info,obj,obj ▸ (catalogued static file info).2⟩
+
+/-- A reference of a file comes from one of its symbols. -/
+private theorem wanted_by {mode idx b f md} (static : Static mode)
+    (ok : catalogue idx b mode f = .ok md) : ∀ r ∈ md.object.refs, ∃ (i : Nat) (s : Objects.Symbol), f.symbols[i]? = some s ∧ Wanted s r := by
+  unfold catalogue declarationTable at ok
+  split at ok
+  case h_2 => cases ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨rows,read,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  cases ok
+  intro r mem
+  have mem : r ∈ rows.filterMap Prod.snd := by
+    simp only [Object.refs] at mem
+    rcases List.mem_append.mp mem with m | m <;> split at m <;> first | exact m | cases m
+  obtain ⟨⟨x,_⟩,here,some_⟩ := List.mem_filterMap.mp mem
+  cases some_
+  obtain ⟨⟨i,s⟩,at_,made⟩ := (read_map read _).mp here
+  have row := List.mk_mem_indexed_iff_getElem?.mp at_
+  rw [Array.getElem?_toList] at row
+  refine ⟨i,s,row,?_⟩
+  rcases static with rfl | rfl
+  · exact index_wants made
+  · dsimp only at made
+    split at made
+    · exact runtime_wants made
+    · exact index_wants made
+
+/-- **A reference of the link comes from the command or from an undefined symbol of a file that it takes.** -/
+theorem referred {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {r : Ref}
+    (mem : r ∈ (select i).flatMap Object.refs) :
+    (∃ n ∈ opt.start :: opt.forced, r.key = key n.bytes) ∨ ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (j : Nat) (s : Objects.Symbol),
+      some idx ∈ (select i).map Object.fileSlot ∧ (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
+        f.symbols[j]? = some s ∧ Wanted s r := by
+  obtain ⟨rest,eq,files⟩ := listed static ok
+  obtain ⟨o,here,mem⟩ := List.mem_flatMap.mp mem
+  rw [eq] at here
+  rcases List.mem_cons.mp here with rfl | here
+  · obtain ⟨n,m,rfl⟩ : ∃ n ∈ opt.start :: opt.forced, Ref.mk (key n.bytes) false = r := by
+      simpa only [LinkOptions.command,Object.refs,List.append_nil,List.mem_map] using mem
+    exact .inl ⟨n,m,rfl⟩
+  · obtain ⟨idx,b,f,md,at_,file,made,rfl,slot⟩ := files o here
+    obtain ⟨j,s,row,wanted⟩ := wanted_by static made r mem
+    exact .inr ⟨idx,b,f,j,s,by rw [eq,← slot]; exact List.mem_map_of_mem (List.mem_cons_of_mem _ here),at_,file,row,wanted⟩
 
 section
 variable {reg arc : List ByteArray} {mode : ReadMode} {opt opt' : LinkOptions} {i i' : Input} {ps ps' : List Part} {xs xs' : List Absolute}
