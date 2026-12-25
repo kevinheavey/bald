@@ -352,24 +352,24 @@ theorem Objects.winner {T R : Type} {inst : Table (σ := σ) T} {hears : Report 
     (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (plain : Plain inputs on)
     (few : inputs.files.val.length ≤ 2^32) {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out)
-    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs}
+    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {more : List Nat} {ps : List LinkObjects.Part} {xs}
     (static : LinkReference.Targets.Static mode) (decoded : decodeWith reg arc opt mode = .ok (i,ps,xs))
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔ n ∈ slots ∨ note = some n)
     (single : ((LinkResolve.select i).map LinkResolve.Object.fileSlot).Nodup)
     (follows : ∀ files : List Nat, (LinkResolve.select i).map LinkResolve.Object.fileSlot = none :: files.map some → ∀ nm, Follows inputs on nm files slots) :
     ∃ ids, Heard hears r ids out.2.2.2 ∧ ∀ p ∈ places on inputs.files.val.length, ∀ k, external k = true →
-      (∀ a ∈ opt.definitions, key a.name.bytes ≠ k) → Objects τ inputs on (nameAt on p) (reg ++ arc) k (LinkResolve.discarded i) slots note after symbols →
+      (∀ a ∈ opt.definitions, key a.name.bytes ≠ k) → Objects τ inputs on (nameAt on p) (reg ++ arc) k (LinkResolve.discarded i ++ more) slots note after symbols →
       (∀ o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p), o.tentative = true → ∃ k < 64, o.sym.st_value.val = 2^k) →
       (nameAt on p ∈ ids ↔ inputs.policy.allow_multiple_def = false ∧
-        2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) k)).length) ∧
-      (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) k)).length →
+        2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (rest i more)) k)).length) ∧
+      (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (rest i more)) k)).length →
         ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
-          Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i) k c (LinkPlan.oracle i k)) := by
+          Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (rest i more) k c (LinkResolve.Visit.winnerOf (rest i more) k)) := by
   obtain ⟨ids,heard,all⟩ := shard_exact laws steady plain few inv empty ran
   refine ⟨ids,heard,fun p here k public_ free objects powers => ?_⟩
   obtain ⟨turn,named⟩ := objects.name.exact static decoded public_ free selected single few objects.rising
     (fun files order => follows files order _) powers
-  exact all p here i turn _ k named
+  exact all p here _ turn _ k named
 
 #print axioms Objects.name
 #print axioms Objects.winner
