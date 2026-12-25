@@ -7,12 +7,13 @@ namespace FirstDefinitionCases
 
 def value {α : Type} (r : Result α) : Option α := match r.match with | .ok a => some a | _ => none
 
-instance shapes : Foreign Unit := ⟨Unit,Nat⟩
+instance shapes : Foreign Unit := ⟨Unit,Unit,Nat⟩
 
-instance : Calls Unit := ⟨fun into dsos _ => do
-  let it ← into.into_iter dsos
-  let (first,_) ← into.iteratorInst.next it
-  ok (first.map fun x => (x.1,())),fun _ _ => ok none⟩
+/-- Only the search returns. -/
+instance : Calls Unit := by
+  constructor <;> first
+    | exact fun into dsos _ => (into.into_iter dsos).bind fun it => (into.iteratorInst.next it).bind fun x => ok (x.1.map fun x => (x.1,()))
+    | (intros; exact fail .undef)
 
 /-- The place of the library that is asked first. -/
 def NumberedLibraries : Option Nat := do

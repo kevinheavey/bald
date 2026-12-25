@@ -45,8 +45,8 @@ impl<'a, 'link> FirstDefinitions<'a, 'link> {
                 .enumerate()
                 .map(|(at, dsos)| {
                     let mut first = FxHashMap::default();
-                    for (index, dso) in (at * run..).zip(dsos) {
-                        add_keys(&mut first, dso, index as u32);
+                    for (offset, dso) in dsos.iter().enumerate() {
+                        add_keys(&mut first, dso, (at * run + offset) as u32);
                     }
                     first
                 })

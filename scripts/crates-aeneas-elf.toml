@@ -942,7 +942,8 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 
 [dso-first-definition]
 uses = ["dynamic"]
-roots = ["crate::_::get"]
+roots = ["crate::_::get", "crate::_::new"]
+parallel = true
 arbitrary = true
 cases = "FirstDefinitionCases"
 modules = { Straight = [], IteratorStream = [], FirstLibrary = ["asks", "first_library"], FirstWitness = ["Example.first_library_holds"] }

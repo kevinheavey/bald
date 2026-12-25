@@ -421,6 +421,13 @@ structure rayon.iter.len.MaxLen (I : Type) where
 def rayon.iter.ParallelIterator.map.default {Self F R Item : Type} (_ : rayon.iter.ParallelIterator Self Item)
     (_ : core.ops.function.Fn F Item R) (i : Self) (f : F) : Result (rayon.iter.map.Map Self F) := ok ⟨i,f⟩
 
+/-- Rayon sums each run, and then the two sums wherever it had split the items. -/
+def rayon.iter.ParallelIterator.sum.default {Self Item S : Type} (inst : rayon.iter.ParallelIterator Self Item)
+    (item : core.iter.traits.accum.Sum S Item) (part : core.iter.traits.accum.Sum S S) (i : Self) : Result S := do
+  let items ← inst.drive i
+  items.runs.join (fun xs => do let v ← bald_par.vec xs; item.sum (core.iter.traits.iterator.IteratorVecIntoIter Item) v)
+    fun a b => do let v ← bald_par.vec [a,b]; part.sum (core.iter.traits.iterator.IteratorVecIntoIter S) v
+
 /-- `f` on every item, in order, with the number of items before each. -/
 def bald_par.eachAt {α β : Type} (f : Nat → α → Result β) : Nat → List α → Result (List β)
   | _, [] => ok []

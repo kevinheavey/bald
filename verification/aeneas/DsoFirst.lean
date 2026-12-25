@@ -12,7 +12,7 @@ private theorem halved {α β : Type} {m : Result α} {f : α → Result β} {ou
   cases m <;> simp_all
 
 /-- What a search with `find_map` returns, if its closure keeps its state. -/
-private theorem find_map_on {I T B P : Type} (it : core.iter.traits.iterator.Iterator I T) (ask : core.ops.function.FnMut P T (Option B)) (p : P)
+theorem find_map_on {I T B P : Type} (it : core.iter.traits.iterator.Iterator I T) (ask : core.ops.function.FnMut P T (Option B)) (p : P)
     (answer : T → Option B) {i : I} {xs : List T} (read : IteratorStream.Reads it.next i xs) (valid : ∀ x ∈ xs, ask.call_mut p x = ok (answer x,p)) :
     ∃ j, core.iter.traits.iterator.Iterator.find_map.default it ask i p = ok (xs.findSome? answer,j) := by
   induction read with
