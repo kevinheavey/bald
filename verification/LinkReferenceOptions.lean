@@ -46,22 +46,27 @@ def cut (raw : String) : String × Option String :=
 def hexadecimal (s : String) : ResultOf Nat :=
   numeral (if s.startsWith "0x" || s.startsWith "0X" then s else "0x" ++ s)
 
-/-- `SYMBOL=NUMBER`, `SYMBOL=SYMBOL` or `SYMBOL=SYMBOL+NUMBER`. -/
+/-- A name that an expression can have without quotes. `.` is an address. -/
+def plainName (s : String) : Bool :=
+  !s.isEmpty && s.toList.all (fun c => c.isAlphanum || "_.$".toList.contains c) && !s.front.isDigit && s != "."
+
+/-- `SYMBOL=NUMBER`, `SYMBOL=SYMBOL` or `SYMBOL=SYMBOL+NUMBER`. A number has no spaces around it. -/
 def definition (raw : String) : ResultOf Definition := do
   let bad := fun {α : Type} => (invalid s!"expected NAME=VALUE, found {raw}" : ResultOf α)
   let (name,some value) := cut raw | bad
   let _ ← symbol name
+  unless plainName name do bad
   if let .ok n := numeral value then return ⟨name,none,n⟩
+  let text := value
   let value := value.trimAscii.toString
   if value.isEmpty then bad
-  if value.front.isDigit then return ⟨name,none,← numeral value⟩
+  if value.front.isDigit then return ⟨name,none,← numeral text⟩
   let part := fun (sep : String) (sign : Int) => match value.splitOn sep with
     | [target,n] => (numeral n.trimAscii.toString).toOption.map fun n =>
       Definition.mk name (some target.trimAscii.toString) (sign*n)
     | _ => none
   let d := ((part "+" 1).or (part "-" (-1))).getD ⟨name,some value,0⟩
-  let plain := fun (c : Char) => c.isAlphanum || "_.$".toList.contains c
-  unless d.target.any (fun t => !t.isEmpty && t.toList.all plain && !t.front.isDigit && t != ".") do bad
+  unless d.target.any plainName do bad
   return d
 
 structure State where
@@ -435,8 +440,16 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     return if own then s else s.loading fun l => {l with starts := (section_,start)::l.starts}
   -- The scripts after -T would otherwise take these.
   | "Tldata-segment" | "Trodata-segment" => some fun _ _ => invalid s!"-{name} is not supported"
-  | "architecture" | "format" | "oformat" => some fun s x => do
+  | "architecture" => some fun s x => do
     unless ["elf64-x86-64","i386:x86-64","elf","default"].contains x do invalid s!"unsupported --{name}={x}"
+    return s
+  | "format" => some fun s x => do
+    let own := if s.job.options.flavor == some .lld then "elf" else "elf64-x86-64"
+    unless x == own || x == "default" do invalid s!"unsupported --{name}={x}"
+    return s
+  | "oformat" => some fun s x => do
+    let other := if s.job.options.flavor == some .lld then "elf" else "default"
+    unless x == "elf64-x86-64" || x == other do invalid s!"unsupported --{name}={x}"
     return s
   | "init" => some fun s x => pure (s.loading ({· with init := x}))
   | "fini" => some fun s x => pure (s.loading ({· with fini := x}))
