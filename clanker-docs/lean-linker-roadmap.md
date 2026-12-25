@@ -415,7 +415,9 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   - The rows of a member spell its names (`Spelled`).
   - A shared library is a named file that defines its exports. The table has a second byte for each name, for what libraries define, and the larger of
     the two bytes counts (`Records`). Until 25 December 2026 `At` asked that this byte is zero, so these theorems said nothing about most links
-    with a shared library. No library may define a name that a member hides (`Hides` in `Reads`), because Bald then loads another definition.
+    with a shared library. No library may define a name that a member hides (`Hides` in `Reads`) or that a waiting reference of a named file hides
+    (`Stands`), because Bald then loads another definition. A library of `--as-needed` that Bald leaves out is not a file of the scan: Bald finds the
+    libraries to keep first, and starts the scan again when that changes.
   - A name that the tracker has from the command line alone has a definition in a named file or in no member (`Settled`). Every executable has one: the
     entry point. Until 25 December 2026 `tracked_loads` allowed none, so it said nothing about any executable, which `scripts/scan-assumptions.py` showed.
 
