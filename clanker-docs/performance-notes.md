@@ -7169,6 +7169,15 @@ of the re-placed links: LLVM -2.3 ms of 99, rust-analyzer -5.4 of 61, typst
 -6.0 of 150, ruff level. Of Zed's 25 commits only two are re-placed (527 and
 349 ms); the total moved by 2%, within noise.
 
+**The size limit of a `rustc` patch stays at a 64th of the image.** With a
+16th instead, now that patches are quicker (paired series, all links): Zed
++16%, typst +20%, rust-analyzer +14%, Helix +5%, Nushell +1%. Of the edits
+that the lower limit had stopped, three were re-placed, in about a full
+link's time (typst 347 ms against 306, Nushell 392 and 507, Helix 186 and
+195). The others were refused later, for up to 0.6 s more (once 2.3 s, in
+`replace-scan`), and those refusals made the links after them rest that
+were patched before.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'
