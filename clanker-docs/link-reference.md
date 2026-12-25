@@ -556,14 +556,22 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   translation. It exists for [a name of any length](../verification/aeneas/NameTotal.lean) and depends on nothing but its bytes and the keys of the link
   ([names_hold](../verification/aeneas/ParseIndexed.lean)). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
   Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
-  4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. If a relink cache or an archive scan supplies the rows, two things are assumed. `CacheHolds`: the cache returns
-  what the parser would compute. It takes a file for the one that it recorded if the path, the size, the modification time, the stamp of its inode and change time,
-  and a hash of its symbols and section names agree ([proved](../verification/aeneas/CacheLookup.lean)). The string table is not hashed, so that such a file has the same
-  bytes is an assumption about the file system. A rewrite within the clock tick of the last change would keep the times. Bald doesn't trust a file that
-  changed that recently (`changed_recently` in bald-input-name): the next link reads it again or compares a hash of its bytes. In trials on a file system with
-  whole seconds, where a rewrite right after the link kept the stamp, every relink saw the new name; without the check, relinks kept the old one.
-  Two cases remain. Linux doesn't move the times for a write through a shared mapping whose page is already dirty, so if a program holds an object mapped,
-  a link reads it, and the program then writes on, later links can keep the old rows. And a file server whose clock is behind can make a new file look old (not tried). A link without a relink cache does not need this (`CacheHolds.keyless`). `Brought`: the rows that a member brings come from the scan of
+  4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. A relink cache or an archive scan can supply the rows instead.
+  * For a cache, [CacheJoin](../verification/aeneas/CacheJoin.lean) proves that the rows are right (`cache_holds`): what a link records for an object is right for the
+    bytes that it read, also if it took the rows from the cache of the link before it. Two things are assumed.
+    `CacheAnswers` is about Bald's code: rows come from the record of a file with this path, size, modification time and stamp (inode and change time), with the hash keys of
+    this link. Its steps are proved one by one ([which entry is used](../verification/aeneas/CacheLookup.lean),
+    [what a cache file reads back as](../verification/aeneas/CacheClaims.lean)), but not joined: `lookup` and `try_persist` in bald-input-cache-store are not translated.
+    A relink that patches an object renews the times of its entry. It compares hashes of the section headers and the string table first.
+    `OneFile` is about files and can't be proved: if all of these agree, the bytes are the same. The cache also compares a hash of the symbols and section names, but not of
+    the string table.
+    A rewrite within the clock tick of the last change would keep the times, so Bald doesn't trust a file that changed that recently (`changed_recently` in
+    bald-input-name). In trials on a file system with whole seconds, every relink after such a rewrite saw the new name; without the check, some kept the old one.
+    `OneFile` excludes two cases. Linux doesn't move the times for a write through a shared mapping whose page is already dirty: if a program holds an object mapped, a
+    link reads it, and the program then writes on, later links keep the old rows (tried). And the check uses the local clock, so on a file server whose clock is
+    behind, a rewrite with the same size within one tick of the server can go unnoticed (not tried).
+    A link without a relink cache needs neither (`CacheHolds.keyless`).
+  * For an archive scan, `Brought`: the rows that a member brings come from the scan of
   the same bytes (`scan_member_impl` in `bald-input-scan`), and only flags were changed afterwards. The member isn't an LTO object, or the scan was asked for the
   ordinary symbols, as for one that the plugin declined. That these rows have the length and hash of each global's name is proved (`member_supplies`), which gives
   `ScanHolds`: [the walk over the headers](../verification/aeneas/WalkScan.lean) keeps the first symbol table of the member, and

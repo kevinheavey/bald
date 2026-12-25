@@ -445,8 +445,9 @@ The suite replaced 379 Kani harnesses:
   and the two hashes that `c_str_hash2` gives, also when threads share the work.
   [ParseIndexed](../verification/aeneas/ParseIndexed.lean): these are the names that the reference reads.
   [ObjectNames](../verification/aeneas/ObjectNames.lean) states this for `object_file`, with or without a relink cache or an archive
-  scan before it. `CacheHolds` assumes that the cache returns the rows which the parser would compute for the file, and
-  `recorded` proves that the parser records such rows for the section groups. `ScanHolds` says the same of the scan of an
+  scan before it. `CacheHolds` says that the rows of a cache are right for the file. [CacheJoin](../verification/aeneas/CacheJoin.lean)
+  derives it from what the parser records, link after link, and from two assumptions: `CacheAnswers` about the code of the cache, and
+  `OneFile` about files. `ScanHolds` says the same of the scan of an
   archive. [ArchiveRows](../verification/aeneas/ArchiveRows.lean) proves it for rows that come from a scan of the same symbols.
 - [GroupShards](../verification/aeneas/GroupShards.lean): `by_shard` lists the section groups of each
   shard in the order of the file.

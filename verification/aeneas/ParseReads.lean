@@ -546,12 +546,13 @@ theorem contents_inside {u : Parsed τ} {b : ByteArray} {f : FileInfo} (reads : 
   rw [same_.kind] at null stored
   omega
 
-/-- What a run of the parser shows about an object that the reference reads. -/
-theorem object_run (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (gnu : options.lld = false)
+/-- What a run of the parser shows about an object that the reference reads, with what it gives to a relink cache. -/
+theorem object_stores (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (gnu : options.lld = false)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
     ∃ hs scan t, ObjectOf d hs scan t a ∧ RelocsOf par storage nm d scan t a ∧
       ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals a.gsym_meta ∧
-        GroupsOf storage d scan t keys lookup a o record ct ∧ Asked options o.headers t lookup := by
+        GroupsOf storage d scan t keys lookup a o record ct ∧ Asked options o.headers t lookup ∧
+          Handed options o.headers t lookup a.gsym_meta record ct := by
   obtain ⟨head,chosen,inside⟩ := header_of ok
   have tables := LinkObjects.tables ok
   have start := head.start
@@ -582,6 +583,15 @@ theorem object_run (layouts : Layouts σ) {par storage options} {nm : Str} {d : 
         rw [rs.size]
         rw [bytes_size] at fits
         omega) run
+
+/-- What a run of the parser shows about an object that the reference reads. -/
+theorem object_run (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (gnu : options.lld = false)
+    (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
+    ∃ hs scan t, ObjectOf d hs scan t a ∧ RelocsOf par storage nm d scan t a ∧
+      ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals a.gsym_meta ∧
+        GroupsOf storage d scan t keys lookup a o record ct ∧ Asked options o.headers t lookup := by
+  obtain ⟨hs,scan,t,ob,relocs,keys,lookup,o,record,ct,metas,g,looked,_⟩ := object_stores layouts gnu run ok
+  exact ⟨hs,scan,t,ob,relocs,keys,lookup,o,record,ct,metas,g,looked⟩
 
 /-- Bald reads the sections, symbols and names of an x86-64 object as the
 reference does, for any options except lld's. -/

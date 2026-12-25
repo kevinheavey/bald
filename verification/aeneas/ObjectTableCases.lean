@@ -42,12 +42,15 @@ def EarlyLocal : List (Option Bool) :=
 
 open bald_input_parse_groups
 
-/-- Nothing arbitrary that a case needs is more than a zero. -/
+/-- Nothing arbitrary that a case needs is more than a zero. The cache notes a record exactly if it has two globals and one signature. -/
 instance : Calls Unit := by
-  constructor <;> intros <;>
+  constructor <;>
     first
-    | exact ok 0#u32
-    | exact fail .undef
+    | exact fun _ (r : bald_input_cache_store.ParsedFileRecord) => ok (if r.meta.len = 2#usize ∧ r.sig.len = 1#usize then some () else none)
+    | (intros
+       first
+       | exact ok 0#u32
+       | exact fail .undef)
 
 def group (shard : Std.U8) : bald_input_types.ComdatGroup := ⟨0#u64,.from [] (by simp),0#u32,shard,true⟩
 
@@ -307,5 +310,15 @@ def LinkedStrings : Option Nat :=
 def KeptTable : Option Nat :=
   let table : bald_elf64_view.SectionHeader := ⟨⟨Array.make 64#usize ((List.range 64).map fun i => if i = 4 then 2#u8 else 0#u8)⟩⟩
   (value (bald_input_scan.Tables.note ⟨none,none⟩ 3#usize table)).bind fun p => p.2.symbols.map (·.1.val)
+
+/-- The parser gives the cache the hashes of the globals and those of the groups, each in its place. -/
+def RecordedRows : Option Bool :=
+  let row : bald_input_facts.member.GsymMeta := ⟨0#u32,0#u32,0#u64,0#u64⟩
+  let bytes := (Std.Array.empty Std.U8).to_slice
+  (value (record_tables (σ := Unit) () (some ⟨false,toStr "a.o",0#u64,1#u32⟩)
+    ⟨bytes,⟨Std.Array.repeat 16#usize 0#u8,1#u16,62#u16,1#u32,0#u64,0#u64,0#u64,0#u32,64#u16,0#u16,0#u16,64#u16,0#u16,0#u16⟩,(Std.Array.empty _).to_slice,bytes⟩
+    { symbols := (Std.Array.empty _).to_slice, strtab := bytes, shndx_ext := (Std.Array.empty _).to_slice, first_global := 0#usize,
+      symbol_features := 0#u16, has_merge_symbol := false, has_large_common := false, renamed_references := false, versioned_globals := false } ⟨none,0#u64⟩
+    ⟨(Array.make 2#usize [row,row]).to_slice,(Array.make 1#usize [row]).to_slice,(Std.Array.empty _).to_slice⟩)).map (·.isSome)
 
 end ObjectTableCases
