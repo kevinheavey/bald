@@ -227,13 +227,13 @@ impl<'proof> State<'proof> {
 
     /// The slot of an object's that holds `rva`: one reaching over it, else
     /// an empty one at it (an empty section and the next share an address).
-    pub fn slot_of<'a>(&self, detail: &'a ObjectDetail, rva: u64) -> Option<&'a SectionState> {
-        let start = |s: &SectionState| self.outputs[s.out as usize].rva + s.off;
-        let sections = &detail.sections;
-        sections
-            .iter()
-            .find(|s| (start(s)..start(s) + s.capacity).contains(&rva))
-            .or_else(|| sections.iter().find(|s| s.capacity == 0 && start(s) == rva))
+    pub fn slot_of<'a>(&'a self, detail: &'a ObjectDetail, rva: u64) -> Option<&'a SectionState> {
+        self.slots(detail).at(rva)
+    }
+
+    /// `slot_of` for many addresses.
+    pub fn slots<'a>(&'a self, detail: &'a ObjectDetail) -> bald_pe_incr_model::slots::Slots<'a> {
+        bald_pe_incr_model::slots::Slots::new(&self.outputs, &detail.sections)
     }
 
     pub fn arm64(&self) -> bool {
