@@ -236,6 +236,7 @@ def damages(data, program):
         names = table[u("<H", data, 62)[0]][4]
         return [(data[names+s[0]:names+s[0]+20], s[3], s[5]) for s in table]
 
+    change("type of the file", "<H", 16, 5-u("<H", data, 16)[0])
     if entry:
         change("entry point", "<Q", 24, entry+1)
         change("instruction", "B", near(entry), data[near(entry)] ^ 1)

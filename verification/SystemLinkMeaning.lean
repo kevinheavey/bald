@@ -1077,7 +1077,7 @@ def directory : Bool :=
   let o := c.options
   let text := fun (s : String) => (s.toUTF8.push 0).toList.map UInt8.toNat
   let paths := fun new => if o.runpaths.isEmpty || o.newTags != new then [] else [some (letters (":".intercalate o.runpaths))]
-  c.view.kind == (if o.kind == .exec then 2 else 3) &&
+  c.view.kind == o.fileType ((c.view.segments.filter (·.kind == 1)).map (·.vaddr)) &&
   -- A command that names no loader gets one that exists. If there is nothing to load, a program at a fixed address needs none.
   (c.view.interp == o.interp.map text || o.interp == some nominalLoader && c.view.interp == some (text "/lib64/ld-linux-x86-64.so.2") ||
     c.view.interp.isNone && c.link.source.libraries.isEmpty && (o.kind == .exec || o.interp == some nominalLoader)) &&
