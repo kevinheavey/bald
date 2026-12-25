@@ -1,4 +1,5 @@
 import DsoReturns
+import DsoIntact
 import DsoVersym
 import DsoVerdef
 import LibraryStage
