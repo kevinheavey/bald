@@ -325,7 +325,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     rw [(read _ _ _).2] at e
     obtain ⟨u,made,e⟩ := then_ok e
     exact ih e (plain_based h made)
-  | level l _ ih => intro s t e h; rw [read_level l] at e; exact ih e h
+  | level number _ ih => intro s t e h; rw [read_level number] at e; exact ih e h
   | plugin _ ih => intro s t e h; rw [read_plugin] at e; exact ih e (note h _)
   | hint _ _ ih => intro s t e h; rw [read_hint] at e; exact ih e (note h _)
 
