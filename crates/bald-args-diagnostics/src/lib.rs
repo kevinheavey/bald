@@ -210,6 +210,18 @@ impl Diagnostics {
         self.emit::<false, false>(what, WarningDependency::Unknown);
     }
 
+    /// Keep what a compiler this link ran has printed itself, for a relink
+    /// that need not run it to print again as it was.
+    #[cold]
+    pub fn retain_printed(&self, text: &str) {
+        self.retained.with(|retained| {
+            if let Some(messages) = retained.as_mut() {
+                let text = format!("{PRINTED}{text}");
+                messages.push(RetainedDiagnostic { text, dependency: WarningDependency::Unknown });
+            }
+        });
+    }
+
     pub fn replay_warning(&self, text: &str) {
         self.replay(text, WarningDependency::Unknown);
     }
@@ -219,6 +231,8 @@ impl Diagnostics {
             self.emit::<false, false>(format_args!("{text}"), dependency);
         } else if let Some(text) = text.strip_prefix(BFD_WARNING) {
             self.bfd_warning(format_args!("{text}"), dependency);
+        } else if let Some(text) = text.strip_prefix(PRINTED) {
+            let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), text.as_bytes());
         } else {
             self.warn_with_dependency(format_args!("{text}"), dependency);
         }
@@ -589,6 +603,7 @@ pub fn report_duplicate(warnings: Option<&Diagnostics>, errors: &mut Vec<Resolve
 // Stored only inside the existing private warning envelope, never a disk path.
 const RECOVERED_ERROR: &str = "\0bald-recovered-error\0";
 const BFD_WARNING: &str = "\0bald-bfd-warning\0";
+const PRINTED: &str = "\0bald-printed\0";
 
 #[cfg(test)]
 mod tests {

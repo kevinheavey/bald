@@ -41,7 +41,9 @@ pub fn append<'d>(
     defined: impl Fn(&[u8]) -> bool,
 ) -> Result<(), String> {
     let object = CoffObject::parse(name.clone(), body).map_err(|_| "a member to pull in does not parse")?;
-    if has_directives(&object) && !bald_pe_incr_namespace::order_independent_with(&object, archives) {
+    if bald_pe_incr_refs::policy::directs(&object, false)
+        && !bald_pe_incr_namespace::order_independent_with(&object, archives)
+    {
         return Err(format!("{name} would be pulled in with directives"));
     }
     if !bald_pe_incr_namespace::order_independent_with(&object, archives) {
@@ -57,7 +59,7 @@ pub fn append<'d>(
     let digest = bald_pe_write_plan::coff_content_digest(&object);
     owners.push(fresh_owner(name, digest, ObjectOrigin::ArchiveMember));
     // Its directives, if any, compared by a later patch of it.
-    if has_directives(&object) {
+    if bald_pe_incr_refs::policy::directs(&object, false) {
         let owner = owners.last_mut().expect("just pushed");
         owner.has_directives = true;
         owner.invariants = bald_pe_incr_refs::policy::invariants_digest(&object);
@@ -109,13 +111,15 @@ pub fn moves_member(state: &State, (earliest, linked): (usize, usize), body: &[u
         symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
             && symbol.section_number == 0
             && symbol.value == 0
-            && matches!(
-                state.resolve(object.symbol_name(symbol)),
-                Some(bald_pe_incr_model::Resolved::Defined { rva, .. })
-                    if state.owner_of(rva).is_some_and(|o| {
-                        (earliest..linked).contains(&o) && state.objects[o].is_member()
-                    })
-            )
+            && {
+                let key = name_key(object.symbol_name(symbol));
+                let owner = match state.resolve_key(key) {
+                    Some(Resolved::Defined { rva, .. }) => state.owner_of(rva),
+                    Some(_) => None,
+                    None => state.collected.as_ref().and_then(|table| table.get(key)).map(|row| row.owner as usize),
+                };
+                owner.is_some_and(|o| (earliest..linked).contains(&o) && state.objects[o].is_member())
+            }
     })
 }
 
@@ -280,11 +284,17 @@ fn add_unresolved(
                     return None;
                 }
                 let key = name_key(object.symbol_name(symbol));
-                let unresolved = state.resolve_key(key).is_none() || state.weak_default(key);
+                let unresolved = state.resolve_key(key).is_none() && !collected(state, key) || state.weak_default(key);
                 (unresolved && !defined.contains(&key) && !importable(key)).then_some(key)
             })
         }),
     );
+}
+
+/// Whether the image has the object that defines a name, but not the
+/// definition, which section GC left out.
+fn collected(state: &State, key: u128) -> bool {
+    state.collected.as_ref().is_some_and(|table| table.get(key).is_some())
 }
 
 /// The rounds of `pull_all`. Each looks up only what the last one's members
@@ -423,6 +433,11 @@ pub fn new_references(
                 // A weak external's default is `needed`'s to handle. A name whose
                 // first definer in the archives is an import member pulls only
                 // that member (`shadowed` passes it by), never an object.
+                // Section GC comes after the selection: a definition it left
+                // out was found in the same way.
+                if collected(state, key) {
+                    return Some(key);
+                }
                 if state.resolve_key(key).is_none() || state.weak_default(key) || importable(key) {
                     return None;
                 }
@@ -510,14 +525,6 @@ pub fn shadowed(
     None
 }
 
-/// Whether a member to pull in has directives a patch cannot follow.
-fn has_directives(object: &CoffObject<'_>) -> bool {
-    (0..object.sections.len()).any(|si| {
-        object.section_name_at(si) == b".drectve"
-            && !object.section_data(&object.sections[si]).iter().all(|b| b.is_ascii_whitespace() || *b == 0)
-    })
-}
-
 /// Add rustc's new codegen-unit objects to the patch: loose ones among the
 /// `changed` inputs (those `added` names, when the build says which it
 /// added), and the units a rebuilt archive among them gained that the
@@ -552,25 +559,4 @@ pub fn new_units<'n>(
     for name in fresh {
         state.objects.push(fresh_owner(name, ObjectState::UNRECORDED, ObjectOrigin::ArchiveMember));
     }
-}
-
-/// Each `given_up` name's first definer among the changed `objects`, in one
-/// pass: searching the objects per name took ruff's repartitioned units
-/// 1.8 s each attempt.
-pub fn definers(objects: &[(usize, CoffObject<'_>)], given_up: &FxHashMap<u128, Pinned>) -> FxHashMap<u128, usize> {
-    let mut definers = FxHashMap::default();
-    if given_up.is_empty() {
-        return definers;
-    }
-    for (index, object) in objects {
-        for s in &object.symbols {
-            if s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0 {
-                let key = name_key(object.symbol_name(s));
-                if given_up.contains_key(&key) {
-                    definers.entry(key).or_insert(*index);
-                }
-            }
-        }
-    }
-    definers
 }

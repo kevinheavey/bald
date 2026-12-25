@@ -72,8 +72,9 @@ pub fn patch<D: AsRef<[u8]>>(
         let index = state.objects.iter().position(|o| &o.name == name)?;
         let (object, digest) = parsed.remove(name)?;
         // Only the general patch rewrites exports (`bald_pe_incr_export_patch`).
-        let recorded = state.exports.as_deref().map_or(&[][..], |e| e.of(index as u32));
-        if bald_pe_incr_export_state::export_values(&object).ne(recorded.iter().map(Vec::as_slice)) {
+        let (recorded, automatic) =
+            state.exports.as_deref().map_or((&[][..], false), |e| (e.of(index as u32), e.automatic));
+        if bald_pe_incr_export_state::export_values(&object, automatic).ne(recorded.iter().map(Vec::as_slice)) {
             return None;
         }
         let roles = bald_pe_comdat::comdat_info(&object).ok()?;

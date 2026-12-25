@@ -113,6 +113,19 @@ pub fn keeps_linker_names(state: &State<'_>, objects: &[(usize, bald_coff::CoffO
     keeps_lto(state, objects)
 }
 
+/// Refuse to lay out GNU import members that are merged into another output,
+/// which would lose their order of header, members and tail.
+pub fn keeps_merged_imports(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)]) -> Result<(), String> {
+    let idata = |(_, o): &(usize, bald_coff::CoffObject<'_>)| {
+        (0..o.sections.len())
+            .any(|si| o.section_name_at(si).starts_with(b".idata$") && o.sections[si].size_of_raw_data != 0)
+    };
+    if state.merges.iter().any(|(name, _)| name == b".idata") && objects.iter().any(idata) {
+        return Err("it would move GNU import members merged into another section".into());
+    }
+    Ok(())
+}
+
 /// Whether no name that `objects` define or import by its `__imp_` pointer
 /// comes to be both: a full link loads the import, whose own definition of
 /// the name is a duplicate.

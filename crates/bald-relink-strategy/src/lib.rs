@@ -140,7 +140,8 @@ impl<'link> Strategy<'link> {
             // The compact proof belongs to a disowned primary cache.
             // Without that primary, bald_relink_null::prefer cannot select
             // the proof. Skip its input ledger and required output digest.
-            strategy.first_records = args.common.inputs.len() >= 129 && cache.read().loaded().is_some();
+            strategy.first_records =
+                format == InputFormat::Elf && args.common.inputs.len() >= 129 && cache.read().loaded().is_some();
             if args.common.stats {
                 let _ = writeln!(
                     std::io::stderr(),
@@ -476,11 +477,13 @@ impl<'link> Strategy<'link> {
     }
 }
 
-/// Whether an ELF link, or a MinGW one that keeps DWARF, takes Bald's defaults for the cache and its place, and
-/// does not ask for `--incremental`.
+/// Whether a link takes Bald's defaults for the cache and its place, and does not ask for `--incremental`: an ELF
+/// link, a MinGW one that keeps DWARF, or a PE link that takes the layout and still removes unused code. That one is
+/// rustc's, or like one: its first image stays as small as a plain link's. Other PE links prepare at once.
 fn unasked(args: &Args<'_>, format: InputFormat) -> bool {
-    let mingw = default_mingw(args, format) && args.elf.linking.incremental;
-    (cfg!(unix) && format == InputFormat::Elf || mingw)
+    let collects = format == InputFormat::Coff && args.pe.lld_link && args.elf.layout.gc_sections;
+    let skips = (default_mingw(args, format) || collects) && args.elf.linking.incremental;
+    (cfg!(unix) && format == InputFormat::Elf || skips)
         && !(args.elf.linking.incremental && args.elf.linking.incremental_requested)
         && (args.elf.linking.incremental_requested || bald_env::default_incremental())
         && !args.common.relocatable

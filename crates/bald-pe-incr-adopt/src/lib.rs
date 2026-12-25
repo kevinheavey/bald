@@ -1,7 +1,7 @@
 //! Names a patch moves between its own objects, which only they use.
 use bald_coff::CoffObject;
 use bald_pe_incr_model::Pinned;
-use bald_pe_incr_state::state::State;
+use bald_pe_incr_state::state::{State, name_key};
 use rustc_hash::FxHashMap;
 
 /// Hand each name in `free` (`bald_pe_incr_pull::given_up`) to the changed
@@ -15,7 +15,7 @@ use rustc_hash::FxHashMap;
 /// declines.
 pub fn adopt(state: &mut State, objects: &[(usize, CoffObject<'_>)], free: bald_pe_incr_pull::Free) {
     let pins: FxHashMap<u128, Pinned> = free.iter().map(|(_, pin)| (pin.key, pin.clone())).collect();
-    let definers = bald_pe_incr_pull::definers(objects, &pins);
+    let definers = definers(objects, &pins);
     for (old, pin) in free.into_iter().filter(|(_, pin)| definers.contains_key(&pin.key)) {
         let (key, new) = (pin.key, definers[&pin.key]);
         // An archive member's names decide which members a full link pulls
@@ -33,4 +33,25 @@ pub fn adopt(state: &mut State, objects: &[(usize, CoffObject<'_>)], free: bald_
             state.moved.insert(key, pin);
         }
     }
+}
+
+/// Each `given_up` name's first definer among the changed `objects`, in one
+/// pass: searching the objects per name took ruff's repartitioned units
+/// 1.8 s each attempt.
+pub fn definers(objects: &[(usize, CoffObject<'_>)], given_up: &FxHashMap<u128, Pinned>) -> FxHashMap<u128, usize> {
+    let mut definers = FxHashMap::default();
+    if given_up.is_empty() {
+        return definers;
+    }
+    for (index, object) in objects {
+        for s in &object.symbols {
+            if s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0 {
+                let key = name_key(object.symbol_name(s));
+                if given_up.contains_key(&key) {
+                    definers.entry(key).or_insert(*index);
+                }
+            }
+        }
+    }
+    definers
 }

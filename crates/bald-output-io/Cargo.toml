@@ -28,7 +28,6 @@ tempfile.workspace = true
 rayon.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-memmap2.workspace = true
 rayon.workspace = true
 bald-output-windows-map.workspace = true
 bald-output-unmap.workspace = true

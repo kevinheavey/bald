@@ -5,6 +5,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
 use bald_coff_types::PdataRecord;
 use bald_input_cache_format::{Generation, PeRevision};
+use bald_pe_incr_collected::Collected;
 use bald_pe_incr_container::STATE_MAGIC as MAGIC;
 use bald_pe_incr_memo::Memo;
 use bald_pe_incr_model::{FIXED_RUN, ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
@@ -145,6 +146,8 @@ pub struct State<'a> {
     /// object's since their objects stopped providing them, each with the
     /// object found to provide it.
     pub stand_ins: Vec<(u128, u32)>,
+    /// The definitions section GC left out, in a link that collects.
+    pub collected: Option<Collected<'a>>,
     /// Sorted: (object, name key) for each weak alias an object gave a
     /// name the full link still resolved to another object, an archive
     /// member. A patch may keep these as they are.
@@ -521,6 +524,7 @@ impl<'proof> State<'proof> {
         }
         blob(&mut fixed, self.guard.as_ref().map_or(&[], |guard| guard.proof.bytes()));
         blob(&mut fixed, self.ordered.as_ref().map_or(&[], |g| g.proof.bytes()));
+        blob(&mut fixed, self.collected.as_ref().map_or(&[], |table| table.base()));
         // Last in the fixed part: a full link's agreement, which patches keep.
         if let Some(pairs) = &self.fail_if_mismatch {
             put(&mut fixed, pairs.len());
@@ -656,6 +660,7 @@ impl<'proof> State<'proof> {
             out.extend_from_slice(&key.to_le_bytes());
             out.extend_from_slice(&object.to_le_bytes());
         }
+        Collected::write_edits(self.collected.as_ref(), out);
         blob(out, &self.code.encode());
         bald_pe_incr_symbol_policy::write_shapes(out, &self.symtab_policy, &self.symbol_shapes);
         bald_pe_incr_ordered_state::Groups::encode_option(self.ordered.as_deref(), out);
@@ -732,12 +737,13 @@ impl<'proof> State<'proof> {
         }
         let mut guid_imports = bald_pe_guid::codec::read(&mut fixed)?;
         let exporters = read_exporters(&mut fixed)?;
-        let content_comdats = (0..fixed.count::<16>()?)
-            .map(|_| Some(u128::from_le_bytes(fixed.array::<16>()?)))
-            .collect::<Option<Vec<u128>>>()
-            .filter(|keys| keys.is_sorted())?;
+        let content_comdats = fixed.list::<16, _>(|c| Some(u128::from_le_bytes(c.array()?)))?;
+        if !content_comdats.is_sorted() {
+            return None;
+        }
         let guard_seed = fixed.blob()?;
         let ordered_seed = fixed.blob()?;
+        let collected = fixed.blob()?;
         // Absent from states recorded before it: they admit no pair.
         let fail_if_mismatch = if fixed.is_done() {
             None
@@ -798,10 +804,7 @@ impl<'proof> State<'proof> {
         let new_names = bald_pe_incr_export_state::NewNames::decode(&mut c)?;
         let keeps_dwarf = c.num()? != 0;
         let exports = bald_pe_incr_export_state::Exports::decode_option(&mut c)?.map(Box::new);
-        let mut shadowed = Vec::new();
-        for _ in 0..c.count::<16>()? {
-            shadowed.push(u128::from_le_bytes(c.array::<16>()?));
-        }
+        let shadowed = c.list::<16, _>(|c| Some(u128::from_le_bytes(c.array()?)))?;
         let added = Added::from_sorted(read_names(&mut c)?);
         let (mut referenced, mut undefined) = (Vec::new(), Vec::new());
         for _ in 0..c.count::<20>()? {
@@ -896,15 +899,10 @@ impl<'proof> State<'proof> {
         for _ in 0..c.count::<2>()? {
             merges.push((c.blob()?.to_vec(), u32::try_from(c.num()?).ok()?));
         }
-        let mut groups = Vec::new();
-        for _ in 0..c.count::<8>()? {
-            groups.push(c.blob()?.to_vec());
-        }
+        let groups = c.list::<8, _>(|c| Some(c.blob()?.to_vec()))?;
         let suffix_runs = bald_pe_incr_suffix_order::read(&mut c)?;
-        let mut stand_ins = Vec::new();
-        for _ in 0..c.count::<20>()? {
-            stand_ins.push((u128::from_le_bytes(c.array::<16>()?), u32::from_le_bytes(c.array::<4>()?)));
-        }
+        let stand_ins = c.list::<20, _>(|c| Some((u128::from_le_bytes(c.array()?), u32::from_le_bytes(c.array()?))))?;
+        let collected = Collected::parse(collected, &mut c, objects.len())?;
         let code = bald_pe_incr_refs::CodeReferences::decode(c.blob()?)?;
         let symbol_shapes = bald_pe_incr_symbol_policy::read_shapes(&mut c, &mut symtab_policy, objects.len())?;
         let ordered = bald_pe_incr_ordered_state::Groups::decode_option(ordered_seed, &mut c, objects.len())?;
@@ -982,6 +980,7 @@ impl<'proof> State<'proof> {
             rest_at: rest_at + prefix,
             rest_capacity: bytes.len() - rest_at,
             stand_ins,
+            collected,
             kept_aliases,
             weak_defaults,
             missing_entry,

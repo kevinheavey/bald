@@ -27,9 +27,11 @@ use pdb::{image_equal, pdb_equal, pdb_summary, places, same_records};
 use source::{DELAYED, LIBRARIES};
 
 const GNU_FLAGS: &[&str] = &["--gc-sections", "--strip-all", "--disable-dynamicbase"];
-const FLAGS: &[&str] = &["/debug:full", "/opt:ref", "/guard:cf", "/merge:.pdata=.rdata", "/dynamicbase:no"];
+const FLAGS: &[&str] =
+    &["/debug:full", "/opt:ref", "/guard:cf", "/merge:.pdata=.rdata", "/dynamicbase:no", "/opt:ref,noicf"];
 /// ARM64 images may not be fixed. Nothing runs them here, so they may be DLLs.
-const ARM64_FLAGS: &[&str] = &["/debug:full", "/opt:ref", "/guard:cf", "/merge:.pdata=.rdata", "/dll"];
+const ARM64_FLAGS: &[&str] =
+    &["/debug:full", "/opt:ref", "/guard:cf", "/merge:.pdata=.rdata", "/dll", "/opt:ref,noicf"];
 
 struct Target {
     name: &'static str,
@@ -188,7 +190,9 @@ impl Pe {
     /// checker compare them with their inputs, all do, to compare the images by.
     fn debug(&self, spec: &Spec) -> bool {
         let judged = self.run || self.checker.is_some();
-        self.target.gnu.is_none() && (!judged || spec.flags(self.link_flags()).contains(&"/debug:full"))
+        // Only beside /debug does /opt:ref,noicf leave a link to patch.
+        let asked = |flags: &[&str]| flags.contains(&"/debug:full") || flags.contains(&"/opt:ref,noicf");
+        self.target.gnu.is_none() && (!judged || asked(&spec.flags(self.link_flags())))
     }
 
     /// What the linker is given besides how to report.
@@ -441,9 +445,10 @@ impl Format for Pe {
             return bytes.map(|()| Same::Bytes);
         }
         // The scratch link's records, and (in `run`) the same behaviour.
+        let collects = spec.flags(self.link_flags()).contains(&"/opt:ref,noicf");
         if live.extension().is_some_and(|e| e == "pdb") && available("llvm-pdbutil") {
             let (a, b) = (pdb_summary(live)?, pdb_summary(scratch)?);
-            same_records(&a, &b).map_err(|e| format!("{}: {e}", live.display()))?;
+            same_records(&a, &b, collects).map_err(|e| format!("{}: {e}", live.display()))?;
         }
         if live.extension().is_some_and(|e| e == "exe") {
             let (a, b) = (exported_names(live)?, exported_names(scratch)?);
@@ -457,7 +462,7 @@ impl Format for Pe {
             if self.debug(spec) && available("llvm-pdbutil") {
                 let image = |path: &Path| Image::read(path, places(&path.with_extension("pdb"))?);
                 let mut inputs = Inputs::new(spec.hub.parent().unwrap());
-                same_meaning(&image(live)?, &image(scratch)?, &mut inputs)
+                same_meaning(&image(live)?, &image(scratch)?, &mut inputs, collects)
                     .map_err(|e| format!("{}: {e}", live.display()))?;
             }
         }
@@ -623,14 +628,14 @@ fn comparison_by_parts_sees_a_misdirected_call() {
     checked(&mut link, 60).unwrap();
     let read = |image: &str| Image::read(&path(image), places(&path("a.pdb")).unwrap()).unwrap();
     let mut bytes = std::fs::read(path("a.exe")).unwrap();
-    same_meaning(&read("a.exe"), &read("a.exe"), &mut Inputs::new(dir.path())).unwrap();
+    same_meaning(&read("a.exe"), &read("a.exe"), &mut Inputs::new(dir.path()), false).unwrap();
     // The one `bl`, to `f`: aim it one instruction on.
     let call = bytes.as_chunks::<4>().0.iter().position(|word| word[3] >> 2 == 0x25).unwrap() * 4;
     let word = u32::from_le_bytes(bytes[call..call + 4].try_into().unwrap());
     let aimed = word & 0xfc00_0000 | (word + 1) & 0x03ff_ffff;
     bytes[call..call + 4].copy_from_slice(&aimed.to_le_bytes());
     std::fs::write(path("b.exe"), bytes).unwrap();
-    same_meaning(&read("b.exe"), &read("a.exe"), &mut Inputs::new(dir.path())).unwrap_err();
+    same_meaning(&read("b.exe"), &read("a.exe"), &mut Inputs::new(dir.path()), false).unwrap_err();
 }
 
 const SCENARIO: &[Edit] = &[

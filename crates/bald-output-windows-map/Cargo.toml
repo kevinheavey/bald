@@ -11,7 +11,10 @@ rust-version.workspace = true
 [target.'cfg(windows)'.dependencies]
 bald-par.workspace = true
 windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
     "Win32_Storage_FileSystem",
+    "Win32_System_Memory",
     "Wdk_System_SystemServices",
     "Win32_System_SystemInformation",
 ] }
