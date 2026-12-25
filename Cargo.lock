@@ -165,7 +165,7 @@ dependencies = [
 
 [[package]]
 name = "bald-aarch64-memtag"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -1240,7 +1240,7 @@ dependencies = [
 
 [[package]]
 name = "bald-arm-exidx-elide"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "bald-elf-arm",
  "bald-elf-types",
@@ -2353,7 +2353,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-collect"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2375,7 +2375,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-convert"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-eh-frame-rewrite",
@@ -2419,7 +2419,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-plan"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-binary-read",
@@ -2437,7 +2437,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-policy"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3034,7 +3034,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-extraction-dependencies"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-input-types",
@@ -10249,7 +10249,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-insert-projection"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-layout-builtin-segments",
@@ -10291,7 +10291,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-mbind"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -10337,7 +10337,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-options"
-version = "28.0.0"
+version = "29.0.0"
 dependencies = [
  "bald-aarch64-errata-types",
  "bald-args-common",
@@ -10382,7 +10382,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-partial-sections"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-types",
@@ -10628,7 +10628,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-empty"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gnu-section-policy",
@@ -10645,7 +10645,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-flags"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gnu-section-policy",
@@ -11105,7 +11105,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-types"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "bald-eh-frame-policy",
  "bald-eh-frame-rewrite",
@@ -20260,7 +20260,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-collected"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-cache-codec",
 ]

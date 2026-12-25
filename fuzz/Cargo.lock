@@ -52,7 +52,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-aarch64-memtag"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -1573,7 +1573,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-policy"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3536,7 +3536,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-empty"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gnu-section-policy",
@@ -3583,7 +3583,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-types"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "bald-eh-frame-policy",
  "bald-eh-frame-rewrite",
