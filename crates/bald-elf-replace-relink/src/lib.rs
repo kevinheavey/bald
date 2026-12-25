@@ -127,6 +127,8 @@ pub struct Attempt<'a> {
     ignores_undefined: bool,
     inputs: &'a [bald_args_common::Input<'a>],
     exports: Option<std::sync::Arc<exports::Policy>>,
+    /// The archives of `--exclude-libs`.
+    excluded: &'a [String],
     /// The link's version script, which makes the names it does not keep
     /// global local.
     script: Option<std::sync::Arc<bald_version_script::VersionScript>>,
@@ -353,6 +355,7 @@ fn attempt<'cmd>(
                 || !elf.linking.ignore_unresolved.is_empty()),
         inputs: &args.common.inputs,
         exports,
+        excluded: &elf.dynamic.exclude_libs,
         script,
         provided: elf
             .dynamic
@@ -500,6 +503,7 @@ fn place(
     });
     let eager = bald_elf_replace_demand_order::positions(attempt.inputs);
     bald_elf_replace_demand::archive::note_order(attempt.inputs, &attempt.assigned);
+    let directly = |key: &str| eager.contains_key(&bald_elf_replace_old::stable(key));
     let reach = if attempt.gc.enabled() {
         parsed.kept = bald_elf_replace_kept::Kept::read_with_empty(snapshot).map(std::sync::Arc::new);
         bald_elf_replace_reach::Reach::read(cache_path, &loaded.generation)
@@ -750,6 +754,7 @@ fn place(
         if attempt.lld {
             bald_elf_replace_ctf::unchanged(&parsed.elf, loaded, changed)?;
         }
+        exports::crossing(&parsed, changed, (attempt.lld, attempt.excluded, &directly))?;
         if attempt.localizes {
             let objects = changed.iter().map(|c| &c.object);
             bald_elf_replace_localized::assigned(par, &parsed, objects, &attempt.assigned)?;

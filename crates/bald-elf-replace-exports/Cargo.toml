@@ -14,6 +14,7 @@ bald-elf-replace.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-symtab.workspace = true
 bald-elf-types.workspace = true
+bald-input-origin.workspace = true
 bald-par.workspace = true
 bald-version-script.workspace = true
 rustc-hash.workspace = true

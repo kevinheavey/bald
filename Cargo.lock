@@ -4380,6 +4380,7 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-symtab",
  "bald-elf-types",
+ "bald-input-origin",
  "bald-par",
  "bald-version-script",
  "rustc-hash",

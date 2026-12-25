@@ -620,3 +620,41 @@ fn a_new_reference_takes_a_library_that_an_earlier_script_names() {
         }
     }
 }
+
+/// `--exclude-libs` hides what an archive defines. A function that moves into the archive is exported no more, and one
+/// that moves out of it is.
+#[test]
+fn a_function_that_moves_into_an_excluded_archive_is_exported_no_more() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    bald_as(dir, "ld.lld");
+    compile(
+        dir,
+        "main.c",
+        "#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <stdio.h>\nint kept(int), moves(int);\n\
+         int main(void) { printf(\"%d %d\\n\", kept(0) + moves(1), dlsym(RTLD_DEFAULT, \"moves\") != 0); }\n",
+    );
+    let bin = format!("-B{}", dir.display());
+    let moves = "int moves(int a) { return a; }\n";
+    let kept = "int kept(int a) { return a; }\n";
+    for linker in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
+        for (own, member, expected) in [(moves, "", "1 1\n"), ("", moves, "1 0\n"), (moves, "", "1 1\n")] {
+            compile(dir, "own.c", &format!("int own;\n{own}"));
+            compile(dir, "member.c", &format!("{kept}{member}"));
+            let _ = std::fs::remove_file(dir.join("libreg.a"));
+            assert!(
+                Command::new("ar").current_dir(dir).args(["rcs", "libreg.a", "member.o"]).status().unwrap().success()
+            );
+            for (out, more) in [("fresh", &[][..]), (&linker[1..], &["-Wl,--incremental"])] {
+                let objects = ["main.o", "own.o", "libreg.a", "-ldl"];
+                let options = ["-pie", "-rdynamic", "-Wl,--exclude-libs=ALL", &bin, linker];
+                let output = gcc(dir, &[&options[..], &objects, more, &["-o", out]].concat());
+                assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                let output = Command::new(dir.join(out)).output().unwrap();
+                assert_eq!(String::from_utf8(output.stdout).unwrap(), expected, "{linker}: {out}");
+            }
+        }
+    }
+}
