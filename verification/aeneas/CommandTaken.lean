@@ -773,6 +773,7 @@ def letter (a : Str) : Option String :=
   else if (lit "-P").val.isPrefixOf a.val then some "-P"
   else if (lit "-F").val.isPrefixOf a.val then some "-F"
   else if (lit "-R").val.isPrefixOf a.val then some "-R"
+  else if (lit "-I").val.isPrefixOf a.val then some "-I"
   else if completes a || (once a).isSome then none
   else if (lit "-e").val.isPrefixOf a.val then some "-e"
   else if (lit "-u").val.isPrefixOf a.val then some "-u"
@@ -788,12 +789,12 @@ theorem length_eq (a : Str) : core.str.Str.len a = ok (Slice.len a) ∧ ((Slice.
   simp [Slice.len]
 
 theorem short_eq (a : Str) : bald_args_plain.letters.short a = ok ((letter a).map lit) := by
-  have words : ∀ w ∈ ["-L","-l","-library","-lto-O","-large-address-aware","-m","-z","-y","-P","-F","-R","-e","-u"], str w = lit w :=
-    fun n m => str_lit ((by decide +kernel : ∀ n ∈ ["-L","-l","-library","-lto-O","-large-address-aware","-m","-z","-y","-P","-F","-R","-e","-u"],
+  have words : ∀ w ∈ ["-L","-l","-library","-lto-O","-large-address-aware","-m","-z","-y","-P","-F","-R","-I","-e","-u"], str w = lit w :=
+    fun n m => str_lit ((by decide +kernel : ∀ n ∈ ["-L","-l","-library","-lto-O","-large-address-aware","-m","-z","-y","-P","-F","-R","-I","-e","-u"],
       n.toByteArray.size ≤ 64) n m)
   simp only [List.forall_mem_cons] at words
-  obtain ⟨w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,w13,_⟩ := words
-  simp only [bald_args_plain.letters.short,letter,(length_eq a).1,(length_eq a).2,toStr_str,w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,w13,starts_text,longer_eq,contains_eq,bind_ok,
+  obtain ⟨w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,w13,w14,_⟩ := words
+  simp only [bald_args_plain.letters.short,letter,(length_eq a).1,(length_eq a).2,toStr_str,w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,w13,w14,starts_text,longer_eq,contains_eq,bind_ok,
     List.any_cons,List.any_nil,Bool.or_false,ite_or,apply_ite (Option.map lit),apply_ite ok,Option.map_some,Option.map_none]
   cases completes a <;> cases (once a).isSome <;> rfl
 
@@ -910,7 +911,7 @@ theorem no_double {a : Str} {w : String} (t : Text a w) (h : w ∉ doubles.map (
   (pick_text short_doubles t).trans (lookup_none h)
 
 /-- What the proofs need to know about a long name that has its value after `=`. -/
-def pairing (w : String) : Bool := fits w && ["-m","-z","-y","-P","-F","-R"].all (apart · (w ++ "=")) && 3 ≤ (lit w).val.length
+def pairing (w : String) : Bool := fits w && ["-m","-z","-y","-P","-F","-R","-I"].all (apart · (w ++ "=")) && 3 ≤ (lit w).val.length
 
 /-- The name that Bald's tables have for this one. -/
 def tabled (w : String) : String := (doubles.lookup w).getD w
@@ -921,7 +922,7 @@ theorem glue_long {a : Str} {w x : String} (fit : pairing w = true) (small : w.t
   simp only [pairing,Bool.and_eq_true,decide_eq_true_eq] at fit
   obtain ⟨⟨fit,m⟩,long⟩ := fit
   simp only [List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true] at m
-  obtain ⟨m,kz,ky,kP,kF,kR⟩ := m
+  obtain ⟨m,kz,ky,kP,kF,kR,kI⟩ := m
   obtain ⟨v,first,cutting,tv,e⟩ := long_word fit t
   obtain ⟨f1,f2⟩ := equal_free w x
   refine ⟨fun _ => listed_none t first f1 c,no_double t f2,v,?_,tv⟩
@@ -936,7 +937,7 @@ theorem glue_long {a : Str} {w x : String} (fit : pairing w = true) (small : w.t
       exact Bool.eq_false_iff.mpr no
   have none_ : letter a = none := by
     unfold letter
-    simp only [front m,front kz,front ky,front kP,front kF,front kR,front kL,front kl,cutting,Option.isSome_some,Bool.or_true,
+    simp only [front m,front kz,front ky,front kP,front kF,front kR,front kI,front kL,front kl,cutting,Option.isSome_some,Bool.or_true,
       Bool.false_eq_true,↓reduceIte,ite_self]
   unfold split
   rw [none_,cutting]
@@ -1034,7 +1035,7 @@ theorem glue_short {a : Str} {w x : String} (m : w ∈ glueing) (some_ : x ≠ "
       exact Option.map_eq_none_iff.mp cutting
   simp only [glueing,letters,List.cons_append,List.nil_append,List.mem_cons,List.not_mem_nil,or_false] at m
   unfold letter
-  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [size,own,↓reduceIte]
   · have none_ : (["-library","-lto-O","-large-address-aware"].any fun n => (lit n).val.isPrefixOf a.val) = false := by
       have short_ : ∀ n ∈ ["-library","-lto-O","-large-address-aware"], n.toByteArray.size ≤ 64 := by decide +kernel
@@ -1047,14 +1048,15 @@ theorem glue_short {a : Str} {w x : String} (m : w ∈ glueing) (some_ : x ≠ "
   · obtain ⟨k1,k2⟩ := open_ (.inl rfl)
     simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),
       miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),
-      miss (n := "-F") (by decide +kernel),miss (n := "-R") (by decide +kernel),k1,k2,own,Option.isSome_none,Bool.or_self,Bool.false_eq_true,↓reduceIte]
+      miss (n := "-F") (by decide +kernel),miss (n := "-R") (by decide +kernel),miss (n := "-I") (by decide +kernel),k1,k2,own,Option.isSome_none,Bool.or_self,Bool.false_eq_true,↓reduceIte]
   · obtain ⟨k1,k2⟩ := open_ (.inr rfl)
     simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),
       miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),
-      miss (n := "-F") (by decide +kernel),miss (n := "-R") (by decide +kernel),
+      miss (n := "-F") (by decide +kernel),miss (n := "-R") (by decide +kernel),miss (n := "-I") (by decide +kernel),
       miss (n := "-e") (by decide +kernel),k1,k2,own,Option.isSome_none,Bool.or_self,Bool.false_eq_true,↓reduceIte]
   · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
   · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
+  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),miss (n := "-F") (by decide +kernel),miss (n := "-R") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
   · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
   · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
   · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),miss (n := "-F") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
