@@ -31,6 +31,7 @@ It reaches 1,530 lines of code and 496 of comments, static programs included.
 - [ShortLibraryProofs](../verification/ShortLibraryProofs.lean): both descriptions read the same names and versions from a library of the link (`library_same`). The Lean linker goes by the section
   headers and the short description by the dynamic section, so `Directed` says that these agree.
 - [ShortMarksProofs](../verification/ShortMarksProofs.lean): the Lean linker takes a name for one that has to exist exactly if a symbol of an object, the command or a library says so.
+- [ShortOfferProofs](../verification/ShortOfferProofs.lean): a library defines the same names for a link in both descriptions, and asks for the same ones (`library_offers`, `library_asks`).
 
 Still open are the step from these names to the symbols of the objects, the exported names as a whole, copies, and the step from there to `runs`.
 
