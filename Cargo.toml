@@ -140,7 +140,7 @@ bald-binary-read = { path = "crates/bald-binary-read", version = "1.4.0" }
 bald-binary-write = { path = "crates/bald-binary-write", version = "1.0.0" }
 bald-bitcode-blob = { path = "crates/bald-bitcode-blob", version = "1.0.0" }
 bald-branch-chain = { path = "crates/bald-branch-chain", version = "10.0.0" }
-bald-bucket-sort = { path = "crates/bald-bucket-sort", version = "5.1.0" }
+bald-bucket-sort = { path = "crates/bald-bucket-sort", version = "5.2.0" }
 bald-build-id-ledger = { path = "crates/bald-build-id-ledger", version = "3.0.0" }
 bald-build-runtime = { path = "crates/bald-build-runtime", version = "2.0.0" }
 bald-bumpalloc = { path = "crates/bald-bumpalloc", version = "1.0.0" }
