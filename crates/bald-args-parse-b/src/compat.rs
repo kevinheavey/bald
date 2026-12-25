@@ -25,7 +25,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "-flto-partition" | "--flto-partition" | "--fuse-ld" => {
             next(arg)?;
         }
-        s if s.starts_with("-flto")
+        // -fltox is -f ltox.
+        s if s == "-flto"
+            || s.starts_with("-flto=")
+            || s.starts_with("-flto-partition=")
             || s.starts_with("-fuse-ld=")
             => {}
         "--ctf-share-types" => ctf_sharing(next(arg)?)?,
