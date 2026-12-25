@@ -82,13 +82,13 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 /-- Bald's rows of the symbol table are those of the reference. -/
 theorem symbols_same {d : List Std.U8} {e : Ehdr} {hs : List Shdr} {f : FileInfo} {st strings : Section}
     (ours : Headers d e hs) (theirs : Tabulated (bytes d) f st strings) :
-    ∃ h, hs.filter (fun h => h.sh_type.val = 11) = [h] ∧ ∀ versions t, Found (σ := σ) d hs h versions t →
+    ∃ h, hs.filter (fun h => h.sh_type.val = 11) = [h] ∧ ∀ file versions t, Found (σ := σ) d file hs h versions t →
       f.symbols.size = t.syms.val.length ∧ ∀ i (inside : i < t.syms.val.length), Row t.strtab.val t.syms.val[i] f.symbols[i]! := by
   have secs := sections_same ours theirs
   have one := theirs.one
   rw [secs] at one
   obtain ⟨n,h,_,rfl,only_⟩ := mapped_single one
-  refine ⟨h,only_,fun versions t found => ?_⟩
+  refine ⟨h,only_,fun _ versions t found => ?_⟩
   have count := found.count
   have count : h.sh_size.val/24 = t.syms.val.length := by omega
   refine ⟨theirs.count.trans count,fun i inside => ?_⟩

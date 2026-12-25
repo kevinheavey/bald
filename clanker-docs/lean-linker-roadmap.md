@@ -2096,8 +2096,9 @@ of the translation do there what the assumptions say. It needs a computer with 6
 latter for two structures of the same size, such as the file header and a section header.
 
 **None of the theorems is empty.** [DsoWitness](../verification/aeneas/DsoWitness.lean) has a library of 392 bytes with one symbol. It is `intact` and `tidy`, the reference reads it, and in that world
-Bald's parser accepts it, both read the same (`sample_read`), and `first_definition` finds the symbol (`sample_found`). It has no `.gnu.hash`, so it doesn't show that the assumption
-`Covers` about a hash table can hold. The test shows that for real libraries.
+Bald's parser accepts it, both read the same (`sample_read`), and `first_definition` finds the symbol (`sample_found`). A second library of 488 bytes also has a `.gnu.hash`
+section. Whatever table the parser reads from it leads to its definition, in every world with the GNU hash (`tabled_covers`), and both linkers read the same from it (`tabled_read`).
+It is not proved that the parser takes this table and not the map of names, which is always allowed.
 
 **Assumed**
 - `Cells`, for code that fills memory behind a shared reference: `Records::get` returns what its closure makes, a cell holds a map or none, and

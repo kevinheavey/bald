@@ -22,7 +22,7 @@ structure Record where
 def fileRecords : List Record := [
   ⟨bald_elf_abi.Ehdr,64,EhdrOf⟩,⟨bald_elf_abi.Shdr,64,ShdrOf⟩,⟨bald_elf_abi.Phdr,56,PhdrOf⟩,⟨bald_elf_abi.Sym,24,SymOf⟩,⟨bald_elf_abi.Dyn,16,DynOf⟩,
   ⟨bald_elf_abi.Verdef,20,VerdefOf⟩,⟨bald_elf_abi.Verdaux,8,VerdauxOf⟩,⟨bald_elf_abi.Verneed,16,VerneedOf⟩,⟨bald_elf_abi.Vernaux,16,VernauxOf⟩,
-  ⟨Std.U8,1,fun _ _ => True⟩,⟨Std.U16,2,fun l x => x.val = unsigned l⟩,⟨Std.U32,4,fun l x => x.val = unsigned l⟩,⟨Std.U64,8,fun l x => x.val = unsigned l⟩]
+  ⟨Std.U8,1,fun l x => l = [x]⟩,⟨Std.U16,2,fun l x => x.val = unsigned l⟩,⟨Std.U32,4,fun l x => x.val = unsigned l⟩,⟨Std.U64,8,fun l x => x.val = unsigned l⟩]
 
 /-- No two of the types are the same. -/
 def Different : Prop := (fileRecords.map (·.type)).Nodup
@@ -90,6 +90,9 @@ def Joined {K T : Type} (f : core.ops.function.Fn T (Std.Usize × Std.Usize × S
 noncomputable def lengthOf {I : Type} (i : I) : Result Std.Usize :=
   pick fun n => ∀ h : I = core.ops.range.Range Std.Usize, n.val = (cast h i).end.val - (cast h i).start.val
 
+/-- The GNU hash of a name. -/
+def hashOf (l : List Std.U8) : Std.U32 := ⟨BitVec.ofNat 32 (l.foldl (fun h c => h * 33 + c.val) 5381)⟩
+
 noncomputable def replicateOf {T : Type} (n : Std.Usize) (x : T) : Slice T := .from (List.replicate n.val x) (by simp; scalar_tac)
 
 /-! # The world -/
@@ -123,7 +126,7 @@ noncomputable instance : Calls World := by
     | exact fun {_ _} (_ : core.iter.traits.exact_size.ExactSizeIterator _ _) i => lengthOf i
     | exact fun _ => ok 0#usize
     | exact fun _ _ => ok 0#usize
-    | exact fun _ => ok 0#u32
+    | exact fun (s : Slice Std.U8) => ok (hashOf s.val)
     | exact fun _ => ok false
     | exact fun _ _ _ => ok 0#u32
     | exact fun _ _ _ => ok ⟨[]⟩
@@ -331,7 +334,7 @@ theorem shaped : ∀ e ∈ fileRecords, 0 < e.size ∧ e.size ≤ 64 ∧ ∀ l :
   · exact ⟨by decide,by decide,fun l _ => verdaux_shape l⟩
   · exact ⟨by decide,by decide,fun l _ => verneed_shape l⟩
   · exact ⟨by decide,by decide,fun l _ => vernaux_shape l⟩
-  · exact ⟨by decide,by decide,fun _ _ => ⟨0#u8,trivial⟩⟩
+  · exact ⟨by decide,by decide,fun l h => List.length_eq_one_iff.mp h⟩
   · exact ⟨by decide,by decide,fun l h => number_shape l 2 rfl h⟩
   · exact ⟨by decide,by decide,fun l h => number_shape l 4 rfl h⟩
   · exact ⟨by decide,by decide,fun l h => number_shape l 8 rfl h⟩
@@ -450,6 +453,9 @@ theorem file_calls : FileCalls World where
   sets _ := ⟨_,rfl⟩
   features _ _ _ := ⟨_,rfl⟩
 
+/-- A cast of bytes to bytes keeps them. -/
+theorem raw_bytes : Casts World U8.Insts.BytemuckPodPod 1 fun l x => l = [x] := casts_law ⟨_,1,fun l x => l = [x]⟩ (by simp [fileRecords]) _
+
 theorem returning (different : Different) (d : List Std.U8) : Returning World d where
   calls := file_calls
   tables := {
@@ -460,7 +466,7 @@ theorem returning (different : Different) (d : List Std.U8) : Returning World d 
   file := {
     sym := casts_at different ⟨_,24,SymOf⟩ (by simp [fileRecords]) _ _ d
     dyn := casts_at different ⟨_,16,DynOf⟩ (by simp [fileRecords]) _ _ d
-    byte := casts_at different ⟨_,1,fun _ _ => True⟩ (by simp [fileRecords]) _ _ d
+    byte := casts_at different ⟨Std.U8,1,fun l x => l = [x]⟩ (by simp [fileRecords]) _ _ d
     file := casts_at different ⟨_,64,EhdrOf⟩ (by simp [fileRecords]) _ _ d
     section_ := casts_at different ⟨_,64,ShdrOf⟩ (by simp [fileRecords]) _ _ d
     program := casts_at different ⟨_,56,PhdrOf⟩ (by simp [fileRecords]) _ _ d
@@ -473,7 +479,7 @@ theorem returning (different : Different) (d : List Std.U8) : Returning World d 
     verneed := casts_at different ⟨_,16,VerneedOf⟩ (by simp [fileRecords]) _ _ d
     vernaux := casts_at different ⟨_,16,VernauxOf⟩ (by simp [fileRecords]) _ _ d
     scans := symbol_calls.scans }
-  raw := casts_law ⟨_,1,fun _ _ => True⟩ (by simp [fileRecords]) _
+  raw := ⟨raw_bytes.size,fun s t h => ⟨(raw_bytes.tried s t h).1,fun _ _ _ => trivial⟩⟩
 
 /-- **The assumptions of `claim` hold together** in this world, so they don't contradict each other, and the claim follows without them. -/
 theorem claim_holds (wide : System.Platform.numBits = 64) (different : Different) (par storage) :
