@@ -563,7 +563,9 @@ pub fn drop_empty_sections(
             }
         }
     };
-    order.retain(|&s| outsecs[s].size != 0 || named.get(s.index()).copied().unwrap_or(false) || kept(s));
+    bald_layout_segment_numbers::drop_empty(outsecs, order, |s| {
+        named.get(s.index()).copied().unwrap_or(false) || kept(s)
+    });
 }
 
 /// Check that no sections share addresses. `raw` is for GNU's binary images.
