@@ -28,9 +28,10 @@ structure Passed (q : Setting) (o : bald_layout_default_addresses.Options) (r : 
   relro : l.relro = if r.size.val = 0 then none else some ⟨r.offset,r.address,r.size⟩
   asked : q.relro = o.relro
   heads : 64 + 56 * i.headers.length ≤ a.headers
-  /-- `DynTlsRefines.segment` proves it for `tls_layout_in`. -/
-  own : a.block = TlsLayout.Mir.layout false (a.outputs.map TlsStage.view)
-  pointer : q.shared = false → ∀ t ∈ a.block, i.pointer = TlsLayout.Mir.threadPointer t
+  /-- The block and the thread pointer come from `tls_layout_in`. -/
+  thread : ∃ (placed_ : Slice TlsStage.Seg) (page : Std.U64) (none_ : Slice Std.Usize) (t : Option bald_layout_segments.bald_layout_types.TlsInfo × Std.U64),
+    a.outputs = placed_.val.map TlsStage.out ∧ none_.val = [] ∧ bald_layout_segments.tls_layout_in placed_ .X86_64 page (false,none_) = ok t ∧
+      TlsStage.Kept a t.1 ∧ (q.shared = false → i.pointer = t.2.val)
   /-- The loader chooses the address of a PIE and of a library, which start at zero. -/
   free : q.moves = true → (l.pie = true ∨ l.lld = true) ∧ ∀ g ∈ a.segments, UScalar.val (ty := .U64) g.offset = 0 → g.vaddr.val = 0
   /-- `NoteStage.gathered` proves the two parts about notes. -/
@@ -71,6 +72,9 @@ theorem claimed (total : SectionKeys.Total σ)
   refine ⟨final_,finish,ss,out,from_,fun plain threaded a l rows i q lead outputs segments ends paged heads P => ?_⟩
   obtain ⟨sited,alone,-,-,sizes,threads,covers,lodged,-,-,fenced,-,-⟩ := all_ a outputs segments ends paged heads
   obtain ⟨t₁,t₂,t₃⟩ := threads threaded
+  obtain ⟨placed_,page,no_,t,same,members,made,kept,pointed⟩ := P.thread
+  obtain ⟨block,pointer⟩ := TlsStage.header same members made (fun h => by cases h) t₁.power fun s m h => t₁.low s m h s m h
+  have own_ : a.block = _ := kept.trans block
   have some_ {x} (h : l.relro = some x) : A.relro.size.val ≠ 0 ∧ x = ⟨A.relro.offset,A.relro.address,A.relro.size⟩ ∧ o.relro = true := by
     rw [P.relro] at h
     split at h
@@ -80,7 +84,7 @@ theorem claimed (total : SectionKeys.Total σ)
       by_contra no
       exact z (none_ (by simpa using no))
   refine good P.written (q := q) (uses := uses) (before := outs.val.map staged) (lead := lead) {
-    sited, alone, threads := t₁, leading := t₂, discrete := t₃, heads := P.heads, suits := U.suits, own := P.own, pointer := P.pointer
+    sited, alone, threads := t₁, leading := t₂, discrete := t₃, heads := P.heads, suits := U.suits, own := own_, pointer := fun no x is => (pointed no).trans (pointer x (own_ ▸ is))
     free := P.free, notes := P.notes, leads := P.leads, stack := P.stack, stored := P.stored, size := P.size
     table := fun _ => ?table
     sizes := fun k x y f f' on z => ?_
