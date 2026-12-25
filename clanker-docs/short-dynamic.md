@@ -13,8 +13,20 @@ It reaches 1382 lines of code and 440 of comments, static programs included.
 - [ShortReadProofs](../verification/ShortReadProofs.lean): both descriptions read the same tags, entries for the loader and rows of names from a file.
 - [ShortHashProofs](../verification/ShortHashProofs.lean): they find the same rows for each name in both kinds of hash tables. A search in a table that the detailed one accepts stays in
   memory and ends.
+- [ShortFillProofs](../verification/ShortFillProofs.lean): the detailed description has a symbolic value for each word (`View.word`), such as "what the loader finds for row 5".
+  In every process, the word holds just that once the loader is done. Bytes that the loader doesn't write are those of the file.
+- [ShortOrderProofs](../verification/ShortOrderProofs.lean): of `Orders`, that entries don't overlap and can be written, the sizes and places of the tables, that no tag repeats, and that all hash
+  tables lead to the same rows.
 
-Still open are versions, what the loader writes into each word, and the step from there to `runs`.
+Still open are versions, the rest of `Orders`, the names that the file asks for and exports, copies, late calls, and the step from there to `runs`.
+
+The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
+
+- a function of a library that has an address in the program, if its row isn't in the hash table: pointers to it then differ between the two;
+- an entry of an unknown kind, or for a row behind the end of the table of names, if no section uses its word;
+- an empty DT_JMPREL with DT_PLTREL = DT_REL.
+
+[Stream 120](lean-linker-roadmap.md) adds conditions for them. The proofs have them as premises until then.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
 
 ## The idea
