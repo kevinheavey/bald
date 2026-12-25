@@ -468,7 +468,7 @@ RunType	layout-bin-serial	src/runs.rs	.sh_type == sh_type	.sh_type != sh_type	so
 RunClass	layout-bin-serial	src/runs.rs	same_class(section.flags, section.sh_type, flags, sh_type, false) || default_statement(name)	!same_class(section.flags, section.sh_type, flags, sh_type, false) || default_statement(name)	some [0, 1]	some [0, 0]	RunLookup	gnu_same
 MemoryFirst	layout-builtin-order	layout-default-names:src/lib.rs	None => rank * 4,	None => rank % 4,	some [1, 0]	some [0, 1]	SectionKeys	lld_key
 ThreadsLast	layout-builtin-order	src/lib.rs	return 8;	return 0;	some [0, 1]	some [1, 0]	WritableLast	written_last
-TailsLast	layout-builtin-order	src/lib.rs	let nobits = s.sh_type == SHT_NOBITS;	let nobits = s.sh_type != SHT_NOBITS;	some [0, 1]	some [1, 0]	SortLevels	by_level
+TailsLast	layout-builtin-order	src/lib.rs	let nobits = s.sh_type == SHT_NOBITS;	let nobits = s.sh_type != SHT_NOBITS;	some [0, 1]	some [1, 0]	SectionKeys	gnu_key
 LargeZeros	layout-script-order	src/rank.rs	b".lbss" => 42,	b".lbss" => 33,	some 42	some 33	RankBands	bands
 AppendAlign	layout-bin-serial	src/lib.rs	output.align.max(align.get())	output.align.min(align.get())	some (some 8, 11, 8, 1)	some (some 8, 11, 4, 1)	SectionAppend	append_exact
 AppendKind	layout-bin-serial	src/lib.rs	output.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS	output.sh_type != SHT_NOBITS && sh_type == SHT_NOBITS	some (some 8, 11, 4, 1)	some (some 8, 11, 4, 8)	SectionAppend	append_exact
