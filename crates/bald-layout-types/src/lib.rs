@@ -472,6 +472,13 @@ impl GlobalSet {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Sparse(set) => set.is_empty(),
+            Self::Dense(flags) => flags.iter().all(|&member| member == 0),
+        }
+    }
+
     pub fn iter(&self) -> Box<dyn Iterator<Item = GlobalId> + '_> {
         match self {
             Self::Sparse(set) => Box::new(set.iter().copied()),
