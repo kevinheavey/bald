@@ -57,7 +57,7 @@ pub fn prepare<'link>(
 ) -> Result<Prepared<'link>> {
     let args = opts.args;
     let profiled = opts.header.call_graph_profile_sort && bald_macho_profile_chain::present(&objects);
-    let splits_atoms = opts.icf.folds_code() || args.dead_strip || opts.order_file.is_some() || profiled;
+    let splits_atoms = opts.icf.folds_code() || opts.dead_strip || opts.order_file.is_some() || profiled;
     let total_sections = objects.iter().try_fold(0usize, |total, object| {
         u32::try_from(object.sections.len()).map_err(|e| int_context(e, "Mach-O object section count exceeds u32"))?;
         let section_bound = if splits_atoms {
@@ -101,7 +101,7 @@ pub fn prepare<'link>(
     let atom_options = atoms::AtomOptions {
         icf: opts.icf,
         flat_namespace: args.flat_namespace && dylib,
-        dead_strip: args.dead_strip,
+        dead_strip: opts.dead_strip,
         entry: (!dylib).then_some(opts.entry),
         static_executable: args.static_executable,
         init: opts.init,
@@ -221,7 +221,7 @@ pub fn prepare<'link>(
                     error_limit: opts.error_limit,
                     duplicates,
                     live: live.as_ref(),
-                    track_resolved_imports: (args.dead_strip || args.dead_strip_dylibs || args.warn_unused_dylibs)
+                    track_resolved_imports: (opts.dead_strip || args.dead_strip_dylibs || args.warn_unused_dylibs)
                         && !dylib_plan.dylibs.is_empty(),
                     max_default_common_align: opts.max_default_common_align,
                 },

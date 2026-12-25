@@ -2063,6 +2063,16 @@ on Windows 11 on Arm. It does not exercise this specific relocation case.
   Not done:
   a native `-load_hidden` member that prevails over a visible bitcode copy
   still hides the name (LTO drops the bitcode copy first).
+- A Mach-O link that bitcode takes part in strips dead code without
+  `-dead_strip`, native code included, as Apple's `ld` does (ld64.lld does
+  not). It is stripped before LTO too, so bitcode that only dead native code
+  calls is neither optimized nor compiled (`bald-macho-lto-live`). Relinks
+  follow the same rule. Bitcode counts every native name it mentions as used,
+  even from its own dead code; what it generates calls to by itself is found
+  after code generation, and LTO then runs again. `-r`, index-only and
+  `--lto-emit-llvm` links, and images that export every global, keep every
+  reference. Apple's `ld` also strips when an archive only holds bitcode
+  that no reference loads; Bald does not.
 - A Mach-O `-flat_namespace` executable references every undefined symbol of
   each flat (not `MH_TWOLEVEL`) binary dylib it links, as ld64's import atom
   does: those names load archive members and LTO keeps their definitions.

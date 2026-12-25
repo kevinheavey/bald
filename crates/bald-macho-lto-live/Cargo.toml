@@ -1,0 +1,30 @@
+[package]
+name = "bald-macho-lto-live"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-error-core.workspace = true
+bald-llvm-assembly-symbols.workspace = true
+bald-llvm-lto.workspace = true
+bald-macho-atoms.workspace = true
+bald-macho-coalesce.workspace = true
+bald-macho-ids.workspace = true
+bald-macho-input.workspace = true
+bald-macho-live.workspace = true
+bald-macho-live-state.workspace = true
+bald-macho-load-types.workspace = true
+bald-macho-lto-settings.workspace = true
+bald-par.workspace = true
+bald-symbol-pattern.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

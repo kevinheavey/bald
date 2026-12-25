@@ -12830,6 +12830,7 @@ dependencies = [
  "bald-macho-driver-paths",
  "bald-macho-input",
  "bald-macho-load-types",
+ "bald-macho-lto-live",
  "bald-macho-lto-settings",
  "bald-macho-lto-tentative",
  "bald-macho-lto-weak",
@@ -14162,6 +14163,28 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-lto-live"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-error-core",
+ "bald-llvm-assembly-symbols",
+ "bald-llvm-lto",
+ "bald-macho-atoms",
+ "bald-macho-coalesce",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-live",
+ "bald-macho-live-state",
+ "bald-macho-load-types",
+ "bald-macho-lto-settings",
+ "bald-par",
+ "bald-rayon",
+ "bald-symbol-pattern",
  "rustc-hash",
 ]
 

@@ -46,6 +46,7 @@ mod literal_section_dead_strip;
 mod literal_section_inputs;
 mod loaded_member_metadata;
 mod local_symbol_identity;
+mod lto_dead_native_code;
 mod lto_fuzzing;
 mod lto_local_weak_copy;
 mod lto_symbol_kinds;

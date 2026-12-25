@@ -408,6 +408,8 @@ pub struct LtoFacts {
 pub struct MachoOpts<'a> {
     /// Immutable command-line settings shared across alias and dead-strip passes.
     pub args: &'a bald_args_macho::MachoArgs,
+    /// `-dead_strip`, or an LTO link, which Apple's ld strips without it.
+    pub dead_strip: bool,
     pub lto_facts: &'a LtoFacts,
     /// Original hidden IR definitions still own their external names after optimization.
     pub lto_hidden_definitions: &'a FxHashSet<Vec<u8>>,
@@ -427,10 +429,8 @@ pub struct MachoOpts<'a> {
     /// `-exported_symbols_list`: when present, only these names are exported.
     /// Entries may end in `*`, which ld64 treats as a prefix wildcard.
     ///
-    /// rustc builds every proc-macro dylib with a list naming one symbol:
-    /// the plugin is loaded into a rustc that already has its own copy of
-    /// std, and exporting everything would put two definitions of the same
-    /// names in one flat namespace.
+    /// rustc gives each proc-macro dylib a list of one symbol: the rustc that
+    /// loads it has its own std, whose names a full export would define twice.
     pub exported_symbols: Option<&'a [BytePattern]>,
     /// `-unexported_symbols_list`: names forced to local, whatever else says.
     pub unexported_symbols: Option<&'a [BytePattern]>,
