@@ -20,7 +20,7 @@ Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-n
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
-`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
+`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `gc-keep-exported` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
 
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
@@ -91,9 +91,6 @@ Indexes for a faster debugger: `gdb-index` `no-gdb-index` `debug-names` `no-debu
 
 Less folding than the option allows: `ignore-data-address-equality` `ignore-function-address-equality`
 `icf-iterations`
-
-Fewer sections than the option asks for: `gc-keep-exported`. GNU ld and Bald then keep every section with a global symbol that
-other files can see. So the [equivalence claim](link-reference.md#the-stages-of-bald) leaves it out.
 
 Checks and messages of other linkers: `no-warn-mismatch` `warn-search-mismatch`
 `no-warn-search-mismatch` `warn-execstack` `no-warn-execstack` `warn-execstack-objects`
