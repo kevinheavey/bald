@@ -2131,8 +2131,8 @@ reference (`reference_equivalence`). The claim of streams 79 to 90 is its first 
 is about [the system stages](system-link.md#stages): static programs with a C library, static PIEs, PIEs, dynamic programs and shared objects.
 [The guide](link-claim.md) says what to read, what is assumed, how long both halves are and how they were tested. Nothing about Bald is proved for the second half.
 
-[The survey](../verification/link_reference_covered.py) asks which half covers a real link. Of 280 links that `gcc`, `g++`, `clang`,
-`clang++` and `rustc` made on 2026-12-24, the first half covers 35: freestanding ones of `gcc -static` and `clang -static`. The second half covers the
+[The survey](link-claim.md#which-real-links-it-is-about) asks which half covers a real link. Of 760 small links that `gcc`, `g++`, `clang`,
+`clang++` and `rustc` made on 2026-12-25, the two halves cover all. The first half takes freestanding ones of `gcc -static` and `clang -static`. The second half takes the
 others, among them all 66 with a C library.
 
 **To agree with other streams**
