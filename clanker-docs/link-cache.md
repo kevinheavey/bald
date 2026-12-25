@@ -489,6 +489,17 @@ unused, or for what the global name means:
 - When the losing code went too, the patch took the name for gone. Another file's copy could then stand under it in `.symtab`, next to the winner.
 - The link had collected the winner, and a patch laid out the losing code. That then stood in `.symtab` under the name, and a later edit that used the name called it.
 
+Files without `-ffunction-sections` have such code without any local name: all their functions share a section. The test then had constructors, libraries
+and such files too, and showed:
+
+- A patch laid out a file again that had not changed, while the link had left the winner out. The losing code got the name, and the next edit that used the name called it.
+  In a program that was refused, in a library not.
+- A section stayed, with its imports, because another definition of a name there was in use.
+- With `--icf`, code that the link had left out counted as a user, since folded code has no place either.
+- A function counted as used if an older version of an edited file had named it.
+- That fault hid another one. A patch notes what the kept sections of a file use that it lays out. If nothing used a function then and an edit of another file uses it again,
+  the note does not say what it needs, and its import could go. `live_users` now asks which sections of such files are kept too.
+
 The same test showed one more fault, without local names. The record of a full link tells a section by its index in its file. After an edit of the file, a patch still looked
 sections up there. If the index was a root in the old file, such as a note, a later patch kept an import that nothing used any more.
 

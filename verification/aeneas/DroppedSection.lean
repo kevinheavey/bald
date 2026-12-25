@@ -24,9 +24,9 @@ structure Covers (g : Facts K) (changed : Sec K → Prop) (root : Sec K → Prop
   roots : ∀ s, ¬changed s → root s → g.holds s.2.1 s.2.2 = true ∨ g.Wanted s
   /-- What a section of a changed object refers to counts as used, if that section stays. -/
   used : ∀ p s, changed p → ¬changed s → Stays root refers p → refers p s → g.Wanted s
-  /-- Going backwards from a section, the search comes to every section of an unchanged object that keeps it, also if that
-  object has a copy of its own that lost. ListedCallers.lean shows this from what the objects say. -/
-  callers : ∀ p s, ¬changed p → ¬changed s → refers p s → g.Reaches s p
+  /-- Going backwards from a section, the search comes to every section of an unchanged object that stays and keeps it, also if
+  that object has a copy of its own that lost. ListedCallers.lean shows this from what the objects say. -/
+  callers : ∀ p s, ¬changed p → ¬changed s → Stays root refers p → refers p s → g.Reaches s p
 
 /-- If the search comes to a section that is kept, it counts the first one as kept. -/
 theorem kept_back {g : Facts K} {s p : Sec K} (reach : g.Reaches s p) (kept : g.holds p.2.1 p.2.2 = true ∨ g.Kept p) :
@@ -45,7 +45,7 @@ theorem stays_kept {g : Facts K} {changed root : Sec K → Prop} {refers : Sec K
     intro same
     by_cases moved : changed p
     · exact .inr (wanted (covers.used p s moved same from_ edge))
-    · exact kept_back (covers.callers p s moved same edge) (ih moved)
+    · exact kept_back (covers.callers p s moved same from_ edge) (ih moved)
 
 variable {T Used Naming Recorded Holds F : Type} (cp : core.marker.Copy K) (eq_ : core.cmp.PartialEq K K) (refs : References T K)
   (usedFn : core.ops.function.Fn Used (Slice Std.U8) Bool) (namingFn : core.ops.function.Fn Naming (Slice Std.U8) (Slice K))
@@ -130,7 +130,7 @@ theorem reached {s : Sec Nat} (h : facts.Reaches start s) : s = start ∨ s = ca
 
 example : ¬Stays (fun _ => False) refers start := by
   have covers : Covers facts (fun _ => False) (fun _ => False) refers :=
-    ⟨fun _ _ h => h.elim,fun _ _ h => h.elim,fun p s _ _ h => by obtain ⟨rfl,rfl⟩ := h; exact .single (callers _ ▸ by simp)⟩
+    ⟨fun _ _ h => h.elim,fun _ _ h => h.elim,fun p s _ _ _ h => by obtain ⟨rfl,rfl⟩ := h; exact .single (callers _ ▸ by simp)⟩
   have own : facts.Own start := ⟨rfl,by decide⟩
   have apart : facts.Apart start := by
     have met : ∀ k, facts.Met start k → k = 0 ∨ k = 1 := by
