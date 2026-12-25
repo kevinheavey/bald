@@ -364,8 +364,8 @@ def stands (k : Key) (a : Nat) (addend : Int) (seen : Bool) : Bool :=
     else c.home (g,n) off == some a
   | .shared l i => if c.plan.function k then c.publishes k a && c.calls a k seen else c.copied l i a
   | .absolute n => a == n
-  -- An optional name that is missing is a null pointer, unless the loader can still find it.
-  | .missing => a == 0 || c.dynamic k && !c.options.static
+  -- An optional name that is missing is a null pointer. If the loader can still find it, it can have a PLT entry.
+  | .missing => a == 0 || c.dynamic k && c.publishes k a && c.calls a k seen
   | .layout _ => c.places.edge[c.label k]? == some a
 
 /-- Both ends of a table that a program without a loader finds empty. -/
@@ -1179,7 +1179,8 @@ def chain (link : Nat) : Nat → Nat → Option (List Nat)
     guard (step != 0)
     return a :: (← chain link (n+1) (a+step))
 
-/-- A loader goes through all records of versions, and through the names in each. The number of each name has a record. glibc looks for each version that the file
+/-- A loader goes through all records of versions, and through the names in each. The number of each name has a record, and only a name that the file
+defines can have one of the file's own versions. glibc looks for each version that the file
 needs, also if no name has it, unless the record says that it can be missing. It refuses packed relocations
 if the file doesn't ask for the version of glibc that knows them. Symbol 0 is the empty one, which has to be local. -/
 def versioned : Bool :=
@@ -1189,7 +1190,8 @@ def versioned : Bool :=
     | _, _ => false
   records 0x6ffffffe 0x6fffffff 12 2 8 12 && records 0x6ffffffc 0x6ffffffd 16 6 12 4 &&
     (c.view.tags.lookup 0x6ffffff0).all (fun t => (List.range c.places.count).all fun row =>
-      (c.number (t+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (c.view.versions.lookup (v % 0x8000)).isSome || (c.view.own.lookup (v % 0x8000)).isSome) &&
+      (c.number (t+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (c.view.versions.lookup (v % 0x8000)).isSome ||
+        (c.view.own.lookup (v % 0x8000)).isSome && (c.view.symbol c.bytes row).any (·.defined)) &&
     (c.view.versions.all fun (i,library,v) => (c.strings 1).contains (some library) &&
       (c.view.optional.contains i || c.link.source.libraries.any fun l => letters l.soname == library && l.versions.any (letters · == v))) &&
     ((c.view.tags.lookup 36).isNone || !(c.strings 1).contains (some (letters "libc.so.6")) ||
