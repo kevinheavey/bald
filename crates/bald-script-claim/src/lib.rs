@@ -34,9 +34,6 @@ pub trait Claim {
     fn common_home(&self, file: Source<'_>) -> Option<Place<'_>> {
         self.common_place_for(Some(file)).or_else(|| self.common_place())
     }
-    /// The same when the link itself knows which output descriptions, by
-    /// command index, are not there.
-    fn common_home_without(&self, file: Source<'_>, gone: &dyn Fn(usize) -> bool) -> Option<Place<'_>>;
 }
 
 impl Claim for Sections {
@@ -81,58 +78,92 @@ impl Claim for Sections {
         (!met.is_empty()).then_some(met)
     }
     fn common_place_for(&self, file: Option<Source<'_>>) -> Option<Place<'_>> {
-        common_place_without(self, file, &|ci| self.dropped(ci))
-    }
-    fn common_home_without(&self, file: Source<'_>, gone: &dyn Fn(usize) -> bool) -> Option<Place<'_>> {
-        common_place_without(self, Some(file), gone).or_else(|| common_place_without(self, None, gone))
+        common_place(self, &common_takers(self, &|ci| self.dropped(ci)), file)
     }
 }
 
-fn common_place_without<'s>(
-    script: &'s Sections,
-    file: Option<Source<'_>>,
-    gone: &dyn Fn(usize) -> bool,
-) -> Option<Place<'s>> {
+/// A description that common symbols can go to.
+#[derive(Clone, Copy)]
+struct CommonTaker<'s> {
+    spec: &'s InputSpec,
+    place: Place<'s>,
+    ordinary: bool,
+    /// It takes them only if no other description takes those of all files.
+    leftover: bool,
+}
+
+/// Those of a script without the output descriptions, by command index, that
+/// are `gone`.
+fn common_takers<'s>(script: &'s Sections, gone: &dyn Fn(usize) -> bool) -> Vec<CommonTaker<'s>> {
     if !script.claim_state().has_common || script.default_precedes && !script.common_before_default {
-        return None;
+        return Vec::new();
     }
-    // GNU ld puts commons that no pattern takes with the first pattern
-    // spelled `COMMON`, whatever flags that one asks for.
-    let leftover = || {
-        file.is_none()
-            && !script.lld
-            && !script.commands().iter().enumerate().any(|(ci, command)| {
-                !gone(ci)
-                    && command.input_specs().any(|spec| {
-                        spec.common && spec.file.is_any() && spec.exclude.is_empty() && spec.matches_flags(0)
-                    })
-            })
-    };
-    let leftover = &leftover;
-    let candidates = script.commands().iter().enumerate().flat_map(|(ci, command)| {
-        command.input_specs().filter_map(move |spec| {
-            if !spec.common || !file.map_or_else(|| spec.takes_other_commons(), |file| spec.matches_common_file(file)) {
-                return None;
-            }
-            let place = match command {
-                Command::Discard(_) => Place::Discard,
-                Command::Output(output)
-                    if !gone(ci)
-                        && (spec.matches_flags(script.common_flags()) || spec.common_default && leftover()) =>
-                {
-                    Place::Into { name: output.name.as_bytes(), rank: spec.rank, sort: SortKind::None, keep: spec.keep }
+    let takers = script.commands().iter().enumerate().flat_map(|(ci, command)| {
+        command.input_specs().filter(|spec| spec.common).filter_map(move |spec| {
+            let (place, leftover) = match command {
+                Command::Discard(_) => (Place::Discard, false),
+                Command::Output(output) if !gone(ci) => {
+                    let taken = spec.matches_flags(script.common_flags());
+                    if !taken && !spec.common_default {
+                        return None;
+                    }
+                    let name = output.name.as_bytes();
+                    (Place::Into { name, rank: spec.rank, sort: SortKind::None, keep: spec.keep }, !taken)
                 }
                 Command::Assign(_) | Command::Output(_) | Command::Assert(..) => return None,
             };
-            Some((!command.output().is_some_and(|output| output.overwrite), spec.rank, place))
+            let ordinary = !command.output().is_some_and(|output| output.overwrite);
+            Some(CommonTaker { spec, place, ordinary, leftover })
         })
     });
+    takers.collect()
+}
+
+/// Where the commons of `file` go, or with none those of files no description names.
+fn common_place<'s>(script: &'s Sections, takers: &[CommonTaker<'s>], file: Option<Source<'_>>) -> Option<Place<'s>> {
+    // GNU ld puts commons that no pattern takes with the first pattern
+    // spelled `COMMON`, whatever flags that one asks for.
+    let mut leftover = None;
+    let mut is_leftover = || {
+        file.is_none()
+            && !script.lld
+            && *leftover.get_or_insert_with(|| {
+                !takers.iter().any(|CommonTaker { spec, .. }| {
+                    spec.file.is_any() && spec.exclude.is_empty() && spec.matches_flags(0)
+                })
+            })
+    };
+    let candidates = takers.iter().filter(|taker| {
+        file.map_or_else(|| taker.spec.takes_other_commons(), |file| taker.spec.matches_common_file(file))
+            && (!taker.leftover || is_leftover())
+    });
     if script.classes.is_some() || script.match_source_order {
-        candidates.min_by_key(|&(ordinary, rank, _)| (ordinary, rank))
+        candidates.min_by_key(|taker| (taker.ordinary, taker.spec.rank))
     } else {
-        candidates.min_by_key(|&(ordinary, ..)| ordinary)
+        candidates.min_by_key(|taker| taker.ordinary)
     }
-    .map(|(.., place)| place)
+    .map(|taker| taker.place)
+}
+
+/// [`Claim::common_home`] for many files, when the link itself knows which
+/// output descriptions, by command index, are not there.
+pub struct CommonHomes<'s> {
+    script: &'s Sections,
+    takers: Vec<CommonTaker<'s>>,
+    /// Those of files no description names.
+    others: Option<Place<'s>>,
+}
+
+impl<'s> CommonHomes<'s> {
+    pub fn new(script: &'s Sections, gone: &dyn Fn(usize) -> bool) -> Self {
+        let takers = common_takers(script, gone);
+        let others = common_place(script, &takers, None);
+        Self { script, takers, others }
+    }
+
+    pub fn of(&self, file: Source<'_>) -> Option<Place<'s>> {
+        common_place(self.script, &self.takers, Some(file)).or(self.others)
+    }
 }
 
 /// Names some input specs could match, from the first bytes of each pattern.
