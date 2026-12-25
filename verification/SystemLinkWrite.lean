@@ -184,7 +184,7 @@ private def fileHeader (sections : Nat) : ByteArray :=
   -- Unique symbols and indirect functions are GNU extensions.
   let gnu := x.tables.rows.any fun r => r.binding == 10 || r.kind == 10
   join [⟨(f.ident ++ [if gnu || !x.plan.resolvers.isEmpty then 3 else 0]).toArray⟩,le 8 0,
-    le 2 (if x.plan.options.kind == .exec then 2 else 3),le 2 x.machine.code,le 4 1,le w x.entryPoint,le w f.header,le w sections,
+    le 2 (x.plan.options.fileType ((x.layout.segments.toList.filter (·.kind == 1)).map (·.addr))),le 2 x.machine.code,le 4 1,le w x.entryPoint,le w f.header,le w sections,
     le 4 x.flags,le 2 f.header,le 2 f.program,le 2 x.layout.segments.size,le 2 f.section_,le 2 n,le 2 (n-1)]
 
 /-- Harmless instructions of this total length. -/

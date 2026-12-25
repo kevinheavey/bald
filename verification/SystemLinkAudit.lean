@@ -640,7 +640,7 @@ instance (r : Resolved) (g : Global) : Decidable (g.honest r) := by
 structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   machine : v.machine = x.machine
   /-- Fixed programs keep their addresses, and others can move. -/
-  kind : v.kind = if x.plan.options.kind = .exec then 2 else 3
+  kind : v.kind = x.plan.options.fileType ((v.segments.filter (·.kind == 1)).map (·.vaddr))
   start : v.start = x.entryPoint
   interp : v.interp = x.plan.options.interp.map fun s => (s.toUTF8.push 0).toList.map UInt8.toNat
   /-- Different contents never share memory. -/
