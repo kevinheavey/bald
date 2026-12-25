@@ -64,8 +64,6 @@ jobs:
           disable-host-core-handler: 'false'
           packages: opam elan libgmp-dev m4 rsync zstd clang llvm-dev
       - uses: ./.github/actions/aeneas
-        with:
-          check-script: scripts/check-aeneas.sh
       - name: Compare ELF CLI decisions with Lean
         if: matrix.suite == 'cli'
         env:
@@ -114,8 +112,6 @@ jobs:
           disable-host-core-handler: 'false'
           packages: opam elan libgmp-dev m4 rsync zstd
       - uses: ./.github/actions/aeneas
-        with:
-          check-script: scripts/check-relr-aeneas.sh
       # The proofs of many crates import modules of verification/, which take minutes to
       # compile and seldom change. The crates jobs take them from the last run on main, by
       # their source and imports. This job always checks all of them from scratch.
@@ -173,8 +169,6 @@ jobs:
           disable-host-core-handler: 'false'
           packages: opam elan libgmp-dev m4 rsync zstd
       - uses: ./.github/actions/aeneas
-        with:
-          check-script: scripts/check-relr-aeneas.sh
       - name: Verify WebAssembly sections, memory layout and encoders in both overflow modes
         run: scripts/check-wasm-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly offsets, memory claims and patch recovery in both overflow modes
@@ -232,8 +226,6 @@ jobs:
           disable-host-core-handler: 'false'
           packages: opam elan libgmp-dev m4 rsync zstd
       - uses: ./.github/actions/aeneas
-        with:
-          check-script: scripts/check-relr-aeneas.sh
       # The relr job saves these.
       - name: Restore compiled modules of verification/
         uses: actions/cache/restore@v5
@@ -275,8 +267,6 @@ jobs:
           disable-host-core-handler: 'false'
           packages: opam elan libgmp-dev m4 rsync zstd
       - uses: ./.github/actions/aeneas
-        with:
-          check-script: scripts/check-relr-aeneas.sh
       - name: Verify WebAssembly archive memory width in both overflow modes
         run: scripts/check-wasm-width-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly memory limits and diagnostic order in both overflow modes
@@ -306,8 +296,6 @@ jobs:
           disable-host-core-handler: 'false'
           packages: opam elan libgmp-dev m4 rsync zstd
       - uses: ./.github/actions/aeneas
-        with:
-          check-script: scripts/check-relr-aeneas.sh
       - name: Verify WebAssembly output modes, interfaces and diagnostics in both overflow modes
         run: scripts/check-wasm-kind-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly unresolved symbols and missing exports in both overflow modes
@@ -339,8 +327,6 @@ jobs:
           disable-host-core-handler: 'false'
           packages: opam elan libgmp-dev m4 rsync zstd
       - uses: ./.github/actions/aeneas
-        with:
-          check-script: scripts/check-relr-aeneas.sh
       - name: Check WebAssembly option spelling and joined operands
         run: scripts/check-wasm-spelling-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify ELF allocation and TLS reservations in both overflow modes
@@ -376,8 +362,6 @@ jobs:
           disable-host-core-handler: 'false'
           packages: opam elan libgmp-dev m4 rsync zstd
       - uses: ./.github/actions/aeneas
-        with:
-          check-script: scripts/check-relr-aeneas.sh
       - name: Verify WebAssembly signature histories in both overflow modes
         run: scripts/check-wasm-symbols-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly compression coordinates in both overflow modes
