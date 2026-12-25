@@ -1,86 +1,14 @@
-import TraceWhole
-import TraceTableCases
+import TraceRuns
 import Batteries.Tactic.OpenPrivate
 
-/-! A link for which all assumptions of `TraceWhole.delivers` hold: an object with one function and its table for stack traces, to which Bald adds a row for
-code of its own. The file has 288 bytes: the headers, the joined table at 0xb0, the function at 0x100 and Bald's code at 0x110, all in one segment. -/
+/-! A link for which all assumptions of `TraceWhole.delivers` hold: the one of `TraceRuns`, where Bald's functions return what this needs. -/
 open Aeneas Aeneas.Std Result bald_sframe
-open TraceRead TraceTable TraceLoop TraceStage TraceWhole TraceTableCases
+open TraceRead TraceTable TraceLoop TraceStage TraceWhole TraceTableCases TraceRuns
 open SystemLink.Meaning (Case File)
 namespace TraceWitness
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 4000
-
-/-- The table of the object. Its only row has a relocation for the start of the function. -/
-def input : Slice Std.U8 := bytes (small 3#u8)
-
-/-- Bald finds this table wherever it looks. -/
-local instance (priority := high) : Calls Unit := by
-  constructor
-  case function12 => exact fun _ _ => ok (.Ok input)
-  all_goals intros; exact fail .panic
-
-def object_ : bald_input_types.ObjectFile := {object with symbols := .from [⟨0#u32,2#u8,0#u8,1#u16,0#u64,16#u64⟩] (by scalar_tac)}
-def rela : bald_elf_abi.Rela := ⟨28#u64,2#u64,0#i64⟩
-def relas : TraceKeep.Relas := .Full ⟨.from [rela] (by scalar_tac),0⟩
-def placements : Slice bald_layout_placement.Placement := .from [⟨1#u32,0#u64⟩,⟨1#u32,0#u64⟩] (by scalar_tac)
-def owner_ : bald_input_types.InputSectionId := ⟨0#u32,2#u32⟩
-
-def files : Slice bald_input_types.ObjectFile := .from [object_] (by scalar_tac)
-def fde : Fde := ⟨owner_,28#usize,48#usize,3#usize,1#u32,0#u32,0#i64⟩
-def abi : Array Std.U8 3#usize := Array.make 3#usize [3#u8,0#u8,248#u8]
-def read : Input := ⟨.V2,abi,false,false,.from [fde] (by scalar_tac)⟩
-def inputs : Slice bald_input_types.InputSectionId := .from [owner_] (by scalar_tac)
-def parsed : alloc.vec.Vec (core.result.Result Input String) := .from [.Ok read] (by scalar_tac)
-def joined : Plan := ⟨.V2,.from [fde] (by scalar_tac),.new _,abi,false,3#u64,false⟩
-def plan : Plan := {joined with synthetic := .from [own] (by scalar_tac), fre_bytes := 9#u64}
-
-/-- Bald's section is at 0x1110. -/
-def outsec : bald_layout_merge_types.OutputSection := by
-  constructor
-  case addr => exact 0x1110#u64
-  all_goals nothing
-def outsecs : Slice bald_layout_merge_types.OutputSection := .from [outsec] (by scalar_tac)
-def values : Slice (Slice bald_input_types.SymbolValue) := .from [.from [(0x1100#u64 : bald_input_types.SymbolValue)] (by scalar_tac)] (by scalar_tac)
-def flags : Slice (Slice Std.U8) := .from [bytes [0#u8]] (by scalar_tac)
-def out : alloc.vec.Vec (Std.U64 × Std.Usize) := .from [(0x1100#u64,0#usize),(0x1110#u64,1#usize)] (by scalar_tac)
-def order : Slice (Std.U64 × Std.Usize) := .from [(0x1100#u64,0#usize),(0x1110#u64,1#usize)] (by scalar_tac)
-def empty : Slice Std.U8 := bytes (List.replicate 77 0#u8)
-
-def file8 : List Std.U8 := [127#u8,69#u8,76#u8,70#u8,2#u8,1#u8,1#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,2#u8,0#u8,62#u8,0#u8,1#u8,0#u8,0#u8,0#u8,0#u8,17#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,64#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,64#u8,0#u8,56#u8,0#u8,2#u8,0#u8,64#u8,0#u8,0#u8,0#u8,0#u8,0#u8,1#u8,0#u8,0#u8,0#u8,5#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,16#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,16#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,32#u8,1#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,32#u8,1#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,16#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,84#u8,229#u8,116#u8,100#u8,4#u8,0#u8,0#u8,0#u8,176#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,176#u8,16#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,176#u8,16#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,77#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,77#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,1#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,226#u8,222#u8,2#u8,1#u8,3#u8,0#u8,248#u8,0#u8,2#u8,0#u8,0#u8,0#u8,3#u8,0#u8,0#u8,0#u8,9#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,40#u8,0#u8,0#u8,0#u8,80#u8,0#u8,0#u8,0#u8,16#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,1#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,96#u8,0#u8,0#u8,0#u8,16#u8,0#u8,0#u8,0#u8,3#u8,0#u8,0#u8,0#u8,2#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,3#u8,8#u8,0#u8,3#u8,16#u8,6#u8,3#u8,24#u8,0#u8,0#u8,0#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8,144#u8]
-
-/-- The whole file, and its table. -/
-def reader_ : Reader := ⟨bytes file8,false⟩
-def table_ : Slice Std.U8 := bytes ((file8.drop 176).take 77)
-
-/-- What Bald's functions return here. `returned` tests it. -/
-structure Runs : Prop where
-  tables : bald_sframe.tables 20#usize object_ owner_ placements ⟨input,false⟩ 2#u32 relas = ok (.Ok read)
-  join : bald_sframe.join files inputs parsed = ok (.Ok joined)
-  starts : bald_sframe.starts plan outsecs values flags = ok (.Ok out)
-  write : write_sorted 20#usize empty plan 0x10b0#u64 files order = ok (.Ok (),table_)
-
-local instance : BEq Version := ⟨fun a b => match a,b with | .V2,.V2 | .V3,.V3 => true | _,_ => false⟩
-def numbers (f : Fde) : List Int := [f.section.file.val,f.section.section.val,f.at.val,f.fres.val,f.fre_len.val,f.num_fres.val,f.sym.val,f.addend.val]
-def same (a b : Input) : Bool := a.version == b.version && a.abi.val == b.abi.val && a.frame_pointer == b.frame_pointer && a.big_endian == b.big_endian &&
-  a.fdes.val.map numbers == b.fdes.val.map numbers
-
-/-- What they do return. The compiler evaluates this, so it is a test and no proof. -/
-def returned : List Bool :=
-  [match (bald_sframe.tables 20#usize object_ owner_ placements ⟨input,false⟩ 2#u32 relas).match with
-    | .ok (.Ok r) => same r read
-    | _ => false,
-  match (bald_sframe.join files inputs parsed).match with
-    | .ok (.Ok r) => same ⟨r.version,r.abi,r.frame_pointer,r.big_endian,r.fdes⟩ read && r.synthetic.val.length == 0 && r.fre_bytes.val == 3
-    | _ => false,
-  match (bald_sframe.starts plan outsecs values flags).match with
-    | .ok (.Ok r) => r.val = out.val
-    | _ => false,
-  match (write_sorted 20#usize empty plan 0x10b0#u64 files order).match with
-    | .ok (.Ok _,t) => t.val = table_.val
-    | _ => false]
-#guard returned == [true,true,true,true]
 
 /-! ## The case of the claim -/
 
@@ -165,7 +93,7 @@ theorem kept_ (f : File) (n : Nat) : (link f).kept 0 n = decide (n = 1) := by
   · simp [h,Ne.symm h]
 
 theorem same_ (f : File) : TraceKeep.Same .x86 2 object_ placements 2#u32 objectFile 2 ((link f).kept 0) [rela] := by
-  refine ⟨rfl,fun site q kind found type_ => ?_,fun s b live => ?_⟩
+  refine ⟨rfl,fun site q kind found isType => ?_,fun s b live => ?_⟩
   · have hit : q = rela ∧ site = 28 := by
       simp only [List.find?_cons,List.find?_nil] at found
       split at found
@@ -173,18 +101,8 @@ theorem same_ (f : File) : TraceKeep.Same .x86 2 object_ placements 2#u32 object
       · cases found
     obtain ⟨rfl,rfl⟩ := hit
     refine ⟨_,rfl,?_,rfl,fun s isS => ?_⟩
-    · have type : rela.rtype = ok 2#u32 := by
-        simp [bald_elf_abi.Rela.rtype,rela,core.convert.num.TryFromU32U64.try_from,core.num.tryFromUScalar,lift,core.result.Result.expect]
-        rw [ite_eq_left (Nat.le_trans Nat.and_le_left (by scalar_tac)),bind_ok]
-        exact congrArg ok (by decide)
-      cases ok_inj (type.symm.trans type_); rfl
-    · have sym : rela.sym = ok 0#u32 := by
-        have shift : (2#u64 : Std.U64) >>> 32#i32 = ok ⟨(2#u64 : Std.U64).bv >>> 32⟩ := Straight.shr 2#u64 32#i32 (by decide)
-        simp only [bald_elf_abi.Rela.sym,rela,shift,Straight.shrU64 _ 32#i32 (by decide),show (32#i32).toNat = 32 from rfl,core.convert.num.TryFromU32U64.try_from,
-          core.num.tryFromUScalar,core.result.Result.expect,lift,bind_ok,bind_tc_ok]
-        rw [ite_eq_left (by decide),bind_ok]
-        exact congrArg ok (by decide)
-      cases ok_inj (sym.symm.trans isS); exact ⟨rfl,rfl⟩
+    · cases ok_inj (type_.symm.trans isType); rfl
+    · cases ok_inj (sym_.symm.trans isS); exact ⟨rfl,rfl⟩
   · unfold is_live bald_input_types.SymbolId.from_u32 bald_input_types.SymbolId.index bald_input_types.ObjectFile.sym_real_section at live
     obtain ⟨_,h,live⟩ := bound live
     cases ok_inj h
@@ -222,21 +140,8 @@ theorem same_ (f : File) : TraceKeep.Same .x86 2 object_ placements 2#u32 object
     show true = (link f).kept 0 1
     rw [kept_]; rfl
 
-theorem left_ : TraceKeep.Left relas [rela] := by
-  have one : ∀ (k : Nat), bald_reloc_records.iter.Iter.Insts.CoreIterTraitsIteratorIteratorRela.next (.Full ⟨.from [rela] (by scalar_tac),k⟩) =
-      ok ([rela][k]?,.Full (if k < 1 then ⟨.from [rela] (by scalar_tac),k+1⟩ else ⟨.from [rela] (by scalar_tac),k⟩)) := by
-    intro k
-    unfold bald_reloc_records.iter.Iter.Insts.CoreIterTraitsIteratorIteratorRela.next
-    dsimp only
-    rw [TraceStarts.slice_step]
-    rw [bind_ok]
-    cases k with
-    | zero => simp [core.option.Option.copied,Slice.from_val]
-    | succ k => simp [core.option.Option.copied,Slice.from_val]
-  exact .cons (one 0) (.nil (one 1))
-
-theorem took_ (runs : Runs) {f : File} : Took (link f) files owner_ (0,2) read := by
-  refine ⟨2,0,20#usize,object_,placements,2#u32,relas,input,[rela],.inl ⟨rfl,rfl,rfl⟩,?_,by decide,rfl,same_ f,left_,runs.tables⟩
+theorem took_ {f : File} : Took (link f) files owner_ (0,2) read := by
+  refine ⟨2,0,20#usize,object_,placements,2#u32,relas,input,[rela],.inl ⟨rfl,rfl,rfl⟩,?_,by decide,rfl,same_ f,left_,tables_runs⟩
   unfold dataOf
   have h1 : bald_input_types.InputSectionId.impl.file owner_ = ok 0#u32 := rfl
   have h2 : bald_input_types.InputSectionId.impl.section owner_ = ok 2#u32 := rfl
@@ -353,9 +258,9 @@ theorem functions (f : File) : Functions (link f) places_ 2 outsecs plan.synthet
       unfold ownTrace; rw [this]; rfl
     rw [s,a]
 
-theorem known (wide_ : 2^40+2^39 ≤ Std.Usize.max) (runs : Runs) {f : File} (bytes_ : f.bytes = file_) (facts_ : facts f.view = true) :
-    Known (link f) files places_ 2 0 20#usize inputs parsed joined plan outsecs values flags out order 0x10b0#u64 empty table_ reader_ 176 288 where
-  took := .cons (fun i h => by cases h; exact took_ runs) .nil
+theorem known (wide_ : 2^40+2^39 ≤ Std.Usize.max) {f : File} (bytes_ : f.bytes = file_) (facts_ : facts f.view = true) :
+    Known (link f) files places_ 2 0 20#usize inputs parsed joined plan outsecs values flags out order 0x10b0#u64 empty output_ reader_ 176 288 where
+  took := .cons (fun i h => by cases h; exact took_) .nil
   all_ := by
     intro s
     have places : SystemLink.Live.places (link f).link.source = [(0,0),(0,1),(0,2)] := by rfl
@@ -374,7 +279,7 @@ theorem known (wide_ : 2^40+2^39 ≤ Std.Usize.max) (runs : Runs) {f : File} (by
       · rw [a] at h; cases h
       · rw [b] at h; cases h
       · rfl
-  joins := runs.join
+  joins := join_runs
   shape := .inl ⟨rfl,rfl,rfl⟩
   is_version := rfl
   same_rows := rfl
@@ -411,11 +316,11 @@ theorem known (wide_ : 2^40+2^39 ≤ Std.Usize.max) (runs : Runs) {f : File} (by
     subst this
     have : outsecs.val[own.section.val]? = some outsec := rfl
     rw [this] at at_; cases at_; decide
-  starts := runs.starts
+  starts := starts_runs
   perm := .refl _
   sorted := by show [((0x1100#u64 : Std.U64),(0#usize : Std.Usize)),(0x1110#u64,1#usize)].Pairwise _; simp
   size := by decide
-  wrote := runs.write
+  wrote := write_runs
   wide := wide_
   few := by decide
   small := by decide
@@ -428,9 +333,9 @@ theorem known (wide_ : 2^40+2^39 ≤ Std.Usize.max) (runs : Runs) {f : File} (by
 
 
 /-- **The assumptions of `TraceWhole.delivers` hold together**, and so does the condition of the claim. -/
-theorem example_delivers (wide_ : 2^40+2^39 ≤ Std.Usize.max) (runs : Runs) : ∃ c : Case, c.takesPart (0,2) = true ∧ LinkReference.Equivalence.Delivers LinkReference.Equivalence.Stage.traces c := by
+theorem example_delivers (wide_ : 2^40+2^39 ≤ Std.Usize.max) : ∃ c : Case, c.takesPart (0,2) = true ∧ LinkReference.Equivalence.Delivers LinkReference.Equivalence.Stage.traces c := by
   obtain ⟨f,_,own,facts_⟩ := opens
-  have k := known wide_ runs own facts_
+  have k := known wide_ own facts_
   exact ⟨link f,((k.all_ (0,2)).mp (by simp [places_])).2,delivers k (functions f)⟩
 
 #print axioms example_delivers
