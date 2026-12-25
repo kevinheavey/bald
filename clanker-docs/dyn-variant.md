@@ -46,10 +46,10 @@ This uses the existing thunk semantics and a supplied runtime memory.
 A missing code section has no such execution claim. Aliased roles retain
 ordered overwrite semantics, with native comparisons for every partition.
 
-The x86-64 layout builder chooses split IBT. Combined IBT is available
-through the writer's layout API. The [Rust probe](../verification/dyn_variant_probe.rs)
-exercises that API including marked entries, checks 108 invalid ranges
-for unchanged output on failure and provides 720 whole buffers for Lean
+The x86-64 layout builder chooses split IBT. Bald's writer for combined IBT had no
+caller and is gone (135aa9ab4ff). The model still has that form, but nothing compares it. The
+[Rust probe](../verification/dyn_variant_probe.rs) exercises both retpolines, checks 72 invalid ranges
+for unchanged output on failure and provides 480 whole buffers for Lean
 comparison. The 16 retpoline CLI links use every omission mask in both
 binding modes. All 72 tested changes to backed sections fail.
 

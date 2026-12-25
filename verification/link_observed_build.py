@@ -19,7 +19,7 @@ OBSERVED = {"bald-link-outcome", "bald-native-runtime", "bald-elf-relink", "bald
 
 
 def graph(events, changed):
-    """Follow normal dependencies in the pinned Linux no-default-features build."""
+    """Follow normal dependencies in the pinned Linux build without default features: the version, features and dependencies of each crate."""
     # The merge scanner uses an architecture-specific SIMD dependency.
     cfg = subprocess.check_output(["rustc", "--print", "cfg"], text=True).splitlines()
     arch = next(line for line in cfg if line.startswith("target_arch="))
@@ -33,8 +33,9 @@ def graph(events, changed):
         crate = path.parent.name
         manifest = tomllib.loads(path.read_text())
         manifests[crate] = (manifest["package"]["version"], event["features"])
-        # An optional one belongs to a feature, and this build has none.
-        direct = {name for name, spec in manifest.get("dependencies", {}).items() if not (isinstance(spec, dict) and spec.get("optional"))}
+        # An optional one belongs to a feature. The build with the hooks for tests has some.
+        chosen = {need.removeprefix("dep:") for feature in event["features"] for need in manifest.get("features", {}).get(feature, []) if need.startswith("dep:")}
+        direct = {name for name, spec in manifest.get("dependencies", {}).items() if name in chosen or not (isinstance(spec, dict) and spec.get("optional"))}
         for target, table in manifest.get("target", {}).items():
             if target in (arch_target, 'cfg(target_os = "linux")', 'cfg(unix)', 'cfg(not(target_os = "macos"))'):
                 direct.update(table.get("dependencies", {}))
@@ -44,9 +45,7 @@ def graph(events, changed):
     order = {}
     for name in TopologicalSorter(deps).static_order():
         if name in deps and (name in changed or deps[name].intersection(order)):
-            if manifests[name][1]:
-                raise ValueError(f"unexpected features on {name}")
-            order[name] = (manifests[name][0], sorted(deps[name]))
+            order[name] = (*manifests[name], sorted(deps[name]))
     if not changed <= order.keys() or "bald-elf" not in order:
         raise ValueError("incomplete private build graph")
     return order
@@ -92,14 +91,14 @@ def rebuild(root, sources):
     """Use replacement source directories and reuse only unaffected Cargo libraries."""
     events = cargo_artifacts()
     order = graph(events, sources.keys())
-    external = {d.replace("-", "_") for _, deps in order.values() for d in deps if d not in order}
+    external = {d.replace("-", "_") for *_, deps in order.values() for d in deps if d not in order}
     libs, dirs = artifacts(external, consumer="bald_native_runtime", events=events)
     common = ["rustc", "--edition=2024", "-Cstrip=debuginfo", "-Cmetadata=bald_observed",
               f"-Ldependency={root}", *(f"-Ldependency={d}" for d in sorted(dirs))]
-    for crate, (version, direct) in order.items():
+    for crate, (version, features, direct) in order.items():
         name = crate.replace("-", "_")
         src = sources.get(crate, ROOT / "crates" / crate / "src")
-        flags = [*common, "--crate-name", name]
+        flags = [*common, "--crate-name", name, *(f'--cfg=feature="{f}"' for f in features)]
         for dep in direct:
             key = dep.replace("-", "_")
             flags.extend(["--extern", f"{key}={libs[key]}"])
