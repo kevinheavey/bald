@@ -119,7 +119,7 @@ theorem available_reserved {r i ps s} (mem : s ∈ Boundaries.available r i ps) 
   unfold Boundaries.available at mem
   rcases List.mem_append.mp mem with fixed | mem
   · have all : ∀ s ∈ Boundaries.names, Reserved s.name := by decide
-    exact all s fixed
+    exact all s (List.mem_filter.mp fixed).1
   rcases List.mem_append.mp mem with iplt | empty
   · unfold Boundaries.ipltSymbols at iplt
     split at iplt
@@ -162,7 +162,9 @@ private theorem absent_reserved {r : Request} {j : LinkObjects.Job} {s} (h : Sec
   split at found
   · cases found
   obtain ⟨k,_,made⟩ := List.mem_filterMap.mp (List.mem_filter.mp found).1
-  exact .inl (candidate_name made)
+  rcases SectionBounds.Absent.either made with made | ⟨_,mem⟩
+  · exact .inl (candidate_name made)
+  · exact .inl (lacking_reserved mem)
 
 private theorem resolvable {r base p loadMap} (adds : Adds r.options base.options)
     (same : base = {r with options := base.options}) (ok : Boundaries.resolveWith base loadMap = .ok p) :

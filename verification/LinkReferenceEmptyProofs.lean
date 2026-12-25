@@ -18,7 +18,7 @@ private theorem inventory {i : Input} {parts : List Part} {s : Boundaries.Symbol
     ∀ part ∈ SectionBounds.surviving i parts, LinkArrays.family part.name ≠ some z.family := by
   rcases List.mem_append.mp mem with regular | extra
   · have plain : names.all (fun x => !(marker? x).isSome) := by decide
-    have no := List.all_eq_true.mp plain s regular
+    have no := List.all_eq_true.mp plain s (List.mem_filter.mp regular).1
     simp [marker?,eq] at no
   rcases List.mem_append.mp extra with iplt | arrays
   · have kind : s.kind = .iplt r.arrayAnchor := by

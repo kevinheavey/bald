@@ -104,6 +104,7 @@ structure Understood (s : Stages σ) (files : Files) (args : List String) (d : D
   read : SameReading p.files raw
   bound : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps →
     SameFiles p.settings d raw m i ∧ Bound d raw p.files m p.binding opt i ps
+  owns : ∀ c j, d.mode = .ordinary → Named.Resolves d.request c j → Backed p.binding.Own c
   live : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps → Live d p.files opt m p.live i ps
 
 /-- What Linux and the memory allow. A path has at most 4096 bytes, and a file and each word fit into memory. An option and its value
@@ -168,6 +169,10 @@ structure BindClaim (s : Stages σ) : Prop where
   sound : ∀ files args d x xs raw m us b, Asks files args d → Readable d → Read s files args x raw us → Arguments files args x xs →
     Extracted d x raw m → Ranked d m (us.map (·.file.origin)) → s.Distinct us → SameReading us raw → Tabled s.look us raw → s.bind x us = some b →
     ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → SameFiles x d raw m i ∧ Bound d raw us m b opt i ps
+  /-- The reference places no name of its own that Bald leaves undefined, such as `__dso_handle` in GNU mode. -/
+  owns : ∀ files args d x xs raw m us b, Asks files args d → Readable d → Read s files args x raw us → Arguments files args x xs →
+    Extracted d x raw m → Ranked d m (us.map (·.file.origin)) → s.Distinct us → SameReading us raw → Tabled s.look us raw → s.bind x us = some b →
+      ∀ c j, d.mode = .ordinary → Named.Resolves d.request c j → Backed b.Own c
   refuses : ∀ files args d x xs raw m us b, Asks files args d → Readable d → Read s files args x raw us → Arguments files args x xs →
     Extracted d x raw m → Ranked d m (us.map (·.file.origin)) → s.Distinct us → SameReading us raw → Tabled s.look us raw → s.bind x us = some b →
       ∃ opt i ps, Supplied d b.Own opt ∧ Decoded d opt i ps ∧ ¬Broken.Twice i ps

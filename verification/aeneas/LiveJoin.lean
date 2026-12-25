@@ -94,7 +94,7 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
   have words : Spared.words opt = Spared.words d.request.options := by
     cases offer with
     | plain => rfl
-    | chosen => rfl
+    | chosen _ _ _ => rfl
     | supplied given => obtain ⟨_,_,rfl,_⟩ := given; rfl
   -- The names of the reference, where they come from, and that they explain its roots.
   obtain ⟨es,bounds,reasons,stems⟩ : ∃ es, Bounds d opt es ∧ (∀ start, (winners i).find (key opt.start.bytes) = some start → ∀ x,
@@ -110,7 +110,7 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
     cases offer with
     | plain => exact bare script markers
     | supplied given => obtain ⟨_,_,rfl,_⟩ := given; exact bare script markers
-    | @chosen c j mode found =>
+    | @chosen c j mode found _ =>
       have reading : d.reading = .reference := by unfold Equivalence.Demand.reading; rw [mode]
       rw [reading] at members made
       refine ⟨_,.chosen mode found,fun start win x => ⟨fun h => ?_,Named.Reason.reached found.hints⟩,.inr ?_⟩
