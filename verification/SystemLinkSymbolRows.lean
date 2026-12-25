@@ -128,16 +128,22 @@ def Numbered (t : LoadedTables) (numbers : List Nat) (i : Nat) (wanted : Option 
 /-- The condition "exports" for one definition. -/
 theorem offers_right {o : Offer} (name_ : names r.name = some o.name) (kind : o.kind < 16) (info : r.info = 16*o.binding+o.kind) (seen : r.other % 4 = o.visibility)
     (size : r.size = o.size ∨ o.loose = true ∧ r.size = 0) (value : r.value = o.value) (defined : r.place ≠ 0) (moves : o.moves = true → o.kind = 6 ∨ r.place ≠ 0xfff1)
-    (numbered : Numbered t numbers i o.tag) : t.offers o i = true := by
+    (fixed : o.fixed = true → o.kind = 6 ∨ r.place = 0xfff1) (numbered : Numbered t numbers i o.tag) : t.offers o i = true := by
   obtain ⟨sym,attr,sect,index⟩ := row_read h at_ small name_ each
   unfold LoadedTables.offers
   rw [sym,attr,sect,index]
   have high : r.info/16 = o.binding := by omega
   have low : r.info%16 = o.kind := by omega
-  have moves' : (!o.moves || o.kind == 6 || r.place != 0xfff1) = true := by
-    cases m : o.moves with
-    | false => rfl
-    | true => rcases moves m with h | h <;> simp [h]
+  have moves' : o.kind = 6 ∨ (o.moves = false ∨ ¬r.place = 0xfff1) ∧ (o.fixed = false ∨ r.place = 0xfff1) := by
+    by_cases k : o.kind = 6
+    · exact .inl k
+    refine .inr ⟨?_,?_⟩
+    · cases m : o.moves with
+      | false => exact .inl rfl
+      | true => exact .inr ((moves m).resolve_left k)
+    · cases m : o.fixed with
+      | false => exact .inl rfl
+      | true => exact .inr ((fixed m).resolve_left k)
   have size' : (r.size == o.size || o.loose && r.size == 0) = true := by
     rcases size with h | ⟨a,b⟩
     · simp [h]
@@ -152,21 +158,21 @@ theorem offers_right {o : Offer} (name_ : names r.name = some o.name) (kind : o.
       cases o_ : o.tag with
       | none => rfl
       | some v => simp [Option.filter,empty v (by simp [o_])]
-    simp [some_,tag,own,versions,high,low,seen,size',value,moves',place]
-    exact none_
+    simp [some_,tag,own,versions,high,low,seen,size',value,place]
+    exact ⟨none_,moves'⟩
   · rw [ite_eq_right bare] at numbered
     obtain ⟨n,at_n,tag_,versions,one⟩ := numbered
     have one' : (o.tag.isSome || n == 1) = true := by
       cases o_ : o.tag with
       | none => simp [one o_]
       | some _ => rfl
-    simp [some_,bare,at_n,tag_,versions,high,low,seen,size',value,moves',place]
-    simpa using one'
+    simp [some_,bare,at_n,tag_,versions,high,low,seen,size',value,place]
+    exact ⟨by simpa using one',moves'⟩
 
 /-- The condition "copied variables" for one of them. -/
 theorem copies_right {o : Copied} (name_ : names r.name = some o.name) (kind : r.info % 16 = o.kind) (size : r.size = o.size) (value : r.value = o.value)
     (defined : r.place ≠ 0) (version : t.view.versions.lookup (numbers[i]?.getD 0) = o.version) (own : tag t.view.own (numbers[i]?.getD 0) = none)
-    (plain : o.version = none → numbers = [] ∨ numbers[i]? = some 1) : t.copies o i = true := by
+    (plain : o.version = none → numbers = [] ∨ numbers[i]? = some 1) (found : t.visible i o.hidden = true) : t.copies o i = true := by
   obtain ⟨sym,attr,sect,index⟩ := row_read h at_ small name_ each
   unfold LoadedTables.copies
   rw [sym,attr,index]
@@ -178,12 +184,13 @@ theorem copies_right {o : Copied} (name_ : names r.name = some o.name) (kind : r
       rcases plain o_ with h | h
       · simp [h]
       · rw [h]; split <;> rfl
-  simp only [version,own,kind,size,value,place,one,beq_self_eq_true,Option.isNone_none,Bool.and_self,Bool.and_true]
+  simp only [found,version,own,kind,size,value,place,one,beq_self_eq_true,Option.isNone_none,Bool.and_self,Bool.and_true]
   simpa using some_
 
 /-- The condition "requests" for one of them. -/
 theorem asks_right {o : Asked} (name_ : names r.name = some o.name) (binding : r.info/16 = 2 ↔ o.optional = true) (value : r.value = o.value)
-    (undefined : r.place = 0) (version : t.view.versions.lookup (numbers[i]?.getD 0) = o.version) : t.asks o i = true := by
+    (undefined : r.place = 0) (version : t.view.versions.lookup (numbers[i]?.getD 0) = o.version) (open_ : r.info/16 = 1 ∨ r.info/16 = 2) (seen : r.other % 4 = 0)
+    (found : o.value = 0 ∨ t.visible i o.hidden = true) : t.asks o i = true := by
   obtain ⟨sym,attr,-,-⟩ := row_read h at_ small name_ each
   unfold LoadedTables.asks
   rw [sym,attr]
@@ -192,7 +199,9 @@ theorem asks_right {o : Asked} (name_ : names r.name = some o.name) (binding : r
     | true => simp [binding.mpr o_]
     | false => have : ¬r.info/16 = 2 := fun h => by simp [binding.mp h] at o_
                simp [this]
-  simp only [version,value,undefined,weak,beq_self_eq_true,Bool.and_self,Bool.and_true,bne_self_eq_false,Bool.not_false]
+  have bound : [1,2].contains (r.info/16) = true := by rcases open_ with h | h <;> rw [h] <;> rfl
+  have found' : (o.value == 0 || t.visible i o.hidden) = true := by rcases found with h | h <;> simp [h]
+  simp only [found',version,value,undefined,weak,bound,seen,beq_self_eq_true,Bool.and_self,Bool.and_true,bne_self_eq_false,Bool.not_false]
   simpa using some_
 end
 
