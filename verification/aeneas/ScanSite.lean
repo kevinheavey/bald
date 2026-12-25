@@ -161,7 +161,7 @@ theorem full_site (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b 
 theorem tls_access (self : X86) (first_ : self.options.initial_exec = none) (c : Std.U8) (s : Site) (text : X86Section) (a b : demands.Demands)
     (program : Program s.cx) (home : Home s.cx (row s.rela).symbol) (weak : weak_without_plt s text = ok false) (noted : Noted c s a b) (high : c &&& 12#u8 ≠ 0#u8)
     (small : s.shndx.val < 2^32 ∧ s.index.val < 2^32)
-    (own : ∀ n : Std.Usize, n.val = (row s.rela).symbol → Local s.cx.obj n)
+    (own : (row s.rela).code ∈ alone → ∀ n : Std.Usize, n.val = (row s.rela).symbol → Local s.cx.obj n)
     (inside : (row s.rela).offset ≤ text.bytes.val.length) (room : text.bytes.val.length + 32 ≤ Std.Usize.max)
     (single : Single (nats text.bytes) (row s.rela)) : X86.site self c s text a = ok (.Ok 0#usize,b) := by
   obtain ⟨t,si,g,f,id,vt,vs,even,run,_⟩ := full_site self c s text a b program home weak noted high small
@@ -172,7 +172,11 @@ theorem tls_access (self : X86) (first_ : self.options.initial_exec = none) (c :
     have : ∀ n ∈ accesses, ¬(n = 19 ∨ n = 20) := by decide
     exact this _ kind
   rw [run other,full_access self _ text b id program.shared even kind]
-  exact access self first_ _ text b program.shared program.wide even vt (own si vs) inside room single
+  exact access self first_ _ text b program.shared program.wide even vt (fun no => own (by
+    rw [vt] at no
+    rcases single with ⟨h,_⟩ | ⟨_,_,⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩⟩
+    · exact absurd h no
+    all_goals rw [h]; decide) si vs) inside room single
 
 /-- A call that the reference rewrites together with the next relocation consumes that one and needs nothing. -/
 theorem tls_call (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b : demands.Demands)
