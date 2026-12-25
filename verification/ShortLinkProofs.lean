@@ -194,13 +194,13 @@ theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀
   -- What the checker found.
   have cond : ∀ {n : String} {v : Bool}, (n,v) ∈ c.conditions → v = true := fun mem => found.right _ mem
   have loaded := found.alone
-  have which : c.view.kind = if o.kind == .exec then 2 else 3 := by
+  have which : c.view.kind = o.fileType ((c.view.segments.filter (·.kind == 1)).map (·.vaddr)) := by
     have := cond (n := "dynamic section") (v := c.directory) (by simp [Case.conditions])
     unfold Case.directory at this
     rw [options_] at this
     simp only [Bool.and_eq_true] at this
     exact beq_iff_eq.mp this.1.1.1
-  have kind : c.view.kind = 2 ∨ c.view.kind = 3 := by rw [which]; split <;> simp
+  have kind : c.view.kind = 2 ∨ c.view.kind = 3 := by rw [which]; unfold Options.fileType; split <;> simp
   obtain ⟨usual,alone_⟩ := usual_all found.usual
   have usual : ∀ t ∈ c.ordinary, t.2 = true := usual
   have alone_ := alone_ loaded (by rw [options_]; exact simple.strict)
@@ -406,7 +406,20 @@ theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀
       rw [number] at meets
       exact ⟨q,i,t,kind,wins,name,refers,meets⟩ }
   obtain ⟨l,choices,program_⟩ := program src def_ checked requested
-  have moves : r.moves = (c.view.kind != 2) := by rw [ask.moves,which]; cases o.kind <;> rfl
+  -- A program that can move was not fixed at an address by a script.
+  have free : o.kind.pic = true → c.view.kind ≠ 2 := by
+    intro pic
+    have := low
+    unfold Case.low at this
+    rw [show c.plan.options = c.options from rfl,options_,pic] at this
+    simp only [Bool.and_eq_true,Bool.not_true,Bool.false_or] at this
+    exact ne_of_beq_false (by simpa using this.2.1)
+  have moves : r.moves = (c.view.kind != 2) := by
+    rw [ask.moves]
+    cases e : o.kind with
+    | exec => rw [which]; unfold Options.fileType; rw [e]; rfl
+    | pie => exact (bne_iff_ne.mpr (free (by rw [e]; rfl))).symm
+    | shared => exact (bne_iff_ne.mpr (free (by rw [e]; rfl))).symm
   refine ⟨?_,single,?_⟩
   · rw [moves,← bytes]; exact still.loads
   · rw [moves,← bytes]

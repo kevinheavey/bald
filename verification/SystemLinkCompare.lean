@@ -1401,7 +1401,7 @@ private def Context.whole (c : Context) : Result Unit := do
   let names := fun (ts : List (Nat × Nat)) (tag : Nat) => (ts.filter (·.1 == tag)).map (·.2)
   let theirs := fun tag => (names c.v.tags tag).map (c.v.string c.b)
   let o := c.x.plan.options
-  require (c.v.kind == if o.kind == .exec then 2 else 3) "different kind of file"
+  require (c.v.kind == o.fileType ((c.v.segments.filter (·.kind == 1)).map (·.vaddr))) "different kind of file"
   let path := fun (s : String) => (s.toUTF8.push 0).toList.map UInt8.toNat
   -- Without a name in the command, Bald as GNU ld names one that exists, or none if there is nothing to load.
   let named := o.interp == some nominalLoader && (c.v.interp == some (path "/lib64/ld-linux-x86-64.so.2") ||
