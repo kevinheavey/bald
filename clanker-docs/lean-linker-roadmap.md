@@ -566,7 +566,8 @@ given. Stream 85 should prove the first three:
   one run, and there is no large data. Streams 83 and 85.
 - `Split`: where the names come from. For an x86-64 image with data in GNU mode, without a script, large data or an address
   that an option chose, `prepare_globals` takes all of them from `edges::stocked` (through `edges::proved`), and `EdgeStage.stocked_split` derives `Split`
-  from it. It takes as given that `prepare_globals` passes this function the sections of the image and `.bss`, and passes the end on to
+  from it. `edges::image` lists the sections of the image, and `EdgeStage.image_taken` derives `Image` from it if no option chose the address
+  of a section. Still taken as given: that `prepare_globals` passes this list and `.bss` on to `edges::stocked`, and the end to
   `end_value`; that the last initialized section is writable; and that `.bss`, if it has bytes, is the first section
   of that name, and otherwise nothing is zero-filled (`Described`). It also asks for stored data behind RELRO (`Stocked`). `Split` also covers links
   without it, but the function returns nothing for them if the last initialized section is read-only. If the file stores `.bss`,

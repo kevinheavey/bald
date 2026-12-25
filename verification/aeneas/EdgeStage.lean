@@ -1,4 +1,5 @@
 import ImageEnds
+import ImageSections
 import ImageNames
 import LoadStage
 
@@ -358,6 +359,22 @@ private theorem across {xs : List (Seen σ)} (same : List.Forall₂ Alike xs ima
     have h : n < xs.length := same.length_eq ▸ h'
     exact ⟨_,List.getElem?_eq_getElem h,pair h h'⟩
 
+/-- **`image` finds the image** that `prepare_globals` passes on. No option chose the address of a section (`kept`). -/
+theorem image_taken {outsecs : Slice (Seen σ)} {order : Slice bald_layout_symbol_range.bald_layout_merge_types.OutputSectionId} {picked : List (Seen σ)}
+    (picks : ImageSections.Picks outsecs.val order.val picked) (same : List.Forall₂ Alike picked after) (kept : ∀ s ∈ picked, s.rank ≠ 99#u16) :
+    ∃ v image, bald_layout_symbol_range.edges.image outsecs order = ok v ∧ List.Forall₂ Alike v.val image ∧ Image after image ∧
+      ∀ o ∈ image, o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) ∧ 0 < o.size.val := by
+  obtain ⟨v,run,is⟩ := ImageSections.image_exact picks
+  obtain ⟨image,both,sub,all,from_⟩ := ImageSections.rows same
+  refine ⟨v,image,run,by rw [is]; exact both,⟨sub,fun o mem one two three => all o mem fun s m r => ?_⟩,fun o mem => ?_⟩
+  · refine (ImageSections.counted_iff s).mpr ?_
+    rw [r.flags,r.kind,r.size]
+    exact ⟨one,two,three,kept s m⟩
+  · obtain ⟨s,_,r,c⟩ := from_ o mem
+    have c := (ImageSections.counted_iff s).mp c
+    rw [r.flags,r.kind,r.size] at c
+    exact ⟨c.1,c.2.1,c.2.2.1⟩
+
 /-- What `last_code` finds. An ordinary image has code. -/
 theorem code_taken {l : ImageEnds.Image σ} (same : List.Forall₂ Alike l.val image) (some_ : ∃ o ∈ image, code o) :
     ∃ k o, bald_layout_symbol_range.edges.last_code l = ok (some k) ∧ LastCode image k.val ∧ image[k.val]? = some o := by
@@ -574,6 +591,7 @@ theorem stocked_split (laid : LoadStage.Laid before after a start) (is : Image a
 #print axioms cleared
 #print axioms bss
 #print axioms edges
+#print axioms image_taken
 #print axioms code_taken
 #print axioms data_taken
 #print axioms stocked_split
