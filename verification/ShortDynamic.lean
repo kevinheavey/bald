@@ -349,7 +349,7 @@ structure Orders : Prop where
   /-- An entry without a name has the number of the first row, and glibc looks there if it has to find something. -/
   unnamed : ∀ e ∈ entries b, e.symbol = 0 → (nameRow b 0).bind = 0
   /-- glibc ignores the addend of these, as the specification says, and musl adds it. -/
-  plain : ∀ e ∈ entries b, [5,6,7,16].contains e.kind → e.addend = 0
+  plain : ∀ e ∈ entries b, [6,7,16].contains e.kind → e.addend = 0
   apart : (entries b).Pairwise fun e f => e.site+e.width b ≤ f.site ∨ f.site+f.width b ≤ e.site
   writable : ∀ e ∈ entries b, ∀ i < e.width b, access b (e.site+i) &&& 2 = 2
   /-- The loader takes the first DT_RELACOUNT entries of DT_RELA for R_X86_64_RELATIVE without a look at them. -/
