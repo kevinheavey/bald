@@ -7,6 +7,7 @@ import LayoutThread
 open Aeneas Aeneas.Std Result
 open Relr.Dynamic Relr.Dynamic.Place
 namespace LayoutImages
+open LoadStage (Out.Section)
 open LayoutStage LayoutPlaces LayoutHeaders HeaderKinds HeaderStage
 open HeaderRows (LoadRow Shares hollow step)
 open SystemLink.Stages (LayoutImage Setting LayoutRoom)
@@ -23,9 +24,9 @@ structure Written (l : bald_output_program_headers.ElfHeaderLayout) (a : BaldSta
   page : a.page = l.load_align.val
   /-- Smaller pages would let segments share one. -/
   whole : 4096 ∣ a.page
-  block : a.block = l.tls.map threadHeader
+  block : a.block = l.tls.map HeaderStage.threadHeader
   outputs : a.outputs = l.outsecs.val.map LayoutRows.out
-  places : i.places = (a.outputs.map place).toArray
+  places : i.places = (a.outputs.map LayoutPlaces.place).toArray
   finish : i.finish = a.finish
 
 theorem Written.pos (W : Written l a rows i) : 0 < a.page := by
@@ -70,7 +71,7 @@ theorem fitted (W : Written l a rows i) (A : Alone a) (S : Sited before a) {s : 
     rw [two,page]
     refine Nat.pow_dvd_pow 2 ((Nat.pow_le_pow_iff_right (by decide : 1 < 2)).mp ?_)
     rw [← two,← page]
-    unfold step
+    unfold HeaderRows.step
     rw [ite_eq_right big]
     split
     · exact Nat.le_refl _
@@ -81,7 +82,7 @@ theorem fitted (W : Written l a rows i) (A : Alone a) (S : Sited before a) {s : 
   · rename_i some_
     have sound := (S.segments (a.program (segment s)) (by unfold BaldStage.Addresses.loads; rw [W.segments]; exact List.mem_map_of_mem (List.mem_map_of_mem ms))).align
     have step_ : a.step (segment s) = step l s := by
-      unfold BaldStage.Addresses.step step
+      unfold BaldStage.Addresses.step HeaderRows.step
       rw [W.page,ite_eq_right big,ite_eq_right big,ite_eq_right (by rintro ⟨z,-⟩; exact some_ z),ite_eq_right (by rintro ⟨-,-,z,-⟩; exact some_ z)]
       rfl
     have start_ : a.start (segment s) = s.offset.val := by unfold BaldStage.Addresses.start; exact ite_eq_left some_
@@ -108,7 +109,7 @@ theorem drawn (W : Written l a rows i) (A : Alone a) (S : Sited before a) : Draw
   have start_ (some_ : s.filesz.val ≠ 0) : a.start (segment s) = s.offset.val := by unfold BaldStage.Addresses.start; exact ite_eq_left some_
   refine ⟨congrArg UScalar.val row.vaddr,congrArg UScalar.val row.filesz,congrArg UScalar.val row.memsz,congrArg UScalar.val row.flags,fun some_ => ?_,?_⟩
   · show r.p_offset.val = a.start (segment s)
-    rw [start_ some_,row.offset,ite_eq_left some_]
+    rw [start_ some_,row.offset]; exact ite_eq_left some_
   · show r.p_offset.val % 4096 = r.p_vaddr.val % 4096
     rw [← Nat.mod_mod_of_dvd _ by_,← same,Nat.mod_mod_of_dvd _ by_]
 
@@ -176,7 +177,7 @@ theorem wide (W : Written l a rows i) (A : Alone a) (S : Sited before a) (free :
   have big : l.load_align.val ≠ 1 := by
     have := W.whole; rw [W.page] at this; intro e; rw [e] at this; exact absurd (Nat.le_of_dvd (by decide) this) (by decide)
   have full : step l l.segments.val[m] = max l.load_align.val l.segments.val[m].align.val := by
-    unfold step
+    unfold HeaderRows.step
     rw [ite_eq_right big,ite_eq_right]
     rintro ⟨b,c,-⟩
     rcases free with e|e
@@ -213,7 +214,9 @@ theorem relro (W : Written l a rows i) (fence : LayoutRows.Protected l a) :
   have o := W.kinds.relro
   unfold range
   cases e : l.relro with
-  | none => rw [List.eq_nil_of_length_eq_zero (by rw [o.count,e]; rfl)]; rfl
+  | none =>
+    have none_ : of 0x6474e552 rows = [] := List.eq_nil_of_length_eq_zero (by rw [o.count,e]; rfl)
+    rw [none_]; rfl
   | some r =>
     obtain ⟨x,is⟩ := List.length_eq_one_iff.mp (o.count.trans (by rw [e]; rfl))
     obtain ⟨-,-,v,m,-⟩ := (o.each x (by rw [is]; simp)).2 r e (guarded W fence e)
@@ -246,6 +249,8 @@ structure Good (q : Setting) (uses : Nat → Use) (before : List Out.Section) (l
     (lead : List (Nat × Nat)) : Prop where
   sited : Sited before a
   alone : Alone a
+  /-- Only `.bss` grows. -/
+  sizes : ∀ (k : Nat) o o', before[k]? = some o → a.outputs[k]? = some o' → o.flags.val.testBit 1 → o.sh_type.val ≠ 8 → o'.size = o.size
   heads : 64 + 56 * i.headers.length ≤ a.headers
   suits : Suits uses before
   threads : LayoutPlaces.Threads (a.outputs.map TlsStage.view) a.loads
@@ -291,8 +296,8 @@ theorem good {q : Setting} {lead : List (Nat × Nat)} (W : Written l a rows i) (
   intro c mem
   simp only [LayoutImage.parts,List.mem_cons,List.not_mem_nil,or_false] at mem
   rcases mem with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
-  · exact kept S D
-  · exact aligned S D
+  · exact LayoutPlaces.kept S D G.sizes
+  · exact LayoutPlaces.aligned S D G.alone.level
   · exact reachable S D G.suits
   · exact mapped S D
   · exact cleared S D

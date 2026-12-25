@@ -89,7 +89,7 @@ theorem solid (S : Sited before a) (D : Drawn a i) {r : LayoutRoom} {p : Place} 
   exact ⟨k,solid_at S D at_ b⟩
 
 theorem kept (S : Sited before a) (D : Drawn a i)
-    (same : ∀ (k : Nat) o o', before[k]? = some o → a.outputs[k]? = some o' → o.sh_type.val ≠ 8 → o'.size = o.size) : i.kept (rooms uses before) = true := by
+    (same : ∀ (k : Nat) o o', before[k]? = some o → a.outputs[k]? = some o' → o.flags.val.testBit 1 → o.sh_type.val ≠ 8 → o'.size = o.size) : i.kept (rooms uses before) = true := by
   unfold LayoutImage.kept
   rw [Bool.and_eq_true,List.all_eq_true]
   refine ⟨by simp [D.places,rooms,S.same.1],fun (r,p) mem => ?_⟩
@@ -100,7 +100,7 @@ theorem kept (S : Sited before a) (D : Drawn a i)
   by_cases alloc : o.flags.val.testBit 1 = true
   · by_cases z : o.sh_type.val = 8
     · simp [alloc,z,size]
-    · simp [alloc,z,same k o o' f f' z]
+    · simp [alloc,z,same k o o' f f' alloc z]
   · simp [alloc]
 
 theorem aligned (S : Sited before a) (D : Drawn a i)

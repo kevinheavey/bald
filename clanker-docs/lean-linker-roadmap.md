@@ -2339,13 +2339,15 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 
 Their hypotheses name what is still to be joined: the linker's own sections, the sections as `arrange` leaves them, and an image without large data.
 
-**In progress** (branch `claude/stream-125-proofs`, on top of stream 85's branch, to land after it):
-- `RelroRange`: where RELRO ends. It covers every section that it should protect, and ends on a page before the first one that stays writable.
-- `LayoutPlaces` and `LayoutThread`: the other conditions about places follow from what stage 85 says of a layout (`Sited`) and from the results above. The thread-local block needs three more facts: its sections lie in one
-  LOAD, zeros come last, and the first one has the alignment of all.
+**In progress** (branch `claude/stream-125-on85`, on top of stream 85's branch, to land after it):
+- [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean)`.placed`, from the input sections of an ordinary GNU link alone: RELRO covers what only startup changes and nothing that changes later, ends on a page and lies in one writable
+  LOAD. The thread-local sections lie in one LOAD, `.tbss` comes last, none overlap, and the first has the alignment of all. Each LOAD has pages of its own and the alignment of its sections.
+- [LayoutUse](../verification/aeneas/LayoutUse.lean): Bald's test for RELRO agrees with the claim for each kind of section, in lazy links and with `-z now`.
+- [LayoutImages](../verification/aeneas/LayoutImages.lean)`.good`: with the exact headers, this gives all 17 conditions of the claim about places and headers. Its other hypotheses are what the drivers pass on: that the header writer gets
+  this layout, `tls_layout_in`, the note groups (`NoteStage.gathered`), the sections that need a header of their own, and that the first LOAD has the headers.
 
 **Next**
-- The hypotheses of these theorems for an ordinary link (`OrdinaryStage.placed`), once stage 85's branch has landed, and `.plt.got` and `.plt.sec` in the order.
+- `.plt.got` and `.plt.sec` in the order.
 - The rooms of the linker's own sections, and the sections as `arrange` leaves them, for `LayoutContents` and `LayoutKinds`.
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It rejects
   `build_load_segments` of `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without

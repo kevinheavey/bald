@@ -1870,7 +1870,7 @@ opaque = ["crate::starts_apart", "crate::script_note_contiguous"]
 models = { "bald_script_sections.Sections" = "Unit", script_note_contiguous = "fail", starts_apart = "fail" }
 cases = "NoteGroupCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step"]
-modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["inside"] }
+modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["gathered", "inside"] }
 
 [undefined-diagnose]
 labels = true

@@ -25,10 +25,10 @@ structure Ranges (s : OutputSection) : Prop where
   stored : memory s → s.flags &&& 1#u64 ≠ 0#u64 → ¬Tail s → s.rank.val ≤ 37 ∨ s.rank.val = 40 ∨ s.rank.val = 41
   zero : memory s → s.flags &&& 1#u64 ≠ 0#u64 → Tail s → s.rank.val = 34 ∨ s.rank.val = 40 ∨ s.rank.val = 42
 
-/-- What is named like an unwind table is ordinary read-only data, and nothing is named like a part of `.plt`. -/
+/-- What is named like an unwind table is ordinary read-only data, and the parts of `.plt` are code. -/
 structure Fair (s : OutputSection) : Prop where
   tables : memory s → s.flags &&& 1#u64 = 0#u64 → unwind_place false s.name ≠ ok none → s.flags &&& 4#u64 = 0#u64 ∧ 27 ≤ s.rank.val
-  parts : bald_layout_default_names.plt_parts s.name = ok none
+  parts : bald_layout_default_names.plt_parts s.name ≠ ok none → memory s ∧ s.flags &&& 1#u64 = 0#u64 ∧ s.flags &&& 4#u64 ≠ 0#u64 ∧ s.sh_type ≠ 8#u32
 
 /-- The keys of a level lie between these. -/
 def floor : Nat → Nat
@@ -166,7 +166,8 @@ theorem key_tells (total : Total σ) (s : OutputSection) (sides : Sides s) (band
         rw [(RankFits.bits s.flags.val).2.1]; simp [no]
       rw [(RankFits.bits s.flags.val).2.2.2.2.1,a,b]; decide
     -- The first part of the key is four times a rank.
-    have first : ∃ v, k.1.val = v * 4 ∧ (v = s.rank.val ∨ v = 29 ∧ unwind_place false s.name ≠ ok none) := by
+    have first (x : s.flags &&& 4#u64 = 0#u64) : ∃ v, k.1.val = v * 4 ∧ (v = s.rank.val ∨ v = 29 ∧ unwind_place false s.name ≠ ok none) := by
+      have parts : bald_layout_default_names.plt_parts s.name = ok none := by_contra fun h => (fair.parts h).2.2.1 x
       obtain ⟨o,seek,is⟩ := WritableLast.early s.name false
       have low : s.rank.val ≤ 29 := by
         by_cases x : s.flags &&& 4#u64 = 0#u64
@@ -174,7 +175,7 @@ theorem key_tells (total : Total σ) (s : OutputSection) (sides : Sides s) (band
         · have := r.code m w x; omega
       cases o with
       | none =>
-        obtain ⟨x,go,e⟩ := small (n := s.name) (r := core.convert.num.FromU32U16.from s.rank) (by rw [cast_]; omega) fair.parts
+        obtain ⟨x,go,e⟩ := small (n := s.name) (r := core.convert.num.FromU32U16.from s.rank) (by rw [cast_]; omega) parts
           (fun h => by rw [cast_] at h; omega)
         unfold key_for key at run
         simp only [alloc_flag,write_flag,lift,bind_ok,mask,tie,orph,Bool.false_eq_true,↓reduceIte,reads,seek,ite_eq_right other,uncurry,go,
@@ -183,20 +184,35 @@ theorem key_tells (total : Total σ) (s : OutputSection) (sides : Sides s) (band
       | some p =>
         obtain ⟨v,u⟩ := p
         obtain ⟨rfl,-⟩ := is v u rfl
-        obtain ⟨x,go,e⟩ := small (n := s.name) (r := 29#u32) (by decide) fair.parts (fun h => absurd h (by decide))
+        obtain ⟨x,go,e⟩ := small (n := s.name) (r := 29#u32) (by decide) parts (fun h => absurd h (by decide))
         unfold key_for key at run
         simp only [alloc_flag,write_flag,lift,bind_ok,mask,tie,orph,Bool.false_eq_true,↓reduceIte,reads,seek,ite_eq_right other,uncurry,go,
           Result.ok.injEq] at run
         exact ⟨29,by rw [← run]; exact e,.inr ⟨rfl,by rw [seek]; simp⟩⟩
-    obtain ⟨v,is,which⟩ := first
+    -- `.plt.got` and `.plt.sec` lie beside `.plt`.
+    have first_code (x : s.flags &&& 4#u64 ≠ 0#u64) : 80 ≤ k.1.val ∧ k.1.val ≤ 107 := by
+      have range := r.code m w x
+      obtain ⟨o,seek,is⟩ := WritableLast.early s.name false
+      cases o with
+      | some p => exact absurd (fair.tables m w (by rw [seek]; simp)).1 x
+      | none =>
+        obtain ⟨y,go,which⟩ := small_gnu s.name (core.convert.num.FromU32U16.from s.rank) (by rw [cast_]; omega)
+        rw [cast_] at which
+        unfold key_for key at run
+        simp only [alloc_flag,write_flag,lift,bind_ok,mask,tie,orph,Bool.false_eq_true,↓reduceIte,reads,seek,ite_eq_right other,uncurry,go,
+          Result.ok.injEq] at run
+        rw [← run]
+        show 80 ≤ y.val ∧ y.val ≤ 107
+        omega
     have below := below w
     have t : k.2.2.val < 256 := by scalar_tac
     have b : k.2.1.toNat ≤ 1 := by cases k.2.1 <;> decide
-    have nk : num k = (v * 4 * 2 + k.2.1.toNat) * 256 + k.2.2.val := by unfold num; rw [is]
     have lv : level s = if s.flags &&& 4#u64 ≠ 0#u64 then 1 else if s.rank.val ≤ 19 then 0 else 2 := by
       unfold level; rw [ite_eq_right (not_not.mpr w)]
     by_cases x : s.flags &&& 4#u64 = 0#u64
-    · have r' := r.read m w x
+    · obtain ⟨v,is,which⟩ := first x
+      have nk : num k = (v * 4 * 2 + k.2.1.toNat) * 256 + k.2.2.val := by unfold num; rw [is]
+      have r' := r.read m w x
       rw [ite_eq_right (not_not.mpr x)] at lv
       have v_ : (s.rank.val ≤ 19 → v ≤ 15) ∧ (¬ s.rank.val ≤ 19 → 27 ≤ v) := by
         rcases which with h|⟨h,h'⟩
@@ -209,9 +225,9 @@ theorem key_tells (total : Total σ) (s : OutputSection) (sides : Sides s) (band
       · rw [ite_eq_right early_] at lv
         have := v_.2 early_
         exact ⟨k,run,by rw [lv,nk]; simp only [floor]; omega,by rw [lv]; exact below,fun no => absurd w no⟩
-    · have r' := r.code m w x
+    · have r' := first_code x
+      have nk : num k = (k.1.val * 2 + k.2.1.toNat) * 256 + k.2.2.val := rfl
       rw [ite_eq_left x] at lv
-      obtain rfl : v = s.rank.val := which.elim id fun h => absurd (fair.tables m w h.2).1 x
       exact ⟨k,run,by rw [lv,nk]; simp only [floor]; omega,by rw [lv,nk]; simp only [ceiling]; omega,fun no => absurd w no⟩
   · obtain ⟨k,run,is,flag⟩ := key_pair total s (named w) w
     have t : k.2.2.val < 256 := by scalar_tac

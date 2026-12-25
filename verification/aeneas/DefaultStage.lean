@@ -391,7 +391,14 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
         have lt := (List.getElem?_eq_some_iff.mp e).1
         exact ⟨_,List.getElem?_eq_getElem (by rw [same.1,List.length_map]; exact lt)⟩
       exact ⟨o,List.mem_of_getElem? f,(same.2 _ (staged t) o (by simp [e]) f).1⟩
-  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,covers,⟨L.pages,L.extent,fun o mem live => by
+  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,covers,⟨L.pages,L.extent,fun o mem on _ => by
+      obtain ⟨t,m,l,e,-⟩ := covers.listed o mem on
+      have := near.level t m l
+      rw [show o.addr = t.addr by rw [e]; rfl,show o.align = t.align by rw [e]; rfl]
+      obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
+      obtain ⟨s,f₀⟩ : ∃ s, ss[k]? = some s := ⟨_,List.getElem?_eq_getElem (by rw [← keeps.1]; exact (List.getElem?_eq_some_iff.mp f).1)⟩
+      have pos : 0 < t.align.val := by rw [aligns_ k s t f₀ f]; exact valid_pos (R.usual.aligns s (List.mem_of_getElem? f₀))
+      rw [Nat.max_eq_right pos]; exact this,fun o mem live => by
       obtain ⟨t,m,-,-,e⟩ := covers.listed o mem live.1
       have is := e live
       rw [is] at live ⊢

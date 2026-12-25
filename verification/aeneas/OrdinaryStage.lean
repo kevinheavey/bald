@@ -78,6 +78,7 @@ theorem placed (total : SectionKeys.Total σ)
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
             Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
             Sited (outs.val.map staged) a ∧ Alone a ∧
+            (∀ (k : Nat) s o', outs.val[k]? = some s → a.outputs[k]? = some o' → s.flags.val.testBit 1 → bytes s.name ≠ str ".bss" → o'.size = s.size) ∧
             (Threaded outs ss (A.memory.val + ((ss.map LoadCosts.hang).sum + o.word.val)) →
               LayoutPlaces.Threads (a.outputs.map TlsStage.view) a.loads ∧ LayoutPlaces.Leading (a.outputs.map TlsStage.view) ∧
                 LayoutPlaces.Discrete a.outputs) ∧
@@ -292,7 +293,29 @@ theorem placed (total : SectionKeys.Total σ)
       unfold SectionLoads.perm
       rw [show SectionLoads.writable (grouped s) = SectionLoads.writable (grouped t) from w,
         show ((grouped s).flags &&& 4#u64 != 0#u64) = ((grouped t).flags &&& 4#u64 != 0#u64) from x]
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,alone,?threads,?relro,?lodged,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,alone,?sizes,?threads,?relro,?lodged,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
+  case sizes =>
+    intro k s o' f f' on name_
+    have on' : o'.flags.val.testBit 1 := by
+      obtain ⟨y,g⟩ : ∃ y, (outs'.val.map staged)[k]? = some y := ⟨_,List.getElem?_eq_getElem (by rw [← sited.same.1]; exact (List.getElem?_eq_some_iff.mp f').1)⟩
+      obtain ⟨z,h,rfl⟩ : ∃ z, outs'.val[k]? = some z ∧ staged z = y := by simpa using g
+      obtain ⟨w,h',kept⟩ := back h
+      obtain rfl := Option.some.inj (f.symm.trans h')
+      rw [(sited.same.2 k _ o' g f').1]
+      show z.flags.val.testBit 1
+      rw [kept.same]; exact on
+    obtain ⟨i,id,t,h,rfl,g,-,e⟩ := covers.at_ k o' f' on'
+    obtain ⟨x,g'⟩ : ∃ x, ss[i]? = some x := ⟨_,List.getElem?_eq_getElem (by rw [← loads.keeps.1]; exact (List.getElem?_eq_some_iff.mp g).1)⟩
+    obtain ⟨n,q,q'⟩ := fetch g'
+    obtain rfl : LoadBody.number id = n := by
+      rw [List.getElem?_map,show order.val[i]? = some id from h] at q
+      exact Option.some.inj q
+    obtain ⟨w,h',kept⟩ := back q'
+    obtain rfl := Option.some.inj (f.symm.trans h')
+    have still := loads.padded i x t g' g fun grows => name_ (by
+      have := PaddedBss.named row loads.chosen grows g'
+      rw [kept.same] at this; exact this)
+    rw [show o'.size = t.size by rw [e]; rfl,still,kept.same]
   case lodged =>
     intro relro plain some_
     obtain ⟨g,mg,i,s,s',f,f',guard,live,-,flags,lo,hi,stop⟩ := (both plain).2 some_

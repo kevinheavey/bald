@@ -194,24 +194,27 @@ theorem unwind_exact (n : Slice Std.U8) (lld : Bool) :
     | split
 
 /-- GNU ld puts `.plt.got` and `.plt.sec` beside `.plt`, whatever their flags are. -/
-theorem plt_exact (n : Slice Std.U8) : ∃ o, bald_layout_default_names.plt_parts n = ok o ∧ ∀ v, o = some v → v.val ≤ 86 := by
-  have calc_ : ∀ k : Std.U32, k.val ≤ 2 → ∃ o, (do let i ← 21#u32 * 4#u32; let j ← i + k; ok (some j)) = ok o ∧ ∀ v, o = some v → v.val ≤ 86 := by
+theorem plt_exact (n : Slice Std.U8) : ∃ o, bald_layout_default_names.plt_parts n = ok o ∧ ∀ v, o = some v → 84 ≤ v.val ∧ v.val ≤ 86 := by
+  have calc_ : ∀ k : Std.U32, k.val ≤ 2 → ∃ o, (do let i ← 21#u32 * 4#u32; let j ← i + k; ok (some j)) = ok o ∧ ∀ v, o = some v → 84 ≤ v.val ∧ v.val ≤ 86 := by
     intro k low
     obtain ⟨i,a,av⟩ := Straight.result (U32.mul_spec (x := 21#u32) (y := 4#u32) (by scalar_tac))
     obtain ⟨j,b,bv⟩ := Straight.result (U32.add_spec (x := i) (y := k) (by scalar_tac))
     exact ⟨some j,by simp [a,b],fun v h => by cases h; rw [bv,av]; simp; omega⟩
   have wrapped : ∀ k : Std.U32, k.val ≤ 2 → ∃ o, (do let i ← lift (Std.U32.wrapping_mul 21#u32 4#u32); let j ← lift (Std.U32.wrapping_add i k); ok (some j)) = ok o ∧
-      ∀ v, o = some v → v.val ≤ 86 := by
+      ∀ v, o = some v → 84 ≤ v.val ∧ v.val ≤ 86 := by
     intro k low
     refine ⟨some (Std.U32.wrapping_add (Std.U32.wrapping_mul 21#u32 4#u32) k),by simp only [lift,bind_ok],fun v h => ?_⟩
     cases h
     rw [Std.U32.wrapping_add_val_eq,Std.U32.wrapping_mul_val_eq]
-    exact (Nat.mod_le _ _).trans (Nat.add_le_add ((Nat.mod_le _ _).trans (by decide)) low)
-  have none_ : ∃ o, (ok none : Result (Option Std.U32)) = ok o ∧ ∀ v, o = some v → v.val ≤ 86 := ⟨_,rfl,fun _ h => by cases h⟩
+    have size : UScalar.size .U32 = 4294967296 := by simp [UScalar.size,U32.size,U32.numBits]
+    have a : (21#u32 : Std.U32).val = 21 := rfl
+    have b : (4#u32 : Std.U32).val = 4 := rfl
+    rw [size,a,b]; omega
+  have none_ : ∃ o, (ok none : Result (Option Std.U32)) = ok o ∧ ∀ v, o = some v → 84 ≤ v.val ∧ v.val ≤ 86 := ⟨_,rfl,fun _ h => by cases h⟩
   have test : ∀ {k : Std.Usize} (x : Array Std.U8 k) (f : Std.I32 → Result (Option Std.U32)) (_ : Slice.len n = 8#usize) (_ : k.val = 8)
-      (_ : ∀ i, ∃ o, f i = ok o ∧ ∀ v, o = some v → v.val ≤ 86),
+      (_ : ∀ i, ∃ o, f i = ok o ∧ ∀ v, o = some v → 84 ≤ v.val ∧ v.val ≤ 86),
       ∃ o, (do let s ← lift (Array.to_slice x); let i ← core.intrinsics.slice_prefix_mismatch n s 8#usize; f i) = ok o ∧
-        ∀ v, o = some v → v.val ≤ 86 := by
+        ∀ v, o = some v → 84 ≤ v.val ∧ v.val ≤ 86 := by
     intro k x f a b rest
     have a' : n.length = 8 := by have := congrArg UScalar.val a; simpa using this
     obtain ⟨i,run,_⟩ := Straight.result (core.intrinsics.slice_prefix_mismatch.spec n (Array.to_slice x) 8#usize (by simp [a']) (by simp [b]))
@@ -352,7 +355,7 @@ def Usual (s : OutputSection) : Prop := ¬ memory s ∨ zeros s → bald_layout_
 
 theorem small_gnu (n : Slice Std.U8) (r : Std.U32) (low : r.val ≤ 100) :
     ∃ v, bald_layout_default_names.small_rank n 62#u16 false r = ok v ∧
-      (v.val = r.val * 4 ∨ (r.val = 34 ∧ v.val = 148) ∨ (v.val ≤ 86 ∧ bald_layout_default_names.plt_parts n ≠ ok none)) := by
+      (v.val = r.val * 4 ∨ (r.val = 34 ∧ v.val = 148) ∨ (84 ≤ v.val ∧ v.val ≤ 86 ∧ bald_layout_default_names.plt_parts n ≠ ok none)) := by
   obtain ⟨v,run,is⟩ := Straight.result (U32.mul_spec (x := r) (y := 4#u32) (by scalar_tac))
   obtain ⟨w,run',is'⟩ := Straight.result (U32.mul_spec (x := 37#u32) (y := 4#u32) (by scalar_tac))
   obtain ⟨o,plt,small⟩ := plt_exact n
@@ -385,7 +388,7 @@ theorem small_gnu (n : Slice Std.U8) (r : Std.U32) (low : r.val ≤ 100) :
       · exact ⟨v,by simp [e],Or.inl (by simpa using is)⟩
       · exact ⟨w,by simp [e],Or.inr (Or.inl ⟨by rw [e]; rfl,by simpa using is'⟩)⟩
     · exact ⟨v,by simp [e],Or.inl (by simpa using is)⟩
-  | some x => exact ⟨x,rfl,Or.inr (Or.inr ⟨small x rfl,by rw [plt]; simp⟩)⟩
+  | some x => exact ⟨x,rfl,Or.inr (Or.inr ⟨(small x rfl).1,(small x rfl).2,by rw [plt]; simp⟩)⟩
 
 theorem gnu_key (total : Total σ) (s : OutputSection) (r : Ranked s) (ok_ : Sound s) (usual : Usual s) :
     ∃ k, key_for false s 62#u16 = ok k ∧ Major s k.1.val := by
@@ -395,7 +398,7 @@ theorem gnu_key (total : Total σ) (s : OutputSection) (r : Ranked s) (ok_ : Sou
       ∃ w, bald_layout_default_names.small_rank s.name 62#u16 false v = ok w ∧ Major s w.val := fun v low m => by
     obtain ⟨w,run,cases_⟩ := small_gnu s.name v low
     refine ⟨w,run,?_⟩
-    rcases cases_ with h | ⟨h,k⟩ | ⟨h,k⟩
+    rcases cases_ with h | ⟨h,k⟩ | ⟨-,h,k⟩
     · rw [h]; exact m
     · rw [h] at m; rw [k]
       exact ⟨fun n => absurd (m.last n) (by decide),fun _ => by decide,fun _ => by decide,fun n => absurd (m.threads n) (by decide)⟩

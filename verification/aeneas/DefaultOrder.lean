@@ -230,6 +230,21 @@ theorem aligned (secs : Slice Given.Section) (order : Slice Given.Id) (align : S
       have : ¬ s.align.val < align.val := m
       exact ⟨s,f,by omega⟩
 
+private theorem bit {f : Std.U64} {n : Nat} (m : Std.U64) (is : m.val = 2^n) : f &&& m ≠ 0#u64 ↔ f.val.testBit n = true := by
+  rw [ne_eq,UScalar.eq_equiv,UScalar.val_and,is]
+  show ¬ f.val &&& 2^n = 0 ↔ _
+  rw [Nat.and_two_pow]
+  cases f.val.testBit n <;> simp
+
+/-- What is named like a part of `.plt` is code. -/
+theorem partly {now : Bool} {s : Step.Section} (p : RankFits.Plain now s)
+    (named : bald_layout_builtin_order.bald_layout_default_names.plt_parts (OrderStage.sorted s).name ≠ ok none) :
+    SectionKeys.memory (OrderStage.sorted s) ∧ s.flags &&& 1#u64 = 0#u64 ∧ s.flags &&& 4#u64 ≠ 0#u64 ∧ s.sh_type ≠ 8#u32 := by
+  obtain ⟨a,b,c,d⟩ := p.parts (by_contra fun no => named (RankFits.no_parts _ no))
+  refine ⟨(OrderStage.memory _).mpr ((allocated_bit s).mpr a),?_,(bit _ (n := 2) rfl).mpr c,fun e => d (by rw [e]; rfl)⟩
+  by_contra no
+  rw [(bit _ (n := 0) rfl).mp no] at b; cases b
+
 /-! # The whole order -/
 
 /-- The sections of an ordinary link before their layout. -/
@@ -254,12 +269,6 @@ structure Kept (now : Bool) (s s' : Step.Section) : Prop where
   rank : s'.rank.val = RankFits.ranking now s
   align : s'.align = s.align ∨ s.flags &&& 1024#u64 ≠ 0#u64
   divides : max 1 s.align.val ∣ max 1 s'.align.val
-
-private theorem bit {f : Std.U64} {n : Nat} (m : Std.U64) (is : m.val = 2^n) : f &&& m ≠ 0#u64 ↔ f.val.testBit n = true := by
-  rw [ne_eq,UScalar.eq_equiv,UScalar.val_and,is]
-  show ¬ f.val &&& 2^n = 0 ↔ _
-  rw [Nat.and_two_pow]
-  cases f.val.testBit n <;> simp
 
 /-- The rank fits the bands that the sort needs. -/
 theorem banded {now : Bool} {s : Step.Section} (sound : SectionKeys.Sound (OrderStage.sorted s)) (plain : RankFits.Plain now s)
@@ -356,7 +365,7 @@ theorem arranged (total : SectionKeys.Total σ)
     have so : SectionKeys.Sound (OrderStage.sorted (taken t)) := by rw [is]; exact ⟨(I.sound s m).writable,(I.sound s m).split⟩
     rw [← is] at pl
     refine ⟨⟨pl,rk⟩,banded so pl rk,so,by rw [e]; exact I.aligns s m,by rw [e]; exact I.notes s m,by rw [e]; exact I.rodata s m,
-      by rw [e]; exact I.data s m,fun a b c => ?_,RankFits.no_parts _ pl.parts⟩
+      by rw [e]; exact I.data s m,fun a b c => ?_,partly pl⟩
     have a : loaded (taken t) := (OrderStage.memory _).mp a
     have here := I.tables s m (by rw [is] at a; exact a) (by rw [is] at b; exact b) (by rw [is] at c; exact c)
     refine ⟨by rw [is]; exact here.1,?_⟩
@@ -376,7 +385,9 @@ theorem arranged (total : SectionKeys.Total σ)
     (fun id m => by
       obtain ⟨t,f⟩ := each id m
       obtain ⟨o,r,so,-⟩ := good f
-      exact ⟨_,by rw [val]; simp [show secs.val[id.val]? = some t from f],r,so,fun _ => RankFits.no_parts _ o.parts⟩)
+      exact ⟨_,by rw [val]; simp [show secs.val[id.val]? = some t from f],r,so,fun h => by_contra fun no => by
+        obtain ⟨a,-,-,d⟩ := partly o.toPlain no
+        exact h.elim (fun h => h a) fun h => d h.2.1⟩)
     (fun k s f => by
       obtain ⟨t,g,e⟩ := at_ f
       rw [← inj e]; exact (good g).1)
