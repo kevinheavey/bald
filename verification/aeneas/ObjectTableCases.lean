@@ -223,6 +223,12 @@ def RowBehind : Option Bool :=
   (value (bald_input_relocations.check_one (toStr "") 5#u32
     (.Full (Array.make 2#usize [⟨9#u64,0#u64,0#i64⟩,⟨1#u64,0#u64,0#i64⟩]).to_slice,false,4#u64))).map fun | .Ok _ => true | .Err _ => false
 
+/-- A section of 65536 bytes is too long for the table, one of 7 bytes is not. -/
+def LongSection : Option (List Nat) :=
+  let header (size : Std.U64) : bald_elf_abi.Shdr := ⟨0#u32,0#u32,0#u64,0#u64,0#u64,size,0#u32,0#u32,0#u64,0#u64⟩
+  (value (bald_input_facts.section_sizes.SectionSizes.record_loop ⟨0#usize,2#usize⟩ (Array.make 2#usize [header 65536#u64,header 7#u64]).to_slice
+    (Array.make 2#usize [1#u16,1#u16]).to_slice)).map fun s => s.val.map (·.val)
+
 /-- An archive scan finds the name `AB` at offset 1. -/
 def ScannedName : Option (List Nat) :=
   let rows : bald_input_scan.rows.Rows (σ := Unit) := {

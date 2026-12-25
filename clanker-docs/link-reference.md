@@ -514,14 +514,14 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   fails only for a row behind the section or with a symbol that does not exist. If it succeeds, there is no such row (`checked_rows`).
   The end of a name is the first zero byte: a model of `nul_len` says so, and [SimdScan](../verification/aeneas/SimdScan.lean) proves it for both versions of that function.
   [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves it for `parse_for_link`, which decompresses sections. `Restores` has what it
-  assumes: the zlib decoder fails only for a stream that the reference cannot expand to at most 4 GiB either, the check of streams that are kept
-  for later finds one of these, and the parallel path for large files fails for a reason of the serial one. Bald also refuses a size
+  assumes: the zlib decoder fails only for a stream that the reference cannot expand to at most 4 GiB either, a stream that is kept
+  for later and fails is one of these too, and the parallel path for large files fails for a reason of the serial one. Bald also refuses a size
   that a stream cannot reach. That the reference reaches no such size [is proved](../verification/LinkZlibBound.lean). [ClassRefuses](../verification/aeneas/ClassRefuses.lean): `classify_object` fails only for a link order past the
   table. `Chunked` assumes the same of `classify_chunks`, which does it in parallel for objects with many sections.
   [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB without the marks of a converted file, the parser does not panic and its loops end.
   Functions that are not translated are assumed to return too. `Quiet` lists what is needed of them, for all arguments or for a name
   inside the table; this was checked by reading them. Every link meets these: reading flags and hash keys of the link, the byte search
-  for `@`, the size of the thread pool, sizes of types and casts of slices. Others are only for some links: the relink cache,
+  for `@`, the size of the thread pool, sizes of types, casts and the address of a slice. Others are only for some links: the relink cache,
   the classifier of a version script, one decoder of compressed sections and one error message. The parallel searches in objects with over
   4 MiB of names or 65,536 relocations are proved. Slices have no address in the
   translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from
@@ -534,6 +534,8 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   parallel path, the table of new contents and the settings of the link. In the translation `with_context` keeps no message, so the code that
   writes messages is not covered. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the size
   estimate of section groups and the test for an object with a single function.
+  [SectionSizes](../verification/aeneas/SectionSizes.lean) proves that the table of short sizes, which later steps read in place
+  of the headers, has the size of each section, or 65535 for a longer one (`sizes_yields`).
   The last assumption is that a relink cache has a row for each global. A link without one does not need it (`keyless_rows`).
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
   Bald on objects with one damaged field ([test](../verification/link_reference_malformed.py)). Only `huge` is untested, since it

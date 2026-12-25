@@ -193,12 +193,13 @@ FirstTarget	input-parse	input-relocations:src/lib.rs	filter(|header| target != 0
 CrelPair	input-parse	elf-crel:src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
 CrelLongest	input-parse	elf-crel:src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
 CrelFar	input-parse	elf-crel:src/lib.rs	.wrapping_shl(7 - flags)	.wrapping_shl(6 - flags)	some [(4294967296, 0, 5)]	some [(2147483648, 0, 5)]	CrelRows	full_ok
-Implicit	input-parse	reloc-wire:src/implicit.rs	((value << (64 - bits)) as i64) >> (64 - bits)	(value << (64 - bits) >> (64 - bits)) as i64	some [-2, 0]	some [4294967294, 0]	CrelTables	decode_ok
+Implicit	input-parse	reloc-wire:src/implicit.rs	((value << (64 - bits)) as i64) >> (64 - bits)	(value << (64 - bits) >> (64 - bits)) as i64	some [-2, 0]	some [4294967294, 0]	CrelTables	addend_ok
 CrelPacked	input-parse	reloc-records:src/lib.rs	symbol >> (32 - KIND_BITS) != 0 {	symbol >> (32 - KIND_BITS) > 1 {	[some (some 4503595332407295), some none]	[some (some 4503595332407295), some (some 0)]	CrelCompact	compact_ok
 CrelTight	input-parse	elf-crel:src/lib.rs	table.count() > bytes.len() - table.pos	table.count() >= bytes.len() - table.pos	some [(0, 0, 0)]	none	CrelReturns	parse_yields
 FieldEnd	input-parse	input-relocations:src/decoded.rs	width + skip <= size - row.r_offset	width + skip < size - row.r_offset	some [-2]	none	CrelWords	addends_yields
 RowAtEnd	input-parse	reloc-records:src/bounds.rs	r.sym() >= nsyms) || r.r_offset > size)	r.sym() >= nsyms) || r.r_offset >= size)	some true	some false	RowCheck	check_allocated_yields
 RowBehind	input-parse	reloc-records:src/bounds.rs	offset.max(row.r_offset)	offset.min(row.r_offset)	some false	some true	RowCheck	checked_rows
+LongSection	input-parse	input-facts:src/section_sizes.rs	unwrap_or(u16::MAX)	unwrap_or(0)	some [65535, 7]	some [0, 7]	SectionSizes	sizes_yields
 ScannedName	input-parse	input-scan:src/rows.rs	[record[0], record[1], record[2], record[3]]	[record[1], record[0], record[2], record[3]]	some [2]	none	ArchiveRows	fill_hashed
 LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
 LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped

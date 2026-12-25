@@ -27,7 +27,8 @@ class Quiet (σ : Type) [Foreign σ] [Calls σ] : Prop where
   /-- The classifier of a version script answers. -/
   classifier : ∀ s, ∃ o, bald_input_storage.LinkStorage.name_classifier (σ := σ) s = ok o
   class_of : ∀ c s, Returns (class_of (σ := σ) c s)
-  section_sizes : ∀ x0 x1, Returns (section_sizes (σ := σ) x0 x1)
+  /-- A slice has an address. -/
+  address : ∀ {T : Type} (s : Slice T), ∃ p a, core.slice.Slice.as_ptr (σ := σ) s = ok p ∧ RawPtr.expose_addr p = ok a
   bald_input_cache_state_incremental_enabled : ∀ x0, Returns (bald_input_cache_state.incremental_enabled (σ := σ) x0)
   stream : ∀ s, Returns (bald_input_decompress.Stream.decode (σ := σ) s)
   relocation_threads : Returns (bald_input_relocations.threads (σ := σ))
@@ -44,6 +45,6 @@ class Quiet (σ : Type) [Foreign σ] [Calls σ] : Prop where
   cast_symbols : ∀ s, Returns (bytemuck.cast_slice (σ := σ) (bytemuck.no_uninit.NoUninit.Blanket bald_elf_abi.Sym.Insts.BytemuckPodPod)
     (bytemuck.anybitpattern.AnyBitPattern.Blanket U8.Insts.BytemuckPodPod) s)
 
-attribute [returns ↓] Quiet.byte_search Quiet.has_ifunc Quiet.note_ifunc Quiet.probe_hash Quiet.lookup Quiet.record Quiet.class_of Quiet.cast_symbols Quiet.bald_arena_core_StorageOwner_name_hash Quiet.bald_input_cache_state_CacheRecorder_is_enabled Quiet.bald_input_name_NameHashContext_keys Quiet.bald_input_parse_groups_is_aligned Quiet.bald_input_parse_tables_advise_heap Quiet.bald_input_storage_LinkStorage_Insts_CoreOpsDerefDerefStorageOwner_deref Quiet.bald_input_parse_tables_SymbolRules_error Quiet.bald_input_storage_LinkStorage_relocatable_lto_allowed Quiet.bald_input_storage_native_names_LinkStorage_has_native_name Quiet.bald_input_cache_state_incremental_enabled Quiet.section_sizes Quiet.size_of Quiet.try_cast Quiet.cast_ids
+attribute [returns ↓] Quiet.byte_search Quiet.has_ifunc Quiet.note_ifunc Quiet.probe_hash Quiet.lookup Quiet.record Quiet.class_of Quiet.cast_symbols Quiet.bald_arena_core_StorageOwner_name_hash Quiet.bald_input_cache_state_CacheRecorder_is_enabled Quiet.bald_input_name_NameHashContext_keys Quiet.bald_input_parse_groups_is_aligned Quiet.bald_input_parse_tables_advise_heap Quiet.bald_input_storage_LinkStorage_Insts_CoreOpsDerefDerefStorageOwner_deref Quiet.bald_input_parse_tables_SymbolRules_error Quiet.bald_input_storage_LinkStorage_relocatable_lto_allowed Quiet.bald_input_storage_native_names_LinkStorage_has_native_name Quiet.bald_input_cache_state_incremental_enabled Quiet.size_of Quiet.try_cast Quiet.cast_ids
 
 end bald_input_parse

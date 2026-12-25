@@ -1,3 +1,4 @@
+import SectionSizes
 import ReturnsMembers
 import ReturnsRelocations
 import ClassReturns
