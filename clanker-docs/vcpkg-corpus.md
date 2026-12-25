@@ -62,3 +62,16 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
 - Tcl links with `-opt:icf,3`, an older spelling of `/OPT:ICF=3` that `link.exe` still reads. Bald, like LLD, refused
   the number. Test: `icf_takes_an_iteration_count_in_both_spellings` in
   [`lld_link_options.rs`](../crates/bald/tests/pe/lld_link_options.rs).
+- An object can have a weak default for `__imp_f` while an import library defines it. Bald used the default, and
+  the program jumped into code read as a pointer. Test: `an_imports_pointer_wins_over_a_weak_default_of_it` in
+  [`imports.rs`](../crates/bald/tests/pe/imports.rs).
+- `C2` makes copies of functions for callers that pass constants (`walk$s$0`), and does not say which source
+  file they are from. Bald refused such a link with `/DEBUG` (Tcl). It now takes the file of the original. Test in
+  [`bald-c2-symbols`](../crates/bald-c2-symbols/src/lib.rs); `probe:c2_copies`.
+- `/LTCG` splits a library with `/GL` members into the native members that `C2` chose, loaded whole, and the
+  others, of the same name. Since deb606d526 Bald did not search the latter, and their functions were undefined.
+  Test: [`whole_archives.rs`](../crates/bald-pe-driver-inputs/tests/whole_archives.rs); the real links are in
+  `scripts/probe-msvc-ltcg.py`.
+- MSBuild follows the files that a tool uses with a DLL, which writes its lists as each process exits, and deletes them
+  once the linker is done. Bald's worker still had one open, and CPython's build failed. A tracked link now
+  has no worker. `probe:tracked` checks the lists.
