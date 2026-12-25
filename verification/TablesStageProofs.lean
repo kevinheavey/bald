@@ -495,13 +495,13 @@ private theorem harmless_incidental {row : Nat} {s : View.Symbol} (own : ∀ v �
   unfold LoadedTables.harmless at is
   unfold incidental
   simp only [Bool.or_eq_true,Bool.and_eq_true] at is ⊢
-  rcases is with ((limit | ⟨named_,kind⟩) | ⟨version,place⟩) | other
+  rcases is with ((limit | ⟨named_,kind⟩) | ⟨⟨⟨⟨version,place⟩,tag⟩,zero⟩,info⟩) | other
   · exact .inl (.inl (.inl limit))
   · refine .inl (.inl (.inr ⟨named_,?_⟩))
     cases ha : c.view.attributes c.bytes row with
     | none => simp [show c.tables.attributes row = none from ha] at kind
     | some q => simpa [show c.tables.attributes row = some q from ha] using kind
-  · refine .inl (.inr ⟨?_,?_⟩)
+  · refine .inl (.inr ⟨⟨⟨⟨?_,?_⟩,tag⟩,zero⟩,info⟩)
     · obtain ⟨x,mem,is⟩ := own s.name (by simpa using version)
       exact List.any_eq_true.mpr ⟨x,mem,by simp [is]⟩
     · rw [beq_iff_eq,section_exact] at place
