@@ -188,28 +188,24 @@ theorem versioned (e : alloc.vec.Vec bald_elf_abi.Dyn) (s : Slice OutputSection)
     Gives (bald_output_dyn_tags.push_versions e s d) fun r => rows r = rows e ++ versions s d := by
   unfold bald_output_dyn_tags.push_versions
   refine after (fun r => rows r = rows e ++ perhaps s d.layout.gnu_version_sec fun t => [(0x6ffffff0,t.addr.val)]) ?_ fun a a_ =>
-    after (fun r => r.2 = d.metadata ∧ rows r.1 = rows a ++
+    after (fun r => rows r = rows a ++
       perhaps s d.layout.gnu_version_r_sec fun t => [(0x6ffffffe,t.addr.val),(0x6fffffff,d.metadata.verneeds.val.length)]) ?_ fun b b_ =>
-    Gives.imp (p := fun r => rows r = rows b.1 ++
+    Gives.imp (p := fun r => rows r = rows b ++
       perhaps s d.layout.gnu_version_d_sec fun t => [(0x6ffffffc,t.addr.val),(0x6ffffffd,d.metadata.verdefs.val.length)]) ?_ fun r r_ => ?_
   · exact optional (fun h => by simp only [h]) fun x h => by simp only [h]; exact Gives.imp (addressed _ _ _ _) fun r is => by simp only [is,global_simps]; rfl
-  · cases h : d.layout.gnu_version_r_sec with
-    | none => exact Gives.ret ⟨rfl,by simp [perhaps]⟩
-    | some x =>
-      refine after _ (found s x) fun t t_ => after _ (pushed _ _ _) fun y y_ => ?_
-      simp only [lift,bind_ok]
-      refine after _ (pushed _ _ _) fun z z_ => Gives.ret ⟨rfl,?_⟩
-      simp only [z_,y_,count,global_simps,perhaps,Option.elim_some,about_found t_,List.append_assoc]; rfl
-  · obtain ⟨b,m⟩ := b
-    obtain ⟨rfl,b_⟩ := b_
-    dsimp only
-    refine optional (fun h => by simp [h]) fun x h => ?_
+  · refine optional (fun h => by simp [h]) fun x h => ?_
     simp only [h]
     refine after _ (found s x) fun t t_ => after _ (pushed _ _ _) fun y y_ => ?_
     simp only [lift,bind_ok]
     refine Gives.imp (pushed _ _ _) fun z z_ => ?_
     simp only [z_,y_,count,global_simps,about_found t_,List.append_assoc]; rfl
-  · simp only [r_,b_.2,a_,versions,List.append_assoc]
+  · refine optional (fun h => by simp [h]) fun x h => ?_
+    simp only [h]
+    refine after _ (found s x) fun t t_ => after _ (pushed _ _ _) fun y y_ => ?_
+    simp only [lift,bind_ok]
+    refine Gives.imp (pushed _ _ _) fun z z_ => ?_
+    simp only [z_,y_,count,global_simps,about_found t_,List.append_assoc]; rfl
+  · simp only [r_,b_,a_,versions,List.append_assoc]
 
 private theorem marked (f k : Std.U64) : ((f &&& k) != 0#u64) = decide (f.val &&& k.val ≠ 0) := by
   rw [Bool.eq_iff_iff]; simp [bne,UScalar.eq_equiv]

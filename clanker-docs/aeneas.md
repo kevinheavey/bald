@@ -1463,7 +1463,11 @@ there, and Lean rejects the caller. Since the pin e52ed488, the fork inlines mos
 `bald-gc-unwind` does. A closure passed by value also loses what it changed, so take it by `&mut` if a
 theorem is about its calls.
 
-A crate that uses `try_fold` needs `exclude = ["core::ops::try_trait::Residual"]`
+A closure that writes to what it captures loses this in a call to `unwrap_or_else`, `is_some_and`, `map_or`, `ok_or_else` or
+`map_err`, and Lean stops with "expected a product type". Add the function to `include` in the catalog, such as
+`core::option::_::unwrap_or_else` or `core::result::_::map_err`: Charon then gives the library's own code, and Aeneas inlines it.
+
+A crate that uses `try_fold`, or `try_for_each` with a closure that the caller did not write in place, needs `exclude = ["core::ops::try_trait::Residual"]`
 in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas
 ignores destructors, so a claim about `Drop` needs a native test or stays on Kani.
 
@@ -1663,7 +1667,26 @@ loops, but not `dyn` or parallel iterators.
   - `unwrap`, `expect`, `unwrap_or`, `or` and `map_or` on an `Option<&mut T>`, also `is_some_and` and `is_none_or` with a closure that writes, and `expect`,
     `ok` and `is_ok_and` on a `Result<&mut T, E>`. The models have names such as `core.option.Option.unwrap_mut`. `unwrap_or_else` is still missing.
   - Casts between characters and integers, and loops inside loops over an array of constant strings.
+- **Since the pin e2526a50:**
+  - An option of a shared borrow, such as `Option<&[T]>` or an option of a structure with borrows, that several branches look into before the
+    code after them uses it again, such as `diagnose_undefined`.
+  - A statement after an inner loop that uses up a value and can leave, such as `v.push(f(x)?)`.
+  - `*m.entry((name, k)).or_insert(v)` in only one branch, where `name` is a shared borrow. `or_insert_with` with a closure that changes a
+    captured variable, and `match` on the entry, translate but don't type-check in Lean.
+  - `Iterator::try_for_each` with a closure that returns `Option<()>`, `Result<(), E>` or `ControlFlow<B, ()>`. It becomes a loop, so it needs no `exclude`,
+    and the closure may change captured variables and contain loops with `return` or `?`. An iterator of your own must not have its own `try_fold` or
+    `try_for_each`. The method of `bald_par` with this name still has its model.
+  - `r = 'a: loop { .. loop { .. break 'a Err(x); .. } .. }`, where only some ways out of the inner loop give `r` a value.
 - **On `lean-fixes`, for a later pin:**
+  - Closures that write to what they capture, in `any`, `all`, `find` and `find_map`, in `filter`, `filter_map` and `map` (in a `for` loop, before one of
+    these methods, or before `collect` into a vector), and in `HashMap`'s `entry(k).or_insert_with(..)`. Until then, Lean stops with "expected a product type".
+    The captured values must be borrows, so `move` with a counter inside doesn't count.
+  - `Vec::retain` and `retain_mut` with closures that write to what they capture. Other calls of `retain` stay as they are.
+  - `match` on the entry of a `HashMap`, with `e.into_mut()` and `e.insert(v)`.
+  - Closures that index twice, such as `|x| *x = t[0][1]`, in `for_each`.
+  - `break 'a Some(t[i])` out of an inner loop, where `i` belongs to the loop around it.
+  - Not yet: `from_fn`, `sort_by_key`, `fold`, `position` and `Option::get_or_insert_with` with such closures, and an inner loop which both returns
+    and gives a value to a `break 'a`.
   - A structure of which only one branch moves a field out: `if a { v.extend(w.rows) } for s in w.slots { .. }`. Until then, take it apart first:
     `let Written { rows, slots } = w;`.
   - A callback that writes to its arguments: also a named function (`each(xs, clear)`), several arguments (`impl Fn(&mut [u8], &[u8])`),
@@ -1687,9 +1710,9 @@ still need models.
 | `write_eh_frame` (88, 127) | The structure above. Loops and shared branches while `out: &mut ImageMut<'_>`, a borrow inside a borrow, was lent. Opaque `ImageMut` and `SharedMut` | Three cuts, at the records, the search table and its 64-bit form, each with a plain `&mut [u8]` or `out` alone. Include both types |
 | `finish_merge_dedup` (84) | `into_iter()` over a vector of `&mut [T]`, then `zip` and `map` | A function of its own from `finish_table` on |
 | `classify` of `bald-layout-dyn-imports` (123), `hinted_chunks` (79) | `map_par`, whose closure belongs to the trait | Include `bald_par::ParIteratorExt::map_par` |
-| `diagnose_undefined` | An option of a borrow that two branches expand differently | Translates with `lean-fixes` |
-| `settle_in_scan_order` | `let DrainState { chosen, .. } = &mut state` makes borrows of borrows. Then `&mut Chosen<'link>` in a loop | Take `state` apart by value. The rest needs a fix in the fork |
-| `bin_impl` (83) | A structure with nested `&mut` for the closure `assign`, passed as `&mut dyn FnMut` | Open |
+| `diagnose_undefined` | An option of a borrow that two branches expand differently | Translates since e2526a50 |
+| `settle_in_scan_order` | `let DrainState { chosen, .. } = &mut state` makes borrows of borrows. Then `&mut Chosen<'link>` in a loop | Take `state` apart by value. A loop may pass on a parameter `chosen: &mut Chosen<'link>`, but not keep a reborrow of it in a variable that changes |
+| `bin_impl` (83) | A structure with nested `&mut` for the closure `assign`, passed as `&mut dyn FnMut` | `assign` alone translates since e2526a50. The rest is open |
 
 [Why these keep the meaning](#why-changes-to-the-fork-keep-the-meaning) of the program is explained below.
 
@@ -1904,6 +1927,15 @@ A test marked `known-failure` must still be rejected.
 - **Copies of shared borrows** (`loops_over_shared_fields.rs`, `copies_of_shared_borrows.rs`). A copy of a shared borrow gives new names to the copy and to the
   original. The fork takes the new names back at the end of a loop's iteration or of a branch if only one of the two is still used. Both names stand for the
   same value, and the final comparison of the paths still checks the result.
+- **Undone expansions and entries of maps** (`copies_of_shared_borrows.rs`, `entries_of_borrowed_keys.rs`). At a join, the fork drops loans of shared borrows
+  that nothing borrows any more. A shared borrow gives nothing back, so no value depends on such a loan. In a type with several lifetimes, only the lifetimes of the
+  dropped loan have to be shared.
+- **`try_for_each`** (`try_for_each_loops.rs`). The library's own version calls the closure for each item, and returns the first failure. The loop does the same.
+  The library takes the failure apart and puts it together again, but as a value of the same type, so this gives back the same value.
+- **Values of a `break` out of several loops** (`break_values.rs`). The way out stores the value in an option, and the code after the inner loop takes it out
+  again before it leaves the outer one. Lean evaluates the tests of these two points and gets the results of the Rust code.
+- **Copied code after inner loops** (`copied_loop_tails.rs`). Charon copies the code after an inner loop into each of its exits. The fork leaves such a copy where Charon
+  put it if the other exits don't have the variables that it needs. So this changes nothing in the program.
 - **Options and results of mutable borrows** (`options_of_mut_borrows.rs`). The models return what the caller or the closure wrote as part of the option.
   Lean evaluates the tests of these two points and gets the results of the Rust code.
 - **Tables in `for_each_par`** (`bald_par.rs`). The rule for `for_each` also holds here: `bald_par` only passes each item on to the closure.
