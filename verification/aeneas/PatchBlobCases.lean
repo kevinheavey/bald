@@ -62,4 +62,9 @@ def PatchSparse := look fun v => (v.sechash.val.map (·.val),v.winhash.val.map (
 def PatchPlaces := PatchSparse
 def PatchProofs := look fun v => (v.blob.val.length,v.window_proofs.entries.val.length)
 
+/-- Where the reader says that the hashes of section 0, the size of symbol 1 and the records of section 0 are. -/
+def PlaceHash : Bool := look (fun v => (got (v.hash_field_offsets 0#u32)).join.map fun f => (f.section.map (·.val),f.relocation_window.map (·.val))) == some (some (some (some 128,some 136)))
+def PlaceSymbol : Bool := look (fun v => (got (v.symbol_size_field_offset 1#u32)).join.map (·.val)) == some (some (some 164))
+def PlaceRecord : Bool := look (fun v => (got (v.relocation_snapshot 0#u32)).join.map (·.offset.val)) == look fun v => v.rela_snap.val.head?.map (·.1.val)
+
 end PatchBlobCases
