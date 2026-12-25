@@ -4,7 +4,7 @@
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
-It reaches 1,516 lines of code and 488 of comments, static programs included.
+It reaches 1,517 lines of code and 489 of comments, static programs included.
 
 **It is tested, not proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
 
@@ -153,6 +153,7 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
 - **LLD's rules:** `part_lazy` judges 900 random commands by LLD's rules, and C++ programs and a library from `g++`. Each file that LLD 23, Bald in LLD mode and the Lean linker make is
   right, or the test names the reason: a fault or limit in this document. `part_missing` compares what the three do with a missing weak name: it is zero in a program that is
   linked without any library, and otherwise the loader looks for it. The Lean linker doesn't follow LLD's `-pie -z dynamic-undefined-weak` without a library, which leaves the name to the loader.
+  `part_named` has the visibility of `--defsym x=y`, which only GNU ld takes from `y`, and COMMON storage for a variable that a library has too.
 - **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 141 of them. The description
   accepts 97 files, has no meaning for the options of 34, and refuses 10 because of the faults of GNU ld below.
 - **Real links, by hand:** the commands of the two surveys in [link_reference_covered.py](../verification/link_reference_covered.py), in C, C++, Rust and Go. With GNU ld, the description accepts 278 of
@@ -181,14 +182,13 @@ The description refuses these files, since a program can go wrong:
 - **GNU ld 2.42, an empty entry for a late call.** Some links leave an entry of kind R_X86_64_NONE in DT_JMPREL. With late binding, glibc stops the program at its start ("unexpected PLT reloc type 0x00").
 - **GNU ld 2.42, `--defsym x=y+4`.** It exports `x` as a fixed number (SHN_ABS), so other files don't find it where the program was moved. Bald [differs on purpose](compatibility.md#dynamic-linking-and-symbols).
 - **GNU ld 2.42, `__tls_get_addr`.** It can stay in the symbol table as a name that the loader has to find, although nothing uses it any more.
-- **LLD 18, COMMON variables.** If an object has `int v;` in COMMON storage and a library has `v` with a value, LLD keeps the storage of the object. GNU ld, Bald and the Lean linker take the variable of
-  the library, and so does the description.
+- **LLD, COMMON variables.** If an object has `int v;` in COMMON storage and a library has `v` with a value, LLD keeps the storage of the object, which then starts at zero and has at least the size of the
+  library's variable. GNU ld takes the variable of the library. The description and the Lean linker follow the rules that the command asks for. Bald in LLD mode still takes the library's variable, so the description refuses its file.
 
 - **LLD 23, a loader without a dynamic section.** With `--dynamic-linker` but no library, LLD names the loader and writes no dynamic section. glibc's loader crashes with such a program.
 
 With LLD's rules the description also refuses some right files:
 
-- A name of `--defsym x=y` gets the visibility of `y` here, as in GNU ld. LLD and Bald in LLD mode leave it open.
 - If two sections with equal contents are never referred to, the checker can't tell them apart, and finds "overlapping sections". That can happen with GNU ld's rules too.
 
 Bald had one fault of this kind, which the survey found in static Rust programs: in GNU mode, two names of one indirect function could have different addresses at a fixed address, if code called one of them. All
