@@ -202,11 +202,11 @@ modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [],
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
 
 [elf-replace-imports-kept]
-uses = ["elf-replace-references"]
+uses = ["elf-replace-references", "elf-replace-settle"]
 roots = ["crate::rescue::walk", "crate::record_uses", "crate::retained_uses", "crate::Uses::holds", "crate::Uses::wanted"]
 include = ["bald_elf_replace_state::Object"]
 cases = "BrokenChainCases"
-modules = { Straight = [], BrokenChain = ["next_exact", "walk_exact"], DroppedSection = ["stays_kept", "walk_drops"], ListedCallers = ["callers_listed", "certain", "covers"], RecordedUses = ["recorded", "retained", "holds_exact"] }
+modules = { Straight = [], BrokenChain = ["next_exact", "walk_exact"], DroppedSection = ["stays_kept", "walk_drops"], ListedCallers = ["callers_listed", "certain", "covers"], SettledUses = ["kept", "names", "Walks.grows", "Walks.asks"], RecordedUses = ["recorded", "retained", "holds_exact"] }
 
 [elf-replace-population]
 roots = ["crate::selection::membership::weak_change", "crate::selection::membership::Change::between", "bald_elf_replace_reach::archive::SelectedOwner::positions", "bald_elf_replace_reach::archive::SelectedOwner::index", "bald_elf_replace_reach::input::external"]

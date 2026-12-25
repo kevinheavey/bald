@@ -277,6 +277,7 @@ keeps the function, although nothing can call it then.
 | [SectionTargets](../verification/aeneas/SectionTargets.lean) | `bald_elf_replace_references::of`, `group` | What the relocations of a section refer to, and which section of a group keeps which |
 | [ListedCallers](../verification/aeneas/ListedCallers.lean) | what `Facts::of`, `names` and `settle` note | `Covers` holds, if `Facts::of` notes what it is told of unchanged objects (`Listed`), every name that a kept section of a changed object refers to counts as used (`Sure`), and so does a root's name or its recorded chain (`Rooted`) |
 | [SettledObjects](../verification/aeneas/SettledObjects.lean) | the rounds of `bald_elf_replace_settle::settle` | Each changed object keeps all that its roots and the kept sections of the others ask for, and nothing is a root that does not have to be. Assumed: the callbacks do as they say, and more roots never keep less. Nothing is said about a run that does not end |
+| [SettledUses](../verification/aeneas/SettledUses.lean) | what `names` tells that loop | It keeps every section of a changed object that a full link keeps, so that the names these refer to count as used (`Sure.names`), if `names` hands on what the relocations and groups say (`Asks`). An object that keeps what a walk from its roots reaches keeps no less with more roots, as `SettledObjects` assumes. One case is outside this: code that only a local name leads to after its global definition lost. `settle` does not let go of what that uses |
 | [RecordedUses](../verification/aeneas/RecordedUses.lean) | `record_uses`, `retained_uses` | What earlier patches recorded of the uses of an object |
 | [ReachRows](../verification/aeneas/ReachRows.lean), [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean) | `edge`, `select`, `Definition::with` | The references of a section, the archive members to load, and the winner of two definitions, for static programs with ordinary sections |
 | [ArchiveEdits](../verification/aeneas/ArchiveEdits.lean), [SelectedMembers](../verification/aeneas/SelectedMembers.lean) | `Change::between`, `weak_change`, `SelectedOwner` | Which members come and go, and which weak references they change |
@@ -296,7 +297,7 @@ One more turned up later that day: `Covers.used` asked that all references of ch
 stay, and the premise says that now.
 
 **Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists (of `resolve`, only the choice of the target is proved). For `dropped`, `Covers` is derived from three lists of facts
-that were read off the Rust (`Listed`, `Sure` and `Rooted`). `Certain` was read off `names` in `bald-elf-replace-resolve-kept` in the same way. That references by `__start_` names and
+that were read off the Rust (`Listed`, `Sure` and `Rooted`). One part of `Sure` follows from the loop `settle` and from `Asks`, which was read off `names` in `bald-elf-replace-resolve-kept`. That references by `__start_` names and
 `SHF_LINK_ORDER` need no search is not proved either: a patch refuses if an object changes on the chain that keeps such a section
 (`bald-elf-replace-kept`). For `holds`, the words of the record are assumed to be in order (`Sorted`) and to say what the link marked, each
 section after the one that refers to it (`Answers.older`).
