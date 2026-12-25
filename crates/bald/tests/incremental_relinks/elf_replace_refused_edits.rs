@@ -408,3 +408,24 @@ fn a_library_goes_with_the_last_reference_ahead_of_it() {
     let objects = ["main.o", "value.o", "-Wl,--as-needed", "./libshared.so", "-Wl,--no-as-needed", "other.o"];
     refused_after("ld.bfd", &objects, &versions, "offered", dir);
 }
+
+/// A linker script can ask for a library under `AS_NEEDED` though the command line does not say `--as-needed`.
+#[test]
+fn a_library_that_a_script_names_as_needed_goes_with_the_last_reference_ahead_of_it() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    std::fs::write(dir.join("shared.c"), "int offered(void) { return 2; }\n").unwrap();
+    assert!(gcc(dir, &["-shared", "-fPIC", "shared.c", "-o", "libshared.so.1"]).status.success());
+    std::fs::write(dir.join("libshared.so"), "INPUT ( AS_NEEDED ( libshared.so.1 ) )\n").unwrap();
+    compile(dir, "main.c", MAIN);
+    compile(dir, "other.c", "int offered(void);\nint other(void) { return offered(); }\n");
+    let versions = [
+        "int offered(void);\nint value(void) { return offered(); }\n",
+        "int offered(void);\nint value(void) { return offered() + 1; }\n",
+        "int value(void) { return 3; }\n",
+    ];
+    let objects = ["main.o", "value.o", "-Wl,--no-as-needed", "-L.", "-lshared", "other.o"];
+    refused_after("ld.bfd", &objects, &versions, "offered", dir);
+}

@@ -535,7 +535,10 @@ fn summary(text: &str, types: &str, ids: &str) -> Result<PdbSummary, String> {
 /// the jumps `S_TRAMPOLINE`s describe. The linker module's
 /// contributions describe each image's own layout: the live ones must name
 /// every output section the scratch ones do.
-pub(crate) fn same_records(live: &PdbSummary, scratch: &PdbSummary) -> Result<(), String> {
+/// In a link that leaves unused code out (`collects`), the live PDB may also
+/// describe sections of the inputs that a scratch link would leave out: a
+/// patch keeps what unchanged objects had placed. It may miss nothing.
+pub(crate) fn same_records(live: &PdbSummary, scratch: &PdbSummary, collects: bool) -> Result<(), String> {
     for (name, want) in &scratch.publics {
         let have = live.publics.get(name);
         if have != Some(want) {
@@ -545,7 +548,9 @@ pub(crate) fn same_records(live: &PdbSummary, scratch: &PdbSummary) -> Result<()
     if live.globals != scratch.globals {
         let gone: Vec<_> = scratch.globals.iter().filter(|g| !live.globals.contains(g)).collect();
         let extra: Vec<_> = live.globals.iter().filter(|g| !scratch.globals.contains(g)).collect();
-        return Err(format!("globals differ: missing {gone:?}, extra {extra:?}"));
+        if !collects || !gone.is_empty() {
+            return Err(format!("globals differ: missing {gone:?}, extra {extra:?}"));
+        }
     }
     let contains = |big: &[String], small: &[String]| {
         let mut big = big.to_vec();
@@ -610,7 +615,12 @@ pub(crate) fn same_records(live: &PdbSummary, scratch: &PdbSummary) -> Result<()
                     .collect(),
                 ..module.clone()
             };
-            meaningful(have) == meaningful(want)
+            let (have, want) = (meaningful(have), meaningful(want));
+            have == want
+                || collects
+                    && contains(&have.symbols, &want.symbols)
+                    && contains(&have.contributions, &want.contributions)
+                    && contains(&have.lines, &want.lines)
         }
     };
     // A patch adds a module for an object it re-places under a new path,
@@ -662,12 +672,14 @@ fn empty_pdb_contributions_do_not_mask_real_record_differences() {
     };
     let empty = summary(&["SC[.data] 0 | crc 0"]);
     let absent = summary(&[]);
-    assert!(same_records(&empty, &absent).is_ok());
-    assert!(same_records(&absent, &empty).is_ok());
+    assert!(same_records(&empty, &absent, false).is_ok());
+    assert!(same_records(&absent, &empty, false).is_ok());
     let nonempty = summary(&["SC[.data] 4 | crc 1"]);
-    assert!(same_records(&nonempty, &empty).is_err());
-    assert!(same_records(&empty, &nonempty).is_err());
-    assert!(same_records(&nonempty, &summary(&["SC[.data] 4 | crc 2"])).is_err());
+    assert!(same_records(&nonempty, &empty, false).is_err());
+    assert!(same_records(&empty, &nonempty, false).is_err());
+    assert!(same_records(&nonempty, &empty, true).is_ok());
+    assert!(same_records(&empty, &nonempty, true).is_err());
+    assert!(same_records(&nonempty, &summary(&["SC[.data] 4 | crc 2"]), false).is_err());
 }
 
 /// A dump of an object's function and its variable, each at an offset of its section.
@@ -695,7 +707,7 @@ fn dumped(places: [u32; 2], records: [u32; 2], lines: u32, public: u32) -> PdbSu
 #[test]
 fn stale_addresses_differ_and_moved_ones_do_not() {
     let scratch = dumped([64, 0], [64, 0], 64, 64);
-    same_records(&dumped([256, 32], [256, 32], 256, 256), &scratch).unwrap();
+    same_records(&dumped([256, 32], [256, 32], 256, 256), &scratch, false).unwrap();
     // What a patch that moved the function or the variable left as it was.
     for (what, live) in [
         ("a procedure", dumped([256, 32], [64, 32], 256, 256)),
@@ -703,7 +715,7 @@ fn stale_addresses_differ_and_moved_ones_do_not() {
         ("lines", dumped([256, 32], [256, 32], 64, 256)),
         ("a public", dumped([256, 32], [256, 32], 256, 64)),
     ] {
-        assert!(same_records(&live, &scratch).is_err(), "{what}");
+        assert!(same_records(&live, &scratch, false).is_err(), "{what}");
     }
 }
 

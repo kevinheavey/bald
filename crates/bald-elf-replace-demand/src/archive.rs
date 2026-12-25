@@ -49,6 +49,7 @@ pub fn note_order(inputs: &[bald_args_common::Input<'_>]) {
     let first = inputs.iter().position(|i| !object(i)).unwrap_or(inputs.len());
     FIRST_OTHER.store(first, std::sync::atomic::Ordering::Relaxed);
     bald_elf_replace_inputs::ahead::note(inputs);
+    crate::places::note(inputs);
 }
 
 /// The names this link's loose objects ask for strongly, as the cache's
@@ -417,9 +418,9 @@ fn first_unselected(
         None => held.contains(name),
     };
     let (selected, archives) = selected(par, shelf, changed);
-    // One whose place is not told may come first.
+    let scripts = crate::places::Scripts::read(par, shelf)?;
     let mut archives: Vec<(usize, &str)> =
-        archives.into_iter().map(|path| (shelf.place(path).unwrap_or(0), path)).collect();
+        archives.into_iter().map(|path| (scripts.earliest(shelf, path), path)).collect();
     archives.sort_unstable();
     let mut pending = names.clone();
     // An archive can have a million symbols: a bit for the length and last byte rules most of them out.

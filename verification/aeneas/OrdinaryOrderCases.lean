@@ -18,7 +18,7 @@ def control : bald_layout_control.LayoutControl :=
     short_segment_starts := Array.make 3#usize [none,none,none], ld_lld := false, dot_addresses := false }
 
 def options (headerless now : Bool) : OrderOptions (σ := Unit) :=
-  { script := none, control, section_start := .from [] (by scalar_tac), orphan_diagnostics := ⟨.X86_64,false,false,.Place,false⟩, arch := .X86_64
+  { script := none, control, section_start := .from [] (by scalar_tac), orphan_diagnostics := ⟨.X86_64,false,false,.Place,false⟩, arch := .X86_64, bare_arm := false
     magic := .Normal, page_size := 4096#u64, lld := false, shared := false, headerless, execute_only := false, now, retention := none
     commons := none }
 

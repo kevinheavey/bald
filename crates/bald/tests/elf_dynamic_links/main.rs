@@ -84,6 +84,7 @@ mod tls_nobits_and_excluded_definitions;
 mod tls_runtime_matrix;
 mod tls_template_generations;
 mod undefined_weak_and_end_symbol_backlog;
+mod unpaged_programs_start;
 mod unusual_codegen_flags;
 mod unusual_shared_objects;
 mod version_need_flags;

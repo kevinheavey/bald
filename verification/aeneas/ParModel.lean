@@ -339,6 +339,13 @@ structure rayon.iter.map.Map (I F : Type) where
   base : I
   f : F
 
+structure rayon.iter.copied.Copied (I : Type) where
+  base : I
+
+structure rayon.iter.chain.Chain (A B : Type) where
+  a : A
+  b : B
+
 structure rayon.iter.filter.Filter (I F : Type) where
   base : I
   f : F
@@ -373,6 +380,37 @@ def rayon.iter.map.Map.Insts.RayonIterIndexedParallelIterator {I F R Item : Type
     (inst : rayon.iter.IndexedParallelIterator I Item) (fn : core.ops.function.Fn F Item R) :
     rayon.iter.IndexedParallelIterator (rayon.iter.map.Map I F) R :=
   ⟨rayon.iter.map.Map.Insts.RayonIterParallelIterator inst.ParallelIteratorInst fn⟩
+
+/-- An item and its copy are one value here. -/
+def rayon.iter.ParallelIterator.copied.default {Self T Item : Type} (_ : rayon.iter.ParallelIterator Self T) (_ : core.marker.Copy T)
+    (_ : rayon.iter.ParallelIterator Self Item) (i : Self) : Result (rayon.iter.copied.Copied Self) := ok ⟨i⟩
+
+def rayon.iter.copied.Copied.Insts.RayonIterParallelIterator {T I : Type} (inst : rayon.iter.ParallelIterator I T)
+    (_ : core.marker.Copy T) : rayon.iter.ParallelIterator (rayon.iter.copied.Copied I) T where
+  drive i := inst.drive i.base
+
+def rayon.iter.copied.Copied.Insts.RayonIterIndexedParallelIterator {T I : Type} (inst : rayon.iter.IndexedParallelIterator I T)
+    (copy : core.marker.Copy T) : rayon.iter.IndexedParallelIterator (rayon.iter.copied.Copied I) T :=
+  ⟨rayon.iter.copied.Copied.Insts.RayonIterParallelIterator inst.ParallelIteratorInst copy⟩
+
+/-- The items of one iterator and then those of the other. -/
+def rayon.iter.chain.Chain.Insts.RayonIterParallelIterator {A B Item : Type} (left : rayon.iter.ParallelIterator A Item)
+    (right : rayon.iter.ParallelIterator B Item) : rayon.iter.ParallelIterator (rayon.iter.chain.Chain A B) Item where
+  drive i := do
+    let a ← left.drive i.a
+    let b ← right.drive i.b
+    ok ⟨a.par,.two a.runs b.runs⟩
+
+def rayon.iter.chain.Chain.Insts.RayonIterIndexedParallelIterator {A B Item : Type} (left : rayon.iter.IndexedParallelIterator A Item)
+    (right : rayon.iter.IndexedParallelIterator B Item) : rayon.iter.IndexedParallelIterator (rayon.iter.chain.Chain A B) Item :=
+  ⟨rayon.iter.chain.Chain.Insts.RayonIterParallelIterator left.ParallelIteratorInst right.ParallelIteratorInst⟩
+
+def rayon.iter.ParallelIterator.chain.default {Self C Item Iter : Type} (left : rayon.iter.ParallelIterator Self Item)
+    (into : rayon.iter.IntoParallelIterator C Iter Item) (a : Self) (c : C) : Result (rayon.iter.chain.Chain Self Iter) := do
+  -- The right side takes the `Par` of the left one if it has none.
+  let items ← left.drive a
+  let b ← into.into_par_iter items.par c
+  ok ⟨a,b⟩
 
 def rayon.iter.ParallelIterator.filter.default {Self F Item : Type} (_ : rayon.iter.ParallelIterator Self Item)
     (_ : core.ops.function.Fn F Item Bool) (i : Self) (f : F) : Result (rayon.iter.filter.Filter Self F) := ok ⟨i,f⟩
@@ -502,6 +540,12 @@ def rayon.iter.IndexedParallelIterator.with_max_len.default {Self Item : Type}
 def alloc.vec.Vec.Insts.RayonIterFromParallelIterator (T : Type) :
     rayon.iter.FromParallelIterator (alloc.vec.Vec T) T where
   from_items i := vec i.all
+
+/-- What the vector had is gone. -/
+def rayon.iter.IndexedParallelIterator.collect_into_vec.default {Self Item : Type} (inst : rayon.iter.IndexedParallelIterator Self Item)
+    (i : Self) (_ : alloc.vec.Vec Item) : Result (alloc.vec.Vec Item) := do
+  let items ← inst.ParallelIteratorInst.drive i
+  vec items.all
 
 def alloc.vec.Vec.Insts.RayonIterParallelExtend (T : Type) : rayon.iter.ParallelExtend (alloc.vec.Vec T) T where
   extend_items v i := vec (v.val ++ i.all)

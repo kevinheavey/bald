@@ -42,32 +42,35 @@ lines. On 2026-12-24:
 
 | Statement | Lines |
 | --- | --- |
-| `Equivalent`, the claim before stream 118 | 26,534 |
-| `Equivalence`, the claim for all kinds | 26,625 |
-| The reference linker, which both include | 25,874 |
-| The conditions of the first half, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 22,985 |
-| The same for the second half (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,573 |
-| `Means` alone | 2,271 |
-| `Meets` alone | 6,755 |
+| `Equivalent`, the claim before stream 118 | 26,976 |
+| `Equivalence`, the claim for all kinds | 27,045 |
+| The reference linker, which both include | 26,308 |
+| The conditions of the first half, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 23,370 |
+| The same for the second half (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,911 |
+| `Means` alone | 2,349 |
+| `Meets` alone | 6,761 |
 
 So the general half says more and takes less than half as much reading. Almost all of the rest of the reference counts for
 one word, "succeeds". The first half needs more because `Asks` names the finished plan of the reference, layout included.
 
 ## What a file has to mean
 
-`Means` lists 24 conditions with a name for each, and the [checker](#checking-a-file) prints the names of those that fail. In short:
+`Means` lists 26 conditions with a name for each, and the [checker](#checking-a-file) prints the names of those that fail. In short:
 
 - **Contents.** Each section that is in the file has one address, its alignment, its access and its bytes. No two overlap. Each relocated
   field leads to the definition that the command selects, directly or through a GOT word, PLT entry or copied variable. Changed
-  instructions (GOT and thread-local accesses) must be one of the known forms.
+  instructions (GOT and thread-local accesses) must be one of the known forms. All references to one string or constant lead to the same copy, and
+  all that see the address of an indirect function get the same one. No variable of the program is also a word of the GOT.
 - **Which sections.** Everything that a needed section refers to is needed. So are the entry point, exports, constructors, startup code, notes
   and `SHF_GNU_RETAIN` sections. A linker can keep more than that, so the statement needs no exact set of live sections.
 - **Tables that code walks.** Constructors in order, `.init` and `.fini`, `__start_x` to `__stop_x`, and the tables of GCC's startup files.
-- **The kernel.** No two segments share a page, none is both writable and executable, and the other headers lie where they say.
+- **The kernel.** No two segments share a page, none is both writable and executable, and the other headers lie where they say. A program has its
+  headers in memory, where startup code can find them from `__ehdr_start`.
 - **The loader.** Interpreter, needed libraries in order, soname, search paths, flags, exported symbols with versions, sizes and
   visibility, requested symbols, hash tables, relocations and RELRO.
+  The loader or startup code can write each word that it fills in. A static program at a fixed address only has relocations for resolvers.
 - **Unwinding.** A search of `.eh_frame_hdr` finds for each function its own record from the input, with its personality routine and
-  exception table. Without that table, the records are in one list that the startup code of a static program registers.
+  exception table. The list of records that the startup code of a static program registers is right too, since the unwinder looks there first.
 
 ## What it does not say
 
@@ -115,21 +118,26 @@ The checker prints `means`, `differs` with the conditions that fail, or `unknown
 
 Results on 2026-12-24:
 
-- **Six programs in every kind of output** with GNU ld 2.42, LLD, Bald in both modes and the reference, from `gcc` and `clang` commands: 306 files, all right.
+- **Eight programs in every kind of output**, and three more in some kinds, one of them in the large code model, with GNU ld 2.42, LLD, Bald in both modes and the reference, from `gcc` and `clang` commands: 474 files, all right
+  except for the last fault of GNU ld below.
   All linkers refuse the only case without a file, `.preinit_array` in a shared object.
-- **Named damage** to each of these files, up to 20 kinds, such as a changed entry point, constructor count, symbol version, hash table,
-  record in `.eh_frame_hdr`, relocation or RELRO segment: all refused.
+- **Named damage** to each of these files, up to 28 kinds, such as a changed entry point, constructor count, symbol version, hash table,
+  record in `.eh_frame_hdr`, relocation, RELRO segment, another copy of a string, or a variable in place of a GOT word. The statement refuses all of them at
+  the places of the good file, so not only the search does. For these, no other condition refuses the file: writable constants, a relocation that writes to
+  read-only memory, a relocation that the startup code doesn't know, a PLT entry that ends in data or jumps through a variable of the program, program headers
+  that aren't where startup code looks for them, and no end of the registered unwind records. All but the first crash when they run.
 - **Random flips**: 200 single bits in each of 15 files, compared with the older [comparison](system-link.md#comparing-other-linkers). Where they
   differ, the statement refuses a relocation without a symbol that names one, and accepts damage to unwind records of PLT code and to section headers.
 - **Random links** of objects, archives and libraries with a few names, in all kinds, half of them with less common options such as `--wrap`, `--defsym`,
   `--dynamic-list`, `--gc-keep-exported` and linker scripts like that of glibc. Each file of the reference and of Bald is right. A tenth of the
   links that the reference accepts are outside. The others were refused by all or by the reference, almost always for an undefined or repeated name.
-- **GNU ld 2.42 is wrong in four cases**, which the test knows. In each one the files of Bald and the reference are right:
+- **GNU ld 2.42 is wrong in five cases**, which the test knows. In each one the files of Bald and the reference are right:
   - With `-static-pie --export-dynamic`, it leaves thread offsets for a loader that does not run. A small C program linked that way crashes.
   - `--defsym g=v+8` in a shared object exports `g` with SHN_ABS, so the loader doesn't add the load address, and a data word
     that names `g` has no relocation. Programs that use `g` crash.
   - With `--gc-sections`, it doesn't export a tentative definition if a library before it has the name too.
   - It can keep a PLT entry for `__tls_get_addr` that nothing uses, and the program then needs a definition.
+  - In a PIE, an indirect function of the program has one address in data and another in code. A program that compares the two sees a difference.
 
 Checking its own file takes a third of the reference's time for a static C program, and about a sixth for a static C++ program or a Rust `dylib` with the
 whole standard library. Compiled as in CI (`--opt 1`), and with this check, the reference needs 0.1 seconds of processor time for a small dynamic C

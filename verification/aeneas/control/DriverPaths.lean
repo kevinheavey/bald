@@ -132,7 +132,11 @@ def laying (paths : List (Fn × String)) : List Item := open Control_bald_layout
       { callee := "TraitClause1<*>::call_mut<", labels := [.leave "a script whose symbols change type"], returned := some false }],[],[]⟩,
     ⟨.planned r,fn_planned,spec [enter "}::compute<" (.rounds r)],[],[]⟩,
     ⟨.rounds r,fn_rounds,spec [enter "}::compute_inner<" (.round r), { enter "::settle<" .settle with follows := some "}::compute_inner<", supplies := [.relayout] },
-      exit_ "}::prepare<" "-z pack-relative-relocs"],[],[]⟩,
+      { enter "::settle<" .settle with follows := some "}::prepare<", supplies := [.repacked] },
+      enter "}::prepare<" (.opening r), step "::relr_size<" .assign,
+      { callee := "::set_relr_size<", labels := [did .again,did .bin,did .references,did .scan,did .place,did .shape,did .frames] },
+      enter "}::call<" .closing],[],[]⟩,
+    ⟨.opening r,fn_opening,spec [enter "}::prepare_base<" (.prepareBase r), step "::prepare_tail<" .frames],[],[]⟩,
     ⟨.round r,fn_round,spec [enter "}::prepare_base<" (.prepareBase r),
       { callee := "}::replayable_copy<", labels := [did .bin,did .references,did .scan,did .place,did .shape], avoids := some "}::prepare_base<" },
       step "::prepare_tail<" .frames, enter "}::finish<" .assign, exit_ "}::compute_retry<" "another architecture, or --optimize-bb-jumps"],[],[]⟩,
@@ -145,6 +149,8 @@ def laying (paths : List (Fn × String)) : List Item := open Control_bald_layout
     ⟨.binning r,fn_binning,{ spec [step "::bin_core<" .bin] with arms := [("PreLayout::Core",.fact "ready" "sections"),("PreLayout::Core",did .takeBin),("PreLayout::Pre",.fact "ready" "classes")] },
       [("ready",readyName r)],[]⟩]) ++ [
   ⟨.relayout,fn_relayout,spec [enter "}::compute_inner<" (.round .nothing)],[],[]⟩,
+  ⟨.repacked,fn_repacked,spec [enter "}::compute_inner<" (.round .nothing)],[],[]⟩,
+  ⟨.closing,fn_closing,spec [enter "}::finish<" .assign],[],[]⟩,
   ⟨.references,fn_references,spec [step "::scan_prepare<" .references],[],[]⟩,
   ⟨.placing,fn_placing,spec [step "::bin_finish<" .place],[],[]⟩,
   ⟨.scanning,fn_scanning,spec [step "::scan_pre<" .scan],[],[]⟩,
@@ -209,7 +215,7 @@ def paths : List (Fn × String) :=
   named Control_bald_elf_archive_prepare.programs [[.raw],[.loaded],[.population],[.select],[.selectBeside]] ++
   named Control_bald_elf_finish.programs [everyFinish .finish,alls.map .beside,[.globals],alls.map .edges,readies.map .layout,[.write],[.writeWide]] ++
   named Control_bald_elf_finish_resolution.programs [everyFinish .run,[.bind],alls.map .resolve,readies.map .classify,[.bindBeside],[.drain]] ++
-  named Control_bald_layout.programs [[],readies.map .once,readies.map .planned,[],[.relayout],[],[],readies.map .binning,[.references],[.placing],[.scanning],[]] ++
+  named Control_bald_layout.programs [[],readies.map .once,readies.map .planned,[],[],[.repacked],[.closing],[.relayout],[],[],readies.map .binning,[.references],[.placing],[.scanning],[]] ++
   named Control_bald_elf_replan.programs [[.replan]] ++
   named Control_bald_output.programs [[.retaining],[],[],[],[.dynamicSide],[.unwindSide],[.contentSide],[.sections],[.tables],[.image false,.image true],
     [.scoped false,.scoped true],[.contentSerial],[.bothSerial],[.dynamicSerial],[.unwindSerial],[.contentShared],[.bothShared],[.dynamicShared],[.unwindShared],
@@ -218,11 +224,11 @@ def paths : List (Fn × String) :=
 /-- All functions of the table. -/
 def every : List Fn := [.link,.linkInner,.runFull,.scopeFull,.full,.fullExpanded,.twoStage,.expand,.twoStageExpanded,.expanded,.expandedRun,
     .expandedScope,.prepare,.raw,.loaded,.population,.select,.selectBeside,.comdat,.globals,.bind,.bindBeside,.drain,.farRound,.settle,
-    .settleRound,.relayout,.references,.placing,.scanning,.assign,.write,.writeWide,.replan,.retaining,.sectionsBeside,.edits,.sections,
+    .settleRound,.relayout,.references,.placing,.scanning,.assign,.closing,.repacked,.write,.writeWide,.replan,.retaining,.sectionsBeside,.edits,.sections,
     .contentSerial,.contentShared,.contentSide,.bothSerial,.bothShared,.dynamicSerial,.dynamicShared,.dynamicSide,.unwindSerial,
     .unwindShared,.unwindSide,.tables] ++
   alls.flatMap (fun m => [.beside m,.edges m,.resolve m]) ++ alls.flatMap (fun m => readies.flatMap fun r => [.finish m r,.run m r]) ++
-  readies.flatMap (fun r => [.classify r,.layout r,.headed r,.compute r,.once r,.settleTypes r,.planned r,.rounds r,.round r,.prepareBase r,.binning r]) ++
+  readies.flatMap (fun r => [.classify r,.layout r,.headed r,.compute r,.once r,.settleTypes r,.planned r,.rounds r,.opening r,.round r,.prepareBase r,.binning r]) ++
   [false,true].flatMap (fun h => [.writeFile h,.scoped h,.threads h,.image h])
 
 theorem every_mem (f : Fn) : f ∈ every := by

@@ -240,6 +240,28 @@ def Drops : Option (List Nat) := shown do
   let w ← w.discard_current 1#usize
   all 3 w
 
+/-- Two references to members that are not loaded, the second to the earlier one. -/
+def Waits : Option (List Nat) := shown do
+  let w ← Waiting.Insts.CoreDefaultDefault.default
+  let live := Slice.from [false,false,false,false] (by scalar_tac)
+  let (w, _) ← bald_resolve_extract_drain.wait (σ := Unit) w () live (at_ 10#u32 1#u32,0#u32) 3#usize 4#usize
+  let (w, _) ← bald_resolve_extract_drain.wait (σ := Unit) w () live (at_ 10#u32 1#u32,0#u32) 2#usize 5#usize
+  all 3 w
+
+open bald_resolve_lazy_buffers.seen in
+/-- Whether a set with the names 1, 2 and 65 has them, and names 0 and 1 after it is cleared. -/
+def Seen : Option (List Bool × List Bool) :=
+  let r : Result (List Bool × List Bool) := do
+    let d := Mode.Dense (alloc.vec.Vec.from [0#u64,0#u64] (by scalar_tac)) (alloc.vec.Vec.from [] (by scalar_tac))
+    let (_, d) ← DefinitionSet.insert d 1#usize
+    let (_, d) ← d.insert 2#usize
+    let (_, d) ← d.insert 65#usize
+    let full ← [1#usize,2#usize,65#usize].mapM d.contains
+    let d ← d.clear
+    let empty ← [0#usize,1#usize].mapM d.contains
+    ok (full,empty)
+  match r.match with | .ok x => some x | _ => none
+
 /-- The next visits and sweeps after input 2 of `Providers.order`, for references to inputs 1 to 3. -/
 def Next : Option (List (Nat × Nat × Nat)) :=
   let next (i : Std.Usize) := match (Providers.order.next_sweep i (⟨4#u32,0#u32,2#u32⟩,0#u32) 2#usize).match with
@@ -279,6 +301,9 @@ abbrev WriteRaise := References.WriteRaise
 abbrev ScanTurns := Queue.Turns
 abbrev ScanLeast := Queue.Least
 abbrev ScanDrops := Queue.Drops
+abbrev ScanWaits := Queue.Waits
+abbrev ScanSeen := Queue.Seen
+abbrev ScanClear := Queue.Seen
 abbrev ScanPass := Queue.Next
 abbrev ScanSweep := Queue.Sweeps
 

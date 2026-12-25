@@ -1,5 +1,6 @@
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
+use bald_args_elf::Magic;
 use bald_elf_types::Arch;
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
@@ -325,7 +326,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                 par,
                 (files, resolution),
                 &layout,
-                (retry.pinned, retry.relax, script),
+                ((retry.pinned, retry.addressed), retry.relax, script),
                 entry,
                 self.inputs.folds,
             )?)
@@ -336,7 +337,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                 resolution,
                 &layout,
                 relax,
-                (retry.pinned, script),
+                ((retry.pinned, retry.addressed), script),
             )?)
         } else {
             None
@@ -857,7 +858,8 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             stubs.patches.apply(par, inputs.files, &mut bin);
             let mut groups = stubs.islands.groups();
             groups.extend(stubs.patches.stub_starts(inputs.files, &bin.placements));
-            bald_arm_exidx::reserve_thunks(par, inputs.files, &mut bin, &groups);
+            let joined = bald_arm_exidx::follows_script(assign.sections.script);
+            bald_arm_exidx::reserve_thunks(par, inputs.files, &mut bin, &groups, joined);
             stubs.islands.apply(par, &mut bin);
             stubs.patches.apply_leads(&mut bin);
             if let Some((hints, exact_count, header)) = stubs.unwind
@@ -881,7 +883,15 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
         let lazy_locals = assign.lazy_local_values && !deletions.moves_symbols();
         let stripped_debug = assign.stripped_debug.with_masks(inputs.discarded);
-        let assign = bald_layout_assign::AssignOptions { lazy_local_values: lazy_locals, stripped_debug, ..assign };
+        let mut assign = bald_layout_assign::AssignOptions { lazy_local_values: lazy_locals, stripped_debug, ..assign };
+        // LLD's `-n` leaves out PT_INTERP and the program headers, and then a program that needs its loader
+        // crashes. `-N` gives the same single segment, but keeps both.
+        let mut unpaged;
+        if assign.sections.lld && assign.sections.image.magic == Magic::NMagic && shape.needs_loader() {
+            unpaged = assign.sections.image.clone();
+            unpaged.magic = Magic::OMagic;
+            assign.sections.image = &unpaged;
+        }
         let held = diagnostics.held();
         let assigned = assign_addresses(
             par,

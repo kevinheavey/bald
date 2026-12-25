@@ -18,7 +18,8 @@ structure Layouts (σ : Type) [Foreign σ] [Calls σ] : Prop where
   sym : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf
   dyn : Casts σ bald_elf_abi.Dyn.Insts.BytemuckPodPod 16 DynOf
 
-/-- What the parser returns in GNU mode, from the headers `e` and `hs` of the file, the versions that it defines and the version of each symbol. -/
+/-- What the parser returns in GNU mode, from the headers `e` and `hs` of the file, the versions that it defines and the version of each symbol.
+Its requests are those of the symbols, in order, and of the entries for needed libraries. -/
 structure Comes (content : cell.MapCell (σ := σ) → Option Map) (d fallback : Slice Std.U8) (u : SharedObject (σ := σ)) (e : Ehdr) (hs : Slice Shdr)
     (names : alloc.vec.Vec (Option (Slice Std.U8))) (index : Option (Slice Std.U16)) : Prop where
   headers : Headers d.val e hs.val
@@ -28,7 +29,8 @@ structure Comes (content : cell.MapCell (σ := σ) → Option Map) (d fallback :
   tables : ∀ g h, hs.val.filter (fun s => s.sh_type.val = 11) = [h] → hs.val.filter (fun s => s.sh_type.val = 6) = [g] →
     ∃ (l : Library (σ := σ)) (t : Tables) (s : Source (σ := σ)) (x : Says),
       l.data = d ∧ l.sections = hs ∧ l.ehdr = e ∧ l.versym = index ∧ l.versions.val = names.val ∧ l.lld = false ∧
-      Read content l h t u.defs s ∧ Adds6 l g .nothing x ∧
+      Read content l h t u.defs s ∧
+      Asked s.lookup (needsOf l).val (List.range' 1 (t.syms.val.length - 1)) ((named_refs u.refs).filter bySymbol) ∧ Adds6 l g .nothing x ∧
       u.soname.val = x.soname.getD fallback.val ∧ u.needed.val.map (·.val) = x.needed ∧
       u.runpath.val.map (·.val) = if x.runpath = [] then x.rpath else x.runpath
 
@@ -65,7 +67,7 @@ theorem searched_ok {a b v : alloc.vec.Vec (Slice Std.U8)} (h : searched a b = o
   · have : a.val ≠ [] := fun h => no (blank.mpr h)
     rw [← same h,ite_eq_right (by simpa using this)]
 
-theorem parse_ok (host : Host σ) (joins : Joins σ) (layouts : Layouts σ) {content} (allocates : Allocates σ content)
+theorem parse_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) (layouts : Layouts σ) {content} (allocates : Allocates σ content)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
     {par storage nm fallback} {d : Slice Std.U8} {needed} (small : d.val.length < 24 * 2^32) {u}
     (run : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d needed false = ok (.Ok u)) :
@@ -131,8 +133,11 @@ theorem parse_ok (host : Host σ) (joins : Joins σ) (layouts : Layouts σ) {con
     peel run with set x9
     cases same run
     refine ⟨e,hs,names,index,headers,⟨_,defs⟩,⟨_,marks⟩,rfl,fun g h one two => ?_⟩
-    obtain ⟨⟨t,s,found⟩,xs,strings,t6,a1,a2,a3,a4,a5,a6,a7,a8⟩ := tables_ok host joins layouts.sym layouts.dyn allocates small one two read
-    refine ⟨_,t,s,dynamic1.says.bare,rfl,rfl,rfl,rfl,held keep,rfl,found,⟨xs,strings,t6,a1,a2,a3,a4,a5,a6,a7,by rw [a8,nothing_ok start2]; rfl⟩,
+    obtain ⟨⟨t,s,found,asks_⟩,xs,strings,t6,a1,a2,a3,a4,a5,a6,a7,a8⟩ := tables_ok host joins concats layouts.sym layouts.dyn allocates small one two read
+    obtain ⟨asks,more,all⟩ := asks_ rfl
+    have none_ : dynamic.asked = [] := congrArg (fun s : Says => s.refs.filter bySymbol) (nothing_ok start2)
+    obtain rfl : dynamic1.asked = asks := by rw [more,none_,List.nil_append]
+    refine ⟨_,t,s,dynamic1.says.bare,rfl,rfl,rfl,rfl,held keep,rfl,found,all,⟨xs,strings,t6,a1,a2,a3,a4,a5,a6,a7,by rw [a8,nothing_ok start2]; rfl⟩,
       fallback_ok named,rfl,searched_ok search⟩
 
 #print axioms parse_ok

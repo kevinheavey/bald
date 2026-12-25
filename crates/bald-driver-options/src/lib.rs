@@ -156,6 +156,12 @@ fn extension(driver: Driver, arg: &str) -> bool {
                     | "--relocatable-merge-sections"
                     | "--print-dependencies"
                     | "--print-symbol-counts"
+                    // LLD before 23, and so Clang up to 22 and Android's NDK.
+                    | "--android-memtag-mode"
+                    | "--android-memtag-heap"
+                    | "--no-android-memtag-heap"
+                    | "--android-memtag-stack"
+                    | "--no-android-memtag-stack"
             )
 }
 

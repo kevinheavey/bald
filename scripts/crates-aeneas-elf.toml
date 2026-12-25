@@ -293,10 +293,10 @@ cases = "DynSymbolsCopyCases"
 modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = ["copied"], SymbolPlaces = ["placed"] }
 
 [elf-hash]
-roots = ["crate::gnu_hash", "crate::gnu_hash_cstr", "crate::_::new", "crate::_::table_size"]
+roots = ["crate::elf_hash", "crate::elf_hash_cstr", "crate::gnu_hash", "crate::gnu_hash_cstr", "crate::_::new", "crate::_::table_size"]
 labels = true
 cases = "ElfHashCases"
-modules = { Straight = [], DynHashLoops = [], DynHashGroups = ["plain"], DynHashRefines = ["string", "dimensions", "tableSize"] }
+modules = { Straight = [], LoopRounds = [], DynHashLoops = [], SysvHash = ["whole", "cstr"], DynHashGroups = ["plain"], DynHashRefines = ["string", "dimensions", "tableSize"] }
 
 [output-dyn-tags]
 roots = ["crate::entries"]
@@ -320,7 +320,7 @@ include = ["bald_binary_read::_", "bald_elf_hash::_", "bald_layout_types::_", "b
 uses = ["elf-hash"]
 labels = true
 cases = "DynMetaCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"], RelrOctets = [], SectionStart = ["placed"], HashNames = ["named"], VersionTables = ["symbols_written", "needs_sized", "needs_written", "definitions_sized", "definitions_written"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"], RelrOctets = [], SectionStart = ["placed"], NameText = [], HashNames = ["named"], VersionTables = ["symbols_written", "needs_sized", "needs_written", "definitions_sized", "definitions_written"] }
 
 [output-dyn-meta.models]
 "anyhow.Error" = "Unit"
@@ -428,7 +428,7 @@ roots = ["crate::read"]
 include = []
 uses = ["input-selection"]
 cases = "LibraryScriptCases"
-modules = { ScriptWords = ["words_run"], ScriptLists = ["list_run", "file_run", "read_run"], ScriptResolve = ["resolved"] }
+modules = { ScriptWords = ["words_run"], ScriptLists = ["list_run", "file_run", "other_run", "read_run"], ScriptResolve = ["resolved"], ScriptGather = ["gathers", "told", "marks_same"] }
 
 [library-target]
 roots = ["crate::suits", "crate::script_suits", "crate::object_suits"]
@@ -609,13 +609,13 @@ uses = ["output-apply-types", "layout-assign-symbols"]
 modules = { LocalValues = ["undefined", "ordinary", "merged"], LocalStage = ["placed_whole", "placed_merged"] }
 
 [layout-symbol-range]
-roots = ["crate::array_bounds", "crate::edges::last_code", "crate::edges::last_initialized", "crate::end_value"]
-include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::is_nobits", "bald_address_domains::_", "bald_elf_types::_"]
+roots = ["crate::array_bounds", "crate::edges::last_code", "crate::edges::last_initialized", "crate::edges::stocked", "crate::end_value"]
+include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::is_nobits", "bald_address_domains::_", "bald_elf_types::_", "bald_arithmetic::align_up_pow2"]
 opaque = ["crate::array_fallback"]
 arbitrary = true
 cases = "NamedBoundsCases"
 uses = ["output-apply-types"]
-modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], ImageEnds = ["code_exact", "data_exact", "end_exact"], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"], RowFollows = ["follows_row"] }
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], ImageEnds = ["code_exact", "data_exact", "end_exact", "stocked_exact"], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"], RowFollows = ["follows_row"] }
 
 [layout-user-placement]
 roots = ["crate::empty_data::_::empty"]
@@ -627,7 +627,7 @@ modules = { Straight = [], RunPacking = [], AlignUp = [], EmptyData = ["empty_ex
 roots = ["crate::ImageEdges::value"]
 cases = "ImageNamesCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-symbol-range"]
-modules = { ImageNames = ["value_exact", "serves"], EdgeStage = ["memory", "text", "last_code", "data", "stocked_data", "bss", "cleared", "divides", "edges", "code_taken", "data_taken"], EdgeParts = ["keeps", "spots", "home", "sits", "rests"], AddressedStage = ["addressed"] }
+modules = { ImageNames = ["value_exact", "serves"], EdgeStage = ["memory", "text", "last_code", "data", "stocked_data", "bss", "cleared", "divides", "edges", "code_taken", "data_taken", "stocked_split"], EdgeParts = ["keeps", "spots", "home", "sits", "rests"], AddressedStage = ["addressed"] }
 
 [layout-assign-finish]
 roots = ["crate::entry::defined", "crate::entry::address"]
@@ -645,7 +645,7 @@ arbitrary = true
 cases = "GlobalValueCases"
 models = { "anyhow.Error" = "Unit", "core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())" }
 uses = ["output-apply-types"]
-modules = { GlobalValues = ["common", "absolute", "gone", "weak", "defined", "linked"], GlobalStage = ["commons_of", "common_row", "missing", "seen", "value", "values", "entry"] }
+modules = { GlobalValues = ["common", "absolute", "gone", "weak", "defined", "linked"], GlobalStage = ["assigned", "commons_of", "common_row", "missing", "seen", "value", "values", "entry"] }
 
 [input-cache-index]
 roots = ["crate::collect_rows", "crate::fill_rows", "crate::index_row", "crate::replace"]
@@ -656,14 +656,14 @@ modules = { Straight = [], DecodedRows = ["keep_exact", "collect_exact", "fill_e
 [args]
 seconds = 5450
 roots = ["bald_args_tables::settle::settle", "bald_args_plain::words::start", "bald_args_plain::words::read", "bald_args_plain::step", "bald_args_state::_::push_file", "bald_args_build_elf::build_elf_args", "bald_args_output_mode::static_output", "{impl core::default::Default for bald_args_state::ParseState}::default", "{impl core::default::Default for bald_args_state::InputState}::default", "{impl core::default::Default for bald_args_state::CommonState}::default", "{impl core::default::Default for bald_args_state::ElfLayoutState}::default", "{impl core::default::Default for bald_args_state::ElfLinkState}::default", "{impl core::default::Default for bald_args_state::ElfDynamicState}::default", "{impl core::default::Default for bald_args_state::DiagnosticsState}::default", "{impl core::default::Default for bald_args_state::ScriptState}::default", "{impl core::default::Default for bald_args_state::OptimizationState}::default", "{impl core::default::Default for bald_args_macho::MachoArgs}::default", "bald_args_output_mode::_::resolve", "bald_args_output_mode::_::shared", "bald_args_z_switches::_::parse", "bald_args_z_switches::_::set"]
-include = ["bald_args_plain::link_mode", "bald_args_plain::words", "bald_args_plain::_", "bald_args_tables", "bald_args_exports::Export", "bald_args_exports::Reports", "bald_args_exports::_::default", "bald_args_exports::Source", "bald_args_exports::Definition", "bald_args_targets::TargetOption", "bald_args_targets::_::eq", "bald_args_z_loader::stack_permission", "bald_args_z_loader::flag", "bald_elf_types::DF_ORIGIN", "bald_elf_types::DF_1_GROUP", "bald_elf_types::DF_1_NODUMP", "bald_elf_types::DF_1_NODEFLIB", "bald_elf_types::DF_1_INTERPOSE", "bald_elf_types::DF_1_ORIGIN", "bald_elf_types::DF_1_NOOPEN", "bald_elf_types::DF_1_INITFIRST", "bald_elf_types::DF_1_LOADFLTR", "bald_elf_types::DF_1_NODELETE", "bald_elf_types::DF_1_GLOBAL", "bald_args_macho::_::uses_macho_options", "bald_args_brackets::_", "bald_args_state::_", "bald_args_common::_", "bald_args_output_mode::_", "bald_args_spelling::link_mode", "bald_args_values::magic_mode", "bald_args_values::store_number", "bald_args_values::retain_mode", "bald_args_values::unresolved", "bald_args_values::hash_style", "bald_args_values::orphans", "bald_args_elf::_", "bald_args_threads::_", "bald_script_name::_", "bald_native_argv::Parse", "bald_native_argv::_::active", "bald_native_argv::_::output", "bald_native_argv::_::operand", "bald_native_argv::_::word_bytes", "bald_native_argv::FILE", "bald_native_argv::OPTION_WORD", "bald_args_build_elf::_", "bald_args_unresolved::_", "bald_args_elf_formats::_", "bald_version_script::DynamicList", "bald_version_script::_::set_explicit_input", "bald_native_argv::_::default", "bald_args_gnu_defaults::_::default", "bald_args_build_id::_::default", "bald_args_build_id::_::apply", "bald_args_z_switches::_", "bald_layout_control::InvalidSectionAddress", "bald_layout_control::_::default", "bald_args_macho::option_policy::BalancedOrder", "bald_args_macho::option_policy::NegatableRefusals", "bald_args_macho::option_policy::_::default", "bald_args_macho::_::default", "bald_script_text::_", "bald_script_types::_", "bald_aarch64_errata_types::_::default", "bald_call_graph_types::_::default", "bald_balanced_order_types::_::default"]
+include = ["bald_args_plain::link_mode", "bald_args_plain::words", "bald_args_plain::letters", "bald_args_words", "bald_args_plain::_", "bald_args_tables", "bald_args_exports::Export", "bald_args_exports::Reports", "bald_args_exports::_::default", "bald_args_exports::Source", "bald_args_exports::Definition", "bald_args_targets::TargetOption", "bald_args_targets::_::eq", "bald_args_z_loader::stack_permission", "bald_args_z_loader::flag", "bald_elf_types::DF_ORIGIN", "bald_elf_types::DF_1_GROUP", "bald_elf_types::DF_1_NODUMP", "bald_elf_types::DF_1_NODEFLIB", "bald_elf_types::DF_1_INTERPOSE", "bald_elf_types::DF_1_ORIGIN", "bald_elf_types::DF_1_NOOPEN", "bald_elf_types::DF_1_INITFIRST", "bald_elf_types::DF_1_LOADFLTR", "bald_elf_types::DF_1_NODELETE", "bald_elf_types::DF_1_GLOBAL", "bald_args_macho::_::uses_macho_options", "bald_args_brackets::_", "bald_args_state::_", "bald_args_common::_", "bald_args_output_mode::_", "bald_args_spelling::link_mode", "bald_args_values::magic_mode", "bald_args_values::store_number", "bald_args_values::retain_mode", "bald_args_values::unresolved", "bald_args_values::hash_style", "bald_args_values::orphans", "bald_args_elf::_", "bald_args_threads::_", "bald_script_name::_", "bald_native_argv::Parse", "bald_native_argv::_::active", "bald_native_argv::_::output", "bald_native_argv::_::operand", "bald_native_argv::_::word_bytes", "bald_native_argv::FILE", "bald_native_argv::OPTION_WORD", "bald_args_build_elf::_", "bald_args_unresolved::_", "bald_args_elf_formats::_", "bald_version_script::DynamicList", "bald_version_script::_::set_explicit_input", "bald_native_argv::_::default", "bald_args_gnu_defaults::_::default", "bald_args_build_id::_::default", "bald_args_build_id::_::apply", "bald_args_z_switches::_", "bald_layout_control::InvalidSectionAddress", "bald_layout_control::_::default", "bald_args_macho::option_policy::BalancedOrder", "bald_args_macho::option_policy::NegatableRefusals", "bald_args_macho::option_policy::_::default", "bald_args_macho::_::default", "bald_script_text::_", "bald_script_types::_", "bald_aarch64_errata_types::_::default", "bald_call_graph_types::_::default", "bald_balanced_order_types::_::default"]
 opaque = ["bald_args_state::FileRemap", "bald_args_pe::PeArgs", "bald_args_pe::entry::Request"]
 # State of other options, which these functions only carry along.
 types = ["bald_args_last_wins.Deferred", "bald_args_pe.PeArgs", "bald_args_pe.entry.Request", "bald_call_graph_types.SymbolName", "bald_script_sections.Sections", "bald_args_state.FileRemap", "bald_version_script.CheckedText", "bald_script_decls.MemoryAttributes", "bald_script_expr.AssignId", "bald_version_script.VersionScript", "bald_version_wildcards.any.AnyPattern", "bald_symbol_list.SymbolList", "getrandom.error.Error", "bald_symbol_pattern.bytes.BytePattern"]
 functions = ["bald_args_last_wins.Deferred.Insts.CoreDefaultDefault.default", "bald_args_pe.entry.Request.Insts.CoreDefaultDefault.default", "bald_args_pe.PeArgs.Insts.CoreDefaultDefault.default", "bald_symbol_list.SymbolList.Insts.CoreDefaultDefault.default"]
 uses = ["output-apply-types", "input-selection", "library-script", "library-target"]
 cases = "CommandCases"
-modules = { Straight = [], CliText = [], CommandWords = ["parse_scope", "parse_mode"], CommandTables = ["attached_eq", "parse_feature", "parse_choice", "parse_hint", "parse_request", "parse_target", "parse_setting", "parse_named"], CommandInputs = ["change", "push_ok'"], CommandState = ["parse_switch"], CommandOptions = ["took_scope", "took_section", "took_removal", "took_mode", "took_loader", "took_value"], CommandRead = [], CommandNumbers = ["number_ok", "address_ok"], CommandKeywords = ["flag_eq", "set_keyword"], CommandSettings = ["read_setting", "read_named", "read_choice", "read_base"], CommandNamed = ["took_setting", "took_named", "set_machine", "set_setting", "set_named", "set_choice"], CommandRequests = ["read_request", "read_asked", "set_hint", "set_request", "set_defined", "set_asked"], CommandIdentity = ["bytes_ok", "read_identity", "set_identity"], CommandSettle = ["stored", "settled", "defined"], CommandLine = [], CommandSpelled = ["covered", "same_line", "clang_spelled", "clang_pie_spelled", "gcc_pie_spelled", "gcc_spelled", "rust_debug_spelled", "rust_release_spelled"], CommandTaken = ["joined_eq", "choose_none", "word_choice", "word_alone", "word_value", "word_split", "word_file", "word_keyword", "word_machine", "level_eq", "word_level", "word_plugin", "word_hint", "reads_more", "read_all"], CommandStart = ["input", "common", "layout", "link", "dynamic", "optimization", "macho"], CommandPlain = ["plain", "finish_job"], BaldStageCommand = ["readied", "command", "options", "builds", "settles", "archives"], CommandLookup = ["Lookup.takes_taken"], CommandFiles = ["finds", "names_file", "Opened.unique", "opened_entered", "right", "expand_input"], CommandOpens = ["same_bracket", "opens", "opened_arguments"], CommandGathered = ["prepared"], CommandClaim = ["claim", "whole"] }
+modules = { Straight = [], CliText = [], CommandWords = ["parse_scope", "parse_mode"], CommandTables = ["attached_eq", "parse_feature", "parse_choice", "parse_hint", "parse_request", "parse_target", "parse_setting", "parse_named", "parse_double"], CommandInputs = ["change", "push_ok'"], CommandState = ["parse_switch"], CommandOptions = ["took_scope", "took_section", "took_removal", "took_mode", "took_loader", "took_value", "step_none"], CommandRead = [], CommandNumbers = ["number_ok", "address_ok"], CommandKeywords = ["flag_eq", "set_keyword"], CommandSettings = ["read_setting", "read_named", "read_choice", "read_base"], CommandNamed = ["took_setting", "took_named", "set_machine", "set_setting", "set_named", "set_choice"], CommandRequests = ["read_request", "read_asked", "set_hint", "set_request", "set_defined", "set_asked"], CommandIdentity = ["bytes_ok", "read_identity", "set_identity"], CommandSettle = ["stored", "settled", "defined"], CommandLine = [], CommandSpelled = ["covered", "same_line", "clang_spelled", "clang_pie_spelled", "gcc_pie_spelled", "gcc_spelled", "rust_debug_spelled", "rust_release_spelled", "read_double", "read_pair"], CommandTaken = ["short_eq", "halves_eq", "listed_none", "glue_long", "glue_short", "choose_none", "word_choice", "word_alone", "word_value", "word_split", "word_file", "word_keyword", "word_machine", "level_eq", "word_level", "word_plugin", "word_hint", "reads_loop", "word_double", "read_all"], CommandStart = ["input", "common", "layout", "link", "dynamic", "optimization", "macho"], CommandPlain = ["plain", "finish_job"], BaldStageCommand = ["readied", "command", "options", "builds", "settles", "archives"], CommandLookup = ["Lookup.takes_taken"], CommandFiles = ["finds", "names_file", "Opened.unique", "opened_entered", "right", "expand_input"], CommandOpens = ["same_bracket", "opens", "opened_arguments"], CommandGathered = ["prepared"], CommandClaim = ["claim", "whole"] }
 
 [archive-providers]
 roots = ["crate::enter_unique", "crate::group", "crate::_::first_unselected_provider", "crate::_::select_member", "crate::_::deselect", "crate::_::is_selected"]
@@ -752,7 +752,7 @@ cases = "SframeRetiredCases"
 modules = { Straight = [], LoopRounds = [], SframeRetired = ["retire_exact"] }
 
 [script-dot-offset]
-roots = ["crate::is_section_assert", "crate::place"]
+roots = ["crate::is_section_assert", "crate::resolver_place"]
 include = ["bald_script_expr::Expr", "bald_script_operators::_"]
 types = ["bald_script_name.Name"]
 cases = "SectionAssertCases"
@@ -791,12 +791,13 @@ arbitrary = true
 parallel = true
 exclude = ["core::ops::try_trait::Residual"]
 roots = ["bald_resolve_extract_worklist::keeps_seed", "bald_resolve_extract_queue::QueueEntry::settled", "bald_resolve_extract_queue::QueueEntry::from_member", "bald_resolve_extract_queue::QueueEntry::wanted", "bald_resolve_extract_queue::QueueEntry::reference_from", "bald_resolve_lazy_table::EntryRef::unmet", "bald_resolve_lazy_table::LazyTable::pick_strong", "bald_resolve_extract_queue::defines", "bald_resolve_lazy_table::Definition::promotion", "bald_resolve_extract_symbols::append_rows", "bald_resolve_extract_drain::serial_step", "bald_resolve_extract_chosen::_::admits", "bald_resolve_extract_drain::drain_with_threshold", "bald_resolve_extract_drain::settle_in_scan_order"]
-include = ["bald_resolve_extract_queue::QueueEntry", "bald_resolve_extract_queue::_::definition_state", "bald_resolve_extract_queue::_::settled", "bald_resolve_extract_queue::_::target", "bald_resolve_lazy_table::EntryRef", "bald_resolve_lazy_table::Definition", "bald_resolve_lazy_table::LazyTable", "bald_resolve_lazy_table::LazyEntry", "bald_resolve_lazy_table::_::definition_state", "bald_resolve_lazy_table::_::regular_state", "bald_resolve_lazy_table::_::needs_provider", "bald_resolve_lazy_table::_::is_defined", "bald_resolve_lazy_table::_::load", "bald_resolve_lazy_table::_::decode", "bald_resolve_lazy_table::_::cmp", "bald_resolve_lazy_table::_::eq", "bald_resolve_lazy_table::_::ne", "bald_resolve_lazy_table::_::partial_cmp", "bald_resolve_lazy_table::_::order", "bald_resolve_lazy_table::_::default_blocked", "bald_resolve_lazy_table::_::key", "bald_resolve_lazy_providers::_::index", "bald_resolve_scan_order::ScanOrder", "bald_resolve_scan_order::_::is_lld", "bald_resolve_lazy_providers::MemberIndex", "bald_resolve_lazy_providers::Metadata", "bald_resolve_lazy_providers::Provider", "bald_resolve_lazy_providers::_::clone", "bald_resolve_lazy_buffers::StatePair", "bald_resolve_lazy_buffers::NameOrdinal", "bald_resolve_lazy_buffers::Slots", "bald_resolve_lazy_buffers::_::index", "bald_resolve_lazy_buffers::_::key", "bald_resolve_lazy_buffers::_::state", "bald_resolve_scan_order::_::key", "bald_resolve_lazy_buffers::_::multi", "bald_resolve_lazy_buffers::_::metadata", "bald_resolve_lazy_table::_::pick", "bald_resolve_lazy_table::_::pick_strong", "bald_resolve_lazy_table::_::pick_among", "bald_resolve_lazy_table::_::multi", "bald_resolve_extract_queue::_::from_member", "bald_resolve_extract_queue::_::wanted", "bald_resolve_extract_queue::_::reference_from", "bald_resolve_lazy_table::_::unmet", "bald_resolve_extract_queue::defines", "bald_resolve_lazy_table::_::promotion", "bald_input_facts::member::LazySym", "bald_resolve_extract_queue::_::picked", "bald_resolve_scan_order::_::blocks", "bald_resolve_scan_order::_::common_backward", "bald_resolve_scan_order::_::backward", "bald_input_facts::member::_::LOCAL_REFERENCE", "bald_input_facts::member::GsymMeta", "bald_input_types::FileId", "bald_resolve_extract_symbols::append_rows", "bald_resolve_extract_symbols::missing_lazy_definition", "bald_resolve_extract_worklist::keeps_seed", "bald_resolve_extract_drain::serial_step", "bald_resolve_extract_walks::append", "bald_resolve_extract_chosen::Chosen", "bald_resolve_extract_walks::Reference", "bald_resolve_extract_drain::OrderedRecord", "bald_resolve_extract_drain::_::record", "bald_resolve_extract_symbols::append_references", "bald_resolve_extract_chosen::_::eq", "bald_resolve_extract_chosen::_::lld_watch", "bald_resolve_extract_chosen::_::contest", "bald_resolve_extract_chosen::_::admits", "bald_resolve_extract_chosen::_::scan_pick", "bald_resolve_extract_chosen::_::claim_multi_names", "bald_resolve_extract_chosen::_::claim_multi_name", "bald_resolve_extract_chosen::_::claim_name", "bald_resolve_extract_chosen::_::multi_names_at", "bald_resolve_extract_chosen::_::in_order", "bald_resolve_extract_chosen::_::note_redefined", "bald_resolve_extract_chosen::_::note_defined", "bald_input_facts::member::_::GROUPED_DEFINITION", "bald_resolve_extract_drain::drain_with_threshold", "bald_resolve_extract_drain::settle", "bald_resolve_extract_drain::take_late_references", "bald_resolve_extract_drain::DrainState", "bald_resolve_extract_chosen::_::needs_restart", "bald_resolve_extract_chosen::_::lld_order", "bald_resolve_extract_chosen::_::contested", "bald_resolve_extract_chosen::_::lld_conflict", "bald_resolve_extract_chosen::_::claim_names", "bald_resolve_extract_chosen::_::multi_names", "bald_resolve_extract_speculate::speculate", "bald_resolve_extract_speculate::claim_segment", "bald_resolve_extract_speculate::segment_wants", "bald_resolve_extract_speculate::Wants", "bald_resolve_extract_speculate::on_drain_pool", "bald_resolve_extract_drain::settle_in_scan_order", "bald_resolve_extract_drain::Scan", "bald_resolve_extract_drain::wait_for_first_visits", "bald_resolve_extract_drain::has_turn", "bald_resolve_extract_drain::wait_for_strong", "bald_resolve_extract_drain::note_extracted", "bald_resolve_extract_drain::wait_for_next_visits", "bald_resolve_extract_drain::wait", "bald_resolve_extract_drain::pass_over", "bald_resolve_extract_waiting::scan::_", "bald_resolve_scan_order::Visit", "bald_resolve_scan_order::_::next_visit", "bald_resolve_scan_order::_::next_sweep", "bald_resolve_scan_order::_::sweep_key", "bald_resolve_scan_order::_::from_sweep_key", "bald_resolve_scan_order::_::read", "bald_resolve_scan_order::_::archive_start", "bald_resolve_scan_order::_::upgrades_commons", "bald_resolve_scan_order::_::group_pass", "bald_resolve_scan_order::_::next_group_pass", "bald_resolve_scan_order::_::grouped", "bald_resolve_scan_order::_::inputs", "bald_resolve_scan_order::_::eq", "bald_resolve_scan_order::_::ne", "bald_resolve_scan_order::_::partial_cmp", "bald_resolve_scan_order::_::cmp", "bald_resolve_scan_order::_::default", "bald_resolve_scan_order::_::lt", "bald_resolve_scan_order::_::le"]
+include = ["bald_resolve_extract_queue::QueueEntry", "bald_resolve_extract_queue::_::definition_state", "bald_resolve_extract_queue::_::settled", "bald_resolve_extract_queue::_::target", "bald_resolve_lazy_table::EntryRef", "bald_resolve_lazy_table::Definition", "bald_resolve_lazy_table::LazyTable", "bald_resolve_lazy_table::LazyEntry", "bald_resolve_lazy_table::_::definition_state", "bald_resolve_lazy_table::_::regular_state", "bald_resolve_lazy_table::_::needs_provider", "bald_resolve_lazy_table::_::is_defined", "bald_resolve_lazy_table::_::load", "bald_resolve_lazy_table::_::decode", "bald_resolve_lazy_table::_::cmp", "bald_resolve_lazy_table::_::eq", "bald_resolve_lazy_table::_::ne", "bald_resolve_lazy_table::_::partial_cmp", "bald_resolve_lazy_table::_::order", "bald_resolve_lazy_table::_::default_blocked", "bald_resolve_lazy_table::_::key", "bald_resolve_lazy_providers::_::index", "bald_resolve_scan_order::ScanOrder", "bald_resolve_scan_order::_::is_lld", "bald_resolve_lazy_providers::MemberIndex", "bald_resolve_lazy_providers::Metadata", "bald_resolve_lazy_providers::Provider", "bald_resolve_lazy_providers::_::clone", "bald_resolve_lazy_buffers::StatePair", "bald_resolve_lazy_buffers::NameOrdinal", "bald_resolve_lazy_buffers::Slots", "bald_resolve_lazy_buffers::_::index", "bald_resolve_lazy_buffers::_::key", "bald_resolve_lazy_buffers::_::state", "bald_resolve_scan_order::_::key", "bald_resolve_lazy_buffers::_::multi", "bald_resolve_lazy_buffers::_::metadata", "bald_resolve_lazy_table::_::pick", "bald_resolve_lazy_table::_::pick_strong", "bald_resolve_lazy_table::_::pick_among", "bald_resolve_lazy_table::_::multi", "bald_resolve_extract_queue::_::from_member", "bald_resolve_extract_queue::_::wanted", "bald_resolve_extract_queue::_::reference_from", "bald_resolve_lazy_table::_::unmet", "bald_resolve_extract_queue::defines", "bald_resolve_lazy_table::_::promotion", "bald_input_facts::member::LazySym", "bald_resolve_extract_queue::_::picked", "bald_resolve_scan_order::_::blocks", "bald_resolve_scan_order::_::common_backward", "bald_resolve_scan_order::_::backward", "bald_input_facts::member::_::LOCAL_REFERENCE", "bald_input_facts::member::GsymMeta", "bald_input_types::FileId", "bald_resolve_extract_symbols::append_rows", "bald_resolve_extract_symbols::missing_lazy_definition", "bald_resolve_extract_worklist::keeps_seed", "bald_resolve_extract_drain::serial_step", "bald_resolve_extract_walks::append", "bald_resolve_extract_chosen::Chosen", "bald_resolve_extract_walks::Reference", "bald_resolve_extract_drain::OrderedRecord", "bald_resolve_extract_drain::_::record", "bald_resolve_extract_symbols::append_references", "bald_resolve_extract_chosen::_::eq", "bald_resolve_extract_chosen::_::lld_watch", "bald_resolve_extract_chosen::_::contest", "bald_resolve_extract_chosen::_::admits", "bald_resolve_extract_chosen::_::scan_pick", "bald_resolve_extract_chosen::_::claim_multi_names", "bald_resolve_extract_chosen::_::claim_multi_name", "bald_resolve_extract_chosen::_::claim_name", "bald_resolve_extract_chosen::_::multi_names_at", "bald_resolve_extract_chosen::_::in_order", "bald_resolve_extract_chosen::_::note_redefined", "bald_resolve_extract_chosen::_::note_defined", "bald_input_facts::member::_::GROUPED_DEFINITION", "bald_resolve_extract_drain::drain_with_threshold", "bald_resolve_extract_drain::settle", "bald_resolve_extract_drain::take_late_references", "bald_resolve_extract_drain::DrainState", "bald_resolve_extract_chosen::_::needs_restart", "bald_resolve_extract_chosen::_::lld_order", "bald_resolve_extract_chosen::_::contested", "bald_resolve_extract_chosen::_::lld_conflict", "bald_resolve_extract_chosen::_::claim_names", "bald_resolve_extract_chosen::_::multi_names", "bald_resolve_extract_speculate::speculate", "bald_resolve_extract_speculate::claim_segment", "bald_resolve_extract_speculate::segment_wants", "bald_resolve_extract_speculate::Wants", "bald_resolve_extract_speculate::on_drain_pool", "bald_resolve_extract_drain::settle_in_scan_order", "bald_resolve_extract_drain::Scan", "bald_resolve_extract_drain::wait_for_first_visits", "bald_resolve_extract_drain::has_turn", "bald_resolve_extract_drain::wait_for_strong", "bald_resolve_extract_drain::note_extracted", "bald_resolve_extract_drain::wait_for_next_visits", "bald_resolve_extract_drain::wait", "bald_resolve_extract_drain::pass_over", "bald_resolve_extract_waiting::scan::_", "bald_resolve_scan_order::Visit", "bald_resolve_scan_order::_::next_visit", "bald_resolve_scan_order::_::next_sweep", "bald_resolve_scan_order::_::sweep_key", "bald_resolve_scan_order::_::from_sweep_key", "bald_resolve_scan_order::_::read", "bald_resolve_scan_order::_::archive_start", "bald_resolve_scan_order::_::upgrades_commons", "bald_resolve_scan_order::_::group_pass", "bald_resolve_scan_order::_::next_group_pass", "bald_resolve_scan_order::_::grouped", "bald_resolve_scan_order::_::inputs", "bald_resolve_scan_order::_::eq", "bald_resolve_scan_order::_::ne", "bald_resolve_scan_order::_::partial_cmp", "bald_resolve_scan_order::_::cmp", "bald_resolve_scan_order::_::default", "bald_resolve_scan_order::_::lt", "bald_resolve_scan_order::_::le", "bald_resolve_lazy_buffers::seen::_", "bald_resolve_extract_symbols::raise_and_record_definitions", "bald_resolve_extract_symbols::raise_and_record_listed", "bald_resolve_extract_symbols::raise_with", "bald_resolve_extract_chosen::_::ordered_claim", "bald_resolve_extract_chosen::_::claim_ordered_name", "bald_resolve_extract_chosen::OrderedClaim", "bald_resolve_extract_chosen::later_provider", "bald_resolve_extract_chosen::provides", "bald_resolve_extract_chosen::defines", "bald_resolve_lazy_table::_::dup", "bald_input_facts::member::_::NON_DATA_DEFINITION", "bald_resolve_lazy_buffers::_::dup"]
 cases = "DrainStepCases"
 seconds = 2500
-modules = { IteratorStream = [], LeastKey = [], ProviderPick = ["pick_only", "pick_first", "pick_upgrade"], SeedNeeds = ["keeps_exact"], LateSettled = ["settled_exact"], MemberReference = ["queued_only", "queued_first"], DrainChoice = ["unmet_exact", "wanted_exact", "choice_exact"], DrainRun = ["run_exact", "drain_exact"], TableWrites = ["defines_exact", "promotion_exact", "loaded_exact"], SeedRun = ["reference_exact", "link_exact"], AppendRows = ["rows_exact"], ServeStep = ["step_exact"], ClaimStep = ["claim_exact", "admits_exact"], ClaimRows = ["claims_exact"], DrainStep = ["admit_exact", "owns_exact", "load_exact"], PartialLoop = [], SegmentClaims = [], LateRefs = ["split_exact"], SegmentWants = ["wants_exact"], SegmentLoop = ["segment_exact"], SpeculateRun = ["speculate_exact"], SettleRun = ["pass_exact", "loop_exact"], SegmentServe = ["serve_exact", "batch_exact"], DrainLoop = ["steps_exact"], LateLoop = ["settle_exact", "late_exact", "whole_exact"], LoadedMembers = ["members_exact"], ScanTies = ["peek_exact"], LoopRounds = [], ScanQueue = ["push_exact", "pop_exact", "discard_exact"], ScanVisits = ["visit_exact", "sweep_exact", "code_order"], ScanTurn = ["turn_exact", "push_spot", "discard_spots"] }
+modules = { IteratorStream = [], LeastKey = [], ProviderPick = ["pick_only", "pick_first", "pick_upgrade"], SeedNeeds = ["keeps_exact"], LateSettled = ["settled_exact"], MemberReference = ["queued_only", "queued_first"], DrainChoice = ["unmet_exact", "wanted_exact", "choice_exact"], DrainRun = ["run_exact", "drain_exact"], TableWrites = ["defines_exact", "promotion_exact", "loaded_exact"], SeedRun = ["reference_exact", "link_exact"], AppendRows = ["rows_exact"], ServeStep = ["step_exact"], ClaimStep = ["claim_exact", "admits_exact"], ClaimRows = ["claims_exact"], DrainStep = ["admit_exact", "owns_exact", "load_exact"], PartialLoop = [], SegmentClaims = [], LateRefs = ["split_exact"], SegmentWants = ["wants_exact"], SegmentLoop = ["segment_exact"], SpeculateRun = ["speculate_exact"], SettleRun = ["pass_exact", "loop_exact"], SegmentServe = ["serve_exact", "batch_exact"], DrainLoop = ["steps_exact"], LateLoop = ["settle_exact", "late_exact", "whole_exact"], LoadedMembers = ["members_exact"], ScanTies = ["peek_exact"], LoopRounds = [], ScanQueue = ["push_exact", "pop_exact", "discard_exact"], ScanVisits = ["visit_exact", "sweep_exact", "code_order"], ScanTurn = ["turn_exact", "push_spot", "discard_spots"], ScanWait = ["waits_exact", "added_exact"], ScanDrop = ["turn_plain"], ScanNames = ["contains_exact", "insert_exact", "clear_exact"], ScanRecord = ["record_exact", "written_exact", "member_exact"], ServeScan = ["scan_exact"] }
 
 [resolve-extract-pipeline.models]
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
 "core.sync.atomic.AtomicBoolAlign1U8.get_mut" = "fun a => ok (a.1, fun v => (v, a.2))"
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
 "alloc.vec.Vec.as_slice" = "fun v => ok v.deref"
@@ -804,12 +805,13 @@ modules = { IteratorStream = [], LeastKey = [], ProviderPick = ["pick_only", "pi
 "core.cmp.Reverse.Insts.CoreCmpPartialOrdReverse.partial_cmp" = "fun a b => PartialOrdInst.partial_cmp b a"
 "core.cmp.Reverse.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp b a"
 "alloc.alloc.Global.Insts.CoreDefaultDefault.default" = "ok .mk"
-# A heap is its items from the greatest to the least, since `peek` has no order. Its iterator gives them in an unknown order.
+# A heap is its items from the greatest to the least, since `peek` has no order. Equal items are in an unknown order
+# (`ties`), and so are all items in the heap's iterator.
 "alloc.collections.binary_heap.BinaryHeap" = "List T"
 "alloc.collections.binary_heap.BinaryHeapTGlobal.Insts.CoreDefaultDefault.default" = "ok []"
 "alloc.collections.binary_heap.BinaryHeapTGlobal.new" = "ok []"
 "alloc.collections.binary_heap.BinaryHeap.pop" = "fun h => ok (h.head?, h.tail)"
-"alloc.collections.binary_heap.BinaryHeap.push" = "fun h x => do let orders ← h.mapM (corecmpOrdInst.cmp · x); let n := (orders.takeWhile (· == .gt)).length; ok (h.take n ++ x :: h.drop n)"
+"alloc.collections.binary_heap.BinaryHeap.push" = "fun h x => (core.slice.Slice.ties (x :: h)).val.foldlM (fun h x => do let orders ← h.mapM (corecmpOrdInst.cmp · x); let n := (orders.takeWhile (· == .gt)).length; ok (h.take n ++ x :: h.drop n)) []"
 "alloc.collections.binary_heap.BinaryHeap.peek" = "fun h => ok h.head?"
 "alloc.collections.binary_heap.BinaryHeap.is_empty" = "fun h => ok h.isEmpty"
 "alloc.collections.binary_heap.IntoIter" = "List T"
@@ -834,7 +836,7 @@ opaque = ["crate::property_features", "crate::any_variant_cc", "crate::several_w
 parallel = true
 arbitrary = true
 cases = "DynamicCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], ParseRun = [], ParseLoops = [], IteratorStream = [], LoopRounds = [], DsoStrings = ["cast_ok", "record_ok", "linked_ok", "name_ok"], DsoVersions = ["put_exact"], DsoVerdef = ["verdef_at_ok", "verdef_loop_ok", "parse_verdef_ok"], DsoVersym = ["parse_versym_ok"], HashedNames = ["chain_exact", "admits_exact", "found_exact", "named_exact", "choice_exact", "find_exact", "scans_agree"], DsoNames = ["named_resolve"], DsoRecords = ["filled_ok", "bind_all_ok", "bound_named"], DsoKeys = ["push_ok", "append_ok", "finish_ok"], DsoLookup = ["get_ok", "definition_ok"], DsoSymbols = ["symbol_ok"], RangeSteps = [], DsoScan = ["scan_ok", "joined_ok", "in_runs_ok"], DsoListed = ["listed_ok"], DsoSymtab = ["dynsym_ok"], DsoLibrary = ["read_symbols_ok"], DsoDynamic = ["entry_ok", "entries_ok", "read_dynamic_ok"], DsoHeaders = ["headers_ok"], DsoTableLoop = ["tables_ok"], DsoParse = ["parse_ok"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], ParseRun = [], ParseLoops = [], IteratorStream = [], LoopRounds = [], DsoStrings = ["cast_ok", "record_ok", "linked_ok", "name_ok"], DsoVersions = ["put_exact"], DsoVerdef = ["verdef_at_ok", "verdef_loop_ok", "parse_verdef_ok"], DsoVersym = ["parse_versym_ok"], HashedNames = ["chain_exact", "admits_exact", "found_exact", "named_exact", "choice_exact", "find_exact", "scans_agree"], DsoNames = ["named_resolve"], DsoRecords = ["filled_ok", "bind_all_ok", "bound_named"], DsoKeys = ["push_ok", "append_ok", "finish_ok"], DsoLookup = ["get_ok", "definition_ok"], DsoSymbols = ["symbol_ok"], DsoRefs = ["refs_ok"], RangeSteps = [], DsoScan = ["scan_ok", "joined_ok", "in_runs_ok"], DsoListed = ["listed_ok"], DsoSymtab = ["dynsym_ok"], DsoLibrary = ["read_symbols_ok"], DsoDynamic = ["entry_ok", "entries_ok", "read_dynamic_ok"], DsoHeaders = ["headers_ok"], DsoTableLoop = ["tables_ok"], DsoParse = ["parse_ok"] }
 
 [dynamic.models]
 "P.Insts.CoreOpsFunctionFnOnceTupleShared0SliceUsize.call_once" = ": (Slice T → Result Std.Usize) → Slice T → Result Std.Usize := fun f x => f x"
@@ -845,9 +847,68 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 "core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
 
 [layout-dyn-gnu-order]
-roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order"]
+roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order", "crate::order"]
+include = ["bald_elf_hash::_", "bald_layout_types::_", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_usize_unchecked", "bald_input_types::_::clone", "bald_input_types::_::eq"]
+opaque = ["crate::scatter", "crate::order_groups", "crate::renumber_dense"]
+uses = ["elf-hash"]
+labels = true
+parallel = true
 cases = "ExportOrderCases"
-modules = { Straight = [], LoopRounds = [], ExportOrder = ["slot_order", "slots_perm", "counts_exact", "prefixes_exact", "scatter_exact", "coarse_exact", "fine_exact", "stable"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], ExportOrder = ["slot_order", "slots_perm", "counts_exact", "prefixes_exact", "scatter_exact", "coarse_exact", "fine_exact", "stable"], SortedExports = ["sorted"], ExportRows = ["aliases_numbered", "permuted", "aliases_moved", "renumbered", "hashed", "bucketed"], ExportTable = ["ordered", "hash_of"] }
+
+[layout-dyn-gnu-order.models]
+"bald_input_types.GlobalId.Insts.CoreHashHash.hash" = "fail"
+"core.slice.Slice.is_sorted" = """
+fun s => go s.val
+where
+  go : List T → Result Bool
+  | a :: b :: rest => do
+    let found ← cmpPartialOrdInst.partial_cmp a b
+    if found = some .lt ∨ found = some .eq then go (b :: rest) else ok false
+  | _ => ok true"""
+# Each run puts its positions in slots of its own, so the runs may go in turn.
+"scatter" = """
+fun _ buckets cursors shift => do
+    let out ← go shift 0 (bald_par.pieces (2^14) buckets) cursors.val (List.replicate buckets.val.length 0#u32)
+    bald_par.vec out
+where
+  go (shift : Std.U32) : Nat → List (Slice Std.U32) → List (alloc.vec.Vec Std.U32) → List Std.U32 → Result (List Std.U32)
+  | k, run :: runs, cursor :: cursors, out => do
+    let start ← bald_par.index (k * 2^14)
+    let (_,writes) ← scatter_run ⟨⟨fun _ _ => ok ()⟩,fun writes p => ok ((),writes ++ [(p.1.val,p.2)])⟩ run cursor.slice shift start []
+    if writes.all (·.1 < out.length) then go shift (k + 1) runs cursors (writes.foldl (fun out w => out.set w.1 w.2) out) else fail .panic
+  | _, _, _, out => ok out"""
+# The groups are pieces of one slice that do not overlap, so they may go in turn.
+"order_groups" = """
+fun _ grouped ends buckets shift => do
+    let out ← go buckets shift 0 0 ends.val grouped.val
+    if h : out.length ≤ Usize.max then ok (Slice.from out h) else fail .panic
+where
+  go (buckets : Slice Std.U32) (shift : Std.U32) : Nat → Nat → List Std.Usize → List Std.U32 → Result (List Std.U32)
+  | _, _, [], rest => ok rest
+  | group, start, stop :: ends, rest =>
+    if h : start ≤ stop.val ∧ stop.val - start ≤ rest.length ∧ rest.length ≤ Usize.max then do
+      let number ← bald_par.index group
+      let piece ← fine_order (Slice.from (rest.take (stop.val - start)) (by simp only [List.length_take]; omega)) buckets number shift
+      let rest ← go buckets shift (group + 1) stop.val ends (rest.drop (stop.val - start))
+      ok (piece.val ++ rest)
+    else fail .panic"""
+# The dynamic symbol table lists a global once, so the entries may go in turn.
+"renumber_dense" = """
+fun _ dense tail row entries => go tail row.val 0 entries.val dense
+where
+  go (tail : Slice bald_input_types.GlobalId) (row : Nat) : Nat → List Std.U32 → Slice bald_input_types.DynamicSymbolId →
+      Result (Slice bald_input_types.DynamicSymbolId)
+  | _, [], dense => ok dense
+  | k, position :: entries, dense => match tail.val[position.val]? with
+    | none => go tail row (k + 1) entries dense
+    | some global => do
+      let slot ← bald_input_types.GlobalId.index global
+      let number ← bald_par.index (row + k)
+      let symbol ← bald_input_types.DynamicSymbolId.from_usize_unchecked number
+      let dense ← Slice.update dense slot symbol
+      go tail row (k + 1) entries dense"""
+
 
 [input-elf32]
 roots = ["crate::widened", "{impl core::convert::TryFrom for bald_elf_abi::Sym32}::try_from"]
@@ -887,7 +948,7 @@ uses = ["binary-read"]
 roots = ["crate::augmentation::fde_encoding", "crate::augmentation::replacement_cie", "crate::records", "{impl core::iter::traits::iterator::Iterator for crate::Records}::next", "crate::Record::body", "crate::Record::end", "crate::Record::offset", "crate::Record::id", "crate::Record::format"]
 include = ["bald_binary_read::_", "core::convert::num::{impl core::convert::From<_> for _}::{impl core::ops::function::FnOnce<_> for _}::call_once"]
 cases = "CieReadCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], CieNumber = ["unsigned_exact", "signed_exact"], CieReader = ["alignment_exact"], CieRead = ["parse_exact", "encoding_exact", "replacement_agrees", "version_four"], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], EhFrameWords = [], EhFrameRecords = ["step", "contents", "final", "start"], EhFrameWalk = ["walks", "ordered"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], CieNumber = ["unsigned_exact", "signed_exact"], CieReader = ["alignment_exact"], CieRead = ["parse_exact", "encoding_exact", "replacement_agrees", "version_four"], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], EhFrameWords = [], EhFrameRecords = ["step", "contents", "final", "start"], EhFrameWalk = ["walks", "ordered"], CieAgrees = ["agree"] }
 
 [eh-frame-rewrite]
 uses = ["binary-read"]
@@ -1210,6 +1271,173 @@ roots = ["crate::init_priority_of"]
 cases = "InitPrioritiesCases"
 modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"] }
 
+# The table of the GOT: which words it has, in which order and where, and what each file adds to it. Box and allocator are left out.
+[layout-ifunc-aliases]
+labels = true
+roots = ["crate::got::merge", "crate::add_targets", "crate::mark_stubs", "crate::share_stubs", "crate::retain_direct", "bald_iplt_table::_::try_add", "bald_got_types::_::add", "bald_got_types::_::get", "bald_got_types::_::extend_global_addresses", "bald_got_types::_::address_entry"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_iplt_table::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_got_types::_", "bald_reloc_scan::GF_IFUNC", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type"]
+opaque = ["bald_got_key::_::hash", "crate::got::add_site", "crate::resolver_place"]
+types = [
+    "bald_gc_edges.parent.ParentWord",
+    "bald_input_decompress.sections.Overrides",
+    "bald_input_facts.section_sizes.SectionSizes",
+    "bald_input_facts.symbol_features.SymbolFeatures",
+    "bald_input_name.NameHashKeys",
+    "bald_input_origin.Origin",
+    "bald_input_relocations.lazy.LazyRelocations",
+    "bald_input_relocations.RelaTables",
+    "bald_input_storage.LinkStorage",
+    "bald_input_storage.ArenaAlloc",
+    "bald_section_class.SectionClass",
+    "bald_section_class.features.NameFlags",
+    "bald_section_class.features.SectionFeatures",
+    "bald_resolve_names.KeyedNames",
+    "bald_resolve_names.ShardEntry",
+]
+functions = ["got.add_site", "resolver_place"]
+cases = "GotTableCases"
+modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "retained"], IfuncPlaces = ["shared"] }
+
+[layout-ifunc-aliases.models]
+"bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
+"bald_got_key.GotEntry.Insts.CoreHashHash.hash" = "fail"
+"Isize.Insts.CoreHashHash.hash" = "fail"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"U64.Insts.CoreHashHash.hash" = "fail"
+"TupleTBC.Insts.CoreHashHash.hash" = "fail"
+"core.option.Option.Insts.CoreHashHash.hash" = "fail"
+"core.option.Option.Insts.CoreCmpEq.assert_fields_are_eq" = "fun _ => ok ()"
+"anyhow.Error" = "Unit"
+"bald_global_name.ShortBytes" = "Slice Std.U8"
+"core.option.Option.as_deref_mut" = "fun o => match o with | none => ok (none, fun _ => none) | some x => do let (y, back) ← opsderefDerefMutInst.deref_mut x; ok (some y, fun o => o.map back)"
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+# The new key is in the map when the entry goes back to it.
+"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
+"Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun made _ => made"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+"std.collections.hash.map.HashMapKVSGlobal.with_capacity_and_hasher" = "fun _ _ => ok ⟨[]⟩"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxHasher" = "Unit"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+# A key has one entry, which `insert` replaces, and a removed key has none.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
+"std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
+"std.collections.hash.map.HashMap.Insts.CoreOpsIndexIndexShared0QV.index" = "fun m q => do let o ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; match o with | some v => ok v | none => fail .panic"
+"std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
+"std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
+
+# The imports of all files: how each is used, and in which order they come.
+[layout-import-flags]
+labels = true
+roots = ["crate::sparse_imports", "crate::bit"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_layout_dyn_select::_", "bald_reloc_scan::ScanResult"]
+opaque = ["bald_got_key::_::hash"]
+cases = "ImportListsCases"
+modules = { Straight = [], LoopRounds = [], FirstUses = [], ImportLists = ["listed", "used"] }
+
+[layout-import-flags.models]
+"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
+"std.collections.hash.map.OccupiedEntry.into_mut" = "fun e => match e.entries[e.place]? with | none => fail .panic | some (k, v) => ok (v, fun v => ⟨e.entries.set e.place (k, v), e.place⟩)"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+
+# How each import is reached: a word in the GOT, a PLT entry, a copy, or only the loader.
+[layout-dyn-imports]
+labels = true
+roots = ["crate::outcome", "crate::assemble"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_dyn_select::_", "bald_layout_dyn_strings::base::dynamic_metadata", "bald_dso_definitions::DsoSym", "bald_dynamic::SharedObject", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type"]
+opaque = ["bald_layout_types::_::from_indices", "bald_layout_types::_::default", "crate::protected_symbol", "crate::refuse_protected_text_word", "crate::referenced", "crate::plt_count"]
+types = [
+    "bald_args_diagnostics.Diagnostics",
+    "bald_dso_aliases.StrongAliases",
+    "bald_dso_definitions.Definitions",
+    "bald_gc_edges.parent.ParentWord",
+    "bald_input_decompress.sections.Overrides",
+    "bald_input_facts.section_sizes.SectionSizes",
+    "bald_input_facts.symbol_features.SymbolFeatures",
+    "bald_input_name.NameHashKeys",
+    "bald_input_origin.Origin",
+    "bald_input_relocations.lazy.LazyRelocations",
+    "bald_input_relocations.RelaTables",
+    "bald_input_storage.LinkStorage",
+    "bald_input_storage.ArenaAlloc",
+    "bald_section_class.SectionClass",
+    "bald_section_class.features.NameFlags",
+    "bald_section_class.features.SectionFeatures",
+    "bald_resolve_names.KeyedNames",
+    "bald_resolve_names.ShardEntry",
+    "bald_par.Par",
+]
+functions = [
+    "bald_dynamic.SharedObject.definition",
+    "bald_layout_types.GlobalSet.Insts.CoreDefaultDefault.default",
+    "bald_layout_types.GlobalSet.from_indices",
+    "bald_args_diagnostics.Diagnostics.warn",
+    "protected_symbol",
+    "refuse_protected_text_word",
+    "referenced",
+    "plt_count",
+]
+cases = "ImportEntriesCases"
+modules = { Straight = [], AllPaths = [], LoopRounds = [], ImportKinds = ["classified", "answered"], ImportEntries = ["enter", "assembled"] }
+
+[layout-dyn-imports.models]
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+# The bytes of a name.
+"bald_global_name.ShortBytes" = "Slice Std.U8"
+"bald_global_name.ShortBytes.get" = "fun s => ok s"
+"alloc.rcs.arc.Arc" = "T"
+"core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
+"anyhow.Error" = "Unit"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"anyhow.__private.must_use" = "fun e => ok e"
+"bald_error.implementation.message" = "fun _ => ok ()"
+"bald_error.resolution" = "fun _ => ok ()"
+"bald_error.unsupported" = "fun _ => ok ()"
+
+# What the scan of a file returns: its lists without repeats. The hash of a key only decides where a set stores it.
+[reloc-scan-loop]
+labels = true
+roots = ["crate::demands::_::finish", "crate::demands::_::finish_for_got_merge", "crate::demands::_::extend", "bald_reloc_scan::dedup", "bald_reloc_scan::got_demands::dense_addresses"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_reloc_scan::ScanResult", "bald_reloc_scan::_::deduped", "bald_reloc_scan::dedup", "bald_reloc_scan::got_demands::_"]
+opaque = ["bald_got_key::_::hash"]
+types = ["bald_reloc_scan.import_filter.ImportFilter"]
+functions = ["bald_got_types.bounded_global_prefix"]
+cases = "ScanRepeatsCases"
+modules = { Straight = [], LoopRounds = [], LoopRun = [], FirstUses = [], KeepFirst = [], BitMemory = [], AllPaths = [], ScanRepeats = ["dedup_same"], DenseRepeats = ["classified_same"], ScanLists = ["deduped_same"], ScanEnd = ["extended", "finished", "finished_for_merge"] }
+
+[reloc-scan-loop.models]
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+"Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun made _ => made"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"core.hash.Hasher.write_u32.default" = "fail"
+"core.hash.Hasher.write_u64.default" = "fail"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"
+"Isize.Insts.CoreHashHash.hash" = "fail"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"Pair.Insts.CoreHashHash.hash" = "fail"
+"bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
+"bald_got_key.GotEntry.Insts.CoreHashHash.hash" = "fail"
+# The range starts at a place and goes to the end.
+"core.slice.Slice.copy_within" = """
+fun s r at_ => do
+    let first ← opsrangeRangeBoundsRUsizeInst.start_bound r
+    let last ← opsrangeRangeBoundsRUsizeInst.end_bound r
+    match first, last with
+    | .Included lo, .Unbounded =>
+      if lo.val ≤ s.val.length ∧ at_.val + (s.val.length - lo.val) ≤ s.val.length then
+        ok (.from (s.val.setSlice! at_.val (s.val.drop lo.val)) (by simp))
+      else fail .panic
+    | _, _ => fail .undef"""
+
 [reloc-scan-x86-64-classes]
 roots = ["crate::build_rclass", "crate::link_classes"]
 include = ["bald_elf_types::_"]
@@ -1222,11 +1450,11 @@ seconds = 520
 uses = ["reloc-scan-x86-64-classes"]
 labels = true
 roots = ["crate::_::site", "crate::_::class_of", "bald_reloc_scan_loop::scan_sections", "{impl bald_reloc_scan_loop::RelocScan for crate::X86<_>}"]
-include = ["bald_reloc_scan::_", "bald_reloc_scan_loop::_", "bald_x86_got_relax::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_got_key::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_layout_placement::_", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::from_u32", "bald_layout_merge_types::_::index", "bald_id::_", "bald_reloc_scan_x86_64_classes::_", "bald_layout_types::ImportKind", "bald_reloc_scan_x86_64_imports::_"]
-opaque = ["bald_reloc_scan_x86_64_imports::unsupported_imported_tls", "bald_reloc_scan_x86_64_imports::direct_binding_error", "bald_reloc_scan_x86_64_imports::refuse_direct", "bald_reloc_scan_loop::scan_each_section", "bald_reloc_scan_loop::scan_checked_relocations", "bald_reloc_scan::pic_error", "bald_reloc_scan::absolute_pc_error", "bald_input_types::_::sym_display_name", "bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_reloc_scan::x86_errors::shared_local_exec", "bald_reloc_scan::x86_errors::unsupported_relocation", "bald_reloc_scan::x86_errors::symbol_name", "bald_reloc_scan::symbol_name", "crate::fixed_target", "bald_reloc_scan_loop::scan_ifunc", "bald_reloc_scan_eh_x86_64::scan", "bald_layout_placement::ScanTargets", "bald_layout_placement::_::get", "bald_layout_placement::_::indices"]
+include = ["bald_reloc_scan::_", "bald_reloc_ifunc_address::_", "bald_reloc_scan_loop::_", "bald_x86_got_relax::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_got_key::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_layout_placement::_", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::from_u32", "bald_layout_merge_types::_::index", "bald_id::_", "bald_reloc_scan_x86_64_classes::_", "bald_layout_types::ImportKind", "bald_reloc_scan_x86_64_imports::_"]
+opaque = ["bald_reloc_scan_loop::holds_no_addend", "bald_reloc_scan_x86_64_imports::unsupported_imported_tls", "bald_reloc_scan_x86_64_imports::direct_binding_error", "bald_reloc_scan_x86_64_imports::refuse_direct", "bald_reloc_scan_loop::scan_each_section", "bald_reloc_scan_loop::scan_checked_relocations", "bald_reloc_scan::pic_error", "bald_reloc_scan::absolute_pc_error", "bald_input_types::_::sym_display_name", "bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_reloc_scan::x86_errors::shared_local_exec", "bald_reloc_scan::x86_errors::unsupported_relocation", "bald_reloc_scan::x86_errors::symbol_name", "bald_reloc_scan::symbol_name", "crate::fixed_target", "bald_reloc_scan_eh_x86_64::scan", "bald_layout_placement::ScanTargets", "bald_layout_placement::_::get", "bald_layout_placement::_::indices"]
 arbitrary = true
 cases = "ScanCases"
-modules = { ScanForms = ["tlsgd_exact"], ScanLocal = ["tlsld_exact"], ScanLoads = ["gottpoff_exact", "tlsdesc_exact"], ScanEvex = ["evex_exact"], ScanStatic = [], ScanCalls = ["call"], ScanFull = [], ScanAccess = ["access"], SlotNeeds = ["address_slot", "thread_slot", "same_slot"], ScanSite = [], SlotCalls = ["full_slot", "call_slot", "site_full", "site_address"], ImportAdds = ["import_adds"], ImportNeeds = ["library_need", "library_full"], ImportPlan = ["same_plan"], ImportShared = ["exported_need", "exported_distance", "exported_full", "same_shared", "no_distance"], ImportSlots = ["slot_site", "slot_pair"], ImportWeak = ["plt_need", "zero_need", "word_waits", "far_need"], ScanTypes = ["no_slot"], ScanLoop = ["scan_keeps", "section_slots"], ScanFile = ["file_slots"], LoopNotes = ["section_notes"], OwnSlots = ["own_address", "own_thread", "own_full"], OwnLoads = ["own_load", "got_site"], ProgramNotes = ["stays_inside", "program_section", "slot_kinds"], FileNotes = ["file_notes"], LibraryNotes = ["library_section"] }
+modules = { ScanForms = ["tlsgd_exact"], ScanLocal = ["tlsld_exact"], ScanLoads = ["gottpoff_exact", "tlsdesc_exact"], ScanEvex = ["evex_exact"], ScanStatic = [], ScanCalls = ["call"], ScanFull = [], ScanAccess = ["access"], SlotNeeds = ["address_slot", "thread_slot", "same_slot"], ScanSite = [], SlotCalls = ["full_slot", "call_slot", "site_full", "site_address"], ImportAdds = ["import_adds"], ImportNeeds = ["library_need", "library_full"], ImportPlan = ["same_plan"], ImportShared = ["loader_need", "exported_need", "exported_distance", "exported_full", "same_shared", "no_distance"], ImportSlots = ["slot_site", "slot_pair"], ImportWeak = ["plt_need", "zero_need", "word_waits"], ScanTypes = ["no_slot"], ScanLoop = ["scan_keeps", "section_slots"], ScanFile = ["file_slots"], IfuncNotes = ["stub_exact", "ifunc_noted", "ifunc_row"], LoopNotes = ["section_notes"], OwnSlots = ["own_address", "own_thread", "own_full"], OwnLoads = ["own_load", "got_site"], ProgramNotes = ["stays_inside", "program_section", "slot_kinds"], FileNotes = ["file_notes"], LibraryNotes = ["library_section"] }
 
 [reloc-scan-x86-64.models]
 # A box is its content.
@@ -1250,22 +1478,27 @@ roots = [
     "bald_layout_bin_merge_grouped::place_records", "bald_layout_bin_merge_grouped::place_groups", "bald_layout_bin_merge_grouped::frag_starts", "bald_layout_bin_merge_grouped::_::start", "bald_layout_bin_merge_grouped::_::note",
     "bald_layout_bin_merge_grouped::group_bounds", "bald_layout_bin_merge_grouped::batch_end", "bald_layout_bin_merge_grouped::scan_group",
     "bald_layout_bin_merge_shard::merge_shard", "bald_layout_bin_merge_shard::result_starts",
-    "crate::dedup_named",
+    "crate::dedup_named", "bald_layout_bin_merge_names::read_header",
 ]
-include = ["bald_layout_bin_merge_names::MergeNameId", "bald_layout_bin_merge_names::_::index", "bald_layout_bin_merge_names::kept::_", "bald_layout_bin_merge_parts::_", "bald_layout_bin_merge_grouped::place_records", "bald_layout_bin_merge_grouped::place_groups", "bald_layout_bin_merge_grouped::place_run", "bald_layout_bin_merge_grouped::place_record", "bald_layout_bin_merge_grouped::frag_starts", "bald_layout_bin_merge_grouped::section_size", "bald_layout_bin_merge_grouped::group_bounds", "bald_layout_bin_merge_grouped::GROUP_BYTES", "bald_layout_bin_merge_grouped::batch_end", "bald_layout_bin_merge_grouped::BATCH_BYTES", "bald_layout_bin_merge_grouped::record_section", "bald_layout_bin_merge_grouped::scan_group", "bald_layout_bin_merge_grouped::take_scratch", "bald_layout_bin_merge_grouped::put_scratch", "bald_layout_bin_merge_grouped::room", "bald_layout_bin_merge_grouped::_::sorted", "bald_layout_bin_merge_scan::emit_fragments", "bald_elf_types::SHF_STRINGS", "bald_layout_bin_merge_grouped::_::shard", "bald_layout_bin_merge_grouped::SHARDS", "bald_layout_bin_merge_grouped::SHARD_BITS", "bald_layout_bin_merge_grouped::MAX_LEN", "bald_layout_bin_merge_grouped::Recorder", "bald_layout_bin_merge_grouped::_::start", "bald_layout_bin_merge_grouped::_::note", "bald_layout_bin_merge_grouped::Rec", "bald_layout_bin_merge_grouped::Group", "bald_layout_bin_merge_grouped::Inputs", "bald_layout_bin_merge_grouped::Current", "bald_layout_bin_merge_grouped::Sink", "bald_layout_bin_merge_grouped::Rows", "bald_layout_bin_merge_scan::scan_part", "bald_input_types::_", "bald_layout_bin_merge_core::_", "bald_layout_bin_merge_scan::split", "bald_layout_bin_merge_scan::emit_hashed", "bald_layout_bin_merge_scan::bucket_by_shard", "bald_layout_bin_merge_scan::scan_strings", "bald_layout_bin_merge_scan::first_string", "bald_layout_bin_merge_scan::wide_strings", "bald_layout_bin_merge_scan::wide_blocks", "bald_layout_bin_merge_scan::wide_scalar", "bald_merge_starts::_", "bald_merge_radix::_", "bald_arithmetic::_", "bald_binary_read::nul_strings::_", "bald_layout_bin_merge_shard::_", "bald_layout_bin_merge_names::MergeNames", "bald_performance_policy::merge::_"]
+include = ["bald_layout_bin_merge_names::MergeNameId", "bald_layout_bin_merge_names::_::index", "bald_layout_bin_merge_names::kept::_", "bald_layout_bin_merge_parts::_", "bald_layout_bin_merge_grouped::place_records", "bald_layout_bin_merge_grouped::place_groups", "bald_layout_bin_merge_grouped::place_run", "bald_layout_bin_merge_grouped::place_record", "bald_layout_bin_merge_grouped::frag_starts", "bald_layout_bin_merge_grouped::section_size", "bald_layout_bin_merge_grouped::group_bounds", "bald_layout_bin_merge_grouped::GROUP_BYTES", "bald_layout_bin_merge_grouped::batch_end", "bald_layout_bin_merge_grouped::BATCH_BYTES", "bald_layout_bin_merge_grouped::record_section", "bald_layout_bin_merge_grouped::scan_group", "bald_layout_bin_merge_grouped::take_scratch", "bald_layout_bin_merge_grouped::put_scratch", "bald_layout_bin_merge_grouped::room", "bald_layout_bin_merge_grouped::_::sorted", "bald_layout_bin_merge_scan::emit_fragments", "bald_elf_types::SHF_STRINGS", "bald_layout_bin_merge_grouped::_::shard", "bald_layout_bin_merge_grouped::SHARDS", "bald_layout_bin_merge_grouped::SHARD_BITS", "bald_layout_bin_merge_grouped::MAX_LEN", "bald_layout_bin_merge_grouped::Recorder", "bald_layout_bin_merge_grouped::_::start", "bald_layout_bin_merge_grouped::_::note", "bald_layout_bin_merge_grouped::Rec", "bald_layout_bin_merge_grouped::Group", "bald_layout_bin_merge_grouped::Inputs", "bald_layout_bin_merge_grouped::Current", "bald_layout_bin_merge_grouped::Sink", "bald_layout_bin_merge_grouped::Rows", "bald_layout_bin_merge_scan::scan_part", "bald_input_types::_", "bald_layout_bin_merge_core::_", "bald_layout_bin_merge_scan::split", "bald_layout_bin_merge_scan::emit_hashed", "bald_layout_bin_merge_scan::bucket_by_shard", "bald_layout_bin_merge_scan::scan_strings", "bald_layout_bin_merge_scan::first_string", "bald_layout_bin_merge_scan::wide_strings", "bald_layout_bin_merge_scan::wide_blocks", "bald_layout_bin_merge_scan::wide_scalar", "bald_merge_starts::_", "bald_merge_radix::_", "bald_arithmetic::_", "bald_binary_read::nul_strings::_", "bald_layout_bin_merge_shard::_", "bald_layout_bin_merge_names::MergeNames", "bald_layout_bin_merge_names::read_header", "bald_layout_bin_merge_names::Header", "bald_layout_bin_names::OrphanNaming", "bald_elf_types::SHF_ALLOC", "bald_layout_mbind::FLAG", "bald_performance_policy::merge::_"]
 exclude = ["bald_merge_radix::_::slots", "bald_merge_radix::_::block_bases", "bald_merge_radix::_::coarse"]
-opaque = ["bald_layout_bin_merge_core::merge_hash", "bald_layout_bin_merge_core::merge_hash2", "bald_merge_radix::_::retain", "bald_layout_bin_merge_scan::scan_merge_string_hash", "bald_layout_bin_merge_core::prefetch_fragment", "bald_layout_bin_merge_core::publish", "bald_layout_bin_merge_scan::wide_zeros_16", "bald_layout_bin_merge_parts::fill_all", "bald_layout_bin_merge_grouped::prefetch_record", "bald_layout_bin_merge_grouped::take_scratch", "bald_layout_bin_merge_grouped::put_scratch", "bald_layout_bin_merge_grouped::room", "bald_input_types::_::section_name", "crate::hashed_words", "crate::exact_words", "bald_layout_bin_merge_shard::merge_exact", "bald_layout_bin_merge_shard::merge_hashed"]
+opaque = ["bald_layout_bin_merge_core::merge_hash", "bald_layout_bin_merge_core::merge_hash2", "bald_merge_radix::_::retain", "bald_layout_bin_merge_scan::scan_merge_string_hash", "bald_layout_bin_merge_core::prefetch_fragment", "bald_layout_bin_merge_core::publish", "bald_layout_bin_merge_scan::wide_zeros_16", "bald_layout_bin_merge_parts::fill_all", "bald_layout_bin_merge_grouped::prefetch_record", "bald_layout_bin_merge_grouped::take_scratch", "bald_layout_bin_merge_grouped::put_scratch", "bald_layout_bin_merge_grouped::room", "bald_input_types::_::section_name", "bald_layout_bin_merge_names::name_of", "crate::hashed_words", "crate::exact_words", "bald_layout_bin_merge_shard::merge_exact", "bald_layout_bin_merge_shard::merge_hashed"]
 parallel = true
 types = ["bald_global_name.ShortBytes", "bald_input_storage.LinkStorage"]
 functions = ["bald_global_name.ShortBytes.len", "bald_global_name.ShortBytes.get", "bald_layout_bin_merge_core.merge_hash", "bald_layout_bin_merge_core.merge_hash2"]
 zeroed = ["bald_layout_bin_merge_core.FragScan", "bald_layout_bin_merge_grouped.Rec", "bald_layout_merge_types.MergeFrag", "bald_merge_starts.FragStart"]
 cases = "MergeTableCases"
-modules = { Straight = [], PartialLoop = [], MergeBook = [], MergeLongTable = ["get_or_insert_sound"], MergeHashed = ["dedup_hashed_sound"], MergeExact = ["dedup_exact_sound"], MergeOrder = ["walk_next"], LoopEnds = [], MergeEnds = [], MergeBucket = ["bucket_sound"], MergeExpand = ["expand_sound", "rebased_sound", "exact_sound"], MergeStarts = ["map_offset_sound", "build_sound", "ordered_starts_sound"], MergeSplit = [], MergeProbe = ["capacity_ends", "get_or_insert_ends"], MergeClasses = ["first_kept_sound", "firsts_fixed", "number_tables_sound", "numbered_shared"], MarkHot = [], MarkLow = [], MarkPeel = [], MergeWide = ["split_sound"], MergeParts = ["cut_sound", "whole", "part_ends"], MergeJoin = [], MergeFill = ["part_filled"], MergeDeal = ["parts_sound"], MergeParallel = ["scan_part_sound", "parts_scanned", "scan_part_scans", "parallel_sound", "cut_unique"], LoopRounds = [], MergeKept = ["kept_positions_exact", "pick_sound"], MergeLength = ["length_exact"], MergeRows = ["sliced", "rows_apart", "exact_rests", "hashed_rests"], MergeShard = ["merge_shard_sound", "exact_honest", "hashed_honest"], MergeSections = ["shares_rest", "section_rests", "exact_rule", "hashed_rule", "hashed_row", "exact_row"], MergeShardEnds = ["merge_shard_ends"], MergeGroups = ["place_records_sound", "shard_run", "places_apart", "frag_starts_sound"], MergeShelf = ["place_record_sound", "place_run_sound", "place_groups_sound"], MergeShelfEnds = ["place_run_ends", "place_groups_ends"], MergeGrouped = ["grouped_rests", "Stocked.next"], MergeBounds = ["group_bounds_sound", "batch_end_sound"], MergeRecorded = ["section_recorded", "scan_group_sound", "recorded_of_groups"], MergeDedupEnds = ["dedup_hashed_ends"], MergeExactEnds = ["dedup_exact_ends"], MergeLimits = ["countable_sound", "ends_counted", "new_open", "hashed_ends_counted", "exact_ends_counted", "grouped_counted", "batches_counted"], MergeShardRuns = ["shards_end", "exact_fills", "hashed_fills"], MergeLengthEnds = ["length_ends", "scan_cuts"], MergeShardWindows = ["tabled_shares"], MergeResultStarts = ["result_starts_sound", "tabled_of_starts"], MergeReady = ["run_records", "shares_fit", "unspent_first", "every_shard_ends"], MergeRadix = ["push_ends", "finish_ends", "start_returns"], MergeStartsEnds = ["expand_ends", "ordered_starts_ends", "map_offset_ends"], MergeReal = ["hashed_real", "found_honest", "exact_real"], MergeNamed = ["shard_sound", "merge_shard_names"], MergeJoined = ["range_collected", "enumerated", "slice_sum", "slice_max"], ParseRun = [], MapRun = [], MergeDeduped = ["exact_table", "hashed_table", "sizes_checked", "named_sound"], MergeNamedRows = ["left_rests", "exact_named", "hashed_named"], MergeFollows = ["merge_shard_follows", "hashed_follows"], MergeFollowsExact = ["exact_same", "exact_follows"], MergeRealEnds = ["share_distinct", "hashed_shards_end", "exact_shards_end"], MergeShardStarts = ["shard_starts"], MergeNamedEnds = ["named_returns"], MergeStage = ["merged_of_computed"] }
+modules = { Straight = [], PartialLoop = [], MergeBook = [], MergeLongTable = ["get_or_insert_sound"], MergeHashed = ["dedup_hashed_sound"], MergeExact = ["dedup_exact_sound"], MergeOrder = ["walk_next"], LoopEnds = [], MergeEnds = [], MergeBucket = ["bucket_sound"], MergeExpand = ["expand_sound", "rebased_sound", "exact_sound"], MergeStarts = ["map_offset_sound", "build_sound", "ordered_starts_sound"], MergeSplit = [], MergeProbe = ["capacity_ends", "get_or_insert_ends"], MergeClasses = ["first_kept_sound", "firsts_fixed", "number_tables_sound", "numbered_shared"], MarkHot = [], MarkLow = [], MarkPeel = [], MergeWide = ["split_sound"], MergeParts = ["cut_sound", "whole", "part_ends"], MergeJoin = [], MergeFill = ["part_filled"], MergeDeal = ["parts_sound"], MergeParallel = ["scan_part_sound", "parts_scanned", "scan_part_scans", "parallel_sound", "cut_unique"], LoopRounds = [], MergeKept = ["kept_positions_exact", "pick_sound"], MergeLength = ["length_exact"], MergeRows = ["sliced", "rows_apart", "exact_rests", "hashed_rests"], MergeShard = ["merge_shard_sound", "exact_honest", "hashed_honest"], MergeSections = ["shares_rest", "section_rests", "exact_rule", "hashed_rule", "hashed_row", "exact_row"], MergeShardEnds = ["merge_shard_ends"], MergeGroups = ["place_records_sound", "shard_run", "places_apart", "frag_starts_sound"], MergeShelf = ["place_record_sound", "place_run_sound", "place_groups_sound"], MergeShelfEnds = ["place_run_ends", "place_groups_ends"], MergeGrouped = ["grouped_rests", "Stocked.next"], MergeBounds = ["group_bounds_sound", "batch_end_sound"], MergeRecorded = ["section_recorded", "scan_group_sound", "recorded_of_groups"], MergeDedupEnds = ["dedup_hashed_ends"], MergeExactEnds = ["dedup_exact_ends"], MergeLimits = ["countable_sound", "ends_counted", "new_open", "hashed_ends_counted", "exact_ends_counted", "grouped_counted", "batches_counted"], MergeShardRuns = ["shards_end", "exact_fills", "hashed_fills"], MergeLengthEnds = ["length_ends", "scan_cuts"], MergeShardWindows = ["tabled_shares"], MergeResultStarts = ["result_starts_sound", "tabled_of_starts"], MergeReady = ["run_records", "shares_fit", "unspent_first", "every_shard_ends"], MergeRadix = ["push_ends", "finish_ends", "start_returns"], MergeStartsEnds = ["expand_ends", "ordered_starts_ends", "map_offset_ends"], MergeReal = ["hashed_real", "found_honest", "exact_real"], MergeNamed = ["shard_sound", "merge_shard_names"], MergeJoined = ["range_collected", "enumerated", "slice_sum", "slice_max"], ParseRun = [], MapRun = [], MergeDeduped = ["exact_table", "hashed_table", "sizes_checked", "named_sound"], MergeNamedRows = ["left_rests", "exact_named", "hashed_named"], MergeFollows = ["merge_shard_follows", "hashed_follows"], MergeFollowsExact = ["exact_same", "exact_follows"], MergeRealEnds = ["share_distinct", "hashed_shards_end", "exact_shards_end"], MergeShardStarts = ["shard_starts"], MergeNamedEnds = ["named_returns"], MergeHeader = ["read_header_ends"], MergeStage = ["merged_of_computed"] }
 
 [layout-bin-merge-dedup.models]
 # `section_bytes` may find any bytes or an error for a section in this table.
-"bald_input_decompress.sections.Overrides" = "Std.U32 → Option (core.result.Result (Slice Std.U8) Unit)"
-"bald_input_decompress.sections.Overrides.bytes" = "fun o i => ok (o i)"
+"bald_input_decompress.sections.Overrides" = "(Std.U32 → Option (core.result.Result (Slice Std.U8) Unit)) × (Std.U32 → Option (Std.U64 × Std.U64))"
+"bald_input_decompress.sections.Overrides.bytes" = "fun o i => ok (o.1 i)"
+"bald_input_decompress.sections.Overrides.geometry" = "fun o i => ok (o.2 i)"
+# `read_header` only passes the name on.
+"bald_layout_bin_merge_names.name_of" = "fun _ _ _ _ _ => ok (Slice.from [] (by simp))"
+"anyhow.__private.not" = "BoolInst.not"
+"Bool.Insts.Anyhow__privateNotBool.not" = "fun b => ok (!b)"
 "bald_input_types.ObjectFile.section_name" = "fail"
 "anyhow.Error" = "Unit"
 "anyhow.Error.Insts.AnyhowContextExtStdError.ext_context" = "fun _ _ => ok ()"
@@ -1551,7 +1784,7 @@ modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"]
 uses = ["eh-frame-collect", "eh-frame-read", "eh-frame-pc-begin"]
 roots = ["crate::in_order", "crate::run", "crate::fill", "crate::relocs", "crate::cies", "crate::stores", "crate::spans", "crate::live"]
 cases = "FrameRunsCases"
-modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], StubBytes = [], LeFields = [], FrameStores = ["relocate_exact", "fde_exact"], FrameRelocated = ["others", "fields"], FrameSpans = ["counts", "place_exact", "covers", "grows", "pushed", "apart_exact", "distinct"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameRetain = [], FrameRetained = ["retained"], FrameShared = ["accepted"], FrameLive = ["in_section", "keeps_exact", "answers_exact"], FrameParsed = ["records_exact"], FrameReads = ["reads", "link_live"] }
+modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], StubBytes = [], LeFields = [], FrameStores = ["relocate_exact", "fde_exact"], FrameRelocated = ["others", "fields"], FrameSpans = ["counts", "place_exact", "covers", "grows", "pushed", "apart_exact", "distinct"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameRetain = [], FrameRetained = ["retained"], FrameShared = ["accepted"], FrameLive = ["in_section", "keeps_exact", "answers_exact"], FrameParsed = ["records_exact"], FrameMixed = ["walked"], FrameSizes = ["ranged", "pointers_ok", "same_size", "at_first"], FrameFile = ["derives", "collects"], FrameReads = ["reads", "link_live"] }
 
 [eh-frame]
 uses = ["eh-frame-collect", "eh-frame-read", "eh-frame-pc-begin", "eh-frame-runs"]
@@ -1561,7 +1794,7 @@ arbitrary = true
 parallel = true
 opaque = ["bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_input_types::_::relas_for", "crate::collect_parallel", "crate::whole_section", "crate::sorted_relas", "crate::relocations_outside_records"]
 cases = "FrameSourceCases"
-modules = { Straight = [], FrameSource = ["asks"], FrameSection = ["parse_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameSmallLink = ["finds", "small_link"] }
+modules = { Straight = [], FrameSource = ["asks"], FrameKeys = ["key_exact"], FrameSection = ["parse_exact"], FrameAny = ["section_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameSmallLink = ["finds", "small_link"] }
 
 [output-eh-reloc]
 seconds = 50
@@ -1569,7 +1802,7 @@ uses = ["eh-frame-hdr", "eh-frame-collect", "eh-frame-runs", "output-apply-types
 roots = ["crate::_::value", "crate::_::store", "crate::position", "crate::cie_pointer"]
 include = ["bald_binary_write::signed32", "bald_binary_write::unsigned32", "bald_eh_frame_runs::stores::Store"]
 cases = "FrameFieldCases"
-modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameFieldStore = ["position_exact", "store_exact", "wrote", "copied"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameLoaded = ["mapped", "reaches"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"], FrameApart = ["inside_section", "functions_apart", "linked", "sorted"], FrameClaims = ["index_holds", "claim"], FrameRecords = ["records", "comes", "gathered"], FrameCollected = ["found", "all_found", "reference_records"] }
+modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameFieldStore = ["position_exact", "store_exact", "wrote", "copied"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameTable = ["tabled"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameLoaded = ["mapped", "reaches"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"], FrameApart = ["inside_section", "functions_apart", "linked", "sorted"], FrameClaims = ["index_holds", "claim"], FrameRecords = ["records", "comes", "gathered"], FrameCollected = ["found", "all_found", "reference_records"] }
 
 [output-eh-record]
 uses = ["eh-frame-collect", "eh-frame-runs", "eh-frame-pc-begin", "output-eh-reloc"]

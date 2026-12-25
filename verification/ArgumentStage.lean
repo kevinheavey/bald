@@ -1,0 +1,143 @@
+import LinkReferenceSystemEquivalence
+
+/-! What reading a command owes to the later stages, for every kind of x86-64 output. `Settings` is what Bald keeps of the options of a
+command, before it looks at any file. `Agrees` compares it with the `Options` that the Lean linker makes of the same command. It is computed, and
+[the test](argument_stage.py) runs it on what Bald's parser returns.
+
+The inputs are not part of this. Stream 90 compares them for all kinds of output, in the words of `Job`. -/
+namespace SystemLink.Stages
+open Std
+
+/-- The options of a command that decide what the output means. What a linker may choose anyway, such as `--sort-common`, is not here. -/
+structure Settings where
+  kind : Output := .exec
+  /-- The interpreter, if the command names one. -/
+  loader : Option String := none
+  soname : Option String := none
+  /-- The entry point, if the command names one. -/
+  entry : Option String := none
+  init : String := "_init"
+  fini : String := "_fini"
+  /-- Names after `-u`. The entry point can be among them. -/
+  undefined : List String := []
+  /-- Names after `--require-defined`. -/
+  required : List String := []
+  /-- The values of all `-rpath` options. -/
+  paths : List String := []
+  newTags : Bool := true
+  now : Bool := false
+  relro : Bool := true
+  packed : Bool := false
+  gnuHash : Bool := true
+  sysvHash : Bool := true
+  frameHeader : Bool := false
+  /-- The size of the build ID. -/
+  buildId : Option Nat := none
+  gc : Bool := false
+  exportDynamic : Bool := false
+  keepExported : Bool := false
+  binding : Symbolic := .none
+  exportData : Bool := false
+  strictVersions : Bool := false
+  /-- An undefined name in an object is an error. -/
+  checksObjects : Bool := true
+  /-- So is one in a library. -/
+  checksLibraries : Bool := true
+  /-- Whether the stack is for code, if the command says so. -/
+  stackCode : Option Bool := none
+  page : Nat := 4096
+  /-- Bits of DT_FLAGS_1. -/
+  flags1 : Nat := 0
+  origin : Bool := false
+  /-- Tags that name something, such as DT_AUDIT, in the order of the command. -/
+  tags : List (Nat × String) := []
+  stack : Nat := 0
+  ibt : Bool := false
+  shstk : Bool := false
+  base : Option Nat := none
+  copies : Bool := true
+  weakNull : Bool := false
+  retpoline : Bool := false
+  multiple : Bool := false
+  unique : Bool := true
+  /-- `--defsym` with a number. -/
+  values : List (String × Int) := []
+  /-- `--defsym` with another name. -/
+  aliases : List (String × String) := []
+  /-- Names after `--ignore-unresolved-symbol`. -/
+  ignored : List String := []
+  /-- Names after `--wrap`. -/
+  wraps : List String := []
+  /-- Archives after `--exclude-libs`, or `ALL`. -/
+  excluded : List String := []
+  /-- What the version script says about a name: whether it hides it, and the version that it gives. -/
+  version : String → Bool × Option String := fun _ => (false,none)
+  /-- An option or a list exports the name. -/
+  listed : String → Bool := fun _ => false
+
+namespace Settings
+variable (s : Settings) (o : Options) (f : LinkFinish.Options)
+
+/-- What the script of the Lean linker says about a name. -/
+def versionOf (name : String) : Bool × Option String :=
+  match o.versions.select (letters name) none with
+  | none => (false,none)
+  | some r => (r.hidden,if r.hidden || r.version.isEmpty then none else some (ofLetters r.version))
+
+/-- Two lists have the same members. -/
+def alike [BEq α] (a b : List α) : Bool := a.all b.contains && b.all a.contains
+
+/-- What each name stands for in the end: the last definition counts. -/
+def last (l : List (String × α)) : List (String × α) := (l.map (·.1)).eraseDups.filterMap fun name => (l.reverse.lookup name).map (name,·)
+
+/-- The options are those of the Lean linker. It keeps the last two apart, because it applies them when it reads the inputs. Only a file can say what a stack is for if the command doesn't. -/
+def conditions : List (String × Bool) :=
+  let shared := o.kind == .shared
+  [("kind",s.kind == o.kind),
+  -- A program without a loader can name one, too.
+  ("loader",o.interp.all fun path => s.loader.all (· == path)),
+  ("soname",!shared || s.soname == o.soname),("entry",s.entry == if o.needsEntry then o.entry else none),
+  ("init",s.init == o.init),("fini",s.fini == o.fini),("undefined",o.undefined.all s.undefined.contains && s.undefined.all fun n => o.undefined.contains n || !shared && n == o.entry.getD "_start" || shared && o.entry == some n),("required",alike s.required o.required),
+  ("paths",(if s.paths.isEmpty then [] else [LinkReference.System.together s.paths]) == o.runpaths),("new tags",s.newTags == o.newTags),
+  ("now",s.now == o.now),("relro",s.relro == o.relro),("packed relocations",s.packed == o.relr),
+  ("GNU hash table",s.gnuHash == o.gnuHash),("old hash table",s.sysvHash == o.sysvHash),("frame header",s.frameHeader == o.frameHeader),
+  ("build ID",s.buildId == o.buildId),("section collection",s.gc == o.gc),("exports",shared || s.exportDynamic == o.exportDynamic),
+  ("kept exports",s.keepExported == o.keepExported),("binding",s.binding == o.symbolic),("exported data",s.exportData == o.exportData),
+  ("strict versions",s.strictVersions == o.versionsDefined),
+  ("undefined names",s.checksObjects == if shared then o.defs else !o.tolerant),
+  ("undefined names of libraries",s.checksLibraries == !o.loose.getD shared),
+  ("stack for code",s.stackCode.all (· == o.execStack)),("page size",s.page == o.pageSize),("flags",s.flags1 == o.flags1),
+  ("origin",s.origin == o.origin),("tags",alike (LinkReference.System.auditors s.tags) o.tags),("stack size",s.stack == o.stack),
+  ("processor features",(if s.ibt then 1 else 0)+(if s.shstk then 2 else 0) == o.forced &&& 3),("base",s.base == o.base),
+  ("copies",s.copies == o.copies),("weak names",s.weakNull == o.weakNull),("retpolines",s.retpoline == o.retpoline),
+  ("repeated definitions",s.multiple == o.multiple),("unique symbols",s.unique == o.unique),
+  ("values",last s.values == last (o.definitions.filterMap fun d => if d.target.isNone then some (d.name,d.value) else none)),
+  ("aliases",last s.aliases == last (o.definitions.filterMap fun d => d.target.map (d.name,·))),
+  -- A library that can leave names undefined needs no list of them.
+  ("ignored names",shared && !o.defs || alike s.ignored o.ignored),
+  ("wrapped names",alike s.wraps (f.wrap.map fun n => String.fromUTF8! n)),("excluded archives",alike s.excluded f.excludeLibs)]
+
+/-- All options agree. -/
+def Agrees : Prop := ∀ x ∈ s.conditions o f, x.2 = true
+
+/-- So do the version script and the lists, about every name. -/
+structure Patterns : Prop where
+  versions : ∀ name, s.version name = versionOf o name
+  listed : ∀ name, s.listed name = SystemLink.listed o name
+
+/-- The Lean linker makes the options `own` and the settings for reading inputs `f` of this command. -/
+def Asked (files : CoreLink.Files) (args : List String) (own : Options) (f : LinkFinish.Options) : Prop :=
+  ∃ j src o inputs, LinkReference.Equivalence.Hands files args j ∧ (LinkReference.System.opened j : CoreLink.Snapshot _).run files = .ok (src,o,inputs) ∧
+    LinkReference.System.informed j o inputs = .ok own ∧ j.finish = f
+
+/-- What stream 128 proves about the parser. `Sized` says that the command fits into the memory of Bald's lists. -/
+structure Claim (read : CoreLink.Files → List String → Option Settings) (Sized : CoreLink.Files → List String → Prop) : Prop where
+  sound : ∀ files args own f s, Asked files args own f → read files args = some s → s.Agrees own f
+  complete : ∀ files args p, LinkReference.Equivalence.AsksSystem files args p → Sized files args → (read files args).isSome
+
+/-- The same about version scripts and lists, whose reader and patterns are a job of their own. -/
+structure PatternClaim (read : CoreLink.Files → List String → Option Settings) : Prop where
+  sound : ∀ files args own f s, Asked files args own f → read files args = some s → s.Patterns own
+
+end Settings
+end SystemLink.Stages

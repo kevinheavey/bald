@@ -718,7 +718,8 @@ pub fn apply_section<'link, const BE: bool>(
                     if !fits_branch(v, 11) {
                         return Err(err("relaxed c.j target is out of range"));
                     }
-                    write16(dst, off, set_rvc_jump(0xa001, v));
+                    let tail = (read32(input, rela.r_offset as usize + 4) >> 7) & 0x1f == 0;
+                    write16(dst, off, set_rvc_jump(if tail { 0xa001 } else { 0x2001 }, v)); // c.j or c.jal
                 } else if sec_dels.is_some_and(|sd| sd.deleted_at(rela.r_offset + 4)) {
                     // The planner measured this target on the unrelaxed
                     // layout, with the margin it can drift by held back;

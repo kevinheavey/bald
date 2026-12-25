@@ -94,6 +94,16 @@ theorem gives_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i
   obtain ⟨r',step,items⟩ := mapRuns_ok (fun _ => each (fn.call f)) (fun _ _ _ _ => each_append) r.runs 0 ys run
   exact ⟨⟨r.par,r'⟩,by simp [rayon.iter.map.Map.Insts.RayonIterParallelIterator,drive,Items.mapRuns,step],items⟩
 
+theorem gives_copied {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (copy : core.marker.Copy Item)
+    (h : Gives inst i xs) : Gives (rayon.iter.copied.Copied.Insts.RayonIterParallelIterator inst copy) ⟨i⟩ xs := h
+
+theorem gives_chain {A B : Type} {left : rayon.iter.ParallelIterator A Item} {right : rayon.iter.ParallelIterator B Item}
+    {a : A} {b : B} {xs ys : List Item} (h : Gives left a xs) (h' : Gives right b ys) :
+    Gives (rayon.iter.chain.Chain.Insts.RayonIterParallelIterator left right) ⟨a,b⟩ (xs ++ ys) := by
+  obtain ⟨r,drive,rfl⟩ := h
+  obtain ⟨r',drive',rfl⟩ := h'
+  exact ⟨_,by simp only [rayon.iter.chain.Chain.Insts.RayonIterParallelIterator,drive,drive',bind_ok]; rfl,rfl⟩
+
 theorem kept_append {f : α → Result (Option β)} {xs ys : List α} {out : List β} (h : kept f (xs ++ ys) = ok out) :
     ∃ a b, kept f xs = ok a ∧ kept f ys = ok b ∧ out = a ++ b := by
   unfold kept at h ⊢
@@ -252,6 +262,60 @@ theorem mapRuns_each {f : α → Result β} : ∀ (r : Runs α) (n : Nat) (r' : 
       | div => simp [one,two] at run
     | vis e k => simp [one] at run
     | div => simp [one] at run
+
+/-! What a successful `drive` says about the closures under it. -/
+
+theorem driven {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (h : Gives inst i xs) {r : Items Item}
+    (ran : inst.drive i = ok r) : r.all = xs := by
+  obtain ⟨r',drive,is⟩ := h
+  rw [drive] at ran
+  obtain rfl : r' = r := by simpa using ran
+  exact is
+
+theorem driven_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} (fn : core.ops.function.Fn F Item R) (f : F)
+    {r : Items R} (ran : (rayon.iter.map.Map.Insts.RayonIterParallelIterator inst fn).drive ⟨i,f⟩ = ok r) :
+    ∃ r', inst.drive i = ok r' ∧ each (fn.call f) r'.all = ok r.all := by
+  simp only [rayon.iter.map.Map.Insts.RayonIterParallelIterator] at ran
+  cases one : inst.drive i using Result.cases with
+  | ret r' =>
+    simp only [one,bind_ok,Items.mapRuns] at ran
+    cases two : r'.runs.mapRuns (fun _ => each (fn.call f)) 0 using Result.cases with
+    | ret q =>
+      simp only [two,bind_ok] at ran
+      obtain rfl : (⟨r'.par,q⟩ : Items R) = r := by simpa using ran
+      exact ⟨r',rfl,mapRuns_each _ _ _ two⟩
+    | vis e k => simp [two] at ran
+    | div => simp [two] at ran
+  | vis e k => simp [one] at ran
+  | div => simp [one] at ran
+
+theorem driven_chain {A B : Type} {left : rayon.iter.ParallelIterator A Item} {right : rayon.iter.ParallelIterator B Item}
+    {c : rayon.iter.chain.Chain A B} {r : Items Item} (ran : (rayon.iter.chain.Chain.Insts.RayonIterParallelIterator left right).drive c = ok r) :
+    ∃ x y, left.drive c.a = ok x ∧ right.drive c.b = ok y ∧ r.all = x.all ++ y.all := by
+  simp only [rayon.iter.chain.Chain.Insts.RayonIterParallelIterator] at ran
+  cases one : left.drive c.a using Result.cases with
+  | ret x =>
+    cases two : right.drive c.b using Result.cases with
+    | ret y =>
+      simp only [one,two,bind_ok] at ran
+      obtain rfl : (⟨x.par,.two x.runs y.runs⟩ : Items Item) = r := by simpa using ran
+      exact ⟨x,y,rfl,rfl,rfl⟩
+    | vis e k => simp [one,two] at ran
+    | div => simp [one,two] at ran
+  | vis e k => simp [one] at ran
+  | div => simp [one] at ran
+
+/-- `chain` only joins its two sides. -/
+theorem chained {C Iter : Type} {left : rayon.iter.ParallelIterator Self Item} {into : rayon.iter.IntoParallelIterator C Iter Item}
+    {a : Self} {c : C} (b : Par → Iter) (turn : ∀ par, into.into_par_iter par c = ok (b par)) {x : rayon.iter.chain.Chain Self Iter}
+    (ran : rayon.iter.ParallelIterator.chain.default left into a c = ok x) : ∃ par, x = ⟨a,b par⟩ := by
+  unfold rayon.iter.ParallelIterator.chain.default at ran
+  cases one : left.drive a using Result.cases with
+  | ret r =>
+    simp only [one,bind_ok,turn] at ran
+    exact ⟨r.par,by simpa using ran.symm⟩
+  | vis e k => simp [one] at ran
+  | div => simp [one] at ran
 
 /-- If a mapped iterator has a result, the closure returned for each item. -/
 theorem collect_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (h : Gives inst i xs)

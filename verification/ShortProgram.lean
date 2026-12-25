@@ -36,19 +36,24 @@ def up (align n : Nat) : Nat := (n+align-1)/align*align
 /-- The kernel maps whole pages. -/
 def Header.covers (h : Header) (a : Nat) : Bool := h.address/page*page ≤ a && a < up page (h.address+h.size)
 
-/-- The kernel accepts the file as a program, at a fixed address or at any. No page belongs to two segments, so the
+/-- The kernel or a loader can map the file, at a fixed address or at any. No page belongs to two segments, so the
 order in which it maps them does not matter. -/
-structure Loads (moves : Bool) (b : ByteArray) : Prop where
+structure Mappable (moves : Bool) (b : ByteArray) : Prop where
   /-- A 64-bit little-endian ELF file for x86-64, of type EXEC or DYN. -/
   elf : num b 0 6 = 0x0102464c457f ∧ num b 16 2 = (if moves then 3 else 2) ∧ num b 18 2 = 62 ∧ num b 54 2 = 56
-  /-- No other program is asked to load it. -/
-  alone : ∀ h ∈ headers b, h.kind ≠ 3
-  fits : ∀ h ∈ loads b, h.offset % page = h.address % page ∧ h.stored ≤ h.size ∧ h.offset+h.stored ≤ b.size ∧
+  fits : ∀ h ∈ loads b, h.offset % page = h.address % page ∧ h.stored ≤ h.size ∧ (h.stored = 0 ∨ h.offset+h.stored ≤ b.size) ∧
     (moves = true ∨ 0x10000 ≤ h.address) ∧ h.address+h.size ≤ 2^46
   apart : (loads b).Pairwise fun g h => up page (g.address+g.size) ≤ h.address/page*page ∨
     up page (h.address+h.size) ≤ g.address/page*page
-  /-- The program finds its own headers in memory, through AT_PHDR. The C library looks for the thread-local block there. -/
-  visible : ∃ h ∈ loads b, h.offset ≤ num b 32 8 ∧ num b 32 8 + 56*num b 56 2 ≤ h.offset+h.stored
+
+/-- The program finds its own headers in memory, through AT_PHDR. The C library looks for the thread-local block there. -/
+def Visible (b : ByteArray) : Prop := ∃ h ∈ loads b, h.offset ≤ num b 32 8 ∧ num b 32 8 + 56*num b 56 2 ≤ h.offset+h.stored
+
+/-- The kernel accepts the file as a program. -/
+structure Loads (moves : Bool) (b : ByteArray) : Prop extends Mappable moves b where
+  /-- No other program is asked to load it. -/
+  alone : ∀ h ∈ headers b, h.kind ≠ 3
+  visible : Visible b
 
 /-- A byte after `execve`. The rest of a page around the stored bytes comes from the file too, unless zeros follow them. -/
 def mapped (b : ByteArray) (a : Nat) : Option Nat :=
@@ -114,10 +119,16 @@ structure Image where
   /-- The program headers, with the addresses of this run. -/
   headers : List Header
   entry : Nat
+  /-- How much farther from the thread pointer the file's block of thread-local variables is than in a program, where it ends there. -/
+  behind : Int
+  /-- What `__tls_get_addr` returns for the number of a file and an offset, as if the template were the block of the thread. -/
+  lookup : Nat → Nat → Option Nat
+  /-- The thread-local variable that a descriptor at this address finds. Without a loader there are none. -/
+  described : Nat → Option Nat
 
 /-- A program at a fixed address. -/
 def Image.fixed (b : ByteArray) (cs : List Choice) : Image :=
-  ⟨b,Memory.choose (fun a => (mapped b a).map .byte) cs,Short.access b,Short.headers b,num b 24 8⟩
+  ⟨b,Memory.choose (fun a => (mapped b a).map .byte) cs,Short.access b,Short.headers b,num b 24 8,0,fun _ _ => none,fun _ => none⟩
 
 /-! ## What a loader does
 
@@ -176,7 +187,8 @@ def Image.moved (b : ByteArray) (bias : Nat) : Image :=
   ⟨b,near fun a => match (entries b).find? fun e => e.site ≤ a && a < e.site+8 with
       | some e => some (if e.kind = 37 then .chosen (bias+e.addend) (a-e.site) else .byte ((bias+e.addend) / 256^(a-e.site) % 256))
       | none => (mapped b a).map .byte,
-    fun a => if bias ≤ a then Short.access b (a-bias) else 0,(Short.headers b).map fun h => {h with address := bias+h.address},bias+num b 24 8⟩
+    fun a => if bias ≤ a then Short.access b (a-bias) else 0,(Short.headers b).map fun h => {h with address := bias+h.address},bias+num b 24 8,
+    0,fun _ _ => none,fun _ => none⟩
 
 /-! ## Where things are -/
 
@@ -297,13 +309,6 @@ def Memory.holds (m : Memory) (a n : Nat) (r : Range) (v : Int) : Prop :=
     | .either => u < 256^n ∨ -(256^n/2) ≤ signed u ∧ signed u < 0
     | .wrap => True
 
-/-- Code at `a` that jumps to the function that the resolver at `f` has chosen: `jmp *slot(%rip)`,
-perhaps behind `endbr64` and with the prefix `bnd`. -/
-def Jumps (m : Memory) (a f : Nat) : Prop :=
-  ∃ front ∈ [[],[0xf3,0x0f,0x1e,0xfa],[0xf2],[0xf3,0x0f,0x1e,0xfa,0xf2]], let p := a+front.length
-    (∀ i < front.length, m (a+i) = some (.byte front[i]!)) ∧ m.number p 2 = some 0x25ff ∧
-    ∃ d ∈ m.number (p+2) 4, m.word ((p+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64) = some (.chosen f)
-
 /-- What a relocation puts into its field. In the comments, S is the address of the definition, A the addend and P the place of the field. -/
 inductive Formula where
   /-- S + A -/
@@ -330,6 +335,14 @@ inductive Formula where
   | threadSlot
   /-- The size of the symbol, plus A -/
   | size
+  /-- The distance from P to two words for which `__tls_get_addr` returns S, plus A -/
+  | pair
+  /-- The distance from P to two words for which it returns the start of the block of this file, plus A -/
+  | ownPair
+  /-- The distance from P to a descriptor that finds S, plus A -/
+  | descriptor
+  /-- No field, but the call through a descriptor -/
+  | descriptorCall
   deriving DecidableEq, Repr
 
 /-- The relocations of the x86-64 ABI, with the size of the field and the numbers that it can hold. -/
@@ -357,6 +370,10 @@ def formula : Nat → Option (Formula × Nat × Range)
   | 28 => some (.slot,8,.wrap)            -- GOTPCREL64
   | 29 => some (.table,8,.wrap)           -- GOTPC64
   | 31 => some (.tableCall,8,.wrap)       -- PLTOFF64
+  | 19 => some (.pair,4,.signed)          -- TLSGD
+  | 20 => some (.ownPair,4,.signed)       -- TLSLD
+  | 34 | 45 => some (.descriptor,4,.signed) -- GOTPC32_TLSDESC, and that of APX
+  | 35 => some (.descriptorCall,0,.wrap)  -- TLSDESC_CALL
   | 32 => some (.size,4,.unsigned)        -- SIZE32
   | 33 => some (.size,8,.wrap)            -- SIZE64
   | _ => none
@@ -373,6 +390,13 @@ structure Change where
   deriving Inhabited, Repr
 
 def Change.ofForm (f : Form) (call : Bool) : Change := ⟨f.back,f.code,f.imm.map (·,23,4),call⟩
+
+/-- Instead of a number, `add x@gottpoff(%rip),%rax` adds the word with the distance from the thread pointer. -/
+def Change.added (f : Form) : Change := ⟨f.back,f.code.take 9 ++ [0x48,0x03,0x05,0,0,0,0] ++ f.code.drop 16,some (12,22,0),true⟩
+
+/-- The same for a descriptor: `mov x@gottpoff(%rip)` into its register instead of `lea x@tlsdesc(%rip)`. -/
+def Change.loaded (code : List Nat) (kind : Nat) : Change :=
+  ⟨code.length,code.set (code.length-2) 0x8b ++ [0,0,0,0],some (code.length,kind,0),false⟩
 
 /-- The changes for a relocation of this kind. `old` are the bytes of the section around the field, which starts at `p`.
 The first group needs no slot any more, because the address is known. The second does the same for thread-local storage. -/
@@ -396,12 +420,12 @@ def changes (gap kind : Nat) (old : Nat → Nat) (p : Nat) : List Change :=
           else if op == 0x8b then ⟨2,[0x8d,old (p-1),0,0,0,0],some (2,2,0),false⟩ :: operand [0xc7,0xc0+r]
           else if op == 0x85 then operand [0xf7,0xc0+r]
           else if op < 0x40 && op % 8 == 3 then operand [0x81,0xc0+op-3+r] else [])
-  | 19 => (((gdForm (before 4) after).or (gdForm (before 3) after)).map fun f => .ofForm f.1 true).toList
+  | 19 => ((gdForm (before 4) after).or (gdForm (before 3) after)).toList.flatMap fun f => [.ofForm f.1 true,.added f.1]
   | 20 => ([subForm gap (before 3) after,if gap == 0 then ldForm (before 3) after else none].filterMap id).map fun f => .ofForm f.1 true
   | 22 => ((ieForm (before 3)).map (.ofForm · false)).toList
-  | 34 => ((descForm (before 3)).map (.ofForm · false)).toList
+  | 34 => (descForm (before 3)).toList.flatMap fun f => [.ofForm f false,.loaded (before 3) 22]
   | 44 => ((apxForm 0x8b (before 4)).map (.ofForm · false)).toList
-  | 45 => ((apxForm 0x8d (before 4)).map (.ofForm · false)).toList
+  | 45 => (apxForm 0x8d (before 4)).toList.flatMap fun f => [.ofForm f false,.loaded (before 4) 44]
   | 50 => ((evexForm (before 6)).map (.ofForm · false)).toList
   | 35 => [⟨0,[0x66,0x90],none,false⟩]
   | _ => []
@@ -420,10 +444,18 @@ Zero-filled thread-local data is only a size. -/
 def Layout.data : List (Nat × Nat × Bool) :=
   (l.kept.filterMap fun q => let s := x.at_ q
     if s.size == 0 || s.merges || s.frames || s.threads && s.zeros then none else some (l.start q,s.size,s.writes)) ++
-  l.commons.map fun n => (l.common n,(commonSize x n).1,true)
+  (l.commons.filter fun n => (commonSize x n).1 != 0).map fun n => (l.common n,(commonSize x n).1,true)
 
 /-- The program doesn't write the 8 bytes at `a`, which hold an address for its code. -/
 def Layout.Quiet (a : Nat) : Prop := ∀ d ∈ l.data x, d.2.2 = true → a+8 ≤ d.1 ∨ d.1+d.2.1 ≤ a
+
+/-- Code at `a` that jumps to the address in a word, which is this one: `jmp *slot(%rip)`,
+perhaps behind `endbr64` and with the prefix `bnd`. The program doesn't write the word. -/
+def Layout.Jumps (m : Memory) (a : Nat) (to : Word) : Prop :=
+  ∃ front ∈ [[],[0xf3,0x0f,0x1e,0xfa],[0xf2],[0xf3,0x0f,0x1e,0xfa,0xf2]], let p := a+front.length
+    (∀ i < front.length, m (a+i) = some (.byte front[i]!)) ∧ m.number p 2 = some 0x25ff ∧
+    ∃ d ∈ m.number (p+2) 4, let q := (p+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64
+      m.word q = some to ∧ l.Quiet x q
 
 /-- The address by which data and code know a symbol. -/
 def Layout.word (t : Target) (symbolKind : Nat) : Word :=
@@ -440,6 +472,10 @@ def absent (t : Target) : Bool :=
   match t with
   | .open_ n weak => (purpose x n).isNone && weak
   | _ => false
+
+/-- The two words at `q` make `__tls_get_addr` return `a`. -/
+def Returns (q a : Nat) : Prop :=
+  ∃ file offset, g.memory.word q = some (.number file) ∧ g.memory.word (q+8) = some (.number offset) ∧ g.lookup file offset = some a
 
 /-- The field at `p` is right for a relocation of this kind. -/
 def Means (gap : Nat) (t : Target) (symbolKind size kind : Nat) (addend : Int) (p : Nat) : Prop :=
@@ -458,20 +494,25 @@ def Means (gap : Nat) (t : Target) (symbolKind size kind : Nat) (addend : Int) (
       | .number v => m.holds p n range (v+addend-p)
       | .chosen _ => False
     -- A weak function that nothing defines is never called, since the code tests its address.
-    | .call => absent x t = true ∨ if symbolKind = 10 then ∃ q ∈ m.names p n addend, Jumps m q a else m.holds p n range (a+addend-p)
+    | .call => absent x t = true ∨ if symbolKind = 10 then ∃ q ∈ m.names p n addend, l.Jumps x m q (.chosen a)
+        else m.holds p n range (a+addend-p) ∨ ∃ q ∈ m.names p n addend, l.Jumps x m q (.number a)
     | .slot => ∃ q ∈ m.names p n addend, m.word q = some (l.word x t symbolKind) ∧ l.Quiet x q
     | .tableSlot => ∃ v ∈ m.number p n, let q := (((if v < 256^n/2 then (v : Int) else v - 256^n) + table - addend) % 2^64).toNat
         m.word q = some (l.word x t symbolKind) ∧ l.Quiet x q
     | .fromTable => match l.word x t symbolKind with
       | .number v => m.holds p n range (v+addend-table)
       | .chosen _ => False
-    | .tableCall => absent x t = true ∨ if symbolKind = 10 then ∃ v ∈ m.number p n, Jumps m (((v : Int)+table-addend) % 2^64).toNat a
-        else m.holds p n range (a+addend-table)
+    | .tableCall => absent x t = true ∨ if symbolKind = 10 then ∃ v ∈ m.number p n, l.Jumps x m (((v : Int)+table-addend) % 2^64).toNat (.chosen a)
+        else m.holds p n range (a+addend-table) ∨ ∃ v ∈ m.number p n, l.Jumps x m (((v : Int)+table-addend) % 2^64).toNat (.number a)
     | .table => m.holds p n range (table+addend-p)
-    | .thread => absent x t = true ∨ m.holds p n range (offset+addend)
+    | .thread => absent x t = true ∨ m.holds p n range (offset-g.behind+addend)
     | .block => absent x t = true ∨ m.holds p n range (offset+gap+addend)
-    | .threadSlot => absent x t = true ∨ ∃ q ∈ m.names p n addend, m.word q = some (.number (offset % 2^64).toNat) ∧ l.Quiet x q
+    | .threadSlot => absent x t = true ∨ ∃ q ∈ m.names p n addend, m.word q = some (.number ((offset-g.behind) % 2^64).toNat) ∧ l.Quiet x q
     | .size => m.holds p n range (size+addend)
+    | .pair => absent x t = true ∨ ∃ q ∈ m.names p n addend, Returns g q a ∧ l.Quiet x q ∧ l.Quiet x (q+8)
+    | .ownPair => ∃ q ∈ m.names p n addend, Returns g q (threadPointer g.headers-gap) ∧ l.Quiet x q ∧ l.Quiet x (q+8)
+    | .descriptor => absent x t = true ∨ ∃ q ∈ m.names p n addend, g.described q = some a
+    | .descriptorCall => True
 
 /-- Older names of constructors and destructors. Their priorities count down. -/
 def older (name : Name) : Option Name :=
@@ -485,18 +526,20 @@ def member (name : List Nat) (q : Nat × Nat) : Bool :=
     (s.name == name || families.contains name && (name ++ [46]).isPrefixOf s.name ||
       (older name).any fun n => s.name == n || (n ++ [46]).isPrefixOf s.name)
 
-/-- The number behind the last dot. Constructors without one run last. -/
+/-- The number behind the name of the family. Constructors without one run last. -/
 def priority (name q : Name) : Nat :=
-  if (name ++ [46]).isPrefixOf q then decimal (q.drop (name.length+1))
-  else match older name with
-    | some n => if (n ++ [46]).isPrefixOf q then 65535-decimal (q.drop (n.length+1)) else 65536
-    | none => 65536
+  let number := fun n => let d := q.drop (n.length+1)
+    if (n ++ [46]).isPrefixOf q && !d.isEmpty && d.all (fun c => 48 ≤ c && c < 58) then some (decimal d) else none
+  match number name with
+  | some n => min n 65536
+  | none => ((older name).bind number).elim 65536 (65535-·)
 
-/-- `p` has to come before `q`: by priority, then by the order of the files in the command and of the sections in a file. -/
+/-- `p` has to come before `q`: by priority, then by the order of the files in the command and of the sections in a file. Linkers
+differ if the names spell one priority in two ways. -/
 def Before (name : List Nat) (p q : Nat × Nat) : Prop :=
   let i := priority name (x.at_ p).name
   let j := priority name (x.at_ q).name
-  i < j ∨ i = j ∧ (p.1 < q.1 ∧ x[p.1]!.member = false ∧ x[q.1]!.member = false ∨ p.1 = q.1 ∧ p.2 < q.2)
+  i < j ∨ i = j ∧ ((x.at_ p).name = (x.at_ q).name ∨ i = 65536) ∧ (p.1 < q.1 ∧ x[p.1]!.member = false ∧ x[q.1]!.member = false ∨ p.1 = q.1 ∧ p.2 < q.2)
 
 /-- Instructions without an effect, of any length. -/
 def idle : (fuel : Nat) → (code : List Nat) → Bool
@@ -526,17 +569,22 @@ def Row (name : List Nat) (runs : Bool) (stop : Nat) : Prop :=
   (name ∈ families ++ [".init",".fini"].map ascii → row.Pairwise fun p q => ¬Before x name q p) ∧
   Packed x g l runs (l.first name) row stop
 
+/-- Zeros behind `__bss_start`. Other zero-filled sections can be anywhere. -/
+def Section.cleared (s : Section) : Bool :=
+  s.name == ascii ".bss" || (ascii ".bss.").isPrefixOf s.name && !(ascii ".bss.rel.ro").isPrefixOf s.name
+
 /-- An address serves the purpose of a name that the linker defines. Linkers differ in the exact values. -/
 def Serves (a : Option Nat) : Purpose → Prop
-  | .header => ∃ p ∈ a, ∀ i < 64+56*num g.file 56 2, g.memory (p+i) = some (.byte (byte g.file i))
-  | .codeEnd => ∃ p ∈ a, ∀ q ∈ l.kept, (x.at_ q).code = true → l.start q+(x.at_ q).size ≤ p
+  | .header => let heads := num g.file 32 8
+    ∃ p ∈ a, ∀ i, i < 64 ∨ heads ≤ i ∧ i < heads+56*num g.file 56 2 → g.memory (p+i) = some (.byte (byte g.file i))
+  | .codeEnd => ∃ p ∈ a, ∀ q ∈ l.kept, (x.at_ q).code = true → (x.at_ q).size ≠ 0 → l.start q+(x.at_ q).size ≤ p
   | .dataEnd => ∃ p ∈ a, (∀ q ∈ l.kept, let s := x.at_ q
-      s.writes = true → s.threads = false → s.size ≠ 0 → if s.zeros then p ≤ l.start q else l.start q+s.size ≤ p) ∧
-    ∀ n ∈ l.commons, p ≤ l.common n
+      s.writes = true → s.threads = false → s.size ≠ 0 → if s.zeros then s.cleared = true → p ≤ l.start q else l.start q+s.size ≤ p) ∧
+    ∀ n ∈ l.commons, (commonSize x n).1 ≠ 0 → p ≤ l.common n
   | .end_ => ∃ p ∈ a, ∀ d ∈ l.data x, d.1+d.2.1 ≤ p
   | .table => True
   | .threads => a.isSome = true
-  | .dynamic => a = (g.headers.find? (·.kind == 2)).map (·.address)
+  | .dynamic => a.getD 0 = ((g.headers.find? (·.kind == 2)).map (·.address)).getD 0
   | .choices last => match l.names (ascii "__rela_iplt_start"), l.names (ascii "__rela_iplt_end") with
     | some p, some q => Choices g.file p q l.choices ∧ a = some (if last then q else p)
     | none, none => l.choices = [] ∧ a = none
@@ -570,7 +618,7 @@ def spot (t : Target) (symbolKind : Nat) (addend : Int) : Target × Int :=
 def Layout.change (o s n : Nat) : Option Change := do
   let c ← l.changed o s n
   let r ← x[o]!.relocs[s]![n]?
-  (changes (l.gap o s) r.kind (fun i => byte x[o]!.bytes ((x.at_ (o,s)).offset+i)) r.offset)[c]?
+  (changes (l.gap o s) r.kind (x[o]!.byteAt s) r.offset)[c]?
 
 /-- Relocation `n` belongs to a call that the linker replaced together with the relocation before it. -/
 def Layout.gone (o s n : Nat) : Bool :=
@@ -579,7 +627,7 @@ def Layout.gone (o s n : Nat) : Bool :=
 
 /-- Relocation `n` of a kept section: its field, or the code that replaces it, leads to the definition of its symbol. -/
 def Linked (o s n : Nat) (r : Reloc) : Prop :=
-  r.kind = 0 ∨ l.gone x o s n = true ∨
+  l.gone x o s n = true ∨
   ∃ t kind size, Refers x o r.symbol t kind ∧ Sized x o r.symbol size ∧ l.Has x g (spot x t kind r.addend).1 ∧
     let means := fun k p addend => let u := spot x t kind addend; Means x g l (l.gap o s) u.1 kind size k u.2 p
     match l.changed o s n with
@@ -637,17 +685,17 @@ def Indexed (m : Memory) (a : Nat) (records : List Nat) : Prop :=
 /-! ### All together -/
 
 /-- The section stays even if nothing refers to it and the command collects sections: a note, a part of the startup
-code, a constructor, or one with SHF_GNU_RETAIN. -/
+code, a constructor, or one with SHF_GNU_RETAIN. Kind 16 is `SHT_PREINIT_ARRAY`. -/
 def Section.stays (s : Section) : Bool :=
-  s.flags &&& 0x200000 != 0 || s.kind == 7 ||
-    (families ++ [".init",".fini",".ctors",".dtors"].map ascii).any fun n => s.name == n || (n ++ [46]).isPrefixOf s.name
+  s.flags &&& 0x200000 != 0 || s.kind == 7 || s.kind == 16 || [".init",".fini"].any (ascii · == s.name) ||
+    ([".init_array",".fini_array",".ctors",".dtors"].map ascii).any fun n => s.name == n || (n ++ [46]).isPrefixOf s.name
 
 /-- Linkers make notes of their own for these. -/
 def Section.replaced (s : Section) : Bool := [".note.gnu.property",".note.gnu.build-id"].any (ascii · == s.name)
 
 /-- Data that nothing writes once the program runs. -/
 def Section.settled (s : Section) : Bool :=
-  s.threads || (families ++ [".data.rel.ro",".ctors",".dtors",".jcr",".dynamic",".got"].map ascii).any fun n =>
+  s.threads || (families ++ [".data.rel.ro",".bss.rel.ro",".gnu.linkonce.d.rel.ro",".ctors",".dtors",".jcr",".dynamic",".got"].map ascii).any fun n =>
     s.name == n || (n ++ [46]).isPrefixOf s.name
 
 /-- `b` is the program that these files make, with its parts at the places in `l`. -/
@@ -665,20 +713,21 @@ structure Program (c : Request) : Prop where
   /-- Its bytes are those of its file, or zeros, apart from the relocated ones. -/
   copied : ∀ q ∈ l.kept, let s := x.at_ q
     ¬(s.threads ∧ s.zeros) → ∀ i < s.size, l.omits q.1 q.2 i = false → ¬l.relocated x q.1 q.2 i →
-      g.memory (l.place q.1 q.2 i) = some (.byte (if s.zeros then 0 else byte x[q.1]!.bytes (s.offset+s.source i)))
+      g.memory (l.place q.1 q.2 i) = some (.byte (if s.zeros then 0 else x[q.1]!.byteAt q.2 i))
   cleared : ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, g.memory (l.common n+i) = some (.byte 0)
   /-- Every reference leads to its definition. -/
   linked : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, l.omits q.1 q.2 r.1.offset = true ∨ Linked x g l q.1 q.2 r.2 r.1
-  /-- The program can write exactly its writable data and run its code, and it can't write code. -/
+  /-- The program can write its writable data and run its code, and it can't write anything else except zeros. -/
   allowed : (∀ q ∈ l.kept, let s := x.at_ q
       ¬(s.threads ∧ s.zeros) → ∀ i < s.size, l.omits q.1 q.2 i = false → let f := g.access (l.place q.1 q.2 i)
-        f &&& 4 = 4 ∧ (f &&& 2 = 2 ↔ s.writes = true) ∧ (s.code = true → f &&& 1 = 1) ∧ (s.writes = true → f &&& 1 = 0)) ∧
-    ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, g.access (l.common n+i) = 6
+        f &&& 4 = 4 ∧ (s.writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → s.writes = true ∨ s.zeros = true) ∧ (s.code = true → f &&& 1 = 1) ∧
+          (s.writes = true → f &&& 1 = 0)) ∧
+    ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, g.access (l.common n+i) % 8 = 6
   /-- After startup the C library protects these pages, so nothing else that is writable is there. -/
   protected_ : ∀ h ∈ g.headers, h.kind = 0x6474e552 →
     let first := h.address/page*page
     let last := (h.address+h.size)/page*page
-    let free := fun a n => last ≤ first ∨ a+n ≤ first ∨ last ≤ a
+    let free := fun a n => n = 0 ∨ last ≤ first ∨ a+n ≤ first ∨ last ≤ a
     (∀ q ∈ l.kept, let s := x.at_ q
       s.writes = true → s.settled = false → free (l.start q) s.size) ∧ ∀ n ∈ l.commons, free (l.common n) (commonSize x n).1
   /-- Different things have different addresses. Only equal entries of mergeable sections
@@ -702,11 +751,11 @@ structure Program (c : Request) : Prop where
   /-- Two resolvers never fill one place, and none fills the program's own data except for the pointers there. -/
   filled : l.choices.Pairwise fun c d => c.site+8 ≤ d.site ∨ d.site+8 ≤ c.site
   /-- A second address of an indirect function works like the function. -/
-  stubs : ∀ f, ∀ a ∈ l.stub f, Jumps g.memory a f
+  stubs : ∀ f, ∀ a ∈ l.stub f, l.Jumps x g.memory a (.chosen f)
   /-- Nothing is missing, except for what a command with `--gc-sections` leaves out. -/
   present : ∀ o < x.size, ∀ s < x[o]!.sections.size, let t := x.at_ (o,s)
     t.loaded = true → t.size ≠ 0 → dropped x o s = false → t.replaced = false → t.frames = false →
-      c.collect = false ∨ t.stays = true → (o,s) ∈ l.kept
+      c.collect = false ∨ t.stays = true ∧ t.zeros = false → (o,s) ∈ l.kept
   /-- An unwind record that isn't left out can lose or get padding at its end, which is zeros. Its length says so, and the
   record of a function has the distance back to the shared record that its file gives it. -/
   recorded : ∀ q ∈ l.kept, ∀ f ∈ (x.at_ q).records x[q.1]!, l.omits q.1 q.2 f.start = false →
@@ -719,13 +768,16 @@ structure Program (c : Request) : Prop where
   /-- Startup code of the compiler gives the unwinder the records from a place in `.eh_frame` on. The files before it have none there. -/
   registered : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!, ∀ o s i kind, Refers x q.1 r.symbol (.inside o s i) kind →
     (x.at_ (o,s)).frames = true → ∃ records, Stream g.memory (l.place o s i) records ∧ Unwinds x g l o records
-  /-- The unwinder finds the table through its program header. -/
-  indexed : c.index = true → ∃ h ∈ g.headers, h.kind = 0x6474e550 ∧ ∃ records, Indexed g.memory h.address records ∧ Unwinds x g l 0 records
+  /-- The unwinder finds the table through its program header. Without any record there is no need for one. -/
+  indexed : c.index = true → (∃ o ∈ x, ∃ s ∈ o.sections, s.records o ≠ []) → ∃ h ∈ g.headers, h.kind = 0x6474e550 ∧ ∃ records, Indexed g.memory h.address records ∧ Unwinds x g l 0 records
   /-- The stack holds no code, unless some file asks for that or doesn't say. -/
   stack : (∃ h ∈ g.headers, h.kind = 0x6474e551 ∧ h.flags % 2 = 0) ∨
     ∃ o < x.size, ∀ s < x[o]!.sections.size, (x.at_ (o,s)).name = ascii ".note.GNU-stack" → (x.at_ (o,s)).code = true
-  /-- The program starts at its entry symbol. -/
-  entry : ∃ o i t kind, Wins x o i ∧ x[o]!.symbols[i]!.name = c.entry ∧ Refers x o i t kind ∧ l.Has x g t ∧ g.entry = l.address x t
+  /-- The program starts at its entry symbol. A shared library has none. -/
+  entry : c.shared = true ∨ ∃ o i t kind, Wins x o i ∧ x[o]!.symbols[i]!.name = c.entry ∧ Refers x o i t kind ∧ l.Has x g t ∧ g.entry = l.address x t
+  /-- Code that finds a descriptor and the call through it are replaced together. -/
+  paired : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, ∀ s ∈ x[q.1]!.relocs[q.2]!.zipIdx, r.1.symbol = s.1.symbol →
+    r.1.kind = 34 ∨ r.1.kind = 45 → s.1.kind = 35 → (l.changed q.1 q.2 r.2 = none ↔ l.changed q.1 q.2 s.2 = none)
 
 /-- The file is a correct program for these objects and this request. A program that can move is right at every address
 where the kernel can put it. -/
@@ -733,8 +785,8 @@ def Links (b : ByteArray) (c : Request) : Prop := Loads c.moves b ∧ Single x �
   if c.moves then Entries b ∧ ∃ l : Layout, ∀ bias, bias % 2^21 = 0 → bias ≤ 2^46 → Program x (.moved b bias) (l.shift bias) c
   else ∃ l : Layout, Program x (.fixed b l.choices) l c
 
-/-- The file is a correct program for the words of a linker's command, given what each path holds. -/
+/-- The file is a correct program for the words of a linker's command without shared libraries, given what each path holds. -/
 def Correct (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=
-  ∃ x c, Command.inputs files words = some (x,c) ∧ Links x b c
+  ∃ x c, Command.inputs files words = some (x,c) ∧ (∀ o ∈ x, num o.bytes 16 2 ≠ 3) ∧ Links x b c
 
 end Short

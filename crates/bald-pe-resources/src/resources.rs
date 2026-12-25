@@ -58,9 +58,9 @@ pub fn build_inputs(
     if files.is_empty() && !opts.manifest_embed && !merge {
         return Ok(None);
     }
-    // The direct manifest path never touches the filesystem. In particular,
-    // creating and deleting a temporary directory can cost more than emitting
-    // this small COFF object on Windows.
+    // Only the external converter needs a temporary directory: on Windows,
+    // making and deleting one can cost more than emitting this small COFF
+    // object, and can fail.
     let id = opts.manifest_id.unwrap_or(if dll { 2 } else { 1 });
     let build_manifest = || -> Result<Vec<u8>> {
         let manifest = default_manifest(objects, opts)?.into_bytes();
@@ -69,19 +69,14 @@ pub fn build_inputs(
     if files.is_empty() && !merge {
         return Ok(Some(manifest_object(&build_manifest()?, id, machine, opts.timestamp, opts.lld_link)?));
     }
-    let temp = tempfile::tempdir().context("cannot create resource conversion directory")?;
     let mut inputs: Vec<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
     // What to call each input: a file's path, or that the linker made it.
     let mut names = inputs.clone();
     let mut resource_inputs: Vec<Vec<u8>> = files.iter().map(|(_, data)| data.to_vec()).collect();
     if opts.manifest_embed {
-        let manifest = build_manifest()?;
-        let path = temp.path().join("manifest.res");
-        let resource = manifest_resource(&manifest, id)?;
-        std::fs::write(&path, &resource)?;
-        inputs.push(path);
+        inputs.push(PathBuf::new());
         names.push(PathBuf::from("<embedded manifest>"));
-        resource_inputs.push(resource);
+        resource_inputs.push(manifest_resource(&build_manifest()?, id)?);
     }
     let mut precompiled = Vec::new();
     if merge {
@@ -115,8 +110,10 @@ pub fn build_inputs(
     for (path, data) in inputs.iter().zip(&resource_inputs) {
         ensure!(!(33..64).contains(&data.len()), "{}: truncated resource file", path.display());
     }
+    let temp = tempfile::tempdir().context("cannot create resource conversion directory")?;
     let temp = temp.path();
-    // The converter reads files: give it an archive member's bytes as one.
+    // The converter reads files: give it an archive member's bytes, and the
+    // manifest's, as one.
     for (at, (path, data)) in inputs.iter_mut().zip(&resource_inputs).enumerate() {
         if !path.is_file() {
             *path = temp.join(format!("member{at}.res"));

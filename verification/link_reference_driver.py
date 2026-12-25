@@ -448,48 +448,66 @@ def spellings(ref, bald):
     Path("libq.so").write_text("INPUT(q.o)\n")
     Path("libtopq.so").write_text("INPUT(c++.o)\n")
     here = Path.cwd()
+    # Only SEARCH_DIR leads to the files here. libfar.so adds another directory for the names behind it.
+    os.makedirs("deep/er")
+    for name in ("deep/near.o", "deep/er/far.o"):
+        run("gcc", "-c", "-ffreestanding", "-x", "c", "-", "-o", Path(name).absolute(), source="")
+    Path("deep/libnear.so").write_text("INPUT(near.o)\n")
+    Path("deep/libfar.so").write_text("SEARCH_DIR(deep/er) INPUT(far.o)\n")
+    Path("deep/er/liblast.so").write_text("INPUT(-lnear far.o)\n")
+    Path("part.ld").write_text("/* part */ INPUT(q.o) SEARCH_DIR(deep)\n")
+    Path("deep/more.ld").write_text("INCLUDE part.ld GROUP(near.o -lnear)\n")
     # These have to be accepted, also by Bald's small reader.
     certain = ["INPUT(Foo.o , c++.o)", 'INPUT("two words.o" "-lq" -lq)', "GROUP(-l:libk.a);INPUT(-l=q);", "INPUT(~x$y.o a:b.o)",
                "# Copyright \u00e9\nGROUP(AS_NEEDED(q.o , Foo.o))", "OUTPUT_FORMAT(elf64-x86-64) INPUT(q.o) OUTPUT_FORMAT(elf64-x86-64)",
                'OUTPUT_FORMAT("elf64-x86-64", "elf64-x86-64", elf64-x86-64)/**/INPUT(q.o)', f'INPUT("{here}/q.o")', "INPUT(=/own/r.o)",
-               "INPUT($SYSROOT/own/r.o)", "/* a * b **/INPUT(/* # */q.o)#x"]
+               "INPUT($SYSROOT/own/r.o)", "/* a * b **/INPUT(/* # */q.o)#x",
+               "INPUT(near.o)SEARCH_DIR(deep)", 'SEARCH_DIR("deep") GROUP(-lnear)', "INCLUDE part.ld INPUT(near.o)",
+               'SEARCH_DIR(deep);INCLUDE "more.ld";', 'ASSERT(1, "never") INPUT(q.o)', "OUTPUT_ARCH(i386:x86-64)TARGET(elf64-x86-64)INPUT(q.o)",
+               "SEARCH_DIR(deep) INPUT(-lfar far.o -llast)"]
     words = ["q.o", "Foo.o", "-lq", '"-lq"', '"two words.o"', "c++.o", "-l=q", "-l:libk.a", "=/own/r.o", "$SYSROOT/own/r.o", '"$SYSROOT/own/r.o"',
-             "~x$y.o", "a:b.o", "/*x*/", f"{here}/q.o", "AS_NEEDED(q.o)", 'AS_NEEDED ( "-lq" , c++.o )']
+             "~x$y.o", "a:b.o", "/*x*/", f"{here}/q.o", "AS_NEEDED(q.o)", 'AS_NEEDED ( "-lq" , c++.o )', "near.o", "-lnear", "-lfar", "far.o"]
     odd = ["INPUT", "GROUP", "INPUT(", "AS_NEEDED(", "AS_NEEDED", "(", ")", ",", ";", "=n.o", "#x\n", '""', "1", "-x", "OUTPUT_FORMAT(elf32-i386)",
            "@", "\\", "\u00e9", "\v"]
     # Fixed choices, so that a failure comes back.
     choose = random.Random(90)
 
     def command():
-        if choose.random() < 0.15:
-            return choose.choice(["OUTPUT_FORMAT(elf64-x86-64)", "OUTPUT_FORMAT(elf32-i386)", "#x\n", "/*x*/"])
+        if choose.random() < 0.35:
+            return choose.choice(["OUTPUT_FORMAT(elf64-x86-64)", "OUTPUT_FORMAT(elf32-i386)", "#x\n", "/*x*/", "SEARCH_DIR(deep)", "SEARCH_DIR(deep)",
+                                  'SEARCH_DIR ( "deep/er" ) ', 'SEARCH_DIR("=/own")', "INCLUDE part.ld ", "INCLUDE more.ld;", 'INCLUDE "deep/more.ld"',
+                                  'ASSERT(1, "no")', 'ASSERT(0, "yes")', "OUTPUT_ARCH(i386:x86-64)", "OUTPUT_ARCH(i386)", "TARGET(elf64-x86-64)",
+                                  "SEARCH_DIR(=/own)", "INCLUDE near.ld "])
         names = "".join(choose.choice(odd if choose.random() < 0.08 else words) + choose.choice([" ", " ", " ", "\n", " , ", ",", ""])
                         for _ in range(choose.randrange(1, 5)))
         return choose.choice(["INPUT(", "GROUP(", "INPUT ( "]) + names + ")" + choose.choice(["", " ", ";", "\n"])
 
-    scripts = certain + ["".join(command() for _ in range(choose.randrange(1, 4))) for _ in range(600)]
+    scripts = certain + ["".join(command() for _ in range(choose.randrange(1, 4))) for _ in range(2000)]
     count = 0
     for script in scripts:
         Path("libodd.so").write_text(script)
         # A marked path has to be absolute. The mark in -l=q only finds a file below a relative directory.
         line = ["caller.o", "kept.o", f"--sysroot={'top' if '-l=' in script else here / 'top'}", "-L.", "-lodd", "-o", "found"]
+        # The directories of the script count for the next inputs, but not with -nostdlib.
+        if script not in certain:
+            line += choose.choice([[], [], ["-lnear"], ["-nostdlib"], ["-nostdlib", "-lnear"], ["-llast"]])
         Path("reads").unlink(missing_ok=True)
         done = subprocess.run([ref, *line, "--dependency-file=reads"], capture_output=True, text=True)
         if done.returncode != 0:
             require(script not in certain, (script, done.stderr))
             continue
         files = shlex.split(Path("reads").read_text().replace("\\\n", " ").replace("$$", "$").splitlines()[0])[1:]
-        ours = [file for file in files if not file.endswith(".so")]
+        ours = [file for file in files if not file.endswith((".so", ".ld"))]
 
         def traced(linker):
             done = subprocess.run([linker, *line, "-t"], capture_output=True, text=True)
             require(done.returncode == 0, (linker, script, done.stderr))
-            return [file for file in done.stdout.splitlines() if not file.endswith(".so")]
+            return [file for file in done.stdout.splitlines() if not file.endswith((".so", ".ld"))]
 
         gnu = traced("ld.bfd")
-        require(list(dict.fromkeys(ours)) == list(dict.fromkeys(gnu)), (script, ours, gnu))
+        require(list(dict.fromkeys(ours)) == list(dict.fromkeys(gnu)), (line, script, ours, gnu))
         if bald:
-            require(gnu == (found := traced("./ld.bfd")), ("bald", script, gnu, found))
+            require(gnu == (found := traced("./ld.bfd")), ("bald", line, script, gnu, found))
         count += 1
     require(count > 100, count)
     print(f"compared the words of {count} library scripts")

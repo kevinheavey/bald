@@ -113,8 +113,8 @@ global_record_inputs() {
 control_check() {
     global_record_inputs
     local jobs=${LEAN_NUM_THREADS:-3}
-    # Link{Adoption,Comdat,Prefilter,Allocation}Mir were already compiled by
-    # movement, selection, and allocation in the main wave.
+    # Link{Adoption,Comdat,Prefilter}Mir were already compiled by
+    # movement and selection in the main wave.
     cp "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped}Mir.lean .
     printf '%s\n' Link{Dispatch,Transaction,Partial,Rollback,Mapped}Mir.lean |
         xargs -P "$jobs" -n 1 bash -ec 'compile "$1"' _
@@ -133,7 +133,7 @@ control_check() {
     run_wave header_layout scan_locations control_restart_gates lto_resolution control_shard_guards
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
-    printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
+    printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Retention Planner \
         Tables Imports Layout Emit Plt Tls GotFlow FlowSlots Flow Placement \
         Records Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \

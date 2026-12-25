@@ -278,4 +278,21 @@ def BatchEnded : Option Nat := got (do
   let r ← bald_layout_bin_merge_grouped.batch_end (slice [slice [1#u8,0#u8],slice [0#u8]]) 0#usize
   ok r.val)
 
+/-- An object with one section, of one byte in the file and three bytes when decompressed. -/
+def compressed : bald_input_types.ObjectFile := {
+  «name» := toStr "a", cache_record := none, data := slice [7#u8], e_machine := 62#u16, elf32 := false, big_endian := false, e_flags := 0#u32,
+  origin := (), name_flags := (), section_features := (), common_storage := none, has_deplibs := false, attributes_section := none,
+  sections := slice [⟨0#u32,1#u32,0x830#u64,0#u64,0#u64,1#u64,0#u32,0#u32,1#u64,1#u64⟩], shstrtab := slice [], symbols := slice [], strtab := slice [], shndx_ext := slice [], first_global := 0#usize,
+  relas := (), lazy_relas := slice [], storage := (), alloc_rela_count := 0#usize, comdat_groups := slice [], comdat_order := slice [], comdat_offsets := Array.repeat 17#usize 0#u32,
+  comdat_bytes := slice [], gsym_meta := slice [], sec_name_lens := slice [], sec_class := slice [], copied_bytes := 0#u64, section_sizes := (), merge_bytes := 0#u64, versioned_globals := false,
+  symbol_features := (), has_merge_symbol := false, may_have_link_order := false, unknown_alloc_type := false, nonalloc_relocations := false, link_order_sections := slice [], version_codes := slice [],
+  place_hints := slice [], decompressed := some (fun _ => some (.Ok (slice [1#u8,2#u8,0#u8])),fun _ => some (3#u64,1#u64)) }
+
+/-- The size that it is counted with, and the number of its bytes. -/
+def HeaderSized : Option (Nat × Nat) := got (do
+  let r ← bald_layout_bin_merge_names.read_header () (slice [compressed]) ⟨0#u32,0#u32⟩ ⟨true,false,false,false,false,false,false⟩
+  match r with
+  | .Ok h => ok (h.size.val,h.data.val.length)
+  | _ => fail .undef)
+
 end MergeTableCases

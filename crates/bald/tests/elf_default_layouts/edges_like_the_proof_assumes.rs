@@ -113,6 +113,10 @@ fn ordinary_links_meet_what_the_proof_of_their_edges_assumes() {
     assert_eq!(bare("aligned", ".section .rodata,\"a\"\n.quad 1\n"), [""; 0]);
     assert_eq!(bare("unaligned", ".section .rodata,\"a\"\n.byte 1\n"), [""; 0]);
     assert_eq!(bare("threads", ".section .tbss,\"awT\",@nobits\n.zero 8\n"), [""; 0]);
+    // Zero-filled sections can have other names than `.bss`.
+    assert_eq!(bare("other", ".data\n.byte 1\n.section zeros,\"aw\",@nobits\n.balign 16\n.zero 8\n"), [""; 0]);
+    // An empty `.bss` can extend the segment.
+    assert_eq!(bare("empty", ".data\n.quad 1\n.bss\n.balign 64\n"), [""; 0]);
     // RELRO protects all data that the file stores.
     let array = ".section .init_array,\"aw\"\n.quad 0\n";
     assert_eq!(bare("guarded", array), [""; 0]);

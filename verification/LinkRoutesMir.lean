@@ -34,6 +34,8 @@ inductive Fn where
   | resolve (m : Marking) | classify (r : Ready) | bind | bindBeside | drain
   | layout (r : Ready) | headed (r : Ready) | compute (r : Ready) | farRound
   | once (r : Ready) | settleTypes (r : Ready) | planned (r : Ready) | rounds (r : Ready) | settle | settleRound | relayout
+  /-- For `-z pack-relative-relocs`: the part of a round before addresses, the rest of it, and what `settle` gets in place of `relayout`. -/
+  | opening (r : Ready) | closing | repacked
   | round (r : Ready) | prepareBase (r : Ready) | binning (r : Ready) | references | placing | scanning
   | assign
   | write | writeWide | replan | retaining
@@ -133,11 +135,15 @@ def table : Fn → List Path
   | .once r => chain [] [enter (.settleTypes r)]
   | .settleTypes r => after_ (chain [] [enter (.planned r)])
   | .planned r => chain [] [enter (.rounds r)]
-  | .rounds r => chain [] [enter (.round r),enter .settle]
+  | .rounds r => chain [] [enter (.round r),enter .settle] ++ chain [] [enter (.opening r),enter .closing,enter .settle] ++
+      -- The planner finds the size of `.relr.dyn` that a first round would lead to. The second round then has the same parts, apart from this size.
+      chain [] ([enter (.opening r),can .assign] ++ [Call.again,.bin,.references,.scan,.place,.shape,.frames].map will ++ [enter .closing,enter .settle])
+  | .opening r => chain [] [enter (.prepareBase r),can .frames]
+  | .closing => chain [] [enter .assign]
   | .settle => after_ (chain [] [(rounds .settleRound).then_] ++
       (chain [.loop .settleRound (some true),did .again] [(enter .relayout).then_]).filter (!·.ok))
   | .settleRound => chain [did .again,.enter .relayout (some true)] []
-  | .relayout => chain [] [enter (.round .nothing)]
+  | .relayout | .repacked => chain [] [enter (.round .nothing)]
   | .round r => chain [] [enter (.prepareBase r),can .frames,enter .assign] ++
       chain [did .bin,did .references,did .scan,did .place,did .shape] [can .frames,enter .assign]
   | .prepareBase r => after_ (chain [] [(both (.binning r) .references).then_,both .placing .scanning,can .shape] ++
@@ -207,14 +213,15 @@ def contract (f : Fn) : Contract :=
   | .layout r | .headed r | .compute r => c (ready r) (laid ++ [.settled]) false
   | .once r | .settleTypes r | .planned r | .rounds r => c (ready r) laid false
   | .farRound | .settle | .settleRound => c laid laid false
-  | .relayout => c (ready .nothing) [.frames,.assign]
+  | .relayout | .repacked => c (ready .nothing) [.frames,.assign]
   | .round r => c (ready r) [.frames,.assign]
+  | .opening r => c (ready r) [.frames]
   | .prepareBase r => c (ready r) [.shape]
   | .binning r => c (ready r) [.bin]
   | .references => c program [.references]
   | .placing => c (program ++ [.bin]) [.place]
   | .scanning => c (program ++ [.bin,.references]) [.scan]
-  | .assign => c (program ++ [.frames]) [.assign]
+  | .assign | .closing => c (program ++ [.frames]) [.assign]
   | .write | .writeWide | .replan | .retaining | .writeFile _ => c (laid ++ [.settled]) [.identify]
   | .scoped h | .threads h => c image ([.contents,.dynamic,.unwind,.tables] ++ if h then [.headers] else [])
   | .image h => c image ([.contents,.dynamic,.unwind] ++ if h then [.headers] else [])
@@ -239,7 +246,7 @@ def exits : List String := [
   "the last output can be repaired","the last selection can be repeated","bitcode","-r","--zero-to-bss","--discard-section",
   "edited inputs","a second layout without room for patches","compressed sections","--oformat","split debug information",
   "an import library","an image without a header, or a script","a script whose symbols change type",
-  "-z pack-relative-relocs","another architecture, or --optimize-bb-jumps","several TOCs","--branch-to-branch",
+  "another architecture, or --optimize-bb-jumps","several TOCs","--branch-to-branch",
   "--noinhibit-exec","script strings past 4 GiB","sections without classes"]
 
 /-- Every run of Bald's driver gives what the stages give in their order. -/

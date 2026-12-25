@@ -109,6 +109,26 @@ impl SideOutputs {
         }
         bytes.is_empty().then_some(drifted)
     }
+    /// Whether these are `old`'s outputs but for `path`, now another file of
+    /// the same size and modification time.
+    pub fn copied(&self, old: &[u8], path: &Path) -> bool {
+        let recorded = || {
+            // The records before `path`'s have their recorded lengths, or
+            // the prefix compared below differs.
+            let mut at = b"BPEOUTSD".len();
+            for entry in &self.entries {
+                if entry.path == path {
+                    // Name and presence, then size and modification time.
+                    let same = 4 + path.to_str()?.len() + 17;
+                    let (record, now) = (old.get(at..at + entry.record.len())?, &entry.record);
+                    return Some(now.len() == same + 24 && record[..same] == now[..same]);
+                }
+                at += entry.record.len();
+            }
+            None
+        };
+        recorded() == Some(true) && self.matches_except(old, &[path])
+    }
     /// Refresh a small replayed artifact only when the published bytes are
     /// exactly the payload written, with a stable identity across the read.
     pub fn refresh_bytes(&mut self, path: &Path, expected: &[u8]) -> bool {
@@ -259,6 +279,34 @@ mod tests {
         assert_eq!(sides.time_drift(&dated, Some(recorded_mtime)), Some(vec![paths[0].clone()]));
         assert_eq!(sides.time_drift(&dated, Some(recorded_mtime ^ 2)), None);
         assert_eq!(sides.time_drift(&dated, None), None);
+    }
+    #[test]
+    fn a_copy_stands_for_the_recorded_output_and_nothing_else_does() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = [directory.path().join("app.lib"), directory.path().join("app.pdb")];
+        paths.iter().for_each(|path| std::fs::write(path, b"bytes").unwrap());
+        let recorded = output_proof(&paths).unwrap();
+        let time = std::fs::metadata(&paths[1]).unwrap().modified().unwrap();
+        let replace = |bytes: &[u8], time| {
+            let copy = directory.path().join("copy");
+            std::fs::write(&copy, bytes).unwrap();
+            std::fs::File::options().write(true).open(&copy).unwrap().set_modified(time).unwrap();
+            std::fs::rename(&copy, &paths[1]).unwrap();
+            SideOutputs::read(&paths).unwrap()
+        };
+        let copy = replace(b"bytes", time);
+        assert_ne!(copy.proof(), recorded);
+        assert!(copy.copied(&recorded, &paths[1]));
+        assert!(!copy.copied(&recorded, &paths[0]));
+        assert!(!copy.copied(&recorded[..recorded.len() - 1], &paths[1]));
+        assert!(!replace(b"longer bytes", time).copied(&recorded, &paths[1]));
+        let later = time + std::time::Duration::from_secs(1);
+        assert!(!replace(b"bytes", later).copied(&recorded, &paths[1]));
+        replace(b"bytes", time);
+        std::fs::write(&paths[0], b"other").unwrap();
+        assert!(!SideOutputs::read(&paths).unwrap().copied(&recorded, &paths[1]));
+        std::fs::remove_file(&paths[1]).unwrap();
+        assert!(!SideOutputs::read(&paths).unwrap().copied(&recorded, &paths[1]));
     }
     #[test]
     fn only_a_verified_older_output_is_given_a_new_time() {

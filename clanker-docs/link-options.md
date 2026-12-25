@@ -7,7 +7,8 @@ command that compilers call.
 in Bald's catalogs is missing here, or if the command treats one differently.
 
 Options can start with one or two dashes, and take a value after `=` or as the
-next argument. An unknown option is an error, and so is each one under
+next argument. A word such as `-eh` is an error, because GNU ld completes it to `--eh-frame-hdr` instead of reading `-e h`.
+An unknown option is an error, and so is each one under
 [Out of scope](#out-of-scope).
 
 ## Supported
@@ -83,13 +84,16 @@ The output already has this form, or the option asks for a default: `EL` `Qy` `c
 `no-copy-dt-needed-entries` `no-add-needed` `ld-generated-unwind-info` `no-ld-generated-unwind-info`
 `disable-linker-version` `no-android-memtag-note`
 `no-apply-dynamic-relocs` `no-execute-only` `traditional-format` `force-exe-suffix` `fortran-common`
-`gc-keep-exported` `no-dependent-libraries` `spare-dynamic-tags` `gpsize` `G`
+`no-dependent-libraries` `spare-dynamic-tags` `gpsize` `G`
 
 Indexes for a faster debugger: `gdb-index` `no-gdb-index` `debug-names` `no-debug-names` `ctf-variables`
 `no-ctf-variables` `ctf-share-types`
 
 Less folding than the option allows: `ignore-data-address-equality` `ignore-function-address-equality`
 `icf-iterations`
+
+Fewer sections than the option asks for: `gc-keep-exported`. GNU ld and Bald then keep every section with a global symbol that
+other files can see. So the [equivalence claim](link-reference.md#the-stages-of-bald) leaves it out.
 
 Checks and messages of other linkers: `no-warn-mismatch` `warn-search-mismatch`
 `no-warn-search-mismatch` `warn-execstack` `no-warn-execstack` `warn-execstack-objects`

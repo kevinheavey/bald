@@ -54,13 +54,15 @@ path=:$PATH:
 path=${path//":$lean_bin:"/:}
 path=${path#:}
 export PATH="$out/commands:${path%:}"
+# Not every test uses these helpers, which stop if ld.bfd or ld.lld is another linker.
+python3 verification/link_reference_tools.py
 
 dynamic_replays=()
 if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkGuardDynamicReplay --exe LinkHistoryClientsReplay
         --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkUnwindMain --exe SystemLinkCompareDebugMain --exe SystemLinkThreadMain --exe LinkReferenceCaptureMain --exe ShortMain
-        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LinkReferenceCoveredMain
+        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe SlotStageMain --exe ImageStageMain --exe ContentsStageMain --exe SelectionStageMain --exe UnwindStageMain --exe ArgumentStageMain --exe LinkReferenceCoveredMain
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
@@ -123,7 +125,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkHistoryPlannedGuard \
-        LinkReferenceCommandProofs LinkReferenceSystemEquivalence SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll
+        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages ContentsStage SelectionStage SelectionOrder UnwindStage UnwindDelivers UnwindRegistered ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -160,9 +162,12 @@ check_dynamic_mir() {
 }
 
 prepare_images() {
+    local hooks=()
     if [[ $mode != --static ]]; then
+        # image_stage.py reads the layouts that a build with the hooks for tests can write.
+        hooks=(-p bald-env --features bald-env/test-hooks)
         # The native codecs of the default features would rebuild almost every crate.
-        cargo build --locked -p bald-elf --no-default-features --features lto
+        cargo build --locked -p bald-elf --no-default-features --features bald-elf/lto "${hooks[@]}"
         python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
         # The next build replaces this linker with one without LTO.
         python3 verification/system_link_compare_lto.py "$out/LinkReferenceLinker" \
@@ -173,7 +178,7 @@ prepare_images() {
         cargo build --locked -p bald-validate-capture --example link_snapshot
     fi
     # Share this build's exact library paths with the dynamic and static probes.
-    cargo build --locked -p bald-elf --no-default-features --message-format=json-render-diagnostics \
+    cargo build --locked -p bald-elf --no-default-features "${hooks[@]}" --message-format=json-render-diagnostics \
         > "$out/elf-artifacts.jsonl"
     export BALD_LEAN_BIN="$out"
     export BALD_ELF_ARTIFACTS="$out/elf-artifacts.jsonl"
@@ -202,6 +207,13 @@ check_dynamic_programs() {
     python3 verification/system_link_compare_debug.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_meaning.py "$out/SystemLinkMeaningMain" --bald "$linker" --only start free provider
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    cargo build --locked -p bald-dynamic --example show_library && python3 verification/library_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_library" "$out/LibraryStageMain"
+    python3 verification/image_stage.py "$out/ImageStageMain" "$linker"
+    python3 verification/slot_stage.py "$out/SlotStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
+    python3 verification/contents_stage.py "$out/ContentsStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
+    cargo build --locked -p bald-args --example show_options && python3 verification/argument_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_options" "$out/ArgumentStageMain"
+    python3 verification/selection_stage.py "$out/SelectionStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
+    python3 verification/unwind_stage.py "$out/UnwindStageMain" --bald "$linker" --only sort-pie start-static start-pie start-shared aimed cxx-pie --random 60 --seed 2000000
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_threads.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"
@@ -209,8 +221,11 @@ check_dynamic_programs() {
     python3 verification/link_dynamic_project.py "$out/LinkReferenceLinker" --linker "$linker"
     python3 verification/link_reference_capture.py "$out/LinkReferenceCaptureMain" --bald "$linker" --snapshot "${CARGO_TARGET_DIR:-target}/debug/examples/link_snapshot"
     python3 verification/system_link_compare_static.py "$out/LinkReferenceLinker" --bald "$linker"
-    python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker"
-    cd verification && lean --run ClaimSize.lean ShortProgram Short.Correct
+    python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part loader --part options
+    python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part languages --part faults
+    python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part bytes --part random
+    python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part select --part c --part gc --part old --part threads --part pie --part bare --part cxx --part table
+    cd verification && lean --run ClaimSize.lean ShortDynamic Short.CorrectOutput
     python3 verification/system_link_compare_damage.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_output.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_scripts.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"

@@ -551,37 +551,43 @@ fn scan_ifunc<A: RelocScan>(arch: &A, class: A::Class, site: &Site<'_>, out: &mu
                     == (bald_reloc_scan::GF_IFUNC | GF_INTERPOSABLE)
             }))
     {
-        match A::IFUNC {
-            Ifunc::Collect | Ifunc::CollectAllocated => {
-                if (A::IFUNC == Ifunc::Collect || alloc)
-                    && let Some(t) = ifunc_target(cx.obj, cx.global_flags, site.gidx(), site.target())
-                    && !(alloc && !cx.common.lld && cx.common.pic && arch.absolute(class) && direct_ifunc_word(*site))
-                {
-                    out.ifunc_targets.push(t);
-                    if alloc
-                        && (bald_reloc_ifunc_address::Reference {
-                            machine,
-                            abi,
-                            kind: rela.rtype(),
-                            lld: cx.common.lld,
-                            pic: cx.common.pic,
-                            absolute: arch.absolute(class),
-                            writable: cx.obj.sections[shndx].sh_flags & bald_elf_types::SHF_WRITE != 0,
-                        })
-                        .needs_stub()
-                    {
-                        out.canonical_ifuncs.get_or_insert_with(Default::default).push(t);
-                    }
-                }
-            }
+        let collects = match A::IFUNC {
+            Ifunc::Collect => true,
+            Ifunc::CollectAllocated => alloc,
             Ifunc::Refuse(arch_name) => {
                 if ifunc_target(cx.obj, cx.global_flags, site.gidx(), site.target()).is_some() {
                     return Err(bald_reloc_scan::refuse_ifunc(cx.obj, site.target().sym, arch_name));
                 }
+                false
+            }
+        };
+        if collects && let Some(t) = collected_ifunc(site, arch.absolute(class)) {
+            out.ifunc_targets.push(t);
+            if alloc
+                && (bald_reloc_ifunc_address::Reference {
+                    machine,
+                    abi,
+                    kind: rela.rtype(),
+                    lld: cx.common.lld,
+                    pic: cx.common.pic,
+                    absolute: arch.absolute(class),
+                    writable: cx.obj.sections[shndx].sh_flags & bald_elf_types::SHF_WRITE != 0,
+                })
+                .needs_stub()
+            {
+                out.canonical_ifuncs.get_or_insert_with(Default::default).push(t);
             }
         }
     }
     Ok(())
+}
+
+/// The IFUNC that a relocation names, unless the loader writes its result into the field.
+#[inline(always)]
+fn collected_ifunc(site: &Site<'_>, absolute: bool) -> Option<GotTarget> {
+    let &Site { cx, alloc, .. } = site;
+    let target = ifunc_target(cx.obj, cx.global_flags, site.gidx(), site.target())?;
+    if alloc && !cx.common.lld && cx.common.pic && absolute && direct_ifunc_word(*site) { None } else { Some(target) }
 }
 
 /// GNU resolves a PIC data word directly, without an unused canonical stub.
@@ -590,11 +596,14 @@ fn scan_ifunc<A: RelocScan>(arch: &A, class: A::Class, site: &Site<'_>, out: &mu
 fn direct_ifunc_word(site: Site<'_>) -> bool {
     let (machine, abi) = (site.cx.obj.e_machine, site.cx.obj.e_flags & 3);
     let preemptible = || site.gidx().is_some_and(|id| site.cx.common.preemptible.contains(&id));
-    let zero = || {
-        let offset = usize::try_from(site.rela.r_offset).unwrap_or(usize::MAX);
-        offset.checked_add(4).and_then(|end| site.section_bytes().ok()?.get(offset..end)) == Some(&[0; 4])
-    };
-    site.rela.r_addend == 0 && bald_reloc_ifunc_address::gnu_direct_word(machine, abi, preemptible, zero)
+    site.rela.r_addend == 0
+        && bald_reloc_ifunc_address::gnu_direct_word(machine, abi, preemptible, || holds_no_addend(site))
+}
+
+/// Whether the four bytes of a field are zero.
+fn holds_no_addend(site: Site<'_>) -> bool {
+    let offset = usize::try_from(site.rela.r_offset).unwrap_or(usize::MAX);
+    offset.checked_add(4).and_then(|end| site.section_bytes().ok()?.get(offset..end)) == Some(&[0; 4])
 }
 
 /// A relocation a relaxed sequence consumed (the `__tls_get_addr` call an

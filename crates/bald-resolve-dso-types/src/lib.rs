@@ -145,6 +145,7 @@ pub fn finish_with_warnings(
                     ranks: positions.0,
                     discarded,
                     needed: Some(needed),
+                    version_script,
                 },
                 lld,
             )

@@ -27,6 +27,7 @@ bald-fast-relink-plan.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-name.workspace = true
 bald-input-types.workspace = true
+memchr.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

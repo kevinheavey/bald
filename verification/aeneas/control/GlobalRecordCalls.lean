@@ -25,34 +25,34 @@ def source (g : Graph) :=
   Observe.writes g.writes [
     (0,"_12",.use (.copy "_2.objects.0" .other)),
     (8,"_24",.use (.move "_26.symbols" .other)),
-    (273,"_502",.other "&(*_12) with_metadata(read _12.metadata)"),
-    (273,"_504",.other "&_23"),(273,"_503",.other "&(*_504)"),
-    (273,"_506",.other "&_24"),(273,"_505",.other "&(*_506)"),
-    (273,"_508",.other "&_279"),(273,"_507",.other "&(*_508)"),
-    (279,"_540",.other "&_9"),(279,"_539",.other "&(*_540)"),(279,"_541",.other "&(*_3)"),
-    (279,"_501",.call (context ++ "new") [.move "_502" .other,.move "_503" .other,
-      .move "_505" .other,.move "_507" .other,.move "_509" .other,.move "_539" .other,.move "_541" .other]),
-    (347,"_612",.other "&(*_3).globals"),(347,"_611",vectorLength "_612")] &&
-  reaches 327 348 ["_553","_565","_575","_501","_279","_279.12"] g
+    (275,"_505",.other "&(*_12) with_metadata(read _12.metadata)"),
+    (275,"_507",.other "&_23"),(275,"_506",.other "&(*_507)"),
+    (275,"_509",.other "&_24"),(275,"_508",.other "&(*_509)"),
+    (275,"_511",.other "&_282"),(275,"_510",.other "&(*_511)"),
+    (281,"_543",.other "&_9"),(281,"_542",.other "&(*_543)"),(281,"_544",.other "&(*_3)"),
+    (281,"_504",.call (context ++ "new") [.move "_505" .other,.move "_506" .other,
+      .move "_508" .other,.move "_510" .other,.move "_512" .other,.move "_542" .other,.move "_544" .other]),
+    (349,"_615",.other "&(*_3).globals"),(349,"_614",vectorLength "_615")] &&
+  reaches 329 350 ["_556","_568","_578","_504","_282","_282.12"] g
 
 private def literal (t : Table) (pc : Nat) : Option Nat := do
-  let .use (.int .usize (.ofNat n)) ← at? t pc "_575" | none
+  let .use (.int .usize (.ofNat n)) ← at? t pc "_578" | none
   return n
 
 def sizes (g : Graph) : Option (Expr × Nat × Nat × Nat) := do
   let t := g.writes
   guard (Observe.writes t [
-    (321,"_580",.other "&(*_3).globals"),(321,"_579",vectorLength "_580"),
-    (322,"_581",.call "rayon_core::current_num_threads" []),
-    (323,"_578",.binary (.div .panic) (.move "_579" .usize) (.move "_581" .usize))])
-  let .binary .ge (.move "_578" .usize) (.int .usize (.ofNat n)) ← at? t 323 "_577" | none
+    (323,"_583",.other "&(*_3).globals"),(323,"_582",vectorLength "_583"),
+    (324,"_584",.call "rayon_core::current_num_threads" []),
+    (325,"_581",.binary (.div .panic) (.move "_582" .usize) (.move "_584" .usize))])
+  let .binary .ge (.move "_581" .usize) (.int .usize (.ofNat n)) ← at? t 325 "_580" | none
   let condition ← project g {
-    entry := 320, inputs := [("_553",.input "relax")]
-    external := fun pc w => if pc == 323 && w.place == "_577" then some (.input "enough") else none
-    stop := fun pc => if pc == 324 then some (.value true) else
-      if pc == 326 then some (.value false) else none }
-  guard (reaches 324 327 [] g && g.edge? 324 == some (.jump 327) && g.edge? 326 == some (.jump 327))
-  return (condition,n,← literal t 324,← literal t 326)
+    entry := 322, inputs := [("_556",.input "relax")]
+    external := fun pc w => if pc == 325 && w.place == "_580" then some (.input "enough") else none
+    stop := fun pc => if pc == 326 then some (.value true) else
+      if pc == 328 then some (.value false) else none }
+  guard (reaches 326 329 [] g && g.edge? 326 == some (.jump 329) && g.edge? 328 == some (.jump 329))
+  return (condition,n,← literal t 326,← literal t 328)
 
 def batchSize : Expr := .branch (.input "relax")
   (.branch (.input "enough") (.const true) (.const false)) (.const false)
@@ -96,13 +96,13 @@ def collectAt (g : Graph) (start base closure implIndex : Nat) (captures : List 
     (start,k 1,.other "&(*_1)"),(start,k 6,.other "&mut (*_3).globals"),
     (start,k 5,.other ("&mut (*" ++ k 6 ++ ")")),(start,k 4,.call globals [.move (k 5) .other]),
     (start+1,k 3,slice (k 4)),(start+1,k 9,.other "&two-phase-mut (*_3).values"),
-    (start+1,k 10,.use (.copy "_611" .usize)),
+    (start+1,k 10,.use (.copy "_614" .usize)),
     (start+1,k 8,.call "bald_resolve_types::{bald_resolve_types::GlobalValues}::all_mut"
       [.move (k 9) .other,.move (k 10) .usize]),
     (start+2,k 7,slice (k 8)),(start+2,k 14,.other "&(*_3).gc_dead_globals"),
     (start+2,k 13,.other ("&(*" ++ k 14 ++ ")")),(start+2,k 12,.call swept [.move (k 13) .other]),
-    (pc,k 11,slice (k 12) false),(pc,k 15,.use (.copy "_575" .usize)),
-    (pc,k (hint+1),.other "&_501"),
+    (pc,k 11,slice (k 12) false),(pc,k 15,.use (.copy "_578" .usize)),
+    (pc,k (hint+1),.other "&_504"),
     (pc,k 0,.call "bald_layout_assign_symbols::collect_global_records"
       [.move (k 1) .other,.move (k 2) .other,.move (k 11) .other,.move (k 15) .usize,
         .move (k 16) .other,.move (k hint) .other])] &&
@@ -111,9 +111,9 @@ def collectAt (g : Graph) (start base closure implIndex : Nat) (captures : List 
   made t pc (k 16) (stem closure) (captures.zipIdx.map (fun (_,i) => Arg.move (k (17+i)) .other)) &&
   made t pc (k hint) (stem (closure+1)) [.move (k (hint+1)) .other] && implements implIndex closure
 
-def directCall (g : Graph) := collectAt g 350 618 23 1 ["_553","_501","_589","_605"]
-def generalCall (g : Graph) := collectAt g 372 646 25 2 ["_501","_589"]
-def quietCall (g : Graph) := collectAt g 396 672 27 3 ["_501"]
+def directCall (g : Graph) := collectAt g 352 621 23 1 ["_556","_504","_592","_608"]
+def generalCall (g : Graph) := collectAt g 374 649 25 2 ["_504","_592"]
+def quietCall (g : Graph) := collectAt g 398 675 27 3 ["_504"]
 
 private def pair (t : Table) :=
   Observe.writes t [(0,"_3",.use (.move "_2.0" .usize)),(0,"_4",.use (.move "_2.1" .other))]

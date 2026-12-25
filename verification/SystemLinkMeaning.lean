@@ -41,6 +41,9 @@ structure Places where
   row : HashMap Key Nat := {}
   /-- How many dynamic symbols there are. -/
   count : Nat := 0
+  /-- Where a string or constant is that starts at an offset of a mergeable section, if the section is not in one piece, and the
+  PLT entry that is the address of an indirect function in this file. -/
+  spot : HashMap (Section × Nat) Nat := {}
   /-- The relocations that a program without a dynamic section applies itself. -/
   startup : Option (Nat × Nat) := none
   deriving Inhabited
@@ -177,16 +180,31 @@ def stringSize (data : ByteArray) (first step : Nat) : Option Nat := Id.run do
     if (List.range step).all fun j => data[first+i*step+j]? == some 0 then return some (step*(i+1))
   return none
 
-/-- The image has the string or constant of the input at `offset` around address `a`, for good. -/
-def equal (d : Contribution) (offset a : Nat) : Bool := (do
+/-- The string that has character `n` starts at this one. -/
+def stringStart (data : ByteArray) (step : Nat) : Nat → Nat
+  | 0 => 0
+  | n+1 => if (List.range step).all fun j => data[n*step+j]? == some 0 then n+1 else stringStart data step n
+
+/-- Where the string or constant around `offset` starts. -/
+def entryStart (d : Contribution) (offset : Nat) : Nat :=
   let step := max d.stride 1
-  let first := offset/step*step
-  guard (offset-first ≤ a && offset < d.size)
-  let a := a-(offset-first)
+  (if d.flags &&& 0x20 == 0 then offset/step else stringStart d.data step (offset/step))*step
+
+/-- The image has the string or constant of the input that starts at `first` at address `a`, for good, and aligned like the
+section if it is there. -/
+def keeps (d : Contribution) (first a : Nat) : Bool := (do
+  let step := max d.stride 1
+  guard (first % d.align != 0 || a % d.align == 0)
   let size ← if d.flags &&& 0x20 == 0 then some step else stringSize d.data first step
   let p ← c.near a size
   guard (if d.writes then c.view.allows 6 a size && c.file.still a size else c.constant a size 4)
   return (c.bytes.extract p (p+size)).data == (d.data.extract first (first+size)).data).getD false
+
+/-- Address `a` is `offset` in the input. All references to a string or constant lead to the same one. -/
+def equal (s : Section) (d : Contribution) (offset a : Nat) : Bool :=
+  let first := entryStart d offset
+  let start := a-(offset-first)
+  offset < d.size && offset-first ≤ a && (c.places.spot[(s,first)]?).or (c.home s first) == some start && c.keeps d first start
 
 /-! ## Calls through the PLT -/
 
@@ -218,8 +236,9 @@ def lazily (site : Nat) : Bool := (do
 /-- The word that a PLT entry jumps through. If the program can see the address, an indirect jump goes there, which a
 processor with IBT only allows to ENDBR64. -/
 def entry (a : Nat) (seen : Bool) : Option Nat := do
-  guard (c.constant a 6 5 && (!seen || features c.plan &&& 1 == 0 || c.has a endbr))
-  let site ← c.jump (c.skip a)
+  let start := c.skip a
+  guard (c.constant a (start-a+if c.has start [0xf2] then 7 else 6) 5 && (!seen || features c.plan &&& 1 == 0 || c.has a endbr))
+  let site ← c.jump start
   let late := (c.view.sites[site]?).any fun e => c.view.machine.request e.code == some .jump
   guard (!late || c.view.eager || c.lazily site)
   return site
@@ -238,8 +257,22 @@ def bound (site : Nat) (k : Key) : Bool :=
       | some (.found row 0) => c.finds k row
       | _ => false
 
-/-- The address of a PLT entry for the function. -/
-def calls (a : Nat) (k : Key) (seen : Bool) : Bool := (c.entry a seen).any (c.bound · k)
+/-- The sections of the program that the file has, with their addresses. -/
+def present : List (Nat × Nat) := (List.range c.program.atoms.size).filterMap fun i =>
+  let a := c.program.atoms[i]!
+  (c.places.base[(a.file,a.data.index)]?).map (i,·)
+
+/-- No variable of the program is this word, so nothing changes it later. -/
+def foreign (site : Nat) : Bool := c.present.all fun (i,base) =>
+  let d := c.data i
+  !d.writes || d.zero && d.tls || d.size == 0 || site+8 ≤ base || base+d.size ≤ site
+
+/-- The loader fills this word for the linker's own use. `slots` keeps such words apart from the variables. -/
+def slotted (e : SystemLink.Entry) : Bool := [some .jump,some .slot].contains (c.view.machine.request e.code)
+
+/-- The address of a PLT entry for the function. Resolvers and the loader also fill pointers of the program, which are not for the PLT. -/
+def calls (a : Nat) (k : Key) (seen : Bool) : Bool := (c.entry a seen).any fun site =>
+  c.bound site k && if c.indirect k then c.foreign site else (c.view.sites[site]?).any c.slotted
 
 /-! ## What a reference finds -/
 
@@ -268,13 +301,14 @@ def stands (k : Key) (a : Nat) (addend : Int) (seen : Bool) : Bool :=
   | .inside g n off =>
     let d := c.link.source.files[g]!.sections[n]!
     if c.dynamic k then false else
-    if c.indirect k then c.calls a k seen else
+    -- All that compare its address have to get the same one.
+    if c.indirect k then c.calls a k seen && (!seen || c.places.spot[((g,n),off)]? == some a) else
     if mergeable d then
       -- A named constant is the one at the symbol. Only for a section does the addend choose.
       let addend := if c.plan.kind k == 3 then max 0 addend else 0
       let (offset,a) := ((off+addend).toNat,(((a : Int)+addend) % 2^64).toNat)
       -- A loop over a constant can also refer to its end.
-      c.equal d offset a || offset == d.size && 0 < offset && 0 < a && c.equal d (offset-1) (a-1)
+      c.equal (g,n) d offset a || offset == d.size && 0 < offset && 0 < a && c.equal (g,n) d (offset-1) (a-1)
     else c.home (g,n) off == some a
   | .shared l i => if c.plan.function k then c.publishes k a && c.calls a k seen else c.copied l i a
   | .absolute n => a == n
@@ -298,7 +332,9 @@ def points (site : Nat) (k : Key) (addend : Int) : Bool :=
     | .absolute _ => true
     | .layout _ => c.view.kind == 2 || c.vacant k && less n == 0
     | _ => c.view.kind == 2
-  | _ => addend == 0 && c.indirect k && c.bound site k
+  | _ => addend == 0 && c.indirect k && c.bound site k && match c.place k with
+    | .inside g n off => !c.places.spot.contains ((g,n),off)
+    | _ => false
 
 /-- Code that goes to `a` runs the function, itself or through the PLT. -/
 def reaches (k : Key) (a : Nat) (addend : Int := 0) : Bool :=
@@ -315,13 +351,8 @@ there now does what the relocation asks for. -/
 
 abbrev Change := Nat × Nat
 
-/-- Code that counts from the start of the GOT finds it with a relocation of the same section. -/
-def table (base : Nat) (d : Contribution) : Option Nat :=
-  let own := d.relocs.findSome? fun r => do
-    let rule ← X86.rule r.code
-    guard (rule.value == .tableRelative)
-    return ((((base+r.offset : Nat) : Int)+(← c.displacement (base+r.offset) rule.width)-r.addend) % 2^64).toNat
-  own.or (c.view.tags.lookup 3)
+/-- The start of the GOT, from which some code counts. Every field that finds it agrees with this. -/
+def table : Option Nat := (c.places.edge["_GLOBAL_OFFSET_TABLE_"]?).or (c.view.tags.lookup 3)
 
 /-- A field with an address or a distance. -/
 def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Option Change := do
@@ -373,7 +404,7 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
     when (quiet && c.points target k 0) own
   | .tableRelative => when (quiet && c.places.edge["_GLOBAL_OFFSET_TABLE_"]? == some target) own
   | .fromTable | .branchFromTable | .slotOffset .address =>
-    let to := (((← c.table base d : Nat) : Int)+there-r.addend) % 2^64 |>.toNat
+    let to := (((← c.table : Nat) : Int)+there-r.addend) % 2^64 |>.toNat
     when (quiet && match rule.value with
       | .fromTable => c.stands k to r.addend true
       | .branchFromTable => c.reaches k to r.addend
@@ -583,19 +614,14 @@ loader writes nothing else in it. Zero-filled data can be stored. -/
 def holds (i base : Nat) : Bool :=
   let d := c.data i
   base % d.align == 0 && (d.size == 0 || c.noted d base && (!d.tls || c.threaded d base) &&
-    if d.zero then d.tls || c.view.zeros c.bytes base d.size && c.view.allows 6 base d.size && c.file.still base d.size else
-      c.view.allows (4 ||| (if d.writes then 2 else 0) ||| if d.code then 1 else 0) base d.size &&
-      (d.writes || !d.code || !c.writable base d.size) &&
+    (d.zero && d.tls || c.view.allows (4 ||| (if d.writes then 2 else 0) ||| if d.code then 1 else 0) base d.size) &&
+    if d.zero then d.tls || c.view.zeros c.bytes base d.size && c.file.still base d.size else
+      (d.writes || !c.writable base d.size) &&
       match c.changes base c.program.atoms[i]!.file d, c.near base d.size with
       | some changes, some p => c.copies d p changes &&
         (Compare.beside c.file.spans base d.size).all fun w => w.1+w.2 ≤ base || base+d.size ≤ w.1 ||
           d.relocs.any fun r => base+r.offset == w.1 && changes.any fun s => s.1 ≤ r.offset && r.offset+w.2 ≤ s.1+s.2
       | _, _ => false)
-
-/-- The sections of the program that the file has, with their addresses. -/
-def present : List (Nat × Nat) := (List.range c.program.atoms.size).filterMap fun i =>
-  let a := c.program.atoms[i]!
-  (c.places.base[(a.file,a.data.index)]?).map (i,·)
 
 /-- Merged constants are found by their contents instead, and unwind records by the table. -/
 def whole (d : Contribution) : Bool := !mergeable d && !Frames.named d
@@ -748,16 +774,49 @@ def edges : Bool := c.places.edge.toList.all fun (name,a) =>
   | "_end" | "end" => bounds (fun d => !(d.zero && d.tls)) none_
   | "_GLOBAL_OFFSET_TABLE_" => (c.view.tags.lookup 3).all (· == a)
   | "_DYNAMIC" => if c.view.tags.isEmpty then a == 0 else c.view.segments.any fun s => s.kind == 2 && s.vaddr == a
-  | "__ehdr_start" | "__executable_start" => c.view.segments.any fun s => s.kind == 1 && s.offset == 0 && s.vaddr == a
+  | "__ehdr_start" | "__executable_start" =>
+    -- Startup code finds the program headers from here.
+    let start := Elf.number c.bytes 32 8
+    c.near a 64 == some 0 && c.near (a+start) (56*Elf.number c.bytes 56 2) == some start
   | "__GNU_EH_FRAME_HDR" => c.view.segments.any fun s => s.kind == 0x6474e550 && s.vaddr == a
   | "__rela_iplt_start" => (c.places.edge["__rela_iplt_end"]?).any fun b => (c.places.startup.getD (a,a)).1 == a || a == b && c.view.entries.isEmpty
   | "__rela_iplt_end" => (c.places.edge["__rela_iplt_start"]?).any fun b => (c.places.startup.getD (a,a)).2 == a || a == b && c.view.entries.isEmpty
   | _ => true
 
-/-- A static program applies its relocations, if it has any. -/
-def applied : Bool := match c.places.startup with
-  | none => true
-  | some (a,b) => a == b || c.places.edge["__rela_iplt_start"]? == some a && c.places.edge["__rela_iplt_end"]? == some b
+/-- A static program applies its relocations, if it has any. At a fixed address, it only knows how to call resolvers. -/
+def applied : Bool := (c.places.startup.all fun (a,b) =>
+    a == b || c.places.edge["__rela_iplt_start"]? == some a && c.places.edge["__rela_iplt_end"]? == some b) &&
+  (c.loaded || c.view.kind != 2 || c.view.entries.isEmpty || c.places.startup.any fun (a,b) => b-a == 24*c.view.entries.length &&
+    c.view.entries.all fun e => c.view.machine.request e.code == some .indirect)
+
+/-- Whoever applies the relocations can write there. -/
+def fillable : Bool := (c.view.tags.lookup 22).isSome || (c.view.tags.lookup 30).getD 0 &&& 4 != 0 ||
+  c.view.entries.all fun e => c.view.allows 2 e.site (c.view.written c.bytes e)
+
+/-- No word of the GOT that code or the PLT uses is also a variable of the program, which could change it. -/
+def slots : Bool :=
+  let used := c.present.flatMap fun (i,base) =>
+    let d := c.data i
+    let file := c.program.atoms[i]!.file
+    d.relocs.toList.filterMap fun r => do
+      let rule ← X86.rule r.code
+      -- From where the distance to the word counts.
+      let from_ ← match rule.value with
+        | .slotRelative .address | .slotRelative .threadOffset => some (base+r.offset)
+        | .slotOffset _ => c.table
+        | _ => none
+      -- Another instruction no longer uses the word.
+      let kept := (r.offset,rule.width)
+      guard (if threadCode r.code then (c.access base file d r none none).any (·.change == kept) else c.field base file d r rule == some kept)
+      return ((((from_ : Nat)+(← c.displacement (base+r.offset) rule.width)-r.addend) % 2^64).toNat,8,false)
+  let own := c.present.filterMap fun (i,base) => let d := c.data i
+    if d.writes && !(d.zero && d.tls) && d.size != 0 then some (base,d.size,true) else none
+  let filled := c.view.entries.filterMap fun e => if c.slotted e then some (e.site,8,false) else none
+  -- By address, with the ends of the variables and of the words so far.
+  (((used ++ filled ++ own).mergeSort fun x y => x.1 ≤ y.1).foldl (init := some (0,0)) fun ends (a,n,mine) => do
+    let (variables,words) ← ends
+    guard ((if mine then words else variables) ≤ a)
+    return if mine then (max variables (a+n),words) else (variables,max words (a+n))).isSome
 
 /-! ## Unwinding -/
 
@@ -822,18 +881,18 @@ def listing (start : Nat) : Option (Array Unwind.Row) := do
     if s.kind == 1 && s.vaddr ≤ start && start < s.vaddr+s.filesz then some (s.vaddr+s.filesz-start) else none
   let p ← c.near start room
   let _ ← Unwind.walk .x86 c.bytes room p
-  let rows := ((← (Frames.index c.bytes p start room).toOption).filter (·.size != 0)).qsort fun s t => s.code < t.code
+  let rows := (((← (Frames.index c.bytes p start room).toOption).filter (·.size != 0)).toList.mergeSort fun s t => s.code ≤ t.code).toArray
   guard ((List.range (rows.size-1)).all fun i => rows[i]!.code+rows[i]!.size ≤ rows[i+1]!.code)
   return rows.map fun r => (r.code,r.record)
 
-/-- `--eh-frame-hdr` asks for a table. Without one, GCC's startup file of a static program registers all records from its
-own place in `.eh_frame` on. -/
+/-- `--eh-frame-hdr` asks for a table. GCC's startup file of a static program registers all records from its
+own place in `.eh_frame` on, and the unwinder looks at those first. -/
 def unwinds : Bool :=
-  if c.options.frameHeader then match c.view.unwind c.bytes with
+  (!c.options.frameHeader || match c.view.unwind c.bytes with
     | some (_,rows) => c.frames rows
-    | none => c.frames #[]
-  else !c.options.static || c.present.all fun (i,start) => !Frames.named (c.data i) ||
-    (c.listing start).any (c.frames · c.program.atoms[i]!.file)
+    | none => c.frames #[]) &&
+  (!c.options.static || c.present.all fun (i,start) => !Frames.named (c.data i) ||
+    (c.listing start).any (c.frames · c.program.atoms[i]!.file))
 
 /-! ## What the loader is told -/
 
@@ -1059,19 +1118,24 @@ def guarded : Bool :=
 /-- An object says nothing about the stack. -/
 def silent : Bool := c.link.source.files.any fun f => !f.path.startsWith "<" && !f.sections.any (·.name == ".note.GNU-stack")
 
-/-- The kernel maps whole pages, so no two segments have a part of the same one. -/
-def paged : Bool :=
-  let loads := c.view.segments.filter fun s => s.kind == 1 && s.memsz != 0
-  (loads.zip (loads.drop 1)).all fun (s,t) => (s.vaddr+s.memsz+4095)/4096 ≤ t.vaddr/4096
+/-- Segments are mapped in whole pages, and in order. Some kinds can only be there once. -/
+def pages : Bool :=
+  let loads := c.view.segments.filter (·.kind == 1)
+  loads.all (fun s => s.offset % 4096 == s.vaddr % 4096 && s.vaddr+s.memsz ≤ 2^47) &&
+  ((loads.zip (loads.drop 1)).all fun (s,t) => alignUp (s.vaddr+s.memsz) 4096 ≤ t.vaddr/4096*4096) &&
+  [2,7,0x6474e552].all fun kind => (c.view.segments.filter (·.kind == kind)).length ≤ 1
 
-/-- What the kernel and the startup code read in the program headers. -/
+/-- What the kernel and the startup code read in the program headers. A program finds them in its own memory. -/
 def headers : Bool :=
   let o := c.options
-  c.view.access.all fun (s,f,_) =>
+  (c.shared || c.view.segments.any fun s => s.kind == 1 && s.offset ≤ Elf.number c.bytes 32 8 &&
+    Elf.number c.bytes 32 8 + 56*Elf.number c.bytes 56 2 ≤ s.offset+s.filesz) &&
+  (c.silent || c.view.access.any (·.1.kind == 0x6474e551)) &&
+  c.view.access.all fun (s,f,align) =>
     (s.kind != 1 || s.memsz == 0 || f &&& 3 != 3 && f &&& 4 != 0) &&
     (s.filesz == 0 || ![2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains s.kind || c.near s.vaddr s.filesz == some s.offset) &&
     (s.kind != 6 || s.offset == Elf.number c.bytes 32 8 && 56*Elf.number c.bytes 56 2 ≤ s.filesz) &&
-    (s.kind != 7 || s.filesz ≤ s.memsz) &&
+    (s.kind != 7 || s.filesz ≤ s.memsz && align != 0 && s.vaddr % align == 0) &&
     (s.kind != 0x6474e551 || (f &&& 1 == 1) == o.execStack || f &&& 1 == 1 && c.silent) &&
     (s.kind != 0x6474e552 || c.view.access.any fun (t,g,_) => t.kind == 1 && g &&& 2 != 0 && t.vaddr ≤ s.vaddr && s.vaddr+s.memsz ≤ (t.vaddr+t.memsz+4095)/4096*4096)
 
@@ -1087,10 +1151,10 @@ def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?)
 def conditions : List (String × Bool) := [
   ("sections",c.sections),("addresses",c.listed),("overlaps",c.apart),("kept sections",c.required),
   ("entry point",c.enters),("constructors",c.startsAndStops),("startup routines",c.routines),("section ranges",c.ranges),
-  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("unwinding",c.unwinds),
+  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable),("GOT words",c.slots),("unwinding",c.unwinds),
   ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests),
   ("copied variables",c.aliases),("hash tables",c.hashed),("resolvers",c.resolvers),("protection",c.guarded),
-  ("pages",c.paged),("program headers",c.headers)]
+  ("program headers",c.headers),("pages",c.pages)]
 
 end Case
 

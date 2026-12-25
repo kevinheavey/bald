@@ -87,17 +87,17 @@ private theorem asked {own own' : Own} (good : Good own) {k : Nat} {f f' : FreeR
           · exact .inr ⟨⟨by simp only [span]; omega,by simp only [span]; omega⟩,a⟩
         · exact .inl ⟨by rw [before]; simp only [List.mem_append]; exact .inr (.inr hx),(old.2.1.2.2 _ r_in x hx).symm⟩
 
-private theorem put_none {α : Type} (l : List α) (i : Nat) : l.set_opt i none = l := by
+theorem put_none {α : Type} (l : List α) (i : Nat) : l.set_opt i none = l := by
   induction l generalizing i with
   | nil => rfl
   | cons x l ih => cases i <;> simp [List.set_opt,ih]
 
-private theorem put_some {α : Type} (l : List α) (i : Nat) (y : α) : l.set_opt i (some y) = l.set i y := by
+theorem put_some {α : Type} (l : List α) (i : Nat) (y : α) : l.set_opt i (some y) = l.set i y := by
   induction l generalizing i with
   | nil => rfl
   | cons x l ih => cases i <;> simp [List.set_opt,ih]
 
-private theorem mutable {α : Type} (s : Slice α) (i : Std.Usize) :
+theorem mutable {α : Type} (s : Slice α) (i : Std.Usize) :
     core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice α) s i = ok (s.val[i.val]?,s.set_opt i) := by
   simp [core.slice.Slice.get_mut]
 
@@ -166,24 +166,33 @@ theorem settled {own : Own} (good : Good own) (kinds : Slice Std.Usize) (size al
         t.unused = before ++ ⟨r.2.2.1.next.val,r.2.2.1.end.val⟩ :: after ∧
         (TakenSpans.Good r.2.2.2 (ranges ++ [(p,size)]) ∧ r.2.2.1 = end_ ∨ r.2.2.2 = taken ∧ t.free = s.free) := by
   unfold Own.settle
-  refine Gives.step fun ⟨o,own'⟩ ran => ?_
-  obtain ⟨good',post⟩ := own_takes good kinds size align _ ran
-  dsimp only at good' post ⊢
-  cases o with
-  | none =>
-    refine Gives.step fun ⟨r,end'⟩ ran => Gives.ret fun p is => ?_
-    dsimp only at is
+  -- With no old place, the cursor gives one.
+  have new {own' : Own} (good' : Good own') (same : places own'.val = places own.val) (r : core.result.Result Std.U64 String)
+      (end' : cursor.Cursor) (ran : cursor.Cursor.take end_ size align = ok (r,end')) (p : Std.U64) (is : r = .Ok p) :
+      max align.val 1 ∣ p.val ∧
+      ∃ t : ReplacedRooms.State, ReplacedRooms.Claims l s ⟨p.val,p.val + size.val⟩ t ∧
+        t.object = s.object ∧ t.claimed = ⟨p.val,p.val + size.val⟩ :: s.claimed ∧ Good own' ∧ t.free = places own'.val ∧
+        t.unused = before ++ ⟨end'.next.val,end'.end.val⟩ :: after ∧
+        (TakenSpans.Good taken (ranges ++ [(p,size)]) ∧ end' = end_ ∨ taken = taken ∧ t.free = s.free) := by
     subst is
     obtain ⟨dvd,claims⟩ := OwnRooms.fresh_claims end_ size align valid ran l s before after unused
-    exact ⟨dvd,_,claims,rfl,rfl,good',by rw [show places own'.val = _ from post]; exact free,rfl,.inr ⟨rfl,rfl⟩⟩
-  | some p =>
-    obtain ⟨dvd,r,mem,within,cut⟩ := post
-    refine Gives.step fun taken' push => Gives.ret fun q is => ?_
-    obtain rfl : p = q := by simpa using is
-    obtain ⟨t',run,has'⟩ := TakenSpans.push_good has (p,size) few
-    obtain rfl : t' = taken' := by rw [run] at push; simpa using push
-    exact ⟨dvd,_,.again s _ r (places own'.val) (by rw [free]; exact mem) within (by rw [free]; exact cut) good'.apart,
-      rfl,rfl,good',rfl,unused,.inl ⟨has',rfl⟩⟩
+    exact ⟨dvd,_,claims,rfl,rfl,good',by rw [same]; exact free,rfl,.inr ⟨rfl,rfl⟩⟩
+  show Gives (if (size != 0#u64) = true then _ else _) _
+  split
+  · refine Gives.step fun ⟨o,own'⟩ ran => ?_
+    obtain ⟨good',post⟩ := own_takes good kinds size align _ ran
+    dsimp only at good' post ⊢
+    cases o with
+    | none => exact Gives.step fun ⟨r,end'⟩ ran => Gives.ret fun p is => new good' post r end' ran p is
+    | some p =>
+      obtain ⟨dvd,r,mem,within,cut⟩ := post
+      refine Gives.step fun taken' push => Gives.ret fun q is => ?_
+      obtain rfl : p = q := by simpa using is
+      obtain ⟨t',run,has'⟩ := TakenSpans.push_good has (p,size) few
+      obtain rfl : t' = taken' := by rw [run] at push; simpa using push
+      exact ⟨dvd,_,.again s _ r (places own'.val) (by rw [free]; exact mem) within (by rw [free]; exact cut) good'.apart,
+        rfl,rfl,good',rfl,unused,.inl ⟨has',rfl⟩⟩
+  · exact Gives.step fun ⟨r,end'⟩ ran => Gives.ret fun p is => new good rfl r end' ran p is
 
 #print axioms settled
 end Settled

@@ -32,10 +32,10 @@ theorem understood (ok : Correct s) {files args d p} (clear : s.Clear files args
   have ran_ := ran
   simp only [Stages.inputs,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at ran
   obtain ⟨⟨x,xs⟩,first,raw,second,us,third,b,fourth,live,fifth,rfl⟩ := ran
-  have one := ok.arguments.sound files args d x xs asks first
+  have one := ok.arguments.sound files args d x xs clear.1 asks first
   obtain ⟨m,two,order⟩ := ok.extract.sound files args d x xs raw asks first one second
   have read : Read s files args x (raw.map Prod.fst) us := ⟨xs,raw,first,second,rfl,third⟩
-  obtain ⟨single,native⟩ := clear _ _ _ read
+  obtain ⟨single,native⟩ := clear.2 _ _ _ read
   obtain ⟨three,tabled,origins⟩ := readable ok.parse third native
   rw [← origins] at order
   have four := ok.bind.sound files args d x xs _ m us b asks plain read one two order single three tabled fourth
@@ -60,8 +60,8 @@ theorem damaged {files args d x xs raw m} {b : ByteArray} (plain : Readable d) (
 theorem inputs_complete (ok : Correct s) {files args d} (clear : s.Clear files args) (asks : Asks files args d) (linked : Linked files args) :
     (∃ p, s.inputs files args = some p) ∨ LinkReference.Equivalence.Damaged files args d := by
   have plain := readable_of asks linked
-  obtain ⟨⟨x,xs⟩,first⟩ := Option.isSome_iff_exists.mp (ok.arguments.complete files args d asks linked)
-  have one := ok.arguments.sound files args d x xs asks first
+  obtain ⟨⟨x,xs⟩,first⟩ := Option.isSome_iff_exists.mp (ok.arguments.complete files args d clear.1 asks linked)
+  have one := ok.arguments.sound files args d x xs clear.1 asks first
   obtain ⟨raw,second⟩ := Option.isSome_iff_exists.mp (ok.extract.complete files args d x xs asks first one linked)
   obtain ⟨m,two,order⟩ := ok.extract.sound files args d x xs raw asks first one second
   by_cases each : ∀ b ∈ raw, (s.parse b).isSome
@@ -79,7 +79,7 @@ theorem inputs_complete (ok : Correct s) {files args d} (clear : s.Clear files a
       obtain ⟨us,hs⟩ := ih fun b mem => each b (List.mem_cons_of_mem _ mem)
       exact ⟨u :: us,by simp [List.mapM_cons,hu,hs]⟩
   have read : Read s files args x (raw.map Prod.fst) us := ⟨xs,raw,first,second,rfl,third⟩
-  obtain ⟨single,native⟩ := clear _ _ _ read
+  obtain ⟨single,native⟩ := clear.2 _ _ _ read
   obtain ⟨three,tabled,origins⟩ := readable ok.parse third native
   rw [← origins] at order
   obtain ⟨b,fourth⟩ := Option.isSome_iff_exists.mp (ok.bind.complete files args d x xs _ m us asks plain read one two order single three tabled linked)

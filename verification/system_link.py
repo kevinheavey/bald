@@ -559,6 +559,28 @@ def nested(bench, where):
     require(observe(out)[1] == b"7\n", "wrong member")
 
 
+def marked(bench, where):
+    """An unwind record after a zero length, as `ld.lld -r` writes if crtend.o comes first. No linker lets the program unwind from there."""
+    (where/"walk.c").write_text("""#include <stdio.h>
+#include <unwind.h>
+static _Unwind_Reason_Code count(struct _Unwind_Context *c, void *n) { ++*(int *)n; return _URC_NO_REASON; }
+int main(void) { int n = 0; _Unwind_Backtrace(count, &n); printf("%d\\n", n); }
+""")
+    text = run("gcc", "-O0", "-fno-dwarf2-cfi-asm", "-S", str(where/"walk.c"), "-o", "-")
+    head, tail = text.split(".section\t.eh_frame", 1)
+    line, tail = tail.split("\n", 1)
+    (where/"walk.s").write_text(f"{head}.section\t.eh_frame{line}\n\t.long 0\n{tail}")
+    run("gcc", "-c", str(where/"walk.s"), "-o", str(where/"walk.o"))
+    # LLD refuses the file, and so does Bald, which drops the record in GNU mode.
+    out = compare(bench, where, lambda who, out: bench.link(who, out, "gcc", str(where/"walk.o")), skip=("bald", "lld"))
+    require(observe(out)[1] == b"1\n", "the program found a record after the zero length")
+    for who in ("bald", "lld"):
+        bench.link(who, where/"refused", "gcc", str(where/"walk.o"), failure="relocation is not in any piece")
+    (where/"ld.bfd").symlink_to(bench.linkers["bald"])
+    run(where/"ld.bfd", *bench.argv("gcc", str(where/"walk.o"), "-o", str(where/"dropped")))
+    require(observe(where/"dropped")[1] == b"1\n", "Bald found a record after the zero length")
+
+
 def versions(bench, where):
     """Copies of two versions of one name, from one library or from two.
     LLD 18 gives both versions the same storage."""
@@ -734,7 +756,7 @@ def drive(collect, what):
 
 
 def collect(options):
-    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, unneeded, tentative, behind, nested, versions,
+    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, unneeded, tentative, behind, nested, marked, versions,
                                      aliases, repairs, refusals)}
     for name, cc, sources, flags, ld, envs in programs(options.clang):
         def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):

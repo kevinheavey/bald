@@ -1,7 +1,7 @@
 pub mod exported;
 pub mod got;
 pub mod lld;
-use bald_input_types::{FileRef, GlobalId, InputSymbolId};
+use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, SectionId};
 use bald_iplt_table::{IpltSlotId, IpltTable};
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -120,38 +120,82 @@ fn definition_slots(
     definitions
 }
 
-/// GNU gives distinct directly addressed names distinct canonical stubs,
-/// even when they resolve through the same native IFUNC resolver. Split only
-/// conflicting slots, in first direct-demand order, before slot ranking.
-pub fn split_direct_slots(iplt: &mut IpltTable, ordered: &[bald_got_key::GotTarget]) -> bool {
-    if ordered.len() < 2 || iplt.slots.len() == iplt.keys.len() {
-        return true;
+/// The place of an IFUNC's resolver.
+pub type ResolverPlace = (FileId, Option<SectionId>, u64);
+
+fn resolver_place(
+    files: &[FileRef<'_>],
+    resolution: &Resolution<'_>,
+    target: bald_got_key::GotTarget,
+) -> Option<ResolverPlace> {
+    let bald_got_key::GotTarget::Global(id) = target else { return None };
+    let origin = lld::origin(resolution, id)?;
+    let object = files[origin.file.index()];
+    let sym = origin.sym.index();
+    Some((origin.file, object.sym_real_section(sym), object.symbols[sym].st_value))
+}
+
+/// Gives the IFUNCs that a file uses their slots, until there are too many. In GNU mode, global
+/// names of one place share a slot. `places` has the slot of each place.
+pub fn add_targets(
+    iplt: &mut IpltTable,
+    places: &mut FxHashMap<ResolverPlace, IpltSlotId>,
+    (files, resolution): (&[FileRef<'_>], &Resolution<'_>),
+    targets: &[bald_got_key::GotTarget],
+    lld: bool,
+) -> bool {
+    if iplt.keys.is_empty() {
+        iplt.slots.reserve(targets.len());
+        iplt.keys.reserve(targets.len());
     }
-    let mut owners = FxHashMap::with_capacity_and_hasher(ordered.len(), Default::default());
-    for &target in ordered {
-        let slot = iplt.slots[&target];
-        if let Some(&owner) = owners.get(&slot) {
-            if owner == target {
-                continue;
-            }
-            // The old representative may itself be the name getting a new
-            // slot. Keep each keys[index] mapped back to that same index.
-            iplt.keys[slot.index()] = owner;
-            iplt.slots.remove(&target);
+    for &target in targets {
+        let place = if lld { None } else { resolver_place(files, resolution, target) };
+        let Some(place) = place else {
             if !iplt.try_add(target) {
                 return false;
             }
-            owners.insert(iplt.slots[&target], target);
-        } else {
-            owners.insert(slot, target);
+            continue;
+        };
+        if places.is_empty() {
+            places.reserve(targets.len());
         }
+        if let Some(&slot) = places.get(&place) {
+            iplt.slots.insert(target, slot);
+            continue;
+        }
+        if !iplt.try_add(target) {
+            return false;
+        }
+        places.insert(place, iplt.slots[&target]);
     }
     true
 }
 
+/// Mark the slots of the names that code calls or whose address it computes. `stubs` has a
+/// flag for each slot.
+pub fn mark_stubs(iplt: &IpltTable, direct: &[bald_got_key::GotTarget], stubs: &mut [bool]) {
+    for target in direct {
+        stubs[iplt.slots[target].index()] = true;
+    }
+}
+
+/// The stub in a marked slot is the address of all names that share the slot, so that
+/// `&f == &alias`.
+pub fn share_stubs(
+    iplt: &IpltTable,
+    names: &[bald_got_key::GotTarget],
+    stubs: &[bool],
+    canonical: &mut FxHashSet<bald_got_key::GotTarget>,
+) {
+    for &target in names {
+        if stubs[iplt.slots[&target].index()] {
+            canonical.insert(target);
+        }
+    }
+}
+
 /// Publish fixed GNU x86-64 direct-address facts without changing resolver
-/// flags or canonicalizing other aliases. Call after `canonicalize`: these
-/// demands do not require its global walk.
+/// flags. Call after `canonicalize`: these demands do not require its global walk.
 pub fn retain_direct(iplt: &mut IpltTable, direct: FxHashSet<bald_got_key::GotTarget>) {
     if direct.is_empty() {
         return;

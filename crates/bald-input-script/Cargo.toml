@@ -10,7 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-error-core.workspace = true
-bald-library-script.workspace = true
+bald-input-library-script.workspace = true
 bald-script-linker-made.workspace = true
 bald-script-parse.workspace = true
 bald-version-script-lex.workspace = true

@@ -582,7 +582,14 @@ where
     let sentinels = !relocated.absolute_sections.is_empty();
     let exception_directory = match &arm64ec {
         Some(image) => image.write(&mut file, objects, &prepared)?,
-        None => metadata::exception_directory(par, &mut file, objects, &prepared, opts.replan.as_deref())?,
+        None => metadata::exception_directory(
+            par,
+            &mut file,
+            objects,
+            &prepared,
+            opts.mingw_symbols(),
+            opts.replan.as_deref(),
+        )?,
     };
     section_overrides.apply_permissions(&mut prepared.outsecs);
     let (tls_directory, tls_alignments) = metadata::tls(par, &mut file, objects, &prepared, &symbols, i386, record)?;
@@ -737,13 +744,13 @@ where
         let recorded = recorded.map(|handle| handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
         Ok((pdb, recorded))
     })?;
-    if let Some((guid, debug)) = pdb.guid.zip(prepared.debug_plan.as_ref()) {
+    if let Some((identity, debug)) = pdb.identity.zip(prepared.debug_plan.as_ref()) {
         let at = prepared.outsecs[debug.out.index()].file_off + debug.record_off + 4;
-        file.get_mut(at as usize..at as usize + guid.len())
+        file.get_mut(at as usize..at as usize + identity.len())
             .context("the PE CodeView record is outside the image")?
-            .copy_from_slice(&guid);
+            .copy_from_slice(&identity);
         if let Some(writer) = image_writer {
-            writer(par, ImagePart::At(at, &guid))?;
+            writer(par, ImagePart::At(at, &identity))?;
         }
     }
     // Protect the selected loader root's Size against data-only patches.

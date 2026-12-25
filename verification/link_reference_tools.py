@@ -5,6 +5,7 @@ import itertools
 from pathlib import Path
 import re
 import shlex
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -17,6 +18,20 @@ LINKS = {}
 def require(ok, reason):
     if not ok:
         raise AssertionError(reason)
+
+
+def check_linkers():
+    """Stop if `ld.bfd` or `ld.lld` is another linker under that name.
+
+    Bald in the place of GNU ld makes each comparison of the two pass. Its version starts like that of the linker it replaces."""
+    for name, version in {"ld.bfd": r"GNU ld ", "ld.lld": r"(.* )?LLD \d"}.items():
+        if path := shutil.which(name):
+            p = subprocess.run([path, "--version"], text=True, capture_output=True, timeout=60)
+            line = (p.stdout.splitlines() or [""])[0]
+            require(re.match(version, line) and "bald" not in line.lower(), f"{path} is not what its name says: {line or p.stderr.strip()}")
+
+
+check_linkers()
 
 
 def run(*args, source=None, failure=None, timeout=60):
@@ -300,3 +315,14 @@ def static_producers(bald):
                     bald, "--flavor", flavor, "--no-incremental", "--no-fork", f"--threads={workers}",
                 ]
     return producers
+
+
+def check_static(reference, path, *args):
+    """Check a file that `static_link` made.
+
+    LinkReferenceMain plans every link with the freestanding stages. The linker uses
+    the system stages for some, such as those with a GOT, and only the comparison has those.
+    """
+    p = subprocess.run([reference, "--check", path, *args], text=True, capture_output=True)
+    if p.returncode:
+        compare_file(reference, path, *args)

@@ -253,6 +253,9 @@ pub fn order_independent_with(object: &CoffObject<'_>, archives: &[(String, [u8;
     if !bald_coff_types::SyntheticObject::CommandLine.is(&object.name)
         && object.directives().any(|(name, value)| {
             !(name.eq_ignore_ascii_case(b"aligncomm") && value.is_some())
+                // A link that exports automatically refuses the new object
+                // (`bald_pe_incr_export_patch::note`).
+                && !name.eq_ignore_ascii_case(b"exclude-symbols")
                 && !(!archives.is_empty() && name.eq_ignore_ascii_case(b"failifmismatch"))
                 && !linked_library(name, value, archives)
         })

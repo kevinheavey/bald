@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import zlib
 
-from link_reference_tools import compare_file, require, run, static_link, static_producers
+from link_reference_tools import check_static, compare_file, require, run, static_link, static_producers
 
 
 MAIN = """
@@ -100,7 +100,7 @@ def link(ref, out, *args):
         # The stages that `LinkReferenceMain` checks only take an ID of whole words.
         compare_file(ref, out, "-static", *args)
     else:
-        run(ref, "--check", out, *args)
+        check_static(ref, out, *args)
     return text
 
 

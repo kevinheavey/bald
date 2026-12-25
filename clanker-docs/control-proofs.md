@@ -22,12 +22,13 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `DemandPaths`, `DemandGates`, `DemandCache` | An incremental link patches the readers of a symbol whose size changed | 11 | Rewrite |
 | `Transaction`, `LinkTransactionSites` | A link is published, or rolled back and its cache withdrawn, in the right order | 11 | Rewrite by the names of the calls |
 | `MergePacking`, `MergeLookup` | Each input section gets its output section, its offset and its padding | 10 | Covered: `ChunkPlaces`, `ChunkTypes`, `OffsetAssign`, `StoreInput`, `CodeFill`, `SlotRung` |
-| `PlacementScript`, `HeaderFloor` | A script's layout is accepted only when nothing moves any more and the header table fits | 9 | Gone: `HeaderRounds`, `DynOperators`, and tests for the number of rounds and the carry-over of MEMORY regions |
+| `PlacementScript`, `HeaderFloor` | A script's layout is accepted only when nothing moves any more and the header table fits | 9 | Gone: `HeaderRounds`, `DynOperators`, and tests for long chains of counters and the carry-over of MEMORY regions |
 | `ShardInit`, `ShardSlots`, `ShardSpelling`, `ShardWorker`, `ShardBinding`, `Occurrences` | Each name gets one entry in the table of globals, written before it is read | 7 | `ShardBinding` is covered by `SymbolStep`. Rewrite the rest, which would prove what `ShardWalk` assumes |
 | `RestartGates`, `RestartPaths` | Archive members are selected again when a parallel choice was wrong | 7 | Rewrite |
 | `Global*` (25 modules), `Control*` (4) | A symbol gets the address of its definition, also in the parallel and the fast path | 6 | Values are covered by `GlobalValues`. Rewrite the fast path and the choice between the paths |
 | `Tls` | Thread-local offsets and the header of the thread-local block | 6 | Probably covered: `HeaderRows`, `ApplyTls` and the proofs of `tls_layout_in` |
-| `Allocation`, `Planner`, `Movement`, `Selection` | An incremental link reuses free room, and moves only what it may | 5 | Partly covered: `SpanUnion`, `CopyOwners`, `ComdatWalk`. Rewrite the rest |
+| `Allocation` | An incremental link reuses the smallest free room that fits | 5 | Gone: `RoomChoice` |
+| `Planner`, `Movement`, `Selection` | An incremental link moves only what it may | 5 | Partly covered: `SpanUnion` (the ranges in `Planner` are gone), `CopyOwners`, `ComdatWalk`. Rewrite the rest |
 | `Dispatch`, `LinkDispatchSites` | A link goes to the fast relink, the patch or the full link | 5 | Rewrite by the names of the calls |
 | `OrderKey`, `OrderSort` | Dynamic relocations are sorted as the loader needs them | 4 | Rewrite |
 | `Emit`, `Flow`, `FlowSlots`, `GotFlow`, `Plt`, `RelaFields`, `ElfExpr` | The x86-64 GOT, PLT and dynamic relocations hold the right fields | 4 | Rewrite |

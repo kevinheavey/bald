@@ -16,33 +16,54 @@ structure Record where
 
 def named (c : Contribution) := c.name == ".eh_frame"
 
-/-- Split a section at the length words. Zero words end the list for the
-unwinder and are left out here. The writer adds one at the end. -/
-def records (c : Contribution) (m : Machine := .x86) : Result (Array Record) := do
-  let number := m.read
-  let b := c.data
-  let mut out := #[]
-  let mut p := 0
-  let mut next := 0
-  while p < b.size do
+/-- The relocations before `stop`, from number `next` on, and the number
+after them. The first lies at `first` or later. Assemblers write them in
+address order. -/
+def relocsIn (c : Contribution) (first stop next : Nat) (out : Array Reloc := #[]) : Result (Array Reloc × Nat) :=
+  if h : next < c.relocs.size ∧ c.relocs[next]!.offset < stop then do
+    let r := c.relocs[next]!
+    require (first ≤ r.offset) "relocated .eh_frame header"
+    relocsIn c first stop (next+1) (out.push r)
+  else return (out,next)
+termination_by c.relocs.size-next
+decreasing_by omega
+
+/-- The relocations from number `next` on are in order, the first at `low` or later. -/
+def ordered (c : Contribution) (low next : Nat) : Bool :=
+  if h : next < c.relocs.size then low ≤ c.relocs[next]!.offset && ordered c c.relocs[next]!.offset (next+1) else true
+termination_by c.relocs.size-next
+decreasing_by omega
+
+/-- The records from position `p` on. `next` is the number of the next
+relocation. -/
+def recordsFrom (c : Contribution) (m : Machine) (p next : Nat) (out : Array Record) : Result (Array Record) :=
+  if _ : p < c.data.size then do
+    let b := c.data
     require (p+4 ≤ b.size) "truncated .eh_frame record"
-    let len := number b p 4
+    let len := m.read b p 4
     if len == 0 then
-      p := p+4
-      continue
-    require (len ≥ 4 && len < 0xfffffff0 && p+4+len ≤ b.size) "invalid .eh_frame record"
-    let id := number b (p+4) 4
-    require (id ≤ p+4) "invalid CIE pointer"
-    let mut relocs := #[]
-    -- Assemblers write these relocations in address order.
-    while next < c.relocs.size && c.relocs[next]!.offset < p+4+len do
-      let r := c.relocs[next]!
-      require (p+8 ≤ r.offset) "relocated .eh_frame header"
-      relocs := relocs.push r
-      next := next+1
-    out := out.push ⟨p,4+len,if id == 0 then none else some (p+4-id),relocs⟩
-    p := p+4+len
-  require (next == c.relocs.size) "unsorted .eh_frame relocations"
+      require (ordered c p next) "unsorted .eh_frame relocations"
+      return out
+    else
+      require (len ≥ 4 && len < 0xfffffff0 && p+4+len ≤ b.size) "invalid .eh_frame record"
+      let id := m.read b (p+4) 4
+      require (id ≤ p+4) "invalid CIE pointer"
+      let (relocs,next) ← relocsIn c (p+8) (p+4+len) next
+      recordsFrom c m (p+4+len) next (out.push ⟨p,4+len,if id == 0 then none else some (p+4-id),relocs⟩)
+  else do
+    require (next == c.relocs.size) "unsorted .eh_frame relocations"
+    return out
+termination_by c.data.size-p
+decreasing_by omega
+
+/-- Split a section at the length words. A zero word ends the list for the
+unwinder. No linker makes code unwindable whose record follows one: Bald in
+GNU mode drops these records, as here, GNU ld warns and copies the
+section as it is, without a search table, and LLD refuses the file. `ld.lld -r`
+writes such a section if `crtend.o` is not the last input. The writer adds
+a zero word at the end. -/
+def records (c : Contribution) (m : Machine := .x86) : Result (Array Record) := do
+  let out ← recordsFrom c m 0 0 #[]
   for r in out do
     if let some at_ := r.cie then
       require (out.any fun x => x.start == at_ && x.cie.isNone) "missing CIE"
@@ -80,11 +101,13 @@ def rebuild (c : Contribution) (rs : Array Record) (keep : Record → Bool) (m :
     relocs := relocs ++ r.relocs.map fun x => {x with offset := x.offset-r.start+start}
   return {c with data, relocs, size := data.size, align := 1}
 
-partial def leb (b : ByteArray) (p : Nat) : Nat × Nat :=
+def leb (b : ByteArray) (p : Nat) : Nat × Nat :=
   let x := bytes b p
-  if x < 128 || p ≥ b.size then (x,p+1) else
+  if h : x < 128 ∨ p ≥ b.size then (x,p+1) else
     let (v,q) := leb b (p+1)
     (x%128+128*v,q)
+termination_by b.size-p
+decreasing_by omega
 
 def pointerSize (m : Machine) (encoding : Nat) : Option Nat :=
   match encoding%16 with
@@ -94,33 +117,38 @@ def pointerSize (m : Machine) (encoding : Nat) : Option Nat :=
   | 2 | 10 => some 2
   | _ => none
 
+/-- The bytes up to a zero. -/
+def text (b : ByteArray) (p : Nat) : List Nat :=
+  if h : p < b.size ∧ bytes b p ≠ 0 then bytes b p :: text b (p+1) else []
+termination_by b.size-p
+decreasing_by omega
+
+/-- The encoding of code addresses that these letters of a CIE give, whose
+data starts at `q`. The last `R` counts, as for the unwinder. -/
+def lettersEncoding (b : ByteArray) (m : Machine) : List Nat → Nat → Nat → Result Nat
+  | [], _, enc => return enc
+  | c::cs, q, enc =>
+    match Char.ofNat c with
+    | 'R' => lettersEncoding b m cs (q+1) (bytes b q)
+    | 'L' => lettersEncoding b m cs (q+1) enc
+    | 'P' => do
+      let some n := pointerSize m (bytes b q) | throw "unsupported personality encoding"
+      lettersEncoding b m cs (q+1+n) enc
+    | 'S' | 'B' => lettersEncoding b m cs q enc
+    | _ => throw "unsupported CIE augmentation"
+
 /-- The encoding of code addresses requested by the CIE at `p`. -/
 def encoding (b : ByteArray) (p : Nat) (m : Machine := .x86) : Result Nat := do
   let version := bytes b (p+8)
   require (version == 1 || version == 3) "unsupported CIE version"
-  let mut text := []
-  let mut q := p+9
-  while q < b.size && bytes b q != 0 do
-    text := Char.ofNat (bytes b q) :: text
-    q := q+1
-  let mut chars := text.reverse
-  if chars.isEmpty then return 0
-  require (chars.head? == some 'z') "unsupported CIE augmentation"
-  chars := chars.tail
-  q := (leb b (q+1)).2
-  q := (leb b q).2
-  q := if version == 1 then q+1 else (leb b q).2
-  q := (leb b q).2
-  for c in chars do
-    match c with
-    | 'R' => return bytes b q
-    | 'L' => q := q+1
-    | 'P' =>
-      let some n := pointerSize m (bytes b q) | throw "unsupported personality encoding"
-      q := q+1+n
-    | 'S' | 'B' => pure ()
-    | _ => throw "unsupported CIE augmentation"
-  return 0
+  match text b (p+9) with
+  | [] => return 0
+  | z::cs =>
+    require (Char.ofNat z == 'z') "unsupported CIE augmentation"
+    let q := (leb b (p+9+cs.length+2)).2
+    let q := (leb b q).2
+    let q := if version == 1 then q+1 else (leb b q).2
+    lettersEncoding b m cs (leb b q).2 0
 
 /-- Read an absolute or PC-relative address at file position `p`
 which the program sees at address `at_`. -/

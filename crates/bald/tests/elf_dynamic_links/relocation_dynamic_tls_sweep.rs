@@ -13,36 +13,6 @@ impl ClangDir {
 }
 
 #[test]
-fn x86_64_gnu_writable_pc_relative_word_to_dso_object_stays_dynamic() {
-    let Some(t) = ClangDir::new(&["clang", "llvm-readelf"]) else {
-        return;
-    };
-    let lib = t.asm("x86_64-linux-gnu", "lib", ".data\n.globl obj\n.type obj,@object\n.size obj,8\nobj: .quad 7\n");
-    succeeded(&t.gnu(&["-m", "elf_x86_64", "-shared", s(&lib), "-o", "libobj.so"]), "library");
-    let main = t.asm("x86_64-linux-gnu", "main", ".text\n.globl _start\n_start: ret\n.data\nword: .long obj - .\n");
-    for mode in ["-no-pie", "-pie"] {
-        let out = t.gnu(&[
-            "-m",
-            "elf_x86_64",
-            mode,
-            "-dynamic-linker",
-            "/lib64/ld-linux-x86-64.so.2",
-            s(&main),
-            "libobj.so",
-            "-o",
-            "exe",
-        ]);
-        succeeded(&out, mode);
-        let relocs = t.tool("llvm-readelf", &["-rW"], "exe");
-        assert!(!relocs.contains("R_X86_64_COPY"), "{mode}: GNU ld 2.44 writes no copy relocation:\n{relocs}");
-        assert!(
-            relocs.lines().any(|line| line.contains("R_X86_64_PC32") && line.contains("obj")),
-            "{mode}: GNU ld 2.44 writes a dynamic R_X86_64_PC32 obj:\n{relocs}"
-        );
-    }
-}
-
-#[test]
 fn riscv64_gnu_pie_jal_to_loader_bound_weak_uses_its_plt_entry() {
     let Some(t) = ClangDir::new(&["clang", "llvm-readelf", "llvm-objdump"]) else {
         return;

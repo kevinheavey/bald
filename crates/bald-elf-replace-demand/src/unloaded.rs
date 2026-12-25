@@ -2,14 +2,18 @@
 //! asks for it that did not, or it defines a name that was asked for before. Then all that it asks for is asked for
 //! sooner or later too, and what defines those names may be another member.
 use crate::archive::{loose_definitions, selected};
+use crate::places::Scripts;
 use bald_elf_replace::Changed;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_old::stable;
+use bald_elf_types::STB_LOCAL;
 use bald_input_name::name_confirm;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Whether an input that is loaded when asked (`!named`) refers strongly to a name that a member defines which the link
-/// did not load, and nothing ahead of every archive. LLD takes the first member that has the name, GNU ld may take any.
+/// did not load, and nothing ahead of every archive. The link then loads that member if it comes to it before anything
+/// defines the name. LLD comes to the first member that has the name. GNU ld goes through the archives in turn, so not
+/// if a member that is loaded from an earlier archive defines it.
 pub fn contended(
     par: &bald_par::Par,
     shelf: &Shelf<'_, '_, '_>,
@@ -18,22 +22,22 @@ pub fn contended(
 ) -> Result<bool, String> {
     let archives =
         shelf.loaded.index.iter().filter(|(_, entry)| entry.nsyms == 0 && entry.patch().starts_with(b"BELFAR"));
-    let mut archives: Vec<(usize, &str)> = (archives.filter_map(|(key, _)| std::str::from_utf8(key).ok()))
-        .map(|path| (shelf.place(path).unwrap_or(0), path))
+    let scripts = Scripts::read(par, shelf)?;
+    let mut archives: Vec<(usize, bool, &str)> = (archives.filter_map(|(key, _)| std::str::from_utf8(key).ok()))
+        .map(|path| (scripts.earliest(shelf, path), shelf.place(path).is_some(), path))
         .collect();
     // The members that the link loaded or a patch has placed since. The name of a codegen unit can differ from the one on
     // record, which takes longer to compare.
-    let split = |key| str::strip_suffix(key, ")").and_then(|key| key.rsplit_once('('));
     let recorded = shelf.loaded.index.keys().filter_map(|key| std::str::from_utf8(key).ok());
     let placed = shelf.state.iter().flat_map(|state| &state.objects).map(|object| object.key.as_str());
     let edits = changed.iter().map(|c| c.key.as_str());
     let same: FxHashSet<(&str, &str)> = recorded.chain(placed).chain(edits).filter_map(split).collect();
     let taken = std::cell::LazyCell::new(|| selected(par, shelf, changed).0);
     archives.sort_unstable();
-    // The names that the members left out define, by the hashes that the records have.
+    // The names that the members left out define, by the hashes that the records have, with the first place of each.
     let mut read = Vec::with_capacity(archives.len());
-    let mut unloaded: FxHashMap<u64, &[u8]> = FxHashMap::default();
-    for (_, path) in archives {
+    let mut unloaded: FxHashMap<u64, (&[u8], usize)> = FxHashMap::default();
+    for (at, _, path) in archives {
         let (_, data) = shelf.others.mapped(shelf.others.now(path));
         let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
         let Some(symbols) = bald_ar::gnu_symbols(data) else { return Ok(true) };
@@ -53,7 +57,7 @@ pub fn contended(
                 last = (header, left.contains(&header));
             }
             if last.1 {
-                unloaded.insert(name_confirm(shelf.keys, name), name);
+                unloaded.entry(name_confirm(shelf.keys, name)).or_insert((name, at));
             }
         }
         read.push((data, left));
@@ -90,9 +94,42 @@ pub fn contended(
     let ahead = loose_definitions(shelf);
     wanted.retain(|hash| !ahead.contains(hash));
     if !shelf.context.lld() {
+        let mut defined = |key: &str, names: &mut dyn Iterator<Item = u64>| {
+            let mut names = names.filter(|hash| wanted.contains(hash)).peekable();
+            if names.peek().is_none() {
+                return;
+            }
+            let Some(at) = split(key).and_then(|(path, _)| scripts.once(path)) else { return };
+            let names: Vec<u64> =
+                names.filter(|hash| unloaded.get(hash).is_some_and(|&(_, there)| at < there)).collect();
+            names.iter().for_each(|hash| {
+                wanted.remove(hash);
+            });
+        };
+        for c in changed {
+            let globals = c.object.symbols.iter().enumerate();
+            let globals = globals.filter(|(_, symbol)| symbol.binding() != STB_LOCAL && symbol.in_section());
+            defined(&c.key, &mut globals.map(|(i, _)| hash(c.object.symbol_name(i))));
+        }
+        for object in shelf.state.iter().flat_map(|state| &state.objects) {
+            if !edited.contains(object.key.as_str()) {
+                defined(&object.key, &mut object.names.iter().map(|name| hash(&name.name)));
+            }
+        }
+        for (path, entry) in shelf.loaded.index.iter().filter(|(path, _)| path.ends_with(b")")) {
+            let names = entry.meta().iter().filter(|m| m.flags & 1 << 20 != 0 && known(m.c)).map(|m| m.c);
+            let mut names = names.peekable();
+            let Ok(path) = std::str::from_utf8(path) else { continue };
+            if names.peek().is_some() {
+                let key = stable(path);
+                if !edited.contains(key.as_str()) && !placed.contains(key.as_str()) {
+                    defined(path, &mut names);
+                }
+            }
+        }
         return Ok(!wanted.is_empty());
     }
-    let mut wanted: FxHashSet<&[u8]> = wanted.iter().filter_map(|hash| unloaded.get(hash).copied()).collect();
+    let mut wanted: FxHashSet<&[u8]> = wanted.iter().filter_map(|hash| Some(unloaded.get(hash)?.0)).collect();
     for (data, left) in read {
         for (name, header) in bald_ar::gnu_symbols(data).into_iter().flatten() {
             if wanted.is_empty() {
@@ -104,4 +141,9 @@ pub fn contended(
         }
     }
     Ok(false)
+}
+
+/// The archive and the member that a key names.
+fn split(key: &str) -> Option<(&str, &str)> {
+    key.strip_suffix(')')?.rsplit_once('(')
 }

@@ -7,6 +7,7 @@ reloc-scan-loop +behind bald_reloc_scan_loop::note_consumed
 reloc-scan-loop +note bald_reloc_scan_loop::note_reference
 reloc-scan-loop +reference bald_reloc_scan_loop::scan_ifunc
 reloc-scan-loop +direct bald_reloc_scan_loop::direct_ifunc_word
+reloc-scan-loop +collected bald_reloc_scan_loop::collected_ifunc
 reloc-scan-dispatch +dispatch bald_reloc_scan_dispatch::scan_file
 layout-dyn-inputs +gather inputs::collect
 elf-types +got64 bald_elf_types::R_X86_64_GOT64
@@ -20,15 +21,14 @@ elf-loongarch +got bald_elf_loongarch::R_LARCH_GOT_PC_HI20
 elf-ppc64 +got bald_elf_ppc64::R_PPC64_GOT16_LO
 elf-ppc32 +got bald_elf_ppc32::R_PPC_GOT16_LO
 elf-sparc64 +got bald_elf_sparc64::R_SPARC_GOT10
-reloc-scan-loop +zeros direct_ifunc_word::{closure#1}::{promoted_const}
+reloc-scan-loop +zeros holds_no_addend::{promoted_const}
 reloc-scan-loop +preemptible direct_ifunc_word::{closure}::{impl *}::call_once
-reloc-scan-loop +wordSlice direct_ifunc_word::{closure#1}::{impl *}::call_once
+reloc-scan-loop +wordSlice holds_no_addend::{impl * for *::{closure}<*>}::call_once
 reloc-scan-loop +importedWord direct_ifunc_word::{impl * for *::{closure}<*>}::call
-reloc-scan-loop +zeroWord direct_ifunc_word::{impl * for *::{closure#1}<*>}::call
+reloc-scan-loop +zeroWord bald_reloc_scan_loop::holds_no_addend
+reloc-scan-loop +asksZero direct_ifunc_word::{impl * for *::{closure#1}<*>}::call_once
 reloc-ifunc-address directWord bald_reloc_ifunc_address::gnu_direct_word
 reloc-scan-loop +globalIfunc scan_ifunc::{impl * for *::{closure}<*>[TraitClause0]}::call_once
-reloc-scan-loop +ifuncMode scan_ifunc::{promoted_const#1}
-reloc-scan-loop +collect scan_ifunc::{promoted_const}
 reloc-scan-loop +merged scan_section::{promoted_const#1}
 reloc-scan-loop +dropped scan_section::{promoted_const#2}
 reloc-scan-loop +ehFrame scan_section::{promoted_const}

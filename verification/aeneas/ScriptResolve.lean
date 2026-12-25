@@ -12,6 +12,11 @@ namespace ScriptResolve
 theorem bound_run {α β : Type} {x : Snapshot α} {f : α → Snapshot β} {files : Files} {y : β}
     (h : (x >>= f).run files = .ok y) : ∃ v, x.run files = .ok v ∧ (f v).run files = .ok y := CoreLink.bind_ok.mp h
 
+/-- The lists of files. -/
+def lists (cs : List Command) : List (Bool × List Name) := cs.filterMap fun
+  | .files g ns => some (g,ns)
+  | _ => none
+
 /-- The reference opens the files of one list, one after the other. -/
 def Items (files : Files) (k : Nat) (flags : Flags) (script : String) : ScriptSource.State → List Name → ScriptSource.State → List Argument → Prop
   | s,[],t,xs => t = s ∧ xs = []
@@ -21,11 +26,21 @@ def Items (files : Files) (k : Nat) (flags : Flags) (script : String) : ScriptSo
 
 /-- Nothing that decides on later inputs. -/
 def Same (s t : ScriptSource.State) : Prop := t.dirs = s.dirs ∧ t.sysroot = s.sysroot ∧ t.inputs = s.inputs ∧ t.startup = s.startup ∧
-  t.wanted = s.wanted
+  t.wanted = s.wanted ∧ t.closed = s.closed
 
-theorem Same.refl (s : ScriptSource.State) : Same s s := ⟨rfl,rfl,rfl,rfl,rfl⟩
-theorem Same.trans {s t u : ScriptSource.State} (a : Same s t) (b : Same t u) : Same s u :=
-  ⟨b.1.trans a.1,b.2.1.trans a.2.1,b.2.2.1.trans a.2.2.1,b.2.2.2.1.trans a.2.2.2.1,b.2.2.2.2.trans a.2.2.2.2⟩
+theorem Same.refl (s : ScriptSource.State) : Same s s := ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+theorem Same.trans {s t u : ScriptSource.State} (a : Same s t) (b : Same t u) : Same s u := by
+  obtain ⟨a1,a2,a3,a4,a5,a6⟩ := a
+  obtain ⟨b1,b2,b3,b4,b5,b6⟩ := b
+  exact ⟨b1.trans a1,b2.trans a2,b3.trans a3,b4.trans a4,b5.trans a5,b6.trans a6⟩
+
+/-- Only the search directories can have changed. -/
+def Kept (s t : ScriptSource.State) : Prop := Same {s with dirs := t.dirs} t
+
+theorem Kept.refl (s : ScriptSource.State) : Kept s s := Same.refl s
+theorem Same.kept {s t : ScriptSource.State} (h : Same s t) : Kept s t := ⟨rfl,h.2⟩
+theorem Kept.trans {s t u : ScriptSource.State} (a : Kept s t) (b : Kept t u) : Kept s u :=
+  ⟨rfl,(Same.trans (s := {s with dirs := t.dirs}) (t := t) (u := {u with dirs := t.dirs}) a ⟨rfl,b.2⟩).2⟩
 
 /-- The lists, one after the other. GROUP makes a bracket. A format may stand in front of each. -/
 def Opened (files : Files) (k : Nat) (flags : Flags) (script : String) : ScriptSource.State → List (Bool × List Name) →
@@ -62,8 +77,8 @@ theorem items_run {files : Files} {k : Nat} {flags : Flags} {path : String} (ns 
     obtain ⟨zs,rest,e⟩ := ih more
     exact ⟨ys ++ zs,⟨p,m,ys,zs,found,opened,rest,rfl⟩,by rw [e]; simp⟩
 
-theorem constraint_step {files : Files} {s t : ScriptSource.State} {names : List String}
-    (h : (constraint s "OUTPUT_FORMAT" names : Snapshot _).run files = .ok t) : Same s t := by
+theorem constraint_step {files : Files} {s t : ScriptSource.State} {kind : String} {names : List String}
+    (h : (constraint s kind names : Snapshot _).run files = .ok t) : Same s t := by
   have one {title : String} {t : ScriptSource.State} (h : (Disk.lift (constrain s title) : Snapshot _).run files = .ok t) : Same s t := by
     have h : constrain s title = .ok t := by
       cases e : constrain s title with
@@ -72,7 +87,7 @@ theorem constraint_step {files : Files} {s t : ScriptSource.State} {names : List
     unfold constrain at h
     split at h
     · split at h
-      · cases h; exact ⟨rfl,rfl,rfl,rfl,rfl⟩
+      · cases h; exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
       · cases h
     · cases h
   unfold constraint at h
@@ -97,79 +112,95 @@ theorem loop_keeps {α σ : Type} {files : Files} {f : α → σ → Snapshot (F
     | done => cases more; exact next
     | yield => exact ih next more
 
-theorem constraint_wanted {files : Files} {s t : ScriptSource.State} {kind : String} {names : List String}
-    (h : (constraint s kind names : Snapshot _).run files = .ok t) : t.wanted = s.wanted := by
-  have one {title : String} {t : ScriptSource.State} (h : (Disk.lift (constrain s title) : Snapshot _).run files = .ok t) : t.wanted = s.wanted := by
-    have h : constrain s title = .ok t := by
-      cases e : constrain s title with
-      | ok u => rw [e] at h; exact h
-      | error u => rw [e] at h; cases h
-    unfold constrain at h
-    split at h
-    · split at h
-      · cases h; rfl
-      · cases h
-    · cases h
-  unfold constraint at h
-  split at h
-  all_goals first
-  | (split at h
-     · cases h
-     · exact one h)
-  | (cases h)
+theorem fold_keeps {α σ : Type} {files : Files} {f : σ → α → Snapshot σ} (I : σ → Prop)
+    (step : ∀ st a r, I st → (f st a).run files = .ok r → I r) (xs : List α) {st out : σ} (start : I st)
+    (run : (xs.foldlM f st : Snapshot σ).run files = .ok out) : I out := by
+  induction xs generalizing st with
+  | nil => cases run; exact start
+  | cons x xs ih =>
+    rw [List.foldlM_cons] at run
+    obtain ⟨r,one,more⟩ := bound_run run
+    exact ih (step _ _ _ start one) more
 
-/-- The machine that libraries are searched for stays. -/
-theorem wanted_same {files : Files} {k : Nat} {s t : ScriptSource.State} {flags : Flags} {path : String} {xs : List Argument}
-    (h : (ScriptSource.resolve k s flags path : Snapshot _).run files = .ok (t,xs)) : t.wanted = s.wanted := by
+/-- The commands of a script change at most the search directories, and so do the scripts that it includes. -/
+theorem gather_kept {files : Files} {k : Nat} (cs : List Command) {s t : ScriptSource.State} {out : List Command}
+    (h : (gather k s cs : Snapshot _).run files = .ok (t,out)) : Kept s t := by
+  induction k generalizing cs s t out with
+  | zero => cases h
+  | succ k deep =>
+  unfold gather at h
+  refine fold_keeps (fun st => Kept s st.1) ?_ cs (Kept.refl s) h
+  rintro ⟨m,acc⟩ c r same one
+  dsimp only at same one
+  refine Kept.trans same ?_
+  cases c with
+  | dir => cases one; exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+  | «include» n =>
+    obtain ⟨p,_,one⟩ := bound_run one
+    obtain ⟨text,_,one⟩ := bound_run one
+    split at one
+    swap
+    · cases one
+    split at one
+    swap
+    · cases one
+    obtain ⟨⟨m',more'⟩,inner,one⟩ := bound_run one
+    cases one
+    exact Kept.trans (t := {m with scripts := m.scripts.push p}) ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩ (deep _ inner)
+  | _ => cases one; exact Kept.refl _
+
+/-- Only the search directories can change on the way to the files. -/
+theorem kept {files : Files} {k : Nat} {s t : ScriptSource.State} {flags : Flags} {path : String} {xs : List Argument}
+    (h : (ScriptSource.resolve k s flags path : Snapshot _).run files = .ok (t,xs)) : Kept s t := by
   induction k generalizing s t flags path xs with
   | zero => cases h
   | succ k ih =>
   unfold ScriptSource.resolve at h
   obtain ⟨a,_,h⟩ := bound_run h
   cases a with
-  | none => cases h; rfl
+  | none => cases h; exact Kept.refl _
   | some src =>
   dsimp only at h
   split at h
   swap
   · cases h
-  obtain ⟨_,_,h⟩ := bound_run h
   split at h
   swap
   · cases h
+  obtain ⟨⟨start,cs⟩,gathered,h⟩ := bound_run h
+  have first : Kept s start := Kept.trans (t := {s with scripts := s.scripts.push path}) ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩ (gather_kept _ gathered)
   obtain ⟨⟨t',o⟩,loop,h⟩ := bound_run h
   cases h
-  refine loop_keeps (fun st => st.1.wanted = s.wanted) ?_ _ ?_ loop
-  · rintro c ⟨m,o⟩ r same one
-    dsimp only at same one
-    cases c with
-    | files g ns =>
-      obtain ⟨⟨m',ys⟩,inner,one⟩ := bound_run one
+  refine loop_keeps (fun st => Kept s st.1) ?_ _ first loop
+  rintro c ⟨m,o⟩ r same one
+  dsimp only at same one
+  cases c with
+  | files g ns =>
+    obtain ⟨⟨m',ys⟩,inner,one⟩ := bound_run one
+    cases one
+    refine loop_keeps (σ := ScriptSource.State × Array Argument) (fun st => Kept s st.1) ?_ ns (st := (m,#[])) (out := (m',ys)) same inner
+    rintro n ⟨u,_⟩ r same one
+    obtain ⟨p,_,one⟩ := bound_run one
+    obtain ⟨⟨u',_⟩,opened,one⟩ := bound_run one
+    cases one
+    exact Kept.trans same (ih opened)
+  | format | arch | target =>
+    dsimp only at one
+    split at one
+    · obtain ⟨_,no,_⟩ := bound_run one; cases no
+    · obtain ⟨u,set,one⟩ := bound_run one
       cases one
-      refine loop_keeps (σ := ScriptSource.State × Array Argument) (fun st => st.1.wanted = s.wanted) ?_ ns (st := (m,#[])) (out := (m',ys)) same inner
-      rintro n ⟨u,_⟩ r same one
-      obtain ⟨p,_,one⟩ := bound_run one
-      obtain ⟨⟨u',_⟩,opened,one⟩ := bound_run one
-      cases one
-      exact (ih opened).trans same
-    | format ns =>
-      dsimp only at one
-      split at one
-      · obtain ⟨_,no,_⟩ := bound_run one; cases no
-      · obtain ⟨u,set,one⟩ := bound_run one
-        cases one
-        exact (constraint_wanted set).trans same
-    | arch | target =>
-      obtain ⟨u,set,one⟩ := bound_run one
-      cases one
-      exact (constraint_wanted set).trans same
-    | dir => cases one; exact same
-    | assert v m =>
-      dsimp only at one
-      split at one
-      · obtain ⟨_,no,_⟩ := bound_run one; cases no
-      · cases one; exact same
-  · rfl
+      exact Kept.trans same (constraint_step set).kept
+  | dir | «include» => cases one; exact same
+  | assert v m =>
+    dsimp only at one
+    split at one
+    · obtain ⟨_,no,_⟩ := bound_run one; cases no
+    · cases one; exact same
+
+/-- The machine that libraries are searched for stays. -/
+theorem wanted_same {files : Files} {k : Nat} {s t : ScriptSource.State} {flags : Flags} {path : String} {xs : List Argument}
+    (h : (ScriptSource.resolve k s flags path : Snapshot _).run files = .ok (t,xs)) : t.wanted = s.wanted := (kept h).2.2.2.2.1
 
 theorem items_wanted {files : Files} {k : Nat} {flags : Flags} {path : String} (ns : List Name) {s t : ScriptSource.State} {ys : List Argument}
     (h : Items files k flags path s ns t ys) : t.wanted = s.wanted := by
@@ -190,26 +221,31 @@ theorem fits_x86 {title : String} (h : fitsName .x86 title = true) : title = x86
   | (exact absurd h (by decide))
   | (exact absurd elf (by decide +kernel))
 
-def plain : Command → Bool
-  | .files _ _ | .format _ => true
-  | _ => false
-
-/-- The scripts that Bald's small reader covers: they have no commands other than INPUT, GROUP and OUTPUT_FORMAT. -/
-def Plain (src : String) : Prop := ∀ ts, libraryWords src = some ts → word "INCLUDE" ∉ ts ∧ ∀ cs, commands ts.length ts = some cs → ∀ c ∈ cs, plain c = true
-
-theorem spliced_same {files : Files} {dirs : List String} {k : Nat} {ts : List Token} (h : word "INCLUDE" ∉ ts)
-    {out : List Token × List String} (run : (spliced dirs (k+1) ts : Snapshot _).run files = .ok out) : out = (ts,[]) := by
-  have none_ : ts.idxOf? (word "INCLUDE") = none := List.idxOf?_eq_none_iff.mpr h
-  unfold spliced at run
-  simp only [none_] at run
-  cases run
-  rfl
+/-- The one name of the architecture x86-64 that OUTPUT_ARCH takes. -/
+theorem fits_x64 {files : Files} {s t : ScriptSource.State} {n : String} (key : target n = some SystemLink.Machine.x86.key)
+    (h : (constraint s "OUTPUT_ARCH" [n] : Snapshot _).run files = .ok t) : n = x64 := by
+  have elf : ¬ n.startsWith "elf" = true := by
+    intro elf
+    change ((if n.startsWith "elf" = true then do
+        Disk.fail "invalid OUTPUT_ARCH"
+        Disk.lift (constrain s n)
+      else Disk.lift (constrain s n)) : Snapshot _).run files = _ at h
+    rw [ite_eq_left elf] at h
+    cases h
+  unfold target at key
+  split at key
+  all_goals first
+  | rfl
+  | (exact absurd key (by decide))
+  | (exact absurd (by decide +kernel) elf)
 
 /-- **The reference on a library script.** It opens the files of each command, in order. -/
 theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : Flags} {path : String} {xs : List Argument} {src : String}
     (h : (ScriptSource.resolve (k+1) s flags path : Snapshot _).run files = .ok (s',xs)) (native : s.wanted = .x86)
-    (text : (libraryScript path : Snapshot _).run files = .ok (some src)) (plain : Plain src) :
-    ∃ ts cs, libraryWords src = some ts ∧ commands ts.length ts = some cs ∧ (∀ c ∈ cs, known c = true) ∧ Opened files k flags path s (lists cs) s' xs := by
+    (text : (libraryScript path : Snapshot _).run files = .ok (some src)) :
+    ∃ ts cs m out, libraryWords src = some ts ∧ commands ts.length ts = some cs ∧
+      (gather 64 {s with scripts := s.scripts.push path} cs : Snapshot _).run files = .ok (m,out) ∧ (∀ c ∈ out, known c = true) ∧
+      Opened files k flags path m (lists out) s' xs := by
   unfold ScriptSource.resolve at h
   obtain ⟨t,a,h⟩ := bound_run h
   rw [text] at a
@@ -218,53 +254,48 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
   cases e : libraryWords src with
   | none => rw [e] at h; cases h
   | some ts =>
-  obtain ⟨single,simple⟩ := plain ts e
   simp only [e] at h
-  obtain ⟨_,included,h⟩ := bound_run h
-  cases spliced_same single included
-  dsimp only at h
   cases e' : commands ts.length ts with
   | none => rw [e'] at h; cases h
   | some cs =>
-  have simple := simple cs e'
   simp only [e'] at h
+  obtain ⟨⟨start,out⟩,gathered,h⟩ := bound_run h
+  have native : start.wanted = .x86 := (gather_kept _ gathered).2.2.2.2.1.trans native
   obtain ⟨⟨t,o⟩,loop,h⟩ := bound_run h
   cases h
-  refine ⟨ts,cs,rfl,e',?_⟩
+  refine ⟨ts,cs,start,out,rfl,e',gathered,?_⟩
   -- One command.
-  have all (cs : List Command) (simple : ∀ c ∈ cs, ScriptResolve.plain c = true) (f : Command → ScriptSource.State × Array Argument →
+  have all (cs : List Command) (f : Command → ScriptSource.State × Array Argument →
         Snapshot (ForInStep (ScriptSource.State × Array Argument)))
-      (step : ∀ c st r, st.1.wanted = .x86 → ScriptResolve.plain c = true → (f c st).run files = .ok r → known c = true ∧ match c with
+      (step : ∀ c st r, st.1.wanted = .x86 → (f c st).run files = .ok r → known c = true ∧ match c with
         | .files g ns => ∃ m ys, Items files k flags path st.1 ns m ys ∧ r = .yield (m,if g && !flags.whole then st.2.push (.group ys) else st.2 ++ ys.toArray)
         | _ => ∃ m, Same st.1 m ∧ r = .yield (m,st.2))
       {s t : ScriptSource.State} {acc out : Array Argument} (native : s.wanted = .x86)
       (run : (forIn cs (s,acc) f : Snapshot _).run files = .ok (t,out)) :
       (∀ c ∈ cs, known c = true) ∧ ∃ ys, Opened files k flags path s (lists cs) t ys ∧ out = acc ++ ys.toArray := by
-    clear * - simple step native run
+    clear * - step native run
     induction cs generalizing s acc with
     | nil => cases run; exact ⟨by simp,[],⟨Same.refl _,rfl⟩,by simp⟩
     | cons c cs ih =>
       rw [List.forIn_cons] at run
       obtain ⟨r,one,more⟩ := bound_run run
-      obtain ⟨is_known,what⟩ := step c _ r native (simple c (by simp)) one
-      have simple' : ∀ c ∈ cs, ScriptResolve.plain c = true := fun c m => simple c (by simp [m])
+      obtain ⟨is_known,what⟩ := step c _ r native one
       cases c with
       | files g ns =>
         obtain ⟨m,ys,items,rfl⟩ := what
-        obtain ⟨knowns,zs,opened,e⟩ := ih simple' ((items_wanted ns items).trans native) more
+        obtain ⟨knowns,zs,opened,e⟩ := ih ((items_wanted ns items).trans native) more
         refine ⟨by simpa [is_known] using knowns,_,⟨s,m,ys,zs,Same.refl _,items,opened,rfl⟩,?_⟩
         rw [e]
         split <;> simp
-      | format ns =>
+      | _ =>
         obtain ⟨m,same,rfl⟩ := what
-        obtain ⟨knowns,zs,opened,e⟩ := ih simple' (same.2.2.2.2.trans native) more
-        exact ⟨by simpa [is_known] using knowns,zs,opened.later same,e⟩
-      | _ => cases is_known
+        obtain ⟨knowns,zs,opened,e⟩ := ih (same.2.2.2.2.1.trans native) more
+        exact ⟨List.forall_mem_cons.mpr ⟨is_known,knowns⟩,zs,opened.later same,e⟩
   have found := by
-    refine all cs simple _ ?_ (acc := #[]) ?_ loop
+    refine all out _ ?_ (acc := #[]) ?_ loop
     swap
     · exact native
-    · rintro c ⟨m,o⟩ r native simple one
+    · rintro c ⟨m,o⟩ r native one
       dsimp only at native one ⊢
       cases c with
       | files g ns =>
@@ -283,12 +314,34 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
           cases ns with
           | nil => simp at fit
           | cons n ns => simpa [known,native] using fits_x86 (by simpa [native] using fit)
-      | _ => cases simple
+      | arch n =>
+        dsimp only at one
+        split at one
+        · obtain ⟨_,no,_⟩ := bound_run one; cases no
+        · rename_i fit
+          obtain ⟨u,set,one⟩ := bound_run one
+          cases one
+          exact ⟨by simpa [known] using fits_x64 (by simpa [native] using fit) set,u,constraint_step set,rfl⟩
+      | target n =>
+        dsimp only at one
+        split at one
+        · obtain ⟨_,no,_⟩ := bound_run one; cases no
+        · rename_i fit
+          obtain ⟨u,set,one⟩ := bound_run one
+          cases one
+          exact ⟨by simpa [known] using fits_x86 (by simpa [native] using fit),u,constraint_step set,rfl⟩
+      | dir | «include» => cases one; exact ⟨rfl,m,Same.refl _,rfl⟩
+      | assert v message =>
+        dsimp only at one
+        split at one
+        · obtain ⟨_,no,_⟩ := bound_run one; cases no
+        · rename_i holds
+          cases one
+          exact ⟨by simpa [known] using holds,m,Same.refl _,rfl⟩
   obtain ⟨knowns,ys,opened,e⟩ := found
   refine ⟨knowns,?_⟩
   rw [e]
-  have start : Same s {s with scripts := s.scripts.push path ++ #[]} := ⟨rfl,rfl,rfl,rfl,rfl⟩
-  simpa using Opened.later start opened
+  simpa using opened
 
 #print axioms resolved
 end ScriptResolve

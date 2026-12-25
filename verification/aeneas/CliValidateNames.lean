@@ -27,7 +27,9 @@ def layout : List Str :=
   [toStr "--spare-program-headers", toStr "--section-order", toStr "--section-align",
    toStr "--physical-image-base", toStr "--filler", toStr "--reverse-sections", toStr "--separate-debug-file",
    toStr "--zero-to-bss", toStr "--discard-section", toStr "--no-discard-section",
-   toStr "--relocatable-merge-sections", toStr "--print-dependencies", toStr "--print-symbol-counts"]
+   toStr "--relocatable-merge-sections", toStr "--print-dependencies", toStr "--print-symbol-counts",
+   toStr "--android-memtag-mode", toStr "--android-memtag-heap", toStr "--no-android-memtag-heap",
+   toStr "--android-memtag-stack", toStr "--no-android-memtag-stack"]
 
 def begins (w key : Str) : Bool := (bytes key).isPrefixOf (bytes w)
 

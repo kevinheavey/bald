@@ -38,6 +38,9 @@ pub struct BuildOptions<'a> {
     pub type_server_dir: Option<&'a std::path::Path>,
     pub type_server_inputs: &'a [([u8; 16], std::path::PathBuf)],
     pub ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
+    /// The compiler PDB that this one replaces: keep its GUID if its types
+    /// keep their indices, as link.exe does. Objects still name it.
+    pub replaced_server: Option<&'a str>,
     /// Take the GUID from the PDB's contents, not as given.
     pub guid_of_contents: bool,
     pub injected_sources: &'a [(String, Vec<u8>)],
@@ -63,6 +66,8 @@ pub struct BuildOptions<'a> {
 pub struct Written<'a> {
     /// The GUID in the file.
     pub guid: [u8; 16],
+    /// Its age, if it kept the identity of the compiler PDB it replaces.
+    pub kept_age: Option<u32>,
     /// For an incremental link, what patches need of the PDB.
     pub incremental: Option<Incremental<'a>>,
     /// Per module, the byte length of the global-reference list that ends its
@@ -201,6 +206,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
         .incremental_inputs
         .map(|inputs| bald_pdb_incremental_state::state::recorded_modules(par, modules, inputs));
     let lens = [merged.types.len(), merged.ids.len()];
+    let kept = options.replaced_server.and_then(|path| merged.kept_server(path));
     phase("pe-pdb-types");
     // Every stream's bytes take pages of their own, so their sum bounds the file.
     let types_size = merged.types.bytes.len() + merged.ids.bytes.len();
@@ -599,7 +605,14 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
         named.push((name.to_owned(), u32::try_from(streams.len())?));
         streams.push(maps);
     }
+    // A debugger matches the image by the DBI stream's age, a compiler or
+    // the next link their objects by the information stream's: both rise.
+    let (guid, kept_age) = kept.map_or((guid, None), |(guid, age)| (guid, Some(age.saturating_add(1))));
     streams[1] = info_stream(guid, &named)?;
+    if let Some(age) = kept_age {
+        Le::put_at::<u32>(&mut streams[1], 8, age);
+        Le::put_at::<u32>(&mut streams[3], 8, age);
+    }
     phase("pe-pdb-streams");
     let placed = first.zip(records_batch).map(|(first, records)| {
         let mut rows: Vec<&[u8]> = vec![&types, &ids];
@@ -617,15 +630,15 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
         };
         Placed { batches, heads }
     });
-    let hashed = options.guid_of_contents;
+    let hashed = options.guid_of_contents && kept_age.is_none();
     let guid = write_msf_placed(par, &streams, placed.as_ref(), page_size, hashed, writer)?.unwrap_or(guid);
     phase("pe-pdb-msf");
     if let (Some(writer), Some(dbi)) = (stripped_writer, stripped_dbi) {
         stripped::write(
             par,
-            guid,
+            (guid, kept_age.unwrap_or(1)),
             modules,
-            &dbi,
+            dbi,
             stripped::PublicStreams {
                 records: installed.publics(&streams),
                 index: &streams[usize::from(group.publics())],
@@ -660,7 +673,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     };
     release(name_ids);
     phase("pe-pdb-free-maps");
-    Ok(Written { guid, incremental, reference_bytes, warnings, crc_positions })
+    Ok(Written { guid, kept_age, incremental, reference_bytes, warnings, crc_positions })
 }
 
 /// Free what the PDB no longer needs. A command-line link exits soon after,

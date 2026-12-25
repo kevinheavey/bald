@@ -134,6 +134,7 @@ pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
         pdb_path,
         type_server_dir: _,
         type_server_inputs,
+        replaced_type_server: _,
         ifcs,
         type_facts: _,
         skip_export_metadata: _,

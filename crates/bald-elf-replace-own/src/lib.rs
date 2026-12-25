@@ -115,17 +115,18 @@ pub fn stays(
     fits.then_some(base)
 }
 
-/// The kinds of place section `i` may go to: a zero-filled one only to
-/// zero-filled places. (The planner gives a `.bss` that has bytes none.)
-pub fn kinds(object: &Object<'_>, i: usize) -> &'static [usize] {
-    let flags = object.elf.sections[i].flags;
-    if object.elf.sections[i].kind == SHT_NOBITS {
-        if flags & (SHF_TLS | SHF_EXECINSTR) == 0 && flags & SHF_WRITE != 0 { &[ZEROED] } else { &[] }
-    } else if flags & SHF_EXECINSTR != 0 {
+/// The kinds of place a section may go to: a zero-filled one only to
+/// zero-filled places, and a `.bss` that has bytes to none.
+pub fn kinds(section: &Section, name: &[u8], zeroed: bool) -> &'static [usize] {
+    if section.kind == SHT_NOBITS {
+        if section.flags & (SHF_TLS | SHF_EXECINSTR) == 0 && section.flags & SHF_WRITE != 0 { &[ZEROED] } else { &[] }
+    } else if zeroed {
+        &[]
+    } else if section.flags & SHF_EXECINSTR != 0 {
         &[CODE]
-    } else if flags & SHF_WRITE == 0 {
+    } else if section.flags & SHF_WRITE == 0 {
         &[CONSTANTS]
-    } else if object.section_name(i).starts_with(b".data.rel.ro") {
+    } else if name.starts_with(b".data.rel.ro") {
         &[RELOCATED, PATCHED]
     } else {
         &[DATA, PATCHED]

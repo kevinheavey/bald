@@ -67,29 +67,44 @@ pub fn table_references(count: usize, offsets: impl Iterator<Item = u64>) -> Vec
     references
 }
 
-/// The entries a table needs room for: those ld's walk keeps within each
-/// output section of code, and the terminating CANTUNWIND in the table
-/// that takes it, but never less than the inputs' own entries layout
-/// keeps (`copied`), which are placed in the table at their offsets.
-pub fn room(par: &Par, entries: &mut Entries, copied: u64, terminated: bool, merge: bool) -> u64 {
-    walk(par, entries, terminated, merge, false).0.0.max(copied)
+/// The entries a table needs room for: those ld's walk keeps, and the
+/// terminating CANTUNWIND in the table that takes it, but never less than
+/// the inputs' own entries layout keeps (`copied`), which are placed in the
+/// table at their offsets.
+pub fn room(par: &Par, entries: &mut Entries, copied: u64, terminated: bool, merge: bool, order: Order<'_>) -> u64 {
+    walk(par, entries, terminated, merge, false, order).0.0.max(copied)
 }
 
-/// How many entries ld's walk keeps, and, when `dropping`, the input
+/// Each output section's rank in address order, where that is known: a
+/// linker script lists them. Without it any section may come first, so the
+/// walk starts afresh in each and keeps at least what it would in any order.
+pub type Order<'a> = Option<&'a [u32]>;
+
+/// How many entries ld's walk over the code in `order` keeps, and, when `dropping`, the input
 /// entries it drops, as (file, section, entry), for layout to delete those
 /// it can. Before the first input or used thunk the unwinder already has
-/// no program, so synthetic prefix coverage needs no room. The outputs have
-/// no addresses yet and any may come first, so that spares an entry only
-/// when each of them starts with such coverage.
-/// Also says whether every output section's last entry is a CANTUNWIND.
-pub fn walk(par: &Par, entries: &mut Entries, terminated: bool, merge: bool, dropping: bool) -> ((u64, bool), Dropped) {
+/// no program, so synthetic prefix coverage needs no room. Without an order
+/// any output may come first, so that spares an entry only when each of them
+/// starts with such coverage.
+/// Also says whether the last entry (of every output section, without an
+/// order) is a CANTUNWIND.
+pub fn walk(
+    par: &Par,
+    entries: &mut Entries,
+    terminated: bool,
+    merge: bool,
+    dropping: bool,
+    order: Order<'_>,
+) -> ((u64, bool), Dropped) {
     // Stable, so an entry listed first stays first at its offset.
-    par.sort_by_key(entries, |&(output, offset, entry, ..)| (output, offset, entry));
+    par.sort_by_key(entries, |&(output, offset, entry, ..)| {
+        (order.map_or(output, |ranks| ranks[output as usize]), offset, entry)
+    });
     let mut kept = u64::from(terminated);
     let mut dropped = Vec::new();
     let mut runs_end_unwinding = entries.is_empty();
     let mut spared = !entries.is_empty();
-    for run in entries.chunk_by(|a, b| a.0 == b.0) {
+    for run in entries.chunk_by(|a, b| order.is_some() || a.0 == b.0) {
         let mut walk = Walk { last: None, merge };
         let prefix = run.iter().take_while(|entry| entry.2 == 0).count();
         // An input's own CANTUNWIND stands in for the coverage before it.

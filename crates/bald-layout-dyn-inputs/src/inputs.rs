@@ -4,7 +4,7 @@ use bald_input_types::{FileId, FileRef, GlobalId, SectionFold, SectionRelocation
 use bald_iplt_table::IpltTable;
 use bald_layout_dyn_scan::{ScanOptions, ScanPre, scan_pre};
 use bald_layout_dyn_select::{ImportFlags, RefFlags};
-use bald_layout_import_flags::{bit, dense_imports};
+use bald_layout_import_flags::{dense_imports, sparse_imports};
 use bald_layout_placement::{Placement, ScanTargets};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::GlobalSet;
@@ -71,11 +71,13 @@ pub fn collect(
         _ if !lld && arch.is_arm() => 3,
         _ if !lld && arch.is_loongarch() => 1,
         _ if lld && arch.is_aarch64() => 0,
+        // `_DYNAMIC`, which uClibc-ng's loader reads to find itself.
+        _ if arch == bald_elf_types::Arch::M68k => 1,
         _ => arch.got_reserved(),
     };
     got.size = reserved * got.word;
     let mut iplt = IpltTable::default();
-    let mut ifunc_aliases = FxHashMap::default();
+    let mut ifunc_places = FxHashMap::default();
     let mut direct_ifuncs = rustc_hash::FxHashSet::default();
     let pic = scan_options.pie || shared;
     // In PIC output a PC-relative address makes the `.iplt` stub the IFUNC's
@@ -123,38 +125,16 @@ pub fn collect(
                 }
             }
         }
-        if iplt.keys.is_empty() && !scan.ifunc_targets.is_empty() {
-            iplt.slots.reserve(scan.ifunc_targets.len());
-            iplt.keys.reserve(scan.ifunc_targets.len());
-        }
-        for &target in &scan.ifunc_targets {
-            if !lld
-                && let bald_got_key::GotTarget::Global(global) = target
-                && let Some(reference) = std::iter::successors(Some(global), |&id| {
-                    resolution.script_symbol(id).and_then(|symbol| symbol.alias)
-                })
-                .take(resolution.script_symbols.len() + 1)
-                .find_map(|id| resolution.globals[id.index()].def.section())
-            {
-                let object = &files[reference.file.index()];
-                let symbol = &object.symbols[reference.sym.index()];
-                let identity = (reference.file, object.sym_real_section(reference.sym.index()), symbol.st_value);
-                if ifunc_aliases.is_empty() {
-                    ifunc_aliases.reserve(scan.ifunc_targets.len());
-                }
-                if let Some(&slot) = ifunc_aliases.get(&identity) {
-                    iplt.slots.insert(target, slot);
-                    continue;
-                }
-                if !iplt.try_add(target) {
-                    return Err(bald_error::unsupported("too many IPLT slots"));
-                }
-                ifunc_aliases.insert(identity, iplt.slots[&target]);
-                continue;
-            }
-            if !iplt.try_add(target) {
-                return Err(bald_error::unsupported("too many IPLT slots"));
-            }
+        if !scan.ifunc_targets.is_empty()
+            && !bald_layout_ifunc_aliases::add_targets(
+                &mut iplt,
+                &mut ifunc_places,
+                (files, resolution),
+                &scan.ifunc_targets,
+                lld,
+            )
+        {
+            return Err(bald_error::unsupported("too many IPLT slots"));
         }
     }
     bald_layout_ifunc_aliases::exported::mark_words(files, resolution, &ifunc_exports, &mut iplt);
@@ -166,21 +146,8 @@ pub fn collect(
             got.reserve_total(largest_got, resolution.globals.len(), total);
         }
     }
-    let (mut import_flags, mut import_order) = dense_imports(par, &per_file_got, resolution.globals.len())
-        .unwrap_or_else(|| {
-            let mut flags: FxHashMap<GlobalId, RefFlags> = FxHashMap::default();
-            let mut order = Vec::new();
-            for scan in &per_file_got {
-                for &(gidx, kind) in &scan.imports {
-                    let flags = flags.entry(gidx).or_insert_with(|| {
-                        order.push(gidx);
-                        RefFlags::default()
-                    });
-                    flags.set(bit(kind));
-                }
-            }
-            (ImportFlags::Sparse(flags), order)
-        });
+    let (mut import_flags, mut import_order) =
+        dense_imports(par, &per_file_got, resolution.globals.len()).unwrap_or_else(|| sparse_imports(&per_file_got));
     // For dense imports, sort by a flat table instead of probing a hash
     // map on every comparison. File ranks compact the first appearances
     // used by the sparse path, preserving their order and absent sentinel.
@@ -222,16 +189,6 @@ pub fn collect(
     let (mut relaxed_imports, mut gnu_hidden_calls) = (Vec::new(), None::<bald_layout_types::HiddenCalls>);
     let folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|object| object.sections.len()));
     let excluded = files.iter().any(|file| file.section_features.has_excluded(lld));
-    if separate_direct && !descriptor_direct && direct_ifuncs.len() > 1 && iplt.slots.len() != iplt.keys.len() {
-        let ordered: Vec<_> = per_file_got
-            .iter()
-            .filter_map(|scan| scan.canonical_ifuncs.as_deref())
-            .flat_map(|targets| targets.iter().copied())
-            .collect();
-        if !bald_layout_ifunc_aliases::split_direct_slots(&mut iplt, &ordered) {
-            return Err(bald_error::unsupported("too many IPLT slots"));
-        }
-    }
     if let Some(ranks) = &symbol_order {
         bald_layout_import_flags::order::iplt(&mut iplt, ranks);
     }
@@ -247,6 +204,17 @@ pub fn collect(
         }
     }
     if separate_direct {
+        if !descriptor_direct && !direct_ifuncs.is_empty() && iplt.slots.len() != iplt.keys.len() {
+            let mut stubs = vec![false; iplt.keys.len()];
+            for scan in &per_file_got {
+                if let Some(targets) = &scan.canonical_ifuncs {
+                    bald_layout_ifunc_aliases::mark_stubs(&iplt, targets, &mut stubs);
+                }
+            }
+            for scan in &per_file_got {
+                bald_layout_ifunc_aliases::share_stubs(&iplt, &scan.ifunc_targets, &stubs, &mut direct_ifuncs);
+            }
+        }
         bald_layout_ifunc_aliases::retain_direct(&mut iplt, direct_ifuncs);
     }
     let tls_offset_words = lld && outsecs.secs.iter().any(|section| section.flags & bald_elf_types::SHF_TLS != 0);

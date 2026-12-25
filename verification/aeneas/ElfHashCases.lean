@@ -13,6 +13,10 @@ private def value (r : Result Std.U32) : Option Nat := match r.match with
 /-- The byte after the end of the name does not count. -/
 def NameHash : Option Nat := value (bald_elf_hash.gnu_hash_cstr printf)
 
+/-- The SysV hash of the name, and of all bytes. -/
+def SysvName : Option Nat := value (bald_elf_hash.elf_hash_cstr printf)
+def SysvWhole : Option Nat := value (bald_elf_hash.elf_hash printf)
+
 /-- Buckets and filter words. -/
 def HashShape : Option (Nat × Nat) := match (bald_elf_hash.GnuHashShape.new 100#u32 64#u32).match with
   | .ok s => some (s.nbucket.val,s.mask_words.val)

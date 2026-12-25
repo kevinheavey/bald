@@ -24,8 +24,10 @@ local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_swi
 set_option maxHeartbeats 4000000 in
 theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String), parse s (r.1::rest) = parse (noted s n) rest := by
   simp only [hints,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
-  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · long "Qy"
+  · long "flto"
+  · long "no-android-memtag-note"
   · long "accept-unknown-input-arch"
   · long "no-accept-unknown-input-arch"
   · long "check-uleb128"
@@ -112,6 +114,17 @@ theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String)
   · long "no-debug-names"
   · long "no-warn-search-mismatch"
   · long "no-cref"
+  · long "warn-textrel"
+  · long "warn-shared-textrel"
+  · long "no-warn-textrel"
+  · long "no-warn-shared-textrel"
+  · long "warn-backrefs"
+  · long "no-warn-backrefs"
+  · long "no-demangle"
+  · long "traditional-format"
+  · long "warn-section-align"
+  · long "verbose-bp-section-orderer"
+  · long "no-bp-compression-sort-startup-functions"
 
 theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
     ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (answered o (noted s n)) rest := by
@@ -239,7 +252,21 @@ theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
       Carries s {b with input, common, layout, link, optimization} ∧
       ∀ k, Spare b k → Spare {b with input, common, layout, link, optimization} k := by
   have old := h.more
-  rcases x with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | on | _ | _ | _ | _ | _
+  rcases x with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | on | _ | _ | _ | _ | _ |
+    ⟨on,policy⟩ | _ | _ | _ | _ | _ | _
+  case WarnTextRelocations =>
+    have same (z) : Carries s {b with link := {b.link with
+          z := {b.link.z with flags := {b.link.z.flags with notext := z}}, reports := {b.link.reports with text_relocations := some on}}} ∧
+        ∀ k, Spare b k → Spare {b with link := {b.link with
+          z := {b.link.z with flags := {b.link.z.flags with notext := z}}, reports := {b.link.reports with text_relocations := some on}}} k :=
+      ⟨carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    cases policy with
+    | false => exact ⟨_,_,_,_,_,rfl,same b.link.z.flags.notext⟩
+    | true =>
+      rcases n : b.link.z.flags.notext with _ | _ | _
+      · exact ⟨_,_,_,_,_,by simp [Hint.set,n],same none⟩
+      · exact ⟨_,_,_,_,_,by simp [Hint.set,n],same none⟩
+      · exact ⟨_,_,_,_,_,by simp [Hint.set,n],same (some true)⟩
   case WarnWritableCode => cases on <;> exact ⟨_,_,_,_,_,rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   case OwnLibraries =>
     exact ⟨_,_,_,_,_,rfl,Carries.mk
@@ -332,7 +359,7 @@ theorem plain_eq (b : Std.U8) : bald_args_tables.request.plain b = ok (letter b.
 theorem define_parts {x : String} {v : Str} (t : Text v x) (f : defines x = true) :
     ∃ key value p q, ∃ n : Std.U64, cut x = (key,some value) ∧ numeral value = .ok n.val ∧ Text p key ∧
       core.str.Str.split_once core.str.pattern.PatternChar v '=' = ok (some (p,q)) ∧
-      bald_args_tables.number.number q = ok (some n) ∧ p.val.all (letter ·.val) = true ∧
+      bald_args_words.number.number q = ok (some n) ∧ p.val.all (letter ·.val) = true ∧
       ∃ c l, p.val = c::l ∧ ¬(48 ≤ c.val ∧ c.val ≤ 57) := by
   unfold defines at f
   split at f

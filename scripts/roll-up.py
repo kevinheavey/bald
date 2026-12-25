@@ -6,10 +6,11 @@
     scripts/roll-up.py --allow TEST # a test that fails on main in the same way; repeatable
 
 Run it in a clean worktree of its own: it leaves a detached HEAD at the merge. It merges `main` into `proofs`, runs
-the quick commit checks, compiles all test targets, and runs the tests of the crates that either side changed since
-the last roll-up. Then it pushes the merge to `main`, and to `proofs` unless that has moved: what came to it during
-the tests waits for the next roll-up. If `main` has moved, it takes in the new commits and tests only the crates that
-these change. The proof suites run apart from this (scripts/changed-proofs.py). It never forces a push.
+the quick commit checks, compiles the Lean modules of the reference and all test targets, and runs the tests of the
+crates that either side changed since the last roll-up. Then it pushes the merge to `main`, and to `proofs` unless
+that has moved: what came to it during the tests waits for the next roll-up. If `main` has moved, it takes in the new
+commits and tests only the crates that these change. The proof suites run apart from this (scripts/changed-proofs.py).
+It never forces a push.
 """
 
 import argparse
@@ -96,8 +97,9 @@ def cargo(arguments, allowed):
 
 
 def check(crates, targets, allowed):
-    if subprocess.run(["scripts/check-before-commit.sh", "--quick"], cwd=ROOT).returncode:
-        sys.exit("roll-up: the commit checks failed")
+    for command in (["scripts/check-before-commit.sh", "--quick"], ["scripts/check-reference-modules.py"]):
+        if subprocess.run(command, cwd=ROOT).returncode:
+            sys.exit(f"roll-up: {command[0]} failed")
     print("roll-up: compiling all targets", flush=True)
     if subprocess.run(["cargo", "check", "-q", "--locked", "--workspace", "--all-targets"], cwd=ROOT,
                       env={**os.environ, "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0"}).returncode:

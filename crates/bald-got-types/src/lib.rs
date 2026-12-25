@@ -311,6 +311,7 @@ impl GotTable {
     }
     #[inline]
     pub fn add(&mut self, entry: GotEntry) {
+        let size = self.size;
         let indexed = match entry {
             GotEntry::Addr(target) => self.global_addr.as_mut().and_then(|slots| slots.get_mut(target)),
             GotEntry::TpOff(GotTarget::Global(global)) => {
@@ -332,11 +333,11 @@ impl GotTable {
             if slot.occupied() {
                 false
             } else {
-                *slot = AddressSlot(self.size);
+                *slot = AddressSlot(size);
                 true
             }
         } else if let Entry::Vacant(slot) = self.offsets.entry(entry) {
-            slot.insert(self.size);
+            slot.insert(size);
             if matches!(entry, GotEntry::TlsDesc(_)) {
                 self.tlsdesc_count += 1;
             }
@@ -345,11 +346,11 @@ impl GotTable {
             false
         };
         if inserted {
-            self.entries.push((entry, self.size));
+            self.entries.push((entry, size));
             if let GotEntry::AuthAddr(t) = entry {
-                self.authenticated.get_or_insert_with(Default::default).push((AuthEntry::Addr(t), self.size));
+                self.authenticated.get_or_insert_with(Default::default).push((AuthEntry::Addr(t), size));
             } else if let GotEntry::AuthTlsDesc(t) = entry {
-                self.authenticated.get_or_insert_with(Default::default).push((AuthEntry::TlsDesc(t), self.size));
+                self.authenticated.get_or_insert_with(Default::default).push((AuthEntry::TlsDesc(t), size));
             }
             self.size += entry.size(self.word);
         }

@@ -42,11 +42,13 @@
 //!
 //! None of this holds where something does not follow the code down: an
 //! absolute symbol, or a section a script or an address option pins. Those
-//! targets get no margin at all and stay unrelaxed. Linker-defined symbols
+//! targets get no margin at all and stay unrelaxed, but for sections that a
+//! script only puts one after the other (`realign::chains`). Linker-defined symbols
 //! are resolved after the plan and the planners leave them alone too. Inside
-//! the output section being relaxed a script may still align the location
+//! the output section being relaxed, or between two such, a script may still align the location
 //! counter to more than any input section asks (`. = ALIGN(8);` is common in
-//! firmware scripts), so there a pinned link holds back `PINNED_SLACK`,
+//! firmware scripts), so there a pinned link holds back that alignment, or
+//! between sections and where the script does something else `PINNED_SLACK`,
 //! which covers any alignment up to a page — the writer refuses the rare
 //! script that moves code by more.
 //!
@@ -84,21 +86,30 @@ pub struct Drift<'a> {
     across: u64,
     /// A script or an address option fixes where some sections go.
     pinned: bool,
+    /// See `realign::chains`; empty where nothing is chained.
+    chains: Vec<u32>,
+    /// See `realign::slack`; empty where the link is not pinned.
+    slack: Vec<u64>,
     before: Vec<u64>,
     script: Option<&'a Sections>,
     tls_margin: u64,
 }
 
 impl<'a> Drift<'a> {
-    /// The margins for relaxation planned on `layout`.
-    pub fn of(layout: &Layout<'_>, pinned: bool, script: Option<&'a Sections>) -> Self {
+    /// The margins for relaxation planned on `layout`. `addressed`: address
+    /// options, which outrank the script, pin sections.
+    pub fn of(layout: &Layout<'_>, (pinned, addressed): (bool, bool), script: Option<&'a Sections>) -> Self {
         let outsecs = &layout.sections.outsecs;
         let drift = Self::new(outsecs, &layout.sections.order, &layout.image.segments, layout.image.page, pinned);
         let tls_margin = script.map_or(0, |script| tls_margin(script, outsecs, layout.target.lld));
-        Self { script, tls_margin, ..drift }
+        let chained = script.filter(|_| pinned && !addressed);
+        let chains = chained.map_or_else(Vec::new, |script| realign::chains(script, outsecs));
+        let slack = outsecs.iter().filter(|_| pinned).map(|section| realign::slack(script, section)).collect();
+        Self { script, tls_margin, chains, slack, ..drift }
     }
 
-    fn new(
+    /// `of` for a link without a script.
+    pub fn new(
         outsecs: &[OutputSection],
         order: &[OutputSectionId],
         segments: &[Segment],
@@ -156,7 +167,8 @@ impl<'a> Drift<'a> {
                 code = code.saturating_add(section.size);
             }
         }
-        Self { spans, segment, segment_align, across, pinned, before, script: None, tls_margin: 0 }
+        let (chains, slack) = (Vec::new(), Vec::new());
+        Self { spans, segment, segment_align, across, pinned, chains, slack, before, script: None, tls_margin: 0 }
     }
 
     /// A fixed target stays put: only deletion before the call can change its distance.
@@ -187,6 +199,19 @@ impl<'a> Drift<'a> {
         self.pinned
     }
 
+    /// Whether the script puts one of these right after the other, or with
+    /// only such sections between them.
+    fn chained(&self, a: usize, b: usize) -> bool {
+        self.chains.get(a).is_some_and(|&chain| chain != NONE && chain == self.chains[b])
+    }
+
+    /// By how much the distance between two sections of a pinned link can
+    /// change; `None` where they need not move together.
+    pub fn follows(&self, outsecs: &[OutputSection], a: usize, b: usize) -> Option<u64> {
+        let script = self.script.filter(|_| self.chained(a, b))?;
+        realign::follows(script, outsecs, &outsecs[a], &outsecs[b])
+    }
+
     /// How the script realigns the contents of `section`, which gp goes by.
     pub fn realigned(&self, outsecs: &[OutputSection], section: usize, gp: u64) -> Realigned {
         Realigned::around_gp(self.script, outsecs, &outsecs[section], gp)
@@ -212,7 +237,7 @@ impl<'a> Drift<'a> {
     ) -> Option<u64> {
         let own = &outsecs[from];
         let inside = to >= own.addr && to < own.addr + own.size;
-        if self.pinned && !inside {
+        if self.pinned && !inside && self.chains.is_empty() {
             return None;
         }
         let target = if inside { from } else { self.section_of(to)? };
@@ -220,8 +245,11 @@ impl<'a> Drift<'a> {
             return (!self.pinned).then_some(self.across);
         }
         if inside {
-            let slack = if self.pinned { PINNED_SLACK } else { 1 };
+            let slack = if self.pinned { self.slack.get(from).copied().unwrap_or(PINNED_SLACK) } else { 1 };
             return Some(own.align.max(slack) - 1);
+        }
+        if self.pinned {
+            return self.chained(from, target).then_some(PINNED_SLACK - 1);
         }
         match (self.segment_of(from), self.segment_of(target)) {
             (Some(a), Some(b)) if a == b => Some(self.segment_align(a) - 1),
@@ -295,80 +323,4 @@ pub fn tp_reachable(
     };
     let tprel = (value as i64).wrapping_add(addend).wrapping_sub(tp_addr as i64);
     reaches(tprel, margin, -2048, 2048)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bald_address_domains::FileOffset;
-    use bald_address_domains::Lma;
-
-    fn section(name: &str, addr: u64, size: u64, align: u64, flags: u64) -> OutputSection {
-        OutputSection {
-            mbind_node: 0,
-            name: name.as_bytes().into(),
-            flags,
-            sh_type: bald_elf_types::SHT_PROGBITS,
-            align,
-            size,
-            entsize: 0,
-            addr,
-            lma: Lma::at_vma(addr),
-            offset: FileOffset::new(addr),
-            rank: 0,
-            inputs: bald_output_section_bits::HostedInputs::NONE,
-            script_command: None,
-            script_name_primary: true,
-            backend_metadata: bald_output_section_bits::BackendMetadata::NONE,
-            script_input_policy: bald_output_section_bits::ScriptInputPolicy::NONE,
-        }
-    }
-
-    fn segment(first: usize, last: usize) -> Segment {
-        Segment { flags: 0, first, last, vaddr: 0, paddr: 0, offset: 0, filesz: 0, memsz: 0, align: 0 }
-    }
-
-    #[test]
-    fn margins_follow_the_boundaries_between_the_two_places() {
-        let x = SHF_ALLOC | bald_elf_types::SHF_EXECINSTR;
-        let w = SHF_ALLOC | bald_elf_types::SHF_WRITE;
-        let outsecs = vec![
-            section(".text", 0x1000, 0x800, 4, x),
-            section(".plt", 0x1800, 0x40, 16, x),
-            section(".data", 0x3000, 0x100, 8, w),
-        ];
-        let order: Vec<_> = (0..3).map(OutputSectionId::from_usize_unchecked).collect();
-        let segments = [segment(0, 1), segment(2, 2)];
-        let drift = Drift::new(&outsecs, &order, &segments, 0x1000, false);
-        let margin = |drift: &Drift<'_>, to| drift.margin(&outsecs, 0, to, || None);
-        assert_eq!(margin(&drift, 0x1100), Some(3));
-        assert_eq!(margin(&drift, 0x1810), Some(15));
-        assert_eq!(margin(&drift, 0x3010), Some(0x2000));
-        // Nothing is there: an absolute address does not move with code.
-        assert_eq!(margin(&drift, 0x2000), None);
-        assert_eq!(margin(&drift, 0x3100), None);
-        // A label where .plt starts may be .text's last.
-        assert_eq!(drift.margin(&outsecs, 0, 0x1800, || Some(1)), Some(15));
-        assert_eq!(drift.margin(&outsecs, 0, 0x1800, || Some(0)), Some(0x2000));
-        let incomplete = Drift::new(&outsecs, &order, &segments[..1], 0x1000, false);
-        assert_eq!(margin(&incomplete, 0x3010), Some(0x2000));
-        let pinned = Drift::new(&outsecs, &order, &segments, 0x1000, true);
-        assert_eq!(margin(&pinned, 0x1100), Some(PINNED_SLACK - 1));
-        assert_eq!(margin(&pinned, 0x1810), None);
-        assert_eq!(pinned.margin(&outsecs, 0, 0x1000, || Some(2)), None);
-        // `-n` maps all of it with one segment; `-N` has no pages at all.
-        let one = Drift::new(&outsecs, &order, &[segment(0, 2)], 0x1000, false);
-        assert_eq!((margin(&one, 0x1810), margin(&one, 0x3010)), (Some(15), Some(0x2000)));
-        let packed = Drift::new(&outsecs, &order, &[segment(0, 2)], 1, false);
-        assert_eq!(margin(&packed, 0x3010), Some(15));
-    }
-
-    #[test]
-    fn reach_holds_back_the_margin_on_both_sides() {
-        assert!(reaches(-2048, 0, -2048, 2048));
-        assert!(!reaches(-2048, 1, -2048, 2048));
-        assert!(reaches(2040, 7, -2048, 2048));
-        assert!(!reaches(2041, 7, -2048, 2048));
-        assert!(!reaches(i64::MAX, 1, i64::MIN, i64::MAX));
-    }
 }

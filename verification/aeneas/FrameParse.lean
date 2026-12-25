@@ -95,14 +95,18 @@ def Same (before after : Found) : Prop :=
 
 theorem Same.trans {a b c : Found} (x : Same a b) (y : Same b c) : Same a c := ⟨y.1.trans x.1,y.2.1.trans x.2.1,y.2.2.trans x.2.2⟩
 
-theorem round {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next at_ : Std.Usize} {k : Bool}
-    {live live' : bald_eh_frame_runs.live.Last} (read : walk.step e = ok (.Ok (some s),e')) (names : s.id.val = s.start.val+4)
+/-- One FDE, whose CIE `c` the tables have at `o`. -/
+theorem round_at {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next at_ : Std.Usize} {k : Bool}
+    {live live' : bald_eh_frame_runs.live.Last} (read : walk.step e = ok (.Ok (some s),e')) (named : 0 < s.id.val ∧ s.id.val < 2^32)
     (order : s.start.val+8 ≤ s.end.val) (small : s.end.val < 2^32-16)
     (rows : bald_eh_frame_runs.relocs.inside inst.bald_eh_frame_runsrelocsOffsetsInst input row s.start s.end = ok next)
     (fetch : inst.prefetch input next = ok ()) (verdict : Verdict inst input data fmt p c shown s.start row next live k live')
     (seen : Takes watch ctx shown Held) {n : Nat} (few : n < 4294967295)
     (o : O) (held : Held n o) (found : Found) (out : alloc.vec.Vec Rec) (keys : alloc.vec.Vec K) (table : std.collections.hash.map.HashMap Std.U32 RecordIndex)
-    (near : bald_eh_frame_runs.cies.Near CachedCie) (first : near.first = some (0#u32,c)) (dropped : Bool)
+    (near : bald_eh_frame_runs.cies.Near CachedCie) {wide : Std.U64} {off : Std.U32}
+    (owner : bald_eh_frame_runs.cies.owner (UScalar.cast .U32 s.start) (UScalar.cast .U32 s.id) = ok (some wide))
+    (back : core.convert.num.TryFromU32U64.try_from wide = ok (.Ok off))
+    (cie : walk.cie_at near (alloc.vec.Vec.deref out) table off = ok (some c)) (dropped : Bool)
     (room : out.val.length < 4294967295) :
     ∃ o' found' out', walk.records_loop.body inst watch input ctx fmt.elf32 fmt.big_endian fmt.first_global p.lld p.pic p.header p.implied
         data o found at_ out keys table near row live dropped e =
@@ -111,7 +115,7 @@ theorem round {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next at_ 
   obtain ⟨elf32,big,glob⟩ := fmt
   obtain ⟨lld,pic,header,implied⟩ := p
   obtain ⟨start,stop,id⟩ := s
-  simp only at names order small rows fetch verdict ⊢
+  simp only at named order small rows fetch verdict owner ⊢
   obtain ⟨into,is⟩ := thin (v := start) (by omega)
   obtain ⟨size_,sub,wrap,size⟩ := Straight.minusSize stop start (by omega)
   obtain ⟨len,is⟩ := thin (v := size_) (by omega)
@@ -123,13 +127,6 @@ theorem round {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next at_ 
   obtain ⟨into',is'⟩ := thin64 (v := id) (by omega)
   have fde : ¬(UScalar.cast .U32 id : Std.U32) = 0#u32 := fun h => by
     have := congrArg UScalar.val h; rw [is'] at this; simp at this; omega
-  have owner := own (UScalar.cast .U32 start) (UScalar.cast .U32 id) (by omega)
-  have back : core.convert.num.TryFromU32U64.try_from 0#u64 = ok (.Ok 0#u32) := by
-    obtain ⟨a,b⟩ := thin64 (v := 0#u64) (by simp)
-    rw [a]; rfl
-  have cie : walk.cie_at near (alloc.vec.Vec.deref out) table 0#u32 = ok (some c) := by
-    unfold walk.cie_at bald_eh_frame_runs.cies.Near.find
-    rw [first]; simp only [uncurry_apply_pair,ite_true]
   have pure_ {α : Type} (x : α) : lift x = ok x := rfl
   have both := And.intro (And.intro sub wrap) @pure_
   unfold walk.records_loop.body
@@ -157,6 +154,29 @@ theorem round {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next at_ 
       cases empty_ : found.empty_target <;> cases lld <;> cases header <;>
         simp only [code,bind_ok,uncurry_apply_pair,Bool.false_eq_true,ite_true,ite_false] <;>
         refine ⟨_,_,_,by simp; exact ⟨rfl,rfl⟩,by simpa using is,?_,held⟩ <;> exact ⟨rfl,rfl,rfl⟩
+
+/-- One FDE of the CIE at the start of the section. -/
+theorem round {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next at_ : Std.Usize} {k : Bool}
+    {live live' : bald_eh_frame_runs.live.Last} (read : walk.step e = ok (.Ok (some s),e')) (names : s.id.val = s.start.val+4)
+    (order : s.start.val+8 ≤ s.end.val) (small : s.end.val < 2^32-16)
+    (rows : bald_eh_frame_runs.relocs.inside inst.bald_eh_frame_runsrelocsOffsetsInst input row s.start s.end = ok next)
+    (fetch : inst.prefetch input next = ok ()) (verdict : Verdict inst input data fmt p c shown s.start row next live k live')
+    (seen : Takes watch ctx shown Held) {n : Nat} (few : n < 4294967295)
+    (o : O) (held : Held n o) (found : Found) (out : alloc.vec.Vec Rec) (keys : alloc.vec.Vec K) (table : std.collections.hash.map.HashMap Std.U32 RecordIndex)
+    (near : bald_eh_frame_runs.cies.Near CachedCie) (first : near.first = some (0#u32,c)) (dropped : Bool)
+    (room : out.val.length < 4294967295) :
+    ∃ o' found' out', walk.records_loop.body inst watch input ctx fmt.elf32 fmt.big_endian fmt.first_global p.lld p.pic p.header p.implied
+        data o found at_ out keys table near row live dropped e =
+          ok (cont (o',found',s.end,out',keys,table,near,next,live',dropped || !k,e')) ∧
+      out'.val = out.val ++ (if k then [record s.start s.end c.key c.encoding .Fde] else []) ∧ Same found found' ∧ Held (n + if k then 1 else 0) o' := by
+  have start := (thin (v := s.start) (by omega)).2
+  have id := (thin64 (v := s.id) (by omega)).2
+  have back : core.convert.num.TryFromU32U64.try_from 0#u64 = ok (.Ok 0#u32) := by
+    obtain ⟨a,b⟩ := thin64 (v := 0#u64) (by simp)
+    rw [a]; rfl
+  refine round_at read ⟨by omega,by omega⟩ order small rows fetch verdict seen few o held found out keys table near (own _ _ (by omega)) back ?_ dropped room
+  unfold walk.cie_at bald_eh_frame_runs.cies.Near.find
+  rw [first]; simp only [uncurry_apply_pair,ite_true]
 
 open FrameGather (isFde)
 

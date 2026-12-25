@@ -280,3 +280,33 @@ fn unsupported_forms_are_refused_by_name() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("--gdb-index"), "{err}");
 }
+
+/// `_GLOBAL_OFFSET_TABLE_[0]` holds `_DYNAMIC`, with and without a PLT, as
+/// GNU ld writes it and uClibc-ng's loader reads it.
+#[test]
+fn the_got_starts_with_the_dynamic_section() {
+    let Some(t) = setup() else {
+        return;
+    };
+    t.write(
+        "main.c",
+        "#include <stdio.h>\nunsigned got0(void);\nint main(void) { printf(\"%x\\n\", got0()); return 0; }\n",
+    );
+    for (name, call) in [("plain", ""), ("plt", "\tbsr.l puts@PLTPC\n")] {
+        t.write(
+            "got0.s",
+            &format!(
+                "\t.text\n\t.globl got0\ngot0:\n\tlea (_GLOBAL_OFFSET_TABLE_@GOTPC,%pc),%a1\n\tmove.l (%a1),%d0\n\trts\n\
+                 {call}\tmove.l v@GOT(%a1),%d0\n\t.data\n\t.globl v\n\t.hidden v\nv:\t.long 1\n"
+            ),
+        );
+        t.tool("as", &["got0.s", "-o", "got0.o"]);
+        for personality in ["ld.bfd", "ld.lld"] {
+            let library = format!("lib{name}.so");
+            t.bald_ok(&["--flavor", personality, "-shared", "got0.o", "-o", &library]);
+            let (dynamic, _) = t.section(&library, ".dynamic").unwrap();
+            t.cc(&["-O2", "main.c", &library, "-o", name]);
+            t.expect(name, &format!("{dynamic:x}\n"));
+        }
+    }
+}

@@ -1,9 +1,9 @@
 //! Options about warnings and exports, for the driver that follows GNU ld. The
 //! parser passes on what they ask for after the words that `bald-args-plain` reads.
 use crate::hint::Hint;
-use crate::number::number;
 use bald_args_exports::{Definition, Export, Source};
 use bald_args_state::{CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, OptimizationState};
+use bald_args_words::number::number;
 
 pub enum Request {
     /// Show no warnings, and link in spite of undefined names.

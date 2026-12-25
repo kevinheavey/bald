@@ -508,6 +508,21 @@ def longName (arg : String) : Option String :=
     else if misread.contains name then some arg
     else if (nullary name).isSome || (valued name).isSome then some raw else none
 
+/-- GNU ld's long names that start with a letter which also is a short option with an argument. -/
+def abbreviated : List String :=
+  ["Tbss","Tdata","Tldata-segment","Trodata-segment","Ttext","Ttext-segment","build-id","eh-frame-hdr",
+   "embedded-relocs","emit-relocs","enable-linker-version","enable-new-dtags","enable-non-contiguous-regions",
+   "enable-non-contiguous-regions-warnings","end-group","entry","error-execstack","error-handling-script",
+   "error-rwx-segments","error-unresolved-symbols","exclude-libs","export-dynamic","export-dynamic-symbol",
+   "export-dynamic-symbol-list","fatal-warnings","filter","fini","fix-cortex-a53-835769",
+   "fix-cortex-a53-843419","flto","flto-partition","force-exe-suffix","force-group-allocation","format",
+   "fuse-ld","hash-size","hash-style","help","map-whole-files","max-cache-size","mri-script","undefined",
+   "undefined-version","unique","unresolved-symbols"]
+
+/-- GNU ld takes `-eh` for `--eh-frame-hdr`, not for the entry `h`. A shorter form of several names is an error. -/
+def abbreviates (arg : String) : Bool :=
+  (arg.toList[1]?).any ("euhmTfb".toList.contains ·) && abbreviated.any (·.startsWith (cut (arg.drop 1).toString).1)
+
 def apply (s : State) (name : String) (f : State → ResultOf State) : ResultOf State := do
   f (s.link fun j => {j with given := j.given ++ ["--" ++ name]})
 
@@ -541,6 +556,7 @@ def parse (s : State) : List String → ResultOf State
     if arg.startsWith "-O" then return ← parse s rest
     let some name := (arg.toList[1]?).bind (short.lookup ·) | invalid s!"unknown option {arg}"
     let some f := valued name | invalid s!"unknown option {arg}"
+    if arg.length > 2 && abbreviates arg then invalid s!"{arg} can stand for a longer option"
     if arg.length > 2 then return ← parse (← apply s name (f · (arg.drop 2).toString)) rest
     let value::tail := rest | invalid s!"missing argument to {arg}"
     parse (← apply s name (f · value)) tail

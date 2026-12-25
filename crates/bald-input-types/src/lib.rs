@@ -99,6 +99,26 @@ impl InputSymbolId {
     }
 }
 
+/// `--exclude-libs`: the archives, and the names LTO took from them.
+#[derive(Clone, Copy)]
+pub struct ExcludedLibraries<'a> {
+    pub libraries: &'a [String],
+    pub lto: Option<&'a rustc_hash::FxHashSet<Vec<u8>>>,
+    pub lld: bool,
+}
+
+impl ExcludedLibraries<'_> {
+    /// Whether they hide `name`, which `definition` defines in a file.
+    pub fn hide(&self, name: &[u8], definition: Option<InputSymbolId>, files: &[FileRef<'_>]) -> bool {
+        self.lto.is_some_and(|names| names.contains(name))
+            || definition.is_some_and(|symbol| {
+                let file = files[symbol.file.index()];
+                let archive = file.origin.archive_name_len();
+                bald_input_origin::archive_member_is_excluded(file.name, archive, self.libraries, self.lld)
+            })
+    }
+}
+
 const _: [(); std::mem::size_of::<(u32, u32)>()] = [(); std::mem::size_of::<InputSymbolId>()];
 
 #[repr(C)]

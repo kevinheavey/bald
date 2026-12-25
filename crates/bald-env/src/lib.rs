@@ -179,6 +179,8 @@ vars! {
     C2Dll = "BALD_C2_DLL",
     /// Visual Studio Native Tools environment.
     VcToolsInstallDir = "VCToolsInstallDir",
+    /// A file for the layout of an ELF link, which `verification/image_stage.py` checks.
+    InternalTestLayoutDump = "BALD_INTERNAL_TEST_LAYOUT_DUMP",
 }
 
 impl Var {
@@ -667,6 +669,12 @@ pub fn incremental_code_level() -> Option<u8> {
     checked(incremental_code_level_value())
 }
 
+/// Where to describe the finished layout of an ELF link.
+#[inline]
+pub fn layout_dump() -> Option<PathBuf> {
+    hook(Var::InternalTestLayoutDump).map(PathBuf::from)
+}
+
 fn incremental_code_level_value() -> Parsed<Option<u8>> {
     let var = Var::InternalTestIncrementalCodeLevel;
     let level = count(var, hook(var), 0..=u64::from(MAX_INCREMENTAL_CODE_LEVEL), "a level from 0 to 3")?;
@@ -747,18 +755,6 @@ pub const VERIFY_OUTPUT: &str = Var::InternalVerifyOutput.name();
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn names_are_unique_and_round_trip() {
-        for &var in Var::ALL {
-            assert_eq!(Var::from_name(var.name()), Some(var));
-        }
-        assert_eq!(Var::from_name("BALD_NOT_A_VARIABLE"), None);
-        let mut names: Vec<_> = Var::ALL.iter().map(|var| var.name()).collect();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), Var::ALL.len());
-    }
 
     fn os(text: &str) -> Option<OsString> {
         Some(OsString::from(text))

@@ -560,7 +560,7 @@ theorem options {files : Files} {args raw words : List String}
     ∃ b' last, ReadAll rust s₀ w₀ b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
       Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
       Path b'.common.args.output s.job.output ∧ s.job.sysroot = root b' ∧ s.job.searchDirs = searched b' s.job.dirs ∧
-      s.job.wanted = wanted b' := by
+      s.job.wanted = wanted b' ∧ s.job.systemDirs = !b'.common.information.no_standard_libraries := by
   have steps : (interpret args : Snapshot State).run files =
       ((CoreLink.Command.expand .gnu 16 args : Snapshot _).run files >>= fun w =>
         (CoreLink.Disk.lift (parse defaults w >>= State.finish) : Snapshot State).run files >>= fun s =>
@@ -588,7 +588,7 @@ theorem options {files : Files} {args raw words : List String}
     unfold Job.wanted BaldStageCommand.wanted
     rw [h.more.machine]
   refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output,by rw [same]; exact root_same h.more.root,?_,
-    by rw [same]; exact wanted⟩
+    by rw [same]; exact wanted,by rw [same]; simp [h.more.standard]⟩
   rotate_left
   · rw [same]
     unfold Job.searchDirs Job.wanted searched BaldStageCommand.wanted

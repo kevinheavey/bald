@@ -180,16 +180,24 @@ the command-line arguments, including when a response file selects MSVC.
 Pass `/lldignoreenv` directly on the command line to skip these defaults and
 the `LIB` search path.
 
-Links with debug information are incremental by default, except AMDGPU
-device links and optimized links: those given `-O1` or above, as rustc gives
-release builds, or LTO, and those that GCC runs with `-O1` or above on its own
-command line, as CMake's `RelWithDebInfo` does.
+Bald links incrementally by default when a program has debug information and
+the linker has not been asked to optimize. For anything you ship, pass
+`--no-incremental`: outputs with room for patches are larger, and tools that
+rewrite debug information, such as `dwz`, reject an ELF file that has been
+patched. `strip` cannot take the room out of a MinGW program.
+
+Asking the linker to optimize means `-Wl,-O1` or above, or LTO. rustc passes
+`-O1` at `opt-level` 2 and 3, so Cargo's release builds count. The compiler's
+own `-O2` does not: with `-O2 -g` (CMake's `RelWithDebInfo`) an ELF program is
+linked incrementally. AMDGPU device links never are by default.
+
 Other links are only patched for edits that keep the size of the changed code.
 [What builds get by default](clanker-docs/default-incremental-builds.md) lists
-this by build system. To choose, pass `--incremental` or
-`--no-incremental`. `--stats` tells why a link ran in full.
-Bald patches its last output, so a build that deletes the output before each
-link, as Automake, libtool and Bazel do, always links in full. With `--cache=0`, Bald reuses nothing from earlier
+this by build system. `--incremental` asks for it anywhere, and `--stats` tells
+why a link ran in full.
+Bald patches its last output. For a build that deletes the output before each
+link, as Automake and libtool do, it [keeps a copy](clanker-docs/deleted-outputs.md);
+Bazel's always link in full. With `--cache=0`, Bald reuses nothing from earlier
 links, not even the output of an unchanged one. Unless asked for with
 `--incremental`, a link's cache is first written on its output's second
 link. The cache goes in your cache directory (`~/.cache/bald/links`, or
@@ -198,9 +206,6 @@ beside the output when the output is in a directory marked as a cache, such
 as Cargo's `target/`. See the
 [incremental linking settings](clanker-docs/compatibility.md#incremental-layout)
 for details.
-Use `--no-incremental` for programs you package: tools that rewrite debug
-information, such as `dwz`, reject an ELF file that an incremental link has
-patched, and `strip` cannot take the room for patches out of a MinGW program.
 
 An explicit command-line setting takes precedence over its environment
 default when linking.

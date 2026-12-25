@@ -1,7 +1,7 @@
 import ShortObject
 import SystemLinkOriginInput
 
-/-! The short description reads objects as the reference does. If `ObjectFile.decode` accepts a file for x86-64,
+/-! The short description reads objects as the Lean linker does. If `ObjectFile.decode` accepts a file for x86-64,
 `readObject` finds the same sections, symbols, relocations and groups in it. -/
 namespace Short
 open Relr.Elf (Format)
@@ -84,7 +84,7 @@ theorem text_small {b : ByteArray} : ∀ (n p : Nat), ∀ c ∈ textIn b n p, c 
       · exact byte_small _ _
       · exact text_small n (p+1) c h
 
-/-- A name that the reference has read is the text at its place. -/
+/-- A name that the Lean linker has read is the text at its place. -/
 theorem nameAt_letters {b : ByteArray} {s : Relr.Elf.Objects.Section} {i : Nat} {cs : List Nat}
     (ok : Relr.Elf.Objects.nameAt b s i = .ok cs) : letters (ofLetters cs) = text b (s.start+i) := by
   have := stringAt_text ok
@@ -118,14 +118,14 @@ theorem array_mapM_ok {f : α → CoreLink.Result β} {xs : Array α} {ys : Arra
     obtain ⟨len,each⟩ := mapM_ok h
     exact ⟨by simpa using len,fun i x hx => by simpa using each i x (by simpa using hx)⟩
 
-/-! ## The file as the reference reads it -/
+/-! ## The file as the Lean linker reads it -/
 
 theorem x86_format : SystemLink.Machine.format .x86 = {} := rfl
 
-/-- A row of the reference's section table. -/
+/-- A row of the Lean linker's section table. -/
 def row (b : ByteArray) (i : Nat) : Relr.Elf.Objects.Section := Format.readSection {} b i (num b 40 8+i*64)
 
-/-- A symbol of the reference, for the row `i` of the table `st`, with names in `strings`. -/
+/-- A symbol of the Lean linker, for the row `i` of the table `st`, with names in `strings`. -/
 structure Rows (b : ByteArray) (n : Nat) (st strings : Relr.Elf.Objects.Section) (wide : Option Relr.Elf.Objects.Section)
     (i : Nat) (y : Relr.Elf.Objects.Symbol) : Prop where
   name : Relr.Elf.Objects.nameAt b strings (num b (st.start+24*i) 4) = .ok y.name
@@ -298,7 +298,7 @@ theorem ours_section {b : ByteArray} {i : Nat} (h : i < (readSections b).size) :
   obtain ⟨a1,a2,a3,a4,a5,a6,a7⟩ := fields
   rw [a1,a2,a3,a4,a5,a6,a7]
 
-/-- A section of the reference and one of the short description are the same. Memory comes only to loaded ones. -/
+/-- A section of the Lean linker and one of the short description are the same. Memory comes only to loaded ones. -/
 structure SameSection (b : ByteArray) (i : Nat) (s : Section) (c : SystemLink.Contribution) : Prop where
   index : c.index = i
   name : letters c.name = s.name
@@ -380,7 +380,7 @@ theorem section_same {b : ByteArray} {f : FileInfo} (t : Tables b f) {tables : S
     · rw [dead] at h; cases h
     · rw [dead] at h; cases h
 
-/-- The symbol table that the short description finds is the one of the reference. -/
+/-- The symbol table that the short description finds is the one of the Lean linker. -/
 theorem ours_tables {b : ByteArray} {f : FileInfo} (t : Tables b f) (kind : Nat) :
     ((readSections b).toList.find? (·.kind == kind)).map (fun s => (s.offset,s.size,s.link)) =
       (f.sections.filter (·.kind == kind))[0]?.map (fun s => (s.start,s.size,s.link)) := by
@@ -404,7 +404,7 @@ theorem ours_tables {b : ByteArray} {f : FileInfo} (t : Tables b f) (kind : Nat)
   rw [each] at a
   rw [← a,c,← Array.getElem?_toList,Array.toList_filter,← List.head?_eq_getElem?,List.head?_filter]
 
-/-- A symbol as the reference reads it from the table, and the same of the short description. -/
+/-- A symbol as the Lean linker reads it from the table, and the same of the short description. -/
 structure SameRow (s : Symbol) (y : Relr.Elf.Objects.Symbol) : Prop where
   name : s.name = y.name
   bind : s.bind = y.binding

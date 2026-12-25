@@ -505,8 +505,11 @@ DASHES = [
     ("-gc-sections", True), ("-export-dynamic", True), ("-orphan-handling=place", True), ("-orphan-handling place", True),
     ("-version-script=versions -shared", True), ("-version-script versions -shared", True), ("-defsym=a=1", True),
     ("-format default", False), ("-format=default", False), ("-architecture default", False), ("-map-whole-files", False),
+    ("-e_start", True), ("-u_start", True), ("-melf_x86_64", True), ("-hx.so -shared", True), ("-hash-style=gnu -shared", True),
     ("-export-dynamic-symbol=a", None), ("-export-dynamic-symbol-list=versions", None), ("-undefined-version", None),
 ]
+# GNU ld completes the first three to a long name, and refuses the others because they could be several.
+SHORTENED = ["-eh", "-embed", "-undef x", "-un", "-ex", "-hash"]
 
 
 def dashes(bench):
@@ -517,6 +520,9 @@ def dashes(bench):
     run("as", "dashes/start.s", "-o", "dashes/start.o")
     renamed = where.resolve()/"ld.bfd"
     renamed.symlink_to(bench.linkers["bald"])
+    for options in SHORTENED:
+        p = subprocess.run([bench.linkers["reference"], "start.o", *options.split(), "-o", "out"], text=True, capture_output=True, timeout=30, cwd=where)
+        require(p.returncode != 0 and "can stand for a longer option" in p.stdout+p.stderr, (options, p.stdout+p.stderr))
     for who in (bench.linkers["reference"], bench.linkers["gnu"], renamed):
         for options, allowed in DASHES:
             p = subprocess.run([who, "start.o", *options.split(), "-o", "out"], text=True, capture_output=True, timeout=30, cwd=where)

@@ -1,7 +1,7 @@
 //! Orphan diagnostics include backend-created sections.
 #![forbid(unsafe_code)]
 use bald_args_elf::OrphanHandling;
-use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHT_REL, SHT_RELA};
+use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHT_REL, SHT_RELA, SHT_RISCV_ATTRIBUTES};
 use bald_error::implementation::message;
 use bald_layout_merge_types::OutputSection;
 use bald_script_claim::Claim;
@@ -69,7 +69,9 @@ fn report_with(
             if opts.lld && o.flags & SHF_ALLOC == 0 && matches!(o.sh_type, SHT_REL | SHT_RELA) {
                 return false;
             }
-            fed.get(*i).copied().unwrap_or(false) || o.size != 0 && (opts.lld || o.flags & SHF_ALLOC != 0)
+            // The inputs' attributes are merged, not fed: `.ARM.attributes` too.
+            fed.get(*i).copied().unwrap_or(false)
+                || o.size != 0 && (opts.lld || o.flags & SHF_ALLOC != 0 || o.sh_type == SHT_RISCV_ATTRIBUTES)
         })
         .map(|(_, o)| o.name.as_ref())
         .collect();

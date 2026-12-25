@@ -24,6 +24,8 @@ pub struct OrderOptions<'a> {
     pub section_start: &'a [(String, u64)],
     pub orphan_diagnostics: bald_layout_orphan_diagnostics::Options,
     pub arch: Arch,
+    /// GNU ld's `armelf`.
+    pub bare_arm: bool,
     pub magic: Magic,
     pub page_size: u64,
     pub lld: bool,
@@ -79,6 +81,11 @@ pub fn order_sections(
             .unwrap_or_else(|| section_rank(&osec.name, osec.flags, osec.sh_type)) as u16;
         if !opts.lld && default_script && opts.arch.is_ppc64() && osec.name.as_ref() == b".got" {
             osec.align = osec.align.max(256);
+        }
+        // `.persistent : ALIGN(32 / 8)` comes before `__bss_start__`, from
+        // which startup code clears whole words.
+        if !opts.lld && default_script && opts.bare_arm && osec.name.as_ref() == b".bss" && osec.size != 0 {
+            osec.align = osec.align.max(4);
         }
         if !opts.lld
             && script.is_none()

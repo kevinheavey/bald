@@ -50,11 +50,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             ));
         }
         "--disable-multiple-abs-defs" => {}
-        "--warn-section-align" => diagnostics
-            .warn(format_args!("--warn-section-align is ignored: bald does not report sections moved for alignment")),
-        "--traditional-format" => diagnostics.warn(format_args!(
-            "--traditional-format is ignored: bald writes its usual .eh_frame_hdr and merged tables"
-        )),
+        "--warn-section-align" => diagnostics.warn(format_args!("{}", bald_args_tables::hint::SECTION_ALIGN)),
+        "--traditional-format" => diagnostics.warn(format_args!("{}", bald_args_tables::hint::TRADITIONAL_FORMAT)),
         "--warn-multiple-gp" | "--warn-alternate-em" => {}
         "--target-help" => return Ok(ParseAction::Print(PrintRequest::TargetHelp)),
         "--verbose" => linking.verbose = true,

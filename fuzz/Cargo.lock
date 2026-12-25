@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-gnu-defaults"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "bald-args-spelling",
  "bald-elf-types",
@@ -734,6 +734,7 @@ dependencies = [
  "bald-args-tables",
  "bald-args-threads",
  "bald-args-values",
+ "bald-args-words",
  "bald-native-argv",
 ]
 
@@ -892,6 +893,7 @@ dependencies = [
  "bald-args-targets",
  "bald-args-unresolved",
  "bald-args-values",
+ "bald-args-words",
  "bald-args-z-loader",
  "bald-args-z-switches",
  "bald-call-graph-types",
@@ -951,6 +953,10 @@ dependencies = [
  "bald-lto-control",
  "twox-hash",
 ]
+
+[[package]]
+name = "bald-args-words"
+version = "1.0.0"
 
 [[package]]
 name = "bald-args-z-loader"
@@ -1383,7 +1389,7 @@ dependencies = [
 
 [[package]]
 name = "bald-debug-probe"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -2233,7 +2239,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gcc-options"
-version = "1.0.0"
+version = "2.0.0"
 
 [[package]]
 name = "bald-global-name"
@@ -2822,6 +2828,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-input-library-script"
+version = "1.0.0"
+dependencies = [
+ "bald-library-script",
+ "bald-script-types",
+]
+
+[[package]]
 name = "bald-input-load"
 version = "15.0.0"
 dependencies = [
@@ -3124,7 +3138,7 @@ dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-error-core",
- "bald-library-script",
+ "bald-input-library-script",
  "bald-memory-advice",
  "bald-script-expr",
  "bald-script-linker-made",
@@ -4215,7 +4229,6 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-special-output",
- "memmap2",
 ]
 
 [[package]]

@@ -223,6 +223,8 @@ pub fn configure_plt_relocations(
 /// Reserve the loader's GOT/PLT words without call entries. `loader_fills`:
 /// DT_JMPREL exists for IRELATIVE records alone, and glibc then reads
 /// DT_PLTGOT, and on LoongArch and RISC-V writes the words it names.
+/// uClibc-ng's SH-4 loader, an image without a PLT, finds `_DYNAMIC` in the
+/// first word.
 #[cold]
 pub fn configure_reserved_got_plt(
     outsecs: &mut OutSecs,
@@ -231,7 +233,7 @@ pub fn configure_reserved_got_plt(
     loader_fills: bool,
     script: Option<&bald_script_sections::Sections>,
 ) -> Option<OutputSectionId> {
-    if !(arch.is_x86_family() || gnu && arch.is_aarch64() || loader_fills)
+    if !(arch.is_x86_family() || arch.is_sh4() || gnu && arch.is_aarch64() || loader_fills)
         || script.is_some_and(|script| {
             matches!(
                 script.place(script.linker_file(), b".got.plt", SHF_ALLOC | SHF_WRITE),

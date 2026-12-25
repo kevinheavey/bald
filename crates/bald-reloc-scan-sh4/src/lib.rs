@@ -93,11 +93,10 @@ impl RelocScan for Sh4 {
             R_SH_TLS_LDO_32 => s.module_tls_offset(|| rtype_name(rtype))?,
             // Relative to the GOT or the PC, both of which move with a PIC
             // image: an absolute symbol is out of their reach there, and a
-            // preemptible one out of a shared library's. Mold refuses REL32
-            // against either kind of data (GNU ld writes a text relocation);
-            // the GOT-relative form fails the same way, and lld refuses
-            // both on the targets it has. An executable gets a canonical
-            // PLT or a copy for an import.
+            // preemptible one out of a shared library's GOT-relative field.
+            // A word relative to the PC is left to the loader there, as in
+            // GNU ld: uClibc-ng's libc has some (mold refuses them). An
+            // executable gets a canonical PLT or a copy for an import.
             R_SH_REL32 | R_SH_GOTOFF => {
                 // A PIE's PIC PLT requires its caller's r12. It cannot be
                 // a process-wide function address: a callback from a DSO
@@ -105,9 +104,9 @@ impl RelocScan for Sh4 {
                 // to the loader instead, including its in-place addend.
                 if rtype == R_SH_REL32
                     && self.pic
-                    && !shared
                     && let Some(global) = s.interposable()
-                    && (dynamic_pc32(s.cx.common.resolution, global)
+                    && (shared
+                        || dynamic_pc32(s.cx.common.resolution, global)
                         || !s.cx.common.lld && s.flags() & GF_UNDEFINED_WEAK != 0)
                 {
                     out.loader_word(s, global);

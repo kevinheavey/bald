@@ -61,7 +61,7 @@ def RealizesRuntime (r : Request) (named : List Nat) (index : Bool) (b : ByteArr
 /-- The reference takes these options too, but Bald does not, or it checks
 the values that the reference ignores. Equivalence says nothing about them. -/
 def unshared : List String :=
-  (inertValue.filter (!["plugin"].contains ·) ++
+  (inertValue.filter (!["plugin","plugin-opt"].contains ·) ++
    ["no-pie-warning","no-stats","sort_common","w","detect-odr-violations","V","g",
     "enable-non-contiguous-regions-warnings","full-shutdown","call-graph-profile-sort",
     "bp-compression-sort-startup-functions","no-lto-","lto-validate-all-vtables-have-type-infos",
@@ -72,7 +72,9 @@ def unshared : List String :=
     "static-pie","no-pic-executable","no-fix-cortex-a53-843419","check-dynamic-relocations",
     "no-check-dynamic-relocations","no-apply-dynamic-relocs",
     "package-metadata","Ttext","Tdata","Tbss","section-start","nmagic","omagic","error-execstack","error-rwx-segments",
-    "trace","trace-symbol","cref","print-gc-sections","print-memory-usage"]).map ("--" ++ ·) ++
+    "trace","trace-symbol","cref","print-gc-sections","print-memory-usage",
+    -- It keeps sections that the reference removes.
+    "gc-keep-exported"]).map ("--" ++ ·) ++
   -- Read-only data is then executable too, which the reference doesn't do yet.
   ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)
@@ -80,6 +82,11 @@ def unshared : List String :=
 /-- The reference ignores every word that starts with -O. -/
 def levels (words : List String) : Prop :=
   ∀ w ∈ words, w.startsWith "-O" → (w.drop 2).toString.toNat?.isSome
+
+/-- GCC passes options for its own LTO plugin. They start with a dash or name a file, and no linker looks at them without
+such an object. Bald checks the ones that LLVM's plugin has, such as `jobs=2`, and the reference does not. -/
+def plugins (words : List String) : Prop := ∀ w ∈ words, w.startsWith "-plugin-opt" ∨ w.startsWith "--plugin-opt" →
+  w.startsWith "-plugin-opt=-" ∨ w.startsWith "-plugin-opt=/"
 
 /-- Only GNU ld defines __etext. -/
 def etext : Nat := key (LinkReserved.ascii "__etext")
@@ -204,7 +211,7 @@ build ID. With --icf each linker chooses which functions share their code,
 so the claim leaves it out. -/
 inductive Asks (files : Files) (args : List String) : Demand → Prop
   | intro {words s src script p r mode} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words →
-      levels words → (interpret args : Snapshot State).run files = .ok s →
+      levels words → plugins words → (interpret args : Snapshot State).run files = .ok s →
       (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
       (s.job.read : Snapshot _).run files = .ok (src,script) → Flat src.files →
       (s.job.prepare : Snapshot Planned).run files = .ok p →
@@ -366,7 +373,7 @@ private theorem link_steps (files : Files) (args : List String) :
 theorem reference_link {files args d b} (asks : Asks files args d)
     (ok : reference files args = some b) :
     ∃ own, LinkDelta.Frontend.fresh (.regular d.request d.mode) = .ok own ∧ LinkFinish.Extends own b := by
-  obtain @⟨words,s,_,_,p,r,mode,_,_,read,_,_,_,_,planned,static,_,_⟩ := asks
+  obtain @⟨words,s,_,_,p,r,mode,_,_,_,read,_,_,_,_,planned,static,_,_⟩ := asks
   have built : ∃ x, p.build fixedBytes = .ok x ∧ x.file = b := by
     unfold reference at ok
     rw [link_steps,read] at ok

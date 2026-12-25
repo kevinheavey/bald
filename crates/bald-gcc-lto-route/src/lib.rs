@@ -10,6 +10,8 @@ const CPU_SET_CAPACITY: usize = nix::sched::CpuSet::count();
 const LTO_WRAPPER_NAME: &str = "lto-wrapper";
 const MAKE_ROUTE_ENV: &str = bald_env::Var::InternalGccMakeRoute.name();
 const LTRANS_ROUTE_NAME: &str = "ltrans-route";
+#[cfg(unix)]
+const DIAGNOSTICS_NAME: &str = "diagnostics";
 
 /// Limit concurrent memory-heavy LTRANS workers without changing GCC's
 /// partition sizes or optimization parameters. Explicit compiler choices win.
@@ -76,6 +78,17 @@ pub struct GccLtoWrapper {
     /// The `-flto-incremental` cache bald chose, whose partition objects
     /// the proxy hands GCC's plugin as links (see `use_incremental_cache`).
     incremental_cache: Option<PathBuf>,
+}
+
+/// `text` without GCC's `ESC [ ... m` and `ESC [ ... K` sequences.
+#[cfg(unix)]
+fn without_colors(text: &str) -> String {
+    let mut parts = text.split("\x1b[");
+    let mut plain = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        plain.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit() || c == ';').get(1..).unwrap_or_default());
+    }
+    plain
 }
 
 impl GccLtoWrapper {
@@ -152,6 +165,14 @@ impl GccLtoWrapper {
     #[cfg(unix)]
     pub fn real_wrapper(&self) -> &Path {
         &self.real_wrapper
+    }
+
+    /// What the compilers printed, such as a warning about types that differ
+    /// between two files, without the colors a terminal got.
+    #[cfg(unix)]
+    pub fn printed(&self) -> Option<String> {
+        let text = std::fs::read(self.directory.join(DIAGNOSTICS_NAME)).ok().filter(|text| !text.is_empty())?;
+        Some(without_colors(&String::from_utf8_lossy(&text)))
     }
 
     pub fn collect_gcc_options(&self) -> Option<&str> {
@@ -241,8 +262,15 @@ impl GccLtoWrapper {
             assign(&mut script, MAKE_ROUTE_ENV, self.directory.join(LTRANS_ROUTE_NAME).as_os_str());
             assign(&mut script, "MAKE", self.bald_executable.as_os_str());
         }
-        // With bald's GCC cache the output list is rewritten, so no exec.
-        script.extend_from_slice(if self.incremental_cache.is_some() { b"out=$(" } else { b"exec " });
+        // What the compilers print goes through a file for `printed`, so only
+        // this script can tell that it ends at a terminal.
+        if self.collect_gcc_options.is_some() {
+            script.extend_from_slice(b"if [ -t 2 ] && [ \"${TERM:-dumb}\" != dumb ]; then\n  COLLECT_GCC_OPTIONS=\"'-fdiagnostics-color=always' $COLLECT_GCC_OPTIONS\"\nfi\n");
+        }
+        // With bald's GCC cache the output list is rewritten.
+        if self.incremental_cache.is_some() {
+            script.extend_from_slice(b"out=$(");
+        }
         // The compilers belong on every CPU bald was given, not on the
         // performance cores bald keeps for its own workers.
         #[cfg(target_os = "linux")]
@@ -254,9 +282,17 @@ impl GccLtoWrapper {
             script.push(b' ');
         }
         quoted(&mut script, self.real_wrapper.as_os_str());
-        script.extend_from_slice(b" \"$@\"");
+        script.extend_from_slice(b" \"$@\" 2>");
+        let diagnostics = self.directory.join(DIAGNOSTICS_NAME);
+        quoted(&mut script, diagnostics.as_os_str());
+        if self.incremental_cache.is_some() {
+            script.push(b')');
+        }
+        script.extend_from_slice(b"\nstatus=$?\ncat ");
+        quoted(&mut script, diagnostics.as_os_str());
+        script.extend_from_slice(b" >&2\n[ $status = 0 ] || exit $status");
         if let Some(cache) = &self.incremental_cache {
-            script.extend_from_slice(b") || exit $?\n[ -n \"$out\" ] || exit 0\nmkdir -p ");
+            script.extend_from_slice(b"\n[ -n \"$out\" ] || exit 0\nmkdir -p ");
             quoted(&mut script, cache.join(".bald-links").as_os_str());
             script.extend_from_slice(
                 b" || exit 1\nn=0\nprintf '%s\\n' \"$out\" | while IFS= read -r object; do\n  case $object in\n    ",
@@ -795,6 +831,28 @@ mod tests {
         assert!(environment.lines().any(|line| line == format!("GLIBC_TUNABLES={tunables}")));
         drop(wrapper);
         assert!(!directory.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_the_compilers_print_is_kept_without_its_colors() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let real = std::env::temp_dir().join(format!("bald-gcc-printed-test-{}", std::process::id()));
+        let script = "#!/bin/sh\nprintf '\\033[01;35m\\033[Kwarning: \\033[m\\033[K[x] a\\n' >&2\necho a.o\nexit $1\n";
+        std::fs::write(&real, script).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let wrapper = GccLtoWrapper::create(&real).unwrap();
+        assert_eq!(wrapper.printed(), None);
+        for status in [0, 3] {
+            let output = run_written(wrapper.plugin_path(), |command| {
+                command.arg(status.to_string());
+            });
+            assert_eq!(output.status.code(), Some(status));
+            assert_eq!(output.stdout, b"a.o\n");
+            assert_eq!(output.stderr, b"\x1b[01;35m\x1b[Kwarning: \x1b[m\x1b[K[x] a\n");
+            assert_eq!(wrapper.printed().as_deref(), Some("warning: [x] a\n"));
+        }
+        std::fs::remove_file(&real).unwrap();
     }
 
     #[cfg(unix)]

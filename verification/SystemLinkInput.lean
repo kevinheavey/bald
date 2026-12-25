@@ -313,6 +313,8 @@ private def versionDefs (number : ByteArray → Nat → Nat → Nat) (b : ByteAr
     let aux := p + number b (p+12) 4
     require (aux+8 ≤ s.start+s.size) "invalid version definitions"
     out := (number b (p+4) 2 % 0x8000,← text b strings (number b aux 4)) :: out
+    -- The last record ends the chain, whatever the count says.
+    if number b (p+16) 4 == 0 then break
     p := p + number b (p+16) 4
   return out
 
@@ -325,7 +327,9 @@ private def versionNeeds (number : ByteArray → Nat → Nat → Nat) (b : ByteA
     for _ in [:number b (p+2) 2] do
       require (q+16 ≤ s.start+s.size) "invalid version requirements"
       out := (number b (q+6) 2 % 0x8000,← text b strings (number b (q+8) 4)) :: out
+      if number b (q+12) 4 == 0 then break
       q := q + number b (q+12) 4
+    if number b (p+12) 4 == 0 then break
     p := p + number b (p+12) 4
   return out
 
@@ -339,6 +343,7 @@ a SONAME. DT_RUNPATH takes the place of DT_RPATH. -/
 def SharedFile.identity (m : Machine) (name : String) (b : ByteArray) (f : FileInfo) : Result (String × List String × Option String) := do
   let some dyn := f.sections.toList.find? (·.kind == 6) | throw "missing dynamic section"
   let some strings := f.sections[dyn.link]? | throw "missing dynamic strings"
+  require (dyn.start+dyn.size ≤ b.size) "truncated dynamic section"
   let tags := tags m b dyn
   require (tags.all fun t => t.1 != 0x6ffffffb || t.2 &&& 0x08000000 == 0) "expected a shared library, found an executable"
   let needed ← (tags.filter (·.1 == 1)).mapM fun t => text b strings t.2

@@ -67,20 +67,6 @@ theorem Library.copied (l : Library s g fn) : bald_reloc_scan.nocopy_object_word
   simp only [bald_reloc_scan.nocopy_object_word,l.function,barred,bind_ok,bind_tc_ok]
   cases s.cx.common.lld <;> cases s.cx.common.no_copy_reloc <;> cases fn <;> rfl
 
-/-- A distance in the code of a position-independent executable then becomes a relocation of the code. -/
-def textual (s : Full) (fn : Bool) : Bool := s.cx.common.pic && barred s fn && s.rtype.val == 2
-
-/-- GNU ld leaves a PC-relative field of writable data to the loader instead of copying the data that it names. -/
-def left (s : Full) (writes fn : Bool) : Bool := !s.cx.common.lld && writes && !fn && (s.rtype.val == 2 || s.rtype.val == 24)
-
-theorem Library.stays (l : Library s g fn) (sec : X86Section) : stays_pc_word s g sec = ok (left s sec.writable fn) := by
-  have b : (s.flags &&& DYNAMIC != 0#u8) = true := by simpa using l.bound
-  have two : (s.rtype = 2#u32) ↔ s.rtype.val = 2 := ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
-  have wide : (s.rtype = 24#u32) ↔ s.rtype.val = 24 := ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
-  simp only [stays_pc_word,l.shared,l.weak,l.function,dynamic_flag,b,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_true,left,
-    R_X86_64_PC64,R_X86_64_PC32,two,wide]
-  cases s.cx.common.lld <;> cases sec.writable <;> cases fn <;> by_cases x : s.rtype.val = 24 <;> by_cases y : s.rtype.val = 2 <;> simp [x,y]
-
 /-- How the scan sorts the types without a GOT slot, as the class table says for an executable (`ScanClasses`). -/
 def sort (t : Nat) : Nat := if t ∈ [1,10,11] then 6 else if t = 4 ∨ t = 31 then 3 else 1
 
@@ -97,9 +83,6 @@ def wants (writes : Bool) (t : Nat) : List ImportKind :=
 
 /-- The same if a copy may be barred: a word in read-only data becomes a relocation of the code too. -/
 def asks (bar writes : Bool) (t : Nat) : List ImportKind := if bar && !writes && t == 1 then [.AbsRef,.TextWord] else wants writes t
-
-/-- What a field that waits for the loader notes. -/
-def waiting (text : Bool) : List ImportKind := if text then [.AbsRef,.TextWord] else [.AbsRef]
 
 /-- The types that name an address outside thread-local storage and need no GOT slot. -/
 def addresses : List Nat := [1,2,4,10,11,12,13,14,15,24,25,26,29,31]
@@ -124,32 +107,6 @@ theorem Library.settled (l : Library s g fn) (k : Std.U8) (sec : X86Section) : s
   repeat' split
   all_goals first | rfl | simp_all
 
-theorem Library.kept (l : Library s g fn) (sec : X86Section) (a : Demands) (h : Honest a) (site : bald_input_types.SectionRelocationId)
-    (room : a.imports.val.length + 1 < Std.Usize.max) (space : a.absolute.val.length < Std.Usize.max) :
-    if textual s fn || left s sec.writable fn then ∃ b, kept_pc_word s g sec a site = ok (true,b) ∧ ∃ sites, sites.val = a.absolute.val ++ [site] ∧
-        Adds g (waiting (textual s fn)) {a with has_pc_relative_imports := true, absolute := sites} b
-    else kept_pc_word s g sec a site = ok (false,a) := by
-  have text : stays_text_word s g = ok (textual s fn) := by
-    have b : (s.flags &&& DYNAMIC != 0#u8) = true := by simpa using l.bound
-    have two : (s.rtype = 2#u32) ↔ s.rtype.val = 2 := ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
-    simp only [stays_text_word,l.shared,l.copied,dynamic_flag,b,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_true,textual,R_X86_64_PC32,two]
-    cases s.cx.common.pic <;> by_cases y : s.rtype.val = 2 <;> simp [y]
-  obtain ⟨sites,push,is⟩ := Straight.result (alloc.vec.Vec.push_spec a.absolute site (by scalar_tac))
-  obtain ⟨b,run,adds⟩ := import_adds {a with has_pc_relative_imports := true, absolute := sites} h (by simpa using (by omega : a.imports.val.length < Std.Usize.max)) g .AbsRef
-  have few : b.imports.val.length < Std.Usize.max := by have := adds.grown; simp only [List.length_singleton] at this; exact Nat.lt_of_le_of_lt this room
-  obtain ⟨c,run',adds'⟩ := import_adds b adds.honest few g .TextWord
-  simp only [kept_pc_word,text,l.stays,bind_ok,bind_tc_ok]
-  cases textual s fn
-  · simp only [Bool.false_or,Bool.false_eq_true,ite_false]
-    split
-    · refine ⟨b,?_,sites,by simpa using is,adds⟩
-      simp only [loader_site,push,run,bind_ok,bind_tc_ok]
-    · rfl
-  · simp only [Bool.true_or,ite_true]
-    refine ⟨c,?_,sites,by simpa using is,adds.trans adds'⟩
-    simp only [loader_site,push,run,run',bind_ok,bind_tc_ok]
-
-theorem textual_other {s : Full} {fn : Bool} (h : s.rtype.val ≠ 2) : textual s fn = false := by simp [textual,h]
 theorem asks_other {bar writes : Bool} {t : Nat} (h : t ≠ 1) : asks bar writes t = wants writes t := by simp [asks,h]
 
 /-- A 64-bit word in read-only data. -/
@@ -169,11 +126,8 @@ theorem Library.word (l : Library s g fn) (a : Demands) (h : Honest a) (room : a
 theorem library_need (options : bald_reloc_scan.X86ScanOptions) (plain : options.symbolic_ifuncs = none) (l : Library s g fn)
     (wide : s.cx.obj.elf32 = false) (c : Std.U8) (class_ : c.val / 16 % 8 = sort s.rtype.val) (type_ : s.rtype.val ∈ addresses)
     (sec : X86Section) (site : bald_input_types.SectionRelocationId) (a : Demands) (h : Honest a)
-    (room : a.imports.val.length + 1 < Std.Usize.max) (space : a.absolute.val.length < Std.Usize.max) :
-    ∃ b, import_need options c s g sec a site = ok (.Ok 0#usize,b) ∧
-      if textual s fn || left s sec.writable fn then ∃ sites, sites.val = a.absolute.val ++ [site] ∧
-        Adds g (waiting (textual s fn)) {a with has_pc_relative_imports := true, absolute := sites} b
-      else Adds g (asks (barred s fn) sec.writable s.rtype.val) a b := by
+    (room : a.imports.val.length + 1 < Std.Usize.max) :
+    ∃ b, import_need options c s g sec a site = ok (.Ok 0#usize,b) ∧ Adds g (asks (barred s fn) sec.writable s.rtype.val) a b := by
   obtain ⟨k,vk,sh,sh',mask⟩ := sort_byte c
   rw [class_] at vk
   have one (x) := import_adds a h (by omega) g x
@@ -188,13 +142,8 @@ theorem library_need (options : bald_reloc_scan.X86ScanOptions) (plain : options
   simp only [sh,sh',mask,l.settled,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
   by_cases word : s.rtype.val ∈ [1,10,11]
   · have ks : k = 6#u8 := UScalar.eq_of_val_eq (by rw [vk]; simp only [sort,word,ite_true]; rfl)
-    have no : left s sec.writable fn = false := by
-      simp only [List.mem_cons,List.not_mem_nil,or_false] at word
-      rcases word with w | w | w <;> simp [left,w]
     have other : ¬(s.rtype.val = 4 ∨ s.rtype.val = 31) := by simp only [List.mem_cons,List.not_mem_nil,or_false] at word; omega
-    have txt : textual s fn = false := textual_other (by simp only [List.mem_cons,List.not_mem_nil,or_false] at word; omega)
     subst ks
-    simp only [no,txt,Bool.or_self,Bool.false_eq_true,ite_false,ite_true]
     by_cases full : s.rtype.val = 1
     · have t : s.rtype = R_X86_64_64 := UScalar.eq_of_val_eq (by rw [full]; simp only [R_X86_64_64]; rfl)
       simp only [t,ite_true,l.weak,bind_ok,bind_tc_ok]
@@ -211,10 +160,9 @@ theorem library_need (options : bald_reloc_scan.X86ScanOptions) (plain : options
       simp only [t,wide,r,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]; rfl
   · by_cases call : s.rtype.val = 4 ∨ s.rtype.val = 31
     · have ks : k = 3#u8 := UScalar.eq_of_val_eq (by rw [vk]; simp only [sort,word,call,ite_true,ite_false]; rfl)
-      have no : left s sec.writable fn = false := by rcases call with w | w <;> simp [left,w]
       subst ks
       obtain ⟨d,r,x⟩ := one .PltCall
-      refine ⟨d,?_,by rw [asks_other (by omega),textual_other (by omega)]; simpa [no,wants,slot,thread,call] using x⟩
+      refine ⟨d,?_,by rw [asks_other (by omega)]; simpa [wants,slot,thread,call] using x⟩
       simp only [relaxable_flag,l.fixed,r,bind_ok,bind_tc_ok,ite_true]; rfl
     · have ks : k = 1#u8 := UScalar.eq_of_val_eq (by rw [vk]; simp only [sort,word,call,ite_false]; rfl)
       subst ks
@@ -223,109 +171,82 @@ theorem library_need (options : bald_reloc_scan.X86ScanOptions) (plain : options
         unfold ifunc_through_plt
         split <;> simp only [plain,core.option.Option.is_some_and,bald_reloc_scan_loop.FileCx.x86_pc64_uses_plt,bind_ok,bind_tc_ok,
           Bool.false_eq_true,ite_false]
-      have kept := l.kept sec a h site room space
-      simp only [direct_need,through,l.local,l.moves,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
-      split at kept
-      · rename_i yes
-        obtain ⟨d,r,x⟩ := kept
-        refine ⟨d,by simp only [r,core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok,bind_tc_ok,ite_true]; rfl,by simpa only [yes,ite_true] using x⟩
-      · rename_i no
-        obtain ⟨d,r,x⟩ := one .Direct
-        rw [asks_other not1]
-        refine ⟨d,by simp only [kept,r,core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]; rfl,by simpa [no,wants,slot,thread,call,word,not1] using x⟩
+      obtain ⟨d,r,x⟩ := one .Direct
+      rw [asks_other not1]
+      refine ⟨d,?_,by simpa [wants,slot,thread,call,word,not1] using x⟩
+      simp only [direct_need,through,l.local,l.moves,r,core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
+      rfl
 
 /-- The same on the full path, which takes the types with a GOT slot and, in a PIE that names absolute symbols, all others too.
 A slot itself is the subject of `record_got_need`. -/
 theorem library_full (l : Library s g fn) (type_ : s.rtype.val ∈ addresses ++ slots ++ threads)
     (sec : X86Section) (site : bald_input_types.SectionRelocationId) (a : Demands) (h : Honest a)
-    (room : a.imports.val.length + 1 < Std.Usize.max) (space : a.absolute.val.length < Std.Usize.max) :
-    ∃ b, full_need s g sec a site = ok (.Ok 0#usize,b) ∧
-      if textual s fn || left s sec.writable fn then ∃ sites, sites.val = a.absolute.val ++ [site] ∧
-        Adds g (waiting (textual s fn)) {a with has_pc_relative_imports := true, absolute := sites} b
-      else Adds g (asks (barred s fn) sec.writable s.rtype.val) a b := by
+    (room : a.imports.val.length + 1 < Std.Usize.max) :
+    ∃ b, full_need s g sec a site = ok (.Ok 0#usize,b) ∧ Adds g (asks (barred s fn) sec.writable s.rtype.val) a b := by
   have one (x) := import_adds a h (by omega) g x
   have two : ∃ b, fixed_need g a = ok b ∧ Adds g [.AbsRef,.Direct] a b := by
     obtain ⟨b,r,x⟩ := one .AbsRef
     obtain ⟨d,q,y⟩ := import_adds b x.honest (by have := x.grown; simp at this; omega) g .Direct
     exact ⟨d,by simp only [fixed_need,r,q,bind_ok,bind_tc_ok],x.trans y⟩
-  have kept := l.kept sec a h site room space
   unfold full_need
-  simp only [l.local,l.shared,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
-  split at kept
-  · rename_i yes
-    obtain ⟨d,r,x⟩ := kept
-    have pc : s.rtype.val = 2 ∨ s.rtype.val = 24 := by
-      simp only [left,textual,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at yes
-      rcases yes with ⟨_,y⟩ | ⟨_,y⟩
-      · exact .inl y
-      · exact y
-    refine ⟨d,?_,by simpa only [yes,ite_true] using x⟩
-    rcases pc with t | t
-    · rw [show s.rtype = 2#u32 from UScalar.eq_of_val_eq t]
-      simp only [r,uncurry,bind_ok,bind_tc_ok,ite_true]
-      rfl
-    · rw [show s.rtype = 24#u32 from UScalar.eq_of_val_eq t]
-      simp only [r,uncurry,bind_ok,bind_tc_ok,ite_true]
-      rfl
-  · rename_i no
-    simp only [kept,uncurry,l.moves,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,no,relaxable_flag,l.fixed,lift,ite_true]
-    have pick (k : ImportKind) {n : Nat} (v : s.rtype.val = n) (w : asks (barred s fn) sec.writable n = [k]) :
-        ∃ b, (do let o ← Demands.import a g k; ok (core.result.Result.Ok 0#usize,o) : Result (core.result.Result Std.Usize anyhow.Error × Demands)) = ok (.Ok 0#usize,b) ∧
-          Adds g (asks (barred s fn) sec.writable s.rtype.val) a b := by
-      obtain ⟨d,r,x⟩ := one k
-      exact ⟨d,by simp only [r,bind_ok,bind_tc_ok],by rw [v,w]; exact x⟩
-    simp only [addresses,slots,threads,List.cons_append,List.nil_append,List.mem_cons,List.not_mem_nil,or_false] at type_
-    rcases type_ with t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t
-    · rw [show s.rtype = 1#u32 from UScalar.eq_of_val_eq t] at pick ⊢
-      cases w : sec.writable
-      · obtain ⟨d,r,x⟩ := l.word a h room
-        refine ⟨d,?_,x⟩
-        change (do let o ← word_need false s g a; ok (core.result.Result.Ok 0#usize,o)) = _
-        simp only [r,bind_ok,bind_tc_ok]
-      · obtain ⟨d,r,x⟩ := one .AbsRef
-        refine ⟨d,?_,by simpa [asks,wants,slots,threads] using x⟩
-        change (do let o ← word_need true s g a; ok (core.result.Result.Ok 0#usize,o)) = _
-        simp only [word_need,r,bind_ok,bind_tc_ok,ite_true]
-    · rw [show s.rtype = 2#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 4#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .PltCall rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 10#u32 from UScalar.eq_of_val_eq t]
-      obtain ⟨d,r,x⟩ := two
-      refine ⟨d,?_,by rw [asks_other (by decide)]; exact x⟩
-      change (do let o ← fixed_need g a; ok (core.result.Result.Ok 0#usize,o)) = _
+  simp only [l.local,l.shared,uncurry,l.moves,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,relaxable_flag,l.fixed,lift,ite_true]
+  have pick (k : ImportKind) {n : Nat} (v : s.rtype.val = n) (w : asks (barred s fn) sec.writable n = [k]) :
+      ∃ b, (do let o ← Demands.import a g k; ok (core.result.Result.Ok 0#usize,o) : Result (core.result.Result Std.Usize anyhow.Error × Demands)) = ok (.Ok 0#usize,b) ∧
+        Adds g (asks (barred s fn) sec.writable s.rtype.val) a b := by
+    obtain ⟨d,r,x⟩ := one k
+    exact ⟨d,by simp only [r,bind_ok,bind_tc_ok],by rw [v,w]; exact x⟩
+  simp only [addresses,slots,threads,List.cons_append,List.nil_append,List.mem_cons,List.not_mem_nil,or_false] at type_
+  rcases type_ with t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t | t
+  · rw [show s.rtype = 1#u32 from UScalar.eq_of_val_eq t] at pick ⊢
+    cases w : sec.writable
+    · obtain ⟨d,r,x⟩ := l.word a h room
+      refine ⟨d,?_,x⟩
+      change (do let o ← word_need false s g a; ok (core.result.Result.Ok 0#usize,o)) = _
       simp only [r,bind_ok,bind_tc_ok]
-    · rw [show s.rtype = 11#u32 from UScalar.eq_of_val_eq t]
-      obtain ⟨d,r,x⟩ := two
-      refine ⟨d,?_,by rw [asks_other (by decide)]; exact x⟩
-      change (do let o ← fixed_need g a; ok (core.result.Result.Ok 0#usize,o)) = _
-      simp only [r,bind_ok,bind_tc_ok]
-    · rw [show s.rtype = 12#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 13#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 14#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 15#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 24#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 25#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 26#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 29#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 31#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .PltCall rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 3#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 9#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 27#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 28#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 30#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 41#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 42#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 43#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 46#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 49#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 19#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 22#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 34#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 44#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 45#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 47#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 48#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 50#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
-    · rw [show s.rtype = 51#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
+    · obtain ⟨d,r,x⟩ := one .AbsRef
+      refine ⟨d,?_,by simpa [asks,wants,slots,threads] using x⟩
+      change (do let o ← word_need true s g a; ok (core.result.Result.Ok 0#usize,o)) = _
+      simp only [word_need,r,bind_ok,bind_tc_ok,ite_true]
+  · rw [show s.rtype = 2#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 4#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .PltCall rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 10#u32 from UScalar.eq_of_val_eq t]
+    obtain ⟨d,r,x⟩ := two
+    refine ⟨d,?_,by rw [asks_other (by decide)]; exact x⟩
+    change (do let o ← fixed_need g a; ok (core.result.Result.Ok 0#usize,o)) = _
+    simp only [r,bind_ok,bind_tc_ok]
+  · rw [show s.rtype = 11#u32 from UScalar.eq_of_val_eq t]
+    obtain ⟨d,r,x⟩ := two
+    refine ⟨d,?_,by rw [asks_other (by decide)]; exact x⟩
+    change (do let o ← fixed_need g a; ok (core.result.Result.Ok 0#usize,o)) = _
+    simp only [r,bind_ok,bind_tc_ok]
+  · rw [show s.rtype = 12#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 13#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 14#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 15#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 24#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 25#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 26#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 29#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Direct rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 31#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .PltCall rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 3#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 9#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 27#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 28#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 30#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 41#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 42#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 43#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 46#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 49#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Got rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 19#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 22#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 34#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 44#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 45#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 47#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 48#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 50#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
+  · rw [show s.rtype = 51#u32 from UScalar.eq_of_val_eq t] at pick ⊢; exact pick .Tls rfl (by rw [asks_other (by decide)]; rfl)
 
 #print axioms library_need
 #print axioms library_full

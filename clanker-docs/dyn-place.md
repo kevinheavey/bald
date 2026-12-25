@@ -75,14 +75,16 @@ that a table is never smaller than an earlier deficit asked for, and `rows_exact
 that the image has no more headers than its table has rows. The sums must not
 overflow. That the script pass measures a round correctly is by reading. Its comparison
 with the round before names each field of `SettledState`, so that a forgotten one does
-not compile. Tests cover the limit of 32 rounds, the counters that the last round may
-leave unsettled, and `keep_allocated`, which gives a section of a GNU script with MEMORY
-regions the region it first grew into.
+not compile. No round is accepted while a counter, address or symbol still moves. A
+chain of assignments that each read the one before needs a round for each, so the limit
+grows with the script (`rounds::most`), and a script that never settles is refused.
+Tests cover both, and `keep_allocated`, which gives a section of a GNU script with
+MEMORY regions the region it first grew into.
 
 For explicit PHDRS, `compile` evaluates each group's address expressions
 before placing it. The dot advances to the end of that LOAD. A group
 snapshot represents its start, LMA, memory extent and first alignment.
-The environment is recomputed up to the production limit of eight passes.
+The environment is recomputed for the 32 passes that every script gets.
 `fixed` proves successful re-evaluation reproduces the complete result.
 `order` and `publication` prove section order and LOAD soundness for
 that result. `accepted` connects an unchanged repeated result to the

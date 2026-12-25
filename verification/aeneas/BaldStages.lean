@@ -106,11 +106,18 @@ structure Understood (s : Stages σ) (files : Files) (args : List String) (d : D
     SameFiles p.settings d raw m i ∧ Bound d raw p.files m p.binding opt i ps
   live : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps → Live d p.files opt m p.live i ps
 
+/-- What Linux and the memory allow. A path has at most 4096 bytes, and a file and each word fit into memory. An option and its value
+in one word count as two words, and Bald counts words with 32 bits. -/
+structure Sized (files : Files) (args : List String) : Prop where
+  disk : ∀ p b, files.read p = some b → p.utf8ByteSize ≤ 4096 ∧ b.size ≤ Aeneas.Std.Usize.max
+  command : ∀ words, (CoreLink.Command.expand .gnu 16 args : CoreLink.Snapshot _).run files = .ok words →
+    2 * words.length ≤ Aeneas.Std.U32.max ∧ ∀ w ∈ words, w.utf8ByteSize ≤ Aeneas.Std.Usize.max
+
 /-- Stage 90, and that Bald knows every option that the reference knows. -/
 structure ArgumentsClaim (s : Stages σ) : Prop where
-  sound : ∀ files args d x xs, Asks files args d → s.arguments files args = some (x,xs) →
+  sound : ∀ files args d x xs, Sized files args → Asks files args d → s.arguments files args = some (x,xs) →
     Arguments files args x xs
-  complete : ∀ files args d, Asks files args d → Linked files args → (s.arguments files args).isSome
+  complete : ∀ files args d, Sized files args → Asks files args d → Linked files args → (s.arguments files args).isSome
 
 /-- Stage 80. -/
 structure ExtractClaim (s : Stages σ) : Prop where
@@ -153,7 +160,7 @@ def Stages.Distinct (s : Stages σ) (us : List (Parsed σ)) : Prop :=
 
 /-- The condition on a link under which the claims together prove it. -/
 def Stages.Clear (s : Stages σ) (files : Files) (args : List String) : Prop :=
-  ∀ x raw us, Read s files args x raw us → s.Distinct us ∧ ∀ b ∈ raw, Unmarked b
+  Sized files args ∧ ∀ x raw us, Read s files args x raw us → s.Distinct us ∧ ∀ b ∈ raw, Unmarked b
 
 /-- Stage 81. If every choice of names leaves two definitions of one name,
 Bald refuses the link, because its own choice is one of them. -/

@@ -1,0 +1,720 @@
+"""Parts of short_program.py for programs with a loader and shared libraries."""
+
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import ctypes
+import os
+import random
+import re
+from pathlib import Path
+import shlex
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+
+from link_reference_tools import driver_arguments
+from short_program import access_of, headers, position, ptrace, run, segments_of, symbols
+
+# The library has each kind of name that a program can use, and uses some of the program's.
+PROVIDER = """
+#include <stddef.h>
+int copied_first[4] = {1, 2, 3, 4}; extern int copied[4] __attribute__((alias("copied_first"), weak));
+extern int copied_weak[4] __attribute__((alias("copied_first"), weak));
+extern const int constant[2]; const int constant[2] = {5, 6};
+int aligned __attribute__((aligned(64))) = 9; int common_storage[6];
+int *inside = &copied_first[2]; int log_[8], logged;
+__thread int thread_one = 11; static __thread int thread_own = 12; __thread int thread_zero[3];
+int f_old(void) { return 1; } int f_new(void) { return 2; }
+__asm__(".symver f_old,f@P1\\n.symver f_new,f@@P2");
+int plain(void) { return 3; } int taken(void) { return 4; }
+int preempted(void) { return 5; } int ask_preempted(void) { return preempted(); }
+__attribute__((visibility("protected"))) int guarded(void) { return 6; }
+__attribute__((visibility("hidden"))) int secret(void) { return 7; }
+int ask_guarded(void) { return guarded() + secret(); }
+int same_taken(int (*p)(void)) { return p == taken; }
+int *same_copied(void) { return copied_first; } int *same_inside(void) { return inside; }
+int *threads(void) { thread_own++; thread_zero[1] += thread_own; return &thread_one; }
+extern int hook(void) __attribute__((weak)); extern int no_hook(void) __attribute__((weak));
+int hooks(void) { return (hook ? hook() : 0) + (no_hook ? 100 : 0); }
+static int chosen(void) { return 8; } static void *choose(void) { return chosen; }
+int resolved(void) __attribute__((ifunc("choose")));
+int (*pointers[])(void) = {preempted, guarded, secret, resolved, f_new};
+__attribute__((constructor)) static void c1(void) { log_[logged++] = 2; }
+__attribute__((constructor(300))) static void c2(void) { log_[logged++] = 1; }
+extern void farewell(int) __attribute__((weak));
+__attribute__((destructor)) static void d1(void) { if (farewell) farewell(3); }
+__attribute__((destructor(300))) static void d2(void) { if (farewell) farewell(4); }
+"""
+SCRIPT = "P1 { global: f; copied*; constant; aligned; common_storage; log?; logged; thread_*; local: *; };\n" \
+    "P2 { global: f; plain; taken; preempted; ask_*; guarded; same_*; threads; hooks; resolved; } P1; /* the rest */\n"
+PROGRAM = """
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <link.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+extern int copied[4], common_storage[6], aligned, log_[8], logged; extern const int constant[2];
+extern __thread int thread_one, thread_zero[3];
+int f(void), f1(void), plain(void), taken(void), ask_preempted(void), ask_guarded(void), hooks(void), resolved(void), same_taken(int (*)(void));
+#ifdef OLD
+__asm__(".symver f1,f@P1");
+#endif
+int *same_copied(void), *same_inside(void), *threads(void);
+int preempted(void) { return 50; } int hook(void) { return 60; }
+extern int missing(void) __attribute__((weak));
+static int own = 1; int (*volatile pointers[])(void) = {taken, resolved, plain, preempted}; int *data = &own;
+int (*volatile compare)(const char *, const char *) = strcmp;
+static int chosen(void) { return 9; } static void *choose(void) { return chosen; } int local_choice(void) __attribute__((ifunc("choose")));
+__thread int mine = 13;
+__attribute__((constructor)) static void c1(void) { log_[logged++] = 4; }
+__attribute__((constructor(200))) static void c2(void) { log_[logged++] = 3; }
+void farewell(int n) { static int seen; seen = seen * 10 + n; if (seen == 1234) _exit(status() == 0 ? 7 : status()); }
+__attribute__((destructor)) static void d1(void) { farewell(1); } __attribute__((destructor(300))) static void d2(void) { farewell(2); }
+"""
+PROGRAM = PROGRAM.replace("void farewell", "int status(void);\nvoid farewell") + """
+int status(void) {
+  if (copied[1] != 2 || same_copied() != copied || same_inside() != &copied[2]) return 10;
+  if (constant[1] != 6 || aligned != 9 || (long)&aligned % 64 || common_storage[5]) return 11;
+  if (f() != 2 || plain() != 3 || taken() != 4 || !same_taken(taken) || !same_taken(pointers[0])) return 12;
+  if (ask_preempted() != 50 || ask_guarded() != 13 || hooks() != 60 || (missing && missing())) return 13;
+  if (resolved() != 8 || pointers[1]() != 8 || pointers[2]() != 3 || local_choice() != 9) return 14;
+  if (threads() != &thread_one || thread_one != 11 || thread_zero[1] < 13 || mine != 13) return 15;
+  if (logged != 4 || log_[0] != 1 || log_[1] != 2 || log_[2] != 3 || log_[3] != 4) return 16;
+  if (compare("a", "a") || *data != 1 || errno) return 17;
+#ifdef OLD
+  if (f1() != 1) return 18;
+#endif
+  return 0;
+}
+static int show(struct dl_phdr_info *i, size_t n, void *data) {
+  char *tp; __asm__("mov %%fs:0, %0" : "=r"(tp));
+  dprintf(1, "%s@%lu@%lu@%lu\\n", i->dlpi_name, (long)i->dlpi_addr, (long)i->dlpi_tls_modid, i->dlpi_tls_data ? tp - (char *)i->dlpi_tls_data : 0);
+  return 0;
+}
+__attribute__((noinline)) void stop(void) { __asm__("nop"); }
+int main(int argc, char **argv) {
+  if (argc > 2 && !dlopen(argv[2], RTLD_NOW)) return 20;
+  if (argc > 1) { dl_iterate_phdr(show, 0); stop(); }
+  return 0;
+}
+"""
+
+
+RUST = """
+use std::{cell::Cell, collections::HashMap};
+#[no_mangle] pub extern "C" fn hello(n: i32) -> i32 {
+    let mut m = HashMap::new(); m.insert(n, "x");
+    let r = std::panic::catch_unwind(|| { if m.len() == 1 { panic!("a") } 1 });
+    std::thread::spawn(move || n + 3).join().unwrap() + r.unwrap_or(4)
+}
+thread_local! { static X: Cell<i32> = Cell::new(5); }
+pub fn other() -> i32 { X.with(|x| { x.set(x.get() + 1); x.get() }) }
+pub fn main() { std::process::exit(hello(1) + other()); }
+"""
+MUSL = """
+#define _GNU_SOURCE
+#include <errno.h>
+#include <link.h>
+#include <stdio.h>
+#include <string.h>
+extern char **environ; static __thread int mine = 5; int *where; int (*volatile compare)(const char *, const char *) = strcmp;
+static int show(struct dl_phdr_info *i, size_t n, void *data) {
+  char *tp; __asm__("mov %%fs:0, %0" : "=r"(tp));
+  dprintf(1, "%s@%lu@%lu@%lu\\n", i->dlpi_name, (long)i->dlpi_addr, (long)i->dlpi_tls_modid, i->dlpi_tls_data ? tp - (char *)i->dlpi_tls_data : 0);
+  return 0;
+}
+__attribute__((noinline)) void stop(void) { __asm__("nop"); }
+int main(int argc, char **argv) {
+  where = &mine;
+  if (argc > 1) { dl_iterate_phdr(show, 0); stop(); }
+  return !environ || errno || compare("a", "a") || *where != 5 ? 1 : 7;
+}
+"""
+
+
+class Links:
+    """The library and programs of all linkers. A program runs with the library of the same linker."""
+
+    def __init__(self, test, d):
+        self.test, self.d = test, d
+        (d / "provider.c").write_text(PROVIDER)
+        (d / "provider.map").write_text(SCRIPT)
+        (d / "program.c").write_text(PROGRAM)
+
+    def compile(self, name, source, *options, compiler="gcc"):
+        run(compiler, "-O1", "-c", source, "-o", name, *options, cwd=self.d)
+
+    def make(self, name, *command, each=None):
+        """Link with each linker, and check the file for the words of the command. `each` gives more words for a linker."""
+        def one(linker):
+            path = self.d / f"{name}.{linker}"
+            words = [*command, *(each(linker) if each else [])]
+            run(words[0], f"-B{self.d / linker}", *words[1:], "-o", path, cwd=self.d)
+            words = self.test.words(*words)
+            p = run(self.test.main, "--command", path, *words, cwd=self.d, ok=False)
+            assert p.returncode == 0, (path, p.stdout, p.stderr)
+            return linker, (path, words)
+        with ThreadPoolExecutor(4) as pool:
+            return dict(pool.map(one, self.test.linkers))
+
+    def provider(self, *options, directory="lib", flags=()):
+        """The library, in a directory for each linker."""
+        name = f"{directory}.o"
+        self.compile(name, "provider.c", "-fPIC", "-fcommon", *flags)
+        made = self.make(directory, "gcc", "-shared", name, "-Wl,-soname,libprovider.so.1,--version-script=provider.map", *options)
+        for linker, (path, _) in made.items():
+            place = self.d / f"{directory}-{linker}"
+            place.mkdir()
+            (place / "libprovider.so.1").write_bytes(path.read_bytes())
+            (place / "libprovider.so").symlink_to("libprovider.so.1")
+        return made
+
+    def program(self, name, *options, flags=(), directory="lib"):
+        """A program for the library. It returns 7 if all is as it should be."""
+        self.compile(f"{name}.o", "program.c", *flags)
+        def each(linker):
+            place = self.d / f"{directory}-{linker}"
+            return [f"-L{place}", "-lprovider", f"-Wl,-rpath,{place}"]
+        made = self.make(name, "gcc", *options, f"{name}.o", each=each)
+        for path, _ in made.values():
+            for environment in ({}, {"LD_BIND_NOW": "1"}):
+                status = run(path, ok=False, env={**os.environ, **environment}).returncode
+                assert status == 7, (path, environment, status)
+        return made
+
+
+def process(main, path, *arguments, environment=None):
+    """Stop a program at `stop`, and compare every word that the loader fills in, in all files, with the model."""
+    b = path.read_bytes()
+    stop = symbols(path)["stop"]
+    reader, writer = os.pipe()
+    pid = os.fork()
+    if not pid:
+        try:
+            ptrace(0, 0)
+            os.dup2(writer, 1)
+            os.execve(path, [str(path), "stop", *map(str, arguments)], {**os.environ, "LD_BIND_NOW": "1", **(environment or {})})
+        finally:
+            os._exit(1)
+    os.close(writer)
+    try:
+        assert os.WIFSTOPPED(os.waitpid(pid, 0)[1])
+        moves = struct.unpack_from("<H", b, 16)[0] == 3
+        bias = min(int(line.split("-")[0], 16) for line in Path(f"/proc/{pid}/maps").read_text().splitlines()
+                   if line.endswith(str(path)))-segments_of(b)[0][4]//4096*4096
+        with open(f"/proc/{pid}/mem", "r+b", buffering=0) as memory:
+            def read(a, n):
+                memory.seek(a)
+                return memory.read(n)
+            memory.seek(bias+stop)
+            memory.write(b"\xcc")
+            ptrace(7, pid)
+            status = os.waitpid(pid, 0)[1]
+            assert os.WIFSTOPPED(status) and os.WSTOPSIG(status) == signal.SIGTRAP, (path, status)
+            rows = [line.split("@") for line in os.read(reader, 65536).decode().splitlines()]
+            # The kernel's own library has no file.
+            rows = [[os.path.realpath(row[0] or path), *row[1:]] for i, row in enumerate(rows) if not i or row[0] and "vdso" not in row[0]]
+            assert moves or rows[0][1] == "0"
+            # The model says where the block of a program is.
+            template = next((h for h in headers(b) if h[1] == 7), None)
+            if template:
+                size, align = template[7], max(1, template[8])
+                assert rows[0][2:] == ["1", str((template[4]+size+align-1)//align*align-template[4])], rows[0]
+            files = ["@".join(row) for row in rows]
+            access, counts = access_of(pid), {}
+            for k, row in enumerate(rows):
+                c = Path(row[0]).read_bytes()
+                sealed = [(int(row[1])+h[4], int(row[1])+h[4]+h[7]) for h in headers(c) if h[1] == 0x6474e552]
+                same = other = 0
+                for line in run(main, "--process", k, *files).stdout.splitlines():
+                    kind, site, *values = line.split()
+                    site = int(site)
+                    fixed = any(p <= site < q for p, q in sealed)
+                    if kind == "copy":
+                        size, source = map(int, values)
+                        good = read(site, size) == read(source, size) or any(n != 0 for n in read(site, size))
+                        fixed = True
+                    elif kind == "number":
+                        good = struct.unpack("<Q", read(site, 8))[0] == int(values[0])
+                    elif kind == "chosen":
+                        chosen, = struct.unpack("<Q", read(site, 8))
+                        # Some resolvers of glibc return nothing on this processor.
+                        good = chosen != int(values[0]) and access.get(chosen//4096*4096, 0) & 1 or not chosen and "libc" in row[0]
+                    elif kind == "descriptor":
+                        # For a block at a fixed distance, the second word is the offset from the thread pointer.
+                        function, offset = struct.unpack("<Qq", read(site, 16))
+                        good = access.get(function//4096*4096, 0) & 1 and offset == int(values[0])
+                    else:
+                        raise AssertionError((path, row[0], line))
+                    # The files can have changed their own data since.
+                    assert good or not fixed or "ld-" in row[0], (path, row[0], line, read(site, 16).hex())
+                    same, other = same+bool(good), other+(not good)
+                assert same >= 9*other, (path, row[0], same, other)
+                counts[Path(row[0]).name] = f"{same} of {same+other}"
+        print(f"  the process of {path.name} has the words of the model: {', '.join(f'{v} in {k}' for k, v in counts.items())}")
+    finally:
+        os.close(reader)
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+
+
+class Dynamic:
+    """The tables of a file, to damage them. An address is that in the file."""
+
+    def __init__(self, path):
+        self.b, self.at = path.read_bytes(), {}
+        self.header = next(h for h in headers(self.b) if h[1] == 2)
+        for p in range(self.header[3], self.header[3]+self.header[6], 16):
+            tag, _ = struct.unpack_from("<QQ", self.b, p)
+            if tag == 0:
+                break
+            self.at.setdefault(tag, []).append(p)
+        self.names = [self.row(i)[0] for i in range(self.count())]
+
+    def tag(self, tag):
+        return struct.unpack_from("<Q", self.b, self.at[tag][0]+8)[0]
+
+    def text(self, i):
+        p = position(self.b, self.tag(5))+i
+        return self.b[p:self.b.index(b"\0", p)].decode()
+
+    def count(self):
+        start, count = struct.unpack_from("<Q", self.b, 40)[0], struct.unpack_from("<H", self.b, 60)[0]
+        return next(struct.unpack_from("<Q", self.b, start+64*i+32)[0]//24 for i in range(count) if struct.unpack_from("<I", self.b, start+64*i+4)[0] == 11)
+
+    def symbol(self, i):
+        """The place of row `i` in the file."""
+        return position(self.b, self.tag(6))+24*i
+
+    def row(self, i):
+        name, info, other, place, value, size = struct.unpack_from("<IBBHQQ", self.b, self.symbol(i))
+        return self.text(name), info, other, place, value, size
+
+    def entries(self, table=7, size=8):
+        """The places of the entries in the file, with their fields."""
+        if table not in self.at:
+            return []
+        first = position(self.b, self.tag(table))
+        return [(first+i, *struct.unpack_from("<QIIq", self.b, first+i)) for i in range(0, self.tag(size), 24)]
+
+    def entry(self, kind, name=None):
+        return next(e for e in self.entries()+self.entries(23, 2) if e[2] == kind and (name is None or self.names[e[3]] == name))
+
+    def change(self, *parts):
+        """A copy with other bytes at some places in the file."""
+        c = bytearray(self.b)
+        for p, new in parts:
+            c[p:p+len(new)] = new
+        return bytes(c)
+
+    def number(self, p, value, code="<Q"):
+        return p, struct.pack(code, value)
+
+    def retag(self, old, new, value):
+        """The entry for tag `old` gets another meaning."""
+        p = self.at[old][0]
+        return self.change(self.number(p, new), self.number(p+8, value))
+
+    def hidden_from(self, name):
+        """The table of the kind DT_GNU_HASH no longer has the row of the name."""
+        t = position(self.b, self.tag(0x6ffffef5))
+        buckets, first, blooms = struct.unpack_from("<III", self.b, t)
+        p = t+16+8*blooms+4*buckets+4*(self.names.index(name)-first)
+        return p, struct.pack("<I", struct.unpack_from("<I", self.b, p)[0] ^ 2)
+
+
+def program_damage(path):
+    """Copies of the program at a fixed address with one fault each."""
+    d = Dynamic(path)
+    b = d.b
+    yield "another machine", d.change((18, b"\x03"))
+    end = len(b)+-len(b) % 4096
+    table, count = struct.unpack_from("<Q", b, 32)[0], struct.unpack_from("<H", b, 56)[0]
+    moved = bytearray(b+bytes(end-len(b))+b[table:table+56*count])
+    struct.pack_into("<Q", moved, 32, end)
+    # Without a header for the headers themselves.
+    struct.pack_into("<I", moved, end+next(h[0] for h in headers(b) if h[1] == 6)-table, 0)
+    yield "program headers outside of memory", bytes(moved)
+    yield "another loader", d.change((b.index(b"/lib64/ld-linux"), b"/lib32"))
+    own = next(h for h in headers(b) if h[1] == 6)
+    yield "program headers at another address", d.change(d.number(own[0]+8, own[3]+56), d.number(own[0]+16, own[4]+56), d.number(own[0]+32, own[6]-56))
+    p, q = d.at[1][:2]
+    yield "two libraries swapped", d.change((p, b[q:q+16]), (q, b[p:p+16]))
+    jump = d.entry(7, "plain")
+    yield "an addend for a function", d.change(d.number(jump[0]+16, 8))
+    yield "a binding at the start", d.retag(21, 24, 0)
+    yield "a table without an end", d.change(d.number(d.at[8][0]+8, 1 << 40))
+    note = next(h for h in headers(b) if h[1] == 4)
+    yield "a note at another address", d.change(d.number(note[0]+16, note[4]+4))
+    yield "a tag twice", d.retag(21, 11, 24)
+    yield "a filter", d.retag(21, 0x7fffffff, d.tag(1))
+    yield "another size of symbols", d.change(d.number(d.at[11][0]+8, 32))
+    yield "another first function", d.change(d.number(d.at[12][0]+8, d.tag(12)+4))
+    yield "a constructor too few", d.change(d.number(d.at[27][0]+8, d.tag(27)-8))
+    # The first value of the word is the address of the code that asks for the function.
+    late = position(b, struct.unpack_from("<Q", b, position(b, jump[1]))[0])
+    late += 4*(b[late:late+4] == b"\xf3\x0f\x1e\xfa")
+    yield "another number in a late call", d.change(d.number(late+1, struct.unpack_from("<I", b, late+1)[0] ^ 1, "<I"))
+    copy = d.entry(5, None)
+    name = "copied_first"
+    yield "a name less for a copy", d.change(d.hidden_from(name))
+    yield "a copy that is too short", d.change(d.number(d.symbol(d.names.index(name))+16, 8))
+    yield "a copy of another variable", d.change(d.number(copy[0]+12, d.names.index("aligned" if d.names[copy[3]] != "aligned" else "constant"), "<I"))
+    taken = position(b, d.row(d.names.index("taken"))[4])
+    taken += 4*(b[taken:taken+4] == b"\xf3\x0f\x1e\xfa")
+    assert b[taken:taken+2] == b"\xff\x25"
+    yield "an address that runs another function", d.change(d.number(taken+2, struct.unpack_from("<i", b, taken+2)[0]+8, "<i"))
+    row = d.symbol(jump[3])
+    yield "a request for another name", d.change(d.number(row, struct.unpack_from("<I", b, d.symbol(d.names.index("hook")))[0], "<I"))
+    yield "another format of versions", d.change(d.number(position(b, d.tag(0x6ffffffe)), 2, "<H"))
+    yield "versions behind the last library", d.change(d.number(d.at[0x6fffffff][0]+8, d.tag(0x6fffffff)-1))
+    versions = position(b, d.tag(0x6ffffff0))
+    yield "a request for another version", d.change((versions+2*jump[3], b[versions+2*d.names.index("__libc_start_main"):][:2]))
+
+
+def library_damage(path):
+    """Copies of the library with one fault each."""
+    d = Dynamic(path)
+    b = d.b
+    relative = d.entry(8)
+    yield "a moved word with a name", d.change(d.number(relative[0]+12, d.names.index("plain"), "<I"))
+    yield "another address in a moved word", d.change(d.number(relative[0]+16, relative[4]+8))
+    if 0x6ffffff9 in d.at:
+        yield "too many moved words", d.change(d.number(d.at[0x6ffffff9][0]+8, d.tag(0x6ffffff9)+1))
+        yield "a search in itself first", d.retag(0x6ffffff9, 16, 0)
+        yield "a library that stays", d.retag(0x6ffffff9, 0x6ffffffb, 8)
+    if d.tag(23) == d.tag(7)+d.tag(8):
+        yield "entries that count twice", d.change(d.number(d.at[8][0]+8, d.tag(8)+24))
+    yield "another name for itself", d.change(d.number(d.at[14][0]+8, d.tag(14)+3))
+    optional = d.symbol(d.names.index("no_hook"))
+    yield "a name that it insists on", d.change((optional+4, bytes([0x10 | b[optional+4] & 15])))
+    t = position(b, d.tag(0x6ffffef5))
+    blooms, = struct.unpack_from("<I", b, t+8)
+    yield "an empty filter", d.change((t+16, bytes(8*blooms)))
+    yield "a function that nobody finds", d.change(d.hidden_from("plain"))
+    versions = position(b, d.tag(0x6ffffff0))
+    plain = d.names.index("plain")
+    yield "a hidden version", d.change((versions+2*plain+1, b"\x80"))
+    yield "another version", d.change((versions+2*plain, b[versions+2*d.names.index("constant"):][:2]))
+    yield "another address for others", d.change(d.number(d.symbol(plain)+8, d.row(plain)[4]+4))
+    yield "a variable for others that is too long", d.change(d.number(d.symbol(d.names.index("aligned"))+16, 8))
+    yield "a protected function that isn't", d.change((d.symbol(d.names.index("guarded"))+5, b"\0"))
+    yield "a thread-local variable at another place", d.change(d.number(d.symbol(d.names.index("thread_one"))+8, 8))
+    one = d.entry(7, "preempted")
+    yield "a function that others can't replace", d.change(d.number(one[0]+8, 8, "<I"), d.number(one[0]+12, 0, "<I"), d.number(one[0]+16, d.row(d.names.index("preempted"))[4]))
+    if "P1" in d.names:
+        # Nothing asks for the name of the version itself.
+        row = position(b, d.tag(0x6ffffff0))+2*d.names.index("P1")
+        yield "a version that isn't there", d.change(d.number(row, 99, "<H"))
+        yield "a version with an address", d.change(d.number(d.symbol(d.names.index("P1"))+6, 1, "<H"))
+    module = next(e for e in d.entries() if e[2] == 17)
+    yield "another offset in the block", d.change(d.number(module[0]+16, module[4]+4))
+
+
+def other_damage(path):
+    """Faults that need a file with more tables."""
+    d = Dynamic(path)
+    b = d.b
+    if 4 in d.at:
+        t, i = position(b, d.tag(4)), d.names.index("plain")
+        buckets, = struct.unpack_from("<I", b, t)
+        # The row before it in its bucket, or the bucket, no longer leads to the row.
+        links = [t+8+4*k for k in range(buckets+d.count())]
+        yield "a name less in one of two tables", d.change(*((p, b[t+8+4*(buckets+i):][:4]) for p in links if struct.unpack_from("<I", b, p)[0] == i))
+    if any(e[2] == 18 for e in d.entries()):
+        yield "no word about its thread-local variables", d.change(d.number(d.at[30][0]+8, d.tag(30) & ~16))
+
+
+def packed_damage(path):
+    d = Dynamic(path)
+    b = d.b
+    # The loader has to know packed relocations. No name goes with this version.
+    p = position(b, d.tag(0x6ffffffe))
+    while d.text(struct.unpack_from("<I", b, p+4)[0]) != "libc.so.6":
+        p += struct.unpack_from("<I", b, p+12)[0]
+    q = other = p+struct.unpack_from("<I", b, p+8)[0]
+    while d.text(struct.unpack_from("<I", b, other+8)[0]) == "GLIBC_ABI_DT_RELR":
+        other += struct.unpack_from("<I", b, other+12)[0]
+    while d.text(struct.unpack_from("<I", b, q+8)[0]) != "GLIBC_ABI_DT_RELR":
+        q += struct.unpack_from("<I", b, q+12)[0]
+    yield "a version that no library has", d.change(d.number(q, 7, "<I"))
+    yield "packed relocations that glibc doesn't accept", d.change((q, b[other:other+4]), (q+8, b[other+8:other+12]))
+
+
+def writable_damage(path):
+    """The call of an optional name that is missing never runs, so only the loader sees its word."""
+    d = Dynamic(path)
+    if "missing" in d.names:
+        e = d.entry(7, "missing")
+        code = next(h for h in segments_of(d.b) if h[2] & 1)
+        yield "a word in the code", d.change(d.number(e[0], code[4]+code[6]))
+
+
+# Each way to compile and link the program, with what its name stands for.
+WAYS = {
+    "pie": (["-fPIE"], []),
+    "fixed": (["-fno-pic"], ["-no-pie", "-Wl,-z,lazy"]),
+    "large": (["-fPIC", "-fno-plt", "-DOLD"], ["-Wl,-z,lazy,--hash-style=both"]),
+    "packed": (["-fPIC", "-mtls-dialect=gnu2"], ["-Wl,-z,pack-relative-relocs,--hash-style=sysv,-E,--gc-sections"]),
+}
+
+
+def part_loader(test, d):
+    """Programs with a library, in each way that code can find its names."""
+    links = Links(test, d)
+    links.provider()
+    for name, (flags, options) in WAYS.items():
+        made = links.program(name, *options, flags=flags)
+        for path, _ in made.values():
+            process(test.main, path)
+    # A file that comes before the library and has some of its names, and one that is opened later.
+    (d / "early.c").write_text("int plain(void) { return 3; } int preempted(void) { return 1; } int thread_zero_; __thread int thread_one = 11; int no_hook(void) { return 0; }\n")
+    (d / "plugin.c").write_text("""extern int plain(void), preempted(void), copied[4], hook(void); extern __thread int thread_one; int also(void) { return preempted(); }
+      static __thread int own = 3; int *addresses[] = {copied, 0}; int (*functions[])(void) = {plain, hook, also};
+      int sum(void) { return plain() + hook() + thread_one + ++own + also(); }\n""")
+    for name in ("early", "plugin"):
+        links.compile(f"{name}.o", f"{name}.c", "-fPIC")
+        links.make(name, "gcc", "-shared", f"{name}.o", f"-Wl,-soname,{name}.so")
+    for linker, (path, _) in made.items():
+        process(test.main, path, d / f"plugin.{linker}", environment={"LD_PRELOAD": str(d / f"early.{linker}")})
+
+
+# What is about the file. The others are about the command, or about the choices that the search makes.
+CLAUSES = set("""fits visible orders.known orders.plain orders.apart orders.writable orders.counted orders.sizes orders.understood orders.inside orders.headers orders.directory
+requests.loader requests.located requests.needed requests.named requests.names requests.versions requests.records requests.numbered requests.packed requests.symbolic requests.eager requests.flags requests.threads
+starts.functions starts.rows exports.alike exports.complete exports.honest copied late runs.program runs.addresses""".split())
+
+
+def part_options(test, d):
+    """Options for libraries and programs that change which names others find or replace."""
+    links = Links(test, d)
+    (d / "names.list").write_text("{ preempted; copied*; threads; };\n")
+    links.compile("lib.o", "provider.c", "-fPIC", "-fcommon")
+    script = "-Wl,--version-script=provider.map"
+    for i, options in enumerate((["-Wl,-Bsymbolic"], ["-Wl,-Bsymbolic-functions,-z,now"], ["-Wl,--dynamic-list=names.list"],
+                                 ["-Wl,-z,nodelete,-z,origin,-soname,x.so", "-Wl,-rpath,$ORIGIN,-rpath,/opt", "-Wl,-z,norelro"],
+                                 ["-Wl,--disable-new-dtags,-rpath,/opt,--gc-sections"])):
+        # With a list, LLD takes the file of a thread-local variable from the loader, but the offset from this file. If another file has the name too,
+        # that is another variable.
+        linkers = test.linkers
+        test.linkers = {k: v for k, v in linkers.items() if k != "lld" or "dynamic-list" not in options[0]}
+        links.make(f"library{i}", "gcc", "-shared", "lib.o", script, *options)
+        test.linkers = linkers
+    links.compile("dialect.o", "provider.c", "-fPIC", "-mtls-dialect=gnu2", "-fvisibility=protected")
+    links.make("dialect", "gcc", "-shared", "dialect.o", script, "-Wl,-soname,x.so")
+    links.provider()
+    links.program("exporting", "-rdynamic", "-Wl,--defsym=also=hook,--defsym=five=5")
+    links.program("listing", "-Wl,--dynamic-list=names.list,--gc-sections", "-no-pie", flags=["-ffunction-sections"])
+    # Without a use of the library, a program can do without it.
+    (d / "small.c").write_text("int main(void) { return 0; }\n")
+    links.compile("small.o", "small.c")
+    for option in ("--as-needed", "--no-as-needed"):
+        made = links.make(f"small{option}", "gcc", "small.o", f"-Wl,{option}", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"])
+        for path, _ in made.values():
+            assert ("libprovider" in run("readelf", "-d", path).stdout) == (option == "--no-as-needed"), path
+    # A command with something that the description has no words for is right for no file.
+    path, words = links.make("again", "gcc", "small.o")["bfd"]
+    (d / "strange.map").write_text('{ extern "C++" { f*; }; };\n')
+    for more in (["-z", "execstack"], ["--version-script=strange.map"], ["--icf=all"], ["-T", "x"], ["--filter=x"]):
+        p = run(test.main, "--command", path, *words, *more, cwd=d, ok=False)
+        assert p.returncode, (more, p.stdout)
+
+
+def part_languages(test, d):
+    """C++ and Rust, and programs from Clang and for musl."""
+    links = Links(test, d)
+    run("g++", "-O1", "-fPIC", "-ffunction-sections", "-c", "main.cc", cwd=d)
+    for name, options in (("cxx", []), ("cxx-fixed", ["-no-pie", "-Wl,-z,lazy"]), ("cxx-gc", ["-Wl,--gc-sections"])):
+        for path, _ in links.make(name, "g++", *options, "main.o").values():
+            assert run(path).stdout == "x yy tls oops 2\n", path
+    links.make("cxx-library", "g++", "-shared", "main.o")
+    if shutil.which("clang"):
+        run("clang", "-O1", "-fcommon", "-c", "first.c", "second.c", cwd=d)
+        for path, _ in links.make("clang", "clang", "first.o", "second.o").values():
+            assert run(path, ok=False).returncode == 224
+    if shutil.which("musl-gcc"):
+        (d / "musl.c").write_text(MUSL)
+        run("musl-gcc", "-O1", "-c", "musl.c", cwd=d)
+        for path, _ in links.make("musl", "musl-gcc", "musl.o").values():
+            assert run(path, ok=False).returncode == 7
+            process(test.main, path)
+    (d / "crate.rs").write_text(RUST)
+    # rustc deletes its files after the link, so its linker is a script that does all of this.
+    script = d / "rust-linker"
+    script.write_text(f"#!/bin/sh\nexec {shlex.join([sys.executable, __file__, str(test.main), str(d), *test.linkers])} \"$@\"\n")
+    script.chmod(0o755)
+    libraries = subprocess.check_output(["rustc", "--print", "target-libdir"], text=True).strip()
+
+    def crate(kind, *options):
+        out = d / f"rust-{kind}{len(options)}"
+        run("rustc", "-O", "--crate-name=x", f"--crate-type={kind}", "crate.rs", f"-Clinker={script}", "-o", out, *options, cwd=d)
+        for linker in test.linkers if kind == "bin" else []:
+            assert run(f"{out}.{linker}", ok=False, env={**os.environ, "LD_LIBRARY_PATH": libraries}).returncode == 14, out
+    crate("bin")
+    crate("cdylib")
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda kind: crate(kind, "-Cprefer-dynamic"), ("bin", "dylib")))
+
+
+def rust_linker(main, directory, linkers, words):
+    """Link with each linker, and check the file."""
+    i = words.index("-o")
+    out = words[i+1]
+    words = [w for w in words[:i]+words[i+2:] if "gcc-ld" not in w and not w.startswith("-fuse-ld")]
+
+    def one(linker):
+        path = f"{out}.{linker}"
+        command = ["cc", f"-B{directory}/{linker}", *words]
+        run(*command, "-o", path)
+        p = run(main, "--command", path, *driver_arguments(*command), ok=False)
+        assert p.returncode == 0, (p.stdout, p.stderr)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(one, linkers))
+    shutil.copy(f"{out}.{linkers[0]}", out)
+
+
+def wrong_by_gnu(words, reason):
+    """GNU ld 2.42 makes files that go wrong in these cases, and the description refuses them."""
+    # It keeps a PLT entry that nothing uses for a function that nothing defines, so the program doesn't start.
+    # Without a use of a late call, it can leave an empty entry where glibc only knows functions. That program doesn't start either.
+    # An alias with an offset has SHN_ABS, so the loader doesn't add the load address.
+    return "no reason to ask for __tls_get_addr" in reason or reason.startswith("[late] the late call of ") and reason.endswith(" of ") or \
+        any(w.startswith("moved=") for w in words) and "the row of moved" in reason
+
+
+def part_random(test, d):
+    """Random links with a few names in objects, archives and libraries, and with less common options. Every file is right, except for known faults."""
+    import system_link_meaning_random as links
+
+    def one(seed):
+        folder = d / str(seed)
+        folder.mkdir()
+        words = links.scenario(seed, folder)
+        made = [k for k in ("bfd", "bald", "lean") if k in test.linkers and
+                run(test.directory / k / "ld", *words, "-o", k, cwd=folder, ok=False).returncode == 0]
+        # Bald goes back to archives, so it can link more than GNU ld, whose selection of files the description follows.
+        if made in ([], ["bald"]):
+            return "no link"
+        p = run(test.main, "--command", ",".join(made), *words, cwd=folder, ok=False)
+        if p.returncode == 2:
+            return "an option without a meaning"
+        lines = p.stdout.splitlines()[1:]
+        assert len(lines) == len(made), (seed, p.stdout, p.stderr)
+        for k, line in zip(made, lines):
+            reason = line.split(": ", 1)[1]
+            assert line.startswith("correct ") or k == "bfd" and wrong_by_gnu(words, reason), (seed, words, line)
+        shutil.rmtree(folder)
+        return "right" if all(line.startswith("correct ") for line in lines) else "a fault of GNU ld"
+    with ThreadPoolExecutor(4) as pool:
+        print(" ", dict(Counter(pool.map(one, range(300)))))
+
+
+def refuse(test, made, damage, alone):
+    """The description refuses each damaged copy, at the layout of the good file. `alone` gets the clauses that refuse one by themselves."""
+    def one(linker):
+        path, words = made[linker]
+        copies = []
+        for name, b in damage(path):
+            assert b != path.read_bytes(), name
+            copies.append((name, path.with_name(f"{path.name}-{len(copies)}")))
+            copies[-1][1].write_bytes(b)
+        out = run(test.main, "--like", ",".join(map(str, [path, *(p for _, p in copies)])), *words, cwd=test.directory, ok=False).stdout.splitlines()
+        assert len(out) == len(copies)+1 and out[0].startswith("correct "), (path, out[:3])
+        lines = []
+        for (name, p), line in zip(copies, out[1:]):
+            p.unlink()
+            assert not line.startswith("correct "), f"accepted {path.name} with {name}"
+            clauses = re.findall(r"\[(\w+(?:\.\w+)?)\]", line)
+            if len(clauses) == 1:
+                alone.add(clauses[0])
+            lines.append(f"  {path.name} with {name}: {', '.join(clauses)}")
+        return lines
+    with ThreadPoolExecutor(4) as pool:
+        for lines in pool.map(one, made):
+            print("\n".join(lines))
+
+
+def part_bytes(test, d):
+    """Change random bytes in the tables of a program and of its library. A copy that the description accepts runs like the original."""
+    links = Links(test, d)
+    libraries = links.provider("-Wl,-z,lazy")
+    programs = links.program("fixed", *WAYS["fixed"][1], flags=WAYS["fixed"][0])
+
+    def one(linker):
+        rng, lines = random.Random(7), []
+        for (path, words), library in ((programs[linker], False), (libraries[linker], True)):
+            b = path.read_bytes()
+            start, count = struct.unpack_from("<Q", b, 40)[0], struct.unpack_from("<H", b, 60)[0]
+            sections = [struct.unpack_from("<IIQQQQIIQQ", b, start+64*i) for i in range(count)]
+            names = b[sections[struct.unpack_from("<H", b, 62)[0]][4]:]
+            # What a linker makes itself, apart from notes.
+            tables = {b".interp", b".gnu.hash", b".hash", b".dynsym", b".dynstr", b".gnu.version", b".gnu.version_r", b".gnu.version_d", b".rela.dyn", b".rela.plt",
+                      b".plt", b".plt.sec", b".plt.got", b".dynamic", b".got", b".got.plt"}
+            places = [i for s in sections if names[s[0]:names.index(b"\0", s[0])] in tables for i in range(s[4], s[4]+s[5])]
+            places += range(24, 64+56*struct.unpack_from("<H", b, 56)[0])
+            # The description doesn't limit the memory of a program, but this computer does.
+            huge = {row+i for row, kind, *_ in headers(b) if kind == 1 for i in range(43, 48)}
+            places = [i for i in places if i not in huge]
+            copies = []
+            for i in sorted(rng.sample(places, 100)):
+                c = bytearray(b)
+                c[i] ^= 1 << rng.randrange(8)
+                copies.append((i, path.with_name(f"{path.name}-byte{i}")))
+                copies[-1][1].write_bytes(c)
+                copies[-1][1].chmod(0o755)
+            out = run(test.main, "--like", ",".join(map(str, [path, *(p for _, p in copies)])), *words, cwd=d, ok=False).stdout.splitlines()
+            assert len(out) == len(copies)+1 and out[0].startswith("correct "), (path, len(out), copies[len(out)-1:][:1], out[:1])
+            accepted = [c for c, line in zip(copies, out[1:]) if line.startswith("correct ")]
+            failed = []
+            for i, p in accepted:
+                environment = dict(os.environ)
+                command = [p]
+                if library:
+                    place = d / f"{p.name}-place"
+                    place.mkdir()
+                    shutil.copy(p, place / "libprovider.so.1")
+                    # The program's own search path comes after this variable.
+                    environment["LD_LIBRARY_PATH"], command = str(place), [programs[linker][0]]
+                for more in ({}, {"LD_BIND_NOW": "1"}):
+                    try:
+                        status = run(*command, ok=False, env={**environment, **more}).returncode
+                    except OSError as error:
+                        status = error.strerror
+                    if status != 7:
+                        failed.append((hex(i), more, status))
+            assert not failed, (path, failed)
+            for _, p in copies:
+                p.unlink()
+            lines.append(f"  {path.name}: {len(copies)-len(accepted)} of {len(copies)} changed bytes are refused, and with the others it runs alike: "
+                         f"{' '.join(hex(i) for i, _ in accepted)}")
+        return lines
+    with ThreadPoolExecutor(4) as pool:
+        for lines in pool.map(one, test.linkers):
+            print("\n".join(lines))
+
+
+def part_faults(test, d):
+    """Damaged copies. For each clause about the file, one is refused by it alone."""
+    links, alone = Links(test, d), set()
+    library = links.provider("-Wl,-z,lazy")
+    refuse(test, library, library_damage, alone)
+    refuse(test, links.program("fixed", *WAYS["fixed"][1], flags=WAYS["fixed"][0]), program_damage, alone)
+    # Two hash tables, and thread-local variables at a fixed distance from the thread pointer.
+    more = links.provider("-Wl,--hash-style=both", directory="more", flags=["-ftls-model=initial-exec"])
+    refuse(test, more, other_damage, alone)
+    refuse(test, links.program("packed", *WAYS["packed"][1], flags=WAYS["packed"][0]), packed_damage, alone)
+    refuse(test, links.program("eager", "-no-pie", "-Wl,-z,now", flags=["-fno-pic"]), writable_damage, alone)
+    print("refused by one clause alone:", ", ".join(sorted(alone)))
+    assert alone == CLAUSES, sorted(alone ^ CLAUSES)
+
+
+PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults, "bytes": part_bytes, "random": part_random}
+
+
+if __name__ == "__main__":
+    at = next(i for i, a in enumerate(sys.argv) if a.startswith("-"))
+    rust_linker(sys.argv[1], sys.argv[2], sys.argv[3:at], sys.argv[at:])

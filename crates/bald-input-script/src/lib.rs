@@ -12,7 +12,6 @@ use bald_script_types::{IncludeLoader, Script};
 use bald_version_script_lex::ImplicitVersion;
 use std::path::Path;
 pub mod cli;
-pub mod library;
 pub mod opening;
 pub mod provide;
 pub mod registration;
@@ -186,7 +185,7 @@ pub fn parse_with_memory_and_dirs(
     if !lld
         && !binary_inputs
         && memory.is_none()
-        && let Some(script) = library::parse(data)
+        && let Some(script) = bald_input_library_script::parse(data, load, search_dirs.as_deref())
     {
         bald_memory_advice::process_heap::advise();
         return Ok(Some(script));

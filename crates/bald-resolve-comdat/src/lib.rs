@@ -446,7 +446,10 @@ fn dedup_linkonce<'link>(
                         && (!lld
                             || matches!(
                                 name,
-                                b".gnu.linkonce.t.__x86.get_pc_thunk.bx" | b".gnu.linkonce.t.__i686.get_pc_thunk.bx"
+                                b".gnu.linkonce.t.__x86.get_pc_thunk.bx"
+                                    | b".gnu.linkonce.t.__i686.get_pc_thunk.bx"
+                                    // In uClibc-ng's crti.o and crtn.o.
+                                    | b".gnu.linkonce.t.__get_pc_thunk_bx"
                             )))
                     .then_some(LinkonceSection {
                         section: SectionId::from_usize_unchecked(shndx),

@@ -131,7 +131,10 @@ pub fn assign(
     let mut previous: Option<Symbols> = None;
     let mut snapshot = FxHashMap::default();
     let mut common_block = None;
-    for _ in 0..32 {
+    let mut counters = Vec::new();
+    let mut round = 0;
+    while round < 32 || round < bald_layout_script_replay::rounds::most(sc, &bin.script_plans) {
+        round += 1;
         bald_layout_script_state::refresh_objsyms(&mut object_symbols, &bin.placements);
         bald_layout_script_state::refresh_common_symbols(&mut object_symbols, common_block);
         let (pass, _) = bald_layout_script_walk::one_pass(
@@ -186,6 +189,7 @@ pub fn assign(
         let settled = !reordered
             && common_settled
             && next == snapshot
+            && counters == pass.replayed.counters
             && previous.as_ref().is_some_and(|p| p.values == pass.symbols && p.sections == pass.symbol_sections);
         snapshot = next;
         if settled {
@@ -240,6 +244,7 @@ pub fn assign(
                 note_offsets: pass.replayed.bases.linker_contents,
             });
         }
+        counters = pass.replayed.counters;
         previous = Some(Symbols {
             type_choices: None,
             memory_cursor: pass.replayed.empty.memory_cursor.unwrap_or(0),

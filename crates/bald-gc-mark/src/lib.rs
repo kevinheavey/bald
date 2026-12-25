@@ -159,6 +159,10 @@ impl Roots for Pins<'_, '_> {
         let object = self.files[section.file().index()];
         let index = section.section().index();
         let (name, header) = (object.section_name_at(index), &object.sections[index]);
+        // LLD keeps a link-order section only with the section it follows, a startup array too.
+        if self.lld && bald_section_class::follows_owner(header) {
+            return false;
+        }
         let alloc = object.sec_class[index].alloc();
         if !bald_section_class::pin_is_root(name, header, alloc, self.lld, self.replacing, self.relocatable) {
             return false;

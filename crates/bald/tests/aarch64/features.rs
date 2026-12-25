@@ -179,6 +179,30 @@ fn android_memtag_note_is_the_one_the_loader_reads() {
     assert!(segments.contains("NOTE"), "{segments}");
 }
 
+/// Clang up to 22, and so Android's NDK r30, passes LLD's older spellings for
+/// `-fsanitize=memtag-heap` and `-fsanitize=memtag-stack`. They give LLD 21's
+/// tags and note, and nothing at all when the mode is none.
+#[test]
+fn older_lld_memtag_spellings_give_the_tags_and_the_note() {
+    let Some(t) = A::with_tools() else { return };
+    let object = t.cc("mt.c", "void f(void){}\n");
+    let library = t.path("mt.so");
+    let link = |mode: &str| {
+        let mode = format!("--android-memtag-mode={mode}");
+        let args = ["-flavor", "ld.lld", "-shared", &mode, "--android-memtag-heap", "--no-android-memtag-stack"];
+        bald_ok(&library, &args, &[&object]);
+        let tags: Vec<_> = readelf_stdout(&["-dW"], &library)
+            .lines()
+            .filter(|line| line.contains("0x000000007000000"))
+            .map(|line| line.split_whitespace().last().unwrap().to_owned())
+            .collect();
+        let sections = readelf_stdout(&["-SW"], &library);
+        (tags.join(" "), sections.contains(".note.android.memtag"))
+    };
+    assert_eq!(link("async"), ("0x1 0x1 0x0".to_owned(), true));
+    assert_eq!(link("none"), (String::new(), false));
+}
+
 /// LLD 23 spells memory tagging `-z memtag-mode=`, `-z memtag-heap`,
 /// `-z memtag-stack` and `--android-memtag-note`: the mode alone gives a
 /// dynamic AArch64 output DT_AARCH64_MEMTAG_MODE/HEAP/STACK, the note needs

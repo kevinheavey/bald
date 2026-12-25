@@ -62,10 +62,13 @@ pub fn raise_and_record_listed<'table, A, B>(
             ahead.prefetch(lazy);
         }
         entry.raise_definition(lazy, state);
-        for entry in [Some(entry), entry.default_plain(lazy)].into_iter().flatten() {
-            if entry.multi() || entry.dup() {
-                record.record(a, b, entry, state);
-            }
+        if entry.multi() || entry.dup() {
+            record.record(a, b, entry, state);
+        }
+        if let Some(plain) = entry.default_plain(lazy)
+            && (plain.multi() || plain.dup())
+        {
+            record.record(a, b, plain, state);
         }
     }
 }

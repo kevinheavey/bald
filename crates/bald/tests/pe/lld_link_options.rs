@@ -1571,6 +1571,26 @@ fn resource_data_is_eight_byte_aligned() {
     assert!(rvas.iter().all(|rva| rva % 8 == 0), "{dump}");
 }
 
+/// Resources and an embedded manifest need no temporary directory, which
+/// can be missing, or refused as on a busy Windows machine.
+#[test]
+fn resources_need_no_temporary_directory() {
+    let Some(t) = fixture(&[]) else { return };
+    let exe = main_object(&t);
+    fs::write(t.path("app.res"), resource_file(b"the-resource", 1)).unwrap();
+    let mut link = t.as_lld_link();
+    for name in ["TMPDIR", "TMP", "TEMP"] {
+        link.env(name, t.path("missing"));
+    }
+    link.args(["/entry:main", "/nodefaultlib", "/manifest:embed", "/manifestuac:level='asInvoker'"])
+        .path_arg("/out", &t.path("app.exe"))
+        .arg(&exe)
+        .arg(t.path("app.res"));
+    assert_ok(&link.output().unwrap());
+    let image = fs::read(t.path("app.exe")).unwrap();
+    assert!(contains_bytes(&image, b"the-resource") && contains_bytes(&image, b"asInvoker"));
+}
+
 /// /DEPENDENTLOADFLAG fills the load configuration's field, /ALIGNCOMM a
 /// common's alignment, /NOIMPLIB drops /IMPLIB, and /WINSYSROOT adds the
 /// toolchain's library directories as lld-link derives them.

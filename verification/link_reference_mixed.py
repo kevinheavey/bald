@@ -78,10 +78,10 @@ def nested(ref, producers):
             out = Path(f"nest-{label}-tool{i}")
             run(*command, "-static", "-o", out, *args)
             execute(out, gnu if tool == "ld.bfd" else demand)
-    for text, error in [("GROUP(", "library script"), ("VERSION(x)", "unsupported command VERSION"),
-                        ("INPUT()", "invalid INPUT"), ("GROUP(AS_NEEDED(AS_NEEDED(x)))", "invalid GROUP"),
-                        ("INPUT(libn-bad.a)", "depth"), ("OUTPUT_FORMAT(elf32-avr)", "script target"),
-                        ("OUTPUT_FORMAT(elf32-i386)", "disagrees with input"),
+    for text, error in [("GROUP(", "library script"), ("VERSION(x)", "unsupported command"),
+                        ("INPUT()", "unsupported command"), ("GROUP(AS_NEEDED(AS_NEEDED(x)))", "unsupported command"),
+                        ("INPUT(libn-bad.a)", "depth"), ("OUTPUT_FORMAT(elf32-avr)", "another machine's OUTPUT_FORMAT"),
+                        ("OUTPUT_FORMAT(elf32-i386)", "another machine's OUTPUT_FORMAT"),
                         ("INPUT(libn-none.a)", "missing linker input")]:
         Path("libn-bad.a").write_text(text)
         run(ref, "-o", "nest-bad", start, "libn-bad.a", failure=error)

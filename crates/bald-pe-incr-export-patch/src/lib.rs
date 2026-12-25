@@ -20,7 +20,7 @@ use rustc_hash::FxHashMap;
 
 const DIRECTORY_EXPORT: usize = 0;
 
-/// Compare the `/EXPORT` directives of the objects the patch lays out with
+/// Compare the export directives of the objects the patch lays out with
 /// the recorded ones, and record those that changed. A change links in full
 /// unless the image's exports are all objects' directives
 /// (`Exports::patchable`) and the object is no archive member, whose
@@ -31,7 +31,9 @@ pub fn note(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Result<()
             let name = String::from_utf8_lossy(name);
             return Err(format!("{} moves the export `{name}` between code and data", object.name).into());
         }
-        let values: Vec<Vec<u8>> = bald_pe_incr_export_state::export_values(object).map(<[u8]>::to_vec).collect();
+        let automatic = state.exports.as_deref().is_some_and(|exports| exports.automatic);
+        let values: Vec<Vec<u8>> =
+            bald_pe_incr_export_state::export_values(object, automatic).map(<[u8]>::to_vec).collect();
         let member = state.objects.get(*index).is_none_or(|o| o.origin == ObjectOrigin::ArchiveMember);
         let Some(exports) = state.exports.as_deref_mut() else {
             if values.is_empty() {

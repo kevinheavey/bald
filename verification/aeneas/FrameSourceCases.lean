@@ -72,6 +72,15 @@ def dropped (s : Std.U32) : Option Bool := match (Source.Insts.Bald_eh_frame_run
   | .ok o => o
   | _ => none
 
+/-- The key of a header whose relocation is at 12, 8 bytes into it, has type 9 and names symbol 1. -/
+def FrameKeyPlace : Option (List Nat) :=
+  let s : Source := {source with
+    obj := {object with first_global := 2#usize}, data := .from (List.replicate 24 0#u8) (by scalar_tac),
+    relas := .Full (.from [⟨12#u64,4294967305#u64,5#i64⟩] (by scalar_tac))}
+  match (Source.Insts.Bald_eh_frame_collectWalkInputCieKey.key s 4#usize 24#usize 0#usize 1#usize).match with
+  | .ok (.Ok k) => some (k.bytes.val.length :: k.relocs.val.map (·.1.val))
+  | _ => none
+
 /-- What becomes of the functions of both symbols. -/
 def FrameSourceOwn : Option (List Bool) := [0#u32,1#u32].mapM dropped
 

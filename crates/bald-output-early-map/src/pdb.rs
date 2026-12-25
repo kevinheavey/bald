@@ -217,7 +217,11 @@ impl<'a> PdbOutput<'a> {
                     if let Some(bytes) = map.finish(size).with_context(context)? {
                         populate(bytes)?;
                         #[cfg(windows)]
-                        bald_output_unmap::flush_after_release(bytes);
+                        {
+                            bald_output_unmap::flush_after_release(bytes);
+                            self.transaction.hold_mapping(Box::new(map.into_views()));
+                        }
+                        #[cfg(not(windows))]
                         self.transaction.hold_mapping(Box::new(map));
                         return Ok(());
                     }

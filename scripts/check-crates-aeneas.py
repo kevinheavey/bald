@@ -359,7 +359,29 @@ def bind_rest(path, models):
     path.write_text(text[:start] + "\n".join(order) + end)
 
 
-def bind_models(path, models):
+def move_forward(text, own):
+    """Aeneas sees no calls in a function without a body, so what its model calls can come later. Move that before the model."""
+    start = re.search(r"^namespace .*\n", text, re.M).end()
+    blocks = re.split(r"\n(?=/-- )", text[start:text.rindex("\nend ")])
+    end = text[text.rindex("\nend "):]
+    declared = [re.search(r"^(?:def|abbrev|structure|inductive)\s+([\w.«»']+)", block, re.M) for block in blocks]
+    names = [found and found[1] for found in declared]
+    for name in own:
+        if name not in names:
+            continue
+        at, todo, moved = names.index(name), [names.index(name)], set()
+        while todo:
+            words = set(re.findall(r"[\w«»'][\w.«»']*", re.sub(r"/--.*?-/", "", blocks[todo.pop()], flags=re.S)))
+            found = {i for i in range(at + 1, len(blocks)) if names[i] in words} - moved
+            moved |= found
+            todo += found
+        if moved:
+            order = [*range(at), *sorted(moved), *(i for i in range(at, len(blocks)) if i not in moved)]
+            blocks, names = [blocks[i] for i in order], [names[i] for i in order]
+    return text[:start] + "\n".join(blocks) + end
+
+
+def bind_models(path, models, own=()):
     """Define foreign items by the catalog's models. The body `fail` is for
     a function that no proved call reaches. One that starts with `: TYPE := `
     replaces the declared type after its binders."""
@@ -389,6 +411,7 @@ def bind_models(path, models):
     # The trait's own name hides the type here.
     text = re.sub(r"(^structure anyhow\.__private\.not\.Bool .*\n  not : Self → Result) Bool$",
                   r"\1 _root_.Bool", text, flags=re.M)
+    text = move_forward(text, own)
     path.write_text(text.replace("\nnamespace ", "\nset_option linter.style.nameCheck false\n\nnamespace ", 1))
 
 
@@ -619,7 +642,8 @@ class Mode:
         if crate.get("arbitrary"):
             bind_rest(cwd / f"{module}.lean", crate["models"])
         if crate.get("models"):
-            bind_models(cwd / f"{module}.lean", crate["models"])
+            bind_models(cwd / f"{module}.lean", crate["models"],
+                        [item.removeprefix("crate::").replace("::", ".") for item in crate.get("opaque", [])])
         if FORBIDDEN.search((cwd / f"{module}.lean").read_text()):
             raise ValueError(f"unexpected external definition in {module}")
         # Lean also reads this checkout's proofs, and the translations of the crates that this one uses.

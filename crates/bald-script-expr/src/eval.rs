@@ -18,6 +18,10 @@ enum Base {
     ForcedInput(SectionRef),
     /// A location symbol read inside an output section (GNU ld PR 32867).
     Location,
+    /// A section's address less a location, give or take numbers. GNU ld keeps
+    /// it in that section, so a symbol assigned it is the length itself. Any
+    /// other use reads a number.
+    Length(SectionRef),
 }
 #[derive(Clone, Debug)]
 struct Val {
@@ -36,7 +40,7 @@ pub enum SymbolSection {
 type Error = bald_error::Diagnostic;
 /// A location used where only a number makes sense reads as one, as in GNU ld.
 fn located(v: Val) -> Val {
-    if v.base == Base::Location { Val { base: Base::Number, ..v } } else { v }
+    if matches!(v.base, Base::Location | Base::Length(_)) { Val { base: Base::Number, ..v } } else { v }
 }
 fn forced(base: &Base) -> bool {
     matches!(base, Base::ForcedAbsolute(_) | Base::ForcedInput(_))
@@ -94,7 +98,7 @@ impl<'a> Evaluator<'a> {
                 Some(section) => v.value.wrapping_add(vma(self.env, section)),
                 None => v.value,
             },
-            Base::Absolute | Base::Location => v.value,
+            Base::Absolute | Base::Location | Base::Length(_) => v.value,
             Base::Input(s)
             | Base::ForcedInput(s)
             | Base::Section(s)
@@ -117,31 +121,8 @@ impl<'a> Evaluator<'a> {
     }
     fn make_abs(&mut self, v: Val) -> Val {
         self.from_dot = false;
-        let value = match &v.base {
-            Base::Input(s)
-            | Base::ForcedInput(s)
-            | Base::Section(s)
-            | Base::DotSection(s)
-            | Base::FutureDot(s)
-            | Base::Offset(s)
-            | Base::ForcedAbsolute(s)
-            | Base::ForcedOffset(s)
-                if !self.lld =>
-            {
-                v.value.wrapping_add(vma(self.env, s))
-            }
-            Base::Number
-            | Base::Absolute
-            | Base::Location
-            | Base::ForcedAbsolute(_)
-            | Base::ForcedOffset(_)
-            | Base::DotSection(_)
-            | Base::FutureDot(_)
-            | Base::Offset(_)
-            | Base::Section(_)
-            | Base::Input(_)
-            | Base::ForcedInput(_) => v.value,
-        };
+        // Unlike `absolute`, this leaves a number without the current section's start.
+        let value = if v.base == Base::Number { v.value } else { self.absolute(&v) };
         Val { value, base: Base::Absolute }
     }
     fn rel_from_abs(&mut self, value: u64) -> Val {
@@ -178,7 +159,7 @@ impl<'a> Evaluator<'a> {
             Base::Input(_) | Base::ForcedInput(_) | Base::Offset(_) | Base::ForcedOffset(_) | Base::FutureDot(_) => {
                 value
             }
-            Base::Number | Base::Absolute | Base::Location => {
+            Base::Number | Base::Absolute | Base::Location | Base::Length(_) => {
                 self.from_dot = false;
                 value
             }
@@ -226,17 +207,24 @@ impl<'a> Evaluator<'a> {
         if !self.lld {
             // A location (GNU ld PR 32867) plus or minus a number is an address;
             // to or from another address it is a length; other uses read a number.
-            let address = |v: &Val| v.base != Base::Number;
+            let address = |v: &Val| !matches!(v.base, Base::Number | Base::Length(_));
             if op == BinOp::Sub && address(&l) && address(&r) && [&l, &r].iter().any(|v| v.base == Base::Location) {
-                return Ok(Val { value: self.absolute(&l).wrapping_sub(self.absolute(&r)), base: Base::Number });
+                let value = self.absolute(&l).wrapping_sub(self.absolute(&r));
+                let base = match l.base {
+                    Base::Section(section) => Base::Length(section),
+                    _ => Base::Number,
+                };
+                return Ok(Val { value, base });
             }
             let base = match (op, &l.base, &r.base) {
+                (BinOp::Add | BinOp::Sub, Base::Length(s), Base::Number)
+                | (BinOp::Add, Base::Number, Base::Length(s)) => Some(Base::Length(s.clone())),
                 (BinOp::Add, Base::Location, Base::Number)
                 | (BinOp::Add, Base::Number, Base::Location)
                 | (BinOp::Sub, Base::Location, Base::Number) => {
                     Some(if self.later { Base::Location } else { Base::Absolute })
                 }
-                (BinOp::Sub, Base::Number, Base::Location) => Some(Base::Number),
+                (BinOp::Sub, Base::Number | Base::Length(_), Base::Location) => Some(Base::Number),
                 _ => None,
             };
             if let Some(base) = base {
@@ -481,7 +469,9 @@ impl<'a> Evaluator<'a> {
                             Base::Offset(s) | Base::ForcedOffset(s) => Base::ForcedOffset(s),
                             Base::Input(s) | Base::ForcedInput(s) => Base::ForcedInput(s),
                             Base::Section(s) | Base::DotSection(s) | Base::ForcedAbsolute(s) => Base::ForcedAbsolute(s),
-                            Base::Number | Base::Absolute | Base::Location | Base::FutureDot(_) => Base::Absolute,
+                            Base::Number | Base::Absolute | Base::Location | Base::Length(_) | Base::FutureDot(_) => {
+                                Base::Absolute
+                            }
                         },
                     }
                 } else {
@@ -588,7 +578,7 @@ fn evaluate_with<const DOT: bool>(
     let mut evaluator = Evaluator::new(env, section);
     evaluator.dot_assignment = DOT;
     let v = evaluator.eval(e)?;
-    let v = if evaluator.later { located(v) } else { v };
+    let v = if evaluator.later || DOT && matches!(v.base, Base::Length(_)) { located(v) } else { v };
     if evaluator.invalid {
         let Some(name) = env.assignment_name() else {
             return Ok((0, SymbolSection::Absolute));
@@ -602,7 +592,7 @@ fn evaluate_with<const DOT: bool>(
     let symbol_section = match (v.base, section) {
         (Base::DotSection(s) | Base::FutureDot(s), _) => SymbolSection::BodyDot(s),
         (Base::Offset(s), _) => SymbolSection::DotIn(s),
-        (Base::Section(s), _) => SymbolSection::Section(s),
+        (Base::Section(s) | Base::Length(s), _) => SymbolSection::Section(s),
         (Base::Input(s), _) => SymbolSection::Input(s),
         (Base::Number, Some(s)) => SymbolSection::Section(s.clone()),
         (Base::Absolute, _) | (Base::Number, None) if evaluator.from_dot => SymbolSection::Dot,

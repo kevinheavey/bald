@@ -173,18 +173,22 @@ whose result it used:
 In GNU mode 42 of the 66 start with `settle_in_scan_order`. The other 24 take it after a first drain, which called `speculate` in 8.
 No link reached `bald_resolve_extract_unordered::drain` or `lld_order::settle`.
 
-`Replay` is written by hand after `settle_in_scan_order`. Its parts stand for these functions. Only the first two rows have a proof about the Rust:
+`Replay` is written by hand after `settle_in_scan_order`. Its parts stand for these functions. The rows that name a proof have one about the Rust:
 
 | `Replay` | Rust |
 | --- | --- |
 | The queue, and that the earliest item comes first | `Waiting::push`, `pop` and `discard_current` ([ScanTurn](../verification/aeneas/ScanTurn.lean)) |
 | `Due` and `Due.next` | `Visit`, `ScanOrder::next_visit` and `next_sweep` ([ScanVisits](../verification/aeneas/ScanVisits.lean)) |
 | `Seeds`: the first turn of each reference | `wait_for_first_visits` |
-| `drop` | `has_turn`, and `serial_step` where it loads nothing |
+| `drop` | `has_turn` ([ScanDrop](../verification/aeneas/ScanDrop.lean), except for COMMON symbols), and `serial_step` where it loads nothing |
 | `drop` for a COMMON symbol, which can wait again | `wait_for_strong` |
-| `load`, with the owners of names | `serial_step`, `OrderedRecord::record` |
-| `ThenAll`: what a loaded member asks for | `append_rows`, `wait_for_next_visits` with `later_provider` |
+| `load`, with the owners of names | `serial_step`, `OrderedRecord::record` ([ScanRecord](../verification/aeneas/ScanRecord.lean), for `raise_and_record_definitions`) |
+| `ThenAll`: what a loaded member asks for | `append_rows`, `wait_for_next_visits` with `later_provider` ([ScanWait](../verification/aeneas/ScanWait.lean), for any `later_provider`) |
 | Left out | `Skipped`, `GroupPasses::allows`, linker scripts (`map_walk`) |
+
+The proof about `next_sweep` assumes that the table orders the archives as the command does (`Placed`). Stream 90 has proved that
+`bald_input_rank::scan_ranks` [gives the inputs the groups of the command](aeneas.md#command-lines-of-an-ordinary-elf-link). Stream 80 still
+has to prove that `ScanOrder::new` keeps this order in its table, for `Placed` and for [`Seated`](lean-linker-roadmap.md#stream-10-rust-equivalence).
 
 Bald queues no reference to a member that is already loaded, and `discard_current` drops those that wait for one. `Replay` keeps them,
 but they change nothing ([Replay.idle](../verification/LinkResolveIdle.lean)).

@@ -506,7 +506,9 @@ impl RelocScan for I386<'_, '_> {
             // any LD sequence) to local-exec: no slot, no call — and the
             // `___tls_get_addr` call that follows is gone. An imported
             // thread-local's GD sequence relaxes to initial-exec instead
-            // (GNU ld and lld): a slot of the negated TP offset.
+            // (GNU ld and lld): GNU ld uses a slot of the negated TP offset,
+            // lld the plain one, as Android's loader does not know
+            // R_386_TLS_TPOFF32.
             R_386_TLS_GD | R_386_TLS_LDM
                 if (!shared || rtype == R_386_TLS_GD && self.initial_exec(s))
                     && bald_i386_tls::relaxable(s.section_bytes()?, s.relas, s.index, |symbol| {
@@ -518,7 +520,7 @@ impl RelocScan for I386<'_, '_> {
                     .is_some() =>
             {
                 if rtype == R_386_TLS_GD && (shared || s.interposable().is_some()) {
-                    if self.initial_exec(s) {
+                    if s.cx.common.lld || self.initial_exec(s) {
                         out.tp_offset(s);
                     } else {
                         self.3 |= 2;

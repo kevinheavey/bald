@@ -405,6 +405,7 @@ pub fn finish<'link>(
         entry_fallback: (!lld).then_some(common.entry.requested() || common.entry.text() != "_start"),
         type_server_dir: output.parent().map(std::path::Path::to_path_buf),
         type_server_inputs,
+        replaced_type_server: None,
         type_facts,
         ifcs: bald_pe_driver_types::ifc::load(par, input_context, pe_args, &objects)?,
         pdb_path: pe_args
@@ -521,9 +522,7 @@ pub fn finish<'link>(
         no_default_excludes: pe_args.no_default_excludes,
         exports: explicit_exports,
         allow_multiple_definition: common.allow_multiple_def,
-        // GNU PE keeps the requested liveness with incremental layout.
-        // Those patches must prove the recorded reachability still holds.
-        gc_sections: gc_sections && (!incremental || request.gnu_gc()),
+        gc_sections,
         icf,
         verbose: lld && input_context.verbose(),
         map_names: (request.print_map || !lld_map_files.is_empty() || !msvc_map_files.is_empty())
@@ -575,7 +574,7 @@ pub fn finish<'link>(
     let overlap_image = request.can_overlap_output_writes(alongside, rayon::current_num_threads());
     // Part of such an output cannot be written again.
     let stream = bald_special_output::names_stdout(output) || bald_special_output::is_special(output);
-    let overlap_image = overlap_image && !(stream && opts.guid_of_pdb());
+    let overlap_image = overlap_image && !(stream && pe_args.pdb.is_some());
     let write_image = |par: &bald_par::Par, image: ImagePart<'_>| match image {
         ImagePart::Whole(image) => bald_output_io::write_fresh_file::<true>(par, output, image, output_transaction),
         ImagePart::At(at, bytes) => bald_pe_image_buf::write_at(&output_transaction.resolve(output), at, bytes)
@@ -597,6 +596,7 @@ pub fn finish<'link>(
         // The objects of one project name one compiler PDB: probe each path
         // and map each file once, not once per object.
         let mut probed = rustc_hash::FxHashMap::default();
+        let replaced = pe_args.pdb.as_deref().and_then(|pdb| bald_output_stage::followed_identity(pdb).ok());
         // Each object's candidates, found in parallel (serially, 0.12 s of
         // Chromium's 23,844 objects, none of which names a compiler PDB).
         let searches: Vec<Result<Vec<std::path::PathBuf>>> = {
@@ -621,6 +621,16 @@ pub fn finish<'link>(
                     continue;
                 }
                 let found = bald_input_probe::is_file(input_context.cache_recorder(), &path);
+                // CMake's COMPILE_PDB_NAME can name the target's own PDB, whose
+                // place the link's then takes. The next link reads that one,
+                // so a patch has nothing to compare with.
+                if found && replaced.is_some() && bald_output_stage::followed_identity(&path).ok() == replaced {
+                    opts.replaced_type_server = Some(path.to_string_lossy().into_owned());
+                    opts.incremental_record = false;
+                    input_context.dependency_ledger().record(&path);
+                    probed.insert(path, true);
+                    break;
+                }
                 // The cache notes their content. Otherwise only the path is
                 // needed: reading 1.8 GB of compiler PDBs here, serially, took
                 // 0.27 s of O3DE's link before the type merge read them again.

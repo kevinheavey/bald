@@ -128,7 +128,8 @@ pub fn assign_refined(
         extras,
         arch,
     )?;
-    if !bald_arm_exidx::refine(par, files, placements, outsecs, plans, (merge, deletions)) {
+    let policy = ((merge, inputs.lld), class_spills.stubs, deletions);
+    if !bald_arm_exidx::refine(par, files, placements, outsecs, plans, policy) {
         return Ok(assigned);
     }
     inputs.object_symbols = assigned.object_symbols;
@@ -283,7 +284,9 @@ fn assign(
     let mut common_block = None;
     let mut merge_bases = Vec::new();
     let empty_retention = bald_script_empty_policy::Retention::with_provided(sc, provided);
-    for round in 0..32 {
+    let mut round = 0;
+    while round < 32 || round < bald_layout_script_replay::rounds::most(sc, plans) {
+        round += 1;
         refresh_objsyms(&mut objsyms, placements);
         bald_layout_script_state::refresh_merged_symbols(&mut objsyms, &merge_bases);
         bald_layout_script_state::refresh_common_symbols(&mut objsyms, common_block);
@@ -412,7 +415,7 @@ fn assign(
                 && *symbol_sections == pass.symbol_sections
                 && *commons == common_block
                 && *relro == next_relro
-                && (*counters == pass.replayed.counters || round == 31)
+                && *counters == pass.replayed.counters
         };
         let settled = room.settled(header_count, &made) && last.as_ref().is_some_and(repeats);
         if settled {
@@ -642,7 +645,9 @@ pub fn symbols(
         .map(|i| (i, outsecs[i].size));
     let mut previous: Option<PassResult> = None;
     let mut placed = bald_layout_script_empty::snapshots(outsecs);
-    for round in 0..32 {
+    let mut round = 0;
+    while round < 32 || round < bald_layout_script_replay::rounds::most(inputs.sections, plans) {
+        round += 1;
         if let Some((i, size)) = bss {
             let end = outsecs[i]
                 .addr
@@ -708,7 +713,7 @@ pub fn symbols(
         });
         let repeated = previous.as_ref().is_some_and(|last| {
             last.symbols == pass.symbols
-                && (last.replayed.counters == pass.replayed.counters || round == 31)
+                && last.replayed.counters == pass.replayed.counters
                 && last.symbol_sections == pass.symbol_sections
                 && next.as_ref().is_none_or(|next| *next == placed)
         });

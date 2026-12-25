@@ -5,7 +5,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use bald_elf_types::SHF_ALLOC;
 use bald_input_types::{FileRef, InputSectionId, InputSymbolId, SymbolId};
 use bald_resolve_types::{Definition, Resolution};
-use bald_section_class::{SHF_GNU_RETAIN, is_pinned_for};
+use bald_section_class::{SHF_GNU_RETAIN, follows_owner, is_pinned_for};
 use bald_symbol_pattern::Pattern;
 
 /// `--why-live=<glob>`: the chain of references that kept a symbol in the
@@ -155,7 +155,7 @@ pub fn why_live(
             Some("an undefined command line flag")
         } else if header.sh_flags & SHF_GNU_RETAIN != 0 {
             Some("retained (SHF_GNU_RETAIN)")
-        } else if is_pinned_for(object.section_name(header), header, lld) {
+        } else if !(lld && follows_owner(header)) && is_pinned_for(object.section_name(header), header, lld) {
             Some("a section garbage collection never removes")
         } else {
             None

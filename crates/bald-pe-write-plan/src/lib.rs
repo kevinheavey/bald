@@ -336,6 +336,8 @@ pub struct PeOptions {
     /// Image output directory used to locate compiler type-server PDBs.
     pub type_server_dir: Option<std::path::PathBuf>,
     pub type_server_inputs: Vec<([u8; 16], std::path::PathBuf)>,
+    /// The compiler PDB, as the merge finds it, whose place the PDB takes.
+    pub replaced_type_server: Option<String>,
     pub ifcs: Option<std::sync::Arc<bald_pdb_type_server::ifc::Inputs>>,
     /// What the type merge needs of the objects, found while they were read.
     pub type_facts: bald_pdb_type_facts::ahead::Ready,
@@ -387,6 +389,12 @@ impl PeOptions {
         self.pdb_path.is_some()
             && self.build_id.fixed_guid().is_none()
             && !(self.incremental_record || self.incremental || self.checksum || self.repro)
+    }
+    /// The compiler PDB whose identity the PDB may keep. It is known last:
+    /// not where the image has a hash of what it says.
+    pub fn replaced_server(&self) -> Option<&str> {
+        let late = self.build_id.fixed_guid().is_none() && !(self.checksum || self.repro);
+        self.replaced_type_server.as_deref().filter(|_| late)
     }
     /// An INSERT augments GNU ld's default layout instead of replacing it.
     pub fn gnu_default_layout(&self) -> bool {

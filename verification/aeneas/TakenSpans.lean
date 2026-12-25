@@ -47,8 +47,8 @@ theorem most (a b : Std.U64) : (core.cmp.impls.OrdU64.max a b).val = max a.val b
   omega
 
 theorem union_ok (a b : Occupied) : ∃ u, Occupied.union a b = ok u ∧ u.first.val = min a.first.val b.first.val ∧
-    u.last.val = max a.last.val b.last.val :=
-  ⟨_,by simp only [Occupied.union,lift,bind_ok]; rfl,least ..,most ..⟩
+    u.last.val = max a.last.val b.last.val := by
+  exact ⟨_,by simp only [Occupied.union,lift,bind_ok]; rfl,least ..,most ..⟩
 
 /-- Recorded entries share an address exactly if the ranges do. -/
 theorem overlap_exact (a b : Range) : ∃ r, ranges_overlap a b = ok r ∧ (r = true ↔ ∃ p, p < 2^64 ∧ Holds a p ∧ Holds b p) := by

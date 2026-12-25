@@ -38,6 +38,8 @@ __attribute__((constructor)) static void a1(void) { order[shared++] = 1; }
 __attribute__((constructor(500))) static void a2(void) { order[shared++] = 2; }
 static __thread int mine = 5; __thread int theirs;
 const char *const names[] = {"alpha", "beta", "alphabeta"};
+/* LLD protects these zeros after startup. */
+__asm__(".pushsection .bss.rel.ro,\\"aw\\",@nobits\\nlate: .zero 64\\n.popsection");
 int main(int argc, char **argv) {
   puts2(names[argc]);
   return pick()*100 + order[0]*4 + order[3] + (int)common_big[3] + mine + theirs;
@@ -655,13 +657,16 @@ PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "th
 
 
 def main():
+    # That module takes its tools from this one.
+    from short_program_dynamic import PARTS as dynamic
+    parts = {**PARTS, **dynamic}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("main", type=Path)
     parser.add_argument("--linker", action="append", required=True, metavar="NAME=PATH")
-    parser.add_argument("--part", action="append", choices=PARTS, help="run only this part")
+    parser.add_argument("--part", action="append", choices=parts, help="run only this part")
     args = parser.parse_args()
     linkers = dict(x.split("=", 1) for x in args.linker)
-    for part in args.part or PARTS:
+    for part in args.part or parts:
         with tempfile.TemporaryDirectory() as directory:
             d = Path(directory)
             for name, text in {"first.c": FIRST, "second.c": SECOND, "main.cc": CXX, "bare.s": BARE}.items():
@@ -669,7 +674,7 @@ def main():
             flags = ["-O1", "-fcommon", "-ffunction-sections", "-c"]
             run("gcc", *flags, "first.c", "second.c", "bare.s", cwd=d)
             run("g++", *flags, "main.cc", cwd=d)
-            PARTS[part](Test(args.main.resolve(), linkers, d), d)
+            parts[part](Test(args.main.resolve(), linkers, d), d)
             print(f"{part}: right for {', '.join(linkers)}", flush=True)
 
 

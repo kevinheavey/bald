@@ -2,7 +2,9 @@
 //! (DYNAMIC, NOTEs, TLS, GNU_PROPERTY, GNU_EH_FRAME, GNU_STACK, GNU_RELRO;
 //! RISCV_ATTRIBUTES after PHDR and INTERP) and LLD 23 run as ld.lld (TLS,
 //! DYNAMIC, GNU_RELRO, GNU_EH_FRAME, GNU_STACK, GNU_PROPERTY, NOTEs, then
-//! RISCV_ATTRIBUTES). The first test compares only the order of the types
+//! RISCV_ATTRIBUTES), except that Bald writes DYNAMIC before TLS as ld.lld
+//! too: uClibc-ng's loader reads PT_TLS with the load bias that it learns from
+//! PT_DYNAMIC, and crashes on LLD's order. The first test compares only the order of the types
 //! both images have; the second which PT_PHDR and PT_NOTE headers exist.
 #![cfg(target_os = "linux")]
 
@@ -24,6 +26,17 @@ fn order(image: &Path) -> Vec<String> {
         if f.len() > 2 && f[1].starts_with("0x") && types.last().is_none_or(|t| t != f[0]) {
             types.push(f[0].to_owned());
         }
+    }
+    types
+}
+
+/// LLD's order with DYNAMIC before TLS.
+fn dynamic_first(mut types: Vec<String>) -> Vec<String> {
+    let at = |name: &str| types.iter().position(|t| t == name);
+    if let (Some(tls), Some(dynamic)) = (at("TLS"), at("DYNAMIC"))
+        && tls + 1 == dynamic
+    {
+        types.swap(tls, dynamic);
     }
     types
 }
@@ -71,7 +84,7 @@ fn program_headers_follow_the_reference_order() {
             let (theirs, mine) = (t.path("theirs"), t.path("ours"));
             gcc("gcc", tools, fuse, &args, &theirs);
             gcc("gcc", &ours, fuse, &args, &mine);
-            let (mine, theirs) = common(&order(&mine), &order(&theirs));
+            let (mine, theirs) = common(&order(&mine), &dynamic_first(order(&theirs)));
             assert_eq!(mine, theirs, "{fuse} {config:?}");
         }
     }
@@ -85,7 +98,7 @@ fn program_headers_follow_the_reference_order() {
             let (theirs, mine) = (t.path("theirs"), t.path("ours"));
             gcc("riscv64-linux-gnu-gcc", tools, fuse, &args, &theirs);
             gcc("riscv64-linux-gnu-gcc", &ours, fuse, &args, &mine);
-            let (mine, theirs) = common(&order(&mine), &order(&theirs));
+            let (mine, theirs) = common(&order(&mine), &dynamic_first(order(&theirs)));
             assert!(theirs.iter().any(|t| t.starts_with("RISCV")), "{theirs:?}");
             assert_eq!(mine, theirs, "riscv {fuse}");
         }

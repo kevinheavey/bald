@@ -51,6 +51,8 @@ structure State where
   machine : Option Nat := none
   /-- Libraries for other machines are passed over. -/
   wanted : SystemLink.Machine := .x86
+  /-- `-nostdlib`: scripts add no directories. -/
+  closed : Bool := false
   /-- Scripts that were read on the way to the inputs. -/
   scripts : Array String := #[]
   deriving Repr
@@ -160,17 +162,21 @@ def scriptPath [Disk m] (s : State) (script name : String) (quoted static : Bool
 def libraryWords (text : String) : Option (List LibraryScript.Token) :=
   LibraryScript.tokens text.utf8ByteSize 0 text.toUTF8.data.toList
 
-/-- Put the words of a file in place of each INCLUDE in a library script, and list the files. -/
-def spliced [Disk m] (dirs : List String) : Nat → List LibraryScript.Token → m (List LibraryScript.Token × List String)
-  | 0,_ => Disk.fail "script include depth exceeded"
-  | fuel+1,ts => do
-    let some i := ts.idxOf? (LibraryScript.word "INCLUDE") | return (ts,[])
-    let file::rest := ts.drop (i+1) | Disk.fail "missing INCLUDE filename"
-    let some name := LibraryScript.value file | Disk.fail "invalid INCLUDE filename"
-    let path ← locate (fun _ => pure true) dirs name false
-    let some more := libraryWords (← Disk.text path) | Disk.fail s!"unsupported syntax in script {path}"
-    let (ts,paths) ← spliced dirs fuel (ts.take i ++ more ++ rest)
-    return (ts,path::paths)
+/-- Read the commands of a library script and of the files that it includes. GNU ld reads all of them before it opens
+the files that they name. The directory of SEARCH_DIR counts from there on, also for the next INCLUDE. With `-nostdlib` it
+does not count. GNU ld does not look for an INCLUDE next to the script. -/
+def gather [Disk m] : Nat → State → List LibraryScript.Command → m (State × List LibraryScript.Command)
+  | 0,_,_ => Disk.fail "script include depth exceeded"
+  | fuel+1,s,cs => cs.foldlM (init := (s,[])) fun (s,out) c =>
+    match c with
+    | .dir path => return ({s with dirs := s.dirs ++ if s.closed then [] else [rooted s.sysroot path]},out)
+    | .include name => do
+      let path ← locate (fun _ => pure true) s.dirs name false
+      let some tokens := libraryWords (← Disk.text path) | Disk.fail s!"unsupported syntax in script {path}"
+      let some cs := LibraryScript.commands tokens.length tokens | Disk.fail s!"unsupported command in script {path}"
+      let (s,more) ← gather fuel {s with scripts := s.scripts.push path} cs
+      return (s,out ++ more)
+    | c => return (s,out ++ [c])
 
 /-- Replace a library script by the inputs it names. GROUP keeps its own
 search boundary, also when the script is itself part of a group. -/
@@ -180,10 +186,9 @@ def resolve [Disk m] : Nat → State → Flags → String → m (State × List A
     let some text ← libraryScript path | return (init,[.file path flags])
     let bad := fun {α : Type} (what : String) => (Disk.fail s!"{what} in library script {path}" : m α)
     let some tokens := libraryWords text | bad "unsupported syntax"
-    let near := (System.FilePath.mk path).parent.toList.map (·.toString)
-    let (tokens,more) ← spliced (init.dirs ++ near) 64 tokens
     let some commands := LibraryScript.commands tokens.length tokens | bad "unsupported command"
-    let mut s := {init with scripts := init.scripts.push path ++ more.toArray}
+    let (start,commands) ← gather 64 {init with scripts := init.scripts.push path} commands
+    let mut s := start
     let mut out := #[]
     for command in commands do
       match command with
@@ -199,11 +204,14 @@ def resolve [Disk m] : Nat → State → Flags → String → m (State × List A
         -- GNU ld ignores the format of a script for another machine.
         if !names.head?.any (fitsName s.wanted) then bad "another machine's OUTPUT_FORMAT"
         s ← constraint s "OUTPUT_FORMAT" names
-      | .arch name => s ← constraint s "OUTPUT_ARCH" [name]
-      | .target name => s ← constraint s "TARGET" [name]
-      | .dir path => s := {s with dirs := s.dirs ++ [rooted s.sysroot path]}
-      -- An input can only state a constant here. Names have no value yet.
-      | .assert value message => if value == 0 then Disk.fail message
+      | .arch name =>
+        if target name != some s.wanted.key then bad "another machine's OUTPUT_ARCH"
+        s ← constraint s "OUTPUT_ARCH" [name]
+      | .target name =>
+        if !fitsName s.wanted name then bad "another machine's TARGET"
+        s ← constraint s "TARGET" [name]
+      | .assert holds message => if !holds then Disk.fail message
+      | .dir _ | .include _ => pure ()
     return (s,out.toList)
 
 def scriptDepth : Nat := 64
@@ -235,7 +243,7 @@ def applyDirective [Disk m] (s : State) (flags : Flags) (t : String) (args : Scr
   let files := names.map fun (name,needed) =>
     Argument.file name {flags with asNeeded := flags.asNeeded || needed}
   match t,names with
-  | "SEARCH_DIR",[(d,_)] => return {s with dirs := s.dirs ++ [rooted s.sysroot d]}
+  | "SEARCH_DIR",[(d,_)] => return {s with dirs := s.dirs ++ if s.closed then [] else [rooted s.sysroot d]}
   | "INPUT",_ => files.foldlM (fun acc x => acc.add x true) s
   | "GROUP",_ =>
     if flags.whole then return ← files.foldlM (fun acc x => acc.add x true) s
@@ -254,8 +262,7 @@ of object files for later file-qualified section matches. -/
 def expand [Disk m] : Nat → List String → State → String → Flags → m (State × Script.Words)
   | 0,_,_,_,_ => Disk.fail "script include depth exceeded"
   | fuel+1,active,init,name,flags => do
-    let parent := (active.head?.bind fun p => (System.FilePath.mk p).parent).toList.map (·.toString)
-    let path ← locate (fun _ => pure true) (init.dirs ++ parent) name false
+    let path ← locate (fun _ => pure true) init.dirs name false
     let key ← Disk.canonical path
     if active.contains key then Disk.fail s!"cyclic script INCLUDE {name}"
     let some tokens := words (← Disk.text path) | Disk.fail "unsupported script"
@@ -281,9 +288,9 @@ def expand [Disk m] : Nat → List String → State → String → Flags → m (
       if ts.head? == some ";" then ts := ts.tail
     return (s,out.toList)
 
-def read [Disk m] (wanted : SystemLink.Machine) (dirs : List String) (sysroot : String) (items : List Item) :
+def read [Disk m] (wanted : SystemLink.Machine) (dirs : List String) (sysroot : String) (closed : Bool) (items : List Item) :
     m (State × Option String) := do
-  let mut s : State := {dirs,sysroot,wanted}
+  let mut s : State := {dirs,sysroot,wanted,closed}
   let mut src := #[]
   for item in items do
     match item with

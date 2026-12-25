@@ -9,6 +9,8 @@ pub struct RetryOptions {
     pub relax: bool,
     pub loongarch: Option<bool>,
     pub pinned: bool,
+    /// Address options, which outrank the script, fix where sections go.
+    pub addressed: bool,
     pub optimize_bb_jumps: bool,
     pub aarch64_branch_range: i64,
     /// Errata to fix, and ARM's `--[no-]fix-cortex-a8` (None: by arch).
@@ -20,15 +22,16 @@ pub struct RetryOptions {
 pub fn options(opts: &Options<'_>) -> RetryOptions {
     let (errata, cortex_a8) =
         errata::requested(opts.image.relocatable, opts.target.errata, opts.target.arm.fix_cortex_a8);
+    let addressed = !opts.script.section_start.is_empty()
+        || opts.image.control.rodata_segment.is_some()
+        || opts.image.control.ldata_segment.is_some();
     RetryOptions {
         arch: opts.target.arch,
         relax: opts.target.relax,
         loongarch: (opts.target.arch.is_loongarch() && !opts.image.relocatable)
             .then_some(opts.target.relax && !opts.sections.emit_relocs),
-        pinned: opts.script.sections.is_some()
-            || !opts.script.section_start.is_empty()
-            || opts.image.control.rodata_segment.is_some()
-            || opts.image.control.ldata_segment.is_some(),
+        pinned: opts.script.sections.is_some() || addressed,
+        addressed,
         optimize_bb_jumps: opts.target.optimize_bb_jumps && !opts.image.relocatable,
         aarch64_branch_range: match opts.target.arch {
             Arch::Arm | Arch::ArmBe => opts.target.aarch64_branch_range.min(bald_elf_arm::branch::THUNK_RANGE),

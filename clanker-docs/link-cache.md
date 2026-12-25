@@ -208,7 +208,9 @@ On 2026-12-24 it found these faults, now fixed:
   the older table a patch cannot drop an import. They have it now, and in half of the programs few references keep a definition. This case is
   still rare for them, so the regression test is what covers it.
 - GNU ld takes a library given under `--as-needed` only if an object *ahead* of it asks for one of its names. When the last such reference went or
-  moved behind the library, the patch kept the library: it only compared which names are asked for.
+  moved behind the library, the patch kept the library: it only compared which names are asked for. The first fix also refused libraries that the
+  link names whether something asks for them or not. A patch now goes on if every request for the library is without `--as-needed` and no
+  linker script lists it under `AS_NEEDED`.
 - ld.lld without `--gc-sections` lists a name for the loader that only a dropped copy of a group uses. When that copy came into use, the
   patch took the name for an import, although nothing defines it. A full link reports it.
 - An edit made the link load an archive member sooner, by a new reference or because the member got a function that something already asked for.
@@ -344,7 +346,8 @@ This enumeration uses the standard library hash maps in place of FxHash.
 The enumeration has no recorded warnings. Before `decode_rename` runs,
 `manifest::decode` refuses a positional rename when the cache recorded a
 warning other than a command-only one: a reused link replays warnings
-verbatim, and they name inputs by their old paths.
+verbatim, and they name inputs by their old paths. That includes what
+GCC's LTO compilers printed themselves.
 
 ## From persisted bytes
 

@@ -32,8 +32,10 @@ theorem owned (f : Nat → List (List Std.U8 × Nat)) (p : Nat → Bool) (text :
 
 /-- The list that the parser makes is the one that a lookup needs. -/
 theorem listed_ok (joins : Joins σ) {l : Lookup} (plain : Plain l) {b : KeyListBuilder} {par storage} {list : KeyList}
-    (run : b.finish (σ := σ) par storage = ok list) (all : Collected l (List.range' 1 (l.syms.val.length - 1)) b.runs) : Listed l list := by
-  obtain ⟨paired,count,rows⟩ := finish_ok joins run all.sound
+    (run : b.finish (σ := σ) par storage = ok list) (sound : ∀ r ∈ b.runs, r.Sound)
+    (names : b.runs.flatMap KeyListBuilder.names = (List.range' 1 (l.syms.val.length - 1)).flatMap (plainAt l))
+    (written : b.runs.flatMap KeyListBuilder.written = (List.range' 1 (l.syms.val.length - 1)).flatMap (versionedAt l)) : Listed l list := by
+  obtain ⟨paired,count,rows⟩ := finish_ok joins run sound
   have size : list.rows.length = list.keys.val.length := by simp [KeyList.rows,paired]
   have total : list.rows.length = (b.runs.flatMap KeyListBuilder.names).length + (b.runs.flatMap KeyListBuilder.written).length := by
     rw [← List.length_append,← rows,List.length_map]
@@ -58,7 +60,7 @@ theorem listed_ok (joins : Joins σ) {l : Lookup} (plain : Plain l) {b : KeyList
       have := this ▸ mem
       obtain ⟨r,at_,rfl⟩ := List.mem_map.mp this
       exact List.mem_map.mpr ⟨r,at_,rfl⟩
-    rw [rows,all.names,all.written] at mem
+    rw [rows,names,written] at mem
     obtain ⟨r,at_,is⟩ := List.mem_map.mp mem
     have own : ∃ j ∈ List.range' 1 (l.syms.val.length - 1), r.2 = j := by
       rcases List.mem_append.mp at_ with at_ | at_ <;> obtain ⟨j,here,at_⟩ := List.mem_flatMap.mp at_ <;> refine ⟨j,here,?_⟩
@@ -79,9 +81,9 @@ theorem listed_ok (joins : Joins σ) {l : Lookup} (plain : Plain l) {b : KeyList
     obtain ⟨j,here,own⟩ := own
     have := List.mem_range'_1.mp here
     rw [← is,own]; omega
-  · rw [owners_text,front,all.names,owned _ _ text (plain_at plain.ended clean)]
+  · rw [owners_text,front,names,owned _ _ text (plain_at plain.ended clean)]
     exact from0 _ (by simp [HashedNames.default,zero text clean])
-  · rw [owners_text,back,all.written]
+  · rw [owners_text,back,written]
     rw [owned _ _ text (asked_at l text)]
     refine from0 _ (decide_eq_false ?_)
     unfold versionedAt

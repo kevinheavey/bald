@@ -2,6 +2,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_args_exports::{Export, Reports, Source};
 use bald_args_script::{load_dynamic_list, load_version_script};
 use bald_args_state::{CommonState, ElfLinkState, ParseState};
+use bald_args_tables::hint::{SECTION_ALIGN, TRADITIONAL_FORMAT};
 use bald_args_tables::settle::Files;
 use bald_args_unresolved::DiagnosticPolicy;
 use bald_input_script::CliScriptOrder;
@@ -104,6 +105,7 @@ fn settle_reports(asked: Reports, reports: &mut bald_args_elf::DiagnosticsArgs) 
     reports.debug_names = asked.debug_names.unwrap_or(reports.debug_names);
     reports.no_warn_search_mismatch |= asked.hide_skipped_libraries;
     reports.cref &= !asked.no_cross_reference;
+    reports.warn_textrel = asked.text_relocations.or(reports.warn_textrel);
 }
 
 /// The files that the options name.
@@ -139,6 +141,14 @@ impl Files for Named<'_> {
 
 /// Pass on what the words that `front` read ask of the diagnostics and of the list of exports.
 pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> anyhow::Result<()> {
+    let asked = state.elf_link.reports;
+    // A later `-w` does not take these back. GNU ld acts on both without a word, so they are never fatal.
+    if asked.section_align {
+        diagnostics.warn(format_args!("{SECTION_ALIGN}"));
+    }
+    if asked.traditional_format {
+        diagnostics.warn(format_args!("{TRADITIONAL_FORMAT}"));
+    }
     if state.common.args.no_warnings {
         diagnostics.silence();
         diagnostics.allow_recovered_errors();
@@ -146,7 +156,14 @@ pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> an
     if state.common.args.fatal_warnings {
         diagnostics.begin_fatal_warnings();
     }
-    settle_reports(state.elf_link.reports, &mut state.diagnostics.args);
+    if asked.mangled_names {
+        diagnostics.set_demangle(false);
+        state.macho.demangle = false;
+    }
+    if let Some(on) = asked.backward_references {
+        diagnostics.set_warn_backrefs(on);
+    }
+    settle_reports(asked, &mut state.diagnostics.args);
     let (args, dynamic) = (&mut state.common.args, &mut state.elf_dynamic);
     let exports = std::mem::take(&mut dynamic.exports);
     let mut files = Named {

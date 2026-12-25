@@ -68,13 +68,26 @@ private theorem placed (h : List Std.U64) (up : Up h) (x : Std.U64) :
   · refine List.perm_middle.trans ?_
     rw [List.take_append_drop]
 
-theorem push_exact (h : List Std.U64) (up : Up h) (x : Std.U64) :
+theorem push_exact (h : List Std.U64) (x : Std.U64) :
     ∃ g : List Std.U64, alloc.collections.binary_heap.BinaryHeap.push (A := alloc.alloc.Global)
       (core.cmp.Reverse.Insts.CoreCmpOrd core.cmp.OrdU64) h x = ok g ∧ Up g ∧ g.Perm (x :: h) := by
-  obtain ⟨a,b⟩ := placed h up x
-  refine ⟨_,?_,a,b⟩
-  unfold alloc.collections.binary_heap.BinaryHeap.push
-  rw [orders,bind_ok]
+  have all (l : List Std.U64) : ∀ h : List Std.U64, Up h → ∃ g : List Std.U64, l.foldlM (fun (h : List Std.U64) x => do
+      let orders ← h.mapM ((core.cmp.Reverse.Insts.CoreCmpOrd core.cmp.OrdU64).cmp · x)
+      let n := (orders.takeWhile (· == .gt)).length
+      ok (h.take n ++ x :: h.drop n)) h = ok g ∧ Up g ∧ g.Perm (l ++ h) := by
+    induction l with
+    | nil => exact fun h up => ⟨h,rfl,up,.refl _⟩
+    | cons x l ih =>
+      intro h up
+      obtain ⟨a,b⟩ := placed h up x
+      obtain ⟨g,run,sorted,perm⟩ := ih _ a
+      refine ⟨g,?_,sorted,perm.trans ((List.Perm.append_left l b).trans List.perm_middle)⟩
+      rw [List.foldlM_cons,orders,bind_ok]
+      exact (bind_ok _ _).trans run
+  obtain ⟨g,run,sorted,perm⟩ := all (core.slice.Slice.ties (x :: h)).val [] .nil
+  refine ⟨g,run,sorted,?_⟩
+  rw [List.append_nil] at perm
+  exact perm.trans (core.slice.Slice.ties (x :: h)).property
 
 private theorem peek_val (t : Ties) : Ties.peek t = ok (match t.waited.val, (t.arrived : List Std.U64) with
     | [], a => a.head?

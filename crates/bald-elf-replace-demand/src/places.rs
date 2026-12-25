@@ -1,0 +1,83 @@
+//! When a link comes to an archive, as far as the command line and the linker scripts tell.
+use bald_args_common::{Input, InputKind};
+use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_old::stable;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// An input that the command line gives and that can be an archive.
+struct Given {
+    /// The name that `-l` has, or the path.
+    name: String,
+    searched: bool,
+    at: usize,
+    grouped: bool,
+}
+
+/// Told by the relink (`note`).
+static GIVEN: bald_par::Mutex<Vec<Given>> = bald_par::Mutex::new(Vec::new());
+/// The first input that is searched for, or loaded when asked. Those before it are files, one of which can be a script.
+static SEARCHED: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn note(inputs: &[Input<'_>]) {
+    let given = inputs.iter().enumerate().filter_map(|(at, input)| {
+        let (name, searched) = match &input.kind {
+            InputKind::Lib(name) => (name.clone(), true),
+            InputKind::File(path) if !path.ends_with(".o") => (path.to_string(), false),
+            InputKind::File(_) | InputKind::NativeFile(_) | InputKind::ScriptFile(_) | InputKind::Framework(_) => {
+                return None;
+            }
+        };
+        Some(Given { name, searched, at, grouped: input.group != 0 })
+    });
+    let given: Vec<_> = given.collect();
+    GIVEN.with(move |told| *told = given);
+    let file = |input: &Input<'_>| matches!(input.kind, InputKind::File(_)) && !input.lazy;
+    let first = inputs.iter().position(|input| !file(input)).unwrap_or(inputs.len());
+    // (The inputs that a `-T` script names may be ahead of all.)
+    let script = inputs.iter().any(|input| matches!(input.kind, InputKind::ScriptFile(_)));
+    SEARCHED.store(if script { 0 } else { first }, Ordering::Relaxed);
+}
+
+/// The linker scripts among the inputs, which can name more inputs.
+pub(crate) struct Scripts<'a> {
+    /// No input that only a script names is ahead of this place.
+    first: usize,
+    texts: Vec<&'a [u8]>,
+}
+
+impl<'a> Scripts<'a> {
+    pub(crate) fn read(par: &bald_par::Par, shelf: &'a Shelf<'_, '_, '_>) -> Result<Self, String> {
+        let mut scripts = Self { first: SEARCHED.load(Ordering::Relaxed), texts: Vec::new() };
+        for (path, data) in shelf.others.all(par)? {
+            let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
+            if !data.starts_with(b"\x7fELF") && !data.starts_with(b"!<") {
+                scripts.first = scripts.first.min(shelf.place(path).unwrap_or(usize::MAX));
+                scripts.texts.push(data);
+            }
+        }
+        Ok(scripts)
+    }
+    /// The first place that the archive at `path` can have.
+    pub(crate) fn earliest(&self, shelf: &Shelf<'_, '_, '_>, path: &str) -> usize {
+        shelf.place(path).unwrap_or(self.first)
+    }
+    /// The place of the archive at `path`, if the link looks through it there and never again.
+    pub(crate) fn once(&self, path: &str) -> Option<usize> {
+        let file = path.rsplit('/').next().unwrap_or(path);
+        let library = file.strip_prefix("lib").and_then(|name| name.strip_suffix(".a"));
+        let named = library.unwrap_or(file).as_bytes();
+        if self.texts.iter().any(|text| memchr::memmem::find(text, named).is_some()) {
+            return None;
+        }
+        let key = stable(path);
+        let is = |given: &&Given| match (given.searched, given.name.strip_prefix(':')) {
+            (true, Some(exact)) => exact == file,
+            (true, None) => Some(given.name.as_str()) == library,
+            (false, _) => stable(&given.name) == key,
+        };
+        GIVEN.with(|given| {
+            let mut places = given.iter().filter(is);
+            places.next().filter(|one| !one.grouped && places.next().is_none()).map(|one| one.at)
+        })
+    }
+}
