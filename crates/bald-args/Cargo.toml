@@ -27,6 +27,7 @@ bald-driver-options.workspace = true
 bald-args-implicit-directives.workspace = true
 bald-input-format.workspace = true
 bald-args-gnu-defaults.workspace = true
+bald-args-plain.workspace = true
 bald-args-build-elf.workspace = true
 bald-args-defsym-order.workspace = true
 bald-native-argv.workspace = true

@@ -210,6 +210,16 @@ def NumberSettled := (line [toStr "--defsym=c=6",toStr "--defsym=d=7"] id).bind 
     ⟨p.dynamic.exports.slice,0⟩ () p.dynamic (alloc.vec.Vec.new _)).match with
   | .ok (.Ok _,_,d,_) => some (d.args.defsyms.val.map fun d => (d.1,d.2.val))
   | _ => none
+/-- The undefined names after the last word, when the parser has added the entry point. -/
+def EntryJoined := (line [toStr "-s"] id).bind fun (_,_,p) =>
+  match (bald_args_plain.finish.require_entry p.common p.dynamic false false).match with
+  | .ok d => some (d.args.undefined.val.map fun v => v.val.map (·.val))
+  | _ => none
+def MultipleHanded := (line [toStr "-z",toStr "muldefs"] id).bind fun (_,_,p) =>
+  match (bald_args_plain.finish.common_args p.common.args p.common.mode p.link.z (alloc.vec.Vec.new _,alloc.vec.Vec.new _) ([],none)
+    .None none).match with
+  | .ok a => some a.allow_multiple_def
+  | _ => none
 def ArchiveKept := line [toStr "--exclude-libs",toStr "ALL"] fun p =>
   (p.dynamic.args.exclude_libs.val.length,p.dynamic.exports.val.length)
 def VersionsKept := line [toStr "--version-script",word] fun p =>

@@ -1,5 +1,6 @@
 //! The options of an ordinary static link: its inputs and how they are
 //! searched, its output and entry, and the sections and symbols it keeps.
+pub mod finish;
 mod letters;
 pub mod link_mode;
 pub mod settle;
