@@ -1,9 +1,9 @@
 //! Options about warnings and exports, for the driver that follows GNU ld. The
 //! parser passes on what they ask for after the words that `bald-args-plain` reads.
 use crate::hint::Hint;
-use bald_args_elf::Magic;
 use bald_args_exports::{Definition, Export, Source};
 use bald_args_state::{CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, OptimizationState};
+use bald_args_values::magic_mode;
 use bald_args_words::number::number;
 
 pub enum Request {
@@ -16,9 +16,10 @@ pub enum Request {
     ListCppTypeinfo,
     /// Section GC keeps what other modules can use.
     KeepExported,
-    /// `--no-nmagic` and `--no-omagic`: load whole pages.
-    WholePages {
-        nmagic: bool,
+    /// `-n`, `-N`, `--no-nmagic` and `--no-omagic`: whether to load whole pages.
+    Pages {
+        omagic: bool,
+        on: bool,
     },
     /// `--package-metadata` without a text.
     NoPackage,
@@ -40,8 +41,10 @@ impl Request {
             "--dynamic-list-cpp-new" => Self::ListCppNew,
             "--dynamic-list-cpp-typeinfo" => Self::ListCppTypeinfo,
             "--gc-keep-exported" => Self::KeepExported,
-            "--no-nmagic" => Self::WholePages { nmagic: true },
-            "--no-omagic" => Self::WholePages { nmagic: false },
+            "-n" | "--nmagic" => Self::Pages { omagic: false, on: true },
+            "-N" | "--omagic" => Self::Pages { omagic: true, on: true },
+            "--no-nmagic" => Self::Pages { omagic: false, on: false },
+            "--no-omagic" => Self::Pages { omagic: true, on: false },
             "--package-metadata" => Self::NoPackage,
             "--error-execstack" => Self::StackIsError,
             "--error-rwx-segments" => Self::WritableCodeIsError,
@@ -80,10 +83,17 @@ impl Request {
                 dynamic.exports.push(Export::CppTypeinfo);
             }
             Self::KeepExported => link.args.gc_keep_exported = true,
-            Self::WholePages { nmagic } => {
-                layout.args.magic = Magic::Normal;
-                if nmagic {
-                    layout.lld_nmagic = false;
+            Self::Pages { omagic, on } => {
+                let lld = common.mode.lld();
+                match (omagic, on) {
+                    (false, false) => magic_mode::<false, false>(layout, lld),
+                    (false, true) => magic_mode::<false, true>(layout, lld),
+                    (true, false) => magic_mode::<true, false>(layout, lld),
+                    (true, true) => magic_mode::<true, true>(layout, lld),
+                }
+                // A loader can't map such an image, so no shared library can follow.
+                if on {
+                    input.link_static = true;
                 }
             }
             Self::NoPackage => layout.args.package_metadata = None,
