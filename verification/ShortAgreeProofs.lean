@@ -177,12 +177,11 @@ theorem asked_correct {fs : CoreLink.Files} {j : LinkReference.Command.Job} {src
   · unfold settings covers at set
     simp only [Bool.and_eq_true,Bool.not_eq_true',beq_iff_eq,Option.isNone_iff_eq_none,List.isEmpty_iff,Bool.or_eq_true] at set
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨moves,shared⟩,defined_⟩,gnu⟩,machine⟩,script⟩,lazy_⟩,definitions⟩,tolerant⟩,ignored⟩,versions⟩,multiple⟩,stack_⟩,wanted⟩,entry⟩,index⟩ := set
-    have own_ : c.request.own = #[] := by unfold Request.own; rw [defined_]; rfl
     have whole : Command.inputs files words = some (select #[] c.request.names (groups c),c.request) := by
       unfold Command.inputs
       rw [read]
       dsimp only [Option.bind_some]
-      simp only [own_,defined_,gnu]
+      simp only [defined_,gnu]
       rfl
     refine ⟨_,c.request,whole,fun o mo => ?_,?_⟩
     · refine Verdict.select_from (P := fun o => num o.bytes 16 2 ≠ 3) _ (fun g hg q hq m hm => ?_) (by simp) o mo
