@@ -64,7 +64,7 @@ struct TransactionState {
     published: Vec<Effect>,
     /// Written outputs' views, still mapped: dropped before a rollback
     /// removes their files, left for process exit to unmap at commit.
-    mappings: Vec<Box<dyn Send>>,
+    mappings: bald_output_unmap::held::HeldViews,
 }
 
 type Effect = Box<dyn FnOnce() + Send>;
@@ -132,8 +132,15 @@ impl OutputTransaction {
 
     /// Keep a written output's view mapped as the transaction's own are.
     pub fn hold_mapping(&self, mapping: Box<dyn Send>) {
-        self.state.with(|state| state.mappings.push(mapping));
+        self.state.with(|state| state.mappings.hold(mapping));
     }
+
+    /// As [`Self::hold_mapping`], for a new `file` written through `view`.
+    #[cfg(windows)]
+    pub fn hold_written_view(&self, file: std::fs::File, view: impl Send + 'static) {
+        self.state.with(|state| state.mappings.hold_written(file, Box::new(view)));
+    }
+
     /// This link's staged outputs (see `bald_output_stage::staging`).
     pub fn staging(&self) -> &Staging {
         &self.staging
@@ -303,15 +310,7 @@ impl OutputTransaction {
         }
         // Emptied, the dropped transaction has nothing left to roll back.
         let mut state = std::mem::take(self.state.get_mut());
-        // A command-line link exits next, and its exit unmaps the views far
-        // faster than unmapping them now: dropping Chromium's 6.8 GB PDB view
-        // took 0.45 s of its 8 s link. A link inside a host process unmaps.
-        let mappings = std::mem::take(&mut state.mappings);
-        if bald_execution::embedded() {
-            drop(mappings);
-        } else {
-            std::mem::forget(mappings);
-        }
+        std::mem::take(&mut state.mappings).commit();
         Ok(CommittedOutputs { displaced: state.displaced, _staging: std::mem::take(&mut self.staging) })
     }
     /// Remove outputs this link touched and restore any predecessor which was
@@ -519,12 +518,11 @@ fn write_file_mode<const REUSE: bool>(
         file.set_len(bytes.len() as u64)?;
         // SAFETY: a transaction-owned output file, sized before mapping, with
         // no concurrent writers. Rayon splits the mapping into disjoint ranges.
-        let mut map = unsafe { bald_output_windows_map::View::of(&file) }?;
+        let mut map = unsafe { bald_output_windows_map::View::<true>::of(&file) }?;
         par.chunks_mut(&mut map, 1024 * 1024)
             .zip(par.chunks(bytes, 1024 * 1024))
             .for_each(|(output, input)| output.copy_from_slice(input));
-        bald_output_unmap::flush_after_release(&map);
-        transaction.state.with(|state| state.mappings.push(Box::new(map)));
+        transaction.hold_written_view(file, map);
         return Ok(());
     }
     // Not for an image written beside PDB or record work: the copy would
@@ -749,10 +747,9 @@ pub fn write_pdb_into(
         file.set_len(size as u64)?;
         // SAFETY: a fresh, zero-filled transaction-owned file, with its exact
         // length fixed before mapping and no concurrent file writers.
-        let mut map = unsafe { bald_output_windows_map::View::of(&file) }?;
+        let mut map = unsafe { bald_output_windows_map::View::<true>::of(&file) }?;
         populate(&mut map)?;
-        bald_output_unmap::flush_after_release(&map);
-        transaction.state.with(|state| state.mappings.push(Box::new(map)));
+        transaction.hold_written_view(file, map);
         return Ok(());
     }
     if let Some(mut map) = bald_output_mapped::map(&file, path, size)? {
