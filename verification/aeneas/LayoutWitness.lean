@@ -492,8 +492,29 @@ theorem rooms_return : Gives (make_rooms (.from [slot] (by simp; scalar_tac)) (.
 /-- The one word of the GOT: the address of the first global. -/
 def got : bald_got_types.GotTable := ⟨⟨[]⟩,none,.from [(.Addr (.Global 0#u32),0#u64)] (by simp; scalar_tac),8#u64,8#u64,0#u64,false,false,0#u32,none,none⟩
 
+/-- Words that a shared library asks for: the address of a function, the offset of a thread-local variable of another file, the pair for that variable, and the
+pair for its own module. -/
+def threads : bald_got_types.GotTable := ⟨⟨[]⟩,none,.from [(.Addr (.Global 0#u32),0#u64),(.TpOff (.Global 1#u32),8#u64),(.TlsIndex (.Global 1#u32),16#u64),(.TlsLdIndex,32#u64)] (by simp; scalar_tac),
+  48#u64,8#u64,0#u64,false,false,0#u32,none,none⟩
+
+/-- The loader knows the second name. -/
+def second : bald_got_key.GotTarget → Bool
+  | .Global i => i.val == 1
+  | _ => false
+
+def dynamic : core.ops.function.Fn Unit bald_got_key.GotTarget Bool :=
+  let once : core.ops.function.FnOnce Unit bald_got_key.GotTarget Bool := ⟨fun _ g => ok (second g)⟩
+  let mut_ : core.ops.function.FnMut Unit bald_got_key.GotTarget Bool := ⟨once,fun s g => ok (second g,s)⟩
+  ⟨mut_,fun _ g => ok (second g)⟩
+
 end Example
 open Example
+
+/-- **The assumptions of `thread_records` hold together**: these words need four records apart from the one for the function. -/
+theorem threads_hold : ∃ n, count_tls_relocations dynamic threads true true () = ok n ∧ n.val = 4 := by
+  obtain ⟨n,run,value⟩ := thread_records dynamic threads true true () second (fun _ => .Global 0#u32) (fun _ _ _ _ => rfl) (by simp [threads])
+    (by intro e mem a b; simp [threads] at mem; rcases mem with rfl | rfl | rfl | rfl <;> simp) (by intro no; simp [bald_got_types.GotTable.only_indexed_addresses,threads] at no)
+  exact ⟨n,run,by rw [value]; simp [threads,records,second]⟩
 
 /-- **The assumptions of `got_section` hold together**: this link gets a `.got` of 8 bytes. -/
 theorem got_holds (r : bald_resolve_types.Resolution) : ∃ k out dot, configure_got_section nothing got r (true,true) false = ok (some k,out) ∧
@@ -627,6 +648,7 @@ theorem record_holds (a : Std.U64) (sources : Sources) : ∃ slots of after done
     obtain ⟨_,rfl⟩ := zero p
     exact (zero q).2
   · cases no
+#print axioms threads_hold
 #print axioms got_holds
 #print axioms ifunc_holds
 #print axioms plt_holds
