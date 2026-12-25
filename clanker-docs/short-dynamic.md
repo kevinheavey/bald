@@ -107,7 +107,9 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
 - **Random bytes:** a program and a library are copied with one byte changed in what the loader reads. Each copy that the description accepts runs like the original, with late and with immediate binding.
 - **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 141 of them. The description
   accepts 97 files, has no meaning for the options of 34, and refuses 10 because of the faults of GNU ld below.
-- **Real links, by hand:** the commands of the two surveys in [link_reference_covered.py](../verification/link_reference_covered.py), in C, C++, Rust and Go. RESULTS PENDING.
+- **Real links, by hand:** the commands of the two surveys in [link_reference_covered.py](../verification/link_reference_covered.py), in C, C++, Rust and Go. With GNU ld, the description accepts 278 of
+  280 small and all 127 larger links. The two others are programs that don't start, because of the empty entry below. With Bald it accepts all of them. No link was refused because of `extern "C++"`,
+  text relocations or filters.
 
 [ShortCheckDynamic](../verification/ShortCheckDynamic.lean) can't try every process. It takes three in which each name and version has an address of its own: the file's own definitions come first, or
 other files define everything before it, and optional names are there or not.
@@ -129,7 +131,8 @@ The description refuses these files, since a program can go wrong:
 - **LLD 18, COMMON variables.** If an object has `int v;` in COMMON storage and a library has `v` with a value, LLD keeps the storage of the object. GNU ld, Bald and the Lean linker take the variable of
   the library, and so does the description.
 
-No such file of Bald was found.
+Bald had one fault of this kind, which the survey found in static Rust programs: in GNU mode, two names of one indirect function could have different addresses at a fixed address, if code called one of them. All
+names have one address now. GNU ld and LLD still give them two if code computes the addresses without the GOT, or if data holds them, so the description refuses such files.
 
 These are left to the linker:
 

@@ -2095,7 +2095,8 @@ It found gaps in the detailed description, such as two copies of one string or s
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
 [Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1366 lines. It is tested in the same way, with real processes,
-damaged files and random links. It is not proved. The tests found no fault in Bald, and [several in GNU ld and LLD](short-dynamic.md#differences-between-linkers).
+damaged files and random links. It is not proved. It found a fault in Bald: names of one
+indirect function with different addresses, in static Rust programs. It also found [several in GNU ld and LLD](short-dynamic.md#differences-between-linkers).
 
 **Next**, in this order:
 - **The command.** Prove that the words of a command give the same archives and groups for the Lean linker as for the short rules, and
