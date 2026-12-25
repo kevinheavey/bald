@@ -137,7 +137,8 @@ def Unmarked (b : ByteArray) : Prop := Relr.Elf.bytes b 14 ≠ 2 ∧ Relr.Elf.by
 /-- Stage 79. -/
 structure ParseClaim (s : Stages σ) : Prop where
   sound : ∀ b u f, Unmarked b.1 → s.parse b = some u → Relr.Elf.Objects.readInfoAs 8 1 b.1 = .ok f → Reads u b.1 f
-  indexed : ∀ b u f, s.parse b = some u → Relr.Elf.Objects.readInfoAs 8 1 b.1 = .ok f → Indexed s.look u b.1 f
+  /-- Bald counts the bytes of a name and the members of a group with 32 bits. -/
+  indexed : ∀ b u f, b.1.size < 2^32 → s.parse b = some u → Relr.Elf.Objects.readInfoAs 8 1 b.1 = .ok f → Indexed s.look u b.1 f
   /-- The parser starts with an empty origin, and its callers fill it in. Both belong to this function. -/
   origin : ∀ b u, s.parse b = some u → u.file.origin = b.2
   complete : ∀ b, (s.parse b).isSome ∨ Equivalence.Unfit b.1
@@ -158,9 +159,9 @@ compare the names themselves, so a collision would join two symbols. -/
 def Stages.Distinct (s : Stages σ) (us : List (Parsed σ)) : Prop :=
   ∀ u ∈ us, ∀ v ∈ us, ∀ a b, Spells u a → Spells v b → a.length = b.length → s.look.hash a = s.look.hash b → a = b
 
-/-- The condition on a link under which the claims together prove it. -/
+/-- The condition on a link under which the claims together prove it. The limit of 4 GiB is for one object, not for all of them. -/
 def Stages.Clear (s : Stages σ) (files : Files) (args : List String) : Prop :=
-  Sized files args ∧ ∀ x raw us, Read s files args x raw us → s.Distinct us ∧ ∀ b ∈ raw, Unmarked b
+  Sized files args ∧ ∀ x raw us, Read s files args x raw us → s.Distinct us ∧ ∀ b ∈ raw, Unmarked b ∧ b.size < 2^32
 
 /-- Stage 81. If every choice of names leaves two definitions of one name,
 Bald refuses the link, because its own choice is one of them. -/
