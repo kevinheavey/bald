@@ -567,7 +567,7 @@ theorem requests_of (says : w.Says r c.tables) (count : r.count = c.places.count
     exact need
 
 /-- The tags for the work of other stages are those that they gave. -/
-theorem settings_of (says : w.Says r c.tables) : ∀ n ∈ foreign, c.view.tags.lookup n = w.settings.lookup n := by
+theorem settings_of (says : w.Says r c.tables) : ∀ n ∈ Stages.foreign, c.view.tags.lookup n = w.settings.lookup n := by
   have h := part says 16 rfl
   simp only [Bool.and_eq_true,List.all_eq_true,beq_iff_eq] at h
   exact h.1
@@ -583,7 +583,7 @@ structure Given (c : Case) (w : Wanted) (r : Rows) : Prop where
   moved : Moved c w r
   requests : Requested c w r
   /-- 125 puts constructors and destructors in order, and gives the places and sizes of their lists. -/
-  constructors : (∀ n ∈ foreign, c.view.tags.lookup n = w.settings.lookup n) → c.startsAndStops = true
+  constructors : (∀ n ∈ Stages.foreign, c.view.tags.lookup n = w.settings.lookup n) → c.startsAndStops = true
 
 open LinkReference.Equivalence (Stage Delivers) in
 /-- The tables deliver what the join asks of them. -/

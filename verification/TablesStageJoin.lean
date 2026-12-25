@@ -81,7 +81,7 @@ def unmapped : List (List Nat) := c.link.source.files.toList.flatMap fun f => f.
     | _ => none
 
 /-- What the loader finds of the work of other stages. -/
-def settings : List (Nat × Nat) := c.view.tags.filter fun t => foreign.contains t.1
+def settings : List (Nat × Nat) := c.view.tags.filter fun t => SystemLink.Stages.foreign.contains t.1
 
 /-- So many relocations at the start of the table only add the load address. -/
 def leading : Nat := match c.view.tags.lookup 7, c.view.tags.lookup 8 with

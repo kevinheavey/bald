@@ -2244,16 +2244,17 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
 - **Stated and tested:** `TablesClaim` in [TablesStage](../verification/TablesStage.lean). [What it says, what it takes from other stages and how it was
   tested](claim-stages.md#dynamic-tables). It is proved that it delivers what [the join](claim-stages.md#the-join) asks of this stream
   ([TablesStageProofs](../verification/TablesStageProofs.lean)), from hypotheses about the other stages.
-- **Proved about Bald's Rust:** only what earlier streams did: [the hash of a name](dyn-index.md), [the order of the exports by bucket and the lookup
-  in a library's table](aeneas.md#small-crates-from-one-catalog), and `par_copy`.
+- **Proved about Bald's Rust** ([details](aeneas.md#small-crates-from-one-catalog)):
+  - The GNU hash table of a full link is right, a loader finds every symbol through it, and it asks for the hash of each symbol's name.
+  - The two version tables (`.gnu.version_r`, `.gnu.version_d`), and the list of tags in the dynamic section for x86-64.
+  - Layout sorts the exports by bucket and moves their names, versions and rows with them.
+  - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
 
 **Next**
-- 120 checks that the statement fits the join. That `LoadedTables.read` and `View.read` find the same tags and versions is not proved.
-- Of the writers, `order` in `bald-layout-dyn-gnu-order` and `write_gnu_table` in `bald-output-dyn-meta` translate. Aeneas rejects `write_version_tables` (`try_fold`), the
-  rest of `write_hash_tables` (closures that keep values borrowed from `layout`) and `write` in `bald-output-dyn-tables` (closures that return borrowed sections).
-  `write_symbols` has not been tried.
-- Prove `write_gnu_table` first, with the lemmas of stream 94 about the table of a patch. Then `write_version_tables`, the SysV table,
-  the choice of tags in `bald-output-dyn-tables`, and the rows in `bald-output-dyn-symbols`.
+- The contents of a row of `.dynsym`: imported and defined symbols are proved on `claude/stream-124-records`. Aliases, linker and script symbols are not.
+- `GnuHashShape::new` gives what the proof of the GNU table assumes. The SysV hash table and the string table.
+- Read the version bytes back through `View.needs` and `View.defs`, then join the parts with `TablesClaim`.
+- When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 
 **For stream 129.** Three differences between the reference and Bald, where GNU ld 2.42 does what Bald does:
 - With `-Bsymbolic-functions` or a dynamic list, a shared object calls its own exported indirect function through a JUMP_SLOT with its name. The reference binds it to the file.
