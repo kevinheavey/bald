@@ -141,10 +141,10 @@ theorem select_ok {g : bald_args_output_mode.Gnu} {k : Kind} (h : Kinds k g) (wh
   | relocatable => cases whole
   | _ => simp [CommandOptions.shared,bald_args_output_mode.Gnu.select,bald_args_output_mode.Gnu.was_shared,bald_args_output_mode.Gnu.kind]
 
-theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} (h : Carries s b) (r : Spare b k)
+theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k free : Nat} (h : Carries s b) (r : Spare b k free)
     (later : Later a) {m : bald_args_spelling.link_mode.LinkMode} (p : pick modes a = some m)
     (plain : m ≠ .Shared true ∧ m ≠ .Relocatable true) {t : State} (e : chosen m s = .ok t) :
-    ∃ b', Took a ws b ws b' ∧ Carries t b' ∧ Spare b' k := by
+    ∃ b', Took a ws b ws b' ∧ Carries t b' ∧ Spare b' k free := by
   obtain ⟨input,stack,common,layout,link,dynamic,macho,optimization⟩ := b
   obtain ⟨inputs,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader,more⟩ := h
   obtain ⟨room,r1,r2,r3,r5⟩ := r
@@ -433,15 +433,15 @@ theorem took_loader {a x : Str} {w : String} {ws : List Str} {b : Bald σ} (n1 :
   · simp only [no,is,↓reduceIte,bind_ok]
     rfl
 
-theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t : State} {k : Nat} (h : Carries s b)
-    (r : Spare b (k+1)) (n1 : pick scopes a = none) (n2 : pick sections a = none) (n3 : pick modes a = none)
+theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t : State} {k m : Nat} (h : Carries s b)
+    (r : Spare b (k+1) m) (n1 : pick scopes a = none) (n2 : pick sections a = none) (n3 : pick modes a = none)
     (n4 : pick removals a = none) (n6 : pick settings a = none) (n7 : pick names a = none) {want : Want} (p : pick operands a = some want) (text : Text x w) (e : wanted want s w = .ok t) :
-    ∃ b', Took a (x::ws) b ws b' ∧ Carries t b' ∧ Spare b' k := by
+    ∃ b', Took a (x::ws) b ws b' ∧ Carries t b' ∧ Spare b' k m := by
   obtain ⟨input,stack,common,layout,link,dynamic,macho,optimization⟩ := b
   obtain ⟨inputs,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader,more⟩ := h
   obtain ⟨room,r1,r2,r3,r5⟩ := r
   simp only at ld64 out mode output entry dirs forced gc header finish r1 r2 r3 inputs room
-  have r4 := fun n m => (Nat.le_succ (n+k)).trans (r5 n m)
+  have r4 := And.intro (fun n m => (Nat.le_succ (n+k)).trans (r5.1 n m)) r5.2
   have less : Room input stack k := by
     refine ⟨?_,?_,?_,fun d gnu => ?_⟩
     · have := room.inputs; omega

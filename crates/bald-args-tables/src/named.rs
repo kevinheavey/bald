@@ -116,7 +116,7 @@ impl Named {
             }
             Self::Unfolded => layout.args.keep_unique.push(name.into()),
             Self::Wrapped => dynamic.args.wrap.push(name.into()),
-            Self::SharedName => common.args.soname = Some(name.into()),
+            Self::SharedName => name_library(name, common, link),
             // GNU ld fails to open an empty path.
             Self::Dependencies if name.is_empty() && common.mode.lld() => common.args.dependency_file = None,
             Self::Dependencies => common.args.dependency_file = Some(name.into()),
@@ -124,5 +124,19 @@ impl Named {
             Self::Traced => link.reports.traced.push(name.into()),
             Self::Architecture => {}
         }
+    }
+}
+
+/// GNU ld keeps an earlier name if this one is empty, and warns.
+fn name_library(name: &str, common: &mut CommonState<'_>, link: &mut ElfLinkState) {
+    if !name.is_empty() {
+        common.args.soname = Some(name.into());
+        link.reports.nameless = false;
+    } else if common.mode.lld() {
+        common.args.soname = None;
+    } else if common.args.soname.is_none() {
+        link.reports.nameless = true;
+    } else if !common.args.no_warnings {
+        link.reports.kept_names.push(common.args.fatal_warnings);
     }
 }

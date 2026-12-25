@@ -4,7 +4,7 @@ pub mod information;
 mod ownership;
 use anyhow::{Result, bail};
 use bald_args_common::InputKind;
-use bald_args_diagnostics::{ColorMode, Diagnostics};
+use bald_args_diagnostics::{ColorMode, Diagnostics, IGNORED_SONAME, KEPT_SONAME};
 use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_compat::MingwAction;
 use bald_args_pe_gnu::{
@@ -102,6 +102,7 @@ pub fn parse_options<'arg>(
     };
     let front = if before.gnu { before_ambiguous(before_symbols(before.chroot.as_deref(), words)) } else { words };
     let read = bald_args_plain::words::start(&mut state, before, front);
+    let mut empty_soname = state.elf_link.reports.nameless;
     bald_args_parse_a::unresolved_action::settle_front(diagnostics, &mut state)?;
     note_directories(&words[..read], &mut state.common.aux_hash);
     note_ignored(&words[..read], &mut state.relink_ignored_args);
@@ -109,6 +110,9 @@ pub fn parse_options<'arg>(
     state.common.cross_driver_options = driver == Driver::Native;
     // `start` reads no option of another format and no script, so the rest has nothing else to finish.
     if driver == Driver::Gnu && read == words.len() && state.common.information.output_format.is_none() {
+        if empty_soname {
+            diagnostics.warn(format_args!("{IGNORED_SONAME}"));
+        }
         settle_package(&mut state, diagnostics)?;
         return Ok(ControlFlow::Continue(state));
     }
@@ -129,7 +133,6 @@ pub fn parse_options<'arg>(
     state.pe.lld_mingw = driver == Driver::Mingw;
     let mut dylib_versions = Default::default();
     let mut empty_input = false;
-    let mut empty_soname = false;
     let mut foreign = None;
     let mut mingw_build_id = bald_args_pe_lld::BuildId::default();
     let mut mingw_rpath = None;
@@ -296,7 +299,7 @@ pub fn parse_options<'arg>(
             // warns about a final empty SONAME only after the whole command
             // line, where -w and a later --fatal-warnings apply to it.
             if name.is_empty() && !lld && state.common.args.soname.is_some() {
-                diagnostics.warn(format_args!("SONAME must not be empty string; keeping previous one"));
+                diagnostics.warn(format_args!("{}", KEPT_SONAME));
             } else {
                 empty_soname = name.is_empty() && !lld;
                 state.common.args.soname = (!name.is_empty()).then(|| name.to_owned());
@@ -503,7 +506,7 @@ pub fn parse_options<'arg>(
         }
     }
     if empty_soname {
-        diagnostics.warn(format_args!("SONAME must not be empty string; ignored"));
+        diagnostics.warn(format_args!("{IGNORED_SONAME}"));
     }
     if selected.native_output(
         &state.pe,
