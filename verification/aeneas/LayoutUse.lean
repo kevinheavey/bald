@@ -1,3 +1,4 @@
+import ImageStage
 import LayoutRelro
 import RelroNames
 
@@ -92,5 +93,40 @@ theorem fits {uses : Nat → Use} {rules : DefaultCalls.Rules} {T : Step.Section
       subst n; subst l
       exact ⟨by rw [relro]; unfold kept; simp,fun _ => le⟩
 
+/-- A section made from inputs has no slots. The claim decides by its name and its flags how it can change (`LayoutRooms.change`), and Bald agrees
+unless the program has data of its own under a name that is reserved for startup code or the linker. -/
+theorem from_inputs {now : Bool} {limit : Nat} {s : Step.Section} {u : Use} {p : SystemLink.Stages.LayoutPart}
+    (name_ : bytes s.name = str (SystemLink.outputName p.name)) (writes : p.writes = s.flags.val.testBit 0) (thread : p.thread = s.flags.val.testBit 10)
+    (own : SystemLink.outputName p.name ∈ [".preinit_array",".init_array",".fini_array",".data.rel.ro",".jcr"] ∨ str (SystemLink.outputName p.name) ∉ reserved)
+    (same : u.change = SystemLink.Stages.LayoutRooms.change p) : Known now false limit s u := by
+  have one : s.flags.val &&& 1 = if s.flags.val.testBit 0 then 1 else 0 := by
+    have e := Nat.and_two_pow s.flags.val 0
+    cases x : s.flags.val.testBit 0 <;> rw [x] at e <;> simpa using e
+  have ten : s.flags.val &&& 1024 = if s.flags.val.testBit 10 then 1024 else 0 := by
+    have e := Nat.and_two_pow s.flags.val 10
+    cases x : s.flags.val.testBit 10 <;> rw [x] at e <;> simpa using e
+  have c : SystemLink.Stages.LayoutRooms.change p = if (!p.writes) = true then .never else
+      if (p.thread || [".preinit_array",".init_array",".fini_array",".data.rel.ro",".jcr"].contains (SystemLink.outputName p.name)) = true then .early else .always := rfl
+  rw [c,writes,thread] at same
+  generalize SystemLink.outputName p.name = n at name_ own same
+  cases w : s.flags.val.testBit 0 with
+  | false => rw [w] at same; exact .still (.inl (by simpa using same))
+  | true =>
+    have w' : s.flags.val &&& 1 ≠ 0 := by rw [one,w]; decide
+    rw [w] at same
+    by_cases five : n ∈ [".preinit_array",".init_array",".fini_array",".data.rel.ro",".jcr"]
+    · refine .early (by simpa [five] using same) w' (.inr rfl) (.inr (.inl ?_))
+      rw [name_]
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at five
+      rcases five with rfl|rfl|rfl|rfl|rfl <;> decide
+    have no := own.resolve_left five
+    cases t : s.flags.val.testBit 10 with
+    | true =>
+      refine .early (by rw [t] at same; simpa using same) w' (.inr rfl) (.inl ⟨by rw [ten,t]; decide,?_⟩)
+      rw [name_]
+      exact fun m => no (by unfold reserved; simp [m])
+    | false => exact .data (by rw [t] at same; simpa [five] using same) (by rw [ten,t]; rfl) (by rw [name_]; exact no)
+
 #print axioms fits
+#print axioms from_inputs
 end LayoutUse
