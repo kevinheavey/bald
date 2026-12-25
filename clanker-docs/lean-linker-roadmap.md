@@ -2500,13 +2500,16 @@ its blocks and locals, and compare digests. Nearly any edit of such a function b
 99 commits updated [the digests](../verification/aeneas/control/control.sha256), 72 of them without any change to Rust. The equivalence claim does not
 use these proofs.
 
-**Next**, starting with the programs that changed most often:
-- List what each control proof protects, how often it broke, and which newer theorem covers it.
-- Delete it if a newer theorem or check covers it, that is, if that also rejects the faults that the old proof rejects.
+**Done so far:** 89 digests are left of 121 on 24 December. [The table](control-proofs.md) says for each check what it protects, how often it broke and what replaced
+it: the readers of a symbol's size, the kinds of links, publication and roll back, how shards number their symbols, and the retries of the archive selection.
+`CallPaths` checks calls by name. [Which changes break the proofs of the catalogs, and how to avoid it](aeneas.md#proofs-that-survive-edits), is written down.
+
+**Next:** what is left in the table, first the placement of input sections (`MergePacking`, `MergeLookup`), the merge tables (`Shard*`), then the relocation scan and the
+parallel path for globals:
+- Delete a check if a newer theorem or check covers it, that is, if that also rejects the faults that the old proof rejects.
 - Otherwise prove what the function does, if it translates now. If it does not, check its calls by name, as
   [for the driver](aeneas.md#the-elf-driver) and [section GC](aeneas.md#calls-found-by-name).
 - Give up no check without a replacement before Kevin Heavey has agreed.
-- Count how often changes that keep the behavior break the entries of the catalogs, and why. Write down the habits that prevent it.
 
 **Done when** no proof depends on block numbers or digests of compiled code, apart from those that Kevin Heavey decided to keep,
 and the scripts that renumber proofs are gone.
