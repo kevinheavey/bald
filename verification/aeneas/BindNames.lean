@@ -1,3 +1,4 @@
+import BoundOptions
 import BindJoined
 
 /-! `Bound.names` and `Interned`: what stage 81 delivers about the names of symbols, in the types of the later stages. -/
@@ -276,6 +277,55 @@ theorem Whole.claimed {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldSt
         exact ⟨k,u,there,⟨x,nx,eq.symm⟩,by simp [made],by simp [made]⟩) at_ ⟨s,named,rfl⟩ (fun e => full g mem ⟨s,named,e⟩) gone t win
   groups := groups
 
+/-- What `Bound.offers` asks of the table of globals. -/
+theorem Whole.spelt {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps) (few : ∀ u ∈ us, u.file.sections.val.length ≤ 2^32)
+    (small : ∀ file sec, sec < 2^32 → m.place file sec < 2^32) : BaldStage.Spelt raw us m d b where
+  once g mg h mh x y nx ny same := by
+    obtain ⟨j,at_⟩ := List.getElem?_of_mem mg
+    obtain ⟨k,there⟩ := List.getElem?_of_mem mh
+    obtain rfl := w.single at_ there ⟨x,nx,same⟩ ⟨y,ny,rfl⟩
+    exact Option.some.inj (at_.symm.trans there)
+  spelt file sym s g use global of := by
+    obtain ⟨g',of',_,named⟩ := w.names use global
+    obtain rfl := Option.some.inj (of'.symm.trans of)
+    refine ⟨?_,named⟩
+    unfold BaldStage.Binding.of at of
+    obtain ⟨u,_,of⟩ := Option.bind_eq_some_iff.mp of
+    split at of
+    · cases of
+    obtain ⟨ids,_,of⟩ := Option.bind_eq_some_iff.mp of
+    obtain ⟨id,_,of⟩ := Option.bind_eq_some_iff.mp of
+    exact List.mem_of_getElem? of
+  few := few
+  small := small
+
+/-- **Claim 81 about the result, for all options that the reference can end up with** (`Offers`). `w` is about the options of the
+request. The other assumptions are those of `Whole.claimed`, and that the names that Bald supplies change neither the archive
+members nor their order (`steady`). -/
+theorem Whole.offers {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps) (decoded : BaldStage.Decoded d d.request.options i ps)
+    (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot → n ∈ m.slots ∨ m.note = some n)
+    (note : ∀ (n : Nat) (b : ByteArray) (f : FileInfo) (j : Nat) (s : Symbol), m.note = some n → held[n]? = some b →
+      Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → f.symbols[j]? = some s → LinkReference.Targets.Defines s = false)
+    (defsym : ∀ a ∈ d.request.options.definitions, ∃ (k : Nat) (u : _), b.globals[k]? = some u ∧ Spells u a.name.bytes ∧
+      u.def ≠ .WeakUndef ∧ u.def ≠ .DeferredUndef)
+    (full : ∀ u ∈ b.globals, ¬Spells u [])
+    (groups : ∀ file sec u, us[file]? = some u → sec < u.file.sections.val.length → (∃ p ∈ ps, p.block.id = m.section file sec) →
+      (m.section file sec ∈ LinkResolve.discarded i → b.dropped file sec = true) ∧
+      (b.dropped file sec = true → BaldStage.Lost i ps (m.section file sec)))
+    (few : ∀ u ∈ us, u.file.sections.val.length ≤ 2^32) (small : ∀ file sec, sec < 2^32 → m.place file sec < 2^32)
+    (simple : ∀ o ∈ LinkResolve.select i, o.linkonce.entries = [])
+    (steady : ∀ opt i' ps', BaldStage.Supplied d b.Own opt → BaldStage.Decoded d opt i' ps' →
+      (LinkResolve.select i').map LinkResolve.Object.fileSlot = (LinkResolve.select i).map LinkResolve.Object.fileSlot) :
+    ∀ opt i' ps', BaldStage.Offers d b.Own opt → BaldStage.Decoded d opt i' ps' → BaldStage.Bound d raw us m b opt i' ps' := by
+  refine BaldStage.Bound.offers decoded (w.claimed decoded selected note defsym full groups) (w.spelt few small) simple
+    (fun g mem gone s named t win => ?_) steady
+  obtain ⟨ms,ys,members,ok⟩ := decoded.read
+  obtain ⟨j,at_⟩ := List.getElem?_of_mem mem
+  exact w.undefined (BaldStage.reading_static d) ok (w.contents _ ⟨ms,members,rfl⟩) selected note defsym at_ ⟨s,named,rfl⟩
+    (fun e => full g mem ⟨s,named,e⟩) gone t win
+
 #print axioms place_of
 #print axioms Carried.of
 #print axioms Carried.looked_up
@@ -284,4 +334,5 @@ theorem Whole.claimed {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldSt
 #print axioms from_
 #print axioms Whole.undefined
 #print axioms Whole.claimed
+#print axioms Whole.offers
 end BindFinish
