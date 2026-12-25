@@ -1322,6 +1322,18 @@ The suite replaced 379 Kani harnesses:
   input that its warning names, for any inputs, every machine and any size (Kani checked three).
 - [LoaderNames](../verification/aeneas/LoaderNames.lean): each string added to `.dynstr` can be read
   at the offset recorded for it, whatever is added later, for any names (Kani checked two).
+- [ListedNeeds](../verification/aeneas/ListedNeeds.lean): the versions that a file needs from its libraries (`assigned`). Each number that `assign` puts in
+  `.gnu.version` for such a version is in one record of `.gnu.version_r`, in the list of the right library and with the name and hash of the version.
+  Every record is of a version that a symbol asks for or that marks a feature of glibc, and no library has an empty list. Only references of an LLD link can
+  have weak records, which a loader forgives. If a file needs a `GLIBC_2.*` of a `libc.so.*`, then it also asks for the versions that mark its features,
+  packed relocations and marked PLTs ([GlibcFeatures](../verification/aeneas/GlibcFeatures.lean), with the names in `features_right`).
+  [NumberedVersions](../verification/aeneas/NumberedVersions.lean) proves this for one more version, and
+  [LinkedVersions](../verification/aeneas/LinkedVersions.lean) for all symbols. Which version a symbol gets from its library is not covered.
+- [OwnVersions](../verification/aeneas/OwnVersions.lean): the versions that a file defines. Each named node of a version script and each version that only
+  `.symver` names gets a record of its own in `.gnu.version_d`, with its name, hash and number (`nodes_numbered`, `all_defined`). A symbol with a version
+  gets this number, hidden unless it is the default (`bound_right`), `foo@` gets the hidden version of the file (`explicit_right`), and
+  any other symbol the number of its node in the script (`node_right`). The parents of a version are read by their names (`described`).
+  `build_definitions`, which calls these functions with the script's nodes, is not proved.
 - The parser's state after any options in any order:
   [OrderRequests](../verification/aeneas/OrderRequests.lean) (symbol order files and call graphs),
   [SizeErrors](../verification/aeneas/SizeErrors.lean) (which invalid PE size is reported),

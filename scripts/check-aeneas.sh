@@ -134,7 +134,7 @@ control_check() {
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Retention Planner \
-        Tables Imports Layout Emit Tls GotFlow FlowSlots Flow Placement \
+        Tables Imports Emit Tls GotFlow FlowSlots Flow Placement \
         Records Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
         GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \

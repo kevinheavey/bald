@@ -2,15 +2,16 @@ use anyhow::{Context, Result};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use bald_elf_hash::elf_hash;
-use bald_elf_types::{VER_FLG_BASE, VER_NDX_GLOBAL, VER_NDX_LOCAL, VERSYM_HIDDEN};
+use bald_elf_types::{VER_FLG_BASE, VER_NDX_GLOBAL, VER_NDX_LOCAL};
 use bald_input_types::{DsoId, GlobalId};
 use bald_layout_dyn_select::EffectiveDynamic;
-use bald_layout_types::{CopyAlias, DynStringOffset, VerDef, VerNeed, VersionRequirement};
+use bald_layout_types::{CopyAlias, DynStringOffset, VerDef, VerNeed};
 use bald_resolve_types::Resolution;
 use bald_version_script::{ExportNodes, VersionScript};
 
-use crate::base::{append_string, dynamic_metadata};
+use crate::base::dynamic_metadata;
+use crate::needs::{self, validate_version_count};
+use crate::own::{Own, node_number};
 
 const VER_FLG_WEAK: u16 = 2;
 
@@ -27,14 +28,10 @@ impl Definitions {
     /// The version an export is defined under, given the export-to-node map
     /// these definitions were built from.
     fn version(&self, export_node: &ExportNodes, global: GlobalId) -> u16 {
-        self.explicit_versions
-            .get(&global)
-            .copied()
-            .or_else(|| {
-                let node = export_node.get(global.index())?;
-                self.node_versions.get(node).copied()
-            })
-            .unwrap_or(VER_NDX_GLOBAL)
+        match self.explicit_versions.get(&global) {
+            Some(&number) => number,
+            None => node_number(&self.node_versions, export_node.get(global.index())),
+        }
     }
 }
 
@@ -56,93 +53,56 @@ pub fn build_definitions(
             .chain(script.nodes().iter().filter_map(|node| node.name.as_ref().map(|name| name.len())))
     });
     crate::base::validate_dynstr_growth(dynstr.len(), definition_names, "version definition")?;
-    let mut explicit = FxHashMap::default();
-    let mut records = Vec::new();
-    let mut node_indices = Vec::new();
-    let mut version_by_name = FxHashMap::default();
+    let mut own = Own::new();
+    let mut node_versions = Vec::new();
     if let Some(script) = script {
         if script.has_named_version() {
-            let base_offset = append_string(dynstr, base_name.as_bytes());
-            records.push(VerDef {
-                ndx: VER_NDX_GLOBAL,
-                flags: VER_FLG_BASE,
-                name_off: base_offset,
-                hash: elf_hash(base_name.as_bytes()),
-                parent_name_offsets: Vec::new(),
-            });
-            let mut next = 2u16;
-            let mut name_offsets = FxHashMap::default();
-            for node in script.nodes().iter() {
-                match &node.name {
-                    Some(name) => {
-                        let offset = append_string(dynstr, name.as_slice());
-                        name_offsets.insert(name.as_slice(), offset);
-                        version_by_name.insert(name.as_slice().to_vec(), next);
-                        node_indices.push(next);
-                        next += 1;
-                    }
-                    // GNU ld gives an anonymous node's globals the
-                    // --default-symver version (always node 0), if any.
-                    None => node_indices.push(
-                        script
-                            .default_node()
-                            .and_then(|node| node_indices.get(node).copied())
-                            .unwrap_or(VER_NDX_GLOBAL),
-                    ),
-                }
-            }
-            let used_versions = std::cell::OnceCell::<FxHashSet<&[u8]>>::new();
-            for (index, node) in script.nodes().iter().enumerate() {
-                let Some(name) = node.name() else {
-                    continue;
-                };
-                let unused_empty = !script.lld()
-                    && script.default_node() != Some(index)
-                    && node.patterns(false, false).is_empty()
-                    && node.patterns(false, true).is_empty()
-                    && node.patterns(true, false).is_empty()
-                    && node.patterns(true, true).is_empty()
-                    && !used_versions
-                        .get_or_init(|| explicit_versions.values().map(|(name, _)| name.as_slice()).collect())
-                        .contains(name.as_ref() as &[u8]);
-                records.push(VerDef {
-                    ndx: node_indices[index],
-                    flags: if unused_empty { VER_FLG_WEAK } else { 0 },
-                    name_off: name_offsets[name.as_ref() as &[u8]],
-                    hash: elf_hash(name.as_ref()),
-                    parent_name_offsets: node
-                        .parents
-                        .iter()
-                        // LLD accepts dependencies for script validation but
-                        // does not serialize them into version definitions.
-                        .filter(|_| !script.lld())
-                        .rev()
-                        .filter_map(|parent| name_offsets.get(parent.as_slice()).copied())
-                        .collect(),
-                });
-            }
+            own.define_file(dynstr, base_name.as_bytes());
+            let names = script.nodes().iter().map(|node| node.name.as_ref().map(|name| name.as_slice()));
+            node_versions = own.define_nodes(dynstr, names, script.default_node());
+            describe_nodes(&mut own, script, &node_versions, explicit_versions);
         } else {
-            node_indices = vec![VER_NDX_GLOBAL; script.nodes().len()];
+            node_versions = vec![VER_NDX_GLOBAL; script.nodes().len()];
         }
     }
     if define_undeclared && !explicit_versions.is_empty() {
-        define_undeclared_versions(dynstr, base_name, explicit_versions, &mut records, &mut version_by_name)?;
+        define_undeclared_versions(dynstr, base_name, explicit_versions, &mut own)?;
     }
-    // Explicit `.symver` wins over the version-script node. A single `@`
-    // marks a non-default binding hidden from unversioned lookup.
+    // Explicit `.symver` wins over the version-script node.
+    let mut explicit = FxHashMap::default();
     for (&global_index, (version, default)) in explicit_versions {
-        if version.is_empty() {
-            // `foo@`: the base version, hidden from unversioned lookup.
-            if !default {
-                explicit.insert(global_index, VER_NDX_GLOBAL | VERSYM_HIDDEN);
-            }
-            continue;
-        }
-        if let Some(&index) = version_by_name.get(version) {
-            explicit.insert(global_index, if *default { index } else { index | VERSYM_HIDDEN });
+        if let Some(number) = own.explicit(version.as_slice(), *default) {
+            explicit.insert(global_index, number);
         }
     }
-    Ok(Definitions { exports, records, node_versions: node_indices, explicit_versions: explicit })
+    Ok(Definitions { exports, records: own.records, node_versions, explicit_versions: explicit })
+}
+
+fn describe_nodes<'a>(
+    own: &mut Own<&'a [u8]>,
+    script: &'a VersionScript,
+    numbers: &[u16],
+    explicit_versions: &FxHashMap<GlobalId, (Vec<u8>, bool)>,
+) {
+    let used_versions = std::cell::OnceCell::<FxHashSet<&[u8]>>::new();
+    for (index, node) in script.nodes().iter().enumerate() {
+        let Some(name) = node.name() else {
+            continue;
+        };
+        let unused_empty = !script.lld()
+            && script.default_node() != Some(index)
+            && node.patterns(false, false).is_empty()
+            && node.patterns(false, true).is_empty()
+            && node.patterns(true, false).is_empty()
+            && node.patterns(true, true).is_empty()
+            && !used_versions
+                .get_or_init(|| explicit_versions.values().map(|(name, _)| name.as_slice()).collect())
+                .contains(name.as_ref() as &[u8]);
+        // LLD accepts dependencies for script validation but
+        // does not serialize them into version definitions.
+        let parents = node.parents.iter().filter(|_| !script.lld()).rev().map(|parent| parent.as_slice());
+        own.describe(numbers[index], if unused_empty { VER_FLG_WEAK } else { 0 }, parents);
+    }
 }
 
 /// GNU marks pattern-free nodes weak until an actual definition's .symver
@@ -231,13 +191,6 @@ impl<'link> Aliases<'link> {
             }
         }
     }
-
-    fn assign(self, symbols: &mut Vec<u16>, mut intern: impl FnMut(DsoId, &'link [u8]) -> u16) -> Vec<CopyAlias> {
-        for version in self.versions {
-            symbols.push(version.map_or(VER_NDX_GLOBAL, |(dso, name)| intern(dso, name)));
-        }
-        self.records
-    }
 }
 
 pub struct Requirements {
@@ -269,8 +222,6 @@ pub fn build_requirements<'link>(
     effective: &FxHashMap<GlobalId, EffectiveDynamic>,
     inputs: RequirementInputs<'_, 'link>,
 ) -> Result<Requirements> {
-    const RELR_VERSION: &[u8] = b"GLIBC_ABI_DT_RELR";
-
     let mut aliases = inputs.aliases;
     if !inputs.lld {
         aliases.filter_providers(|dso| !(dsos[dso.index()].indirect || dsos[dso.index()].copied_dependency));
@@ -304,127 +255,28 @@ pub fn build_requirements<'link>(
             })
             .collect()
     };
-    let mut unique_requirements: FxHashSet<(DsoId, &'link [u8])> =
-        provided.iter().filter_map(|provided| provided.ok()).collect();
-    unique_requirements.extend(aliases.versions.iter().flatten().copied());
-    // GNU ld and lld mark only a libc.so.* the output already requires a
-    // GLIBC_2.* version of (one dropped by --as-needed, or needed without
-    // versioned references, gets no bare requirement), even one that lacks
-    // the version: an older glibc then refuses the output instead of
-    // leaving RELR words unrelocated. lld marks every such libc, GNU ld the
-    // first.
-    let mut relr_libcs: Vec<DsoId> = if inputs.relr_glibc {
-        unique_requirements
-            .iter()
-            .filter(|&&(dso, version)| {
-                dsos[dso.index()].soname.starts_with(b"libc.so.") && version.starts_with(b"GLIBC_2.")
-            })
-            .map(|&(dso, _)| dso)
-            .collect()
-    } else {
-        Vec::new()
-    };
-    relr_libcs.sort_unstable();
-    relr_libcs.dedup();
-    if !inputs.lld {
-        relr_libcs.truncate(1);
-    }
-    for &dso in &relr_libcs {
-        unique_requirements.insert((dso, RELR_VERSION));
-    }
-    // GNU ld's rule: the libc.so.* this output already needs a GLIBC_2.*
-    // version of gets GLIBC_2.36 too, the first loader to read the marks.
-    let mark_plt_libc = if inputs.mark_plt {
-        unique_requirements
-            .iter()
-            .find(|&&(dso, version)| {
-                dsos[dso.index()].soname.starts_with(b"libc.so.") && version.starts_with(b"GLIBC_2.")
-            })
-            .map(|&(dso, _)| dso)
-    } else {
-        None
-    };
-    if let Some(libc) = mark_plt_libc {
-        unique_requirements.insert((libc, b"GLIBC_2.36"));
-    }
-    let provider_dsos: FxHashSet<DsoId> = unique_requirements.iter().map(|&(dso, _)| dso).collect();
-    crate::base::validate_dynstr_growth(
-        dynstr.len(),
-        unique_requirements
-            .iter()
-            .map(|(_, name)| name.len())
-            .chain(provider_dsos.iter().map(|dso| dsos[dso.index()].soname.len())),
-        "version requirement",
-    )?;
     let named_definition_count =
         inputs.verdefs.iter().filter(|definition| definition.flags & VER_FLG_BASE == 0).count();
-    validate_version_count(
-        unique_requirements
-            .len()
-            .checked_add(named_definition_count)
-            .and_then(|count| count.checked_add(2))
-            .context("ELF version index count overflows usize")?,
-    )?;
-    let mut versym = vec![VER_NDX_LOCAL];
-    let mut per_dso: FxHashMap<DsoId, Vec<VersionRequirement>> = FxHashMap::default();
-    let mut seen = FxHashMap::default();
     // Verdef and verneed share one index space. Named definitions occupy the
     // first indices after the base version.
-    let mut next_version = 2 + named_definition_count as u16;
-    for (&provided, &global) in provided.iter().zip(inputs.dynsyms) {
-        let version = match provided {
-            Ok((dso, name)) => intern_requirement(
-                dynstr,
-                &mut per_dso,
-                &mut seen,
-                &mut next_version,
-                dso,
-                name,
-                inputs.lld && resolution.globals[global.index()].strong_ref().is_none(),
-            ),
-            Err(version) => version,
-        };
-        versym.push(version);
+    let (mut symbols, needed) = needs::assign(
+        dynstr,
+        dsos,
+        inputs.needed_names,
+        named_definition_count as u16,
+        &needs::Uses {
+            lld: inputs.lld,
+            provided: &provided,
+            dynsyms: inputs.dynsyms,
+            globals: &resolution.globals,
+            aliases: &aliases.versions,
+            features: needs::features(inputs.relr_glibc, inputs.mark_plt),
+        },
+    )?;
+    if needed.is_empty() && inputs.verdefs.is_empty() {
+        symbols.clear();
     }
-    let copy_aliases = aliases.assign(&mut versym, |dso, name| {
-        intern_requirement(dynstr, &mut per_dso, &mut seen, &mut next_version, dso, name, false)
-    });
-    // A bare RELR dependency advertises loader support without a versym
-    // entry referring to it.
-    for &dso in &relr_libcs {
-        intern_requirement(dynstr, &mut per_dso, &mut seen, &mut next_version, dso, RELR_VERSION, false);
-    }
-    // Like RELR's, the mark-plt requirement has no versym entry.
-    if let Some(libc) = mark_plt_libc {
-        intern_requirement(dynstr, &mut per_dso, &mut seen, &mut next_version, libc, b"GLIBC_2.36", false);
-    }
-    let mut verneeds = Vec::new();
-    if next_version > 2 || !inputs.verdefs.is_empty() {
-        for (dso, object) in dsos.iter().enumerate() {
-            if let Some(auxes) = per_dso.remove(&DsoId::from_usize_unchecked(dso)) {
-                let name = object.soname.as_slice();
-                let soname_off = inputs
-                    .needed_names
-                    .iter()
-                    .copied()
-                    .find(|offset| {
-                        let tail = &dynstr[offset.get() as usize..];
-                        tail.starts_with(name) && tail.get(name.len()) == Some(&0)
-                    })
-                    .unwrap_or_else(|| append_string(dynstr, name));
-                verneeds.push(VerNeed { soname_off, auxes });
-            }
-        }
-        // GNU ld prepends each new file and each new version to its list
-        // (`_bfd_elf_link_find_version_dependencies`): the latest first.
-        if !inputs.lld {
-            verneeds.iter_mut().for_each(|need| need.auxes.reverse());
-            verneeds.sort_by_key(|need| std::cmp::Reverse(need.auxes.last().map(|aux| aux.index)));
-        }
-    } else {
-        versym.clear();
-    }
-    Ok(Requirements { copy_aliases, symbols: versym, needed: verneeds })
+    Ok(Requirements { copy_aliases: aliases.records, symbols, needed })
 }
 
 /// GNU ld defines a version an executable's `.symver` names when no script
@@ -432,16 +284,15 @@ pub fn build_requirements<'link>(
 /// none yet; first-defined global first.
 #[cold]
 #[inline(never)]
-fn define_undeclared_versions(
+fn define_undeclared_versions<'a>(
     dynstr: &mut Vec<u8>,
     base_name: &str,
-    explicit_versions: &FxHashMap<GlobalId, (Vec<u8>, bool)>,
-    records: &mut Vec<VerDef>,
-    version_by_name: &mut FxHashMap<Vec<u8>, u16>,
+    explicit_versions: &'a FxHashMap<GlobalId, (Vec<u8>, bool)>,
+    own: &mut Own<&'a [u8]>,
 ) -> Result<()> {
     let mut undeclared: Vec<(GlobalId, &[u8])> = explicit_versions
         .iter()
-        .filter(|(_, (version, _))| !version.is_empty() && !version_by_name.contains_key(version))
+        .filter(|(_, (version, _))| !version.is_empty() && !own.is_defined(version.as_slice()))
         .map(|(&global, (version, _))| (global, version.as_slice()))
         .collect();
     undeclared.sort_unstable();
@@ -457,63 +308,18 @@ fn define_undeclared_versions(
     if names.is_empty() {
         return Ok(());
     }
-    validate_version_count(records.len().max(1) + names.len() + 1)?;
-    let base = records.is_empty().then_some(base_name.len());
+    validate_version_count(own.records.len().max(1) + names.len() + 1)?;
+    let base = own.records.is_empty().then_some(base_name.len());
     crate::base::validate_dynstr_growth(
         dynstr.len(),
         base.into_iter().chain(names.iter().map(|name| name.len())),
         "version definition",
     )?;
-    if records.is_empty() {
-        records.push(VerDef {
-            ndx: VER_NDX_GLOBAL,
-            flags: VER_FLG_BASE,
-            name_off: append_string(dynstr, base_name.as_bytes()),
-            hash: elf_hash(base_name.as_bytes()),
-            parent_name_offsets: Vec::new(),
-        });
+    if own.records.is_empty() {
+        own.define_file(dynstr, base_name.as_bytes());
     }
-    for name in names {
-        let ndx = records.len() as u16 + 1;
-        records.push(VerDef {
-            ndx,
-            flags: 0,
-            name_off: append_string(dynstr, name),
-            hash: elf_hash(name),
-            parent_name_offsets: Vec::new(),
-        });
-        version_by_name.insert(name.to_vec(), ndx);
-    }
+    own.define_all(dynstr, &names);
     Ok(())
-}
-
-fn validate_version_count(next_index: usize) -> Result<()> {
-    anyhow::ensure!(next_index <= usize::from(VERSYM_HIDDEN), "ELF version index count exceeds the 15-bit namespace");
-    Ok(())
-}
-
-fn intern_requirement<'link>(
-    dynstr: &mut Vec<u8>,
-    per_dso: &mut FxHashMap<DsoId, Vec<VersionRequirement>>,
-    seen: &mut FxHashMap<(DsoId, &'link [u8]), (u16, usize)>,
-    next_version: &mut u16,
-    dso: DsoId,
-    name: &'link [u8],
-    weak: bool,
-) -> u16 {
-    if let Some(&(index, offset)) = seen.get(&(dso, name)) {
-        if !weak {
-            per_dso.get_mut(&dso).unwrap()[offset].flags = 0;
-        }
-        return index;
-    }
-    let index = *next_version;
-    *next_version += 1;
-    let name_off = append_string(dynstr, name);
-    let auxes = per_dso.entry(dso).or_default();
-    seen.insert((dso, name), (index, auxes.len()));
-    auxes.push(VersionRequirement { hash: elf_hash(name), index, flags: if weak { 2 } else { 0 }, name: name_off });
-    index
 }
 
 #[test]
@@ -546,16 +352,13 @@ fn copy_aliases_keep_provider_identity_through_version_assignment() {
             assert_eq!(storage.1, aliases.versions.as_ptr());
             let mut symbols = vec![VER_NDX_LOCAL];
             let mut dynstr = Vec::new();
-            let mut per_dso = FxHashMap::default();
-            let mut seen = FxHashMap::default();
-            let mut next = 2;
-            let records = aliases.assign(&mut symbols, |dso, name| {
-                intern_requirement(&mut dynstr, &mut per_dso, &mut seen, &mut next, dso, name, false)
-            });
+            let mut needs = needs::Needs::after_definitions(2);
+            needs::number_aliases(&mut dynstr, &mut needs, &aliases.versions, &mut symbols).unwrap();
+            let records = aliases.records;
+            let versions: Vec<_> = needs.list.iter().map(|need| (need.version.0, need.record.index)).collect();
             assert_eq!(storage.0, records.as_ptr());
             assert_eq!(symbols, [0, 2, 1, if omit_second { 1 } else { 3 }, 2]);
-            assert_eq!(per_dso[&first][0].index, 2);
-            assert_eq!(per_dso.get(&second).map(|v| v[0].index), (!omit_second).then_some(3));
+            assert_eq!(versions, [(first, 2), (second, 3)][..if omit_second { 1 } else { 2 }]);
             for (i, record) in records.iter().enumerate() {
                 assert_eq!(record.copy.index(), i);
                 assert_eq!(record.weak, i == 1);
@@ -597,9 +400,7 @@ fn version_probe_intern_and_promote() {
     // All length-four histories over two providers, two names and both strengths.
     for mut history in 0..4096 {
         let mut dynstr = vec![0];
-        let mut per_dso = FxHashMap::default();
-        let mut seen = FxHashMap::default();
-        let mut next = 32764;
+        let mut needs = needs::Needs::after_definitions(32764);
         let mut keys = Vec::new();
         let mut strong = [false; 4];
         for _ in 0..4 {
@@ -607,20 +408,20 @@ fn version_probe_intern_and_promote() {
             let weak = history & 4 != 0;
             history /= 8;
             let provider = DsoId::from_usize_unchecked(key / 2);
-            let name = [b"A", b"B"][key % 2];
+            let name: &[u8] = [b"A", b"B"][key % 2];
             strong[key] |= !weak;
             if !keys.contains(&key) {
                 keys.push(key);
             }
-            let index = intern_requirement(&mut dynstr, &mut per_dso, &mut seen, &mut next, provider, name, weak);
+            let index = needs.number(&mut dynstr, (provider, name), weak).unwrap();
             let rank = keys.iter().position(|&k| k == key).unwrap();
             assert_eq!(index as usize, 32764 + rank);
-            assert_eq!(next as usize, 32764 + keys.len());
+            assert_eq!(needs.list.len(), keys.len());
             assert_eq!(dynstr.len(), 1 + 2 * keys.len());
             for (i, &k) in keys.iter().enumerate() {
                 let dso = DsoId::from_usize_unchecked(k / 2);
-                let offset = keys[..i].iter().filter(|&&v| v / 2 == k / 2).count();
-                let aux = &per_dso[&dso][offset];
+                assert_eq!(needs.list[i].version.0, dso);
+                let aux = &needs.list[i].record;
                 assert_eq!(aux.index as usize, 32764 + i);
                 assert_eq!(aux.flags, if strong[k] { 0 } else { 2 });
                 assert_eq!(aux.name.index(), 1 + i * 2);

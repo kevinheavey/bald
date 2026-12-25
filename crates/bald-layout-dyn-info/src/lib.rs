@@ -2,8 +2,9 @@ use bald_error::implementation::{integer_context, missing};
 mod dynsym;
 use anyhow::Result;
 use bald_input_types::{DynamicSymbolId, FileRef, GlobalId};
+use bald_layout_dyn_overrides as overrides;
 use bald_layout_dyn_select::DynamicSelection;
-use bald_layout_dyn_strings::{base, strings, versions};
+use bald_layout_dyn_strings::{strings, versions};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{DynamicMetadata, GlobalSet, PltSlotId};
 use bald_resolve_types::Resolution;
@@ -98,12 +99,12 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
                 })
                 .collect()
         });
-    let mut dynsym_undef_overrides = base::undef_overrides(resolution, &effective_dynamic);
+    let mut dynsym_undef_overrides = overrides::undef_overrides(resolution, &effective_dynamic);
     if !options.lld && !dsos.is_empty() {
-        base::gnu_export_overrides(par, files, dsos, resolution, &exports, &mut dynsym_undef_overrides);
+        overrides::gnu_export_overrides(par, files, dsos, resolution, &exports, &mut dynsym_undef_overrides);
     }
     if !options.lld {
-        base::gnu_common_overrides(files, resolution, &exports, &mut dynsym_undef_overrides);
+        overrides::gnu_common_overrides(files, resolution, &exports, &mut dynsym_undef_overrides);
     }
     let mut imports = bald_layout_dyn_imports::classify(
         par,
@@ -184,7 +185,7 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
             },
         )?;
         if matches!(options.arch, bald_elf_types::Arch::Ppc64 | bald_elf_types::Arch::Ppc64Be) {
-            base::ppc64_local_entries(
+            overrides::ppc64_local_entries(
                 dsos,
                 resolution,
                 &effective_dynamic,

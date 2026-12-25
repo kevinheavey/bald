@@ -37,22 +37,14 @@ requirement forces a mandatory record without adding a symbol slot.
 
 ## Connection to production
 
-[Layout.lean](../verification/aeneas/control/Layout.lean) reads the typed
-Aeneas operands for interning, promotion, version indices and the hidden
-bit. It relates those values to the
-[assignment contract](../verification/DynLayoutMir.lean) for arbitrary
-indices, verifies the branch decisions and checks the provider sort,
-deduplication and GNU truncation. LLD retains all eligible providers.
-The selected demands are inputs to the allocation proof.
+The theorems about the Rust itself are [ListedNeeds](../verification/aeneas/ListedNeeds.lean) for the versions of libraries
+and [OwnVersions](../verification/aeneas/OwnVersions.lean) for the file's own ([details](aeneas.md)).
+They replace a control proof that compared the compiled code with the model above. The model remains because
+[DynSelect.lean](../verification/DynSelect.lean) builds on it.
 
-[The Aeneas checks](aeneas.md) reverse branch successors and reject twelve
-individual changes to the typed operands. The Rust probes in `versions.rs`
-check GNU and LLD assignment and 4,096 interning histories, including
-every prefix. Run the [focused suite](dyn-group.md) for the native probes.
+The Rust probes in `versions.rs` check GNU and LLD assignment and 4,096 histories of requests, including
+every prefix. Among other things they check that a record stays weak while all its uses are, which the theorems leave open.
+Run the [focused suite](dyn-group.md) for the native probes.
 
-The proof starts after provider filtering and script matching. It
-assumes valid node ordinals, the provider choices, demand order, the
-presence of a base definition and supplied symbol strengths. The
-translation, map and vector operations, allocation and compiler are
-trusted. Fingerprints detect changes in the surrounding Rust control
-flow. They supply no semantics for unmodeled instructions.
+Not proved: that each symbol comes with the version of the right library, and that `build_definitions` passes
+on the nodes of the script and the versions of `.symver`.
