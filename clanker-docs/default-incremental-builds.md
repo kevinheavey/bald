@@ -160,7 +160,7 @@ few times and then built again, with the cache still there:
 | --- | --- |
 | New directory, or empty cache | Small |
 | `make clean` or a deleted build directory, so that all objects are new; also through ccache | Small |
-| The same, where the build deletes its output before each link (Automake, libtool) and was edited before | Large: the copy of the patched output comes back |
+| The same, where the build deletes its output before each link (Automake, libtool) and was edited before | Small: what [counts as a clean build](deleted-outputs.md#what-counts-as-a-clean-build) drops the copy. Large when first measured |
 | Only the output deleted, objects kept | Large |
 
 The first link of an output leaves no room only for ELF on Unix, and MinGW with DWARF. So the README advises

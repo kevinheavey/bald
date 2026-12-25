@@ -178,7 +178,7 @@ Two runs differ from an ordinary build. jq and tmux ran with an `rm` that
 spares their outputs, since Libtool and Automake delete the output before each
 link: unmodified, both always linked in full, as did all 378 links of
 Oniguruma. Bald now patches a copy of such outputs from 1 MiB on; smaller
-ones, as jq's and most of Oniguruma's, link in full as fast ([deleted outputs](deleted-outputs.md)). "Raised" runs lift the size limits below, to patch what would
+ones, as most of Oniguruma's, link in full as fast ([deleted outputs](deleted-outputs.md)). "Raised" runs lift the size limits below, to patch what would
 otherwise link in full.
 
 Full links that may surprise:
