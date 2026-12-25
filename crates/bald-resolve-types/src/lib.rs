@@ -922,17 +922,18 @@ impl<'link> WrapRenames<'link> {
     }
 }
 
-/// ld.lld's --wrap also sends a file's references through its own defined
-/// `foo` to `__wrap_foo` (GNU ld renames only undefined references, as
-/// phase 1 did), while `__real_foo` still names `foo`. Only a wrapper that
-/// something defines takes them over.
+/// ld.lld's --wrap also redirects a file's references through its own
+/// definitions: `foo` to `__wrap_foo`, and `__real_foo` to `foo`. (GNU ld
+/// renames only undefined references, as phase 1 did.) Only a name that the
+/// link knows takes them over.
 pub fn redirect_wrapped_definitions(par: &Par, files: &[FileRef], resolution: &mut Resolution<'_>, wrap: &[String]) {
     let renames: FxHashMap<GlobalId, GlobalId> = (wrap.iter())
-        .filter_map(|name| {
-            let real = resolution.lookup_idx(name.as_bytes())?;
-            let wrapper = resolution.lookup_idx(format!("__wrap_{name}").as_bytes())?;
-            (real != wrapper).then_some((real, wrapper))
+        .flat_map(|name| {
+            let named = |prefix: &str| resolution.lookup_idx(format!("{prefix}{name}").as_bytes());
+            let original = named("");
+            [(original, named("__wrap_")), (named("__real_"), original)]
         })
+        .filter_map(|(old, new)| old.zip(new).filter(|(old, new)| old != new))
         .collect();
     if renames.is_empty() {
         return;
