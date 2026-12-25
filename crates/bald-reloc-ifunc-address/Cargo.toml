@@ -1,6 +1,6 @@
 [package]
 name = "bald-reloc-ifunc-address"
-version = "1.3.0"
+version = "2.0.0"
 edition.workspace = true
 rust-version.workspace = true
 include.workspace = true
