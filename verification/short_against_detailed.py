@@ -56,6 +56,7 @@ def compare(args, directory, job):
         p = run(args.meaning, "--copies", path, path, *batch, "--", *flavor, *words, cwd=directory, ok=False)
         lines = (p.stdout or p.stderr).splitlines()
         detailed += lines if first == 0 else lines[1:]
+        assert len(short) == first+len(batch)+1, f"the short checker stopped early at {path.name}, after {len(short)-1} copies"
     for f in files:
         f.unlink()
     if len(detailed) != len(files)+1 or not detailed[0].startswith("means"):
