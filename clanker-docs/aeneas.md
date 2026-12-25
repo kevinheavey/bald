@@ -2109,7 +2109,9 @@ One of them proves the whole crate as shipped. The others prove only the modules
   proofs the entry's modules can import. Two translations of one function are
   equal by `rfl`, unless its types are generated structures.
 - `[models]` defines foreign items. All `anyhow` errors are the same value.
-  `"fail"` marks an item that no proof reaches. An entry can instead leave foreign
+  `"fail"` marks an item that no proof reaches. The script refuses a theorem whose statement mentions a function that fails on
+  every path because of such a model: "if it returns" would be true of nothing. With `--partly` it also lists the audited theorems about
+  functions that can reach one on some path. These say nothing about the inputs that lead there. An entry can instead leave foreign
   functions arbitrary by naming them under `functions`, so that its theorems hold
   for any of them.
 - `opaque` names items of the crate itself whose bodies stay out of the translation, for
