@@ -10679,3 +10679,55 @@ state of the machine, so compare only within a row.
   against Mold's 0.72) and planning (1.1 s against 0.67). Planning moves 120 GB
   against 73: each pass goes over all external symbols again, where Mold
   resolves each name once.
+
+## Slowdowns of the audits of 23 to 25 December (4-core cloud VM, 2026-12-25)
+
+[BENCHMARKS.md](BENCHMARKS.md#before-and-after-the-audits-of-23-to-25-december-2026)
+has the whole comparison. Each slowdown was traced to its commit, one excepted. The fixes and
+their tests all stay.
+
+| Commit | What it cost | Now |
+|---|---|---|
+| 325f6a5d6 | the archive engine compiled twice as often: 6 MB more program | compiled once for refinement, once for loading (`0b5d0e2f63`) |
+| aa10fbbc1a | 4 MB more program: each `collect` of unknown length had its own parallel copy | one copy, by bytes (`c54505df23`) |
+| aa10fbbc1a | a thread for each CPU at the end of a PE link over an existing output, whatever `--threads` said | up to 4,096 inputs are grouped where the check runs (`963646279a`) |
+| 87c3765615 | up to 11% of a null link, looking for `*` and `?` a character at a time | a vector search (`cf66839a1f`) |
+| d6fefe95be | edits ran in full where a library was named that nothing asks for, and of every C++ program with `<iostream>` since GCC 13 | patched again (`2f94046856`, `6af8a6a822`): Mold's edit -96% |
+| 224cc07486 | Wasm patches of ripgrep +7 to 10% | +2 to 5% (`816ca79a24`) |
+| 224cc07486 | Wasm edits that link in full opened each input again: six system calls for each | the state is asked first (`dd726b5468`) |
+| 97fdac210d, 9e4afdba85 | patches of ripgrep's constants +38 to 42% | +14 to 16% (`41460ba8bd`) |
+| MinGW's debug patches (several commits, not bisected) | a constant's patch +22%, as patches write the symbol table and base relocations again | +16% (`d457eaf4ab`); edits that ran in full are patches now |
+| 3a38ef0922, 68f8792a4 | section names of COMDATs and long names in PE and MinGW links | compared by role first, and looked up once |
+| 777710485, aa05093a7 | null and patch links of PE priced every input for huge pages | only after the relink check (`00d8deeb95`, `0e8f136c12`) |
+
+What is worth keeping in mind:
+
+- **Look at system calls and thread counts as well as instructions.** The pool of
+  a thread for each CPU barely showed in the instructions of a small link, but
+  doubled its memory. Anything parallel outside a pool starts Rayon's global one.
+- **Generic code in the vendored Rayon is compiled for each call**: thousands of
+  times in Bald. Keep what is added there free of the element's type.
+- A list that is made of a few sorted runs wants a stable sort, which merges
+  them. `sort_unstable` finds no runs unless the whole list is one.
+- The generated programs of `bench-compare.py` have no `<iostream>`. Only the
+  capture of Mold showed that such programs were no longer patched.
+- A main that moves this fast gained two new slowdowns while it was measured.
+
+**Costs that remain, as the fixes need them**:
+
+- Null links +1 to 2% on small programs, 4 to 6% on Mold and ripgrep, at most 0.2
+  million instructions: reading more options, and checking what a link recorded.
+- ELF patches of 300 objects +1 to 8%, about 1.3 million: looking for a second
+  definition of a name (`b8ec635f72`) and following pointers to a moved
+  function (`f8b2e61fe`). Without them a patch accepts what a full link
+  refuses, or leaves a stale address.
+- Patches of constants in ripgrep +14 to 16%: finding out which archive member a
+  full link would choose.
+- Cold links of Mold with `-g` +2.6%: relocations, string merging and COMDAT tables
+  written so that the proofs in Lean accept them.
+- Mach-O edits that add a function +15% with `-g` (`253ca5eda0`): LLDB can step
+  through the edited code.
+- First incremental MinGW links of 20 objects +7 to 8%: they go through LLD's driver
+  (`2542b146c3`).
+- Small PE links with `/debug` and Zstandard +3%, by `aa10fbbc1a`, which makes
+  links of large programs 5 to 34% shorter.
