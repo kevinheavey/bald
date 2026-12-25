@@ -25,7 +25,7 @@ It reaches 1,455 lines of code and 469 of comments, static programs included.
 - [ShortScriptProofs](../verification/ShortScriptProofs.lean): both descriptions read the same words and rules from a version script, and give a definition with a plain name the same version. This is
   for scripts of ASCII characters, in GNU mode.
 - [ShortOrdersProofs](../verification/ShortOrdersProofs.lean): all of `Orders` (`Loaded.orders`), apart from what `TidyFile` lists because the detailed description doesn't say it: only known tags, no
-  DF_TEXTREL, the sizes of program headers, headers of unknown kinds, and at least one row of names. With a count of 0 rows, the detailed one says nothing about hash tables.
+  DF_TEXTREL, headers of kinds that the loader ignores, and at least one row of names.
 - [ShortRequestsProofs](../verification/ShortRequestsProofs.lean): of `Requests`, the path of the loader, DT_NEEDED and the other strings of the dynamic section, the records of versions
   (`records`, `packed`), PT_PHDR if there is one, and for each name that the loader looks for elsewhere, whether it insists on it and who can supply it (`Loaded.requested`).
 - [ShortLibraryProofs](../verification/ShortLibraryProofs.lean): both descriptions read the same names and versions from a library of the link (`library_same`). The Lean linker goes by the section
@@ -48,8 +48,8 @@ The work on the proof shows where the detailed description is too weak. It accep
 - any address in code for an optional name that nothing defines, in a program with a loader;
 - the row of a copied variable, or of a function with an address in the program, that is local, hidden or of an unknown binding: glibc skips it, so the library uses its own.
 
-The detailed description refuses the first three now. The others are still accepted, so the proofs have them as premises until
-[stream 120](lean-linker-roadmap.md) adds conditions for them.
+The detailed description refuses them all now. The short one accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
+with an address in the program, which a library that asks without a version doesn't find.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
 Some of these are no gaps: the short checker also compares sections that nothing refers to, which both texts let a linker leave out. The short text is stricter
 where two versions have one number, or where the unwind record of the PLT is too long.
@@ -182,8 +182,6 @@ The description refuses these files, since a program can go wrong:
 
 Bald had one fault of this kind, which the survey found in static Rust programs: in GNU mode, two names of one indirect function could have different addresses at a fixed address, if code called one of them. All
 names have one address now. GNU ld and LLD still give them two if code computes the addresses without the GOT, or if data holds them, so the description refuses such files. The same holds if code takes the address of one name and the file exports another, and with GNU ld if code only calls it. (LLD then keeps the resolver's answer for both, which is right.) glibc doesn't start such a program if a library asks for the other one.
-
-GNU ld and Bald take `--defsym x=y` in front of all files as a request for `y`, which can load a file of an archive. The description doesn't know this yet, so it refuses these files.
 
 These are left to the linker:
 
