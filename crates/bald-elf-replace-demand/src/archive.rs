@@ -215,7 +215,10 @@ pub fn transitions<'s>(
         shelf.loaded.generation,
         &risky,
         edited.map(|c| c.key.as_str()),
-        || shelf.check_archive_demand::<false>(par, &risky, changed, tables),
+        || match bald_elf_replace_still_loaded::all(par, shelf, changed, &risky) {
+            true => Ok(()),
+            false => shelf.check_archive_demand::<false>(par, &risky, changed, tables),
+        },
     )?;
     let mut wanted = FxHashSet::default();
     for c in changed.iter().filter(|c| c.old.present.is_none()) {

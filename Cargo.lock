@@ -4226,6 +4226,7 @@ dependencies = [
  "bald-elf-replace-old",
  "bald-elf-replace-places",
  "bald-elf-replace-state",
+ "bald-elf-replace-still-loaded",
  "bald-elf-types",
  "bald-fast-relink-plan",
  "bald-input-fingerprint",
@@ -5261,6 +5262,26 @@ name = "bald-elf-replace-state-words"
 version = "1.0.0"
 dependencies = [
  "bald-elf-replace-spans",
+]
+
+[[package]]
+name = "bald-elf-replace-still-loaded"
+version = "1.0.0"
+dependencies = [
+ "bald-ar",
+ "bald-elf-archive-patch",
+ "bald-elf-replace",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-old",
+ "bald-elf-replace-state",
+ "bald-elf-types",
+ "bald-input-cache-format",
+ "bald-input-name",
+ "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]

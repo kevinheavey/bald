@@ -366,6 +366,7 @@ bald-elf-replace-others = { path = "crates/bald-elf-replace-others", version = "
 bald-elf-replace-own = { path = "crates/bald-elf-replace-own", version = "24.0.0" }
 bald-elf-replace-same-copies = { path = "crates/bald-elf-replace-same-copies", version = "1.0.0" }
 bald-elf-replace-state-words = { path = "crates/bald-elf-replace-state-words", version = "1.0.0" }
+bald-elf-replace-still-loaded = { path = "crates/bald-elf-replace-still-loaded", version = "1.0.0" }
 bald-elf-replace-template = { path = "crates/bald-elf-replace-template", version = "1.0.0" }
 bald-elf-replace-arrays = { path = "crates/bald-elf-replace-arrays", version = "4.0.0" }
 bald-elf-replace-plan = { path = "crates/bald-elf-replace-plan", version = "12.0.0" }
