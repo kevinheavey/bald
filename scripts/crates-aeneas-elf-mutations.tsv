@@ -190,6 +190,7 @@ OrderHeaders	layout-assign-section-order	src/ordinary.rs	&& !opts.headerless	&& 
 OrderNow	layout-assign-section-order	src/ordinary.rs	now: opts.now,	now: opts.lld,	[true, false]	[false, false]	OrdinaryOrder	rules_route
 OrderRoute	layout-assign-section-order	src/lib.rs	if ordinary::applies(opts) {	if !ordinary::applies(opts) {	[[1], [2]]	[[2], [1]]	OrdinaryOrder	sections_route
 OrderZeros	layout-assign-section-order	src/lib.rs	section.name.as_ref() == b".data.rel.ro"	section.name.as_ref() != b".data.rel.ro"	[1, 1]	[8, 1]	OrdinaryOrder	sections_route
+NoteRankLast	layout-assign-section-order	layout-gnu-notes:src/lib.rs	ranks[id.index()].min(rank)	ranks[id.index()].max(rank)	some [1, 18446744073709551615, 0]	some [18446744073709551615, 18446744073709551615, 18446744073709551615]	NoteRanks	ranked
 RouteHeaders	layout-assign-addresses	src/ordinary.rs	&& !inputs.headerless	&& inputs.headerless	[some [65536, 24], none]	[none, some [65536, 24]]	OrdinaryRoute	options_route
 RouteEnd	layout-assign-addresses	src/ordinary.rs	vaddr: placed.memory	vaddr: placed.file	some [20480, 12288]	some [12288, 12288]	OrdinaryRoute	addresses_route
 RouteTaken	layout-assign-addresses	src/ordinary.rs	if planned {	if !planned {	[true, false]	[false, true]	OrdinaryRoute	link_route
