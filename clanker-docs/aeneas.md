@@ -1054,6 +1054,10 @@ The suite replaced 379 Kani harnesses:
   `header_table` drops an optional PT_PHDR exactly if no segment maps the program headers, and counts one header fewer (`table_mapped`).
 - [FinishPages](../verification/aeneas/FinishPages.lean): the page that the headers of an x86-64 link state, which is 4096 if the link does not name
   one (`stated_page`). The step changes no segment unless `-z common-page-size` made the pages larger than that.
+- [LayoutHanded](../verification/aeneas/LayoutHanded.lean): what an ordinary x86-64 link hands from the address stage to the writer of the headers, in the
+  terms of `LayoutOrdinary.claimed`. The segments and the page stay the same (`segments_on`, `paged`), there is room for the headers (`room`), and
+  the notes keep their places (`notes_on`). It joins SegmentNumbers, Addressed and FinishPages. That `prepare` and `finish` call these functions one after the
+  other with each other's results is by reading. A link with `-z common-page-size` above 4096 and no `-z max-page-size` is left out, as its segments can state more.
 - [OrdinaryOptions](../verification/aeneas/OrdinaryOptions.lean): `options` gives a link the default addresses exactly if both page sizes are powers of
   two and no loaded section with bytes is aligned to more than a page. `OrdinaryStage.ready` derives from it what `placed` assumes of the options.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean): `placed` joins DefaultOrder and DefaultStage. `arrange` returns, and if
