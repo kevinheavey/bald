@@ -25248,6 +25248,7 @@ dependencies = [
  "bald-script-name",
  "bald-script-sections",
  "bald-test-support-par",
+ "bald-undefined-references",
  "bald-version-script",
  "rustc-hash",
 ]
