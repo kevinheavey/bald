@@ -1,0 +1,544 @@
+priority	stream	entry	module	theorem	hypotheses	example
+1	10	output-apply-types	BaldDriver	driver_equivalent	own:BaldStage.Correct quantifier own:LinkRoutes.Threads own:BaldStage.Drives shared	missing: Correct Threads Drives
+1	79	input-parse	ObjectModel	quiet	own:bald_input_parse.Sample.Different own:bald_input_parse.Sample.Addressed	missing: Different Addressed
+1	82	gc-edges	GcDriven	marks	own:BaldStage.GcDrives	missing: GcDrives
+1	82	gc-edges	GcDriven	sound	own:BaldStage.GcDrives own:LinkReference.Equivalence.Asks own:BaldStage.Readable own:BaldStage.Read equation own:BaldStage.Arguments own:BaldStage.Extracted own:BaldStage.SameReading quantifier own:BaldStage.Aside own:BaldStage.Offers own:BaldStage.Decoded shared	missing: GcDrives Asks Readable Read Extracted Aside Offers
+1	82	gc-edges	GcStage	uses	own:BaldStage.Graphed own:BaldStage.Holds library:Membership.mem equation quantifier own:BaldStage.Leads own:BaldStage.Real shared	missing: Graphed Leads Real
+1	82	output-apply-types	LiveJoin	live_sound	own:BaldStage.Marks own:LinkReference.Equivalence.Asks own:BaldStage.Readable own:BaldStage.Read equation own:BaldStage.Arguments own:BaldStage.Extracted own:BaldStage.SameReading quantifier own:BaldStage.Aside own:BaldStage.Offers own:BaldStage.Decoded shared	missing: Marks Asks Readable Read Extracted Aside Offers
+1	85	layout-assign-values	ValuedStage	symbols	own:BaldStage.Bound equation own:BaldStage.Selects own:BaldStage.Decoded own:BaldStage.Scanned own:BaldStage.Arranged own:BaldStage.Merged own:BaldStage.Numbered quantifier library:List.Nodup own:BaldStage.Target.placed own:GlobalStage.Interned own:GlobalStage.Assigned own:GlobalStage.Located own:ValuedStage.Locals own:GlobalStage.Entered own:BaldStage.SameUse own:GlobalStage.Live library:Membership.mem shared	missing: Selects Numbered placed Assigned Located Locals Entered Live
+1	88	output-eh-reloc	FrameClaims	claim	own:FrameClaims.Supplied	missing: Supplied
+1	90	args	CommandClaim	claim	data:CommandClaim.Driver own:LinkReference.Equivalence.Asks own:BaldStage.Sized own:CommandClaim.Handled shared	missing: Asks Handled
+1	90	args	CommandClaim	whole	data:CommandClaim.Driver equation quantifier	partly: CommandDriver:CommandDriver.driver_possible
+1	90	args	CommandHanded	checks	own:CommandOptions.Settled quantifier equation own:CommandHanded.Passed own:CommandHanded.Handed shared	missing: Settled Passed Handed
+1	90	args	CommandHanded	told_agrees	own:CommandOptions.Carries equation own:CommandHanded.Passed own:CommandHanded.Handed own:SystemLink.Stages.Settings.Agrees quantifier shared	missing: Passed Handed Agrees
+1	121	dso-first-definition	IndexedNames	new_ok	quantifier shared	none
+1	121	dso-first-definition	IndexedSearch	exact_walks	own:bald_dynamic.bald_dso_definitions.Cells equation shared	partly: DsoModel:bald_dynamic.cells
+1	121	dso-first-definition	IndexedSearch	index_same	own:bald_dynamic.bald_dso_definitions.Cells quantifier library:Membership.mem shared	partly: DsoModel:bald_dynamic.cells
+1	121	dso-first-definition	MentionedLibraries	skipped	own:bald_dynamic.bald_dso_definitions.Cells quantifier library:Membership.mem shared	partly: DsoModel:bald_dynamic.cells
+1	121	dso-selection-policy	SkippedLibraries	settles	quantifier equation own:bald_dso_selection_policy.Searches own:bald_dso_selection_policy.Idle shared	partly: RetainedWitness:bald_dso_selection_policy.Example.searches RetainedWitness:bald_dso_selection_policy.Example.skipping_holds
+1	121	resolve-bind-undefined	KeptLibraries	kept_library	own:KeptLibraries.Answers library:List.Forall₂ library:Membership.mem equation own:bald_dso_selection_policy.Takes shared	missing: Answers Takes
+1	121	resolve-bind-undefined	SameLibrary	owner_first	own:SystemLink.Request.Chooses library:Membership.mem quantifier equation shared	missing: Chooses
+1	121	resolve-bind-undefined	SameLibrary	owner_open	own:SystemLink.Request.Chooses library:Membership.mem quantifier shared	missing: Chooses
+1	121	resolve-bind-undefined	SameLibrary	same_library	own:bald_dynamic.bald_dso_definitions.Cells data:bald_resolve_bind_undefined.SameSearch own:bald_resolve_bind_undefined.Usual equation quantifier library:List.Forall₂ library:List.Nodup library:Membership.mem own:bald_resolve_bind_undefined.Ordinary shared	missing: SameSearch Usual Ordinary
+1	122	resolve-bind-undefined	LinkLibraries	real_linked	own:bald_resolve_bind_undefined.Usual equation quantifier library:List.Nodup shared	missing: Usual
+1	124	output-dyn-tags	DynamicTags	known	equation library:Membership.mem shared	none
+1	127	output-apply-eh	FrameAll	lists	own:FrameBody.Given own:FrameFields.Stored own:FrameWriter.Static equation own:FrameAll.Inputs own:FrameAll.Result own:FrameRights.Plt own:FrameRights.Placed own:FrameStored.IsFile own:FrameFilled.Mapped quantifier shared	missing: Given Inputs Result Plt IsFile
+1	127	output-apply-eh	FrameFilled	filled	own:FrameCopied.Region library:List.Forall₂ own:FrameFilled.Lined quantifier shared	missing: Region Lined
+1	127	output-apply-eh	FrameFilled	filled_lists	own:FrameBody.Given own:FrameBody.Asked own:FrameBody.Own quantifier own:FrameStored.IsFile own:FrameFilled.Mapped library:List.Forall₂ own:FrameFilled.Lined own:SystemLink.Stages.Disjoint shared	missing: Given Asked Own IsFile Lined Disjoint
+1	127	output-apply-eh	FramePlt	goes	own:FramePlt.Linked own:FramePlt.Ready own:FramePlt.Site shared	apply: FramePlt:FramePlt.describes FramePltWitness:FramePltWitness.linked FramePltWitness:FramePltWitness.plt_witness
+1	127	output-apply-eh	FramePlt	owns	own:FramePlt.Linked own:FramePlans.Chain own:FramePlt.Stack quantifier shared	missing: Chain Stack
+1	127	output-apply-eh	FramePlt	sited	own:FramePlt.Ready equation shared	partly: FramePlt:FramePlt.describes
+1	127	output-apply-eh	FrameRights	rights_lists	own:FrameBody.Given own:FrameFields.Stored own:FrameWriter.Static equation own:FrameGather.Collected own:FrameGather.Linked own:FrameRights.Plt own:FrameRights.Placed quantifier own:FrameStored.IsFile own:FrameFilled.Mapped shared	missing: Given Plt IsFile
+1	127	output-apply-eh	FrameTaken	has	own:FrameTaken.Found	missing: Found
+1	127	output-apply-eh	FrameTaken	record	own:FrameTaken.Entry library:Membership.mem equation shared	partly: FrameOwn:FrameOwn.entry
+1	127	output-apply-eh	FrameTaken	record	own:FrameTaken.Header library:Membership.mem equation shared	partly: FrameOwn:FrameOwn.header
+1	127	output-apply-eh	FrameTaken	records	equation quantifier shared	none
+1	127	output-apply-eh	FrameTaken	taken_lists	own:FrameBody.Given own:FrameFields.Stored own:FrameWriter.Static equation quantifier own:FrameBody.Own library:List.Forall₂ own:FrameStored.IsFile own:FrameFilled.Mapped own:FrameFilled.Lined own:SystemLink.Stages.Disjoint shared	missing: Given Own IsFile Lined Disjoint
+1	127	output-eh-record	FrameLists	back	own:FrameWritten.Described own:FrameCopied.Region own:FrameWritten.Wrote quantifier shared	missing: Region
+1	127	output-eh-record	FrameLists	description	own:FrameWritten.Described own:FrameCopied.Region own:SystemLink.Stages.Copied equation quantifier shared	missing: Region Copied
+1	127	output-eh-record	FrameLists	header	own:FrameWritten.Wrote own:FrameCopied.Region own:SystemLink.Stages.Copied quantifier shared	missing: Region Copied
+1	127	output-eh-record	FrameLists	laid	own:FrameCopied.Region quantifier equation shared	missing: Region
+1	127	shared-elf	SharedWrites	fits	own:SharedWrites.Apart own:SharedWrites.Interleaves quantifier shared	missing: Apart
+1	127	shared-elf	SharedWrites	settles	own:SharedWrites.Apart own:SharedWrites.Interleaves shared	missing: Apart
+2	79	input-parse	ObjectWitness	sample_accepted	own:bald_input_parse.Sample.Different own:bald_input_parse.Sample.Addressed	missing: Different Addressed
+2	82	gc-edges	LiveWitness	marks_met	own:BaldStage.Readable own:BaldStage.SameReading equation quantifier own:BaldStage.Short shared	missing: Readable Short
+2	83	layout-bin-serial	ArrangeWitness	example_runs	own:BaldStage.Selects	missing: Selects
+2	90	args	CommandAsked	options_whole	data:CommandClaim.Driver quantifier	partly: CommandDriver:CommandDriver.driver_possible
+2	90	args	CommandHanded	handed	quantifier	none
+2	121	dynamic	DsoModel	claim_holds	own:bald_dynamic.Different	missing: Different
+2	121	dynamic	DsoWitness	sample_found	own:bald_dynamic.Different	missing: Different
+2	121	dynamic	DsoWitness	tabled_read	own:bald_dynamic.Different	missing: Different
+2	121	resolve-bind-undefined	LinkWitness	same_library_holds	own:bald_dynamic.Different	missing: Different
+2	124	layout-dyn-gnu-order	ExportTable	hash_of	own:ExportRows.HashOf own:NameText.Named shared	missing: HashOf Named
+2	124	layout-dyn-gnu-order	ExportTable	ordered	own:ExportTable.Given	apply: ExportTable:ExportTable.given_small
+2	124	layout-dyn-strings	LoadedVersions	explicit_tag	own:DefinedVersions.Defined own:LoadedVersions.Owned quantifier equation shared	missing: Owned
+2	124	layout-dyn-strings	LoadedVersions	node_tag	own:DefinedVersions.Defined own:LoadedVersions.Owned equation own:LoadedVersions.Solid shared	missing: Owned
+2	124	layout-dyn-strings	WantedVersions	numbers_recorded	own:SymbolVersions.Versioned own:DefinedVersions.Defined own:WantedVersions.Loaded own:LoadedVersions.Owned quantifier equation shared	missing: Owned
+2	124	output-dyn-entry	RowConditions	aliased_holds	library:Membership.mem quantifier	none
+2	124	output-dyn-entry	RowConditions	common_offers	own:DynamicRows.Plain equation shared	partly: RowsWitness:RowsWitness.plain
+2	124	output-dyn-entry	RowConditions	copied_holds	own:DynamicRows.Plain equation library:Membership.mem shared	partly: RowsWitness:RowsWitness.plain
+2	124	output-dyn-entry	RowConditions	fixed_offers	own:DynamicRows.Plain equation shared	partly: RowsWitness:RowsWitness.plain
+2	124	output-dyn-entry	RowConditions	indirect_offers	own:DynamicRows.Plain equation quantifier shared	partly: RowsWitness:RowsWitness.plain
+2	124	output-dyn-entry	RowConditions	thread_common_offers	own:DynamicRows.Plain equation quantifier shared	partly: RowsWitness:RowsWitness.plain
+2	124	output-dyn-entry	RowConditions	undefined_asks	own:DynamicRows.Plain equation library:Or shared	partly: RowsWitness:RowsWitness.plain
+2	124	output-dyn-tags	DynamicTags	listed	own:DynamicTags.Plain shared	apply: DynamicTags:DynamicTags.plain_bare
+2	127	shared-elf	SharedWrites	settled_exact	own:SharedWrites.Apart own:SharedWrites.Interleaves shared	missing: Apart
+3	77	gc-closure	Chase	owes_nothing	own:Chase.Contract other	missing: Contract
+3	77	join	PhaseJoin	same_results	quantifier	none
+3	77	resolve-demand-state	FocusLibraries	in_order	quantifier	none
+3	77	resolve-dso-types	DefinedTypes	all_types	quantifier	none
+3	77	resolve-extract-speculate	DrainPool	same_result	quantifier	none
+3	79	input-parse	CacheJoin	cache_holds	own:bald_input_parse.Ids own:bald_input_parse.CacheAnswers own:bald_input_parse.OneFile quantifier shared	missing: CacheAnswers OneFile
+3	79	input-parse	CacheJoin	object_gives	own:bald_input_parse.Layouts equation own:bald_input_parse.ScanHolds shared	missing: ScanHolds
+3	79	input-parse	GroupShards	sharded	quantifier shared	none
+3	79	input-parse	GroupTables	object_file_groups	own:bald_input_parse.Layouts own:bald_input_parse.Ids equation quantifier own:bald_input_parse.CacheHolds own:bald_input_parse.ScanHolds own:bald_input_parse.Carried shared	missing: CacheHolds ScanHolds Carried
+3	79	input-parse	ObjectNames	object_file_names	own:bald_input_parse.Layouts equation quantifier own:bald_input_parse.CacheHolds own:bald_input_parse.ScanHolds own:bald_input_parse.Carried shared	missing: CacheHolds ScanHolds Carried
+3	79	input-parse	ReaderFile	object_file_relocations	own:bald_input_parse.Layouts own:bald_input_parse.Casts equation own:bald_input_parse.Carried own:bald_input_parse.Beside shared	missing: Carried Beside
+3	79	input-parse	RowCheck	checked_rows	quantifier own:bald_input_parse.Listed library:Membership.mem shared	missing: Listed
+3	79	input-parse	WalkScan	member_supplies	own:bald_input_parse.Layouts equation own:bald_input_parse.Brought shared	missing: Brought
+3	80	resolve-extract-pipeline	DrainChoice	choice_exact	own:SeedNeeds.Records equation quantifier shared	missing: Records
+3	80	resolve-extract-pipeline	DrainWitness	drains_loads	own:LinkResolve.Links equation	partly: PairLoads:PairWitness.links
+3	80	resolve-extract-pipeline	GroupLoads	group_loads	own:ScanReplay.Inputs own:ScanReplay.Placing quantifier own:GroupCalm.Tracks own:ScanReplay.Quiet own:DrainRun.At equation own:ScanScript.Plain other own:ScanTurn.Held own:ScanNames.Fine own:ScanReplay.Rounds own:LinkResolve.Links shared	missing: Tracks Fine Rounds
+3	80	resolve-extract-pipeline	LateLoop	whole_exact	own:SpeculateRun.Helps equation shared	missing: Helps
+3	80	resolve-extract-pipeline	MemberReference	queued_first	own:ProviderPick.Ready equation quantifier shared	partly: PairWitness:PairWitness.ready
+3	80	resolve-extract-pipeline	ProviderPick	pick_upgrade	own:ProviderPick.Ready equation quantifier shared	partly: PairWitness:PairWitness.ready
+3	80	resolve-extract-pipeline	ScanSeat	archive_rows	own:ScanSeat.Built shared	apply: TableWitness:ScanWitness.order_built
+3	80	resolve-extract-pipeline	ScanSeat	placed_exact	own:ScanSeat.Built own:ScanStarts.Laid quantifier shared	missing: Laid
+3	80	resolve-extract-pipeline	ScanSeat	seated_exact	own:ScanSeat.Built own:ScanStarts.Laid quantifier shared	missing: Laid
+3	80	resolve-extract-pipeline	ScanStart	scan_run	quantifier shared	none
+3	80	resolve-extract-pipeline	SeedRun	link_exact	own:DrainRun.Command own:DrainRun.Seated own:DrainRun.Once own:DrainRun.Built equation own:DrainRun.At quantifier own:SeedRun.Kept own:DrainRun.Drain own:LinkResolve.Links shared	missing: Once Kept Drain
+3	80	resolve-extract-pipeline	TableWrites	loaded_exact	own:TableWrites.Writes library:List.Forall₂ equation shared	missing: Writes
+3	80	resolve-lazy-shard	NameLists	lists_exact	own:NameShard.Filled shared	apply: TableWitness:ScanWitness.filled
+3	80	resolve-lazy-shard	NameMember	routes_exact	own:NameMember.Fits own:NameMember.Holds own:NameMember.Upto shared	missing: Fits Holds Upto
+3	80	resolve-lazy-shard	NameMember	rows_exact	quantifier own:NameMember.Fits own:NameMember.Holds own:NameMember.Upto shared	missing: Fits Holds Upto
+3	80	resolve-lazy-shard	NameShard	whole_exact	own:NameHeads.Rowed library:List.Pairwise quantifier shared	partly: TableBuilt:TableBuilt.rowed_exact
+3	80	resolve-load-order	LoadRanks	ranks_exact	library:List.Nodup quantifier shared	none
+3	80	resolve-scan-order	ScanReach	key_order	own:ScanReach.Sized equation shared	partly: ProviderPick:ProviderPick.among_exact
+3	80	resolve-scan-order	ScanStarts	known_ranks	equation quantifier shared	none
+3	80	resolve-scan-order	ScanStarts	starts_exact	quantifier shared	none
+3	81	resolve-bind-undefined	BindFinish	finished	own:bald_resolve_bind_undefined.Static own:BindFinish.Handled own:bald_resolve_assign.Finds own:bald_resolve_assign.Idle own:bald_resolve_assign.Tabled own:BindFinish.Merged shared	missing: Static Handled Finds Idle Tabled Merged
+3	81	resolve-bind-undefined	BindFinish	once	own:bald_resolve_assign.Tabled equation shared	missing: Tabled
+3	81	resolve-bind-undefined	BindJoined	merged	own:BindFinish.Joined quantifier	missing: Joined
+3	81	resolve-bind-undefined	BindJoined	symbol	own:bald_resolve_walk.Together own:BindFinish.Joined own:bald_resolve_walk.Occurs own:bald_resolve_assign.Tabled own:bald_resolve_walk.Called own:bald_resolve_assign.Settled own:LinkReference.Targets.Static equation quantifier library:List.Nodup library:Membership.mem own:bald_resolve_walk.Holds shared	missing: Together Joined Occurs Tabled Called Settled Holds
+3	81	resolve-bind-undefined	BindNames	names	own:BindFinish.Whole own:BaldStage.SameUse shared	missing: Whole
+3	81	resolve-bind-undefined	BindNames	undefined	own:BindFinish.Whole own:LinkReference.Targets.Static equation quantifier own:BindFinish.Spells library:Or shared	missing: Whole Spells
+3	81	resolve-comdat	BindDiscards	discards_exact	own:LinkReference.Targets.Static equation quantifier own:bald_resolve_comdat.GroupFiles library:List.Perm library:List.Pairwise own:bald_resolve_comdat.Marks shared	missing: GroupFiles Marks
+3	81	resolve-comdat	ComdatWalk	mask_exact	quantifier shared	none
+3	81	resolve-comdat	ComdatWalk	walk_exact	library:Or quantifier shared	none
+3	81	resolve-load-order	GroupTurns	group_turns	own:BaldStage.InOrder equation quantifier shared	missing: InOrder
+3	81	resolve-names	NumberedNames	numbered	own:bald_resolve_names.Listed own:bald_resolve_names.Finds quantifier shared	missing: Listed Finds
+3	81	resolve-names	NumberedNames	one_global	quantifier equation shared	none
+3	81	resolve-names	NumberedNames	split	own:bald_resolve_names.Counted quantifier shared	missing: Counted
+3	81	resolve-names	ScatteredNames	counted	own:bald_resolve_names.Scattered other shared	missing: Scattered
+3	81	resolve-shard-state	ShardLists	candidates_exact	own:bald_resolve_shard_state.Placed shared	missing: Placed
+3	81	resolve-shards	FirstPass	identity_reads	own:bald_resolve_shards.Tells equation shared	missing: Tells
+3	81	resolve-shards	NamesOccur	occurs	quantifier own:bald_resolve_names.Split shared	missing: Split
+3	81	resolve-walk	BindVisits	winners	own:bald_resolve_walk.Files own:bald_resolve_walk.Occurs own:bald_resolve_walk.Lawful own:bald_resolve_walk.Plain other quantifier own:LinkReference.Targets.Static equation library:List.Nodup shared	missing: Files Occurs Lawful Plain
+3	81	resolve-walk	ShardWalk	walk_named	own:bald_resolve_walk.Lawful own:bald_resolve_walk.Plain quantifier other shared	missing: Lawful Plain
+3	81	resolve-walk	WalkKinds	walk_kinds	own:bald_resolve_walk.Lawful own:bald_resolve_walk.Plain other quantifier equation shared	missing: Lawful Plain
+3	82	gc-closure	ChaseSteps	follow_group_exact	own:ChaseWaiting.Marking own:ChaseSteps.Asks own:UnwindPass.Fits shared	missing: Asks Fits
+3	82	gc-closure	ChaseSteps	waiting_exact	own:ChaseSteps.Asks shared	missing: Asks
+3	82	gc-closure	DenseRank	renumber_exact	own:DenseRank.Fits shared	missing: Fits
+3	82	gc-closure	ExportedSection	exported_exact	quantifier	none
+3	82	gc-closure	GcExpand	batch_exact	quantifier own:LiveMark.Views order shared	missing: Views
+3	82	gc-closure	GroupThreads	drain_went	quantifier library:Relation.ReflTransGen shared	none
+3	82	gc-closure	MarkerGroup	armed_alone	quantifier shared	none
+3	82	gc-closure	MarkerGroup	armed_exact	quantifier own:UnwindPass.Fits own:ChaseWaiting.Shared shared	missing: Fits Shared
+3	82	gc-closure	MarkerRefs	marked_exact	own:MarkerRefs.Good own:DenseRank.Ranked shared	missing: Ranked
+3	82	gc-closure	MarkerUses	uses_exact	equation own:GraphEdges.Prepared quantifier shared	partly: GcDrivenWitness:DrivenWitness.prepared
+3	82	gc-closure	MetadataTargets	metadata_exact	own:MetadataTargets.Known own:ScanSection.Reads	missing: Known Reads
+3	82	gc-closure	NamedRoots	names_exact	own:NamedRoots.Answers	missing: Answers
+3	82	gc-closure	RecordGroups	cut_exact	own:ArmedRecords.Casts own:RecordGroups.Whole shared	missing: Casts Whole
+3	82	gc-closure	RecordTarget	arm_exact	own:ArmedRecords.Casts own:DenseRank.Ranked quantifier shared	missing: Casts Ranked
+3	82	gc-closure	RecordWords	read_back	own:FrameRecord.Walk equation shared	missing: Walk
+3	82	gc-closure	ReplayWitness	replay_holds	own:ReplayTables.Replayed	missing: Replayed
+3	82	gc-closure	SameTargets	tables_agree	own:SameTargets.Agree own:TargetTable.Honest shared	missing: Agree Honest
+3	82	gc-closure	SharedMarks	answers_expand	own:GcExpand.Ready quantifier own:LiveMark.Views shared	missing: Ready Views
+3	82	gc-closure	SharedMarks	answers_live	own:LiveMark.Valid quantifier own:LiveMark.Views shared	missing: Valid Views
+3	82	gc-closure	SharedMarks	answers_mark	own:GcExpand.Known quantifier own:LiveMark.Views shared	missing: Known Views
+3	82	gc-closure	SweepFile	sweep_exact	own:LiveMark.Views own:SweepFile.Sized quantifier shared	missing: Views Sized
+3	82	gc-closure	SweepFile	sweeps_exact	own:LiveMark.Views quantifier shared	missing: Views
+3	82	gc-closure	UndefinedFunctions	undefined_exact	own:ArmedRecords.Casts quantifier	missing: Casts
+3	82	gc-closure	WriterTables	file_exact	own:ScanRows.Sound quantifier own:WriterTables.Fresh shared	partly: GcDrivenWitness:DrivenWitness.sound ReplayWitness:ReplayWitness.fresh
+3	82	gc-edges	GcRows	uses	own:BaldStage.Reads equation quantifier library:Membership.mem shared	partly: ReadsCheck:ReadsCheck.reads
+3	82	output-apply-types	LiveGlobals	stays	own:BaldStage.SweepsGlobals equation quantifier shared	missing: SweepsGlobals
+3	82	output-apply-types	LiveGlobals	unswept_uses	own:BaldStage.Linking own:BaldStage.Live own:BaldStage.SweepsGlobals equation own:BaldStage.Owned own:BaldStage.Selects own:BaldStage.Scanned quantifier own:BaldStage.SameUse own:BaldStage.Target.Uses shared	missing: Linking SweepsGlobals Owned Selects Uses
+3	82	resolve-bind-undefined	BindEarly	ranked	own:BindFinish.Joined quantifier library:Membership.mem equation shared	missing: Joined
+3	82	resolve-bind-undefined	BindEarly	sections_stay	own:bald_resolve_assign.Tabled own:bald_resolve_assign.Settled quantifier own:BindFinish.Unbound equation shared	missing: Tabled Settled Unbound
+3	83	layout-bin-chunks	ChunkPlaces	one_pass	own:ChunkPlaces.Placed	missing: Placed
+3	83	layout-bin-chunks	ChunkPlaces	place_exact	own:ChunkPlaces.Placed own:AlignUp.Power quantifier shared	missing: Placed Power
+3	83	layout-bin-chunks	ChunkPlaces	placed_empty	quantifier	none
+3	83	layout-bin-chunks	ClassWords	read_back	own:ClassWords.Holds	missing: Holds
+3	83	layout-bin-classify	PackedInput	packed_exact	quantifier equation own:AlignUp.Power shared	missing: Power
+3	83	layout-bin-constructors	ConstructorSort	sort_exact	own:ConstructorSort.Compares quantifier	missing: Compares
+3	83	layout-bin-order	GnuTextSort	held_once	quantifier shared	none
+3	83	layout-bin-order	GnuTextSort	inputs_exact	quantifier shared	none
+3	83	layout-bin-order	LaidOut	lay_out_exact	library:List.Nodup quantifier shared	none
+3	83	layout-bin-order	LaidOut	lay_out_reordered_exact	library:List.Nodup quantifier shared	none
+3	83	layout-bin-ordering	TextNames	names_exact	quantifier shared	none
+3	83	layout-bin-serial	ArrangeClaims	numbered	own:ArrangeClaims.Tidy own:BaldStage.Understood own:BaldStage.Linked equation own:BaldStage.Knows shared	missing: Tidy Linked
+3	83	layout-bin-serial	ArrangeClaims	whole	own:ArrangeClaims.Supplied own:BaldStage.Understood own:BaldStage.Linked equation own:BaldStage.Knows own:BaldStage.Scanned shared	missing: Supplied Linked
+3	83	layout-bin-serial	FileRuns	file_exact	data:StoreInput.Item own:ChunkPlaces.Placed own:FileRuns.Fits quantifier shared	missing: Placed Fits
+3	83	layout-bin-serial	FileRuns	gnu_ready	own:ChunkPlaces.Placed equation quantifier library:Membership.mem data:StoreInput.Item own:FileRuns.Reads shared	missing: Placed Reads
+3	83	layout-bin-serial	FileRuns	lld_ready	own:ChunkPlaces.Placed quantifier library:Membership.mem data:StoreInput.Item own:FileRuns.Reads shared	missing: Placed Reads
+3	83	layout-bin-serial	OutputLookup	binned_total	data:OutputLookup.Input own:OutputLookup.Table shared	apply: StoreGnu:StoreGnu.gnu_rule StoreLld:StoreLld.lld_rule
+3	83	layout-bin-serial	OutputLookup	order_exact	own:OutputLookup.Binned equation shared	missing: Binned
+3	83	layout-bin-serial	PlacedClasses	class_placed	own:PlacedClasses.Fit shared	missing: Fit
+3	83	layout-bin-serial	RunKinds	file_pure	data:StoreInput.Item own:ChunkPlaces.Placed quantifier library:Membership.mem shared	missing: Placed
+3	83	layout-bin-serial	RunKinds	gnu_alike	own:RunLookup.Honest own:RunLoop.GnuRuns own:StoreLink.Start quantifier library:Membership.mem shared	missing: Honest GnuRuns Start
+3	83	layout-bin-serial	RunMembers	files_append	own:RunMembers.Files shared	apply: RunMembers:RunMembers.files_empty
+3	83	layout-bin-serial	RunMembers	gnu_agree	own:RunLookup.Honest own:RunMembers.Files own:RunLoop.GnuRuns own:StoreLink.Filled own:StoreLink.Start quantifier shared	missing: Honest GnuRuns Filled Start
+3	83	layout-bin-serial	RunMembers	lld_agree	own:RunLookup.Honest own:RunMembers.Files own:RunLoop.LldRuns own:StoreLink.Filled own:StoreLink.Start quantifier shared	missing: Honest LldRuns Filled Start
+3	83	layout-bin-serial	SectionAppend	filled_apart	own:SectionAppend.Filled quantifier shared	missing: Filled
+3	83	layout-bin-serial	SerialRows	row_kept	own:SerialRows.Says equation shared	missing: Says
+3	83	layout-bin-serial	SerialRows	serial_exact	own:StoreLink.Rule own:SerialRows.Files own:StoreLink.Start quantifier shared	missing: Files Start
+3	83	layout-bin-serial	SortedRows	rows_sorted	own:LaidOut.Placed quantifier library:Membership.mem shared	missing: Placed
+3	83	layout-bin-serial	StoreLink	next_exact	own:StoreLink.Rule own:StoreLink.Stands data:StoreInput.Item own:StoreLink.Lookup.Fit shared	missing: Stands Fit
+3	83	layout-builtin-order	SectionOrder	lld_order	quantifier own:SectionOrder.Ready library:List.Nodup shared	missing: Ready
+3	83	layout-default-names	OutputNames	output_name_exact	quantifier	none
+3	83	layout-gnu-notes	NotePlaces	property_exact	own:NotePlaces.Known own:NotePlaces.Final shared	missing: Known
+3	83	layout-script-input-order	InitPriorities	number_read	own:InitPriorities.Numbered shared	missing: Numbered
+3	83	layout-script-input-order	InitPriorities	suffix_exact	equation quantifier shared	none
+3	83	layout-symbol-range	RowFollows	follows_row	own:BaldStage.Rows own:RowFollows.Thin quantifier shared	missing: Thin
+3	83	layout-symbol-range	RowFollows	row_leads	own:BaldStage.Rows library:List.Nodup quantifier equation shared	partly: BinDelivers:BinDelivers.rows_of_delivered
+3	84	layout-bin-merge-dedup	MergeAll	dedup_in_batches_sound	own:bald_layout_bin_merge_dedup.Hashable own:bald_layout_bin_merge_dedup.Merging shared	missing: Hashable Merging
+3	84	layout-bin-merge-dedup	MergeAll	dedup_sound	own:bald_layout_bin_merge_dedup.Hashable own:bald_layout_bin_merge_dedup.Merging quantifier shared	missing: Hashable Merging
+3	84	layout-bin-merge-dedup	MergeBounds	covers	own:bald_layout_bin_merge_dedup.Bounds shared	missing: Bounds
+3	84	layout-bin-merge-dedup	MergeBucket	bucket_sound	quantifier shared	none
+3	84	layout-bin-merge-dedup	MergeClasses	first_kept_sound	quantifier shared	none
+3	84	layout-bin-merge-dedup	MergeClasses	firsts_fixed	own:bald_layout_bin_merge_dedup.Firsts equation shared	missing: Firsts
+3	84	layout-bin-merge-dedup	MergeClasses	numbered_shared	own:bald_layout_bin_merge_dedup.Numbered equation shared	missing: Numbered
+3	84	layout-bin-merge-dedup	MergeDeduped	named_sound	quantifier shared	none
+3	84	layout-bin-merge-dedup	MergeGroups	places_apart	own:bald_layout_bin_merge_dedup.SumsOf equation shared	missing: SumsOf
+3	84	layout-bin-merge-dedup	MergeHeader	read_header_ends	quantifier	none
+3	84	layout-bin-merge-dedup	MergeKept	pick_sound	quantifier	none
+3	84	layout-bin-merge-dedup	MergeLimits	batches_counted	own:bald_layout_bin_merge_dedup.Bounded quantifier shared	partly: MergeLimits:bald_layout_bin_merge_dedup.countable_sound
+3	84	layout-bin-merge-dedup	MergeLimits	ends_counted	own:bald_layout_bin_merge_dedup.Bounded quantifier shared	partly: MergeLimits:bald_layout_bin_merge_dedup.countable_sound
+3	84	layout-bin-merge-dedup	MergeLimits	exact_ends_counted	own:bald_layout_bin_merge_dedup.Accepts own:bald_layout_bin_merge_dedup.Bounded own:bald_layout_bin_merge_dedup.Finds own:bald_layout_bin_merge_dedup.Cuts quantifier own:bald_layout_bin_merge_dedup.Used other shared	missing: Cuts Used
+3	84	layout-bin-merge-dedup	MergeLimits	grouped_counted	quantifier shared	none
+3	84	layout-bin-merge-dedup	MergeLimits	hashed_ends_counted	own:bald_layout_bin_merge_dedup.Accepts own:bald_layout_bin_merge_dedup.Hashable own:bald_layout_bin_merge_dedup.Bounded own:bald_layout_bin_merge_dedup.Cuts quantifier own:bald_layout_bin_merge_dedup.Used own:bald_layout_bin_merge_dedup.Open other shared	missing: Hashable Cuts Used Open
+3	84	layout-bin-merge-dedup	MergeNamedEnds	named_returns	own:bald_layout_bin_merge_dedup.Hashable quantifier shared	missing: Hashable
+3	84	layout-bin-merge-dedup	MergeParallel	parallel_sound	own:bald_layout_bin_merge_dedup.Scans quantifier shared	missing: Scans
+3	84	layout-bin-merge-dedup	MergeParallel	scan_part_scans	own:bald_layout_bin_merge_dedup.Hashable quantifier shared	missing: Hashable
+3	84	layout-bin-merge-dedup	MergeParts	part_ends	own:bald_layout_bin_merge_dedup.Adjoin library:Membership.mem shared	missing: Adjoin
+3	84	layout-bin-merge-dedup	MergeRecorded	recorded_of_groups	own:bald_layout_bin_merge_dedup.Consecutive	missing: Consecutive
+3	84	layout-bin-merge-dedup	MergeShard	exact_honest	quantifier	none
+3	84	layout-bin-merge-dedup	MergeShelfEnds	place_groups_ends	own:bald_layout_bin_merge_dedup.Quiet library:List.Forall₂ quantifier shared	missing: Quiet
+3	84	layout-bin-merge-dedup	MergeStage	merged_of_computed	own:BaldStage.Selects own:BaldStage.Scanned own:BaldStage.Strays data:BaldStage.Computed own:BaldStage.Mixes shared	missing: Selects Strays Computed Mixes
+3	84	layout-bin-merge-dedup	MergeStartsEnds	map_offset_ends	own:bald_layout_bin_merge_dedup.Prepared own:bald_layout_bin_merge_dedup.StartRows shared	missing: Prepared StartRows
+3	84	layout-bin-merge-dedup	MergeStartsEnds	ordered_starts_ends	own:bald_layout_bin_merge_dedup.GoodScan quantifier shared	missing: GoodScan
+3	84	layout-bin-merge-equal	MergeEqual	group_equal_sound	own:bald_layout_bin_merge_equal.Honest other	missing: Honest
+3	84	layout-bin-merge-finish	MergeHanded	differ	own:bald_layout_bin_merge_names.Named quantifier shared	missing: Named
+3	84	layout-bin-merge-finish	MergeHanded	handed_of_deduped	own:bald_layout_bin_merge_finish.SameHanded own:bald_layout_bin_merge_dedup.Deduped own:bald_layout_bin_merge_dedup.SlotStarts own:bald_layout_bin_merge_dedup.NamesFit quantifier library:List.Nodup other own:bald_layout_bin_merge_finish.Aligned shared	missing: SameHanded Deduped SlotStarts NamesFit Aligned
+3	84	layout-bin-merge-finish	MergeStageCut	cut_of_scan	own:LinkReference.Edited.Moved equation own:LinkObjects.Sourced library:Membership.mem own:BaldStage.SameSection quantifier own:BaldStage.Accepted own:bald_layout_bin_merge_dedup.Cut shared	missing: Moved Sourced Accepted Cut
+3	84	layout-bin-merge-finish	MergeStageCut	tables_of_accepted	own:BaldStage.Selects quantifier library:Membership.mem equation shared	missing: Selects
+3	84	layout-bin-merge-finish	MergeStageFinish	names_of_whole	own:bald_layout_bin_merge_finish.Whole quantifier shared	partly: FinishWhole:bald_layout_bin_merge_finish.finish_ends
+3	84	layout-bin-merge-finish	MergeStageGrouped	shelves_of_routed	own:bald_layout_bin_merge_dedup.Routed quantifier shared	missing: Routed
+3	84	layout-bin-merge-finish	MergeStageNames	finished_of_rebase	quantifier equation shared	none
+3	84	layout-bin-merge-finish	MergeStageNames	names_of_placed	quantifier shared	none
+3	84	layout-bin-merge-finish	MergeStageNames	rested_of_section	equation own:bald_layout_bin_merge_dedup.Rests own:bald_layout_bin_merge_dedup.RowAt own:bald_layout_bin_merge_finish.Finished shared	missing: Rests RowAt Finished
+3	84	layout-bin-merge-finish	MergeStageNames	rested_of_shelves	data:bald_layout_bin_merge_finish.Shelves	missing: Shelves
+3	84	layout-bin-merge-finish	MergeStageNames	rests_of_names	own:bald_layout_bin_merge_dedup.Distinct own:bald_layout_bin_merge_finish.Names quantifier shared	missing: Names
+3	84	layout-bin-merge-names	MergeNamesEnds	merge_names_returns	own:bald_layout_bin_merge_names.Readable own:bald_layout_bin_merge_names.Rooms shared	missing: Readable Rooms
+3	84	layout-bin-merge-names	MergeNamesFit	fit_of_named	own:bald_layout_bin_merge_names.Named own:bald_layout_bin_merge_names.SameNames own:bald_layout_bin_merge_names.Room own:bald_layout_bin_merge_dedup.Numbered equation quantifier shared	missing: Named SameNames Room Numbered
+3	84	layout-bin-merge-names	MergeNamesJoin	names_read	own:bald_layout_bin_merge_names.Room shared	missing: Room
+3	84	layout-bin-serial	NamesApart	names_apart	own:OutputLookup.Binned own:OutputLookup.Table library:List.Nodup equation shared	missing: Binned
+3	84	output-apply-types	BaldStageBytes	part_bytes	own:LinkObjects.Sourced equation quantifier shared	missing: Sourced
+3	84	output-apply-types	BaldStageSited	sourced	own:BaldStage.Selects library:Membership.mem equation shared	missing: Selects
+3	85	eh-frame-read	EhFrameRecords	contents	own:EhFrame.Answers shared	missing: Answers
+3	85	eh-frame-read	EhFrameRecords	final	quantifier shared	none
+3	85	layout-assign-finish	FinishEntry	own	own:FinishEntry.Defined	missing: Defined
+3	85	layout-assign-section-order	OrdinaryOrder	sections_route	equation own:OrdinaryOrder.Plain shared	missing: Plain
+3	85	layout-assign-symbols	SymbolStage	entry_of_tables	own:BaldStage.Seated own:BaldStage.Numbered library:List.Nodup equation own:SymbolValues.Table quantifier library:Membership.mem own:BaldStage.MergeTable shared	missing: Seated Numbered Table MergeTable
+3	85	layout-assign-symbols	SymbolStage	whole_of_spots	own:BaldStage.Arranged own:BaldStage.Numbered library:List.Nodup equation quantifier library:Membership.mem shared	missing: Numbered
+3	85	layout-assign-values	GlobalStage	assigned	equation own:GlobalStage.Driven library:List.Forall₂ quantifier shared	missing: Driven
+3	85	layout-assign-values	GlobalStage	valued	own:LinkReference.Named.Leaves quantifier shared	missing: Leaves
+3	85	layout-assign-values	GlobalStage	values_exist	own:GlobalStage.Interned quantifier library:List.Nodup shared	partly: GlobalWitness:GlobalWitness.interned
+3	85	layout-assign-values	GlobalValues	linked	equation own:GlobalValues.Gives shared	missing: Gives
+3	85	layout-bin-serial	BinFills	fills	own:StoreInput.Holds equation quantifier library:List.Perm shared	partly: ArrangeWitness:ArrangeWitness.laid
+3	85	layout-bin-serial	LinkedRows	rows_packed	own:LinkedRows.Rows quantifier shared	missing: Rows
+3	85	layout-builtin-step	LayoutStage	framed	own:LayoutStage.Sited equation quantifier shared	partly: LayoutStage:LayoutStage.Sited.earlier
+3	85	layout-builtin-step	SectionStep	placed_safely	equation own:Relr.Dynamic.Place.Coherent shared	missing: Coherent
+3	85	layout-builtin-step	TlsStage	template	own:BaldStage.Scanned own:BaldStage.Arranged own:BaldStage.Merged quantifier library:List.Pairwise equation own:TlsStage.Kept own:TlsStage.Plain own:LinkReference.Tls.Audit.Lanes own:BaldStage.Table shared	missing: Kept Plain Lanes
+3	85	layout-default-addresses	OrdinaryStage	ready	library:Dvd.dvd equation own:DefaultOrder.Inputs quantifier shared	partly: LayoutExample:LayoutExample.inputs
+3	85	layout-linker-names	AddressedStage	addressed	own:BaldStage.Selects own:BaldStage.Arranged own:BaldStage.Merged own:LayoutStage.Sited quantifier own:LayoutStage.Held equation own:LinkedOrder.Climbs own:LinkedOrder.Sorted own:AddressedStage.Headed own:AddressedStage.Valued shared	missing: Selects Climbs Sorted Headed Valued
+3	85	layout-linker-names	EdgeParts	keeps	own:LayoutStage.Numbered quantifier equation shared	partly: DefaultStage:DefaultStage.assigned
+3	85	layout-linker-names	EdgeParts	rests	equation own:BaldStage.Selects library:List.Nodup own:BaldStage.Arranged own:BaldStage.Merged own:EdgeParts.Same own:EdgeParts.Kept shared	missing: Selects Same Kept
+3	85	layout-linker-names	EdgeParts	sits	equation library:List.Nodup own:BaldStage.Arranged own:BaldStage.Merged own:EdgeParts.Same own:EdgeParts.Kept quantifier shared	missing: Same Kept
+3	85	layout-linker-names	EdgeStage	cleared	quantifier shared	none
+3	85	layout-linker-names	EdgeStage	edges	own:LoadStage.Laid own:EdgeStage.Image own:EdgeStage.Usual own:EdgeStage.Sits own:EdgeStage.Rests quantifier own:EdgeStage.Split shared	missing: Usual Sits Rests Split
+3	85	layout-linker-names	EdgeStage	image_taken	own:ImageSections.Picks library:List.Forall₂ quantifier shared	missing: Picks
+3	85	layout-linker-names	EdgeStage	stocked_split	own:LoadStage.Laid own:EdgeStage.Image own:EdgeStage.Usual library:List.Forall₂ own:EdgeStage.Stocked quantifier shared	missing: Usual Stocked
+3	85	layout-linker-names	PlacedNames	placed	own:LinkReference.Named.Resolves own:PlacedNames.Given quantifier own:ImageNames.Edges shared	missing: Resolves Given Edges
+3	85	layout-note-groups	NoteStage	inside	own:LoadStage.Laid own:NoteStage.Placed equation shared	missing: Placed
+3	85	layout-segment-numbers	SegmentNumbers	notes_kept	quantifier	none
+3	85	layout-segments	LoadCounts	counted	own:SectionLoads.Ordered quantifier shared	missing: Ordered
+3	85	layout-segments	SectionPlaces	disjoint	own:SectionLoads.Ordered library:List.Pairwise shared	missing: Ordered
+3	85	layout-segments	SectionPlaces	numbered	quantifier library:List.Nodup shared	none
+3	85	layout-symbol-range	NamedBounds	spans	equation other quantifier own:NamedBounds.Follows shared	missing: Follows
+3	85	output-apply-types	BaldStageSpots	of_entry	own:BaldStage.Spot library:Membership.mem quantifier shared	missing: Spot
+3	85	output-apply-types	BaldStageUses	usable	own:BaldStage.Selects own:BaldStage.Scanned own:BaldStage.Decoded equation quantifier own:BaldStage.Target.Uses shared	missing: Selects Uses
+3	85	output-apply-types	LinkedOrder	climbs_addressed	own:BaldStage.Arranged own:BaldStage.Merged own:LinkedOrder.Same quantifier shared	missing: Same
+3	85	output-apply-types	LinkedOrder	climbs_alone	own:BaldStage.Arranged own:BaldStage.Merged own:LinkedOrder.Same quantifier shared	missing: Same
+3	85	output-apply-types	LinkedOrder	sorted	quantifier shared	none
+3	85	output-header-layout	HeaderHandover	fenced	quantifier	none
+3	85	output-header-layout	HeaderHandover	handed	own:HeaderHandover.Static	missing: Static
+3	85	output-header-layout	HeaderHandover	merged	own:HeaderHandover.Property equation shared	missing: Property
+3	85	output-notes	LayoutRows	relro	own:LayoutStage.Numbered own:LoadStage.Laid equation own:RelroPlace.Ahead own:LoadStage.Starts quantifier shared	missing: Starts
+3	85	output-notes	LayoutRows	rowed	own:HeaderStage.Described equation own:LayoutRows.Protected quantifier shared	missing: Described Protected
+3	86	output-apply-types	RefusedUses	refuses_of	quantifier own:BaldStage.Understood equation own:BaldStage.Supplied own:BaldStage.Decoded shared	missing: Supplied
+3	86	output-apply-x86-64-section	ApplyDeferred	section_deferred	own:Apply.Speaks own:Apply.Follows quantifier own:Apply.Deferred own:Apply.Roomy shared	missing: Speaks Follows Deferred Roomy
+3	86	reloc-scan-x86-64	EhFacts	contains_exact	equation library:List.Pairwise library:Or own:Scan.Loop.Defined shared	missing: Defined
+3	86	reloc-scan-x86-64	EhNotes	frame_notes	own:Scan.Loop.Facts own:Scan.Loop.Listed quantifier own:Imports.Honest own:Scan.Loop.Room shared	missing: Facts Listed Honest Room
+3	86	reloc-scan-x86-64	FileNotes	file_notes	equation quantifier own:Imports.Honest own:Scan.Loop.Room shared	missing: Honest Room
+3	86	reloc-scan-x86-64	ImportShared	exported_full	own:Imports.Exported library:Membership.mem own:Imports.Honest shared	missing: Exported Honest
+3	86	reloc-scan-x86-64	ScanFile	file_slots	equation own:Scan.Static.Closed quantifier shared	missing: Closed
+3	86	reloc-scan-x86-64	ScanServes	call_served	equation own:Scan.Loop.Same own:Scan.Static.Call shared	missing: Same Call
+3	86	reloc-scan-x86-64	ScanServes	library_served	own:Scan.Loop.Same own:Scan.Loop.Agree own:Scan.Loop.Holds quantifier equation own:Scan.Loop.Exports shared	missing: Same Agree Holds Exports
+3	86	reloc-scan-x86-64	ScanServes	program_served	own:Scan.Loop.Same equation own:Scan.Loop.Agree own:Scan.Loop.Holds quantifier own:Scan.Loop.Asked shared	missing: Same Agree Holds Asked
+3	86	reloc-scan-x86-64	ScanServes	resolves_served	own:Scan.Loop.Same own:Scan.Loop.Holds quantifier equation own:Scan.Loop.Resolves shared	missing: Same Holds Resolves
+3	86	reloc-scan-x86-64	ScanServes	size_served	own:Scan.Loop.Same own:Scan.Loop.Agree quantifier library:Or own:Scan.Loop.Sizes shared	missing: Same Agree Sizes
+3	86	reloc-scan-x86-64	SectionNotes	library_section	equation own:Scan.Loop.Apart own:Scan.Loop.Dso quantifier own:Imports.Honest own:Scan.Loop.Room shared	missing: Apart Dso Honest Room
+3	86	reloc-scan-x86-64	SectionNotes	program_section	equation quantifier own:Scan.Static.Program own:Imports.Honest own:Scan.Loop.Room shared	missing: Program Honest Room
+3	86	reloc-scan-x86-64	SlotCalls	site_address	own:Scan.Slots.Site_ own:Scan.Slots.Loaded library:Membership.mem quantifier shared	missing: Site_ Loaded
+3	86	undefined-diagnose	UndefinedRefused	undefined_refused	equation own:bald_undefined_diagnose.Room library:Or own:bald_undefined_diagnose.Refuses data:bald_undefined_diagnose.Used shared	missing: Room Refuses Used
+3	88	eh-frame-read	EhFrameWalk	ordered	own:EhFrame.Fdes	missing: Fdes
+3	88	eh-frame-runs	FrameCies	add_knows	own:FrameCies.Knows	missing: Knows
+3	88	eh-frame-runs	FrameCies	keeps_owner	own:FrameCies.Lists quantifier shared	partly: FrameRetained:FrameRetained.lists
+3	88	eh-frame-runs	FrameLive	answers_exact	own:FrameLive.Says own:FrameLive.Right	missing: Says Right
+3	88	eh-frame-runs	FrameRelocs	in_order_passes	own:FrameRelocs.Lists library:List.Pairwise own:FrameRelocs.Walk quantifier shared	missing: Walk
+3	88	eh-frame-runs	FrameRelocs	shares_exact	own:FrameRelocs.Lists own:FrameRelocs.Walk library:Membership.mem equation shared	missing: Walk
+3	88	eh-frame-runs	FrameShared	accepted	own:FrameCollect.Kept quantifier own:FrameRuns.Lists shared	missing: Lists
+3	88	eh-frame-runs	FrameSpans	counts	own:FrameSpans.Counted quantifier shared	partly: FrameSpans:FrameSpans.starts
+3	88	eh-frame-runs	FrameSpans	covers	own:FrameSpans.Counted equation shared	partly: FrameSpans:FrameSpans.starts
+3	88	eh-frame-runs	FrameSpans	distinct	own:FrameSpans.Holds library:List.Forall₂ library:List.Perm quantifier shared	missing: Holds
+3	88	eh-frame-runs	FrameSpans	grows	own:FrameSpans.Holds own:FrameSpans.Fresh shared	missing: Holds Fresh
+3	88	eh-frame-runs	FrameSpans	pushed	own:FrameSpans.Holds own:FrameSpans.Fresh	missing: Holds Fresh
+3	88	layout-unwind	FrameAttach	room	own:FrameAttach.Adds other shared	missing: Adds
+3	88	output-apply-eh	FrameBare	bare	own:BaldStage.Placed own:FrameBare.Bare own:FrameShipped.Calls_ quantifier shared	missing: Bare Calls_
+3	88	output-apply-eh	FrameHeadless	marked	equation own:LinkReference.Equivalence.Unwinds own:FrameHeadless.Loose own:FrameHeadless.Shipped shared	missing: Unwinds Loose Shipped
+3	88	output-apply-eh	FrameHeadless	unindexed	own:BaldStage.Placed equation own:FrameHeadless.Loose quantifier own:FrameHeadless.Shipped own:FrameShipped.Collected shared	missing: Loose Shipped Collected
+3	88	output-apply-eh	FrameJoined	joined	own:BaldStage.Placed equation own:BaldStage.Framed quantifier own:FrameSection.Linked own:FrameOutput.Linked own:FrameWholeLink.Serial own:FrameWholeLink.Parallel own:FrameTrack.Boxes own:FramePlan.Collects library:List.Forall₂ shared	missing: Framed
+3	88	output-apply-eh	FrameOrdinary	ordinary	own:BaldStage.Placed equation own:FrameOrdinary.Taken library:List.Forall₂ own:FrameHeadless.Loose quantifier own:FrameHeadless.Shipped own:FrameShipped.Collected shared	missing: Taken Loose Shipped Collected
+3	88	output-apply-eh	FrameOrdinary	sizes	own:FrameSection.Linked own:FrameOutput.Linked own:FrameWholeLink.Serial own:FrameWholeLink.Parallel own:FrameTrack.Boxes own:FramePlan.Collects own:FrameOrdinary.Taken library:List.Forall₂ quantifier shared	missing: Taken
+3	88	output-eh-record	FrameWriteRun	placed_exact	own:FrameRender.Linked own:FrameWriter.Static equation quantifier shared	partly: FrameWrittenWitness:FrameWrittenWitness.linked FrameWrittenWitness:FrameWrittenWitness.static
+3	88	output-eh-record	FrameWriteRun	runs_join	quantifier	none
+3	88	output-eh-reloc	FrameImage	collected	own:FrameCollect.Kept quantifier shared	partly: FrameCollect:FrameCollect.kept_empty
+3	88	output-eh-reloc	FrameImage	image	equation quantifier own:FrameImage.Groups own:FrameImage.Sorted shared	missing: Groups Sorted
+3	88	output-eh-reloc	FrameImage	image_in_any_order	equation quantifier library:List.Perm own:FrameImage.Joined own:FrameImage.Placed own:FrameImage.Sorted shared	missing: Joined Placed Sorted
+3	89	output-notes	HeaderClaims	claim	own:HeaderClaims.Supplied	missing: Supplied
+3	90	args	BaldStageCommand	archives	own:CommandOptions.Carries equation quantifier shared	partly: CommandState:CommandOptions.Carries.casesOn
+3	90	args	BaldStageCommand	builds	own:CommandOptions.Carries equation shared	partly: CommandState:CommandOptions.Carries.casesOn
+3	90	args	CommandSettle	defined	own:IteratorStream.Reads equation shared	partly: CommandFiles:CommandFiles.listed._proof_2
+3	105	dso-selection-policy	RequiredNames	reports	own:RequiredNames.Backwards quantifier shared	missing: Backwards
+3	105	elf-map	MapDispatch	requested	library:Or quantifier shared	none
+3	105	gc-closure	UnwindPass	fixpoint	library:Relation.ReflTransGen quantifier shared	none
+3	105	gc-closure	UnwindPass	one_pass	own:UnwindPass.Contract own:UnwindPass.Fits	missing: Contract Fits
+3	105	gc-edges	Walk	closure	own:Walk.Contract quantifier own:Walk.Ready shared	missing: Contract Ready
+3	105	gc-edges	Walk	refused	own:Walk.Contract quantifier own:Walk.Ready shared	missing: Contract Ready
+3	105	icf-refine	TargetRecords	equal_exact	own:TargetRecords.Numbered own:TargetRecords.Holds quantifier shared	missing: Numbered Holds
+3	105	input-elf32	SymbolRecords	read_back	own:SymbolRecords.Fits	missing: Fits
+3	105	layout-assign-symbols	SymbolRuns	starts_exact	quantifier shared	none
+3	105	layout-assign-symbols	SymbolRuns	taken_in_order	own:SymbolRuns.Reads quantifier shared	missing: Reads
+3	105	layout-bin-hinted	HintedNames	same_as_ordinary	quantifier equation own:HintedNames.Good shared	missing: Good
+3	105	layout-bin-sframe	SframeRetired	retire_exact	own:SframeRetired.Rows quantifier	missing: Rows
+3	105	layout-dyn-strings	LoaderNames	each_readable	quantifier shared	none
+3	105	script-number	ScriptNumbers	lld_exact	own:ScriptNumbers.Messages equation shared	missing: Messages
+3	105	shared-elf	ScriptTokens	lld_one	equation own:ScriptTokens.LldToken shared	missing: LldToken
+3	106	arm-be8	ArmPieces	every_range	own:ArmPieces.Sorted	missing: Sorted
+3	106	arm-be8	ArmPieces	restored	quantifier own:ArmPieces.Turned equation shared	missing: Turned
+3	106	arm-exidx	ExidxBytes	fill_exact	quantifier shared	none
+3	106	arm-exidx	ExidxBytes	slots_exact	quantifier shared	none
+3	106	arm-exidx	ExidxRows	every_slot	own:ExidxRows.Coverage equation shared	missing: Coverage
+3	106	arm-exidx	ExidxRows	same_program	own:ExidxRows.Coverage equation shared	missing: Coverage
+3	106	eh-frame-read	CieRead	version_four	equation own:CieRead.Leb shared	missing: Leb
+3	106	eh-frame-rewrite	CieConvert	converted	equation own:CieConvert.Parts.Valid shared	missing: Valid
+3	106	output-apply-i386	Got32Write	branches_reach	library:Or quantifier shared	none
+3	106	output-apply-x86-64	MovFallback	fast_path_agrees	own:MovFallback.Moves shared	missing: Moves
+3	106	output-apply-x86-64	MovFallback	legacy_exact	own:MovFallback.Moves own:MovFallback.Promised equation shared	missing: Moves Promised
+3	106	output-patch	PreviewRead	read_exact	quantifier own:PreviewRead.Finds shared	missing: Finds
+3	121	dynamic	DsoListedKeys	keys	own:bald_dynamic.Read own:bald_dynamic.bald_dso_definitions.Cells shared	missing: Read
+3	123	layout-dyn-imports	ImportEntries	one_address	own:ImportEntries.Entered library:List.Nodup library:Membership.mem shared	partly: ImportEntries:ImportEntries.Entered.casesOn
+3	123	layout-import-flags	ImportLists	used	own:ImportLists.Filed	missing: Filed
+3	123	reloc	WordKinds	irelative_site_	own:WordKinds.Names	missing: Names
+3	123	reloc	WordKinds	relative_site	own:WordKinds.Names	missing: Names
+3	123	reloc	WordKinds	symbolic_site	own:WordKinds.Names shared	missing: Names
+3	123	reloc-scan-loop	ScanEnd	extended	own:ScanRepeats.Halves	missing: Halves
+3	123	reloc-scan-loop	ScanEnd	finished_for_merge	own:ScanRepeats.Half	missing: Half
+3	124	layout-dyn-info	ParallelNames	base	quantifier	none
+3	124	layout-dyn-info	SymbolNames	readable	own:SymbolNames.Named_ equation library:Membership.mem shared	missing: Named_
+3	124	layout-dyn-info	SymbolOrder	grouped	own:SymbolOrder.Answers quantifier	missing: Answers
+3	124	layout-dyn-info	SymbolOrder	sequence	own:SymbolOrder.Answers	missing: Answers
+3	124	output-dyn-meta	GnuTable	filled	quantifier shared	none
+3	124	output-dyn-meta	SysvTable	written	quantifier shared	none
+3	124	output-dyn-meta	VersionTables	definitions_sized	quantifier	none
+3	124	output-dyn-symbols	DynamicPayload	stored	own:DynamicPayload.Casts own:DynamicPayload.Writes own:DynamicPayload.Copies quantifier	missing: Casts
+3	124	output-dyn-symbols	SymbolPlaces	placed	own:SymbolPlaces.Ascending shared	missing: Ascending
+3	125	layout-bin-serial	LayoutContents	packed	own:StoreLink.Laid own:LayoutContents.Finished quantifier shared	missing: Finished
+3	125	layout-bin-serial	LayoutKinds	in_order	own:LayoutContents.Ranks library:List.Pairwise shared	missing: Ranks
+3	125	layout-bin-serial	LayoutKinds	toned	own:StoreLink.Laid quantifier own:LayoutContents.Agrees library:Membership.mem shared	missing: Agrees
+3	125	layout-default-addresses	LayoutEnds	usual	own:OrdinaryStage.Row quantifier shared	partly: OrdinaryStage:OrdinaryStage.placed
+3	125	layout-dyn	DynTables	dynamic	equation own:PayloadSections.Names own:LayoutSeats.Fresh shared	missing: Fresh
+3	125	layout-dyn	DynTables	interpreter	equation own:PayloadSections.Names shared	partly: LayoutWitness:LayoutWitness.Example.names
+3	125	layout-dyn	DynTables	relocation_tables	equation own:PayloadSections.Names shared	partly: LayoutWitness:LayoutWitness.Example.names
+3	125	layout-dyn	DynTables	symbol_tables	equation own:PayloadSections.Names shared	partly: LayoutWitness:LayoutWitness.Example.names
+3	125	layout-dyn	DynTables	version_tables	equation own:PayloadSections.Names shared	partly: LayoutWitness:LayoutWitness.Example.names
+3	125	layout-dyn	LayoutSeats	copies	own:CopyPlaces.Placed quantifier equation shared	partly: CopyPlaces:CopyPlaces.Placed.next
+3	125	layout-dyn	LayoutSeats	got	equation own:PayloadSections.Table shared	partly: PayloadSections:PayloadSections.Found.table
+3	125	layout-dyn	LayoutSeats	ifuncs	own:GotSizes.IfuncTables	missing: IfuncTables
+3	125	layout-dyn	LayoutSeats	plt	own:PltSizes.PltTables	missing: PltTables
+3	125	layout-dyn	LayoutSeats	seats	own:LayoutSeats.Makes quantifier library:List.Nodup shared	partly: LayoutSeats:LayoutSeats.Makes.nothing
+3	125	layout-linker-names	LayoutEdges	sides	own:LoadStage.Laid own:EdgeStage.Image own:EdgeStage.Usual quantifier own:EdgeStage.Split shared	missing: Usual Split
+3	125	layout-note-groups	BinRooms	finished	own:StoreLink.Laid quantifier shared	partly: ArrangeWitness:ArrangeWitness.laid
+3	125	layout-note-groups	BinRooms	linked	own:StoreLink.Laid equation shared	partly: ArrangeWitness:ArrangeWitness.laid
+3	125	layout-note-groups	BinRooms	styled	own:StoreLink.Laid quantifier equation shared	partly: ArrangeWitness:ArrangeWitness.laid
+3	125	layout-note-groups	LayoutLeads	leads	own:LayoutImages.Written quantifier shared	missing: Written
+3	125	output-header-layout	HeaderSections	all	own:HeaderSections.Whole	missing: Whole
+3	125	output-program-headers	HeaderKinds	usual_headers	own:HeaderRows.Usual own:HeaderKinds.Present shared	missing: Usual Present
+3	126	gnu-property-fold	PropertyFold	claimed	library:List.Pairwise quantifier shared	none
+3	126	got-types	GotEntries	descriptor	own:GotEntries.Of own:GotEntries.Names shared	missing: Of Names
+3	126	got-types	GotEntries	index	own:GotEntries.Of own:GotEntries.Names shared	missing: Of Names
+3	126	got-types	GotEntries	own_index	own:GotEntries.Of	missing: Of
+3	126	got-types	GotEntries	thread_offset	own:GotEntries.Of own:GotEntries.Names shared	missing: Of Names
+3	126	output-dyn-records	GotRecords	moved	equation own:GotRecords.Finds quantifier library:Or shared	missing: Finds
+3	126	output-dyn-records	TlsRecords	block	equation library:Or own:TlsRecords.At shared	missing: At
+3	126	output-dyn-records	TlsRecords	descriptor	own:TlsRecords.At library:Or shared	missing: At
+3	126	output-dyn-records	TlsRecords	negated	equation own:TlsRecords.At shared	missing: At
+3	126	output-dyn-records	TlsRecords	offset	equation library:Or own:TlsRecords.At shared	missing: At
+3	126	output-dyn-records	TlsRecords	pair	equation own:TlsRecords.At shared	missing: At
+3	126	output-dyn-records	TlsRecords	signed	own:TlsRecords.At equation shared	missing: At
+3	126	shared-elf	GotWords	address_absolute	equation own:GotWords.Stays shared	missing: Stays
+3	126	shared-elf	GotWords	address_missing	equation own:GotWords.Stays library:Or shared	missing: Stays
+3	126	shared-elf	GotWords	address_stored	equation own:GotWords.Stays quantifier shared	missing: Stays
+3	126	shared-elf	GotWords	packed_site	equation own:FileRows.Tables library:Membership.mem quantifier shared	partly: FileRows:FileRows.tables
+3	126	shared-elf	GotWords	unlisted	quantifier	none
+3	126	x86-retpoline	PltCalls	stub	own:SystemLink.Stages.Reach own:SystemLink.Stages.Code quantifier equation shared	missing: Reach
+3	127	eh-frame-live	FrameDeadUses	collected_exact	data:FrameDead.Reader own:FrameDeadUses.Given own:FrameDead.Table library:List.Pairwise equation quantifier shared	missing: Reader Given Table
+3	127	eh-frame-live	FrameDeadUses	fde_ranges_exact	data:FrameDead.Reader own:FrameDeadUses.Given own:FrameDead.Table library:List.Pairwise equation quantifier shared	missing: Reader Given Table
+3	127	iplt-table	IpltSlots	try_add_exact	own:IpltSlots.Numbered shared	apply: IpltSlots:IpltSlots.numbered_default
+3	127	output-apply-eh	FrameSorts	sorts	own:FrameSorts.Called	missing: Called
+3	127	x86-retpoline	IpltJump	jumps	quantifier equation own:Short.Layout.Quiet shared	missing: Quiet
+3	130	archive-providers	ProviderChoice	choose_exact	own:ProviderLists.Groups shared	missing: Groups
+3	130	archive-providers	ProviderLists	group_exact	quantifier own:ProviderLists.Reads	missing: Reads
+3	130	archive-providers	ProviderLists	unique_exact	quantifier own:ProviderLists.Reads	missing: Reads
+3	130	binary-read	ForwardCursor	find_is_first	own:bald_binary_read.Ready	missing: Ready
+3	130	binary-read	ForwardCursor	new_is_ready	own:bald_binary_read.Steady	missing: Steady
+3	130	input-cache-index	DecodedRows	collect_exact	quantifier	none
+3	130	input-cache-index	DecodedRows	fill_exact	quantifier shared	none
+3	130	input-cache-index	RepeatedPaths	walk_exact	quantifier library:List.Pairwise shared	none
+3	130	input-cache-io	ExactRead	read_exact	own:bald_input_cache_io.Gives quantifier library:ite shared	missing: Gives
+3	130	input-cache-io	WholeWrite	write_exact	own:bald_input_cache_io.WholeWrite.Gives quantifier library:ite shared	missing: Gives
+3	130	input-cache-merge-scan	MergeScanBlob	encode_exact	equation quantifier shared	none
+3	130	input-cache-merge-scan	MergeScanBlob	new_exact	quantifier	none
+3	130	input-dedup	KeptInputs	boundaries_follow_the_kept_inputs	own:bald_input_dedup.Sorted	missing: Sorted
+3	130	input-dedup	KeptInputs	only_the_removed_inputs_go	own:bald_input_dedup.Sorted	missing: Sorted
+3	130	input-facts	StandaloneShape	standalone_exact	quantifier	none
+3	130	input-selection	BinaryScope	keeps_outside	quantifier shared	none
+3	130	layout-bin-chunks	RunTypes	fill_type	own:AlignUp.Power	missing: Power
+3	130	output-apply-merge	MergeLookup	merged_address	own:MergeLookup.Maps	missing: Maps
+3	130	output-apply-merge	MergeLookup	resolve_exact	own:MergeLookup.Honest quantifier shared	missing: Honest
+3	130	output-apply-types	BaldStageFields	places_apart	own:BaldStage.Arranged own:BaldStage.Addressed library:Membership.mem own:BaldStage.Plan.divided equation shared	missing: divided
+3	130	output-apply-x86-64-section	ApplyClaims	claim	own:ApplyClaims.Supplied	missing: Supplied
+3	130	output-apply-x86-64-section	ApplyGot	direct_written	equation own:Apply.Is own:Apply.Small shared	missing: Small
+3	130	output-apply-x86-64-section	ApplyGot	keep_branch	own:Apply.Is library:Or shared	partly: ApplyValue:Apply.Is.address
+3	130	output-apply-x86-64-section	ApplyGot	keep_load	library:Or own:Apply.Has shared	missing: Has
+3	130	output-apply-x86-64-section	ApplyImage	new_settled	own:Apply.Tables	missing: Tables
+3	130	output-apply-x86-64-section	ApplyImage	static_known	own:Apply.Settled own:Apply.Plainly own:Apply.Record library:Membership.mem equation own:Apply.At shared	missing: Settled Plainly Record At
+3	130	output-apply-x86-64-section	ApplyMerged	row_applied	own:Apply.Plain shared	missing: Plain
+3	130	output-apply-x86-64-section	ApplyTls	general_dynamic	own:Apply.Local equation shared	missing: Local
+3	130	output-apply-x86-64-section	ApplyTlsModule	local_dynamic	equation own:Apply.Gap own:Apply.Roomy shared	missing: Gap Roomy
+3	130	output-apply-x86-64-section	ApplyTlsSlot	descriptor_slot	own:Apply.Slotwise own:Apply.Holds own:Apply.Small shared	missing: Slotwise Holds Small
+3	130	output-apply-x86-64-section	ApplyTlsSlot	general_dynamic_slot	own:Apply.Slotwise own:Apply.Holds equation own:Apply.Small shared	missing: Slotwise Holds Small
+3	130	output-apply-x86-64-section	ApplyTlsSlot	keeps_descriptor	own:Apply.Holds equation own:Apply.Small shared	missing: Holds Small
+3	130	output-apply-x86-64-section	ApplyTlsSlot	keeps_index	own:Apply.Holds equation own:Apply.Small shared	missing: Holds Small
+3	130	output-apply-x86-64-section	ApplyTlsSlot	keeps_offset	own:Apply.Holds library:Or own:Apply.Small shared	missing: Holds Small
+3	130	output-apply-x86-64-section	ApplyTlsWritten	descriptor	own:Apply.Local library:Or equation own:Apply.Fresh shared	missing: Local Fresh
+3	130	output-apply-x86-64-section	ApplyTlsWritten	initial_exec	own:Apply.Local library:Or equation own:Apply.Fresh shared	missing: Local Fresh
+3	130	output-build	JobSchedule	schedule_is_the_serial_order	quantifier shared	none
+3	130	output-content-validate	ContentPlaced	placed_apart	own:ContentPlaced.Apart shared	missing: Apart
+3	130	output-content-validate	ContentRanges	jobs_apart	own:ContentRanges.Whole shared	missing: Whole
+3	130	output-content-validate	ContentRanges	jobs_placed	own:ContentRanges.Whole equation shared	missing: Whole
+3	130	output-content-validate	ContentRanges	one_job	own:ContentRanges.Apart equation shared	missing: Apart
+3	130	output-record-copy	RecordWrites	queue_exact	quantifier own:IteratorStream.Reads shared	partly: CommandFiles:CommandFiles.listed._proof_2
+3	130	output-record-copy	RecordWrites	runs_land	own:RecordWrites.Writes	apply: RecordWrites:RecordWrites.overwrite_exact
+3	130	parallel-write	OrdinalRanks	every_slot_once	quantifier library:List.Nodup shared	none
+3	130	parallel-write	OrdinalRanks	starts_exact	own:OrdinalRanks.Blocked shared	missing: Blocked
+3	130	parallel-write	OrdinalRanks	validate_exact	quantifier equation shared	none
+3	130	ragged-table	RaggedOrder	positions_in_order	own:bald_ragged_table.Shaped library:List.Perm shared	missing: Shaped
+3	130	reproduce	ArgumentGroups	groups_exact	quantifier	none
+3	130	resolve-extract-worklist	LldWatch	definitions_exact	quantifier	none
+3	130	resolve-extract-worklist	LldWatch	ends_exact	own:LldWatch.Flags	missing: Flags
+3	130	resolve-extract-worklist	LldWatch	pick_exact	own:LldWatch.Known equation	missing: Known
+3	130	resolve-extract-worklist	LldWatch	replays_gnu_exact	own:LldWatch.Flags	missing: Flags
+3	130	resolve-extract-worklist	LldWatch	replays_lld_exact	own:LldWatch.Flags	missing: Flags
+3	130	timing	JsonName	escaped_name_reads_back	own:bald_timing.Adds library:Aeneas.Std.core.iter.traits.iterator.Iterator.Yields shared	missing: Adds
+4	79	input-parse	ContentsRefuse	loaded_kept	equation shared	none
+4	80	resolve-extract-pipeline	MemberReference	queued_only	equation shared	none
+4	80	resolve-lazy-shard	NameLists	joined_exact	library:List.Nodup	none
+4	80	resolve-scan-order	ScanReach	blocks_never	equation	none
+4	80	resolve-scan-order	ScanReach	passed_last	shared	none
+4	81	resolve-shards	FirstPass	enter_reads	shared	none
+4	82	gc-closure	GroupThreads	groups_went	library:Relation.ReflTransGen	none
+4	82	gc-closure	MarkerUses	parts_exact	equation	none
+4	82	gc-start-stop	DefinedMarker	plain	equation	none
+4	82	output-apply-types	LiveTables	owned_of_select	equation shared	none
+4	83	layout-bin-order	LaidOut	geometry_exact	equation shared	none
+4	83	layout-bin-serial	DeliverSteps	places_appended	library:Membership.mem	none
+4	83	layout-bin-serial	DeliverSteps	room_appended	shared	none
+4	83	layout-bin-serial	FileRuns	gnu_fits	equation shared	none
+4	83	layout-bin-serial	FileRuns	lld_fits	equation	none
+4	83	layout-common-storage	CommonBlock	block_exact	shared	none
+4	83	layout-symbol-range	RowFollows	c_name	equation shared	none
+4	83	layout-symbol-range	RowFollows	requested	library:Membership.mem	none
+4	85	layout-assign-addresses	OrdinaryRoute	link_route	equation	none
+4	85	layout-assign-finish	FinishEntry	library	equation	none
+4	85	layout-assign-finish	FinishEntry	missing	equation shared	none
+4	85	layout-assign-symbols	SymbolValues	absolute	equation shared	none
+4	85	layout-bin-serial	BinFills	once	library:List.Nodup	none
+4	85	layout-builtin-step	SectionStep	lands_at_cursors	equation shared	none
+4	85	layout-builtin-step	WindowStage	sparing	shared	none
+4	85	layout-builtin-step	WindowStage	sums	library:List.Forall₂ library:List.Subperm shared	none
+4	85	layout-linker-names	ImageNames	value_exact	library:Membership.mem equation shared	none
+4	85	layout-segment-numbers	SegmentNumbers	segments_kept	library:List.Nodup equation shared	none
+4	85	layout-symbol-range	NamedBounds	absent	shared	none
+4	85	layout-symbol-range	NamedBounds	array	equation shared	none
+4	85	layout-symbol-range	NamedBounds	no_array	shared	none
+4	86	reloc-scan-x86-64	ImportPlan	same_plan	equation library:Iff library:Membership.mem shared	none
+4	86	reloc-scan-x86-64	ImportShared	no_distance	equation library:Membership.mem shared	none
+4	86	reloc-scan-x86-64	ImportShared	same_shared	equation library:Membership.mem shared	none
+4	86	reloc-scan-x86-64	ProgramNotes	slot_kinds	library:Membership.mem	none
+4	86	undefined-diagnose	UndefinedVerdict	unused_passes	equation	none
+4	88	output-apply-eh	FrameJoined	sources	equation	none
+4	88	output-apply-eh	FrameShippedWitness	shipped	equation shared	none
+4	88	output-apply-types	FrameTouches	records_within	library:Membership.mem equation shared	none
+4	90	input-selection	LibraryReference	archive_first	equation library:Membership.mem shared	none
+4	105	elf-map	MapDispatch	unwritten	shared	none
+4	105	elf-stack-policy	StackPolicy	verdict_exact	library:Aeneas.Std.core.iter.traits.iterator.Iterator.Yields shared	none
+4	105	icf-refine	TargetRecords	pool_exact	shared	none
+4	105	icf-refine	TargetRecords	starts_exact	library:Aeneas.Std.core.iter.traits.iterator.Iterator.Yields shared	none
+4	105	layout-bin-chunks	ChunkTypes	folded_arrays_match	library:Or shared	none
+4	105	layout-dyn-strings	LoaderNames	grown_exact	library:Aeneas.Std.core.iter.traits.iterator.Iterator.Yields shared	none
+4	105	script-number	ScriptNumbers	gnu_dollar	equation	none
+4	105	script-number	ScriptNumbers	gnu_exact	equation shared	none
+4	105	script-number	ScriptNumbers	lld_dollar	equation	none
+4	106	aarch64-errata	ErrataStub	write_exact	library:Or shared	none
+4	106	android-relocs	PackedRows	encode_exact	shared	none
+4	106	android-relocs	PackedRows	partial_refused	library:Dvd.dvd	none
+4	106	arm-exidx	ExidxRows	last_is_sentinel	equation shared	none
+4	106	eh-frame-read	CieRead	replacement_agrees	library:Or shared	none
+4	106	output-apply-i386	Got32Write	slot_exact	library:Or shared	none
+4	106	output-patch	PreviewRead	refused	library:Or	none
+4	123	layout-ifunc-aliases	IfuncSlots	retained	equation	none
+4	123	reloc	WordKinds	irelative_local_	equation	none
+4	123	reloc	WordKinds	irelative_site_local	shared	none
+4	123	reloc	WordKinds	relative_local	equation	none
+4	123	reloc	WordKinds	relative_none	library:Or	none
+4	123	reloc	WordKinds	relative_site_local	shared	none
+4	123	reloc	WordKinds	symbolic_none	library:Or	none
+4	124	layout-dyn-info	SymbolOrder	covered	equation	none
+4	124	output-dyn-entry	IndirectRows	resolver_at	equation shared	none
+4	125	layout-default-addresses	LayoutUse	from_inputs	equation library:Or shared	none
+4	126	output-dyn-records	TlsRecords	later	equation shared	none
+4	126	output-dyn-records	TlsRecords	nothing	library:Or	none
+4	126	output-dyn-records	TlsRecords	single	equation	none
+4	127	eh-frame-live	FrameDeadUses	all_dead	equation library:List.Forall₂ shared	none
+4	127	layout-unwind	FrameRoom	settle_exact	equation	none
+4	127	layout-unwind	FrameRoom	table_size_exact	equation shared	none
+4	127	plt-unwind	PltRecord	decoded	library:Or	none
+4	130	atomic-write	PublishOnce	exchanged	shared	none
+4	130	atomic-write	PublishOnce	fallback	shared	none
+4	130	atomic-write	PublishOnce	irregular	equation shared	none
+4	130	binary-read	LebShort	uleb128_2_or_3_agrees	shared	none
+4	130	elf-code-fill	CodeFill	decodes	library:Or	none
+4	130	input-cache-index	RepeatedPaths	replace_exact	shared	none
+4	130	layout-script-input-order	SectionSorts	order_exact	shared	none
+4	130	lto-control	PrefixFields	companions_join_their_replacement	library:Aeneas.Std.core.iter.traits.iterator.Iterator.Yields shared	none
+4	130	output-apply-x86-64-section	ApplyGot	keep_arithmetic	library:Or shared	none
+4	130	output-apply-x86-64-section	ApplyGot	relax_immediate	library:Or shared	none
+4	130	output-apply-x86-64-section	ApplyGot	relax_load_immediate	library:Or shared	none
+4	130	output-apply-x86-64-section	ApplyMerged	row_erased	equation shared	none
+4	130	output-apply-x86-64-section	ApplyMerged	row_flipped	library:Or equation shared	none
+4	130	output-apply-x86-64-section	ApplyTlsWritten	descriptor_call	equation shared	none
+4	130	parallel-write	OrdinalRanks	rank_exact	equation shared	none
+4	130	section-hints	KeptHint	hint_exact	library:Membership.mem equation shared	none
+4	130	section-hints	KeptText	default_exact	equation library:Membership.mem shared	none
