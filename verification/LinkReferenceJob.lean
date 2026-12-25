@@ -123,6 +123,8 @@ structure Loading where
   /-- Addresses of output sections, from -Ttext and --section-start. The last one for a name counts. -/
   starts : List (String × Nat) := []
   magic : SystemLink.Magic := .demand
+  /-- `--sort-section`. -/
+  order : Option SystemLink.SortKey := none
   copies : Bool := true
   /-- A weak name that nothing defines is null, instead of left to the loader. -/
   weakNull : Bool := false
@@ -256,7 +258,7 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "--depaudit","--Bgroup","--Bsymbolic-non-weak","--Bsymbolic-non-weak-functions","-z execstack","-z max-page-size",
   "-z undefs","-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
   "-z muldefs","-z dynamic-undefined-weak","-z nodynamic-undefined-weak","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419","--package-metadata",
-  "--Ttext","--Tdata","--Tbss","--section-start","--nmagic","--omagic",
+  "--Ttext","--Tdata","--Tbss","--section-start","--sort-section","--nmagic","--omagic",
   "--version-exports-section","--undefined-glob","--noinhibit-exec","--noinhibit_exec","--error-execstack","--error-rwx-segments","--print-gc-sections","--print-memory-usage"] ++ foreignSettings
 
 /-- Settings of the finishing stage that the older dynamic command, which
