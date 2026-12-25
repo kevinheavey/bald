@@ -47,10 +47,10 @@ theorem takes_turn (t : LazyTable) (order_ : t.order = order) (p : Provided) (vs
   obtain ⟨k, packs, -⟩ := ScanQueue.sweep_exact v 0#u32
   have over : bald_resolve_extract_drain.pass_over t (state p vs v0) () k = ok (state p vs v0, ()) := by
     unfold bald_resolve_extract_drain.pass_over
-    refine (Straight.pass (x := (chosen.map_walk, (), ())) ?_ _).trans rfl
+    refine (Straight.pass (x := (chosen.map_walk, chosen.group_passes, ())) ?_ _).trans rfl
     unfold bald_resolve_extract_drain.pass_over_loop
     rw [unroll_loop]
-    refine (Straight.pass (x := ControlFlow.done (chosen.map_walk, (), ())) ?_ _).trans rfl
+    refine (Straight.pass (x := ControlFlow.done (chosen.map_walk, chosen.group_passes, ())) ?_ _).trans rfl
     unfold bald_resolve_extract_drain.pass_over_loop.body
     exact (Straight.pass (x := none) rfl _).trans rfl
   have no : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_resolve_extract_queue.ReadDefinition) nothing 0#usize = ok none := by
@@ -78,7 +78,7 @@ theorem takes_turn (t : LazyTable) (order_ : t.order = order) (p : Provided) (vs
   refine (Straight.pass packs _).trans ?_
   refine (Straight.pass over _).trans ?_
   refine (Straight.pass (x := (false, chosen.map_walk)) rfl _).trans ?_
-  refine (Straight.pass (x := (true, ())) rfl _).trans ?_
+  refine (Straight.pass (x := (true, chosen.group_passes)) rfl _).trans ?_
   refine (Straight.pass item _).trans ?_
   refine (Straight.pass (x := target) target_ _).trans ?_
   refine (Straight.pass loaded _).trans ?_
