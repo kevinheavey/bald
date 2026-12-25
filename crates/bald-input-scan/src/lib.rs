@@ -4,9 +4,9 @@ pub mod object_only;
 mod rows;
 use anyhow::{Context, Result, anyhow, bail};
 
-use bald_elf_abi::{Shdr, Sym};
+use bald_elf_abi::Sym;
 use bald_elf_string_table::validate_elf_string_table;
-use bald_elf_types::{SHF_GROUP, SHN_COMMON, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX};
+use bald_elf_types::{SHF_GROUP, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX};
 use bald_elf64_view::{Elf64View, SectionHeader, SymbolTable};
 use bald_input_elf32 as elf32;
 use bald_input_name::{NameHashKeys, name_bytes_hash, name_confirm};
@@ -448,6 +448,109 @@ fn sparse_name_prefetch_requires_a_hybrid_host_and_two_cache_lines_per_header() 
     assert_eq!(prefetch_names(4096, 32, || true), cfg!(target_arch = "x86_64"));
 }
 
+/// Where the names of special sections can start in a large table, in order.
+fn special_names(shstr: &[u8]) -> Vec<usize> {
+    // Built once: a searcher per member cost more than its search.
+    static FINDERS: bald_par::Lazy<[memchr::memmem::Finder<'static>; 2]> =
+        bald_par::Lazy::new(|| [memchr::memmem::Finder::new(b".gnu"), memchr::memmem::Finder::new(b".llvm")]);
+    let [gnu, llvm] = &*FINDERS;
+    let mut at: Vec<usize> = gnu.find_iter(shstr).chain(llvm.find_iter(shstr)).collect();
+    at.sort_unstable();
+    at
+}
+
+/// The symbol table of a member and the section numbers of its definitions.
+struct Tables<'data> {
+    symbols: Option<(usize, SectionHeader<'data>)>,
+    extended: Option<SectionHeader<'data>>,
+}
+
+impl<'data> Tables<'data> {
+    /// Keep the first symbol table, and the index table that belongs to it. False for a second symbol table.
+    #[inline(always)]
+    fn note(&mut self, i: usize, sh: SectionHeader<'data>) -> bool {
+        let mut only = true;
+        if sh.section_type() == SHT_SYMTAB {
+            only = self.symbols.is_none();
+            if only {
+                self.symbols = Some((i, sh));
+                self.extended = self.extended.filter(|table| table.link() as usize == i);
+            }
+        }
+        if sh.section_type() == SHT_SYMTAB_SHNDX
+            && bald_elf64_view::select_symtab_companion(
+                self.symbols.map(|(i, _)| i),
+                self.extended.map(|table| table.link() as usize),
+                sh.link() as usize,
+            )
+        {
+            self.extended = Some(sh);
+        }
+        only
+    }
+}
+
+/// What the sections of a member say about its kind.
+struct Found<'data> {
+    lto: bool,
+    offload: bool,
+    has_deplibs: bool,
+    has_object_only: bool,
+    plain: bool,
+    lto_symtabs: Vec<&'data [u8]>,
+}
+
+impl<'data> Found<'data> {
+    /// `rest` starts with the section's name. Only a `special` one can stand for LTO.
+    #[inline(always)]
+    fn note<const PREFER_LTO_SYMBOLS: bool>(
+        &mut self,
+        storage: &LinkStorage,
+        data: &'data [u8],
+        sh: SectionHeader<'data>,
+        rest: &[u8],
+        special: bool,
+    ) {
+        self.has_deplibs |= sh.section_type() == bald_elf_types::SHT_LLVM_DEPENDENT_LIBRARIES;
+        self.has_object_only |=
+            sh.section_type() == bald_elf_types::SHT_GNU_OBJECT_ONLY && rest.starts_with(b".gnu_object_only\0");
+        self.plain &= sh.section_type() != bald_elf_types::SHT_GROUP && sh.flags() & SHF_GROUP == 0;
+        match rest.get(1).filter(|_| special) {
+            Some(b'g') => {
+                if let Some(gnu_name) = rest.strip_prefix(b".gnu.") {
+                    self.plain &= !gnu_name.starts_with(b"linkonce.");
+                    if let Some(lto_name) = gnu_name.strip_prefix(b"lto_") {
+                        self.lto = true;
+                        // `ld -r` can retain a symbol table for each LTO input.
+                        if PREFER_LTO_SYMBOLS
+                            && (lto_name.starts_with(b".symtab\0") || lto_name.starts_with(b".symtab."))
+                            && let Some(range) = sh.file_range(data.len())
+                        {
+                            self.lto_symtabs.push(&data[range]);
+                        }
+                    } else if gcc_offload_options(rest) {
+                        self.offload = true;
+                        storage.note_gcc_offload();
+                    }
+                }
+            }
+            Some(b'l') => {
+                self.plain &= !(rest.starts_with(b".llvm.lto\0") || rest.starts_with(b".llvmbc\0"));
+            }
+            _ => {}
+        }
+    }
+}
+
+#[inline(always)]
+fn prefetch_name(view: &Elf64View<'_>, shstr: &[u8], ahead: usize) {
+    if let Some(ahead) = view.section(ahead)
+        && let Some(byte) = shstr.get(ahead.name_offset() as usize)
+    {
+        bald_parallel_write::prefetch_read(byte);
+    }
+}
+
 fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     par: &Par,
     storage: &'link LinkStorage,
@@ -466,94 +569,42 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
         let summary = scan_bitcode_symbols(storage, name_hash_keys, data);
         return Ok(match summary {
             Some(symbols) => MemberScan::new(Summary::KnownLto, symbols, false, false),
-            None => MemberScan::new(Summary::OpaqueLto, MemberSymbols::EMPTY, false, false),
+            None => MemberScan::new(Summary::OpaqueLto, MemberSymbols::none(), false, false),
         });
     }
     let view = checked_elf64_view(name, data)?;
     let shstr = view.section_name_table();
     let prefetch = prefetch_names(shstr.len(), view.section_count(), bald_pool_topology::linux_hybrid_host);
-    let special_names: Option<Vec<usize>> = (shstr.len() >= LARGE_NAME_TABLE && !prefetch).then(|| {
-        // Built once: a searcher per member cost more than its search.
-        static FINDERS: bald_par::Lazy<[memchr::memmem::Finder<'static>; 2]> =
-            bald_par::Lazy::new(|| [memchr::memmem::Finder::new(b".gnu"), memchr::memmem::Finder::new(b".llvm")]);
-        let [gnu, llvm] = &*FINDERS;
-        let mut at: Vec<usize> = gnu.find_iter(shstr).chain(llvm.find_iter(shstr)).collect();
-        at.sort_unstable();
-        at
-    });
+    let special_names = (shstr.len() >= LARGE_NAME_TABLE && !prefetch).then(|| special_names(shstr));
 
     // One walk over the headers: spot `.gnu.lto_*` sections (LTO input) and
     // find the symbol table. The summary is still collected for an LTO
     // object — a fat LTO member the plugin declines joins the extraction
     // fixpoint like any other member.
-    let mut lto = false;
-    let mut offload = false;
-    let mut has_deplibs = false;
-    let mut has_object_only = false;
-    let mut lto_symtabs: Vec<&[u8]> = Vec::new();
-    let mut symtab_section = None;
-    let mut extended_indices = None;
-    let mut plain = native && view.object_type() == bald_elf_types::ET_REL;
+    let mut tables = Tables { symbols: None, extended: None };
+    let mut found = Found {
+        lto: false,
+        offload: false,
+        has_deplibs: false,
+        has_object_only: false,
+        plain: native && view.object_type() == bald_elf_types::ET_REL,
+        lto_symtabs: Vec::new(),
+    };
     for (i, sh) in view.sections().enumerate() {
-        if prefetch
-            && let Some(ahead) = view.section(i + 16)
-            && let Some(byte) = shstr.get(ahead.name_offset() as usize)
-        {
-            bald_parallel_write::prefetch_read(byte);
+        if prefetch {
+            prefetch_name(&view, shstr, i + 16);
         }
-        has_deplibs |= sh.section_type() == bald_elf_types::SHT_LLVM_DEPENDENT_LIBRARIES;
         let name_off = sh.name_offset() as usize;
         if name_off >= shstr.len() {
             bail!("{name}: section {i} name offset {name_off} is outside the section-name string table");
         }
-        let rest = &shstr[name_off..];
-        has_object_only |=
-            sh.section_type() == bald_elf_types::SHT_GNU_OBJECT_ONLY && rest.starts_with(b".gnu_object_only\0");
-        plain &= sh.section_type() != bald_elf_types::SHT_GROUP && sh.flags() & SHF_GROUP == 0;
         // Most section names cannot name either special container. Share their
         // discriminator with the preexisting GNU LTO check.
         let special = special_names.as_ref().is_none_or(|at| at.binary_search(&name_off).is_ok());
-        match rest.get(1).filter(|_| special) {
-            Some(b'g') => {
-                if let Some(gnu_name) = rest.strip_prefix(b".gnu.") {
-                    plain &= !gnu_name.starts_with(b"linkonce.");
-                    if let Some(lto_name) = gnu_name.strip_prefix(b"lto_") {
-                        lto = true;
-                        // `ld -r` can retain a symbol table for each LTO input.
-                        if PREFER_LTO_SYMBOLS
-                            && (lto_name.starts_with(b".symtab\0") || lto_name.starts_with(b".symtab."))
-                            && let Some(range) = sh.file_range(data.len())
-                        {
-                            lto_symtabs.push(&data[range]);
-                        }
-                    } else if gcc_offload_options(rest) {
-                        offload = true;
-                        storage.note_gcc_offload();
-                    }
-                }
-            }
-            Some(b'l') => {
-                plain &= !(rest.starts_with(b".llvm.lto\0") || rest.starts_with(b".llvmbc\0"));
-            }
-            _ => {}
-        }
-        if sh.section_type() == SHT_SYMTAB {
-            plain &= symtab_section.is_none();
-            if symtab_section.is_none() {
-                symtab_section = Some((i, sh));
-                extended_indices = extended_indices.filter(|table: &SectionHeader<'_>| table.link() as usize == i);
-            }
-        }
-        if sh.section_type() == SHT_SYMTAB_SHNDX
-            && bald_elf64_view::select_symtab_companion(
-                symtab_section.map(|(i, _)| i),
-                extended_indices.map(|table| table.link() as usize),
-                sh.link() as usize,
-            )
-        {
-            extended_indices = Some(sh);
-        }
+        found.note::<PREFER_LTO_SYMBOLS>(storage, data, sh, &shstr[name_off..], special);
+        found.plain &= tables.note(i, sh);
     }
+    let Found { lto, offload, has_deplibs, has_object_only, plain, lto_symtabs } = found;
 
     if lto
         && PREFER_LTO_SYMBOLS
@@ -568,8 +619,8 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
         name,
         data,
         &view,
-        symtab_section,
-        extended_indices,
+        tables.symbols,
+        tables.extended,
         plain && !lto && !offload && !has_deplibs,
     )?;
     // Offload-only objects still define their host symbols natively. Use
@@ -652,68 +703,6 @@ fn scan_native_symbols<'link>(
         syms = MemberSymbols::deferred(source[0].write(LazyRowSource::scanned(storage, records, strtab, globals)));
     }
     Ok(syms)
-}
-
-/// Cold BFD alignment repair; ordinary inputs use only the fused validation walk.
-pub fn normalize_section_alignments<'a>(storage: &'a LinkStorage, sections: &'a [Shdr]) -> &'a [Shdr] {
-    let normalized = storage.copy_slice(sections);
-    for header in normalized.iter_mut() {
-        header.sh_addralign &= header.sh_addralign.wrapping_neg();
-    }
-    normalized
-}
-
-/// Normalize x86-64 large commons only after the caller found one in validation.
-pub fn normalize_large_commons<'a>(storage: &'a LinkStorage, symbols: &[Sym]) -> &'a [Sym] {
-    normalize_index(storage, symbols, 0xff02, SHN_COMMON)
-}
-
-/// Rewrite a processor-specific section index found during symbol validation.
-/// This keeps the original table borrowed for ordinary inputs.
-pub fn normalize_index<'a>(storage: &'a LinkStorage, symbols: &[Sym], from: u16, to: u16) -> &'a [Sym] {
-    storage
-        .retain(
-            symbols
-                .iter()
-                .map(|symbol| {
-                    let mut symbol = *symbol;
-                    if symbol.st_shndx == from {
-                        symbol.st_shndx = to;
-                    }
-                    symbol
-                })
-                .collect::<Vec<_>>(),
-        )
-        .as_slice()
-}
-
-/// LLD drops a default-version suffix on references before symbol resolution.
-pub fn lld_reference_names<'a>(
-    storage: &'a bald_input_storage::LinkStorage,
-    symbols: &'a [Sym],
-    strings: &'a [u8],
-) -> (&'a [Sym], &'a [u8]) {
-    if bald_byte_search::find(b'@', strings).is_none() {
-        return (symbols, strings);
-    }
-    let mut replacements = Vec::new();
-    for (index, symbol) in symbols.iter().enumerate().filter(|(_, s)| s.is_undef()) {
-        let name = bald_input_name::c_str(strings, symbol.st_name);
-        if let Some(at) = name.windows(2).position(|w| w == b"@@") {
-            replacements.push((index, &name[..at]));
-        }
-    }
-    if replacements.is_empty() {
-        return (symbols, strings);
-    }
-    let mut symbols = symbols.to_vec();
-    let mut strings = strings.to_vec();
-    for (index, name) in replacements {
-        symbols[index].st_name = u32::try_from(strings.len()).expect("symbol string table fits u32");
-        strings.extend_from_slice(name);
-        strings.push(0);
-    }
-    (storage.retain(symbols).as_slice(), storage.retain(strings).as_slice())
 }
 
 #[cfg(test)]

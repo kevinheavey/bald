@@ -22,7 +22,7 @@ def Companion := [value (bald_elf64_view.select_symtab_companion (some 3#usize) 
 def section_ (align : Std.U64) : bald_elf_abi.Shdr := ⟨0#u32,1#u32,0#u64,0#u64,0#u64,0#u64,0#u32,0#u32,align,0#u64⟩
 
 def Repaired : Option (List Nat) :=
-  (value (bald_input_scan.normalize_section_alignments (σ := Unit) ()
+  (value (bald_input_parse_tables.normalize.normalize_section_alignments (σ := Unit) ()
     (Array.make 3#usize [section_ 12#u64,section_ 16#u64,section_ 0#u64]).to_slice)).map fun s => s.val.map (·.sh_addralign.val)
 
 def large (shndx : Std.U16) : Option Bool :=
@@ -302,5 +302,10 @@ def MarkedRow : Option (List Nat) :=
 /-- The number of the section that holds the names. -/
 def LinkedStrings : Option Nat :=
   (value (bald_elf64_view.SectionHeader.link ⟨⟨Array.make 64#usize ((List.range 64).map fun i => if i = 40 then 5#u8 else if i = 44 then 9#u8 else 0#u8)⟩⟩)).map (·.val)
+
+/-- The walk of a scan keeps the number of the section that holds the symbol table. -/
+def KeptTable : Option Nat :=
+  let table : bald_elf64_view.SectionHeader := ⟨⟨Array.make 64#usize ((List.range 64).map fun i => if i = 4 then 2#u8 else 0#u8)⟩⟩
+  (value (bald_input_scan.Tables.note ⟨none,none⟩ 3#usize table)).bind fun p => p.2.symbols.map (·.1.val)
 
 end ObjectTableCases

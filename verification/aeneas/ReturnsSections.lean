@@ -296,18 +296,18 @@ theorem next_mut_returns {T : Type} {it : core.slice.iter.IterMut T} : Returns (
   split <;> exact value
 
 omit [Calls σ] [Quiet σ] in
-theorem repair_returns {storage} {l : Slice Shdr} : Returns (bald_input_scan.normalize_section_alignments (σ := σ) storage l) := by
-  unfold bald_input_scan.normalize_section_alignments
+theorem repair_returns {storage} {l : Slice Shdr} : Returns (bald_input_parse_tables.normalize.normalize_section_alignments (σ := σ) storage l) := by
+  unfold bald_input_parse_tables.normalize.normalize_section_alignments
   refine step value fun c copy => ?_
   cases same copy
   refine step value fun i iter => ?_
   cases same iter
   refine step ?_ fun _ _ => value
-  unfold bald_input_scan.normalize_section_alignments_loop
+  unfold bald_input_parse_tables.normalize.normalize_section_alignments_loop
   refine looped (fun p => ∃ k, p.1.i = k ∧ Repairs l.val k p.2 ∧ p.1.slice.val = l.val) (fun p => l.val.length - p.1.i) ?_ ?_ _
     ⟨0,rfl,fun im len => ⟨len,fun j => ⟨by omega,fun _ => rfl⟩⟩,rfl⟩
   · rintro ⟨it,back⟩ _
-    unfold bald_input_scan.normalize_section_alignments_loop.body
+    unfold bald_input_parse_tables.normalize.normalize_section_alignments_loop.body
     refine step next_mut_returns fun r _ => ?_
     obtain ⟨o,it',back'⟩ := r
     cases o with
