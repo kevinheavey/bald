@@ -50,6 +50,12 @@ def gnu_fault(args, row):
     # A program at a fixed address exports an indirect function at its PLT entry, but reads the function's own address from its GOT.
     if row == "differs gnu: sections" and not {"-shared", "-pie", "-static"} & set(args):
         return True
+    # Two names of one indirect function get different addresses there.
+    if row == "differs gnu: exports" and not {"-shared", "-pie", "-static"} & set(args):
+        return True
+    # It leaves the loader a distance of 64 bits to a name of a library. glibc does not start such a program: "unexpected reloc type 0x18".
+    if "-shared" not in args and re.search(r"\(\.data\.far\) has to be kept", row):
+        return True
     # It forgets the relocation of a word with `__ehdr_start` in a file that moves.
     if "pack-relative-relocs" in args and {"-shared", "-pie"} & set(args) and re.search(r"\(\.data\.limit\) has to be kept", row):
         return True

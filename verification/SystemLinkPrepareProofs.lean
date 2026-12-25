@@ -17,14 +17,29 @@ def Remains (inputs : List Input) (fate : Fate) (atoms : List Atom) (n : Nat) : 
   n ∈ fate.link.demands atoms ∨ Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]! = true
 
 /-- What becomes of the libraries after section collection. In LLD's order, those that only dead sections need
-go away, and the sections that stay are chosen again. -/
+go away, just as the limits of sections that all went away, and the sections that stay are chosen again. -/
 structure Trimmed (inputs : List Input) (fate last : Fate) (index : HashMap String Nat) (stays : Nat → Bool) : Prop where
   options : last.options = fate.options
   table : last.table = fate.table
-  source : last.link.source = fate.link.source.release stays ∨ last = fate ∧ ∀ n < fate.link.source.libraries.size, stays n = true
+  source : (∃ gone : String → Bool, (∀ n, gone n = true → (Live.Graph.bounds n).isSome = true) ∧ last.link.source = fate.link.source.release stays gone) ∨ last = fate ∧ ∀ n < fate.link.source.libraries.size, stays n = true
   /-- The first choice of sections, which decides. -/
   exact_ : ∃ first, gather fate index = .ok first ∧ ∀ n < fate.link.source.libraries.size,
     stays n = true ↔ (fate.options.gc = true → fate.options.lazy = true → Remains inputs fate first n)
+
+/-- Only limits of sections go away. -/
+theorem Fate.vacant_bounds {fate : Fate} {atoms : List Atom} {n : String} (mem : n ∈ fate.vacant atoms) : (Live.Graph.bounds n).isSome = true := by
+  unfold Fate.vacant at mem
+  split at mem
+  · cases mem
+  · dsimp only at mem
+    split at mem
+    · cases mem
+    · obtain ⟨⟨m,s⟩,at_,rfl⟩ := List.mem_map.mp mem
+      obtain ⟨g,_,eq⟩ := List.mem_filterMap.mp (List.mem_filter.mp at_).1
+      obtain ⟨t,some_,eq⟩ := Option.bind_eq_some_iff.mp eq
+      split at eq
+      · cases eq; simp [some_]
+      · cases eq
 
 theorem trim_exact {inputs : List Input} {fate last : Fate} {index : HashMap String Nat} {atoms : List Atom} (ok : trim inputs fate index = .ok (last,atoms)) :
     gather last index = .ok atoms ∧ ∃ stays, Trimmed inputs fate last index stays := by
@@ -34,10 +49,10 @@ theorem trim_exact {inputs : List Input} {fate last : Fate} {index : HashMap Str
       Remains inputs fate first n := fun n => by
     simp [Remains,Bool.or_eq_true,HashSet.contains_ofList]
   by_cases on : fate.options.gc = true ∧ fate.options.lazy = true
-  · have rel : fate.release inputs first = if (List.range fate.link.source.libraries.size).all (fun n =>
-        (HashSet.ofList (fate.link.demands first)).contains n || Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]!) = true then none else
-        some {fate with link := {fate.link with source := fate.link.source.release fun n =>
-          (HashSet.ofList (fate.link.demands first)).contains n || Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]!}} := by
+  · have rel : fate.release inputs first = if ((HashSet.ofList (fate.vacant first)).isEmpty && (List.range fate.link.source.libraries.size).all (fun n =>
+        (HashSet.ofList (fate.link.demands first)).contains n || Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]!)) = true then none else
+        some {fate with link := {fate.link with source := fate.link.source.release (fun n =>
+          (HashSet.ofList (fate.link.demands first)).contains n || Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]!) (HashSet.ofList (fate.vacant first)).contains}} := by
       unfold Fate.release
       rw [ite_eq_right (by simp [on])]
     rw [rel] at ok
@@ -46,7 +61,7 @@ theorem trim_exact {inputs : List Input} {fate last : Fate} {index : HashMap Str
       split at none_
       · rename_i every
         cases ok
-        refine ⟨one,_,rfl,rfl,.inr ⟨rfl,fun n lt => List.all_eq_true.mp every n (List.mem_range.mpr lt)⟩,_,one,fun n _ => (rule n).trans ?_⟩
+        refine ⟨one,_,rfl,rfl,.inr ⟨rfl,fun n lt => List.all_eq_true.mp (Bool.and_eq_true_iff.mp every).2 n (List.mem_range.mpr lt)⟩,_,one,fun n _ => (rule n).trans ?_⟩
         exact ⟨fun h _ _ => h,fun h => h on.1 on.2⟩
       · cases none_
     · rename_i t some_
@@ -55,7 +70,7 @@ theorem trim_exact {inputs : List Input} {fate last : Fate} {index : HashMap Str
       · cases some_
         obtain ⟨as,two,ok⟩ := bind_ok.mp ok
         cases ok
-        exact ⟨two,_,rfl,rfl,.inl rfl,first,one,fun n _ => (rule n).trans ⟨fun h _ _ => h,fun h => h on.1 on.2⟩⟩
+        exact ⟨two,_,rfl,rfl,.inl ⟨_,fun n h => Fate.vacant_bounds (HashSet.mem_ofList.mp h |> List.contains_iff_mem.mp),rfl⟩,first,one,fun n _ => (rule n).trans ⟨fun h _ _ => h,fun h => h on.1 on.2⟩⟩
   · have rel : fate.release inputs first = none := by
       unfold Fate.release
       rw [ite_eq_left (by rw [Bool.not_eq_true',Bool.and_eq_false_iff]; simp only [Bool.eq_false_iff]; exact Decidable.not_and_iff_not_or_not.mp on)]
@@ -69,7 +84,7 @@ variable {inputs : List Input} {fate last : Fate} {index : HashMap String Nat} {
 /-- The libraries keep their order. -/
 theorem libraries (h : Trimmed inputs fate last index stays) :
     last.link.source.libraries.toList = ((List.range fate.link.source.libraries.size).filter stays).map (fate.link.source.libraries[·]!) := by
-  rcases h.source with eq | ⟨rfl,all⟩
+  rcases h.source with ⟨_,_,eq⟩ | ⟨rfl,all⟩
   · rw [eq]; simp [Resolved.release]
   · rw [List.filter_eq_self.mpr fun n hn => all n (List.mem_range.mp hn)]
     apply List.ext_getElem?
@@ -79,31 +94,37 @@ theorem libraries (h : Trimmed inputs fate last index stays) :
     · simp [lt]
 
 theorem files (h : Trimmed inputs fate last index stays) : last.link.source.files = fate.link.source.files := by
-  rcases h.source with eq | ⟨rfl,_⟩
+  rcases h.source with ⟨_,_,eq⟩ | ⟨rfl,_⟩
   · rw [eq]; rfl
   · rfl
 
-/-- A name keeps its definition unless a library had it. A library that goes away leaves the name undefined. -/
+/-- A name keeps its definition unless a library had it. A library that goes away leaves the name undefined, just as
+a section whose limits it stands for. -/
 theorem globals (h : Trimmed inputs fate last index stays) {k : Nat} {g : Global} (at_ : last.link.source.globals[k]? = some g) :
     ∃ p, fate.link.source.globals[k]? = some p ∧ g = {p with owner := g.owner} ∧
-      (g.owner = p.owner ∨ ∃ n s, p.owner = .shared n s ∧
+      (g.owner = p.owner ∨ (∃ moves, p.owner = .layout moves ∧ g.owner = .undefined ∧ (Live.Graph.bounds p.name).isSome = true) ∨ ∃ n s, p.owner = .shared n s ∧
         ((stays n = false ∧ g.owner = .undefined) ∨ (stays n = true ∧ g.owner = .shared ((List.range n).filter stays).length s))) := by
-  rcases h.source with eq | ⟨rfl,_⟩
+  rcases h.source with ⟨gone,limits,eq⟩ | ⟨rfl,_⟩
   · rw [eq] at at_
     simp only [Resolved.release,Array.getElem?_map,Option.map_eq_some_iff] at at_
     obtain ⟨p,hp,rfl⟩ := at_
     refine ⟨p,hp,?_⟩
     split
     · rename_i n s own
-      refine ⟨rfl,.inr ⟨n,s,own,?_⟩⟩
+      refine ⟨rfl,.inr (.inr ⟨n,s,own,?_⟩)⟩
       cases on : stays n <;> simp
+    · rename_i moves own
+      refine ⟨rfl,?_⟩
+      cases on : gone p.name
+      · exact .inl (by simp [own])
+      · exact .inr (.inl ⟨moves,own,by simp,limits _ on⟩)
     · exact ⟨rfl,.inl rfl⟩
   · exact ⟨g,at_,rfl,.inl rfl⟩
 
 /-- A library that goes away still counts for exports. -/
 theorem outside (h : Trimmed inputs fate last index stays) (lib : SharedFile) :
     lib ∈ last.link.source.libraries ∨ lib ∈ last.link.source.outside ↔ lib ∈ fate.link.source.libraries ∨ lib ∈ fate.link.source.outside := by
-  rcases h.source with eq | ⟨rfl,_⟩
+  rcases h.source with ⟨_,_,eq⟩ | ⟨rfl,_⟩
   · have all : lib ∈ fate.link.source.libraries ↔ ∃ n < fate.link.source.libraries.size, fate.link.source.libraries[n]! = lib := by
       constructor
       · intro mem
