@@ -108,10 +108,12 @@ struct Names<'a> {
 
 impl<'a> Names<'a> {
     fn add(&mut self, name: &'a [u8]) -> u32 {
-        *self.index.entry(name).or_insert_with(|| {
+        let next = self.list.len() as u32;
+        let number = *self.index.entry(name).or_insert(next);
+        if number == next {
             self.list.push(name);
-            self.list.len() as u32 - 1
-        })
+        }
+        number
     }
 }
 
