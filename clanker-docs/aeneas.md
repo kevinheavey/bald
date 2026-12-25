@@ -587,6 +587,8 @@ The suite replaced 379 Kani harnesses:
   - [GotMerge](../verification/aeneas/GotMerge.lean): `got::merge` leaves the table of the GOT with the old demands and those of the file, whichever of
     its three ways it takes. It leaves out only IFUNCs that have a slot of their own. [GotRows](../verification/aeneas/GotRows.lean) says what the table
     holds: one slot for each key, in the order of first use, and `get` finds it.
+    [GotLink](../verification/aeneas/GotLink.lean) says the same for a whole link: `merge_files` enters what every file asks for (`link_merged`), and `get` finds
+    each entry (`Holds.has`). Not covered: `merge_all_global_addresses`, by which threads share the work in very large links.
   - [IfuncPlaces](../verification/aeneas/IfuncPlaces.lean): `add_targets` gives each IFUNC that the files use a slot, and in GNU mode two global names have
     the same slot if their resolvers have one place. [IfuncOrigins](../verification/aeneas/IfuncOrigins.lean) says
     what a place is: the file, section and value of the input symbol that the name stands for through aliases of the linker. So all names of one IFUNC

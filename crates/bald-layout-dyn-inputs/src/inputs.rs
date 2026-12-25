@@ -252,6 +252,15 @@ pub fn collect(
         let tables: Vec<&[bald_got_key::GotEntry]> = per_file_got.iter().map(|scan| scan.got.as_slice()).collect();
         bald_layout_ifunc_aliases::got::merge_all_global_addresses(par, &mut got, &tables, &global_flags)
     };
+    if !merged_got {
+        bald_layout_ifunc_aliases::got::merge_files(
+            &mut got,
+            &per_file_got,
+            (files, resolution, &global_flags, &iplt),
+            (scan_options.arch, lld, pic, gnu_canonical || separate_direct || lld, has_ifuncs),
+            |id| import_flags.contains_key(&id) && import_flags[&id].got(),
+        )?;
+    }
     let mut gnu_relaxed_got: Option<Box<Vec<GlobalId>>> = None;
     let mut narrow_got = false;
     for ((file, mut scan), filtered) in per_file_got.into_iter().enumerate().zip(filtered) {
@@ -287,17 +296,6 @@ pub fn collect(
         has_pc_relative_imports |= scan.has_pc_relative_imports;
         notoc_plt |= scan.notoc_plt;
         toc_base |= scan.toc_base;
-        if merged_got {
-            continue;
-        }
-        bald_layout_ifunc_aliases::got::merge(
-            &mut got,
-            &scan.got,
-            scan.deferred_global_addresses,
-            (files, resolution, &global_flags, &iplt),
-            (scan_options.arch, lld, pic, gnu_canonical || separate_direct || lld, has_ifuncs),
-            |id| import_flags.contains_key(&id) && import_flags[&id].got(),
-        )?;
     }
     got.short_reach = narrow_got;
     if scan_options.arch == bald_elf_types::Arch::M68k && narrow_got {
