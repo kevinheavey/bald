@@ -176,7 +176,7 @@ structure Serves (p : Plan) (a : Atom) (r : Reloc) (rule : Rule) : Prop where
   supplied : p.lacks (p.link.key a.file r.symbol) = false
 
 theorem Grows.dynamic {p q : Plan} (g : p.Grows q) (k : Key) : q.dynamic k = p.dynamic k := by
-  simp only [Plan.dynamic,Plan.place,Plan.shared,Plan.visibility,Plan.open',Plan.kind,Plan.libraryRow,Plan.label,Plan.weak,
+  simp only [Plan.dynamic,Plan.place,Plan.shared,Plan.visibility,Plan.joins,Plan.open',Plan.kind,Plan.libraryRow,Plan.label,Plan.weak,
     g.options,g.link]
 
 theorem Grows.threadLocal {p q : Plan} (g : p.Grows q) (k : Key) : q.threadLocal k = p.threadLocal k := by

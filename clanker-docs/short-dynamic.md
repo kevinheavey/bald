@@ -151,7 +151,8 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
 - **Faults:** 45 kinds of damage are refused, at the placement of the good file. For each clause about the file, at least one damaged file is refused by it alone. The test checks that.
 - **Random bytes:** a program and a library are copied with one byte changed in what the loader reads. Each copy that the description accepts runs like the original, with late and with immediate binding.
 - **LLD's rules:** `part_lazy` judges 900 random commands by LLD's rules, and C++ programs and a library from `g++`. Each file that LLD 23, Bald in LLD mode and the Lean linker make is
-  right, or the test names the reason: a fault or limit in this document, or a missing weak name that the Lean linker leaves to the loader although no library is there.
+  right, or the test names the reason: a fault or limit in this document. `part_missing` compares what the three do with a missing weak name: it is zero in a program that is
+  linked without any library, and otherwise the loader looks for it. The Lean linker doesn't follow LLD's `-pie -z dynamic-undefined-weak` without a library, which leaves the name to the loader.
 - **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 141 of them. The description
   accepts 97 files, has no meaning for the options of 34, and refuses 10 because of the faults of GNU ld below.
 - **Real links, by hand:** the commands of the two surveys in [link_reference_covered.py](../verification/link_reference_covered.py), in C, C++, Rust and Go. With GNU ld, the description accepts 278 of

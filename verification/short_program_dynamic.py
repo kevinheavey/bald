@@ -698,9 +698,28 @@ def beyond_lld(linker, words, reason):
         return "two equal sections that nothing refers to"
     if re.search(rf"the row of ({'|'.join(map(re.escape, names)) or '$'})$", reason):
         return "the visibility of a name of --defsym"
-    if linker == "lean" and "wrong value, not" in reason and not libraries:
-        return "a missing weak name, which the Lean linker leaves to the loader"
     return None
+
+
+def part_missing(test, d, flavors):
+    """By LLD's rules, a missing weak name is zero everywhere in a program that is linked without any library. The loader looks for it if there is one, even if the output doesn't need it."""
+    (d / "maybe.s").write_text(".globl _start\n_start: call maybe@PLT\n mov maybe@GOTPCREL(%rip), %rax\n.weak maybe\n.data\n.quad maybe\n.section .note.GNU-stack\n")
+    (d / "other.s").write_text(".globl other\nother: ret\n.section .note.GNU-stack\n")
+    for name in ("maybe", "other"):
+        run("as", f"{name}.s", "-o", f"{name}.o", cwd=d)
+    run(test.directory / "lld" / "ld", "-shared", "other.o", "-soname", "libother.so", "-o", "libother.so", cwd=d)
+    for kind in ([], ["-pie"], ["-shared"]):
+        for library in ([], ["libother.so"], ["--as-needed", "libother.so"]):
+            for option in ([], ["-z", "dynamic-undefined-weak"], ["-z", "nodynamic-undefined-weak"]):
+                words = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-z", "notext", *kind, *option, "maybe.o", *library]
+                # Here LLD leaves the name to the loader. The Lean linker doesn't have this option of LLD.
+                if kind == ["-pie"] and not library and "dynamic-undefined-weak" in option:
+                    continue
+                asked = {}
+                for k in flavors:
+                    run(test.directory / k / "ld", *flavors[k], *words, "-o", f"maybe.{k}", cwd=d)
+                    asked[k] = " maybe" in run("readelf", "-rW", f"maybe.{k}", cwd=d).stdout
+                assert set(asked.values()) == {bool(kind == ["-shared"] or library) and "nodynamic-undefined-weak" not in option}, (words, asked)
 
 
 def part_lazy(test, d):
@@ -740,6 +759,7 @@ def part_lazy(test, d):
         print(" ", dict(Counter(pool.map(one, range(900)))))
     for why, n in known.items():
         print(f"  refused {n} times: {why}")
+    part_missing(test, d, flavors)
     # Compiler drivers name libgcc_s and libc twice, and the first one behind --as-needed.
     for name, command in (("lazy-cxx", ["g++", "main.o"]), ("lazy-old", ["g++", "-no-pie", "-Wl,--as-needed", "main.o", "-lm"]), ("lazy-lib", ["g++", "-shared", "-fPIC", "shared.o"])):
         if name == "lazy-lib":
