@@ -164,6 +164,7 @@ theorem records_spec {d : SystemLink.Contribution} {rs : Array SystemLink.Frames
           simp only [Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at h
           exact ⟨t,mt,h⟩
       · rename_i no
+        obtain ⟨_,_,step⟩ := CoreLink.bind_ok.mp step
         cases step
         refine ⟨_,rfl,fun r' mr' a e => ?_⟩
         rcases List.mem_append.mp mr' with mr' | mr'
