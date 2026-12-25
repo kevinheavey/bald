@@ -178,6 +178,35 @@ fn classify(
     }
 }
 
+/// Without a hinter there is no slot for hints, so `zip` with them would stop at once.
+fn unhinted_chunks(
+    par: &bald_par::Par,
+    inputs: Inputs<'_>,
+    per: usize,
+    classes: &mut [SectionClass],
+    parts: &mut [Result<Summary>],
+) {
+    par.chunks_mut(classes, per)
+        .zip(par.iter_mut(parts))
+        .enumerate()
+        .for_each(|(chunk, (classes, part))| *part = classify_range(inputs, chunk * per, classes, &mut []));
+}
+
+fn hinted_chunks(
+    par: &bald_par::Par,
+    inputs: Inputs<'_>,
+    per: usize,
+    classes: &mut [SectionClass],
+    hints: &mut [u32],
+    parts: &mut [Result<Summary>],
+) {
+    par.chunks_mut(classes, per)
+        .zip(par.chunks_mut(hints, per))
+        .zip(par.iter_mut(parts))
+        .enumerate()
+        .for_each(|(chunk, ((classes, hints), part))| *part = classify_range(inputs, chunk * per, classes, hints));
+}
+
 /// Classify `per` sections at a time in parallel.
 fn classify_chunks(
     par: &bald_par::Par,
@@ -186,15 +215,13 @@ fn classify_chunks(
     classes: &mut [SectionClass],
     hints: &mut [u32],
 ) -> Result<Summary> {
-    let mut hint_chunks = hints.chunks_mut(per);
-    let jobs: Vec<_> =
-        classes.chunks_mut(per).map(|classes| (classes, hint_chunks.next().unwrap_or(&mut []))).collect();
-    let parts: Vec<Result<Summary>> = {
-        par.into_iter(jobs)
-            .enumerate()
-            .map(|(chunk, (classes, hints))| classify_range(inputs, chunk * per, classes, hints))
-            .collect()
-    };
+    let mut parts = Vec::new();
+    parts.resize_with(classes.len().div_ceil(per), || Ok(Summary::default()));
+    if hints.is_empty() {
+        unhinted_chunks(par, inputs, per, classes, &mut parts);
+    } else {
+        hinted_chunks(par, inputs, per, classes, hints, &mut parts);
+    }
     let mut summary = Summary::default();
     for part in parts {
         let part = part?;

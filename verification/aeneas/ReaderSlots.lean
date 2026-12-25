@@ -62,6 +62,15 @@ theorem not_loaded {x : Shdr} {i m : Std.U64} (flag : bald_elf_types.SHF_ALLOC =
   cases same masked
   exact no (by simpa [Loaded] using loaded)
 
+theorem vec_next {T : Type} {it it' : alloc.vec.into_iter.IntoIter T} {o} (h : alloc.vec.into_iter.IteratorIntoIter.next it = ok (o,it')) :
+    o = none ∨ ∃ x, o = some x ∧ it.val = x :: it'.val := by
+  unfold alloc.vec.into_iter.IteratorIntoIter.next at h
+  split at h
+  · cases same h; exact .inl rfl
+  · rename_i x xs is
+    cases same h
+    exact .inr ⟨x,rfl,is.trans (by simp)⟩
+
 omit [Foreign σ] [Calls σ] in
 theorem push_is {T : Type} {v w : alloc.vec.Vec T} {x} (put : alloc.vec.Vec.push v x = ok w) : w.val = v.val ++ [x] := by
   unfold alloc.vec.Vec.push at put
