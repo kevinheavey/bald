@@ -1472,8 +1472,8 @@ files, also through library scripts such as glibc's `libm.a`. `CommandComplete.a
 The stream is finished when Bald's own driver keeps `CommandClaim.Driver`, which the claims assume. `CommandComplete.settings_claim` says the same about the
 options of all kinds of x86-64 output (`Settings.Claim`).
 
-Two sessions share what is left. **90a** has `Opens` and `parse_options`.
-**90b** has the other options of `LinkReferenceOptions`.
+Two sessions shared the stream. Nobody works on `Opens` and `parse_options` now: what is left there is to remove the assumptions about the driver
+that [stream 10](#stream-10-rust-equivalence) lists for command lines. **90b** has the other options of `LinkReferenceOptions`.
 
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so

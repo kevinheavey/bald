@@ -3702,6 +3702,7 @@ do for a covered line.
   All of this is about a driver that keeps `Driver`: the parser's first state, the search for libraries and the reader of scripts. [CommandDriver](../verification/aeneas/CommandDriver.lean)
   shows that there is one (`driver_possible`). That Bald's own search and reader keep it is assumed. Until 2026-12-25 nothing could keep it, because it promised a search
   for files larger than the address space, and the theorems said nothing.
+  [CommandApplied](../verification/aeneas/CommandApplied.lean) applies `claim` and `arguments_claim` to one real command, `ld -static -o out c.o lib.a`.
 - [CommandAsked](../verification/aeneas/CommandAsked.lean): the same for the options of every kind of x86-64 output. `asked` turns the state of the
   parser into the [settings](claim-stages.md#arguments) of the claim for system links, and `options_claim` shows that they are those of the Lean linker for all
   commands of `Handled` and a `Driver`. `options_whole` gives `Settings.Claim` if `Handled` holds for all of them. [CommandWitness](../verification/aeneas/CommandWitness.lean) has a command for which all hypotheses hold. `agrees` goes from the relation `Carries` to the 43 conditions, and
