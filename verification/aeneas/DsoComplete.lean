@@ -356,11 +356,12 @@ theorem defs_read (host : Host σ) (defined_ : DefinedLayouts σ) {d : Slice Std
 
 /-- The reference reads a definition only if its version has a name. -/
 theorem version_known {b : ByteArray} {defs needs : List (Nat × String)} {versions : Option Section} {i : Nat} {z}
-    (run : SharedFile.symbolAt .x86 b f defs needs versions i = .ok z) (own : f.symbols[i]!.binding ≠ 0) (there : f.symbols[i]!.sect ≠ 0) {raw : Nat}
+    (run : SharedFile.symbolAt .x86 b f defs needs versions i = .ok z) (own : f.symbols[i]!.binding ≠ 0) (there : f.symbols[i]!.sect ≠ 0)
+    (open_ : ¬ (f.symbols[i]!.other % 4 = 1 ∨ f.symbols[i]!.other % 4 = 2)) {raw : Nat}
     (is : (versions.map fun v => Machine.read .x86 b (v.start+2*i) 2).getD 1 = raw) (big : 1 < raw % 0x8000) : (defs.lookup (raw % 0x8000)).isSome = true := by
   unfold SharedFile.symbolAt at run
   dsimp only at run
-  rw [is,ite_eq_right (by simp [own])] at run
+  rw [is,ite_eq_right (by simp [own]),ite_eq_right (by simpa using fun _ => not_or.mp open_)] at run
   rw [ite_eq_right (by simp; intro _; omega)] at run
   obtain ⟨_,known,_⟩ := CoreLink.bind_ok.mp run
   have known := CoreLink.require_ok.mp known
@@ -459,7 +460,7 @@ theorem good_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts σ
       | succ n => rw [List.range'_succ,List.tail_cons,List.mem_range'_1]; omega
     obtain ⟨z,run⟩ := each j at_j
     have binding : f.symbols[j]!.binding = tb.syms.val[j].st_info.val / 16 := by unfold Relr.Elf.Objects.Symbol.binding; rw [row.info]
-    refine ⟨?_,fun n hn own there big => ?_,fun n hn own none_ big => ?_⟩
+    refine ⟨?_,fun n hn own there open_ big => ?_,fun n hn own none_ big => ?_⟩
     · obtain ⟨name_,named_,_⟩ := theirs.rows j (by rw [← theirs.count,size]; exact inside)
       have cell_ := found.rows.row j tb.syms.val[j] (List.getElem?_eq_getElem inside)
       have fits := found.rows.fits
@@ -482,7 +483,7 @@ theorem good_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts σ
       · have : (field l.data.val u.sh_offset.val u.sh_size.val).length ≤ 0 := by rw [none_]; simp [field]
         exact absurd far (by show ¬ _ < (field l.data.val u.sh_offset.val u.sh_size.val).length; omega)
     · obtain ⟨v,isV,n_⟩ := index j n hn
-      have := version_known run (by rw [binding]; exact own) (by rw [row.sect]; exact fun h => there (UScalar.eq_of_val_eq h)) (raw := n.val)
+      have := version_known run (by rw [binding]; exact own) (by rw [row.sect]; exact fun h => there (UScalar.eq_of_val_eq h)) (by rw [row.other]; exact open_) (raw := n.val)
         (by rw [reader]; dsimp only; rw [isV]; exact n_.symm) big
       obtain ⟨s1,s2⟩ := defs_same (n.val % 32768)
       rw [s1] at this
