@@ -4,7 +4,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_codeview_types::{FIRST, cstring_end, record_iter, u16_at, u32_at};
 use bald_coff::CoffObject;
-use bald_coff_types::Symbol;
+use bald_coff_types::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_STATIC, Symbol};
 use bald_pdb_model::TypeImport;
 use rustc_hash::FxHashMap;
 
@@ -141,20 +141,20 @@ fn original(obj: &CoffObject<'_>, copy: &Symbol) -> Option<usize> {
 
 // Full generation includes C2's fallback for /Gy-. Module headers in
 // the generated COFF are in input order, independent of the IPDB's sort.
-pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8]) -> Result<Vec<Vec<usize>>> {
+// C2 does not say the module of unused static data with a name that several
+// have (harfbuzz). Type numbers need the module, so the PDB omits the `unknown`.
+pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut Vec<usize>) -> Result<Vec<Vec<usize>>> {
     let mut units = Vec::new();
     let mut extra = Vec::new();
     let mut i = 0;
     while i < obj.sections.len() {
         let name = obj.section_name_at(i);
         ensure!(!super::is_types(name), "unpaired LTCG type stream");
-        if name == super::SYMBOLS {
-            if let Some(range) = header(obj, i) {
-                i = range.end - 1;
-                units.push(range.collect::<Vec<_>>());
-            } else {
-                extra.push(i);
-            }
+        if let Some(range) = header(obj, i) {
+            i = range.end - 1;
+            units.push(range.collect::<Vec<_>>());
+        } else if name == super::SYMBOLS {
+            extra.push(i);
         }
         i += 1;
     }
@@ -176,6 +176,11 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8]) -> Result<Vec<V
                 && let Some(original) = original(obj, symbol)
             {
                 index = u32_at(sections, 4 * original)? as usize;
+            }
+            let data = obj.sections[target - 1].characteristics & IMAGE_SCN_MEM_EXECUTE == 0;
+            if index == 0 && data && symbol.storage_class == IMAGE_SYM_CLASS_STATIC {
+                unknown.push(section);
+                continue;
             }
             ensure!(
                 index != 0 && index <= units.len(),
