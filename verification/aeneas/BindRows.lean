@@ -6,6 +6,7 @@ the command, the reference in the order of loading. File by file, both have the 
 open Aeneas Aeneas.Std Result
 namespace bald_resolve_walk
 open LinkResolve (Defn unmasked ordinaryDefs requests)
+open LinkResolve.Visit (winnerOf)
 open LinkReference.Selector (rows)
 variable {σ : Type} [Foreign σ]
 
@@ -176,17 +177,27 @@ structure SameName (inputs : Inputs (σ := σ)) (on : Contents) (nm : Nat) (held
 def visitedAt (inputs : Inputs (σ := σ)) (on : Contents) (nm : Nat) (slots : List Nat) (n : Nat) : List (Visit σ) :=
   if n ∈ slots then visited inputs on nm (slots.idxOf n) else []
 
+/-- The definitions of the reference without those in more sections, which only Bald leaves out. -/
+def rest (i : LinkResolve.Input) (more : List Nat) : List Defn := (unmasked i).filter fun d => !more.contains d.sectionId
+
+private theorem apart (xs : List Defn) (a b : List Nat) : (xs.filter fun d => !(a ++ b).contains d.sectionId) =
+    (xs.filter fun d => !a.contains d.sectionId).filter fun d => !b.contains d.sectionId := by
+  rw [List.filter_filter]
+  refine List.filter_congr fun d _ => ?_
+  simp only [List.contains_eq_mem,List.mem_append,Bool.decide_or,Bool.not_or]
+  exact Bool.and_comm _ _
+
 open LinkObjects in
-/-- Both linkers have the same definitions of a name, unless the command defines it itself. -/
+/-- Both linkers have the same definitions of a name, unless the command defines it itself. Bald can leave out more sections. -/
 theorem SameName.lists {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List Part} {xs}
     (static : LinkReference.Targets.Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {k : Nat} (public_ : external k = true)
     (free : ∀ a ∈ opt.definitions, key a.name.bytes ≠ k) {inputs : Inputs (σ := σ)} {on : Contents} {nm : Nat} {slots : List Nat} {note : Option Nat}
-    {row : Visit σ → Defn} (h : SameName inputs on nm (reg ++ arc) k (LinkResolve.discarded i) slots note row)
+    {row : Visit σ → Defn} {more : List Nat} (h : SameName inputs on nm (reg ++ arc) k (LinkResolve.discarded i ++ more) slots note row)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔ n ∈ slots ∨ note = some n)
     (single : ((LinkResolve.select i).map LinkResolve.Object.fileSlot).Nodup) :
     ∃ files : List Nat, (LinkResolve.select i).map LinkResolve.Object.fileSlot = none :: files.map some ∧
       ∀ turn : Visit σ → Nat, (files.flatMap (visitedAt inputs on nm slots)).Pairwise (fun a b => turn a < turn b) →
-        Lists turn row (symbolsOf inputs on (places on inputs.files.val.length) nm) (unmasked i) k := by
+        Lists turn row (symbolsOf inputs on (places on inputs.files.val.length) nm) (rest i more) k := by
   obtain ⟨files,order,good,all⟩ := LinkReference.Targets.name_rows static ok public_
   have order' : (LinkResolve.select i).map LinkResolve.Object.fileSlot = none :: (files.map Prod.fst).map some := by
     rw [order,List.map_map]; rfl
@@ -203,16 +214,21 @@ theorem SameName.lists {reg arc : List ByteArray} {opt : LinkOptions} {mode : Re
     simpa using this
   have perm : (files.map Prod.fst).Perm (slots ++ note.toList) := (List.perm_ext_iff_of_nodup nodup h.once).mpr members
   refine FileByFile.lists (slots := slots) (files := files.map Prod.fst) (visits := visitedAt inputs on nm slots)
-    (defs := reads (reg ++ arc) k (LinkResolve.discarded i)) ⟨?_,?_,⟨_,perm,?_⟩,nodup,?_,h.common,h.size,h.value,fun o m => by rw [Defn.weak,h.binding o m]⟩ turns
+    (defs := reads (reg ++ arc) k (LinkResolve.discarded i ++ more)) ⟨?_,?_,⟨_,perm,?_⟩,nodup,?_,h.common,h.size,h.value,fun o m => by rw [Defn.weak,h.binding o m]⟩ turns
   · rw [by_file,← h.length,by_slot (List.nodup_append.mp h.once).1]; rfl
-  · rw [all,List.filter_eq_nil_iff.mpr,List.nil_append,List.filter_flatMap,List.flatMap_map]
+  · have parts : (rest i more).filter (fun d => d.key == k) =
+        ((unmasked i).filter fun d => d.key == k).filter fun d => !more.contains d.sectionId := by
+      rw [rest,List.filter_filter,List.filter_filter]
+      exact List.filter_congr fun d _ => Bool.and_comm _ _
+    rw [parts,all,List.filter_append,← apart,List.filter_eq_nil_iff.mpr,List.nil_append,List.filter_flatMap,List.flatMap_map]
     · refine List.flatMap_congr fun x m => ?_
       obtain ⟨at_,read⟩ := good x m
       simp only [reads,at_,read]
     · intro d m
+      obtain ⟨m,named⟩ := List.mem_filter.mp m
       obtain ⟨a,here,rfl⟩ := List.mem_map.mp m
       have : (Assignment.defn a).key = key a.name.bytes := rfl
-      simp [this,free a here]
+      simp [this,free a here] at named
   · intro n m
     have : n ∉ slots := fun m' => (List.nodup_append.mp h.once).2.2 n m' n m rfl
     simp [visitedAt,this]
@@ -234,15 +250,15 @@ open LinkObjects in
 theorem SameName.has {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List Part} {xs}
     (static : LinkReference.Targets.Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {k : Nat} (public_ : external k = true)
     {inputs : Inputs (σ := σ)} {on : Contents} {nm : Nat} {slots : List Nat} {note : Option Nat}
-    {row : Visit σ → Defn} (h : SameName inputs on nm (reg ++ arc) k (LinkResolve.discarded i) slots note row)
+    {row : Visit σ → Defn} {more : List Nat} (h : SameName inputs on nm (reg ++ arc) k (LinkResolve.discarded i ++ more) slots note row)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔ n ∈ slots ∨ note = some n) {o : Visit σ}
-    (mem : o ∈ symbolsOf inputs on (places on inputs.files.val.length) nm) (live : o.live = true) : row o ∈ unmasked i ∧ (row o).key = k := by
+    (mem : o ∈ symbolsOf inputs on (places on inputs.files.val.length) nm) (live : o.live = true) : row o ∈ rest i more ∧ (row o).key = k := by
   obtain ⟨files,order,good,all⟩ := LinkReference.Targets.name_rows static ok public_
   rw [by_file,List.mem_flatMap] at mem
   obtain ⟨a,small,mem⟩ := mem
   have lt : a < slots.length := h.length ▸ List.mem_range.mp small
   obtain ⟨b,f,g,symbol,new,visit,held,read,same_,seen⟩ := h.file a _ (List.getElem?_eq_getElem lt)
-  have there : row o ∈ (named slots[a] g k).filter fun d => !(LinkResolve.discarded i).contains d.sectionId := by
+  have there : row o ∈ (named slots[a] g k).filter fun d => !(LinkResolve.discarded i ++ more).contains d.sectionId := by
     rw [same_.rows,← seen]
     exact List.mem_map_of_mem (List.mem_filter.mpr ⟨mem,live⟩)
   have here := (selected slots[a]).mpr (.inl (List.getElem_mem lt))
@@ -254,12 +270,15 @@ theorem SameName.has {reg arc : List ByteArray} {opt : LinkOptions} {mode : Read
   obtain ⟨at_,read'⟩ := good x mx
   obtain rfl := Option.some.inj (at_.symm.trans held)
   obtain rfl := Except.ok.inj (read'.symm.trans read)
+  rw [apart] at there
+  obtain ⟨there,left⟩ := List.mem_filter.mp there
   have : row o ∈ (unmasked i).filter fun d => d.key == k := by
     rw [all]
     refine List.mem_append_right _ ?_
     obtain ⟨m,kept⟩ := List.mem_filter.mp there
     exact List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨x,mx,m⟩,kept⟩
-  simpa using List.mem_filter.mp this
+  obtain ⟨m,key⟩ := List.mem_filter.mp this
+  exact ⟨List.mem_filter.mpr ⟨m,left⟩,by simpa using key⟩
 
 #print axioms SameName.has
 
@@ -321,13 +340,13 @@ strong ones. Then Bald reports the name. -/
 theorem SameName.exact {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List Part} {xs}
     (static : LinkReference.Targets.Static mode) (ok_ : decodeWith reg arc opt mode = .ok (i,ps,xs)) {k : Nat} (public_ : external k = true)
     (free : ∀ a ∈ opt.definitions, key a.name.bytes ≠ k) {inputs : Inputs (σ := σ)} {on : Contents} {nm : Nat} {slots : List Nat} {note : Option Nat}
-    {row : Visit σ → Defn} (h : SameName inputs on nm (reg ++ arc) k (LinkResolve.discarded i) slots note row)
+    {row : Visit σ → Defn} {more : List Nat} (h : SameName inputs on nm (reg ++ arc) k (LinkResolve.discarded i ++ more) slots note row)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔ n ∈ slots ∨ note = some n)
     (single : ((LinkResolve.select i).map LinkResolve.Object.fileSlot).Nodup) (few : inputs.files.val.length ≤ 2^32)
     (rising : ∀ a, (visited inputs on nm a).Pairwise fun p o => numberOf p < numberOf o)
     (follows : ∀ files : List Nat, (LinkResolve.select i).map LinkResolve.Object.fileSlot = none :: files.map some → Follows inputs on nm files slots)
     (powers : ∀ o ∈ symbolsOf inputs on (places on inputs.files.val.length) nm, o.tentative = true → ∃ k < 64, o.sym.st_value.val = 2^k) :
-    ∃ turn, Named inputs (symbolsOf inputs on (places on inputs.files.val.length) nm) i turn row k := by
+    ∃ turn, Named inputs (symbolsOf inputs on (places on inputs.files.val.length) nm) (rest i more) turn row k := by
   obtain ⟨files,order,lists⟩ := h.lists static ok_ public_ free selected single
   have once : files.Nodup := by
     rw [order,List.nodup_cons] at single; exact List.Nodup.of_map _ single.2

@@ -124,7 +124,7 @@ theorem Files.winners (h : Files τ inputs on held lost_ slots note infos after 
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out)
     {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs}
     (static : LinkReference.Targets.Static mode) (decoded : decodeWith reg arc opt mode = .ok (i,ps,xs))
-    (files : held = reg ++ arc) (dropped : lost_ = LinkResolve.discarded i)
+    (files : held = reg ++ arc) {more : List Nat} (dropped : lost_ = LinkResolve.discarded i ++ more)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔ n ∈ slots ∨ note = some n)
     (single : ((LinkResolve.select i).map LinkResolve.Object.fileSlot).Nodup)
     (follows : ∀ files : List Nat, (LinkResolve.select i).map LinkResolve.Object.fileSlot = none :: files.map some → ∀ nm, Follows inputs on nm files slots)
@@ -132,11 +132,11 @@ theorem Files.winners (h : Files τ inputs on held lost_ slots note infos after 
     ∃ ids, Heard hears r ids out.2.2.2 ∧ ∀ p ∈ places on inputs.files.val.length, ∀ n, spelling infos on p = n → n ≠ [] →
       (∀ a ∈ opt.definitions, a.name.bytes ≠ n) →
       (nameAt on p ∈ ids ↔ inputs.policy.allow_multiple_def = false ∧
-        2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) (key n))).length) ∧
-      (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) (key n))).length →
+        2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (rest i more)) (key n))).length) ∧
+      (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (rest i more)) (key n))).length →
         ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
-          Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i) (key n) c
-            (LinkPlan.oracle i (key n))) := by
+          Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (rest i more) (key n) c
+            (LinkResolve.Visit.winnerOf (rest i more) (key n))) := by
   subst files dropped
   obtain ⟨ids,heard,all⟩ := Objects.winner (τ := τ) laws steady plain h.few inv empty ran static decoded selected single follows
   refine ⟨ids,heard,fun p here n is full free => ?_⟩
@@ -154,7 +154,7 @@ names that the walk needs (`Plain`). -/
 theorem Files.plain (h : Files τ inputs on held lost_ slots note infos after symbols) (occurs : Occurs inputs on infos route sh)
     {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs}
     (static : LinkReference.Targets.Static mode) (decoded : decodeWith reg arc opt mode = .ok (i,ps,xs))
-    (files : held = reg ++ arc) (dropped : lost_ = LinkResolve.discarded i)
+    (files : held = reg ++ arc) {more : List Nat} (dropped : lost_ = LinkResolve.discarded i ++ more)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔ n ∈ slots ∨ note = some n)
     (ranked : opt.ranked i = true) (flavor : inputs.policy.lld_duplicates = true → opt.flavor = some .lld)
     (single : inputs.policy.allow_multiple_def = false) (full : ∀ p ∈ places on inputs.files.val.length, spelling infos on p ≠ []) :
@@ -181,7 +181,7 @@ theorem Files.plain (h : Files τ inputs on held lost_ slots note infos after sy
     exact ⟨weak.1.1,weak.2⟩
   obtain ⟨mo,ko⟩ := has m live.1
   obtain ⟨mp,kp⟩ := has m' live'.1
-  have := LinkOptions.ranked_exact.mp ranked (flavor l) _ mo _ mp (ko.trans kp.symm) ((name_.binding o m).trans live.2)
+  have := LinkOptions.ranked_exact.mp ranked (flavor l) _ (List.mem_filter.mp mo).1 _ (List.mem_filter.mp mp).1 (ko.trans kp.symm) ((name_.binding o m).trans live.2)
   rw [LinkResolve.Defn.weak,name_.binding p m',live'.2] at this
   cases this
 
