@@ -136,6 +136,10 @@ theorem gather_kept {files : Files} {k : Nat} (cs : List Command) {s t : ScriptS
   cases c with
   | dir => cases one; exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
   | «include» n =>
+    dsimp only at one
+    split at one
+    · obtain ⟨_,no,_⟩ := bound_run one
+      cases no
     obtain ⟨p,_,one⟩ := bound_run one
     obtain ⟨text,_,one⟩ := bound_run one
     split at one
@@ -161,6 +165,9 @@ theorem kept {files : Files} {k : Nat} {s t : ScriptSource.State} {flags : Flags
   | none => cases h; exact Kept.refl _
   | some src =>
   dsimp only at h
+  split at h
+  · obtain ⟨_,no,_⟩ := bound_run h
+    cases no
   split at h
   swap
   · cases h
@@ -251,6 +258,9 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
   rw [text] at a
   cases a
   dsimp only at h
+  split at h
+  · obtain ⟨_,no,_⟩ := bound_run h
+    cases no
   cases e : libraryWords src with
   | none => rw [e] at h; cases h
   | some ts =>

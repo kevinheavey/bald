@@ -164,6 +164,9 @@ def scriptPath [Disk m] (s : State) (script name : String) (quoted static : Bool
 def libraryWords (text : String) : Option (List LibraryScript.Token) :=
   LibraryScript.tokens text.utf8ByteSize 0 text.toUTF8.data.toList
 
+/-- The most scripts of a link. A few files could name each other many times. -/
+def scriptFiles : Nat := 1000
+
 /-- Read the commands of a library script and of the files that it includes. GNU ld reads all of them before it opens
 the files that they name. The directory of SEARCH_DIR counts from there on, also for the next INCLUDE. With `-nostdlib` it
 does not count. GNU ld does not look for an INCLUDE next to the script. -/
@@ -173,6 +176,7 @@ def gather [Disk m] : Nat → State → List LibraryScript.Command → m (State 
     match c with
     | .dir path => return ({s with dirs := s.dirs ++ if s.closed then [] else [rooted s.sysroot path]},out)
     | .include name => do
+      if scriptFiles ≤ s.scripts.size then Disk.fail s!"too many scripts: {name}"
       let path ← locate (fun _ => pure true) s.dirs name false
       let some tokens := libraryWords (← Disk.text path) | Disk.fail s!"unsupported syntax in script {path}"
       let some cs := LibraryScript.commands tokens.length tokens | Disk.fail s!"unsupported command in script {path}"
@@ -187,6 +191,7 @@ def resolve [Disk m] : Nat → State → Flags → String → m (State × List A
   | fuel+1,init,flags,path => do
     let some text ← libraryScript path | return (init,[.file path flags])
     let bad := fun {α : Type} (what : String) => (Disk.fail s!"{what} in library script {path}" : m α)
+    if scriptFiles ≤ init.scripts.size then bad "too many files"
     let some tokens := libraryWords text | bad "unsupported syntax"
     let some commands := LibraryScript.commands tokens.length tokens | bad "unsupported command"
     let (start,commands) ← gather 64 {init with scripts := init.scripts.push path} commands

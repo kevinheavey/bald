@@ -3411,14 +3411,17 @@ do for a covered line.
   the objects between `--start-lib` and `--end-lib` into an archive before it edits them (`StaticLink.gathered`), so a command that
   it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
 - `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld.
-  `bald-input-library-script` calls it for a script and the files of each `INCLUDE`, and `parse_with_memory_and_dirs` sends all others to the general parser. The reference reads a library script
+  `bald_library_script::gather` calls it for a script and the files of each `INCLUDE`, and `parse_with_memory_and_dirs` sends all others to the general parser. The reference reads a library script
   with a small grammar of its own ([LinkReferenceLibraryScript](../verification/LinkReferenceLibraryScript.lean)) and refuses what GNU ld reads in
   odd ways, such as `a.o,b.o` (one name) or a name that starts with a digit (GNU ld drops the digit). `ScriptLists.read_run` shows that Bald reads
   each script for x86-64 that the reference reads, with the same commands in the same order: `INPUT`, `GROUP`, `OUTPUT_FORMAT`, `OUTPUT_ARCH`, `TARGET`,
   `SEARCH_DIR`, `INCLUDE` and an `ASSERT` of a number other than zero.
   [ScriptWords](../verification/aeneas/ScriptWords.lean) has the words, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) says which files
   `ScriptSource.resolve` opens for them. GNU ld reads a script with all files of `INCLUDE` before it opens the files that they name.
-  [ScriptGather](../verification/aeneas/ScriptGather.lean) shows that Bald comes to the same commands and directories then (`gathers`, `told`).
+  [ScriptGather](../verification/aeneas/ScriptGather.lean) says what the reference reads (`Gathers`), and
+  [ScriptWalk](../verification/aeneas/ScriptWalk.lean) that `gather` gives Bald's reader the same commands and directories in the same order
+  (`gather_run`), if the reader keeps one part and finds one file as `Keeps` says. `gather` leaves scripts with more than 1000 files or more
+  than 64 inside each other to the general parser. The reference refuses a link with more than 1000 scripts, so the claim does not depend on what Bald does beyond its limits.
   The Rust test `library_scripts` compares `bald-input-library-script`
   with the general parser on 400,000 texts, and the driver test compares random scripts with GNU ld and Bald.
 - [ScriptRanks](../verification/aeneas/ScriptRanks.lean) in the shared entry `input-rank`: `EntryRanks::next` gives the names in a script their

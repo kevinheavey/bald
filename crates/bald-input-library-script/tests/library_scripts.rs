@@ -5,6 +5,7 @@ fn load(name: &std::path::Path) -> bald_error_core::Result<Vec<u8>> {
     Ok(match name.to_str() {
         Some("a.ld") => b"GROUP(in.o) SEARCH_DIR(in) INPUT(in2.o)".to_vec(),
         Some("b c.ld") => b"INCLUDE a.ld GROUP(b.o)INCLUDE \"a.ld\";".to_vec(),
+        Some("deep.ld") => b"INCLUDE deep.ld".to_vec(),
         Some("bad.ld") => b"INPUT(".to_vec(),
         _ => return Err(bald_error_core::mark(bald_error_core::ErrorKind::Environment, anyhow::anyhow!("no file"))),
     })
@@ -49,6 +50,14 @@ fn glibc_scripts_are_read_without_the_general_parser() {
     ] {
         assert!(compare(text), "{}", String::from_utf8_lossy(text));
     }
+}
+
+#[test]
+fn deep_and_long_scripts_are_left_to_the_general_parser() {
+    let read = |text: &[u8]| parse(text, Some(&load), None).map(|script| script.inputs.len());
+    assert_eq!(read(b"INCLUDE deep.ld"), None);
+    assert_eq!(read(&b"INCLUDE a.ld ".repeat(1000)), Some(2000));
+    assert_eq!(read(&b"INCLUDE a.ld ".repeat(1001)), None);
 }
 
 #[test]

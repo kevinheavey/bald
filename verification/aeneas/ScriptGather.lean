@@ -1,10 +1,9 @@
 import ScriptResolve
 
 /-! The commands of a library script and of the scripts that it includes. The reference reads all of them before it
-opens the files that they name, and so does Bald: `bald-input-library-script` calls the shipped
-`bald_library_script::read` for each of these scripts. -/
+opens the files that they name. `ScriptWalk` shows that Bald does the same. -/
 open Aeneas Aeneas.Std Result
-open bald_library_script
+open bald_library_script hiding gather
 open LinkReference.ScriptSource LinkReference ScriptLists ScriptWords
 open LinkReference.LibraryScript (Token Name Command commands)
 open CoreLink (Files Snapshot Disk)
@@ -16,25 +15,6 @@ namespace ScriptGather
 /-- The file at this path holds this text. -/
 def Holds (files : Files) (p : String) (text : Slice Std.U8) : Prop := ∃ b, files.read p = some b ∧ raw text.val = b.data.toList
 
-/-- Whether a part of a script says something about other parts: the next INCLUDE looks in the directory of a SEARCH_DIR. -/
-def steers : Shown → Bool
-  | .dir _ | .include _ => true
-  | _ => false
-
-/-- Bald's reader goes through the parts of a script in order. `more` holds the directories that scripts added behind
-`start`. It adds each SEARCH_DIR to them, unless the command has `-nostdlib`. For an INCLUDE it reads the first file with
-this name in the working directory and the directories so far, and puts its parts in this place. The rest is `out`. -/
-inductive Told (files : Files) (base : String) (closed : Bool) (start : List String) : List String → List Shown → List String → List Shown → Prop
-  | nil {more} : Told files base closed start more [] more []
-  | dir {more p xs after out} : Told files base closed start (more ++ if closed then [] else [rooted base p]) xs after out →
-      Told files base closed start more (.dir (some p) :: xs) after out
-  | «include» {more n q text items xs mid after inner out} :
-      (locate (fun _ => pure true) (start ++ more) n false : Snapshot _).run files = .ok q → Holds files q text →
-      bald_library_script.read text = ok (some items) → Told files base closed start more (items.val.map (view text)) mid inner →
-      Told files base closed start mid xs after out → Told files base closed start more (.include (some n) :: xs) after (inner ++ out)
-  | other {more x xs after out} : steers x = false → Told files base closed start more xs after out →
-      Told files base closed start more (x :: xs) after (x :: out)
-
 variable {files : Files} {base : String} {closed : Bool} {start : List String}
 
 theorem Holds.unique {p : String} {t u : Slice Std.U8} (a : Holds files p t) (b : Holds files p u) : t = u := by
@@ -42,41 +22,6 @@ theorem Holds.unique {p : String} {t u : Slice Std.U8} (a : Holds files p t) (b 
   obtain ⟨y,read',bytes'⟩ := b
   cases read.symm.trans read'
   exact Slice.eq_iff _ _ |>.mpr (raw_injective (bytes.trans bytes'.symm))
-
-/-- The reader has no choice. -/
-theorem Told.unique {more a b : List String} {xs out out' : List Shown} (h : Told files base closed start more xs a out)
-    (k : Told files base closed start more xs b out') : a = b ∧ out = out' := by
-  induction h generalizing b out' with
-  | nil => cases k; exact ⟨rfl,rfl⟩
-  | dir _ ih =>
-    cases k with
-    | dir k => exact ih k
-    | other no => cases no
-  | «include» found holds run _ _ ih ih' =>
-    cases k with
-    | other no => cases no
-    | «include» found' holds' run' inner rest =>
-      cases found.symm.trans found'
-      cases holds.unique holds'
-      have e := run.symm.trans run'
-      simp only [ok.injEq,Option.some.injEq] at e
-      subst e
-      obtain ⟨rfl,rfl⟩ := ih inner
-      obtain ⟨rfl,rfl⟩ := ih' rest
-      exact ⟨rfl,rfl⟩
-  | other yes _ ih =>
-    cases k with
-    | dir => cases yes
-    | «include» => cases yes
-    | other _ k => obtain ⟨rfl,rfl⟩ := ih k; exact ⟨rfl,rfl⟩
-
-theorem Told.append {more mid after : List String} {xs ys out out' : List Shown} (h : Told files base closed start more xs mid out)
-    (k : Told files base closed start mid ys after out') : Told files base closed start more (xs ++ ys) after (out ++ out') := by
-  induction h with
-  | nil => exact k
-  | dir _ ih => exact .dir (ih k)
-  | «include» found holds run inner _ _ ih => rw [List.append_assoc]; exact .include found holds run inner (ih k)
-  | other no _ ih => exact .other no (ih k)
 
 /-! ## The bytes of a script -/
 
@@ -109,33 +54,31 @@ theorem source_run {src : String} (small : src.utf8ByteSize ≤ Usize.max) {ts :
 
 /-! ## The reference does the same -/
 
-/-- No SEARCH_DIR and no INCLUDE. -/
-def flat (c : Command) : Prop := ∀ x ∈ saying c, steers x = false
+/-- No SEARCH_DIR and no INCLUDE: the next INCLUDE looks in the directory of a SEARCH_DIR. -/
+def flat (c : Command) : Prop := match c with
+  | .dir _ | .include _ => False
+  | _ => True
 
-theorem told_flat {more : List String} {c : Command} (h : flat c) : Told files base closed start more (saying c) more (saying c) := by
-  unfold flat at h
-  generalize saying c = xs at h
-  induction xs with
-  | nil => exact .nil
-  | cons x xs ih => exact .other (h x (by simp)) (ih fun y m => h y (by simp [m]))
-
-/-- What the reference reads. -/
-inductive Gathers (files : Files) (base : String) (closed : Bool) (start : List String) : List String → List Command → List String → List Command → Prop
-  | nil {more} : Gathers files base closed start more [] more []
-  | dir {more p cs after out} : Gathers files base closed start (more ++ if closed then [] else [rooted base p]) cs after out →
-      Gathers files base closed start more (.dir p :: cs) after out
-  | «include» {more n q src ts inner cs mid after x y} :
+/-- What the reference reads. `d` bounds the depth of the scripts inside each other, and `n` is their number. -/
+inductive Gathers (files : Files) (base : String) (closed : Bool) (start : List String) : Nat → Nat → List String → List Command → List String → List Command → Prop
+  | nil {d more} : Gathers files base closed start d 0 more [] more []
+  | dir {d n more p cs after out} : Gathers files base closed start d n (more ++ if closed then [] else [rooted base p]) cs after out →
+      Gathers files base closed start d n more (.dir p :: cs) after out
+  | «include» {d i j more n q src ts inner cs mid after x y} :
       (locate (fun _ => pure true) (start ++ more) n false : Snapshot _).run files = .ok q → (Disk.text q : Snapshot _).run files = .ok src →
-      libraryWords src = some ts → commands ts.length ts = some inner → Gathers files base closed start more inner mid x →
-      Gathers files base closed start mid cs after y → Gathers files base closed start more (.include n :: cs) after (x ++ y)
-  | other {more c cs after out} : flat c → Gathers files base closed start more cs after out → Gathers files base closed start more (c :: cs) after (c :: out)
+      libraryWords src = some ts → commands ts.length ts = some inner → Gathers files base closed start d i more inner mid x →
+      Gathers files base closed start (d+1) j mid cs after y → Gathers files base closed start (d+1) (1+i+j) more (.include n :: cs) after (x ++ y)
+  | other {d n more c cs after out} : flat c → Gathers files base closed start d n more cs after out →
+      Gathers files base closed start d n more (c :: cs) after (c :: out)
 
-theorem Gathers.append {more mid after : List String} {xs ys out out' : List Command} (h : Gathers files base closed start more xs mid out)
-    (k : Gathers files base closed start mid ys after out') : Gathers files base closed start more (xs ++ ys) after (out ++ out') := by
+theorem Gathers.append {d i j : Nat} {more mid after : List String} {xs ys out out' : List Command} (h : Gathers files base closed start d i more xs mid out)
+    (k : Gathers files base closed start d j mid ys after out') : Gathers files base closed start d (i+j) more (xs ++ ys) after (out ++ out') := by
   induction h with
-  | nil => exact k
+  | nil => simpa using k
   | dir _ ih => exact .dir (ih k)
-  | «include» found text words_ commands_ inner _ _ ih => rw [List.append_assoc]; exact .include found text words_ commands_ inner (ih k)
+  | «include» found text words_ commands_ inner _ _ ih =>
+    rw [List.append_assoc,Nat.add_assoc]
+    exact .include found text words_ commands_ inner (ih k)
   | other no _ ih => exact .other no (ih k)
 
 /-- The state searches these directories. -/
@@ -146,34 +89,42 @@ structure Stands (base : String) (closed : Bool) (dirs : List String) (s : Scrip
 
 theorem gathers {k : Nat} (cs : List Command) {s t : ScriptSource.State} {out : List Command} {more : List String}
     (stands : Stands base closed (start ++ more) s) (h : (gather k s cs : Snapshot _).run files = .ok (t,out)) :
-    ∃ after, Stands base closed (start ++ after) t ∧ Gathers files base closed start more cs after out := by
+    ∃ after n, Stands base closed (start ++ after) t ∧ t.scripts.size = s.scripts.size + n ∧ (n = 0 ∨ t.scripts.size ≤ scriptFiles) ∧
+      Gathers files base closed start k n more cs after out := by
   induction k generalizing cs s t out more with
   | zero => cases h
   | succ k deep =>
   have go (cs : List Command) (f : ScriptSource.State × List Command → Command → Snapshot (ScriptSource.State × List Command))
       (step : ∀ st c r (more : List String), Stands base closed (start ++ more) st.1 → (f st c).run files = .ok r →
-        ∃ new mid, r.2 = st.2 ++ new ∧ Stands base closed (start ++ mid) r.1 ∧ Gathers files base closed start more [c] mid new)
+        ∃ new mid n, r.2 = st.2 ++ new ∧ Stands base closed (start ++ mid) r.1 ∧ r.1.scripts.size = st.1.scripts.size + n ∧
+          (n = 0 ∨ r.1.scripts.size ≤ scriptFiles) ∧ Gathers files base closed start (k+1) n more [c] mid new)
       {st r : ScriptSource.State × List Command} {more : List String} (stands : Stands base closed (start ++ more) st.1)
       (h : (cs.foldlM f st : Snapshot _).run files = .ok r) :
-      ∃ new after, r.2 = st.2 ++ new ∧ Stands base closed (start ++ after) r.1 ∧ Gathers files base closed start more cs after new := by
+      ∃ new after n, r.2 = st.2 ++ new ∧ Stands base closed (start ++ after) r.1 ∧ r.1.scripts.size = st.1.scripts.size + n ∧
+        (n = 0 ∨ r.1.scripts.size ≤ scriptFiles) ∧ Gathers files base closed start (k+1) n more cs after new := by
     clear * - step stands h
     induction cs generalizing st more with
-    | nil => cases h; exact ⟨[],more,by simp,stands,.nil⟩
+    | nil => cases h; exact ⟨[],more,0,by simp,stands,rfl,.inl rfl,.nil⟩
     | cons c cs ih =>
       rw [List.foldlM_cons] at h
       obtain ⟨m,one,rest⟩ := bound_run h
-      obtain ⟨x,mid,e,stands,first⟩ := step _ _ _ _ stands one
-      obtain ⟨y,after,e',stands,more_⟩ := ih stands rest
-      exact ⟨x ++ y,after,by rw [e',e,List.append_assoc],stands,first.append more_⟩
+      obtain ⟨x,mid,i,e,stands,size,few,first⟩ := step _ _ _ _ stands one
+      obtain ⟨y,after,j,e',stands,size',few',more_⟩ := ih stands rest
+      exact ⟨x ++ y,after,i+j,by rw [e',e,List.append_assoc],stands,by omega,by omega,first.append more_⟩
   unfold gather at h
-  obtain ⟨new,after,e,stands,all⟩ := go cs _ (by
+  obtain ⟨new,after,n,e,stands,size,few,all⟩ := go cs _ (by
     rintro ⟨s,acc⟩ c r more stands one
     dsimp only at stands one
     cases c with
     | dir p =>
       cases one
-      exact ⟨[],_,by simp,⟨by simp only [stands.dirs,stands.root,stands.shut]; rw [List.append_assoc],stands.root,stands.shut⟩,.dir .nil⟩
+      exact ⟨[],_,0,by simp,⟨by simp only [stands.dirs,stands.root,stands.shut]; rw [List.append_assoc],stands.root,stands.shut⟩,rfl,.inl rfl,.dir .nil⟩
     | «include» n =>
+      dsimp only at one
+      split at one
+      · obtain ⟨_,no,_⟩ := bound_run one
+        cases no
+      rename_i few
       obtain ⟨q,found,one⟩ := bound_run one
       obtain ⟨src,text,one⟩ := bound_run one
       split at one
@@ -186,42 +137,33 @@ theorem gathers {k : Nat} (cs : List Command) {s t : ScriptSource.State} {out : 
       rename_i inner commands_
       obtain ⟨⟨m,x⟩,ran,one⟩ := bound_run one
       cases one
-      obtain ⟨mid,stands',all⟩ := deep inner (s := {s with scripts := s.scripts.push q}) ⟨stands.dirs,stands.root,stands.shut⟩ ran
-      exact ⟨x,mid,rfl,stands',by simpa using Gathers.include (stands.dirs ▸ found) text words_ commands_ all .nil⟩
-    | files g ns => cases one; exact ⟨[_],more,rfl,stands,.other (by unfold flat; cases g <;> simp [saying,numbered,steers]) .nil⟩
-    | _ => cases one; exact ⟨[_],more,rfl,stands,.other (by simp [flat,saying,steers]) .nil⟩) stands h
+      obtain ⟨mid,i,stands',size,bound,all⟩ := deep inner (s := {s with scripts := s.scripts.push q}) ⟨stands.dirs,stands.root,stands.shut⟩ ran
+      simp only [Array.size_push] at size
+      exact ⟨x,mid,1+i+0,rfl,stands',by dsimp only; omega,by dsimp only; omega,by simpa using Gathers.include (stands.dirs ▸ found) text words_ commands_ all .nil⟩
+    | _ => cases one; exact ⟨[_],more,0,rfl,stands,rfl,.inl rfl,.other trivial .nil⟩) stands h
   obtain rfl : out = new := by simpa using e
-  exact ⟨after,stands,all⟩
+  exact ⟨after,n,stands,size,few,all⟩
 
-/-- **All commands of a script.** Bald comes to the same directories, and finds the same commands in the same order. -/
-theorem told (small : ∀ p b, files.read p = some b → b.size ≤ Usize.max) {more after : List String} {cs out : List Command}
-    (h : Gathers files base closed start more cs after out) (all : ∀ c ∈ out, known c = true) :
-    Told files base closed start more (cs.flatMap saying) after (out.flatMap saying) ∧ (∀ c ∈ cs, known c = true) ∧ ∀ c ∈ out, flat c := by
+/-- The text of a file. -/
+theorem text_read {q src : String} (text : (Disk.text q : Snapshot _).run files = .ok src) : files.read q = some src.toByteArray := by
+  obtain ⟨b,read,text⟩ := bound_run text
+  have read := read_run read
+  unfold String.fromUTF8? at text
+  split at text
+  · rename_i e
+    split at e
+    · cases e; cases text; exact read
+    · cases e
+  · cases text
+
+/-- Bald knows the commands that were read too, and what was read has no SEARCH_DIR and no INCLUDE. -/
+theorem Gathers.all_known {d n : Nat} {more after : List String} {cs out : List Command} (h : Gathers files base closed start d n more cs after out)
+    (all : ∀ c ∈ out, known c = true) : ∀ c ∈ cs, known c = true := by
   induction h with
-  | nil => exact ⟨.nil,by simp,by simp⟩
-  | dir _ ih =>
-    obtain ⟨t,k,f⟩ := ih all
-    exact ⟨.dir t,List.forall_mem_cons.mpr ⟨rfl,k⟩,f⟩
-  | @«include» _ _ q src _ _ _ _ _ _ _ found text words_ commands_ _ _ ih ih' =>
-    obtain ⟨t,k,f⟩ := ih fun c m => all c (by simp [m])
-    obtain ⟨t',k',f'⟩ := ih' fun c m => all c (by simp [m])
-    obtain ⟨b,read,text⟩ := bound_run text
-    have read := read_run read
-    have same : src.toByteArray = b := by
-      unfold String.fromUTF8? at text
-      split at text
-      · rename_i e
-        split at e
-        · cases e; cases text; rfl
-        · cases e
-      · cases text
-    obtain ⟨slice,items,bytes,run,views⟩ := source_run (by have := small q b read; rw [← same] at this; exact this) words_ commands_ k
-    refine ⟨?_,List.forall_mem_cons.mpr ⟨rfl,k'⟩,fun c m => (List.mem_append.mp m).elim (f c) (f' c)⟩
-    rw [List.flatMap_append]
-    exact .include found ⟨b,read,by rw [bytes,same]⟩ run (by rw [views]; exact t) t'
-  | other no _ ih =>
-    obtain ⟨t,k,f⟩ := ih fun c m => all c (by simp [m])
-    exact ⟨(told_flat no).append t,List.forall_mem_cons.mpr ⟨all _ (by simp),k⟩,List.forall_mem_cons.mpr ⟨no,f⟩⟩
+  | nil => simp
+  | dir _ ih => exact List.forall_mem_cons.mpr ⟨rfl,ih all⟩
+  | «include» _ _ _ _ _ _ _ ih => exact List.forall_mem_cons.mpr ⟨rfl,ih fun c m => all c (by simp [m])⟩
+  | other _ _ ih => exact List.forall_mem_cons.mpr ⟨all _ (by simp),ih fun c m => all c (by simp [m])⟩
 
 /-! ## The numbers of the groups -/
 
@@ -259,6 +201,7 @@ theorem marks_same (j : Nat) (cs : List Command) : marks j (cs.flatMap saying) =
     | _ => exact ih j
 
 #print axioms gathers
-#print axioms told
+#print axioms text_read
+#print axioms Gathers.all_known
 #print axioms marks_same
 end ScriptGather

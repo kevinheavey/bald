@@ -66,6 +66,75 @@ pub fn read(text: &[u8]) -> Option<Vec<Item>> {
     Some(items)
 }
 
+/// Files inside each other. The general parser reports deeper ones.
+const DEPTH: usize = 64;
+
+/// The files of a whole script. Each can hold several more, so a few files could name each other many times.
+const FILES: usize = 1000;
+
+/// What takes the parts of a script and of the files that it includes.
+pub trait Gather {
+    /// The name of an INCLUDE.
+    type Source;
+    /// Take a part of `text`, the file of this INCLUDE.
+    fn take(&mut self, source: Option<&Self::Source>, text: &[u8], item: Item) -> Option<()>;
+    /// Read the file with this name.
+    fn include(&mut self, text: &[u8], name: Word) -> Option<(Vec<u8>, Self::Source)>;
+}
+
+/// Give `to` the parts of a script in order. Those of a file stand where its INCLUDE does.
+/// None if one of the texts has other commands, or if there are too many files.
+pub fn gather<G: Gather>(to: &mut G, text: &[u8]) -> Option<()> {
+    let items = read(text)?;
+    gather_from(to, None, text, &items, 0, DEPTH, FILES)?;
+    Some(())
+}
+
+/// Give `to` the parts from `at` on. Files can be `depth` deep. Returns how many of the `files` are left.
+/// Each call reads a file, so `FILES` bounds the stack.
+fn gather_from<G: Gather>(
+    to: &mut G,
+    source: Option<&G::Source>,
+    text: &[u8],
+    items: &[Item],
+    at: usize,
+    depth: usize,
+    files: usize,
+) -> Option<usize> {
+    let at = take_until_include(to, source, text, items, at)?;
+    if at >= items.len() {
+        return Some(files);
+    }
+    let item = items[at];
+    #[expect(clippy::wildcard_enum_match_arm, reason = "`take_until_include` stops at nothing else")]
+    let name = match item {
+        Item::Include(name) => name,
+        _ => return None,
+    };
+    if depth == 0 || files == 0 {
+        return None;
+    }
+    let (inner, from) = to.include(text, name)?;
+    let parts = read(&inner)?;
+    let files = gather_from(to, Some(&from), &inner, &parts, 0, depth - 1, files - 1)?;
+    gather_from(to, source, text, items, at + 1, depth, files)
+}
+
+/// Give `to` the parts from `at` to the next INCLUDE, and return where that is.
+fn take_until_include<G: Gather>(
+    to: &mut G,
+    source: Option<&G::Source>,
+    text: &[u8],
+    items: &[Item],
+    mut at: usize,
+) -> Option<usize> {
+    while at < items.len() && !matches!(items[at], Item::Include(_)) {
+        to.take(source, text, items[at])?;
+        at += 1;
+    }
+    Some(at)
+}
+
 /// Read one of the other commands, and return the position after it.
 fn other(text: &[u8], words: &[Word], at: usize, items: &mut Vec<Item>) -> Option<usize> {
     if is(text, words, at, b"OUTPUT_FORMAT") {

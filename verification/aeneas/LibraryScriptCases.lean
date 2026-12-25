@@ -37,4 +37,20 @@ def ScriptDir := items (toStr "SEARCH_DIR(\"1x\") INPUT(b.o)")
 def ScriptInclude := items (toStr "TARGET(elf64-x86-64) INCLUDE \"a b\"; OUTPUT_ARCH(i386:x86-64)")
 def ScriptAssert := items (toStr "ASSERT(0, \"no\") INPUT(b.o)")
 
+/-- Keeps the parts, and finds the same script for each INCLUDE. -/
+def keeper : Gather (List String) Unit where
+  take out _ script item := ok (some (),out ++ [shown script item])
+  «include» out _ _ :=
+    let inner : Std.Str := toStr "INPUT(in.o)"
+    ok (some (alloc.vec.Vec.from inner.val inner.property,()),out)
+
+/-- The parts of the script and of those that it includes. -/
+def parts (script : Std.Str) : Option (Option (List String)) :=
+  match (gather keeper [] script).match with
+  | .ok (r,out) => some (r.map fun _ => out)
+  | _ => none
+
+def GatherOrder := parts (toStr "INCLUDE x INPUT(b.o)")
+def GatherFiles := parts (toStr "INPUT(b.o) INCLUDE x")
+
 end LibraryScriptCases

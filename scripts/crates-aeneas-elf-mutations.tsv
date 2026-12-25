@@ -116,6 +116,8 @@ ScriptFormat	library-script	src/lib.rs	Some((big, little)), at + 7	Some((little,
 ScriptDir	library-script	src/lib.rs	if first == b'"' || (first	if first == b'0' || (first	some (some ["dir 1x", "file b.o false false false"])	some none	ScriptLists	other_run
 ScriptInclude	library-script	src/lib.rs	Item::Include(path_at(	Item::Dir(path_at(	some (some ["target", "include a b", "arch"])	some (some ["target", "dir a b", "arch"])	ScriptLists	other_run
 ScriptAssert	library-script	src/lib.rs	text[word.start] == b'0' ||	text[word.start] == b'1' ||	some none	some (some ["file b.o false false false"])	ScriptLists	other_run
+GatherOrder	library-script	src/lib.rs	items, at + 1, depth, files)	items, at, depth, files)	some (some ["file in.o false false false", "file b.o false false false"])	some none	ScriptWalk	gather_run
+GatherFiles	library-script	src/lib.rs	depth == 0 || files == 0	depth == 0 || files > 0	some (some ["file b.o false false false", "file in.o false false false"])	some none	ScriptWalk	gather_run
 TargetPad	library-target	src/lib.rs	.checked_add(size % 2)	.checked_add(0)	some false	some true	LibraryMember	member_run
 TargetQuote	library-target	src/lib.rs	if said == 2 && !fits(&text[at + 1..end], format, alias) {	if said == 1 && !fits(&text[at + 1..end], format, alias) {	some false	some true	LibraryFormats	formats_exact
 TargetSecond	library-target	src/lib.rs	if said == 2 && !fits(word, format, alias) {	if said == 1 && !fits(word, format, alias) {	some false	some true	LibraryFormats	formats_exact

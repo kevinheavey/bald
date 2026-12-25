@@ -3,7 +3,7 @@ import CommandInputs
 import CommandLookup
 import LibraryReference
 import ScriptPlaces
-import ScriptGather
+import ScriptWalk
 import BaldStageNames
 
 /-! The files that one input of a command stands for: a file, or the files that a library script and the scripts among
@@ -13,7 +13,7 @@ open Aeneas Aeneas.Std Result
 open bald_args
 open ScriptLists (view Shown)
 open ScriptResolve (Same Kept lists)
-open ScriptGather (Told Holds Stands marks number)
+open ScriptGather (Holds Stands marks number)
 open LinkReference LinkReference.Command LinkReference.ScriptSource CommandWords CommandInputs
 open CoreLink (Files Snapshot Disk)
 open LinkObjects (ResultOf)
@@ -70,6 +70,13 @@ variable {files : Files} {dirs : List String}
 /-- A path has at most 4096 bytes on Linux, and the file is not larger than the memory. -/
 def Fits (files : Files) : Prop := ∀ p b, files.read p = some b → p.utf8ByteSize ≤ 4096 ∧ b.size ≤ Usize.max
 
+/-- What Bald's reader of library scripts gives `bald_library_script::gather`. -/
+structure Scripts (files : Files) (base : String) (closed : Bool) (start : List String) : Type 1 where
+  {G N : Type}
+  reader : bald_library_script.Gather G N
+  state : G → List String × List ScriptLists.Shown
+  keeps : ScriptWalk.Keeps files base closed start reader state
+
 /-- Bald's search in a whole command. Scripts can add directories (`more`) behind those of the command (`start`). -/
 structure Searches (files : Files) : Type 1 where
   /-- The directory in place of `/`, or nothing. -/
@@ -78,6 +85,7 @@ structure Searches (files : Files) : Type 1 where
   closed : Bool
   start : List String
   of : ∀ more, Search files (start ++ more)
+  scripts : Scripts files base closed start
 
 /-- Bald's search for `-ln` returns this path. -/
 def Search.Finds (S : Search files dirs) (n : String) (static : Bool) (path : String) : Prop :=
@@ -332,25 +340,27 @@ def Member (S : Searches files) (more : List String) (static : Bool) (p : String
 /-- The file is a script with this text. -/
 def Script (files : Files) (p text : String) : Prop := (libraryScript p : Snapshot _).run files = .ok (some text)
 
-/-- Bald's small reader finds these parts in the script `p`. -/
-structure Reader (files : Files) (p : String) (text : Slice Std.U8) (items : alloc.vec.Vec bald_library_script.Item) : Prop where
+/-- `bald_library_script::gather` leads Bald's reader from the directories `more` of scripts to these directories and parts. -/
+def Searches.Walks (S : Searches files) (more : List String) (text : Slice Std.U8) (mid : List String) (out : List ScriptLists.Shown) : Prop :=
+  ∀ g, S.scripts.state g = (more,[]) → ∃ g', bald_library_script.gather S.scripts.reader g text = ok (some (),g') ∧ S.scripts.state g' = (mid,out)
+
+/-- The text of the script `p`. -/
+structure Reader (files : Files) (p : String) (text : Slice Std.U8) : Prop where
   path : ∃ path : Slice Std.U8, LibraryReference.Bytes path p
   script : ∃ src, Script files p src
   bytes : Holds files p text
-  run : bald_library_script.read text = ok (some items)
 
 /-- Bald opens these files for the path `p`, with at most `k` scripts inside each other. It first reads all of a script with the files
 of INCLUDE, and then opens the files that the script names. The directories of the scripts among them count for the next names. -/
 def At (S : Searches files) (static : Bool) : Nat → List String → String → Got → List String → Prop
   | 0,_,_,_,_ => False
   | k+1,more,p,g,after => (∃ b, files.read p = some b ∧ (∀ t, ¬ Script files p t) ∧ g = .file ⟨p,b⟩ ∧ after = more) ∨
-      ∃ text items mid out gs, Reader files p text items ∧
-        Told files S.base S.closed S.start more (items.val.map (view text)) mid out ∧
+      ∃ text mid out gs, Reader files p text ∧ S.Walks more text mid out ∧
         Chain (fun more (m : Option LibraryScript.Name × Nat) g after => ∃ n q, m.1 = some n ∧ Member S more static p n q ∧ At S static k more q g after)
           mid (marks 0 out) gs after ∧
         g = .script p ((marks 0 out).map (·.2)) gs
 
-/-- Bald opens these files for an input. It reads the names in a script with `bald_library_script::read`. -/
+/-- Bald opens these files for an input. It reads the names in a script with `bald_library_script::gather`. -/
 def Opened (S : Searches files) (more : List String) (i : bald_args_common.Input) (g : Got) (after : List String) : Prop :=
   ∃ p k, Picked S more i p ∧ At S i.link_static k more p g after
 
@@ -510,16 +520,19 @@ theorem At.unique {S : Searches files} {static : Bool} {j k : Nat} {more a b : L
   cases k with
   | zero => exact y.elim
   | succ k =>
-  rcases x with ⟨c,read,binary,rfl,rfl⟩ | ⟨text,items,mid,out,gs,r,told,members,rfl⟩ <;>
-    rcases y with ⟨c',read',binary',rfl,rfl⟩ | ⟨text',items',mid',out',gs',r',told',members',rfl⟩
+  rcases x with ⟨c,read,binary,rfl,rfl⟩ | ⟨text,mid,out,gs,r,walks,members,rfl⟩ <;>
+    rcases y with ⟨c',read',binary',rfl,rfl⟩ | ⟨text',mid',out',gs',r',walks',members',rfl⟩
   · cases read.symm.trans read'; exact ⟨rfl,rfl⟩
   · obtain ⟨_,s⟩ := r'.script; exact (binary _ s).elim
   · obtain ⟨_,s⟩ := r.script; exact (binary' _ s).elim
   · obtain rfl := r.bytes.unique r'.bytes
-    have e := r.run.symm.trans r'.run
-    simp only [ok.injEq,Option.some.injEq] at e
+    obtain ⟨g,has⟩ := S.scripts.keeps.fresh more
+    obtain ⟨g₁,run,has₁⟩ := walks g has
+    obtain ⟨g₂,run',has₂⟩ := walks' g has
+    have e := run.symm.trans run'
+    simp only [ok.injEq,Prod.mk.injEq,true_and] at e
     subst e
-    obtain ⟨rfl,rfl⟩ := told.unique told'
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj (has₁.symm.trans has₂)
     obtain ⟨rfl,rfl⟩ := members.unique members' (by
       rintro more m g h a b ⟨n,q,e,x,o⟩ ⟨n',q',e',x',o'⟩
       cases e.symm.trans e'
@@ -867,8 +880,8 @@ theorem lists_some {k : Nat} {ts : List LibraryScript.Token} {cs : List LibraryS
       | _ => exact ih more d m
 
 /-- That holds for the files of INCLUDE too. -/
-theorem gathers_some {base : String} {closed : Bool} {start more after : List String} {cs out : List LibraryScript.Command}
-    (h : ScriptGather.Gathers files base closed start more cs after out) (all : ∀ c ∈ lists cs, c.2 ≠ []) : ∀ c ∈ lists out, c.2 ≠ [] := by
+theorem gathers_some {d n : Nat} {base : String} {closed : Bool} {start more after : List String} {cs out : List LibraryScript.Command}
+    (h : ScriptGather.Gathers files base closed start d n more cs after out) (all : ∀ c ∈ lists cs, c.2 ≠ []) : ∀ c ∈ lists out, c.2 ≠ [] := by
   induction h with
   | nil => exact all
   | dir _ ih => exact ih all
@@ -876,7 +889,7 @@ theorem gathers_some {base : String} {closed : Bool} {start more after : List St
     intro c m
     rw [show lists (_ ++ _) = _ from List.filterMap_append,List.mem_append] at m
     exact m.elim (ih (lists_some commands_) c) (ih' all c)
-  | @other _ c cs _ out _ _ ih =>
+  | @other _ _ _ c cs _ out _ _ ih =>
     intro d m
     have split_ (xs : List LibraryScript.Command) : lists (c::xs) = lists [c] ++ lists xs := by
       rw [← List.singleton_append]; exact List.filterMap_append
@@ -910,16 +923,19 @@ theorem right (fits : Fits files) (S : Searches files) (k : Nat) : Right S k := 
     obtain ⟨short,small⟩ := fits p b read
     obtain ⟨ts,cs,m,out,words_,commands_,gathered,knowns,opened⟩ := ScriptResolve.resolved h u.wanted script
     have kept_ : Kept s m := Kept.trans (t := {s with scripts := s.scripts.push p}) ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩ (ScriptResolve.gather_kept cs gathered)
-    obtain ⟨mid,stands,gathers⟩ := ScriptGather.gathers (start := S.start) (more := more) cs (s := {s with scripts := s.scripts.push p})
+    obtain ⟨mid,n,stands,size_,few,gathers⟩ := ScriptGather.gathers (start := S.start) (more := more) cs (s := {s with scripts := s.scripts.push p})
       ⟨u.stands.dirs,u.stands.root,u.stands.shut⟩ gathered
-    obtain ⟨told,known_,_⟩ := ScriptGather.told (fun p b h => (fits p b h).2) gathers knowns
+    have known_ := gathers.all_known knowns
     obtain ⟨text,items,bytes,run,views⟩ := ScriptGather.source_run (by rw [← same_text] at small; exact small) words_ commands_ known_
-    have reader : Reader files p text items :=
-      ⟨(ScriptGather.text_bytes (n := p) (by scalar_tac)).imp fun _ h => h,⟨src,script⟩,⟨b,read,by rw [bytes,same_text]⟩,run⟩
+    have walks : S.Walks more text mid (out.flatMap ScriptLists.saying) := fun g has =>
+      ScriptWalk.gather_run S.scripts.keeps (fun p b h => (fits p b h).2) gathers
+        (by unfold scriptFiles at few; omega) knowns run views has
+    have reader : Reader files p text :=
+      ⟨(ScriptGather.text_bytes (n := p) (by scalar_tac)).imp fun _ h => h,⟨src,script⟩,⟨b,read,by rw [bytes,same_text]⟩⟩
     obtain ⟨same,gs,after,u',has,entered⟩ := opened_entered fits S deep (lists out) (gathers_some gathers (lists_some commands_)) 0
       (⟨stands,kept_.2.2.2.2.1.trans u.wanted⟩ : Usually S mid m) opened
     have numbers := ScriptGather.marks_same 0 out
-    refine ⟨kept_.trans same,_,after,u',.inr ⟨text,items,mid,_,gs,reader,by rw [views]; exact told,?_,rfl⟩,?_⟩
+    refine ⟨kept_.trans same,_,after,u',.inr ⟨text,mid,_,gs,reader,walks,?_,rfl⟩,?_⟩
     · rw [numbers]
       exact has.map _ fun more n g after ⟨q,member,o⟩ => ⟨n.1,q,rfl,member,o⟩
     · rw [Got.trees,Got.found,treesOf_eq,foundOf_eq,numbers,List.map_map]

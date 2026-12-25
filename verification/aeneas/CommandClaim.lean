@@ -27,6 +27,8 @@ structure Driver (σ : Type) [bald_args.Foreign σ] where
   search : ∀ files (base : String) (named own system : List String), List.Forall₂ (SysrootMarker.Placed base) named own →
     (system = [] ∨ ∃ a, bald_input_selection.x86_64_dirs = ok a ∧ List.Forall₂ LibraryReference.Bytes a.val system) →
     ∀ more dirs, LibraryDirs.Listed own (system.map (base ++ ·)) more dirs → Search files dirs
+  /-- Its reader of library scripts, for a command with the directories `start`. -/
+  scripts : ∀ files base closed start, Scripts files base closed start
 
 /-- The usual directories, unless the command has `-nostdlib`. -/
 def usual (b : CommandOptions.Bald σ) : List String :=
@@ -66,6 +68,7 @@ def Driver.look (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (ow
   base := root b
   closed := b.common.information.no_standard_libraries
   start := own.map (rooted (root b)) ++ (usual b).map (root b ++ ·)
+  scripts := d.scripts files _ _ _
   of more := d.search files (root b) own _ _ (by
     rw [List.forall₂_map_right_iff]
     exact List.forall₂_same.mpr fun p _ => SysrootMarker.placed _ p) (by
