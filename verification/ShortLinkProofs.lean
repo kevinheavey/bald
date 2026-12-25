@@ -8,8 +8,10 @@ open SystemLink (View Key Place Resolved Choosing Linkage Global Options)
 open SystemLink.Meaning
 open Relr
 
+variable [Tag]
 variable {x : Inputs} {ch : Choosing} {es : List SystemLink.Entered}
 
+omit [Tag] in
 /-- Without LLD's rules for libraries, no library goes away. -/
 theorem trim_plain {inputs : List SystemLink.Input} {fate last : SystemLink.Fate} {index : HashMap String Nat} {atoms : List SystemLink.Atom} (order : fate.options.lazy = false)
     (ok : SystemLink.trim inputs fate index = .ok (last,atoms)) : last = fate := by
@@ -23,10 +25,11 @@ theorem trim_plain {inputs : List SystemLink.Input} {fate last : SystemLink.Fate
   cases ok
   rfl
 
-/-- The options and names of a plan are those of the files that the link chose. -/
-theorem prepare_plain {o : Options} {inputs : List SystemLink.Input} {y : SystemLink.Image} (ok : SystemLink.prepare o inputs = .ok y)
-    (order : ∀ fate index, SystemLink.settleNames o inputs = .ok (fate,index) → fate.options.lazy = false) :
-    ∃ fate index, SystemLink.settleNames o inputs = .ok (fate,index) ∧ y.plan.options = fate.options ∧ y.plan.link = fate.link := by
+omit [Tag] in
+/-- The options, names and sections of a plan are those of the two stages that decide what the program is. -/
+theorem prepare_plain {o : Options} {inputs : List SystemLink.Input} {y : SystemLink.Image} (ok : SystemLink.prepare o inputs = .ok y) :
+    ∃ fate index last atoms, SystemLink.settleNames o inputs = .ok (fate,index) ∧ SystemLink.trim inputs fate index = .ok (last,atoms) ∧
+      y.plan.options = last.options ∧ y.plan.link = last.link ∧ y.plan.atoms = atoms.toArray := by
   unfold SystemLink.prepare at ok
   obtain ⟨⟨fate,index⟩,one,ok⟩ := CoreLink.bind_ok.mp ok
   obtain ⟨⟨last,atoms⟩,two,ok⟩ := CoreLink.bind_ok.mp ok
@@ -41,11 +44,11 @@ theorem prepare_plain {o : Options} {inputs : List SystemLink.Input} {y : System
       · cases ok; rfl
     · cases ok; rfl
   subst same
-  cases trim_plain (order _ _ one) two
-  obtain ⟨a,b,_⟩ := SystemLink.Plan.scan_same three
+  obtain ⟨a,b,d⟩ := SystemLink.Plan.scan_same three
   rw [SystemLink.Image.build_plan four]
-  exact ⟨_,_,one,a,b⟩
+  exact ⟨_,_,_,_,one,two,a,b,d⟩
 
+omit [Tag] in
 /-- Each section knows its number in its file, also one with COMMON storage. -/
 theorem sections_index {r : Resolved} (files : r.files.size = x.size) (same : ∀ i < x.size, SameObject x[i]! r.files[i]!) (f n : Nat)
     (alloc : ((Linkage.allocate r).files[f]!.sections[n]!).alloc = true) : ((Linkage.allocate r).files[f]!.sections[n]!).index = n := by
@@ -106,6 +109,7 @@ theorem lost_same (like : Like x es) {base : CoreLink.Summary SystemLink.Claim} 
     rw [← Array.getElem!_toList,eq,getElem!_def,List.getElem?_map,at_]
     rfl
 
+omit [Tag] in
 /-- COMMON storage is for variables of some alignment. -/
 theorem common_data {c : Case} (titled : c.titled = true) (small : x.size ≤ c.link.source.files.size) (same : ∀ f < x.size, SameObject x[f]! c.link.source.files[f]!) :
     ∀ p < x.size, ∀ j < x[p]!.symbols.size, x[p]!.symbols[j]!.bind ≠ 0 → x[p]!.symbols[j]!.common = true → x[p]!.symbols[j]!.kind = 1 ∧ x[p]!.symbols[j]!.value ≠ 0 := by
@@ -133,6 +137,7 @@ theorem common_data {c : Case} (titled : c.titled = true) (small : x.size ≤ c.
   rw [← k,← value]
   exact this
 
+omit [Tag] in
 theorem allocate_index (r : Resolved) : (Linkage.allocate r).index = r.index := by
   unfold Linkage.allocate
   simp only [Id.run_bind]
@@ -158,19 +163,20 @@ structure Passed (p : Selection) (b : ByteArray) (extra : List SystemLink.Meanin
 
 /-- **The detailed description of a linked program implies the short one**: for any inputs, from the choice of the files on. -/
 theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀ n : String, SystemLink.letters n ∈ asked ↔ n ∈ (SystemLink.request o).wanted) {gs : List Group}
-    {inputs : List SystemLink.Input} (same : Choosing.Pairs SameInput gs inputs) {y : SystemLink.Image} (ok : SystemLink.prepare o inputs = .ok y)
-    {p : Selection} (plan : p.options = y.plan.options ∧ p.link = y.plan.link ∧ p.atoms = y.plan.atoms)
-    (named : ∀ f < (select #[] asked gs).size, f < p.link.source.files.size → (select #[] asked gs)[f]!.member = false → p.named.contains f = true)
+    {inputs : List SystemLink.Input} (same : Choosing.Pairs SameInput gs inputs) {fate last : SystemLink.Fate} {number : HashMap String Nat} {atoms_ : List SystemLink.Atom}
+    (settled_ : SystemLink.settleNames o inputs = .ok (fate,number)) (trimmed : SystemLink.trim inputs fate number = .ok (last,atoms_))
+    {p : Selection} (plan : p.options = last.options ∧ p.link = last.link ∧ p.atoms = atoms_.toArray)
+    (named : ∀ f < (select #[] asked gs).size, f < p.link.source.files.size → Tag.tag (select #[] asked gs)[f]! p.link.source.files[f]! →
+      (select #[] asked gs)[f]!.member = false → p.named.contains f = true)
     {b : ByteArray} {extra : List SystemLink.Meaning.Section} {w : Places} {f : File} (found : Passed p b extra w f)
     {r : Request} (ask : Agreed o r) : Links (select #[] asked gs) b r := by
-  obtain ⟨fate,index_,settled_,options,link⟩ := prepare_plain ok fun fate index h => by
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,⟨_,e⟩,_⟩ := settled simple names same h
-    rw [e]; exact simple.order
-  obtain ⟨ch,es,sections,res,h,numbered,like,objects,size,made,_,files,dropped_,names_,globals,titles,⟨loader,opts⟩,indexes,many⟩ := settled simple names same settled_
+  obtain ⟨ch,es,sections,res,h,numbered,like,tagged,size,made,table,files,dropped_,names_,globals,titles,⟨loader,opts⟩,indexes,many⟩ := settled simple names same settled_
+  cases trim_plain (by rw [opts]; exact simple.order) trimmed
   generalize select #[] asked gs = x at *
+  have objects := fun i hi => (tagged i hi).toSameObject
   let c : Case := ⟨p.grown extra,w,f⟩
-  have link_ : c.link = Linkage.make res := (plan.2.1.trans link).trans made
-  have options_ : c.options = {o with interp := loader} := (plan.1.trans options).trans opts
+  have link_ : c.link = Linkage.make res := plan.2.1.trans made
+  have options_ : c.options = {o with interp := loader} := plan.1.trans opts
   have source : c.link.source = Linkage.allocate res := by rw [link_]; rfl
   have script : (SystemLink.request o).base.offers = #[] := by
     simp [SystemLink.Request.base,SystemLink.Request.assigned_none (q := SystemLink.request o) simple.script]
@@ -249,10 +255,8 @@ theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀
     simp only [Bool.and_eq_true] at cand
     rw [source] at cand ⊢
     exact sections_index (by rw [files,size]) (fun i hi => by rw [files]; exact objects i hi) f n cand.1.1
-  have atoms := plan_atoms ok (by rw [options,opts]; exact simple.machine) (fun fate index h => by
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,table,_⟩ := settled simple names same h
-    exact table) (by rw [← plan.2.1]; exact index)
-  rw [← plan.2.1,← plan.2.2] at atoms
+  have atoms := plan_atoms (source := c.link.source) trimmed (by rw [opts]; exact simple.machine) table (by rw [show c.link = fate.link from plan.2.1]) index
+  replace atoms : ∀ a ∈ p.atoms, _ := fun a ma => atoms a (by rw [plan.2.2] at ma; simpa using ma)
   have taken := taken_grown found.allowed index atoms
   obtain ⟨lost,gone⟩ := lost_same like h
   obtain ⟨src,behind⟩ := sources (c := c) link_ (by rw [files,size]) (fun i hi => by rw [files]; exact objects i hi) (fun f hf n => by rw [dropped_]; exact gone f hf n)
@@ -306,6 +310,7 @@ theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀
     marked := rest (n := "marked") (by simp [Case.alone]) }
   have requested : Requested x c (storageOf c.link x.size) r := {
     members := fun i hi own => named _ (src.own i hi own).1 (Nat.lt_of_lt_of_le (src.own i hi own).1 small)
+      (by rw [show p.link.source.files[_]! = _ from file_ _ (src.own i hi own).1]; exact (tagged _ (src.own i hi own).1).tag)
     index := fun e => by rw [options_]; exact ask.index e
     entry := by rw [options_]; exact ask.entry
     asks := fun e => by rw [options_] at e; exact absurd e (by rw [ask.stack]; exact Bool.false_ne_true)

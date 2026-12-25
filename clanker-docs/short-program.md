@@ -78,6 +78,27 @@ Any other undefined name has to be weak, and its address is zero.
 `lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 996 lines of code and 298 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
+## Checking one program
+
+`scripts/check-linked-program.py` answers for one program and the command that made it. Its inputs have to be there still:
+
+```
+scripts/check-linked-program.py --driver gcc -static main.o -o prog    # as for the compiler driver
+scripts/check-linked-program.py -static crt1.o main.o ... -o prog      # the words of the linker itself
+```
+
+| Answer | Exit status | What it means |
+| --- | --- | --- |
+| `correct` | 0 | The program is correct in the sense of this document. That is proved (`verdict_sound`), so nobody has to trust the checker's search or the Lean linker. |
+| `wrong` | 1 | The program breaks conditions of the detailed description, which the line names. That description is stricter in places, so look at the program first. |
+| `no answer` | 2 | The checker doesn't know the command or the kind of program, or finds no places for the sections. **This says nothing about the program.** |
+
+A damaged program usually gets `no answer`, too: the search follows the references and stops at the first one that differs. The line says where, as in
+`no places found: main.o:(.text): GOT or PLT reference to `main' differs`. So look there next.
+
+It knows static x86-64 programs at a fixed address, linked by GNU ld's rules. What remains to be trusted is Lean itself, its compiler, and that this description
+says what a correct program is.
+
 ## What was tested
 
 [short_program.py](../verification/short_program.py) uses GNU ld, LLD, Bald in GNU mode and the Lean linker. LLD searches archives by
@@ -129,18 +150,25 @@ These theorems say that the Lean linker and the description agree. A mistake tha
 
 [Short.links](../verification/ShortLinkProofs.lean) proves for programs at a fixed address without a loader: if a file meets the
 [detailed description](link-claim.md#what-a-file-has-to-mean) of a link, then it meets this one. The proof starts with the choice of the files from archives, so it joins the
-theorems above with those about the output file. It assumes:
+theorems above with those about the output file.
 
-- `Simple`: a command for GNU ld's rules without a placement script, definitions such as `--defsym`, version scripts, `--unresolved-symbols` and `-z muldefs`.
-- `SameInput`: the parsers of both descriptions read the same objects and archive members. The proofs about [archives](../verification/ShortArchiveProofs.lean) (`members_same`)
-  and [inputs](../verification/ShortInputProofs.lean) (`archive_same`, `read_same`) show that for the bytes of each file.
-- `Agreed` and `named`: both read the same settings from the words of the command. For all commands this is only tested.
+[asked_correct](../verification/ShortAgreeProofs.lean) says this about the program that a command asks for, as the claim about Bald has it (`System.program`): if a file means that
+program, then it is `Correct` for the words of the command. It assumes two things, and a program can test both:
+
+- `agrees`: the Lean linker reads the command as the short rules do. It gets the same objects and archive members in the same order, the same entry symbol, names to look for and `--eh-frame-hdr`,
+  and knows which files the command names itself. The command is for GNU ld's rules, without a placement script, definitions such as `--defsym`, version scripts, `--unresolved-symbols`
+  and `-z muldefs`, and no object asks for an executable stack.
 - `Passed`: the checker found places at which the file meets the detailed description, and the conditions below hold.
 
-**For a single file nobody has to believe any of this.** [ShortVerdict](../verification/ShortVerdict.lean) is a checker that reads the words of the command by the short rules,
+[ShortAgreeMain](../verification/ShortAgreeMain.lean) tests `agrees` for a command. All 85 commands of the survey for static programs at a fixed address are read alike, and so are all 99 random
+commands that the Lean linker doesn't refuse. A proof for all commands at once would have to compare two parsers for options and one for linker scripts. Instead
+the claim can ask for `agrees`, as it asks that a command is one that it covers. That the parsers find the same files in archives and the same objects is also proved for all inputs
+([members_same](../verification/ShortArchiveProofs.lean), [archive_same and read_same](../verification/ShortInputProofs.lean)).
+
+**For a single file there is a shorter way.** [ShortVerdict](../verification/ShortVerdict.lean) is a checker that reads the words of the command by the short rules,
 lets the Lean linker plan the link from the objects that they name, and tests all premises. [verdict_sound](../verification/ShortVerdictProofs.lean) proves: if it finds nothing
-wrong, then the file is `Correct` for these words. The theorem has no other premise. It takes under two seconds for a static C program, and it accepts 157 of the 166 static
-programs at a fixed address that GNU ld and Bald made in the survey below. For 8 it finds no places, and one is wrong. It uses GNU ld's order for archives, so it doesn't know the answer for some C++ programs of LLD.
+wrong, then the file is `Correct` for these words. The theorem has no other premise. It takes under two seconds for a static C program, and it accepts 158 of the 166 static
+programs at a fixed address that GNU ld and Bald made in the survey below. For the other 8 it finds no places: 4 static Rust programs, and 4 of Bald with Clang's large code model. It uses GNU ld's order for archives, so it doesn't know the answer for some C++ programs of LLD.
 
 Everything else that the proof needs is a condition about one file. Nobody has to believe these, since the [checker](link-claim.md#checking-a-file) of the
 detailed description tests them on each file (`Case.unusual`, in [ShortConditions](../verification/ShortConditions.lean)). A file that breaks one can still be right. The theorem just says nothing about it.
@@ -180,8 +208,6 @@ None breaks a condition. For programs with a loader or at any address, only the 
 | LLD | 435 | 4 | 2 with `-Bsymbolic`, 2 static programs with musl (the name of the loader) |
 | Bald | 435 | 9 | 4 static Rust programs and 1 with `-static-libstdc++`, as for GNU ld, and 4 of Clang's large code model (an unwind record with 8-byte addresses) |
 
-The detailed description refuses one file, of Bald: in a static Rust program with `--test`, two names of one indirect function (`memcmp` and `bcmp`) have different addresses.
-
 Five more commands, four of Go and one with OpenMP, are not checked, since the Lean linker doesn't find a file or a definition that they need.
 
 The proof is in these parts: [the memory](../verification/ShortImageProofs.lean) that both see, [relocated fields](../verification/ShortMeaningProofs.lean),
@@ -191,7 +217,7 @@ The proof is in these parts: [the memory](../verification/ShortImageProofs.lean)
 [The layout](../verification/ShortLayoutProofs.lean) puts them together, and [the whole file](../verification/ShortFileProofs.lean) needs only the inputs,
 which [the last part](../verification/ShortLinkProofs.lean) supplies.
 
-Still open are the settings of the command for all commands, static PIEs, and programs with a loader. The proof also found
+Still open are static PIEs, and programs with a loader. The proof also found
 [faults in this description and gaps in the detailed one](lean-linker-roadmap.md#stream-119-a-short-description-of-a-correct-program).
 
 ## What it leaves open

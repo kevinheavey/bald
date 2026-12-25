@@ -307,20 +307,19 @@ theorem named_forward {d : Contribution} (named : SystemLink.Frames.named d = tr
   decide
 
 /-- Each section of a plan is one of its files. Unwind records can be incomplete. -/
-theorem plan_atoms {o : Options} {inputs : List SystemLink.Input} {y : SystemLink.Image} (ok : SystemLink.prepare o inputs = .ok y) (machine : y.plan.options.machine = .x86)
-    (script : ∀ fate index, SystemLink.settleNames o inputs = .ok (fate,index) → fate.table = none)
-    (index : ∀ f n, candidate y.plan.link.source f n = true → (at' y.plan.link.source f n).index = n) :
-    ∀ a ∈ y.plan.atoms, Taken y.plan.link.source a ∨ SystemLink.Frames.named a.data = true ∧ candidate y.plan.link.source a.file a.data.index = true ∧
-      SystemLink.Frames.named (at' y.plan.link.source a.file a.data.index) = true := by
-  obtain ⟨whole,number,fate,atoms,_,settled,trimmed,gathered,options,link,own⟩ := SystemLink.prepare_steps ok
-  have table : fate.table = none := trimmed.table.trans (script _ _ settled)
+theorem plan_atoms {whole : SystemLink.Fate} {number : Std.HashMap String Nat} {inputs : List SystemLink.Input} {fate : SystemLink.Fate} {atoms : List Atom} {source : Resolved}
+    (chose : SystemLink.trim inputs whole number = .ok (fate,atoms)) (machine : fate.options.machine = .x86) (script : whole.table = none) (link : source = fate.link.source)
+    (index : ∀ f n, candidate source f n = true → (at' source f n).index = n) :
+    ∀ a ∈ atoms, Taken source a ∨ SystemLink.Frames.named a.data = true ∧ candidate source a.file a.data.index = true ∧
+      SystemLink.Frames.named (at' source a.file a.data.index) = true := by
+  obtain ⟨gathered,_,trimmed⟩ := SystemLink.trim_exact chose
+  have table : fate.table = none := trimmed.table.trans script
   unfold SystemLink.gather at gathered
   obtain ⟨chosen,selected,gathered⟩ := CoreLink.bind_ok.mp gathered
   obtain ⟨adapted,ha,he⟩ := CoreLink.bind_ok.mp gathered
   obtain ⟨out,list,sel⟩ := SystemLink.Live.select_exact selected
   intro a mem
-  rw [own] at mem
-  obtain ⟨b,hb,edited⟩ := SystemLink.list_mapM he a (by simpa using mem)
+  obtain ⟨b,hb,edited⟩ := SystemLink.list_mapM he a mem
   obtain ⟨d,hc,fits⟩ := SystemLink.list_mapM ha _ hb
   rw [list] at hc
   obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hc
@@ -356,7 +355,7 @@ theorem plan_atoms {o : Options} {inputs : List SystemLink.Input} {y : SystemLin
         b.data = SystemLink.reversed (at' fate.link.source p.1.1 p.1.2) 8 ∧ SystemLink.backwards (at' fate.link.source p.1.1 p.1.2) = true := by
       unfold Fate.adapt at fits
       rw [table,data] at fits
-      have word : fate.options.machine.word = 8 := by rw [← options,machine]; rfl
+      have word : fate.options.machine.word = 8 := by rw [machine]; rfl
       rw [word] at fits
       dsimp only at fits
       rw [ite_eq_right (by simp [show (SystemLink.Scripted.Storage.ordinary == SystemLink.Scripted.Storage.reserved) = false from rfl])] at fits
@@ -385,7 +384,7 @@ theorem plan_atoms {o : Options} {inputs : List SystemLink.Input} {y : SystemLin
       dsimp only at edited
       obtain ⟨new,run,edited⟩ := CoreLink.bind_ok.mp edited
       cases edited
-      have m : fate.options.machine = .x86 := by rw [← options]; exact machine
+      have m : fate.options.machine = .x86 := machine
       have same : new = b.data := by
         unfold SystemLink.Edit.run at run
         rw [m] at run
