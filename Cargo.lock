@@ -20524,6 +20524,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-gnu-reach",
  "bald-pe-incr-collected",
+ "bald-pe-incr-dependencies",
  "bald-pe-incr-live-users",
  "bald-pe-incr-model",
  "bald-pe-incr-record-types",

@@ -5,6 +5,7 @@ use bald_coff::CoffObject;
 use bald_coff_directive_option::DirectiveOption;
 use bald_coff_types::subsection::SubsectionName;
 use bald_pe_comdat::{Comdat, association_owner};
+use bald_pe_incr_dependencies::{UserTraversal, each_user, names};
 use bald_pe_incr_state::state::{PATCHED, State};
 use rustc_hash::FxHashSet;
 
@@ -57,8 +58,17 @@ pub(super) fn keep_their_users(state: &State<'_>, reached: &FxHashSet<u128>) -> 
             let entry = state.referencers.partition_point(|entry| entry.1 as usize <= at) - 1;
             state.names.at(state.referencers[entry].0 as usize).0
         });
+    // The names that many objects refer to, or that a root or an alias names.
+    let many = names(&state.overflow_users)
+        .filter(|&name| {
+            let users = each_user(&state.overflow_users, name, state.objects.len(), |object| {
+                !patched(object) || state.superseded(object)
+            });
+            !matches!(users, Some(UserTraversal::Complete { .. }))
+        })
+        .map(|name| state.names.at(name as usize).0);
     let since = (state.referenced.iter()).filter(|entry| entry.0 != PATCHED && patched(entry.1)).map(|entry| entry.0);
-    if recorded.chain(since).any(lost) {
+    if recorded.chain(many).chain(since).any(lost) {
         return Err("a full link may drop a table entry whose COMDAT the edit no longer uses".into());
     }
     Ok(())
