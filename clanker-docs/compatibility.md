@@ -970,7 +970,9 @@ An output in a directory marked with `CACHEDIR.TAG` within seven levels
 `.out.bald-cache.d/`: the build tool owns that directory and removes it
 whole, and rustc deletes its output before every link, so Bald restores it
 from a copy kept beside the cache by a rename or clone, which needs the same
-file system (a 1.25 GB cache with that copy for one Rust binary). The
+file system (a 1.25 GB cache with that copy for one Rust binary). Cargo tags only a target
+directory that it made, so one that was there before, such as `mkdir D:\target`, is known by the
+`.cargo-lock` beside `deps/`, `build/` and `examples/`. The
 leading dot keeps the directory out of a build's `out.*`: Chromium's
 `reorder-imports.py` copies every `chrome.exe.*` beside it and could not
 copy a directory. For Cargo outputs in `build/<package>/<unit-hash>/out/`,

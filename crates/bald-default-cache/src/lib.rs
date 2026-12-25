@@ -151,7 +151,7 @@ fn entry_name(output: &Path, name: &OsStr) -> OsString {
 
 /// Whether `output` is under a directory marked with `CACHEDIR.TAG`, within
 /// the depth of Cargo's layouts (`target/<triple>/<profile>/build/<package>/
-/// <unit>/out/<file>`). Remembered for the last directory asked about: a
+/// <unit>/out/<file>`), or in one of Cargo's own. Remembered for the last directory asked about: a
 /// link asks several times.
 fn in_cache_directory(output: &Path) -> bool {
     static LAST: bald_par::Mutex<Option<(PathBuf, bool)>> = bald_par::Mutex::new(None);
@@ -166,9 +166,22 @@ fn in_cache_directory(output: &Path) -> bool {
     }
     let tagged = parent.ancestors().take(8).any(|directory| {
         std::fs::symlink_metadata(directory.join("CACHEDIR.TAG")).is_ok_and(|metadata| metadata.is_file())
-    });
+    }) || in_cargo_profile(&parent);
     LAST.with(|last| *last = Some((parent, tagged)));
     tagged
+}
+
+/// Whether outputs in `parent` are in a profile directory of Cargo's
+/// (`target/debug/`). Cargo marks only a target directory that it made, not
+/// one that was there, such as an empty volume. It locks each profile
+/// directory with a file, which is looked for only beside the directories
+/// that Cargo links in, so other outputs cost nothing.
+fn in_cargo_profile(parent: &Path) -> bool {
+    let links_in = |directory: &&Path| {
+        directory.file_name().is_some_and(|name| ["deps", "build", "examples"].iter().any(|&own| name == own))
+    };
+    let locked = |profile: &Path| [".cargo-lock", ".cargo-build-lock"].iter().any(|name| profile.join(name).is_file());
+    parent.ancestors().take(4).filter(links_in).filter_map(Path::parent).any(locked)
 }
 
 /// Make the directory of `cache`, a [`default_cache_path`] of `output`, if
@@ -428,6 +441,31 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn cargos_directories_need_no_tag() {
+        let root = tempfile_directory("bald-cargo-untagged");
+        for (profile, lock) in [("target/debug", ".cargo-lock"), ("made/x/release", ".cargo-build-lock")] {
+            let profile = root.join(profile);
+            let outputs = [
+                "deps/app",
+                "examples/app",
+                "build/app-0123456789abcdef/build-script-build",
+                "build/app/0123456789abcdef/out/app",
+            ];
+            for output in outputs {
+                std::fs::create_dir_all(profile.join(output).parent().unwrap()).unwrap();
+            }
+            assert!(outputs.iter().all(|output| !in_cargo_profile(profile.join(output).parent().unwrap())));
+            std::fs::write(profile.join(lock), b"").unwrap();
+            for output in outputs {
+                let output = profile.join(output);
+                assert_eq!(default_cache_path(&output), beside_cache_path(&output), "{}", output.display());
+            }
+            assert!(!in_cargo_profile(&profile) && !in_cargo_profile(&profile.join("other")));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_device_or_fifo_beside_the_output_disables_the_default_cache() {
@@ -568,6 +606,8 @@ mod tests {
         let tagged = root.join("target/debug/build/demo/0123456789abcdef/out");
         std::fs::create_dir_all(&tagged).unwrap();
         std::fs::write(root.join("target/CACHEDIR.TAG"), b"").unwrap();
+        std::fs::create_dir_all(root.join("untagged/debug/deps")).unwrap();
+        std::fs::write(root.join("untagged/debug/.cargo-lock"), b"").unwrap();
         let long = "n".repeat(60);
         let outputs = [
             root.join("plain/a.out"),
@@ -575,6 +615,8 @@ mod tests {
             root.join(format!("plain/{long}")),
             root.join("target/debug/app"),
             tagged.join("demo"),
+            root.join("untagged/debug/deps/demo"),
+            root.join("untagged/debug/demo"),
         ];
         let users = root.join("user");
         let output = std::process::Command::new("python3")

@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_test_support_base::bald_executable;
+use bald_test_support_base::{bald_executable, elf_core::tag_cache_directory};
 #[cfg(unix)]
 use bald_test_support_coarse_mount::CoarseMount;
 #[cfg(unix)]
@@ -30,6 +30,12 @@ fn incremental(t: &P, name: &str) -> Command {
         .arg(format!("/out:{}", t.path(&format!("{name}.exe")).display()))
         .arg(format!("/pdb:{}", t.path(&format!("{name}.pdb")).display()));
     command
+}
+
+/// Outputs that are deleted come back only from a cache on their own volume,
+/// where Cargo's target directory has it. The user's may be on another.
+fn keep_cache_beside(t: &P) {
+    tag_cache_directory(t.dir.path());
 }
 
 #[track_caller]
@@ -150,6 +156,7 @@ fn equal_to_scratch_retained(t: &P, object: &Path, extra: &[&str]) {
 #[test]
 fn null_touch_changed_input_and_side_output_recovery() {
     let Some(t) = P::with_tools() else { return };
+    keep_cache_beside(&t);
     let o = t.cc("entry.c", "int entry(void){return 42;}");
     assert!(!null(&link(&t, &o, &[])));
     let image = read(&t, "app.exe");
@@ -286,6 +293,7 @@ fn an_output_with_another_hard_link_links_in_full() {
 #[test]
 fn a_debug_link_without_unused_code_patches_from_its_second_link_on() {
     let Some(t) = P::with_tools() else { return };
+    keep_cache_beside(&t);
     fs::create_dir_all(t.path("rustcAbC123")).unwrap();
     let object = |name: &str, source: &str| {
         let compiled = t.cc_flags(X64, "part.c", source, &["-ffunction-sections", "-g", "-gcodeview"]);
@@ -408,6 +416,7 @@ fn a_members_first_edit_moves_a_variable_to_a_new_section() {
 #[test]
 fn a_rust_dll_patches_after_cargo_deletes_its_import_library() {
     let Some(t) = P::with_tools() else { return };
+    keep_cache_beside(&t);
     fs::create_dir_all(t.path("rustcAbC123")).unwrap();
     let object = |body: &str| {
         let source = format!(
@@ -1495,6 +1504,7 @@ fn merged_manifests_keep_null_links() {
 #[test]
 fn deleted_outputs_are_restored_from_the_kept_copies() {
     let Some(t) = P::with_tools() else { return };
+    keep_cache_beside(&t);
     let source = |value: u32| format!("int entry(void){{return {value};}}");
     let object = cv(&t, "entry.c", &source(42));
     link(&t, &object, &[]);
@@ -3610,6 +3620,7 @@ fn gnu_gc_patches_rust_units_with_new_excluded_symbols() {
     bald_test_support_host_tools::skip_unless!(tools());
     for ld_lld in [false, true] {
         let t = P::new();
+        keep_cache_beside(&t);
         let unit = |name: &str, code: &str, hidden: &str| {
             let directives: String = hidden.split_whitespace().map(|h| format!(" -exclude-symbols:{h}")).collect();
             let object = t.cc_flags(
@@ -3732,6 +3743,7 @@ fn data_moves_when_all_its_users_are_re_placed() {
 #[test]
 fn codegen_units_coming_and_going_patch() {
     let Some(t) = P::with_tools() else { return };
+    keep_cache_beside(&t);
     let unit = |name: &str, body: &str| {
         let object = t.cc(&format!("{name}.c"), body);
         let path = t.path(&format!("{name}.rcgu.o"));
@@ -3814,6 +3826,7 @@ fn replaced_units_with_thread_locals_patch() {
 #[test]
 fn a_patch_moves_thread_locals_beside_ones_that_nothing_uses() {
     let Some(t) = P::with_tools() else { return };
+    keep_cache_beside(&t);
     fs::create_dir_all(t.path("rustcAbC123")).unwrap();
     let object = |name: &str, body: &str| {
         let flags = ["-O1", "-ffunction-sections", "-fdata-sections", "-g", "-gcodeview"];
