@@ -721,6 +721,32 @@ def noted(bench):
             require(names == ({"probe"} if keeps else set()), (who, linker, group, names))
 
 
+def concealed(bench):
+    """A hidden name has to be defined in the link. A library cannot supply it, whatever the options say, and a definition that is hidden in
+    a library's own table is none."""
+    where = Path("concealed")
+    where.mkdir()
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    linkers = [[bench.linkers["reference"]], [bench.linkers["gnu"]], [renamed], [bench.linkers["reference"], "--flavor", "ld.lld"], [bench.linkers["lld"]]]
+    for look, fine in ((".hidden n", False), (".protected n", False), (".hidden n\n.weak n", True)):
+        run("as", "-o", where/"in.o", source=f".globl _start\n_start: ret\n{look}\n.data\n.quad n\n{note}")
+        for linker in linkers:
+            p = subprocess.run([*linker, "--unresolved-symbols=ignore-all", where/"in.o", "-o", where/"out"], capture_output=True, text=True)
+            require((p.returncode == 0) == fine, (look, linker, p.stderr))
+    # GNU ld lists the limits of `hooks` as hidden.
+    limits = "__start_hooks, __stop_hooks"
+    run("as", "-o", where/"lib.o", source=f'.section hooks,"aw",@progbits\n.quad 7\n.hidden {limits}\n.data\n.quad {limits}\n{note}')
+    run(bench.linkers["gnu"], "-shared", where/"lib.o", "-o", where/"lib.so")
+    require("HIDDEN" in run("readelf", "-W", "--dyn-syms", where/"lib.so"), "GNU ld lists no hidden name")
+    for binding, fine in ((".globl", False), (".weak", True)):
+        run("as", "-o", where/"in.o", source=f".globl _start\n_start: ret\n{binding} {limits}\n.data\n.quad {limits}\n{note}")
+        for linker in ([bench.linkers["reference"]], [renamed]):
+            p = subprocess.run([*linker, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", where/"in.o", where/"lib.so", "-o", where/"out"], capture_output=True, text=True)
+            require((p.returncode == 0) == fine, (binding, linker, p.stderr))
+
+
 # A version script with --version-exports-section, its version, and the exported names. None stands for an error. `one` and `t?o` are listed.
 EXPORTED = [
     ("", "V1", "one@@V1 two@@V1"), ("V0 { three; };", "V1", "one@@V1 two@@V1 three@@V0"), ("V0 { one; };", "V1", "one@@V0 two@@V1"),
@@ -1049,7 +1075,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, exported, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
