@@ -20,6 +20,7 @@ bald-error.workspace = true
 bald-binary-read.workspace = true
 rayon.workspace = true
 bald-par.workspace = true
+bald-parallel-write.workspace = true
 bald-pe-arm64ec-names.workspace = true
 
 [lints]

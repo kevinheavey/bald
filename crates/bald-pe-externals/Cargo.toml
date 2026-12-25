@@ -1,0 +1,26 @@
+[package]
+name = "bald-pe-externals"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-coff.workspace = true
+bald-coff-index.workspace = true
+bald-par.workspace = true
+bald-pe-archive-names.workspace = true
+bald-pe-comdat.workspace = true
+bald-pe-placements.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+bald-coff-types.workspace = true
+bald-pe-write-plan.workspace = true
+bald-test-support-par.workspace = true
+
+[lints]
+workspace = true

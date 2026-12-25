@@ -21,7 +21,7 @@ pub enum DiscardedLocal {
 }
 
 /// A losing local contribution has no address; collected inputs keep the GC policy.
-pub fn ignored_local(symbol: &bald_coff_types::Symbol, placements: &[Placement]) -> bool {
+pub fn ignored_local(symbol: &bald_coff_types::Symbol, placements: &Placements) -> bool {
     symbol.section_number > 0
         && !matches!(
             symbol.storage_class,
@@ -60,7 +60,7 @@ pub fn script_discards<'a>(objects: &'a [CoffObject<'a>], placements: &[Placemen
 /// GNU ld take an external of a REMOVE section as undefined; the other
 /// symbols of INFO/REMOVE contributions, and IMAGE_SYM_DEBUG, have no name
 /// to resolve by.
-pub fn absent_symbol(object: &CoffObject<'_>, symbol: &Symbol, placements: &[Placement]) -> bool {
+pub fn absent_symbol(object: &CoffObject<'_>, symbol: &Symbol, placements: &Placements) -> bool {
     use bald_coff_types::{IMAGE_SCN_LNK_INFO, IMAGE_SCN_LNK_REMOVE};
     if symbol.section_number <= 0 {
         return symbol.section_number == -2;
@@ -81,7 +81,7 @@ pub struct RelocTargetContext<'a, 'data> {
     pub alternate_names: &'a FxHashMap<&'data [u8], &'data [u8]>,
     pub coff_weak: &'a FxHashMap<&'data [u8], &'data [u8]>,
     pub local_rvas: Locals<'a>,
-    pub placements: &'a [Placement],
+    pub placements: &'a Placements,
     /// The object's COMDAT roles, which only `DiscardedLocal::Winner` reads.
     pub comdats: &'a [Option<bald_pe_comdat::Comdat<'data>>],
     pub import_slot_rvas: &'a FxHashMap<BString, u64>,

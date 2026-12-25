@@ -1,6 +1,8 @@
+use crate::walk::Walk;
 use anyhow::{Context, Result};
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
+use bald_coff_index::External;
+use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_pe_comdat::Comdat;
 use bald_pe_names::names::{IdItem, NONE, NameMap};
 use bald_pe_write_plan::collect_forced_symbols;
@@ -85,6 +87,7 @@ impl<'a> Definitions<'a> {
         };
         let names = match table {
             Some(table) => NameMap::from_groups_merging(par, groups, table, merge),
+            // Then no item has an ID, and each has its name.
             None => {
                 let named: Vec<Vec<_>> =
                     groups.iter().map(|group| group.iter().map(|item| (item.name, item.value)).collect()).collect();
@@ -182,43 +185,36 @@ pub fn retain_reachable<'a>(
             let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().unwrap_or(NONE);
             let mut definitions = Vec::new();
             let mut weak = Vec::new();
-            for (index, symbol) in object.named_symbols() {
-                if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
-                    let name = object.symbol_name(symbol);
-                    if symbol.section_number > 0 {
-                        let si = symbol.section_number as usize - 1;
-                        if *kept[oi].get(si).context("COFF definition names a missing input section")?
-                            && !roles[oi][si].is_some_and(|role| role.replaces_name(name))
-                        {
-                            let value =
-                                Definition::Section(InputSectionRef::from_indices_unchecked(oi, si), symbol.value);
-                            definitions.push(IdItem { name, id: id(index), value });
-                        }
-                    } else if symbol.section_number < 0 || symbol.value != 0 {
-                        // Absolute/common definitions stop an alternate-name chain.
-                        definitions.push(IdItem {
-                            name,
-                            id: id(index),
-                            value: if symbol.section_number == -1 {
-                                Definition::Absolute(
-                                    if oi == 0 && bald_coff_types::SyntheticObject::Defsym.is(&object.name) {
-                                        options
-                                            .command_absolute_values
-                                            .get(index)
-                                            .copied()
-                                            .unwrap_or(u64::from(symbol.value))
-                                    } else {
-                                        u64::from(symbol.value)
-                                    },
-                                )
-                            } else {
-                                Definition::Common
-                            },
-                        });
+            let named = |external: &External| {
+                let id = id(external.index as usize);
+                IdItem { name: if id == NONE { object.symbol_name_of(external.index) } else { b"" }, id, value: () }
+            };
+            for external in object.externals() {
+                let value = if let Some(si) = external.section() {
+                    let kept = *kept[oi].get(si).context("COFF definition names a missing input section")?;
+                    if !kept
+                        || roles[oi][si]
+                            .is_some_and(|role| role.replaces_name_with(|| object.symbol_name_of(external.index)))
+                    {
+                        continue;
                     }
-                } else if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
-                    && let Some(alias) = bald_pe_weak::Alias::at(object, oi, index)?
-                {
+                    Definition::Section(InputSectionRef::from_indices_unchecked(oi, si), external.value)
+                } else if external.is_reference() {
+                    continue;
+                } else if external.section_number != -1 {
+                    // Absolute/common definitions stop an alternate-name chain.
+                    Definition::Common
+                } else if oi == 0 && bald_coff_types::SyntheticObject::Defsym.is(&object.name) {
+                    let wide = options.command_absolute_values.get(external.index as usize).copied();
+                    Definition::Absolute(wide.unwrap_or(u64::from(external.value)))
+                } else {
+                    Definition::Absolute(u64::from(external.value))
+                };
+                let IdItem { name, id, value: () } = named(external);
+                definitions.push(IdItem { name, id, value });
+            }
+            for &index in &object.symbol_index().weaks {
+                if let Some(alias) = bald_pe_weak::Alias::at(object, oi, index as usize)? {
                     weak.push(alias);
                 }
             }
@@ -226,7 +222,7 @@ pub fn retain_reachable<'a>(
         })
         .collect();
     let mut definition_groups = Vec::with_capacity(objects.len());
-    let alternate_list = bald_coff::alternate_names(objects)?;
+    let alternate_list = bald_coff_distinct_directives::alternate_names(par, objects)?;
     let mut choices = bald_pe_weak::Selection::for_link(options.gnu_ld, options.prefer_nonzero_weak, options.msvc_weak);
     let mut aliases = Vec::with_capacity(objects.len());
     for scanned in scanned {
@@ -302,63 +298,39 @@ pub fn retain_reachable<'a>(
     let bindings = Bindings { definitions, weak, alternate, imports, symbol_ids, ends: Default::default() };
 
     phase("pe-gc-bindings");
-    // Build direct, deduplicated edges while memoizing each external lookup.
-    // Temporary per-symbol targets are dropped by each worker after its graph
-    // is complete; the walk then reads only object-qualified section IDs.
-    let total_symbols: usize = objects.iter().map(|object| object.symbols.len()).sum();
-    let graphs = (total_symbols >= 16384 && rayon::current_num_threads() > 1).then(|| {
-        par.iter(objects)
-            .enumerate()
-            .map(|(oi, object)| relocation_graph(object, oi, &kept[oi], &roles[oi], &bindings))
-            .collect::<Vec<_>>()
-    });
-
-    phase("pe-gc-targets");
-    // Each object's live sections, and its associative children as intrusive
-    // lists, which avoid one heap allocation per input section.
-    type Rows = (Vec<bool>, Vec<u32>, Vec<u32>);
-    let row = |oi: usize| -> (Rows, Vec<InputSectionRef>) {
-        let count = kept[oi].len();
-        let (mut live, mut first, mut next) = (vec![false; count], vec![u32::MAX; count], vec![u32::MAX; count]);
-        let mut roots = Vec::new();
+    let names = table.map_or(0, |table| table.count());
+    let walk = Walk::new(par, objects, kept, roles, &bindings, names);
+    let is_root = |oi: usize, si: usize, role: &Option<Comdat<'_>>| {
         let object = &objects[oi];
-        for (si, role) in roles[oi].iter().enumerate() {
-            if !kept[oi][si] {
-                continue;
-            }
-            if let Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) = role {
-                next[si] = first[parent.index()];
-                first[parent.index()] = si as u32;
-            }
-            if options.script_sections.is_some_and(|script| {
-                script.commands().iter().flat_map(bald_script_sections::Command::input_specs).any(|spec| {
-                    spec.keep && spec.matches(object.origin.source(&object.name), object.section_name_at(si), 0)
-                })
-            }) || (if options.gnu_ld {
-                bald_pe_gnu_reach::keep::section(
-                    objects[oi].section_name_at(si),
-                    options.script_sections.is_some_and(|s| s.insert().is_none() && !s.default_precedes),
-                )
-            } else {
-                role.is_none()
-            }) {
-                live[si] = true;
-                roots.push(InputSectionRef::from_indices_unchecked(oi, si));
-            }
+        options.script_sections.is_some_and(|script| {
+            script.commands().iter().flat_map(bald_script_sections::Command::input_specs).any(|spec| {
+                spec.keep && spec.matches(object.origin.source(&object.name), object.section_name_at(si), 0)
+            })
+        }) || if options.gnu_ld {
+            bald_pe_gnu_reach::keep::section(
+                object.section_name_at(si),
+                options.script_sections.is_some_and(|s| s.insert().is_none() && !s.default_precedes),
+            )
+        } else {
+            role.is_none()
         }
-        ((live, first, next), roots)
     };
-    let rows: Vec<_> = par.into_iter(0..objects.len()).map(row).collect();
-    let mut live = Vec::with_capacity(rows.len());
-    let mut first = Vec::with_capacity(rows.len());
-    let mut next = Vec::with_capacity(rows.len());
-    let mut work = Vec::new();
-    for ((live_row, first_row, next_row), roots) in rows {
-        live.push(live_row);
-        first.push(first_row);
-        next.push(next_row);
-        work.extend(roots);
-    }
+    let mut work: Vec<InputSectionRef> = par
+        .into_iter(0..objects.len())
+        .flat_map_iter(|oi| {
+            let sections = kept[oi].iter().zip(&roles[oi]).enumerate();
+            let is_root = &is_root;
+            sections
+                .filter(move |&(si, (&kept, role))| kept && is_root(oi, si, role))
+                .map(move |(si, _)| InputSectionRef::from_indices_unchecked(oi, si))
+        })
+        .collect();
+    par.iter(&work).for_each(|&root| _ = walk.reach(root));
+    let enqueue = |target: InputSectionRef, work: &mut Vec<InputSectionRef>| {
+        if walk.reach(target) {
+            work.push(target);
+        }
+    };
     // The i386 spellings carry one more underscore.
     let fixed: [&[u8]; 3] = [
         options.entry.as_bytes(),
@@ -378,14 +350,14 @@ pub fn retain_reachable<'a>(
     let named = personalities.iter().copied().chain(scripted.into_iter().flatten());
     for name in fixed.into_iter().chain(collect_forced_symbols(objects, options.gnu_ld)?).chain(named) {
         if let Some(target) = bindings.resolve(name) {
-            enqueue(target, &mut live, &mut work);
+            enqueue(target, &mut work);
         }
     }
     for export in options.exports {
         if !export.is_forwarder()
             && let Some(target) = bindings.resolve(export.target_name().as_bytes())
         {
-            enqueue(target, &mut live, &mut work);
+            enqueue(target, &mut work);
         }
     }
     if options.export_all && !options.filter.is_empty() {
@@ -397,7 +369,7 @@ pub fn retain_reachable<'a>(
                     && options.filter.allows(&object.name, name)
                     && let Some(target) = bindings.resolve(name)
                 {
-                    enqueue(target, &mut live, &mut work);
+                    enqueue(target, &mut work);
                 }
             }
         }
@@ -405,12 +377,12 @@ pub fn retain_reachable<'a>(
         for target in
             bindings.definitions.names.values().filter_map(|definition| bindings.definitions.section(definition))
         {
-            enqueue(target, &mut live, &mut work);
+            enqueue(target, &mut work);
         }
     }
     if options.gnu_ld {
         for target in bald_pe_gnu_reach::start_stop::roots(objects, options.script_sections, options.i386) {
-            enqueue(target, &mut live, &mut work);
+            enqueue(target, &mut work);
         }
     }
     phase("pe-gc-roots");
@@ -425,109 +397,21 @@ pub fn retain_reachable<'a>(
         Vec::new()
     };
     loop {
-        if let Some(graphs) = &graphs {
-            use std::sync::atomic::{AtomicBool, Ordering};
-            let marked: Vec<Vec<_>> =
-                par.iter(&live).map(|row| row.iter().map(|&value| AtomicBool::new(value)).collect()).collect();
-            // Marking only computes a set: placement and diagnostics still consume
-            // the original ordered inputs. Workers own their next-frontier buffers.
-            while !work.is_empty() {
-                let visit = |batch: &[InputSectionRef]| -> Result<Vec<InputSectionRef>> {
-                    let mut discovered = Vec::new();
-                    let mut enqueue = |target: InputSectionRef| {
-                        if !marked[target.object().index()][target.section().index()].swap(true, Ordering::Relaxed) {
-                            discovered.push(target);
-                        }
-                    };
-                    for &section in batch {
-                        let oi = section.object().index();
-                        let si = section.section().index();
-                        let graph = &graphs[oi];
-                        graph.status[si].check().with_context(|| objects[oi].name.clone())?;
-                        for &target in &graph.targets[graph.offsets[si]..graph.offsets[si + 1]] {
-                            enqueue(target);
-                        }
-                        let mut child = first[oi][si];
-                        while child != u32::MAX {
-                            enqueue(InputSectionRef::from_indices_unchecked(oi, child as usize));
-                            child = next[oi][child as usize];
-                        }
-                    }
-                    Ok(discovered)
-                };
-                if work.len() < 256 {
-                    work = visit(&work)?;
-                } else {
-                    let batches: Vec<_> = par.chunks(&work, 128).map(visit).collect();
-                    work.clear();
-                    for batch in batches {
-                        work.extend(batch?);
-                    }
-                }
-            }
-            par.iter_mut(&mut live).zip(marked).for_each(|(row, marked)| {
-                for (value, marked) in row.iter_mut().zip(marked) {
-                    *value = marked.into_inner();
-                }
-            });
-        } else {
-            // Each object's packed targets by symbol (relocations repeat a symbol
-            // many times).
-            const UNSET: u64 = u64::MAX;
-            const NOWHERE: u64 = 1 << 61;
-            let pack = |t: Option<InputSectionRef>| {
-                t.map_or(NOWHERE, |t| (t.object().index() as u64) << 32 | t.section().index() as u64)
-            };
-            let mut resolved: Vec<Vec<u64>> = vec![Vec::new(); objects.len()];
-            while let Some(section) = work.pop() {
-                let oi = section.object().index();
-                let si = section.section().index();
-                if resolved[oi].is_empty() {
-                    resolved[oi] = vec![UNSET; objects[oi].symbols.len()];
-                }
-                for relocation in objects[oi].relocs(si) {
-                    let index = relocation.symbol.index();
-                    let mut target = *resolved[oi].get(index).with_context(|| {
-                        format!("{}: COFF relocation symbol is outside the symbol table", objects[oi].name)
-                    })?;
-                    if target == UNSET {
-                        let symbol = &objects[oi].symbols[index];
-                        target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
-                            pack(bindings.resolve_at(oi, index, objects[oi].symbol_name(symbol)))
-                        } else {
-                            let target = symbol.section_number as usize - 1;
-                            if *kept[oi].get(target).context("COFF relocation target names a missing input section")? {
-                                pack(Some(InputSectionRef::from_indices_unchecked(oi, target)))
-                            } else {
-                                pack(replacement(&roles[oi][target], &bindings))
-                            }
-                        };
-                        resolved[oi][index] = target;
-                    }
-                    if target & NOWHERE == 0 {
-                        let object = (target & (NOWHERE - 1)) >> 32;
-                        let target = InputSectionRef::from_indices_unchecked(object as usize, target as u32 as usize);
-                        enqueue(target, &mut live, &mut work);
-                    }
-                }
-                let mut child = first[oi][si];
-                while child != u32::MAX {
-                    enqueue(InputSectionRef::from_indices_unchecked(oi, child as usize), &mut live, &mut work);
-                    child = next[oi][child as usize];
-                }
-            }
-        }
+        walk.run(par, &work)?;
+        work.clear();
         for &(source, target) in &thunk_edges {
-            if source.is_none_or(|s| live[s.object().index()][s.section().index()]) {
-                enqueue(target, &mut live, &mut work);
+            if source.is_none_or(|source| walk.is_reached(source)) {
+                enqueue(target, &mut work);
             }
         }
         if work.is_empty() {
             break;
         }
     }
-    par.iter_mut(&mut *kept).zip(live).enumerate().for_each(|(oi, (kept, live))| {
-        for (si, (kept, live)) in kept.iter_mut().zip(live).enumerate() {
+    let reached = walk.into_reached();
+    par.iter_mut(&mut *kept).zip(reached).enumerate().for_each(|(oi, (kept, reached))| {
+        for (si, (kept, reached)) in kept.iter_mut().zip(reached).enumerate() {
+            let live = reached.into_inner();
             let exempt = options.gnu_ld && !live && {
                 let name = objects[oi].section_name_at(si);
                 [b".idata".as_slice(), b".pdata", b".xdata", b".rsrc"].iter().any(|prefix| name.starts_with(prefix))
@@ -541,113 +425,7 @@ pub fn retain_reachable<'a>(
     Ok(bindings.definitions)
 }
 
-#[cold]
-fn replacement(role: &Option<Comdat<'_>>, bindings: &Bindings<'_, '_>) -> Option<InputSectionRef> {
-    if let Some(Comdat::Leader { key, .. }) = role { bindings.resolve(key) } else { None }
-}
-
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EdgeStatus {
-    Valid,
-    MissingSection,
-    BadSymbol,
-}
-
-impl EdgeStatus {
-    fn or(self, next: Self) -> Self {
-        if self == Self::Valid { next } else { self }
-    }
-    fn check(self) -> Result<()> {
-        match self {
-            Self::Valid => Ok(()),
-            Self::MissingSection => anyhow::bail!("COFF relocation target names a missing input section"),
-            Self::BadSymbol => anyhow::bail!("COFF relocation symbol is outside the symbol table"),
-        }
-    }
-}
-
-struct RelocationGraph {
-    offsets: Vec<usize>,
-    targets: Vec<InputSectionRef>,
-    // Invalid local section references matter only if their source is reached.
-    status: Vec<EdgeStatus>,
-}
-
-fn relocation_graph(
-    object: &CoffObject<'_>,
-    oi: usize,
-    selected: &[bool],
-    roles: &[Option<Comdat<'_>>],
-    bindings: &Bindings<'_, '_>,
-) -> RelocationGraph {
-    let mut graph = RelocationGraph {
-        offsets: Vec::with_capacity(selected.len() + 1),
-        targets: Vec::new(),
-        status: vec![EdgeStatus::Valid; selected.len()],
-    };
-    let mut targets = vec![None; object.symbols.len()];
-    let mut seen = [usize::MAX; 256];
-    for (si, &eligible) in selected.iter().enumerate() {
-        let start = graph.targets.len();
-        graph.offsets.push(start);
-        if !eligible {
-            continue;
-        }
-        for relocation in object.relocs(si) {
-            let index = relocation.symbol.index();
-            let Some(symbol) = object.symbols.get(index) else {
-                graph.status[si] = graph.status[si].or(EdgeStatus::BadSymbol);
-                continue;
-            };
-            let target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
-                *targets[index].get_or_insert_with(|| bindings.resolve_at(oi, index, object.symbol_name(symbol)))
-            } else {
-                let target = symbol.section_number as usize - 1;
-                match selected.get(target) {
-                    Some(&kept) => {
-                        if kept {
-                            Some(InputSectionRef::from_indices_unchecked(oi, target))
-                        } else {
-                            replacement(&roles[target], bindings)
-                        }
-                    }
-                    None => {
-                        graph.status[si] = graph.status[si].or(EdgeStatus::MissingSection);
-                        None
-                    }
-                }
-            };
-            if let Some(target) = target {
-                push_edge(&mut graph.targets, &mut seen, start, target);
-            }
-        }
-    }
-    graph.offsets.push(graph.targets.len());
-    graph
-}
-
-// Like ELF's small per-section filter, collisions only retain extra edges.
-// Exact target comparisons prevent distinct object/section pairs being lost.
-fn push_edge(edges: &mut Vec<InputSectionRef>, seen: &mut [usize; 256], start: usize, target: InputSectionRef) {
-    let slot = (target.object().index().wrapping_mul(31) ^ target.section().index()) & 255;
-    let previous = seen[slot];
-    if previous >= start && edges.get(previous) == Some(&target) {
-        return;
-    }
-    seen[slot] = edges.len();
-    edges.push(target);
-}
-
-fn enqueue(section: InputSectionRef, live: &mut [Vec<bool>], work: &mut Vec<InputSectionRef>) {
-    let bit = &mut live[section.object().index()][section.section().index()];
-    if !*bit {
-        *bit = true;
-        work.push(section);
-    }
-}
-
-struct Bindings<'a, 'imports> {
+pub(crate) struct Bindings<'a, 'imports> {
     definitions: Definitions<'a>,
     weak: FxHashMap<&'a [u8], &'a [u8]>,
     alternate: FxHashMap<&'a [u8], &'a [u8]>,
@@ -655,23 +433,20 @@ struct Bindings<'a, 'imports> {
     /// `__imp_X`: a data import does not.
     imports: FxHashMap<&'imports [u8], bool>,
     /// Each object's symbols' name IDs, where it has them.
-    symbol_ids: Vec<Option<&'a [u32]>>,
+    pub(crate) symbol_ids: Vec<Option<&'a [u32]>>,
     ends: bald_pe_names::chains::Ends<Option<InputSectionRef>>,
 }
 
 impl Bindings<'_, '_> {
-    /// `resolve` for symbol `index` of object `oi`, named `name`: by its
-    /// name ID first, which finds the definition `resolve` would.
-    fn resolve_at(&self, oi: usize, index: usize, name: &[u8]) -> Option<InputSectionRef> {
-        let id = self.symbol_ids.get(oi).copied().flatten().and_then(|ids| ids.get(index));
-        if let Some(&id) = id.filter(|&&id| id != NONE)
-            && let Some(definition) = self.definitions.names.get_at(Some(id as usize), name)
-        {
-            return self.definitions.section(definition);
+    /// `resolve` for the name with `id` in the link's name table, if given:
+    /// by that first, which finds the definition `resolve` would.
+    pub(crate) fn resolve_at<'n>(&self, id: Option<usize>, name: impl Fn() -> &'n [u8]) -> Option<InputSectionRef> {
+        match id.and_then(|id| self.definitions.names.get_at(Some(id), b"")) {
+            Some(definition) => self.definitions.section(definition),
+            None => self.resolve(name()),
         }
-        self.resolve(name)
     }
-    fn resolve(&self, name: &[u8]) -> Option<InputSectionRef> {
+    pub(crate) fn resolve(&self, name: &[u8]) -> Option<InputSectionRef> {
         let aliases = || self.weak.keys().chain(self.alternate.keys()).copied();
         self.ends.follow(name, None, |name| self.step(name), aliases)
     }
@@ -785,34 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn edge_filter_preserves_distinct_targets_and_section_boundaries() {
-        let mut edges = Vec::new();
-        let mut seen = [usize::MAX; 256];
-        let inputs: Vec<_> = (0..1000).map(|i| InputSectionRef::from_indices_unchecked(i % 3, i * 256)).collect();
-        for _ in 0..2 {
-            let start = edges.len();
-            for &target in inputs.iter().chain(inputs.iter().rev()) {
-                push_edge(&mut edges, &mut seen, start, target);
-                let len = edges.len();
-                push_edge(&mut edges, &mut seen, start, target);
-                assert_eq!(edges.len(), len);
-            }
-            assert_eq!(
-                edges[start..].iter().copied().collect::<std::collections::BTreeSet<_>>(),
-                inputs.iter().copied().collect()
-            );
-        }
-    }
-
-    #[test]
-    fn recorded_failure_is_one_byte_and_keeps_the_first_diagnostic() {
-        assert_eq!(std::mem::size_of::<EdgeStatus>(), 1);
-        let status = EdgeStatus::Valid.or(EdgeStatus::BadSymbol).or(EdgeStatus::MissingSection);
-        assert_eq!(status, EdgeStatus::BadSymbol);
-    }
-
-    #[test]
-    fn graph_records_invalid_targets_without_failing_unvisited_sections() {
+    fn a_bad_reference_fails_the_walk_only_where_it_is_reached() {
         let mut bytes = vec![0; 96];
         Le::put_at::<u16>(&mut bytes, 0, 0x8664u16);
         Le::put_at(&mut bytes, 2, 1u16);
@@ -836,19 +584,21 @@ mod tests {
             symbol_ids: Vec::new(),
             ends: Default::default(),
         };
-        for (symbol_index, error) in [(0u32, EdgeStatus::MissingSection), (1, EdgeStatus::BadSymbol)] {
+        for (symbol_index, message) in [(0u32, "names a missing input section"), (1, "outside the symbol table")] {
             Le::put_at::<u32>(&mut bytes, 68, symbol_index);
             let mut object = CoffObject::parse("invalid.obj", &bytes).unwrap();
-            // Parsing rejects this on disk; exercise defensive graph handling
-            // on an inconsistent in-memory object instead.
+            // Parsing rejects this on disk; exercise the walk on an
+            // inconsistent in-memory object instead.
             object.symbols.change()[0].section_number = 2;
-            for eligible in [false, true] {
-                let graph = relocation_graph(&object, 0, &[eligible], &[None], &bindings);
-                assert_eq!(graph.offsets, [0, 0]);
-                assert!(graph.targets.is_empty());
-                assert_eq!(graph.status, [if eligible { error } else { EdgeStatus::Valid }]);
-                assert_eq!(graph.status[0].check().is_err(), eligible);
-            }
+            let (objects, kept, roles) = ([object], [vec![true]], [vec![None]]);
+            let section = InputSectionRef::from_indices_unchecked(0, 0);
+            bald_test_support_par::par(|par| {
+                let walk = Walk::new(par, &objects, &kept, &roles, &bindings, 0);
+                walk.run(par, &[]).unwrap();
+                assert!(walk.reach(section) && !walk.reach(section));
+                let error = format!("{:#}", walk.run(par, &[section]).unwrap_err());
+                assert!(error.contains("invalid.obj") && error.contains(message), "{error}");
+            });
         }
     }
 

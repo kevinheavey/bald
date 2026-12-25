@@ -10680,6 +10680,51 @@ state of the machine, so compare only within a row.
   against 73: each pass goes over all external symbols again, where Mold
   resolves each name once.
 
+### Sixth round (2026-12-25)
+
+Medians of interleaved rounds, before and after this round:
+
+| Workload | Before | After | Mold 3.1.0 |
+| --- | --- | --- | --- |
+| Debug Clang | 1,125 ms | 990 ms | 1,220 ms |
+| Chromium | 4,680 ms | 4,300 ms | 5,100 to 5,500 ms |
+| Godot | 510 ms | 480 ms | 565 ms |
+| Chromium, `/debug:none` | 2,470 ms | 1,960 ms | 1,370 ms |
+| Debug Clang, `/debug:none` | 800 ms | 720 ms | 590 ms |
+| Godot, `/debug:none` | 285 ms | 260 ms | 253 ms |
+
+- **Planning is bound by memory, not by threads.** Its phases take as long on
+  32 workers as on 16 while keeping all of them busy: they miss the last cache
+  at 30 to 45 GB/s, which with write-backs is what this machine has. So a
+  phase takes about 25 ms for each GB, and `longest_lat_cache.miss` samples by
+  source line show what to change.
+- **One pass gathers what the external symbols define and refer to**
+  (`bald-pe-externals`): the definitions the image keeps, and by name ID the
+  first of them and the first reference. Nine passes read all 8.2 million of
+  Chromium's for that, a cache line each. Of those only 1.7 million define
+  something in the image.
+- An object's externals are together in memory, with their sections and
+  values; COMDAT section definitions are noted as the symbols are read; and
+  the four in five sections that lost to other copies have no placement.
+- **GC reads the relocations of reached sections only**, and resolves each
+  name for the first reference to it. It built the graph of all sections
+  before. On Chromium that took 145 ms, and takes 65 now.
+- **What a walk of archive members changes is mostly known beforehand.** Only a
+  name's first definition and first reference matter, so the others are left
+  out in parallel; and members parsed ahead get their name IDs and queue
+  entries by every worker. The walk's serial time is a third.
+- **A PDB's modules are built beside the image**, whose addresses they need but
+  not its contents: they take the one thread that writes them longest.
+- **The bound on huge pages has to come before the advice.** After a change that
+  priced the inputs later, the whole heap was advised without a bound: 7% of
+  Debug Clang.
+- Input lengths come from `fstat` before the first read. Reading 4 KiB of
+  every file to find out that it is larger took a third of `pe-load`.
+- No gain: 20 to 32 workers for the link's pool, with or without debug
+  information; two to eight threads that write the PDB through a mapping
+  (11 GB/s alone against `pwrite`'s 5.8, but the rest of the link got slower by
+  as much); a larger share of huge pages for the heap.
+
 ## Slowdowns of the audits of 23 to 25 December (4-core cloud VM, 2026-12-25)
 
 [BENCHMARKS.md](BENCHMARKS.md#before-and-after-the-audits-of-23-to-25-december-2026)

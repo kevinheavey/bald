@@ -6,7 +6,7 @@
 use anyhow::{Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
-use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL};
+use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_error::implementation::integer_context as int_context;
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols, import_addresses};
 use bald_pe_resolve_target::{RelocTargetContext, resolve_name};
@@ -14,7 +14,7 @@ use bald_pe_write_plan::{Def, IMAGE_REL_BASED_DIR64, IMAGE_REL_BASED_HIGHLOW};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_prepare::reserve_rdata;
 use bald_pe_write_types::OutputSectionId;
-use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+use rayon::iter::ParallelIterator as _;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// The pointers reserved: each `__imp_X` with its offset in `out`.
@@ -24,8 +24,6 @@ struct Reservation<'a> {
     out: OutputSectionId,
     slots: Vec<(&'a [u8], u64)>,
 }
-
-type Names<'a> = Vec<&'a [u8]>;
 
 /// The names `__imp_` name `name` may point at, the first the link defines:
 /// X, and in an ARM64EC image X's ARM64EC name, then the same without an
@@ -68,20 +66,16 @@ fn local_imports<'a>(
         name.strip_prefix(b"__imp_").is_some_and(|target| !aliased(name) && !imported.contains(target))
             && !ec_import(name)
     };
-    // Every undefined reference is read: per object in parallel, then merged
-    // in input order.
-    let undefined: Vec<Vec<&[u8]>> = par
-        .iter(objects)
-        .map(|object| {
-            (object.symbol_index().undefined.iter())
-                .map(|&index| object.symbol_name(&object.symbols[index as usize]))
-                .filter(|&name| local(name))
-                .collect()
-        })
-        .collect();
+    // Every undefined reference, in input order.
+    let externals = &prepared.externals;
+    let undefined = externals.undefined(par);
+    let name = |&(_, object, symbol): &(u32, usize, usize)| {
+        Some(objects[object].symbol_name(&objects[object].symbols[symbol])).filter(|&name| local(name))
+    };
+    let undefined: Vec<&[u8]> = par.iter(&undefined).filter_map(name).collect();
     let mut seen = FxHashSet::default();
     let mut candidates: Vec<&[u8]> = (prepared.forced_symbols.iter().copied().filter(|&name| local(name)))
-        .chain(undefined.into_iter().flatten())
+        .chain(undefined)
         .filter(|&name| seen.insert(name))
         .collect();
     if candidates.is_empty() {
@@ -89,60 +83,33 @@ fn local_imports<'a>(
     }
     // Which of the candidates and their targets the inputs define.
     let targets: Vec<_> = candidates.iter().map(|&name| targets(name, prepared.arm64ec)).collect();
-    let wanted: FxHashSet<&[u8]> =
-        (candidates.iter().copied()).chain(targets.iter().flatten().map(|target| target.as_ref())).collect();
-    let lengths = bald_name_table::Lengths::of(wanted.iter().copied());
-    let mut defined: FxHashSet<&[u8]> = FxHashSet::default();
+    let wanted: FxHashMap<u32, &[u8]> = (candidates.iter().copied())
+        .chain(targets.iter().flatten().map(|target| target.as_ref()))
+        .filter_map(|name| Some((externals.id(name)?, name)))
+        .collect();
+    // An absolute or COMMON symbol is a definition. So is `__imp_X` that GC
+    // later collects, as lld-link resolves it before /OPT:REF (rustc defines
+    // its own `__imp_` pointers in NODUPLICATES COMDATs). X itself must
+    // survive: the pointer needs it.
+    let elsewhere = externals.objects.iter().flat_map(|object| {
+        let pointers =
+            object.collected.iter().filter(|(_, id)| wanted.get(id).is_some_and(|n| n.starts_with(b"__imp_")));
+        object.others.iter().chain(pointers)
+    });
+    let defined: FxHashSet<&[u8]> = (elsewhere.filter_map(|(_, id)| wanted.get(id)))
+        .chain(wanted.iter().filter(|&(&id, _)| externals.first(id).is_some()).map(|(_, name)| name))
+        .copied()
+        .collect();
     // The names lld-link's symbol table holds as undefined references; only
     // such a name can take its `/ALTERNATENAME`.
-    let mut referenced: FxHashSet<&[u8]> = (prepared.forced_symbols.iter().copied())
+    let referenced: FxHashSet<&[u8]> = (prepared.forced_symbols.iter().copied())
         .chain(
             (prepared.export_requests.iter())
                 .filter(|request| !request.is_forwarder())
                 .map(|request| request.target_name().as_slice()),
         )
+        .chain(wanted.iter().filter(|&(&id, _)| externals.referenced(id).is_some()).map(|(_, &name)| name))
         .collect();
-    // (referenced, defined) names of each object, in parallel.
-    let found: Vec<(Names<'a>, Names<'a>)> = par
-        .iter(objects)
-        .enumerate()
-        .map(|(oi, object)| {
-            let (mut referenced, mut defined) = (Vec::new(), Vec::new());
-            for (_, symbol) in object.externals() {
-                let name = object.symbol_name(symbol);
-                if !lengths.admits(name) || !wanted.contains(name) {
-                    continue;
-                }
-                let live = match symbol.section_number {
-                    0 if symbol.value == 0 => {
-                        referenced.push(name);
-                        false
-                    }
-                    IMAGE_SYM_ABSOLUTE => true,
-                    // A common symbol (its value is its size).
-                    0 => true,
-                    // lld-link resolves `__imp_X` before /OPT:REF, so a
-                    // definition GC later collects still supplies it (rustc
-                    // defines its own `__imp_` pointers in NODUPLICATES
-                    // COMDATs). X itself must survive: the pointer needs it.
-                    number if number > 0 => {
-                        (prepared.placements[oi]).get(number as usize - 1).is_some_and(|placement| {
-                            if name.starts_with(b"__imp_") { !placement.discarded() } else { !placement.dropped() }
-                        })
-                    }
-                    _ => false,
-                };
-                if live {
-                    defined.push(name);
-                }
-            }
-            (referenced, defined)
-        })
-        .collect();
-    for (more_referenced, more_defined) in found {
-        referenced.extend(more_referenced);
-        defined.extend(more_defined);
-    }
     let mut targets = targets.iter();
     candidates.retain(|&name| {
         let all = targets.next().map_or(&[][..], Vec::as_slice);
@@ -300,7 +267,7 @@ impl<'a> LocalImports<'a> {
             alternate_names: &prepared.alternate_by_source,
             coff_weak: &prepared.coff_weak_by_source,
             local_rvas: bald_pe_local_rvas::Locals::NONE,
-            placements: &[],
+            placements: bald_pe_placements::Placements::NONE,
             comdats: &[],
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,

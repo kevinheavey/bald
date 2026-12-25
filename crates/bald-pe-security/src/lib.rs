@@ -35,7 +35,6 @@ const SAFE_SEH: usize = 4;
 pub fn reserve(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
-    names: bald_coff::Names<'_>,
     prepared: &mut Prepared<'_>,
     opts: &PeOptions,
     ec_thunks: Option<usize>,
@@ -206,7 +205,7 @@ pub fn reserve(
                 .collect())
         };
         let entries = tables.each_ref().map(|table| &table.entries[..]);
-        let direct = bald_pe_guard_counts::direct(par, (objects, names), prepared, entries, &imports);
+        let direct = bald_pe_guard_counts::direct(par, objects, prepared, entries, &imports);
         let counts = match direct {
             // Debug builds, as the tests run, prove the counts as the full resolver does.
             Some(counts) if cfg!(debug_assertions) => {

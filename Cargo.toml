@@ -182,6 +182,9 @@ bald-pdb-msf-copy = { path = "crates/bald-pdb-msf-copy", version = "1.0.0" }
 bald-pdb-msf-file = { path = "crates/bald-pdb-msf-file", version = "2.0.0" }
 bald-pe-extract-export-roots = { version = "2.0.0", path = "crates/bald-pe-extract-export-roots" }
 bald-pe-extract-requests = { version = "1.0.0", path = "crates/bald-pe-extract-requests" }
+bald-pe-externals = { path = "crates/bald-pe-externals", version = "1.0.0" }
+bald-pe-extract-fresh = { path = "crates/bald-pe-extract-fresh", version = "1.0.0" }
+bald-pe-gnu-import-order = { path = "crates/bald-pe-gnu-import-order", version = "1.0.0" }
 bald-pe-guard-counts = { version = "1.0.0", path = "crates/bald-pe-guard-counts" }
 bald-pe-import-selection = { version = "1.0.0", path = "crates/bald-pe-import-selection" }
 bald-pe-image-pdb = { path = "crates/bald-pe-image-pdb", version = "1.0.0" }
@@ -194,6 +197,7 @@ bald-pe-placements = { path = "crates/bald-pe-placements", version = "1.0.0" }
 bald-pe-archive-names = { path = "crates/bald-pe-archive-names", version = "3.0.0" }
 bald-coff-index = { path = "crates/bald-coff-index", version = "3.1.0" }
 bald-coff-directive-sources = { path = "crates/bald-coff-directive-sources", version = "1.0.0" }
+bald-coff-distinct-directives = { path = "crates/bald-coff-distinct-directives", version = "1.0.0" }
 bald-coff-directives = { path = "crates/bald-coff-directives", version = "1.0.0", features = ["simd"] }
 bald-coff-tail-merge = { path = "crates/bald-coff-tail-merge", version = "3.0.0" }
 bald-coff-types = { path = "crates/bald-coff-types", version = "5.0.0" }

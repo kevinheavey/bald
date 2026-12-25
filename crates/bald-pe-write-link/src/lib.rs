@@ -306,7 +306,7 @@ where
     let export_thunks =
         ec.then(|| bald_pe_arm64ec::ExportThunks::find(objects, &prepared, opts.image.entry.as_bytes()));
     let redirected = export_thunks.as_ref().map(bald_pe_arm64ec::ExportThunks::guarded);
-    let mut security = security::reserve(par, objects, names, &mut prepared, opts, redirected)?;
+    let mut security = security::reserve(par, objects, &mut prepared, opts, redirected)?;
     // An ARM64EC image's `.rdata` holds, as lld-link's, its local imports,
     // then its code map, then its pseudo-relocations.
     let early_local = (ec
@@ -477,12 +477,7 @@ where
         ImageDestination::Direct(target) => Some(target),
         ImageDestination::Buffered | ImageDestination::Alongside(..) => None,
     };
-    let mut file = image::build(par, &prepared, &image_layout, symbol_room, image_target)?;
-    script::write(&mut file, objects, &prepared, opts, &symbols, image_layout.headers_size)?;
-    bald_pe_directory_merge::zero_storage(par, &mut file, objects, &prepared)?;
-    bald_pe_write_zero_fill::zero_code_storage(par, &mut file, objects, &prepared)?;
     layout::number_sections(&mut prepared)?;
-    phase("pe-image-copy");
     // A patch that defines an executable's missing entry would leave the entry point at its fallback: record no re-placing state, so the
     // relink is in full. A DLL's entry is optional (none under /NOENTRY); a patch that defines a missing one links in full (`missing_entry`).
     let record = candidate.is_some_and(|candidate| {
@@ -503,29 +498,77 @@ where
         data_crcs: data_crcs.as_ref(),
         interiors: interiors.as_ref(),
     };
-    let mut relocated = relocations::apply(
-        par,
-        &mut file,
-        objects,
-        relocation_options,
-        &pseudo_relocs,
-        &prepared,
-        &symbols,
-        &import_addresses,
-    )
-    .map_err(|error| {
-        if !opts.gnu_symbols {
-            return error;
-        }
-        bald_pe_unresolved::explain(
+    // The image's contents, but for what its relocations' sites decide.
+    let mut fill = |par: &bald_par::Par| -> Result<_> {
+        let mut file = image::build(par, &prepared, &image_layout, symbol_room, image_target)?;
+        script::write(&mut file, objects, &prepared, opts, &symbols, image_layout.headers_size)?;
+        bald_pe_directory_merge::zero_storage(par, &mut file, objects, &prepared)?;
+        bald_pe_write_zero_fill::zero_code_storage(par, &mut file, objects, &prepared)?;
+        phase("pe-image-copy");
+        let relocated = relocations::apply(
             par,
+            &mut file,
             objects,
+            relocation_options,
+            &pseudo_relocs,
             &prepared,
-            (&symbols, &import_addresses),
-            (opts.mingw_symbols(), opts.error_limit),
-            error,
+            &symbols,
+            &import_addresses,
         )
-    })?;
+        .map_err(|error| {
+            if !opts.gnu_symbols {
+                return error;
+            }
+            bald_pe_unresolved::explain(
+                par,
+                objects,
+                &prepared,
+                (&symbols, &import_addresses),
+                (opts.mingw_symbols(), opts.error_limit),
+                error,
+            )
+        })?;
+        Ok((file, relocated))
+    };
+    // The PDB's modules need the image's addresses, not its contents, and
+    // take one thread longest to write to the file: made beside the image,
+    // they are written while it and the rest of the PDB are made. A late
+    // table before the image's debug sections would move those.
+    let writes_early = prepared_types.is_some()
+        && !scripted_reloc
+        && opts.script_sections.is_none()
+        && !opts.image.fixed
+        && image_layout.explicit_reloc.is_none()
+        && bald_pe_image_pdb::drafts_modules(objects, opts)
+        && layout::debug_tail(par, &prepared, objects).is_none()
+        && bald_pe_image_pdb::modules::has_relocation_site(par, objects, &prepared);
+    let early = pdb_writer.as_ref().map(|writers| writers.early).filter(|_| writes_early);
+    let (filled, prepared_types, modules) = match (early, prepared_types) {
+        (Some(early), Some(types)) => {
+            let collect = |par: &bald_par::Par| -> Result<_> {
+                let types = types.wait()?;
+                let addresses = (&symbols, &import_addresses);
+                let sections = bald_pe_image_pdb::modules::with_relocation_table(&prepared);
+                let modules = bald_pe_image_pdb::modules::collect(
+                    par,
+                    objects,
+                    opts,
+                    (&prepared, &sections),
+                    addresses,
+                    Some(early),
+                    Some(&types),
+                    |_| {},
+                )?;
+                Ok((types, modules))
+            };
+            let (filled, collected) = par.join(fill, collect);
+            let filled = filled?;
+            let (types, modules) = collected?;
+            (filled, Some(PendingTypes::Merged(Ok(types))), Some(modules))
+        }
+        (_, types) => (fill(par)?, types, None),
+    };
+    let (mut file, mut relocated) = filled;
     let mut base_relocations = std::mem::take(&mut relocated.base_relocations);
     phase("pe-image-relocate");
     let i386 = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
@@ -752,6 +795,7 @@ where
                 &mut phase,
                 pdb_writer,
                 prepared_types,
+                modules,
                 data_crcs.as_ref(),
             );
             phase("pe-pdb");

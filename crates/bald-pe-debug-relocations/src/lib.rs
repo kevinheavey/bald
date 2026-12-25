@@ -6,7 +6,7 @@ use bald_pe_names::names::NameMap;
 use bald_pe_output_field::Failure;
 use bald_pe_placements::Placements;
 use bald_pe_reloc_field::{RelocInput, debug};
-use bald_pe_write_plan::{Def, NO_RVA, OutSec, Placement, RelocTarget};
+use bald_pe_write_plan::{Def, NO_RVA, OutSec, RelocTarget};
 use bald_pe_write_types::OutputSectionId;
 
 pub type Fallback<'a> = dyn Fn(usize, Reloc) -> Option<RelocTarget> + Sync + 'a;
@@ -68,7 +68,7 @@ impl<'a> Context<'a, '_> {
         object: &'a CoffObject<'_>,
         object_index: usize,
         state: &str,
-    ) -> Result<(Locals<'a>, &'a [Placement])> {
+    ) -> Result<(Locals<'a>, &'a Placements)> {
         let placements = self
             .placements
             .get(object_index)

@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use bald_coff_archive as coff_archive;
 use bald_pe_driver_lto::lto;
 use bald_pe_extract_types::{ExportRoots, ExtractionCache, ParsedCoff};
-use rayon::iter::ParallelIterator as _;
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -113,6 +113,9 @@ impl bald_coff::SymbolNames for Finished<'_> {
     }
     fn lookup(&self, name: &[u8]) -> Option<usize> {
         self.names.lookup(name)
+    }
+    fn name(&self, id: usize) -> Option<&[u8]> {
+        self.names.name(id)
     }
     fn hash(&self, id: usize) -> Option<u64> {
         self.names.hash_of(id)
@@ -263,7 +266,7 @@ pub fn add_next_pe_default_libraries<'a>(
         bald_pe_driver_paths::next_pe_default_library(&requests, cache, dirs, suppress_all, lld_link, recorder)?
     {
         let data = if mode == bald_pe_driver_paths::LibraryMode::Promote
-            && let Some(slot) = paths.iter().position(|input| *input == path)
+            && let Some(slot) = par.iter(&**paths).position_first(|input| *input == path)
         {
             datas[slot]
         } else {

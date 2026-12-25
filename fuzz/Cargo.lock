@@ -1264,6 +1264,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-name",
  "bald-par",
+ "bald-parallel-write",
  "bald-pe-arm64ec-names",
  "bald-rayon",
  "bstr",

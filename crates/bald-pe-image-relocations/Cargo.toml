@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-placements.workspace = true
 bald-par.workspace = true
 bald-pe-locations.workspace = true
 bald-pe-resolve-target.workspace = true

@@ -22,6 +22,7 @@
 use anyhow::Result;
 use bald_archive_extract::{Frontier, IdState};
 use bald_coff_directive_option::DirectiveOption;
+use bald_pe_extract_fresh::Fresh;
 use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff};
 use bald_pe_library_index::LibraryIndex;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
@@ -136,8 +137,21 @@ pub struct Walk<'s> {
     pub late_exports: &'s FxHashMap<Member, Vec<usize>>,
 }
 
+/// A member's queue entry, with the names it is known to add if that was
+/// worked out.
+pub struct Loaded {
+    pub parsed: Arc<Parsed>,
+    pub fresh: Option<Fresh>,
+}
+
+impl From<Arc<Parsed>> for Loaded {
+    fn from(parsed: Arc<Parsed>) -> Self {
+        Self { parsed, fresh: None }
+    }
+}
+
 enum Task<'s> {
-    Object(&'s Parsed),
+    Object(&'s Parsed, Option<Fresh>),
     Imports(&'s Parsed),
     Library(usize),
     Member(Member, usize),
@@ -298,7 +312,9 @@ impl Queue<'_> {
         Ok(())
     }
 
-    fn parse<const COMMAND_LINE: bool>(&mut self, parsed: &Parsed) -> Result<()> {
+    /// Define and reference what `parsed` does: of its symbols only those in
+    /// `fresh`, if given, as the others would change nothing.
+    fn parse<const COMMAND_LINE: bool>(&mut self, parsed: &Parsed, fresh: Option<&Fresh>) -> Result<()> {
         let selection = &mut self.selection;
         let symbols = &parsed.symbols;
         let weak = weak_ids(symbols);
@@ -313,17 +329,23 @@ impl Queue<'_> {
                 selection.anti_dependencies.remove(id);
             }
         }
-        selection.state.add_definitions(symbols.defined.iter().chain(weak).copied())?;
-        if COMMAND_LINE {
-            for &id in &symbols.defined {
+        let mut define = |id: usize| {
+            if COMMAND_LINE {
                 if id >= selection.by_command_line.len() {
                     selection.by_command_line.resize(id + 1, false);
                 }
                 selection.by_command_line[id] = true;
             }
+            selection.state.add_definitions([id])
+        };
+        match fresh {
+            Some(fresh) => fresh.defined.iter().try_for_each(|&id| define(id as usize))?,
+            None => symbols.defined.iter().try_for_each(|&id| define(id))?,
         }
-        for &id in &symbols.undefined {
-            self.reference(id)?;
+        selection.state.add_definitions(weak.iter().copied())?;
+        match fresh {
+            Some(fresh) => fresh.undefined.iter().try_for_each(|&id| self.reference(id as usize))?,
+            None => symbols.undefined.iter().try_for_each(|&id| self.reference(id))?,
         }
         for &library in &parsed.libraries {
             self.queue_library(library);
@@ -507,7 +529,7 @@ impl Queue<'_> {
         let (mut tasks, mut libraries) = (Vec::new(), Vec::new());
         for (at, task) in queued.iter().enumerate() {
             match *task {
-                Task::Object(_) | Task::Imports(_) | Task::Loaded(..) => return None,
+                Task::Object(..) | Task::Imports(_) | Task::Loaded(..) => return None,
                 Task::Library(slot) => libraries.push((at, slot)),
                 Task::Member(member, reason) => tasks.push((member, reason)),
             }
@@ -553,11 +575,11 @@ impl Queue<'_> {
 /// Run the queue; `index` lists a library's names (if any) with each one's member,
 /// `name` gives the name at a position of a library's archive index, and
 /// `load` parses a member.
-pub fn walk<'s, 'i, 'n>(
+pub fn walk<'s, 'i, 'n, L: Into<Loaded>>(
     par: &bald_par::Par,
     walk: Walk<'s>,
     lookups: (impl Fn(usize) -> Option<&'i LibraryIndex>, impl Fn(usize, usize) -> &'n [u8]),
-    load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<Arc<Parsed>>,
+    load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<L>,
 ) -> Result<Outcome> {
     Ok(walk_with_optional(par, walk, &[], lookups, load, None, None)?.0)
 }
@@ -575,12 +597,12 @@ pub fn walk<'s, 'i, 'n>(
 /// `stage` keeps this walk's state after its first stage for a later pass, or
 /// has an earlier pass's to continue from; the caller's state must have
 /// changed only by that pass's loads.
-pub fn walk_with_optional<'s, 'i, 'n>(
+pub fn walk_with_optional<'s, 'i, 'n, L: Into<Loaded>>(
     par: &bald_par::Par,
     walk: Walk<'s>,
     optional: &[usize],
     (index, name): (impl Fn(usize) -> Option<&'i LibraryIndex>, impl Fn(usize, usize) -> &'n [u8]),
-    mut load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<Arc<Parsed>>,
+    mut load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<L>,
     resume: Option<(Checkpoint, Arc<Parsed>)>,
     stage: Option<&mut Option<Stage>>,
 ) -> Result<(Outcome, Option<Checkpoint>)> {
@@ -630,11 +652,11 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     let mut drain = |queue: &mut Queue<'s>, point: Option<&Point>| -> Result<()> {
         while let Some(task) = queue.tasks.pop_front() {
             match task {
-                Task::Object(parsed) => queue.parse::<true>(parsed)?,
-                Task::Imports(parsed) => queue.parse::<false>(parsed)?,
+                Task::Object(parsed, fresh) => queue.parse::<true>(parsed, fresh.as_ref())?,
+                Task::Imports(parsed) => queue.parse::<false>(parsed, None)?,
                 Task::Loaded(member, parsed) => {
                     queue.selection.order.push(member);
-                    queue.parse::<false>(parsed)?;
+                    queue.parse::<false>(parsed, None)?;
                 }
                 Task::Library(slot) => {
                     let selection = &mut queue.selection;
@@ -694,12 +716,12 @@ pub fn walk_with_optional<'s, 'i, 'n>(
                         selection.suspects.push((member, reason));
                     }
                     let frontier = selection.state.frontier(&selection.fetching[selection.fetched..], 0);
-                    let parsed = load(member, &reason, &frontier)?;
+                    let Loaded { parsed, fresh } = load(member, &reason, &frontier)?.into();
                     // Only the first such member: its caller keeps its loads there.
                     if parsed.requests_unloaded && !std::mem::replace(&mut tried, true) {
                         checkpoint = point.and_then(|point| queue.checkpoint(par, &inputs, point, (member, reason)));
                     }
-                    queue.parse::<false>(&parsed)?;
+                    queue.parse::<false>(&parsed, fresh.as_ref())?;
                     queue.selection.exports.extend(late_exports.get(&member).into_iter().flatten());
                     if !queue.selection.state.is_defined(reason) {
                         queue.selection.state.claim(reason);
@@ -712,7 +734,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     let resumed = match resume {
         Some((saved, parsed)) => {
             let (point, reason) = queue.restore(saved);
-            queue.parse::<false>(&parsed)?;
+            queue.parse::<false>(&parsed, None)?;
             if !queue.selection.state.is_defined(reason) {
                 queue.selection.state.claim(reason);
             }
@@ -720,9 +742,16 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         }
         None if continued => None,
         None => {
+            let objects: Vec<&ArchiveSymbols> = (command_line.iter())
+                .filter_map(|step| match step {
+                    Step::Object(parsed) => Some(&*parsed.symbols),
+                    Step::Imports(_) | Step::Library(_) | Step::Loaded(..) => None,
+                })
+                .collect();
+            let mut fresh = Fresh::of_command_line(par, &objects, symbol_count).into_iter();
             for step in command_line {
                 queue.tasks.push_back(match step {
-                    Step::Object(parsed) => Task::Object(parsed),
+                    Step::Object(parsed) => Task::Object(parsed, fresh.next()),
                     Step::Imports(parsed) => Task::Imports(parsed),
                     Step::Library(slot) => {
                         queue.selection.read.insert(slot);
@@ -806,7 +835,10 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         reference_optional(&mut queue, optional)?;
         drain(&mut queue, None)?;
     }
-    let Selection { order, state, missed, suspects, optional, .. } = queue.selection;
+    let Selection { order, state, mut missed, suspects, optional, .. } = queue.selection;
+    // A name is missed once for each time something asks for it.
+    par.sort_unstable(&mut missed);
+    missed.dedup();
     Ok((Outcome { order, state, missed, suspects, optional, stage_one }, checkpoint))
 }
 

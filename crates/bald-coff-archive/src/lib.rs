@@ -140,17 +140,23 @@ pub struct Archive<'a> {
 
 impl<'a> Archive<'a> {
     pub fn parse(par: &bald_par::Par, data: &'a [u8]) -> Result<Archive<'a>> {
-        Self::parse_walking(Some(par), data)
+        Self::parse_walking::<true>(Some(par), data)
     }
 
     /// [`Self::parse`] on this thread alone: for a link that has not forked
     /// yet, which must start no thread pool (its threads' locks, held at the
     /// fork, would stay held in the child).
     pub fn parse_serial(data: &'a [u8]) -> Result<Archive<'a>> {
-        Self::parse_walking(None, data)
+        Self::parse_walking::<true>(None, data)
     }
 
-    fn parse_walking(par: Option<&bald_par::Par>, data: &'a [u8]) -> Result<Archive<'a>> {
+    /// [`Self::parse_serial`] with empty names, in the index as well: for a
+    /// reader of the offsets alone, which a long index has few of.
+    pub fn parse_offsets(data: &'a [u8]) -> Result<Archive<'a>> {
+        Self::parse_walking::<false>(None, data)
+    }
+
+    fn parse_walking<const NAMES: bool>(par: Option<&bald_par::Par>, data: &'a [u8]) -> Result<Archive<'a>> {
         if !is_archive(data) {
             bail!("not an archive");
         }
@@ -159,7 +165,13 @@ impl<'a> Archive<'a> {
         let mut sorted_index = Traversal::MemberOrder;
         let thin = data.starts_with(THIN_MAGIC);
         let mut long_names = &[][..];
-        let mut linker = Linker::Read { index: &mut index, seen: &mut linker_member_seen, sorted: &mut sorted_index };
+        let mut linker = Linker::Read {
+            par,
+            named: NAMES,
+            index: &mut index,
+            seen: &mut linker_member_seen,
+            sorted: &mut sorted_index,
+        };
         // The leading linker and long-name members, then the rest.
         let prefix = walk::<true>(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker)?
             .expect("a serial walk reads linker members");
@@ -194,6 +206,10 @@ impl<'a> Archive<'a> {
         };
         if let Some((_, offset)) = index.iter().find(|&&(_, offset)| !names_member(offset)) {
             bail!("archive symbol index names missing member at {offset:#x}");
+        }
+        if !NAMES {
+            names.fill("".into());
+            return Ok(Archive { members, names, index, sorted_index });
         }
         let mut seen = rustc_hash::FxHashMap::with_capacity_and_hasher(names.len(), Default::default());
         let mut shared = Vec::new();
@@ -284,7 +300,8 @@ impl<'a> Archive<'a> {
         let (mut index, mut seen, mut sorted_index) = (Vec::new(), false, Traversal::MemberOrder);
         let thin = data.starts_with(THIN_MAGIC);
         let mut long_names = &[][..];
-        let mut linker = Linker::Read { index: &mut index, seen: &mut seen, sorted: &mut sorted_index };
+        let mut linker =
+            Linker::Read { par: Some(par), named: true, index: &mut index, seen: &mut seen, sorted: &mut sorted_index };
         walk::<true>(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker)?;
         if index.is_empty() {
             let archive = Archive::parse(par, data)?;
@@ -296,8 +313,15 @@ impl<'a> Archive<'a> {
 
 /// What the leading members (linker members, long names) set, for a walk.
 enum Linker<'s, 'a> {
-    /// Read them, as the serial walk does.
-    Read { index: &'s mut Vec<(&'a [u8], u64)>, seen: &'s mut bool, sorted: &'s mut Traversal },
+    /// Read them, as the serial walk does: a long index with `par`, and only
+    /// its offsets if it is not to be `named`.
+    Read {
+        par: Option<&'s bald_par::Par>,
+        named: bool,
+        index: &'s mut Vec<(&'a [u8], u64)>,
+        seen: &'s mut bool,
+        sorted: &'s mut Traversal,
+    },
     /// A chunk of a parallel walk: such a member stops it.
     Refuse,
 }
@@ -432,7 +456,7 @@ fn walk<'a, const LEADING: bool>(
             break;
         }
         let member = if leading_member {
-            let Linker::Read { index, seen, sorted } = linker else { return Ok(None) };
+            let Linker::Read { par, named, index, seen, sorted } = linker else { return Ok(None) };
             if matches!(name, "__.SYMDEF" | "__.SYMDEF SORTED" | "__.SYMDEF_64" | "__.SYMDEF_64 SORTED") {
                 if !**seen {
                     parse_bsd_linker_member(body, index, name.contains("_64"))?;
@@ -443,7 +467,7 @@ fn walk<'a, const LEADING: bool>(
                     **sorted = Traversal::NameOrder;
                 }
                 if !**seen {
-                    parse_first_linker_member(body, index, name == "/SYM64/")?;
+                    parse_first_linker_member((*par, *named), body, index, name == "/SYM64/")?;
                 }
                 **seen = true;
             } else if name == "//" {
@@ -598,7 +622,12 @@ fn member_name<'a>(field: &'a [u8], long_names: &'a [u8]) -> Option<&'a [u8]> {
     Some(&entry[..end])
 }
 
-fn parse_first_linker_member<'a>(body: &'a [u8], index: &mut Vec<(&'a [u8], u64)>, wide: bool) -> Result<()> {
+fn parse_first_linker_member<'a>(
+    (par, named): (Option<&bald_par::Par>, bool),
+    body: &'a [u8],
+    index: &mut Vec<(&'a [u8], u64)>,
+    wide: bool,
+) -> Result<()> {
     let word = |at| {
         if wide {
             bald_binary_read::read_u64_be(body, at)
@@ -611,6 +640,21 @@ fn parse_first_linker_member<'a>(body: &'a [u8], index: &mut Vec<(&'a [u8], u64)
         .map_err(|e| int_context(e, "archive symbol count exceeds memory"))?;
     let names_start =
         bald_binary_read::array_end(body, width, count, width).context("archive symbol index is truncated")?;
+    if !named {
+        index.extend((0..count).map(|i| (&[][..], word(width + i * width).unwrap())));
+        // The names of an object follow each other.
+        index.dedup();
+        return Ok(());
+    }
+    // Below a megabyte of names, one thread is as fast.
+    if let Some(par) = par.filter(|_| body.len() - names_start >= 1 << 20 && index.is_empty())
+        && let Some(names) = index_names(par, &body[names_start..], count)
+    {
+        use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+        index.reserve(count);
+        par.extend(index, par.iter(&names).enumerate().map(|(i, &name)| (name, word(width + i * width).unwrap())));
+        return Ok(());
+    }
     let mut name_cur = names_start;
     index.reserve(count);
     for i in 0..count {
@@ -624,6 +668,36 @@ fn parse_first_linker_member<'a>(body: &'a [u8], index: &mut Vec<(&'a [u8], u64)
         name_cur += length + 1;
     }
     Ok(())
+}
+
+/// The first `count` of the NUL-terminated `names`; `None` if there are
+/// fewer or one is empty, for the serial reader to report.
+fn index_names<'a>(par: &bald_par::Par, names: &'a [u8], count: usize) -> Option<Vec<&'a [u8]>> {
+    use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+    const CHUNK: usize = 1 << 18;
+    // Each name is of the chunk with its terminator.
+    let ends: Vec<Vec<usize>> = (par.chunks(names, CHUNK).enumerate())
+        .map(|(chunk, bytes)| memchr::memchr_iter(0, bytes).map(|at| chunk * CHUNK + at).collect())
+        .collect();
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(ends.iter().scan(0, |start, ends| {
+            *start = ends.last().map_or(*start, |end| end + 1);
+            Some(*start)
+        }))
+        .collect();
+    let mut found: Vec<Vec<&[u8]>> = (par.iter(&ends).zip(&starts))
+        .map(|(ends, &start)| {
+            let mut start = start;
+            ends.iter().map(|&end| &names[std::mem::replace(&mut start, end + 1)..end]).collect()
+        })
+        .collect();
+    let mut left = count;
+    for names in &mut found {
+        names.truncate(left);
+        left -= names.len();
+    }
+    let whole = left == 0 && par.iter(&found).all(|names| names.iter().all(|name| !name.is_empty()));
+    whole.then(|| bald_parallel_write::par_flatten(par, found))
 }
 
 /// BSD ranlib tables use byte lengths and (string offset, member offset)

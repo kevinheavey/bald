@@ -49,6 +49,7 @@ pub struct Prepared<'a> {
     pub outsecs: Vec<OutSec>,
     pub out_index: FxHashMap<&'a [u8], OutputSectionId>,
     pub placements: Vec<Placements>,
+    pub externals: bald_pe_externals::Externals<'a>,
     pub traditional_import: Option<TraditionalImportPlan>,
     pub directive_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub alternate_by_source: FxHashMap<&'a [u8], &'a [u8]>,
@@ -223,7 +224,7 @@ pub fn prepare_timed<'a>(
     phase: &mut dyn FnMut(&str),
 ) -> Result<Prepared<'a>> {
     if !opts.gnu_ld {
-        bald_coff::validate_fail_if_mismatch(objects)?;
+        bald_coff_distinct_directives::validate_fail_if_mismatch(par, objects)?;
     }
     let image = &opts.image;
     let validation = ValidationOptions {
@@ -322,6 +323,8 @@ pub fn prepare_timed<'a>(
     )?;
     if let Some(script) = script_sections {
         bald_pe_script_plan::apply(par, objects, script, &mut sections, sect_align, image.base)?;
+        // It may have dropped sections.
+        sections.externals = Default::default();
     }
     phase("pe-section-layout");
     let mut symbols = symbols::plan(par, objects, opts, &mut sections, source_imports, names)?;
@@ -415,7 +418,7 @@ pub fn prepare_timed<'a>(
     let synthetics = synthetics::plan(
         par,
         objects,
-        (source_imports, names),
+        source_imports,
         SyntheticOptions {
             ex_dll_characteristics: opts.ex_dll_characteristics.encoded(opts.cet_compat),
             build_id: opts.build_id,
@@ -471,6 +474,7 @@ pub fn prepare_timed<'a>(
         thunk_offsets: synthetics.thunk_offsets,
         outsecs: sections.outsecs,
         out_index: sections.out_index,
+        externals: sections.externals,
         placements: sections.placements,
         traditional_import: sections.traditional_import,
         directive_aliases: symbols.directive_aliases,
@@ -518,7 +522,9 @@ fn reserve_ec_iat(sections: &mut bald_pe_section_plan::SectionPlan<'_>, size: u6
         sections.out_index.insert(b".rdata", index);
         return;
     };
-    for placement in sections.placements.iter_mut().flatten().filter(|p| !p.dropped() && p.out == rdata) {
+    for placement in
+        sections.placements.iter_mut().flat_map(Placements::each_mut).filter(|p| !p.dropped() && p.out == rdata)
+    {
         placement.off += page;
     }
     let section = &mut sections.outsecs[rdata.index()];

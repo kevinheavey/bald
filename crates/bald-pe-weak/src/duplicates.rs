@@ -67,13 +67,13 @@ pub fn definitions(
         .enumerate()
         .flat_map_iter(|(oi, object)| {
             let (names, live) = (&names, &live);
-            (object.externals())
-                .filter(move |(_, symbol)| {
+            (object.externals().iter())
+                .filter(move |symbol| {
                     symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
                         || symbol.common_size().is_some()
                         || symbol.section_number > 0 && live(oi, symbol.section_number as usize - 1)
                 })
-                .map(move |(_, symbol)| (oi, object.symbol_name(symbol)))
+                .map(move |symbol| (oi, object.symbol_name_of(symbol.index)))
                 .filter(move |(_, name)| names.contains(name))
         })
         .collect();

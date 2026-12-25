@@ -54,6 +54,9 @@ impl bald_coff::SymbolNames for ArchiveNames<'_> {
     fn lookup(&self, name: &[u8]) -> Option<usize> {
         ArchiveNames::lookup(self, name)
     }
+    fn name(&self, id: usize) -> Option<&[u8]> {
+        ArchiveNames::name(self, id)
+    }
 }
 
 impl<'a> ArchiveNames<'a> {
@@ -217,7 +220,7 @@ impl<'a> ArchiveNames<'a> {
             })
             .collect();
         // Shards resolve names in batch order; a new one is tagged with its first batch position.
-        let first = (0..names.len()).map(|_| AtomicBool::new(false)).collect::<Vec<_>>();
+        let first: Vec<AtomicBool> = par.into_iter(0..names.len()).map(|_| AtomicBool::new(false)).collect();
         let (stored_names, stored_hashes) = (&self.names, &self.hashes);
         // A shard entry's name and hash, final or pending.
         let name_of = |id: u32| {
@@ -250,7 +253,7 @@ impl<'a> ArchiveNames<'a> {
             })
             .collect();
         // New IDs follow first occurrences in batch order.
-        let first: Vec<bool> = first.into_iter().map(AtomicBool::into_inner).collect();
+        let first: Vec<bool> = par.into_iter(first).map(AtomicBool::into_inner).collect();
         let mut ends = 0;
         let starts: Vec<usize> = (par.chunks(&first, chunk))
             .map(|chunk| chunk.iter().filter(|&&new| new).count())

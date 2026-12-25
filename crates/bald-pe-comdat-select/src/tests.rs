@@ -347,6 +347,9 @@ impl bald_coff::SymbolNames for Table {
     fn lookup(&self, name: &[u8]) -> Option<usize> {
         [&b"first"[..], b".pdata$x"].iter().position(|known| *known == name)
     }
+    fn name(&self, id: usize) -> Option<&[u8]> {
+        [&b"first"[..], b".pdata$x"].get(id).copied()
+    }
 }
 
 #[test]
