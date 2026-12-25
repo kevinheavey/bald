@@ -1071,13 +1071,14 @@ def properties (stop : Nat) : Nat → Nat → Option Nat
     guard (size == 4)
     return Elf.number c.bytes (p+8) 4
 
-/-- The processor features, such as IBT, that the file promises to support. The loader finds the note through two headers. -/
+/-- The processor features, such as IBT, that the file promises to support. The loader finds the note through two headers. PT_NOTE can have
+neighbours with the same alignment too. -/
 def promised : Option Nat :=
   match c.view.access.filter (·.1.kind == 0x6474e553) with
   | [] => some 0
   | [(s,_,align)] => do
     let p ← c.near s.vaddr s.filesz
-    guard (align == 8 && c.view.access.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr == s.vaddr && n.filesz == s.filesz)
+    guard (align == 8 && c.view.access.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr ≤ s.vaddr && s.vaddr+s.filesz ≤ n.vaddr+n.filesz)
     guard (16 ≤ s.filesz && Elf.number c.bytes p 4 == 4 && Elf.number c.bytes (p+4) 4 == s.filesz-16 &&
       Elf.number c.bytes (p+8) 8 == 0x00554e4700000005)
     c.properties (p+s.filesz) (s.filesz+1) (p+16)

@@ -1365,7 +1365,7 @@ private def promised (v : View) (b : ByteArray) : Result Nat := do
     require (!v.access.any (·.1.kind == 0x6474e553)) "several GNU property headers"
     return 0
   let bad := "invalid GNU properties"
-  require (align == 8 && v.access.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr == s.vaddr && n.filesz == s.filesz) bad
+  require (align == 8 && v.access.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr ≤ s.vaddr && s.vaddr+s.filesz ≤ n.vaddr+n.filesz) bad
   let some p := v.offset b s.vaddr s.filesz | throw bad
   require (s.filesz ≥ 16 && number b p 4 == 4 && number b (p+4) 4 == s.filesz-16 && number b (p+8) 8 == 0x00554e4700000005) bad
   let rec walk : Nat → Nat → Result Nat
