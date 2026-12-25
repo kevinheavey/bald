@@ -620,6 +620,8 @@ class Check:
             for a, row in image.dynamic.items():
                 there = other.dynamic.get(a)
                 same = there and there[:2] == row[:2] and there[3] == row[3] and other.named(there[2]) == image.named(row[2])
+                # The slot with the number of this module goes when nothing uses it any more (R_X86_64_DTPMOD64).
+                same = same or image is old and row[1:3] == (16, 0) and all(r[1:3] != (16, 0) for r in self.cold.dynamic.values())
                 need(same or moved(row) or there and moved(there), "the dynamic relocation of", a, "changed")
         # A full link leaves either nothing or the address where the loader writes one.
         words = defaultdict(set)
