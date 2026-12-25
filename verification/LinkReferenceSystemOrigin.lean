@@ -209,7 +209,6 @@ theorem copied_bare {j : Command.Job} {paths : List String} {o : SystemLink.Opti
     obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
     cases hf
   · obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
-    obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
     cases ok
     obtain ⟨_,_,same⟩ := List.mem_filterMap.mp mem
     split at same

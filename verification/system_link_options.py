@@ -859,6 +859,8 @@ COPY = [
     ("two -lone_b --copy-dt-needed-entries -ltwo -lone", "one_b two one"),
     ("two --copy-dt-needed-entries -lone_b --push-state -lone --pop-state", "one_b one two"),
     ("two --push-state --copy-dt-needed-entries --pop-state -lone", None),
+    ("two --copy-dt-needed-entries --no-copy-dt-needed-entries -lone", None),
+    ("two --add-needed -lone --no-add-needed", "one two"),
     ("two --push-state --copy-dt-needed-entries -lone --pop-state", "one two"),
     ("two --no-copy-dt-needed-entries --copy-dt-needed-entries -lone", "one two"),
     ("three --copy-dt-needed-entries --as-needed -lone", None),
@@ -895,7 +897,6 @@ def copied(bench):
     # LLD lacks it, and only GNU ld and Bald can turn it off again.
     run(bench.linkers["reference"], "--flavor", "ld.lld", *args, failure="LLD has no option --copy-dt-needed-entries")
     run(bench.linkers["lld"], *args, failure="copy-dt-needed-entries")
-    run(bench.linkers["reference"], *args, "--no-add-needed", failure="use --push-state and --pop-state")
 
 
 # Options before the program and a shared library, and whether that library may join. A -static before

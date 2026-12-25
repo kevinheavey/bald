@@ -498,7 +498,7 @@ test below does, and `told_agrees` says the same about `told`. It assumes what `
 ask for is in `Reported` ([CommandState](../verification/aeneas/CommandState.lean)). It is about the parser's state too, before `settle_reports` puts it into `LinkArgs`. `PatternClaim` is open.
 
 Bald takes 459 option names in GNU mode (measured on 2026-12-25 with GNU ld 2.42, Bald and the Lean linker, one link for each name and value). 255 are covered.
-The claims leave out a command with one of the other 204, but Bald and the Lean linker also read `--package-metadata` alike:
+The claims leave out a command with one of the other 204, but Bald and the Lean linker also read `--package-metadata` and `--copy-dt-needed-entries` alike:
 
 | Reason | Names | Of these, GNU ld takes |
 | --- | --- | --- |
