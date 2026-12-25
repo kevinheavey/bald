@@ -1147,7 +1147,8 @@ theorem reads_two {a x : Str} {args : List Str} {b b1 b' : Bald σ}
 
 theorem plugged {s : State} {b : Bald σ} {l} (h : Carries s b) (p : Plugged b.link l) : Carries s {b with link := l} := by
   obtain ⟨whole_,_⟩ := p
-  obtain ⟨cgo,args,ignored,severity,z,symver⟩ := l
+  obtain ⟨cgo,args,ignored,severity,z,symver,reports⟩ := l
+  obtain rfl : reports = b.link.reports := congrArg (·.reports) whole_
   obtain rfl : z = b.link.z := congrArg (·.z) whole_
   obtain rfl : severity = b.link.unresolved_diagnostics := congrArg (·.unresolved_diagnostics) whole_
   have e := congrArg (·.args) whole_
@@ -1160,7 +1161,8 @@ theorem plugged {s : State} {b : Bald σ} {l} (h : Carries s b) (p : Plugged b.l
     (congrArg (·.fortran_common) e).trans old.commons,root ▸ old.root,
     old.fini.trans (congrArg (·.fini.getD "_fini") e).symm,old.overlooked.trans (congrArg (·.ignore_unresolved.val) e).symm,
     old.orphans.trans (congrArg (placed ·.orphan_handling) e).symm,
-    old.visible.trans (congrArg (·.gc_keep_exported) e).symm]
+    old.visible.trans (congrArg (·.gc_keep_exported) e).symm,
+    ⟨old.reports.1,(congrArg (·.gc_report) e).trans old.reports.2.1,old.reports.2.2⟩]
 
 theorem plugged_spare {b : Bald σ} {l} {k : Nat} (r : Spare b (k+1)) (p : Plugged b.link l) : Spare {b with link := l} k := by
   have less := r.less (Nat.le_succ k)

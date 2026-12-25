@@ -2,6 +2,7 @@
 //! searched, its output and entry, and the sections and symbols it keeps.
 mod letters;
 pub mod link_mode;
+pub mod settle;
 pub mod words;
 
 use bald_args_brackets::Bracket;

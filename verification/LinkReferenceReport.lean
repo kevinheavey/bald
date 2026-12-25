@@ -86,7 +86,7 @@ private partial def openedPaths (chosen : Std.HashSet String) : Input → List S
 /-- Read and choose the inputs for the reports. A link that fails here says why by itself. -/
 def survey (j : Job) : IO Survey := do
   let lld := j.options.flavor == some .lld
-  let count := j.given.count "--trace"
+  let count := j.reports.trace
   let cross := j.last ["--cref","--no-cref"] == some "--cref"
   if count == 0 && j.traced.isEmpty && !cross then return {}
   let (src,text) ← j.read

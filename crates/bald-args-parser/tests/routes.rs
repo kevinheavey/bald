@@ -127,6 +127,9 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         (layout.args.control.gnu_rosegment, layout.args.no_ld_generated_unwind_info),
         (layout.args.ignore_function_address_equality, layout.args.ignore_data_address_equality),
         (common.threads.workers(), diagnostics.color_enabled(), state.pe.force_exe_suffix, link.args.gc_keep_exported),
+    );
+    let lists = (
+        (common.args.trace, optimization.print_memory_usage, matches!(link.args.gc_report, GcReport::DefaultStream)),
         (common.print_version, common.args.stats, link.args.incremental, link.args.incremental_requested),
     );
     let macho = &state.macho;
@@ -143,7 +146,7 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
     let symbols = (&link.args.just_symbols, &link.args.just_symbol_positions);
     format!(
         "{symbols:?} {inputs:?}\n{scope:?} {rest:?}\n{mode:?} {shared:?}\n{kept:?}\n{sections:?} {:?} {:?}\n{z:?}\n{targets:?} {plugins:?} \
-         {ignored:?} {undefined:?}\n{names:?}\n{settings:?}\n{choices:?}\n{exports:?}\n{hints:?}\n{macho:?}\n{emulation:?}",
+         {ignored:?} {undefined:?}\n{names:?}\n{settings:?}\n{choices:?}\n{exports:?}\n{hints:?} {lists:?}\n{macho:?}\n{emulation:?}",
         layout.build_id, common.args.entry
     )
 }
@@ -390,6 +393,7 @@ fn both_routes_read_every_hint_alike() {
         --enable-linker-version --copy-dt-needed-entries --error-execstack --error-rwx-segments --cref --execute-only \
         --apply-dynamic-relocs --print-gc-sections --no-threads --threads=3 --threads --no-color-diagnostics \
         --color-diagnostics --color-diagnostics=always --force-exe-suffix --gc-keep-exported --no-omagic --no-nmagic \
+        -t --trace --print-memory-usage \
         -v -V --incremental --no-incremental --sort-common --sort_common --sort-common=ascending -sort-common \
         --package-metadata --package-metadata={} --package-metadata=bad --package-metadata= -package-metadata=[] -package-metadata -w \
         --fatal-warnings \

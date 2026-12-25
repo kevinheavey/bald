@@ -309,6 +309,8 @@ RequestRow	args	args-tables:src/request.rs	"--fatal-warnings" => Self::FatalWarn
 RequestSet	args	args-tables:src/request.rs	common.args.no_warnings = true;	common.args.no_warnings = false;	some (1, false, true)	some (1, false, false)	CommandRequests	set_request
 HintRow	args	args-tables:src/hint.rs	"--no-warn-common" => Self::WarnCommon(false)	"--no-warn-common" => Self::WarnCommon(true)	some (1, false, some false)	some (1, false, some true)	CommandTables	parse_hint
 HintSet	args	args-tables:src/hint.rs	link.z.flags.no_warn_mismatch = true	link.z.flags.no_copy_reloc = true	some (1, false, true, false)	some (1, false, false, true)	CommandRequests	set_hint
+TraceCount	args	args-tables:src/hint.rs	common.args.trace.saturating_add(1)	common.args.trace.saturating_add(2)	some (1, false, 1)	some (1, false, 2)	CommandRequests	set_hint
+ErrorSet	args	args-tables:src/request.rs	link.reports.stack_error = Some(true)	link.reports.writable_code_error = Some(true)	some (1, false, some true, none)	some (1, false, none, some true)	CommandRequests	set_request
 NumberSettled	args	args-values:src/lib.rs	state.args.defsyms.push((name, value));	state.args.defsyms.push((name, value & 1));	some [("c", 6), ("d", 7)]	some [("c", 0), ("d", 1)]	CommandSettle	stored
 ArchiveKept	args	args-tables:src/request.rs	dynamic.args.exclude_libs.push(value.into())	dynamic.exports.push(Export::Pattern(value.into()))	some (2, false, 1, 0)	some (2, false, 0, 1)	CommandRequests	set_asked
 VersionsKept	args	args-tables:src/request.rs	Export::Versions(Source {	Export::List(Source {	some (2, false, [[99]])	some (2, false, [[]])	CommandRequests	set_asked

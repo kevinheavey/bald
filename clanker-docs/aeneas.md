@@ -3412,7 +3412,7 @@ do for a covered line.
   and `--defsym NAME=NUMBER`, for which `options` gives the claim's definitions. After the covered words,
   `settle_front` in `bald-args-parse-a` passes everything on to the diagnostics, the version script, `DynamicList`, the list
   of definitions and the settings for formats. [CommandSettle](../verification/aeneas/CommandSettle.lean) covers
-  its loop, `bald_args_tables::settle`: after a success, `defsyms` has every `--defsym NAME=NUMBER` in order, which is what
+  its loop, `bald_args_plain::settle`: after a success, `defsyms` has every `--defsym NAME=NUMBER` in order, which is what
   `options` promises, and each version script and list of names was read once, in order. What reading a file does
   (`Files`), and what goes to the diagnostics, stay without a theorem. `--exclude-libs` with a list of archives and `--defsym` with
   another expression still go to the other handlers.
