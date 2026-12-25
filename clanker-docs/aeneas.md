@@ -542,7 +542,8 @@ The suite replaced 379 Kani harnesses:
     holds: one slot for each key, in the order of first use, and `get` finds it.
   - [IfuncPlaces](../verification/aeneas/IfuncPlaces.lean): `add_targets` gives each IFUNC that the files use a slot, and in GNU mode two global names have
     the same slot if their resolvers have one place. [IfuncOrigins](../verification/aeneas/IfuncOrigins.lean) says
-    what a place is: the file, section and value of the input symbol that the name stands for through aliases of the linker.
+    what a place is: the file, section and value of the input symbol that the name stands for through aliases of the linker. So all names of one IFUNC
+    have one stub in GNU mode, and it is the address of all of them or of none (`one_function`).
   - [IfuncSlots](../verification/aeneas/IfuncSlots.lean): after `mark_stubs` and `share_stubs`, all names with one slot have the stub as their address, or none
     has. The names that code calls or whose address it computes have it (`one_address`). This is for GNU mode in programs at a fixed address.
   - [ImportLists](../verification/aeneas/ImportLists.lean): `sparse_imports` sets the bit of a use if and only if some file notes it.

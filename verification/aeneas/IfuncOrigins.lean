@@ -1,4 +1,4 @@
-import LayoutIfuncAliases
+import IfuncPlaces
 import AllPaths
 import ParseLoops
 /-! The place of a resolver: aliases of the linker lead to the input symbol that defines it. -/
@@ -161,6 +161,41 @@ theorem place_ok (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_t
       cases e
       exact ⟨id,s,file,sym,rfl,good s rfl,rfl,wide s.file ▸ index_ok at_,wide s.sym ▸ index_ok get,rfl,fun i same => by rw [← real]; congr 1; exact UScalar.eq_of_val_eq (same.trans (wide s.sym).symm)⟩
 
+/-- Two names that stand for one input symbol have one place. -/
+theorem same_place (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) {a b : GlobalId} {o : InputSymbolId} (x : Leads r a o) (y : Leads r b o)
+    {p q} (pa : resolver_place files r (.Global a) = ok (some p)) (pb : resolver_place files r (.Global b) = ok (some q)) : p = q := by
+  obtain ⟨f,c,v⟩ := p
+  obtain ⟨g,d,w⟩ := q
+  obtain ⟨_,s,file,sym,⟨⟩,l,f_,at_,get,v_,real⟩ := place_ok files r _ _ pa _ _ _ rfl
+  obtain ⟨_,s',file',sym',⟨⟩,l',g_,at',get',w_,real'⟩ := place_ok files r _ _ pb _ _ _ rfl
+  rw [l.one x] at f_ at_ get real
+  rw [l'.one y] at g_ at' get' real'
+  rw [at_] at at'; cases at'
+  rw [get] at get'; cases get'
+  rw [f_,g_,v_,w_,ParseRun.same ((real _ (wide o.sym)).symm.trans (real' _ (wide o.sym)))]
+
+open MapLooks IfuncSlots in
+/-- In GNU mode, all names of one IFUNC have one stub, which is the address of all of them or of none. -/
+theorem one_function (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) {place t places} (h : Shared place t places)
+    (direct names : Slice bald_got_key.GotTarget) (stubs : Slice Bool) (canonical : std.collections.hash.set.HashSet bald_got_key.GotTarget)
+    (among : ∀ k ∈ direct.val, k ∈ names.val) (first : ∀ k ∈ canonical.keys, k ∈ direct.val)
+    (slots : ∀ k ∈ names.val, ∃ s, look t.slots k = some s ∧ s.val < stubs.val.length)
+    (knows : ∀ k ∈ names.val, resolver_place files r k = ok (place k)) :
+    ∃ c, (do let marks ← mark_stubs t direct stubs; share_stubs t names marks canonical) = ok c ∧
+      ∀ a b o, .Global a ∈ names.val → .Global b ∈ names.val → place (.Global a) ≠ none → place (.Global b) ≠ none → Leads r a o → Leads r b o →
+        look t.slots (.Global a) = look t.slots (.Global b) ∧ (.Global a ∈ c.keys ↔ .Global b ∈ c.keys) := by
+  obtain ⟨c,run,_,all⟩ := one_address t direct names stubs canonical among first slots
+  refine ⟨c,run,fun a b o x y p q l m => ?_⟩
+  obtain ⟨p,p_⟩ := Option.ne_none_iff_exists'.1 p
+  obtain ⟨q,q_⟩ := Option.ne_none_iff_exists'.1 q
+  have eq := same_place files r l m (p_ ▸ knows _ x) (q_ ▸ knows _ y)
+  have slot {k} (z : k ∈ names.val) : look t.slots k ≠ none := by
+    obtain ⟨s,s_,_⟩ := slots k z
+    simp [s_]
+  have one := h.one (.inr ⟨p,p_,eq ▸ q_⟩) (slot x) (slot y)
+  exact ⟨one,all _ x _ y one⟩
+
+#print axioms one_function
 #print axioms definition_ok
 #print axioms place_ok
 end IfuncOrigins
