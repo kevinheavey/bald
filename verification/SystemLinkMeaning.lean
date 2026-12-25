@@ -31,6 +31,52 @@ def Selection.plan (p : Selection) : Plan := {options := p.options, link := p.li
 /-- A section by its file and index. -/
 abbrev Section := Nat × Nat
 
+/-! ## Sections that the program does not need
+
+With `--gc-sections` a linker can keep more than it has to. The file is then right if it is the program with these sections, too:
+all conditions below are about them as well, so they are complete, and all that they refer to is there. -/
+
+def Selection.sections (p : Selection) : HashSet Section := .ofArray (p.atoms.map fun a => (a.file,a.data.index))
+
+/-- The `x` of each `__start_x` or `__stop_x` that the program uses. It walks over all sections of these names. -/
+def Selection.enclosed (p : Selection) : HashSet String :=
+  p.atoms.foldl (init := {}) fun all a => a.data.relocs.foldl (init := all) fun all r =>
+    let k := p.link.key a.file r.symbol
+    match p.link.place k with
+    | .layout _ => (Live.Graph.bounds (p.link.name k)).elim all all.insert
+    | _ => all
+
+/-- The program would not notice this section of a chosen file, and only `--gc-sections` took it away: it is loaded, its COMDAT group did not lose, nobody
+runs or walks it for its name or type, and a section that describes another one is there with that one. -/
+def Selection.spare (p : Selection) (known extra : HashSet Section) (names : HashSet String) (s : Section) : Bool :=
+  (p.link.source.files[s.1]?).any fun file => (file.sections[s.2]?).any fun d =>
+    d.index == s.2 && Live.candidate p.link.source s.1 s.2 && !known.contains s && d.flags &&& 0x80000000 == 0 &&
+      !Live.implicit d && !Frames.named d && d.name != ".tm_clone_table" && !names.contains (outputName d.name) &&
+      (d.flags &&& 0x80 == 0 || known.contains (s.1,d.link) || extra.contains (s.1,d.link))
+
+/-- A file can have these sections besides the program. -/
+def Selection.allows (p : Selection) (extra : List Section) : Bool := extra.isEmpty ||
+  let all := HashSet.ofList extra
+  let known := p.sections
+  let names := p.enclosed
+  p.options.gc && all.size == extra.length && extra.all (p.spare known all names)
+
+/-- The program with more sections. All unwind records of its files come back, too: those for code that is not in the file say nothing. -/
+def Selection.grown (p : Selection) (extra : List Section) : Selection :=
+  if !p.options.gc then p else
+    let source := p.link.source
+    let atom := fun (s : Section) => {file := s.1, data := source.files[s.1]!.sections[s.2]! : Atom}
+    let known := p.sections
+    let frames := (List.range source.files.size).flatMap fun f => (List.range source.files[f]!.sections.size).filterMap fun n =>
+      if Frames.named source.files[f]!.sections[n]! && Live.candidate source f n && !known.contains (f,n) then some (f,n) else none
+    {p with atoms := p.atoms.map (fun a => if Frames.named a.data then atom (a.file,a.data.index) else a) ++ ((frames ++ extra).map atom).toArray}
+
+@[simp] theorem Selection.grown_options (p : Selection) (extra : List Section) : (p.grown extra).options = p.options := by
+  unfold grown; split <;> rfl
+
+@[simp] theorem Selection.grown_link (p : Selection) (extra : List Section) : (p.grown extra).link = p.link := by
+  unfold grown; split <;> rfl
+
 /-- What a linker chooses. -/
 structure Places where
   /-- The address of each section that the file has. -/
@@ -1187,26 +1233,30 @@ def conditions : List (String × Bool) := [
 
 end Case
 
-/-- The file is the program, at some places. -/
-def Means (p : Selection) (b : ByteArray) : Prop :=
-  ∃ (w : Places) (f : File), f.bytes = b ∧ ∀ c ∈ Case.conditions ⟨p,w,f⟩, c.2 = true
+/-- The file is the program at some places, perhaps with sections of the inputs that the program does not need. These are right, too. -/
+def Means (p : Selection) (b : ByteArray) : Prop := ∃ (extra : List Section) (w : Places) (f : File),
+  p.allows extra = true ∧ f.bytes = b ∧ ∀ c ∈ Case.conditions ⟨p.grown extra,w,f⟩, c.2 = true
 
 /-- The conditions that fail at these places. -/
-def failures (p : Selection) (w : Places) (b : ByteArray) : Result (List String) := do
+def failures (p : Selection) (w : Places) (b : ByteArray) (extra : List Section := []) : Result (List String) := do
   let f ← File.open b w.startup
-  return ((Case.conditions ⟨p,w,f⟩).filter (!·.2)).map (·.1)
+  require (p.allows extra) "sections that do not belong to the program"
+  return ((Case.conditions ⟨p.grown extra,w,f⟩).filter (!·.2)).map (·.1)
 
 /-- No failure means that the file is right. So this check, which can get the places from anywhere, is sound. -/
-theorem means_of_failures {p : Selection} {w : Places} {b : ByteArray} (ok : failures p w b = .ok []) : Means p b := by
+theorem means_of_failures {p : Selection} {w : Places} {b : ByteArray} {extra : List Section} (ok : failures p w b extra = .ok []) : Means p b := by
   unfold failures at ok
   cases h : File.open b w.startup with
   | error => rw [h] at ok; cases ok
   | ok f =>
     rw [h] at ok
-    simp only [bind,Except.bind,pure,Except.pure,Except.ok.injEq,List.map_eq_nil_iff,List.filter_eq_nil_iff] at ok
-    refine ⟨w,f,?_,fun c hc => by simpa using ok c hc⟩
-    unfold File.open at h
-    split at h <;> cases h
-    rfl
+    cases allowed : p.allows extra with
+    | false => simp [allowed,require,bind,Except.bind] at ok
+    | true =>
+      simp only [allowed,require,bind,Except.bind,pure,Except.pure,ite_true,Except.ok.injEq,List.map_eq_nil_iff,List.filter_eq_nil_iff] at ok
+      refine ⟨extra,w,f,allowed,?_,fun c hc => by simpa using ok c hc⟩
+      unfold File.open at h
+      split at h <;> cases h
+      rfl
 
 end SystemLink.Meaning
