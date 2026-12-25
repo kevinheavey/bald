@@ -818,8 +818,8 @@ These say more about single steps:
   [FrameServed](../verification/aeneas/FrameServed.lean)). `FrameServed.found` proves the rest from this:
   the only relocation of an FDE is that of its code address, and the CIE in the output has the bytes of the reference's one.
   The static reference refuses inputs with exception tables (LSDA and personality pointers), so the claim does not cover them.
-- That `sort_by_position` leaves a sorted permutation of the rows is [proved](aeneas.md#small-crates-from-one-catalog) (`SortedItems.rows_sorted`), and is still to
-  be joined with this claim. `Vec::dedup_by_key` keeps rows with different addresses. Both are `Sorts` in `FrameStored`.
+- `Sorts` in `FrameStored`, that the rows get sorted by address, follows from the proof about `sort_by_position` ([FrameSorts](../verification/aeneas/FrameSorts.lean)).
+  That proof assumes that after the join of the scatter's threads, memory holds what each of them wrote. For the call, it is assumed that it is this function (`Called`).
 - No live FDE has an empty range. The reference refuses such inputs ([FrameInputs](../verification/aeneas/FrameInputs.lean)),
   and Bald leaves those FDEs out of the header.
 
