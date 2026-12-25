@@ -147,6 +147,10 @@ structure rayon.iter.IntoParallelRefIterator (Self Iter Item : Type) where
   ParallelIteratorInst : rayon.iter.ParallelIterator Iter Item
   par_iter : Par → Self → Result Iter
 
+structure rayon.iter.IntoParallelRefMutIterator (Self Iter Item : Type) where
+  ParallelIteratorInst : rayon.iter.ParallelIterator Iter Item
+  par_iter_mut : Par → Self → Result Iter
+
 structure rayon.iter.FromParallelIterator (Self Item : Type) where
   from_items : Items Item → Result Self
 
@@ -158,6 +162,11 @@ def rayon.iter.IntoParallelIterator.Blanket {Self Item : Type} (inst : rayon.ite
     rayon.iter.IntoParallelIterator Self Self Item where
   ParallelIteratorInst := inst
   into_par_iter _ x := ok x
+
+def rayon.iter.IntoParallelRefMutIterator.Blanket {Self Iter Item : Type}
+    (inst : rayon.iter.IntoParallelIterator Self Iter Item) : rayon.iter.IntoParallelRefMutIterator Self Iter Item where
+  ParallelIteratorInst := inst.ParallelIteratorInst
+  par_iter_mut := inst.into_par_iter
 
 def rayon.iter.IntoParallelRefIterator.Blanket {Self Iter Item : Type}
     (inst : rayon.iter.IntoParallelIterator Self Iter Item) : rayon.iter.IntoParallelRefIterator Self Iter Item where
@@ -287,6 +296,11 @@ def SharedDataSlice.Insts.RayonIterIntoParallelIteratorIterSharedDataT (T : Type
   ParallelIteratorInst := rayon.slice.Iter.Insts.RayonIterParallelIteratorSharedDataT T
   into_par_iter par s := ok ⟨par,s⟩
 
+def MutDataSlice.Insts.RayonIterIntoParallelIteratorIterMutMutDataT (T : Type) :
+    rayon.iter.IntoParallelIterator (Slice T) (rayon.slice.IterMut T) T where
+  ParallelIteratorInst := rayon.slice.IterMut.Insts.RayonIterParallelIteratorMutDataT T
+  into_par_iter par s := ok ⟨par,s⟩
+
 def SharedDataVec.Insts.RayonIterIntoParallelIteratorIterSharedDataT (T : Type) :
     rayon.iter.IntoParallelIterator (alloc.vec.Vec T) (rayon.slice.Iter T) T where
   ParallelIteratorInst := rayon.slice.Iter.Insts.RayonIterParallelIteratorSharedDataT T
@@ -304,6 +318,17 @@ namespace bald_par
 
 def Par.iter {T Iter Item : Type} (inst : rayon.iter.IntoParallelRefIterator T Iter Item) (par : Par) (x : T) :
     Result Iter := inst.par_iter par x
+
+/-- What an iterator over `&mut` items has left in the value that it is over. -/
+class Gives_back (Iter : Type) (T : outParam Type) where
+  back : Iter → T
+
+instance (T : Type) : Gives_back (rayon.slice.IterMut T) (Slice T) := ⟨rayon.slice.IterMut.slice⟩
+
+def Par.iter_mut {T Iter Item : Type} [last : Gives_back Iter T] (inst : rayon.iter.IntoParallelRefMutIterator T Iter Item) (par : Par) (x : T) :
+    Result (Iter × (Iter → T)) := do
+  let i ← inst.par_iter_mut par x
+  ok (i,last.back)
 
 def Par.into_iter {T Iter Item : Type} (inst : rayon.iter.IntoParallelIterator T Iter Item) (par : Par) (x : T) :
     Result Iter := inst.into_par_iter par x
@@ -552,6 +577,52 @@ instance {I Back : Type} [inst : Lends I Back] : Lends (rayon.iter.enumerate.Enu
     let base ← inst.put e.base out
     ok { e with base := base }
 
+/-! An iterator over two or three kinds of `&mut` items. Aeneas has a function for each lifetime that returns its borrow, and
+gives each a copy of the iterator. All copies are the same, and hold what the closures left in the items of every kind. -/
+
+class bald_par.LendsTwo (Self : Type) (X Y : outParam Type) where
+  put : Self → List (X × Y) → Result Self
+
+class bald_par.LendsThree (Self : Type) (X Y W : outParam Type) where
+  put : Self → List (X × Y × W) → Result Self
+
+instance {A B X Y : Type} [left : Lends A X] [right : Lends B Y] : LendsTwo (rayon.iter.zip.Zip A B) X Y where
+  put z out := do
+    let a ← left.put z.a (out.map (·.1))
+    let b ← right.put z.b (out.map (·.2))
+    ok ⟨a,b⟩
+
+instance {A B X Y W : Type} [left : LendsTwo A X Y] [right : Lends B W] : LendsThree (rayon.iter.zip.Zip A B) X Y W where
+  put z out := do
+    let a ← left.put z.a (out.map fun o => (o.1,o.2.1))
+    let b ← right.put z.b (out.map (·.2.2))
+    ok ⟨a,b⟩
+
+instance {I X Y : Type} [inst : LendsTwo I X Y] : LendsTwo (rayon.iter.enumerate.Enumerate I) X Y where
+  put e out := do
+    let base ← inst.put e.base out
+    ok { e with base := base }
+
+instance {I X Y W : Type} [inst : LendsThree I X Y W] : LendsThree (rayon.iter.enumerate.Enumerate I) X Y W where
+  put e out := do
+    let base ← inst.put e.base out
+    ok { e with base := base }
+
+instance (priority := high) {A B X Y : Type} [Lends A X] [Lends B Y] :
+    Adapts (A × B) (rayon.iter.zip.Zip A B)
+      (rayon.iter.zip.Zip A B × (rayon.iter.zip.Zip A B → A) × (rayon.iter.zip.Zip A B → B)) := ⟨fun z => (z,(·.a),(·.b))⟩
+instance (priority := high+1) {A B X Y W : Type} [LendsTwo A X Y] [Lends B W] :
+    Adapts (A × B) (rayon.iter.zip.Zip A B)
+      (rayon.iter.zip.Zip A B × (rayon.iter.zip.Zip A B → A) × (rayon.iter.zip.Zip A B → A) × (rayon.iter.zip.Zip A B → B)) :=
+  ⟨fun z => (z,(·.a),(·.a),(·.b))⟩
+instance (priority := high) {I X Y : Type} [LendsTwo I X Y] :
+    Adapts I (rayon.iter.enumerate.Enumerate I) (rayon.iter.enumerate.Enumerate I ×
+      (rayon.iter.enumerate.Enumerate I → I) × (rayon.iter.enumerate.Enumerate I → I)) := ⟨fun e => (e,(·.base),(·.base))⟩
+instance (priority := high+1) {I X Y W : Type} [LendsThree I X Y W] :
+    Adapts I (rayon.iter.enumerate.Enumerate I) (rayon.iter.enumerate.Enumerate I ×
+      (rayon.iter.enumerate.Enumerate I → I) × (rayon.iter.enumerate.Enumerate I → I) × (rayon.iter.enumerate.Enumerate I → I)) :=
+  ⟨fun e => (e,(·.base),(·.base),(·.base))⟩
+
 def rayon.iter.IndexedParallelIterator.zip.default {Self Z Iter X Y Out : Type}
     [out : Adapts (Self × Iter) (rayon.iter.zip.Zip Self Iter) Out]
     (left : rayon.iter.IndexedParallelIterator Self X) (into : rayon.iter.IntoParallelIterator Z Iter Y)
@@ -705,6 +776,21 @@ instance {Self F Item Back : Type} [lends : Lends Self Back] : ForEach (Writes F
     let items ← inst.drive i
     let out ← each (fn.call f) items.all
     lends.put i out
+
+instance {Self F Item X Y : Type} [lends : LendsTwo Self X Y] : ForEach (Writes F Item (X × Y)) Self F Item (Self × Self) where
+  run fn inst i f := do
+    let items ← inst.drive i
+    let out ← each (fn.call f) items.all
+    let i ← lends.put i out
+    ok (i,i)
+
+instance {Self F Item X Y W : Type} [lends : LendsThree Self X Y W] :
+    ForEach (Writes F Item (X × Y × W)) Self F Item (Self × Self × Self) where
+  run fn inst i f := do
+    let items ← inst.drive i
+    let out ← each (fn.call f) items.all
+    let i ← lends.put i out
+    ok (i,i,i)
 
 def for_each.default {Closure Self F Item Out : Type} [each : ForEach Closure Self F Item Out]
     (inst : rayon.iter.ParallelIterator Self Item) (fn : Closure) (i : Self) (f : F) : Result Out :=

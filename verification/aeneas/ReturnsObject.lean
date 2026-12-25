@@ -200,7 +200,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {hs t r c}, Asked options hs t r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
-    (chunked : Chunked σ) (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1) :
+    (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1) :
     Returns (object_file (σ := σ) par storage nm d options) := by
   obtain ⟨head,chosen,inside⟩ := header_of ok_
   have tables := LinkObjects.tables ok_
@@ -388,7 +388,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     iterate 5 go _x _y by called
     go _x _y by
       exact specified (group_bytes_ok (by
-        have := (classify_sized chunked classes)
+        have := (classify_sized classes)
         rwa [(scan_named gnu short_ scan_).1] at this) (comdats_inside ids_ (by dsimp only; omega) gnu_ listed))
     go _x _y by called
     go i3 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_TRANSCODED_MSB])

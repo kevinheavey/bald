@@ -241,6 +241,26 @@ def ParallelSections : Option Bool :=
     (.mk (fun _ => .at 1 .whole .whole) (fun _ => 0) (fun _ => .alone))
     (.from [⟨0#usize,1#usize⟩,⟨1#usize,2#usize⟩] (by simp; scalar_tac)) ())).map fun | (.Ok _,_) => true | (.Err _,_) => false
 
+open bald_input_section_classify in
+/-- Three sections in chunks of two, for two workers. The last section is placed in the order of another one. -/
+def chunks (hinter : Option (Bool × (bald_elf_abi.Shdr → Slice Std.U8 → Std.U16 → Str → Bool → Result Std.U32))) (hints : Slice Std.U32) : Option (List Nat × List Nat) :=
+  let ordered : bald_elf_abi.Shdr := ⟨0#u32,1#u32,0x80#u64,0#u64,0#u64,0#u64,1#u32,0#u32,0#u64,0#u64⟩
+  let sections := (Array.make 3#usize [section_ 0#u64,section_ 0#u64,ordered]).to_slice
+  let classes := (Array.make 3#usize [bald_section_class.SectionClass.COPIED,bald_section_class.SectionClass.COPIED,
+    bald_section_class.SectionClass.COPIED]).to_slice
+  (value (classify_chunks (σ := Unit) (.mk (fun _ => .at 1 .whole .whole) (fun _ => 0) (fun _ => .alone))
+    { «name» := toStr "a.o", e_machine := 62#u16, lld := false, gc_names := false, hinter, lazy_relas := .from [] (by simp),
+      names := { sections, shstrtab := (Array.make 1#usize [0#u8]).to_slice, lengths := (Array.make 3#usize [1#u32,1#u32,1#u32]).to_slice },
+      relas := { slots := .from [] (by simp), tables := .from [] (by simp), deferred := false } } 2#usize classes hints)).bind
+    fun | (.Ok sum,_,hints) => some (sum.link_order_sections.val.map (·.val),hints.val.map (·.val)) | (.Err _,_) => none
+
+def ParallelClasses := chunks none (.from [] (by simp))
+
+def LostChunk := ParallelClasses
+
+/-- Here a hinter gives each section the hint 7. -/
+def ParallelHints := chunks (some (true,fun _ _ _ _ _ => ok 7#u32)) (Array.make 3#usize [0#u32,0#u32,0#u32]).to_slice
+
 /-- A section of 65536 bytes is too long for the table, one of 7 bytes is not. -/
 def LongSection : Option (List Nat) :=
   let header (size : Std.U64) : bald_elf_abi.Shdr := ⟨0#u32,0#u32,0#u64,0#u64,0#u64,size,0#u32,0#u32,0#u64,0#u64⟩

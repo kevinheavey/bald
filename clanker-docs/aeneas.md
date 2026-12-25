@@ -1448,6 +1448,7 @@ the compiler. Proofs of these functions show how to use the model:
 | `map` and `collect` | `page_hashes` in `bald-macho-sign` | [MachoPageHash](../verification/aeneas/MachoPageHash.lean) |
 | `map_par` and `collect` | `rewrite_groups` in `bald-input-decompress` | [ContentsReturns](../verification/aeneas/ContentsReturns.lean) |
 | `chunks_mut`, `zip` and `for_each` | `par_copy` in `bald-output-dyn-symbols` | [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean) |
+| `zip` of two or three `&mut` iterators, `enumerate` and `for_each` | `hinted_chunks` in `bald-input-section-classify` | [ClassChunks](../verification/aeneas/ClassChunks.lean), [ClassReturns](../verification/aeneas/ClassReturns.lean) |
 | `chunks_mut`, `zip` and `try_for_each` | `write` in `bald-eh-frame-hdr` | [FrameHeader](../verification/aeneas/FrameHeader.lean) |
 | `chunks`, `zip` and `all` | `same` in `bald-pe-incr-selection` | [ImageSame](../verification/aeneas/ImageSame.lean) |
 | `chain`, `copied` and `collect_into_vec` | `permute` in `bald-layout-dyn-gnu-order` | [ExportRows](../verification/aeneas/ExportRows.lean) |
@@ -1461,6 +1462,10 @@ the compiler. Proofs of these functions show how to use the model:
 | `enumerate`, `filter_map`, `map`, `collect` and `install_in` | `speculate` in `bald-resolve-extract-speculate`, where a segment of references claims its members | [SpeculateRun](../verification/aeneas/SpeculateRun.lean) |
 | `scope` | `chase` in `bald-gc-closure` | [Chase](../verification/aeneas/Chase.lean), [Drain](../verification/aeneas/Drain.lean) |
 | Atomic bit set | `Live::mark`, `mark_from` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean), [GcExpand](../verification/aeneas/GcExpand.lean) |
+
+`map` and `collect` over a `zip` of two `&mut` iterators, with a closure that captures a slice of structs with borrows, ends in an
+internal error of Aeneas (`SymbolicToPureValues.ml:603`). `for_each` works if the closure writes its result through a third iterator, as in
+`hinted_chunks`.
 
 The other sorts share the definitions of these two. `ParLaws` also has lemmas for `filter`,
 `filter_map`, `find_first` and `find_any`, which no translated function uses yet.

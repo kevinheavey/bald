@@ -623,7 +623,7 @@ the first two, since Aeneas does not translate this Rust yet:
 - `Layouts`: rustc gives `Ehdr`, `Shdr`, `Sym` and `u32` the layout of the C structures, and `bytemuck` casts
   bytes to them only if they hold whole records. The host is little-endian. The proof about relocations takes the same for `Rela`.
 - `Unmarked`: two padding bytes of `e_ident` do not have the values that Bald gives them in images that it converted.
-- `Blames`, `Quiet`, `QuietTables`, `QuietClasses`, `QuietContents`, `Chunked` and `Restores`, about functions that are not translated: which of them return, and what
+- `Blames`, `Quiet`, `QuietTables`, `QuietClasses`, `QuietContents` and `Restores`, about functions that are not translated: which of them return, and what
   their errors mean ([list](link-reference.md#reading-objects)). Only `complete` needs these.
 - `Beside`: the scan and the relocation loop get the rows that `relas_for` returns.
 - `Ids`: `SectionId` is a transparent `u32`, so a cast from the words of a group keeps their values.
