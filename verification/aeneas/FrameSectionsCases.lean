@@ -59,4 +59,10 @@ def FrameSectionsTail : Option (List (Nat × Nat)) :=
 def FrameSectionsStart : Option (List (Nat × Nat)) := FrameSectionsTail
 def FrameCompleteRoom : Option (List (Nat × Nat)) := FrameSectionsTail
 
+/-- Of two rows for one address, the first stays. -/
+def FrameKeepFirst : List (Nat × Nat) :=
+  match (keep_first (.from [(1#u64,1#u64),(1#u64,2#u64),(2#u64,2#u64)] (by simp; scalar_tac))).match with
+  | .ok rows => rows.val.map fun row => (row.1.val,row.2.val)
+  | _ => []
+
 end FrameSectionsCases

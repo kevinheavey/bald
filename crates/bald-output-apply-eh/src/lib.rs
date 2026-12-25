@@ -125,7 +125,7 @@ pub fn write_eh_frame<'link>(
 
 /// Keep the first of the sorted `rows` for each address.
 fn keep_first(rows: &mut Vec<(u64, u64)>) {
-    rows.dedup_by_key(|row| row.0);
+    rows.dedup_by(|row, last| row.0 == last.0);
 }
 
 /// Write the start of an index without rows, which a header flags as such.

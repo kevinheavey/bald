@@ -23,26 +23,54 @@ structure Same (par : bald_par.Par) (here : bald_output_apply_eh.bald_output_eh_
   base : c.layout.eh.base = here.layout.eh.base
   addr : c.osec.addr = here.osec.addr
 
-/-- What the writer asks of its sort by address, and of `Vec::dedup_by_key`: rows with different addresses all stay. -/
+/-- What the writer asks of its sort by address. `FrameSorts` proves it. -/
 structure Sorts (par : bald_par.Par) : Prop where
-  sort : ∀ rows : alloc.vec.Vec (Std.U64 × Std.U64), ∃ sorted, bald_bucket_sort.sort_by_position (σ := σ) (Pair.Insts.CoreCmpOrd core.cmp.OrdU64 core.cmp.OrdU64)
+  sort : ∀ rows : alloc.vec.Vec (Std.U64 × Std.U64), rows.val.length ≤ 2^32 → ∃ sorted, bald_bucket_sort.sort_by_position (σ := σ) (Pair.Insts.CoreCmpOrd core.cmp.OrdU64 core.cmp.OrdU64)
       (BuiltinCopy (Std.U64 × Std.U64)) write_eh_frame.closure_5.Insts.CoreOpsFunctionFnTupleShared6PairU64U64U64 par rows () = ok sorted ∧
     sorted.val.Perm rows.val ∧ sorted.val.Pairwise fun x y => x.1.val ≤ y.1.val
-  first : ∀ rows : alloc.vec.Vec (Std.U64 × Std.U64), (rows.val.map (·.1.val)).Nodup → keep_first (σ := σ) rows = ok rows
+
+theorem scan_keeps : ∀ (rest : List (Std.U64 × Std.U64)) (x : Std.U64 × Std.U64), ((x :: rest).map (·.1.val)).Nodup →
+    alloc.vec.Vec.dedup_by.scan keep_first.closure.Insts.CoreOpsFunctionFnMutPairMut1PairU64U64Mut2PairU64U64Bool () x rest = ok (x :: rest)
+  | [], _, _ => rfl
+  | y :: rest, x, distinct => by
+    simp only [List.map_cons,List.nodup_cons,List.mem_cons,not_or] at distinct
+    have rest_ := scan_keeps rest y (by simpa using distinct.2)
+    have ne : ¬ y.1 = x.1 := fun h => distinct.1.1 (by rw [h])
+    have call : core.ops.function.FnMut.call_mut keep_first.closure.Insts.CoreOpsFunctionFnMutPairMut1PairU64U64Mut2PairU64U64Bool () (y,x) = ok ((false,y,x),()) := by
+      have : decide (y.1 = x.1) = false := by simpa using ne
+      rw [← this]
+      simp only [core.ops.function.FnMut.stateFirst]
+      exact (Straight.pass rfl _).trans rfl
+    rw [alloc.vec.Vec.dedup_by.scan]
+    refine (Straight.pass call _).trans ?_
+    simp only [Bool.false_eq_true,ite_false]
+    exact (Straight.pass rest_ _).trans rfl
+
+/-- Rows with different addresses all stay. -/
+theorem keeps (rows : alloc.vec.Vec (Std.U64 × Std.U64)) (distinct : (rows.val.map (·.1.val)).Nodup) : keep_first rows = ok rows := by
+  unfold keep_first
+  cases rv : rows.val with
+  | nil => simp [alloc.vec.Vec.dedup_by,rv]
+  | cons x rest =>
+    obtain ⟨out,run,ov⟩ := Straight.result (alloc.vec.Vec.dedup_by_eq _ rows () x rest _ rv (scan_keeps rest x (by rw [← rv]; exact distinct)))
+    obtain rfl : out = rows := by
+      cases out; cases rows; exact congrArg _ (Slice.ext _ _ (ov.trans rv.symm))
+    exact run
 
 /-- The table has all rows, by address. -/
 theorem sorted {par : bald_par.Par} (sorts : Sorts (σ := σ) par) {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} {rows table : alloc.vec.Vec (Std.U64 × Std.U64)}
     {is : List LinkObjects.Unwind.Row} (same : rows.val.map (fun t => (t.1.val,t.2.val)) = is.map fun r => (r.span.start,r.fde))
-    (distinct : (is.map (·.span.start)).Nodup) (order : Sorted par layout rows table) : FrameImage.Sorted is table.val := by
+    (distinct : (is.map (·.span.start)).Nodup) (few : is.length ≤ 2^32) (order : Sorted par layout rows table) : FrameImage.Sorted is table.val := by
   obtain ⟨mid,run,rest⟩ := order
-  obtain ⟨mid',run',perm,by_⟩ := sorts.sort rows
+  have len : rows.val.length = is.length := by simpa using congrArg List.length same
+  obtain ⟨mid',run',perm,by_⟩ := sorts.sort rows (len ▸ few)
   obtain rfl : mid = mid' := by simpa using run.symm.trans run'
   have starts : rows.val.map (·.1.val) = is.map (·.span.start) := by
     have := congrArg (List.map Prod.fst) same
     simpa [List.map_map,Function.comp_def] using this
   have one : table = mid := by
     split at rest
-    · have := sorts.first mid (((perm.map _).nodup_iff).mpr (starts ▸ distinct))
+    · have := keeps mid (((perm.map _).nodup_iff).mpr (starts ▸ distinct))
       simpa using rest.symm.trans this
     · exact rest.symm
   subst one
@@ -50,11 +78,11 @@ theorem sorted {par : bald_par.Par} (sorts : Sorts (σ := σ) par) {layout : bal
 
 /-- The sort and what follows it return such a table. -/
 theorem sorts_all {par : bald_par.Par} (sorts : Sorts (σ := σ) par) {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} {rows : alloc.vec.Vec (Std.U64 × Std.U64)}
-    (distinct : (rows.val.map (·.1.val)).Nodup) : ∃ table, Sorted par layout rows table := by
-  obtain ⟨mid,run,perm,_⟩ := sorts.sort rows
+    (distinct : (rows.val.map (·.1.val)).Nodup) (few : rows.val.length ≤ 2^32) : ∃ table, Sorted par layout rows table := by
+  obtain ⟨mid,run,perm,_⟩ := sorts.sort rows few
   refine ⟨mid,mid,run,?_⟩
   split
-  · exact sorts.first mid (((perm.map _).nodup_iff).mpr distinct)
+  · exact keeps mid (((perm.map _).nodup_iff).mpr distinct)
   · rfl
 
 /-- A file as the bytes that the claims read. -/
@@ -113,7 +141,7 @@ theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
     FrameClaims.Stored o e ps b ∧ (∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.Fits) ∧ (bytes image).length = (bytes out).length ∧
       ∀ i, (i < place osec ∨ place osec+layout.eh.size.val ≤ i) → (i < place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ i) →
         (bytes image)[i]? = (bytes out)[i]? := by
-  obtain ⟨⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,first,_,apart⟩,⟨places,sources,sum,count⟩⟩ := link
+  obtain ⟨⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,first,short,apart⟩,⟨places,sources,sum,count⟩⟩ := link
   obtain ⟨distinct,low⟩ := spread
   obtain ⟨old,body,rows,table,slots,old',index,frames,n,len,had,wrote,order,frames_,n_,len',_,head,puts⟩ := FrameSections.placed room alone ran
   obtain ⟨slots',wrote⟩ := same.records.mp ⟨slots,wrote⟩
@@ -125,7 +153,7 @@ theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
   obtain ⟨rfl,rfl⟩ := this
   obtain ⟨placed,rowsAre,reaches,others⟩ := good _ _ rfl
   rw [ctx] at placed rowsAre reaches
-  have order := sorted sorts (rowsAre rfl wants) distinct order
+  have order := sorted sorts (rowsAre rfl wants) distinct (by omega) order
   have many : table.val.length = layout.eh.fde_count.val := by
     have := order.1.length_eq
     simp only [List.length_map] at this
@@ -232,8 +260,8 @@ theorem completed {par : bald_par.Par} {cache : bald_input_cache_state.CacheReco
   have starts : rows.val.map (·.1.val) = (FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)).map (·.span.start) := by
     have := congrArg (List.map Prod.fst) rowsAre
     simpa [List.map_map,Function.comp_def] using this
-  obtain ⟨table,made⟩ := sorts_all sorts (layout := layout) (rows := rows) (by rw [starts]; exact distinct)
-  have order := sorted sorts rowsAre distinct made
+  obtain ⟨table,made⟩ := sorts_all sorts (layout := layout) (rows := rows) (by rw [starts]; exact distinct) (by have := congrArg List.length rowsAre; simp only [List.length_map] at this; omega)
+  have order := sorted sorts rowsAre distinct (by omega) made
   have many : table.val.length = layout.eh.fde_count.val := by
     have := order.1.length_eq
     simp only [List.length_map] at this
@@ -254,6 +282,7 @@ theorem completed {par : bald_par.Par} {cache : bald_input_cache_state.CacheReco
     exact ⟨near (by rw [← is.1]; exact row q hq _ (by simp)),near (by rw [← is.2]; exact row q hq _ (by simp))⟩
   exact ⟨index,same.header.mpr head⟩
 
+#print axioms keeps
 #print axioms stored
 #print axioms completed
 end FrameStored
