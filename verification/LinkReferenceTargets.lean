@@ -1009,6 +1009,8 @@ theorem winner_survives {i : Input} {k d} (win : oracle i k = some d) (ordinary 
 /-- What selecting the live parts of an input checks. -/
 structure Chosen (opt : LinkOptions) (i : Input) (ps : List Part) (xs : List Absolute) (j : Job) : Prop where
   sound : Sound i
+  /-- In LLD mode no name has both a weak and a GNU unique definition. -/
+  ranked : opt.ranked i = true
   input : j.source.input = i
   options : j.options = opt
   absolute : j.absolute = xs
@@ -1031,7 +1033,8 @@ theorem chosen {gc opt mode i ps xs j} (ok : selectParts gc opt mode i ps xs = .
   obtain ⟨_,ready,ok⟩ := bind_read ok
   obtain ⟨_,_,ok⟩ := bind_read ok
   cases ok
-  refine ⟨(valid_exact i).mp (checked valid),rfl,rfl,rfl,?_,?_,?_,?_,?_⟩
+  obtain ⟨valid,ranked⟩ := (Bool.and_eq_true _ _).mp (checked valid)
+  refine ⟨(valid_exact i).mp valid,ranked,rfl,rfl,rfl,?_,?_,?_,?_,?_⟩
   · exact (List.filter_sublist).trans List.filter_sublist
   · intro p live
     exact (of_decide_eq_true (List.mem_filter.mp (List.mem_filter.mp live).1).2 : _ ∧ _ ∧ _).1

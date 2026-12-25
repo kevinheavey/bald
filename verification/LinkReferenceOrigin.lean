@@ -279,7 +279,7 @@ theorem parsed_plan {reg arc gc opt j} (ok : parseWith reg arc gc opt .reference
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst j
   have tests := (Bool.and_eq_true ..).mp (checked placed)
-  refine ⟨⟨parts,read⟩,rfl,(valid_exact i).mp (checked valid),entry,rfl,?_,?_,?_⟩
+  refine ⟨⟨parts,read⟩,rfl,(valid_exact i).mp ((Bool.and_eq_true _ _).mp (checked valid)).1,entry,rfl,?_,?_,?_⟩
   · intro ps decoded
     rw [read] at decoded
     cases decoded
