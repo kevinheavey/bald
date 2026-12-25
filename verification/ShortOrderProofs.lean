@@ -185,13 +185,16 @@ private theorem hashes (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (h 
       simp [lt,at_]
 
 /-- A search in a hash table stays in memory and ends. -/
-theorem searchable (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (count : c.places.count ≠ 0) : Searchable c.bytes := by
+theorem searchable (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) : Searchable c.bytes := by
   have found : (tag c.bytes 4 = none ∧ tag c.bytes 0x6ffffef5 = none) ∨ ∃ (all : List Dynamic.HashIndex.Table) (names : List Name) (exports : List Nat),
       Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count = .ok all ∧ ∀ t ∈ all, t.valid names exports = true := by
     unfold Case.hashed at ok
     have tagged : c.view.tags.isEmpty = false := by rw [(linked_tags h.read).1]; simpa using tagged
-    have count : (c.places.count == 0) = false := by simpa using count
-    simp only [tagged,count,Bool.false_or,Bool.and_eq_true] at ok
+    rw [tagged,Bool.false_or] at ok
+    rcases Bool.or_eq_true_iff.mp ok with none_ | ok
+    · simp only [Bool.and_eq_true,Option.isNone_iff_eq_none,linked_tag h.read] at none_
+      exact .inl ⟨none_.1.2,none_.2⟩
+    simp only [Bool.and_eq_true] at ok
     rcases Bool.or_eq_true_iff.mp ok.2 with none_ | ok
     · simp only [Bool.and_eq_true,Option.isNone_iff_eq_none,linked_tag h.read] at none_
       exact .inl ⟨none_.1.2,none_.2⟩
