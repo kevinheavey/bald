@@ -148,6 +148,55 @@ fn patches_neither_keep_nor_drop_local_labels_between_objects() {
     }
 }
 
+/// A label on a losing weak copy, or on a repeated string, names the copy the
+/// image keeps, which may be another object's: a patch of that object dropped
+/// the label, and one of the label's own object kept the old entry.
+#[test]
+fn patches_neither_keep_nor_drop_labels_of_losing_copies() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let weak = (
+        ".data\n.p2align 2\n.globl _w\n_w: .long 77\n",
+        ".data\n.p2align 2\n",
+        ".globl _w\n.weak_definition _w\n_w: .long 3\n",
+    );
+    let string = (".cstring\n_kept: .asciz \"hello\"\n", ".cstring\n", ".asciz \"hello\"\n");
+    let (label, extra) = ("_label: ", "_extra: nop\n");
+    for (first, before, copy) in [weak, string] {
+        // Each step's label on the second object's copy, and code after each object's function.
+        for (labels, first_code, second_code, patched) in [
+            ([label; 3], ["", extra, extra], [""; 3], false),
+            ([label, "", ""], [""; 3], [""; 3], false),
+            ([""; 3], ["", extra, ""], [""; 3], true),
+            // The first patch gives the second object a string of its own there.
+            ([""; 3], [""; 3], ["", extra, ""], true),
+        ] {
+            let t = Md::new();
+            std::fs::create_dir(t.path("fresh")).unwrap();
+            for step in 0..3 {
+                let object = |name: &str, code: &str, data: &str| {
+                    let source = format!(
+                        ".text\n.globl _f{name}\n.p2align 2\n_f{name}: ret\n{code}{data}.subsections_via_symbols\n"
+                    );
+                    t.cc_for("arm64-apple-macos11", &format!("{name}.s"), &source)
+                };
+                let inputs = [
+                    object("a", first_code[step], first),
+                    object("b", second_code[step], &format!("{before}{}{copy}", labels[step])),
+                ];
+                let log = link(&t, &refs(&inputs), false);
+                assert!(step != 1 || !patched || log.contains("patch-link:"), "{log}");
+                link(&t, &refs(&inputs), true);
+                let names = |path| {
+                    let mut names: Vec<_> = symbols(&t, path).into_iter().map(|symbol| symbol.name).collect();
+                    names.sort_unstable();
+                    names
+                };
+                assert_eq!(names("out"), names("fresh/out"), "{copy:?} {labels:?} {step}: {log}");
+            }
+        }
+    }
+}
+
 /// [`link`] with `extra` flags after the dylib's.
 fn link_flags(t: &Md, inputs: &[&std::path::Path], extra: &[&str], cold: bool) -> String {
     let mut command = bald_test_support_macho::macho::link_command();
