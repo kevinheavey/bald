@@ -296,6 +296,10 @@ it reads. What the link stores in it depends only on the addresses of those name
 **`replaced`**: if the old file is the one of a full link and these three hold, no two pieces of the new layout share a byte, each has its
 alignment and a segment with the right permissions, and the patched file is the one of a full link there, with its build ID.
 
+**`copied`**: an equal copy is as good. When an edit changes which object of a COMDAT group is loaded first, a patch can keep another copy than
+a full link would. If the copy has the same bytes, its relocations store the same there, and it needs the same of its place, the full link
+that chooses it writes the same file. That Bald only keeps such copies is stream 95.
+
 | Part | Says | Proved about the shipped Rust |
 | --- | --- | --- |
 | `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([Settled](../verification/aeneas/Settled.lean)). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)). The patch's segments are above the image, and their areas follow each other ([AboveImage](../verification/aeneas/AboveImage.lean)). An old place is only used again if no global name is in it or at its end ([PlainPlaces](../verification/aeneas/PlainPlaces.lean)). Jumps at old addresses fit in the names' room, apart from each other and from what the patch placed before ([LeftJumps](../verification/aeneas/LeftJumps.lean)) |

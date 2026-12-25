@@ -207,6 +207,46 @@ theorem replaced {old new : Layout ν β} {kept gone fresh : List (Placed ν β)
       · exact none_ p (moves.after.mem_iff.mpr (List.mem_append_left _ h))
       · exact g p h
 
+/-- `q` is an equal copy of `p` at the same place, as two objects can have of a COMDAT group: it has the same bytes,
+its relocations store the same there, and it needs the same of its place. -/
+structure Alike (names : Places ν) (p q : Placed ν β) : Prop where
+  place : q.address = p.address ∧ q.size = p.size ∧ q.start = p.start ∧ q.stop = p.stop
+  bytes : q.source.bytes = p.source.bytes
+  stores : q.source.field names q.address = p.source.field names p.address
+  needs : q.source.align = p.source.align ∧ q.source.loaded = p.source.loaded ∧ q.source.written = p.source.written ∧
+    q.source.runs = p.source.runs
+
+/-- The layout in which another link chose the copy `other p` instead of `p`. -/
+def Layout.choose (l : Layout ν β) (other : Placed ν β → Placed ν β) : Layout ν β := { l with placed := l.placed.map other }
+
+/-- **An equal copy is as good.** A full link that chooses other copies writes the same file, and its layout is as sound. So
+`replaced` also holds for a patch that keeps a copy equal to the full link's. -/
+theorem copied {l : Layout ν β} {other : Placed ν β → Placed ν β} (alike : ∀ p ∈ l.placed, Alike l.names p (other p)) :
+    (l.choose other).written = l.written ∧ (Sound l → Sound (l.choose other)) := by
+  have piece (p) (h : p ∈ l.placed) : (other p).piece l.names = p.piece l.names := by
+    have a := alike p h
+    have stores := a.stores
+    rw [a.place.1] at stores
+    simp only [Placed.piece,a.place,a.bytes,stores]
+  refine ⟨?_,fun s => ⟨?_,?_,?_⟩⟩
+  · simp only [Layout.written,Layout.choose,List.map_map]
+    congr 1
+    exact List.map_congr_left piece
+  · refine List.pairwise_map.mpr (s.apart.imp_of_mem fun {p q} hp hq c => ?_)
+    have a := alike p hp
+    have b := alike q hq
+    simpa only [Clear,a.place,a.needs,b.place,b.needs] using c
+  · intro t ht q hq
+    obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hq
+    have a := alike p hp
+    simpa only [a.place] using s.stamp t ht p hp
+  · intro q hq
+    obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hq
+    have a := alike p hp
+    obtain ⟨one,two⟩ := s.suits p hp
+    exact ⟨by simpa only [a.place,a.needs] using one,by simpa only [Layout.choose,a.place,a.needs] using two⟩
+
 end ReplacedLink
 
 #print axioms ReplacedLink.replaced
+#print axioms ReplacedLink.copied
