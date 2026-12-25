@@ -946,7 +946,7 @@ roots = ["crate::_::get", "crate::_::new"]
 parallel = true
 arbitrary = true
 cases = "FirstDefinitionCases"
-modules = { Straight = [], IteratorStream = [], LoopRounds = [], FirstLibrary = ["asks", "first_library"], IndexedNames = ["new_ok", "key_ok"], IndexedSearch = ["same_get", "listed_answers", "exact_walks", "index_same"], FirstWitness = ["Example.first_library_holds"] }
+modules = { Straight = [], IteratorStream = [], LoopRounds = [], FirstLibrary = ["asks", "first_library"], IndexedNames = ["add_key_ok", "fill_ok", "small_new", "new_ok", "key_ok"], IndexedSearch = ["same_get", "listed_answers", "exact_walks", "index_same"], FirstWitness = ["Example.first_library_holds"] }
 
 [layout-dyn-gnu-order]
 roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order", "crate::order"]

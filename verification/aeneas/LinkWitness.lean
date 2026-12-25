@@ -24,9 +24,12 @@ abbrev Outer := _root_.bald_dynamic.World
 
 instance kinds : Foreign World := ⟨Lib Outer,Search Outer,Slice Std.U8,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
-/-- The search over these libraries. -/
-def searchOf (v : alloc.vec.Vec (bald_dynamic.SharedObject (σ := World))) : Search Outer :=
-  ⟨.from (v.val.map (·.defs)) (by rw [List.length_map]; exact v.property),none⟩
+/-- These libraries in the other translation. -/
+def others (v : alloc.vec.Vec (bald_dynamic.SharedObject (σ := World))) : alloc.vec.Vec (Lib Outer) :=
+  .from (v.val.map (·.defs)) (by rw [List.length_map]; exact v.property)
+
+/-- The search over these libraries, for few names. -/
+def searchOf (v : alloc.vec.Vec (bald_dynamic.SharedObject (σ := World))) : Search Outer := ⟨others v,none⟩
 
 /-- What the search returns, as the binder's translation writes it. -/
 noncomputable def asked (s : Search Outer) (n : Slice Std.U8) : Result (Option (Std.Usize × bald_dso_definitions.DsoSym)) := do
@@ -36,7 +39,7 @@ noncomputable def asked (s : Search Outer) (n : Slice Std.U8) : Result (Option (
 noncomputable instance : Calls World := by
   constructor <;>
     first
-    | exact fun _ v _ => ok (searchOf v)
+    | exact fun par v n => _root_.bald_dso_first_definition.FirstDefinitions.new (σ := _root_.bald_dso_first_definition.Real Outer) par (others v) n
     | exact asked
     | (intros; exact ok ‹Slice Std.U8›)
     | (intros; exact ok ())
@@ -162,9 +165,15 @@ variable {u : Lib Outer} {symbol : bald_dso_definitions.DsoSym}
 private theorem finds (h : Has u symbol) (v : alloc.vec.Vec (bald_dynamic.SharedObject (σ := World))) (whole : v.val = [library u]) :
     bald_dso_first_definition.FirstDefinitions.get (σ := World) (searchOf v) x = ok (some (0#usize,symbol)) := by
   rw [← h.found]
-  unfold searchOf
+  unfold searchOf others
   congr 2
   simp [whole,library]
+
+/-- Bald builds no index for one name. -/
+private theorem searched (par) (v : alloc.vec.Vec (bald_dynamic.SharedObject (σ := World))) (whole : v.val = [library u]) (n : Std.Usize) (one : n.val = 1) :
+    bald_dso_first_definition.FirstDefinitions.new par v n = ok (searchOf v) :=
+  _root_.bald_dso_first_definition.small_new (σ := _root_.bald_dso_first_definition.Real Outer) par (others v) n (by
+    rw [one,show (others v).val.length = v.val.length by simp [others],whole]; decide)
 
 private theorem is_linked : (.Dynamic ⟨BitVec.ofNat _ ((0#usize : Std.Usize).val+1)⟩ (importType symbol) symbol.size (decide (wanted.strong = 0#u32)) :
     bald_resolve_types.Definition) = (linked symbol).def := by
@@ -247,8 +256,8 @@ private theorem made (h : Has u symbol) : ∃ ps, around.Around.new default (inp
     obtain ⟨w,run,is⟩ := (core.iter.traits.iterator.Iterator.Yields.ofSlice (input u).dsos 0).collect (by simp)
     cases equal (run.symm.trans copied)
     simpa [input] using is
-  refine step_ ⟨_,rfl⟩ fun first new_ => ?_
-  cases equal (show ok (searchOf v) = ok first from new_)
+  refine step_ ⟨_,searched _ v whole _ (by simp [names])⟩ fun first new_ => ?_
+  cases equal ((searched _ v whole _ (by simp [names])).symm.trans new_)
   have asks : ∀ n ∈ names.val, bald_dso_first_definition.FirstDefinitions.get (σ := World) (searchOf v) n = ok (some (0#usize,symbol)) := by
     intro n mem
     obtain rfl : n = x := by simpa [names] using mem
@@ -292,9 +301,10 @@ private theorem made (h : Has u symbol) : ∃ ps, around.Around.new default (inp
 private theorem gave (h : Has u symbol) {ps} (made : around.Around.new default (input u) names (.from [] (by simp)) = ok (link u ps)) :
     real.provided (link u ps) 0#usize wanted = ok (some (linked symbol).def,link u ps) := by
   obtain ⟨_,has⟩ := new_exact made (found := fun _ => some (0#usize,symbol)) (fun v first whole new_ n mem => by
-    cases equal (show ok (searchOf v) = ok first from new_)
+    have whole : v.val = [library u] := by rw [whole]; simp [input]
+    cases equal ((searched _ v whole _ (by simp [names])).symm.trans new_)
     obtain rfl : n = x := by simpa [names] using mem
-    exact finds h v (by rw [whole]; simp [input])) (fun no => by simp [input] at no)
+    exact finds h v whole) (fun no => by simp [input] at no)
   have here_ := has 0 x (by simp [names])
   show around.Around.Insts.Bald_resolve_bind_undefinedBindSurroundings.provided (link u ps) 0#usize wanted = _
   unfold around.Around.Insts.Bald_resolve_bind_undefinedBindSurroundings.provided
@@ -391,9 +401,7 @@ def across (v : bald_dynamic.SharedObject (σ := World)) : Lib Outer := v.defs
 /-- The binder calls the translated search here. -/
 def searches : SameSearch across where
   search s := s
-  made {_ v _ _} new_ := by
-    cases equal (show ok (searchOf v) = ok _ from new_)
-    exact ⟨Slice.from_val _ _,fun _ => rfl⟩
+  made {_ v _ _} new_ := ⟨others v,Slice.from_val _ _,new_⟩
   asked _ _ := rfl
 
 /-- **The assumptions of `same_library` hold together, and so do those of `real_linked`.** Bald's parser reads the small library, `bind_all` returns, and `f` gets the
@@ -454,7 +462,9 @@ theorem Example.same_library_holds (wide : System.Platform.numBits = 64) (differ
   obtain ⟨g',now⟩ : ∃ g', (Slice.from [linked (record d)] (by simp; scalar_tac) : Slice (Global (σ := World))).val[0]? = some g' := ⟨linked (record d),by simp⟩
   have named_ (n) (h : bald_resolve_types.Global.impl.name wanted = ok n) : n = x := (equal (show ok x = ok n from h)).symm
   have first : (Slice.from [wanted] (by simp; scalar_tac) : Slice (Global (σ := World))).val[0]? = some wanted := by simp
-  have all := same_library searches (names := names) ⟨rfl,rfl,rfl⟩ rfl made_ rfl (by simp [names,input]) (files := [_root_.bald_dynamic.sampleFile])
+  have all := same_library _root_.bald_dynamic.cells searches (names := names) ⟨rfl,rfl,rfl⟩ rfl made_ rfl (by simp [input])
+    (fun n mem => by obtain rfl : n = x := by simpa [names] using mem
+                     exact clean) (fun size => by simp [names,input] at size) (files := [_root_.bald_dynamic.sampleFile])
     (by simp only [input,Slice.from_val]; exact .cons looks .nil) (fun _ _ => ⟨_,rfl⟩)
     (fun v mem n mem' => by
       obtain rfl : v = library u := by simpa [input] using mem

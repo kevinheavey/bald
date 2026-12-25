@@ -316,6 +316,7 @@ theorem small_new (par) (v : alloc.vec.Vec (Library σ)) (n : Std.Usize) (small 
   rw [ite_eq_right few]
   exact (Straight.pass (x := false) rfl _).trans ((Straight.pass (x := none) rfl _).trans rfl)
 
+#print axioms add_key_ok
 #print axioms small_new
 #print axioms new_ok
 #print axioms key_ok

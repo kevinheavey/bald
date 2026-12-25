@@ -777,6 +777,10 @@ The suite replaced 379 Kani harnesses:
   place and the record of the symbol (`first_library`). This is the search without the index, which only very large links build. The model `Real` fills the open
   types and functions of the translation with those of the entry `dynamic`, so that its theorems apply.
   [FirstWitness](../verification/aeneas/FirstWitness.lean) has two libraries for which all assumptions hold, and Bald takes the second.
+- [IndexedNames](../verification/aeneas/IndexedNames.lean): the index, which `FirstDefinitions::new` builds in parallel. One key at a time, the first library with a name
+  keeps it (`add_key_ok`), a task does this for its run of libraries (`fill_ok`), and the maps of all tasks, asked in order, lead to the first library of the whole list
+  (`new_ok`). [IndexedSearch](../verification/aeneas/IndexedSearch.lean): so `get` returns the same with an index as without one (`index_same`). The number of threads is left open. Rayon's `sum` has its model in
+  [ParSum](../verification/aeneas/ParSum.lean), which the script imports only where a translation calls it, so that a change there doesn't touch the other parallel entries.
 - [AssignedNames](../verification/aeneas/AssignedNames.lean): Bald finds the global of a name or adds one behind all others.
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
