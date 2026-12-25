@@ -1490,12 +1490,12 @@ arbitrary = true
 modules = { Straight = [], LoopRounds = [], ShardLists = ["gathered", "undefined_exact", "candidates_exact"] }
 
 [resolve-assign]
-roots = ["crate::assign_image_bounds", "crate::define_all", "crate::define_numbers", "crate::force_names", "crate::order::settle"]
+roots = ["crate::assign_image_bounds", "crate::define_all", "crate::define_numbers", "crate::force_names", "crate::order::settle", "bald_resolve_types::lookup_gidx"]
 include = ["bald_resolve_types::_", "bald_input_types::_", "bald_elf_types::_", "bald_script_name::_"]
 opaque = ["bald_resolve_types::NameIndex"]
 arbitrary = true
 cases = "AssignedNamesCases"
-modules = { Straight = [], LoopRounds = [], NameBytes = [], AssignedNames = ["interned", "changed", "bound_exact", "forced_exact", "bounds_exact", "numbers_exact", "names_exact"], OrderedNames = ["settled", "Settled.linker", "Settled.reserved"] }
+modules = { Straight = [], LoopRounds = [], NameBytes = [], AssignedNames = ["interned", "looked_up", "changed", "bound_exact", "forced_exact", "bounds_exact", "numbers_exact", "names_exact"], OrderedNames = ["settled", "Settled.linker", "Settled.reserved"] }
 
 [resolve-bind-undefined]
 uses = ["resolve-walk", "resolve-assign", "dso-first-definition", "dso-selection-policy"]
