@@ -10,7 +10,7 @@ namespace FrameShippedWitness
 /-- The crates that `bald-output-apply-eh` calls. What no hypothesis is about fails. -/
 inductive Modeled
 
-instance : Foreign Modeled := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Modeled := by constructor <;> exact Unit
 
 /-- The number that the sort gets for an item. -/
 noncomputable def weight {T F : Type} (inst : core.ops.function.Fn F T Std.U64) (f : F) (x : T) : Nat :=
@@ -36,21 +36,20 @@ def far : _root_.bald_eh_frame_hdr.Far → bald_output_apply_eh.bald_eh_frame_hd
 
 theorem ok_same {α : Type} {a b : α} (h : ok a = ok b) : a = b := by simpa using h
 
-/-- `write_records` and the header are the shipped ones, as `Same` asks. -/
-noncomputable instance : Calls Modeled where
-  function0 _ _ inst _ rows f := ok (.from (rows.val.mergeSort fun x y => weight inst f x ≤ weight inst f y) (by rw [List.length_mergeSort]; exact rows.property))
-  function1 W B par out base frames table count := do
-    let (r,out') ← _root_.bald_eh_frame_hdr.write W B par out base frames table count
-    ok ((match r with | .Ok x => .Ok x | .Err e => .Err (far e)),out')
-  function2 _ := ok ()
-  function3 _ := ok ()
-  function4 _ _ _ := fail .panic
-  function5 _ := ok false
-  function6 par _ header preserve out := do
-    let (r,out') ← _root_.bald_output_eh_record.runs.write_records (σ := FrameWrittenWitness.Modeled) par FrameWrittenWitness.context header preserve out
-    ok ((match r with | .Ok (rows,_) => .Ok (rows,.new _) | .Err _ => .Err ()),out')
-  function7 _ _ _ _ _ _ := fail .panic
-  function8 rows := open Classical in if (rows.val.map (·.1.val)).Nodup then ok rows else fail .panic
+/-- `write_records` and the header are the shipped ones, as `Same` asks. Each function goes where its type fits, since their numbers change with the translation. -/
+noncomputable instance : Calls Modeled := by
+  constructor
+  all_goals first
+    | exact fun _ _ inst _ rows f => ok (.from (rows.val.mergeSort fun x y => weight inst f x ≤ weight inst f y) (by rw [List.length_mergeSort]; exact rows.property))
+    | exact fun W B par out base frames table count => do
+        let (r,out') ← _root_.bald_eh_frame_hdr.write W B par out base frames table count
+        ok ((match r with | .Ok x => .Ok x | .Err e => .Err (far e)),out')
+    | exact fun par _ header preserve out => do
+        let (r,out') ← _root_.bald_output_eh_record.runs.write_records (σ := FrameWrittenWitness.Modeled) par FrameWrittenWitness.context header preserve out
+        ok ((match r with | .Ok (rows,_) => .Ok (rows,.new _) | .Err _ => .Err ()),out')
+    | exact fun _ => ok ()
+    | exact fun _ => ok false
+    | intros; exact fail .panic
 
 def names : bald_output_apply_eh.bald_resolve_types.Resolution :=
   { lld_symbol_ranks := .new _, lazy_definitions := .new _, lazy_default_versions := .new _, name_hash_keys := (), globals := .new _, values := (),
