@@ -44,7 +44,7 @@ set_option maxHeartbeats 1000000 in
 panics or does not end. -/
 theorem object_refuses [Quiet σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
-    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (restores : Restores σ) (blames : Blames σ) (chunked : Chunked σ)
+    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (restores : Restores σ) (blames : Blames σ)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
     (h : object_file (σ := σ) par storage nm d options = ok (.Err e)) : Malformed (bytes d.val) f := by
   -- A file of 4 GiB is in the list.
@@ -192,7 +192,7 @@ theorem object_refuses [Quiet σ] (layouts : Layouts σ) (relas_ : Casts σ bald
     peel h with cf go
     obtain ⟨c,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
     case inr =>
-      have reason := (classify_tells chunked _ classes).1 e rfl
+      have reason := (classify_tells _ classes).1 e rfl
       rw [(scan_named (by exact gnu) short scan_).1] at reason
       exact unordered_malformed agree reason
     exfalso

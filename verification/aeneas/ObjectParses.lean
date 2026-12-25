@@ -20,17 +20,17 @@ theorem object_accepts [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {hs t r c}, Asked options hs t r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
-    (restores : Restores σ) (blames : Blames σ) (chunked : Chunked σ)
+    (restores : Restores σ) (blames : Blames σ)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (sound : ¬Malformed (bytes d.val) f) :
     ∃ o, object_file (σ := σ) par storage nm d options = ok (.Ok o) := by
   have short : d.val.length < 4294967295 := by
     refine Nat.lt_of_not_le fun huge => sound (.huge ?_)
     rw [bytes_size]
     exact huge
-  obtain ⟨r,run⟩ := object_returns layouts relas_ ids_ gnu gnu_ short roomy full chunked ok_ fun mark => sound (.marked (.inr mark))
+  obtain ⟨r,run⟩ := object_returns layouts relas_ ids_ gnu gnu_ short roomy full ok_ fun mark => sound (.marked (.inr mark))
   cases r with
   | Ok o => exact ⟨o,run⟩
-  | Err e => exact (sound (object_refuses layouts relas_ gnu gnu_ roomy restores blames chunked ok_ run)).elim
+  | Err e => exact (sound (object_refuses layouts relas_ gnu gnu_ roomy restores blames ok_ run)).elim
 
 #print axioms object_accepts
 end bald_input_parse
