@@ -279,7 +279,7 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
       firstTls := false
     else aligned := aligned.push s
   let page := aligned.foldl (fun a s => max a s.align) o.pageSize
-  let base := if o.kind.pic then 0 else o.base.getD (alignUp 0x400000 page)
+  let base := o.base.getD (if o.kind.pic then 0 else alignUp 0x400000 page)
   require (base%page == 0) "the image base is not a multiple of the page size"
   let count := headerCount o aligned
   let start := o.machine.format.header

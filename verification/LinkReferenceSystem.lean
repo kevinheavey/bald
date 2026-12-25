@@ -66,7 +66,9 @@ def auditors (tags : List (Nat × String)) : List (Nat × String) :=
 def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option String) : m Options := do
   let movable := j.kind != .executable && j.kind != .dynamic
   let l := j.loading
-  let base := if movable then 0 else l.base.getD (if j.options.flavor == some .lld then 0x200000 else 0x400000)
+  let lld := j.options.flavor == some .lld
+  -- Without pages, GNU ld gives a file that can move an address, too.
+  let base := l.base.getD (if movable && (lld || l.magic == .demand) then 0 else if lld then 0x200000 else 0x400000)
   -- An address for one section moves those behind it, and -n moves them together, which only a script can say. A comparison looks at the sections of
   -- the other file instead.
   let text' := text.or (if l.starts.isEmpty && l.magic == .demand || j.finish.loadedOnly then none else some (standard base l.magic))
@@ -81,8 +83,8 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   if l.magic != .demand && !shared && l.interpreter.isSome then
     Disk.fail "-n and -N do not load the program headers, which a dynamic program needs"
   if !shared && l.tags.any (·.1 ≥ 0x70000000) then Disk.fail "-f and -F need -shared"
-  if l.base.isSome && ![.executable,.dynamic].contains j.kind then
-    Disk.fail s!"--image-base is not supported for {j.kind.describe}"
+  -- The startup code of a static PIE takes the address of its first byte for the distance that it moved, so such a program crashes.
+  if l.base.any (· != 0) && j.kind == .staticPie then Disk.fail s!"--image-base is not supported for {j.kind.describe}"
   if l.base.isSome && text.isSome then Disk.fail "--image-base is not supported with a script, which sets the addresses"
   let bit := fun (b : Bool) (n : Nat) => if b then n else 0
   let (versions,patterns) ← scripts l (j.options.flavor == some .lld)
