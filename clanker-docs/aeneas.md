@@ -1112,6 +1112,12 @@ The suite replaced 379 Kani harnesses:
 - [IndirectRows](../verification/aeneas/IndirectRows.lean): the row of an indirect function that an object defines. Either it is an
   indirect function at the address of its resolver, or an ordinary function at the PLT entry that layout gave it, with size zero.
   Without a PLT entry as its address it is the first. The resolver is at the function's place in the output (`resolver_at`).
+- [RowConditions](../verification/aeneas/RowConditions.lean): these rows give the conditions "requests", "copied variables" and "exports" of `TablesClaim` for one symbol, if the
+  symbol in `Wanted` has the values that layout and resolution gave it, and the strings and versions in the file are right. That a loader finds a copied variable follows from its row and
+  its version number (`SystemLinkSymbolRows.visible_right`). For a symbol that an object defines,
+  `binding` says which binding it has. An indirect function is exported with its resolver, or as an ordinary function at its PLT entry. For a symbol of the linker,
+  `LinkerRows.type_is` says which type it has. Thread-local common symbols and symbols with a size or type from a script are not covered yet.
+  [RowConditionsWitness](../verification/aeneas/RowConditionsWitness.lean) has files with the variable, the imported function and the linker's symbol of the next example.
 - [RowsWitness](../verification/aeneas/RowsWitness.lean): a small library that meets the assumptions of the theorems about rows, one after the other for a
   variable, an indirect function, an import and a symbol of the linker. Bald's translated code gives the four rows that one expects.
 - [PlacedSection](../verification/aeneas/PlacedSection.lean): `section_at` only gives section numbers from its table, and what follows for `linker_section`.

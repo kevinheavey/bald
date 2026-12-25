@@ -93,6 +93,89 @@ theorem kept (r : Records (σ := σ)) (rows : ∀ e ∈ r.by_addr.val, e.2.2 ≠
   obtain ⟨_,_,script,_,_,_,_,_,placed⟩ := made sym eq
   exact PlacedSection.numbered r rows gidx g marker pointer script _ _ _ placed
 
+theorem shifted (b : Std.U8) : ∃ y, b <<< 4#i32 = ok y ∧ Std.U8.wrapping_shl b (IScalar.hcast .U32 4#i32) = y ∧ y.val = 16 * b.val % 256 := by
+  refine ⟨⟨b.bv <<< 4⟩,by rw [Straight.shl b 4#i32 (by decide)]; rfl,UScalar.eq_of_val_eq rfl,?_⟩
+  change (b.bv <<< 4).toNat = _
+  rw [BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,Nat.mul_comm]; rfl
+
+/-- The type and binding of such a symbol. It has a size only if a script gives it one. `script` and `resolver` are those of `linked`. -/
+theorem informed (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStringOffset) (g : Global) (plain : Plain r gidx)
+    (at_ : r.resolution.globals.val[number gidx]? = some g) (def_ : g.def = .LinkerDefined) :
+    Gives (Records.entry r gidx off) fun s => ∀ sym, s = .Ok sym →
+      ∃ aliases resolver script binding kind, Records.resolvers r gidx g = ok (aliases,resolver) ∧ Records.script r gidx = ok script ∧
+        Records.linker_binding r gidx g = ok binding ∧ Records.linker_type r gidx g script resolver = ok kind ∧ sym.st_info.val = 16 * binding.val % 256 ||| kind.val ∧
+        (r.script_metadata = none → sym.st_size = 0#u64) := by
+  refine Gives.imp (row off plain at_) fun s made sym eq => ?_
+  obtain ⟨info,index,size,value',fields_,rfl⟩ := made sym eq
+  unfold Records.fields at fields_
+  obtain ⟨⟨aliases,resolver⟩,asked,fields_⟩ := PartialLoop.bound fields_
+  simp only [def_,uncurry] at fields_
+  obtain ⟨val,ran,fields_⟩ := PartialLoop.bound fields_
+  obtain rfl : val = (info,index,size,value') := by simpa using fields_
+  unfold Records.linker at ran
+  obtain ⟨script,script_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨found,found_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨size,size_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨binding,binding_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨high,checked,wrapped,high_⟩ := shifted binding
+  simp only [checked,wrapped,lift,bind_ok,bind_tc_ok] at ran
+  obtain ⟨kind,kind_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+  simp only [ok.injEq,Prod.mk.injEq] at ran
+  obtain ⟨rfl,-,rfl,-⟩ := ran
+  refine ⟨aliases,resolver,script,binding,kind,asked,script_,binding_,kind_,?_,fun unscripted => ?_⟩
+  · change (high ||| kind).val = _
+    rw [UScalar.val_or,high_]
+  · rw [unscripted] at found_
+    obtain rfl : none = found := by simpa [core.option.Option.and_then] using found_
+    simpa [core.option.Option.map_or] using size_.symm
+
+/-- The type for a symbol that no script gives one, and that is no alias in layout: that of the script's assignment, or none. An indirect function
+with a PLT entry of its own and no resolver is an ordinary one. -/
+theorem type_is (r : Records (σ := σ)) (gidx : GlobalId) (g : Global) (script : Option (Std.U8 × ScriptSection)) (resolver : Option Std.U64)
+    (unscripted : r.script_metadata = none)
+    (direct : ∀ s, Global.impl.name g = ok s → bald_resolve_types.Resolution.aliased_layout_target r.resolution s = ok none) :
+    Gives (Records.linker_type r gidx g script resolver) fun kind => ∃ slot, (script.map (·.1) = some 10#u8 → resolver = none → Records.has_slot r gidx = ok slot) ∧
+      kind = if script.map (·.1) = some 10#u8 ∧ resolver = none ∧ slot = true then 2#u8 else (script.map (·.1)).getD 0#u8 := by
+  have ten : bald_elf_types.STT_GNU_IFUNC = 10#u8 := by simp only [global_simps]
+  have two : bald_elf_types.STT_FUNC = 2#u8 := by simp only [global_simps]
+  have zero : bald_elf_types.STT_NOTYPE = 0#u8 := by simp only [global_simps]
+  unfold Records.linker_type
+  rw [unscripted]
+  refine Gives.step fun o none_ => ?_
+  obtain rfl : none = o := by simpa [core.option.Option.and_then] using none_
+  refine Gives.step fun s name_ => ?_
+  simp only [direct s name_,bind_ok,bind_tc_ok,zero,ten,two]
+  refine Gives.step fun kind kind_ => ?_
+  have kind_ : kind = (script.map (·.1)).getD 0#u8 := by
+    cases script <;> simpa [core.option.Option.map_or,Records.linker_type.closure_1.Insts.CoreOpsFunctionFnOnceTuplePairU8ScriptSectionU8,
+      Records.linker_type.closure_1.Insts.CoreOpsFunctionFnOnceTuplePairU8ScriptSectionU8.call_once,uncurry] using kind_.symm
+  cases script with
+  | none =>
+    obtain rfl := kind_
+    rw [ite_eq_right (by decide)]
+    exact Gives.ret ⟨false,by simp,by simp⟩
+  | some p =>
+    obtain ⟨k,place⟩ := p
+    obtain rfl : kind = k := kind_
+    by_cases indirect : kind = 10#u8
+    · subst indirect
+      rw [ite_eq_left rfl]
+      cases resolver with
+      | some v => exact Gives.ret ⟨false,by simp,by simp⟩
+      | none =>
+        refine Gives.step fun slot slot_ => ?_
+        cases slot with
+        | true => exact Gives.ret ⟨true,fun _ _ => slot_,by simp⟩
+        | false => exact Gives.ret ⟨false,fun _ _ => slot_,by simp⟩
+    · rw [ite_eq_right indirect]
+      exact Gives.ret ⟨false,by simp [indirect],by simp [indirect]⟩
+
 #print axioms linked
+#print axioms informed
+#print axioms type_is
 #print axioms kept
 end LinkerRows

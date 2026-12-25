@@ -2587,11 +2587,14 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   From the functions that choose the versions to what the reader finds under a symbol's number: `LoadedVersions`.
 - **Joined with `TablesClaim`:** its conditions "needed versions" and "defined versions" (`WantedVersions`).
   For one row of `.dynsym`, what its bytes, its name and its version number must be for "exports", "copied variables" and "requests" ([SystemLinkSymbolRows](../verification/SystemLinkSymbolRows.lean)).
-  That Bald's rows are like this (`DynamicRows` and its neighbours) is still to be joined with it.
+  Bald's rows are like this for symbols of libraries, copies and their other names, undefined, fixed and common symbols, and symbols that objects define, with the binding that Bald
+  gives them, and for symbols of the linker and indirect functions (`RowConditions`). Thread-local common symbols and symbols with a size or type from a script are still to come.
+  If every symbol meets its condition, then the conditions about all of them hold, also "other symbols" and "rows" (`SystemLinkSymbolRows.lists_right`, `others_right`). Which symbol gets which row, name
+  and version number in one link (`SymbolPlaces`, `SymbolNames`, `SymbolVersions`) is still to be joined with this.
 
 **Next**
 - About Bald: each version number that a symbol asks for has a record, packed relocations come with GLIBC_ABI_DT_RELR, and symbol 0 is local. `TablesClaim` asks for these.
-- The remaining parts of `.dynsym`'s rows: the type of a linker's symbol, LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
+- The remaining parts of `.dynsym`'s rows: LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
 - The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). In links with few symbols, names that
   share bytes stay readable (`CompactNames`). In links with many, `name_in_parallel` gives the same table (`ParallelNames`).
   LLD's order has the same symbols, each once (`RankedOrder`).

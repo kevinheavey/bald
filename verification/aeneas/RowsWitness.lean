@@ -108,21 +108,28 @@ theorem pointer : Gives (Records.global_pointer_section record) (· ≠ 0#u16) :
       have : x ∈ [1#u16] := List.mem_of_getElem? (i := i.val) (by simpa [record,Slice.from_val] using eq)
       rw [List.mem_singleton.mp this]; decide
 
+theorem no_marker (i : Std.Usize) (n : Std.U16) (at_ : std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket bald_input_types.GlobalId)
+    bald_input_types.GlobalId.Insts.CoreCmpEq record.marker_sections 3#u32 = ok (some (some i))) : Slice.index_usize record.sec_shndx i = ok n → n ≠ 0#u16 := by
+  rw [DynamicRows.got] at at_
+  simp [DynamicRows.find,record,base] at at_
+
+theorem all_defined (i : Std.Usize) : core.slice.Slice.binary_search bald_input_types.GlobalId.Insts.CoreCmpOrd
+    (alloc.vec.Vec.deref record.resolution.undefined_assigned) 3#u32 ≠ ok (.Ok i) := by
+  intro found
+  have : core.slice.Slice.binary_search bald_input_types.GlobalId.Insts.CoreCmpOrd (alloc.vec.Vec.deref record.resolution.undefined_assigned) 3#u32 =
+      ok (.Err 0#usize) := by
+    have empty : (alloc.vec.Vec.deref record.resolution.undefined_assigned).val = [] := Slice.from_val _ _
+    unfold core.slice.Slice.binary_search core.slice.Slice.binary_search_by core.slice.Slice.binary_search_by.search
+    simp [empty]
+    rfl
+  rw [this] at found
+  simp at found
+
 /-- The symbol of the linker, from `LinkerRows.kept`. No script leaves anything undefined, so it has a section. -/
 theorem linker_row : Gives (Records.entry record 3#u32 0#u32) fun x => ∀ sym, x = .Ok sym → sym.st_shndx ≠ 0#u16 := by
-  refine Gives.imp (LinkerRows.kept record (by simp [record,Slice.from_val]) 3#u32 0#u32 _ (plain _) rfl rfl ?_ pointer) fun _ h sym eq zero => ?_
-  · intro i n no
-    rw [DynamicRows.got] at no
-    simp [DynamicRows.find,record,base] at no
-  · obtain ⟨i,found⟩ := h sym eq zero
-    have : core.slice.Slice.binary_search bald_input_types.GlobalId.Insts.CoreCmpOrd (alloc.vec.Vec.deref record.resolution.undefined_assigned) 3#u32 =
-        ok (.Err 0#usize) := by
-      have empty : (alloc.vec.Vec.deref record.resolution.undefined_assigned).val = [] := Slice.from_val _ _
-      unfold core.slice.Slice.binary_search core.slice.Slice.binary_search_by core.slice.Slice.binary_search_by.search
-      simp [empty]
-      rfl
-    rw [this] at found
-    simp at found
+  refine Gives.imp (LinkerRows.kept record (by simp [record,Slice.from_val]) 3#u32 0#u32 _ (plain _) rfl rfl no_marker pointer) fun _ h sym eq zero => ?_
+  obtain ⟨i,found⟩ := h sym eq zero
+  exact all_defined i found
 
 /-- No symbol is an alias or has a resolver of a script, from `ScriptResolvers.resolvers_is`. -/
 theorem no_resolver : Gives (Records.resolvers record 1#u32 called) fun both => both = (none,none) := by
