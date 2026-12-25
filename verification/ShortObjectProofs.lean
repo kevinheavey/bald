@@ -347,7 +347,7 @@ theorem section_same {b : ByteArray} {f : FileInfo} (t : Tables b f) {tables : S
   rw [align_] at ok
   have index_ : (row b i).index = i := rfl
   by_cases live : ((row b i).flags &&& 2 != 0 && (row b i).flags &&& 0x80000000 == 0) = true
-  · rw [ite_eq_left live] at ok
+  · rw [ite_eq_left live,ite_eq_left (show ((row b i).flags &&& 2 != 0 && (row b i).flags &&& 0x80000000 == 0 || (row b i).kind == 7) = true by rw [live]; rfl)] at ok
     obtain ⟨relocs,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     replace ok := Except.ok.inj ok
@@ -356,9 +356,8 @@ theorem section_same {b : ByteArray} {f : FileInfo} (t : Tables b f) {tables : S
     simp only [Bool.and_eq_true] at live'
     refine ⟨index_,name_,rfl,rfl,rfl,rfl,rfl,?_,fun _ => ?_,fun _ stored => ⟨?_,fun some_ => ?_⟩⟩
     · dsimp only [SystemLink.Contribution.alloc,Section.loaded]
-      rw [ite_eq_left live,live,live'.1]
-    · dsimp only
-      rw [ite_eq_left live]
+      rw [live,live'.1]
+    · rfl
     · dsimp only at stored ⊢
       rw [live,ite_eq_left (by simpa using stored)]
     · rcases extent with ⟨_,none_⟩ | ⟨_,_,none_ | fits⟩
@@ -366,19 +365,21 @@ theorem section_same {b : ByteArray} {f : FileInfo} (t : Tables b f) {tables : S
       · exact absurd none_ stored
       · exact fits
   · rw [ite_eq_right live] at ok
-    obtain ⟨relocs,_,ok⟩ := bind_ok.mp ok
-    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
-    replace ok := Except.ok.inj ok
-    subst ok
-    have dead : (⟨text b ((row b (Format.sectionNames {} b)).start+num b (num b 40 8+64*i) 4),(row b i).kind,(row b i).flags,(row b i).start,(row b i).size,(row b i).link,
-      (row b i).info,num b (num b 40 8+64*i+48) 8,(row b i).stride⟩ : Section).loaded = false := by simpa [Section.loaded] using live
-    refine ⟨index_,name_,rfl,rfl,rfl,rfl,rfl,?_,fun h => ?_,fun h => ?_⟩
-    · rw [dead]
-      dsimp only [SystemLink.Contribution.alloc]
-      rw [ite_eq_right live,Nat.and_xor_distrib_right,Nat.and_assoc]
-      simp
-    · rw [dead] at h; cases h
-    · rw [dead] at h; cases h
+    -- A note can have relocations, too.
+    split at ok <;>
+    · obtain ⟨relocs,_,ok⟩ := bind_ok.mp ok
+      obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+      replace ok := Except.ok.inj ok
+      subst ok
+      have dead : (⟨text b ((row b (Format.sectionNames {} b)).start+num b (num b 40 8+64*i) 4),(row b i).kind,(row b i).flags,(row b i).start,(row b i).size,(row b i).link,
+        (row b i).info,num b (num b 40 8+64*i+48) 8,(row b i).stride⟩ : Section).loaded = false := by simpa [Section.loaded] using live
+      refine ⟨index_,name_,rfl,rfl,rfl,rfl,rfl,?_,fun h => ?_,fun h => ?_⟩
+      · rw [dead]
+        dsimp only [SystemLink.Contribution.alloc]
+        rw [Nat.and_xor_distrib_right,Nat.and_assoc]
+        simp
+      · rw [dead] at h; cases h
+      · rw [dead] at h; cases h
 
 /-- The symbol table that the short description finds is the one of the Lean linker. -/
 theorem ours_tables {b : ByteArray} {f : FileInfo} (t : Tables b f) (kind : Nat) :

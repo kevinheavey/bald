@@ -522,7 +522,7 @@ theorem decoded_relocs {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode 
   obtain ⟨_,_,read⟩ := bind_ok.mp read
   obtain ⟨_,_,read⟩ := bind_ok.mp read
   obtain ⟨_,_,read⟩ := bind_ok.mp read
-  rw [ite_eq_left flags] at read
+  rw [ite_eq_left flags,ite_eq_left (show ((row b n).flags &&& 2 != 0 && (row b n).flags &&& 0x80000000 == 0 || (row b n).kind == 7) = true by rw [flags]; rfl)] at read
   obtain ⟨relocs,rs,read⟩ := bind_ok.mp read
   obtain ⟨_,_,read⟩ := bind_ok.mp read
   cases read
