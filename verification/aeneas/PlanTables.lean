@@ -87,11 +87,62 @@ def Settled (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data : Slic
   ∃ (s : Id) (t : Std.Usize), alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option Id)) fp.rela_target i = ok (some s) ∧
     bald_input_types.SectionId.index s = ok t ∧ (Slice.index_usize resized t = ok true ∨ Rerouted pb fp data incremental t)
 
-/-- **The relocation tables that changed.** Each is `Settled`, and the parts write nothing to the output. -/
+/-- The part `m` for the table in section `i` writes nothing to the output, and writes the table's new hashes to each field that the cache has for them. -/
+def Refreshes (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (blob : Std.Usize) (i : Std.Usize) (m : PatchSec) : Prop :=
+  m.output = none ∧ ∃ s sec fields, bald_input_types.SectionId.from_usize_unchecked i = ok s ∧
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs i = ok sec ∧
+    bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s = ok (some fields) ∧ ∀ hash_ windows_, PlanStep.Renews fields sec blob hash_ windows_ m
+
+omit [Calls σ] in
+private theorem refreshed_sound {fields : bald_input_cache_fingerprint.PatchHashFieldOffsets} {sec : Fresh} {blob : Std.Usize} {a b m}
+    (first : core.option.Option.map relocation_parts.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeUsize fields.section blob = ok a)
+    (second : core.option.Option.map relocation_parts.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeUsize fields.relocation_window blob = ok b)
+    (run : refreshed a sec.sechash b sec.winhash = ok m) : m.output = none ∧ ∀ hash_ windows_, PlanStep.Renews fields sec blob hash_ windows_ m := by
+  unfold refreshed at run
+  step_ run as x ex
+  step_ run as y ey
+  obtain rfl := ok_injective run
+  refine ⟨rfl,fun _ _ => ⟨?_,?_⟩⟩
+  · cases f : fields.section with
+    | none =>
+      rw [f] at first
+      obtain rfl := ok_injective first
+      obtain rfl := ok_injective ex
+      exact .inl rfl
+    | some o =>
+      rw [f] at first
+      obtain ⟨at_,ea,first⟩ := got first
+      obtain rfl := ok_injective first
+      obtain ⟨m,em,ex⟩ := got ex
+      obtain rfl := ok_injective em
+      obtain rfl := ok_injective ex
+      exact ⟨rfl,o,rfl,PlanStep.sum (a := blob) (b := o) ea (by either)⟩
+  · cases f : fields.relocation_window with
+    | none =>
+      rw [f] at second
+      obtain rfl := ok_injective second
+      obtain rfl := ok_injective ey
+      exact .inl rfl
+    | some o =>
+      rw [f] at second
+      obtain ⟨at_,ea,second⟩ := got second
+      obtain rfl := ok_injective second
+      obtain ⟨m,em,ey⟩ := got ey
+      obtain rfl := ok_injective em
+      obtain rfl := ok_injective ey
+      exact ⟨rfl,o,rfl,PlanStep.sum (a := blob) (b := o) ea (by either)⟩
+
+theorem Refreshes.quiet {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {blob : Std.Usize} {is : List Std.Usize} {made : List PatchSec}
+    (h : List.Forall₂ (Refreshes pb fp blob) is made) : ∀ m ∈ made, m.output = none := by
+  induction h with
+  | nil => simp
+  | cons one _ ih => exact List.forall_mem_cons.mpr ⟨one.1,ih⟩
+
+/-- **The relocation tables that changed.** Each is `Settled`, and has one part, which `Refreshes` its hashes. -/
 theorem relocation_parts_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {data : Slice Std.U8} {tables : alloc.vec.Vec Std.Usize}
     {resized : Slice Bool} {blob : Std.Usize} {incremental : Bool} {p drifted parts a b drifted'} {all : alloc.vec.Vec PatchSec}
     (run : relocation_parts (pb,fp,data) tables resized blob incremental p (drifted,parts) = ok (some (),a,b,drifted',all)) :
-    (∃ made, all.val = parts.val ++ made ∧ made.length = tables.val.length ∧ ∀ m ∈ made, m.output = none) ∧
+    (∃ made, all.val = parts.val ++ made ∧ List.Forall₂ (Refreshes pb fp blob) tables.val made) ∧
     ∀ i ∈ tables.val, Settled pb fp data resized incremental i := by
   unfold relocation_parts at run
   step_ run as it ei
@@ -99,13 +150,13 @@ theorem relocation_parts_sound {pb : Record} {fp : bald_input_fingerprint.Finger
   unfold relocation_parts_loop at run
   have ends := PartialLoop.returns
     (fun x : alloc.vec.Vec Std.Usize × alloc.vec.Vec (Std.Usize × Std.U32) × alloc.vec.Vec bald_elf_incr_route.Change × alloc.vec.Vec Id × alloc.vec.Vec PatchSec =>
-      ∃ before made, tables.val = before ++ x.1.val ∧ x.2.2.2.2.val = parts.val ++ made ∧ made.length = before.length ∧ (∀ m ∈ made, m.output = none) ∧
+      ∃ before made, tables.val = before ++ x.1.val ∧ x.2.2.2.2.val = parts.val ++ made ∧ List.Forall₂ (Refreshes pb fp blob) before made ∧
         ∀ i ∈ before, Settled pb fp data resized incremental i)
-    (fun r => ∀ a b d all, r = (some (),a,b,d,all) → (∃ made, all.val = parts.val ++ made ∧ made.length = tables.val.length ∧ ∀ m ∈ made, m.output = none) ∧
+    (fun r => ∀ a b d all, r = (some (),a,b,d,all) → (∃ made, all.val = parts.val ++ made ∧ List.Forall₂ (Refreshes pb fp blob) tables.val made) ∧
       ∀ i ∈ tables.val, Settled pb fp data resized incremental i)
-    ?_ ⟨[],[],by simp,by simp,rfl,by simp,by simp⟩ run
+    ?_ ⟨[],[],by simp,by simp,.nil,by simp⟩ run
   · exact ends _ _ _ _ rfl
-  rintro ⟨it,c1,c2,d,all⟩ r ⟨before,made,rest,sum,len,none_,each⟩ body
+  rintro ⟨it,c1,c2,d,all⟩ r ⟨before,made,rest,sum,renews,each⟩ body
   dsimp only at rest sum
   unfold relocation_parts_loop.body at body
   step_ body as ⟨found,it'⟩ ef
@@ -117,10 +168,10 @@ theorem relocation_parts_sound {pb : Record} {fp : bald_input_fingerprint.Finger
     rintro _ _ _ _ ⟨⟩
     have : tables.val = before := by rw [rest,eq,List.append_nil]
     rw [this]
-    exact ⟨⟨made,sum,len,none_⟩,each⟩
+    exact ⟨⟨made,sum,renews⟩,each⟩
   rename_i i tl eq
   obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective ef)
-  step_ body as s1 _a
+  step_ body as s1 e1
   step_ body as t0 et
   rcases t0 with _ | s <;> (step_ body as c ec; have ec := ok_injective ec; subst ec; dsimp only at body)
   · step_ body as c ec
@@ -131,19 +182,9 @@ theorem relocation_parts_sound {pb : Record} {fp : bald_input_fingerprint.Finger
   step_ body as big eb
   -- The part that follows, once the section is settled.
   have more {c1 c2 d all' ps} {it' : alloc.vec.Vec Std.Usize} (tl_ : it'.val = tl) (ok_ : Slice.index_usize resized t = ok true ∨ Rerouted pb fp data incremental t)
-      {a x b y} (er : refreshed a x b y = ok ps) (ep : alloc.vec.Vec.push all ps = ok all') (h : r = cont (it',c1,c2,d,all')) :
-      ∃ before made it' c1 c2 d all', r = cont (it',c1,c2,d,all') ∧ tables.val = before ++ it'.val ∧ all'.val = parts.val ++ made ∧ made.length = before.length ∧
-        (∀ m ∈ made, m.output = none) ∧ ∀ i ∈ before, Settled pb fp data resized incremental i := by
-    have out : ps.output = none := by
-      unfold refreshed at er
-      obtain ⟨_,_,er⟩ := got er
-      obtain ⟨_,_,er⟩ := got er
-      obtain rfl := ok_injective er
-      rfl
-    refine ⟨before ++ [i],made ++ [ps],it',c1,c2,d,all',h,by rw [rest,eq,tl_]; simp,by rw [PartialLoop.pushed _ ep,sum]; simp,by simp [len],fun m h => ?_,fun j h => ?_⟩
-    · rcases List.mem_append.mp h with h | h
-      · exact none_ m h
-      · exact List.mem_singleton.mp h ▸ out
+      (fresh : Refreshes pb fp blob i ps) (ep : alloc.vec.Vec.push all ps = ok all') (h : r = cont (it',c1,c2,d,all')) :
+      ∃ before made it' c1 c2 d all', r = cont (it',c1,c2,d,all') ∧ tables.val = before ++ it'.val ∧ all'.val = parts.val ++ made ∧ List.Forall₂ (Refreshes pb fp blob) before made ∧ ∀ i ∈ before, Settled pb fp data resized incremental i := by
+    refine ⟨before ++ [i],made ++ [ps],it',c1,c2,d,all',h,by rw [rest,eq,tl_]; simp,by rw [PartialLoop.pushed _ ep,sum]; simp,List.rel_append renews (.cons fresh .nil),fun j h => ?_⟩
     · rcases List.mem_append.mp h with h | h
       · exact each j h
       · obtain rfl := List.mem_singleton.mp h
@@ -151,18 +192,18 @@ theorem relocation_parts_sound {pb : Record} {fp : bald_input_fingerprint.Finger
   cases big with
   | true =>
     rw [ite_eq_left rfl] at body
-    step_ body as f0 _a
+    step_ body as f0 ef0
     rcases f0 with _ | fields <;> (step_ body as c ec; have ec := ok_injective ec; subst ec; dsimp only at body)
     · step_ body as c ec
       obtain rfl := ok_injective ec
       obtain rfl := ok_injective body
       rintro _ _ _ _ ⟨⟩
-    step_ body as _ _a
-    step_ body as _ _a
-    step_ body as _ _a
+    step_ body as first e5
+    step_ body as sec e_
+    step_ body as second e6
     step_ body as ps er
     step_ body as all' ep
-    obtain ⟨before,made,it',_,_,_,_,rfl,done⟩ := more (alloc.vec.Vec.from_val _ _) (.inl eb) er ep (ok_injective body).symm
+    obtain ⟨before,made,it',_,_,_,_,rfl,done⟩ := more (alloc.vec.Vec.from_val _ _) (.inl eb) ⟨(refreshed_sound e5 e6 er).1,s1,sec,fields,e1,e_,ef0,(refreshed_sound e5 e6 er).2⟩ ep (ok_injective body).symm
     exact ⟨before,made,done⟩
   | false =>
     rw [ite_eq_right (by simp)] at body
@@ -174,18 +215,18 @@ theorem relocation_parts_sound {pb : Record} {fp : bald_input_fingerprint.Finger
       rintro _ _ _ _ ⟨⟩
     step_ body as _ _a
     step_ body as d' _a
-    step_ body as f0 _a
+    step_ body as f0 ef0
     rcases f0 with _ | fields <;> (step_ body as c ec; have ec := ok_injective ec; subst ec; dsimp only at body)
     · step_ body as c ec
       obtain rfl := ok_injective ec
       obtain rfl := ok_injective body
       rintro _ _ _ _ ⟨⟩
-    step_ body as _ _a
-    step_ body as _ _a
-    step_ body as _ _a
+    step_ body as first e5
+    step_ body as sec e_
+    step_ body as second e6
     step_ body as ps er
     step_ body as all' ep
-    obtain ⟨before,made,it',_,_,_,_,rfl,done⟩ := more (alloc.vec.Vec.from_val _ _) (.inr (rerouted_sound e)) er ep (ok_injective body).symm
+    obtain ⟨before,made,it',_,_,_,_,rfl,done⟩ := more (alloc.vec.Vec.from_val _ _) (.inr (rerouted_sound e)) ⟨(refreshed_sound e5 e6 er).1,s1,sec,fields,e1,e_,ef0,(refreshed_sound e5 e6 er).2⟩ ep (ok_injective body).symm
     exact ⟨before,made,done⟩
 
 #print axioms rerouted_sound
