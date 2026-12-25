@@ -30,6 +30,7 @@ It reaches 1,455 lines of code and 469 of comments, static programs included.
   (`records`, `packed`), PT_PHDR if there is one, and for each name that the loader looks for elsewhere, whether it insists on it and who can supply it (`Loaded.requested`).
 - [ShortLibraryProofs](../verification/ShortLibraryProofs.lean): both descriptions read the same names and versions from a library of the link (`library_same`). The Lean linker goes by the section
   headers and the short description by the dynamic section, so `Directed` says that these agree.
+- [ShortMarksProofs](../verification/ShortMarksProofs.lean): the Lean linker takes a name for one that has to exist exactly if a symbol of an object, the command or a library says so.
 
 Still open are the step from these names to the symbols of the objects, the exported names as a whole, copies, and the step from there to `runs`.
 
