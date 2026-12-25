@@ -43,6 +43,8 @@ structure Picked where
   x : Inputs := #[]
   groups : HashMap (List Nat) Unit := {}
   needs : HashMap (List Nat) Unit := {}
+  /-- All global names so far. -/
+  known : HashMap (List Nat) Unit := {}
   /-- The strongest definition of each name. -/
   has : HashMap (List Nat) Nat := {}
 
@@ -54,15 +56,17 @@ def Picked.add (p : Picked) (o : Object) : Picked := Id.run do
     groups := groups.insert n ()
   let mut needs := p.needs
   let mut has := p.has
+  let mut known := p.known
   for s in o.symbols do
     if s.bind == 0 then continue
+    known := known.insert s.name ()
     if s.place == 0 then
       if s.bind != 2 then needs := needs.insert s.name ()
     else
       let k := if s.same.isSome then 4 else if s.common then 2 else if !s.absolute && lost.contains s.place then 0
         else if s.bind == 2 then 1 else 3
       if k > has.getD s.name 0 then has := has.insert s.name k
-  return ⟨p.x.push o,groups,needs,has⟩
+  return ⟨p.x.push o,groups,needs,known,has⟩
 
 def Picked.wants (p : Picked) (m : Candidate) : Bool :=
   m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 &&
@@ -130,7 +134,10 @@ def inputs (files : Name → Option ByteArray) (words : List String) (opened : O
     else
     let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
     let start : Picked := {needs := HashMap.ofList (r.names.map (·,()))}
-    some (aliased (items.foldl Picked.settle (r.own.foldl Picked.add start)).x,r)
+    let picked := items.zipIdx.foldl (init := r.own.foldl Picked.add start) fun p (g,i) =>
+      let asked := (c.asks.filter fun a => a.1 == i && !p.known.contains a.2).map (·.2)
+      {p with needs := asked.foldl (·.insert · ()) p.needs}.settle g
+    some (aliased picked.x,r)
 
 /-- All files that a command can name: those on it, libraries in its directories, and the files that scripts name. -/
 def gather (words : List String) : IO (Std.HashMap Name ByteArray) := do
