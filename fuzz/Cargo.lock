@@ -5891,6 +5891,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-reloc-records",
 ]
 
 [[package]]
