@@ -4284,6 +4284,7 @@ dependencies = [
  "bald-elf-replace-same-copies",
  "bald-elf-replace-scans",
  "bald-elf-replace-state",
+ "bald-elf-replace-still-loaded",
  "bald-elf-replace-unloaded",
  "bald-elf-types",
  "bald-input-cache-fingerprint",

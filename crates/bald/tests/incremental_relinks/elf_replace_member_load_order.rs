@@ -1253,3 +1253,55 @@ fn a_new_reference_ahead_of_an_archive_takes_a_name_from_it_and_not_from_a_libra
         &[("z(1)", Some("2002\n")), ("z(2)", Some("2004\n")), ("z(2) + base(0)", Some("7\n"))],
     );
 }
+
+/// `strong.o` is loaded for `base` alone. An edit has `weak.o` load before anything asks for `base`, which it defines
+/// weakly, so the link has no need of `strong.o` any more.
+#[test]
+fn a_weak_definition_that_comes_sooner_leaves_out_the_member_with_the_strong_one() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let weak = "int x(int a) { return a; }\n__attribute__((weak)) int base(int a) { return a + 1; }\n";
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        relinks_as_fresh(
+            linker,
+            (
+                &[
+                    ("strong.c", "int base(int a) { return a + 1000; }\n"),
+                    ("weak.c", weak),
+                    ("z.c", "int base(int);\nint z(int a) { return base(a) * 2; }\n"),
+                    ("y.c", "int x(int);\nint y(int a) { return x(a) * 3; }\n"),
+                ],
+                &[("libreg.a", &["strong.o", "weak.o"]), ("libz.a", &["z.o"]), ("liby.a", &["y.o"])],
+                "",
+            ),
+            &["main.o", "-Wl,--start-group", "libreg.a", "libz.a", "liby.a", "-Wl,--end-group"],
+            &[("z(1) + y(1)", Some("2005\n")), ("z(2) + y(1)", Some("2007\n")), ("x(0) + z(2) + y(1)", Some("9\n"))],
+        );
+    }
+}
+
+/// The other way round: the member with the strong `base` loads sooner, and nothing needs the one with the weak one.
+#[test]
+fn a_strong_definition_that_comes_sooner_leaves_out_the_member_with_the_weak_one() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let has = "__attribute__((weak)) int kept(void);\nint z(int a) { return kept ? a : -a; }\n";
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("strong.c", "int base(int a) { return a + 1; }\nint other(int a) { return a; }\n"),
+                ("weak.c", "__attribute__((weak)) int base(int a) { return a + 1; }\nint kept(void) { return 1; }\n"),
+                ("x.c", "int base(int);\nint x(int a) { return base(a); }\n"),
+                ("y.c", "int other(int);\nint y(int a) { return other(a); }\n"),
+                ("has.c", has),
+            ],
+            &[("libstrong.a", &["strong.o"]), ("libreg.a", &["weak.o", "x.o", "y.o"])],
+            "",
+        ),
+        &["main.o", "has.o", "-Wl,--start-group", "libstrong.a", "libreg.a", "-Wl,--end-group"],
+        &[
+            ("z(1) + x(0) + y(0)", Some("2\n")),
+            ("z(2) + x(0) + y(0)", Some("3\n")),
+            ("z(3) + x(0) + y(0) + base(0)", Some("-1\n")),
+        ],
+    );
+}
