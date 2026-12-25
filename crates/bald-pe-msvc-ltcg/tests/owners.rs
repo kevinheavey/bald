@@ -16,7 +16,7 @@ fn object() -> Vec<u8> {
         let offset = obj.len() as u32;
         put(&mut obj, at + 16, data.len() as u32);
         put(&mut obj, at + 20, offset);
-        put(&mut obj, at + 36, 0x4210_0040);
+        put(&mut obj, at + 36, if name == b".text" { 0x6010_0020 } else { 0x4210_0040 });
         obj.extend_from_slice(data);
     };
     let mut name = [4u32, 0xf1, 10, 0x11010008, 0, 97].map(u32::to_le_bytes).concat();
@@ -95,6 +95,27 @@ fn copies_of_functions_belong_to_the_file_of_the_nearest_original() {
         // Each part has a section more, which says where it is from.
         let sections = |i: usize| CoffObject::parse("module", &split[i]).unwrap().sections.len();
         assert_eq!([sections(0), sections(1)], if expected == 0 { [3, 3] } else { [2, 4] });
+    }
+}
+
+/// harfbuzz has a table in an inline function that no code uses in the end. Each
+/// file keeps a copy, and C2 does not say which is whose.
+#[test]
+fn static_data_without_a_known_file_has_no_debug_record() {
+    // Static data, external data, and static code.
+    for (storage, flags, accepted) in [(3, 0x4010_0040, true), (2, 0x4010_0040, false), (3, 0x6010_0020, false)] {
+        let mut bytes = object();
+        let symbol = bytes.len() - 22;
+        bytes[symbol + 16] = storage;
+        put(&mut bytes, 20 + 3 * 40 + 36, flags);
+        let split = split(&mut bytes, None, None, &owners(2, 0));
+        assert_eq!(split.is_ok(), accepted);
+        let Ok(split) = split else { continue };
+        // Each part has a section more, which says where it is from.
+        let sections = |i: usize| CoffObject::parse("module", &split[i]).unwrap().sections.len();
+        assert_eq!([sections(0), sections(1)], [2, 3]);
+        // Nothing else may take the record for one of the whole object.
+        assert_ne!(&bytes[20 + 4 * 40..][..8], b".debug$S");
     }
 }
 

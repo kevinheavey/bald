@@ -3,6 +3,20 @@
 [`scripts/vcpkg-corpus`](../scripts/vcpkg-corpus/README.md) builds popular C and C++ packages
 with Microsoft's compiler, with `link.exe` and with Bald, and compares the results.
 
+## Coverage
+
+At vcpkg `5d4a3dc90c`, MSVC 14.44 and SDK 10.0.26100, in December 2026. All of these build and work alike with Bald,
+apart from the differences below; the test suites of `suites.toml` have the same results.
+
+| Triplet | Batches of `ports.toml` |
+| --- | --- |
+| `x64-dynamic` | all but `large`; of that, ffmpeg and opencv4 |
+| `x64-ltcg` | `pilot`, `images`, `network`; of `cxx`, those that `link.exe` can link |
+| `x86-dynamic` | `pilot`, `images`, `network` |
+| `x64-static`, `arm64-dynamic` | `pilot` |
+
+abseil, protobuf, re2, snappy and tbb do not build as `x64-ltcg` with `link.exe` either.
+
 ## Differences that are not faults
 
 lld-link shares all of these but the second. `settle` in `facts.py` leaves them out.
@@ -91,6 +105,10 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   tables in `.xdata` only, and Microsoft's are in `.xdata$x`. The DLL of OpenEXR was 5 % larger than the other
   linkers'. Test: `icf_folds_i386_functions_with_equal_exception_tables` in
   [`icf/main.rs`](../crates/bald/tests/pe/icf/main.rs).
+- harfbuzz has a table in an inline function that no code uses in the end. With `/LTCG` each file's copy still has a
+  debug record, and `C2` says only in its own `.ipdb` whose it is. Bald refused the link. Its PDB now leaves out
+  such data; functions without a known file are still refused. Test: `static_data_without_a_known_file_has_no_debug_record`
+  in [`owners.rs`](../crates/bald-pe-msvc-ltcg/tests/owners.rs).
 
 ## Limits that remain
 
@@ -108,3 +126,9 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   the inputs of others and stay: they hold names only.
 - The images that `link.exe` made are not kept, only their facts: they contain Microsoft's runtime.
 - LLD on Linux makes from the same inputs what it made on Windows, so it shows whether a machine is fit for a comparison.
+- First full replay on Linux, 2026-12-25: 926 links of 132 units. LLD gave the recorded results for 923. The other
+  three (bzip2 and sqlite3 for `x64-static`) link code of the Universal C Runtime, of which xwin has another build than
+  GitHub's machines. `pdb_facts.py` agrees with `dbghelp.dll` on all 923. Of Microsoft's 102 files, 93 were the same.
+- Under Wine, 437 runs of 312 files that Bald and LLD linked gave equal results: 274 succeed, and 163 end with the same error
+  with both, such as a missing DLL of another port or an unknown option.
+- GitHub's x64 and ARM64 machines have the same version of the SDK and yet different files, so the list of digests has both.
