@@ -43,7 +43,9 @@ pub fn merge_files(
     imported: impl Fn(GlobalId) -> bool,
 ) -> anyhow::Result<()> {
     for scan in scans {
-        merge(got, &scan.got, scan.deferred_global_addresses, tables, policy, &imported)?;
+        if !scan.got.is_empty() {
+            merge(got, &scan.got, scan.deferred_global_addresses, tables, policy, &imported)?;
+        }
     }
     Ok(())
 }
