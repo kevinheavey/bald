@@ -48,6 +48,40 @@ structure Row (b : ByteArray) (r : bald_elf_abi.Rela) (q : Nat) : Prop where
 
 variable [Calls σ]
 
+/-- Symbol `n` of file `file` is local. Its section is neither divided to merge its contents nor has it lost bytes. -/
+structure Whole (layout : EhLayout (σ := σ)) (obj : bald_input_types.ObjectFile (σ := σ)) (file : bald_input_types.FileId) (n : bald_input_types.SymbolId) : Prop where
+  own : n.val < obj.first_global.val
+  symbol : ∃ y, Slice.index_usize obj.symbols (UScalar.cast .Usize n) = ok y
+  home : ∃ «section» row placement mark, bald_input_types.ObjectFile.sym_real_section obj (UScalar.cast .Usize n) = ok (some «section») ∧
+    Slice.index_usize layout.placements (UScalar.cast .Usize file) = ok row ∧ Slice.index_usize row (UScalar.cast .Usize «section») = ok placement ∧
+    bald_layout_placement.PlacementTarget.MERGE (σ := σ) = ok mark ∧
+    bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq (σ := σ) placement.out_sec mark = ok false
+  /-- `Deletions` has nothing for the section. -/
+  empty : ∃ e, bald_layout_placement.Deletions.is_empty (σ := σ) layout.deletions = ok e
+  remap : ∀ at_ base a, bald_layout_placement.Deletions.remap_addend (σ := σ) layout.deletions at_ base a 0#i64 = ok a
+
+/-- **`section_target` keeps the address and the addend of such a symbol**, and it is no import. -/
+theorem target_exact {layout : EhLayout (σ := σ)} {obj : bald_input_types.ObjectFile (σ := σ)} {file : bald_input_types.FileId} {n : bald_input_types.SymbolId}
+    (whole : Whole layout obj file n) (v : Std.U64) (a : Std.I64) :
+    EhLayout.imported layout obj ⟨file,n⟩ = ok false ∧ EhLayout.section_target layout obj ⟨file,n⟩ v a = ok (.Ok (v,a)) := by
+  obtain ⟨own,⟨y,symbol⟩,⟨«section»,row,placement,mark,home,at_,one,merge,other⟩,⟨e,empty⟩,remap⟩ := whole
+  constructor
+  · have few : Std.Usize.checked_sub (UScalar.cast .Usize n) obj.first_global = none := by
+      have spec := Std.Usize.checked_sub_bv_spec (UScalar.cast .Usize n) obj.first_global
+      have wide : (UScalar.cast .Usize n : Std.Usize).val = n.val := by simp
+      cases h : Std.Usize.checked_sub (UScalar.cast .Usize n) obj.first_global with
+      | none => rfl
+      | some x => rw [h] at spec; have := spec.1; omega
+    unfold EhLayout.imported
+    simp only [bald_input_types.SymbolId.index,bind_ok,lift,few]
+  · unfold EhLayout.section_target
+    split
+    · rfl
+    simp only [empty,bind_ok,lift,bald_input_types.SymbolId.index,bald_input_types.FileId.index,bald_input_types.SectionId.index,symbol,
+      bald_elf_abi.Sym.sym_type,home,at_,one,bald_layout_placement.MERGE_SEC,merge,other,bald_input_types.InputSectionId.new,remap,core.slice.Slice.is_empty]
+    repeat' split
+    all_goals first | rfl | simp_all
+
 /-- What the writer reads of the section that is `p` for the reference and `s` for Bald. The link keeps the code sections of `kept`,
 and `l` gives them their addresses. -/
 structure Serves (c : FragContext (σ := σ)) (link : List ByteArray) (kept : Nat → Bool) (l : LinkPlan.Layout) (p : Part) (s : InputFrames (σ := σ)) : Prop where
@@ -58,10 +92,9 @@ structure Serves (c : FragContext (σ := σ)) (link : List ByteArray) (kept : Na
   /-- The symbol of a code section leads to the place of that section in the output. -/
   target : ∀ b f, link[p.block.id/LinkIndex.stride]? = some b → readInfoAs 8 1 b = .ok f → ∀ (n : Std.U32) sym (a : Std.I64), f.symbols[n.val]? = some sym →
     sym.info = 3 → sym.value = 0 → kept (sym.sect+LinkIndex.stride*(p.block.id/LinkIndex.stride)) = true → 0 ≤ a.val →
-    ∃ v flags file symbol addend, s.values.val[n.val]? = some v ∧ s.symbol_flags.val[n.val]? = some flags ∧ bald_input_types.SymbolValue.get v flags = ok (some v) ∧
-      bald_input_types.InputSectionId.impl.file s.id = ok file ∧ EhLayout.imported (σ := σ) c.layout s.obj ⟨file,n⟩ = ok false ∧
-      EhLayout.section_target (σ := σ) c.layout s.obj ⟨file,n⟩ v a = ok (.Ok (symbol,addend)) ∧
-      (symbol.val : Int)+addend.val = (LinkPlan.atId l (sym.sect+LinkIndex.stride*(p.block.id/LinkIndex.stride))).address+a.val
+    ∃ v flags file, s.values.val[n.val]? = some v ∧ s.symbol_flags.val[n.val]? = some flags ∧ bald_input_types.SymbolValue.get v flags = ok (some v) ∧
+      bald_input_types.InputSectionId.impl.file s.id = ok file ∧ Whole c.layout s.obj file n ∧
+      v.val = (LinkPlan.atId l (sym.sect+LinkIndex.stride*(p.block.id/LinkIndex.stride))).address
 
 theorem sorted {c : FragContext (σ := σ)} {link : List ByteArray} {kept : Nat → Bool} {l : LinkPlan.Layout} {p : Part} {s : InputFrames (σ := σ)}
     (serves : Serves c link kept l p s) (valid : FrameReads.Valid link p) : Opened c s := by
@@ -180,14 +213,15 @@ theorem source {c : FragContext (σ := σ)} {link : List ByteArray} {ps : List P
     have nis : n.val = number (LinkBytes.bytes file) (q+12) 4 := isn.trans one.symbol
     have add := points.addend
     have addend_ := one.addend (add ▸ points.low)
-    obtain ⟨v,flags,home,symbol,addend,isv,isf,get,isHome,imported,targets,sum⟩ := serves.target _ f file_ info n sym x.r_addend (by rw [nis]; exact isSym) func zero
+    obtain ⟨v,flags,home,isv,isf,get,isHome,whole,sum⟩ := serves.target _ f file_ info n sym x.r_addend (by rw [nis]; exact isSym) func zero
       (code ▸ live) (by rw [addend_]; omega)
+    obtain ⟨imported,targets⟩ := target_exact whole v x.r_addend
     have start : ∃ a : Std.U64, a.val = (Audit.placed l r).span.start := ⟨UScalar.ofNatCore (Audit.placed l r).span.start (by simp only [UScalarTy.numBits]; omega),by simp⟩
     obtain ⟨start,isStart⟩ := start
     have cie : ∃ a : Std.U64, a.val = c.osec.addr.val+c.layout.eh.base.val := ⟨UScalar.ofNatCore (c.osec.addr.val+c.layout.eh.base.val) (by simp only [UScalarTy.numBits]; omega),by simp⟩
     obtain ⟨cieAddr,isCie⟩ := cie
     obtain ⟨back,back_,_⟩ := FrameField.points_back place cieAddr cieAddr off 0 (by omega) (by omega) (by omega) (by omega) (by omega)
-    have := Source.fde here_ (by simp only [frag,kind_,kind]) (g := first) (by exact head) reads known (cie := 0#u32) (symbol := symbol) (addend := addend)
+    have := Source.fde here_ (by simp only [frag,kind_,kind]) (g := first) (by exact head) reads known (cie := 0#u32) (symbol := v) (addend := x.r_addend)
       (fun record => ⟨kind2,by rw [one.offset,points.place]; simp only [fields]; omega,n,v,flags,home,named,by simp only [fields]; rw [← ids']; exact isHome,isv,isf,get,imported,targets⟩)
       (fun k y at_ ne lo hi => by
         exfalso
@@ -236,6 +270,7 @@ theorem found {c : FragContext (σ := σ)} {link : List ByteArray} {ps : List Pa
     cases is
     exact near r m
 
+#print axioms target_exact
 #print axioms sorted
 #print axioms source
 #print axioms found
