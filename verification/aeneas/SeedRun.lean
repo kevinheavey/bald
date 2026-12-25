@@ -69,7 +69,7 @@ theorem reference_exact {a : Archives} {us : List (List Shelf)} {place : Object 
     have := kept (decide_eq_true after)
     cases this
   let base : Entry := ⟨e,some m,m,false,false,false,false,false,false,false,false⟩
-  refine ⟨{base with after_provider := decide (i > j), in_group := g},?_,rfl,⟨.inr ⟨i,here⟩,plain,entry,rfl,⟨rfl,rfl⟩,⟨m,rfl,?_⟩,?_⟩,?_,?_⟩
+  refine ⟨{base with after_provider := decide (i > j), in_group := g},?_,rfl,⟨.inr ⟨i,here⟩,plain,entry,rfl,rfl,⟨rfl,rfl⟩,⟨m,rfl,?_⟩,?_⟩,?_,?_⟩
   · unfold bald_resolve_extract_queue.QueueEntry.reference_from
     refine (Straight.pass pick _).trans ((Straight.pass index _).trans ((Straight.pass group _).trans ?_))
     refine (Straight.pass (x := a.base.order) rfl _).trans ((Straight.pass open_ _).trans ?_)
@@ -109,7 +109,7 @@ theorem kept_exact {a : Archives} {t : Table} {start reg : List Object} {place :
   | nil => simp
   | @keep q qs ks run _ ih | @skip q qs ks run _ ih =>
     have st := seeds q (by simp)
-    obtain ⟨b,run',why⟩ := SeedNeeds.keeps_exact (at_.bytes _ q.entry st.entry) (st.plain.trans st.kind.symm) fun _ => st.kind
+    obtain ⟨b,run',why⟩ := SeedNeeds.keeps_exact (at_.bytes _ q.entry st.entry) (st.plain.trans st.kind.symm) (fun _ => st.kind) (by simp [st.visible,st.kind])
     rw [run] at run'
     simp only [ok.injEq] at run'
     subst run'

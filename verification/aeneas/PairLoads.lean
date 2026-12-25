@@ -61,7 +61,7 @@ theorem loop_ends {G : Nat → Tracking → Prop} (follows : Follows G) (hg : G 
   have round1 : Round members ScanWitness.names none () () nothing raise (table 0#u8 0#u8) (begins g u) (table 3#u8 0#u8) mid := by
     refine .load (s1 := ⟨1#usize, state g1 ⟨[]⟩ vs near_visit, vec [ask], causes, flags false false false, scanned w near_visit (.Sparse ⟨[]⟩)⟩) (q := ask) (j := 1#usize)
       (q2 := queue1.deref) (q3 := q1) ⟨⟨w, (vec [ask]).deref, (vec [ask]).deref, pop, rfl, rfl, turn1⟩, rfl, rfl, rfl⟩ (by show (vec [ask]).val[0]? = _; rw [own]; rfl)
-      (wants starts_at ask ⟨user, ⟨1, false⟩, false⟩ (mem 2#u32) 1#usize rfl rfl rfl rfl rfl ⟨rfl, rfl, rfl⟩ (by simp [flags])) admits1 takes1 ?_ notes1 same moves1
+      (wants starts_at ask ⟨user, ⟨1, false⟩, false⟩ (mem 2#u32) 1#usize rfl rfl rfl rfl rfl rfl ⟨rfl, rfl, rfl⟩ (by simp [flags])) admits1 takes1 ?_ notes1 same moves1
       (eq1.trans eq1'.symm) (by show 2 = queue1.val.length; rw [eq1]; rfl) rfl rfl rfl
     intro r hr
     cases AppendRows.ok_inj (hr.symm.trans (call.1 rfl)); exact raises.1
@@ -83,7 +83,7 @@ theorem loop_ends {G : Nat → Tracking → Prop} (follows : Follows G) (hg : G 
   refine ⟨done_, z, .cons round1 (.cons ?_ .nil), stop⟩
   refine .load (s1 := ⟨2#usize, state g3 p2 vs1 last_visit, queue1, cs1, fl1, scanned w2 last_visit (.Sparse ⟨[]⟩)⟩) (q := next) (j := 3#usize)
     (q2 := queue1.deref) (q3 := q2) ⟨⟨w2, queue1.deref, queue1.deref, pop2, same, same.symm, turn2⟩, rfl, rfl, rfl⟩ (by show queue1.val[1]? = _; rw [eq1]; rfl)
-    (wants at1 next ⟨near, ⟨2, false⟩, false⟩ (mem 4#u32) 3#usize rfl rfl rfl rfl rfl ⟨rfl, rfl, rfl⟩ (last_apart at1)) ((admitted (table 3#u8 0#u8) vs1 last_visit).2 p2) takes2 ?_ notes2 same moves2
+    (wants at1 next ⟨near, ⟨2, false⟩, false⟩ (mem 4#u32) 3#usize rfl rfl rfl rfl rfl rfl ⟨rfl, rfl, rfl⟩ (last_apart at1)) ((admitted (table 3#u8 0#u8) vs1 last_visit).2 p2) takes2 ?_ notes2 same moves2
     (eq2.trans same).symm (by show 2 = queue1.val.length; rw [eq1]; rfl) rfl rfl rfl
   intro r hr
   cases AppendRows.ok_inj (hr.symm.trans (call.2.2 rfl)); exact raises.2

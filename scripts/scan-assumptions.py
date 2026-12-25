@@ -40,9 +40,10 @@ START = r"""    let mut out = String::new();
         let mut entries = std::collections::BTreeMap::new();
         for input in 0..order.inputs() {
             let _ = writeln!(out, "live\t{input}\t{}", u8::from(live[input]));
-            let Some((symbols, _, resolved)) = members(input) else { continue };
+            let Some((symbols, meta, resolved)) = members(input) else { continue };
             let _ = writeln!(out, "member\t{input}\t{}\t{}", symbols.iter().count(), resolved.len());
-            for (symbol, entry) in symbols.iter().zip(resolved) {
+            for (at, (symbol, entry)) in symbols.iter().zip(resolved).enumerate() {
+                let local = meta.get(at).is_some_and(|meta| meta.flags & bald_input_facts::member::GsymMeta::LOCAL_REFERENCE != 0);
                 let (kind, name) = match symbol {
                     LazySym::StrongUndef(name) => ('U', name),
                     LazySym::WeakUndef(name) => ('w', name),
@@ -56,7 +57,7 @@ START = r"""    let mut out = String::new();
                     (entry.key(), lazy.pick(entry, input).index())
                 });
                 let (key, pick) = entry.unzip();
-                let _ = writeln!(out, "row\t{input}\t{kind}\t{}\t{key:?}\t{pick:?}\t{renamed}", bald_resolve_scan_order::hex(name));
+                let _ = writeln!(out, "row\t{input}\t{kind}\t{}\t{key:?}\t{pick:?}\t{renamed}\t{local}", bald_resolve_scan_order::hex(name));
             }
             if let Some((definitions, references)) = listed.and_then(|lists| lists.member(input)) {
                 let definitions: Vec<_> = definitions.iter().map(|(entry, state)| (entry.key(), *state as u8)).collect();
@@ -110,9 +111,17 @@ FILES = r"""        for (index, file) in files.iter().enumerate() {
             let out = &mut chosen.dumped;
             let rows: Vec<(char, &[u8])> = match file.extraction_view() {
                 ExtractionView::Summary { lazy: true, .. } => continue,
-                ExtractionView::Dso(_) => {
-                    let _ = writeln!(out, "library\t{index}");
+                ExtractionView::Dso(dso) if dso.as_needed && !file.group_input_kept() => {
+                    let _ = writeln!(out, "left\t{index}");
                     continue;
+                }
+                ExtractionView::Dso(dso) => {
+                    let _ = writeln!(out, "library\t{index}");
+                    let refs = dso.refs.iter().map(|reference| {
+                        let strong = reference.kind == bald_dynamic::DsoRefKind::Strong;
+                        (if strong { 'U' } else { 'w' }, reference.name)
+                    });
+                    refs.chain(dso.defs.keys().map(|name| ('T', *name))).collect()
                 }
                 ExtractionView::Summary { syms, .. } => syms
                     .iter()
@@ -229,7 +238,7 @@ EDITS = [
     (CRATES["extract-chosen"], CHOSEN_END, FILES + CHOSEN_END),
     ("crates/bald-resolve-extract-drain/Cargo.toml", "[dependencies]\n",
      "[dependencies]\nbald-input-facts.workspace = true\nbald-resolve-scan-order.workspace = true\n"),
-    ("crates/bald-resolve-extract-chosen/Cargo.toml", "[dependencies]\n", "[dependencies]\nbald-input-facts.workspace = true\n"),
+    ("crates/bald-resolve-extract-chosen/Cargo.toml", "[dependencies]\n", "[dependencies]\nbald-input-facts.workspace = true\nbald-dynamic.workspace = true\n"),
 ]
 APPENDED = [
     (CRATES["extract-chosen"], CHOSEN), (TRACKING, TRACKER), ("crates/bald-resolve-group-passes/src/lib.rs", STATE),
@@ -271,7 +280,8 @@ class Scan:
     """What Bald wrote down about the last scan of a link."""
 
     def __init__(self, text):
-        self.files, self.libraries, self.members, self.rows = [], [], {}, defaultdict(list)
+        self.files, self.libraries, self.left, self.members, self.rows = [], [], [], {}, defaultdict(list)
+        self.hidden = []
         self.lists, self.live, self.entries, self.after, self.queue, self.loads, self.eager = {}, {}, {}, {}, [], [], []
         for line in text.splitlines():
             kind, *rest = line.split("\t")
@@ -279,8 +289,12 @@ class Scan:
                 self.files.append(int(rest[0]))
             elif kind == "library":
                 self.libraries.append(int(rest[0]))
+            elif kind == "left":
+                self.left.append(int(rest[0]))
             elif kind == "row":
                 self.rows[int(rest[0])].append((rest[1], rest[2], value(rest[3]), value(rest[4]), rest[5] == "true"))
+                if rest[6:] == ["true"]:
+                    self.hidden.append((int(rest[0]), rest[2]))
             elif kind == "order":
                 self.rank, self.start = value(rest[0]), value(rest[1])
                 self.read_until, self.lld, self.skip_backward = (flag == "1" for flag in rest[2:])
@@ -323,11 +337,10 @@ def failures(s):
         if not holds and name not in bad:
             bad.append(name)
     named, lazy = s.files, sorted(s.members)
-    test(not s.libraries, "shared library")
     test(not s.guards and not s.plain, "default version")
     test(not s.read_until, "plugin")
     test(not s.lld and not s.skip_backward or not s.skip_backward and not s.lld, "backward references skipped")
-    test(set(named) | set(lazy) | set(s.libraries) == set(range(len(s.rank))) and not set(named) & set(lazy), "inputs")
+    test(sorted([*named, *lazy, *s.left]) == list(range(len(s.rank))), "inputs")
     test(not any(row[4] for rows in s.rows.values() for row in rows), "renamed")
     # `Archives`: which names have an entry, and which members have a name.
     entry, gives = {}, defaultdict(list)
@@ -379,7 +392,7 @@ def failures(s):
         for i in loaded:
             for kind, name, *_ in s.rows[i]:
                 level[name] = max(level[name], LEVEL.get(kind, 0))
-        test(all(list(row[2]) == [level[name_of[key]], 0] for key, row in rows.items()), what)
+        test(all(max(row[2]) == level[name_of[key]] for key, row in rows.items()), what)
     states(named, s.entries, "bytes at the start")
     states([*named, *(i for i, _ in s.loads)], s.after, "bytes at the end")
     test(not any(s.live[i] for i in lazy), "nothing loaded")
@@ -393,8 +406,9 @@ def failures(s):
     test(s.visits == [(s.rank[i], 0, s.start[i]) for i in range(n)], "visits")
     asked = set()
     refs = {i: {name: (key, pick) for kind, name, key, pick, _ in s.rows[i] if kind == "U"} for i in [*named, *lazy]}
-    for key, member, file, (upgrade, after, group, blocked, expression, early, late, _) in s.queue:
+    for key, member, file, (upgrade, after, group, blocked, expression, early, late, local) in s.queue:
         name = name_of.get(key)
+        test(not local, "hidden reference")
         test(not upgrade and not blocked and not expression and not early and not late, "kind of a queued reference")
         test(file in named and name in refs.get(file, {}) and name not in own, "seed")
         if file in named and name in refs[file]:
@@ -416,6 +430,10 @@ def failures(s):
             if name not in live and gives[name] and not later:
                 test(s.rank[i] <= s.rank[pick], "reference that leads back")
     test(len(s.queue) < 2**32, "size")
+    objects = {name for i in [*named, *(i for i, _ in s.loads)] if i not in s.libraries for kind, name, *_ in s.rows[i] if kind in LEVEL}
+    exports = {name for i in s.libraries for kind, name, *_ in s.rows[i] if kind in LEVEL}
+    loaded = {i for i, _ in s.loads}
+    test(not any(i in loaded and name in exports - objects for i, name in s.hidden), "hidden reference")
     # The tracker.
     if s.tracker[0] == "All":
         test(s.tracker[2:] == ["0", "0", "true"], "fresh tracker")
