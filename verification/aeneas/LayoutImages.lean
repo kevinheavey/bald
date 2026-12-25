@@ -219,6 +219,28 @@ theorem relro (W : Written l a rows i) (fence : LayoutRows.Protected l a) :
     obtain ⟨-,-,v,m,-⟩ := (o.each x (by rw [is]; simp)).2 r e (guarded W fence e)
     rw [is]; simp [shown,v,m]
 
+/-- What the kernel and the startup code find through the headers. -/
+theorem settled {q : Setting} (W : Written l a rows i) (fence : LayoutRows.Protected l a)
+    (own : q.shared = false → ∃ s ∈ l.segments.val, s.offset.val ≤ 64 ∧ 64 + 56 * l.phnum.val ≤ s.offset.val + s.filesz.val)
+    (notes : ∀ n ∈ l.note_segments.val, n.size.val ≠ 0 → Loads l n.address.val n.offset.val n.size.val)
+    (lodged : ∀ r, l.relro = some r → ∃ g ∈ a.segments, g.flags.val &&& 2 ≠ 0 ∧ g.vaddr.val ≤ r.addr.val ∧
+      r.addr.val < g.vaddr.val + g.memsz.val ∧ r.addr.val + r.size.val ≤ g.vaddr.val + g.memsz.val) : Settled q l := by
+  refine ⟨own,notes,fun r there => ⟨guarded W fence there,?_,fun s ms low high => ?_⟩⟩
+  · obtain ⟨g,mg,f,lo,hi,stop⟩ := lodged r there
+    rw [W.segments] at mg
+    obtain ⟨s,ms,rfl⟩ := List.mem_map.mp mg
+    refine ⟨s,ms,f,lo,hi,Nat.le_trans stop ?_⟩
+    show s.vaddr.val + s.memsz.val ≤ _
+    omega
+  · have mem : a.program (segment s) ∈ a.loads := by unfold BaldStage.Addresses.loads; rw [W.segments]; exact List.mem_map_of_mem (List.mem_map_of_mem ms)
+    have := (fence r there).2.2 _ mem low high
+    have start_ : a.start (segment s) = s.offset.val := by
+      unfold BaldStage.Addresses.start
+      exact ite_eq_left (show s.filesz.val ≠ 0 by omega)
+    have this : r.offset.val + s.vaddr.val = a.start (segment s) + r.addr.val := this
+    rw [start_] at this
+    exact this
+
 /-- What the places of an image owe to the claim. -/
 structure Good (q : Setting) (uses : Nat → Use) (before : List Out.Section) (l : bald_output_program_headers.ElfHeaderLayout) (a : BaldStage.Addresses) (i : LayoutImage)
     (lead : List (Nat × Nat)) : Prop where
@@ -240,7 +262,11 @@ structure Good (q : Setting) (uses : Nat → Use) (before : List Out.Section) (l
     n.address.val ≤ o'.addr.val ∧ o'.addr.val + o'.size.val ≤ n.address.val + n.size.val
   leads : Leads l i lead
   stack : ∀ code, q.stack = some code → l.gnu_stack.isSome ∧ l.stack_exec = code
-  settled : Settled q l
+  /-- A program finds its headers in memory. -/
+  table : q.shared = false → ∃ s ∈ l.segments.val, s.offset.val ≤ 64 ∧ 64 + 56 * l.phnum.val ≤ s.offset.val + s.filesz.val
+  stored : ∀ n ∈ l.note_segments.val, n.size.val ≠ 0 → Loads l n.address.val n.offset.val n.size.val
+  lodged : ∀ r, l.relro = some r → ∃ g ∈ a.segments, g.flags.val &&& 2 ≠ 0 ∧ g.vaddr.val ≤ r.addr.val ∧
+    r.addr.val < g.vaddr.val + g.memsz.val ∧ r.addr.val + r.size.val ≤ g.vaddr.val + g.memsz.val
   size : rows.length = l.phnum.val
 
 /-- **The image satisfies every condition of the claim about places and headers.** -/
@@ -276,7 +302,7 @@ theorem good {q : Setting} {lead : List (Nat × Nat)} (W : Written l a rows i) (
   · exact noted S D notes
   · exact special W.shows_ W.kinds G.leads
   · exact protected_ S D (range l) (relro W G.fence) (fun no => by rw [range,G.off no]; rfl) G.covers
-  · exact described W.shows_ W.kinds G.size G.settled
+  · exact described W.shows_ W.kinds G.size (settled W G.fence G.table G.stored G.lodged)
   · exact modest S D
   · exact stacked W.shows_ W.kinds G.stack
   · exact paged S D W.whole W.pos G.alone.pages G.alone.extent

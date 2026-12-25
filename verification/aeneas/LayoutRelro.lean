@@ -21,7 +21,8 @@ theorem covered (S : DefaultStage.Shields rules T ss ss' r) (C : DefaultStage.Co
     (page : 4096 ∣ a.page) (own : 4096 ∣ rules.pages.relro.val)
     (keeps : ss'.length = ss.length ∧ ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' → s'.flags = s.flags ∧ s'.sh_type = s.sh_type ∧ s.size.val ≤ s'.size.val)
     (still : ∀ (i : Nat) (s s' : Step.Section), ss[i]? = some s → ss'[i]? = some s' → (T s).relro = true → s'.size = s.size)
-    (fits : ∀ (i : Nat) id (s : Step.Section), order.val[i]? = some id → ss[i]? = some s → loaded s → Fits uses rules T (LoadBody.number id) s) (before : List Out.Section) :
+    (fits : ∀ (i : Nat) id (s : Step.Section), order.val[i]? = some id → ss[i]? = some s → loaded s → LoadPlace.overlay s = false →
+      Fits uses rules T (LoadBody.number id) s) (before : List Out.Section) :
     Covered uses before a.outputs (range r) := by
   -- The section in the order behind an output section with memory.
   have find {k : Nat} {o : Out.Section} (f : a.outputs[k]? = some o) (takes : Takes o) : ∃ (i : Nat) (s s' : Step.Section), ss[i]? = some s ∧ ss'[i]? = some s' ∧ loaded s' ∧
@@ -30,7 +31,8 @@ theorem covered (S : DefaultStage.Shields rules T ss ss' r) (C : DefaultStage.Co
     obtain ⟨s,g'⟩ : ∃ s, ss[i]? = some s := ⟨_,List.getElem?_eq_getElem (by rw [← keeps.1]; exact (List.getElem?_eq_some_iff.mp g).1)⟩
     obtain ⟨fl,ty,-⟩ := keeps.2 i s s' g' g
     have l₀ : loaded s := by rw [allocated_bit,← fl,← allocated_bit]; exact l
-    refine ⟨i,s,s',g',g,l,fits i id s h g' l₀,?_,by rw [e]; rfl,by rw [e]; rfl⟩
+    suffices own : LoadPlace.overlay s = false by
+      exact ⟨i,s,s',g',g,l,fits i id s h g' l₀ own,own,by rw [e]; rfl,by rw [e]; rfl⟩
     rw [overlay_bits]
     rintro ⟨x,y⟩
     refine takes.2 ⟨by rw [show o.flags = s'.flags by rw [e]; rfl,fl]; exact x,by rw [show o.sh_type = s'.sh_type by rw [e]; rfl,ty]; exact y⟩

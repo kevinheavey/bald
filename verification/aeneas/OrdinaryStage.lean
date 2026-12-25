@@ -83,7 +83,7 @@ theorem placed (total : SectionKeys.Total σ)
                 LayoutPlaces.Discrete a.outputs) ∧
             -- RELRO covers what only startup changes, and nothing that changes later.
             (o.relro = true → 4096 ∣ UScalar.val (ty := .U64) o.pages.relro → Plain o T ss → ∀ uses : Nat → LayoutPlaces.Use,
-              (∀ (k : Nat) s s', outs.val[k]? = some s → DefaultOrder.Kept now s s' → loaded s' →
+              (∀ (k : Nat) s s', outs.val[k]? = some s → DefaultOrder.Kept now s s' → loaded s' → LoadPlace.overlay s' = false →
                 LayoutRelro.Fits uses (DefaultStage.ruled o bss) T k s') →
               LayoutPlaces.Covered uses (outs.val.map staged) a.outputs (LayoutRelro.range A.relro)) ∧
             -- It lies in one writable LOAD.
@@ -305,13 +305,13 @@ theorem placed (total : SectionKeys.Total σ)
   case relro =>
     intro relro own plain uses fits
     refine LayoutRelro.covered (order := order.slice) (both plain).1 covers (fenced (ahead relro)) relro paged.small own loads.keeps
-      (fun i s s' f g t => (ahead relro).still i s s' f g ((Bool.and_eq_true _ _).mpr ⟨relro,t⟩)) (fun i id s h f l => ?_) _
+      (fun i s s' f g t => (ahead relro).still i s s' f g ((Bool.and_eq_true _ _).mpr ⟨relro,t⟩)) (fun i id s h f l own => ?_) _
     obtain ⟨n,h',g⟩ := fetch f
     obtain ⟨x,q,kept⟩ := back g
     obtain rfl : LoadBody.number id = n := by
       rw [List.getElem?_map,show order.val[i]? = some id from h] at h'
       exact Option.some.inj h'
-    exact fits _ x s q kept l
+    exact fits _ x s q kept l own
   case threads =>
     intro given
     have code {y : Step.Section} (my : y ∈ ss) (ly : loaded y) (wy : y.flags.val.testBit 0) : y.flags.val.testBit 2 = false := by
