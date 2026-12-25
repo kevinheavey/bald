@@ -31,8 +31,6 @@ class Quiet (σ : Type) [Foreign σ] [Calls σ] : Prop where
   class_of : ∀ c s, Returns (class_of (σ := σ) c s)
   section_sizes : ∀ x0 x1, Returns (section_sizes (σ := σ) x0 x1)
   bald_input_cache_state_incremental_enabled : ∀ x0, Returns (bald_input_cache_state.incremental_enabled (σ := σ) x0)
-  /-- Only the addends of a big-endian file need this. -/
-  rotate : ∀ (s : Slice Std.U8) (n : Std.Usize), n.val ≤ s.val.length → Returns (core.slice.Slice.rotate_right (σ := σ) s n)
   stream : ∀ s, Returns (bald_input_decompress.Stream.decode (σ := σ) s)
   relocation_threads : Returns (bald_input_relocations.threads (σ := σ))
   /-- The search for a table with a bad row among many rows finds one of the tables, or none. -/

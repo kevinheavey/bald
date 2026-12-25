@@ -68,7 +68,7 @@ theorem retained_kept {b : Slice Std.U8} {c st n rows m} (parsed : bald_elf_crel
 theorem addends_kept [Quiet σ] {b d : Slice Std.U8} {c st h n xs rows m} (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) (count : bald_elf_crel.CrelTable.count c = ok n)
     (raw : bald_elf_crel.CrelTable.decode c = ok (.Ok xs)) (run : decoded.addends (σ := σ) st d h 62#u16 false xs = ok (.Ok (rows,m))) : Expanded b n rows m := by
   obtain ⟨t,is,_,same_⟩ := decode_ok parsed raw
-  obtain ⟨r,again,done_⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := h) (xs := xs) Quiet.rotate
+  obtain ⟨r,again,done_⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := h) (xs := xs)
     Quiet.bald_input_storage_LinkStorage_Insts_CoreOpsDerefDerefStorageOwner_deref Quiet.stream
   cases same (again.symm.trans run)
   obtain ⟨l,rfl,moved,top⟩ := done_

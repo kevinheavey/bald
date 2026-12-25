@@ -105,11 +105,13 @@ theorem signed_returns {x : Std.U64} {b : Std.U32} (h : 0 < b.val ∧ b.val ≤ 
        exact ParseReturns.value)
 
 /-- Turning a slice in place returns. Only the addends of a big-endian file need it. -/
-def Turning (σ : Type) [Foreign σ] [Calls σ] : Prop := ∀ (s : Slice Std.U8) (n : Std.Usize), n.val ≤ s.val.length →
-  Returns (core.slice.Slice.rotate_right (σ := σ) s n)
+theorem turned (s : Slice Std.U8) (n : Std.Usize) (fits : n.val ≤ s.val.length) : Returns (core.slice.Slice.rotate_right s n) := by
+  unfold core.slice.Slice.rotate_right
+  rw [_root_.dite_eq_left fits]
+  exact ParseReturns.value
 
-theorem addend_returns (turning : Turning σ) {kind : Std.U32} {f : Slice Std.U8} {big} (size : f.val.length = 1 ∨ f.val.length = 2 ∨ f.val.length = 4 ∨ f.val.length = 8) :
-    Returns (bald_reloc_wire.implicit.addend (σ := σ) 62#u16 kind f big) := by
+theorem addend_returns {kind : Std.U32} {f : Slice Std.U8} {big} (size : f.val.length = 1 ∨ f.val.length = 2 ∨ f.val.length = 4 ∨ f.val.length = 8) :
+    Returns (bald_reloc_wire.implicit.addend 62#u16 kind f big) := by
   have len : f.len.val = f.val.length := rfl
   unfold bald_reloc_wire.implicit.addend
   dsimp only
@@ -154,7 +156,7 @@ theorem addend_returns (turning : Turning σ) {kind : Std.U32} {f : Slice Std.U8
            show (8 + (2^UScalarTy.Usize.numBits - _)) % _ = _
            rw [show 8 + (2^UScalarTy.Usize.numBits - f.val.length) = 8 - f.val.length + 2^UScalarTy.Usize.numBits by omega,Nat.add_mod_right]
            exact Nat.mod_eq_of_lt (by omega))
-    exact step (turning _ _ (by simp [Array.to_slice_mut,Array.to_slice]; omega)) fun _ _ => ParseReturns.value
+    exact step (turned _ _ (by simp [Array.to_slice_mut,Array.to_slice]; omega)) fun _ _ => ParseReturns.value
   refine step ParseReturns.value fun i2 cast_ => ?_
   have wide : i2.val = f.val.length := by
     rw [← same cast_,UScalar.cast_val_eq,len]
@@ -197,7 +199,7 @@ def Top (l : List Rela) (k : Nat) (m : Std.U32) : Prop :=
 def Outside (size : Nat) (x : Rela) : Prop := ∀ n, width (x.r_info.val % 2^32) = .ok n → ¬x.r_offset.val + n ≤ size
 
 /-- Reading the addend of one row returns. -/
-theorem word_yields (turning : Turning σ) {d : Slice Std.U8} {contents : Option (Slice Std.U8)} {size : Std.U64} {target : Shdr} {l : List Rela}
+theorem word_yields {d : Slice Std.U8} {contents : Option (Slice Std.U8)} {size : Std.U64} {target : Shdr} {l : List Rela}
     {it : core.slice.iter.IterMut Rela} {back k top} (whole : ∀ c, contents = some c → c.val.length = size.val)
     (at_ : it.i = k) (cur : it.slice.val = l) (seen : Turns Moved l k back) (high : Top l k top) :
     Yields (decoded.read_addends_loop.body (σ := σ) d contents size target 62#u16 it back top) fun y => match y with
@@ -354,11 +356,11 @@ theorem word_yields (turning : Turning σ) {d : Slice Std.U8} {contents : Option
   refine Yields.step ⟨_,rfl⟩ fun _ _ => Yields.step (equal _) fun _ _ => ?_
   refine Yields.step (ParseReturns.either (fun _ => ParseReturns.value) fun _ => step ⟨_,rfl⟩ fun _ _ => equal _) fun big _ => ?_
   refine Yields.step rtype_returns fun _ _ => ?_
-  refine Yields.step (addend_returns turning (by omega)) fun _ _ => ?_
+  refine Yields.step (addend_returns (by omega)) fun _ _ => ?_
   exact Yields.value ⟨rfl,lt,rfl,finish ⟨rfl,rfl⟩,top_⟩
 
 /-- The addends of all rows, read from contents of the given size. -/
-theorem words_yields (turning : Turning σ) {xs : Slice Rela} {d : Slice Std.U8} {contents : Option (Slice Std.U8)} {size : Std.U64} {target : Shdr}
+theorem words_yields {xs : Slice Rela} {d : Slice Std.U8} {contents : Option (Slice Std.U8)} {size : Std.U64} {target : Shdr}
     (whole : ∀ c, contents = some c → c.val.length = size.val) :
     Yields (decoded.read_addends (σ := σ) xs d contents size target 62#u16) fun p => match p.1 with
       | .Ok m => List.Forall₂ Moved xs.val p.2.val ∧ Top xs.val xs.val.length m
@@ -372,7 +374,7 @@ theorem words_yields (turning : Turning σ) {xs : Slice Rela} {d : Slice Std.U8}
       | .Err _ => ∃ x ∈ xs.val, Outside size.val x ∨ contents = none ∧ target.sh_type.val ≠ 8) (fun p => p.1.slice.val = xs.val ∧ Turns Moved xs.val p.1.i p.2.1 ∧ Top xs.val p.1.i p.2.2) (fun p => xs.val.length - p.1.i) ?_ _
     ⟨rfl,fun im len => ⟨len,fun j => ⟨fun no => absurd no (Nat.not_lt_zero _),fun _ => rfl⟩⟩,⟨fun j no => absurd no (Nat.not_lt_zero _),.inl rfl⟩⟩) fun q _ is => ?_
   · rintro ⟨it,back,top⟩ ⟨cur,seen,high⟩
-    obtain ⟨y,run,is⟩ := word_yields turning (d := d) (target := target) whole rfl cur seen high
+    obtain ⟨y,run,is⟩ := word_yields (d := d) (target := target) whole rfl cur seen high
     refine ⟨y,run,?_⟩
     rcases y with ⟨it',back',top'⟩ | ⟨r,im⟩
     · obtain ⟨at_,lt,cur',seen',high'⟩ := is
@@ -413,7 +415,7 @@ macro "stored " owner:ident : tactic => `(tactic| (
   known; known))
 
 /-- The parser reads the addends of a table without them, or says why it cannot. -/
-theorem addends_yields (turning : Turning σ) (owner : ∀ s, Returns (bald_input_storage.LinkStorage.Insts.CoreOpsDerefDerefStorageOwner.deref (σ := σ) s))
+theorem addends_yields (owner : ∀ s, Returns (bald_input_storage.LinkStorage.Insts.CoreOpsDerefDerefStorageOwner.deref (σ := σ) s))
     (stream : ∀ s, Returns (bald_input_decompress.Stream.decode (σ := σ) s)) {st d} {target : Shdr} {xs : alloc.vec.Vec Rela} :
     Yields (decoded.addends (σ := σ) st d target 62#u16 false xs) fun r => match r with
       | .Ok (rows,m) => ∃ l, rows = .Full l ∧ List.Forall₂ Moved xs.val l.val ∧ Top xs.val xs.val.length m
@@ -439,7 +441,7 @@ theorem addends_yields (turning : Turning σ) (owner : ∀ s, Returns (bald_inpu
     · have none_ : xs.val = [] := by rw [yes_] at empty; simpa using empty.symm
       known
       dsimp only [Std.uncurry]
-      refine Yields.next (words_yields turning whole) fun p _ is => ?_
+      refine Yields.next (words_yields whole) fun p _ is => ?_
       obtain ⟨r,out⟩ := p
       cases r with
       | Err e => obtain ⟨x,mem,_⟩ := is; have mem : x ∈ xs.val := mem; rw [none_] at mem; cases mem
@@ -465,7 +467,7 @@ theorem addends_yields (turning : Turning σ) (owner : ∀ s, Returns (bald_inpu
       dsimp only [Std.uncurry]
       have long : (UScalar.cast UScalarTy.U64 v.len).val = v.val.length := by
         rw [widened64]; rfl
-      refine Yields.next (words_yields turning (contents := some v) (size := UScalar.cast UScalarTy.U64 v.len) fun c is => by cases is; exact long.symm) fun p _ is => ?_
+      refine Yields.next (words_yields (contents := some v) (size := UScalar.cast UScalarTy.U64 v.len) fun c is => by cases is; exact long.symm) fun p _ is => ?_
       obtain ⟨r,out⟩ := p
       cases r with
       | Err e =>
@@ -476,7 +478,7 @@ theorem addends_yields (turning : Turning σ) (owner : ∀ s, Returns (bald_inpu
   · have flag : target.sh_flags.val &&& 0x800 = 0 := by by_contra e; exact no (flag_.mpr e)
     known
     dsimp only [Std.uncurry]
-    refine Yields.next (words_yields turning whole) fun p _ is => ?_
+    refine Yields.next (words_yields whole) fun p _ is => ?_
     obtain ⟨r,out⟩ := p
     cases r with
     | Err e =>
