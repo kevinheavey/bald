@@ -50,6 +50,13 @@ pub fn configure(got: &mut GotTable, outsecs: &mut OutSecs, binding: Binding, ar
     outsecs.secs[code].size += if arch.is_x86_64() { 16 } else { 32 };
     let descriptors = outsecs.secs[plt.got].size;
     outsecs.secs[plt.got].size += count * got.word * 2;
+    let resolver = move_descriptors(got, count);
+    let lazy = Lazy { code, code_offset, got_plt: plt.got, descriptors, resolver, pads };
+    Some(Box::new(Layout { count, lazy: Some(lazy) }))
+}
+
+/// Give the `.got` a slot for the resolver in place of its `count` descriptors, which go behind that slot for now.
+fn move_descriptors(got: &mut GotTable, count: u64) -> u64 {
     let resolver = got.size - count * got.word * 2;
     let mut ordinary = got.entries.first().map_or(0, |entry| entry.1);
     let mut descriptor = resolver + got.word;
@@ -61,8 +68,7 @@ pub fn configure(got: &mut GotTable, outsecs: &mut OutSecs, binding: Binding, ar
         offset
     });
     got.size = resolver + got.word;
-    let lazy = Lazy { code, code_offset, got_plt: plt.got, descriptors, resolver, pads };
-    Some(Box::new(Layout { count, lazy: Some(lazy) }))
+    resolver
 }
 
 #[cold]
