@@ -400,7 +400,7 @@ private theorem followed_trans {b c d : ByteArray} {f g h : FileInfo} {p q u v :
       simp only [Bool.and_eq_true,beq_iff_eq] at keep
       exact ⟨keep.1.1.1.1.2,keep.1.1.1.2⟩
   refine ⟨by rw [first.null,second.null],fun some_ x => first.sorted some_ (second.sorted ?_ x),fun x => first.tidy (second.tidy x),fun i s t here there => ?_,fun t mt at_ n mn some_ few => ?_,
-    fun w mw aw m mm some_ s here => ?_,fun s ms ls w at_ => ?_,fun s ms ls kind w at_ j lt x => ?_⟩
+    fun w mw aw m mm some_ s here => ?_,fun s ms ls w at_ => ?_,fun s ms ls flag some_ w at_ => ?_,fun s ms ls kind w at_ j lt x => ?_⟩
   · obtain ⟨_,at_,_⟩ := one.symbols 0 _ (Array.getElem?_eq_getElem some_)
     exact Nat.zero_lt_of_lt (Array.getElem?_eq_some_iff.mp at_).choose
   · obtain ⟨m,at_,_⟩ := one.symbols i s here
@@ -432,6 +432,8 @@ private theorem followed_trans {b c d : ByteArray} {f g h : FileInfo} {p q u v :
     have a := first.sections s ms ls t at1
     have c := second.sections t mt lt w (by rw [is]; exact at_)
     exact ⟨c.1.trans a.1,fun some_ => by rw [c.2 (by rw [flags]; exact some_),a.2 some_]⟩
+  · obtain ⟨t,mt,lt,at1,is,_,flags⟩ := next s ms ls
+    exact second.owners t mt lt (by rw [flags]; exact flag) (first.owners s ms ls flag some_ t at1) w (by rw [is]; exact at_)
   · obtain ⟨t,mt,lt',at1,is,kinds,_⟩ := next s ms ls
     have size := (one.groups s ms ls kind t at1).size
     exact first.members s ms ls kind t at1 j lt

@@ -307,6 +307,11 @@ versions were wrong, and the same cases can come up in the proofs:
   (`SHF_LINK_ORDER`) with its owner. The reference counts both as definitions and refuses the link if live
   code needs one (`Unplaced`). Bald can then take a weak definition from another file, so claim 81 says which
   (`Passes`).
+* Until this was proved, Bald kept an associated section that comes before its owner in the file if the owner was itself
+  associated with a section of a group that lost. GNU ld drops both, and LLD refuses such a link. Bald now drops both.
+* `Spared.Lost` left out an associated section whose owner is no part of the reference's program, such as an empty note.
+  The reference refuses to keep one, so these count as lost.
+* An edit of the reference could make an associated section independent if its owner is a table of relocations. It now refuses that.
 * Bald accepts two absolute definitions of a name with the same value, as GNU ld does. The
   reference refuses them.
 * GNU ld leaves the `.ctors` of a file named `crtbegin.o` or `crtend.o` out of `.init_array`, and so does Bald.
