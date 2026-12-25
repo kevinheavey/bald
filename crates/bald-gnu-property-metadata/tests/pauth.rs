@@ -70,7 +70,7 @@ fn compatibility_missing_reports_invalid_pairs_and_error_limits() {
             if report == CetReport::Error {
                 let message = result.unwrap_err().to_string();
                 assert!(message.starts_with("before: -z pauth-report:"));
-                assert!(message.contains("while 'marked' has one\nafter:"));
+                assert!(message.contains("while 'marked' has one\n\nafter:"));
             } else {
                 assert_eq!(result.unwrap(), Some(core));
             }
