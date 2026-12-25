@@ -602,26 +602,54 @@ fn append_all<T: Send>(vec: &mut Vec<T>, list: LinkedList<Vec<T>>) {
     }
     let start = vec.len();
     let mut at = start;
-    let parts: Vec<(usize, Vec<T>)> = list
-        .into_iter()
+    let mut list = list;
+    let parts = list
+        .iter()
         .map(|part| {
-            let from = at;
+            // SAFETY: the parts go one after another into the capacity
+            // reserved above.
+            let to = unsafe { vec.as_mut_ptr().add(at) };
             at += part.len();
-            (from, part)
+            Part {
+                from: part.as_ptr().cast(),
+                to: to.cast(),
+                bytes: std::mem::size_of_val(part.as_slice()),
+            }
         })
         .collect();
-    let to = crate::SendPtr(vec.as_mut_ptr());
-    parts.into_par_iter().for_each(|(at, mut part)| {
-        // SAFETY: the parts go to disjoint ranges of the capacity reserved
-        // above, and a part whose elements were moved out has none left to
-        // drop. Nothing here panics.
-        unsafe {
-            std::ptr::copy_nonoverlapping(part.as_ptr(), to.get().add(at), part.len());
-            part.set_len(0);
-        }
-    });
+    // SAFETY: each part is read from its own vector, which outlives the call,
+    // and written to a range of its own.
+    unsafe { copy_parts(parts) };
+    for part in &mut list {
+        // SAFETY: its elements were moved out: none is left to drop.
+        unsafe { part.set_len(0) };
+    }
     // SAFETY: the parts, all of them copied, fill the added length.
     unsafe { vec.set_len(start + added) };
+}
+
+/// The bytes of one part, and where they go.
+struct Part {
+    from: *const std::mem::MaybeUninit<u8>,
+    to: *mut std::mem::MaybeUninit<u8>,
+    bytes: usize,
+}
+
+// SAFETY: `append_all` makes these for elements that are `Send`.
+unsafe impl Send for Part {}
+
+/// Copies `parts` on every thread. It knows no element type, so that a program
+/// has this code once and not for each `collect`.
+///
+/// # Safety
+///
+/// Every part must be valid to read and to write, and none may overlap another.
+#[inline(never)]
+unsafe fn copy_parts(parts: Vec<Part>) {
+    parts.into_par_iter().for_each(|part| {
+        // SAFETY: as the caller promises.
+        unsafe { std::ptr::copy_nonoverlapping(part.from, part.to, part.bytes) };
+    });
 }
 
 /// Extends a vector with copied items from a parallel iterator.
