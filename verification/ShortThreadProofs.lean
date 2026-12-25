@@ -1,4 +1,5 @@
 import ShortMeaningProofs
+import ShortConditions
 
 /-! The detailed description of a static program implies the short one. This is the part about thread-local variables:
 if `Case.access` accepts the code of an access, the short description does too. -/
@@ -771,15 +772,24 @@ private theorem access_descriptor (code : r.code = 34 ∨ r.code = 45) : (c.acce
 
 /-- The code that asks for a descriptor became a load of the offset. -/
 theorem descriptor_access (h : Fixed c first last) (s : ThreadAgrees x l c base file d r t kind) (code : r.code = 34 ∨ r.code = 45)
-    (lowered : ∀ n ∈ [3,4], c.has (base+r.offset-n) (beforeOf d r n) = false ∧ c.has (base+r.offset-n) ((beforeOf d r n).set (n-2) 0x8b) = false)
+    (lowered : ∀ n, r.code = 34 ∧ n = 3 ∨ r.code = 45 ∧ n = 4 → n ≤ r.offset →
+      c.has (base+r.offset-n) (beforeOf d r n) = false ∧ c.has (base+r.offset-n) ((beforeOf d r n).set (n-2) 0x8b) = false)
     (only : ∀ n, acc.start = some n → l.address x t = n)
     (ok : c.access base file d r next from_ = some acc) (good : acc.ok = true) :
     acc.joined = false ∧ Swapped x l c base d r t kind size gap false acc.change := by
   have add := s.operand (by rcases code with e | e <;> simp [e])
-  have which : (descriptorForm d r).1 ∈ [3,4] := by unfold descriptorForm; split <;> simp
+  have which : r.code = 34 ∧ (descriptorForm d r).1 = 3 ∨ r.code = 45 ∧ (descriptorForm d r).1 = 4 := by
+    unfold descriptorForm
+    rcases code with e | e <;> simp [e]
+  have no : ∀ code : List Nat, (∀ (le : (descriptorForm d r).1 ≤ r.offset), c.has (base+r.offset-(descriptorForm d r).1) code = false) →
+      ¬(decide ((descriptorForm d r).1 ≤ r.offset) && c.has (base+r.offset-(descriptorForm d r).1) code && c.file.still (base+r.offset) 4) = true := by
+    intro code none_ yes
+    simp only [Bool.and_eq_true,decide_eq_true_eq] at yes
+    rw [none_ yes.1.1] at yes
+    cases yes.1.2
   rw [access_descriptor code] at ok
   dsimp only at ok
-  rw [(lowered _ which).1,(lowered _ which).2,Bool.and_false,Bool.false_and,ite_eq_right Bool.false_ne_true,ite_eq_right Bool.false_ne_true] at ok
+  rw [ite_eq_right (no _ fun le => (lowered _ which le).1),ite_eq_right (no _ fun le => (lowered _ which le).2)] at ok
   obtain ⟨f,form,ok⟩ := Option.bind_eq_some_iff.mp ok
   obtain ⟨n,value,ok⟩ := Option.bind_eq_some_iff.mp ok
   obtain ⟨_,_,ok⟩ := Option.bind_eq_some_iff.mp ok

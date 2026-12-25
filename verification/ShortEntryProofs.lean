@@ -68,10 +68,19 @@ theorem bytes_get {b : ByteArray} {p : Nat} (lt : p < b.size) : b[p]? = some (El
   simp [getElem?_pos b p lt]
   rfl
 
+/-- A constant is in memory that nothing changes, or is joined with data that the program writes. -/
+def Solid (c : Case) (d : SystemLink.Contribution) (a n : Nat) : Prop :=
+  c.constant a n 4 = true ∨ c.joined d = true ∧ c.view.allows 4 a n = true ∧ c.file.still a n = true
+
+theorem solid_of {d : SystemLink.Contribution} {a n : Nat} (ok : (c.constant a n 4 || c.joined d && c.view.allows 4 a n && c.file.still a n) = true) : Solid c d a n := by
+  rcases Bool.or_eq_true _ _ |>.mp ok with e | e
+  · exact .inl e
+  · simp only [Bool.and_eq_true,and_assoc] at e; exact .inr e
+
 /-- What `Case.keeps` says: the bytes of one entry are at `a`. -/
 theorem keeps_spec (h : Fixed c first last) {d : SystemLink.Contribution} {start a : Nat} (reads : d.writes = false) (step : d.stride ≠ 0) (ok : c.keeps d start a = true) :
     (start % d.align = 0 → a % d.align = 0) ∧ ∃ n p, (if d.flags &&& 0x20 == 0 then n = d.stride else Case.stringSize d.data start d.stride = some n) ∧
-      c.near a n = some p ∧ c.constant a n 4 = true ∧ start+n ≤ d.data.size ∧ ∀ k < n, Elf.bytes c.bytes (p+k) = Elf.bytes d.data (start+k) := by
+      c.near a n = some p ∧ Solid c d a n ∧ start+n ≤ d.data.size ∧ ∀ k < n, Elf.bytes c.bytes (p+k) = Elf.bytes d.data (start+k) := by
   unfold Case.keeps at ok
   have one : max d.stride 1 = d.stride := by omega
   rw [one] at ok
@@ -79,21 +88,21 @@ theorem keeps_spec (h : Fixed c first last) {d : SystemLink.Contribution} {start
       guard (start % d.align != 0 || a % d.align == 0)
       let size ← if d.flags &&& 0x20 == 0 then some d.stride else Case.stringSize d.data start d.stride
       let p ← c.near a size
-      guard (if d.writes then c.view.allows 6 a size && c.file.still a size else c.constant a size 4)
+      guard (if d.writes then c.view.allows 6 a size && c.file.still a size else c.constant a size 4 || c.joined d && c.view.allows 4 a size && c.file.still a size)
       return (c.bytes.extract p (p+size)).data == (d.data.extract start (start+size)).data : Option Bool) with
   | none => dsimp only at ok; rw [r] at ok; cases ok
   | some b =>
     dsimp only at ok; rw [r] at ok
     obtain rfl : b = true := ok
     have r : ∃ n p, (if d.flags &&& 0x20 == 0 then n = d.stride else Case.stringSize d.data start d.stride = some n) ∧ (start % d.align = 0 → a % d.align = 0) ∧
-        c.near a n = some p ∧ c.constant a n 4 = true ∧ (c.bytes.extract p (p+n)).data = (d.data.extract start (start+n)).data := by
+        c.near a n = some p ∧ Solid c d a n ∧ (c.bytes.extract p (p+n)).data = (d.data.extract start (start+n)).data := by
       by_cases w : (d.flags &&& 0x20 == 0) = true
       · simp only [w,ite_true,Option.bind_eq_bind,Option.bind_eq_some_iff,guard_some,Option.pure_def,Option.some.injEq,reads,Bool.false_eq_true,ite_false] at r
         obtain ⟨_,even,n,rfl,p,near,_,solid,same⟩ := r
-        exact ⟨_,p,by rw [ite_eq_left w],fun z => by simpa [z] using even,near,solid,beq_iff_eq.mp same⟩
+        exact ⟨_,p,by rw [ite_eq_left w],fun z => by simpa [z] using even,near,solid_of solid,beq_iff_eq.mp same⟩
       · simp only [w,Option.bind_eq_bind,Option.bind_eq_some_iff,guard_some,Option.pure_def,Option.some.injEq,reads,Bool.false_eq_true,ite_false] at r
         obtain ⟨_,even,n,size,p,near,_,solid,same⟩ := r
-        exact ⟨n,p,by rw [ite_eq_right w]; exact size,fun z => by simpa [z] using even,near,solid,beq_iff_eq.mp same⟩
+        exact ⟨n,p,by rw [ite_eq_right w]; exact size,fun z => by simpa [z] using even,near,solid_of solid,beq_iff_eq.mp same⟩
     obtain ⟨n,p,size,even,near,solid,same⟩ := r
     have pos : 0 < n := by
       split at size
@@ -230,7 +239,7 @@ theorem start_cut (p : Parted o s d) {i : Nat} (lt : i < d.data.size) (at_ : i =
 /-- An entry that is in the program has all bytes from its start to this one. -/
 theorem kept_byte (h : Fixed c first last) (p : Parted o s d) {i a : Nat} (ok : c.keeps d (Case.entryStart d i) a = true) :
     let start := Case.entryStart d i
-    (image c).memory (a+(i-start)) = some (.byte (o.byteAt s i)) ∧ (∃ n, i-start < n ∧ c.constant a n 4 = true) ∧ (start % d.align = 0 → a % d.align = 0) := by
+    (image c).memory (a+(i-start)) = some (.byte (o.byteAt s i)) ∧ (∃ n, i-start < n ∧ Solid c d a n) ∧ (start % d.align = 0 → a % d.align = 0) := by
   dsimp only
   have step := p.step
   obtain ⟨even,n,q,size,near,solid,fits,same⟩ := keeps_spec h (p.same.writes.trans p.writes) p.step ok
@@ -261,12 +270,33 @@ theorem kept_byte (h : Fixed c first last) (p : Parted o s d) {i a : Nat} (ok : 
       rw [Nat.add_mul] at this
       have : d.stride*(m+1) = m*d.stride+d.stride := by rw [Nat.mul_add,Nat.mul_comm]; omega
       omega
-  have still : Still c.view a n := h.constant_still solid near (Nat.le_refl _) (by omega)
+  have still : Still c.view a n := by
+    rcases solid with solid | ⟨_,_,still⟩
+    · exact h.constant_still solid near (Nat.le_refl _) (by omega)
+    · exact h.still still
   refine ⟨?_,?_,even⟩
   · rw [h.byte_there near still inside,← byte_eq,same _ inside,show Case.entryStart d i+(i-Case.entryStart d i) = i by omega,p.same.data p.stored]
   · exact ⟨n,inside,solid⟩
 
 end Parted
+
+/-- What nothing changes can be read and not written. -/
+theorem constant_access (h : Fixed c first last) {a n k : Nat} (solid : c.constant a n 4 = true) (inside : k < n) :
+    (image c).access (a+k) &&& 4 = 4 ∧ (image c).access (a+k) &&& 2 = 0 := by
+  unfold Case.constant at solid
+  simp only [Bool.and_eq_true,Bool.not_eq_true'] at solid
+  obtain ⟨⟨reads,closed⟩,_⟩ := solid
+  obtain ⟨g,mem,flags,low,high⟩ := allows_header h.reads reads
+  have access : (image c).access (a+k) = g.flags := access_header h.loads mem (by omega) (by omega)
+  rw [access]
+  refine ⟨flags,?_⟩
+  unfold Case.writable at closed
+  rw [h.reads.access,List.any_map,List.any_eq_false] at closed
+  have := closed g (mem_loads.mp mem).1
+  simp only [Function.comp_apply,Header.segment,(mem_loads.mp mem).2] at this
+  have inside : (decide (g.address < a+n) && decide (a < g.address+g.size)) = true := by simp; omega
+  simp only [Bool.and_assoc,inside,Bool.and_true] at this
+  simpa using this
 
 /-! ## The clauses of `Program` for a mergeable section -/
 
@@ -316,31 +346,23 @@ theorem copied (h : Fixed c first last) (e : Entries_ l c q d) (p : Parted x[q.1
   rw [show (x.at_ q).zeros = false from p.stored,at_]
   exact (p.kept_byte h ok).1
 
-/-- The program can read a constant and do nothing else with it. -/
-theorem allowed (h : Fixed c first last) (e : Entries_ l c q d) (p : Parted x[q.1]! q.2 d) : ∀ i < (x.at_ q).size, l.omits q.1 q.2 i = false →
+/-- The program can read a constant and do nothing else with it, unless it is joined with other data. -/
+theorem allowed (h : Fixed c first last) (e : Entries_ l c q d) (p : Parted x[q.1]! q.2 d) (joins : c.joined d = true → Joins x (x.at_ q)) : ∀ i < (x.at_ q).size, l.omits q.1 q.2 i = false →
     let f := (image c).access (l.place q.1 q.2 i)
-    f &&& 4 = 4 ∧ ((x.at_ q).writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → (x.at_ q).writes = true ∨ (x.at_ q).zeros = true) ∧
+    f &&& 4 = 4 ∧ ((x.at_ q).writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → (x.at_ q).writes = true ∨ (x.at_ q).zeros = true ∨ Joins x (x.at_ q)) ∧
       ((x.at_ q).code = true → f &&& 1 = 1) ∧ ((x.at_ q).writes = true → f &&& 1 = 0) := by
   intro i lt kept
   dsimp only
   obtain ⟨a,at_,ok⟩ := e.there (by rw [p.size]; exact lt) kept
   obtain ⟨n,inside,solid⟩ := (p.kept_byte h ok).2.1
-  unfold Case.constant at solid
-  simp only [Bool.and_eq_true,Bool.not_eq_true'] at solid
-  obtain ⟨⟨reads,closed⟩,_⟩ := solid
-  obtain ⟨g,mem,flags,low,high⟩ := allows_header h.reads reads
-  have access : (image c).access (l.place q.1 q.2 i) = g.flags := by
-    rw [at_]; exact access_header h.loads mem (by omega) (by omega)
-  have no : g.flags &&& 2 = 0 := by
-    unfold Case.writable at closed
-    rw [h.reads.access,List.any_map,List.any_eq_false] at closed
-    have := closed g (mem_loads.mp mem).1
-    simp only [Function.comp_apply,Header.segment,(mem_loads.mp mem).2] at this
-    have inside : (decide (g.address < a+n) && decide (a < g.address+g.size)) = true := by simp; omega
-    simp only [Bool.and_assoc,inside,Bool.and_true] at this
-    simpa using this
-  rw [access,show (x.at_ q).writes = false from p.writes,show (x.at_ q).code = false from p.code]
-  exact ⟨flags,by simp,(fun yes => by rw [no] at yes; cases yes),by simp,by simp⟩
+  rw [at_,show (x.at_ q).writes = false from p.writes,show (x.at_ q).code = false from p.code]
+  rcases solid with solid | ⟨together,reads,_⟩
+  · obtain ⟨read,write⟩ := constant_access h solid inside
+    exact ⟨read,by simp,(fun yes => by rw [write] at yes; cases yes),by simp,by simp⟩
+  · obtain ⟨g,mem,flags,low,high⟩ := allows_header h.reads reads
+    have access : (image c).access (a+(i-Case.entryStart d i)) = g.flags := access_header h.loads mem (by omega) (by omega)
+    rw [access]
+    exact ⟨flags,by simp,fun _ => .inr (.inr (joins together)),by simp,by simp⟩
 
 end Entries_
 

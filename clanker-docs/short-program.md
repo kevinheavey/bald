@@ -7,8 +7,8 @@ implies this one ([stream 119](lean-linker-roadmap.md#stream-119-a-short-descrip
 
 This page is about static x86-64 programs, at a fixed address or as static PIEs, with or without a C library.
 [Another](short-dynamic.md) adds dynamic programs and shared libraries. **It is
-tested. [Proofs](#what-is-proved) cover how it reads objects and selects files, but
-not the output file yet.**
+tested. [Proofs](#what-is-proved) cover how it reads objects, how it selects files, and that the detailed description implies it for the
+output file of a program at a fixed address.**
 
 ## In plain words
 
@@ -21,16 +21,17 @@ files, the kernel accepts the program, no name has two ordinary definitions, and
 2. **References.** Each relocated field leads to the definition that its name has. A strong definition comes before a COMMON one, and that
    before a weak one. Among equals the first file wins, without the COMDAT copies that are left out. A linker can replace an
    instruction only with one from a short table, such as `lea` for a load from the GOT, and the field in it has to be right too.
-3. **Nothing is missing.** Every loaded section is there, except for copies in later COMDAT groups. With
-   `--gc-sections` that is only so for sections that something in the program refers to, constructors, startup code, notes, and those with `SHF_GNU_RETAIN`.
-4. **Access.** The program can write its writable data and run its code. It can write nothing else, except for data that is all zeros. RELRO covers no data that
-   stays writable. The stack holds no code, unless an input asks for that or doesn't say.
+3. **Nothing that counts is missing.** Everything is there that something in the program refers to, and so are constructors, startup code, notes, and sections with
+   `SHF_GNU_RETAIN`. Of a COMDAT group only the first copy counts. Other sections can be missing, also without `--gc-sections`, since the program can't notice that.
+4. **Access.** The program can write its writable data and run its code. It can write nothing else, except for data that is all zeros, and constants that a linker puts
+   together with written sections of a similar name. RELRO covers no data that stays writable. The stack holds no code, unless an input asks for that or doesn't say.
 5. **Identity.** Different data has different addresses. Only equal strings, constants and unwind records can share theirs.
 6. **Startup.** Execution starts at the entry symbol. Constructors are in one row without gaps, by priority and then in the order of the command. The
    pieces of `.init` form one function, and so do those of `.fini`. Between them there can only be instructions without an effect. The words of an old
    `.ctors` section are turned around, since such a list runs from its end.
 7. **Threads.** The template for thread-local storage holds each thread-local section, initialized ones in its stored part.
 8. **Indirect functions.** The startup code fills one word for each with what the resolver returns, and calls go through that word.
+   A call or jump through a word of the GOT runs the function the same way if the word has the address of the function's PLT entry.
 9. **Unwinding.** From the records that the program registers, and from the search table if there is one, an unwinder that stops in
    a function finds the function's own record, with its handler and rules.
 10. **Any address.** All of this holds for a static PIE wherever the kernel puts it. Its startup code adds the address to the words
@@ -55,7 +56,7 @@ A program can use some names that no input defines. The linker chooses their val
 | --- | --- |
 | `__ehdr_start`, `__executable_start` | where the ELF header and the program headers are in memory |
 | `etext`, `_etext`, `__etext` | at or behind the end of all code |
-| `edata`, `_edata`, `__bss_start` | behind all initialized writable data and before `.bss` and COMMON storage. Thread-local data doesn't count |
+| `edata`, `_edata`, `__bss_start` | behind all initialized writable data, except large data (`.ldata`), and before `.bss` and COMMON storage. Thread-local data doesn't count |
 | `end`, `_end` | at or behind the end of all data |
 | `__preinit_array_start`, `__init_array_start`, `__fini_array_start` and their `_end` | the start and the end of the row of these constructors or destructors |
 | `__start_x`, `__stop_x` | the start and the end of a row of all sections named `x`, in any order, if some input has one |
@@ -74,7 +75,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 914 lines of code and 269 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 993 lines of code and 295 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## What was tested
@@ -108,50 +109,81 @@ file can still be right.
 
 ## What is proved
 
-- **Objects** ([decoded_same](../verification/ShortDecodeProofs.lean)): if the Lean linker accepts an object file for x86-64, then
+- **Objects** ([object_same](../verification/ShortRelocProofs.lean)): if the Lean linker accepts an object file for x86-64, then
   `readObject` finds the same symbols and COMDAT groups in its bytes. The [sections](../verification/ShortObjectProofs.lean) are the same too (`section_same`).
-  Relocations are not proved yet.
+  So are the [relocations](../verification/ShortRelocProofs.lean), also compact ones (`relocations_same`), and the
+  [unwind records](../verification/ShortAlikeProofs.lean) up to the first length of zero (`alike`).
+- **Definitions** ([owner_same](../verification/ShortWinProofs.lean)): in a link without libraries, both choose the same definition for each name, or none.
+  Each reference then leads to [the same place](../verification/ShortReferProofs.lean) (`meets`), and [the finished link](../verification/ShortSettleProofs.lean)
+  keeps this choice (`joined`), for a static link in GNU ld's order without `--defsym`, a script or a version script.
 - **Files of a command** ([reference_selects](../verification/ShortSelectProofs.lean)): if the Lean linker's search in GNU ld's order succeeds, `select` loads the same
   files in the same order, for all archives, groups, weak and COMMON definitions and COMDAT groups. How the words of a command become these archives and groups is only tested.
 
-Both leave out symbol versions in objects, as in `name@VERSION`, placement scripts, and symbol tables whose first row isn't empty. They also leave out definitions in
+All of them leave out symbol versions in objects, as in `name@VERSION`, placement scripts, and symbol tables whose first row isn't empty. They also leave out definitions in
 sections with SHF_EXCLUDE, which linkers drop. The Lean linker acts as if such a name had no definition there, and the short rules don't.
 
 These theorems say that the Lean linker and the description agree. A mistake that both make would stay unnoticed, so the tests against GNU ld still matter.
 
 ### The output file
 
-The proof that the [detailed description](link-claim.md#what-a-file-has-to-mean) implies this one is not finished, so there is no theorem about a whole file yet.
-It covers programs at a fixed address so far. These parts are proved:
+[Short.links](../verification/ShortLinkProofs.lean) proves for programs at a fixed address without a loader: if a file meets the
+[detailed description](link-claim.md#what-a-file-has-to-mean) of a link, then it meets this one. The proof starts with the choice of the files from archives, so it joins the
+theorems above with those about the output file. It assumes:
 
-- [The memory](../verification/ShortImageProofs.lean) that both see is the same, before and after the resolvers have run.
-- [Every relocated field](../verification/ShortMeaningProofs.lean) with a value that the detailed description accepts is right here (`field_right`). So are the
-  [replaced instructions](../verification/ShortThreadProofs.lean) for thread-local variables (`found_settled`).
-- A section that isn't mergeable and holds no unwind records has the right
-  [bytes, alignment, access and references](../verification/ShortProgramProofs.lean) (`Whole`).
-- [Names](../verification/ShortNameProofs.lean) have the same addresses for both, also strings, COMMON storage and indirect functions (`known_all`). This needs that
-  both find the same definition for each name in the inputs, which is not proved yet. The program doesn't write the words from which its code takes addresses.
-- [No two things share memory](../verification/ShortWholeProofs.lean), thread-local sections lie in the template, RELRO covers no data that stays writable, and
-  COMMON storage is clear.
-- [The start](../verification/ShortStartProofs.lean): the entry point, the stack, the words that resolvers fill, and that every section is there that has to be.
-- [Constructors and `.init`](../verification/ShortRowProofs.lean) are in rows, in an order that the command allows.
-- [Names of the linker](../verification/ShortServeProofs.lean) serve their purpose, also `__start_x` with `__stop_x`.
-- [Strings and constants](../verification/ShortEntryProofs.lean) have the right bytes, alignment and access.
+- `Simple`: a command for GNU ld's rules without a placement script, definitions such as `--defsym`, version scripts, `--unresolved-symbols` and `-z muldefs`.
+- `SameInput`: the parsers of both descriptions read the same objects and archive members. `object_same` above proves this for an object. For whole files, archives and the words of a command it is only tested.
+- `Agreed` and `named`: both read the same entry symbol from the command, whether it asks for `.eh_frame_hdr`, that it doesn't ask for an executable stack, and which files it names itself. This is only tested.
+- `Passed`: the checker found places at which the file meets the detailed description, and the conditions below hold.
 
-Still open are unwind records, and that the relocations, names and words of the command are read alike. Then the parts have to be put together.
+Everything else that the proof needs is a condition about one file. Nobody has to believe these, since the [checker](link-claim.md#checking-a-file) of the
+detailed description tests them on each file (`Case.unusual`, in [ShortConditions](../verification/ShortConditions.lean)). A file that breaks one can still be right. The theorem just says nothing about it.
+The first five apply to every output, the others to programs at a fixed address without a loader. The names are those that the checker prints.
 
-The proof also found [faults in this description and gaps in the detailed one](lean-linker-roadmap.md#stream-119-a-short-description-of-a-correct-program). Some
-facts will stay as named conditions of the theorem, since the detailed description allows more:
+| Condition | What it says | Why usual files meet it |
+| --- | --- | --- |
+| `tidy` | Unwind records in the inputs are ordinary data with only addresses and distances, one behind the other. | Assemblers write them so. |
+| `list` | The startup code finds a whole list of records, and nothing changes them. | Linkers put them into one read-only section with an end mark. |
+| `table` | The table for the search leads to whole records, and nothing changes it. | Linkers write it from the same records. |
+| `once` | No record of the inputs is in the file twice. | Linkers copy each one once. |
+| `joined` | If a linker can join a constant with written sections, the name of one of these starts alike. | Linkers join sections by the start of their names, and so does the short rule. |
+| `startup` | The program has a list of resolvers for its startup code, which can be empty, with nothing else in it. | Linkers put only resolvers there. |
+| `addresses` | The file asks for addresses between 2<sup>16</sup> and 2<sup>46</sup>. | Linkers start at 2<sup>22</sup> or 2<sup>21</sup>, and the kernel refuses very low ones. |
+| `libraries` | No shared library is in the link. | A program without a loader can't use one. |
+| `entry` | The program starts at a symbol in a section of the inputs. | It is `_start` of the C library. |
+| `references` | The kind of a relocation fits its symbol, a name that nothing defines is weak, and what a reference leads to is in the file. | Compilers choose them so, and linkers report names without a definition. |
+| `records` | The same for the unwind records in the file. | They refer to code and tables of the same file. |
+| `replaced code` | Calls and descriptors for thread-local variables are replaced, and offsets in a section all count from one place. | GNU ld, LLD, Bald and the Lean linker always do that in a static program. |
+| `resolvers` | If there are resolvers, some code refers to their list. | The startup code of the C library does. Otherwise nothing would call them. |
+| `indirect functions` | An indirect function has one address for the whole program. | Linkers make one PLT entry for each. |
+| `names` | No input defines a name that GNU ld's script assigns, such as `_end`, or uses one that only linkers know, such as `__GNU_EH_FRAME_HDR`. COMMON storage is for variables, with an alignment. | These names belong to the linker, and compilers use COMMON only for variables. |
+| `constants` | Sections with strings and constants to merge are plain data without relocations. | Compilers mark only such data as mergeable. |
+| `types` | Each section for memory has a type, and an old list of constructors (`.ctors`) consists of words. | A section without a type is unused, and each entry is an address. |
+| `complete` | No section is missing that has to be there. | Linkers leave out only what `--gc-sections` allows, and empty sections. |
+| `tables` | Constructors and similar tables follow the order of the inputs, with the same priorities. | Both descriptions sort them by the same rule. |
+| `ends of tables` | A program that asks for the start of a section also asks for its end. | A loop over it needs both. |
+| `untouched` | No resolver writes into the headers or between two pieces of `.init`. | A resolver's result goes into a pointer only. |
+| `marked` | Only an empty section with unwind records has a symbol. | The C library's startup files mark the start of the list so. |
 
-| Condition | Why it is harmless |
-| --- | --- |
-| Without `--gc-sections`, no section is missing | The detailed description only lets a linker drop sections to which nothing in the program refers, so the program can't notice. |
-| The entry symbol is defined | Only a command with an unusual `-e` or without the startup files breaks this, and GNU ld warns about it. |
-| If the program has indirect functions, its code refers to the list of resolvers | Only a program without a C library can break this. Then no code calls the resolvers, whatever the linker does. |
-| Calls to optional and indirect functions use the relocations for calls, and code refers to strings by a name of their own | Compilers and assemblers write them like that. For other objects the theorem says nothing. |
-| A program that refers to `__start_x` or `__stop_x` refers to both | With only one of them, code can't know where the row ends or starts. |
-| No resolver writes between two pieces of `.init` or `.fini` | Only padding is there, and a linker has no reason to put a resolver's word into it. The proof just can't rule it out. |
-| A static program has its accesses to thread-local variables by calls and descriptors replaced | GNU ld, LLD, Bald and the Lean linker always do that. This description refuses a file that keeps them. |
+The checker tried these conditions on 420 commands of GCC, Clang, Rust, Go and musl. For each it looked at the files of GNU ld, LLD and Bald, 1,301 in all.
+None breaks a condition. For programs with a loader or at any address, only the conditions about unwind records and joined constants apply yet. For 22 files the checker finds no places for the sections, so they don't count as accepted. The checker is too strict there:
+
+| Linker | Files | Not found | Why |
+| --- | --- | --- | --- |
+| GNU ld | 431 | 9 | 4 static Rust programs ("unknown resolver"), 4 dynamic programs with musl (the type or size of `_fini`), 1 with `-static-libstdc++` (`__cxa_pure_virtual`) |
+| LLD | 435 | 4 | 2 with `-Bsymbolic`, 2 static programs with musl (the name of the loader) |
+| Bald | 435 | 9 | 4 static Rust programs and 1 with `-static-libstdc++`, as for GNU ld, and 4 of Clang's large code model (an unwind record with 8-byte addresses) |
+
+Five more commands, four of Go and one with OpenMP, are not checked, since the Lean linker doesn't find a file or a definition that they need.
+
+The proof is in these parts: [the memory](../verification/ShortImageProofs.lean) that both see, [relocated fields](../verification/ShortMeaningProofs.lean),
+[thread-local accesses](../verification/ShortThreadProofs.lean), [sections in one piece](../verification/ShortProgramProofs.lean),
+[the program as a whole](../verification/ShortWholeProofs.lean), [names](../verification/ShortNameProofs.lean), [constructors and `.init`](../verification/ShortRowProofs.lean),
+[strings and constants](../verification/ShortEntryProofs.lean), [unwind records](../verification/ShortFrameProofs.lean) and [how an unwinder finds them](../verification/ShortUnwindProofs.lean).
+[The layout](../verification/ShortLayoutProofs.lean) puts them together, and [the whole file](../verification/ShortFileProofs.lean) needs only the inputs,
+which [the last part](../verification/ShortLinkProofs.lean) supplies.
+
+Still open are the assumptions about parsers and the command, static PIEs, and programs with a loader. The proof also found
+[faults in this description and gaps in the detailed one](lean-linker-roadmap.md#stream-119-a-short-description-of-a-correct-program).
 
 ## What it leaves open
 
@@ -159,7 +191,7 @@ These are free on purpose. Two correct programs can differ in them:
 
 - addresses, and the order of sections apart from constructors and `.init`
 - which of several equal strings or constants a reference leads to
-- unused strings, and padding between sections and at the end of unwind records
+- sections that nothing refers to, unused strings, and padding between sections and at the end of unwind records
 - the instruction, where the table has several for one purpose
 - the offset of a weak thread-local variable that nothing defines. glibc refers to some, tests another name first, and the linkers store different values
 - what a call to a weak function does that nothing defines. The code tests its address first
