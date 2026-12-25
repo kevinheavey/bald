@@ -183,6 +183,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `.eh_frame`, as GNU ld does (crtend.o's ends the table of a program that
   registers its frames). With a `-T` script or a section sort, which may
   place that input before others, it drops them all.
+- `-r` in GNU mode without a script groups the output sections by kind, as GNU
+  ld's default script does: notes, code, read-only data, TLS, data, zeroes,
+  then what is not loaded. Within a kind they keep input order. Loaders of
+  relocatable files rely on it. LLD mode keeps input order throughout, as LLD.
 - `--gc-sections` keeps a `__patchable_function_entries` section that has
   no SHF_LINK_ORDER (GCC 9), with a warning, rather than collecting it
   silently; GNU ld refuses the link (PR 25490).
