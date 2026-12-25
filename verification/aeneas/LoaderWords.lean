@@ -43,6 +43,10 @@ theorem address_site (others : bald_reloc_scan.loader_type_word .X86_64 1#u32 = 
   refine (bind_tc_ok false _).trans ?_
   simp only [Bool.false_eq_true,ite_false]
 
+/-- A 64-bit address is no operand of a thread-local instruction. -/
+private theorem no_got : got_address_site .X86_64 1#u32 = ok false := by
+  simp [got_address_site,bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant]
+
 /-- The loader adds the load address to a word that names global `g`. -/
 theorem relative (r : bald_resolve_types.Resolution) (f : Std.U8) (iplt : Option bald_iplt_table.IpltTable) (g : GlobalId) (addend : Std.I64) (answer : Bool) (answer_ : answer = decide (addend = 0#i64))
     (others : bald_reloc_scan.loader_type_word .X86_64 1#u32 = ok false)
@@ -72,8 +76,9 @@ theorem relative (r : bald_resolve_types.Resolution) (f : Std.U8) (iplt : Option
         else ok false
       if moves = true then do
         let b1 ← fixed_word r g
-        ok (decide ¬b1 = true)
-      else ok false) fun b => b = true ↔ has f 4#u8 ∧ (¬has f 1#u8 ∨ has f 8#u8) ∧ ¬Fixed r g ∧ ¬(has f 16#u8 ∧ ¬has f 1#u8 ∧ addend = 0#i64) := by
+        if b1 = true then got_address_site .X86_64 1#u32 else ok true
+      else got_address_site .X86_64 1#u32) fun b => b = true ↔ has f 4#u8 ∧ (¬has f 1#u8 ∨ has f 8#u8) ∧ ¬Fixed r g ∧ ¬(has f 16#u8 ∧ ¬has f 1#u8 ∧ addend = 0#i64) := by
+    rw [no_got]
     refine Every.step fun m hm => ?_
     simp only [address_site others,bind_ok] at hm
     have m_ : m = true ↔ has f 4#u8 ∧ (¬has f 1#u8 ∨ has f 8#u8) := by
@@ -96,10 +101,13 @@ theorem relative (r : bald_resolve_types.Resolution) (f : Std.U8) (iplt : Option
       · rename_i x
         have x := mt (flag _ _).2 x
         rw [ok.injEq] at hm; subst hm; simp [x]
-    refine Every.either (fun x => (Every.step fun b hb => Every.value ?_)) fun x => Every.value ?_
-    · have := fix b hb
+    refine Every.either (fun x => (Every.step fun b hb => Every.either (fun y => Every.value ?_) fun y => Every.value ?_)) fun x => Every.value ?_
+    · have := (fix b hb).1 y
+      simp only [Bool.false_eq_true,false_iff]
+      tauto
+    · have := mt (fix b hb).2 y
       have := m_.1 x
-      simp only [decide_eq_true_eq]
+      simp only [true_iff]
       tauto
     · have := mt m_.2 x
       simp only [Bool.false_eq_true,false_iff]
@@ -303,6 +311,13 @@ private theorem Names.inside (h : Names obj r flags target g f) : ¬ (UScalar.ca
   rw [ge_iff_le,UScalar.le_equiv,cast_val]
   simp; omega
 
+private theorem Names.later (h : Names obj r flags target g f) : ¬ (UScalar.cast .Usize target.sym : Std.Usize) < obj.first_global := by
+  intro local_
+  have := h.global
+  unfold file_global at this
+  simp only [bald_input_types.SymbolId.index,bind_ok,local_,ite_true,ok.injEq] at this
+  cases this
+
 /-- `base_relative_site` for a 64-bit address of a global is the first of the steps in `filled`. -/
 theorem relative_site [ForeignCalls σ] (h : Names obj r flags target g f) (iplt : Option bald_iplt_table.IpltTable) (addend : Std.I64) (others : bald_reloc_scan.tp_word .X86_64 1#u32 = ok false) :
     base_relative_site obj r (flags,iplt) target .X86_64 (1#u32,addend) = relative_global_word r (f,iplt) g (.X86_64,1#u32) (addend,decide (addend = 0#i64)) := by
@@ -310,15 +325,13 @@ theorem relative_site [ForeignCalls σ] (h : Names obj r flags target g f) (iplt
   simp only [bald_input_types.SymbolId.index,bind_ok,uncurry,h.inside,ite_false,others,Bool.false_eq_true,h.global,GlobalId.index,h.read]
   have x86 : bald_elf_types.Arch.is_arm .X86_64 = ok false ∧ bald_elf_types.Arch.is_aarch64 .X86_64 = ok false ∧ bald_elf_types.Arch.is_riscv .X86_64 = ok false ∧
       bald_elf_types.Arch.is_ppc64 .X86_64 = ok false := ⟨rfl,rfl,rfl,rfl⟩
-  have none_ : got_address_site .X86_64 1#u32 = ok false := by
-    simp [got_address_site,bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant]
-  by_cases z : addend = 0#i64 <;> simp [z,x86,none_]
+  by_cases z : addend = 0#i64 <;> simp [z,x86]
 
 /-- `symbolic_word_gidx` asks the second step, and the third if a word may stay open. -/
 theorem symbolic_site (h : Names obj r flags target g f) (preemptible : bald_layout_types.GlobalSet) (at_ : Std.Usize) {named weak : Bool} (h2 : named_word obj (preemptible,f) g = ok named)
     (h3 : undefined_weak_word obj r at_ f g = ok weak) : symbolic_word_gidx obj r (preemptible,flags) at_ target true = ok (if named || weak then some g else none) := by
   unfold symbolic_word_gidx
-  simp only [bald_input_types.SymbolId.index,bind_ok,uncurry,h.inside,ite_false,h.global,GlobalId.index,h.read,core.option.Try.branch,h2,h3]
+  simp only [bald_input_types.SymbolId.index,bind_ok,uncurry,h.inside,h.later,ite_false,h.global,GlobalId.index,h.read,core.option.Try.branch,h2,h3]
   cases named <;> cases weak <;> simp
 
 /-- `irelative_site` is the last step. -/

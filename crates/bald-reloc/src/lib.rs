@@ -107,12 +107,12 @@ fn swept(resolution: &Resolution, global: usize) -> bool {
 #[inline(always)]
 fn global_flags_of(policy: &FlagPolicy<'_, '_>, global: (GlobalId, &Global), preempt: bool) -> u8 {
     let flags = definition_flags(policy, global, preempt);
-    if flags & GF_DYNAMIC != 0 || preempt { flags | GF_INTERPOSABLE } else { flags }
+    if preempt { flags | GF_INTERPOSABLE } else { flags }
 }
 #[inline(always)]
 fn definition_flags(policy: &FlagPolicy<'_, '_>, (id, global): (GlobalId, &Global), preempt: bool) -> u8 {
     match global.def {
-        Definition::Dynamic { .. } => GF_DYNAMIC,
+        Definition::Dynamic { .. } => GF_DYNAMIC | GF_INTERPOSABLE,
         Definition::Section(origin) => {
             section_flags(policy.files, policy.resolution, id, origin, !preempt || global.visibility() == 3)
         }
@@ -133,14 +133,15 @@ fn section_flags(
     origin: InputSymbolId,
     bound_here: bool,
 ) -> u8 {
-    let relaxable = if bound_here { GF_RELAXABLE } else { 0 };
     if swept(resolution, id.index()) {
-        return relaxable | GF_BASE_REL;
+        return if bound_here { GF_BASE_REL | GF_RELAXABLE } else { GF_BASE_REL };
     }
     let symbol = &files[origin.file.index()].symbols[origin.sym.index()];
     let moves = if symbol.is_abs() { 0 } else { GF_BASE_REL };
-    let ifunc = if bound_here && symbol.sym_type() == STT_GNU_IFUNC { GF_IFUNC } else { 0 };
-    relaxable | moves | ifunc
+    if !bound_here {
+        return moves;
+    }
+    if symbol.sym_type() == STT_GNU_IFUNC { moves | GF_RELAXABLE | GF_IFUNC } else { moves | GF_RELAXABLE }
 }
 /// In a GNU-mode x86-64 executable that does not move, a `--defsym` or
 /// script constant is absolute as an object's SHN_ABS symbol is: GNU ld
@@ -288,9 +289,6 @@ pub fn base_relative_site(
             || arch.is_riscv()
             || arch.is_ppc64()
             || matches!(arch, Arch::X86 | Arch::X86_64 | Arch::X32 | Arch::Ppc64V1));
-    if got_address_site(arch, rtype) {
-        return true;
-    }
     match file_global(obj, resolution, target) {
         Some(gidx) => relative_global_word(
             resolution,
@@ -299,7 +297,7 @@ pub fn base_relative_site(
             (arch, rtype),
             (addend, resolver_word),
         ),
-        None => relative_local_word(obj, iplt, target, (addend, resolver_word)),
+        None => relative_local_word(obj, iplt, target, (arch, rtype), (addend, resolver_word)),
     }
 }
 /// The global that a symbol of a file names, if it is not a local symbol.
@@ -343,7 +341,10 @@ fn relative_global_word(
     let moves = flags & GF_BASE_REL != 0
         && (flags & GF_INTERPOSABLE == 0 || flags & GF_DYNAMIC != 0)
         && (flags & GF_DYNAMIC == 0 || !loader_type_site(arch, rtype));
-    moves && !fixed_word(resolution, gidx)
+    if !moves {
+        return got_address_site(arch, rtype);
+    }
+    if fixed_word(resolution, gidx) { got_address_site(arch, rtype) } else { true }
 }
 /// Whether a word that names this image's own IFUNC takes the resolver's answer.
 #[inline(always)]
@@ -369,6 +370,7 @@ fn relative_local_word(
     obj: &ObjectFile,
     iplt: Option<&bald_iplt_table::IpltTable>,
     target: InputSymbolId,
+    (arch, rtype): (Arch, u32),
     (addend, resolver_word): (i64, bool),
 ) -> bool {
     let sym = &obj.symbols[target.sym.index()];
@@ -379,7 +381,7 @@ fn relative_local_word(
     {
         return false;
     }
-    !sym.is_undef() && !sym.is_abs()
+    !sym.is_undef() && !sym.is_abs() || got_address_site(arch, rtype)
 }
 /// An absolute TLS-IE operand addresses a moving GOT slot, whatever its target.
 #[inline]
@@ -498,7 +500,7 @@ pub fn symbolic_word_gidx(
     target: InputSymbolId,
     weak_words: bool,
 ) -> Option<GlobalId> {
-    if target.sym.index() >= obj.symbols.len() {
+    if target.sym.index() < obj.first_global || target.sym.index() >= obj.symbols.len() {
         return None;
     }
     let gidx = file_global(obj, resolution, target)?;
