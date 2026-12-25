@@ -110,7 +110,7 @@ structure Supplied (τ : Type) [bald_output_apply_x86_64_section.Foreign τ] [Fo
     (∀ old new, a.finish ≤ old.size → s.apply p o a old = some new → Touches (fun i => inputZone o a i ∨ tail a i) old new ∧ Padded a t g new ∧
       ∀ q own plain, ∃ u, (jobs q own plain).Ok u ∧ ∀ i < q.size, new.data[(atId (g.layout a t) q.block.id).file + i]? = (bytes u.val).data[i]?) ∧
     /- Nothing but an error of the loop stops it. -/
-    (∀ old, a.finish ≤ old.size → (∀ q own plain, ∃ u, (jobs q own plain).Ok u) → (s.apply p o a old).isSome)
+    (∀ old, a.finish ≤ old.size → old.size ≤ Std.Usize.max → (∀ q own plain, ∃ u, (jobs q own plain).Ok u) → (s.apply p o a old).isSome)
 
 /-- The fields of these sections are in the reference's plan for the whole image. -/
 theorem owned_planned {d raw m p sizes o} {a : Addresses} {t : Target} {g : Plan} (plan_ : BaldStage.Planned d raw m (p : Program σ) sizes o t g)
@@ -158,11 +158,11 @@ theorem claim {s : Stages σ} (h : Supplied τ s) : ApplyClaim s where
       ⟨ready.names,fun q mq free some_ => filled q (.code mq free some_),fun x runtime p mp some_ => filled _ (.data runtime mp some_),
         ready.clear,ready.plain⟩ padded
   complete := by
-    intro files args d xs raw m p sizes o a t g old placed room
+    intro files args d xs raw m p sizes o a t g old placed room most
     have ready := h.ready _ _ _ _ _ _ _ _ _ _ _ _ placed
     obtain ⟨jobs,_,ends⟩ := h.writer _ _ _ _ _ _ _ _ _ _ _ _ placed
     by_cases all : ∀ q own plain, ∃ u, (jobs q own plain).Ok u
-    · exact .inl (ends old room all)
+    · exact .inl (ends old room most all)
     · right
       simp only [not_forall] at all
       obtain ⟨q,own,plain,bad⟩ := all

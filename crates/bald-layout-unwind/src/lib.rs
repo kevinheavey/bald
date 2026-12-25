@@ -47,8 +47,8 @@ pub fn attach_eh_frame(
     }
     let sh_type = if eh.input_type == 0 { SHT_PROGBITS } else { eh.input_type };
     let sec = outsecs.get_default_sec(b".eh_frame", SHF_ALLOC, sh_type);
-    outsecs.secs[sec].sh_type = sh_type;
-    let osec = &mut outsecs.secs[sec];
+    let osec = &mut outsecs.secs[sec.index()];
+    osec.sh_type = sh_type;
     let payload_alignment =
         (1u64 << eh.input_align_power).max(eh.generated.as_ref().map_or(1, |p| if p.x64 { 8 } else { 4 }));
     osec.size = eh.size;
@@ -58,7 +58,7 @@ pub fn attach_eh_frame(
         return (Some(sec), None);
     }
     let table = outsecs.get_default_sec(b".eh_frame_hdr", SHF_ALLOC, SHT_PROGBITS);
-    let osec = &mut outsecs.secs[table];
+    let osec = &mut outsecs.secs[table.index()];
     let payload_alignment = 4;
     osec.size = table_size(eh);
     osec.set_generated_alignment(payload_alignment);

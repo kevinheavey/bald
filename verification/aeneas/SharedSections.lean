@@ -43,7 +43,7 @@ theorem Understood.separate {s : Stages σ} {files args xs p} (u : Understood s 
   obtain ⟨ms,a,members,read⟩ := decoded.read
   refine ⟨_,⟨ms,members,rfl⟩,separate_same there same ?_⟩
   cases u.asks with
-  | intro _ _ _ _ _ _ _ _ _ _ _ _ conds => exact (conds ms _ j ps a read).2.1
+  | intro _ _ _ _ _ _ _ _ _ _ _ _ conds => exact (conds ms j ps a members read).2.1
 
 private theorem table_facts {idx b mode f md} (ok : metadata idx b mode f = .ok md) :
     f.sections[Relr.Elf.Objects.sectionNames b]? = some md.strings ∧ md.object.fileSlot = some idx := by

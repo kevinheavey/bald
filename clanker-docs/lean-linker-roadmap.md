@@ -691,8 +691,10 @@ shows. It has a copy of the conditions, so change both together:
     e2526a50. No entry has it yet. Lean accepts `or_insert_with` since the pin eee0d719.
   - Sorts: [LaidOut](../verification/aeneas/LaidOut.lean) proves that `lay_out` (constructors) and `lay_out_reordered` (`.text` in GNU
     mode, `--sort-section` and the like) give each input of their list the offset of `offsets::assign` and change no other row.
-    [SortedRows](../verification/aeneas/SortedRows.lean) derives from it that these are the slots (`rows_sorted`). Assumed: the list has all inputs
-    of the output section, each once. `geometry_exact` proves that the size and alignment are those of the section's header, for
+    [SortedRows](../verification/aeneas/SortedRows.lean) derives from it that these are the slots (`rows_sorted`). [GnuTextSort](../verification/aeneas/GnuTextSort.lean)
+    proves that the list for `.text` has all inputs of the output section, each once with its offset, in ascending order, before the sort by
+    name (`inputs_exact`, `held_iff`, `held_once`). Its model of `par_flatten` joins the lists of the files. Assumed: `sort_by_name`
+    only changes the order, and the lists of the other callers are complete, too. `geometry_exact` proves that the size and alignment are those of the section's header, for
     links that delete no bytes from sections and inputs that were not compressed. `place`, for ordering files, and `apply_link_order`
     pair the inputs themselves, and this is assumed.
   - 4,096 or more offsets of SHF_LINK_ORDER sections: the parallel loop with `rows[section.section().index()].offset = offset` in
@@ -719,7 +721,12 @@ shows. It has a copy of the conditions, so change both together:
 - [ArrangeWitness](../verification/aeneas/ArrangeWitness.lean) shows with two small ELF objects ([LinkShared](../verification/LinkShared.lean)) that
   these assumptions can hold together. The objects share `.text`, `.data` and `.bss`, a COMMON symbol joins `.bss`, and the reference leaves out an
   empty `.bss`. `example_runs` gives `Ran` for every program that the reference can select for this link, and `example_holds` derives Bald's layout from it. The
-  request is the one of the command `-static -o out a.o b.o`, but `Asks` and `Linked` are not proved here. The example has no constructors, merged sections or unwind records, and nobody ran Bald's `arrange` in Lean for it.
+  request is the one of the command `-static -o out a.o b.o`, and [LinkSharedAsks](../verification/LinkSharedAsks.lean) proves `Asks` and that the reference links it. The example has no constructors, merged sections or unwind records, and nobody ran Bald's `arrange` in Lean for it.
+- [PlacedWitness](../verification/aeneas/PlacedWitness.lean) adds the addresses for the same link: `placed` proves everything that the claim assumes about Bald up to its
+  layout, together and from the bytes of the files (the command, the parsed objects, the names, the sections, what is merged and the addresses). The stages of the
+  example are functions that return these results, so it doesn't show that a run of Bald gives them.
+- [OutputWitness](../verification/aeneas/OutputWitness.lean) adds a file of 8,194 bytes for the same link. `complete` proves everything that the claim assumes about the
+  results of Bald's stages, and `meets` that the claim accepts the file. The file is written out in the example, not made by Bald.
 - LLD mode is open for the whole stage: `ArrangeClaims` is about GNU mode.
 - Merged sections and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`). A section of the binners gets
   `SHF_ALLOC` or `SHF_TLS` later only from such a part (`Made.marks`). One without inputs of the binners has both as its part has them (`added`).
@@ -815,13 +822,12 @@ has to prove. If the collector lost a record, the theorem would not show it:
   of 32 bits fit, and both ends of each lie in the program. `FrameJoined.joined` proves this, `Records` and `Stored` for a link with an
   index and at least one live function, `FrameHeadless.unindexed` proves `Writer` for one without an index, such as the one of `gcc -static`,
   and `FrameBare.bare` for one that has nothing to write. They assume that the stages call `collect_with_policy` and `write_eh_frame` as
-  `Shipped` says, that layout passes the collector's records on (`Passed`), and what both read from the input files (`Read`, `Serves`).
+  `Shipped` says, that layout passes the collector's records on (`Passed`; `FrameAttach.keeps` proves it for `attach_eh_frame`), and what both read from the input files (`Read`, `Serves`).
   In ordinary mode, the reference only checks the records of the inputs and leaves them out. `FrameOrdinary.ordinary` proves `Writer` there. It
   assumes that the command asks for no index, since the reference always takes runtime mode for one. If the inputs have end marks but no live record,
   the output section gets four zeros. `FrameHeadless.marked` proves `Writer` for that, also only without an index.
-  **`Shipped` cannot hold yet**, so these theorems (`joined`, `unindexed`, `marked`, `bare` and `ordinary`) say nothing about a link. Its part `calls` wants an
-  image for an old file of any size, but an `ImageMut` has at most `usize::MAX` bytes. `UnwindClaim.complete` and `ApplyClaim.complete` ask the
-  same of the stages, so they first need a limit for the file, which `HeaderClaim.extent` can give.
+  The stage gets the file as a slice, so it only has to succeed for a file of at most `usize::MAX` bytes, and returns nothing for a larger one
+  (`FrameShipped.Calls_`). `HeaderClaim.extent` says that the file of a link is no larger. Stage 87 has the same limit.
 - `none`: if no function is live, the index is empty or missing, as the reference allows.
 
 These say more about single steps:
@@ -1349,7 +1355,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`), and of each kind of global (`bald-layout-assign-values`); the thread-local block (`TlsStage`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
 | 87 | Relocated section contents | **Finished.** [The theorem](link-reference.md#relocated-contents) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is in the assumption about the writer, since `run_fresh` and `JobWriter::run` write through raw pointers |
-| 88 | Unwind records and `.eh_frame_hdr` | `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)). `Records`, `Stored` and `Writer` are proved from what the stages read and how they call each other (`FrameJoined`, `FrameHeadless`, `FrameOrdinary`, `FrameBare`), and so is `sizes`. Left: [assumptions about Bald's own code](#stream-10-rust-equivalence), first `Shipped`, which cannot hold yet, then what layout passes on (`Passed`) and what both read from the inputs (`Read`, `Serves`) |
+| 88 | Unwind records and `.eh_frame_hdr` | `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)). `Records`, `Stored` and `Writer` are proved from what the stages read and how they call each other (`FrameJoined`, `FrameHeadless`, `FrameOrdinary`, `FrameBare`), and so is `sizes`. Left: [assumptions about Bald's own code](#stream-10-rust-equivalence), first what layout passes on (`Passed`) and what both read from the inputs (`Read`, `Serves`) |
 | 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 
@@ -2543,7 +2549,7 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `x86_64_iplt_jump` and `disp32` | Translated since the first is a function of its own (same output), with theorems (`IpltJump`, `StubReach`) |
 | `Plan::hints` and the bytes, place and table row of the PLT record (`describe`, `relocate`, `place`) | Translated, with theorems (`PltRecord`) |
 | `IpltTable::address_taken` (only i386 uses it) | Translated, no theorem |
-| `attach_eh_frame` | Translated since its steps are functions of their own. `FrameRoom` proves the size of the search table |
+| `attach_eh_frame` | Translated, with theorems: it keeps the records and gives both sections their sizes (`FrameAttach`, `FrameRoom`) |
 | `Tracker` and `classify` in `bald-eh-frame-plan` | Translated since `observe` is split in two (no more instructions in C++ links), no theorem |
 | `parse_section`, `collect_with_policy`, `write_run` | Translated, with theorems of 88. Those about `write_run` hold for every kind of output |
 | `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |
