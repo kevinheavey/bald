@@ -87,4 +87,18 @@ def KeptLibrary : Option Nat := after 3#u32
 /-- The first one is gone. -/
 def NextLibrary : Option Nat := after 1#u32
 
+/-- The same if the libraries that are left are the second and then the first, and Bald has found that the search may skip `n` of them. -/
+def loaded (source : Std.U32) (reordered : Bool) (n : Std.Usize) : Option Nat :=
+  let import_ : bald_resolve_types.Global (σ := Unit) :=
+    ⟨Slice.from [] (by simp),0#u32,.Dynamic source 1#u8 0#u64 false,0#u8,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩
+  match (settled_metadata (.from [library,library] (by simp; scalar_tac)) import_ (.from [1#u32,0#u32] (by simp; scalar_tac),reordered) n false).match with
+  | .ok (now,_,_) => some (show Std.U32 from now).val
+  | _ => none
+
+/-- The import stays with its library, although that one is skipped. -/
+def SkippedLibrary : Option Nat := loaded 2#u32 false 1#usize
+
+/-- The import goes to the library that is loaded first. -/
+def LoadedLibrary : Option Nat := loaded 1#u32 true 0#usize
+
 end RequiredNamesCases
