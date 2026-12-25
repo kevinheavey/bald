@@ -238,22 +238,56 @@ def World.objects (w : World) (r : Reading) (m : Module) (unasked : List Name) (
 /-- A clause of the description by its name, with what goes wrong. -/
 abbrev Clauses := List (String × Except String Unit)
 
+def present (b : ByteArray) (a n : Nat) : Bool := n == 0 || (loads b).any fun h => h.address ≤ a && a+n ≤ h.address+h.stored
+
+/-- `Searchable`, with a flag for each row from which a search ends. -/
+def searchable (b : ByteArray) : Except String Unit := do
+  for t in tag b 0x6ffffef5 do
+    let word := fun a => num b (stored b a) 4
+    let (n,start,blooms) := (word t,word (t+4),word (t+8))
+    let buckets := t+16+8*blooms
+    test (0 < n && 0 < blooms && present b t (16+8*blooms+4*n)) "the head of a hash table"
+    let hash := fun i => buckets+4*n+4*(i-start)
+    for k in [:n] do
+      let first := word (buckets+4*k)
+      if first != 0 then
+        test (start ≤ first && present b (hash first) 4) "a bucket of a hash table"
+        let last := Id.run do
+          let mut i := first
+          while present b (hash first) (4*(i-first+1)) && word (hash i) % 2 == 0 do i := i+1
+          return i
+        test (present b (hash first) (4*(last-first+1))) "a bucket without an end"
+  for t in tag b 4 do
+    let word := fun i => num b (stored b (t+4*i)) 4
+    let (n,m) := (word 0,word 1)
+    test (0 < n && present b t (4*(2+n+m)) && (List.range (n+m)).all fun i => word (2+i) < m) "the numbers in DT_HASH"
+    let mut ends := (Array.replicate m false).modify 0 fun _ => true
+    for k in [:n] do
+      let mut i := word (2+k)
+      let mut path := []
+      while !ends[i]! && path.length ≤ m do
+        path := i :: path
+        i := word (2+n+i)
+      test ends[i]! "a circle in DT_HASH"
+      for j in path do ends := ends.set! j true
+
 def inside (b : ByteArray) : Except String Unit :=
   test ([(7,8),(23,2),(36,35),(5,10)].all fun t => (tag b t.1).all fun a => (tag b t.2).any fun n =>
-    n == 0 || (loads b).any fun h => h.address ≤ a && a+n ≤ h.address+h.stored) "a table outside of the file"
+    present b a n) "a table outside of the file"
 
 def orders (r : Reading) : Clauses :=
   let b := r.b
   let single := ((tags b).map (·.1)).filter (· != 1)
   [("orders.known",test (r.entries.all fun e => [8,37].contains e.kind && e.symbol == 0 || [16,17,18,36].contains e.kind ||
       [1,5,6,7,33].contains e.kind && e.symbol != 0) "a kind of entry"),
+   ("orders.unnamed",test ((r.entries.all fun e => e.symbol != 0) || (nameRow b 0).bind == 0) "a first name"),
    ("orders.plain",test (r.entries.all fun e => ![5,6,7,16].contains e.kind || e.addend == 0) "an addend"),
    ("orders.apart",test (distinct (r.entries.map fun e => (e.site,e.width b))) "two entries for one place"),
    ("orders.writable",test (r.entries.all fun e => (List.range (e.width b)).all fun i => access b (e.site+i) &&& 2 == 2) "memory that can't be written"),
    ("orders.counted",test (((((tag b 7).elim [] fun a => records b a ((tag b 8).getD 0)).take ((tag b 0x6ffffff9).getD 0)).all (·.kind == 8))) "DT_RELACOUNT"),
    ("orders.sizes",test ([(9,24),(11,24),(20,7),(37,8)].all (fun t => (tag b t.1).all (· == t.2)) && ((tag b 23).isNone || (tag b 20).isSome)) "sizes"),
    ("orders.understood",test ((tags b).all fun t => knownTags.contains t.1) "a tag without a meaning here"),
-   ("orders.headers",test ((headers b).all fun h => (h.kind != 4 && h.kind != 0x6474e553 || h.size == h.stored) && (h.stored == 0 || (loads b).any fun g => g.address ≤ h.address && h.address+h.stored ≤ g.address+g.stored &&
+   ("orders.headers",test ((headers b).all fun h => h.stored ≤ h.size && (h.kind != 4 && h.kind != 0x6474e553 || h.size == h.stored) && (h.stored == 0 || (loads b).any fun g => g.address ≤ h.address && h.address+h.stored ≤ g.address+g.stored &&
       h.offset+g.address == g.offset+h.address)) "a header for something that isn't in memory"),
    ("orders.directory",test (single.eraseDups.length == single.length) "the dynamic section")]
 
@@ -516,6 +550,7 @@ def Names.clauses (r : Reading) (l : Layout) : Clauses :=
 def Names.failures (b : ByteArray) (l : Layout) : List (String × String) :=
   -- Tables without an end are too large to look at, and so is a copy that is larger than all libraries.
   if let .error e := inside b then [("orders.inside",e)] else
+  if let .error e := searchable b then [("orders.searchable",e)] else
   let r := reading b t.base
   if r.entries.any fun e => e.width b > 8 && e.kind == 5 && t.libraries.all fun (o,_) => (loads o.bytes).all (·.size < e.width b) then [("copied","the size of a copy")] else
   ((t.clauses r l).filterMap fun (n,r) => match r with

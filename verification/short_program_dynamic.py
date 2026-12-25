@@ -319,6 +319,12 @@ class Dynamic:
         p = self.at[old][0]
         return self.change(self.number(p, new), self.number(p+8, value))
 
+    def free_bucket(self):
+        """A bucket of DT_GNU_HASH without names."""
+        t = position(self.b, self.tag(0x6ffffef5))
+        buckets, _, blooms = struct.unpack_from("<III", self.b, t)
+        return next((k for k in range(buckets) if struct.unpack_from("<I", self.b, t+16+8*blooms+4*k)[0] == 0), None)
+
     def hidden_from(self, name):
         """The table of the kind DT_GNU_HASH no longer has the row of the name."""
         t = position(self.b, self.tag(0x6ffffef5))
@@ -345,11 +351,14 @@ def program_damage(path):
     p, q = d.at[1][:2]
     yield "two libraries swapped", d.change((p, b[q:q+16]), (q, b[p:p+16]))
     jump = d.entry(7, "plain")
+    yield "a first name that isn't empty", d.change((d.symbol(0)+4, b"\x10"))
     yield "an addend for a function", d.change(d.number(jump[0]+16, 8))
     yield "a binding at the start", d.retag(21, 24, 0)
     yield "a table without an end", d.change(d.number(d.at[8][0]+8, 1 << 40))
     note = next(h for h in headers(b) if h[1] == 4)
     yield "a note at another address", d.change(d.number(note[0]+16, note[4]+4))
+    block = next(h for h in headers(b) if h[1] == 7)
+    yield "more first values than thread-local variables", d.change(d.number(block[0]+32, block[7]+4))
     yield "a tag twice", d.retag(21, 11, 24)
     yield "a filter", d.retag(21, 0x7fffffff, d.tag(1))
     yield "another size of symbols", d.change(d.number(d.at[11][0]+8, 32))
@@ -395,6 +404,8 @@ def library_damage(path):
     t = position(b, d.tag(0x6ffffef5))
     blooms, = struct.unpack_from("<I", b, t+8)
     yield "an empty filter", d.change((t+16, bytes(8*blooms)))
+    if d.free_bucket() is not None:
+        yield "a bucket that leads out of memory", d.change((t+16+8*blooms+4*d.free_bucket()+3, b"\x10"))
     yield "a function that nobody finds", d.change(d.hidden_from("plain"))
     versions = position(b, d.tag(0x6ffffff0))
     plain = d.names.index("plain")
@@ -425,6 +436,8 @@ def other_damage(path):
         # The row before it in its bucket, or the bucket, no longer leads to the row.
         links = [t+8+4*k for k in range(buckets+d.count())]
         yield "a name less in one of two tables", d.change(*((p, b[t+8+4*(buckets+i):][:4]) for p in links if struct.unpack_from("<I", b, p)[0] == i))
+        ends = [t+8+4*(buckets+k) for k in range(1, d.count()) if struct.unpack_from("<I", b, t+8+4*(buckets+k))[0] == 0]
+        yield "a circle in a table", d.change(d.number(ends[-1], (ends[-1]-t-8)//4-buckets, "<I"))
     if any(e[2] == 18 for e in d.entries()):
         yield "no word about its thread-local variables", d.change(d.number(d.at[30][0]+8, d.tag(30) & ~16))
 
@@ -484,7 +497,7 @@ def part_loader(test, d):
 
 
 # What is about the file. The others are about the command, or about the choices that the search makes.
-CLAUSES = set("""fits visible orders.known orders.plain orders.apart orders.writable orders.counted orders.sizes orders.understood orders.inside orders.headers orders.directory
+CLAUSES = set("""fits visible orders.known orders.unnamed orders.plain orders.apart orders.writable orders.counted orders.sizes orders.understood orders.inside orders.searchable orders.headers orders.directory
 requests.loader requests.located requests.needed requests.named requests.names requests.versions requests.records requests.numbered requests.packed requests.symbolic requests.eager requests.flags requests.threads
 starts.functions starts.rows exports.alike exports.complete exports.honest copied late runs.program runs.addresses""".split())
 

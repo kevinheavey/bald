@@ -282,9 +282,27 @@ the last two are for the code by which older versions of glibc fill in a descrip
 def knownTags : List Nat := List.range' 1 16 ++ [20,21] ++ List.range' 23 8 ++ [32,33,35,36,37,0x6ffffef5,0x6ffffff0,0x6ffffff9,0x6ffffffb,0x6ffffffc,0x6ffffffd,
   0x6ffffffe,0x6fffffff,0x6ffffef6,0x6ffffef7]
 
+/-- The file has all of these bytes, and they are in memory together. -/
+def Present (a n : Nat) : Prop := n = 0 ∨ ∃ h ∈ loads b, h.address ≤ a ∧ a+n ≤ h.address+h.stored
+
+/-- A search in a hash table stays in memory and ends, for any name. -/
+structure Searchable : Prop where
+  /-- DT_GNU_HASH: each bucket is empty, or the last of its rows has a hash with the lowest bit. -/
+  gnu : ∀ t ∈ tag b 0x6ffffef5, let word := fun a => num b (stored b a) 4
+    let buckets := t+16+8*word (t+8)
+    let hash := fun i => buckets+4*word t+4*(i-word (t+4))
+    0 < word t ∧ 0 < word (t+8) ∧ Present b t (16+8*word (t+8)+4*word t) ∧ ∀ k < word t, let first := word (buckets+4*k)
+      first = 0 ∨ word (t+4) ≤ first ∧ ∃ last ≥ first, word (hash last) % 2 = 1 ∧ Present b (hash first) (4*(last-first+1))
+  /-- DT_HASH: following the rows from any bucket leads to row 0. -/
+  sysv : ∀ t ∈ tag b 4, let word := fun i => num b (stored b (t+4*i)) 4
+    let next := fun i => word (2+word 0+i)
+    0 < word 0 ∧ Present b t (4*(2+word 0+word 1)) ∧ (∀ i < word 0+word 1, word (2+i) < word 1) ∧ ∀ k < word 0, ∃ n, Nat.repeat next n (word (2+k)) = 0
+
 /-- The entries make sense: each is of a kind that the loader knows, and changes bytes of its own that can be written. -/
 structure Orders : Prop where
   known : ∀ e ∈ entries b, [8,37].contains e.kind ∧ e.symbol = 0 ∨ [16,17,18,36].contains e.kind ∨ [1,5,6,7,33].contains e.kind ∧ e.symbol ≠ 0
+  /-- An entry without a name has the number of the first row, and glibc looks there if it has to find something. -/
+  unnamed : ∀ e ∈ entries b, e.symbol = 0 → (nameRow b 0).bind = 0
   /-- glibc ignores the addend of these, as the specification says, and musl adds it. -/
   plain : ∀ e ∈ entries b, [5,6,7,16].contains e.kind → e.addend = 0
   apart : (entries b).Pairwise fun e f => e.site+e.width b ≤ f.site ∨ f.site+f.width b ≤ e.site
@@ -295,10 +313,11 @@ structure Orders : Prop where
   sizes : (∀ t ∈ [(9,24),(11,24),(20,7),(37,8)], ∀ v ∈ tag b t.1, v = t.2) ∧ ((tag b 23).isSome = true → (tag b 20).isSome = true)
   understood : ∀ t ∈ tags b, t.1 ∈ knownTags
   /-- The tables of entries and names are in memory: DT_RELA, DT_JMPREL, DT_RELR and DT_STRTAB, each with its size. -/
-  inside : ∀ t ∈ [(7,8),(23,2),(36,35),(5,10)], ∀ a ∈ tag b t.1, ∃ n ∈ tag b t.2, n = 0 ∨ ∃ h ∈ loads b, h.address ≤ a ∧ a+n ≤ h.address+h.stored
-  /-- What a program header names is in memory at its address: the dynamic section, notes and more. The size of notes (PT_NOTE and PT_GNU_PROPERTY)
+  inside : ∀ t ∈ [(7,8),(23,2),(36,35),(5,10)], ∀ a ∈ tag b t.1, ∃ n ∈ tag b t.2, Present b a n
+  searchable : Searchable b
+  /-- What a program header names is in memory at its address: the dynamic section, notes, the first values of thread-local variables and more. The size of notes (PT_NOTE and PT_GNU_PROPERTY)
   is that in memory. -/
-  headers : ∀ h ∈ headers b, (h.kind = 4 ∨ h.kind = 0x6474e553 → h.size = h.stored) ∧ (h.stored = 0 ∨ ∃ g ∈ loads b, g.address ≤ h.address ∧ h.address+h.stored ≤ g.address+g.stored ∧ h.offset+g.address = g.offset+h.address)
+  headers : ∀ h ∈ headers b, h.stored ≤ h.size ∧ (h.kind = 4 ∨ h.kind = 0x6474e553 → h.size = h.stored) ∧ (h.stored = 0 ∨ ∃ g ∈ loads b, g.address ≤ h.address ∧ h.address+h.stored ≤ g.address+g.stored ∧ h.offset+g.address = g.offset+h.address)
   /-- Only the names of libraries can repeat. -/
   directory : (((tags b).map (·.1)).filter (· != 1)).Nodup
 
