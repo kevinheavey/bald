@@ -3,6 +3,7 @@ pub mod arm;
 use anyhow::{Context, Result, anyhow, bail};
 use bald_macho_name_map::NameMap;
 use bald_parallel_write::image::ImageMut;
+use std::cell::Cell;
 
 use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
@@ -164,6 +165,15 @@ impl<'a> RelocContext<'a> {
     }
 }
 
+/// What the section's last relocation to a symbol found: an address is
+/// mostly made by two instructions in a row, each with a relocation.
+#[derive(Default)]
+struct Last {
+    symbol: Cell<Option<SymbolId>>,
+    import: Cell<Option<NameId>>,
+    address: Cell<Option<u64>>,
+}
+
 /// A relocation, and the tables that say what it names.
 struct Site<'a, 'c> {
     context: &'c RelocContext<'a>,
@@ -172,14 +182,19 @@ struct Site<'a, 'c> {
     symbol: Option<SymbolId>,
     /// The name dyld looks up.
     import: Option<NameId>,
+    last: &'c Last,
 }
 
 impl<'a, 'c> Site<'a, 'c> {
     #[inline]
-    fn new(context: &'c RelocContext<'a>, object: ObjectId, reloc: RelocationInfo) -> Self {
+    fn new(context: &'c RelocContext<'a>, object: ObjectId, reloc: RelocationInfo, last: &'c Last) -> Self {
         let symbol = reloc.is_extern().then(|| SymbolId::from_raw(reloc.symbolnum()));
-        let import = symbol.and_then(|symbol| context.import_name(object, symbol));
-        Self { context, object, reloc, symbol, import }
+        if symbol.is_none() || last.symbol.get() != symbol {
+            last.symbol.set(symbol);
+            last.import.set(symbol.and_then(|symbol| context.import_name(object, symbol)));
+            last.address.set(None);
+        }
+        Self { context, object, reloc, symbol, import: last.import.get(), last }
     }
 
     /// The relocation in a section at these addresses in the output and in
@@ -239,7 +254,13 @@ impl Names for Site<'_, '_> {
     }
     #[inline]
     fn address(&self) -> Result<u64> {
-        reloc_target(&self.context.target_context(), self.object, self.reloc)
+        if let Some(address) = self.last.address.get() {
+            return Ok(address);
+        }
+        let address = reloc_target(&self.context.target_context(), self.object, self.reloc)?;
+        // A section's address is this relocation's alone (see `new`).
+        self.last.address.set(Some(address));
+        Ok(address)
     }
     #[inline]
     fn apart(&self, addend: i64) -> Option<u64> {
@@ -274,7 +295,8 @@ fn apply_difference(
     let subtrahend = obj.symbols.get(from.symbolnum() as usize).filter(|_| from.is_extern());
     let behind = subtrahend.map_or(0, |symbol| place - i128::from(symbol.n_value));
     let behind = if (0..i128::from(sec.size)).contains(&behind) { behind } else { 0 };
-    let (len, names) = (out.len(), Site::new(context, oi, to));
+    let last = Last::default();
+    let (len, names) = (out.len(), Site::new(context, oi, to, &last));
     difference::store(out, from.r_address as usize, from.field_width(), ends, explicit, behind, &names)
         .or_else(|failure| refusal(failure, context, (oi, si), from, 0, len))
 }
@@ -352,6 +374,7 @@ pub fn apply_relocs_arm64(
     let sec = &obj.sections[si.index()];
     let out_addr = out_secs[pl.out_sec.index()].addr + pl.offset;
     let out_len = out.len();
+    let last = Last::default();
 
     // Process in FILE order: a pair's pseudo-entry (ADDEND, SUBTRACTOR)
     // precedes its partner in array order, not by address. An
@@ -366,9 +389,6 @@ pub fn apply_relocs_arm64(
             Pairing::Minuend => continue,
         };
 
-        if r.is_extern() && is_dtrace_reference(obj, r) && dtrace::<true>(out, r.r_address as usize, obj, r)? {
-            continue;
-        }
         // ARM64_RELOC_SUBTRACTOR is a pair: (SUBTRACTOR from, UNSIGNED to).
         if let Some(minuend) = minuend {
             let r2 = minuend.context("ARM64_RELOC_SUBTRACTOR without its paired relocation")?;
@@ -377,13 +397,16 @@ pub fn apply_relocs_arm64(
         }
 
         got_extern(Arch::Arm64, obj, sec, r)?;
-        let names = Site::new(context, oi, r);
+        let names = Site::new(context, oi, r, &last);
         let fixup = names.fixup(out_addr, sec.addr, pending_addend);
         let atom = bald_macho_ids::AtomId::new(oi, si);
         let route =
             |target| bald_macho_thunks::route(image, out_secs, context.thunks, (atom, idx), fixup.place, target);
-        arm64::apply(out, fixup, &names, route)
-            .or_else(|failure| refusal(failure, context, (oi, si), r, fixup.place, out_len))?;
+        if let Err(failure) = arm64::apply(out, fixup, &names, route)
+            && !dtrace::<true>(out, fixup.at, obj, r)?
+        {
+            refusal(failure, context, (oi, si), r, fixup.place, out_len)?;
+        }
     }
     Ok(())
 }
@@ -402,6 +425,7 @@ pub fn apply_relocs_x86_64(
     let sec = &obj.sections[si.index()];
     let out_addr = out_secs[pl.out_sec.index()].addr + pl.offset;
     let out_len = out.len();
+    let last = Last::default();
     // File order, for the pairing reason documented in apply_relocs_arm64.
     for paired in paired_relocations(&sec.relocs, obj.cputype) {
         let r = paired.reloc;
@@ -413,9 +437,6 @@ pub fn apply_relocs_x86_64(
             Pairing::Minuend => continue,
         };
 
-        if r.is_extern() && is_dtrace_reference(obj, r) && dtrace::<false>(out, field, obj, r)? {
-            continue;
-        }
         // SUBTRACTOR pair (SUBTRACTOR from, then UNSIGNED to): to - from.
         if let Some(minuend) = minuend {
             let r2 = minuend.context("X86_64_RELOC_SUBTRACTOR without its paired relocation")?;
@@ -424,27 +445,29 @@ pub fn apply_relocs_x86_64(
         }
 
         got_extern(Arch::X86_64, obj, sec, r)?;
-        let names = Site::new(context, oi, r);
+        let names = Site::new(context, oi, r, &last);
         let fixup = names.fixup(out_addr, sec.addr, 0);
-        x86_64::apply(out, fixup, &names)
-            .or_else(|failure| refusal(failure, context, (oi, si), r, fixup.place, out_len))?;
+        if let Err(failure) = x86_64::apply(out, fixup, &names)
+            && !dtrace::<false>(out, field, obj, r)?
+        {
+            refusal(failure, context, (oi, si), r, fixup.place, out_len)?;
+        }
     }
     Ok(())
 }
 
-/// DTrace probe sites call undefined `___dtrace_` symbols. Testing the
-/// symbol type first keeps the name out of ordinary relocations' way.
-#[inline]
-fn is_dtrace_reference(object: &MachoObject<'_>, r: RelocationInfo) -> bool {
-    let symbol = &object.symbols[r.symbolnum() as usize];
-    !(symbol.is_defined_sect() || symbol.is_absolute()) && object.sym_name(symbol).starts_with(b"___dtrace_")
-}
-
+/// Write what a DTrace probe site holds in place of its call. It calls an
+/// undefined `___dtrace_` symbol, which is neither imported nor defined, so
+/// only a relocation that failed can be one. Says whether this one was.
 #[cold]
 #[inline(never)]
 fn dtrace<const ARM: bool>(out: &mut [u8], field: usize, object: &MachoObject<'_>, r: RelocationInfo) -> Result<bool> {
-    let name = object.sym_name(&object.symbols[r.symbolnum() as usize]);
-    if !name.starts_with(b"___dtrace_") {
+    if !r.is_extern() {
+        return Ok(false);
+    }
+    let symbol = &object.symbols[r.symbolnum() as usize];
+    let name = object.sym_name(symbol);
+    if symbol.is_defined_sect() || symbol.is_absolute() || !name.starts_with(b"___dtrace_") {
         return Ok(false);
     }
     let enabled = name.starts_with(b"___dtrace_isenabled$");
