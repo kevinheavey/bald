@@ -277,7 +277,8 @@ From 2^21 questions on, one for each name and library, Bald builds an index of a
 [IndexedSearch](../verification/aeneas/IndexedSearch.lean)), however the work is split among threads: each name leads to the first library that has it (`new_ok` in
 [IndexedNames](../verification/aeneas/IndexedNames.lean)). For this, a walk over the keys of a library has to meet the names in its list. That is proved for each library as the parser returns it (`listed_walks`). If a name has two
 definitions, Bald walks a `HashMap` there, and the proof assumes of Rust's standard library that such a walk meets each entry once, in some order (`EachEntry` in
-[DsoListedKeys](../verification/aeneas/DsoListedKeys.lean)). It also assumes that `distinct` returns, which tells whether there is such a name. Its answer doesn't matter: the names are the same either way.
+[DsoListedKeys](../verification/aeneas/DsoListedKeys.lean)). `Lookup::distinct` tells whether there is such a name. It returns for each library that the parser
+accepts ([DsoDistinct](../verification/aeneas/DsoDistinct.lean)), and the names are the same whichever answer it gives.
 The Rust test [index.rs](../crates/bald-dso-first-definition/tests/index.rs) compares the search with and without the index for such libraries.
 
 After `--as-needed`, the import goes to the first library that is left and has the name, in the order in which those libraries are loaded, also if a group loads them in another order than the one in which
