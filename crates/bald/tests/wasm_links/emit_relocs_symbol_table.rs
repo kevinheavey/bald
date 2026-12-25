@@ -1,5 +1,7 @@
 use crate::support::{link_both, section_ranges, symbol_labels, wasm_compile_o2, wasm_setup};
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_wasm_reader::name;
+use std::process::Command;
 
 /// The payload of the custom section called `custom`.
 fn custom_section(module: &[u8], custom: &str) -> Vec<u8> {
@@ -227,7 +229,8 @@ fn emit_relocs_shared_memory_still_zero_fills_bss() {
 
 /// wasm-ld 23 lists its indirect function table as visible under
 /// `--export-table`, but as hidden when only `--export-all` or `--export`
-/// exports it.
+/// exports it, whether or not an input has a symbol for the table: Clang 18's
+/// objects have none, newer ones do.
 #[test]
 fn emit_relocs_export_table_makes_the_table_symbol_visible() {
     let Some(temp) = wasm_setup() else { return };
@@ -238,16 +241,30 @@ fn emit_relocs_export_table_makes_the_table_symbol_visible() {
         "int one(void) { return 1; }\nint (*volatile fp)(void) = one;\nint run(void) { return fp(); }\n",
         &[],
     );
+    let source = write_fixture(
+        dir.join("named.s"),
+        ".tabletype __indirect_function_table, funcref\n.globl run\n.section .text.run,\"\",@\nrun:\n\
+         .functype run () -> (i32)\ni32.const 0\ncall_indirect __indirect_function_table, () -> (i32)\nend_function\n",
+    );
+    let named = dir.join("named.o");
+    Command::new("clang")
+        .args(["--target=wasm32-unknown-unknown", "-mreference-types", "-c"])
+        .input_output(&source, &named)
+        .checked_output();
+    let symbols = linking_symbols(&std::fs::read(&named).unwrap());
+    assert!(symbols.iter().any(|s| s.starts_with("5 ")), "the input names no table: {symbols:?}");
     for (option, flags) in [
         ("--export-table", "5 0x0 __indirect_function_table"),
         ("--export-all", "5 0x4 __indirect_function_table"),
         ("--export=__indirect_function_table", "5 0x4 __indirect_function_table"),
     ] {
-        let (reference, bald) =
-            link_both(dir, &["--emit-relocs", "--no-entry", "--export=run", option], std::slice::from_ref(&lib));
-        let expected = linking_symbols(&reference);
-        assert!(expected.iter().any(|s| s == flags), "{option}: {expected:?}");
-        assert_eq!(linking_symbols(&bald), expected, "{option}");
+        for input in [&lib, &named] {
+            let args = ["--emit-relocs", "--no-entry", "--export=run", option];
+            let (reference, bald) = link_both(dir, &args, std::slice::from_ref(input));
+            let expected = linking_symbols(&reference);
+            assert!(expected.iter().any(|s| s == flags), "{option} {input:?}: {expected:?}");
+            assert_eq!(linking_symbols(&bald), expected, "{option} {input:?}");
+        }
     }
 }
 
