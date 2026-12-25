@@ -101,8 +101,10 @@ struct Header<'link> {
 }
 
 /// The output name of a merge input. `mbind` says that it is a GNU MBIND section.
+/// Inputs that share a fragment table must agree on it, since the table's
+/// offsets are in one output section.
 #[inline(always)]
-fn name_of<'link>(
+pub fn name_of<'link>(
     storage: &'link LinkStorage,
     obj: FileRef<'link>,
     index: usize,
