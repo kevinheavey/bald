@@ -506,7 +506,7 @@ structure ReadRow (b : ByteArray) (v : View) (s : View.Symbol) (n : NameRow) (w 
 theorem linked_symbol {moves : Bool} (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) {i : Nat} {s : View.Symbol} (at_ : v.symbol b i = some s) :
     ((tag b 0x6ffffff0).isSome = true → ∃ w, ReadRow b v s (nameRow b i) w) ∧
     (tag b 0x6ffffff0 = none → s.name = (nameRow b i).name ∧ (s.defined = true ↔ (nameRow b i).place ≠ 0) ∧ s.value = (nameRow b i).value ∧ (nameRow b i).number = 1 ∧
-      (nameRow b i).hidden = false ∧ s.version = v.versions.lookup 0) := by
+      (nameRow b i).hidden = false ∧ s.version = v.versions.lookup 0 ∧ s.tag = (v.own.lookup 0).map (·,false)) := by
   have r := (view_steps ok).1
   unfold View.symbol at at_
   simp only [r.machine,linked_tag ok,Option.bind_eq_bind,Option.bind_eq_some_iff] at at_
@@ -537,7 +537,7 @@ theorem linked_symbol {moves : Bool} (k : Mappable moves b) (ok : View.read b .x
   · intro none_
     simp only [none_,Option.pure_def,Option.bind_some,Option.some.injEq] at at_
     subst at_
-    refine ⟨same.1.symm,by simp [same.2.1],same.2.2.symm,?_,?_,rfl⟩
+    refine ⟨same.1.symm,by simp [same.2.1],same.2.2.symm,?_,?_,rfl,rfl⟩
     · unfold nameRow; simp [none_]
     · unfold nameRow; simp [none_]
 
