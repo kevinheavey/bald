@@ -524,10 +524,10 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
   4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. If a relink cache or an archive scan supplies the rows, two things are assumed. `CacheHolds`: the cache returns
   what the parser would compute. It knows a file by its size and by hashes of its symbols and section names, so this cannot hold
-  for two files whose hashes agree by chance. A link without a relink cache does not need this (`CacheHolds.keyless`). `Scanned`: the rows that a member brings from
-  the scan of its archive come from a scan of the same symbols and names with the same keys, and only flags were changed afterwards. That such
-  a scan gives each global [the length and hashes of its name](../verification/aeneas/ArchiveRows.lean) is proved, which gives `ScanHolds`. The code
-  around the loop, `scan_native_symbols` in `bald-input-scan`, is not translated.
+  for two files whose hashes agree by chance. A link without a relink cache does not need this (`CacheHolds.keyless`). `Brought`: the rows that a member brings come from
+  `scan_native_symbols` in `bald-input-scan`, which got the header of a symbol table of the same file, and only flags were changed afterwards. That these rows have
+  [the length and hash of each global's name](../verification/aeneas/NativeScan.lean) is proved (`scan_supplies`), which gives `ScanHolds`. The walk over the headers
+  before it, `scan_member_impl`, and the code that hands the rows to the parser are not translated.
 * `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
   rank and the order of loading that `extract` gives.
 * `complete` allows a file to be malformed. [object_accepts](../verification/aeneas/ObjectParses.lean): in GNU mode, `object_file`

@@ -595,7 +595,7 @@ fn scan_native_symbols<'link>(
 ) -> Result<MemberSymbols<'link>> {
     let name_hash_keys = storage.name_hash().keys();
     let shnum = view.section_count();
-    let mut syms = MemberSymbols::EMPTY;
+    let mut syms = MemberSymbols::none();
     if let Some((symtab_index, sh)) = symtab_section {
         // Construction couples the entry-size, divisibility, first-global,
         // and file-range proofs to the exact records iterated below.
