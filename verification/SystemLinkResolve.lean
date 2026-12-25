@@ -645,6 +645,8 @@ structure Request where
   machine : Machine := .x86
   /-- Names that the command refers to. -/
   roots : List String := []
+  /-- Those that LLD looks for from the start. -/
+  early : List String := []
   source : Option Scripted.Source := none
   /-- Names that --defsym defines. -/
   defined : List String := []
