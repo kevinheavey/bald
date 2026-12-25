@@ -441,7 +441,7 @@ theorem program_numbered {j : LinkReference.Command.Job} {disk : CoreLink.Files}
   obtain ⟨⟨src,o,inputs⟩,opened,ok⟩ := LinkReference.System.snap_ok.mp ok
   have ok := LinkReference.System.lift_ok.mp ok
   obtain ⟨own,_,ok⟩ := CoreLink.bind_ok.mp ok
-  obtain ⟨_,opened⟩ := LinkReference.System.opened_inputs opened
+  obtain ⟨_,_,opened⟩ := LinkReference.System.opened_inputs opened
   have placed : ∀ g ∈ inputs.flatMap Input.objects, Placed g.sections := fun g hg => by
     rcases opened g hg with ⟨name,hide,b,_,read⟩ | ⟨_,_,added⟩
     case inr => exact package_placed added

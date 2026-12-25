@@ -161,14 +161,14 @@ variable (c : Checked base xs s)
 
 /-- Each name that the loader looks up, in our file or in the other linker's, is one that a relocation on the disk asks for,
 or that of an exported indirect function. -/
-theorem asked : ∃ o, ∀ {v b}, (v,b) = (c.programs.first.view,c.ours) ∨ (v,b) = (c.programs.second.view,s.bytes) →
+theorem asked : ∃ read, Reads c.state.job.separate read ∧ ∀ {v b}, (v,b) = (c.programs.first.view,c.ours) ∨ (v,b) = (c.programs.second.view,s.bytes) →
     ∀ e ∈ v.entries, e.row ≠ 0 → ∃ a, SystemLink.Compare.Requests c.made.image v b e.row a ∧ c.made.image.plan.Cause a ∧
       ∀ {i r rule k}, c.made.image.plan.Uses i r rule k → ∃ q : SystemLink.Reloc, q.Moved r ∧
-        Nonempty (Relocation (disk base xs Pair.ours) ⟨c.state.job.separate.finish,o⟩ q) := by
+        Nonempty (Relocation (disk base xs Pair.ours) read q) := by
   obtain ⟨_,planned⟩ := link_planned c.planned
-  obtain ⟨traced,o,found⟩ := uses_disk planned rfl c.dynamic.1 c.dynamic.2.1 c.dynamic.2.2
+  obtain ⟨traced,o,reads,found⟩ := uses_disk planned rfl c.dynamic.1 c.dynamic.2.1 c.dynamic.2.2
   obtain ⟨left,right⟩ := c.programs.asked traced
-  refine ⟨o,fun {v b} which e mem named => ?_⟩
+  refine ⟨o,reads,fun {v b} which e mem named => ?_⟩
   rcases which with eq | eq <;> cases eq
   · obtain ⟨a,cause,asks⟩ := left e mem named
     exact ⟨a,asks,cause,found⟩
