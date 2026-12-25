@@ -99,3 +99,48 @@ fn lld_patch_unbinds_a_weak_reference_when_a_lazy_object_is_no_longer_loaded() {
         "the patched program keeps the lazy object a full link no longer loads\n{stats}"
     );
 }
+
+/// A function is folded into a like one of an object that a patch then lays out again. The next edit moves another
+/// function, whose address the folded code takes. A pointer to it there and one in a table have to stay equal.
+#[test]
+fn a_function_that_another_was_folded_into_follows_a_moved_one() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let taken = "int moved(int);\nextern int (*const volatile table[])(int);\n";
+    let like =
+        |name: &str| format!("int {name}(int x) {{ int (*volatile p)(int) = moved; return (p == table[0]) + x; }}\n");
+    let main = "#include <stdio.h>\nint grow(void) { return 1; }\nint first(int), second(int), extra(void), moved(int);\n\
+        int main(void) { printf(\"%d %d %d %d\\n\", first(0), second(0), extra(), moved(1)); return 0; }\n";
+    let edited = |extra: &str| format!("{taken}{}int extra(void) {{ return {extra}; }}\n", like("first"));
+    let moved = |more: &str| {
+        format!("int grow(void);\nint moved(int x) {{ if (x > 100) x += grow(); {more} return x + 1; }}\n")
+    };
+    let (longer, grown) = ("moved(5) * moved(3) + moved(7) * 3", "x += grow(); x *= grow(); x -= grow();".repeat(6));
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        for (position, output) in [("-fno-pie", "-no-pie"), ("-fPIE", "-pie")] {
+            let temp = scratch(&["ld", "ld.bfd"]);
+            let dir = temp.path();
+            let compile = |name: &str, text: &str| {
+                std::fs::write(dir.join(name), text).unwrap();
+                checked(dir, "gcc", "0", &["-O1", position, "-ffunction-sections", "-fdata-sections", "-c", name]);
+            };
+            compile("main.c", main);
+            compile("twin.c", &format!("{taken}{}", like("second")));
+            compile("table.c", "int moved(int);\nint (*const volatile table[])(int) = { moved };\n");
+            let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+            let link = |out: &str, cache: &str, extra: &str| {
+                let inputs = ["main.o", "edited.o", "twin.o", "table.o", "moved.o", "-o", out, extra];
+                checked(dir, "gcc", cache, &[&[&path, linker, output, "-Wl,--icf=all"][..], &inputs].concat())
+            };
+            for (extra, more, printed) in
+                [("1", "", "1 1 1 2\n"), (longer, "", "1 1 48 2\n"), (longer, &*grown, "1 1 48 2\n")]
+            {
+                compile("edited.c", &edited(extra));
+                compile("moved.c", &moved(more));
+                let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+                link("fresh", "0", "-Wl,--no-fork");
+                assert_eq!(stdout_of(&dir.join("fresh")), printed, "the fresh link");
+                assert_eq!(stdout_of(&dir.join("prog")), printed, "{linker} {output}\n{stats}");
+            }
+        }
+    }
+}

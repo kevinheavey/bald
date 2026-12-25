@@ -419,12 +419,17 @@ impl Search<'_, '_, '_> {
                     let place = |section: usize| {
                         let placed = record.placed.iter().find(|(index, _)| *index as usize == section);
                         let Some(&(_, address)) = placed else { return Ok(None) };
-                        // One it does not have, another object's copy being
-                        // the image's, is not where this says.
-                        if !record.ranges.iter().any(|&(start, size, _)| start <= address && address - start < size) {
+                        let offset = image.elf.offset_of(address).ok_or(Miss::Unreadable)?;
+                        // One it does not have, another object's copy being the image's, is not where this says. One that
+                        // others were folded into is there, though its record leaves it to them.
+                        let folded = |folds: &bald_elf_replace_folds::Folds| {
+                            folds.holds(offset, object.elf.sections[section].size)
+                        };
+                        if !record.ranges.iter().any(|&(start, size, _)| start <= address && address - start < size)
+                            && !image.folds.as_deref().is_some_and(folded)
+                        {
                             return Ok(None);
                         }
-                        let offset = image.elf.offset_of(address).ok_or(Miss::Unreadable)?;
                         Ok(Some((offset, object.elf.sections[section].size, Vec::new())))
                     };
                     self.object(par, &object, &place, &mut found)?;
