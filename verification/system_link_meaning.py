@@ -916,6 +916,34 @@ def spared(checker, folder):
         not ask(folder/"whole", "--", "--gc-sections", *args).startswith("means")
 
 
+def shown(linkers, checker, folder):
+    """Rows of exported names. A constant in a section that linkers divide is right, although the loader may bind its name to another file. The row of an
+    indirect function must not say that its address stays when the file moves."""
+    folder.mkdir()
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    constant = '.globl k,get\n.type k,@object\n.type get,@function\n.size k,8\nget: mov k@GOTPCREL(%rip),%rax\nret\n.section .rodata.cst8,"aM",@progbits,8\n.balign 8\nk: .quad 5\n.quad 6\n'
+    choice = ".globl f\n.type f,@gnu_indirect_function\nf: lea own(%rip),%rax\nret\nown: ret\n"
+    wrong = []
+    for name, letter, text, options in (("constant", "k", constant, []), ("choice", "f", choice, ["-Bsymbolic"])):
+        run("as", "-o", folder/f"{name}.o", source=text+note)
+        args = ["-shared", *options, folder/f"{name}.o"]
+        for who, linker in linkers.items():
+            good, bad = folder/f"{name}-{who}", folder/f"{name}-{who}-bad"
+            run(*linker, *args, "-o", good)
+            symbols = subprocess.run(["readelf", "--dyn-syms", "-W", good], text=True, capture_output=True, check=True).stdout
+            row = int(re.search(rf"^ *(\d+): .* {letter}$", symbols, re.M)[1])
+            sections = subprocess.run(["readelf", "-SW", good], text=True, capture_output=True, check=True).stdout
+            data = bytearray(good.read_bytes())
+            at = int(re.search(r" \.dynsym +\w+ +\w+ (\w+)", sections)[1], 16)+24*row+6
+            data[at:at+2] = b"\xf1\xff"
+            bad.write_bytes(data)
+            p = subprocess.run([checker, "--copies", good, good, bad, "--", *(["--flavor", "ld.lld"] if who.startswith("lld") else []), *args], text=True, capture_output=True)
+            answers = p.stdout.splitlines()
+            if len(answers) != 2 or not answers[0].startswith("means") or not answers[1].endswith(": exports"):
+                wrong.append((who, name, p.stdout+p.stderr))
+    return wrong
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("checker", type=Path, help="the compiled SystemLinkMeaningMain")
@@ -946,6 +974,8 @@ def main():
         require(not wrong, f"requests that a loader refuses: {wrong}")
         wrong = limits(linkers, checker, Path(root)/"limits")
         require(not wrong, f"limits of the image: {wrong}")
+        wrong = shown(linkers, checker, Path(root)/"shown")
+        require(not wrong, f"rows of exported names: {wrong}")
     require(not bad, f"{bad} problems")
 
 

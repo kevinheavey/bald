@@ -61,7 +61,7 @@ def Leads (c : Case) (k : Key) (r : NameRow) : Prop := match c.place k with
     let d := c.link.source.files[g]!.sections[n]!
     if c.indirect k = true ∧ r.kind = 10 then c.home (g,n) off = some r.value
     else if d.tls = true then ∃ t ∈ c.view.template, c.home (g,n) off = some (t.1+r.value)
-    else if Case.mergeable d = true ∨ c.indirect k = true then c.stands k r.value 0 true = true
+    else if Case.mergeable d = true ∨ c.indirect k = true then c.exposes k r.value = true
     else c.home (g,n) off = some r.value
   | .absolute n => r.value = n
   | .layout _ => c.places.edge[c.label k]? = some r.value
@@ -82,7 +82,7 @@ structure Exported (c : Case) (k : Key) (r : NameRow) : Prop where
   visibility : r.visibility = c.plan.visibility k % 4
   place : r.place ≠ 0
   /-- Where the file moves, exactly the rows for plain numbers say SHN_ABS. -/
-  moving : c.view.kind ≠ 2 → r.kind ≠ 6 → c.indirect k = false → (r.place = 0xfff1 ↔ ∃ n, c.place k = .absolute n)
+  moving : c.view.kind ≠ 2 → r.kind ≠ 6 → (r.place = 0xfff1 ↔ ∃ n, c.place k = .absolute n)
   kind : r.kind = (defined c k).2.2.1 ∨ c.indirect k = true ∧ (r.kind = 2 ∨ r.kind = 10) ∨ Lent c k r
   size : c.indirect k = true ∨ r.size = (defined c k).2.2.2 ∨ Lent c k r
   leads : Leads c k r
@@ -107,7 +107,32 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
       simp only [at_,attributes,Option.bind_eq_bind,Option.bind_some] at ok
       have ok := getD_true ok
       simp only [Option.bind_eq_some_iff,guard_some,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at ok
-      obtain ⟨_,⟨⟨some_,name⟩,tag_⟩,_,index,_,⟨bind,visible⟩,ok⟩ := ok
+      obtain ⟨_,⟨⟨some_,name⟩,tag_⟩,_,index,_,⟨bind,visible⟩,z,⟨t6,tag6,read⟩,_,abs,ok⟩ := ok
+      have moving : c.view.kind ≠ 2 → (nameRow c.bytes row).kind ≠ 6 → ((nameRow c.bytes row).place = 0xfff1 ↔ ∃ n, c.place k = .absolute n) := by
+        intro kind six
+        obtain ⟨p,near,rfl⟩ := Option.map_eq_some_iff.mp read
+        have at_row : ∃ p, Mapping.mapRange c.view.segments c.bytes.size (t6+24*row) 24 = some p := by
+          unfold View.symbol at at_
+          simp only [(linked_reads h.read).machine,Option.bind_eq_bind,Option.bind_eq_some_iff] at at_
+          obtain ⟨t,tagged,p,off,_⟩ := at_
+          rw [tag6] at tagged; cases tagged
+          exact ⟨p,off⟩
+        obtain ⟨q,at_row⟩ := at_row
+        rw [linked_place h.mappable h.read (by rw [← linked_tag h.read]; exact tag6) at_row near]
+        rw [num_eq] at abs
+        rcases abs with (abs | abs) | abs
+        · exact absurd abs kind
+        · exact absurd (b2.trans abs) six
+        · constructor
+          · intro same
+            rw [same,beq_self_eq_true] at abs
+            generalize c.place k = there at abs ⊢
+            split at abs
+            · exact ⟨_,rfl⟩
+            · cases abs
+          · rintro ⟨n,same⟩
+            rw [same] at abs
+            simpa using abs.symm
       refine ⟨?_,s,rfl,tag_,index.imp id fun all t mem => ?_⟩
       rotate_left
       · rw [← linked_tag h.read] at mem
@@ -118,7 +143,7 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
         split at ok
         · rename_i g n off inside
           have home : c.home (g,n) off = some s.value := by simpa using ok
-          refine ⟨row_.1.trans name,b1.trans bind,b3.trans visible,row_.2.1.mp some_,fun _ _ no => absurd own.1 (by simp [no]),
+          refine ⟨row_.1.trans name,b1.trans bind,b3.trans visible,row_.2.1.mp some_,moving,
             .inr (.inl ⟨own.1,.inr (b2.trans own.2)⟩),.inl own.1,?_⟩
           unfold Leads
           rw [inside]
@@ -128,7 +153,7 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
         · simp at ok
       · rename_i other_
         simp only [Option.bind_eq_some_iff,guard_some] at ok
-        obtain ⟨_,shape,z,⟨t6,tag6,read⟩,_,abs,ok⟩ := ok
+        obtain ⟨_,shape,ok⟩ := ok
         have shape : Lent c k (nameRow c.bytes row) ∨ (size = (defined c k).2.2.2 ∨ c.indirect k = true ∧ size = 0) ∧
             (info % 16 = (defined c k).2.2.1 ∨ c.indirect k = true ∧ info % 16 = 2) := by
           refine shape.imp (fun lent => ?_) id
@@ -141,31 +166,7 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
             simp only [Bool.and_eq_true,beq_iff_eq] at rest
             exact ⟨l,ml,y,my,rest.1.1.1,rest.1.1.2,rest.1.2.trans b2.symm,rest.2.trans b4.symm⟩
         have not_ : ¬ (c.indirect k = true ∧ (nameRow c.bytes row).kind = 10) := by rw [b2]; exact other_
-        refine ⟨row_.1.trans name,b1.trans bind,b3.trans visible,row_.2.1.mp some_,?_,?_,?_,?_⟩
-        · intro kind six _
-          obtain ⟨p,near,rfl⟩ := Option.map_eq_some_iff.mp read
-          have at_row : ∃ p, Mapping.mapRange c.view.segments c.bytes.size (t6+24*row) 24 = some p := by
-            unfold View.symbol at at_
-            simp only [(linked_reads h.read).machine,Option.bind_eq_bind,Option.bind_eq_some_iff] at at_
-            obtain ⟨t,tagged,p,off,_⟩ := at_
-            rw [tag6] at tagged; cases tagged
-            exact ⟨p,off⟩
-          obtain ⟨q,at_row⟩ := at_row
-          rw [linked_place h.mappable h.read (by rw [← linked_tag h.read]; exact tag6) at_row near]
-          rw [num_eq] at abs
-          rcases abs with (abs | abs) | abs
-          · exact absurd abs kind
-          · exact absurd (b2.trans abs) six
-          · constructor
-            · intro same
-              rw [same,beq_self_eq_true] at abs
-              generalize c.place k = there at abs ⊢
-              split at abs
-              · exact ⟨_,rfl⟩
-              · cases abs
-            · rintro ⟨n,same⟩
-              rw [same] at abs
-              simpa using abs.symm
+        refine ⟨row_.1.trans name,b1.trans bind,b3.trans visible,row_.2.1.mp some_,moving,?_,?_,?_⟩
         · rcases shape with lent | ⟨_,sort | ⟨own,two⟩⟩
           · exact .inr (.inr lent)
           · exact .inl (b2.trans sort)
