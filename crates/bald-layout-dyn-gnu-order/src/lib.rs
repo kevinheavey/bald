@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 #[cfg(test)]
 mod lookup;
+pub mod map;
 pub mod suffixes;
 
 /// The positional tables over `.dynsym`, which index `i` reaches as

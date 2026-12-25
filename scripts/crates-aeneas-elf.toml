@@ -739,7 +739,7 @@ modules = { LoopRounds = [], RequiredNames = ["reports", "provided"] }
 
 [layout-dyn-info]
 roots = ["crate::dynsym::name_symbols", "crate::dynsym::insert_participating"]
-include = ["bald_layout_types::DynsymMap", "bald_layout_types::_::insert", "bald_layout_types::_::make_dense", "bald_layout_types::_::reserve", "bald_layout_types::_::default", "bald_layout_types::_::from", "bald_layout_types::DynStringOffset", "bald_layout_types::_::from_usize_unchecked", "bald_layout_dyn_common::split_symver", "bald_layout_dyn_common::version_marker", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_u32", "bald_input_types::_::clone", "bald_input_types::_::eq"]
+include = ["bald_layout_types::DynsymMap", "bald_layout_types::_::insert", "bald_layout_types::_::make_dense", "bald_layout_types::_::reserve", "bald_layout_types::_::default", "bald_layout_types::_::from", "bald_layout_types::DynStringOffset", "bald_layout_types::_::from_usize_unchecked", "bald_layout_dyn_common::split_symver", "bald_layout_dyn_common::version_marker", "bald_layout_dyn_gnu_order::map::reserve_map", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_u32", "bald_input_types::_::clone", "bald_input_types::_::eq"]
 opaque = ["crate::dynsym::insert_all"]
 labels = true
 arbitrary = true

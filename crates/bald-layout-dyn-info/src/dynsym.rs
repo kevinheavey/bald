@@ -2,6 +2,7 @@ use anyhow::Result;
 use bald_args_elf::HashStyle;
 use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_dyn_common::{dynamic_symbol_hashes, split_symver};
+use bald_layout_dyn_gnu_order::map::reserve_map;
 use bald_layout_types::{CopyRelocation, DynStringOffset, DynamicSymbolHash, DynsymMap, GlobalSet};
 use bald_parallel_write::prefetch_read;
 use bald_resolve_types::{Definition, Global, Resolution};
@@ -189,10 +190,7 @@ fn build_large(
         });
         symbols.hashes = Some(hashes);
     };
-    let first_index = symbols.dynsyms.len() as u32 + 1;
-    for (index, &global) in order.iter().enumerate() {
-        symbols.map.insert(global, DynamicSymbolId::from_u32(first_index + index as u32));
-    }
+    number_rows(&mut symbols.map, &order);
     symbols.dynsyms = order;
     symbols.name_offsets = offsets;
     Ok(())
@@ -272,49 +270,7 @@ fn number_rows(map: &mut DynsymMap, dynsyms: &[GlobalId]) {
     }
 }
 
-/// Dense symbol IDs use four bytes per global instead of a hashed key/value.
-/// Keep sparse global namespaces and tiny tables on their existing path.
-fn reserve_map(map: &mut DynsymMap, entries: usize, globals: usize) {
-    if entries >= 64 && globals <= entries.saturating_mul(2) {
-        map.make_dense(globals);
-    } else {
-        map.reserve(entries);
-    }
-}
-
 type Hashes = Vec<DynamicSymbolHash>;
-
-#[cfg(test)]
-mod tests {
-    use super::reserve_map;
-    use bald_input_types::{DynamicSymbolId, GlobalId};
-    use bald_layout_types::DynsymMap;
-
-    #[test]
-    fn dense_and_sparse_symbol_maps_preserve_ids_holes_and_replacements() {
-        for count in [63, 64, 65] {
-            for globals in [count * 2, count * 2 + 1, count * 16] {
-                let mut indexed = DynsymMap::default();
-                reserve_map(&mut indexed, count, globals);
-                let mut hashed = DynsymMap::default();
-                for index in (0..count).rev().chain([0, count - 1]) {
-                    let global = GlobalId::from_usize_unchecked(index * 2);
-                    let dynamic = DynamicSymbolId::from_u32(index as u32 + 7);
-                    indexed.insert(global, dynamic);
-                    hashed.insert(global, dynamic);
-                }
-                for index in 0..globals {
-                    let global = GlobalId::from_usize_unchecked(index);
-                    assert_eq!(indexed.get(global), hashed.get(global));
-                    if hashed.get(global).is_some() {
-                        assert_eq!(indexed.index(global), hashed.index(global));
-                    }
-                }
-                assert_eq!(matches!(indexed, DynsymMap::Dense(_)), count >= 64 && globals <= count * 2);
-            }
-        }
-    }
-}
 
 #[cfg(all(test, not(kani)))]
 mod lookup;
