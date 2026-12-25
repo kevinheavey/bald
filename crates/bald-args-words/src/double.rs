@@ -199,6 +199,7 @@ fn valued(arg: &str) -> Option<&'static str> {
     Some(match arg {
         "-b" => "--format",
         "-F" => "--filter",
+        "-G" => "--gpsize",
         "-audit" => "--audit",
         "-auxiliary" => "--auxiliary",
         "-compress-debug-sections" => "--compress-debug-sections",
