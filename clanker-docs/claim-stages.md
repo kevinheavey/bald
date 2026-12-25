@@ -544,7 +544,7 @@ proved that Bald's do. It is about the state of
 the parser when it has read the last word. [CommandHanded](../verification/aeneas/CommandHanded.lean) follows it into `LinkArgs`, which the later stages read: `told` reads them as the
 test below does, and `told_agrees` says the same about `told`. [CommandFinish](../verification/aeneas/CommandFinish.lean) proves the last two steps of
 `finish_parse`: the entry point joins the undefined names, and the options for all formats are put together. With `build_elf_args` after them, `finished_agrees` ends at
-the `LinkArgs` that the link gets. It assumes that the steps before these change no option that `told` reads (`Finished`), because they aren't translated. What `--trace`, `--trace-symbol`, `--cref`, `--print-gc-sections`, `--print-memory-usage`, `--error-execstack` and `--error-rwx-segments`
+the `LinkArgs` that the link gets. It assumes that the steps before these change no option that `told` reads (`Finished`, `CommandHanded.Kept`), and that no two `--defsym` define one name, because they aren't translated. What `--trace`, `--trace-symbol`, `--cref`, `--print-gc-sections`, `--print-memory-usage`, `--error-execstack` and `--error-rwx-segments`
 ask for is in `Reported` ([CommandState](../verification/aeneas/CommandState.lean)). It is about the parser's state too, before `settle_reports` puts it into `LinkArgs`. `PatternClaim` is open.
 
 Bald takes 459 option names in GNU mode (measured on 2026-12-25 with GNU ld 2.42, Bald and the Lean linker, one link for each name and value). 265 are covered.
