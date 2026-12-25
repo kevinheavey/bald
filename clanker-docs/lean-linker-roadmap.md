@@ -2507,12 +2507,12 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
   of the first half beside 9,686 for those of the second, but no proofs. It costs a theorem from `Realizes` to `Means`, the check of `Means` in the freestanding stages, and one way to choose files and
   sections in place of two. ROM overlays, scripts and other processors would stay with the first half. [Details](claim-stages.md#freestanding-links).
 
-**An example.** [One link](claim-stages.md#one-link-from-the-command-to-the-file) of two small objects is proved to be one that the claim is about, with a file that meets `Means`. It has no relocations, so many conditions hold there without saying
-much. Bald has no part in it.
+**Two examples.** [One link](claim-stages.md#one-link-from-the-command-to-the-file) of two small objects is proved to be one that the claim is about, with a file that meets `Means`. It has no relocations, so many conditions hold there without saying
+much. [The second](claim-stages.md#a-link-with-a-library) calls a function of a library and has a GOT word and relocations for the loader. Bald has no part in either.
 
 **Next**
-1. A second link with relocations, a call into a library and a GOT word. Only that shows that the conditions about the loader can be met.
-2. That the last stage of the Lean linker succeeds for the first link, and `Faithful` and `Drives` for it.
+1. That the last stage of the Lean linker succeeds for both links, so that they are `Linked`.
+2. `Faithful` and `Drives` for one of them.
 3. Links in LLD mode, with the mode as a parameter of the claim. Only `Hands` leaves them out, and `Means` never reads the mode.
 
 **Done when** each stage has a tested statement, and the join is proved from them.

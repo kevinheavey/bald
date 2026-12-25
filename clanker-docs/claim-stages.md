@@ -122,11 +122,25 @@ A quick look finds many of these: for each "for every layout, rooms or file", tr
 It shows less than it seems to. The objects have no relocations, so there are no words, slots, dynamic relocations, PLT entries or resolvers, and the conditions about them (`written words`, `GOT words`, `startup relocations`, `resolvers`,
 `copied variables`, half of `sections`) hold because there is nothing to check. The link has no library, export, version, constructor, unwind record, property note or thread-local data either, so `exports`, `dynamic symbols`,
 `constructors`, `startup routines`, `startup tables`, `unwinding`, `stack traces` and `processor features` say next to nothing. What it does test is the layout, the entry point, the program headers, RELRO, the hash tables of a file
-without names and the tags. An example with relocations, a call into a library and a GOT word is still missing. Not proved for this link are the last stage of the Lean linker, which adds section names and symbols, and `Faithful` and
+without names and the tags. [The second link](#a-link-with-a-library) has those. Not proved for this link are the last stage of the Lean linker, which adds section names and symbols, and `Faithful` and
 `Drives`.
 
 [SparseFile](../verification/SparseFile.lean) is for such proofs: a file that is mostly padding, as a list of its pieces. Reading is fast from a file that is one number (`SystemExampleNumber`). No other module should import these: they need
 about 8 minutes and up to 4.4 GB.
+
+### A link with a library
+
+`ld -pie --dynamic-linker /ld.so -z now -z noexecstack -o out m.o l.so`. The object calls `f` and reads the address of `v` from the GOT, both from the library, and `.data` has the address of `_start`
+([SystemImportFiles](../verification/SystemImportFiles.lean)). Lean's kernel proves for it:
+
+- `asks` in [SystemImportAsks](../verification/SystemImportAsks.lean): the claim is about this command (`AsksSystem`).
+- `slotted` in [SystemImportSlots](../verification/SystemImportSlots.lean): a PLT entry for `f`, a GOT word for `v` and one word that the loader fills serve all relocations. `all_needed`: with the instructions as they are, none of the three can be left out.
+- `writes` in [SystemImportWrites](../verification/SystemImportWrites.lean): the Lean linker writes exactly this file of 13,440 bytes.
+- `means` in [SystemImportMeans](../verification/SystemImportMeans.lean): the file meets every condition of `Means`.
+
+So the conditions about the loader can be met: relocations of all three kinds (`R_X86_64_RELATIVE`, `GLOB_DAT`, `JUMP_SLOT`), a PLT entry, two requests for symbols of a library, an interpreter, RELRO and binding at the start.
+Still without an example: thread-local data, exports and versions, copied variables, indirect functions, constructors, unwind records, property notes, merged strings, late binding, section collection, archives, programs at a fixed address and shared
+objects. The audit of the Lean linker and its last stage are not proved for this link, and Bald has no part in it.
 
 ### Objects as inputs
 

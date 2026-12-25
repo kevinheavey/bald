@@ -95,8 +95,13 @@ which they passed. It prints two lists, with the commands for each:
    `scripts/check-crates-aeneas.py --compare REV` translates these at both commits and names
    those that differ. It runs no Lean. Three entries took two minutes with nothing compiled yet.
 
-It works with names and runs no compiler. It does not list the Kani harnesses or the programs that
-compare finished links, and a change of the Aeneas pin concerns all proofs.
+Between them it names the modules right in `verification/` that depend on a changed one, with a command
+that compiles them. No catalog lists these: a change of the Lean linker can break its example links.
+
+It works with names and runs no compiler, and names a suite if in doubt. `check-relr-proof.sh --static` and
+`--dynamic` compare what Bald writes, so it names both for nearly every change of an ELF crate. It does not
+list the Kani harnesses or the programs for other formats and machines, and a change of the Aeneas pin
+concerns all proofs.
 
 The control proofs and `verification/Link*Sites.lean` copy the compiled code of some functions, so
 nearly any edit of these breaks `check-aeneas.sh --control` or `check-relr-proof.sh --static`.
