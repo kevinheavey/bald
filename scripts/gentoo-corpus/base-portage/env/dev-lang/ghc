@@ -1,0 +1,6 @@
+# Corpus: GHC 9.0's make build races under GNU make 4.4 at high -j (stage2
+# copies into directories not yet made). Sourced in the ebuild environment, so
+# it overrides the job's MAKEOPTS.
+if [[ ${PV} == 9.0.2 ]]; then
+	MAKEOPTS="-j1"
+fi
