@@ -183,7 +183,12 @@ patch records is compared with the record of a full link of the same inputs. It 
 - `records_current`: a resized section's new relocation records go where the old ones are, and take as many bytes;
 - `no_others`, `no_other_sizes` and `no_other_records`: a plan writes no other hashes, sizes and relocation records.
 
-Not proved yet: that the bytes written by `write_patch_fields` read back as these values.
+The commit then writes these values, and nothing else but the time, size, checksums and names of the input (`fields_written` in [CommitFields](../verification/aeneas/CommitFields.lean)).
+If each value that changed is written to its place, the reader of the cache gives the new tables behind the old header (`patched_record` in
+[RecordPlaces](../verification/aeneas/RecordPlaces.lean)), and the places are those that `hash_field_offsets`, `symbol_size_field_offset` and `relocation_snapshot` give a plan
+(`hash_places`, `symbol_place`, `record_place`). As in stream 92, this leaves out RISC-V.
+
+Not proved yet: the step from the plan's values to these tables, for which the theorems have to be joined, and that a full link of the new inputs records the same.
 
 **Tested** by [patched_link.py](../verification/patched_link.py), in CI with fixed seeds, with random edits of bytes, sizes, relocations, symbols and unwind records in real objects, linked as static, static-PIE,
 PIE, fixed-address, shared and `-r` outputs. On 2026-12-24 about 1,800 patched files in LLD mode and 900 in GNU mode were compared
