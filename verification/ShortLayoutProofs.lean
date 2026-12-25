@@ -10,7 +10,7 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {common : Nat × Nat → Option Name}
+variable {c : Case} {β : Nat} {x : Inputs} {common : Nat × Nat → Option Name}
 
 /-- Both descriptions read the same inputs, and the detailed one gives COMMON storage sections of its own, one for each name. -/
 structure Sources (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) : Prop where
@@ -184,24 +184,24 @@ noncomputable def plainLayout (x : Inputs) (c : Case) (common : Nat × Nat → O
         | none => false
   commons := c.present.filterMap fun p => common (from_ c p.1)
   common := fun n => ((c.present.find? fun p => common (from_ c p.1) == some n).map (·.2)).getD 0
-  names := fun m => (spelled m).bind fun n => (c.places.edge[n]?).filter fun a => !(n == "_DYNAMIC" && a == 0)
+  names := fun m => (spelled m).bind fun n => (c.places.edge[n]?).filter fun a => !c.nowhere n a
   row := fun m => ((spelled m).map fun n => (partsOf c n).map fun p => from_ c p.1).getD []
   first := fun m => ((spelled m).map (startOf c)).getD 0
-  choices := choicesOf c.view
+  choices := listOf c
   stub := fun _ => none
   gap := fun o s => c.block.2-if (x.at_ (o,s)).code then (countOf c (o,s)).getD c.block.2 else c.block.1
   changed := fun _ _ _ => none
 
 /-- An indirect function at `f` has this second address. -/
-def StubOf (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) (f a : Nat) : Prop :=
+def StubOf (c : Case) (f a : Nat) : Prop :=
   (∃ file i g n off, file < c.link.source.files.size ∧ i < c.link.source.files[file]!.symbols.size ∧ c.plan.kind (c.link.key file i) = 10 ∧
     c.place (c.link.key file i) = .inside g n off ∧ c.home (g,n) off = some f ∧ c.places.spot[((g,n),off)]? = some a) ∧
-  (plainLayout x c common).Jumps x (image c).memory a (.chosen f)
+  Called c f a
 
 noncomputable def layoutOf (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) (changed : Nat → Nat → Nat → Option Nat) : Layout :=
   { plainLayout x c common with
     changed := changed
-    stub := fun f => open Classical in if h : ∃ a, StubOf x c common f a then some h.choose else none }
+    stub := fun f => open Classical in if h : ∃ a, StubOf c f a then some h.choose else none }
 
 variable {changed : Nat → Nat → Nat → Option Nat}
 
@@ -330,7 +330,7 @@ theorem common_at (src : Sources x c common) (ok : c.complete = true) (listed : 
     rw [same,at_] at there
     exact (Option.some.inj there).symm
 
-theorem names_at (n : String) : (layoutOf x c common changed).names (ascii n) = (c.places.edge[n]?).filter fun a => !(n == "_DYNAMIC" && a == 0) := by
+theorem names_at (n : String) : (layoutOf x c common changed).names (ascii n) = (c.places.edge[n]?).filter fun a => !c.nowhere n a := by
   show ((spelled (ascii n)).bind _) = _
   rw [spelled_ascii]
   rfl
@@ -338,7 +338,7 @@ theorem names_at (n : String) : (layoutOf x c common changed).names (ascii n) = 
 open Classical in
 theorem stub_at (ok : c.entries = true) {file i g n off f : Nat} (hf : file < c.link.source.files.size) (hi : i < c.link.source.files[file]!.symbols.size)
     (ten : c.plan.kind (c.link.key file i) = 10) (place : c.place (c.link.key file i) = .inside g n off) (home : c.home (g,n) off = some f) :
-    StubAt x (layoutOf x c common changed) c f c.places.spot[((g,n),off)]? := by
+    StubAt (layoutOf x c common changed) c f c.places.spot[((g,n),off)]? := by
   obtain ⟨out,all⟩ := one_each ok
   have listed : ∀ {file i g n off : Nat}, file < c.link.source.files.size → i < c.link.source.files[file]!.symbols.size → c.plan.kind (c.link.key file i) = 10 →
       c.place (c.link.key file i) = .inside g n off → c.home (g,n) off = some f → out[f]? = some c.places.spot[((g,n),off)]? := by
@@ -348,34 +348,42 @@ theorem stub_at (ok : c.entries = true) {file i g n off f : Nat} (hf : file < c.
     rw [ten,place]
     simp [home]
   have mine := listed hf hi ten place home
-  have same : ∀ {a}, StubOf x c common f a → c.places.spot[((g,n),off)]? = some a := by
+  have same : ∀ {a}, StubOf c f a → c.places.spot[((g,n),off)]? = some a := by
     rintro a ⟨⟨_,_,_,_,_,hf,hi,ten,place,home,at_⟩,_⟩
     have := listed hf hi ten place home
     rw [mine,at_] at this
     exact Option.some.inj this
   constructor
   · intro a at_ jumps
-    have there : ∃ a, StubOf x c common f a := ⟨a,⟨_,_,_,_,_,hf,hi,ten,place,home,at_⟩,jumps⟩
-    show (if h : ∃ a, StubOf x c common f a then some h.choose else none) = some a
+    have there : ∃ a, StubOf c f a := ⟨a,⟨_,_,_,_,_,hf,hi,ten,place,home,at_⟩,jumps⟩
+    show (if h : ∃ a, StubOf c f a then some h.choose else none) = some a
     rw [dite_eq_left there]
     have := same there.choose_spec
     rw [at_] at this
     exact this.symm
   · intro none_
-    show (if h : ∃ a, StubOf x c common f a then some h.choose else none) = none
+    show (if h : ∃ a, StubOf c f a then some h.choose else none) = none
     rw [dite_eq_right]
     rintro ⟨a,h⟩
     rw [same h] at none_
     cases none_
 
 open Classical in
-theorem stubs (f : Nat) : ∀ a ∈ (layoutOf x c common changed).stub f, (layoutOf x c common changed).Jumps x (image c).memory a (.chosen f) := by
+theorem stubs (h : Alone c β) (alone : ∀ s, c.foreign s = true → (layoutOf x c common changed).Quiet x s) (f : Nat) :
+    ∀ a ∈ ((layoutOf x c common changed).shift β).stub f, ((layoutOf x c common changed).shift β).Jumps x (running c β).memory a (.chosen f) := by
   intro a mem
-  change (if h : ∃ a, StubOf x c common f a then some h.choose else none) = some a at mem
+  change (if β ≤ f then ((layoutOf x c common changed).stub (f-β)).map (β+·) else none) = some a at mem
   split at mem
-  · rename_i h
-    cases mem
-    exact h.choose_spec.2
+  · rename_i le
+    obtain ⟨b,got,rfl⟩ := Option.map_eq_some_iff.mp mem
+    change (if h : ∃ a, StubOf c (f-β) a then some h.choose else none) = some b at got
+    split at got
+    · rename_i there
+      cases got
+      obtain ⟨k,seen,g,n,off,calls,ten,place,home⟩ := there.choose_spec.2
+      have := (h.leaps calls place home ten alone).2
+      rwa [show β+(f-β) = f by omega] at this
+    · cases got
   · cases mem
 
 theorem mem_keptOf (src : Sources x c common) {q : Nat × Nat} (own : common q = none) {i : Nat} (li : i < c.program.atoms.size) (e : from_ c i = q)
@@ -384,7 +392,7 @@ theorem mem_keptOf (src : Sources x c common) {q : Nat × Nat} (own : common q =
   exact mem_kept.mpr ⟨a,b,d,f,why⟩
 
 /-- The addresses are those of the detailed description. -/
-theorem addressed (src : Sources x c common) (flat : c.flat = true) (ok : c.complete = true) (listed : c.listed = true) (entries : c.entries = true) :
+theorem addressed (src : Sources x c common) (flat : c.flat = true) (ok : c.complete = true) (listed : c.listed = true) (entries : c.entries = true) (bounds : Bounded c) :
     Addressed x (layoutOf x c common changed) c common where
   whole := by
     intro q own merges b at_ i
@@ -434,6 +442,7 @@ theorem addressed (src : Sources x c common) (flat : c.flat = true) (ok : c.comp
     rw [(place_constant merges' (i+1)).2,ite_eq_right (by omega)]
     exact no
   names := names_at
+  bounds := bounds
   merges := by
     intro q own ⟨s,a,at_⟩
     obtain ⟨i,li,e⟩ := entry_atom ok listed at_
