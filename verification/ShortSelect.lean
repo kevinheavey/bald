@@ -360,19 +360,20 @@ def isWeak (asked : List Name) (x : Inputs) (n : Name) : Bool :=
   own == 1 || own == 0 && !needed asked x n && x.any (·.symbols.any fun s => s.name == n && s.bind != 0)
 
 /-- What LLD does at the end for `--wrap f`, if any file or archive has the name `f`: it looks for `__wrap_f`, then for `f` if something has the name
-`__real_f`, but for neither if `f` is weak, and then for `__real_f`. The list has the names `f` for which this happened. -/
-def fetchWrapped (n : Nat) (asked : List Name) : Search × List Name → Name → Search × List Name := fun (s,used) f =>
+`__real_f`, but for neither if `f` is weak, and then for `__real_f`. The list has the names `f` for which this happened, and whether `f` was weak. -/
+def fetchWrapped (n : Nat) (asked : List Name) : Search × List (Name × Bool) → Name → Search × List (Name × Bool) := fun (s,used) f =>
   let has := fun (s : Search) (g : Name) => s.1.any (·.symbols.any fun y => y.name == g && y.bind != 0) ||
     s.2.any (·.1.symbols.any fun y => y.name == g && y.bind != 0 && y.place != 0)
   let real := ascii "__real_" ++ f
   if !has s f then (s,used) else
-  let s := if isWeak asked s.1 f then s else fetch n s [ascii "__wrap_" ++ f]
+  let weak := isWeak asked s.1 f
+  let s := if weak then s else fetch n s [ascii "__wrap_" ++ f]
   let s := if isWeak asked s.1 f || !has s real then s else fetch n s [f]
-  (fetch n s [real],used ++ [f])
+  (fetch n s [real],used ++ [(f,weak)])
 
 /-- The files of a link in the order in which LLD loads them, and the names of `--wrap` that count. It looks for the names of `-u` from the start, and
 for `late` ones at the end. -/
-def selectAhead (asked late wrapped : List Name) (files : Pool) : Inputs × List Name :=
+def selectAhead (asked late wrapped : List Name) (files : Pool) : Inputs × List (Name × Bool) :=
   let n := 1+late.length+3*wrapped.length+(files.map (·.1.symbols.size)).sum
   let s := files.foldl (fun (x,left) m =>
     if m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 && awaited asked x s.name then fetch n (x.push m.1,left) m.1.needs
@@ -395,12 +396,15 @@ def renamed (wrapped : List Name) (n : Name) : Name :=
 def Request.wrap (r : Request) (o : Object) : Object :=
   { o with symbols := o.symbols.map fun s => if s.place != 0 then s else {s with name := renamed r.wrapped s.name} }
 
-/-- LLD gives them to all references. If the file defines the old name, they get an entry of their own behind the others. -/
-def redirect (wrapped : List Name) (o : Object) : Object := if isLibrary o then o else
-  let moves := fun (s : Symbol) => s.bind != 0 && s.place != 0 && renamed wrapped s.name != s.name
+/-- LLD gives them to all references. If the file defines the old name, they get an entry of their own behind the others. A reference to `__wrap_f` is
+weak if `f` was. -/
+def redirect (wrapped : List (Name × Bool)) (o : Object) : Object := if isLibrary o then o else
+  let renamed := renamed (wrapped.map (·.1))
+  let bind := fun (n : Name) (old : Nat) => (wrapped.lookup n).elim old fun weak => if weak then 2 else 1
+  let moves := fun (s : Symbol) => s.bind != 0 && s.place != 0 && renamed s.name != s.name
   { o with
-    symbols := o.symbols.map (fun s => if s.bind == 0 || s.place != 0 then s else {s with name := renamed wrapped s.name}) ++
-      o.symbols.map fun s => if moves s then { (default : Symbol) with name := renamed wrapped s.name, bind := 1 } else default
+    symbols := o.symbols.map (fun s => if s.bind == 0 || s.place != 0 then s else {s with name := renamed s.name, bind := bind s.name s.bind}) ++
+      o.symbols.map fun s => if moves s then { (default : Symbol) with name := renamed s.name, bind := bind s.name 1 } else default
     relocs := o.relocs.map (·.map fun r => if moves o.symbols[r.symbol]! then {r with symbol := o.symbols.size + r.symbol} else r) }
 
 /-- The names that the command itself needs: the entry symbol, unless a shared library has none, and those of `-u`. -/

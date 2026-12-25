@@ -35,6 +35,8 @@ structure Options where
   wrap : List Name := []
   /-- Also wrap references in the file that defines the name, as LLD does. -/
   wrapOwn : Bool := false
+  /-- For LLD, whether an undefined name such as `__wrap_foo` is strong. That depends on `foo`. -/
+  wrapBinds : List (Name × Bool) := []
   /-- Archive names without a directory, or `ALL`. -/
   excludeLibs : List String := []
   /-- The file for the link map. `-` stands for standard output. -/
