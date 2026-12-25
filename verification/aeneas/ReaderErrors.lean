@@ -19,9 +19,8 @@ structure Blames (σ : Type) [Foreign σ] [Calls σ] : Prop where
   /-- A RELA record may start anywhere, so only the number of bytes can be wrong. -/
   whole : ∀ {s e}, bytemuck.try_cast_slice (σ := σ) (bytemuck.no_uninit.NoUninit.Blanket U8.Insts.BytemuckPodPod)
     (bytemuck.anybitpattern.AnyBitPattern.Blanket bald_elf_abi.Rela.Insts.BytemuckPodPod) s = ok (.Err e) → s.val.length % 24 ≠ 0
-  /-- The decoder of a compressed section that relocations without addends apply to. It fails only for a stream that the reference cannot
-  expand to at most 4 GiB, and returns as many bytes as the header says. -/
-  stream : ∀ {s e}, bald_input_decompress.Stream.decode (σ := σ) s = ok (.Err e) → ¬Sound s
+  /-- The decoder fails only for a stream that the reference cannot expand to at most 4 GiB, and returns as many bytes as the header says. -/
+  stream : Decodes σ
   expanded : ∀ {s v}, bald_input_decompress.Stream.decode (σ := σ) s = ok (.Ok v) → v.val.length = s.size.val
 
 /-- What the reader keeps of a compact table: the places and symbols of its rows, and the largest symbol. -/
