@@ -14,10 +14,10 @@ them, and the table that the proof models as a list. -/
 private def ownership : IO Unit := do
   -- The shards and the caller's other work share one scope. The masks are
   -- built from the same losers after it returns.
-  require fn_groups [(49, "_58 = bald_resolve_comdat::dedup_comdats::{closure#4}"),
-    (49, "end: read bald_resolve_types::NSHARDS"), (50, "_64 ← "), (50, "::collect"),
-    (51, "_72 = &mut _64"), (51, "_73 = &_58"), (51, "closure#6} { _0: move _72, _1: move _73"),
-    (51, "::in_place_scope_fifo"), (53, "_86 = &_64"), (54, "::discards")]
+  require fn_groups [(41, "_52 = bald_resolve_comdat::dedup_comdats::{closure#4}"),
+    (41, "end: read bald_resolve_types::NSHARDS"), (42, "_58 ← "), (42, "::collect"),
+    (43, "_66 = &mut _58"), (43, "_67 = &_52"), (43, "closure#6} { _0: move _66, _1: move _67"),
+    (43, "::in_place_scope_fifo"), (45, "_80 = &_58"), (46, "::discards")]
   require fn_queue [(0, "&mut (*_1._0)"), (1, "::iter_mut"), (2, "::enumerate"), (5, "::next"),
     (12, "::Some)._0.0"), (12, "::Some)._0.1"), (12, "_17 = &(*_1._1)"),
     (12, "closure#6}::{closure} { _0: move _16, _1: copy _17, _2: copy _15 }"),

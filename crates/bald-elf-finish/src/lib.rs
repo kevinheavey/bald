@@ -141,7 +141,7 @@ pub fn finish_link_expanded<'link>(
             gc_prepass,
         )
     });
-    let bald_resolve_comdat::Discards { masks: mut discarded, dropped_bytes } = discarded?;
+    let bald_resolve_comdat::Discards { masks: mut discarded, dropped_bytes, orphans } = discarded?;
     let dropped_bytes = args.elf.layout.content.discard_sections.is_empty().then_some(dropped_bytes);
     if !args.elf.layout.content.discard_sections.is_empty() {
         bald_elf_section_edits::discard_sections(
@@ -334,6 +334,7 @@ pub fn finish_link_expanded<'link>(
             bin_options: bald_layout_build_options::bin_options(&opts),
             phase1,
             discarded,
+            orphans: &orphans,
             gc_work,
         },
     )?;
@@ -343,8 +344,7 @@ pub fn finish_link_expanded<'link>(
     if args.common.dependency_file.is_some() && args.elf.linking.ld_lld {
         diagnostics.set_error_dependencies(true);
     }
-    resolution.lazy_definitions = lazy_definitions;
-    resolution.lazy_default_versions = lazy_default_versions;
+    (resolution.lazy_definitions, resolution.lazy_default_versions) = (lazy_definitions, lazy_default_versions);
     lld_symbol_names.materialize_for_link(par, input_context.storage(), &dsos, &files, &resolution);
     let rank_plan = (args.elf.linking.ld_lld && !lld_symbol_names.parts.is_empty()).then(|| {
         bald_symbol_insertion::plan(
