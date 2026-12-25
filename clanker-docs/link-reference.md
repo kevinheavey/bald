@@ -258,7 +258,7 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 | 89 | `HeaderClaim` | `Headed`: the headers describe the layout, and the last stage only `Extends` it |
 | 90 | `ArgumentsClaim` | `Arguments`: the same files and options |
 
-[Part of 90](aeneas.md#command-lines-of-an-ordinary-elf-link) is proved: `CommandClaim.claim` is the claim for commands with common options.
+[Part of 90](aeneas.md#command-lines-of-an-ordinary-elf-link) is proved: `CommandClaim.claim` is the claim for commands with common options. Its assumption `Driver` contradicts itself at the moment, so it says nothing until [that is repaired](claim-stages.md#do-the-assumptions-hold-together).
 89 [is proved](aeneas.md#headers-of-an-ordinary-elf-file) from facts about the layout.
 Of 79, [object_file_relocations](../verification/aeneas/ReaderFile.lean) proves `Reads` for Bald's parser,
 with [an assumption about converted images](#reading-objects).
@@ -345,6 +345,10 @@ versions were wrong, and the same cases can come up in the proofs:
   stay the same ones, in the same order and with their names, but a name without a version can get one, and a version can become the default (`Renames`). COMDAT groups keep their signatures and members too.
   [Followed](../verification/LinkFollowed.lean) adds, for links without `--wrap`, what section GC follows: loaded sections use the same symbols as before,
   apart from those that a shorter TLS access does not need, and `SHF_LINK_ORDER` leads to the same section.
+* `Moved` does not say that a table keeps its single relocations. [Rows](../verification/LinkMovedRows.lean) does, for loaded sections other than `.eh_frame`:
+  each has the same relocations in the same order, with their places, types and addends, and code has the same bytes. The finishing stage without `--wrap`, the
+  expansion of packed tables and the renaming of versioned symbols check it, and [lower_rows](../verification/LinkTlsRows.lean) says what the TLS stage does. None of 14,613
+  objects of glibc, musl, GCC, LLVM, Rust and Bald failed the check, which took a tenth of the time to prepare them.
 * `Live.kept` asked Bald to keep a section with `SHF_LINK_ORDER` that the reference keeps although it dropped the section that this one describes. No linker does.
   It now holds for sections whose owner is in the output (`Owned`), which the layout of the reference demands anyway:
   [owned_of_select](../verification/aeneas/LiveTables.lean).
@@ -358,10 +362,10 @@ versions were wrong, and the same cases can come up in the proofs:
   relocations as written and keep it. `Spared.Next` allows this now. It also follows the files' own sections, so it sees empty sections, which are no part of the program.
 * `Named.Resolves` let `__start_x` stand for any sections, and the names of the first round could change which files take part. Both are now conditions. The
   reference checks the second, and `Placed` demands the first.
-* An input can have a table for stack traces, `.sframe`. Bald merges these tables and leaves out functions that section GC drops, while the reference
-  copies them like data. With section GC, the reference, GNU ld 2.42 and GNU ld 2.44 drop such a table. Bald and a snapshot of GNU ld 2.47.50 (December 2026) keep the entries
-  of live functions. Bald also reads sections such as `.eh_frame.x` as unwind records. The claims are not about links with either (`Separate.traces`).
-  This exclusion should go one day, since a toolchain can turn these tables on by default (`as --gsframe`).
+* An input can have a table for stack traces, `.sframe`. The system stages now join these tables, as GNU ld and Bald do, and leave out functions that section GC drops.
+  Freestanding static programs with such a table take the system stages, too. With section GC, GNU ld 2.42 and 2.44 drop the whole table, which the claim allows.
+  The stages for other processors copy the tables like data, so the claims about these are not about links with such a table (`Separate.traces`), and not
+  about sections such as `.eh_frame.x`, which Bald also reads as unwind records.
 * The reference refuses a section in two groups, unwind records in a group or with a follower, and symbols, `SHF_LINK_ORDER` or sections
   read by section GC that lead to a table of relocations, symbols or names. No object of glibc or libstdc++ has any.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with

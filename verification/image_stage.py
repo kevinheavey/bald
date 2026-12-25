@@ -61,6 +61,12 @@ extern int puts(const char *); extern void _exit(int); extern char _end[] __attr
 void _start(void) { puts("bare"); _exit(_end < _edata); }
 """
 
+# A note with the alignment of the processor features, which can share a header with them.
+NOTED = """
+__asm__(".section .note.own,\\"a\\",@note\\n.balign 8\\n.long 4, 8, 1\\n.asciz \\"Own\\"\\n.long 1, 2\\n.text");
+int main(void) { return 0; }
+"""
+
 # LLD loads a member of an archive for a library even if --as-needed drops the library, and Bald's LLD mode does so too. The reference does not.
 KNOWN = {"random 17 ld.lld": "unknown file lib1.a(u6.o)"}
 
@@ -72,6 +78,7 @@ def cases():
         yield f"shapes-{mode}", {"shapes.c": SHAPES, "other.c": OTHER}, ["-O1", *pic], link
         if not mode.startswith("static"):
             yield f"bare-{mode}", {"bare.c": BARE}, ["-O1", *pic], [*link, "-nostartfiles", "-Wl,-z,lazy"]
+        yield f"noted-{mode}", {"noted.c": NOTED}, ["-O1", "-fcf-protection=full", *pic], [*link, "-Wl,--build-id=none"]
         yield f"wide-{mode}", {"shapes.c": SHAPES, "other.c": OTHER}, ["-O1", "-DWIDE", *pic], link
 
 
@@ -150,15 +157,16 @@ def damages(text):
             yield "tables with a header", edit((head(kind), 1, 0))
     if head(6):
         yield "program headers", edit((head(6), 4, lambda n: n+8))
+    features = head(0x6474e553)
     if head(0x6474e552):
         # The reserved words of a `.got.plt` without entries need no protection.
         if any(s[2] != ".got.plt" for s in inside(head(0x6474e552))):
             yield "protection", edit((head(0x6474e552), 1, 0))
-        features = head(0x6474e553)
         if features:
             table = next(r for r in rows if r[:2] == ["table", "properties"])
             yield "repeated headers", edit(*((features, i, head(0x6474e552)[i]) for i in range(1, 8)), without=[table])
-    note = next((h for h in headers if h[1] == "4" and h[4] != (head(0x6474e553) or [None]*5)[4]), None)
+    # Without the header that contains the processor features, they fail too.
+    note = next((h for h in headers if h[1] == "4" and not (features and int(h[4]) <= int(features[4]) < int(h[4])+int(h[6]))), None)
     if note:
         yield "notes", edit((note, 1, 0))
     yield "stack", edit((head(0x6474e551), 2, lambda n: n ^ 1))
@@ -217,7 +225,7 @@ def main():
         driver = {"gcc": "g++", "clang": "clang++"}[compiler] if any(s.endswith(".cc") for s in sources) else compiler
         for source, text in sources.items():
             (folder/source).write_text(text)
-            subprocess.run([driver, "-w", *flags, "-c", source], cwd=folder, check=True)
+            subprocess.run([driver, "-w", *system_link_meaning.fitted(driver, flags), "-c", source], cwd=folder, check=True)
         words = driver_arguments(driver, *(folder/(s.rsplit(".", 1)[0]+".o") for s in sources), *extra, "-o", "out")
         at = words.index("-o")
         del words[at:at+2]

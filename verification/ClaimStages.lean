@@ -25,6 +25,8 @@ inductive Stage where
   | contents
   /-- 127: unwind records and their search table. -/
   | unwinding
+  /-- The table for stack traces, of which a link without `.sframe` sections has none. -/
+  | traces
   deriving DecidableEq, Repr
 
 /-- Who owes a condition. That is the last stage that it depends on. It can use what the stages before it owe. -/
@@ -32,7 +34,7 @@ def owners : List (String × Stage) := [
   ("sections",.contents),("addresses",.layout),("overlaps",.layout),("kept sections",.layout),
   ("entry point",.layout),("constructors",.tables),("startup routines",.contents),("section ranges",.layout),
   ("startup tables",.layout),("names of the linker",.contents),("startup relocations",.contents),("written words",.contents),
-  ("GOT words",.contents),("unwinding",.unwinding),("dynamic section",.tables),("dynamic names",.tables),("loader flags",.tables),
+  ("GOT words",.contents),("unwinding",.unwinding),("stack traces",.traces),("dynamic section",.tables),("dynamic names",.tables),("loader flags",.tables),
   ("processor features",.contents),("exports",.tables),("dynamic symbols",.tables),("copied variables",.tables),("hash tables",.tables),
   ("resolvers",.contents),("protection",.contents),("program headers",.layout),("pages",.layout)]
 
@@ -74,7 +76,8 @@ def Pipeline.link (s : Pipeline σ τ υ) : Linker := fun files args => do
 
 /-- What Bald's values mean. -/
 structure Meanings (σ τ υ : Type) where
-  /-- The links that the claims are about, for example those without two names of the same hash, which Bald would take for one. -/
+  /-- The links that the claims are about, for example those without two names of the same hash, which Bald would take for one. It also has to
+  leave out objects of 4 GiB or more, and those with the padding bytes by which Bald knows the files that it converted (`Malformed.huge` and `marked`): Bald can misread these, and `Excused` only allows it to refuse. -/
   on : Files → List String → Prop
   /-- Bald has this program, and keeps these of its sections. -/
   knows : σ → Selection → (Section → Bool) → Prop

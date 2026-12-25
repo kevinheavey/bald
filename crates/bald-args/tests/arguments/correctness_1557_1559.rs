@@ -7,6 +7,7 @@ fn magic_flags_are_independent_only_in_lld() {
         (vec!["-N", "-n"], Magic::NMagic, Magic::OMagic),
         (vec!["-n", "-N", "--no-omagic"], Magic::Normal, Magic::NMagic),
         (vec!["-N", "-n", "--no-nmagic"], Magic::Normal, Magic::OMagic),
+        (vec!["-N", "--no-nmagic"], Magic::OMagic, Magic::OMagic),
         (vec!["-N", "--no-omagic"], Magic::Normal, Magic::Normal),
     ] {
         for (program, expected) in [("ld.bfd", gnu), ("ld.lld", lld)] {

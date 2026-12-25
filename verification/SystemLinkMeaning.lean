@@ -328,9 +328,21 @@ def calls (a : Nat) (k : Key) (seen : Bool) : Bool := (c.entry a seen).any fun s
 
 /-! ## What a reference finds -/
 
+/-- glibc finds this row when it looks for the name. It passes over local and hidden rows and over kinds of symbols that it doesn't know, and it calls the
+address of an indirect function. If a file asks for a name without a version, it also passes over a row whose version is marked as `hidden`, so only
+a name that is hidden in the library can have the mark. -/
+def found (row : Nat) (hidden : Bool) : Bool :=
+  ((c.view.attributes c.bytes row).any fun (info,other,_) =>
+    [1,2,10].contains (info/16) && [0,3].contains (other%4) && [0,1,2,5].contains (info%16)) &&
+  (c.view.tags.lookup 0x6ffffff0).all fun t => (c.number (t+2*row) 2).any fun v => hidden || v < 0x8000
+
 /-- The file tells other modules that the name has this address, so that all agree. -/
-def publishes (k : Key) (a : Nat) : Bool := (c.places.row[k]?).any fun row => c.asks row k &&
-  (c.view.symbol c.bytes row).any fun s => s.value == a && a != 0
+def publishes (k : Key) (a : Nat) : Bool :=
+  let hidden := match c.place k with
+    | .shared l i => c.link.source.libraries[l]!.symbols[i]!.hidden
+    | _ => true
+  (c.places.row[k]?).any fun row => c.asks row k && c.found row hidden &&
+    (c.view.symbol c.bytes row).any fun s => s.value == a && a != 0
 
 /-- The loader copies the library's variable to this address, all of it, and the program can write what the
 library can write. -/
@@ -341,7 +353,7 @@ def copied (l i a : Nat) : Bool :=
     let size := c.view.written c.bytes e
     (c.view.symbol c.bytes e.row).any fun y => y.value == a && c.view.allows 6 a size && a % s.align == 0 &&
       -- It can ask by another name of the variable.
-      (lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == y.name && t.size == size &&
+      (lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == y.name && t.size == size && c.found e.row t.hidden &&
         y.version == t.version.map fun v => (letters lib.soname,letters v)) &&
       -- The loader finds an earlier library for some of its names.
       lib.symbols.all fun t => !t.defined || t.value != s.value || t.kind > 1 || t.size ≤ size || c.link.source.shadowed l t
@@ -364,12 +376,14 @@ def stands (k : Key) (a : Nat) (addend : Int) (seen : Bool) : Bool :=
     else c.home (g,n) off == some a
   | .shared l i => if c.plan.function k then c.publishes k a && c.calls a k seen else c.copied l i a
   | .absolute n => a == n
-  -- An optional name that is missing is a null pointer, unless the loader can still find it.
-  | .missing => a == 0 || c.dynamic k && !c.options.static
+  -- An optional name that is missing is a null pointer. If the loader can still find it, it can have a PLT entry.
+  | .missing => a == 0 || c.dynamic k && c.publishes k a && c.calls a k seen
   | .layout _ => c.places.edge[c.label k]? == some a
 
-/-- Both ends of a table that a program without a loader finds empty. -/
-def vacant (k : Key) : Bool := ["__rela_iplt_start","__rela_iplt_end"].contains (c.label k)
+/-- The address stays the same wherever the loader puts this file: a missing optional name, or a number. -/
+def immobile (k : Key) : Bool := c.view.kind != 2 && match c.place k with
+  | .missing | .absolute _ | .layout false => true
+  | _ => false
 
 /-- A program can settle that nothing defines an optional name, and store a null pointer. Then it does not ask the loader for the name elsewhere, either. -/
 def absent (k : Key) : Bool := !c.shared && c.view.entries.all fun e => !c.asks e.row k
@@ -378,14 +392,15 @@ def absent (k : Key) : Bool := !c.shared && c.view.entries.all fun e => !c.asks 
 def points (site : Nat) (k : Key) (addend : Int) : Bool :=
   let less := fun (n : Nat) => (((n : Int)-addend) % 2^64).toNat
   match c.view.word c.bytes site with
-  | some (.found row a) => a == (addend % 2^64).toNat && c.finds k row
-  | some (.moved n) => match c.place k with
+  -- For an entry of the PLT, glibc passes over the address that a program gives to a library's function, so the library would see another one.
+  | some (.found row a) => a == (addend % 2^64).toNat && c.finds k row && (c.view.sites[site]?).all (c.view.machine.request ·.code != some .jump)
+  | some (.moved n) => !c.immobile k && match c.place k with
     | .missing | .absolute _ => false
     | _ => c.stands k (less n) addend true
   | some (.fixed n) => c.file.still site 8 && c.stands k (less n) addend true && match c.place k with
     | .missing => less n == 0 && (!c.dynamic k || c.absent k)
     | .absolute _ => true
-    | .layout _ => c.view.kind == 2 || c.vacant k && less n == 0
+    | .layout _ => c.view.kind == 2 || c.immobile k && less n == 0
     | _ => c.view.kind == 2
   | _ => addend == 0 && c.indirect k && c.bound site k && match c.place k with
     | .inside g n off => !c.places.spot.contains ((g,n),off)
@@ -402,7 +417,7 @@ def reaches (k : Key) (a : Nat) (addend : Int := 0) : Bool :=
   else match c.place k with
     -- The program has to test an optional function before it calls it.
     | .missing => true
-    | _ => c.stands k a addend false
+    | _ => !c.immobile k && c.stands k a addend false
 
 /-- A call through this word runs an indirect function of this file, itself or through the PLT. A call doesn't see the address, so unlike `points` this
 doesn't ask that all words for the function hold the same one. -/
@@ -436,12 +451,12 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
   | .address =>
     if rule.width == 8 then return ← when (c.points a k r.addend) own
     let try_ := fun (n : Int) => c.stands k ((n-r.addend) % 2^64).toNat r.addend true
-    when (quiet && (rule.fit != .signed && try_ raw || rule.fit != .unsigned && try_ there)) own
+    when (quiet && (c.view.kind == 2 || c.immobile k) && (rule.fit != .signed && try_ raw || rule.fit != .unsigned && try_ there)) own
   | .relative =>
     let call := r.offset != 0 && d.code && [0xe8,0xe9].contains (Elf.bytes d.data (r.offset-1)) && r.addend == -4
     if call then when (quiet && c.reaches k target) own else
     -- In code the field ends an instruction that addresses the symbol plus the rest.
-    when (quiet && c.stands k target (if d.code then r.addend+4 else r.addend) (d.code || c.plan.kind k != 3)) own
+    when (quiet && !c.immobile k && c.stands k target (if d.code then r.addend+4 else r.addend) (d.code || c.plan.kind k != 3)) own
   | .branch => when (quiet && c.reaches k target (r.addend+4)) own
   | .slotRelative .address =>
     let old := fun i => Elf.bytes d.data (r.offset-i)
@@ -452,19 +467,19 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
     let store := old 6 == 0x62 && old 5 % 16 == 2 && old 4 % 128 == 0x7d
     let may := r.offset ≥ 2 && r.addend == -4 && ([41,42,43].contains r.code || r.code == 9 && old 3/8 == 9 && !store)
     if may && load && old 2 == 0x8b && new 2 == 0x8d && new 1 == old 1 then
-      -- A load becomes the address itself. In a file that can move, no distance leads to a null pointer.
-      return ← when (quiet && (c.view.kind == 2 || c.place k != .missing) && c.stands k target 0 true) (r.offset-2,6)
+      -- A load becomes the address itself. In a file that can move, no distance leads to a null pointer or another number.
+      return ← when (quiet && !c.immobile k && c.stands k target 0 true) (r.offset-2,6)
     if r.offset ≥ 2 && r.addend == -4 && [9,41].contains r.code && old 2 == 0xff && old 1 == 0x15 && new 2 == 0x67 && new 1 == 0xe8 then
       return ← when (quiet && c.reaches k target) (r.offset-2,6)
     if r.offset ≥ 2 && r.addend == -4 && [9,41].contains r.code && old 2 == 0xff && old 1 == 0x25 && new 2 == 0xe9 && c.has (a+3) [0x90] then
       return ← when (c.file.still (a-2) 6 && (c.leads (a-1)).any (c.reaches k ·)) (r.offset-2,6)
-    -- The address becomes an operand. The register moves to another field, and its top bits in the prefix.
+    -- The address becomes an operand, if it can't move. The register moves to another field, and its top bits in the prefix.
     let operand := match old 2 with
       | 0x8b => some (0xc7,0xc0+register)
       | 0x85 => some (0xf7,0xc0+register)
       | op => if op % 8 == 3 && op < 0x40 then some (0x81,0xc0+op+register-3) else none
     if may && load && r.code != 9 && operand == some (new 2,new 1) then
-      let ok := quiet && c.stands k (there % 2^64).toNat 0 true
+      let ok := quiet && (c.view.kind == 2 || c.immobile k) && c.stands k (there % 2^64).toNat 0 true
       if r.code == 41 then return ← when ok (r.offset-2,6)
       let prefix_ := if r.code == 42 then old 3/8*8+old 3/4%2 else old 3/8%2*8+old 3/64%2*16+old 3/4%2
       return ← when (ok && r.offset ≥ 3 && new 3 == prefix_) (r.offset-3,7)
@@ -474,7 +489,7 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
   | .fromTable | .branchFromTable | .slotOffset .address =>
     let to := (((← c.table : Nat) : Int)+there-r.addend) % 2^64 |>.toNat
     when (quiet && match rule.value with
-      | .fromTable => c.stands k to r.addend true
+      | .fromTable => !c.immobile k && c.stands k to r.addend true
       | .branchFromTable => c.reaches k to r.addend
       | _ => c.points to k 0) own
   | .size =>
@@ -848,8 +863,9 @@ def edges : Bool := c.places.edge.toList.all fun (name,a) =>
     let start := Elf.number c.bytes 32 8
     c.near a 64 == some 0 && c.near (a+start) (56*Elf.number c.bytes 56 2) == some start
   | "__GNU_EH_FRAME_HDR" => c.view.segments.any fun s => s.kind == 0x6474e550 && s.vaddr == a
-  | "__rela_iplt_start" => (c.places.edge["__rela_iplt_end"]?).any fun b => (c.places.startup.getD (a,a)).1 == a || a == b && c.view.entries.isEmpty
-  | "__rela_iplt_end" => (c.places.edge["__rela_iplt_start"]?).any fun b => (c.places.startup.getD (a,a)).2 == a || a == b && c.view.entries.isEmpty
+  -- Without a list for the startup code, the loader or the program itself has already called the resolvers.
+  | "__rela_iplt_start" => (c.places.edge["__rela_iplt_end"]?).any fun b => c.places.startup.any (·.1 == a) || a == b && (c.places.startup.isNone || c.view.entries.isEmpty)
+  | "__rela_iplt_end" => (c.places.edge["__rela_iplt_start"]?).any fun b => c.places.startup.any (·.2 == a) || a == b && (c.places.startup.isNone || c.view.entries.isEmpty)
   | _ => true
 
 /-- A static program applies its relocations, if it has any. At a fixed address, it only knows how to call resolvers. -/
@@ -994,6 +1010,58 @@ def unwinds : Bool :=
   (!c.options.static || c.present.all fun (i,start) => !Frames.named (c.data i) ||
     (c.listing start).any (c.frames · c.program.atoms[i]!.file))
 
+/-! ## Stack traces -/
+
+/-- The table that the program header names, with its address. It lies in one loaded segment. -/
+def traces : Option (Nat × Nat × Traces.Table) := do
+  let at_ := (← c.view.segments.find? (·.kind == 0x6474e554)).vaddr
+  let room ← c.view.segments.findSome? fun s =>
+    if s.kind == 1 && s.vaddr ≤ at_ && at_ < s.vaddr+s.filesz then some (s.vaddr+s.filesz-at_) else none
+  let p ← c.near at_ room
+  return (at_,p,← Traces.table .x86 c.bytes p (p+room))
+
+/-- What a row says: the start of the function and its size, how to read the steps, and their number and bytes. -/
+abbrev Trace := Nat × Nat × List Nat × Nat × List Nat
+
+def trace (b : ByteArray) (start : Nat) (r : Traces.Row) : Trace :=
+  (start,r.size,r.form,r.count,((b.extract r.first (r.first+r.length)).toList.map UInt8.toNat))
+
+/-- The tables of the inputs, and what they say about the functions that the file has. -/
+def traced : Option (List Traces.Table × List Trace) := do
+  let r := c.link.source
+  let mut tables := []
+  let mut out := []
+  for (f,n) in Live.places r do
+    let d := r.files[f]!.sections[n]!
+    if !Traces.named d || r.dropped[f]!.contains n then continue
+    for t in ← (Traces.tables .x86 d.data).toOption do
+      tables := t::tables
+      for row in t.rows do
+        let q ← d.relocs.find? (·.offset == row.site)
+        if q.code == 0 then continue
+        guard (Traces.code .x86 t.version == some q.code)
+        let s := r.files[f]!.symbols[q.symbol]!
+        let .inside m := s.location | continue
+        let some base := c.home (f,m) s.value | continue
+        out := trace d.data ((base : Int)+q.addend).toNat row::out
+  return (tables,out)
+
+/-- Someone who follows the stack by the joined table finds for each function what the inputs say about it. The table has its rows
+in order, and no other row is about code of the inputs. GNU ld 2.42 leaves out the table if `--gc-sections` removes a function. -/
+def traceable : Bool := (do
+  let (tables,wanted) ← c.traced
+  let some (at_,p,t) := c.traces | return wanted.isEmpty || c.options.gc
+  guard (t.sorted && tables.all fun s => s.version == t.version && s.abi == t.abi && (s.pointers || !t.pointers))
+  let rows : List Trace := t.rows.map fun (r : Traces.Row) =>
+    let from_ := if t.fields then at_+(r.site-p) else at_
+    trace c.bytes ((from_ : Int)+r.start).toNat r
+  let known := HashSet.ofList wanted
+  let there := HashSet.ofList rows
+  guard ((rows.zip (rows.drop 1)).all fun (x : Trace × Trace) => x.1.1+x.1.2.1 ≤ x.2.1 || x.1 == x.2)
+  guard (wanted.all there.contains)
+  let code := c.present.filter fun (x : Nat × Nat) => (c.data x.1).code && (c.data x.1).size != 0
+  return rows.all fun r => known.contains r || code.all fun (x : Nat × Nat) => r.1+r.2.1 ≤ x.2 || x.2+(c.data x.1).size ≤ r.1).getD false
+
 /-! ## What the loader is told -/
 
 /-- The table of names has the size that the file says, and ends with a zero. -/
@@ -1022,9 +1090,10 @@ def directory : Bool :=
   o.tags.all fun (tag,s) => (c.strings tag).contains (some (letters s)))
 
 /-- What a loader knows of a program or library besides what the command asks for itself, such as DT_FILTER. The tags after the first ones are
-those of the hash table, of versions, of relocations, flags, and of the PLT for x86-64. DT_GNU_FLAGS_1 is there for `-z unique`. -/
+those of the hash table, of versions, of relocations, flags, and of the PLT for x86-64. DT_GNU_FLAGS_1 is there for `-z unique`.
+Relocations have their addend with them, so a table of the other kind (DT_REL) would be one that no other condition looks at. -/
 def understood : Bool := (c.view.tags.isEmpty || (c.view.tags.lookup 0x6ffffdf4).getD 0 == if c.options.lone then 1 else 0) && c.view.tags.all fun (tag,_) =>
-  tag ≤ 37 || c.options.tags.any (·.1 == tag) || [0x6ffffdf4,0x6ffffef5,0x6ffffef6,0x6ffffef7,0x6ffffff0,0x6ffffff9,0x6ffffffa,0x6ffffffb,0x6ffffffc,0x6ffffffd,0x6ffffffe,0x6fffffff,0x70000000,0x70000001,0x70000003].contains tag
+  tag ≤ 37 && ![17,18,19].contains tag || c.options.tags.any (·.1 == tag) || [0x6ffffdf4,0x6ffffef5,0x6ffffef6,0x6ffffef7,0x6ffffff0,0x6ffffff9,0x6ffffffa,0x6ffffffb,0x6ffffffc,0x6ffffffd,0x6ffffffe,0x6fffffff,0x70000000,0x70000001,0x70000003].contains tag
 
 /-- When functions are bound, and flags for the file as a whole. Nothing can unload or reopen a program, so two of
 them only count for a shared object. -/
@@ -1054,13 +1123,14 @@ def properties (stop : Nat) : Nat → Nat → Option Nat
     guard (size == 4)
     return Elf.number c.bytes (p+8) 4
 
-/-- The processor features, such as IBT, that the file promises to support. The loader finds the note through two headers. -/
+/-- The processor features, such as IBT, that the file promises to support. The loader finds the note through two headers. PT_NOTE can have
+neighbours with the same alignment too. -/
 def promised : Option Nat :=
   match c.view.access.filter (·.1.kind == 0x6474e553) with
   | [] => some 0
   | [(s,_,align)] => do
     let p ← c.near s.vaddr s.filesz
-    guard (align == 8 && c.view.access.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr == s.vaddr && n.filesz == s.filesz)
+    guard (align == 8 && c.view.access.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr ≤ s.vaddr && s.vaddr+s.filesz ≤ n.vaddr+n.filesz)
     guard (16 ≤ s.filesz && Elf.number c.bytes p 4 == 4 && Elf.number c.bytes (p+4) 4 == s.filesz-16 &&
       Elf.number c.bytes (p+8) 8 == 0x00554e4700000005)
     c.properties (p+s.filesz) (s.filesz+1) (p+16)
@@ -1090,9 +1160,9 @@ def exportsName (k : Key) (row : Nat) : Bool := (do
   let lent := (c.place k matches .layout _) && limits.contains name && c.link.source.libraries.any fun l =>
     l.symbols.any fun y => y.defined && y.name == name && y.kind == info%16 && y.size == size
   guard (lent || (size == extent || own && size == 0) && (info%16 == kind || own && info%16 == 2))
-  -- The loader adds no load address to a symbol with SHN_ABS, unless it is thread-local. For `--defsym g=v+8`, GNU ld uses
+  -- The loader adds no load address to a symbol with SHN_ABS, unless it is thread-local, and to all others it does. For `--defsym g=v+8`, GNU ld uses
   -- it although `v` moves.
-  guard (c.view.kind == 2 || info%16 == 6 || (c.place k matches .absolute _) || (← c.view.tags.lookup 6 >>= fun t => c.number (t+24*row+6) 2) != 0xfff1)
+  guard (c.view.kind == 2 || info%16 == 6 || (c.place k matches .absolute _) == ((← c.view.tags.lookup 6 >>= fun t => c.number (t+24*row+6) 2) == 0xfff1))
   match c.place k with
   | .inside g n off =>
     let d := c.link.source.files[g]!.sections[n]!
@@ -1152,17 +1222,21 @@ def requests : Bool :=
   (List.range (c.places.count-1)).all fun i =>
     let row := i+1
     match c.view.symbol c.bytes row, c.view.attributes c.bytes row with
-    | some s, some (info,_,_) =>
+    | some s, some (info,other,_) =>
       if s.defined then mine.contains row || c.alias row s || c.incidental row s else
-      if !asked.contains row then true else
-        let name := ofLetters s.name
+      let name := ofLetters s.name
+      -- glibc takes a row with a value for a definition if another file looks for the name.
+      let given := s.value == 0 || (name :: s.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n =>
+        (index[n]?).any fun k => c.plan.function k && c.calls s.value k true
+      given && if !asked.contains row then true else
         -- An object can ask for it with its version or without.
         let strong := (name :: s.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n =>
           (index[n]?).any fun k => c.link.source.globals[k]!.firm
         let optional := info/16 == 2
         -- GNU ld can keep a request for `__tls_get_addr` that a library makes as well.
         let common := s.version.isNone && (index[name]?).any fun k => c.link.source.globals[k]!.wanted || c.link.source.globals[k]!.excused
-        optional != strong && (optional || c.shared || common || provided.contains (s.name,s.version))
+        -- A loader takes a local or hidden row itself, and doesn't look for the name.
+        [1,2].contains (info/16) && other % 4 == 0 && optional != strong && (optional || c.shared || common || provided.contains (s.name,s.version))
     | _, _ => false
 
 /-- The addresses of exactly `n` records, each of which has the distance to the next one at `link`. The last one has 0 there, where a loader stops. -/
@@ -1174,7 +1248,9 @@ def chain (link : Nat) : Nat → Nat → Option (List Nat)
     guard (step != 0)
     return a :: (← chain link (n+1) (a+step))
 
-/-- A loader goes through all records of versions, and through the names in each. The number of a name that the file asks for has a record. glibc refuses packed relocations
+/-- A loader goes through all records of versions, and through the names in each. The number of each name has a record, and only a name that the file
+defines can have one of the file's own versions. glibc looks for each version that the file
+needs, also if no name has it, unless the record says that it can be missing. It refuses packed relocations
 if the file doesn't ask for the version of glibc that knows them. Symbol 0 is the empty one, which has to be local. -/
 def versioned : Bool :=
   let records := fun (table count link names first last : Nat) => match c.view.tags.lookup table, c.view.tags.lookup count with
@@ -1183,7 +1259,10 @@ def versioned : Bool :=
     | _, _ => false
   records 0x6ffffffe 0x6fffffff 12 2 8 12 && records 0x6ffffffc 0x6ffffffd 16 6 12 4 &&
     (c.view.tags.lookup 0x6ffffff0).all (fun t => (List.range c.places.count).all fun row =>
-      (c.view.symbol c.bytes row).any (·.defined) || (c.number (t+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (c.view.versions.lookup (v % 0x8000)).isSome) &&
+      (c.number (t+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (c.view.versions.lookup (v % 0x8000)).isSome ||
+        (c.view.own.lookup (v % 0x8000)).isSome && (c.view.symbol c.bytes row).any (·.defined)) &&
+    (c.view.versions.all fun (i,library,v) => (c.strings 1).contains (some library) &&
+      (c.view.optional.contains i || c.link.source.libraries.any fun l => letters l.soname == library && l.versions.any (letters · == v))) &&
     ((c.view.tags.lookup 36).isNone || !(c.strings 1).contains (some (letters "libc.so.6")) ||
       c.view.versions.any fun (_,library,v) => library == letters "libc.so.6" && v == letters "GLIBC_ABI_DT_RELR") &&
     (c.places.count == 0 || (c.view.attributes c.bytes 0).any fun (info,_) => info/16 == 0)
@@ -1191,9 +1270,9 @@ def versioned : Bool :=
 /-- Another definition of the link has the name. -/
 def renamed (name : String) : Bool := (c.link.source.index[name]?).any fun k => !(c.place k matches .shared ..)
 
-/-- A dynamic symbol gives the name this address. -/
-def shows (name : String) (a : Nat) : Bool := (List.range c.places.count).any fun row =>
-  (c.view.symbol c.bytes row).any fun s => s.defined && s.name == letters name && s.value == a
+/-- A dynamic symbol gives the name this address, and glibc finds it. -/
+def shows (name : String) (hidden : Bool) (a : Nat) : Bool := (List.range c.places.count).any fun row =>
+  c.found row hidden && (c.view.symbol c.bytes row).any fun s => s.defined && s.name == letters name && s.value == a
 
 /-- A copied variable has its address under all names that the library gives it, so that the library uses the copy too.
 GNU ld leaves out weak names that the program does not use. For some names the loader finds an earlier library. -/
@@ -1203,10 +1282,10 @@ def aliases : Bool := c.view.entries.all fun e => c.view.machine.request e.code 
     l.symbols.all fun t =>
       !(t.defined && letters t.name == s.name && s.version == t.version.map fun v => (letters l.soname,letters v)) ||
         l.symbols.all fun u => !(u.defined && u.value == t.value && u.kind ≤ 1 && u.binding == 1) ||
-          c.renamed u.name || c.link.source.shadowed i u || c.shows u.name s.value
+          c.renamed u.name || c.link.source.shadowed i u || c.shows u.name u.hidden s.value
 
 /-- The hash tables find exactly the defined names, and those of functions in libraries to which a program gives an address (`publishes`). A loader also looks for the names of other files here, so a table for no names has to be sound, too. -/
-def hashed : Bool := c.view.tags.isEmpty || c.places.count == 0 || c.view.tags.lookup 11 == some 24 &&
+def hashed : Bool := c.view.tags.isEmpty || c.places.count == 0 && (c.view.tags.lookup 4).isNone && (c.view.tags.lookup 0x6ffffef5).isNone || c.view.tags.lookup 11 == some 24 &&
   let symbols := (List.range c.places.count).map (c.view.symbol c.bytes)
   let names := symbols.map fun s => (s.map View.Symbol.name).getD []
   let defined := symbols.zipIdx.filterMap fun (s,i) => if s.any fun y => y.defined || y.value != 0 then some i else none
@@ -1270,20 +1349,24 @@ def headers : Bool :=
   (c.shared || c.view.segments.any fun s => s.kind == 1 && s.offset ≤ Elf.number c.bytes 32 8 &&
     Elf.number c.bytes 32 8 + 56*Elf.number c.bytes 56 2 ≤ s.offset+s.filesz) &&
   (c.silent || c.view.access.any (·.1.kind == 0x6474e551)) &&
+  -- glibc takes the load address of a program from this header.
+  (c.shared || c.view.kind == 2 || c.view.interp.isNone || c.view.segments.any (·.kind == 6)) &&
   c.view.access.all fun (s,f,align) =>
     (s.kind != 1 || s.memsz == 0 || f &&& 3 != 3 && f &&& 4 != 0) &&
     (s.filesz == 0 || ![2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains s.kind || c.near s.vaddr s.filesz == some s.offset) &&
+    (![2,3,4,6,0x6474e550,0x6474e553].contains s.kind || s.filesz == s.memsz) &&
     (s.kind != 6 || s.offset == Elf.number c.bytes 32 8 && 56*Elf.number c.bytes 56 2 ≤ s.filesz) &&
     (s.kind != 7 || s.filesz ≤ s.memsz && align != 0 && s.vaddr % align == 0) &&
     (s.kind != 0x6474e551 || (f &&& 1 == 1) == o.execStack || f &&& 1 == 1 && c.silent) &&
     (s.kind != 0x6474e552 || c.view.access.any fun (t,g,_) => t.kind == 1 && g &&& 2 != 0 && t.vaddr ≤ s.vaddr && s.vaddr+s.memsz ≤ (t.vaddr+t.memsz+4095)/4096*4096)
 
-/-- glibc refuses other alignments of loaded segments. If the image moves, it has to stay a multiple of what each section asks for. Memory can hold the
-thread-local storage. -/
+/-- glibc refuses other alignments of loaded segments. If the image moves, it has to stay a multiple of what each section asks for. Each thread gets no more
+memory than all thread-local sections of the inputs need. A linker can keep some that nothing uses. -/
 def stepped : Bool := c.view.access.all fun (s,_,align) =>
   (s.kind != 1 || s.memsz == 0 || align % 4096 == 0 && 2^align.log2 == align && s.vaddr % align == s.offset % align &&
     (c.view.kind == 2 || c.present.all fun (i,base) => (c.data i).align ≤ 4096 || base < s.vaddr || s.vaddr+s.memsz ≤ base || align % (c.data i).align == 0)) &&
-  (s.kind != 7 || s.memsz ≤ 2^47)
+  (s.kind != 7 || s.memsz ≤ c.link.source.files.foldl (init := align) fun n f => f.sections.foldl (init := n) fun n d =>
+    if d.tls then n+d.size+d.align else n)
 
 /-- A program starts at its entry point. Without the symbol, GNU ld starts it at the first code. Some shared objects can be run, too. -/
 def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?).map fun k => (k,c.place k) with
@@ -1297,7 +1380,7 @@ def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?)
 def conditions : List (String × Bool) := [
   ("sections",c.sections),("addresses",c.listed),("overlaps",c.apart),("kept sections",c.required),
   ("entry point",c.enters),("constructors",c.startsAndStops),("startup routines",c.routines),("section ranges",c.ranges),
-  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable && c.bindable && c.counted && c.answerable),("GOT words",c.slots),("unwinding",c.unwinds),
+  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable && c.bindable && c.counted && c.answerable),("GOT words",c.slots),("unwinding",c.unwinds),("stack traces",c.traceable),
   ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners && c.understood && c.anchored),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests && c.versioned),
   ("copied variables",c.aliases),("hash tables",c.hashed),("resolvers",c.resolvers),("protection",c.guarded),
   ("program headers",c.headers && c.stepped),("pages",c.pages)]

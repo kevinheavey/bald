@@ -541,8 +541,9 @@ def Context.word (c : Context) (field site : Nat) (k : Key) (addend : Int) : Res
   | some (.fixed n) =>
     match c.x.plan.place k with
     | .missing =>
-      -- Another module may define it later, unless the program decides here.
-      require (less n == 0 && !c.x.plan.dynamic k) s!"reference to {describe c k} differs"
+      -- Another module may define it later, unless the program decides here. Then it doesn't ask the loader for the name elsewhere, either.
+      require (less n == 0 && (!c.x.plan.dynamic k || !c.shared && (c.rows.getD (c.x.wantedSymbol k).name []).isEmpty))
+        s!"reference to {describe c k} differs"
       return .settled
     | .absolute _ => c.direct k (less n) addend
     | .layout _ =>
@@ -1365,7 +1366,7 @@ private def promised (v : View) (b : ByteArray) : Result Nat := do
     require (!v.access.any (·.1.kind == 0x6474e553)) "several GNU property headers"
     return 0
   let bad := "invalid GNU properties"
-  require (align == 8 && v.access.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr == s.vaddr && n.filesz == s.filesz) bad
+  require (align == 8 && v.access.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr ≤ s.vaddr && s.vaddr+s.filesz ≤ n.vaddr+n.filesz) bad
   let some p := v.offset b s.vaddr s.filesz | throw bad
   require (s.filesz ≥ 16 && number b p 4 == 4 && number b (p+4) 4 == s.filesz-16 && number b (p+8) 8 == 0x00554e4700000005) bad
   let rec walk : Nat → Nat → Result Nat
@@ -1550,6 +1551,10 @@ private def Folding.distinct (f : Folding) (x : Image) (spans : List Piece) : Re
     require (last != some base) s!"({a.data.name}) shares its address, which the program can compare"
     last := some base
 
+/-- The bytes that a linker leaves alone. It can change the code around a relocation, but only the word itself of data. -/
+private def settled (d : Contribution) : List Nat := (List.range d.size).filter fun q => d.relocs.all fun r =>
+  if d.code then q+8 ≤ r.offset || r.offset+32 ≤ q else q < r.offset || r.offset+8 ≤ q
+
 /-- Find a section that nothing refers to by its contents, outside all others, or else with one that it is folded into.
 The bytes near relocations are unknown, so what they refer to has to agree too. `taken` holds the
 places of the first `old` sections of the report, in order. -/
@@ -1558,9 +1563,14 @@ private def Context.find (c : Context) (fuel : Nat) (taken : Array Span) (old : 
   let d := origin c.x i
   let a := c.x.plan.atoms[i]!
   let later := (r.contents.extract old).toList.map fun s => (s.base,(origin c.x s.atom).size)
-  let known := (List.range d.size).filter fun q => d.relocs.all fun r => q+8 ≤ r.offset || r.offset+32 ≤ q
+  let known := settled d
   let ways := if shareable c.x c.freedom.folds i then [false,true] else [false]
-  for sharing in ways do
+  let mut why := ""
+  -- Nothing recognizes a table of addresses, so look for all inputs of its output section at once, at their distances in our link.
+  let table : List (Nat × Int) := if !known.isEmpty then [] else
+    (c.x.layout.sections.toList.findSome? fun s => (s.pieces.toList.find? (·.1 == i)).map fun (_,off) =>
+      s.pieces.toList.map fun (j,o) => (j,(o : Int)-off)).getD []
+  for (sharing,parts) in (if table.length < 2 then [] else [(false,table)]) ++ ways.map fun sharing => (sharing,[(i,(0 : Int))]) do
     for (s,flags,_) in c.v.access do
       -- Other programs read notes by their segment.
       if s.kind != (if d.kind == 7 then 4 else 1) || flags &&& Contribution.needs d != Contribution.needs d then continue
@@ -1571,8 +1581,10 @@ private def Context.find (c : Context) (fuel : Nat) (taken : Array Span) (old : 
         let p := s.offset+(at_-s.vaddr)
         if known.all (fun q => bytes c.b (p+q) == bytes d.data q) && (beside taken at_ d.size ++ later).all (fun (a,n) =>
             a+n ≤ at_ || at_+d.size ≤ a || sharing && (a,n) == (at_,d.size)) then
-          if let .ok r := follow c fuel [(i,at_)] r then return r
-  throw s!"{c.x.plan.link.source.files[a.file]!.path}:({d.name}) has to be kept, but is not in the file"
+          match follow c fuel (parts.map fun (j,o) => (j,((at_ : Int)+o).toNat)) r with
+          | .ok r => return r
+          | .error e => why := s!" ({e})"
+  throw s!"{c.x.plan.link.source.files[a.file]!.path}:({d.name}) has to be kept, but is not in the file{why}"
 
 private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Array Nat) : Result (Agreement x b freedom.folds) := do
   require (x.machine == .x86) "comparisons need an x86-64 file"
@@ -1581,7 +1593,9 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
   | .error e => throw e
   | .ok v =>
     let atoms := x.plan.atoms.zipIdx.foldl (fun m (a,i) => m.insert (a.file,a.data.index) i) {}
-    let rows := (List.range (count v b)).foldl (init := {}) fun (m : HashMap (List Nat) (List Nat)) i =>
+    -- The hash table of GNU ld says too few if the file defines no name, but relocations show the others.
+    let many := v.entries.foldl (init := count v b) fun n e => if e.row == 0 then n else max n (e.row+1)
+    let rows := (List.range many).foldl (init := {}) fun (m : HashMap (List Nat) (List Nat)) i =>
       match v.symbol b i with
       | some s => m.insert s.name (i::m.getD s.name [])
       | none => m
@@ -1624,7 +1638,9 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
     let r ← follow c fuel (walked x grown.sections) grown
     let r ← c.resolvers fuel r
     require (!r.sections.isEmpty) "nothing to start from"
-    let left := (required x).filter fun i => !r.sections.contains i
+    -- Those that are easy to recognize come first, and tables of addresses last.
+    let left := ((required x).filter fun i => !r.sections.contains i).map fun i => (i,(settled (origin x i)).length)
+    let left := ((left.filter (·.2 != 0)) ++ left.filter (·.2 == 0)).map (·.1)
     let taken := if left.isEmpty then #[] else (r.spans.map fun (a,n,_) => (a,n)).toArray
     let r : Report x v b table ← left.foldlM (fun s i => if s.sections.contains i then pure s else c.find fuel taken r.contents.size s i) r
     names x v b (count v b)

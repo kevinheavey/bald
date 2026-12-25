@@ -37,8 +37,8 @@ def roots (o : Options) : List String :=
 
 /-- What the options ask of the choice of files. -/
 def request (o : Options) : Request := {
-  machine := o.machine, roots := roots o ++ o.pulled, source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple, lld := o.lazy
-  form := {shared := o.kind == .shared, pic := o.kind.pic, static := o.static}}
+  machine := o.machine, roots := roots o ++ o.pulled, early := if o.lazy then o.undefined else [], source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple, lld := o.lazy
+  form := {shared := o.kind == .shared, pic := o.kind.pic, static := o.static}, gc := o.gc}
 
 /-- Choose the files and definitions of the link, and the PROVIDE
 assignments of a script that it uses. -/
@@ -92,9 +92,13 @@ def Fate.adapt (x : Fate) (a : Atom) : Result Atom := do
   if backwards c && [".init_array",".fini_array"].contains output then return {a with data := reversed c x.options.machine.word}
   return a
 
-/-- Whether a script keeps the section. -/
+/-- Whether a library refers to the limits of the sections with this name. -/
+def Resolved.walked (r : Resolved) (section_ : String) : Bool :=
+  Resolved.identifier section_ && r.libraries.any fun l => l.symbols.any fun s => !s.defined && Live.Graph.bounds s.name == some section_
+
+/-- Whether a script keeps the section, or GNU ld does so because a library walks over the sections of this name. -/
 def Fate.keeps (x : Fate) (file : Nat) (c : Contribution) : Bool :=
-  x.table.any fun t =>
+  !x.options.lazy && x.link.source.walked c.name || x.table.any fun t =>
     let (file,name) := Scripted.nameOf x.link.source.files file c
     t.keeps file name
 
@@ -104,17 +108,36 @@ def Linkage.visible (l : Linkage) : List Key :=
     let g := l.source.globals[k]!
     g.own && (g.visibility == 0 || g.visibility == 3)
 
+/-- What notes outside memory refer to, such as glibc's `.note.stapsdt` for its probes. GNU ld keeps that, unless the note is in a group or
+describes another section. -/
+def Linkage.noted (l : Linkage) : List Key :=
+  l.source.files.toList.zipIdx.flatMap fun (file,f) => file.sections.toList.zipIdx.flatMap fun (d,n) =>
+    if d.kind == 7 && !d.alloc && d.flags &&& 0x280 == 0 && !l.source.dropped[f]!.contains n then d.relocs.toList.map (l.key f ·.symbol) else []
+
 /-- The names whose definitions stay, whatever refers to them: those of the
-command and the script, and what other modules can see. -/
+command and the script, what other modules can see, and for GNU ld what notes name. -/
 def Fate.kept (x : Fate) (index : HashMap String Nat) : List Key :=
   let read := (x.options.script.map fun s => s.expressions.flatMap Scripted.references).getD []
   (roots x.options ++ [x.options.init,x.options.fini] ++ read).filterMap (index[·]?) ++ exported x.options x.link ++
-    if x.options.keepExported then x.link.visible else []
+    (if x.options.keepExported then x.link.visible else []) ++ if x.options.lazy then [] else x.link.noted
+
+/-- A note outside memory refers to names, too, and GNU ld reports the missing ones. -/
+def Resolved.answered (r : Resolved) (o : Options) : Result Unit := do
+  for (file,f) in r.files.toList.zipIdx do
+    for (d,n) in file.sections.toList.zipIdx do
+      if d.kind == 7 && !d.alloc && !r.dropped[f]!.contains n then
+        for q in d.relocs do
+          if let some k := r.names[f]![q.symbol]! then
+            let g := r.globals[k]!
+            require (g.owner != .undefined || !g.strong || o.kind == .shared && !o.defs && g.visibility == 0)
+              s!"{file.path}: undefined reference to `{g.name}'"
 
 /-- Checks of the chosen files that need no layout. -/
 def closed (o : Options) (inputs : List Input) (r : Resolved) : Result Unit := do
   if !o.loose.getD (o.kind == .shared) then r.complete o.lazy (!o.lazy && !o.gc) inputs o.ignored
-  if !o.lazy then r.consistent
+  if !o.lazy then
+    r.consistent
+    r.answered o
   if o.alone then
     if let some lib := r.libraries[0]? then throw s!"{lib.path}: shared library in a static link"
 
@@ -147,23 +170,39 @@ def Linkage.wants (l : Linkage) (file symbol : Nat) : Option Nat :=
 def Linkage.demands (l : Linkage) (atoms : List Atom) : List Nat :=
   atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).filterMap (l.wants a.file)
 
-/-- Keep only some libraries. Nothing defines the names of the others, but they still count for exports. -/
-def Resolved.release (r : Resolved) (stays : Nat → Bool) : Resolved :=
+/-- Keep only some libraries. Nothing defines the names of the others, but they still count for exports. Names of the layout can
+go, too. -/
+def Resolved.release (r : Resolved) (stays : Nat → Bool) (gone : String → Bool) : Resolved :=
   {r with
     libraries := (((List.range r.libraries.size).filter stays).map (r.libraries[·]!)).toArray
     outside := r.outside ++ ((List.range r.libraries.size).filter (!stays ·)).map (r.libraries[·]!)
     globals := r.globals.map fun g => match g.owner with
       | .shared n s => {g with owner := if stays n then .shared ((List.range n).filter stays).length s else .undefined}
+      | .layout moves => {g with owner := if gone g.name then .undefined else .layout moves}
       | _ => g}
 
-/-- With section collection, LLD keeps an --as-needed library only if a section that stays needs it. -/
+/-- The limits of sections that all went away. LLD doesn't define them, unless a relocation still needs them. -/
+def Fate.vacant (x : Fate) (atoms : List Atom) : List String :=
+  if x.table.isSome then [] else
+    let limits := x.link.source.globals.toList.filterMap fun g => (Live.Graph.bounds g.name).bind fun s => match g.owner with
+      | .layout _ => some (g.name,s)
+      | _ => none
+    if limits.isEmpty then [] else
+      let kept := HashSet.ofList (atoms.map (·.data.name))
+      let used := HashSet.ofList (atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).map fun s =>
+        x.link.name (x.link.key a.file s))
+      (limits.filter fun (name,s) => !kept.contains s && !used.contains name).map (·.1)
+
+/-- With section collection, LLD keeps an --as-needed library only if a section that stays needs it, and defines the limits only
+of a section that stays. -/
 def Fate.release (x : Fate) (inputs : List Input) (atoms : List Atom) : Option Fate :=
   if !(x.options.gc && x.options.lazy) then none else
     let used := HashSet.ofList (x.link.demands atoms)
     let given := inputs.flatMap Lazy.flatten
     let stays := fun n => used.contains n || Lazy.firm given x.link.source.libraries[n]!
-    if (List.range x.link.source.libraries.size).all stays then none else
-      some {x with link := {x.link with source := x.link.source.release stays}}
+    let gone := HashSet.ofList (x.vacant atoms)
+    if gone.isEmpty && (List.range x.link.source.libraries.size).all stays then none else
+      some {x with link := {x.link with source := x.link.source.release stays gone.contains}}
 
 /-- The sections of the output, and the link without the libraries that only dead sections need. -/
 def trim (inputs : List Input) (fate : Fate) (index : HashMap String Nat) : Result (Fate × List Atom) := do
@@ -183,9 +222,17 @@ def Resolved.secret (r : Resolved) (atoms : List Atom) : Option Global :=
       | _ => true
     | _ => true
 
+/-- A library needs the limits of a section that went away. -/
+def Resolved.deserted (r : Resolved) (ignored : List String) : Option Global :=
+  r.globals.toList.find? fun g => g.wanted && g.owner == .undefined && (Live.Graph.bounds g.name).isSome && !ignored.contains g.name &&
+    !(r.libraries.toList ++ r.outside).any fun l => l.symbols.any fun s => s.defined && s.name == g.name
+
 /-- What GNU ld refuses once files and sections are chosen. The loader only runs the .preinit_array of the program, and
 the libraries of a program have to find all names that they need. LLD allows both. -/
 def early (fate : Fate) (atoms : List Atom) : Result Unit := do
+  let _ ← ({options := fate.options, link := fate.link, atoms := atoms.toArray} : Plan).traces
+  if fate.options.lazy && !fate.options.loose.getD (fate.options.kind == .shared) then
+    if let some g := fate.link.source.deserted fate.options.ignored then throw s!"undefined reference to `{g.name}' in a library"
   if fate.options.kind != .shared && !fate.options.lazy then
     if let some g := fate.link.source.secret atoms then throw s!"hidden symbol {g.name} is referenced by a library"
   if fate.options.kind == .shared && !fate.options.lazy then

@@ -337,6 +337,8 @@ def program_damage(path):
     """Copies of the program at a fixed address with one fault each."""
     d = Dynamic(path)
     b = d.b
+    version = position(d.b, d.tag(0x6ffffff0))+2*d.names.index("aligned")+1
+    yield "a hidden version for a copied variable", d.change((version, bytes([d.b[version] ^ 0x80])))
     yield "another machine", d.change((18, b"\x03"))
     end = len(b)+-len(b) % 4096
     table, count = struct.unpack_from("<Q", b, 32)[0], struct.unpack_from("<H", b, 56)[0]
@@ -395,6 +397,8 @@ def library_damage(path):
         yield "a library that stays", d.retag(0x6ffffff9, 0x6ffffffb, 8)
     if d.tag(23) == d.tag(7)+d.tag(8):
         yield "entries that count twice", d.change(d.number(d.at[8][0]+8, d.tag(8)+24))
+    address = d.entry(6, "taken")
+    yield "an address from an entry for calls", d.change(d.number(address[0]+8, 7, "<I"))
     yield "another name for itself", d.change(d.number(d.at[14][0]+8, d.tag(14)+3))
     optional = d.symbol(d.names.index("no_hook"))
     yield "a name that it insists on", d.change((optional+4, bytes([0x10 | b[optional+4] & 15])))
@@ -453,6 +457,11 @@ def packed_damage(path):
         q += struct.unpack_from("<I", b, q+12)[0]
     yield "a version that no library has", d.change(d.number(q, 7, "<I"))
     yield "two versions with one number", d.change((q+6, b[other+6:other+8]))
+    # The second record: the first one is what the others share.
+    table = next(h for h in headers(b) if h[1] == 0x6474e550)[3]
+    first = table+4+struct.unpack_from("<i", b, table+4)[0]
+    second = first+4+struct.unpack_from("<I", b, first)[0]
+    yield "an unwind record of a gigabyte", d.change(d.number(second+3, b[second+3] ^ 0x40, "<B"))
     yield "packed relocations that glibc doesn't accept", d.change((q, b[other:other+4]), (q+8, b[other+8:other+12]))
 
 
@@ -462,6 +471,8 @@ def address_damage(path):
     taken = position(d.b, d.row(d.names.index("taken"))[4])
     taken += 4*(d.b[taken:taken+4] == b"\xf3\x0f\x1e\xfa")
     assert d.b[taken:taken+2] == b"\xff\x25"
+    version = position(d.b, d.tag(0x6ffffff0))+2*d.names.index("taken")+1
+    yield "a hidden version for a function with an address", d.change((version, bytes([d.b[version] ^ 0x80])))
     yield "an address that runs another function", d.change(d.number(taken+2, struct.unpack_from("<i", d.b, taken+2)[0]+8, "<i"))
 
 
@@ -505,8 +516,8 @@ def part_loader(test, d):
 
 # What is about the file. The others are about the command, or about the choices that the search makes.
 CLAUSES = set("""fits visible orders.known orders.unnamed orders.plain orders.apart orders.writable orders.counted orders.sizes orders.understood orders.inside orders.searchable orders.headers orders.directory
-requests.loader requests.located requests.needed requests.named requests.names requests.versions requests.records requests.numbered requests.packed requests.symbolic requests.eager requests.flags requests.threads
-starts.functions starts.rows exports.alike exports.complete exports.honest copied late runs.program runs.addresses""".split())
+requests.loader requests.located requests.needed requests.named requests.names requests.versions requests.records requests.numbered requests.packed requests.symbolic requests.eager requests.flags requests.threads requests.unique
+starts.functions starts.rows exports.alike exports.complete exports.honest exports.hidden copied late runs.program runs.addresses""".split())
 
 
 def part_options(test, d):
@@ -553,11 +564,30 @@ int one(int) __attribute__((ifunc("choose"))); extern int other(int) __attribute
     (d / "word.c").write_text("int one(int); __attribute__((used)) static int (*word)(int) = one; int again(int); int use(void) { return again(1); }\n")
     links.compile("word.o", "word.c", "-fPIC")
     links.make("words", "gcc", "-shared", "-Wl,--defsym=again=one", "names.o", "word.o")
+    # The loader adds the load address to a number, unless its row says SHN_ABS. At a fixed address that makes no difference.
+    def section(path):
+        x = Dynamic(path)
+        yield "a number in a section", x.change(x.number(x.symbol(x.names.index("five"))+6, 1, "<H"))
+    refuse(test, links.make("numbers", "gcc", "-shared", "-Wl,--defsym=five=5", "word.o", "names.o"), section, set())
+    fixed = links.make("fixed-numbers", "gcc", "-no-pie", "-rdynamic", "-Wl,--defsym=five=5", "small.o", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"])
+    for path, words in fixed.values():
+        (_, copy), = section(path)
+        (d / "other-row").write_bytes(copy)
+        out = run(test.main, "--like", f"{path},other-row", *words, cwd=d, ok=False).stdout.splitlines()
+        assert len(out) == 2 and all(line.startswith("correct ") for line in out), out
     # A library calls a function and takes its address. GNU ld then has one word for both, and in a program that gives the function an address, it holds that one.
     (d / "both.c").write_text("int far(int); int (*where(void))(int) { return far; } int call(void) { return far(1)+far(2); }\n")
     links.compile("both.o", "both.c", "-fPIC")
     for option in ("now", "lazy"):
         links.make(f"both-{option}", "gcc", "-shared", "both.o", f"-Wl,-z,{option}")
+    # Comments of both kinds in a version script. One hides a part.
+    (d / "comments.map").write_text("V1 { global: again* /* x */; /*/ local: * ; */ };\n#c { use; };\n#V3 { one; };\nV2 { global: **; local: *; } V1 # older\n;\n")
+    links.make("comments", "gcc", "-shared", "-Wl,--defsym=again=one,--version-script=comments.map", "names.o", "word.o")
+    # GNU ld and Bald refuse a part in which what is local comes first.
+    (d / "order.map").write_text("{ local: *; global: use; };\n")
+    path, words = links.make("ordered", "gcc", "-shared", "word.o", "names.o")["bfd"]
+    p = run(test.main, "--command", path, *words, "--version-script=order.map", cwd=d, ok=False)
+    assert p.returncode and "without a meaning" in p.stdout+p.stderr, (p.stdout, p.stderr)
     # A command with something that the description has no words for is right for no file.
     path, words = links.make("again", "gcc", "small.o")["bfd"]
     (d / "strange.map").write_text('{ extern "C++" { f*; }; };\n')
@@ -613,7 +643,7 @@ def rust_linker(main, directory, linkers, words):
         path = f"{out}.{linker}"
         command = ["cc", f"-B{directory}/{linker}", *words]
         run(*command, "-o", path)
-        p = run(main, "--command", path, *driver_arguments(*command), ok=False)
+        p = run(main, "--command", path, "ld.bfd", *driver_arguments(*command), ok=False)
         assert p.returncode == 0, (p.stdout, p.stderr)
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(one, linkers))
@@ -642,7 +672,7 @@ def part_random(test, d):
         # Bald goes back to archives, so it can link more than GNU ld, whose selection of files the description follows.
         if made in ([], ["bald"]):
             return "no link"
-        p = run(test.main, "--command", ",".join(made), *words, cwd=folder, ok=False)
+        p = run(test.main, "--command", ",".join(made), "ld.bfd", *words, cwd=folder, ok=False)
         if p.returncode == 2:
             return "an option without a meaning"
         lines = p.stdout.splitlines()[1:]
@@ -758,7 +788,15 @@ def part_faults(test, d):
     # This program never calls the functions, so only other files would notice.
     (d / "address.c").write_text("int taken(int), plain(int); int main(void) { int (*volatile f)(int) = taken, (*volatile g)(int) = plain; return f == g; }\n")
     links.compile("address.o", "address.c", "-fno-pic")
+    links.compile("other.o", "address.c", "-fPIC")
     refuse(test, links.make("address", "gcc", "-no-pie", "-Wl,-z,lazy", "address.o", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"]), address_damage, alone)
+    # DT_GNU_FLAGS_1. LLD doesn't know the option.
+    def unique(path):
+        x = Dynamic(path)
+        yield "no word that it is unique", x.change(x.number(x.at[0x6ffffdf4][0]+8, 0))
+    single = [k for k in test.linkers if k in ("bfd", "bald")]
+    refuse(test, links.make("unique", "gcc", "-shared", "other.o", "-Wl,-z,nounique,-z,unique", linkers=single), unique, alone)
+    links.make("shared-again", "gcc", "-shared", "other.o", "-Wl,-z,unique,-z,nounique", linkers=single)
     print("refused by one clause alone:", ", ".join(sorted(alone)))
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 

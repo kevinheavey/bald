@@ -17,6 +17,7 @@ bald-elf-types.workspace = true
 bald-input-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true
+bald-reloc-records.workspace = true
 rayon.workspace = true
 
 [lints]

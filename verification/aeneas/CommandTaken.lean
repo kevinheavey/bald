@@ -98,8 +98,9 @@ theorem no_asker {n v : Str} (h : (!askers.any (n = lit ·)) = true) (i : bald_a
     str_lit (w := "--export-dynamic-symbol-list") (by decide +kernel),
     str_lit (w := "--export-dynamic-symbol") (by decide +kernel),str_lit (w := "--exclude-libs") (by decide +kernel),
     str_lit (w := "--format") (by decide +kernel),str_lit (w := "--oformat") (by decide +kernel),
-    str_lit (w := "--defsym") (by decide +kernel),h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1,h.2.2.2.2.2.1,h.2.2.2.2.2.2.1,
-    h.2.2.2.2.2.2.2,decide_false,Bool.false_eq_true,↓reduceIte]
+    str_lit (w := "--defsym") (by decide +kernel),str_lit (w := "--gpsize") (by decide +kernel),
+    str_lit (w := "--max-cache-size") (by decide +kernel),str_lit (w := "--hash-size") (by decide +kernel),
+    str_lit (w := "--flto-partition") (by decide +kernel),h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1,h.2.2.2.2.2.1,h.2.2.2.2.2.2.1,h.2.2.2.2.2.2.2.1,h.2.2.2.2.2.2.2.2.1,h.2.2.2.2.2.2.2.2.2.1,h.2.2.2.2.2.2.2.2.2.2.1,h.2.2.2.2.2.2.2.2.2.2.2,decide_false,Bool.false_eq_true,↓reduceIte]
 
 theorem ask_none {a : Str} (q : calm a = true) (next : Option Str) (b : Bald σ) :
     ask a next b.input b.common b.layout b.link b.dynamic b.optimization =
@@ -120,15 +121,17 @@ theorem ask_none {a : Str} (q : calm a = true) (next : Option Str) (b : Bald σ)
 
 theorem short_choices : ∀ r ∈ choices, r.1.toByteArray.size ≤ 64 ∧ ∀ v ∈ r.2, v.1.toByteArray.size ≤ 64 := by decide +kernel
 
-theorem based_lit (a : Str) : (a = str "--image-base" ∨ a = str "-Ttext-segment") ↔ bases.any (a = lit ·) = true := by
-  rw [str_lit (by decide +kernel),str_lit (by decide +kernel)]
-  simp [bases]
+theorem not_placing {a : Str} (h : bases.any (a = lit ·) = false) : placing a = none := by
+  simp only [bases,List.any_cons,List.any_nil,Bool.or_false,Bool.or_eq_false_iff,decide_eq_false_iff_not] at h
+  simp only [placing,str_lit (w := "--image-base") (by decide +kernel),str_lit (w := "-Ttext-segment") (by decide +kernel),
+    str_lit (w := "-Ttext") (by decide +kernel),str_lit (w := "-Tdata") (by decide +kernel),str_lit (w := "-Tbss") (by decide +kernel),
+    h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2,or_self,↓reduceIte]
 
 theorem unknown {n v : Str} (h : (!choices.any (n = lit ·.1) && !bases.any (n = lit ·)) = true) (b : Bald σ) :
     bald_args_tables.choice.set n v b.input b.common b.layout b.link = ok (false,b.input,b.common,b.layout,b.link) := by
   simp only [Bool.and_eq_true,Bool.not_eq_true'] at h
   obtain ⟨h,far⟩ := h
-  have far : ¬(n = str "--image-base" ∨ n = str "-Ttext-segment") := by rw [based_lit,far]; exact Bool.false_ne_true
+  have far := not_placing far
   have none_ : pick choices n = none := by
     rw [← Option.not_isSome_iff_eq_none,pick_lit fun r m => (short_choices r m).1]
     simpa using h
@@ -139,7 +142,7 @@ theorem unknown {n v : Str} (h : (!choices.any (n = lit ·.1) && !bases.any (n =
   have note : n ≠ str "--package-metadata" := by
     rw [str_lit (by decide +kernel)]
     simp only [choices,List.any_cons,List.any_nil,Bool.or_eq_false_iff,decide_eq_false_iff_not] at h
-    exact h.2.2.2.2.2.2.2.2.1
+    exact h.2.2.2.2.2.2.2.2.2.1
   simp only [bald_args_tables.choice.set,core.str.traits.PartialEqStr.eq,toStr_str,build,note,decide_false,Bool.false_eq_true,
     parse_choice,far,↓reduceIte,none_,Option.bind_none,bind_ok]
 
@@ -158,15 +161,17 @@ theorem choose_none {a : Str} (q : quiet a = true) (next : Option Str) (b : Bald
     · simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--sort-common") (by decide +kernel),h3]
     by_cases h4 : a = lit "--package-metadata"
     · simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--package-metadata") (by decide +kernel),h4]
+    by_cases h5 : a = lit "--demangle"
+    · simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--demangle") (by decide +kernel),h5]
     simp only [Bool.and_eq_true] at q
     obtain ⟨q,far⟩ := q
     have q : (!choices.any (a = lit ·.1) && !bases.any (a = lit ·)) = true := by
       refine Bool.and_eq_true_iff.mpr ⟨?_,far⟩
       simp only [separate,choices,List.any_cons,List.any_nil,Bool.not_eq_true',Bool.or_eq_false_iff,decide_eq_false_iff_not] at q ⊢
-      exact ⟨h2,q.1,q.2.1,q.2.2.1,h1,q.2.2.2.1,q.2.2.2.2.1,h3,h4,trivial⟩
+      exact ⟨h2,q.1,q.2.1,q.2.2.1,h1,q.2.2.2.1,q.2.2.2.2.1,h5,h3,h4,trivial⟩
     simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),
       str_lit (w := "--icf") (by decide +kernel),str_lit (w := "--sort-common") (by decide +kernel),
-      str_lit (w := "--package-metadata") (by decide +kernel),h1,h2,h3,h4,unknown q]
+      str_lit (w := "--package-metadata") (by decide +kernel),str_lit (w := "--demangle") (by decide +kernel),h1,h2,h3,h4,h5,unknown q]
 
 theorem none_taken : ((0#usize : Std.Usize) > 0#usize) = False := by simp
 
@@ -354,7 +359,7 @@ theorem word_machine {x : Str} {b : Bald σ} {common optimization}
     Bool.false_eq_true,↓reduceIte,bind_ok,made]
   rfl
 
-theorem word_keyword {x : Str} {b : Bald σ} {link} (made : bald_args_tables.keyword.set x b.link = ok (true,link)) :
+theorem word_keyword {x : Str} {b : Bald σ} {link} (made : bald_args_z_words.set x b.link = ok (true,link)) :
     reading (lit "-z") (some x) b = ok (packed 2#usize {b with link}) := by
   have r1 : lit "-z" ≠ lit "-" := by decide +kernel
   have r2 : ([45#u8] : List Std.U8).isPrefixOf (lit "-z").val = true := by decide +kernel
@@ -594,10 +599,9 @@ theorem chosen_value {w x : String} {c : Choice} (h : choice w x = some c) {v : 
   have found : (pick choices (lit w)).bind (pick · v) = some c := by
     rw [pick_text (fun r m => (short_choices r m).1.trans max) (text_lit small.1),option]
     exact (pick_text (fun r m => (small.2 r m).trans max) t).trans value
-  have far : ¬(lit w = str "--image-base" ∨ lit w = str "-Ttext-segment") := by
+  have far : placing (lit w) = none := by
     have all : ∀ r ∈ choices, bases.any (lit r.1 = lit ·) = false := by decide +kernel
-    rw [based_lit,all _ (lookup_mem option)]
-    exact Bool.false_ne_true
+    exact not_placing (all _ (lookup_mem option))
   have note : lit w ≠ str "--package-metadata" := by
     have all : ∀ r ∈ choices, r.2 ≠ [] → lit r.1 ≠ lit "--package-metadata" := by decide +kernel
     rw [str_lit (by decide +kernel)]
@@ -648,13 +652,20 @@ theorem set_package {v : Str} {x : String} (t : Text v x) {s u : State} {b : Bal
 /-- `choice::set` for an address. -/
 theorem based_value {w x : String} {n : Nat} (h : w ∈ bases) (read : hexadecimal x = .ok n) {v : Str} (t : Text v x) (b : Bald σ) :
     ∃ base : Std.U64, base.val = n ∧ ∀ {input common layout link},
-      Choice.set (.Base base) b.input b.common b.layout b.link = ok (input,common,layout,link) →
+      Choice.set (placement w base) b.input b.common b.layout b.link = ok (input,common,layout,link) →
       bald_args_tables.choice.set (lit w) v b.input b.common b.layout b.link = ok (true,input,common,layout,link) := by
   obtain ⟨base,made,is⟩ := CommandNumbers.address_ok t read
   refine ⟨base,is,fun set => ?_⟩
-  have near : lit w = str "--image-base" ∨ lit w = str "-Ttext-segment" := by
-    rw [based_lit,List.any_eq_true]
-    exact ⟨w,h,by simp⟩
+  have near : ∃ f, placing (lit w) = some f ∧ f base = placement w base := by
+    have other : ∀ a ∈ ["--image-base","-Ttext-segment","-Ttext","-Tdata","-Tbss"], ∀ b ∈ ["--image-base","-Ttext-segment","-Ttext","-Tdata","-Tbss"],
+        a ≠ b → lit a ≠ lit b := by decide +kernel
+    simp only [List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true,ne_eq,String.reduceEq,not_true_eq_false,
+      not_false_eq_true,forall_const] at other
+    simp only [bases,List.mem_cons,List.not_mem_nil,or_false] at h
+    simp only [placing,str_lit (w := "--image-base") (by decide +kernel),str_lit (w := "-Ttext-segment") (by decide +kernel),
+      str_lit (w := "-Ttext") (by decide +kernel),str_lit (w := "-Tdata") (by decide +kernel),str_lit (w := "-Tbss") (by decide +kernel)]
+    obtain rfl | rfl | rfl | rfl | rfl := h <;> simp only [other,placement,String.reduceEq,↓reduceIte,true_or,or_true,or_self] <;> exact ⟨_,rfl,rfl⟩
+  obtain ⟨f,near,chosen⟩ := near
   have other : lit w ≠ str "--build-id" := by
     have all : ∀ w ∈ bases, lit w ≠ lit "--build-id" := by decide +kernel
     rw [str_lit (by decide +kernel)]
@@ -664,7 +675,7 @@ theorem based_value {w x : String} {n : Nat} (h : w ∈ bases) (read : hexadecim
     rw [str_lit (by decide +kernel)]
     exact all w h
   simp only [bald_args_tables.choice.set,core.str.traits.PartialEqStr.eq,toStr_str,other,note,decide_false,Bool.false_eq_true,
-    parse_choice,near,↓reduceIte,made,bind_ok,Option.map_some,set]
+    parse_choice,near,made,bind_ok,Option.map_some,chosen,set]
   rfl
 
 /-! The loop. -/
@@ -818,6 +829,11 @@ def letter (a : Str) : Option String :=
   else if (lit "-l").val.isPrefixOf a.val then
     if ["-library","-lto-O","-large-address-aware"].any (fun n => (lit n).val.isPrefixOf a.val) then none else some "-l"
   else if (lit "-m").val.isPrefixOf a.val then some "-m"
+  else if (lit "-z").val.isPrefixOf a.val then some "-z"
+  else if (lit "-y").val.isPrefixOf a.val then some "-y"
+  else if (lit "-P").val.isPrefixOf a.val then some "-P"
+  else if (lit "-F").val.isPrefixOf a.val then some "-F"
+  else if (lit "-R").val.isPrefixOf a.val then some "-R"
   else if completes a || (once a).isSome then none
   else if (lit "-e").val.isPrefixOf a.val then some "-e"
   else if (lit "-u").val.isPrefixOf a.val then some "-u"
@@ -833,19 +849,18 @@ theorem length_eq (a : Str) : core.str.Str.len a = ok (Slice.len a) ∧ ((Slice.
   simp [Slice.len]
 
 theorem short_eq (a : Str) : bald_args_plain.letters.short a = ok ((letter a).map lit) := by
-  have words : ∀ w ∈ ["-L","-l","-library","-lto-O","-large-address-aware","-m","-e","-u"], str w = lit w :=
-    fun n m => str_lit ((by decide +kernel : ∀ n ∈ ["-L","-l","-library","-lto-O","-large-address-aware","-m","-e","-u"],
+  have words : ∀ w ∈ ["-L","-l","-library","-lto-O","-large-address-aware","-m","-z","-y","-P","-F","-R","-e","-u"], str w = lit w :=
+    fun n m => str_lit ((by decide +kernel : ∀ n ∈ ["-L","-l","-library","-lto-O","-large-address-aware","-m","-z","-y","-P","-F","-R","-e","-u"],
       n.toByteArray.size ≤ 64) n m)
   simp only [List.forall_mem_cons] at words
-  obtain ⟨w1,w2,w3,w4,w5,w6,w7,w8,_⟩ := words
-  simp only [bald_args_plain.letters.short,letter,(length_eq a).1,(length_eq a).2,toStr_str,w1,w2,w3,w4,w5,w6,w7,w8,starts_text,longer_eq,contains_eq,bind_ok,
-    List.any_cons,List.any_nil,Bool.or_false,ite_or]
-  repeat' split
-  all_goals simp_all
+  obtain ⟨w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,w13,_⟩ := words
+  simp only [bald_args_plain.letters.short,letter,(length_eq a).1,(length_eq a).2,toStr_str,w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,w13,starts_text,longer_eq,contains_eq,bind_ok,
+    List.any_cons,List.any_nil,Bool.or_false,ite_or,apply_ite (Option.map lit),apply_ite ok,Option.map_some,Option.map_none]
+  cases completes a <;> cases (once a).isSome <;> rfl
 
 /-- `halves` without the monad. -/
 def split (a : Str) : Option (Str × Str) := match letter a with
-  | some w => (after w a).map (lit w,·)
+  | some w => (after w a).map ((((pick doubles (lit w)).map str).getD (lit w)),·)
   | none => match once a with
     | some p => if p.1.val.length < 3 then none else some (((pick doubles p.1).map str).getD p.1,p.2)
     | none => none
@@ -856,7 +871,8 @@ theorem halves_eq (a : Str) : halves a = ok (split a) := by
   cases letter a with
   | some w =>
     simp only [Option.map_some,bind_ok,strip]
-    cases after w a <;> simp [core.option.Try.branch,core.option.FromResidual.from_residual]
+    cases after w a <;> cases d : pick doubles (lit w) <;>
+      simp [core.option.Try.branch,core.option.FromResidual.from_residual,parse_double,d]
   | none =>
     simp only [Option.map_none,bind_ok,(once_eq a).1]
     cases once a with
@@ -879,24 +895,31 @@ theorem glued_target {x : Str} {b : Bald σ} {common optimization}
   simp only [gluing,glued,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.2.1,decide_true,↓reduceIte,bind_ok,made]
   rfl
 
-theorem glued_choice {o v : Str} {b : Bald σ} (ne : o ≠ lit "-m") {input common layout link}
-    (made : bald_args_tables.choice.set o v b.input b.common b.layout b.link = ok (true,input,common,layout,link)) :
-    gluing o v b = ok (stuck {b with input, common, layout, link}) := by
-  simp only [gluing,glued,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.2.1,ne,decide_false,Bool.false_eq_true,↓reduceIte,bind_ok,made]
+theorem glued_key {x : Str} {b : Bald σ} {link} (made : bald_args_z_words.set x b.link = ok (true,link)) :
+    gluing (lit "-z") x b = ok (stuck {b with link}) := by
+  have ne : lit "-z" ≠ lit "-m" := by decide +kernel
+  simp only [gluing,glued,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.1,lits.2.2.1,ne,decide_true,decide_false,Bool.false_eq_true,
+    ↓reduceIte,bind_ok,made]
   rfl
 
-theorem glued_asked {o v : Str} {b : Bald σ} {s : State} (h : Carries s b) (ne : o ≠ lit "-m")
+theorem glued_choice {o v : Str} {b : Bald σ} (ne : o ≠ lit "-m" ∧ o ≠ lit "-z") {input common layout link}
+    (made : bald_args_tables.choice.set o v b.input b.common b.layout b.link = ok (true,input,common,layout,link)) :
+    gluing o v b = ok (stuck {b with input, common, layout, link}) := by
+  simp only [gluing,glued,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.1,lits.2.2.1,ne.1,ne.2,decide_false,Bool.false_eq_true,↓reduceIte,bind_ok,made]
+  rfl
+
+theorem glued_asked {o v : Str} {b : Bald σ} {s : State} (h : Carries s b) (ne : o ≠ lit "-m" ∧ o ≠ lit "-z")
     (far : (!choices.any (o = lit ·.1) && !bases.any (o = lit ·)) = true) {dynamic}
     (made : bald_args_tables.request.valued o v b.input b.dynamic = ok (true,dynamic)) :
     gluing o v b = ok (stuck {b with dynamic}) := by
-  simp [gluing,glued,stuck,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.2.1,ne,
+  simp [gluing,glued,stuck,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.1,lits.2.2.1,ne.1,ne.2,
     unknown far,lld_none h,made]
 
-theorem glued_plain {o v : Str} {b b' : Bald σ} {s : State} (h : Carries s b) (ne : o ≠ lit "-m")
+theorem glued_plain {o v : Str} {b b' : Bald σ} {s : State} (h : Carries s b) (ne : o ≠ lit "-m" ∧ o ≠ lit "-z")
     (far : (!choices.any (o = lit ·.1) && !bases.any (o = lit ·)) = true) (calm_ : (!askers.any (o = lit ·)) = true)
     (known_ : (CommandTables.attached.any fun n => o = lit n) = true) (loud : empty_soname o (some v) = ok false)
     (took : Took o [v] b [] b') : gluing o v b = ok (stuck b') := by
-  simp [gluing,glued,stuck,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.2.1,ne,
+  simp [gluing,glued,stuck,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.1,lits.2.2.1,ne.1,ne.2,
     unknown far,lld_none h,no_asker calm_,attached_lit,known_,loud,plain_took (o := some v) (o' := none) took]
 
 /-- For a word with its value, `word` does what `glued` does. -/
@@ -948,7 +971,7 @@ theorem no_double {a : Str} {w : String} (t : Text a w) (h : w ∉ doubles.map (
   (pick_text short_doubles t).trans (lookup_none h)
 
 /-- What the proofs need to know about a long name that has its value after `=`. -/
-def pairing (w : String) : Bool := fits w && apart "-m" (w ++ "=") && 3 ≤ (lit w).val.length
+def pairing (w : String) : Bool := fits w && ["-m","-z","-y","-P","-F","-R"].all (apart · (w ++ "=")) && 3 ≤ (lit w).val.length
 
 /-- The name that Bald's tables have for this one. -/
 def tabled (w : String) : String := (doubles.lookup w).getD w
@@ -958,6 +981,8 @@ theorem glue_long {a : Str} {w x : String} (fit : pairing w = true) (small : w.t
     (∀ next, reading a next b = ok (packed 0#usize b)) ∧ pick doubles a = none ∧ ∃ v, split a = some (lit (tabled w),v) ∧ Text v x := by
   simp only [pairing,Bool.and_eq_true,decide_eq_true_eq] at fit
   obtain ⟨⟨fit,m⟩,long⟩ := fit
+  simp only [List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true] at m
+  obtain ⟨m,kz,ky,kP,kF,kR⟩ := m
   obtain ⟨v,first,cutting,tv,e⟩ := long_word fit t
   obtain ⟨f1,f2⟩ := equal_free w x
   refine ⟨fun _ => listed_none t first f1 c,no_double t f2,v,?_,tv⟩
@@ -972,7 +997,7 @@ theorem glue_long {a : Str} {w x : String} (fit : pairing w = true) (small : w.t
       exact Bool.eq_false_iff.mpr no
   have none_ : letter a = none := by
     unfold letter
-    simp only [front m,front kL,front kl,cutting,Option.isSome_some,Bool.or_true,
+    simp only [front m,front kz,front ky,front kP,front kF,front kR,front kL,front kl,cutting,Option.isSome_some,Bool.or_true,
       Bool.false_eq_true,↓reduceIte,ite_self]
   unfold split
   rw [none_,cutting]
@@ -991,14 +1016,25 @@ theorem prefix_bytes {l m : List Std.U8} : l <+: m ↔ (l.map fun b => b.val.toU
 theorem front_text {a b : Str} {n w : String} (t : Text a n) (t' : Text b w) : a.val.isPrefixOf b.val = starts n w := by
   rw [starts,Bool.eq_iff_iff,List.isPrefixOf_iff_prefix,List.isPrefixOf_iff_prefix,prefix_bytes,t.bytes,t'.bytes]
 
-theorem letter_words : (∀ n ∈ tableWords, letters.any (starts · n) = true → n ∈ letterWords) ∧
-    ∀ n ∈ doubles.map (·.1), letters.any (starts · n) = true → n ∈ letterWords := by
+theorem letter_words : (∀ n ∈ tableWords, glueing.any (starts · n) = true → n ∈ letterWords) ∧
+    ∀ n ∈ doubles.map (·.1), glueing.any (starts · n) = true → n ∈ letterWords := by
   refine ⟨?_,?_⟩ <;> decide +kernel
 
-theorem glue_short {a : Str} {w x : String} (m : w ∈ letters) (some_ : x ≠ "") (c' : clash w x = false)
+/-- The name that `halves` gives a letter. -/
+theorem named_double {w : String} (small : w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) :
+    ((pick doubles (lit w)).map str).getD (lit w) = lit (tabled w) := by
+  rw [pick_text short_doubles (text_lit small.1)]
+  cases look : doubles.lookup w with
+  | none => simp only [tabled,look]; rfl
+  | some d =>
+    simp only [tabled,look,Option.getD_some] at small ⊢
+    simp only [Option.map_some,Option.getD_some,str_lit small.2]
+
+theorem glue_short {a : Str} {w x : String} (m : w ∈ glueing) (some_ : x ≠ "") (c' : clash w x = false)
     (t : Text a (w ++ x)) {b : Bald σ} {s : State} (c : Carries s b) :
-    (∀ next, reading a next b = ok (packed 0#usize b)) ∧ pick doubles a = none ∧ ∃ v, split a = some (lit w,v) ∧ Text v x := by
-  have small : ∀ w ∈ letters, w.toByteArray.size ≤ 64 ∧ (lit w).val = 45#u8 :: (lit w).val.tail ∧ (lit w).val.length = 2 ∧
+    (∀ next, reading a next b = ok (packed 0#usize b)) ∧ pick doubles a = none ∧ ∃ v, split a = some (lit (tabled w),v) ∧ Text v x := by
+  have names_ : ∀ w ∈ glueing, w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64 := by decide +kernel
+  have small : ∀ w ∈ glueing, w.toByteArray.size ≤ 64 ∧ (lit w).val = 45#u8 :: (lit w).val.tail ∧ (lit w).val.length = 2 ∧
       apart "-plugin-opt=" w = true := by decide +kernel
   obtain ⟨small,s_,two,far⟩ := small w m
   obtain ⟨v,e,is,tv⟩ := split_text small t
@@ -1011,7 +1047,7 @@ theorem glue_short {a : Str} {w x : String} (m : w ∈ letters) (some_ : x ≠ "
   have size : ¬ a.val.length < 3 := by rw [e,List.length_append]; omega
   simp only [clash,Bool.or_eq_false_iff,List.contains_eq_mem,decide_eq_false_iff_not] at c'
   obtain ⟨⟨f0,l1⟩,l2⟩ := c'
-  have begins : letters.any (starts · (w ++ x)) = true := by
+  have begins : glueing.any (starts · (w ++ x)) = true := by
     refine List.any_eq_true.mpr ⟨w,m,?_⟩
     rw [← front_text (text_lit small) t]
     exact List.isPrefixOf_iff_prefix.mpr ⟨_,e.symm⟩
@@ -1023,7 +1059,7 @@ theorem glue_short {a : Str} {w x : String} (m : w ∈ letters) (some_ : x ≠ "
     have all : ∀ n ∈ own_words, a ≠ lit n := fun n m => no ((by decide +kernel : ∀ n ∈ own_words, n ∈ tableWords) n m)
     simpa [early,no (n := "-") (by decide +kernel),front,not_after far e] using all
   refine ⟨fun _ => listed_none t first f1 c,no_double t f2,v,?_,tv⟩
-  suffices known_ : letter a = some w by rw [split,known_]; simp only [is,Option.map_some]
+  suffices known_ : letter a = some w by rw [split,known_]; simp only [is,Option.map_some,named_double (names_ w m)]
   have front (n : String) (small : n.toByteArray.size ≤ 64) : (lit n).val.isPrefixOf a.val = starts n (w ++ x) :=
     front_text (text_lit small) t
   have own : (lit w).val.isPrefixOf a.val = true := List.isPrefixOf_iff_prefix.mpr ⟨_,e.symm⟩
@@ -1057,9 +1093,9 @@ theorem glue_short {a : Str} {w x : String} (m : w ∈ letters) (some_ : x ≠ "
         exact m3 this
       rw [CliText.partition,ite_eq_right none_] at cutting
       exact Option.map_eq_none_iff.mp cutting
-  simp only [letters,List.mem_cons,List.not_mem_nil,or_false] at m
+  simp only [glueing,letters,List.cons_append,List.nil_append,List.mem_cons,List.not_mem_nil,or_false] at m
   unfold letter
-  rcases m with rfl | rfl | rfl | rfl
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [size,own,↓reduceIte]
   · have none_ : (["-library","-lto-O","-large-address-aware"].any fun n => (lit n).val.isPrefixOf a.val) = false := by
       have short_ : ∀ n ∈ ["-library","-lto-O","-large-address-aware"], n.toByteArray.size ≤ 64 := by decide +kernel
@@ -1071,21 +1107,33 @@ theorem glue_short {a : Str} {w x : String} (m : w ∈ letters) (some_ : x ≠ "
     simp only [size,miss (n := "-L") (by decide +kernel),own,none_,Bool.false_eq_true,↓reduceIte]
   · obtain ⟨k1,k2⟩ := open_ (.inl rfl)
     simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),
-      k1,k2,own,Option.isSome_none,Bool.or_self,Bool.false_eq_true,↓reduceIte]
+      miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),
+      miss (n := "-F") (by decide +kernel),miss (n := "-R") (by decide +kernel),k1,k2,own,Option.isSome_none,Bool.or_self,Bool.false_eq_true,↓reduceIte]
   · obtain ⟨k1,k2⟩ := open_ (.inr rfl)
     simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),
+      miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),
+      miss (n := "-F") (by decide +kernel),miss (n := "-R") (by decide +kernel),
       miss (n := "-e") (by decide +kernel),k1,k2,own,Option.isSome_none,Bool.or_self,Bool.false_eq_true,↓reduceIte]
+  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
+  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
+  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
+  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
+  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),miss (n := "-F") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
 
 /-- The word `-melf_x86_64`. -/
 theorem glue_target {a : Str} {w : String} {target} (row : targets.lookup w = some target) (t : Text a ("-m" ++ w))
     {b : Bald σ} {s : State} (c : Carries s b) :
     (∀ next, reading a next b = ok (packed 0#usize b)) ∧ pick doubles a = none ∧ ∃ v, split a = some (lit "-m",v) ∧ Text v w := by
   have all : ∀ w ∈ targets.map (·.1), ("-m" ++ w).toByteArray.size ≤ 64 ∧ w.toByteArray.size ≤ 64 ∧ early (lit ("-m" ++ w)) = true ∧
-      ("-m" ++ w) ∉ tableWords ∧ ("-m" ++ w) ∉ doubles.map (·.1) ∧ split (lit ("-m" ++ w)) = some (lit "-m",lit w) := by decide +kernel
-  obtain ⟨small,small',first,f1,f2,cutting⟩ := all w (List.mem_map_of_mem (lookup_mem row))
+      ("-m" ++ w) ∉ tableWords ∧ ("-m" ++ w) ∉ doubles.map (·.1) ∧ letter (lit ("-m" ++ w)) = some "-m" ∧ after "-m" (lit ("-m" ++ w)) = some (lit w) := by decide +kernel
+  obtain ⟨small,small',first,f1,f2,letter_,after_⟩ := all w (List.mem_map_of_mem (lookup_mem row))
   obtain rfl := known small t
-  exact ⟨fun _ => listed_none t first f1 c,no_double t f2,_,cutting,text_lit small'⟩
+  refine ⟨fun _ => listed_none t first f1 c,no_double t f2,lit w,?_,text_lit small'⟩
+  have own : tabled "-m" = "-m" := by decide +kernel
+  rw [split,letter_]
+  simp only [after_,Option.map_some,named_double (w := "-m") (by decide +kernel),own]
 
+set_option maxHeartbeats 1000000 in
 theorem double_facts : (∀ r ∈ doubles, early (lit r.1) = true) ∧ (∀ r ∈ doubles, r.1.toByteArray.size ≤ 64 ∧ r.2.toByteArray.size ≤ 64) ∧
     (∀ r ∈ doubles, doubles.lookup r.2 = none) ∧ (∀ r ∈ doubles, r.1 ∉ tableWords) ∧ ∀ r ∈ doubles, split (lit r.2) = none := by
   refine ⟨?_,?_,?_,?_,?_⟩ <;> decide +kernel
@@ -1147,7 +1195,8 @@ theorem reads_two {a x : Str} {args : List Str} {b b1 b' : Bald σ}
 
 theorem plugged {s : State} {b : Bald σ} {l} (h : Carries s b) (p : Plugged b.link l) : Carries s {b with link := l} := by
   obtain ⟨whole_,_⟩ := p
-  obtain ⟨cgo,args,ignored,severity,z,symver⟩ := l
+  obtain ⟨cgo,args,ignored,severity,z,symver,reports⟩ := l
+  obtain rfl : reports = b.link.reports := congrArg (·.reports) whole_
   obtain rfl : z = b.link.z := congrArg (·.z) whole_
   obtain rfl : severity = b.link.unresolved_diagnostics := congrArg (·.unresolved_diagnostics) whole_
   have e := congrArg (·.args) whole_
@@ -1160,17 +1209,19 @@ theorem plugged {s : State} {b : Bald σ} {l} (h : Carries s b) (p : Plugged b.l
     (congrArg (·.fortran_common) e).trans old.commons,root ▸ old.root,
     old.fini.trans (congrArg (·.fini.getD "_fini") e).symm,old.overlooked.trans (congrArg (·.ignore_unresolved.val) e).symm,
     old.orphans.trans (congrArg (placed ·.orphan_handling) e).symm,
-    old.visible.trans (congrArg (·.gc_keep_exported) e).symm]
+    old.visible.trans (congrArg (·.gc_keep_exported) e).symm,
+    ⟨old.reports.1,(congrArg (·.gc_report) e).trans old.reports.2.1,old.reports.2.2⟩]
 
 theorem plugged_spare {b : Bald σ} {l} {k : Nat} (r : Spare b (k+1)) (p : Plugged b.link l) : Spare {b with link := l} k := by
   have less := r.less (Nat.le_succ k)
   have room := r.plugins
   obtain ⟨e,p1,p2⟩ := p
+  have reports : l.reports = b.link.reports := congrArg (·.reports) e
   replace e := congrArg (·.args) e
   exact ⟨less.inputs,less.dirs,less.forced,by simp only; omega,by
     have same : l.args.ignore_unresolved = b.link.args.ignore_unresolved := congrArg (·.ignore_unresolved) e
     have asked : l.args.target_options = b.link.args.target_options := congrArg (·.target_options) e
-    simp only [lengths,same,asked]
+    simp only [lengths,same,asked,reports]
     exact less.names⟩
 
 theorem option_word {α : Type} {rows : List (String × α)} (small : ∀ r ∈ rows, r.1.toByteArray.size ≤ 64)
@@ -1187,17 +1238,17 @@ theorem loud_option {α : Type} {rows : List (String × α)} (small : ∀ r ∈ 
 /-- Facts about each long name that can have its value after `=`. -/
 theorem glue_facts :
     (∀ w ∈ ["--undefined","--output","--entry","--library-path","--library","--dynamic-linker","-dynamic-linker"], pairing w = true ∧
-      (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧ lit w ≠ lit "-m" ∧
+      (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧ (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧
       (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧ (!askers.any (lit w = lit ·)) = true ∧
       (CommandTables.attached.any fun n => lit w = lit n) = true) ∧
     (∀ r ∈ choices, pairing r.1 = true ∧ (r.1.toByteArray.size ≤ 64 ∧ (tabled r.1).toByteArray.size ≤ 64) ∧ tabled r.1 = r.1 ∧
-      lit r.1 ≠ lit "-m") ∧
-    (∀ w ∈ askers, pairing w = true ∧ (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧ lit w ≠ lit "-m" ∧
+      (lit r.1 ≠ lit "-m" ∧ lit r.1 ≠ lit "-z")) ∧
+    (∀ w ∈ askers, pairing w = true ∧ (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧ (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧
       (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true) ∧
     (pairing "--build-id" = true ∧ ("--build-id".toByteArray.size ≤ 64 ∧ (tabled "--build-id").toByteArray.size ≤ 64) ∧
-      tabled "--build-id" = "--build-id" ∧ lit "--build-id" ≠ lit "-m") ∧
-    (∀ w ∈ bases, pairing w = true ∧ (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧ lit w ≠ lit "-m") ∧
-    ∀ w ∈ joining, pairing w = true ∧ (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧ lit w ≠ lit "-m" ∧
+      tabled "--build-id" = "--build-id" ∧ (lit "--build-id" ≠ lit "-m" ∧ lit "--build-id" ≠ lit "-z")) ∧
+    (∀ w ∈ bases, pairing w = true ∧ (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧ (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z")) ∧
+    ∀ w ∈ joining, pairing w = true ∧ (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧ (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧
       (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧ (!askers.any (lit w = lit ·)) = true ∧
       (CommandTables.attached.any fun n => lit w = lit n) = true := by
   refine ⟨?_,?_,?_,?_,?_,?_⟩ <;> decide +kernel
@@ -1261,7 +1312,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
         gnu,Bool.false_eq_true,↓reduceIte] at e
       exact e
   have fitting (w : String) (h : ∃ x c, choice w x = some c) : pairing w = true ∧
-      (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧ lit w ≠ lit "-m" := by
+      (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧ (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") := by
     obtain ⟨x,c,h⟩ := h
     obtain ⟨_,rows,option,_⟩ := of_choice h
     exact glue_facts.2.1 (w,rows) (lookup_mem option)
@@ -1493,33 +1544,35 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     rintro _ s t b (_ | ⟨text,texts⟩) e h r
     obtain ⟨n,read⟩ := read_base named
     have from_ := noted_carries h n
-    rw [(read _ _ _).2,based_gnu from_.more.flavor read'] at e
+    rw [(read _ _ _).2] at e
+    obtain ⟨u,said,e⟩ := then_ok e
     obtain ⟨f1,f2,f3,ne⟩ := glue_facts.2.2.2.2.1 w named
     obtain ⟨free,single,v,cutting,value⟩ := glue_long f1 f2 text h
     rw [f3] at cutting
     obtain ⟨base,is,chosen⟩ := based_value named read' value b
-    obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice (.Base base) from_ rfl
-    rw [is] at same
+    obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice (placement w base) from_
+      ((based_gnu named from_.more.flavor read' is).symm.trans said)
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_choice ne (chosen made))) run,rest⟩
   | @away w x n' _ _ named read' _ ih =>
     rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
     obtain ⟨n,read⟩ := read_base named
     have from_ := noted_carries h n
-    rw [(read _ _ _).2,based_gnu from_.more.flavor read'] at e
+    rw [(read _ _ _).2] at e
+    obtain ⟨u,said,e⟩ := then_ok e
     obtain ⟨base,is,chosen⟩ := based_value named read' value b
-    obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice (.Base base) from_ rfl
-    rw [is] at same
+    obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice (placement w base) from_
+      ((based_gnu named from_.more.flavor read' is).symm.trans said)
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
     have facts : ∀ w ∈ bases, early (lit w) = true ∧ lit w ≠ lit "--build-id" ∧
-        lit w ≠ lit "--icf" ∧ lit w ≠ lit "--sort-common" ∧ lit w ≠ lit "--package-metadata" ∧ w.toByteArray.size ≤ 64 := by decide +kernel
-    obtain ⟨first,n1,n2,n3,n4,small⟩ := facts w named
+        lit w ≠ lit "--icf" ∧ lit w ≠ lit "--sort-common" ∧ lit w ≠ lit "--package-metadata" ∧ lit w ≠ lit "--demangle" ∧ w.toByteArray.size ≤ 64 := by decide +kernel
+    obtain ⟨first,n1,n2,n3,n4,n5,small⟩ := facts w named
     rw [known small text]
     refine ⟨b',reads_two (word_choice first ?_ (by simp)) run,rest⟩
     unfold choose
     simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),
       str_lit (w := "--icf") (by decide +kernel),str_lit (w := "--sort-common") (by decide +kernel),
-      str_lit (w := "--package-metadata") (by decide +kernel),n1,n2,n3,n4,chosen made]
+      str_lit (w := "--package-metadata") (by decide +kernel),str_lit (w := "--demangle") (by decide +kernel),n1,n2,n3,n4,n5,chosen made]
   | @divided w x c _ _ look apart_ _ ih =>
     rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
     obtain ⟨n,read⟩ := read_choice look
@@ -1528,14 +1581,14 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice c (noted_carries h n) want
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
     have facts : ∀ w ∈ separate, early (lit w) = true ∧ lit w ≠ lit "--build-id" ∧
-        lit w ≠ lit "--icf" ∧ lit w ≠ lit "--sort-common" ∧ lit w ≠ lit "--package-metadata" ∧ w.toByteArray.size ≤ 64 := by decide +kernel
-    obtain ⟨first,n1,n2,n3,n4,small⟩ := facts w apart_
+        lit w ≠ lit "--icf" ∧ lit w ≠ lit "--sort-common" ∧ lit w ≠ lit "--package-metadata" ∧ lit w ≠ lit "--demangle" ∧ w.toByteArray.size ≤ 64 := by decide +kernel
+    obtain ⟨first,n1,n2,n3,n4,n5,small⟩ := facts w apart_
     rw [known small text]
     refine ⟨b',reads_two (word_choice first ?_ (by simp)) run,rest⟩
     unfold choose
     simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),
       str_lit (w := "--icf") (by decide +kernel),str_lit (w := "--sort-common") (by decide +kernel),
-      str_lit (w := "--package-metadata") (by decide +kernel),n1,n2,n3,n4,chosen_value look value made]
+      str_lit (w := "--package-metadata") (by decide +kernel),str_lit (w := "--demangle") (by decide +kernel),n1,n2,n3,n4,n5,chosen_value look value made]
   | @apart w o x _ _ look f known_ _ ih =>
     rintro _ s t b (_ | ⟨text,texts⟩) e h r
     obtain ⟨n,read⟩ := read_named (lookup_mem look)
@@ -1553,13 +1606,54 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨n,read⟩ := read_value (lookup_mem look)
     rw [read] at e
     obtain ⟨u,want,e⟩ := then_ok e
-    obtain ⟨free,single,v,cutting,value⟩ := glue_short named some_ free text h
+    have own_ : ∀ w ∈ letters, w ∈ glueing ∧ tabled w = w := by decide +kernel
+    obtain ⟨free,single,v,cutting,value⟩ := glue_short (own_ w named).1 some_ free text h
+    rw [(own_ w named).2] at cutting
     obtain ⟨c,took,same,spare⟩ := own look value h r want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
-    have facts : ∀ w ∈ letters, lit w ≠ lit "-m" ∧ (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧
+    have facts : ∀ w ∈ letters, (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧ (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧
         (!askers.any (lit w = lit ·)) = true ∧ (CommandTables.attached.any fun n => lit w = lit n) = true := by decide +kernel
     obtain ⟨k1,k2,k3,k4⟩ := facts w named
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 (loud_word (v5 _ (lookup_mem look)) _) took)) run,rest⟩
+  | @tight w o x _ _ named look f some_ free _ _ _ ih =>
+    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    obtain ⟨n,read⟩ := read_named (lookup_mem look)
+    rw [read] at e
+    obtain ⟨u,want,e⟩ := then_ok e
+    have facts : ∀ w ∈ ["-y","-P","-F"], w ∈ glueing ∧ tabled w = (aliases.lookup w).getD w := by decide +kernel
+    obtain ⟨free,single,v,cutting,value⟩ := glue_short (facts w named).1 some_ free text h
+    rw [(facts w named).2] at cutting
+    obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look f (text_lit (z7 _ (lookup_mem look))) value h
+      (r.less (Nat.le_succ _)) want
+    obtain ⟨b',run,rest⟩ := ih texts e same spare
+    have facts : ∀ w ∈ ["-y","-P","-F"], let w := (aliases.lookup w).getD w
+        (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧ (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧
+        (!askers.any (lit w = lit ·)) = true ∧ (CommandTables.attached.any fun n => lit w = lit n) = true := by decide +kernel
+    obtain ⟨k1,k2,k3,k4⟩ := facts w named
+    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 (full_value f value (v7 _ (lookup_mem look))) took)) run,rest⟩
+  | @key w _ _ _ row some_ free _ _ _ ih =>
+    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rw [read_keyword row] at e
+    obtain ⟨free,single,v,cutting,value⟩ := glue_short (w := "-z") (by decide +kernel) some_ free text h
+    obtain ⟨z,made,same,spare⟩ := CommandKeywords.set_keyword
+      (s := (noted s "z").link fun j => {j with given := j.given ++ ["-z " ++ (cut w).1]}) row value
+      (CommandLine.given_carries (noted_carries h _) _) (fun on is => CommandLine.stack_word (is ▸ row) _) (r.less (Nat.le_succ _))
+    obtain ⟨b',run,rest⟩ := ih texts e same spare
+    rw [show tabled "-z" = "-z" by decide +kernel] at cutting
+    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_key made)) run,rest⟩
+  | @folder x _ _ some_ free _ _ _ ih =>
+    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rw [read_runpath rfl] at e
+    obtain ⟨u,want,e⟩ := then_ok e
+    obtain ⟨s0,h0,want⟩ := run_path h want
+    have look : names.lookup "--rpath" = some .RunPath := rfl
+    obtain ⟨_,_,_,k1,k2,k3,k4⟩ := glue_facts.2.2.2.2.2 "--rpath" (by decide +kernel)
+    obtain ⟨free,single,v,cutting,value⟩ := glue_short (w := "-R") (by decide +kernel) some_ free text h
+    rw [show tabled "-R" = "--rpath" by decide +kernel] at cutting
+    obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look rfl (text_lit (z7 _ (lookup_mem look))) value h0
+      (r.less (Nat.le_succ _)) want
+    obtain ⟨b',run,rest⟩ := ih texts e same spare
+    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h0 k1 k2 k3 k4 (full_value (o := .RunPath) rfl value fun _ => by decide +kernel) took)) run,rest⟩
   | emulation row _ ih =>
     rintro _ s t b (_ | ⟨text,texts⟩) e h r
     rw [read_machine (lookup_mem row)] at e
@@ -1573,7 +1667,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨u,want,e⟩ := then_ok e
     obtain ⟨f1,f2,f3,ne⟩ : pairing "--package-metadata" = true ∧ ("--package-metadata".toByteArray.size ≤ 64 ∧
         (tabled "--package-metadata").toByteArray.size ≤ 64) ∧ tabled "--package-metadata" = "--package-metadata" ∧
-        lit "--package-metadata" ≠ lit "-m" := by decide +kernel
+        (lit "--package-metadata" ≠ lit "-m" ∧ lit "--package-metadata" ≠ lit "-z") := by decide +kernel
     obtain ⟨free,single,v,cutting,value⟩ := glue_long f1 f2 text h
     rw [f3] at cutting
     obtain ⟨made,same⟩ := set_package value (noted_carries h "package-metadata") want

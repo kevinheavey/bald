@@ -66,22 +66,13 @@ def visibility (x : Inputs) (n : Name) : Nat :=
 def supplied (x : Inputs) (n : Name) : Option (Object × NameRow) :=
   (libraries x).findSome? fun o => (o.rows.find? fun r => r.defines && r.names.contains n).map (o,·)
 
-/-- The strongest definition of a name in the objects, as in `strength`. -/
-def strongest (x : Inputs) (n : Name) : Nat := (List.range x.size).foldl (fun k o => x[o]!.symbols.foldl (fun k s => if s.name = n then max k (strength x o s) else k) k) 0
-
 /-- COMMON storage gives way to a variable of a library that has initial values, unless the name is hidden. -/
 def yields (x : Inputs) (n : Name) : Bool :=
   strongest (plainObjects x) n == 2 && (visibility x n == 0 || visibility x n == 3) &&
     (supplied x n).any fun (o,r) => r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
 
-/-- The kind of thing that the objects define under a name. -/
-def kindOf (x : Inputs) (n : Name) : Option Nat := let y := plainObjects x
-  (List.range y.size).findSome? fun o => (y[o]!.symbols.find? fun s => s.name == n && strength y o s != 0 && strength y o s == strongest y n).map (·.kind)
-
-/-- A name that gives way is only a reference, and one that `--defsym` makes equal to an indirect function is an indirect function too. -/
-def Symbol.settled (x : Inputs) (s : Symbol) : Symbol :=
-  if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0}
-  else if s.same.any (fun (n,plus) => plus == 0 && kindOf x n == some 10) then {s with kind := 10} else s
+/-- A name that gives way is only a reference. -/
+def Symbol.settled (x : Inputs) (s : Symbol) : Symbol := if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0} else s
 
 /-- The files whose sections go into the output. -/
 def objects (x : Inputs) : Inputs := (plainObjects x).map fun o => {o with symbols := o.symbols.map (·.settled x)}
@@ -107,13 +98,33 @@ structure Rule where
   pattern : Name
   deriving Repr
 
-/-- The lines of one part. Other patterns, as in `extern "C++"`, have no meaning here. -/
+/-- The text without comments. Each `/* ... */` becomes a blank, and so does the rest of a line behind `#`. -/
+def uncommented : List Char → List Char
+  | [] => []
+  | '/' :: '*' :: cs => ' ' :: inside cs
+  | '#' :: cs => ' ' :: line cs
+  | c :: cs => c :: uncommented cs
+where
+  inside : List Char → List Char
+    | [] => []
+    | '*' :: '/' :: cs => uncommented cs
+    | _ :: cs => inside cs
+  line : List Char → List Char
+    | [] => []
+    | '\n' :: cs => uncommented cs
+    | _ :: cs => line cs
+
+/-- The words of a version script. They end at blanks, and each of the four signs is a word of its own. -/
+def versionWords (cs : List Char) : List String :=
+  ((cs.foldr (fun c ws => if c.isWhitespace then [] :: ws else if "{}:;".toList.contains c then [] :: [c] :: ws else (c :: ws.headD []) :: ws.tail) [[]]).filter (!·.isEmpty)).map String.ofList
+
+/-- The lines of one part, where what is `local` comes last. Other patterns, as in `extern "C++"`, have no meaning here. -/
 def rulesIn (version : Name) : (hides : Bool) → List String → Option (List Rule)
   | _, [] => some []
-  | _, "global" :: ":" :: ws => rulesIn version false ws
+  | hides, "global" :: ":" :: ws => if hides then none else rulesIn version false ws
   | _, "local" :: ":" :: ws => rulesIn version true ws
   | hides, ";" :: ws => rulesIn version hides ws
-  | hides, w :: ws => if w == "extern" || w.toList.any ("\"[\\#:{".toList.contains ·) then none else (rulesIn version hides ws).map (⟨version,hides,ascii w⟩ :: ·)
+  | hides, w :: ws => if ["extern",":","{"].contains w then none else (rulesIn version hides ws).map (⟨version,hides,ascii w⟩ :: ·)
 
 /-- `VERSION { global: NAME; local: NAME; } OLDER;`, once for each version. No loader reads which version is older. -/
 def rules : (fuel : Nat) → List String → Option (List Rule)
@@ -129,7 +140,11 @@ def rules : (fuel : Nat) → List String → Option (List Rule)
     | _ => none
 
 def readRules (files : List ByteArray) : Option (List Rule) :=
-  (files.mapM fun b => let ws := scriptWords b ["{","}",";",":"]; rules ws.length ws).map List.flatten
+  (files.mapM fun b =>
+    let text := uncommented ((slice b 0 b.size).map Char.ofNat)
+    let ws := versionWords text
+    -- Quotes, sets of characters, escapes and letters beyond ASCII have no meaning here.
+    if text.any fun c => "\"[\\/".toList.contains c || 127 < c.toNat then none else rules ws.length ws).map List.flatten
 
 def fits : Name → Name → Bool
   | [], n => n.isEmpty
@@ -252,7 +267,9 @@ def Presents (o i : Nat) (r : NameRow) : Prop :=
   let t := s.target o
   let a := l.address y t
   r.name = (splitName s.name).1 ∧ some (r.version,r.hidden) = offers x c s.name ∧ r.bind = s.bind ∧ r.visibility = visibility x s.name ∧
-  l.Has y (.fixed b []) t ∧ r.place ≠ 0 ∧ (r.kind ≠ 6 → (r.place = 0xfff1 ↔ t matches .number _)) ∧
+  l.Has y (.fixed b []) t ∧ r.place ≠ 0 ∧
+  -- In a file that moves, SHN_ABS says that the value doesn't.
+  (num b 16 2 = 3 → r.kind ≠ 6 → (r.place = 0xfff1 ↔ t matches .number _)) ∧
   -- `--defsym` can name a thread-local variable.
   if s.kind = 6 ∨ s.same.isSome = true ∧ r.kind = 6 then r.kind = 6 ∧ (s.same.isSome = true ∨ r.size = s.size) ∧ a = (template (headers b)).elim 0 (·.address)+r.value
   -- An indirect function that has a second address is an ordinary function there, under all of its names.
@@ -296,6 +313,9 @@ structure Exports : Prop where
       -- Names of the linker, such as `_end`, and the versions themselves.
       (∃ q ∈ purpose (objects x) r.name, ownDefinition x r.name = none ∧ Serves (objects x) (.fixed b []) l (some r.value) q) ∨
       r.place = 0xfff1 ∧ ∃ v ∈ versions b, v.version.2 = r.name
+  /-- A file that asks for a name without a version doesn't find a hidden one. The row for the address of a library's function is only hidden if the library's is. -/
+  hidden : ∀ t ∈ tables b, ∀ n, ∀ j ∈ t n, let r := nameRow b j
+    r.place = 0 → r.value ≠ 0 → r.hidden = true → ∃ d ∈ supplied x (r.version.elim r.name fun v => versioned r.name v.2), d.2.hidden = true
 
 /-! ## What the loader is told -/
 
@@ -308,7 +328,7 @@ def Unprotected (a n : Nat) : Prop := ∀ h ∈ headers b, h.kind = 0x6474e552 �
 /-- The tags that this description knows. Others could tell the loader something, such as DT_REL, DT_TEXTREL or DT_FILTER. DT_DEBUG (21) is for debuggers, and
 the last two are for the code by which older versions of glibc fill in a descriptor late. -/
 def knownTags : List Nat := List.range' 1 16 ++ [20,21] ++ List.range' 23 8 ++ [32,33,35,36,37,0x6ffffef5,0x6ffffff0,0x6ffffff9,0x6ffffffb,0x6ffffffc,0x6ffffffd,
-  0x6ffffffe,0x6fffffff,0x6ffffef6,0x6ffffef7]
+  0x6ffffffe,0x6fffffff,0x6ffffef6,0x6ffffef7,0x6ffffdf4]
 
 /-- The file has all of these bytes, and they are in memory together. -/
 def Present (a n : Nat) : Prop := n = 0 ∨ ∃ h ∈ loads b, h.address ≤ a ∧ a+n ≤ h.address+h.stored
@@ -332,7 +352,7 @@ structure Orders : Prop where
   /-- An entry without a name has the number of the first row, and glibc looks there if it has to find something. -/
   unnamed : ∀ e ∈ entries b, e.symbol = 0 → (nameRow b 0).bind = 0
   /-- glibc ignores the addend of these, as the specification says, and musl adds it. -/
-  plain : ∀ e ∈ entries b, [5,6,7,16].contains e.kind → e.addend = 0
+  plain : ∀ e ∈ entries b, [6,7,16].contains e.kind → e.addend = 0
   apart : (entries b).Pairwise fun e f => e.site+e.width b ≤ f.site ∨ f.site+f.width b ≤ e.site
   writable : ∀ e ∈ entries b, ∀ i < e.width b, access b (e.site+i) &&& 2 = 2
   /-- The loader takes the first DT_RELACOUNT entries of DT_RELA for R_X86_64_RELATIVE without a look at them. -/
@@ -371,7 +391,7 @@ def alignmentAt (b : ByteArray) (a : Nat) : Nat := ((readSections b).toList.zipI
 def Copied (e : Fixup) : Prop :=
   let r := nameRow b e.symbol
   -- The loader wouldn't look for a name with another visibility.
-  c.shared = false ∧ r.place ≠ 0 ∧ r.visibility = 0 ∧ r.bind ≠ 0 ∧ r.value = e.site ∧ ∃ d ∈ copySource x b e, let v := d.2.value
+  c.shared = false ∧ r.place ≠ 0 ∧ (r.visibility = 0 ∨ r.visibility = 3) ∧ r.bind ≠ 0 ∧ r.value = e.site ∧ ∃ d ∈ copySource x b e, let v := d.2.value
     d.2.visibility = 0 ∧ d.2.kind ≤ 1 ∧ d.2.size = r.size ∧
     e.site % Nat.gcd (alignmentAt d.1.bytes v) v = 0 ∧
     (∀ i < r.size, access b (e.site+i) % 8 = 6) ∧
@@ -380,7 +400,9 @@ def Copied (e : Fixup) : Prop :=
     ∀ q ∈ d.1.rows, q.defines = true → q.value = v → q.kind ≤ 1 → q.size ≤ r.size ∧
       -- The loader finds the definition of the program or of an earlier library for some names. A weak name can be missing if the program doesn't use it.
       ∀ n ∈ q.names, ownDefinition x n = none → supplied x n = some (d.1,q) → (q.bind = 1 ∨ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧ s.name = n) →
-        ∃ t ∈ tables b, ∃ j ∈ t q.name, let r := nameRow b j; r.place ≠ 0 ∧ r.value = e.site ∧ (r.version = q.version ∨ r.version = none)
+        ∃ t ∈ tables b, ∃ j ∈ t q.name, let r := nameRow b j; r.place ≠ 0 ∧ r.value = e.site ∧ (r.version = q.version ∨ r.version = none) ∧
+          -- A file that asks without a version doesn't find a hidden one.
+          (r.hidden = true → q.hidden = true)
 
 /-- The libraries that the file asks for: DT_NEEDED. -/
 def neededNames : List Name := ((tags b).filter (·.1 == 1)).map (string b ·.2)
@@ -393,7 +415,7 @@ def loaderFlags : List (String × Nat) := [("global",2),("nodelete",8),("loadflt
 
 /-- Settings that this description needs no words for: they are about protection, the layout or errors. -/
 def settings : List String := ["now","lazy","defs","undefs","relro","norelro","text","nocopyreloc","noexecstack","combreloc","separate-code","noseparate-code",
-  "pack-relative-relocs","nopack-relative-relocs"] ++ loaderFlags.map (·.1)
+  "pack-relative-relocs","nopack-relative-relocs","unique","nounique"] ++ loaderFlags.map (·.1)
 
 /-- A program refers to the name, but nothing in the link defines it, and no object insists on it. -/
 def Optional (n : Name) : Prop := c.shared = false ∧ supplied x n = none ∧ ownDefinition x n = none ∧
@@ -435,6 +457,8 @@ structure Requests (w : Decisions) : Prop where
   flags : (∀ s ∈ c.settings, s ∈ settings ∨ s.startsWith "max-page-size=" = true ∨ s.startsWith "common-page-size=" = true) ∧
     (itselfFirst b = true → c.symbolic = true) ∧
     (eager b = true ↔ (c.settings.filter fun s => s == "now" || s == "lazy").getLast? = some "now") ∧
+    -- DT_GNU_FLAGS_1: `dlmopen` shares this file between all namespaces.
+    (tag b 0x6ffffdf4).getD 0 = (if (c.settings.filter fun s => s == "unique" || s == "nounique").getLast? = some "unique" then 1 else 0) ∧
     (c.shared = true → (∀ f ∈ loaderFlags, (tag b 0x6ffffffb).getD 0 &&& f.2 ≠ 0 ↔ f.1 ∈ c.settings) ∧
       -- DF_1_PIE marks a program, which the loader doesn't take for a library.
       (tag b 0x6ffffffb).getD 0 &&& 0x08000000 = 0 ∧

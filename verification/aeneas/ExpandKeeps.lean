@@ -8,7 +8,7 @@ other sections stay as they are. -/
 namespace LinkReference.StaticRelocations
 open LinkObjects LinkCrel Relr.Elf Relr.Elf.Objects
 
-open private append from LinkStaticRelocations
+open private append from LinkStaticRows
 
 /-- The bytes at places with `P` are the same in both files. -/
 def Same (P : Nat → Prop) (b c : ByteArray) : Prop := b.size ≤ c.size ∧ ∀ p < b.size, P p → Relr.Elf.bytes c p = Relr.Elf.bytes b p
@@ -98,6 +98,7 @@ theorem expand_same {b f c g} (read : readInfoAs 8 1 b = .ok f) (ok : expand b f
   obtain ⟨decoded,all,next⟩ := bind_read next
   obtain ⟨g',again,next⟩ := bind_read next
   obtain ⟨_,valid,last⟩ := bind_read next
+  obtain ⟨_,_,last⟩ := bind_read last
   obtain ⟨_,_,last⟩ := bind_read last
   obtain ⟨_,_,last⟩ := bind_read last
   cases last

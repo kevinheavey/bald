@@ -21,18 +21,21 @@ structure Row (t : List Std.U8) (y : Sym) (s : Relr.Elf.Objects.Symbol) : Prop w
   value : s.value = y.st_value.val
   size : s.size = y.st_size.val
 
+/-- A definition that the library hides. Nobody takes it. -/
+def Hides (sect other : Nat) : Prop := sect ≠ 0 ∧ (other % 4 = 1 ∨ other % 4 = 2)
+
 /-- Both read the same tables. The library also is as linkers write it: local symbols come first, others have a name and a
-visibility that a library can show, and the version of a definition is not the local one. -/
+visibility that a library can show or are hidden definitions, and the version of a definition is not the local one. -/
 structure Beside (l : Lookup) (m : Machine) (b : ByteArray) (f : FileInfo) (defs : List (Nat × String)) (versions : Option Section) : Prop where
   count : f.symbols.size = l.syms.val.length
   rows : ∀ i (h : i < l.syms.val.length), Row l.strtab.val l.syms.val[i] f.symbols[i]!
   sparc : l.sparc = (m == .sparc)
   index : ∀ i < l.syms.val.length, match versions with
     | none => l.versym = none
-    | some v => m.read b (v.start+2*i) 2 = (version l i).val ∧ (l.syms.val[i]?.any (fun y => y.st_info.val / 16 ≠ 0 ∧ y.st_shndx.val ≠ 0) → versionOf l i ≠ 0)
+    | some v => m.read b (v.start+2*i) 2 = (version l i).val ∧ (l.syms.val[i]?.any (fun y => y.st_info.val / 16 ≠ 0 ∧ y.st_shndx.val ≠ 0 ∧ ¬ (y.st_other.val % 4 = 1 ∨ y.st_other.val % 4 = 2)) → versionOf l i ≠ 0)
   names : ∀ n, 1 < n → defs.lookup n = (called l n).map letters
   locals : ∀ i (h : i < l.syms.val.length), i < l.first_global.val → l.syms.val[i].st_info.val / 16 = 0
-  others : ∀ i (h : i < l.syms.val.length), l.syms.val[i].st_info.val / 16 ≠ 0 →
+  others : ∀ i (h : i < l.syms.val.length), l.syms.val[i].st_info.val / 16 ≠ 0 → ¬ Hides l.syms.val[i].st_shndx.val l.syms.val[i].st_other.val →
     spelled l.strtab.val l.syms.val[i].st_name.val ≠ [] ∧ l.syms.val[i].st_other.val % 4 ≠ 1 ∧ l.syms.val[i].st_other.val % 4 ≠ 2
 
 variable {l : Lookup} {m : Machine} {b : ByteArray} {f : FileInfo} {defs needs : List (Nat × String)} {versions : Option Section}
@@ -53,15 +56,15 @@ theorem low_four (x : Std.U8) : x &&& 15#u8 = 13#u8 ↔ x.val % 16 = 13 := by
 
 theorem shown_iff (same : Beside l m b f defs versions) {i : Nat} (h : i < l.syms.val.length) :
     Shown l i l.syms.val[i] ↔ l.syms.val[i].st_info.val / 16 ≠ 0 ∧ ¬ (m = .sparc ∧ l.syms.val[i].st_info.val % 16 = 13) ∧
-      l.syms.val[i].st_shndx.val ≠ 0 := by
+      l.syms.val[i].st_shndx.val ≠ 0 ∧ ¬ (l.syms.val[i].st_other.val % 4 = 1 ∨ l.syms.val[i].st_other.val % 4 = 2) := by
   have zero : l.syms.val[i].st_shndx ≠ 0#u16 ↔ l.syms.val[i].st_shndx.val ≠ 0 :=
     ⟨fun a b => a (UScalar.eq_of_val_eq b),fun a b => a (by rw [b]; rfl)⟩
   unfold Shown Eligible
   rw [zero,low_four,same.sparc,ne_eq,ne_eq (_ &&& _),ne_eq (_ &&& _),low_two _ 1 _ rfl,low_two _ 2 _ rfl,beq_iff_eq]
   constructor
-  · rintro ⟨⟨_,a,b,_,_,c⟩,_⟩; exact ⟨b,a,c⟩
-  · rintro ⟨a,b,c⟩
-    obtain ⟨p,q,r⟩ := same.others i h a
+  · rintro ⟨⟨_,a,b,d,e,c⟩,_⟩; exact ⟨b,a,c,fun h => h.elim d e⟩
+  · rintro ⟨a,b,c,open_⟩
+    obtain ⟨p,q,r⟩ := same.others i h a fun h => open_ h.2
     refine ⟨⟨?_,b,a,q,r,c⟩,p⟩
     by_contra low; exact a (same.locals i h (by omega))
 
@@ -74,7 +77,8 @@ theorem letters_append (a c : List Std.U8) : letters (a ++ 64#u8 :: c) = letters
 theorem raw_ok (same : Beside l m b f defs versions) {i : Nat} (h : i < l.syms.val.length) :
     ∃ raw, (versions.map fun v => m.read b (v.start+2*i) 2).getD 1 = raw ∧ (1 < raw % 32768 → raw % 32768 = versionOf l i) ∧
       (raw % 32768 ≤ 1 → ¬ 1 < versionOf l i) ∧ (32768 ≤ raw ↔ version l i &&& 32768#u16 ≠ 0#u16) ∧
-      (l.syms.val[i].st_info.val / 16 ≠ 0 → l.syms.val[i].st_shndx.val ≠ 0 → raw % 32768 ≠ 0) := by
+      (l.syms.val[i].st_info.val / 16 ≠ 0 → l.syms.val[i].st_shndx.val ≠ 0 → ¬ (l.syms.val[i].st_other.val % 4 = 1 ∨ l.syms.val[i].st_other.val % 4 = 2) →
+        raw % 32768 ≠ 0) := by
   have at_ := same.index i h
   have top (x : Std.U16) : x &&& 32768#u16 ≠ 0#u16 ↔ 32768 ≤ x.val := by
     have : (x &&& 32768#u16 = 0#u16) ↔ x.bv &&& 32768#16 = 0#16 :=
@@ -104,8 +108,8 @@ theorem raw_ok (same : Beside l m b f defs versions) {i : Nat} (h : i < l.syms.v
     · rw [top]; simp [version,none_]
   | some v =>
     obtain ⟨is,used⟩ := at_
-    refine ⟨(version l i).val,is,fun _ => rfl,fun a c => by unfold versionOf at c; omega,(top _).symm,fun z a c => ?_⟩
-    exact used (by simp [List.getElem?_eq_getElem h]; exact ⟨by omega,a⟩) c
+    refine ⟨(version l i).val,is,fun _ => rfl,fun a c => by unfold versionOf at c; omega,(top _).symm,fun z a o c => ?_⟩
+    exact used (by rw [List.getElem?_eq_getElem h,Option.any_some]; exact decide_eq_true ⟨z,a,o⟩) c
 
 /-- The reference reads a symbol of the program with the names that Bald's list has, or it is the definition of a version, or none. -/
 theorem names_ok (same : Beside l m b f defs versions) {i : Nat} (h : i < l.syms.val.length) {z}
@@ -123,7 +127,7 @@ theorem names_ok (same : Beside l m b f defs versions) {i : Nat} (h : i < l.syms
   have spelt : CoreLink.ofLetters f.symbols[i]!.name = letters (spelled l.strtab.val l.syms.val[i].st_name.val) := by rw [row.spelt]; rfl
   have binding : f.symbols[i]!.binding = l.syms.val[i].st_info.val / 16 := by unfold Relr.Elf.Objects.Symbol.binding; rw [row.info]
   have kind : f.symbols[i]!.kind = l.syms.val[i].st_info.val % 16 := by unfold Relr.Elf.Objects.Symbol.kind; rw [row.info]
-  rw [spelt,binding,kind] at run
+  rw [spelt,binding,kind,row.other] at run
   have get : l.syms.val[i]? = some l.syms.val[i] := List.getElem?_eq_getElem h
   split at run
   · rename_i skip
@@ -136,16 +140,23 @@ theorem names_ok (same : Beside l m b f defs versions) {i : Nat} (h : i < l.syms
   simp only [Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,not_or] at kept
   split at run
   · rename_i skip
+    cases run
+    simp only [bne_iff_ne,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at skip
+    exact .inr (.inr ⟨fun s => (shown.mp s).2.2.2 skip.2,fun _ h => nomatch h⟩)
+  rename_i open_
+  simp only [bne_iff_ne,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,not_and] at open_
+  split at run
+  · rename_i skip
     simp only [bne_iff_ne,Bool.and_eq_true,beq_iff_eq] at skip
-    exact absurd skip.2 (used kept.1 skip.1)
+    exact absurd skip.2 (used kept.1 skip.1 (open_ skip.1))
   obtain ⟨_,known,run⟩ := CoreLink.bind_ok.mp run
   have known := CoreLink.require_ok.mp known
   by_cases undef : l.syms.val[i].st_shndx.val = 0
-  · refine .inr (.inr ⟨fun s => (shown.mp s).2.2 undef,?_⟩)
+  · refine .inr (.inr ⟨fun s => (shown.mp s).2.2.1 undef,?_⟩)
     rw [undef] at run
     cases run
     rintro r ⟨⟩; rfl
-  have isShown : Shown l i l.syms.val[i] := shown.mpr ⟨kept.1,kept.2,undef⟩
+  have isShown : Shown l i l.syms.val[i] := shown.mpr ⟨kept.1,kept.2,undef,open_ undef⟩
   have isDefined : (l.syms.val[i].st_shndx.val != 0) = true := by simpa using undef
   rw [isDefined] at run known
   have version_ : (if raw % 32768 ≤ 1 then none else List.lookup (raw % 32768) (if true = true then defs else needs)) =

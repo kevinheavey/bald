@@ -39,14 +39,9 @@ def excluded (p : Selection) : Bool := p.link.source.files.any fun f => f.symbol
     s.flags &&& 0x80000000 != 0 && (s.name.startsWith ".debug_" || s.name.startsWith ".zdebug_") && s.name.endsWith ".dwo"
   | _ => false
 
-/-- An object has a loaded `.sframe` section, a table for stack traces. GNU ld and Bald join these tables into one. The reference
-puts them one after another. -/
-def framed (p : Selection) : Bool := p.link.source.files.any fun f => f.sections.any fun s => s.alloc && s.name == ".sframe" && s.size != 0
-
 /-- Why the claim leaves a link out. -/
 def beyond (inputs : List Input) (p : Selection) : Option String :=
   ([("Bald goes back to an archive",passed inputs p),
-    ("weak, tentative and strong definitions of one name",overtaken p),("a definition in a section of split debug information",excluded p),
-    ("tables for stack traces",framed p)].find? (·.2)).map (·.1)
+    ("weak, tentative and strong definitions of one name",overtaken p),("a definition in a section of split debug information",excluded p)].find? (·.2)).map (·.1)
 
 end LinkReference.System

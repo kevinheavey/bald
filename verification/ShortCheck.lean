@@ -43,6 +43,9 @@ structure Picked where
   x : Inputs := #[]
   groups : HashMap (List Nat) Unit := {}
   needs : HashMap (List Nat) Unit := {}
+  /-- All global names so far, and those with a weak reference. -/
+  known : HashMap (List Nat) Unit := {}
+  weak : HashMap (List Nat) Unit := {}
   /-- The strongest definition of each name. -/
   has : HashMap (List Nat) Nat := {}
 
@@ -54,15 +57,18 @@ def Picked.add (p : Picked) (o : Object) : Picked := Id.run do
     groups := groups.insert n ()
   let mut needs := p.needs
   let mut has := p.has
+  let mut known := p.known
+  let mut weak := p.weak
   for s in o.symbols do
     if s.bind == 0 then continue
+    known := known.insert s.name ()
     if s.place == 0 then
-      if s.bind != 2 then needs := needs.insert s.name ()
+      if s.bind != 2 then needs := needs.insert s.name () else weak := weak.insert s.name ()
     else
       let k := if s.same.isSome then 4 else if s.common then 2 else if !s.absolute && lost.contains s.place then 0
         else if s.bind == 2 then 1 else 3
       if k > has.getD s.name 0 then has := has.insert s.name k
-  return ⟨p.x.push o,groups,needs,has⟩
+  return ⟨p.x.push o,groups,needs,known,weak,has⟩
 
 def Picked.wants (p : Picked) (m : Candidate) : Bool :=
   m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 &&
@@ -89,12 +95,69 @@ def Picked.settle (p : Picked) (g : Group) : Picked := Id.run do
     left := next.reverse
   return p
 
+/-- The same as `selectAhead`, with tables. -/
+def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Inputs × List Name := Id.run do
+  let mut p : Picked := {needs := HashMap.ofList (asked.map (·,()))}
+  let mut offers : HashMap Name Nat := {}
+  let mut taken : HashMap Nat Unit := {}
+  let mut used : List Name := []
+  let wraps := wrapped.eraseDups.toArray
+  let named := HashMap.ofList (late.map (·,()))
+  for i in [:files.size+1+3*wraps.size] do
+    let mut todo := late
+    if i < files.size then
+      let m := files[i]!
+      if m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 && p.has.getD s.name 0 == 0 && p.needs.contains s.name then
+        p := p.add m.1
+        todo := m.1.needs
+      else
+        for s in m.1.symbols do if s.bind != 0 && s.place != 0 then offers := offers.insertIfNew s.name i
+        continue
+    else if i > files.size then
+      -- Three steps for each name, as in `fetchWrapped`.
+      let (k,step) := ((i-files.size-1)/3,(i-files.size-1)%3)
+      let f := wraps[k]!
+      let real := ascii "__real_" ++ f
+      let has := fun (n : Name) => p.known.contains n || offers.contains n
+      if step == 0 then if has f then used := used ++ [f] else continue
+      else if used.getLast? != some f then continue
+      let strongest := p.has.getD f 0
+      let weak := if strongest != 0 then strongest == 1 else !p.needs.contains f && !named.contains f && p.weak.contains f
+      if step == 0 && weak || step == 1 && (weak || !has real) then continue
+      todo := [if step == 0 then ascii "__wrap_" ++ f else if step == 1 then f else real]
+    while true do
+      let n :: ns := todo | break
+      todo := ns
+      if p.has.getD n 0 != 0 then continue
+      let some j := offers[n]? | continue
+      if taken.contains j then continue
+      taken := taken.insert j ()
+      p := p.add files[j]!.1
+      todo := files[j]!.1.needs ++ ns
+  return (p.x,used)
+
 def inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
-  (Command.read files {} words).map fun c =>
+  (Command.of files words).bind fun c =>
     let r := c.request
+    let all := c.items.flatten.flatten
+    let aliased := fun (x : Inputs) => if r.defined.isEmpty then x else
+      let g := bind x
+      let kind := fun (n : Name) => (g.globals[n]?).map fun (_,o,i) => x[o]!.symbols[i]!.kind
+      let same := fun (s : Symbol) => if s.same.any (fun (n,plus) => plus == 0 && kind n == some 10) then {s with kind := 10} else s
+      x.map fun o => {o with symbols := o.symbols.map same}
+    if r.lld = some true then
+      let mixed := (r.defined.flatMap fun d => d.1 :: d.2.1.toList).any fun n =>
+        r.wrapped.any fun f => [f,ascii "__wrap_" ++ f,ascii "__real_" ++ f].contains n
+      if mixed || all.any fun m => num m.1.bytes 16 2 == 3 then none else
+      let (x,used) := pickAhead r.asked (r.entry :: r.defined.filterMap (·.2.1)) r.wrapped all.toArray
+      some (aliased (r.own ++ if used.isEmpty then x else x.map (redirect used)),r)
+    else
     let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
     let start : Picked := {needs := HashMap.ofList (r.names.map (·,()))}
-    ((items.foldl Picked.settle (r.own.foldl Picked.add start)).x,r)
+    let picked := items.zipIdx.foldl (init := r.own.foldl Picked.add start) fun p (g,i) =>
+      let asked := (c.asks.filter fun a => a.1 == i && !p.known.contains a.2).map (·.2)
+      {p with needs := asked.foldl (·.insert · ()) p.needs}.settle g
+    some (aliased picked.x,r)
 
 /-- All files that a command can name: those on it, libraries in its directories, and the files that scripts name. -/
 def gather (words : List String) : IO (Std.HashMap Name ByteArray) := do
@@ -915,7 +978,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
       if l.omits o s f.start then continue
       let p := l.place o s f.start
       let stop := f.start+4+(m.number p 4).getD 0
-      test (f.start+8 ≤ stop && (List.range (stop-f.stop)).all (fun i => m (p+(f.stop-f.start)+i) == some (.byte 0)) && (List.range (f.stop-f.start)).all fun i => let i := f.start+i
+      test (f.start+8 ≤ stop && Nat.all (stop-f.stop) (fun i _ => m (p+(f.stop-f.start)+i) == some (.byte 0)) && (List.range (f.stop-f.start)).all fun i => let i := f.start+i
         l.omits o s i == decide (stop ≤ i) && (i < stop || byte x[o]!.bytes (t.offset+i) == 0)) s!"{name}: length of the record at {f.start}, {f.stop-f.start-4} became {stop-f.start-4}"
       test (f.shared.all fun c => !l.omits o s c && holds m (p+4) 4 .unsigned ((p+4 : Int)-l.place o s c)) s!"{name}: shared record"
     let mut gone := false

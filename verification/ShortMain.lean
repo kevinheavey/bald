@@ -1,8 +1,8 @@
 import ShortCheckDynamic
 
-/-! `ShortMain --command PROGRAM[,PROGRAM]... WORD...` says for each program whether it is correct for the words of a linker's command.
-`--like PROGRAM[,PROGRAM]... WORD...` finds the layout of the first program and checks all of them for it.
-`--files WORD...` only prints the names that each file defines which takes part, in order.
+/-! `ShortMain --command PROGRAM[,PROGRAM]... LINKER WORD...` says for each program whether it is correct for the words of a linker's command, which start with its name, such as `ld.bfd`.
+`--like PROGRAM[,PROGRAM]... LINKER WORD...` finds the layout of the first program and checks all of them for it.
+`--files LINKER WORD...` only prints the names that each file defines which takes part, in order.
 
 `ShortMain ENTRY[,gc][,index][,pie] PROGRAM[,PROGRAM]... OBJECT... +MEMBER...` says for each program whether it is a correct link of these
 files. A plus marks a file that comes from an archive.
@@ -135,17 +135,19 @@ def main : List String → IO UInt32
   | "--places" :: c :: path :: files => do places (request c) path (← read files); return 0
   | "--same" :: c :: paths :: files => do compare (bind (← read files)) (request c) (paths.splitOn ",")
   | "--command" :: paths :: words => do
-    let files ← gather words
+    let files ← gather (words.drop 1)
     let some (x,c) := inputs (files[·]?) words opened | IO.eprintln "the command has an option or file without a meaning here"; return 2
     IO.println s!"The command links {x.size} files"
     command false x c (paths.splitOn ",")
   | "--like" :: paths :: words => do
-    let files ← gather words
+    let files ← gather (words.drop 1)
     let some (x,c) := inputs (files[·]?) words opened | IO.eprintln "the command has an option or file without a meaning here"; return 2
     command true x c (paths.splitOn ",")
   | "--files" :: words => do
-    let files ← gather words
+    let files ← gather (words.drop 1)
     let some (x,_) := Command.inputs (files[·]?) words opened | IO.eprintln "the command has an option or file without a meaning here"; return 2
+    let same := fun (y : Inputs × Request) => y.1.map (·.symbols.map (·.name)) == x.map (·.symbols.map (·.name))
+    unless (inputs (files[·]?) words opened).any same do IO.eprintln "the fast search finds other files"; return 1
     for o in x do IO.println (" ".intercalate ((o.symbols.toList.filter fun s => s.bind != 0 && s.place != 0).map fun s => show_ s.name))
     return 0
   | c :: paths :: files => do

@@ -22,6 +22,8 @@ structure Offer where
   value : Nat
   /-- The value depends on where the loader puts the file. Then the symbol must not count as absolute. -/
   moves : Bool
+  /-- The value stays as it is, although the loader moves the file. Then the symbol has to count as absolute. -/
+  fixed : Bool
   deriving Inhabited, Repr, DecidableEq
 
 /-- A library's variable that the loader copies into this file, under one of its names. -/
@@ -29,6 +31,8 @@ structure Copied where
   name : List Nat
   /-- The library and its version of the name. -/
   version : Option (List Nat × List Nat)
+  /-- The library gives the name only to those that ask for this version. -/
+  hidden : Bool
   kind : Nat
   size : Nat
   value : Nat
@@ -42,6 +46,8 @@ structure Asked where
   optional : Bool
   /-- The PLT entry that is the address of a function for all files, or 0. -/
   value : Nat
+  /-- The library gives the name only to those that ask for this version. -/
+  hidden : Bool
   deriving Inhabited, Repr, DecidableEq
 
 /-- What the earlier stages decided. -/
@@ -73,6 +79,8 @@ structure Wanted where
   symbolic : Bool
   /-- The bits of DT_FLAGS_1 that the command asks for. -/
   flags1 : Nat
+  /-- The loader keeps one copy of the file for all namespaces (`-z unique`). -/
+  lone : Bool
   /-- Tags with the places and sizes of what other stages write: relocations, constructors, startup functions and the GOT. -/
   settings : List (Nat × Nat)
   /-- So many relocations at the start of the table only add the load address. -/
@@ -99,6 +107,15 @@ def LoadedTables.read (b : ByteArray) (segments : List Mapping.Segment) (s : Map
   let (versions,optional,own) ← View.names (Machine.read .x86) b segments tags
   return ⟨b,{machine := .x86, kind := 0, start := 0, segments, access := [], physical := [], tags, interp := none, entries := [], sites := {},
               versions, optional, own}⟩
+
+/-- The addresses of exactly `n` records, each of which has the distance to the next one at `link`. The last one has 0 there, where a loader stops. -/
+def chain (number : Nat → Nat → Option Nat) (link : Nat) : Nat → Nat → Option (List Nat)
+  | 0, _ => none
+  | 1, a => if number (a+link) 4 == some 0 then some [a] else none
+  | n+2, a => do
+    let step ← number (a+link) 4
+    guard (step != 0)
+    return a :: (← chain number link (n+1) (a+step))
 
 namespace LoadedTables
 variable (t : LoadedTables)
@@ -129,19 +146,29 @@ def offers (o : Offer) (i : Nat) : Bool := i != 0 && match t.symbol i, t.attribu
     let tag := o.tag.filter fun v => !(v.1.isEmpty && index.isNone)
     s.name == o.name && s.defined && s.tag == tag && s.version.isNone && (tag.isSome || index.all (· == 1)) &&
       info/16 == o.binding && info%16 == o.kind && other % 4 == o.visibility && (size == o.size || o.loose && size == 0) && s.value == o.value &&
-      -- The loader adds no load address to an absolute symbol, unless it is thread-local.
-      (!o.moves || o.kind == 6 || place != 0xfff1)
+      -- The loader adds the load address to all but absolute and thread-local symbols.
+      (o.kind == 6 || (!o.moves || place != 0xfff1) && (!o.fixed || place == 0xfff1))
   | _, _, _, _ => false
 
+/-- The number at an address, of `n` bytes. -/
+def number (a n : Nat) : Option Nat := (t.view.offset t.bytes a n).map fun p => Elf.number t.bytes p n
+
+/-- glibc finds the symbol when it looks for the name. It passes over local and hidden symbols, kinds that it doesn't know and, if nobody names a version,
+those whose version has a mark. -/
+def visible (i : Nat) (hidden : Bool) : Bool :=
+  ((t.attributes i).any fun (info,other,_) => [1,2,10].contains (info/16) && [0,3].contains (other%4) && [0,1,2,5].contains (info%16)) &&
+  (t.tag 0x6ffffff0).all fun a => (t.number (a+2*i) 2).any fun v => hidden || v < 0x8000
+
 /-- The symbol names a copied variable at its new place. -/
-def copies (o : Copied) (i : Nat) : Bool := i != 0 && match t.symbol i, t.attributes i, t.index i with
+def copies (o : Copied) (i : Nat) : Bool := i != 0 && t.visible i o.hidden && match t.symbol i, t.attributes i, t.index i with
   | some s, some (info,_,size), some index => s.name == o.name && s.defined && s.version == o.version && s.tag.isNone &&
       (o.version.isSome || index.all (· == 1)) && info % 16 == o.kind && size == o.size && s.value == o.value
   | _, _, _ => false
 
-/-- The symbol asks for this name. It is optional exactly if the file can do without it. -/
-def asks (o : Asked) (i : Nat) : Bool := i != 0 && match t.symbol i, t.attributes i with
-  | some s, some (info,_,_) => s.name == o.name && !s.defined && s.version == o.version && (info/16 == 2) == o.optional && s.value == o.value
+/-- The symbol asks for this name. It is optional exactly if the file can do without it. A loader takes a local or hidden symbol itself, and doesn't look for the name. -/
+def asks (o : Asked) (i : Nat) : Bool := i != 0 && (o.value == 0 || t.visible i o.hidden) && match t.symbol i, t.attributes i with
+  | some s, some (info,other,_) => s.name == o.name && !s.defined && s.version == o.version && (info/16 == 2) == o.optional && s.value == o.value &&
+      [1,2].contains (info/16) && other % 4 == 0
   | _, _ => false
 
 /-- Names that linkers define without being asked: some limits of the image, one symbol for each version, and those of `others`. -/
@@ -160,6 +187,13 @@ def finds (count : Nat) : Bool :=
   | .ok tables => !tables.isEmpty && tables.all (·.valid names defined)
   | .error _ => false
 
+/-- A loader goes through all records of a table of versions, and through the names in each. The numbers say where a record has the count and the place of its names,
+and where records and names have the distances to the next ones. -/
+def linked (table count link names first last : Nat) : Bool := match t.tag table, t.tag count with
+  | none, none => true
+  | some a, some n => (chain t.number link n a).any (·.all fun p => (do chain t.number last (← t.number (p+names) 2) (p+(← t.number (p+first) 4))).isSome)
+  | _, _ => false
+
 /-- DT_FLAGS. -/
 def flags : Nat := (t.tag 30).getD 0
 
@@ -173,7 +207,10 @@ def Paired (p : α → Nat → Bool) (xs : List α) (rows : List Nat) : Bool := 
 
 /-- Tags that say where the loader finds the work of other stages: relocations, constructors, startup functions and the GOT. A missing
 one matters as much as a wrong one. -/
-def foreign : List Nat := [2,3,7,8,9,12,13,17,18,19,20,23,25,26,27,28,32,33,35,36,37,0x6ffffef6,0x6ffffef7]
+def foreign : List Nat := [2,3,7,8,9,12,13,20,23,25,26,27,28,32,33,35,36,37,0x6ffffef6,0x6ffffef7]
+
+/-- Tags that a loader knows besides those up to 37: of the hash table, versions, relocations, flags, and the PLT for x86-64. -/
+def ordinary : List Nat := [0x6ffffdf4,0x6ffffef5,0x6ffffef6,0x6ffffef7,0x6ffffff0,0x6ffffff9,0x6ffffffa,0x6ffffffb,0x6ffffffc,0x6ffffffd,0x6ffffffe,0x6fffffff,0x70000000,0x70000001,0x70000003]
 
 /-- What a later stage or the loader relies on, with a name for each part. -/
 def Wanted.parts (w : Wanted) (r : Rows) (t : LoadedTables) : List (String × Bool) :=
@@ -211,7 +248,17 @@ def Wanted.parts (w : Wanted) (r : Rows) (t : LoadedTables) : List (String × Bo
    -- Nothing can unload or reopen a program.
    ("flags",bit t.flags 1 == w.origin && (((if w.shared then [0x8,0x40] else []) ++ [0x2,0x4,0x10,0x20,0x80,0x100,0x400,0x800,0x1000000]).all fun k =>
       bit t.more k == bit w.flags1 k) && (w.shared || (t.more &&& 0x08000000 != 0) == w.pie)),
-   ("places of other tables",(foreign.all fun n => t.tag n == w.settings.lookup n) && [0x6ffffff9,0x6ffffffa].all fun n => (t.tag n).all (· ≤ w.relative))]
+   ("places of other tables",(foreign.all fun n => t.tag n == w.settings.lookup n) && [0x6ffffff9,0x6ffffffa].all fun n => (t.tag n).all (· ≤ w.relative)),
+   ("known tags",(t.tag 0x6ffffdf4).getD 0 == (if w.lone then 1 else 0) && t.view.tags.all fun (tag,_) => tag ≤ 37 && ![17,18,19].contains tag || w.texts.any (·.1 == tag) || ordinary.contains tag),
+   -- The number of each name has a record, and only a name that the file defines can have one of the file's own versions. glibc refuses packed relocations if the file doesn't ask for the version of glibc that knows them.
+   ("records of versions",t.linked 0x6ffffffe 0x6fffffff 12 2 8 12 && t.linked 0x6ffffffc 0x6ffffffd 16 6 12 4 &&
+      (t.tag 0x6ffffff0).all (fun a => (List.range r.count).all fun row =>
+        (t.number (a+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (t.view.versions.lookup (v % 0x8000)).isSome ||
+          (t.view.own.lookup (v % 0x8000)).isSome && (t.symbol row).any (·.defined)) &&
+      ((t.tag 36).isNone || !(t.strings 1).contains (some (letters "libc.so.6")) ||
+        t.view.versions.any fun (_,library,v) => library == letters "libc.so.6" && v == letters "GLIBC_ABI_DT_RELR") &&
+      -- Symbol 0 is the empty one, which has to be local.
+      (r.count == 0 || (t.attributes 0).any fun (info,_) => info/16 == 0))]
 
 /-- The tables say what the earlier stages decided. -/
 def Wanted.Says (w : Wanted) (r : Rows) (t : LoadedTables) : Prop := ∀ c ∈ w.parts r t, c.2 = true
@@ -226,13 +273,16 @@ def Wanted.limits (w : Wanted) : List (String × Bool) :=
   let names := w.offers.map (·.name) ++ w.copies.map (·.name) ++ w.requests.map (·.name) ++ w.versions ++ w.needed ++ w.soname.toList ++
     w.paths.toList.map (·.1) ++ w.texts.map (·.2) ++ asked.flatMap fun v => [v.1,v.2]
   [("names",names.all text && (names.map (·.length+1)).sum < 2^32),
-   ("offers",w.offers.all fun o => o.binding < 16 && o.binding != 0 && o.kind < 16 && o.visibility < 4 && small o.size && small o.value &&
+   ("offers",w.offers.all fun o => o.binding < 16 && o.binding != 0 && o.kind < 16 && o.visibility < 4 && !(o.moves && o.fixed) && small o.size && small o.value &&
       o.tag.all fun v => v.1 == [] || w.versions.contains v.1),
-   ("copies",w.copies.all fun o => o.kind < 16 && small o.size && small o.value),
+   ("copies",w.copies.all fun o => [0,1,2,5].contains o.kind && small o.size && small o.value),
    ("requests",w.requests.all fun o => small o.value),
    -- A version belongs to a library of the file. Numbers from 0x8000 on would hide a symbol.
    ("versions",asked.all (fun v => w.needed.contains v.1) && w.versions.eraseDups.length == w.versions.length &&
       w.versions.length+asked.eraseDups.length < 0x7ffe),
+   -- glibc wants this version with packed relocations.
+   ("packed relocations",(w.settings.lookup 36).isNone || !w.needed.contains (letters "libc.so.6") ||
+      asked.contains (letters "libc.so.6",letters "GLIBC_ABI_DT_RELR")),
    ("symbols",w.offers.length+w.copies.length+w.requests.length < 2^31),
    ("needed libraries",w.needed.eraseDups.length == w.needed.length),
    ("other names",w.texts.all fun t => [0x7ffffffd,0x7fffffff,0x6ffffefb,0x6ffffefc].contains t.1),
@@ -260,9 +310,10 @@ structure Arrangement where
 /-- The dynamic section, by its type. -/
 def dynamicSection : Nat := 6
 
-/-- Each table has room, and loads bring it to its address. No two share a byte. -/
+/-- Each table has room in the file, also an empty one, and loads bring it to its address. No two share a byte. Addresses have 64 bits, and no file in memory is larger than half of what they reach.
+The writers go byte by byte, so they need no alignment. -/
 def Fits (sizes : List (Nat × Nat)) (rooms : List (Nat × Room)) (segments : List Mapping.Segment) (size : Nat) : Bool :=
-  rooms.map (·.1) == sizes.map (·.1) && ((rooms.zip sizes).all fun (r,s) => r.2.size == s.2) && (rooms.map (·.1)).eraseDups.length == rooms.length &&
+  decide (size < 2^63) && rooms.all (fun r => decide (r.2.address+r.2.size < 2^64) && decide (r.2.offset+r.2.size ≤ size)) && rooms.map (·.1) == sizes.map (·.1) && ((rooms.zip sizes).all fun (r,s) => r.2.size == s.2) && (rooms.map (·.1)).eraseDups.length == rooms.length &&
     rooms.all (fun r => r.2.size == 0 || Mapping.mapRange segments size r.2.address r.2.size == some r.2.offset) &&
     decide (rooms.Pairwise fun r s => r.2.offset+r.2.size ≤ s.2.offset ∨ s.2.offset+s.2.size ≤ r.2.offset)
 

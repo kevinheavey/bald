@@ -32,7 +32,7 @@ private theorem Like.refl (f : ObjectFile) : Like f f := ⟨rfl,rfl,rfl,fun _ _ 
 /-- The objects of an input, whether or not the link takes them. -/
 def Input.objects : Input → List ObjectFile
   | .object f => [f]
-  | .shared .. | .behind _ => []
+  | .shared .. | .behind _ | .asks _ => []
   | .archive members _ => members.toList
   | .group items => go items
 where go : List Input → List ObjectFile
@@ -46,7 +46,7 @@ private theorem objects_go : ∀ xs : List Input, Input.objects.go xs = xs.flatM
 mutual
 /-- The places of the libraries make no difference to the objects. -/
 private theorem place_objects : ∀ (n : Nat) (x : Input), (x.place n).2.objects = x.objects
-  | _, .object _ | _, .shared .. | _, .archive .. | _, .behind _ => rfl
+  | _, .object _ | _, .shared .. | _, .archive .. | _, .behind _ | _, .asks _ => rfl
   | n, .group items => by
     simp only [Input.place,Input.objects,objects_go]
     exact Input.placeAll_objects n items
@@ -112,15 +112,15 @@ private theorem flat_go : ∀ xs : List Input, Lazy.flatten.flattenAll xs = xs.f
   | x::xs => by simp only [Lazy.flatten.flattenAll,List.flatMap_cons]; rw [flat_go xs]
 
 mutual
-private theorem flatten_objects : ∀ x : Input, (Lazy.flatten x).flatMap Input.objects = x.objects
+theorem Lazy.flatten_objects : ∀ x : Input, (Lazy.flatten x).flatMap Input.objects = x.objects
   | .object _ => by simp [Lazy.flatten]
   | .shared .. => by simp [Lazy.flatten]
   | .archive .. => by simp [Lazy.flatten]
-  | .behind _ => by simp [Lazy.flatten]
+  | .behind _ | .asks _ => by simp [Lazy.flatten]
   | .group items => by simp only [Lazy.flatten,Input.objects]; exact flatten_go items
 private theorem flatten_go : ∀ xs : List Input, (Lazy.flatten.flattenAll xs).flatMap Input.objects = Input.objects.go xs
   | [] => rfl
-  | x::xs => by simp only [Lazy.flatten.flattenAll,Input.objects.go,List.flatMap_append]; rw [flatten_objects x,flatten_go xs]
+  | x::xs => by simp only [Lazy.flatten.flattenAll,Input.objects.go,List.flatMap_append]; rw [Lazy.flatten_objects x,flatten_go xs]
 end
 
 theorem searched_objects {o : Options} {inputs files : List Input} (h : Searched o inputs files) :
@@ -132,7 +132,7 @@ theorem searched_objects {o : Options} {inputs files : List Input} (h : Searched
     obtain ⟨y,hy,eq⟩ := List.mem_map.mp (h.subset hx)
     obtain ⟨z,hz,hy⟩ := List.mem_flatMap.mp hy
     refine List.mem_flatMap.mpr ⟨z,hz,?_⟩
-    rw [← flatten_objects z]
+    rw [← Lazy.flatten_objects z]
     refine List.mem_flatMap.mpr ⟨y,hy,?_⟩
     subst eq
     cases y <;> exact hg

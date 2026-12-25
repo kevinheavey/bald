@@ -283,6 +283,7 @@ theorem lowered {b out : ByteArray} {f g : Objects.FileInfo} {gap : Option Nat}
     obtain ⟨_,_,ok⟩ := bind_read ok
     obtain ⟨_,_,ok⟩ := bind_read ok
     obtain ⟨_,_,ok⟩ := bind_read ok
+    obtain ⟨_,_,ok⟩ := bind_read ok
     simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at ok
     rw [← ok.1]
     obtain ⟨size,eq⟩ := Relr.ByteStore.batchExact _ _ _ wrote

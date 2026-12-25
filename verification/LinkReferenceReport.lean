@@ -81,13 +81,13 @@ private partial def openedPaths (chosen : Std.HashSet String) : Input → List S
   | .archive files _ => (files.toList.map (·.path)).filter chosen.contains
   | .shared l _ => [l.path]
   | .group xs => xs.flatMap (openedPaths chosen)
-  | .behind _ => []
+  | .behind _ | .asks _ => []
 
 /-- Read and choose the inputs for the reports. A link that fails here says why by itself. -/
 def survey (j : Job) : IO Survey := do
   let lld := j.options.flavor == some .lld
-  let count := j.given.count "--trace"
-  let cross := j.last ["--cref","--no-cref"] == some "--cref"
+  let count := j.reports.trace
+  let cross := j.reports.cross
   if count == 0 && j.traced.isEmpty && !cross then return {}
   let (src,text) ← j.read
   let all := if count == 0 then [] else ScriptSource.pathsOf src.files

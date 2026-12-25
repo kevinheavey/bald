@@ -6,6 +6,7 @@ open SystemLink (InputSymbol Owner Choosing Place Key letters)
 open SystemLink.Meaning
 open Relr
 
+variable [Tag]
 variable {c : Case} {x : Inputs} {common : Nat × Nat → Option Name} {es : List SystemLink.Entered} {ch : Choosing}
 
 /-- COMMON storage of the finished link is as large as the largest that any file asks for. -/
@@ -36,15 +37,15 @@ theorem defined (like : Like x es) {base : CoreLink.Summary SystemLink.Claim} {n
   -- The row of a global symbol whose name nothing defines.
   have open_ : ∀ f i, f < x.size → i < x[f]!.symbols.size → i ≠ 0 → x[f]!.symbols[i]!.bind ≠ 0 →
       (∀ p < x.size, ∀ j < x[p]!.symbols.size, x[p]!.symbols[j]!.name = x[f]!.symbols[i]!.name → strength x p x[p]!.symbols[j]! = 0) →
-      c.link.isGlobal (c.link.key f i) = true ∧ if (purpose x x[f]!.symbols[i]!.name).isSome then ∃ moves, c.link.source.globals[c.link.key f i]!.owner = .layout moves else
+      c.link.isGlobal (c.link.key f i) = true ∧ letters c.link.source.globals[c.link.key f i]!.name = x[f]!.symbols[i]!.name ∧
+        if allotted x c.plan.options.kind.pic c.link.source.globals[c.link.key f i]!.name then ∃ moves, c.link.source.globals[c.link.key f i]!.owner = .layout moves else
         c.link.source.globals[c.link.key f i]!.owner = .undefined := by
     intro f i hf hi ne global none_
     obtain ⟨is,name,owner⟩ := joined.global f hf i hi ne global
     obtain ⟨weak,own⟩ := owner_undefined like h script numbered (n := c.link.source.globals[c.link.key f i]!.name) (fun p hp j hj e => none_ p hp j hj (e.trans name))
     rw [own] at owner
     dsimp only at owner
-    rw [show letters _ = _ from name] at owner
-    exact ⟨is,owner⟩
+    exact ⟨is,name,owner⟩
   have used : ∀ {f i o s v : Nat} {kind : Nat}, f < x.size → Refers x f i (.inside o s v) kind → Usable x f i := by
     intro f i o s v kind hf refers
     have hi : i < x[f]!.symbols.size := by
@@ -139,20 +140,32 @@ theorem defined (like : Like x es) {base : CoreLink.Summary SystemLink.Claim} {n
           rw [def_ at_,Option.elim_some,row,ite_eq_left (common_strength two).1,(sizes _ _ _ _ own).1]
           rw [called,← name]
   · intro f i hf hi ne global none_ unknown
-    obtain ⟨is,owner⟩ := open_ f i hf hi ne global none_
-    rw [unknown] at owner
+    obtain ⟨is,name,owner⟩ := open_ f i hf hi ne global none_
+    unfold allotted at owner
+    rw [name,unknown] at owner
     replace owner : c.link.source.globals[c.link.key f i]!.owner = .undefined := owner
     unfold Case.place SystemLink.Linkage.place SystemLink.Linkage.definition
     rw [is,owner]
     rfl
   · intro f i hf hi ne global none_ some_
-    obtain ⟨is,owner⟩ := open_ f i hf hi ne global none_
-    rw [some_] at owner
-    obtain ⟨moves,owner⟩ := owner
-    refine ⟨moves,?_⟩
-    unfold Case.place SystemLink.Linkage.place
-    rw [is,owner]
-    rfl
+    obtain ⟨is,name,owner⟩ := open_ f i hf hi ne global none_
+    unfold allotted at owner
+    rw [name,some_,Bool.true_and] at owner
+    cases yes : vain c.plan.options.kind.pic c.link.source.globals[c.link.key f i]!.name with
+    | false =>
+      rw [yes] at owner
+      obtain ⟨moves,owner⟩ := owner
+      refine .inl ⟨moves,?_⟩
+      unfold Case.place SystemLink.Linkage.place
+      rw [is,owner]
+      rfl
+    | true =>
+      rw [yes] at owner
+      replace owner : c.link.source.globals[c.link.key f i]!.owner = .undefined := owner
+      refine .inr ⟨?_,vain_iff.mp ⟨_,name,yes⟩⟩
+      unfold Case.place SystemLink.Linkage.place SystemLink.Linkage.definition
+      rw [is,owner]
+      rfl
   · intro f i o s v kind hf refers
     have use := used hf refers
     obtain ⟨t,kind',refers',meets,_⟩ := meets like h script numbered joined use

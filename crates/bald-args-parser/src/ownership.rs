@@ -90,7 +90,7 @@ fn semantic_dispatch_agrees_with_early_option_boundaries() {
         for spelling in spellings(driver) {
             for value in ["7", "-Lhidden", "--", "full", "old;new", "glob=7", "binary", "arm64"] {
                 // `bald-args-plain` leaves a GNU line after -g to the handlers under test.
-                let line = ["-g", spelling.as_str(), value, "section", "input.o", "next.o", "last.o"];
+                let line = ["-qmagic", spelling.as_str(), value, "section", "input.o", "next.o", "last.o"];
                 let words = &line[usize::from(driver != Driver::Gnu)..];
                 let count = Options::new(&line[1..], driver).next().unwrap().1.len();
                 HEADS.with_borrow_mut(Vec::clear);

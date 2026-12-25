@@ -4,7 +4,7 @@
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
-It reaches 1396 lines of code and 447 of comments, static programs included.
+It reaches 1,501 lines of code and 484 of comments, static programs included.
 
 **It is tested, not proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
 
@@ -20,8 +20,19 @@ It reaches 1396 lines of code and 447 of comments, static programs included.
 - [ShortLateProofs](../verification/ShortLateProofs.lean): each slot for a late call has the code that the short description asks for, so the loader can fill it in (`Late`).
 
 - [ShortVersionProofs](../verification/ShortVersionProofs.lean): both descriptions read the same versions from the records of DT_VERNEED and DT_VERDEF, and find the same version for a row.
+- [ShortExportProofs](../verification/ShortExportProofs.lean): what the row of an exported name says: name, version, binding, visibility, kind, size, and where it leads. GNU ld can give
+  a limit of the image such as `end` the type and size of a variable of a library (`Lent`).
+- [ShortScriptProofs](../verification/ShortScriptProofs.lean): both descriptions read the same words and rules from a version script, and give a definition with a plain name the same version. This is
+  for scripts of ASCII characters, in GNU mode.
+- [ShortOrdersProofs](../verification/ShortOrdersProofs.lean): all of `Orders` (`Loaded.orders`), apart from what `TidyFile` lists because the detailed description doesn't say it: only known tags, no
+  DF_TEXTREL, headers of kinds that the loader ignores, and at least one row of names.
+- [ShortRequestsProofs](../verification/ShortRequestsProofs.lean): of `Requests`, the path of the loader, DT_NEEDED and the other strings of the dynamic section, the records of versions
+  (`records`, `packed`), PT_PHDR if there is one, and for each name that the loader looks for elsewhere, whether it insists on it and who can supply it (`Loaded.requested`).
+- [ShortLibraryProofs](../verification/ShortLibraryProofs.lean): both descriptions read the same names and versions from a library of the link (`library_same`). The Lean linker goes by the section
+  headers and the short description by the dynamic section, so `Directed` says that these agree.
+- [ShortMarksProofs](../verification/ShortMarksProofs.lean): the Lean linker takes a name for one that has to exist exactly if a symbol of an object, the command or a library says so.
 
-Still open are the rest of `Orders`, the names that the file asks for and exports, copies, and the step from there to `runs`.
+Still open are the step from these names to the symbols of the objects, the exported names as a whole, copies, and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
@@ -29,11 +40,20 @@ The work on the proof shows where the detailed description is too weak. It accep
 - an entry of an unknown kind, or for a row behind the end of the table of names, if no section uses its word;
 - an empty DT_JMPREL with DT_PLTREL = DT_REL;
 - a name that the file asks for, if its row is local or has a visibility: glibc then takes the row itself and doesn't search;
-- a PT_TLS that is far larger than the thread-local sections.
+- a PT_TLS that is far larger than the thread-local sections;
+- an exported plain number whose row doesn't say SHN_ABS, in a file that moves: other files find it with the load address added;
+- a file without rows of names whose DT_GNU_HASH leads nowhere (only the statement, not the checker);
+- a version that no library has, if no entry uses it: glibc checks all of them when it starts the program;
+- a program that moves and has no PT_PHDR: glibc takes the load address from there;
+- any address in code for an optional name that nothing defines, in a program with a loader;
+- the row of a copied variable, or of a function with an address in the program, that is local, hidden or of an unknown binding: glibc skips it, so the library uses its own;
+- an address of a function that comes from an entry for calls (R_X86_64_JUMP_SLOT): glibc then skips the address that the program gives the function.
 
-The detailed description refuses the first three now. The last two are still accepted, so the proofs have them as premises until
-[stream 120](lean-linker-roadmap.md) adds conditions for them.
+The detailed description refuses them all now. The short one accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
+with an address in the program, which a library that asks without a version doesn't find.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
+Some of these are no gaps: the short checker also compares sections that nothing refers to, which both texts let a linker leave out. The short text is stricter
+where two versions have one number, or where the unwind record of the PLT is too long.
 
 ## The idea
 
@@ -143,6 +163,7 @@ These tests found mistakes in the description itself. The comparison with real p
 The changed bytes found program headers at the wrong address, tables without an end, records of versions in another format, copies that the loader skips,
 hash tables that lead out of memory, a first symbol that isn't local, and more first values than thread-local variables.
 Random links with indirect functions found that a name of `--defsym` for one was taken for an ordinary function.
+The proof about version scripts found that comments with `#` were read as text.
 The work on the proof found the worst one: the description asked that a call goes to the address of the function, also where a program gives it an address of its own. In such a process, no library that calls
 functions of others would have been right. The checker didn't try such a process then.
 
@@ -162,8 +183,6 @@ The description refuses these files, since a program can go wrong:
 
 Bald had one fault of this kind, which the survey found in static Rust programs: in GNU mode, two names of one indirect function could have different addresses at a fixed address, if code called one of them. All
 names have one address now. GNU ld and LLD still give them two if code computes the addresses without the GOT, or if data holds them, so the description refuses such files. The same holds if code takes the address of one name and the file exports another, and with GNU ld if code only calls it. (LLD then keeps the resolver's answer for both, which is right.) glibc doesn't start such a program if a library asks for the other one.
-
-GNU ld and Bald take `--defsym x=y` in front of all files as a request for `y`, which can load a file of an archive. The description doesn't know this yet, so it refuses these files.
 
 These are left to the linker:
 

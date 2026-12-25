@@ -65,6 +65,7 @@ structure Flagged (c : Case) (w : Wanted) : Prop where
   pie : w.pie = (c.options.kind == .pie)
   symbolic : w.symbolic = (c.options.symbolic == .all && c.shared && !c.options.exportData && c.options.patterns.isEmpty)
   flags1 : w.flags1 = c.options.flags1
+  lone : w.lone = c.options.lone
 
 /-- The condition `loader flags`. -/
 theorem manners_of (says : w.Says r c.tables) (asked : Flagged c w) : c.manners = true := by
@@ -204,10 +205,10 @@ theorem exportsName_of {k : Key} {row : Nat} {o : Offer} {entered : Bool} (is : 
       | false => simp [kind]
     · rw [← kind] at moves
       revert moves
-      rw [show (c.view.kind != 2) = !(c.view.kind == 2) from rfl]
+      rw [show (c.view.kind != 2) = !(c.view.kind == 2) from rfl,show (place != 65521) = !(place == 65521) from rfl]
       generalize (c.view.kind == 2) = x
       generalize (info % 16 == 6) = y
-      generalize (place != 65521) = z
+      generalize (place == 65521) = z
       cases c.place k <;> dsimp only <;> revert x y z <;> decide
     · have plain' : entered = true ∨ c.indirect k = false := by
         cases e : entered with
@@ -307,18 +308,39 @@ structure Moved (c : Case) (w : Wanted) (r : Rows) : Prop where
     ∀ i < c.link.source.libraries.size, let l := c.link.source.libraries[i]!
       ∀ t ∈ l.symbols, t.defined = true → letters t.name = o.name → o.version = (t.version.map fun v => (letters l.soname,letters v)) →
         ∀ u ∈ l.symbols, u.defined = true → u.value = t.value → u.kind ≤ 1 → u.binding = 1 →
-          c.renamed u.name = true ∨ c.link.source.shadowed i u = true ∨ ∃ p ∈ w.copies, p.name = letters u.name ∧ p.value = o.value
+          c.renamed u.name = true ∨ c.link.source.shadowed i u = true ∨ ∃ p ∈ w.copies, p.name = letters u.name ∧ p.value = o.value ∧ (p.hidden = true → u.hidden = true)
+
+/-- Who finds a row without naming a version also finds it with one. -/
+private theorem found_more {row : Nat} {a b : Bool} (seen : c.found row a = true) (more : a = true → b = true) : c.found row b = true := by
+  unfold found at seen ⊢
+  cases a with
+  | true => rw [more rfl]; exact seen
+  | false =>
+    cases b with
+    | false => exact seen
+    | true =>
+      rw [Bool.and_eq_true] at seen ⊢
+      refine ⟨seen.1,?_⟩
+      have h := seen.2
+      cases e : c.view.tags.lookup 0x6ffffff0 with
+      | none => rfl
+      | some t =>
+        rw [e] at h
+        simp only [Option.all_some,Bool.false_or,Bool.true_or] at h ⊢
+        cases n : c.number (t+2*row) 2 with
+        | none => rw [n] at h; cases h
+        | some v => rfl
 
 private theorem copied_symbol {o : Copied} {row : Nat} (says : c.tables.copies o row = true) :
-    ∃ s, c.view.symbol c.bytes row = some s ∧ s.name = o.name ∧ s.defined = true ∧ s.version = o.version ∧ s.value = o.value := by
+    ∃ s, c.view.symbol c.bytes row = some s ∧ s.name = o.name ∧ s.defined = true ∧ s.version = o.version ∧ s.value = o.value ∧ c.found row o.hidden = true := by
   unfold LoadedTables.copies at says
-  rw [Bool.and_eq_true] at says
-  obtain ⟨-,says⟩ := says
+  simp only [Bool.and_eq_true] at says
+  obtain ⟨⟨-,seen⟩,says⟩ := says
   split at says
   case h_2 => cases says
   rename_i s info other size index hs ha hi
   simp only [Bool.and_eq_true,beq_iff_eq] at says
-  exact ⟨s,hs,says.1.1.1.1.1.1.1,says.1.1.1.1.1.1.2,says.1.1.1.1.1.2,says.2⟩
+  exact ⟨s,hs,says.1.1.1.1.1.1.1,says.1.1.1.1.1.1.2,says.1.1.1.1.1.2,says.2,seen⟩
 
 /-- The condition `copied variables`. -/
 theorem aliases_of (says : w.Says r c.tables) (count : r.count = c.places.count) (asked : Moved c w r) : c.aliases = true := by
@@ -332,7 +354,7 @@ theorem aliases_of (says : w.Says r c.tables) (count : r.count = c.places.count)
   case neg => exact .inl (by simpa using copy)
   right
   obtain ⟨i,o,ho,hr,others⟩ := asked.each e mem copy
-  obtain ⟨s,hs,name,-,version,value⟩ := copied_symbol (paired copies ho hr)
+  obtain ⟨s,hs,name,-,version,value,-⟩ := copied_symbol (paired copies ho hr)
   rw [hs]
   simp only [Option.any_some,List.all_eq_true,List.mem_range]
   intro i lt
@@ -354,7 +376,7 @@ theorem aliases_of (says : w.Says r c.tables) (count : r.count = c.places.count)
   have := others i lt t (by simpa using ht) same.1.1 (same.1.2.trans name) (version.symm.trans same.2) u (by simpa using hu)
     want.1.1.1 want.1.1.2 want.1.2 want.2
   simp only [Bool.or_eq_true]
-  rcases this with h | h | ⟨p,mem,called,placed⟩
+  rcases this with h | h | ⟨p,mem,called,placed,reserved⟩
   · exact .inl (.inl (.inr h))
   · exact .inl (.inr h)
   · right
@@ -363,14 +385,16 @@ theorem aliases_of (says : w.Says r c.tables) (count : r.count = c.places.count)
       simp only [Paired,Bool.and_eq_true,beq_iff_eq] at copies; exact copies.1.symm
     have hp : w.copies[j]? = some p := by rw [List.getElem?_eq_getElem lt,at_]
     have hr : r.copies[j]? = some (r.copies[j]'(long ▸ lt)) := List.getElem?_eq_getElem _
-    obtain ⟨q,hq,called',defined,-,placed'⟩ := copied_symbol (paired copies hp hr)
+    obtain ⟨q,hq,called',defined,-,placed',seen⟩ := copied_symbol (paired copies hp hr)
     unfold shows
     rw [List.any_eq_true]
     refine ⟨r.copies[j]'(long ▸ lt),?_,?_⟩
     · rw [List.mem_range,← count]
       have := List.all_eq_true.mp rows (r.copies[j]'(long ▸ lt)) (by simp)
       simpa using this
-    · rw [hq]
+    · rw [Bool.and_eq_true]
+      refine ⟨found_more seen reserved,?_⟩
+      rw [hq]
       simp [defined,called',called,placed',placed,value]
 
 /-- The condition `dynamic symbols`: what a relocation can ask for. -/
@@ -379,7 +403,10 @@ def Need (c : Case) (o : Asked) : Prop :=
   let index := c.link.source.index
   let strong := (name :: o.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n => (index[n]?).any fun k => c.link.source.globals[k]!.firm
   let common := o.version.isNone && (index[name]?).any fun k => c.link.source.globals[k]!.wanted || c.link.source.globals[k]!.excused
-  (o.optional != strong && (o.optional || c.shared || common || c.provided.contains (o.name,o.version))) = true
+  -- glibc takes a symbol with a value for a definition if another file looks for the name.
+  let given := o.value == 0 || (name :: o.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n =>
+    (index[n]?).any fun k => c.plan.function k && c.calls o.value k true
+  given = true ∧ (o.optional != strong && (o.optional || c.shared || common || c.provided.contains (o.name,o.version))) = true
 
 /-- The relocations use only the symbols that they were given, and everything asked for has a reason. The rows of `Places` are those of the exports. -/
 structure Requested (c : Case) (w : Wanted) (r : Rows) : Prop where
@@ -433,15 +460,16 @@ private theorem unfolded {xs : List SystemLink.Entry} {n : Nat} : ∀ {s : HashS
 
 private theorem asked_symbol {o : Asked} {row : Nat} (says : c.tables.asks o row = true) :
     ∃ s info other size, c.view.symbol c.bytes row = some s ∧ c.view.attributes c.bytes row = some (info,other,size) ∧ s.name = o.name ∧ s.defined = false ∧
-      s.version = o.version ∧ (info/16 == 2) = o.optional := by
+      s.version = o.version ∧ (info/16 == 2) = o.optional ∧ s.value = o.value ∧ [1,2].contains (info/16) = true ∧ (other % 4 == 0) = true := by
   unfold LoadedTables.asks at says
   rw [Bool.and_eq_true] at says
   obtain ⟨-,says⟩ := says
   split at says
   case h_2 => cases says
   rename_i s info other size hs ha
-  simp only [Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at says
-  exact ⟨s,info,_,_,hs,ha,says.1.1.1.1,says.1.1.1.2,says.1.1.2,by rw [says.1.2]⟩
+  simp only [Bool.and_eq_true] at says
+  obtain ⟨⟨⟨⟨⟨⟨name,no⟩,version⟩,optional⟩,value⟩,seen⟩,open_⟩ := says
+  exact ⟨s,info,_,_,hs,ha,by simpa using name,by simpa using no,by simpa using version,by simpa using optional,by simpa using value,seen,open_⟩
 
 /-- A symbol that can be read has a type and a size. -/
 private theorem has_attributes {row : Nat} {s : View.Symbol} (hs : c.view.symbol c.bytes row = some s) : ∃ q, c.view.attributes c.bytes row = some q := by
@@ -538,6 +566,24 @@ theorem requests_of (says : w.Says r c.tables) (count : r.count = c.places.count
       exact ⟨x,mem,by simpa using is⟩
   | false =>
     simp only [Bool.false_eq_true,ite_false]
+    have answer : i+1 ∈ r.requests → ∃ o, c.Need o ∧ s.name = o.name ∧ s.version = o.version ∧ s.value = o.value ∧ (info/16 == 2) = o.optional ∧
+        [1,2].contains (info/16) = true ∧ (other % 4 == 0) = true := by
+      intro mem
+      obtain ⟨o,j,ho,-,says⟩ := rowed asks mem
+      obtain ⟨q,info',_,_,hq,ha',name,-,version,optional,value,seen,open_⟩ := asked_symbol says
+      rw [hs] at hq; cases hq
+      rw [ha] at ha'; cases ha'
+      exact ⟨o,asked.requests o (List.mem_of_getElem? ho),name,version,value,optional,seen,open_⟩
+    rw [Bool.and_eq_true]
+    refine ⟨?_,?_⟩
+    · simp only [defined,Bool.false_eq_true,ite_false,Bool.or_eq_true] at here
+      rcases here with mem | zero
+      · rw [HashSet.contains_ofList,List.contains_iff_mem] at mem
+        obtain ⟨o,need,name,version,value,-⟩ := answer mem
+        have need := need.1
+        simp only [← name,← version,← value] at need
+        exact need
+      · rw [zero]; rfl
     split
     · rfl
     rename_i used
@@ -562,12 +608,10 @@ theorem requests_of (says : w.Says r c.tables) (count : r.count = c.places.count
         cases hq
         rw [defined] at yes; cases yes
       · exact is ▸ h
-    obtain ⟨o,j,ho,-,says⟩ := rowed asks this
-    obtain ⟨q,info',_,_,hq,ha',name,-,version,optional⟩ := asked_symbol says
-    rw [hs] at hq; cases hq
-    rw [ha] at ha'; cases ha'
-    have need := asked.requests o (List.mem_of_getElem? ho)
-    simp only [Need,← name,← version,← optional] at need
+    obtain ⟨o,need,name,version,-,optional,seen,open_⟩ := answer this
+    have need := need.2
+    simp only [← name,← version,← optional] at need
+    rw [seen,open_]
     exact need
 
 /-- The tags for the work of other stages are those that they gave. -/
@@ -575,6 +619,50 @@ theorem settings_of (says : w.Says r c.tables) : ∀ n ∈ Stages.foreign, c.vie
   have h := part says 16 rfl
   simp only [Bool.and_eq_true,List.all_eq_true,beq_iff_eq] at h
   exact h.1
+
+private theorem chain_same (link : Nat) : ∀ n a, Stages.chain c.tables.number link n a = c.chain link n a
+  | 0, _ => rfl
+  | 1, _ => rfl
+  | n+2, a => by simp only [Stages.chain,chain,chain_same link (n+1)]; rfl
+
+/-- The selection takes each version from a library that defines it. -/
+def Supplied (c : Case) (w : Wanted) : Prop :=
+  ∀ v ∈ w.features ++ w.copies.filterMap (·.version) ++ w.requests.filterMap (·.version),
+    ∃ l ∈ c.link.source.libraries, letters l.soname = v.1 ∧ ∃ t ∈ l.versions, letters t = v.2
+
+/-- The part of the condition `dynamic symbols` about versions. -/
+theorem versioned_of (says : w.Says r c.tables) (count : r.count = c.places.count) (supplied : c.Supplied w) : c.versioned = true := by
+  have h := part says 18 rfl
+  have needed := part says 9 rfl
+  have versions := part says 6 rfl
+  simp only [LoadedTables.linked,chain_same,count,Bool.and_eq_true] at h
+  simp only [Bool.and_eq_true,List.all_eq_true] at versions
+  have all : (c.view.versions.all fun (i,library,v) => (c.strings 1).contains (some library) &&
+      (c.view.optional.contains i || c.link.source.libraries.any fun l => letters l.soname == library && l.versions.any (letters · == v))) = true := by
+    rw [List.all_eq_true]
+    rintro ⟨i,library,v⟩ mem
+    obtain ⟨want,lib⟩ := versions.1.1 _ mem
+    rw [HashSet.contains_ofList,List.contains_iff_mem] at want
+    obtain ⟨l,hl,named_,t,ht,is⟩ := supplied _ want
+    rw [Bool.and_eq_true,Bool.or_eq_true]
+    refine ⟨?_,.inr ?_⟩
+    · rw [show c.strings 1 = w.needed.map some from beq_iff_eq.mp needed,List.contains_iff_mem]
+      exact List.mem_map_of_mem (List.contains_iff_mem.mp lib)
+    · rw [← Array.any_toList,List.any_eq_true]
+      refine ⟨l,by simpa using hl,?_⟩
+      simp only [Bool.and_eq_true,beq_iff_eq]
+      exact ⟨named_,by first | exact List.any_eq_true.mpr ⟨t,ht,by simpa using is⟩ | exact Array.any_eq_true'.mpr ⟨t,ht,by simpa using is⟩⟩
+  unfold versioned
+  simp only [Bool.and_eq_true]
+  exact ⟨⟨⟨⟨⟨h.1.1.1.1,h.1.1.1.2⟩,h.1.1.2⟩,all⟩,h.1.2⟩,h.2⟩
+
+/-- The part of the condition `loader flags` about tags. -/
+theorem understood_of (says : w.Says r c.tables) (asked : Names c w) (flags : Flagged c w) : c.understood = true := by
+  have h := part says 17 rfl
+  simp only [asked.texts,flags.lone,List.any_map,Bool.and_eq_true] at h
+  unfold understood
+  rw [Bool.and_eq_true,Bool.or_eq_true]
+  exact ⟨.inr h.1,h.2⟩
 
 /-- What stream 124 needs from the others to deliver its conditions. -/
 structure Given (c : Case) (w : Wanted) (r : Rows) : Prop where
@@ -586,9 +674,7 @@ structure Given (c : Case) (w : Wanted) (r : Rows) : Prop where
   exports : Exported c w r
   moved : Moved c w r
   requests : Requested c w r
-  /-- Open for 124: where the chains of versions end, that each number has a record, that symbol 0 is local, and that there is no other tag. -/
-  versioned : c.versioned = true
-  understood : c.understood = true
+  supplied : c.Supplied w
   /-- 123 knows whether the loader fills in offsets from the thread pointer. -/
   anchored : c.anchored = true
   /-- 125 puts constructors and destructors in order, and gives the places and sizes of their lists. -/
@@ -600,15 +686,15 @@ theorem delivers (says : w.Says r c.tables) (given : Given c w r) : Delivers Sta
   intro x mem own
   simp only [conditions,List.mem_cons,List.not_mem_nil,or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl
   all_goals first
     | (exfalso; dsimp only at own; revert own; decide)
     | exact given.constructors (settings_of says)
     | exact given.loader.trans (named_of says given.names)
     | exact spelled_of says
-    | (dsimp only; rw [manners_of says given.flags,given.understood,given.anchored]; rfl)
+    | (dsimp only; rw [manners_of says given.flags,understood_of says given.names given.flags,given.anchored]; rfl)
     | exact exports_of says given.exports
-    | (dsimp only; rw [requests_of says given.count given.requests,given.versioned]; rfl)
+    | (dsimp only; rw [requests_of says given.count given.requests,versioned_of says given.count given.supplied]; rfl)
     | exact aliases_of says given.count given.moved
     | exact hashed_of says given.count
 

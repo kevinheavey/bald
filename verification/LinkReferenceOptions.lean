@@ -102,6 +102,7 @@ def State.output' (s : State) (f : Dynamic.OutputOptions → Dynamic.OutputOptio
   s.loading fun l => {l with output := f l.output}
 def State.loader (s : State) (f : Dynamic.LoaderFlags → Dynamic.LoaderFlags) :=
   s.output' fun o => {o with loader := f o.loader}
+def State.reports (s : State) (f : Reports → Reports) := s.link fun j => {j with reports := f j.reports}
 def State.finishing (s : State) (f : LinkFinish.Options → LinkFinish.Options) :=
   s.link fun j => {j with finish := f j.finish}
 /-- Set bits of DT_FLAGS_1. -/
@@ -120,6 +121,11 @@ def State.addInput (s : State) (x : ScriptSource.Argument) : State :=
   match s.groups with
   | xs::outer => {s with groups := xs.push x :: outer}
   | [] => s.link fun j => {j with inputs := j.inputs ++ [.input x]}
+
+/-- Remember where the command asks for these names. Between --start-lib and --end-lib, the place is in front of both. -/
+def State.asking (s : State) (names : List String) : State :=
+  let inner := if s.lib then none else s.groups.getLast?.map (·.size)
+  s.loading fun l => {l with asks := l.asks ++ names.map (·,s.job.inputs.length,inner)}
 
 def State.add (s : State) (path : String) : State := s.addInput (.file path s.flags)
 
@@ -226,10 +232,26 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "static" | "Bstatic" | "dn" | "non_shared" =>
     flag fun s => {s with flags.static := true, leading := s.leading || s.fresh}
   | "Bdynamic" | "dy" | "call_shared" => flag ({· with flags.static := false})
-  -- LinkReferenceReport finds these among the given options, and the layout stage the next.
-  | "trace" | "cref" | "print-gc-sections" | "print-memory-usage" => flag id
-  -- Only GNU ld has these. The layout stage reads them from the list of given options.
-  | "error-execstack" | "error-rwx-segments" | "default-symver" => some fun s =>
+  | "trace" => flag (·.reports fun r => {r with trace := r.trace + 1})
+  | "print-gc-sections" => flag (·.reports ({· with collected := true}))
+  | "no-print-gc-sections" => flag (·.reports ({· with collected := false}))
+  | "print-memory-usage" => flag (·.reports ({· with memory := true}))
+  | "no-error-execstack" => flag (·.reports ({· with stackError := false}))
+  | "warn-execstack" | "warn-execstack-objects" => flag (·.reports ({· with stackWarning := true}))
+  | "no-warn-execstack" => flag (·.reports ({· with stackWarning := false}))
+  | "no-error-rwx-segments" => flag (·.reports ({· with codeError := false}))
+  | "warn-rwx-segments" => flag (·.reports ({· with codeWarning := true}))
+  | "no-warn-rwx-segments" => flag (·.reports ({· with codeWarning := false}))
+  | "cref" => flag (·.reports ({· with cross := true}))
+  | "no-cref" => flag (·.reports ({· with cross := false}))
+  -- Only GNU ld has these. The layout stage reads the last from the list of given options.
+  | "error-execstack" => some fun s =>
+    if s.job.options.flavor == some .lld then invalid "LLD has no option --error-execstack"
+    else pure (s.reports ({· with stackError := true}))
+  | "error-rwx-segments" => some fun s =>
+    if s.job.options.flavor == some .lld then invalid "LLD has no option --error-rwx-segments"
+    else pure (s.reports ({· with codeError := true}))
+  | "default-symver" => some fun s =>
     if s.job.options.flavor == some .lld then invalid s!"LLD has no option --{name}" else pure s
   | "noinhibit-exec" => flag (·.missing ({· with force := true}))
   | "noinhibit_exec" => some fun s =>
@@ -243,10 +265,10 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "no-dynamic-linker" => flag ({· with dynamicLinker := false})
   | "as-needed" => flag ({· with flags.asNeeded := true})
   | "no-as-needed" => flag ({· with flags.asNeeded := false})
-  -- Nothing takes this back, except --pop-state: `System.copied` refuses --no-copy-dt-needed-entries after it.
   | "copy-dt-needed-entries" | "add-needed" => some fun s =>
-    if s.job.options.flavor == some .lld then invalid s!"LLD has no option --{name}"
+    if s.job.options.flavor == some .lld then invalid "LLD has no option --copy-dt-needed-entries"
     else pure {s with flags.copyNeeded := true}
+  | "no-copy-dt-needed-entries" | "no-add-needed" => flag ({· with flags.copyNeeded := false})
   | "whole-archive" => flag ({· with flags.whole := true})
   | "no-whole-archive" => flag ({· with flags.whole := false})
   | "push-state" => flag fun s => {s with saved := s.flags :: s.saved}
@@ -353,8 +375,19 @@ def optionalValue := ["unique","build-id","icf","package-metadata","threads","co
 
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
-  if inertValue.contains name || optionalValue.contains name && !["unique","build-id","icf","package-metadata","sort-common"].contains name then some fun s _ => pure s else
+  if inertValue.contains name || optionalValue.contains name && !["unique","build-id","icf","package-metadata","sort-common","demangle"].contains name then some fun s _ => pure s else
   match name with
+  -- These tune GNU ld, which still reads the numbers. A word after -G that is no number makes it stand for -shared, which is not supported.
+  | "gpsize" | "max-cache-size" => some fun s x => do
+    let _ ← numeral x
+    return s
+  | "hash-size" => some fun s x => do
+    if (← numeral x) == 0 then invalid "--hash-size needs a number other than 0"
+    return s
+  | "flto-partition" => some fun s _ => pure s
+  | "demangle" => some fun s x => do
+    unless ["none","auto","gnu-v3","java","gnat","dlang","rust"].contains x do invalid s!"unknown demangling style {x}"
+    return s
   | "output" => some fun s x => pure (s.link ({· with output := x}))
   | "repair" => some fun s x => pure {s with repair := some x}
   | "entry" => some fun s x => do
@@ -371,7 +404,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     let d ← definition x
     let s := s.loading fun l => {l with definitions := l.definitions ++ [d]}
     -- Static links refuse the other forms later.
-    if d.target.isSome then return s
+    if d.target.isSome then return s.asking d.target.toList
     let a : Assignment := ⟨← symbol d.name,d.value.toNat,none⟩
     return s.options fun o => {o with definitions := o.definitions ++ [a]}
   | "unresolved-symbols" => some unresolved

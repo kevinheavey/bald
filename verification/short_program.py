@@ -141,6 +141,15 @@ int main(void) {
   return get_thread() == 11 ? 7 : 4;
 }
 """
+# Another name for an indirect function. Both have to give the same address, and it has to run what the resolver chose.
+ALIAS = """
+static int two(void) { return 2; }
+static int (*pick(void))(void) { return two; }
+int target(void) __attribute__((ifunc("pick")));
+extern int alias(void);
+int (*volatile p)(void) = alias, (*volatile q)(void) = target;
+int main(void) { return p == q ? alias() + p() + q() : 1; }
+"""
 # Code can look up the start of the block once and count from there, which linkers replace in several ways.
 THREADS = """
 static __thread int a = 3, b = 5; static __thread int z[8]; __thread int shared_one = 9;
@@ -250,9 +259,9 @@ class Test:
         assert len(out) == len(paths), out
         return ["" if line.startswith("correct ") else line for line in out]
 
-    def words(self, *command):
-        """The words that a compiler driver passes to its linker."""
-        return driver_arguments(*command, cwd=self.directory)
+    def words(self, *command, linker="ld.bfd"):
+        """The name of a linker, which says whose rules hold, and the words that a compiler driver passes to it."""
+        return linker, *driver_arguments(*command, cwd=self.directory)
 
     def link(self, name, linker, *command):
         """Link with a compiler driver. The Lean linker has no --trace."""
@@ -495,6 +504,18 @@ def part_old(test, d):
             path, _ = test.link(name, linker, "gcc", *command)
             assert run(path, ok=False).returncode == 7, path
             print(run(test.main, "--command", path, *test.words("gcc", *command), cwd=d).stdout, end="")
+    (d / "alias.c").write_text(ALIAS)
+    run("gcc", "-O1", "-c", "alias.c", cwd=d)
+    for kind in ("-static", "-static-pie"):
+        command = [kind, "-Wl,--defsym=alias=target", "alias.o"]
+        for linker in test.linkers:
+            path, _ = test.link(f"alias{kind}", linker, "gcc", *command)
+            # GNU ld gives the two names different addresses at a fixed address. LLD 23 calls the start of the section as the resolver of the second name.
+            right = linker != "lld" and (linker != "bfd" or kind != "-static")
+            assert (run(path, ok=False).returncode == 6) == right, path
+            p = run(test.main, "--command", path, *test.words("gcc", *command), cwd=d, ok=False)
+            assert (p.returncode == 0) == right, p.stdout+p.stderr
+            print(p.stdout, end="")
 
 
 def loader_faults(path):
@@ -581,6 +602,50 @@ def part_cxx(test, d):
     test.accept("cxx", "g++", "-static", "main.o", status=0)
 
 
+def part_lld(test, d):
+    """LLD's rules for archives. LLD takes a function from the first archive that has it, and GNU ld only looks behind the file that needs it."""
+    (d / "asks.c").write_text("int which(void); int main(void) { return which(); }\n")
+    run("gcc", "-c", "asks.c", cwd=d)
+    for n in "12":
+        (d / f"which{n}.c").write_text(f"int which(void) {{ return {n}; }}\n")
+        run("gcc", "-c", f"which{n}.c", cwd=d)
+        run("ar", "rcs", f"which{n}.a", f"which{n}.o", cwd=d)
+    script = d / "bald" / "ld"
+    if script.exists():
+        (d / "as-lld").mkdir()
+        (d / "as-lld" / "ld").write_text(script.read_text().replace("ld.bfd", "ld.lld"))
+        (d / "as-lld" / "ld").chmod(0o755)
+    for name, command, status in (("which", ["gcc", "-static", str(d / "which1.a"), "asks.o", str(d / "which2.a")], 1), ("cxx-lld", ["g++", "-static", "main.o"], 0),
+                                  ("cxx-lld-gc", ["g++", "-static-pie", "-Wl,--gc-sections", "main.o"], 0)):
+        words, others = test.words(*command, linker="ld.lld"), test.words(*command)
+        for linker in ("bfd", "lld", "bald", "as-lld"):
+            if not (d / linker).exists():
+                continue
+            path, _ = test.link(name, linker, *command)
+            ahead = linker in ("lld", "as-lld")
+            assert run(path, ok=False).returncode == (status if ahead or name != "which" else 2), path
+            p = run(test.main, "--command", path, *words, cwd=d, ok=False)
+            # In C++, GNU ld can happen to find the same files.
+            assert not ahead or p.returncode == 0, p.stdout
+            if name == "which":
+                assert ahead or p.returncode, p.stdout
+                assert (run(test.main, "--command", path, *others, cwd=d, ok=False).returncode != 0) == ahead, path
+            print("  "+p.stdout.splitlines()[-1][:200])
+    # LLD loads `three` first, although `two` stands before it: `one` only refers to it weakly. So the copy of `three` counts.
+    copy = '.section .text.f,"axG",@progbits,f,comdat\n.weak f\nf: mov ${0}, %edi\nret\n.text\n.globl {1}\n{1}: ret\n'
+    sources = {"starts": ".globl _start\n_start: call one\ncall two\ncall f\nmov $60, %eax\nsyscall\n", "one": ".weak two\n.globl one\none: call three\nret\n.quad two\n",
+               "two": copy.format(2, "two"), "three": copy.format(3, "three")}
+    for name, text in sources.items():
+        (d / f"{name}.s").write_text(text)
+        run("gcc", "-c", f"{name}.s", cwd=d)
+    run("ar", "rcs", "copies.a", "one.o", "two.o", "three.o", cwd=d)
+    for linker in ("lld", "as-lld"):
+        if (d / linker).exists():
+            run(d / linker / "ld", "copies.a", "starts.o", "-o", f"copies.{linker}", cwd=d)
+            assert run(d / f"copies.{linker}", ok=False).returncode == 3, linker
+            print("  "+run(test.main, "--command", f"copies.{linker}", "bald", "copies.a", "starts.o", cwd=d).stdout.splitlines()[-1])
+
+
 def part_table(test, d):
     made = test.accept("table", "g++", "-static", "-Wl,--eh-frame-hdr", "main.o", status=0, request="_start,index")
     test.refuse_all(made, unwinding, "_start,index")
@@ -604,10 +669,22 @@ def random_object(rng, name, names):
     return ".data\n" + "\n".join(out) + "\n"
 
 
+def chosen(test, d, *words):
+    """The objects that the Lean linker selects, by the places of their marks in the output. If nothing defines the name behind `--defsym`, there is none."""
+    p = run(test.directory / "lean" / "ld", *words, "--unresolved-symbols=ignore-all", "-z", "muldefs", "-o", "chosen", cwd=d, ok=False)
+    if p.returncode:
+        assert "--defsym" in p.stderr and "no object defines" in p.stderr, (words, p.stderr)
+        return None
+    marks = re.findall(r"^(\w+) \w mark_(\w+)$", run("nm", "chosen", cwd=d).stdout, re.M)
+    return [name for _, name in sorted(marks)]
+
+
 def part_select(test, d):
     """Random commands load the same files in the same order as GNU ld, whose trace names them."""
-    rng, compared, members, early = random.Random(5), 0, 0, 0
+    rng, compared, members, early, alike = random.Random(5), 0, 0, 0, 0
     names = [f"n{i}" for i in range(9)]
+    # LLD 18 looks for the names of --defsym at another time than LLD 23, which Bald follows.
+    newer = "lld" in test.linkers and int(re.search(r"LLD (\d+)", run(test.directory / "lld" / "ld", "--version").stdout)[1]) >= 23
     (d / "start.s").write_text(".globl _start\n_start: .long n0, n1\n")
     run("gcc", "-c", "start.s", cwd=d)
     # The entry symbol loads a member, too. A file for other tools counts for nothing.
@@ -635,19 +712,130 @@ def part_select(test, d):
             words = ["-u", rng.choice(names), *words]
         if rng.random() < 0.2:
             words = ["-e", rng.choice(names), *words]
+        # The other name counts as needed from this place on. Inside a group this has no meaning here.
+        defines = rng.random() < 0.25
+        if defines:
+            i = words.index("--start-group") if "--start-group" in words else len(words)
+            words.insert(rng.randint(2*("-u" in words)+2*("-e" in words), i), f"--defsym=y={rng.choice(names)}+4")
         p = run(test.directory / "bfd" / "ld", "-static", *words, "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
         theirs = re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)
-        ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", *words, cwd=d).stdout)
-        if ours != theirs and "--start-group" in words:
-            # GNU ld only searches a group again if a new undefined name appeared, so it can miss the definition of a COMMON variable.
-            i, j = words.index("--start-group"), words.index("--end-group")
-            p = run(test.directory / "bfd" / "ld", "-static", *words[:j+1], *words[i:], "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
+        ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", "ld.bfd", *words, cwd=d).stdout)
+        if ours != theirs:
+            # GNU ld only searches an archive or group again if a new undefined name appeared, so it can miss the definition of a COMMON variable.
+            twice = [w for word in words for w in ([word]*2 if word.endswith(".a") else [word])]
+            if "--start-group" in twice:
+                i, j = twice.index("--start-group"), twice.index("--end-group")
+                twice = [*twice[:j+1], *twice[i:]]
+            p = run(test.directory / "bfd" / "ld", "-static", *twice, "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
             theirs = list(dict.fromkeys(re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)))
             early += 1
         assert ours == theirs, (words, ours, theirs, p.stderr)
+        if "lean" in test.linkers:
+            assert (found := chosen(test, d, *words)) in (None, theirs), (words, found, theirs)
         compared, members = compared+1, members+len(theirs)
+        if "lld" in test.linkers and (newer or not defines):
+            more = [*words, *["--defsym", f"x={rng.choice(names)}+4"]*(newer and rng.random() < 0.2)]
+            p = run(test.directory / "lld" / "ld", "-static", *more, "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
+            theirs = re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)
+            ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", "ld", "--flavor", "ld.lld", *more, cwd=d).stdout)
+            assert ours == theirs, (more, ours, theirs, p.stderr)
+            if "lean" in test.linkers:
+                assert (found := chosen(test, d, "--flavor", "ld.lld", *more)) in (None, theirs), (more, found, theirs)
+        if test.agree and not defines:
+            # `asked_correct` needs that the Lean linker reads the command alike. The names here can be missing, and some have two definitions.
+            answer = run(test.agree, "ld.bfd", "-static", *words, "-o", "out", cwd=d, ok=False).stdout
+            assert answer == "alike\n" or answer.startswith("unknown") and ("undefined reference" in answer or "multiple definition" in answer), (words, answer)
+            alike += answer == "alike\n"
     assert early <= 3, early
-    print(f"  {compared} random commands select the same {members} files in the same order as GNU ld, {early} of them only if it searches a group twice")
+    if "lean" in test.linkers:
+        part_places(test, d, rng, names)
+    print(f"  {compared} random commands select the same {members} files in the same order as GNU ld, {early} of them only if it searches an archive or group twice")
+    if test.agree:
+        print(f"  the Lean linker reads {alike} of them alike, and doesn't answer for the others")
+
+
+def part_places(test, d, rng, names):
+    """The Lean linker asks for the name behind --defsym at the option's place, also inside a group. The description leaves groups with it out.
+    Without COMMON storage, because there the Lean linker can search an archive once more than GNU ld."""
+    refused = 0
+    for turn in range(100):
+        objects = [f"p{turn}_{i}" for i in range(8)]
+        for o in objects:
+            text = random_object(rng, o, names)
+            (d / f"{o}.s").write_text("\n".join(line for line in text.splitlines() if ".comm" not in line) + "\n")
+        run("gcc", "-c", *(f"{o}.s" for o in objects), cwd=d)
+        words = ["start.o"]
+        for i in range(0, 8, 2):
+            if rng.random() < 0.3:
+                words += [f"{o}.o" for o in objects[i:i+2]]
+            else:
+                run("ar", "rcs", f"b{turn}_{i}.a", *(f"{o}.o" for o in objects[i:i+2]), cwd=d)
+                words.append(f"b{turn}_{i}.a")
+        i, j = sorted(rng.sample(range(1, len(words)+1), 2))
+        words = [*words[:i], "--start-group", *words[i:j], "--end-group", *words[j:]]
+        words.insert(rng.randint(i+1, j+1) if rng.random() < 0.8 else rng.randint(1, len(words)), f"--defsym=y={rng.choice(names)}+4")
+        p = run(test.directory / "bfd" / "ld", "-static", *words, "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
+        theirs, found = re.findall(rf"p{turn}_\d(?=\.o)", p.stdout), chosen(test, d, *words)
+        assert found == theirs or found is None and "undefined symbol" in p.stderr, (words, found, theirs, p.stderr)
+        refused += found is None
+    print(f"  with --defsym at any place, the Lean linker selects the same files as GNU ld for {100-refused} commands, and both refuse {refused}")
+
+
+def part_wrap(test, d):
+    """Random commands with --wrap by LLD's rules. LLD chooses the files by the old names. The Lean linker loads the same files, and the description
+    accepts what both write, so the references lead to the same places."""
+    if "lld" not in test.linkers or int(re.search(r"LLD (\d+)", run(test.directory / "lld" / "ld", "--version").stdout)[1]) < 23:
+        return
+    rng, names = random.Random(7), ["a", "b", "c", "__wrap_a", "__real_a", "__wrap_b", "__real_b"]
+    made, needs, silent = 0, 0, 0
+    for turn in range(200):
+        objects = [f"w{turn}_{i}" for i in range(6)]
+        for o in objects:
+            out, own = [f".data\n.globl mark_{o}\nmark_{o}: .quad 0"], rng.sample(names, rng.choice([0, 1, 1, 2]))
+            out += [f"{rng.choice(['.globl', '.globl', '.weak'])} {n}\n{n}: .quad 1" for n in own]
+            for n in rng.sample(names, rng.choice([0, 1, 2, 2])):
+                out.append(f".weak {n}\n.quad {n}" if n not in own and rng.random() < 0.3 else f".quad {n}")
+            (d / f"{o}.s").write_text("\n".join(out) + "\n")
+        (d / "begin.s").write_text(f".globl _start\n_start: mov $60, %eax\nxor %edi, %edi\nsyscall\n.data\n.weak c\n.quad a, {rng.choice(['b', '__real_a', 'c'])}\n")
+        run("gcc", "-c", "begin.s", *(f"{o}.s" for o in objects), cwd=d)
+        words, left = ["begin.o"], objects[:]
+        while left:
+            n = rng.randint(1, 3)
+            some, left = left[:n], left[n:]
+            if rng.random() < 0.25:
+                words += [f"{o}.o" for o in some]
+            else:
+                run("ar", "rcs", f"w{turn}_{len(left)}.a", *(f"{o}.o" for o in some), cwd=d)
+                words.append(f"w{turn}_{len(left)}.a")
+        wraps = ["--wrap", "a", *["--wrap=b"]*(rng.random() < 0.4)]
+        p = run(test.directory / "lld" / "ld", *wraps, *words, "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
+        theirs = re.findall(rf"w{turn}_\d(?=\.o)", p.stdout)
+        ours = re.findall(rf"mark_(w{turn}_\d)", run(test.main, "--files", "ld.lld", *wraps, *words, cwd=d).stdout)
+        assert ours == theirs, (wraps, words, ours, theirs, p.stderr)
+        if "lean" in test.linkers:
+            found = chosen(test, d, "--flavor", "ld.lld", *wraps, *words)
+            assert found == theirs, (wraps, words, found, theirs)
+        if run(test.directory / "lld" / "ld", *wraps, *words, "-o", "wrap.lld", cwd=d, ok=False).returncode:
+            continue
+        judge = lambda path, *options: run(test.main, "--command", path, "ld.lld", *options, *words, cwd=d, ok=False)
+        if "lean" in test.linkers:
+            p = run(test.directory / "lean" / "ld", "--flavor", "ld.lld", *wraps, *words, "-o", "wrap.lean", cwd=d, ok=False)
+            if p.returncode:
+                # If `a` only has a weak definition, LLD says nothing when `__wrap_a` is missing, and the references are zero.
+                assert re.search("undefined reference to `(__wrap_)?[abc]'", p.stderr), (wraps, words, p.stderr)
+                assert judge("wrap.lld", *wraps).returncode, (wraps, words)
+                silent += 1
+                continue
+            p = judge("wrap.lean", *wraps)
+            assert not p.returncode, (wraps, words, p.stdout)
+        p = judge("wrap.lld", *wraps)
+        assert not p.returncode, (wraps, words, p.stdout)
+        made += 1
+        # Without the option, the file is wrong if it made a difference.
+        needs += judge("wrap.lld").returncode != 0
+    assert made > 20 and needs > made//2, (made, needs)
+    print(f"  200 random commands with --wrap select the same files as LLD. {made} files of LLD are right,"
+          f" of which {needs} are wrong without the option. {silent} are refused, because a missing __wrap_ name is no error for LLD")
 
 
 def part_threads(test, d):
@@ -669,8 +857,12 @@ def part_proved(test, d):
         return print("  skipped without --proved")
     for name, command, status, damage in (
             ("c", ["gcc", "-static", "first.o", "second.o"], 224, damaged), ("gc", ["gcc", "-static", "-Wl,--gc-sections", "first.o", "second.o"], 224, None),
-            ("table", ["g++", "-static", "-Wl,--eh-frame-hdr", "main.o"], 0, unwinding), ("bare", ["gcc", "-static", "-nostdlib", "-Wl,--build-id=none", "bare.o"], 40, None)):
+            ("table", ["g++", "-static", "-Wl,--eh-frame-hdr", "main.o"], 0, unwinding), ("bare", ["gcc", "-static", "-nostdlib", "-Wl,--build-id=none", "bare.o"], 40, None),
+            ("pie", ["gcc", "-static-pie", "first.o", "second.o"], 224, loader_faults),
+            ("packed", ["gcc", "-static-pie", "-Wl,-z,pack-relative-relocs", "first.o", "second.o"], 224, loader_faults)):
         words = test.words(*command)
+        if test.agree:
+            assert run(test.agree, *words, cwd=d, ok=False).stdout == "alike\n", command
         for linker in test.linkers:
             # LLD takes the members of libstdc++ in another order.
             if (name, linker) == ("table", "lld"):
@@ -683,11 +875,22 @@ def part_proved(test, d):
                 paths[-1].write_bytes(b)
             good, *bad = run(test.proved, ",".join(map(str, paths)), *words, cwd=d, ok=False).stdout.splitlines()
             assert good == f"correct {path}", good
-            assert len(bad) == len(paths)-1 and not any(line.startswith("correct ") for line in bad), bad
-            print(f"  {path.name}: accepted, and {len(bad)} copies with a fault are not")
+            assert len(bad) == len(paths)-1 and all(line.startswith(("wrong ", "no answer ")) for line in bad), bad
+            print(f"  {path.name}: correct, and none of {len(bad)} copies with a fault is")
+    # The script says the same with one line and its exit status.
+    script = Path(__file__).resolve().parent.parent / "scripts" / "check-linked-program.py"
+    command = ["gcc", "-static", "first.o", "second.o", "-o"]
+    run("gcc", *command[1:], "good", cwd=d)
+    late = bytearray((d / "good").read_bytes())
+    late[24:32] = struct.pack("<Q", struct.unpack_from("<Q", late, 24)[0]+4)
+    (d / "late").write_bytes(late)
+    for words, status, answer in (("--driver", *command, "good"), 0, "correct "), (("--driver", *command, "late"), 2, "no answer late: no places found: "), \
+            (("--driver", "gcc", "-static-pie", "first.o", "second.o", "-o", "good"), 2, "no answer "), ((*test.words(*command, "good"),), 0, "correct "), (("ld.bfd", "-static", "absent.o", "-o", "good"), 2, "no answer "), (("ld", *test.words(*command, "good")[1:]), 2, "no answer "):
+        p = run(script, "--checker", test.proved, *words, cwd=d, ok=False)
+        assert p.returncode == status and p.stdout.startswith(answer) and p.stdout.count("\n") == 1, (words, p.returncode, p.stdout)
 
 
-PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "threads": part_threads, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "table": part_table, "proved": part_proved}
+PARTS = {"select": part_select, "wrap": part_wrap, "c": part_c, "gc": part_gc, "old": part_old, "threads": part_threads, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "lld": part_lld, "table": part_table, "proved": part_proved}
 
 
 def main():
@@ -698,6 +901,7 @@ def main():
     parser.add_argument("main", type=Path)
     parser.add_argument("--linker", action="append", required=True, metavar="NAME=PATH")
     parser.add_argument("--proved", type=Path, help="the compiled ShortVerdictMain")
+    parser.add_argument("--agree", type=Path, help="the compiled ShortAgreeMain")
     parser.add_argument("--part", action="append", choices=parts, help="run only this part")
     args = parser.parse_args()
     linkers = dict(x.split("=", 1) for x in args.linker)
@@ -710,7 +914,7 @@ def main():
             run("gcc", *flags, "first.c", "second.c", "bare.s", cwd=d)
             run("g++", *flags, "main.cc", cwd=d)
             test = Test(args.main.resolve(), linkers, d)
-            test.proved = args.proved and args.proved.resolve()
+            test.proved, test.agree = args.proved and args.proved.resolve(), args.agree and args.agree.resolve()
             parts[part](test, d)
             print(f"{part}: right for {', '.join(linkers)}", flush=True)
 

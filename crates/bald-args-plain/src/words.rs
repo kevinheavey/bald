@@ -9,7 +9,7 @@ use bald_args_state::{
     SavedInputState,
 };
 use bald_args_tables::request::{Request, valued};
-use bald_args_tables::{choice, keyword, machine};
+use bald_args_tables::{choice, machine};
 use bald_args_words::double::double;
 use std::path::PathBuf;
 
@@ -17,7 +17,11 @@ use std::path::PathBuf;
 /// spelling with two dashes that the tables have.
 fn halves(arg: &str) -> Option<(&str, &str)> {
     if let Some(option) = short(arg) {
-        return Some((option, arg.strip_prefix(option)?));
+        let value = arg.strip_prefix(option)?;
+        return match double(option) {
+            Some(long) => Some((long, value)),
+            None => Some((option, value)),
+        };
     }
     let (name, value) = arg.split_once('=')?;
     if name.len() < 3 {
@@ -60,6 +64,7 @@ fn attached(name: &str) -> bool {
             | "--soname"
             | "-soname"
             | "--dependency-file"
+            | "--trace-symbol"
             | "--architecture"
             | "-Map"
             | "--Map"
@@ -67,6 +72,8 @@ fn attached(name: &str) -> bool {
             | "-l"
             | "-e"
             | "-u"
+            | "-y"
+            | "-P"
     )
 }
 
@@ -137,6 +144,9 @@ fn glued<'arg>(
     if option == "-m" {
         return machine::set(value, common, optimization);
     }
+    if option == "-z" {
+        return bald_args_z_words::set(value, link);
+    }
     if choice::set(option, value, input, common, layout, link) {
         return true;
     }
@@ -172,7 +182,7 @@ fn listed<'arg>(
     if arg == "-z" {
         let Some(word) = next else { return 0 };
         // `-z text` also replaces an earlier `--warn-textrel`, which is not one of these words.
-        return if keyword::set(word, link) { 2 } else { 0 };
+        return if bald_args_z_words::set(word, link) { 2 } else { 0 };
     }
     if arg == "-m" {
         let Some(name) = next else { return 0 };
@@ -237,7 +247,7 @@ fn choose(
     match next {
         // These only take a value in the same word.
         Some(value)
-            if !matches!(arg, "--build-id" | "--icf" | "--sort-common" | "--package-metadata")
+            if !matches!(arg, "--build-id" | "--icf" | "--sort-common" | "--package-metadata" | "--demangle")
                 && choice::set(arg, value, input, common, layout, link) =>
         {
             2

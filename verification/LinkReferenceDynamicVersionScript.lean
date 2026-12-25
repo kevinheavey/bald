@@ -39,7 +39,7 @@ structure VersionScript where
 
 namespace VersionScript
 
-private def tokenize (text : String) : Except String (List String) := do
+def tokenize (text : String) : Except String (List String) := do
   let mut result := []
   let mut token := ""
   let mut line := false
@@ -89,10 +89,10 @@ private def tokenize (text : String) : Except String (List String) := do
   if !token.isEmpty then result := token :: result
   return result.reverse
 
-private def identifier (s : String) :=
+def identifier (s : String) :=
   !s.isEmpty && s.toList.all fun c => c.isAlphanum || "_.$-".toList.contains c
 
-private def pattern (lld : Bool) (v : Name) (hidden : Bool) (s : String) : Except String VersionRule := do
+def pattern (lld : Bool) (v : Name) (hidden : Bool) (s : String) : Except String VersionRule := do
   need (!["{","}",":",";"].contains s) "invalid version pattern"
   let quoted := s.startsWith "\""
   let text := if quoted then ((s.drop 1).dropEnd 1).toString else s
@@ -100,7 +100,7 @@ private def pattern (lld : Bool) (v : Name) (hidden : Bool) (s : String) : Excep
 
 /-- An explicit C linkage block uses the same raw symbol spellings.
 Remove its own delimiters before counting version nodes. -/
-private def linkage : List String → Except String (List String)
+def linkage : List String → Except String (List String)
   | [] => pure []
   | "extern" :: lang :: "{" :: rest => do
     need (lang == "\"C\"") "unsupported version script language"
@@ -115,13 +115,18 @@ private def linkage : List String → Except String (List String)
 termination_by xs => xs.length
 decreasing_by all_goals simp_all <;> (split <;> simp [List.length_drop] <;> omega)
 
-private def body (lld : Bool) (v : Name) (hidden : Bool) : List String → Except String (List VersionRule)
+def body (lld : Bool) (v : Name) (hidden : Bool) : List String → Except String (List VersionRule)
   | [] => pure []
   | "global" :: ":" :: rest => body lld v false rest
   | "local" :: ":" :: rest => body lld v true rest
   | pat :: ";" :: rest => do return (← pattern lld v hidden pat) :: (← body lld v hidden rest)
   | [pat] => do return [← pattern lld v hidden pat]
   | _ => throw "expected a semicolon after version pattern"
+
+/-- GNU ld takes a list of names, or `global:` and `local:` with a list each, at most once and in this order. -/
+def ordered (items : List String) : Bool :=
+  let scopes := (items.zip items.tail).filterMap fun (s,t) => if t == ":" then some s else none
+  scopes.isEmpty || items[1]? == some ":" && [["global"],["local"],["global","local"]].contains scopes
 
 def parse (text : String) (lld : Bool := false) : Except String VersionScript := do
   let mut tokens ← linkage (← tokenize text)
@@ -143,6 +148,7 @@ def parse (text : String) (lld : Bool := false) : Except String VersionScript :=
     let deps := tail.takeWhile (· != ";")
     let ";" :: after := tail.drop deps.length | throw "expected semicolon after version node"
     tokens := after
+    need (lld || ordered items) "a version node has names, or global: and then local:"
     let entries ← body lld v false items
     if v.isEmpty then
       need deps.isEmpty "anonymous version node with parents"

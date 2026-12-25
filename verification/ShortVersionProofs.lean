@@ -43,7 +43,7 @@ theorem mem_chained {next : Nat} : ∀ {n a x : Nat}, x ∈ chained b next n a �
         | succ j => exact .inr ⟨j,by omega,by rw [same,following_shift]⟩
 
 /-- What holds before each turn of a loop that never stops early holds at its end. -/
-private theorem loop_ok {σ ε : Type} {f : Nat → σ → Except ε (ForInStep σ)} {I : Nat → σ → Prop} {stop : Nat}
+theorem loop_ok {σ ε : Type} {f : Nat → σ → Except ε (ForInStep σ)} {I : Nat → σ → Prop} {stop : Nat}
     (step : ∀ i s r, i < stop → I i s → f i s = .ok r → ∃ s', r = .yield s' ∧ I (i+1) s') : ∀ (n i : Nat) (s t : σ), i+n = stop → I i s →
     forIn (List.range' i n) s f = .ok t → I stop t
   | 0, i, s, t, last, start, ok => by cases ok; rw [← last]; exact start
@@ -246,7 +246,7 @@ structure SameVersions (b : ByteArray) (v : View) : Prop where
   /-- A version of the file itself, apart from its first record. -/
   own : ∀ w name, (w,name) ∈ v.own ↔ ∃ a ∈ versionTable b 0x6ffffffc 16, numberAt b (a+4) 2 ≠ 1 ∧
     w = numberAt b (a+4) 2 ∧ name = string b (numberAt b (a+numberAt b (a+12) 4) 4)
-  defined : ∀ a ∈ versionTable b 0x6ffffffc 16, numberAt b a 2 = 1 ∧ (numberAt b (a+2) 2 % 2 = 1 ↔ numberAt b (a+4) 2 = 1) ∧
+  defined : ∀ a ∈ versionTable b 0x6ffffffc 16, numberAt b a 2 = 1 ∧ 1 ≤ numberAt b (a+4) 2 ∧ (numberAt b (a+2) 2 % 2 = 1 ↔ numberAt b (a+4) 2 = 1) ∧
     numberAt b (a+8) 4 = sysvHash (string b (numberAt b (a+numberAt b (a+12) 4) 4))
 
 private theorem strings_at (k : Mappable moves b) (r : Reads b v) {s n : Nat} (tag5 : tag b 5 = some s) (at_ : Mapping.mapRange v.segments b.size s 1 = some n) (i : Nat) :
@@ -331,7 +331,7 @@ theorem linked_versions (k : Mappable moves b) (ok : View.read b .x86 none = .ok
       simp only [Option.elim,show 0x6ffffffe+1 = 0x6fffffff by decide,t2,Option.getD_some]
       exact needs_rows k r (strings_at k r t3 at_) first
   have defs : (∀ e, e ∈ v.own ↔ ∃ a ∈ versionTable b 0x6ffffffc 16, numberAt b (a+4) 2 ≠ 1 ∧ e = (numberAt b (a+4) 2,string b (numberAt b (a+numberAt b (a+12) 4) 4))) ∧
-      ∀ a ∈ versionTable b 0x6ffffffc 16, numberAt b a 2 = 1 ∧ (numberAt b (a+2) 2 % 2 = 1 ↔ numberAt b (a+4) 2 = 1) ∧
+      ∀ a ∈ versionTable b 0x6ffffffc 16, numberAt b a 2 = 1 ∧ 1 ≤ numberAt b (a+4) 2 ∧ (numberAt b (a+2) 2 % 2 = 1 ↔ numberAt b (a+4) 2 = 1) ∧
         numberAt b (a+8) 4 = sysvHash (string b (numberAt b (a+numberAt b (a+12) 4) 4)) := by
     unfold versionTable at near ⊢
     rcases second with ⟨t1,own⟩ | ⟨p,n,s,off,t1,t2,t3,at_,second⟩
@@ -354,14 +354,14 @@ theorem linked_versions (k : Mappable moves b) (ok : View.read b .x86 none = .ok
       · intro a mem
         obtain ⟨j,lt,rfl⟩ := mem_chained.mp mem
         obtain ⟨one,number,base,hash⟩ := checks j lt
-        exact ⟨one,base.trans (by omega),hash⟩
+        exact ⟨one,by omega,base.trans (by omega),hash⟩
   refine ⟨fun w lib name => (needs.1 _).trans ?_,needs.2.1,needs.2.2,fun w name => (defs.1 _).trans ?_,defs.2⟩
   · simp only [need,Prod.mk.injEq]
   · simp only [Prod.mk.injEq]
 
 /-! ## The version of a row -/
 
-private theorem lookup_mem {α : Type} : ∀ {l : List (Nat × α)} {w : Nat} {x : α}, l.lookup w = some x → (w,x) ∈ l
+theorem lookup_mem {α : Type} : ∀ {l : List (Nat × α)} {w : Nat} {x : α}, l.lookup w = some x → (w,x) ∈ l
   | [], _, _, no => by cases no
   | (u,y) :: l, w, x, at_ => by
     rw [List.lookup_cons] at at_
@@ -373,7 +373,7 @@ private theorem lookup_mem {α : Type} : ∀ {l : List (Nat × α)} {w : Nat} {x
     · rw [show (w == u) = false from beq_eq_false_iff_ne.mpr same] at at_
       exact List.mem_cons_of_mem _ (lookup_mem at_)
 
-private theorem find_number : ∀ {l : List Tagged}, (l.map (·.number)).Nodup → ∀ {t : Tagged}, t ∈ l → l.find? (·.number == t.number) = some t
+theorem find_number : ∀ {l : List Tagged}, (l.map (·.number)).Nodup → ∀ {t : Tagged}, t ∈ l → l.find? (·.number == t.number) = some t
   | u :: l, once, t, mem => by
     rw [List.map_cons,List.nodup_cons] at once
     rw [List.find?_cons]
@@ -407,22 +407,23 @@ theorem asked (h : SameVersions b v) (once : ((versions b).map (·.number)).Nodu
 
 /-- The version under which the file exports a name is the one of the row. -/
 theorem exported (h : SameVersions b v) (once : ((versions b).map (·.number)).Nodup) {i w : Nat} {s : View.Symbol} (row : ReadRow b v s (nameRow b i) w)
-    {name : List Nat} {hidden : Bool} (at_ : s.tag = some (name,hidden)) (low : 2 ≤ w % 2^15) :
+    {name : List Nat} {hidden : Bool} (at_ : s.tag = some (name,hidden)) (plain : w ≠ 0x8001) :
     (nameRow b i).version = some (sysvHash name,name) ∧ (nameRow b i).hidden = hidden := by
   rw [row.tag] at at_
   split at at_
-  · rename_i same; rw [same] at low; exact absurd low (by decide)
+  · rename_i same; exact absurd same plain
   · obtain ⟨n,found,same⟩ := Option.map_eq_some_iff.mp at_
     simp only [Prod.mk.injEq] at same
     obtain ⟨rfl,rfl⟩ := same
-    obtain ⟨a,ma,_,number,rfl⟩ := (h.own _ _).mp (lookup_mem found)
-    have hash := (h.defined a ma).2.2
+    obtain ⟨a,ma,first,number,rfl⟩ := (h.own _ _).mp (lookup_mem found)
+    have hash := (h.defined a ma).2.2.2
+    have low := (h.defined a ma).2.1
     have mem : (⟨w % 2^15,(sysvHash (string b (numberAt b (a+numberAt b (a+12) 4) 4)),string b (numberAt b (a+numberAt b (a+12) 4) 4)),none,numberAt b (a+2) 2⟩ : Tagged) ∈
         versions b := by
       unfold versions
       refine List.mem_append_right _ (List.mem_map.mpr ⟨a,ma,?_⟩)
       rw [← number,hash,Nat.mod_mod]
-    exact ⟨row_version once mem row.number low,row.hidden⟩
+    exact ⟨row_version once mem row.number (by dsimp only; omega),row.hidden⟩
 
 end SameVersions
 end Short

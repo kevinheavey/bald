@@ -186,7 +186,8 @@ def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Std.HashM
   let live := s.flags &&& 2 != 0 && s.flags &&& 0x80000000 == 0
   require (!live || s.kind != 9) "unexpected allocated relocation table"
   let data := if (live || studied name s.kind) && s.kind != 8 then b.extract s.start (s.start+s.size) else .empty
-  let relocs ← if live then readRelocs m b f (tables.getD s.index #[]) s else pure #[]
+  -- GNU ld keeps what notes refer to, even those that no loader reads.
+  let relocs ← if live || s.kind == 7 then readRelocs m b f (tables.getD s.index #[]) s else pure #[]
   require (s.kind != 8 || relocs.isEmpty) s!"relocation in zero-filled section {name}"
   return ⟨s.index,name,s.kind,if live then s.flags else s.flags ^^^ (s.flags &&& 2),align,s.size,s.stride,s.link,data,relocs⟩
 
@@ -219,10 +220,16 @@ private def readSymbol' (m : Machine) (sections : Array Contribution) (i : Nat) 
 def linkedSections (sections : List Section) : List (Nat × Nat) :=
   sections.zipIdx.filterMap fun (s,i) => if s.flags &&& 0x80 != 0 then some (i,s.link) else none
 
+/-- Add the sections that describe one of these, until there are no more. One can come before the section that it describes. -/
+def spread (links : List (Nat × Nat)) : Nat → List Nat → List Nat
+  | 0, members => members
+  | fuel+1, members =>
+    let more := links.foldl (fun ms (i,owner) => if ms.contains owner && !ms.contains i then ms++[i] else ms) members
+    if more.length == members.length then members else spread links fuel more
+
 /-- A section that describes a member of a group goes with it. LLD refuses the link instead, and GNU ld exports a
 definition in such a section with a meaningless address, or refuses a reference to it. -/
-def follow (links : List (Nat × Nat)) (members : List Nat) : List Nat :=
-  links.foldl (fun ms (i,owner) => if ms.contains owner then ms++[i] else ms) members
+def follow (links : List (Nat × Nat)) (members : List Nat) : List Nat := spread links links.length members
 
 /-- Read an object. The path is added later. -/
 def ObjectFile.decode (b : ByteArray) : Result ObjectFile := do
@@ -381,6 +388,8 @@ def SharedFile.symbolAt (machine : Machine) (b : ByteArray) (f : FileInfo) (defs
   let raw := (versions.map fun v => machine.read b (v.start+2*i) 2).getD 1
   let idx := raw % 0x8000
   let defined := s.sect != 0
+  -- GNU ld can list `__start_x` of a library as hidden. The loader passes over such a definition.
+  if defined && (s.other%4 == 1 || s.other%4 == 2) then return none
   -- Index zero is local and index one has no version.
   if defined && idx == 0 then return none
   let version := if idx ≤ 1 then none else (if defined then defs else needs).lookup idx

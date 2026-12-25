@@ -59,6 +59,8 @@ structure Request where
   asked : List Name := []
   /-- `--defsym`: names with the address of another name, if there is one, plus a number. -/
   defined : List (Name × Option Name × Int) := []
+  /-- Whether LLD's rules hold, or GNU ld's. The name of the linker says so, or `--flavor`. -/
+  lld : Option Bool := none
   /-- `--wrap` -/
   wrapped : List Name := []
   /-- `-shared` -/
@@ -100,6 +102,8 @@ structure Command where
   /-- What has been read so far. While a group is open, `outer` has what stands before it. -/
   items : List Group := []
   outer : Option (List Group) := none
+  /-- The names that `--defsym` refers to, each with the number of groups before it. -/
+  asks : List (Nat × Name) := []
 
 /-- Options that don't change what a program is, alone and with a value behind them. -/
 def ignored : List String :=
@@ -203,9 +207,9 @@ def Request.switch (r : Request) : String → Option Request
   | "no-undefined" => some {r with settings := r.settings ++ ["defs"]}
   | _ => none
 
-/-- `--defsym`. Before all files, the other name also counts as referred to. -/
-def Command.define (c : Command) (d : Name × Option Name × Int) : Command :=
-  {c with request := {c.request with defined := c.request.defined ++ [d], asked := c.request.asked ++ if c.items.isEmpty && c.outer.isNone then d.2.1.toList else []}}
+/-- `--defsym`. Inside a group it has no meaning here. -/
+def Command.define (c : Command) (d : Name × Option Name × Int) : Option Command :=
+  if c.outer.isSome then none else some {c with request := {c.request with defined := c.request.defined ++ [d]}, asks := c.asks ++ d.2.1.toList.map (c.items.length,·)}
 
 /-- Read the words from left to right. An option that isn't here has no meaning in this description. -/
 def Command.read (files : Name → Option ByteArray) (c : Command) : List String → Option Command
@@ -224,7 +228,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
     if ignored.contains w || ignoredPrefixes.any (w.startsWith ·) then c.read files ws
     else if let some r := joined.or (if w.startsWith "-" then c.request.switch name else none) then set r
     else if w.startsWith "--defsym=" then
-      (definition (w.drop 9).toString).bind fun d => (c.define d).read files ws
+      (definition (w.drop 9).toString).bind fun d => (c.define d).bind (·.read files ws)
     else if w.startsWith "--wrap=" then set {c.request with wrapped := c.request.wrapped ++ [ascii (w.drop 7).toString]}
     else match w with
       | "-static" | "-Bstatic" | "-non_shared" | "-dn" => Command.read files {c with static := true} ws
@@ -253,12 +257,25 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
             let set := fun (r : Request) => Command.read files {c with request := r} ws
             if ignoredValues.contains w then c.read files ws
             else if let some r := c.request.option files name v then set r
+            else if w == "--flavor" then if v == "ld.lld" || v == "ld.bfd" then set {c.request with lld := some (v == "ld.lld")} else none
             else if w == "-L" then Command.read files {c with directories := c.directories ++ [ascii v]} ws
             else if w == "-e" || w == "--entry" then set {c.request with entry := ascii v}
-            else if w == "--defsym" then (definition v).bind fun d => (c.define d).read files ws
+            else if w == "--defsym" then (definition v).bind fun d => (c.define d).bind (·.read files ws)
             else if w == "--wrap" then set {c.request with wrapped := c.request.wrapped ++ [ascii v]}
             else if w == "-u" || w == "--undefined" then set {c.request with asked := c.request.asked ++ [ascii v]}
             else none
+
+/-- Whether the linker with this name follows LLD's rules. `ld` can be GNU ld or Bald, so it needs `--flavor`. -/
+def follows (linker : String) : Option Bool :=
+  match (linker.splitOn "/").getLast? with
+  | some "bald" | some "ld.lld" => some true
+  | some "ld.bfd" => some false
+  | _ => none
+
+/-- A whole command: the name of the linker, and then the other words. -/
+def Command.of (files : Name → Option ByteArray) : List String → Option Command
+  | [] => none
+  | linker :: words => (Command.read files {request := {lld := follows linker}} words).filter (·.request.lld.isSome)
 
 /-! ## Which members are loaded -/
 
@@ -303,28 +320,112 @@ def settle (asked : List Name) (x : Inputs) (g : Group) : Inputs :=
 /-- The files of a link, in order. Each group is settled once, where it stands. -/
 def select (own : Inputs) (asked : List Name) (items : List Group) : Inputs := items.foldl (settle asked) own
 
-/-- The names that the command itself defines, as a file before all others. -/
+/-- The strongest definition of a name, as in `strength`. -/
+def strongest (x : Inputs) (n : Name) : Nat :=
+  (List.range x.size).foldl (fun k o => x[o]!.symbols.foldl (fun k s => if s.name = n then max k (strength x o s) else k) k) 0
+
+/-! ### LLD's rules
+
+LLD remembers the archive members that it doesn't need yet. A file that needs a name of one loads that member, and then, one after
+the other, the members that this one needs. Groups make no difference. -/
+
+/-- The names that a file needs. -/
+def Object.needs (o : Object) : List Name := (o.symbols.toList.filter fun s => s.bind != 0 && s.bind != 2 && s.place == 0).map (·.name)
+
+/-- Load what these names need. Of several members with a name, only the first counts. The mark of a member says that it is loaded.
+`n` is at least the number of names that can come up. -/
+def fetch : (n : Nat) → Search → List Name → Search
+  | 0, s, _ | _, s, [] => s
+  | k+1, (x,left), n :: ns =>
+    match left.findIdx? fun m => m.1.symbols.any fun s => s.name == n && s.bind != 0 && s.place != 0 with
+    | none => fetch k (x,left) ns
+    | some i => let m := left[i]!
+      if m.2 || !missing [n] x n then fetch k (x,left) ns else fetch k (x.push m.1,left.set i (m.1,true)) (m.1.needs ++ ns)
+
+/-- For LLD, a name is weak if its definition is, or if nothing defines it and all references are weak. -/
+def isWeak (asked : List Name) (x : Inputs) (n : Name) : Bool :=
+  let refers := fun (weak : Bool) => x.any fun o => o.symbols.any fun s => s.name == n && s.bind != 0 && s.place == 0 && (s.bind == 2) == weak
+  strongest x n == 1 || strongest x n == 0 && !asked.contains n && refers true && !refers false
+
+/-- What LLD does at the end for `--wrap f`, if any file or archive has the name `f`: it looks for `__wrap_f`, then for `f` if something has the name
+`__real_f`, but for neither if `f` is weak, and then for `__real_f`. The list has the names `f` for which this happened. -/
+def fetchWrapped (n : Nat) (asked : List Name) : Search × List Name → Name → Search × List Name := fun (s,used) f =>
+  let has := fun (s : Search) (g : Name) => s.1.any (·.symbols.any fun y => y.name == g && y.bind != 0) ||
+    s.2.any (·.1.symbols.any fun y => y.name == g && y.bind != 0 && y.place != 0)
+  let real := ascii "__real_" ++ f
+  if !has s f then (s,used) else
+  let s := if isWeak asked s.1 f then s else fetch n s [ascii "__wrap_" ++ f]
+  let s := if isWeak asked s.1 f || !has s real then s else fetch n s [f]
+  (fetch n s [real],used ++ [f])
+
+/-- The files of a link in the order in which LLD loads them, and the names of `--wrap` that count. It looks for the names of `-u` from the start, and
+for `late` ones at the end. -/
+def selectAhead (asked late wrapped : List Name) (files : Pool) : Inputs × List Name :=
+  let n := 1+late.length+3*wrapped.length+(files.map (·.1.symbols.size)).sum
+  let s := files.foldl (fun (x,left) m =>
+    if m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 && missing asked x s.name then fetch n (x.push m.1,left) m.1.needs
+    else (x,left ++ [(m.1,false)])) (#[],[])
+  let r := wrapped.eraseDups.foldl (fetchWrapped n (asked ++ late)) (fetch n s late,[])
+  (r.1.1,r.2)
+
+/-- The names that the command itself defines, as a file before all others. It doesn't ask for a stack with code. -/
 def Request.own (r : Request) : Inputs :=
   if r.defined.isEmpty then #[] else #[{ (default : Object) with
+    sections := #[{ (default : Section) with name := ascii ".note.GNU-stack" }]
     symbols := (r.defined.map fun (name,other,plus) => ({ (default : Symbol) with
       name, bind := 1, place := 0xfff1, value := (plus % 2^64).toNat, same := other.map (·,plus) } : Symbol)).toArray }]
 
-/-- With `--wrap f`, a file that refers to `f` without defining it means `__wrap_f`, and `__real_f` stands for `f`. -/
+/-- With `--wrap f`, a reference to `f` means `__wrap_f`, and one to `__real_f` means `f`. -/
+def renamed (wrapped : List Name) (n : Name) : Name :=
+  if wrapped.contains n then ascii "__wrap_" ++ n else (wrapped.find? fun f => ascii "__real_" ++ f == n).getD n
+
+/-- GNU ld gives the new names to references in files that don't define the old ones. -/
 def Request.wrap (r : Request) (o : Object) : Object :=
-  { o with symbols := o.symbols.map fun s =>
-      if s.place != 0 then s
-      else if r.wrapped.contains s.name then {s with name := ascii "__wrap_" ++ s.name}
-      else match r.wrapped.find? fun n => ascii "__real_" ++ n == s.name with
-        | some n => {s with name := n}
-        | none => s }
+  { o with symbols := o.symbols.map fun s => if s.place != 0 then s else {s with name := renamed r.wrapped s.name} }
+
+/-- LLD gives them to all references. If the file defines the old name, they get an entry of their own behind the others. -/
+def redirect (wrapped : List Name) (o : Object) : Object :=
+  let moves := fun (s : Symbol) => s.bind != 0 && s.place != 0 && renamed wrapped s.name != s.name
+  { o with
+    symbols := o.symbols.map (fun s => if s.bind == 0 || s.place != 0 then s else {s with name := renamed wrapped s.name}) ++
+      o.symbols.map fun s => if moves s then { (default : Symbol) with name := renamed wrapped s.name, bind := 1 } else default
+    relocs := o.relocs.map (·.map fun r => if moves o.symbols[r.symbol]! then {r with symbol := o.symbols.size + r.symbol} else r) }
 
 /-- The names that the command itself needs: the entry symbol, unless a shared library has none, and those of `-u`. -/
 def Request.names (r : Request) : List Name := (if r.shared && r.entry == ascii "_start" then [] else [r.entry]) ++ r.asked
 
-/-- The files and the request of a command. `opened` can add what `library` leaves out. -/
+/-- The kind of thing that the files define under a name. -/
+def kindOf (x : Inputs) (n : Name) : Option Nat := (List.range x.size).findSome? fun o =>
+  (x[o]!.symbols.find? fun s => s.name == n && strength x o s != 0 && strength x o s == strongest x n).map (·.kind)
+
+/-- A name that `--defsym` makes equal to an indirect function is an indirect function too. -/
+def aliased (x : Inputs) : Inputs :=
+  let same := fun (s : Symbol) => if s.same.any (fun (n,plus) => plus == 0 && kindOf x n == some 10) then {s with kind := 10} else s
+  x.map fun o => {o with symbols := o.symbols.map same}
+
+/-- The files of a command with `--defsym`. If no file before mentions the name that it refers to, the name counts as needed from there on, as if a file
+that only needs this name stood there. -/
+def Command.selectAsked (c : Command) (items : List Group) : Inputs :=
+  let needing := fun (n : Name) => ({ (default : Object) with symbols := #[{ (default : Symbol) with name := n, bind := 1 }] } : Object)
+  let new := fun (x : Inputs) (n : Name) => !x.any (·.symbols.any fun s => s.name == n && s.bind != 0)
+  let own := c.request.own
+  own ++ (items.zipIdx.foldl (fun x (g,i) =>
+    settle c.request.names (x ++ ((c.asks.filter fun a => a.1 == i && new x a.2).map (needing ·.2)).toArray) g) own).filter (·.bytes.size != 0)
+
+/-- The files and the request of a command. `opened` can add what `library` leaves out. With LLD's rules, shared libraries and
+`--defsym` for a name of `--wrap` aren't covered yet. -/
 def Command.inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
-  (Command.read files {} words).map fun c =>
+  (Command.of files words).bind fun c =>
     let r := c.request
-    (select r.own r.names (c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))),r)
+    let all := c.items.flatten.flatten
+    if r.lld = some true then
+      let mixed := (r.defined.flatMap fun d => d.1 :: d.2.1.toList).any fun n =>
+        r.wrapped.any fun f => [f,ascii "__wrap_" ++ f,ascii "__real_" ++ f].contains n
+      if mixed || all.any fun m => num m.1.bytes 16 2 == 3 then none else
+      let (x,used) := selectAhead r.asked (r.entry :: r.defined.filterMap (·.2.1)) r.wrapped all
+      some (aliased (r.own ++ if used.isEmpty then x else x.map (redirect used)),r)
+    else
+    let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
+    some (if r.defined.isEmpty then select #[] r.names items else aliased (c.selectAsked items),r)
 
 end Short

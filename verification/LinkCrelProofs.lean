@@ -81,6 +81,7 @@ theorem expand_checked {b f out g} (ok : expand b f = .ok (out,g)) (t : Section)
   obtain ⟨_,valid,last⟩ := bind_read next
   obtain ⟨_,_,last⟩ := bind_read last
   obtain ⟨_,_,last⟩ := bind_read last
+  obtain ⟨_,_,last⟩ := bind_read last
   cases last
   obtain ⟨x,member,parsed⟩ := read_all read t used
   obtain ⟨rs,rows,h⟩ := bind_read parsed

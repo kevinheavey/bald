@@ -18,6 +18,23 @@ structure SameSymbol (s : Symbol) (y : InputSymbol) : Prop where
     y.location = .absolute ∧ s.place ≠ 0 ∧ s.common = false ∧ s.absolute = true ∨
     y.location = .inside s.place ∧ s.place ≠ 0 ∧ s.common = false ∧ s.absolute = false
 
+/-- The Lean linker gives a program that can move no list of resolvers, so nothing defines the names of its ends. -/
+def vain (pie : Bool) (n : String) : Bool := pie && ["__rela_iplt_start","__rela_iplt_end"].contains n
+
+/-- The layout gives an address to a name that nothing defines. -/
+def allotted (x : Inputs) (pie : Bool) (n : String) : Bool := (purpose x (letters n)).isSome && !vain pie n
+
+theorem vain_iff {c : Case} {name : Name} : (∃ n : String, letters n = name ∧ vain c.plan.options.kind.pic n = true) ↔ Vain c name := by
+  unfold vain Vain
+  simp only [Bool.and_eq_true,List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq]
+  constructor
+  · rintro ⟨n,rfl,pic,rfl | rfl⟩
+    · exact ⟨pic,.inl rfl⟩
+    · exact ⟨pic,.inr rfl⟩
+  · rintro ⟨pic,rfl | rfl⟩
+    · exact ⟨_,rfl,pic,.inl rfl⟩
+    · exact ⟨_,rfl,pic,.inr rfl⟩
+
 /-- What the finished link knows of the names of its objects. `ch` is the search that chose them, and `common` has the names of COMMON storage. -/
 structure Joined (x : Inputs) (c : Case) (ch : Choosing) (common : Nat × Nat → Option Name) : Prop where
   symbols : ∀ f < x.size, ∀ i < x[f]!.symbols.size, i ≠ 0 → SameSymbol x[f]!.symbols[i]! c.link.source.files[f]!.symbols[i]!
@@ -32,7 +49,7 @@ structure Joined (x : Inputs) (c : Case) (ch : Choosing) (common : Nat × Nat �
         | (.regular p j,_) => g.owner = .regular p j
         | (.common size _,_) => ∃ p n, g.owner = .regular p n ∧ c.link.source.files[p]!.symbols[n]! = ⟨g.name,1,1,0,.inside n,0,size,0⟩ ∧
             common (p,n) = some (letters g.name)
-        | (.undefined,_) => if (purpose x (letters g.name)).isSome then ∃ moves, g.owner = .layout moves else g.owner = .undefined
+        | (.undefined,_) => if allotted x c.plan.options.kind.pic g.name then ∃ moves, g.owner = .layout moves else g.owner = .undefined
         | _ => False
   /-- There are no libraries. -/
   alone : ∀ k, c.plan.libraryRow k = none
@@ -48,8 +65,10 @@ structure Usable (x : Inputs) (f i : Nat) : Prop where
   /-- COMMON storage is for data. -/
   data : ∀ p < x.size, ∀ j < x[p]!.symbols.size, x[p]!.symbols[j]!.bind ≠ 0 → x[p]!.symbols[j]!.common = true → x[p]!.symbols[j]!.kind = 1
 
+variable [Tag]
 variable {x : Inputs} {es : List SystemLink.Entered} {c : Case}
 
+omit [Tag] in
 theorem common_strength {s : Symbol} {p : Nat} (two : strength x p s = 2) : s.common = true ∧ s.same = none := by
   unfold strength at two
   repeat' split at two
@@ -188,18 +207,28 @@ theorem meets (like : Like x es) {base : CoreLink.Summary SystemLink.Claim} {nee
             rw [is,gk,e]
             rfl
           rw [this]
-          refine .edge ?_ (by rw [← name]; exact known)
+          refine .edge ?_ (by rw [← name]; exact (Bool.and_eq_true_iff.mp known).1)
           unfold Case.label SystemLink.Linkage.name
           rw [is,gk]
           exact name.symm
         · rename_i unknown
-          have unknown : purpose x x[f]!.symbols[i]!.name = none := by rw [← name]; simpa using unknown
           refine ⟨?_,zero (def_ owner (by simp))⟩
           have : c.place (c.link.key f i) = .missing := by
             unfold Case.place SystemLink.Linkage.place
             rw [is,gk,owner,def_ owner (by simp)]
             rfl
-          rw [this,use.optional local_ none_ unknown]
-          exact .missing unknown
+          rw [this]
+          unfold allotted at unknown
+          cases found : purpose x (letters g.name) with
+          | none =>
+            rw [name] at found
+            rw [use.optional local_ none_ found]
+            exact .missing found
+          | some p =>
+            simp only [found,Option.isSome_some,Bool.true_and,Bool.not_eq_true,Bool.not_eq_false'] at unknown
+            refine .vain ?_ (vain_iff.mp (by rw [← name]; exact ⟨g.name,rfl,unknown⟩))
+            unfold Case.label SystemLink.Linkage.name
+            rw [is,gk]
+            exact name.symm
 
 end Short

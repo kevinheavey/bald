@@ -9,6 +9,21 @@ open bald_args_tables.hint (Hint)
 namespace CommandRequests
 variable {σ : Type} [Foreign σ]
 
+/-- What the reference does for the options in `hints`. It ignores all but these. -/
+def hinted : Hint → State → State
+  | .ListInputs, s => s.reports fun r => {r with trace := r.trace + 1}
+  | .ListCollected, s => s.reports ({· with collected := true})
+  | .HideCollected, s => s.reports ({· with collected := false})
+  | .ListMemory, s => s.reports ({· with memory := true})
+  | .CrossReference on, s => s.reports ({· with cross := on})
+  | .WarnStack, s | .WarnStackObjects, s => s.reports ({· with stackWarning := true})
+  | .AllowStack, s => s.reports ({· with stackWarning := false})
+  | .StackIsNoError, s => s.reports ({· with stackError := false})
+  | .WarnWritableCode on, s => s.reports ({· with codeWarning := on})
+  | .WritableCodeIsNoError, s => s.reports ({· with codeError := false})
+  | .OwnLibraries, s => {s with flags.copyNeeded := false}
+  | _, s => s
+
 /-- What the reference does for the options in `requests`. -/
 def answered : Request → State → State
   | .Quiet, s => s.missing ({· with quiet := true})
@@ -17,37 +32,58 @@ def answered : Request → State → State
   | .ListCppNew, s => s.listed ["_Znw*","_Zna*","_Zdl*","_Zda*"]
   | .ListCppTypeinfo, s => s.listed ["_ZTI*","_ZTS*"]
   | .KeepExported, s => s.loading ({· with keepExported := true})
-  | .WholePages true, s => if s.job.loading.magic == .nmagic then s.packed .demand else s
-  | .WholePages false, s => if s.job.loading.magic == .omagic || s.job.options.flavor != some .lld then s.packed .demand else s
+  | .Pages false true, s => {s.packed (if s.job.loading.magic == .omagic && s.job.options.flavor == some .lld then .omagic else .nmagic) with
+      flags.static := true}
+  | .Pages true true, s => {s.packed .omagic with flags.static := true}
+  | .Pages false false, s => if s.job.loading.magic == .nmagic then s.packed .demand else s
+  | .Pages true false, s => if s.job.loading.magic == .omagic || s.job.options.flavor != some .lld then s.packed .demand else s
   | .NoPackage, s => s.described none ""
-  | .Hint _, s => s
+  | .StackIsError, s => s.reports ({· with stackError := true})
+  | .WritableCodeIsError, s => s.reports ({· with codeError := true})
+  | .AllLibraries, s => {s with flags.copyNeeded := true}
+  | .Hint x, s => hinted x s
 
-/-- LLD has no `--package-metadata` without a text. -/
+/-- LLD has no `--package-metadata` without a text, and neither the two errors nor `--copy-dt-needed-entries`. -/
 def demanded : Request → State → LinkObjects.ResultOf State
   | .NoPackage, s => if s.job.options.flavor == some .lld then invalid "--package-metadata needs =JSON in the same word"
     else pure (answered .NoPackage s)
+  | .StackIsError, s => if s.job.options.flavor == some .lld then invalid "LLD has no option --error-execstack"
+    else pure (answered .StackIsError s)
+  | .WritableCodeIsError, s => if s.job.options.flavor == some .lld then invalid "LLD has no option --error-rwx-segments"
+    else pure (answered .WritableCodeIsError s)
+  | .AllLibraries, s => if s.job.options.flavor == some .lld then invalid "LLD has no option --copy-dt-needed-entries"
+    else pure (answered .AllLibraries s)
   | o, s => pure (answered o s)
 
 theorem demanded_ok {o : Request} {s t : State} (h : demanded o s = .ok t) : t = answered o s := by
   cases o with
-  | NoPackage =>
+  | NoPackage | StackIsError | WritableCodeIsError | AllLibraries =>
     simp only [demanded] at h
     split at h <;> cases h
     rfl
   | _ => cases h; rfl
 
-theorem whole_pages (nmagic : Bool) (s : State) : answered (.WholePages nmagic) s = s ∨ answered (.WholePages nmagic) s = s.packed .demand := by
-  cases nmagic
-  · exact ite_eq_or_eq .. |>.symm
-  · exact ite_eq_or_eq .. |>.symm
+/-- What `-n`, `-N` and the words that take them back do in GNU ld's mode. -/
+def paging (omagic on : Bool) (old : bald_args_elf.Magic) : bald_args_elf.Magic := match omagic,on,old with
+  | true,true,_ => .OMagic
+  | false,true,_ => .NMagic
+  | false,false,.OMagic => .OMagic
+  | _,false,_ => .Normal
+
+theorem paged (omagic on : Bool) (layout : bald_args_state.ElfLayoutState) :
+    ∃ n, bald_args_values.magic_mode omagic on layout false =
+      ok {layout with lld_nmagic := n, args := {layout.args with magic := paging omagic on layout.args.magic}} := by
+  obtain ⟨⟩ | ⟨⟩ := omagic <;> obtain ⟨⟩ | ⟨⟩ := on <;> cases h : layout.args.magic <;>
+    exact ⟨_,by simp [bald_args_values.magic_mode,bald_args_elf.Magic.Insts.CoreCmpPartialEqMagic.eq,Discriminant.read_discriminant,
+      bald_args_elf.Magic.read_discriminant,h,paging]; rfl⟩
 
 local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_switch (n := $n) _ (by decide +kernel)
   (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
 
 set_option maxHeartbeats 4000000 in
-theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String), parse s (r.1::rest) = parse (noted s n) rest := by
+theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String), parse s (r.1::rest) = parse (hinted r.2 (noted s n)) rest := by
   simp only [hints,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
-  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · long "Qy"
   · long "flto"
   · long "no-android-memtag-note"
@@ -136,6 +172,7 @@ theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String)
   · long "debug-names"
   · long "no-debug-names"
   · long "no-warn-search-mismatch"
+  · long "cref"
   · long "no-cref"
   · long "warn-textrel"
   · long "warn-shared-textrel"
@@ -143,6 +180,7 @@ theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String)
   · long "no-warn-shared-textrel"
   · long "warn-backrefs"
   · long "no-warn-backrefs"
+  · long "demangle"
   · long "no-demangle"
   · long "traditional-format"
   · long "warn-section-align"
@@ -151,8 +189,13 @@ theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String)
   · long "no-threads"
   · long "no-color-diagnostics"
   · long "force-exe-suffix"
+  · exact ⟨_,fun _ _ => read_short_switch (w := "-g") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · exact ⟨_,fun _ _ => read_short_switch (w := "-v") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · long "stats"
+  · exact ⟨_,fun _ _ => read_short_switch (w := "-t") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
+  · long "trace"
+  · long "print-gc-sections"
+  · long "print-memory-usage"
   · long "sort-common"
   · long "sort_common"
   · long "incremental"
@@ -167,7 +210,7 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
     obtain ⟨n,read⟩ := read_hint r row
     exact ⟨n,fun s rest => (read s rest).trans rfl⟩
   simp only [demands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · exact ⟨_,fun _ _ => read_short_switch (w := "-w") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · long "no-warnings"
   · long "fatal-warnings"
@@ -176,6 +219,10 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
   · long "dynamic-list-cpp-new"
   · long "dynamic-list-cpp-typeinfo"
   · long "gc-keep-exported"
+  · exact ⟨_,fun _ _ => read_short_switch (w := "-n") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
+  · long "nmagic"
+  · exact ⟨_,fun _ _ => read_short_switch (w := "-N") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
+  · long "omagic"
   · long "no-nmagic"
   · long "no-omagic"
   · refine ⟨"package-metadata",fun s rest => (read_switch (n := "package-metadata") rest (by decide +kernel) (by decide +kernel)
@@ -185,6 +232,14 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
       return (noted s "package-metadata").described none "" : LinkObjects.ResultOf State) >>= _) = _
     simp only [demanded]
     cases (noted s "package-metadata").job.options.flavor == some LinkObjects.Flavor.lld <;> rfl
+  · exact ⟨"error-execstack",fun s rest => read_switch (n := "error-execstack") rest (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) rfl⟩
+  · exact ⟨"error-rwx-segments",fun s rest => read_switch (n := "error-rwx-segments") rest (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) rfl⟩
+  · exact ⟨"copy-dt-needed-entries",fun s rest => read_switch (n := "copy-dt-needed-entries") rest (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) rfl⟩
+  · exact ⟨"add-needed",fun s rest => read_switch (n := "add-needed") rest (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) rfl⟩
 
 /-- A byte that a name after `--defsym` can have. -/
 def letter (b : Nat) : Bool := (97 ≤ b && b ≤ 122) || (65 ≤ b && b ≤ 90) || (48 ≤ b && b ≤ 57) || b == 95 || b == 46 || b == 36
@@ -199,10 +254,11 @@ def defines (x : String) : Bool := match cut x with
   | (key,some value) => ordinary key && (numeral value).toOption.isSome
   | _ => false
 
-/-- The value names one thing. Bald sends a list of archives, or an empty one, to other handlers. -/
+/-- The value names one thing, or is a number. Bald sends a list of archives, or an empty one, to other handlers. -/
 def fine (w x : String) : Prop :=
   (w = "--exclude-libs" → x ≠ "" ∧ 44 ∉ x.toByteArray.data.toList ∧ 58 ∉ x.toByteArray.data.toList) ∧
-  (w = "--defsym" → defines x = true) ∧ (w = "--format" ∨ w = "--oformat" → x = "elf64-x86-64" ∨ x = "default")
+  (w = "--defsym" → defines x = true) ∧ (w = "--format" ∨ w = "--oformat" → x = "elf64-x86-64" ∨ x = "default") ∧
+  (w = "--gpsize" ∨ w = "--max-cache-size" → (numeral x).toOption.isSome = true) ∧ (w = "--hash-size" → (numeral x).toOption.any (· != 0) = true)
 
 instance (w x : String) : Decidable (fine w x) := inferInstanceAs (Decidable (_ ∧ _))
 
@@ -223,9 +279,16 @@ def asked (w : String) (s : State) (x : String) : LinkObjects.ResultOf State :=
   else if w = "--defsym" then do
     let d ← definition x
     let s := s.loading fun l => {l with definitions := l.definitions ++ [d]}
-    if d.target.isSome then return s
+    if d.target.isSome then return s.asking d.target.toList
     let a : LinkObjects.Assignment := ⟨← symbol d.name,d.value.toNat,none⟩
     return s.options fun o => {o with definitions := o.definitions ++ [a]}
+  else if w = "--gpsize" ∨ w = "--max-cache-size" then do
+    let _ ← numeral x
+    return s
+  else if w = "--hash-size" then do
+    if (← numeral x) == 0 then invalid "--hash-size needs a number other than 0"
+    return s
+  else if w = "--flto-partition" then pure s
   else pure (s.loading fun l => {l with exports := l.exports ++ [x]})
 
 theorem absent {c : Char} {b : UInt8} {x : String} (one : (String.singleton c).toByteArray.data.toList = [b])
@@ -256,11 +319,15 @@ theorem read_asked {w : String} (h : w ∈ askers) : ∃ n, ∀ (s : State) (x :
     parse s (w::x::rest) = asked w (noted s n) x >>= (parse · rest) ∧
     parse s ((w ++ "=" ++ x)::rest) = asked w (noted s n) x >>= (parse · rest) := by
   simp only [askers,List.mem_cons,List.not_mem_nil,or_false] at h
-  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := h
-  rotate_right 3
+  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := h
+  rotate_right 7
   · whole "format"
   · whole "oformat"
   · whole "defsym"
+  · whole "gpsize"
+  · whole "max-cache-size"
+  · whole "hash-size"
+  · whole "flto-partition"
   · whole "version-script"
   · whole "dynamic-list"
   · whole "export-dynamic-symbol-list"
@@ -287,17 +354,26 @@ theorem read_asked {w : String} (h : w ∈ askers) : ∃ n, ∀ (s : State) (x :
     exact ⟨one,(read_long (n := "exclude-libs") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
       (by decide +kernel) (by decide +kernel)).trans one⟩
 
+/-- One more in a byte, which stops at its largest value. -/
+theorem counted {v : Std.U8} {n : Nat} (h : v.val = min n 255) : (core.num.U8.saturating_add v 1#u8).val = min (n+1) 255 := by
+  have : (core.num.U8.saturating_add v 1#u8).val = min (v.val + 1) 255 := by
+    show (BitVec.ofNat 8 _).toNat = _
+    simp only [BitVec.toNat_ofNat]
+    have : UScalar.max .U8 = 255 := by simp [U8.max_eq]
+    rw [this,Nat.mod_eq_of_lt (by omega)]
+    exact Nat.min_comm ..
+  omega
+
 set_option maxHeartbeats 1000000 in
-/-- Nothing that the two have in common depends on a hint. -/
+/-- Bald's `Hint::set` keeps the two alike. -/
 theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
     ∃ input common layout link optimization,
       Hint.set x b.input b.common b.layout b.link b.optimization = ok (input,common,layout,link,optimization) ∧
-      Carries s {b with input, common, layout, link, optimization} ∧
+      Carries (hinted x s) {b with input, common, layout, link, optimization} ∧
       ∀ k, Spare b k → Spare {b with input, common, layout, link, optimization} k := by
   have old := h.more
-  rcases x with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | on | _ | _ | _ | _ | _ |
-    ⟨on,policy⟩ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _
-  case WarnTextRelocations =>
+  cases x
+  case WarnTextRelocations on policy =>
     have same (z) : Carries s {b with link := {b.link with
           z := {b.link.z with flags := {b.link.z.flags with notext := z}}, reports := {b.link.reports with text_relocations := some on}}} ∧
         ∀ k, Spare b k → Spare {b with link := {b.link with
@@ -310,15 +386,82 @@ theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
       · exact ⟨_,_,_,_,_,by simp [Hint.set,n],same none⟩
       · exact ⟨_,_,_,_,_,by simp [Hint.set,n],same none⟩
       · exact ⟨_,_,_,_,_,by simp [Hint.set,n],same (some true)⟩
-  case WarnWritableCode => cases on <;> exact ⟨_,_,_,_,_,rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+  case ListInputs =>
+    refine ⟨_,_,_,_,_,go (m := lift _) rfl rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    more old
+    exact ⟨counted old.reports.1,old.reports.2⟩
+  case ListCollected | HideCollected | ListMemory | WarnStack | WarnStackObjects | AllowStack | StackIsNoError | WritableCodeIsNoError =>
+    refine ⟨_,_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    more old
+    obtain ⟨r1,r2,r3,rc,r4,r5,r6,r7⟩ := old.reports
+    refine ⟨?_,?_,?_,?_,?_,?_,?_,?_⟩ <;> first | rfl | assumption
+  case CrossReference on =>
+    refine ⟨_,_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    more old
+    obtain ⟨r1,r2,r3,rc,r4,r5,r6,r7⟩ := old.reports
+    exact ⟨r1,r2,r3,rfl,r4,r5,r6,r7⟩
+  case WarnWritableCode on =>
+    cases on
+    all_goals
+      refine ⟨_,_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+      more old
+      obtain ⟨r1,r2,r3,rc,r4,r5,r6,r7⟩ := old.reports
+      exact ⟨r1,r2,r3,rc,r4,r5,r6,rfl⟩
   case OwnLibraries =>
     exact ⟨_,_,_,_,_,rfl,Carries.mk
-      ⟨h.inputs.argv,h.inputs.settings,⟨rfl,h.inputs.plain.2⟩,h.inputs.saved,h.inputs.coff,h.inputs.lib,
+      ⟨h.inputs.argv,by simp [hinted,h.inputs.settings],h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
         h.inputs.matched,h.inputs.depth,h.inputs.items⟩
       ⟨h.elf.1,h.elf.2.1,h.elf.2.2⟩ h.kind h.output h.entry h.dirs h.forced h.gc h.header h.finish h.switches h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   case Incremental =>
     exact ⟨_,_,_,_,_,go (m := bald_args_state.ElfLinkState.set_incremental _ _) rfl rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   all_goals exact ⟨_,_,_,_,_,rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+
+/-- What the reference makes of these words in GNU ld's mode. -/
+theorem answered_pages (omagic on : Bool) {s : State} (flavor : s.job.options.flavor = some .gnu) :
+    ∃ m, pages m = paging omagic on (pages s.job.loading.magic) ∧
+      answered (.Pages omagic on) s = {s.packed m with flags := {s.flags with static := s.flags.static || on}} := by
+  have other : (some LinkObjects.Flavor.gnu == some LinkObjects.Flavor.lld) = false := rfl
+  have foreign : (some LinkObjects.Flavor.gnu != some LinkObjects.Flavor.lld) = true := rfl
+  cases on with
+  | true =>
+    cases omagic with
+    | true => exact ⟨.omagic,rfl,by rw [Bool.or_true]; rfl⟩
+    | false => exact ⟨.nmagic,by cases s.job.loading.magic <;> rfl,by rw [Bool.or_true]; simp only [answered,flavor,other,Bool.and_false]; rfl⟩
+  | false =>
+    cases omagic with
+    | true => exact ⟨.demand,by cases s.job.loading.magic <;> rfl,by simp [answered,flavor,foreign]; rfl⟩
+    | false =>
+      cases m : s.job.loading.magic with
+      | nmagic => exact ⟨.demand,rfl,by simp [answered,m]; rfl⟩
+      | demand => exact ⟨.demand,rfl,by
+          have : (s.job.loading.magic == .nmagic) = false := by rw [m]; rfl
+          simp only [answered,this,Bool.false_eq_true,↓reduceIte,Bool.or_false]; rw [← m]; rfl⟩
+      | omagic => exact ⟨.omagic,rfl,by
+          have : (s.job.loading.magic == .nmagic) = false := by rw [m]; rfl
+          simp only [answered,this,Bool.false_eq_true,↓reduceIte,Bool.or_false]; rw [← m]; rfl⟩
+
+/-- Bald's `magic_mode` keeps the two alike. -/
+theorem set_pages (omagic on : Bool) {s : State} {b : Bald σ} {k : Nat} (h : Carries s b) (r : Spare b k) :
+    ∃ input common layout link dynamic optimization,
+      Request.set (.Pages omagic on) b.input b.common b.layout b.link b.dynamic b.optimization = ok (input,common,layout,link,dynamic,optimization) ∧
+      Carries (answered (.Pages omagic on) s) {b with input, common, layout, link, dynamic, optimization} ∧
+      Spare {b with input, common, layout, link, dynamic, optimization} k := by
+  have old := h.more
+  obtain ⟨g,mode,_⟩ := h.kind
+  have lld : bald_args_output_mode.OutputMode.lld b.common.mode = ok false := by rw [mode]; rfl
+  obtain ⟨n,made⟩ := paged omagic on b.layout
+  obtain ⟨m,is,whole⟩ := answered_pages omagic on old.flavor
+  rw [whole]
+  refine ⟨{b.input with link_static := b.input.link_static || on},b.common,
+    {b.layout with lld_nmagic := n, args := {b.layout.args with magic := paging omagic on b.layout.args.magic}},b.link,b.dynamic,b.optimization,?_,
+    Carries.mk ⟨h.inputs.argv,by simp [h.inputs.settings],h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
+      h.inputs.matched,h.inputs.depth,h.inputs.items⟩
+    ⟨h.elf.1,h.elf.2.1,h.elf.2.2⟩ h.kind h.output h.entry h.dirs h.forced h.gc h.header h.finish h.switches h.loader ?_,
+    ⟨⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩,r.dirs,r.forced,r.plugins,r.names⟩⟩
+  · cases omagic <;> cases on <;> simp [Request.set,lld,made]
+  · more old
+    refine ⟨fun whole => ?_,old.settled.2⟩
+    exact (congrArg (paging omagic on) (old.settled.1 whole)).trans is.symm
 
 set_option maxHeartbeats 1000000 in
 /-- Bald's `Request::set` keeps the two alike. -/
@@ -387,20 +530,21 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
   | NoPackage =>
     exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [answered,State.described,State.finishing,State.link,h.finish]; rfl) h.loader (kept% old),
       ⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
-  | WholePages nmagic =>
-    have still (nmagic') : Carries s {b with layout := {b.layout with args := {b.layout.args with magic := .Normal}, lld_nmagic := nmagic'}} ∧
-        Carries (s.packed .demand) {b with layout := {b.layout with args := {b.layout.args with magic := .Normal}, lld_nmagic := nmagic'}} := by
-      constructor
-      all_goals
-        refine carried% h h.switches ?_
-        more old
-        exact ⟨fun _ => rfl,old.settled.2⟩
-    cases nmagic
-    all_goals
-      refine ⟨_,_,_,_,_,_,rfl,?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
-      rcases whole_pages _ s with e | e <;> rw [e]
-      · exact (still _).1
-      · exact (still _).2
+  | StackIsError =>
+    refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+    more old
+    exact ⟨old.reports.1,old.reports.2.1,old.reports.2.2.1,old.reports.2.2.2.1,rfl,old.reports.2.2.2.2.2⟩
+  | AllLibraries =>
+    exact ⟨_,_,_,_,_,_,rfl,Carries.mk
+      ⟨h.inputs.argv,by simp [answered,h.inputs.settings],h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
+        h.inputs.matched,h.inputs.depth,h.inputs.items⟩
+      ⟨h.elf.1,h.elf.2.1,h.elf.2.2⟩ h.kind h.output h.entry h.dirs h.forced h.gc h.header h.finish h.switches h.loader (kept% old),
+      ⟨⟨less.inputs.inputs,less.inputs.stack,less.inputs.ordinal,less.inputs.depth⟩,less.dirs,less.forced,less.plugins,less.names⟩⟩
+  | WritableCodeIsError =>
+    refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+    more old
+    exact ⟨old.reports.1,old.reports.2.1,old.reports.2.2.1,old.reports.2.2.2.1,old.reports.2.2.2.2.1,old.reports.2.2.2.2.2.1,rfl,old.reports.2.2.2.2.2.2.2⟩
+  | Pages omagic on => exact set_pages omagic on h less
   | Hint x =>
     obtain ⟨input,common,layout,link,optimization,made,same,room⟩ := set_hint x h
     exact ⟨_,_,_,_,_,_,go made rfl,same,room _ less⟩
@@ -557,9 +701,9 @@ theorem set_defined {x : String} {v : Str} (t : Text v x) (f : defines x = true)
   subst reads
   refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
   · have other : ∀ w ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
-        "--exclude-libs","--format","--oformat"], str "--defsym" ≠ str w := by
+        "--exclude-libs","--format","--oformat","--gpsize","--max-cache-size","--hash-size","--flto-partition"], str "--defsym" ≠ str w := by
       have small : ∀ w ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
-        "--exclude-libs","--format","--oformat"], w.toByteArray.size ≤ 64 ∧ lit "--defsym" ≠ lit w := by decide +kernel
+        "--exclude-libs","--format","--oformat","--gpsize","--max-cache-size","--hash-size","--flto-partition"], w.toByteArray.size ≤ 64 ∧ lit "--defsym" ≠ lit w := by decide +kernel
       intro w m
       rw [str_lit (small w m).1,str_lit (by decide +kernel)]
       exact (small w m).2
@@ -611,6 +755,54 @@ theorem unnamed {s : State} {b : Bald σ} {v' : alloc.vec.Vec bald_args_exports.
   · exact old.definitions.trans (by simp [val,n4])
   · exact old.assigned.trans (by simp [numbers,val,n4])
 
+theorem kept_tuning {w x : String} {s u : State} (h : w ∈ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"]) (e : asked w s x = .ok u) : u = s := by
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at h
+  rcases h with rfl | rfl | rfl | rfl
+  all_goals simp only [asked,String.reduceEq,↓reduceIte,or_true,true_or,or_self] at e
+  · obtain ⟨_,_,e⟩ := then_ok e; cases e; rfl
+  · obtain ⟨_,_,e⟩ := then_ok e; cases e; rfl
+  · obtain ⟨_,_,e⟩ := then_ok e
+    split at e
+    · exact (invalid_not e).elim
+    · cases e; rfl
+  · cases e; rfl
+
+/-- Bald only checks the values of these options. -/
+theorem tuning {w x : String} (h : w ∈ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"]) {v : Str} (t : Text v x) (f : fine w x) (input : bald_args_state.InputState)
+    (dynamic : bald_args_state.ElfDynamicState (σ := σ)) : bald_args_tables.request.valued (str w) v input dynamic = ok (true,dynamic) := by
+  have other : ∀ w ∈ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"], ∀ o ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
+      "--exclude-libs","--format","--oformat"] ++ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"], w ≠ o → str w ≠ str o := by
+    have small : ∀ w ∈ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"], ∀ o ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
+        "--exclude-libs","--format","--oformat"] ++ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"], w.toByteArray.size ≤ 64 ∧ o.toByteArray.size ≤ 64 ∧ (w ≠ o → lit w ≠ lit o) := by decide +kernel
+    intro w m o k ne
+    obtain ⟨a,b,c⟩ := small w m o k
+    rw [str_lit a,str_lit b]
+    exact c ne
+  have here := other w h
+  have number {x : String} (t : Text v x) (some_ : (numeral x).toOption.isSome = true) :
+      ∃ n : Std.U64, bald_args_words.number.number v = ok (some n) ∧ (numeral x).toOption = some n.val := by
+    cases e : numeral x with
+    | error _ => rw [e] at some_; cases some_
+    | ok n =>
+      obtain ⟨n',made,is⟩ := CommandNumbers.number_ok t e
+      exact ⟨n',made,by rw [is]; rfl⟩
+  simp only [List.cons_append,List.nil_append,List.forall_mem_cons] at here
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at h
+  rcases h with rfl | rfl | rfl | rfl
+  · obtain ⟨n,made,_⟩ := number t (f.2.2.2.1 (.inl rfl))
+    simp [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,here,made]
+  · obtain ⟨n,made,_⟩ := number t (f.2.2.2.1 (.inr rfl))
+    simp [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,here,made]
+  · have some_ := f.2.2.2.2 rfl
+    obtain ⟨n,made,is⟩ := number t (Option.isSome_of_any some_)
+    rw [is] at some_
+    have ne : n ≠ 0#u64 := by
+      rintro rfl
+      simp at some_
+    simp [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,here,made,core.option.Option.is_some_and,
+      bald_args_tables.request.valued.closure.Insts.CoreOpsFunctionFnOnceTupleU64Bool.call_once,ne]
+  · simp [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,here]
+
 /-- Bald's `request::valued` keeps the two alike. -/
 theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f : fine w x) {s u : State} {b : Bald σ} {k : Nat}
     (h : Carries s b) (r : Spare b (k+1)) (e : asked w s x = .ok u) :
@@ -625,8 +817,8 @@ theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f 
     have two := r.names b.dynamic.args.exclude_libs.val.length (by simp [lengths])
     omega
   simp only [askers,List.mem_cons,List.not_mem_nil,or_false] at m
-  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := m
-  rotate_right 3
+  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := m
+  rotate_right 7
   · obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.InputFormat (alloc.vec.Vec.len b.input.inputs)) fits.1
     obtain rfl := kept_format e (.inl rfl)
     refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches (unnamed old val rfl),
@@ -635,7 +827,7 @@ theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f 
         (by differ : str "--format" ≠ str "--version-script"),(by differ : str "--format" ≠ str "--dynamic-list"),
         (by differ : str "--format" ≠ str "--export-dynamic-symbol-list"),
         (by differ : str "--format" ≠ str "--export-dynamic-symbol"),(by differ : str "--format" ≠ str "--exclude-libs"),
-        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2 (.inl rfl)),pushed]
+        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2.1 (.inl rfl)),pushed]
     · grown r val
   · obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.OutputFormat x) fits.1
     obtain rfl := kept_format e (.inr rfl)
@@ -646,9 +838,12 @@ theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f 
         (by differ : str "--oformat" ≠ str "--export-dynamic-symbol-list"),
         (by differ : str "--oformat" ≠ str "--export-dynamic-symbol"),(by differ : str "--oformat" ≠ str "--exclude-libs"),
         (by differ : str "--oformat" ≠ str "--format"),
-        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2 (.inr rfl)),made,pushed]
+        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2.1 (.inr rfl)),made,pushed]
     · grown r val
   · exact set_defined t (f.2.1 rfl) h r e
+  iterate 4
+    obtain rfl := kept_tuning (by simp) e
+    exact ⟨b.dynamic,tuning (by simp) t f _ _,h,less⟩
   · simp only [asked,↓reduceIte] at e
     split at e
     · exact (invalid_not e).elim

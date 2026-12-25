@@ -33,26 +33,26 @@ def archive (p : Pool) : Result Input := do
 
 def inputs (gs : List Group) : Result (List Input) := gs.mapM fun g => .group <$> g.mapM archive
 
-/-- What the short request means for the Lean linker. -/
-def options (r : Request) : Options :=
-  {entry := some (SystemLink.ofLetters r.entry), undefined := r.asked.map SystemLink.ofLetters, gc := r.collect, frameHeader := r.index}
+/-- What the short request means for the Lean linker, and whether the program has flags that ask a loader to bind all functions at once. -/
+def options (r : Request) (now : Bool) : Options :=
+  {kind := if r.moves then .pie else .exec, fixed := r.moves, now, entry := some (SystemLink.ofLetters r.entry), undefined := r.asked.map SystemLink.ofLetters, gc := r.collect, frameHeader := r.index}
 
-/-- What is wrong with a file for these words of a command, or an error if nobody knows. -/
+/-- What is wrong with a file for these words of a command, or an error if there is no answer. What is only `unusual` can still be right. -/
 def verdict (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Result (List String) := do
-  let some c := Command.read files {} words | throw "unknown command"
+  let some c := Command.of files words | throw "unknown command"
   let r := c.request
   let gs := c.items.map (·.map (·.map fun m => (r.wrap m.1,m.2)))
-  let o := options r
-  require (!r.moves && r.defined.isEmpty) "a program that moves, or names of the command"
+  let o := options r (words.contains "now")
+  require (r.defined.isEmpty && r.lld == some false) "names of the command, or LLD's rules"
   require ((SystemLink.request o).wanted.map SystemLink.letters == r.names && r.entry == ascii (o.entry.getD "_start")) "other names"
   require (gs.all fun g => g.all fun p => p.all fun m => num m.1.bytes 16 2 != 3) "a library"
   let y ← SystemLink.prepare o (← inputs gs)
   -- Archive members have a fixed order here, too, as if the command named them. Nobody has to know then which files are members.
   let p : Selection := ⟨y.plan.options,y.plan.link,y.plan.atoms,.ofList (List.range y.plan.link.source.files.size)⟩
-  let w := found (← SystemLink.Compare.run (SystemLink.Compare.unloaded y b) b {}) p
+  let w := found (← (SystemLink.Compare.run (SystemLink.Compare.unloaded y b) b {}).mapError ("no places found: " ++ ·)) p
   let f ← File.open b w.startup
   let k : Case := ⟨p.grown [],w,f⟩
-  let failed := (k.conditions.filter (!·.2)).map (·.1)
-  return failed ++ (if f.view.kind == 2 && !k.loaded then k.unusual else ["another kind of program"])
+  require (!k.loaded) "a program with a loader"
+  return (k.conditions.filter (!·.2)).map (·.1) ++ k.unusual.map ("unusual " ++ ·)
 
 end Short.Verdict

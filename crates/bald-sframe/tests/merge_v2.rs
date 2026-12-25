@@ -1,11 +1,77 @@
-use super::{Counts, FDE, Fde, FdeCount, FreBytes, FreCount, HEADER, Reader, header, merge_relocatable, table};
+//! Merge tables of version 2, and compare with a second implementation that reads and writes them on its own.
+use bald_sframe::merge_relocatable;
+
+const HEADER: usize = 28;
+const FDE: usize = 20;
+const F_FDE_SORTED: u8 = 1;
+
+/// The entry of a function, and its rows.
+#[derive(Clone, Copy)]
+struct Fde {
+    at: usize,
+    fres: usize,
+    fre_len: usize,
+    num_fres: u32,
+}
+struct Table {
+    abi: [u8; 3],
+    frame_pointer: bool,
+    fdes: Vec<Fde>,
+}
+
+fn number(bytes: &[u8], at: usize, len: usize, be: bool) -> Option<usize> {
+    let field = bytes.get(at..at.checked_add(len)?)?;
+    let add = |value: usize, &byte: &u8| (value << 8) | usize::from(byte);
+    Some(if be { field.iter().fold(0, add) } else { field.iter().rev().fold(0, add) })
+}
+
+/// The table at `start`, and its end.
+fn table(bytes: &[u8], start: usize, be: bool) -> Option<(Table, usize)> {
+    let get = |at, len| number(bytes, at, len, be);
+    if get(start, 2)? != 0xdee2 || get(start + 2, 1)? != 2 {
+        return None;
+    }
+    let body = start + HEADER + get(start + 7, 1)?;
+    let (first, rows) = (body + get(start + 20, 4)?, body + get(start + 24, 4)?);
+    let (count, end) = (get(start + 8, 4)?, rows + get(start + 16, 4)?);
+    if end > bytes.len() || first + count * FDE > rows {
+        return None;
+    }
+    let mut fdes = Vec::new();
+    for at in (first..first + count * FDE).step_by(FDE) {
+        let fres = rows + get(at + 8, 4)?;
+        let num_fres = get(at + 12, 4)?;
+        let address_size = [1, 2, 4].get(get(at + 16, 1)? & 15)?;
+        let mut stop = fres;
+        for _ in 0..num_fres {
+            let info = number(&bytes[..end], stop + address_size, 1, be)?;
+            let width = [1, 2, 4].get((info >> 5) & 3)?;
+            stop += address_size + 1 + ((info >> 1) & 15) * width;
+        }
+        if stop > end {
+            return None;
+        }
+        fdes.push(Fde { at, fres, fre_len: stop - fres, num_fres: num_fres as u32 });
+    }
+    let abi = bytes[start + 4..start + 7].try_into().unwrap();
+    Some((Table { abi, frame_pointer: bytes[start + 3] & 2 != 0, fdes }, end))
+}
+
+/// A header for `count` functions with `rows` rows, which have `size` bytes.
+fn header(bytes: &mut [u8], be: bool, abi: [u8; 3], frame_pointer: bool, [count, rows, size]: [usize; 3]) {
+    bytes[..2].copy_from_slice(&if be { 0xdee2u16.to_be_bytes() } else { 0xdee2u16.to_le_bytes() });
+    bytes[2..4].copy_from_slice(&[2, if frame_pointer { 3 } else { 1 }]);
+    bytes[4..7].copy_from_slice(&abi);
+    for (at, value) in [(8, count), (12, rows), (16, size), (20, 0), (24, count * FDE)] {
+        put32(bytes, at, value as u32, be);
+    }
+}
 
 fn original(bytes: &mut [u8], big_endian: bool, relocations: &mut [u64]) -> bool {
-    let r = Reader { bytes, big_endian };
     let mut tables = Vec::new();
     let mut start = 0;
     while start < bytes.len() {
-        let Ok((table, end)) = table::<FDE>(&r, start, |_, fde| Ok(Some(fde))) else {
+        let Some((table, end)) = table(bytes, start, big_endian) else {
             return false;
         };
         let rest = &bytes[end..];
@@ -47,9 +113,8 @@ fn original(bytes: &mut [u8], big_endian: bool, relocations: &mut [u64]) -> bool
         return false;
     }
     let mut merged = vec![0; bytes.len()];
-    let counts = Counts(FdeCount(fdes.len() as u32), FreCount(num_fres), FreBytes(fre_bytes as u32));
-    header::<FDE>(&mut merged, big_endian, abi, frame_pointer, counts);
-    merged[3] &= !super::F_FDE_SORTED;
+    header(&mut merged, big_endian, abi, frame_pointer, [fdes.len(), num_fres as usize, fre_bytes]);
+    merged[3] &= !F_FDE_SORTED;
     let mut fre_at = 0;
     for (k, fde) in fdes.iter().enumerate() {
         let at = HEADER + k * FDE;
@@ -94,13 +159,7 @@ fn input(count: usize, seed: usize, be: bool) -> Vec<u8> {
         }
         rows += num_rows;
     }
-    header::<FDE>(
-        &mut bytes,
-        be,
-        [3, 0, 0xf8],
-        seed.is_multiple_of(2),
-        Counts(FdeCount(count as u32), FreCount(rows as u32), FreBytes(fres.len() as u32)),
-    );
+    header(&mut bytes, be, [3, 0, 0xf8], seed.is_multiple_of(2), [count, rows, fres.len()]);
     bytes.extend(fres);
     bytes
 }
@@ -248,4 +307,49 @@ fn every_truncated_tail_after_a_valid_table_is_atomic() {
             assert_eq!(offsets, expected);
         }
     }
+}
+
+/// A little-endian table of `n` FDEs with one 3-byte FRE each, whose
+/// CFA offsets are `first`, `first + 1`, ...
+fn tiny(n: u32, first: u8) -> Vec<u8> {
+    let mut bytes = vec![0u8; HEADER + n as usize * (FDE + 3)];
+    header(&mut bytes, false, [3, 0, 0xf8], false, [n as usize, n as usize, 3 * n as usize]);
+    for k in 0..n as usize {
+        let at = HEADER + k * FDE;
+        bytes[at + 4] = 9; // function size
+        bytes[at + 8] = 3 * k as u8; // FRE offset
+        bytes[at + 12] = 1; // FRE count
+        let fre = HEADER + n as usize * FDE + 3 * k;
+        bytes[fre + 1..fre + 3].copy_from_slice(&[3, first + k as u8]);
+    }
+    bytes
+}
+
+#[test]
+fn relocatable_tables_merge_into_one() {
+    let (a, b) = (tiny(2, 8), tiny(1, 16));
+    let mut bytes = a.clone();
+    bytes.resize(a.len().next_multiple_of(8), 0);
+    let second = bytes.len() as u64;
+    bytes.extend(&b);
+    let fde = |table: u64, k: u64| table + (HEADER + k as usize * FDE) as u64;
+    let mut relocations = [fde(0, 0), fde(0, 1), fde(second, 0)];
+    assert!(merge_relocatable(&mut bytes, false, &mut relocations));
+    assert_eq!(relocations, [fde(0, 0), fde(0, 1), fde(0, 2)]);
+    let mut expected = tiny(3, 8);
+    expected[HEADER + 3 * FDE + 8] = 16;
+    expected[3] &= !F_FDE_SORTED;
+    expected.resize(bytes.len(), 0);
+    assert_eq!(bytes, expected);
+    // The merged table, zero-padded, parses as one.
+    let (merged, _) = table(&bytes, 0, false).unwrap();
+    assert_eq!(merged.fdes.len(), 3);
+    // A relocation outside every FDE leaves the section alone.
+    let mut concatenated = a.clone();
+    concatenated.resize(second as usize, 0);
+    concatenated.extend(&b);
+    let mut stray = [4];
+    let copy = concatenated.clone();
+    assert!(!merge_relocatable(&mut concatenated, false, &mut stray));
+    assert_eq!(concatenated, copy);
 }

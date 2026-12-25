@@ -590,6 +590,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   ld does (PR 16910); only references spelled `foo` are unwrapped, so
   `__wrap_foo` and `__real_foo` keep their targets. LLD mode does the same,
   although ld.lld wraps there too.
+- With `--wrap=foo`, ld.lld also loads an archive member that defines
+  `__real_foo`, although no reference keeps that name. Bald leaves out this
+  member unless something else needs it, so its other definitions do not
+  count either: if it also has a strong `__wrap_foo` and another file a weak
+  one, references to `foo` go to the strong one for ld.lld only.
 
 ### Identical code folding and ordering
 

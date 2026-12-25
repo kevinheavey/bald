@@ -356,6 +356,112 @@ def boundaries(bench):
         trial(name, used, mode)
 
 
+def walked(bench):
+    """Which names of the layout a use in a library brings into the dynamic symbols, and whether that keeps the sections."""
+    where = Path("walked")
+    where.mkdir()
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    names = "__start_spot __stop_spot _end etext __etext __bss_start __rela_iplt_start".split()
+    # The program can use the section itself, or not.
+    for used, code in (False, ""), (True, "lea .Lspot(%rip),%rax\n"):
+        run("as", "-o", where/f"main{used}.o", source=f".globl _start\n_start: {code}ret\n.section spot,\"aw\"\n.Lspot: .quad 5\n.bss\n.quad 0\n{note}")
+    for name, binding in product(names, ("weak", "globl")):
+        run("as", "-o", where/"lib.o", source=f".globl far\n.type far,@function\nfar: ret\n.data\n.{binding} {name}\n.quad {name}\n{note}")
+        # GNU ld would define some of them in the library.
+        lib = where/f"lib{name}{binding}.so"
+        (where/"plain.ld").write_text("SECTIONS { . = 0x1000; .text : { *(.text) } .dynamic : { *(.dynamic) } .data : { *(.data) } }\n")
+        run("ld.bfd", "-shared", "-T", where/"plain.ld", where/"lib.o", "-o", lib)
+
+    def seen(tool, mode, extra, main, name, binding):
+        out = where/"-".join(["out", Path(str(tool[0])).name, *tool[1:], *mode, *extra, main.stem, name, binding])
+        p = subprocess.run([*tool, *mode, *extra, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", main, where/f"lib{name}{binding}.so", "-o", out],
+                           text=True, capture_output=True, timeout=60)
+        if p.returncode:
+            return "refused"
+        rows = [r.split() for r in run("readelf", "-W", "--dyn-syms", out).splitlines()]
+        rows = [(r[4], r[5], r[6] == "UND") for r in rows if len(r) == 8 and r[7] == name]
+        return rows, " spot " in run("readelf", "-WS", out)
+    reference, bald = [str(bench.linkers["reference"])], [str(bench.linkers["bald"])]
+
+    def excepted(name, binding, mode, tool):
+        # GNU ld links the program, but nothing gives the library the hidden name.
+        if name == "__rela_iplt_start":
+            return binding == "globl" and not mode
+        # With -shared, Bald leaves these names to the program. In LLD's mode, it gives a library `__etext`.
+        return tool[0] == bald[0] and not name.startswith("__st") and (mode == ["-shared"] or name == "__etext")
+    for used, name, binding, mode, extra in product((False, True), names, ("weak", "globl"), ([], ["-pie"], ["-shared"]), ([], ["--gc-sections"])):
+        job = mode, extra, where/f"main{used}.o", name, binding
+        for theirs, ours in (["ld.bfd"], [reference, [*bald, "--flavor", "ld.bfd"]]), ([str(bench.linkers["lld"])], [[*reference, "--flavor=ld.lld"], bald]):
+            wanted = seen(theirs, *job)
+            for tool in ours:
+                found = seen(tool, *job)
+                require(found == wanted or excepted(name, binding, mode, tool), (tool, *job, wanted, found))
+
+
+def threaded(bench):
+    """Names of the linker, and weak ones that nothing defines, in a static program without a C library that has thread-local data."""
+    where = Path("threaded")
+    where.mkdir()
+    checks = """
+        cmpl $0x464c457f,__ehdr_start
+        jne bad
+        mov $__init_array_end,%rax
+        sub $__init_array_start,%rax
+        cmp $8,%rax
+        jne bad
+        mov $__rela_iplt_end,%rax
+        sub $__rela_iplt_start,%rax
+        jne bad
+        cmpq $5,__start_spot
+        jne bad
+        mov $__stop_spot-8,%rax
+        cmp $__start_spot,%rax
+        jne bad
+        mov $etext,%rax
+        cmp $_start,%rax
+        jbe bad
+        mov $_end,%rax
+        cmp $place,%rax
+        jbe bad
+        mov $__bss_start,%rax
+        cmp $__start_spot,%rax
+        jbe bad
+        mov $__data_start,%rax
+        test %rax,%rax
+        jne bad
+        mov $_absent,%rax
+        test %rax,%rax
+        jne bad
+        """
+    run("as", "-o", where/"main.o", source=f""".globl _start
+        .weak __data_start, _absent
+        _start: {checks}
+        xor %edi,%edi
+        jmp out
+        bad: mov $1,%edi
+        out: mov $60,%eax
+        syscall
+        .section .note.GNU-stack,"",@progbits
+        """)
+    run("as", "-o", where/"data.o", source=""".section spot,"aw"
+        .quad 5
+        .section .init_array,"aw",@init_array
+        .quad _start
+        .section .tdata,"awT",@progbits
+        .long 3
+        .bss
+        .globl place
+        place: .quad 0
+        .section .note.GNU-stack,"",@progbits
+        """)
+    for linker in "ld.bfd", bench.linkers["reference"], bench.linkers["bald"]:
+        extra = ["--flavor", "ld.bfd"] if linker == bench.linkers["bald"] else []
+        out = where/"out"
+        run(linker, *extra, "-static", where/"main.o", where/"data.o", "-o", out)
+        code = subprocess.run([out.resolve()]).returncode
+        require(code == 0, (linker, code))
+
+
 def describing(bench):
     """A section with SHF_LINK_ORDER leaves with the group of the section that it describes, and so does one that describes it."""
     where = Path("describing")
@@ -375,11 +481,17 @@ def describing(bench):
             .type far,@function
             far: ret
             """,
+        # A follower may stand in front of the section that it follows.
+        "early": """.section .follows.last,"ao",@progbits,.Lnext
+            .quad 1
+            .section .follows.next,"ao",@progbits,.Lg
+            .Lnext: .quad 2
+            """+group+".globl g\n.type g,@function\ng: .Lg: ret\n",
         "other": ".text\n.weak value\n.type value,@function\nvalue: mov $2,%eax\nret\n"}
     for name, text in files.items():
         run("as", "-o", where/f"{name}.o", source=text+note)
     run("gcc", "-xc", "-c", "-", "-o", where/"main.o", source="int value(void); int main(void) { return value(); }\n")
-    first, second, other = (where/f"{name}.o" for name in files)
+    first, second, early, other = (where/f"{name}.o" for name in files)
     for who in ("reference", "bald"):
         out = where/who
         for inputs, value in ([first, second, other], 2), ([second, first, other], 3):
@@ -389,6 +501,10 @@ def describing(bench):
         run(bench.linkers[who], "-shared", first, second, other, "-o", out)
         names = {r.split()[-1]: r.split()[-2] for r in run("nm", "-D", out).splitlines()}
         require(names.get("value") == "W" and names.get("far", "U") == "U", (who, names))
+        for inputs, kept in ([first, early], False), ([early, first], True):
+            bench.link(who, out, "gcc", where/"main.o", other, *inputs)
+            sections = run("readelf", "-SW", out)
+            require((".follows.last" in sections) is kept and (".follows.next" in sections) is kept, (who, inputs, sections))
 
 
 def unloaded(bench):
@@ -676,6 +792,83 @@ def versioned(bench):
     run(bench.linkers["lld"], "-shared", where/"in.o", "--default-symver", "-o", where/"bad", failure="default-symver")
 
 
+# Bodies of a version script, and whether GNU ld takes them.
+SCOPES = [
+    ("", True), ("one;", True), ("global: one;", True), ("local: *;", True), ("global: one; local: *;", True), ("global: one; two; local: t*; *;", True),
+    ("one; local: *;", False), ("one; global: two;", False), ("local: *; global: one;", False), ("global: one; global: two;", False),
+    ("local: two; local: *;", False), ("global: one; local: *; global: two;", False),
+]
+
+
+def scoped(bench):
+    """GNU ld takes at most one `global:` and one `local:` in this order, and no names in front of them. LLD takes any order."""
+    where = Path("scoped")
+    where.mkdir()
+    (where/"in.s").write_text("".join(f".globl {n}\n{n}: ret\n" for n in ("one", "two")) + '.section .note.GNU-stack,"",@progbits\n')
+    run("as", where/"in.s", "-o", where/"in.o")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for body, fine in SCOPES:
+        for name in ("", "V1"):
+            (where/"map").write_text(f"{name} {{ {body} }};\n")
+            for who, linker, takes in (("reference", [bench.linkers["reference"]], fine), ("gnu", [bench.linkers["gnu"]], fine), ("bald", [renamed], fine),
+                                       ("reference", [bench.linkers["reference"], "--flavor", "ld.lld"], True), ("lld", [bench.linkers["lld"]], True)):
+                p = subprocess.run([*linker, "-shared", where/"in.o", f"--version-script={where/'map'}", "-o", where/"out.so"], capture_output=True, text=True)
+                require((p.returncode == 0) == takes, (who, linker, name, body, p.stderr))
+
+
+def noted(bench):
+    """With --gc-sections, GNU ld keeps what a note outside memory refers to, like those of glibc for its probes. LLD and a note in a group do not."""
+    where = Path("noted")
+    where.mkdir()
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for group in (False, True):
+        section = '.section .note.probes,"G",@note,one,comdat' if group else '.section .note.probes,"",@note'
+        (where/"in.s").write_text(".globl one, probe, dead\n.hidden probe, dead\n.text\none: ret\n" + "".join(
+            f'.section .text.{n},"ax",@progbits\n{n}: ret\n' for n in ("probe", "dead")) + f'{section}\n.long 4,8,3\n.asciz "one"\n.quad probe\n' +
+            '.section .other,"",@progbits\n.quad dead\n.section .note.GNU-stack,"",@progbits\n')
+        run("as", where/"in.s", "-o", where/"in.o")
+        for who, linker, keeps in (("reference", [bench.linkers["reference"]], not group), ("gnu", [bench.linkers["gnu"]], not group),
+                                   ("bald", [renamed], not group), ("reference", [bench.linkers["reference"], "--flavor", "ld.lld"], False),
+                                   ("lld", [bench.linkers["lld"]], False)):
+            run(*linker, "-shared", "--gc-sections", where/"in.o", "-o", where/"out.so")
+            names = set(re.findall(r" t (\w+)$", run("nm", where/"out.so"), re.M)) & {"probe", "dead"}
+            require(names == ({"probe"} if keeps else set()), (who, linker, group, names))
+
+
+def concealed(bench):
+    """A hidden name has to be defined in the link. A library cannot supply it, whatever the options say, and a definition that is hidden in
+    a library's own table is none."""
+    where = Path("concealed")
+    where.mkdir()
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    linkers = [[bench.linkers["reference"]], [bench.linkers["gnu"]], [renamed], [bench.linkers["reference"], "--flavor", "ld.lld"], [bench.linkers["lld"]]]
+    for look, fine in ((".hidden n", False), (".protected n", False), (".hidden n\n.weak n", True)):
+        run("as", "-o", where/"in.o", source=f".globl _start\n_start: ret\n{look}\n.data\n.quad n\n{note}")
+        for linker in linkers:
+            p = subprocess.run([*linker, "--unresolved-symbols=ignore-all", where/"in.o", "-o", where/"out"], capture_output=True, text=True)
+            require((p.returncode == 0) == fine, (look, linker, p.stderr))
+    # A static program has no dynamic section, so nothing defines this name.
+    for look, fine in ((".globl _DYNAMIC", False), (".hidden _DYNAMIC", False), (".weak _DYNAMIC", True), (".hidden _DYNAMIC\n.weak _DYNAMIC", True)):
+        run("as", "-o", where/"in.o", source=f".globl _start\n_start: .cfi_startproc\nret\n.cfi_endproc\n{look}\n.data\n.quad _DYNAMIC\n{note}")
+        for linker in linkers:
+            p = subprocess.run([*linker, "-static", "--eh-frame-hdr", where/"in.o", "-o", where/"out"], capture_output=True, text=True)
+            require((p.returncode == 0) == fine, (look, linker, p.stderr))
+    # GNU ld lists the limits of `hooks` as hidden.
+    limits = "__start_hooks, __stop_hooks"
+    run("as", "-o", where/"lib.o", source=f'.section hooks,"aw",@progbits\n.quad 7\n.hidden {limits}\n.data\n.quad {limits}\n{note}')
+    run(bench.linkers["gnu"], "-shared", where/"lib.o", "-o", where/"lib.so")
+    require("HIDDEN" in run("readelf", "-W", "--dyn-syms", where/"lib.so"), "GNU ld lists no hidden name")
+    for binding, fine in ((".globl", False), (".weak", True)):
+        run("as", "-o", where/"in.o", source=f".globl _start\n_start: ret\n{binding} {limits}\n.data\n.quad {limits}\n{note}")
+        for linker in ([bench.linkers["reference"]], [renamed]):
+            p = subprocess.run([*linker, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", where/"in.o", where/"lib.so", "-o", where/"out"], capture_output=True, text=True)
+            require((p.returncode == 0) == fine, (binding, linker, p.stderr))
+
+
 # A version script with --version-exports-section, its version, and the exported names. None stands for an error. `one` and `t?o` are listed.
 EXPORTED = [
     ("", "V1", "one@@V1 two@@V1"), ("V0 { three; };", "V1", "one@@V1 two@@V1 three@@V0"), ("V0 { one; };", "V1", "one@@V0 two@@V1"),
@@ -859,6 +1052,8 @@ COPY = [
     ("two -lone_b --copy-dt-needed-entries -ltwo -lone", "one_b two one"),
     ("two --copy-dt-needed-entries -lone_b --push-state -lone --pop-state", "one_b one two"),
     ("two --push-state --copy-dt-needed-entries --pop-state -lone", None),
+    ("two --copy-dt-needed-entries --no-copy-dt-needed-entries -lone", None),
+    ("two --add-needed -lone --no-add-needed", "one two"),
     ("two --push-state --copy-dt-needed-entries -lone --pop-state", "one two"),
     ("two --no-copy-dt-needed-entries --copy-dt-needed-entries -lone", "one two"),
     ("three --copy-dt-needed-entries --as-needed -lone", None),
@@ -892,10 +1087,9 @@ def copied(bench):
                 got = " ".join(v[v.index("[lib")+4:-4] for t, v in dynamic(where/"out") if t == "NEEDED") if p.returncode == 0 else None
                 require(got == expect, (who, command, kind, got, p.stderr))
     args = ["-shared", "-L", where, where/"use_two.o", "--copy-dt-needed-entries", "-lone", "-o", where/"out"]
-    # LLD lacks it, and only GNU ld and Bald can turn it off again.
+    # LLD lacks it.
     run(bench.linkers["reference"], "--flavor", "ld.lld", *args, failure="LLD has no option --copy-dt-needed-entries")
     run(bench.linkers["lld"], *args, failure="copy-dt-needed-entries")
-    run(bench.linkers["reference"], *args, "--no-add-needed", failure="use --push-state and --pop-state")
 
 
 # Options before the program and a shared library, and whether that library may join. A -static before
@@ -946,6 +1140,24 @@ def strangers(bench):
         require(p.returncode != 0 and "unrecognized option" in p.stderr, (name, p.stderr))
 
 
+# Options that change nothing, and values that GNU ld takes and refuses.
+TUNING = [("--gpsize", ["8", "0x10"], ["x", "8k"]), ("--max-cache-size", ["5", "0"], ["x", "1K"]), ("--hash-size", ["5", "0x10"], ["x", "0"]),
+          ("--flto-partition", ["one", "x"], []),
+          ("--demangle", ["none", "auto", "gnu-v3", "java", "gnat", "dlang", "rust"], ["x", "gnu", "None"])]
+
+
+def tuned(bench):
+    where = Path("tuned")
+    where.mkdir()
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for who in (bench.linkers["reference"], bench.linkers["gnu"], renamed):
+        for option, good, bad in TUNING:
+            for value in good+bad:
+                p = subprocess.run([who, "small.o", f"{option}={value}", "-o", where/"out"], text=True, capture_output=True, timeout=30)
+                require((p.returncode == 0) == (value in good), (who, option, value, p.stderr))
+
+
 def dashes(bench):
     where = Path("dashes")
     where.mkdir()
@@ -985,7 +1197,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, forced, retained, copied, fixed, dashes, strangers))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, walked, threaded, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

@@ -104,6 +104,14 @@ def changes (gap : Option Nat) (v : View) : List Row → List Change
   | [x] => (single gap v x).toList
   | [] => []
 
+/-- The rows after the rewriting, in their order. -/
+def rewritten (gap : Option Nat) (v : View) : List Row → List Row
+  | x::y::rest => match pair gap v x y with
+    | some c => c.rows ++ rewritten gap v rest
+    | none => ((single gap v x).map Change.rows).getD [x] ++ rewritten gap v (y::rest)
+  | [x] => ((single gap v x).map Change.rows).getD [x]
+  | [] => []
+
 def tlsCode (c : Nat) := [17,19,20,21,22,34,35,44,45,50].contains c
 
 def rowsAt (b : ByteArray) (t : Section) : List Row :=
@@ -131,6 +139,15 @@ def Change.writes (c : Change) (text : Section) : List Relr.Store.Write :=
 def writes (b : ByteArray) (f : FileInfo) (gap : Option Nat := none) : List Relr.Store.Write :=
   (tables b f).flatMap fun (v,rs) => (changes gap v rs).flatMap (·.writes v.text)
 
+/-- What the rows of a table for loaded contents become. -/
+def results (b : ByteArray) (f : FileInfo) (gap : Option Nat) (t s : Section) : List Row :=
+  if s.kind == 1 && s.flags &&& 6 == 6 && s.start+s.size ≤ b.size then rewritten gap ⟨b,f,s⟩ (rowsAt b t) else rowsAt b t
+
+/-- All rows of these tables are in the output as planned. In a malformed input a table can overlap another section that is rewritten. -/
+def planned (b : ByteArray) (f : FileInfo) (gap : Option Nat) (out : ByteArray) : Bool :=
+  f.sections.toList.all fun t => !(t.kind == 4 && t.stride == 24 && t.start+t.size ≤ b.size) || (f.sections[t.info]?).all fun s =>
+    s.flags &&& 2 == 0 || (results b f gap t s).all fun r => StaticRelocations.row out r.pos == r.record
+
 /-- Rewriting must leave the section directory and the symbols alone,
 even if a malformed input makes its tables overlap. -/
 def same (f g : FileInfo) : Bool :=
@@ -146,6 +163,7 @@ def lower (b : ByteArray) (f : FileInfo) (gap : Option Nat := none) : ResultOf (
   let g ← readInfoAs 8 1 out
   need (same f g) "changed symbols while relaxing TLS"
   need (Edited.moved b out) "relaxing TLS changed another section"
+  need (planned b f gap out) "relaxing TLS changed other relocations"
   return (out,g)
 
 end LinkReference.TlsLower

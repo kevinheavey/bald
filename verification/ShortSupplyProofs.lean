@@ -7,12 +7,15 @@ open SystemLink (InputSymbol Owner Choosing Place Key letters Resolved Atom Cont
 open SystemLink.Meaning
 open Relr
 
+variable [Tag]
 variable {c : Case} {x : Inputs} {ch : Choosing} {es : List SystemLink.Entered}
 
-theorem layout_purposes : (∀ p ∈ purposes, (reserved.map (·.1)).contains p.1 = true) ∧
-    ∀ m ∈ reserved.map (·.1), ["__GNU_EH_FRAME_HDR","__rel_iplt_start","__rel_iplt_end","__tdata_start"].contains m = true ∨ (purposes.find? (ascii ·.1 == ascii m)).isSome = true := by
-  constructor <;> decide
+omit [Tag] in
+theorem layout_purposes : ∀ pie : Bool, (∀ p ∈ purposes, vain pie p.1 = false → ((reserved pie).map (·.1)).contains p.1 = true) ∧
+    ∀ m ∈ (reserved pie).map (·.1), ["__GNU_EH_FRAME_HDR","__rel_iplt_start","__rel_iplt_end","__tdata_start"].contains m = true ∨ vain pie m = false ∧ (purposes.find? (ascii ·.1 == ascii m)).isSome = true := by
+  decide
 
+omit [Tag] in
 theorem not_start (s : String) : (ascii "__start_").isPrefixOf (ascii ("__stop_"++s)) = false := by
   rw [Bool.eq_false_iff]
   intro yes
@@ -21,6 +24,18 @@ theorem not_start (s : String) : (ascii "__start_").isPrefixOf (ascii ("__stop_"
   have := congrArg (·[4]?) e
   simp [ascii] at this
 
+omit [Tag] in
+theorem bound_given {pie : Bool} {p s n : String} (which : p = "__start_" ∨ p = "__stop_") (e : n = p++s) : vain pie n = false := by
+  rw [Bool.eq_false_iff]
+  intro yes
+  unfold vain at yes
+  simp only [Bool.and_eq_true,List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at yes
+  have third : (ascii n)[2]? = some 115 := by
+    rw [e,ascii_append]
+    rcases which with rfl | rfl <;> simp [ascii]
+  rcases yes.2 with rfl | rfl <;> simp [ascii] at third
+
+omit [Tag] in
 /-- The purpose of a name around the sections `s`. -/
 theorem purpose_bound {n s : String} {o : Object} {t : Section} (mo : o ∈ x) (mt : t ∈ o.sections) (loaded : t.loaded = true) (name : t.name = ascii s)
     (which : n = "__start_"++s ∨ n = "__stop_"++s) : (purpose x (ascii n)).isSome = true := by
@@ -79,16 +94,17 @@ theorem supplied_names (like : Like x es) {base : CoreLink.Summary SystemLink.Cl
   obtain ⟨_,other,bounds⟩ := tested f hf i hi bind n spelt
   refine ⟨?_,?_,fun l s own => ?_⟩
   · intro _
+    unfold allotted
     rw [show letters n = ascii n from rfl]
-    simp only [Bool.or_eq_true]
+    simp only [Bool.or_eq_true,Bool.and_eq_true,Bool.not_eq_true']
     constructor
-    · intro some_
+    · intro ⟨some_,fine⟩
       obtain ⟨p,is⟩ := Option.isSome_iff_exists.mp some_
       unfold purpose at is
       cases found : purposes.find? (ascii ·.1 == ascii n) with
       | some q =>
         have named : q.1 = n := ascii_inj (by simpa using List.find?_some found)
-        exact .inl (.inl (named ▸ layout_purposes.1 q (List.mem_of_find?_eq_some found)))
+        exact .inl (.inl (named ▸ (layout_purposes _).1 q (List.mem_of_find?_eq_some found) (by rw [named]; exact fine)))
       | none =>
         rw [found] at is
         dsimp only at is
@@ -158,16 +174,18 @@ theorem supplied_names (like : Like x es) {base : CoreLink.Summary SystemLink.Cl
         · exact .inl e
         · exact .inr e
       rintro ((layout | start) | stop)
-      · rcases layout_purposes.2 n (List.contains_iff_mem.mp layout) with no | yes
+      · rcases (layout_purposes _).2 n (List.contains_iff_mem.mp layout) with no | ⟨fine,yes⟩
         · rw [no] at other; cases other
         · obtain ⟨p,found⟩ := Option.isSome_iff_exists.mp yes
           unfold purpose
           rw [found]
-          rfl
+          exact ⟨rfl,fine⟩
       · obtain ⟨t,e,there⟩ := any_some start
-        exact back (.inl rfl) (String.eq_append_of_dropPrefix?_string_eq_some e) there
+        have e := String.eq_append_of_dropPrefix?_string_eq_some e
+        exact ⟨back (.inl rfl) e there,bound_given (.inl rfl) e⟩
       · obtain ⟨t,e,there⟩ := any_some stop
-        exact back (.inr rfl) (String.eq_append_of_dropPrefix?_string_eq_some e) there
+        have e := String.eq_append_of_dropPrefix?_string_eq_some e
+        exact ⟨back (.inr rfl) e there,bound_given (.inr rfl) e⟩
   · by_cases undefined : (ch.owner n).1 = .undefined
     · exact .inl undefined
     · right
@@ -206,6 +224,7 @@ theorem supplied_names (like : Like x es) {base : CoreLink.Summary SystemLink.Cl
 
 open SystemLink.Live (candidate at')
 
+omit [Tag] in
 /-- **Each section that the file can have is one of the inputs.** -/
 theorem taken_grown {p : Selection} {extra : List SystemLink.Meaning.Section} (ok : p.allows extra = true)
     (index : ∀ f n, candidate p.link.source f n = true → (at' p.link.source f n).index = n)

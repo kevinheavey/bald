@@ -23,6 +23,11 @@ REFUSED = "all refuse"
 # GNU ld 2.42 gives an indirect function one address in the data of a PIE and another in its code, so the program sees a difference.
 # It also takes the PLT entry of a variable that code calls for the variable, so a load reads instructions.
 FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("called-dynamic", "gnu"): "differs: sections",
+          # It doesn't let code of a PIE call a number, not even through the GOT.
+          ("numbered-pie", "gnu"): "is disallowed", ("numbered-static-pie", "gnu"): "is disallowed",
+          # LLD puts the tables for stack traces one after another, and readers only see the first.
+          ("traced-dynamic", "lld"): "differs: stack traces, dynamic section",
+          **{(f"traced-{mode}", "lld"): "differs: stack traces" for mode in ("pie", "static", "shared", "script-static")},
           # LLD names a loader in a program without a dynamic section, and glibc's loader crashes on it.
           ("free-dynamic", "lld"): "differs: dynamic section", ("constants-dynamic", "lld"): "differs: dynamic section"}
 CONSTANTS = "static const int table[] = {1, 2, 3, 4};\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(*(const int *volatile *)&(const int *){table+2})); __builtin_unreachable(); }\n"
@@ -46,6 +51,32 @@ int main(void) { return large+small+zero+distant[3]+(ends[0] > ends[2]) != 12; }
 """
 OFFERED = "static int one(void) { return 1; }\nstatic void *pick(void) { return one; }\nint offered(void) __attribute__((ifunc(\"pick\")));\nint main(void) { return 0; }\n"
 MISSING = "extern void missing(void) __attribute__((weak)); void (*volatile table[2])(void) = {missing, 0}; int main(void) { return table[0] != 0; }\n"
+# A linker can turn the first load into `lea` and the second into `mov $n`, but not the other way around.
+RELAXED = """
+.globl _start, x, n
+_start: movq x@GOTPCREL(%rip), %rbx
+movq n@GOTPCREL(%rip), %rcx
+cmpq $0x1234, %rcx
+setne %dil
+subb $7, (%rbx)
+orb (%rbx), %dil
+movzbl %dil, %edi
+movl $60, %eax
+syscall
+.data
+x: .long 7
+n = 0x1234
+.section .note.GNU-stack,"",@progbits
+"""
+NUMBERED = """
+.globl _start, n
+_start: xorl %edi, %edi
+movl $60, %eax
+syscall
+call *n@GOTPCREL(%rip)
+n = 0x1234
+.section .note.GNU-stack,"",@progbits
+"""
 FREE = "static int work(int n) { return n+4; }\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(work(3))); __builtin_unreachable(); }\n"
 
 
@@ -97,10 +128,30 @@ void _start(void) {
 
 # Each function has an unwind header of its own, as `ld.lld -r` leaves them. A linker keeps one, so the last records come to lower addresses than
 # their offsets in this file.
+# Linkers put notes of one alignment into one segment, also the one with the processor features.
+NOTED = """
+.globl _start,entry\n_start:\nentry: ret
+.section .note.mine,"a",@note\n.balign 8\n.long 4, 8, 1\n.asciz "abc"\n.quad 5
+.section .note.gnu.property,"a",@note\n.balign 8\n.long 4, 16, 5\n.asciz "GNU"\n.long 0xc0000002, 4, 3, 0
+.section .note.GNU-stack,"",@progbits
+"""
+
 HEADERS = ".text\n.globl entry\nentry: ret\n" + "".join(f"""
 .text\n.L{n}: ret\n.section .eh_frame,"a",@unwind
 0: .long 20, 0\n.byte 1\n.string "zR"\n.uleb128 1\n.sleb128 -8\n.byte 16\n.uleb128 1\n.byte 27, 12, 7, 8, 144, 1, 0, 0
 .long 20, .-0b, .L{n}-., 1, 0, 0""" for n in range(1000)) + '\n.section .note.GNU-stack,"",@progbits\n'
+
+
+TRACED = """
+int near(int);
+int far(int x) { volatile int room[40]; room[x&7] = x; return room[x&7]*2; }
+void _start(void) { __asm__ volatile("syscall" :: "a"(60), "D"(near(3)-7)); __builtin_unreachable(); }
+"""
+
+
+def fitted(compiler, flags):
+    """Flags for this compiler. Only GNU's assembler writes tables for stack traces."""
+    return [*flags, *(["-fno-integrated-as"] if compiler.startswith("clang") and "-Wa,--gsframe" in flags else [])]
 
 
 def cases():
@@ -139,8 +190,27 @@ def cases():
     # Only other modules can use this indirect function.
     yield "offered-pie", {"offered.c": OFFERED}, ["-O1", "-fPIE"], ["-pie", "-Wl,-E"]
     yield "twins-static", {"twins.c": TWINS}, ["-O1", "-fno-pie", "-fcf-protection=none", "-fno-asynchronous-unwind-tables"], ["-static", "-nostdlib"]
+    for mode in ("pie", "static-pie"):
+        yield f"relaxed-{mode}", {"relaxed.s": RELAXED}, [], [*MODES[mode], "-nostdlib"]
+        yield f"numbered-{mode}", {"numbered.s": NUMBERED}, [], [*MODES[mode], "-nostdlib"]
+    for mode in ("pie", "shared"):
+        yield f"neighbours-{mode}", {"noted.s": NOTED}, [], [*MODES[mode], "-nostdlib"]
     yield "headers", {"headers.s": HEADERS}, [], ["-shared", "-nostdlib", "-Wl,--eh-frame-hdr"]
+    # The assembler writes a table for stack traces, which linkers join and sort. With IBT, the row of GNU ld 2.42 for `.plt.sec`
+    # covers the start of the code behind it, too. Version 2.44 is right.
+    for mode in ("dynamic", "pie", "static", "shared"):
+        yield f"traced-{mode}", {"last.c": "int far(int); int near(int x) { return far(x)+1; }\n", "start.c": TRACED}, \
+            ["-O1", "-fno-stack-protector", "-fcf-protection=none", "-Wa,--gsframe", *(["-fPIC"] if mode == "shared" else [])], [*MODES[mode], "-nostdlib"]
     yield "provider", {"provider.c": system_link.PROVIDER}, ["-fPIC"], ["-shared", "-Wl,-soname,libprovider.so"]
+
+
+def scripted():
+    """Cases whose last file is a linker script. It joins the tables for stack traces, too."""
+    script = """ENTRY(_start) SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .notes : { *(.note.*) } . = ALIGN(0x1000);
+        .text : { *(.text*) } . = ALIGN(0x1000); .eh_frame : { *(.eh_frame) } .sframe : { *(.sframe) } }"""
+    for name, sources, flags, extra in cases():
+        if name == "traced-static":
+            yield "traced-script-static", {**sources, "joined.ld": script}, flags, [*extra, "-Wl,-T,joined.ld"]
 
 
 def damages(data, program):
@@ -159,6 +229,12 @@ def damages(data, program):
 
     def near(a):
         return next(a-h[4]+h[3] for h in loads if h[4] <= a < h[4]+h[6])
+
+    def sections():
+        """The name, address and size of each section."""
+        table = [u("<IIQQQQIIQQ", data, u("<Q", data, 40)[0]+64*i) for i in range(u("<H", data, 60)[0])]
+        names = table[u("<H", data, 62)[0]][4]
+        return [(data[names+s[0]:names+s[0]+20], s[3], s[5]) for s in table]
 
     if entry:
         change("entry point", "<Q", 24, entry+1)
@@ -179,12 +255,24 @@ def damages(data, program):
                     record = near(h[4]+u("<i", data, at+4)[0])
                     change("shared unwind record", "<I", record+4-u("<I", data, record+4)[0]+4, 4)
             # A row for the PLT, whose record comes from the linker.
-            table = [u("<IIQQQQIIQQ", data, u("<Q", data, 40)[0]+64*i) for i in range(u("<H", data, 60)[0])]
-            names = table[u("<H", data, 62)[0]][4]
-            plt = [s for s in table if data[names+s[0]:].startswith((b".plt", b".iplt"))]
+            plt = [s for s in sections() if s[0].startswith((b".plt", b".iplt"))]
             for at in range(h[3]+12, h[3]+12+8*u("<I", data, h[3]+8)[0], 8):
-                if any(s[3] <= h[4]+u("<i", data, at)[0] < s[3]+s[5] for s in plt):
+                if any(a <= h[4]+u("<i", data, at)[0] < a+n for _, a, n in plt):
                     change("unwind table for the PLT", "<I", at+4, u("<I", data, at+4)[0]+4)
+        if h[1] == 0x6474e554 and u("<H", data, h[3])[0] == 0xdee2:
+            change("header for stack traces", "<I", h[0], 0)
+            change("order of stack traces", "B", h[3]+3, data[h[3]+3] ^ 1)
+            count, _, _, index, steps = u("<5I", data, h[3]+8)
+            # The PLT has rows, too, which come from the linker.
+            made = [t for t in sections() if t[0].startswith((b".plt", b".iplt"))]
+            at = [h[3]+28+index+20*i for i in range(count)]
+            row = [r for r in at if not any(a <= h[4]+u("<i", data, r)[0] < a+n for _, a, n in made)][-1]
+            change("start for stack traces", "<i", row, u("<i", data, row)[0]+1)
+            change("size for stack traces", "<I", row+4, u("<I", data, row+4)[0]-1)
+            change("place of the steps", "<I", row+8, u("<I", data, row+8)[0]+1)
+            step = h[3]+28+steps+u("<I", data, row+8)[0]
+            change("a step of a stack trace", "B", step+2, data[step+2]+8)
+            change("number of stack traces", "<I", h[3]+8, 0)
         if h[1] == 3:
             change("interpreter", "B", h[3]+1, data[h[3]+1] ^ 1)
         if h[1] == 7 and h[7] > 8:
@@ -218,6 +306,16 @@ def damages(data, program):
         change("a tag that nobody asked for", "<Q", tags[1][0], 0x7fffffff)
     if thread:
         change("thread-local storage that no memory holds", "<Q", thread[0]+40, 2**62)
+        change("more thread-local storage than anything needs", "<Q", thread[0]+40, thread[7]+2**40)
+    for h in heads:
+        if h[1] == 2:
+            change("size of the dynamic section in memory", "<Q", h[0]+40, h[7]-16)
+        # glibc takes the load address of a program from it.
+        if h[1] == 6 and u("<H", data, 16)[0] == 3 and any(k[1] == 3 for k in heads):
+            change("no header for the program headers", "<I", h[0], 0)
+    if 21 in tags:
+        # musl would apply such a table.
+        change("relocations of the other kind", "<Q", tags[21][0], 17)
     # A loader stops at the last record of versions, and not after the number of them.
     for table, count, link, name in ((0x6ffffffe, 0x6fffffff, 12, "needed"), (0x6ffffffc, 0x6ffffffd, 16, "defined")):
         if table in tags:
@@ -238,6 +336,23 @@ def damages(data, program):
                 change(name, "<q", row[0]+16, row[4]+1)
             if row:
                 change(name+" place", "<Q", row[0], row[1]+8)
+        # glibc doesn't look for a hidden or local name, and other files find a row with a value.
+        for row in rows:
+            at = near(tags[6][1])+24*row[3]
+            if row[2] == 6 and row[3] and u("<H", data, at+6)[0] == 0 and u("<Q", data, at+8)[0] == 0:
+                change("a hidden name that the file asks for", "B", at+5, 2)
+                change("a local name that the file asks for", "B", at+4, data[at+4] & 15)
+                change("a missing name with a value", "<Q", at+8, 0x1000)
+                break
+        # glibc passes over such rows, so that the library uses its own variable.
+        row = next((r for r in rows if r[2] == 5), None)
+        if row:
+            at = near(tags[6][1])+24*row[3]
+            for name, i, new in (("local", 4, data[at+4] & 15), ("unknown binding of a", 4, data[at+4] & 15 | 0x50), ("hidden", 5, 2), ("unknown kind of a", 4, data[at+4] & 0xf0 | 9)):
+                change(f"{name} copied variable", "B", at+i, new)
+            if 0x6ffffff0 in tags:
+                at = near(tags[0x6ffffff0][1])+2*row[3]
+                change("hidden version of a copied variable", "<H", at, u("<H", data, at)[0] | 0x8000)
         # A kind that glibc refuses, a name outside of the table, and none where one is needed.
         row = next((r for r in rows if r[2] == 6), None)
         if row and row[3]:
@@ -289,7 +404,6 @@ def damages(data, program):
             for i in range(1, first):
                 if u("<H", data, versions+2*i)[0] > 1:
                     change("version", "<H", versions+2*i, 1)
-                    break
                     # A name that the file asks for, with a number that has no record. glibc runs that here.
                     change("number of a version", "<H", versions+2*i, 0x7ffe)
                     break
@@ -433,6 +547,28 @@ def twins(data):
     return out
 
 
+def relaxed(data):
+    """Copies of a program that can move, in which an address is a number, or a number is a distance."""
+    u = struct.unpack_from
+    heads = [u("<IIQQQQQQ", data, u("<Q", data, 32)[0]+56*i) for i in range(u("<H", data, 56)[0])]
+    code = next(h for h in heads if h[0] == 1 and h[1] & 1)
+    entry = u("<Q", data, 24)[0]
+    place = entry-code[3]+code[2]
+    assert data[place:place+3] == b"\x48\x8d\x1d" and data[place+7:place+10] in (b"\x48\x8b\x0d", b"\x48\xc7\xc1")
+    x = entry+7+u("<i", data, place+3)[0]
+    return {"an address that doesn't move": data[:place]+b"\x48\xc7\xc3"+struct.pack("<i", x)+data[place+7:],
+            "a number that moves": data[:place+7]+b"\x48\x8d\x0d"+struct.pack("<i", 0x1234-(entry+14))+data[place+14:]}
+
+
+def numbered(data):
+    """A copy of a program that can move, in which a call to a number is a distance."""
+    u = struct.unpack_from
+    heads = [u("<IIQQQQQQ", data, u("<Q", data, 32)[0]+56*i) for i in range(u("<H", data, 56)[0])]
+    code = next(h for h in heads if h[0] == 1 and h[1] & 1)
+    place = data.index(b"\xff\x15", code[2])
+    return {"a call to a number that moves": data[:place]+b"\x67\xe8"+struct.pack("<i", 0x1234-(place-code[2]+code[3]+6))+data[place+6:]}
+
+
 def link(job):
     root, linkers, checker, compiler, (name, sources, flags, extra) = job
     folder = root/f"{Path(compiler).name}-{name}"
@@ -441,7 +577,9 @@ def link(job):
     objects = []
     for source, text in sources.items():
         (folder/source).write_text(text)
-        subprocess.run([driver, "-w", *flags, "-c", source], cwd=folder, check=True)
+        if source.endswith(".ld"):
+            continue
+        subprocess.run([driver, "-w", *fitted(driver, flags), "-c", source], cwd=folder, check=True)
         objects.append(str(folder/source.rsplit(".", 1)[0])+".o")
     args = driver_arguments(driver, *objects, *extra, "-o", "out")
     at = args.index("-o")
@@ -454,7 +592,7 @@ def link(job):
                 continue
             p = subprocess.run([*command, *args, f"-Map={folder/label}.map", "-o", folder/label], cwd=folder, text=True, capture_output=True)
             if p.returncode:
-                out.append((name, compiler, label, "refused by the linker: "+p.stderr.strip().splitlines()[0][:150]))
+                out.append((name, compiler, label, "refused by the linker: "+p.stderr.strip().splitlines()[0].rsplit(": ", 1)[-1][:150]))
             else:
                 files.append(folder/label)
                 (folder/f"{label}.parts").write_text(parts((folder/f"{label}.map").read_text(errors="replace")))
@@ -466,7 +604,7 @@ def link(job):
         for f in files:
             broken = []
             good, program = f.read_bytes(), MODES.get(name.split("-", 1)[-1], ["-shared"]) != ["-shared"]
-            more = {"aimed": aimed, "called": called, "twins": twins}.get(name.split("-")[0], lambda _: {})
+            more = {"aimed": aimed, "called": called, "numbered": numbered, "relaxed": relaxed, "twins": twins}.get(name.split("-")[0], lambda _: {})
             for part, data in {**damages(good, program), **more(good)}.items():
                 broken.append(folder/f"damaged {part} {f.name}")
                 broken[-1].write_bytes(data)
@@ -523,6 +661,87 @@ def alone(linkers, checker, folder):
         for f, row in zip(files, p.stdout.splitlines(), strict=True):
             if row.startswith("means") != f.name.endswith(f"-{asked}"):
                 wrong.append((asked, f.name, row))
+    return wrong
+
+
+def refuses(checker, folder, args, name, bad):
+    """Whether the checker takes this file, but not with other bytes in it."""
+    (folder/f"{name}-bad").write_bytes(bad)
+    p = subprocess.run([checker, folder/name, folder/f"{name}-bad", "--", *args], text=True, capture_output=True)
+    return [row.split(" ")[0] for row in p.stdout.splitlines()] == ["means", "differs"]
+
+
+def details(linkers, checker, folder):
+    """Mistakes that need a link of their own: a version that no library has, in a record that no relocation uses, an address for an optional function that
+    nothing defines, a plain number that looks like an address, and a version of its own for a name that a library asks for."""
+    folder.mkdir()
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    run("as", "-o", folder/"l.o", source=f".globl foo,bar\n.type foo,@function\n.type bar,@function\nfoo: ret\nbar: ret\n{note}")
+    (folder/"map").write_text("V1 { foo; };\nV2 { bar; };\n")
+    run("ld.bfd", "-shared", "-soname", "l.so", "--version-script", folder/"map", folder/"l.o", "-o", folder/"l.so")
+    run("as", "-o", folder/"m.o", source=f".globl _start\n_start: call foo@PLT\nret\n{note}")
+    wrong = []
+    for who in ("gnu", "bald"):
+        args = ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-u", "bar", folder/"m.o", folder/"l.so"]
+        run(*linkers[who], *args, "-Map", folder/"places", "-o", folder/f"version-{who}")
+        for end in ("", "-bad"):
+            (folder/f"version-{who}{end}.parts").write_text(parts((folder/"places").read_text()))
+        data = bytearray((folder/f"version-{who}").read_bytes())
+        # The name and its hash become those of V3.
+        data[data.index(b"\0V2\0")+2] = ord("3")
+        struct.pack_into("<I", data, data.index(struct.pack("<I", 0x592)), 0x593)
+        if not refuses(checker, folder, args, f"version-{who}", data):
+            wrong.append((who, "version"))
+        # The address of an optional function that nothing defines. The program would call it.
+        run("as", "-o", folder/"o.o", source=f".weak optional\n.globl _start\n_start: movq $optional,%rax\ntest %rax,%rax\nje 1f\ncall *%rax\n1: call foo@PLT\nret\n{note}")
+        args = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"o.o", folder/"l.so"]
+        run(*linkers[who], *args, "-o", folder/f"optional-{who}")
+        data = bytearray((folder/f"optional-{who}").read_bytes())
+        struct.pack_into("<I", data, data.index(b"\x48\xc7\xc0\0\0\0\0")+3, 0x1234)
+        if not refuses(checker, folder, args, f"optional-{who}", data):
+            wrong.append((who, "optional"))
+        # The address of a library's function, in a row that glibc passes over. The library then has another address for it.
+        run("as", "-o", folder/"a.o", source=f".globl _start\n_start: movq $foo,%rax\ncall *%rax\nret\n{note}")
+        args = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"a.o", folder/"l.so"]
+        run(*linkers[who], *args, "-o", folder/f"address-{who}")
+        data = bytearray((folder/f"address-{who}").read_bytes())
+        shown = subprocess.run(["readelf", "-SW", "--dyn-syms", folder/f"address-{who}"], text=True, capture_output=True, check=True).stdout
+        at = int(re.search(r" \.dynsym +DYNSYM +\w+ (\w+)", shown)[1], 16)+24*int(re.search(r"^ *(\d+): .* UND foo", shown, re.M)[1])
+        assert data[at+4:at+6] == b"\x12\0" and any(data[at+8:at+16])
+        for i, new in ((4, 0x52), (4, 2), (5, 2)):
+            bad = data[:]
+            bad[at+i] = new
+            if not refuses(checker, folder, args, f"address-{who}", bad):
+                wrong.append((who, "address", i, new))
+        # A library compares the address of a function, but its GOT word is filled like one for calls.
+        run("as", "-o", folder/"g.o", source=f".globl get\nget: movq near@GOTPCREL(%rip),%rax\nret\n{note}")
+        args = ["-shared", "-z", "undefs", "-z", "now", folder/"g.o"]
+        run(*linkers[who], *args, "-o", folder/f"slot-{who}")
+        data = bytearray((folder/f"slot-{who}").read_bytes())
+        at = int(re.search(r" \.rela\.dyn +RELA +\w+ (\w+)", subprocess.run(["readelf", "-SW", folder/f"slot-{who}"], text=True, capture_output=True, check=True).stdout)[1], 16)
+        assert struct.unpack_from("<I", data, at+8)[0] == 6
+        struct.pack_into("<I", data, at+8, 7)
+        if not refuses(checker, folder, args, f"slot-{who}", data):
+            wrong.append((who, "slot"))
+        args = ["-shared", "--defsym", "five=5", folder/"l.o"]
+        run(*linkers[who], *args, "-o", folder/f"number-{who}")
+        data = bytearray((folder/f"number-{who}").read_bytes())
+        at = data.index(struct.pack("<HQ", 0xfff1, 5))
+        struct.pack_into("<H", data, at, 1)
+        if not refuses(checker, folder, args, f"number-{who}", data):
+            wrong.append((who, "number"))
+        # A name that the library asks for gets the library's own version, so the loader looks for the name with that version.
+        run("as", "-o", folder/"p.o", source=f".globl foo\nfoo: jmp plain@PLT\n{note}")
+        args = ["-shared", "-z", "undefs", "--version-script", folder/"map", folder/"p.o"]
+        run(*linkers[who], *args, "-o", folder/f"own-{who}")
+        data = bytearray((folder/f"own-{who}").read_bytes())
+        shown = subprocess.run(["readelf", "-SW", "--dyn-syms", folder/f"own-{who}"], text=True, capture_output=True, check=True).stdout
+        row = int(re.search(r"^ *(\d+): .* UND plain$", shown, re.M)[1])
+        at = int(re.search(r" \.gnu\.version +VERSYM +\w+ (\w+)", shown)[1], 16)+2*row
+        assert data[at:at+2] == b"\1\0"
+        data[at] = 2
+        if not refuses(checker, folder, args, f"own-{who}", data):
+            wrong.append((who, "own version"))
     return wrong
 
 
@@ -627,7 +846,7 @@ def main():
         linkers |= {"bald": [bald, "--flavor", "ld.bfd"], "lld-bald": [bald, "--flavor", "ld.lld"]}
     bad = 0
     with tempfile.TemporaryDirectory() as root:
-        jobs = [(Path(root), linkers, checker, cc, case) for case in cases() for cc in ("gcc", "clang") if case[0].startswith(tuple(args.only))]
+        jobs = [(Path(root), linkers, checker, cc, case) for case in [*cases(), *scripted()] for cc in ("gcc", "clang") if case[0].startswith(tuple(args.only))]
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             for rows in pool.map(link, jobs):
                 for name, compiler, label, problem in rows:
@@ -638,6 +857,8 @@ def main():
         require(spared(checker, Path(root)/"spared"), "sections that the program does not need")
         wrong = alone(linkers, checker, Path(root)/"alone")
         require(not wrong, f"the bit of -z unique: {wrong}")
+        wrong = details(linkers, checker, Path(root)/"details")
+        require(not wrong, f"not only the right files are accepted: {wrong}")
         wrong = limits(linkers, checker, Path(root)/"limits")
         require(not wrong, f"limits of the image: {wrong}")
     require(not bad, f"{bad} problems")

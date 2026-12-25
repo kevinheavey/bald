@@ -65,7 +65,7 @@ theorem Moved.refl {wrap : List ByteArray} {b : ByteArray} {f : FileInfo} (read 
     fun s ms _ _ t at_ => by rw [show f.sections[id s.index]? = some s from here s ms] at at_; cases at_; exact ⟨rfl,rfl,fun _ _ => ⟨fun _ _ _ _ => rfl,fun x at_ rel => ⟨x,at_,rel,rfl⟩⟩,fun _ => rfl⟩,
     fun r mr rel => ⟨r,mr,rel,rfl⟩,fun i s at_ => ⟨s,at_,.inl ⟨rfl,rfl,rfl,fun _ => rfl⟩⟩,
     fun _ i s t gi at_ => by rw [show f.symbols[id i]? = some s from gi.1] at at_; cases at_; rfl,fun _ _ _ _ _ _ _ lt => lt,fun _ k t gk => ⟨k,t,gk,rfl⟩,
-    fun _ => ⟨rfl,id,id,fun i s t at_ there => ?_,fun t mt at_ n mn some_ few => ⟨t,mt,at_,rfl,n,mn,some_,few,rfl⟩,
+    fun _ => ⟨rfl,fun _ => id,id,fun i s t at_ there => ?_,fun t mt at_ n mn some_ few => ⟨t,mt,at_,rfl,n,mn,some_,few,rfl⟩,
       fun q mq aq m mm some_ _ _ => .inr ⟨q,mq,aq,rfl,mm,some_⟩,fun s ms _ t at_ => ?_,fun s ms _ _ t at_ j _ h => ?_⟩⟩
   rotate_left
   · rw [show f.symbols[id i]? = some s from at_] at there; cases there; exact ⟨rfl,id⟩
@@ -122,6 +122,7 @@ theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b :
     unfold LinkFinish.Options.edited at ran
     obtain ⟨c,_,ran⟩ := bind_read ran
     obtain ⟨_,ok,ran⟩ := bind_read ran
+    obtain ⟨_,_,ran⟩ := bind_read ran
     cases ran
     have ok := checked ok
     refine ⟨c,rfl,fun f g old read => ?_,fun g read => ?_⟩
@@ -189,79 +190,90 @@ theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b :
     obtain ⟨_,_,_,ok⟩ := step ok
     exact .inr (one (lift ok))
 
+theorem finished_moved {o : LinkFinish.Options} {path hide old s t new} (ran : (o.object path hide old).run s = .ok (new,t)) {f g : FileInfo}
+    (first : readInfoAs 8 1 old = .ok f) (last : readInfoAs 8 1 (new.getD old) = .ok g) : ∃ place symbol, Moved o.wrap old (new.getD old) f g place symbol := by
+  rcases object_moved ran with rfl | ⟨c,rfl,ok⟩
+  · rw [show (none.getD old : ByteArray) = old from rfl,first] at last
+    cases last
+    exact ⟨id,id,.refl first⟩
+  · obtain ⟨place,symbol,moved_,_⟩ := ok.1 _ _ first last
+    exact ⟨place,symbol,moved_⟩
+
+theorem expand_moved {wrap old b x} {f h : FileInfo} (read : readInfoAs 8 1 b = .ok h) (ran : StaticRelocations.expand b h = .ok x) :
+    readInfoAs 8 1 x.1 = .ok x.2 ∧ ((∃ p u, Moved wrap old b f h p u) → ∃ p u, Moved wrap old x.1 f x.2 p u) := by
+  unfold StaticRelocations.expand at ran
+  dsimp only at ran
+  split at ran
+  · cases ran; exact ⟨read,id⟩
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,last,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,ok,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  cases ran
+  exact ⟨last,fun ⟨_,_,one⟩ => ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩⟩
+
+theorem lower_moved {wrap old b x} {f h : FileInfo} (read : readInfoAs 8 1 b = .ok h) (ran : TlsLower.lower b h = .ok x) :
+    readInfoAs 8 1 x.1 = .ok x.2 ∧ ((∃ p u, Moved wrap old b f h p u) → ∃ p u, Moved wrap old x.1 f x.2 p u) := by
+  unfold TlsLower.lower at ran
+  split at ran
+  · cases ran; exact ⟨read,id⟩
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  split at ran
+  · obtain ⟨_,last,ran⟩ := bind_read ran
+    obtain ⟨_,_,ran⟩ := bind_read ran
+    obtain ⟨_,ok,ran⟩ := bind_read ran
+    obtain ⟨_,_,ran⟩ := bind_read ran
+    cases ran
+    exact ⟨last,fun ⟨_,_,one⟩ => ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩⟩
+  · cases ran
+
+theorem rewrite_moved {wrap old b spelt c} {f h g : FileInfo} (read : readInfoAs 8 1 b = .ok h) (ran : StaticVersion.rewrite spelt b h = .ok c)
+    (last : readInfoAs 8 1 c = .ok g) (one : ∃ p u, Moved wrap old b f h p u) : ∃ p u, Moved wrap old c f g p u := by
+  obtain ⟨p,u,one⟩ := one
+  unfold StaticVersion.rewrite at ran
+  split at ran
+  · cases ran
+    rw [read] at last
+    cases last
+    exact ⟨p,u,one⟩
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,ok,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  cases ran
+  exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
+
 theorem prepared_moved {o : LinkFinish.Options} {old new : ByteArray} (steps : Equivalence.Prepared o old new) {f : FileInfo}
     (first : readInfoAs 8 1 old = .ok f) : ∀ {g : FileInfo}, readInfoAs 8 1 new = .ok g → ∃ place symbol, Moved o.wrap old new f g place symbol := by
-  induction steps with
-  | edited ran =>
-    intro g last
-    rcases object_moved ran with rfl | ⟨c,rfl,ok⟩
-    · rw [show (none.getD old : ByteArray) = old from rfl,first] at last
-      cases last
-      exact ⟨id,id,.refl first⟩
-    · obtain ⟨place,symbol,moved_,_⟩ := ok.1 _ _ first last
-      exact ⟨place,symbol,moved_⟩
-  | @expanded b h x _ read ran ih =>
-    intro g last
-    obtain ⟨p,u,one⟩ := ih read
-    unfold StaticRelocations.expand at ran
-    dsimp only at ran
-    split at ran
-    · cases ran
-      rw [read] at last
-      cases last
-      exact ⟨p,u,one⟩
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,ok,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    cases ran
-    exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
-  | @relaxed b h x _ read ran ih =>
-    intro g last
-    obtain ⟨p,u,one⟩ := ih read
-    unfold TlsLower.lower at ran
-    split at ran
-    · cases ran
-      rw [read] at last
-      cases last
-      exact ⟨p,u,one⟩
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    split at ran
-    · obtain ⟨_,_,ran⟩ := bind_read ran
-      obtain ⟨_,_,ran⟩ := bind_read ran
-      obtain ⟨_,ok,ran⟩ := bind_read ran
-      cases ran
-      exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
-    · cases ran
-  | @renamed b h spelt c _ read ran ih =>
-    intro g last
-    obtain ⟨p,u,one⟩ := ih read
-    unfold StaticVersion.rewrite at ran
-    split at ran
-    · cases ran
-      rw [read] at last
-      cases last
-      exact ⟨p,u,one⟩
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,ok,ran⟩ := bind_read ran
-    cases ran
-    exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
+  intro g last
+  cases steps with
+  | edited ran => exact finished_moved ran first last
+  | relaxed ran read expanded lowered =>
+    obtain ⟨read₁,one⟩ := expand_moved read expanded
+    obtain ⟨read₂,two⟩ := lower_moved read₁ lowered
+    cases read₂.symm.trans last
+    exact two (one (finished_moved ran first read))
+  | renamed ran read expanded lowered spelt =>
+    obtain ⟨read₁,one⟩ := expand_moved read expanded
+    obtain ⟨read₂,two⟩ := lower_moved read₁ lowered
+    exact rewrite_moved read₂ spelt last (two (one (finished_moved ran first read)))
 
 theorem prepared_reads {o : LinkFinish.Options} {old new : ByteArray} (steps : Equivalence.Prepared o old new) :
     ∀ {g : FileInfo}, readInfoAs 8 1 new = .ok g → ∃ f, readInfoAs 8 1 old = .ok f := by
-  induction steps with
-  | edited ran =>
-    intro g last
+  have finished {path hide s t new} (ran : (o.object path hide old).run s = .ok (new,t)) {g : FileInfo} (last : readInfoAs 8 1 (new.getD old) = .ok g) :
+      ∃ f, readInfoAs 8 1 old = .ok f := by
     rcases object_moved ran with rfl | ⟨c,rfl,ok⟩
     · exact ⟨g,last⟩
     · exact ok.2 g last
-  | expanded _ read _ ih => exact fun _ => ih read
-  | relaxed _ read _ ih => exact fun _ => ih read
-  | renamed _ read _ ih => exact fun _ => ih read
+  intro g last
+  cases steps with
+  | edited ran => exact finished ran last
+  | relaxed ran read => exact finished ran read
+  | renamed ran read => exact finished ran read
 
 /-! ## A test
 
@@ -382,6 +394,30 @@ def misled (b : ByteArray) (sect : Nat) : LinkObjects.ResultOf Bool := do
 
 -- Section 2 is .text and 7 is .debug_info.
 #guard ([2,7].map fun n => (misled sample n).toOption) = [some false,some true]
+
+/-- The other check sees a changed place, type or addend of a relocation in a loaded section. -/
+def altered (b : ByteArray) (sect byte : Nat) : LinkObjects.ResultOf Bool := do
+  let (_,new) ← prepare b
+  let g ← readInfoAs 8 1 new
+  let some r := g.sections.toList.find? fun r => r.relocations && r.info == sect | throw "no such table"
+  return keptRows b (new.set! (r.start+byte) (new.get! (r.start+byte) + 1))
+
+#guard (do let (_,new) ← prepare sample; return keptRows sample new : LinkObjects.ResultOf Bool).toOption = some true
+#guard [0,8,12,16].all fun byte => (altered sample 2 byte).toOption = some false
+
+/-- An object with one instruction in .init and no symbol table, like the crtn.o of glibc. -/
+def bare : ByteArray := unhex "
+7f454c4602010100000000000000000001003e00010000000000000000000000000000000000000058000000000000000000000040000000000040000300020090
+002e7368737472746162002e696e697400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+000000000000000000000000000000000000000000000b000000010000000600000000000000000000000000000040000000000000000100000000000000000000
+0000000000010000000000000000000000000000000100000003000000000000000000000000000000000000004100000000000000110000000000000000000000
+0000000001000000000000000000000000000000"
+
+-- It gets a marker with -Map and with --emit-relocs.
+#guard [({map := some "map"} : LinkFinish.Options),{emitRelocs := true}].all fun o =>
+  match (o.object "crtn.o" false bare).run {} with
+  | .ok (some new,_) => moved bare new && keptRows bare new
+  | _ => false
 
 /-- With `--wrap=other`, whether the check holds and the new name of the reference to `other`. -/
 def wrappedOutcome (b : ByteArray) : LinkObjects.ResultOf (Bool × List Nat) := do

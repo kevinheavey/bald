@@ -166,6 +166,7 @@ def cases():
     yield "library-list", [*shared, "--dynamic-list=list", *direct]
     yield "library-flags", [*shared, "-z", "origin", "-z", "nodelete", "-z", "nodlopen", "-z", "initfirst", "-rpath", "$ORIGIN/x:/y", *own]
     yield "library-names", [*shared, "-F", "libfilter.so", "-f", "libaux.so", "-rpath", "/old", "--disable-new-dtags", *own]
+    yield "library-lone", [*shared, "-z", "unique", *own]
     yield "library-packed", [*shared, "-z", "pack-relative-relocs", *own]
     yield "library-alone", [*shared, "-init", "plain", "-fini", "soft", "versioned.o", "--version-script=script.map", "own.o", "--unresolved-symbols=ignore-all"]
     yield "pie", [*pie, "start.o", *own]
@@ -243,19 +244,27 @@ def damages(data):
         if versions:
             yield "export for one version only", "exports", f.changed("<H", versions+2*i, version(i) ^ 0x8000)
             yield "export without a version" if version(i) > 1 else "local export", "exports", f.changed("<H", versions+2*i, version(i) > 1)
+    for at, name, info, other, place, value, size in f.symbols:
+        if f.text(name) == "fixed_one" and place == 0xfff1 and struct.unpack_from("<H", data, 16)[0] == 3:
+            yield "fixed export that moves", "exports", f.changed("<H", at+6, 1)
     for i in copied:
         at, name, info, other, place, value, size = f.symbols[i]
         yield "copy at another place", "copied variables", f.changed("<Q", at+8, value+8)
+        yield "hidden copy", "copied variables", f.changed("B", at+5, 2)
+        yield "local copy", "copied variables", f.changed("B", at+4, info & 15)
         yield "copy with another size", "copied variables", f.changed("<Q", at+16, size-1)
         if versions:
             yield "copy of another version", "copied variables", f.changed("<H", versions+2*i, 1)
+            yield "copy that only references with a version find", "copied variables", f.changed("<H", versions+2*i, version(i) | 0x8000)
     for i, (at, name, info, other, place, value, size) in enumerate(f.symbols):
         # GNU ld keeps some requests that no relocation makes.
         if i and not place and f.text(name) in ("call", "missing_one", "counter"):
             yield f"{f.text(name)} with another strength", "requests", f.changed("B", at+4, info ^ 0x30)
-            # A GNU hash table lists only names with an address, and a SysV table all.
-            parts = "requests, hash tables" if f.value(0x6ffffef5) else "requests"
-            yield f"{f.text(name)} with an address", parts, f.changed("<Q", at+8, 0x1000)
+            yield f"hidden {f.text(name)}", "requests", f.changed("B", at+5, 2)
+            yield f"local {f.text(name)}", "requests", f.changed("B", at+4, info & 15)
+            yield f"{f.text(name)} with an unknown binding", "requests", f.changed("B", at+4, info & 15 | 0x50)
+            # A SysV table has the undefined names, too.
+            yield f"{f.text(name)} with an address", "requests, hash tables" if f.value(0x6ffffef5) else "requests", f.changed("<Q", at+8, 0x1000)
             if versions and version(i) > 1:
                 yield "request without a version", "requests", f.changed("<H", versions+2*i, 1)
     if f.value(4):
@@ -281,14 +290,22 @@ def damages(data):
         library, aux = struct.unpack_from("<II", data, need+4)
         flags, = struct.unpack_from("<H", data, need+aux+4)
         yield "strong version that may be missing", "needed versions", f.changed("<H", need+aux+4, flags | 2)
+        while step := struct.unpack_from("<I", data, need+12)[0]:
+            need += step
+        yield "needed versions that go on", "records of versions", f.changed("<I", need+12, 16)
+    yield "symbol 0 that is not local", "records of versions", f.changed("B", f.symbols[0][0]+4, 0x10)
+    if f.spare:
+        yield "a tag without a meaning", "known tags", f.changed("<QQ", f.tags[-1][0], 0x6ffffdf8, 0)
+    if f.value(0x6ffffdf4):
+        yield "flag 0x1 for all namespaces", "known tags", f.changed("<Q", f.place(0x6ffffdf4)+8, 0)
     if f.value(0x6ffffffd):
         # No symbol has the last version.
-        yield "one version too few", "defined versions", f.changed("<Q", f.place(0x6ffffffd)+8, f.value(0x6ffffffd)-1)
+        yield "one version too few", "defined versions, records of versions", f.changed("<Q", f.place(0x6ffffffd)+8, f.value(0x6ffffffd)-1)
     end = f.value(10)
     yield "strings without an end", "strings", f.changed("<Q", f.place(10)+8, end-1)
     needed = [(p, v) for p, t, v in f.tags if t == 1]
     if needed:
-        yield "one library too few", "needed libraries", f.changed("<QQ", needed[-1][0], 0x6ffffdf8, 0)
+        yield "one library too few", "needed libraries", f.changed("<QQ", needed[-1][0], 0x6ffffffa, 0)
     if len(needed) == 2:
         yield "libraries in another order", "needed libraries", File(f.changed("<Q", needed[0][0]+8, needed[1][1])).changed("<Q", needed[1][0]+8, needed[0][1])
     for tag, part in {14: "own name", 15: "search paths", 29: "search paths", 0x7fffffff: "other names", 0x7ffffffd: "other names"}.items():
@@ -310,7 +327,9 @@ def damages(data):
         if f.value(tag) is not None:
             yield f"another value for tag {tag}", "places of other tables", f.changed("<Q", f.place(tag)+8, f.value(tag)+24)
             if tag in (7, 12, 25):
-                yield f"no tag {tag}", "places of other tables", f.changed("<Q", f.place(tag), 0x6ffffdf8)
+                yield f"no tag {tag}", "places of other tables", f.changed("<QQ", f.place(tag), 0x6ffffffa, 0)
+    if f.spare:
+        yield "a table of relocations without addends", "known tags", f.changed("<QQ", f.tags[-1][0], 17, 0x1000)
     if f.value(0x6ffffff9):
         yield "too many relative relocations", "places of other tables", f.changed("<Q", f.place(0x6ffffff9)+8, f.value(0x6ffffff9)+1)
 

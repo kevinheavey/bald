@@ -69,8 +69,12 @@ private theorem mapped_rows {g : Nat → Option Nat} {h : Nat → Nat → System
       · simp [at_]
       · exact all q mem
 
+/-- The name of the loader in the file, with the zero behind it. -/
+def loaderBytes (b : ByteArray) (s : Mapping.Segment) : List Nat := (List.range (min s.filesz b.size)).map fun i => Relr.Elf.bytes b (s.offset+i)
+
 /-- The parts of the reader's result, each with the step that makes it. -/
 private structure Steps (b : ByteArray) (w : View) (dyn : Mapping.Segment) : Prop where
+  interp : w.interp = (w.segments.find? (·.kind == 3)).map (loaderBytes b)
   one : w.segments.filter (·.kind == 2) = [dyn]
   mapped : Mapping.mapRange w.segments b.size dyn.vaddr dyn.filesz = some dyn.offset
   tags : View.directory .x86 b dyn = .ok w.tags
@@ -86,7 +90,7 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
   clear ok
   split at last_ <;> cases last_
   suffices Reads b w ∧ ∃ dyn, Steps b w dyn from
-    ⟨⟨this.1.1,this.1.2,this.1.3,this.1.4,this.1.5,this.1.6,this.1.7,this.1.8⟩,this.2.imp fun _ s => ⟨s.1,s.2,s.3,s.4⟩⟩
+    ⟨⟨this.1.1,this.1.2,this.1.3,this.1.4,this.1.5,this.1.6,this.1.7,this.1.8⟩,this.2.imp fun _ s => ⟨s.1,s.2,s.3,s.4,s.5⟩⟩
   obtain ⟨_,head,parsed⟩ := bind_ok.mp parsed
   dsimp only at parsed
   obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
@@ -96,8 +100,8 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
   have read : ∀ {w : View}, (w.machine,w.access,w.segments,w.kind,w.start) =
       (.x86,rs.map (fun h => ((⟨h.kind,h.offset,h.addr,h.filesz,h.memsz⟩ : Mapping.Segment),h.flags,h.align)),ss,
         SystemLink.Machine.read .x86 b 16 2,SystemLink.Machine.read .x86 b 24 8) →
-      (∃ loader, w.interp = (ss.find? (·.kind == 3)).map loader) → Reads b w := by
-    intro w same ⟨_,a6⟩
+      w.interp = (ss.find? (·.kind == 3)).map (loaderBytes b) → Reads b w := by
+    intro w same a6
     simp only [Prod.mk.injEq,machine_read] at same
     obtain ⟨a1,a2,a3,a4,a5⟩ := same
     have rows : rs = (List.range (num b 56 2)).map fun i => let p := num b 32 8+56*i
@@ -135,11 +139,11 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
       have finish : ∀ {w : View} {jumps}, Jumps b ss ts jumps → (w.machine,w.access,w.segments,w.kind,w.start) =
           (.x86,rs.map (fun h => ((⟨h.kind,h.offset,h.addr,h.filesz,h.memsz⟩ : Mapping.Segment),h.flags,h.align)),ss,
             SystemLink.Machine.read .x86 b 16 2,SystemLink.Machine.read .x86 b 24 8) →
-          (∃ loader, w.interp = (ss.find? (·.kind == 3)).map loader) → w.tags = ts → w.entries = packedEntries ++ rows_ .x86 b main ++ rows_ .x86 b jumps →
+          w.interp = (ss.find? (·.kind == 3)).map (loaderBytes b) → w.tags = ts → w.entries = packedEntries ++ rows_ .x86 b main ++ rows_ .x86 b jumps →
           Reads b w ∧ ∃ dyn, Steps b w dyn := by
         intro w jumps j same loader tags entries
         have segs : w.segments = ss := by simp only [Prod.mk.injEq] at same; exact same.2.2.1
-        refine ⟨read same loader,dyn,by rw [segs]; exact one,by rw [segs]; simpa using checked at_,by rw [tags]; exact named,?_⟩
+        refine ⟨read same loader,dyn,by rw [segs]; exact loader,by rw [segs]; exact one,by rw [segs]; simpa using checked at_,by rw [tags]; exact named,?_⟩
         rw [segs,tags]
         obtain ⟨all,made⟩ := mapped_rows loop
         exact ⟨packed,sites,packedEntries,main,jumps,table,wire,all,made.trans (by simp only [List.append_nil,machine_read]; rfl),mains,j,entries⟩
@@ -150,13 +154,13 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
         obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
         obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
         cases parsed
-        exact finish (Jumps.none a1 a2 a3) rfl ⟨_,rfl⟩ rfl rfl
+        exact finish (Jumps.none a1 a2 a3) rfl rfl rfl rfl
       · rename_i a1 a2 a3
         obtain ⟨_,x,parsed⟩ := bind_ok.mp parsed; cases x
         obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
         obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
         cases parsed
-        exact finish (Jumps.empty (by rw [a1]; rfl) a2 a3) rfl ⟨_,rfl⟩ rfl rfl
+        exact finish (Jumps.empty (by rw [a1]; rfl) a2 a3) rfl rfl rfl rfl
       · rename_i p n kind _ a1 a2 a3
         obtain ⟨_,seven,parsed⟩ := bind_ok.mp parsed
         have seven : kind = 7 := by simpa [SystemLink.Machine.inPlace,x86_format,Format.relocation] using checked seven
@@ -171,7 +175,7 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
           obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
           obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
           cases parsed
-          exact finish (Jumps.some a1 a2 a3 a4) rfl ⟨_,rfl⟩ rfl rfl
+          exact finish (Jumps.some a1 a2 a3 a4) rfl rfl rfl rfl
       · cases parsed
     · cases parsed
   · rename_i no; cases no
@@ -182,6 +186,13 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
 variable {b : ByteArray} {v : View}
 
 theorem linked_reads (ok : View.read b .x86 none = .ok v) : Reads b v := (view_steps ok).1
+
+theorem linked_interp (ok : View.read b .x86 none = .ok v) :
+    v.interp = ((headers b).find? (·.kind == 3)).map fun h => (List.range (min h.stored b.size)).map fun i => byte b (h.offset+i) := by
+  obtain ⟨r,_,s⟩ := view_steps ok
+  rw [s.interp,r.segments,List.find?_map,Option.map_map]
+  refine congrArg (Option.map · _) (funext fun h => ?_)
+  simp only [Function.comp,loaderBytes,Header.segment,byte_eq]
 
 theorem linked_tags (ok : View.read b .x86 none = .ok v) : v.tags = tags b ∧ ∃ h, (headers b).filter (·.kind == 2) = [h] := by
   obtain ⟨r,dyn,s⟩ := view_steps ok
@@ -506,7 +517,7 @@ structure ReadRow (b : ByteArray) (v : View) (s : View.Symbol) (n : NameRow) (w 
 theorem linked_symbol {moves : Bool} (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) {i : Nat} {s : View.Symbol} (at_ : v.symbol b i = some s) :
     ((tag b 0x6ffffff0).isSome = true → ∃ w, ReadRow b v s (nameRow b i) w) ∧
     (tag b 0x6ffffff0 = none → s.name = (nameRow b i).name ∧ (s.defined = true ↔ (nameRow b i).place ≠ 0) ∧ s.value = (nameRow b i).value ∧ (nameRow b i).number = 1 ∧
-      (nameRow b i).hidden = false ∧ s.version = v.versions.lookup 0) := by
+      (nameRow b i).hidden = false ∧ s.version = v.versions.lookup 0 ∧ s.tag = (v.own.lookup 0).map (·,false)) := by
   have r := (view_steps ok).1
   unfold View.symbol at at_
   simp only [r.machine,linked_tag ok,Option.bind_eq_bind,Option.bind_eq_some_iff] at at_
@@ -537,7 +548,7 @@ theorem linked_symbol {moves : Bool} (k : Mappable moves b) (ok : View.read b .x
   · intro none_
     simp only [none_,Option.pure_def,Option.bind_some,Option.some.injEq] at at_
     subst at_
-    refine ⟨same.1.symm,by simp [same.2.1],same.2.2.symm,?_,?_,rfl⟩
+    refine ⟨same.1.symm,by simp [same.2.1],same.2.2.symm,?_,?_,rfl,rfl⟩
     · unfold nameRow; simp [none_]
     · unfold nameRow; simp [none_]
 

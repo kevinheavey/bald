@@ -6,7 +6,7 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
+variable {c : Case} {β : Nat} {x : Inputs} {l : Layout}
 
 /-- The sections that `Case.parts` finds have addresses, and none is missing. -/
 theorem parts_mem {keep : SystemLink.Contribution → Bool} {ps : List (Nat × Nat)} (ok : c.parts keep = some ps) :
@@ -392,10 +392,10 @@ theorem family_row {common : Nat × Nat → Option Name} (ad : Addressed x l c c
     simp only [List.any_cons,List.any_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at made
     simp only [Bool.and_eq_true] at is
     have is := is.2
-    have table : ∀ name ∈ [".init_array",".fini_array",".preinit_array"], ∀ n ∈ [ascii ".note.gnu.property",ascii ".note.gnu.build-id"],
+    have table : ∀ name ∈ [".init_array",".fini_array",".preinit_array"], ∀ n ∈ [ascii ".note.gnu.property",ascii ".note.gnu.build-id",ascii ".sframe"],
         (n == ascii name || families.contains (ascii name) && (ascii name ++ [46]).isPrefixOf n ||
           (older (ascii name)).any fun m => n == m || (m ++ [46]).isPrefixOf n) = false := by decide
-    rcases made with e | e <;> rw [← e,table name hf _ (by simp)] at is <;> cases is
+    rcases made with e | e | e <;> rw [← e,table name hf _ (by simp)] at is <;> cases is
   · refine List.pairwise_map.mpr ((inTurn_pairs order).imp_of_mem ?_)
     intro p q mp mq no before
     obtain ⟨lp,sp,yp,_⟩ := (mem p.1 p.2).mp mp
@@ -432,10 +432,10 @@ def Follow (c : Case) (p q : Nat × Nat) : Prop :=
   stop ≤ q.2 ∧ ∃ at_, c.near stop (q.2-stop) = some at_ ∧ Case.idle (q.2-stop) ((List.range (q.2-stop)).map fun n => Elf.bytes c.bytes (at_+n)) = true
 
 /-- The pieces of a function lie one after another, with idle code between them. No resolver writes there. -/
-theorem runs_packed (h : Fixed c first last) {origin : Nat → Nat × Nat} : ∀ {ps : List (Nat × Nat)} {p : Nat × Nat},
+theorem runs_packed (h : Alone c β) {origin : Nat → Nat × Nat} : ∀ {ps : List (Nat × Nat)} {p : Nat × Nat},
     (∀ i base, (i,base) ∈ p :: ps → l.start (origin i) = base ∧ (x.at_ (origin i)).size = (c.data i).size) →
     (∀ r ∈ (p :: ps).zip ps, Follow c r.1 r.2 ∧ Still c.view (r.1.2+(c.data r.1.1).size) (r.2.2-(r.1.2+(c.data r.1.1).size))) →
-    ∃ stop, Packed x (image c) l true (l.start (origin p.1)+(x.at_ (origin p.1)).size) (ps.map fun p => origin p.1) stop := by
+    ∃ stop, Packed x (image c β) l true (l.start (origin p.1)+(x.at_ (origin p.1)).size) (ps.map fun p => origin p.1) stop := by
   intro ps
   induction ps with
   | nil => intro p _ _; exact ⟨_,rfl⟩
@@ -457,16 +457,16 @@ theorem runs_packed (h : Fixed c first last) {origin : Nat → Nat × Nat} : ∀
       simp [lt,byte_eq]
 
 /-- The pieces of `.init` or `.fini` form one function. -/
-theorem routine_row (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) (same : Same x c common)
+theorem routine_row (h : Alone c β) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) (same : Same x c common)
     {name : String} (hf : name ∈ [".init",".fini"]) {ps : List (Nat × Nat)}
     (table : ∀ o < x.size, ∀ s < x[o]!.sections.size, member x (ascii name) (o,s) = true → c.tabled (origin_ c (o,s)) = true)
     (ok : c.parts (fun d => d.name == name) = some ps) (order : Case.inTurn c.ordered ps = true)
     (pairs : ∀ r ∈ ps.zip (ps.drop 1), Follow c r.1 r.2 ∧ Still c.view (r.1.2+(c.data r.1.1).size) (r.2.2-(r.1.2+(c.data r.1.1).size)))
     (row : l.row (ascii name) = ps.map fun p => from_ c p.1) (start : l.first (ascii name) = (ps.head?.map (·.2)).getD 0)
-    (flat : ∀ i base, (i,base) ∈ ps → Case.mergeable (origin_ c (from_ c i)) = false) : ∃ stop, Row x (image c) l (ascii name) true stop := by
+    (flat : ∀ i base, (i,base) ∈ ps → Case.mergeable (origin_ c (from_ c i)) = false) : ∃ stop, Row x (image c β) l (ascii name) true stop := by
   have facts : ∀ name ∈ [".init",".fini"], families.contains (ascii name) = false ∧ older (ascii name) = none ∧ (".bss" == name) = false ∧
-      (ascii ".note.gnu.property" == ascii name) = false ∧ (ascii ".note.gnu.build-id" == ascii name) = false := by decide
-  obtain ⟨family,old,bss,no1,no2⟩ := facts name hf
+      (ascii ".note.gnu.property" == ascii name) = false ∧ (ascii ".note.gnu.build-id" == ascii name) = false ∧ (ascii ".sframe" == ascii name) = false := by decide
+  obtain ⟨family,old,bss,no1,no2,no3⟩ := facts name hf
   have which : ∀ i < c.program.atoms.size, c.program.atoms[i]!.data.size ≠ 0 → (((fun d : SystemLink.Contribution => d.name == name) c.program.atoms[i]!.data) = true ↔
       common (from_ c i) = none ∧ member x (ascii name) (from_ c i) = true) := by
     intro i lt some_
@@ -488,7 +488,7 @@ theorem routine_row (h : Fixed c first last) {common : Nat × Nat → Option Nam
     obtain ⟨lt,some_,yes,at_⟩ := (mem i base).mp m
     obtain ⟨none_,_⟩ := (which i lt some_).mp yes
     exact ⟨by unfold Layout.start; rw [ad.whole _ none_ (flat i base m) _ at_]; rfl,(same.own i lt none_).2.2.1.size.symm⟩
-  obtain ⟨stop,packed⟩ : ∃ stop, Packed x (image c) l true (l.first (ascii name)) (ps.map fun p => from_ c p.1) stop := by
+  obtain ⟨stop,packed⟩ : ∃ stop, Packed x (image c β) l true (l.first (ascii name)) (ps.map fun p => from_ c p.1) stop := by
     rw [start]
     cases ps with
     | nil => exact ⟨0,rfl⟩
@@ -509,9 +509,10 @@ theorem routine_row (h : Fixed c first last) {common : Nat × Nat → Option Nam
     intro made
     unfold Section.replaced at made
     simp only [List.any_cons,List.any_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at made
-    rcases made with e | e
+    rcases made with e | e | e
     · rw [← e,no1] at is; cases is
     · rw [← e,no2] at is; cases is
+    · rw [← e,no3] at is; cases is
   · refine List.pairwise_map.mpr ((inTurn_pairs order).imp_of_mem ?_)
     intro p q mp mq no before
     obtain ⟨lp,sp,yp,_⟩ := (mem p.1 p.2).mp mp
@@ -646,8 +647,8 @@ theorem range_row {common : Nat × Nat → Option Name} (ad : Addressed x l c co
       rw [(flat i (named i base m).1 (named i base m).2).1]
       simp
     rw [no,Bool.false_or,Bool.and_eq_true] at mine
-    have dotted : ∀ n ∈ families ++ [".init",".fini",".bss",".note.gnu.property",".note.gnu.build-id",".ctors",".dtors"].map ascii, n.head? = some 46 := by decide
-    have away : ∀ n ∈ families ++ [".init",".fini",".bss",".note.gnu.property",".note.gnu.build-id",".ctors",".dtors"].map ascii, ascii s ≠ n := by
+    have dotted : ∀ n ∈ families ++ [".init",".fini",".bss",".note.gnu.property",".note.gnu.build-id",".sframe",".ctors",".dtors"].map ascii, n.head? = some 46 := by decide
+    have away : ∀ n ∈ families ++ [".init",".fini",".bss",".note.gnu.property",".note.gnu.build-id",".sframe",".ctors",".dtors"].map ascii, ascii s ≠ n := by
       intro n mem e
       have := dotted n mem
       rw [← e] at this
@@ -693,7 +694,7 @@ theorem range_row {common : Nat × Nat → Option Name} (ad : Addressed x l c co
       intro made
       unfold Section.replaced at made
       simp only [List.any_cons,List.any_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at made
-      rcases made with e | e <;> exact away _ (by decide) (is.symm.trans e.symm)
+      rcases made with e | e | e <;> exact away _ (by decide) (is.symm.trans e.symm)
     · intro special
       exfalso
       refine away (ascii s) ?_ rfl

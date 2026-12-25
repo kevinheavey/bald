@@ -61,7 +61,7 @@ dynamic_replays=()
 if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkGuardDynamicReplay --exe LinkHistoryClientsReplay
-        --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkUnwindMain --exe SystemLinkCompareDebugMain --exe SystemLinkThreadMain --exe LinkReferenceCaptureMain --exe ShortMain --exe ShortVerdictMain
+        --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkUnwindMain --exe SystemLinkCompareDebugMain --exe SystemLinkThreadMain --exe LinkReferenceCaptureMain --exe ShortMain --exe ShortVerdictMain --exe ShortAgreeMain
         --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe TablesStageMain --exe SlotStageMain --exe ImageStageMain --exe ContentsStageMain --exe SelectionStageMain --exe UnwindStageMain --exe ArgumentStageMain --exe LinkReferenceCoveredMain
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
@@ -125,7 +125,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkHistoryPlannedGuard \
-        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll
+        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages JoinWitness ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -205,7 +205,7 @@ check_dynamic_programs() {
     python3 verification/system_link_compare.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_contract.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_debug.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
-    python3 verification/system_link_meaning.py "$out/SystemLinkMeaningMain" --bald "$linker" --only start free provider
+    python3 verification/system_link_meaning.py "$out/SystemLinkMeaningMain" --bald "$linker" --only start free provider traced
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     cargo build --locked -p bald-dynamic --example show_library && python3 verification/library_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_library" "$out/LibraryStageMain"
     python3 verification/image_stage.py "$out/ImageStageMain" "$linker"
@@ -215,6 +215,8 @@ check_dynamic_programs() {
     python3 verification/selection_stage.py "$out/SelectionStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
     python3 verification/unwind_stage.py "$out/UnwindStageMain" --bald "$linker" --only sort-pie start-static start-pie start-shared aimed cxx-pie --random 60 --seed 2000000
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 3000000
+    python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 4000200
     python3 verification/tables_stage.py "$out/TablesStageMain" --bald "$linker"
     python3 verification/system_link_threads.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"
@@ -225,7 +227,7 @@ check_dynamic_programs() {
     python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part loader --part options
     python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part languages --part faults
     python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part bytes --part random
-    python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part select --part c --part gc --part old --part threads --part pie --part bare --part cxx --part table --part proved --proved "$out/ShortVerdictMain"
+    python3 verification/short_program.py "$out/ShortMain" --linker bfd=ld.bfd --linker lld=ld.lld --linker "bald=$linker --flavor ld.bfd" --linker "lean=$out/LinkReferenceLinker" --part select --part c --part gc --part old --part threads --part pie --part bare --part cxx --part lld --part table --part proved --proved "$out/ShortVerdictMain" --agree "$out/ShortAgreeMain"
     cd verification && lean --run ClaimSize.lean ShortDynamic Short.CorrectOutput
     python3 verification/system_link_compare_damage.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_output.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"

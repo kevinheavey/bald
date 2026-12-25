@@ -135,8 +135,25 @@ structure Loading where
   /-- Whether STB_GNU_UNIQUE symbols keep that binding. -/
   unique : Bool := true
   definitions : List Definition := []
+  /-- The names that these refer to, each with the number of inputs before the option. Inside a group, that is the number before the group, and then the
+  number of the group's items before the option. -/
+  asks : List (String × Nat × Option Nat) := []
   required : List String := []
   missing : Missing := {}
+
+/-- What the command asks to be told about, and what it does not accept. -/
+structure Reports where
+  /-- How often `--trace` came. -/
+  trace : Nat := 0
+  /-- `--print-gc-sections`, `--cref` and `--print-memory-usage`. -/
+  collected : Bool := false
+  cross : Bool := false
+  memory : Bool := false
+  /-- `--error-execstack` and `--error-rwx-segments`, and whether the warnings they turn into errors are on. -/
+  stackError : Bool := false
+  stackWarning : Bool := true
+  codeError : Bool := false
+  codeWarning : Bool := true
 
 /-- What a link tells the caller besides its output. -/
 structure Notes where
@@ -172,6 +189,7 @@ structure Job where
   relaxation : Relaxation := {}
   loading : Loading := {}
   finish : LinkFinish.Options := {}
+  reports : Reports := {}
   /-- Names from -y. -/
   traced : List String := []
   /-- Rules for make with every file that the link read. -/
@@ -212,11 +230,10 @@ def Job.searchDirs (j : Job) : List String :=
 /-- The last of these options that was present. -/
 def Job.last (j : Job) (names : List String) : Option String := j.given.reverse.find? names.contains
 
-/-- GNU ld refuses what `--error-NAME` is about if that comes after every `--no-error-NAME`, and the last word about
-the warning is not `--no-warn-NAME`. The two pairs can stand in any order. -/
-def Job.strict (j : Job) (name : String) : Bool :=
-  j.last ["--error-"++name,"--no-error-"++name] == some ("--error-"++name) &&
-    j.last ["--warn-"++name,"--no-warn-"++name,s!"--warn-{name}-objects"] != some ("--no-warn-"++name)
+/-- GNU ld refuses what `--error-execstack` is about if that comes after every `--no-error-execstack`, and the last word
+about the warning is not `--no-warn-execstack`. The two pairs can stand in any order. The same goes for `rwx-segments`. -/
+def Reports.strictStack (r : Reports) : Bool := r.stackError && r.stackWarning
+def Reports.strictCode (r : Reports) : Bool := r.codeError && r.codeWarning
 
 /-- The command itself decides about the stack, whatever the objects ask for. -/
 def Job.stacked (j : Job) : Bool := j.given.any ["-z execstack","-z noexecstack"].contains

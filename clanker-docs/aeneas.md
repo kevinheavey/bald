@@ -575,6 +575,7 @@ The suite replaced 379 Kani harnesses:
     or a PLT entry that is the address for code that uses the address, a PLT entry for a call, and a word in the GOT for a load.
     Names that nothing defines and protected definitions of the library itself are separate cases.
     [ImportEntries](../verification/aeneas/ImportEntries.lean): `assemble` enters each import in the tables that its slot needs, in order.
+    [ImportAnswers](../verification/aeneas/ImportAnswers.lean) joins the two for `classify`, which finds the slots in parallel (`tables`).
   - [GlobalFlags](../verification/aeneas/GlobalFlags.lean): what the flags of a global say, from its definition: whether the loader chooses it, whether its
     address moves with the image, and whether it is an IFUNC of this image.
     [LoaderWords](../verification/aeneas/LoaderWords.lean): a 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
@@ -1345,6 +1346,9 @@ The suite replaced 379 Kani harnesses:
   point with the ordinary edges, for any records (Kani checked two and one ordinary edge).
 - [RequiredNames](../verification/aeneas/RequiredNames.lean): the names of `--require-defined`
   that are missing are reported last to first, once for each time they were given.
+- [TraceWhole](../verification/aeneas/TraceWhole.lean): the joined table for stack traces of `bald-sframe` tells
+  [what the claim asks for](claim-stages.md#stack-traces). The parts on the way are the reader (`TraceTable`), the rows that stay (`TraceKeep`,
+  `TraceSection`), the writer (`TraceLoop`, `TraceJoined`), and the starts of the functions (`TraceStarts`).
 - [SframeRetired](../verification/aeneas/SframeRetired.lean): a merged SFrame table drops exactly
   the input sections it took, for any placements (Kani checked two files with two sections each).
 - [SectionAssert](../verification/aeneas/SectionAssert.lean): a section `ASSERT` is recognized by
@@ -2297,6 +2301,16 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   a bit exactly if each input has it in one of its notes. By `claimed`, with the bits that the command forces these are the features that the claim asks for (`SystemLink.features`).
   Assumed: the notes come in the order of their files, and say what the claim reads in each file. Not translated: `merge` in `bald-gnu-properties`, which reads and sorts the notes and
   counts the inputs with code.
+- [GotEntries](../verification/aeneas/GotEntries.lean) is about the words of the GOT for thread-local variables (`bald_got_types::words`). For each kind of entry this decides whether the
+  linker stores a number or the loader writes one, and which. The writer of the GOT asks it. The one of the relocations (`tls::write_impl`) still decides by itself, and only tests show that it agrees. By `thread_offset`, `index`, `own_index`
+  and `descriptor`, the words then hold what the claim asks of such a slot (`Spots.holds`), in programs and shared libraries. Assumed: the file has these numbers and relocations, and the start of the
+  block and the thread pointer are those of its thread-local segment. An optional name that nothing defines counts as address 0 in the code for the relocations and as missing in the code for the
+  stored words; both give the same word. [GotWords](../verification/aeneas/GotWords.lean) has the claim's side, also for addresses: which relocation or number makes a word right. By `listed`,
+  a relocation of the file fills its word unless a copy goes to the same address.
+- [GotRecords](../verification/aeneas/GotRecords.lean) is about words of the GOT with addresses in the file on x86-64 (`got::Slots::recorded` in `bald-output-dyn-records`). By `recorded`, a
+  word gets a relocation of its own exactly if its target's address moves with the file, no relocation by name sets the word and it is not in the packed table; the addend is the target's
+  address. By `moved`, the word then holds what the claim asks for (`Spots.holds`), if the file has this relocation or the packed table has the word. Not shown: that the scan sets the
+  flags as the claim's `immobile` wants (123), that the loop in `write_relative` puts these relocations into the file, and which words the packed table has.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in
@@ -3514,12 +3528,12 @@ do for a covered line.
   and `--defsym NAME=NUMBER`, for which `options` gives the claim's definitions. After the covered words,
   `settle_front` in `bald-args-parse-a` passes everything on to the diagnostics, the version script, `DynamicList`, the list
   of definitions and the settings for formats. [CommandSettle](../verification/aeneas/CommandSettle.lean) covers
-  its loop, `bald_args_tables::settle`: after a success, `defsyms` has every `--defsym NAME=NUMBER` in order, which is what
+  its loop, `bald_args_plain::settle`: after a success, `defsyms` has every `--defsym NAME=NUMBER` in order, which is what
   `options` promises, and each version script and list of names was read once, in order. What reading a file does
   (`Files`), and what goes to the diagnostics, stay without a theorem. `--exclude-libs` with a list of archives and `--defsym` with
   another expression still go to the other handlers.
-  `Hint::parse` has 109 options that only tune the linker or choose its messages, such as `--no-copy-dt-needed-entries` and
-  `--no-warn-rwx-segments`. The reference ignores them, and `set_hint` shows that they change nothing the two have in common.
+  `Hint::parse` has 116 options that only tune the linker or choose its messages, such as `--no-warn-common`. The reference ignores all but the 16 in
+  `hinted`, which ask for a report, for an error, or for a library's own needs. `set_hint` shows that both programs then hold the same settings.
   `settle_front` also passes on what they ask of the messages.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
@@ -3967,6 +3981,9 @@ module you are editing, and the whole check once it compiles.
   dependency of the crate stays compiled there, and Cargo takes it for current if the next run has the same path. The
   observations then fail for the crate as shipped (`did not evaluate to true`).
 - After the pin in `scripts/check-relr-aeneas.sh` moves, run the setup again.
+- All checks call `scripts/check-aeneas-build.sh`, which also asks both tools from which
+  commit they were built. A fork can be at the pin and still hold older tools: on 2026-12-25
+  such a build made one correct proof fail, and entries had to be checked again.
 - If a step fails, its log is in `~/aeneas/setup-logs`. A second run continues.
 - The session needs network access to GitHub, crates.io, static.rust-lang.org,
   opam.ocaml.org, releases.lean-lang.org and cache.mathlib.org.

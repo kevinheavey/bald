@@ -5,7 +5,7 @@ import IteratorStream
 `Files` stands for reading them. -/
 open Aeneas Aeneas.Std Result
 open bald_args bald_args_exports CommandOptions IteratorStream
-open bald_args_tables.settle (Files settle settle_loop settle_loop.body)
+open bald_args_plain.settle (Files settle settle_loop settle_loop.body)
 namespace CommandSettle
 variable {σ : Type} [Foreign σ] {I F E : Type}
 

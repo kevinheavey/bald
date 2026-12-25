@@ -8,7 +8,7 @@ def inert : List String := [
    -- The output format, and layout defaults which hold in any case.
    "no-pie-warning", "no-stats", "EL", "check-sections", "no-check-sections",
    "no-rosegment", "rosegment", "xosegment", "no-xosegment", "no-strip-discarded", "strip-discarded",
-   "ctors-in-init-array", "text-reorder", "no-text-reorder", "no-copy-dt-needed-entries", "no-add-needed",
+   "ctors-in-init-array", "text-reorder", "no-text-reorder",
    "no-ld-generated-unwind-info", "ld-generated-unwind-info", "disable-linker-version", "no-gdb-index",
    "no-debug-names", "no-android-memtag-note", "no-apply-dynamic-relocs", "no-execute-only", "incremental",
    "no-incremental", "sort_common", "sort-common", "traditional-format", "force-exe-suffix", "Qy",
@@ -16,9 +16,7 @@ def inert : List String := [
    "ignore-data-address-equality", "gdb-index",
    "debug-names",
    -- Checks and messages. Problems in the input are errors here in any case.
-   "no-warn-mismatch", "no-warn-search-mismatch", "warn-search-mismatch", "warn-execstack",
-   "no-warn-execstack", "warn-execstack-objects", "no-error-execstack", "warn-rwx-segments",
-   "no-warn-rwx-segments", "no-error-rwx-segments", "warn-common", "no-warn-common", "warn-once",
+   "no-warn-mismatch", "no-warn-search-mismatch", "warn-search-mismatch", "warn-common", "no-warn-common", "warn-once",
    "warn-constructors", "no-warn-constructors", "warn-multiple-gp", "warn-alternate-em", "warn-section-align",
    "warn-shared-textrel", "no-warn-shared-textrel", "warn-textrel", "no-warn-textrel", "warn-ifunc-textrel",
    "no-warn-ifunc-textrel", "warn-backrefs", "no-warn-backrefs", "warn-symbol-ordering",
@@ -26,8 +24,8 @@ def inert : List String := [
    "no-wchar-size-warning", "check-dynamic-relocations", "no-check-dynamic-relocations",
    "detect-odr-violations", "no-detect-odr-violations", "accept-unknown-input-arch",
    "no-accept-unknown-input-arch", "disable-multiple-abs-defs", "check-uleb128", "no-check-uleb128",
-   "demangle", "no-demangle", "color-diagnostics", "no-color-diagnostics", "vs-diagnostics", "no-cref",
-   "no-print-gc-sections", "no-print-map-discarded", "no-print-map-locals", "stats", "perf", "verbose", "v", "V", "g",
+   "demangle", "no-demangle", "color-diagnostics", "no-color-diagnostics", "vs-diagnostics",
+   "no-print-map-discarded", "no-print-map-locals", "stats", "perf", "verbose", "v", "V", "g",
    "enable-non-contiguous-regions-warnings",
    -- How the linker runs.
    "threads", "no-threads", "fork", "no-fork", "detach", "no-detach", "quick-exit", "no-quick-exit",
@@ -48,9 +46,9 @@ def inert : List String := [
 
 /-- Accepted with a value. -/
 def inertValue : List String := [
-   "plugin", "plugin-opt", "hash-size", "hash-bucket-empty-fraction", "max-cache-size",
+   "plugin", "plugin-opt", "hash-bucket-empty-fraction",
    "thread-count", "thread-count-initial", "thread-count-middle", "thread-count-final", "read-workers",
-   "spare-dynamic-tags", "flto-partition", "mllvm", "lto", "lto-O", "lto-CGO", "lto-partitions",
+   "spare-dynamic-tags", "mllvm", "lto", "lto-O", "lto-CGO", "lto-partitions",
    "lto-aa-pipeline", "lto-newpm-passes", "lto-sample-profile", "lto-cs-profile-file", "cs-profile-path",
    "lto-obj-path", "lto-basic-block-sections", "lto-known-safe-vtables", "lto-library", "lto-adapter",
    "load-pass-plugin", "opt-remarks-filename", "opt-remarks-format", "opt-remarks-passes",
@@ -59,7 +57,7 @@ def inertValue : List String := [
    "thinlto-remote-compiler-prepend-arg", "thinlto-single-module", "ctf-share-types", "symbol-ordering-file",
    "call-graph-ordering-file", "irpgo-profile", "bp-startup-sort", "bp-compression-sort",
    "bp-compression-sort-section", "warn-backrefs-exclude", "error-limit", "build-id-chunk-size-for-treehash",
-   "build-id-min-file-size-for-treehash", "icf-iterations", "gpsize", "cache"]
+   "build-id-min-file-size-for-treehash", "icf-iterations", "cache"]
 
 /-- Keywords of -z. The PLT is always separate, starts with endbr64 and
 lies in its own code pages. Text relocations are never made. -/

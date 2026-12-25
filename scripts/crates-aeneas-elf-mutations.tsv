@@ -295,6 +295,7 @@ LineHint	args	args-plain:src/words.rs	strip_prefix("-plugin-opt=")	strip_prefix(
 DashRow	args	args-words:src/double.rs	"-no-gnu-unique" => "--no-gnu-unique"	"-no-gnu-unique" => "--gnu-unique"	some (1, false, false)	some (1, false, true)	CommandTables	parse_double
 DashNext	args	args-plain:src/words.rs	return listed(long, next,	return listed(long, None,	some (3, false, 1)	some (0, false, 0)	CommandTaken	word_double
 JoinedEntry	args	args-plain:src/letters.rs	Some("-e")	Some("-u")	some (1, false, true, 0)	some (0, false, false, 0)	CommandTaken	short_eq
+JoinedTrace	args	args-plain:src/letters.rs	Some("-y")	Some("-P")	some (1, false, 1, 0)	some (0, false, 0, 0)	CommandTaken	short_eq
 LevelMerge	args	args-plain:src/words.rs	merge_sections = level != 0	merge_sections = level != 1	some (1, false, false)	some (1, false, true)	CommandTaken	word_level
 SettingRow	args	args-tables:src/settings.rs	"--no-gnu-unique" => Self::UniqueSymbols(false)	"--no-gnu-unique" => Self::UniqueSymbols(true)	some false	some true	CommandTables	parse_setting
 SettingSet	args	args-tables:src/settings.rs	dynamic.args.legacy_rpath = !on	dynamic.args.legacy_rpath = on	some false	some true	CommandNamed	set_setting
@@ -307,23 +308,27 @@ ShortFilter	args	args-words:src/double.rs	"-F" => "--filter"	"-F" => "--auxiliar
 RunpathRow	args	args-words:src/double.rs	"-R" | "-just-symbols" | "--just-symbols" => Some("--rpath")	"-R" | "-just-symbols" | "--just-symbols" => Some("--rpath-link")	some (2, false, 1)	some (2, false, 0)	CommandTables	parse_double
 PackageText	args	args-tables:src/choice.rs	layout.args.package_metadata = Some(value.into())	layout.args.package_metadata = None	some (1, false, true)	some (1, false, false)	CommandTaken	set_package
 KeepSet	args	args-tables:src/request.rs	link.args.gc_keep_exported = true	link.args.gc_keep_exported = false	some (1, false, true)	some (1, false, false)	CommandRequests	set_request
-PagesRow	args	args-tables:src/request.rs	"--no-omagic" => Self::WholePages { nmagic: false }	"--no-omagic" => Self::KeepExported	some (2, false, true)	some (2, false, false)	CommandTables	parse_request
-KeywordUndefined	args	args-tables:src/keyword.rs	z.unresolved.set_undefs()	z.unresolved.set_defs()	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
+PagesRow	args	args-tables:src/request.rs	"--no-omagic" => Self::Pages { omagic: true, on: false }	"--no-omagic" => Self::KeepExported	some (2, false, true)	some (2, false, false)	CommandTables	parse_request
+KeywordUndefined	args	args-z-words:src/lib.rs	z.unresolved.set_undefs()	z.unresolved.set_defs()	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
 LoaderMark	args	args-z-loader:src/lib.rs	"nodump" => flags.dt_flags_1 |= DF_1_NODUMP	"nodump" => flags.dt_flags_1 |= DF_1_NODUMP | 1	some (2, false, 4096)	some (2, false, 4097)	CommandKeywords	flag_eq
 ChoiceRow	args	args-build-id:src/lib.rs	"md5" => Some(BuildIdHash::Md5)	"md5" => Some(BuildIdHash::Sha1)	some (1, false, true)	some (1, false, false)	CommandTables	parse_choice
 ChoiceSet	args	args-tables:src/choice.rs	if on { PackingFormat::Relr } else { PackingFormat::None }	if on { PackingFormat::None } else { PackingFormat::Relr }	some (2, false, true)	some (2, false, false)	CommandNamed	set_choice
 ChooseNext	args	args-plain:src/words.rs	!matches!(arg, "--build-id" | "--icf" |	!matches!(arg, "--build-id" |	some (0, false, false)	some (2, false, true)	CommandTaken	choose_none
 MapLast	args	args-tables:src/named.rs	common.print_map = false;	common.print_map &= true;	some false	some true	CommandNamed	set_named
 GroupMark	args	args-tables:src/settings.rs	link.z.flags.dt_flags_1 |= DF_1_GROUP;	link.z.flags.dt_flags_1 = DF_1_GROUP;	some (3, false, 4100)	some (3, false, 4)	CommandNamed	set_setting
-FeatureRow	args	args-tables:src/feature.rs	"shstk" => Self::ShadowStack	"shstk" => Self::LandingPlt	some (2, false, true)	some (2, false, false)	CommandTables	parse_feature
-FeatureSet	args	args-tables:src/feature.rs	z.flags.cet.shstk = true	z.flags.cet.ibt_plt = true	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
+FeatureRow	args	args-z-words:src/feature.rs	"shstk" => Self::ShadowStack	"shstk" => Self::LandingPlt	some (2, false, true)	some (2, false, false)	CommandTables	parse_feature
+FeatureSet	args	args-z-words:src/feature.rs	z.flags.cet.shstk = true	z.flags.cet.ibt_plt = true	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
 HexNumber	args	args-words:src/number.rs	digits(hex, 16)	digits(hex, 10)	some (2, false, some 16)	some (2, false, some 10)	CommandNumbers	number_ok
-StackSize	args	args-tables:src/keyword.rs	z.flags.stack_size = Some(size);	z.max_page_size = Some(size);	some (2, false, some 16)	some (2, false, none)	CommandKeywords	set_keyword
+StackSize	args	args-z-words:src/lib.rs	z.flags.stack_size = Some(size);	z.max_page_size = Some(size);	some (2, false, some 16)	some (2, false, none)	CommandKeywords	set_keyword
 BaseAddress	args	args-words:src/number.rs	unwrap_or(text), 16)	unwrap_or(text), 10)	some (1, false, some 16)	some (1, false, some 10)	CommandNumbers	address_ok
 RequestRow	args	args-tables:src/request.rs	"--fatal-warnings" => Self::FatalWarnings(true)	"--fatal-warnings" => Self::FatalWarnings(false)	some (1, false, true)	some (1, false, false)	CommandTables	parse_request
 RequestSet	args	args-tables:src/request.rs	common.args.no_warnings = true;	common.args.no_warnings = false;	some (1, false, true)	some (1, false, false)	CommandRequests	set_request
 HintRow	args	args-tables:src/hint.rs	"--no-warn-common" => Self::WarnCommon(false)	"--no-warn-common" => Self::WarnCommon(true)	some (1, false, some false)	some (1, false, some true)	CommandTables	parse_hint
 HintSet	args	args-tables:src/hint.rs	link.z.flags.no_warn_mismatch = true	link.z.flags.no_copy_reloc = true	some (1, false, true, false)	some (1, false, false, true)	CommandRequests	set_hint
+TraceCount	args	args-tables:src/hint.rs	common.args.trace.saturating_add(1)	common.args.trace.saturating_add(2)	some (1, false, 1)	some (1, false, 2)	CommandRequests	set_hint
+ErrorSet	args	args-tables:src/request.rs	link.reports.stack_error = Some(true)	link.reports.writable_code_error = Some(true)	some (1, false, some true, none)	some (1, false, none, some true)	CommandRequests	set_request
+DataPlaced	args	args-tables:src/choice.rs	"-Tdata" => Self::Data(address(value)?)	"-Tdata" => Self::Bss(address(value)?)	some (1, false, [none, some 4096, none])	some (1, false, [none, none, some 4096])	CommandTables	parse_choice
+CompactStatic	args	args-tables:src/request.rs	if on {	if !on {	some (1, false, true)	some (1, false, false)	CommandRequests	set_request
 NumberSettled	args	args-values:src/lib.rs	state.args.defsyms.push((name, value));	state.args.defsyms.push((name, value & 1));	some [("c", 6), ("d", 7)]	some [("c", 0), ("d", 1)]	CommandSettle	stored
 ArchiveKept	args	args-tables:src/request.rs	dynamic.args.exclude_libs.push(value.into())	dynamic.exports.push(Export::Pattern(value.into()))	some (2, false, 1, 0)	some (2, false, 0, 1)	CommandRequests	set_asked
 VersionsKept	args	args-tables:src/request.rs	Export::Versions(Source {	Export::List(Source {	some (2, false, [[99]])	some (2, false, [[]])	CommandRequests	set_asked
@@ -930,6 +935,7 @@ ImportsTwice	layout-import-flags	src/lib.rs	entry.into_mut().set(bit(kind))	entr
 RankedIds	layout-import-flags	src/order.rs	.flatten().chain(tail).chain(deferred)	.flatten().chain(deferred)	some ([2, 1, 0, 3])	some ([2, 1, 3, 2])	RankedOrder	kept
 SlotKinds	layout-dyn-imports	src/lib.rs	Ok(Slot::Plt { canonical: takes_address(candidate.flags, arch) })	Ok(Slot::Plt { canonical: candidate.flags.abs_ref() })	[some 2, some 3, some 4, some 5]	[some 2, some 2, some 4, some 5]	ImportKinds	classified
 SlotTables	layout-dyn-imports	src/lib.rs	    if address {	    if !address {	some ([7, 9], [7])	some ([7, 9], [9])	ImportEntries	enter
+ImportOutcomes	layout-dyn-imports	src/lib.rs	outcome(par, &inputs, global_index)).collect();	{ let _ = global_index; outcome(par, &inputs, import_order[0]) }).collect();	some ([1, 0], [2])	some ([1, 2, 0], [])	ImportAnswers	tables
 RepeatsMixed	reloc-scan-loop	reloc-scan:src/lib.rs	    if items.len() > 8 {	    if items.len() > 10 {	some [5, 3, 4, 6]	some [5, 5, 3, 4, 3, 5, 6, 4, 3, 6]	ScanRepeats	dedup_same
 RepeatsDense	reloc-scan-loop	reloc-scan:src/got_demands.rs	*word |= mask;	*word = mask;	some (true, [5, 3, 4, 6])	some (true, [5, 3, 4, 3, 5, 6, 4, 3, 6])	DenseRepeats	classified_same
 RepeatsRelaxed	reloc-scan-loop	reloc-scan:src/lib.rs	dedup(&mut self.relaxed_imports);	self.relaxed_imports.clear();	some [7]	some []	ScanLists	deduped_same
@@ -962,3 +968,25 @@ PropertyFoldNotes	gnu-property-fold	src/lib.rs	self.bits |= bits	self.bits &= bi
 PropertyFoldFiles	gnu-property-fold	src/lib.rs	self.earlier &= self.bits	self.earlier |= self.bits	some 1	some 3	PropertyFold	shared
 PropertyFoldMissing	gnu-property-fold	src/lib.rs	if self.files == files	if self.files <= files	some 0	some 3	PropertyFold	shared
 PropertyFoldCount	gnu-property-fold	src/lib.rs	if self.file == file 	if self.file > file 	some 0	some 1	PropertyFold	shared
+TraceWidth	sframe	src/lib.rs	        1 => Some(2),	        1 => Some(4),	[some 1, some 2, some 4, none]	[some 1, some 4, some 4, none]	TraceSteps	width_ok
+TraceEnd	sframe	src/lib.rs	        if end > fres_end {	        if end > fres_end + 1 {	none	some (1, 50)	TraceTable	table_ok
+TraceGap	sframe	src/lib.rs	if !start.is_multiple_of(8) {	if !start.is_multiple_of(4) {	none	some (some 4)	TraceNext	next_ok
+TraceSite	sframe	src/lib.rs	.filter(|rela| rela.r_offset == at)	.filter(|rela| rela.r_offset >= at)	none	some 0	TraceKeep	keep_round
+TracePointers	sframe	src/lib.rs	        frame_pointer &= next.frame_pointer;	        frame_pointer |= next.frame_pointer;	some false	some true	TraceSection	section_loop
+TraceFrom	sframe	src/lib.rs	&bytes8(distance.wrapping_sub(at as u64), be)	&bytes8(distance, be)	[228, 15]	[0, 16]	TraceStore	write_start_ok
+TraceStepsFrom	sframe	src/lib.rs	.copy_from_slice(&input[fde.fres..fde.fres + fde.fre_len]);	.copy_from_slice(&input[fde.at..fde.at + fde.fre_len]);	[0, 3, 8]	[0, 0, 0]	TraceRow	write_input_ok
+TraceOwnCount	sframe	src/lib.rs	let num_fres = fde.fres.len() as u32 / 3;	let num_fres = fde.fres.len() as u32 / 2;	[2]	[3]	TraceOwn	write_synthetic2_ok
+TraceOffset	sframe	src/lib.rs	let rows = (fre_start + fre_at, fre_at as u32);	let rows = (fre_start + fre_at, fre_start as u32);	[0]	[48]	TraceLoop	written_round
+TraceTotal	sframe	src/lib.rs	(16, fre_bytes)	(16, fre_bytes + 1)	[6]	[7]	TraceHead	header_ok
+TraceSorted	sframe	src/lib.rs	table[3] |= F_FDE_SORTED;	table[3] &= F_FDE_SORTED;	[3]	[1]	TraceJoined	written_ok
+TraceStart	sframe	src/lib.rs	starts.push((value.wrapping_add_signed(fde.addend), starts.len()));	starts.push((value.wrapping_add_signed(fde.addend + 1), starts.len()));	some [4100]	some [4101]	TraceStarts	functions_loop
+TraceBoth	sframe	src/lib.rs	plan.fdes.extend_from_slice(&input.fdes);	plan.fdes.extend_from_slice(&[]);	some 2	some 1	TraceJoin	join_loop_ok
+GotWordsThread	got-types	src/words.rs	Variable::Own(address) if self.shared => Word::Loaded(Base::Thread, address.wrapping_sub(self.start))	Variable::Own(address) if self.shared => Word::Loaded(Base::Thread, address.wrapping_sub(self.thread))	[18, 16]	[18, 18446744073709551504]	GotEntries	thread_offset
+GotWordsStored	got-types	src/words.rs	Word::Stored(address.wrapping_sub(self.thread))	Word::Stored(address.wrapping_sub(self.start))	[16]	[144]	GotEntries	thread_offset
+GotWordsIndex	got-types	src/words.rs	else { Word::Stored(1) }	else { Word::Stored(0) }	[[1], [16]]	[[0], [16]]	GotEntries	number
+GotWordsBound	got-types	src/words.rs	Word::Loaded(Base::Module, 0), Word::Loaded(Base::Block, 0)	Word::Loaded(Base::Block, 0), Word::Loaded(Base::Module, 0)	[[16, 0], [17, 0]]	[[17, 0], [16, 0]]	GotEntries	index
+GotWordsDescriptor	got-types	src/words.rs	Variable::Own(address) => address.wrapping_sub(self.start)	Variable::Own(address) => address.wrapping_sub(self.thread)	16	18446744073709551504	GotEntries	descriptor
+GotRecordPacked	output-dyn-records	src/got.rs	if packed {	if !packed {	some 0	some 4096	GotRecords	recorded
+GotRecordImport	output-dyn-records	src/got.rs	self.imports.contains(&global) ||	self.imports.contains(&global) &&	some 0	some 4096	GotRecords	recorded
+GotRecordFixed	output-dyn-records	src/got.rs	bald_reloc_scan::GF_BASE_REL == 0	bald_reloc_scan::GF_BASE_REL != 0	some 0	some 4096	GotRecords	recorded
+GotRecordAddend	output-dyn-records	src/got.rs	value.wrapping_add(addend as u64)	value.wrapping_sub(addend as u64)	some 4104	some 4088	GotRecords	recorded

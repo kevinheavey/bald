@@ -3,9 +3,10 @@ import ShortDynamicProofs
 import ShortReadProofs
 import ShortHashProofs
 import ShortLateProofs
-import ShortVersionProofs
+import ShortScriptProofs
+import ShortMarksProofs
 import ShortDecodeProofs
-import ShortVerdictProofs
+import ShortAgreeProofs
 import Lean.Elab.Command
 
 /-! No theorem about the short description depends on an axiom besides Lean's own three. -/

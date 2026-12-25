@@ -105,13 +105,14 @@ private theorem _root_.SystemLink.Choosing.Pairs.at_ {α β : Type} {r : α → 
     · obtain ⟨i,b,x,y⟩ := ih mem; exact ⟨i+1,b,by simpa using x,y⟩
 
 /-- A name with only tentative definitions has storage of the greatest size and
-alignment that they ask for, if no library changes it, unless the layout or an option gives it a value. It
+alignment that they ask for, if no library changes it, unless the layout or an option gives it a value. (A name
+like `__start_x` can stand for the limits of sections that went away.) It
 is in the file exactly if collection keeps it. Its bytes are zero when the
 program starts, at any load address and whichever functions are bound. -/
 theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.Read b) (usual : v.Usual) :
     ∃ files c es kept pinned, Searched o inputs files ∧ (request o).Chooses files c es ∧
       ∀ (k : Nat) (g : Global) (n a : Nat), x.plan.link.source.globals[k]? = some g → (c.owner g.name).1 = .common n a →
-        (∀ moves, g.owner ≠ .layout moves) → g.name ∉ o.definitions.map (·.name) →
+        (∀ moves, g.owner ≠ .layout moves) → (g.owner = .undefined → Live.Graph.bounds g.name = none) → g.name ∉ o.definitions.map (·.name) →
         ((∀ e ∈ definitions (request o).base es g.name, e.2.claim ≠ .regular false ∧ e.2.claim ≠ .assigned) ∧
           (Quiet (definitions (request o).base es g.name) →
             Greatest (sizes (definitions (request o).base es g.name)) n ∧ Greatest (aligns (definitions (request o).base es g.name)) a)) ∧
@@ -121,7 +122,7 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
   obtain ⟨fate,index,last,_,stays,one,trimmed,_,_,link,_⟩ := prepare_steps ok
   obtain ⟨files,c,es,_,searched,chosen,_,_,names⟩ := settleNames_exact one
   obtain ⟨kept,pinned,out,pairs,sel,_⟩ := prepare_sections ok
-  refine ⟨files,c,es,kept,pinned,searched,chosen,fun k g n a hg own free none_ => ?_⟩
+  refine ⟨files,c,es,kept,pinned,searched,chosen,fun k g n a hg own free there none_ => ?_⟩
   have own' : c.owner g.name = (.common n a,(c.owner g.name).2) := Prod.ext own rfl
   refine ⟨chosen.history.common_exact chosen.sorted own',?_⟩
   rw [link] at hg
@@ -130,7 +131,7 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
   have before := (names k p hp).owner
   rw [name] at before
   -- No library had it, so it is as it was.
-  have same : g.owner = p.owner := moved.elim id fun ⟨l,s,shared,_⟩ => by
+  have same : g.owner = p.owner := moved.elim id fun h => h.elim (fun ⟨_,_,un,limit⟩ => by rw [name,there un] at limit; cases limit) fun ⟨l,s,shared,_⟩ => by
     rcases before with ⟨e,_⟩ | ⟨_,_,_,_,_,e,_⟩ | ⟨m,e⟩ | e
     · have := congrArg Prod.fst e
       rw [own,shared] at this; cases this
@@ -157,7 +158,7 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
     have cand : Live.candidate x.plan.link.source f i = true := by
       unfold Live.candidate
       rw [show x.plan.link.source.files[f]!.sections[i]! = _ from data]
-      simp [stay,Contribution.alloc,Live.consumed]
+      simp [stay,Contribution.alloc,Live.consumed,Traces.named]
     have there : Live.Ordinary x.plan.link.source f i := ⟨Live.candidate_place cand,cand,by rw [data]; rfl⟩
     have mem := (sel.sections f i there).mpr needed
     obtain ⟨j,b',hb,fit⟩ := pairs.at_ (List.mem_map_of_mem (f := (·.2)) mem)

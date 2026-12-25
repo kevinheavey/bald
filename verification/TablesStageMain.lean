@@ -12,8 +12,8 @@ namespace SystemLink.Meaning
 open LinkReference LinkReference.Command Stages
 
 /-- The conditions of `Means` about the dynamic tables. -/
-def ofTables (c : Case) : List (String × Bool) := [("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners),
-  ("exports",c.exports),("dynamic symbols",c.requests),("copied variables",c.aliases),("hash tables",c.hashed)]
+def ofTables (c : Case) : List (String × Bool) := [("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners && c.understood),
+  ("exports",c.exports),("dynamic symbols",c.requests && c.versioned),("copied variables",c.aliases),("hash tables",c.hashed)]
 
 def failed (parts : List (String × Bool)) : List String := (parts.filter (!·.2)).map (·.1)
 
@@ -38,6 +38,8 @@ def gaps (c : Case) (r : Rows) : List String :=
   let known := r.offers ++ r.copies ++ r.requests
   (if r.offers.length != (exported c.options c.link).length then ["an exported name without a symbol"] else []) ++
   (failed c.wanted.1.limits).map ("limits: " ++ ·) ++
+  (((c.wanted.1.copies.filterMap (·.version) ++ c.wanted.1.requests.filterMap (·.version)).filter fun v => !c.link.source.libraries.any fun l =>
+    letters l.soname == v.1 && l.versions.any (letters · == v.2)).take 3).map (fun v => s!"no library defines version {ofLetters v.2}") ++
   ((c.view.entries.filter fun e => e.row != 0 && !known.contains e.row).take 3).map fun e => s!"unexplained symbol {e.row}"
 
 def show_ (xs : List String) : String := if xs.isEmpty then "accepts" else ", ".intercalate xs

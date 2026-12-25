@@ -731,8 +731,8 @@ modules = { Straight = [], DecodedRows = ["keep_exact", "collect_exact", "fill_e
 
 [args]
 seconds = 5450
-roots = ["bald_args_tables::settle::settle", "bald_args_plain::words::start", "bald_args_plain::words::read", "bald_args_plain::step", "bald_args_state::_::push_file", "bald_args_build_elf::build_elf_args", "bald_args_elf::_::checks_object_undefined", "bald_args_elf::_::checks_shlib_undefined", "bald_args_output_mode::static_output", "{impl core::default::Default for bald_args_state::ParseState}::default", "{impl core::default::Default for bald_args_state::InputState}::default", "{impl core::default::Default for bald_args_state::CommonState}::default", "{impl core::default::Default for bald_args_state::ElfLayoutState}::default", "{impl core::default::Default for bald_args_state::ElfLinkState}::default", "{impl core::default::Default for bald_args_state::ElfDynamicState}::default", "{impl core::default::Default for bald_args_state::DiagnosticsState}::default", "{impl core::default::Default for bald_args_state::ScriptState}::default", "{impl core::default::Default for bald_args_state::OptimizationState}::default", "{impl core::default::Default for bald_args_macho::MachoArgs}::default", "bald_args_output_mode::_::resolve", "bald_args_output_mode::_::shared", "bald_args_z_switches::_::parse", "bald_args_z_switches::_::set"]
-include = ["bald_args_plain::link_mode", "bald_args_plain::words", "bald_args_plain::letters", "bald_args_words", "bald_args_plain::_", "bald_args_tables", "bald_args_exports::Export", "bald_args_exports::Reports", "bald_args_exports::_::default", "bald_args_exports::Source", "bald_args_exports::Definition", "bald_args_targets::TargetOption", "bald_args_targets::_::eq", "bald_args_z_loader::stack_permission", "bald_args_z_loader::flag", "bald_elf_types::DF_ORIGIN", "bald_elf_types::DF_1_GROUP", "bald_elf_types::DF_1_NODUMP", "bald_elf_types::DF_1_NODEFLIB", "bald_elf_types::DF_1_INTERPOSE", "bald_elf_types::DF_1_ORIGIN", "bald_elf_types::DF_1_NOOPEN", "bald_elf_types::DF_1_INITFIRST", "bald_elf_types::DF_1_LOADFLTR", "bald_elf_types::DF_1_NODELETE", "bald_elf_types::DF_1_GLOBAL", "bald_args_macho::_::uses_macho_options", "bald_args_brackets::_", "bald_args_state::_", "bald_args_common::_", "bald_args_output_mode::_", "bald_args_spelling::link_mode", "bald_args_values::magic_mode", "bald_args_values::store_number", "bald_args_values::retain_mode", "bald_args_values::unresolved", "bald_args_values::hash_style", "bald_args_values::orphans", "bald_args_elf::_", "bald_args_threads::_", "bald_script_name::_", "bald_native_argv::Parse", "bald_native_argv::_::active", "bald_native_argv::_::output", "bald_native_argv::_::operand", "bald_native_argv::_::word_bytes", "bald_native_argv::FILE", "bald_native_argv::OPTION_WORD", "bald_args_build_elf::_", "bald_args_unresolved::_", "bald_args_elf_formats::_", "bald_version_script::DynamicList", "bald_version_script::_::set_explicit_input", "bald_native_argv::_::default", "bald_args_gnu_defaults::_::default", "bald_args_build_id::styled", "bald_args_build_id::_::default", "bald_args_build_id::_::apply", "bald_args_z_switches::_", "bald_layout_control::InvalidSectionAddress", "bald_layout_control::_::default", "bald_args_macho::option_policy::BalancedOrder", "bald_args_macho::option_policy::NegatableRefusals", "bald_args_macho::option_policy::_::default", "bald_args_macho::_::default", "bald_script_text::_", "bald_script_types::_", "bald_aarch64_errata_types::_::default", "bald_call_graph_types::_::default", "bald_balanced_order_types::_::default"]
+roots = ["bald_args_plain::settle::settle", "bald_args_plain::words::start", "bald_args_plain::words::read", "bald_args_plain::step", "bald_args_state::_::push_file", "bald_args_build_elf::build_elf_args", "bald_args_elf::_::checks_object_undefined", "bald_args_elf::_::checks_shlib_undefined", "bald_args_output_mode::static_output", "{impl core::default::Default for bald_args_state::ParseState}::default", "{impl core::default::Default for bald_args_state::InputState}::default", "{impl core::default::Default for bald_args_state::CommonState}::default", "{impl core::default::Default for bald_args_state::ElfLayoutState}::default", "{impl core::default::Default for bald_args_state::ElfLinkState}::default", "{impl core::default::Default for bald_args_state::ElfDynamicState}::default", "{impl core::default::Default for bald_args_state::DiagnosticsState}::default", "{impl core::default::Default for bald_args_state::ScriptState}::default", "{impl core::default::Default for bald_args_state::OptimizationState}::default", "{impl core::default::Default for bald_args_macho::MachoArgs}::default", "bald_args_output_mode::_::resolve", "bald_args_output_mode::_::shared", "bald_args_z_switches::_::parse", "bald_args_z_switches::_::set"]
+include = ["bald_args_plain::settle", "bald_args_plain::link_mode", "bald_args_plain::words", "bald_args_plain::letters", "bald_args_words", "bald_args_plain::_", "bald_args_tables", "bald_args_z_words", "bald_args_exports::Export", "bald_args_exports::Reports", "bald_args_exports::_::default", "bald_args_exports::Source", "bald_args_exports::Definition", "bald_args_targets::TargetOption", "bald_args_targets::_::eq", "bald_args_z_loader::stack_permission", "bald_args_z_loader::flag", "bald_elf_types::DF_ORIGIN", "bald_elf_types::DF_1_GROUP", "bald_elf_types::DF_1_NODUMP", "bald_elf_types::DF_1_NODEFLIB", "bald_elf_types::DF_1_INTERPOSE", "bald_elf_types::DF_1_ORIGIN", "bald_elf_types::DF_1_NOOPEN", "bald_elf_types::DF_1_INITFIRST", "bald_elf_types::DF_1_LOADFLTR", "bald_elf_types::DF_1_NODELETE", "bald_elf_types::DF_1_GLOBAL", "bald_args_macho::_::uses_macho_options", "bald_args_brackets::_", "bald_args_state::_", "bald_args_common::_", "bald_args_output_mode::_", "bald_args_spelling::link_mode", "bald_args_values::magic_mode", "bald_args_values::store_number", "bald_args_values::retain_mode", "bald_args_values::unresolved", "bald_args_values::hash_style", "bald_args_values::orphans", "bald_args_elf::_", "bald_args_threads::_", "bald_script_name::_", "bald_native_argv::Parse", "bald_native_argv::_::active", "bald_native_argv::_::output", "bald_native_argv::_::operand", "bald_native_argv::_::word_bytes", "bald_native_argv::FILE", "bald_native_argv::OPTION_WORD", "bald_args_build_elf::_", "bald_args_unresolved::_", "bald_args_elf_formats::_", "bald_version_script::DynamicList", "bald_version_script::_::set_explicit_input", "bald_native_argv::_::default", "bald_args_gnu_defaults::_::default", "bald_args_build_id::styled", "bald_args_build_id::_::default", "bald_args_build_id::_::apply", "bald_args_z_switches::_", "bald_layout_control::InvalidSectionAddress", "bald_layout_control::_::default", "bald_args_macho::option_policy::BalancedOrder", "bald_args_macho::option_policy::NegatableRefusals", "bald_args_macho::option_policy::_::default", "bald_args_macho::_::default", "bald_script_text::_", "bald_script_types::_", "bald_aarch64_errata_types::_::default", "bald_call_graph_types::_::default", "bald_balanced_order_types::_::default"]
 opaque = ["bald_args_state::FileRemap", "bald_args_pe::PeArgs", "bald_args_pe::entry::Request"]
 # State of other options, which these functions only carry along.
 types = ["bald_args_last_wins.Deferred", "bald_args_pe.PeArgs", "bald_args_pe.entry.Request", "bald_call_graph_types.SymbolName", "bald_script_sections.Sections", "bald_args_state.FileRemap", "bald_version_script.CheckedText", "bald_script_decls.MemoryAttributes", "bald_script_expr.AssignId", "bald_version_script.VersionScript", "bald_version_wildcards.any.AnyPattern", "bald_symbol_list.SymbolList", "getrandom.error.Error", "bald_symbol_pattern.bytes.BytePattern"]
@@ -875,6 +875,15 @@ modules = { Straight = [], LoopRounds = [], ParLaws = [], LoaderNames = ["grown_
 "core.option.Option.Insts.CoreCmpOrd.cmp" = "fun a b => match a, b with | none, none => ok .eq | none, some _ => ok .lt | some _, none => ok .gt | some a, some b => cmpOrdInst.cmp a b"
 "rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+
+[sframe]
+roots = ["crate::parse", "crate::join", "crate::starts", "crate::write_sorted"]
+include = ["bald_input_types::_", "bald_layout_placement::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_reloc_records::_", "bald_layout_merge_types::_"]
+arbitrary = true
+parallel = true
+opaque = ["bald_input_types::_::section_bytes", "bald_input_types::_::relas_for"]
+cases = "TraceTableCases"
+modules = { Straight = [], LoopRounds = [], StubBytes = [], LinkBytes = [], LeFields = [], LinkFields = [], IteratorStream = [], TraceRead = [], TraceSteps = ["width_ok", "rows_end_ok"], TraceTable = ["table_ok"], TraceKeep = ["keep_round", "keep_ok"], TraceNext = ["next_ok"], TraceSection = ["section_loop", "tables_ok"], TraceStore = ["write_start_ok"], TraceRow = ["write_input_ok"], TraceMove = [], TraceWrite = [], TraceOwn = ["write_synthetic2_ok", "write_synthetic3_ok"], TraceLoop = ["written_round", "written_loop"], TraceHead = ["header_ok"], TraceJoined = ["written_ok"], TraceStarts = ["functions_loop", "starts_ok"], TraceJoin = ["join_loop_ok", "join_ok"], TraceStage = ["took_ok", "rows_ok"], TraceWhole = ["starts_are", "traceable", "delivers"], TraceTableCases = [], TraceRun = [], TraceRuns = ["tables_runs", "join_runs", "starts_runs", "write_runs"], TraceWitness = ["example_delivers"] }
 
 [layout-bin-sframe]
 roots = ["crate::retire"]
@@ -1532,7 +1541,7 @@ types = [
 ]
 functions = ["got.add_site"]
 cases = "GotTableCases"
-modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], MapLooks = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], ParseRun = [], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "one_address_holds", "retained"], IfuncPlaces = ["shared"], ParseLoops = [], IfuncOrigins = ["definition_ok", "place_ok", "one_function"], OriginWitness = ["one_function_holds"] }
+modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], MapLooks = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], ParseRun = [], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "one_address_holds", "retained"], IfuncPlaces = ["shared"], ParseLoops = [], IfuncOrigins = ["definition_ok", "place_ok", "one_function"], OriginWitness = ["one_function_holds"], MergeWitness = ["merged_holds"] }
 
 [layout-ifunc-aliases.models]
 "bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
@@ -1583,7 +1592,7 @@ types = [
 ]
 functions = ["bald_layout_dyn_copies.copied_object", "bald_resolve_types.Resolution.lookup"]
 cases = "GotSizesCases"
-modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], PayloadSections = ["payload"], GotSizes = ["got_section", "ifunc_sections", "thread_records"], PltSizes = ["plt_sections"], MapLooks = [], CopyRooms = ["assigned", "aliased", "finished", "placed", "one_record"], CopyPlaces = ["rooms"], LayoutSeats = ["Makes.seats", "got", "plt", "ifuncs", "copies"], DynTables = ["symbol_tables", "version_tables", "relative_table", "relocation_tables", "interpreter", "dynamic"], LoopRounds = [], LayoutWitness = ["got_holds", "ifunc_holds", "plt_holds", "rooms_hold", "record_holds"] }
+modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], PayloadSections = ["payload"], GotSizes = ["got_section", "ifunc_sections", "thread_records"], PltSizes = ["plt_sections"], MapLooks = [], CopyRooms = ["assigned", "aliased", "finished", "placed", "one_record"], CopyPlaces = ["rooms"], LayoutSeats = ["Makes.seats", "got", "plt", "ifuncs", "copies"], DynTables = ["symbol_tables", "version_tables", "relative_table", "relocation_tables", "interpreter", "dynamic"], LoopRounds = [], LayoutWitness = ["threads_hold", "got_holds", "ifunc_holds", "plt_holds", "rooms_hold", "record_holds"] }
 
 [layout-dyn.models]
 "equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
@@ -1652,8 +1661,9 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], ImportLists = ["list
 # How each import is reached: a word in the GOT, a PLT entry, a copy, or only the loader.
 [layout-dyn-imports]
 labels = true
-roots = ["crate::outcome", "crate::assemble"]
-include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_dyn_select::_", "bald_layout_dyn_strings::base::dynamic_metadata", "bald_dso_definitions::DsoSym", "bald_dynamic::SharedObject", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type"]
+parallel = true
+roots = ["crate::outcome", "crate::assemble", "crate::classify"]
+include = ["bald_par::ParIteratorExt::map_par", "bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_dyn_select::_", "bald_layout_dyn_strings::base::dynamic_metadata", "bald_dso_definitions::DsoSym", "bald_dynamic::SharedObject", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type"]
 opaque = ["bald_layout_types::_::from_indices", "bald_layout_types::_::default", "crate::protected_symbol", "crate::refuse_protected_text_word", "crate::referenced"]
 types = [
     "bald_args_diagnostics.Diagnostics",
@@ -1674,9 +1684,9 @@ types = [
     "bald_section_class.features.SectionFeatures",
     "bald_resolve_names.KeyedNames",
     "bald_resolve_names.ShardEntry",
-    "bald_par.Par",
 ]
 functions = [
+    "bald_dso_aliases.StrongAliases.Insts.CoreDefaultDefault.default",
     "bald_dynamic.SharedObject.definition",
     "bald_layout_types.GlobalSet.Insts.CoreDefaultDefault.default",
     "bald_layout_types.GlobalSet.from_indices",
@@ -1686,7 +1696,7 @@ functions = [
     "referenced",
 ]
 cases = "ImportEntriesCases"
-modules = { Straight = [], AllPaths = [], LoopRounds = [], ImportKinds = ["classified", "answered"], ImportEntries = ["enter", "assembled", "one_address"], ImportWitness = ["assembled_holds"] }
+modules = { Straight = [], AllPaths = [], LoopRounds = [], ImportKinds = ["classified", "answered"], ImportEntries = ["enter", "assembled", "one_address"], ImportWitness = ["assembled_holds"], ImportAnswers = ["tables"], AnswersWitness = ["tables_hold"] }
 
 [layout-dyn-imports.models]
 # The bytes of a name.
@@ -2249,12 +2259,25 @@ modules = { Straight = [], FrameRoom = ["table_size_exact", "settle_exact"] }
 [x86-retpoline]
 roots = ["crate::x86_64_iplt_jump", "crate::plt::write"]
 cases = "IpltJumpCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], IpltJump = ["jump_exact", "jumps", "entered"], LoopRounds = [], PltWriter = ["entry_exact", "lazy_exact", "stores_slice", "round", "written", "present", "called_exact", "waits", "witness", "contract", "contract_starts"], FileRows = ["tables", "last", "calls_slot", "calls_resolver"], PltCalls = ["calls", "delivers", "stub"], PltCallsWitness = ["example_calls"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], IpltJump = ["jump_exact", "jumps", "entered"], LoopRounds = [], PltWriter = ["entry_exact", "lazy_exact", "stores_slice", "round", "written", "present", "called_exact", "waits", "witness", "contract", "contract_starts"], FileRows = ["tables", "last", "calls_slot", "calls_resolver"], PltCalls = ["calls", "delivers", "stub"], PltCallsWitness = ["example_calls"], GotWords = ["listed", "unlisted", "address_found", "address_moved", "packed_site", "address_stored", "address_absolute", "address_missing", "thread_found", "thread_own", "thread_stored", "general_found", "self_exact", "general_own", "module_own", "descriptor_found", "descriptor_own"], ContentsExample = ["word", "section_", "loader", "all_conditions", "example_file"] }
+
+[got-types]
+roots = ["crate::words::_::thread_offset", "crate::words::_::index", "crate::words::_::number", "crate::words::_::descriptor"]
+cases = "GotWordsCases"
+modules = { Straight = [], FileRows = [], GotWords = ["listed", "unlisted", "address_found", "address_moved", "packed_site", "address_stored", "address_absolute", "address_missing", "thread_found", "thread_own", "thread_stored", "general_found", "self_exact", "general_own", "module_own", "descriptor_found", "descriptor_own"], GotEntries = ["thread_offset", "number", "index", "own_index", "descriptor"] }
 
 [gnu-property-fold]
 roots = ["crate::_::new", "crate::_::add", "crate::_::finish"]
 cases = "PropertyFoldCases"
 modules = { Straight = [], PropertyFold = ["shared", "claimed", "example_shared"] }
+
+[output-dyn-records]
+roots = ["crate::got::_::recorded"]
+include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::entry_target", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc::ifunc_got_resolver"]
+opaque = ["bald_resolve_types::Resolution"]
+arbitrary = true
+cases = "GotRecordsCases"
+modules = { Straight = [], FileRows = [], GotWords = [], GotRecords = ["recorded", "other", "moved"] }
 
 [output-plt]
 roots = ["crate::reach::disp32"]

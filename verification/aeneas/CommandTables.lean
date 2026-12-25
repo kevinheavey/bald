@@ -8,7 +8,7 @@ open bald_args_tables.settings (Setting)
 open bald_args_tables.named (Named)
 open bald_args_tables (choice.folding choice.compression)
 open bald_args_tables.choice (Choice)
-open bald_args_tables.feature (Feature)
+open bald_args_z_words.feature (Feature)
 open bald_args_tables.request (Request)
 open bald_args_tables.hint (Hint)
 namespace CommandTables
@@ -38,7 +38,7 @@ theorem parse_setting (a : Str) : Setting.parse a = ok (pick settings a) := by
     settings,pick,decide_eq_true_eq,toStr_str]
   simp only [apply_ite ok]
 
-/-- The options of `Hint::parse`. The reference ignores them. -/
+/-- The options of `Hint::parse`. The reference ignores them, except those that `CommandRequests.hinted` lists. -/
 def hints : List (String × Hint) :=
   [("-Qy",.Nothing),("-flto",.Nothing),("--no-android-memtag-note",.Nothing),
    ("--accept-unknown-input-arch",.Nothing),("--no-accept-unknown-input-arch",.Nothing),
@@ -73,14 +73,15 @@ def hints : List (String × Hint) :=
    ("--no-warn-rwx-segments",.WarnWritableCode false),("--no-error-rwx-segments",.WritableCodeIsNoError),
    ("--gdb-index",.IndexForGdb true),("--no-gdb-index",.IndexForGdb false),("--debug-names",.IndexNames true),
    ("--no-debug-names",.IndexNames false),("--no-warn-search-mismatch",.HideSkippedLibraries),
-   ("--no-cref",.NoCrossReference),("--warn-textrel",.WarnTextRelocations true true),
+   ("--cref",.CrossReference true),("--no-cref",.CrossReference false),("--warn-textrel",.WarnTextRelocations true true),
    ("--warn-shared-textrel",.WarnTextRelocations true false),("--no-warn-textrel",.WarnTextRelocations false false),
    ("--no-warn-shared-textrel",.WarnTextRelocations false false),("--warn-backrefs",.WarnBackwardReferences true),
-   ("--no-warn-backrefs",.WarnBackwardReferences false),("--no-demangle",.MangledNames),
+   ("--no-warn-backrefs",.WarnBackwardReferences false),("--demangle",.MangledNames false),("--no-demangle",.MangledNames true),
    ("--traditional-format",.TraditionalFormat),("--warn-section-align",.WarnSectionAlign),
    ("--verbose-bp-section-orderer",.VerboseOrder),("--no-bp-compression-sort-startup-functions",.PlainStartup),
    ("--no-threads",.OneThread),("--no-color-diagnostics",.PlainMessages),("--force-exe-suffix",.ExeSuffix),
-   ("-v",.ShowVersion),("--stats",.Statistics),("--sort-common",.LargeCommonsFirst),("--sort_common",.LargeCommonsFirst),
+   ("-g",.Nothing),("-v",.ShowVersion),("--stats",.Statistics),("-t",.ListInputs),("--trace",.ListInputs),
+   ("--print-gc-sections",.ListCollected),("--print-memory-usage",.ListMemory),("--sort-common",.LargeCommonsFirst),("--sort_common",.LargeCommonsFirst),
    ("--incremental",.Incremental true),("--no-incremental",.Incremental false)]
 
 set_option maxHeartbeats 1000000 in
@@ -94,7 +95,10 @@ theorem parse_hint (a : Str) : Hint.parse a = ok (pick hints a) := by
 def demands : List (String × Request) :=
   [("-w",.Quiet),("--no-warnings",.Quiet),("--fatal-warnings",.FatalWarnings true),("--no-fatal-warnings",.FatalWarnings false),
    ("--dynamic-list-data",.ListData),("--dynamic-list-cpp-new",.ListCppNew),("--dynamic-list-cpp-typeinfo",.ListCppTypeinfo),
-   ("--gc-keep-exported",.KeepExported),("--no-nmagic",.WholePages true),("--no-omagic",.WholePages false),("--package-metadata",.NoPackage)]
+   ("--gc-keep-exported",.KeepExported),("-n",.Pages false true),("--nmagic",.Pages false true),("-N",.Pages true true),
+   ("--omagic",.Pages true true),("--no-nmagic",.Pages false false),("--no-omagic",.Pages true false),("--package-metadata",.NoPackage),
+   ("--error-execstack",.StackIsError),("--error-rwx-segments",.WritableCodeIsError),
+   ("--copy-dt-needed-entries",.AllLibraries),("--add-needed",.AllLibraries)]
 
 /-- The options of `Request::parse`. -/
 def requests : List (String × Request) := demands ++ hints.map fun r => (r.1,.Hint r.2)
@@ -135,7 +139,7 @@ theorem parse_request (a : Str) : Request.parse a = ok (pick requests a) := by
 /-- The options of `request::valued`. -/
 def askers : List String :=
   ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol","--exclude-libs",
-   "--format","--oformat","--defsym"]
+   "--format","--oformat","--defsym","--gpsize","--max-cache-size","--hash-size","--flto-partition"]
 
 /-- The options of `Named::parse`. -/
 def names : List (String × Named) :=
@@ -146,7 +150,7 @@ def names : List (String × Named) :=
    ("--ignore-unresolved-symbol",.Overlooked),("--require-defined",.Required),("--keep-unique",.Unfolded),
    ("--wrap",.Wrapped),("-soname",.SharedName),("--soname",.SharedName),("-h",.SharedName),
    ("--dependency-file",.Dependencies),("-Map",.Map),("--Map",.Map),
-   ("-A",.Architecture),("--architecture",.Architecture)]
+   ("-y",.Traced),("--trace-symbol",.Traced),("-A",.Architecture),("--architecture",.Architecture)]
 
 theorem parse_named (a : Str) : Named.parse a = ok (pick names a) := by
   simp only [Named.parse,core.str.traits.PartialEqStr.eq,bind_ok,
@@ -184,10 +188,13 @@ def joining : List String :=
   ["--output","--library","--library-path","--entry","--dynamic-linker","-dynamic-linker","--undefined","--rpath","-rpath",
    "--rpath-link","-rpath-link","--init","-init","--fini","-fini","--audit","--depaudit",
    "--filter","--auxiliary","--sysroot","--ignore-unresolved-symbol","--require-defined",
-   "--keep-unique","--wrap","--soname","-soname","--dependency-file","--architecture","-Map","--Map"]
+   "--keep-unique","--wrap","--soname","-soname","--dependency-file","--trace-symbol","--architecture","-Map","--Map"]
 
 /-- The letters of `step` that can have their value in the same word. -/
-def letters : List String := ["-L","-l","-e","-u"]
+def letters : List String := ["-L","-l","-e","-u","-y","-P"]
+
+/-- All letters that can, with those that stand for a long name. -/
+def glueing : List String := letters ++ ["-z","-F","-R"]
 
 def attached : List String := joining ++ letters
 
@@ -198,11 +205,11 @@ theorem attached_eq (a : Str) : bald_args_plain.words.attached a = ok (pick (att
 
 /-- The long names that `double` finds behind one dash, for each of its tables. -/
 def firstSingles : List String :=
-  ["accept-unknown-input-arch","allow-multiple-definition","allow-shlib-undefined","as-needed","build-id",
-   "check-sections","check-uleb128","ctf-variables","ctors-in-init-array","debug-names","detach",
+  ["accept-unknown-input-arch","add-needed","allow-multiple-definition","allow-shlib-undefined","as-needed","build-id",
+   "check-sections","check-uleb128","copy-dt-needed-entries","cref","ctf-variables","ctors-in-init-array","debug-names","detach",
    "disable-linker-version","disable-multiple-abs-defs","disable-new-dtags","discard-none","dynamic-list-cpp-new",
    "dynamic-list-cpp-typeinfo","dynamic-list-data","eh-frame-hdr","emit-relocs","enable-new-dtags","end-group",
-   "end-lib","error-unresolved-symbols","fat-lto-objects","fatal-warnings","force-exe-suffix","fork","fortran-common","gc-keep-exported","gc-sections",
+   "end-lib","error-execstack","error-rwx-segments","error-unresolved-symbols","fat-lto-objects","fatal-warnings","force-exe-suffix","fork","fortran-common","gc-keep-exported","gc-sections",
    "gdb-index","gnu-unique","ignore-data-address-equality","ignore-function-address-equality","keep-files-mapped",
    "keep-memory","mmap-output-file"]
 
@@ -221,9 +228,10 @@ def negativeSingles : List String :=
    "no-warn-symbol-ordering","no-warnings","no-wchar-size-warning","no-whole-archive","no-xosegment"]
 
 def lastSingles : List String :=
-  ["package-metadata","pic-executable","pop-state","posix-fallocate","preread-archive-symbols","print-icf-sections","print-map",
+  ["package-metadata","pic-executable","pop-state","posix-fallocate","preread-archive-symbols","print-gc-sections","print-icf-sections","print-map",
+   "print-memory-usage",
    "push-state","quick-exit","reduce-memory-overheads","relax","relocatable","rosegment","secure-plt","sort-common","start-group",
-   "start-lib","strip-all","strip-debug","strip-discarded","strip-lto-sections","text-reorder","verbose",
+   "start-lib","strip-all","strip-debug","strip-discarded","strip-lto-sections","text-reorder","trace","verbose",
    "vs-diagnostics","warn-alternate-em","warn-common","warn-constructors","warn-drop-version","warn-execstack",
    "warn-execstack-objects","warn-ifunc-textrel","warn-multiple-gp","warn-once","warn-rwx-segments",
    "warn-search-mismatch","warn-symbol-ordering","warn-unresolved-symbols","whole-archive","xosegment"]
@@ -231,7 +239,7 @@ def lastSingles : List String :=
 def valuedSingles : List String :=
   ["audit","auxiliary","compress-debug-sections","defsym","depaudit","dependency-file","dynamic-list","entry",
    "exclude-libs","filter","hash-style","ignore-unresolved-symbol","image-base","keep-unique","orphan-handling",
-   "pack-dyn-relocs","require-defined","sysroot","undefined","unresolved-symbols","version-script","wrap"]
+   "pack-dyn-relocs","require-defined","sysroot","trace-symbol","undefined","unresolved-symbols","version-script","wrap"]
 
 def singles : List String := firstSingles ++ negativeSingles ++ lastSingles ++ valuedSingles
 
@@ -239,7 +247,7 @@ def singles : List String := firstSingles ++ negativeSingles ++ lastSingles ++ v
 def twice (names : List String) : List (String × String) := names.map fun n => ("-" ++ n,"--" ++ n)
 
 /-- Letters that are short for a long name. -/
-def aliases : List (String × String) := [("-b","--format"),("-F","--filter")]
+def aliases : List (String × String) := [("-b","--format"),("-F","--filter"),("-G","--gpsize")]
 
 /-- Other names for options that the tables have. -/
 def dashes : List (String × String) := twice (firstSingles ++ negativeSingles ++ lastSingles) ++ (aliases ++ twice valuedSingles)
@@ -309,6 +317,8 @@ def choices : List (String × List (String × Choice)) :=
    ("--compress-debug-sections",[("none",.Compression .None),("zlib",.Compression .Zlib),
      ("zlib-gabi",.Compression .Zlib),("zstd",.Compression .Zstd)]),
    ("--pack-dyn-relocs",[("none",.Packing false),("relr",.Packing true)]),
+   ("--demangle",[("none",.Mangled true),("auto",.Mangled false),("gnu-v3",.Mangled false),("java",.Mangled false),("gnat",.Mangled false),
+     ("dlang",.Mangled false),("rust",.Mangled false)]),
    ("--sort-common",[("descending",.Commons .Descending),("ascending",.Commons .Ascending)]),
    -- Every text is a value of this one.
    ("--package-metadata",[])]
@@ -325,33 +335,48 @@ theorem of_choice {w x : String} {c} (h : choice w x = some c) :
     exact ⟨other,Option.bind_eq_some_iff.mp h⟩
 
 /-- The options of `Choice::parse` that take an address. -/
-def bases : List String := ["--image-base","-Ttext-segment"]
+def bases : List String := ["--image-base","-Ttext-segment","-Ttext","-Tdata","-Tbss"]
 
-theorem parse_choice (a x : Str) : Choice.parse a x = if a = str "--image-base" ∨ a = str "-Ttext-segment" then do
+/-- What such an option asks for. -/
+def placing (a : Str) : Option (Std.U64 → Choice) :=
+  if a = str "--image-base" ∨ a = str "-Ttext-segment" then some .Base else if a = str "-Ttext" then some .Text
+  else if a = str "-Tdata" then some .Data else if a = str "-Tbss" then some .Bss else none
+
+theorem parse_choice (a x : Str) : Choice.parse a x = match placing a with
+    | some f => do
       let v ← bald_args_words.number.address x
-      ok (v.map .Base)
-    else ok ((pick choices a).bind (pick · x)) := by
-  by_cases base : a = str "--image-base" ∨ a = str "-Ttext-segment"
-  · rw [ite_eq_left base]
-    have both : (a = str "--image-base") = True ∨ (a = str "--image-base") = False ∧ (a = str "-Ttext-segment") = True := by
-      by_cases one : a = str "--image-base"
-      · exact .inl (eq_true one)
-      · exact .inr ⟨eq_false one,eq_true (base.resolve_left one)⟩
-    unfold Choice.parse
-    simp only [core.str.traits.PartialEqStr.eq,bind_ok,toStr_str,decide_eq_true_eq]
-    rcases both with one | ⟨one,two⟩
-    · simp only [one,↓reduceIte]
-      congr 1
-      funext v
-      cases v <;> simp [core.option.Try.branch]
-    · simp only [one,two,↓reduceIte]
-      congr 1
-      funext v
-      cases v <;> simp [core.option.Try.branch]
-  rw [ite_eq_right base]
-  obtain ⟨n1,n2⟩ := not_or.mp base
-  simp only [n1,n2,↓reduceIte,Choice.parse,choice.folding,choice.compression,bald_args_build_id.styled,
-    bald_args_words.keyword.relative,bald_args_words.keyword.descending,
+      ok (v.map f)
+    | none => ok ((pick choices a).bind (pick · x)) := by
+  unfold placing Choice.parse
+  simp only [core.str.traits.PartialEqStr.eq,bind_ok,toStr_str,decide_eq_true_eq]
+  by_cases one : a = str "--image-base"
+  · simp only [eq_true one,↓reduceIte,true_or]
+    congr 1
+    funext v
+    cases v <;> simp [core.option.Try.branch]
+  by_cases two : a = str "-Ttext-segment"
+  · simp only [eq_false one,eq_true two,↓reduceIte,or_true]
+    congr 1
+    funext v
+    cases v <;> simp [core.option.Try.branch]
+  simp only [one,two,↓reduceIte,or_self]
+  by_cases three : a = str "-Ttext"
+  · simp only [eq_true three,↓reduceIte]
+    congr 1
+    funext v
+    cases v <;> simp [core.option.Try.branch]
+  by_cases four : a = str "-Tdata"
+  · simp only [eq_false three,eq_true four,↓reduceIte]
+    congr 1
+    funext v
+    cases v <;> simp [core.option.Try.branch]
+  by_cases five : a = str "-Tbss"
+  · simp only [eq_false three,eq_false four,eq_true five,↓reduceIte]
+    congr 1
+    funext v
+    cases v <;> simp [core.option.Try.branch]
+  simp only [three,four,five,↓reduceIte,choice.folding,choice.compression,bald_args_build_id.styled,
+    bald_args_words.keyword.relative,bald_args_words.keyword.descending,bald_args_words.keyword.mangled,
     bald_args_values.hash_style,bald_args_values.orphans,bald_args_values.unresolved,
     core.str.traits.PartialEqStr.eq,bind_ok,choices,pick,decide_eq_true_eq,toStr_str,
     ite_then,ite_pull,core.option.Try.branch,core.option.FromResidual.from_residual,Option.bind_some,Option.bind_none,apply_ite ok,ite_self,Bool.false_eq_true]

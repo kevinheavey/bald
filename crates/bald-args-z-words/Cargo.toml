@@ -1,0 +1,20 @@
+[package]
+name = "bald-args-z-words"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-args-state.workspace = true
+bald-args-targets.workspace = true
+bald-args-words.workspace = true
+bald-args-z-loader.workspace = true
+bald-args-z-switches.workspace = true
+bald-layout-control.workspace = true
+
+[lints]
+workspace = true

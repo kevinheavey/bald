@@ -38,22 +38,24 @@ pub enum Export {
 
 /// What the words that `bald-args-plain` reads ask of the messages and of the
 /// indexes for debuggers. `None` and `false` keep what was there.
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub struct Reports {
+    /// `-y`: say which files mention these names.
+    pub traced: Vec<String>,
     pub common: Option<bool>,
     pub stack: Option<bool>,
     pub stack_explicit: Option<bool>,
-    pub stack_no_error: bool,
+    pub stack_error: Option<bool>,
     pub writable_code: Option<bool>,
     pub writable_code_explicit: bool,
-    pub writable_code_no_error: bool,
+    pub writable_code_error: Option<bool>,
     pub gdb_index: Option<bool>,
     pub debug_names: Option<bool>,
     pub hide_skipped_libraries: bool,
-    pub no_cross_reference: bool,
+    pub cross_reference: Option<bool>,
     pub text_relocations: Option<bool>,
     pub backward_references: Option<bool>,
-    pub mangled_names: bool,
+    pub mangled_names: Option<bool>,
     /// Options that Bald only mentions.
     pub traditional_format: bool,
     pub section_align: bool,

@@ -69,9 +69,7 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
   let gives := fun (n : Name) => (plain.globals[n]?).any (·.1 == 2) && !hidden.contains n && (supplied[n]?).any fun (i,r) =>
     let b := libraries[i]!.1.bytes
     r.bind == 1 && r.kind == 1 && stored b r.value < b.size
-  let kind := fun (n : Name) => (plain.globals[n]?).map fun (_,o,i) => plain.x[o]!.symbols[i]!.kind
-  let settled := fun (s : Symbol) => if s.bind != 0 && gives s.name then {s with place := 0}
-    else if s.same.any (fun (n,plus) => plus == 0 && kind n == some 10) then {s with kind := 10} else s
+  let settled := fun (s : Symbol) => if s.bind != 0 && gives s.name then {s with place := 0} else s
   let own := bind (plain.x.map fun o => {o with symbols := o.symbols.map settled})
   let mut visible := {}
   let mut strong := {}
@@ -290,7 +288,7 @@ def orders (r : Reading) : Clauses :=
   [("orders.known",test (r.entries.all fun e => [8,37].contains e.kind && e.symbol == 0 || [16,17,18,36].contains e.kind ||
       [1,5,6,7,33].contains e.kind && e.symbol != 0) "a kind of entry"),
    ("orders.unnamed",test ((r.entries.all fun e => e.symbol != 0) || (nameRow b 0).bind == 0) "a first name"),
-   ("orders.plain",test (r.entries.all fun e => ![5,6,7,16].contains e.kind || e.addend == 0) "an addend"),
+   ("orders.plain",test (r.entries.all fun e => ![6,7,16].contains e.kind || e.addend == 0) "an addend"),
    ("orders.apart",test (distinct (r.entries.map fun e => (e.site,e.width b))) "two entries for one place"),
    ("orders.writable",test (r.entries.all fun e => (List.range (e.width b)).all fun i => access b (e.site+i) &&& 2 == 2) "memory that can't be written"),
    ("orders.counted",test (((((tag b 7).elim [] fun a => records b a ((tag b 8).getD 0)).take ((tag b 0x6ffffff9).getD 0)).all (·.kind == 8))) "DT_RELACOUNT"),
@@ -344,6 +342,7 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
    ("requests.optional",test (unasked.all fun n => t.own.globals.contains n || t.optional n) "a name that isn't optional"),
    ("requests.settings",test (c.settings.all fun s => settings.contains s || s.startsWith "max-page-size=" || s.startsWith "common-page-size=") "a setting without a meaning here"),
    ("requests.symbolic",test (!itselfFirst b || c.symbolic) "DT_SYMBOLIC"),
+   ("requests.unique",test ((tag b 0x6ffffdf4).getD 0 == if (c.settings.filter fun s => s == "unique" || s == "nounique").getLast? == some "unique" then 1 else 0) "DT_GNU_FLAGS_1"),
    ("requests.eager",test (eager b == ((c.settings.filter fun s => s == "now" || s == "lazy").getLast? == some "now")) "when functions are bound"),
    ("requests.flags",test (!c.shared || loaderFlags.all fun f => ((tag b 0x6ffffffb).getD 0 &&& f.2 != 0) == c.settings.contains f.1 && (tag b 0x6ffffffb).getD 0 &&& 0x08000000 == 0) "DT_FLAGS_1"),
    ("requests.threads",test (!c.shared || !r.entries.any (·.kind == 18) || (tag b 30).getD 0 &&& 16 == 16) "DF_STATIC_TLS"),
@@ -371,7 +370,7 @@ def presents (b : ByteArray) (kept : HashMap (Nat × Nat) Unit) (o i : Nat) (r :
   let u := s.target o
   let a := l.address y u
   r.name == (splitName s.name).1 && some (r.version,r.hidden) == t.shown s.name && r.bind == s.bind && r.visibility == t.visibilities.getD s.name 0 &&
-  t.has l kept u && r.place != 0 && (r.kind == 6 || (r.place == 0xfff1) == (u matches .number _)) &&
+  t.has l kept u && r.place != 0 && (num b 16 2 != 3 || r.kind == 6 || (r.place == 0xfff1) == (u matches .number _)) &&
   if s.kind == 6 || s.same.isSome && r.kind == 6 then r.kind == 6 && (s.same.isSome || r.size == s.size) && a == (template (headers b)).elim 0 (·.address)+r.value
   else if s.kind == 10 then match l.stub a with
     | none => r.kind == 10 && r.value == a
@@ -417,7 +416,11 @@ def exports_ (r : Reading) (fixed : Ready) (kept : HashMap (Nat × Nat) Unit) : 
                 l.start (o,s)+(if last then (y.at_ (o,s)).size else 0) == q.value
             | _ => false
         let version := q.place == 0xfff1 && (versions b).any (·.version.2 == q.name)
-        test (mine || shares || linker || version) s!"the row of {show_ q.name}")]
+        test (mine || shares || linker || version) s!"the row of {show_ q.name}"),
+  ("exports.hidden",do
+    for u in r.tables do for (_,js) in u do for j in js do
+      let q := r.row j
+      test (q.place != 0 || q.value == 0 || !q.hidden || (t.source q).any (·.2.hidden)) s!"the version of {show_ q.name}")]
 
 def starts (b : ByteArray) (fixed : Ready) (kept : HashMap (Nat × Nat) Unit) : Clauses := [("starts.functions",do
   for (code,n) in [(12,t.c.init),(13,t.c.fini)] do
@@ -440,7 +443,7 @@ def copied (r : Reading) (e : Fixup) : Except String Unit := do
   let what := s!"the copy of {show_ q.name}"
   let some (o,d) := t.source q | throw s!"{what}: no library has it"
   let (lib,rows) := t.libraries[o]!
-  test (!t.c.shared && q.place != 0 && q.visibility == 0 && q.bind != 0 && q.value == e.site && d.visibility == 0 && d.kind ≤ 1 && d.size == q.size) what
+  test (!t.c.shared && q.place != 0 && (q.visibility == 0 || q.visibility == 3) && q.bind != 0 && q.value == e.site && d.visibility == 0 && d.kind ≤ 1 && d.size == q.size) what
   test (e.site % Nat.gcd (alignmentAt lib.bytes d.value) d.value == 0) s!"{what}: alignment"
   test ((List.range q.size).all fun i => access b (e.site+i) % 8 == 6) s!"{what}: access"
   test (access lib.bytes d.value &&& 2 != 2 || !unprotected lib.bytes d.value q.size || unprotected b e.site q.size) s!"{what}: protected"
@@ -450,7 +453,7 @@ def copied (r : Reading) (e : Fixup) : Except String Unit := do
     for n in a.names do
       if t.own.globals.contains n || (t.supplied[n]?).any (fun s => s.1 != o || s.2 != a) || !(a.bind == 1 || t.strong.contains n) then continue
       test (r.tables.any fun u => (u.getD a.name []).any fun j => let s := r.row j
-        s.place != 0 && s.value == e.site && (s.version == a.version || s.version.isNone)) s!"{what}: {show_ a.name} is something else"
+        s.place != 0 && s.value == e.site && (s.version == a.version || s.version.isNone) && (!s.hidden || a.hidden)) s!"{what}: {show_ a.name} is something else"
 
 def late (r : Reading) (i : Nat) (e : Fixup) : Bool := (do
   let b := r.b

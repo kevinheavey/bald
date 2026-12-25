@@ -60,6 +60,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkTidy` | Finish what RISC-V and LoongArch assemblers leave open |
 | `SystemLinkResolve`, `SystemLinkAdjust` | Choose the definition of each name, in input order, then apply options such as `--defsym` |
 | `SystemLinkLive`, `SystemLinkFrames` | Drop losing groups, dead sections and their unwind records |
+| `SystemLinkTraces` | Join the tables for stack traces, `.sframe` |
 | `SystemLinkThunk`, `SystemLinkPowerSave` | Add code that calls need and that no input has |
 | `SystemLinkLower`, `SystemLinkEdit` | Make GOT and TLS code of a static PIE direct, and other code changes |
 | `SystemLinkReloc` | The formula, width, range and bit positions of a relocation |
@@ -975,6 +976,9 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   `--flavor ld.lld` accepts it.
 - An archive member that initializes a tentative definition is loaded, as in GNU ld.
   With `--flavor ld.lld` the tentative definition stays.
+- `--defsym x=y` asks for `y` where the option stands, unless a file before it mentions `y`, as in GNU ld and Bald. So archives before it don't give a
+  member for `y`. With a placement script, `y` counts from the start. In a
+  group, the first round asks for `y` at the option's place, as in GNU ld. Bald counts it as if it stood in front of the group.
 - `--as-needed` keeps a library when it defines a name that is strongly
   referenced at that point, or initializes a tentative definition, as in GNU ld.
 - If nothing defines `__tls_get_addr`, a program does without it. Its accesses to thread-local variables take the forms for
@@ -1001,6 +1005,7 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   An archive offers its members when it is read, and a strong reference before
   or after it takes one at once. A library stays if any object needs it. A test
   compares all orders of an object, two archives and a library with both linkers.
+  With `--wrap`, the files are chosen by their old names, as in LLD ([the rule](short-program.md#in-plain-words)). Then their references get the new names.
 - A thin archive can list members of a regular archive. GNU ld and Bald
   read these too, but LLD does not.
 - `--repair PREVIOUS` updates an earlier file and prints the number of

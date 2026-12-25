@@ -127,6 +127,45 @@ fn sframe_tables_merge_into_one_sorted_table() {
     }
 }
 
+/// A linker script doesn't change that: GNU ld joins the tables that a script puts into `.sframe`, and
+/// bald left them one after another, so that readers only saw the first.
+#[test]
+fn a_script_joins_the_tables_too() {
+    let mut t = TestDir::new();
+    bald_test_support_host_tools::skip_unless!(gsframe(&t), "skipping: the assembler does not emit SFrame");
+    let start =
+        "void _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(0)); __builtin_unreachable(); }\n";
+    let flags = ["-ffunction-sections", "-fno-stack-protector"];
+    let objects = [
+        compile(&mut t, "start.c", start, &flags),
+        compile(&mut t, "caller.c", CALLER, &flags),
+        compile(&mut t, "callee.c", CALLEE, &flags),
+    ];
+    let script = t.path("joined.ld");
+    std::fs::write(
+        &script,
+        "ENTRY(_start) SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .notes : { *(.note.*) } . = ALIGN(0x1000);
+         .text : { *(.text.g) *(.text*) } . = ALIGN(0x1000); .eh_frame : { *(.eh_frame) }
+         .sframe : { *(.sframe) } .last : { *(.last) } size = SIZEOF(.sframe); }",
+    )
+    .unwrap();
+    for flavor in ["ld.bfd", "ld.lld"] {
+        let exe = t.path(flavor);
+        let mut command = bald_ld();
+        command.args(["--flavor", flavor, "-static", "-T"]).arg(&script).args(&objects).arg("-o").arg(&exe);
+        assert_success(&command.output().unwrap());
+        assert!(Command::new(&exe).status().unwrap().success(), "{flavor}");
+        let (flags, starts) = fde_starts(&exe);
+        assert_eq!(flags & 1, 1, "{flavor}: SFRAME_F_FDE_SORTED");
+        // In the order of the addresses, and nothing else.
+        assert_eq!(starts, ["g", "_start", "f"].map(|function| sym_addr(&exe, function)), "{flavor}");
+        assert!(has_sframe_segment(&exe), "{flavor}: no PT_GNU_SFRAME");
+        // It stays with the other constants. LLD's empty `.data` comes behind them.
+        assert_eq!(readelf_stdout(&["-lW"], &exe).matches(" LOAD ").count(), 3, "{flavor}");
+        assert_eq!(sym_addr(&exe, "size"), sframe_section(&exe).unwrap().2 as u64, "{flavor}");
+    }
+}
+
 /// The FDE starting at `address`: its size, FRE count, info byte and
 /// repetition size.
 fn fde_at(image: &Path, address: u64) -> Option<(u32, u32, u8, u8)> {

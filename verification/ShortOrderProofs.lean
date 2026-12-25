@@ -54,7 +54,7 @@ theorem sizes (h : Loaded c moves) (ok : c.hashed = true) (named : c.places.coun
   simp only [List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at units ⊢
   refine ⟨units.1,?_,fun n mem => (seven n mem).elim id fun zero => kind zero n mem,units.2⟩
   unfold Case.hashed at ok
-  simp only [linked_tag h.read,Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,named,or_false] at ok
+  simp only [linked_tag h.read,Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,named,or_false,false_and] at ok
   rcases ok with none_ | ⟨ok,_⟩
   · intro v mem
     rw [← linked_tag h.read,show c.view.tags = [] from List.isEmpty_iff.mp none_] at mem
@@ -164,7 +164,7 @@ private theorem hashes (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (h 
   unfold Case.hashed at ok
   have tagged : c.view.tags.isEmpty = false := by rw [(linked_tags h.read).1]; simpa using tagged
   have named : (c.places.count == 0) = false := by have := some_.1; simp; omega
-  simp only [tagged,named,Bool.false_or,Bool.and_eq_true] at ok
+  simp only [tagged,named,Bool.false_and,Bool.false_or,Bool.and_eq_true] at ok
   have listed : ∀ i, Known c i → i ∈ ((List.range c.places.count).map (c.view.symbol c.bytes)).zipIdx.filterMap fun (s,i) => if s.any (fun y => y.defined || y.value != 0) then some i else none := by
     intro i some_
     refine List.mem_filterMap.mpr ⟨(c.view.symbol c.bytes i,i),?_,by simp only [some_.2,ite_true]⟩
@@ -185,8 +185,29 @@ private theorem hashes (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (h 
       simp [lt,at_]
 
 /-- A search in a hash table stays in memory and ends. -/
-theorem searchable (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) {j : Nat} (some_ : Known c j) : Searchable c.bytes := by
-  obtain ⟨all,names,exports,made,valid,_,_⟩ := hashes ok tagged h some_
+theorem searchable (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) : Searchable c.bytes := by
+  have found : (tag c.bytes 4 = none ∧ tag c.bytes 0x6ffffef5 = none) ∨ ∃ (all : List Dynamic.HashIndex.Table) (names : List Name) (exports : List Nat),
+      Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count = .ok all ∧ ∀ t ∈ all, t.valid names exports = true := by
+    unfold Case.hashed at ok
+    have tagged : c.view.tags.isEmpty = false := by rw [(linked_tags h.read).1]; simpa using tagged
+    rw [tagged,Bool.false_or] at ok
+    rcases Bool.or_eq_true_iff.mp ok with none_ | ok
+    · simp only [Bool.and_eq_true,Option.isNone_iff_eq_none,linked_tag h.read] at none_
+      exact .inl ⟨none_.1.2,none_.2⟩
+    simp only [Bool.and_eq_true] at ok
+    rcases Bool.or_eq_true_iff.mp ok.2 with none_ | ok
+    · simp only [Bool.and_eq_true,Option.isNone_iff_eq_none,linked_tag h.read] at none_
+      exact .inl ⟨none_.1.2,none_.2⟩
+    · cases made : Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count with
+      | error e => rw [made] at ok; cases ok
+      | ok all =>
+        rw [made] at ok
+        simp only [Bool.and_eq_true,List.all_eq_true] at ok
+        exact .inr ⟨all,_,_,rfl,ok.2⟩
+  rcases found with ⟨sysv,gnu⟩ | ⟨all,names,exports,made,valid⟩
+  · constructor
+    · intro p mem; rw [gnu] at mem; cases mem
+    · intro p mem; rw [sysv] at mem; cases mem
   obtain ⟨_,_,_,sysv,gnu⟩ := decoded made
   constructor
   · intro p mem

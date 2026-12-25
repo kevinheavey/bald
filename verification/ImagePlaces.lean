@@ -201,12 +201,12 @@ of the unwind records. -/
 def leading : List Nat := [2,3,0x6474e553,0x6474e550]
 
 /-- Each of these headers is there if its table is, and describes that. The loader only believes the note with the
-features if a second header has the same place and alignment. `lead` names the room of each such table. -/
+features if a header for notes with the same alignment contains it. `lead` names the room of each such table. -/
 def special (lead : List (Nat × Nat)) : Bool := leading.all fun kind =>
   match i.headers.filter (·.1.kind == kind), (lead.filter (·.1 == kind)).filterMap fun (_,k) => i.places[k]? with
   | [], places => places.all (·.size == 0)
   | [(s,_,align)], [p] => s.vaddr == p.addr && s.filesz == p.size && s.memsz == p.size && s.offset == p.offset &&
-      (kind != 0x6474e553 || align == 8 && i.headers.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr == s.vaddr && n.filesz == s.filesz)
+      (kind != 0x6474e553 || align == 8 && i.headers.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr ≤ s.vaddr && s.vaddr+s.filesz ≤ n.vaddr+n.filesz)
   | _, _ => false
 
 /-- The pages that become read-only. -/
@@ -225,6 +225,9 @@ def protected_ : Bool :=
 def described : Bool :=
   let (at_,size) := i.table
   (q.shared || i.loads.any fun (s,_) => s.offset ≤ at_ && at_+size ≤ s.offset+s.filesz) &&
+  -- glibc takes the load address of a program from the header for the headers.
+  (q.shared || i.headers.all (·.1.kind != 3) || i.headers.any (·.1.kind == 6)) &&
+  i.headers.all (fun (s,_) => ![2,3,4,6,0x6474e550,0x6474e553].contains s.kind || s.filesz == s.memsz) &&
   i.headers.all fun (s,_) => (s.kind != 6 || s.offset == at_ && s.filesz == size && i.loads.any fun (l,_) => stored l s.vaddr size at_) &&
     (s.kind != 0x6474e552 || i.loads.any fun (l,f,_) => f &&& 2 != 0 && l.vaddr ≤ s.vaddr && s.vaddr+s.memsz ≤ (l.vaddr+l.memsz+4095)/4096*4096) &&
     (![4,0x6474e552].contains s.kind || s.filesz == 0 || i.loads.any fun (l,_) => stored l s.vaddr s.filesz s.offset)

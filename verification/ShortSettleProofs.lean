@@ -18,10 +18,12 @@ structure Simple (o : Options) : Prop where
   definitions : o.definitions = []
   strict : o.tolerant = false ∧ o.ignored = []
   versions : o.versions.active = false
-  kind : o.kind = .exec
+  kind : o.kind ≠ .shared
 
+variable [Tag]
 variable {x : Inputs} {es : List SystemLink.Entered} {c : Choosing}
 
+omit [Tag] in
 /-- More interned names change neither the numbers of the others nor those of the symbols. -/
 theorem interned (ns : List String) : ∀ {r : Resolved} {log : List Note}, Resolved.Noted c r log →
     ∃ log', Resolved.Noted c (ns.foldl (fun r n => (r.intern c n id).1) r) log' ∧ (ns.foldl (fun r n => (r.intern c n id).1) r).names = r.names ∧
@@ -100,13 +102,14 @@ theorem collected (like : Like x es) {base : CoreLink.Summary SystemLink.Claim} 
       obtain ⟨k,a,b⟩ := this
       exact ⟨k,a,has _ _ b⟩
 
-/-- The names that the layout gives in a program at a fixed address. -/
-def reserved : List (String × Nat) := (SystemLink.registerNames .x86).map (·,2) ++ SystemLink.OutputForm.names {}
+/-- The names that the layout gives in a program at a fixed address, or in one that can move. -/
+def reserved (pie : Bool) : List (String × Nat) := (SystemLink.registerNames .x86).map (·,2) ++ SystemLink.OutputForm.names {pic := pie}
 
 /-- What the layout does to a name, after the search. -/
 def after (o : Options) (sections : HashSet String) (g : Global) : Global :=
-  Resolved.overwrite o (Resolved.reserve reserved sections g)
+  Resolved.overwrite o (Resolved.reserve (reserved o.kind.pic) sections g)
 
+omit [Tag] in
 /-- The loop that collects the names of the sections. -/
 theorem titled_loop (files : Array ObjectFile) (s : String) : (forIn (m := Id) [:files.size] ({} : HashSet String) fun f sections => do
       let r ← forIn files[f]!.sections sections fun d sections =>
@@ -172,7 +175,7 @@ theorem titled_loop (files : Array ObjectFile) (s : String) : (forIn (m := Id) [
 theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : ∀ n : String, letters n ∈ asked ↔ n ∈ (SystemLink.request o).wanted) {gs : List Group}
     {inputs : List Input} (same : Choosing.Pairs SameInput gs inputs) {fate : SystemLink.Fate} {index : HashMap String Nat} (ok : SystemLink.settleNames o inputs = .ok (fate,index)) :
     let x := select #[] asked gs
-    ∃ c es sections r, c.History (SystemLink.request o).base (SystemLink.request o).needs es ∧ Numbered c ∧ Like x es ∧ (∀ i < x.size, SameObject x[i]! c.files[i]!) ∧
+    ∃ c es sections r, c.History (SystemLink.request o).base (SystemLink.request o).needs es ∧ Numbered c ∧ Like x es ∧ (∀ i < x.size, Labelled x[i]! c.files[i]!) ∧
       c.files.size = x.size ∧ fate.link = SystemLink.Linkage.make r ∧ fate.table = none ∧ r.files = c.files ∧ r.dropped = c.dropped ∧ r.names = ((SystemLink.request o).collect c).names ∧
       r.globals = ((SystemLink.request o).collect c).globals.map (after o sections) ∧
       (∀ s : String, sections.contains s = true ↔ ∃ f < c.files.size, ∃ d ∈ c.files[f]!.sections, d.alloc = true ∧ Resolved.identifier d.name = true ∧ d.name = s) ∧
@@ -190,16 +193,27 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   obtain ⟨r2,two,ok⟩ := bind_ok.mp ok
   cases ok
-  have request_ : SystemLink.request o = {machine := .x86, roots := SystemLink.roots o ++ o.pulled, source := none, defined := o.definitions.map (·.name), multiple := o.multiple, lld := false, form := {shared := false, pic := false, static := o.static}} := by
+  have request_ : SystemLink.request o = {machine := .x86, roots := SystemLink.roots o ++ o.pulled, source := none, defined := o.definitions.map (·.name), multiple := o.multiple, lld := false, form := {shared := false, pic := o.kind.pic, static := o.static}, gc := o.gc} := by
+    have : (o.kind == .shared) = false := by simpa using simple.kind
     unfold SystemLink.request
-    rw [simple.machine,simple.script,simple.order,simple.kind]
+    rw [simple.machine,simple.script,simple.order,this]
     rfl
   obtain ⟨sections,finish_,titles⟩ : ∃ sections, (r,script) = ({(SystemLink.request o).collect c with
-      globals := ((SystemLink.request o).collect c).globals.map (Resolved.reserve reserved sections)},none) ∧
+      globals := ((SystemLink.request o).collect c).globals.map (Resolved.reserve (reserved o.kind.pic) sections)},none) ∧
       ∀ s : String, sections.contains s = true ↔ ∃ f < ((SystemLink.request o).collect c).files.size, ∃ d ∈ ((SystemLink.request o).collect c).files[f]!.sections,
         d.alloc = true ∧ Resolved.identifier d.name = true ∧ d.name = s := by
     rw [eq,request_]
-    cases o.static <;> exact ⟨_,rfl,titled_loop _⟩
+    have static_ : o.static = true → o.kind.pic = false := by
+      unfold Options.static
+      cases o.kind <;> simp [SystemLink.Output.pic]
+    have : ({shared := false, pic := o.kind.pic, static := o.static} : SystemLink.OutputForm).names = SystemLink.OutputForm.names {pic := o.kind.pic} := by
+      cases s : o.static
+      · rfl
+      · rw [static_ s]; rfl
+    refine ⟨_,?_,titled_loop _⟩
+    unfold reserved
+    rw [← this]
+    rfl
   cases finish_
   -- No option changes a name.
   unfold Resolved.adjust at one
@@ -246,24 +260,29 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
     rw [Array.map_map]
     apply Array.map_congr_left
     intro g _
-    simp only [Function.comp,simple.strict.1,simple.strict.2,Bool.false_or,List.contains_nil,Bool.and_false,Bool.false_eq_true,ite_false]
+    simp only [Function.comp,simple.strict.1,simple.strict.2,Bool.false_or,List.contains_nil,Bool.and_false,Bool.false_and,Bool.false_eq_true,ite_false]
     unfold after Resolved.overwrite
     simp only [simple.script]
 
 /-! ## Numbers of symbols -/
 
+omit [Tag] in
 theorem push_old {α : Type} [Inhabited α] {xs : Array α} {y : α} {i : Nat} (lt : i < xs.size) : (xs.push y)[i]! = xs[i]! := by
   rw [getElem!_pos _ i (by simp; omega),getElem!_pos xs i lt,Array.getElem_push_lt lt]
 
+omit [Tag] in
 theorem push_new {α : Type} [Inhabited α] {xs : Array α} {y : α} : (xs.push y)[xs.size]! = y := by
   rw [getElem!_pos _ _ (by simp)]; simp
 
+omit [Tag] in
 theorem append_old {α : Type} [Inhabited α] {xs ys : List α} {i : Nat} (lt : i < xs.length) : (xs++ys)[i]! = xs[i]! := by
   rw [getElem!_pos _ i (by simp; omega),getElem!_pos xs i lt,List.getElem_append_left lt]
 
+omit [Tag] in
 theorem append_new {α : Type} [Inhabited α] {xs : List α} {y : α} : (xs++[y])[xs.length]! = y := by
   rw [getElem!_pos _ _ (by simp)]; simp
 
+omit [Tag] in
 /-- The bases ascend, and a search finds the last one at or before a number. -/
 theorem search_last (l : SystemLink.Linkage) {k : Nat} : ∀ {fuel low high : Nat}, high-low ≤ 2^fuel → low < high → high ≤ l.bases.size → l.bases[low]! ≤ k →
     (∀ j, high ≤ j → j < l.bases.size → k < l.bases[j]!) → (∀ i j, i ≤ j → j < l.bases.size → l.bases[i]! ≤ l.bases[j]!) →
@@ -290,6 +309,7 @@ theorem search_last (l : SystemLink.Linkage) {k : Nat} : ∀ {fuel low high : Na
         have := up ((low+high)/2) j a b
         omega
 
+omit [Tag] in
 /-- Where the numbers of each file start. -/
 theorem bases_spec (r : Resolved) : (SystemLink.Linkage.make r).bases.size = (SystemLink.Linkage.allocate r).files.size ∧
     (∀ f, f < (SystemLink.Linkage.allocate r).files.size → (SystemLink.Linkage.allocate r).globals.size ≤ (SystemLink.Linkage.make r).bases[f]!) ∧
@@ -326,6 +346,7 @@ theorem bases_spec (r : Resolved) : (SystemLink.Linkage.make r).bases.size = (Sy
         rw [← a,push_new]
         exact (c f (by omega)).2
 
+omit [Tag] in
 /-- The number of a local symbol leads back to it. -/
 theorem origin_back (r : Resolved) {f i : Nat} (hf : f < (SystemLink.Linkage.allocate r).files.size) (hi : i < (SystemLink.Linkage.allocate r).files[f]!.symbols.size) :
     (SystemLink.Linkage.make r).origin ((SystemLink.Linkage.make r).bases[f]!+i) = (f,i) := by
@@ -351,6 +372,7 @@ theorem origin_back (r : Resolved) {f i : Nat} (hf : f < (SystemLink.Linkage.all
   subst this
   rw [Nat.add_sub_cancel_left]
 
+omit [Tag] in
 theorem allocate_names (r : Resolved) {f : Nat} (lt : f < r.names.size) : (SystemLink.Linkage.allocate r).names[f]! = r.names[f]! := by
   unfold SystemLink.Linkage.allocate
   simp only [Id.run_bind]
@@ -360,6 +382,7 @@ theorem allocate_names (r : Resolved) {f : Nat} (lt : f < r.names.size) : (Syste
 
 /-! ## The finished link -/
 
+omit [Tag] in
 theorem stored_number {r : Resolved} {j size : Nat} {n : String}
     (symbol : (SystemLink.Linkage.allocate r).files[r.files.size]!.symbols[j]! = ⟨n,1,1,0,.inside j,0,size,0⟩) :
     j ≠ 0 ∧ j < (SystemLink.Linkage.allocate r).files[r.files.size]!.symbols.size := by
@@ -382,17 +405,19 @@ def storageOf (l : SystemLink.Linkage) (n : Nat) : Nat × Nat → Option Name :=
 /-- What a name without a definition gets from the layout. This is about the inputs only: nothing refers to one of the few names that only one of
 them knows, such as `__GNU_EH_FRAME_HDR`, and no object defines a name that GNU ld's default script assigns, such as `_end`. -/
 structure Supplied (x : Inputs) (o : Options) (ch : Choosing) (sections : HashSet String) (name : String) : Prop where
-  known : (ch.owner name).1 = .undefined → ((purpose x (letters name)).isSome = true ↔
-    ((reserved.map (·.1)).contains name ||
+  known : (ch.owner name).1 = .undefined → (allotted x o.kind.pic name = true ↔
+    (((reserved o.kind.pic).map (·.1)).contains name ||
       ((name.dropPrefix? "__start_").any fun s => sections.contains s.toString) || (name.dropPrefix? "__stop_").any fun s => sections.contains s.toString) = true)
   own : (ch.owner name).1 = .undefined ∨ Resolved.assignedNames.contains name = false
   alone : ∀ l s, (ch.owner name).1 ≠ .shared l s
 
+omit [Tag] in
 theorem after_name (o : Options) (sections : HashSet String) (g : Global) : (after o sections g).name = g.name := by
   unfold after Resolved.overwrite Resolved.reserve
   repeat' split
   all_goals rfl
 
+omit [Tag] in
 theorem lookup_there {l : List (String × Nat)} {n : String} {v : Nat} (h : l.lookup n = some v) : (l.map (·.1)).contains n = true := by
   induction l with
   | nil => cases h
@@ -403,6 +428,7 @@ theorem lookup_there {l : List (String × Nat)} {n : String} {v : Nat} (h : l.lo
     · rename_i same; rw [same]; rfl
     · rw [ih h,Bool.or_true]
 
+omit [Tag] in
 theorem lookup_absent {l : List (String × Nat)} {n : String} (h : l.lookup n = none) : ¬ (l.map (·.1)).contains n = true := by
   induction l with
   | nil => simp
@@ -413,16 +439,17 @@ theorem lookup_absent {l : List (String × Nat)} {n : String} (h : l.lookup n = 
     · cases h
     · rename_i other; rw [other,Bool.false_or]; exact ih h
 
+omit [Tag] in
 /-- What the layout leaves of the choice of the search. -/
 theorem after_owner {o : Options} {ch : Choosing} {sections : HashSet String} {g : Global} (own : (g.owner,g.weak) = ch.owner g.name)
     (sup : Supplied x o ch sections g.name) : (after o sections g).owner =
-      if (ch.owner g.name).1 = .undefined ∧ (purpose x (letters g.name)).isSome = true then .layout true else (ch.owner g.name).1 := by
+      if (ch.owner g.name).1 = .undefined ∧ allotted x o.kind.pic g.name = true then .layout true else (ch.owner g.name).1 := by
   have owner : g.owner = (ch.owner g.name).1 := by rw [← own]
   have known := sup.known
   have edges : Resolved.bound sections g.name = (((g.name.dropPrefix? "__start_").any fun s => sections.contains s.toString) ||
       (g.name.dropPrefix? "__stop_").any fun s => sections.contains s.toString) := by simp [Resolved.bound]
-  have result : (Resolved.reserve reserved sections g).owner =
-      if (ch.owner g.name).1 = .undefined ∧ (purpose x (letters g.name)).isSome = true then .layout true else (ch.owner g.name).1 := by
+  have result : (Resolved.reserve (reserved o.kind.pic) sections g).owner =
+      if (ch.owner g.name).1 = .undefined ∧ allotted x o.kind.pic g.name = true then .layout true else (ch.owner g.name).1 := by
     unfold Resolved.reserve
     by_cases none_ : (ch.owner g.name).1 = .undefined
     · have known := known none_
@@ -433,7 +460,7 @@ theorem after_owner {o : Options} {ch : Choosing} {sections : HashSet String} {g
       · rw [Bool.not_eq_true] at edge
         rw [edge,Bool.or_false] at known
         rw [edge,ite_eq_right (by simp),ite_eq_left (by rfl)]
-        cases found : reserved.lookup g.name with
+        cases found : (reserved o.kind.pic).lookup g.name with
         | some v =>
           rw [ite_eq_left ⟨rfl,known.mpr (lookup_there found)⟩]
         | none =>
@@ -446,25 +473,26 @@ theorem after_owner {o : Options} {ch : Choosing} {sections : HashSet String} {g
         | shared l s => exact absurd own (sup.alone l s)
         | _ => simp),ite_eq_right (by rw [e]; simp),ite_eq_right fun h => none_ h.1]
       exact owner
-  have name : (Resolved.reserve reserved sections g).name = g.name := by
+  have name : (Resolved.reserve (reserved o.kind.pic) sections g).name = g.name := by
     unfold Resolved.reserve
     repeat' split
     all_goals rfl
   unfold after
-  generalize Resolved.reserve reserved sections g = h at result name ⊢
+  generalize Resolved.reserve (reserved o.kind.pic) sections g = h at result name ⊢
   unfold Resolved.overwrite
   split
   · rename_i set
     simp only [Bool.and_eq_true] at set
     rcases sup.own with e | e
     · rw [e] at result ⊢
-      by_cases some_ : (purpose x (letters g.name)).isSome = true
+      by_cases some_ : allotted x o.kind.pic g.name = true
       · simp [some_]
       · have : h.own = false := by unfold SystemLink.Global.own; rw [result]; simp [some_]
         rw [this] at set; cases set.2
     · rw [name,e] at set; cases set.1.2
   · exact result
 
+omit [Tag] in
 theorem after_kinds (o : Options) (sections : HashSet String) (g : Global) : (after o sections g).owner = .layout true ∨ (after o sections g).owner = g.owner := by
   unfold after Resolved.overwrite Resolved.reserve
   repeat' split
@@ -476,7 +504,7 @@ theorem joined {o : Options} {ch : Choosing} {sections : HashSet String} {r : Re
     (files : r.files = ch.files) (size : ch.files.size = x.size) (same : ∀ i < x.size, SameObject x[i]! ch.files[i]!)
     (names : r.names = ((SystemLink.request o).collect ch).names) (globals : r.globals = ((SystemLink.request o).collect ch).globals.map (after o sections))
     (sup : ∀ f < x.size, ∀ i < x[f]!.symbols.size, x[f]!.symbols[i]!.bind ≠ 0 → ∀ n : String, letters n = x[f]!.symbols[i]!.name → Supplied x o ch sections n)
-    {c : Case} (link : c.link = SystemLink.Linkage.make r) : Joined x c ch (storageOf c.link x.size) := by
+    {c : Case} (link : c.link = SystemLink.Linkage.make r) (moves : c.plan.options.kind.pic = o.kind.pic) : Joined x c ch (storageOf c.link x.size) := by
   have stored := SystemLink.Linkage.allocate_stored r
   have source : c.link.source = SystemLink.Linkage.allocate r := by rw [link]; rfl
   have file_ : ∀ f < x.size, c.link.source.files[f]! = ch.files[f]! := by
@@ -568,8 +596,8 @@ theorem joined {o : Options} {ch : Choosing} {sections : HashSet String} {r : Re
         rw [stays (by simp),after_name,won]
         refine ⟨spelt,?_⟩
         dsimp only
-        rw [chosen]
-        by_cases some_ : (purpose x (letters g.name)).isSome = true
+        rw [chosen,moves]
+        by_cases some_ : allotted x o.kind.pic g.name = true
         · simp [some_]
         · simp [some_]
       | regular p j =>
@@ -644,6 +672,7 @@ theorem joined {o : Options} {ch : Choosing} {sections : HashSet String} {r : Re
           simp only [Option.map_some,Option.getD_some]
           cases y.2.location <;> rfl
 
+omit [Tag] in
 /-- A loaded section of a file has the contents that the short description reads, unless it is an old list of constructors, which gets turned around. -/
 theorem contents_same {o : Object} {f : ObjectFile} (same : SameObject o f) {n : Nat} {s : Section} (at_ : o.sections[n]? = some s) (live : s.loaded = true)
     (real : s.kind ≠ 0) (forward : s.backwards = false) : Contents o n f.sections[n]! := by
@@ -675,6 +704,7 @@ theorem contents_same {o : Object} {f : ObjectFile} (same : SameObject o f) {n :
     have := fits real
     omega
 
+omit [Tag] in
 theorem reversed_byte (d : SystemLink.Contribution) {i : Nat} (lt : i < d.size) :
     byte (SystemLink.reversed d 8).data i = (d.data.data[d.size-8-i/8*8+i%8]!).toNat := by
   have size : (SystemLink.reversed d 8).data.size = d.size := Array.size_ofFn
@@ -683,6 +713,7 @@ theorem reversed_byte (d : SystemLink.Contribution) {i : Nat} (lt : i < d.size) 
   unfold SystemLink.reversed
   exact congrArg UInt8.toNat (Array.getElem_ofFn _)
 
+omit [Tag] in
 /-- An old list of constructors has the words of the input from the last to the first. -/
 theorem contents_reversed {o : Object} {f : ObjectFile} (same : SameObject o f) {n : Nat} {s : Section} (at_ : o.sections[n]? = some s) (live : s.loaded = true)
     (real : s.kind ≠ 0) (stored : s.kind ≠ 8) (whole : s.size % 8 = 0) (turned : s.backwards = true) : Contents o n (SystemLink.reversed f.sections[n]! 8) := by

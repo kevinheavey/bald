@@ -42,13 +42,17 @@ def offer (k : Key) (entered : Bool) : Option Offer := (c.worth k entered).map f
   let (name,binding,kind,size) := c.shown k
   { name := letters name, tag := (ownVersion c.plan k).map fun t => (letters t.1,t.2), binding, visibility := c.plan.visibility k % 4
     kind := if entered then 2 else kind, size, loose := c.indirect k, value
-    moves := c.view.kind != 2 && !(c.place k matches .absolute _) }
+    moves := c.view.kind != 2 && !(c.place k matches .absolute _), fixed := c.view.kind != 2 && (c.place k matches .absolute _) }
 
 /-- The exported names with their symbols. -/
 def offered : List (Offer × Nat) := (exported c.options c.link).filterMap fun k => do
   let row ← c.places.row[k]?
   let (info,_,_) ← c.view.attributes c.bytes row
   return (← c.offer k (c.indirect k && info%16 == 2),row)
+
+/-- A library gives this name only to those that ask for the version. -/
+def reserved (s : View.Symbol) : Bool := c.link.source.libraries.any fun l => l.symbols.any fun y =>
+  y.hidden && y.defined && letters y.name == s.name && s.version == y.version.map fun v => (letters l.soname,letters v)
 
 /-- The symbols of the variables that the loader copies, and the other names of these. -/
 def moved : List (Copied × Nat) :=
@@ -58,7 +62,7 @@ def moved : List (Copied × Nat) :=
     let s ← c.view.symbol c.bytes row
     guard (s.defined && !mine.contains row && sites.contains s.value && c.alias row s)
     let (info,_,size) ← c.view.attributes c.bytes row
-    return ({name := s.name, version := s.version, kind := info%16, size, value := s.value},row)
+    return ({name := s.name, version := s.version, hidden := c.reserved s, kind := info%16, size, value := s.value},row)
 
 /-- The names that the relocations of the file ask for. -/
 def requested : List (Asked × Nat) :=
@@ -72,7 +76,7 @@ def requested : List (Asked × Nat) :=
     let keys := (name :: s.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).filterMap (index[·]?)
     let firm := keys.any fun k => c.link.source.globals[k]!.firm
     let value ← if s.value == 0 then some 0 else if keys.any fun k => c.calls s.value k true then some s.value else none
-    return ({name := s.name, version := s.version, optional := !firm, value},row)
+    return ({name := s.name, version := s.version, optional := !firm, value, hidden := c.reserved s},row)
 
 /-- The names of global symbols in sections that no loader maps. -/
 def unmapped : List (List Nat) := c.link.source.files.toList.flatMap fun f => f.symbols.toList.filterMap fun y =>
@@ -105,7 +109,7 @@ def wanted : Wanted × Rows :=
      texts := o.tags.map fun (n,s) => (n,letters s)
      shared := c.shared, pie := o.kind == .pie, now := o.now, origin := o.origin
      symbolic := o.symbolic == .all && c.shared && !o.exportData && o.patterns.isEmpty
-     flags1 := o.flags1, settings := c.settings, relative := c.leading },
+     flags1 := o.flags1, lone := o.lone, settings := c.settings, relative := c.leading },
    ⟨offers.map (·.2),copies.map (·.2),requests.map (·.2),c.places.count⟩)
 
 end SystemLink.Meaning.Case

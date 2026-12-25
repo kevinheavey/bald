@@ -44,7 +44,7 @@ pub enum Hint {
     IndexForGdb(bool),
     IndexNames(bool),
     HideSkippedLibraries,
-    NoCrossReference,
+    CrossReference(bool),
     /// Whether to warn about text relocations. The policy of `--warn-textrel`
     /// replaces an earlier `-z text`.
     WarnTextRelocations {
@@ -52,7 +52,7 @@ pub enum Hint {
         policy: bool,
     },
     WarnBackwardReferences(bool),
-    MangledNames,
+    MangledNames(bool),
     TraditionalFormat,
     WarnSectionAlign,
     VerboseOrder,
@@ -64,6 +64,9 @@ pub enum Hint {
     Statistics,
     Incremental(bool),
     LargeCommonsFirst,
+    ListInputs,
+    ListCollected,
+    ListMemory,
 }
 
 impl Hint {
@@ -156,13 +159,15 @@ impl Hint {
             "--debug-names" => Self::IndexNames(true),
             "--no-debug-names" => Self::IndexNames(false),
             "--no-warn-search-mismatch" => Self::HideSkippedLibraries,
-            "--no-cref" => Self::NoCrossReference,
+            "--cref" => Self::CrossReference(true),
+            "--no-cref" => Self::CrossReference(false),
             "--warn-textrel" => Self::WarnTextRelocations { on: true, policy: true },
             "--warn-shared-textrel" => Self::WarnTextRelocations { on: true, policy: false },
             "--no-warn-textrel" | "--no-warn-shared-textrel" => Self::WarnTextRelocations { on: false, policy: false },
             "--warn-backrefs" => Self::WarnBackwardReferences(true),
             "--no-warn-backrefs" => Self::WarnBackwardReferences(false),
-            "--no-demangle" => Self::MangledNames,
+            "--demangle" => Self::MangledNames(false),
+            "--no-demangle" => Self::MangledNames(true),
             "--traditional-format" => Self::TraditionalFormat,
             "--warn-section-align" => Self::WarnSectionAlign,
             "--verbose-bp-section-orderer" => Self::VerboseOrder,
@@ -170,8 +175,12 @@ impl Hint {
             "--no-threads" => Self::OneThread,
             "--no-color-diagnostics" => Self::PlainMessages,
             "--force-exe-suffix" => Self::ExeSuffix,
+            "-g" => Self::Nothing,
             "-v" => Self::ShowVersion,
             "--stats" => Self::Statistics,
+            "-t" | "--trace" => Self::ListInputs,
+            "--print-gc-sections" => Self::ListCollected,
+            "--print-memory-usage" => Self::ListMemory,
             "--sort-common" | "--sort_common" => Self::LargeCommonsFirst,
             "--incremental" => Self::Incremental(true),
             "--no-incremental" => Self::Incremental(false),
@@ -227,17 +236,17 @@ impl Hint {
                 reports.stack_explicit = Some(false);
             }
             Self::AllowStack => reports.stack = Some(false),
-            Self::StackIsNoError => reports.stack_no_error = true,
+            Self::StackIsNoError => reports.stack_error = Some(false),
             Self::WarnWritableCode(true) => {
                 reports.writable_code = Some(true);
                 reports.writable_code_explicit = true;
             }
             Self::WarnWritableCode(false) => reports.writable_code = Some(false),
-            Self::WritableCodeIsNoError => reports.writable_code_no_error = true,
+            Self::WritableCodeIsNoError => reports.writable_code_error = Some(false),
             Self::IndexForGdb(on) => reports.gdb_index = Some(on),
             Self::IndexNames(on) => reports.debug_names = Some(on),
             Self::HideSkippedLibraries => reports.hide_skipped_libraries = true,
-            Self::NoCrossReference => reports.no_cross_reference = true,
+            Self::CrossReference(on) => reports.cross_reference = Some(on),
             Self::WarnTextRelocations { on, policy } => {
                 reports.text_relocations = Some(on);
                 if policy && matches!(link.z.flags.notext, Some(false)) {
@@ -248,7 +257,7 @@ impl Hint {
                 input.lld_options |= on;
                 reports.backward_references = Some(on);
             }
-            Self::MangledNames => reports.mangled_names = true,
+            Self::MangledNames(on) => reports.mangled_names = Some(on),
             Self::TraditionalFormat => reports.traditional_format |= !common.args.no_warnings,
             Self::WarnSectionAlign => reports.section_align |= !common.args.no_warnings,
             Self::VerboseOrder => optimization.args.balanced_order.verbose = true,
@@ -261,6 +270,9 @@ impl Hint {
             Self::ExeSuffix => reports.exe_suffix = true,
             Self::ShowVersion => common.print_version = true,
             Self::Statistics => common.args.stats = true,
+            Self::ListInputs => common.args.trace = common.args.trace.saturating_add(1),
+            Self::ListCollected => link.args.gc_report = GcReport::DefaultStream,
+            Self::ListMemory => optimization.args.print_memory_usage = true,
             Self::LargeCommonsFirst => link.args.sort_common = SortCommon::Descending,
             Self::Incremental(on) => link.set_incremental(on),
         }
