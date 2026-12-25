@@ -133,11 +133,12 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
       simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,Bool.false_eq_true,ite_false,linked.walk,FrameSection.format,run,
         uncurry_apply_pair,FrameSection.answer,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,bind_tc_ok]
     · obtain ⟨rest,b,cut,empty⟩ := behind table count
-      refine ⟨_,found after,after,?_,rfl,rfl,.inr ⟨w,none,n,rfl,holds,rfl⟩⟩
+      refine ⟨_,if b then found after else {found after with unsorted := true},after,?_,by cases b <;> rfl,by cases b <;> rfl,.inr ⟨w,none,n,rfl,holds,rfl⟩⟩
       unfold parse_records
       simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
       simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,Bool.false_eq_true,ite_false,linked.walk,FrameSection.format,run,
-        uncurry_apply_pair,FrameSection.answer,Option.map,FrameSection.walked,cut,empty,gnu,ite_self]
+        uncurry_apply_pair,FrameSection.answer,Option.map,FrameSection.walked,cut,empty,gnu]
+      cases b <;> simp only [Bool.false_eq_true,ite_true,ite_false]
   | true =>
     obtain ⟨⟨t,fresh,new⟩,takes⟩ := tracks rfl
     obtain ⟨x,ctx,takes⟩ := takes before.unsorted
@@ -149,11 +150,12 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
       simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,ite_true,ctx,fresh,linked.walk,FrameSection.format,run,
         uncurry_apply_pair,FrameSection.answer,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,bind_tc_ok]
     · obtain ⟨rest,b,cut,empty⟩ := behind table count
-      refine ⟨_,found after,after,?_,rfl,rfl,.inr ⟨w,some o,n,rfl,holds,o,rfl,held⟩⟩
+      refine ⟨_,if b then found after else {found after with unsorted := true},after,?_,by cases b <;> rfl,by cases b <;> rfl,.inr ⟨w,some o,n,rfl,holds,o,rfl,held⟩⟩
       unfold parse_records
       simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
       simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,ite_true,ctx,fresh,linked.walk,FrameSection.format,run,
-        uncurry_apply_pair,FrameSection.answer,Option.map,FrameSection.walked,cut,empty,gnu,Bool.false_eq_true,ite_false,ite_self]
+        uncurry_apply_pair,FrameSection.answer,Option.map,FrameSection.walked,cut,empty,gnu]
+      cases b <;> simp only [Bool.false_eq_true,ite_true,ite_false]
 
 /-- What the collector has of an input section whose records are `rs`. `Tells` says for each record what became of it, and `Left` what goes
 when no frame description needs it. -/

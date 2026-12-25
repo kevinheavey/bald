@@ -442,10 +442,11 @@ theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_co
     exact gathers
   have slice : sections.slice = sections.deref := by
     cases sections; simp [alloc.vec.Vec.deref,alloc.vec.Vec.val]
+  have tidy : g.unsorted.is_empty = ok true := by rw [u]; rfl
   unfold collect_with_policy
   simp only [inputs,bind_ok,track,bald_par.Par.iter,rayon.iter.IntoParallelRefIterator.Blanket,SharedDataVec.Insts.RayonIterIntoParallelIteratorIterSharedDataT,
     rayon.iter.ParallelIterator.map.default,slice,collects,gather_,core.result.Result.Insts.CoreOpsTry.branch,production,serial_,
-    Bool.false_eq_true,ite_false,is,serial,describes,uncurry]
+    Bool.false_eq_true,ite_false,is,serial,describes,uncurry,tidy,ite_true]
 
 #print axioms gathering
 #print axioms inputs

@@ -58,7 +58,7 @@ decreasing_by omega
 
 /-- Split a section at the length words. A zero word ends the list for the
 unwinder. No linker makes code unwindable whose record follows one: Bald in
-GNU mode drops these records, as here, GNU ld warns and copies the
+GNU mode warns and drops these records, as here, GNU ld warns and copies the
 section as it is, without a search table, and LLD refuses the file. `ld.lld -r`
 writes such a section if `crtend.o` is not the last input. The writer adds
 a zero word at the end. -/

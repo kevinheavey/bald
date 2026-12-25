@@ -2299,6 +2299,7 @@ dependencies = [
  "bald-eh-frame-convert",
  "bald-eh-frame-plan",
  "bald-eh-frame-policy",
+ "bald-eh-frame-read",
  "bald-eh-frame-runs",
  "bald-elf-abi",
  "bald-elf-sh4",

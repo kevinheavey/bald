@@ -48,7 +48,7 @@ impl Rec {
 /// What parsing one section found, folded over every section.
 #[derive(Clone, Copy, Default)]
 pub struct Found {
-    /// Its relocations were out of order and had to be sorted.
+    /// Its relocations were out of order and had to be sorted, or in GNU mode some follow the records.
     pub unsorted: bool,
     /// Input CFI, counted before pruning.
     pub cfi: bool,

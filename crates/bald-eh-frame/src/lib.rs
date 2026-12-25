@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_eh_frame_collect::{CieIndex, Found, Rec, RecKind, cie_fragment, collect_serial, walk};
+use bald_eh_frame_read::{Endian, Entry};
 use bald_eh_frame_runs::{live, relocs};
 use bald_error::implementation::anyhow_context_message as context_error;
 use bald_error::implementation::{integer_context as integer, literal, message, missing, missing_message};
@@ -57,6 +58,9 @@ pub fn collect_with_policy<'link>(
         collect_parallel(par, &sections, kept)?
     };
     describe(par, diagnostics, files, &sections, policy, input, header, &mut eh)?;
+    if !unsorted.is_empty() && !policy.lld {
+        warn_about_hidden_records(diagnostics, files, &unsorted);
+    }
     eh.unsorted = unsorted;
     Ok(eh)
 }
@@ -67,7 +71,7 @@ struct Gathered<'link> {
     kept: Vec<(Vec<Rec>, Vec<CieKey<'link>>)>,
     /// Their number.
     records: usize,
-    /// The sections whose relocations were out of order.
+    /// The sections whose relocations were out of order or, in GNU mode, not all inside the records.
     unsorted: Vec<InputSectionId>,
     input: Found,
     /// The plan of the header, if the link tracks it.
@@ -100,6 +104,28 @@ fn gather<'link>(
         kept.push((recs, keys));
     }
     Ok(Gathered { kept, records, unsorted, input, header })
+}
+
+/// Warn once if a record follows a zero length, as `ld.lld -r` writes if crtend.o is not the last input: the link drops
+/// it, since no unwinder reads past the zero. GNU ld warns too, but copies the whole section, which hides the records
+/// of later files.
+#[cold]
+fn warn_about_hidden_records(diagnostics: &Diagnostics, files: &[FileRef<'_>], sections: &[InputSectionId]) {
+    for section in sections {
+        let obj = files[section.file().index()];
+        let Ok(bytes) = obj.section_bytes(section.section().index()) else { continue };
+        let endian = if obj.big_endian { Endian::Big } else { Endian::Little };
+        let mut entries = bald_eh_frame_read::records(bytes, endian);
+        if entries.any(|entry| matches!(entry, Ok(Entry::Terminator { .. })))
+            && entries.any(|entry| matches!(entry, Ok(Entry::Record(_))))
+        {
+            diagnostics.warn(format_args!(
+                "{}(.eh_frame): ignoring the records after a zero length, so their code cannot be unwound",
+                obj.name
+            ));
+            return;
+        }
+    }
 }
 
 /// Everything about the output section but its records.
@@ -588,8 +614,13 @@ fn parse_records<'link, const HEADER: bool>(
     // GNU ld also refuses to parse such a section; see
     // clanker-docs/compatibility.md.
     let rest = &relas.slice(rows..);
-    if !rest.is_empty() && policy.lld {
-        relocations_outside_records(obj.e_machine, rest)?;
+    if !rest.is_empty() {
+        if policy.lld {
+            relocations_outside_records(obj.e_machine, rest)?;
+        } else {
+            // Look again in `warn_about_hidden_records`. A sorted table has the same rows.
+            found.unsorted = true;
+        }
     }
     Ok(Some((records, keys, proof)))
 }

@@ -16,6 +16,7 @@ bald-eh-frame-collect.workspace = true
 bald-eh-frame-convert.workspace = true
 bald-eh-frame-plan.workspace = true
 bald-eh-frame-policy.workspace = true
+bald-eh-frame-read.workspace = true
 bald-eh-frame-runs.workspace = true
 bald-got-key.workspace = true
 bald-reloc-records.workspace = true
