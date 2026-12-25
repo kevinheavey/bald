@@ -90,10 +90,10 @@ cases = "FdeTableCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], RelativeWord = [], FdeTable = ["merged_exact", "retirement_exact", "retired_exact", "kept_live"] }
 
 [elf-replace-spans]
-roots = ["crate::ranges_overlap", "crate::Taken::push", "crate::Taken::meets", "crate::FreeRooms::give", "crate::FreeRooms::take", "crate::Own::settle", "crate::Room::new", "crate::cursor::Cursor::new", "crate::cursor::Cursor::next", "crate::cursor::Cursor::end", "crate::cursor::Cursor::take", "crate::cursor::Cursor::take_tail"]
+roots = ["crate::ranges_overlap", "crate::Taken::push", "crate::Taken::meets", "crate::FreeRooms::give", "crate::FreeRooms::take", "crate::Own::give", "crate::Own::settle", "crate::Room::new", "crate::cursor::Cursor::new", "crate::cursor::Cursor::next", "crate::cursor::Cursor::end", "crate::cursor::Cursor::take", "crate::cursor::Cursor::take_tail"]
 include = ["bald_arithmetic::_"]
 cases = "TakenSpansCases"
-modules = { Straight = [], OverflowMode = [], SpanShape = [], LinkAllocationRefines = [], SpanRooms = [], SpanFront = [], IteratorStream = [], TakenSpans = ["overlap_exact", "fresh_good", "push_good", "meets_exact"], PartialLoop = [], OwnRooms = ["given", "taken", "again_claims", "fresh_claims"], Settled = ["settled"] }
+modules = { Straight = [], OverflowMode = [], SpanShape = [], LinkAllocationRefines = [], SpanRooms = [], SpanFront = [], IteratorStream = [], TakenSpans = ["overlap_exact", "fresh_good", "push_good", "meets_exact"], PartialLoop = [], OwnRooms = ["given", "taken", "again_claims", "fresh_claims"], Settled = ["settled"], RoomChoice = ["give_exact", "take_exact", "asked_in_turn", "put_back", "settle_exact"] }
 
 # In Rust too, a set is a map without values.
 [elf-replace-spans.models]
@@ -110,11 +110,11 @@ modules = { Straight = [], OverflowMode = [], SpanShape = [], LinkAllocationRefi
 
 # A section stays where its names are, or goes to a place that the object had or to unused room.
 [elf-replace-own]
-roots = ["crate::stays", "crate::places"]
+roots = ["crate::stays", "crate::places", "crate::kinds"]
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_copies::entry::Pinned"]
 arbitrary = true
 cases = "StaysPutCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], PartialLoop = [], StaysPut = ["stays_known"], PlainPlaces = ["places_known"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], PartialLoop = [], StaysPut = ["stays_known"], PlainPlaces = ["places_known"], PlaceKinds = ["kinds_exact"] }
 
 [elf-replace-copies]
 roots = ["crate::select_owner", "crate::entry::Pinned::publish"]

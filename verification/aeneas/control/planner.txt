@@ -1,13 +1,9 @@
-# Replacement selection and the fold that hands sorted ranges to the search.
+# Replacement selection. SpanUnion proves what the index of the ranges holds.
 elf-replace-plan previous Old}::replaced
 elf-replace-plan retired bald_elf_replace_plan::replaced
 elf-replace-plan ranges replaced::{impl * for *::{closure}<*}::call_mut
 elf-replace-plan code replaced::{impl * for *::{closure#1}<*}::call_mut
 elf-replace-plan endpoints replaced::{impl * for *::{closure#2}<*}::call_mut
-elf-replace-spans collect Spans}::new
-elf-replace-spans nonempty Spans}::new::{impl *}::call_mut
-elf-replace-spans compact Spans}::from_occupied
-elf-replace-spans start Spans}::from_occupied::{impl *}::call_mut
 elf-replace dynamic apply::dynamic
 elf-replace-tables update rela_dyn
 elf-replace-tables gone rela_dyn::{impl * for *::{closure#1}<*}::call

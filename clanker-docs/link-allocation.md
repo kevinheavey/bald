@@ -73,12 +73,14 @@ also check exact fit, refusal, retry, and a zero-only image.
 inside of one room, and all that is left stays apart from them. [The places of a patch](link-cache.md#what-a-patch-leaves-that-moves-or-adds-sections)
 shows how this and the proofs about pinned sections give every section bytes of its own.
 
-[Control checks](../verification/aeneas/control/Allocation.lean) cover
-the room comparison, the miss cache, the bounded candidate search and
-the handoff from `lay_out`. Swapping the checked branches must affect the
-observed behavior. These checks assume standard ordered-set behavior,
-predicate results and iterator semantics. The digest also covers the
-operands of the selected functions.
+[RoomChoice](../verification/aeneas/RoomChoice.lean) proves that the shipped code makes this choice. `give_exact` and
+`take_exact` show that the set of rooms of one kind and its remembered miss change exactly as `give` and `take` of the
+allocator proof do, so `choice` and `refusal` hold for them. `put_back` shows that an old place joins only the rooms of
+its kind, `asked_in_turn` that the kinds are asked in order until one has room, and `settle_exact` that a section
+without bytes, or for which no kind has room, goes to the cursor. [PlaceKinds](../verification/aeneas/PlaceKinds.lean)
+says which kinds a section may ask: only a section that the loader zeroes asks for a zeroed place, and a `.bss` with
+bytes in the file asks for none. Ten edits of the Rust code must each change a result and break one of these theorems,
+such as other bounds of the miss, the tail and the search. The proofs use the translator's model of an ordered set.
 
 Run `scripts/check-relr-proof.sh --images` for the [Rust probe](../verification/link_allocation_probe.rs)
 and [Lean replay](../verification/LinkAllocationReplay.lean). Across 9,838

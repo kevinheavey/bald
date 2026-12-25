@@ -49,6 +49,52 @@ private def settles : Option (Nat × Bool) :=
   | .ok (.Ok p,b) => some (p.val,b)
   | _ => none
 
+private def wants (f : Result FreeRooms) (size : Std.U64) (align : core.num.nonzero.NonZero Std.U64 core.num.niche_types.NonZeroU64Inner) : Option (Option Nat) × Result FreeRooms :=
+  match (do FreeRooms.take (← f) size align).match with
+  | .ok (o,f) => (some (o.map (·.val)),ok f)
+  | _ => (none,f)
+
+private def back (l : List (Std.U64 × Std.U64)) (f : Result FreeRooms := ok ⟨⟨[],false⟩,none⟩) : Result FreeRooms := do
+  let f ← f
+  l.foldlM (fun f (size,start) => FreeRooms.give f ⟨size,start⟩) f
+
+private def four : core.num.nonzero.NonZero Std.U64 core.num.niche_types.NonZeroU64Inner := ⟨⟨4#u64,by decide⟩⟩
+private def sixteen : core.num.nonzero.NonZero Std.U64 core.num.niche_types.NonZeroU64Inner := ⟨⟨16#u64,by decide⟩⟩
+
+/-- A section of 32 bytes finds nothing until a place of just that size comes. -/
+def RoomMiss := (wants (back [(32#u64,64#u64)] (wants (back [(8#u64,0#u64)]) 32#u64 sixteen).2) 32#u64 sixteen).1
+
+/-- What 16 bytes of 32 leave is a place for the next. -/
+def RoomSliver := (wants (wants (back [(32#u64,64#u64)]) 16#u64 sixteen).2 16#u64 sixteen).1
+
+/-- 63 places have the size at a wrong address. The next is the only one at a right one. -/
+def RoomBound := (wants (back ((4#u64,0#u64) :: (List.range 63).map (fun i => (8#u64,⟨BitVec.ofNat 64 (24 + 16 * i)⟩)) ++ [(8#u64,4096#u64)]))
+  8#u64 sixteen).1
+
+/-- The place at address zero has the size. The next larger one is at 64. -/
+def RoomStart := (wants (back [(4#u64,128#u64),(8#u64,0#u64),(12#u64,64#u64)]) 8#u64 four).1
+
+private def kinds (l : List (Std.Usize × Std.U64)) : Option (Option Nat) :=
+  match (do
+    let own ← l.foldlM (fun own (kind,start) => Own.give own kind start 32#u64) (alloc.vec.Vec.new _)
+    Own.take own (.from [2#usize,1#usize] (by simp; scalar_tac)) 32#u64 16#u64).match with
+  | .ok (o,_) => some (o.map (·.val))
+  | _ => none
+
+/-- Places of the kinds 0, 1 and 2, for a section that asks 2 and then 1. -/
+def KindAsked := kinds [(0#usize,16#u64),(1#usize,64#u64),(2#usize,128#u64)]
+
+def KindGiven := KindAsked
+
+/-- A section without bytes takes the next address of the segment, not the place of its object. -/
+def SettleEmpty : Option Nat :=
+  match (do
+    let rooms ← back [(32#u64,264#u64)]
+    Own.settle (alloc.vec.Vec.from [rooms] (by simp; scalar_tac)) (.from [0#usize] (by simp; scalar_tac)) (0#u64,16#u64)
+      ⟨4096#u64,8192#u64⟩ fresh).match with
+  | .ok (.Ok p,_) => some p.val
+  | _ => none
+
 def SettleAligned := settles.map (·.1)
 def SettleUsed := settles.map (·.2)
 
