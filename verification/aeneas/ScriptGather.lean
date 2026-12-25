@@ -47,10 +47,11 @@ theorem text_bytes {n : String} (h : n.utf8ByteSize ≤ Usize.max) : ∃ text : 
 theorem source_run {src : String} (small : src.utf8ByteSize ≤ Usize.max) {ts : List Token} {cs : List Command}
     (words_ : libraryWords src = some ts) (commands_ : commands ts.length ts = some cs) (all : ∀ c ∈ cs, known c = true) :
     ∃ text items, raw text.val = src.toByteArray.data.toList ∧ bald_library_script.read text = ok (some items) ∧
-      items.val.map (view text) = cs.flatMap saying := by
+      items.val.length ≤ src.utf8ByteSize ∧ items.val.map (view text) = cs.flatMap saying := by
   obtain ⟨text,bytes⟩ := text_bytes small
-  obtain ⟨items,run,views⟩ := ScriptLists.read_run text (by rw [bytes]; exact words_) commands_ all
-  exact ⟨text,items,bytes,run,views⟩
+  obtain ⟨items,run,few,views⟩ := ScriptLists.read_run text (by rw [bytes]; exact words_) commands_ all
+  have size : text.val.length = src.utf8ByteSize := by rw [← ScriptLists.raw_length,bytes]; rfl
+  exact ⟨text,items,bytes,run,by omega,views⟩
 
 /-! ## The reference does the same -/
 
