@@ -69,7 +69,7 @@ theorem pooled {A F : Type} {inst : core.ops.function.FnOnce F bald_par.Par A} {
 /-- The loop over the claimed members sets their flags. What it does to the claims is for messages. -/
 theorem flags_exact {t : Table} {claimed : alloc.vec.Vec (Std.Usize × Std.Usize)} {iter} {c : Chosen (σ := σ)} {queue causes flags e head f}
     (start : alloc.vec.IntoIteratorSharedVec.into_iter claimed = ok iter)
-    (run : bald_resolve_extract_speculate.speculate_loop members extract iter t c m queue causes flags e head = ok f) :
+    (run : bald_resolve_extract_speculate.speculate_loop members extract t c m queue causes flags e head iter = ok f) :
     ∃ (d : Chosen (σ := σ)) (flags' : Slice Bool) (e' : E), f = (d.shared_commons,d.reasons,d.causal_only,d.triggers,d.read_at,d.library_passes,d.drawing,d.followed,d.released_late,d.missed_late,d.released_needed,d.load_at,d.restart_on_conflict,d.map_walk,d.group_passes,d.weak_definers,d.weak_pairs,d.weak_order,d.providers,d.contested,d.order,d.lld_frontiers,d.lld_omit_member_causes,d.lld_picks,d.lld_conflict,d.last_lld_load,d.lld_shadowed,d.walked,d.drains,d.seeds,d.redefined,d.unproved,d.sweeps,d.group_shadows,d.visit,d.strong_definers,flags',e') ∧
       d.providers = c.providers ∧ d.contested = c.contested ∧ d.group_shadows = c.group_shadows ∧ flags'.val = claimed.val.foldl (fun l x => l.set x.2.val true) flags.val := by
   have begin_ : iter.i = 0 ∧ iter.slice.val = claimed.val := by
@@ -77,13 +77,13 @@ theorem flags_exact {t : Table} {claimed : alloc.vec.Vec (Std.Usize × Std.Usize
     cases ok_inj start
     exact ⟨rfl,by simp [alloc.vec.Vec.deref]⟩
   unfold bald_resolve_extract_speculate.speculate_loop at run
-  refine PartialLoop.returns (inv := fun x : core.slice.iter.Iter (Std.Usize × Std.Usize) × Chosen (σ := σ) × Slice Bool × E => x.1.slice.val = claimed.val ∧ x.1.i ≤ claimed.val.length ∧
-      x.2.1.providers = c.providers ∧ x.2.1.contested = c.contested ∧ x.2.1.group_shadows = c.group_shadows ∧ x.2.2.1.val = (claimed.val.take x.1.i).foldl (fun l x => l.set x.2.val true) flags.val)
+  refine PartialLoop.returns (inv := fun x : Chosen (σ := σ) × Slice Bool × E × core.slice.iter.Iter (Std.Usize × Std.Usize) => x.2.2.2.slice.val = claimed.val ∧ x.2.2.2.i ≤ claimed.val.length ∧
+      x.1.providers = c.providers ∧ x.1.contested = c.contested ∧ x.1.group_shadows = c.group_shadows ∧ x.2.1.val = (claimed.val.take x.2.2.2.i).foldl (fun l x => l.set x.2.val true) flags.val)
     (post := fun f => ∃ (d : Chosen (σ := σ)) (flags' : Slice Bool) (e' : E), f = (d.shared_commons,d.reasons,d.causal_only,d.triggers,d.read_at,d.library_passes,d.drawing,d.followed,d.released_late,d.missed_late,d.released_needed,d.load_at,d.restart_on_conflict,d.map_walk,d.group_passes,d.weak_definers,d.weak_pairs,d.weak_order,d.providers,d.contested,d.order,d.lld_frontiers,d.lld_omit_member_causes,d.lld_picks,d.lld_conflict,d.last_lld_load,d.lld_shadowed,d.walked,d.drains,d.seeds,d.redefined,d.unproved,d.sweeps,d.group_shadows,d.visit,d.strong_definers,flags',e') ∧
       d.providers = c.providers ∧ d.contested = c.contested ∧ d.group_shadows = c.group_shadows ∧ flags'.val = claimed.val.foldl (fun l x => l.set x.2.val true) flags.val) ?step ?start run
   case start => exact ⟨begin_.2,by rw [begin_.1]; omega,rfl,rfl,rfl,by rw [begin_.1]; rfl⟩
   clear run start begin_
-  rintro ⟨it,d,fl,e⟩ r ⟨slice,inside,prov,cont,shad,marks⟩ step
+  rintro ⟨d,fl,e,it⟩ r ⟨slice,inside,prov,cont,shad,marks⟩ step
   dsimp only at slice inside prov cont marks step
   unfold bald_resolve_extract_speculate.speculate_loop.body at step
   obtain ⟨⟨o,it'⟩,next,step⟩ := bound step
