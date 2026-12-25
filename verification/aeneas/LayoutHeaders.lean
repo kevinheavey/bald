@@ -146,6 +146,8 @@ def Loads (l : ElfHeaderLayout) (address offset size : Nat) : Prop := ∃ s ∈ 
 structure Settled (q : Setting) (l : ElfHeaderLayout) : Prop where
   /-- A program finds its headers in memory. -/
   own : q.shared = false → ∃ s ∈ l.segments.val, s.offset.val ≤ 64 ∧ 64 + 56 * l.phnum.val ≤ s.offset.val + s.filesz.val
+  /-- A program with a loader has a header for the headers. -/
+  told : q.shared = false → interpreter l ≠ none → l.phdr = true
   notes : ∀ n ∈ l.note_segments.val, n.size.val ≠ 0 → Loads l n.address.val n.offset.val n.size.val
   /-- RELRO protects memory of a writable LOAD, up to its last page. If it starts at bytes in the file, it says where they are. -/
   relro : ∀ r, l.relro = some r → Alone l r ∧ (∃ s ∈ l.segments.val, s.flags.val &&& 2 ≠ 0 ∧ s.vaddr.val ≤ r.addr.val ∧
@@ -181,7 +183,7 @@ theorem described {q : Setting} (s : Shows i rows) (k : Kinds l rows) (size : ro
   have some_ {r : Phdr} (kind : Nat) (mem : r ∈ rows) (is : r.p_type.val = kind) : r ∈ of kind rows := List.mem_filter.mpr ⟨mem,by simp [is]⟩
   unfold LayoutImage.described LayoutImage.table
   simp only [Bool.and_eq_true]
-  constructor
+  refine ⟨⟨⟨?_,?_⟩,?_⟩,?_⟩
   · cases sh : q.shared with
     | true => rfl
     | false =>
@@ -194,6 +196,46 @@ theorem described {q : Setting} (s : Shows i rows) (k : Kinds l rows) (size : ro
       unfold Shows at s
       simp only [show i.headers.length = l.phnum.val from len,Bool.and_eq_true,decide_eq_true_eq]
       omega
+  · simp only [Bool.or_eq_true]
+    by_cases i3 : interpreter l = none
+    · refine .inl (.inr (List.all_eq_true.mpr fun z mz => ?_))
+      have none_ : i.headers.filter (·.1.kind == 3) = [] := by
+        rw [of_kind s,List.map_eq_nil_iff,← List.length_eq_zero_iff,k.interpreter.count,i3]; rfl
+      have := List.filter_eq_nil_iff.mp none_ z mz
+      simpa using this
+    cases sh : q.shared with
+    | true => exact .inl (.inl rfl)
+    | false =>
+      have one_ : (i.headers.filter (·.1.kind == 6)).length = 1 := by
+        rw [of_kind s,List.length_map,k.table.count,h.told sh i3]; rfl
+      obtain ⟨z,mz⟩ := List.exists_mem_of_length_pos (by omega : 0 < (i.headers.filter (·.1.kind == 6)).length)
+      exact .inr (List.any_eq_true.mpr ⟨z,(List.mem_filter.mp mz).1,(List.mem_filter.mp mz).2⟩)
+  · refine List.all_eq_true.mpr fun z mz => ?_
+    have s' := s
+    unfold Shows at s'
+    rw [s'] at mz
+    obtain ⟨r,mr,rfl⟩ := List.mem_map.mp mz
+    have sized {id : Std.U32} {kind : Nat} {flags : Nat} {al : Section → Nat} (h : HeaderRows.Shows l id kind flags al r) : r.p_filesz.val = r.p_memsz.val := by
+      obtain ⟨x,-,-,-,-,-,a,b,-⟩ := h
+      rw [a,b]
+    have ok_ : r.p_type.val ∈ [2,3,4,6,0x6474e550,0x6474e553] → r.p_filesz.val = r.p_memsz.val := by
+      intro m
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at m
+      rcases m with t | t | t | t | t | t
+      · obtain ⟨_,-,_,h,-⟩ := k.dynamic.each r (some_ _ mr t); exact sized h
+      · obtain ⟨_,-,h⟩ := k.interpreter.each r (some_ _ mr t); exact sized h
+      · obtain ⟨j,lt,e⟩ := List.mem_iff_getElem.mp (some_ _ mr t)
+        have n := k.notes.length_eq
+        have good := (List.forall₂_iff_get.mp k.notes).2 j (by omega) lt
+        simp only [List.get_eq_getElem,e] at good
+        obtain ⟨-,-,-,-,a,b,-⟩ := good
+        rw [a,b]
+      · obtain ⟨-,-,-,a,b,-⟩ := k.table.each r (some_ _ mr t); rw [a,b]
+      · obtain ⟨_,_,-,-,-,-,-,a,b,-⟩ := k.index.each r (some_ _ mr t); rw [a,b]
+      · obtain ⟨_,-,h⟩ := k.property.each r (some_ _ mr t); exact sized h
+    by_cases m : r.p_type.val ∈ [2,3,4,6,0x6474e550,0x6474e553]
+    · have := ok_ m; simp [shown,this]
+    · simp only [shown,List.contains_eq_mem,m,decide_false,Bool.not_false,Bool.true_or]
   · refine List.all_eq_true.mpr fun z mz => ?_
     unfold Shows at s
     rw [s] at mz
