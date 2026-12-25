@@ -1046,9 +1046,9 @@ GotRecordPacked	output-dyn-records	src/got.rs	if packed {	if !packed {	some 0	so
 GotRecordImport	output-dyn-records	src/got.rs	self.imports.contains(&global) ||	self.imports.contains(&global) &&	some 0	some 4096	GotRecords	recorded
 GotRecordFixed	output-dyn-records	src/got.rs	bald_reloc_scan::GF_BASE_REL == 0	bald_reloc_scan::GF_BASE_REL != 0	some 0	some 4096	GotRecords	recorded
 GotRecordAddend	output-dyn-records	src/got.rs	value.wrapping_add(addend as u64)	value.wrapping_sub(addend as u64)	some 4104	some 4088	GotRecords	recorded
-StatementPlaces	gnu-default-order	src/lib.rs	2 * index as u8 + 1,	2 * index as u8,	[some 0, some 2, some 4, some 1]	[some 0, some 2, some 4, some 0]	StatementOrder	tie_exact
 TlsRecordOwn	output-dyn-records	src/tls.rs	(place as i64).wrapping_add(addend)	(place as i64).wrapping_sub(addend).wrapping_neg()	some [[0, 18, 16]]	some [[0, 18, -16]]	TlsRecords	offset
 TlsRecordPair	output-dyn-records	src/tls.rs	[self.record(symbol, number, 0), self.record(symbol, place, 0)]	[self.record(symbol, place, 0), self.record(symbol, number, 0)]	some [[5, 16, 0], [5, 17, 0]]	some [[5, 17, 0], [5, 16, 0]]	TlsRecords	pair
 TlsRecordRound	output-dyn-records	src/tls.rs	if self.plt && !matches!	if !self.plt && !matches!	some []	some [[5, 16, 0], [5, 17, 0]]	TlsRecords	nothing
 TlsRecordLater	output-dyn-records	src/tls.rs	if !self.plt && self.apart {	if self.plt && self.apart {	some []	some [[5, 36, 0]]	TlsRecords	later
 TlsRecordNegated	output-dyn-records	src/tls.rs	addend: place.wrapping_neg() as i64	addend: place as i64	some [[0, 37, -16]]	some [[0, 37, 16]]	TlsRecords	negated
+StatementPlaces	layout-builtin-order	gnu-default-order:src/lib.rs	2 * index as u8 + 1,	2 * index as u8,	[some 0, some 2, some 4, some 1]	[some 0, some 2, some 4, some 0]	StatementOrder	tie_exact
