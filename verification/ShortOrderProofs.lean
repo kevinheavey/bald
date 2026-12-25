@@ -155,9 +155,8 @@ private theorem decoded {b : ByteArray} {ss : List Mapping.Segment} {ts : Elf.Ta
       cases ok
       exact ⟨.inl rfl,fun q same => by cases same; exact ⟨t,by simp,first,limit⟩,fun p same => by cases same; exact ⟨u,by simp,second⟩⟩
 
-/-- Row `i` is one that others can look for. The detailed description only thinks of definitions. A program that gives a function of a library an address
-has a row for it that isn't one. -/
-def Known (c : Case) (i : Nat) : Prop := i < c.places.count ∧ (c.view.symbol c.bytes i).any (·.defined) = true
+/-- Row `i` is one that others can look for: a definition, or a function of a library to which the program gives an address. -/
+def Known (c : Case) (i : Nat) : Prop := i < c.places.count ∧ (c.view.symbol c.bytes i).any (fun s => s.defined || s.value != 0) = true
 
 private theorem hashes (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (h : Loaded c moves) {j : Nat} (some_ : Known c j) :
     ∃ (all : List Dynamic.HashIndex.Table) (names : List Name) (exports : List Nat), Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count = .ok all ∧
@@ -166,7 +165,7 @@ private theorem hashes (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (h 
   have tagged : c.view.tags.isEmpty = false := by rw [(linked_tags h.read).1]; simpa using tagged
   have named : (c.places.count == 0) = false := by have := some_.1; simp; omega
   simp only [tagged,named,Bool.false_or,Bool.and_eq_true] at ok
-  have listed : ∀ i, Known c i → i ∈ ((List.range c.places.count).map (c.view.symbol c.bytes)).zipIdx.filterMap fun (s,i) => if s.any View.Symbol.defined then some i else none := by
+  have listed : ∀ i, Known c i → i ∈ ((List.range c.places.count).map (c.view.symbol c.bytes)).zipIdx.filterMap fun (s,i) => if s.any (fun y => y.defined || y.value != 0) then some i else none := by
     intro i some_
     refine List.mem_filterMap.mpr ⟨(c.view.symbol c.bytes i,i),?_,by simp only [some_.2,ite_true]⟩
     rw [List.mem_zipIdx_iff_getElem?]
@@ -174,7 +173,8 @@ private theorem hashes (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (h 
   have ok := ok.2
   rcases Bool.or_eq_true_iff.mp ok with none_ | ok
   · have := listed j some_
-    rw [List.isEmpty_iff.mp none_] at this
+    simp only [Bool.and_eq_true] at none_
+    rw [List.isEmpty_iff.mp none_.1.1] at this
     cases this
   · cases made : Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count with
     | error e => rw [made] at ok; cases ok
