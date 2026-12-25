@@ -691,8 +691,10 @@ shows. It has a copy of the conditions, so change both together:
     e2526a50. No entry has it yet, and `or_insert_with` may keep it from type-checking in Lean.
   - Sorts: [LaidOut](../verification/aeneas/LaidOut.lean) proves that `lay_out` (constructors) and `lay_out_reordered` (`.text` in GNU
     mode, `--sort-section` and the like) give each input of their list the offset of `offsets::assign` and change no other row.
-    [SortedRows](../verification/aeneas/SortedRows.lean) derives from it that these are the slots (`rows_sorted`). Assumed: the list has all inputs
-    of the output section, each once. `geometry_exact` proves that the size and alignment are those of the section's header, for
+    [SortedRows](../verification/aeneas/SortedRows.lean) derives from it that these are the slots (`rows_sorted`). [GnuTextSort](../verification/aeneas/GnuTextSort.lean)
+    proves that the list for `.text` has all inputs of the output section, each once with its offset, in ascending order, before the sort by
+    name (`inputs_exact`, `held_iff`, `held_once`). Its model of `par_flatten` joins the lists of the files. Assumed: `sort_by_name`
+    only changes the order, and the lists of the other callers are complete, too. `geometry_exact` proves that the size and alignment are those of the section's header, for
     links that delete no bytes from sections and inputs that were not compressed. `place`, for ordering files, and `apply_link_order`
     pair the inputs themselves, and this is assumed.
   - 4,096 or more offsets of SHF_LINK_ORDER sections: the parallel loop with `rows[section.section().index()].offset = offset` in
