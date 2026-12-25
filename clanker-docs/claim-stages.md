@@ -439,8 +439,8 @@ Of the two theorems that connect Bald's archive drains to the Lean linker, `memb
 But until 25 December 2026 both asked for something of every table that fits the archives, and some of those tables lack it as soon as two archives
 have a name. That is so in every static C program, so neither theorem said anything about one (`Leads`, `writes` and `rows` before `leads_exact`).
 Now a [second example](../verification/aeneas/PairLoads.lean), with such a name, meets all assumptions of `scan_loads`. For the scan,
-[tracked_loads](lean-linker-roadmap.md) no longer assumes when `GroupPasses::allows` skips a pass. It assumes that `eager::collect` lists the symbols of the
-named files. `members_exact` no longer assumes what functions of `speculate` do.
+[tracked_loads](lean-linker-roadmap.md) no longer assumes when `GroupPasses::allows` skips a pass, and
+`eager::collect` is proved to list the symbols of the named files for it. `members_exact` no longer assumes what functions of `speculate` do.
 
 The proofs of 80 to 82 cover the search in archives, the competition of ordinary definitions and the collection of sections. Missing are definitions in libraries, tentative
 storage that meets one, versions, visibility and exports.
