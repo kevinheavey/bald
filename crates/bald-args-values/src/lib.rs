@@ -953,12 +953,13 @@ pub fn magic_mode<const OMAGIC: bool, const ENABLED: bool>(layout: &mut ElfLayou
         layout.lld_nmagic = ENABLED;
     }
     layout.args.magic = if !lld {
-        if !ENABLED {
-            Magic::Normal
-        } else if OMAGIC {
+        // Only LLD has `--no-nmagic`, and it doesn't take back `-N`.
+        if ENABLED && !OMAGIC {
+            Magic::NMagic
+        } else if o {
             Magic::OMagic
         } else {
-            Magic::NMagic
+            Magic::Normal
         }
     } else if o {
         Magic::OMagic
