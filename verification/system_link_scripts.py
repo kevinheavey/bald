@@ -424,6 +424,34 @@ SECTIONS {
     require(observe(compare(bench, where, make))[0] == 42, "wrong status")
 
 
+def pinned(bench, where):
+    """A PIE whose script starts at another address than zero stays there with GNU ld, which writes a file of type EXEC. With LLD's rules it can still move.
+    A static PIE of glibc then crashes with every linker, because it takes the address of its first byte for the distance that it moved."""
+    gnu = like_gnu(bench, where)
+    for kind in ("pie", "static-pie"):
+        flag, link = KINDS[kind]
+        here = where/kind
+        here.mkdir()
+        script = here/"high.ld"
+        script.write_text(default(kind).replace('SEGMENT_START("text-segment", 0)', "0x400000"))
+        require("0x400000" in script.read_text(), script.read_text())
+        objects = compile_all("gcc", [SORT, WORK], [flag, "-O2"], here)
+
+        def make(who, out, *more, by=gnu):
+            by.link(who, out, "gcc", link, *objects, "-lm", "-pthread", f"-Wl,-T,{script}", *more)
+            return out
+
+        def known(out):
+            return next(k for k in ("EXEC", "DYN") if k in run("readelf", "-h", str(out)))
+
+        if kind == "pie":
+            compare(gnu, here, make, skip=("lld",))
+        seen = {who: known(make(who, here/f"{who}.out")) for who in ("reference", "gnu", "bald")}
+        require(set(seen.values()) == {"EXEC"}, (kind, seen))
+        moves = make("reference", here/"moves", "-Wl,--flavor=ld.lld", by=bench)
+        require(known(moves) == "DYN" and (kind == "static-pie" or observe(moves) == observe(here/"gnu.out")), kind)
+
+
 def repairs(bench, where):
     """An edited program from its earlier file, in both archive orders."""
     script = where/"pie.ld"
@@ -481,7 +509,7 @@ def refusals(bench, where):
 
 
 def collect(options):
-    cases = {f.__name__: f for f in (shared, segments, symbols, exports, collection, banks, freestanding, repairs, refusals)}
+    cases = {f.__name__: f for f in (shared, segments, symbols, exports, collection, banks, freestanding, pinned, repairs, refusals)}
     cases.update(defaults(options.clang))
     return cases
 
