@@ -46,8 +46,9 @@ def closed (g : Step.Segment) : Seg.Segment :=
   { flags := g.flags, first := g.first, last := g.last, vaddr := g.vaddr, paddr := g.paddr, offset := g.offset,
     filesz := g.filesz, memsz := g.memsz, align := g.align }
 
+/-- The numbers of its sections do not matter from here on, and the link changes them when empty sections go. -/
 def final (g : Seg.Segment) : Out.Segment :=
-  { flags := g.flags, first := g.first, last := g.last, vaddr := g.vaddr, paddr := g.paddr, offset := g.offset,
+  { flags := g.flags, first := 0#usize, last := 0#usize, vaddr := g.vaddr, paddr := g.paddr, offset := g.offset,
     filesz := g.filesz, memsz := g.memsz, align := g.align }
 
 def over {α β : Type} (f : α → β) (s : Slice α) : Slice β :=
