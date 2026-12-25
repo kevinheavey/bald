@@ -115,13 +115,15 @@ structure Shown (q : Setting) (t : SystemLink.Stages.Table) (r : LayoutRoom) (s 
   thread : r.thread = s.flags.val.testBit 10
   change : r.change = t.change q
   head : r.head = 0 ∨ r.head = t.head q
+  note : s.sh_type = bald_elf_types.SHT_NOTE → r.note = true
 
 private theorem bit {a b : Std.U64} (h : a &&& 1031#u64 = b &&& 1031#u64) {i : Nat} (on : Nat.testBit 1031 i = true) : a.val.testBit i = b.val.testBit i := by
   have := congrArg (fun x : Std.U64 => x.val.testBit i) h
   simpa [UScalar.val_and,Nat.testBit_and,on] using this
 
 /-- What Bald asks for fits the claim. -/
-def Row.Suits (r : Row) : Prop := r.align.val ≠ 0 ∧ r.flags.val.testBit 2 = r.kind.code ∧ r.flags.val.testBit 10 = false ∧ r.type ≠ bald_elf_types.SHT_NOBITS ∧ r.kind.note = false
+def Row.Suits (r : Row) : Prop := r.align.val ≠ 0 ∧ r.flags.val.testBit 2 = r.kind.code ∧ r.flags.val.testBit 10 = false ∧ r.type ≠ bald_elf_types.SHT_NOBITS ∧
+  (r.kind.note = true → r.type = bald_elf_types.SHT_NOTE)
 
 def Row.extra (r : Row) : Extra := ⟨r.kind,r.size.val,r.align.val⟩
 
@@ -140,7 +142,7 @@ theorem Row.Has.seat {q : Setting} {r : Row} {last : OutSecs} (h : r.Has last) (
   · rw [S.code,bit flags (by decide)]; exact code.symm
   · exact absurd (type_.symm.trans (S.zero z)) bytes
   · rw [S.thread,bit flags (by decide)]; exact thread
-  · exact absurd (note.symm.trans n) (by decide)
+  · exact S.note (type_.trans (note n))
   · exact S.head.imp_right fun h => ⟨h.symm,rfl⟩
 
 /-- All tables of one step have their rooms. -/
@@ -205,16 +207,16 @@ theorem Makes.seats {q : Setting} {a b last : OutSecs} {told : List Told} {ids :
 private theorem types : bald_elf_types.SHT_PROGBITS ≠ bald_elf_types.SHT_NOBITS ∧ bald_elf_types.SHT_RELA ≠ bald_elf_types.SHT_NOBITS := by
   unfold bald_elf_types.SHT_PROGBITS bald_elf_types.SHT_NOBITS bald_elf_types.SHT_RELA; decide
 
-private theorem suited (t : SystemLink.Stages.Table) (f : Std.U64) (ok_ : (f.val.testBit 2 == t.code && !f.val.testBit 10 && !t.note) = true) {n type_ id size} {a : Std.U64} (pos : a.val ≠ 0)
-    (bytes : type_ ≠ bald_elf_types.SHT_NOBITS) : Row.Suits ⟨t,n,f,type_,id,size,a⟩ := by
+private theorem suited (t : SystemLink.Stages.Table) (f : Std.U64) (ok_ : (f.val.testBit 2 == t.code && !f.val.testBit 10) = true) {n type_ id size} {a : Std.U64} (pos : a.val ≠ 0)
+    (bytes : type_ ≠ bald_elf_types.SHT_NOBITS) (note : t.note = true → type_ = bald_elf_types.SHT_NOTE := by intro h; cases h) : Row.Suits ⟨t,n,f,type_,id,size,a⟩ := by
   simp only [Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at ok_
-  exact ⟨pos,ok_.1.1,ok_.1.2,bytes,ok_.2⟩
+  exact ⟨pos,ok_.1,ok_.2,bytes,note⟩
 
 /-- A step with one table. -/
 theorem single (t : SystemLink.Stages.Table) {before after : OutSecs} {label : Slice Std.U8} {f : Std.U64} {type_ : Std.U32} {k : OutputSectionId} {size a : Std.U64}
-    (h : Table before after label f type_ k size a) (ok_ : (f.val.testBit 2 == t.code && !f.val.testBit 10 && !t.note) = true) (pos : a.val ≠ 0)
-    (bytes : type_ ≠ bald_elf_types.SHT_NOBITS) : Makes before after [(t,label.val,size.val,a.val)] [k] :=
-  ⟨[⟨t,label.val,f,type_,k,size,a⟩],rfl,rfl,.cons label rfl h (.nil _),by simpa using suited t f ok_ pos bytes⟩
+    (h : Table before after label f type_ k size a) (ok_ : (f.val.testBit 2 == t.code && !f.val.testBit 10) = true) (pos : a.val ≠ 0)
+    (bytes : type_ ≠ bald_elf_types.SHT_NOBITS) (note : t.note = true → type_ = bald_elf_types.SHT_NOTE := by intro h; cases h) : Makes before after [(t,label.val,size.val,a.val)] [k] :=
+  ⟨[⟨t,label.val,f,type_,k,size,a⟩],rfl,rfl,.cons label rfl h (.nil _),by simpa using suited t f ok_ pos bytes note⟩
 
 /-- The words of the GOT. -/
 theorem got {before after : OutSecs} {dot : Slice Std.U8} {k : OutputSectionId} {size word : Std.U64} (name_ : dot.val = text ".got")
