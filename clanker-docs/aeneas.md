@@ -799,6 +799,7 @@ The suite replaced 379 Kani harnesses:
   [SkippedLibraries](../verification/aeneas/SkippedLibraries.lean) goes on to `settled_metadata`: Bald may leave out the first libraries if they don't have the name (`skipping`), and if
   the libraries are loaded in another order, the import goes to the first one in that order (`settles`).
   [KeptLibraries](../verification/aeneas/KeptLibraries.lean) says that this is the first library that supplies the name in the reference (`kept_library`).
+  [ImportedLibraries](../verification/aeneas/ImportedLibraries.lean) starts from the name that the objects leave open (`imported_library`).
   [RetainedWitness](../verification/aeneas/RetainedWitness.lean) is an example in which all assumptions of `settled` and of `skipping` hold.
 - [FirstLibrary](../verification/aeneas/FirstLibrary.lean): `FirstDefinitions::get` returns the first library of its list whose symbols answer to a name, with its
   place and the record of the symbol (`first_library`). This is the search without the index, which only very large links build. The model `Real` fills the open
