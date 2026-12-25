@@ -73,7 +73,7 @@ two answers. **Shown** needs both of these, and everything else is **not shown**
 | `LayoutClaim` (125) | not shown | |
 | `ContentsClaim` (126) | not shown | |
 | `UnwindClaim` (127) | not shown | `Listing.Tidy` is a premise that nobody has proved for Bald |
-| `Settings.Claim` (128) | not shown | |
+| `Settings.Claim` (128) | not shown | No single command, files included, for which all assumptions are proved. The test compares about 6,000 commands of Bald's own parser and finds no difference, and the full commands of Clang, GCC and rustc are proved to be ones that the proof handles |
 
 These have the forms that went wrong before, so they come first:
 
