@@ -412,6 +412,7 @@ bald-elf-replace-symtab = { path = "crates/bald-elf-replace-symtab", version = "
 bald-elf-replace-tables = { path = "crates/bald-elf-replace-tables", version = "3.0.0" }
 bald-elf-replace-tls = { path = "crates/bald-elf-replace-tls", version = "17.0.0" }
 bald-elf-replace-transfer = { path = "crates/bald-elf-replace-transfer", version = "6.0.0" }
+bald-elf-replace-unloaded = { path = "crates/bald-elf-replace-unloaded", version = "1.0.0" }
 bald-elf-replace-unwind = { path = "crates/bald-elf-replace-unwind", version = "10.0.0" }
 bald-elf-replace-valid = { path = "crates/bald-elf-replace-valid", version = "5.0.0" }
 bald-elf-replace-verified = { path = "crates/bald-elf-replace-verified", version = "1.0.0" }

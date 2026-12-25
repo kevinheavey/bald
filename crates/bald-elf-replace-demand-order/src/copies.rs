@@ -2,12 +2,12 @@
 //! several inputs, of which the link keeps the one that it loads first.
 use super::Key;
 use bald_elf_replace::Changed;
-use bald_elf_replace_demand::unloaded::Side;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_kept_loaded::Edited;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_same_copies as same;
+use bald_elf_replace_unloaded::Side;
 use bald_elf_types::{STB_LOCAL, STB_WEAK};
 use bald_input_cache_format::EntryView;
 use bald_input_name::name_key;

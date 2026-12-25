@@ -4273,6 +4273,7 @@ dependencies = [
  "bald-elf-replace-old",
  "bald-elf-replace-same-copies",
  "bald-elf-replace-state",
+ "bald-elf-replace-unloaded",
  "bald-elf-types",
  "bald-input-cache-fingerprint",
  "bald-input-cache-format",
@@ -5443,6 +5444,23 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-types",
  "bald-par",
+]
+
+[[package]]
+name = "bald-elf-replace-unloaded"
+version = "1.0.0"
+dependencies = [
+ "bald-ar",
+ "bald-elf-archive-patch",
+ "bald-elf-replace",
+ "bald-elf-replace-demand",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-old",
+ "bald-elf-replace-places",
+ "bald-elf-types",
+ "bald-input-name",
+ "bald-par",
+ "rustc-hash",
 ]
 
 [[package]]

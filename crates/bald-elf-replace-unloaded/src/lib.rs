@@ -1,8 +1,8 @@
 //! An input that is loaded when asked, a member of an archive, can be loaded sooner or later after an edit: something
 //! asks for it that did not, or it defines a name that was asked for before. Then all that it asks for is asked for
 //! sooner or later too, and what defines those names may be another member.
-use crate::archive::{loose_definitions, selected};
 use bald_elf_replace::Changed;
+use bald_elf_replace_demand::archive::{loose_definitions, selected};
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_places::Scripts;

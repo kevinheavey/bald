@@ -13,7 +13,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// defines, so none was for these; a changed object's new definition of
 /// one, as rustc's moving a generic instance between codegen units makes,
 /// extracts or drops no member. Those of the objects `without` are left out.
-pub(crate) fn loose_definitions(shelf: &Shelf<'_, '_, '_>, without: &FxHashSet<&str>) -> FxHashSet<u64> {
+pub fn loose_definitions(shelf: &Shelf<'_, '_, '_>, without: &FxHashSet<&str>) -> FxHashSet<u64> {
     let ahead = |key: &str| ahead(shelf.order, key) && !without.contains(key);
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
         (shelf.state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
@@ -394,7 +394,7 @@ pub fn transitions<'s>(
 }
 
 /// The members the link selected or a patch has placed since, by their stable keys, and its regular archives.
-pub(crate) fn selected<'s>(
+pub fn selected<'s>(
     par: &bald_par::Par,
     shelf: &'s Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
