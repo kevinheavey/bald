@@ -107,8 +107,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   only a library asks for, and a `static` name that only one file knows. So `&f == &alias` always holds, as C requires. With GNU ld and LLD 23 it doesn't if code computes the addresses or data
   holds them, except in some simple cases. LLD gives each name a stub of its own. For a name from `--defsym` it uses the resolver itself as the
   function, and the program crashes. If a library asks for a called name, GNU ld gives it another address than the program. GNU ld and LLD export
-  names that no file of the program mentions with the resolver, and glibc doesn't start a program if a library asks for such a name. Shared
-  libraries still follow GNU ld and LLD.
+  names that no file of the program mentions with the resolver, and glibc doesn't start a program if a library asks for such a name.
+- In an x86-64 shared library, all exported names of an IFUNC have one address, and so do all hidden ones, also with `-Bsymbolic`. In GNU ld and
+  LLD 23, two hidden names differ, and in LLD two exported names with `-Bsymbolic` too. An exported and a hidden name of one IFUNC still differ in all three linkers: if `f` is
+  exported and `hidden_f` is a hidden alias, then `&f != &hidden_f` in the library. The loader calls the resolver for `f`, and `hidden_f` has the address of a
+  stub. To make them equal, Bald would have to export the stub, and each call from another module would take one more jump.
 - Dynamic relocations that bind an IFUNC the output defines come after the
   other symbolic ones in both modes, as in GNU ld, so a resolver never reads
   a pointer that is not relocated yet. LLD sorts them among the others.
