@@ -27,8 +27,8 @@ class Quiet (σ : Type) [Foreign σ] [Calls σ] : Prop where
   /-- The classifier of a version script answers. -/
   classifier : ∀ s, ∃ o, bald_input_storage.LinkStorage.name_classifier (σ := σ) s = ok o
   class_of : ∀ c s, Returns (class_of (σ := σ) c s)
-  /-- A slice has an address. -/
-  address : ∀ {T : Type} (s : Slice T), ∃ p a, core.slice.Slice.as_ptr (σ := σ) s = ok p ∧ RawPtr.expose_addr p = ok a
+  /-- The table of section headers has an address. This cannot hold for every type: a pointer is modelled as a value of its type, and some types have none. -/
+  address : ∀ s : Slice bald_elf_abi.Shdr, ∃ p a, core.slice.Slice.as_ptr (σ := σ) s = ok p ∧ RawPtr.expose_addr p = ok a
   bald_input_cache_state_incremental_enabled : ∀ x0, Returns (bald_input_cache_state.incremental_enabled (σ := σ) x0)
   stream : ∀ s, Returns (bald_input_decompress.Stream.decode (σ := σ) s)
   relocation_threads : Returns (bald_input_relocations.threads (σ := σ))
