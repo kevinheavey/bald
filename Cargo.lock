@@ -6409,6 +6409,7 @@ dependencies = [
  "bald-args-elf",
  "bald-binary-read",
  "bald-elf-types",
+ "bald-gnu-property-fold",
  "bald-gnu-property-metadata",
  "bald-input-types",
  "bald-layout-bin-attrs",
@@ -6417,6 +6418,10 @@ dependencies = [
  "bald-rayon",
  "rustc-hash",
 ]
+
+[[package]]
+name = "bald-gnu-property-fold"
+version = "26.0.0"
 
 [[package]]
 name = "bald-gnu-property-metadata"

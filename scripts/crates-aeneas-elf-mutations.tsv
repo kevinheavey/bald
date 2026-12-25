@@ -916,3 +916,7 @@ FrameSectionsTail	output-apply-eh	src/lib.rs	        .fill(0);	        .fill(1);
 FrameSectionsStart	output-apply-eh	src/lib.rs	usize::try_from(osec.offset + layout.eh.base)	usize::try_from(osec.offset)	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	some [(9, 6), (1, 8), (9, 10), (2, 20), (0, 8), (9, 12)]	FrameSections	placed
 FrameCompleteRoom	output-apply-eh	src/lib.rs	if layout.eh.base.saturating_add(layout.eh.size) > osec.size {	if layout.eh.base.saturating_add(layout.eh.size) >= osec.size {	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	none	FrameComplete	complete
 FrameKeepFirst	output-apply-eh	src/lib.rs	|row, last| row.0 == last.0	|row, last| row.1 == last.1	[(1, 1), (2, 2)]	[(1, 1), (1, 2)]	FrameStored	keeps
+PropertyFoldNotes	gnu-property-fold	src/lib.rs	self.bits |= bits	self.bits &= bits	some 3	some 0	PropertyFold	shared
+PropertyFoldFiles	gnu-property-fold	src/lib.rs	self.earlier &= self.bits	self.earlier |= self.bits	some 1	some 3	PropertyFold	shared
+PropertyFoldMissing	gnu-property-fold	src/lib.rs	if self.files == files	if self.files <= files	some 0	some 3	PropertyFold	shared
+PropertyFoldCount	gnu-property-fold	src/lib.rs	if self.file == file 	if self.file > file 	some 0	some 1	PropertyFold	shared

@@ -2150,6 +2150,11 @@ roots = ["crate::x86_64_iplt_jump", "crate::plt::write"]
 cases = "IpltJumpCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], IpltJump = ["jump_exact", "jumps", "entered"], LoopRounds = [], PltWriter = ["entry_exact", "lazy_exact", "stores_slice", "round", "written", "present", "called_exact", "waits", "witness", "contract", "contract_starts"], FileRows = ["tables", "last", "calls_slot", "calls_resolver"], PltCalls = ["calls", "delivers", "stub"], PltCallsWitness = ["example_calls"] }
 
+[gnu-property-fold]
+roots = ["crate::_::new", "crate::_::add", "crate::_::finish"]
+cases = "PropertyFoldCases"
+modules = { Straight = [], PropertyFold = ["shared", "claimed", "example_shared"] }
+
 [output-plt]
 roots = ["crate::reach::disp32"]
 include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_", "bald_elf_types::_"]

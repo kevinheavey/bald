@@ -2212,6 +2212,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   [PltCallsWitness](../verification/aeneas/PltCallsWitness.lean), a small program with lazy binding meets all of this. [FileRows](../verification/aeneas/FileRows.lean) is about the claim's reader: by `tables`,
   it finds exactly the rows of the tables that the dynamic section names, and by `last`, a row of the PLT's table decides what the loader writes to its word.
   By `stub`, a call to a stub of `.iplt` runs the indirect function whose resolver the relocation of its word names.
+- [PropertyFold](../verification/aeneas/PropertyFold.lean) is about the processor features, such as IBT, that a program promises to support (`bald-gnu-property-fold`). By `shared`, it has
+  a bit exactly if each input has it in one of its notes. By `claimed`, with the bits that the command forces these are the features that the claim asks for (`SystemLink.features`).
+  Assumed: the notes come in the order of their files, and say what the claim reads in each file. Not translated: `merge` in `bald-gnu-properties`, which reads and sorts the notes and
+  counts the inputs with code.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in

@@ -505,6 +505,7 @@ bald-gcc-options = { path = "crates/bald-gcc-options", version = "2.0.0" }
 bald-global-name = { path = "crates/bald-global-name", version = "3.0.0" }
 bald-gnu-default-order = { path = "crates/bald-gnu-default-order", version = "1.0.0" }
 bald-gnu-properties = { path = "crates/bald-gnu-properties", version = "33.0.0" }
+bald-gnu-property-fold = { path = "crates/bald-gnu-property-fold", version = "26.0.0" }
 bald-gnu-property-metadata = { path = "crates/bald-gnu-property-metadata", version = "35.0.0" }
 bald-gnu-section-policy = { path = "crates/bald-gnu-section-policy", version = "1.3.0" }
 bald-got-reach = { path = "crates/bald-got-reach", version = "15.0.0" }

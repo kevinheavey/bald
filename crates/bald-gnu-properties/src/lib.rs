@@ -1,6 +1,7 @@
 //! `.note.gnu.property` merging and the CET and AArch64 branch-protection
 //! requests that adjust it.
 mod just_symbols;
+use bald_gnu_property_fold::Shared;
 use bald_gnu_property_metadata as metadata;
 use metadata::pauth::{self, CoreInfo};
 use std::io::Write as _;
@@ -250,16 +251,17 @@ pub fn merge(
         }
     }
     let Merged { and_props, or_and_props, or_props } = merged;
+    // An OR_AND property survives at zero too: every input saying it uses
+    // nothing is still said (GNU ld keeps it).
+    let or_and_props = or_and_props
+        .into_iter()
+        .filter(|(_, fold)| fold.files == code_files && (fold.value != 0 || x86))
+        .map(|(kind, fold)| (kind, fold.value));
     let mut props: FxHashMap<u32, u32> = and_props
         .into_iter()
-        .map(|(kind, fold)| (kind, fold.finish()))
-        .chain(or_and_props.into_iter().map(|(kind, fold)| (kind, (fold.value, fold.files))))
-        // An object without the property contributes all-zeroes; only
-        // properties present in every input object survive the AND. An
-        // OR_AND property survives at zero too: every input saying it uses
-        // nothing is still said (GNU ld keeps it).
-        .filter(|&(kind, (v, n))| n == code_files && (v != 0 || x86 && is_or_and_property(kind)))
-        .map(|(kind, (value, ..))| (kind, value))
+        .map(|(kind, fold)| (kind, fold.finish(code_files)))
+        .filter(|&(_, value)| value != 0)
+        .chain(or_and_props)
         .chain(or_props)
         .collect();
     if aarch64 {
@@ -372,37 +374,9 @@ impl Target {
 /// The AND, OR_AND and OR properties merged so far.
 #[derive(Default)]
 struct Merged {
-    and_props: FxHashMap<u32, AndFold>,
+    and_props: FxHashMap<u32, Shared>,
     or_and_props: FxHashMap<u32, OrAndFold>,
     or_props: FxHashMap<u32, u32>,
-}
-
-/// An AND property: the AND over the files before the current one, the
-/// distinct files counted, and the current file with the OR of its notes.
-/// Files arrive one after another (`merge` orders them).
-struct AndFold {
-    earlier: u32,
-    files: usize,
-    file: u32,
-    bits: u32,
-}
-
-impl AndFold {
-    fn add(&mut self, fi: u32, value: u32) {
-        if self.file == fi {
-            self.bits |= value;
-        } else {
-            self.earlier &= self.bits;
-            self.files += 1;
-            self.file = fi;
-            self.bits = value;
-        }
-    }
-
-    /// The value over every file so far, and how many there were.
-    fn finish(&self) -> (u32, usize) {
-        (self.earlier & self.bits, self.files)
-    }
 }
 
 /// An OR_AND property: the OR of every value, the distinct files counted,
@@ -431,12 +405,7 @@ impl Merged {
             return Contribution::Other;
         }
         if is_and_property(kind) || (riscv && kind == 0xc000_0000) {
-            self.and_props.entry(kind).and_modify(|fold| fold.add(fi, value)).or_insert(AndFold {
-                earlier: u32::MAX,
-                files: 1,
-                file: fi,
-                bits: value,
-            });
+            self.and_props.entry(kind).and_modify(|fold| fold.add(fi, value)).or_insert(Shared::new(fi, value));
             return Contribution::And(kind, value);
         }
         if is_or_and_property(kind) {
@@ -889,7 +858,8 @@ mod repeated_properties {
             merged.add(file, GNU_PROPERTY_X86_FEATURE_1_AND, value, (true, false, false));
             merged.add(file, GNU_PROPERTY_X86_ISA_1_USED, value, (true, false, false));
         }
-        assert_eq!(merged.and_props[&GNU_PROPERTY_X86_FEATURE_1_AND].finish(), (2, 2));
+        let shared = merged.and_props[&GNU_PROPERTY_X86_FEATURE_1_AND];
+        assert_eq!([2, 3].map(|files| shared.finish(files)), [2, 0]);
         let used = &merged.or_and_props[&GNU_PROPERTY_X86_ISA_1_USED];
         assert_eq!((used.value, used.files), (7, 2));
     }
