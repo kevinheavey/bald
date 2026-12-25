@@ -15,7 +15,7 @@ structure SymOf (l : List Std.U8) (y : bald_elf_abi.Sym) : Prop where
   size : y.st_size.val = unsigned (field l 16 8)
 
 /-- What the reader of the symbols found. -/
-structure Found (d : List Std.U8) (hs : List bald_elf_abi.Shdr) (h : bald_elf_abi.Shdr) (versions : Option Std.Usize) (t : Tables) : Prop where
+structure Found {σ : Type} [Foreign σ] [Calls σ] (d : List Std.U8) (hs : List bald_elf_abi.Shdr) (h : bald_elf_abi.Shdr) (versions : Option Std.Usize) (t : Tables) : Prop where
   stride : h.sh_entsize.val = 24
   count : t.syms.val.length * 24 = h.sh_size.val
   rows : Table 24 SymOf d h.sh_offset.val t.syms.val
@@ -23,6 +23,8 @@ structure Found (d : List Std.U8) (hs : List bald_elf_abi.Shdr) (h : bald_elf_ab
   versions : ∀ n, versions = some n → n.val = t.syms.val.length
   names : ∃ s, hs[h.sh_link.val]? = some s ∧ s.sh_type.val = 3 ∧ s.sh_offset.val + s.sh_size.val ≤ d.length ∧
     (t.strtab.val = field d s.sh_offset.val s.sh_size.val ∨ s.sh_size.val = 0) ∧ t.strtab.val.getLast? = some 0#u8
+  /-- The hash table is what its reader makes of some bytes, for all symbols. -/
+  hash : ∀ g, t.hash = some g → ∃ bytes narrow, bald_dso_gnu_hash.GnuHash.parse (σ := σ) bytes (Slice.len t.syms) narrow = ok (some g)
 
 /-- A zero byte ends the string table. -/
 theorem bounded_last {nm what : Str} {t v : Slice Std.U8}
@@ -58,9 +60,25 @@ theorem bounded_last {nm what : Str} {t v : Slice Std.U8}
       simp [bald_binary_read.nul_strings.EMPTY_NAMES] at same_
   · rw [h]; rfl
 
+theorem passed {T P : Type} {pred : core.ops.function.FnOnce P T Bool} {o : Option T} {p : P} {x : T}
+    (h : core.option.Option.filter pred o p = ok (some x)) : o = some x := by
+  cases o with
+  | none => cases same h
+  | some y =>
+    simp only [core.option.Option.filter] at h
+    obtain ⟨b,_,h⟩ := bind_ok.mp h
+    cases b <;> simp at h
+    rw [h]
+
+theorem followed {T U F : Type} {f : core.ops.function.FnOnce F T (Option U)} {o : Option T} {c : F} {x : U}
+    (h : core.option.Option.and_then f o c = ok (some x)) : ∃ t, o = some t ∧ f.call_once c t = ok (some x) := by
+  cases o with
+  | none => cases same h
+  | some t => exact ⟨t,rfl,h⟩
+
 theorem dynsym_ok (host : Host σ) (layout : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf) {nm : Str} {d : Slice Std.U8} {eh}
     {hs : Slice bald_elf_abi.Shdr} {h : bald_elf_abi.Shdr} {versions lld t} (run : dynsym (σ := σ) nm d eh hs h versions lld = ok (.Ok t)) :
-    Found d.val hs.val h versions t := by
+    Found (σ := σ) d.val hs.val h versions t := by
   unfold dynsym at run
   peel run with m size
   have size := layout.size m size
@@ -121,13 +139,24 @@ theorem dynsym_ok (host : Host σ) (layout : Casts σ bald_elf_abi.Sym.Insts.Byt
     cases same run
     obtain ⟨len,table⟩ := cast_ok host layout rows (by decide)
     obtain ⟨s,at_,kind,room,are⟩ := linked_ok host linked
-    refine ⟨stride,by dsimp only; rw [len]; omega,table,by dsimp only; rw [len]; scalar_tac,fun n h => (versions_ n h).trans len.symm,s,at_,kind,room,?_,?_⟩
+    refine ⟨stride,by dsimp only; rw [len]; omega,table,by dsimp only; rw [len]; scalar_tac,fun n h => (versions_ n h).trans len.symm,⟨s,at_,kind,room,?_,?_⟩,?_⟩
     · rcases validated bound with h | ⟨h,_⟩
       · exact .inl (h.trans are)
       · right
         have := congrArg List.length (are.symm.trans h)
         simp [field] at this; omega
     · exact bounded_last bound
+    · intro g is
+      dsimp only at is ⊢
+      subst is
+      obtain rfl := passed kept3
+      obtain ⟨bytes,_,parsed⟩ := followed parsed
+      have size : Slice.len syms = count := UScalar.eq_of_val_eq (by simpa using len)
+      rw [size]
+      change dynsym.closure_5.Insts.CoreOpsFunctionFnOnceTupleShared4SliceU8OptionGnuHash.call_once (eh,count) bytes = _ at parsed
+      unfold dynsym.closure_5.Insts.CoreOpsFunctionFnOnceTupleShared4SliceU8OptionGnuHash.call_once at parsed
+      peel parsed with class_ read
+      exact ⟨bytes,_,parsed⟩
 
 #print axioms dynsym_ok
 

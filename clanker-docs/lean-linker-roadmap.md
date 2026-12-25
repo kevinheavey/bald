@@ -1942,9 +1942,18 @@ Prove `LibraryClaim` of stream 120 about `SharedObject::parse_with_policy` in `b
 - `tables_trusted` and `several_workers`, which read the state of the process. A proof has to hold for both answers.
 - `property_features` and `any_variant_cc`, which matter only for other processors.
 - `Lookup::distinct`, which decides the order in which Bald walks the names.
-- `Definitions::keys`, which Aeneas rejects. The parser does not call it, but the claim uses it.
+- `Definitions::keys`, which Aeneas rejects. The parser does not call it, and `sound` takes the names from the list that the parser stores.
 
 All proofs are about one translation, the catalog entry `dynamic`, with both settings of overflow checks.
+
+**Proved: `sound`.** [sound](../verification/aeneas/DsoClaim.lean): if `parse_with_policy` accepts a library in GNU mode, and `SharedFile.read` reads the same bytes as a library
+for x86-64, then `Library.Reads` holds. The library has to be `intact`, and its hash table has to lead to its definitions (`Covers`). The main steps are:
+- Both read the same section headers and symbols ([DsoSame](../verification/aeneas/DsoSame.lean)), defined versions ([DsoVersionNames](../verification/aeneas/DsoVersionNames.lean))
+  and needed versions ([DsoVerneed](../verification/aeneas/DsoVerneed.lean)).
+- `definition` finds the first symbol of the reference with the name, or the definition of a version, which the reference leaves out ([first_ok](../verification/aeneas/DsoReference.lean)).
+- Its record has the reference's fields: the alignment, whether anything can change it, and how it meets tentative storage ([is_ok](../verification/aeneas/DsoFields.lean)).
+- The own name, the needed libraries and the folders ([DsoIdentity](../verification/aeneas/DsoIdentity.lean)) and the requests in their order ([DsoRequests](../verification/aeneas/DsoRequests.lean)).
+- `intact` gives all that these steps ask of a library ([DsoIntact](../verification/aeneas/DsoIntact.lean)).
 
 **Proved** for the parser in GNU mode. [parse_ok](../verification/aeneas/DsoParse.lean): if it accepts a file with one symbol table and one dynamic section, `Comes`
 says where each part of the result is from: the headers, the version tables, the symbols with the definitions that a lookup uses, the last DT_SONAME
@@ -1993,19 +2002,20 @@ hashes of the old names. The loader does not find these names either.
 - `Allocates` and `held`: a new cell is empty, and copies in the arena of the link have the same values.
 - `Joins`: `retain` keeps the bytes that it gets, and `join_runs` puts the keys and symbols of all runs behind each other.
 - `Concats`: `concat` puts slices of bytes behind each other.
+- `Arena`: `with_arena` runs its function on some arena, and `slice` fills a table with the value that it gets.
+- `Covers`: the library's hash table leads to each visible definition, and Bald's `gnu_hash` returns a value for each name. The claim calls this `tables`.
 - `Host`: Bald runs on a 64-bit computer, and `nul_len` finds the first zero byte.
 - `Casts` and `DefinedLayouts`: rustc gives the version records the layout of the C structures, and `bytemuck` casts bytes to them only
-  if they hold whole records. The host is little-endian.
+  if they hold whole records. The host is little-endian. For the needed versions, `Placed` also says that a cast at a multiple of 4 in the file succeeds.
 - The file of the library is smaller than 96 GiB, so that the number of a symbol fits 32 bits.
 
 **Next**
-1. The comparison with `SharedFile.read`. The branch `claude/stream-121` has proofs that both read the same section headers, symbols, version names (also those of
-   `parse_verneed`), requests, own name, needed libraries and folders, if the library is as linkers write it. A name leads to the symbol in `firsts`, or to the
-   definition of a version. This needs small changes to the reference and the statement of stream 120.
-2. The fields of a definition, such as its alignment and whether it is read-only. The parser's program headers are not covered yet.
-3. The rest of `Parsed`: that `GnuHash::parse` returns a table that leads to each definition.
-4. `Definitions::keys`, which the claim uses.
-5. `complete`: the parser accepts what the reference reads. Nothing is proved for it yet.
+1. `Definitions::keys` and `iter`, which stream 122 needs: for a library as parsed they give the stored names in order. The Aeneas fork translates
+   them on its branch `lean-fixes`, so this waits for the next pin. Bald needs no rewrite.
+2. `complete`: the parser accepts what the reference reads. Nothing is proved for it yet. The end-to-end claim needs it, so that a linker that refuses everything
+   cannot meet the claim. Agreed with stream 120: state it for names that come from bytes, with one named predicate that stream 128 can show for every command, and
+   take that calls outside of the translation return as named assumptions, listed in [claim-stages.md](claim-stages.md#shared-libraries-as-inputs). If a library is `tidy`
+   and Bald refuses it for a good reason, `tidy` or Bald has to change.
 
 ## Stream 123: slots
 
