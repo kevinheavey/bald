@@ -20,6 +20,7 @@ bald-elf-replace-object.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-plan.workspace = true
 bald-elf-replace-reloc.workspace = true
+bald-elf-replace-spans.workspace = true
 bald-elf-replace-reloc-riscv64.workspace = true
 bald-elf-replace-state.workspace = true
 rustc-hash.workspace = true
