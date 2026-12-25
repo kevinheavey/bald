@@ -160,18 +160,17 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             .or_else(|| inputs.import_thunks.get(text))
             .map(|&rva| Resolved::Address(rva))
     };
+    let next = |name| p.coff_weak_by_source.get(name).or_else(|| p.alternate_by_source.get(name)).copied();
+    let mut ends = FxHashMap::default();
     for map in [&p.coff_weak_by_source, &p.alternate_by_source] {
         for (&from, &to) in map {
-            let mut name = if is_image_base(from) { from } else { to };
-            for _ in 0..=p.coff_weak_by_source.len() + p.alternate_by_source.len() {
-                if let Some(resolved) = direct(name) {
-                    names.push((name_key(from), resolved, used_by(from, true), None, 0));
-                    break;
-                }
-                match p.coff_weak_by_source.get(name).or_else(|| p.alternate_by_source.get(name)) {
-                    Some(&next) => name = next,
-                    None => break,
-                }
+            let name = if is_image_base(from) { from } else { to };
+            let step = |name| match direct(name) {
+                None => next(name).ok_or(None),
+                found => Err(found),
+            };
+            if let Some(resolved) = bald_pe_names::chains::end(&mut ends, name, None, step) {
+                names.push((name_key(from), resolved, used_by(from, true), None, 0));
             }
         }
     }

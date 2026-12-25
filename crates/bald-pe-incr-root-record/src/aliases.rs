@@ -1,9 +1,13 @@
 use crate::{Inputs, name_key};
 use bald_pe_incr_roots::Action;
-enum Direct {
+use rustc_hash::FxHashMap;
+#[derive(Clone, Copy)]
+pub enum Direct {
     Provider(u128),
     Fixed,
     Unknown,
+    /// Nothing defines the end of the name's chain.
+    Undefined,
 }
 fn direct(inputs: &Inputs<'_, '_>, name: &[u8]) -> Option<Direct> {
     if inputs.weak.is_some_and(|weak| weak.managed.contains(&name_key(name)) && !weak.strong.contains(&name_key(name)))
@@ -59,22 +63,21 @@ fn direct(inputs: &Inputs<'_, '_>, name: &[u8]) -> Option<Direct> {
     }
     None
 }
-pub fn action(inputs: &Inputs<'_, '_>, from: &[u8]) -> Action {
+/// What the chain of aliases from `from` selects; `ends` keeps the ends of the
+/// names passed.
+pub fn action<'a>(inputs: &Inputs<'_, 'a>, from: &'a [u8], ends: &mut FxHashMap<&'a [u8], Direct>) -> Action {
     let p = inputs.prepared;
-    let mut name = from;
-    for _ in 0..=p.coff_weak_by_source.len() + p.alternate_by_source.len() {
-        if let Some(direct) = direct(inputs, name) {
-            return match direct {
-                Direct::Provider(key) if key == name_key(from) => Action::Selection,
-                Direct::Provider(key) => Action::Alias(key),
-                Direct::Fixed => Action::Selection,
-                Direct::Unknown => Action::Unknown,
-            };
+    let end = bald_pe_names::chains::end(ends, from, Direct::Unknown, |name| match direct(inputs, name) {
+        Some(direct) => Err(direct),
+        None => {
+            let next = p.coff_weak_by_source.get(name).or_else(|| p.alternate_by_source.get(name));
+            next.copied().ok_or(Direct::Undefined)
         }
-        match p.coff_weak_by_source.get(name).or_else(|| p.alternate_by_source.get(name)) {
-            Some(&next) => name = next,
-            None => return Action::Conditional,
-        }
+    });
+    match end {
+        Direct::Provider(key) if key != name_key(from) => Action::Alias(key),
+        Direct::Provider(_) | Direct::Fixed => Action::Selection,
+        Direct::Unknown => Action::Unknown,
+        Direct::Undefined => Action::Conditional,
     }
-    Action::Unknown
 }

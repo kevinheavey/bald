@@ -21025,6 +21025,7 @@ dependencies = [
  "bald-pe-incr-suffix-order",
  "bald-pe-incr-symbol-policy",
  "bald-pe-incr-weak-state",
+ "bald-pe-names",
  "bald-pe-placements",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
