@@ -979,7 +979,7 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
 - `--defsym x=y` gives `x` the visibility of `y`, as in GNU ld. With `--flavor ld.lld` only the objects decide how visible `x` is.
 - `--defsym x=y` asks for `y` where the option stands, unless a file before it mentions `y`, as in GNU ld and Bald. So archives before it don't give a
   member for `y`. With a placement script, `y` counts from the start. In a
-  group, the first round asks for `y` at the option's place, as in GNU ld. Bald counts it as if it stood in front of the group.
+  group, the first round asks for `y` at the option's place, as in GNU ld and Bald.
 - `--as-needed` keeps a library when it defines a name that is strongly
   referenced at that point, or initializes a tentative definition, as in GNU ld.
 - If nothing defines `__tls_get_addr`, a program does without it. Its accesses to thread-local variables take the forms for
