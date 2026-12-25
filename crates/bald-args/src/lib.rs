@@ -708,8 +708,13 @@ fn finish_parse<'arg>(
         }
     }
     let left_shared_mode = state.common.mode.saw_shared() && !state.common.mode.shared();
-    let elf = !pe_gnu && !state.pe.lld_link && !state.macho.ld64_syntax;
-    bald_args_incremental::finish(&mut state, bald_args_incremental::Hints { elf, ..incremental });
+    let plain_first = if pe_gnu || state.pe.lld_link {
+        let stripped = state.common.args.strip_debug || state.common.args.strip_all;
+        !state.pe.lld_link && state.pe.pdb.is_none() && !stripped
+    } else {
+        cfg!(unix) && !state.macho.ld64_syntax
+    };
+    bald_args_incremental::finish(&mut state, bald_args_incremental::Hints { plain_first, ..incremental });
     let FinalizedOptions { build_id, separate_debug_file, time_trace } = finalize_state(diagnostics, &mut state)?;
     state.finish_map_file();
     // GNU lang_end adds an undefined entry except for -r and implicit -shared entries.

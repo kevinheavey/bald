@@ -1013,7 +1013,7 @@ A GCC driver tells of its own `-O1` and above, `-Os` or `-Ofast` in
 first links left room then, which made packages larger. Now the same rule
 holds for such a link, except that it also leaves none
 
-- for PE output (MinGW's optimized builds were not measured) and Mach-O, and on hosts other than Unix, where
+- for Mach-O, for MinGW with `-S` or `--pdb`, and for ELF on hosts other than Unix, where
   first links leave room,
 - with the cache turned off, as nothing would use the room,
 - with LTO, whose level only `lto-wrapper` gets: `-flto`, or objects with GCC's

@@ -23,8 +23,9 @@ pub struct Hints {
     /// That driver was also asked for LTO, whose level reaches only
     /// `lto-wrapper`.
     pub compiler_lto: bool,
-    /// Whether the output is an ELF file.
-    pub elf: bool,
+    /// Whether the first link of such an output leaves no room for patches
+    /// (`bald_relink_strategy`).
+    pub plain_first: bool,
     pub cargo_target: CargoTarget,
     /// Whether the link's own objects carry debug information (see
     /// `bald_debug_probe::sample`), asked only when nothing else decides.
@@ -46,7 +47,7 @@ pub fn hints() -> Hints {
         allowed: bald_env::default_incremental(),
         compiler_optimized: bald_gcc_options::optimized(&options),
         compiler_lto: bald_gcc_options::lto(&options),
-        elf: true,
+        plain_first: cfg!(unix),
         cargo_target: CargoTarget::classify(
             bald_env::get(bald_env::Var::CargoCrateName).as_deref(),
             bald_env::get(bald_env::Var::CargoBinName).is_some(),
@@ -82,7 +83,7 @@ impl Default for Hints {
             allowed: true,
             compiler_optimized: false,
             compiler_lto: false,
-            elf: true,
+            plain_first: cfg!(unix),
             cargo_target: CargoTarget::Other,
             debug_info: None,
             gcc_lto: None,
@@ -109,8 +110,8 @@ impl Default for Hints {
 /// default flags of Autotools. Those builds are edited too, and an output's
 /// first link leaves no room (`bald_relink_strategy`), so one that is linked
 /// once is as small as before. Hence it still counts where first links leave
-/// room (Mach-O, hosts other than Unix), for PE, with the cache turned off,
-/// where nothing uses the room, and with LTO. Without `allowed`, the default is off everywhere.
+/// room (Mach-O, ELF on hosts other than Unix, MinGW without DWARF in the
+/// image), with the cache turned off, where nothing uses the room, and with LTO. Without `allowed`, the default is off everywhere.
 ///
 /// A Mach-O executable that Cargo links as a test, bench or build script
 /// keeps the relink cache but not the layout. Cargo rebuilds such outputs
@@ -119,8 +120,16 @@ impl Default for Hints {
 /// build 21% slower: its larger images, state and background writes cost
 /// more than its patches saved over the cache's plain patches and full links.
 pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
-    let Hints { requested: _, allowed, compiler_optimized, compiler_lto, elf, cargo_target, debug_info, gcc_lto } =
-        hints;
+    let Hints {
+        requested: _,
+        allowed,
+        compiler_optimized,
+        compiler_lto,
+        plain_first,
+        cargo_target,
+        debug_info,
+        gcc_lto,
+    } = hints;
     if state.elf_link.args.incremental_requested {
         return;
     }
@@ -128,7 +137,7 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
         return;
     }
     state.elf_link.args.incremental = allowed
-        && !(compiler_optimized && (compiler_lto || !elf || !defers_and_caches(state))
+        && !(compiler_optimized && (compiler_lto || !plain_first || !caches(state))
             || state.common.mode.relocatable()
             || state.common.args.strip_all
             || state.common.icf.mode() != IcfArg::None
@@ -164,11 +173,11 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
     }
 }
 
-/// Whether the first link of an output leaves no room for patches, and a
-/// later one has a cache to use it with. Asked only for a GCC driver's link.
+/// Whether later links have a cache to use the room with. Asked only for a
+/// GCC driver's link.
 #[cold]
-fn defers_and_caches(state: &ParseState<'_>) -> bool {
-    cfg!(unix) && !matches!(bald_env::cache(state.common.args.cache.as_deref(), false), bald_env::CacheMode::Disabled)
+fn caches(state: &ParseState<'_>) -> bool {
+    !matches!(bald_env::cache(state.common.args.cache.as_deref(), false), bald_env::CacheMode::Disabled)
 }
 
 /// Probe `paths` as a link under `--chroot root` opens them. Out of line,

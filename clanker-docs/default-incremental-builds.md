@@ -56,8 +56,7 @@ that keep the size of the changed code.
 | Cargo, a proc macro or build script itself | Few | Its metadata is in merged data |
 | `clang-cl`, `lld-link`: `/DEBUG`, `/DEBUG /INCREMENTAL` | Edits of bodies | A new function changes the object's symbols |
 | `clang-cl`: `/OPT:REF /OPT:ICF`, or no `/DEBUG` | None | As with Microsoft's linker |
-| MinGW, Clang with `-g`, GCC with `-g` and no `-O` | Any size | Not a new inline or template function, static object or import, or i386 frame ([list](pe-relink-histories.md)) |
-| MinGW, GCC with `-O2 -g` | None | GCC's `-O` still counts for PE: not measured |
+| MinGW, Clang or GCC, `-g`, also with `-O2` (RelWithDebInfo) | Any size | Not a new inline or template function, static object or import, or i386 frame ([list](pe-relink-histories.md)) |
 | MinGW without `-g` | None | No debug information, by design |
 | Mach-O, `-g` or `-O2 -g` | Any size | |
 | Mach-O, `-O2`, `-dead_strip` | Same size | |

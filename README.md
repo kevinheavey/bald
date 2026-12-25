@@ -188,7 +188,7 @@ patched. `strip` cannot take the room out of a MinGW program.
 
 Asking the linker to optimize means `-Wl,-O1` or above, or LTO. rustc passes
 `-O1` at `opt-level` 2 and 3, so Cargo's release builds count. The compiler's
-own `-O2` does not: with `-O2 -g` (CMake's `RelWithDebInfo`) an ELF program is
+own `-O2` does not: with `-O2 -g` (CMake's `RelWithDebInfo`) an ELF or MinGW program is
 linked incrementally. AMDGPU device links never are by default.
 
 Other links are only patched for edits that keep the size of the changed code.

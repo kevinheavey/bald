@@ -150,7 +150,15 @@ fn an_optimizing_gcc_driver_leaves_the_layout_to_objects_with_debug_information(
         assert!(!parse(program, &["main.o"], hints(true, true)), "{program}");
         assert!(!parse(program, &["main.o"], Hints { compiler_lto: true, ..debug }), "{program}");
         assert!(!parse(program, &["main.o"], Hints { debug_info: Some(|_| None), ..debug }), "{program}");
-        assert!(!parse(program, &["-m", "i386pep", "main.o"], debug), "{program}");
+        let mingw = |flags: &[&str], hints| parse(program, &[&["-m", "i386pep", "main.o"], flags].concat(), hints);
+        assert!(mingw(&[], debug), "{program}");
+        // The last two leave room at the first link.
+        for release in ["-O1", "-s", "--cache=0", "-S", "--pdb=a.pdb"] {
+            assert!(!mingw(&[release], debug), "{program} {release}");
+        }
+        assert!(!mingw(&[], hints(false, false)), "{program}");
+        assert!(!mingw(&[], hints(true, true)), "{program}");
+        assert!(!mingw(&[], Hints { compiler_lto: true, ..debug }), "{program}");
     }
     let macho = ["-arch", "arm64", "-platform_version", "macos", "11.0.0", "11.0.0", "main.o"];
     assert!(!parse("ld64.lld", &macho, debug));

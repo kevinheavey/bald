@@ -131,6 +131,12 @@ def macros(path, tables):
     return digest
 
 
+def value(places, text):
+    """An operand that may be an address: a number, if it is of nothing that is loaded."""
+    place = places(int(text, 16))
+    return text if place.startswith((".debug", "outside")) else place
+
+
 def units(path, places, tables):
     """The units' text, one string each."""
     macro = macros(path, tables)
@@ -158,6 +164,9 @@ def units(path, places, tables):
         elif match := re.match(r"DW_AT_call_return_pc\s+\((0x[0-9a-f]+)\)", line):
             # Another function can start behind a call that does not return.
             unit.append(f"behind {places(int(match[1], 16) - 1)}")
+        elif (match := re.match(r"DW_AT_low_pc\s+\((0x[0-9a-f]+)\)", line)) and unit[-1] == "DW_TAG_GNU_call_site":
+            # DWARF 4's return address.
+            unit.append(f"behind {places(int(match[1], 16) - 1)}")
         elif match := re.match(r"(DW_AT_(?:low_pc|entry_pc|call_pc))\s+\((0x[0-9a-f]+)\)", line):
             low = int(match[2], 16) if match[1] == "DW_AT_low_pc" else low
             unit.append(f"{match[1]} {places(int(match[2], 16))}")
@@ -169,7 +178,7 @@ def units(path, places, tables):
             line = re.sub(r"^(DW_AT_(?:location|ranges|frame_base|call_value|GNU_\w+|const_value)\s+)\(0x[0-9a-f]{8}(: ?|$)", r"\1(", line)
             line = re.sub(r"\(indexed \(0x\w+\) (\w+) = 0x\w+\): ?", r"\1", line)
             line = RANGE.sub(span(places), line)
-            line = re.sub(r"(DW_OP_(?:addr|const\w+|GNU_encoded_addr)) (0x[0-9a-f]{5,16})", lambda m: f"{m[1]} {places(int(m[2], 16))}", line)
+            line = re.sub(r"(DW_OP_(?:addr|const\w+|GNU_encoded_addr)) (0x[0-9a-f]{5,16})", lambda m: f"{m[1]} {value(places, m[2])}", line)
             line = re.sub(r"(DW_OP_.*?)\(0x([0-9a-f]{8})(?=\) \")", lambda m: f"{m[1]}(unit+{int(m[2], 16) - base:#x}", line)
             line = re.sub(r"(implicit_pointer|call_ref) 0x([0-9a-f]+)", lambda m: f"{m[1]} unit+{int(m[2], 16) - base:#x}", line)
             unit.append(line)
