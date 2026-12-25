@@ -189,7 +189,10 @@ patch records is compared with the record of a full link of the same inputs. It 
 
 The halves are translations of different crates, so that their functions and types are the same is read, not proved. The theorems of both halves have no example yet that meets their assumptions.
 The relocation records read back as the new ones if each write behind the tables is a piece of them, and each changed byte is written (`whole_record_after` in
-[RecordPieces](../verification/aeneas/RecordPieces.lean)). Not proved yet: that a plan's writes are such pieces,
+[RecordPieces](../verification/aeneas/RecordPieces.lean)). A plan's writes are such pieces (`plan_pieces`), and cover each
+changed byte of a section that is resized or whose table of relocations changed (`plan_covers` in [PlanPieces](../verification/aeneas/PlanPieces.lean)). For the others, the hash of the table
+says that nothing changed. These two assume of `scalar_changes` that it names each changed word (`Exact`), which should follow from
+[ScalarEdits](../verification/aeneas/ScalarEdits.lean) but is not derived from it yet. Not proved yet:
 that no other field of the commit is inside of a record, and that a full link of the new inputs records these values.
 
 **Tested** by [patched_link.py](../verification/patched_link.py), in CI with fixed seeds, with random edits of bytes, sizes, relocations, symbols and unwind records in real objects, linked as static, static-PIE,
