@@ -29,7 +29,7 @@ def Sound (old : Previous) (sec : SecFp) (seen : Comparison) (table : Option Tab
   | .Skip => Alone old sec seen
   | .Defer kind => Sized old sec ∧ table = some kind
   | .Restore how => Windowed old sec ∧ Flag old 1#u8 ∧ table = none ∧ (how = .Changed ∨ old.check = .Output ∧ how = seen)
-  | .Resize => ¬ Windowed old sec ∧ Flag old 1#u8 ∧ (Sized old sec → table = none)
+  | .Resize => ¬ Windowed old sec ∧ Flag old 1#u8 ∧ (Sized old sec → table = none) ∧ (old.check = .Hashed ∨ old.check = .Output)
 
 theorem inspect_sound {C T : Type} (compares : core.ops.function.FnOnce C Unit Comparison) (tables : core.ops.function.FnOnce T Unit (Option Table))
     (old : Previous) (sec : SecFp) (compare : C) (table : T) (seen : Comparison) (kind : Option Table)
