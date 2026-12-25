@@ -76,29 +76,32 @@ theorem symbol {read base} {shown : Nat → Nat → Option (Walk.Global (σ := �
     ∃ g', gs'[base sh + nameAt on p]? = some g' ∧ spell g'.name = spelling infos on p ∧
       (BaldStage.SameDefinition us m i ps (spelling infos on p) (last g'.def) ∨ BaldStage.Passes us m i ps (spelling infos on p) (last g'.def)) ∧
       (Missing g'.def → ∀ t, LinkPlan.oracle i (key (spelling infos on p)) = some t → BaldStage.Unplaced i ps t) ∧
-      (LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last g'.def = .LinkerDefined) := by
+      (LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last g'.def = .LinkerDefined) ∧
+      (last g'.def = .LinkerDefined → Three (spelling infos on p) ∨ LinkReference.Steady.Vacant i ps (spelling infos on p)) := by
   obtain ⟨⟨g,start_,same,rank⟩,g',at_,name_,there⟩ := spelt joined occurs tabled called s place here
   refine ⟨g',at_,name_,?_⟩
   have pick {x : Assign.Global (σ := σ)} (e : At look shards' gs' (spelling infos on p) = some x)
       (d : (BaldStage.SameDefinition us m i ps (spelling infos on p) (last x.def) ∨ BaldStage.Passes us m i ps (spelling infos on p) (last x.def)))
       (n : Missing x.def → ∀ t, LinkPlan.oracle i (key (spelling infos on p)) = some t → BaldStage.Unplaced i ps t)
-      (l : LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last x.def = .LinkerDefined) :
+      (l : LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last x.def = .LinkerDefined)
+      (o : last x.def = .LinkerDefined → Three (spelling infos on p) ∨ LinkReference.Steady.Vacant i ps (spelling infos on p)) :
       (BaldStage.SameDefinition us m i ps (spelling infos on p) (last g'.def) ∨ BaldStage.Passes us m i ps (spelling infos on p) (last g'.def)) ∧
         (Missing g'.def → ∀ t, LinkPlan.oracle i (key (spelling infos on p)) = some t → BaldStage.Unplaced i ps t) ∧
-        (LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last g'.def = .LinkerDefined) := by
-    obtain rfl := Option.some.inj (there.symm.trans e); exact ⟨d,n,l⟩
+        (LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last g'.def = .LinkerDefined) ∧
+        (last g'.def = .LinkerDefined → Three (spelling infos on p) ∨ LinkReference.Steady.Vacant i ps (spelling infos on p)) := by
+    obtain rfl := Option.some.inj (there.symm.trans e); exact ⟨d,n,l,o⟩
   by_cases three : bounds = true ∧ Three (spelling infos on p)
   · obtain ⟨rfl,three⟩ := three
     obtain ⟨x,e,d,n⟩ := bound (us := us) (m := m) static_ decoded simple single s three (own rfl three)
-    exact pick e (.inl d) (fun h => by simp [Missing,n] at h) fun _ _ => n
+    exact pick e (.inl d) (fun h => by simp [Missing,n] at h) (fun _ _ => n) fun _ => .inl three
   · have free : bounds = true → ¬ Three (spelling infos on p) := fun a b => three ⟨a,b⟩
     cases v : latest xs (spelling infos on p) with
     | some v' =>
-      obtain ⟨x,e,d,n,has_⟩ := defsym (us := us) (m := m) static_ decoded simple single s free v (given _ v)
-      exact pick e (.inl d) (fun h => absurd h n) fun h => absurd h has_
+      obtain ⟨x,e,d,n,has_,other⟩ := defsym (us := us) (m := m) static_ decoded simple single s free v (given _ v)
+      exact pick e (.inl d) (fun h => absurd h n) (fun h => absurd h has_) fun h => absurd h other
     | none =>
-      obtain ⟨x,e,d,n,l⟩ := definition t occurs decoded place holds (agree v free) left has s start_ same rank free v
-      exact pick e d n l
+      obtain ⟨x,e,d,n,l,o⟩ := definition t occurs decoded place holds (agree v free) left has s start_ same rank free v
+      exact pick e d n l fun h => .inr (o h)
 
 #print axioms Joined.merged
 #print axioms spelt
