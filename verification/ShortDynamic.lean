@@ -313,6 +313,9 @@ structure Exports : Prop where
       -- Names of the linker, such as `_end`, and the versions themselves.
       (∃ q ∈ purpose (objects x) r.name, ownDefinition x r.name = none ∧ Serves (objects x) (.fixed b []) l (some r.value) q) ∨
       r.place = 0xfff1 ∧ ∃ v ∈ versions b, v.version.2 = r.name
+  /-- A file that asks for a name without a version doesn't find a hidden one. The row for the address of a library's function is only hidden if the library's is. -/
+  hidden : ∀ t ∈ tables b, ∀ n, ∀ j ∈ t n, let r := nameRow b j
+    r.place = 0 → r.value ≠ 0 → r.hidden = true → ∃ d ∈ supplied x (r.version.elim r.name fun v => versioned r.name v.2), d.2.hidden = true
 
 /-! ## What the loader is told -/
 
@@ -388,7 +391,7 @@ def alignmentAt (b : ByteArray) (a : Nat) : Nat := ((readSections b).toList.zipI
 def Copied (e : Fixup) : Prop :=
   let r := nameRow b e.symbol
   -- The loader wouldn't look for a name with another visibility.
-  c.shared = false ∧ r.place ≠ 0 ∧ r.visibility = 0 ∧ r.bind ≠ 0 ∧ r.value = e.site ∧ ∃ d ∈ copySource x b e, let v := d.2.value
+  c.shared = false ∧ r.place ≠ 0 ∧ (r.visibility = 0 ∨ r.visibility = 3) ∧ r.bind ≠ 0 ∧ r.value = e.site ∧ ∃ d ∈ copySource x b e, let v := d.2.value
     d.2.visibility = 0 ∧ d.2.kind ≤ 1 ∧ d.2.size = r.size ∧
     e.site % Nat.gcd (alignmentAt d.1.bytes v) v = 0 ∧
     (∀ i < r.size, access b (e.site+i) % 8 = 6) ∧
@@ -397,7 +400,9 @@ def Copied (e : Fixup) : Prop :=
     ∀ q ∈ d.1.rows, q.defines = true → q.value = v → q.kind ≤ 1 → q.size ≤ r.size ∧
       -- The loader finds the definition of the program or of an earlier library for some names. A weak name can be missing if the program doesn't use it.
       ∀ n ∈ q.names, ownDefinition x n = none → supplied x n = some (d.1,q) → (q.bind = 1 ∨ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧ s.name = n) →
-        ∃ t ∈ tables b, ∃ j ∈ t q.name, let r := nameRow b j; r.place ≠ 0 ∧ r.value = e.site ∧ (r.version = q.version ∨ r.version = none)
+        ∃ t ∈ tables b, ∃ j ∈ t q.name, let r := nameRow b j; r.place ≠ 0 ∧ r.value = e.site ∧ (r.version = q.version ∨ r.version = none) ∧
+          -- A file that asks without a version doesn't find a hidden one.
+          (r.hidden = true → q.hidden = true)
 
 /-- The libraries that the file asks for: DT_NEEDED. -/
 def neededNames : List Name := ((tags b).filter (·.1 == 1)).map (string b ·.2)
