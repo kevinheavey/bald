@@ -57,7 +57,8 @@ def adjust (o : Options) (r : Resolved) : Result Resolved := do
     let found := (r.index[name]?).any fun k => r.globals[k]!.owner != .undefined
     require found s!"undefined reference to `{name}' named by --require-defined"
   let globals := r.globals.map fun g =>
-    if g.owner == .undefined && (o.tolerant || o.ignored.contains g.name) then {g with strong := false, excused := g.strong && g.regular} else overwrite o g
+    -- No loader can supply a name that is hidden, so linkers don't excuse it.
+    if g.owner == .undefined && (o.tolerant || o.ignored.contains g.name) && !(g.strong && g.visibility != 0) then {g with strong := false, excused := g.strong && g.regular} else overwrite o g
   return {r with globals}
 
 /-- The names without a definition, for a message about each. -/
