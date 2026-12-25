@@ -171,7 +171,7 @@ private theorem times_ {a b : Std.U64} (h : a.val * b.val < 2^64) : ∃ c, a * b
   rw [this]; rfl
 
 /-- The sum of the sizes of all records. -/
-private theorem total {T : Type} (inst : core.ops.function.FnMut Unit T Std.U64) (v : alloc.vec.Vec T) (size : T → Nat) (fits : (v.val.map size).sum < 2^64)
+theorem total {T : Type} (inst : core.ops.function.FnMut Unit T Std.U64) (v : alloc.vec.Vec T) (size : T → Nat) (fits : (v.val.map size).sum < 2^64)
     (one : ∀ x ∈ v.val, size x < 2^64 → ∃ n : Std.U64, inst.call_mut () x = ok (n,()) ∧ n.val = size x) :
     ∃ r : Std.U64, core.iter.traits.iterator.Iterator.sum.default (core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorSliceIter T) inst) core.iter.traits.accum.checked.SumU64
         ⟨⟨alloc.vec.Vec.deref v,0⟩,()⟩ = ok r ∧
@@ -375,7 +375,7 @@ theorem interpreter {before : OutSecs} (mode : before.append_descriptions = fals
 
 #print axioms interpreter
 /-- The table of names gives the first entry with the name. -/
-private theorem looked {V : Type} (m : List (Slice Std.U8 × V)) (q : Slice Std.U8) : hashbrown_1.map.HashMap.get (Box.Insts.CoreCmpEq alloc.alloc.Global (Slice.Insts.CoreCmpEq core.cmp.EqU8))
+theorem looked {V : Type} (m : List (Slice Std.U8 × V)) (q : Slice Std.U8) : hashbrown_1.map.HashMap.get (Box.Insts.CoreCmpEq alloc.alloc.Global (Slice.Insts.CoreCmpEq core.cmp.EqU8))
     (Box.Insts.CoreHashHash alloc.alloc.Global (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash)) rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher
     allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash)
     (equivalent.Equivalent.Blanket (Slice.Insts.CoreCmpEq core.cmp.EqU8) (Box.Insts.CoreBorrowBorrow (Slice Std.U8) alloc.alloc.Global)) m q = ok ((m.find? (·.1 = q)).map (·.2)) := by

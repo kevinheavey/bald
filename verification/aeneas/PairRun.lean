@@ -13,10 +13,12 @@ open ScanWitness (vec mem nameRef spelt Visit Waiting Chosen unroll_loop)
 
 abbrev Provided := std.collections.hash.map.HashMap Std.Usize (Std.Usize × bald_resolve_extract_chosen.Claim)
 
-/-- The choices with these providers and visits. The run changes nothing else. -/
-def state (p : Provided) (vs : alloc.vec.Vec Visit) (v : Visit) : Chosen := { chosen with providers := p, order := .Scan vs, visit := v }
+variable {g g' : Tracking}
 
-theorem chosen_state : chosen = state ⟨[]⟩ (vec [⟨4#u32, 0#u32, 0#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩]) ⟨0#u32, 0#u32, 0#u32⟩ := rfl
+/-- The choices with these providers and visits. The run changes nothing else. -/
+def state (g : Tracking) (p : Provided) (vs : alloc.vec.Vec Visit) (v : Visit) : Chosen := { (chosen g) with providers := p, order := .Scan vs, visit := v }
+
+theorem chosen_state : (chosen g) = state g ⟨[]⟩ (vec [⟨4#u32, 0#u32, 0#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩]) ⟨0#u32, 0#u32, 0#u32⟩ := rfl
 
 /-- The reference of input 1. -/
 def next : SeedNeeds.Entry := ⟨two, some (mem 4#u32), mem 4#u32, false, false, false, false, false, false, false, false⟩
@@ -41,26 +43,27 @@ theorem targets : ask.target = ok 1#usize ∧ next.target = ok 3#usize := by
 theorem takes_turn (t : LazyTable) (order_ : t.order = order) (p : Provided) (vs : alloc.vec.Vec Visit) (v0 v old : Visit) (d : List Std.Usize) (w : Waiting) (qs : Slice SeedNeeds.Entry) (cs : Slice (Slice Std.U8 × bald_resolve_extract_types.WhyReferrer))
     (fl : Slice Bool) (i target : Std.Usize) (e : SeedNeeds.Entry) (here : qs.val[i.val]? = some e) (plain : e.upgrade_common = false) (dup : e.entry.dup = ok false)
     (target_ : e.target = ok target) (off : fl.val[target.val]? = some false)
-    (fresh : core.cmp.PartialEq.ne.trait_default bald_resolve_extract_pipeline.bald_resolve_scan_order.Visit.Insts.CoreCmpPartialEqVisit old v = ok true) :
-    bald_resolve_extract_drain.has_turn members t (state p vs v0) () (qs, cs, fl) nothing (scanned w old (.Sparse ⟨d⟩)) (v, 0#u32, i) =
-      ok (true, state p vs v, qs, scanned w v (.Sparse ⟨[]⟩)) := by
+    (fresh : core.cmp.PartialEq.ne.trait_default bald_resolve_extract_pipeline.bald_resolve_scan_order.Visit.Insts.CoreCmpPartialEqVisit old v = ok true)
+    (allow : bald_resolve_group_passes.tracking.GroupTracking.allows g v = ok (true, g')) :
+    bald_resolve_extract_drain.has_turn members t (state g p vs v0) () (qs, cs, fl) nothing (scanned w old (.Sparse ⟨d⟩)) (v, 0#u32, i) =
+      ok (true, state g' p vs v, qs, scanned w v (.Sparse ⟨[]⟩)) := by
   obtain ⟨k, packs, -⟩ := ScanQueue.sweep_exact v 0#u32
-  have over : bald_resolve_extract_drain.pass_over t (state p vs v0) () k = ok (state p vs v0, ()) := by
+  have over : bald_resolve_extract_drain.pass_over t (state g p vs v0) () k = ok (state g p vs v0, ()) := by
     unfold bald_resolve_extract_drain.pass_over
-    refine (Straight.pass (x := (chosen.map_walk, (), ())) ?_ _).trans rfl
+    refine (Straight.pass (x := ((chosen g).map_walk, (chosen g).group_passes, ())) ?_ _).trans rfl
     unfold bald_resolve_extract_drain.pass_over_loop
     rw [unroll_loop]
-    refine (Straight.pass (x := ControlFlow.done (chosen.map_walk, (), ())) ?_ _).trans rfl
+    refine (Straight.pass (x := ControlFlow.done ((chosen g).map_walk, (chosen g).group_passes, ())) ?_ _).trans rfl
     unfold bald_resolve_extract_drain.pass_over_loop.body
     exact (Straight.pass (x := none) rfl _).trans rfl
   have no : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_resolve_extract_queue.ReadDefinition) nothing 0#usize = ok none := by
     simp [core.slice.Slice.get, nothing]
-  have walks : bald_resolve_map_walk.MapWalk.advance members chosen.map_walk t () (v, 0#u32, target) nothing = ok chosen.map_walk := by
+  have walks : bald_resolve_map_walk.MapWalk.advance members (chosen g).map_walk t () (v, 0#u32, target) nothing = ok (chosen g).map_walk := by
     unfold bald_resolve_map_walk.MapWalk.advance
     refine (Straight.pass (x := t.order) rfl _).trans ?_
     rw [order_]
     refine (Straight.pass (x := false) rfl _).trans ?_
-    refine (Straight.pass (x := (chosen.map_walk.commons, true)) ?_ _).trans ?_
+    refine (Straight.pass (x := ((chosen g).map_walk.commons, true)) ?_ _).trans ?_
     · exact (Straight.pass (x := true) rfl _).trans ((Straight.pass (x := true) rfl _).trans rfl)
     refine (Straight.pass (x := false) rfl _).trans ?_
     refine (Straight.pass (x := ()) ?_ _).trans ?_
@@ -77,8 +80,8 @@ theorem takes_turn (t : LazyTable) (order_ : t.order = order) (p : Provided) (vs
   unfold bald_resolve_extract_drain.has_turn
   refine (Straight.pass packs _).trans ?_
   refine (Straight.pass over _).trans ?_
-  refine (Straight.pass (x := (false, chosen.map_walk)) rfl _).trans ?_
-  refine (Straight.pass (x := (true, ())) rfl _).trans ?_
+  refine (Straight.pass (x := (false, (chosen g).map_walk)) rfl _).trans ?_
+  refine (Straight.pass (x := (true, g')) allow _).trans ?_
   refine (Straight.pass item _).trans ?_
   refine (Straight.pass (x := target) target_ _).trans ?_
   refine (Straight.pass loaded _).trans ?_
@@ -87,7 +90,7 @@ theorem takes_turn (t : LazyTable) (order_ : t.order = order) (p : Provided) (vs
     ⟨_, by simp only [core.slice.Slice.get]; rfl⟩
   refine (Straight.pass cause _).trans ?_
   refine (Straight.pass (x := c.map (·.1)) (by cases c <;> [rfl; exact (Straight.pass rfl _).trans rfl]) _).trans ?_
-  refine (Straight.pass (x := (true, chosen.map_walk)) rfl _).trans ?_
+  refine (Straight.pass (x := (true, (chosen g).map_walk)) rfl _).trans ?_
   refine (ite_eq_left rfl).trans ?_
   refine (Straight.pass (x := true) fresh _).trans ?_
   refine (Straight.pass (x := (v, (.Sparse ⟨[]⟩ : ServeScan.Names))) ?_ _).trans ?_
@@ -111,8 +114,8 @@ theorem provide (p : Provided) (k : Std.Usize) (y : Std.Usize × bald_resolve_ex
 
 /-- Input 1 becomes the provider of its name. Name 2 is in one archive. -/
 theorem admitted (t : LazyTable) (vs : alloc.vec.Vec Visit) (v : Visit) :
-    (∃ p, bald_resolve_extract_chosen.Chosen.admits (state ⟨[]⟩ vs v) t ask 1#usize = ok (true, state p vs v) ∧ held_by p 1#usize = some (1#usize, .Picked)) ∧
-      ∀ p, bald_resolve_extract_chosen.Chosen.admits (state p vs v) t next 3#usize = ok (true, state p vs v) := by
+    (∃ p, bald_resolve_extract_chosen.Chosen.admits (state g ⟨[]⟩ vs v) t ask 1#usize = ok (true, state g p vs v) ∧ held_by p 1#usize = some (1#usize, .Picked)) ∧
+      ∀ p, bald_resolve_extract_chosen.Chosen.admits (state g p vs v) t next 3#usize = ok (true, state g p vs v) := by
   constructor
   · obtain ⟨e, put, h1, h2, h3⟩ := provide ⟨[]⟩ 1#usize (1#usize, .Picked)
     refine ⟨⟨(put (1#usize, .Picked)).entries⟩, ?_, h3 _⟩
@@ -140,11 +143,11 @@ theorem picked : bald_resolve_extract_chosen.Claim.Insts.CoreCmpPartialEqClaim.e
 theorem recorded (t : LazyTable) (start : Std.Usize) (vs : alloc.vec.Vec Visit) (v : Visit) (p : Provided) (e : EntryRef) (i : Std.Usize)
     (known : (e = one ∧ i = 1#usize ∧ held_by p 1#usize = some (1#usize, .Picked)) ∨ e = two) :
     ∃ p' d' several, e.multi = ok several ∧
-      ((if several then (ServeScan.writer (σ := Unit)).record ⟨t.order, i, start, .Lld⟩ (state p vs v) (.Sparse ⟨[]⟩) e .Real
+      ((if several then (ServeScan.writer (σ := Unit)).record ⟨t.order, i, start, .Lld⟩ (state g p vs v) (.Sparse ⟨[]⟩) e .Real
         else do
           let twice ← e.dup
-          if twice then (ServeScan.writer (σ := Unit)).record ⟨t.order, i, start, .Lld⟩ (state p vs v) (.Sparse ⟨[]⟩) e .Real else ok (state p vs v, (.Sparse ⟨[]⟩ : ServeScan.Names))) =
-        ok (state p' vs v, .Sparse ⟨d'⟩)) := by
+          if twice then (ServeScan.writer (σ := Unit)).record ⟨t.order, i, start, .Lld⟩ (state g p vs v) (.Sparse ⟨[]⟩) e .Real else ok (state g p vs v, (.Sparse ⟨[]⟩ : ServeScan.Names))) =
+        ok (state g p' vs v, .Sparse ⟨d'⟩)) := by
   rcases known with ⟨rfl, rfl, mine⟩ | rfl
   · obtain ⟨f, back, h1, h2, h3⟩ := provide p 1#usize (1#usize, .Lld)
     rw [mine] at h2
@@ -158,8 +161,8 @@ theorem recorded (t : LazyTable) (start : Std.Usize) (vs : alloc.vec.Vec Visit) 
       refine (Straight.pass names_.1.2.2.2 _).trans ?_
       refine (Straight.pass names_.1.2.2.1 _).trans ?_
       refine (Straight.pass names_.1.2.1 _).trans ?_
-      refine (Straight.pass (x := ClaimRows.fields (state ⟨(back (1#usize, .Picked)).entries⟩ vs v)) ?_ _).trans ?_
-      · refine (Straight.pass (x := state ⟨(back (1#usize, .Picked)).entries⟩ vs v) ?_ _).trans rfl
+      refine (Straight.pass (x := ClaimRows.fields (state g ⟨(back (1#usize, .Picked)).entries⟩ vs v)) ?_ _).trans ?_
+      · refine (Straight.pass (x := state g ⟨(back (1#usize, .Picked)).entries⟩ vs v) ?_ _).trans rfl
         unfold bald_resolve_extract_chosen.Chosen.claim_ordered_name bald_resolve_extract_chosen.Chosen.claim_name
         refine (Straight.pass h1 _).trans ?_
         refine (Straight.pass h2 _).trans ?_
@@ -205,8 +208,8 @@ theorem pairs_end (r : Row) (k : Nat) (n : Std.Usize) (hx : r.1.val[k]? = none) 
 /-- The definitions of either member that the scan loads. -/
 theorem raised_ (t : LazyTable) (start : Std.Usize) (vs : alloc.vec.Vec Visit) (v : Visit) (p : Provided) (e : EntryRef) (asks : List EntryRef) (h : asks.length < 2) (i : Std.Usize)
     (known : (e = one ∧ i = 1#usize ∧ held_by p 1#usize = some (1#usize, .Picked)) ∨ e = two) :
-    ∃ p' d', bald_resolve_extract_symbols.raise_and_record_definitions (ServeScan.writer (σ := Unit)) t (row e asks h) ⟨t.order, i, start, .Lld⟩ (state p vs v) (.Sparse ⟨[]⟩) =
-      ok (.Ok (), state p' vs v, .Sparse ⟨d'⟩) := by
+    ∃ p' d', bald_resolve_extract_symbols.raise_and_record_definitions (ServeScan.writer (σ := Unit)) t (row e asks h) ⟨t.order, i, start, .Lld⟩ (state g p vs v) (.Sparse ⟨[]⟩) =
+      ok (.Ok (), state g p' vs v, .Sparse ⟨d'⟩) := by
   let r := row e asks h
   obtain ⟨p', d', several_, multi, write⟩ := recorded t start vs v p e i known
   refine ⟨p', d', ?_⟩
@@ -222,10 +225,10 @@ theorem raised_ (t : LazyTable) (start : Std.Usize) (vs : alloc.vec.Vec Visit) (
   refine (Straight.pass (x := pairs_at r 0 0#usize) rfl _).trans ?_
   unfold bald_resolve_extract_symbols.raise_with_loop
   rw [unroll_loop]
-  refine (Straight.pass (x := ControlFlow.cont (pairs_at r 1 1#usize, state p' vs v, (.Sparse ⟨d'⟩ : ServeScan.Names))) ?_ _).trans ?_
+  refine (Straight.pass (x := ControlFlow.cont (pairs_at r 1 1#usize, state g p' vs v, (.Sparse ⟨d'⟩ : ServeScan.Names))) ?_ _).trans ?_
   · obtain ⟨eight, a1, a2, e8⟩ := plus 0#usize (by decide)
     unfold bald_resolve_extract_symbols.raise_with_loop.body
-    refine (Straight.pass (pairs_next r 0 0#usize 1#usize rfl (.StrongDef spelt) (some e) (by simp [r, row]) (by simp [r, row])) _).trans ?_
+    refine (Straight.pass (pairs_next r 0 0#usize 1#usize rfl (.StrongDef (spelling e)) (some e) (by simp [r, row]) (by simp [r, row])) _).trans ?_
     refine (Straight.pass (x := eight) (by first | exact a1 | exact congrArg ok a2) _).trans ?_
     refine (Straight.pass (far_ eight (by omega)) _).trans ?_
     refine (Straight.pass (x := ()) rfl _).trans ?_
@@ -239,22 +242,22 @@ theorem raised_ (t : LazyTable) (start : Std.Usize) (vs : alloc.vec.Vec Visit) (
     rcases asks with - | ⟨a, - | ⟨b, bs⟩⟩
     · obtain ⟨last, stop⟩ := pairs_end r 1 1#usize (by simp [r, row])
       rw [unroll_loop]
-      refine (Straight.pass (x := ControlFlow.done (.Ok (), state p' vs v, (.Sparse ⟨d'⟩ : ServeScan.Names))) ?_ _).trans rfl
+      refine (Straight.pass (x := ControlFlow.done (.Ok (), state g p' vs v, (.Sparse ⟨d'⟩ : ServeScan.Names))) ?_ _).trans rfl
       unfold bald_resolve_extract_symbols.raise_with_loop.body
       exact (Straight.pass stop _).trans rfl
     · obtain ⟨last, stop⟩ := pairs_end r 2 2#usize (by simp [r, row])
       obtain ⟨nine, a1, a2, e9⟩ := plus 1#usize (by decide)
       rw [unroll_loop]
-      refine (Straight.pass (x := ControlFlow.cont (pairs_at r 2 2#usize, state p' vs v, (.Sparse ⟨d'⟩ : ServeScan.Names))) ?_ _).trans ?_
+      refine (Straight.pass (x := ControlFlow.cont (pairs_at r 2 2#usize, state g p' vs v, (.Sparse ⟨d'⟩ : ServeScan.Names))) ?_ _).trans ?_
       · unfold bald_resolve_extract_symbols.raise_with_loop.body
-        refine (Straight.pass (pairs_next r 1 1#usize 2#usize rfl (.StrongUndef spelt) (some a) (by simp [r, row]) (by simp [r, row])) _).trans ?_
+        refine (Straight.pass (pairs_next r 1 1#usize 2#usize rfl (.StrongUndef (spelling a)) (some a) (by simp [r, row]) (by simp [r, row])) _).trans ?_
         refine (Straight.pass (x := nine) (by first | exact a1 | exact congrArg ok a2) _).trans ?_
         refine (Straight.pass (far_ nine (by rw [e9]; decide)) _).trans ?_
         refine (Straight.pass (x := ()) rfl _).trans ?_
         exact (Straight.pass (x := none) rfl _).trans rfl
       · show loop _ _ = _
         rw [unroll_loop]
-        refine (Straight.pass (x := ControlFlow.done (.Ok (), state p' vs v, (.Sparse ⟨d'⟩ : ServeScan.Names))) ?_ _).trans rfl
+        refine (Straight.pass (x := ControlFlow.done (.Ok (), state g p' vs v, (.Sparse ⟨d'⟩ : ServeScan.Names))) ?_ _).trans rfl
         unfold bald_resolve_extract_symbols.raise_with_loop.body
         exact (Straight.pass stop _).trans rfl
     · simp at h
@@ -291,10 +294,10 @@ theorem unmet_two {t : SeedNeeds.Table} {fl : Slice Bool} (at_ : At archives t [
 /-- The references of input 1 go to the end of the queue. -/
 theorem appended {t : SeedNeeds.Table} {fl : Slice Bool} (at_ : At archives t [user, near] fl) (vs : alloc.vec.Vec Visit) (v : Visit)
     (queue : alloc.vec.Vec SeedNeeds.Entry) (cs : AppendRows.Causes) (hq : queue.val.length < 2) (hc : cs.val.length < 2) :
-    ∃ queue' cs', (∀ p, bald_resolve_extract_symbols.append_rows false ScanWitness.names ScanWitness.rows t (state p vs v) (row one [two]) [0#usize, 1#usize] () true 1#usize fl queue cs =
+    ∃ queue' cs', (∀ p, bald_resolve_extract_symbols.append_rows false ScanWitness.names ScanWitness.rows t (state g p vs v) (row one [two]) [0#usize, 1#usize] () true 1#usize fl queue cs =
       ok (.Ok (), cs', queue')) ∧ queue'.val = queue.val ++ [next] := by
   obtain ⟨queue', put, eq⟩ := Straight.result (alloc.vec.Vec.push_spec queue next (by scalar_tac))
-  obtain ⟨cs', put', -⟩ := Straight.result (alloc.vec.Vec.push_spec cs (spelt, .File 0#u32) (by scalar_tac))
+  obtain ⟨cs', put', -⟩ := Straight.result (alloc.vec.Vec.push_spec cs (spelling two, .File 0#u32) (by scalar_tac))
   refine ⟨queue', cs', fun p => ?_, eq⟩
   unfold bald_resolve_extract_symbols.append_rows
   refine (Straight.pass (r := bald_input_types.FileId.from_usize_unchecked 1#usize) (x := 0#u32) rfl _).trans ?_
@@ -303,7 +306,7 @@ theorem appended {t : SeedNeeds.Table} {fl : Slice Bool} (at_ : At archives t [u
   refine (Straight.pass (x := ControlFlow.cont (([1#usize] : List Std.Usize), queue, cs)) ?_ _).trans ?_
   · unfold bald_resolve_extract_symbols.append_rows_loop.body
     refine (Straight.pass (x := (some 0#usize, [1#usize])) rfl _).trans ?_
-    refine (Straight.pass (x := .StrongDef spelt) (by simp [Slice.index_usize]) _).trans ?_
+    refine (Straight.pass (x := .StrongDef (spelling one)) (by simp [Slice.index_usize]) _).trans ?_
     refine (Straight.pass (x := some one) (by simp [Slice.index_usize]) _).trans ?_
     rfl
   · show loop _ _ = _
@@ -311,7 +314,7 @@ theorem appended {t : SeedNeeds.Table} {fl : Slice Bool} (at_ : At archives t [u
     refine (Straight.pass (x := ControlFlow.cont (([] : List Std.Usize), queue', cs')) ?_ _).trans ?_
     · unfold bald_resolve_extract_symbols.append_rows_loop.body
       refine (Straight.pass (x := (some 1#usize, [])) rfl _).trans ?_
-      refine (Straight.pass (x := .StrongUndef spelt) (by simp [Slice.index_usize]) _).trans ?_
+      refine (Straight.pass (x := .StrongUndef (spelling two)) (by simp [Slice.index_usize]) _).trans ?_
       refine (Straight.pass (x := some two) (by simp [Slice.index_usize]) _).trans ?_
       refine (Straight.pass (unmet_two at_ _ _) _).trans ?_
       refine (Straight.pass names_.2.2.2.1 _).trans ?_
@@ -328,7 +331,7 @@ theorem appended {t : SeedNeeds.Table} {fl : Slice Bool} (at_ : At archives t [u
       refine (Straight.pass put _).trans ?_
       refine (ite_eq_left rfl).trans ?_
       refine (Straight.pass (x := none) rfl _).trans ?_
-      refine (Straight.pass (x := spelt) rfl _).trans ?_
+      refine (Straight.pass (x := spelling two) rfl _).trans ?_
       exact (Straight.pass put' _).trans rfl
     · show loop _ _ = _
       rw [unroll_loop]

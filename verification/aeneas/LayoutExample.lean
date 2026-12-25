@@ -178,9 +178,9 @@ theorem used (now : Bool) : Uses now (options now) uses outs := by
 
 The rest of the assumptions are about what the functions return, so here they run. -/
 
-/-- GNU ld's script does not order sections without memory here. -/
+/-- The names in GNU ld's script do not matter here, as every section has memory. -/
 instance names_ : bald_layout_builtin_order.Foreign Unit where
-  function0 _ := ok 0#u8
+  function0 := ok (Array.make 94#usize (List.replicate 94 (Slice.new _)) (by simp))
 
 def link (now : Bool) : OrderCalls.Given.Rules := { lld := false, now, scripted := false, ppc64 := false, ppc32 := false, aarch64 := false }
 def ranks : core.ops.function.FnOnce Unit Unit (alloc.vec.Vec Std.Usize) := ⟨fun _ _ => ok (alloc.vec.Vec.new _)⟩
@@ -208,6 +208,7 @@ def image (now : Bool) : Option (List (String × Bool)) := do
     | .Err _ => none
   let final_ : Slice Step.Section := over DefaultCalls.taken outs₂
   let (thread,pointer) : Option bald_layout_segments.bald_layout_types.TlsInfo × Std.U64 ← value (bald_layout_segments.tls_layout_in (over grouped final_) .X86_64 4096#u64 (false,.from [] (by scalar_tac)))
+  let has ← value (bald_layout_segments.has_tls_sections_in (over grouped outs') false)
   let groups : alloc.vec.Vec NoteGroups.Group ← value (bald_layout_note_groups.note_groups (over grouped_ outs') order.slice (none,.from [] (by scalar_tac)) (.from [] (by scalar_tac)))
   let notes ← groups.val.mapM fun g => value (bald_layout_note_groups.note_segment (over grouped_ final_) order.slice g)
   let segments := A.segments.slice
@@ -228,12 +229,13 @@ def image (now : Bool) : Option (List (String × Bool)) := do
   let top := A.memory.val + ((outs'.val.map LoadCosts.hang).sum + o.word.val)
   let shape (g : Seg.Segment) := (g.flags.val,g.first.val,g.last.val)
   some ([("the driver's LOADs",loads.val.map shape == v.val.map shape && !relaxed),("memory",decide (A.memory.val < 2^47)),("threads",outs'.val.all fun s => s.flags.val &&& 1024 == 0 || decide (top + s.align.val ≤ 2^47)),
+    ("thread-local block",has == thread.isSome),("thread-local inputs",outs.val.all fun s => s.flags.val &&& 1024 == 0 || (TlsStage.view (staged s)).inputs || decide (s.sh_type.val = 8)),
     ("protected zeros",outs'.val.all fun s => !RelroNames.kept (bytes s.name) s.flags.val s.sh_type.val s.rank.val now false || !decide (s.sh_type.val = 8)),
     ("room for headers",decide (64 + 56 * i.headers.length ≤ o.headers.val)),("segments",!segments.val.isEmpty),("rows",rows.length == l.phnum.val),("kinds",rows.length == 7)] ++ i.parts q (LayoutPlaces.rooms uses (outs.val.map staged)) [])
 
 -- All of it holds, for a program with lazy binding and for `-z now`.
-#guard (image false).any fun l => l.length == 25 && l.all (·.2)
-#guard (image true).any fun l => l.length == 25 && l.all (·.2)
+#guard (image false).any fun l => l.length == 27 && l.all (·.2)
+#guard (image true).any fun l => l.length == 27 && l.all (·.2)
 
 /-- **`claimed` applies to this link**: its assumptions about the sections, the options and the functions behind them hold together. -/
 theorem applies (now : Bool) : ∃ T : Step.Section → bald_layout_builtin_step.plain.Traits,
@@ -248,7 +250,7 @@ theorem applies (now : Bool) : ∃ T : Step.Section → bald_layout_builtin_step
             a.finish = finish.val → Paged a (UScalar.val (ty := .U64) (options now).pages.load) → a.headers ≤ (options now).headers.val →
             Passed q (options now) A.relro outs' final_ order.slice l a rows i lead → ∀ c ∈ i.parts q (LayoutPlaces.rooms uses (outs.val.map staged)) lead, c.2 = true) := by
   obtain ⟨T,-,tests⟩ := RelroTests.tests now
-  obtain ⟨order,outs',run,rest⟩ := claimed (σ := Unit) ⟨fun _ => ⟨_,rfl⟩⟩ (link := link now) ⟨rfl,rfl,rfl,rfl,rfl⟩ tests (ready now) ranks () ⟨_,rfl⟩ false (by exact (by decide : 4096 ∣ 4096)) (used now)
+  obtain ⟨order,outs',run,rest⟩ := claimed (σ := Unit) ⟨⟨_,rfl⟩⟩ (link := link now) ⟨rfl,rfl,rfl,rfl,rfl⟩ tests (ready now) ranks () ⟨_,rfl⟩ false (by exact (by decide : 4096 ∣ 4096)) (used now)
   refine ⟨T,order,outs',run,fun v g A outs₂ a b c d => ?_⟩
   obtain ⟨final_,finish,ss,out,-,-,all_⟩ := rest v g A outs₂ a b c d
   exact ⟨final_,finish,ss,out,all_⟩

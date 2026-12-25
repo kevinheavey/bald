@@ -142,6 +142,18 @@ theorem checked_windows {v : P.View} {l : Windows} (h : PlanMeant.Shows v l) : P
     bald_output_patch_validate.bald_input_patch_spans.union.WindowView.get.closure.Insts.CoreOpsFunctionFnOnceTuplePatchWindow.call_once
     bald_input_cache_patch_plan.bald_input_patch_spans.union.RegularWindows.width bald_output_patch_validate.bald_input_patch_spans.union.RegularWindows.width
 
+/-- The planner's form of an answer. -/
+def answer : _root_.bald_input_patch_compare.Comparison → bald_input_cache_patch_plan.bald_input_patch_compare.Comparison
+  | .Unchanged => .Unchanged | .Changed => .Changed
+  | .Gaps v => .Gaps (each (fun c => ⟨c.input_start,c.input_end,c.output_start⟩) v)
+
+theorem answered (x) : C.ofAnswer (answer x) = x := by
+  cases x with
+  | Gaps v =>
+    simp only [answer,C.ofAnswer,bald_input_patch_compare.Comparison.Gaps.injEq]
+    apply alloc.vec.Vec.ext; simp [each,C.ofCopy,Function.comp_def]
+  | _ => rfl
+
 open bald_input_cache_patch_plan (Foreign Calls)
 variable {σ : Type} [Foreign σ] [Calls σ]
 

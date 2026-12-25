@@ -636,14 +636,18 @@ class Check:
                    for i in (old, new)]
         need(records[0] == records[1] or self.nameless, "other unwind records of what stays:", sorted(records[0] ^ records[1])[:2])
         # Headers.
-        added = {b".bald.text", b".bald.rodata", b".bald.data", b".bald.eh_frame.orig"}
-        need(len(new.sections) >= len(old.sections), "sections went")
-        for a, b in zip(old.sections, new.sections):
-            fixed = a[:3]+a[6:7]+((a[7],) if a[0] not in (".symtab", ".gnu.version_r", ".dynsym") else ())
-            need(fixed == b[:3]+b[6:7]+((b[7],) if b[0] not in (".symtab", ".gnu.version_r", ".dynsym") else ()), "the header of", a[0], "changed")
+        added = {".bald.text", ".bald.rodata", ".bald.data", ".bald.eh_frame.orig"} - {s[0] for s in old.sections}
+        kept = [i for i, s in enumerate(new.sections) if s[0] not in added]
+        need(len(kept) >= len(old.sections), "sections went")
+        need(len(kept) <= len(old.sections), "a new section", [new.sections[i][0] for i in kept[len(old.sections):]])
+        # The patch's own sections follow the last loaded one, so that `strip` doesn't number them again.
+        last = max((i for i, s in enumerate(old.sections) if s[2] & ALLOC), default=0)
+        need(kept[:last+1] == list(range(last+1)), "a loaded section has another number")
+        need(len(kept) == len(new.sections) or min(set(range(len(new.sections)))-set(kept)) == last+1, "the patch's sections are not after the loaded ones")
+        for a, b in zip(old.sections, (new.sections[i] for i in kept)):
+            free = a[0] in (".symtab", ".gnu.version_r", ".dynsym")
+            need(a[:3] == b[:3] and kept[a[6]] == b[6] and (free or a[7] == b[7]), "the header of", a[0], "changed")
             need(a[8] == b[8] or a[2] & TLS, a[0], "has another alignment")
-        for b in new.sections[len(old.sections):]:
-            need(b[0].encode() in added, "a new section", b[0])
         for i, (a, b) in enumerate(zip(old.segments, new.segments)):
             need(a == b or a[0] == 0 and b[0] == 1 or a[0] == b[0] and a[0] in (7, 0x6474e550), "program header", i, "changed")
         # The dynamic table names the tables where they are now.

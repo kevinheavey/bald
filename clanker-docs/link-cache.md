@@ -158,30 +158,22 @@ changed functions takes 1.0% fewer instructions than before, one of 500 grown fu
 
 **Not proved yet:**
 
-- `Fits`: that `build_patch_file` only makes a plan that fits the new link: the place, size and bytes of each section, windows that cover all relocations, a
-  file that has the other bytes already, and the value of each moved field. The rest of the way is proved: if a plan `Fits` and `validate_patch_plan` accepts it,
-  the patched file is the one of a full link (`patch_exact` in [PlanWhole](../verification/aeneas/PlanWhole.lean)). It assumes that the output sections that
-  give their code room are among those that the writer fills with instructions. [An example](../verification/aeneas/PlanWholeExample.lean) with every
-  kind of section shows that all hypotheses can hold together. Hashes of section headers, names and windows are compared in `build_patch_file`, so `Fits`
-  assumes that they tell inputs apart. What a plan holds is proved [below](#what-a-plan-holds). **For a single section**, `section_fits` in
-  [PlanFits](../verification/aeneas/PlanFits.lean) joins it with the new link: a section that is left alone has its new bytes in the old file already, and one that is
-  copied, at its old size or at another one, is planned as `Fits` asks. `resized_fits` in
-  [PlanValues](../verification/aeneas/PlanValues.lean) adds the values of relocations that move with a resized section, if each writes the address of its target or the
-  distance to it, and the targets stay where they were (`Moves`). `sizes_fit` in [PlanSymbols](../verification/aeneas/PlanSymbols.lean) says the same of the
-  sizes of symbols, if the new link writes into each entry of a symbol the size that `linked_sizes` computes (`Listed`). `record_fits` in
-  [PlanRecords](../verification/aeneas/PlanRecords.lean) says it of an unwind record, if the linker writes only its CIE pointer and its relocated fields, and the same as before. `section_fits` assumes (`Recalls` in [PlanMeant](../verification/aeneas/PlanMeant.lean)) that the
-  record describes the old link, that the old file is that link's, and that equal hashes mean equal contents. That the comparison is the proved one (`Called`)
-  is assumed too, since the crates are translated apart. [An example](../verification/aeneas/PlanFitsExample.lean) shows that all of this can hold together.
-  Still missing:
-  - for a resized section, that its slot is the room of its piece, and that each byte that a relocation writes belongs to a planned move;
-  - the metadata, and sections that one hash covers;
-  - sections with deletions, for which `Meant` is too narrow;
-  - all sections of a plan at once, and what the callers of `build_patch_file` add to it.
-  For a section with deletions, `gap_copies_sound` ([DeletedGaps](../verification/aeneas/DeletedGaps.lean)) says which parts are copied.
+- What is assumed [below](#from-a-plan-to-the-file-of-a-full-link), and sections from which the link deletes code. For these,
+  `gap_copies_sound` ([DeletedGaps](../verification/aeneas/DeletedGaps.lean)) says which parts are copied, but `Meant` is too narrow for them.
 - Plans that repair code: `originals`, `repairs` and landing pads. `patch_exact` leaves them out (`Nothing`).
 - `Fills`: [CodeFill](../verification/aeneas/CodeFill.lean) proves the contents of the filling, but in the terms of its own catalog entry. The two are not joined.
 - The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is
   hashed from the whole file or from the pieces that changed. Both are read, not proved. Landing pads (`CodeRewrites`) are left out.
+
+**The record after a patch** is tested by [patched_record.py](../verification/patched_record.py): random edits in a row, and after each patch every value of the
+patch records is compared with the record of a full link of the same inputs. It tests x86-64, and not the other parts of a cache entry. On 2026-12-25,
+500 programs with 50 edits each gave 5,650 records to compare, and a planner that forgot some hashes was caught. These values differ, and mislead no later patch:
+
+- the size of a section without bytes in the output, such as one that `--gc-sections` drops. Its hash is renewed, but `note_section` writes a size only for a section that is resized
+  in the output. A later patch sees a change where there is none, or is refused;
+- the window hash of a group member that is not in the output. Such a section is always skipped;
+- `branch_hash`. A patch that changes it is refused if the link follows branches, and nothing else reads it;
+- in `jobs`, the size that the full link gave a section. A later patch only asks for its slot.
 
 **Tested** by [patched_link.py](../verification/patched_link.py), in CI with fixed seeds, with random edits of bytes, sizes, relocations, symbols and unwind records in real objects, linked as static, static-PIE,
 PIE, fixed-address, shared and `-r` outputs. On 2026-12-24 about 1,800 patched files in LLD mode and 900 in GNU mode were compared
@@ -196,6 +188,40 @@ with a full link byte by byte. `ld` starts Bald in LLD mode, like `ld.lld`; only
   lays the object out again accepted both. It now leaves them to a full link.
 - In GNU mode a full link refuses unwind records whose ranges overlap. Neither patch noticed an edit that makes a range too long.
   Both now compare each longer or new range with the next row of the search table, and leave an overlap to a full link.
+
+### From a plan to the file of a full link
+
+`patch_leaves_full_link` ([PlanPatch](../verification/aeneas/PlanPatch.lean)) is about a whole patch: if `validate_patch_plan` accepts the plan, the patched file is the one
+that a full link of the new inputs writes at the old layout, but for its build ID. It holds for every kind of output. It rests on
+
+- `input_serves` ([PlanInput](../verification/aeneas/PlanInput.lean)): the parts that `build_patch_file` plans for an input serve all pieces of that input. A part covers
+  its pieces, and a piece without a part has its new bytes in the old file already. For each kind of part: `section_fits`
+  ([PlanFits](../verification/aeneas/PlanFits.lean)), `resized_fits` ([PlanValues](../verification/aeneas/PlanValues.lean)), `sizes_fit`
+  ([PlanSymbols](../verification/aeneas/PlanSymbols.lean)) and `record_fits` ([PlanRecords](../verification/aeneas/PlanRecords.lean));
+- `patch_exact` ([PlanWhole](../verification/aeneas/PlanWhole.lean)): an accepted plan that fits the new link leaves its file.
+
+**Assumed**, with the name in Lean:
+
+- *The layout is the old one* (`Keeps`), and no byte belongs to two pieces (`Apart`).
+- *The record describes the old link, and the old file is that link's* (`Recalls` in [PlanMeant](../verification/aeneas/PlanMeant.lean), `Holds`): the place and size of each section,
+  and which sections have bytes in the output (`Section`). Stream 92 proves that a cache reads back as it was written.
+  **After a patch, the record is the one that the patch left**, and that it describes the new link is not proved yet, only tested (see above). So the theorem holds for the first patch after a full link.
+- *Equal hashes mean equal contents* (`same_windows`, `same_bytes`, `aggregate`).
+- *Relocations write only in the windows that the fingerprint found* (`covers`), and leave the same if the windows and the layout are the same. In a section that is
+  resized, each writes the address of its target or the distance to it, the targets stay, and each byte that is written belongs to a planned move (`resized`).
+- *A resized section has the room of its slot* (`resized`).
+- *Sizes and unwind records*: the new link writes the sizes that `linked_sizes` computes into the entries that the record has (`Listed`), and only the CIE pointer and relocated
+  fields of an unwind record (`PlanRecords.Recalls`).
+- *Other pieces did not change* (`unchanged`): sizes and unwind records without a part, and what else the inputs give. The metadata is as planned (`Rewritten`).
+- *The plan has the parts of `build_patch_file`* (`Planned`). Its callers put plans together; that they change no part is not proved.
+- *The plan repairs no code* (`Nothing`).
+- *The filler and the output sections*: `Fills`, and the output sections that give their code room are among those that the writer fills with instructions (`Executable`).
+- *The crates are translated apart*, so that the comparison called by the planner is the proved one is an assumption (`Called`). `usize` has 64 bits.
+
+[An example](../verification/aeneas/PlanPatchExample.lean) meets all of these assumptions at once: an object with a function that grows, a call in it whose field moves
+with it, and its size in the symbol table. Lean runs the translated planner and the translated check on it. The functions that both call in other
+crates are made up for it, but for the comparison.
+[Another one](../verification/aeneas/PlanWholeExample.lean) has every kind of part, for `patch_exact` alone.
 
 ### What a plan holds
 
@@ -468,6 +494,32 @@ unused, or for what the global name means:
 - When the winning function lost its last use, the patch could take the other code for the one in question, and keep what only the winner needs.
 - When the losing code went too, the patch took the name for gone. Another file's copy could then stand under it in `.symtab`, next to the winner.
 - The link had collected the winner, and a patch laid out the losing code. That then stood in `.symtab` under the name, and a later edit that used the name called it.
+
+Files without `-ffunction-sections` have such code without any local name: all their functions share a section. The test then had constructors, libraries
+and such files too, and showed:
+
+- A patch laid out a file again that had not changed, while the link had left the winner out. The losing code got the name, and the next edit that used the name called it.
+  In a program that was refused, in a library not. The release 1.1.0 [has this fault in programs too](#the-wrong-call-of-110).
+- A section stayed, with its imports, because another definition of a name there was in use.
+- With `--icf`, code that the link had left out counted as a user, since folded code has no place either.
+- A function counted as used if an older version of an edited file had named it.
+
+<a id="a-note-that-goes-out-of-date"></a>
+**A note that goes out of date.** For each file that it lays out, a patch notes what the kept sections use (`used` in the state). If nothing calls a function then, the
+note does not say what it needs. When an edit of another file calls it again, the file stays as it is, and so does its note. If the same edit takes away the last other use of
+an import that the function needs, the patch dropped the import. An ordinary program without `-ffunction-sections` then printed a wrong number, without an error. The note
+is still out of date in this case. `live_users` does not rely on it alone any more: it also asks whether the sections that name something else are kept.
+The test is `an_import_stays_for_a_function_that_is_used_again_after_its_file_was_noted`. The releases 1.0.0 and 1.1.0 linked such a program correctly.
+
+<a id="the-wrong-call-of-110"></a>
+**The wrong call of 1.1.0.** The release 1.1.0 can call the wrong function after a relink; 1.0.0 does not in the cases tried. The cases found need all of these:
+
+- C or C++ with `__attribute__((weak))` on a function that another file defines too, without `weak`.
+- The file with the weak one was compiled without `-ffunction-sections`, so that its functions share a section, and the program is linked with `--gc-sections`.
+- One edit takes away the last use of that file, a later one uses it again, and then one calls the function.
+
+Programs with debug information are relinked this way by default. `--no-incremental` avoids the fault, and so does `-ffunction-sections` in the cases tried. The test is
+`a_losing_definition_does_not_get_the_name_of_one_that_the_link_left_out`.
 
 The same test showed one more fault, without local names. The record of a full link tells a section by its index in its file. After an edit of the file, a patch still looked
 sections up there. If the index was a root in the old file, such as a note, a later patch kept an import that nothing used any more.

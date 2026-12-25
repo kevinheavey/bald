@@ -47,7 +47,10 @@ theorem report (w : Str) :
 def conflicts : List (Str × Char) :=
   [(toStr "export-dynamic-symbol", 'e'), (toStr "export-dynamic-symbol-list", 'e'),
    (toStr "library", 'l'), (toStr "library-path", 'l'), (toStr "mri-script", 'm'),
-   (toStr "undefined-version", 'u')]
+   (toStr "undefined-version", 'u'), (toStr "optimize-bb-jumps", 'o'), (toStr "opt-remarks-", 'o'),
+   (toStr "opt-remarks-filename", 'o'), (toStr "opt-remarks-format", 'o'),
+   (toStr "opt-remarks-hotness-threshold", 'o'), (toStr "opt-remarks-passes", 'o'),
+   (toStr "opt-remarks-with-hotness", 'o')]
 
 def letter (word : Str) : List (Str × Char) → Option Char
   | [] => none
@@ -57,6 +60,10 @@ def collision (w : Str) : Option Char := do
   let rest ← CliSpelling.undash w
   letter (before rest) conflicts
 
+theorem ok_ite {α : Type} (c : Prop) [Decidable c] (a b : α) :
+    (if c then ok a else ok b) = ok (if c then a else b) := by
+  split <;> rfl
+
 theorem misread (w : Str) : CliConflict.misread_long_option w = ok (collision w) := by
   rw [CliConflict.misread_long_option, CliSpelling.strip, bind_ok, collision]
   cases CliSpelling.undash w with
@@ -65,7 +72,6 @@ theorem misread (w : Str) : CliConflict.misread_long_option w = ok (collision w)
     have first : CliConflict.bald_args_spelling.scan.before_equals rest = ok (before rest) :=
       first_equals rest
     simp only [core.option.Try.branch, first, bind_ok, core.str.traits.PartialEqStr.eq,
-      decide_eq_true_eq, conflicts, Option.bind_eq_bind, Option.bind_some, letter]
-    split_ifs <;> rfl
+      decide_eq_true_eq, conflicts, Option.bind_eq_bind, Option.bind_some, letter, ok_ite]
 
 end CliGuard

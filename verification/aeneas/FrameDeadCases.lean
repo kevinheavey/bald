@@ -24,8 +24,8 @@ def show_ (r : Result (alloc.vec.Vec Range)) : List (Nat × Nat) :=
   | .ok v => v.val.map fun x => (x.start.val,x.end.val)
   | _ => []
 
-def cie : bald_eh_frame_read.Record (σ := Unit) := (0#usize,8#usize,true)
-def fde : bald_eh_frame_read.Record (σ := Unit) := (8#usize,24#usize,false)
+def cie : bald_eh_frame_live.bald_eh_frame_read.Record (σ := Unit) := (0#usize,8#usize,true)
+def fde : bald_eh_frame_live.bald_eh_frame_read.Record (σ := Unit) := (8#usize,24#usize,false)
 
 /-- Nothing uses the CIE any more. -/
 def FrameDeadCie := show_ (with_unused_cies (σ := Unit) (.from [cie,fde] (by scalar_tac)) ⟨[]⟩ (.from [⟨8#u64,24#u64⟩] (by scalar_tac)))

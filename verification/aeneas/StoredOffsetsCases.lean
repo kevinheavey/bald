@@ -1,7 +1,7 @@
 import LayoutBinOrder
 
 /-! The offsets that a sort gives to three inputs, as they are stored, one write to real rows, the order of three SHF_LINK_ORDER inputs, and
-two inputs in a new order. -/
+two inputs in a new order, and the inputs of one output section. -/
 open Aeneas Aeneas.Std Result bald_layout_bin_order
 namespace StoredOffsetsCases
 
@@ -153,6 +153,15 @@ def LaidReordered : Option (List Nat × Nat) :=
 def InputGeometry : Option (Nat × Nat) :=
   match (input_geometry files ⟨⟨[]⟩,⟨[]⟩⟩ ⟨0#u32,0#u32⟩ none).match with
   | .ok g => some (g.1.val,g.2.val)
+  | _ => none
+
+/-- The offset, the file and the section of each input of output section 7 in two files. -/
+def TextInputs : Option (List (Nat × Nat × Nat)) :=
+  let row (out : Std.U32) (offset : Std.U64) : bald_layout_placement.Placement := ⟨~~~out,offset⟩
+  let file (rows : List bald_layout_placement.Placement) (few : rows.length ≤ 3 := by decide) := Slice.from rows (by scalar_tac)
+  let rows := Slice.from [file [row 7#u32 32#u64,row 8#u32 0#u64,row 7#u32 0#u64],file [row 7#u32 16#u64]] (by simp; scalar_tac)
+  match (inputs_of .alone rows 7#u32).match with
+  | .ok list => some (list.val.map fun e => let file : Std.U32 := e.2.file; let sec : Std.U32 := e.2.section; (e.1.val,file.val,sec.val))
   | _ => none
 
 end StoredOffsetsCases

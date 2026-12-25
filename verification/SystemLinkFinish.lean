@@ -150,12 +150,19 @@ been read. -/
 def slim (f : LinkFinish.Options) (o : ObjectFile) : ObjectFile :=
   if f.loadedOnly && f.exports.isNone then {o with bytes := o.bytes.extract 0 64} else o
 
+/-- LLD gives an undefined `__wrap_foo` the binding that `foo` had, whatever the references in this file are. -/
+def bound (f : LinkFinish.Options) (o : ObjectFile) : ObjectFile :=
+  if f.wrapBinds.isEmpty then o else {o with symbols := o.symbols.map fun s =>
+    if s.binding == 0 || s.location != .undefined then s else match f.wrapBinds.lookup (raw s.name) with
+      | some strong => {s with binding := if strong then 1 else 2}
+      | none => s}
+
 /-- Apply the options that change the names of an input. -/
 def edit (f : LinkFinish.Options) (o : Options) (name : String) (hide : Bool) (b : ByteArray) : Result ObjectFile := do
   let changed ← if f.wrap.isEmpty then pure none else LinkFinish.Options.plain {f with wrapOwn := o.lazy} name false b
   let b := changed.getD b
   let b ← if f.exports.isNone then pure b else (withoutExports · b) <$> ObjectFile.read name b
-  (fun x => {x with withheld := hide}) <$> slim f <$> Resolved.plain o <$> ObjectFile.read name b
+  (fun x => {x with withheld := hide}) <$> slim f <$> bound f <$> Resolved.plain o <$> ObjectFile.read name b
 
 /-- The name that GNU ld looks for in place of this one with `--wrap`, for a library or for the target of `--defsym`.
 LLD changes only the references of objects. -/

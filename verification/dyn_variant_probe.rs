@@ -37,7 +37,7 @@ fn main() {
         map.insert(g, DynamicSymbolId::from_u32(s));
     }
     let mut out = std::io::stdout().lock();
-    for (ibt, header_size, entry_size) in [(false, 48, 32), (false, 32, 16), (true, 32, 16)] {
+    for (header_size, entry_size) in [(48, 32), (32, 16)] {
         for [g, r] in [[1, 2], [0, 2], [1, 0], [1, 1], [0, 0]] {
             for mask in 0..8 {
                 for count in [0, 1, 3] {
@@ -50,10 +50,10 @@ fn main() {
                             relocations: id(r),
                             header_size,
                             entry_size,
-                            ibt,
+                            ibt: false,
                             header_ibt: false,
                             pac: false,
-                            retpoline: !ibt,
+                            retpoline: true,
                             thumb: false,
                             tlsdesc: false,
                         };

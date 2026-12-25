@@ -102,6 +102,13 @@ def meets (r : Records (σ := World)) (gidx : bald_input_types.GlobalId) (condit
   | .ok (.Ok s) => some (condition (file s))
   | _ => none
 
+/-- The place of the name of the second symbol of a list. -/
+def ListedName : Option Nat :=
+  let r := { record with dynamic := { record.dynamic with dynstr := many [0#u8,0#u8,0#u8], dynsyms := many [3#u32,0#u32], dynsym_name_offs := many [1#u32,2#u32] } }
+  match (Records.at r 1#usize).match with
+  | .ok (.Ok s) => some s.st_name.val
+  | _ => none
+
 /-- The copied variable is at 8192. -/
 def CopiedValue := meets wide 0#u32 (·.copies ⟨[],none,false,1,4,8192⟩ 1)
 

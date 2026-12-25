@@ -37,6 +37,8 @@ structure Plain (o : bald_layout_default_addresses.Options) (T : Step.Section �
 /-- The thread-local sections are writable data with contents, and memory ends far enough below the top. -/
 structure Threaded (outs : Slice Step.Section) (ss : List Step.Section) (top : Nat) : Prop where
   kind : ∀ s ∈ outs.val, s.flags.val.testBit 10 → s.flags.val.testBit 1 ∧ s.flags.val.testBit 0 ∧ 0 < s.size.val
+  /-- Their bytes come from inputs. Without one, Bald writes no PT_TLS, like GNU ld. -/
+  filled : ∀ s ∈ outs.val, s.flags.val.testBit 10 → (TlsStage.view (staged s)).inputs = true ∨ s.sh_type.val = 8
   room : ∀ s ∈ ss, ThreadStage.local_ s → top + s.align.val ≤ 2^47
 
 /-- A loaded section with code that a program can't write. -/

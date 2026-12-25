@@ -62,7 +62,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkGuardDynamicReplay --exe LinkHistoryClientsReplay
         --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkUnwindMain --exe SystemLinkCompareDebugMain --exe SystemLinkThreadMain --exe LinkReferenceCaptureMain --exe ShortMain --exe ShortVerdictMain --exe ShortAgreeMain
-        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe TablesStageMain --exe SlotStageMain --exe ImageStageMain --exe ContentsStageMain --exe SelectionStageMain --exe UnwindStageMain --exe ArgumentStageMain --exe LinkReferenceCoveredMain --exe CppDemangleMain
+        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe TablesStageMain --exe SlotStageMain --exe ImageStageMain --exe ContentsStageMain --exe SelectionStageMain --exe ExcusedMain --exe UnwindStageMain --exe ArgumentStageMain --exe LinkReferenceCoveredMain --exe CppDemangleMain
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
@@ -125,7 +125,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkHistoryPlannedGuard \
-        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages JoinWitness ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
+        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages JoinWitness SystemExampleLinked SystemExampleSlots SystemImportMeans SystemImportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SystemLinkVersionChains SystemLinkHashTables SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -210,6 +210,7 @@ check_dynamic_programs() {
     cargo build --locked -p bald-dynamic --example show_library && python3 verification/library_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_library" "$out/LibraryStageMain"
     python3 verification/image_stage.py "$out/ImageStageMain" "$linker"
     python3 verification/slot_stage.py "$out/SlotStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
+    python3 verification/excused_links.py "$out/ExcusedMain" "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/contents_stage.py "$out/ContentsStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
     cargo build --locked -p bald-args --example show_options && python3 verification/argument_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_options" "$out/ArgumentStageMain"
     python3 verification/selection_stage.py "$out/SelectionStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
@@ -636,6 +637,7 @@ check_static_images() (
     python3 verification/link_partial.py --linker "$linker"
     python3 verification/link_retained_history.py --linker "$linker"
     python3 verification/patched_link.py --linker "$linker"
+    python3 verification/patched_record.py --linker "$linker"
     python3 verification/replaced_link.py --linker "$linker" --jobs 2
     python3 verification/link_transaction.py --linker "$linker"
     python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"

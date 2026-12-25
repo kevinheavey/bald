@@ -73,6 +73,8 @@ structure Settings where
   wraps : List String := []
   /-- Archives after `--exclude-libs`, or `ALL`. -/
   excluded : List String := []
+  /-- What `--sort-section` sorts by. -/
+  order : Option SortKey := none
   /-- What the version script says about a name: whether it hides it, and the version that it gives. -/
   version : String → Bool × Option String := fun _ => (false,none)
   /-- An option or a list exports the name. -/
@@ -118,7 +120,8 @@ def conditions : List (String × Bool) :=
   ("aliases",last s.aliases == last (o.definitions.filterMap fun d => d.target.map (d.name,·))),
   -- A library that can leave names undefined needs no list of them.
   ("ignored names",shared && !o.defs || alike s.ignored o.ignored),
-  ("wrapped names",alike s.wraps (f.wrap.map fun n => String.fromUTF8! n)),("excluded archives",alike s.excluded f.excludeLibs)]
+  ("wrapped names",alike s.wraps (f.wrap.map fun n => String.fromUTF8! n)),("excluded archives",alike s.excluded f.excludeLibs),
+  ("order of sections",s.order == o.order)]
 
 /-- All options agree. -/
 def Agrees : Prop := ∀ x ∈ s.conditions o f, x.2 = true

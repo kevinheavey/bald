@@ -58,7 +58,7 @@ struct RelocationSections {
 /// Also return the count of GOT import and TLS relocations, excluding
 /// descriptors assigned to the PLT. Linker scripts can claim these records.
 pub fn configure_dynamic_sections(
-    mut metadata: DynamicMetadata,
+    metadata: DynamicMetadata,
     outsecs: &mut OutSecs,
     resolution: &Resolution,
     got: &mut GotTable,
@@ -68,36 +68,14 @@ pub fn configure_dynamic_sections(
 ) -> anyhow::Result<(DynInfo, u64)> {
     let policy = opts.policy;
     let lld = policy.lld_exports;
-    if plan.counts.unaligned_relative != 0 {
-        bald_layout_dyn_strings::strings::allocate_load_bias(&mut metadata)?;
-    }
+    let metadata = with_load_bias(metadata, plan.counts.unaligned_relative != 0)?;
     let nsym = metadata.dynsym_len() as u64;
     // A shared library gets no generated interpreter: GNU ld and LLD ignore
     // `--dynamic-linker` there (GNU ld PR 16710), and a library that also
     // runs as a program (libc.so.6) brings its own `.interp` input.
     let wanted = !opts.shared && (plan.has_dsos || opts.pie_loader || opts.force_dynamic);
-    let discarded = || {
-        plan.script.is_some_and(|script| {
-            script.place(script.linker_file(), b".interp", SHF_ALLOC) == Some(bald_script_sections::Place::Discard)
-        })
-    };
-    // GNU ld gives every PIE an `.interp` unless --no-dynamic-linker says
-    // otherwise, and with it a PT_PHDR. An image laid out by -n or -N maps
-    // no headers unless a PHDRS command says so, and ld refuses it. Bald
-    // leaves GNU ld's default interpreter out (it names no Linux loader),
-    // but still refuses what ld refuses.
-    if opts.gnu_unpaged_pie
-        && !wanted
-        && !opts.interp.is_empty()
-        && plan.script.is_none_or(|script| script.phdrs().is_empty())
-        && !discarded()
-    {
-        return Err(bald_error::invalid_invocation(
-            "PHDR segment not covered by LOAD segment: -n and -N map no program headers, which \
-             the interpreter GNU ld gives a PIE needs (--no-dynamic-linker leaves it out)",
-        ));
-    }
-    let interp = configure_interpreter(outsecs, wanted && !discarded(), opts.interp);
+    refuse_unpaged_pie(&plan, &opts, wanted)?;
+    let interp = configure_interpreter(outsecs, wanted && !interpreter_discarded(plan.script), opts.interp);
     let symbols = configure_symbol_tables(&metadata, outsecs, nsym, opts);
     let versions = configure_version_sections(&metadata, outsecs, nsym, opts.arch, lld);
     let loader = interp.is_some() || opts.shared;
@@ -117,11 +95,9 @@ pub fn configure_dynamic_sections(
     let relr_relative = if use_relr { packable } else { 0 };
     let irelative_count = if plan.ifunc.in_rela_dyn { iplt.keys.len() as u64 } else { 0 };
     let relacount = plan.counts.relative - relr_relative;
-    let copy_records = metadata.copies.iter().filter(|copy| !copy.duplicate).count()
-        + (metadata.copy_aliases.iter()).filter(|alias| alias.copy_record).count();
     let got_imports_and_tls = got.import_slot_count(&metadata.glob_dat) as u64 + tls_reloc_count;
     let dynamic_reloc_count = got_imports_and_tls
-        + copy_records as u64
+        + copy_record_count(&metadata) as u64
         + bald_aarch64_pauth_got::count(got, resolution, plan.files, plan.global_flags)
         + relacount
         + irelative_count
@@ -181,14 +157,9 @@ pub fn configure_dynamic_sections(
         && plt.relocations.is_some()
         && plt.sections.is_none()
         && !(opts.arch.is_ppc64() || matches!(opts.arch, Arch::Ppc32 | Arch::Sparc64));
-    let reserved_got_plt = if plt.sections.is_none()
-        && (irelative_alone
-            || !lld
-                && (opts.arch.is_aarch64()
-                    || opts.arch.is_riscv()
-                    || (opts.arch == Arch::X86_64 || plan.script.is_some()) && !got.entries.is_empty())
-            || resolution.lookup(b"_GLOBAL_OFFSET_TABLE_").is_some())
-    {
+    let reserves = plt.sections.is_none()
+        && (irelative_alone || reserves_got_plt(got, resolution, plan.script.is_some(), opts.arch, lld));
+    let reserved_got_plt = if reserves {
         bald_layout_dyn_plt::configure_reserved_got_plt(outsecs, opts.arch, !lld, irelative_alone, plan.script)
     } else {
         None
@@ -246,10 +217,7 @@ pub fn configure_dynamic_sections(
             ifunc_textrel: plan.counts.ifunc_textrel,
             android_reloc_count: if policy.android_packed_relocs { dynamic_reloc_count } else { 0 },
             interp_sec: interp,
-            interp_phdr: interp.or_else(|| {
-                let section = *outsecs.by_name.get(b".interp".as_slice())?;
-                plan.interp_inputs.then_some(section)
-            }),
+            interp_phdr: interpreter_header(outsecs, interp, plan.interp_inputs),
             dynsym_sec: symbols.dynsym,
             dynstr_sec: symbols.dynstr,
             hash_sec: symbols.hash,
@@ -279,6 +247,59 @@ pub fn configure_dynamic_sections(
         },
     };
     Ok((info, got_imports_and_tls))
+}
+/// Relative relocations of unaligned words name a symbol for the load bias.
+fn with_load_bias(mut metadata: DynamicMetadata, needed: bool) -> anyhow::Result<DynamicMetadata> {
+    if needed {
+        bald_layout_dyn_strings::strings::allocate_load_bias(&mut metadata)?;
+    }
+    Ok(metadata)
+}
+/// A linker script throws `.interp` away.
+fn interpreter_discarded(script: Option<&bald_script_sections::Sections>) -> bool {
+    script.is_some_and(|script| {
+        script.place(script.linker_file(), b".interp", SHF_ALLOC) == Some(bald_script_sections::Place::Discard)
+    })
+}
+/// GNU ld gives every PIE an `.interp` unless --no-dynamic-linker says
+/// otherwise, and with it a PT_PHDR. An image laid out by -n or -N maps
+/// no headers unless a PHDRS command says so, and ld refuses it. Bald
+/// leaves GNU ld's default interpreter out (it names no Linux loader),
+/// but still refuses what ld refuses.
+fn refuse_unpaged_pie(
+    plan: &DynamicSectionPlan<'_>,
+    opts: &DynamicOutputOptions<'_>,
+    wanted: bool,
+) -> anyhow::Result<()> {
+    if opts.gnu_unpaged_pie
+        && !wanted
+        && !opts.interp.is_empty()
+        && plan.script.is_none_or(|script| script.phdrs().is_empty())
+        && !interpreter_discarded(plan.script)
+    {
+        return Err(bald_error::invalid_invocation(
+            "PHDR segment not covered by LOAD segment: -n and -N map no program headers, which \
+             the interpreter GNU ld gives a PIE needs (--no-dynamic-linker leaves it out)",
+        ));
+    }
+    Ok(())
+}
+/// The relocations that copy variables of libraries.
+fn copy_record_count(metadata: &DynamicMetadata) -> usize {
+    metadata.copies.iter().filter(|copy| !copy.duplicate).count()
+        + metadata.copy_aliases.iter().filter(|alias| alias.copy_record).count()
+}
+/// Without a PLT, something else needs the reserved words of `.got.plt`.
+fn reserves_got_plt(got: &GotTable, resolution: &Resolution, scripted: bool, arch: Arch, lld: bool) -> bool {
+    !lld && (arch.is_aarch64() || arch.is_riscv() || (arch == Arch::X86_64 || scripted) && !got.entries.is_empty())
+        || resolution.lookup(b"_GLOBAL_OFFSET_TABLE_").is_some()
+}
+/// The section that PT_INTERP names: the generated one, or one with inputs.
+fn interpreter_header(outsecs: &OutSecs, generated: Option<OutputSectionId>, inputs: bool) -> Option<OutputSectionId> {
+    if generated.is_some() || !inputs {
+        return generated;
+    }
+    outsecs.by_name.get(b".interp".as_slice()).copied()
 }
 fn configure_symbol_tables(
     metadata: &DynamicMetadata,

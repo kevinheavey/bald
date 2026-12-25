@@ -80,7 +80,7 @@ def unshared : List String :=
     "threads","color-diagnostics","save-temps",
     "optimize-layout","extend-branches","relax-gp","no-relax-gp","relax-fast","fix-cortex-a53-843419",
     "flavor","archive-mode","fortran-common","no-fortran-common","repair",
-    "package-metadata","Ttext","Tdata","Tbss","section-start","sort-section","nmagic","omagic",
+    "package-metadata","Ttext","Tdata","Tbss","section-start","script","sort-section","nmagic","omagic",
     "d","dc","dp","Ur",
     "unique","force-group-allocation","copy-dt-needed-entries","add-needed",
     "retain-symbols-file","default-symver","version-exports-section","undefined-glob",
@@ -105,6 +105,21 @@ def Assigned (n : List Nat) : Prop := n ∈ ["_edata","__bss_start","_end"].map 
 /-- No selected input defines a name that the default script assigns. -/
 def Unassigned (i : LinkResolve.Input) : Prop :=
   ∀ o ∈ LinkResolve.select i, ∀ t ∈ o.defs, ∀ n, Assigned n → t.key ≠ key n
+
+/-- The program can contain this definition: its section is a part of the program and no follower (SHF_LINK_ORDER) of another one,
+or it has none, as an absolute symbol and a COMMON one. -/
+def Stays (i : LinkResolve.Input) (ps : List Part) (e : LinkResolve.Defn) : Prop :=
+  e.sectionId ∉ LinkResolve.discarded i ∧ (∀ p ∈ ps, p.block.id = e.sectionId → p.block.linkOrder = none) ∧
+    (e.sectionId = 0 ∨ 2^32 ≤ e.sectionId % LinkIndex.stride ∨ ∃ p ∈ ps, p.block.id = e.sectionId)
+
+instance (i ps e) : Decidable (Stays i ps e) := by unfold Stays; infer_instance
+
+/-- For each name that a selected archive member defines, some file has a definition that the program can contain. Otherwise a linker can
+define the name itself. GNU ld and Bald have loaded the member by then, and the reference would not load it for a name that it has already.
+This is wider than necessary: only names that a linker can define itself matter. So it also leaves out a link in which a member's losing
+copy of a COMDAT group has an extra weak `helper` that the winner lacks, though no linker makes a `helper`. -/
+def Lasting (i : LinkResolve.Input) (ps : List Part) : Prop :=
+  ∀ o ∈ LinkResolve.select i, o ∈ i.archive → ∀ t ∈ o.defs, ∃ a ∈ LinkResolve.select i, a.fileSlot ≠ none ∧ ∃ e ∈ a.defs, e.key = t.key ∧ Stays i ps e
 
 /-- An allocated input section. -/
 structure Contribution where
@@ -212,7 +227,7 @@ def Demand.reading (d : Demand) : ReadMode :=
 def Comparable (files : Files) (inputs : List ScriptSource.Argument) (r : Request) (mode : ReadMode) (ms : List ByteArray) (i : LinkResolve.Input)
     (ps : List Part) : Prop :=
   (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate r.gc (r.regular ++ ms) i ∧ Unread i ps ∧
-    Unpooled r.options i ps ∧ ¬Passed files inputs r.options mode i ∧ ¬Overtaken i ∧ Unassigned i
+    Unpooled r.options i ps ∧ ¬Passed files inputs r.options mode i ∧ ¬Overtaken i ∧ Unassigned i ∧ Lasting i ps
 
 /-- What the command asks for, when it is a static x86-64 link with the
 default layout and options that both linkers know. The planning stages of

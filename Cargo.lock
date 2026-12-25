@@ -8133,6 +8133,7 @@ dependencies = [
 name = "bald-iplt-table"
 version = "13.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-got-key",
  "bald-id",
  "rustc-hash",
@@ -9189,6 +9190,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-output-io",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
  "bald-stable-buckets",
@@ -9224,7 +9226,6 @@ dependencies = [
  "bald-layout-script-types",
  "bald-output-io",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",
@@ -11383,11 +11384,15 @@ name = "bald-layout-section-overlap"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-address-domains",
  "bald-args-diagnostics",
  "bald-elf-types",
  "bald-layout-merge-types",
+ "bald-layout-placement",
  "bald-layout-segments",
+ "bald-layout-unloaded",
  "bald-script-sections",
+ "bald-test-support-output-section",
 ]
 
 [[package]]
@@ -11418,6 +11423,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-layout-segment-numbers",
  "bald-layout-types",
  "bald-layout-user-placement",
  "bald-output-section-bits",
@@ -16506,6 +16512,7 @@ name = "bald-output-content-tables"
 version = "11.0.0"
 dependencies = [
  "anyhow",
+ "bald-aarch64-memtag",
  "bald-aarch64-pauth-got",
  "bald-address-domains",
  "bald-elf-arch-dynamic",
@@ -16757,6 +16764,7 @@ dependencies = [
  "bald-got-key",
  "bald-input-origins",
  "bald-input-types",
+ "bald-iplt-table",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-records",
@@ -25206,6 +25214,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-error-policy",
  "bald-elf-reserved-symbols",
+ "bald-elf-types",
  "bald-error",
  "bald-input-name",
  "bald-input-storage",

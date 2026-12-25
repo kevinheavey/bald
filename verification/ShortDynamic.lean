@@ -37,7 +37,7 @@ the name by which programs ask for the library: that in DT_SONAME, or else that 
 def Object.opened (o : Object) : Object := if !o.shared then o else { o with
   sections := (tag o.bytes 14).elim o.sections (fun i => #[{ (default : Section) with name := string o.bytes i }])
   symbols := (o.rows.flatMap fun r =>
-    if r.defines then r.names.map fun n => { (default : Symbol) with name := n, bind := 2, kind := r.kind, place := 0xfff1 }
+    if r.defines then r.names.map fun n => { (default : Symbol) with name := n, bind := 2, kind := r.kind, place := 0xfff1, value := r.bind }
     else if r.place = 0 ∧ r.bind ≠ 0 then r.names.map fun n => { (default : Symbol) with name := n, bind := r.bind, kind := r.kind } else []).toArray }
 
 def Object.needed (o : Object) : Name := o.sections[0]!.name
@@ -52,13 +52,16 @@ def Symbol.plain (s : Symbol) : Symbol := match splitName s.name with
 /-- The files of the link that are not libraries. -/
 def plainObjects (x : Inputs) : Inputs := (x.filter (!·.shared)).map fun o => {o with symbols := o.symbols.map Symbol.plain}
 
+/-- The symbols of an object with the names that decide about visibility. For LLD those are the names in the file, also with `--wrap`. -/
+def Object.judged (o : Object) : Array Symbol := if o.lld then (readSymbols o.bytes o.sections).map Symbol.plain else o.symbols
+
 /-- The strictest visibility that any object asks for: STV_INTERNAL (1), STV_HIDDEN (2), STV_PROTECTED (3) and then STV_DEFAULT (0). A name of `--defsym` takes
-that of the other name too. -/
+that of the other name too, but not by LLD's rules. -/
 def visibility (x : Inputs) (n : Name) : Nat :=
-  let names := n :: (plainObjects x).toList.flatMap fun o => o.symbols.toList.filterMap fun s => if s.name = n then s.same.map (·.1) else none
+  let names := n :: (plainObjects x).toList.flatMap fun o => o.symbols.toList.filterMap fun s => if s.name = n ∧ !o.lld then s.same.map (·.1) else none
   (plainObjects x).foldl (fun v o =>
     let table := (o.sections.toList.find? (·.kind == 2)).elim 0 (·.offset)
-    o.symbols.toList.zipIdx.foldl (fun v (s,i) =>
+    o.judged.toList.zipIdx.foldl (fun v (s,i) =>
       let w := byte o.bytes (table+24*i+5) % 4
       if !names.contains s.name || s.bind == 0 || w == 0 then v else if v == 0 then w else min v w) v) 0
 
@@ -66,10 +69,10 @@ def visibility (x : Inputs) (n : Name) : Nat :=
 def supplied (x : Inputs) (n : Name) : Option (Object × NameRow) :=
   (libraries x).findSome? fun o => (o.rows.find? fun r => r.defines && r.names.contains n).map (o,·)
 
-/-- COMMON storage gives way to a variable of a library that has initial values, unless the name is hidden. -/
+/-- COMMON storage gives way to a variable of a library that has initial values, unless the name is hidden or `keeping` says otherwise. -/
 def yields (x : Inputs) (n : Name) : Bool :=
   strongest (plainObjects x) n == 2 && (visibility x n == 0 || visibility x n == 3) &&
-    (supplied x n).any fun (o,r) => r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
+    (supplied x n).any fun (o,r) => !o.keeps.contains n && r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
 
 /-- A name that gives way is only a reference. -/
 def Symbol.settled (x : Inputs) (s : Symbol) : Symbol := if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0} else s
@@ -161,6 +164,16 @@ def ruleFor (rs : List Rule) (n : Name) : Option Rule :=
 
 variable (x : Inputs) (c : Request)
 
+/-- With LLD's rules, COMMON storage also stays if it is larger than the library's variable, if a weak definition stands before it, if an object asks for any
+visibility, and if the version script spells the name out or hides it. LLD itself always keeps it, but [that is a fault](https://github.com/llvm/llvm-project/issues/73693). -/
+def keeping : Inputs := if c.lld ≠ some true then x else
+  let rs := (readRules c.script.toList).getD []
+  let own := plainObjects x
+  let names := own.toList.flatMap fun o => (o.symbols.toList.filter (·.common)).map (·.name)
+  let stays := fun (n : Name) => visibility x n != 0 || (own.findSome? fun o => o.symbols.find? fun s => s.name == n && s.bind != 0 && s.place != 0).any (·.bind == 2) ||
+    rs.any (·.pattern == n) || (ruleFor rs n).any (·.hides) || (supplied x n).any fun d => d.2.size < (commonSize own n).1
+  x.map fun o => {o with keeps := names.eraseDups.filter stays}
+
 /-- The version with which others find a definition, and whether only those that ask for the version do. `n` is its name in the object file.
 There is none if the script hides it. -/
 def tagged (n : Name) : Option (Option Version × Bool) :=
@@ -246,6 +259,12 @@ def Process.answer (p : Process) (k : Nat) (need : Need) (thread : Bool) (n : Na
 def Process.serves (p : Process) (k : Nat) (e : Fixup) : Prop :=
   e.kind = 36 ∨ e.kind = 5 ∨ (p[k]!.filled (p.find k) e).isSome = true
 
+/-- A late call of a name that no library of the command has, but that one of them needs. A library may leave names to the program, except with `-z defs`. GNU ld can keep such an entry when no code uses it any more.
+The claim leaves out what happens with LD_BIND_NOW: the loader then looks for the name at the start. The row gives others no address (a value). -/
+def Idle (b : ByteArray) (e : Fixup) : Prop := let r := nameRow b e.symbol
+  (c.shared = true → "defs" ∈ c.settings) ∧ e.kind = 7 ∧ eager b = false ∧ r.version = none ∧ r.value = 0 ∧ supplied x r.name = none ∧
+    ∃ o ∈ libraries x, ∃ q ∈ o.rows, q.place = 0 ∧ q.bind ≠ 0 ∧ q.bind ≠ 2 ∧ r.name ∈ q.names
+
 /-- File `k` of the process is this one, and it runs: the loader finds everything that the file needs. -/
 structure Process.Holds (p : Process) (k : Nat) (b : ByteArray) : Prop where
   here : k < p.length ∧ p[k]!.file = b
@@ -254,7 +273,7 @@ structure Process.Holds (p : Process) (k : Nat) (b : ByteArray) : Prop where
   numbers : p.Pairwise fun m n => m.number ≠ n.number
   /-- The thread pointer is at the end of the program's block, and the number of the program is 1. The block of a library can be anywhere. -/
   program : c.shared = false → k = 0 ∧ p[k]!.number = 1 ∧ p[k]!.below = threadSize (headers b)
-  found : ∀ e ∈ entries b, p.serves k e
+  found : ∀ e ∈ entries b, p.serves k e ∨ Idle x c b e
 
 /-! ## What others find in the file -/
 
@@ -266,7 +285,9 @@ def Presents (o i : Nat) (r : NameRow) : Prop :=
   let s := y[o]!.symbols[i]!
   let t := s.target o
   let a := l.address y t
-  r.name = (splitName s.name).1 ∧ some (r.version,r.hidden) = offers x c s.name ∧ r.bind = s.bind ∧ r.visibility = visibility x s.name ∧
+  r.name = (splitName s.name).1 ∧ some (r.version,r.hidden) = offers x c s.name ∧
+  -- With LLD's rules, `f` of `--wrap f` can have the binding of `__real_f`.
+  (r.bind = s.bind ∨ c.lld = some true ∧ s.name ∈ c.wrapped) ∧ r.visibility = visibility x s.name ∧
   l.Has y (.fixed b []) t ∧ r.place ≠ 0 ∧
   -- In a file that moves, SHN_ABS says that the value doesn't.
   (num b 16 2 = 3 → r.kind ≠ 6 → (r.place = 0xfff1 ↔ t matches .number _)) ∧
@@ -279,8 +300,9 @@ def Presents (o i : Nat) (r : NameRow) : Prop :=
   -- A linker can take the type and size from a library if the object has none.
   else r.value = a ∧ (s.kind = 0 ∧ r.kind ≤ 2 ∨
     if s.common then
-      -- COMMON storage can grow to the size of a library's variable. Nothing else is there.
-      r.kind = 1 ∧ (commonSize y s.name).1 ≤ r.size ∧ ∀ d ∈ l.data y, d.1 = a ∨ d.1+d.2.1 ≤ a ∨ a+r.size ≤ d.1
+      -- COMMON storage grows to the size of a library's variable. Nothing else is there.
+      r.kind = 1 ∧ (commonSize y s.name).1 ≤ r.size ∧ (∀ d ∈ supplied x s.name, (d.1.lld = true ∨ d.2.bind = 1) → d.2.kind = 1 → d.2.size ≤ r.size) ∧
+      ∀ d ∈ l.data y, d.1 = a ∨ d.1+d.2.1 ≤ a ∨ a+r.size ≤ d.1
     else r.kind = s.kind ∧ r.size = s.size)
 
 /-- The definition is in a section that takes no memory, such as Rust's metadata. Then the row for its name says nothing. -/
@@ -410,6 +432,11 @@ def neededNames : List Name := ((tags b).filter (·.1 == 1)).map (string b ·.2)
 /-- The files of the link. A library that `--as-needed` made optional isn't one of them if the output doesn't ask for it. -/
 def taken : Inputs := x.filter fun o => !(o.shared && o.member) || (neededNames b).contains o.needed
 
+/-- By LLD's rules, a program also shows others the names that a library mentions which isn't needed in the end. -/
+def seen : Request :=
+  let left := (libraries x).filter fun o => o.member && !(neededNames b).contains o.needed
+  if c.lld ≠ some true ∨ c.shared then c else {c with shown := c.shown ++ left.flatMap fun o => (o.rows.filter (·.bind != 0)).flatMap (·.names)}
+
 /-- Settings behind `-z` for the loader, with their bits in DT_FLAGS_1. -/
 def loaderFlags : List (String × Nat) := [("global",2),("nodelete",8),("loadfltr",0x10),("initfirst",0x20),("nodlopen",0x40),("origin",0x80),("interpose",0x400),("nodefaultlib",0x800)]
 
@@ -433,13 +460,13 @@ structure Requests (w : Decisions) : Prop where
   /-- DT_SONAME, and DT_RUNPATH or DT_RPATH. -/
   named : (tag b 14).map (string b) = c.soname ∧ let paths := if c.paths = [] then none else some ([58].intercalate c.paths)
     (tag b 29).map (string b) = (if c.oldPaths then none else paths) ∧ (tag b 15).map (string b) = if c.oldPaths then paths else none
-  /-- The loader looks for no other names and versions than the inputs do. It only insists on one if an input or `-u` does. If no library of the command has it,
-  the program that loads this library has to. -/
+  /-- The loader has to find each name that it insists on: in this file, in a library of the command, or, if this is a library, in the program that loads it.
+  An object or `-u` insists on that name, too, at some version. If one insists on just what the row asks for, the file does so as well. -/
   names : ∀ e ∈ entries b, let r := nameRow b e.symbol
-    e.symbol = 0 ∨ e.kind = 5 ∨ (r.visibility = 0 ∨ r.place ≠ 0) ∧ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧
-      -- It can also ask for a name that others find in it.
-      (asked x c [] s.name = some (r.name,r.version) ∨ (offers x c s.name).map ((splitName s.name).1,·.1) = some (r.name,r.version)) ∧
-      (r.bind = 2 ∨ (s.bind ≠ 2 ∨ s.name ∈ c.asked) ∧ ((supplied x s.name).isSome = true ∨ (ownDefinition x s.name).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings))
+    let insists := fun (n : Name) => n ∈ c.asked ∨ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.name = n ∧ s.bind ≠ 0 ∧ s.bind ≠ 2
+    e.symbol = 0 ∨ e.kind = 5 ∨ r.place ≠ 0 ∧ (∃ t ∈ tables b, e.symbol ∈ t r.name) ∨ r.place = 0 ∧ r.visibility = 0 ∧
+      (r.bind = 2 ∧ (∀ n, insists n → asked x c [] n ≠ some (r.name,r.version)) ∨ r.bind ≠ 2 ∧ (∃ n, insists n ∧ (splitName n).1 = r.name) ∧
+      ((supplied x (r.version.elim r.name fun v => versioned r.name v.2)).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings ∧ r.version = none ∨ Idle x c b e))
   /-- The loader follows the records of versions until one has no next. That is the last one by their number too. The format of all records is number 1. -/
   records : (∀ p ∈ versionTable b 0x6ffffffe 12 ++ versionTable b 0x6ffffffc 16, numberAt b p 2 = 1) ∧ let last := fun (next : Nat) (ps : List Nat) => ∀ p ∈ ps.getLast?, numberAt b (p+next) 4 = 0
     last 12 (versionTable b 0x6ffffffe 12) ∧ last 16 (versionTable b 0x6ffffffc 16) ∧ ∀ p ∈ versionTable b 0x6ffffffe 12, last 12 (neededBy b p)
@@ -458,7 +485,7 @@ structure Requests (w : Decisions) : Prop where
     (itselfFirst b = true → c.symbolic = true) ∧
     (eager b = true ↔ (c.settings.filter fun s => s == "now" || s == "lazy").getLast? = some "now") ∧
     -- DT_GNU_FLAGS_1: `dlmopen` shares this file between all namespaces.
-    (tag b 0x6ffffdf4).getD 0 = (if (c.settings.filter fun s => s == "unique" || s == "nounique").getLast? = some "unique" then 1 else 0) ∧
+    (tag b 0x6ffffdf4).getD 0 = (if c.lld ≠ some true ∧ (c.settings.filter fun s => s == "unique" || s == "nounique").getLast? = some "unique" then 1 else 0) ∧
     (c.shared = true → (∀ f ∈ loaderFlags, (tag b 0x6ffffffb).getD 0 &&& f.2 ≠ 0 ↔ f.1 ∈ c.settings) ∧
       -- DF_1_PIE marks a program, which the loader doesn't take for a library.
       (tag b 0x6ffffffb).getD 0 &&& 0x08000000 = 0 ∧
@@ -489,7 +516,7 @@ structure Dynamic (w : Decisions) : Prop where
   /-- The loader only knows how to wait with functions. The others in the same table are descriptors and resolvers. -/
   late : eager b = false → ∀ q ∈ (((tag b 23).elim [] fun a => records b a ((tag b 2).getD 0)).zipIdx), q.1.kind = 7 ∧ Late b q.2 q.1 ∨ q.1.kind = 36 ∨ q.1.kind = 37
   /-- In every process with this file, each reference leads to what the loader finds, and the program is as in `Program`. -/
-  runs : ∀ (p : Process) k, p.Holds c k b → let m := p[k]!
+  runs : ∀ (p : Process) k, p.Holds x c k b → let m := p[k]!
     let g := m.image (p.find k) fun n => p.find? (·.number = n)
     let y := bound w (asked x c w.unasked) (p.answer k) (objects x)
     Program y g (l.shift m.bias) c ∧
@@ -503,7 +530,7 @@ def DynamicLinks : Prop :=
 
 /-- The file is a correct output for the words of a linker's command, given what each path holds. A program without libraries needs no loader. -/
 def CorrectOutput (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=
-  ∃ x c, Command.inputs files words Object.opened = some (x,c) ∧
-    (DynamicLinks (taken x b) c b ∨ libraries x = [] ∧ c.shared = false ∧ Links x b c)
+  ∃ x c, (Command.inputs files words Object.opened).map (fun r => (keeping r.1 r.2,r.2)) = some (x,c) ∧
+    (DynamicLinks (taken x b) (seen x c b) b ∨ libraries x = [] ∧ c.shared = false ∧ Links x b c)
 
 end Short

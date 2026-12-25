@@ -45,7 +45,7 @@ OPTIONS = [["-z", word] for word in Z] + [[word] for word in """
     ["-u", "run"], ["-u", "x"], ["--undefined=other"], ["-e", "run"], ["--entry=run"], ["-e", "0x1000"], ["-soname", "a.so"], ["-soname", "é.so"], ["-rpath", "/é:/x"], ["-u", "é"], ["--audit", "/é"], ["-h", "b.so"], ["-rpath", "/x:/y"],
     ["-rpath", "$ORIGIN"], ["--wrap", "run"], ["-Map", "map"], ["--exclude-libs", "ALL"], ["--exclude-libs", "liba.a"], ["--exclude-libs", "liba.a:libb.a"], ["--wrap", "x"], ["-I", "/loader"], ["--dynamic-linker=/other"], ["-Ttext=0x700000"],
     ["-m", "elf_x86_64"], ["-Bstatic"], ["-Bdynamic"], ["-P", "/dep.so"], ["-init", "other"], ["-fini", "run"], ["--dynamic-list", "list"], ["-R", "/r"], ["--just-symbols=/r:/a"],
-    ["-F", "/filter.so"], ["-b", "elf64-x86-64"], ["-v"], ["--stats"], ["--incremental"], ["--no-incremental"]]
+    ["-F", "/filter.so"], ["-b", "elf64-x86-64"], ["-v"], ["--stats"], ["--sort-section=name"], ["--sort-section", "alignment"], ["--incremental"], ["--no-incremental"]]
 
 
 def prepare(folder):

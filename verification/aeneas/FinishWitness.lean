@@ -1,7 +1,7 @@
 import FinishWhole
 import FinishSample
 
-/-! The assumptions of `finish_gives` hold together for a small link. -/
+/-! The assumptions of `finish_ends` hold together for a small link. -/
 open Aeneas Aeneas.Std Result ControlFlow PartialLoop
 namespace bald_layout_bin_merge_finish.FinishSample
 set_option linter.unusedSimpArgs false
@@ -45,7 +45,7 @@ private theorem index_input (k : Std.U32) (h : k.val ≠ 0) (low : 1 ≤ k.val) 
     | show (do let i ← ok k; let i1 ← lift (Std.U32.wrapping_sub i 1#u32); ok (UScalar.cast .Usize i1)) = _
       simp [lift,wraps]
 
-/-- What `finish_gives` asks of its input. -/
+/-- What `finish_ends` asks of its input. -/
 theorem holds : Handed (fun _ => True) 2#usize handed before 10 := by
   refine ⟨by simp [handed,list_vec],by simp [handed,list_vec],?_,?_,?_,trivial,?_,?_,?_,?_,?_,?_,by decide,?_,?_,?_,?_,?_⟩
   · simp only [handed,list_vec]; intro m mm; simp only [List.mem_cons,List.not_mem_nil,or_false,or_self] at mm; rw [mm]
@@ -121,14 +121,45 @@ theorem holds : Handed (fun _ => True) 2#usize handed before 10 := by
       decide
     | t+2 => simp at ht
 
-/-- So the theorem says something about this link. The checker runs it: `WholeFinished` in `ShardRegionsCases`. -/
-theorem applies : Gives finished fun r => ∀ merge many plan, r.1 = .Ok (merge,many,plan) → merge.maps.val.length = 3 ∧
+private theorem at_three {α : Type} {P : Nat → α → Prop} {a b c : α} (h0 : P 0 a) (h1 : P 1 b) (h2 : P 2 c) : ∀ (i : Nat) (x : α), [a,b,c][i]? = some x → P i x
+  | 0, _, h => by cases h; exact h0
+  | 1, _, h => by cases h; exact h1
+  | 2, _, h => by cases h; exact h2
+  | _+3, _, h => by simp at h
+
+/-- What it asks so that it returns. -/
+theorem ready : Ready 2#usize .alone handed context places := by
+  obtain ⟨i0,r0,v0⟩ := index_input 1#u32 (by decide) (by decide)
+  obtain ⟨i1,r1,v1⟩ := index_input 2#u32 (by decide) (by decide)
+  refine ⟨rfl,.ret (fun _ no => (by cases no)),fun _ _ => ⟨_,rfl⟩,⟨_,rfl⟩,fun _ _ => ⟨_,rfl⟩,fun _ _ _ _ _ => ⟨_,rfl⟩,⟨by simp [handed,context,list_vec],?_,by simp [handed,context,list_vec],?_,?_⟩,?_,?_⟩
+  · simp only [handed,list_vec]; decide
+  · simp only [handed,list_vec]
+    exact at_three ⟨i0,0#u32,r0,rfl,by rw [v0]; rfl⟩ ⟨i1,1#u32,r1,rfl,by rw [v1]; rfl⟩ ⟨i0,0#u32,r0,rfl,by rw [v0]; rfl⟩
+  · simp only [handed,context,list_vec]
+    intro _ i lt
+    match i with
+    | 0 => exact ⟨0#u32,_,rfl,rfl,by simp [list_slice]⟩
+    | 1 => exact ⟨1#u32,_,rfl,rfl,by simp [list_slice]⟩
+    | 2 => exact ⟨0#u32,_,rfl,rfl,by simp [list_slice]⟩
+    | i+3 => simp at lt
+  · simp only [Listed,context,places,list_vec,list_slice]
+    exact at_three ⟨by decide,_,⟨2#u32,0#u64⟩,rfl,by simp [list_slice],rfl,rfl⟩ ⟨by decide,_,⟨2#u32,1#u64⟩,rfl,by simp [list_slice],rfl,rfl⟩
+      ⟨by decide,_,⟨2#u32,2#u64⟩,rfl,by simp [list_slice],rfl,rfl⟩
+  · simp only [places,list_slice]
+    intro file mf p mp
+    rw [List.mem_singleton.mp mf] at mp
+    simp only [list_slice,List.mem_cons,List.not_mem_nil,or_false] at mp
+    rcases mp with rfl | rfl | rfl | rfl <;> decide
+
+/-- So this link is finished as the theorem says. The checker runs it: `WholeFinished` in `ShardRegionsCases`. -/
+theorem applies : Ends finished fun r => ∀ merge many plan, r.1 = .Ok (merge,many,plan) → merge.maps.val.length = 3 ∧
     ∃ osec regions bases first size, Whole handed before.secs.val r.2.2.2.secs.val merge.maps.val osec (shards := 2#usize) regions bases first size :=
-  (finish_gives .alone handed context before places look_finds look_finds (fun _ _ => .ret rfl) holds (by simp [handed,context,list_vec])).imp fun r h merge many plan is => by
+  (finish_ends .alone handed context before places look_finds look_finds (fun _ _ => .ret rfl) holds ready).imp fun r h merge many plan is => by
     obtain ⟨_,count,rest⟩ := h merge many plan is
     exact ⟨by rw [count]; simp [context,list_vec],rest⟩
 
 #print axioms look_finds
 #print axioms holds
+#print axioms ready
 #print axioms applies
 end bald_layout_bin_merge_finish.FinishSample

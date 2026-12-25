@@ -142,7 +142,7 @@ theorem unknown {n v : Str} (h : (!choices.any (n = lit ·.1) && !bases.any (n =
   have note : n ≠ str "--package-metadata" := by
     rw [str_lit (by decide +kernel)]
     simp only [choices,List.any_cons,List.any_nil,Bool.or_eq_false_iff,decide_eq_false_iff_not] at h
-    exact h.2.2.2.2.2.2.2.2.2.1
+    exact h.2.2.2.2.2.2.2.2.2.2.1
   simp only [bald_args_tables.choice.set,core.str.traits.PartialEqStr.eq,toStr_str,build,note,decide_false,Bool.false_eq_true,
     parse_choice,far,↓reduceIte,none_,Option.bind_none,bind_ok]
 
@@ -168,7 +168,7 @@ theorem choose_none {a : Str} (q : quiet a = true) (next : Option Str) (b : Bald
     have q : (!choices.any (a = lit ·.1) && !bases.any (a = lit ·)) = true := by
       refine Bool.and_eq_true_iff.mpr ⟨?_,far⟩
       simp only [separate,choices,List.any_cons,List.any_nil,Bool.not_eq_true',Bool.or_eq_false_iff,decide_eq_false_iff_not] at q ⊢
-      exact ⟨h2,q.1,q.2.1,q.2.2.1,h1,q.2.2.2.1,q.2.2.2.2.1,h5,h3,h4,trivial⟩
+      exact ⟨h2,q.1,q.2.1,q.2.2.1,h1,q.2.2.2.1,q.2.2.2.2.1,h5,h3,q.2.2.2.2.2.1,h4,trivial⟩
     simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),
       str_lit (w := "--icf") (by decide +kernel),str_lit (w := "--sort-common") (by decide +kernel),
       str_lit (w := "--package-metadata") (by decide +kernel),str_lit (w := "--demangle") (by decide +kernel),h1,h2,h3,h4,h5,unknown q]
@@ -1291,12 +1291,13 @@ theorem plugged_spare {b : Bald σ} {l} {k m : Nat} (r : Spare b (k+1) m) (p : P
   have room := r.plugins
   obtain ⟨e,p1,p2⟩ := p
   have reports : l.reports = b.link.reports := congrArg (·.reports) e
+  have passed : l.ignored_z = b.link.ignored_z := congrArg (·.ignored_z) e
   replace e := congrArg (·.args) e
   exact ⟨less.inputs,less.dirs,less.forced,by simp only; omega,by
     have same : l.args.ignore_unresolved = b.link.args.ignore_unresolved := congrArg (·.ignore_unresolved) e
     have asked : l.args.target_options = b.link.args.target_options := congrArg (·.target_options) e
     refine ⟨?_,less.names.2⟩
-    simp only [lengths,same,asked,reports]
+    simp only [lengths,same,asked,reports,passed]
     exact less.names.1⟩
 
 theorem option_word {α : Type} {rows : List (String × α)} (small : ∀ r ∈ rows, r.1.toByteArray.size ≤ 64)

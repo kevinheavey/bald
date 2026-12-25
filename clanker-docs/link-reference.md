@@ -255,7 +255,7 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 | 89 | `HeaderClaim` | `Headed`: the headers describe the layout, and the last stage only `Extends` it |
 | 90 | `ArgumentsClaim` | `Arguments`: the same files and options |
 
-[Part of 90](aeneas.md#command-lines-of-an-ordinary-elf-link) is proved: `CommandClaim.claim` is the claim for commands with common options, and for a driver
+[Part of 90](aeneas.md#command-lines-of-an-ordinary-elf-link) is proved: `CommandComplete.arguments_claim` is the claim for the parser, and for a driver
 whose search for libraries and reader of scripts keep `CommandClaim.Driver`, which nobody has proved about Bald's.
 89 [is proved](aeneas.md#headers-of-an-ordinary-elf-file) from facts about the layout.
 Of 79, [object_file_relocations](../verification/aeneas/ReaderFile.lean) proves `Reads` for Bald's parser,
@@ -298,6 +298,10 @@ versions were wrong, and the same cases can come up in the proofs:
 * GNU ld's default script assigns `_end`, `_edata` and `__bss_start` even if an input defines them, and so does Bald
   in GNU mode. LLD keeps the input's definition. The system stages follow the linkers, and take the freestanding
   links in which an input defines one of them. `Asks` leaves such links out (`Unassigned`).
+* An archive member can define a name only in a section that the program does not get, for example in a COMDAT group that lost. If
+  it is one of the linker's own names, GNU ld, LLD and Bald have loaded the member by then, define the name themselves and accept the link. The reference
+  never loads the member if it has the name already, so it refuses the link. `Asks` leaves such links out
+  (`Lasting`, [example](claim-stages.md#freestanding-links)).
 * The last of several `--defsym` for one name counts in both linkers and in Bald. So it does in the reference
   (`StaticLink.lasting`), and `Asks.once` says that a static request has one value for each name.
 * Bald defines `.startof.X` and `.sizeof.X` itself, as GNU ld does. `Broken.Reserved` did not allow these names.

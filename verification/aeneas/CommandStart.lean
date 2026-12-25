@@ -49,7 +49,7 @@ theorem layout {l : bald_symbol_list.SymbolList}
     ∃ x, bald_args_state.ElfLayoutState.Insts.CoreDefaultDefault.default = ok x ∧
     x.args.gc_sections = false ∧ x.args.eh_frame_hdr = false ∧ x.static_mode = false ∧
     x.eh_frame_hdr_explicit = false ∧ x.build_id = .Disabled ∧ x.args.dynamic_linker_given = false ∧ x.args.dynamic_linker_long = false ∧
-    x.args.print_icf_sections = false ∧ x.args.keep_unique.val = [] ∧ x.args.package_metadata = none ∧ x.args.magic = .Normal ∧ x.args.control.section_order.val = [] ∧ x.args.control.short_segment_starts.val = [none,none,none] ∧ x.args.hash_style = .Both ∧
+    x.args.print_icf_sections = false ∧ x.args.keep_unique.val = [] ∧ x.args.package_metadata = none ∧ x.args.magic = .Normal ∧ x.args.control.section_order.val = [] ∧ x.args.control.short_segment_starts.val = [none,none,none] ∧ x.args.hash_style = .Both ∧ x.args.section_order = .Input ∧
     x.args.compress_debug = .None := by
   have text : alloc.string.String.Insts.CoreConvertFromShared0Str.from (toStr "/lib64/ld-linux-x86-64.so.2") =
       ok "/lib64/ld-linux-x86-64.so.2" := by
@@ -79,7 +79,7 @@ theorem link : ∃ x, bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.defa
     x.args.target_options.val = [] ∧ x.z.flags.symbols.dynamic_undefined_weak = none ∧ x.args.gc_keep_exported = false ∧
     x.z.flags.execstack_if_needed = false ∧ x.unresolved_diagnostics.keep_output = false ∧ x.z.flags.gnu_flags_1.val = 0 ∧
     x.args.gc_report = .Disabled ∧ x.reports.stack_error = none ∧ x.reports.stack = none ∧ x.reports.writable_code_error = none ∧
-    x.reports.writable_code = none ∧ x.reports.cross_reference = none ∧ x.reports.traced.val = [] ∧ x.reports.kept_names.val = [] := by
+    x.reports.writable_code = none ∧ x.reports.cross_reference = none ∧ x.reports.traced.val = [] ∧ x.reports.kept_names.val = [] ∧ x.ignored_z.val = [] := by
   simp [bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default,bald_args_exports.Reports.Insts.CoreDefaultDefault.default,
     bald_args_elf.LinkingArgs.Insts.CoreDefaultDefault.default,
     bald_args_unresolved.DiagnosticPolicy.Insts.CoreDefaultDefault.default,

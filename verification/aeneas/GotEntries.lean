@@ -37,15 +37,6 @@ def Names (c : Case) (k : Key) (row : Nat) : words.Variable → Prop
   | .Own address => row = 0 ∧ c.owns k address.val 0 = true
   | .Missing => row = 0 ∧ c.place k = .missing
 
-/-- Addresses count modulo 2^64. -/
-theorem owns_wrap {x y : Int} (same : x % 2^64 = y % 2^64) (h : c.owns k x 0 = true) : c.owns k y 0 = true := by
-  unfold Case.owns at h ⊢
-  simpa only [Int.sub_zero,same] using h
-
-theorem owns_missing {x : Int} (h : c.place k = .missing) : c.owns k x 0 = true := by
-  unfold Case.owns
-  rw [h]
-
 theorem sub (x y : Std.U64) : (core.num.U64.wrapping_sub x y).val = (x.val+2^64-y.val) % 2^64 := by
   rw [core.num.U64.wrapping_sub_val_eq]
   simp only [UScalar.size,UScalarTy.numBits]

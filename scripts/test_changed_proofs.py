@@ -29,12 +29,17 @@ pub fn free(x: u32) -> u32 {
 }
 
 
+def load():
+    spec = importlib.util.spec_from_file_location("changed_proofs", SCRIPT)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script
+
+
 class ChangedProofs(unittest.TestCase):
     def shown(self, before, after):
         """The crates with new code, and those that show a declaration of another one, after an edit of bald-low."""
-        spec = importlib.util.spec_from_file_location("changed_proofs", SCRIPT)
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
+        script = load()
         with tempfile.TemporaryDirectory() as temp:
             script.ROOT = root = Path(temp)
             for name, (dependency, code) in CRATES.items():
@@ -78,13 +83,33 @@ class ChangedProofs(unittest.TestCase):
 
     def test_functions(self):
         """Constants count, and comments do not."""
-        spec = importlib.util.spec_from_file_location("changed_proofs", SCRIPT)
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
+        script = load()
         found = script.functions("pub const A: u8 = 1;\nimpl T {\n    // Why.\n    pub(crate) fn go(&self) -> u8 {\n"
                                  "        if self.x {\n            1\n        } else {\n            2\n        }\n    }\n}\nfn short() {}\n")
         self.assertEqual({name: len(texts) for name, texts in found.items()}, {"A": 1, "go": 1, "short": 1})
         self.assertTrue(found["go"][0].startswith("pub(crate) fn go") and found["go"][0].endswith("2 } }"))
+
+    def test_dependents(self):
+        """The example link is in no catalog, and imports the linker through other modules."""
+        script = load()
+        found = script.dependents({"verification/LinkReferenceEquivalence.lean"}, script.modules())
+        self.assertIn("SystemExampleLinked", found)
+        self.assertNotIn("LinkReferenceEquivalence", found)
+        self.assertEqual(script.dependents({"scripts/changed-proofs.py"}, script.modules()), [])
+
+    def test_image_suites(self):
+        """Each names the programs that it runs, with the modules and the linker that these read."""
+        script = load()
+        known, depends = script.modules(), script.dependencies()
+        suites = {command.split()[-1]: (read, script.programs(files, known)) for command, read, files in script.suites(known, depends)
+                  if "check-relr-proof.sh" in command}
+        self.assertEqual(set(suites), {"--static", "--dynamic"})
+        for option, named, other in (("--static", "replaced_link.py", "SystemExampleLinked.lean"),
+                                     ("--dynamic", "SystemExampleLinked.lean", "replaced_link.py")):
+            read, files = suites[option]
+            self.assertLessEqual({"bald-elf", "bald-elf-relr"}, read)
+            self.assertLessEqual({f"verification/{named}", "verification/link_reference.py", "verification/LinkReferenceEquivalence.lean"}, files)
+            self.assertNotIn(f"verification/{other}", files)
 
 
 if __name__ == "__main__":

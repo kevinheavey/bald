@@ -132,6 +132,26 @@ theorem place_names_behind {shards : Std.Usize} (all : Slice bald_layout_bin_mer
 def Raised (old new : List OutputSection) : Prop :=
   new.length = old.length ∧ ∀ (x : Nat) (s : OutputSection), old[x]? = some s → ∃ size, new[x]? = some {s with size} ∧ s.size.val ≤ size.val
 
+/-- Where the ordinary contents start. -/
+theorem start_below {size alignment : Std.U64} (pow : ∃ k, alignment.val = 2^k) (low : size.val < 2^32) :
+    Gives (bald_arithmetic.align_up_pow2 size alignment) fun start => size.val ≤ start.val ∧ start.val ≤ 2^63 := by
+  intro start up
+  obtain ⟨k,eq⟩ := pow
+  have top : 2^k ≤ 2^63 := by
+    refine Nat.pow_le_pow_right (by decide) ?_
+    by_contra no
+    have := Nat.pow_le_pow_right (n := 2) (by decide) (show 64 ≤ k by omega)
+    have := alignment.hBounds
+    scalar_tac
+  obtain ⟨le,less,whole⟩ := align_up_exact size alignment ⟨k,eq⟩ (by omega) start up
+  refine ⟨le,?_⟩
+  rcases Nat.lt_or_ge k 63 with lt | ge
+  · have := Nat.pow_le_pow_right (n := 2) (by decide) (show k ≤ 62 by omega)
+    omega
+  · have : 2^k = 2^63 := Nat.le_antisymm top (Nat.pow_le_pow_right (by decide) ge)
+    rw [eq,this] at whole less
+    omega
+
 theorem append_tail_gives (sections : Slice OutputSection) (placements : Slice (Slice bald_layout_placement.Placement)) (id : OutputSectionId) (size alignment : Std.U64)
     {s : OutputSection} (here : sections.val[id.val]? = some s) (pow : ∃ k, alignment.val = 2^k) (low : s.size.val < 2^32) (few : size.val < 2^63) :
     Gives (bald_layout_section_init.append_tail sections placements id size alignment) fun r => ∃ z, r.1.val = sections.val.set id.val {s with size := z} ∧
@@ -142,22 +162,8 @@ theorem append_tail_gives (sections : Slice OutputSection) (placements : Slice (
   have t_ := at_slice t t_
   rw [small_size,here] at t_
   cases t_
-  obtain ⟨k,eq⟩ := pow
-  have top : 2^k ≤ 2^63 := by
-    refine Nat.pow_le_pow_right (by decide) ?_
-    by_contra no
-    have := Nat.pow_le_pow_right (n := 2) (by decide) (show 64 ≤ k by omega)
-    have := alignment.hBounds
-    scalar_tac
   refine .step fun start up => ?_
-  obtain ⟨le,less,whole⟩ := align_up_exact s.size alignment ⟨k,eq⟩ (by omega) start up
-  have fits : start.val ≤ 2^63 := by
-    rcases Nat.lt_or_ge k 63 with lt | ge
-    · have := Nat.pow_le_pow_right (n := 2) (by decide) (show k ≤ 62 by omega)
-      omega
-    · have : 2^k = 2^63 := Nat.le_antisymm top (Nat.pow_le_pow_right (by decide) ge)
-      rw [eq,this] at whole less
-      omega
+  obtain ⟨le,fits⟩ := start_below pow low start up
   refine .step fun w _ => ?_
   dsimp only [uncurry]
   refine .step fun back _ => ?_

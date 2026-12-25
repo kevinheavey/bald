@@ -121,6 +121,11 @@ fn histories(of: (&str, &[&str]), options: &[&str], order: &[&str], edits: &[&[(
     compared(true, of, options, order, edits)
 }
 
+/// Makes a library of the objects, which exports only `run`, instead of a program.
+const LIBRARY: &str = "-Wl,--version-script=only-run";
+/// A file with this comment has all its functions in one section.
+const TOGETHER: &str = "// one section\n";
+
 /// The same, where `imports` says whether to compare those.
 fn compared(
     imports: bool,
@@ -133,8 +138,13 @@ fn compared(
     let dir = temp.path();
     let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
     let linker = format!("-fuse-ld={linker}");
+    let library = options.contains(&LIBRARY);
+    std::fs::write(dir.join("only-run"), "{ global: run; local: *; };\n").unwrap();
+    std::fs::write(dir.join("start.c"), "int run(int, char **);\nint main(int n, char **v) { return run(n, v); }\n")
+        .unwrap();
     let link = |out: &str, cache: &str, more: &[&str]| {
-        let fixed = [path.as_str(), &linker, "-pie", "-Wl,--no-fork", "-o", out];
+        let kind = if library { "-shared" } else { "-pie" };
+        let fixed = [path.as_str(), &linker, kind, "-Wl,--no-fork", "-o", out];
         checked(dir, "gcc", cache, &[&fixed[..], order, options, more].concat())
     };
     let step = |edit: &&[(&str, &str)]| {
@@ -144,7 +154,9 @@ fn compared(
                 format!("#define _GNU_SOURCE\n#include <stdio.h>\n#include <string.h>\n{text}"),
             )
             .unwrap();
-            let compile = ["-O1", "-w", "-fPIE", "-fno-builtin", "-ffunction-sections", "-fdata-sections", "-c", name];
+            let sections = if text.contains(TOGETHER) { "-fno-function-sections" } else { "-ffunction-sections" };
+            let code = if library { ["-fPIC", "-Dmain=run"] } else { ["-fPIE", "-w"] };
+            let compile = ["-O1", "-w", code[0], code[1], "-fno-builtin", sections, "-fdata-sections", "-c", name];
             let (compiler, more) = if name.ends_with(".cc") { ("g++", &[][..]) } else { ("gcc", unwind) };
             checked(dir, compiler, "0", &[&compile[..], more].concat());
         }
@@ -158,6 +170,12 @@ fn compared(
             let mut names: Vec<String> = names.map(str::to_owned).collect();
             names.sort_unstable();
             assert!(!names.is_empty());
+            let mut program = program.to_owned();
+            if library {
+                let (start, library) = (format!("start-{program}"), format!("-l:{program}"));
+                checked(dir, "gcc", "0", &["start.c", "-L.", &library, "-o", &start, "-Wl,-rpath,$ORIGIN"]);
+                program = start;
+            }
             (stdout_of(&dir.join(program)), if imports { names } else { Vec::new() })
         };
         assert_eq!(told("prog"), told("fresh"), "{linker} {options:?} {order:?}\n{stats}");
@@ -347,15 +365,30 @@ fn the_first_copy_counts_after_its_holder_changed_with_another() {
     }
 }
 
+const DECLARED: &str = "#include <ctype.h>\n#include <stdlib.h>\nint f(int), g(int), h(int), a(void), b(void);\n";
+const FORTY: (&str, &str) = ("f.c", "int f(int x) { return x + 40; }\n");
+
+/// A `main` that prints a number.
+fn shows(number: &str) -> String {
+    format!("{DECLARED}int main(int count, char **words) {{ printf(\"%d\\n\", {number}); return 0; }}\n")
+}
+
+/// Does one of `histories` for both linkers, and fails unless the links are patches but for those of `full`.
+fn patches(options: &[&str], order: &[&str], edits: &[&[(&str, &str)]], full: &[usize]) {
+    for linker in ["bfd", "lld"] {
+        let stats = histories((linker, &[]), options, order, edits);
+        for (at, stats) in stats.iter().enumerate() {
+            assert_eq!(stats.contains("replace-link"), !full.contains(&at), "{at} with {linker}\n{stats}");
+        }
+    }
+}
+
 /// `u` has a weak `f` that loses to another file's, and calls that code by a local name. So the link keeps the code, but
 /// `f` means the other one, also once a patch laid `u` out, `--icf` folded the code or the link collected the other one.
 #[test]
 fn a_definition_that_loses_stays_for_a_local_name() {
     skip_unless!(available("gcc"), "skipping: gcc not available");
-    const DECLARED: &str = "#include <ctype.h>\n#include <stdlib.h>\nint f(int), g(int), h(int), a(void);\n";
-    let main = |shown: &str| {
-        format!("{DECLARED}int main(int count, char **words) {{ printf(\"%d\\n\", {shown}); return 0; }}\n")
-    };
+    let main = shows;
     let user = |body: &str, shown: &str| {
         format!(
             "{DECLARED}__attribute__((weak, noinline)) int f(int x) {{ return {body}; }}\n\
@@ -363,14 +396,8 @@ fn a_definition_that_loses_stays_for_a_local_name() {
         )
     };
     const PLAIN: (&str, &str) = ("u.c", "int a(void) { return 1; }\n");
-    const FORTY: (&str, &str) = ("f.c", "int f(int x) { return x + 40; }\n");
     let check = |icf: &str, order: &[&str], edits: &[&[(&str, &str)]], full: &[usize]| {
-        for linker in ["bfd", "lld"] {
-            let stats = histories((linker, &[]), &["-Wl,--gc-sections", icf], order, edits);
-            for (at, stats) in stats.iter().enumerate() {
-                assert_eq!(stats.contains("replace-link"), !full.contains(&at), "{at} with {linker}\n{stats}");
-            }
-        }
+        patches(&["-Wl,--gc-sections", icf], order, edits, full);
     };
     let (short, once, more) = (main("a()"), main("a() + 1"), main("a() + f(1)"));
 
@@ -436,4 +463,88 @@ fn sections_that_an_edit_renumbered_are_not_those_on_record() {
         let stats = histories((linker, &[]), &["-Wl,--gc-sections"], &order, &edits);
         assert!(stats[3].contains("replace-link"), "{linker}\n{}", stats[3]);
     }
+}
+
+/// `u` has a weak `f` that loses to that of `f.c`, which the link leaves out while nothing uses it. The code of `u` stays or
+/// comes back for a local name, or since it is in one section with `a`. The next use of `f` still means the other one.
+#[test]
+fn a_losing_definition_does_not_get_the_name_of_one_that_the_link_left_out() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let (both, first, second, none) = (shows("a() + b()"), shows("a()"), shows("a() + f(1)"), shows("5"));
+    let weak = "__attribute__((weak, noinline)) int f(int x) { return x * 3; }\n";
+    let local = "static int local(int) __attribute__((alias(\"f\")));\nint a(void) { return local(3); }\n";
+    let named = format!("{DECLARED}{weak}{local}int b(void) {{ return abs(-4); }}\n");
+    let together = format!("{TOGETHER}{DECLARED}{weak}int a(void) {{ return 1; }}\n");
+    let order = ["main.o", "u.o", "f.o"];
+    for options in [&["-Wl,--gc-sections"][..], &["-Wl,--gc-sections", LIBRARY]] {
+        let start = [("main.c", &both[..]), ("u.c", &named), FORTY];
+        patches(options, &order, &[&start, &[("main.c", &first)], &[("main.c", &second)]], &[0, 1]);
+        let start = [("main.c", &first[..]), ("u.c", &together), FORTY];
+        let edits = [&start[..], &[("main.c", &none)], &[("main.c", &first)], &[("main.c", &second)]];
+        patches(options, &order, &edits, &[0, 1, 2]);
+        // A patch can add `b` to the object, and `f` is still the other one.
+        let start = [("main.c", &first[..]), ("u.c", &named), FORTY];
+        patches(options, &order, &[&start, &[("main.c", &both)], &[("main.c", &second)]], &[0]);
+    }
+}
+
+/// What no longer keeps an import: a section with a definition of `f` that lost, code that `--icf` could have folded but the
+/// link left out, and a function that only an older version of `main` calls.
+#[test]
+fn an_import_goes_with_the_last_code_that_is_left() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let (none, uses) = (shows("5"), shows("f(1)"));
+    let weak = "__attribute__((weak, noinline)) int f(int x) { return";
+    let start = [
+        ("main.c", &shows("b() + f(1)")[..]),
+        ("u.c", &format!("{TOGETHER}{DECLARED}{weak} x * 3; }}\nint b(void) {{ return abs(-4); }}\n")),
+        FORTY,
+    ];
+    patches(&["-Wl,--gc-sections"], &["main.o", "u.o", "f.o"], &[&start, &[("main.c", &uses)]], &[0]);
+
+    let begin = "__attribute__((constructor)) void begin(void)";
+    let start = [
+        ("main.c", &shows("g(2)")[..]),
+        (
+            "g.c",
+            "#include <ctype.h>\nint f(int x) { return toupper(x) + 1; }\nint l(int x) { return toupper(x) + 1; }\n\
+             int g(int x) { return strcoll(\"a\", \"a\") + l(x); }\n",
+        ),
+        ("u.c", &format!("{DECLARED}{weak} strcoll(\"a\", \"a\"); }}\n{begin} {{ printf(\"(%d)\", f(3)); }}\n")),
+    ];
+    let options = ["-Wl,--gc-sections", "-Wl,--icf=all"];
+    patches(&options, &["main.o", "u.o", "g.o"], &[&start, &[("main.c", &none)]], &[0]);
+
+    let user = |begin: &str, shown: &str| format!("{TOGETHER}{DECLARED}{begin}int a(void) {{ return {shown} * 3; }}\n");
+    let (old, new) = (user(&format!("{begin} {{ printf(\"(%d)\", g(3)); }}\n"), "h(2)"), user("", "g(1)"));
+    let start = [
+        ("main.c", &shows("a() + h(2)")[..]),
+        ("u.c", &old),
+        ("g.c", &format!("{DECLARED}int g(int x) {{ return toupper(x) + 1 + b(); }}\n")),
+        ("h.c", "#include <ctype.h>\nint h(int x) { return toupper(x) + 1; }\n"),
+        ("b.c", "int b(void) { return strcoll(\"a\", \"a\") + 1; }\n"),
+    ];
+    let order = ["main.o", "u.o", "g.o", "h.o", "b.o"];
+    patches(&["-Wl,--gc-sections"], &order, &[&start, &[("main.c", &none)], &[("u.c", &new)]], &[0, 2]);
+}
+
+/// A patch notes that `u` uses nothing, since nothing calls `a` then. The next edit makes `main` call `a` again and no
+/// longer use the import that `a` needs. The note is out of date, and the import must stay.
+#[test]
+fn an_import_stays_for_a_function_that_is_used_again_after_its_file_was_noted() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let needs = "strcoll(\"a\", \"a\")";
+    let main =
+        |defined: &str, number: &str| format!("{TOGETHER}{DECLARED}{defined}{}", &shows(number)[DECLARED.len()..]);
+    let begin = "static __attribute__((constructor)) void begin(void) { printf(\"(%d)\", f(3)); }\n";
+    let start = [
+        ("main.c", &main("", "5")[..]),
+        ("u.c", &format!("{TOGETHER}{DECLARED}{begin}int a(void) {{ return 1; }}\n")),
+        ("f.c", "__attribute__((weak)) int f(int x) { return x; }\n"),
+        ("h.c", &format!("{DECLARED}int h(int x) {{ return {needs} + x; }}\n")),
+    ];
+    let again = main("__attribute__((weak)) int f(int x) { return 7 + h(x); }\n", "6");
+    let noted = format!("{TOGETHER}{DECLARED}int a(void) {{ return {needs} + 2; }}\n");
+    let edits = [&start[..], &[("main.c", &again)], &[("u.c", &noted)], &[("main.c", &main("", "a()"))]];
+    patches(&["-Wl,--gc-sections"], &["h.o", "u.o", "f.o", "main.o"], &edits, &[0, 1]);
 }

@@ -82,7 +82,8 @@ def told (a : bald_args_elf.LinkArgs (σ := σ)) (data : Bool) : Result Settings
     aliases := a.elf.dynamic.defsym_aliases.val.map fun d => (CoreLink.named d.1,CoreLink.named d.2)
     ignored := a.elf.linking.ignore_unresolved.val.map CoreLink.named
     wraps := a.elf.dynamic.wrap.val
-    excluded := a.elf.dynamic.exclude_libs.val }
+    excluded := a.elf.dynamic.exclude_libs.val
+    order := sorted a.elf.layout.section_order }
 
 /-! ## What `build_elf_args` makes -/
 
@@ -207,6 +208,7 @@ structure Kept (b : Bald σ) (layout : bald_args_elf.LayoutArgs) (link : bald_ar
   given : layout.dynamic_linker_given = b.layout.args.dynamic_linker_given
   linker : layout.dynamic_linker = b.layout.args.dynamic_linker
   hash : layout.hash_style = b.layout.args.hash_style
+  sections : layout.section_order = b.layout.args.section_order
   gc : layout.gc_sections = b.layout.args.gc_sections
   fini : link.fini = b.link.args.fini
   exports : link.export_dynamic = b.link.args.export_dynamic
@@ -448,6 +450,7 @@ theorem told_same {t : State} {b : Bald σ} (h : Carries t b) (paged : t.job.loa
   rw [show elf.layout.dynamic_linker_given = b.layout.args.dynamic_linker_given by rw [layout]; exact same.given,
     show elf.layout.dynamic_linker = b.layout.args.dynamic_linker by rw [layout]; exact same.linker,
     show elf.layout.now = b.link.z.now by rw [layout],show elf.layout.hash_style = b.layout.args.hash_style by rw [layout]; exact same.hash,
+    show elf.layout.section_order = b.layout.args.section_order by rw [layout]; exact same.sections,
     show elf.layout.gc_sections = b.layout.args.gc_sections by rw [layout]; exact same.gc,show elf.layout.max_page_size = b.link.z.max_page_size by rw [layout],
     show elf.linking.z_flags = b.link.z.flags by rw [linking],show elf.linking.fini = b.link.args.fini by rw [linking]; exact same.fini,
     show elf.linking.export_dynamic = b.link.args.export_dynamic by rw [linking]; exact same.exports,

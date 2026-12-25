@@ -1,9 +1,10 @@
 use bald_aarch64_errata_types::PatchKind;
 use bald_binary_read::endian::{Be, ByteOrder, Le};
-use bald_elf_abi::{Elf32RangeError, Rel32, Rela, Rela32};
+use bald_elf_abi::{Elf32RangeError, Rel32, Rela32};
 use bald_elf_arch_dynamic::r_irelative;
 use bald_elf_byteorder::swap_records;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR};
+use bald_iplt_table::Igot;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_records::Veneer;
 use bald_layout_script_types::ScriptWrite;
@@ -322,15 +323,16 @@ fn write_iplt(par: &bald_par::Par, out: &mut ImageMut<'_>, layout: IpltLayout<'_
     let every = sections.tail == IpltTail::AnyCaller(true);
     let some = sections.tail == IpltTail::AnyCaller(false);
     let any_caller = if some { layout.table.address_taken() } else { Vec::new() };
+    // One slot per resolver, at the target's word size — or an ELFv1
+    // descriptor, which the loader copies the resolver's choice into.
+    let word = match layout.arch {
+        Arch::Ppc64V1 => bald_elf_ppc64::V1_DESCRIPTOR,
+        _ => layout.arch.got_entry_size(),
+    };
+    let slots = Igot { address: igot.addr, word };
     for (i, &resolver) in layout.resolvers.iter().enumerate() {
         let stub_addr = iplt.addr + i as u64 * stride;
-        // One slot per resolver, at the target's word size — or an ELFv1
-        // descriptor, which the loader copies the resolver's choice into.
-        let word = match layout.arch {
-            Arch::Ppc64V1 => bald_elf_ppc64::V1_DESCRIPTOR,
-            _ => layout.arch.got_entry_size(),
-        };
-        let slot_addr = igot.addr + i as u64 * word;
+        let slot_addr = slots.slot(i);
         let stub = (iplt.offset + i as u64 * stride).get() as usize;
         if layout.arch == Arch::Ppc32 {
             out[stub..stub + stride as usize].copy_from_slice(&bald_elf_ppc32::load_stub(stub_addr, slot_addr));
@@ -477,7 +479,7 @@ fn write_iplt(par: &bald_par::Par, out: &mut ImageMut<'_>, layout: IpltLayout<'_
         }
         if let Some(rela_sec) = sections.rela_iplt {
             let rela = &layout.outsecs[rela_sec];
-            let r = Rela { r_offset: slot_addr, r_info: r_irelative(layout.arch) as u64, r_addend: resolver as i64 };
+            let r = slots.record(i, r_irelative(layout.arch), resolver);
             if layout.arch.is_32bit() {
                 // REL: the resolver address is already in the
                 // slot above, which is where the startup code
