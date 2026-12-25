@@ -42,7 +42,8 @@ inductive Covered : List String → Prop
   | level {w ws} : w ∈ levels → Covered ws → Covered (w::ws)
   /-- GCC names its plugin in every link. -/
   | plugin {x ws} : Covered ws → Covered ("-plugin"::x::ws)
-  | hint {x ws} : Covered ws → Covered (("-plugin-opt=" ++ x)::ws)
+  /-- LLD reads `jobs=` as a number of threads. -/
+  | hint {x ws} : ("jobs=".toList.isPrefixOf x.toList) = false → Covered ws → Covered (("-plugin-opt=" ++ x)::ws)
 
 /-- `change` keeps all but the inputs. -/
 theorem changed_rest {o} {s t : State} (e : changed o s = .ok t) :

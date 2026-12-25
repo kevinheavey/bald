@@ -37,18 +37,16 @@ def empty : bald_layout_script_types.EhFrames := by
   case input => exact .None
   all_goals nothing
 
-/-- The walk finds no record, every section is empty, and the plan of the header is a count of 7. -/
+/-- The walk finds no record and every section is empty. -/
 instance : Calls Unit := by
   constructor
-  case function17 => exact fun d => d.default
-  case function18 => exact fun _ x _ => x
-  case function23 => exact ok ⟨false,false,false,false,false⟩
-  case function24 => exact fun _ _ _ _ => ok (.Ok empty)
-  case function25 => exact fun _ _ _ => ok ()
-  case function26 => exact fun _ _ _ _ o _ _ f => ok (.Ok (some ⟨.new _,.new _,0#usize⟩),o,f)
-  case function28 => exact fun _ _ _ _ _ _ _ => ok ()
-  case function29 => exact ok ()
-  case function32 => exact fun _ eh _ => ok {eh with fde_count := 7#usize}
+  case function19 => exact fun d => d.default
+  case function20 => exact fun _ x _ => x
+  case function28 => exact ok ⟨false,false,false,false,false⟩
+  case function29 => exact fun _ _ _ _ => ok (.Ok empty)
+  case function30 => exact fun _ _ _ => ok ()
+  case function31 => exact fun _ _ _ _ o _ _ f => ok (.Ok (some ⟨.new _,.new _,0#usize⟩),o,f)
+  case function32 => exact fun _ eh => ok (.Ok (),eh)
   case function35 => exact fun _ _ => ok (.Ok (.new _))
   case function36 => exact fun _ _ => ok (.Ok (.Full (.new _)))
   case function37 => exact fun _ parts => if h : (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max then ok (.from _ h) else fail .panic
@@ -70,6 +68,15 @@ def source : Source :=
 
 def dropped (s : Std.U32) : Option Bool := match (Source.Insts.Bald_eh_frame_runsLiveTargets.own source s).match with
   | .ok o => o
+  | _ => none
+
+/-- The key of a header whose relocation is at 12, 8 bytes into it, has type 9 and names symbol 1. -/
+def FrameKeyPlace : Option (List Nat) :=
+  let s : Source := {source with
+    obj := {object with first_global := 2#usize}, data := .from (List.replicate 24 0#u8) (by scalar_tac),
+    relas := .Full (.from [⟨12#u64,4294967305#u64,5#i64⟩] (by scalar_tac))}
+  match (Source.Insts.Bald_eh_frame_collectWalkInputCieKey.key s 4#usize 24#usize 0#usize 1#usize).match with
+  | .ok (.Ok k) => some (k.bytes.val.length :: k.relocs.val.map (·.1.val))
   | _ => none
 
 /-- What becomes of the functions of both symbols. -/
@@ -105,16 +112,22 @@ def FrameOutputSize : Option Nat :=
   | .ok (.Ok (),eh) => some eh.size.val
   | _ => none
 
-/-- What a link without inputs counts, as GNU ld and as LLD. Only the first plans the header. -/
-def FrameOutputPlan : Option (List Nat) := [false,true].mapM fun lld =>
+/-- Whether a link without inputs has a plan of the header, as GNU ld and as LLD. -/
+def FrameOutputPlan : Option (List Bool) := [false,true].mapM fun lld =>
   match (collect_with_policy .alone () (.new _) names (.new _) ⟨lld,false,true,false⟩).match with
-  | .ok (.Ok eh) => some eh.fde_count.val
+  | .ok (.Ok eh) => some eh.header_proof.isSome
   | _ => none
 
 /-- Whether a section gets a plan of the header, if the link tracks one and if it does not. -/
 def FrameSmallLinkTrack : Option (List Bool) := [true,false].mapM fun track =>
   match (parse_tracked track (.from [object] (by scalar_tac)) names (.from [.new _] (by scalar_tac)) ⟨0#u32,0#u32⟩ object ⟨false,false,true,false⟩).match with
   | .ok (.Ok (_,_,_,proof)) => some proof.isSome
+  | _ => none
+
+/-- The width in bytes of a code address with an `R_X86_64_PC32` relocation. -/
+def FrameTrackWidth : Option Nat :=
+  match (bald_eh_frame_plan.direct 62#u16 2#u32 27#u8 false).match with
+  | .ok w => some w.val
   | _ => none
 
 /-- A plan without FDEs. -/

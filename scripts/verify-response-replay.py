@@ -84,7 +84,7 @@ LAYOUT_CASES = (
     ("debug information", True, {}),
     ("BALD_INCREMENTAL=0", True, {"BALD_INCREMENTAL": "0"}),
     ("BALD_INCREMENTAL=1", False, {"BALD_INCREMENTAL": "1"}),
-    ("GCC -O2 in COLLECT_GCC_OPTIONS", True, {"COLLECT_GCC_OPTIONS": "'-O2' '-g'"}),
+    ("GCC LTO in COLLECT_GCC_OPTIONS", True, {"COLLECT_GCC_OPTIONS": "'-O2' '-flto'"}),
 )
 
 

@@ -37,6 +37,16 @@ def main():
                 totals[f"{label} {word}"] += 1
                 if match := re.search(r": (\d+) records, (\d+) changes", rest):
                     totals.update({f"{label} records": int(match[1]), f"{label} changes": int(match[2])})
+                if sizes := re.search(r"; sizes (\w+)", rest):
+                    totals[f"{label} sizes {sizes[1]}"] += 1
+                    if label == "bald" and sizes[1] != "fit" and "other sections stay" not in rest:
+                        print(name, row, *(command if name.startswith("random") else []))
+                        bad += 1
+                if assumed := re.search(r"; assumed (\w+) (\d+)", rest):
+                    totals.update({f"{label} assumed {assumed[1]}": 1, f"{label} places": int(assumed[2])})
+                    if label == "bald" and assumed[1] != "holds":
+                        print(name, row, *(command if name.startswith("random") else []))
+                        bad += 1
                 if word != "lists":
                     print(name, row, *(command if name.startswith("random") else []))
                     bad += word == "wrong"

@@ -64,8 +64,12 @@ fn unmet(elf: &Image) -> Vec<String> {
         let data = image.iter().rfind(|s| !zero(s) && !guarded(s)).unwrap();
         check("Stocked", data.flags & WRITE != 0);
         check("Split.data", is("_edata", &|v| v == end(data)));
-        check("Split.bss", is("__bss_start", &|v| v == end(data) || zeros == Some(v)));
-        check("Split.last", is("_end", &|v| v == top.next_multiple_of(8)));
+        let behind = |v: u64, from: u64| (from..=from.next_multiple_of(PAGE)).contains(&v);
+        check(
+            "Split.bss",
+            is("__bss_start", &|v| zeros == Some(v) || behind(v, end(data)) && zeros.is_none_or(|zeros| v <= zeros)),
+        );
+        check("Split.last", is("_end", &|v| v % 8 == 0 && behind(v, top)));
     } else {
         let near = |v: u64| top <= v && v <= top.next_multiple_of(PAGE) + PAGE;
         check("Split.none", ["_edata", "__bss_start", "_end"].iter().all(|name| is(name, &near)));
@@ -119,6 +123,10 @@ fn ordinary_links_meet_what_the_proof_of_their_edges_assumes() {
     };
     assert_eq!(bare("aligned", ".section .rodata,\"a\"\n.quad 1\n"), [""; 0]);
     assert_eq!(bare("unaligned", ".section .rodata,\"a\"\n.byte 1\n"), [""; 0]);
+    // Zero-filled sections can have other names than `.bss`.
+    assert_eq!(bare("other", ".data\n.byte 1\n.section zeros,\"aw\",@nobits\n.balign 16\n.zero 8\n"), [""; 0]);
     // The proof leaves out a program whose only writable memory is `.tbss`.
+    // It also leaves out an empty `.bss` whose alignment extends the segment.
+    assert_eq!(bare("empty", ".data\n.quad 1\n.bss\n.balign 64\n"), ["Ends"]);
     assert_eq!(bare("threads", ".section .tbss,\"awT\",@nobits\n.zero 8\n"), ["Closing.full"]);
 }

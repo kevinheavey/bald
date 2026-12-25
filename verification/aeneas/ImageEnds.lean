@@ -2,6 +2,7 @@ import LayoutSymbolRange
 import Straight
 import LoopRounds
 import AlignUp
+import RunPacking
 
 /-! Which sections end the code and the initialized data of an image: `last_code` finds the end of
 the first run of code, and `last_initialized` the last section that it counts. -/
@@ -211,7 +212,104 @@ theorem end_exact {v : Std.U64} (room : v.val + 7 < 2^64) : ∃ r, end_value v .
     unfold RunPacking.up
     simp
 
+-- Arithmetic is checked or wraps, depending on the build.
+set_option linter.unusedSimpArgs false in
+private theorem raised (x a : Std.U64) {k : Nat} (two : a.val = 2^k) (room : x.val + 2^k < 2^64) :
+    ∃ y, bald_arithmetic.align_up_pow2 x a = ok y ∧ y.val = RunPacking.up a.val x.val := by
+  have pos : 1 ≤ a.val := by rw [two]; exact Nat.one_le_two_pow
+  have power : a.val.isPowerOfTwo := ⟨k,two⟩
+  obtain ⟨m,sub,wrap,mv⟩ := Straight.minus64 a 1#u64 pos
+  have mv : m.val = a.val - 1 := mv
+  obtain ⟨s,-,add,sv⟩ := Straight.plus64 x m (by rw [Std.U64.max_eq]; omega)
+  refine ⟨s &&& ~~~m,?_,AlignUp.masked ((AlignUp.power_iff a).mp power) mv sv⟩
+  unfold bald_arithmetic.align_up_pow2
+  simp only [core.num.U64.is_power_of_two,UScalar.is_power_of_two,power,decide_true,massert,ite_true,bind_ok,sub,wrap,lift]
+  exact congrArg (fun a => ok (a &&& ~~~m)) add
+
+private theorem large_total (w : OutputSection (σ := σ)) : ∃ g, edges.large_data w = ok g := by
+  unfold edges.large_data edges.ordinary
+  simp only [edges.LARGE,bald_elf_types.SHF_EXECINSTR,core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,
+    bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq]
+  obtain ⟨m,two⟩ : ∃ m, (1#u64 <<< 28#i32 : Result Std.U64) = ok m := ⟨_,rfl⟩
+  obtain ⟨m',four⟩ : ∃ m, (1#u64 <<< 2#i32 : Result Std.U64) = ok m := ⟨_,rfl⟩
+  simp only [two,four,bind_ok,lift]
+  generalize decide (w.flags &&& m = 0#u64) = b
+  cases b
+  · exact ⟨decide (w.flags &&& m' = 0#u64),by simp⟩
+  · exact ⟨false,by simp⟩
+
+-- Arithmetic is checked or wraps, depending on the build.
+set_option linter.unusedSimpArgs false in
+/-- **The ends of an ordinary image.** The zero-filled data starts at `.bss`, or at the end of the data, rounded up for an
+empty `.bss` without an address. The image ends at its last section or at an empty `.bss`. -/
+theorem stocked_exact {l : Image σ} (b : Option (OutputSection (σ := σ))) {relro : Std.U64 × Std.U64} {k c : Std.Usize}
+    {x y w : OutputSection (σ := σ)} {vc vd vz : Std.U64}
+    (data : edges.last_initialized edges.stocked.closure.Insts.CoreOpsFunctionFnTupleShared3OutputSectionBool l (.X86_64,false) relro () =
+      ok (some k)) (code : edges.last_code l = ok (some c))
+    (dx : l.index_usize k = ok x ∧ x.flags &&& 1#u64 ≠ 0#u64 ∧ x.addr + x.size = ok vd ∧ U64.wrapping_add x.addr x.size = vd)
+    (cy : l.index_usize c = ok y ∧ y.addr + y.size = ok vc ∧ U64.wrapping_add y.addr y.size = vc)
+    (lw : ∃ n, Slice.len l - 1#usize = ok n ∧ Usize.wrapping_sub (Slice.len l) 1#usize = n ∧ l.index_usize n = ok w ∧
+      w.addr + w.size = ok vz ∧ U64.wrapping_add w.addr w.size = vz)
+    (behind : relro.2.val ≤ vd.val)
+    (room : ∀ s, b = some s → s.size = 0#u64 → s.addr = 0#u64 → ∃ k, max s.align.val 1 = 2^k ∧ k < 64 ∧ vd.val + 2^k < 2^64) :
+    ∃ s t, edges.stocked l b relro = ok (some ⟨vc,vd,s,t⟩) ∧
+      (match b with
+        | none => s = vd
+        | some b => (b.size ≠ 0#u64 ∨ b.addr ≠ 0#u64 → s = b.addr) ∧
+          (b.size = 0#u64 → b.addr = 0#u64 → s.val = RunPacking.up (max b.align.val 1) vd.val)) ∧
+      (t = vz ∨ ∃ s', b = some s' ∧ s'.size = 0#u64 ∧ t = s) := by
+  obtain ⟨gx,own,d₁,d₂⟩ := dx
+  obtain ⟨gy,c₁,c₂⟩ := cy
+  obtain ⟨n,sub,wrap,gw,z₁,z₂⟩ := lw
+  have next : core.cmp.impls.OrdU64.max vd relro.2 = vd := by
+    apply UScalar.eq_of_val_eq
+    simp only [core.cmp.impls.OrdU64.max]
+    split <;> scalar_tac
+  have flag : bald_elf_types.SHF_WRITE = ok 1#u64 := by
+    simp [bald_elf_types.SHF_WRITE]
+    rfl
+  obtain ⟨g,large⟩ := large_total w
+  have picks (s : Std.U64) (r : _) : ∃ t, (if w.rank < r then do
+          let b ← edges.large_data w
+          if b then ok vz else ok s
+        else ok vz : Result Std.U64) = ok t ∧ (t = vz ∨ t = s) := by
+    simp only [large,bind_ok]
+    split
+    · cases g
+      · exact ⟨s,by simp,.inr rfl⟩
+      · exact ⟨vz,by simp,.inl rfl⟩
+    · exact ⟨vz,rfl,.inl rfl⟩
+  obtain ⟨r₁,r₂⟩ := relro
+  dsimp only at next
+  unfold edges.stocked
+  simp only [data,code,core.option.Try.branch,bind_ok,gx,gy,flag,lift,own,ite_false,sub,wrap,gw,d₁,d₂,z₁,z₂,c₁,c₂,next,
+    uncurry_apply_pair]
+  cases b with
+  | none =>
+    simp only [bind_ok,uncurry_apply_pair]
+    exact ⟨vd,vz,rfl,rfl,.inl rfl⟩
+  | some b =>
+    by_cases size : b.size = 0#u64
+    · have : (b.size != 0#u64) = false := by rw [size]; rfl
+      simp only [this,Bool.false_eq_true,ite_false]
+      by_cases place : b.addr = 0#u64
+      · obtain ⟨p,two,-,fits⟩ := room b rfl size place
+        have al : (core.cmp.impls.OrdU64.max b.align 1#u64).val = max b.align.val 1 := by
+          simp only [core.cmp.impls.OrdU64.max]
+          split <;> scalar_tac
+        obtain ⟨s,up_,is⟩ := raised vd _ (al.trans two) fits
+        obtain ⟨t,run,last⟩ := picks s b.rank
+        simp only [place,ite_true,up_,bind_ok,run,uncurry_apply_pair]
+        exact ⟨s,t,rfl,⟨fun h => absurd rfl (h.resolve_left (· size)),fun _ _ => by rw [is,al]⟩,last.imp_right fun h => ⟨b,rfl,size,h⟩⟩
+      · obtain ⟨t,run,last⟩ := picks b.addr b.rank
+        simp only [place,ite_false,bind_ok,run,uncurry_apply_pair]
+        exact ⟨b.addr,t,rfl,⟨fun _ => rfl,fun _ h => h.elim⟩,last.imp_right fun h => ⟨b,rfl,size,h⟩⟩
+    · have : (b.size != 0#u64) = true := bne_iff_ne.mpr size
+      simp only [this,ite_true,bind_ok,uncurry_apply_pair]
+      exact ⟨b.addr,vz,rfl,⟨fun _ => rfl,fun h => absurd h size⟩,.inl rfl⟩
+
 #print axioms code_exact
 #print axioms data_exact
 #print axioms end_exact
+#print axioms stocked_exact
 end ImageEnds

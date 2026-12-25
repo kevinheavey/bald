@@ -1,6 +1,7 @@
 //! The start of a command line for the driver that follows GNU ld, up to the
 //! first word that only the parser's other handlers know. A compiler's whole
 //! command usually consists of these words, and then no other handler runs.
+use crate::letters::short;
 use crate::{Grammar, Step, step};
 use bald_args_macho::MachoArgs;
 use bald_args_state::{
@@ -9,23 +10,26 @@ use bald_args_state::{
 };
 use bald_args_tables::request::{Request, valued};
 use bald_args_tables::{choice, keyword, machine};
+use bald_args_words::double::double;
 use std::path::PathBuf;
 
-/// Split an option from a value in the same word.
-fn joined(arg: &str) -> Option<(&str, &str)> {
-    if let Some(value) = arg.strip_prefix("-L") {
-        return if value.is_empty() { None } else { Some(("-L", value)) };
-    }
-    if let Some(value) = arg.strip_prefix("-l") {
-        // The other handlers read these as long names, unlike GNU ld.
-        let long = value.starts_with("ibrary") || value.starts_with("to-O") || value.starts_with("arge-address-aware");
-        return if value.is_empty() || long { None } else { Some(("-l", value)) };
+/// Split an option from a value in the same word. The option gets the
+/// spelling with two dashes that the tables have.
+fn halves(arg: &str) -> Option<(&str, &str)> {
+    if let Some(option) = short(arg) {
+        return Some((option, arg.strip_prefix(option)?));
     }
     let (name, value) = arg.split_once('=')?;
-    if attached(name) { Some((name, value)) } else { None }
+    if name.len() < 3 {
+        return None;
+    }
+    match double(name) {
+        Some(long) => Some((long, value)),
+        None => Some((name, value)),
+    }
 }
 
-/// The long options that take a value after `=`.
+/// The options with a value that `step` knows and that can have it in the same word.
 fn attached(name: &str) -> bool {
     matches!(
         name,
@@ -33,6 +37,8 @@ fn attached(name: &str) -> bool {
             | "--library"
             | "--library-path"
             | "--entry"
+            | "--dynamic-linker"
+            | "-dynamic-linker"
             | "--undefined"
             | "--rpath"
             | "-rpath"
@@ -57,6 +63,10 @@ fn attached(name: &str) -> bool {
             | "--architecture"
             | "-Map"
             | "--Map"
+            | "-L"
+            | "-l"
+            | "-e"
+            | "-u"
     )
 }
 
@@ -76,6 +86,7 @@ impl<'arg> Iterator for Value<'arg> {
 /// The levels of `-O` that keep the default, to merge equal constants.
 fn level(arg: &str) -> Option<u8> {
     match arg {
+        "-O0" => Some(0),
         "-O1" => Some(1),
         "-O2" => Some(2),
         "-O3" => Some(3),
@@ -84,9 +95,65 @@ fn level(arg: &str) -> Option<u8> {
 }
 
 /// Read one word, and the next if it is a value. The result is how many were
-/// read: none if another handler has to read them.
+/// read: none if another handler has to read them. A long name can have one dash.
 #[expect(clippy::too_many_arguments, reason = "the parts of the parser state that these options change")]
 fn word<'arg>(
+    arg: &'arg str,
+    next: Option<&'arg str>,
+    input: &mut InputState<'arg>,
+    stack: &mut Vec<SavedInputState>,
+    common: &mut CommonState<'arg>,
+    layout: &mut ElfLayoutState,
+    link: &mut ElfLinkState,
+    dynamic: &mut ElfDynamicState,
+    macho: &mut MachoArgs,
+    optimization: &mut OptimizationState,
+) -> usize {
+    let taken = listed(arg, next, input, stack, common, layout, link, dynamic, macho, optimization);
+    if taken > 0 {
+        return taken;
+    }
+    if let Some(long) = double(arg) {
+        return listed(long, next, input, stack, common, layout, link, dynamic, macho, optimization);
+    }
+    let Some((option, value)) = halves(arg) else { return 0 };
+    if glued(option, value, input, stack, common, layout, link, dynamic, macho, optimization) { 1 } else { 0 }
+}
+
+/// Whether this knows an option that has its value in the same word.
+#[expect(clippy::too_many_arguments, reason = "the parts of the parser state that these options change")]
+fn glued<'arg>(
+    option: &'arg str,
+    value: &'arg str,
+    input: &mut InputState<'arg>,
+    stack: &mut Vec<SavedInputState>,
+    common: &mut CommonState<'arg>,
+    layout: &mut ElfLayoutState,
+    link: &mut ElfLinkState,
+    dynamic: &mut ElfDynamicState,
+    macho: &mut MachoArgs,
+    optimization: &mut OptimizationState,
+) -> bool {
+    if option == "-m" {
+        return machine::set(value, common, optimization);
+    }
+    if choice::set(option, value, input, common, layout, link) {
+        return true;
+    }
+    if !common.mode.lld() && valued(option, value, input, dynamic) {
+        return true;
+    }
+    if !attached(option) || empty_soname(option, Some(value)) {
+        return false;
+    }
+    let value = Value { value: Some(value) };
+    let (handled, _) = plain(option, value, input, stack, common, layout, link, dynamic, macho, optimization);
+    handled
+}
+
+/// `word` for an option in the tables, with its value in the next word.
+#[expect(clippy::too_many_arguments, reason = "the parts of the parser state that these options change")]
+fn listed<'arg>(
     arg: &'arg str,
     next: Option<&'arg str>,
     input: &mut InputState<'arg>,
@@ -113,6 +180,7 @@ fn word<'arg>(
     }
     if let Some(level) = level(arg) {
         macho.optimize = level;
+        optimization.args.merge_sections = level != 0;
         return 1;
     }
     // GCC names its plugin in every link. Only inputs for LTO use it.
@@ -143,14 +211,6 @@ fn word<'arg>(
     if asked > 0 {
         return asked;
     }
-    if let Some((option, value)) = joined(arg) {
-        if empty_soname(option, Some(value)) {
-            return 0;
-        }
-        let value = Value { value: Some(value) };
-        let (handled, _) = plain(option, value, input, stack, common, layout, link, dynamic, macho, optimization);
-        return if handled { 1 } else { 0 };
-    }
     if empty_soname(arg, next) {
         return 0;
     }
@@ -174,19 +234,14 @@ fn choose(
     layout: &mut ElfLayoutState,
     link: &mut ElfLinkState,
 ) -> usize {
-    match (arg.split_once('='), next) {
-        (Some((option, value)), _) => {
-            if choice::set(option, value, input, common, layout, link) {
-                1
-            } else {
-                0
-            }
-        }
+    match next {
         // These only take a value in the same word.
-        (None, Some(value)) if !matches!(arg, "--build-id" | "--icf") => {
-            if choice::set(arg, value, input, common, layout, link) { 2 } else { 0 }
+        Some(value)
+            if !matches!(arg, "--build-id" | "--icf") && choice::set(arg, value, input, common, layout, link) =>
+        {
+            2
         }
-        (None, _) => 0,
+        _ => 0,
     }
 }
 
@@ -210,22 +265,9 @@ fn ask(
         request.set(input, common, layout, link, dynamic, optimization);
         return 1;
     }
-    match (arg.split_once('='), next) {
-        (Some((option, value)), _) => {
-            if valued(option, value, input, dynamic) {
-                1
-            } else {
-                0
-            }
-        }
-        (None, Some(value)) => {
-            if valued(arg, value, input, dynamic) {
-                2
-            } else {
-                0
-            }
-        }
-        (None, None) => 0,
+    match next {
+        Some(value) if valued(arg, value, input, dynamic) => 2,
+        _ => 0,
     }
 }
 

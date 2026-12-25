@@ -19,6 +19,7 @@ bald-layout-script-types.workspace = true
 bald-script-env.workspace = true
 bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
+bald-arithmetic.workspace = true
 
 [dev-dependencies]
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }

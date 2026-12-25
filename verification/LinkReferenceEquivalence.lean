@@ -72,7 +72,9 @@ def unshared : List String :=
     "static-pie","no-pic-executable","no-fix-cortex-a53-843419","check-dynamic-relocations",
     "no-check-dynamic-relocations","no-apply-dynamic-relocs",
     "package-metadata","Ttext","Tdata","Tbss","section-start","nmagic","omagic","error-execstack","error-rwx-segments",
-    "trace","trace-symbol","cref","print-gc-sections","print-memory-usage"]).map ("--" ++ ·) ++
+    "trace","trace-symbol","cref","print-gc-sections","print-memory-usage",
+    -- It keeps sections that the reference removes.
+    "gc-keep-exported"]).map ("--" ++ ·) ++
   -- Read-only data is then executable too, which the reference doesn't do yet.
   ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)

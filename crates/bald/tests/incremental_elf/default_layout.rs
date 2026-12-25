@@ -117,7 +117,7 @@ fn incremental_variable_stands_for_the_options() {
 
 /// A reused output keeps the layout of the link that wrote it, so a relink
 /// whose layout is decided otherwise by nothing on its command line
-/// (`BALD_INCREMENTAL`, or a GCC driver's `-O2` in `COLLECT_GCC_OPTIONS`)
+/// (`BALD_INCREMENTAL`, or a GCC driver's `-O2 -flto` in `COLLECT_GCC_OPTIONS`)
 /// links in full, as a fresh link would, and back again.
 #[test]
 fn relinks_follow_a_layout_decided_off_the_command_line() {
@@ -138,7 +138,7 @@ fn relinks_follow_a_layout_decided_off_the_command_line() {
     let fresh = |env: &[(&str, &str)]| link("fresh", &[env, &[("BALD_CACHE", "0")]].concat());
     let (on, off) = (fresh(&[]), fresh(&[("BALD_INCREMENTAL", "0")]));
     assert_ne!(on, off);
-    for decided_off in [("BALD_INCREMENTAL", "0"), ("COLLECT_GCC_OPTIONS", "'-O2'")] {
+    for decided_off in [("BALD_INCREMENTAL", "0"), ("COLLECT_GCC_OPTIONS", "'-O2' '-flto'")] {
         assert_eq!(fresh(&[decided_off]), off, "{decided_off:?}");
         // The output's first link defers its cache; the next ones keep it.
         for _ in 0..3 {

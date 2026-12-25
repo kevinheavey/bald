@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-bald-input-origin.workspace = true
 bald-input-storage.workspace = true
 bald-dynamic.workspace = true
 bald-args-diagnostics.workspace = true

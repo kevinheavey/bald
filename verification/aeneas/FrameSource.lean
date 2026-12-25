@@ -51,21 +51,25 @@ noncomputable def full (c : bald_reloc_records.CompactRela) : bald_elf_abi.Rela 
 
 theorem full_is (c : bald_reloc_records.CompactRela) : c.decode = ok (full c) := (decoded c).choose_spec
 
+theorem full_table (rows : Slice bald_elf_abi.Rela) : Table (.Full rows) rows.val := by
+  refine ⟨⟨_,rfl,by simp⟩,fun i => ?_⟩
+  simp only [bald_reloc_records.Relocations.get,usize_get,bind_ok]
+  cases rows.val[i.val]? <;> rfl
+
+theorem compact_table (rows : Slice bald_reloc_records.CompactRela) : Table (.Compact rows) (rows.val.map full) := by
+  refine ⟨⟨_,rfl,by rw [List.length_map]; exact Slice.len_val _⟩,fun i => ?_⟩
+  simp only [bald_reloc_records.Relocations.get,usize_get,bind_ok,List.getElem?_map]
+  cases rows.val[i.val]? with
+  | none => rfl
+  | some c =>
+    simp only [core.option.Option.map,bald_reloc_records.Relocations.get.closure.Insts.CoreOpsFunctionFnOnceTupleShared0CompactRelaRela.call_once,
+      full_is,bind_tc_ok,Option.map]
+
 /-- Both forms of a table have rows. -/
 theorem table (t : bald_reloc_records.Relocations) : ∃ rs, Table t rs := by
   cases t with
-  | Full rows =>
-    refine ⟨rows.val,⟨_,rfl,by simp⟩,fun i => ?_⟩
-    simp only [bald_reloc_records.Relocations.get,usize_get,bind_ok]
-    cases rows.val[i.val]? <;> rfl
-  | Compact rows =>
-    refine ⟨rows.val.map full,⟨_,rfl,by rw [List.length_map]; exact Slice.len_val _⟩,fun i => ?_⟩
-    simp only [bald_reloc_records.Relocations.get,usize_get,bind_ok,List.getElem?_map]
-    cases rows.val[i.val]? with
-    | none => rfl
-    | some c =>
-      simp only [core.option.Option.map,bald_reloc_records.Relocations.get.closure.Insts.CoreOpsFunctionFnOnceTupleShared0CompactRelaRela.call_once,
-        full_is,bind_tc_ok,Option.map]
+  | Full rows => exact ⟨_,full_table rows⟩
+  | Compact rows => exact ⟨_,compact_table rows⟩
 
 theorem Table.at {t : bald_reloc_records.Relocations} {rs : List bald_elf_abi.Rela} (h : Table t rs) {i : Std.Usize} {r : bald_elf_abi.Rela}
     (is : rs[i.val]? = some r) : t.at i = ok r := by
@@ -113,64 +117,90 @@ structure Sound (s : Source) (rs : List bald_elf_abi.Rela) (home : Nat → Nat) 
 /-- The key of the CIE at the start. All CIEs with the same bytes and no relocations have equal keys. -/
 def key (data : Slice Std.U8) : CieKey := ⟨.from (data.val.slice 0 24) (by have := data.property; simp [List.slice]),none,.new _⟩
 
+variable {s : Source (σ := σ)} {rs : List bald_elf_abi.Rela} {home : Nat → Nat}
+
+theorem offsets (table : Table s.relas rs) : FrameRelocs.Lists (FrameParsed.offsets (input Source.Insts.Bald_eh_frame_collectWalkInputCieKey).bald_eh_frame_runsrelocsOffsetsInst) s
+    ((rs.map row).map (·.r_offset)) := by
+  constructor
+  · obtain ⟨n,run,is⟩ := table.count
+    exact ⟨n,run,by simpa using is⟩
+  · intro i x h
+    simp only [List.getElem?_map,Option.map_map,Option.map_eq_some_iff] at h
+    obtain ⟨r,at_,rfl⟩ := h
+    change Source.Insts.Bald_eh_frame_runsRelocsOffsets.offset s i = _
+    simp only [Source.Insts.Bald_eh_frame_runsRelocsOffsets.offset,table.at at_,bind_ok]
+    rfl
+
+theorem rows (table : Table s.relas rs) : ∀ (i : Std.Usize) r, (rs.map row)[i.val]? = some r → (input Source.Insts.Bald_eh_frame_collectWalkInputCieKey).rela s i = ok r := by
+  intro i r h
+  simp only [List.getElem?_map,Option.map_eq_some_iff] at h
+  obtain ⟨r,at_,rfl⟩ := h
+  simp only [input,Source.Insts.Bald_eh_frame_collectWalkInputCieKey.rela,table.at at_,bind_ok]
+
+/-- Whether the section of a symbol has no bytes. -/
+theorem empties {n : Std.U32} (at_ : In s.obj n.val (home n.val)) (room : home n.val < s.obj.sections.val.length) :
+    ∃ b, (input Source.Insts.Bald_eh_frame_collectWalkInputCieKey).empty s n = ok b := by
+  have cast : (UScalar.cast .Usize n : Std.Usize).val = n.val := by
+    rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by scalar_tac)
+  obtain ⟨k,run,index⟩ := section_exact (i := UScalar.cast .Usize n) (by rw [cast]; exact at_)
+  refine ⟨decide ((s.obj.sections.val[home n.val]'room).sh_size = 0#u64),?_⟩
+  have header : Slice.index_usize s.obj.sections (UScalar.cast .Usize k) = ok (s.obj.sections.val[home n.val]'room) := by
+    simp [Slice.index_usize,index,room]
+  change Source.Insts.Bald_eh_frame_collectWalkInputCieKey.empty s n = _
+  simp only [Source.Insts.Bald_eh_frame_collectWalkInputCieKey.empty,lift,run,bind_ok,core.option.Option.is_some_and,
+    InputSourceCieKey.empty.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,bald_input_types.SectionId.index,header]
+
+theorem fetches (table : Table s.relas rs) (few : rs.length < 2^31) (i : Std.Usize) (le : i.val ≤ rs.length) :
+    (input Source.Insts.Bald_eh_frame_collectWalkInputCieKey).prefetch s i = ok () := by
+  have target (ahead : Std.Usize) (small : ahead.val ≤ 16) :
+      ∃ o, InputSourceCieKey.prefetch.closure.Insts.CoreOpsFunctionFnTupleUsizeOptionShared2Sym.call (s,i) ahead = ok o := by
+    obtain ⟨j,plus,plus',_⟩ := Straight.plusSize i ahead (by scalar_tac)
+    have sum := And.intro plus plus'
+    unfold InputSourceCieKey.prefetch.closure.Insts.CoreOpsFunctionFnTupleUsizeOptionShared2Sym.call
+    simp only [uncurry_apply_pair,sum,lift,bind_ok,table.get]
+    cases rs[j.val]? with
+    | none => exact ⟨none,by simp only [core.option.Try.branch,bind_ok]; rfl⟩
+    | some r =>
+      obtain ⟨y,sym⟩ : ∃ y, r.sym = ok y := (FrameParsed.sym_exact (row r)).imp fun _ h => h.1
+      refine ⟨s.obj.symbols.val[(UScalar.cast .Usize y : Std.Usize).val]?,?_⟩
+      simp only [core.option.Try.branch,bind_ok,sym,usize_get]
+  obtain ⟨a,first⟩ := target 16#usize (by simp)
+  obtain ⟨b,second⟩ := target 8#usize (by simp)
+  change Source.Insts.Bald_eh_frame_collectWalkInputCieKey.prefetch s i = _
+  simp only [Source.Insts.Bald_eh_frame_collectWalkInputCieKey.prefetch,first,second,bind_ok]
+  cases a <;> cases b <;> first
+    | (simp only [bald_parallel_write.prefetch_read,bind_ok,lift,usize_get]; done)
+    | (simp only [bald_parallel_write.prefetch_read,bind_ok,lift,usize_get]; split <;> rfl)
+
+/-- Whether the link drops the section of a symbol. -/
+theorem owns {n : Std.U32} (at_ : In s.obj n.val (home n.val)) :
+    (FrameParsed.targets (input Source.Insts.Bald_eh_frame_collectWalkInputCieKey).bald_eh_frame_runsliveTargetsInst).own s n = ok (some (drops s.file_placements.val (home n.val))) := by
+  have cast : (UScalar.cast .Usize n : Std.Usize).val = n.val := by
+    rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by scalar_tac)
+  obtain ⟨k,run,index⟩ := section_exact (i := UScalar.cast .Usize n) (by rw [cast]; exact at_)
+  change Source.Insts.Bald_eh_frame_runsLiveTargets.own s n = _
+  simp only [Source.Insts.Bald_eh_frame_runsLiveTargets.own,lift,run,bind_ok,core.option.Try.branch,bald_input_types.SectionId.index,usize_get,
+    index,drops]
+  cases s.file_placements.val[home n.val]? <;>
+    simp only [core.option.Option.is_some_and,TargetsSource.own.closure.Insts.CoreOpsFunctionFnOnceTupleShared3PlacementBool.call_once,
+      bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,bind_ok,Option.any]
+
+
 /-- **The answers of `Source`.** -/
 theorem asks {s : Source} {rs : List bald_elf_abi.Rela} {home : Nat → Nat} (sound : Sound s rs home) (long : 24 ≤ s.data.val.length) :
     FrameParsed.Asks (input Source.Insts.Bald_eh_frame_collectWalkInputCieKey) s s.data (rs.map row)
       (fun n => some (drops s.file_placements.val (home n.val))) (key s.data) where
   data := rfl
-  rows := by
-    constructor
-    · obtain ⟨n,run,is⟩ := sound.table.count
-      exact ⟨n,run,by simpa using is⟩
-    · intro i x h
-      simp only [List.getElem?_map,Option.map_map,Option.map_eq_some_iff] at h
-      obtain ⟨r,at_,rfl⟩ := h
-      change Source.Insts.Bald_eh_frame_runsRelocsOffsets.offset s i = _
-      simp only [Source.Insts.Bald_eh_frame_runsRelocsOffsets.offset,sound.table.at at_,bind_ok]
-      rfl
-  rela := by
-    intro i r h
-    simp only [List.getElem?_map,Option.map_eq_some_iff] at h
-    obtain ⟨r,at_,rfl⟩ := h
-    simp only [input,Source.Insts.Bald_eh_frame_collectWalkInputCieKey.rela,sound.table.at at_,bind_ok]
+  rows := offsets sound.table
+  rela := rows sound.table
   empty := by
     intro r m n is
     obtain ⟨r,member,rfl⟩ := List.mem_map.mp m
     have is : n.val = r.r_info.val/2^32 := is
-    have cast : (UScalar.cast .Usize n : Std.Usize).val = n.val := by
-      rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by scalar_tac)
     obtain ⟨at_,room⟩ := sound.names r member
     rw [← is] at at_ room
-    obtain ⟨k,run,index⟩ := section_exact (i := UScalar.cast .Usize n) (by rw [cast]; exact at_)
-    refine ⟨decide ((s.obj.sections.val[home n.val]'room).sh_size = 0#u64),?_⟩
-    have header : Slice.index_usize s.obj.sections (UScalar.cast .Usize k) = ok (s.obj.sections.val[home n.val]'room) := by
-      simp [Slice.index_usize,index,room]
-    change Source.Insts.Bald_eh_frame_collectWalkInputCieKey.empty s n = _
-    simp only [Source.Insts.Bald_eh_frame_collectWalkInputCieKey.empty,lift,run,bind_ok,core.option.Option.is_some_and,
-      InputSourceCieKey.empty.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,bald_input_types.SectionId.index,header]
-  prefetch := by
-    intro i le
-    have few := sound.few
-    simp only [List.length_map] at le
-    have target (ahead : Std.Usize) (small : ahead.val ≤ 16) :
-        ∃ o, InputSourceCieKey.prefetch.closure.Insts.CoreOpsFunctionFnTupleUsizeOptionShared2Sym.call (s,i) ahead = ok o := by
-      obtain ⟨j,plus,plus',_⟩ := Straight.plusSize i ahead (by scalar_tac)
-      have sum := And.intro plus plus'
-      unfold InputSourceCieKey.prefetch.closure.Insts.CoreOpsFunctionFnTupleUsizeOptionShared2Sym.call
-      simp only [uncurry_apply_pair,sum,lift,bind_ok,sound.table.get]
-      cases rs[j.val]? with
-      | none => exact ⟨none,by simp only [core.option.Try.branch,bind_ok]; rfl⟩
-      | some r =>
-        obtain ⟨y,sym⟩ : ∃ y, r.sym = ok y := (FrameParsed.sym_exact (row r)).imp fun _ h => h.1
-        refine ⟨s.obj.symbols.val[(UScalar.cast .Usize y : Std.Usize).val]?,?_⟩
-        simp only [core.option.Try.branch,bind_ok,sym,usize_get]
-    obtain ⟨a,first⟩ := target 16#usize (by simp)
-    obtain ⟨b,second⟩ := target 8#usize (by simp)
-    change Source.Insts.Bald_eh_frame_collectWalkInputCieKey.prefetch s i = _
-    simp only [Source.Insts.Bald_eh_frame_collectWalkInputCieKey.prefetch,first,second,bind_ok]
-    cases a <;> cases b <;> first
-      | (simp only [bald_parallel_write.prefetch_read,bind_ok,lift,usize_get]; done)
-      | (simp only [bald_parallel_write.prefetch_read,bind_ok,lift,usize_get]; split <;> rfl)
+    exact empties at_ room
+  prefetch := fun i le => fetches sound.table sound.few i (by simpa using le)
   key := by
     have bytes : core.slice.index.SliceIndexRangeUsizeSlice.index ⟨0#usize,24#usize⟩ s.data = ok (key s.data).bytes := by
       have fits : (0#usize : Std.Usize) ≤ 24#usize ∧ (24#usize : Std.Usize) ≤ s.data.length := ⟨by simp,by simpa [Slice.length] using long⟩
@@ -221,17 +251,9 @@ theorem asks {s : Source} {rs : List bald_elf_abi.Rela} {home : Nat → Nat} (so
     intro r m n is
     obtain ⟨r,member,rfl⟩ := List.mem_map.mp m
     have is : n.val = r.r_info.val/2^32 := is
-    have cast : (UScalar.cast .Usize n : Std.Usize).val = n.val := by
-      rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by scalar_tac)
-    obtain ⟨at_,room⟩ := sound.names r member
-    rw [← is] at at_ room
-    obtain ⟨k,run,index⟩ := section_exact (i := UScalar.cast .Usize n) (by rw [cast]; exact at_)
-    change Source.Insts.Bald_eh_frame_runsLiveTargets.own s n = _
-    simp only [Source.Insts.Bald_eh_frame_runsLiveTargets.own,lift,run,bind_ok,core.option.Try.branch,bald_input_types.SectionId.index,usize_get,
-      index,drops]
-    cases s.file_placements.val[home n.val]? <;>
-      simp only [core.option.Option.is_some_and,TargetsSource.own.closure.Insts.CoreOpsFunctionFnOnceTupleShared3PlacementBool.call_once,
-        bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,bind_ok,Option.any]
+    obtain ⟨at_,_⟩ := sound.names r member
+    rw [← is] at at_
+    exact owns at_
 
 #print axioms asks
 end FrameSource

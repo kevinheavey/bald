@@ -124,7 +124,7 @@ pub fn i386_relaxed_tls(
     };
     let target =
         bald_input_types::InputSymbolId::new(job.section.file(), bald_input_types::SymbolId::from_u32(rela.sym()));
-    let positive = if !layout.lld
+    let positive = if !(layout.lld && layout.shared)
         && rela.rtype() == bald_elf_types::R_386_TLS_GD
         && (layout.shared || layout.tls_loader_bound(obj, resolution, target))
     {

@@ -313,7 +313,8 @@ These results start at the command line and hold for every image that `prepare` 
   [a section that stays needs one of its names](../verification/SystemLinkPrepareProofs.lean) (`Remains`).
 - **Definitions.** [The best definition owns a name](../verification/SystemLinkWinnerProofs.lean): first a script's, then a strong one, then
   tentative storage, a weak one and a library's. Among equals the first file wins. The exception is a library's strong variable with an
-  initial value, which takes the place of tentative storage unless that is hidden.
+  initial value, which takes the place of tentative storage unless that is hidden. A name that neither a script nor an object defines comes from
+  [the first loaded library that has it](../verification/SystemLinkProviderProofs.lean), whatever kind of definition that is.
 - **Tentative definitions.** Their storage has the greatest size and alignment that any object asks for, and holds zeros at the
   start (`common_loaded`). It also grows to the size of a library's variable that has only zeros, and for LLD of any definition in a library.
 - **Sections.** Collection keeps [exactly the sections that are needed](../verification/SystemLinkLiveProofs.lean) (`Kept`), unchanged and in

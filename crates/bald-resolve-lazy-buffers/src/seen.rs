@@ -55,9 +55,10 @@ impl DefinitionSet {
         match &mut self.0 {
             Mode::Sparse(set) => *set = FxHashSet::default(),
             Mode::Dense { words, touched } => {
-                for index in touched.drain(..) {
+                for &index in touched.iter() {
                     words[index] = 0;
                 }
+                touched.clear();
             }
         }
     }

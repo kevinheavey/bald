@@ -501,19 +501,29 @@ pub fn empty_joined(key: &str, state: &mut ParseState<'_>) -> bool {
     true
 }
 
-pub fn incremental_ref_warning(state: &ParseState<'_>, explicit_ref: bool) -> bool {
-    state.pe.lld_link && state.elf_link.args.incremental && explicit_ref && state.elf_layout.args.gc_sections
+/// Whether an explicit REF turns the incremental layout off, as in
+/// link.exe. Not where `/DEBUG` and an explicit NOICF stand beside it: that
+/// asks for a debug image without its unused code, which patches can keep
+/// so (`bald_pe_incr_live`). REF alone is what release builds pass, and
+/// what a build that wants no padding in its image is used to passing.
+pub fn ref_forbids_patches(state: &ParseState<'_>, explicit_ref: bool, explicit_icf: bool) -> bool {
+    let folds = state.common.icf.mode() != bald_args_common::IcfArg::None;
+    explicit_ref && state.elf_layout.args.gc_sections && !(state.pe.debug_keep_sections && explicit_icf && !folds)
+}
+
+pub fn incremental_ref_warning(state: &ParseState<'_>, explicit_ref: bool, explicit_icf: bool) -> bool {
+    state.pe.lld_link && state.elf_link.args.incremental && ref_forbids_patches(state, explicit_ref, explicit_icf)
 }
 
 /// An explicit /incremental is ignored, with lld-link's warning, beside
-/// /profile, /order, or an explicit REF or ICF. As in link.exe, the REF
+/// /profile, /order, an explicit ICF, or a REF that forbids patches. As in link.exe, the REF
 /// that is the default without /debug does not turn it off.
 pub fn lld_incremental_override(state: &mut ParseState<'_>, explicit_ref: bool, explicit_icf: bool) {
     if !state.elf_link.args.incremental {
         return;
     }
     let profile = state.pe.profile;
-    let gc = explicit_ref && state.elf_layout.args.gc_sections;
+    let gc = ref_forbids_patches(state, explicit_ref, explicit_icf);
     let icf = explicit_icf && state.common.icf.mode() != bald_args_common::IcfArg::None;
     state.pe.incremental_ignored = if profile {
         Some("ignoring '/incremental' due to '/profile' specification")

@@ -188,11 +188,6 @@ impl<'view> LinkRequest<'view, '_> {
         self.options.lld_link && !self.options.allow_duplicate_weak.unwrap_or(self.options.lld_mingw)
     }
 
-    /// Both GNU-style drivers honor section GC even with the incremental layout.
-    pub fn gnu_gc(&self) -> bool {
-        self.gc_sections && !self.options.lld_link
-    }
-
     /// Where `/MANIFEST` writes the manifest: `/MANIFESTFILE`, else beside the named image.
     pub fn manifest_path(&self) -> PathBuf {
         self.options.manifest_file.clone().unwrap_or_else(|| {

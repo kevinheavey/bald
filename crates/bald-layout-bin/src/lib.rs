@@ -285,8 +285,8 @@ pub fn bin_finish<'link>(
     )?;
     bald_arm_purecode::merge(par, files, &placements, &mut outsecs.secs);
     let arm_exidx_deletions = if !relocatable {
-        let (merge, plans) = (opts.arm_merge_exidx, &mut script_plans);
-        bald_arm_exidx::reserve(par, files, &mut placements, &mut outsecs.secs, plans, (merge, opts.lld))
+        let policy = (opts.arm_merge_exidx, opts.lld, bald_arm_exidx::follows_script(opts.script));
+        bald_arm_exidx::reserve(par, files, &mut placements, &mut outsecs.secs, &mut script_plans, policy)
     } else {
         bald_arm_exidx_relocatable::reserve(files, &mut placements, &mut outsecs.secs);
         Default::default()

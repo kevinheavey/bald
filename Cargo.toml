@@ -71,7 +71,7 @@ bald-args-diagnostics = { path = "crates/bald-args-diagnostics", version = "7.3.
 bald-args-output-mode = { path = "crates/bald-args-output-mode", version = "28.0.0" }
 bald-args-elf = { path = "crates/bald-args-elf", version = "29.0.0" }
 bald-args-elf-formats = { path = "crates/bald-args-elf-formats", version = "2.0.0" }
-bald-args-gnu-defaults = { path = "crates/bald-args-gnu-defaults", version = "7.0.0" }
+bald-args-gnu-defaults = { path = "crates/bald-args-gnu-defaults", version = "7.1.0" }
 bald-args-implicit-directives = { path = "crates/bald-args-implicit-directives", version = "28.0.0" }
 bald-args-incremental = { path = "crates/bald-args-incremental", version = "44.0.0" }
 bald-args-lto = { path = "crates/bald-args-lto", version = "42.0.0" }
@@ -114,6 +114,7 @@ bald-args-unresolved = { path = "crates/bald-args-unresolved", version = "28.0.0
 bald-args-targets = { path = "crates/bald-args-targets", version = "3.1.0" }
 bald-args-types = { path = "crates/bald-args-types", version = "43.0.0" }
 bald-args-values = { path = "crates/bald-args-values", version = "44.0.0" }
+bald-args-words = { path = "crates/bald-args-words", version = "1.0.0" }
 bald-args-z-loader = { path = "crates/bald-args-z-loader", version = "10.0.0" }
 bald-args-z-switches = { path = "crates/bald-args-z-switches", version = "12.0.0" }
 bald-arithmetic = { path = "crates/bald-arithmetic", version = "2.1.0" }
@@ -125,7 +126,7 @@ bald-arm-errata = { path = "crates/bald-arm-errata", version = "3.0.0" }
 bald-arm-exidx = { path = "crates/bald-arm-exidx", version = "2.0.0" }
 bald-arm-exidx-relocatable = { path = "crates/bald-arm-exidx-relocatable", version = "2.0.0" }
 bald-arm-exidx-elide = { path = "crates/bald-arm-exidx-elide", version = "21.0.0" }
-bald-arm-exidx-walk = { path = "crates/bald-arm-exidx-walk", version = "2.0.0" }
+bald-arm-exidx-walk = { path = "crates/bald-arm-exidx-walk", version = "3.0.0" }
 bald-arm-mapping = { path = "crates/bald-arm-mapping", version = "10.0.0" }
 bald-arm-purecode = { path = "crates/bald-arm-purecode", version = "29.0.0" }
 bald-arm-symbol-state = { path = "crates/bald-arm-symbol-state", version = "22.0.0" }
@@ -199,7 +200,7 @@ bald-ctf-validate = { path = "crates/bald-ctf-validate", version = "1.0.0" }
 bald-ctf-wire = { path = "crates/bald-ctf-wire", version = "2.0.0" }
 bald-ctf-write = { path = "crates/bald-ctf-write", version = "1.0.0" }
 bald-debug-compress = { path = "crates/bald-debug-compress", version = "12.0.0" }
-bald-debug-probe = { path = "crates/bald-debug-probe", version = "1.0.0" }
+bald-debug-probe = { path = "crates/bald-debug-probe", version = "1.1.0" }
 bald-demangle = { path = "crates/bald-demangle", version = "1.0.0" }
 bald-driver-options = { path = "crates/bald-driver-options", version = "6.0.0" }
 bald-driver-option-bounds = { path = "crates/bald-driver-option-bounds", version = "2.0.0" }
@@ -477,7 +478,7 @@ bald-gc-why-live = { path = "crates/bald-gc-why-live", version = "21.0.0" }
 bald-gcc-lto-discovery = { path = "crates/bald-gcc-lto-discovery", version = "4.0.0" }
 bald-gcc-lto-policy = { path = "crates/bald-gcc-lto-policy", version = "1.0.0" }
 bald-gcc-lto-route = { path = "crates/bald-gcc-lto-route", version = "3.0.0" }
-bald-gcc-options = { path = "crates/bald-gcc-options", version = "1.0.0" }
+bald-gcc-options = { path = "crates/bald-gcc-options", version = "2.0.0" }
 bald-global-name = { path = "crates/bald-global-name", version = "3.0.0" }
 bald-gnu-default-order = { path = "crates/bald-gnu-default-order", version = "1.0.0" }
 bald-gnu-properties = { path = "crates/bald-gnu-properties", version = "31.0.0" }
@@ -1204,6 +1205,8 @@ bald-pe-incr-files = { path = "crates/bald-pe-incr-files", version = "1.0.0" }
 bald-pe-incr-guard = { path = "crates/bald-pe-incr-guard", version = "1.0.0" }
 bald-pe-incr-image = { path = "crates/bald-pe-incr-image", version = "3.0.0" }
 bald-pe-incr-live-users = { path = "crates/bald-pe-incr-live-users", version = "1.0.0" }
+bald-pe-incr-collected = { path = "crates/bald-pe-incr-collected", version = "1.0.0" }
+bald-pe-incr-live = { path = "crates/bald-pe-incr-live", version = "1.0.0" }
 bald-pe-incr-metadata = { path = "crates/bald-pe-incr-metadata", version = "1.0.0" }
 bald-pe-incr-gaps = { path = "crates/bald-pe-incr-gaps", version = "2.0.0" }
 bald-pe-incr-model = { path = "crates/bald-pe-incr-model", version = "2.0.0" }

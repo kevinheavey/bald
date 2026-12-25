@@ -51,6 +51,8 @@ def reserve (a : Arch) (lld : Bool) :=
   if !lld && [.Arm,.ArmBe].contains a then 3 else
   if !lld && [.LoongArch32,.LoongArch64].contains a then 1 else
   if lld && [.Aarch64,.Aarch64Be].contains a then 0 else
+  -- `_DYNAMIC`, which uClibc-ng reads.
+  if a == .M68k then 1 else
   reserved a
 
 def sectionRoute (dropped merged eh debug alloc : Bool) :=

@@ -230,7 +230,7 @@ private theorem headed {n : Slice Std.U8} {l t : List Nat} (h : bytes n = l ++ t
     rcases first with rfl | rfl | rfl | rfl <;> simp [LinkReserved.special,starts]
   simp [Reserved,LinkReserved.ordinary,special]
 
-private theorem marker {n r : Slice Std.U8} (ran : bald_resolve_types.start_stop_target n = ok (some r)) :
+theorem marker {n r : Slice Std.U8} (ran : bald_resolve_types.start_stop_target n = ok (some r)) :
     Reserved (bytes n) := by
   obtain ⟨o,first,ran⟩ := bound ran
   cases o with
@@ -269,13 +269,16 @@ private theorem suffixed {n r : Slice Std.U8} (ran : bald_resolve_types.start_st
 
 /-! ## One name -/
 
-/-- A static x86-64 link: no shared library is made, and none is given. -/
-structure Static {S : Type} (inst : bind.Surroundings (σ := σ) S) (rules : bind.Rules) : Prop where
+/-- An ordinary x86-64 link, whatever kind of file it makes. -/
+structure Usual (rules : bind.Rules) : Prop where
   arch : rules.reserved.arch = some .X86_64
-  shared : rules.shared = false
   relocatable : rules.relocatable = false
   /-- `--physical-image-base` makes `__phys_start_X`, which the reference does not know. -/
   physical : rules.phys_start_stop = false
+
+/-- A static x86-64 link: no shared library is made, and none is given. -/
+structure Static {S : Type} (inst : bind.Surroundings (σ := σ) S) (rules : bind.Rules) : Prop extends Usual rules where
+  shared : rules.shared = false
   alone : ∀ s at_ g o s', inst.provided s at_ g = ok (o,s') → o = none
 
 /-- What becomes of a name that nothing defines. -/
@@ -292,7 +295,7 @@ structure Kept (g g' : Global (σ := σ)) : Prop where
 
 private theorem Kept.refl (g : Global (σ := σ)) : Kept g g := ⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩
 
-private theorem Kept.trans {a b c : Global (σ := σ)} (h : Kept a b) (k : Kept b c) : Kept a c := by
+theorem Kept.trans {a b c : Global (σ := σ)} (h : Kept a b) (k : Kept b c) : Kept a c := by
   obtain ⟨⟨a1,a2,a3,a4⟩,a5⟩ := h
   obtain ⟨⟨b1,b2,b3,b4⟩,b5⟩ := k
   refine ⟨⟨b1.trans a1,b2.trans a2,b3.trans a3,b4.trans a4⟩,?_⟩
@@ -302,7 +305,7 @@ private theorem Kept.trans {a b c : Global (σ := σ)} (h : Kept a b) (k : Kept 
 
 variable {S : Type} {inst : bind.Surroundings (σ := σ) S} {rules : bind.Rules}
 
-private theorem image {s s' : S} {n : Slice Std.U8} (static_ : Static inst rules)
+theorem image {s s' : S} {n : Slice Std.U8} (usual : Usual rules)
     (ran : bind.is_image_symbol inst rules s n = ok (true,s')) :
     Reserved (bytes n) ∧ bytes n ≠ LinkReserved.ascii "_SDA_BASE_" := by
   have policy {a b c} (h : bald_elf_reserved_symbols.Policy.defines_image rules.reserved n a b c = ok true) :
@@ -310,12 +313,13 @@ private theorem image {s s' : S} {n : Slice Std.U8} (static_ : Static inst rules
     obtain ⟨d,yes,h⟩ := bound h
     cases d with
     | false => simp at h
-    | true => exact image_name static_.arch yes
+    | true => exact image_name usual.arch yes
   have text {k} {a : Array Std.U8 k} (h : core.array.equality.SliceArray.eq core.cmp.PartialEqU8 n a = ok true)
       (is : a.val.map (·.val) = LinkReserved.ascii "__etext") :
       Reserved (bytes n) ∧ bytes n ≠ LinkReserved.ascii "_SDA_BASE_" := by
     rw [(literal h).mp rfl,is]; decide
-  simp only [bind.is_image_symbol,static_.shared,static_.relocatable,Bool.false_eq_true,ite_false,bind_ok] at ran
+  obtain ⟨own,_,ran⟩ := bound ran
+  simp only [usual.relocatable,Bool.false_eq_true,ite_false] at ran
   repeat' first
     | (simp at ran; done)
     | (split at ran)
@@ -365,7 +369,7 @@ private theorem broken {α : Type} {r : Option Never} {x : α} (h : core.option.
   | none => simp at h
   | some v => exact nomatch v
 
-private theorem spelled {s s' : S} {n : Slice Std.U8} {r}
+theorem spelled {s s' : S} {n : Slice Std.U8} {r}
     (ran : bind.bounds_spelled inst rules s n = ok (some r,s')) : Reserved (bytes n) := by
   unfold bind.bounds_spelled at ran
   walk ran
@@ -374,11 +378,11 @@ private theorem spelled {s s' : S} {n : Slice Std.U8} {r}
     | (cases same ran; exact (broken (by assumption)).elim)
     | simp at ran
 
-private theorem mapped {s s' : S} {n : Slice Std.U8} (static_ : Static inst rules) :
+theorem mapped {s s' : S} {n : Slice Std.U8} (usual : Usual rules) :
     bind.bounds_load_image inst rules s n ≠ ok (true,s') := by
-  simp [bind.bounds_load_image,static_.physical]
+  simp [bind.bounds_load_image,usual.physical]
 
-private theorem sized {s s' : S} {n : Slice Std.U8}
+theorem sized {s s' : S} {n : Slice Std.U8}
     (ran : bind.measures_section inst rules s n = ok (true,s')) : Reserved (bytes n) := by
   unfold bind.measures_section at ran
   walk ran
@@ -437,7 +441,7 @@ theorem bind_exact (static_ : Static inst rules) {s s' : S} {at_ : Std.Usize} {i
   | true =>
     obtain ⟨g1,step,ran⟩ := bound ran
     cases same ran
-    obtain ⟨r,other⟩ := image static_ first_
+    obtain ⟨r,other⟩ := image static_.toUsual first_
     obtain ⟨k,d⟩ := drawn named other step
     exact made r k d
   | false =>
@@ -472,7 +476,7 @@ theorem bind_exact (static_ : Static inst rules) {s s' : S} {at_ : Std.Usize} {i
         obtain ⟨⟨b,s4⟩,fourth,ran⟩ := bound ran
         simp only [uncurry] at ran
         cases b with
-        | true => exact absurd fourth (mapped static_)
+        | true => exact absurd fourth (mapped static_.toUsual)
         | false =>
           simp only [Bool.false_eq_true,ite_false] at ran
           obtain ⟨⟨b,s5⟩,fifth,ran⟩ := bound ran

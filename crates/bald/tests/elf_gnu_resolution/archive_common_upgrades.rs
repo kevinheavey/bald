@@ -155,7 +155,8 @@ fn an_unneeded_dso_does_not_shadow_an_archive_definition() {
             cmd.arg(&main);
         }
         cmd.arg("-o").arg(&image).checked_as("as-needed link");
-        assert!(sym_addr_opt(&image, "marker").is_some());
+        // `-u` is a reference in front of the library, which then is needed.
+        assert_eq!(sym_addr_opt(&image, "marker").is_some(), !forced);
     }
 }
 

@@ -326,6 +326,13 @@ pub struct Roots<'a> {
     pub skip_backward: bool,
     pub skip_backward_from_dsos: bool,
 }
+impl<'a> Roots<'a> {
+    /// The names of `-u`, references made before all inputs. None with
+    /// `--wrap`, which can answer one with another name.
+    pub fn requested(&self) -> &'a [bald_script_name::Name] {
+        if self.wrap.is_empty() { self.forced } else { &[] }
+    }
+}
 #[derive(Clone, Copy, Default)]
 pub struct LtoObjects<'a> {
     /// Speculative LLD runtime roots, drained one at a time before codegen.

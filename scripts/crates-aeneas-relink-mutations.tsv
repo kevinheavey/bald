@@ -51,6 +51,13 @@ OverlapEnd	elf-replace-spans	src/lib.rs	a.first <= b.last && b.first <= a.last	a
 OwnTail	elf-replace-spans	src/lib.rs	self.rooms.insert(tail);	self.rooms.insert(Room { start: at, ..tail });	[some 0, some 32]	[some 0, some 0]	OwnRooms	taken
 SettleAligned	elf-replace-spans	src/lib.rs	return Some(at);	return Some(at - size);	some 272	some 264	Settled	settled
 SettleUsed	elf-replace-spans	src/lib.rs	taken.push((at, size));	taken.push((at, 0));	some true	some false	Settled	settled
+RoomMiss	elf-replace-spans	src/lib.rs	room.size >= size)	room.size > size)	some (some 64)	some none	RoomChoice	give_exact
+RoomSliver	elf-replace-spans	src/lib.rs	if tail.size >= 16 {	if tail.size > 16 {	some (some 80)	some none	RoomChoice	take_exact
+RoomBound	elf-replace-spans	src/lib.rs	.take(64)	.take(63)	some (some 4096)	some none	RoomChoice	take_exact
+RoomStart	elf-replace-spans	src/lib.rs	Room { size, start: 0 }	Room { size, start: 1 }	some (some 0)	some (some 64)	RoomChoice	take_exact
+KindAsked	elf-replace-spans	src/lib.rs	self.0.get_mut(kind)	self.0.get_mut(kind / 2)	some (some 128)	some (some 64)	RoomChoice	asked_in_turn
+KindGiven	elf-replace-spans	src/lib.rs	self.0[kind].give(room)	self.0[0].give(room)	some (some 128)	some none	RoomChoice	put_back
+SettleEmpty	elf-replace-spans	src/lib.rs	if size != 0	if size != 1	some 4096	some 272	RoomChoice	settle_exact
 OwnerWeak	elf-replace-copies	src/lib.rs	bald_elf_types::STB_WEAK => Ok(previous)	bald_elf_types::STB_WEAK => Ok(None)	some (some 3)	some none	CopyOwners	owner_exact
 OwnerStrong	elf-replace-copies	src/lib.rs	STB_GLOBAL if previous.is_none()	STB_GLOBAL if previous.is_none() || object > 0	none	some (some 4)	CopyOwners	owner_exact
 PublishMoved	elf-replace-copies	src/entry.rs	if p.shared { 0 } else { p.room }	p.room	some (30, 40, some (10, 0))	some (30, 40, some (10, 20))	CopyOwners	publish_exact
@@ -139,5 +146,8 @@ RelinkNamed	elf-replace-relink	src/lib.rs	    if bald_fast_relink_probe::changes
 PlanRoom	input-cache-patch	src/lib.rs	if old.flags & 1 == 0 {	if old.flags & 4 == 4 {	some none	some (some 3)	PlanVerdict	inspect_sound
 StayRoom	elf-replace-own	src/lib.rs	section.size - value <= pin.room	section.size <= pin.room	some true	some false	StaysPut	stays_known
 PlainEnd	elf-replace-own	src/lib.rs	address <= start.saturating_add(size)	address < start.saturating_add(size)	some true	some false	PlainPlaces	places_known
+KindZeroed	elf-replace-own	src/lib.rs	} else if zeroed {	} else if false && zeroed {	some []	some [3, 4]	PlaceKinds	kinds_exact
+KindLoaded	elf-replace-own	src/lib.rs	section.flags & (SHF_TLS | SHF_EXECINSTR) == 0	section.flags & SHF_EXECINSTR == 0	some []	some [5]	PlaceKinds	kinds_exact
+KindRelro	elf-replace-own	src/lib.rs	&[RELOCATED, PATCHED]	&[DATA, PATCHED]	[some [2, 4], some [3, 4]]	[some [3, 4], some [3, 4]]	PlaceKinds	kinds_exact
 RelinkApart	elf-replace-churn	src/lib.rs	        apart &= seen.insert(item);	        apart = seen.insert(item);	some false	some true	RelinkOrder	reordered_known
 RelinkHanded	fast-relink-cache	src/retry.rs	    if files.is_empty() {	    if files.len() < 2 {	some true	some false	RelinkCalls	relink_known

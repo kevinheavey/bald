@@ -234,6 +234,8 @@ pub struct LibrarySearch<'a> {
     target: Option<Target>,
     listings: Vec<Once<Option<FxHashSet<OsString>>>>,
     probes: Vec<AtomicUsize>,
+    /// This is another search's [`LibrarySearch::other_width`].
+    widened: bool,
 }
 
 impl<'a> LibrarySearch<'a> {
@@ -272,6 +274,7 @@ impl<'a> LibrarySearch<'a> {
             dirs,
             target: None,
             defaults: Once::new(),
+            widened: false,
         }
     }
     fn defaults(&self, context: &InputContext<'_>) -> Option<&LibrarySearch<'static>> {
@@ -464,7 +467,23 @@ impl<'a> LibrarySearch<'a> {
                 search.candidate(par, context, index, OsStr::new(file), name, &mut absent).ok()
             });
         cache::note_misses(context.cache_recorder(), &absent);
+        let found = found.or_else(|| self.other_width(context)?.find(par, context, name, static_mode).ok());
         found.ok_or_else(|| missing_library(context, name))
+    }
+
+    /// GNU ld takes an RV64 library in an RV32 link, and refuses only a
+    /// member it needs: U-Boot names libgcc in links that need nothing of it.
+    /// One of the right width goes first here, wherever it is.
+    #[cold]
+    fn other_width(&self, context: &InputContext<'_>) -> Option<LibrarySearch<'static>> {
+        let mut target = self.target.filter(|target| target.arch().is_some_and(bald_elf_types::Arch::is_riscv))?;
+        if context.lld() || self.widened {
+            return None;
+        }
+        target.0[0] ^= 3;
+        let search = LibrarySearch::from_dirs(Cow::Owned(self.dirs.to_vec())).with_target(Some(target));
+        let _ = search.defaults.set(None);
+        Some(LibrarySearch { widened: true, ..search })
     }
 
     pub fn find_native(

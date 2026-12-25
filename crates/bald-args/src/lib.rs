@@ -231,7 +231,10 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 && state.optimization.args.emulation.is_none()
                 && state.optimization.emulation_error.is_none()
             {
-                let program_default = bald_args_gnu_defaults::program_emulation(program);
+                let program_default = bald_args_gnu_defaults::program_emulation(program).or_else(|| {
+                    let driver = bfd.then(|| bald_env::get(bald_env::Var::CollectGcc)).flatten()?;
+                    bald_args_gnu_defaults::driver_emulation(&driver)
+                });
                 let name = gnu_emulation.or(program_default.as_deref());
                 if let Some(name) = name {
                     state.optimization.args.emulation_default = gnu_emulation.is_none();
@@ -705,7 +708,8 @@ fn finish_parse<'arg>(
         }
     }
     let left_shared_mode = state.common.mode.saw_shared() && !state.common.mode.shared();
-    bald_args_incremental::finish(&mut state, incremental);
+    let elf = !pe_gnu && !state.pe.lld_link && !state.macho.ld64_syntax;
+    bald_args_incremental::finish(&mut state, bald_args_incremental::Hints { elf, ..incremental });
     let FinalizedOptions { build_id, separate_debug_file, time_trace } = finalize_state(diagnostics, &mut state)?;
     state.finish_map_file();
     // GNU lang_end adds an undefined entry except for -r and implicit -shared entries.

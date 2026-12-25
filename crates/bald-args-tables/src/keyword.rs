@@ -1,11 +1,19 @@
 //! The words that GNU ld takes after `-z`, apart from most of those with a value.
 use crate::feature::Feature;
-use crate::number::number;
 use bald_args_state::{ElfLinkState, ZOptions};
+use bald_args_words::number::number;
 use bald_args_z_switches::Switch;
 
 /// Apply a word. The result says whether it is one of these.
 pub fn set(word: &str, link: &mut ElfLinkState) -> bool {
+    // GNU ld has one policy for text relocations, so these replace `--warn-textrel`.
+    if matches!(word, "text" | "notext" | "textoff") {
+        link.reports.text_relocations = None;
+    }
+    known(word, link)
+}
+
+fn known(word: &str, link: &mut ElfLinkState) -> bool {
     // LLD's word, which GNU ld ignores.
     if word == "nognustack" {
         return false;

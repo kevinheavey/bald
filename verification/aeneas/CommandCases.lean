@@ -161,6 +161,12 @@ def LineLevel := line [toStr "-O1",word] fun p => (p.macho.optimize.val,inputs p
 def LinePlugin := line [toStr "-plugin",word,word] inputs
 def LineHint := line [toStr "-plugin-opt=c",word] inputs
 
+def DashRow := line [toStr "-no-gnu-unique"] (·.link.args.gnu_unique)
+def DashNext := line [toStr "-require-defined",word,word] inputs
+
+def JoinedEntry := line [toStr "-ec"] fun p => (p.common.args.entry matches .CommandLine _,p.dynamic.args.undefined.val.length)
+def LevelMerge := line [toStr "-O0"] (·.optimization.args.merge_sections)
+
 def SettingRow := seen [toStr "--no-gnu-unique"] (·.link.args.gnu_unique)
 def SettingSet := seen [toStr "--enable-new-dtags"] (·.dynamic.args.legacy_rpath)
 def audits (p : Parser) := (p.dynamic.args.audit.val.length,p.dynamic.args.depaudit.val.length)

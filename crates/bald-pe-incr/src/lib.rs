@@ -249,14 +249,7 @@ fn once<'d, D: AsRef<[u8]>>(
         objects.push((index, object));
         state.objects[index].remove();
     }
-    // Re-placing GNU import members merged into another output loses their header, members, tail order.
-    let idata = |(_, o): &(usize, bald_coff::CoffObject<'_>)| {
-        (0..o.sections.len())
-            .any(|si| o.section_name_at(si).starts_with(b".idata$") && o.sections[si].size_of_raw_data != 0)
-    };
-    if state.merges.iter().any(|(name, _)| name == b".idata") && objects.iter().any(idata) {
-        return Err(Miss::proof("it would move GNU import members merged into another section".into(), Vec::new()));
-    }
+    bald_pe_incr_pull_source::keeps_merged_imports(&state, &objects)?;
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
     // Say so before pulling members for a selection the patch must work out again.
     if bald_pe_incr_selection_order::stale(par, &state, &objects, source.cache, selection_proven, needs_guid_order) {
@@ -268,17 +261,10 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     let ordered_users = bald_pe_incr_ordered::affected(par, &mut state, &objects)?;
     if !ordered_users.is_empty() {
-        let mut miss = Miss::from("ordered contributors need their current sources");
-        miss.replay = Some(
-            ordered_users
-                .into_iter()
-                .map(|oi| {
-                    bald_pe_incr_live_users::source::Input::recorded(&state, oi)
-                        .ok_or("ordered contributor has no recorded source")
-                })
-                .collect::<Result<_, _>>()?,
-        );
-        return Err(miss);
+        let source = |oi| bald_pe_incr_live_users::source::Input::recorded(&state, oi);
+        let sources: Option<_> = ordered_users.into_iter().map(source).collect();
+        let replay = Some(sources.ok_or("ordered contributor has no recorded source")?);
+        return Err(Miss { replay, ..Miss::from("ordered contributors need their current sources") });
     }
     let cold: Vec<String> = objects
         .iter()
@@ -366,7 +352,7 @@ fn once<'d, D: AsRef<[u8]>>(
         .map_err(|reason| Miss::proof(reason, cold.clone()))?;
     state.vacated = pull::vacated(&state, &objects, &given_up);
     bald_pe_incr_adopt::adopt(&mut state, &objects, free);
-    let definers = pull::definers(&objects, &given_up);
+    let definers = bald_pe_incr_adopt::definers(&objects, &given_up);
     for (key, pin) in given_up {
         let Some(&index) = definers.get(&key) else {
             // Native archive extraction ran first. Generated aliases whose
@@ -388,6 +374,15 @@ fn once<'d, D: AsRef<[u8]>>(
             detail.pinned.push(pin.clone());
             state.moved.insert(key, pin);
         }
+    }
+    // Archive selection saw the objects whole, as a full link's does.
+    let needed = bald_pe_incr_live::reduce(par, &mut state, &mut objects, source.gnu_ld)
+        .map_err(|reason| Miss::proof(reason, cold.clone()))?;
+    if !needed.is_empty() {
+        return Err(Miss {
+            replay: Some(needed),
+            ..Miss::from("the patch needs definitions that section GC left out")
+        });
     }
     // A current, proven selection orders the new objects as a full link does, and
     // the GUID is hashed in that order (`guid::hashed`): a retry may have one.
@@ -444,10 +439,7 @@ fn once<'d, D: AsRef<[u8]>>(
         retiring,
     };
     finish(par, state, objects, tables, image, source.append_import_dlls, pdb, phase)
-        .map(|mut patched| {
-            patched.extra_inputs = inputs.take_notes();
-            patched
-        })
+        .map(|patched| Patched { extra_inputs: inputs.take_notes(), ..patched })
         .map_err(|mut miss| {
             if miss.cold.is_empty() {
                 miss.cold = cold;

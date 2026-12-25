@@ -39,7 +39,7 @@ structure Described (l : Layout) (a : Addresses) : Prop where
 variable {l : Layout} {a : Addresses}
 
 theorem same_step (h : Described l a) (s : Segment) : a.step (segment s) = step l s := by
-  simp only [Addresses.step,step,h.page,segment,h.gnu,true_and]
+  simp only [Addresses.step,step,h.page,segment,h.gnu,h.static.fixed.1,true_and]
 
 theorem same_start (h : Described l a) (s : Segment) :
     a.start (segment s) = if s.filesz.val ≠ 0 then s.offset.val else hollow l.segments.val s l.load_align.val (step l s) := by

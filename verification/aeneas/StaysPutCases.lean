@@ -18,4 +18,16 @@ def PlainEnd : Option Bool :=
   | .ok b => some b
   | _ => none
 
+/-- The kinds for a section with these flags, one named `.data.rel.ro` or one that only starts so far. -/
+private def asked (kind : Std.U32) (flags : Std.U64) (zeroed : Bool) (size : Std.Usize) : Option (List Nat) :=
+  let c : bald_elf_replace_elf.Section := ⟨0#u32,kind,flags,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
+  let whole : List Std.U8 := [46#u8,100#u8,97#u8,116#u8,97#u8,46#u8,114#u8,101#u8,108#u8,46#u8,114#u8,111#u8]
+  match (kinds c (.from (whole.take size.val) (by simp [whole]; scalar_tac)) zeroed).match with
+  | .ok r => some (r.val.map (·.val))
+  | _ => none
+
+def KindZeroed := asked 1#u32 3#u64 true 5#usize
+def KindLoaded := asked 8#u32 1027#u64 true 5#usize
+def KindRelro := [asked 1#u32 3#u64 false 12#usize,asked 1#u32 3#u64 false 5#usize]
+
 end StaysPutCases

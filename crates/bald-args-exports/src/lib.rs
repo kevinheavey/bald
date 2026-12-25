@@ -51,6 +51,12 @@ pub struct Reports {
     pub debug_names: Option<bool>,
     pub hide_skipped_libraries: bool,
     pub no_cross_reference: bool,
+    pub text_relocations: Option<bool>,
+    pub backward_references: Option<bool>,
+    pub mangled_names: bool,
+    /// Options that Bald only mentions.
+    pub traditional_format: bool,
+    pub section_align: bool,
 }
 
 /// Add names that are not in a file to the list, as GNU ld reads them.

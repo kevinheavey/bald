@@ -162,7 +162,7 @@ private theorem kinds (h : Program) (mem : h ∈ a.loads) : h.segment.kind = 1 :
   rfl
 
 /-- Later sections of the image have higher addresses. -/
-private theorem apart (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {i j : Nat} {o p : Out}
+theorem apart (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {i j : Nat} {o p : Out}
     (lt : i < j) (x : image[i]? = some o) (y : image[j]? = some p) : fin o ≤ p.addr.val := by
   have pairs := laid.apart.sublist is.1
   obtain ⟨hi,rfl⟩ := List.getElem?_eq_some_iff.mp x
@@ -307,11 +307,13 @@ def Plain (p : Part) : Prop := partPermissions p = 6 ∧ 0 < p.size ∧ isTls p.
 
 /-- How `prepare_globals` takes the end of the data and the start of the zero-filled data, without a script. -/
 inductive Split (e : bald_layout_linker_names.ImageEdges) (image : List Out) (relro : Nat × Nat) (j : Job) : Prop
-  /-- `.bss`, or the end of the data if there is none. -/
+  /-- The zero-filled data starts at `.bss`. Without one, or with an empty one, its start lies between the data and the
+  zero-filled sections with other names, and the image can end a bit behind the data. -/
   | data {k o} : Stocked image relro → LastData image relro k → image[k]? = some o → e.file_backed_end.val = fin o →
-      (e.bss_start = e.file_backed_end ∨ ∃ (k : Nat) (o : Out), image[k]? = some o ∧ zero o ∧
-        (∀ (n : Nat) p, n < k → image[n]? = some p → ¬zero p) ∧ e.bss_start = o.addr) →
-      (∃ o, image.getLast? = some o ∧ e.end.val = (fin o + 7) / 8 * 8) → Split e image relro j
+      ((∃ (k : Nat) (o : Out), image[k]? = some o ∧ zero o ∧
+        (∀ (n : Nat) p, n < k → image[n]? = some p → ¬zero p) ∧ e.bss_start = o.addr) ∨
+        (∀ p ∈ image, zero p → e.bss_start.val ≤ p.addr.val) ∧ fin o ≤ e.bss_start.val ∧ e.bss_start.val ≤ up (fin o)) →
+      (∃ o m, image.getLast? = some o ∧ fin o ≤ m ∧ m ≤ up (fin o) ∧ e.end.val = (m + 7) / 8 * 8) → Split e image relro j
   /-- Only zero-filled data. The end of the data lies somewhere before it. -/
   | zeros {k o} : (∀ p ∈ j.parts, Plain p → p.zeroFill = true) → image[k]? = some o → zero o →
       (∀ (n : Nat) p, n < k → image[n]? = some p → ¬zero p) → e.bss_start = o.addr → e.file_backed_end.val ≤ o.addr.val →
@@ -348,13 +350,30 @@ theorem edges (laid : LoadStage.Laid before after a start) (is : Image after ima
     omega
   cases split_ with
   | @data k' d stocked ends' y eq' bss_ rounded =>
-    obtain ⟨last,at_,round⟩ := rounded
+    obtain ⟨last,m,at_,lo,hi,round⟩ := rounded
     have whole := data laid is u stocked sits ends' y
-    refine ⟨code,⟨eq' ▸ whole,page at_ _ (eq' ▸ below at_ y)⟩,?_,final at_ round,header⟩
-    rcases bss_ with same|⟨n,b,z,nobits,least,eq₂⟩
-    · rw [same]; exact ⟨eq' ▸ whole,page at_ _ (eq' ▸ below at_ y)⟩
-    · rw [eq₂]
-      exact ⟨bss laid is u sits z nobits least,page at_ _ (le_trans (Nat.le_add_right ..) (below at_ z))⟩
+    have most := below at_ y
+    refine ⟨code,⟨eq' ▸ whole,page at_ _ (eq' ▸ most)⟩,?_,?_,header⟩
+    · rcases bss_ with ⟨n,b,z,nobits,least,eq₂⟩|⟨none_,low,high⟩
+      · rw [eq₂]
+        exact ⟨bss laid is u sits z nobits least,page at_ _ (le_trans (Nat.le_add_right ..) (below at_ z))⟩
+      · refine ⟨fun p mp plain => ?_,?_⟩
+        · obtain ⟨o,mo,one,two,kind,floor,top_⟩ := sits p mp plain
+          have size : 0 < o.size.val := by have := plain.2.1; unfold fin at top_; omega
+          have := whole p mp plain
+          split
+          · rename_i z
+            exact le_trans (none_ o (is.2 o mo one two size) (kind.mpr z)) floor
+          · rename_i z
+            rw [ite_eq_right z] at this
+            exact le_trans this low
+        · rw [memory laid is u tight at_]
+          refine le_trans (le_trans high ?_) (Nat.le_add_right ..)
+          unfold up
+          omega
+    · rw [memory laid is u tight at_,round]
+      unfold up at hi ⊢
+      omega
   | @zeros k' b all_ y nobits least eq₂ low rounded =>
     obtain ⟨last,at_,round⟩ := rounded
     have whole := bss laid is u sits y nobits least
@@ -455,6 +474,159 @@ theorem data_taken {T : Type} (inst : core.ops.function.Fn T (Seen σ) Bool) (f 
     by_contra no
     exact this (not_or.mp no)
 
+/-! ## The ordinary route of `prepare_globals` -/
+
+private theorem least_up {a n m : Nat} (pos : 0 < a) (dvd : a ∣ m) (le : n ≤ m) : RunPacking.up a n ≤ m := by
+  obtain ⟨-,even,lt⟩ := RunPacking.up_spec pos n
+  obtain ⟨t,rfl⟩ := dvd
+  obtain ⟨s,is⟩ := Nat.dvd_of_mod_eq_zero even
+  rw [is] at lt ⊢
+  by_contra no
+  have : t + 1 ≤ s := by
+    by_contra h
+    exact no (Nat.mul_le_mul_left a (by omega))
+  have := Nat.mul_le_mul_left a this
+  rw [Nat.mul_add,Nat.mul_one] at this
+  omega
+
+private theorem raised {x a s : Nat} {k : Nat} (two : a = 2^k) (small : k ≤ 12) (is : s = RunPacking.up a x) : x ≤ s ∧ s ≤ up x := by
+  have pos : 0 < a := by rw [two]; exact Nat.one_le_two_pow
+  rw [is]
+  refine ⟨(RunPacking.up_spec pos x).1,least_up pos ?_ (up_spec _).1⟩
+  refine Nat.dvd_trans (show a ∣ 4096 from ?_) (Nat.dvd_of_mod_eq_zero (by unfold up; omega))
+  rw [two]
+  exact Nat.pow_dvd_pow 2 small
+
+/-- The `.bss` of an image whose initialized data ends at `d`. If it has bytes, it is the first zero-filled section. If it is
+empty, there is none. Not covered: a `.bss` with contents in the file, and an empty one before other zero-filled sections. -/
+def Described (image : List Out) (d : Nat) : Option (Seen σ) → Prop
+  | none => True
+  | some b => (b.size ≠ 0#u64 ∧ ∃ (k : Nat) (o : Out), image[k]? = some o ∧ zero o ∧
+      (∀ (n : Nat) p, n < k → image[n]? = some p → ¬zero p) ∧ b.addr = o.addr) ∨
+    b.size = 0#u64 ∧ (∀ o ∈ image, ¬zero o) ∧
+      -- It has no address, or one that the layout gave it.
+      ((b.addr = 0#u64 ∧ ∃ k ≤ 12, max b.align.val 1 = 2^k) ∨ (b.addr ≠ 0#u64 ∧ d ≤ b.addr.val ∧ b.addr.val ≤ up d))
+
+/-- **`stocked` gives the edges** that `edges` asks for, up to the rounding of `_end`. -/
+theorem stocked_split (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image)
+    {l : ImageEnds.Image σ} (same : List.Forall₂ Alike l.val image) {relro : Std.U64 × Std.U64}
+    (stocked : Stocked image (relro.1.val,relro.2.val)) (some_ : ∃ o ∈ image, code o) {j : Job}
+    (writes : ∀ (k : Nat) o, LastData image (relro.1.val,relro.2.val) k → image[k]? = some o → o.flags &&& 1#u64 ≠ 0#u64)
+    {b : Option (Seen σ)} (described : ∀ (k : Nat) o, LastData image (relro.1.val,relro.2.val) k → image[k]? = some o →
+      Described image (fin o) b) :
+    ∃ x, bald_layout_symbol_range.edges.stocked l b relro = ok (some x) ∧ ∀ e : bald_layout_linker_names.ImageEdges,
+      e.exec_end = x.code → e.file_backed_end = x.data → e.bss_start = x.bss → e.end.val = (x.image.val + 7) / 8 * 8 →
+        (∃ k o, LastCode image k ∧ image[k]? = some o ∧ e.exec_end.val = fin o) ∧ Split e image (relro.1.val,relro.2.val) j := by
+  obtain ⟨there,back⟩ := across same
+  have get {n : Std.Usize} {o : Out} (f : image[n.val]? = some o) : ∃ x, Slice.index_usize l n = ok x ∧ Alike x o := by
+    obtain ⟨x,at',a⟩ := back _ o f
+    exact ⟨x,by simp [Slice.index_usize,at'],a⟩
+  have room {o : Out} (mem : o ∈ image) : fin o < 2^47 := by
+    have p := u.alive o mem
+    exact (laid.aligned o (is.1.subset mem) p.1 p.2.1).2
+  have sum {x : Seen σ} {o : Out} (a : Alike x o) (mem : o ∈ image) :
+      ∃ v, x.addr + x.size = ok v ∧ Std.U64.wrapping_add x.addr x.size = v ∧ v.val = fin o := by
+    have := room mem
+    obtain ⟨v,p,q,e⟩ := Straight.plus64 x.addr x.size (by rw [a.addr,a.size,Std.U64.max_eq]; unfold fin at this; omega)
+    exact ⟨v,p,q,by rw [e,a.addr,a.size]; rfl⟩
+  obtain ⟨k,d,run,ends,at_⟩ := data_taken
+    bald_layout_symbol_range.edges.stocked.closure.Insts.CoreOpsFunctionFnTupleShared3OutputSectionBool () same relro u stocked
+    (fun _ _ => rfl)
+  obtain ⟨c,q,run₂,ends₂,at₂⟩ := code_taken same some_
+  have md := List.mem_of_getElem? at_
+  have lt := (List.getElem?_eq_some_iff.mp at_).1
+  -- The last section.
+  obtain ⟨z,last_⟩ : ∃ z, image.getLast? = some z := by
+    rw [List.getLast?_eq_getElem?]
+    exact ⟨_,List.getElem?_eq_getElem (by omega)⟩
+  have mz := List.mem_of_getLast? last_
+  have at₃ := last_
+  rw [List.getLast?_eq_getElem?] at at₃
+  have len : (Slice.len l).val = image.length := by simpa using same.length_eq
+  obtain ⟨n,sub,wrap,nv⟩ := Straight.minusSize (Slice.len l) 1#usize (by rw [len]; show 1 ≤ _; omega)
+  have nv : n.val = image.length - 1 := by rw [nv,len]; rfl
+  obtain ⟨x,gx,ax⟩ := get at_
+  obtain ⟨y,gy,ay⟩ := get at₂
+  obtain ⟨w,gw,aw⟩ := get (n := n) (by rw [nv]; exact at₃)
+  obtain ⟨vd,d₁,d₂,dv⟩ := sum ax md
+  obtain ⟨vc,c₁,c₂,cv⟩ := sum ay (List.mem_of_getElem? at₂)
+  obtain ⟨vz,z₁,z₂,zv⟩ := sum aw mz
+  have big := room md
+  have most : fin d ≤ fin z := by
+    rcases Nat.lt_or_ge k.val (image.length - 1) with p|p
+    · have := apart laid is u p at_ at₃
+      unfold fin at *; omega
+    · obtain e : k.val = image.length - 1 := by omega
+      rw [e,at₃] at at_; cases at_; exact le_rfl
+  -- The data ends behind RELRO.
+  have behind : relro.2.val ≤ fin d := by
+    obtain ⟨⟨o,f,nz,np⟩,later⟩ := ends
+    cases at_.symm.trans f
+    obtain ⟨m,t,f',dz,past⟩ := stocked
+    rcases Nat.lt_trichotomy m k.val with p|rfl|p
+    · have := apart laid is u p f' at_
+      unfold fin at *; dsimp only at past; omega
+    · rw [f'] at at_; cases at_; exact le_of_lt past
+    · rcases later m t p f' with h|h
+      · exact absurd h dz
+      · unfold protected_ at h; dsimp only at h past; omega
+  have own : x.flags &&& 1#u64 ≠ 0#u64 := by rw [ax.flags]; exact writes _ _ ends at_
+  -- Zero-filled sections come last.
+  have ahead {p : Out} (mem : p ∈ image) (kind : zero p) : fin d ≤ p.addr.val := by
+    obtain ⟨m,f⟩ := List.mem_iff_getElem?.mp mem
+    obtain ⟨⟨o,f',nz,-⟩,-⟩ := ends
+    cases at_.symm.trans f'
+    rcases Nat.lt_trichotomy k.val m with h|h|h
+    · exact apart laid is u h at_ f
+    · rw [← h,at_] at f; cases f; exact absurd kind nz
+    · exact absurd (u.zeros m k.val _ _ h f at_ kind) nz
+  -- Without zero-filled sections the data ends the image.
+  have whole (none_ : ∀ o ∈ image, ¬zero o) : fin z = fin d := by
+    rcases Nat.lt_or_ge k.val (image.length - 1) with p|p
+    · rcases ends.2 _ z p at₃ with h|h
+      · exact absurd h (none_ z mz)
+      · have := apart laid is u p at_ at₃
+        unfold protected_ at h; unfold fin at *; dsimp only at h; omega
+    · obtain e : k.val = image.length - 1 := by omega
+      rw [e,at₃] at at_; cases at_; rfl
+  have self := (up_spec (fin z)).1
+  have self' := (up_spec (fin d)).1
+  have shape := described _ _ ends at_
+  have clear : relro.2.val ≤ vd.val := by rw [dv]; exact behind
+  have small : ∀ s, b = some s → s.size = 0#u64 → s.addr = 0#u64 → ∃ k, max s.align.val 1 = 2^k ∧ k < 64 ∧
+      vd.val + 2^k < 2^64 := by
+    rintro s rfl size none_
+    rcases shape with ⟨h,-⟩|⟨-,-,⟨-,p,le,two⟩|⟨h,-⟩⟩
+    · exact absurd size h
+    · have : 2^p ≤ 2^12 := Nat.pow_le_pow_right (by decide) le
+      exact ⟨p,two,by omega,by rw [dv]; omega⟩
+    · exact absurd none_ h
+  obtain ⟨s,t,run₃,start_,stop_⟩ := ImageEnds.stocked_exact b run run₂ ⟨gx,own,d₁,d₂⟩ ⟨gy,c₁,c₂⟩ ⟨n,sub,wrap,gw,z₁,z₂⟩ clear small
+  suffices goal : ((∃ (k : Nat) (o : Out), image[k]? = some o ∧ zero o ∧
+        (∀ (n : Nat) p, n < k → image[n]? = some p → ¬zero p) ∧ s = o.addr) ∨
+        (∀ p ∈ image, zero p → s.val ≤ p.addr.val) ∧ fin d ≤ s.val ∧ s.val ≤ up (fin d)) ∧ fin z ≤ t.val ∧ t.val ≤ up (fin z) by
+    obtain ⟨bss_,lo,hi⟩ := goal
+    refine ⟨_,run₃,fun e one two three four => ⟨⟨c.val,q,ends₂,at₂,by rw [one]; exact cv⟩,?_⟩⟩
+    exact .data stocked ends at_ (by rw [two]; exact dv) (by rw [three]; exact bss_) ⟨z,t.val,last_,lo,hi,four⟩
+  cases b with
+  | none =>
+    obtain rfl : s = vd := start_
+    obtain rfl : t = vz := stop_.resolve_right (by rintro ⟨_,h,-⟩; cases h)
+    exact ⟨.inr ⟨fun p mem kind => by rw [dv]; exact ahead mem kind,by rw [dv],by rw [dv]; exact self'⟩,by rw [zv],by rw [zv]; exact self⟩
+  | some b =>
+    rcases shape with ⟨size,m,o,f,nobits,least,here⟩|⟨size,none_,place⟩
+    · obtain rfl : s = b.addr := start_.1 (.inl size)
+      obtain rfl : t = vz := stop_.resolve_right (by rintro ⟨_,h,h',-⟩; cases h; exact size h')
+      exact ⟨.inl ⟨m,o,f,nobits,least,here⟩,by rw [zv],by rw [zv]; exact self⟩
+    · have bounds : fin d ≤ s.val ∧ s.val ≤ up (fin d) := by
+        rcases place with ⟨zero_,p,le,two⟩|⟨given,low,high⟩
+        · exact raised two le (by rw [← dv]; exact start_.2 size zero_)
+        · rw [start_.1 (.inr given)]; exact ⟨low,high⟩
+      refine ⟨.inr ⟨fun p mem kind => absurd kind (none_ p mem),bounds⟩,?_⟩
+      rcases stop_ with rfl|⟨-,-,-,rfl⟩
+      · exact ⟨by rw [zv],by rw [zv]; exact self⟩
+      · rw [whole none_]; exact bounds
+
 #print axioms tight
 #print axioms memory
 #print axioms text
@@ -463,4 +635,5 @@ theorem data_taken {T : Type} (inst : core.ops.function.Fn T (Seen σ) Bool) (f 
 #print axioms edges
 #print axioms code_taken
 #print axioms data_taken
+#print axioms stocked_split
 end EdgeStage

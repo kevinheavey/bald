@@ -416,6 +416,7 @@ pub fn plan<'a>(
     bald_wasm_replace_check::own_table(opts, image.limits.is_some() || resolver.new_table.is_empty())?;
     let code = |f: fn(&Object) -> bool| placings.iter().any(|p| p.want.0.contains(&true) && f(&p.object));
     let uses = (code(|o| o.code_ref_funcs), code(|o| !o.tables.is_empty()));
+    bald_wasm_replace_check::one_table(image.elements.is_none() && (uses.1 || !prefix.2.is_empty()), &state.objects)?;
     bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, uses, &wrappers, &mut writes)?;
     let mut state = updated(state, replaced, &placings, inputs, customs, &resolver);
     (state.memory, state.witnesses) = (memory, Some(witnesses));

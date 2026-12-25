@@ -123,6 +123,7 @@ pub fn exception_directory(
     file: &mut [u8],
     objects: &[CoffObject<'_>],
     prepared: &Prepared<'_>,
+    mingw: bool,
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<[u64; 2]> {
     let record_size = if prepared.arm64 { 8usize } else { 12usize };
@@ -178,9 +179,7 @@ pub fn exception_directory(
     }
     // GNU strip and objcopy take the whole section for the table: repeat the
     // last record over the reserve, so that it stays sorted.
-    if prepared.gnu_ld
-        && let Some(&(start, len)) = prepared.reserves.get(index.index()).filter(|reserve| reserve.1 != 0)
-    {
+    if mingw && let Some(&(start, len)) = prepared.reserves.get(index.index()).filter(|reserve| reserve.1 != 0) {
         let at = base + usize::try_from(start).map_err(|e| int_context(e, "PE .pdata size exceeds usize"))?;
         let len = usize::try_from(len).map_err(|e| int_context(e, "PE .pdata size exceeds usize"))?;
         let (table, reserve) = file.split_at_mut(at);

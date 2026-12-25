@@ -354,3 +354,71 @@ fn version_definition_orders_match_gnu_ld() {
         }
     }
 }
+
+/// A wrapper that keeps its own `foo` to itself reaches the library's with `.symver requested, foo@V1`. Bald took that
+/// for the wrapper's `foo` in GNU mode where the version is the library's default, so that the wrapper called itself
+/// forever. An executable's `foo` that other modules see still stands in for it: at link time in GNU ld, and in LLD's
+/// output when the loader looks `foo@V1` up.
+#[test]
+fn a_private_definition_does_not_take_a_versioned_reference_from_its_library() {
+    skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    let real = definition(&mut t, "real.s", "globl", "@@V1", 42);
+    let node = t.write("versions.map", "V1 {};\n");
+    let built = linked(&t, &[&real], &["-shared", "-soname", "libreal.so", "--version-script", node.to_str().unwrap()]);
+    let provider = t.path("libreal.so");
+    std::fs::rename(built, &provider).unwrap();
+    let local = t.write("local.map", "{ global: _star*; prob*; local: *; };\n");
+    let named = t.write("named.map", "W1 { global: *; local: f*; };\n");
+    let (local, named) = (local.to_str().unwrap(), named.to_str().unwrap());
+    let plain = |t: &mut TestDir, name: &str, visibility: &str| {
+        t.object(name, &format!(".text\n.globl foo\n{visibility}\n.type foo,@function\nfoo: mov $7,%eax; ret\n"))
+    };
+    let public = plain(&mut t, "public.s", "");
+    let protected = plain(&mut t, "protected.s", ".protected foo");
+    let hidden = plain(&mut t, "hidden.s", ".hidden foo");
+    let archive = t.path("libwrap.a");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&public).checked_output();
+    let start = entry(&mut t, true);
+    let plain_use = t.object("plain-use.s", ".data\n.quad foo\n");
+    let probe = t.object("probe.s", ".text\n.globl probe\nprobe: jmp requested@PLT\n.symver requested,foo@V1\n");
+    let loader =
+        ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-rpath", provider.parent().unwrap().to_str().unwrap()];
+    for (own, flags, expected) in [
+        (&public, &[][..], 7),
+        (&public, &["--version-script", local], 42),
+        (&public, &["--version-script", named], 42),
+        // Exported, so the loader takes it for `foo@V1`.
+        (&protected, &[], 7),
+        (&protected, &["--version-script", local], 42),
+        (&hidden, &[], 42),
+        (&archive, &["--exclude-libs", "ALL"], 42),
+        (&archive, &["--exclude-libs", "libwrap.a"], 42),
+        (&archive, &["--version-script", local], 42),
+    ] {
+        for (lld, linker) in [(false, bald_bfd_executable()), (true, bald_as(provider.parent().unwrap(), "ld.lld"))] {
+            let mut inputs = vec![start.as_path()];
+            // Loads the archive's member.
+            inputs.extend((own == &archive).then_some(plain_use.as_path()));
+            inputs.extend([own.as_path(), provider.as_path()]);
+            let mut arguments = loader.to_vec();
+            arguments.extend(["-pie", "-z", "notext"]);
+            arguments.extend(flags);
+            let (exe, result) = link_with(&t, &linker, &inputs, &arguments);
+            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            assert_eq!(run(&exe).status.code(), Some(expected), "{own:?} {flags:?} lld={lld}");
+            let imported = readelf_stdout(&["-rW"], &exe).contains("foo@V1");
+            assert_eq!(imported, lld || own != &public || !flags.is_empty(), "{own:?} {flags:?} lld={lld}");
+            // The same in a library, where even an exported `foo` has no such version.
+            inputs[0] = &probe;
+            let (library, result) = link_with(&t, &linker, &inputs, &[&["-shared", "-z", "notext"], flags].concat());
+            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            let relocations = readelf_stdout(&["-rW"], &library);
+            assert!(relocations.contains("foo@V1"), "{own:?} {flags:?} lld={lld}\n{relocations}");
+        }
+    }
+    // GNU ld also takes an archive's name without `.a`.
+    let inputs = [start.as_path(), &plain_use, &archive, &provider];
+    let exe = linked(&t, &inputs, &[&loader[..], &["-pie", "-z", "notext", "--exclude-libs", "libwrap"]].concat());
+    assert_eq!(run(&exe).status.code(), Some(42));
+}

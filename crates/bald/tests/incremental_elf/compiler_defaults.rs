@@ -125,3 +125,57 @@ fn an_edit_of_a_library_with_compressed_debug_information_keeps_the_program() {
         }
     }
 }
+
+/// GCC tells the linker of its `-O`. With debug information such a build is edited too (CMake's RelWithDebInfo).
+#[test]
+fn optimized_gcc_builds_with_debug_information_are_patched() {
+    for level in ["-O2", "-Os", "-O3", "-Ofast"] {
+        patches("gcc", &["-g", level]);
+    }
+}
+
+/// What a GCC driver's optimized link of an output writes first, and what it writes from then on.
+#[test]
+fn optimized_gcc_links_leave_room_only_where_a_relink_uses_it() {
+    if !tool_runs("gcc") {
+        eprintln!("skipping: no GCC");
+        return;
+    }
+    let t = TestDir::new();
+    let compile = |name: &str, flags: &[&str]| {
+        let source = t.write("one.c", "int main(void) { return 0; }\n");
+        let mut command = Command::new("gcc");
+        output_ok(command.current_dir(t.dir.path()).args(["-O2", "-c", "-o", name]).args(flags).arg(source), "compile");
+    };
+    compile("debug.o", &["-g"]);
+    compile("plain.o", &[]);
+    let read = |name: &str| std::fs::read(t.path(name)).unwrap();
+    // The first link, and one without a cache, are what `--no-incremental` writes.
+    link(&t, "gcc", "small", &["-O2", "-g", "debug.o", "-Wl,--no-incremental"]);
+    link(&t, "gcc", "fresh", &["-O2", "-g", "debug.o"]);
+    link(&t, "gcc", "app", &["-O2", "-g", "debug.o"]);
+    assert!(read("app") == read("small") && read("fresh") == read("small"));
+    // Nor does a static one get the table of unwind records that a patch needs, which GCC does not ask for.
+    link(&t, "gcc", "static-small", &["-O2", "-g", "-static", "debug.o", "-Wl,--no-incremental"]);
+    link(&t, "gcc", "static", &["-O2", "-g", "-static", "debug.o"]);
+    assert!(read("static") == read("static-small"));
+    let relinked = |name: &str, args: &[&str]| {
+        let small = format!("{name}-small");
+        link(&t, "gcc", &small, &[args, &["-Wl,--no-incremental"]].concat());
+        for _ in 0..2 {
+            link(&t, "gcc", name, args);
+        }
+        read(name).len() > read(&small).len()
+    };
+    assert!(relinked("debug", &["-O2", "-g", "debug.o"]));
+    // The objects decide, not a `-g` that only the link has.
+    assert!(relinked("objects", &["-O2", "debug.o"]));
+    assert!(!relinked("none", &["-O2", "-g", "plain.o"]));
+    assert!(!relinked("stripped", &["-O2", "-g", "-s", "debug.o"]));
+    assert!(!relinked("linker", &["-O2", "-g", "-Wl,-O1", "debug.o"]));
+    // Neither `-flto` given to the link nor code for it in an object, which GCC compiles all the same.
+    compile("fat.o", &["-g", "-flto", "-ffat-lto-objects"]);
+    assert!(!relinked("lto", &["-O2", "-g", "-flto", "-fno-use-linker-plugin", "debug.o"]));
+    // `collect2` runs the linker twice here, so even the first build is the output's second link.
+    assert!(!relinked("fat", &["-O2", "-g", "-fno-use-linker-plugin", "fat.o"]));
+}

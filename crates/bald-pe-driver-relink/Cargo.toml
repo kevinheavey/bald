@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-input-cache-format.workspace = true
+bald-output-side.workspace = true
 bald-par.workspace = true
 bald-input-generation-note.workspace = true
 bald-elf-replace-spaced.workspace = true

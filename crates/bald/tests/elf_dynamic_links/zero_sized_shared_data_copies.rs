@@ -64,3 +64,37 @@ fn zero_sized_shared_data_gets_an_empty_bss_definition() {
         assert!(!t.readelf("-rW").contains("COPY"), "{target}");
     }
 }
+
+/// The program and the library then share an empty place in the program, so neither sees the library's
+/// value. GNU ld 2.42 is silent. A pointer in writable data needs no copy and no warning.
+#[test]
+fn gnu_mode_warns_once_that_a_variable_without_a_size_is_not_copied() {
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
+    let ld = t.bald("ld.bfd");
+    let target = "x86_64-linux-gnu";
+    let library = t.obj_for(
+        "lib",
+        target,
+        &[],
+        ".data\n.globl bare, sized\n.type bare,@object\nbare: .quad 8\n\
+         .type sized,@object\n.size sized,8\nsized: .quad 9\n",
+    );
+    t.link_to_ok(&ld, "libl.so", &["-m", "elf_x86_64", "-shared", &library], false);
+    for (name, body, warnings) in [
+        ("twice", "mov bare(%rip), %rax\nlea bare(%rip), %rax", 1),
+        ("sized", "mov sized(%rip), %rax", 0),
+        ("pointer", ".data\n.quad bare", 0),
+        ("got", "mov bare@GOTPCREL(%rip), %rax", 0),
+    ] {
+        let main = t.obj_for(name, target, &[], &format!(".text\n.globl _start\n_start: {body}\n"));
+        let out =
+            uncached_in(&ld, t.path("")).args(["-m", "elf_x86_64", &main, "libl.so", "-o", name]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{name}: {stderr}");
+        assert_eq!(
+            stderr.matches("`bare' has no size in libl.so, so its value is not copied").count(),
+            warnings,
+            "{name}: {stderr}"
+        );
+    }
+}

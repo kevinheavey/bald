@@ -91,7 +91,7 @@ fn main() {
                 let mut schedule = RegularSchedule::default();
                 forced::requested_demands(&args, ds, &res, order, (&mut state, &mut schedule));
                 forced::archive_demands(ds, &res, order, &mut state);
-                assert!(schedule.events.iter().all(|e| matches!(e, (0, RegularEvent::Demand(b"x", false)))));
+                assert!(schedule.events.is_empty());
                 let d = state.unresolved.get(root);
                 let (a, b) = (d.is_some_and(|d| d.archive), d.is_some_and(|d| d.regular));
                 let err = required::check(&names, &res, bit(6), |name| bit(7) && lib.defs.contains_key(name), &diag)
@@ -106,7 +106,7 @@ fn main() {
                     })
                     .collect::<String>();
                 let found: Vec<_> = schedule.definitions.iter().map(|e| e.0.0).collect();
-                println!("{} {} {} {found:?} {missing}", u8::from(a), u8::from(b), schedule.events.len());
+                println!("{} {} {found:?} {missing}", u8::from(a), u8::from(b));
             }
         }
         lib.archive_mode = None;

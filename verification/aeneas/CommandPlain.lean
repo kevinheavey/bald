@@ -211,7 +211,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     exact ih e (plain_based (note h n) made)
   | level l _ ih => intro s t e h; rw [read_level l] at e; exact ih e h
   | plugin _ ih => intro s t e h; rw [read_plugin] at e; exact ih e (note h _)
-  | hint _ ih => intro s t e h; rw [read_hint] at e; exact ih e (note h _)
+  | hint _ _ ih => intro s t e h; rw [read_hint] at e; exact ih e (note h _)
 
 theorem start_plain : Plain defaults := fun _ => rfl
 

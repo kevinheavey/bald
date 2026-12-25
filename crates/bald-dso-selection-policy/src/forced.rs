@@ -148,7 +148,7 @@ pub fn requested_demands<'link>(
                     let position = order.file_position(definition.file).unwrap_or(0);
                     schedule.definitions.push(std::cmp::Reverse((position, id)));
                 }
-                schedule.events.push((0, bald_layout_dyn_demand::RegularEvent::Demand(global.name(), false)));
+                state.demand(global.name()).regular = true;
             }
         } else if resolution.lookup(name).is_none_or(|global| {
             matches!(global.def, bald_resolve_types::Definition::Dynamic { source, .. } if source.dso().is_some())

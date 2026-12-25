@@ -310,6 +310,42 @@ fn an_unchanged_gcc_lto_relink_reuses_the_output_and_an_edit_links_in_full() {
     }
 }
 
+/// GCC's compilers print their warnings themselves, so a relink that runs none prints them again.
+#[test]
+fn an_unchanged_gcc_lto_relink_repeats_the_compilers_warnings() {
+    let wrapper = Command::new("gcc").arg("-print-prog-name=lto-wrapper").output();
+    bald_test_support_host_tools::skip_unless!(
+        wrapper.is_ok_and(|output| std::path::Path::new(String::from_utf8_lossy(&output.stdout).trim()).is_file()),
+        "skipping: GCC LTO support missing"
+    );
+    let t = TestDir::new();
+    std::fs::create_dir(t.path("bin")).unwrap();
+    bald_test_support_base::bald_as(&t.path("bin"), "ld.bfd");
+    t.write("a.c", "struct s { int x, y; } v;\n");
+    t.write("main.c", "extern double v;\nint main(void) { return v != 0; }\n");
+    command_in("gcc", t.dir.path()).args(["-flto", "-c", "a.c", "main.c"]).checked_as("compile fixture");
+    let link = || {
+        stats(
+            &command_in("gcc", t.dir.path())
+                .env_remove("BALD_CACHE")
+                .args(["-flto", "-fuse-ld=bfd", "-Bbin", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork"])
+                .args(["main.o", "a.o", "-o", "out"])
+                .checked_as("link fixture"),
+        )
+    };
+    let warnings = |text: &str| {
+        let lines = text.lines().filter(|line| line.contains("main.c:") || line.contains("a.c:"));
+        lines.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let first = link();
+    assert!(first.contains("[-Wlto-type-mismatch]"), "{first}");
+    for _ in 0..2 {
+        let again = link();
+        assert!(relinked(&again), "{again}");
+        assert_eq!(warnings(&again), warnings(&first), "{again}");
+    }
+}
+
 #[test]
 fn an_incremental_gcc_15_lto_link_keeps_gcc_s_partition_cache() {
     // The newest GCC driver installed, if it is GCC 15 or later.

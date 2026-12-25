@@ -71,6 +71,8 @@ pub fn collect(
         _ if !lld && arch.is_arm() => 3,
         _ if !lld && arch.is_loongarch() => 1,
         _ if lld && arch.is_aarch64() => 0,
+        // `_DYNAMIC`, which uClibc-ng's loader reads to find itself.
+        _ if arch == bald_elf_types::Arch::M68k => 1,
         _ => arch.got_reserved(),
     };
     got.size = reserved * got.word;
@@ -187,16 +189,6 @@ pub fn collect(
     let (mut relaxed_imports, mut gnu_hidden_calls) = (Vec::new(), None::<bald_layout_types::HiddenCalls>);
     let folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|object| object.sections.len()));
     let excluded = files.iter().any(|file| file.section_features.has_excluded(lld));
-    if separate_direct && !descriptor_direct && direct_ifuncs.len() > 1 && iplt.slots.len() != iplt.keys.len() {
-        let ordered: Vec<_> = per_file_got
-            .iter()
-            .filter_map(|scan| scan.canonical_ifuncs.as_deref())
-            .flat_map(|targets| targets.iter().copied())
-            .collect();
-        if !bald_layout_ifunc_aliases::split_direct_slots(&mut iplt, &ordered) {
-            return Err(bald_error::unsupported("too many IPLT slots"));
-        }
-    }
     if let Some(ranks) = &symbol_order {
         bald_layout_import_flags::order::iplt(&mut iplt, ranks);
     }
@@ -212,6 +204,17 @@ pub fn collect(
         }
     }
     if separate_direct {
+        if !descriptor_direct && !direct_ifuncs.is_empty() && iplt.slots.len() != iplt.keys.len() {
+            let mut stubs = vec![false; iplt.keys.len()];
+            for scan in &per_file_got {
+                if let Some(targets) = &scan.canonical_ifuncs {
+                    bald_layout_ifunc_aliases::mark_stubs(&iplt, targets, &mut stubs);
+                }
+            }
+            for scan in &per_file_got {
+                bald_layout_ifunc_aliases::share_stubs(&iplt, &scan.ifunc_targets, &stubs, &mut direct_ifuncs);
+            }
+        }
         bald_layout_ifunc_aliases::retain_direct(&mut iplt, direct_ifuncs);
     }
     let tls_offset_words = lld && outsecs.secs.iter().any(|section| section.flags & bald_elf_types::SHF_TLS != 0);

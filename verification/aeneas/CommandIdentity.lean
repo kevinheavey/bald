@@ -5,7 +5,7 @@ import CommandNumbers
 open Aeneas Aeneas.Std Result ControlFlow
 open LinkReference.Command bald_args CommandWords CommandOptions CommandRead CommandNumbers CommandNamed CommandInputs
 open LinkFinish (hexPairs hexBytes readBuildId)
-open bald_args_tables.identity
+open bald_args_words.identity
 -- The two builds of Bald need different branches of `first`.
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
@@ -200,7 +200,7 @@ theorem loop_ok (digits : Slice Std.U8) : ∀ (cs : List Char) {bs} (out : alloc
 
 /-- Bald reads each ID that the reference accepts. -/
 theorem bytes_ok {v : Str} {x : String} {id : ByteArray} (t : Text v ("0x" ++ x)) (h : hexBytes x = .ok id) :
-    ∃ out, bald_args_tables.identity.bytes v = ok (some out) ∧ (⟨(spelt out).toArray⟩ : ByteArray) = id := by
+    ∃ out, bald_args_words.identity.bytes v = ok (some out) ∧ (⟨(spelt out).toArray⟩ : ByteArray) = id := by
   unfold hexBytes at h
   split at h
   · cases h
@@ -212,13 +212,13 @@ theorem bytes_ok {v : Str} {x : String} {id : ByteArray} (t : Text v ("0x" ++ x)
   obtain ⟨out,run,is⟩ := loop_ok p x.toList (alloc.vec.Vec.new Std.U8) 0#usize (by simpa using values) (by simp) pairs
     (by simp) (by simpa [spelt] using fun e => some_ e)
   refine ⟨out,?_,by rw [is]; simp [spelt]⟩
-  unfold bald_args_tables.identity.bytes
+  unfold bald_args_words.identity.bytes
   refine go (by rw [toStr_str]; exact cutting) (go (m := core.option.Try.branch (some p)) rfl ?_)
   exact go (m := core.str.Str.as_bytes p) rfl run
 
 /-- Other values have no such start. -/
 theorem no_bytes {v : Str} {x : String} (t : Text v x) (h : x.toByteArray.data.toList.head? ≠ some 48) :
-    bald_args_tables.identity.bytes v = ok none := by
+    bald_args_words.identity.bytes v = ok none := by
   have start : (str "0x").val.isPrefixOf v.val = false := by
     rw [Bool.eq_false_iff,marks_.1]
     intro front
@@ -226,7 +226,7 @@ theorem no_bytes {v : Str} {x : String} (t : Text v x) (h : x.toByteArray.data.t
     apply h
     rw [t.bytes,← e,List.cons_append,List.map_cons,List.head?_cons]
     decide
-  simp only [bald_args_tables.identity.bytes,toStr_str,strip_eq,start,Bool.false_eq_true,↓reduceIte,bind_ok,
+  simp only [bald_args_words.identity.bytes,toStr_str,strip_eq,start,Bool.false_eq_true,↓reduceIte,bind_ok,
     core.option.Try.branch]
   rfl
 

@@ -25,7 +25,7 @@ mod tests;
 
 use anyhow::Result;
 use bald_arm_exidx_elide::reach::{code, in_table_reach, row_start, text_end};
-use bald_arm_exidx_walk::{Description, Entries, Entry, NO_INPUT, room, table_references, unwind_kind, walk};
+use bald_arm_exidx_walk::{Description, Entries, Entry, NO_INPUT, Order, room, table_references, unwind_kind, walk};
 use bald_elf_arm::{EXIDX_CANTUNWIND, SHT_ARM_EXIDX};
 use bald_elf_types::{EM_ARM, SHF_ALLOC, SHF_EXECINSTR};
 use bald_folded_sections::FoldedSections;
@@ -260,37 +260,75 @@ fn table_entries(
     Some((exidx, tables))
 }
 
-/// Size each table for the entries ld's walk keeps within each output
-/// section of code: delete the input entries it drops, and grow the table
-/// by the entries the link adds to it — for the first, a CANTUNWIND for
-/// each piece of undescribed code and the terminating one. Returns the
-/// deletions.
+/// Whether a script whose addresses [`refine`] checks lays out the image: it
+/// lists the output sections of code in the order they will most likely have.
+/// Then the walk runs over all of them at once, as ld's does. An embedded
+/// script that names only `*(.text)` leaves each `-ffunction-sections`
+/// function in an output section of its own.
+pub fn follows_script(script: Option<&bald_script_sections::Sections>) -> bool {
+    script.is_some_and(|script| script.owns_addresses() && script.classes.is_none())
+}
+
+/// Each output section's rank when they are ordered by `key`.
+fn ranks<K: Ord>(outsecs: &[OutputSection], key: impl Fn(&OutputSection) -> K) -> Vec<u32> {
+    let mut order: Vec<usize> = (0..outsecs.len()).collect();
+    order.sort_by_key(|&index| key(&outsecs[index]));
+    let mut ranks = vec![0; order.len()];
+    for (rank, index) in order.into_iter().enumerate() {
+        ranks[index] = rank as u32;
+    }
+    ranks
+}
+
+/// The script's order, with its orphans last.
+fn script_ranks(outsecs: &[OutputSection]) -> Vec<u32> {
+    ranks(outsecs, |section| section.script_index().unwrap_or(usize::MAX))
+}
+
+/// The entries [`reserve`] makes room for. GNU ld's terminating CANTUNWIND
+/// follows the last entry in address order: after a CANTUNWIND its walk drops
+/// it, as [`finish`] does (GNU ld PR 19106). ld.lld always appends its
+/// sentinel.
+fn reserved(
+    par: &Par,
+    entries: &mut Entries,
+    copied: u64,
+    terminated: bool,
+    (merge, lld): (bool, bool),
+    order: Order<'_>,
+) -> u64 {
+    let ((kept, cantunwind_last), _) = walk(par, entries, terminated, merge, false, order);
+    (kept - u64::from(!lld && terminated && cantunwind_last)).max(copied)
+}
+
+/// Size each table for the entries ld's walk keeps, within each output
+/// section of code or (`joined`, see [`follows_script`]) over all of them:
+/// delete the input entries it drops, and grow the table by the entries the
+/// link adds to it — for the first, a CANTUNWIND for each piece of
+/// undescribed code and the terminating one. Returns the deletions.
 pub fn reserve(
     par: &bald_par::Par,
     files: &[FileRef],
     placements: &mut [&mut [Placement]],
     outsecs: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
-    (merge, lld): (bool, bool),
+    (merge, lld, joined): (bool, bool, bool),
 ) -> Deletions {
     let mut deletions = Deletions::default();
     let Some((exidx, tables)) = table_entries(par, files, placements, outsecs, plans, (None, &deletions)) else {
         return deletions;
     };
+    let script = joined.then(|| script_ranks(outsecs));
+    let order = script.as_deref();
     for (table, (mut entries, copied)) in tables.into_iter().enumerate() {
         if table != exidx && copied == 0 {
             continue;
         }
-        let ((mut kept, cantunwind_last), dropped) =
-            walk(par, &mut entries, table == exidx, merge, is_table(&outsecs[table]));
-        // GNU ld's terminating CANTUNWIND follows the last entry in address
-        // order, which ends one of the sections: after a CANTUNWIND its walk
-        // drops it, as [`finish`] does (GNU ld PR 19106). ld.lld always
-        // appends its sentinel.
-        kept -= u64::from(!lld && table == exidx && cantunwind_last);
+        let (_, dropped) = walk(par, &mut entries, table == exidx, merge, is_table(&outsecs[table]), order);
         let copied = copied
             - bald_arm_exidx_elide::remove(par, files, placements, (outsecs, plans), table, dropped, &mut deletions);
-        grow(files, plans, outsecs, table, (kept.max(copied) - copied) * 8);
+        let kept = reserved(par, &mut entries, copied, table == exidx, (merge, lld), order);
+        grow(files, plans, outsecs, table, (kept - copied) * 8);
     }
     deletions
 }
@@ -300,8 +338,15 @@ pub fn reserve(
 /// can be unwound through, and ld's walk drops that CANTUNWIND after
 /// another, as for a group after code no input describes. A group can also
 /// keep an entry merging dropped, so the room is the walk's count with the
-/// groups less that without, under either merging, as [`reserve`] counts.
-pub fn reserve_thunks(par: &bald_par::Par, files: &[FileRef], bin: &mut Bin<'_>, groups: &[(OutputSectionId, u64)]) {
+/// groups less that without, under either merging, as [`reserve`] counts,
+/// and `joined` also within each output section, as [`refine`] can.
+pub fn reserve_thunks(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    bin: &mut Bin<'_>,
+    groups: &[(OutputSectionId, u64)],
+    joined: bool,
+) {
     if groups.is_empty() {
         return;
     }
@@ -316,11 +361,20 @@ pub fn reserve_thunks(par: &bald_par::Par, files: &[FileRef], bin: &mut Bin<'_>,
     // A group goes before the input section at its offset.
     let thunks = groups.iter().map(|&(output, offset)| (output.get(), offset, 1, Description::CantUnwind, NO_INPUT));
     let mut with: Entries = thunks.chain(entries.iter().copied()).collect();
-    let bytes = [false, true]
-        .into_iter()
-        .map(|merge| {
+    let script = joined.then(|| script_ranks(outsecs));
+    let bytes = std::iter::once(None)
+        .chain(script.as_deref().map(Some))
+        .flat_map(|order| [(order, false), (order, true)])
+        .map(|(order, merge)| {
             // The first walk sorts each list in place; the second finds it sorted.
-            room(par, &mut with, copied, true, merge).saturating_sub(room(par, &mut entries, copied, true, merge))
+            room(par, &mut with, copied, true, merge, order).saturating_sub(room(
+                par,
+                &mut entries,
+                copied,
+                true,
+                merge,
+                order,
+            ))
         })
         .max()
         .unwrap_or(0)
@@ -328,22 +382,30 @@ pub fn reserve_thunks(par: &bald_par::Par, files: &[FileRef], bin: &mut Bin<'_>,
     grow(files, &mut bin.script_plans, &mut bin.outsecs.secs, exidx, bytes);
 }
 
-/// Undescribed code too far from the table for a PREL31 field needs no
-/// entry: the unwinder finds none, or the terminating CANTUNWIND before it.
-/// Addresses are now known; drop those from the reservation.
+/// Addresses are now known: correct the reservation for what [`reserve`]
+/// had to assume. Undescribed code too far from the table for a PREL31 field
+/// needs no entry: the unwinder finds none, or the terminating CANTUNWIND
+/// before it. And code the script does not place in the order it lists it
+/// follows other code than the walk saw. The room for thunks (`stubs`) holds
+/// in any order only beside a walk within each output section. Returns
+/// whether the table's size changed.
 pub fn refine(
     par: &bald_par::Par,
     files: &[FileRef],
     placements: &[&mut [Placement]],
     outsecs: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
-    (merge, deleted): (bool, &Deletions),
+    ((merge, lld), stubs, deleted): ((bool, bool), bool, &Deletions),
 ) -> bool {
     let Some(exidx) = script_table(files, placements, outsecs, plans) else {
         return false;
     };
     let table = outsecs[exidx].addr;
-    if code(outsecs).all(|(_, s)| in_table_reach(s.addr, table) && in_table_reach(s.addr + s.size, table)) {
+    let script = script_ranks(outsecs);
+    let mut order: Vec<_> = code(outsecs).filter(|(_, s)| s.size != 0).map(|(i, s)| (script[i], s.addr)).collect();
+    order.sort_unstable();
+    let moved = !order.is_sorted_by_key(|&(_, address)| address);
+    if !moved && code(outsecs).all(|(_, s)| in_table_reach(s.addr, table) && in_table_reach(s.addr + s.size, table)) {
         return false;
     }
     let Some((_, mut tables)) = table_entries(par, files, placements, outsecs, &[], (Some(exidx), deleted)) else {
@@ -357,11 +419,11 @@ pub fn refine(
         .filter(|&(code, row)| row != Some(code))
         .collect();
     let terminated = text_end(outsecs, table).is_some();
-    if distant.is_empty() && terminated {
+    if !moved && distant.is_empty() && terminated {
         return false;
     }
     let (entries, copied) = &mut tables[exidx];
-    let old = room(par, entries, *copied, true, merge);
+    let old = reserved(par, entries, *copied, true, (merge, lld), Some(&script));
     entries.retain_mut(|(output, offset, ..)| match distant.get(&(*output as usize, *offset)) {
         Some(&Some((section, end))) => {
             (*output, *offset) = (section as u32, end);
@@ -369,16 +431,18 @@ pub fn refine(
         }
         moved => moved.is_none(),
     });
-    let new = room(par, entries, *copied, terminated, merge);
-    let bytes = old.saturating_sub(new) * 8;
-    if bytes == 0 {
-        return false;
+    let addresses = (!(moved && stubs)).then(|| ranks(outsecs, |section| section.addr));
+    let new = reserved(par, entries, *copied, terminated, (merge, lld), addresses.as_deref());
+    if new > old {
+        grow(files, plans, outsecs, exidx, (new - old) * 8);
+    } else if new < old {
+        let bytes = (old - new) * 8;
+        outsecs[exidx].size -= bytes;
+        if let Some(advance) = last_advance(files, plans, exidx) {
+            *advance -= bytes;
+        }
     }
-    outsecs[exidx].size -= bytes;
-    if let Some(advance) = last_advance(files, plans, exidx) {
-        *advance -= bytes;
-    }
-    true
+    new != old
 }
 
 /// The address a PREL31 field at `at` names, which wraps at 4 GiB.

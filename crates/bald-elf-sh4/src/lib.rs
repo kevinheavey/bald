@@ -208,28 +208,30 @@ const EF_SH_FDPIC: u32 = 0x8000;
 /// Each variant GNU ld knows, with the set of variants able to run its code
 /// (bit `i` stands for `VARIANTS[i]`). bfd merges by intersecting these run
 /// sets and names the variant whose run set is the intersection; the table
-/// was read back from `sh4-linux-gnu-ld -r` on every pair of variants.
-const VARIANTS: [(u32, u32); 20] = [
-    (1, 0xfffff),  // sh1
-    (2, 0xffffe),  // sh2
-    (3, 0x01af4),  // sh3
-    (4, 0x00038),  // sh-dsp
-    (5, 0x00030),  // sh3-dsp
-    (6, 0x00020),  // sh4al-dsp
-    (8, 0x002c0),  // sh3e
-    (9, 0x00280),  // sh4
-    (11, 0xc07c0), // sh2e
-    (12, 0x00200), // sh4a
-    (13, 0x00400), // sh2a
-    (16, 0x01aa0), // sh4-nofpu
-    (17, 0x01220), // sh4a-nofpu
-    (18, 0x03aa0), // sh4-nommu-nofpu
-    (19, 0x04400), // sh2a-nofpu
-    (20, 0x0baf4), // sh3-nommu
-    (21, 0x57ea0), // sh2a-nofpu-or-sh4-nommu-nofpu
-    (22, 0xffef4), // sh2a-nofpu-or-sh3-nommu
-    (23, 0x40680), // sh2a-or-sh4
-    (24, 0xc06c0), // sh2a-or-sh3e
+/// was read back from `sh4-linux-gnu-ld -r` on every pair of variants, and
+/// the last row from the `ld -r` of musl-cross-make, whose libraries have it.
+const VARIANTS: [(u32, u32); 21] = [
+    (1, 0x1fffff),  // sh1
+    (2, 0x1ffffe),  // sh2
+    (3, 0x01af4),   // sh3
+    (4, 0x00038),   // sh-dsp
+    (5, 0x00030),   // sh3-dsp
+    (6, 0x00020),   // sh4al-dsp
+    (8, 0x002c0),   // sh3e
+    (9, 0x00280),   // sh4
+    (11, 0xc07c0),  // sh2e
+    (12, 0x00200),  // sh4a
+    (13, 0x00400),  // sh2a
+    (16, 0x01aa0),  // sh4-nofpu
+    (17, 0x01220),  // sh4a-nofpu
+    (18, 0x03aa0),  // sh4-nommu-nofpu
+    (19, 0x04400),  // sh2a-nofpu
+    (20, 0x0baf4),  // sh3-nommu
+    (21, 0x57ea0),  // sh2a-nofpu-or-sh4-nommu-nofpu
+    (22, 0xffef4),  // sh2a-nofpu-or-sh3-nommu
+    (23, 0x40680),  // sh2a-or-sh4
+    (24, 0xc06c0),  // sh2a-or-sh3e
+    (25, 0x1ffef4), // sh2a-nofpu-or-sh3-nommu-or-shj2
 ];
 
 /// Merge the objects' e_flags as GNU ld does: the output names the variant
@@ -274,6 +276,10 @@ mod tests {
         assert_eq!(merge_eflags([22, 11, 9]), Ok(9));
         assert_eq!(merge_eflags([1, 2, 11, 22, 23, 24]), Ok(23));
         assert_eq!(merge_eflags([21, 20]), Ok(18));
+        // musl-cross-make's J2 variant.
+        for (other, merged) in [(1, 25), (2, 25), (4, 5), (9, 9), (11, 24), (22, 22), (25, 25)] {
+            assert_eq!(merge_eflags([25, other]), Ok(merged), "{other}");
+        }
         assert_eq!(merge_eflags([]), Ok(0));
         assert_eq!(merge_eflags([0]), Ok(1));
         assert!(merge_eflags([9, 13]).is_err());

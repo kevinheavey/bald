@@ -12,6 +12,7 @@ import LinkReferenceNeededProofs
 import SystemLinkDescriptorStub
 import SystemLinkHost
 import SystemLinkOperands
+import SystemLinkProviderProofs
 import SystemLinkScope
 import SystemLinkScriptProofs
 import SystemLinkTlsCompareProofs

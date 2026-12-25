@@ -1,4 +1,4 @@
-use super::{SAMPLE, object_debug_info, sample, startup_object};
+use super::{SAMPLE, object_debug_info, sample, sample_gcc_lto, startup_object};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -216,4 +216,33 @@ fn device_debug_info_is_preserved_without_requesting_incremental_padding() {
     std::fs::write(&path, image).unwrap();
     assert_eq!(probe(&path), Some(true));
     assert_eq!(sample([path.as_path()]), Some(false));
+}
+
+/// GCC's LTO code is found alone and beside machine code, with debug information or not.
+#[test]
+fn gcc_lto_code_is_told_from_machine_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("a.c");
+    std::fs::write(&source, "int value(int x) { return x + 1; }\n").unwrap();
+    for (name, flags, lto) in [
+        ("plain", &["-g"][..], false),
+        ("slim", &["-g", "-flto"], true),
+        ("fat", &["-g", "-flto", "-ffat-lto-objects"], true),
+        ("bare", &["-flto"], true),
+    ] {
+        let output = dir.path().join(format!("{name}.o"));
+        let built = Command::new("gcc").args(["-O2", "-c"]).args(flags).arg(&source).arg("-o").arg(&output).status();
+        // Apple's gcc is clang, whose LTO objects are bitcode.
+        if !built.is_ok_and(|status| status.success()) || cfg!(target_vendor = "apple") {
+            eprintln!("skipping: no GCC with LTO");
+            return;
+        }
+        assert_eq!(sample_gcc_lto([output.as_path()]), Some(lto), "{name}");
+    }
+    let made = dir.path().join("ccAbCdEf.ltrans0.ltrans.o");
+    std::fs::copy(dir.path().join("plain.o"), &made).unwrap();
+    assert_eq!(sample_gcc_lto([dir.path().join("plain.o").as_path(), &made]), Some(true));
+    let text = dir.path().join("text.o");
+    std::fs::write(&text, "no object").unwrap();
+    assert_eq!(sample_gcc_lto([text.as_path()]), None);
 }

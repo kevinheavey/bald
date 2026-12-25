@@ -15,7 +15,7 @@ neither Apple's SDK nor Microsoft's was there.
 
 - The first link of an output prepares nothing, as most outputs are linked once. So the first edit after a clean
   build, `make clean`, a lost cache or a fresh container links in full, and the second is patched. (Mach-O and PE
-  prepare at the first link, except MinGW links that keep DWARF.)
+  prepare at the first link, except MinGW links that keep DWARF and links with `/OPT:REF,NOICF`, such as rustc's.)
 - A build with nothing changed runs no links under any build system tested.
 - A new file changes the command line, so the program links in full. Cargo is the exception.
 - A header that most files include changes more than a patch places sooner. The full link is right there.
@@ -30,33 +30,34 @@ that keep the size of the changed code.
 | Build | Patched | Why not more |
 | --- | --- | --- |
 | CMake (Ninja, Make), Clang: Debug, RelWithDebInfo | Any size | |
-| CMake (Ninja, Make), GCC: Debug | Any size | |
-| CMake, GCC: RelWithDebInfo | Same size | GCC runs the link with `-O2`, which turns the room for patches off |
+| CMake (Ninja, Make), GCC: Debug, RelWithDebInfo | Any size | Before this change RelWithDebInfo same size |
 | CMake, either: Release | Same size | No debug information, by design |
 | Meson, either: debug, debugoptimized | Any size | Meson passes no `-O` to the link |
 | Meson, either: release | Same size | As CMake's |
 | Make, `-g`, either; also `--gc-sections`, `-rdynamic`, UBSan, ccache | Any size | |
-| Distribution flags (`-O2 -g`, PIE, hardening, `--as-needed`, build ID), Clang | Any size | |
-| The same, GCC | Same size | `-O2` on the link's command line |
+| Distribution flags (`-O2 -g`, PIE, hardening, `--as-needed`, build ID), either | Any size | Before this change GCC same size |
 | `-Wl,-O1` with `-g` | Clang none, GCC same size | An optimized link, by design |
 | Split DWARF | Any size | Before this change Clang none, GCC same size (DWARF 5) |
 | Split DWARF and `--gdb-index` | Clang none, GCC same size | The index would name old units |
 | `-gz` | None | The drivers also compress the output's debug information |
 | `-Wl,-Map` | Clang none, GCC same size | The map has to be written again |
-| ASan, TSan | Same size | Clang: old COMMON symbols, and one array of initializers for all objects. GCC was given `-O1` |
+| ASan, TSan | Same size | Clang: old COMMON symbols, and one array of initializers for all objects. GCC's have a priority |
 | `--coverage` | Clang none, GCC same size | Clang's functions run on into the next section. GCC adds an initializer with a priority |
 | Lua's makefile: as shipped; with `-g` | Same size; any size | |
-| Automake, libtool, curl | None when measured; now some | The output is deleted before each link. Bald now [keeps a copy](deleted-outputs.md); with stock `-g -O2`, same size only |
+| Automake, `-g` or stock `-g -O2` | Any size | The output is deleted before each link, so none when first measured. Bald now [keeps a copy](deleted-outputs.md) of those from 1 MiB on |
+| libtool, curl | None when measured | As Automake; not measured again |
 | Bazel (Clang) | None | The output is deleted, and there is no home directory for a cache |
 | Go with cgo | None | Each link is in a new temporary directory |
 | Swift packages, debug and release | The program's own files | Public stored properties, see below |
 | Cargo, debug: programs, tests, cdylibs, build scripts' users, new files | Any size | |
+| Cargo, debug, for Windows (`*-msvc`, `*-windows-gnu`): programs | Any size | A few edits change which archive members are needed ([more](native-relinks.md#rust-debug-builds)) |
 | Cargo, `debug = "line-tables-only"` | Any size | |
 | Cargo, release, also with `debug = true` | Same size, few | rustc passes `-O1` |
 | Cargo, a proc macro or build script itself | Few | Its metadata is in merged data |
 | `clang-cl`, `lld-link`: `/DEBUG`, `/DEBUG /INCREMENTAL` | Edits of bodies | A new function changes the object's symbols |
 | `clang-cl`: `/OPT:REF /OPT:ICF`, or no `/DEBUG` | None | As with Microsoft's linker |
-| MinGW, GCC or Clang, `-g` | Any size | Not a new inline or template function, static object or import, or i386 frame ([list](pe-relink-histories.md)) |
+| MinGW, Clang with `-g`, GCC with `-g` and no `-O` | Any size | Not a new inline or template function, static object or import, or i386 frame ([list](pe-relink-histories.md)) |
+| MinGW, GCC with `-O2 -g` | None | GCC's `-O` still counts for PE: not measured |
 | MinGW without `-g` | None | No debug information, by design |
 | Mach-O, `-g` or `-O2 -g` | Any size | |
 | Mach-O, `-O2`, `-dead_strip` | Same size | |
@@ -86,25 +87,19 @@ loses. The first is not measured: it rests on the defaults of the tools. The sec
 
 So each edit that is not patched loses about 110 ms here, and more in larger programs.
 
-1. **GCC with `-O2 -g`.** CMake's RelWithDebInfo with GCC, the common choice for large C++ programs that are too slow
-   without optimization. Clang's builds with the same flags are patched. (Package builds use these flags too, but link once.)
-2. **Outputs deleted before each link.** All of Automake and libtool, and Bazel. More projects than the first, but
+1. **Outputs deleted before each link.** All of Automake and libtool, and Bazel. Many projects, but
    most programs of Automake are small: curl's take 40 to 80 ms.
-3. **The first edit after a clean build.** Every project, but one link for each output.
-4. **New exports of shared libraries.** Large C++ projects with many of them, such as LLVM with
+2. **The first edit after a clean build.** Every project, but one link for each output.
+3. **New exports of shared libraries.** Large C++ projects with many of them, such as LLVM with
    `BUILD_SHARED_LIBS`: one new function links every user in full.
-5. **Wasm C++.** No edit of an ordinary C++ program is patched.
-6. **New files in C and C++.** Every project, but a rare edit, and the build runs CMake or Meson again anyway.
-7. **Sanitizers and coverage with Clang.** Common in test builds. Compiling and running them takes far longer.
-8. **Swift on Linux.** Edits of any module with a public stored property.
-9. **`-gz`, `--gdb-index`, map files.** Only where a project asks for them.
-10. **`chmod` or a hard link after the link.** Rare.
+4. **Wasm C++.** No edit of an ordinary C++ program is patched.
+5. **New files in C and C++.** Every project, but a rare edit, and the build runs CMake or Meson again anyway.
+6. **Sanitizers and coverage with Clang.** Common in test builds. Compiling and running them takes far longer.
+7. **Swift on Linux.** Edits of any module with a public stored property.
+8. **`-gz`, `--gdb-index`, map files.** Only where a project asks for them.
+9. **`chmod` or a hard link after the link.** Rare.
 
 ## Options for the large ones
-
-**GCC with `-O2 -g`.** Let `-g` on the same command line keep the room, as Clang's builds do. First links do not
-change. The output of later links grows by half (151 to 225 MB), and people do ship RelWithDebInfo binaries. Full
-relinks took 4% longer, which is within the noise of ten runs. The rule is `compiler_optimized` in `bald-args-incremental`.
 
 **Deleted outputs.** rustc deletes its outputs too, and Bald keeps a copy of those beside the cache
 (`bald-output-retain`). Since this was written the same is done for ELF outputs that any build deletes:
@@ -118,7 +113,8 @@ relinks took 4% longer, which is within the noise of ten runs. The rule is `comp
 - libtool also links a program again when it is first run from the build directory, under a name with the
   process ID in it. No cache can serve those.
 
-**New exports.** The interface's hash says only that it changed. A record of the names could show that names were
+**New exports.** Not now: the replayed histories gave no sign that it matters. Measure it first on a project with
+many shared libraries. The interface's hash says only that it changed. A record of the names could show that names were
 only added. If the link neither lacks nor defines any of them, the user stays as it is. That needs the names each
 link looked up in vain, and care with versions, copy relocations and `--as-needed`.
 
@@ -132,12 +128,53 @@ bytes the old address stays right, but the proof that drops old definitions woul
 **`chmod`.** Compare a digest when only the change time moved. A hard link has to stay refused: a patch
 would write through it into the other name.
 
+## GCC with `-O2 -g`
+
+GCC tells the linker its `-O` in `COLLECT_GCC_OPTIONS`, and that alone used to turn the room for patches off, from a
+time when the first link of an output left room. Now objects with debug information keep it, as with Clang, unless
+the link is an LTO link ([the rule](compatibility.md#incremental-layout)). The instructions of each link, on one thread:
+
+| Link | 801 objects, before | After | 2 objects, before | After |
+| --- | ---: | ---: | ---: | ---: |
+| First | 2,199 M | 2,200 M | 30.4 M | 30.4 M |
+| Second, which prepares the cache | 3,644 M | 3,769 M | 50.2 M | 50.7 M |
+| Edits that change sizes | 3,500 M | 47 to 50 M | 41 M | 5 M |
+| Nothing changed | 4.8 M | 5.2 M | 1.9 M | 2.0 M |
+| Output after the first link | 151 MB | 151 MB | 0.21 MB | 0.21 MB |
+| Output after the second link | 151 MB | 225 MB | 0.21 MB | 1.24 MB |
+| Output after the first patch | 151 MB | 230 MB | 0.21 MB | 5.38 MB |
+
+- The first link of an output wrote the same bytes as before in 28 kinds of link: `-O1` to `-Ofast`, `-Os`, distribution flags,
+  static, shared, split DWARF, `-gz`, sanitizers, coverage, LTO, Fortran. So did every link with `BALD_CACHE=0` or
+  without a place for a cache. `-s`, `-Wl,-O1`, LTO and objects without debug information get no room later either.
+- A package that links an output twice, or a RelWithDebInfo program shipped from a developer's build directory, is
+  larger now. `--no-incremental` makes it small.
+- Rust with GCC as its linker is unchanged at every `opt-level`, as rustc passes GCC no `-O`.
+- Random edits of a RelWithDebInfo program gave the same behaviour, gdb sessions and `readelf` warnings as clean links.
+
+## Clean builds
+
+Is a clean build in the same directory as small as `--no-incremental` makes it? Two objects of `g++ -O2 -g`, edited a
+few times and then built again, with the cache still there:
+
+| Clean build | Output |
+| --- | --- |
+| New directory, or empty cache | Small |
+| `make clean` or a deleted build directory, so that all objects are new; also through ccache | Small |
+| The same, where the build deletes its output before each link (Automake, libtool) and was edited before | Large: the copy of the patched output comes back |
+| Only the output deleted, objects kept | Large |
+
+The first link of an output leaves no room only for ELF on Unix, and MinGW with DWARF. So the README advises
+`--no-incremental`, which is right everywhere, for what is shipped.
+
 ## Changed with this measurement
 
 - Objects with split DWARF 5 are patched. Clang's never were, and GCC's only by edits of the same size.
 - A shared library's compressed debug sections are not part of its interface, so with `-gz` its users stay.
 - A link that has no place for a cache (no home directory, as in Bazel's and Nix's sandboxes) leaves no room for patches.
   Its outputs were about twice as large for nothing.
+- GCC's builds with `-O2 -g` are patched, see above.
+- A first link that leaves no room has no `.eh_frame_hdr` that nobody asked for (`-static`).
 - The reasons for `-gz`, for a library's new interface and for a cache that the last link did not prepare say so.
 
 The tests are `compiler_defaults.rs` and `default_first_link.rs` in `crates/bald/tests/incremental_elf`.

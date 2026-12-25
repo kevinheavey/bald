@@ -16,10 +16,10 @@ abbrev Visit := bald_resolve_extract_pipeline.bald_resolve_scan_order.Visit
 abbrev rankOf (o : ScanOrder) (i : Nat) : Nat := ScanReach.rankOf (ProviderPick.scan o) i
 abbrev startOf (o : ScanOrder) (i : Nat) : Nat := ScanReach.startOf (ProviderPick.scan o) i
 
-/-- `place i` is where input `i` stands on the command, and each unit has fewer than `size` archives. -/
-structure Placed (o : ScanOrder) (size : Nat) (place : Nat → Place) : Prop where
+/-- `place i` is where input `i` stands on the command, and unit `u` has `size u` archives and files. -/
+structure Placed (o : ScanOrder) (size : Nat → Nat) (place : Nat → Place) : Prop where
   same : o.start.val.length = o.rank.val.length
-  small : ∀ i, i < o.rank.val.length → (place i).shelf < size
+  small : ∀ i, i < o.rank.val.length → (place i).shelf < size (place i).unit
   unit : ∀ i j, i < o.rank.val.length → j < o.rank.val.length → (rankOf o i < rankOf o j ↔ (place i).unit < (place j).unit)
   shelf : ∀ i j, i < o.rank.val.length → j < o.rank.val.length → rankOf o i = rankOf o j →
     (startOf o i < startOf o j ↔ (place i).shelf < (place j).shelf)
@@ -27,9 +27,9 @@ structure Placed (o : ScanOrder) (size : Nat) (place : Nat → Place) : Prop whe
     (i < j ↔ (place i).row < (place j).row)
 
 /-- The time of a look at the member at `x`, in this sweep of this pass. -/
-def due (size pass sweep : Nat) (x : Place) : Due := ⟨x.unit,pass * size + x.shelf,sweep,x.row⟩
+def due (size : Nat → Nat) (pass sweep : Nat) (x : Place) : Due := ⟨x.unit,pass * size x.unit + x.shelf,sweep,x.row⟩
 
-theorem due_at {size pass sweep : Nat} {x : Place} (small : x.shelf < size) : (due size pass sweep x).At size x :=
+theorem due_at {size : Nat → Nat} {pass sweep : Nat} {x : Place} (small : x.shelf < size x.unit) : (due size pass sweep x).At (size x.unit) x :=
   ⟨rfl,by unfold due; rw [Nat.mul_comm,Nat.mul_add_mod,Nat.mod_eq_of_lt small],rfl⟩
 
 /-- The visit is to the archive of input `i`. -/
@@ -64,11 +64,11 @@ theorem visit_exact {o : ScanOrder} (same : o.start.val.length = o.rank.val.leng
     exact ep.trans (by rw [b]; rfl)
 
 /-- A reference that member `j` makes, taken up in sweep `s` of the visit `v`, waits for the next time after the look at `j`. -/
-theorem sweep_exact {o : ScanOrder} {size : Nat} {place : Nat → Place} (b : Placed o size place) (i j : Std.Usize)
+theorem sweep_exact {o : ScanOrder} {size : Nat → Nat} {place : Nat → Place} (b : Placed o size place) (i j : Std.Usize)
     (hi : i.val < o.rank.val.length) (hj : j.val < o.rank.val.length) (other : i ≠ j) (v : Visit) (s : Std.U32) (here : To o v j.val)
     (ahead : v.rank.val ≤ rankOf o i.val) (room : v.pass.val < Std.U32.max) (room' : s.val < Std.U32.max) :
     ∃ u t, o.next_sweep i (v,s) j = ok (u,t) ∧ To o u i.val ∧
-      due size u.pass.val t.val (place i.val) = (due size v.pass.val s.val (place j.val)).next size (place i.val) := by
+      due size u.pass.val t.val (place i.val) = (due size v.pass.val s.val (place j.val)).next (size (place i.val).unit) (place i.val) := by
   obtain ⟨u,run,at_,pass⟩ := visit_exact b.same i hi v ahead room
   obtain ⟨hr,ha⟩ := here
   rw [hr] at pass ahead
@@ -79,8 +79,6 @@ theorem sweep_exact {o : ScanOrder} {size : Nat} {place : Nat → Place} (b : Pl
   have row := b.row i.val j.val hi hj
   have small := b.small i.val hi
   have small' := b.small j.val hj
-  have mod : (v.pass.val * size + (place j.val).shelf) % size = (place j.val).shelf := by
-    rw [Nat.mul_comm,Nat.mul_add_mod,Nat.mod_eq_of_lt small']
   have ne : i.val ≠ j.val := fun e => other (UScalar.eq_of_val_eq e)
   have eq : bald_resolve_extract_pipeline.bald_resolve_scan_order.Visit.Insts.CoreCmpPartialEqVisit.eq u v =
       ok (decide (rankOf o i.val = rankOf o j.val ∧ startOf o i.val = startOf o j.val)) := by
@@ -106,25 +104,30 @@ theorem sweep_exact {o : ScanOrder} {size : Nat} {place : Nat → Place} (b : Pl
     have rows := row first.1 first.2
     have us : (place i.val).unit = (place j.val).unit := by omega
     have ss : (place i.val).shelf = (place j.val).shelf := by have := shelf first.1; have := shelf' first.1.symm; omega
+    have mod : (v.pass.val * size (place j.val).unit + (place j.val).shelf) % size (place j.val).unit = (place j.val).shelf := by
+      rw [Nat.mul_comm,Nat.mul_add_mod,Nat.mod_eq_of_lt small']
     unfold Due.next due
     dsimp only
-    rw [mod,ite_eq_left us,ite_eq_left ss,pass,et]
+    rw [us,mod,ite_eq_left rfl,ite_eq_left ss,pass,et]
     have back := b.row j.val i.val hj hi first.1.symm first.2.symm
     simp only [before,rows,ss]
     congr 1
     split_ifs <;> omega
   · simp only [first,decide_false,Bool.false_eq_true,ite_false]
     refine ⟨u,0#u32,rfl,at_,?_⟩
-    unfold Due.next due
-    dsimp only
-    rw [mod]
     by_cases r : rankOf o i.val = rankOf o j.val
     · have us : (place i.val).unit = (place j.val).unit := by omega
       have differ : startOf o i.val ≠ startOf o j.val := fun e => first ⟨r,e⟩
       have sh := shelf r
       have sh' := shelf' r.symm
       rw [ite_eq_left r,ha] at pass
-      rw [ite_eq_left us,ite_eq_right (by omega),pass]
+      unfold Due.next due
+      dsimp only
+      rw [us] at small ⊢
+      generalize size (place j.val).unit = size at *
+      have mod : (v.pass.val * size + (place j.val).shelf) % size = (place j.val).shelf := by
+        rw [Nat.mul_comm,Nat.mul_add_mod,Nat.mod_eq_of_lt small']
+      rw [mod,ite_eq_left rfl,ite_eq_right (by omega),pass]
       have wrap : ((place i.val).shelf + size - (place j.val).shelf) % size =
           if (place i.val).shelf < (place j.val).shelf then (place i.val).shelf + size - (place j.val).shelf else (place i.val).shelf - (place j.val).shelf := by
         split
@@ -137,6 +140,8 @@ theorem sweep_exact {o : ScanOrder} {size : Nat} {place : Nat → Place} (b : Pl
       by_cases lt : (place i.val).shelf < (place j.val).shelf <;>
         simp only [lt,ite_true,ite_false,Nat.add_mul,Nat.one_mul,Nat.add_zero] <;> omega
     · have us : (place i.val).unit ≠ (place j.val).unit := by omega
+      unfold Due.next due
+      dsimp only
       rw [ite_eq_right us,pass,ite_eq_right r,Nat.zero_mul,Nat.zero_add]
       rfl
 
@@ -153,7 +158,7 @@ private theorem digits {size a b x y : Nat} (hx : x < size) (hy : y < size) : a 
 private theorem word (x : Std.U32) : x.val < 2^32 := x.bv.isLt
 
 /-- The keys of the queue, and then the members, are in the order of the times. -/
-theorem code_order {o : ScanOrder} {size : Nat} {place : Nat → Place} (b : Placed o size place) {i j : Nat}
+theorem code_order {o : ScanOrder} {size : Nat → Nat} {place : Nat → Place} (b : Placed o size place) {i j : Nat}
     (hi : i < o.rank.val.length) (hj : j < o.rank.val.length) {v w : Visit} (hv : To o v i) (hw : To o w j) (s t : Std.U32) :
     (ScanQueue.code v s.val < ScanQueue.code w t.val ∨ (ScanQueue.code v s.val = ScanQueue.code w t.val ∧ i < j)) ↔
       (due size v.pass.val s.val (place i)).Lt (due size w.pass.val t.val (place j)) := by
@@ -174,23 +179,26 @@ theorem code_order {o : ScanOrder} {size : Nat} {place : Nat → Place} (b : Pla
     have := word w.rank; have := word w.pass; have := word w.archive; have := word t
     unfold ScanQueue.code
     omega
-  have d := digits (a := v.pass.val) (b := w.pass.val) (b.small i hi) (b.small j hj)
-  have d' := digits (a := w.pass.val) (b := v.pass.val) (b.small j hj) (b.small i hi)
-  have equal : v.pass.val * size + (place i).shelf = w.pass.val * size + (place j).shelf ↔
-      v.pass.val = w.pass.val ∧ (place i).shelf = (place j).shelf := by
-    clear key same unit unit' shelf shelf' row
-    omega
   rw [key,same,hv.1,hv.2,hw.1,hw.2]
   unfold Due.Lt due
   dsimp only
-  rw [d,equal]
-  clear key same d d' equal hv hw
+  clear key same hv hw
   by_cases r : rankOf o i = rankOf o j
   · have shelf := shelf r
     have shelf' := shelf' r.symm
     have row := row r
     have e : (place i).unit = (place j).unit := by omega
-    clear unit unit'
+    have si := b.small i hi
+    have sj := b.small j hj
+    rw [e] at si ⊢
+    have d := digits (a := v.pass.val) (b := w.pass.val) si sj
+    have d' := digits (a := w.pass.val) (b := v.pass.val) sj si
+    have equal : v.pass.val * size (place j).unit + (place i).shelf = w.pass.val * size (place j).unit + (place j).shelf ↔
+        v.pass.val = w.pass.val ∧ (place i).shelf = (place j).shelf := by
+      clear unit unit' shelf shelf' row
+      omega
+    rw [d,equal]
+    clear unit unit' si sj d d' equal
     simp only [r,e,Nat.lt_irrefl,false_or,true_and]
     by_cases a : startOf o i = startOf o j
     · have row := row a

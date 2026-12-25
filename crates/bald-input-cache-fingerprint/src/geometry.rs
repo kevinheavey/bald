@@ -61,6 +61,18 @@ fn rows<'a, const N: usize>(bytes: &'a [u8], at: &mut usize, count: usize) -> Op
     Some(data)
 }
 
+/// The `sym_slots` of a blob, read without decoding anything else of it.
+pub fn symtab_slots(blob: &[u8]) -> Option<impl Iterator<Item = (u32, u32)>> {
+    let header = PatchBlobHeader::decode(blob)?;
+    let (payload, _) = super::split_payload(blob, header.section_count)?;
+    let flags = payload.get(PATCH_BLOB_HEADER_LEN..PATCH_BLOB_HEADER_LEN.checked_add(header.section_count)?)?;
+    let sparse =
+        flags.iter().all(|&flag| super::has_size_word(flag).is_some()).then(|| super::Sparse::stored(flags))?;
+    let mut at = super::PatchBlobLayout::new(&header, &sparse, 0, 0)?.symtab_slots;
+    let slots = rows::<8>(payload, &mut at, header.symtab_slot_count)?;
+    Some(slots.iter().filter_map(|row| Some((read_u32_le(row, 0)?, read_u32_le(row, 4)?))))
+}
+
 /// Where a link placed an object: what of a patch blob is the link's
 /// rather than the object's.
 pub struct Placement<'a> {

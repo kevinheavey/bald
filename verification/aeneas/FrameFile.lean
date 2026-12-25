@@ -14,24 +14,28 @@ namespace FrameFile
 set_option linter.unusedVariables false
 
 variable {I K : Type} {inst : walk.Input I K} {input : I} {data : Slice Std.U8} {c : Contribution} {relas : List bald_elf_abi.Rela}
-  {here there : Std.U32 → Option Bool} {fixed : Std.U32 → Bool} {glob : Std.Usize} {p : bald_eh_frame_policy.Policy}
+  {here there : Std.U32 → Option Bool} {fixed : Std.U32 → Bool} {glob : Std.Usize} {p : bald_eh_frame_policy.Policy} {code : Nat → Prop}
+  {Is : Nat → Nat → List bald_elf_abi.Rela → K → Prop}
 
 /-- Both linkers have the same relocation. -/
 def Names (x : Reloc) (r : bald_elf_abi.Rela) : Prop :=
   x.offset = r.r_offset.val ∧ x.symbol = r.r_info.val/2^32 ∧ r.r_info.val%2^32 ≠ 0
 
-/-- What the walk asks about the section, and what the link answers. -/
+/-- What the walk asks about the section, and what the link answers. `code` has the offsets where a frame description stores the address of its
+code. `Is a b rs k` says that the key `k` is that of the header from `a` to `b` with the relocations `rs`. -/
 structure Asks (inst : walk.Input I K) (input : I) (data : Slice Std.U8) (c : Contribution) (relas : List bald_elf_abi.Rela)
-    (here there : Std.U32 → Option Bool) (fixed : Std.U32 → Bool) (glob : Std.Usize) : Prop where
-  data : inst.data input = ok data
+    (here there : Std.U32 → Option Bool) (fixed : Std.U32 → Bool) (glob : Std.Usize) (code : Nat → Prop) (Is : Nat → Nat → List bald_elf_abi.Rela → K → Prop) : Prop where
+  bytes : inst.data input = ok data
   rows : FrameRelocs.Lists (offsets inst.bald_eh_frame_runsrelocsOffsetsInst) input (relas.map (·.r_offset))
   rela : ∀ (i : Std.Usize) r, relas[i.val]? = some r → inst.rela input i = ok r
   names : List.Forall₂ Names c.relocs.toList relas
   fits : ∀ r ∈ relas, r.r_offset.val ≤ Std.Usize.max
   prefetch : ∀ i : Std.Usize, i.val ≤ relas.length → inst.prefetch input i = ok ()
-  key : ∀ a b x y, ∃ k, inst.key input a b x y = ok (.Ok k)
-  empty : ∀ s, ∃ b, inst.empty input s = ok b
-  symbols : ∀ r ∈ relas, ∀ s : Std.U32, s.val = r.r_info.val/2^32 →
+  key : ∀ a b x y : Std.Usize, a.val ≤ b.val → b.val ≤ data.val.length → x.val ≤ y.val → y.val ≤ relas.length →
+    (∀ r ∈ between relas x.val y.val, a.val ≤ r.r_offset.val ∧ r.r_offset.val < b.val) →
+    ∃ k, inst.key input a b x y = ok (.Ok k) ∧ Is a.val b.val (between relas x.val y.val) k
+  empty : ∀ r ∈ relas, code r.r_offset.val → ∀ s : Std.U32, s.val = r.r_info.val/2^32 → s.val < glob.val → ∃ b, inst.empty input s = ok b
+  symbols : ∀ r ∈ relas, code r.r_offset.val → ∀ s : Std.U32, s.val = r.r_info.val/2^32 →
     FrameLive.Answers (targets inst.bald_eh_frame_runsliveTargetsInst) input here there fixed glob.val s
 
 /-- The walk has read the header at `o`. -/
@@ -41,10 +45,12 @@ def Header (data : Slice Std.U8) (pic : Bool) (o : Nat) (h : CachedCie) : Prop :
 
 /-- The collector's record for one of the Lean linker. A frame description stays if the link keeps the code of its symbol, unless that code is
 empty. -/
-def Tells (data : Slice Std.U8) (c : Contribution) (pic : Bool) (keeps : Std.U32 → Bool) (r : Record) (part : FrameMixed.Part K) : Prop :=
+def Tells (data : Slice Std.U8) (c : Contribution) (pic : Bool) (keeps : Std.U32 → Bool) (Is : Nat → Nat → List bald_elf_abi.Rela → K → Prop) (r : Record)
+    (part : FrameMixed.Part K) : Prop :=
   match r.cie with
-  | none => ∃ a b h key, part = .cie a b h key ∧ a.val = r.start ∧ b.val = r.start+r.size ∧ Header data pic r.start h
-  | some at_ => ∃ a b h k, part = .fde a b h k ∧ a.val = r.start ∧ b.val = r.start+r.size ∧ Header data pic at_ h ∧
+  | none => ∃ a b h key, part = .cie a b h key ∧ a.val = r.start ∧ b.val = r.start+r.size ∧ Header data pic r.start h ∧
+      ∃ rs, List.Forall₂ Names r.relocs.toList rs ∧ Is a.val b.val rs key
+  | some at_ => ∃ a b o h k, part = .fde a b o h k ∧ a.val = r.start ∧ b.val = r.start+r.size ∧ o.val = at_ ∧ Header data pic at_ h ∧
       ∃ x s, r.subject = .ok x ∧ s.val = x.symbol ∧ (k = true → keeps s = true) ∧
         (keeps s = true → (∃ enc size, SystemLink.Frames.encoding c.data at_ = .ok enc ∧ SystemLink.Frames.extent c.data enc (r.start+8) = .ok size ∧ size ≠ 0) → k = true)
 
@@ -110,7 +116,7 @@ theorem step_zero (at_ : Std.Usize) (inside : at_.val < data.val.length) (fits :
     uncurry_apply_pair,Option.map,FrameParsed.entry,core.result.Result.Insts.CoreOpsTry.branch]
 
 /-- Both linkers give a record the same relocations. -/
-theorem same_rows (asks : Asks inst input data c relas here there fixed glob) {start stop row : Std.Usize} {after : Nat} {rs : Array Reloc}
+theorem same_rows (asks : Asks inst input data c relas here there fixed glob code Is) {start stop row : Std.Usize} {after : Nat} {rs : Array Reloc}
     (order : start.val+8 ≤ stop.val) (rows : Rows c (start.val+8) stop.val row.val after rs) :
     ∃ next, bald_eh_frame_collect.bald_eh_frame_runs.relocs.inside inst.bald_eh_frame_runsrelocsOffsetsInst input row start stop = ok next ∧ next.val = after := by
   obtain ⟨len,all⟩ := forall_get asks.names
@@ -155,9 +161,10 @@ theorem header_agrees (is : c.data = LinkBytes.bytes data.val) {pic : Bool} {o :
 
 /-- What the walk finds out about the frame description from `start` to `stop`. -/
 theorem verdict (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (small : data.val.length < 2^32-16)
-    (asks : Asks inst input data c relas here there fixed glob) {start stop row next : Std.Usize} {relocs : Array Reloc} {h : CachedCie} {o : Nat}
+    (asks : Asks inst input data c relas here there fixed glob code Is) {start stop row next : Std.Usize} {relocs : Array Reloc} {h : CachedCie} {o : Nat}
     (read : Header data p.pic o h) (order : start.val+8 ≤ stop.val) (inside : stop.val ≤ data.val.length)
     (rows : Rows c (start.val+8) stop.val row.val next.val relocs) {x : Reloc} (subject : relocs.find? (·.offset == start.val+8) = some x)
+    (coded : code (start.val+8))
     {live : bald_eh_frame_collect.bald_eh_frame_runs.live.Last} (right : FrameLive.Right (FrameLive.stays here there fixed glob.val p.lld) live) :
     ∃ k live' s, FrameParse.Verdict (σ := Shipped) inst input data ⟨false,false,glob⟩ p h (FrameParsed.Shown relas) start row next live k live' ∧
       FrameLive.Right (FrameLive.stays here there fixed glob.val p.lld) live' ∧ s.val = x.symbol ∧
@@ -174,6 +181,10 @@ theorem verdict (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
     rw [rows.all,Array.toList_extract]
   obtain ⟨r,found,names,member⟩ := finds cut (start.val+8) (x := x) (by rw [← listed,Array.find?_toList]; exact subject)
   have member : r ∈ relas := List.mem_of_mem_drop (List.mem_of_mem_take member)
+  have coded : code r.r_offset.val := by
+    have := List.find?_some found
+    simp only [beq_iff_eq] at this
+    rw [this]; exact coded
   obtain ⟨field,_,_,fis⟩ := Straight.plusSize start 8#usize (by change _+8 ≤ _; omega)
   have fis : field.val = start.val+8 := fis
   have at_ : walk.at_offset inst input row next field = ok (some r) := by
@@ -208,7 +219,7 @@ theorem verdict (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
     exact absurd (zero size (header_agrees is read a b) (because rfl)) some_
   | false =>
     obtain ⟨live',keeps,right'⟩ := FrameLive.last_exact (inst := targets inst.bald_eh_frame_runsliveTargetsInst) (t := input) glob p.lld live right s
-      (asks.symbols r member s sis)
+      (asks.symbols r member coded s sis)
     have stays : walk.stays inst input live r ⟨false,false,glob⟩ p = ok (FrameLive.stays here there fixed glob.val p.lld s,live') := by
       simp only [walk.stays,kind,bind_ok,typed,ite_false,sym,FrameParsed.keeps_same,keeps]
     have code : ∃ b, walk.without_code (σ := Shipped) inst input data start h.encoding r ⟨false,false,glob⟩ = ok b := by
@@ -216,12 +227,14 @@ theorem verdict (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
         simp only [_root_.bald_eh_frame_pc_begin.empty_range,extent_,bind_ok]
         cases v <;> simp [core.option.PartialEqOption.eq]
       obtain ⟨b,none_⟩ := none_
-      obtain ⟨b',answers⟩ := asks.empty s
       simp only [walk.without_code,bald_eh_frame_collect.bald_eh_frame_pc_begin.empty_range,ForeignCalls.function11,none_,bind_ok,sym,lift]
       split
       · exact ⟨true,rfl⟩
       · split
-        · exact ⟨b',answers⟩
+        · rename_i low
+          have cast : (UScalar.cast .Usize s : Std.Usize).val = s.val := by
+            rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by scalar_tac)
+          exact asks.empty r member coded s sis (by rw [← cast]; exact low)
         · exact ⟨false,rfl⟩
     exact ⟨_,live',s,.target extent empty fis at_ stays code ⟨by change field.val < _; omega,⟨by change row.val ≤ next.val; omega,by change next.val ≤ _; omega⟩,
       r,member,rfl⟩,right',by rw [sis,names.2.1],id,fun k _ => k⟩
@@ -254,16 +267,16 @@ private theorem holds (data : Slice Std.U8) : EhFrame.Holds data.val (whole data
 
 /-- **The walk gets the records that the Lean linker reads**, or refuses one of the headers. `met` has the headers before `pos`. -/
 theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (small : data.val.length < 2^32-16)
-    (asks : Asks inst input data c relas here there fixed glob) : ∀ {pos next : Nat} {rs : List Record}, Split c .x86 pos next rs →
+    (asks : Asks inst input data c relas here there fixed glob code Is) : ∀ {pos next : Nat} {rs : List Record}, Split c .x86 pos next rs →
     ∀ (at_ row : Std.Usize) (live : bald_eh_frame_collect.bald_eh_frame_runs.live.Last) (met : List (Std.U32 × CachedCie)), at_.val = pos → row.val = next →
       FrameLive.Right (FrameLive.stays here there fixed glob.val p.lld) live → met.length ≤ pos →
       (∀ m ∈ met, m.1.val < pos ∧ Header data p.pic m.1.val m.2) →
       (∀ r ∈ rs, ∀ o, r.cie = some o → (∃ m ∈ met, m.1.val = o) ∨ ∃ x ∈ rs, x.start = o ∧ x.cie = none) →
-      (∀ r ∈ rs, r.cie.isSome → ∃ x, r.subject = .ok x) →
+      (∀ r ∈ rs, r.cie.isSome → (∃ x, r.subject = .ok x) ∧ code (r.start+8)) →
       ∃ ps res, Rest (σ := Shipped) inst input data ⟨false,false,glob⟩ p (FrameParsed.Shown relas) (⟨data,at_,false,false⟩ : _root_.bald_eh_frame_read.Records) at_ row live met ps res ∧
         ps.length ≤ rs.length ∧ match res with
           | none => True
-          | some (last,rows) => (rows.val ≤ relas.length ∧ FrameRelocs.Ordered last.val ((relas.map (·.r_offset)).drop rows.val)) ∧ List.Forall₂ (Tells data c p.pic (FrameLive.stays here there fixed glob.val p.lld)) rs ps := by
+          | some (last,rows) => (rows.val ≤ relas.length ∧ FrameRelocs.Ordered last.val ((relas.map (·.r_offset)).drop rows.val)) ∧ List.Forall₂ (Tells data c p.pic (FrameLive.stays here there fixed glob.val p.lld) Is) rs ps := by
   have mx := data.property
   obtain ⟨len,_⟩ := forall_get asks.names
   simp only [Array.length_toList] at len
@@ -316,7 +329,22 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
         rw [just b' h]
         exact FrameSizes.pointers_err b err parsed glob p gnu found
       | Ok raw =>
-        obtain ⟨key,keyed⟩ := asks.key start stop row next'
+        have cut := forall_cut row.val (next'.val-row.val) asks.names
+        have listed : relocs.toList = (c.relocs.toList.drop row.val).take (next'.val-row.val) := by rw [rows.all,Array.toList_extract]
+        rw [← listed] at cut
+        obtain ⟨key,keyed,keys⟩ := asks.key start stop row next' order (by omega) (by omega) (by omega) (fun r m => by
+          obtain ⟨i,low,rfl⟩ := List.getElem_of_mem m
+          obtain ⟨same,all⟩ := forall_get cut
+          have low' : i < relocs.toList.length := by rw [same]; exact low
+          have names := all i _ _ (List.getElem?_eq_getElem low') (List.getElem?_eq_getElem low)
+          have at_ : relocs.toList[i] = c.relocs[row.val+i]! := by
+            simp only [rows.all] at low' ⊢
+            simp only [Array.length_toList,Array.size_extract] at low'
+            rw [Array.getElem_toList,Array.getElem_extract,getElem!_pos]
+          have here := rows.inside (row.val+i) (by omega) (by
+            rw [rows.all] at low'; simp only [Array.length_toList,Array.size_extract] at low'; omega)
+          rw [← at_,names.1] at here
+          exact ⟨by omega,by omega⟩)
         let number : Std.U32 := UScalar.ofNatCore (ty := .U32) met.length (by change _ < 2^32; omega)
         let h : CachedCie := ⟨number,(converted p.pic raw).1,(converted p.pic raw).2⟩
         have read : Header data p.pic start.val h := ⟨b,raw,_,bytes,parsed,rfl⟩
@@ -343,10 +371,10 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
           exact FrameSizes.pointers_ok b raw parsed glob p gnu found
         · cases res with
           | none => trivial
-          | some lr => exact ⟨all.1,.cons ⟨start,stop,h,key,rfl,rfl,by simp only; omega,read⟩ all.2⟩
+          | some lr => exact ⟨all.1,.cons ⟨start,stop,h,key,rfl,rfl,by simp only; omega,read,_,cut,keys⟩ all.2⟩
     · -- a frame description
       have names_ : (if (id == 0) = true then none else some (start.val+4-id) : Option Nat) = some (start.val+4-id) := by simp [header]
-      obtain ⟨x,subject⟩ := subjects _ List.mem_cons_self (by simp [header])
+      obtain ⟨⟨x,subject⟩,coded⟩ := subjects _ List.mem_cons_self (by simp [header])
       have found : relocs.find? (·.offset == start.val+8) = some x := by
         unfold SystemLink.Frames.Record.subject at subject
         simp only at subject
@@ -360,7 +388,7 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
           · simp [header] at none_
           · have := starts rest y a; omega
       obtain ⟨k,live',s,verdict_,right',s_is,yes,no⟩ := verdict (inst := inst) gnu is small asks (start := start) (stop := stop) (row := row) (next := next') (h := m.2) (o := m.1.val) (known m there).2 (by omega) (by omega)
-        (by rw [xe]; exact rows) found right
+        (by rw [xe]; exact rows) found coded right
       obtain ⟨ps,res,walk_,short_,all⟩ := ih stop next' live' met (by omega) rfl right' (by omega)
         (fun m there => by have := known m there; exact ⟨by omega,this.2⟩)
         (fun r there o told => by
@@ -370,7 +398,7 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
             · simp [header] at none_
             · exact .inr ⟨x,a,b,none_⟩)
         (fun r there => subjects r (List.mem_cons_of_mem _ there))
-      refine ⟨.fde start stop m.2 k :: ps,res,.fde stepped (by simp only; omega) (off := m.1) (by simp only; omega) there (by simp only; omega) (by simp only; omega)
+      refine ⟨.fde start stop m.1 m.2 k :: ps,res,.fde stepped (by simp only; omega) (off := m.1) (by simp only; omega) there (by simp only; omega) (by simp only; omega)
         inside_ fetch verdict_ walk_,by simp; omega,?_⟩
       cases res with
       | none => trivial
@@ -379,7 +407,7 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
         unfold Tells
         simp only [names_]
         rw [← at_is]
-        exact ⟨start,stop,m.2,k,rfl,rfl,by omega,(known m there).2,x,s,subject,s_is,yes,no⟩
+        exact ⟨start,stop,m.1,m.2,k,rfl,rfl,by omega,rfl,(known m there).2,x,s,subject,s_is,yes,no⟩
 
 theorem count {m : SystemLink.Machine} : ∀ {pos next : Nat} {rs : List Record}, Split c m pos next rs → rs = [] ∨ pos+8*rs.length ≤ c.data.size := by
   intro pos next rs s
@@ -395,12 +423,12 @@ theorem count {m : SystemLink.Machine} : ∀ {pos next : Nat} {rs : List Record}
 then the walk succeeds, or it refuses a header. It gives the records in order: `Tells` says which stay, and `Left` what goes when no frame
 description needs it. -/
 theorem collects (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (small : data.val.length < 2^32-16)
-    (asks : Asks inst input data c relas here there fixed glob) {rs : Array Record} (read : SystemLink.Frames.records c = .ok rs)
-    (subjects : ∀ r ∈ rs, r.cie.isSome → ∃ x, r.subject = .ok x) {O C : Type} {watch : walk.Observer O C} {ctx : C} {Held : Nat → O → Prop}
+    (asks : Asks inst input data c relas here there fixed glob code Is) {rs : Array Record} (read : SystemLink.Frames.records c = .ok rs)
+    (subjects : ∀ r ∈ rs, r.cie.isSome → (∃ x, r.subject = .ok x) ∧ code (r.start+8)) {O C : Type} {watch : walk.Observer O C} {ctx : C} {Held : Nat → O → Prop}
     (seen : FrameParse.Takes watch ctx (FrameParsed.Shown relas) Held) (o : O) (held : Held 0 o) (found : Found) :
     ∃ res o' found', walk.records (σ := Shipped) inst watch input ctx o ⟨false,false,glob⟩ p found = ok (res,o',found') ∧
       ((∃ err, res = .Err err) ∨ ∃ (w : walk.Walked K) (ps : List (FrameMixed.Part K)), res = .Ok (some w) ∧
-        List.Forall₂ (Tells data c p.pic (FrameLive.stays here there fixed glob.val p.lld)) rs.toList ps ∧
+        List.Forall₂ (Tells data c p.pic (FrameLive.stays here there fixed glob.val p.lld) Is) rs.toList ps ∧ FrameMixed.Owned [] ps ∧
         w.rows.val ≤ relas.length ∧ FrameMixed.Marks (ps.any FrameMixed.Part.relative) found found' ∧ Held (ps.map FrameMixed.Part.seen).sum o' ∧
         FrameMixed.Left (ps.any FrameMixed.Part.gone) (ps.flatMap FrameMixed.Part.out) (ps.flatMap FrameMixed.Part.keys) w.records.val w.keys.val) := by
   obtain ⟨split,named⟩ := SystemLink.Frames.split read
@@ -426,7 +454,7 @@ theorem collects (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) 
       rw [FrameParsed.ordered_same,FrameRelocs.ordered_exact asks.rows]
       exact congrArg ok (decide_eq_true all.1.2))
     o { found with cfi := found.cfi || decide (Slice.len data > 8#usize) } (alloc.vec.Vec.new Rec) (alloc.vec.Vec.new K) ⟨[]⟩ ⟨none,none⟩ false fresh (by simp; omega) (by simp; omega) 0 (by simp) held
-  have bytes := asks.data
+  have bytes := asks.bytes
   have table_ : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default Std.U32 RecordIndex
       rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault = ok ⟨[]⟩ := rfl
   have live_ : bald_eh_frame_collect.bald_eh_frame_runs.live.Last.Insts.CoreDefaultDefault.default = ok none := by
@@ -441,7 +469,7 @@ theorem collects (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) 
     | none => exact .inl gives
     | some lr =>
       obtain ⟨w',ok_,rows,marks,held',left⟩ := gives
-      exact .inr ⟨w',ps,ok_,all.2,by rw [rows]; exact all.1.1,marks,by simpa using held',by simpa using left⟩
+      exact .inr ⟨w',ps,ok_,all.2,FrameMixed.owned rest [] rfl (by simp),by rw [rows]; exact all.1.1,marks,by simpa using held',by simpa using left⟩
 
 #print axioms derives
 #print axioms collects

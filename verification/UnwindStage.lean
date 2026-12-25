@@ -9,6 +9,15 @@ The Lean linker refuses absolute addresses of the program in the records of an o
 namespace SystemLink.Stages
 open Std Relr Meaning
 
+/-- What the records of the inputs need: bytes in `.eh_frame` without its end marker, and rows in the search table. A header with the same bytes and
+references is there once. -/
+def room (p : Selection) (ds : List Described) : Nat × Nat :=
+  let headers := (ds.foldl (init := ({} : HashMap (List UInt8 × List (Nat × Nat × Key × Int)) Nat)) fun all d =>
+    let a := p.atoms[d.atom]!
+    all.insert ((a.data.data.extract d.header.start (d.header.start+d.header.size)).toList,
+      d.header.relocs.toList.map fun r => (r.offset-d.header.start,r.code,p.link.key a.file r.symbol,r.addend)) d.header.size)
+  ((ds.map (·.record.size)).sum+headers.fold (fun n _ size => n+size) 0,ds.length)
+
 /-- The address of each record in the order of `described`. -/
 abbrev Listing := List Nat
 
@@ -19,10 +28,11 @@ def codeOf (d : Described) : Option Nat := (c.places.base[d.code]?).map fun base
 
 /-- The record at `a` says the same as that of the inputs, and so does the header that it leads to. -/
 def written (d : Described) (a : Nat) : Bool := (do
-  let data := (c.data d.atom).data
-  let first ← (Frames.instructions data d.header.start d.encoding d.record.start).toOption
+  let data := c.program.atoms[d.atom]!.data.data
+  let start ← d.record.cie
+  let first ← (Frames.instructions data start d.encoding d.record.start).toOption
   guard (c.recorded d.atom d.record first a)
-  guard (c.recorded d.atom d.header (Case.headerRules data d.header.start) (a+4-(← c.number (a+4) 4)))
+  guard (c.recorded d.atom d.header (Case.headerRules data start) (a+4-(← c.number (a+4) 4)))
   let q ← c.near (a+8) 8
   guard ((Frames.address c.bytes d.encoding q (a+8)).toOption == codeOf c d)).isSome
 
@@ -48,22 +58,21 @@ def Lists (l : Listing) (ds : List Described) : Prop := ∀ x ∈ l.conditions c
 
 end Listing
 
-/-- What stream 127 proves. `measure` gives the sizes of `.eh_frame` and of the search table before anything has an address, and `write` fills
-its `zone`, which has these sizes. `Before` and `Rest` are as in `ContentsClaim`: what the layout and the slots supply, and what the
-other writers do. Two records for the same code are outside of `lists`, and with a search table `Excused` allows Bald to refuse them. A personality routine that is reached through a word of the GOT needs that word from the slots. -/
-structure UnwindClaim (measure : Selection → (Section → Bool) → Option (Nat × Nat)) (zone : Selection → Places → Nat → Prop)
-    (Before : Selection → (Section → Bool) → Nat × Nat → Places → Spots → Prop) (Rest : Selection → Places → ByteArray → Prop)
-    (write : Selection → (Section → Bool) → Places → Spots → ByteArray → Option ByteArray) (listing : Selection → (Section → Bool) → Places → Listing) : Prop where
-  measured : ∀ p kept ds, described p kept = .ok ds → (measure p kept).isSome ∨ LinkReference.Equivalence.Excused p
-  touches : ∀ p kept sizes w s old new, measure p kept = some sizes → Before p kept sizes w s → write p kept w s old = some new →
-    Same (fun i => ¬zone p w i) old new
-  lists : ∀ p kept sizes w s old new (f : File) ds, measure p kept = some sizes → Before p kept sizes w s → write p kept w s old = some new →
-    Same (zone p w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f → described p kept = .ok ds → separate ds = true →
+/-- What stream 127 proves. `measure` gives the sizes of `.eh_frame` and of the search table, and `write` fills its `zone`, which has these sizes.
+`γ` is what the linker adds for code of its own: records for the PLT. They need the slots, and can grow until the layout settles, so `measure` gets them
+from the layout and not only from the program. `Before` and `Rest` are as in `ContentsClaim`: what the layout and the slots supply, and what the
+other writers do. A personality routine that is reached through a word of the GOT needs that word from the slots. The condition that 127 owes
+follows from `lists` ([UnwindDelivers](UnwindDelivers.lean)). -/
+structure UnwindClaim {γ : Type} (measure : Selection → (Section → Bool) → γ → Option (Nat × Nat)) (zone : Selection → γ → Places → Nat → Prop)
+    (Before : Selection → (Section → Bool) → γ → Nat × Nat → Places → Spots → Prop) (Rest : Selection → Places → ByteArray → Prop)
+    (write : Selection → (Section → Bool) → γ → Places → Spots → ByteArray → Option ByteArray) (listing : Selection → (Section → Bool) → Places → Listing) : Prop where
+  measured : ∀ p kept own ds, described p kept = .ok ds → (measure p kept own).isSome ∨ LinkReference.Equivalence.Excused p
+  touches : ∀ p kept own sizes w s old new, measure p kept own = some sizes → Before p kept own sizes w s → write p kept own w s old = some new →
+    Same (fun i => ¬zone p own w i) old new
+  lists : ∀ p kept own sizes w s old new (f : File) ds, measure p kept own = some sizes → Before p kept own sizes w s → write p kept own w s old = some new →
+    Same (zone p own w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f → described p kept = .ok ds → separate ds = true →
       (listing p kept w).Lists ⟨p,w,f⟩ ds
-  delivers : ∀ p kept sizes w s old new (f : File), measure p kept = some sizes → Before p kept sizes w s → write p kept w s old = some new →
-    Same (zone p w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f →
-      LinkReference.Equivalence.Delivers .unwinding ⟨p,w,f⟩
-  complete : ∀ p kept sizes w s old, measure p kept = some sizes → Before p kept sizes w s →
-    (write p kept w s old).isSome ∨ LinkReference.Equivalence.Excused p
+  complete : ∀ p kept own sizes w s old, measure p kept own = some sizes → Before p kept own sizes w s →
+    (write p kept own w s old).isSome ∨ LinkReference.Equivalence.Excused p
 
 end SystemLink.Stages

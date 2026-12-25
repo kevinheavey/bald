@@ -6001,10 +6001,11 @@ Still open:
 
 - Cargo dev builds pass `/OPT:REF,NOICF`, which turns `/INCREMENTAL` off as
   in `link.exe`, so every ruff edit linked in full (2.49 s an edit). A
-  Cargo binary's dev link now keeps the incremental layout, as rustc's
-  links do on ELF (`bald_args_incremental::finish`): 1.29 s an edit with
-  rustc's own flags, back to back, the patched binary running. Tests,
-  benches, build scripts and release builds (`/OPT:REF,ICF`) are as before.
+  Cargo binary's dev link then kept the incremental layout, and with it all
+  unused code: 1.29 s an edit with rustc's own flags, back to back. Since
+  2026-12-24 every link with `/OPT:REF,NOICF` patches, without unused code
+  (see [Rust debug builds](native-relinks.md#rust-debug-builds)). Release
+  builds (`/OPT:REF,ICF`) are as before.
 - After a fresh `/INCREMENTAL` ruff link (1.0 s) the worker records the
   next patch's state for another 1.9 s (3.3-3.5 s before 5d796f62f0, whose
   boundary shapes keyed one section at a time); a link started meanwhile,
@@ -6069,6 +6070,11 @@ the PE route; a merge pool on the idle hardware threads did not shorten
 the wait.
 
 ### Cargo test binaries: kept on full links
+
+Out of date since 2026-12-24: the exception for `CARGO_BIN_NAME` is gone, and
+test binaries patch as all links with `/OPT:REF,NOICF` do. Their first link
+now is a plain one that prepares nothing, so a build from scratch no longer
+pays for the layout, which was the bar that failed. The relinks after it do.
 
 `cargo test` binaries keep rustc's full links: the dev-link exception needs
 `CARGO_BIN_NAME`, which Cargo sets only for binaries and examples (and for a

@@ -202,6 +202,8 @@ fn a_blob_moved_to_another_placement_is_that_placements_encoding() {
             };
             let now = OutputGeometry { symtab_off: 999, dynsym_off: has_dynsym.then_some(888), ..was };
             let old = encode(&before, &data, was);
+            let slots = bald_input_cache_fingerprint::geometry::symtab_slots(&old).unwrap();
+            assert_eq!(slots.collect::<Vec<_>>(), [(1, 9)]);
             // Moved, its unwind entry dropped; or its section dropped too.
             for offset in [0x8000, u64::MAX] {
                 after.jobs = vec![SectionCopyRecord::new(section, offset, body.body.len as u64)];

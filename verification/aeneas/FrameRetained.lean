@@ -58,7 +58,10 @@ theorem retained {K : Type} (records : alloc.vec.Vec Rec) (keys : alloc.vec.Vec 
     ∃ records' keys' new, retain_live_cies records keys = ok (records',keys') ∧
       records'.val = (records.val.filter fun r => FrameRetain.stays new r).map (FrameRetain.moved new) ∧
       (∀ r ∈ records.val, FrameRetain.stays new r = true ↔ Used records.val r) ∧
-      ∀ r ∈ records.val, Used records.val r → keys'.val[(FrameRetain.moved new r).payload.val]? = keys.val[r.payload.val]? := by
+      (∀ r ∈ records.val, Used records.val r → keys'.val[(FrameRetain.moved new r).payload.val]? = keys.val[r.payload.val]?) ∧
+      (∀ r ∈ records.val, Used records.val r → (FrameRetain.moved new r).payload.val = FrameCies.before (FrameCies.named (owners records.val)) 0 r.payload.val) ∧
+      keys'.val = FrameCies.survivors (FrameCies.named (owners records.val)) 0 keys.val ∧
+      ∀ r ∈ records.val, FrameCies.named (owners records.val) r.payload.val = true ↔ Used records.val r := by
   let blank : Slice Std.U32 := Slice.from (List.replicate keys.val.length bald_eh_frame_collect.bald_eh_frame_runs.cies.DEAD) (by simp)
   have named (r : Rec) : FrameCies.named (owners records.val) r.payload.val = true ↔ Used records.val r := by
     simp only [FrameCies.named,owners,List.any_map,List.any_eq_true,Function.comp,Used]
@@ -92,16 +95,20 @@ theorem retained {K : Type} (records : alloc.vec.Vec Rec) (keys : alloc.vec.Vec 
       exact ⟨fun h => by omega,fun h => by cases h⟩
   obtain ⟨records',keys',done_,left,left'⟩ := FrameRetain.retain_exact records keys blank out (by simp [blank])
     ((same _ _).trans run) size inside
-  refine ⟨records',keys',out.val,done_,left,fun r m => ?_,fun r m used => ?_⟩
+  have all_keys : keys'.val = FrameCies.survivors (FrameCies.named (owners records.val)) 0 keys.val := by
+    rw [left',agree (FrameCies.named (owners records.val)) out.val keys.val 0 fun n lt => by
+      obtain ⟨y,there',is',_⟩ := at_ n lt
+      rw [Nat.zero_add,there',Option.some.injEq]; exact is']
+  refine ⟨records',keys',out.val,done_,left,fun r m => ?_,fun r m used => ?_,fun r m used => ?_,all_keys,fun r _ => named r⟩
   · obtain ⟨x,there,is,_⟩ := at_ _ (inside r m)
     rw [← named r,FrameRetain.stays,there]
     simp only [ne_eq,Option.some.injEq,is,decide_eq_true_eq,Bool.not_eq_false]
   · obtain ⟨x,there,_,is⟩ := at_ _ (inside r m)
     have key := List.getElem?_eq_getElem (inside r m)
     have := FrameCies.survives (FrameCies.named (owners records.val)) _ 0 _ _ key (by rw [Nat.zero_add]; exact (named r).mpr used)
-    rw [left',agree (FrameCies.named (owners records.val)) out.val keys.val 0 fun n lt => by
-      obtain ⟨y,there',is',_⟩ := at_ n lt
-      rw [Nat.zero_add,there',Option.some.injEq]; exact is',key,← this]
+    rw [all_keys,key,← this]
+    simp only [FrameRetain.moved,there,Option.getD_some,is ((named r).mpr used)]
+  · obtain ⟨x,there,_,is⟩ := at_ _ (inside r m)
     simp only [FrameRetain.moved,there,Option.getD_some,is ((named r).mpr used)]
 #print axioms retained
 end FrameRetained

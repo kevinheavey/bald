@@ -73,6 +73,48 @@ fn an_earlier_object_answers_a_request_before_an_as_needed_library() {
 }
 
 #[test]
+fn a_request_acts_as_an_object_before_all_other_inputs_would() {
+    // Bald passed over the libraries in front of the first object, and
+    // extracted members as if the library that the request keeps were dropped.
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let main = t.object("main.s", ".globl _start\n_start: ret\n");
+    let reference = t.object("reference.s", ".text\ncall foo@PLT\n");
+    let foo = t.object("foo.s", ".globl foo\n.type foo,@function\nfoo: jmp bar@PLT\n");
+    let bar = t.object("bar.s", ".globl bar\n.type bar,@function\nbar: ret\n");
+    let own = t.object("own.s", ".globl foo,own\n.type foo,@function\nfoo: ret\nown: ret\n");
+    let first = link(&t, "first.so", &[&foo], &["-shared", "-soname", "first.so"]);
+    let second = link(&t, "second.so", &[&foo], &["-shared", "-soname", "second.so"]);
+    let archive = t.path("members.a");
+    Command::new("ar").arg("rc").arg(&archive).args([&own, &bar]).checked_output();
+    for (inputs, needed, member) in [
+        (vec![&first, &second, &archive, &main], "[first.so]", "bar"),
+        (vec![&main, &first, &archive, &second], "[first.so]", "bar"),
+        (vec![&archive, &main, &first, &second], "", "own"),
+    ] {
+        let inputs: Vec<_> = inputs.into_iter().map(|input| input.as_path()).collect();
+        for kind in ["-pie", "-shared"] {
+            for request in [true, false] {
+                let (flags, inputs) = if request {
+                    (vec![kind, "--as-needed", "-u", "foo"], inputs.clone())
+                } else {
+                    (vec![kind, "--as-needed"], [&[reference.as_path()], &inputs[..]].concat())
+                };
+                let out = link(&t, "out", &inputs, &flags);
+                let dynamic = readelf_stdout(&["-dW"], &out);
+                let libraries: Vec<_> = dynamic.lines().filter(|line| line.contains("NEEDED")).collect();
+                assert_eq!(libraries.len(), usize::from(!needed.is_empty()), "{inputs:?} {flags:?}: {dynamic}");
+                assert!(dynamic.contains(needed), "{inputs:?} {flags:?}: {dynamic}");
+                let symbols = readelf_stdout(&["-sW"], &out);
+                for name in ["bar", "own"] {
+                    let extracted = symbols.lines().any(|line| line.ends_with(&format!(" {name}")));
+                    assert_eq!(extracted, name == member, "{inputs:?} {flags:?}: {symbols}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_weak_hidden_reference_leaves_an_archives_definition_to_other_references() {
     // GNU ld ignores a library's `foo` once an input refers to it with
     // non-default visibility, so the other object's plain reference

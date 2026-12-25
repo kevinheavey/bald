@@ -188,9 +188,12 @@ class Build:
         text.parent.mkdir(parents=True, exist_ok=True)
         env = {**environment(), "VCPKG_ROOT": str(self.root), "VCPKG_DISABLE_METRICS": "1",
                "VCPKG_DEFAULT_HOST_TRIPLET": self.host}
+        if mode == "link":
+            # MSBuild deletes what its tracker wrote about each process of a link. The two that the shim adds confuse it.
+            env.update({"TrackFileAccess": "false", "VCPKG_KEEP_ENV_VARS": "TrackFileAccess"})
         started = time.monotonic()
         with text.open("wb") as log:
-            code, _ = run([self.root / "vcpkg.exe", "install", f"{port}:{self.triplet}", "--classic", "--no-binarycaching",
+            code, _ = run([self.root / "vcpkg.exe", "install", f"{port}:{self.triplet}", "--classic", "--no-binarycaching", "--recurse",
                            f"--overlay-triplets={self.work / 'triplets'}", f"--x-buildtrees-root={top / 'buildtrees'}",
                            f"--x-packages-root={top / 'packages'}", f"--x-install-root={top / 'installed'}",
                            f"--downloads-root={self.work / 'downloads'}", "--clean-packages-after-build"],
@@ -200,7 +203,7 @@ class Build:
     def probe(self, name):
         """Run a script of probes/, which says itself what it found."""
         where = self.results / f"probe-{name}"
-        where.mkdir()
+        where.mkdir(parents=True)
         real = Path(shutil.which("cl")).with_name("link-real.exe")
         env = dict(environment(), REAL_LINK=str(real), BALD=str(self.shim.tools / "bald/lld-link.exe"),
                    LLD=str(self.shim.tools / "lld/lld-link.exe"))
@@ -308,7 +311,9 @@ class Build:
 
     def trees(self, name, result, bad):
         """Compare what the two builds installed."""
-        lists = {mode: self.files(mode, name) for mode in ("link", "bald")}
+        # Ports that only help to build others have no links, and the second build may find them there already.
+        lists = {mode: {f for f in self.files(mode, name) if not re.search(r"/share/vcpkg-", str(f).replace("\\", "/"))}
+                 for mode in ("link", "bald")}
         if missing := lists["link"]-lists["bald"]:
             bad("installed", "files that only link.exe's build has", sorted(missing))
         if more := lists["bald"]-lists["link"]:
@@ -423,7 +428,8 @@ class Build:
         where.mkdir()
         crt = "/MT" if TRIPLETS[self.triplet][1] == "static" else "/MD"
         libraries = [f"/defaultlib:{p.name}" for p in sorted((top / "lib").glob("*.lib"))]
-        code, out = run(["cl", "/nologo", "/O2", "/Z7", crt, "/EHsc", "/std:c++20", "/utf-8", "/wd5105", f"/I{top / 'include'}", source,
+        code, out = run(["cl", "/nologo", "/O2", "/Z7", crt, "/EHsc", "/std:c++20", "/utf-8", "/wd5105", f"/I{top / 'include'}",
+                         *(f"/I{top / other}" for other in ("include/libxml2", "include/glib-2.0", "lib/glib-2.0/include")), source,
                          "/Fe:smoke.exe", "/link", "/debug", "/incremental:no", "/opt:ref,icf", f"/libpath:{top / 'lib'}", *libraries,
                          *(f"{s}.lib" for s in SYSTEM)], where)
         if code:
@@ -451,12 +457,12 @@ def compare_files(one, two):
         a, b = facts.import_library(one), facts.import_library(two)
         if a is None and b is None:
             return []
-        rows = facts.difference({"import library": a or []}, {"import library": b or []}, 20)
+        rows = facts.difference(facts.rebuilt({"import library": a or []}), facts.rebuilt({"import library": b or []}), 20)
         return [("import library", row["rows"]) for row in rows]
     if two.read_bytes()[:2] != b"MZ":
         return []
     found = [("broken image", problems)] if (problems := facts.broken(two)) and not facts.broken(one) else []
-    for row in facts.difference(facts.image(one), facts.image(two)):
+    for row in facts.difference(facts.rebuilt(facts.image(one)), facts.rebuilt(facts.image(two))):
         if row["what"] not in facts.LAYOUT:
             found.append((row["what"], row["rows"]))
     return found

@@ -63,35 +63,67 @@ structure Request where
   wrapped : List Name := []
   /-- `-shared` -/
   shared : Bool := false
+  /-- `-dynamic-linker`: the program that loads this one. -/
+  loader : Option Name := none
+  /-- `-soname`: the name by which others ask for this library. -/
+  soname : Option Name := none
+  /-- `-rpath`, in order: where the loader searches for the libraries, in a DT_RUNPATH or, with `--disable-new-dtags`, in a DT_RPATH. -/
+  paths : List Name := []
+  oldPaths : Bool := false
+  /-- The words after `-z`, in order. -/
+  settings : List String := []
+  /-- `--version-script`, and the files after `--dynamic-list` -/
+  script : Option ByteArray := none
+  lists : List ByteArray := []
+  /-- `--export-dynamic-symbol`: patterns for more names that others can find. -/
+  shown : List Name := []
+  /-- `-E`: other files can find all names of the program. -/
+  exports : Bool := false
+  /-- `-Bsymbolic` binds the names of a library to its own definitions, and `-Bsymbolic-functions` those of functions. -/
+  symbolic : Bool := false
+  symbolicFunctions : Bool := false
+  /-- The functions that run before and after all others, usually `_init` and `_fini`. -/
+  init : Name := ascii "_init"
+  fini : Name := ascii "_fini"
 
 structure Command where
   request : Request := {}
   /-- `-L`, in order. -/
   directories : List Name := []
   whole : Bool := false
-  /-- `-l` only finds archives. Without this it also finds shared libraries, which this description doesn't cover yet. -/
+  /-- `-l` only finds archives. Without this it finds a shared library first. -/
   static : Bool := false
+  /-- `--as-needed`: a shared library only takes part if a name is needed from it. -/
+  optional : Bool := false
+  /-- What `--push-state` saved: `whole`, `static` and `optional`. -/
+  saved : List (Bool × Bool × Bool) := []
   /-- What has been read so far. While a group is open, `outer` has what stands before it. -/
   items : List Group := []
   outer : Option (List Group) := none
 
-/-- Options that don't change what a static program is, alone and with a value behind them. -/
+/-- Options that don't change what a program is, alone and with a value behind them. -/
 def ignored : List String :=
-  ["--as-needed","--no-as-needed","--push-state","--pop-state","--no-dynamic-linker","-O1","--build-id",
-   "-nostdlib","--no-undefined","--trace","-t","--stats","--fatal-warnings","-s","-S","--strip-all","--strip-debug","--no-gc-sections","-X","-x"]
-def ignoredPrefixes : List String := ["--hash-style=","-plugin-opt=","--build-id=","--sysroot=","-Map=","--threads="]
-def ignoredValues : List String := ["-o","-m","-plugin","-dynamic-linker","-z","-Map","--sysroot"]
+  ["-O1","--no-copy-dt-needed-entries","--no-undefined-version","--allow-shlib-undefined","--no-allow-shlib-undefined","--build-id",
+   "-nostdlib","--trace","-t","--stats","--fatal-warnings","-s","-S","--strip-all","--strip-debug","--no-gc-sections","-X","-x"]
+def ignoredPrefixes : List String := ["--hash-style=","-plugin-opt=","--build-id=","--sysroot=","-Map=","--threads=","--compress-debug-sections="]
+def ignoredValues : List String := ["-o","-m","-plugin","-Map","--sysroot","-rpath-link"]
 
-/-- The words of a small linker script, such as `GROUP ( /lib/libm-2.39.a /lib/libmvec.a )`, without comments. -/
-def scriptWords (b : ByteArray) : List String := Id.run do
+/-- The words of a small linker script, such as `GROUP ( /lib/libm-2.39.a /lib/libmvec.a )`, without comments. A sign is a word of its own. -/
+def scriptWords (b : ByteArray) (signs : List String := ["(",")"]) : List String := Id.run do
   let text := String.ofList ((slice b 0 b.size).map Char.ofNat)
   let text := "".intercalate (((text.splitOn "/*").zipIdx).map fun (part,i) =>
     if i == 0 then part else "".intercalate ((part.splitOn "*/").drop 1))
-  return ((text.replace "(" " ( ").replace ")" " ) " |>.split Char.isWhitespace).toList.map (·.toString) |>.filter (· != "")
+  return ((signs.foldl (fun t s => t.replace s s!" {s} ") text).split Char.isWhitespace).toList.map (·.toString) |>.filter (· != "")
 
-/-- An object, which always takes part, or an archive. With `--whole-archive` all its members take part. -/
-def pool (files : Name → Option ByteArray) (whole : Bool) (path : Name) (b : ByteArray) : Option Pool :=
-  if slice b 0 4 == [127,69,76,70] then some [(readObject b false,true)]
+/-- A shared library among the files of a link. `ShortDynamic` adds the names that it has. Its only section here has the name of the file, and it
+counts as a member of an archive if it can be left out. -/
+def library (path : Name) (b : ByteArray) (optional : Bool) : Object :=
+  { (default : Object) with bytes := b, member := optional, sections := #[{ (default : Section) with name := path }] }
+
+/-- An object, which always takes part, a shared library, or an archive. With `--whole-archive` all members take part. `word` is how
+the command names the file. -/
+def pool (files : Name → Option ByteArray) (whole : Bool) (path : Name) (b : ByteArray) (optional : Bool := false) (word : Name := path) : Option Pool :=
+  if slice b 0 4 == [127,69,76,70] then some [if num b 16 2 = 3 then (library (if (ascii "-l").isPrefixOf word then (path.reverse.takeWhile (· != 47)).reverse else word) b optional,!optional) else (readObject b false,true)]
   else if slice b 0 8 == ascii "!<arch>\n" || slice b 0 8 == ascii "!<thin>\n" then
     some ((members files (path.reverse.dropWhile (· != 47)).reverse b).map fun m => (readObject m true,whole))
   else none
@@ -108,9 +140,18 @@ def definition (s : String) : Option (Name × Option Name × Int) := do
   | _, [a,k], _ => return (ascii name,some (← other a),-(← number k))
   | _, _, _ => return (ascii name,some (← other value),0)
 
+/-- The files that a script names. It can also write `AS_NEEDED ( FILE... )`. `look` finds a file. -/
+def scriptFiles (files : Name → Option ByteArray) (look : Name → Option (Name × ByteArray)) (whole : Bool) : (optional : Bool) → List String → Option (List Pool)
+  | _, [] => some []
+  | _, "AS_NEEDED" :: "(" :: ws => scriptFiles files look whole true ws
+  | _, ")" :: ws => scriptFiles files look whole false ws
+  | optional, w :: ws => do
+    let (path,b) ← look (ascii w)
+    return (← pool files whole path b optional (ascii w)) :: (← scriptFiles files look whole optional ws)
+
 /-- What a file of the command is. A script names other files, as a `GROUP` or one by one. -/
-def item (files : Name → Option ByteArray) (whole : Bool) (path : Name) (b : ByteArray) : Option (List Group) :=
-  match pool files whole path b with
+def item (files : Name → Option ByteArray) (look : Name → Option (Name × ByteArray)) (whole : Bool) (path : Name) (b : ByteArray) (optional : Bool := false) (word : Name := path) : Option (List Group) :=
+  match pool files whole path b optional word with
   | some p => some [[p]]
   | none =>
     let words := scriptWords b
@@ -118,14 +159,48 @@ def item (files : Name → Option ByteArray) (whole : Bool) (path : Name) (b : B
     match words with
     | kind :: "(" :: rest =>
       if rest.getLast? != some ")" || !["GROUP","INPUT"].contains kind then none else do
-        let ps ← rest.dropLast.mapM fun w => (files (ascii w)).bind (pool files whole (ascii w))
+        let ps ← scriptFiles files look whole optional rest.dropLast
         return if kind == "GROUP" then [ps] else ps.map ([·])
     | _ => none
 
-/-- `-lNAME` is `libNAME.a` in the first directory that has it, and `-l:NAME` is the file `NAME`. -/
-def library (files : Name → Option ByteArray) (directories : List Name) (name : Name) : Option (Name × ByteArray) :=
-  let file := if name.head? == some 58 then name.drop 1 else ascii "lib" ++ name ++ ascii ".a"
-  directories.findSome? fun d => (files (d ++ [47] ++ file)).map (d ++ [47] ++ file,·)
+/-- `-lNAME` is `libNAME.so` or `libNAME.a` in the first directory that has one, and `-l:NAME` is the file `NAME`. -/
+def find (files : Name → Option ByteArray) (static : Bool) (directories : List Name) (name : Name) : Option (Name × ByteArray) :=
+  let names := if name.head? == some 58 then [name.drop 1] else
+    ((if static then [".a"] else [".so",".a"]).map fun e => ascii "lib" ++ name ++ ascii e)
+  directories.findSome? fun d => names.findSome? fun file => (files (d ++ [47] ++ file)).map (d ++ [47] ++ file,·)
+
+/-- A file that a script names: by its path, or like `-l` in the directories of the command. -/
+def lookup (files : Name → Option ByteArray) (static : Bool) (directories : List Name) (word : Name) : Option (Name × ByteArray) :=
+  if (ascii "-l").isPrefixOf word then find files static directories (word.drop 2)
+  else ((files word).map (word,·)).or (find files static directories (58 :: word))
+
+/-- Options with a value for programs that have a loader. -/
+def Request.option (files : Name → Option ByteArray) (r : Request) (name value : String) : Option Request :=
+  match name with
+  | "dynamic-linker" => some {r with loader := some (ascii value)}
+  | "soname" | "h" => some {r with soname := some (ascii value)}
+  | "rpath" => some {r with paths := r.paths ++ [ascii value]}
+  | "z" => some {r with settings := r.settings ++ [value]}
+  | "init" => some {r with init := ascii value}
+  | "fini" => some {r with fini := ascii value}
+  | "version-script" => if r.script.isSome then none else (files (ascii value)).map fun b => {r with script := some b}
+  | "dynamic-list" => (files (ascii value)).map fun b => {r with lists := r.lists ++ [b]}
+  | "export-dynamic-symbol" => some {r with shown := r.shown ++ [ascii value]}
+  | _ => none
+
+/-- The same without a value. -/
+def Request.switch (r : Request) : String → Option Request
+  | "shared" | "Bshareable" => some {r with shared := true}
+  | "no-dynamic-linker" => some {r with loader := none}
+  | "disable-new-dtags" => some {r with oldPaths := true}
+  | "enable-new-dtags" => some {r with oldPaths := false}
+  | "E" | "export-dynamic" => some {r with exports := true}
+  | "no-export-dynamic" => some {r with exports := false}
+  | "Bsymbolic" => some {r with symbolic := true}
+  | "Bsymbolic-functions" => some {r with symbolic := false, symbolicFunctions := true}
+  | "Bno-symbolic" => some {r with symbolic := false, symbolicFunctions := false}
+  | "no-undefined" => some {r with settings := r.settings ++ ["defs"]}
+  | _ => none
 
 /-- Read the words from left to right. An option that isn't here has no meaning in this description. -/
 def Command.read (files : Name → Option ByteArray) (c : Command) : List String → Option Command
@@ -133,14 +208,28 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
   | w :: ws =>
     let file := fun (x : Option (Name × ByteArray)) => do
       let (path,b) ← x
-      Command.read files {c with items := c.items ++ (← item files c.whole path b)} ws
+      Command.read files {c with items := c.items ++ (← item files (lookup files c.static c.directories) c.whole path b c.optional (ascii w))} ws
     let set := fun (r : Request) => Command.read files {c with request := r} ws
+    -- An option can have its value behind a sign or in the next word.
+    let name := (w.dropWhile (· == '-')).toString
+    let joined := if w.startsWith "-" then
+        (match name.splitOn "=" with
+          | n :: v :: vs => c.request.option files n ("=".intercalate (v :: vs))
+          | _ => none) else none
     if ignored.contains w || ignoredPrefixes.any (w.startsWith ·) then c.read files ws
+    else if let some r := joined.or (if w.startsWith "-" then c.request.switch name else none) then set r
     else if w.startsWith "--defsym=" then
       (definition (w.drop 9).toString).bind fun d => set {c.request with defined := c.request.defined ++ [d]}
     else if w.startsWith "--wrap=" then set {c.request with wrapped := c.request.wrapped ++ [ascii (w.drop 7).toString]}
     else match w with
       | "-static" | "-Bstatic" | "-non_shared" | "-dn" => Command.read files {c with static := true} ws
+      | "-Bdynamic" | "-dy" | "-call_shared" => Command.read files {c with static := false} ws
+      | "--as-needed" => Command.read files {c with optional := true} ws
+      | "--no-as-needed" => Command.read files {c with optional := false} ws
+      | "--push-state" => Command.read files {c with saved := (c.whole,c.static,c.optional) :: c.saved} ws
+      | "--pop-state" => match c.saved with
+        | (whole,static,optional) :: saved => Command.read files {c with whole, static, optional, saved} ws
+        | [] => none
       | "--gc-sections" => set {c.request with collect := true}
       | "-pie" | "--pie" | "--pic-executable" => set {c.request with moves := true}
       | "-no-pie" | "--no-pie" => set {c.request with moves := false}
@@ -150,7 +239,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
       | "--start-group" | "-(" => if c.outer.isSome then none else Command.read files {c with outer := some c.items, items := []} ws
       | "--end-group" | "-)" => c.outer.bind fun before => Command.read files {c with outer := none, items := before ++ [c.items.flatten]} ws
       | _ =>
-        if w.startsWith "-l" then if !c.static then none else file (library files c.directories (ascii (w.drop 2).toString))
+        if w.startsWith "-l" then file (find files c.static c.directories (ascii (w.drop 2).toString))
         else if w.startsWith "-L" && w != "-L" then Command.read files {c with directories := c.directories ++ [ascii (w.drop 2).toString]} ws
         else if !w.startsWith "-" then file ((files (ascii w)).map (ascii w,·))
         else match ws with
@@ -158,6 +247,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
           | v :: ws =>
             let set := fun (r : Request) => Command.read files {c with request := r} ws
             if ignoredValues.contains w then c.read files ws
+            else if let some r := c.request.option files name v then set r
             else if w == "-L" then Command.read files {c with directories := c.directories ++ [ascii v]} ws
             else if w == "-e" || w == "--entry" then set {c.request with entry := ascii v}
             else if w == "--defsym" then (definition v).bind fun d => set {c.request with defined := c.request.defined ++ [d]}
@@ -223,10 +313,10 @@ def Request.wrap (r : Request) (o : Object) : Object :=
         | some n => {s with name := n}
         | none => s }
 
-/-- The files and the request of a command. -/
-def Command.inputs (files : Name → Option ByteArray) (words : List String) : Option (Inputs × Request) :=
+/-- The files and the request of a command. `opened` can add what `library` leaves out. -/
+def Command.inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
   (Command.read files {} words).map fun c =>
     let r := c.request
-    (select r.own r.asked (c.items.map (·.map (·.map fun m => (r.wrap m.1,m.2)))),r)
+    (select r.own r.asked (c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))),r)
 
 end Short

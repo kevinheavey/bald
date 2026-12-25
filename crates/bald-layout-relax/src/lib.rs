@@ -188,7 +188,8 @@ impl GpWindow {
                 let s = &outsecs[i];
                 let margin = match &owner {
                     Some(anchor) if anchor.section == i => anchor.slack,
-                    // Only the anchor itself follows gp wherever it is put.
+                    // Only what the script puts right after the other follows it.
+                    Some(anchor) if drift.pinned() => anchor.slack + drift.follows(outsecs, i, anchor.section)?,
                     _ if drift.pinned() => return None,
                     Some(anchor) => {
                         if layout.page_between(i, anchor.section) {
@@ -256,6 +257,7 @@ pub struct RelaxLayout<'a, 'link> {
     gp_addr: Option<u64>,
     /// GNU ld also points PC-relative accesses at gp; ld.lld only absolute.
     pcrel_gp: bool,
+    rv32: bool,
     tp_addr: u64,
     /// Where RELRO ends, when the link has any: a page boundary.
     relro_end: Option<u64>,
@@ -402,14 +404,15 @@ fn movable_globals(par: &bald_par::Par, layout: &RelaxLayout<'_, '_>) -> Vec<boo
         .collect()
 }
 
-/// `plan` against the unrelaxed layout. `pinned`: a script or an address
-/// option fixes where some sections go (see `Drift`). Without `relax`
+/// `plan` against the unrelaxed layout. `pinned`: whether a script or an
+/// address option, and whether such an option, fixes where some sections go
+/// (see `Drift`). Without `relax`
 /// (--no-relax) only `R_RISCV_ALIGN` padding shrinks.
 pub fn plan_layout<'link>(
     par: &bald_par::Par,
     (files, resolution): (&[FileRef<'link>], &Resolution<'link>),
     layout: &Layout<'link>,
-    (pinned, relax, script): (bool, bool, Option<&Sections>),
+    (pinned, relax, script): ((bool, bool), bool, Option<&Sections>),
     plt: Option<&(dyn Fn(usize, usize) -> Option<u64> + Sync)>,
     folds: &[SectionFold],
 ) -> anyhow::Result<Deletions> {
@@ -434,6 +437,7 @@ pub fn plan_layout<'link>(
         incremental: layout.image.incremental.uses_slots(),
         gp_addr: layout.synthetic.gp_addr.filter(|_| relax),
         pcrel_gp: !layout.target.lld,
+        rv32: layout.target.arch.is_32bit(),
         tp_addr: layout.synthetic.tp_addr,
         relro_end: (layout.dynamic.relro_size != 0).then(|| layout.dynamic.relro_addr + layout.dynamic.relro_size),
         drift: &drift,
@@ -870,15 +874,19 @@ impl Section<'_, '_, '_> {
                         reaches(d, margin, lo, hi)
                             && (rela.r_addend == 0 || fixed || reaches(rela.r_addend, margin, lo, hi))
                     };
-                    let compressed_tail = obj.e_flags & 1 != 0
+                    // `jalr zero` becomes `c.j`, and `jalr ra` RV32's `c.jal`.
+                    let compressed = obj.e_flags & 1 != 0
                         && d & 1 == 0
                         && reaches(-2048, 2048)
-                        && obj
-                            .section_bytes(self.shndx)?
-                            .get(off as usize + 4..off as usize + 8)
-                            .is_some_and(|b| u32::from_le_bytes(b.try_into().unwrap()) & 0xfff == 0x67)
+                        && obj.section_bytes(self.shndx)?.get(off as usize + 4..off as usize + 8).is_some_and(|b| {
+                            match u32::from_le_bytes(b.try_into().unwrap()) & 0xfff {
+                                0x067 => true,
+                                0x0e7 => layout.rv32,
+                                _ => false,
+                            }
+                        })
                         && self.compressible_at(off);
-                    let form = if compressed_tail {
+                    let form = if compressed {
                         ShortCall::CompressedJump
                     } else if d & 1 == 0 && reaches(-(1 << 20), 1 << 20) {
                         ShortCall::Jal

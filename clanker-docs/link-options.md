@@ -7,7 +7,8 @@ command that compilers call.
 in Bald's catalogs is missing here, or if the command treats one differently.
 
 Options can start with one or two dashes, and take a value after `=` or as the
-next argument. An unknown option is an error, and so is each one under
+next argument. A word such as `-eh` is an error, because GNU ld completes it to `--eh-frame-hdr` instead of reading `-e h`.
+An unknown option is an error, and so is each one under
 [Out of scope](#out-of-scope).
 
 ## Supported
@@ -19,7 +20,7 @@ Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-n
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
-`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
+`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `gc-keep-exported` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
 
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
@@ -83,7 +84,7 @@ The output already has this form, or the option asks for a default: `EL` `Qy` `c
 `no-copy-dt-needed-entries` `no-add-needed` `ld-generated-unwind-info` `no-ld-generated-unwind-info`
 `disable-linker-version` `no-android-memtag-note`
 `no-apply-dynamic-relocs` `no-execute-only` `traditional-format` `force-exe-suffix` `fortran-common`
-`gc-keep-exported` `no-dependent-libraries` `spare-dynamic-tags` `gpsize` `G`
+`no-dependent-libraries` `spare-dynamic-tags` `gpsize` `G`
 
 Indexes for a faster debugger: `gdb-index` `no-gdb-index` `debug-names` `no-debug-names` `ctf-variables`
 `no-ctf-variables` `ctf-share-types`

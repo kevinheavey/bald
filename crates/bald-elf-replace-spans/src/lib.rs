@@ -311,6 +311,7 @@ impl Own {
 
     /// Where a section that does not stay goes: a place among the kinds, the
     /// first asked first, which `taken` then has, or the unused end of a segment.
+    /// One without bytes needs no such place.
     pub fn settle(
         &mut self,
         kinds: &[usize],
@@ -318,7 +319,9 @@ impl Own {
         end: &mut cursor::Cursor,
         taken: &mut Taken,
     ) -> Result<u64, String> {
-        if let Some(at) = self.take(kinds, size, align) {
+        if size != 0
+            && let Some(at) = self.take(kinds, size, align)
+        {
             taken.push((at, size));
             return Ok(at);
         }

@@ -145,7 +145,8 @@ fn main() {
         &effective,
     )
     .unwrap();
-    allocate((&mut copies, &mut aliases), &displaced, &dsos, &resolution, &mut outsecs, &effective, true).unwrap();
+    allocate((&mut copies, &mut aliases), &displaced, &dsos, &resolution, &mut outsecs, &effective, (true, None))
+        .unwrap();
     assert_eq!(copies, expected_copies);
     assert_eq!(aliases, expected_aliases);
     assert_eq!(outsecs.by_name, expected_sections.by_name);
@@ -162,7 +163,7 @@ fn main() {
             black_box(&resolution),
             black_box(&mut outsecs),
             black_box(&effective),
-            black_box(true),
+            (black_box(true), None),
         )
         .unwrap();
     }

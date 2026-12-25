@@ -140,8 +140,10 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 | [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
+| [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
 | [124](#proposed-streams) | Prove Bald's dynamic tables | Approved. It starts when 120 has pushed its statement |
+| [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -347,11 +349,22 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
     `BALD_INTERNAL_VERIFY_UNORDERED`). No stage statement mentions them.
   - [All 66 links with a C library](link-resolve.md#which-code-chooses-the-archive-members) of the survey end in
     `settle_in_scan_order` in GNU mode, and in `onepass::decide` in LLD mode. `speculate` decided none.
-- `settle_in_scan_order` takes the steps of `Replay`, compared by reading. The queue does give each reference its turn when the scan
+- [ScanReplay](../verification/aeneas/ScanReplay.lean) proves that `settle_in_scan_order` takes the steps of `Replay` (`rounds_exact`),
+  for links without COMMON symbols and without a name in two members of one archive. It assumes the calls in `Inputs` that no proof covers,
+  that no visit is skipped (`ScanDrop.Open`), and that no open reference leads back to an archive that GNU ld has passed for good (`Calm`).
+  A round is written as the Rust calls in it. That the loop makes these rounds is still compared by reading, and so is how it starts.
+  It needs no assumption that a name is uncontested: `Replay` says what `admits` and `after_provider` check, and
+  [its proof](../verification/LinkResolveReplay.lean) shows that this is enough.
+  The queue gives each reference its turn when the scan
   comes to its member ([ScanTurn](../verification/aeneas/ScanTurn.lean), with a model of `BinaryHeap`), if the table orders the
   archives as the command does (`Placed`). The steps `wait_for_next_visits` ([ScanWait](../verification/aeneas/ScanWait.lean)) and
-  `has_turn` ([ScanDrop](../verification/aeneas/ScanDrop.lean)) have proofs too, but not yet the loop that joins them, `serial_step` with
-  the names of a visit, or `wait_for_first_visits`. In particular, `GroupPasses::allows` skips no pass
+  `has_turn` ([ScanDrop](../verification/aeneas/ScanDrop.lean)) have proofs too, and so has what a loaded member's
+  definitions change ([ScanRecord](../verification/aeneas/ScanRecord.lean)): the names of the visit and of the archive, and the providers.
+  [ServeScan](../verification/aeneas/ServeScan.lean) proves that `serial_step` does this and queues what the member needs.
+  It does the same with the prepared lists of [definitions](../verification/aeneas/ScanListed.lean) and
+  [references](../verification/aeneas/ScanAppend.lean), but no proof covers `MemberLists`, which makes them.
+  [ScanFirst](../verification/aeneas/ScanFirst.lean) covers `wait_for_first_visits`. Not yet proved are COMMON symbols,
+  and that `GroupPasses::allows` skips no pass
   over a group in which an open reference has its turn.
 - The ranks and archive starts in `ScanOrder` are the places of the inputs in the command (`Seated`), and the queue has no
   reference that a passed archive alone could serve, which `Asks` excludes (`Passed`).
@@ -454,8 +467,14 @@ given. Stream 85 should prove the first three:
 `.eh_frame`. They leave open the functions that build symbol table rows, and `linker_value`, which reads a table of names.
 [GlobalStage](../verification/aeneas/GlobalStage.lean) also takes these as given:
 
-- `Assigned`: the driver calls `resolve_general` once for each global and copies its value to the symbols of each file.
-  Before that, `prepare_globals` gives each COMMON symbol in the table `commons` the address of its place.
+- `Assigned`: each symbol of a file has the value that `resolve_general` gives its global, unless section GC swept the global.
+  `GlobalStage.assigned` derives this from the following, which is about code that Aeneas does not translate. `collect_global_records` calls
+  `resolve_general` once for each global that is not swept, with its old value, and changes no other value (`Driven`).
+  [A control check](../verification/aeneas/control/GlobalRecordInputs.lean) covers this loop, but no theorem joins the two.
+  `SymbolLayout::values` then finds a value by the number of the global. Before the loop, `prepare_globals` gives each COMMON symbol
+  in the table `commons` the address of its place. Stream 85.
+- `Live`: section GC sweeps no global that a field or the entry uses. It holds because the definition of such a name lies in a section
+  that is kept. Stage 82 should prove it about `gc_dead_globals`.
 - `Interned`: no two globals share a name, and each symbol of a file has the global of its name. Stream 81.
 - `Numbered`: section numbers fit in 32 bits, no two sections with contents share a new number (`Moved.own`), and the
   reference defines no name of `commons` in an input section. Stream 83.
@@ -477,12 +496,15 @@ given. Stream 85 should prove the first three:
 - `Closing`: after `.tbss`, or an empty section, come stored data with the same permissions. RELRO protects no code, and
   other memory follows what it protects. `EdgeStage.tight` then proves that no LOAD ends later than its sections (`Tight`), as
   `LoadStage.layout` says where each LOAD ends (`Ends`). These are facts about the sections of the link. A program whose only
-  writable memory is `.tbss` does not meet them. The first stream 85 session derives them from the order of the sections.
+  writable memory is `.tbss` does not meet them, nor does an empty `.bss` whose alignment extends the last LOAD. The first stream 85 session derives them from the order of the sections.
 - `Usual`, `Stocked` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
   one run, and there is no large data. Streams 83 and 85.
-- `Split`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value`, and an image without data to
-  `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)), and keeps the results. `.bss` is the first zero-filled section, and
-  no option gives a section an address.
+- `Split`: where the names come from. For an x86-64 image with data in GNU mode, without a script, large data or an address
+  that an option chose, `prepare_globals` takes all of them from `edges::stocked` (through `edges::proved`), and `EdgeStage.stocked_split` derives `Split`
+  from it. It takes as given that `prepare_globals` passes this function the sections of the image and `.bss`, and passes the end on to
+  `end_value`; that the last initialized section is writable; and that `.bss`, if it has bytes, is the first
+  zero-filled section, and otherwise there is none (`Described`). So it leaves out a `.bss` with contents in the file. For an image without
+  data `Split` stays an assumption about the call of `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)). Stream 85.
 - `Sits`: writable data lies in its output section (stage 83's `Arranged.fits`), and a zero-filled part goes only to a zero-filled section.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
 
@@ -545,8 +567,6 @@ the first two, since Aeneas does not translate this Rust yet:
 
 - `Layouts`: rustc gives `Ehdr`, `Shdr`, `Sym` and `u32` the layout of the C structures, and `bytemuck` casts
   bytes to them only if they hold whole records. The host is little-endian. The proof about relocations takes the same for `Rela`.
-- `Decoders`, about CREL tables: `retained` returns the records of a table with explicit addends (its two decoders are proved, but not
-  the choice between them), and `addends` reads an implicit addend as the reference's `implicitWord` does.
 - `Unmarked`: two padding bytes of `e_ident` do not have the values that Bald gives them in images that it converted.
 - `Blames`, `Quiet`, `QuietTables`, `QuietClasses`, `QuietContents`, `Chunked` and `Restores`, about functions that are not translated: which of them return, and what
   their errors mean ([list](link-reference.md#reading-objects)). Only `complete` needs these.
@@ -664,8 +684,7 @@ These say more about single steps:
 
 - `ObjectFile` gives the collector the bytes and relocations of each input section (`Read` in
   [FrameCollected](../verification/aeneas/FrameCollected.lean)). Then `collect_with_policy` is proved to return the reference's live
-  records below 65,536 records, if the functions that plan the header return. `collect_parallel`, for larger
-  links, gives the same result, which a test compares.
+  records below 65,536 records. `collect_parallel`, for larger links, gives the same result, which a test compares.
 - `write_eh_frame` cuts the kept records into runs, gives each its bytes of `.eh_frame`, and passes it to `write_run`, which
   [is proved](aeneas.md#small-crates-from-one-catalog), as is that the runs join. Then it sorts the rows of all runs and gives
   them to `bald_eh_frame_hdr::write`. For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
@@ -1170,7 +1189,7 @@ fork now translates most of what they use, including closures that hold borrows.
 
 | Stream | Stage | Start with |
 | --- | --- | --- |
-| 79 | Read objects: sections, symbols, relocations and names | `ReadsTables` [is proved](link-reference.md#the-stages-of-bald) for `object_file`: sections, symbols and names. [CREL decoding, the hashes of global names and the order of section groups](aeneas.md#small-crates-from-one-catalog) are proved too, and so are the section groups. [What is left](link-reference.md#reading-objects): that a relink cache and an archive scan supply the right rows, two facts about CREL decoders (`Decoders`; the relocations are proved otherwise), and `complete`: the parser [accepts every object](../verification/aeneas/ObjectParses.lean) that is not `Malformed`, but some functions behind it are not translated, such as the zlib decoder, and what they do [is assumed](link-reference.md#reading-objects) |
+| 79 | Read objects: sections, symbols, relocations and names | `ReadsTables` [is proved](link-reference.md#the-stages-of-bald) for `object_file`: sections, symbols and names. The relocations, the hashes of global names and the section groups are proved too. [What is left](link-reference.md#reading-objects): that a relink cache and an archive scan supply the right rows, and `complete`: the parser [accepts every object](../verification/aeneas/ObjectParses.lean) that is not `Malformed`, but some functions behind it are not translated, such as the zlib decoder, and what they do [is assumed](link-reference.md#reading-objects) |
 | 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key`, `LazyTable::pick`, `keeps_seed`, `QueueEntry::settled`, `QueueEntry::reference_from`, `QueueEntry::from_member`, `QueueEntry::wanted`, `Definition::promotion` and the load ranks (`ranks`) are proved. [DrainRun](../verification/aeneas/DrainRun.lean) proves that a drain built from these decisions loads the reference's members, with several archives and groups, [if Bald reports no contested name](link-resolve.md#proof-structure). It leaves out COMMON symbols and archives with a name in two members. Its steps are written by hand, and proofs connect them to `serial_step`, `append_rows` and the claims of `Chosen`. The drain translates as it ships, except LLD's ordered form (`lld_order::settle`). [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves that a run of `drain_with_threshold` is a run of `DrainRun`, and so that the members it marks are those that the reference loads, under the assumptions about the archive drain above. **`ExtractClaim` is open** for these reasons and for those below. `SameFiles.identity`, on which `HeaderClaim` depends, concerns only the reference's note for a build ID: [Asks.note](../verification/LinkReferenceNoted.lean) proves it for the last file of the request, which `Match.note` has to name. `insert` in `bald-resolve-lazy-providers` waited for the current pin, whose model of `Vec::insert` can append, and is to be tried again. The drain writes the table through atomics, which the translation does not show, so `DrainRun` assumes the table's contents after each load (`At`), and that it was built from the archives (`Built`). [SeedRun](../verification/aeneas/SeedRun.lean) adds the seeds that start the queue, if the list of the named files' references is complete. [command_links](../verification/LinkReferenceStages.lean) says that these are the files which the reference selects for the command. If a name is contested, Bald takes the references again in GNU ld's scan order, and [Replay.exact](../verification/LinkResolveReplay.lean) proves that this loads the same members in the same order, for steps also written by hand. It includes COMMON symbols and archives with a name in two members. `DrainRun` leaves both out, and they are next there, then its assumptions, and `needed` in `bald-resolve-load-order`. `settle_in_scan_order` translates since its loop was split into steps, and is next: its queue (`Waiting`), its visits (`next_visit`, `next_sweep`) and `serial_step` with recorded definitions have to meet `Replay`. The index reader and the symbol walk, which loops over borrows stopped, are to be tried again with the pin 6cd9c977 |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | Proved in GNU and LLD mode: [every name that an object uses ends up with the definition of the reference](aeneas.md#small-crates-from-one-catalog), from [the walk over the objects](link-resolve.md#connection-to-bald-and-limits) to the finished table, with `--defsym` and the default bounds, and [both linkers drop the same COMDAT groups](link-comdat.md#from-rust-to-lean). What this assumes is listed under "Assumptions about binding names". `BindClaim` is open. [`Bound.names` follows for the symbols of objects](aeneas.md#small-crates-from-one-catalog) (`Whole.names`), and so does `Bound.undefined`. Missing: the definition that Bald takes if the program cannot contain the reference's winner (`Passes`), and the parts of `BindClaim` around `Bound`. `.gnu.linkonce` sections and followers of lost sections. `join` and `names_candidate` in bald-undefined-collect. GNU unique symbols in LLD mode, and which definition `--allow-multiple-definition` keeps. Then make the reference follow GNU ld and LLD for inputs that define `_end`, `_edata` or `__bss_start` and for repeated `--defsym`, and remove `Unassigned` from `Asks` ([why](link-reference.md#the-stages-of-bald)) |
 | 82 | Live sections. [What is proved and what is missing](link-reference.md#live-sections) | [live_sound](../verification/aeneas/LiveJoin.lean) has the step from the tables to the claim. Prove that Bald's tables are as it assumes (`Marking`), and that `Writers` and `replay` keep the tables of a file, which needs [changes to the Aeneas fork](link-reference.md#live-sections) |
@@ -1266,26 +1285,22 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
-- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 224 are proved. For 124 the
-  reference gives an error, so the claim says nothing, and 61 are outside the claim: `-T`, and those in `unshared`, which
-  GNU ld for x86-64 refuses, whose values the reference ignores, or which stream 117 added. The other 46 are not proved. (Counted on 2026-12-24
+- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 236 are proved. For 124 the
+  reference gives an error, so the claim says nothing, and 63 are outside the claim: `-T`, `--gc-keep-exported`, and those in `unshared`, which
+  GNU ld for x86-64 refuses, whose values the reference ignores, or which stream 117 added. The other 32 are not proved. (Counted on 2026-12-24
   with a link for each of the 553 names in Bald's catalogs. 98 names failed with every value that was tried, so they
   are not counted.) LLD mode is not covered. Left are:
   - names that Bald and the reference both take: `-R`, `--just-symbols`, `-b`, `-G`, `-v`, `--version`, `--no-fork`,
-    `--stats`, `--perf` and `--[no-]incremental`, some of which a relink leaves out of its hash; `--[no-]warn-textrel`,
-    `--[no-]warn-shared-textrel`, `--[no-]warn-backrefs`, `--warn-section-align`, `--traditional-format`, `--no-demangle`,
-    `--no-color-diagnostics`, `--no-threads`, `--no-omagic`, `--no-nmagic`, `--no-android-memtag-note`,
-    `--gc-keep-exported`, `--force-exe-suffix`, `-flto`, `--no-bp-compression-sort-startup-functions`,
-    `--verbose-bp-section-orderer`, and 16 options of LLVM's LTO;
+    `--stats`, `--perf` and `--[no-]incremental`, some of which a relink leaves out of its hash; `--no-color-diagnostics`, `--no-threads`, `--no-omagic`, `--no-nmagic`, `--force-exe-suffix`, and 16 options of LLVM's LTO;
   - some values: `--defsym` with a symbol or an expression, `--exclude-libs` with a list, `--build-id=uuid`, an empty `-soname`,
-    `i386:x86-64` and `elf` for `--format` and `--oformat`, and `-z start-stop-visibility=hidden`;
+    `i386:x86-64` and `elf` for `--format` and `--oformat`, `-z start-stop-visibility=hidden` and `-plugin-opt=jobs=N`;
   - an interpreter named by `-I PATH`: after a leading `-static`, GNU ld still refuses shared libraries then, but not with
     `--dynamic-linker`. Bald and the reference treat both alike;
-  - long names with one dash, such as `-gc-sections`, unless a table has them. `system_link_options.py` (`dashes`) compares the
-    linkers. Of the 167 names whose table has only two dashes, GNU ld, Bald and the reference read all but these alike with one dash:
+  - a short option with its value in the same word, except `-L`, `-l`, `-e`, `-u` and `-m`. The reference refuses `-eh`,
+    which GNU ld and Bald complete to `--eh-frame-hdr`. `system_link_options.py` (`dashes`) compares the
+    linkers on this and on long names with one dash. GNU ld, Bald and the reference read all names of the tables alike with one dash but these:
     `output`, `library`, `library-path`, `format`, `oformat`, `architecture`, `map-whole-files`, `ld-generated-unwind-info`,
-    `export-dynamic-symbol`, `export-dynamic-symbol-list` and `undefined-version`. One theorem should send the others to
-    their two-dash form;
+    `export-dynamic-symbol`, `export-dynamic-symbol-list` and `undefined-version`;
   - in `settle_front`, what it does with the diagnostics, and what reading a version script or a list of names does. Its
     loop is proved (`CommandSettle`). `-z undefs` and `--unresolved-symbols` do not need it: `words::read` stores them.
 
@@ -1468,7 +1483,8 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
 - **Roll `proofs` up into `main`** whenever it has something new and the last roll-up is done, several times an hour if it can be.
   This comes before your other work:
   1. Merge `origin/main` into `proofs`. Resolve conflicts, asking the stream if the right result isn't clear.
-  2. On the merged tree, run `scripts/check-before-commit.sh --quick`, build Bald, and run the tests of the crates that
+  2. On the merged tree, run `scripts/check-before-commit.sh --quick`, compile the plain Lean modules
+     (`scripts/check-reference-modules.py`, a minute after small changes), build Bald, and run the tests of the crates that
      either side changed. The slow proof suites don't hold up a roll-up: each stream has run its own, and a change from
      `main` that breaks a proof has already broken it there.
   3. Push the merge to `proofs`, then the same commit to `main`. Both are fast-forwards. If either has moved, merge what is new and
@@ -1895,7 +1911,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 
 ### Proposed streams
 
-120, 121, 123, 125 and 129 have started. 124 is approved and starts when 120 has pushed the statement of its stage. The others
+120, 121, 122, 123, 125 and 129 have started. 124 is approved and starts when 120 has pushed the statement of its stage. The others
 need a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
 
 | Stream | Claim | Start with | After |
@@ -2017,7 +2033,8 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - The table of the GOT has exactly the words that the files ask for, one slot for each, in order and without gaps or overlap.
 - An import has the bit of a use if and only if some file uses it so, and the slot that it gets serves all its uses. It enters the tables that its
   slot needs.
-- Each IFUNC that is used has a slot. GNU names with one resolver share it, until `split_direct_slots` separates names whose addresses are used.
+- Each IFUNC that is used has a slot. GNU names with one resolver share it. In a program at a fixed address, all of them have the stub as their
+  address, or none has.
 
 **Assumed**
 - `classify` maps `outcome` over the imports in parallel, and `collect` calls the functions above for each file in turn. Both are not translated yet.
@@ -2028,6 +2045,44 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 1. The rest of the table of IFUNCs (`resolver_place`, `canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
 2. The sizes of the sections, the places of copies, and which words the loader fills (`base_relative_site`, `symbolic_word_gidx`, `irelative_site`).
 3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
+
+## Stream 122: selection
+
+Prove [`Chosen.Claim`](claim-stages.md#selection) for every kind of x86-64 output: Bald loads the same objects and libraries as the Lean linker, chooses the same
+definitions, versions, visibility and exports, and the sections that it keeps are closed under references. Streams 80 to 82 have the archives, the names
+that objects define, and the marking of sections.
+
+**Proved** about the Lean linker: a name that neither a script nor an object defines comes from the first loaded library that has it, and there from the first symbol that
+answers to it (`Request.Chooses.provider` in [SystemLinkProviderProofs](../verification/SystemLinkProviderProofs.lean)).
+
+**Proved** about Bald, for every kind of x86-64 output: an ordinary name that no object defines gets the definition that the libraries offer if it has default visibility,
+and otherwise none (`all_linked` in [LinkedNames](../verification/aeneas/LinkedNames.lean)). `first_definition` finds the first library in its list whose symbols answer to
+the name (`first_answer` in [DsoFirst](../verification/aeneas/DsoFirst.lean)), if the parser has read each of them as `definition_ok` of stream 121 asks. The index that Bald
+builds for very large links is not covered.
+
+**What Aeneas says** about Bald's functions for libraries, versions and exports, on 2026-12-25 with the pin 6cd9c977. Lean has not checked these translations yet.
+
+| Condition | Translate | Rejected |
+| --- | --- | --- |
+| Definitions in libraries | `bind` in `bald-resolve-bind-undefined` (proved), `FirstDefinitions::get`, `first_definition` | `FirstDefinitions::new`, which builds an index for very large links |
+| Libraries kept with `--as-needed` | `apply_regular_event`, `regular_demand`, `selected_metadata`, `required` in `bald-dso-group-rescan` | `select_needed`, `walk_occurrences`, `collect_initial_demands`, `mark_available_dsos`, `loader_scope` |
+| Versions | `classify_versioned` and `indexed` in `bald-version-script` if the pattern matcher stays opaque, both functions of `bald-version-script-scope` | `classify_with`, the parser's `node`, `split_symver`, `fold_versions` |
+| Exports | `scan_exports`, `exported_spelling` | `scan_prepare`, `lookup_export`, `preemptible_export_general`, and `export_candidate_names`, which needs `Definitions::keys`. The next pin translates that |
+
+`FirstDefinitions::new`, `select_needed` and `fold_versions` were tried without the types of other crates, so part of their errors may come from that. The same holds for
+`simple` in `bald-resolve-dso-commons`, about tentative storage that meets a library's definition. The rest of that crate has not been tried.
+
+**Where the claim is false today.** A library in the link defines a name that the linker can make itself. Bald does what GNU ld does. Proofs leave these links out until the changes land:
+- `end`, `edata`, `etext`, `_etext`, `__etext` and `__executable_start` are exported, which `incidental` does not allow. Stream 120 changes it.
+- `__start_x`, `__stop_x`, `__tdata_start`, the bounds of the constructor arrays, `__rela_iplt_start` and `__GNU_EH_FRAME_HDR`: the Lean linker differs in some kinds of output. Stream 129 has them.
+- SHF_LINK_ORDER sections whose owner lost its COMDAT group. Stream 129 has them, too.
+
+**Next**
+1. Join the theorems: `provided` and `FirstDefinitions::get` ask `first_definition`, the libraries come in the same order in both linkers, and `first_ok` of stream 121 says
+   that `answer` is the Lean linker's first symbol. Both linkers then take the same one.
+2. The visibility of a name after the walk over the objects.
+3. Version scripts: `classify_versioned`, then `classify_with`.
+4. Exports, then `--as-needed`.
 
 ## Stream 119: a short description of a correct program
 
@@ -2046,14 +2101,17 @@ It found gaps in the detailed description, such as two copies of one string or s
 [conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
+[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1366 lines. It is tested in the same way, with real processes,
+damaged files and random links. It is not proved. It found a fault in Bald: names of one
+indirect function with different addresses, in static Rust programs. It also found [several in GNU ld and LLD](short-dynamic.md#differences-between-linkers).
+
 **Next**, in this order:
 - **The command.** Prove that the words of a command give the same archives and groups for the Lean linker as for the short rules, and
   that relocations are read alike.
 - **Static programs.** Add LLD's rule for searching archives as a second mode, chosen as Bald chooses its LLD mode. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
-- **Other output.** Dynamic programs and shared libraries: imports as the loader finds them, exports and versions,
-  copies, lazy calls, indirect functions, thread-local storage, constructors and destructors. The model of the dynamic loader has to be
-  short enough to compare with the ABI by eye, and tested against real processes.
+- **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
+  Check the search for a placement and the clauses against more real programs.
 - **Proofs.** Prove that the detailed description implies the short one, for each kind of output as soon as 118 has stated it.
   Then prove that it is strict: two outputs that meet it for one command load as equivalent programs, up to [what it leaves open](short-program.md#what-it-leaves-open).
   Prove [ShortCheck](../verification/ShortCheck.lean) sound as far as the tests need it.
@@ -2139,14 +2197,13 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
 
 ## Stream 127: unwinding and startup
 
-Prove about Bald that its unwind records are correct: those in `.eh_frame`, their search table and the records of the PLT, for every
+Prove `UnwindClaim` of [stream 120](claim-stages.md#unwinding) about Bald: the records in `.eh_frame`, their search table and the records of the PLT, for every
 kind of x86-64 output. Then the table of resolvers that a static program runs. Stream 88 has static programs at a fixed address, `write_eh_frame` and links with
 65,536 or more records. Its theorems are reused and made more general.
 
-**Proved:** [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
-functions (`IpltSlots`), and what a record with any number of relocations holds (`FrameRelocated`). Bald collects from an input section
-exactly the records that the Lean linker reads, for any headers and relocations (`FrameFile.collects`), and both read the same encoding from a header (`CieAgrees`). The statement for the stage, `UnwindClaim`, and the proofs
-that use it come with stream 120.
+**Proved:** [how the claim finds the records](claim-stages.md#unwinding) that a file has, the search table that Bald writes (`FrameTable`), [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
+functions (`IpltSlots`), that their stubs jump through them (`IpltJump`), and what a record with any number of relocations holds (`FrameRelocated`). Bald collects from an input section
+exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), a small link keeps exactly those whose code it keeps, each with its own header (`FrameMany.serial`), and both read the same encoding from a header (`CieAgrees`).
 
 **What Aeneas says** about the functions behind the claim, on 2026-12-24:
 
@@ -2154,6 +2211,7 @@ that use it come with stream 120.
 | --- | --- |
 | `walk::records`, `collect_serial`, `retain_live_cies`, `fill`, `in_order`, `relocate`, `EhReloc::store`, `bald_eh_frame_hdr::write` and their helpers | Translated, with theorems of 88 |
 | `IpltTable::try_add` | Translated, with a theorem (`IpltSlots`) |
+| `x86_64_iplt_jump` and `disp32` | Translated since the first is a function of its own (same output), with theorems (`IpltJump`, `StubReach`) |
 | `Plan::hints` and the bytes of the PLT record (`describe`, `relocate`) | Translated, with theorems (`PltRecord`) |
 | `IpltTable::address_taken` (only i386 uses it) | Translated, no theorem |
 | `attach_eh_frame` | Translated since its steps are functions of their own. `FrameRoom` proves the size of the search table |
@@ -2164,11 +2222,11 @@ that use it come with stream 120.
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
 A zero word in the middle of an input `.eh_frame` hides the records after it from the unwinder. `ld.lld -r` writes such a file if `crtend.o` is not the last input. No
-linker makes that code unwindable. The Lean linker, LLD 18 and Bald in GNU mode drop the records without a word. GNU ld warns, copies the section as it is and writes no
-search table. Bald in LLD mode [refuses the file](compatibility.md), as LLD 23 does.
+linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the records. GNU ld warns, copies the section as it is and writes no search table. LLD 23
+[refuses the file](compatibility.md), and so does Bald in LLD mode.
 
 **Next**
-1. Join `FrameFile.collects` with what `Source` answers (`FrameSource`) and with `collect_with_policy`, as 88 did for sections with one header (`FrameSection`, `FrameSmallLink`).
+1. Join `FrameMany.serial` with `FrameAny.section_exact` and `collect_with_policy`, as 88 did for sections with one header (`FrameSmallLink`).
 2. The addresses that relocations give, when a personality routine is reached through a word of the GOT (123) or by distance.
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
 4. The functions in the table above, first with rewrites that cost nothing.
@@ -2182,18 +2240,27 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 [hypotheses about other stages](claim-stages.md#layout), which are tested on the same links. The tests found two faults of Bald, which are fixed.
 `ImagePacking` proves every condition about contents, for example the order of constructors and that `__start_x` and `__stop_x` enclose `x`, if the parts lie in their rooms one after the other.
 
-**In progress** (branch `claude/stream-125-proofs`, on top of stream 85's branch, to land after it). Proved about the shipped code, for programs, PIEs and shared libraries:
-- `HeaderKinds.headers`: the exact program headers, in GNU and LLD mode.
+**Proved about the shipped code**, for programs, PIEs and shared libraries:
+- [HeaderKinds](../verification/aeneas/HeaderKinds.lean): the exact program headers, in GNU and LLD mode. [LayoutHeaders](../verification/aeneas/LayoutHeaders.lean) gets the conditions about headers from them: no header
+  twice, the stack, a header for each table that needs one, and what the kernel reads.
+- [LayoutContents](../verification/aeneas/LayoutContents.lean) and [LayoutKinds](../verification/aeneas/LayoutKinds.lean), from the theorems of 83 about GNU mode: the inputs lie in their sections one after the other, each
+  section has the kind of its inputs, and constructors are in the order that the claim asks for.
+- [LayoutEdges](../verification/aeneas/LayoutEdges.lean), from the theorems of 85b: `_etext`, `_edata`, `__bss_start` and `_end` are on the right side of every output section of an ordinary image.
+
+Their hypotheses name what is still to be joined: the linker's own sections, the sections as `arrange` leaves them, and an image without large data.
+
+**In progress** (branch `claude/stream-125-proofs`, on top of stream 85's branch, to land after it):
 - `RelroRange`: where RELRO ends. It covers every section that it should protect, and ends on a page before the first one that stays writable.
-- `LayoutHeaders`, `LayoutPlaces` and `LayoutThread`: all 17 conditions about places and headers follow from what stage 85 says of a layout (`Sited`), from the two results above and from hypotheses about
-  single sections. The thread-local block needs three: its sections lie in one LOAD, zeros come last, and the first one has the alignment of all.
+- `LayoutPlaces` and `LayoutThread`: the other conditions about places follow from what stage 85 says of a layout (`Sited`) and from the results above. The thread-local block needs three more facts: its sections lie in one
+  LOAD, zeros come last, and the first one has the alignment of all.
 
 **Next**
 - The hypotheses of these theorems for an ordinary link (`OrdinaryStage.placed`), once stage 85's branch has landed, and `.plt.got` and `.plt.sec` in the order.
-- The contents of the rooms (`LayoutRooms`), from stream 83's binners, and the names of the linker, from stream 85b.
-- The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links. It rejects `build_load_segments`,
-  `headers_apart` or `has_relro` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign`
-  (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of `bald-layout-assign-finish` in 6.
+- The rooms of the linker's own sections, and the sections as `arrange` leaves them, for `LayoutContents` and `LayoutKinds`.
+- The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It rejects
+  `build_load_segments` of `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without
+  `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign` (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of
+  `bald-layout-assign-finish` in 6.
 - Other layouts: `-z noseparate-code`, chosen addresses, LLD mode.
 
 **Done when** `LayoutClaim` is proved for the shipped code, for all kinds of output and the options that the claim covers.

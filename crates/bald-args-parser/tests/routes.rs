@@ -388,3 +388,69 @@ fn both_routes_read_every_hint_alike() {
         }
     }
 }
+
+/// A letter and its value in one word, also where that can start a long name.
+#[test]
+fn both_routes_read_joined_letters_alike() {
+    let mut words = std::collections::BTreeSet::new();
+    for name in spellings::gnu() {
+        let name = name.trim_start_matches('-');
+        for (end, _) in name.char_indices().skip(1).chain([(name.len(), ' ')]) {
+            words.insert(format!("-{}", &name[..end]));
+        }
+    }
+    for value in ["main", "_start", "_ZN3foo3barEv", "a.b", "a-b", "x=y", "", "-", "1", "elf_x86_64", "elf_i386"] {
+        words.extend(["e", "u", "m", "o", "h", "f", "P"].map(|letter| format!("-{letter}{value}")));
+    }
+    let mut differ = Vec::new();
+    for word in &words {
+        for line in [&["b.o", word.as_str(), "a.o"][..], &["b.o", word]] {
+            let general = [&["-g"], line].concat();
+            if outcome(line) != outcome(&general) {
+                differ.push(line.join(" "));
+            }
+        }
+    }
+    assert!(differ.is_empty(), "{} lines differ: {differ:?}", differ.len());
+}
+
+/// GNU ld has one policy for text relocations, so the order of these matters.
+#[test]
+fn both_routes_read_text_relocations_alike() {
+    let words = [
+        &["-z", "text"][..],
+        &["-z", "notext"],
+        &["-z", "textoff"],
+        &["--warn-textrel"],
+        &["--no-warn-textrel"],
+        &["--warn-shared-textrel"],
+        &["--no-warn-shared-textrel"],
+    ];
+    for first in words {
+        for second in words {
+            for third in words {
+                let line = [first, second, third, &["a.o"]].concat();
+                let general = [&["-g"], &line[..]].concat();
+                assert_eq!(outcome(&line), outcome(&general), "{line:?}");
+            }
+        }
+    }
+}
+
+/// Long names with one dash, alone, with a value in the same word, and before one.
+#[test]
+fn both_routes_read_one_dash_alike() {
+    let table = include_str!("../../bald-args-words/src/double.rs");
+    let words: Vec<_> = table.lines().filter_map(|line| line.trim().strip_prefix('"')?.split('"').next()).collect();
+    assert!(words.len() > 100);
+    for word in words {
+        for value in ["", "=", "=x", "=a=1", "=place", "=default", "=0x10000", "=ALL"] {
+            let word = format!("{word}{value}");
+            for next in ["a.o", "place", "a=1", "0x10000", "-shared"] {
+                let line = ["--push-state", "--start-group", "b.o", word.as_str(), next, "c.o"];
+                let general = [&["-g"], &line[..]].concat();
+                assert_eq!(outcome(&line), outcome(&general), "{line:?}");
+            }
+        }
+    }
+}

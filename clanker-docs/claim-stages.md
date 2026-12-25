@@ -158,7 +158,8 @@ already open. That Bald opens the same files with the same options belongs to 12
   sections and their unwind records refer to. A section `x` belongs to that if a kept section uses `__start_x`, and of `.tm_clone_table` all parts stay or none. `Fits.home` and `Fits.closed` say this in the form that the later stages need.
 
 [SelectionOrder](../verification/SelectionOrder.lean) proves for the Lean linker's selection that each section comes once, in the order of the files and of their sections (`choose_distinct`,
-`choose_orderly`), if each input section has its place as its number (`Numbered`). Stream 79 has the proof that every command does.
+`choose_orderly`), if each input section has its place as its number (`Numbered`).
+[SectionNumbers](../verification/SectionNumbers.lean) proves this for every command and disk (`program_numbered`): the reader numbers sections so, and all steps up to the selection keep it.
 
 `Chosen.Claim` leaves out the links that `System.beyond` names, and those whose relocations the Lean linker refuses.
 
@@ -172,6 +173,7 @@ storage that meets one, versions, visibility and exports.
 `--print-gc-sections`, and the definition of a name from its address in the symbol table and the section that `-Map` has there. `--cref` is no help, because it ranks the definitions again
 instead of asking the resolver. On 2026-12-24, 386 links of Bald fitted: C and C++ programs in every kind of output, also with `libc.a`, and random links. They use 37,399 names. For 1,571 of
 them the file does not show the definition, mostly because nothing defines them. For these the test takes the Lean linker's choice, so it says nothing about them. It noticed each of 5,408 changes of one definition, export, file or section.
+Since 2026-12-25 the test also finds the library of a name without a version: the first needed one that has it. Before that it could not notice a wrong one.
 The reports name a section only by its name, so if a file has several of the same name and not all are gone, the test counts them as kept.
 
 ## Layout
@@ -198,6 +200,9 @@ The statement asks for no address, no order of rooms and no choice of the refere
 - A copied variable that the program can write is not under RELRO. `Case.guarded` leaves copies out.
 - Rooms do not share bytes of the file, which the writers need.
 
+If an input stores bytes in `.bss`, no layout gives `_edata` and `__bss_start` a right value, neither here nor in `Means`, since GNU ld puts the stored bytes among the zeros.
+In GNU mode `_edata` ends only the ordinary data, and large data follows `.bss`.
+
 Constants can be in a room that changes if a writable section of the same output name is there too, even an empty one (`drawn`). GNU ld, LLD and Bald agree on this.
 
 **What it leaves to others.** Merged constants and unwind records have no `Piece`: 84 and 127 say where an entry is in its room (`LayoutRoom.pool`). The values of ordinary symbols and the entry point follow from the places of the pieces
@@ -221,12 +226,12 @@ Their hypotheses name what other streams have to supply:
   a merged one (`plain`).
 - 85b (`entry_point`): the entry address is the address of the section of the entry symbol plus the symbol's offset there.
 
-**The test.** A build with `--features bald-env/test-hooks` writes the finished layout of a link to the file that `BALD_INTERNAL_TEST_LAYOUT_DUMP` names. Shipped builds don't have this.
+**The test.** A build with `--features bald-elf-header-symbols/layout-dump` writes the finished layout of a link to the file that `BALD_INTERNAL_TEST_LAYOUT_DUMP` names. Shipped builds don't have this.
 The test compares it with the inputs and the options, for the programs of the tests about whole links, two with alignments and data of all kinds, and random links, in GNU and LLD mode and with options such as `-z separate-code`,
 `-z noseparate-code`, `-z norelro`, `-z now`, `-z max-page-size`, `-z rodynamic`, `-z pack-relative-relocs` and `--no-rosegment`. The sizes of rooms without inputs are Bald's own, so `sizes` only
-means something in a proof, and tentative definitions are not listed. On 2026-12-25, 837 layouts were right, and each of 3,545 copies with one change broke exactly the condition that is about it.
+means something in a proof, and tentative definitions are not listed. On 2026-12-25, 853 layouts were right, and each of 1,432 copies with one change broke exactly the condition that is about it.
 The test also compares the input sections of each layout with those that the reference selects, and checks the hypotheses about 120 and 122 on them:
-734 of 837 layouts have a counterpart there, the reference refuses the options of 102, and one random link in LLD mode differs in
+750 of 853 layouts have a counterpart there, the reference refuses the options of 102, and one random link in LLD mode differs in
 a known way (`KNOWN` in the test).
 The test found two faults in GNU mode, which are fixed: a read-only section without contents drew `.note.ABI-tag` and `_edata` behind `.bss`, and in a program without any data `_end` lay before the last slots of a
 lazily bound `.got.plt`.
@@ -255,21 +260,41 @@ the symbol table gives for a name defined in such a section. The test counts the
 ## Unwinding
 
 `described` lists the unwind records of the inputs that describe kept code. `UnwindClaim` is about two functions: `measure` gives the sizes of
-`.eh_frame` and `.eh_frame_hdr` before anything has an address, and `write` fills them. Then `Lists` has to hold:
+`.eh_frame` and `.eh_frame_hdr`, and `write` fills them. Then `Lists` has to hold:
 
 - Each record and its header say the same as in the input. Padding can differ. The claim leaves out links with two records for the same code, or with records for code in a mergeable
   section, whose places `base` does not give. Whether the Lean linker accepts such a section is not checked.
 - With `--eh-frame-hdr`, a search of the table finds the record of each function, and no other record starts in it. Rows for the PLT can come in between.
 - In a static program, the same holds for the records that GCC's startup file registers.
 
-`delivers` is the condition `unwinding` of `Means`. It should follow from `Lists`, which asks for the same in smaller parts. That is not proved.
+Bald adds records for its own PLT. They depend on the slots, and they grow if a distance needs 64 bits or the PLT is not aligned to 16 bytes, which only the
+settled layout shows. So `measure` and `write` get what Bald adds as an argument (`γ`), which the layout supplies. `room` says what the inputs need.
+
+**Proved** for every kind of output:
+
+- [UnwindFound](../verification/UnwindFound.lean): a table whose rows are in order, for functions that share no address, finds each record
+  (`found_of_apart`, `indexed_of_tabled`).
+- [UnwindRead](../verification/UnwindRead.lean): the unwinder reads the rows from the bytes of the table (`unwind_tabled`).
+- [UnwindWalk](../verification/UnwindWalk.lean) and [UnwindRegistered](../verification/UnwindRegistered.lean): the records that the startup file of a static
+  program registers are found, whatever their order (`registered_of_follows`).
+- [UnwindDelivers](../verification/UnwindDelivers.lean): the condition `unwinding` of `Means` follows from `Lists` (`delivers_of_lists`), if only kept
+  sections have an address. So the claim does not ask for it.
 
 GNU ld and Bald rewrite absolute addresses in the records of an output that moves. The Lean linker refuses such inputs, as LLD does, so the claim does not cover them and 127 has nothing to prove about that.
 Nothing here says that the PLT has records of its own. Neither does `Means`.
 
-[The test](../verification/unwind_stage.py) finds the records of finished files and checks `Lists`. On 2026-12-24 it held for 101 files of Bald and 100 of GNU ld, with 32,184 records in Bald's:
-C and C++ programs in every kind of output, also with `libc.a`, and random links. It noticed each of 1,363 changed bytes in Bald's files, in the address or header of a record, its instructions, or a row of the table. One file of GNU ld has no zero word at the end of the records, which nothing needs there, so the test can't list them. It does not test
-`measure`.
+[The test](../verification/unwind_stage.py) finds the records of finished files and checks `Lists`. The search for places, which the other tests use too, stops at
+what the program can reach. So this test adds the places of other functions from the order of their records, follows references from there, and checks that each section
+really is at its place. On 2026-12-24 `Lists` held for these files of Bald:
+
+- 48 C and C++ programs in every kind of output, also with `libc.a` and `libstdc++.a`, with 37,073 records.
+- 590 random links. From seed 2000000 on, their functions have records, some with a personality routine and an exception table.
+
+It noticed each of 3,092 changed bytes in the address or header of a record, its instructions, or a row of the table. Both sizes were exactly what the inputs and the PLT need,
+and what `indexed_of_tabled` and `registered_of_follows` assume of a file held at every place where they apply. Two more random links stay unknown because the search for places
+fails ([a call of a missing weak function](#differences-that-the-tests-of-this-stream-found), and a definition of another size with `--allow-multiple-definition`). With `--gc-sections`, Bald can keep
+other sections than the Lean linker, and the test then does not compare the sizes. GNU ld writes no end marker if no input has one. Without a search
+table the test can't list the records of such a file, but `Means` holds for it.
 
 ## Arguments
 

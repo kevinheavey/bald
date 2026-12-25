@@ -37,7 +37,19 @@ pub fn abbreviation_options(emulation: Option<Arch>) -> bald_args_spelling::Emul
 
 /// Configured cross drivers select a default before explicit -m options.
 pub fn program_emulation(program: Option<&OsStr>) -> Option<String> {
-    let triple = bald_args_spelling::program::target(program)?;
+    triple_emulation(bald_args_spelling::program::target(program)?)
+}
+
+/// The bare-metal emulation of the GCC driver that ran the linker
+/// (`COLLECT_GCC`). `arm-none-eabi-gcc` passes no `-m`, and a plain `ld.bfd`
+/// in a `-B` directory does not name the target either.
+pub fn driver_emulation(driver: &OsStr) -> Option<String> {
+    let name = bald_args_spelling::program::name(Some(driver))?;
+    let end = ["-gcc", "-g++", "-c++", "-gfortran"].iter().find_map(|tool| name.rfind(tool))?;
+    triple_emulation(&name[..end]).filter(|name| bald_args_spelling::program::bare_metal_emulation(name))
+}
+
+fn triple_emulation(triple: &str) -> Option<String> {
     let arch = triple.split('-').next()?;
     // binutils' configure.tgt picks bare-metal emulations for `*-elf` and
     // `*-eabi*` targets; `arm-none-linux-gnueabihf` is a Linux one.

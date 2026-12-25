@@ -352,8 +352,9 @@ pub fn forget(cache: &Path) {
 }
 
 /// Keep a copy of a side output, such as a PDB, beside `cache` under `suffix`.
+/// Cargo hard-links it as it does the output ([`retain_through_links`]).
 pub fn retain_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &str) {
-    keep::<false>(par, output, &bald_input_cache_io::side_file(cache, suffix), None, &[], None);
+    keep::<true>(par, output, &bald_input_cache_io::side_file(cache, suffix), None, &[], None);
 }
 
 /// Put a side output's kept copy back at `output` if it is gone. The caller
@@ -363,7 +364,7 @@ pub fn restore_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &s
         return false;
     }
     let kept = bald_input_cache_io::side_file(cache, suffix);
-    std::fs::symlink_metadata(output).is_err() && intact(&kept) && clone(par, &kept, output)
+    std::fs::symlink_metadata(output).is_err() && intact(&kept) && put_back(par, &kept, output)
 }
 
 #[cfg(all(test, unix))]

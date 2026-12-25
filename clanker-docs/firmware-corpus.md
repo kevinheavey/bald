@@ -1,0 +1,85 @@
+# Firmware corpus
+
+Real embedded projects, linked by Bald and by the linker each project uses,
+on 2026-12-24. Every link of a build went through
+`scripts/difftest-firmware-ld.py`, which compares section and load addresses,
+symbols, loaded bytes, exit status and `--print-memory-usage`, and lets the
+build go on with Bald's image. GNU mode was compared with GNU ld 2.42, 2.44
+and the Zephyr SDK's 2.38, LLD mode with rust-lld 23.1.5 and ld.lld 18.
+
+The builds ran without credentials in the environment. Projects were at their
+then-current release or main branch.
+
+## Covered
+
+| Project | Targets | Links | Ran in QEMU |
+|---|---|---|---|
+| Zephyr 4.3 samples and tests, GCC (39 configurations) and Clang with LLD (3) | Cortex-M0/M3/M33/M4, A9, R5, A53, RV32, RV64 | about 147 | 24 tests pass, 6 samples work; 6 stop as the reference image does |
+| cortex-m-rt, defmt, flip-link, cortex-m test suite | thumbv6m, v7m, v7em, v8m.main | about 500 | same as with rust-lld |
+| riscv-rt | RV32, RV64 | 37 | same |
+| embassy (nRF52840, RP2040, STM32H7, RISC-V, boot applications) | thumb, RV64 | 338 | no |
+| esp-hal | ESP32-C2, C3, C5, C6, H2, P4 | 13 | no |
+| Pico SDK examples | RP2040 | 67 | no |
+| OpenSBI | RV32, RV64 | 18 | boots its test payload |
+| FreeRTOS demos | Cortex-M3, RV32, RV64 | 12 | MPS2 and RISC-V virt exchange messages |
+| RIOT | Cortex-M0 to M33 | 18 | 6 microbit applications boot |
+| U-Boot (with SPL and EFI applications) | ARM, AArch64, RV64, m68k | 84 | ARM and AArch64 reach the prompt, `ut lib` passes |
+| picolibc test suite | Cortex-M3, RV32 | 806 | 921 pass, 1 fails, not because of the link |
+| newlib without a script, C and C++ | ARM | few | exceptions work |
+
+Of the Zephyr tests, `llext` on `mps2/an385` faults in `test_inter_ext`; so
+does a build that only GNU ld linked.
+
+## Faults found
+
+All but the last two are fixed, with tests in `elf_arch_backends/firmware_layouts.rs`
+unless another is named.
+
+- `KEEP` in `/DISCARD/` was no `--gc-sections` root. Zephyr's final link lost
+  interrupt handlers, and RISC-V images died at boot
+  (`elf_linker_script_semantics::gc_keeps_what_a_kept_discarded_section_refers_to`).
+- `arm-none-eabi-g++ -B DIR -fuse-ld=bfd` was taken for Linux, and the first
+  C++ exception crashed.
+- A length assigned inside an output section (Zephyr's `_image_ram_size`)
+  had the section's address added
+  (`elf_script_layouts::…::gnu_length_from_a_top_level_dot_symbol_is_a_length_inside_a_section`).
+- An empty `.gnu.sgstubs > FLASH` after `.data`, as in every cortex-m-rt
+  link, merged the LOAD segments of the flash: gaps became file bytes and
+  read-only data executable.
+- `.ARM.exidx` kept up to one redundant row for each function (1,456 of 25 KB
+  in a FreeRTOS demo), and tight regions overflowed.
+- The default bare-metal ARM layout left `__bss_start__` unaligned.
+- RISC-V and LoongArch relaxation stopped at the end of a script's output
+  section, for calls and for `gp`; FreeRTOS on RV64 was 4.6 % larger
+  (`riscv_loongarch_relaxation.rs`).
+- RV32 calls never became `c.jal`, which cost FreeRTOS 5 % of its flash
+  (`riscv_scripted_sections_take_compressed_calls`).
+- An RV64 library was no candidate for `-l` in an RV32 link. GNU ld takes it
+  and refuses only a member it needs, and U-Boot's EFI applications need none.
+- `--orphan-handling` in GNU mode missed `.ARM.attributes` and
+  `.riscv.attributes`.
+- defmt's `.defmt 1 (INFO)` got an alignment warning in every link
+  (`lld_issues_elf_cross_b::an_unloaded_section_may_start_off_its_alignment`).
+- Open: in LLD mode `--gc-sections` keeps the strings of dropped functions in
+  a mergeable section, where LLD drops each string alone. That is 1 to 5 KB of
+  flash in Clang and Rust debug firmware. `output-order-policy.md` allows it.
+- Open: LLD makes an empty `.gnu.sgstubs` of every ARM link, so orphans can
+  land after that description there and before it here.
+
+## Incremental links
+
+`--incremental` leaves spare room in sections, so a firmware image is larger
+and has other addresses than one linked without it; where a region is too
+small for the room, Bald links the plain layout. In a cortex-m-rt program with
+a fixed script no edit was patched in place: each relinked in full, and one
+that was checked equalled a link from scratch. So firmware gains nothing from
+`--incremental` today, and a release image should be linked without it. A link
+of unchanged inputs without the option keeps the plain layout.
+
+## Not covered
+
+NuttX, coreboot, Xtensa, RP2350, the Pico SDK's other binary types, UF2
+images, `esp-hal` radio programs, LTO except on nRF52840 and one U-Boot board,
+and signed or checksummed images other than RP2040's second-stage loader.
+Map files were only read by eye: Bald lists entries in another order, and no
+script in these projects read them.

@@ -89,6 +89,36 @@ exv: .quad 5
     }
 }
 
+/// GNU ld leaves out a hidden or protected definition in an excluded section when nothing uses it. Bald said that the
+/// symbol "isn't defined". A name that no object defines, and one that something uses, still stop the link.
+#[test]
+fn an_unused_hidden_definition_in_an_excluded_section_is_left_out() {
+    let t = TestDir::new();
+    for visibility in ["hidden", "protected", "internal"] {
+        let input = |name: &str, text: &str, section: &str| {
+            let source = format!(
+                ".globl _start\n_start: {text}\n.globl exv\n.{visibility} exv\n{section}\n\
+                 .section .note.GNU-stack,\"\",@progbits\n"
+            );
+            object(&t, name, &source)
+        };
+        let excluded = ".section .exs,\"ae\",@progbits\nexv: .quad 5";
+        let unused = input("unused.s", "ret", excluded);
+        for lld in [false, true] {
+            for flags in [&[][..], &["-pie"], &["-shared"], &["--gc-sections"]] {
+                success(&link(&t, lld, &[&unused], flags));
+                let symbols = readelf_stdout(&["-sW"], &t.path("image"));
+                assert!(lld || !symbols.contains(" exv"), "{visibility} {flags:?}\n{symbols}");
+            }
+        }
+        let used = input("used.s", "movq exv(%rip), %rax", excluded);
+        let undefined = input("undefined.s", "ret", "");
+        for wrong in [&used, &undefined] {
+            assert!(!link(&t, false, &[wrong], &[]).status.success(), "{visibility}");
+        }
+    }
+}
+
 #[test]
 fn lld_shared_excluded_definition_becomes_an_import() {
     let t = TestDir::new();

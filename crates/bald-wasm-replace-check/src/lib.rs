@@ -327,6 +327,17 @@ pub fn own_table(opts: &bald_wasm_options::Options, has: bool) -> Result<(), Str
     Ok(())
 }
 
+/// Whether the edit, when it `needs` the function table of a module without
+/// elements, can tell which table that is. Elements are the function table's
+/// alone: without any, the module's one table may be one that an input
+/// defines.
+pub fn one_table(needs: bool, objects: &[bald_wasm_replace_state::Object]) -> Result<(), String> {
+    if needs && objects.iter().any(|o| bald_wasm_replace_facts::owns_table(&o.interface)) {
+        return Err("the output may lack a function table beside its inputs' own".into());
+    }
+    Ok(())
+}
+
 /// Whether a patch can place `object`'s data.
 pub fn placeable_data(object: &Object<'_>, opts: &bald_wasm_options::Options) -> Result<(), String> {
     if object.data_passive.iter().any(|&p| p) || object.data.iter().any(|d| d.tls) {

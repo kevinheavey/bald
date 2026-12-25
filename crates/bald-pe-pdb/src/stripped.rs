@@ -1,5 +1,6 @@
 //! Emit the public PDB directly from the full writer's shared tables.
 use anyhow::Result;
+use bald_binary_read::endian::{ByteOrder as _, Le};
 use bald_pdb_dbi::{DbiExtra, DbiModule, stripped_dbi_stream};
 use bald_pdb_model::{Module, OutputWriter, info_stream};
 use rustc_hash::FxHashMap;
@@ -32,15 +33,17 @@ pub(super) fn dbi(machine: u16, dbi_modules: &[DbiModule<'_>], extra: DbiExtra<'
 #[expect(clippy::too_many_arguments, reason = "the stripped PDB's parts, and the link's Par")]
 pub(super) fn write(
     par: &bald_par::Par,
-    guid: [u8; 16],
+    (guid, age): ([u8; 16], u32),
     modules: &[Module<'_>],
-    dbi: &[u8],
+    mut dbi: Vec<u8>,
     public: PublicStreams<'_>,
     name_ids: &bald_pdb_name_table::NameIds,
     page_size: Option<usize>,
     writer: &mut OutputWriter<'_>,
 ) -> Result<()> {
-    let info = info_stream(guid, &[("/names".into(), 6)])?;
+    let mut info = info_stream(guid, &[("/names".into(), 6)])?;
+    Le::put_at::<u32>(&mut info, 8, age);
+    Le::put_at::<u32>(&mut dbi, 8, age);
     let (empty_types, _) = bald_codeview_type_stream::stream(par, Default::default(), u16::MAX)?;
     let globals = bald_pdb_index::index::hash_stream(par, &[])?;
 
@@ -75,7 +78,7 @@ pub(super) fn write(
         &[],
         &info,
         &empty_types,
-        dbi,
+        &dbi,
         &empty_types,
         &[],
         &names,

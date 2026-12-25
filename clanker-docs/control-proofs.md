@@ -27,7 +27,8 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `RestartGates`, `RestartPaths` | Archive members are selected again when a parallel choice was wrong | 7 | Rewrite |
 | `Global*` (25 modules), `Control*` (4) | A symbol gets the address of its definition, also in the parallel and the fast path | 6 | Values are covered by `GlobalValues`. Rewrite the fast path and the choice between the paths |
 | `Tls` | Thread-local offsets and the header of the thread-local block | 6 | Probably covered: `HeaderRows`, `ApplyTls` and the proofs of `tls_layout_in` |
-| `Allocation`, `Planner`, `Movement`, `Selection` | An incremental link reuses free room, and moves only what it may | 5 | Partly covered: `SpanUnion`, `CopyOwners`, `ComdatWalk`. Rewrite the rest |
+| `Allocation` | An incremental link reuses the smallest free room that fits | 5 | Gone: `RoomChoice` |
+| `Planner`, `Movement`, `Selection` | An incremental link moves only what it may | 5 | Partly covered: `SpanUnion` (the ranges in `Planner` are gone), `CopyOwners`, `ComdatWalk`. Rewrite the rest |
 | `Dispatch`, `LinkDispatchSites` | A link goes to the fast relink, the patch or the full link | 5 | Rewrite by the names of the calls |
 | `OrderKey`, `OrderSort` | Dynamic relocations are sorted as the loader needs them | 4 | Rewrite |
 | `Emit`, `Flow`, `FlowSlots`, `GotFlow`, `Plt`, `RelaFields`, `ElfExpr` | The x86-64 GOT, PLT and dynamic relocations hold the right fields | 4 | Rewrite |

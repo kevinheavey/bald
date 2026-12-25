@@ -121,7 +121,7 @@ theorem text_values {a : Str} {w : String} (t : Text a w) (small : ∀ c ∈ w.t
 /-- Bald reads the same digits. -/
 theorem digits_ok {a : Str} {w : String} {n : Nat} {r : Std.U32} (t : Text a w) (radix : 2 ≤ r.val ∧ r.val ≤ 16)
     (h : value r.val 0 (w.toList.map Char.toNat) = some n) (small : ∀ c ∈ w.toList, c.toNat < 128) (fits : n < 2^64)
-    (some_ : w ≠ "") : ∃ v : Std.U64, bald_args_tables.number.digits a r = ok (some v) ∧ v.val = n := by
+    (some_ : w ≠ "") : ∃ v : Std.U64, bald_args_words.number.digits a r = ok (some v) ∧ v.val = n := by
   have values := text_values t small
   rw [← values] at h
   have full : a.val ≠ [] := by
@@ -149,7 +149,7 @@ theorem digits_ok {a : Str} {w : String} {n : Nat} {r : Std.U32} (t : Text a w) 
     · rename_i e; exact (plus (List.cons.inj e).1).elim
     · rename_i e; exact (plus (List.cons.inj e).1).elim
     · exact loop
-  unfold bald_args_tables.number.digits
+  unfold bald_args_words.number.digits
   simp only [start,bind_ok,Bool.false_eq_true,↓reduceIte,core.num.U64.from_str_radix,radix.1,
     show r.val ≤ 36 by omega,and_self,read]
   rfl
@@ -177,7 +177,7 @@ theorem marks_ : (str "0x").val = [48#u8,120#u8] ∧ (str "0X").val = [48#u8,88#
   decide +kernel
 
 theorem hexadecimal_none {a : Str} {w : String} {base n : Nat} (t : Text a w) (h : value base 0 (w.toList.map Char.toNat) = some n)
-    (top : base ≤ 16) (small : ∀ c ∈ w.toList, c.toNat < 128) : bald_args_tables.number.hexadecimal a = ok none := by
+    (top : base ≤ 16) (small : ∀ c ∈ w.toList, c.toNat < 128) : bald_args_words.number.hexadecimal a = ok none := by
   rw [← text_values t small] at h
   have no {b : Std.U8} (x : digit b.val = 33) : ([48#u8,b] : List Std.U8).isPrefixOf a.val = false := by
     rw [Bool.eq_false_iff]
@@ -186,15 +186,15 @@ theorem hexadecimal_none {a : Str} {w : String} {base n : Nat} (t : Text a w) (h
     rw [← e] at h
     simp only [List.cons_append,List.nil_append,List.map_cons,value,x,show ¬33 < base by omega,↓reduceIte] at h
     split at h <;> cases h
-  simp only [bald_args_tables.number.hexadecimal,toStr_str,strip_eq,marks_.1,marks_.2,no (b := 120#u8) rfl,
+  simp only [bald_args_words.number.hexadecimal,toStr_str,strip_eq,marks_.1,marks_.2,no (b := 120#u8) rfl,
     no (b := 88#u8) rfl,Bool.false_eq_true,↓reduceIte,bind_ok]
 
 theorem hexadecimal_some {a : Str} {w x : String} (form : w = "0x" ++ x ∨ w = "0X" ++ x) (t : Text a w) :
-    ∃ v, bald_args_tables.number.hexadecimal a = ok (some v) ∧ Text v x := by
+    ∃ v, bald_args_words.number.hexadecimal a = ok (some v) ∧ Text v x := by
   have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
   rcases form with rfl | rfl
   · obtain ⟨v,e,tv⟩ := stripped (Nat.le_trans (by decide +kernel) max) t
-    exact ⟨v,by simp only [bald_args_tables.number.hexadecimal,toStr_str,e,bind_ok],tv⟩
+    exact ⟨v,by simp only [bald_args_words.number.hexadecimal,toStr_str,e,bind_ok],tv⟩
   · obtain ⟨v,e,tv⟩ := stripped (Nat.le_trans (by decide +kernel) max) t
     refine ⟨v,?_,tv⟩
     have front := e
@@ -209,7 +209,7 @@ theorem hexadecimal_some {a : Str} {w x : String} (form : w = "0x" ++ x ∨ w = 
       obtain ⟨s,e2⟩ := List.isPrefixOf_iff_prefix.mp q
       rw [← e1] at e2
       simp at e2
-    simp only [bald_args_tables.number.hexadecimal,toStr_str,strip_eq (p := str "0x"),marks_.1,other,Bool.false_eq_true,
+    simp only [bald_args_words.number.hexadecimal,toStr_str,strip_eq (p := str "0x"),marks_.1,other,Bool.false_eq_true,
       ↓reduceIte,bind_ok,e]
 
 theorem prefixed {w : String} (h : (w.startsWith "0x" || w.startsWith "0X") = true) : ∃ x, w = "0x" ++ x ∨ w = "0X" ++ x := by
@@ -220,21 +220,21 @@ theorem prefixed {w : String} (h : (w.startsWith "0x" || w.startsWith "0X") = tr
 
 /-- **Numbers.** Bald reads every number that the reference accepts. -/
 theorem number_ok {a : Str} {w : String} {n : Nat} (t : Text a w) (h : numeral w = .ok n) :
-    ∃ v : Std.U64, bald_args_tables.number.number a = ok (some v) ∧ v.val = n := by
+    ∃ v : Std.U64, bald_args_words.number.number a = ok (some v) ∧ v.val = n := by
   cases form : w.startsWith "0x" || w.startsWith "0X" with
   | true =>
     obtain ⟨x,form⟩ := prefixed form
     obtain ⟨one,small,fits,full⟩ := hex_text form h
     obtain ⟨v,e,tv⟩ := hexadecimal_some form t
     obtain ⟨u,read,same⟩ := digits_ok (r := 16#u32) tv (by decide) one small fits full
-    exact ⟨u,by simp only [bald_args_tables.number.number,e,bind_ok,read],same⟩
+    exact ⟨u,by simp only [bald_args_words.number.number,e,bind_ok,read],same⟩
   | false =>
     obtain ⟨one,small,fits,full,zero⟩ := decimal_text form h
     obtain ⟨u,read,same⟩ := digits_ok (r := 10#u32) t (by decide) one small fits full
     refine ⟨u,?_,same⟩
     have start : core.str.Str.starts_with core.str.pattern.PatternChar a '0' = ok (([48#u8] : List Std.U8).isPrefixOf a.val) := by
       rw [CliText.startsChar,show core.str.pattern.character '0' = [48#u8] by decide +kernel]
-    simp only [bald_args_tables.number.number,hexadecimal_none t one (by decide) small,bind_ok,start]
+    simp only [bald_args_words.number.number,hexadecimal_none t one (by decide) small,bind_ok,start]
     cases first : ([48#u8] : List Std.U8).isPrefixOf a.val with
     | false => simp only [Bool.false_eq_true,↓reduceIte,read]
     | true =>
@@ -258,7 +258,7 @@ theorem number_ok {a : Str} {w : String} {n : Nat} (t : Text a w) (h : numeral w
         simp only [↓reduceIte,same_,bind_ok,Bool.false_eq_true,read]
 
 theorem address_ok {a : Str} {w : String} {n : Nat} (t : Text a w) (h : hexadecimal w = .ok n) :
-    ∃ v : Std.U64, bald_args_tables.number.address a = ok (some v) ∧ v.val = n := by
+    ∃ v : Std.U64, bald_args_words.number.address a = ok (some v) ∧ v.val = n := by
   unfold hexadecimal at h
   cases form : w.startsWith "0x" || w.startsWith "0X" with
   | true =>
@@ -267,12 +267,12 @@ theorem address_ok {a : Str} {w : String} {n : Nat} (t : Text a w) (h : hexadeci
     obtain ⟨one,small,fits,full⟩ := hex_text form h
     obtain ⟨v,e,tv⟩ := hexadecimal_some form t
     obtain ⟨u,read,same⟩ := digits_ok (r := 16#u32) tv (by decide) one small fits full
-    exact ⟨u,by simp only [bald_args_tables.number.address,e,bind_ok,core.option.Option.unwrap_or,lift,read],same⟩
+    exact ⟨u,by simp only [bald_args_words.number.address,e,bind_ok,core.option.Option.unwrap_or,lift,read],same⟩
   | false =>
     simp only [form,Bool.false_eq_true,↓reduceIte] at h
     obtain ⟨one,small,fits,full⟩ := hex_text (.inl rfl) h
     obtain ⟨u,read,same⟩ := digits_ok (r := 16#u32) t (by decide) one small fits full
-    exact ⟨u,by simp only [bald_args_tables.number.address,hexadecimal_none t one (by decide) small,bind_ok,
+    exact ⟨u,by simp only [bald_args_words.number.address,hexadecimal_none t one (by decide) small,bind_ok,
       core.option.Option.unwrap_or,lift,read],same⟩
 
 #print axioms number_ok

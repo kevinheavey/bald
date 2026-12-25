@@ -264,7 +264,7 @@ theorem read_dash {s : State} {w n : String} {f} (x : String) (rest : List Strin
 theorem read_attached {s : State} {w n : String} {d : Char} {f} (x : String) (rest : List String) (some_ : x ≠ "")
     (letters : w.toList = ['-',d]) (h : longName (w ++ x) = none) (dash : d ≠ '-') (o : d ≠ 'O')
     (c : shortNullary.lookup (w ++ x) = none) (b : short.lookup d = some n) (k : valued n = some f)
-    (h' : longName w = none) (c' : shortNullary.lookup w = none) :
+    (h' : longName w = none) (c' : shortNullary.lookup w = none) (one_ : abbreviates (w ++ x) = false) :
     parse s ((w ++ x)::rest) = parse s (w::x::rest) := by
   have one : "-".toList = ['-'] := rfl
   have two : "-O".toList = ['-','O'] := rfl
@@ -283,7 +283,7 @@ theorem read_attached {s : State} {w n : String} {d : Char} {f} (x : String) (re
   rw [read_short_valued x rest h' (by simp only [l,beq_eq_false_iff_ne.mpr ne]; rfl) z (by omega) c'
     (by simpa [letters] using b) k,parse]
   · simp only [h,l',c,y,beq_eq_false_iff_ne.mpr ne',String.toList_append,letters,List.cons_append,
-      List.getElem?_cons_succ,List.getElem?_cons_zero,Option.bind_some,b,k,rest_,String.length_append,size,
+      List.getElem?_cons_succ,List.getElem?_cons_zero,Option.bind_some,b,k,rest_,one_,String.length_append,size,
       show 2 + x.length > 2 by omega]
     simp
   · intro e
@@ -352,14 +352,14 @@ theorem read_machine {w : String} {arch bare} (known : (w,arch,bare) ∈ Command
   simp only [apply,all _ known]
   rfl
 
-/-- The levels of `-O` that keep Bald's default. The reference ignores them all. -/
-def levels : List String := ["-O1","-O2","-O3"]
+/-- The reference ignores the levels of `-O`. In GNU mode, Bald also merges strings after `-O0`. -/
+def levels : List String := ["-O0","-O1","-O2","-O3"]
 
 theorem read_level {w : String} (h : w ∈ levels) (s : State) (rest : List String) : parse s (w::rest) = parse s rest := by
   simp only [levels,List.mem_cons,List.not_mem_nil,or_false] at h
   have plain : longName w = none ∧ (!w.startsWith "-" || w == "-") = false ∧ shortNullary.lookup w = none ∧
       w.startsWith "-O" = true ∧ w ≠ "--" := by
-    rcases h with rfl | rfl | rfl <;> decide +kernel
+    rcases h with rfl | rfl | rfl | rfl <;> decide +kernel
   obtain ⟨l,d,c,o,ne⟩ := plain
   rw [parse]
   · simp only [l,d,c,o]

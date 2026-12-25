@@ -202,7 +202,9 @@ pub fn configure_dynamic_sections(
         // No slot is left to bind lazily, and a lazy loader may refuse IRELATIVE here (LoongArch).
         policy.now || irelative_alone,
         opts.symbolic,
-        policy.dt_flags | (u64::from(plan.counts.first_textrel.is_some() || lld && !policy.text) * DF_TEXTREL),
+        policy.dt_flags
+            | (u64::from(plan.counts.first_textrel.is_some() || lld && !policy.text && !opts.arch.is_sh4())
+                * DF_TEXTREL),
         policy.dt_flags_1,
     );
     let (dynamic, dyn_count) = bald_layout_dyn_init::table::configure_dynamic_table(

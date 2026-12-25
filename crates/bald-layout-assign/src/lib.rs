@@ -75,7 +75,7 @@ pub fn assign_addresses<'link>(
     )?;
     if options.sections.lld && options.sections.script.is_some() {
         for section in &layout.sections.outsecs {
-            if section.addr % section.align.max(1) != 0 {
+            if section.flags & bald_elf_types::SHF_ALLOC != 0 && section.addr % section.align.max(1) != 0 {
                 diagnostics.warn(format_args!(
                     "address ({:#x}) of section {} is not a multiple of alignment ({})",
                     section.addr,

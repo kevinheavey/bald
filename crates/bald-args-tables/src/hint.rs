@@ -5,6 +5,11 @@ use bald_args_common::GcReport;
 use bald_args_state::{CommonState, ElfLayoutState, ElfLinkState, InputState, OptimizationState};
 use bald_call_graph_types::CallGraphProfileSort;
 
+/// What Bald says about the options that it only mentions.
+pub const SECTION_ALIGN: &str = "--warn-section-align is ignored: bald does not report sections moved for alignment";
+pub const TRADITIONAL_FORMAT: &str =
+    "--traditional-format is ignored: bald writes its usual .eh_frame_hdr and merged tables";
+
 pub enum Hint {
     /// Bald does this in any case, or has nothing to tune.
     Nothing,
@@ -39,12 +44,26 @@ pub enum Hint {
     IndexNames(bool),
     HideSkippedLibraries,
     NoCrossReference,
+    /// Whether to warn about text relocations. The policy of `--warn-textrel`
+    /// replaces an earlier `-z text`.
+    WarnTextRelocations {
+        on: bool,
+        policy: bool,
+    },
+    WarnBackwardReferences(bool),
+    MangledNames,
+    TraditionalFormat,
+    WarnSectionAlign,
+    VerboseOrder,
+    PlainStartup,
 }
 
 impl Hint {
     pub fn parse(arg: &str) -> Option<Self> {
         Some(match arg {
             "-Qy"
+            | "-flto"
+            | "--no-android-memtag-note"
             | "--accept-unknown-input-arch"
             | "--no-accept-unknown-input-arch"
             | "--check-uleb128"
@@ -130,6 +149,16 @@ impl Hint {
             "--no-debug-names" => Self::IndexNames(false),
             "--no-warn-search-mismatch" => Self::HideSkippedLibraries,
             "--no-cref" => Self::NoCrossReference,
+            "--warn-textrel" => Self::WarnTextRelocations { on: true, policy: true },
+            "--warn-shared-textrel" => Self::WarnTextRelocations { on: true, policy: false },
+            "--no-warn-textrel" | "--no-warn-shared-textrel" => Self::WarnTextRelocations { on: false, policy: false },
+            "--warn-backrefs" => Self::WarnBackwardReferences(true),
+            "--no-warn-backrefs" => Self::WarnBackwardReferences(false),
+            "--no-demangle" => Self::MangledNames,
+            "--traditional-format" => Self::TraditionalFormat,
+            "--warn-section-align" => Self::WarnSectionAlign,
+            "--verbose-bp-section-orderer" => Self::VerboseOrder,
+            "--no-bp-compression-sort-startup-functions" => Self::PlainStartup,
             _ => return None,
         })
     }
@@ -193,6 +222,21 @@ impl Hint {
             Self::IndexNames(on) => reports.debug_names = Some(on),
             Self::HideSkippedLibraries => reports.hide_skipped_libraries = true,
             Self::NoCrossReference => reports.no_cross_reference = true,
+            Self::WarnTextRelocations { on, policy } => {
+                reports.text_relocations = Some(on);
+                if policy && matches!(link.z.flags.notext, Some(false)) {
+                    link.z.flags.notext = None;
+                }
+            }
+            Self::WarnBackwardReferences(on) => {
+                input.lld_options |= on;
+                reports.backward_references = Some(on);
+            }
+            Self::MangledNames => reports.mangled_names = true,
+            Self::TraditionalFormat => reports.traditional_format |= !common.args.no_warnings,
+            Self::WarnSectionAlign => reports.section_align |= !common.args.no_warnings,
+            Self::VerboseOrder => optimization.args.balanced_order.verbose = true,
+            Self::PlainStartup => optimization.args.balanced_order.startup_compression = false,
         }
     }
 }

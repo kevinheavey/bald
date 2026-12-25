@@ -53,15 +53,25 @@ fn cargo_sets_the_binary_name_only_for_binaries_and_examples() {
     assert_eq!(CargoTarget::classify(None, true), CargoTarget::Binary);
 }
 
+/// rustc's debug links pass `/DEBUG /OPT:REF,NOICF`: by the flags alone, no
+/// Cargo variable needed, they take the layout and still drop unused code.
 #[test]
-fn pe_layout_uses_the_cargo_target_passed_to_the_parser() {
-    let dev = &["/debug", "/opt:ref,noicf", "main.obj"];
-    assert!(incremental("lld-link", dev, CargoTarget::Binary));
-    assert!(!incremental("lld-link", dev, CargoTarget::TestOrScript));
-    assert!(!incremental("lld-link", dev, CargoTarget::Other));
-    let explicit = [dev.as_slice(), &["/incremental:no"]].concat();
-    assert!(!incremental("lld-link", &explicit, CargoTarget::Binary));
-    assert!(!incremental("lld-link", &["/debug", "/opt:ref,icf", "main.obj"], CargoTarget::Binary));
+fn pe_debug_links_that_refuse_folding_keep_the_layout_beside_ref() {
+    for program in ["lld-link", "link"] {
+        for target in [CargoTarget::Binary, CargoTarget::TestOrScript, CargoTarget::Other] {
+            let on = |flags: &[&str]| incremental(program, &[flags, &["main.obj"]].concat(), target);
+            assert!(on(&["/debug", "/opt:ref,noicf"]));
+            assert!(on(&["/opt:noicf", "/debug", "/opt:ref"]));
+            assert!(on(&["/debug", "/opt:ref,noicf", "/incremental"]));
+            assert!(on(&["/debug"]));
+            assert!(!on(&["/opt:ref,noicf"]));
+            assert!(!on(&["/debug", "/opt:ref"]));
+            assert!(!on(&["/debug", "/opt:ref,icf"]));
+            assert!(!on(&["/debug", "/opt:icf"]));
+            assert!(!on(&["/debug", "/opt:ref,noicf", "/incremental:no"]));
+            assert!(!on(&["/debug", "/opt:ref,noicf", "/profile"]));
+        }
+    }
 }
 
 #[test]
@@ -98,4 +108,50 @@ fn objects_in_a_filelist_decide_the_layout_as_operands_do() {
     std::fs::remove_dir_all(directory).unwrap();
     assert!(!operand);
     assert!(!listed);
+}
+
+/// A GCC driver's `-O` counts as a release build's, except where the
+/// objects have debug information, an output's first link leaves no room and
+/// a later one has a cache that uses it.
+#[test]
+fn an_optimizing_gcc_driver_leaves_the_layout_to_objects_with_debug_information() {
+    let hints = |debug: bool, lto: bool| Hints {
+        compiler_optimized: true,
+        debug_info: Some(if debug { |_| Some(true) } else { |_| Some(false) }),
+        gcc_lto: Some(if lto { |_| Some(true) } else { |_| Some(false) }),
+        ..Hints::default()
+    };
+    let parse = |program: &str, flags: &[&str], hints: Hints| {
+        let cache = if flags.contains(&"--cache=0") { None } else { Some("--cache=named.cache") };
+        let (ControlFlow::Continue(args), _) = bald_test_support_par::par(|par| {
+            bald_args::parse_link(
+                par,
+                &Diagnostics::default(),
+                flags.iter().copied().chain(cache),
+                Some(OsStr::new(program)),
+                hints,
+                &mut None.into(),
+                false,
+            )
+        })
+        .unwrap() else {
+            panic!("expected link arguments")
+        };
+        args.elf.linking.incremental
+    };
+    let debug = hints(true, false);
+    for program in ["ld.lld", "ld.bfd"] {
+        // Hosts other than Unix leave room at the first link.
+        assert_eq!(parse(program, &["main.o"], debug), cfg!(unix), "{program}");
+        for release in ["-O1", "-s", "-r", "--cache=0", "-Ttext=0x10000"] {
+            assert!(!parse(program, &["main.o", release], debug), "{program} {release}");
+        }
+        assert!(!parse(program, &["main.o"], hints(false, false)), "{program}");
+        assert!(!parse(program, &["main.o"], hints(true, true)), "{program}");
+        assert!(!parse(program, &["main.o"], Hints { compiler_lto: true, ..debug }), "{program}");
+        assert!(!parse(program, &["main.o"], Hints { debug_info: Some(|_| None), ..debug }), "{program}");
+        assert!(!parse(program, &["-m", "i386pep", "main.o"], debug), "{program}");
+    }
+    let macho = ["-arch", "arm64", "-platform_version", "macos", "11.0.0", "11.0.0", "main.o"];
+    assert!(!parse("ld64.lld", &macho, debug));
 }

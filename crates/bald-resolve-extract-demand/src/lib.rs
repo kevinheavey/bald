@@ -98,6 +98,8 @@ pub struct DemandScan {
     arrivals: Vec<(usize, usize)>,
     kept: Vec<usize>,
     plugin_rescan: Option<Arc<PluginRescan>>,
+    /// The names of `-u`, references made before all inputs.
+    requested: Arc<[bald_script_name::Name]>,
     /// The strong-referrer index, with the input count and DSOs it covers.
     referrers: Option<Arc<Referrers>>,
     /// Which libraries define each name a query has asked about.
@@ -156,6 +158,18 @@ impl DemandCatalog {
     }
 }
 impl DemandScan {
+    /// No libraries yet, but `names` that `-u` asks for.
+    pub fn requesting(par: &Par, keys: &NameHashKeys, names: &[bald_script_name::Name]) -> Option<Self> {
+        (!names.is_empty()).then(|| {
+            let (interest, slots) = Interest::new(par, keys, &[], false);
+            let scan = Self::empty(interest, Arc::new(slots), Arc::default(), 0);
+            Self { requested: names.into(), ..scan }
+        })
+    }
+    /// [`Self::requesting`] what this scan's names do.
+    pub fn requests(&self, par: &Par, keys: &NameHashKeys) -> Option<Self> {
+        Self::requesting(par, keys, &self.requested)
+    }
     /// Configure original wrapped IR references before recording first-read facts.
     pub fn with_renames(
         par: &bald_par::Par,
@@ -285,9 +299,11 @@ impl DemandScan {
             return never;
         }
         let names = &self.interest.names;
-        let shared = referrers.referenced_slots(names.slot_count(), |name| {
-            names.find(name_confirm(keys, name), name.len()).map(|slot| slot.0)
-        });
+        let slot = |name: &[u8]| names.find(name_confirm(keys, name), name.len()).map(|slot| slot.0);
+        let mut shared = referrers.referenced_slots(names.slot_count(), slot);
+        for requested in self.requested.iter().filter_map(|name| slot(name.as_bytes())) {
+            shared[requested] = true;
+        }
         let (never_at, focus) = bald_resolve_demand_state::focus(par, &probe.seen, &self.slots, &shared);
         for (&library, never_at) in self.libraries.iter().zip(never_at) {
             never[library] = never_at;
@@ -377,52 +393,6 @@ impl DemandScan {
         policy.bind(&self.interest.names);
         self.plugin_rescan = Some(Arc::new(policy));
     }
-    pub fn force_archive_roots<'link, T: ExtractionInput<'link>>(
-        scan: &mut Option<Self>,
-        files: &[T],
-        undefined: &[bald_script_name::Name],
-        forced: &[bald_script_name::Name],
-        (keys, lazy): (&NameHashKeys, &LazyTable),
-    ) {
-        if undefined.is_empty() && forced.is_empty() {
-            return;
-        }
-        let Some(scan) = scan else {
-            return;
-        };
-        for (index, file) in files.iter().enumerate() {
-            if let ExtractionView::Dso(dso) = file.extraction_view()
-                && dso.archive_mode.is_some()
-                && !scan.kept.contains(&index)
-                && scan.asked.binary_search(&index).is_ok()
-            {
-                let Some(position) = scan.position(index) else {
-                    continue;
-                };
-                let rooted = dso
-                    .defs
-                    .keys()
-                    .zip(&scan.slots[position])
-                    .any(|(&name, &slot)| {
-                        scan.seen.definition(DemandSlot(slot)) >= index
-                            && undefined
-                                .iter()
-                                .chain(forced)
-                                .any(|root| root.as_bytes() == name)
-                            && lazy
-                                .entry_by_name(keys, name)
-                                .is_none_or(|entry| entry.as_match(lazy).member.index() >= index)
-                            && !files[..index].iter().enumerate().any(|(prior, file)| {
-                                matches!(file.extraction_view(), ExtractionView::Dso(other)
-                                    if (!other.as_needed || scan.kept.contains(&prior)) && other.defs.contains_key(name))
-                            })
-                    });
-                if rooted {
-                    scan.kept.push(index);
-                }
-            }
-        }
-    }
     fn new<'a, 'link: 'a, T: ExtractionInput<'link>>(
         par: &Par,
         demand: &Demand<'a, T>,
@@ -454,6 +424,7 @@ impl DemandScan {
             arrivals: Vec::new(),
             kept: Vec::new(),
             plugin_rescan: None,
+            requested: Arc::default(),
             referrers: None,
             definers: Arc::default(),
             focus: None,
@@ -490,6 +461,7 @@ impl DemandScan {
             arrivals: self.arrivals.clone(),
             kept: Vec::new(),
             plugin_rescan: self.plugin_rescan.clone(),
+            requested: self.requested.clone(),
             referrers: self.referrers.clone(),
             definers: self.definers.clone(),
             focus: self.focus.clone(),
@@ -503,13 +475,18 @@ impl DemandScan {
         lazy: &LazyTable,
         renames: &bald_resolve_types::WrapRenames<'_>,
         plugin_libraries: bool,
-        values: &[bald_resolve_extract_types::expressions::Provide],
+        (values, requested): (&[bald_resolve_extract_types::expressions::Provide], &[bald_script_name::Name]),
     ) -> Option<Self> {
         if lazy.order().is_lld() {
             return None;
         }
-        let (libraries, dsos, track_weak) =
-            bald_resolve_extract_demand_interest::candidates(name_hash_keys, files, lazy, plugin_libraries, values);
+        let (libraries, dsos, track_weak) = bald_resolve_extract_demand_interest::candidates(
+            name_hash_keys,
+            files,
+            lazy,
+            plugin_libraries,
+            (values, requested),
+        );
         let limit = match libraries.last() {
             Some(&last) => group_limit(files, last),
             None if plugin_libraries => 0,
@@ -522,7 +499,9 @@ impl DemandScan {
                 ((name_confirm(name_hash_keys, from), from.len()), (name_confirm(name_hash_keys, to), to.len()))
             })
             .collect();
-        Some(Self::empty(interest, Arc::new(slots), Arc::new(libraries), limit))
+        let mut scan = Self::empty(interest, Arc::new(slots), Arc::new(libraries), limit);
+        scan.requested = requested.into();
+        Some(scan)
     }
     pub fn note_object(&self, name_hash_keys: &NameHashKeys, object: &ObjectFile<'_>, hits: &mut Vec<Hit>) {
         preparation::object::scan_object(name_hash_keys, object, (&self.interest.names, &self.interest.renames), hits);
@@ -734,6 +713,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                     DemandScan::new(par, self, asked.clone(), &dsos, renames, plugin_rescan)
                 };
                 scan.asked = asked.clone();
+                scan.requested = cache.as_ref().map(|scan| scan.requested.clone()).unwrap_or_default();
                 *cache = Some(scan);
             }
         }
@@ -910,7 +890,25 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                 });
             reference || common
         });
-        regular || self.demanded_by_shared(par, scan, library, dso, &candidates.referrers)
+        regular
+            || scan.requested.iter().any(|name| self.requested(par, scan, (library, dso), name.as_bytes()))
+            || self.demanded_by_shared(par, scan, library, dso, &candidates.referrers)
+    }
+    /// Whether `library` is the first input to define `name`, which `-u` asks
+    /// for. With IR inputs GNU ld takes a later member's definition instead.
+    fn requested(
+        &mut self,
+        par: &Par,
+        scan: &DemandScan,
+        (library, dso): (usize, &SharedObject<'link>),
+        name: &[u8],
+    ) -> bool {
+        let slot = scan.interest.names.find(name_confirm(self.name_hash_keys, name), name.len());
+        (dso.archive_mode.is_some() || !self.track_weak)
+            && dso.definition(name).is_some()
+            && slot.is_some_and(|slot| {
+                scan.seen.definition(slot) >= library && !self.settled_before(par, scan, (library, slot), name)
+            })
     }
     #[cold]
     fn settled_at_group_end(&mut self, boundary: usize, name: &[u8]) -> bool {

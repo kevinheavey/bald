@@ -4,7 +4,8 @@ use bald_output_side::{SideOutputs, output_proof, read_bounded, save_bytes};
 use bald_pe_driver_types::LinkRequest;
 use std::path::{Path, PathBuf};
 
-fn proof_path(cache: CacheRead<'_>) -> Option<PathBuf> {
+/// Where the last link's proof of its side outputs is.
+pub fn proof_path(cache: CacheRead<'_>) -> Option<PathBuf> {
     Some(bald_input_cache_io::side_file(cache.cache_path()?, ".pe-outputs"))
 }
 

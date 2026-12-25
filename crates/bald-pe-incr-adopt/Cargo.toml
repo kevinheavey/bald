@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-coff.workspace = true
+bald-coff-types.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-incr-pull.workspace = true
 bald-pe-incr-state.workspace = true

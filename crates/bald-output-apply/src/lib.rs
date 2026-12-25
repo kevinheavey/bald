@@ -243,7 +243,11 @@ fn apply_relocations_loop<'link, T: Target, const MERGE_FIRST: bool, const BE: b
         if section_deletions.is_some_and(|d| d.erased(rela.r_offset)) {
             continue;
         }
-        let off = rela.r_offset as usize;
+        let off = match section_deletions {
+            // An unwind table keeps entries after deleted ones.
+            Some(deleted) if matches!(T::FAMILY, Arch::Arm) => deleted.remap(rela.r_offset.into()).get(),
+            _ => rela.r_offset,
+        } as usize;
         let rtype = rela.rtype();
         if off > dst.len() {
             return Err(bald_output_apply_errors::outside_section(obj, rela.r_offset, dst.len()));

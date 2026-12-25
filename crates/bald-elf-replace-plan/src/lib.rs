@@ -905,13 +905,8 @@ fn lay_out(
             &mut areas.rodata
         };
         // Where the object had such a section that no name pins, or new room.
-        let kinds = bald_elf_replace_own::kinds(object, i);
-        let bytes = zeroed && section.kind != SHT_NOBITS;
-        let at = if bytes || section.size == 0 {
-            area.take(section.size, section.align)?
-        } else {
-            own.settle(kinds, (section.size, section.align), area, reused)?
-        };
+        let kinds = bald_elf_replace_own::kinds(&section, name, zeroed);
+        let at = own.settle(kinds, (section.size, section.align), area, reused)?;
         address[i] = Some(at);
         // A function leaves a jump where it was. One that cannot (no room, or
         // its address is known otherwise than by its name) moves as data does
