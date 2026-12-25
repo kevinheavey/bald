@@ -798,9 +798,8 @@ has to prove. If the collector lost a record, the theorem would not show it:
   In ordinary mode, the reference only checks the records of the inputs and leaves them out. `FrameOrdinary.ordinary` proves `Writer` there. It
   assumes that the command asks for no index, since the reference always takes runtime mode for one. If the inputs have end marks but no live record,
   the output section gets four zeros. `FrameHeadless.marked` proves `Writer` for that, also only without an index.
-  **`Shipped` cannot hold yet**, so these theorems (`joined`, `unindexed`, `marked`, `bare` and `ordinary`) say nothing about a link. Its part `calls` wants an
-  image for an old file of any size, but an `ImageMut` has at most `usize::MAX` bytes. `UnwindClaim.complete` and `ApplyClaim.complete` ask the
-  same of the stages, so they first need a limit for the file, which `HeaderClaim.extent` can give.
+  The stage gets the file as a slice, so it only has to succeed for a file of at most `usize::MAX` bytes, and returns nothing for a larger one
+  (`FrameShipped.Calls_`). `HeaderClaim.extent` says that the file of a link is no larger. Stage 87 has the same limit.
 - `none`: if no function is live, the index is empty or missing, as the reference allows.
 
 These say more about single steps:
@@ -1328,7 +1327,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`), and of each kind of global (`bald-layout-assign-values`); the thread-local block (`TlsStage`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
 | 87 | Relocated section contents | **Finished.** [The theorem](link-reference.md#relocated-contents) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is in the assumption about the writer, since `run_fresh` and `JobWriter::run` write through raw pointers |
-| 88 | Unwind records and `.eh_frame_hdr` | `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)). `Records`, `Stored` and `Writer` are proved from what the stages read and how they call each other (`FrameJoined`, `FrameHeadless`, `FrameOrdinary`, `FrameBare`), and so is `sizes`. Left: [assumptions about Bald's own code](#stream-10-rust-equivalence), first `Shipped`, which cannot hold yet, then what layout passes on (`Passed`) and what both read from the inputs (`Read`, `Serves`) |
+| 88 | Unwind records and `.eh_frame_hdr` | `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)). `Records`, `Stored` and `Writer` are proved from what the stages read and how they call each other (`FrameJoined`, `FrameHeadless`, `FrameOrdinary`, `FrameBare`), and so is `sizes`. Left: [assumptions about Bald's own code](#stream-10-rust-equivalence), first what layout passes on (`Passed`) and what both read from the inputs (`Read`, `Serves`) |
 | 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 
