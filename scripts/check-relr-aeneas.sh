@@ -8,16 +8,10 @@ fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 source "$root/scripts/aeneas-fault-lanes.sh"
 fork=$(cd "$1" && pwd)
+# The commit of kevinheavey/aeneas that all scripts use. They read it from here.
+# shellcheck disable=SC2034
 pin=e2526a50bfb7599a6656d06652c525b0edf908c9
-if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
-      $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
-    echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
-    exit 1
-fi
-if [[ ! -x $fork/bin/aeneas || ! -x $fork/charon/bin/charon ]]; then
-    echo "Build Charon and Aeneas first. See clanker-docs/relr-rust-encode.md" >&2
-    exit 1
-fi
+"$root/scripts/check-aeneas-build.sh" "$fork"
 
 # Resolve the fork's Lean environment before leaving the Lake project.
 cd "$fork/backends/lean"
