@@ -72,7 +72,8 @@ structure UnwindClaim {γ : Type} (measure : Selection → (Section → Bool) �
   lists : ∀ p kept own sizes w s old new (f : File) ds, measure p kept own = some sizes → Before p kept own sizes w s → write p kept own w s old = some new →
     Same (zone p own w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f → described p kept = .ok ds → separate ds = true →
       (listing p kept w).Lists ⟨p,w,f⟩ ds
-  complete : ∀ p kept own sizes w s old, measure p kept own = some sizes → Before p kept own sizes w s →
+  /-- The file has room for what the stage writes. -/
+  complete : ∀ p kept own sizes w s old, measure p kept own = some sizes → Before p kept own sizes w s → (∀ i, zone p own w i → i < old.size) →
     (write p kept own w s old).isSome ∨ LinkReference.Equivalence.Excused p
 
 end SystemLink.Stages
