@@ -205,32 +205,35 @@ theorem heard_of_handled {cx : FileCx} {text : X86Section} {rows : Relocations} 
 
 /-! ## A whole file -/
 
-/-- **The scan's translation of an object holds this file.** Stage 79 proves the same about another translation of `ObjectFile` (`Reads` in
-[BaldStage](BaldStage.lean)), and nothing joins the two yet. `rows` and `text` are what the scan reads for each section. -/
+/-- **The scan's translation of an object holds this file.** `rows` and `text` are what the scan reads for each section, and of the sections that the output
+doesn't load it reads nothing. `held_of` in [ScanHeld](ScanHeld.lean) derives this from what stage 79 proves about the object. -/
 structure Held (x : X86) (cx : FileCx) (rows : Nat → Relocations) (text : Nat → X86Section) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop where
   sections : ∀ (i : Std.Usize), i.val < f.sections.size → ∃ h s, cx.obj.sections.val[i.val]? = some h ∧ f.sections[i.val]? = some s ∧ s.index = i.val ∧
     h.sh_flags.val = s.flags ∧ h.sh_size.val = s.size ∧
-    bald_input_types.ObjectFile.relas_for cx.obj i = ok (.Ok (rows i.val)) ∧
-    X86.Insts.Bald_reloc_scan_loopRelocScanU8.section x cx i (rows i.val) = ok (.Ok (text i.val)) ∧
     (text i.val).bytes.val.length + 32 ≤ Std.Usize.max ∧ Static.count (rows i.val) < 2^32 ∧
-    -- The scan reads the bytes of a section only if it has relocations.
-    (Static.count (rows i.val) ≠ 0 → Shows ⟨b,f,s⟩ (nats (text i.val).bytes)) ∧
-    ∀ rs, LinkReference.Edited.rowsFor b f s = some rs → Static.count (rows i.val) = rs.length ∧
-      ∀ (k : Std.Usize) r, Relocations.get (rows i.val) k = ok (some r) → rs[k.val]? = some (row r)
+    -- The scan reads the relocations of loaded sections only, and the bytes of a section only if it has relocations.
+    (s.flags &&& 2 ≠ 0 → bald_input_types.ObjectFile.relas_for cx.obj i = ok (.Ok (rows i.val)) ∧
+      X86.Insts.Bald_reloc_scan_loopRelocScanU8.section x cx i (rows i.val) = ok (.Ok (text i.val)) ∧
+      (s.kind ≠ 8 → s.kind ≠ 0 → Static.count (rows i.val) ≠ 0 → Shows ⟨b,f,s⟩ (nats (text i.val).bytes)) ∧
+      (s.flags &&& 0x800 = 0 → ∀ rs, LinkReference.Edited.rowsFor b f s = some rs → Static.count (rows i.val) = rs.length ∧
+        ∀ (k : Std.Usize) r, Relocations.get (rows i.val) k = ok (some r) → rs[k.val]? = some (row r)))
   symbols : ∀ (n : Nat) (s : Relr.Elf.Objects.Symbol), f.symbols[n]? = some s → ∃ y called, cx.obj.symbols.val[n]? = some y ∧ (s.kind = 6 → y.st_info &&& 15#u8 = 6#u8) ∧
     (s.sect = 0 → y.st_shndx = 0#u16) ∧ bald_input_types.ObjectFile.sym_name cx.obj y = ok called ∧ nats called = s.name
 
 /-- A section that counts has rows that the loop takes. -/
 theorem Held.heard {x : X86} {cx : FileCx} {rows : Nat → Relocations} {text : Nat → X86Section} {b : ByteArray} {f : Relr.Elf.Objects.FileInfo}
     (held : Held x cx rows text b f) {i : Std.Usize} {s : Relr.Elf.Objects.Section} (at_ : f.sections[i.val]? = some s) {good : Nat → Prop}
+    (counts : LinkReference.Edited.Counts b f s) (stored : s.kind ≠ 0 ∧ s.flags &&& 0x800 = 0)
     (easy : ∀ n, good n → n ∈ plain) (served : LinkReference.Edited.Served good b f s) : Heard cx (text i.val) (rows i.val) 0 := by
   by_cases none_ : Static.count (rows i.val) = 0
   · exact .done (by omega)
   obtain ⟨rs,is,all,safe⟩ := served
-  obtain ⟨_,s',_,at',_,_,_,_,_,_,_,bytes,same⟩ := held.sections i (Array.getElem?_eq_some_iff.mp at_).choose
+  obtain ⟨_,s',_,at',_,_,_,_,_,more⟩ := held.sections i (Array.getElem?_eq_some_iff.mp at_).choose
   obtain rfl := Option.some.inj (at_.symm.trans at')
-  obtain ⟨len,get⟩ := same rs is
-  have shows := bytes none_
+  obtain ⟨loaded,full,_,_⟩ := LinkReference.Edited.patched_facts counts.patched
+  obtain ⟨_,_,bytes,same⟩ := more loaded
+  obtain ⟨len,get⟩ := same stored.2 rs is
+  have shows := bytes full stored.1 none_
   have size : s.size = (text i.val).bytes.val.length := by have := shows.size; simpa using this
   refine heard_of_handled ⟨shows,len,get,fun r _ call => ?_,fun r mr code n vn => ?_,fun r mr => ?_⟩ easy all
   · unfold View.symbol at call
@@ -256,7 +259,7 @@ structure Sent (x : X86) (cx : FileCx) (places : ScanTargets) (rows : Nat → Re
   place : ∃ place, ScanTargets.get places i = ok (some place) ∧
     (place = 1#u32 → ∀ a, ∃ b, bald_reloc_scan_eh_x86_64.scan cx i a x.placements = ok (.Ok (),b) ∧ Within (Static.count (rows i.val)) a b) ∧
     (place ≠ 0#u32 → place ≠ 1#u32 → place ≠ 2#u32 → ∃ index flags, PlacementTarget.output_index place = ok index ∧ cx.common.section_flags.val[index.val]? = some flags)
-  counts : ∀ s, f.sections[i.val]? = some s → s.flags &&& 2 ≠ 0 → LinkReference.Edited.Counts b f s ∨ Static.count (rows i.val) = 0
+  counts : ∀ s, f.sections[i.val]? = some s → s.flags &&& 2 ≠ 0 → LinkReference.Edited.Counts b f s ∧ s.kind ≠ 0 ∧ s.flags &&& 0x800 = 0 ∨ Static.count (rows i.val) = 0
   filled : ∀ s, f.sections[i.val]? = some s → s.size ≠ 0 ∨ Static.count (rows i.val) = 0
 
 /-- **Bald's scan of a file ends without an error** if the relocations that count can be scanned (`Served`, which `Linking.scannable` proves for
@@ -275,23 +278,24 @@ theorem file_scanned (x : X86) (first_ : x.options.initial_exec = none) (symbols
   have number (i : Nat) (lt : i < last.val) : ∃ n : Std.Usize, n.val = i := ⟨Std.Usize.ofNatCore i (by scalar_tac),by simp⟩
   refine file_slots x first_ symbols absolute table cx closed pic still once places rows text first last all indices range (fun i _ lt => ?_)
     ⟨by omega,fun i lt => ?_⟩ (fun i lt => ?_) out space space'
-  · obtain ⟨h,s,head,at_,_,flags,size,relas,bytes,_⟩ := held.sections i (by omega)
+  · obtain ⟨h,s,head,at_,_,flags,size,_,_,more⟩ := held.sections i (by omega)
+    have on : h.sh_flags &&& 2#u64 ≠ 0#u64 → s.flags &&& 2 ≠ 0 := fun loaded zero =>
+      loaded (UScalar.eq_of_val_eq (by rw [UScalar.val_and,flags]; exact zero))
     have goes := sent i lt
     obtain ⟨place,get,frames,output⟩ := goes.place
-    refine ⟨place,h,⟨get,head,frames,output,relas,bytes⟩,?_,fun loaded => ?_⟩
+    refine ⟨place,h,⟨get,head,frames,output,fun l => (more (on l)).1,fun l => (more (on l)).2.1⟩,?_,fun loaded => ?_⟩
     · refine (goes.filled s at_).imp (fun some_ zero => some_ ?_) id
       rw [← size,zero]; rfl
-    · have on : s.flags &&& 2 ≠ 0 := fun zero => loaded (UScalar.eq_of_val_eq (by rw [UScalar.val_and,flags]; exact zero))
-      rcases goes.counts s at_ on with c | none_
-      · refine held.heard at_ easy (served s ?_ c)
+    · rcases goes.counts s at_ (on loaded) with ⟨c,stored⟩ | none_
+      · refine held.heard at_ c stored easy (served s ?_ c)
         rw [← Array.getElem?_toList] at at_
         exact List.mem_of_getElem? at_
       · exact .done (by omega)
   · obtain ⟨n,rfl⟩ := number i lt
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,small,_⟩ := held.sections n (by omega)
+    obtain ⟨_,_,_,_,_,_,_,_,small,_⟩ := held.sections n (by omega)
     exact small
   · obtain ⟨n,rfl⟩ := number i lt
-    obtain ⟨_,_,_,_,_,_,_,_,_,room,_⟩ := held.sections n (by omega)
+    obtain ⟨_,_,_,_,_,_,_,room,_⟩ := held.sections n (by omega)
     exact room
 
 #print axioms heard_of_handled
