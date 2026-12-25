@@ -688,3 +688,31 @@ fn a_hidden_function_that_a_library_asks_for_is_refused_once_it_is_used() {
         }
     }
 }
+
+/// An edit gives a function that the link collects to one object, and the next edit gives it to another one. A full link
+/// reports the two definitions.
+#[test]
+fn a_second_definition_beside_a_collected_one_of_an_earlier_patch_is_refused() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    compile(dir, "main.c", MAIN);
+    let twice = "__attribute__((section(\".text.twice\"))) int twice(int a) { return a; }";
+    let (value, other) = ("int value(void) { return 1; }\n", "int other(void) { return 2; }\n");
+    let bin = format!("-B{}", dir.display());
+    let edits = [
+        ("value.c", format!("{value}__attribute__((weak)) {twice}\n")),
+        ("other.c", format!("{other}{twice}\n")),
+        ("value.c", format!("{value}{twice}\n")),
+    ];
+    compile(dir, "other.c", other);
+    for (step, (name, text)) in edits.iter().enumerate() {
+        compile(dir, name, text);
+        for (out, more) in [("fresh", &[][..]), ("out", &["-Wl,--incremental"])] {
+            let options = ["-pie", &bin, "-fuse-ld=bfd", "-Wl,--gc-sections", "main.o", "value.o", "other.o"];
+            let output = gcc(dir, &[&options[..], more, &["-o", out]].concat());
+            assert_eq!(output.status.success(), step < 2, "{out}: {step}\n{}", String::from_utf8_lossy(&output.stderr));
+        }
+    }
+}
