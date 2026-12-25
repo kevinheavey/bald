@@ -990,4 +990,4 @@ GotRecordPacked	output-dyn-records	src/got.rs	if packed {	if !packed {	some 0	so
 GotRecordImport	output-dyn-records	src/got.rs	self.imports.contains(&global) ||	self.imports.contains(&global) &&	some 0	some 4096	GotRecords	recorded
 GotRecordFixed	output-dyn-records	src/got.rs	bald_reloc_scan::GF_BASE_REL == 0	bald_reloc_scan::GF_BASE_REL != 0	some 0	some 4096	GotRecords	recorded
 GotRecordAddend	output-dyn-records	src/got.rs	value.wrapping_add(addend as u64)	value.wrapping_sub(addend as u64)	some 4104	some 4088	GotRecords	recorded
-StatementPlaces	gnu-default-order	src/lib.rs	2 * index as u8 + 1,	2 * index as u8,	[some 0, some 2, some 4, some 1]	[some 0, some 2, some 4, some 0]	StatementOrder	tie_exact
+StatementPlaces	layout-builtin-order	gnu-default-order:src/lib.rs	2 * index as u8 + 1,	2 * index as u8,	[some 0, some 2, some 4, some 1]	[some 0, some 2, some 4, some 0]	StatementOrder	tie_exact

@@ -1,9 +1,9 @@
-import GnuDefaultOrder
+import LayoutBuiltinOrder
 import LoopRun
 
 /-! Where GNU ld's default script puts a section without memory: `nonalloc_tie` gives a listed one twice its position in the script, and every
 other one the odd number right behind `.comment`. -/
-open Aeneas Aeneas.Std Result bald_gnu_default_order
+open Aeneas Aeneas.Std Result bald_layout_builtin_order bald_layout_builtin_order.bald_gnu_default_order
 namespace StatementOrder
 
 variable {σ : Type} [Foreign σ]
