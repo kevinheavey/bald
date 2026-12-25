@@ -455,6 +455,11 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
   [resumed_exact](../verification/aeneas/LiveTables.lean) that the late roots can then be added afterwards. Still to show is
   that the later steps change neither. The driver does not mark early where it knows that they would: see
   `overlap_gc`, `versions_bind_no_sections` and `defined_in_section` in `bald-elf-finish-resolution`.
+  For a link without shared libraries, scripts and versions, [sections_stay](../verification/aeneas/BindEarly.lean) proves it for the globals:
+  each keeps its number and the symbol that defines it in a section, if no section defines a name of `--defsym` or one of GNU ld's bounds.
+  By reading: the driver never marks early with `--defsym`, and otherwise asks this of the bounds (`defines_no_bounds`). Two steps can give
+  a file's symbol another global. `fold_versions` needs a versioned name, and `redirect_wrapped_definitions` needs `--wrap` in LLD mode, for which the
+  driver never marks early.
 * The step from the theorems in this table to `Marking`. [Graphed.rooted](../verification/aeneas/GcRoots.lean) gives it from the least set that
   `marking_exact` describes and these facts. Each has a theorem above about the function that fills the table, but nothing yet
   joins them, since the parsed files are different types in the proofs about Bald's functions and in the claims:
