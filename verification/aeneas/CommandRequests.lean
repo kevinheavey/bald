@@ -20,6 +20,7 @@ def hinted : Hint → State → State
   | .StackIsNoError, s => s.reports ({· with stackError := false})
   | .WarnWritableCode on, s => s.reports ({· with codeWarning := on})
   | .WritableCodeIsNoError, s => s.reports ({· with codeError := false})
+  | .OwnLibraries, s => {s with flags.copyNeeded := false}
   | _, s => s
 
 /-- What the reference does for the options in `requests`. -/
@@ -35,9 +36,10 @@ def answered : Request → State → State
   | .NoPackage, s => s.described none ""
   | .StackIsError, s => s.reports ({· with stackError := true})
   | .WritableCodeIsError, s => s.reports ({· with codeError := true})
+  | .AllLibraries, s => {s with flags.copyNeeded := true}
   | .Hint x, s => hinted x s
 
-/-- LLD has no `--package-metadata` without a text, and no option for the two errors. -/
+/-- LLD has no `--package-metadata` without a text, and neither the two errors nor `--copy-dt-needed-entries`. -/
 def demanded : Request → State → LinkObjects.ResultOf State
   | .NoPackage, s => if s.job.options.flavor == some .lld then invalid "--package-metadata needs =JSON in the same word"
     else pure (answered .NoPackage s)
@@ -45,11 +47,13 @@ def demanded : Request → State → LinkObjects.ResultOf State
     else pure (answered .StackIsError s)
   | .WritableCodeIsError, s => if s.job.options.flavor == some .lld then invalid "LLD has no option --error-rwx-segments"
     else pure (answered .WritableCodeIsError s)
+  | .AllLibraries, s => if s.job.options.flavor == some .lld then invalid "LLD has no option --copy-dt-needed-entries"
+    else pure (answered .AllLibraries s)
   | o, s => pure (answered o s)
 
 theorem demanded_ok {o : Request} {s t : State} (h : demanded o s = .ok t) : t = answered o s := by
   cases o with
-  | NoPackage | StackIsError | WritableCodeIsError =>
+  | NoPackage | StackIsError | WritableCodeIsError | AllLibraries =>
     simp only [demanded] at h
     split at h <;> cases h
     rfl
@@ -190,7 +194,7 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
     obtain ⟨n,read⟩ := read_hint r row
     exact ⟨n,fun s rest => (read s rest).trans rfl⟩
   simp only [demands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · exact ⟨_,fun _ _ => read_short_switch (w := "-w") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · long "no-warnings"
   · long "fatal-warnings"
@@ -211,6 +215,10 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
   · exact ⟨"error-execstack",fun s rest => read_switch (n := "error-execstack") rest (by decide +kernel) (by decide +kernel)
       (by decide +kernel) (by decide +kernel) rfl⟩
   · exact ⟨"error-rwx-segments",fun s rest => read_switch (n := "error-rwx-segments") rest (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) rfl⟩
+  · exact ⟨"copy-dt-needed-entries",fun s rest => read_switch (n := "copy-dt-needed-entries") rest (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) rfl⟩
+  · exact ⟨"add-needed",fun s rest => read_switch (n := "add-needed") rest (by decide +kernel) (by decide +kernel)
       (by decide +kernel) (by decide +kernel) rfl⟩
 
 /-- A byte that a name after `--defsym` can have. -/
@@ -364,7 +372,7 @@ theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
       exact ⟨r1,r2,r3,r4,r5,r6,rfl⟩
   case OwnLibraries =>
     exact ⟨_,_,_,_,_,rfl,Carries.mk
-      ⟨h.inputs.argv,h.inputs.settings,⟨rfl,h.inputs.plain.2⟩,h.inputs.saved,h.inputs.coff,h.inputs.lib,
+      ⟨h.inputs.argv,by simp [hinted,h.inputs.settings],h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
         h.inputs.matched,h.inputs.depth,h.inputs.items⟩
       ⟨h.elf.1,h.elf.2.1,h.elf.2.2⟩ h.kind h.output h.entry h.dirs h.forced h.gc h.header h.finish h.switches h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   case Incremental =>
@@ -442,6 +450,12 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
     refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
     more old
     exact ⟨old.reports.1,old.reports.2.1,old.reports.2.2.1,rfl,old.reports.2.2.2.2⟩
+  | AllLibraries =>
+    exact ⟨_,_,_,_,_,_,rfl,Carries.mk
+      ⟨h.inputs.argv,by simp [answered,h.inputs.settings],h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
+        h.inputs.matched,h.inputs.depth,h.inputs.items⟩
+      ⟨h.elf.1,h.elf.2.1,h.elf.2.2⟩ h.kind h.output h.entry h.dirs h.forced h.gc h.header h.finish h.switches h.loader (kept% old),
+      ⟨⟨less.inputs.inputs,less.inputs.stack,less.inputs.ordinal,less.inputs.depth⟩,less.dirs,less.forced,less.plugins,less.names⟩⟩
   | WritableCodeIsError =>
     refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
     more old
