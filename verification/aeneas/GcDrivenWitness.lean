@@ -280,6 +280,309 @@ private theorem named_by (n : Nat) : (rowsAt n).map symbolOf = if n = 1 then [1,
   unfold rowsAt pairs
   split <;> simp [symbolOf]
 
+private theorem before_two : DenseRank.before [4#u64] 2 = 0 := by decide
+
+open bald_gc_closure.bald_gc_pre (Writers)
+open bald_gc_closure.bald_gc_section_scan
+open WriterTables PreparedScan
+/-- The rest of the rows of a section, from here. -/
+private abbrev rowsFrom {S σ : Type} [Foreign σ] (sink : Sink S) (o : bald_input_types.ObjectFile (σ := σ)) (iter : core.slice.iter.Iter bald_elf_abi.Rela) (s : S)
+    (f : EdgeFilter) (m : Std.U32 × Std.U64) :=
+  scan_rows_loop bald_elf_abi.Rela.Insts.Bald_gc_section_scanRow sink o iter o.cache_record o.e_machine o.elf32 o.big_endian o.e_flags o.origin o.name_flags
+    o.section_features o.common_storage o.has_deplibs o.attributes_section o.first_global o.relas o.alloc_rela_count o.copied_bytes o.section_sizes o.merge_bytes
+    o.versioned_globals o.symbol_features o.has_merge_symbol o.may_have_link_order o.unknown_alloc_type o.nonalloc_relocations o.decompressed s f m
+
+private theorem row_step {S σ : Type} [Foreign σ] {sink : Sink S} {o : bald_input_types.ObjectFile (σ := σ)} {rows : Slice bald_elf_abi.Rela} {i : Nat} {r s s' f f' m m' t}
+    (at_ : rows.val[i]? = some r) (scan : scan_row sink o r f s = ok (f',s')) (wide : widen m r = ok m') (rest : rowsFrom sink o ⟨rows,i+1⟩ s' f' m' = ok t) :
+    rowsFrom sink o ⟨rows,i⟩ s f m = ok t := by
+  obtain ⟨low,is⟩ := List.getElem?_eq_some_iff.mp at_
+  unfold rowsFrom scan_rows_loop at rest ⊢
+  have next : core.slice.iter.IteratorSliceIter.next ⟨rows,i⟩ = ok (some r,⟨rows,i+1⟩) := by
+    simp [core.slice.iter.IteratorSliceIter.next,low]
+    exact is
+  rw [LoopRounds.more (y := (⟨rows,i+1⟩,s',f',m'))]
+  · exact rest
+  · simp only [scan_rows_loop.body,next,bald_elf_abi.Rela.Insts.Bald_gc_section_scanRow.rela,bind_ok]
+    refine Eq.trans (congrArg (Bind.bind · _) scan) ?_
+    exact Eq.trans (Straight.pass rfl _) (Straight.pass wide _)
+
+private theorem row_end {S σ : Type} [Foreign σ] {sink : Sink S} {o : bald_input_types.ObjectFile (σ := σ)} {rows : Slice bald_elf_abi.Rela} {i : Nat} {s f m}
+    (past : rows.val.length ≤ i) : rowsFrom sink o ⟨rows,i⟩ s f m = ok (m,s) := by
+  unfold rowsFrom scan_rows_loop
+  rw [loop]
+  simp [scan_rows_loop.body,core.slice.iter.IteratorSliceIter.next,Nat.not_lt.mpr past]
+
+private def empty : Writers :=
+  ⟨⟨.from (List.replicate 8 0#u32) (by simp; scalar_tac),0#usize⟩,⟨.from [(0#u32 : Std.U32),0#u32] (by simp; scalar_tac),0#usize⟩,
+    ⟨.from [0#u64] (by simp; scalar_tac),3#usize⟩,⟨.from [0#u64] (by simp; scalar_tac),7#usize⟩,.new _,.new _,.new _⟩
+
+private theorem class_at (si : Std.Usize) (c : Std.U8) (h : obj.sec_class.val[si.val]? = some c) : Slice.index_usize obj.sec_class si = ok c := by
+  unfold Slice.index_usize; rw [show obj.sec_class[si]? = some c from h]
+private theorem header_at (si : Std.Usize) (c) (h : obj.sections.val[si.val]? = some c) : Slice.index_usize obj.sections si = ok c := by
+  unfold Slice.index_usize; rw [show obj.sections[si]? = some c from h]
+
+/-- A section that GC does not read. -/
+private theorem skipped (si : Std.Usize) (w : Writers) (low : si.val < 7) (off : ¬(1 ≤ si.val ∧ si.val ≤ 3)) :
+    scan_section writers obj si w = ok (.Ok (),w) := by
+  have class_ : obj.sec_class.val[si.val]? = some 0#u8 := by
+    rw [classes_are]
+    generalize si.val = n at low off ⊢
+    rcases n with _ | _ | _ | _ | _ | _ | _ | n <;> first | rfl | omega
+  obtain ⟨h,at_,flags⟩ : ∃ h, obj.sections.val[si.val]? = some h ∧ h.sh_flags = 0#u64 := by
+    rw [sections_are]
+    generalize si.val = n at low off ⊢
+    rcases n with _ | _ | _ | _ | _ | _ | _ | n <;> first | exact ⟨_,rfl,rfl⟩ | omega
+  have start : start_section writers obj si w = ok (.Nothing,w) := by
+    unfold start_section
+    rw [class_at si _ class_]
+    simp +decide only [bind_ok,ClassFacts.source_is,ClassFacts.has]
+    simp [obj]
+  unfold scan_section scan_section_walk
+  rw [start]
+  simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,header_at si h at_]
+  simp only [show bald_input_relocations.RelaTables.deferred_checks obj.relas = ok true from rfl,bind_ok,ite_true,bitAlloc,lift,flags]
+  simp +decide
+
+/-- One of the three loaded sections. -/
+private theorem begun (si : Std.Usize) (w w' : Writers) (on : 1 ≤ si.val ∧ si.val ≤ 3) (free : writers.collectable w si = ok w') :
+    start_section writers obj si w = ok (.Rows,w') := by
+  have class_ : obj.sec_class.val[si.val]? = some 23#u8 := by
+    rw [classes_are]
+    generalize si.val = n at on ⊢
+    rcases n with _ | _ | _ | _ | n <;> first | rfl | omega
+  have facts : section_facts obj si = ok (false,false,false) := by
+    unfold section_facts
+    rw [class_at si _ class_]
+    simp only [bind_ok,ClassFacts.name_is]
+    simp +decide [ClassFacts.has]
+  unfold start_section
+  rw [class_at si _ class_]
+  simp +decide only [bind_ok,ClassFacts.source_is,ClassFacts.alloc_is,ClassFacts.has,ite_true,facts,uncurry,
+    show bald_section_class.features.NameFlags.binary_root obj.name_flags = ok false by simp +decide [obj,bald_section_class.features.NameFlags.binary_root,lift],
+    free]
+  simp only [Bool.false_eq_true,ite_false,bind_ok]
+  rw [free,bind_ok]
+
+private theorem table_at (si : Std.Usize) : bald_input_types.ObjectFile.relas_for obj si = ok (.Ok (.Full
+    (if si = 1#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac) else .new _))) := rfl
+
+/-- One of those without relocations. -/
+private theorem quiet_ (si : Std.Usize) (w w' : Writers) (on : si.val = 2 ∨ si.val = 3) (free : writers.collectable w si = ok w') :
+    scan_section writers obj si w = ok (.Ok (),w') := by
+  obtain ⟨h,at_⟩ : ∃ h, obj.sections.val[si.val]? = some h := ⟨_,List.getElem?_eq_getElem (by simp [sections_are,headers]; omega)⟩
+  have other : si ≠ 1#usize := by rintro rfl; simp at on
+  have none_ : bald_input_types.ObjectFile.relas_for obj si = ok (.Ok (.Full (.new _))) := by rw [table_at,ite_eq_right other]
+  unfold scan_section scan_section_walk
+  rw [begun si w w' (by omega) free]
+  simp only [bind_ok,uncurry,none_,core.result.Result.Insts.CoreOpsTry.branch]
+  rw [ite_eq_left (UScalar.eq_of_val_eq (by simp) : Slice.len (.new bald_elf_abi.Rela) = 0#usize)]
+  simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,header_at si h at_,bitAlloc,lift,
+    show bald_input_relocations.RelaTables.deferred_checks obj.relas = ok true from rfl,ite_true,
+    bald_reloc_records.Relocations.is_empty,bald_reloc_records.Relocations.len]
+  rw [show Slice.len (.new bald_elf_abi.Rela) = 0#usize from UScalar.eq_of_val_eq (by simp)]
+  split <;> simp
+
+/-- The contents of the tables. -/
+private structure Shape (w : Writers) (offsets : List Std.U32) (next : Nat) (edges : List bald_gc_edges.GcEdge) (initialized : Nat) (used : Std.U64) : Prop where
+  offsets : w.offsets.offsets.val = offsets
+  next : w.offsets.next.val = next
+  edges : w.edges.edges.val = edges
+  initialized : w.edges.initialized.val = initialized
+  used : w.referenced.words.val = [used]
+  room : w.referenced.bit_count.val = 3 ∧ w.collectable.bit_count.val = 7
+  free : ∃ x, w.collectable.words.val = [x]
+  others : w.pinned.val = [] ∧ w.fdes.val = []
+
+private theorem marks {b : bald_gc_pre.PackedBitmapMut} {n : Std.Usize} {x : Std.U64} (one : b.words.val = [x]) (low : n.val < b.bit_count.val) (few : b.bit_count.val ≤ 64) :
+    ∃ b' back, bald_gc_pre.PackedBitmapMut.mark b n = ok (b',back) ∧ b'.words.val = [⟨x.bv ||| 1#64 <<< n.val⟩] ∧ b'.bit_count = b.bit_count := by
+  obtain ⟨i,div_,i_⟩ := Straight.result (Std.Usize.div_spec n (y := 64#usize) (by simp))
+  obtain ⟨j,rem_,j_⟩ := Straight.result (Std.Usize.rem_spec n (y := 64#usize) (by simp))
+  have i_ : i.val = 0 := by simp at i_; omega
+  have j_ : j.val = n.val := by simp at j_; omega
+  have up : (1#u64 <<< j : Result Std.U64) = ok ⟨1#64 <<< n.val⟩ := by
+    change UScalar.shiftLeft 1#u64 _ = _
+    simp only [UScalar.shiftLeft,j_,UScalarTy.numBits,show n.val < 64 by omega,ite_true]
+    rfl
+  have up_wraps : Std.U64.wrapping_shl 1#u64 (UScalar.cast .U32 j) = ⟨1#64 <<< n.val⟩ := by
+    have same : (UScalar.cast .U32 j : Std.U32).val = n.val := by
+      rw [UScalar.cast_val_eq,j_]
+      exact Nat.mod_eq_of_lt (by simp [UScalarTy.numBits]; omega)
+    rw [Straight.shlU64By _ _ (by rw [same]; omega),same]
+    rfl
+  obtain ⟨⟨word,back⟩,taken,is,sets⟩ := Straight.result (Slice.index_mut_usize_spec b.words i (by rw [show b.words.length = 1 from congrArg List.length one]; omega))
+  have first : word = x := by
+    have : word = b.words.val[i.val]'(by rw [one,i_]; simp) := is
+    simpa [one,i_] using this
+  subst first sets
+  unfold bald_gc_pre.PackedBitmapMut.mark
+  simp only [div_,rem_,up,up_wraps,lift,bind_ok,taken,uncurry,massert,show (n < b.bit_count) = True from eq_true low,ite_true]
+  exact ⟨_,_,rfl,by simp [one,i_]; rfl,rfl⟩
+
+private theorem Shape.collect {w : Writers} {o n e k u} (h : Shape w o n e k u) (si : Std.Usize) (low : si.val < 7) :
+    ∃ w', writers.collectable w si = ok w' ∧ Shape w' o n e k u := by
+  obtain ⟨x,one⟩ := h.free
+  obtain ⟨b,back,run,words_,count⟩ := marks one (n := si) (by rw [h.room.2]; exact low) (by rw [h.room.2]; decide)
+  refine ⟨{w with collectable := b},?_,h.offsets,h.next,h.edges,h.initialized,h.used,⟨h.room.1,by show b.bit_count.val = 7; rw [count,h.room.2]⟩,⟨_,words_⟩,h.others⟩
+  simp only [writers,drop,bald_gc_pre.Writers.Insts.Bald_gc_section_scanSink.collectable,run,bind_ok,uncurry]
+
+private theorem Shape.refer {w : Writers} {o n e k u} (h : Shape w o n e k u) (sym : Std.Usize) (low : sym.val < 3) :
+    ∃ w', writers.referenced w sym = ok w' ∧ Shape w' o n e k ⟨u.bv ||| 1#64 <<< sym.val⟩ := by
+  obtain ⟨b,back,run,words_,count⟩ := marks h.used (n := sym) (by rw [h.room.1]; exact low) (by rw [h.room.1]; decide)
+  refine ⟨{w with referenced := b},?_,h.offsets,h.next,h.edges,h.initialized,words_,⟨by show b.bit_count.val = 3; rw [count,h.room.1],h.room.2⟩,h.free,h.others⟩
+  simp only [writers,drop,bald_gc_pre.Writers.Insts.Bald_gc_section_scanSink.referenced,run,bind_ok,uncurry]
+
+private theorem one_up (n : Std.Usize) (low : n.val < 100) : ∃ m : Std.Usize, (n + 1#usize : Result Std.Usize) = ok m ∧ Std.Usize.wrapping_add n 1#usize = m ∧ m.val = n.val + 1 := by
+  obtain ⟨z,add,wadd,is⟩ := Straight.plusSize n 1#usize (by simp; scalar_tac)
+  exact ⟨z,add,wadd,by simpa using is⟩
+
+private theorem Shape.row {w : Writers} {o n e k u} (h : Shape w o n e k u) (low : n + 1 < o.length) (few : o.length < 100) :
+    ∃ w', writers.begin w = ok w' ∧ Shape w' (o.set n ⟨BitVec.ofNat 32 k⟩) (n+1) e k u := by
+  obtain ⟨m,add,wadd,up⟩ := one_up w.offsets.next (by rw [h.next]; omega)
+  obtain ⟨s,store,is⟩ := Straight.result (Slice.update_spec w.offsets.offsets w.offsets.next (UScalar.cast .U32 w.edges.initialized)
+    (by rw [show w.offsets.offsets.length = o.length from congrArg List.length h.offsets,h.next]; omega))
+  have room : (m < Slice.len w.offsets.offsets) = True := eq_true (by
+    show m.val < (Slice.len w.offsets.offsets).val
+    rw [up,h.next,show (Slice.len w.offsets.offsets).val = o.length by simp [h.offsets]]; exact low)
+  refine ⟨{w with offsets := ⟨s,m⟩},?_,by
+    show s.val = _
+    rw [is,show (UScalar.cast .U32 w.edges.initialized : Std.U32) = ⟨BitVec.ofNat 32 k⟩ from UScalar.eq_of_val_eq (by rw [UScalar.cast_val_eq,h.initialized]; rfl)]
+    simp [h.offsets,h.next],by show m.val = _; rw [up,h.next],h.edges,h.initialized,h.used,h.room,h.free,h.others⟩
+  simp only [writers,drop,bald_gc_pre.Writers.Insts.Bald_gc_section_scanSink.begin,bald_gc_pre.directory.EdgeWriter.len,
+    bald_gc_pre.directory.OffsetWriter.begin_section,add,wadd,store,bind_ok,uncurry,lift,massert,room,ite_true]
+
+private theorem Shape.push {w : Writers} {o n e k u} (h : Shape w o n e k u) (x : bald_gc_edges.GcEdge) (low : k < e.length) (few : e.length < 100) :
+    ∃ w', writers.edge w x = ok w' ∧ Shape w' o n (e.set k x) (k+1) u := by
+  obtain ⟨m,add,wadd,up⟩ := one_up w.edges.initialized (by rw [h.initialized]; omega)
+  obtain ⟨s,store,is⟩ := Straight.result (Slice.update_spec w.edges.edges w.edges.initialized x
+    (by rw [show w.edges.edges.length = e.length from congrArg List.length h.edges,h.initialized]; exact low))
+  refine ⟨{w with edges := ⟨s,m⟩},?_,h.offsets,h.next,by show s.val = _; rw [is]; simp [h.edges,h.initialized],by show m.val = _; rw [up,h.initialized],h.used,h.room,h.free,h.others⟩
+  simp only [writers,drop,bald_gc_pre.Writers.Insts.Bald_gc_section_scanSink.edge,bald_gc_pre.directory.EdgeWriter.push,add,wadd,store,bind_ok,uncurry,lift]
+
+private theorem sym_of (r : bald_elf_abi.Rela) (n : Std.U32) (h : ScanRows.symbolOf r = n.val) : bald_elf_abi.Rela.sym r = ok n := by
+  obtain ⟨s,run,is⟩ := ScanRows.sym_exact r
+  rw [run,UScalar.eq_of_val_eq (is.trans h)]
+
+private theorem edge_of (sym : Std.U32) (e : bald_gc_edges.GcEdge) (h : SymbolEdge.target obj sym.val = some (GcEdgeWord.Edge.raw e)) : symbol_edge obj sym = ok (some e) := by
+  obtain ⟨o,run,is⟩ := SymbolEdge.edge_exact obj sym sound.few (sound.row sym.val) (sound.sections sym.val)
+  rw [h] at is
+  obtain ⟨e',rfl,same⟩ : ∃ e', o = some e' ∧ GcEdgeWord.Edge.raw e' = GcEdgeWord.Edge.raw e := Option.map_eq_some_iff.mp is
+  rw [run,show e' = e from UScalar.eq_of_val_eq same]
+
+private theorem local_row (w w' : Writers) (put : writers.edge w (2#u32 : Std.U32) = ok w') :
+    scan_row writers obj ⟨0#u64,4294967297#u64,0#i64⟩ (.Pair none) w = ok (.Pair (some (2#u32 : Std.U32)),w') := by
+  unfold scan_row
+  rw [sym_of _ 1#u32 (by simp [ScanRows.symbolOf]),bind_ok,edge_of 1#u32 (2#u32 : Std.U32) ((targets _ _).mpr (.inl ⟨rfl,rfl⟩)),bind_ok]
+  simp +decide [EdgeFilter.insert,core.option.Option.replace,core.cmp.PartialEq.ne.trait_default,
+    core.cmp.PartialEq.ne.default,core.option.PartialEqOption.eq,lift,obj,put]
+
+private theorem global_row (w w1 w' : Writers) (used : writers.referenced w 2#usize = ok w1) (put : writers.edge w1 (2147483650#u32 : Std.U32) = ok w') :
+    scan_row writers obj ⟨8#u64,8589934593#u64,0#i64⟩ (.Pair (some (2#u32 : Std.U32))) w = ok (.Pair (some (2147483650#u32 : Std.U32)),w') := by
+  have number : (UScalar.cast .Usize 2#u32 : Std.Usize) = 2#usize := UScalar.eq_of_val_eq (by simp)
+  unfold scan_row
+  rw [sym_of _ 2#u32 (by simp [ScanRows.symbolOf]),bind_ok,edge_of 2#u32 (2147483650#u32 : Std.U32) ((targets _ _).mpr (.inr ⟨rfl,rfl⟩)),bind_ok]
+  simp +decide [EdgeFilter.insert,core.option.Option.replace,core.cmp.PartialEq.ne.trait_default,
+    core.cmp.PartialEq.ne.default,core.option.PartialEqOption.eq,bald_gc_edges.GcEdge.Insts.CoreCmpPartialEqGcEdge,
+    bald_gc_edges.GcEdge.Insts.CoreCmpPartialEqGcEdge.eq,lift,number,used,put,obj]
+
+/-- The section with both relocations. -/
+private theorem referring {w : Writers} (h : Shape w o n [0#u32,0#u32] 0 0#u64) :
+    ∃ w', scan_section writers obj 1#usize w = ok (.Ok (),w') ∧ Shape w' o n [2#u32,2147483650#u32] 2 4#u64 := by
+  obtain ⟨w1,r1,h1⟩ := h.collect 1#usize (by decide)
+  obtain ⟨w2,r2,h2⟩ := h1.push (2#u32 : Std.U32) (by decide) (by decide)
+  obtain ⟨w3,r3,h3⟩ := h2.refer 2#usize (by decide)
+  obtain ⟨w4,r4,h4⟩ := h3.push (2147483650#u32 : Std.U32) (by decide) (by decide)
+  refine ⟨w4,?_,h4⟩
+  have sum : ∀ m r, ∃ m', widen m r = ok m' := by
+    intro m r
+    obtain ⟨n,run,_⟩ := ScanRows.sym_exact r
+    exact ⟨_,by simp only [widen,run,bind_ok,lift]; rfl⟩
+  obtain ⟨m1,sum1⟩ := sum (0#u32,0#u64) ⟨0#u64,4294967297#u64,0#i64⟩
+  obtain ⟨m2,sum2⟩ := sum m1 ⟨8#u64,8589934593#u64,0#i64⟩
+  have pair : ∀ h, scan_rows bald_elf_abi.Rela.Insts.Bald_gc_section_scanRow writers obj
+      (.from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] h) w1 = ok (m2,w4) := by
+    intro h
+    have short : (Slice.len (.from [(⟨0#u64,4294967297#u64,0#i64⟩ : bald_elf_abi.Rela),⟨8#u64,8589934593#u64,0#i64⟩] h) ≤ 2#usize) = True :=
+      eq_true (by show (Slice.len _).val ≤ (2#usize : Std.Usize).val; simp)
+    simp only [scan_rows,EdgeFilter.new,short,ite_true,bind_ok,SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter]
+    exact row_step (by simp) (local_row _ _ r2) sum1 (row_step (by simp) (global_row _ _ _ r3 r4) sum2 (row_end (by simp)))
+  unfold scan_section scan_section_walk
+  rw [begun 1#usize w w1 (by decide) r1]
+  simp only [bind_ok,uncurry,table_at,core.result.Result.Insts.CoreOpsTry.branch,ite_true]
+  rw [ite_eq_right (fun no => by have := congrArg UScalar.val no; simp at this)]
+  rw [pair]
+  obtain ⟨h,at_⟩ : ∃ h, obj.sections.val[(1#usize : Std.Usize).val]? = some h := ⟨_,List.getElem?_eq_getElem (by simp [sections_are,headers])⟩
+  simp only [bind_ok,uncurry,bald_reloc_records.bounds.Walked.scanned,core.result.Result.Insts.CoreOpsTry.branch,header_at 1#usize h at_,bitAlloc,lift,
+    show bald_input_relocations.RelaTables.deferred_checks obj.relas = ok true from rfl,ite_true]
+  split <;> simp [show ∀ (w : bald_reloc_records.bounds.Walked) (n : Str) (c : Std.Usize) (z : Std.U64),
+    bald_reloc_records.bounds.Walked.check_deferred (σ := Unit) w n c z = ok (.Ok ()) from fun _ _ _ _ => rfl]
+  all_goals exact Straight.pass rfl _
+
+/-- The scan of the whole file. -/
+private theorem scans : ∃ w, scan_sections writers obj ⟨0#usize,7#usize⟩ empty = ok (.Ok (),w) ∧
+    Shape w [0#u32,0#u32,2#u32,2#u32,2#u32,2#u32,2#u32,0#u32] 7 [2#u32,2147483650#u32] 2 4#u64 := by
+  have h0 : Shape empty (List.replicate 8 0#u32) 0 [0#u32,0#u32] 0 0#u64 :=
+    ⟨by simp [empty],by simp [empty],by simp [empty],by simp [empty],by simp [empty],by simp [empty],⟨0#u64,by simp [empty]⟩,by simp [empty]⟩
+  obtain ⟨w0,b0,h0⟩ := h0.row (by simp) (by simp)
+  obtain ⟨w1,b1,h1⟩ := h0.row (by simp) (by simp)
+  obtain ⟨w1',s1,h1⟩ := referring h1
+  obtain ⟨w2,b2,h2⟩ := h1.row (by simp) (by simp)
+  obtain ⟨w2',c2,h2⟩ := h2.collect 2#usize (by decide)
+  obtain ⟨w3,b3,h3⟩ := h2.row (by simp) (by simp)
+  obtain ⟨w3',c3,h3⟩ := h3.collect 3#usize (by decide)
+  obtain ⟨w4,b4,h4⟩ := h3.row (by simp) (by simp)
+  obtain ⟨w5,b5,h5⟩ := h4.row (by simp) (by simp)
+  obtain ⟨w6,b6,h6⟩ := h5.row (by simp) (by simp)
+  refine ⟨w6,?_,?_⟩
+  · exact serial_step (j := 1#usize) (by decide) rfl b0 (skipped 0#usize _ (by decide) (by decide))
+      (serial_step (j := 2#usize) (by decide) rfl b1 s1
+      (serial_step (j := 3#usize) (by decide) rfl b2 (quiet_ 2#usize _ _ (.inl rfl) c2)
+      (serial_step (j := 4#usize) (by decide) rfl b3 (quiet_ 3#usize _ _ (.inr rfl) c3)
+      (serial_step (j := 5#usize) (by decide) rfl b4 (skipped 4#usize _ (by decide) (by decide))
+      (serial_step (j := 6#usize) (by decide) rfl b5 (skipped 5#usize _ (by decide) (by decide))
+      (serial_step (j := 7#usize) (by decide) rfl b6 (skipped 6#usize _ (by decide) (by decide)) serial_end))))))
+  · exact h6
+
+private def edges : bald_gc_edges.GcFileEdges :=
+  ⟨.from [(2#u32 : Std.U32),2147483648#u32] (by simp; scalar_tac),.from [0#u32,0#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32] (by simp; scalar_tac)⟩
+
+private theorem under (si : Std.Usize) : ScanSection.Under (σ := Unit) obj si where
+  few t rs load reads := by rw [table si load reads]; unfold rowsAt pairs; split <;> simp
+  sorts t t' v v' rs run := by
+    rw [show bald_reloc_records.Relocations.in_offset_order (σ := Unit) t v = fail .undef from rfl] at run; simp at run
+  reader data _ run := by
+    rw [show bald_input_types.ObjectFile.section_bytes (σ := Unit) obj si = fail .undef from rfl] at run; simp at run
+
+/-- The calls of `file_pre` for this file. -/
+private theorem made : ∃ w, PreparedScan.Made obj w edges ∧ w.referenced.words.val = [4#u64] ∧ w.pinned.val = [] := by
+  obtain ⟨w,run,h⟩ := scans
+  refine ⟨w,?_,h.used,h.others.1⟩
+  have length : obj.sections.val.length = 7 := by simp [sections_are,headers]
+  have prefix_ : (([(2#u32 : Std.U32),2147483650#u32] : List bald_gc_edges.GcEdge)).length ≤ Std.Usize.max := by simp; scalar_tac
+  have zeros : ([0#u32,0#u32] : List Std.U32).length ≤ Std.Usize.max := by simp; scalar_tac
+  obtain ⟨rank,made,call,_,new⟩ := DenseRank.renumber_exact w.referenced.words (.from [0#u32,0#u32] zeros) (.from [(2#u32 : Std.U32),2147483650#u32] prefix_)
+    (by simp [h.used]) ⟨by simp [h.used],by simp [h.used,GcEdgeWord.Edge.raw]⟩
+  have same : made = edges.edges := by
+    rw [h.used,Slice.from_val,List.forall₂_cons_left_iff] at new
+    obtain ⟨a,l,one,rest,is⟩ := new
+    rw [List.forall₂_cons_left_iff] at rest
+    obtain ⟨b,l,two,rest,rfl⟩ := rest
+    cases rest
+    have one : a = (2#u32 : Std.U32) := by simpa [DenseRank.Renumbered,GcEdgeWord.Edge.raw] using one
+    have two : b = (2147483648#u32 : Std.U32) := UScalar.eq_of_val_eq (by simpa [DenseRank.Renumbered,GcEdgeWord.Edge.raw,before_two] using two)
+    refine Slice.ext _ _ (is.trans ?_)
+    rw [one,two]
+    simp [edges]
+  exact
+    { sound := sound
+      scan := ⟨0#usize,7#usize,empty,rfl,length.symm,⟨by simp [empty],by simp [empty],by simp [empty],by simp [empty],by simp [empty],by simp [empty]⟩,.inl run⟩
+      few := by rw [length]; decide
+      under := fun si _ => under si
+      small := by rw [h.initialized]; decide
+      whole := by rw [h.next,h.offsets]; rfl
+      offsets := by rw [h.next,h.offsets,h.initialized]; simp [edges]
+      renumber := ⟨.from _ prefix_,.from _ zeros,rank,by simp [h.edges,h.initialized],by simp [h.used],by rw [← same]; exact call⟩
+      bits := by obtain ⟨x,one⟩ := h.free; simp [h.used,one] }
+
 /-- The words of a section's edges. -/
 private def words (n : Nat) : Set Nat := {e | n = 1 ∧ (e = 2 ∨ e = 2^31 + 2)}
 
@@ -339,8 +642,6 @@ private theorem no_words {n : Nat} (h : n ≠ 1) : words n = ∅ := by ext e; si
 private theorem row_is (n : Nat) (low : n < 7) : GraphEdges.rowOf rows (after 7) n = words n := by
   unfold GraphEdges.rowOf rows after
   rcases n with _ | _ | _ | _ | _ | _ | _ | n <;> first | rfl | omega
-
-private theorem before_two : DenseRank.before [4#u64] 2 = 0 := by decide
 
 private theorem prepared : GraphEdges.Prepared obj [4#u64] chunk
     ⟨.from [(2#u32 : Std.U32),2147483648#u32] (by simp; scalar_tac),.from [0#u32,0#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32] (by simp; scalar_tac)⟩
@@ -605,8 +906,18 @@ private theorem file_driven {ring : bald_gc_state.GroupRing} (ran : bald_gc_stat
     obtain rfl : ring = ring' := by simpa [work,graph] using at_
     exact ran
   scan := by
-    refine ⟨goes,rows,after 7,⟨_,_,_,_,by rw [zero]; simp [work,graph],by rw [zero]; simp [work,graph],prepared⟩,goes_to zero,?_,
-      [0#u32],[0#u32],by rw [zero]; rfl,rfl,?_,fun t _ => by simp [work,after]⟩
+    obtain ⟨tables,made,used,pins⟩ := made
+    refine ⟨goes,tables,_,_,by rw [zero]; simp only [work,graph]; rw [Slice.from_val]; rfl,by rw [zero]; simp only [work,graph]; rw [Slice.from_val]; rfl,made,?_,
+      goes_to zero,[0#u32],[0#u32],by rw [zero]; rfl,rfl,fun t _ => by simp [work,pins],fun rows fin _ => ⟨?_,?_⟩⟩
+    · intro n on
+      rw [used] at on ⊢
+      obtain rfl : n = 2 := by
+        have low := PreparedScan.bit_low on
+        simp only [List.length_singleton] at low
+        clear used made pins
+        have : ∀ n < 64, DenseRank.bit [4#u64] n = true → n = 2 := by decide
+        exact this n (by omega) on
+      exact ⟨(2#u64 : Std.U64),by simp [before_two],by simp [GcExpand.sectionOf,goes,sec]; exact ⟨rfl,rfl⟩⟩
     · intro si s at_ frame
       have ms : s ∈ info.sections.toList := by rw [← Array.getElem?_toList] at at_; exact List.mem_of_getElem? at_
       exfalso

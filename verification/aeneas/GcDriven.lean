@@ -5,6 +5,7 @@ import GcPins
 import GcRoots
 import GcSwept
 import LiveWitness
+import PreparedScan
 
 /-! Stage 82 for a whole link, from what the driver hands to the functions of section GC. `GcDriven` is the list of what the theorems about these functions
 leave open. -/
@@ -74,19 +75,42 @@ structure GcFileDriven (w : GcWork τ υ) (us : List (Parsed σ)) (b : Binding �
   /-- A loaded section with SHF_LINK_ORDER describes a loaded one. The reference checks this only for sections with contents. -/
   owners : ∀ s ∈ f.sections.toList, s.flags &&& 2 ≠ 0 → s.flags &&& 0x80 ≠ 0 → s.link ≠ 0 → ∀ o, f.sections[s.link]? = some o → o.flags &&& 2 ≠ 0
   ring : ∀ ring, w.graph.rings.val[file.val]? = some ring → bald_gc_closure.bald_gc_state.group_ring obj = .ok ring
-  /-- The scan of the file, its table of targets, and what the search for markers finds in it. -/
-  scan : ∃ (goes : Nat → Option GcSection) (rows : List (Set Nat)) (fin : Findings),
+  /-- The calls of `file_pre` for the file, its table of targets, and what the search for markers finds in its edges. `rows` and `fin` are what the tables of
+  the scan hold. -/
+  scan : ∃ (goes : Nat → Option GcSection) (tables : bald_gc_closure.bald_gc_pre.Writers) (g : bald_gc_closure.bald_gc_edges.GcFileEdges)
+      (targets : Aeneas.Std.Slice bald_gc_closure.GcTarget),
+    w.graph.files.val[file.val]? = some g ∧ w.graph.targets.val[file.val]? = some targets ∧ PreparedScan.Made obj tables g ∧
+    (∀ n, DenseRank.bit tables.referenced.words.val n = true →
+      ∃ t, targets.val[DenseRank.before tables.referenced.words.val n]? = some t ∧ GcExpand.sectionOf t = goes n) ∧
+    GoesTo w.objs us b file.val goes ∧
+    ∃ (ids : List bald_input_types.GlobalId) (ids' : List bald_gc_closure.bald_input_types.GlobalId), b.files[file.val]? = some ids ∧
+      ids.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g) = ids'.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g) ∧
+      (∀ t : GcSection, t.file = file → (t ∈ w.pinned ↔ t.section.val ∈ tables.pinned.val.map (·.val))) ∧
+      ∀ rows fin, WriterTables.Fills tables (rows,fin) →
+        /- A zero terminator of .eh_frame has no relocation. -/
+        (∀ (si : Aeneas.Std.Usize) s, f.sections[si.val]? = some s →
+          (Edited.unwinds old f s = true ∨ ∃ w, Edited.called old f s = some w ∧ (LinkReserved.ascii ".eh_frame.").isPrefixOf w = true) → rowOf rows fin si.val = ∅) ∧
+        ∀ (a : GcSection) (k : Nat), a.file = file → ((a,k) ∈ w.referrers ↔ a.section.val < f.sections.size ∧
+          ∃ e ∈ rowOf rows fin a.section.val, 2^31 ≤ e ∧ MarkerRefs.markOf w.markers obj.first_global.val ids' (e - 2^31) = some k)
+  masked : Masked obj f (fun n => b.dropped n.1 n.2 = true) w.collectable (fun n => ∃ s ∈ w.marks, spot s = n) file.val (w.before file.val) (w.after file.val)
+
+omit [bald_gc_start_stop.Calls υ] in
+/-- The scan as the theorems about marking want it. -/
+theorem GcFileDriven.scanned {w : GcWork τ υ} {us : List (Parsed σ)} {b : Binding σ} {file : GcFileId} {old : ByteArray} {f : FileInfo} {obj : GcFile τ}
+    (q : GcFileDriven w us b file old f obj) : ∃ (goes : Nat → Option GcSection) (rows : List (Set Nat)) (fin : Findings),
     (∃ words c g targets, w.graph.files.val[file.val]? = some g ∧ w.graph.targets.val[file.val]? = some targets ∧ Prepared obj words c g targets goes rows fin) ∧
     GoesTo w.objs us b file.val goes ∧
-    /- A zero terminator of .eh_frame has no relocation. -/
     (∀ (si : Aeneas.Std.Usize) s, f.sections[si.val]? = some s →
       (Edited.unwinds old f s = true ∨ ∃ w, Edited.called old f s = some w ∧ (LinkReserved.ascii ".eh_frame.").isPrefixOf w = true) → rowOf rows fin si.val = ∅) ∧
     ∃ (ids : List bald_input_types.GlobalId) (ids' : List bald_gc_closure.bald_input_types.GlobalId), b.files[file.val]? = some ids ∧
       ids.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g) = ids'.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g) ∧
       (∀ (a : GcSection) (k : Nat), a.file = file → ((a,k) ∈ w.referrers ↔ a.section.val < f.sections.size ∧
         ∃ e ∈ rowOf rows fin a.section.val, 2^31 ≤ e ∧ MarkerRefs.markOf w.markers obj.first_global.val ids' (e - 2^31) = some k)) ∧
-      ∀ t : GcSection, t.file = file → (t ∈ w.pinned ↔ t.section.val ∈ fin.pins)
-  masked : Masked obj f (fun n => b.dropped n.1 n.2 = true) w.collectable (fun n => ∃ s ∈ w.marks, spot s = n) file.val (w.before file.val) (w.after file.val)
+      ∀ t : GcSection, t.file = file → (t ∈ w.pinned ↔ t.section.val ∈ fin.pins) := by
+  obtain ⟨goes,tables,g,targets,at_,row,made,slots,bound,ids,ids',has,alike,pins,held⟩ := q.scan
+  obtain ⟨c,rows,fin,fills,prepared⟩ := PreparedScan.prepared made slots
+  obtain ⟨frames,finds⟩ := held rows fin fills
+  exact ⟨goes,rows,fin,⟨_,c,g,targets,at_,row,prepared⟩,bound,frames,ids,ids',has,alike,finds,fun t same => by rw [pins t same,fills.pins]; rfl⟩
 
 /-- Section `s` is metadata that is neither loaded nor debug information, and one of its relocations names a symbol in section `t`. -/
 inductive GcNamedBy (w : GcWork τ υ) (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (s t : GcSection) : Prop
@@ -264,7 +288,7 @@ private theorem GcDriven.pins (h : GcDriven w raw us b words live) (l : Linking 
   have scan {file : GcFileId} {old : ByteArray} {f : FileInfo} {obj : GcFile τ} (holds : Holds raw file.val old f) (q : GcFileDriven w us b file old f obj)
       (count : obj.sections.val.length = f.sections.size) {t : GcSection} (same : t.file = file) :
       t ∈ w.pinned ↔ ∃ si : Aeneas.Std.Usize, si.val = t.section.val ∧ si.val < f.sections.size ∧ PinnedAt obj si := by
-    obtain ⟨goes,rows,fin,⟨_,_,_,_,_,_,prepared⟩,_,frames,_,_,_,_,_,pins⟩ := q.scan
+    obtain ⟨goes,rows,fin,⟨_,_,_,_,_,_,prepared⟩,_,frames,_,_,_,_,_,pins⟩ := q.scanned
     rw [pins t same,scanned_pins q.plain prepared.scanned ?_]
     · simp [ChunkTables.none_,count]
     · intro si k _ high facts frame
@@ -352,7 +376,7 @@ private theorem GcDriven.worded (h : GcDriven w raw us b words live) (l : Linkin
     have after : u.file.first_global.val ≤ sym := by
       have := reads.globals (l.sorted holds low) sym y row
       omega
-    obtain ⟨goes,_,_,_,bound_,_⟩ := q.scan
+    obtain ⟨goes,_,_,_,bound_,_⟩ := q.scanned
     obtain ⟨e,t,way,go,is⟩ := h.twins.found bound_ (by rw [l.reads.length_eq]; exact few) here h.few.2 (by
       have := congrArg List.length twin.symbols
       simp only [List.length_map] at this
@@ -384,7 +408,7 @@ private theorem GcDriven.worded (h : GcDriven w raw us b words live) (l : Linkin
     obtain rfl := Option.some.inj (parsed.symm.trans parsed')
     obtain rfl := Option.some.inj (there.symm.trans here)
     have low := (Array.getElem?_eq_some_iff.mp row).choose
-    obtain ⟨goes,_,_,_,bound_,_⟩ := q.scan
+    obtain ⟨goes,_,_,_,bound_,_⟩ := q.scanned
     have of_ : b.of us t.file.val s.sym.val = some g := by
       unfold Binding.of
       rw [eq]
@@ -460,7 +484,7 @@ theorem GcDriven.marking (h : GcDriven w raw us b words live) (l : Linking x d r
     refine ⟨fun file inside => ?_,h.count.1,few,fun file old f t holds mt kind x mx y my => ringed.rings h.count.2 few holds mt kind mx my,
       fun s t next => ringed.sibling next⟩
     obtain ⟨old,f,u,obj,holds,parsed,reads,at_,twin,q⟩ := h.at l (by rw [← h.count.1]; exact inside)
-    obtain ⟨goes,rows,fin,prepared,bound,frames,_⟩ := q.scan
+    obtain ⟨goes,rows,fin,prepared,bound,frames,_⟩ := q.scanned
     exact ⟨old,f,holds,obj,goes,rows,fin,h.tabled l holds parsed reads at_ twin q prepared bound frames⟩
   have scanned {s : Objects.Section} {bit : Nat} (within : 0x200082 &&& bit = bit) (on : s.flags &&& bit ≠ 0) : Edited.scanned s = true := by
     have both : s.flags &&& 0x200082 &&& bit = s.flags &&& bit := by rw [Nat.and_assoc,within]
@@ -498,7 +522,7 @@ theorem GcDriven.marking (h : GcDriven w raw us b words live) (l : Linking x d r
   have referrers : Referrers τ raw us b w.graph (spelled w.names) w.referrers := by
     refine ⟨fun file inside => ?_,fun a k mem => by rw [h.count.1]; exact h.refer a k mem,h.count.1,few⟩
     obtain ⟨old,f,u,obj,holds,parsed,reads,at_,twin,q⟩ := h.at l (by rw [← h.count.1]; exact inside)
-    obtain ⟨goes,rows,fin,prepared,bound,frames,ids,ids',has,alike,finds,_⟩ := q.scan
+    obtain ⟨goes,rows,fin,prepared,bound,frames,ids,ids',has,alike,finds,_⟩ := q.scanned
     refine ⟨old,f,holds,obj,goes,rows,fin,_,h.tabled l holds parsed reads at_ twin q prepared bound frames,
       h.started.called holds parsed twin.first ?_ has alike,finds⟩
     intro sym y row
