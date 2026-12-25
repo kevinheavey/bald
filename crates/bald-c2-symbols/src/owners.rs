@@ -5,7 +5,7 @@ use super::{Definition, Map, Name};
 use anyhow::{Context, Result, ensure};
 
 /// The function that C2 specialized as `name`, for callers that give it
-/// constants: the first copy of `walk` is the static `walk$s$0`.
+/// constants: the first copy of `walk` is `walk$s$0`, static if `walk` is.
 fn original(name: &[u8]) -> Option<&[u8]> {
     let digits = name.iter().rev().take_while(|byte| byte.is_ascii_digit()).count();
     name[..name.len() - digits].strip_suffix(b"$s$").filter(|_| digits != 0)
@@ -66,16 +66,10 @@ impl Owners {
             && let Some(slot) = self.sections.get_mut(at..at + 4)
             && slot == [0; 4]
         {
-            let public = |name: &[u8]| self.definitions.get(name).map(|d| d.module);
-            let module = if local {
-                self.locals.get(name).copied().or_else(|| {
-                    let original = original(name)?;
-                    self.locals.get(original).copied().or_else(|| public(original))
-                })
-            } else {
-                public(name)
+            let module = |name: &[u8]| {
+                if local { self.locals.get(name).copied() } else { self.definitions.get(name).map(|d| d.module) }
             };
-            if let Some(index) = module {
+            if let Some(index) = module(name).or_else(|| module(original(name)?)) {
                 slot.copy_from_slice(&index.to_le_bytes());
             }
         }

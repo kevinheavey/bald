@@ -301,7 +301,7 @@ mod tests {
         owners.comdat(6, true, b"other");
         // Copies that C2 specialized: Tcl has a `TraverseWinTree$s$0`.
         owners.comdat(7, true, b"other$s$0");
-        owners.comdat(8, true, b"vtable$s$12");
+        owners.comdat(8, false, b"vtable$s$12");
         owners.comdat(9, true, b"other$s$");
         owners.comdat(10, true, b"ambiguous$s$0");
         assert_eq!(owners.finish(), [2u32, 1, 1, 2, 1, 0, 2, 2, 1, 0, 0].map(u32::to_le_bytes).concat());
