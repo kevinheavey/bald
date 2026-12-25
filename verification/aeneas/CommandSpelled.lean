@@ -30,7 +30,7 @@ def starts (n w : String) : Bool := n.toByteArray.data.toList.isPrefixOf w.toByt
 
 /-- The words of the tables that start with one of `glueing`. -/
 def letterWords : List String :=
-  ["-y","-P","-z","-F","-R","-L","-l","-e","-u","-export-dynamic","-eh-frame-hdr","-emit-relocs","-enable-new-dtags","-end-group","-end-lib",
+  ["-y","-P","-I","-z","-F","-R","-L","-l","-e","-u","-export-dynamic","-eh-frame-hdr","-emit-relocs","-enable-new-dtags","-end-group","-end-lib",
    "-error-execstack","-error-rwx-segments","-error-unresolved-symbols","-entry","-exclude-libs","-undefined","-unresolved-symbols"]
 
 /-- Bald leaves a word such as `-library`, `-lto-O2` or `-eh` to its handlers of long names. -/
@@ -380,10 +380,11 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
       read_attached (s := s) (n := n) (d := d) _ raw some_ letters other dash plain
         (none_ (by rw [← String.length_toList,letters]; rfl) some_) b k h c full
     simp only [CommandTables.letters,List.mem_cons,List.not_mem_nil,or_false] at a
-    obtain rfl | rfl | rfl | rfl | rfl | rfl := a
-    rotate_right 2
+    obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl := a
+    rotate_right 3
     · cases o
     · cases o
+    · exact at_once "I" 'I' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "entry" 'e' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl

@@ -201,7 +201,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     · obtain ⟨y,_,c⟩ := then_ok c
       cases c
       exact h
-    · cases c; exact h
+    all_goals cases c; exact h
   | @keyword w k _ known _ ih =>
     intro s t e h
     rw [read_keyword known] at e
