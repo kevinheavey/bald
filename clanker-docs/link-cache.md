@@ -454,12 +454,13 @@ Reading `settle` for the premise about roots, and trying every kind of root, sho
 
 The proof about `settle` pointed at a section that `names` skipped, and eighteen links by hand showed no fault. With such code in
 [changed_imports.py](../verification/changed_imports.py), one random program in twenty got a wrong patch. A function's definition loses to one
-in another file, but its own file calls the code by a local name (`static ... alias`), with `--gc-sections`. Four places took such code for
+in another file, but its own file calls the code by a local name (`static ... alias`), with `--gc-sections`. Five places took such code for
 unused, or for what the global name means:
 
 - What only that code used counted as unused, so that a later patch dropped a function or an import that the program still called. It crashed.
 - With `--icf`, the record of folded sections had the name with the address of the losing code. A later patch called that.
 - When the winning function lost its last use, the patch could take the other code for the one in question, and keep what only the winner needs.
+- When the losing code went too, the patch took the name for gone. Another file's copy could then stand under it in `.symtab`, next to the winner.
 - The link had collected the winner, and a patch laid out the losing code. That then stood in `.symtab` under the name, and a later edit that used the name called it.
 
 The same test showed one more fault, without local names. The record of a full link tells a section by its index in its file. After an edit of the file, a patch still looked
