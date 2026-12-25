@@ -12,6 +12,16 @@ pub(crate) fn short(arg: &str) -> Option<&'static str> {
         if long { None } else { Some("-l") }
     } else if arg.starts_with("-m") {
         Some("-m")
+    } else if arg.starts_with("-z") {
+        Some("-z")
+    } else if arg.starts_with("-y") {
+        Some("-y")
+    } else if arg.starts_with("-P") {
+        Some("-P")
+    } else if arg.starts_with("-F") {
+        Some("-F")
+    } else if arg.starts_with("-R") {
+        Some("-R")
     } else if longer(arg) || arg.contains('=') {
         None
     } else if arg.starts_with("-e") {
