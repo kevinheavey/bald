@@ -411,6 +411,9 @@ def library_damage(path):
     versions = position(b, d.tag(0x6ffffff0))
     plain = d.names.index("plain")
     yield "a hidden version", d.change((versions+2*plain+1, b"\x80"))
+    if "farewell" in d.names and "__tls_get_addr" in d.names:
+        other = b[versions+2*d.names.index("__tls_get_addr"):][:2]
+        yield "a hidden version for a name that it asks for", d.change((versions+2*d.names.index("farewell"), bytes([other[0], other[1] | 0x80])))
     yield "another version", d.change((versions+2*plain, b[versions+2*d.names.index("constant"):][:2]))
     yield "another address for others", d.change(d.number(d.symbol(plain)+8, d.row(plain)[4]+4))
     yield "a variable for others that is too long", d.change(d.number(d.symbol(d.names.index("aligned"))+16, 8))

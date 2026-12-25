@@ -1,0 +1,88 @@
+import ShortSupplierProofs
+
+/-! The name and version for which the file asks the loader are those of the definition that a library of the link has. -/
+namespace Short
+open SystemLink (View Key SharedSymbol)
+open SystemLink.Meaning
+open CoreLink (letters)
+
+variable {c : Case} {moves : Bool}
+
+namespace Loaded
+
+/-- A requested name has the version that the detailed description reads, with its hash. No linker marks a request as `hidden`, or gives a version one of the
+numbers 0 and 1, which stand for none. -/
+theorem requested_version (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.bytes) (once : ((versions c.bytes).map (·.number)).Nodup)
+    (low : ∀ e ∈ c.view.versions, 2 ≤ e.1) {i : Nat} (inside : i < c.places.count) (open_ : (nameRow c.bytes i).place = 0) (clear_ : (nameRow c.bytes i).hidden = false)
+    {s : View.Symbol} (at_ : c.view.symbol c.bytes i = some s) : (nameRow c.bytes i).version = s.version.map fun v => (sysvHash v.2,v.2) := by
+  have same := linked_versions h.mappable h.read close
+  have shape : (nameRow c.bytes i).version = if (nameRow c.bytes i).number < 2 then none else
+      ((versions c.bytes).find? (·.number == (nameRow c.bytes i).number)).map (·.version) := rfl
+  have read := linked_symbol h.mappable h.read at_
+  cases tag6 : tag c.bytes 0x6ffffff0 with
+  | none =>
+    obtain ⟨_,_,_,number,_,version,_⟩ := read.2 tag6
+    rw [shape,number,version]
+    cases found : c.view.versions.lookup 0 with
+    | none => rfl
+    | some e => have := low _ (lookup_mem found); omega
+  | some t =>
+    obtain ⟨w,row⟩ := read.1 (by rw [tag6]; rfl)
+    have small : w < 2^15 := by have := row.hidden; rw [clear_] at this; simpa using this
+    cases found : c.view.versions.lookup w with
+    | some e =>
+      obtain ⟨lib,name⟩ := e
+      have version : s.version = some (lib,name) := row.version.trans found
+      rw [(same.asked once row version (low _ (lookup_mem found)) small).1,version]; rfl
+    | none =>
+      rw [row.version,found,shape]
+      -- The number has a record, unless it stands for no version.
+      unfold Case.versioned at ok
+      simp only [Bool.and_eq_true] at ok
+      have rows := ok.1.1.1.2
+      rw [linked_tag h.read,tag6] at rows
+      have here := List.all_eq_true.mp (by simpa only [Option.all_some] using rows) i (List.mem_range.mpr inside)
+      obtain ⟨v,stored_,here⟩ := any_some here
+      have number : (nameRow c.bytes i).number = v % 2^15 := by
+        unfold nameRow
+        simp only [tag6,Option.elim,h.number_at stored_]
+      have same_ : v % 0x8000 = w := by have := row.number; rw [number] at this; omega
+      have away : s.defined = false := by
+        cases d : s.defined with
+        | false => rfl
+        | true => exact absurd open_ (row.defined.mp d)
+      simp only [at_,Option.any_some,away,Bool.and_false,Bool.or_false,same_,found,Option.isSome_none,decide_eq_true_eq] at here
+      rw [ite_eq_left (by rw [number]; omega)]; rfl
+
+/-- **The file asks for the definition that the library has**: its row has the name and the version of the library's row. -/
+theorem requested_library (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.bytes) (once : ((versions c.bytes).map (·.number)).Nodup)
+    (low : ∀ e ∈ c.view.versions, 2 ≤ e.1) {i : Nat} (inside : i < c.places.count) (open_ : (nameRow c.bytes i).place = 0) (clear_ : (nameRow c.bytes i).hidden = false)
+    {k : Key} (asks : c.asks i k = true) {l j : Nat} (place : c.place k = .shared l j) {q : NameRow} (same : SameShared q c.link.source.libraries[l]!.symbols[j]!)
+    (hashed : ∀ w ∈ q.version, w.1 = sysvHash w.2) :
+    (nameRow c.bytes i).name = letters (SystemLink.splitVersion (c.label k)).1 ∧ (nameRow c.bytes i).version = q.version := by
+  unfold Case.asks at asks
+  simp only [Bool.and_eq_true] at asks
+  obtain ⟨s,at_,fits⟩ := any_some asks.2
+  simp only [Bool.and_eq_true,beq_iff_eq] at fits
+  constructor
+  · have := linked_symbol h.mappable h.read at_
+    cases tag6 : tag c.bytes 0x6ffffff0 with
+    | none => rw [← (this.2 tag6).1]; exact fits.1
+    | some _ => obtain ⟨_,row⟩ := this.1 (by rw [tag6]; rfl); rw [← row.name]; exact fits.1
+  · rw [h.requested_version ok close once low inside open_ clear_ at_,fits.2]
+    unfold Case.version
+    rw [place]
+    dsimp only
+    have versions_ := same.version
+    generalize c.link.source.libraries[l]!.symbols[j]!.version = u at versions_ ⊢
+    cases at_ : q.version with
+    | none => rw [at_] at versions_; cases u with | none => rfl | some _ => cases versions_
+    | some w =>
+      rw [at_] at versions_
+      obtain ⟨v,rfl,text⟩ := Option.map_eq_some_iff.mp versions_
+      simp only [Option.map_some,Option.some.injEq]
+      rw [show letters v = w.2 from text]
+      exact Prod.ext (hashed w at_).symm rfl
+
+end Loaded
+end Short
