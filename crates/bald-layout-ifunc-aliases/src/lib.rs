@@ -33,6 +33,10 @@ pub fn canonicalize(
             aliased_canonical.then(|| definition_slots(files, resolution, iplt, canonical_globals, lld));
         for (index, global) in resolution.globals.iter().enumerate() {
             let Definition::Section(origin) = global.def else { continue };
+            // In a static program, few files define IFUNCs.
+            if !files[origin.file.index()].symbol_features.has_ifunc() {
+                continue;
+            }
             let id = GlobalId::from_usize_unchecked(index);
             if !aliased_canonical
                 && (owns_definition(files, resolution, id, origin)
@@ -128,8 +132,10 @@ fn resolver_place(
     resolution: &Resolution<'_>,
     target: bald_got_key::GotTarget,
 ) -> Option<ResolverPlace> {
-    let bald_got_key::GotTarget::Global(id) = target else { return None };
-    let origin = lld::origin(resolution, id)?;
+    let origin = match target {
+        bald_got_key::GotTarget::Global(id) => lld::origin(resolution, id)?,
+        bald_got_key::GotTarget::Local(file, sym) => InputSymbolId::new(file, sym),
+    };
     let object = files[origin.file.index()];
     let sym = origin.sym.index();
     Some((origin.file, object.sym_real_section(sym), object.symbols[sym].st_value))
@@ -194,33 +200,46 @@ pub fn share_stubs(
     }
 }
 
-/// Give the global names that no file mentions the slot of their IFUNC, if that is in `direct`, and
-/// add them there. A library can ask for such a name, and has to find the address of the others.
+/// The places of these names and their slots, sorted.
+#[must_use]
+pub fn sorted_places(
+    iplt: &IpltTable,
+    (files, resolution): (&[FileRef<'_>], &Resolution<'_>),
+    names: &FxHashSet<bald_got_key::GotTarget>,
+) -> Vec<(ResolverPlace, IpltSlotId)> {
+    let mut places = Vec::with_capacity(names.len());
+    places.extend(names.iter().filter_map(|&name| Some((resolver_place(files, resolution, name)?, iplt.slots[&name]))));
+    places.sort_unstable();
+    places
+}
+
+fn slot_at(places: &[(ResolverPlace, IpltSlotId)], place: ResolverPlace) -> Option<IpltSlotId> {
+    places.binary_search_by_key(&place, |entry| entry.0).ok().map(|found| places[found].1)
+}
+
+/// Give the global names that no file mentions the slot of their IFUNC, if that is among
+/// `places`, and add them to `direct`. A library can ask for such a name, and has to find the
+/// address of the others.
 pub fn add_unused_names(
     iplt: &mut IpltTable,
     (files, resolution): (&[FileRef<'_>], &Resolution<'_>),
+    places: &[(ResolverPlace, IpltSlotId)],
     direct: &mut FxHashSet<bald_got_key::GotTarget>,
 ) {
-    let places: FxHashMap<ResolverPlace, IpltSlotId> = direct
-        .iter()
-        .filter_map(|&target| Some((resolver_place(files, resolution, target)?, iplt.slots[&target])))
-        .collect();
     let mut add = |id: GlobalId| {
         let target = bald_got_key::GotTarget::global(id);
         if let Some(place) = resolver_place(files, resolution, target)
-            && let Some(&slot) = places.get(&place)
+            && let Some(slot) = slot_at(places, place)
             && !iplt.slots.contains_key(&target)
         {
             iplt.slots.insert(target, slot);
             direct.insert(target);
         }
     };
-    let used: FxHashSet<FileId> = places.keys().map(|place| place.0).collect();
-    for file in used {
-        let object = files[file.index()];
-        for (symbol, &id) in
-            object.symbols[object.first_global..].iter().zip(resolution.file_globals[file.index()].iter())
-        {
+    for used in places.chunk_by(|a, b| a.0.0 == b.0.0) {
+        let file = used[0].0.0.index();
+        let object = files[file];
+        for (symbol, &id) in object.symbols[object.first_global..].iter().zip(resolution.file_globals[file].iter()) {
             if symbol.sym_type() == bald_elf_types::STT_GNU_IFUNC {
                 add(id);
             }
@@ -231,6 +250,15 @@ pub fn add_unused_names(
     for symbol in &resolution.script_symbols {
         if symbol.sym_type == bald_elf_types::STT_GNU_IFUNC {
             add(symbol.global);
+        }
+    }
+}
+
+/// These names have a stub as their address, so they are ordinary functions from then on.
+pub fn make_ordinary(canonical: &FxHashSet<bald_got_key::GotTarget>, global_flags: &mut [u8]) {
+    for target in canonical {
+        if let bald_got_key::GotTarget::Global(id) = target {
+            global_flags[id.index()] &= !bald_reloc_scan::GF_IFUNC;
         }
     }
 }
