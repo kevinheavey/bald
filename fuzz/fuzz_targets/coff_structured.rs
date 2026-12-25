@@ -249,7 +249,7 @@ fn check(object: &bald_coff::CoffObject<'_>, expected: &Expected) {
     for (index, (section, wanted)) in object.sections.iter().zip(&expected.sections).enumerate() {
         assert_eq!(object.section_name(section), wanted.name);
         assert_eq!(object.section_name_at(index), wanted.name);
-        assert_eq!(section.characteristics, wanted.characteristics);
+        assert_eq!({ section.characteristics }, wanted.characteristics);
         assert_eq!(section.size_of_raw_data as usize, wanted.size);
         assert_eq!(object.section_data(section), wanted.data);
         assert_eq!(object.relocs(index).len(), wanted.relocations.len());
