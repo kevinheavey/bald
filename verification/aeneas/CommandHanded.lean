@@ -236,7 +236,7 @@ theorem value {α : Type} {m : Result α} {x y : α} (h : m = ok y) (e : m = ok 
 
 /-- `LinkArgs` say about undefined names what the state of the parser says. -/
 theorem checks {b : Bald σ} {s : bald_args_build_elf.ElfBuildStates (σ := σ)} {a} {kind} {left data more} {elf : bald_args_elf.ElfArgs (σ := σ)}
-    (settled : Settled b) (gnu : ∃ g, b.common.mode = .Gnu g) (whole : partly b.common.mode = false) (p : Passed b s a kind left data more) (m : Handed s kind left elf) :
+    {w} (settled : Settled b w) (gnu : ∃ g, b.common.mode = .Gnu g) (whole : partly b.common.mode = false) (p : Passed b s a kind left data more) (m : Handed s kind left elf) :
     ∃ objects libraries,
       bald_args_elf.Unresolved.checks_object_undefined elf.linking.unresolved elf.output_kind elf.linking.no_undefined = ok objects ∧
       bald_args_elf.Unresolved.checks_shlib_undefined elf.linking.unresolved elf.output_kind elf.linking.allow_shlib_undefined
@@ -322,12 +322,13 @@ theorem checks {b : Bald σ} {s : bald_args_build_elf.ElfBuildStates (σ := σ)}
   · cases whole
 
 /-- **`LinkArgs` keep the options that the state of the parser asks for.** Only the entry point can be new among the undefined names. -/
-theorem told_same {t : State} {b : Bald σ} (h : Carries t b) (whole : partly b.common.mode = false)
+theorem told_same {t : State} {b : Bald σ} (h : Carries t b) (paged : t.job.loading.magic = .demand) (whole : partly b.common.mode = false)
     {s : bald_args_build_elf.ElfBuildStates (σ := σ)} {a} {kind} {left data more} {elf : bald_args_elf.ElfArgs (σ := σ)}
     (p : Passed b s a kind left data more) (m : Handed s kind left elf) :
     told ⟨a,elf⟩ data = ok {asked b with
       undefined := (asked b).undefined ++ more.map fun v => CoreLink.ofLetters (v.val.map (·.val))} := by
   have settled := h.more.settled
+  rw [paged] at settled
   obtain ⟨g,mode,_⟩ := h.kind
   obtain ⟨objects,libraries,o0,l0,checks1,checks2⟩ := checks settled ⟨g,mode⟩ whole p m
   obtain ⟨magic,order,needed,_,listed,none_,free⟩ := settled
@@ -438,14 +439,14 @@ theorem told_same {t : State} {b : Bald σ} (h : Carries t b) (whole : partly b.
 
 /-- **`LinkArgs` agree with the options of the Lean linker.** `CommandAsked.agrees` says so for the state of the parser. The driver may add the
 entry point to the undefined names, by the name that the command gives or `_start`. -/
-theorem told_agrees {t : State} {b : Bald σ} (h : Carries t b) (whole : partly b.common.mode = false)
+theorem told_agrees {t : State} {b : Bald σ} (h : Carries t b) (paged : t.job.loading.magic = .demand) (whole : partly b.common.mode = false)
     {s : bald_args_build_elf.ElfBuildStates (σ := σ)} {a} {kind} {left data more} {elf : bald_args_elf.ElfArgs (σ := σ)}
     (p : Passed b s a kind left data more) (m : Handed s kind left elf) {own : SystemLink.Options} {f : LinkFinish.Options}
     (agrees : (asked b).Agrees own f) (start : own.needsEntry = false → own.entry = none)
     (entry : ∀ v ∈ more, CoreLink.ofLetters (v.val.map (·.val)) = (asked b).entry.getD "_start" ∧
       ((asked b).kind = .shared → (asked b).entry.isSome = true)) :
     ∃ now, told ⟨a,elf⟩ data = ok now ∧ now.Agrees own f := by
-  refine ⟨_,told_same h whole p m,?_⟩
+  refine ⟨_,told_same h paged whole p m,?_⟩
   generalize asked b = s at agrees entry ⊢
   unfold Settings.Agrees Settings.conditions at agrees ⊢
   simp only [List.forall_mem_cons] at agrees ⊢
