@@ -34,6 +34,20 @@ pub fn merge(
     add_each(got, entries, (files, resolution), retain)
 }
 
+/// Enter what every file of the link asks for, in the order of the files.
+pub fn merge_files(
+    got: &mut GotTable,
+    scans: &[bald_reloc_scan::ScanResult],
+    tables: (&[FileRef<'_>], &Resolution<'_>, &[u8], &IpltTable),
+    policy: (Arch, bool, bool, bool, bool),
+    imported: impl Fn(GlobalId) -> bool,
+) -> anyhow::Result<()> {
+    for scan in scans {
+        merge(got, &scan.got, scan.deferred_global_addresses, tables, policy, &imported)?;
+    }
+    Ok(())
+}
+
 /// Enter each demand in turn, apart from those whose address is in an IFUNC's own slot.
 fn add_each(
     got: &mut GotTable,
