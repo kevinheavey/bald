@@ -4,8 +4,8 @@ import FrameWitness
 import FrameWrittenWitness
 
 /-! A link for which the hypotheses of `FrameRights.rights_lists` about the collector, the inputs and the finished file hold together. It is the link of
-[FrameWitness](FrameWitness.lean) and [FrameWrittenWitness](FrameWrittenWitness.lean): one file with one function. The program has 320 bytes: the function at 0x1000, its unwind
-records at 0x2000, and the search table at 0x2034. -/
+[FrameWitness](FrameWitness.lean) and [FrameWrittenWitness](FrameWrittenWitness.lean): one file with one function. The program has 340 bytes: the function at 0x1000, its unwind
+records at 0x2000, and the search table at 0x2040. -/
 open Aeneas Aeneas.Std Result
 open SystemLink SystemLink.Meaning
 open bald_eh_frame (CieKey)
@@ -14,12 +14,12 @@ namespace FrameRightsWitness
 open private parse from SystemLinkAudit
 
 def stored : List Nat := [
-  127,69,76,70,2,1,1,0,0,0,0,0,0,0,0,0,2,0,62,0,1,0,0,0,0,16,0,0,0,0,0,0,64,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,56,0,3,0,64,0,0,0,0,0,1,0,0,0,
-  5,0,0,0,232,0,0,0,0,0,0,0,0,16,0,0,0,0,0,0,0,16,0,0,0,0,0,0,16,0,0,0,0,0,0,0,16,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,4,0,0,0,248,0,0,0,0,0,0,0,0,
-  32,0,0,0,0,0,0,0,32,0,0,0,0,0,0,72,0,0,0,0,0,0,0,72,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,80,229,116,100,4,0,0,0,44,1,0,0,0,0,0,0,52,32,0,0,0,0,0,0,52,32,0,
-  0,0,0,0,0,20,0,0,0,0,0,0,0,20,0,0,0,0,0,0,0,4,0,0,0,0,0,0,0,195,195,195,195,195,195,195,195,195,195,195,195,195,195,195,195,20,0,0,0,0,0,0,0,1,122,
-  82,0,1,120,16,1,27,12,7,8,144,1,0,0,20,0,0,0,28,0,0,0,224,239,255,255,16,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,27,3,59,200,255,255,255,1,0,0,0,204,239,
-  255,255,228,255,255,255]
+  127,69,76,70,2,1,1,0,0,0,0,0,0,0,0,0,2,0,62,0,1,0,0,0,0,16,0,0,0,0,0,0,64,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,56,0,3,0,64,0,0,0,0,0,1,0,0,0,5,
+  0,0,0,232,0,0,0,0,0,0,0,0,16,0,0,0,0,0,0,0,16,0,0,0,0,0,0,16,0,0,0,0,0,0,0,16,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,4,0,0,0,0,1,0,0,0,0,0,0,0,32,0,0,
+  0,0,0,0,0,32,0,0,0,0,0,0,84,0,0,0,0,0,0,0,84,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,80,229,116,100,4,0,0,0,64,1,0,0,0,0,0,0,64,32,0,0,0,0,0,0,64,32,0,0,0,0,0,
+  0,20,0,0,0,0,0,0,0,20,0,0,0,0,0,0,0,4,0,0,0,0,0,0,0,195,195,195,195,195,195,195,195,195,195,195,195,195,195,195,195,0,0,0,0,0,0,0,0,20,0,0,0,0,0,0,0,
+  1,122,82,0,1,120,16,1,27,12,7,8,144,1,0,0,20,0,0,0,28,0,0,0,224,239,255,255,16,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,27,3,59,188,
+  255,255,255,1,0,0,0,192,239,255,255,216,255,255,255]
 
 def bytes : ByteArray := ⟨(stored.map UInt8.ofNat).toArray⟩
 
@@ -27,8 +27,8 @@ def bytes : ByteArray := ⟨(stored.map UInt8.ofNat).toArray⟩
 def facts (v : View) : Bool :=
   let writable := fun (a n : Nat) => v.access.any fun (s,f,_) => s.kind == 1 && f &&& 2 != 0 && s.vaddr < a+n && a < s.vaddr+s.memsz
   v.machine == .x86 && v.allows 4 0x2000 52 && !writable 0x2000 52 && v.allows 4 0x2000 24 && !writable 0x2000 24 && v.allows 4 0x2018 24 && !writable 0x2018 24 &&
-    ((List.range 53).all fun k => (List.range (53-k)).all fun m => v.offset bytes (0x2000+k) m == some (248+k)) &&
-    (v.segments.find? (·.kind == 0x6474e550)).any (fun s => s.vaddr == 0x2034 && s.filesz == 20) && v.offset bytes 0x2034 20 == some 300
+    ((List.range 53).all fun k => (List.range (53-k)).all fun m => v.offset bytes (0x2000+k) m == some (256+k)) &&
+    (v.segments.find? (·.kind == 0x6474e550)).any (fun s => s.vaddr == 0x2040 && s.filesz == 20) && v.offset bytes 0x2040 20 == some 320
 
 theorem opens : ∃ f, File.open bytes (some (0,0)) = .ok f ∧ facts f.view = true ∧ f.view.writes f.bytes = [] ∧ f.bytes = bytes := by
   obtain ⟨w,ok,writes,tests,all⟩ : ∃ w, parse bytes .x86 (some (0,0)) = .ok w ∧ w.writes bytes = [] ∧
@@ -338,7 +338,7 @@ theorem placed_ : FrameRights.Placed (link f) context 0x2000 (frames.frags.val.m
 
 include own in
 /-- The loader maps the records and the table. -/
-theorem mapped : FrameFilled.Mapped (link f) 0x2000 248 52 0x2034 300 1 := by
+theorem mapped : FrameFilled.Mapped (link f) 0x2000 256 52 0x2040 320 1 := by
   have all := constants facts_ quiet
   simp only [facts,Bool.and_eq_true,beq_iff_eq] at facts_
   obtain ⟨⟨⟨⟨machine,_⟩,near⟩,seg⟩,hdr⟩ := facts_
@@ -348,7 +348,7 @@ theorem mapped : FrameFilled.Mapped (link f) 0x2000 248 52 0x2034 300 1 := by
     rw [own]; simpa using this
   · change f.still _ _ = true
     unfold File.still; rw [quiet]; rfl
-  · obtain ⟨s,is,both⟩ : ∃ s, f.view.segments.find? (·.kind == 0x6474e550) = some s ∧ (s.vaddr == 0x2034 && s.filesz == 20) = true := by
+  · obtain ⟨s,is,both⟩ : ∃ s, f.view.segments.find? (·.kind == 0x6474e550) = some s ∧ (s.vaddr == 0x2040 && s.filesz == 20) = true := by
       cases h : f.view.segments.find? (·.kind == 0x6474e550) with
       | none => rw [h] at seg; cases seg
       | some s => rw [h] at seg; exact ⟨s,rfl,seg⟩
@@ -388,7 +388,7 @@ theorem kept (f : File) : FrameRights.Kept (link f) function (FrameComes.origin 
 /-- **The hypotheses of `FrameRights.rights_lists` about the collector, the inputs and the finished file hold together** for this link. So each of its fragments is a header or
 a description of the inputs. -/
 theorem witness : ∃ f : File, File.open bytes (some (0,0)) = .ok f ∧ FrameGather.Collected frames out ∧ FrameGather.Linked out ∧
-    FrameRights.Placed (link f) context 0x2000 (frames.frags.val.map FrameServed.frag) ∧ FrameFilled.Mapped (link f) 0x2000 248 52 0x2034 300 1 ∧
+    FrameRights.Placed (link f) context 0x2000 (frames.frags.val.map FrameServed.frag) ∧ FrameFilled.Mapped (link f) 0x2000 256 52 0x2040 320 1 ∧
     (∀ e ∈ out, FrameRights.Comes (link f) context (FrameSaid.Says (link f) (FrameSaid.Named fun _ => source)) e.1 (FrameComes.origin (link f) (fun _ => 1) e.1)) ∧
     (∃ y m, out[1]? = some (y,m) ∧ FrameRights.Kept (link f) function (FrameComes.origin (link f) (fun _ => 1) y)) ∧
     ∃ info : FrameBody.Frag → FrameTaken.Known FrameWrittenWitness.Modeled, ∀ g ∈ frames.frags.val.map FrameServed.frag, FrameTaken.Known.Right (link f) context 0x2000 info g := by
