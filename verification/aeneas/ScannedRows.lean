@@ -55,9 +55,11 @@ theorem part_formed {mode : ReadMode} (static : Targets.Static mode) {idx : Nat}
     exact List.mem_map.mpr ⟨i,List.mem_range.mpr lt,by omega⟩
   by_cases skip : skipRow b s (t.start+24*i) = true
   · unfold skipRow at skip
-    simp only [Bool.and_eq_true,beq_iff_eq] at skip
-    exact .inl skip.1
-  · exact .inr (codes _ (List.mem_filter.mpr ⟨place,by simpa using skip⟩))
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at skip
+    have code : (StaticRelocations.row b (t.start+24*i)).code = 0 := skip.1
+    exact ⟨.inl code,by rw [code]; decide,skip.2,fun c => by omega⟩
+  · have mem := (List.mem_filter (p := fun p => !skipRow b s p)).mpr ⟨place,by simpa using skip⟩
+    exact ⟨.inr (codes _ mem),TlsLower.reader_fine known full read _ mem⟩
 
 theorem Sources.selected_formed {reg arc opt mode i ps xs} (static : Targets.Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
     {idx : Nat} {b : ByteArray} (member : (reg ++ arc)[idx]? = some b) (chosen : some idx ∈ (select i).map Object.fileSlot)
@@ -96,9 +98,12 @@ theorem Linking.scannable (h : Linking x d raw us m b opt i ps) : Scannable raw 
   obtain rfl := Option.some.inj (there.symm.trans at_)
   exact Edited.prepared_served h.unwrapped steps copy.holds.2 copy.read (Sources.selected_formed (reading_plain d) made there chosen copy.read)
 
-/-- **`ScanClaim.complete`, if Bald's scan refuses no such link** (`scans`). `unwrapped` is what stage 90 says about links without `--wrap`. -/
-theorem scan_complete_of {s : Stages σ}
-    (scans : ∀ files args d xs raw m p, Understood s files args d xs raw m p → Scannable raw → (s.scan p).isSome)
+/-- The scan ends without an error if the files can be scanned. For one file `file_scanned` in [ScanHeard](ScanHeard.lean) proves this of the shipped
+code, if the object that it scans holds the file (`Held` there). That is what is left: the scan has a translation of `ObjectFile` of its own. -/
+def Scans (s : Stages σ) : Prop := ∀ files args d xs raw m p, Understood s files args d xs raw m p → Scannable raw → (s.scan p).isSome
+
+/-- **`ScanClaim.complete`, if Bald's scan refuses no such link.** `unwrapped` is what stage 90 says about links without `--wrap`. -/
+theorem scan_complete_of {s : Stages σ} (scans : Scans s)
     (unwrapped : ∀ files args d xs raw m p, Understood s files args d xs raw m p → p.settings.finish.wrap.isEmpty = true) :
     ∀ files args d xs raw m p, Understood s files args d xs raw m p → Linked files args → (s.scan p).isSome ∨ Spared.Strands d.reading d.request := by
   intro files args d xs raw m p u _
