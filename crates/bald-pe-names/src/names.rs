@@ -116,6 +116,10 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
         let shard = &mut self.shards[index];
         shard.find(hash, name).map(|at| &mut shard.entries[at].value)
     }
+    /// Each name's first definition in `groups`, by its name alone.
+    pub fn from_named(par: &bald_par::Par, groups: &[&[IdItem<'a, V>]]) -> Self {
+        Self::build_with(par, groups, |_, _| {}, |item| (item.name, hash(item.name), item.value))
+    }
     /// Each name's first definition in `groups`, for a link with a name
     /// table: a name that `names` holds is found by its ID (`get_at`).
     pub fn from_groups_with_ids(
@@ -266,18 +270,18 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
     }
     fn build_with<T: Sync>(
         par: &bald_par::Par,
-        groups: &[Vec<T>],
+        groups: &[impl std::ops::Deref<Target = [T]> + Sync],
         merge: impl Fn(&mut V, V) + Sync,
         key: impl Fn(&T) -> (&'a [u8], u64, V) + Sync,
     ) -> Self {
-        let count: usize = groups.iter().map(Vec::len).sum();
+        let count: usize = groups.iter().map(|group| group.len()).sum();
         if count < 16384 || rayon::current_num_threads() == 1 {
             let mut shard = Shard::with_capacity(count);
             let mut enter = |(name, hash, value)| match shard.find(hash, name) {
                 Some(at) => merge(&mut shard.entries[at].value, value),
                 None => shard.push(Entry { hash, name, value, live: true }),
             };
-            let items = groups.iter().flatten();
+            let items = groups.iter().flat_map(|group| group.iter());
             if count < 512 || rayon::current_num_threads() == 1 {
                 items.map(key).for_each(enter);
             } else {
@@ -292,7 +296,7 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
     }
     fn build_in<T: Sync>(
         par: &bald_par::Par,
-        groups: &[Vec<T>],
+        groups: &[impl std::ops::Deref<Target = [T]> + Sync],
         merge: impl Fn(&mut V, V) + Sync,
         key: impl Fn(&T) -> (&'a [u8], u64, V) + Sync,
     ) -> Self {
@@ -317,13 +321,17 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
                 buckets
             })
             .collect();
+        // By shard, so that each shard's buckets are freed once it is built.
+        let mut buckets: Vec<Vec<Vec<Entry<'a, V>>>> = (0..shards).map(|_| Vec::with_capacity(batches.len())).collect();
+        for batch in batches {
+            buckets.iter_mut().zip(batch).for_each(|(shard, bucket)| shard.push(bucket));
+        }
         let shards = par
-            .into_iter(0..shards)
-            .map(|index| {
-                let capacity: usize = batches.iter().map(|batch| batch[index].len()).sum();
-                let mut shard = Shard::with_capacity(capacity);
-                for batch in &batches {
-                    for &entry in &batch[index] {
+            .into_iter(buckets)
+            .map(|buckets| {
+                let mut shard = Shard::with_capacity(buckets.iter().map(Vec::len).sum());
+                for bucket in buckets {
+                    for entry in bucket {
                         match shard.find(entry.hash, entry.name) {
                             Some(at) => merge(&mut shard.entries[at].value, entry.value),
                             None => shard.push(entry),

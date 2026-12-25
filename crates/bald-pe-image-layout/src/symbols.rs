@@ -161,11 +161,8 @@ pub fn resolve_with_synthetics<'a>(
             NameMap::from_groups_with_ids(par, par.iter(&pending).map(|events| events.inputs.clone()).collect(), table)
         }
         (None, _) => {
-            let groups: Vec<Vec<_>> = par
-                .iter(&pending)
-                .map(|events| events.inputs.iter().map(|input| (input.name, input.value)).collect())
-                .collect();
-            NameMap::from_groups(par, &groups, |_, _| {})
+            let groups: Vec<&[_]> = pending.iter().map(|events| &events.inputs[..]).collect();
+            NameMap::from_named(par, &groups)
         }
     };
     let collect_publics =

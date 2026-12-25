@@ -8,6 +8,10 @@ fn remapping_preserves_partition_lookup_and_filters_values() {
         let groups = vec![names.iter().enumerate().map(|(i, name)| (name.as_slice(), i)).collect()];
         let mut mapped = bald_test_support_par::par(|par| {
             let original = NameMap::from_groups(par, &groups, |_, _| {});
+            let item = |&(name, value)| IdItem { name, id: NONE, value };
+            let items: Vec<_> = groups[0].iter().chain(&[(&b"remapped-3"[..], 99)]).map(item).collect();
+            let named = NameMap::from_named(par, &[&items[..], &items]);
+            assert!(groups[0].iter().all(|(name, value)| named.get(name) == Some(value)));
             original.filter_map(par, |value| (value % 2 == 0).then_some(value as u64 * 3))
         });
         for (i, name) in names.iter().enumerate() {
