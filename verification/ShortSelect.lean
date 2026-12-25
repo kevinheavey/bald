@@ -59,8 +59,8 @@ structure Request where
   asked : List Name := []
   /-- `--defsym`: names with the address of another name, if there is one, plus a number. -/
   defined : List (Name × Option Name × Int) := []
-  /-- `--flavor ld.lld`: search archives as LLD does. -/
-  lld : Bool := false
+  /-- Whether LLD's rules hold, or GNU ld's. The name of the linker says so, or `--flavor`. -/
+  lld : Option Bool := none
   /-- `--wrap` -/
   wrapped : List Name := []
   /-- `-shared` -/
@@ -255,13 +255,25 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
             let set := fun (r : Request) => Command.read files {c with request := r} ws
             if ignoredValues.contains w then c.read files ws
             else if let some r := c.request.option files name v then set r
-            else if w == "--flavor" then if v == "ld.lld" || v == "ld.bfd" then set {c.request with lld := v == "ld.lld"} else none
+            else if w == "--flavor" then if v == "ld.lld" || v == "ld.bfd" then set {c.request with lld := some (v == "ld.lld")} else none
             else if w == "-L" then Command.read files {c with directories := c.directories ++ [ascii v]} ws
             else if w == "-e" || w == "--entry" then set {c.request with entry := ascii v}
             else if w == "--defsym" then (definition v).bind fun d => (c.define d).read files ws
             else if w == "--wrap" then set {c.request with wrapped := c.request.wrapped ++ [ascii v]}
             else if w == "-u" || w == "--undefined" then set {c.request with asked := c.request.asked ++ [ascii v]}
             else none
+
+/-- Whether the linker with this name follows LLD's rules. `ld` can be GNU ld or Bald, so it needs `--flavor`. -/
+def follows (linker : String) : Option Bool :=
+  match (linker.splitOn "/").getLast? with
+  | some "bald" | some "ld.lld" => some true
+  | some "ld.bfd" => some false
+  | _ => none
+
+/-- A whole command: the name of the linker, and then the other words. -/
+def Command.of (files : Name → Option ByteArray) : List String → Option Command
+  | [] => none
+  | linker :: words => (Command.read files {request := {lld := follows linker}} words).filter (·.request.lld.isSome)
 
 /-! ## Which members are loaded -/
 
@@ -365,10 +377,10 @@ def aliased (x : Inputs) : Inputs :=
 
 /-- The files and the request of a command. `opened` can add what `library` leaves out. With LLD's rules, `--wrap` and shared libraries aren't covered yet. -/
 def Command.inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
-  (Command.read files {} words).bind fun c =>
+  (Command.of files words).bind fun c =>
     let r := c.request
     let all := c.items.flatten.flatten
-    if r.lld then
+    if r.lld = some true then
       if !r.wrapped.isEmpty || all.any fun m => num m.1.bytes 16 2 == 3 then none else
       some (aliased (r.own ++ selectAhead r.asked (r.entry :: r.defined.filterMap (·.2.1)) all),r)
     else

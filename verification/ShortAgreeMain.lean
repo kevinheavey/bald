@@ -3,15 +3,15 @@ import ShortCheck
 import LinkReferenceCommand
 import LinkReferenceSystem
 
-/-! `ShortAgreeMain WORD...` tests that the Lean linker and the short rules read a linker's command alike. The answer is `alike`, `otherwise` with exit
+/-! `ShortAgreeMain ld.bfd WORD...` tests that the Lean linker and the short rules read a linker's command alike. The answer is `alike`, `otherwise` with exit
 status 1, or `outside` if `Short.Agree.asked_correct` is not about such a command. -/
 open Short LinkReference LinkReference.Command
 
 def main (words : List String) : IO UInt32 := do
   try
-    let files ← Check.gather words
-    let some c := Short.Command.read (files[·]?) {} words | IO.println s!"outside: the short rules don't know {Agree.unknown (files[·]?) words}"; return 0
-    let j := (← interpret words).job
+    let files ← Check.gather (words.drop 1)
+    let some c := Short.Command.of (files[·]?) words | IO.println s!"outside: the short rules don't know {Agree.unknown (files[·]?) words}"; return 0
+    let j := (← interpret (words.drop 1)).job
     let (_,o,inputs) ← System.opened j
     let own ← IO.ofExcept (System.informed j o inputs)
     let found := Agree.faults c own inputs
