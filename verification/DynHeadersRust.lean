@@ -47,11 +47,12 @@ def initial (f : Features) :=
   opt (advertise f) 6 ++ opt (interpreter f) 3
 
 def beforeTls (f : Features) (n : Nat) := initial f ++
-  if f.lld then List.replicate n 1
+  -- LLD writes PT_TLS first. uClibc-ng's loader needs PT_DYNAMIC before it.
+  if f.lld then List.replicate n 1 ++ opt f.dynamic 2
   else List.replicate f.riscv 1879048195 ++ List.replicate n 1 ++ opt f.dynamic 2 ++ List.replicate f.notes 4
 
 def afterTls (f : Features) :=
-  (if f.lld then opt f.dynamic 2 ++ opt f.relro 1685382482 ++ opt f.eh_frame 1685382480 ++ opt f.sframe 1685382484 ++ opt f.stack 1685382481 ++ opt f.nobtcfi 1705237480 ++ opt f.wxneeded 1705237479 ++ opt f.property 1685382483 ++ List.replicate f.notes 4 ++ opt f.exidx 1879048193 ++ List.replicate f.riscv 1879048195
+  (if f.lld then opt f.relro 1685382482 ++ opt f.eh_frame 1685382480 ++ opt f.sframe 1685382484 ++ opt f.stack 1685382481 ++ opt f.nobtcfi 1705237480 ++ opt f.wxneeded 1705237479 ++ opt f.property 1685382483 ++ List.replicate f.notes 4 ++ opt f.exidx 1879048193 ++ List.replicate f.riscv 1879048195
    else opt f.property 1685382483 ++ opt f.eh_frame 1685382480 ++ opt f.sframe 1685382484 ++ opt f.exidx 1879048193 ++ opt f.stack 1685382481 ++ opt f.nobtcfi 1705237480 ++ opt f.wxneeded 1705237479 ++ f.mbind ++ opt f.relro 1685382482) ++ opt f.pgste 1879048192
 
 def ordered (f : Features) (n : Nat) :=
