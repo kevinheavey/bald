@@ -23,6 +23,8 @@ REFUSED = "all refuse"
 # GNU ld 2.42 gives an indirect function one address in the data of a PIE and another in its code, so the program sees a difference.
 # It also takes the PLT entry of a variable that code calls for the variable, so a load reads instructions.
 FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("called-dynamic", "gnu"): "differs: sections",
+          # It doesn't let code of a PIE call a number, not even through the GOT.
+          ("numbered-pie", "gnu"): "is disallowed", ("numbered-static-pie", "gnu"): "is disallowed",
           # LLD names a loader in a program without a dynamic section, and glibc's loader crashes on it.
           ("free-dynamic", "lld"): "differs: dynamic section", ("constants-dynamic", "lld"): "differs: dynamic section"}
 CONSTANTS = "static const int table[] = {1, 2, 3, 4};\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(*(const int *volatile *)&(const int *){table+2})); __builtin_unreachable(); }\n"
@@ -46,6 +48,32 @@ int main(void) { return large+small+zero+distant[3]+(ends[0] > ends[2]) != 12; }
 """
 OFFERED = "static int one(void) { return 1; }\nstatic void *pick(void) { return one; }\nint offered(void) __attribute__((ifunc(\"pick\")));\nint main(void) { return 0; }\n"
 MISSING = "extern void missing(void) __attribute__((weak)); void (*volatile table[2])(void) = {missing, 0}; int main(void) { return table[0] != 0; }\n"
+# A linker can turn the first load into `lea` and the second into `mov $n`, but not the other way around.
+RELAXED = """
+.globl _start, x, n
+_start: movq x@GOTPCREL(%rip), %rbx
+movq n@GOTPCREL(%rip), %rcx
+cmpq $0x1234, %rcx
+setne %dil
+subb $7, (%rbx)
+orb (%rbx), %dil
+movzbl %dil, %edi
+movl $60, %eax
+syscall
+.data
+x: .long 7
+n = 0x1234
+.section .note.GNU-stack,"",@progbits
+"""
+NUMBERED = """
+.globl _start, n
+_start: xorl %edi, %edi
+movl $60, %eax
+syscall
+call *n@GOTPCREL(%rip)
+n = 0x1234
+.section .note.GNU-stack,"",@progbits
+"""
 FREE = "static int work(int n) { return n+4; }\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(work(3))); __builtin_unreachable(); }\n"
 
 
@@ -139,6 +167,9 @@ def cases():
     # Only other modules can use this indirect function.
     yield "offered-pie", {"offered.c": OFFERED}, ["-O1", "-fPIE"], ["-pie", "-Wl,-E"]
     yield "twins-static", {"twins.c": TWINS}, ["-O1", "-fno-pie", "-fcf-protection=none", "-fno-asynchronous-unwind-tables"], ["-static", "-nostdlib"]
+    for mode in ("pie", "static-pie"):
+        yield f"relaxed-{mode}", {"relaxed.s": RELAXED}, [], [*MODES[mode], "-nostdlib"]
+        yield f"numbered-{mode}", {"numbered.s": NUMBERED}, [], [*MODES[mode], "-nostdlib"]
     yield "headers", {"headers.s": HEADERS}, [], ["-shared", "-nostdlib", "-Wl,--eh-frame-hdr"]
     yield "provider", {"provider.c": system_link.PROVIDER}, ["-fPIC"], ["-shared", "-Wl,-soname,libprovider.so"]
 
@@ -459,6 +490,28 @@ def twins(data):
     return out
 
 
+def relaxed(data):
+    """Copies of a program that can move, in which an address is a number, or a number is a distance."""
+    u = struct.unpack_from
+    heads = [u("<IIQQQQQQ", data, u("<Q", data, 32)[0]+56*i) for i in range(u("<H", data, 56)[0])]
+    code = next(h for h in heads if h[0] == 1 and h[1] & 1)
+    entry = u("<Q", data, 24)[0]
+    place = entry-code[3]+code[2]
+    assert data[place:place+3] == b"\x48\x8d\x1d" and data[place+7:place+10] in (b"\x48\x8b\x0d", b"\x48\xc7\xc1")
+    x = entry+7+u("<i", data, place+3)[0]
+    return {"an address that doesn't move": data[:place]+b"\x48\xc7\xc3"+struct.pack("<i", x)+data[place+7:],
+            "a number that moves": data[:place+7]+b"\x48\x8d\x0d"+struct.pack("<i", 0x1234-(entry+14))+data[place+14:]}
+
+
+def numbered(data):
+    """A copy of a program that can move, in which a call to a number is a distance."""
+    u = struct.unpack_from
+    heads = [u("<IIQQQQQQ", data, u("<Q", data, 32)[0]+56*i) for i in range(u("<H", data, 56)[0])]
+    code = next(h for h in heads if h[0] == 1 and h[1] & 1)
+    place = data.index(b"\xff\x15", code[2])
+    return {"a call to a number that moves": data[:place]+b"\x67\xe8"+struct.pack("<i", 0x1234-(place-code[2]+code[3]+6))+data[place+6:]}
+
+
 def link(job):
     root, linkers, checker, compiler, (name, sources, flags, extra) = job
     folder = root/f"{Path(compiler).name}-{name}"
@@ -480,7 +533,7 @@ def link(job):
                 continue
             p = subprocess.run([*command, *args, f"-Map={folder/label}.map", "-o", folder/label], cwd=folder, text=True, capture_output=True)
             if p.returncode:
-                out.append((name, compiler, label, "refused by the linker: "+p.stderr.strip().splitlines()[0][:150]))
+                out.append((name, compiler, label, "refused by the linker: "+p.stderr.strip().splitlines()[0].rsplit(": ", 1)[-1][:150]))
             else:
                 files.append(folder/label)
                 (folder/f"{label}.parts").write_text(parts((folder/f"{label}.map").read_text(errors="replace")))
@@ -492,7 +545,7 @@ def link(job):
         for f in files:
             broken = []
             good, program = f.read_bytes(), MODES.get(name.split("-", 1)[-1], ["-shared"]) != ["-shared"]
-            more = {"aimed": aimed, "called": called, "twins": twins}.get(name.split("-")[0], lambda _: {})
+            more = {"aimed": aimed, "called": called, "numbered": numbered, "relaxed": relaxed, "twins": twins}.get(name.split("-")[0], lambda _: {})
             for part, data in {**damages(good, program), **more(good)}.items():
                 broken.append(folder/f"damaged {part} {f.name}")
                 broken[-1].write_bytes(data)
