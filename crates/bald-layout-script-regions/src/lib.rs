@@ -487,16 +487,12 @@ fn default_hint(
     let description = |id: bald_layout_merge_types::OutputSectionId| {
         bald_layout_script_types::output_description(inputs.layout.sections, outputs.get(id.index())?)
     };
-    let before = |at| inputs.index.described_before(at, inputs.layout.order, |id| description(id).is_some());
-    let mut at = before(section);
-    while let Some((id, description)) = at.and_then(|id| Some((id, description(id)?))) {
-        let declared = declared_in(inputs, regions, description)?;
-        if declared.is_some() || !description.overwrite_orphan {
-            return Ok(declared);
-        }
-        at = before(id.index());
-    }
-    Ok(None)
+    // One that OVERWRITE_SECTIONS describes without a region hands on the one before it.
+    let hints = |id| {
+        description(id).is_some_and(|o| !o.overwrite_orphan || !matches!(declared_in(inputs, regions, o), Ok(None)))
+    };
+    let hint = inputs.index.described_before(section, inputs.layout.order, hints);
+    hint.and_then(description).map_or(Ok(None), |output| declared_in(inputs, regions, output))
 }
 
 /// Resolve an orphan using its pass anchor and current region cursor.
