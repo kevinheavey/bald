@@ -74,6 +74,8 @@ Code that nothing reaches is not checked.
 - **The loader.** Interpreter (and then a dynamic section), needed libraries in order, soname, search paths, flags, exported symbols with versions, sizes and
   visibility, requested symbols, hash tables, relocations and RELRO.
   The loader or startup code can write each word that it fills in. A static program at a fixed address only has relocations for resolvers.
+  The tables of versions end where a loader stops, each number of a version has a record, symbol 0 is local, the first DT_RELACOUNT relocations are relative ones, and there is no tag that neither the claim nor the
+  command knows. glibc 2.39 crashes or stops at files that break one of these rules, except perhaps for a number without a record.
 - **Unwinding.** A search of `.eh_frame_hdr` finds for each function its own record from the input, with its personality routine and
   exception table. The list of records that the startup code of a static program registers is right too, since the unwinder looks there first.
 
