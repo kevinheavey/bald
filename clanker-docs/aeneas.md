@@ -1452,6 +1452,17 @@ changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--
   - A local closure that changes captured variables, called in a loop, also with `?` or an early `return` in the loop.
   - A `flat_map` closure that returns an iterator with another closure in it.
   - A field called `rec` or `mk`.
+  - A closure that captures or returns borrows, as a `&dyn Fn`.
+- **On `lean-fixes`, for a pin after 4cd36cba:**
+  - Two loops over `iter_mut()` in a row of which the second one can `break`, and a loop that leaves before it has used its second iterator.
+  - `Option::into_iter().flatten()`, and `for_each_par` over a `&mut [&mut [T]]`.
+  - `HashMap::contains_key`. For `insert`, an entry needs a model of its own, as `fast-relink-cache` has. When the pin moves, delete the
+    model of `contains_key` from `elf-replace-churn`.
+  - `chunks_mut` and `chunks_exact_mut`.
+  - `zip` and `enumerate` over several iterators with mutable borrows, such as `jobs.chunks(n).zip(gaps.chunks_mut(n)).enumerate()`, in `for` loops,
+    `while let` loops and `for_each`. The sides can be slices and ranges, but not iterators with closures.
+  - `iter.map(closure).collect()` into a vector if the closure changes captured variables that are used afterwards, or returns mutable borrows,
+    such as the pieces that `split_at_mut` cuts from a slice.
 
 [Why these keep the meaning](#why-changes-to-the-fork-keep-the-meaning) of the program is explained below.
 
@@ -1529,7 +1540,6 @@ and leave Bald's faster code as it is.
 | Reading `self.b` while a value from a `match` still borrows `self.a` mutably ("Can not apply a projection to the ⊥ value") | `GotTable::add` | Read it before the `match`: `let b = self.b;` |
 | A borrowed closure that itself borrows mutably, passed on to a function that takes `&mut impl FnMut`. The caller expects a function that the callee does not return | `split` in `bald-layout-bin-merge-scan` | Pass the outer callback on, and share a helper that does the closure's work |
 | A closure that returns a borrow from an arena | `LinkStorage::with_arena` | A method of the storage |
-| `iter_mut().zip(other)` | `expand_table`, `FragStarts::build` | A loop over `iter_mut()` that calls `other.next()` |
 | A branch that assigns two variables of an iterator struct | `InOrder::next` | A helper function that returns both |
 | A function pointer with `&mut` parameters | None of the 22 | Take and return the value |
 | A function pointer that returns a borrow | None of the 22 | A generic `F: Fn(&T) -> &U` |
@@ -1542,7 +1552,7 @@ and leave Bald's faster code as it is.
 | A tuple parameter with both `&mut` and `&` borrows of one lifetime | `serial_step` | Separate parameters |
 | A loop that passes on `&mut` to a struct of borrows and also changes what its fields borrow | `drain_with_threshold` | Pass the struct by value and build it from the same borrows each time. Give a shared borrow in it a lifetime of its own |
 
-Small programs with the shapes of these rows translate with the fork's branch `lean-fixes`: `zip` with `enumerate` over borrows, a carried
+Small programs with the shapes of these rows translate with the fork's branch `lean-fixes`: `zip` with `enumerate` over borrows, `iter_mut().zip(..)`, a carried
 slice, pushed elements, `InOrder::next`, `walk_shard`, `file_mask`, `resolve_symbol` and `Cache::resolve`. Try the original code before you rewrite it.
 A long condition in an `if` can copy the rest of the function into each of its branches. Give the condition a name with `let` first:
 that took `classify_executable` from 3,900 lines of Lean to 150. Error texts belong into `#[cold]` functions for the same reason.
@@ -1555,6 +1565,27 @@ If a loop uses types that hold several borrows, atomics or `unsafe` code, make i
 small trait instead of naming the types in `opaque`. Aeneas passes the trait as a record of
 functions, so a theorem can state the laws that it needs and hold for every implementation
 (`walk_shard` in `bald-resolve-walk`). The error for such types was "Could not match the contexts".
+
+### Swapped values after a loop
+
+The pin 6cd9c977 and upstream Aeneas since October 2025 can give a wrong translation that Lean accepts. If a loop updates two `&mut`
+places of the same type and its function also uses a plain value from the loop, such as a count, the two final values can be swapped:
+
+```rust
+fn fill(a: &mut [u64], d: &mut [u64]) -> usize {
+    let (mut n, mut ds) = (0, d.iter_mut());
+    for a in a.iter_mut() {
+        let Some(d) = ds.next() else { break };
+        (*a, *d, n) = (1, 2, n + 1);
+    }
+    n // in the Lean code, `a` gets the contents of `d`, and `d` those of `a`
+}
+```
+
+The pass that simplifies the outputs of a loop put them in one order inside the loop and in another one after it. Fork commit 4083f1ab
+builds both lists in the same order. No proof about a catalog crate was affected: all 303 entries of 24 December translate the same with the
+pin and with the pin plus this fix. `tests/lean_control/written_values.rs` in the fork runs functions that write through borrows in Rust, evaluates their
+translations, and compares. Add a case there with each change that concerns mutable borrows.
 
 ### Why changes to the fork keep the meaning
 
@@ -1594,6 +1625,21 @@ A test marked `known-failure` must still be rejected.
   closure is alive, the closure would change the old target: such a closure stays as it is. Lean evaluates the test and gets the results of the Rust code.
 - **Lifetimes of nested closures** (`closure_iterators.rs`). Charon leaves lifetimes of a closure type unnamed. The fork names one
   only if it occurs in no captured variable and no constraint, where any lifetime means the same.
+- **Closures as `&dyn Fn`** (`dyn_closure_borrows.rs`). The object keeps the shared borrows that the closure captured, also those inside
+  a captured value. A captured value with mutable borrows is rejected (`dyn_closure_mut_borrows.rs`).
+- **Lifetimes in derived types** (`joined_nested_borrows.rs`). Charon leaves lifetimes unnamed in types such as that of `Flatten`. The fork
+  names them in the output of a function if all borrows there are shared. A wrong name would change nothing in the Lean code.
+- **Loops with several exits** (`loops_that_leave.rs`, `written_values.rs`). When a loop starts, the fork no longer replaces what it knows about earlier loops,
+  and after a loop it gives new names to what came from inside it. Before, Lean rejected these programs, since an argument was missing.
+- **Split iterators** (`zip_mut_iterators.rs`, `whole_iterators.rs`). The iterator is replaced by its parts, and `next` by what `Zip::next` and `Enumerate::next`
+  do in the standard library. For slices the library has a second `Zip::next`, which leaves the parts in another state at the end. Nobody
+  can see this, as only iterators without side effects are split and only if nothing else than `next` uses them.
+- **`map` with `collect`** (`map_collect.rs`). `collect` calls the closure once for each item, in order, as the loop that replaces it does. The
+  capacity of the vector can differ, which the translation does not show.
+- **Two mutable lifetimes next to nested shared borrows** (`mut_regions_with_shared.rs`), as in `par.iter_mut(a).zip(par.iter_mut(b)).zip(par.iter(files))`. Each
+  lifetime has its own backward function, and this already worked without the nested borrows. Shared borrows give nothing back. Mutable borrows behind
+  mutable ones are still rejected.
+- **Tables in `for_each_par`** (`bald_par.rs`). The rule for `for_each` also holds here: `bald_par` only passes each item on to the closure.
 - **`LazyCell`** (`lazy_cell.rs`). The translation of a closure is a function of its captures, so it gives the same value or fails
   in the same way whenever it runs. The model runs it at each read, and not at all if nothing reads the cell. For a closure that
   changes a captured variable, Lean rejects the result.
