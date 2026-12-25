@@ -522,9 +522,7 @@ pub fn finish<'link>(
         no_default_excludes: pe_args.no_default_excludes,
         exports: explicit_exports,
         allow_multiple_definition: common.allow_multiple_def,
-        // GNU PE keeps the requested liveness with incremental layout.
-        // Those patches must prove the recorded reachability still holds.
-        gc_sections: gc_sections && (!incremental || request.gnu_gc()),
+        gc_sections,
         icf,
         verbose: lld && input_context.verbose(),
         map_names: (request.print_map || !lld_map_files.is_empty() || !msvc_map_files.is_empty())

@@ -15,7 +15,7 @@ neither Apple's SDK nor Microsoft's was there.
 
 - The first link of an output prepares nothing, as most outputs are linked once. So the first edit after a clean
   build, `make clean`, a lost cache or a fresh container links in full, and the second is patched. (Mach-O and PE
-  prepare at the first link, except MinGW links that keep DWARF.)
+  prepare at the first link, except MinGW links that keep DWARF and links with `/OPT:REF,NOICF`, such as rustc's.)
 - A build with nothing changed runs no links under any build system tested.
 - A new file changes the command line, so the program links in full. Cargo is the exception.
 - A header that most files include changes more than a patch places sooner. The full link is right there.
@@ -50,6 +50,7 @@ that keep the size of the changed code.
 | Go with cgo | None | Each link is in a new temporary directory |
 | Swift packages, debug and release | The program's own files | Public stored properties, see below |
 | Cargo, debug: programs, tests, cdylibs, build scripts' users, new files | Any size | |
+| Cargo, debug, for Windows (`*-msvc`, `*-windows-gnu`): programs | Any size | A few edits change which archive members are needed ([more](native-relinks.md#rust-debug-builds)) |
 | Cargo, `debug = "line-tables-only"` | Any size | |
 | Cargo, release, also with `debug = true` | Same size, few | rustc passes `-O1` |
 | Cargo, a proc macro or build script itself | Few | Its metadata is in merged data |

@@ -43,6 +43,16 @@ pub fn invariants_scoped(
 pub fn weak_fixed_invariants(object: &CoffObject<'_>) -> u64 {
     invariant_fields::<false, false>(object, |_, _| true, None).digest
 }
+/// Whether an object's directives do anything beyond its own definitions'
+/// automatic export, so that adding or dropping it is more than its sections.
+pub fn directs(object: &CoffObject<'_>, automatic_exports: bool) -> bool {
+    object.directive_sources().any(|d| automatic_exports || !d.name().eq_ignore_ascii_case(b"exclude-symbols"))
+}
+/// `/EXPORT`, and `-exclude-symbols`, of which rustc writes one for each hidden
+/// symbol: `bald_pe_incr_export_state::export_values` compares them.
+fn exporting(directive: &[u8]) -> bool {
+    directive.eq_ignore_ascii_case(b"export") || directive.eq_ignore_ascii_case(b"exclude-symbols")
+}
 fn invariant_fields<const PRIVATE_VALUES: bool, const ROOTS: bool>(
     object: &CoffObject<'_>,
     keep: impl Fn(&bald_coff_types::Symbol, &[u8]) -> bool,
@@ -52,7 +62,7 @@ fn invariant_fields<const PRIVATE_VALUES: bool, const ROOTS: bool>(
     let mut private_weak = false;
     let mut public_boundary = false;
     if let Some(directives) = directives {
-        for &(name, value) in directives.iter().filter(|(name, _)| !name.eq_ignore_ascii_case(b"export")) {
+        for &(name, value) in directives.iter().filter(|(name, _)| !exporting(name)) {
             bytes.push(0);
             write_blob(&mut bytes, &name.to_ascii_lowercase());
             bytes.push(u8::from(value.is_some()));
@@ -64,8 +74,8 @@ fn invariant_fields<const PRIVATE_VALUES: bool, const ROOTS: bool>(
         // Every directive of every section, as parsed, except
         // /FAILIFMISMATCH: it changes nothing in the image, and a patch
         // admits only pairs the image already agrees on (`place`); and
-        // /EXPORT, which `place` compares with the recorded values and a
-        // patch may rebuild the export table for. Sections
+        // those about exports, which a patch compares with the recorded
+        // values and may rebuild the export table for. Sections
         // count among `.drectve`s alone: an edit that adds code before one
         // renumbers it.
         let (mut section, mut ordinal) = (None, 0u32);
@@ -74,7 +84,7 @@ fn invariant_fields<const PRIVATE_VALUES: bool, const ROOTS: bool>(
                 ordinal += 1;
             }
             let (name, value) = (directive.name(), directive.value());
-            if name.eq_ignore_ascii_case(b"failifmismatch") || name.eq_ignore_ascii_case(b"export") {
+            if name.eq_ignore_ascii_case(b"failifmismatch") || exporting(name) {
                 continue;
             }
             bytes.push(0);

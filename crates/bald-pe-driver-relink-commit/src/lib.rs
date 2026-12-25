@@ -8,16 +8,30 @@ use bald_pe_relink_artifact::{Proof, Update};
 use std::path::{Path, PathBuf};
 pub const PDB_KEPT: &str = ".pdb-output";
 /// Keep the image and PDB beside the cache, so a relink can patch them after
-/// rustc deletes them. Run once the outputs are in place. Only Windows keeps
-/// the image: the side-output proof needs its file identity, which only a
-/// hard link preserves, so a restored copy would still link in full.
+/// Cargo deletes them. Run once the outputs are in place. Windows keeps hard
+/// links, for nothing; elsewhere they are copies, so only an output that a
+/// link has found deleted gets them (`bald_output_deleted::keeps_copy`).
 pub fn retain_outputs(par: &bald_par::Par, output: &Path, pdb: Option<&Path>, cache: &Path) {
-    if cfg!(windows) {
-        bald_output_retain::retain(par, output, cache);
+    if !cfg!(windows) && !bald_output_deleted::keeps_copy(cache) {
+        return;
     }
+    // Cargo hard-links the output as soon as the link is done.
+    bald_output_retain::retain_through_links(par, output, cache);
     if let Some(pdb) = pdb {
         bald_output_retain::retain_side(par, pdb, cache, PDB_KEPT);
     }
+}
+
+/// [`retain_outputs`] for the outputs of a relink. Off Windows a copy put back
+/// for it is no longer beside the cache, so one that changed nothing needs
+/// this too. The build need not wait for a copy.
+pub fn retain_relinked(par: &bald_par::Par, context: &InputContext<'_>, request: &LinkRequest<'_, '_>, cache: &Path) {
+    let (output, pdb) = (request.output(), request.options.pdb.as_deref());
+    if cfg!(windows) {
+        return retain_outputs(par, output, pdb, cache);
+    }
+    let (output, pdb, cache) = (output.to_path_buf(), pdb.map(Path::to_path_buf), cache.to_path_buf());
+    context.defer(move |par, _| retain_outputs(par, &output, pdb.as_deref(), &cache));
 }
 
 /// Everything a patch writes, prepared before any of it is.
@@ -287,7 +301,7 @@ pub fn commit(
             request.output(),
         )?;
         if let Some(cache_path) = c.cache.cache_path() {
-            retain_outputs(par, request.output(), request.options.pdb.as_deref(), cache_path);
+            retain_relinked(par, c.context, request, cache_path);
             // Reuse the verified ledger when neither input replay nor metadata
             // changed its contents. A failed previous write leaves an absent
             // ledger, which the next attempt already rejects before patching.

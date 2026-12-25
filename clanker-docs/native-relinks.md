@@ -44,9 +44,59 @@ finds what depends on the system: signatures, locks on running files, compilers,
 Each of these linked in full instead, with a right result, except the null link, which
 failed.
 
-rustc passes `/OPT:REF` on Windows, which turns `/INCREMENTAL` off, as with link.exe: Rust
-programs are patched only with `-Clink-arg=/opt:noref` as well. ARM64EC links are always full.
+ARM64EC links are always full.
 
 LTO through Xcode's libLTO crashed on Intel Macs for C++ with debug information:
 `lto_codegen_dispose` uses freed memory, so Bald no longer calls it for a generator that
 has linked modules.
+
+## Rust debug builds
+
+rustc 1.100 gives the linker these options, whichever edit is linked:
+
+| Target | Debug, and tests | Release |
+| --- | --- | --- |
+| `*-pc-windows-msvc` | `/DEBUG /OPT:REF,NOICF` | `/OPT:REF,ICF`, `/DEBUG` |
+| `*-windows-gnu`, `*-windows-gnullvm` | `-Wl,--gc-sections` | also `-Wl,-O1 -Wl,--strip-debug` |
+
+Cargo, not rustc, deletes the image and the PDB in `target/<profile>/` before a rebuild, as each has a
+second name there. Bald keeps its own copies beside the cache. On Windows they are hard links. Elsewhere a copy
+is made only once a link found the image deleted, as for ELF.
+
+A patch of a link that removes unused code (`bald-pe-incr-live`) works like this:
+
+- A full link records which definitions it left out, which object has each, and which objects refer to them (`bald-pe-incr-collected`).
+- A patch reads the changed objects whole, so archive members are chosen as in a full link. It then walks
+  from what the rest of the image may use of them, and drops what it does not reach.
+- Where the walk reaches a definition that the image lacks, the unchanged object that has it joins the patch.
+- What only the old contents of the changed objects used stays in the image if it belongs to an unchanged object.
+  Nothing refers to it, and it is in no list that the start-up code walks, as those are always kept. It costs
+  room until the next full link.
+- Likewise an import stays while any code in the changed objects still names it, reached or not. A DLL that only
+  such code uses is therefore still loaded, where a full link would leave it out.
+- A name that the records do not explain links in full. So does a definition that goes while unused code still names it,
+  as a full link reports an undefined symbol even there.
+
+rustc writes `-exclude-symbols` for each hidden symbol of a `windows-gnu` object. It only matters to a link that exports
+every definition by itself, so otherwise a patch ignores changes to it.
+
+Commits of three programs were replayed with `cargo build` for two targets and default flags, on Linux with
+stand-in system libraries (2026-12-24). Each patched program was run under Wine beside a clean link of the same inputs,
+and none behaved differently.
+
+| Program | Target | Links that could patch | Patched before | Patched now |
+| --- | --- | --- | --- | --- |
+| hexyl | msvc | 16 | 0 | 12 |
+| ripgrep | msvc | 13 | 0 | 11 |
+| fd | msvc | 16 | 0 | 12 |
+| hexyl | gnu | 19 | 0 | 10 |
+| ripgrep | gnu | 13 | 0 | 8 |
+| fd | gnu | 14 | 0 | 9 |
+
+The first link of each output directory and links that changed nothing are left out. With MSVC all that did not patch are the
+second links of an output, which make the room. With GNU 10 are, and 9 others linked in full: an edit changed the size of the CRT's
+sorted tables (3), changed which archive members are needed or their order (4), or filled the room for base relocations (2).
+In the patched ripgrep, 134,305 addresses in 31,891 functions had the same function, file, line and inlined calls as in the clean link. Cargo picks a new directory when `Cargo.lock` changes. Attempts were not spaced
+(`BALD_INTERNAL_REPLACE_SPACING=0`), and by default the prediction from earlier link times also declines some in links of
+0.1 to 0.2 s, where a patch of the 40 to 50 codegen units that a commit changes takes about as long.
+Before, a Cargo binary's link (but no test's or library's) could patch on Windows itself, as it kept all unused code.

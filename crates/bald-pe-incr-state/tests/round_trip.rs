@@ -126,6 +126,7 @@ fn fixture() -> State<'static> {
         rest_at: 0,
         rest_capacity: 0,
         stand_ins: vec![(7, 1)],
+        collected: None,
         kept_aliases: vec![(1, 9)],
         weak_defaults: vec![3],
         missing_entry: Some(11),
@@ -533,6 +534,7 @@ fn export_directives_and_cells_ride_in_the_patch_tail() {
     state.shadowed = vec![3, u128::MAX];
     assert_eq!(State::decode(&state.encode()).unwrap().shadowed, [3, u128::MAX]);
     let mut exports = bald_pe_incr_export_state::Exports {
+        automatic: true,
         patchable: true,
         dll_name: b"t.dll".to_vec(),
         objects: vec![(0, vec![b"f".to_vec()])],

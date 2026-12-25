@@ -305,9 +305,7 @@ class Msvc(Toolchain):
         return ["--stats"] if arm.bald else []
 
     def rust_linker(self, arm):
-        # rustc passes /OPT:REF, which turns /INCREMENTAL off.
-        incremental = ["-Clink-arg=/incremental", "-Clink-arg=/opt:noref"] if arm.cached else []
-        return [f"-Clinker={self.tools / 'lld-link.exe'}", *incremental] if arm.bald else []
+        return [f"-Clinker={self.tools / 'lld-link.exe'}"] if arm.bald else []
 
     def compile(self, source, output, program):
         define = [f"/D{'LIBRARY' if source.name in program.library else 'APP'}"] if program.library else []

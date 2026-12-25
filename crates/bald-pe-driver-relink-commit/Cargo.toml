@@ -16,6 +16,7 @@ bald-input-load.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-cache-io.workspace = true
 bald-output-retain.workspace = true
+bald-output-deleted.workspace = true
 bald-output-side.workspace = true
 bald-pe-driver-types.workspace = true
 bald-pe-relink-artifact.workspace = true

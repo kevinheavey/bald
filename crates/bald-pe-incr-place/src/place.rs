@@ -199,8 +199,10 @@ pub fn place(
         }
     }
     for (name, now) in mains.into_iter().zip(defined) {
+        // One an earlier patch moved is found by its jump, which no object owns.
         let before = matches!(state.resolve(name), Some(Resolved::Defined { rva, .. })
-            if state.owner_of(rva) == Some(oi));
+            if state.owner_of(rva) == Some(oi)
+                || detail.pinned.iter().any(|p| p.rva == rva && p.key == bald_pe_incr_state::state::name_key(name)));
         if now != before {
             return Err(format!(
                 "{} {} `{}`, which can choose the entry point and subsystem",

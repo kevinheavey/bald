@@ -346,7 +346,8 @@ This enumeration uses the standard library hash maps in place of FxHash.
 The enumeration has no recorded warnings. Before `decode_rename` runs,
 `manifest::decode` refuses a positional rename when the cache recorded a
 warning other than a command-only one: a reused link replays warnings
-verbatim, and they name inputs by their old paths.
+verbatim, and they name inputs by their old paths. That includes what
+GCC's LTO compilers printed themselves.
 
 ## From persisted bytes
 

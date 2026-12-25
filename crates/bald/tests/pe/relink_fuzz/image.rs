@@ -461,10 +461,21 @@ fn sections(object: &[u8]) -> Option<Vec<Input>> {
 
 /// Whether `live`, which patches made, says what `scratch` does. It may keep
 /// what a patch no longer needs: import thunks, slots and rows of the exception
-/// table.
-pub(crate) fn same_meaning(live: &Image, scratch: &Image, inputs: &mut Inputs) -> Result<(), String> {
+/// table. In a link that leaves unused code out (`collects`), it may also keep
+/// code and data that only an earlier link used. Nothing that `scratch` holds
+/// refers to those, as its parts name what they refer to. No list that the
+/// start-up code walks may keep such an entry.
+pub(crate) fn same_meaning(live: &Image, scratch: &Image, inputs: &mut Inputs, collects: bool) -> Result<(), String> {
     let show = |live: &str, scratch: &str| format!("\n  live    {live}\n  scratch {scratch}");
-    let (a, b) = (live.parts(inputs)?, scratch.parts(inputs)?);
+    let (mut a, b) = (live.parts(inputs)?, scratch.parts(inputs)?);
+    if collects {
+        // Both are sorted.
+        let mut wanted = b.iter().peekable();
+        a.retain(|part| {
+            while wanted.next_if(|want| *want < part).is_some() {}
+            wanted.next_if(|want| *want == part).is_some() || part.contains(".CRT") || part.contains(".tls")
+        });
+    }
     if a != b {
         let at = a.iter().zip(&b).position(|(p, q)| p != q).unwrap_or(a.len().min(b.len()));
         let part = |parts: &[String]| parts.get(at).cloned().unwrap_or_default();

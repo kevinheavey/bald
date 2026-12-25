@@ -272,6 +272,12 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         }
         Entry::unowned(key, resolved)
     }));
+    // As the export writer decides it: then every new name is an export.
+    let automatic = inputs.options.export_all_symbols
+        || (inputs.options.auto_export_all
+            && inputs.options.exports.is_empty()
+            && (inputs.objects.iter())
+                .all(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none()));
     let hot: Vec<bool> = inputs.objects.iter().map(|object| inputs.hot.contains(&object.name)).collect();
     let registries = groups(par, inputs);
     let (mut ranges, ordered) = bald_pe_incr_ordered_record::record(par, inputs.objects, p, &hot, &registries);
@@ -296,7 +302,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                     |name| inputs.definitions.contains_key(name),
                 ),
                 contents_comdats: bald_pe_incr_refs::policy::contents_comdats_digest(par, object, &p.comdats[oi]),
-                has_directives: (0..object.sections.len()).any(|si| object.section_name_at(si) == b".drectve"),
+                has_directives: bald_pe_incr_refs::policy::directs(object, automatic),
                 section_flags: bald_pe_incr_refs::policy::section_flags(
                     (object.sections.iter().zip(&p.placements[oi]).enumerate())
                         .filter(|&(si, (_, place))| !place.dropped() && !object.is_kept_dwarf(si))
@@ -320,13 +326,8 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     } else {
         Vec::new()
     };
-    // As the export writer decides it: then every new name is an export.
     let mut new_names = bald_pe_incr_export_state::NewNames::new(
-        inputs.options.export_all_symbols
-            || (inputs.options.auto_export_all
-                && inputs.options.exports.is_empty()
-                && (inputs.objects.iter())
-                    .all(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none())),
+        automatic,
         (inputs.objects.iter().filter_map(|o| o.lto_summary.as_deref()).flatten())
             .filter(|name| !inputs.definitions.contains_key(name))
             .map(|name| name_key(name)),
@@ -336,7 +337,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         new_names = new_names.by_type(inputs.objects, name_key);
     }
     let kept_aliases = kept_aliases(par, inputs);
-    let exporters = exporters(par, inputs, &refs, new_names.exports_all, &kept_aliases);
+    let exporters = exporters(par, inputs, &refs, automatic, &kept_aliases);
     let merges = merges(par, inputs);
     if !inputs.options.auto_import
         && let Some(session) = &inputs.options.replan
@@ -451,6 +452,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 other_exports: !inputs.options.exports.is_empty()
                     || inputs.options.export_all_symbols
                     || inputs.options.auto_export_all,
+                automatic,
                 dll_name: &inputs.options.image.dll_name,
             },
         ))),
@@ -497,6 +499,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         modules: inputs.objects.len(),
         spare_used: 0,
         stand_ins: Vec::new(),
+        collected: inputs.options.gc_sections.then(|| bald_pe_incr_live::record::collected(par, inputs)),
         moved: Default::default(),
         vacated: Vec::new(),
         rest_at: 0,

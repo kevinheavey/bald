@@ -311,6 +311,15 @@ def settle(reference, other):
         reference["import library"] = sorted(
             named.get(" ".join(row.split()[:-1]), row) if row.rsplit(" ", 1)[-1].startswith("#") else row
             for row in reference["import library"] or [])
+        # Bald alone marks exported variables as such: naming one without dllimport would read its thunk.
+        exported = other.get("exports")
+        theirs = set(other.get("import library") or [])
+        reference["import library"] = sorted(
+            as_data if as_data in theirs and (exported is None or exported.get(row.split()[1], "").endswith(" data")) else row
+            for row in reference["import library"] for as_data in [row.replace(" code ", " data ")])
+    if "subsystem" in reference and int(reference["flags"], 16) & DLL and other.get("subsystem"):
+        # link.exe calls a DLL with a function `main` a console program. Nothing reads that of a DLL.
+        reference["subsystem"] = [other["subsystem"][0], *reference["subsystem"][1:]]
     if "imports" in reference and "imports" in other:
         # So an image that uses such a library has as many imports of that DLL, by name.
         dll = lambda rows: sorted(row.split("!")[0] for row in rows)
@@ -339,6 +348,21 @@ def settle(reference, other):
         # CMake gives an incremental link an empty manifest and then links again. link.exe leaves the empty one out.
         reference["resources"] = {**{k: v for k, v in other["resources"].items() if v == "empty"}, **reference["resources"]}
     return reference
+
+
+def rebuilt(seen):
+    """Facts of a file for a comparison with another build's.
+
+    The compiler names lambdas and unnamed namespaces after the source's path, which orders exports too."""
+    def plain(name):
+        return re.sub(r"<lambda_[0-9a-f]{32}>", "<lambda>", re.sub(r"\?A0x[0-9a-f]{8}@", "?A0x@", name))
+    seen = dict(seen)
+    for what in ("imports", "delayed imports", "import library"):
+        if seen.get(what):
+            seen[what] = sorted(map(plain, seen[what]))
+    if any(plain(name) != name for name in seen.get("exports", {})):
+        seen["exports"] = sorted(f"{plain(name)} {where.split(' ', 1)[-1]}" for name, where in seen["exports"].items())
+    return seen
 
 
 def difference(reference, other, limit=8):

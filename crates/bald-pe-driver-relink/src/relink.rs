@@ -2,8 +2,9 @@ use bald_fast_relink_plan::pe::{InPlacePermit, PatchPermission};
 use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict};
 use bald_input_cache_format::{Generation, PeRevision};
 use bald_input_cache_io::stat_path;
-use bald_input_cache_state::{CacheCommit, veto_null};
+use bald_input_cache_state::{CacheCommit, CacheRead, veto_null};
 use bald_input_load::InputContext;
+use bald_output_side::{SideOutputs, read_bounded, save_bytes};
 use bald_pe_driver_types::LinkRequest;
 use bald_pe_incr_files::{grow_reserve, mark_hot, patch_path, state_path, uses_paths};
 use bald_pe_incremental::incremental;
@@ -12,8 +13,8 @@ use bald_pe_relink_input::InputBytes;
 use std::io::Write as _;
 use std::path::Path;
 
-use bald_pe_driver_relink_commit::{Commit, PDB_KEPT, commit};
-use bald_pe_driver_replace::{Chunks, LIVE_SET, replace};
+use bald_pe_driver_relink_commit::{Commit, PDB_KEPT, commit, retain_relinked};
+use bald_pe_driver_replace::{Chunks, replace};
 
 /// A changed input as a first attempt read it: identity, bytes, time and
 /// content hash.
@@ -79,12 +80,14 @@ fn attempt(
     if !context.cache_read().is_enabled() {
         return None;
     }
-    // rustc deletes the image and its PDB before every link; the shared
+    // Cargo deletes the image and its PDB before every link; the shared
     // probe restores the image, and the side-output proof checks the PDB.
-    if cfg!(windows)
-        && let (Some(pdb), Some(cache_path)) = (&request.options.pdb, cache.cache_path())
+    if let (Some(pdb), Some(cache_path)) = (&request.options.pdb, cache.cache_path())
+        && bald_output_retain::restore_side(par, pdb, cache_path, PDB_KEPT)
+        && !cfg!(windows)
     {
-        bald_output_retain::restore_side(par, pdb, cache_path, PDB_KEPT);
+        // Not the file the proof names, but an intact copy of it.
+        adopt_copy(cache.read(), request, pdb);
     }
     let Some(proof) = Proof::read(par, cache.read(), request) else {
         if stats {
@@ -101,8 +104,20 @@ fn attempt(
     };
     let verdict = bald_fast_relink_probe::cached_fast_relink(par, context.cache_read(), &request.common.inputs);
     timer.phase("pe-relink-probe");
-    if !request.lld() && bald_pe_incr_files::checksum(request.output())? == [0; 4] {
-        return None;
+    if !request.lld() {
+        // The probe has not put back a deleted image if the command changed.
+        bald_output_retain::restore_in_link(par, cache.read(), request.output());
+        let why = match bald_pe_incr_files::checksum(request.output()) {
+            None => Some("the last link's output is gone"),
+            Some([0, 0, 0, 0]) => Some("the last output has no checksum"),
+            Some(_) => None,
+        };
+        if let Some(why) = why {
+            if stats {
+                let _ = writeln!(std::io::stderr(), "bald: fast relink declined: {why}");
+            }
+            return None;
+        }
     }
     // A MinGW patch that keeps being refused is not tried for a while, nor
     // its incremental layout kept while it rests (`bald_elf_replace_spaced`).
@@ -180,9 +195,7 @@ fn attempt(
                 *retry_selection = miss.kind == bald_relink_reason::Kind::Proof
                     && miss.causes().iter().any(|cause| cause.selection_may_change());
                 // (A retry with the archives' selection ends the attempt.)
-                let foreseen = miss.reason.ends_with(LIVE_SET);
-                (spaced.filter(|_| !(first && *retry_selection)).into_iter())
-                    .for_each(|spaced| if foreseen { spaced.foreseen() } else { spaced.ended(false) });
+                (spaced.filter(|_| !(first && *retry_selection)).into_iter()).for_each(|spaced| spaced.ended(false));
                 // A retry with the archives' selection patches again.
                 if (performance || miss.kind == bald_relink_reason::Kind::Performance) && !(first && *retry_selection) {
                     bald_input_cache_state::veto_replan(context.cache_read());
@@ -235,6 +248,11 @@ fn attempt(
                 if !published.finish_deferred(context, update) {
                     veto_null(context.cache_recorder());
                 }
+                if !cfg!(windows)
+                    && let Some(cache_path) = cache.cache_path()
+                {
+                    retain_relinked(par, context, request, cache_path);
+                }
             }
         }
     }
@@ -281,9 +299,7 @@ fn patch(
     }
     // rustc deletes the image before every link. The shared proof puts the
     // kept copy back, unless the command line changed first.
-    if let Some(cache_path) = cache.cache_path() {
-        bald_output_retain::restore(par, request.output(), cache_path, loaded.output().identity());
-    }
+    bald_output_retain::restore_in_link(par, cache.read(), request.output());
     // A PE link's rename hash names direct inputs by their stable names.
     // Failing both, the arguments may differ only in rustc's codegen-unit
     // objects, which a re-placing patch adds and removes.
@@ -453,15 +469,6 @@ fn patch(
         reused &= entry.as_ref().is_none_or(|entry| entry.0 == id);
         let entry = entry.filter(|entry| entry.0 == id).map(|(_, data, time, digest)| (data, time, digest));
         candidates.push((note, name, path, id, entry));
-    }
-    // A GNU PE link with section GC patches only in place (see `replace`),
-    // which neither adds nor removes an input: say so before reading any.
-    if request.gnu_gc()
-        && (!removed.is_empty()
-            || churn_matches
-                && current.keys().any(|name| name.ends_with(".rcgu.o") && !old_direct.contains_key(name.as_str())))
-    {
-        return Err(LIVE_SET.into());
     }
     let candidates: Vec<_> = {
         use bald_par::ParIteratorExt;
@@ -638,7 +645,8 @@ fn patch(
     // A patch predicted slower than a full link is no faster in place.
     if churned
         || replace_miss.kind == bald_relink_reason::Kind::Performance
-        || request.gnu_gc()
+        // It does not prove that the edit reaches the same sections.
+        || request.gc_sections
         || request.options.eager_auto_import()
         || pseudo
         || matches!(
@@ -787,4 +795,18 @@ fn prepare_in_place(
     } else {
         incremental::prepare(par, encoded, changed, image)
     }
+}
+
+/// Let the recorded proof name `path` as it is now: a copy of the recorded
+/// output, which the caller found intact, put back where that was deleted.
+/// Unless its size and modification time are the recorded ones and every
+/// other output is unchanged, the proof stays, and the next read declines.
+fn adopt_copy(cache: CacheRead<'_>, request: &LinkRequest<'_, '_>, path: &Path) {
+    let adopt = || {
+        let at = bald_pe_relink_artifact::proof_path(cache)?;
+        let old = read_bounded::<{ 1 << 20 }>(&at)?;
+        let sides = SideOutputs::read(&request.cache_side_outputs())?;
+        sides.copied(&old, path).then(|| save_bytes(&at, &sides.proof()))?
+    };
+    let _ = adopt();
 }

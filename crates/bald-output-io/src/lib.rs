@@ -519,7 +519,7 @@ fn write_file_mode<const REUSE: bool>(
         file.set_len(bytes.len() as u64)?;
         // SAFETY: a transaction-owned output file, sized before mapping, with
         // no concurrent writers. Rayon splits the mapping into disjoint ranges.
-        let mut map = unsafe { memmap2::MmapMut::map_mut(&file) }?;
+        let mut map = unsafe { bald_output_windows_map::View::of(&file) }?;
         par.chunks_mut(&mut map, 1024 * 1024)
             .zip(par.chunks(bytes, 1024 * 1024))
             .for_each(|(output, input)| output.copy_from_slice(input));
@@ -749,7 +749,7 @@ pub fn write_pdb_into(
         file.set_len(size as u64)?;
         // SAFETY: a fresh, zero-filled transaction-owned file, with its exact
         // length fixed before mapping and no concurrent file writers.
-        let mut map = unsafe { memmap2::MmapMut::map_mut(&file) }?;
+        let mut map = unsafe { bald_output_windows_map::View::of(&file) }?;
         populate(&mut map)?;
         bald_output_unmap::flush_after_release(&map);
         transaction.state.with(|state| state.mappings.push(Box::new(map)));

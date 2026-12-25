@@ -4215,7 +4215,6 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-special-output",
- "memmap2",
 ]
 
 [[package]]

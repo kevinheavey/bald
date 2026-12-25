@@ -984,10 +984,11 @@ the digests of the inputs they read through `$XDG_CACHE_HOME/bald/digests` (or
 
 MinGW links that keep DWARF in the image (those without `-S` or `--pdb`)
 skip the first link in the same way when they give neither `--incremental` nor
-`--no-incremental`. Other PE links and Mach-O links do not: a first Mach-O
+`--no-incremental`, and so do those with `/OPT:REF,NOICF`, as rustc's debug
+builds write it. Other PE links and Mach-O links do not: a first Mach-O
 link with the layout on by default prepares its cache and leaves room for
 patches, so its first relink can already patch (`speculative_cold` in
-bald-relink-strategy checks the format).
+bald-relink-strategy decides).
 
 A relink patches an ELF output only while that is sooner than a full link:
 when the changed objects are at most a 48th of the output's size, or 1 MiB
@@ -1607,13 +1608,24 @@ prefix and takes three bytes when replaced by a NOP.
   of every section in the image, as Windows refuses a gap between sections. lld-link
   leaves the section misaligned, and link.exe refuses it.
 - The COFF driver defaults to incremental layout with `/DEBUG` unless
-  explicit `/OPT:REF` or `/OPT:ICF` disables the default. A Cargo binary's
-  dev-profile link (`CARGO_BIN_NAME` set, `/DEBUG /OPT:REF,NOICF` as rustc
-  writes it) keeps the layout, and with it unreferenced sections, as
-  rustc's `--gc-sections` links do on ELF. `/INCREMENTAL[:NO]`
+  explicit `/OPT:REF` or `/OPT:ICF` disables the default. `/INCREMENTAL[:NO]`
   and Bald's `--incremental` and `--no-incremental` set the same layout
   control. The last explicit setting wins. Explicit `/OPT:REF` disables
-  incremental layout and warns if the command also requests it. Run as
+  incremental layout and warns if the command also requests it.
+- **`/OPT:REF` beside `/OPT:NOICF`** (deliberate difference). With `/DEBUG`,
+  a command that gives both REF and an explicit NOICF, as rustc does for
+  every debug build, keeps the incremental layout and still removes
+  unreferenced sections. link.exe turns `/INCREMENTAL` off. Bald's reason for
+  that rule is that a patch must know what the link removed, and it does now
+  (see [Rust debug builds](native-relinks.md#rust-debug-builds)). REF alone
+  turns folding on too, and is what C and C++ release builds write, so it
+  still asks for the plain layout, as do ICF, `/PROFILE`, `/ORDER`,
+  `/INCREMENTAL:NO` and LTO. rustc's release builds write `/OPT:REF,ICF`.
+  The rule reads only the options: a C++ build that writes `/OPT:REF,NOICF`
+  itself gets the same, and `/INCREMENTAL:NO` turns it off. The first link of
+  an output is laid out as without the layout, and room for patches comes
+  with the second. Unlike a full link, a patched image may keep code that
+  only earlier versions of the program used, until the next full link. Run as
   `lld-link`, an explicit `/INCREMENTAL` is ignored, with lld's warning,
   beside `/PROFILE`, `/ORDER`, or an explicit REF or ICF. Unlike lld, and as
   link.exe does, the REF that is the default without `/DEBUG` does not turn
@@ -1657,9 +1669,10 @@ prefix and takes three bytes when replaced by a NOP.
   options or an input `.edata`; and any export change that may change archive
   selection (a recorded selection order).
 - **MinGW (GNU-style) links:**
-  - `--gc-sections` works with incremental layout. Fixed-layout edits can
-    patch the image when they preserve symbol and relocation relationships.
-    Other edits relink and recompute the live sections.
+  - `--gc-sections` works with the incremental layout: a patch works out what
+    the changed objects still need and brings in what they need anew
+    ([how](native-relinks.md#rust-debug-builds)). Code that an edit leaves
+    unused in an unchanged object stays until the next full link.
   - A replacement `-T` script controls whether an import-free image contains
     an `.idata` section. The default script and `INSERT` scripts retain GNU
     ld's null import descriptor.

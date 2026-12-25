@@ -445,11 +445,8 @@ pub(crate) fn prepare(
     for ((owner, object), &digest) in objects.iter() {
         if changed.contains_key(owner) {
             state.objects[*owner].invariants = digest;
-            state.objects[*owner].has_directives = object
-                .sections
-                .iter()
-                .enumerate()
-                .any(|(si, h)| object.section_name_at(si) == b".drectve" && !object.section_data(h).is_empty());
+            let automatic = state.exports.as_deref().is_some_and(|exports| exports.automatic);
+            state.objects[*owner].has_directives = bald_pe_incr_refs::policy::directs(object, automatic);
         }
     }
     Ok(Prepared {

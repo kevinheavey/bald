@@ -1,6 +1,18 @@
 #![cfg(windows)]
 use bald_output_io::{OutputMode, OutputTransaction, write_file, write_pdb_artifact};
 
+/// Read a file as CMake's `file(INSTALL)` opens it: that fails while anybody
+/// has the file open for writing, as a link's early-exit worker could.
+fn read_without_writers(path: &std::path::Path) -> Vec<u8> {
+    use std::io::Read as _;
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const FILE_SHARE_READ: u32 = 1;
+    let mut bytes = Vec::new();
+    let mut file = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(path).unwrap();
+    file.read_to_end(&mut bytes).unwrap();
+    bytes
+}
+
 #[test]
 fn mapped_artifacts_are_readable_and_rollback_preserves_hardlink_peer() {
     bald_test_support_par::par(|par| {
@@ -34,14 +46,14 @@ fn mapped_artifacts_are_readable_and_rollback_preserves_hardlink_peer() {
         })
         .unwrap();
         transaction.publish(par).unwrap();
-        assert_eq!(std::fs::read(&output).unwrap(), bytes);
+        assert_eq!(read_without_writers(&output), bytes);
         assert_eq!(std::fs::read(&peer).unwrap(), b"previous pdb");
         transaction.rollback().unwrap();
         assert_eq!(std::fs::read(&output).unwrap(), b"previous pdb");
         let transaction = OutputTransaction::default();
         write_file(par, &output, &bytes, &transaction, OutputMode::Regular).unwrap();
         transaction.publish(par).unwrap();
-        assert_eq!(std::fs::read(&output).unwrap(), bytes);
+        assert_eq!(read_without_writers(&output), bytes);
         assert_eq!(std::fs::read(&peer).unwrap(), b"previous pdb");
         transaction.rollback().unwrap();
         assert_eq!(std::fs::read(&output).unwrap(), b"previous pdb");
