@@ -96,6 +96,8 @@ fn gnu_y_appends_the_last_default_search_path_after_every_l() {
 #[test]
 fn gnu_takes_a_joined_auxiliary_name() {
     assert_eq!(gnu(&["-flibaux.so", "a.o"]).elf.dynamic.auxiliary, ["libaux.so"]);
+    // Only -flto itself is an option for LTO.
+    assert_eq!(gnu(&["-fltox.so", "a.o"]).elf.dynamic.auxiliary, ["ltox.so"]);
     assert!(parse_as("ld.lld", &["-flibaux.so", "a.o"]).is_err());
 }
 
