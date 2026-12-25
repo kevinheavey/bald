@@ -89,6 +89,7 @@ modules = { UnresolvedPolicy = ["switched", "history", "checked"] }
 
 [args-common]
 roots = ["crate::EntryPoint::set_cli", "crate::EntryPoint::set_explicit", "crate::EntryPoint::explicit", "crate::EntryPoint::from_script", "crate::EntryPoint::requested", "crate::EntryPoint::as_bytes", "crate::EntryPoint::text", "crate::GcReport::from_operand", "crate::GcReport::enabled", "crate::GcReport::uses_default_stream", "crate::GcReport::path", "crate::side_output::SideOutput::set_name", "crate::side_output::SideOutput::enabled", "crate::side_output::SideOutput::trace_path", "crate::side_output::SideOutput::into_trace", "crate::side_output::SideOutput::into_debug"]
+models = { "alloc.string.String.as_bytes" = "fun s => alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s" }
 cases = "ArgsCommonCases"
 modules = { EntryName = ["cli", "shown"], ReportPaths = ["gc_operand", "last_name", "trace", "debug"] }
 
