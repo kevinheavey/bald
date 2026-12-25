@@ -1,7 +1,8 @@
 import SegmentLoop
+import AppendRuns
+import DropKept
 
-/-! `speculate`, on the Rust that ships, does what `Batch` says, for every way to run its parallel parts. Two functions that it calls
-are only assumed to do what they say (`Helps`). -/
+/-! `speculate`, on the Rust that ships, does what `Batch` says, for every way to run its parallel parts. -/
 open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 open bald_resolve_extract_pipeline.bald_resolve_extract_chosen (Chosen Claim)
 namespace SpeculateRun
@@ -12,45 +13,6 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- What a member adds: its references and their causes. -/
 abbrev Adds := alloc.vec.Vec Entry × Causes
-
-/-- An iterator gives these items and ends. -/
-inductive Lists {I A : Type} (iter : core.iter.traits.iterator.Iterator I A) : I → List A → Prop
-  | nil {i i'} : iter.next i = ok (none,i') → Lists iter i []
-  | cons {i i' x xs} : iter.next i = ok (some x,i') → Lists iter i' xs → Lists iter i (x :: xs)
-
-/-- What is assumed of the functions that `speculate` calls. `drop_defined_earlier` leaves out the references that `Dropped` describes,
-and `append_runs` appends slices to a vector, in order. -/
-structure Helps {M : Type} (members : core.ops.function.Fn M Std.Usize (Option Member)) (m : M) : Prop where
-  drops : ∀ par (t : Table) (c : Chosen (σ := σ)) flags (claimed : Slice (Std.Usize × Std.Usize)) (found found' : Slice Adds) why, claimed.val.length = found.val.length →
-    bald_resolve_extract_speculate.drop_defined_earlier members par m (t,c,flags) claimed found why = ok found' →
-      found'.val.map (fun x => x.1.val) = keep members m t (found.val.map fun x => x.1.val) [] (claimed.val.map Prod.snd) (found.val.map fun x => x.1.val)
-  appends : ∀ {T I : Type} (copy : core.marker.Copy T) (iter : core.iter.traits.iterator.Iterator I (Slice T)) par pool (v w : alloc.vec.Vec T) it ls,
-    Lists iter it ls → bald_parallel_write.append_runs copy iter par pool v it = ok w → w.val = v.val ++ (ls.map (·.val)).flatten
-
-/-- A mapped slice iterator gives the image of each item. -/
-theorem mapped {A B F : Type} (fn : core.ops.function.FnMut F A B) (f : F) (g : A → B) (run : ∀ x, fn.call_mut f x = ok (g x,f)) (s : Slice A) :
-    ∀ (k n : Nat), n + k = s.val.length →
-      Lists (core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorSliceIter A) fn) ⟨⟨s,n⟩,f⟩ ((s.val.drop n).map g) := by
-  intro k
-  induction k with
-  | zero =>
-    intro n e
-    rw [List.drop_eq_nil_of_le (by omega)]
-    refine .nil (i' := ⟨⟨s,n⟩,f⟩) ?_
-    have : core.slice.iter.IteratorSliceIter.next (⟨s,n⟩ : core.slice.iter.Iter A) = ok (none,⟨s,n⟩) := by
-      unfold core.slice.iter.IteratorSliceIter.next
-      rw [dite_eq_right (by simp; omega)]
-    exact (Straight.pass this _).trans rfl
-  | succ k ih =>
-    intro n e
-    have lt : n < s.val.length := by omega
-    rw [List.drop_eq_getElem_cons lt,List.map_cons]
-    refine .cons (i' := ⟨⟨s,n+1⟩,f⟩) ?_ (ih (n+1) (by omega))
-    have : core.slice.iter.IteratorSliceIter.next (⟨s,n⟩ : core.slice.iter.Iter A) = ok (some s.val[n],⟨s,n+1⟩) := by
-      unfold core.slice.iter.IteratorSliceIter.next
-      rw [dite_eq_left (by simpa using lt)]
-      rfl
-    exact (Straight.pass this _).trans ((Straight.pass (run _) _).trans rfl)
 
 section
 variable {M R E : Type} (members : core.ops.function.Fn M Std.Usize (Option Member))
@@ -119,7 +81,7 @@ theorem flags_exact {t : Table} {claimed : alloc.vec.Vec (Std.Usize × Std.Usize
     rfl
 
 /-- The references that the parallel part reads, and what is left of them. -/
-theorem found_exact (helps : Helps (σ := σ) members m) {par : bald_par.Par} {claimed : alloc.vec.Vec (Std.Usize × Std.Usize)} {t : Table} {c : Chosen (σ := σ)} {flags : Slice Bool} {v : alloc.vec.Vec Adds}
+theorem found_exact {par : bald_par.Par} {claimed : alloc.vec.Vec (Std.Usize × Std.Usize)} {t : Table} {c : Chosen (σ := σ)} {flags : Slice Bool} {v : alloc.vec.Vec Adds}
     (run : bald_resolve_extract_speculate.speculate.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared22ParResultVecPairVecQueueEntryVecPairShared10SliceU8WhyReferrerError.call_once members names extract
       (claimed,m,t,c,rename,why,flags) par = ok (.Ok v)) :
     ∃ found, List.Forall₂ (fun (x : Std.Usize × Std.Usize) es => Finds members names m rename why t c flags x.2 es) claimed.val found ∧
@@ -156,7 +118,7 @@ theorem found_exact (helps : Helps (σ := σ) members m) {par : bald_par.Par} {c
       cases ok_inj (show ok (found.slice,fun s => (⟨s⟩ : alloc.vec.Vec Adds)) = ok (s2,back) from h)
       obtain ⟨s3,drop,run⟩ := bound run
       cases ok_inj run
-      have left_ := helps.drops _ _ _ _ _ _ _ _ (by
+      have left_ := DropDefined.dropped_exact (σ := σ) members m (by
         have := all.length_eq
         rw [List.length_map] at this
         have e : (alloc.vec.Vec.deref claimed).val = claimed.val := by simp [alloc.vec.Vec.deref]
@@ -190,7 +152,7 @@ theorem found_exact (helps : Helps (σ := σ) members m) {par : bald_par.Par} {c
         exact left_
 
 /-- **`speculate` does what `Batch` says.** The table stays the same value, because its bytes are atomics. -/
-theorem speculate_exact (helps : Helps (σ := σ) members m) {par pool} {t : Table} {c c' : Chosen (σ := σ)} {queue queue' : alloc.vec.Vec Entry}
+theorem speculate_exact {par pool} {t : Table} {c c' : Chosen (σ := σ)} {queue queue' : alloc.vec.Vec Entry}
     {causes causes' : Causes} {flags flags' : Slice Bool} {range : core.ops.range.Range Std.Usize} {e e' : E} {head'}
     (run : bald_resolve_extract_speculate.speculate members names extract par pool t c m rename why queue causes flags range e = ok (.Ok head',c',causes',queue',flags',e')) :
     ∃ claimed added, Batch members names m rename why t t range.start c queue flags head' c' queue' flags' claimed added := by
@@ -226,7 +188,7 @@ theorem speculate_exact (helps : Helps (σ := σ) members m) {par pool} {t : Tab
     cases ok_inj run
   | Ok v =>
     cases ok_inj h
-    obtain ⟨found,finds,left_⟩ := found_exact members names extract m rename why helps (c := d) work
+    obtain ⟨found,finds,left_⟩ := found_exact members names extract m rename why (c := d) work
     obtain ⟨i3,h,run⟩ := bound run
     cases ok_inj (show ok (⟨v.deref,0⟩ : core.slice.iter.Iter Adds) = ok i3 from h)
     obtain ⟨m1,h,run⟩ := bound run
@@ -236,7 +198,8 @@ theorem speculate_exact (helps : Helps (σ := σ) members m) {par pool} {t : Tab
     obtain ⟨_,_,run⟩ := bound run
     obtain ⟨causes1,_,run⟩ := bound run
     cases ok_inj run
-    have grows := helps.appends _ _ _ _ _ _ _ _ (mapped _ () (fun x : Adds => x.1.deref) (fun x => Straight.pass (show alloc.vec.Vec.as_slice alloc.alloc.Global x.1 = ok x.1.deref from rfl) _) v.deref v.val.length 0 (by simp [alloc.vec.Vec.deref])) app
+    have grows := AppendRuns.runs_exact _ _ (fun x => rfl) ((core.iter.traits.iterator.Iterator.Yields.ofSlice v.deref 0).map _ () (fun x : Adds => x.1.deref)
+      fun x _ => Straight.pass (show alloc.vec.Vec.as_slice alloc.alloc.Global x.1 = ok x.1.deref from rfl) _) app
     have slice_ : v.deref.val = v.val := by simp [alloc.vec.Vec.deref]
     refine ⟨claimed.val,v.val.map fun x => x.1.val,cut_.1,cut_.2.1,?_,marks,⟨found,finds,left_⟩,?_⟩
     · rw [← cut_.2.2]
