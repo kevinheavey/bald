@@ -91,6 +91,12 @@ fn coalesced_row(
     let names_copy: Vec<bool> = (object.symbols.iter().zip(&object.sym_sect))
         .map(|(symbol, atom)| symbol.is_defined_sect() && !symbol.is_ext() && live.get(atom.index()) == Some(&false))
         .collect();
+    let references = &object.references;
+    if references.only_to_symbols()
+        && !names_copy.iter().enumerate().any(|(symbol, &copy)| copy && references.named(symbol))
+    {
+        return live;
+    }
     // Visit initial survivors without putting the ordinary all-live population
     // in a queue. Only copies newly reached by a local edge need another pass.
     let initial = live.clone();
@@ -303,6 +309,14 @@ pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_
             let local_weak: Vec<bool> = (object.symbols.iter().zip(&object.sym_sect))
                 .map(|(s, section)| !s.is_ext() && s.is_defined_sect() && weak.get(section.index()) == Some(&true))
                 .collect();
+            if object.references.only_to_symbols() {
+                for (symbol, _) in local_weak.iter().enumerate().filter(|&(_, &local)| local) {
+                    if object.references.named(symbol) {
+                        needed[object.sym_sect[symbol].index()] = true;
+                    }
+                }
+                return needed;
+            }
             // One object can hold most of a link's relocations: scan its
             // sections in parallel, for the few weak atoms they reach.
             let atoms = AtomLookup::new(object);

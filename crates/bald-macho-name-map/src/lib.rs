@@ -35,6 +35,12 @@ impl<V> NameMap<V> {
         self.entries.is_empty()
     }
 
+    /// One more than the greatest name that was ever in the map, or more.
+    #[inline]
+    pub fn span(&self) -> usize {
+        self.slots.len()
+    }
+
     #[inline]
     fn find(&self, name: NameId) -> Option<usize> {
         match self.slots.get(name.index()) {

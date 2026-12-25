@@ -216,6 +216,7 @@ version = "3.2.0"
 dependencies = [
  "bald-env",
  "bald-memory-advice",
+ "bald-vm-objects",
  "libc",
  "windows-sys",
 ]
@@ -1506,6 +1507,7 @@ dependencies = [
  "bald-memory-advice",
  "bald-par",
  "bald-test-support-alloc",
+ "bald-vm-objects",
  "nix",
  "windows-sys",
 ]
@@ -13393,6 +13395,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-known-addresses",
  "bald-macho-loh",
  "bald-macho-name-map",
  "bald-macho-names",
@@ -14200,12 +14203,29 @@ dependencies = [
  "bald-macho-indirect-slots",
  "bald-macho-names",
  "bald-macho-read",
+ "bald-macho-references",
  "bald-macho-section-name",
  "bald-macho-types",
  "bald-name-table",
  "bald-test-support-codecs",
  "bytemuck",
  "memchr",
+]
+
+[[package]]
+name = "bald-macho-known-addresses"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-core",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-name-map",
+ "bald-macho-names",
+ "bald-macho-types",
+ "bald-par",
+ "bald-ragged-table",
+ "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -14834,6 +14854,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-references"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-types",
+]
+
+[[package]]
 name = "bald-macho-rel"
 version = "5.0.0"
 dependencies = [
@@ -14991,6 +15018,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-known-addresses",
  "bald-macho-loh",
  "bald-macho-name-map",
  "bald-macho-names",
@@ -27441,6 +27469,14 @@ version = "1.0.1"
 dependencies = [
  "anyhow",
  "bald-llvm-yaml",
+]
+
+[[package]]
+name = "bald-vm-objects"
+version = "1.0.0"
+dependencies = [
+ "bald-memory-advice",
+ "libc",
 ]
 
 [[package]]

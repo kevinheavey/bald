@@ -97,6 +97,7 @@ version = "3.2.0"
 dependencies = [
  "bald-env",
  "bald-memory-advice",
+ "bald-vm-objects",
  "libc",
  "windows-sys",
 ]
@@ -1090,6 +1091,7 @@ dependencies = [
  "bald-bumpalloc-classes",
  "bald-memory-advice",
  "bald-par",
+ "bald-vm-objects",
  "windows-sys",
 ]
 
@@ -4518,6 +4520,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-indirect-slots",
  "bald-macho-read",
+ "bald-macho-references",
  "bald-macho-section-name",
  "bald-macho-types",
  "bald-name-table",
@@ -4534,6 +4537,13 @@ dependencies = [
  "bald-error",
  "bald-macho-types",
  "bytemuck",
+]
+
+[[package]]
+name = "bald-macho-references"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-types",
 ]
 
 [[package]]
@@ -6671,6 +6681,14 @@ version = "1.0.1"
 dependencies = [
  "anyhow",
  "bald-llvm-yaml",
+]
+
+[[package]]
+name = "bald-vm-objects"
+version = "1.0.0"
+dependencies = [
+ "bald-memory-advice",
+ "libc",
 ]
 
 [[package]]

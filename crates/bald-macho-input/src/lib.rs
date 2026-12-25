@@ -18,6 +18,7 @@ use bald_macho_section_name::SectionName;
 
 pub mod archive;
 use bald_macho_read::hints::MachoLoh;
+use bald_macho_references::{Holder, References};
 
 use bald_macho_read::relocations::{is_arm_pair_lead, relocation_write_width, validate_relocation_pair};
 
@@ -218,6 +219,8 @@ pub struct MachoObject<'link> {
     pub lto_weak_losers: Option<Box<Vec<usize>>>,
     pub sections: Vec<MachoSection>,
     pub symbols: Vec<Nlist64>,
+    /// What the relocations refer to, as parsed.
+    pub references: Box<References>,
     /// Allows ordinary links to skip the object-alias scan entirely.
     pub has_indirect_symbols: bool,
     sym_name_lens: Vec<u32>,
@@ -772,6 +775,7 @@ fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
     }
     let is_arm64 = hdr.cputype == CPU_TYPE_ARM64;
     let is_arm32 = hdr.cputype == CPU_TYPE_ARM;
+    let mut references = References::new(hdr.cputype, symbols.len(), sections.len());
     for sec in &sections {
         if sec.is_zerofill() && !sec.relocs.is_empty() {
             bail!("{name}: zerofill section cannot contain relocations");
@@ -820,6 +824,7 @@ fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
                 bail!("{name}: relocation section index {} out of range", r.symbolnum());
             }
         }
+        references.note(Holder::of(&sec.segname, &sec.sectname), &sec.relocs);
     }
 
     let strtab_end = strtab_off + strtab_len;
@@ -857,6 +862,7 @@ fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
             .collect(),
         sections,
         symbols,
+        references: Box::new(references),
         has_indirect_symbols,
         has_weak_definitions,
         lto_generated: false,
