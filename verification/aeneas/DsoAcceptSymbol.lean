@@ -1,4 +1,5 @@
 import DsoAcceptDynamic
+import DsoReference
 import DsoRefs
 import DsoScan
 
@@ -33,7 +34,8 @@ structure SymbolCalls (σ : Type) [Foreign σ] [Calls σ] : Prop where
 structure Readable (d : Dynsyms (σ := σ)) (i : Nat) (y : Sym) : Prop where
   label : y.st_name.val < d.strtab.val.length
   /-- The version entry, without the bit that hides it. -/
-  defined : ∀ n, d.library.versym.bind (·.val[i]?) = some n → y.st_info.val / 16 ≠ 0 → y.st_shndx ≠ 0#u16 → 1 < n.val % 32768 →
+  defined : ∀ n, d.library.versym.bind (·.val[i]?) = some n → y.st_info.val / 16 ≠ 0 → y.st_shndx ≠ 0#u16 →
+    ¬ (y.st_other.val % 4 = 1 ∨ y.st_other.val % 4 = 2) → 1 < n.val % 32768 →
     ∃ v, held d.library.versions.val (n.val % 32768) = some v ∧ v.val.length < 2^32
   wanted : ∀ n, d.library.versym.bind (·.val[i]?) = some n → y.st_info.val / 16 ≠ 0 → y.st_shndx = 0#u16 → 1 < n.val % 32768 →
     ∃ v, held (needsOf d.library).val (n.val % 32768) = some v ∧ v.«name».val.length < 2^32
@@ -113,9 +115,16 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
   subst x_
   refine .either (fun _ => .either (fun h => by rw [gnu] at h; cases h) fun _ => return_) fun global => ?_
   have global : y.st_info.val / 16 ≠ 0 := fun h => global (UScalar.eq_of_val_eq (by rw [isB,h,bald_elf_types.STB_LOCAL]; rfl))
-  refine .next ⟨_,rfl,trivial⟩ fun vis _ (_ : True) => ?_
-  refine .next (P := fun _ => True) (by split <;> exact ⟨_,rfl,trivial⟩) fun hides _ _ => ?_
-  refine .either (fun _ => return_) fun _ => ?_
+  refine .next (P := fun vis => vis = y.st_other &&& 3#u8) ⟨_,rfl,rfl⟩ fun vis _ vis_ => ?_
+  subst vis_
+  refine .next (P := fun hides : Bool => ¬ hides = true → ¬ (y.st_other.val % 4 = 1 ∨ y.st_other.val % 4 = 2)) (by
+    split
+    · exact ⟨_,rfl,fun no => absurd rfl no⟩
+    · exact ⟨_,rfl,fun no => absurd rfl no⟩
+    · rename_i one two
+      exact ⟨_,rfl,fun _ h => h.elim (fun h => one ((low_two _ 1 1#u8 rfl).mpr h)) fun h => two ((low_two _ 2 2#u8 rfl).mpr h)⟩) fun hides _ open_ => ?_
+  refine .either (fun _ => return_) fun seen_ => ?_
+  have open_ := open_ seen_
   refine .plain ?_
   refine .next (P := fun o => o = some text) ⟨_,named,rfl⟩ fun o _ o_ => ?_
   subst o_
@@ -265,7 +274,7 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
       have seen := seen_index x
       rw [← raw_,← mask_,← index_,raw_] at seen
       have big : 1 < index.val := by simpa [bald_elf_types.VER_NDX_GLOBAL] using big
-      obtain ⟨v,v_,small⟩ := read.defined x entry_is.symm global here (by omega)
+      obtain ⟨v,v_,small⟩ := read.defined x entry_is.symm global here open_ (by omega)
       rw [← seen] at v_
       refine .next (P := fun k => k.val = index.val) ⟨_,rfl,by simp⟩ fun k _ k_ => ?_
       refine .next (P := fun o => o.join = some v) ⟨_,get_index _ _,by
