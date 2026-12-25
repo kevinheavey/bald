@@ -458,6 +458,36 @@ theorem hash_of {strings : Slice Std.U8} {sysv : Bool} {at_ : DynStringOffset} {
     obtain rfl : g = elf := by simpa using ran1
     rw [is,s_,named.until]
 
+/-- An import, two exports and an alias. The catalog runs `order` on more symbols (`MovedGlobals`). -/
+def small : DynsymTables where
+  dynstr := .from [0#u8] (by simp; scalar_tac)
+  dynsyms := .from [10#u32,11#u32,12#u32] (by simp; scalar_tac)
+  name_offsets := .from [20#u32,21#u32,22#u32] (by simp; scalar_tac)
+  hashes := .from [] (by simp)
+  map := .Sparse ⟨[(10#u32,1#u32),(11#u32,2#u32),(12#u32,3#u32)]⟩
+  aliases := .from [⟨30#u32,0#u32,0#u32,0#u8,false,false,0#u64⟩] (by simp; scalar_tac)
+  versym := .from [] (by simp)
+  symoffset := 2#u32
+
+/-- The assumptions of `ordered` can hold together. -/
+theorem given_small : Given small false where
+  first := by simp [small,symbol]
+  offsets := rfl
+  hashes := .inl rfl
+  versions := .inl rfl
+  once := by simp [small]
+  rows := by
+    intro i g at_i
+    match i, at_i with
+    | 0, h => obtain rfl : 10#u32 = g := by simpa [small] using h
+              exact ⟨1#u32,by rfl,rfl⟩
+    | 1, h => obtain rfl : 11#u32 = g := by simpa [small] using h
+              exact ⟨2#u32,by rfl,rfl⟩
+    | 2, h => obtain rfl : 12#u32 = g := by simpa [small] using h
+              exact ⟨3#u32,by rfl,rfl⟩
+  small := by simp [small]
+
 #print axioms ordered
 #print axioms hash_of
+#print axioms given_small
 end ExportTable
