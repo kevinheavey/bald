@@ -240,7 +240,7 @@ pub fn unchanged(
         let mut contested = copies::contested(par, &recorded, named);
         if !contested.is_empty() {
             // Debug builds of Rust crates each define `__rustc_debug_gdb_scripts_section__`, the program's own objects too.
-            bald_elf_replace_demand::archive::drop_defined_ahead(shelf, changed, &mut contested);
+            copies::drop_defined_ahead(shelf, changed, &mut contested);
         }
         if !contested.is_empty() {
             return Err("the edit may change which of several weak definitions the link loads first".into());

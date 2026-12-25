@@ -14,7 +14,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// one, as rustc's moving a generic instance between codegen units makes,
 /// extracts or drops no member.
 pub(crate) fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
-    let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
+    let first = first_other();
     let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
         (shelf.state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
@@ -35,52 +35,16 @@ pub(crate) fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
     defined
 }
 
-/// Take from `names`, name hashes, those that a loose object ahead of every archive defines after the edit. The first of
-/// these objects gives a weak name its definition, in whatever order the link loads members.
-pub fn drop_defined_ahead(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>], names: &mut FxHashSet<u64>) {
-    let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
-    let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
-    let hash = |name: &[u8]| bald_input_name::name_confirm(shelf.keys, name);
-    // An object's latest contents count: the edit's, else those that a patch placed, else the full link's.
-    let mut newer: FxHashSet<&str> = FxHashSet::default();
-    for c in changed {
-        newer.insert(&c.key);
-        if ahead(&c.key) {
-            let globals = c.object.symbols.iter().enumerate();
-            let defined = globals.filter(|(_, symbol)| symbol.binding() != STB_LOCAL && symbol.in_section());
-            for (i, _) in defined {
-                names.remove(&hash(c.object.symbol_name(i)));
-            }
-        }
-    }
-    for object in shelf.state.iter().flat_map(|state| &state.objects) {
-        if newer.insert(&object.key) && ahead(&object.key) {
-            let defined = object.names.iter().map(|name| &name.name).chain(&object.spare);
-            for name in defined {
-                names.remove(&hash(name));
-            }
-        }
-    }
-    for (key, entry) in &shelf.loaded.index {
-        if names.is_empty() {
-            return;
-        }
-        let Some(key) = std::str::from_utf8(key).ok().filter(|key| key.ends_with(".o")) else { continue };
-        let key = bald_elf_replace_old::stable(key);
-        if ahead(&key) && !newer.contains(key.as_str()) {
-            for m in entry.meta().iter().filter(|m| m.flags & (1 << 20) != 0) {
-                names.remove(&m.c);
-            }
-        }
-    }
-}
-
 /// Where the link's first input that is not an object read outright is
 /// (an archive, library or `--start-lib` group's): an object before it
 /// that asks for a name extracts the member that defines it under GNU ld's
 /// rules as well as LLD's. Told by the relink of its command line
 /// (`note_order`), 0 until then.
 static FIRST_OTHER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Where the link's first input that is not an object read outright is, as `note` was told.
+pub fn first_other() -> usize {
+    FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 pub fn note_order(inputs: &[bald_args_common::Input<'_>]) {
     let object = |i: &bald_args_common::Input<'_>| {
@@ -96,7 +60,7 @@ pub fn note_order(inputs: &[bald_args_common::Input<'_>]) {
 /// name hashes: a changed object's from what it is now, an unchanged one's
 /// from its record (a patch's, else the cache's).
 fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>]) -> FxHashSet<u64> {
-    let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
+    let first = first_other();
     let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
     let keys: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
@@ -188,7 +152,7 @@ pub fn transitions<'s>(
         // from an object ahead of every archive as the dropped one was: one
         // on the command line before the first, or a codegen unit rustc
         // stopped making (none follows an archive, `bald_elf_replace_churn`).
-        let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
+        let first = first_other();
         let ahead = match shelf.order.get(&c.key) {
             Some(&at) => at < first,
             None => c.key.ends_with(".rcgu.o") && !c.key.ends_with(')'),

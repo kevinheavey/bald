@@ -1,5 +1,8 @@
 //! Weak definitions of one name in several inputs, of which the link keeps the one that it loads first.
 use super::Key;
+use bald_elf_replace::Changed;
+use bald_elf_replace_inputs::Shelf;
+use bald_elf_types::STB_LOCAL;
 use bald_input_cache_format::EntryView;
 use bald_input_types::GsymMeta;
 use rayon::prelude::*;
@@ -37,4 +40,44 @@ pub(super) fn contested(
     copies.sort_unstable();
     let open = |of: &[(Key, bool, bool)]| of.len() > 1 && of.iter().any(|c| c.2) && !of.iter().any(|c| c.1);
     copies.chunk_by(|a, b| a.0 == b.0).filter(|of| open(of)).map(|of| of[0].0.2).collect()
+}
+
+/// Take from `names`, name hashes, those that a loose object ahead of every archive defines after the edit. The first of
+/// these objects gives a weak name its definition, in whatever order the link loads members.
+pub(super) fn drop_defined_ahead(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>], names: &mut FxHashSet<u64>) {
+    let first = bald_elf_replace_demand::archive::first_other();
+    let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
+    let hash = |name: &[u8]| bald_input_name::name_confirm(shelf.keys, name);
+    // An object's latest contents count: the edit's, else those that a patch placed, else the full link's.
+    let mut newer: FxHashSet<&str> = FxHashSet::default();
+    for c in changed {
+        newer.insert(&c.key);
+        if ahead(&c.key) {
+            let globals = c.object.symbols.iter().enumerate();
+            let defined = globals.filter(|(_, symbol)| symbol.binding() != STB_LOCAL && symbol.in_section());
+            for (i, _) in defined {
+                names.remove(&hash(c.object.symbol_name(i)));
+            }
+        }
+    }
+    for object in shelf.state.iter().flat_map(|state| &state.objects) {
+        if newer.insert(&object.key) && ahead(&object.key) {
+            let defined = object.names.iter().map(|name| &name.name).chain(&object.spare);
+            for name in defined {
+                names.remove(&hash(name));
+            }
+        }
+    }
+    for (key, entry) in &shelf.loaded.index {
+        if names.is_empty() {
+            return;
+        }
+        let Some(key) = std::str::from_utf8(key).ok().filter(|key| key.ends_with(".o")) else { continue };
+        let key = bald_elf_replace_old::stable(key);
+        if ahead(&key) && !newer.contains(key.as_str()) {
+            for m in entry.meta().iter().filter(|m| m.flags & (1 << 20) != 0) {
+                names.remove(&m.c);
+            }
+        }
+    }
 }
